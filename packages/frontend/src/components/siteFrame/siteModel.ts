@@ -14,7 +14,7 @@ import { firstLine, isPlaceholderTitle, placeholderName } from "../../lib/noteLa
 import { siteRedirectsOf } from "../../lib/siteRedirects";
 import { withBlockIds } from "../../lib/publishedNode";
 import { formatSiteDay, makeT, type PublishedEdge, type PublishedNode, type SiteChrome } from "../templates";
-import { shownParentId } from "../../lib/utils";
+import { orderedNoteTree } from "../../lib/noteTree";
 
 /** The v3 design as `/api/site` serves it: the saved design plus what was
  *  fixed at publish time (rows by Puck component of the old home page, rows by tag, tag names). */
@@ -280,16 +280,10 @@ export type TreeItem = { node: PublishedNode; children: TreeItem[] };
 /** The published notes as a tree by `parent_id` (the backend clears a parent
  *  that is not itself published, so every note reaches a root). */
 export function noteTree(nodes: readonly PublishedNode[]): TreeItem[] {
-  const ids = new Set(nodes.map((n) => n.id));
-  const kids = new Map<string | null, PublishedNode[]>();
-  for (const n of nodes) {
-    const parent = shownParentId(n, ids);
-    const key = parent !== n.id ? parent : null;
-    kids.set(key, [...(kids.get(key) ?? []), n]);
-  }
-  const build = (parent: string | null, depth: number): TreeItem[] =>
-    depth > 8 ? [] : (kids.get(parent) ?? []).sort(compareChildren).map((node) => ({ node, children: build(node.id, depth + 1) }));
-  return build(null, 0);
+  const { roots, childrenByParent } = orderedNoteTree(nodes);
+  const build = (rows: PublishedNode[], depth: number): TreeItem[] =>
+    rows.map((node) => ({ node, children: depth < 8 ? build(childrenByParent.get(node.id) ?? [], depth + 1) : [] }));
+  return build(roots, 0);
 }
 
 /** The first image of a note's Markdown, as written (what a shared link shows). */

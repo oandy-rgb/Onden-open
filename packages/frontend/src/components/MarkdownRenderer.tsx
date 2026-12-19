@@ -38,6 +38,7 @@ import { resolveTaskRef, taskRefById, useTaskRefs } from "../lib/taskRefs";
 import { NO_LINE_TASKS, lineTasksOf, taskBoxesShown } from "../lib/taskLineBoxes";
 import { getLocale, useT } from "../lib/i18n";
 import { Pressable, Img, Link } from "./ui";
+import { linkPreviewAttrs } from "../lib/linkPreviewAttrs";
 import type { StepsFigureProps, StepsLabels } from "./StepsFigure";
 import { observeRootAttributes, rootAttribute } from "../lib/documentAccess";
 import { matchesMedia } from "../lib/mediaQuery";
@@ -619,7 +620,7 @@ export default function MarkdownRenderer({
         };
         return (
           <>
-            <Pressable className={classNames("wikilink-token", known && "known")} onClick={open}>
+            <Pressable className={classNames("wikilink-token", known && "known")} onClick={open} {...(node && !tail.lost ? linkPreviewAttrs({ noteId: node.id, heading, blockId, at: tail.at }) : undefined)}>
               {ch}
             </Pressable>
             {(tail.maybe || tail.lost) && node && (

@@ -56,7 +56,9 @@
     "parity": "node packages/frontend/e2e/parity/run.mjs",
     "parity:test": "node --test packages/frontend/e2e/parity/parity.test.mjs",
     "desktop:smoke": "npm run test:smoke --prefix packages/desktop",
-    "check": "npm run preflight && npm run dup:check && npm run dup:names && npm run dup:near:check"
+    "check": "npm run preflight && npm run dup:check && npm run dup:names && npm run dup:near:check",
+    "mutation:gate": "node scripts/mutationGate.mjs",
+    "mutation:gate:selftest": "node scripts/mutationGate.selftest.mjs"
   },
   "dependencies": {
     "unist-util-visit": "^5.1.0"

@@ -9,7 +9,8 @@
 //   * a join from the centre whose history part stopped half way gets the rest by bundle once handed to them (services/peerJoin.ts joinHub), never stays arriving;
 //     handed over before any page came, the browser version keeps the text history only;
 //   * a property: any order of exchanges with re-sends, then settling: every node holds the union;
-//   * every check of what is received refuses on its own, the database unchanged.
+//   * every check of what is received refuses on its own, the database unchanged;
+//   * THE EDITS (Eg-walker step 1 batch 3): a text version carries how it was made; every node ends with the same edits, a bad replay discards only the edit.
 // The cut with two connections is bundleHistoryCut.integration.test.ts.
 import { createHash, randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
@@ -21,6 +22,7 @@ import { HISTORY_LABEL, type HistoryItem } from "../spine/historyLayer.js";
 type WireVersion = Extract<HistoryItem, { kind: "version" }>["version"];
 import { bundleOf, readHave, type Have } from "../spine/stampedBundle.js";
 import { applyChangeBundle } from "../spine/stampedImport.js";
+import { applyBodyEditOps, type BodyEditOp } from "../spine/bodyEditOps.js";
 import { applyJoinPage, databaseJoinReadiness, historyByBundles, joinProgress } from "../services/stampedJoin.js";
 import { setEnvironment } from "../config.js";
 import { snapshotSourceNode } from "../services/stampedSnapshot.js";
@@ -90,11 +92,24 @@ const everything = (p: Peer): Promise<string[]> => onNode(p.node, async () => (a
   `SELECT 'v ' || to_jsonb(v)::text AS r FROM note_versions v WHERE workspace_id = $1
    UNION ALL SELECT 'p ' || to_jsonb(x)::text FROM note_version_positions x WHERE workspace_id = $1
    UNION ALL SELECT 'w ' || to_jsonb(w)::text FROM note_versions_waiting w WHERE workspace_id = $1
+   UNION ALL SELECT 'e ' || to_jsonb(e)::text FROM note_body_edits e WHERE workspace_id = $1
    UNION ALL SELECT 'b ' || hash || '/' || md5(content) FROM blobs WHERE hash IN (SELECT content_hash FROM note_versions WHERE workspace_id = $1)
    UNION ALL SELECT 'c ' || node_id || '/' || hash FROM ink_chunks WHERE workspace_id = $1
    UNION ALL SELECT 'm ' || node_id || '/' || hash FROM ink_manifests WHERE workspace_id = $1
    UNION ALL SELECT 'o ' || origin || ' ' || have::text FROM sync_origins WHERE workspace_id = $1
    ORDER BY 1`, [p.ws])).rows.map((r) => r.r));
+
+/** Every edit of the workspace on `p` (note_body_edits), each as one text, in a fixed order: what two nodes compare. */
+const editsOf = (p: Peer): Promise<string[]> => onNode(p.node, async () => (await q<{ r: string }>(
+  `SELECT concat_ws('|', e.note_id, e.version_key, e.gen, array_to_string(e.parent_keys, ','), e.parent_by, e.source, e.lands, e.ops::text) AS r
+     FROM note_body_edits e WHERE e.workspace_id = $1 ORDER BY 1`, [p.ws])).rows.map((r) => r.r));
+/** The edits on `p` that do NOT make their version's text from their parent's (each `exact` one must; a `merged` one must at least fit): empty on a sound node. */
+const editsThatDoNotReplay = (p: Peer): Promise<string[]> => onNode(p.node, async () => (await q<{ k: string; lands: string; ops: BodyEditOp[]; parent: string | null; made: string }>(
+  `SELECT e.note_id || '/' || e.version_key AS k, e.lands, e.ops,
+          (SELECT b.content FROM note_versions pv JOIN blobs b ON b.hash = pv.content_hash WHERE pv.note_id = e.note_id AND pv.unit = 'body' AND pv.version_key = e.parent_keys[1]) AS parent,
+          (SELECT b.content FROM note_versions v JOIN blobs b ON b.hash = v.content_hash WHERE v.note_id = e.note_id AND v.unit = 'body' AND v.version_key = e.version_key) AS made
+     FROM note_body_edits e WHERE e.workspace_id = $1`, [p.ws])).rows
+  .filter((r) => { const out = r.parent === null ? null : applyBodyEditOps(r.parent, r.ops); return out === null || (r.lands === "exact" && out !== r.made); }).map((r) => r.k));
 
 const chunksWanted = (w: readonly unknown[]): number => w.length;
 const codeOf = async (p: Promise<unknown>): Promise<string> => p.then(() => "ok", (e: { code?: string }) => e.code ?? String(e));
@@ -131,10 +146,10 @@ describe.skipIf(!isTestDb)("a change bundle carries the earlier versions (histor
     expect(first.history.versions).toBeGreaterThanOrEqual(4);
     const after = await everything(b!);
     const again = await take(b!, through(bundle));
-    expect(again.history).toEqual({ versions: 0, positions: 0, waiting: 0, skipped: 0, broken: 0 });
+    expect(again.history).toEqual({ versions: 0, positions: 0, edits: 0, waiting: 0, skipped: 0, broken: 0 });
     expect(await everything(b!)).toEqual(after);
     const resent = await resendAll(a, b!);
-    expect(resent.history).toEqual({ versions: 0, positions: 0, waiting: 0, skipped: 0, broken: 0 });
+    expect(resent.history).toEqual({ versions: 0, positions: 0, edits: 0, waiting: 0, skipped: 0, broken: 0 });
     expect(await everything(b!)).toEqual(after);
   }, 180_000);
 
@@ -212,7 +227,7 @@ describe.skipIf(!isTestDb)("a change bundle carries the earlier versions (histor
     await onNode(nc, () => snapshotSourceNode(world.ws));
     // and nothing again: a whole bundle taken again stores nothing
     const after = await everything(c);
-    expect((await take(c, await bundleFor(a, c))).history).toEqual({ versions: 0, positions: 0, waiting: 0, skipped: 0, broken: 0 });
+    expect((await take(c, await bundleFor(a, c))).history).toEqual({ versions: 0, positions: 0, edits: 0, waiting: 0, skipped: 0, broken: 0 });
     expect(await everything(c)).toEqual(after);
   }, 240_000);
 
@@ -404,9 +419,172 @@ describe.skipIf(!isTestDb)("a change bundle carries the earlier versions (histor
       for (const s of sets) expect(s, `seed ${seed}`).toEqual(sets[0]);
       const keys = new Set(await keysOf(a));
       expect([...minted].filter((k) => !keys.has(k)), `seed ${seed}: a version some node minted is missing`).toEqual([]);
+      // THE EDITS: the same on every node (they came inside their versions, in whatever order), and each replays on every node
+      const edits = await Promise.all(all.map(editsOf));
+      for (const e of edits) expect(e, `seed ${seed}: the edits`).toEqual(edits[0]);
+      for (const p of all) expect(await editsThatDoNotReplay(p), `seed ${seed}: edits on ${p.name} that do not replay`).toEqual([]);
       for (const n of open.splice(0)) await n.close().catch(() => undefined);
     }
   }, 900_000);
+});
+
+describe.skipIf(!isTestDb)("a text version carries how it was made (THE EDITS; Eg-walker step 1 batch 3)", () => {
+  it("two writers, two receivers in the two orders: each holds the edits of both, the same rows the writers recorded, and every one replays there", async () => {
+    const { others: [b, c, d, e] } = await peers(["B", "C", "D", "E"]);
+    const joinedWith = (await editsOf(b!)).length; // what the world's own saves made on A, which B and C joined with
+    expect(await editsOf(d!)).toEqual(await editsOf(b!));
+    await noteWithSaves(b!, "B edited", 3);
+    await noteWithSaves(c!, "C edited", 2);
+    const minted = [...new Set([...await editsOf(b!), ...await editsOf(c!)])].sort();
+    expect(minted).toHaveLength(joinedWith + 5); // one per save after each note's first version
+    await take(d!, await bundleFor(b!, d!)); await take(d!, await bundleFor(c!, d!));
+    await take(e!, await bundleFor(c!, e!)); await take(e!, await bundleFor(b!, e!));
+    expect(await editsOf(d!)).toEqual(minted);
+    expect(await editsOf(e!)).toEqual(minted);
+    expect(await editsThatDoNotReplay(d!)).toEqual([]);
+    // taken again, and a full resend: nothing written
+    const held = await everything(d!);
+    await take(d!, through(await bundleFor(b!, d!)));
+    await resendAll(b!, d!);
+    expect((await everything(d!)).filter((r) => !r.startsWith("o "))).toEqual(held.filter((r) => !r.startsWith("o ")));
+    // a negative control of the comparison: one edit less on D is seen, and a full resend brings it back (a version held without its edit gains it)
+    await onNode(d!.node, () => q(`DELETE FROM note_body_edits WHERE workspace_id = $1 AND version_key = (SELECT max(version_key) FROM note_body_edits WHERE workspace_id = $1)`, [d!.ws]));
+    expect(await editsOf(d!)).not.toEqual(minted);
+    await take(d!, through(await onNode(b!.node, () => readChangeBundle(b!.owner, b!.ws, {})).then(bundleOf)));
+    await take(d!, through(await onNode(c!.node, () => readChangeBundle(c!.owner, c!.ws, {})).then(bundleOf)));
+    expect(await editsOf(d!)).toEqual(minted);
+  }, 300_000);
+
+  it("a snapshot's history part carries them: a node that joins holds the edits its source held", async () => {
+    const na = await openNode("a");
+    open.push(na);
+    const world = await buildSourceWorld(na);
+    const a = peerOf("A", na, world);
+    await markWorld(a);
+    await onNode(a.node, () => setModulesOn(a.ws, null));
+    await noteWithSaves(a, "before the join", 3);
+    const atSource = await editsOf(a);
+    expect(atSource.length).toBeGreaterThanOrEqual(3);
+    const nb = await openNode("b");
+    open.push(nb);
+    const cap = await capture(na, world);
+    await fillFrom(nb, world, cap);
+    const b = peerOf("B", nb, world);
+    expect(await editsOf(b)).toEqual(atSource);
+    expect(await editsThatDoNotReplay(b)).toEqual([]);
+    // A bad edit does not cost the joining node the version itself.
+    const nc = await openNode("c");
+    open.push(nc);
+    const tampered = { ...cap, history: { ...cap.history!, pages: cap.history!.pages.map((p) => ({ ...p, items: p.items.map((i) => (i.kind === "version" && i.version.edit
+      ? { kind: "version" as const, version: { ...i.version, edit: { ...i.version.edit, ops: [[0, 0, "not what was written "]] as BodyEditOp[] } } } : i)) })) } };
+    await fillFrom(nc, world, tampered);
+    const c = peerOf("C", nc, world);
+    expect(await identitiesOf(c)).toEqual(await identitiesOf(a));
+    expect(await editsOf(c)).toEqual([]);
+    const repaired = await resendAll(a, c);
+    expect(repaired.history.edits).toBe(atSource.length);
+    expect(await editsOf(c)).toEqual(atSource);
+    expect((await resendAll(a, c)).history.edits).toBe(0);
+  }, 300_000);
+
+  it("malformed edits refuse the bundle; bad replays leave versions and other edits intact", async () => {
+    const { a, others: [b] } = await peers(["B"]);
+    const note = await noteWithSaves(a, "checked edit", 2);
+    const good = await bundleFor(a, b!);
+    const versions = versionItems(good).filter((v) => v.noteId === note);
+    const version = versions.find((v) => v.edit !== undefined)!;
+    const created = versions.find((v) => v.kind === "created")!;
+    expect(version.edit).toMatchObject({ by: "hash", source: "derived", lands: "exact" });
+    expect(created.edit).toBeUndefined(); // a note's first version holds its whole text: no edit
+    type Edit = NonNullable<WireVersion["edit"]>;
+    const withEdit = (key: string, edit: unknown): ChangeBundle => ({ ...through(good), history: good.history.map((i) => (i.kind === "version" && i.version.key === key ? { kind: "version", version: { ...i.version, edit: edit as Edit } } : i)) });
+    const edit = version.edit!;
+    const cases: [string, string, ChangeBundle][] = [
+      ["an edit with a field the format does not have", "bundle_history_shape", withEdit(version.key, { ...edit, note: "x" })],
+      ["an edit that is null", "bundle_history_shape", withEdit(version.key, null)],
+      ["an edit made on two versions", "bundle_history_shape", withEdit(version.key, { ...edit, parents: [edit.parents[0], created.key] })],
+      ["an edit made on its own version", "bundle_history_shape", withEdit(version.key, { ...edit, parents: [version.key] })],
+      ["an edit made on something that is no key", "bundle_history_shape", withEdit(version.key, { ...edit, parents: ["the one before"] })],
+      ["a way of finding the parent that is none", "bundle_history_shape", withEdit(version.key, { ...edit, by: "guess" })],
+      ["a source that is none", "bundle_history_shape", withEdit(version.key, { ...edit, source: "pasted" })],
+      ["a landing that is none", "bundle_history_shape", withEdit(version.key, { ...edit, lands: "nearly" })],
+      ["ops out of order", "bundle_history_shape", withEdit(version.key, { ...edit, ops: [[5, 1, "x"], [2, 1, "y"]] })],
+      ["an op that inserts half a character", "bundle_history_shape", withEdit(version.key, { ...edit, ops: [[0, 0, "\ud83d"]] })],
+      ["an op that does nothing", "bundle_history_shape", withEdit(version.key, { ...edit, ops: [[0, 0, ""]] })],
+      ["an edit on a version that was not written over another (the note's first)", "bundle_history_shape", withEdit(created.key, edit)],
+    ];
+    const before = await everything(b!);
+    for (const [what, code, bad] of cases) {
+      expect(await codeOf(onNode(b!.node, () => applyChangeBundle(b!.ws, bad))), what).toBe(code);
+      expect(await everything(b!), what).toEqual(before);
+    }
+    // Both a range error and a wrong exact result lose only the offending edit, including on resend.
+    for (const ops of [[[100_000, 1, "x"]], [[0, 0, "not what was written "]]]) {
+      await take(b!, withEdit(version.key, { ...edit, ops }));
+      expect(await identitiesOf(b!)).toEqual(await identitiesOf(a));
+      expect(await editsOf(b!)).toHaveLength((await editsOf(a)).length - 1);
+      expect(await editsThatDoNotReplay(b!)).toEqual([]);
+    }
+    // a held version again with another edit: B holds it first
+    await take(b!, good);
+    expect(await editsOf(b!)).toEqual(await editsOf(a));
+    await take(b!, withEdit(version.key, { ...edit, ops: [[0, 0, "wrong"]] }));
+    expect(await editsOf(b!)).toEqual(await editsOf(a));
+    const held = await everything(b!);
+    expect(await codeOf(onNode(b!.node, () => applyChangeBundle(b!.ws, withEdit(version.key, { ...edit, lands: "merged", ops: [[0, 0, "another edit "]] }))))).toBe("bundle_history_clash");
+    expect(await everything(b!)).toEqual(held);
+  }, 300_000);
+
+  it("a forwarded bad edit cannot block the next bundle; a late parent removes only that edit", async () => {
+    const { a, others: [b, c] } = await peers(["B", "C"]);
+    const note = await noteWithSaves(a, "relay", 0);
+    await take(c!, await bundleFor(a, c!)); // C has the parent, B will get it later
+    await callOn(a, "PATCH", `/api/nodes/${note}`, { markdown: "relay 1" });
+    const sent = through(await bundleFor(a, b!));
+    const child = versionItems(sent).find((v) => v.noteId === note && v.edit)!;
+    const parent = child.edit!.parents[0]!;
+    child.edit!.ops = [[0, 0, "wrong"]];
+    await take(b!, { ...sent, history: sent.history.filter((i) => i.kind !== "version" || i.version.key !== parent) });
+    expect(await editsThatDoNotReplay(b!)).toEqual([`${note}/${child.key}`]);
+    const forwarded = await bundleFor(b!, c!);
+    expect(versionItems(forwarded).find((v) => v.key === child.key)?.edit).toEqual(child.edit);
+    const before = await editsOf(c!);
+    await take(c!, forwarded);
+    expect(await editsOf(c!)).toEqual(before);
+    expect(await keysOf(c!)).toContain(`${note}/body/${child.key}`);
+    expect(versionItems(await bundleFor(b!, c!)).some((v) => v.key === child.key)).toBe(false);
+    const later = await noteWithSaves(b!, "next bundle", 1);
+    await take(c!, await bundleFor(b!, c!));
+    expect((await keysOf(c!)).some((k) => k.startsWith(`${later}/body/`))).toBe(true);
+    expect(await editsThatDoNotReplay(c!)).toEqual([]);
+    const parentOnly = sent.history.filter((i) => i.kind !== "version" || i.version.key === parent);
+    await take(b!, { ...sent, history: parentOnly });
+    expect(await editsOf(b!)).toEqual(await editsOf(c!));
+    await resendAll(a, b!);
+    await resendAll(a, c!);
+    expect(await editsOf(b!)).toEqual(await editsOf(c!));
+    expect(await editsThatDoNotReplay(b!)).toEqual([]);
+  }, 300_000);
+
+  it("an edit whose parent's text is not on the receiver is stored as it came", async () => {
+    const { a, others: [b] } = await peers(["B"]);
+    const note = await noteWithSaves(a, "parent elsewhere", 2);
+    const good = await bundleFor(a, b!);
+    const version = versionItems(good).filter((v) => v.noteId === note && v.edit !== undefined).at(-1)!;
+    const aId = await nodeIdOf(a);
+    const elsewhere = `s:${aId}:1:1`; // a key of the format that is no version of this note
+    const sent: ChangeBundle = { ...through(good), history: good.history.map((i) => (i.kind === "version" && i.version.key === version.key ? { kind: "version", version: { ...i.version, edit: { ...i.version.edit!, parents: [elsewhere] } } } : i)) };
+    expect(await codeOf(onNode(b!.node, () => applyChangeBundle(b!.ws, sent)))).toBe("ok");
+    const stored = (await onNode(b!.node, () => q<{ parent_keys: string[]; ops: BodyEditOp[] }>(`SELECT parent_keys, ops FROM note_body_edits WHERE note_id = $1 AND version_key = $2`, [note, version.key]))).rows;
+    expect(stored).toEqual([{ parent_keys: [elsewhere], ops: version.edit!.ops }]);
+    expect(await editsThatDoNotReplay(b!)).toEqual([`${note}/${version.key}`]); // and the reader's check sees it
+    // the edit its writer recorded, sent to a node that holds another one for the version: two nodes disagree about one write, refused like a version's identity
+    expect(await codeOf(onNode(b!.node, () => applyChangeBundle(b!.ws, through(good))))).toBe("bundle_history_clash");
+    // without the edit it took in, the version takes the one its writer recorded (a version held without its edit gains it)
+    await onNode(b!.node, () => q(`DELETE FROM note_body_edits WHERE note_id = $1 AND version_key = $2`, [note, version.key]));
+    await resendAll(a, b!);
+    expect(await editsOf(b!)).toEqual(await editsOf(a));
+  }, 300_000);
 });
 
 describe.skipIf(!isTestDb)("what a receiver checks of a bundle's versions: each refuses the bundle on its own, and the database is unchanged", () => {
@@ -510,6 +688,8 @@ describe.skipIf(!isTestDb)("what a receiver checks of a bundle's versions: each 
     await onNode(a.node, async () => {
       await q(`INSERT INTO blobs (hash, content, size_bytes) VALUES ($1, $2, $3) ON CONFLICT (hash) DO NOTHING`, [longHash, longText, longText.length]);
       await q(`UPDATE note_versions SET content_hash = $2 WHERE note_id = $1 AND unit = 'body' AND kind = 'updated'`, [note, longHash]);
+      // such a version was made before the edit log: it has no edit (the one this save recorded is of the text the row named before the line above)
+      await q(`DELETE FROM note_body_edits WHERE note_id = $1`, [note]);
     });
     await take(b!, await bundleFor(a, b!));
     expect((await onNode(b!.node, () => q(`SELECT 1 FROM note_versions WHERE note_id = $1 AND content_hash = $2`, [note, longHash]))).rows.length).toBe(1);
@@ -629,6 +809,10 @@ describe.skipIf(!isTestDb)("a bundle taken in segments carries its versions, and
     await onNode(c!.node, () => receiveChangeBundle(c!.ws, pages, { limits: { rows: 4, bytes: 4 * 1024 * 1024 } }));
     expect(await versionsOf(c!)).toEqual(await versionsOf(b!));
     expect(await historyHeld(c!, await nodeIdOf(a))).toBe(await historyHeld(b!, await nodeIdOf(a)));
+    // and so are their edits (THE EDITS): a page of the inbox keeps each version whole, its edit with it
+    expect((await editsOf(c!)).length).toBeGreaterThanOrEqual(4);
+    expect(await editsOf(c!)).toEqual(await editsOf(b!));
+    expect(await editsThatDoNotReplay(c!)).toEqual([]);
   }, 240_000);
 });
 

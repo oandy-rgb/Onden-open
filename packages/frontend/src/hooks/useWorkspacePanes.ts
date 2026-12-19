@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSelectedId } from "../lib/appStore";
 import { PREFS, usePersistedChoice, usePersistedFlag } from "../lib/prefs";
-import { onPaneCollapseRequest, PANE_LIMITS, usePaneWidthState, type PaneSide } from "../lib/paneWidths";
+import { fitSplit, onPaneCollapseRequest, PANE_LIMITS, usePaneWidthState, type PaneSide } from "../lib/paneWidths";
 import { pageLayout } from "./shellNavigation";
 import { useStableCallback } from "./useStableCallback";
 import { isMobileLayout } from "./useIsMobile";
@@ -22,7 +22,7 @@ const openInspectorByDefault = () =>
  * is not touched, so the content tab comes back as the person left it. The top bar's two-cell switch drives sidebar and
  * inspector separately; focus mode stays on its chord and the palette.
  */
-export function useWorkspacePanes(mode: AppMode, { boardTab = false, sideBySide = false }: { boardTab?: boolean; sideBySide?: boolean } = {}) {
+export function useWorkspacePanes(mode: AppMode, { boardTab = false, sideBySide = false, split }: { boardTab?: boolean; sideBySide?: boolean; split?: { width: number; ratio: number } } = {}) {
   const selectedId = useSelectedId();
   const [storedCollapsed, setInspectorCollapsed] = usePersistedFlag(PREFS.inspectorCollapsed, false);
   // S1: presence is USER-controlled (persisted), not mode-gated — the supporting
@@ -44,7 +44,17 @@ export function useWorkspacePanes(mode: AppMode, { boardTab = false, sideBySide 
   // chrome and narrows the prose column to a serif "clean page". Persisted,
   // default OFF (the 3-pane layout is the norm).
   const [focusMode, setFocusMode] = usePersistedFlag(PREFS.focusMode, false);
-  const [listClosed, setSidebarCollapsed] = usePersistedFlag(PREFS.sidebarCollapsed, false);
+  const [storedClosed, setStoredClosed] = usePersistedFlag(PREFS.sidebarCollapsed, false);
+  const [splitClosed, setSplitClosed] = useState(true);
+  const splitting = !!split;
+  // Leaving side by side forgets this visit's list choice; adjusted while rendering so the closed list never paints open.
+  const [wasSplitting, setWasSplitting] = useState(splitting);
+  if (wasSplitting !== splitting) {
+    setWasSplitting(splitting);
+    if (!splitting) setSplitClosed(true);
+  }
+  const listClosed = splitting ? splitClosed : storedClosed;
+  const setSidebarCollapsed = splitting ? setSplitClosed : setStoredClosed;
   const fullPage = pageLayout(mode) === "full";
 
   // Outside the notes home the inspector belongs to what was picked on THIS
@@ -56,13 +66,19 @@ export function useWorkspacePanes(mode: AppMode, { boardTab = false, sideBySide 
   const { stored, viewport, desktop, policy } = usePaneWidthState();
   // Budget the requested pair, never the fitted/visible pair: folding one side
   // must not immediately create enough room to bring it back.
-  const center = viewport - (stored.sidebar ?? PANE_LIMITS.sidebar.fallback)
-    - (stored.inspector ?? PANE_LIMITS.inspector.fallback);
+  const sidebarWidth = stored.sidebar ?? PANE_LIMITS.sidebar.fallback;
+  const inspectorWidth = stored.inspector ?? PANE_LIMITS.inspector.fallback;
+  const center = viewport - sidebarWidth - inspectorWidth;
   const single = desktop && (policy === "single" || (policy === "auto" && center < 720));
   const [last, setLast] = usePersistedChoice<PaneSide>(PREFS.lastPane, ["sidebar", "inspector"], "inspector");
   const competing = single && !listClosed && wantsInfo && !inspectorCollapsed && showsSelection && !fullPage;
-  const sidebarCollapsed = listClosed || (competing && last === "inspector");
-  const inspectorOpen = wantsInfo && !(competing && last === "sidebar");
+  const sidebarWanted = !listClosed && !(competing && last === "inspector");
+  const inspectorWanted = wantsInfo && !(competing && last === "sidebar");
+  const columns = !fullPage && (mode !== "notes" || !focusMode);
+  const fit = split && fitSplit(split.width, split.ratio, columns && sidebarWanted ? sidebarWidth : 0,
+    columns && inspectorWanted && !inspectorCollapsed && showsSelection && !!selectedId ? inspectorWidth : 0);
+  const sidebarCollapsed = fit ? !fit.sidebar : !sidebarWanted;
+  const inspectorOpen = fit ? !!fit.inspector : inspectorWanted;
   const inspectorVisible = inspectorOpen && !inspectorCollapsed && (mode !== "notes" || !focusMode);
   // A full page has no list beside it; focus mode folds the list only in the notes home.
   const sidebarVisible = !fullPage && !sidebarCollapsed && (mode !== "notes" || !focusMode);
@@ -94,6 +110,8 @@ export function useWorkspacePanes(mode: AppMode, { boardTab = false, sideBySide 
   const showInspector = useStableCallback(() => { setLast("inspector"); setInspectorOpen(true); setInspectorCollapsed(false); });
 
   return {
+    fit, canShowInfo: !fit || fit.spare >= (single ? 0 : fit.sidebar) + inspectorWidth,
+    canShowList: !fit || fit.spare >= sidebarWidth,
     inspectorOpen, inspectorCollapsed, inspectorVisible, focusMode, showsSelection,
     sidebarCollapsed, sidebarVisible,
     setFocusMode,

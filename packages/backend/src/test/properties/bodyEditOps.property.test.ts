@@ -5,7 +5,8 @@
 import { ChangeSet, Text } from "@codemirror/state";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { applyBodyEditOps, bodyEditOpsOf, deriveBodyEditOps } from "../../services/bodyEditOps.js";
+import { bodyEditOpsOf, deriveBodyEditOps } from "../../services/bodyEditOps.js";
+import { applyBodyEditOps } from "../../spine/bodyEditOps.js";
 import { check } from "../helpers/propsConfig.js";
 
 /** Texts of a few characters that make the diff work: lines, spaces, two two-unit emoji that share their first half (a diff by code unit would cut

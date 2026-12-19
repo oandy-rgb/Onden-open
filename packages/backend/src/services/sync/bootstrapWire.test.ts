@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { gzipSync } from "node:zlib";
 import { randomUUID } from "node:crypto";
-import { encodeBootstrapNodes, WIRE_NODE_NULLABLE, BOOTSTRAP_WIRE_VERSION } from "./bootstrapWire.js";
+import { encodeBootstrapNodes } from "./bootstrapWire.js";
+import { WIRE_NODE_NULLABLE, BOOTSTRAP_WIRE_VERSION } from "@onden/markdown/contract";
 
 const WS = "11111111-1111-4111-8111-111111111111";
 

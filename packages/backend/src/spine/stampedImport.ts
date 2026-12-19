@@ -1135,7 +1135,7 @@ export async function applyChangeBundle(workspaceId: string, bundle: ChangeBundl
   });
 }
 
-const NO_HISTORY: BundleHistoryReport = { versions: 0, positions: 0, waiting: 0, skipped: 0, broken: 0 };
+const NO_HISTORY: BundleHistoryReport = { versions: 0, positions: 0, edits: 0, waiting: 0, skipped: 0, broken: 0 };
 
 /** `upTo` with the history label held below every version this node did not store because the merge did not make its note here (`heldBack`: the lowest position of
  *  each origin among them): the number never passes a version this node lacks for a reason that can end (the note may be made here later), so a later bundle sends

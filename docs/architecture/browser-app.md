@@ -685,9 +685,11 @@ interface MediaFiles {
 [傳輸提案](proposals/own-node-transport-2026-11-22.md)第 3.3 節、第 6 節第 11 列；[手機節點提案](proposals/phone-pglite-node-2026-11-30.md)第 6 節第 4 步。
 瀏覽器版和桌面版跑同一份配對、加入、交換、排程與退避（`services/peerJoin.ts`、`peerExchange.ts`、`peerSchedule.ts`），只有「主機」不同，不同的地方全在 `browser/peerNode.ts`：
 
-- **開關預設關**：沿用 `ONDEN_PEER_TRANSPORT`，在**建置時**決定（`scripts/build-browser.mjs` 把它寫進 worker，`browser/env.ts` 讀）。一般建置沒設就關；
-  開著時一樣受永久刪除重做第 1–6 批的啟動檢查（`transportStartProblem`）：伺服器遇到會停止啟動，瀏覽器版改成**把開關關掉並記一行錯誤**（頁面打不開對誰都沒幫助）。
-  這個判斷在開機**第一步**做（`settlePeerSwitch`），在決定放不放範例筆記之前：開關一開，加入畫面就「提供加入」，第一次打開不放範例；不准啟動的建置因此仍然有範例。
+- **開關預設開**（業主 2026-12-19：「全都開 然後默認打開」，推翻原本的「預設關」）：沿用 `ONDEN_PEER_TRANSPORT`，在**建置時**決定（`scripts/build-browser.mjs` 把它寫進 worker，`browser/env.ts` 讀）。
+  一個值一種意思，定義在 `services/peerTransportSwitch.ts`：一般建置沒設就是開，**只有明說 `0` 或 `off` 才關**（`ONDEN_PEER_TRANSPORT=0 npm run build:browser`）。
+  **代價（要讓使用者知道、目前沒有畫面說明）**：開著時，第一次打開（非臨時使用）不放範例筆記、不開今天的日記、不放歡迎筆記，直到使用者寫下第一筆東西（下一條）。
+  啟動檢查：開著時一樣受永久刪除重做第 1–6 批的啟動檢查（`transportStartProblem`）：伺服器遇到會停止啟動，瀏覽器版改成**把開關關掉並記一行錯誤**（頁面打不開對誰都沒幫助）。
+  這個判斷在開機**第一步**做（`settlePeerSwitch`），在決定放不放範例筆記之前：開關一開，加入畫面就「提供加入」，第一次打開不放範例；不准啟動的建置因此仍然有範例（關掉時寫的是關閉值 `0`，不再是空字串）。
   `--peer-test` 另建一份 `dist-browser-peer-test`，帶測試專用的變數，只給 `e2e/browser-app/peerNode.mjs` 用，**不是要發布的那一份**。臨時使用（`?temp=1`）一律不是裝置。
 - **一個佇列**：worker 所有工作都經同一個佇列（§3）。交換在每一步之間要等伺服器回答（最久到該次呼叫的時限），不能佔著佇列等：
   排程的工作用 `ownSteps`（`backgroundJobs.ts`），每個資料庫步驟各自經佇列（`runOnHost`）、打給伺服器的呼叫在步驟之間、佇列外；

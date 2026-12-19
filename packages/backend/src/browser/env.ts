@@ -18,8 +18,8 @@ setEnvironment({
   BETTER_AUTH_URL: "http://localhost",
   LOG_LEVEL: "warn",
   ONDEN_BROWSER_APP: "1",
-  // Whether this browser version is one of the owner's devices (browser/peerNode.ts): off unless the build switched it on (scripts/build-browser.mjs,
-  // the same variable as a server's and the desktop's). The second is the startup guard's test-only variable, set only by a test build.
+  // Whether this browser version is one of the owner's devices (browser/peerNode.ts): on unless the build switched it off (scripts/build-browser.mjs bakes "0" for an explicit off; the same variable
+  // and meaning as a server's and the desktop's: services/peerTransportSwitch.ts). The second is the startup guard's test-only variable, set only by a test build.
   ONDEN_PEER_TRANSPORT: typeof __ONDEN_PEER_TRANSPORT__ === "string" ? __ONDEN_PEER_TRANSPORT__ : "",
   ONDEN_PEER_TRANSPORT_UNFINISHED_TEST: typeof __ONDEN_PEER_TRANSPORT_UNFINISHED_TEST__ === "string" ? __ONDEN_PEER_TRANSPORT_UNFINISHED_TEST__ : "",
 });

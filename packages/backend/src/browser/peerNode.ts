@@ -1,6 +1,6 @@
 // The browser version as one of the owner's devices (docs/architecture/proposals/own-node-transport-2026-11-22.md §3.3, batch 11): it pairs, joins and
 // exchanges with the owner's server exactly as the desktop app does (services/peerJoin.ts, services/peerExchange.ts, services/peerSchedule.ts, the same code),
-// while ONDEN_PEER_TRANSPORT is on in its build (scripts/build-browser.mjs; off by default). What differs here is only the host, and this file is where it
+// while ONDEN_PEER_TRANSPORT is on in its build (scripts/build-browser.mjs; on by default since 2026-12-19, off only with an explicit off value: services/peerTransportSwitch.ts). What differs here is only the host, and this file is where it
 // differs:
 //
 //   ONE QUEUE        everything the worker runs goes through one queue (browser/queue.ts). An exchange waits for the centre between its database steps, up to
@@ -32,6 +32,7 @@ import { setEnvironment, config } from "../config.js";
 import { apiOnError } from "../httpError.js";
 import { log } from "../logger.js";
 import { PERMANENT_DELETE_BATCHES_1_TO_6_MERGED, UNFINISHED_TRANSPORT_TEST, peerTransportOn, transportStartProblem } from "../services/peerAdmission.js";
+import { PEER_TRANSPORT_OFF } from "../services/peerTransportSwitch.js";
 import { exchangeFromOwnPage, hubScheduleDeps, useDurableWrites } from "../services/peerJoin.js";
 import { startPeerSchedule } from "../services/peerSchedule.js";
 import { startResumingReceivedChangeBundles } from "../services/stampedJoin.js";
@@ -64,7 +65,7 @@ export function settlePeerSwitch({ temporary }: { temporary: boolean }): boolean
   const problem = temporary ? null : transportStartProblem(true, PERMANENT_DELETE_BATCHES_1_TO_6_MERGED, config.is(UNFINISHED_TRANSPORT_TEST.name, UNFINISHED_TRANSPORT_TEST.value));
   if (temporary || problem) {
     if (problem) log.error("peer", problem);
-    setEnvironment({ ONDEN_PEER_TRANSPORT: "" });
+    setEnvironment({ ONDEN_PEER_TRANSPORT: PEER_TRANSPORT_OFF });
     return false;
   }
   on = true;

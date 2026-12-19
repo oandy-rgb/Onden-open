@@ -565,6 +565,11 @@ jobs:
 
       # What the Node host runs (packages/backend/dist), and the static folder the browser host opens.
       - name: Build packages and the browser version
+        # Built with the transport explicitly off: these scripts open a first-run page and expect the example notes, and a build with the transport on (the default
+        # since the owner's decision of 2026-12-19) makes none while its database waits for a join (services/stampedJoin.ts). The transport on is covered by
+        # the --peer-test builds (peerNode.mjs, localNodeAccount.mjs) and by the backend's own tests.
+        env:
+          ONDEN_PEER_TRANSPORT: "0"
         run: |
           npm run build -w packages/markdown
           npm run build -w packages/contract
@@ -893,6 +898,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Build the browser version
+        # Built with the transport explicitly off: these scripts open a first-run page and expect the example notes, and a build with the transport on (the default
+        # since the owner's decision of 2026-12-19) makes none while its database waits for a join (services/stampedJoin.ts). The transport on is covered by
+        # the --peer-test builds (peerNode.mjs, localNodeAccount.mjs) and by the backend's own tests.
+        env:
+          ONDEN_PEER_TRANSPORT: "0"
         run: |
           npm run build -w packages/markdown
           npm run build -w packages/contract
@@ -1020,7 +1030,7 @@ jobs:
           - { name: "long property runs", runner: ubuntu-24.04, db: true, dir: ".", cmd: "npm run test:props:long --workspaces --if-present" }
           # sync: the database against the model after every step of every history of one note on two nodes, up to 4 steps (every PR run does up to 2)
           - { name: "sync database against the model (every history up to 4 steps)", runner: ubuntu-24.04, db: true, dir: packages/backend, cmd: "npm run test:stepwise:long" }
-          - { name: "style census", runner: ubuntu-24.04, db: false, dir: ".", cmd: "npm run build:browser && npm ci --prefix packages/frontend/e2e && (cd packages/frontend/e2e && npx playwright install --with-deps chromium) && npm run style:census -w packages/frontend" }
+          - { name: "style census", runner: ubuntu-24.04, db: false, dir: ".", cmd: "ONDEN_PEER_TRANSPORT=0 npm run build:browser && npm ci --prefix packages/frontend/e2e && (cd packages/frontend/e2e && npx playwright install --with-deps chromium) && npm run style:census -w packages/frontend" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

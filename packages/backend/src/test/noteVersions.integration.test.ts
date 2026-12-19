@@ -9,6 +9,7 @@ import { mutate } from "../spine/mutate.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { localNodeId, standAsideForImport } from "../spine/stamps.js";
 import { countVersionMisses, recordVersion } from "../spine/noteVersions.js";
+import { countBodyEditMisses } from "../services/bodyEdits.js";
 import { updateNode } from "../services/nodeUpdate.js";
 import { putBlob } from "../services/blobs.js";
 import { restoreEvent } from "../services/eventRestore/restore.js";
@@ -37,7 +38,8 @@ const versionsOf = async (noteId: string, unit = "body"): Promise<Version[]> => 
 const count = async (sqlText: string, params: unknown[] = []) => Number((await q<{ n: string }>(sqlText, params)).rows[0]!.n);
 /** Root writes that changed a note or drawing and minted nothing (migration 220 sync_clock.version_misses): none on a production path. */
 // countVersionMisses is the total the server logs at boot (server.ts), so the operator sees the same number these tests assert.
-const misses = () => countVersionMisses();
+// With the versions minted without their edit (migration 307 sync_clock.body_edit_misses, services/bodyEdits.ts countBodyEditMisses): every production path records both.
+const misses = async () => (await countVersionMisses()) + (await countBodyEditMisses());
 const sha = async (text: string) => (await q<{ h: string }>(`SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex') AS h`, [text])).rows[0]!.h;
 
 describe.skipIf(!isTestDb)("a local write mints its version (round 2, points 1 and 10)", () => {
@@ -83,7 +85,9 @@ describe.skipIf(!isTestDb)("a local write mints its version (round 2, points 1 a
       expect(await countVersionMisses(world.ws)).toBe(1); // per workspace too; another workspace's count is its own
       expect(await countVersionMisses("00000000-0000-4000-8000-000000000000")).toBe(0);
       await write("changed with its version", "stored");
-      expect(await misses()).toBe(1);
+      // the raw write minted its version but recorded no edit (it is not a production path): counted by the edit log, not as a version miss
+      expect(await countVersionMisses()).toBe(1);
+      expect(await countBodyEditMisses()).toBe(1);
       expect((await versionsOf(id)).map((v) => v.kind)).toEqual(["created", "updated"]);
       await expect(write("a version of nothing", "not stored")).rejects.toThrow(/note_version_content_missing/);
       expect((await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [id])).rows[0]!.markdown).toBe("changed with its version");

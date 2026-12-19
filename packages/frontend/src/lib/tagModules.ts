@@ -2,7 +2,7 @@ import type { ComponentType, LazyExoticComponent } from "react";
 import type { LucideIcon } from "lucide-react";
 import type { ContentNode, Tag } from "./api";
 import { nodeTagIds } from "./nodeTags";
-import { isNote } from "@onden/markdown/contract";
+import { isNote, tagIdsExtending } from "@onden/markdown/contract";
 
 /** A module id switchable per tag; registered ones are listed in modules/index.ts. */
 export type TagModule = string;
@@ -98,17 +98,7 @@ export function abilitySource(tags: readonly Tag[], tagId: string, module: TagMo
 /** The tags that extend `tagId` at any depth, not including it (what can no
  *  longer be inherited without a cycle). Membership is nodeTags.memberTagIds. */
 export function tagsExtending(tags: readonly Pick<Tag, "id" | "schema_extends">[], tagId: string): string[] {
-  const children = new Map<string, string[]>();
-  for (const tag of tags) {
-    for (const parent of tag.schema_extends ?? []) children.set(parent, [...(children.get(parent) ?? []), tag.id]);
-  }
-  const found = new Set<string>();
-  for (const queue = [tagId]; queue.length;) {
-    for (const child of children.get(queue.shift()!) ?? []) {
-      if (child !== tagId && !found.has(child)) { found.add(child); queue.push(child); }
-    }
-  }
-  return [...found];
+  return tagIdsExtending(tags.map((tag) => ({ id: tag.id, extendsIds: tag.schema_extends ?? [] })), tagId);
 }
 
 /** Only direct tag membership grants this UI capability: a tag path's

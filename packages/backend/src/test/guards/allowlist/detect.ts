@@ -100,6 +100,9 @@ function moduleSpecifierLines(path: string, source: string, matches: (specifier:
 
 /** `node:async_hooks` (AsyncLocalStorage): request context goes through requestContext.ts. */
 export const asyncHooksLines = (path: string, source: string): number[] => moduleSpecifierLines(path, source, (s) => s === "node:async_hooks" || s === "async_hooks");
+/** A zip or deflate library: services/zip.ts is the one place the backend writes or reads a zip (its refusals are one list). */
+const ZIP_LIBRARIES = new Set(["fflate", "archiver", "yauzl", "yazl", "jszip", "adm-zip", "unzipper", "node-stream-zip", "zip-stream"]);
+export const zipLibraryLines = (path: string, source: string): number[] => moduleSpecifierLines(path, source, (s) => ZIP_LIBRARIES.has(s));
 /** The `pg` driver: only db.ts decides which database engine answers. */
 export const pgDriverLines = (path: string, source: string): number[] => moduleSpecifierLines(path, source, (s) => s === "pg" || s.startsWith("pg/"));
 

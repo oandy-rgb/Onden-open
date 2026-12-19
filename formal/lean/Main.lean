@@ -7,6 +7,7 @@
   { "steps": [
       { "op": "create",  "at": "甲", "fields": [["title", "x"]] },
       { "op": "write",   "at": "甲", "unit": "title", "val": "a" },
+      { "op": "writes",  "at": "甲", "fields": [["title", "b"], ["slug", "s"]] },
       { "op": "clear",   "at": "甲", "unit": "title" },
       { "op": "purge",   "at": "甲" },
       { "op": "dismiss", "at": "乙", "cells": [{ "origin": "丙", "seq": 1, "unit": "title" }] },
@@ -14,6 +15,7 @@
       { "op": "deliverPart", "from": "甲", "to": "乙",
         "items": [{ "origin": "甲", "seq": 2, "unit": "title" }, { "origin": "甲", "seq": 1, "unit": "*" }] },
       { "op": "deliverKept", "from": "甲", "to": "乙", "items": [{ "origin": "甲", "seq": 2, "unit": "title" }] } ] }
+`writes` 是一筆交易寫好幾個欄位（同一個號碼好幾格，例如改名；`PStep.writes`、`writesN`），欄位不能重複。
 `clear` 清空一個欄位（一筆普通寫入，`deleted`）。`deliverKept` 送挑出的格的**沒有值的副本**（`Sys.deliverKept`，`PStep.kept`）。
 清空與沒有值的副本，值都印成 `null`。
 `dismiss` 的格必須在那一台的救回清單裡（`recover` 在這一列加的東西相同）。
@@ -23,7 +25,7 @@
 裡挑 `items` 列的送給目的地，目的地照樣 `merge`。一個 item 是（號碼、欄位）：`unit` 是欄位時送那一格；`"*"` 送那個號碼的生命事件，
 連同同一個號碼建立時寫的格（實作把建立的欄位值放在同一個標記裡一起送）；`"*dismissed"` 送那個號碼的「按掉」（`pickItems`）。
 `deliver` 送整份狀態，同時把來源收到過的元素都算成目的地收到過（`Sys.deliver`）。
-每一步都是 `Onden/Partial.lean` 已證的部分送達系統的一步（本機操作、整份送達、`PStep.part`；`pick_is_part`），
+每一步都是 `Onden/Partial.lean` 已證的部分送達系統的一步（本機操作、`PStep.writes`、整份送達、`PStep.part`；`pick_is_part`），
 所以性質 1–6 的部分送達版（`partial_*`）對執行檔走過的每一個狀態都成立；之後只把動過的那一台去重（`dedup_same`）。
 
 一次跑很多組（差分測試用，省下每組開一次行程）：輸入 `{ "batch": [ { "steps": [...] }, ... ] }`，
@@ -76,6 +78,13 @@ def step (w : World) (j : Json) : Except String World := do
     let v ← str j "val"
     if !alive (life (w.get n)) then throw s!"write：{n} 這一列不存在"
     pure (w.localOp n (fun S d => writeN S d u ⟨v, false⟩ false))
+  | "writes" =>
+    let n ← str j "at"
+    let fs ← j.getObjValAs? (List (String × String)) "fields"
+    if !alive (life (w.get n)) then throw s!"writes：{n} 這一列不存在"
+    if fs.isEmpty then throw "writes：沒有欄位"
+    if !(fs.map Prod.fst).Nodup then throw "writes：欄位重複"
+    pure (w.localOp n (fun S d => writesN S d (fs.map fun (u, v) => (u, ⟨v, false⟩))))
   | "clear" =>
     let n ← str j "at"
     let u ← str j "unit"

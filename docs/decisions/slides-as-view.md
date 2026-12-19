@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：packages/frontend/src/modules/slides/index.tsx
+> 驗證：packages/backend/src/test/storedViewLayouts.test.ts#the slides' 「簡報」 is a stored layout of a note's views, not a view module (no module tag)；packages/frontend/src/test/noteAddView.test.tsx#Slides is added as a stored view of layout slides
 
 | 項目 | 內容 |
 | --- | --- |

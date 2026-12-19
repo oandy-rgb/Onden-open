@@ -88,7 +88,7 @@ export async function updateNode(
   workspaceId: string,
   id: string,
   input: NodeChanges,
-  { actor, baseMarkdown, markdownPatch, keepOnConflict, onConflict, cursorState, bodyChange, adoptAnchors, retireAnchors, source = "ui", dryRun = false, event, keepUpdatedAt, within }: {
+  { actor, baseMarkdown, basedOnVersion, markdownPatch, keepOnConflict, onConflict, cursorState, bodyChange, adoptAnchors, retireAnchors, source = "ui", dryRun = false, event, keepUpdatedAt, within }: {
     actor: ActorCtx;
     baseMarkdown?: string;
     /** The body as a patch against the text it was made from (@onden/markdown
@@ -102,6 +102,9 @@ export async function updateNode(
      *  ChangeSet when it is shown to turn the stored body into the saved one, else by a line diff
      *  (blockAnchors/mapping.ts); the device is recorded on anchor events. */
     bodyChange?: EditorBodyChange;
+    /** The version (key) `baseMarkdown` is, when the writer knows it: a collaboration room on the server knows the version its last save made. The edit
+     *  log names it as the version this save is based on when it holds that text (services/bodyEdits.ts, `parent_by = 'editor'`); otherwise it is found by the text. */
+    basedOnVersion?: string;
     /** Anchors of paragraphs that come back into this note as text (收回原文): each is put on the block whose text is
      *  `text` in the saved body, keeping its id, row and links (see applyBodyChange). */
     adoptAnchors?: AdoptAnchor[];
@@ -151,6 +154,7 @@ export async function updateNode(
       keepUpdatedAt,
       // the device an editor save names is recorded only for a person or an AI (spine/authority.ts recordedDeviceId)
       bodyChange: bodyChange && { ...bodyChange, device: recordedDeviceId(actor, bodyChange.device) },
+      ...(basedOnVersion !== undefined ? { basedOnVersion } : {}),
       adoptAnchors,
       retireAnchors,
       within,
@@ -289,6 +293,8 @@ type NodeChangePlan = {
   backupPrefix: string;
   keepUpdatedAt?: boolean;
   bodyChange?: EditorBodyChange;
+  /** See updateNode's `basedOnVersion`. */
+  basedOnVersion?: string;
   adoptAnchors?: AdoptAnchor[];
   /** Anchors whose block this save takes out on purpose: each is `lost` with no guess (blockAnchors retireAnchor), written by this save under its stamp.
    *  Retired before the anchors move, so a valid anchor of the removed block does not collapse onto the spot it left and claim the next block there (an
@@ -454,6 +460,8 @@ async function saveNodeChange(
     // writer's text there, and BODY_CONFLICT keeps the other writer's text so
     // the inbox can offer it back.
     let bodyConflicts: BodyConflict[] = [];
+    // The text the writer sent, when the merge below stores another one: the edit log keeps the writer's edit as made (services/bodyEdits.ts).
+    let writerSent: string | undefined;
     if (
       "markdown" in nodeInput && baseMarkdown !== undefined &&
       oldBody !== baseMarkdown && oldBody !== newBody
@@ -464,6 +472,7 @@ async function saveNodeChange(
         ? mergeBody(baseMarkdown, oldBody, newBody)
         : mergeBody(baseMarkdown, newBody, oldBody);
       if (record.onConflict === "refuse" && conflicts.length > 0) throw new BodyConflictError(conflicts);
+      if (merged !== newBody) writerSent = newBody;
       newBody = merged;
       next.markdown = merged;
       bodyConflicts = conflicts;
@@ -595,6 +604,9 @@ async function saveNodeChange(
               ? { previousMarkdown: oldBody, anchorsOnPrevious: anchorsOnShown.placed.filter((a) => !retired.has(a.anchorId)) }
               : { previousMarkdown: storedBody }),
             markdown: updated.markdown as string, bodyChange: record.bodyChange, adoptAnchors: record.adoptAnchors, eventId, actor,
+            // the edit log (services/bodyEdits.ts): the text the editor started from, and what it sent when the merge above stored another text
+            ...("markdown" in nodeInput && baseMarkdown !== undefined ? { baseMarkdown, ...(record.basedOnVersion !== undefined ? { basedOnVersion: record.basedOnVersion } : {}) } : {}),
+            ...(writerSent !== undefined ? { intendedMarkdown: writerSent } : {}),
             renamed: updated.title !== oldRow.title || updated.slug !== oldRow.slug,
             cascadeLabel: record.cascadeLabel, backupPrefix: record.backupPrefix,
           });

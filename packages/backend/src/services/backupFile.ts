@@ -1,4 +1,3 @@
-/// <reference path="../vendor/yauzl.d.ts" />
 // A backup zip someone uploaded to restore (services/backupRestore.ts): kept
 // on disk while they look at the preview, checked before anything reads it.
 //
@@ -21,8 +20,9 @@
 //     must restore): the entries' declared sizes may sum to at most
 //     max(BOMB_FLOOR_BYTES, MAX_ARCHIVE_RATIO x the file's size), and never
 //     more than maxUncompressedBytes(). A small file can thus inflate to
-//     the floor and no further. yauzl checks while reading that an entry
-//     really is the size it declares.
+//     the floor and no further. The zip reader (zip.ts) checks while reading
+//     that an entry really is the size it declares, and refuses unsafe names
+//     and broken containers itself.
 // The manifest must name the backup format at a version this code reads.
 //
 // An upload belongs to the person who sent it: a different person asking for
@@ -34,9 +34,9 @@ import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { PassThrough, Transform, type Readable } from "node:stream";
+import { Transform, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { open as openZip, type Entry, type ZipFile } from "yauzl";
+import { openZip, ZipReadError, type ZipEntry, type ZipReader } from "./zip.js";
 import { DEFAULT_MAX_BACKUP_REQUEST_BYTES, UUID_SOURCE, isMediaId } from "@onden/markdown";
 import { config } from "../config.js";
 import { outerSealingProblem } from "../spine/spaceSealing.js";
@@ -176,69 +176,49 @@ export type BackupReader = {
   close(): void;
 };
 
-function openZipFile(path: string): Promise<ZipFile> {
-  return new Promise((resolve, reject) => {
-    openZip(path, { lazyEntries: true, autoClose: false, strictFileNames: true, validateEntrySizes: true }, (err, zip) => {
-      if (err) reject(new BackupFileError("not_zip"));
-      else resolve(zip);
-    });
-  });
+/** The zip at `path`, its central directory read and checked (zip.ts), as a backup problem when it is not one. */
+async function openBackupZip(path: string): Promise<ZipReader> {
+  try {
+    return await openZip(path, { maxEntries: MAX_ENTRIES });
+  } catch (error) {
+    if (!(error instanceof ZipReadError)) throw error;
+    if (error.problem === "too_many_entries") throw new BackupFileError("too_many_entries");
+    // The message names the entry (`absolute path: /etc/x`): the whole file is unsafe.
+    throw error.problem === "unsafe_entry" ? new BackupFileError("unsafe_entry", error.message) : new BackupFileError("not_zip");
+  }
 }
 
-function allEntries(zip: ZipFile): Promise<Entry[]> {
-  if (zip.entryCount > MAX_ENTRIES) return Promise.reject(new BackupFileError("too_many_entries"));
-  return new Promise((resolve, reject) => {
-    const entries: Entry[] = [];
-    zip.on("entry", (entry) => { entries.push(entry); zip.readEntry(); });
-    zip.on("end", () => resolve(entries));
-    // yauzl's own refusals (an absolute or `..` name, a bad header) name the
-    // entry in their message; the whole file is unsafe.
-    zip.on("error", (err) => reject(/file name|relative path|absolute path|invalid characters/i.test(err.message)
-      ? new BackupFileError("unsafe_entry", err.message) : new BackupFileError("not_zip")));
-    zip.readEntry();
-  });
+/** An entry's bytes as they are inflated. A failure while reading (a corrupt entry, one longer than its header says)
+ *  waits for the reader: nothing is read before the caller asks (restoreMediaFile stats the target first). */
+async function entryStream(zip: ZipReader, entry: ZipEntry): Promise<Readable> {
+  try {
+    return await zip.openEntry(entry);
+  } catch {
+    throw new BackupFileError("not_zip", entry.name);
+  }
 }
 
-function entryStream(zip: ZipFile, entry: Entry): Promise<Readable> {
-  return new Promise((resolve, reject) => {
-    zip.openReadStream(entry, (err, stream) => {
-      if (err) { reject(new BackupFileError("not_zip", entry.fileName)); return; }
-      // A stored (uncompressed) entry comes as fd-slicer's old-style stream,
-      // which never ends under async iteration; piped, it is a plain one.
-      const out = new PassThrough();
-      // The data flows (and can fail: a corrupt entry, one longer than its
-      // header says) before the caller starts reading — restoreMediaFile
-      // stats the target first. The error then waits in `out` for the
-      // reader (async iteration rethrows a stored error); without a listener
-      // it would reach the process as an unhandled 'error' and stop it.
-      out.on("error", () => {});
-      stream.on("error", (error) => out.destroy(error));
-      resolve(stream.pipe(out));
-    });
-  });
-}
-
-async function readEntryText(zip: ZipFile, entry: Entry): Promise<string> {
+async function readEntryText(zip: ZipReader, entry: ZipEntry): Promise<string> {
   const chunks: Buffer[] = [];
   try {
     for await (const chunk of await entryStream(zip, entry)) chunks.push(chunk as Buffer);
   } catch (error) {
     if (error instanceof BackupFileError) throw error;
     // A size mismatch or a corrupt deflate stream.
-    throw new BackupFileError("not_zip", entry.fileName);
+    throw new BackupFileError("not_zip", entry.name);
   }
   return Buffer.concat(chunks).toString("utf8");
 }
 
 /** An entry's lines, a stream read a chunk at a time (no `node:readline`: the browser app has none); a damaged entry is
  *  `not_zip`, as for any other entry. */
-async function* historyLines(zip: ZipFile, entry: Entry): AsyncGenerator<string> {
+async function* historyLines(zip: ZipReader, entry: ZipEntry): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   // The pieces of the line being read: a newline is looked for in each new chunk only (never again in what came before),
   // so a very long line costs its own length, and one past the cap is refused as soon as it is seen.
   let parts: string[] = [];
   let length = 0;
-  const tooLong = () => new BackupFileError("entry_too_large", entry.fileName);
+  const tooLong = () => new BackupFileError("entry_too_large", entry.name);
   try {
     for await (const chunk of await entryStream(zip, entry)) {
       const text = decoder.decode(chunk as Uint8Array, { stream: true });
@@ -258,7 +238,7 @@ async function* historyLines(zip: ZipFile, entry: Entry): AsyncGenerator<string>
     if (tail) { parts.push(tail); length += tail.length; }
   } catch (error) {
     if (error instanceof BackupFileError) throw error;
-    throw new BackupFileError("not_zip", entry.fileName);
+    throw new BackupFileError("not_zip", entry.name);
   }
   if (length > MAX_HISTORY_LINE_CHARS) throw tooLong();
   if (length > 0) yield parts.join("");
@@ -289,22 +269,20 @@ function checkedNote(raw: unknown, id: string, entry: string): BackupNote {
 /** Open and check the backup at `path` (see the module comment). Throws
  *  BackupFileError for anything that is not a restorable backup. */
 export async function openBackup(path: string): Promise<BackupReader> {
-  const zip = await openZipFile(path);
+  const zip = await openBackupZip(path);
   try {
-    const entries = await allEntries(zip);
-    const byName = new Map<string, Entry>();
+    const byName = new Map<string, ZipEntry>();
     let total = 0;
     const archiveBytes = (await stat(path)).size;
     const budget = Math.min(maxUncompressedBytes(), Math.max(BOMB_FLOOR_BYTES, MAX_ARCHIVE_RATIO * archiveBytes));
-    for (const entry of entries) {
-      const name = entry.fileName;
+    for (const entry of zip.entries) {
+      const name = entry.name;
       const kind = backupEntryKind(name);
-      if (kind === null) {
-        throw new BackupFileError(/(^|\/)\.\.(\/|$)|^\/|\\/.test(name) ? "unsafe_entry" : "unexpected_entry", name);
-      }
+      // An unsafe name (`..`, absolute, a backslash) never gets here: the zip reader refused it as unsafe_entry.
+      if (kind === null) throw new BackupFileError("unexpected_entry", name);
       if (((entry.externalFileAttributes >>> 16) & S_IFMT) === S_IFLNK) throw new BackupFileError("unsafe_entry", name);
       if (byName.has(name)) throw new BackupFileError("duplicate_entry", name);
-      if (entry.isEncrypted()) throw new BackupFileError("encrypted_entry", name);
+      if (entry.encrypted) throw new BackupFileError("encrypted_entry", name);
       const cap = kind === "attachment" ? capFor(/\.[^.]+$/.exec(name)![0].toLowerCase()) : kind === "history" ? MAX_HISTORY_BYTES : MAX_JSON_BYTES;
       if (entry.uncompressedSize > cap) throw new BackupFileError("entry_too_large", name);
       total += entry.uncompressedSize;

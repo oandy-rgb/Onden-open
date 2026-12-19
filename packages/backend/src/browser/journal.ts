@@ -65,27 +65,40 @@ export function isJournaled(method: string, path: string): boolean {
     && !bare.startsWith("/api/peer/hub/");
 }
 
-/** The creates whose new row the caller may name with `id` in the JSON body and that otherwise get a random one: a note, a copy of one,
+/** The creates whose new row the caller may name in the JSON body (`idKey`) and that otherwise get a random one: a note, a copy of one,
  *  a link, a canvas (routes/nodes.ts, edges.ts, canvases.ts), a task standalone or under a note and a focus record (modules/tasks create.ts,
- *  focus.ts). A tag is not here: with no id it gets the same id on every run (tagWrites.ts), and giving it a random one would change that. */
-const CREATES_NAMED_BY_CALLER = [
-  /^\/api\/nodes$/, /^\/api\/nodes\/[^/]+\/duplicate$/, /^\/api\/edges$/, /^\/api\/canvases$/,
-  /^\/api\/tasks$/, /^\/api\/nodes\/[^/]+\/tasks$/, /^\/api\/tasks\/focus$/,
+ *  focus.ts), an article saved as a note (modules/rss/routes.ts, `node_id`), an outside calendar (modules/external_calendars/routes.ts:
+ *  the browser app sets no ONDEN_SECRET_KEY, so today it refuses that create before making an id; listed so a replay stays right without
+ *  relying on that) and the tag a pack makes (routes/tags.ts POST /import, services/tagPacks.ts installTagPack).
+ *  A tag made by name is not here: with no id it gets the same id on every run (tagWrites.ts), and giving it a random one would change that.
+ *  Every create that takes the caller's id and otherwise makes a random one is either here or excused with its reason in
+ *  test/guards/journalCallerIds.guard.test.ts, which turns red for one that is neither. */
+const CREATES_NAMED_BY_CALLER: ReadonlyArray<{ route: RegExp; idKey: string }> = [
+  { route: /^\/api\/nodes$/, idKey: "id" }, { route: /^\/api\/nodes\/[^/]+\/duplicate$/, idKey: "id" },
+  { route: /^\/api\/edges$/, idKey: "id" }, { route: /^\/api\/canvases$/, idKey: "id" },
+  { route: /^\/api\/tasks$/, idKey: "id" }, { route: /^\/api\/nodes\/[^/]+\/tasks$/, idKey: "id" }, { route: /^\/api\/tasks\/focus$/, idKey: "id" },
+  { route: /^\/api\/rss\/items\/[^/]+\/save$/, idKey: "node_id" },
+  { route: /^\/api\/external-calendars$/, idKey: "id" },
+  { route: /^\/api\/tags\/import$/, idKey: "id" },
 ];
 
 /**
- * `request` as it is logged and run: a create from CREATES_NAMED_BY_CALLER whose body names no `id` gets one, so its replay makes the row
+ * `request` as it is logged and run: a create from CREATES_NAMED_BY_CALLER whose body names no id gets one, so its replay makes the row
  * under the id the first run answered with. Any other request, and a body that is not a JSON object, is returned as it is.
  *   withCallerId({ method: "POST", path: "/api/nodes", headers, body: '{"title":"a"}' })   // body '{"title":"a","id":"<new uuid>"}'
  */
 export function withCallerId<R extends Omit<JournalEntry, "seq">>(request: R): R {
-  if (request.method.toUpperCase() !== "POST" || !CREATES_NAMED_BY_CALLER.some((route) => route.test(request.path.split("?")[0]))) return request;
+  const path = request.path.split("?")[0];
+  const create = request.method.toUpperCase() === "POST" ? CREATES_NAMED_BY_CALLER.find(({ route }) => route.test(path)) : undefined;
+  if (!create) return request;
   let body: unknown = {};
   if (request.body && request.body.byteLength > 0) {
     try { body = JSON.parse(new TextDecoder().decode(request.body)); } catch { return request; }
   }
-  if (typeof body !== "object" || body === null || Array.isArray(body) || "id" in body) return request;
-  const named = new TextEncoder().encode(JSON.stringify({ ...body, id: crypto.randomUUID() })).buffer as ArrayBuffer;
+  // A key that is present but is no id (null, "") is left as it came: every create on the list answers it 400 (a zod `.uuid().optional()`,
+  // or installTagPack's own check), so neither run makes a row and there is nothing to replay under another id.
+  if (typeof body !== "object" || body === null || Array.isArray(body) || create.idKey in body) return request;
+  const named = new TextEncoder().encode(JSON.stringify({ ...body, [create.idKey]: crypto.randomUUID() })).buffer as ArrayBuffer;
   // the body was empty: it is JSON now (the length the page sent is not the length of this one)
   const headers = request.headers.filter(([name]) => !/^content-(type|length)$/i.test(name));
   return { ...request, headers: [...headers, ["content-type", "application/json"]], body: named };

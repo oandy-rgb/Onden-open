@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-17）
 > 涵蓋：scripts/lib/vendorNames.mjs, packages/frontend/src/test/guards/aiVendorNames.guard.test.ts, packages/backend/src/test/guards/aiVendorNames.guard.test.ts
+> 驗證：packages/backend/src/test/guards/aiVendorNames.guard.test.ts#nothing outside the protocol folder names a provider, a product or a model family；packages/frontend/src/test/guards/aiSettingsPage.guard.test.ts#the page's zh-TW wording, keys and values, names none
 
 | 項目 | 內容 |
 | --- | --- |

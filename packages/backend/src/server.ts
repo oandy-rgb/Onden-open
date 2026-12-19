@@ -5,6 +5,7 @@ import { lateTestLabelOn, takeUpLateTestLabel } from "./spine/lateTestLabel.js";
 import { log } from "./logger.js";
 import { PERMANENT_DELETE_BATCHES_1_TO_6_MERGED, UNFINISHED_TRANSPORT_TEST, peerTransportOn, transportStartProblem } from "./services/peerAdmission.js";
 import { countVersionMisses } from "./spine/noteVersions.js";
+import { countBodyEditMisses } from "./services/bodyEdits.js";
 import { config, isTest } from "./config.js";
 import { startPeriodicJob } from "./backgroundJobs.js";
 import { hubScheduleDeps, isDesktopBackend } from "./services/peerJoin.js";
@@ -62,6 +63,9 @@ if (!isTest()) {
   {
     const misses = await countVersionMisses();
     log[misses > 0 ? "warn" : "info"]("versions", `local writes that changed a note without minting its version: ${misses}`);
+    // migration 307 counts the same way a version of a note's text minted here without its edit (services/bodyEdits.ts)
+    const editMisses = await countBodyEditMisses();
+    log[editMisses > 0 ? "warn" : "info"]("versions", `versions of a note's text minted without their edit: ${editMisses}`);
   }
   // Before anything asks what day it is (the task scheduler, the first request).
   {

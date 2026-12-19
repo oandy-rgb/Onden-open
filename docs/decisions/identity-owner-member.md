@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：packages/backend/src/spine/spaceAccess.ts, packages/backend/src/routes/invites.ts
+> 驗證：packages/backend/src/test/spaceAccess.integration.test.ts#a member never manages a shared space, however they got in (§8.1.8: only the owner)；packages/backend/src/test/participantSessions.integration.test.ts#is never wider than the person: when they lose edit in a space, the session can no longer write there; when they leave it, it cannot read it
 
 | 項目 | 內容 |
 | --- | --- |

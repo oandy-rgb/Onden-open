@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-12-01）
 > 主題：共編（以 [coediting-phase-2.md](coediting-phase-2.md) 為準）
+> 驗證：無（尚未實作）
 > 涵蓋：packages/frontend/src/browserApp/BrowserAppShell.tsx, packages/frontend/src/lib/data/sendingHere.ts
 
 | 項目 | 內容 |

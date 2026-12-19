@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：無（擁有者的原則，沒有對應的程式）
+> 驗證：packages/backend/src/test/moduleOffLeavesNoTrace.integration.test.ts#every module the owner can switch off leaves no trace: writes refused, no longer offered, no background work, nothing sent out (except the listed traces)；packages/backend/src/test/moduleOffNoTrace.test.ts#refuses writes under each route prefix, and serves them when on
 
 | 項目 | 內容 |
 | --- | --- |

@@ -142,6 +142,12 @@ export function setAppState(
   for (const l of [...listeners]) l();
 }
 
+/** `listener` hears each change of which note is selected (not every store change); returns the unsubscribe. */
+export function subscribeSelectedId(listener: (selectedId: string | null) => void): () => void {
+  let last = state.selectedId;
+  return subscribeApp(() => { if (state.selectedId !== last) { last = state.selectedId; listener(last); } });
+}
+
 export function subscribeApp(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };

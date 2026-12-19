@@ -50,7 +50,7 @@ PGlite 只有一條連線，而後端假設「握著交易的 client 之外，�
 | `node:fs` 其他（`auth.ts` 密鑰檔 `content/.auth-secret`、`git.ts`、備份暫存、匯出） | **第 2 批已處理**：auth 密鑰每次啟動隨機產生（本機登入每次重簽，不必存）；`git.ts`、備份暫存不提供；匯出改走 fflate。 |
 | `node:crypto`（約 37 檔：`randomUUID`、`createHash`、AES 一處） | **第 2 批已處理**：`browser-shims/crypto.mjs`（`@noble/hashes` 同步 SHA-256；WebCrypto 是非同步的，`sha256Hex` 是同步呼叫）。AES（API 金鑰加密）試用版不提供。 |
 | `Buffer`、`node:path`、`node:url`、`node:events`、`node:util` | **第 2 批已處理**：`buffer`、`path-browserify`、`events`、小型 `url`／`util` 替身（`isDeepStrictEqual` 為結構比較）。 |
-| `node:stream`、`archiver`、`yauzl`、`zlib`（備份 zip） | **第 2 批已處理**：`archiver` 以 fflate 實作（`browser-shims/archiver.mjs`），完整備份與匯出在 worker 內可用；`yauzl`（還原上傳）**第 3 批已提供**：`browser-shims/vfs.mjs`（記憶體檔案系統，`node:fs`、`fs/promises` 的替身）、`yauzl.mjs`（fflate 讀 zip）、`stream.cjs` 補了 `Readable.fromWeb`、`Transform`、`pipeline`；後端服務碼沒改，見 browser-app.md §12.3。媒體檔仍不保存。 |
+| `node:stream`、`zlib`（備份 zip） | **已處理**：後端本身只用 fflate 寫讀 zip（`services/zip.ts`，伺服器與瀏覽器版同一份，不再有 `archiver`／`yauzl` 替身）；瀏覽器版只替換底層：`browser-shims/vfs.mjs`（記憶體檔案系統，`node:fs`、`fs/promises` 的替身）、`stream.cjs` 補了 `Readable.fromWeb`／`toWeb`、`Transform`、`pipeline`，見 browser-app.md §12.3。 |
 | `sharp`（原生模組，圖片縮圖） | **已收（第 4 批）**：`services/imageCodec.ts` 的 `imageCodec()`／`useImageCodec()`；伺服器預設 sharp，瀏覽器版用 `createImageBitmap`＋`OffscreenCanvas`（browser-app.md §14.4）。 |
 | `safeFetch.ts`（`node:http/dns/net`）、RSS、頁面中繼資料 | 瀏覽器版不提供（CORS、SSRF 防護依賴 DNS）。 |
 | `simple-git`、`@octokit`、`web-push`、`pagefind` | 瀏覽器版不提供（路由層回 404＋白話說明）。 |

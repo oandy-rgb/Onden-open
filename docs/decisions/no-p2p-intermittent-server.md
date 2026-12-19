@@ -3,6 +3,7 @@
 > 狀態：現行（最後確認 2026-11-17）
 > 主題：共編（以 [coediting-phase-2.md](coediting-phase-2.md) 為準）
 > 涵蓋：docker/postgres/Dockerfile, packages/backend/db/migrations/158_drop_age.sql, docs/design/intermittent-server.md
+> 驗證：無（沒有測試斷言「不做點對點同步」或「拿掉 Apache AGE」；原則與一次性遷移）
 
 | 項目 | 內容 |
 | --- | --- |

@@ -3,5 +3,13 @@
   "codeReferences": {},
   "noCoverage": [
     "docs/research/full-feature-audit.md"
+  ],
+  "noDecisionTest": [
+    "docs/decisions/coediting-phase-2.md",
+    "docs/decisions/no-p2p-intermittent-server.md",
+    "docs/decisions/one-sync-path-tabs-devices.md",
+    "docs/decisions/shared-space-home.md",
+    "docs/decisions/tag-model.md",
+    "docs/decisions/three-layers-folder-moc.md"
   ]
 }

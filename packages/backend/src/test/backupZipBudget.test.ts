@@ -33,7 +33,7 @@ describe("backup zip size budget", () => {
   });
 
   it("still refuses an attachment that claims more than its type allows", async () => {
-    await expect(open([{ name: png, data: Buffer.alloc(1024), deflate: true, declaredSize: 4 * 1024 ** 3 - 1 }]))
+    await expect(open([{ name: png, data: Buffer.alloc(1024), deflate: true, declaredSize: 3 * 1024 ** 3 }]))
       .rejects.toMatchObject({ code: "entry_too_large" });
   });
 

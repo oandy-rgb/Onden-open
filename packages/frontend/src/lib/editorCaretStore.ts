@@ -52,6 +52,17 @@ export function focusEditorAt(noteId: string, offset: number): boolean {
   return !!open;
 }
 
+/** Like focusEditorAt, for an editor that is not open yet (the note page is still opening): focuses it the moment it
+ *  registers, or gives up after `waitMs`. Returns a cancel. */
+export function focusEditorWhenOpen(noteId: string, offset: number, waitMs = 4000): () => void {
+  if (focusEditorAt(noteId, offset)) return () => {};
+  let done = false;
+  const stop = () => { done = true; clearInterval(timer); clearTimeout(giveUp); };
+  const timer = setInterval(() => { if (!done && focusEditorAt(noteId, offset)) stop(); }, 50);
+  const giveUp = setTimeout(stop, waitMs);
+  return stop;
+}
+
 /** Put the caret of the open editor of `noteId` at `offset`, leaving focus and scroll alone; false when no editor shows the note. */
 export function placeEditorCaret(noteId: string, offset: number): boolean {
   const open = controls.get(noteId);

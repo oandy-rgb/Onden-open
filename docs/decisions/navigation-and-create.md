@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-30）
 > 涵蓋：packages/frontend/src/settings/NavigationSetting.tsx, packages/frontend/src/lib/navLayout.ts, packages/frontend/src/lib/createKinds.ts, packages/frontend/src/lib/sidebarFlatten.ts, packages/frontend/src/components/PlacePicker.tsx
+> 驗證：packages/frontend/src/test/createSheet.test.tsx#lists the 白板 kind whatever the stored module list says；packages/frontend/src/test/navLayout.test.ts#desktop: every core page then every module page; phone: only 任務 (標籤 is no destination: the sidebar lists tags)
 
 | 項目 | 內容 |
 | --- | --- |

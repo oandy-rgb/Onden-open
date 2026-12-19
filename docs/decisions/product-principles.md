@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：無（擁有者的原則，沒有對應的程式）
+> 驗證：packages/backend/src/test/exportCompleteness.integration.test.ts#every kind of content a note can hold is in every export, or is a named loss
 
 | 項目 | 內容 |
 | --- | --- |

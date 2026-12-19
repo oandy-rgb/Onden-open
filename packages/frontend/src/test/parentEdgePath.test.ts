@@ -168,3 +168,48 @@ describe("rounded corners", () => {
     pts.slice(1).forEach((p, i) => expect(p.x).toBeGreaterThanOrEqual(pts[i]!.x - 1e-9));
   });
 });
+
+describe("hand-dragged siblings share one parent trunk", () => {
+  it("nudging siblings horizontally keeps all unobstructed lines on the leftmost sibling's trunk", () => {
+    const parent: CardRect = { x: 0, y: 200, width: 240, height: 140 };
+    const from = { x: parent.x + parent.width, y: parent.y + parent.height / 2 };
+    const kids: CardRect[] = [
+      { x: 320, y: 0, width: 240, height: 110 },
+      { x: 375, y: 140, width: 240, height: 110 },
+      { x: 420, y: 290, width: 240, height: 110 },
+      { x: 320, y: 430, width: 240, height: 110 },
+    ];
+    const trunks = new Set<number>();
+    for (const child of kids) {
+      const to = { x: child.x, y: child.y + child.height / 2 };
+      const plan = parentLinePlan(from, to, kids.filter((k) => k !== child), kids);
+      expect(plan.channel).toBeNull();
+      trunks.add(plan.trunk);
+      const pts = points(parentEdgePath(
+        { sourceX: from.x, sourceY: from.y, sourcePosition: "right", targetX: to.x, targetY: to.y, targetPosition: "left" },
+        { trunk: plan.trunk },
+      ));
+      for (const other of kids) {
+        if (other === child) continue;
+        pts.slice(1).forEach((b, i) => expect(segmentHitsRect(pts[i]!, b, { x: other.x, y: other.y, w: other.width, h: other.height })).toBe(false));
+      }
+    }
+    expect(trunks).toEqual(new Set([280]));
+  });
+
+  it("a sibling dragged directly behind another sibling still detours and never crosses it", () => {
+    const parent: CardRect = { x: 0, y: 120, width: 240, height: 120 };
+    const from = { x: parent.x + parent.width, y: parent.y + parent.height / 2 };
+    const front: CardRect = { x: 320, y: 120, width: 240, height: 120 };
+    const behind: CardRect = { x: 640, y: 120, width: 240, height: 120 };
+    const kids = [front, behind];
+    const to = { x: behind.x, y: behind.y + behind.height / 2 };
+    const plan = parentLinePlan(from, to, [front], kids);
+    expect(plan.channel).not.toBeNull();
+    const pts = points(parentEdgePath(
+      { sourceX: from.x, sourceY: from.y, sourcePosition: "right", targetX: to.x, targetY: to.y, targetPosition: "left" },
+      { channel: plan.channel ?? undefined, trunk: plan.trunk },
+    ));
+    pts.slice(1).forEach((b, i) => expect(segmentHitsRect(pts[i]!, b, { x: front.x, y: front.y, w: front.width, h: front.height })).toBe(false));
+  });
+});

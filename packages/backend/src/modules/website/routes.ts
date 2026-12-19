@@ -2,7 +2,7 @@ import { attachmentHeaders } from "../../downloadHeaders.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { DIAGRAM_LIMITS } from "@onden/markdown";
-import archiver from "archiver";
+import { Readable } from "node:stream";
 import { getWorkspaceId, withTransaction } from "../../db.js";
 import { getDiff } from "../../git.js";
 import type { ActorCtx } from "../../types.js";
@@ -12,6 +12,7 @@ import { withIdempotencyClaim } from "../../spine/idempotency.js";
 // Routes only — the publishing machinery lives behind modules/website/publishing/'s
 // one entry (index.ts).
 import {
+  bundleZip,
   ensureSiteBundle,
   readSearchIndexFile,
   storedSiteBundle,
@@ -273,16 +274,7 @@ router.get("/export-static", async (c) => {
     throw e;
   }
 
-  const arc = archiver("zip", { zlib: { level: 6 } });
-  const chunks: Buffer[] = [];
-  await new Promise<void>((resolve, reject) => {
-    arc.on("data", (chunk: Buffer) => chunks.push(chunk));
-    arc.on("end", resolve);
-    arc.on("error", reject);
-    arc.directory(bundle.tree, false);
-    void arc.finalize();
-  });
-  return new Response(Buffer.concat(chunks), {
+  return new Response(Readable.toWeb(await bundleZip(bundle)) as ReadableStream, {
     headers: {
       ...attachmentHeaders(`site-static-${Date.now()}.zip`, "application/zip"),
     },

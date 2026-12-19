@@ -159,6 +159,12 @@ describe.skipIf(!isTestDb)("a body the note shows merged: the list and keeping t
     const versionsAfter = await versions();
     expect(versionsAfter.misses, "the text it writes is minted as a version (no version miss)").toBe(versionsBefore.misses);
     expect(versionsAfter.hashes.slice(versionsBefore.hashes.length), "one new body version: the text kept").toEqual([sha256Hex(shownBefore)]);
+    // its edit (migration 307, services/bodyEdits.ts): worked out from a version B holds (the shown text is no version: its latest), exact, none missed
+    const edit = await onNode(b.node, async () => (await q<{ source: string; lands: string; parent_by: string; misses: string }>(
+      `SELECT e.source, e.lands, e.parent_by, (SELECT body_edit_misses::text FROM sync_clock WHERE workspace_id = $2) AS misses
+         FROM note_body_edits e JOIN note_versions v ON v.note_id = e.note_id AND v.version_key = e.version_key
+        WHERE e.note_id = $1 AND v.content_hash = $3`, [id, b.ws, sha256Hex(shownBefore)])).rows);
+    expect(edit).toEqual([{ source: "derived", lands: "exact", parent_by: expect.stringMatching(/^(hash|latest)$/), misses: "0" }]);
     expect(await kindOf(b, id)).toBe("none");
     expect(await bodyHeads(b, id)).toBe(0);
     expect(await conflicts(b)).toEqual([]);

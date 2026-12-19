@@ -1,6 +1,7 @@
 # 同步的合併只能是 join；其他一律是由資料算出的檢視，合併時不寫回；證明走窮舉與形式化兩條路
 
 > 狀態：現行（最後確認 2026-12-09）
+> 驗證：packages/backend/src/test/stampedLifeAlgebra.test.ts#idempotent: merge(S, S) is S；packages/backend/src/test/stampedLifeAlgebra.test.ts#commutative; the merge makes nothing of its own; the life of each row is the larger of the two；packages/backend/src/test/stampedLifeAlgebra.test.ts#associative
 > 涵蓋：packages/backend/src/spine/stampedMerge/**、packages/backend/src/spine/stampedImport.ts
 
 | 項目 | 內容 |

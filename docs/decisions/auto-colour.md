@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：packages/frontend/src/lib/appColors.ts, packages/frontend/src/styles/tokens.css
+> 驗證：packages/frontend/src/test/appColors.test.ts#stores the computed CSS and page colours, and the default seed stores nothing；packages/frontend/src/test/appColors.test.ts#THEME_COLORS are the default page colours
 
 | 項目 | 內容 |
 | --- | --- |

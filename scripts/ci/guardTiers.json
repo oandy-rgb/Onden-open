@@ -167,6 +167,10 @@
       "tier": "block",
       "reason": "排程：每週效能量測與預算檢查（不在合併必跑清單）"
     },
+    ".github/workflows/ci.yml#lean-changed": {
+      "tier": "block",
+      "reason": "同步核心變更時驗證 Lean 證明與實作差異"
+    },
     ".github/workflows/ci.yml#scheduled-lean": {
       "tier": "block",
       "reason": "排程：Lean 模型與證明（不在合併必跑清單）"
@@ -226,6 +230,10 @@
     "packages/backend/src/test/guards/aiVendorNames.guard.test.ts": {
       "tier": "must-fix",
       "reason": "文案不出現 AI 廠商名：用字規則，不保護資料或權限"
+    },
+    "packages/backend/src/test/guards/leanTraceability.guard.test.ts": {
+      "tier": "block",
+      "reason": "同步定理與實作行為測試的對應不可遺漏"
     },
     "packages/backend/src/test/guards/allowlist.guard.test.ts": {
       "tier": "must-fix",
@@ -299,6 +307,10 @@
       "tier": "must-fix",
       "reason": "重複程式清掃的主人規則"
     },
+    "packages/backend/src/test/guards/exportKnownLosses.guard.test.ts": {
+      "tier": "block",
+      "reason": "匯出承諾：使用者資料表都納入備份／匯出或明確列為已知遺漏（資料可靠）"
+    },
     "packages/backend/src/test/guards/freshProof.guard.test.ts": {
       "tier": "block",
       "reason": "新鮮證明票券的身分規則（權限／身分）"
@@ -311,9 +323,17 @@
       "tier": "must-fix",
       "reason": "歷史規則只寫一處：重複程式"
     },
+    "packages/backend/src/test/guards/journalCallerIds.guard.test.ts": {
+      "tier": "block",
+      "reason": "瀏覽器版日誌重播時由呼叫者命名的建立必須保留原 id，否則重播產生重複列（資料可靠）"
+    },
     "packages/backend/src/test/guards/jsonBodyDoor.guard.test.ts": {
       "tier": "block",
       "reason": "重複鍵的 JSON body 只從一個門進（輸入安全邊界）"
+    },
+    "packages/backend/src/test/guards/moduleOffTraces.guard.test.ts": {
+      "tier": "block",
+      "reason": "模組關閉承諾：關掉模組後不留介面與背景痕跡（產品承諾行為測試）"
     },
     "packages/backend/src/test/guards/neverLeaves.guard.test.ts": {
       "tier": "block",

@@ -642,6 +642,19 @@ export interface NoteBlockRefs {
   workspace_id: string;
 }
 
+export interface NoteBodyEdits {
+  gen: Generated<number>;
+  lands: string;
+  note_id: string;
+  ops: Json;
+  parent_by: string;
+  parent_keys: string[];
+  source: string;
+  unit: Generated<string>;
+  version_key: string;
+  workspace_id: string;
+}
+
 export interface NoteLinkIndex {
   link_lc: Generated<string[]>;
   link_slug: Generated<string[]>;
@@ -950,6 +963,7 @@ export interface StructureLog {
 }
 
 export interface SyncClock {
+  body_edit_misses: Generated<Int8>;
   hlc_counter: Generated<number>;
   hlc_wall: Generated<Int8>;
   merge_batches: Generated<Int8>;
@@ -1194,6 +1208,7 @@ export interface DB {
   note_anchor_places: NoteAnchorPlaces;
   note_base_links: NoteBaseLinks;
   note_block_refs: NoteBlockRefs;
+  note_body_edits: NoteBodyEdits;
   note_link_index: NoteLinkIndex;
   note_pointers: NotePointers;
   note_shown_bodies: NoteShownBodies;

@@ -30,7 +30,6 @@
     "packages/frontend/public/fonts": { "what": "介面字型 Fraunces、IBM Plex Sans、IBM Plex Mono（字型檔直接放在 repo，不經 npm）", "licence": "OFL-1.1", "notice": "packages/frontend/public/fonts/OFL.txt" },
     "packages/markdown/src/vendor/perfect-freehand": { "what": "perfect-freehand（筆跡外框），收錄原始碼", "licence": "MIT", "notice": "packages/markdown/src/vendor/perfect-freehand/LICENSE" },
     "docs/research/eg-walker-bench/bench/src/vendor/eg-walker-reference": { "what": "eg-walker-reference（只用於研究比較，不隨產品執行）", "licence": "BSD-2-Clause", "notice": "docs/research/eg-walker-bench/bench/src/vendor/eg-walker-reference/NOTICE.md" },
-    "packages/frontend/public/sql.js": { "what": "sql.js 的 wasm 檔，從 npm 套件 sql.js 複製出來（套件本身列在上面的 MIT 一節）", "licence": "MIT", "notice": "THIRD_PARTY_NOTICES.md" },
-    "packages/backend/src/vendor/yauzl.d.ts": { "what": "我們自己為 yauzl 寫的型別宣告，不是第三方程式碼", "licence": "AGPL-3.0-only", "notice": "LICENSE" }
+    "packages/frontend/public/sql.js": { "what": "sql.js 的 wasm 檔，從 npm 套件 sql.js 複製出來（套件本身列在上面的 MIT 一節）", "licence": "MIT", "notice": "THIRD_PARTY_NOTICES.md" }
   }
 }

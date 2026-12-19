@@ -34,6 +34,9 @@ export const ASYNC_HOOKS_OWNERS: readonly string[] = ["requestContext.ts"];
 /** Only the database module imports the `pg` driver; it picks real Postgres or PGlite and everything else uses its `pool`/`q()`. */
 // ratchet:list PG_DRIVER_OWNERS
 export const PG_DRIVER_OWNERS: readonly string[] = ["db.ts", "dbPglite.ts"]; // dbPglite.ts: type-only import of pg.Pool for the PGlite stand-in
+/** Zips are written and read in one place, so what a zip may hold (unsafe names, sizes, ZIP64) is checked once. */
+// ratchet:list ZIP_OWNERS
+export const ZIP_OWNERS: readonly string[] = ["services/zip.ts"];
 /** A route reads and writes the database through the service that owns the rows, not through `.query(` / `q(`. */
 // ratchet:list ROUTE_SQL_OWNERS
 export const ROUTE_SQL_OWNERS: readonly string[] = [];

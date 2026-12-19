@@ -7,7 +7,7 @@ import { asyncHooksLines, pgDriverLines, consoleUses, routeSqlUses, processEnvUs
 import { compareToBaseline } from "../../../../../scripts/allowlistLib.mjs";
 import { backendViolations, RULE_META } from "./allowlist/fileRules.js";
 import { ownerCovered } from "../../../../../scripts/entrypointsCatalog.mjs";
-import { ASYNC_HOOKS_OWNERS, CONSOLE_OWNERS, PG_DRIVER_OWNERS, importAllowed, inOwners, isRouteFile, PROCESS_ENV_OWNERS, RAW_SQL_OWNERS, ROUTE_IMPORTS, ROUTE_SQL_OWNERS, SET_INTERVAL_OWNERS, SQL_FRAGMENT_HELPERS } from "./allowlist/owners.js";
+import { ASYNC_HOOKS_OWNERS, CONSOLE_OWNERS, PG_DRIVER_OWNERS, importAllowed, inOwners, isRouteFile, PROCESS_ENV_OWNERS, RAW_SQL_OWNERS, ROUTE_IMPORTS, ROUTE_SQL_OWNERS, SET_INTERVAL_OWNERS, SQL_FRAGMENT_HELPERS, ZIP_OWNERS } from "./allowlist/owners.js";
 
 describe("process.env", () => {
   it("catches every way of reading it", () => {
@@ -121,6 +121,7 @@ describe("every owner is a catalog entry", () => {
     expect(explain("CONSOLE_OWNERS", uncovered(CONSOLE_OWNERS, "be-console"))).toBe("");
     expect(explain("RAW_SQL_OWNERS", uncovered(RAW_SQL_OWNERS, "be-raw-sql"))).toBe("");
     expect(explain("ROUTE_SQL_OWNERS", uncovered(ROUTE_SQL_OWNERS, "be-route-pool-query"))).toBe("");
+    expect(explain("ZIP_OWNERS", uncovered(ZIP_OWNERS, "be-zip"))).toBe("");
   });
 });
 

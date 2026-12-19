@@ -552,3 +552,48 @@ describe("removed-paths.json: what the mirror leaves out (one list for push, ver
     expect(loadRemovedRules(fixture({}))).toEqual({ files: [], prefixes: [], imagesUnder: [], imageExtensions: [] });
   });
 });
+
+describe("驗證：a current decision names a test that would fail if the decision were violated", () => {
+  const decision = (verify: string | null, status = "現行") => `# 決定\n\n> 狀態：${status}\n> 涵蓋：無（原則）\n${verify === null ? "" : `> ${verify}\n`}\nwords\n`;
+  const TESTS = { "packages/backend/src/test/pin.test.ts": "describe('x', () => {\n  it(\"keeps the promise\", () => {});\n  // it(\"only a comment\") is not a test call\n});\n" };
+  const run = (files: Record<string, string>, noDecisionTest: string[] = []) => checkDocs(fixture({ ...TESTS, ...files }), { baseline: { noCoverage: [], noDecisionTest } });
+
+  it("a named test that exists passes", () => {
+    const r = run({ "docs/decisions/a.md": decision("驗證：packages/backend/src/test/pin.test.ts#keeps the promise") });
+    expect(r.total).toBe(0);
+  });
+  it("several tests are separated by 「；」, and each is checked", () => {
+    const r = run({ "docs/decisions/a.md": decision("驗證：packages/backend/src/test/pin.test.ts#keeps the promise；packages/backend/src/test/pin.test.ts#renamed away") });
+    expect(messages(r.problems.verifies)).toEqual(["驗證 在 packages/backend/src/test/pin.test.ts 裡找不到名為「renamed away」的 it／test -> 測試改名或刪掉了？"]);
+  });
+  it("negative controls: a missing file, a name only in a comment, and a bad format all fail", () => {
+    const gone = run({ "docs/decisions/a.md": decision("驗證：packages/backend/src/test/none.test.ts#x") });
+    expect(messages(gone.problems.verifies)).toEqual(["驗證 指到不存在的測試檔 -> packages/backend/src/test/none.test.ts"]);
+    const comment = run({ "docs/decisions/a.md": decision("驗證：packages/backend/src/test/pin.test.ts#only a comment") });
+    expect(comment.problems.verifies.length).toBe(1);
+    const format = run({ "docs/decisions/a.md": decision("驗證：pin.ts") });
+    expect(messages(format.problems.verifies)[0]).toContain("格式");
+  });
+  it("a skipped or todo test pins nothing, an it.fails still runs", () => {
+    const files = { "packages/backend/src/test/skipped.test.ts": "it.skip(\"was a promise\", () => {});\nit.todo(\"later\");\nit.fails(\"pinned finding\", () => {});\n" };
+    for (const name of ["was a promise", "later"]) {
+      expect(run({ ...files, "docs/decisions/a.md": decision(`驗證：packages/backend/src/test/skipped.test.ts#${name}`) }).problems.verifies.length, name).toBe(1);
+    }
+    expect(run({ ...files, "docs/decisions/a.md": decision("驗證：packages/backend/src/test/skipped.test.ts#pinned finding") }).problems.verifies).toEqual([]);
+  });
+  it("a current decision with no 驗證 line fails; the README and non-current decisions are not asked", () => {
+    expect(messages(run({ "docs/decisions/a.md": decision(null) }).problems.verifies).length).toBe(1);
+    expect(run({ "docs/decisions/README.md": decision(null) }).problems.verifies).toEqual([]);
+    expect(run({ "docs/decisions/old.md": decision(null, "歷史紀錄") }).problems.verifies).toEqual([]);
+  });
+  it("「無（原因）」needs a reason and a place on the shrink-only list; a listed decision that gains a test must leave the list", () => {
+    const none = { "docs/decisions/a.md": decision("驗證：無（原則，沒有程式能釘住）") };
+    expect(messages(run(none).problems.verifies)[0]).toContain("noDecisionTest");
+    expect(run(none, ["docs/decisions/a.md"]).total).toBe(0);
+    expect(messages(run({ "docs/decisions/a.md": decision("驗證：無") }, ["docs/decisions/a.md"]).problems.verifies)[0]).toContain("要寫原因");
+    const tested = run({ "docs/decisions/a.md": decision("驗證：packages/backend/src/test/pin.test.ts#keeps the promise") }, ["docs/decisions/a.md"]);
+    expect(tested.problems.exceptions.map((p: { f: string }) => p.f)).toEqual(["docs/decisions/a.md"]);
+    const stale = run({}, ["docs/decisions/gone.md"]);
+    expect(stale.problems.exceptions.length).toBe(1);
+  });
+});

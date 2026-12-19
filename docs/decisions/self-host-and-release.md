@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-20）
 > 涵蓋：scripts/public-mirror/**, scripts/release.sh, .github/workflows/release.yml, docs/self-host/*.md
+> 驗證：packages/markdown/src/test/guards/licencePolicy.guard.test.ts#this repo passes: shipped packages, files kept in the repo, our own packages, and the notices file
 
 | 項目 | 內容 |
 | --- | --- |

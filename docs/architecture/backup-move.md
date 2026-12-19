@@ -1,10 +1,13 @@
 # 備份還原與搬整個工作區
 
-> 狀態：現行（最後確認 2026-11-22；版本歷史見下節）
+> 狀態：現行（最後確認 2026-12-03；版本歷史見下節）
 > 涵蓋：packages/backend/src/services/backup*.ts, packages/backend/src/spine/importedHistory.ts, packages/backend/src/routes/backup.ts
 
 程式：`packages/backend/src/services/backupArchive.ts`（寫出）、`backupFile.ts`（檢查上傳）、`backupRestore.ts`（還原）、
 `backupWorkspaceMove.ts`、`backupExtras.ts`、`backupSystemAttrs.ts`、`backupLinks.ts`；介面在「設定 › 你的資料 › 從備份還原」。
+zip 本身由 `services/zip.ts` 寫與讀（fflate，伺服器與瀏覽器版同一份）：寫出時一個檔一個檔串流，超過 4 GiB 或 65,535 個檔寫 ZIP64；
+讀上傳時先檢查整個中央目錄（絕對路徑、`..`、反斜線、壞掉的標頭），再一塊一塊解壓並核對宣告的大小。
+`backupFile.ts` 只管備份格式自己的規則（哪些檔名、大小上限、壓縮比、符號連結、重複、加密、manifest）。
 2026-11-06 用正式站完整資料（874 篇、489 篇在垃圾桶、5 個空間）走「伺服器 → 桌面 → 瀏覽器 → 新伺服器」後的修正與新模式。
 
 ## 一般還原（empty／merge）現在保證的

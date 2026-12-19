@@ -12,7 +12,7 @@ export { buildAndEnqueueSnapshot, listSnapshots, republishSite, warmHandwritingP
 export { buildPublishPreview } from "./preview.js";
 export { performPagesPush } from "./pagesPush.js";
 export { StaticSiteUnavailable } from "./staticSite.js";
-export { ensureSiteBundle, storedSiteBundle, readSearchIndexFile } from "./siteBundle.js";
+export { bundleZip, ensureSiteBundle, storedSiteBundle, readSearchIndexFile } from "./siteBundle.js";
 export { loadServedSite, servedSiteVersion, publishedUrlFor, siteShowsMedia, singleNoteExport } from "./servedSite.js";
 export { noteSiteState, type NoteSiteState } from "./noteSiteState.js";
 export { overlaySiteConfig, leftOutNotes, blockedFromSite } from "./publishedSet.js";

@@ -65,9 +65,14 @@ export function parseHead(text) {
   const none = coverLine.match(/^無(?:[（(]\s*(.*?)\s*[）)])?\s*$/);
   const coversNothing = none ? { reason: none[1] ?? "" } : null;
   const covers = none ? [] : coverLine.split(/[,，、]/).map((s) => s.trim().replace(/^`|`$/g, "")).filter(Boolean);
+  // 「> 驗證：<測試檔>#<測試名稱>；…」：現行的產品決定要指名至少一個「違反決定就會失敗」的測試；「> 驗證：無（原因）」記在 baseline 的 noDecisionTest（只准減少）。
+  const verifyLine = field("驗證") ?? "";
+  const noTest = verifyLine.match(/^無(?:[（(]\s*(.*?)\s*[）)])?\s*$/);
+  const verifiesNothing = noTest ? { reason: noTest[1] ?? "" } : null;
+  const verifies = noTest ? [] : verifyLine.split("；").map((s) => s.trim().replace(/^`|`$/g, "")).filter(Boolean);
   // 由資料檔產生的文件（`<!-- 由 npm run … 產生 -->`）按定義與資料一致，不需要人來「最後確認」。
   const generated = /^<!-- 由 .*產生/m.test(headText);
-  return { status, statusLine, generated, confirmed: statusLine?.match(CONFIRMED)?.[1] ?? null, after: field("完成後"), covers, coversNothing, topic: parseTopic(field("主題")), headText };
+  return { status, statusLine, generated, confirmed: statusLine?.match(CONFIRMED)?.[1] ?? null, after: field("完成後"), covers, coversNothing, topic: parseTopic(field("主題")), verifies, verifiesNothing, hasVerifyLine: field("驗證") !== null, headText };
 }
 
 /**
@@ -401,6 +406,43 @@ export function checkCodeRefs(root, f, text, files, ctx = {}) {
 /** 這份文件的程式碼引用要不要查。 */
 export const wantsCodeRefs = (f, head) => alwaysChecked(f) || head.status === "現行";
 
+// ---- 驗證：決定要指名測試 ----
+export const isDecisionDoc = (f) => /^docs\/decisions\/(?!README\.md$)[^/]+\.md$/.test(f);
+const TEST_ENTRY = /^(\S+?\.(?:test|spec)\.tsx?)#(.+)$/;
+// it.skip／it.todo 不算：被跳過的測試釘不住任何決定（it.fails 算，它仍然會跑）。
+const TEST_CALL = /\b(?:it|test)(?:\.(?!(?:skip|todo)\b)[a-zA-Z]+)*(?:\.each\([^)]*\))?\(/;
+
+/** 一個「測試檔#測試名稱」：檔案要在 repo 裡，而且有一個 it／test 呼叫的那一行寫著這個名稱。 */
+export function checkTestEntry(root, entry, files) {
+  const m = entry.match(TEST_ENTRY);
+  if (!m) return `驗證 的格式是「<測試檔>#<測試名稱>」，用「；」隔開 -> ${entry}`;
+  const [, path, name] = m;
+  if (!files.has(path)) return `驗證 指到不存在的測試檔 -> ${path}`;
+  const text = readFileSync(join(root, path), "utf8");
+  if (!text.split("\n").some((line) => !/^\s*(\/\/|\*|\/\*)/.test(line) && line.includes(name) && TEST_CALL.test(line))) return `驗證 在 ${path} 裡找不到名為「${name}」的 it／test -> 測試改名或刪掉了？`;
+  return null;
+}
+
+/**
+ * 現行的產品決定（docs/decisions/*.md，不含 README）要宣告 `> 驗證：`：至少一個測試，或「無（原因）」。
+ * 「無」的決定登記在 baseline 的 noDecisionTest，那份清單只准減少。
+ * @returns {{ problems: {line:number,message:string}[], listedButTested: boolean }}
+ */
+export function checkDecisionTests(root, f, head, files, noDecisionTest) {
+  if (!isDecisionDoc(f) || head.status !== "現行") return { problems: [], listedButTested: false };
+  const out = [];
+  const listed = noDecisionTest.has(f);
+  if (!head.hasVerifyLine) out.push({ line: 1, message: "現行的決定要宣告 \"> 驗證：<測試檔>#<測試名稱>\"（違反這個決定就會失敗的測試），沒有就寫 \"> 驗證：無（原因）\" 並登記在 baseline 的 noDecisionTest" });
+  else if (head.verifiesNothing) {
+    if (!head.verifiesNothing.reason) out.push({ line: 1, message: "「> 驗證：無」要寫原因：`> 驗證：無（為什麼沒有測試能釘住這個決定）`" });
+    if (!listed) out.push({ line: 1, message: `宣告「驗證：無」的決定要登記在 ${BASELINE_FILE} 的 noDecisionTest；那份清單只准減少，新決定要附測試` });
+  } else {
+    for (const entry of head.verifies) { const bad = checkTestEntry(root, entry, files); if (bad) out.push({ line: 1, message: bad }); }
+    if (!head.verifies.length) out.push({ line: 1, message: "「> 驗證：」是空的：寫測試，或寫「無（原因）」" });
+  }
+  return { problems: out, listedButTested: listed && !head.verifiesNothing };
+}
+
 // ---- 5 涵蓋（glob）----
 export function globToRegExp(glob) {
   let re = "";
@@ -516,7 +558,8 @@ export function checkDocs(root, { files = listFiles(root), baseline = {}, now = 
   const fileSet = new Set(files);
   const exceptions = baseline.codeReferences ?? {};
   const noCoverage = new Set(baseline.noCoverage ?? []);
-  const problems = { links: [], status: [], codeRefs: [], covers: [], numbers: [], exceptions: [] };
+  const noDecisionTest = new Set(baseline.noDecisionTest ?? []);
+  const problems = { links: [], status: [], codeRefs: [], covers: [], numbers: [], exceptions: [], verifies: [] };
   const docs = [];
   const coversNothing = [];
   const add = (kind, f, list) => list.forEach((p) => problems[kind].push({ f, ...p }));
@@ -536,6 +579,9 @@ export function checkDocs(root, { files = listFiles(root), baseline = {}, now = 
     if (head.status === "現行" && head.coversNothing) coversNothing.push({ f, reason: head.coversNothing.reason });
     if (needsCover && !noCoverage.has(f)) problems.covers.push({ f, line: 1, message: `現行文件要宣告 "> 涵蓋：<glob>"（它描述哪些程式）；沒有對應程式的才登記在 ${BASELINE_FILE} 的 noCoverage，而那份清單只准減少，新文件不能加` });
     if (!needsCover && noCoverage.has(f)) problems.exceptions.push({ f, line: 1, message: `noCoverage 裡的文件已經有涵蓋、或不是現行 -> 從 ${BASELINE_FILE} 刪掉這一項` });
+    const decision = checkDecisionTests(root, f, head, fileSet, noDecisionTest);
+    add("verifies", f, decision.problems);
+    if (decision.listedButTested || (noDecisionTest.has(f) && isDecisionDoc(f) && head.status !== "現行")) problems.exceptions.push({ f, line: 1, message: `noDecisionTest 裡的決定已經有測試、或不是現行 -> 從 ${BASELINE_FILE} 刪掉這一項` });
     add("numbers", f, checkNumbers(root, text));
     if (wantsCodeRefs(f, head)) {
       counts.codeRefDocuments++;
@@ -551,15 +597,16 @@ export function checkDocs(root, { files = listFiles(root), baseline = {}, now = 
   // 鏡像拿掉的文件（掃描報告、部署紀錄）在鏡像裡不存在是正常的，清單照舊留著（私人庫裡它們存在，照常檢查）。
   for (const f of Object.keys(exceptions)) if (!mdFiles.includes(f) && !isRemovedPath(removed, f)) problems.exceptions.push({ f, line: 1, message: `例外清單裡的文件不存在 -> 從 ${BASELINE_FILE} 刪掉` });
   for (const f of noCoverage) if (!mdFiles.includes(f) && !isRemovedPath(removed, f)) problems.exceptions.push({ f, line: 1, message: `noCoverage 裡的文件不存在 -> 從 ${BASELINE_FILE} 刪掉` });
+  for (const f of noDecisionTest) if (!mdFiles.includes(f) && !isRemovedPath(removed, f)) problems.exceptions.push({ f, line: 1, message: `noDecisionTest 裡的文件不存在 -> 從 ${BASELINE_FILE} 刪掉` });
   const total = Object.values(problems).reduce((n, l) => n + l.length, 0);
-  return { problems, docs, counts, total, oldProposals: oldProposals(docs, now), exceptions, noCoverage: [...noCoverage], coversNothing, superseded };
+  return { problems, docs, counts, total, oldProposals: oldProposals(docs, now), exceptions, noCoverage: [...noCoverage], noDecisionTest: [...noDecisionTest], coversNothing, superseded };
 }
 
-const LABEL = { links: "壞連結", status: "狀態行", codeRefs: "過時的程式碼引用", covers: "涵蓋", numbers: "數字", exceptions: "例外清單" };
+const LABEL = { links: "壞連結", status: "狀態行", codeRefs: "過時的程式碼引用", covers: "涵蓋", numbers: "數字", exceptions: "例外清單", verifies: "決定的驗證" };
 
 export function summary(r) {
   const n = (k) => r.problems[k].length;
-  return `${r.counts.documents} markdown files checked, ${n("links")} broken link(s), ${n("status")} status line problem(s), ${n("codeRefs")} stale code reference(s), ${n("covers")} coverage problem(s), ${n("numbers")} stale number(s), ${n("exceptions")} exception list problem(s)`;
+  return `${r.counts.documents} markdown files checked, ${n("links")} broken link(s), ${n("status")} status line problem(s), ${n("codeRefs")} stale code reference(s), ${n("covers")} coverage problem(s), ${n("numbers")} stale number(s), ${n("exceptions")} exception list problem(s), ${n("verifies")} decision verification problem(s)`;
 }
 
 function printReport(r) {
@@ -571,6 +618,8 @@ function printReport(r) {
   console.log(`\n### 程式碼引用的例外清單（${ex.length}，只准減少）`);
   for (const [f, reason] of ex) console.log(`  ${f}  ${reason}`);
   console.log(`\n### 沒有涵蓋的現行文件（${r.noCoverage.length}，只准減少；每補一份「> 涵蓋：」就從清單刪一項）`);
+  console.log(`\n### 沒有測試能釘住的現行決定（${r.noDecisionTest.length}，只准減少；每附上一個測試就從 baseline 的 noDecisionTest 刪一項）`);
+  for (const f of r.noDecisionTest) console.log(`  ${f}`);
   console.log(`\n### 宣告沒有對應程式的現行文件（${r.coversNothing.length}；改程式不會提醒它們，內容對不對只能靠人看）`);
   for (const c of r.coversNothing) console.log(`  ${c.f}  ${c.reason}`);
   console.log(`\n### 被取代清單（${r.superseded.length}）`);

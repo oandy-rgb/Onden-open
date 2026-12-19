@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：packages/backend/src/modules/ai/index.ts, packages/frontend/src/modules/ai/index.ts
+> 驗證：packages/backend/src/modules/ai/ai.test.ts#skills go off with ai and come back with it, and ai starts off in a new workspace；packages/frontend/src/test/aiModuleOff.test.ts#a new workspace asks before AI starts, and skills are not on without it
 
 | 項目 | 內容 |
 | --- | --- |

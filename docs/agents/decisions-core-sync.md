@@ -413,3 +413,16 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 - **不變**：同步引擎與寫入佇列只登記「測試後重置」（`page`），正式行為不動；`appStore` 失去權限時只清由工作區內容產生的部分（選中的筆記、草稿、開著的白板、通知），是否上線、是否撤權仍歸同步引擎。
 - **守門**：`src/test/guards/moduleState.guard.test.ts`——叫 `…Store` 或頂層有 `let`／Map／Set 的 `lib/` 檔案要登記，未登記清單只減不增。
 - 寫測試時：模組狀態每個測試後都是空的，要用的錨點、快取在 `beforeEach` 放入，不要在檔案頂層放一次就指望它一直在。
+
+## 內文的修改紀錄：第 1 批只存（2026-12-13，migration 307；Eg-walker 第 1 步）
+
+- **做什麼**：每個內文版本（`created`、這台第一個版本、收到的除外）在同一筆交易裡多一列 `note_body_edits`：根據的版本（`parent_keys`）、修改（`ops`，UTF-16、以根據版本的文字為座標）、
+  `source`（`typed`／`derived`／`system`）、`lands`（`exact`／`merged`）。入口只有 `services/bodyEdits.ts` 的 `recordBodyEdits`，由 `applyBodyChange`（`updateNode`、還原、解衝突、Notion）呼叫；
+  白板與任務改名不經 `applyBodyChange`，各自呼叫一次。設計與業主 2026-12-13 的七題答案：[開工計畫](../architecture/proposals/eg-walker-step1-2026-12-13.md)。
+- **不讓存檔失敗**：算不出修改、資料庫拒收那一列，都退回 savepoint（一般存檔是 SQL 函式自己的 EXCEPTION 區塊）並只寫 warn；唯一例外是語句被取消（逾時）或連線斷了，那時交易本來就結束了，存檔以那個錯誤失敗、不被吞掉；提交時 `note_versions_have_body_edit` 數出沒記到的版本（`sync_clock.body_edit_misses`，`countBodyEditMisses`），不拒收。
+  每條正式路徑的測試斷言它是 0（`bodyEdits.integration.test.ts`、`noteVersions*.integration.test.ts`、`noteConflicts.integration.test.ts`）。
+- **找根據的版本**：先找「寫的人說他從哪份文字開始」（`base_markdown`），再找被取代的文字，以文字雜湊找同一則筆記同一代最新的那個版本（`parent_by = 'hash'`）；
+  都不是版本（例如存在兩個頭合起來的檢視上）就接這則筆記最新的版本、從它的文字換算（`latest`）。這台上這則筆記還沒有任何版本（收到時沒帶歷史的筆記、標籤第一次寫描述）時，
+  這一版和 `created` 一樣是重播的起點，不寫修改、也不算漏記。
+- **換算是純函式**：`deriveBodyEditOps`（`blockAnchors/changes.ts` 的 `deriveChangeSet(…, { joinNear: false })`，相隔幾個字的兩處不合成一處，沒改的字不換身分）；從空白開始直接記成一筆插入。
+- **沒動的**：合併規則與結果、修改包、快照、資料形狀（`syncClasses.json` 登記為 `separate`、還沒帶）。永久刪除靠外鍵連鎖（`note_versions` → `note_body_edits`），不另寫清理。

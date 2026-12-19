@@ -29,12 +29,11 @@
 // same file the zip holds for it, except that media links stay server paths:
 // the same index (vaultIndex "export"), file names (vaultBases) and rows.
 
+import type { Readable } from "node:stream";
 import { shownTagNames } from "./tagShownNames.js";
-import type archiver from "archiver";
 import { q } from "../db.js";
-import { log } from "../logger.js";
 import type { ActorCtx } from "../types.js";
-import { ArchiveClosed, pacedArchive, type ArchiveSink, type PacedArchive } from "./archiveStream.js";
+import { pacedArchive, produceArchive, type ArchiveSink } from "./archiveStream.js";
 import { NOTE_PAGES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { canReadMedia } from "./mediaAccess.js";
 import { readableScopeSql } from "./readPolicy.js";
@@ -610,23 +609,12 @@ export async function writeVault(
   return { notes, attachments: mediaCopied.size, tasks };
 }
 
-/** Write an archive in the background: `produce` fills it while the caller
- *  streams `out.archive`. A failure ends the stream broken (never a short zip
- *  that looks whole); a reader that went away just stops the producer. */
-export function produceArchive(out: PacedArchive, what: string, produce: () => Promise<void>): void {
-  void produce().then(() => out.finish()).catch((error: unknown) => {
-    if (error instanceof ArchiveClosed) return;
-    log.error("archive", `${what} failed`, { err: error });
-    out.fail(error instanceof Error ? error : new Error(String(error)));
-  });
-}
-
 /** The workspace as a Markdown zip for `actor`: every readable, non-hidden
  *  note (and tag page), the media they embed that `actor` may read, links
  *  rewritten to relative paths. Returns the archive, still being written —
  *  the caller streams it. The note list is read before this returns, so a
  *  failure to start answers as an error, not as a broken download. */
-export async function buildMarkdownExport(actor: ActorCtx | null, workspaceId: string, options: VaultOptions = {}): Promise<archiver.Archiver> {
+export async function buildMarkdownExport(actor: ActorCtx | null, workspaceId: string, options: VaultOptions = {}): Promise<Readable> {
   // The whole workspace in one file is the person's own to take away, not a temporary session's (it works on a computer that is not theirs).
   if (actor) requirePerson(actor, "export");
   const index = await vaultIndex(actor, workspaceId, "export");

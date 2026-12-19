@@ -61,7 +61,7 @@ jobs:
       reused: ${{ steps.look.outputs.reused }}
       from: ${{ steps.look.outputs.from }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: look
         env:
           GH_TOKEN: ${{ github.token }}
@@ -78,7 +78,7 @@ jobs:
     timeout-minutes: 20
     steps:
       # The ratchet and change-note checks compare against origin/main, so they need history.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -104,7 +104,7 @@ jobs:
       # (scripts/ci/mergeGate.sh) reads guard-lane.json to write must-fix reds into scripts/ci/must-fix-on-main.json; without it the gate refuses.
       - name: Keep the tiers verdict
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: guard-lane-tiers
           path: guard-lane/
@@ -123,7 +123,7 @@ jobs:
     if: needs.receipt.outputs.reused != 'true' && github.ref != 'refs/heads/main' && ((github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -150,13 +150,67 @@ jobs:
           git rev-parse --verify -q origin/main >/dev/null || { echo "origin/main is not available: cannot find the base"; exit 1; }
           bash scripts/repeat-changed-tests.sh 5
 
+  # Lean pilot on a change that touches it (owner, 2026-12-15): a branch that changes formal/ or the merge core
+  # (packages/backend/src/spine/stampedMerge/) or the comparison's test side builds the proofs (formal/lean/scripts/build.sh:
+  # compile, then the proved list) and runs the differential test (the model's executable against the merge core, every mode
+  # at its default size). Any other change ends after the path check with the job green (never skipped): it is a required job of
+  # the merge gate (scripts/ci/greenRunLib.sh), so an unrelated change must not be held by it. It runs wherever the full suites
+  # run (the public mirror's pushes, a manual run, scheduled runs too, like the other required jobs; scheduled-lean is the weekly
+  # long run). Budget: about 5 minutes when it builds (elan and .lake cached; npm ci; the build; the differential test).
+  lean-changed:
+    name: Lean model (changed formal/ or merge core)
+    runs-on: ubuntu-24.04
+    needs: receipt
+    if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Did this change touch the Lean model or the merge core?
+        id: touched
+        run: bash scripts/ci/leanTouched.sh
+      - name: Cache the Lean toolchain and the build
+        if: steps.touched.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.elan
+            formal/lean/.lake
+          key: lean-${{ hashFiles('formal/lean/lean-toolchain', 'formal/lean/lake-manifest.json') }}-${{ hashFiles('formal/lean/**/*.lean') }}
+          restore-keys: lean-${{ hashFiles('formal/lean/lean-toolchain', 'formal/lean/lake-manifest.json') }}-
+      - name: Install Lean (elan, then the version formal/lean/lean-toolchain pins)
+        if: steps.touched.outputs.run == 'true'
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          bash "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build the model and the proofs (fails on a compile error or a proved theorem that uses sorry)
+        if: steps.touched.outputs.run == 'true'
+        working-directory: formal/lean
+        run: bash scripts/build.sh
+      - uses: actions/setup-node@v4
+        if: steps.touched.outputs.run == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        if: steps.touched.outputs.run == 'true'
+        run: npm ci
+      - name: Differential test (the model's executable against the merge core and the reference model)
+        if: steps.touched.outputs.run == 'true'
+        working-directory: packages/backend
+        env:
+          ONDEN_REQUIRE_LEAN: "1"
+        run: npm run test:lean
+
   pairing-relay:
     name: Pairing and relay — typecheck · unit
     runs-on: ubuntu-24.04
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -184,7 +238,7 @@ jobs:
       # scripts/ci/known-red-on-main.json lists (docs/agents/testing.md). Uploaded red or green; a step that never ran writes none.
       - name: Keep the per-test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-pairing-relay
           path: test-results/
@@ -197,7 +251,7 @@ jobs:
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -250,7 +304,7 @@ jobs:
       # scripts/ci/known-red-on-main.json lists (docs/agents/testing.md). Uploaded red or green; a step that never ran writes none.
       - name: Keep the per-test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-backend
           path: test-results/
@@ -270,7 +324,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -358,7 +412,7 @@ jobs:
       # scripts/ci/known-red-on-main.json lists (docs/agents/testing.md). Uploaded red or green; a step that never ran writes none.
       - name: Keep the per-test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-backend-postgres-${{ matrix.shard }}
           path: test-results/
@@ -374,7 +428,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.extended != 'bench'
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -423,7 +477,7 @@ jobs:
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -474,7 +528,7 @@ jobs:
       # scripts/ci/known-red-on-main.json lists (docs/agents/testing.md). Uploaded red or green; a step that never ran writes none.
       - name: Keep the per-test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-frontend
           path: test-results/
@@ -495,7 +549,7 @@ jobs:
       contents: read
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -508,7 +562,7 @@ jobs:
       # No match is not an error here (the suites may not have run).
       - name: This run's per-test results
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: test-results-*
           path: results/
@@ -524,7 +578,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily' && github.ref == 'refs/heads/main' && github.repository_id == '1458528879'
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -553,7 +607,7 @@ jobs:
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -646,7 +700,7 @@ jobs:
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -693,7 +747,7 @@ jobs:
           - { name: "faults", slug: "faults", args: "--project faults" }
           - { name: "cross-engine", slug: "cross-engine", args: "--project firefox --project webkit --project mobile-chrome --project mobile-safari" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -754,7 +808,7 @@ jobs:
       # (/tmp/pw-auth.json) is outside this folder. Do not add traces here.
       - name: Keep the failure snapshots and screenshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-failures-${{ matrix.slug }}
           path: |
@@ -800,7 +854,7 @@ jobs:
     # side; the tree: 15 + 27; one note in pieces: 2 for 3 × 3, 44 for 2 × 5 in one process, as four shares; measured on a shared 4-core machine)
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -885,7 +939,7 @@ jobs:
           - { part: features, name: "feature scripts", timeout: 90 }
           - { part: pages, name: "slides · touch · layout audit · diagrams", timeout: 60 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -947,7 +1001,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily'
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -961,7 +1015,7 @@ jobs:
         run: npm run e2e:webkit-scan
       - name: Keep the failure snapshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: webkit-scan-failures
           path: /tmp/pw-host-out/**/error-context.md
@@ -978,7 +1032,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily'
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -998,7 +1052,7 @@ jobs:
       # Screenshots and page text of a failure only (the probe masks the probe account's secrets in what it keeps).
       - name: Keep the failure screenshots and page text
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: probe-failures
           path: ${{ runner.temp }}/probe-artifacts/
@@ -1022,7 +1076,7 @@ jobs:
           - { name: "sync database against the model (every history up to 4 steps)", runner: ubuntu-24.04, db: true, dir: packages/backend, cmd: "npm run test:stepwise:long" }
           - { name: "style census", runner: ubuntu-24.04, db: false, dir: ".", cmd: "npm run build:browser && npm ci --prefix packages/frontend/e2e && (cd packages/frontend/e2e && npx playwright install --with-deps chromium) && npm run style:census -w packages/frontend" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -1045,7 +1099,7 @@ jobs:
         run: ${{ matrix.cmd }}
       - name: Keep the reports
         if: success() || failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: weekly-${{ strategy.job-index }}
           path: |
@@ -1064,7 +1118,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && (inputs.extended == 'weekly' || inputs.extended == 'bench')
     timeout-minutes: 300
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -1089,7 +1143,7 @@ jobs:
         run: npm run bench:check
       - name: Keep bench-results.json
         if: success() || failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: bench-results
           path: bench-results.json
@@ -1097,15 +1151,16 @@ jobs:
           retention-days: 90
 
   # Lean pilot (issue #2332): the permanent-delete model and its proofs in formal/lean, and the differential test against the
-  # merge core. Weekly only (owner, 2026-12-04: Lean never runs on the laptop, and not on every push). A compile error is red;
-  # a theorem still proved with `sorry` is listed in the summary, not a failure (formal/lean/scripts/build.sh).
+  # merge core. The weekly long run (owner, 2026-12-04: Lean never runs on the laptop); a change that touches formal/ or the
+  # merge core runs the default size in lean-changed. A compile error is red; a theorem still proved with `sorry` is listed in
+  # the summary (formal/lean/scripts/build.sh), and fails only when proofs.txt does not list it.
   scheduled-lean:
     name: Scheduled weekly — Lean model and proofs
     runs-on: ubuntu-24.04
     if: github.event_name == 'workflow_dispatch' && inputs.extended == 'weekly'
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Lean (elan, then the version formal/lean/lean-toolchain pins)
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
@@ -1120,11 +1175,11 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Differential test (the model's executable against the merge core, without permanent deletes)
+      - name: Differential test, long (the model's executable against the merge core and the reference model)
         working-directory: packages/backend
         env:
           ONDEN_REQUIRE_LEAN: "1"
-        run: npm run test:lean
+        run: npm run test:lean:long
 
   # One issue collects every scheduled red: a comment per run (job, test names, seed lines, run link; no log text, which
   # could carry a note's words). Full-stack E2E reds already listed in packages/frontend/e2e/known-red-baseline.json are
@@ -1132,7 +1187,7 @@ jobs:
   scheduled-report:
     name: Scheduled — report
     runs-on: ubuntu-24.04
-    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly, scheduled-bench, scheduled-lean]
+    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly, scheduled-bench, scheduled-lean, lean-changed]
     # extended=bench is a hand-started measurement for the budgets, not the scheduled record: its result is the bench job itself.
     if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && inputs.extended != 'bench' && github.repository_id == '1458528879'
     permissions:
@@ -1140,7 +1195,7 @@ jobs:
       actions: read
       issues: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22

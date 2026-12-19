@@ -172,6 +172,7 @@
   "be-route-pool-query": {},
   "be-set-interval": {},
   "be-sql-interpolation": {},
+  "be-zip": {},
   "fe-app-store-reach": {
     "components/BuilderWorkspace.tsx": 2,
     "components/CanvasNotePicker.tsx": 1,
@@ -191,7 +192,6 @@
     "components/SecondaryLensOutlet.tsx": 2,
     "components/SidebarTagTree.tsx": 2,
     "components/SyncStatus.tsx": 2,
-    "components/TagTidy.tsx": 1,
     "components/TimeZoneAsk.tsx": 3,
     "components/WiredNoteActions.tsx": 1,
     "components/history/WorkspaceHistoryNotePane.tsx": 1,
@@ -550,7 +550,6 @@
     "components/SecondaryLensOutlet.tsx": 1,
     "components/SidebarTagTree.tsx": 2,
     "components/SyncStatus.tsx": 2,
-    "components/TagTidy.tsx": 1,
     "components/TimeZoneAsk.tsx": 3,
     "components/WiredNoteActions.tsx": 1,
     "components/history/WorkspaceHistoryNotePane.tsx": 1,

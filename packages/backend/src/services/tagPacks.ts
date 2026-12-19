@@ -404,11 +404,14 @@ export async function installTagPack(authenticated: ActorCtx | null, readPack: (
 
   // Offline-parity: honor a client-minted class_tag id so the sidebar's optimistic
   // tag reconciles by id (it navigates straight to the new tag's node). Absent →
-  // server mints. Validate here so a malformed id 400s instead of 500ing on the cast.
-  const clientId = typeof pack.id === "string" ? pack.id : null;
-  if (clientId !== null && !isUuid(clientId)) {
+  // server mints. Validate here so a malformed id 400s instead of 500ing on the cast. An `id` that is
+  // there but no string (null) is a 400 too, as on every other create that takes the caller's id: the
+  // browser app's journal reads "the key is there" as "the caller named the row" (browser/journal.ts withCallerId).
+  const given: unknown = pack.id;
+  if (given !== undefined && !(typeof given === "string" && isUuid(given))) {
     throw new TagPackRefusal(400, { error: "bad_request", detail: "id must be a UUID" });
   }
+  const clientId = typeof given === "string" ? given : null;
 
   // The pack's tag lands at the root: a root tag with this exact name answers
   // 409 tag_name_conflict (the shared rule and error, tagHierarchy.ts).

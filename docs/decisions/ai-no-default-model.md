@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：packages/backend/src/services/agentRuntime/api/models.ts
+> 驗證：packages/frontend/src/test/guards/aiSettingsPage.guard.test.ts#no source file of the page writes a model id as a default (the list comes from the connection)；packages/backend/src/test/aiRuntimeApi.integration.test.ts#lists the key's models; settings refuse an unknown or retired model and require the cap answer
 
 | 項目 | 內容 |
 | --- | --- |

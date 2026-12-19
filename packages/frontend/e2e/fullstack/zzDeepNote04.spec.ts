@@ -104,7 +104,11 @@ test("NOTE-04: long text, big table, malformed syntax, sanitising, preview vs si
   expect(await xss(ap), "no hostile code ran on the site").toEqual([]);
   // The published profile does not take inline HTML: it is shown as text, except the tags the editor itself writes (<u>, <mark>)
   // (docs/architecture/site-render-model.md: published 不吃內嵌 HTML).
-  expect(sitePage.details, "site: <details> is text").toBe(0);
+  const body = ap.locator("article > .s-article__body");
+  await expect(body.locator("details")).toHaveCount(0);
+  await expect(body).toContainText("<details><summary>Sum</summary>inner text</details>");
+  await expect(ap.locator("article > details.s-releases")).toHaveCount(1);
+  expect(sitePage.details, "only the release list is collapsible").toBe(1);
   expect(sitePage.kbd, "site: <kbd> is text").toBe(0);
   expect(sitePage.text, "site: the script is shown as text").toContain("<script>window.__xss1=1</script>");
   const raw = await (await ap.request.get(`/site/${await slugOf(nH.id)}`)).text();

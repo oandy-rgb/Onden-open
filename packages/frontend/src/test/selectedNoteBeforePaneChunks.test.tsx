@@ -20,11 +20,18 @@ await loadNoteFunctionModules();
 
 const note = { id: "a", title: "期中複習", slug: "a", markdown: "第一章", source_type: "manual", node_type: "content", hidden: false };
 
+const bootWorkspace = { ...noWorkspaceData, workspace: { ...noWorkspaceData.workspace, id: "w" }, nodes: [note] };
+
 beforeEach(() => {
   localStorage.clear();
   window.history.replaceState(null, "", "/?view=notes&node=a&lens=editor");
-  global.fetch = vi.fn(async () => { throw new TypeError("offline"); }) as unknown as typeof fetch;
-  resetAppState({ data: { ...noWorkspaceData, nodes: [note] } as never, online: true, selectedId: "a" });
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).includes("/api/bootstrap")) {
+      return new Response(JSON.stringify(bootWorkspace), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    throw new TypeError("offline");
+  }) as unknown as typeof fetch;
+  resetAppState({ data: bootWorkspace as never, online: true, selectedId: "a" });
 });
 afterEach(() => { vi.restoreAllMocks(); resetAppState(); window.history.replaceState(null, "", "/"); });
 

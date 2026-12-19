@@ -1,6 +1,9 @@
 // 把一個宿主的紀錄正規化：由宿主產生的 id 換成劇本裡的名字、拿掉時間戳與版本號、無序的清單排序。
 // 比對的是「行為」，不是「哪個宿主剛好給了哪個流水號」。
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+// Sample notes consume different sequence numbers on each host. Compare sequence order
+// within each origin across the log, keeping the ordinal within a write unchanged.
+const BODY_VERSION = new RegExp(`^s:(${UUID.source}):([1-9][0-9]*):([1-9][0-9]*)$`);
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?$/;
 // 文字裡夾的時間（備份檔的 front matter 寫 "2026-11-06 10:03:40.678+00"）。
 const TIME_IN_TEXT = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}(:?\d{2})?)?/g;
@@ -28,12 +31,16 @@ const groupOf = (obj) => (typeof obj.parent_id === "string" ? obj.parent_id : ""
 /** Ranks of the position values of the given kinds that appear in `bodies`; `of` is null for a value it did not observe
  *  (an empty stamp, a null sort_order), which then stays as it is. */
 function observedRanks(bodies, kinds) {
-  const seen = { key: new Map(), rank: new Map(), stamp: new Map() };
+  const seen = { key: new Map(), rank: new Map(), stamp: new Map(), version: new Map() };
   const add = (kind, group, x) => { if (!seen[kind].has(group)) seen[kind].set(group, new Set()); seen[kind].get(group).add(x); };
   const walk = (v) => {
     if (Array.isArray(v)) { v.forEach(walk); return; }
     if (!v || typeof v !== "object") return;
     for (const [k, x] of Object.entries(v)) {
+      if (k === "body_version" && typeof x === "string" && kinds.includes("version")) {
+        const match = BODY_VERSION.exec(x);
+        if (match) add("version", match[1], BigInt(match[2]));
+      }
       const kind = ORDER_FIELD[k];
       if (!kinds.includes(kind)) walk(x);
       else if (kind === "stamp" ? typeof x === "string" && x !== "" : typeof x === (kind === "rank" ? "number" : "string")) add(kind, kind === "stamp" ? "" : groupOf(v), x);
@@ -42,7 +49,10 @@ function observedRanks(bodies, kinds) {
   bodies.forEach(walk);
   const tables = Object.fromEntries(Object.entries(seen).map(([kind, groups]) => [kind,
     new Map([...groups].map(([g, set]) => [g, new Map([...set].sort(kind === "rank" ? byNumber : byText).map((x, i) => [x, i]))]))]));
-  return { of: (kind, obj, x) => tables[kind].get(kind === "stamp" ? "" : groupOf(obj))?.get(x) };
+  return {
+    of: (kind, obj, x) => tables[kind].get(kind === "stamp" ? "" : groupOf(obj))?.get(x),
+    version: (origin, seq) => tables.version.get(origin)?.get(BigInt(seq)),
+  };
 }
 
 const plainCache = new WeakMap();
@@ -61,6 +71,14 @@ export function normalizeValue(value, names, ranks, key = "") {
   });
   const mapNamed = (s) => { let out = s; for (const [from, to] of plainNames(names)) if (out.includes(from)) out = out.split(from).join(`{${to}}`); return out; };
   if (typeof value === "string") {
+    if (key === "body_version") {
+      const match = BODY_VERSION.exec(value);
+      if (match) {
+        const [, origin, seq, ordinal] = match;
+        const rank = ranks.version(origin, seq);
+        if (rank !== undefined) return `s:${mapString(origin)}:#${rank}:${ordinal}`;
+      }
+    }
     if (ISO.test(value) && !STABLE_TIME_KEYS.test(key)) return "<time>";
     return mapString(mapNamed(value)).replace(TIME_IN_TEXT, "<time>");
   }
@@ -88,10 +106,10 @@ export function sortLists(value) {
 
 /** 一個宿主的整份紀錄 → 逐步的正規化結果 [{ step, status, body }]。 */
 export function normalizeLog(log, names) {
-  const overLog = observedRanks(log.map((entry) => entry.body), ["key", "stamp"]);
+  const overLog = observedRanks(log.map((entry) => entry.body), ["key", "stamp", "version"]);
   return log.map((entry) => {
     const inThisStep = observedRanks([entry.body], ["rank"]);
-    const ranks = { of: (kind, obj, x) => (kind === "rank" ? inThisStep : overLog).of(kind, obj, x) };
+    const ranks = { version: overLog.version, of: (kind, obj, x) => (kind === "rank" ? inThisStep : overLog).of(kind, obj, x) };
     let body = entry.body;
     body = normalizeValue(body, names, ranks);
     if (entry.unordered) body = sortLists(body);

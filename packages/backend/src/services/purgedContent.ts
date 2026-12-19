@@ -38,8 +38,8 @@ import { removeMediaFiles } from "./media.js";
 import { presentationText } from "./mediaOwners.js";
 import { recordSnapshotMedia } from "./snapshotMedia.js";
 import { modulesSnapshotPurged } from "../spine/nodeHooks.js";
-import { SHOWN_MARKDOWN_OF_CONTENT_NODES, SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
-import { KEPT_VALUE_NAMES_FILE_SQL } from "../spine/stampedMerge/index.js";
+import { SHOWN_BODY_HASHES_SQL, SHOWN_MARKDOWN_OF_CONTENT_NODES, SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
+import { BODY_BASES_SQL, KEPT_VALUE_NAMES_FILE_SQL } from "../spine/stampedMerge/index.js";
 
 /** The payload and tx_meta an erased event keeps (migration 118 allows no other). */
 export const PURGED_MARKER = { purged: true } as const;
@@ -198,7 +198,9 @@ export async function deleteUnreferencedBlobs(hashes: readonly string[]): Promis
   const referenced = await sql<{ hash: string }>`
     SELECT DISTINCT r.hash FROM domain_events e, unnest(${sql.raw(BLOB_REFS_SQL("e"))}) AS r(hash)
      WHERE r.hash = ANY(${hashes}::text[])
-    UNION SELECT v.content_hash FROM note_versions v WHERE v.content_hash = ANY(${hashes}::text[])`.execute(db);
+    UNION SELECT v.content_hash FROM note_versions v WHERE v.content_hash = ANY(${hashes}::text[])
+    UNION SELECT sb.hash FROM ${sql.raw(SHOWN_BODY_HASHES_SQL)} sb WHERE sb.hash = ANY(${hashes}::text[])
+    UNION SELECT h.hash FROM ${sql.raw(BODY_BASES_SQL)} h WHERE h.hash = ANY(${hashes}::text[])`.execute(db);
   const keep = new Set(referenced.rows.map((row) => row.hash));
   const going = hashes.filter((hash) => !keep.has(hash));
   if (going.length === 0) return [];

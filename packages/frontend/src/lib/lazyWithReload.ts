@@ -21,6 +21,7 @@
 import { pageHref, reloadPage } from "./api";
 import { dictionariesReady } from "./i18n";
 import { isBrowserOnline } from "./browserNetwork";
+import { setNewVersionAvailable } from "./newVersion";
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import type { ReloadGate } from "./data";
 import { SESSION_KEYS, readSession, removeSession, sessionAvailable, writeSession } from "./sessionPrefs";
@@ -149,8 +150,8 @@ async function fileIsGoneFromServer(failure: unknown): Promise<boolean> {
   const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
   try {
     const response = await fetch(file ?? new URL("/", pageHref()).href, { method: "HEAD", cache: "no-store", signal: controller.signal });
-    if (!file) return true;
     if (response.status === 404 || response.status === 410) return true;
+    if (!file) return response.ok;
     return response.ok && /text\/html/i.test(response.headers.get("content-type") ?? "");
   } catch {
     return false;
@@ -166,7 +167,12 @@ let reloading: Promise<boolean> | null = null;
  *  unsaved draft stopped it. Concurrent failures share one attempt. */
 function reloadForStaleChunk(failure: unknown): Promise<boolean> {
   // Only a deploy justifies a reload; a failed request must leave the page as it is.
-  return reloadOnceIf(() => fileIsGoneFromServer(failure));
+  return reloadOnceIf(async () => {
+    const gone = await fileIsGoneFromServer(failure);
+    // A blocked draft flush leaves the current page open. Keep the same update notice as an API mismatch.
+    if (gone && failedFileUrl(failure)) setNewVersionAvailable(true);
+    return gone;
+  });
 }
 
 /** The one automatic reload: the once-per-build guard, then `isDeploy` (the evidence that a newer build is out),
@@ -178,7 +184,7 @@ function reloadOnceIf(isDeploy: () => Promise<boolean>): Promise<boolean> {
     if (!(await isDeploy())) { reloading = null; return false; }
     let verdict: ReloadVerdict;
     try { verdict = await withTimeout(beforeReload(), FLUSH_TIMEOUT_MS); } catch { verdict = { kind: "unknown" }; }
-    if (verdict.kind !== "safe") { reloading = null; return false; }
+    if (verdict.kind !== "safe" || browserOffline()) { reloading = null; return false; }
     if (!writeSession(SESSION_KEYS.chunkReload, JSON.stringify({ build: BUILD_ID, at: Date.now() }))) {
       reloading = null;
       return false; // without the mark a reload could loop

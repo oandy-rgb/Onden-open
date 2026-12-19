@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { INK_PRESET_NAME_MAX, UUID_SOURCE, isHexColor } from "@onden/markdown";
+import { INK_PRESET_SIZE_IDS } from "@onden/markdown/contract";
 import { INK_SHAPE_KINDS } from "@onden/markdown/ink";
 import { q, getWorkspaceId } from "../db.js";
 import { mutatePersonal } from "../spine/mutate.js";
@@ -26,7 +27,7 @@ const TOOLBAR_LAYOUT = z.object({
 
 const SPLIT_PANE = z.object({
   right: z.string().min(1).max(200).nullable(),
-  ratio: z.number().min(0.25).max(0.75),
+  ratio: z.number().min(0).max(1),
 }).strict();
 
 const PREF_SCHEMAS = {
@@ -155,7 +156,7 @@ const PREF_SCHEMAS = {
     name: z.string().max(INK_PRESET_NAME_MAX * 12.5), // 24 characters; a character can be many units (12.5 of them on average here), so only the size is bounded
     tool: z.enum(["pen", "highlighter"]),
     color: HEX_COLOR,
-    sizeId: z.enum(["fine", "medium", "broad"]),
+    sizeId: z.enum(INK_PRESET_SIZE_IDS),
   }).strict()).max(6),
   /** A person's own cap on reviews a day (frontend modules/review/reviewCapPref,
    *  the review status page): one number, counted once across all their review

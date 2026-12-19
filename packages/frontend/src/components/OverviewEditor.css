@@ -232,11 +232,16 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   .notes-center-wrap > .welcome-banner { width: calc(100% - 40px); }
 }
 
-/* PDF and handwriting embeds use the full viewport minus toolbar+title chrome. */
+/* PDF and handwriting embeds take what the note column has left under the title: the same arrangement as a fill pane (.view-pane-fill,
+   ViewTabs.css), so the toolbar at the foot stays inside the screen at any width, with no number taken off the viewport. This was
+   `height: calc(100dvh - 238px)`, the desktop's chrome: on a phone the host came out taller than the visible area and the toolbar sat
+   behind the bottom bar until the note was scrolled (owner's phone, 2026-11-17). The floor is for a very short computer window, where the
+   column scrolls; a phone's column is one screen high and does not scroll, so ViewTabs.css takes the floor off there (a floor larger than
+   what is left would clip the toolbar's foot again). */
+.note-document .obsidian-tiptap-wrap:has(> .obsidian-tiptap-wrap--media) { flex: 1 1 auto; min-height: 0; }
 .obsidian-tiptap-wrap.obsidian-tiptap-wrap--media {
-  /* On a phone the fixed bottom navigation takes its clearance off too (the variable only exists there). */
-  height: calc(100dvh - 238px - var(--mobile-bottom-clearance, 0px) - env(safe-area-inset-bottom));
-  min-height: 600px;
+  flex: 1 1 auto;
+  min-height: 480px;
 }
 
 /* A handwriting note opens with its pen toolbar (docked under the sheets) on screen: the book may shrink to the least a sheet

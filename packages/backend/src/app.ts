@@ -252,7 +252,8 @@ app.route(APP_CSP_REPORT_PATH, cspReportRouter);
 // CORS preflight (OPTIONS) is always allowed.
 const PUBLIC_PATHS = new Set(["/health", "/api/site"]);
 // The two steps of pairing a device takes before it holds anything, and the centre's node id a device asks after its credential stopped working
-// (services/peerAdmission.ts centreNode, §3.6): public only while the own-node transport is on.
+// (services/peerAdmission.ts centreNode, §3.6): public only while the own-node transport is on (the default; off only with an explicit off value,
+// services/peerTransportSwitch.ts). What an operator should know about them: docs/agents/deploy.md 「環境」.
 const PEER_PUBLIC_PATHS = new Set(["/api/peer/pair/request", "/api/peer/pair/collect", "/api/peer/node"]);
 const isPublicPath = (path: string) => PUBLIC_PATHS.has(path) || (PEER_PUBLIC_PATHS.has(path) && peerTransportOn());
 // While a join runs, the person a session signs in as is not in the database (the empty database's person went with its shell; the snapshot's is linked to
@@ -447,7 +448,7 @@ app.route("/api/stickers", stickersRouter);
 app.route("/api/invites", invitesRouter);
 app.route("/api/spaces", spacesRouter);
 app.route("/api/push", pushRouter);
-// The owner's own devices joining each other; answers nothing while ONDEN_PEER_TRANSPORT is off (routes/peer.ts).
+// The owner's own devices joining each other; answers nothing only while ONDEN_PEER_TRANSPORT is explicitly off (routes/peer.ts).
 app.route("/api/peer", peerRouter);
 
 

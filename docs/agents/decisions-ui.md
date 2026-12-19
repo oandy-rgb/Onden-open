@@ -1,6 +1,6 @@
 # 邊界決定：介面（側欄與頂欄、指令面板、匯出、選位置、視角分頁、設定、編輯器）
 
-> 狀態：現行（最後確認 2026-12-05）
+> 狀態：現行（最後確認 2026-12-19）
 > 涵蓋：packages/frontend/src/components/AppTopbar.tsx, packages/frontend/src/components/NoteLocations.tsx, packages/frontend/src/components/SidebarDropChoice.tsx, packages/frontend/src/lib/notePlaces.ts, packages/frontend/src/hooks/useWorkspacePanes.ts, packages/frontend/src/hooks/useUrlLocation.ts, packages/frontend/src/lib/pageScrollRestore.ts, packages/frontend/src/hooks/usePageScrollRestore.ts, packages/frontend/src/hooks/useCommandPalette.ts, packages/frontend/src/hooks/useNoteExport.ts, packages/frontend/src/components/SidebarTagTree.tsx, packages/frontend/src/components/CreateSheet.tsx, packages/frontend/src/components/PlacePicker.tsx, packages/frontend/src/components/viewTabs/**, packages/frontend/src/components/ui/Sheet.tsx, packages/frontend/src/lib/splitViewStore.ts, packages/frontend/src/hooks/useEscapeKey.ts, packages/frontend/src/lib/editorKeyboard.ts, packages/frontend/src/lib/cardDisplay.ts, packages/frontend/src/settings/registry.tsx, packages/frontend/src/modules/review/reviewPlace.ts, packages/frontend/src/components/ui/initialFocus.ts, packages/frontend/src/components/tagPage/FieldPopover.tsx
 
 何時讀：改側欄與頂欄、寫作模式、指令面板、筆記匯出與剪貼簿、移動到…／選位置、筆記與標籤頁的視角分頁、並排、設定頁、編輯器的輸入與鍵盤行為之前。
@@ -29,13 +29,14 @@
 - **上一頁／下一頁沒有按鈕**。`Alt+←`／`Alt+→`（`nav-back`／`nav-forward`，不含 `$mod`，所以編輯器裡不觸發）與瀏覽器、手機的「‹」是同一件事。
   歷史由 `useUrlLocation` 一個擁有者管：何時 push、何時 replace 的表在該檔檔頭；連結跳轉先經 `openTrailEntry` 標記一筆（序號在 `state.ondenTrail`，
   一次跳轉只記一筆），上一頁／下一頁由序號大小判斷，不靠「目前筆記是不是軌跡頂」猜。軌跡堆疊上限 50（`useWorkspaceFocus`）。
+  瀏覽器經過軌跡時，只有堆疊頂記的位置就是瀏覽器實際到達的那一頁才放回分頁；不是（筆記被移除、重新整理後軌跡比歷史短）就只移動堆疊，畫面跟著網址（`onTrailPop` 收到目的地）。
 - **上一頁／下一頁回到離開時的捲動位置**（業主 2026-11-18「做」）：位置屬於**歷史紀錄的那一筆**，不屬於筆記——每筆歷史的 `state.ondenEntry` 是唯一 id（每次 push 新一個、replace 保留），
   同一篇筆記在軌跡裡出現兩次就有兩個位置。Back 與 Forward 都放回（`lib/pageScrollRestore`：`markHistoryStep` → `arriveAtScreen`，在版面效果裡先放回再繪製）；
   別的方式打開的筆記（列表、搜尋、面板、連結）從最上面開始（桌面的捲動容器會比筆記活得久，手機的視窗也是，所以開新頁時主動放回 0；2026-11-18 量到過新筆記沿用上一篇的位置），重新載入也是（記憶只在這個工作階段的記憶體，不存儲、不同步、不寫進筆記，上限 50 筆）。
   **明確的目標永遠贏**：要揭露的行（`pendingReveal`）、要找的字（`hasPendingFind`）、游標交接（`hasPendingCursor`）存在時不放回位置。放回位置的筆記，編輯器不再為游標捲動（`scrollClaimedFor`），游標本身不動。
   實測的捲動容器（不是猜的）：桌面是 `.obsidian-main.note-document` 這一個元素（編輯與預覽都是它；`.cm-scroller`、`.obsidian-preview` 在頁面裡不捲動），標 `data-scroll-memory`（`note-edit`／`note-preview`，所以只放回離開時所在的那個檢視）；手機是視窗。
   離開前最後的位置由 `markHistoryStep` 當下讀取（捲動事件可能在畫面換掉之後才送到，那一筆不屬於任何頁面）；其餘靠 `scroll` 事件記錄，換頁的過程中（版面效果到寫入歷史之間）的事件不記。
-  並排的右欄沒有自己的歷史，不在範圍；頁籤／檢視切換是 replace，不算上一頁。使用者在放回過程中捲動、按鍵、觸控就立刻停手，最長等 4 秒（本文延後載入、圖片撐高）。
+  捲動位置的放回只管左邊；右欄頁面內的換頁（關係圖換中心、複習換範圍）會 push 一筆，上一頁逐步退回右欄之前的位置（見「視角＋並排」），但右欄不放回捲動位置。頁籤／檢視切換是 replace，不算上一頁。使用者在放回過程中捲動、按鍵、觸控就立刻停手，最長等 4 秒（本文延後載入、圖片撐高）。
 - **「返回」先關最上面那一層**：浮層、面板、模式用 `hooks/useEscapeKey.ts` 的 `useDismiss(onDismiss, open)`，Esc 與返回只關最新登記的；`ui/usePopover`（所有 Menu／Popover／sheet）已內建。
   實作是瀏覽器的 `CloseWatcher`（與原生 `<dialog>` 同一個堆疊、不留歷史）；沒有的瀏覽器 Esc 照舊、返回維持離開頁面。整頁式的詳細畫面（手機資訊頁、RSS 文章）仍用歷史紀錄（`useHistoryEntry`），
   不用 `useDismiss`。只聽 Esc 的例外（取色器、全域 Esc、編輯器尋找列）與手勢類在 `dismissStack.guard.test.ts`，只准變少。需要真機驗：Android Brave（PWA）、Samsung Internet 按返回鍵。
@@ -146,11 +147,17 @@
 
 ## 視角＋並排
 
-- 一個窗格放一個目的地 `PaneTarget`（`lib/splitView.ts`）：`{ kind: "note", id, tab }` 或 `{ kind: "page", mode }`；**左邊永遠是原本的工作區（有編輯器），右邊是目的地窗格**，剛好兩邊。
+- 一個窗格放一個目的地 `PaneTarget`（`lib/splitView.ts`）：`{ kind: "note", id, tab }` 或 `{ kind: "page", mode, focusId?, moduleAddress?, nodeId? }`（頁面內的位置：關係圖中心、模組頁的 `m=`，例如複習範圍）；**左邊永遠是原本的工作區（有編輯器），右邊是目的地窗格**，剛好兩邊。
   開法集中在 `lib/splitViewStore.ts`：`splitDrag`（視角分頁、側欄筆記、導覽列功能、右窗格標頭的拖曳都用它決定落點）與 `requestSplitOpen`；Ctrl／⌘ 點連結開在另一邊；Esc 取消。
 - 右邊筆記內容是讀取檢視＋「記一下」（寫入走既有 `rssQuote.appendToNote`）；同一則筆記的內容兩邊都開允許（右邊讀左邊的草稿，不顯示「記一下」）；
   同一個已存檢視或白板、同一個功能頁不能兩邊都開（`panesConflict`，用一句白話拒絕）。並排時資訊欄自動收起（只記這一次）。
 - 狀態：帳號偏好 `splitPane`（`follows: deviceKind`，手機與桌面各存一份）＋網址 `&right=…`，網址優先。
+  `right=` 有兩種寫法：簡寫（`note:<id>:<tab>`、`page:<mode>`）；頁面帶著頁內位置時寫成跟主頁一樣的整段網址再編碼（`right=view%3Dgraph%26focus%3D…`，`useUrlLocation` 的 `readRightFromUrl`／`paneSearch`）。
+  帳號偏好仍只存簡寫，所以重新整理靠網址留住頁內位置，換裝置只回到那一頁。
+  右欄頁面讀自己的頁內位置要經 `PanePageContext`（`lib/moduleAddress.ts`；`useModuleAddress` 與關係圖已接），不讀主頁的全域值；改位置用 context 的 `change`，經 `navigate(…, { history: "push" })` 新增一筆歷史，
+  所以上一頁會逐步退右欄。這是提案 [panes-as-pages](../architecture/proposals/panes-as-pages-2026-11-16.md) 3.4「每個窗格各有歷史」的一小部分（只有右欄頁內換位置；右欄換目的地仍是取代），
+  「歷史紀錄記哪個窗格動的」還沒做。⇆ 交換時頁內位置跟著頁面走（`useSplitView` 的 `swap`／`openLeft`）。
+- `lib/paneWidths.ts` 的 `fitSplit` 扣掉側欄、資訊與分隔線後，各側內容至少 360px。拖曳、鍵盤與顯示共用同一限制；收起輔助欄仍不足時只顯示單頁，放寬後恢復偏好。
 - **手機不並排**：「這台裝置能不能並排」只有一個答案 `canSplit()`（與 `useIsMobile` 同一判斷）；手機不套用 `splitPane` 與 `right=`，也不寫回帳號。
 - 未實作的方向（兩邊各自歷史、並排時側欄收成窄條）在提案 [panes-as-pages-2026-11-16.md](../architecture/proposals/panes-as-pages-2026-11-16.md)，沒有業主說開始前不動。
 
@@ -278,3 +285,5 @@
 - `ESC_ONLY_SURFACES` 與 `ESC_GESTURES`（`dismissStack.guard.test.ts`）只准變少。
 
 > 2026-11-18：標籤頁 ⋯ 選單與筆記動作清單對「在用模組的標籤」不顯示刪除與合併（選單改顯示一句說明），判斷在 `lib/systemNodes.ts` 的 `isTagDefinitionLocked`；命令面板只是多傳一個事實給既有的動作清單。
+
+> 2026-12-07：連到其他筆記的懸浮預覽只限滑鼠和觸控筆、只能看，手指之後量過再決定。何時開關的規則在 `lib/linkHoverPreview.ts`（手指永遠不觸發），編輯器與閱讀畫面共用 `components/LinkHoverPreview.tsx`；目標沿用 `editorLinkFollow` 的解析（`previewTargetOf`），不另寫一套（issue #2474）。

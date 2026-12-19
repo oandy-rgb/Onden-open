@@ -698,16 +698,21 @@ async function applyHistoryPage(page: HistoryPage): Promise<{ applied: boolean }
   });
 }
 
-/** The content items of a page, as sync_join.history_brought holds them ({ hash: true }). */
-const broughtJson = (items: readonly HistoryItem[]): string => JSON.stringify(Object.fromEntries(contentsBroughtBy(items).map((h) => [h, true])));
+/** Plain hashes record blobs. A drawing receipt is note-specific and only distinguishes cleanup from a malformed page. */
+const broughtJson = (items: readonly HistoryItem[]): string => JSON.stringify(Object.fromEntries([
+  ...contentsBroughtBy(items),
+  ...items.flatMap((i) => i.kind === "ink_manifest" ? [`ink/${i.noteId}/${i.hash}`] : []),
+].map((h) => [h, true])));
 
 /** Each base received (stored already) is tied to the notes this database holds whose live body heads name it (the rows they go with are in): this node may send
  *  it on as theirs (spine/historyLayer.ts TIED TO ITS NOTE). A head of a note deleted for good here ties nothing. */
-async function tieReceivedBases(workspaceId: string, bases: readonly string[]): Promise<void> {
+async function tieReceivedBases(workspaceId: string, bases: readonly string[]): Promise<string[]> {
   const named = await headsNamingBases(workspaceId, bases);
-  if (named.length === 0) return;
+  if (named.length === 0) return [];
   const here = await notesHeldHere(workspaceId, [...new Set(named.map((t) => t.note))]);
-  await tieBases(workspaceId, named.filter((t) => here.held.has(t.note) || here.withoutVersions.has(t.note)));
+  const ties = named.filter((t) => here.held.has(t.note) || here.withoutVersions.has(t.note));
+  await tieBases(workspaceId, ties);
+  return [...new Set(ties.map(t => t.note))];
 }
 
 /** Of `ids`, the notes this database holds that have a version list (with the generation each is in here: sync_note_gen, migration 262), those it holds that have
@@ -1135,7 +1140,7 @@ export async function applyChangeBundle(workspaceId: string, bundle: ChangeBundl
   });
 }
 
-const NO_HISTORY: BundleHistoryReport = { versions: 0, positions: 0, waiting: 0, skipped: 0, broken: 0 };
+const NO_HISTORY: BundleHistoryReport = { versions: 0, positions: 0, edits: 0, waiting: 0, skipped: 0, broken: 0 };
 
 /** `upTo` with the history label held below every version this node did not store because the merge did not make its note here (`heldBack`: the lowest position of
  *  each origin among them): the number never passes a version this node lacks for a reason that can end (the note may be made here later), so a later bundle sends
@@ -1154,7 +1159,12 @@ function capHistory(upTo: Have, heldBack: Readonly<Record<string, number>>): Rec
  *  only at positions above what this node held before (the stored numbers, read here, before advanceAfterBundle moves them). */
 async function takeBundleHistory(workspaceId: string, history: readonly HistoryItem[], brought: readonly string[]): Promise<BundleHistoryReport & { heldBack: Record<string, number> }> {
   // the bases it brought (stored before the rows: storeBases) are tied to the notes whose heads now name them, whether or not this node takes the versions
-  await tieReceivedBases(workspaceId, basesNamedBy(history));
+  const notes = await tieReceivedBases(workspaceId, basesNamedBy(history));
+  if (notes.length) {
+    const derivation = receivedDerivation();
+    if (!derivation) throw noDerivation();
+    await deriving("the text shown after receiving its base", notes, () => derivation.afterBases(workspaceId, notes));
+  }
   const taken = await historyTaken(workspaceId);
   if (taken === null || history.length === 0) return { ...NO_HISTORY, heldBack: {} };
   const stored = Object.fromEntries((await snapshotRows<{ origin: string; n: string | null }>(

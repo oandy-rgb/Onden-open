@@ -227,6 +227,10 @@ const STORES = {
     callers: ["services/backupRestore.ts"],
     why: "restore write path: re-settles the wikilink arrows of the notes this restore wrote, after the owner-only restore authority",
   },
+  "services/bodyVersionSql.ts": {
+    callers: ["services/nodeReads.ts", "services/nodeUpdate.ts"],
+    why: "version key for the current note's body only: getLiveNodeRow checks canReadNode first, and shownBodyVersion runs under the save's write check. Both correlate note_versions with that note and its current generation",
+  },
   "services/boardStore.ts": {
     callers: ["routes/canvases.ts", "routes/boards.ts", "services/boardWrites.ts"],
     why: "readSections(boardId): the board's `_canvas_sections` attribute by id. Both routes judge the board first (readCanvas, canReadNode) and boardWrites reads it inside the board's own write; the cards are scoped in this file (readableScopeSql)",

@@ -41,7 +41,9 @@
     "layout:audit:selftest": "node e2e/layout-audit/selftest.mjs",
     "lint:boundaries": "eslint -c eslint.boundaries.config.js src --quiet",
     "style:census": "node e2e/style-census/run.mjs",
-    "style:census:selftest": "node e2e/style-census/selftest.mjs"
+    "style:census:selftest": "node e2e/style-census/selftest.mjs",
+    "screens": "node e2e/screens/tool/run.mjs",
+    "screens:selftest": "node e2e/screens/tool/selftest.mjs"
   },
   "dependencies": {
     "@astrojs/node": "^10.1.2",

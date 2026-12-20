@@ -207,3 +207,35 @@ describe("website and workspace domain contract", () => {
 });
 
 beforeEach(() => { bindAccountStorage("unit-test-account", ""); });
+
+describe("workspace settings loaded on demand", () => {
+  it("orders day changes through the first reply and reports the confirmed previous hour", async () => {
+    const h = harness();
+    const writer = makeWorkspaceWriter(h.ctx);
+    const first = deferred<unknown>();
+    vi.mocked(api).mockReturnValueOnce(first.promise).mockResolvedValueOnce({ deduped: true });
+    const a = writer.setTime({ dayStartHour: 3 }, true);
+    const b = writer.setTime({ dayStartHour: 5 }, true);
+    await vi.waitFor(() => expect(api).toHaveBeenCalledOnce());
+    expect(h.get().workspace.day_start_hour).not.toBe(3);
+    first.resolve({ time_zone: "Asia/Taipei", day_start_hour: 3 });
+    await a;
+    expect(await b).toEqual({ previous: { timeZone: "Asia/Taipei", dayStartHour: 3 } });
+    expect(h.get().workspace).toMatchObject({ time_zone: "Asia/Taipei", day_start_hour: 5 });
+    expect(db.upsertWorkspace).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports offline locally and updates modules and subscriptions only after acceptance", async () => {
+    const h = harness();
+    const writer = makeWorkspaceWriter(h.ctx);
+    await expect(writer.setModuleImported("review", true, false)).rejects.toThrow("Connect to change modules.");
+    expect(h.ctx.addToast).toHaveBeenCalledOnce();
+    expect(api).not.toHaveBeenCalled();
+    vi.mocked(api).mockResolvedValueOnce({ modules: ["review"], module_tag_id: "tag" })
+      .mockResolvedValueOnce({ moved: 2, skipped_duplicate: 1 });
+    await writer.setModuleImported("review", true, true, "Cards");
+    expect(h.get().tags).toContainEqual(expect.objectContaining({ id: "tag", name: "Cards" }));
+    expect(await writer.setRssSourceSpace("space", true)).toEqual({ moved: 2, skippedDuplicate: 1 });
+    expect(h.get().site_config).toMatchObject({ brand: "Original", rss_source_space: "space" });
+  });
+});

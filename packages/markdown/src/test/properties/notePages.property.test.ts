@@ -5,11 +5,12 @@
 //   (b) the same for three or more heads in any order: heads folded in a fixed order (sorted by value) give the same list whatever
 //       order they arrived in; folded pairwise in ANY order they give the same pages (the set), and every device's own order is kept.
 //       Exact bytes for any pairwise order do NOT hold where a base page that one device deleted stood between pages other devices
-//       added, nor with no base (pinned with it.fails below): the distributed core folds heads in a fixed order, as the first test says.
+//       added, nor with no base (pinned with itFailsBecause below): the distributed core folds heads in a fixed order, as the first test says.
 //   (c) with no base: the pages of both sides are kept, none removed, `clean: false`
 //   (d) never overlapping ranges, never a duplicate id (the result is a list the codec accepts)
 
 import { describe, it, expect } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig.js";
 import { parsePdfPageKey, decodeNotePages, encodeNotePages, expandNotePages, insertBlankPage, mergeNotePages, removeNotePage, type NotePages, type PageRun } from "../../notePages.js";
@@ -102,14 +103,14 @@ describe("mergeNotePages (properties)", () => {
 
   // Known limits, pinned so that they are not forgotten (the merged list is never wrong, only its order of pages two devices added
   // at the same place can differ by the order the merges were made in):
-  it.fails("(b) KNOWN LIMIT: pairwise in any order gives the same bytes — not when a base page one device deleted stood between pages two other devices added (the merge of the two loses where they stood)", () => {
+  itFailsBecause(/expected '\{"version":\d+(?:\.\d+)?,"runs":\[\{"id":"b\d+(?:\.\d+)?","kind…' to be '\{"version":\d+(?:\.\d+)?,"r/)("(b) KNOWN LIMIT: pairwise in any order gives the same bytes — not when a base page one device deleted stood between pages two other devices added (the merge of the two loses where they stood)", () => {
     fc.assert(fc.property(fc.integer({ min: 3, max: 4 }).chain(headsArb), ({ base, heads }) => {
       const results = permutations(heads).map((order) => fold(base, order).merged);
       for (const r of results) expect(r).toBe(results[0]);
     }), { ...fcOpts, numRuns: Math.max(20, Math.floor(PROPS_RUNS / 2)) });
   });
 
-  it.fails("(b) KNOWN LIMIT: with no base, three heads merged pairwise in a different order can differ in bytes (the first merge turns an order picked by key into a constraint of the next)", () => {
+  itFailsBecause(/expected '\{"version":\d+(?:\.\d+)?,"runs":\[\{"id":"z","kind"…' to be '\{"version":\d+(?:\.\d+)?,"r/)("(b) KNOWN LIMIT: with no base, three heads merged pairwise in a different order can differ in bytes (the first merge turns an order picked by key into a constraint of the next)", () => {
     const blank = (id: string): PageRun => ({ id, kind: "blank" });
     const list = (...ids: string[]): string => enc({ version: 1, runs: ids.map(blank) });
     const a = list("q", "a"), b = list("p"), c = list("z", "p");

@@ -10,6 +10,7 @@
 import type { RowsReport } from "./stampedMerge/index.js";
 import { snapshotRows, type BundleItem } from "./snapshotSql.js";
 import { CodedStatusError } from "../statusError.js";
+import { isTransientDbError } from "../dbErrors.js";
 
 /** What the bundle wrote, as the derivation reads it after the merge. */
 export type ReceivedBundle = {
@@ -55,7 +56,8 @@ export function setReceivedDerivation(derivation: ReceivedDerivation | null): Re
 /** The derivation applyChangeBundle runs, or null when nothing filled the slot. */
 export const receivedDerivation = (): ReceivedDerivation | null => slot;
 
-/** SQLSTATE classes of a failure that may pass if the same bundle is offered again (a lost connection, a deadlock or serialization failure, no memory, a shutdown). */
+/** SQLSTATE classes of a failure that may pass if the same bundle is offered again (a lost connection, a deadlock or serialization failure, no memory, a shutdown);
+ *  dbErrors.ts isTransientDbError adds the ones the driver raises without a code. */
 const TRANSIENT = /^(08|40|53|57P)/;
 /**
  * Run one step of the derivation for `notes`. A failure that would be the same each time the bundle is offered (a statement too slow for the bundle's size, a row
@@ -67,7 +69,9 @@ export async function deriving<T>(what: string, notes: readonly string[], fn: ()
     return await fn();
   } catch (e) {
     const sqlState = (e as { code?: unknown }).code;
-    if (e instanceof CodedStatusError || (typeof sqlState === "string" && TRANSIENT.test(sqlState))) throw e;
+    // node-postgres says a lost connection without an SQLSTATE ("Connection terminated unexpectedly", "… not queryable"): that may pass too, and refusing the
+    // bundle for it would stop its sender until a new version (services/peerSchedule.ts AFTER_A_FIX_CODES); dbFaults.integration.test.ts found it
+    if (e instanceof CodedStatusError || (typeof sqlState === "string" && TRANSIENT.test(sqlState)) || isTransientDbError(e)) throw e;
     // the first three notes (an array, not a text: no cut of anyone's words)
     const first = notes.filter((_, i) => i < 3);
     const named = notes.length > 3 ? `${first.join(", ")} and ${notes.length - 3} more` : notes.join(", ");

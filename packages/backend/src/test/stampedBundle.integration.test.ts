@@ -8,6 +8,7 @@
 // SAFETY: databases made from the migrated template (PGlite, or new databases on a `_test` server); nothing shared is touched.
 import { keyBetween } from "@onden/markdown/contract";
 import { afterEach, describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { asCompared, buildSourceWorld, capture, fillFrom, openNode, type SourceWorld } from "./helpers/stampedWorld.js";
@@ -456,7 +457,7 @@ describe.skipIf(!isTestDb)("a parent deleted for good while another node moves a
     expect(reports[0]!.orphaned.map((o) => o.note)).toEqual([made]);
     await expectSame(a, b); await expectSame(a, c);
   }, 300_000);
-  it.fails("rule 4.9, the READ: a note whose parent was deleted for good before its deleter saw it is listed with its parent in the trash by the reads (the note read here; the list and tree reads follow the same policy), not as an ordinary top-level note — blocked: the reads do not know the view yet (2b-2 / the screens batch)", async () => {
+  itFailsBecause(/expected \[ true, true \] to deeply equal \[ false, false \]/)("rule 4.9, the READ: a note whose parent was deleted for good before its deleter saw it is listed with its parent in the trash by the reads (the note read here; the list and tree reads follow the same policy), not as an ordinary top-level note — blocked: the reads do not know the view yet (2b-2 / the screens batch)", async () => {
     const { a, b, child } = await scenario(19);
     await exchange(a, b); await exchange(b, a);
     // the read through the read policy (GET /api/nodes/:id; the list and tree reads of the app are not mounted in this harness): is the note still an ordinary live note?

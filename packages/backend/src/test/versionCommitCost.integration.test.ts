@@ -1,3 +1,4 @@
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 // What a large write costs the database (issue #2001; review of PR #1938 round 1, point 4): an import that makes thousands of notes in one
 // transaction runs every deferred check inside COMMIT, one statement under the request's statement_timeout; an import of a folder makes one
 // transaction per note on the same pooled connection. Measured as the database counts it (rows read: sequential and index fetches, every table),
@@ -426,14 +427,14 @@ describe.skipIf(!isTestDb)("the version machinery's cost in one large write", ()
   // sum at 3.96 times (749,551 → 2,969,528 rows), under the bound, while content_nodes grew 469,416 → 2,397,133 (5.1 times); Postgres 18: content_nodes
   // 273,600 → 2,201,389 (8.0 times; public CI run 46134884873). The same PGlite run had node_attributes over the bound too, a little (6,015 → 28,515, 4.74
   // times; not traced, not pinned: the message prints every table over).
-  it.fails("FINDING: 500 and 2,000 notes made in one transaction: inside the transaction each table is read at most 4.6 times more (fails today: content_nodes grows with the square of the notes, each note's place among the top-level notes sorts every one made before it)", async () => {
+  itFailsBecause(/^content_nodes exceeded the per-table row growth limit: \d+ → \d+; /)("FINDING: 500 and 2,000 notes made in one transaction: inside the transaction each table is read at most 4.6 times more (fails today: content_nodes grows with the square of the notes, each note's place among the top-level notes sorts every one made before it)", async () => {
     const [small, large] = await measureWrites();
     const over = tablesGrowingOver(small.notes, large.notes, MAX_ROWS_RATIO);
     console.log(`[version commit cost] ${dbDriver}: notes made in one transaction, 500 → 2,000, by table: ${growthByTable(small.notes, large.notes)}; over ${MAX_ROWS_RATIO} times: ${over.join(", ") || "none"}`);
-    // Only the pinned reason fails this test (so the it.fails passes): content_nodes over the bound. content_nodes under it (fixed, or a measurement that
-    // counts nothing) passes it, and the it.fails is red.
-    if (!over.some((t) => t.startsWith("content_nodes "))) return;
-    expect(over, pair(small.notes, large.notes)).toEqual([]);
+    // Pin the measured table, independent of how Vitest abbreviates the list of over-limit tables.
+    const content = over.find((t) => t.startsWith("content_nodes "));
+    if (!content) return;
+    expect(over, `content_nodes exceeded the per-table row growth limit: ${content.slice("content_nodes ".length)}; ${pair(small.notes, large.notes)}`).toEqual([]);
   }, 1_800_000);
 
   // The drawings' own rows. Each save's row lock (services/attributeChange.ts, `WHERE workspace_id AND node_id AND key`) was planned on
@@ -498,7 +499,7 @@ describe.skipIf(!isTestDb)("the links of an import, a move and a restore, measur
   // statement: the move's own `UPDATE content_nodes … SET space_id` reads sync_stamps 1,402 → 4,402 (its stamp triggers), and the website's audience hook
   // (spaceAudienceCommitted: `SELECT n.id FROM content_nodes n LEFT JOIN node_attributes flag … '_published' WHERE n.workspace_id …`) reads every note of the
   // workspace, 531 → 2,031. Recorded in docs/agents/mistakes.md (2026-11-23, issue #2001 point 4 list).
-  it.fails("in a workspace of 500 and of 2,000 linked notes, the whole move of a linked note reads no more rows in the larger one (fails today: the space update's stamp triggers read sync_stamps, the website's audience hook reads every note)", async () => {
+  itFailsBecause(/expected [\d.]+ to be less than or equal to 1\.15/)("in a workspace of 500 and of 2,000 linked notes, the whole move of a linked note reads no more rows in the larger one (fails today: the space update's stamp triggers read sync_stamps, the website's audience hook reads every note)", async () => {
     const [small, large] = await measureLinkedChanges();
     expect(sumRows(large.move.work) / sumRows(small.move.work), pair(small.move, large.move)).toBeLessThanOrEqual(MAX_ROWS_RATIO_SAME_WORK);
   }, 1_800_000);
@@ -535,7 +536,7 @@ describe.skipIf(!isTestDb)("the other bulk writes of issue #2001 point 4, measur
   // reads every note of the workspace: 64,554 rows in 203 runs → 978,054 in 803 (15 times). The restore as a whole read 202,357 → 981,887 (4.9 times).
   // Pinned on both drivers: on Postgres it measured 4.0 times twice, but that was with a planner setting this PR no longer has, and a plan of that statement
   // that reads fewer notes is the planner's choice, not a guarantee. Recorded in docs/agents/mistakes.md (2026-11-23, issue #2001 point 4 list).
-  it.fails("a backup of 200 and 800 notes restored into an empty space: the rows read from content_nodes grow linearly (fails today: each restored note's `_published` value makes the website work out its published set, which reads every note of the workspace)", async () => {
+  itFailsBecause(/expected [\d.]+ to be less than or equal to 4\.6/)("a backup of 200 and 800 notes restored into an empty space: the rows read from content_nodes grow linearly (fails today: each restored note's `_published` value makes the website work out its published set, which reads every note of the workspace)", async () => {
     const [small, large] = await measureRestores();
     expect(sumRows(large.work, ["content_nodes"]) / sumRows(small.work, ["content_nodes"]), pair(small, large)).toBeLessThanOrEqual(MAX_ROWS_RATIO);
   }, 1_800_000);
@@ -549,7 +550,7 @@ describe.skipIf(!isTestDb)("the other bulk writes of issue #2001 point 4, measur
     expect([small.minted, large.minted]).toEqual([1500, 6000]);
   }, 1_800_000);
 
-  it.fails("migration 220's pass over 500 and 2,000 notes of old saves: the rows read grow linearly (fails today: content_nodes is read once per save)", async () => {
+  itFailsBecause(/expected [\d.]+ to be less than or equal to 4\.6/)("migration 220's pass over 500 and 2,000 notes of old saves: the rows read grow linearly (fails today: content_nodes is read once per save)", async () => {
     const [small, large] = await measureBackfills();
     expect(sumRows(large.work) / sumRows(small.work), pair(small, large)).toBeLessThanOrEqual(MAX_ROWS_RATIO);
   }, 1_800_000);
@@ -563,7 +564,7 @@ describe.skipIf(!isTestDb)("the other bulk writes of issue #2001 point 4, measur
     expect([small.minted, large.minted]).toEqual([1500, 6000]);
   }, 1_800_000);
 
-  it.fails("migration 231's pass over 500 and 2,000 tags of old description saves: the rows read grow linearly (fails today: content_nodes is read once per save)", async () => {
+  itFailsBecause(/expected [\d.]+ to be less than or equal to 4\.6/)("migration 231's pass over 500 and 2,000 tags of old description saves: the rows read grow linearly (fails today: content_nodes is read once per save)", async () => {
     const [small, large] = await measureTagBackfills();
     expect(sumRows(large.work) / sumRows(small.work), pair(small, large)).toBeLessThanOrEqual(MAX_ROWS_RATIO);
   }, 1_800_000);

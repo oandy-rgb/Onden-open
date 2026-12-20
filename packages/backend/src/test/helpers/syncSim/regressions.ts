@@ -2,7 +2,7 @@ import type { Op } from "./ops.js";
 
 type Case = {
   ops: Op[];
-  /** The product does not handle this yet: the case runs as `it.fails`, so the suite stays green
+  /** The product does not handle this yet: the case runs as `itFailsBecause`, so the suite stays green
    *  until someone fixes it (then it goes red until this flag is removed). */
   knownFailure?: boolean;
   /** Also demand that a retry of an applied write is answered as a success (invariants.Checks). */

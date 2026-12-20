@@ -20,7 +20,7 @@
 // pending place of the session on the note as replaced, not only those of the revised paragraph, comments included.
 // The random property skips the one step that triggers it (a create by a session that holds pending places outside
 // the paragraphs it now revises); AI_SESS_INCLUDE_PINNED=1 runs it anyway, to find more or to confirm a fix.
-// Delete the skip (and the `.fails`) when the fix lands.
+// Delete the skip (and change the named case back to `it`) when the fix lands.
 //
 // Not covered: inserts and deletes of whole paragraphs, title places, a stale read by the agent (base older than the
 // note), a resident token without a session, a person without write rights, the offline and sync layers.
@@ -295,7 +295,7 @@ describe.skipIf(!isTestDb)("an AI's sessions on one note, with the person decidi
 });
 
 // ── Regressions: the pinned defect, reduced ──────────────────────────────────
-// Each is a minimal NAMED case. `it.fails`: it goes red when the fix lands; then delete `.fails` and the skip in `run`.
+// Each is a minimal NAMED case. `itFailsBecause`: it goes red when the fix lands; then change it back to `it` and delete the skip in `run`.
 
 const doc = (...paragraphs: string[]) => paragraphs.join("\n\n") + "\n";
 

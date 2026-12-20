@@ -18,6 +18,7 @@
     "test:lean": "vitest run --config vitest.lean.config.ts",
     "test:lean:long": "LEAN_DIFF_RUNS=${LEAN_DIFF_RUNS:-10000} LEAN_DIFF_MAX_STEPS=${LEAN_DIFF_MAX_STEPS:-40} vitest run --config vitest.lean.config.ts",
     "test:real-pg": "node scripts/realPostgresTests.mjs",
+    "test:db-faults": "vitest run src/test/dbFaults.integration.test.ts",
     "test:isolated": "bash scripts/test-isolated.sh",
     "test:props": "vitest run src/test/properties",
     "test:stepwise:long": "ONDEN_STEPWISE_LENGTH=4 vitest run src/test/stampedDbVsModelExhaustive.integration.test.ts",

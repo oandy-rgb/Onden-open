@@ -3,7 +3,7 @@
 //   1. 驗收卡：PR 說明的五欄（判斷在 scripts/prCardLib.mjs）。
 //   2. 會公開什麼：這次「新增」的圖片、影片、壓縮檔、資料庫檔、金鑰檔，超過 1 MiB 的新檔，加進來的文字裡像金鑰或權杖的。
 //      守門通道先扣掉鏡像本來就會拿掉的路徑（scripts/public-mirror/removed-paths.json，例如 docs/ 底下的截圖），它們不會公開。
-//   3. 提交訊息：會帶進公開提交的那幾行（ratchet-override／文件不需要更新／公開前已看過，見 carriedLines）裡像 IP 位址或金鑰的文字
+//   3. 提交訊息：會帶進公開提交的那幾行（ratchet-override／文件不需要更新／公開前已看過／畫面要求／畫面腳本／畫面不變，見 carriedLines）裡像 IP 位址或金鑰的文字
 //      （公開庫的提交訊息是永久的歷史）。私人庫提交訊息的其餘部分不會公開，所以不查；公開庫改當正本時再擴大到整則訊息。
 // 只用 node 內建模組：public-mirror.yml 沒有 npm ci 就呼叫 public-push.sh。
 // 測試：packages/markdown/src/test/guards/publishCheck.guard.test.ts（每道都有「放回一處要紅」的對照）。
@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cardProblems, cardRequired } from "./prCardLib.mjs";
+import { phraseReasons } from "./prLines.mjs";
 import { isRemovedPath, loadRemovedRules } from "./public-mirror/removedPaths.mjs";
 
 /** 新增了就要人看過才公開的檔案種類。 */
@@ -28,7 +29,7 @@ export const KEY_TEXT = /BEGIN [A-Z ]*PRIVATE KEY|ghp_[A-Za-z0-9]{30,}|github_pa
 /** 測試裡故意做出來、長得像權杖的假值（連續字母表、重複字元）。 */
 const FIXTURE_TEXT = /abcdefghijklmnopqrstuvwxyz|PLAINTEXT|edgesedges|wpmwpm|"a"\.repeat|"z"\.repeat/;
 export const IP_TEXT = /[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}/;
-export const LOOKED_AT_LINE = /^\s*公開前已看過：\s*(\S.*)$/m;
+export const LOOKED_AT_PHRASE = "公開前已看過";
 
 /**
  * 第 2 道。added：這次新增的檔 { path, bytes }；addedLines：加進來的文字行 { path, text }（所有改動的檔，不只新增的）。
@@ -55,16 +56,13 @@ export function messageProblems(text) {
 
 /** public-push.sh 從私人庫的提交訊息與 PR 說明帶進公開提交的行（它的 `overrides`）；其餘的私人提交訊息不會公開。
  *   carriedLines("fix: 只綁 127.0.0.1\n文件不需要更新：a.md…") → ["文件不需要更新：a.md…"] */
-export const CARRIED_LINE = /^ratchet-override:\s*\S|^\s*(文件不需要更新|公開前已看過)：\s*\S/i;
+export const CARRIED_LINE = /^ratchet-override:\s*\S|^\s*(文件不需要更新|公開前已看過|畫面不變|畫面腳本|畫面要求)：\s*\S/i;
 export function carriedLines(text) {
   return (text ?? "").replace(/\r/g, "").split("\n").filter((line) => CARRIED_LINE.test(line));
 }
 
 /** 「公開前已看過：<原因>」的原因；沒寫回 null。 */
-export function lookedAtReason(texts) {
-  for (const t of texts) { const m = (t ?? "").replace(/\r/g, "").match(LOOKED_AT_LINE); if (m) return m[1].trim(); }
-  return null;
-}
+export const lookedAtReason = (texts) => phraseReasons(texts, LOOKED_AT_PHRASE)[0] ?? null;
 
 /** `git diff -U0` 的輸出 → 加進來的行，標上檔名。 */
 export function addedLinesOf(diff) {
@@ -110,7 +108,7 @@ function guard(env) {
   const pr = prOf(env);
   if (!pr) console.log("略過  驗收卡：這一輪沒有 PR 說明可讀（push 或還沒開 PR；PR 的 CI 會帶 PR_CREATED_AT 與 PR_BODY）");
   else if (!cardRequired(pr.createdAt)) console.log("略過  驗收卡：這張 PR 在要求驗收卡之前開的");
-  else ok = report("驗收卡（scripts/prCardLib.mjs）", cardProblems(pr.body, changed)) && ok;
+  else ok = report("驗收卡（scripts/prCardLib.mjs；動到畫面時含「## 畫面」，scripts/uiChangeLib.mjs）", cardProblems(pr.body, changed, { createdAt: pr.createdAt })) && ok;
 
   const rules = loadRemovedRules(join(dirname(fileURLToPath(import.meta.url)), ".."));
   const published = (p) => !isRemovedPath(rules, p.path);

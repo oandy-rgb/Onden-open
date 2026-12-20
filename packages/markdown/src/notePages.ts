@@ -334,7 +334,7 @@ export function removeNotePage(
 // A pure function of its three strings; commutative for two heads. For three or more the core folds the heads in a FIXED order
 // (sorted by value), which is what makes the result independent of arrival order: pairwise in any order the pages are the same and
 // every device's own order is kept (properties/notePages.property.test.ts), but not always the same bytes — not when a base page that
-// one device deleted stood between pages two other devices added, and not with no base (both pinned there with it.fails).
+// one device deleted stood between pages two other devices added, and not with no base (both pinned there with itFailsBecause).
 // A list of a version this one does not read is never merged and never replaced: the stored one comes back as it is, `clean: false`
 // (the server refuses the write with a plain sentence). A result that is not a valid list (a blank page's id that another side uses as
 // the key prefix of a PDF run) is not written either: the stored list comes back, `clean: false`.

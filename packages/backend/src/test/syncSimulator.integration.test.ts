@@ -23,6 +23,7 @@
 // SAFETY: only runs against a *_test database; skips otherwise. Each run gets a
 // workspace of its own.
 import { describe, it, expect, vi } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
@@ -271,7 +272,7 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
 
   describe("fixed regression cases (shrunk sequences from earlier failures)", () => {
     for (const [name, c] of Object.entries(REGRESSIONS)) {
-      (c.knownFailure && !process.env.SYNC_SIM_REPRO ? it.fails : it)(name, async () => { await play(c.ops, { strictRetry: c.strictRetry, strictOccurrences: c.strictOccurrences, strictUndo: c.strictUndo, strictGradeOnce: c.strictGradeOnce }); }, 60_000);
+      (c.knownFailure && !process.env.SYNC_SIM_REPRO ? itFailsBecause(/sync invariants broken:/) : it)(name, async () => { await play(c.ops, { strictRetry: c.strictRetry, strictOccurrences: c.strictOccurrences, strictUndo: c.strictUndo, strictGradeOnce: c.strictGradeOnce }); }, 60_000);
     }
   });
 });

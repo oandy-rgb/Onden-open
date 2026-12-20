@@ -5,6 +5,7 @@
 // the upload plan. Replay: FUZZ_SEED=<seed> npm run test:fuzz.
 
 import { describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { compressToBase64 } from "lz-string";
 import { decodeExcalidraw, isExcalidrawFile } from "../modules/importers/excalidraw";
@@ -74,7 +75,7 @@ describe("Excalidraw note decoder fuzz", () => {
   // Broken invariant: a hostile drawing is converted in bounded memory. Likely cause: excalidrawElements.ts rotatedOutline
   // makes one point per OUTLINE_STEP along every edge with no cap, so a turned rectangle with a huge height is billions of points.
   // This case is the same shape at a size that finishes; a rotated rectangle 5e6 high must not become hundreds of thousands of points.
-  it.fails("FINDING a turned rectangle with a huge size becomes a bounded number of points (the OOM at seed 366358231)", () => {
+  itFailsBecause(/expected 1666704 to be less than 20000/)("FINDING a turned rectangle with a huge size becomes a bounded number of points (the OOM at seed 366358231)", () => {
     const points = elementsToInk([{ type: "rectangle", x: 0, y: 0, width: 100, height: 5_000_000, angle: 1 }]).strokes.reduce((n, s) => n + s.points.length, 0);
     expect(points).toBeLessThan(20_000);
   });

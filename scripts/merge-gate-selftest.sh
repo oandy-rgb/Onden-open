@@ -13,7 +13,7 @@ git init -q --bare "$work/origin.git"
 git init -q -b main "$work/repo" && cd "$work/repo" || exit 1
 mkdir -p scripts/ci && cp "$here/scripts/ci/mergeGate.sh" "$here/scripts/ci/greenRunLib.sh" "$here/scripts/ci/knownRedGate.mjs" "$here/scripts/ci/knownRedLib.mjs" \
   "$here/scripts/ci/mustFixLib.mjs" "$here/scripts/ci/guardTiers.json" "$here/scripts/ci/must-fix-on-main.json" scripts/ci/ \
-  && cp "$here/scripts/ratchetLib.mjs" scripts/
+  && cp "$here/scripts/ratchetLib.mjs" "$here/scripts/uiChangeLib.mjs" "$here/scripts/prLines.mjs" "$here/scripts/changesLib.mjs" scripts/
 echo a > a.txt && git add -A && git commit -qm base
 git remote add origin "$work/origin.git" && git push -q origin main
 git checkout -qb pr && echo b > b.txt && git add b.txt && git commit -qm pr
@@ -49,6 +49,7 @@ case "$*" in
   *"actions/runs/1/artifacts"*) cat "$d/artifacts" 2>/dev/null || true ;;
   *"actions/artifacts/"*"/zip"*) cat "$d/artifact.zip" ;;
   "pr view 7 "*"isDraft"*) cat "$d/draft" ;;
+  "pr view 7 "*"createdAt"*) cat "$d/created" ;;
   "pr view 7 "*"headRefOid,state"*) echo "$(cat "$d/head") $(cat "$d/base")" ;;
   *"issues/7/comments"*) cat "$d/comment" ;;
   # A merge really merges on the fake origin (the gate runs from the repository): PR 7 is pull/7/head, any other one the branch
@@ -66,10 +67,11 @@ export PATH="$work/bin:$PATH" FAKE_GH="$work/gh"
 mkdir -p "$FAKE_GH"
 green() { for j in "Guard lane" "Pairing and relay — typecheck · unit" "Backend — lint · typecheck · unit" "Backend — real Postgres (1/4)" "Backend — real Postgres (2/4)" \
   "Backend — real Postgres (3/4)" "Backend — real Postgres (4/4)" "Frontend — lint · typecheck · unit · build" "Three-host parity" "Critical-path E2E" "Lean model (changed formal/ or merge core)" "Repeat changed tests (5 runs, random seeds)"; do printf 'success\t%s\n' "$j"; done; }
-reset() {
+reset_base() {
   echo tree1 > "$FAKE_GH/ptree"; green > "$FAKE_GH/jobs"; echo "$head" > "$FAKE_GH/head"; echo false > "$FAKE_GH/draft"; echo main > "$FAKE_GH/base"
   rm -f "$FAKE_GH/artifacts" "$FAKE_GH/artifact.zip" "$FAKE_GH/issues"; jobsjson > "$FAKE_GH/jobsjson"
   printf '審查結論：可合併\n已知缺口：無\n' > "$FAKE_GH/comment"
+  echo 2026-12-10T08:00:00Z > "$FAKE_GH/created"
   echo 21 > "$FAKE_GH/laneart"; lanezip '[]'
 }
 # lanezip <mustFix JSON array>: the guard lane's verdict in the run (scripts/ci/guardTiers.mjs lane writes guard-lane.json).
@@ -77,6 +79,7 @@ lanezip() {
   local d; d=$(mktemp -d); printf '{ "block": [], "mustFix": %s }\n' "$1" > "$d/guard-lane.json"
   (cd "$d" && zip -q lane.zip guard-lane.json) && mv "$d/lane.zip" "$FAKE_GH/lane.zip" && rm -rf "$d"
 }
+reset() { reset_base; }
 # The same jobs as GitHub's jobs answer with steps (the known-red judgement reads it): `jobs` turned into JSON, each red job
 # given the failed step a case names in `failedstep` (none: the job is red with no step named).
 jobsjson() {
@@ -154,6 +157,25 @@ reset; git checkout -q -B p5 main && echo five > five.txt && git add five.txt &&
   PRS="7 5" expect refuse "a stacked PR listed before the PR it is built on" "夾帶了 #5"
   PRS="5 7" expect pass "stacked PRs, both in the list, the lower one first"
   tested=$saved; rm -f "$FAKE_GH/open" "$FAKE_GH/head5"; git push -q -f origin "$head:refs/pull/7/head" && git push -q origin ":refs/pull/5/head"
+# Check 4b: a PR that changes what the app draws (scripts/uiChangeLib.mjs). The tested run's 「Screens — before/after」 job must be green
+# and the newest comment with a 「畫面已看：」 line must say 通過 for each point (owner 2026-12-09).
+reset; git checkout -q -B ui main && mkdir -p packages/frontend/src/components && echo 'export const A = () => <b>新</b>;' > packages/frontend/src/components/A.tsx \
+  && git add -A && git commit -qm "a UI change" && git push -q -f origin "HEAD:refs/pull/7/head" && uih=$(git rev-parse HEAD) \
+  && git checkout -q -B trainui main && git merge -q --no-ff --no-edit ui && tui=$(git rev-parse HEAD) && git checkout -q main
+  saved=$tested; tested=$tui
+  screens_green() { printf 'success\tScreens — before/after\n' >> "$FAKE_GH/jobs"; }
+  reset() { reset_base; echo "$uih" > "$FAKE_GH/head"; }
+  reset; screens_green
+  expect refuse "(d) a UI change, before/after green, but nobody wrote 畫面已看" "畫面已看"
+  reset; screens_green; printf '審查結論：可合併\n已知缺口：無\n畫面已看：\n- 手機 390 搜尋結果：通過\n- 桌面 1440 點結果打開筆記：不通過，標題被蓋住\n' > "$FAKE_GH/comment"
+  expect refuse "a UI change whose 畫面已看 has a point that did not pass" "不通過"
+  reset; printf '審查結論：可合併\n已知缺口：無\n畫面已看：\n- 手機 390：通過\n- 桌面 1440：通過\n' > "$FAKE_GH/comment"
+  expect refuse "a UI change whose run has no green before/after job" "Screens — before/after"
+  reset; screens_green; printf '審查結論：可合併\n已知缺口：無\n畫面已看：\n- 手機 390：通過\n- 桌面 1440：通過\n' > "$FAKE_GH/comment"
+  expect pass "a UI change, before/after green, every 畫面已看 point passed" "ok 4b"
+  reset; echo 2026-12-01T08:00:00Z > "$FAKE_GH/created"
+  expect pass "a UI change in a PR opened before the rule (not asked to go back)"
+  tested=$saved; git push -q -f origin "$head:refs/pull/7/head"; reset() { reset_base; }
 # --merge: the PR goes in, then the train's regenerated catalog reaches main as one more PR (check 5). Each PR carries its own
 # catalog, so without check 5 main keeps the PR's copy (2026-11-23: main's guard lane red on a stale catalog).
 reset; mkdir -p docs/agents && echo v0 > docs/agents/entrypoints-catalog.md && git add -A && git commit -qm catalog && git push -q origin main \

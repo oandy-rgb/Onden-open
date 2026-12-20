@@ -30,7 +30,7 @@
 //
 // Known review items #4 and #5 (docs/archive/research/review-2026-10-24/data-integrity.md)
 // are fixed by PR fix/a2-structure-import-backup. Until that merges, each is pinned
-// below as a named `it.fails`, and the random property leaves those situations
+// below as a named `itFailsBecause`, and the random property leaves those situations
 // out. PROPS_TAGS_KNOWN=include puts them back (the property then fails with the
 // shrunk sequence). #20 does not reproduce through the routes (see its test).
 //
@@ -837,7 +837,7 @@ describe.skipIf(!isTestDb)("tags and functions: model-based random test", () => 
     writeSync(2, `[tags.property] reach: ${[...reach].sort().map(([k, n]) => `${k}=${n}`).join(", ")}\n`);
   }, 600_000);
 
-  // Review items #4 and #5 are fixed by PR fix/a2-structure-import-backup. `it.fails` goes
+  // Review items #4 and #5 are fixed by PR fix/a2-structure-import-backup. `itFailsBecause` goes
   // red when the fix lands: then delete the `.fails` and the PROPS_TAGS_KNOWN switch.
   it(`#4 (${FIX_PR}): a merge also gives the target to a member in the trash, so it has it when restored`, async () => {
     // tag a note with #a, delete the note, merge #a into #b, restore the note

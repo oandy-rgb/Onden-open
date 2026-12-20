@@ -1,3 +1,4 @@
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 // "A feature switched off leaves no trace" (docs/decisions/no-feature-freeze.md), kept as a test. Every module the owner can switch off is switched
 // off through the real API of the real app (PATCH /api/workspace/modules), and then:
 //   writes      its routes refuse a write (409 module_not_imported),
@@ -154,7 +155,7 @@ describe.skipIf(!isTestDatabase())("a module switched off leaves no trace", () =
   /** Pin a cell: a trace the list admits to must still be there, anything else must hold. */
   const cell = (module: string, check: OffCheck, body: () => Promise<void>) => {
     const reason = TRACES_LEFT[`${module}|${check}`];
-    if (reason) it.fails(`${check}: ${reason}`, body);
+    if (reason) itFailsBecause(/website acted for a workspace that switched it off/)(`${check}: ${reason}`, body);
     else it(check, body);
   };
 

@@ -15,17 +15,26 @@
 
 import { mediaRefs, mediaUrl } from "@onden/markdown";
 import { q } from "../db.js";
+import { GENERATED_MEDIA_PREFIX } from "./mediaStore.js";
 
 /** Claim the not-yet-owned uploads that `text` references for note `nodeId`.
  *  Call inside the transaction that saved the text (the note's title and
- *  body, an attribute value, or presentationText of its presentation). */
+ *  body, an attribute value, or presentationText of its presentation).
+ *
+ *  Only a file nobody has claimed yet is claimed. Two kinds of file have no
+ *  owner and must stay that way: one a permanent delete released
+ *  (media_uploads.released_at: services/purgedContent.ts), and a file the
+ *  server drew itself (isGeneratedMedia). Naming their address in a note,
+ *  whatever the note's space, whatever the event (a save, a copy, an undo, a
+ *  restored version), gives that note and its readers nothing. */
 export async function claimUploadedMedia(workspaceId: string, nodeId: string, text: string): Promise<void> {
   const files = mediaRefs(text);
   if (files.length === 0) return;
   await q(
     `UPDATE media_uploads SET node_id = $3
-      WHERE workspace_id = $1 AND node_id IS NULL AND filename = ANY($2::text[])`,
-    [workspaceId, files, nodeId],
+      WHERE workspace_id = $1 AND node_id IS NULL AND released_at IS NULL
+        AND filename = ANY($2::text[]) AND NOT starts_with(filename, $4)`,
+    [workspaceId, files, nodeId, GENERATED_MEDIA_PREFIX],
   );
 }
 

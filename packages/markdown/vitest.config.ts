@@ -1,3 +1,4 @@
+import { BareItFailsReporter } from "../../scripts/lib/bareItFailsReporter.mjs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { testResultsReporters } from "../../scripts/lib/testResultsReporter.mjs";
@@ -11,7 +12,7 @@ export default defineConfig({
     exclude: ["**/node_modules/**", "**/dist/**", "**/*.fuzz.test.ts"],
     maxWorkers: 2,
     // ONDEN_TEST_RESULTS=<file> also writes the per-test results: the guard lane reads which test files were red (scripts/ci/guardTiers.mjs lane).
-    reporters: ["default", ...testResultsReporters()],
+    reporters: ["default", new BareItFailsReporter(), ...testResultsReporters()],
     // Repo-scanning guards get a longer time limit (scripts/lib/guardTimeout.mjs).
     setupFiles: [GUARD_TIMEOUT_SETUP],
     // Files and tests run shuffled; the seed is printed at the top of every

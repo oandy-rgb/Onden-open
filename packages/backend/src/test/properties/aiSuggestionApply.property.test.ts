@@ -1,3 +1,4 @@
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 // Property tests of an AI suggestion's paragraph items (services/aiSuggestionBlocks):
 // what proposeItems cuts a proposal into and what applyItems writes back.
 //
@@ -125,7 +126,7 @@ describe("AI suggestion items: the AI's own example", () => {
 // then delete `.fails`. The proposal repeats `^length` on two blocks; accepting every item drops the
 // second one ("一 ^length" comes back as "一").
 describe("nightly findings", () => {
-  it.fails("FINDING duplicate-block-id: accepting every item returns the proposal verbatim even when it repeats a `^id`", () => {
+  itFailsBecause(/expected 'a \^length[\s\S]+ to be 'a \^length[\s\S]+一 \^length/)("FINDING duplicate-block-id: accepting every item returns the proposal verbatim even when it repeats a `^id`", () => {
     const base = "| a | a |\n| --- | --- |\n| 1 | 2 |\n\n「幻覺」\n\na ^length\n\n一\n\n- a\n一 ^length\n\n- 一\n  - 一\n";
     const proposed = "a ^length\n\n- 一\n  - 一 改\n一 ^length\n";
     expect(apply(base, proposeItems(base, proposed))).toBe(proposed);

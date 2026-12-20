@@ -1,0 +1,24 @@
+export type UiChange = { kind: "none" | "screens" | "global"; global: string[]; screens: string[] };
+export const SCREENS_HEADING: string;
+export const SCREENS_DIR: string;
+export const CONTACT_SHEET_WORD: string;
+export const UNCHANGED_PHRASE: string;
+export const CARRIED_SCRIPT_PHRASE: string;
+export const SEEN_PHRASE: string;
+export const SCREENS_REQUIRED_FROM: string;
+export function screensRequired(createdAt: unknown): boolean;
+export function uiKindOf(path: string, readText?: (path: string) => string | null): "global" | "screen" | null;
+export function uiChange(paths: string[], readText?: (path: string) => string | null): UiChange;
+export function isScreenScript(path: string): boolean;
+export function readScreensSection(body: string | null | undefined): { found: boolean; scripts: string[]; contactSheet: boolean };
+export function screensProblems(body: string | null | undefined, change: UiChange, exists: (path: string) => boolean): string[];
+export const CARRIED_REQUIRED_PHRASE: string;
+export type CarriedPr = { number: number; createdAt: string; body: string; head: string };
+export type ScreensGroup = { pr: string; required: boolean; kind: string; scripts: string[]; unchanged: string | null };
+export function carryLines(prs: { number: number; createdAt?: string; body?: string; kind: string }[]): string[];
+export function carriedPrs(ref: string, branch?: string, given?: CarriedPr[] | null): (CarriedPr & { kind: string })[];
+export function screensPlan(input: { body?: string; createdAt?: string; messages?: string[]; change: UiChange; exists: (path: string) => boolean }):
+  { kind: "none" | "screens" | "global"; scripts: string[]; groups: ScreensGroup[]; problems: string[] };
+export function unchangedReason(texts: (string | null | undefined)[]): string | null;
+export function seenProblems(text: string | null | undefined): string[];
+export function changeBetween(base: string, head?: string): UiChange;

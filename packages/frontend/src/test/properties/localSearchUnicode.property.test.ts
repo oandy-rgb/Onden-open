@@ -7,6 +7,7 @@
 // PROPS_SEED / PROPS_RUNS.
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import initSqlJs from "sql.js";
 import { prepareLocalDatabase } from "../../lib/localDbSchema";
@@ -144,7 +145,7 @@ describe("on-device search finds Chinese and Unicode text", () => {
   // Invariant: a highlighted range holds exactly what was typed. Likely cause: the snippet widens the
   // range to a grapheme-cluster edge (packages/markdown/src/snippet.ts clusterEdge) past a mark that
   // does not belong to the typed text.
-  it.fails("FINDING nightly: a highlight of text ending in a zero-width space does not swallow the combining mark after it", async () => {
+  itFailsBecause(/expected '[^']*' to be '[^']*' \/\/ Object\.is equality/)("FINDING nightly: a highlight of text ending in a zero-width space does not swallow the combining mark after it", async () => {
     const piece = "\u89bd\u6b0a\u200b";
     const hit = (await search(piece)).find((h) => h.id === "fixed-zwsp-mark");
     expect(hit?.snippet).toBeTruthy();
@@ -155,7 +156,7 @@ describe("on-device search finds Chinese and Unicode text", () => {
   // typing a combining tilde + 」〈 finds the note, but the highlighted range starts one character early and
   // also covers the space before the tilde, which was not typed. Same family as the zero-width-space finding
   // above: the range is widened to a grapheme-cluster edge (markdown/src/snippet.ts clusterEdge) past text outside the match.
-  it.fails("FINDING nightly: a highlight of a piece starting with a combining mark does not swallow the space before it", async () => {
+  itFailsBecause(/expected ' ̃」〈' to be '̃」〈'/)("FINDING nightly: a highlight of a piece starting with a combining mark does not swallow the space before it", async () => {
     const piece = "\u0303\u300d\u3008";
     const hit = (await search(piece)).find((h) => h.id === "fixed-space-mark");
     expect(hit?.snippet).toBeTruthy();

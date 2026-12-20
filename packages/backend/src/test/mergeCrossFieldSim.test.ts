@@ -12,9 +12,10 @@
 //
 //   MERGE_INVARIANT_SEED   pins the seed of the random run (default: a fresh one each run, printed on failure)
 //   MERGE_INVARIANT_RUNS   seeds per random run (default 12), MERGE_INVARIANT_STEPS steps per seed (default 160)
-// A relation in KNOWN_OPEN is red today: the random run counts it and does not fail on it; its seed is pinned below as a fixed `it.fails` (with a test beside it
-// that says exactly what breaks with that seed, so the `it.fails` cannot pass for another reason). When the fix lands the `it.fails` turns: take the relation off the list.
+// A relation in KNOWN_OPEN is red today: the random run counts it and does not fail on it; its seed is pinned below as a fixed `itFailsBecause` (with a test beside it
+// that says exactly what breaks with that seed, so the `itFailsBecause` cannot pass for another reason). When the fix lands the `itFailsBecause` turns: take the relation off the list.
 import { describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import { makeRng, type Rng } from "./helpers/distSim/rng.js";
 import type { StampedWorld, SimNode } from "./helpers/stampedSim/world.js";
 import { type Relation, type TreeKind, CheckedWorld, applyTreeOp, deletionWritten, randomTreeOp, resetTreeIds, seedSpaces, spaceDeleted, trashView, treeNotes, treeSpaces, linkOf } from "./helpers/stampedSim/tree.js";
@@ -77,12 +78,12 @@ describe("relations between units hold after every merge step (pure simulator)",
       const w = runSeed(seed, STEPS);
       for (const b of w.broken) seen.set(b.relation, (seen.get(b.relation) ?? 0) + 1);
       const fresh = w.broken.find((b) => !KNOWN_OPEN.includes(b.relation));
-      if (fresh) throw new Error(`seed ${seed} (replay: MERGE_INVARIANT_SEED=${seed} MERGE_INVARIANT_RUNS=1): ${fresh.relation} broken on ${fresh.node} at step ${fresh.step}: ${fresh.what}. A finding: pin it as a fixed it.fails case, do not retry.`);
+      if (fresh) throw new Error(`seed ${seed} (replay: MERGE_INVARIANT_SEED=${seed} MERGE_INVARIANT_RUNS=1): ${fresh.relation} broken on ${fresh.node} at step ${fresh.step}: ${fresh.what}. A finding: pin it as a fixed itFailsBecause case, do not retry.`);
     }
     console.info(`[mergeCrossFieldSim] seeds ${base}..${base + RUNS - 1}, ${STEPS} steps: ${[...seen].map(([r, n]) => `${r}: ${n} merge steps`).join("; ") || "nothing broken"}`);
   }, 120_000);
 
-  // Pinned from the random run above (seed and step printed by it). Each pair: what breaks with that seed today, exactly; and the relation holding, `it.fails`.
+  // Pinned from the random run above (seed and step printed by it). Each pair: what breaks with that seed today, exactly; and the relation holding, `itFailsBecause`.
   // Fixed since: the seed that broke it stays, as a test that it holds (R1: migration 218, a note's space follows its tree).
   const FIXED: readonly { relation: Relation; seed: number; how: string }[] = [
     { relation: "R1 parent × space", seed: 1, how: "the space a note is in is derived from its tree (rules/space.ts); only a note at the top has a written space that counts" },
@@ -98,9 +99,9 @@ describe("relations between units hold after every merge step (pure simulator)",
   for (const pin of PINNED) {
     it(`seed ${pin.seed}, today: ${pin.relation} breaks`, () => {
       const hit = firstOf(runSeed(pin.seed, 160), pin.relation);
-      expect(hit, `seed ${pin.seed} no longer breaks ${pin.relation}: if a fix landed, take it off KNOWN_OPEN and turn the it.fails below`).toBeDefined();
+      expect(hit, `seed ${pin.seed} no longer breaks ${pin.relation}: if a fix landed, take it off KNOWN_OPEN and turn the itFailsBecause below`).toBeDefined();
     });
-    it.fails(`seed ${pin.seed}, desired: ${pin.relation} holds after every merge step (fails: ${pin.why})`, () => {
+    itFailsBecause(/to be undefined/)(`seed ${pin.seed}, desired: ${pin.relation} holds after every merge step (fails: ${pin.why})`, () => {
       expect(firstOf(runSeed(pin.seed, 160), pin.relation)).toBeUndefined();
     });
   }

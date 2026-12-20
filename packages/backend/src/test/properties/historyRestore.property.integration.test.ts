@@ -1,3 +1,4 @@
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 // Random multi-step undo / history restore, through the real routes.
 //
 // A generated sequence of operations (create, edit body, rename, move, tag /
@@ -23,7 +24,7 @@
 // exactly which). A dependent event may be refused, or restored exactly.
 //
 // Known issues. #22 (empty inverse patch treated as "unchanged", data-integrity.md)
-// is fixed in PR fix/a2-structure-import-backup: the it.fails below names it and
+// is fixed in PR fix/a2-structure-import-backup: the itFailsBecause below names it and
 // the random run leaves its trigger (a lone surrogate in a body line) out;
 // HISTORY_PROPS_KNOWN=1 puts it back. #20 (tag
 // rename undone onto a taken name) does NOT reproduce on this checkout:
@@ -909,7 +910,7 @@ const plan = fc.array(fc.record({ pick: fc.nat(30), again: fc.boolean(), any: fc
   // create step both undos pass. Likely cause (read from the code, not verified): undoing the second move finds 101's old
   // top-level order_key taken by the new note, so keyForRestore (services/orderKeys.ts) gives it a substitute key; undoing
   // the first move then sees an order_key other than the one that event left and conflictingNodeFields reports it.
-  it.fails("nightly 2026-12-01: after a top-level create, undoing the second move and then the first is not refused for order_key alone", async () => {
+  itFailsBecause(/restore #0 move .*refused with patch_conflict .*order_key/)("nightly 2026-12-01: after a top-level create, undoing the second move and then the first is not refused for order_key alone", async () => {
     const sels = [{ kind: "move", a: 4, b: 0, c: 0 }, { kind: "move", a: 4, b: 0, c: 0 }, { kind: "createNote", a: 0, b: 0, c: 0 }];
     const steps = [{ pick: 1, again: false, any: true }, { pick: 0, again: false, any: true }];
     await fc.assert(
@@ -1020,7 +1021,7 @@ const plan = fc.array(fc.record({ pick: fc.nat(30), again: fc.boolean(), any: fc
 
   // Known bugs: data-integrity.md #20 and #22. Both are fixed in PR
   // fix/a2-structure-import-backup; these flip to plain passes (vitest then
-  // reports the it.fails) once that PR is merged.
+  // reports the itFailsBecause) once that PR is merged.
 
   it(`#20 undoing a tag rename onto a name another tag took is a state_conflict, not a 500`, async () => {
     const aName = `HP${stamp}-t20a`;

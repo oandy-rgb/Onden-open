@@ -99,6 +99,10 @@
       "tier": "block",
       "reason": "守門通道：MUST-FIX 的紅在通道內轉成警告並上傳分級結果，這個工作紅就是 BLOCK"
     },
+    ".github/workflows/ci.yml#screens": {
+      "tier": "block",
+      "reason": "畫面變動須通過操作腳本與改前改後對照，失敗須先修正再合併"
+    },
     ".github/workflows/ci.yml#repeat-changed": {
       "tier": "block",
       "reason": "改過的測試重跑 5 次（擁有者列為 BLOCK）"
@@ -162,6 +166,10 @@
     ".github/workflows/ci.yml#scheduled-webkit": {
       "tier": "block",
       "reason": "排程：WebKit 行為掃描（不在合併必跑清單）"
+    },
+    ".github/workflows/ci.yml#scheduled-db-faults": {
+      "tier": "block",
+      "reason": "排程：真 Postgres 上的隨機資料庫故障（不在合併必跑清單）"
     },
     ".github/workflows/ci.yml#scheduled-probe": {
       "tier": "block",
@@ -919,6 +927,10 @@
       "tier": "must-fix",
       "reason": "Markdown 文字規則只准主人：重複程式"
     },
+    "packages/markdown/src/test/guards/expectedFailure.guard.test.ts": {
+      "tier": "block",
+      "reason": "預期失敗必須符合已知原因，避免掩蓋其他行為錯誤"
+    },
     "packages/markdown/src/test/guards/guardTiers.guard.test.ts": {
       "tier": "block",
       "reason": "守門分級與 MUST-FIX 帳本本身（合併閘門的一部分）"
@@ -1010,6 +1022,10 @@
     "packages/markdown/src/test/guards/trackedNodeModules.guard.test.ts": {
       "tier": "must-fix",
       "reason": "git 不追蹤 node_modules：版本控制衛生"
+    },
+    "packages/markdown/src/test/guards/uiChange.guard.test.ts": {
+      "tier": "block",
+      "reason": "畫面變更分類、腳本要求與複審紀錄必須一致"
     },
     "packages/markdown/src/test/guards/unusedCode.guard.test.ts": {
       "tier": "must-fix",

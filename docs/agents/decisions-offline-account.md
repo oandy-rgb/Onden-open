@@ -212,6 +212,6 @@ GAP-22 的手機入口與狀態可見性已修；320／390px、1440px、503 及�
   回應落在舊副本上會讓游標越過中間的變更。之後的下一個請求一律從那份副本的游標開始，重播一次無害
   （`localDbSharedStorage.test.ts`）。只有送出同步請求的那一次讀取（`getLastEventId({ startingSync: true })`）用掉這個下限；
   其他讀游標的地方（開機時「同步過沒有」、bootstrap 的前後比較、membership 檢查）看得到它但不用掉，所以誰先讀都一樣。這是既有「接手時取兩個游標中較早的」規則的另一半，也是 multiTab 的已知
-  `it.fails`（重新載入可能畫出比分頁更舊的字）同一族；那一個仍開著（快照存檔失敗時丟掉的是分頁自己套用過的資料，不是游標）。
+  `itFailsBecause`（重新載入可能畫出比分頁更舊的字）同一族；那一個仍開著（快照存檔失敗時丟掉的是分頁自己套用過的資料，不是游標）。
 - **測試**：`src/test/saveSurvivesKill.test.ts`、`multiTab.property.test.ts`（第 5 條：打開時本機副本沒有無人負責的內文）。
 

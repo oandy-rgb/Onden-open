@@ -1,3 +1,4 @@
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 // Where the rule of tapDelay.guard.test.ts reaches. That guard checks the rule is in styles/global.css; this one checks every page
 // the product serves to a finger loads that stylesheet — a page that does not has taps 0.2 s late again (measured on the owner's
 // tablet, 2026-11-17: 205–227 ms against 4–5 ms without double-tap zoom on the root). Which values count is ./rootTouchRule.ts.
@@ -39,11 +40,11 @@ describe("every page served to a finger loads the stylesheet that has the tap ru
   }
 
   // Expected to fail until they get the rule. When one starts to pass, Vitest reports it: delete its line here.
-  it.fails("the not-found page (src/pages/404.astro) loads global.css or says the tap rule itself", () => {
-    expect(importsGlobalCss("src/pages/404.astro") || hasTapRule(text("src/pages/404.astro"))).toBe(true);
+  itFailsBecause(/404\.astro has no tap rule/)("the not-found page (src/pages/404.astro) loads global.css or says the tap rule itself", () => {
+    expect(importsGlobalCss("src/pages/404.astro") || hasTapRule(text("src/pages/404.astro")), "404.astro has no tap rule").toBe(true);
   });
-  it.fails("the single-note HTML export's own CSS (backend publishing/css.ts) says the tap rule", () => {
+  itFailsBecause(/the export CSS has no tap rule/)("the single-note HTML export's own CSS (backend publishing/css.ts) says the tap rule", () => {
     const css = readFileSync(join(FRONTEND, "../backend/src/modules/website/publishing/css.ts"), "utf8");
-    expect(hasTapRule(css)).toBe(true);
+    expect(hasTapRule(css), "the export CSS has no tap rule").toBe(true);
   });
 });

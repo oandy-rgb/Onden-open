@@ -136,7 +136,7 @@ if (!isTest()) {
   // table.
   startDispatcherCatchup();
   // A change bundle a previous process was taking in segments goes on from its inbox by itself, never waiting for its sender (spine/stampedInbox.ts, migration 228):
-  // at start, then every five minutes while the server runs (a segment that failed is tried again; after a few failures the inbox is given up). It takes the event
+  // at start, within seconds after a request taking one stopped on a lost connection, then every five minutes while the server runs (a segment that failed is tried again; after a few failures the inbox is given up). It takes the event
   // lock one segment at a time, and saves go on between segments. An empty inbox costs one SELECT.
   startResumingReceivedChangeBundles();
   // Module background loops (e.g. the RSS due-source sweep, which files

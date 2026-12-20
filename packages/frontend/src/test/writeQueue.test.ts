@@ -1,5 +1,6 @@
 import { bindAccountStorage } from "../lib/accountStorage";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), toast: vi.fn(), online: false }));
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: mocks.api }));
@@ -426,7 +427,7 @@ describe("a queue head that keeps failing", () => {
   // note every time, and a write to ANOTHER note waits behind it. drain() stops at the first retryable failure, so the
   // other write is not sent, and the queue only counts as stuck (the sync status' way out) after
   // STUCK_AFTER_ATTEMPTS tries on the retry ladder, minutes later. Known open; FAULTS_FLIP=1 runs it as `it` to show why.
-  const knownOpen = process.env.FAULTS_FLIP ? it : it.fails;
+  const knownOpen = process.env.FAULTS_FLIP ? it : itFailsBecause(/head tried \d+(?:\.\d+)? times: expected 'trapped' not to be 'trapped' \/\/ Object\.is /);
   knownOpen("a write to another note behind a head answered 500 goes out, or the queue says it is stuck, within a minute", async () => {
     vi.useFakeTimers();
     try {

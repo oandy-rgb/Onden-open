@@ -31,7 +31,7 @@
 //     checked the moment a tab opens, before it sends anything
 //
 // Known bugs. What this test found is fixed and pinned at the bottom as plain
-// cases with a minimal reproduction; one is still open, as it.fails("KNOWN: …"):
+// cases with a minimal reproduction; one is still open, as itFailsBecause("KNOWN: …"):
 // a reload can paint older text than the tab was showing. The random property
 // does not reach it. (A crash with an edit on the wire used to be steered
 // around; every save is now queued before it is sent, so it is not.)
@@ -44,6 +44,7 @@
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "../helpers/offlineNetwork";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 
 vi.mock("sql.js", async (original) => {
@@ -425,7 +426,7 @@ describe("two tabs over one local database", () => {
   // snapshot (adoptStoredSnapshot) and only re-applies the journal, so the server data it applied in
   // memory since (a bootstrap, a sync delta; not journaled) is gone from its copy while the page keeps
   // showing it. The next sync repairs it; until then a reload paints the older text.
-  it.fails("KNOWN: a reload can paint older text than the tab was showing (a stale save drops the tab's own mirror)", async () => {
+  itFailsBecause(/expected \d+(?:\.\d+)? to be greater than or equal to \d+(?:\.\d+)?/)("KNOWN: a reload can paint older text than the tab was showing (a stale save drops the tab's own mirror)", async () => {
     w.install();
     try {
       const a = await bare("A");

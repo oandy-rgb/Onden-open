@@ -4,12 +4,13 @@
 // Owner finding 2026-11-16: 「錨點的狀態取決於存檔分批，這和分散式同步要求的確定性互相衝突。」
 // Proposal: docs/architecture/proposals/anchors-deterministic-2026-11-16.md. NO product code changes here.
 //
-// `it.fails` = the two paths DIFFER today, one line says which rule makes them differ (the assertion states what a
+// `itFailsBecause` = the two paths DIFFER today, one line says which rule makes them differ (the assertion states what a
 // path-independent design would give; fixing the product flips it, and vitest then asks for the `.fails` to be removed).
 // plain `it` = the two paths already agree.
 // Compared: span, status, candidate, quote (text/prefix/suffix), recoveryPending (helpers/anchorPath.ts).
 
 import { describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import { FIND_BUDGET } from "../services/blockAnchors/mapping.js";
 import { anchorOn, csOf, diffStates, recoveryPass, save, walk } from "./helpers/anchorPath.js";
 
@@ -40,7 +41,7 @@ const REWRITE = [
 const rewriteDocs = REWRITE.map((r) => doc(P.map((p, i) => (i === 1 ? r : p))));
 
 describe("anchor path (a): one save vs the same edit in many saves", () => {
-  it.fails("anchor path: a paragraph rewritten in six small saves stays valid, in one save it is lost — mapping.ts KEEP_MOVED is checked against the quote refreshed by the previous save", () => {
+  itFailsBecause(/expected \[ 'a\d+(?:\.\d+)?: valid \[\d+(?:\.\d+)?,\d+(?:\.\d+)?\) vs lost \[\d+(?:\.\d+)?,\d+(?:\.\d+)?\)' \] to deeply equal \[\]/)("anchor path: a paragraph rewritten in six small saves stays valid, in one save it is lost — mapping.ts KEEP_MOVED is checked against the quote refreshed by the previous save", () => {
     const start = anchorsOf(rewriteDocs[0]!, P);
     same(walk(start, rewriteDocs), walk(start, [rewriteDocs[0]!, rewriteDocs.at(-1)!]));
   });
@@ -55,7 +56,7 @@ describe("anchor path (b): the editor's ChangeSet vs a derived diff", () => {
   const ten = "好好好好好好好好好好";
   const d1 = doc(["前", ten, "後"]);
   const at = d1.indexOf(ten);
-  it.fails("anchor path: one character typed in front of a block of the same character — the editor's ChangeSet keeps the block after it, the line/char diff puts the insertion at the other end (mapping.ts changes(): editorChanges ?? deriveChangeSet)", () => {
+  itFailsBecause(/expected \[ 'b: valid \[\d+(?:\.\d+)?,\d+(?:\.\d+)?\) vs valid \[\d+(?:\.\d+)?,\d+(?:\.\d+)?\)' \] to deeply equal \[\]/)("anchor path: one character typed in front of a block of the same character — the editor's ChangeSet keeps the block after it, the line/char diff puts the insertion at the other end (mapping.ts changes(): editorChanges ?? deriveChangeSet)", () => {
     const d2 = d1.slice(0, at) + "好" + d1.slice(at);
     const start = [anchorOn(d1, ten, "b")];
     same(save(start, d1, d2, csOf(d1, { from: at, insert: "好" })), save(start, d1, d2));
@@ -101,7 +102,7 @@ describe("anchor path (c): more anchors needing a lookup than FIND_BUDGET", () =
     expect(P.length).toBeGreaterThan(FIND_BUDGET + 1);
     expect(save(start, d0, reversed).filter((a) => a.recoveryPending).length).toBeGreaterThan(0);
   });
-  it.fails("anchor path: reversing eight paragraphs in one save leaves some maybe+pending until the pass; moved one step at a time every one is valid at once — mapping.ts FIND_BUDGET", () => {
+  itFailsBecause(/expected \[ …\(\d+(?:\.\d+)?\) \] to deeply equal \[\]/)("anchor path: reversing eight paragraphs in one save leaves some maybe+pending until the pass; moved one step at a time every one is valid at once — mapping.ts FIND_BUDGET", () => {
     same(save(start, d0, reversed), bubble());
   });
   it("anchor path: after the recovery pass the one-save result agrees with the many-save result", () => {
@@ -144,7 +145,7 @@ describe("anchor path (c2): settle with a budget smaller than the number of anch
 describe("anchor path (d): a body that arrives already merged vs the writer's own sequence", () => {
   // From the receiving node's view: its anchors are at the OLD body, the next body it gets is the other node's final text
   // (merged or not), never the writer's intermediate saves.
-  it.fails("anchor path: the writer's six saves vs the body jumping to the final text — same cause as (a), the second node cannot reproduce the first node's state", () => {
+  itFailsBecause(/expected \[ 'a\d+(?:\.\d+)?: lost \[\d+(?:\.\d+)?,\d+(?:\.\d+)?\) vs valid \[\d+(?:\.\d+)?,\d+(?:\.\d+)?\)' \] to deeply equal \[\]/)("anchor path: the writer's six saves vs the body jumping to the final text — same cause as (a), the second node cannot reproduce the first node's state", () => {
     const start = anchorsOf(rewriteDocs[0]!, P);
     const writer = walk(start, rewriteDocs);
     const otherNode = save(start, rewriteDocs[0]!, rewriteDocs.at(-1)!);
@@ -170,7 +171,7 @@ describe("anchor path (e): two orders of the same two edits", () => {
   const Y = a + b + "最後對兩邊遞迴處理，直到每一塊都只剩一個元素為止。"; // rewrites the last
   const XY = "合併排序先切成兩半並且各自排序好，接著把兩個結果合併成一個有序序列，最後對兩邊遞迴處理，直到每一塊都只剩一個元素為止。";
   const wrap = (m: string) => doc(["前言", m, "後記"]);
-  it.fails("anchor path: two edits to different sentences of one paragraph — X then Y ends lost, Y then X ends valid (each save compares with the quote the previous save refreshed)", () => {
+  itFailsBecause(/expected \[ 'e: lost \[\d+(?:\.\d+)?,\d+(?:\.\d+)?\) vs valid \[\d+(?:\.\d+)?,\d+(?:\.\d+)?\)' \] to deeply equal \[\]/)("anchor path: two edits to different sentences of one paragraph — X then Y ends lost, Y then X ends valid (each save compares with the quote the previous save refreshed)", () => {
     const base = wrap(para), start = [anchorOn(base, para, "e")];
     same(walk(start, [base, wrap(X), wrap(XY)]), walk(start, [base, wrap(Y), wrap(XY)]));
   });

@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { BareItFailsReporter } from "../../scripts/lib/bareItFailsReporter.mjs";
 
 // `npm run bench` (frontend part): real app code in plain Node, no jsdom, no
 // shuffling, one file at a time. Kept apart from vitest.config.ts so the
@@ -25,5 +26,7 @@ export default defineConfig({
     fileParallelism: false,
     maxWorkers: 1,
     testTimeout: 600_000,
+    // Counts bare `it.fails` (they must name their reason: scripts/lib/expectedFailure.mjs); the list only shrinks.
+    reporters: ["default", new BareItFailsReporter()],
   },
 });

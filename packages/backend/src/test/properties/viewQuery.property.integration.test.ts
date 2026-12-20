@@ -20,9 +20,9 @@
 //   5. the same 1–3 for nodeQuery where it applies (it has no group_by, visible_fields or layout).
 //
 // Known defects on main (fix: branch fix/views-severe-2026-11-14). Like tags.property.integration.test.ts,
-// each is pinned below as a named `it.fails` with its scenario, and the random properties leave those
+// each is pinned below as a named `itFailsBecause` with its scenario, and the random properties leave those
 // SITUATIONS out of the generator (the invariants are not weakened). PROPS_VIEWS_KNOWN=include puts the
-// situations back (the properties then fail with the shrunk case). When the fix merges, change `it.fails`
+// situations back (the properties then fail with the shrunk case). When the fix merges, change `itFailsBecause`
 // to `it` and drop the exclusions marked `KNOWN`.
 //   K1 an attribute range filter whose value looks like a date but is not one (2026-11-31) → 500
 //   K2 ORDER BY has no id tail: rows tied on every sort key change order between reads
@@ -37,6 +37,7 @@
 // SAFETY: only runs against a *_test database; skips otherwise. Each run's workspace is dropped after it.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { randomUUID } from "node:crypto";
 import {
@@ -556,7 +557,7 @@ describe.skipIf(!isTestDb)("saved views and filters properties (executeTagView, 
 
 // ── Named regression cases of the known defects ─────────────────────────────
 // Each is the smallest world and view that shows it, run through the same checks as the properties. They
-// pass today only because `it.fails` turns the failure into a pass: change to `it` once
+// pass today only because `itFailsBecause` turns the failure into a pass: change to `it` once
 // fix/views-severe-2026-11-14 merges. `seed` is the PROPS_SEED under which PROPS_VIEWS_KNOWN=include found it.
 
 const note = (over: Partial<Note> = {}): Note => ({
@@ -638,7 +639,7 @@ describe.skipIf(!isTestDb)("known view defects (fix/views-severe-2026-11-14)", (
     });
   }, 60_000);
 
-  it.fails("K4b: a visible sort_order has no value in the rows", async () => {
+  itFailsBecause(/sort_order of "a" in \{\} group_by=null visible=\["sort_order"\]: expected \+/)("K4b: a visible sort_order has no value in the rows", async () => {
     const world: World = { fields: [], notes: [note({ sortOrder: 2 })] };
     await withWorld(world, (b) => checkFieldValues(world, b, view({ visible_fields: ["sort_order"] })));
   }, 60_000);

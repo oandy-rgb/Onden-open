@@ -17,7 +17,7 @@
 //  F1  nothing answers a 500 (and every refusal carries a status below 500);
 //  F2  a person has at most one running record;
 //  F3  a record that ended has 0 <= duration <= 24 h, and none begins in the future (a minute of slack);
-//  F4  (KNOWN, it.fails) from any state the person can reach "no record running" with only what the app
+//  F4  (KNOWN, itFailsBecause) from any state the person can reach "no record running" with only what the app
 //      sends (GET, then end with no time; if that is refused, end at the time of the press = now);
 //  F5  a replay of start (same id) is one record, not two; ending an ended record answers it unchanged;
 //  F6  one person's record is never reachable or changed by another (404), and each person's own running
@@ -28,6 +28,7 @@
 // Replay: PROPS_SEED=… PROPS_RUNS=… npx vitest run src/test/properties/focusRecords.property.integration.test.ts
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
 import fc from "fast-check";
@@ -261,7 +262,7 @@ describe.skipIf(!isTestDatabase())("focus records under random use (property)", 
   // the app sends no edit. A start is not held to the same limit (a queued offline start may carry a time days
   // old), and a record left running overnight is the ordinary way to get there. The person is then stuck: the
   // timer shows it running, every end is refused, and a new start answers 409 focus_running.
-  // Turns red the day it is fixed: change `it.fails` to `it`.
+  // Turns red the day it is fixed: change `itFailsBecause` to `it`.
   describe("F4 the person can always get to 'no record running' with what the app sends", () => {
     // At least 60 runs even at the default cap: a known failure that a short run can miss would turn red by itself.
     it("random sequences", async () => {
@@ -279,7 +280,7 @@ describe.skipIf(!isTestDatabase())("focus records under random use (property)", 
 
     // Nightly 2026-11-19, PROPS_SEED=111421 PROPS_RUNS=2000 (found at run 897). Invariant F4: the person can always reach "no record running".
     // Likely cause: an edit may move the start up to a minute past now (F3 slack), and then every end the app sends (no time, or now) is refused focus_ends_before_it_starts.
-    it.fails("nightly 2026-11-19: a start edited one minute into the future cannot be ended (seed 111421)", async () => {
+    itFailsBecause(/F\d+(?:\.\d+)? cannot get to "no record running": record [0-9a-f-]{36} \(started \d+(?:\.\d+)?-\d+(?:\.\d+)?-\d+(?:\.\d+)?T\d+(?:\.\d+)?:\d+(?:\.\d+)?:\d+(?:\.\d+)?Z\) is/)("nightly 2026-11-19: a start edited one minute into the future cannot be ended (seed 111421)", async () => {
       await play([
         { k: "start", dev: "A", offline: false, delay: 0, replay: false, withTask: false },
         { k: "edit", field: "start", shift: MIN },

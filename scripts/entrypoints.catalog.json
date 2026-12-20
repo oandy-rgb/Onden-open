@@ -5088,7 +5088,49 @@
       "useLang": "none",
       "replaces": "自己在各個測試或腳本裡 getComputedStyle 量某一種值，或各自維護一份畫面清單（畫面清單只有 e2e/layout-audit/screens.mjs 一份，普查專用的畫面標 census: true）",
       "rules": [],
-      "why": "跑法：根目錄 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`，再在 packages/frontend 跑 `npm run style:census`（手動，不在測試或 CI；全部約 20 分鐘）。刻度（scale.mjs）與規則文件（appearance-rules.md）是同一份，selftest 檢查兩邊每一種都有。只讀，不改產品程式。"
+      "why": "跑法：根目錄 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`，再在 packages/frontend 跑 `npm run style:census`（手動；全部約 20 分鐘。CI 只在畫面前後對照遇到全域樣式時跑它的聯絡表：390／1440 × 淺色／深色，見 screens-gate）。刻度（scale.mjs）與規則文件（appearance-rules.md）是同一份，selftest 檢查兩邊每一種都有。只讀，不改產品程式。"
+    },
+    {
+      "id": "screens-gate",
+      "need": "改了畫面，要附改前改後的證據（PR 的「## 畫面」）、判斷一個改動算不算改畫面，或要在合併前檢查有人看過改前改後的圖",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "scripts/uiChangeLib.mjs",
+          "exports": [
+            "uiChange",
+            "uiKindOf",
+            "screensProblems",
+            "seenProblems",
+            "unchangedReason"
+          ]
+        },
+        {
+          "file": "packages/frontend/e2e/screens/tool/run.mjs",
+          "exports": [
+            "runScripts",
+            "WIDTHS"
+          ]
+        },
+        {
+          "file": "packages/frontend/e2e/screens/tool/compare.mjs",
+          "exports": [
+            "pixelDiff",
+            "compareSteps",
+            "compareSheets"
+          ]
+        },
+        {
+          "file": "scripts/ci/screensGate.sh"
+        }
+      ],
+      "use": "",
+      "useLang": "none",
+      "replaces": "PR 說明手貼截圖、各自判斷哪些檔算畫面、在各個腳本裡自己比對兩張圖，或合併時只憑「審查結論」不看畫面",
+      "rules": [
+        "guard:uiChange"
+      ],
+      "why": "作者在 packages/frontend/e2e/screens/ 寫一支約 10 行的操作腳本（README 有例子），PR 說明「## 畫面」列它；CI「Screens — before/after」用 main 的分叉點與分支的建置各跑一次（390、1440），出並排圖與摘要。沒腳本、某步做不到、某步沒反應、console 錯誤、每張都和 main 一樣（除非「畫面不變：<原因>」）就紅；改全域樣式改比聯絡表。合併閘門第 4b 項要那一輪綠、審查留言「畫面已看：」逐點通過。擋不住實機手感。"
     },
     {
       "id": "e2e-walk",

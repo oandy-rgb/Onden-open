@@ -41,8 +41,8 @@
 //   reload     the same page is shown after a reload on the current address
 //   agree      the on-screen ‹ ends where the system Back would
 //
-// Known defects (the named cases at the bottom are `it.fails`; the property steers around their
-// triggers, PROPS_INCLUDE_KNOWN=1 turns the steering off):
+// Known defects (open defects at the bottom use `itFailsBecause` and flip to `it` once fixed — all cases below currently
+// pass as `it`; the property steers around listed triggers, PROPS_INCLUDE_KNOWN=1 turns the steering off):
 //   see the cases for the others the property found.
 //
 // Replay:  PROPS_SEED=<seed> PROPS_RUNS=<n> npx vitest run src/test/properties/backNavigation
@@ -587,8 +587,8 @@ describe("Back is the page before, in a desktop and a phone layout", () => {
 
 // ── minimal reproductions of what the property found ────────────────────────
 // Each is a command list the shrinker ended on, replayed with the steering off (seed 20261023, the default;
-// `PROPS_SEED=20261023 PROPS_RUNS=<n> PROPS_INCLUDE_KNOWN=1` finds the same families). `it.fails`: when the fix lands
-// vitest reports "expected to fail", and the case is flipped to `it`.
+// `PROPS_SEED=20261023 PROPS_RUNS=<n> PROPS_INCLUDE_KNOWN=1` finds the same families). Open defects use `itFailsBecause`
+// (when the fix lands vitest reports "expected to fail", and the case is flipped to `it`; all cases below currently run as `it`).
 
 describe("what the property found (expected to fail until fixed)", () => {
   // Controls: the harness sees a correct Back, Forward, sheet and trail.

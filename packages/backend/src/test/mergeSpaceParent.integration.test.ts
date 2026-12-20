@@ -9,8 +9,8 @@
 //   "today: …"   what happens now, asserted exactly (the refusal and its text, or the state both end in), so a change of behaviour is seen;
 //   "desired"    both nodes identical, no bundle refused, the constraint holds on both, every write a person made is still held (its stamp is in sync_stamps or
 //                sync_stamp_heads on both nodes: shown, or kept as a conflict head), and the end state does not depend on the order of arrival.
-//                `it.fails` where that does not hold today, with the reason. NOT fixed here. The two share one run: if the run itself throws, `it.fails` would pass
-//                for the wrong reason, so the "today" test of the same scenario (which asserts exactly how it fails) is what says the run happened.
+//                `itFailsBecause` where that does not hold today, with the reason. NOT fixed here. The two share one run: if the run itself throws, `itFailsBecause` turns red
+//                (the thrown error is not the named reason), and the "today" test of the same scenario (which asserts exactly how it fails) is what says the run happened.
 // SAFETY: databases made from the migrated template (PGlite, or new databases on a `_test` server); nothing shared is touched.
 import { randomUUID } from "node:crypto";
 import { presentNoteIdSql } from "../spine/taskIdentity.js";

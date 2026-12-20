@@ -12,7 +12,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { q, withTransaction } from "../db.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
 import { bundleOf, haveAt, readHave } from "../spine/stampedBundle.js";
-import { applyChangeBundle, receiveChangeBundle, resumeChangeBundles } from "../spine/stampedImport.js";
+import { applyChangeBundle, inboxLeftBehind, receiveChangeBundle, resumeChangeBundles } from "../spine/stampedImport.js";
+import { goOnInBackground, useInboxResume } from "../services/inboxGoOn.js";
 import { putInboxPage } from "../spine/stampedInbox.js";
 import { mediaFiles } from "../services/mediaFiles.js";
 import { putBlob } from "../services/blobs.js";
@@ -528,6 +529,21 @@ describe.runIf(isTestDb)("killed while planning, or saving between segments", ()
   }, 300_000);
 });
 
+/** What the host's runner does when a request leaves an inbox behind (services/inboxGoOn.ts goOnInBackground, its first try a second later), on `p`'s database: whether
+ *  the inbox is empty within `ms`. The node's handle stays on `p` while it waits (onNode), so the runner's try reaches this node. */
+async function goneOnWithin(p: Peer, ms: number): Promise<boolean> {
+  useInboxResume((options) => resumeChangeBundles(options));
+  try {
+    return await onNode(p.node, async () => {
+      goOnInBackground(p.ws);
+      for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
+        if ((await q(`SELECT 1 FROM sync_inbox WHERE workspace_id = $1 AND kind <> 'outcome'`, [p.ws])).rows.length === 0) return true;
+      }
+      return false;
+    });
+  } finally { useInboxResume(null); }
+}
+
 describe.runIf(isTestDb)("an inbox that does not get through, and what it takes", () => {
   it("a segment that fails without a refusal is tried again by every runner; after five failures the inbox is given up, the outcome says part was taken, and the node takes and sends bundles again", async () => {
     const { a, b } = await twoPeers();
@@ -561,6 +577,45 @@ describe.runIf(isTestDb)("an inbox that does not get through, and what it takes"
     expect(await onNode(b.node, () => readChangeBundle(b.owner, b.ws, {}))).not.toHaveLength(0);
     const again = await pagesFor(a, b);
     await onNode(b.node, () => receiveChangeBundle(b.ws, again));
+    expect((await nodeLocalOf(b)).inbox).toEqual([]);
+  }, 300_000);
+
+  it("a take that stops on a lost connection is gone on with within seconds by the host's runner (goOnInBackground), not at its next pass: the node is busy only until then", async () => {
+    const { a, b } = await twoPeers();
+    const titles = Array.from({ length: 6 }, (_, i) => `left behind ${i}`);
+    await onNode(a.node, async () => { for (const title of titles) await a.call("POST", "/api/nodes", { id: randomUUID(), title, markdown: "", space_id: a.space }); });
+    const pages = await pagesFor(a, b);
+    const real = receivedDerivation()!;
+    // the connection lost once, while the second segment is taken (not rehearsed): what pg says when Postgres ends a session (dbFaults.integration.test.ts found it)
+    let segment = 0, rehearsing = false;
+    setReceivedDerivation({ before: async (ws, items) => { if (!rehearsing && ++segment === 2) throw new Error("Connection terminated unexpectedly"); return real.before(ws, items); }, afterBases: real.afterBases, after: real.after });
+    const told: string[] = [];
+    inboxLeftBehind((ws) => told.push(ws));
+    try {
+      const first = await onNode(b.node, () => receiveChangeBundle(b.ws, pages, { limits: { rows: 2, bytes: 4 * 1024 * 1024 }, rehearsal: { around: async (when) => { rehearsing = when === "start"; } } }))
+        .then(() => "taken", (e: unknown) => (e as Error).message);
+      expect(first).toBe("Connection terminated unexpectedly");
+    } finally { setReceivedDerivation(real); inboxLeftBehind(null); }
+    expect(told, "the runner is told at once").toEqual([b.ws]);
+    // meanwhile every exchange is refused as busy: what a device saw for up to five minutes after a database blip
+    expect(await onNode(b.node, () => readChangeBundle(b.owner, b.ws, {})).then(() => "read", (e: unknown) => (e as { code?: string }).code)).toBe("peer_busy");
+    expect(await goneOnWithin(b, 10_000), "taken within seconds, not at the next five-minute pass").toBe(true);
+    expect((await nodeLocalOf(b)).inbox).toEqual([]);
+    const held = await onNode(b.node, async () => (await q<{ title: string }>(`SELECT title FROM content_nodes WHERE workspace_id = $1 AND title LIKE 'left behind %' ORDER BY title`, [b.ws])).rows.map((r) => r.title));
+    expect(held).toEqual(titles);
+    expect(await onNode(b.node, () => readChangeBundle(b.owner, b.ws, {})), "not busy any more").not.toHaveLength(0);
+  }, 300_000);
+
+  it("a request that stopped while its pages went in: the runner gives the bundle up at once (its pages will not come), where the timer would wait ten minutes", async () => {
+    const { a, b } = await twoPeers();
+    await onNode(a.node, async () => { for (let i = 0; i < 8; i++) await a.call("POST", "/api/nodes", { id: randomUUID(), title: `cut ${i}`, markdown: "x".repeat(400), space_id: a.space }); });
+    const pages = await pagesFor(a, b, 2_000);
+    expect(pages.length, "more than one page").toBeGreaterThan(1);
+    await onNode(b.node, () => withEventTransaction(b.ws, () => putInboxPage(b.ws, pages[0]!)));
+    expect(await onNode(b.node, () => resumeChangeBundles()), "the timer waits for the sender").toEqual([]);
+    expect(await goneOnWithin(b, 10_000), "given up within seconds, not after ten minutes").toBe(true);
+    expect(await outcomeOf(b)).toMatchObject({ code: "bundle_page_missing", part: false, again: true });
+    await onNode(b.node, () => receiveChangeBundle(b.ws, pages));
     expect((await nodeLocalOf(b)).inbox).toEqual([]);
   }, 300_000);
 

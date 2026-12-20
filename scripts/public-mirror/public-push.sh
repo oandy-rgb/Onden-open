@@ -39,7 +39,7 @@ fi
 tools=$(mktemp -d); trap 'rm -rf "$tools"' EXIT
 mkdir -p "$tools/scripts/public-mirror"
 cp "$here/removedPaths.mjs" "$here/removed-paths.json" "$here/strip_links.py" "$tools/scripts/public-mirror/"
-cp "$here/../prCardLib.mjs" "$here/../publishCheck.mjs" "$tools/scripts/"
+cp "$here/../prCardLib.mjs" "$here/../publishCheck.mjs" "$here/../uiChangeLib.mjs" "$here/../prLines.mjs" "$here/../changesLib.mjs" "$tools/scripts/"
 removed="$tools/scripts/public-mirror/removedPaths.mjs"
 git checkout -q --detach "$sha"
 # What the mirror leaves out is one piece of data (removed-paths.json): docs images, the scan reports, the deploy log
@@ -69,6 +69,9 @@ fi
 # The public CI also starts by itself on every push (ci.yml, 2026-11-20), where there is no PR description to pass: the
 # guard lane's two written exemptions — 「不需要更新說明」 (scripts/changesLib.mjs) and 「文件不需要更新：<原因>」
 # (scripts/check-md-links.mjs) — ride along the same way, from the private commits and from the branch's PR description.
+# The screens job (scripts/ci/screensGate.sh) gets one set of lines per PR this push carries — the branch's own PR, or for a train every
+# open PR whose head is in <ref> and not in main: 「畫面要求：#N 新|舊 <kind>」 (opened before the rule or not, and what that PR alone
+# changes), its 「畫面腳本：#N <path>」 and 「畫面不變：#N <原因>」 (scripts/uiChangeLib.mjs carry; only GitHub's REST API).
 # The lines become public text, and the look above reads only the diff, so they get the same key/token look; keep reasons free of
 # server details and of counts of the owner's data.
 git fetch -q origin main
@@ -119,7 +122,8 @@ if [ -n "$pr_json" ] && ! PR_JSON="$pr_json" node "$tools/scripts/prCardLib.mjs"
 fi
 said=$( { git log --format=%B "$(git merge-base origin/main "$sha")..$sha"; printf '%s\n' "$pr_body"; } | sed 's/\r$//')
 # changes.mjs accepts the phrase anywhere in the text, so it travels as one line of its own instead of the sentence around it.
-overrides=$( { printf '%s\n' "$said" | grep -iE '^ratchet-override:[[:space:]]*[^[:space:]]|^[[:space:]]*文件不需要更新：[[:space:]]*[^[:space:]]|^[[:space:]]*公開前已看過：[[:space:]]*[^[:space:]]';
+overrides=$( { printf '%s\n' "$said" | grep -iE '^ratchet-override:[[:space:]]*[^[:space:]]|^[[:space:]]*(文件不需要更新|公開前已看過)：[[:space:]]*[^[:space:]]';
+  node "$tools/scripts/uiChangeLib.mjs" carry "$sha" "${ref#origin/}" || echo "screens: could not read which PRs $ref carries; the screens job will treat the push as one PR" >&2;
   printf '%s\n' "$said" | grep -q '不需要更新說明' && echo '不需要更新說明'; } | sort -u || true)
 if ! printf '%s' "$overrides" | node "$tools/scripts/publishCheck.mjs" messages >/dev/null 2>&1 && [ "${PUBLIC_PUSH_ALLOW:-}" != "1" ]; then
   echo "NOT pushed. A carried line (ratchet-override / exemption) that would become public looks like it holds a key or an address:"; printf '%s\n' "$overrides"

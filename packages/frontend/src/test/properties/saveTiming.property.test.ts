@@ -1,3 +1,4 @@
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 // Random interleavings through the REAL note save path.
 //
 // Real: draftActions (drafts, bases, draftRevision, pendingSave), noteWriter,
@@ -641,9 +642,9 @@ describe("save path under random timing", () => {
 
   // The review cases (fix/a1-save-path) and every case pinned since run as ordinary tests. `known` is for what is still
   // open (pass `stillOpen`, or call it directly); SAVE_TIMING_FLIP=1 runs those as ordinary tests to read the failures.
-  const known = process.env.SAVE_TIMING_FLIP ? it : it.fails;
+  const known = (reason: RegExp) => (process.env.SAVE_TIMING_FLIP ? it : itFailsBecause(reason));
   const regression = (name: string, commands: Cmd[], expected: RegExp, stillOpen = false) =>
-    (stillOpen ? known : it)(name, async () => {
+    (stillOpen ? known(expected) : it)(name, async () => {
       const problems = await runSequence(commands);
       // Pin the failure to the invariant the review item predicts.
       expect(problems.filter((p) => expected.test(p)), problems.join("\n")).toEqual([]);
@@ -990,7 +991,8 @@ describe("save path under random timing", () => {
   // text the server already refused (#6). Which texts were refused lives in draftActions' memory (refusedText) and goes
   // with the page; the recovery panel still holds it, but the editor does not read it from there. Same on main with
   // the old simulated reload (it cleared that memory too). Kept as a literal expected failure.
-  known("open (seed 432211385): refused, reload, the same edit typed again is sent again (#6)", async () => {
+  const refusedSentAgain = /#6 (?:the refused save|a save the server refused was sent again)/;
+  known(refusedSentAgain)("open (seed 432211385): refused, reload, the same edit typed again is sent again (#6)", async () => {
     const problems = await runSequence([
       C.type({ kind: "delete", k: 0 }), C.background(), C.failPermanent(0), C.reload(), C.type({ kind: "delete", k: 0 }),
       C.switchNote(), C.typeTooLong({ kind: "append", k: 0 }),

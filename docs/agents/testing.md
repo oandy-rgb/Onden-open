@@ -1,7 +1,7 @@
 # 驗證與完成條件
 
 > 狀態：現行（最後確認 2026-11-14）
-> 涵蓋：scripts/ci/guardTiers.json, scripts/ci/mustFixLib.mjs, scripts/ci/guardTiers.mjs, packages/frontend/e2e/webkitScanSpecs.ts, packages/frontend/e2e/playwright.webkit-scan.config.ts, scripts/guard-lane.sh, scripts/fast-lane.sh, scripts/repeat-changed-tests.sh, scripts/repeat-changed-selftest.sh, scripts/ci/sameTreeReceipt.sh, scripts/lib/skipGateReporter.mjs, scripts/desktopCheck.mjs, scripts/parity-known-differences-baseline.json, packages/backend/src/test/helpers/pgliteSkipList.ts, packages/backend/src/test/helpers/pgliteSkips.ts, packages/backend/scripts/realPostgresTests.mjs, packages/frontend/e2e/parity/run.mjs, packages/frontend/e2e/fullstack/cloud-stack.mjs, packages/frontend/e2e/browser-app/run-all.mjs, packages/frontend/scripts/client-writes/capture.mjs, packages/frontend/src/lib/keys.ts, packages/markdown/src/graphemes.ts, packages/markdown/src/test/helpers/unicodeText.ts, scripts/mutationGate.mjs, scripts/mutationGateLib.mjs, scripts/mutation-hot-files.json
+> 涵蓋：scripts/uiChangeLib.mjs, scripts/ci/screensGate.sh, packages/frontend/e2e/screens/tool/*.mjs, scripts/ci/guardTiers.json, scripts/ci/mustFixLib.mjs, scripts/ci/guardTiers.mjs, packages/frontend/e2e/webkitScanSpecs.ts, packages/frontend/e2e/playwright.webkit-scan.config.ts, scripts/guard-lane.sh, scripts/fast-lane.sh, scripts/repeat-changed-tests.sh, scripts/repeat-changed-selftest.sh, scripts/ci/sameTreeReceipt.sh, scripts/lib/skipGateReporter.mjs, scripts/desktopCheck.mjs, scripts/parity-known-differences-baseline.json, packages/backend/src/test/helpers/pgliteSkipList.ts, packages/backend/src/test/helpers/pgliteSkips.ts, packages/backend/scripts/realPostgresTests.mjs, packages/frontend/e2e/parity/run.mjs, packages/frontend/e2e/fullstack/cloud-stack.mjs, packages/frontend/e2e/browser-app/run-all.mjs, packages/frontend/scripts/client-writes/capture.mjs, packages/frontend/src/lib/keys.ts, packages/markdown/src/graphemes.ts, packages/markdown/src/test/helpers/unicodeText.ts, scripts/mutationGate.mjs, scripts/mutationGateLib.mjs, scripts/mutation-hot-files.json
 
 何時讀：決定驗證範圍、寫測試、回報完成時。精簡版在 [AGENTS.md](../../AGENTS.md)。部署相關的兩條在 [deploy.md](deploy.md)。
 原文自 2026-10-22 之前的 AGENTS.md 逐字搬入，只調整相對連結與標題層級。
@@ -65,10 +65,12 @@
 | 模糊（fuzz）／變異（mutation） | `vitest.fuzz.config.ts`；`stryker.config.mjs` | `npm run test:fuzz`、`test:fuzz:long`；`npm run test:mutation` | 解析器與編輯指令吃到怪輸入不崩；測試本身有沒有牙齒 | 版面、同步、權限 |
 | 契約（contract） | `packages/contract`；`backend/src/test/apiContract.integration.test.ts`、`nodeContract.integration.test.ts`、`e2e/fullstack/hostContract.ts` | 後端 `npm test`；`npm run parity` | 前後端、三個宿主對同一支 API 的形狀與語意一致 | 畫面 |
 | 同步模擬（syncSimulator） | `backend/src/test/syncSimulator.integration.test.ts`＋`helpers/syncSim/`；`syncSimulatorMembers`；前端 `syncFaultSimulation.integration.property.test.ts` | `cd packages/backend && npm run test:pglite -- src/test/syncSimulator.integration.test.ts`；`SYNC_SIM_SEED`、`SYNC_SIM_RUNS`（兩台打字的 property 是 `SYNC_SIM_TYPING_RUNS`）、`SYNC_SIM_REPLAY`；失敗訊息印出的 `SYNC_SIM_PATH` 只重放縮小後的那一個案例 | 多台裝置（含離線、回應遺失、延遲）對同一個空間寫入後，內容一致、不掉資料；「同時」＝兩個以同一個 base 出發的保存 | 真的用戶端程式（syncEngine、本機資料庫 worker）；畫面有沒有把別台的變動畫出來 |
+| 資料庫故障（dbFaults） | `backend/src/test/dbFaults.integration.test.ts`＋`helpers/dbFaults/`（真 Postgres；PGlite 上具名跳過） | `cd packages/backend && npm run test:db-faults`（`DATABASE_URL` 指向 `_test`）；`FAULT_SEED`、`FAULT_RUNS`、`FAULT_STEPS`、`FAULT_DEVICES`；`FAULT_PG_CONTAINER=<容器>` 時重啟那個 Postgres 容器（沒設就改成拒絕連線一下）；失敗訊息印出重跑指令。每晚 `scheduled-db-faults` 跑 3 輪 × 40 步，真 Postgres 完整套件帶 1 輪 × 8 步 | 後端行程在 Postgres 斷掉交易中的連線、leader lock 與 LISTEN 的連線、整台重啟、行程在交易中被殺之後：行程還活著、確認過的寫入都在、沒做完的寫入沒留下半套、同一個冪等鍵不重做、背景工作恢復，加入的裝置交換到安靜後一致 | 斷線發生在哪個微秒（同一個種子重跑的是同一個故事，不是同一個時序）；瀏覽器、前端離線佇列 |
 | 三宿主對照（parity） | `packages/frontend/e2e/parity/` | `npm run parity`（`--hosts node,desktop,browser`） | 同一份劇本在伺服器、桌面版、瀏覽器版的回應一致 | 畫面；多台裝置 |
 | 桌面版（desktop） | `packages/desktop/test`、`scripts/desktopCheck.mjs` | `npm run desktop:check` | 打包漏檔、桌面版啟動 | 版面 |
 | 全端 e2e | `packages/frontend/e2e/fullstack/*.spec.ts`（Playwright，兩個瀏覽器環境＝兩台裝置） | `npm run e2e:cloud-stack -- --run …`（見下節） | 真的伺服器＋真的前端、多台裝置、SSE 即時更新、真手指／筆事件 | 慢；PGlite 版抓不到真 Postgres 才有的差異 |
 | 瀏覽器版連續腳本 | `packages/frontend/e2e/browser-app/*.mjs`（`run-all.mjs`、`smoke.mjs`、`dayWalk.mjs`、`dayWalkTablet.mjs`；`run-all.mjs` 會跑它們，`npm run e2e:day-walk-tablet` 單跑）；貼紙面板 `stickerPanel.mjs`（點一下放三個、桌面拖放、改名、刪除再放回、放下後永久刪除貼紙頁面逐字不變；改 `components/stickers`、`placeSticker` 或貼紙工具列按鈕時要跑，桌面與手機視窗） | 根目錄 `ONDEN_PEER_TRANSPORT=0 npm run build:browser` 後，在 `packages/frontend` 跑 `node e2e/browser-app/<腳本>` | 同一段使用流程不重置地走完（一路上每一步下一個控制項看得到、按得到）；觸控與平板尺寸 | 兩台裝置（瀏覽器版的後端在頁面 worker 裡，一個環境一個資料庫） |
+| 畫面前後對照（screens gate） | `packages/frontend/e2e/screens/`（作者的操作腳本與 `tool/`）；判斷 `scripts/uiChangeLib.mjs`；CI `scripts/ci/screensGate.sh` | 動到畫面的 PR 自動跑（`ci.yml` 的 `Screens — before/after`，沒動到畫面幾秒就過）；本機 `npm run screens -- --dir dist-browser <腳本>`；自測 `npm run screens:selftest`（也在每天的排程） | 改後的建置上某步做不到、某步之後沒反應、console 錯誤／沒接住的例外、每張都和 main 一樣（腳本看錯畫面；「畫面不變：<原因>」放行）；全域樣式改比普查聯絡表 | 好不好看、合不合需求（合併閘門要「畫面已看：」逐點通過，由人判斷）；腳本沒走到的狀態；實機的觸控、手寫筆延遲、螢幕鍵盤 |
 | 版面稽核（layout-audit） | `packages/frontend/e2e/layout-audit/`；平板組基準 `e2e/layout-audit-tablet.baseline.json` | `npm run layout:audit`；平板 `npm run layout:audit:tablet`（手動跑，沒有接進 CI 或 run-all）；規則自測 `npm run layout:audit:selftest` | 可按的東西被蓋住、重疊、文字被切、浮層出視窗、橫向捲軸、手機點擊目標 | 內容對錯、顏色、好不好看；WebKit 與真機 |
 | 無障礙（a11y） | `packages/frontend/src/test/a11y/`（axe、對比度、圖示按鈕名稱） | 前端 `npm test` | 缺名稱、對比不足 | 實際螢幕閱讀器 |
 | 效能 | `bench-budgets.json`、`scripts/bench/`、`vitest.perf.config.ts`、`packages/frontend/scripts/check-boot-bundle.mjs`；大白板的格時間 `packages/frontend/e2e/browser-app/bigBoardPerf.mjs`（只印數字，`run-all.mjs` 會跑它，所以建不出白板或操作不了會紅） | `npm run bench`、`npm run bench:check`；前端 `npm run build` | 開機 JS 大小、查詢耗時退步 | 真機的體感 |
@@ -111,7 +113,7 @@ markdown 守門的 `test/guards/sources.ts` 的 `nameLengthLimitSites`／`builds
 **每次合併前都要過守門通道**：`scripts/guard-lane.sh`（筆電約 3.5 分鐘，雲端也能跑）。Claude 的 session 開 PR 時會自動先跑一次（`.claude/settings.json` 的 PreToolUse hook → `scripts/prOpenGate.mjs`；草稿不跑，說明裡「守門略過：<原因>」放行），所以退件會在開 PR 前就被擋下，不必等合併列車。公開庫的 CI 手動啟動時也會跑它（`gh workflow run ci.yml --repo oandy-rgb/Onden-open --ref <分支>`；PR 說明有「不需要更新說明」時加 `-f pr_body=不需要更新說明`），所以推公開庫的那一次同時是守門的那一次，不必在筆電另跑。它依序跑 markdown 套件完整測試（裡面的守門會掃前後端原始碼）、
 site 套件測試、後端與前端的 `src/test/guards/`（後端另加讀寫兩道總守門 `readGuard.test.ts`、`spineGate.test.ts`，它們不在那個資料夾）、`ratchet:check`、`changes:check`、公開前的三道檢查（`scripts/publishCheck.mjs`：PR 的驗收卡，只在 PR 的 CI 帶著 PR 說明時讀；這個分支新增的圖片、影片、壓縮檔、資料庫檔、金鑰檔與超過 1 MiB 的檔，加進來像金鑰的文字，鏡像本來就會拿掉的路徑（`scripts/public-mirror/removed-paths.json`，例如 `docs/` 底下的截圖）不算，看過確定要公開就在 PR 說明寫一行「公開前已看過：<原因>」；會帶進公開提交的那幾行（`ratchet-override:`、「文件不需要更新：」「公開前已看過：」）裡像 IP 或金鑰的文字，私人提交訊息的其餘部分不會公開、不查。原本只在 `public-push.sh`，它現在呼叫同一份）、合併閘門的自我測試（`scripts/merge-gate-selftest.sh`）、`audit:check`（`scripts/audit.mjs`：正式出貨套件的安全公告以 GHSA 編號比對 `scripts/audit-baseline.json`，多了就擋、修掉的要刪掉；要連 npm 公告資料庫，查不到時以 2 結束；分成 critical／high 與 moderate／low 兩步，見下面的「守門分級」）。只跑自己那個套件的 PR 仍可能弄壞這些：
 2026-11-10 的 main 同時帶著過期的資料庫型別檔、五個紅的 markdown 守門和一個紅的 site 測試，每個都是「自己的套件全綠」的 PR 合進來的。
-合併的人在 PR 分支（已併入最新 main）上跑，紅的不合併；雲端任務的驗證清單也要列這一條。它不取代完整套件。實際合併只經過合併閘門 `scripts/ci/mergeGate.sh`（2026-11-23；規則見 `scripts/public-mirror/README.md`）：它查公開 CI 對測過的那棵樹全綠（或紅的都靠下面的已知紅清單放行）、PR 的 base 是 main、PR 測完沒再推、審查結論可合併。
+合併的人在 PR 分支（已併入最新 main）上跑，紅的不合併；雲端任務的驗證清單也要列這一條。它不取代完整套件。實際合併只經過合併閘門 `scripts/ci/mergeGate.sh`（2026-11-23；規則見 `scripts/public-mirror/README.md`）：它查公開 CI 對測過的那棵樹全綠（或紅的都靠下面的已知紅清單放行）、PR 的 base 是 main、PR 測完沒再推、審查結論可合併；動到畫面的 PR 另要那一輪的 `Screens — before/after` 綠、審查留言有「畫面已看：」逐點通過（第 4b 項）。
 
 **main 已知紅清單與逐則結果**（擁有者 2026-12-03 採用，PR #2307 的提案；issue #2309）：`scripts/ci/known-red-on-main.json` 列 main 上本來就紅的單一測試，每筆有 `test`（和 vitest 印的一樣：檔案路徑 > 測試名稱）、`jobs`、`issue`、`area`（issue 指名的檔；測試檔的 import 閉包另外算）、`signature`（失敗訊息的正規表示式）、`evidence`（沒有車上 PR 的 main 也紅的證據：run 連結或重放指令與結果）、`added`、`until`。
 守門通道跑 `node scripts/ci/knownRed.mjs check`（`scripts/ci/knownRedLib.mjs`）：欄位齊全、`until` 最多 `added` 加 7 天、延期只能一次而且 `extended` 要附擁有者同意的連結（最多到加 14 天；和 `origin/main` 那一份比，`added` 不能改）、最多 5 筆；同時查 `ci.yml` 每個必跑的 vitest 工作都寫出並上傳逐則結果。
@@ -306,7 +308,8 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
 
 - 在 repo 根目錄 `npm run test:fuzz`（約 30 秒）或 `npm run test:fuzz:long`（每項次數乘 20）；也可在單一套件目錄執行同名指令。
 - 每次執行會在開頭印出 `[fuzz] seed=…`；重現失敗：`FUZZ_SEED=<seed> npm run test:fuzz`，fast-check 會印出縮小後的反例。
-- 已確認、尚未修的缺陷寫成具名的 `it.fails("FINDING …")`，註解寫輸入與影響；修好後該案例會變紅，刪掉 `.fails` 即可。
+- 已確認、尚未修的缺陷寫成具名的 `itFailsBecause(/失敗訊息/)("FINDING …", …)`（`scripts/lib/expectedFailure.mjs`；不寫裸的 `it.fails`，它對任何失敗都通過，`bareItFailsReporter` 會讓整輪失敗；每份 `packages/*/vitest*.config.*` 都接上它，由 `expectedFailure.guard.test.ts` 守門），註解寫輸入與影響；修好後該案例會變紅，改回 `it` 即可。
+  交換測試的失敗若來自測試結尾（全域的收尾檢查，不是測試本文的斷言），`itFailsBecause` 接不到它：這類維持裸的 `it.fails`，並列在 `scripts/bare-it-fails-baseline.json`（只准減少）。
   一般性質測試只略過屬於這些缺陷的輸入，其餘仍照常檢查。
 - 新增惡意種子：加到對應的 `fuzz-corpus/*.json`（名稱 → 輸入字串）；種子只放無害的標記字串。
 - 需要資料庫的匯入寫入路徑不在其中；它們的純函式層與請求驗證在內。
@@ -331,7 +334,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   開著的 IndexedDB 交易保留或捨棄時死掉，用同一份本機儲存重新開機（走 `attachConnectivity`，和 App 一樣）；檢查「告知已保存的內文行、標題、建立不消失」、
   「同一冪等鍵只套用一次」、「裝置認為自己在線時，佇列在安靜時間內自己動」、以及原有的收斂與佇列排空。沒有真 Postgres 時用
   `ONDEN_DB_DRIVER=pglite DATABASE_URL=postgres://x@localhost/onden_cloud_test`（測試自己跑 migration）。
-  已知問題以 `it.fails("KNOWN: …")` 留在檔尾，隨機測試預設繞開；`SIM_INCLUDE_KNOWN=1` 不繞、`SIM_STRICT_RETRY=1` 也要求「已生效寫入的重送要回成功」，`SIM_STATS=1` 印出實際打到哪些故障。
+  已知問題以 `itFailsBecause(/…/)("KNOWN: …", …)` 留在檔尾，隨機測試預設繞開；`SIM_INCLUDE_KNOWN=1` 不繞、`SIM_STRICT_RETRY=1` 也要求「已生效寫入的重送要回成功」，`SIM_STATS=1` 印出實際打到哪些故障。
 - **重現**：失敗時 fast-check 印出種子與縮小後的反例；`PROPS_SEED=<種子> PROPS_RUNS=<次數> npm -w packages/<套件> exec vitest -- run <測試檔>`。
   預設種子固定（20261023），所以平常的 `npm test` 是確定的；夜間跑換新種子。
 - **種子要能重播**：用種子的產生器，一個種子只能寫出一串東西。從資料庫讀回來再挑對象時，挑選要依種子自己決定的順序：
@@ -340,7 +343,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   不依伺服器或 `randomUUID` 給的 id 排（`ORDER BY id`），也不用沒有 `ORDER BY` 的查詢、`Math.random`、真的時鐘。否則紅的種子重播不出來，也釘不成固定案例。
   守門：`packages/backend/src/test/seedReplay.integration.test.ts`（同一個種子在兩組新資料庫上各跑一次 `stampedBundleWorld` 的 `writeFor`，
   以名字寫出的寫入序列與結果必須相同；改回依 id 挑就紅）。
-- **找到反例怎麼處理**：小錯同一個 PR 修掉，並把種子與最小反例寫成同檔案的 `describe("regressions …")` 固定案例；會改變行為的，用 `it.fails("FINDING …")`
+- **找到反例怎麼處理**：小錯同一個 PR 修掉，並把種子與最小反例寫成同檔案的 `describe("regressions …")` 固定案例；會改變行為的，用 `itFailsBecause(/…/)("FINDING …", …)`
   寫下最小反例，另在 PR 列出讓擁有者決定。目前行為尚待決定的（全形／半形、零寬字元、排序語系）寫成「current behaviour」案例，改行為時它會變紅。
 - **截斷使用者文字一律走 `@onden/markdown` 的 `graphemes.ts`**（`cutToUnits`、`cutToGraphemes`、`cutToCodePoints`、`cutToBytes`、`ellipsize`）。
   `String#slice(0, N)` 會切在字素中間（半個家庭 emoji、孤立代理字元「�」、少了重音的字母）。守門測試統計各檔的原始 `.slice(0, N)`，新增的必須是 id、日期、

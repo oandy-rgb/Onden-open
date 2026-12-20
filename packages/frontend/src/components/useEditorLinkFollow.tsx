@@ -3,6 +3,8 @@ import type { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import EditorLinkChip from "./EditorLinkChip";
 import type { ContentNode } from "../lib/api";
+import { editorLinkHover } from "../lib/editorLinkHover";
+import { useLinkHover } from "./LinkHoverPreview";
 import { editorLinkFollow, followLink, type LinkChip, type LinkFollowEnv } from "../lib/editorLinkFollow";
 import { resolveWikilink } from "../lib/wikilinks";
 import { readPartLink } from "../lib/blockLinks";
@@ -43,12 +45,20 @@ export function useEditorLinkFollow(args: {
     },
     openWikilink: (label, targetId, blockId) => latest.current.onOpenWikilink?.(label, targetId, blockId),
   }));
-  const [extension] = useState(() => editorLinkFollow({
-    env, onChip: setChip,
-  }));
+  // Mouse or pen over a link to another note: a read-only preview of it (lib/editorLinkHover, components/LinkHoverPreview).
+  const hover = useLinkHover({
+    nodes: args.nodes,
+    onOpenWikilink: (label, id, block) => latest.current.onOpenWikilink?.(label, id, block),
+  });
+  const sinkRef = useRef(hover.sink);
+  useEffect(() => { sinkRef.current = hover.sink; });
+  const [extension] = useState<Extension>(() => [
+    editorLinkFollow({ env, onChip: setChip }),
+    editorLinkHover(env, () => sinkRef.current),
+  ]);
 
-  // A chip belongs to the note it appeared in.
-  useEffect(() => { setChip(null); }, [args.nodeKey]);
+  // A chip and a preview belong to the note they appeared in.
+  useEffect(() => { setChip(null); hover.sink.dismiss(); }, [args.nodeKey, hover.sink]);
 
   const follow = useCallback(() => {
     const view = args.viewRef.current;
@@ -58,6 +68,9 @@ export function useEditorLinkFollow(args: {
   const view = args.viewRef.current;
   return {
     extension,
-    chip: chip && <EditorLinkChip chip={chip} wrap={view?.dom.closest<HTMLElement>(".md-editor-wrap") ?? null} onFollow={follow} />,
+    chip: <>
+      {chip && <EditorLinkChip chip={chip} wrap={view?.dom.closest<HTMLElement>(".md-editor-wrap") ?? null} onFollow={follow} />}
+      {hover.surface}
+    </>,
   };
 }

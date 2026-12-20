@@ -135,6 +135,10 @@ export async function loadServedSite(workspaceId: string): Promise<ServedSite> {
   if (snapshot.rows[0]) {
     // The address is what the static host serves at NOW (custom domain included), not what it was when the snapshot was made.
     const row = { ...snapshot.rows[0], artifact_ref: (await staticSiteUrl(workspaceId)) ?? "/site/" };
+    for (const node of row.payload.nodes) {
+      node.releases = [new Date(row.created_at).toISOString(), ...(node.previous_releases ?? [])];
+      delete node.previous_releases;
+    }
     return withTimeZone(await applyTakedown(workspaceId, row, allowed) as ServedSite);
   }
   return withTimeZone({

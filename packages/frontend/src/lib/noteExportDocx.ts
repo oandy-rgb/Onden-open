@@ -1,9 +1,11 @@
 import { expandSteps, mediaRefs, parseExportTree, parseCalloutMarker, embedLabel, embedMatches, hasSafeLinkScheme } from "@onden/markdown";
-import type { FileChild, ParagraphChild } from "docx";
+import type { Paragraph, ParagraphChild, Table } from "docx";
 import { reads } from "./data";
 import { t } from "./i18n";
 import { displayTitle } from "./noteLabel";
 import type { NoteExportOptions, NoteExportSnapshot } from "./noteExport";
+
+type DocxBlock = Paragraph | Table;
 
 // The note as a Word file. Not a second Markdown parser: the tree comes from
 // @onden/markdown (parseExportTree), the same syntax the page and the HTML
@@ -166,8 +168,8 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
 
   const HEADINGS = [docx.HeadingLevel.HEADING_1, docx.HeadingLevel.HEADING_2, docx.HeadingLevel.HEADING_3, docx.HeadingLevel.HEADING_4, docx.HeadingLevel.HEADING_5, docx.HeadingLevel.HEADING_6];
 
-  function blocks(nodes: Node[], frame: Frame, list?: { reference: string; level: number }): FileChild[] {
-    const out: FileChild[] = [];
+  function blocks(nodes: Node[], frame: Frame, list?: { reference: string; level: number }): DocxBlock[] {
+    const out: DocxBlock[] = [];
     for (const node of nodes) {
       switch (node.type) {
         case "heading": out.push(paragraph(inline(node.children ?? []), frame, { heading: HEADINGS[Math.min(5, Math.max(0, node.depth - 1))] })); break;
@@ -194,11 +196,11 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
     return out;
   }
 
-  function listBlocks(node: Node, frame: Frame, parent?: { reference: string; level: number }): FileChild[] {
+  function listBlocks(node: Node, frame: Frame, parent?: { reference: string; level: number }): DocxBlock[] {
     const level = parent ? Math.min(8, parent.level + 1) : 0;
     let reference = "bullets";
     if (node.ordered) { reference = `ol-${orderedLists.length}`; orderedLists.push(reference); }
-    const out: FileChild[] = [];
+    const out: DocxBlock[] = [];
     for (const item of node.children ?? []) {
       const checked = typeof item.checked === "boolean";
       // A task item has a box instead of a bullet; its text hangs under the box like a list item's.
@@ -212,13 +214,13 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
     return out;
   }
 
-  function codeBlock(code: string, frame: Frame): FileChild[] {
+  function codeBlock(code: string, frame: Frame): DocxBlock[] {
     return code.replace(/\n$/, "").split("\n").map((line) => paragraph(
       [new docx.TextRun({ text: line })], frame, { style: "CodeBlock" }));
   }
 
   /** An Obsidian callout: a one-cell table with a coloured bar and a tinted body; the title row is its type's name or the title written. */
-  function calloutOf(node: Node): FileChild | null {
+  function calloutOf(node: Node): DocxBlock | null {
     const first = node.children?.[0];
     const lead = first?.type === "paragraph" ? first.children?.[0] : null;
     if (lead?.type !== "text") return null;
@@ -236,7 +238,7 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
     if (afterTitle.join("\n")) bodyNodes.unshift({ type: "text", value: afterTitle.join("\n") });
     const colour = CALLOUT_COLOURS[marker.type] ?? CALLOUT_COLOURS.note!;
     const title = titleNodes.length ? inline(titleNodes, { bold: true }) : [new docx.TextRun({ text: marker.name.charAt(0).toUpperCase() + marker.name.slice(1), bold: true })];
-    const children: FileChild[] = [new docx.Paragraph({ children: title, style: "CalloutTitle" })];
+    const children: DocxBlock[] = [new docx.Paragraph({ children: title, style: "CalloutTitle" })];
     if (bodyNodes.length) children.push(new docx.Paragraph({ children: inline(bodyNodes) }));
     children.push(...blocks(node.children!.slice(1), root));
     const none = { style: docx.BorderStyle.NONE, size: 0, color: "FFFFFF" };
@@ -251,7 +253,7 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
     });
   }
 
-  function table(node: Node): FileChild {
+  function table(node: Node): DocxBlock {
     const align = (node.align ?? []) as (string | null)[];
     const rows = (node.children ?? []).map((row, rowIndex) => new docx.TableRow({
       tableHeader: rowIndex === 0, cantSplit: true,

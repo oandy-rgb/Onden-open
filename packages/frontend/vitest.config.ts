@@ -21,6 +21,7 @@ export default defineConfig({
     { find: "@onden/markdown/note-split", replacement: fileURLToPath(new URL("../markdown/src/noteSplit.ts", import.meta.url)) },
     { find: "@onden/markdown/note-schedule", replacement: fileURLToPath(new URL("../markdown/src/noteSchedule.ts", import.meta.url)) },
     { find: "@onden/markdown/note-pages", replacement: fileURLToPath(new URL("../markdown/src/notePages.ts", import.meta.url)) },
+    { find: "@onden/markdown/place", replacement: fileURLToPath(new URL("../markdown/src/place.ts", import.meta.url)) },
     { find: "@onden/markdown/full", replacement: fileURLToPath(new URL("../markdown/src/full.ts", import.meta.url)) },
     { find: "@onden/markdown/snippet", replacement: fileURLToPath(new URL("../markdown/src/snippet.ts", import.meta.url)) },
     { find: "@onden/markdown/contract", replacement: fileURLToPath(new URL("../markdown/src/sharedContract.ts", import.meta.url)) },

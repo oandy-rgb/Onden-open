@@ -11,6 +11,11 @@ import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js";
 import { pdfTextPlain } from "./pdfText.js";
 
 import { liveNodeSql } from "../spine/nodeSql.js";
+import { sql } from "kysely";
+import { PLACE_ATTR } from "@onden/markdown/contract";
+import { db, numberedSql } from "../dbKysely.js";
+import { sqlLocalDay } from "../localDay.js";
+import { LISTED_NODE_SQL } from "../spine/reservedNodes.js";
 // Node search extracted from routes/nodes.ts. Parses the query DSL
 // (text + #tag + key:value filters), builds a positional-parameter WHERE clause,
 // and runs it through the text engine (services/textSearch.ts: pgroonga on the
@@ -153,4 +158,55 @@ export async function searchNodes(workspaceId: string, raw: string, actor: Actor
         ?? (snippet_pdf_text ? snippetAround(pdfTextPlain(snippet_pdf_text), snippet_terms) : null)
       : null,
   }));
+}
+
+
+// ── Notes by their place (the map page, modules/map/places.ts) ─────────────
+// Here, beside the attribute-filtered search, rather than in a new file: the map reads notes by the `_place`
+// attribute under the same pushed-down read scope (nodeStoreOwnership.guard: no new direct reader of these tables).
+//
+// Which day a note belongs to: a day note's own date (its title or slug, the rule of @onden/markdown dayNote.ts),
+// else the day it was made, in the workspace's zone. `noteDaySql` writes that rule in SQL for both reads, so the
+// list and the 「還有 N 則沒有地點」 count agree on what 「這個月」 means; mapPlaces.integration.test.ts holds it to
+// dayNoteDate.
+/** Whether `col` (text) names a real calendar day, YYYY-MM-DD: @onden/markdown isCalendarDay in SQL (a plain cast would
+ *  raise on 2026-02-30 instead of saying no, so the month lengths and leap years are written out). */
+const calendarDaySql = (col: string) => `(CASE
+  WHEN ${col} ~ '^[0-9]{4}-(0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])$' THEN true
+  WHEN ${col} ~ '^[0-9]{4}-(0[469]|11)-(0[1-9]|[12][0-9]|30)$' THEN true
+  WHEN ${col} ~ '^[0-9]{4}-02-(0[1-9]|1[0-9]|2[0-8])$' THEN true
+  WHEN ${col} ~ '^[0-9]{4}-02-29$' THEN (left(${col}, 4)::int % 4 = 0 AND (left(${col}, 4)::int % 100 <> 0 OR left(${col}, 4)::int % 400 = 0))
+  ELSE false END)`;
+/** The note's day (see above), as YYYY-MM-DD text. */
+const noteDaySql = (n: string) => `CASE
+  WHEN NOT ${n}.hidden AND ${calendarDaySql(`${n}.title`)} THEN ${n}.title
+  WHEN NOT ${n}.hidden AND ${calendarDaySql(`${n}.slug`)} THEN ${n}.slug
+  ELSE ${sqlLocalDay(`${n}.created_at`)} END`;
+/** The notes a map lists: the reader's live, listed notes (not tags, tasks, or the app's own notes). */
+const mapNotesSql = (n: string, actor: ActorCtx, params: unknown[]) =>
+  `${n}.node_type = 'content' AND ${n}.hidden = false AND ${LISTED_NODE_SQL(n)} AND ${readableScopeSql(actor, n, params)}`;
+
+/** The reader's notes that carry a place: the stored value as it is, newest day first, at most `limit`. `total` is how
+ *  many carry one before the limit (the same on every row), so the caller can say how many were left off. */
+export async function notesWithPlace(actor: ActorCtx, workspaceId: string, limit: number) {
+  const params: unknown[] = [];
+  return (await sql<{ id: string; title: string; space_id: string | null; day: string; place: string; markdown: string; total: string }>`
+    SELECT n.id::text, n.title, n.space_id::text, ${sql.raw(noteDaySql("n"))} AS day, a.value AS place,
+           ${sql.raw(SHOWN_MARKDOWN_OF_N)} AS markdown, (count(*) OVER ())::text AS total
+      FROM content_nodes n
+      JOIN node_attributes a ON a.node_id = n.id AND a.key = ${PLACE_ATTR}
+     WHERE n.workspace_id = ${workspaceId} AND ${numberedSql(mapNotesSql("n", actor, params), params)}
+     ORDER BY day DESC, n.id
+     LIMIT ${limit}`.execute(db)).rows;
+}
+
+/** How many of the reader's notes have no place, by space and month (YYYY-MM of the note's day). */
+export async function notesWithoutPlaceByMonth(actor: ActorCtx, workspaceId: string) {
+  const params: unknown[] = [];
+  return (await sql<{ space_id: string | null; month: string; count: string }>`
+    SELECT n.space_id::text, left(${sql.raw(noteDaySql("n"))}, 7) AS month, count(*)::text AS count
+      FROM content_nodes n
+     WHERE n.workspace_id = ${workspaceId} AND ${numberedSql(mapNotesSql("n", actor, params), params)}
+       AND NOT EXISTS (SELECT 1 FROM node_attributes a WHERE a.node_id = n.id AND a.key = ${PLACE_ATTR})
+     GROUP BY 1, 2`.execute(db)).rows;
 }

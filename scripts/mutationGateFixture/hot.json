@@ -1,0 +1,5 @@
+{
+  "scopes": ["src/**"],
+  "entries": [{ "pattern": "src/rule.ts", "reason": "fixture rule" }],
+  "excluded": [{ "pattern": "src/other.ts", "reason": "fixture: outside the list on purpose" }, { "pattern": "src/rule.check.ts", "reason": "fixture: the test of the fixture rule" }]
+}

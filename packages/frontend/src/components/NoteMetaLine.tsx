@@ -6,6 +6,7 @@ import { lazyWithReload } from "../lib/lazyWithReload";
 import SpaceChip from "./SpaceChip";
 import NoteEditedLine, { type OpenNoteHistory } from "./NoteEditedLine";
 import TitleTagRow from "./TitleTagRow";
+import { NotePlaceLine } from "./notePlace";
 import CourseSlotLine from "./CourseSlotLine";
 import "./NoteTagCards.css";
 import { Chip } from "./ui";
@@ -15,9 +16,9 @@ import { isNote } from "@onden/markdown/contract";
 const NoteTagCards = lazyWithReload(() => import("./NoteTagCards"));
 
 /** The one grey line under the note's title, the same at every width:
- *  「🔒 只有我 · 11 天前修改 · #標籤 ＋」. Who can see the note (the space,
- *  read-only, an AI / RSS source), when it changed (opens the history) and its
- *  tags (TitleTagRow: the chips and one ＋), and a course's weekly class times
+ *  「🔒 只有我 · 11 天前修改 · #標籤 ＋ · 📍 地點」. Who can see the note (the space,
+ *  read-only, an AI / RSS source), when it changed (opens the history), its
+ *  tags (TitleTagRow: the chips and one ＋), its place (NotePlaceLine), and a course's weekly class times
  *  (CourseSlotLine: 「每週二 10:10–12:00」, 「開今天的課堂筆記」 while one is on). Clicking a chip opens that tag's
  *  card (its fields and values) right below the line; clicking it again, or
  *  another chip, closes it or switches. The card links to the tag's own page. */
@@ -59,6 +60,8 @@ export default function NoteMetaLine({ node, tags, canEdit, online, onOpenTag, o
           <TitleTagRow node={node} tags={tags} readOnly={!canEdit} onToggleTag={toggle}
             expandedTagId={expandedTagId} cardId={cardId} />
         )}
+        {/* Where it was: 「📍 台北101 · 在地圖開啟」, or 「＋ 地點」 (components/notePlace). */}
+        {isNote(node) && <NotePlaceLine node={node} canEdit={canEdit} />}
       </div>
       {expandedTagId && (
         <div id={cardId} className="note-meta-cards">

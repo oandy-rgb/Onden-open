@@ -22,7 +22,6 @@
   "backend/src/services/history/pointInTime.ts": 1,
   "backend/src/services/reservedTags.ts": 1,
   "backend/src/services/siteConfig.ts": 1,
-  "backend/src/services/sync/membership.ts": 3,
   "backend/src/services/taskListFile.ts": 1,
   "backend/src/services/tasksStore.ts": 1,
   "backend/src/utils.ts": 1,
@@ -44,7 +43,6 @@
   "frontend/src/hooks/useCommandPalette.ts": 5,
   "frontend/src/lib/blockRefSearch.ts": 2,
   "frontend/src/lib/childFields.ts": 1,
-  "frontend/src/lib/data/membershipDigest.ts": 2,
   "frontend/src/lib/data/noteSearch.ts": 2,
   "frontend/src/lib/data/taskAgenda.ts": 1,
   "frontend/src/lib/editorCompletion.ts": 3,
@@ -83,6 +81,7 @@
   "markdown/src/attributeValue.ts": 1,
   "markdown/src/calendar.ts": 2,
   "markdown/src/snippet.ts": 2,
+  "markdown/src/syncProtocol.ts": 2,
   "markdown/src/taskBucket.ts": 1,
   "markdown/src/taskParse.ts": 1,
   "site/src/validate.ts": 3

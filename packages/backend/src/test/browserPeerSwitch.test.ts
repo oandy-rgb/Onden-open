@@ -9,11 +9,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { setEnvironment } from "../config.js";
 import { joinOfferedHere, offerJoinHere } from "../services/joinOffers.js";
 import { PERMANENT_DELETE_BATCHES_1_TO_6_MERGED, peerTransportOn, UNFINISHED_TRANSPORT_TEST } from "../services/peerAdmission.js";
+import { PEER_TRANSPORT_OFF } from "../services/peerTransportSwitch.js";
 import { settlePeerSwitch } from "../browser/peerNode.js";
 
 // as routes/peer.ts does where a device's join screen is mounted
 offerJoinHere(peerTransportOn);
 
+// back to what a build that says nothing has: unset counts as on since 2026-12-19, so the test of the off behaviour writes the off value itself
 afterEach(() => setEnvironment({ ONDEN_PEER_TRANSPORT: "", [UNFINISHED_TRANSPORT_TEST.name]: "" }));
 
 describe("the browser version's switch, settled before the sample notes", () => {
@@ -25,7 +27,14 @@ describe("the browser version's switch, settled before the sample notes", () => 
     expect(joinOfferedHere()).toBe(true);
   });
 
-  it("off in the build: off, and no join is offered, so a first open makes the sample notes", () => {
+  it("a build that says nothing is on (the default since 2026-12-19): a join is offered, so a first open makes no sample notes", () => {
+    setEnvironment({ ONDEN_PEER_TRANSPORT: "" });
+    expect(settlePeerSwitch({ temporary: false })).toBe(true);
+    expect(joinOfferedHere()).toBe(true);
+  });
+
+  it("off in the build (scripts/build-browser.mjs bakes the off value): off, and no join is offered, so a first open makes the sample notes", () => {
+    setEnvironment({ ONDEN_PEER_TRANSPORT: PEER_TRANSPORT_OFF });
     expect(settlePeerSwitch({ temporary: false })).toBe(false);
     expect(joinOfferedHere()).toBe(false);
   });
@@ -39,6 +48,7 @@ describe("the browser version's switch, settled before the sample notes", () => 
   it("a temporary session is never a device", () => {
     setEnvironment({ ONDEN_PEER_TRANSPORT: "1", [UNFINISHED_TRANSPORT_TEST.name]: UNFINISHED_TRANSPORT_TEST.value });
     expect(settlePeerSwitch({ temporary: true })).toBe(false);
+    expect(peerTransportOn()).toBe(false);
     expect(joinOfferedHere()).toBe(false);
   });
 

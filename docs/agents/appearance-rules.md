@@ -68,6 +68,7 @@
 | 動畫時間 `transition-ms` | 120、200（0 即無動畫）；一種緩動 | `fe-css-duration`：**10 條／7 檔**；緩動 `fe-css-easing`：**11 條／8 檔**（2026-11-30 第十三批從 66、29 降下來；剩下的是刻意拉長的提示：找到的字閃一下 1.8 秒、手寫範圍標記 2.4 秒、新加的行亮 1 秒、畫布樹淡出前停 4.6 秒、登入遮罩延遲 1.5 秒出現、側欄彈開的進度線用等速，以及與已發布網站共用的 `MarkdownRenderer.css`、`StepsFigure.css`） | 原本 21 種時間；現在互動一律 `--onden-motion-fast`，面板與展開 `--ac-duration-panel`，緩動 `--onden-motion-ease` |
 | 焦點框 `focus-ring` | `--ac-focus-outline`：2px 實線，外距 2（會被裁切的列用內距 -2） | `fe-css-focus-ring`：**8 條／4 檔**（2026-11-29 第十批從 44 降下來；剩下的是選取與滑過的框，以及提示訊息上跟著文字顏色的焦點框，因為提示的底色會變）（outline 的字面值，以及 `:focus` 規則裡不是焦點 token 的 box-shadow） | 8 處寫死的 outline／outline-offset（選取、滑過的框，提示訊息的焦點框） |
 | 斷點 `breakpoint` | 600、900、1280 | `fe-css-media-width`（只擋**寬度**條件） | 3 個；`height`、`orientation` 等沒人管 |
+| 容器寬度 `container-width`（`@container` 的寬度條件） | 暫沿用 600、900、1280；**容器刻度待擁有者決定** | `fe-css-container-width`：**5 條／5 檔**（凍住現況，只准減；偵測與 `@media` 是同一個函式，只是規則 id 分開，因為 `@media` 那條是嚴格模式，而容器量的是面板、卡片、對話框，不是視窗；目前 13 處 `@container`，8 處已在三個刻度上，5 處不在：1180、719、480、560、440） | 寬度條件 8 種（440、480、560、600、719、900、1180、1280） |
 | 固定位置 `position-fixed` | 只准 `components/ui` | `fe-css-position-fixed` | — |
 
 **寫在程式裡的樣式（2026-12-06，外觀守門一）**：同一批種類也管 `.ts`／`.tsx` 裡的樣式物件，規則 id 是 `fe-ts-*`（把 `fe-css-*` 的 `css` 換成 `ts`：`fe-ts-spacing`、`fe-ts-color`…，含顏色、圓角、陰影、字級、層級、`position: fixed`）。**今天凍結 109 處／24 檔**（間距 21、圓角 13、字重 12、透明度 12、邊框粗細 10、行高 10、字體 6、字級 4、陰影 4、焦點框 2、動畫時間 1、緩動 1、顏色字面值 13），逐檔計數、只准減；其中 `fe-ts-control-height`、`fe-ts-letter-spacing`、`fe-ts-max-width`、`fe-ts-z-index`、`fe-ts-position-fixed` 今天是 0，維持嚴格模式（任何一處就失敗）。下一批「搬到統一數值」的清單就是 `scripts/allowlist-baseline.json` 裡的 `fe-ts-*`。
@@ -302,7 +303,7 @@ A 幾乎沒有陰影：層次靠留白與細線。
 
 ### 4.18 斷點 `breakpoint`
 
-600（手機）、900（以下用手機版面）、1280（桌面）；不新增。觸控大小跟著 `(pointer: coarse)`，不跟寬度。`fe-css-media-width` 只管 `width` 條件；`height`、`orientation`、`hover`、`pointer`、`prefers-*` 目前沒有規則（原始碼裡 `pointer: coarse` 40 處、`hover: none` 11 處、`prefers-reduced-motion` 22 處）。
+600（手機）、900（以下用手機版面）、1280（桌面）；不新增。觸控大小跟著 `(pointer: coarse)`，不跟寬度。`fe-css-media-width` 只管 `@media` 的 `width` 條件；`@container` 的寬度條件由 `fe-css-container-width` 用同一個函式讀（刻度未決，見 §三；建議：容器沿用 600／900／1280，但允許把 440、480、560 這類「窄面板」併成 600，719 併成 600 或 900，1180 併成 900 或 1280，由擁有者決定每個容器的併法）；`height`、`orientation`、`hover`、`pointer`、`prefers-*` 目前沒有規則（原始碼裡 `pointer: coarse` 40 處、`hover: none` 11 處、`prefers-reduced-motion` 22 處）。
 
 ## 五、守門怎麼做
 
@@ -346,7 +347,7 @@ A 幾乎沒有陰影：層次靠留白與細線。
 
 **普查的比對模式**（擋守門看不到的）：`node e2e/style-census/run.mjs --compare <舊的 report.json>` 在量完之後比對每一種的「不在刻度上」次數，任何一種變多就結束碼 1；
 加 `--against <新的 report.json>` 只比兩份檔案、不開瀏覽器。報告裡的 `summary` 是機器可讀的摘要（量測範圍與每種的 `total`／`off`／`offDistinct`）。
-**不接 CI**：要先 `npm run build:browser`，完整跑約 19 分鐘、需要瀏覽器；範圍（寬度×主題）不同的兩份報告不能比，只比兩邊都量到的畫面。建議在每一批搬刻度的改動前後各跑一次。
+**不接 CI**：要先 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`（和 CI 一樣），完整跑約 19 分鐘、需要瀏覽器；範圍（寬度×主題）不同的兩份報告不能比，只比兩邊都量到的畫面。建議在每一批搬刻度的改動前後各跑一次。
 
 ## 六、還要業主決定的
 
@@ -366,7 +367,7 @@ A 幾乎沒有陰影：層次靠留白與細線。
 <!-- appearance-tokens:begin（由 npm run appearance:tokens 從 scripts/appearance-token-baseline.json 產生，不要手改） -->
 
 - `border-width`（3）：`--ac-border-medium`、`--ac-border-thick`、`--ac-border-thin`
-- `colour`（98）：`--ac-accent`、`--ac-accent-border`、`--ac-accent-hover`、`--ac-accent-ink`、`--ac-accent-muted`、`--ac-accent-soft`、`--ac-accent-tint-24`、`--ac-accent-tint-3`、`--ac-accent-tint-38`、`--ac-accent-tint-54`、`--ac-accent-tint-7`、`--ac-accent-tint-70`、`--ac-accent-tint-85`、`--ac-accent-wash`、`--ac-bg`、`--ac-callout-example`、`--ac-callout-quote`、`--ac-code-bg`、`--ac-danger`、`--ac-danger-soft`、`--ac-elevated`、`--ac-faint`、`--ac-field-line`、`--ac-focus`、`--ac-hint-color`、`--ac-hl-blue`、`--ac-hl-green`、`--ac-hl-orange`、`--ac-hl-purple`、`--ac-hl-red`、`--ac-hl-yellow`、`--ac-hover`、`--ac-hue-red`、`--ac-hue-spectrum`、`--ac-info`、`--ac-info-soft`、`--ac-ink`、`--ac-ink-2`、`--ac-line`、`--ac-link`、`--ac-link-deep`、`--ac-muted`、`--ac-overlay-hover`、`--ac-overlay-press`、`--ac-overlay-selected`、`--ac-overlay-subtle`、`--ac-pdf-area-edge`、`--ac-pdf-area-fill`、`--ac-pdf-highlight`、`--ac-pdf-highlight-solid`、`--ac-pure-black`、`--ac-pure-white`、`--ac-purple`、`--ac-raised`、`--ac-scrim`、`--ac-selected`、`--ac-selection`、`--ac-success`、`--ac-success-soft`、`--ac-success-wash`、`--ac-surface`、`--ac-warning`、`--ac-warning-soft`、`--accent`、`--accent-muted`、`--accent-strong`、`--bg`、`--border`、`--danger`、`--line`、`--muted`、`--onden-accent-2`、`--onden-accent-9`、`--onden-accent-bg`、`--onden-accent-bg-hover`、`--onden-bg-base`、`--onden-bg-subtle`、`--onden-bg-surface`、`--onden-bg-surface-2`、`--onden-border-default`、`--onden-ink-12`、`--onden-overlay-hover`、`--onden-overlay-selected`、`--onden-state-error-bg`、`--onden-state-error-text`、`--onden-state-info-text`、`--onden-state-success-text`、`--onden-state-warning-text`、`--onden-text-faint`、`--onden-text-muted`、`--onden-text-normal`、`--onden-text-on-accent`、`--onden-text-strong`、`--surface`、`--surface-2`、`--surface-strong`、`--text`、`--text-muted`
+- `colour`（64）：`--ac-accent`、`--ac-accent-border`、`--ac-accent-hover`、`--ac-accent-ink`、`--ac-accent-muted`、`--ac-accent-soft`、`--ac-accent-tint-24`、`--ac-accent-tint-3`、`--ac-accent-tint-38`、`--ac-accent-tint-54`、`--ac-accent-tint-7`、`--ac-accent-tint-70`、`--ac-accent-tint-85`、`--ac-accent-wash`、`--ac-bg`、`--ac-callout-example`、`--ac-callout-quote`、`--ac-code-bg`、`--ac-danger`、`--ac-danger-soft`、`--ac-elevated`、`--ac-faint`、`--ac-field-line`、`--ac-focus`、`--ac-hint-color`、`--ac-hl-blue`、`--ac-hl-green`、`--ac-hl-orange`、`--ac-hl-purple`、`--ac-hl-red`、`--ac-hl-yellow`、`--ac-hover`、`--ac-hue-red`、`--ac-hue-spectrum`、`--ac-info`、`--ac-info-soft`、`--ac-ink`、`--ac-ink-2`、`--ac-line`、`--ac-link`、`--ac-link-deep`、`--ac-muted`、`--ac-overlay-hover`、`--ac-overlay-press`、`--ac-overlay-selected`、`--ac-overlay-subtle`、`--ac-pdf-area-edge`、`--ac-pdf-area-fill`、`--ac-pdf-highlight`、`--ac-pdf-highlight-solid`、`--ac-pure-black`、`--ac-pure-white`、`--ac-purple`、`--ac-raised`、`--ac-scrim`、`--ac-selected`、`--ac-selection`、`--ac-success`、`--ac-success-soft`、`--ac-success-wash`、`--ac-surface`、`--ac-warning`、`--ac-warning-soft`、`--accent`
 - `control-height`（7）：`--ac-control-md`、`--ac-control-sm`、`--ac-row`、`--ac-row-compact`、`--ac-row-touch`、`--ac-tap`、`--onden-tap`
 - `easing`（2）：`--onden-ease-leave`、`--onden-motion-ease`
 - `focus-ring`（3）：`--ac-focus-inset`、`--ac-focus-offset`、`--ac-focus-outline`

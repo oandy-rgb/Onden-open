@@ -31,6 +31,8 @@ async function accountCreatedAtMs(): Promise<number | null> {
 /** The bundled list (lib/whatsNew) loads on its own, once: its texts stay out of the boot JS. */
 let bundled: Promise<readonly Change[]> | null = null;
 const loadBundledChanges = () => (bundled ??= import("../lib/whatsNew").then((m) => m.CHANGES).catch((): readonly Change[] => { bundled = null; return []; }));
+/** The list loads this long after the page opens. */
+const CARD_AFTER_FIRST_SCREEN_MS = 3_000;
 const NONE: readonly Change[] = [];
 
 /** `changes` given: that list (tests). Otherwise the bundled one, which counts as empty until it has loaded.
@@ -40,8 +42,9 @@ export function useUnseenChanges(given?: readonly Change[], builtAtMs: number | 
   useEffect(() => {
     if (given) return;
     let live = true;
-    void loadBundledChanges().then((list) => { if (live) setLoaded(list); });
-    return () => { live = false; };
+    // The list is 250 KB of text the first screen does not show: the card appears a moment after it, not in its way.
+    const timer = setTimeout(() => void loadBundledChanges().then((list) => { if (live) setLoaded(list); }), CARD_AFTER_FIRST_SCREEN_MS);
+    return () => { live = false; clearTimeout(timer); };
   }, [given]);
   const changes = given ?? loaded;
   const { value, settled, save } = useSyncedPref(changesSeenStore, changesSeenBound);

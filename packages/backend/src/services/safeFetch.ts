@@ -114,6 +114,9 @@ export type SafeFetchOptions = {
   deadlineMs?: number;
   maxBytes?: number;
   maxRedirects?: number;
+  /** `manual`: a redirect is returned as it is (its `location` header), not followed — for a caller that only wants
+   *  to know where a link leads and checks that address itself before going on. */
+  redirect?: "follow" | "manual";
   /** TESTS ONLY: lets the suite exercise redirect/size mechanics against a
    *  local server without weakening the production default. */
   allowPrivateAddresses?: boolean;
@@ -152,7 +155,7 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions = {}): Pr
       throw new SafeFetchError(`refusing address ${url.hostname}`, "forbidden_address");
     }
     const res = await requestOnce(url, opts, timeoutMs, maxBytes, deadline);
-    if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.location) {
+    if (opts.redirect !== "manual" && [301, 302, 303, 307, 308].includes(res.status) && res.headers.location) {
       if (hop >= maxRedirects) throw new SafeFetchError("too many redirects", "too_many_redirects");
       url = new URL(String(res.headers.location), url); // relative-safe
       continue;

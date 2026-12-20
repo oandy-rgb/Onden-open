@@ -12,6 +12,8 @@ import { isModuleScreen } from "../modules";
 import type { AppMode } from "./useUiMode";
 import { useIsMobile } from "./useIsMobile";
 import { nodeIndexOf } from "../lib/nodeIndex";
+import { getModuleAddress, setModuleAddress } from "../lib/moduleAddress";
+import { getGraphFocus, setGraphFocus } from "./useUrlLocation";
 
 type Args = {
   mode: AppMode;
@@ -59,6 +61,8 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
 
   const openLeft = useCallback((target: PaneTarget) => {
     if (target.kind === "page") {
+      setGraphFocus(target.focusId ?? null);
+      setModuleAddress(target.moduleAddress ?? null);
       if (isModuleScreen(target.mode)) openModuleScreen(target.mode); else setMode(target.mode);
       return;
     }
@@ -93,8 +97,10 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
     const right = split.right;
     const now = leftRef.current;
     if (!right) return;
+    const focusId = now?.kind === "page" && now.mode === "graph" ? getGraphFocus() : null;
+    const moduleAddress = now?.kind === "page" && isModuleScreen(now.mode) ? getModuleAddress() : null;
     openLeft(right);
-    setRight(now);
+    setRight(now?.kind === "page" ? { ...now, ...(focusId && { focusId }), ...(moduleAddress && { moduleAddress }) } : now);
   }, [split.right, openLeft]);
 
   /** A note or page opened FROM one side lands on the other (Ctrl-click, a

@@ -39,7 +39,11 @@ function renderBar(selected: ContentNode, extra: { canGoBack?: boolean; onAssign
 const bar = (c: HTMLElement) => within(c.querySelector(".overview-mobile-tabs") as HTMLElement);
 
 describe("phone note top bar: location", () => {
-  beforeEach(() => { resetOwnerViews(); });
+  beforeEach(() => {
+    // Each case starts on a fresh deep link. A previous menu can still have its own history entry until the next task.
+    window.history.replaceState(null, "", "/?view=notes&node=wk");
+    resetOwnerViews();
+  });
   afterEach(() => { trackNoteTitle(null); vi.unstubAllGlobals(); resetAppState(); spacesNow.spaces = []; });
 
   it("‹ is only an icon; its action and label are unchanged", () => {

@@ -60,6 +60,8 @@ step "known-red list" node scripts/ci/knownRed.mjs check
 step "guard tiers and must-fix ledger" node scripts/ci/guardTiers.mjs check
 # The merge gate (scripts/ci/mergeGate.sh) against a fake gh: each refusal refuses, the good case passes.
 step "merge gate self-test" bash scripts/merge-gate-selftest.sh
+# The public CI's yield rule (scripts/public-mirror/ciPriority.sh) against a fake gh: look branches wait for distributed runs.
+step "public CI priority self-test" bash scripts/public-mirror/ciPriority-selftest.sh
 # Security advisories on the shipped packages only go down (scripts/audit.mjs; needs the npm registry). Critical and high block;
 # moderate, low and a stale baseline entry are must-fix.
 step "dependency advisories (critical/high)" npm run -s audit:check -- --severity critical,high

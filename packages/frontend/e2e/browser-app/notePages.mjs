@@ -3,7 +3,7 @@
 // a test helper gives a note the list [blank page, the three pages of a small generated PDF, blank page] and a 「手寫」 tab → the tab shows
 // five pages in order, the PDF's pages drawn from the file → draw on a PDF page and on a blank page → reload → the strokes are stored under
 // their page keys and the five pages are still there. A handwriting notebook (ink_data) and a PDF note made before (pdf_url) look as before.
-//   npm run build:browser (repo root), then: node e2e/browser-app/notePages.mjs [chromium|mobile-chrome] [--dir dist-browser]
+//   ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/notePages.mjs [chromium|mobile-chrome] [--dir dist-browser]
 // The pointer is a mouse (Playwright's mouse events), on the phone size too: a finger or a pen is not tested here.
 import { launch, startSite, openApp, waitSaved, VIEWPORTS } from "../layout-audit/env.mjs";
 

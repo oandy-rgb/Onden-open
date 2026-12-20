@@ -135,7 +135,7 @@ describe.skipIf(!isTestDatabase())("which node runs the jobs with outside effect
 
   it("with the switch off every node runs them, as before the transport", async () => {
     await joined();
-    delete process.env.ONDEN_PEER_TRANSPORT;
+    process.env.ONDEN_PEER_TRANSPORT = "0"; // explicitly off: unset now means on
     expect(await runs()).toBe(true);
   });
 

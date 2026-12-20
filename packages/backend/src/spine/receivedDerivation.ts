@@ -25,6 +25,8 @@ type ReceivedDerivation<Prepared = unknown> = {
   before(workspaceId: string, items: readonly BundleItem[]): Promise<Prepared>;
   /** After every row of the bundle is written, before the transaction commits. */
   after(prepared: Prepared, bundle: ReceivedBundle): Promise<void>;
+  /** A base can arrive after both heads, without a single changed unit. Revisit only the views it could complete. */
+  afterBases(workspaceId: string, notes: readonly string[]): Promise<void>;
 };
 
 /** Of the tags `tagIds`, those made in ONE write with a paragraph's mark of them (`block_node_tags`): the tag's creation stamp and the mark's are the same (origin,

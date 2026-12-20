@@ -6,7 +6,9 @@
 
 import { describe, it, expect } from "vitest";
 import { randomUUID } from "node:crypto";
-import { q, withTransaction } from "../db.js";
+import { dbDriver, q, withTransaction } from "../db.js";
+import { sha256Hex } from "../utils.js";
+import { storeBases } from "../spine/historyLayer.js";
 import { putBlob } from "../services/blobs.js";
 import { collectOrphanBlobs } from "../services/maintenance/prune.js";
 import { pruneEvents } from "../db.js";
@@ -33,6 +35,22 @@ describe.skipIf(!isTestDb)("blob GC grace (DB)", () => {
     expect(await putBlob(body)).toBe(hash); // the racing write puts the same content
     await collectOrphanBlobs();
     expect(await exists(hash)).toBe(true);
+  });
+
+  it("duplicate bases are visible during a bundle and an unreferenced base after rollback expires", async () => {
+    const content = `base ${randomUUID()}`;
+    const hash = sha256Hex(content);
+    const item = { kind: "blob", hash, content, base: true } as const;
+    await expect(withTransaction(async () => {
+      await storeBases([item, item]);
+      expect(await exists(hash)).toBe(true);
+      throw new Error("refuse the bundle");
+    })).rejects.toThrow("refuse the bundle");
+    // On PostgreSQL the independent put survives rollback. PGlite uses a single connection.
+    expect(await exists(hash)).toBe(dbDriver === "postgres");
+    await age(hash, "2 days");
+    await collectOrphanBlobs();
+    expect(await exists(hash)).toBe(false);
   });
 
   it("event pruning keeps what a restore needs: NODE_DELETED roots and blob-backed values", async () => {

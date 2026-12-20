@@ -16,7 +16,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { q } from "../db.js";
 import syncRouter from "../routes/sync.js";
 import { persistActor } from "./helpers/persistActor.js";
-import { membershipDigestOf } from "../services/sync/membership.js";
+import { membershipDigestOf } from "@onden/markdown/contract";
+import { sha256Hex } from "../utils.js";
 import { adminOnlySpace, putInSpace } from "./helpers/spaceFixtures.js";
 import { createTaskNode } from "../services/tasksStore.js";
 import type { ActorCtx } from "../types.js";
@@ -208,7 +209,7 @@ describe.skipIf(!isTestDb)("GET /sync/membership (Step B1) (DB)", () => {
     const viewerBefore = await digestFor(viewer);
     currentActor = viewer;
     const drained = await drainMembership(await epoch());
-    expect(viewerBefore).toMatchObject(membershipDigestOf(drained.ids));
+    expect(viewerBefore).toMatchObject(membershipDigestOf(drained.ids, sha256Hex));
     expect(viewerBefore.digest).not.toBe((await digestFor(admin)).digest); // the admin also reads the restricted note
 
     // Revoke one open note from the viewer: its bucket's digest changes, and a

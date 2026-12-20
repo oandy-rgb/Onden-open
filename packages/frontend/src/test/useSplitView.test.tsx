@@ -7,6 +7,8 @@ import { resetAppState } from "../lib/appStore";
 import { applyUrlRight, getSplit, requestSplitOpen, setRight, splitDrag } from "../lib/splitViewStore";
 import { notePress } from "../lib/splitView";
 import { useSplitView } from "../hooks/useSplitView";
+import { getModuleAddress, setModuleAddress } from "../lib/moduleAddress";
+import { getGraphFocus, setGraphFocus } from "../hooks/useUrlLocation";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
 
 const toasts = vi.hoisted(() => [] as string[]);
@@ -43,6 +45,19 @@ beforeEach(() => {
 afterEach(() => { setRight(null); applyUrlRight(null); splitDrag.cancel(); });
 
 describe("useSplitView", () => {
+  it("swaps the graph centre and review group along with their pages", () => {
+    const view = setup({ mode: "graph" });
+    setGraphFocus("a");
+    act(() => setRight({ kind: "page", mode: "review", moduleAddress: "tag.x" }));
+    act(() => view.result.current.swap());
+    expect(getModuleAddress()).toBe("tag.x");
+    expect(getSplit().right).toEqual({ kind: "page", mode: "graph", focusId: "a" });
+    act(() => view.result.current.swap());
+    expect(getGraphFocus()).toBe("a");
+    expect(getSplit().right).toEqual({ kind: "page", mode: "review", moduleAddress: "tag.x" });
+    setGraphFocus(null);
+    setModuleAddress(null);
+  });
   it("opens a destination on the right, and a menu request does the same", () => {
     const view = setup({ selectedId: "a" });
     act(() => { view.result.current.openRight({ kind: "page", mode: "tasks" }); });

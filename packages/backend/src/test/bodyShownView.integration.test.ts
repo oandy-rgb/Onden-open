@@ -25,8 +25,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { exchange, peerStateOf, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, peerStateOf, resendAll, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
 import { anchorsForSaveOver, refreshShownBodies, shownBlocksOf } from "../services/shownBody.js";
+import { deleteUnreferencedBlobs } from "../services/purgedContent.js";
+import { collectOrphanBlobs } from "../services/maintenance/prune.js";
 import { searchNodes } from "../services/nodeSearch.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
 import { readHave } from "../spine/stampedBundle.js";
@@ -165,10 +167,10 @@ describe.skipIf(!isTestDb)("a note changed on two devices shows its heads merged
     await exchange(a, b);
     const m = await loaded(a, id);
     expect(await loaded(b, id)).toBe(m);
-    await save(a, id, m.replace("Second paragraph.", "Second, by A again."), m);
+    await save(a, id, m.replace("Second paragraph.", "Second, by A again: [[Budget]]."), m);
     await save(b, id, m.replace("First, by A.", "First, by A, then B."), m);
     await exchange(b, a);
-    const want = "# Plan\n\nFirst, by A, then B.\n\nSecond, by A again.\n\nThird, by B.\n";
+    const want = "# Plan\n\nFirst, by A, then B.\n\nSecond, by A again: [[Budget]].\n\nThird, by B.\n";
     expect(await loaded(a, id)).toBe(want);
     expect(await on(a, async () => (await q(`SELECT 1 FROM note_versions WHERE note_id = $1 AND content_hash = $2`, [id, sha256Hex(m)])).rows.length)).toBe(0);
     const e = await openNode("e");
@@ -193,7 +195,23 @@ describe.skipIf(!isTestDb)("a note changed on two devices shows its heads merged
     open.push(f);
     const without = { ...cap, history: { ...cap.history!, pages: cap.history!.pages.map((p) => ({ ...p, items: p.items.filter((i) => !(i.kind === "blob" && i.hash === sha256Hex(m))) })) } };
     await expect(fillFrom(f, a, without)).rejects.toMatchObject({ code: "join_history_digest_mismatch" });
-    expect(await loaded({ ...a, name: "F", node: f }, id)).not.toBe(want);
+    const fPeer: Peer = { ...a, name: "F", node: f };
+    expect(await loaded(fPeer, id)).not.toBe(want);
+
+    // F already holds the heads. The first full bundle supplies the missing base, so it repairs the view and its index.
+    // Leave the very next full delivery to the shared ending, which compares every derived row as well.
+    const index = () => on(fPeer, async () => (await q(`SELECT stale, link_lc FROM note_link_index WHERE note_id = $1`, [id])).rows);
+    const hasBase = () => on(fPeer, async () => (await q(`SELECT 1 FROM blobs WHERE hash = $1`, [sha256Hex(m)])).rows.length === 1);
+    expect(await hasBase()).toBe(false);
+    expect(await projection(fPeer)).toMatchObject([{ node_id: id, kind: "needs-decision" }]);
+    expect(await index()).toEqual([{ stale: true, link_lc: [] }]);
+    const before = await units(fPeer);
+    expect(await resendAll(a, fPeer)).toMatchObject({ stored: 0, events: [] });
+    expect(await hasBase()).toBe(true);
+    expect(await projection(fPeer)).toMatchObject([{ node_id: id, kind: "merged", markdown: want }]);
+    expect(await loaded(fPeer, id)).toBe(want);
+    expect(await index()).toEqual([{ stale: false, link_lc: ["budget"] }]);
+    expect(await units(fPeer)).toBe(before);
   }, 600_000);
 
   // The same by change bundle: a node that takes the note for the first time after its heads diverged over a merged view M (a base no version names) is sent M
@@ -226,6 +244,38 @@ describe.skipIf(!isTestDb)("a note changed on two devices shows its heads merged
     expect(await loaded(c, id)).toBe(want);
     expect((await projection(c)).map((r) => [r.kind, r.markdown])).toEqual((await projection(a)).map((r) => [r.kind, r.markdown]));
   }, 600_000);
+
+  it("a lone head keeps its merged base through cleanup and a relay, until a later save replaces it", async () => {
+    const { peers, id } = await world();
+    const [a, b, c] = peers as [Peer, Peer, Peer];
+    await save(a, id, edit("First", "First, by A."), BASE);
+    await save(b, id, edit("Third", "Third, by B."), BASE);
+    await exchange(b, a);
+    const merged = await loaded(a, id);
+    const hash = sha256Hex(merged);
+    // A permanent delete of another note with identical text also tries to reclaim this blob.
+    const purgeShared = () => on(a, () => withEventTransaction(a.ws, () => deleteUnreferencedBlobs([hash])));
+    expect(await purgeShared()).toEqual([]);
+    const patch = (p: Peer, base: string, markdown: string) => on(p, () => p.call("PATCH", `/api/nodes/${id}`, { markdown, base_markdown: base }));
+    const fresh = merged.replace("Second paragraph.", "Second, by A.");
+    await patch(a, merged, fresh);
+    expect(await bodyHeads(a, id)).toBe(0);
+    expect(await on(a, async () => (await q<{ base: string }>(
+      `SELECT meta->>'base' AS base FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'body'`, [a.ws, id])).rows[0]?.base)).toBe(hash);
+    const sweep = (p: Peer) => on(p, async () => {
+      await q("UPDATE blobs SET created_at = now() - interval '1 year' WHERE hash = $1", [hash]);
+      await collectOrphanBlobs();
+      return (await q("SELECT 1 FROM blobs WHERE hash = $1", [hash])).rows.length;
+    });
+    expect(await purgeShared()).toEqual([]);
+    expect(await sweep(a)).toBe(1);
+    await exchange(a, c);
+    expect(await sweep(c)).toBe(1);
+    const cap = await capture(c.node, c);
+    expect(cap.history!.pages.flatMap(page => page.items).filter(item => item.kind === "blob" && item.base && item.hash === hash)).toHaveLength(1);
+    await patch(c, fresh, fresh + "Later.\n");
+    expect(await sweep(c)).toBe(0);
+  }, 180_000);
 
   // A head's `meta.base` is the word of the device that wrote it, and blobs is one table for the whole server. A device that knows the hash of a text it
   // cannot read names it as the base of its head: the hub merges over it (that shows nothing of it: shownBody.ts baseTextOf), and sends it on only when the

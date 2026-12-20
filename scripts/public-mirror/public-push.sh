@@ -6,11 +6,23 @@
 # branch's change (false "docs covered" and ratchet reds, 2026-11-22). So <ref> must contain private main: merge main into it first.
 # --fullstack writes `ci-fullstack: true` into the commit, and the run this push starts includes the full-stack e2e (ci.yml), instead of
 # a second, manual run that cancels it.
+# Look branches (look/*, acc-look-*) do not start a public run while a distributed one is queued or running: scripts/public-mirror/ciPriority.sh.
+# --yield-override "<reason>" pushes anyway and prints the reason.
 set -euo pipefail
-ref=$1; branch=$2; here=$(dirname "$0")
-fullstack=""; [ "${3:-}" = "--fullstack" ] && fullstack="ci-fullstack: true"
+ref=$1; branch=$2; here=$(dirname "$0"); shift 2
+fullstack=""; yield_reason=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --fullstack) fullstack="ci-fullstack: true" ;;
+    --yield-override) [ -n "${2:-}" ] || { echo "NOT pushed: --yield-override needs a reason"; exit 1; }; yield_reason=$2; shift ;;
+    *) echo "unknown argument: $1"; exit 1 ;;
+  esac
+  shift
+done
 [ -z "$(git status --porcelain)" ] || { echo "worktree not clean"; exit 1; }
 sha=$(git rev-parse "$ref"); back=$(git rev-parse --abbrev-ref HEAD); [ "$back" != HEAD ] || back=$(git rev-parse HEAD)
+source "$here/ciPriority.sh"
+[ "$branch" = main ] || ci_yield_check "$branch" "$yield_reason" || exit 1
 git fetch -q open
 # A branch goes up only while public main IS private main: a stale public main is two repos that differ, and a check that
 # runs against an old base. Whoever finds it stale brings it up to date first (the same script, with `origin/main main`).

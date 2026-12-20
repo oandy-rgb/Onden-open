@@ -1,7 +1,7 @@
 # 部署、回滾與備份（VPS）
 
 > 狀態：現行（最後確認 2026-11-01）
-> 涵蓋：scripts/deploy-vps.sh, scripts/backup-vps.sh, scripts/restore-vps.sh, scripts/restore-drill.sh, scripts/join-dry-run.sh, packages/frontend/e2e/probe/prod-probe.mjs, packages/frontend/e2e/probe/probeLib.mjs
+> 涵蓋：scripts/maps/build-basemap.sh, scripts/deploy-vps.sh, scripts/backup-vps.sh, scripts/restore-vps.sh, scripts/restore-drill.sh, scripts/join-dry-run.sh, packages/frontend/e2e/probe/prod-probe.mjs, packages/frontend/e2e/probe/probeLib.mjs
 
 何時讀：要部署到正式 VPS、回滾、做或還原備份，或正式站／localhost 連不上、登入出現 `INVALID_ORIGIN` 時。
 每次部署在 docs/deploy-log.md（未隨公開庫附上） 加一列。以下流程整理自 2026-09-28～10-22 的實際部署紀錄
@@ -19,7 +19,24 @@
   （migration 137），後端啟動時讀入、改設定時立即更新（`localDay.ts`、`services/workspaceTime.ts`）。環境變數 `ONDEN_TIMEZONE` 現在只是
   **工作區從沒設過時的預設**（再沒有就 UTC）；已經設過的工作區不再看它。Postgres 連線一律 `TimeZone=UTC`，日期運算在 SQL 裡明寫時區與起算小時，
   所以改設定不需要重啟、也不會有連線留著舊時區。部署時不必為時區設定動 `.env`；要確認線上用的是哪個，看設定頁或 bootstrap 的 `workspace.time_zone`／`timezone`。
-- **`ONDEN_PEER_TRANSPORT`（自己的裝置之間的同步）正式站仍關著**。永久刪除重做第 1–6 批都合併的閘門已在 2026-12-14 打開（擁有者同意；「放回那天的日記」#2708、#2697 的回歸測試 #2710、#2633 的修正 #2712 進 `sync/next` 之後，只改一行的閘門 PR 把 `services/peerAdmission.ts` 的 `PERMANENT_DELETE_BATCHES_1_TO_6_MERGED` 改成 true；擁有者接受、不擋的後續見[提案](../architecture/proposals/permanent-delete-redesign-2026-12-03.md)第 7 節末）。這只表示開關打開時後端不再拒絕啟動（`transportStartProblem`），**不是**要打開它：正式站的部署設定不要設 `ONDEN_PEER_TRANSPORT`，要開由擁有者另外決定；先在[裝置同步測試中心](peer-test-centre.md)開。也不要設 `ONDEN_PEER_TRANSPORT_UNFINISHED_TEST`（只給兩行程的加入測試在它自己丟棄的資料庫上用）。瀏覽器版的開關在建置時決定（`ONDEN_PEER_TRANSPORT=1 npm run build:browser`；開著但還沒到時，瀏覽器版把它關掉並記一行錯誤，不停止）；`--peer-test` 那份建置帶測試專用變數，**不要發布**。打開之後，伺服器的 `CORS_ORIGIN` 要加上瀏覽器版的來源，瀏覽器版才讀得到伺服器的回答（[瀏覽器版](../architecture/browser-app.md)第 20 節）。
+- **`ONDEN_PEER_TRANSPORT`（自己的裝置之間的同步）預設開，正式站也是（業主 2026-12-19 決定：「全都開 然後默認打開」——伺服器、桌面版、瀏覽器版；推翻了原本「正式站不設、要開由擁有者另外決定」的規則。業主被告知正式文件說要關著、也被告知一台裝置加入正式站之後無法簡單收回，仍這樣決定）**。
+  下一次後端部署起，正式站就是開的；**一個值只有一種意思，定義在一處**（`services/peerTransportSwitch.ts`）：**沒設、空值、`1`、其他任何字都是開；只有 `0` 或 `off`（不分大小寫、前後空白不影響）是關**。
+  所以部署設定**不必**設它；要關，在 `shared/.env` 寫 `ONDEN_PEER_TRANSPORT=0` 再重建 backend（`compose.yaml` 把它原樣傳給 backend，不改程式；瀏覽器版、桌面版另見下）。`peer-test-centre.sh transport off` 寫的也是 `0`（空值現在是開）。
+  - **開著對營運者意味著什麼**（部署前讀）：
+    1. 三條配對路徑**不需登入就有回答**（`app.ts` 的 `PEER_PUBLIC_PATHS`）：`POST /api/peer/pair/request`（一台裝置要求被加入：寫一列、十分鐘後失效；伺服器同時最多 3 個未完成的請求，同一個來源位址十分鐘內最多 5 個，超過答 409 `peer_requests_full`；內容欄位有長度上限、不認得的欄位一律拒收）、
+       `POST /api/peer/pair/collect`（要同時有請求編號與那台裝置的祕密 S：錯的一律當成不存在，404；正確之前每次只比對雜湊，沒有逐位址限速，S 是 256 位元）、`GET /api/peer/node`（只回這台伺服器的節點編號，一次很小的讀取，不開啟任何東西）。
+       這三條都不給任何人讀到筆記；真正加入還要擁有者登入後在已登入的頁面輸入裝置上顯示的六位數（`/pair/:requestId/confirm`，需要剛剛再確認過是本人，錯三次整個請求作廢）。nginx 對這三條沒有另外的限速，限制就是上面那些。
+    2. **每個帶 `Authorization: Bearer` 的請求都會先看它是不是裝置憑證**（`ondp_` 開頭才查一次資料庫，MCP token 與其他文字不多查）；裝置憑證只能用在 `/api/peer/` 底下，其他路徑一律 401。
+    3. 擁有者之外**還有第二個真人成員的工作區仍然不交換**：中心在每次交換（`/have`、`/pull`、`/push`、`/chunks`）時檢查（`services/peerExchange.ts` 的 `assertOwnNodeTransport`，`peer_assumption_members`：未領取的邀請也算一個人）；配對本身不檢查，所以那樣的伺服器可以配對，但交換被拒；AI 助手與臨時工作階段不算人。
+    4. 走 `onlyOnDuty`／`onDuty()` 的工作（RSS、外部行事曆、推播提醒、重複任務滾動、outbox 的對外效果如 GitHub 備份）每一輪多讀一次 `sync_peers`；沒有人加入時永遠是「這台跑」，行為不變。加入的桌面版可以由擁有者把有對外效果的工作移到那台（`services/dutyNode.ts`），伺服器那時停跑；設定 › 我的裝置有「改回這台伺服器跑」。
+    5. **瀏覽器版要加入，伺服器的 `CORS_ORIGIN` 必須包含瀏覽器版的來源**（`scheme://host:port`，逗號分隔；[瀏覽器版](../architecture/browser-app.md)第 20 節），否則它讀不到伺服器的回答。桌面版不受 CORS 影響。
+    6. 伺服器端的畫面：擁有者在設定 › 資料與備份會多一列「我的裝置」（沒有任何裝置也看得到，內容是空清單與說明）；一般成員不受影響。
+    7. 一台裝置加入之後**不能簡單收回**：移除（設定 › 我的裝置 › 移除）會讓它之後不再被收下，但它已經帶走的筆記已經在它那裡；它要再同步只能從頭重新加入。
+  - 永久刪除重做第 1–6 批都合併的閘門已在 2026-12-14 打開（擁有者同意；「放回那天的日記」#2708、#2697 的回歸測試 #2710、#2633 的修正 #2712 進 `sync/next` 之後，只改一行的閘門 PR 把 `services/peerAdmission.ts` 的 `PERMANENT_DELETE_BATCHES_1_TO_6_MERGED` 改成 true；擁有者接受、不擋的後續見[提案](../architecture/proposals/permanent-delete-redesign-2026-12-03.md)第 7 節末）：開關打開時後端不拒絕啟動（`transportStartProblem`）。**不要設** `ONDEN_PEER_TRANSPORT_UNFINISHED_TEST`（只給兩行程的加入測試在它自己丟棄的資料庫上用）。
+  - 桌面版：預設開；業主用環境變數 `ONDEN_PEER_TRANSPORT=0`（或 `off`）開 Onden 才會把關閉值傳給後端（`packages/desktop/src/backendProcess.mjs`，照抄 `peerTransportSwitch.ts` 的關閉值）。
+  - 公開本機版網站也預設開啟裝置同步。初次開啟沒有歡迎筆記與今天的日記，使用者可以新增筆記或加入自己的裝置。巡檢須確認空白工作區的新增按鈕可用、背景程式有回應，再建立筆記、儲存並重載。
+  - 瀏覽器版：開關在**建置時**決定（`scripts/build-browser.mjs`），不設就是開；`ONDEN_PEER_TRANSPORT=0 npm run build:browser`（或 `off`）建出關著的。**臨時使用（`?temp=1`）一律不是裝置**（`browser/peerNode.ts` `settlePeerSwitch` 把它關掉）。`--peer-test` 那份建置帶測試專用變數，**不要發布**。
+  - 開著時，**第一次打開的桌面版與瀏覽器版（非臨時）在擁有者寫下第一筆東西之前不做任何自己的內容**：沒有範例筆記、沒有今天的日記、沒有歡迎筆記（`services/stampedJoin.ts` 檔頭：資料庫在「等另一台裝置的筆記」，`joinOfferedHere()`）；這是為了讓它之後還能整份接下另一台的筆記（加入要求資料庫裡沒有自己的寫入）。伺服器版不受影響。
 - 同一台主機上另有**裝置同步測試中心**（compose project `onden-peertest`、`/srv/onden-peertest`、`127.0.0.1:5190`、tailnet `:8443`），見 [peer-test-centre.md](peer-test-centre.md)。兩邊的映像建置互相擋（主機沒有 swap）：`deploy-vps.sh build` 在測試中心建置中或跑每夜演練時（`/srv/onden-peertest/lock/owner` 以 `build` 或 `nightly` 開頭）拒絕，測試中心的建置也會等正式站的部署與建置；`deploy-vps.sh` 只動 `onden-vps-*`，不會動到它。
 - nginx 容器掛載某個舊 release 內的 `docker/nginx/nginx.conf`；只有 nginx 設定改變才重建 nginx（先在拋棄式 `nginx:1.31-alpine` 跑 `nginx -t`，再 `up -d --no-deps --force-recreate nginx`）。
 
@@ -234,6 +251,16 @@
 腳本本身的測試：`scripts/restore-drill-selftest.sh <本機 PostgreSQL 管理網址>`（合成資料，驗證「該過的會過、該擋的會擋」；
 用 `--no-docker` 模式，合成 schema 去掉 pgroonga／vector，所以 Docker 容器本身與這些 extension 的還原不在它的涵蓋內）。
 
+## 地圖的底圖（可選；功能「地圖」開了才用得到）
+
+- 底圖是一個 PMTiles 檔（OpenStreetMap 資料，ODbL），**不進 git、沒有預設區域**：由擁有者決定要涵蓋哪裡。在伺服器上跑
+  `scripts/maps/build-basemap.sh --bbox 西,南,東,北 --maxzoom N`；沒給範圍它就停下來並說明怎麼給。
+  **各級縮放的大小取決於範圍，先用 `--dry-run` 量**（每多一級約四倍），不要抄別人的數字。
+- 檔案放在內容 volume 的 `maps/basemap.pmtiles`（換映像也在），放別處就把完整路徑寫進 `shared/.env` 的 **`ONDEN_MAP_TILES`**
+  （後端 `modules/map/basemap.ts` 讀；範例在 `.env.example`）。沒有檔案不是錯誤：地圖頁只顯示清單與「怎麼加第一個地點」；
+  有檔案時，頁面第一次開的位置取自檔案標頭的範圍。換檔後使用者重新整理就拿到新的（ETag 變了）。
+- 部署這個設定只有擁有者或 note-8e 做；代理人不放檔、不改正式機的 `.env`。
+
 ## 清理與磁碟
 
 - 回滾映像保留最近 2 次（建置當下 1 次）、release 保留最近 3 次；nginx 仍掛載的 release 與有 `KEEP.txt` 的備份不刪。
@@ -288,7 +315,7 @@
 
 ## 自己的裝置之間的同步：先升伺服器，再升裝置（2026-12-10）
 
-只在 `ONDEN_PEER_TRANSPORT` 開著時有關（正式站與裝置今天都關著）。交換的每一步由裝置發問，伺服器對它不認得的欄位一律拒收（`routes/peer.ts` 的 `.strict()`）。
+只在 `ONDEN_PEER_TRANSPORT` 開著時有關（2026-12-19 起預設開，伺服器、桌面版、瀏覽器版都是；上面「環境」）。交換的每一步由裝置發問，伺服器對它不認得的欄位一律拒收（`routes/peer.ts` 的 `.strict()`）。
 所以**順序是伺服器先、裝置後**：
 
 1. 先部署伺服器，確認健康檢查與版本號（上面「部署步驟」）。

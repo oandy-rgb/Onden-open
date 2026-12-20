@@ -143,6 +143,20 @@ describe("OverviewSidebar expandable search", () => {
 });
 
 describe("OverviewSidebar notes list", () => {
+  it("reveals the same selected note again when late rows move its window", () => {
+    const nodes = Array.from({ length: 800 }, (_, i) =>
+      makeNode({ id: String(i), order_key: evenOrderKey(i), created_at: new Date(2026, 0, 1, 0, 0, i).toISOString() }));
+    seed(nodes.slice(200, 600), { selectedId: "400" });
+    const { container } = render(<OverviewSidebar {...defaultProps()} />);
+    const list = container.querySelector<HTMLElement>(".obsidian-page-list")!;
+    const first = list.scrollTop;
+    expect(first).toBeGreaterThan(0);
+    act(() => setData({ ...noWorkspaceData, nodes }));
+    expect(list.scrollTop).toBeGreaterThan(first);
+    fireEvent.scroll(list);
+    expect(list.querySelector(".obsidian-page-button.active")).toBeTruthy();
+  });
+
   it("highlights no row and scrolls nowhere when no note is open", async () => {
     vi.useFakeTimers();
     const proto = HTMLElement.prototype as { scrollIntoView?: () => void };

@@ -52,6 +52,7 @@ import { noteInkFiles, withInkEmbeds } from "./exportInk.js";
 import { holderViewsSql } from "./functionRefSql.js";
 import type { TaskListLang } from "./taskListFile.js";
 import { attributeValues, bundleMedia, rewriteMediaRefs, linkNameKey, replaceWikilinks, linkSlug, splitWikilink, wikilinkNames, encodeValues, entryFor, entryValue, CHILD_KEY_PREFIX, isListValue, mediaRefs, readFrontmatter, writeFrontmatter, type FrontmatterEntry, type FrontmatterValue, isUuid, isSystemAttr, PUBLISH_OFF_KEY, PUBLISH_OFF_FALLBACK_KEY, publishOffEntry, fieldValue, UUID_SOURCE, INK_PAGE_ATTRS, parseInkRegion, writeLegacyIds, type PartLinkExportMode } from "@onden/markdown";
+import { decodePlace, PLACE_ATTR, PLACE_EXPORT_KEY, placeExportEntry } from "@onden/markdown/place";
 import { liveNodeSql, liveTagNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 import { requirePerson } from "../spine/authority.js";
 import { isTag, isCanvas } from "@onden/markdown/contract";
@@ -280,6 +281,9 @@ export function exportedNoteFile(n: ExportNode, attributes: Array<{ key: string;
     if (entry.key) { attrs.delete(entry.key); written.add(entry.key); }
   }
   if (marker) entries.push(marker);
+  // A note's place (_place) travels as `location: [lat, lng]` (place.ts), unless the author has a `location` of their own.
+  const place = decodePlace(attributes.find((a) => a.key === PLACE_ATTR)?.value);
+  if (place && !written.has(PLACE_EXPORT_KEY) && !attrs.has(PLACE_EXPORT_KEY)) entries.push(placeExportEntry(place));
   for (const [key, value] of attrs) if (key !== PUBLISH_OFF_FALLBACK_KEY) entries.push(entryFor(key, value));
   if (!authorOwn.has("updated_at")) entries.push(entryFor("updated_at", n.updated_at));
   const text = stored.body.replace(/^(\r?\n)+/, "");

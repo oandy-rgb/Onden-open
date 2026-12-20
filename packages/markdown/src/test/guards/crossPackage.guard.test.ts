@@ -11,10 +11,14 @@ function usesOutside(pattern: RegExp, owners: string[]): string[] {
 
 describe("values both sides agree on are defined once (sharedContract.ts)", () => {
   const OWNER = "markdown/src/sharedContract.ts";
-  const NAMES = ["TASKS_MODULE_ID", "TASK_ATTR", "PUBLISHED_EDGE_TYPES", "REWIND_MAX_NOTES", "TAG_PAGE_ROWS_MAX", "PASSWORD_MIN_LENGTH", "PASSWORD_MAX_LENGTH", "BUILT_IN_FIELD_NAMES", "BUILT_IN_FIELDS", "FILTER_OP_NAMES", "TAG_NAME_MAX", "VIEW_NAME_MAX", "SPACE_NAME_MAX", "TASK_TITLE_MAX", "BROWSER_INK_HISTORY_LIMIT_BYTES"];
+  const NAMES = ["TASKS_MODULE_ID", "TASK_ATTR", "PUBLISHED_EDGE_TYPES", "REWIND_MAX_NOTES", "TAG_PAGE_ROWS_MAX", "PASSWORD_MIN_LENGTH", "PASSWORD_MAX_LENGTH", "BUILT_IN_FIELD_NAMES", "BUILT_IN_FIELDS", "FILTER_OP_NAMES", "TAG_NAME_MAX", "VIEW_NAME_MAX", "SPACE_NAME_MAX", "TASK_TITLE_MAX", "BROWSER_INK_HISTORY_LIMIT_BYTES", "BUILT_IN_SORT_FIELDS", "INK_PRESET_SIZE_IDS"];
 
   it.each(NAMES)("%s is declared only in sharedContract.ts", (name) => {
     expect(usesOutside(new RegExp(`\\b(?:const|let|var)\\s+${name}\\b`), [OWNER]), "import it from @onden/markdown").toEqual([]);
+  });
+
+  it("ROLLUP_OPS is declared only in rollupOps.ts (re-exported by sharedContract.ts; its own module keeps it out of the boot bundle)", () => {
+    expect(usesOutside(/\b(?:const|let|var)\s+ROLLUP_OPS\b/, ["markdown/src/rollupOps.ts"]), "import it from @onden/markdown/contract").toEqual([]);
   });
 
   it("the reserved _task_* attribute keys are spelled only there (the legacy `_task_due` read is not one of them)", () => {
@@ -28,6 +32,24 @@ describe("values both sides agree on are defined once (sharedContract.ts)", () =
 
   it("the guard still sees the owner", () => {
     expect(FILES.find((f) => f.path === OWNER)?.text).toMatch(/\bconst\s+TASKS_MODULE_ID\b/);
+  });
+});
+
+describe("the sync wire formats are defined once (syncProtocol.ts, re-exported by sharedContract.ts)", () => {
+  const OWNER = "markdown/src/syncProtocol.ts";
+  // BUCKET_DIGEST_HEX is the name both sides used before the rule moved here.
+  const NAMES = ["BOOTSTRAP_HEADER_VALUE", "BOOTSTRAP_WIRE_VERSION", "WIRE_NODE_NULLABLE", "WIRE_NODE_DEFAULTS", "WIRE_DICT_SCALARS", "WIRE_DICT_LISTS", "MEMBERSHIP_BUCKET_CHARS", "MEMBERSHIP_BUCKET_DIGEST_HEX", "BUCKET_DIGEST_HEX"];
+
+  it.each(NAMES)("%s is declared only in syncProtocol.ts", (name) => {
+    expect(usesOutside(new RegExp(`\\b(?:const|let|var)\\s+${name}\\b`), [OWNER]), "import it from @onden/markdown/contract").toEqual([]);
+  });
+
+  it("the readable set's digest is computed by membershipDigestOf only (each side passes its own hash)", () => {
+    expect(usesOutside(/\bfunction\s+membershipDigestOf\b|\bmembershipDigestOf\s*=/, [OWNER])).toEqual([]);
+  });
+
+  it("the guard still sees the owner", () => {
+    expect(FILES.find((f) => f.path === OWNER)?.text).toMatch(/\bconst\s+WIRE_NODE_NULLABLE\b/);
   });
 });
 

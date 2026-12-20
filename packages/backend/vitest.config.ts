@@ -31,6 +31,7 @@ export default defineConfig({
     "@onden/markdown/ink": fileURLToPath(new URL("../markdown/src/ink.ts", import.meta.url)),
     "@onden/markdown/note-split": fileURLToPath(new URL("../markdown/src/noteSplit.ts", import.meta.url)),
     "@onden/markdown/note-pages": fileURLToPath(new URL("../markdown/src/notePages.ts", import.meta.url)),
+    "@onden/markdown/place": fileURLToPath(new URL("../markdown/src/place.ts", import.meta.url)),
     "@onden/markdown/page-text": fileURLToPath(new URL("../markdown/src/pageText.ts", import.meta.url)),
     "@onden/markdown/page-images": fileURLToPath(new URL("../markdown/src/pageImages.ts", import.meta.url)),
     "@onden/markdown/note-schedule": fileURLToPath(new URL("../markdown/src/noteSchedule.ts", import.meta.url)),

@@ -344,6 +344,8 @@ export function editorTables(context: () => EmbedContext): Extension {
       if (event.clientY <= view.documentTop + view.lineBlockAt(end).bottom) return false;
       if (!tableRanges(view.state, end, end).some((table) => table.to === end)) return false;
       event.preventDefault();
+      // This handler runs before editorTouch. Preventing the native click also cancels its focus.
+      if (!view.hasFocus) view.focus();
       openParagraphAtEnd(view);
       return true;
     },

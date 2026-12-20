@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 兩欄版型 (Two columns) in a real browser: a column box is never cut through its bottom border, and its PPTX box is whole.
-//   node e2e/browser-app/slideColumns.mjs      (needs `npm run build:browser`)
+//   node e2e/browser-app/slideColumns.mjs      (needs `ONDEN_PEER_TRANSPORT=0 npm run build:browser`)
 // The cut happens when a column is one pixel taller than the area it is given (the measuring allows 1px, the area clips):
 // the page is made exactly that tall by padding the list, then the column's bottom edge is compared with the area's.
 import { createRequire } from "node:module";

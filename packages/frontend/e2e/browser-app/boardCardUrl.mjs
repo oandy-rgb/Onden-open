@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/boardCardUrl.mjs
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/boardCardUrl.mjs
 // A note's whiteboard keeps the note in its address while a card is picked or the empty board is clicked, so a reload
 // (or the phone closing the app and reopening it) lands on the same board, and picking cards adds no history entry.
 // Real Chromium, 1280 wide, mouse clicks. Exit code 1 when a check fails.

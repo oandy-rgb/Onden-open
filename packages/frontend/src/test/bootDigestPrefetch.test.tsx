@@ -57,7 +57,8 @@ vi.mock("../lib/api", async (orig) => {
   return { ...real, api: (...a: unknown[]) => apiMock(...a) };
 });
 
-import { membershipDigestOf, webCryptoSha256 } from "../lib/data/membershipDigest";
+import { membershipDigestOf } from "@onden/markdown/contract";
+import { webCryptoSha256 } from "../lib/data/membershipDigest";
 import { useAppData } from "../lib/useAppData";
 
 let idleQueue: Array<() => void> = [];

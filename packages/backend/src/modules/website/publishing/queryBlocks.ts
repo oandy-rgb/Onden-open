@@ -27,6 +27,7 @@ import {
   parseQuerySpec, queryBlocksIn, wikilinkBodies,
   type AttributeValueType, type BaseEvalNode, type FrozenQueryBlock, type FrozenQueryRow, type ParsedQuery,
 } from "@onden/markdown";
+import { PLACE_ATTR } from "@onden/markdown/contract";
 import { q } from "../../../db.js";
 import { dayClock } from "../../../localDay.js";
 import type { ActorCtx } from "../../../types.js";
@@ -124,7 +125,8 @@ type BaseData = { nodes: BaseNode[]; targets: LinkTarget[] };
 /** The listed notes `actor` can read, as the evaluator reads a note, and
  *  every node `actor` can read as a link target (what a [[name]] names). */
 async function loadBaseData(workspaceId: string, actor: ActorCtx | null, ids: string[]): Promise<BaseData> {
-  const params: unknown[] = [workspaceId, ids];
+  // A note's place never reaches the site (sharedContract PLACE_ATTR): a frozen table that names `_place` lists nothing for it.
+  const params: unknown[] = [workspaceId, ids, PLACE_ATTR];
   const nodes = await q<{
     id: string; title: string; markdown: string; node_type: string; space_id: string | null; source_type: string | null;
     updated_at: Date | string | null; tag_ids: string[]; attrs: Record<string, string>; value_types: Record<string, AttributeValueType>;
@@ -133,8 +135,8 @@ async function loadBaseData(workspaceId: string, actor: ActorCtx | null, ids: st
             COALESCE((SELECT array_agg(t.id::text) FROM node_tags nt
                         JOIN content_nodes t ON t.id = nt.tag_id AND ${liveTagNodeSql("t")}
                        WHERE nt.node_id = cn.id), '{}') AS tag_ids,
-            COALESCE((SELECT jsonb_object_agg(na.key, na.value) FROM node_attributes na WHERE na.node_id = cn.id), '{}'::jsonb) AS attrs,
-            COALESCE((SELECT jsonb_object_agg(na.key, na.value_type) FROM node_attributes na WHERE na.node_id = cn.id), '{}'::jsonb) AS value_types
+            COALESCE((SELECT jsonb_object_agg(na.key, na.value) FROM node_attributes na WHERE na.node_id = cn.id AND na.key <> $3), '{}'::jsonb) AS attrs,
+            COALESCE((SELECT jsonb_object_agg(na.key, na.value_type) FROM node_attributes na WHERE na.node_id = cn.id AND na.key <> $3), '{}'::jsonb) AS value_types
        FROM content_nodes cn
       WHERE cn.workspace_id = $1 AND cn.id = ANY($2::uuid[]) AND cn.node_type = 'content' AND cn.hidden = false
         AND ${LISTED_NODE_SQL("cn")} AND ${readableScopeSql(actor, "cn", params)}

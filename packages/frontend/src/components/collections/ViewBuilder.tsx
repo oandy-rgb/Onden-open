@@ -15,6 +15,7 @@
 // executor whitelists for sort (title / updated_at / created_at / sort_order).
 
 import type { FilterOpName } from "@onden/markdown";
+import { BUILT_IN_SORT_FIELDS } from "@onden/markdown/contract";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createSaveDebounce, SAVE_DEBOUNCE_MS } from "../../lib/persistScheduler";
 import { onPageHide } from "../../lib/pageHide";
@@ -44,9 +45,9 @@ type FilterOp = FilterOpName;
 interface FilterClause { field: string; op: FilterOp; value?: string }
 interface SortClause { field: string; dir: "asc" | "desc" }
 
-// Built-in columns the executor whitelists for sort (collectionViewQuery
-// SORT_WHITELIST) + the always-available identity columns for filtering.
-const BUILT_IN_SORTS = ["title", "updated_at", "created_at", "sort_order"];
+// Built-in columns the server whitelists for sort (BUILT_IN_SORT_FIELDS) are
+// also the always-available identity columns for filtering.
+const BUILT_IN_SORTS: readonly string[] = BUILT_IN_SORT_FIELDS;
 
 type ViewChanges = { filters?: FilterClause[]; sorts?: SortClause[]; group_by?: string | null; layout_config?: Record<string, unknown>; visible_fields?: string[] };
 

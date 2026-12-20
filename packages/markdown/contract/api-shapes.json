@@ -2243,6 +2243,7 @@
         "attrs": {
           "$map": "string"
         },
+        "body_version": "string",
         "class_tag_ids": [
           "unknown"
         ],
@@ -3666,6 +3667,7 @@
       "status": 200,
       "shape": {
         "anchor_form": "number",
+        "body_version": "string",
         "collection_views": "null",
         "created_at": "string",
         "deleted_at": "null",

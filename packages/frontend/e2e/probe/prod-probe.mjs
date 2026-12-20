@@ -15,13 +15,13 @@ import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { NO_PERSONAL_SPACE_SKIP, collectConsoleErrors, ownPersonalSpace, partitionResults, sampleBoot, scrub, serverProbeSkipReason, visibleLinesInPage, englishUiStrings } from "./probeLib.mjs";
+import { NO_PERSONAL_SPACE_SKIP, collectConsoleErrors, ownPersonalSpace, partitionResults, localScreenReady, sampleBoot, scrub, serverProbeSkipReason, visibleLinesInPage, englishUiStrings } from "./probeLib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const playwright = (() => { try { return require("playwright"); } catch { return require(join(process.env.PLAYWRIGHT_LIB ?? "/opt/node-tools/node_modules", "playwright")); } })();
 
-/** The most a boot may take, from opening the address to a working editor. First visit downloads the database engine
+/** The most a boot may take, from opening the address to a working local workspace. First visit downloads the database engine
  *  (docs/architecture/browser-app.md §10: about 4–5 s on a fast line, a minute on a poor one); past this it is stuck. */
 const BOOT_LIMIT_MS = 90_000;
 const SAVE_LIMIT_MS = 30_000;
@@ -45,7 +45,7 @@ const saveState = (page) => page.evaluate(async () => (await fetch("/api/browser
 const search = (page, word) => page.evaluate(async (q) => (await (await fetch(`/api/nodes/search?q=${encodeURIComponent(q)}`)).json()).length, word);
 // The screen first, the worker's state endpoint only after it: asking /api before the worker is up gets a 404 from the static
 // host, which the browser logs as a console error that the probe itself would then report.
-const bootDone = (page) => async () => ((await page.getByText("歡迎來到 Onden 試用版").count()) > 0 || (await page.locator(".cm-content").count()) > 0) && (await workerUp(page));
+const bootDone = (page) => async () => (await localScreenReady(page)) && (await workerUp(page));
 
 async function localEngine(engineName, url) {
   const id = (name) => `local.${engineName}.${name}`;

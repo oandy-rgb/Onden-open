@@ -7,6 +7,16 @@ import { makePdf } from "../browser-app/walk/pdf.mjs";
 export class Skip extends Error {}
 const skip = (why) => { throw new Skip(why); };
 
+async function dragDivider(page, x) {
+  const divider = page.locator(".split-divider");
+  await divider.waitFor();
+  const box = await divider.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, 160);
+  await page.mouse.down();
+  await page.mouse.move(x, 160, { steps: 5 });
+  await page.mouse.up();
+}
+
 /** Open an address inside the app and wait until it has drawn something: the 筆記／任務 button, or what `ready` names. */
 async function open(h, query, ready = (page) => page.getByRole("button", { name: /^(筆記|任務)$/ })) {
   await h.page.goto(h.site.base + query);
@@ -37,21 +47,21 @@ async function goList(h) {
 
 export const SCREENS = [
   { id: "note-long", tablet: true, name: "筆記：長內文、有標籤", go: (h) => open(h, note(IDS.long)) },
-  { id: "split-note-note", name: "並排：兩則筆記，左邊拖到 0.3", async go(h) {
+  { id: "split-note-note", name: "並排：兩則筆記，左側最窄", async go(h) {
     if (h.phone) skip("手機沒有並排");
     await open(h, `${note(IDS.long)}&right=note:${IDS.parent}:content`);
-    await h.page.evaluate(() => document.querySelector(".split-root")?.style.setProperty("--split-ratio", "0.3"));
+    await dragDivider(h.page, 1);
     await settle(h, 500);
   } },
-  { id: "split-note-note-full", name: "並排：兩則筆記，寬度設成「滿版」（--onden-note-measure: 100cqw），左邊 0.65", async go(h) {
+  { id: "split-note-note-full", name: "並排：兩則筆記，滿版，右側最窄", async go(h) {
     if (h.phone) skip("手機沒有並排");
     await open(h, `${note(IDS.long)}&right=note:${IDS.parent}:content`);
     // What Settings › Appearance › Width › Edge to edge sets (settings/appearance.ts note.measure): the column is the pane's width, not the window's.
     await h.page.evaluate(() => {
       document.documentElement.style.setProperty("--onden-note-measure", "100cqw");
       document.documentElement.style.setProperty("--onden-note-gutter", "48px");
-      document.querySelector(".split-root")?.style.setProperty("--split-ratio", "0.65");
     });
+    await dragDivider(h.page, h.page.viewportSize().width - 1);
     await settle(h, 500);
   } },
   { id: "note-children", name: "筆記：有子筆記", go: (h) => open(h, note(IDS.parent)) },

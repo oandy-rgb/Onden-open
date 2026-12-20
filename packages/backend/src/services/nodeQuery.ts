@@ -52,15 +52,14 @@ import { memberTagIdsNamed } from "./tagHierarchy.js";
 import { attributeSortSql } from "./collectionViewQuery.js";
 import { appendFilterClauses, type FilterClause } from "./filter/index.js";
 import { BUILT_IN_FIELDS } from "@onden/markdown";
+import { BUILT_IN_SORT_FIELDS } from "@onden/markdown/contract";
 import { readableScopeSql } from "./readPolicy.js";
 import { LISTED_NODE_SQL } from "../spine/reservedNodes.js";
 import { blockQuerySql } from "./blockNodes.js";
 import { pageOf, pageSql, type PageInput } from "./paging.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
 
-const SORT_WHITELIST = new Set([
-  "title", "updated_at", "created_at", "sort_order",
-]);
+const SORT_WHITELIST: ReadonlySet<string> = new Set(BUILT_IN_SORT_FIELDS);
 
 
 // A where-value is either a bare string (eq sugar, legacy shape the

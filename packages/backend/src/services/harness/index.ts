@@ -17,6 +17,7 @@ import type { SkillSummary } from "@onden/contract";
 
 export type { Source } from "./scope.js";
 export type { Scope } from "./scope.js";
+export { isWithheldFromAi, withoutAiWithheld } from "./aiWithheld.js";
 export type { SkillOutput } from "./noteSkills.js";
 
 export type ModelMessage = { role: "user" | "assistant"; content: string };

@@ -1,10 +1,10 @@
-import { Suspense, useEffect, useMemo } from "react";
+import { Suspense, useCallback, useContext, useEffect, useMemo } from "react";
 import type { ModuleScreenProps } from "../types";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import EmptyState from "../../components/EmptyState";
 import { useT } from "../../lib/i18n";
 import { navigate } from "../../lib/historyIntent";
-import { getModuleAddress, setModuleAddress, useModuleAddress } from "../../lib/moduleAddress";
+import { PanePageContext, setModuleAddress, useModuleAddress } from "../../lib/moduleAddress";
 import { settledWithin } from "../../lib/syncedPrefStore";
 import ReviewPanel from "./ReviewPanel";
 import ReviewScopePicker from "./ReviewScopePicker";
@@ -19,14 +19,17 @@ const ReviewStatusPage = lazyWithReload(() => import("./ReviewStatusPage"));
 
 const ALL: ReviewScope = { kind: "all" };
 
-/** Go to `place` (null: all cards) as a new page, so Back returns to where the person was. */
-const goTo = (place: ReviewPlace | null) => {
-  if (formatPlace(place) !== getModuleAddress()) navigate(() => setModuleAddress(formatPlace(place)), { history: "push" });
-};
-
 export default function ReviewScreen({ online, target, onOpenNode, onRefresh }: ModuleScreenProps) {
   const t = useT();
+  const pane = useContext(PanePageContext);
   const address = useModuleAddress();
+  const replace = useCallback((next: string | null) => {
+    if (pane) pane.change({ ...pane.page, moduleAddress: next ?? undefined });
+    else setModuleAddress(next);
+  }, [pane]);
+  const goTo = (next: ReviewPlace | null) => {
+    if (formatPlace(next) !== address) navigate(() => replace(formatPlace(next)), { history: "push" });
+  };
   const place = parsePlace(address);
   const { value: savedText, save: saveScope } = reviewScopePref.useValue();
   const savedKey = formatPlace(parseReviewScope(savedText) ?? ALL)!;
@@ -41,16 +44,16 @@ export default function ReviewScreen({ online, target, onOpenNode, onRefresh }: 
     if (address !== null) return;
     let alive = true;
     void settledWithin(reviewScopePref.store, 1500).then(() => {
-      if (alive) setModuleAddress(formatPlace(parseReviewScope(reviewScopePref.store.get().value) ?? ALL));
+      if (alive) replace(formatPlace(parseReviewScope(reviewScopePref.store.get().value) ?? ALL));
     });
     return () => { alive = false; };
-  }, [address]);
+  }, [address, replace]);
   // Opened from elsewhere: that target is where this page starts. No history intent: the open itself made the
   // entry, and an address change on the same page rewrites it.
   useEffect(() => {
     if (!target) return;
-    setModuleAddress(formatPlace(target.rootId ? { kind: "root", id: target.rootId } : target.page === "status" ? { kind: "status" } : ALL));
-  }, [target]);
+    replace(formatPlace(target.rootId ? { kind: "root", id: target.rootId } : target.page === "status" ? { kind: "status" } : ALL));
+  }, [target, replace]);
   // What the page shows is what is remembered: the status page and the next visit open on the same scope.
   useEffect(() => { if (isScope(place) && formatPlace(place) !== (savedText ?? "all")) saveScope(formatPlace(place)); }, [address]); // eslint-disable-line react-hooks/exhaustive-deps -- runs when the shown place changes
 
@@ -72,7 +75,7 @@ export default function ReviewScreen({ online, target, onOpenNode, onRefresh }: 
       scopePicker={<ReviewScopePicker online={online} scope={scope} onChoose={goTo} />}
       onShowAll={() => goTo(ALL)}
       // The remembered tag is gone: all cards, in place (no history entry); the page then remembers "all".
-      onScopeGone={() => setModuleAddress("all")}
+      onScopeGone={() => replace("all")}
     />
   );
 }

@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/tabletViews.mjs [--shots <dir>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/tabletViews.mjs [--shots <dir>]
 // A note's view tabs and views on a tablet with all three columns open (Galaxy Tab S9, 1204×714, touch; the centre
 // column is then about 435px), in real Chromium. Measured with the page's own boxes, not screenshots:
 //   tabs     with 3 and with 5 view tabs, 「＋」 is whole inside the strip, clear of the right-hand buttons, touched with a

@@ -7,6 +7,10 @@ import type { InkShapeKind } from "./inkFormat.js";
 // plain data, so the one definition lives here and both sides import it;
 // guards/crossPackage.guard.test.ts fails if a side defines one again.
 
+// The sync wire formats (compact bootstrap, readable-set digest) are in the
+// file next to this one; they are part of this contract.
+export * from "./syncProtocol.js";
+
 /** The module id of the tasks module; also the function id a task node references (function_refs). */
 export const TASKS_MODULE_ID = "tasks";
 
@@ -93,6 +97,11 @@ export const TASK_ATTR = {
   /** ISO instant the status last became done; absent while it is not done. */
   doneAt: "_task_done_at",
 } as const;
+
+/** The reserved attribute a note keeps its place under: `{"name","lat","lng","url"?}` as JSON (place.ts reads and
+ *  writes it). The note's own, like `_pinned`: no tag or field is made for it. Never published (the website leaves it
+ *  out), never shown to an AI by default (services/harness/aiWithheld.ts); a backup and the Markdown export keep it. */
+export const PLACE_ATTR = "_place";
 
 /** The reserved attribute keys of a note's weekly time slots (noteSchedule.ts; decision
  *  docs/decisions/weekly-timetable-note-attribute.md). `schedule`: the slots, a NoteSchedule as JSON. `classNote`: on a
@@ -196,6 +205,17 @@ export type PeerDuty =
 const BUILT_IN_FIELD_NAMES = ["title", "slug", "updated_at", "created_at", "sort_order"] as const;
 /** The fields a note row carries on its top level, as a set: the one test of "is this field a column of the row or an attribute". */
 export const BUILT_IN_FIELDS: ReadonlySet<string> = new Set(BUILT_IN_FIELD_NAMES);
+/** The top-level fields a node query may sort by (`sort`, "-" prefix for descending): the server's whitelist
+ *  (services/nodeQuery.ts) and the view editor's choices, in the order the editor lists them. */
+export const BUILT_IN_SORT_FIELDS = ["title", "updated_at", "created_at", "sort_order"] as const;
+
+// What a rollup field computes (ROLLUP_OPS) is its own module: only the schema editor, loaded late, needs it in the
+// app, and a constant defined here would sit in the boot bundle with this file.
+export { ROLLUP_OPS } from "./rollupOps.js";
+
+/** The thicknesses a saved pen preset may hold (the ink toolbar's size ids): the account preference the server keeps
+ *  (services/actorPrefs.ts `inkPresets`) and the app's presets (lib/ink/presets.ts). */
+export const INK_PRESET_SIZE_IDS = ["fine", "medium", "broad"] as const;
 
 /** The comparisons a saved-view filter may use. The server validates a clause
  *  against these (nodeQuery.ts); the view builder offers them. */

@@ -18,6 +18,11 @@ import { useNoteFunctions } from "../hooks/useNoteFunctions";
 import { useNextUp } from "../hooks/useNextUp";
 import { useTaskBoard } from "../modules/tasks/useTaskBoard";
 import { useDayMarks } from "../modules/daily/useDayMarks";
+import { useGridDays } from "../modules/daily/day/useGridDays";
+// No remote overlays: exercise the grid's actual local task collection and filtering.
+vi.mock("../modules/daily/day/useDayLens", () => ({ useDayLens: () => ({ lens: null, failed: false }) }));
+vi.mock("../modules/daily/day/useFocusOfDay", () => ({ useFocusOfDay: () => null }));
+vi.mock("../hooks/useExternalEvents", () => ({ useExternalEvents: () => [] }));
 import { loadNoteFunctionModules } from "./helpers/noteFunctionModules";
 await loadNoteFunctionModules();
 
@@ -44,7 +49,7 @@ const nav = { openNote: vi.fn(), setMode: vi.fn(), openCanvas: vi.fn() };
 const today = () => todayId();
 const task = (id: string, extra: Partial<NodeTask> = {}): NodeTask => ({ id, node_id: "n1", title: id, status: "todo", when_date: today(), time: "23:58", ...extra } as NodeTask);
 
-type Seen = { panel: number | undefined; board: string[]; planned: boolean; next: string | null };
+type Seen = { panel: number | undefined; board: string[]; planned: boolean; timeline: string[]; next: string | null };
 /** Every render of the four screens, side by side. */
 function openScreens(tasks: NodeTask[]) {
   resetAppState({ bootstrapped: true, online: true, data: { ...noWorkspaceData, actor_role: "admin", actor_is_owner: true, nodes: [note], tasks, workspace: { ...noWorkspaceData.workspace, modules: ["tasks", "daily"] } } });
@@ -54,7 +59,8 @@ function openScreens(tasks: NodeTask[]) {
     const board = useTaskBoard({ online: true, onSelectNode: vi.fn(), onRefresh: vi.fn(), onError: vi.fn() }).items.map((item) => item.id).sort();
     const planned = useDayMarks(true).planned.has(today());
     const next = useNextUp()?.item.title ?? null;
-    const seen = { panel, board, planned, next };
+    const timeline = useGridDays([today()], today(), today()).days[0]!.items.flatMap((item) => item.ref?.type === "task" ? [item.ref.id] : []).sort();
+    const seen = { panel, board, planned, timeline, next };
     renders.push(seen);
     return seen;
   });
@@ -87,9 +93,10 @@ describe("tasks: the four screens agree as soon as the save is committed", () =>
     // what the trigger sends for the `{task}` save: the new hidden note, named with the note it is written in (its parent)
     committed([task("讀完第九章")], "content_nodes", ["讀完第九章", "n1"]);
     await flush();
-    expect(result.current).toEqual({ panel: 1, board: ["讀完第九章"], planned: true, next: "讀完第九章" });
+    expect(result.current).toEqual({ panel: 1, board: ["讀完第九章"], planned: true, timeline: ["讀完第九章"], next: "讀完第九章" });
     // no render in between showed the task on one screen and not on another
     for (const seen of renders.slice(startedAt)) {
+      expect(seen.timeline).toEqual(seen.board);
       const shown = [seen.panel === 1, seen.board.length === 1, seen.planned, seen.next !== null];
       expect(new Set(shown).size, JSON.stringify(seen)).toBe(1);
     }
@@ -104,6 +111,7 @@ describe("tasks: the four screens agree as soon as the save is committed", () =>
     await flush();
     expect(result.current.panel).toBe(2);
     expect(result.current.board).toEqual(["從平板來的", "舊的"]);
+    expect(result.current.timeline).toEqual(result.current.board);
   });
 
   it("a change elsewhere re-reads once for all screens; a table that holds no task re-reads nothing", async () => {

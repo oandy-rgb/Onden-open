@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 平板觸控選取: after a selection made by finger, the note editor must show ONE selection (the OS's: highlight and
 // handles agree), and selecting must not move any text (browser app, real editor, tablet-sized window, keyboard bar up):
-//   node e2e/browser-app/touchSelection.mjs [--dir dist-browser]      (needs `npm run build:browser`)
+//   node e2e/browser-app/touchSelection.mjs [--dir dist-browser]      (needs `ONDEN_PEER_TRANSPORT=0 npm run build:browser`)
 //   SEED=123 RUNS=40 node e2e/browser-app/touchSelection.mjs           (the random part: lines and ranges)
 // Cases: (1) a touch screen whose primary pointer says "coarse"; (2) a touch screen that says "fine" (pen, keyboard
 // cover, mouse attached); in both, the editor draws no selection of its own for a finger, and a mouse click afterwards

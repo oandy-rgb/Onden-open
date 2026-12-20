@@ -212,8 +212,14 @@ describe("the side-by-side pane", () => {
     expect(parsePref("splitPane", { right: "note:abc:canvas", ratio: 0.5 })).toEqual({ ok: true, value: { right: "note:abc:canvas", ratio: 0.5 } });
     expect(parsePref("splitPane", { right: null, ratio: 0.25 })).toEqual({ ok: true, value: { right: null, ratio: 0.25 } });
   });
-  it("refuses a ratio outside a quarter to three quarters, an empty destination and extra fields", () => {
-    for (const bad of [{ right: null, ratio: 0.1 }, { right: null, ratio: 0.9 }, { right: "", ratio: 0.5 }, { right: null }, { right: null, ratio: 0.5, extra: 1 }, "page:tasks"]) {
+  it("keeps wide-screen preferences and leaves pixel limits to each screen", () => {
+    for (const ratio of [0.1, 0.9]) {
+      const value = { right: "page:tasks", ratio };
+      expect(parsePref("splitPane.desktop", value)).toEqual({ ok: true, value });
+    }
+  });
+  it("refuses an invalid fraction, an empty destination and extra fields", () => {
+    for (const bad of [{ right: null, ratio: -0.1 }, { right: null, ratio: 1.1 }, { right: "", ratio: 0.5 }, { right: null }, { right: null, ratio: 0.5, extra: 1 }, "page:tasks"]) {
       expect(parsePref("splitPane", bad), JSON.stringify(bad)).toEqual({ ok: false });
     }
   });
@@ -224,7 +230,7 @@ describe("the side-by-side pane kept per kind of screen", () => {
     for (const key of ["splitPane", "splitPane.phone", "splitPane.desktop"]) {
       expect(isPrefKey(key), key).toBe(true);
       expect(parsePref(key as "splitPane", { right: "page:tasks", ratio: 0.5 })).toEqual({ ok: true, value: { right: "page:tasks", ratio: 0.5 } });
-      expect(parsePref(key as "splitPane", { right: null, ratio: 0.9 })).toEqual({ ok: false });
+      expect(parsePref(key as "splitPane", { right: null, ratio: 1.1 })).toEqual({ ok: false });
     }
   });
 });

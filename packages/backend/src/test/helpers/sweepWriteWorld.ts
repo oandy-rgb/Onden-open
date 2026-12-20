@@ -48,6 +48,8 @@ import { placeTask } from "../../modules/tasks/placement.js";
 import { awaitAllDispatchers } from "../../services/dispatcherQueue.js";
 import type { ActorCtx } from "../../types.js";
 import { persistActor } from "./persistActor.js";
+import { ChangeSet } from "@codemirror/state";
+import { collabRooms } from "../../modules/collab/rooms.js";
 import { adminOnlySpace } from "./spaceFixtures.js";
 import { seedView, seedViewElements } from "./seedView.js";
 import { seedQ } from "./seedQ.js";
@@ -121,6 +123,9 @@ export type SweepObjects = {
   dayRescue: string;
   /** a note deleted for good here while a device was renaming it, so the rescue list (services/noteRescues.ts) has its row: the row's id (the note's) */
   rescue: string;
+  /** an editor of the owner's open in `note`'s live-editing room (modules/collab: the client id join gave), and one batch of typing made against
+   *  the room's first version (JSON of the `updates` list: a word added at the end of the note) */
+  collabEditor: string; collabTyping: string;
 };
 
 /** The day of `dayRescue`. */
@@ -146,7 +151,7 @@ const NEEDS: Partial<Record<keyof SweepObjects, Array<keyof SweepObjects>>> = {
   pointer: ["child", "otherNote"], reviewNote: [], fnTag: ["moduleTag"], handle: ["agent"], agent: ["note"], aiNote: ["space", "agent"], deleteEvent: ["trashed"], placedTask: ["note"], focus: ["task"], article: ["feed"],
   temporarySession: ["space"], openSessionTicket: ["space"], session: ["aiNote"], endedSession: ["aiNote"], suggestion: ["session"], agentNote: ["aiNote"], agentEvent: ["agentNote"], agentRun: ["agentEvent"],
   approval: ["agent"], deadEffect: ["deadKind"], conflictEvent: ["note"], upload: ["backupZipBase64"], rewindId: ["rewindNote"], inkEvent: ["note"], block: ["moduleTag"], blockNote: ["block"], blockNoteHash: ["block"], blockAt: ["block"],
-  peerCode: ["peerRequest"], peerSecret: ["peerAdded"], peerCut: ["peerCredential"], peerHave: ["peerJoined"], peerPages: ["peerJoined"],
+  collabEditor: ["note"], collabTyping: ["note"], peerCode: ["peerRequest"], peerSecret: ["peerAdded"], peerCut: ["peerCredential"], peerHave: ["peerJoined"], peerPages: ["peerJoined"],
 };
 
 const collect = async (stream: NodeJS.ReadableStream): Promise<Buffer> => {
@@ -178,12 +183,18 @@ export function fieldsUsed(content: (own: SweepObjects, ref: SweepObjects) => un
 /** Build the objects in `wanted` (and what they need); the others are left empty. Default: everything. */
 export async function buildSweepObjects(side: SweepSide, label: string, wanted?: ReadonlySet<keyof SweepObjects>): Promise<SweepObjects> {
   const { ws, owner: actor } = side;
+  // No live-editing room of an earlier world stays open while this one is built: a room is state of this process (what was typed, timers that store it
+  // later, what it does when a save or a permission change commits), and building a world moves the process to another node's database (rescueFromNode),
+  // where that work would land. What the rooms hold is stored here first, then they close; this world's own room is joined last, below.
+  await collabRooms.flushAll();
+  collabRooms.closeAll();
+  await collabRooms.reactionsSettled();
   const need = new Set<keyof SweepObjects>();
   const add = (k: keyof SweepObjects) => { if (need.has(k)) return; need.add(k); for (const d of NEEDS[k] ?? []) add(d); };
   for (const k of wanted ?? (["note", "child", "otherNote", "trashed", "tag", "otherTag", "task", "edge", "canvas", "event", "noteView", "tagView", "space", "member",
     "memberToken", "feed", "article", "media", "moduleTag", "fnTag", "agent", "aiNote", "credential", "reviewNote", "placedTask", "pointer", "deleteEvent", "focus", "sticker", "trashedSticker",
     "temporarySession", "openSessionTicket", "session", "endedSession", "suggestion", "agentRun", "approval", "deadEffect", "conflictEvent", "calendar", "upload", "rewindId", "inkEvent", "block", "mute",
-    "peerRequest", "admitTicket", "peerAdded", "peerCredential", "peerJoined", "peerDevice", "dayRescue", "rescue"] as const)) add(k);
+    "peerRequest", "admitTicket", "peerAdded", "peerCredential", "peerJoined", "peerDevice", "dayRescue", "rescue", "collabEditor", "collabTyping"] as const)) add(k);
   if (need.has("memberToken")) add("member");
   const canary = `SWW${label}${randomUUID().slice(0, 8)}`;
   const c = (what: string) => `${canary}${what}`;
@@ -197,6 +208,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     conflictEvent: "", calendar: "", upload: "", backupZipBase64: "", rewindNote: id("rewindNote"), rewindId: "", inkEvent: "", block: "", blockNote: "", blockNoteHash: "", blockAt: "", mute: "", historyArriving: "",
     peerRequest: "", peerCode: "", admitTicket: "", peerAdded: "", peerSecret: "", peerCredential: "", peerCut: "",
     peerJoined: "", peerHave: "", peerPages: "", peerDevice: "", dayRescue: "", rescue: id("rescue"),
+    collabEditor: "", collabTyping: "",
   };
   // an earlier build's stand-in join (historyArriving, below) would make this workspace a device for every write that follows: only the build that asks for it has it
   await q(`DELETE FROM sync_join WHERE workspace_id = $1 AND source_node = $2`, [ws, HISTORY_STAND_IN_SOURCE]);
@@ -469,5 +481,12 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
   }
   o.epoch = (await q<{ e: string }>(`SELECT membership_epoch::text AS e FROM workspaces WHERE id = $1`, [ws])).rows[0]!.e;
   await awaitAllDispatchers();
+  // last: a live-editing room open on `note` reacts to what commits while it is open (a save, a permission change), so nothing above is built with one
+  // open, least of all what moves this process to another node's database (rescueFromNode)
+  if (need.has("collabEditor")) o.collabEditor = (await collabRooms.join(actor, ws, o.note, () => {})).client_id;
+  if (need.has("collabTyping")) {
+    const body = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [o.note])).rows[0]!.markdown;
+    o.collabTyping = JSON.stringify([{ changes: ChangeSet.of({ from: body.length, insert: " typed" }, body.length).toJSON() }]);
+  }
   return o;
 }

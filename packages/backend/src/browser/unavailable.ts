@@ -13,6 +13,7 @@ export const UNAVAILABLE_IN_BROWSER_APP: readonly Rule[] = [
   // hands GET /api/media/* to the page and so to this worker — browser-app.md §6. Restoring a backup works too.)
   { feature: "web page titles", prefix: "/api/bookmark", reason: "a browser may not read other sites' pages (CORS)" },
   { feature: "push reminders", prefix: "/api/push", reason: "nothing can wake a closed page" },
+  { feature: "live editing together", prefix: "/api/collab", reason: "one person, one page, no server to host a room (and the feature is an experiment, off unless the server asks for it)" },
 ];
 
 export function unavailableInBrowserApp(method: string, path: string): Unavailable | null {

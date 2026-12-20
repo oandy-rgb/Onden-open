@@ -85,6 +85,9 @@ export type AppState = {
   sidebarTagsFocusPending: boolean;
   overviewPane: OverviewPane;
   toasts: Toast[];
+  /** Live editing (modules/collab, an experiment): the server was started with it (bootstrap `features.realtime_collab`) and this
+   *  page can reach a room (hostCapabilities `liveEditing`). False until a bootstrap says so: otherwise none of its code loads. */
+  liveEditingOffered: boolean;
 };
 
 function initialState(): AppState {
@@ -107,6 +110,7 @@ function initialState(): AppState {
     sidebarTagsFocusPending: false,
     overviewPane: "nodes",
     toasts: [],
+    liveEditingOffered: false,
   };
 }
 
@@ -224,6 +228,9 @@ export function setData(updater: Updater<Bootstrap>): void {
 }
 export function setOnline(online: boolean): void {
   setAppState({ online });
+}
+export function useLiveEditingOffered(): boolean {
+  return useAppSelector((s) => s.liveEditingOffered);
 }
 export function setBootstrapped(bootstrapped: boolean): void {
   setAppState({ bootstrapped });

@@ -28,6 +28,7 @@
 - 前後端對齊由 `moduleDefinitionsAlign.test.ts` 守住：前端 `MODULES` ＋ `BUILT_IN_MODULES` 的 id 等於後端
   `MODULES`；`BUILT_IN_MODULES` 恰是後端沒有 `library` 的模組。
 - 其他程式只經模組的 `index` 進入（eslint `module-entry`、前端 `moduleBoundary.test.ts`）。
+- 即時共編（`collab`）是內建模組的形狀（沒有 `library`、在 `BUILT_IN_MODULES`），但整個由伺服器的 `ONDEN_REALTIME_COLLAB` 決定有沒有：關著時後端不掛路由，前端的 `noteEditorCompanion.useActive` 回答否、不下載它的程式。筆記編輯器經 `BUILT_IN_MODULES` 的 `noteEditorCompanion` 找到它，不指名（[realtime-collab.md](../architecture/realtime-collab.md)）。
 
 ## 匯入（importers）屬於內建模組
 

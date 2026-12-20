@@ -60,6 +60,8 @@ vi.mock("../services/workspaceId.js", async (original) => {
   return { ...await original<typeof import("../services/workspaceId.js")>(), getWorkspaceId: async () => workspaceSwitch.ws };
 });
 
+// Live editing (modules/collab) is mounted only when the server starts with it on: on here, so its routes are swept like every other.
+process.env.ONDEN_REALTIME_COLLAB = "1";
 const { app } = await import("../app.js");
 const enabled = isTestDatabase();
 const STAMP = `${Date.now()}`;

@@ -272,6 +272,7 @@ worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（�
 | 匯出 | **可用** | 下載完整備份（`/api/backup/full.zip`）、單篇匯出；zip 由後端同一份 `services/zip.ts`（fflate）在 worker 裡做，與伺服器是同一份程式 |
 | 還原備份 | **可用**（第 3 批；設定 › 資料與備份） | 後端原本的上傳→預覽→套用流程，上傳暫存換成記憶體檔案系統（§12.3）。含圖片或檔案的備份**一併還原檔案**（第 4 批；第 3 批時會被拒絕） |
 | 多人、邀請、帳號設定 | **沒有意義**（一個人） | 登出被擋下；沒有登入畫面 |
+| 即時共編（[實驗，預設關閉](realtime-collab.md)） | **沒有** | 沒有伺服器可以主持房間；`/api/collab` 回 `browser_app_unavailable`（`unavailable.ts`，守門 `browserUnavailable.test.ts`）；試用版的 bootstrap 也不帶 `features.realtime_collab`；試用頁與節點頁（`localTrial`、`localNode`）的 `hostCapabilities` 沒有 `liveEditing`，就算帶了也不載入共編程式 |
 
 ## 8. 建置與大小
 

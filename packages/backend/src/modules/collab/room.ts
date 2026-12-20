@@ -1,0 +1,514 @@
+// One note's live-editing room. It holds nothing that is not also the note: the text is the note's body as the
+// last save left it plus what people typed since (`segments`); a short time after typing stops, the segments are
+// stored as ordinary body saves (RoomStore.write -> updateNode -> applyBodyChange), one save per author so every
+// person's edits are recorded under their own name. The room lives in memory and is never the only copy of a
+// fact the note has not got a moment later; if it is lost, people go back to ordinary saving and merging.
+//
+// Everything here is synchronous except `flush` (the store and audience check) and is driven by rooms.ts, which
+// owns the permission checks, the timers' wiring and the registry. docs/architecture/realtime-collab.md.
+
+import { ChangeSet, Text } from "@codemirror/state";
+import type { CollabCursor, CollabFrame, CollabParticipant } from "@onden/contract";
+import { StatusError } from "../../statusError.js";
+import { deriveChangeSet, verifiedEditorChanges } from "../../services/blockAnchors/index.js";
+import { ROOM_LIMITS } from "./limits.js";
+import { onBeforePoolEnd } from "../../dbClose.js";
+import { createCollabEngine, EXTERNAL_CLIENT, sectionsOf, type ReceiveResult, type RoomEngine } from "./engine.js";
+
+/** One immutable SSE packet per broadcast. JSON escapes CR and LF, so the payload is one data line.
+ * The event id describes this frame even when another update arrives before a slow stream drains. */
+const wires = new WeakMap<CollabFrame, Uint8Array>();
+const encoder = new TextEncoder();
+export function wireOf(frame: CollabFrame): Uint8Array {
+  const cached = wires.get(frame);
+  if (cached) return cached;
+  const id = frame.kind === "updates" ? "id: " + (frame.from + frame.updates.length) + "\n" : "";
+  const packet = encoder.encode("data: " + JSON.stringify(frame) + "\n" + id + "\n");
+  wires.set(frame, packet);
+  return packet;
+}
+
+/** The time each person's typing took of this server's thread in the current second (ROOM_LIMITS.workMsPerSecond), over all their editors and rooms. */
+const workOf = new Map<string, { startedAt: number; ms: number }>();
+export const collabWork = {
+  spentBy(actorId: string, now = Date.now()): number {
+    const w = workOf.get(actorId);
+    if (!w) return 0;
+    if (now - w.startedAt >= 1000) { workOf.delete(actorId); return 0; }
+    return w.ms;
+  },
+  /** Nobody has spent anything (every room is closing; the tests start each from here). */
+  clear(): void { workOf.clear(); },
+  charge(actorId: string, ms: number, now = Date.now()): void {
+    const w = workOf.get(actorId);
+    if (w && now - w.startedAt < 1000) { w.ms += ms; return; }
+    if (workOf.size > 5_000) for (const [id, other] of workOf) if (now - other.startedAt >= 1000) workOf.delete(id);
+    workOf.set(actorId, { startedAt: now, ms });
+  },
+};
+
+export type Person = { actorId: string; name: string; /** Set when the member is a delegated token's actor: its access is looked up as that token's, never as a person's. */ tokenId?: string };
+
+/** What the room asks of the outside: store this text as this person's save of the note. The text is `changes`
+ *  applied to `base`; the answer is the body the note holds afterwards (a save that met another writer's change
+ *  comes back merged) and the event it wrote (null when nothing changed). Throws when the person may no longer write. */
+export interface RoomStore {
+  write(save: { author: Person; base: string; text: string; changes: ChangeSet }): Promise<{ markdown: string; eventId: string | null }>;
+}
+
+export type RoomTiming = {
+  /** Typing stopped this long ago: store it. */
+  idleFlushMs: number;
+  /** Typing never stops: store at least this often. */
+  maxFlushMs: number;
+};
+export const ROOM_TIMING: RoomTiming = { idleFlushMs: 1500, maxFlushMs: 5000 };
+
+
+type Segment = { author: Person; changes: ChangeSet; /** Room version after its last update. */ upTo: number; /** Being stored: later typing starts a new segment. */ sealed: boolean };
+
+type Member = {
+  clientId: string;
+  person: Person;
+  slot: number;
+  canEdit: boolean;
+  /** Where the member's caret is, in the room's text at the room's current version (moved over every update since). */
+  cursor: { anchor: number; head: number } | null;
+  push: (frame: CollabFrame) => void;
+  /** Ends the stream that `push` writes to (null: none open). A member has at most one stream: a new one ends the old. */
+  endStream: (() => void) | null;
+  window: { startedAt: number; updates: number; cursor: number };
+};
+
+/** Every room not closed yet: what closing the database waits for. */
+const openRooms = new Set<Room>();
+/** Closing the database (dbClose.ts): a room's timers store its typing through updateNode, so what the open rooms hold is stored
+ *  while the pool is still there (rooms.ts then closes them). */
+onBeforePoolEnd("collab-room-saves", {
+  pending: () => [...openRooms].filter((room) => room.hasPendingEdits()).length,
+  drain: async () => { await Promise.all([...openRooms].map((room) => room.flush().catch(() => {}))); },
+});
+
+export type CloseReason = Extract<CollabFrame, { kind: "closed" }>["reason"];
+
+export class Room {
+  readonly engine: RoomEngine;
+  private savedText: string;
+  /** The newest event of the note this room has taken into `savedText` (domain event ids grow with commit order). */
+  private savedEventId: string | null;
+  private savedVersion = 0;
+  private segments: Segment[] = [];
+  private members = new Map<string, Member>();
+  private flushing: Promise<void> | null = null;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private maxTimer: ReturnType<typeof setTimeout> | null = null;
+  private closed: CloseReason | null = null;
+  private nextClient = 1;
+  /** The answer to each recent batch by its key: a resend after a lost reply gets the same answer. */
+  private batches = new Map<string, { version: number }>();
+  /** Set by rooms.ts: the room ended (it failed, or rooms.ts closed it). */
+  onClosed: (reason: CloseReason) => void = () => {};
+  /** Set by rooms.ts: nobody is in the room and everything typed is stored (it may close after a grace period). */
+  onEmpty: () => void = () => {};
+  /** A save may return text from a concurrent writer. Check the audience again before publishing it. */
+  beforeMergedText: () => Promise<void> = async () => {};
+  /** The store refused or failed (the room ends, its editors keep the text): told to whoever made the room, for the log. */
+  onStoreFailed: ((error: unknown) => void) | null = null;
+
+  constructor(
+    readonly noteId: string,
+    markdown: string,
+    eventId: string | null,
+    private readonly store: RoomStore,
+    private readonly timing: RoomTiming = ROOM_TIMING,
+    maxLength = Number.MAX_SAFE_INTEGER,
+    engine: RoomEngine = createCollabEngine(markdown, { maxLength }),
+  ) {
+    this.engine = engine;
+    this.savedText = markdown;
+    this.savedEventId = eventId;
+    openRooms.add(this);
+  }
+
+  get isClosed(): boolean { return this.closed !== null; }
+  get size(): number { return this.members.size; }
+  get text(): string { return this.engine.doc.toString(); }
+  get storedVersion(): number { return this.savedVersion; }
+  get stored(): string { return this.savedText; }
+  hasPendingEdits(): boolean { return this.segments.length > 0; }
+
+  // ── members ──────────────────────────────────────────────────────────────
+
+  join(person: Person, canEdit: boolean, push: (frame: CollabFrame) => void): { member: CollabParticipant; version: number; doc: string; participants: CollabParticipant[] } {
+    this.assertOpen();
+    if (this.members.size >= ROOM_LIMITS.members) throw new RoomFullError();
+    if (this.editorsOf(person.actorId) >= ROOM_LIMITS.editorsPerPersonInRoom) throw new RoomFullError();
+    const clientId = `c${this.nextClient++}-${Math.random().toString(36).slice(2, 10)}`;
+    const used = new Set([...this.members.values()].map((m) => m.slot));
+    let slot = 0;
+    while (used.has(slot) && slot < ROOM_LIMITS.colours) slot++;
+    if (slot >= ROOM_LIMITS.colours) slot = this.members.size % ROOM_LIMITS.colours;
+    // The same person in a second tab keeps their colour: one person, one colour.
+    for (const m of this.members.values()) if (m.person.actorId === person.actorId) { slot = m.slot; break; }
+    const member: Member = { clientId, person, slot, canEdit, cursor: null, push, endStream: null, window: { startedAt: Date.now(), updates: 0, cursor: 0 } };
+    this.members.set(clientId, member);
+    const view = this.describe(member);
+    this.broadcast({ kind: "participants", participants: this.participants() }, clientId);
+    return { member: view, version: this.engine.version, doc: this.text, participants: this.participants() };
+  }
+
+  /** Whose editor this is, or null when unknown (the room does not trust a client id from another room or a past join). */
+  memberOf(clientId: string): { person: Person; canEdit: boolean } | null {
+    const m = this.members.get(clientId);
+    return m ? { person: m.person, canEdit: m.canEdit } : null;
+  }
+
+  leave(clientId: string): void {
+    if (!this.members.delete(clientId)) return;
+    if (this.closed) return;
+    this.broadcast({ kind: "participants", participants: this.participants() });
+    // The carets of the people who are still here stay; only the one that left goes.
+    this.broadcast({ kind: "cursors", cursors: this.cursors() });
+    if (this.members.size === 0) this.scheduleFlushNow();
+  }
+
+  /** Re-point a member's stream (a reconnect keeps the editor's place: same client id, no new join). */
+  attach(clientId: string, push: (frame: CollabFrame) => void, endStream: (() => void) | null = null): boolean {
+    const m = this.members.get(clientId);
+    if (!m) return false;
+    // One stream per editor: a second one for the same client id (a reconnect, or a client opening many) ends the one before,
+    // so held-open connections cannot pile up behind one client id.
+    const previous = m.endStream;
+    m.push = push;
+    m.endStream = endStream;
+    if (previous && previous !== endStream) previous();
+    return true;
+  }
+
+  /** How many open editors this person has in this room. */
+  editorsOf(actorId: string): number {
+    return [...this.members.values()].filter((m) => m.person.actorId === actorId).length;
+  }
+
+  /** Drop a stream's hold on its member, but only if that stream is still the member's current one: a stream that closes late,
+   *  after the editor reconnected, must not silence the new one. */
+  detach(clientId: string, push: (frame: CollabFrame) => void): boolean {
+    const m = this.members.get(clientId);
+    if (!m || m.push !== push) return false;
+    m.push = () => {};
+    m.endStream = null;
+    return true;
+  }
+
+  /** Counts a request against the member's second; false when it is over its share, or (typing) when the person's typing already took its share
+   *  of the server's time this second. */
+  allow(clientId: string, kind: keyof typeof ROOM_LIMITS.perSecond): boolean {
+    const m = this.members.get(clientId);
+    if (!m) return true;
+    const now = Date.now();
+    if (collabWork.spentBy(m.person.actorId, now) >= ROOM_LIMITS.workMsPerSecond) return false;
+    if (now - m.window.startedAt >= 1000) m.window = { startedAt: now, updates: 0, cursor: 0 };
+    return ++m.window[kind] <= ROOM_LIMITS.perSecond[kind];
+  }
+
+  participants(): CollabParticipant[] {
+    return [...this.members.values()].map((m) => this.describe(m));
+  }
+
+  private describe(m: Member): CollabParticipant {
+    return { client_id: m.clientId, name: m.person.name, slot: m.slot, can_edit: m.canEdit };
+  }
+
+  /** Members the room must check again (permissions are read by rooms.ts, not here). */
+  memberIds(): string[] { return [...this.members.keys()]; }
+
+  // ── typing ───────────────────────────────────────────────────────────────
+
+  /** `changes` made by `clientId` against `baseVersion`. A batch with a `key` already answered gets the same answer. */
+  submit(clientId: string, baseVersion: number, changes: readonly ChangeSet[], key?: string): ReceiveResult | { ok: true; repeated: true; version: number } | { ok: false; reason: "not_a_member" | "read_only" } {
+    this.assertOpen();
+    const m = this.members.get(clientId);
+    if (!m) return { ok: false, reason: "not_a_member" };
+    if (!m.canEdit) return { ok: false, reason: "read_only" };
+    const batchKey = key ? `${clientId}:${key}` : null;
+    const answered = batchKey ? this.batches.get(batchKey) : undefined;
+    if (answered) return { ok: true, repeated: true, version: answered.version };
+    // what is not stored yet is bounded: past it typing waits for the store (the editor is told it is too far behind and saves the ordinary way)
+    if (this.pendingSections() > ROOM_LIMITS.pendingSections) { void this.flush().catch(() => {}); return { ok: false, reason: "too_old" }; }
+    // asked again here, where typing is placed one batch after another: requests that arrived together all passed the check at the door (allow)
+    // before any of them was counted
+    if (collabWork.spentBy(m.person.actorId) >= ROOM_LIMITS.workMsPerSecond) return { ok: false, reason: "too_old" };
+    const started = performance.now();
+    try {
+      return this.place(m, baseVersion, changes, batchKey);
+    } finally {
+      collabWork.charge(m.person.actorId, performance.now() - started);
+    }
+  }
+
+  private place(m: Member, baseVersion: number, changes: readonly ChangeSet[], batchKey: string | null): ReceiveResult {
+    const clientId = m.clientId;
+    const result = this.engine.receive(baseVersion, clientId, changes);
+    if (!result.ok) return result;
+    if (batchKey) {
+      this.batches.set(batchKey, { version: result.version });
+      if (this.batches.size > 200) this.batches.delete(this.batches.keys().next().value!);
+    }
+    if (result.accepted.length === 0) return result;
+    // The batch as one change (its parts follow one another): it is added to what is not stored yet once, and every caret is moved over it once.
+    const whole = result.accepted.slice(1).reduce((all, u) => all.compose(u.changes), result.accepted[0]!.changes);
+    this.record(m.person, whole, result.version);
+    // Every member's caret moves over what was typed (the sender's own too: it sends its next one after this).
+    for (const other of this.members.values()) if (other.cursor) other.cursor = mapCursor(other.cursor, whole);
+    this.broadcast({ kind: "updates", from: result.version - result.accepted.length, updates: result.accepted.map((u) => ({ client_id: u.clientID, changes: u.changes.toJSON() })) });
+    this.armTimers();
+    return result;
+  }
+
+  private record(author: Person, changes: ChangeSet, version: number): void {
+    const last = this.segments[this.segments.length - 1];
+    // A stretch grown past what one may be kept as is left as it is: the typing starts a new one, and the room stores now instead of at its timer.
+    const full = last !== undefined && sectionsOf(last.changes) > ROOM_LIMITS.segmentSections;
+    if (last && !last.sealed && !full && last.author.actorId === author.actorId) {
+      last.changes = last.changes.compose(changes);
+      last.upTo = version;
+    } else {
+      this.segments.push({ author, changes, upTo: version, sealed: false });
+    }
+    if (full) void this.flush().catch(() => {});
+  }
+
+  /** The sections of everything typed and not stored yet. */
+  private pendingSections(): number {
+    return this.segments.reduce((n, seg) => n + sectionsOf(seg.changes), 0);
+  }
+
+  /** The caret of `clientId` as the editor knew it at `version`; moved over what was accepted since. */
+  setCursor(clientId: string, version: number, anchor: number, head: number): boolean {
+    const m = this.members.get(clientId);
+    if (!m || this.closed || collabWork.spentBy(m.person.actorId) >= ROOM_LIMITS.workMsPerSecond) return false;
+    const started = performance.now();
+    try {
+      return this.placeCursor(m, version, anchor, head);
+    } finally {
+      collabWork.charge(m.person.actorId, performance.now() - started);
+    }
+  }
+
+  private placeCursor(m: Member, version: number, anchor: number, head: number): boolean {
+    const since = this.engine.since(version);
+    if (!since) return false;
+    // The positions are the client's word: they must lie in the text at `version` before they are moved over anything.
+    const length = since.length > 0 ? since[0]!.changes.length : this.engine.doc.length;
+    if (anchor > length || head > length) return false;
+    let cursor = { anchor, head };
+    for (const u of since) cursor = mapCursor(cursor, u.changes);
+    m.cursor = cursor;
+    this.broadcast({ kind: "cursors", cursors: this.cursors() }, m.clientId);
+    return true;
+  }
+
+  cursors(): CollabCursor[] {
+    return [...this.members.values()].filter((m) => m.cursor).map((m) => ({ client_id: m.clientId, version: this.engine.version, anchor: m.cursor!.anchor, head: m.cursor!.head }));
+  }
+
+  // ── a save from another path ─────────────────────────────────────────────
+
+  /**
+   * The note's body is now `markdown` because something other than this room saved it (`eventId` is that save's event).
+   * It becomes one more update in the room, moved over what people typed since the last store, and the stored text
+   * the next store starts from. A save the room already knows (its own, or one inside a store's merge) is ignored.
+   */
+  async external(markdown: string, eventId: string, changes?: { json: unknown; before: string }): Promise<void> {
+    if (this.closed) return;
+    // A store in flight reads the note itself; wait for it so its answer and this one are taken in commit order. Another
+    // store may start as this one ends: wait until none is running, and take the change in the same turn that sees none.
+    while (this.flushing) await this.flushing.catch(() => {});
+    if (this.closed) return;
+    if (this.savedEventId !== null && BigInt(eventId) <= BigInt(this.savedEventId)) return;
+    this.savedEventId = eventId;
+    this.takeStored(markdown, changes);
+  }
+
+  /**
+   * The note was read again: its body is `markdown`, and that read holds every save up to the event `eventId` (read before the row). For a change no
+   * save announced (a text taken from another node). Unlike `external`, a read at the event the room already knows is taken too: the read is of the
+   * note itself, so it is never older than what that event stored; only a read from before it is not.
+   */
+  async reread(markdown: string, eventId: string): Promise<void> {
+    if (this.closed) return;
+    while (this.flushing) await this.flushing.catch(() => {});
+    if (this.closed) return;
+    if (this.savedEventId !== null && BigInt(eventId) < BigInt(this.savedEventId)) return;
+    this.savedEventId = eventId;
+    this.takeStored(markdown);
+  }
+
+  /** `markdown` is the note as stored now; moves the room onto it (updates pending edits and the engine). */
+  private takeStored(markdown: string, hint?: { json: unknown; before: string }): void {
+    if (markdown === this.savedText) return;
+    // The note now holds text the room already has: someone who left the room saved what their editor showed, which is the room's
+    // text at the end of one of its pending segments. Those segments are stored; nothing is moved or duplicated.
+    let text = Text.of(this.savedText.split("\n"));
+    for (let i = 0; i < this.segments.length; i++) {
+      const seg = this.segments[i]!;
+      text = seg.changes.apply(text);
+      if (!seg.sealed && text.toString() === markdown) {
+        this.savedText = markdown;
+        this.savedVersion = seg.upTo;
+        this.segments.splice(0, i + 1);
+        this.broadcast({ kind: "saved", version: this.savedVersion });
+        return;
+      }
+      if (seg.sealed) break;
+    }
+    const before = this.savedText;
+    const given = hint && hint.before === before ? verifiedEditorChanges(hint.json, before, markdown) : null;
+    let outside = given ?? deriveChangeSet(before, markdown);
+    // `outside` starts from the stored text; each pending segment starts from the text the one before it left.
+    // Moving them over each other one at a time ends with `outside` ready to apply to the room's current text.
+    for (const seg of this.segments) {
+      const typed = seg.changes;
+      seg.changes = typed.map(outside, false);
+      outside = outside.map(typed, true);
+    }
+    this.savedText = markdown;
+    const update = this.engine.external(outside);
+    this.broadcast({ kind: "updates", from: this.engine.version - 1, updates: [{ client_id: update.clientID, changes: update.changes.toJSON() }] });
+    for (const m of this.members.values()) if (m.cursor) m.cursor = mapCursor(m.cursor, update.changes);
+    // Nothing pending and the text is the same as the room's: the room's text is stored.
+    if (this.segments.length === 0) this.savedVersion = this.engine.version;
+  }
+
+  // ── storing ──────────────────────────────────────────────────────────────
+
+  private armTimers(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => { void this.flush(); }, this.timing.idleFlushMs);
+    this.idleTimer.unref?.();
+    if (!this.maxTimer) {
+      this.maxTimer = setTimeout(() => { void this.flush(); }, this.timing.maxFlushMs);
+      this.maxTimer.unref?.();
+    }
+  }
+
+  private clearTimers(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    if (this.maxTimer) clearTimeout(this.maxTimer);
+    this.idleTimer = this.maxTimer = null;
+  }
+
+  private scheduleFlushNow(): void {
+    this.clearTimers();
+    void this.flush();
+  }
+
+  /** Stores what has been typed since the last store, one save per author. Resolves when the room has nothing left to store
+   *  (or closed because a save was refused). Several callers share one run. */
+  flush(): Promise<void> {
+    this.clearTimers();
+    if (this.flushing) return this.flushing;
+    const run = this.storeSegments().finally(() => { this.flushing = null; });
+    this.flushing = run;
+    return run;
+  }
+
+  private async storeSegments(): Promise<void> {
+    let stored = false;
+    while (this.segments.length > 0 && !this.closed) {
+      const seg = this.segments[0]!;
+      seg.sealed = true;
+      const base = this.savedText;
+      if (seg.changes.length !== base.length) { this.fail("save_refused"); return; }
+      const text = seg.changes.apply(Text.of(base.split("\n"))).toString();
+      let answer: { markdown: string; eventId: string | null };
+      try {
+        answer = text === base ? { markdown: base, eventId: null } : await this.store.write({ author: seg.author, base, text, changes: seg.changes });
+      } catch (error) {
+        // the editors are told the room could not store (they keep the text); what refused it is for whoever runs the server
+        this.onStoreFailed?.(error);
+        this.fail("save_refused");
+        return;
+      }
+      this.segments.shift();
+      this.savedText = text;
+      if (answer.eventId) this.savedEventId = answer.eventId;
+      this.savedVersion = seg.upTo;
+      stored = true;
+      // The note held something this room had not heard of yet and the save merged it in: that is an outside change.
+      if (answer.markdown !== text) {
+        try { await this.beforeMergedText(); }
+        catch {
+          // The save already committed. Stop distribution without treating that save as refused.
+          this.close("replaced");
+          return;
+        }
+        if (this.closed) return;
+        this.takeStored(answer.markdown);
+      }
+    }
+    if (stored && !this.closed) this.broadcast({ kind: "saved", version: this.savedVersion });
+    if (this.members.size === 0 && this.segments.length === 0 && !this.closed) this.onEmpty();
+  }
+
+  // ── ending ───────────────────────────────────────────────────────────────
+
+  /** A member's permission is gone: the room tells them and forgets them. */
+  remove(clientId: string, reason: CloseReason = "removed"): void {
+    const m = this.members.get(clientId);
+    if (!m) return;
+    this.members.delete(clientId);
+    try { m.push({ kind: "closed", reason }); } catch { /* the stream is gone already */ }
+    if (!this.closed) {
+      this.broadcast({ kind: "participants", participants: this.participants() });
+      if (this.members.size === 0) this.scheduleFlushNow();
+    }
+  }
+
+  private fail(reason: CloseReason): void {
+    this.finish(reason);
+  }
+
+  private finish(reason: CloseReason): void {
+    if (this.closed) return;
+    this.closed = reason;
+    openRooms.delete(this);
+    this.clearTimers();
+    for (const m of this.members.values()) { try { m.push({ kind: "closed", reason }); } catch { /* gone */ } }
+    this.members.clear();
+    this.onClosed(reason);
+  }
+
+  /** Closes the room for good (shutdown, or the note was deleted). Unstored typing is not lost: the editors still hold it. */
+  close(reason: CloseReason = "idle"): void { this.finish(reason); }
+
+  private assertOpen(): void {
+    if (this.closed) throw new RoomClosedError(this.closed);
+  }
+
+  private broadcast(frame: CollabFrame, except?: string): void {
+    // written once, here, for every member's stream (and so counted in the time of whoever caused it), not once for each of them later
+    if (frame.kind === "updates") wireOf(frame);
+    for (const [id, m] of this.members) {
+      if (id === except) continue;
+      try { m.push(frame); } catch { /* a stream that cannot take a frame is dropped by its own close */ }
+    }
+  }
+}
+
+/** Joining a room that already has as many people as it takes (409 room_full: the editor goes back to ordinary saving). */
+class RoomFullError extends StatusError {
+  constructor() { super(409, "room_full"); }
+}
+
+/** Asking a room that has ended (409 room_closed): the editor goes back to ordinary saving. */
+export class RoomClosedError extends StatusError {
+  constructor(readonly reason: CloseReason) { super(409, "room_closed"); }
+}
+
+/** Where a caret goes when `changes` are made around it: it stays on the same character. */
+function mapCursor(c: { anchor: number; head: number }, changes: ChangeSet): { anchor: number; head: number } {
+  return { anchor: changes.mapPos(c.anchor, -1), head: changes.mapPos(c.head, -1) };
+}
+
+export { EXTERNAL_CLIENT };

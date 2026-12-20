@@ -31,6 +31,8 @@ export type { ReloadGate } from "./draftActions";
 export { mergeDropsSent } from "./inkMergeLoss";
 export { saveInk, type InkSaveBase, type InkSaveDoc, type InkSaveOptions, type InkSaveResult } from "./inkWriter";
 export { saveNotePages } from "./notePagesWriter";
+// Live editing (experiment): the room's transport and the draft's hand-over (holdNoteForRoom), fetched when a room is joined, never at boot.
+export const loadCollabChannel = () => import("./collabChannel");
 export { savePageImages, takePageImages } from "./pageImagesWriter";
 export { savePageText, takePageText } from "./pageTextWriter";
 export { uploadMedia } from "./media";

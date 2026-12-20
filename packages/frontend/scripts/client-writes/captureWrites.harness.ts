@@ -106,6 +106,7 @@ type Expectation =
   | { position: { node: string; x: number; y: number } }
   | { board: string; cards: Array<{ nodeId: string; x: number; y: number }> }
   | { tagSchemaFields: { tag: string; names: string[] } }
+  | { tagFunction: { tag: string; functionId: string } }
   | { extendsTags: { tag: string; targets: string[] } }
   | { tagPath: string[] }
   | { spaceByName: string }
@@ -334,9 +335,15 @@ scenario("tag.schema patch (fields)", [{ tagSchemaFields: { tag: ID.tag, names: 
   return (makeTagSchemaWriter as any)(ctx).update(ID.tag, { fields: [{ name: "status", type: "text" }] });
 });
 
-scenario("tag.extends config", [{ extendsTags: { tag: ID.tag, targets: [ID.moduleTag] } }], async ({ ctx, load }) => {
+const tagConfigExpectation: Expectation[] = [{ extendsTags: { tag: ID.tag, targets: [ID.moduleTag] } }];
+scenario("tag configuration", tagConfigExpectation, async ({ ctx, load }) => {
   const { makeTagConfigWriter } = await load("data/tagConfigWriter");
-  return (makeTagConfigWriter as any)(ctx).saveExtends(ID.tag, [ID.moduleTag], true);
+  const writer = (makeTagConfigWriter as any)(ctx);
+  if (typeof writer.addFunction === "function") {
+    tagConfigExpectation[0] = { tagFunction: { tag: ID.tag, functionId: "skills" } };
+    return writer.addFunction(ID.tag, "skills", true);
+  }
+  return writer.saveExtends(ID.tag, [ID.moduleTag], true);
 }, { onlineOnly: true });
 
 scenario("tag.resolve-path (#a/b in quick capture)", [{ tagPath: ["area", "reading"] }], async ({ load }) => {

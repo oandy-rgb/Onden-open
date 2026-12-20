@@ -56,6 +56,8 @@ services:
       # Set ONDEN_PEER_TRANSPORT=0 (or off) in .env to switch it off without a code change; the meaning lives in
       # packages/backend/src/services/peerTransportSwitch.ts. What it opens up: docs/agents/deploy.md.
       ONDEN_PEER_TRANSPORT: ${ONDEN_PEER_TRANSPORT:-}
+      # Live Markdown co-editing experiment. Set ONDEN_REALTIME_COLLAB=1 in the VPS .env to enable it.
+      ONDEN_REALTIME_COLLAB: ${ONDEN_REALTIME_COLLAB:-}
       ONDEN_MAX_BACKUP_MB: ${ONDEN_MAX_BACKUP_MB:-16384}
       # The default time zone for "today" (an IANA zone such as Asia/Taipei) of
       # a workspace whose owner never chose one in Settings › Time; once chosen,

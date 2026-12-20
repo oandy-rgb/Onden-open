@@ -41,7 +41,7 @@ let isDirty = false;
 // can then save the RIGHT node even after selection moved on (node switch)
 // or the page is going away (pagehide) — the two windows where the debounce
 // timer alone silently dropped up to 1.5s of typing.
-type PendingSave = { node: ContentNode; title: string; draft: string };
+type PendingSave = { roomTitle?: boolean; node: ContentNode; title: string; draft: string };
 let pendingSave: PendingSave | null = null;
 // Per note: the server text its draft was derived from (GAP-186). A save sends
 // it as the three-way-merge base. It is NOT the store row's current markdown:
@@ -112,8 +112,10 @@ const remoteSkipped = new Set<string>();
  *  note's edit is left to its autosave. `retryRejected`: send an input the server already refused once more.
  *  A delete does not wait for answers: sendNoteEditsNow. */
 function settleNoteSaves(nodeId: string, opts: { retryRejected?: boolean } = {}): Promise<boolean> {
-  if (pendingSave?.node.id === nodeId) return flushPendingSave({ retryRejected: opts.retryRejected });
-  return activeSaves.get(nodeId) ?? Promise.resolve(true);
+  const ordinary = pendingSave?.node.id === nodeId ? flushPendingSave({ retryRejected: opts.retryRejected })
+    : activeSaves.get(nodeId) ?? Promise.resolve(true);
+  if (!rooms?.has(nodeId)) return ordinary;
+  return Promise.all([ordinary, rooms.settle(nodeId)]).then(([ok, unstored]) => ok && !unstored.length);
 }
 
 /** Before a delete of the note: its edits enter the write order now, synchronously, so the delete written next goes
@@ -139,7 +141,7 @@ function scheduleAutosaveIfDirty(): void {
   const node = editorNodeId ? getNode(editorNodeId) : undefined;
   if (!isDirty || !node) return;
   setAppState({ saveStatus: "unsaved" });
-  pendingSave = { node, title: s.overviewTitleDraft, draft: s.overviewDraft };
+  pendingSave = { roomTitle: rooms?.has(node.id), node, title: s.overviewTitleDraft, draft: s.overviewDraft };
   draftRevision++;
   autosave.run(() => { void flushPendingSave(); });
 }
@@ -154,6 +156,11 @@ function setOverviewDraft(draft: string): void {
  *  after a switch) never reaches the note now open. */
 export function typeIntoDraft(nodeId: string, change: { markdown?: string; title?: string }): void {
   if (nodeId !== editorNodeId) return;
+  // A live-editing room keeps the body: the text is the room's, shown and never sent as a save of its own (draftRoomHold.ts).
+  if (change.markdown !== undefined && rooms?.type(nodeId, change.markdown)) {
+    if (change.title === undefined) return;
+    change = { title: change.title };
+  }
   isDirty = true;
   setAppState({
     ...(change.markdown === undefined ? {} : { overviewDraft: change.markdown }),
@@ -209,7 +216,7 @@ export function resetDraftForNode(node: ContentNode | null): void {
   draftRevision++;
   setAppState({
     saveStatus: inFlight ? "saving" : draftStatusFor(node?.id),
-    overviewDraft: newest?.markdown ?? node?.markdown ?? "",
+    overviewDraft: (node && rooms?.get(node.id)?.text) ?? newest?.markdown ?? node?.markdown ?? "",
     overviewTitleDraft: typedTitle ?? node?.title ?? "",
   });
 }
@@ -229,7 +236,7 @@ type QueueReceipt = { rejections: number; earlier: Set<string>; refused?: true }
 let queuedDrafts = new Map<string, QueueReceipt>();
 const draftStatusFor = (id: string | undefined) => {
   const receipt = id ? queuedDrafts.get(id) : undefined;
-  return !receipt ? "saved" : receipt.refused ? "rejected" : "queued";
+  return !receipt ? (id && rooms?.get(id)?.status) || "saved" : receipt.refused ? "rejected" : "queued";
 };
 let stopWatchingDrain: (() => void) | null = null;
 
@@ -350,15 +357,15 @@ export function flushPendingSave(opts: { keepalive?: boolean; retryRejected?: bo
       // Typed and typed back: the draft is the text the server already has
       // (the base), so there is nothing to save, and a send would be a history
       // point whose text did not change. A forced save (⌘S) lands here too.
-      if (!sendsTitle && pending.draft === (base?.markdown ?? pending.node.markdown ?? "")) {
+      if (!sendsTitle && (pending.roomTitle || pending.draft === (base?.markdown ?? pending.node.markdown ?? ""))) {
         if (stillVisible() && draftRevision === revision) setAppState({ saveStatus: draftStatusFor(nodeId) });
         return true;
       }
       const baseMarkdown = base?.markdown ?? pending.node.markdown ?? "";
-      editorTaken = takeEditorChanges(nodeId, baseMarkdown.length, pending.draft.length);
+      if (!pending.roomTitle) editorTaken = takeEditorChanges(nodeId, baseMarkdown.length, pending.draft.length);
       const result = await noteWriter.patch(nodeId, {
-        ...(sendsTitle ? { title: pending.title } : {}), markdown: pending.draft,
-      }, { baseMarkdown, keepalive, bodyChange: editorTaken?.body, basedOnVersion: base?.markdown === baseMarkdown ? base.version : undefined });
+        ...(sendsTitle ? { title: pending.title } : {}), ...(pending.roomTitle ? {} : { markdown: pending.draft }),
+      }, pending.roomTitle ? { keepalive } : { baseMarkdown, keepalive, bodyChange: editorTaken?.body, basedOnVersion: base?.markdown === baseMarkdown ? base.version : undefined });
       saved = result.node;
       queued = result.status === "queued";
       deduped = result.deduped === true;
@@ -380,9 +387,14 @@ export function flushPendingSave(opts: { keepalive?: boolean; retryRejected?: bo
     if (queued) rememberQueuedDraft(nodeId, { rejections: getReplayRejectionRevision(), earlier: new Set(refusedWritesTo(nodeId)) });
     else receipts.delete(nodeId);
     if (stillVisible() && statusIsMine) {
-      setAppState({ saveStatus: queued ? "queued" : "saved" });
+      setAppState({ saveStatus: queued ? "queued" : draftStatusFor(nodeId) });
     }
     failedTexts.delete(nodeId);
+    if (pending.roomTitle) {
+      const current = bases.get(nodeId);
+      if (current) bases.set(nodeId, { ...current, title: pending.title });
+      return true;
+    }
     // A refused copy of this text goes only once the server says it holds it: its answer, not what was sent (a merge
     // may have kept less) and not a queue that has yet to send it (docs/architecture/note-writes.md "沒有被收下的文字不算數").
     if (!queued && !deduped && typeof saved.markdown === "string") void settleRefusedNoteText(nodeId, { markdown: saved.markdown, title: saved.title ?? pending.title });
@@ -440,7 +452,7 @@ export function flushPendingSave(opts: { keepalive?: boolean; retryRejected?: bo
   // (a reseed bumps the revision without typing).
   // A page-exit (keepalive) save too: the page may stay (background, bfcache) and still shows the old row.
   void saving.then((ok) => {
-    if (ok && stillVisible() && !isDirty && (draftRevision === revision || remoteSkipped.has(nodeId))) applyRemoteNode(getNode(nodeId) ?? null);
+    if (ok && !pending.roomTitle && stillVisible() && !isDirty && (draftRevision === revision || remoteSkipped.has(nodeId))) applyRemoteNode(getNode(nodeId) ?? null);
   }).catch(() => {});
   return tracked;
 }
@@ -479,13 +491,15 @@ export type NoteSession = {
 
 export function beginNoteSession(nodeId: string): NoteSession {
   const revision = draftRevision;
+  const roomText = rooms?.get(nodeId)?.text;
   const shown = () => editorNodeId === nodeId;
-  const untouched = () => shown() && draftRevision === revision && !isDirty;
+  const untouched = () => shown() && draftRevision === revision && !isDirty && rooms?.get(nodeId)?.text === roomText;
   return {
     nodeId, shown, untouched,
     edit: (change) => editNoteText(nodeId, change),
     adopt(markdown, title) {
-      if (untouched()) applyRestoredDraft(markdown, title ?? getAppState().overviewTitleDraft);
+      // An active editor receives a rewrite through its ordered room stream, including any intervening typing.
+      if (!rooms?.has(nodeId) && untouched()) applyRestoredDraft(markdown, title ?? getAppState().overviewTitleDraft);
     },
   };
 }
@@ -505,7 +519,11 @@ export function editNoteText(nodeId: string, edit: (body: string) => string): Pr
   if (editorNodeId === nodeId) {
     const state = getAppState();
     const next = edit(state.overviewDraft);
-    if (next !== state.overviewDraft) typeIntoDraft(nodeId, { markdown: next });
+    if (next !== state.overviewDraft) {
+      const editInRoom = rooms?.get(nodeId)?.edit;
+      if (editInRoom) return Promise.resolve(editInRoom(next) ? "applied" : "refused");
+      typeIntoDraft(nodeId, { markdown: next });
+    }
     return Promise.resolve("applied");
   }
   const previous = activeSaves.get(nodeId);
@@ -613,7 +631,7 @@ export function saveNoteBody(nodeId: string, markdown: string, base: string, opt
  * writer already reported a refused save; newer input cancels this attempt. */
 export async function prepareEditorForExit(): Promise<boolean> {
   const revision = draftRevision;
-  const saves = [...activeSaves.values(), flushPendingSave({ retryRejected: true })];
+  const saves = [...activeSaves.values(), flushPendingSave({ retryRejected: true }), rooms?.settle().then((unstored) => !unstored.length) ?? true];
   if (!(await Promise.all(saves)).every(Boolean)) return false;
   try { await flushLocalDbSync(); }
   catch (cause) { throw new WriteStorageError(cause); }
@@ -651,6 +669,11 @@ export async function prepareEditorForReload(): Promise<ReloadGate> {
   const results = await Promise.all(started.map(([nodeId, saving]) =>
     saving.then((ok) => ({ nodeId, ok }), () => ({ nodeId, ok: false }))));
   if (draftNodeId && !await draftSaved) results.push({ nodeId: draftNodeId, ok: false });
+  // A note in a live-editing room: its text is stored by the room, so wait for the room to say it has.
+  for (const unstored of await rooms?.settle() ?? []) {
+    failedTexts.set(unstored.nodeId, { markdown: unstored.text });
+    results.push({ nodeId: unstored.nodeId, ok: false });
+  }
   // Typed (or switched notes) meanwhile: what is unsent now is not a verdict.
   if (draftRevision !== revision) {
     console.warn("[reload] blocked: the open note changed while preparing");
@@ -706,7 +729,7 @@ export async function saveDraft(nodeId: string): Promise<void> {
   const s = getAppState();
   const node = selectOverviewSelectedNode(s);
   if (!node || node.id !== nodeId || editorNodeId !== nodeId) return;
-  pendingSave = { node, title: s.overviewTitleDraft, draft: s.overviewDraft };
+  pendingSave = { roomTitle: rooms?.has(node.id), node, title: s.overviewTitleDraft, draft: s.overviewDraft };
   isDirty = true;
   draftRevision++;
   await flushPendingSave({ retryRejected: true });
@@ -739,6 +762,31 @@ export function setEditorComposing(nodeId: string, composing: boolean, owner: sy
   if (remoteSkipped.has(nodeId) && !isDirty && !activeSaves.has(nodeId)) applyRemoteNode(getNode(nodeId) ?? null);
 }
 
+// ── a live-editing room keeps the body (modules/collab, experiment) ────────────
+// While a note is in a room, its text is the room's: every keystroke and every other person's change goes through the room,
+// which stores the text as ordinary body saves. Meanwhile the draft only SHOWS that text: no autosave of the body, no adopting a
+// row the sync brings (it would put an older stored text over the editor's newer one). The title still saves as always.
+// Leaving the room hands the body back to the ordinary path, or, when the room has stored it, simply lets go. All of that is in
+// draftRoomHold.ts, loaded with live editing and never at boot; it installs `rooms` here, and this file only asks it.
+type RoomHolds = {
+  /** Whether a room keeps this note's body; if so, `markdown` (a keystroke) is taken as the room's text and true is returned. */
+  type(nodeId: string, markdown: string): boolean;
+  has(nodeId: string): boolean;
+  get(nodeId: string): { edit?: (text: string) => boolean; text: string; status: "saved" | "saving" | "unsaved" } | undefined;
+  /** Waits for every room to store its editor's text; the texts it could not. */
+  settle(nodeId?: string): Promise<{ nodeId: string; text: string }[]>;
+};
+let rooms: RoomHolds | null = null;
+
+/** What draftRoomHold.ts reads and moves of this draft. Nothing else uses it. */
+export const roomSeam = {
+  bases,
+  refresh(nodeId: string) {
+    if (editorNodeId === nodeId && !isDirty && !editorSaves.has(nodeId)) setAppState({ saveStatus: draftStatusFor(nodeId) });
+  },
+  install(holds: RoomHolds): void { rooms = holds; },
+};
+
 /** The open note's row changed in the store (sync delta, SSE, another tab, an
  *  agent). With no unsaved input, show the newer server text instead of
  *  keeping a stale copy (GAP-186). With unsaved input, keep the draft: its save
@@ -753,6 +801,7 @@ export function setEditorComposing(nodeId: string, composing: boolean, owner: sy
  *  (blockChildWriter, noteHistoryWriter) put the server's row in the store without the door: a known limit, listed in
  *  docs/agents/decisions-core-sync.md. */
 export function applyRemoteNode(node: ContentNode | null): void {
+  if (node && rooms?.has(node.id)) return; // the room's text is newer than any row the store holds
   const base = node ? bases.get(node.id) : undefined;
   if (!node || node.id !== editorNodeId || !base) return;
   const markdown = node.markdown ?? "";

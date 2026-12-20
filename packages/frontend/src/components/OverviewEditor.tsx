@@ -40,7 +40,7 @@ import { readPdfInk, type InkMultiPageDoc } from "../lib/pdf";
 import { makeNoteFromFile, embedMarkdown, goesIntoNote, newNoteResult } from "../lib/fileIntake";
 import { useAiEnabled, useModuleFilter, useModuleStatus } from "../hooks/useModuleFilter";
 import { blockFunctions } from "../lib/tagFunctions";
-import { slashInsertsOf } from "../modules";
+import { BUILT_IN_MODULES, slashInsertsOf, type BuiltInModule, type NoteEditorCompanionProps } from "../modules";
 import { activeWords } from "../lib/lineWords";
 import { Columns2, Eye, Minimize2, PenLine, type LucideIcon } from "lucide-react";
 import EmptyState from "./EmptyState";
@@ -767,6 +767,7 @@ export default function OverviewEditor({
               </div>
             ) : view === "edit" ? (
               <>
+              {BUILT_IN_MODULES.map((m) => m.noteEditorCompanion && <EditorCompanion key={m.id} companion={m.noteEditorCompanion} noteId={node?.id} editorRef={editorRef} />)}
               <MarkdownEditor
                 readOnly={!canEdit}
                 onOpenNoteHistory={onOpenVersion}
@@ -842,4 +843,11 @@ export default function OverviewEditor({
 
     </section>
   );
+}
+
+/** A module's part beside the note editor (modules/types noteEditorCompanion). It is asked first whether it is wanted (`useActive`,
+ *  from state the app already holds); only a wanted one is rendered, so only then is its code downloaded. */
+function EditorCompanion({ companion, noteId, editorRef }: { companion: NonNullable<BuiltInModule["noteEditorCompanion"]> } & NoteEditorCompanionProps) {
+  if (!companion.useActive()) return null;
+  return <Suspense fallback={null}><companion.Component noteId={noteId} editorRef={editorRef} /></Suspense>;
 }

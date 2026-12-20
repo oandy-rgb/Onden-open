@@ -1,0 +1,69 @@
+// The live-editing channel's transport (experiment; modules/collab uses it, only with the server's ONDEN_REALTIME_COLLAB on).
+// Not a write: what goes up here changes a room in the server's memory, and the note itself is stored by the room through the
+// ordinary save. So nothing here queues offline or counts as "saved": a failed call is the room's to deal with (modules/collab
+// session), and the editor goes back to ordinary saving when it cannot.
+
+import type { CollabFrame, CollabJoin, CollabSubmit, CollabSubmitResult } from "@onden/contract";
+import { api, apiFetch, getApiBase, ApiError } from "../api";
+import { randomUUID } from "../uuid";
+
+// The draft's side of a room comes in the same download (one loader at boot, lib/data index loadCollabChannel).
+export { holdNoteForRoom, type RoomHold } from "./draftRoomHold";
+
+type CollabStreamHandlers = {
+  frame: (frame: CollabFrame) => void;
+  /** The stream broke (the browser retries by itself and the room replays what was missed). */
+  down: () => void;
+  up: () => void;
+};
+
+const path = (noteId: string, tail: string) => `/api/collab/notes/${encodeURIComponent(noteId)}${tail}`;
+const post = <T>(noteId: string, tail: string, body: unknown, init: RequestInit = {}) =>
+  api<T>(path(noteId, tail), { ...init, method: "POST", body: JSON.stringify(body) });
+
+export const collabChannel = {
+  join: (noteId: string) => post<CollabJoin>(noteId, "/join", {}),
+
+  /** Typing made against room version `version`. `key` names the batch: sending it again (the answer was lost) changes nothing. */
+  send: (noteId: string, clientId: string, version: number, changes: unknown[], key: string, init: { keepalive?: boolean } = {}) =>
+    post<CollabSubmitResult>(noteId, "/updates", { client_id: clientId, version, updates: changes.map((c) => ({ changes: c })) } satisfies CollabSubmit,
+      { headers: { "Idempotency-Key": key }, keepalive: init.keepalive }),
+
+  cursor: (noteId: string, clientId: string, version: number, anchor: number, head: number) =>
+    post<{ placed: boolean }>(noteId, "/cursor", { client_id: clientId, version, anchor, head }),
+
+  /** Best effort, also when the page is going away. */
+  leave(noteId: string, clientId: string): void {
+    void apiFetch(path(noteId, "/leave"), {
+      method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: clientId }),
+    }).catch(() => {});
+  },
+
+  /** The editor's stream. `since` is the room version the editor already has; after a break the browser sends the newest
+   *  version it saw (Last-Event-ID) and the room replays the rest. Returns the function that closes it. */
+  openStream(noteId: string, clientId: string, since: number, handlers: CollabStreamHandlers): () => void {
+    if (typeof EventSource === "undefined") { handlers.down(); return () => {}; }
+    const es = new EventSource(`${getApiBase()}${path(noteId, `/stream?client_id=${encodeURIComponent(clientId)}&since=${since}`)}`, { withCredentials: true });
+    es.onopen = () => handlers.up();
+    es.onerror = () => handlers.down();
+    es.onmessage = (event) => {
+      try { handlers.frame(JSON.parse(event.data) as CollabFrame); } catch { /* a frame that is not ours */ }
+    };
+    return () => es.close();
+  },
+
+  /** A key for one batch of typing. */
+  newBatchKey: (): string => randomUUID(),
+};
+
+/** The server's answer in the room's terms. `behind`: the room cannot place the typing or has gone (go back to ordinary saving);
+ *  `refused`: this person may no longer edit; `offline`: the request did not get through. */
+export function collabFailure(error: unknown): "behind" | "refused" | "gone" | "offline" {
+  if (error instanceof ApiError) {
+    // 413: a batch larger than the channel reads (a very large paste): the editor saves it the ordinary way, as when the room cannot place it
+    if (error.status === 409 || error.status === 422 || error.status === 413) return "behind";
+    if (error.status === 403) return "refused";
+    if (error.status === 404 || error.status === 401) return "gone";
+  }
+  return "offline";
+}

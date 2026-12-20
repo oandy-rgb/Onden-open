@@ -56,6 +56,8 @@ vi.mock("../auth.js", () => ({
 // this process's backend is a centre AND a desktop device (the join screen's routes are mounted only on a desktop's backend, decided when routes/peer.ts
 // is loaded), so one route matrix covers both; that a server has no join-screen routes is asserted in writePermissionMatrix.integration.test.ts
 process.env.ONDEN_DESKTOP_DATA_DIR = "/a/desktop/that/is/not/there";
+// Live editing (modules/collab) is mounted only when the server starts with it on: on here, so its routes are swept like every other.
+process.env.ONDEN_REALTIME_COLLAB = "1";
 const { app } = await import("../app.js");
 
 type World = Awaited<ReturnType<typeof standardWorld>>;

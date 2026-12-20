@@ -72,7 +72,7 @@ Onden 要轉的只有一個地方：**主機上 nginx 發佈的 `APP_PORT`**（�
 
 代理必須做到：
 - 把 **整個網站**（所有路徑）轉給它，並保留原本的 `Host`（nginx 與登入來源檢查要用）。
-- 支援 **WebSocket／長連線**，且 **關閉 `/api/events/stream` 的緩衝**（同步用 SSE；緩衝會讓它看起來斷線）。大多數代理預設就行；自己的 nginx 要 `proxy_buffering off`。
+- 支援 **WebSocket／長連線**，且 **關閉 `/api/events/stream` 的緩衝**（同步用 SSE；緩衝會讓它看起來斷線）。大多數代理預設就行；自己的 nginx 要 `proxy_buffering off`。打開即時共編實驗（`ONDEN_REALTIME_COLLAB=1`）時，`/api/collab/notes/<id>/stream` 也是同一種長連線，一樣不能緩衝（附的 `docker/nginx/nginx.conf` 已經有這一段）。
 - 請求 body 上限不要比 Onden 小：上傳影片最大約 500 MB、備份還原約 1 GB。讀取逾時至少 60 秒（SSE 約每 25 秒有心跳）。
 - 送 `X-Forwarded-Proto: https`、`X-Forwarded-For`（用戶端位址）。
 - `.env` 的 `APP_URL` 填對外的 `https://你的網域`。

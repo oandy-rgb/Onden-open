@@ -1,0 +1,67 @@
+/* Live editing (experiment): other people's carets and selections, and the strip that says who is here. Colours are the
+   app's own tokens; six slots, one per person in the room. */
+.cm-collab-slot-0 { --collab: var(--ac-accent); }
+.cm-collab-slot-1 { --collab: var(--ac-info); }
+.cm-collab-slot-2 { --collab: var(--ac-success); }
+.cm-collab-slot-3 { --collab: var(--ac-warning); }
+.cm-collab-slot-4 { --collab: var(--ac-danger); }
+.cm-collab-slot-5 { --collab: var(--ac-link); }
+
+.cm-collab-caret {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 1.15em;
+  margin-inline: calc(var(--ac-border-medium) / -2);
+  border-left: var(--ac-border-medium) solid var(--collab, var(--ac-accent));
+  vertical-align: text-bottom;
+  pointer-events: none;
+}
+.cm-collab-label {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  max-width: calc(var(--ac-width-sm) / 2);
+  padding: 0 var(--ac-space-2);
+  border-radius: var(--ac-radius-sm) var(--ac-radius-sm) var(--ac-radius-sm) 0;
+  background: var(--collab, var(--ac-accent));
+  color: var(--ac-accent-ink);
+  font-size: var(--ac-fs-xs);
+  line-height: var(--ac-lh-ui);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  /* The name shows for a moment after the caret moves, then leaves the text alone. */
+  animation: collab-label-fade calc(var(--onden-motion-base) * 2.5) var(--onden-motion-ease) calc(var(--onden-motion-base) * 15) forwards;
+}
+/* The label is empty; its name comes from data-name. */
+.cm-collab-label::before { content: attr(data-name); }
+/* Hidden while it would cover the words the reader is typing (cursors.ts labelCovers). */
+.cm-collab-label-hidden { visibility: hidden; }
+@keyframes collab-label-fade { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .cm-collab-label { animation-duration: var(--onden-motion-instant); }
+}
+.cm-collab-selection {
+  background: color-mix(in srgb, var(--collab, var(--ac-accent)) 22%, transparent);
+}
+
+.collab-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--ac-space-4);
+  min-height: 28px;
+  padding: var(--ac-space-1) var(--ac-space-5);
+  color: var(--ac-muted);
+  font-size: var(--ac-fs-caption);
+  overflow: hidden;
+}
+.collab-strip__dots { display: inline-flex; gap: var(--ac-space-1); flex: none; }
+.collab-strip__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--ac-radius-full);
+  background: var(--collab, var(--ac-accent));
+}
+.collab-strip__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

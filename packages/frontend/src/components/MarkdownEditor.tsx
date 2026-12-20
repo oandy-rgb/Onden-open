@@ -3,6 +3,7 @@ import { SESSION_KEYS, readSession, removeSession, writeSession } from "../lib/s
 import { addToast } from "../lib/appStore";
 import { useAutoReset } from "../hooks/useTransientFlag";
 import { EditorView, keymap, type ViewUpdate } from "@codemirror/view";
+import { changedSpan } from "../lib/changedSpan";
 import { EditorState, Annotation, Compartment, Transaction } from "@codemirror/state";
 
 // Marks a dispatch as a programmatic value-prop sync (not a user edit), so the
@@ -246,6 +247,10 @@ export type MarkdownEditorHandle = {
   lineTops: (lines: readonly number[]) => number[];
   /** Focus the editor with the caret at a character offset (clamped to the text). */
   focusAt: (offset: number) => void;
+  /** Live editing (modules/collab, experiment): the editor view (null before it exists), for the session to read the text it
+   *  joins with and to install what follows the room. `inRoom` says whether a room holds the text now: while one does, the `value`
+   *  prop is not pushed into the editor (it could land between two remote updates and undo one). */
+  roomView: (inRoom?: boolean) => EditorView | null;
 };
 
 // Checkbox → task works on the items the renderer draws as boxes
@@ -373,6 +378,7 @@ function MarkdownEditor({
   const onComposingChangeRef = useRef(onComposingChange);
   onComposingChangeRef.current = onComposingChange;
   // An outside text that arrived during an IME composition, waiting for its end; `compositionEnds` re-runs the sync.
+  const collabOnRef = useRef(false);
   const outsideWaiting = useRef(false);
   const [compositionEnds, setCompositionEnds] = useState(0);
   const nodesRef          = useRef(nodes);
@@ -529,6 +535,10 @@ function MarkdownEditor({
       const anchor = Math.min(Math.max(offset, 0), v.state.doc.length);
       v.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: "center" }) });
       v.focus();
+    },
+    roomView: (inRoom) => {
+      if (inRoom !== undefined) collabOnRef.current = inRoom;
+      return viewRef.current;
     },
   }), [insertMediaAtCaret, insertTextAtCaret]);
 
@@ -978,6 +988,9 @@ function MarkdownEditor({
               if (composingEnded(update) && outsideWaiting.current) setCompositionEnds((n) => n + 1);
               // Skip onChange for programmatic value syncs — they aren't user edits.
               const external = update.transactions.some(tr => tr.annotation(ExternalSync));
+              // Another person's change in a live-editing room: the host's draft follows it, but it is not this person typing,
+              // so no menu opens and no toolbar closes for it.
+              const remote = update.transactions.some(tr => tr.annotation(Transaction.remote));
               if (update.docChanged && nodeKeyRef.current) recordEditorUpdate(nodeKeyRef.current, update.changes, { external, carried: carriedInUpdate(update) });
               if (update.docChanged) {
                 for (const spot of pendingLinkSpots.current) {
@@ -989,12 +1002,14 @@ function MarkdownEditor({
                 // The person typed: the caret is theirs. An empty note (a new one) had nothing to restore a caret into,
                 // so the restore was still waiting for "the body" — and took the first key for it: it put the caret
                 // back with a second transaction, which closed the list that key had just opened (`/` in a new note).
-                if (nodeKeyRef.current) restoredForRef.current = nodeKeyRef.current;
                 onChangeRef.current(docString(update.state.doc));
-                detectTrigger(update.view);
-                setToolbar(null);
-                trackHashtagHint(update);
-              } else if (update.selectionSet && !update.docChanged && !external) {
+                if (!remote) {
+                  if (nodeKeyRef.current) restoredForRef.current = nodeKeyRef.current;
+                  detectTrigger(update.view);
+                  setToolbar(null);
+                  trackHashtagHint(update);
+                }
+              } else if (update.selectionSet && !update.docChanged && !external && !remote) {
                 // The caret moved without typing (End, Home, arrows, a tap): it left the text the list was
                 // completing, and Enter would replace everything up to wherever the caret now is.
                 setPopup(null);
@@ -1126,6 +1141,9 @@ function MarkdownEditor({
     const view = viewRef.current;
     if (!view) return;
     const switched = shownKeyRef.current !== nodeKey;
+    // In a live-editing room the editor's text is the room's and reaches the host through onChange: pushing the host's text
+    // back could land between two remote updates and undo one of them.
+    if (collabOnRef.current && !switched) return;
     shownKeyRef.current = nodeKey;
     const valueMoved = valueSeenRef.current !== value;
     valueSeenRef.current = value;
@@ -1163,13 +1181,8 @@ function MarkdownEditor({
     // The same note changed elsewhere: replace only the span that differs, so
     // the caret and the undo history map through it instead of collapsing to
     // a whole-document replace (which made undo/redo jump to stale text).
-    let start = 0;
-    const limit = Math.min(cur.length, value.length);
-    while (start < limit && cur.charCodeAt(start) === value.charCodeAt(start)) start++;
-    let end = 0;
-    while (end < limit - start && cur.charCodeAt(cur.length - 1 - end) === value.charCodeAt(value.length - 1 - end)) end++;
     view.dispatch({
-      changes: { from: start, to: cur.length - end, insert: value.slice(start, value.length - end) },
+      changes: changedSpan(cur, value),
       annotations: [ExternalSync.of(true), Transaction.addToHistory.of(false)],
     });
   }, [value, nodeKey, compositionEnds]);

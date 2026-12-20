@@ -2,12 +2,19 @@
 // migration 255): a body the heads merged cleanly ('merged') is no conflict, so it is not listed; a body that is one ('conflict', 'needs-decision') is listed, and
 // keeping it writes the text the note SHOWS, not the winning head (stampedMerge/README 「和另外兩張 PR 怎麼接」). Also pinned: what a person's delete of a task
 // line does today on a merged note (refused while the anchors unit holds two heads; the note and the task are left as they were).
-// Two nodes (helpers/distSim/realNode.ts: PGlite, or new databases on a `_test` server).
+// Two or three nodes (helpers/distSim/realNode.ts: PGlite, or new databases on a `_test` server).
 // SAFETY: databases made from the migrated template; nothing shared is touched.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { q } from "../db.js";
+import { db } from "../dbKysely.js";
+import { bodyBaseHashOf, readUnit } from "../spine/stampedMerge/index.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { exchange, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import * as commits from "../services/nodeCommits.js";
+import { refreshShownBodies } from "../services/shownBody.js";
+import { readChangeBundle } from "../services/stampedBundle.js";
+import { bundleOf } from "../spine/stampedBundle.js";
+import { receiveChangeBundle } from "../spine/stampedImport.js";
+import { exchange, peerStateOf, resendAll, settleOver, take, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { sha256Hex } from "../utils.js";
@@ -42,7 +49,96 @@ async function twoPeersWithNote(): Promise<{ a: Peer; b: Peer; id: string }> {
   return { a, b, id };
 }
 
+async function separateEdits(sawMerge: boolean, second: string) {
+  const peers = await threePeers(open);
+  const [a, b, c] = peers;
+  const made = await on(a, () => a.call("POST", "/api/nodes", { title: "Plan", markdown: BASE, space_id: a.space }));
+  const id: string = made.id ?? made.node.id;
+  const edit = (p: Peer, base: string, markdown: string) =>
+    on(p, () => p.call("PATCH", `/api/nodes/${id}`, { base_markdown: base, markdown }));
+  const versions = (p: Peer) => on(p, () => readUnit(p.ws, { table: "content_nodes", row: id, field: "body" }));
+  await exchange(a, b);
+  await exchange(a, c);
+  await edit(a, BASE, BASE.replace("First paragraph.", "First draft."));
+  await edit(b, BASE, BASE.replace("Third paragraph.", "Third draft."));
+  await exchange(a, b);
+  await exchange(b, a);
+  const base = "# Plan\n\nFirst draft.\n\nSecond paragraph.\n\nThird draft.\n";
+  expect(await loaded(a, id)).toBe(base);
+  expect(await loaded(b, id)).toBe(base);
+  if (sawMerge) await exchange(a, c);
+  const held = await on(c, () => db.selectFrom("blobs").select("hash").where("hash", "=", sha256Hex(base)).executeTakeFirst());
+  expect(Boolean(held)).toBe(sawMerge);
+  await edit(b, base, base.replace("Second paragraph.", second));
+  await edit(a, base, base.replace("First draft.", "First by A."));
+  const left = await versions(a), right = await versions(b);
+  expect(left).toHaveLength(1);
+  expect(right).toHaveLength(1);
+  const heads = [...left!, ...right!];
+  expect(bodyBaseHashOf(heads)).toBe(sha256Hex(base));
+  return { peers, id, base, heads, versions };
+}
+
 describe.skipIf(!isTestDatabase())("notes with two versions over a shown body: merged is no conflict, keeping writes what the note shows", () => {
+  // A and B each send one head to C, before either writer knows about the other's edit.
+  // Their common base is a previous merge, so no saved version can supply it to C.
+  it.each([false, true])("separately delivered body heads agree on the text and conflict list (C saw the earlier merge: %s)", async (sawMerge) => {
+    const { peers, id, heads, versions } = await separateEdits(sawMerge, "Second by B.");
+    const [a, b, c] = peers;
+    await settleOver(peers, [[a, c], [b, c], [c, a], [c, b]]);
+    const check = async (p: Peer) => {
+      const actual = await versions(p);
+      expect(actual, p.name).toHaveLength(2);
+      expect(actual, p.name).toEqual(expect.arrayContaining(heads));
+      expect.soft(await loaded(p, id), p.name).toBe("# Plan\n\nFirst by A.\n\nSecond by B.\n\nThird draft.\n");
+      expect.soft(await projectionKind(p, id), p.name).toBe("merged");
+      expect.soft((await listed(p)).map(n => n.note_id), p.name).not.toContain(id);
+    };
+    for (const p of peers) await check(p);
+    expect((await resendAll(a, c)).stored).toBe(0);
+    await check(c);
+  }, 600_000);
+
+  // Simulate an older sender that left out the merged base. The receiver already holds both heads.
+  // Even a full replay reports no row changes, so only the arrival of the base can repair the view.
+  it.each(["whole", "segmented"])("a late base repairs the text, conflicts and link index without another write (%s)", async (how) => {
+    const { peers: [a, b, c], id, base } = await separateEdits(false, "See [[Budget]].");
+    await exchange(b, a);
+    const want = "# Plan\n\nFirst by A.\n\nSee [[Budget]].\n\nThird draft.\n";
+    expect(await loaded(a, id)).toBe(want);
+    const pages = await on(a, () => readChangeBundle(a.owner, a.ws, {}, { pageBytes: 2_000 }));
+    const full = bundleOf(pages);
+    const history = full.history.filter(item => !(item.kind === "blob" && item.base && item.hash === sha256Hex(base)));
+    expect(full.history.length - history.length).toBe(1);
+    await take(c, { ...full, history });
+    const links = (p: Peer) => on(p, () => db.selectFrom("note_link_index").select("link_lc").where("note_id", "=", id).executeTakeFirst());
+    const writes = async () => {
+      const { stamps, heads } = await peerStateOf(c);
+      return {
+        stamps, heads,
+        clock: await on(c, () => db.selectFrom("sync_clock").select("next_seq").where("workspace_id", "=", c.ws).executeTakeFirst()),
+        events: await on(c, () => db.selectFrom("domain_events").select(db.fn.max("id").as("last")).where("workspace_id", "=", c.ws).executeTakeFirst()),
+      };
+    };
+    expect(await listed(c)).toMatchObject([{ note_id: id, parts: ["text"] }]);
+    expect(await projectionKind(c, id)).toBe("needs-decision");
+    expect(await links(c)).not.toEqual(await links(a));
+    const before = await writes();
+    const notify = vi.spyOn(commits, "nodeContentCommitted");
+    onTestFinished(() => { notify.mockRestore(); });
+    for (let n = 0; n < 2; n++) {
+      const report = how === "whole" ? await take(c, full)
+        : await on(c, () => receiveChangeBundle(c.ws, pages, { limits: { rows: 4, bytes: 4 * 1024 * 1024 } }));
+      expect(report.stored).toBe(0);
+      expect(report.events).toEqual([]);
+      expect(await writes()).toEqual(before);
+      expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ nodeId: id, markdown: want }), { received: true });
+      expect.soft(await loaded(c, id)).toBe(want);
+      expect.soft(await listed(c)).toEqual([]);
+      expect.soft(await links(c)).toEqual(await links(a));
+    }
+  }, 600_000);
+
   it("a body the heads merged cleanly is not listed; keeping it chooses nothing and the note shows the same text", async () => {
     const { a, b, id } = await twoPeersWithNote();
     // B writes first (older: its head loses) and adds a task line under the second paragraph; A, later, changes the first (its head wins)
@@ -92,6 +188,8 @@ describe.skipIf(!isTestDatabase())("notes with two versions over a shown body: m
     await save(a, id, BASE.replace("First paragraph.", "First, by A."), BASE, "a base no node holds");
     await exchange(b, a);
     await exchange(a, b);
+    expect(await projectionKind(a, id)).toBe("needs-decision");
+    expect((await on(a, () => refreshShownBodies(a.ws, [id], "resolve-only"))).size).toBe(0);
     expect(await projectionKind(a, id)).toBe("needs-decision");
     expect((await listed(a)).map((n) => n.note_id)).toContain(id);
     const before = await loaded(a, id);

@@ -43,8 +43,8 @@
 
 .pdf-node-content {
   flex: 1 1 auto;
-  /* The host gives the view its height (OverviewEditor.css: at least 600px) and the pages scroll inside it. A floor of its own here
-     (it was 560px) plus the toolbar's row came to more than the host's 600px on a short screen, and the host cut the toolbar's
+  /* The host gives the view its height (OverviewEditor.css: what the note column has left) and the pages scroll inside it. A floor of its own here
+     (it was 560px) plus the toolbar's row came to more than the host's height on a short screen, and the host cut the toolbar's
      lower edge off (owner's phone, 2026-11-17). The page book keeps its own floor (PageBook.css). */
   min-height: 0;
   position: relative;

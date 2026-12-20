@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
+import { localDayId } from "../localDay.js";
 import { editFocus, endFocus, focusOfDay, startFocus } from "../modules/tasks/focus.js";
 import { removeActor } from "../services/actors.js";
 import type { ChangeBundle } from "../spine/snapshotSql.js";
@@ -156,8 +157,10 @@ describe.skipIf(!isTestDb)("the tables a snapshot carried with genesis stamps on
     const start = (p: Peer, id: string, minutesAgo: number) => onNode(p.node, () => startFocus(p.owner, { id, started_at: new Date(Date.now() - minutesAgo * 60_000).toISOString() }));
     const first = await start(a, r1, 40), second = await start(b, r2, 15);
     await settle(a, b, "two running records");
+    // The first record can belong to yesterday. Running is independent of the day requested.
+    const firstDay = localDayId(new Date(first.started_at));
     for (const p of [a, b]) {
-      const day = await onNode(p.node, () => focusOfDay(p.owner, {}));
+      const day = await onNode(p.node, () => focusOfDay(p.owner, { day: firstDay }));
       expect(day.running?.id, `${p.name}: running`).toBe(r2);
       expect(day.sessions.find((s) => s.id === r1)?.ended_at, `${p.name}: the earlier one in the day's list`).toBe(second.started_at);
     }
@@ -173,7 +176,7 @@ describe.skipIf(!isTestDb)("the tables a snapshot carried with genesis stamps on
     // trigger behind it, migration 298)
     await onNode(a.node, () => endFocus(a.owner, r2, {}));
     expect(await one(a, `SELECT ended_at FROM focus_sessions WHERE id = $1`, [r1])).toEqual({ ended_at: null });
-    const afterA = await onNode(a.node, () => focusOfDay(a.owner, {}));
+    const afterA = await onNode(a.node, () => focusOfDay(a.owner, { day: firstDay }));
     expect(afterA.running).toBeNull();
     expect(afterA.sessions.find((s) => s.id === r1)?.ended_at).toBe(second.started_at);
     const next = await onNode(a.node, () => startFocus(a.owner, {}));

@@ -1070,6 +1070,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "Manage Users": "管理使用者",
   "Open today's note ({keys})": "開啟今天的筆記（{keys}）",
   "Open link": "開啟連結",
+  "Linked note preview": "連結的筆記預覽",
   "New…": "新增…",
   "Create new node": "新增其他類型",
   "Open node": "開啟筆記",

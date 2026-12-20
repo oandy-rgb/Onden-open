@@ -188,7 +188,6 @@ export default function FolderImportSetting({ ctx }: { ctx: SettingContext }) {
         )}
       />
       <FileInput ref={folderRef} className="settings-file-input--hidden" aria-label={tr("Folder to import")}
-        // @ts-expect-error webkitdirectory is non-standard
         webkitdirectory="" multiple
         onChange={(e) => { if (e.target.files?.length) void handleFolderImport(e.target.files); }} />
       {status === "ready" && (

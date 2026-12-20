@@ -1,15 +1,13 @@
 /* ─────────────────────────────────────────────────────────────────────────────
    Onden theme tokens: the non-colour names components read (--onden-text-*
-   sizes, radii, motion, control sizes, fonts) and the few colour names the
-   published-site stylesheets still read.
+   sizes, radii, motion, control sizes, fonts) and the one colour name the
+   published-site stylesheet still reads.
 
    App colours are NOT here. They are --ac-* in tokens.css, the single source,
-   and app CSS/TSX reads only those (test/guards: css-legacy-token). The colour
-   names kept at the end of :root exist because stylesheets the published site
-   shares (MarkdownRenderer.css, sidebar.css, embeds.css, EmptyState.css,
-   BaseRenderer.css, OndenQueryBlock.css, global.css' element rules) still read
-   them; the site resolves them from site-tokens.css, the app from here. They go
-   when those stylesheets move to the site's own names. Do not use them in new code.
+   and app CSS/TSX reads only those (test/guards: css-legacy-token). The one
+   colour name kept in :root (--accent) is read by published-site.css, which the
+   app's studio preview also loads; it goes when that stylesheet reads the site's
+   own name.
 
    Dark mode is activated by [data-theme="dark"] on <html>.
    ────────────────────────────────────────────────────────────────────────── */
@@ -33,42 +31,10 @@
   --onden-tap: var(--ac-tap);
   --shadow: var(--ac-shadow-modal); /* read by 7 rules; moves with the shadow tokens */
 
-  /* ── Colour names the published-site stylesheets still read — do not use in new code ── */
-  --onden-accent-2: color-mix(in srgb, var(--ac-accent) 7%, var(--ac-bg));
-  --onden-accent-9: var(--ac-accent);
-  --onden-bg-base: var(--ac-bg);
-  --onden-bg-surface: var(--ac-surface);
-  --onden-bg-surface-2: var(--ac-raised);
-  --onden-bg-subtle: color-mix(in srgb, var(--ac-ink) 4%, transparent);
-  --onden-text-strong: var(--ac-ink);
-  --onden-text-normal: var(--ac-ink);
-  --onden-text-muted: var(--ac-muted);
-  --onden-text-faint: var(--ac-muted);
-  --onden-text-on-accent: var(--ac-accent-ink);
-  --onden-overlay-hover: var(--ac-overlay-hover);
-  --onden-overlay-selected: var(--ac-overlay-selected);
-  --onden-border-default: var(--ac-line);
-  --onden-accent-bg: var(--ac-accent);
-  --onden-accent-bg-hover: var(--ac-accent-hover);
-  --onden-state-success-text: var(--ac-success);
-  --onden-state-warning-text: var(--ac-warning);
-  --onden-state-error-bg: var(--ac-danger-soft);
-  --onden-state-error-text: var(--ac-danger);
-  --onden-state-info-text: var(--ac-info);
-  --bg: var(--ac-bg);
-  --surface: var(--ac-surface);
-  --surface-strong: var(--ac-raised);
-  --surface-2: var(--ac-raised);
-  --accent-muted: color-mix(in srgb, var(--ac-accent) 12%, transparent);
-  --text: var(--ac-ink);
-  --muted: var(--ac-muted);
-  --text-muted: var(--ac-muted);
-  --line: var(--ac-line);
-  --border: var(--ac-line);
+  /* The one older colour name still read: published-site.css draws [[links]] in the
+     studio preview with var(--website-accent, var(--accent)); the site resolves it from
+     site-tokens.css, the app from here. Do not use it in new code. */
   --accent: var(--ac-accent);
-  --accent-strong: var(--ac-accent-hover);
-  --danger: var(--ac-danger);
-  --onden-ink-12: var(--ac-ink);
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────

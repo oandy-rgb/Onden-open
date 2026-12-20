@@ -80,7 +80,8 @@ const templateDir = (): string => resolve(runTmp, "pglite-template");
  *  run's temp directory (a test that made a directory and did not remove it). */
 function checkTempLeftovers(): void {
   rmSync(templateDir(), { recursive: true, force: true });
-  // tsx (the db-types guard runs scripts through it) keeps its own cache in `tsx-<uid>` under the temp directory.
+  // tsx 4.23 separates its compiler cache from its IPC directory. Remove only this user's generated cache.
+  if (process.getuid) rmSync(resolve(runTmp, `tsx-cache-${process.getuid()}`), { recursive: true, force: true });
   const left = readdirSync(runTmp).filter((name) => !/^tsx-\d+$/.test(name));
   rmSync(runTmp, { recursive: true, force: true });
   if (left.length > 0) {

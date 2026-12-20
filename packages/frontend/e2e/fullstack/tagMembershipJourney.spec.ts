@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ready, renderSettled, titleTags, applyTagFromTitle, moduleTag, giveTagFunction, tagFunctionEntry, phoneNotesHome, BASE, H } from "./helpers";
+import { ready, scrollToSidebarRow, renderSettled, titleTags, applyTagFromTitle, moduleTag, giveTagFunction, tagFunctionEntry, phoneNotesHome, BASE, H } from "./helpers";
 
 
 test("configure a tag, apply it without losing the note, and remove only this note's membership", async ({ page }) => {
@@ -33,6 +33,7 @@ test("configure a tag, apply it without losing the note, and remove only this no
     const sources = titleTags(page);
     await applyTagFromTitle(page, name);
     await expect(sources.getByRole("button", { name: `#${name}`, exact: true })).toHaveCount(1);
+    await scrollToSidebarRow(page, note.id);
     await expect(page.locator(".obsidian-sidebar").getByText(note.title, { exact: true })).toBeVisible();
     await expect.poll(async () => {
       const boot = await (await page.request.get("/api/bootstrap")).json();
@@ -41,6 +42,7 @@ test("configure a tag, apply it without losing the note, and remove only this no
     }).toBe(true);
     await page.reload();
     await expect(sources.getByRole("button", { name: `#${name}`, exact: true })).toBeVisible();
+    await scrollToSidebarRow(page, note.id);
     await expect(page.locator(".obsidian-sidebar").getByText(note.title, { exact: true })).toBeVisible();
 
     let refused = false;

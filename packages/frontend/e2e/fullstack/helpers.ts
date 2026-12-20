@@ -308,6 +308,21 @@ export async function expectOfflineReady(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => localStorage.getItem("onden.offlineWarmBuild")), { timeout: 30_000 }).not.toBeNull();
 }
 
+/** Whether the page saved its local copy (the snapshot in IndexedDB `onden-storage`, store `sqlite`). */
+export function copySaved(page: Page): Promise<boolean> {
+  return page.evaluate(() => new Promise<boolean>((resolve) => {
+    const open = indexedDB.open("onden-storage");
+    open.onerror = () => resolve(false);
+    open.onsuccess = () => {
+      const db = open.result;
+      if (!db.objectStoreNames.contains("sqlite")) { db.close(); resolve(false); return; }
+      const count = db.transaction("sqlite", "readonly").objectStore("sqlite").getAllKeys();
+      count.onsuccess = () => { db.close(); resolve((count.result as IDBValidKey[]).some((key) => String(key).startsWith("db:account-v1:"))); };
+      count.onerror = () => { db.close(); resolve(false); };
+    };
+  }));
+}
+
 // Open the quick-capture sheet via its global event channel. The QuickCapture
 // listener attaches in a mount effect that can land AFTER the app shell is
 // visible, so a single fire-and-check races the listener into the void. Poll

@@ -7,23 +7,8 @@
 // failing at once (Playwright's offline mode fails them at once). That case is pinned in unit tests: the service
 // worker's network wait (serviceWorkerCache.test.ts), the sign-in check's deadline (sessionCheckDeadline.test.ts), the
 // local copy's worker that does not answer (offlineBootWorkerHang.test.ts, localCopyWorkerRestart.test.ts).
-import { test, expect, type Page } from "@playwright/test";
-import { H, ready, expectOfflineReady } from "./helpers";
-
-/** Whether the page saved its local copy (the snapshot in IndexedDB `onden-storage`, store `sqlite`). */
-function copySaved(page: Page): Promise<boolean> {
-  return page.evaluate(() => new Promise<boolean>((resolve) => {
-    const open = indexedDB.open("onden-storage");
-    open.onerror = () => resolve(false);
-    open.onsuccess = () => {
-      const db = open.result;
-      if (!db.objectStoreNames.contains("sqlite")) { db.close(); resolve(false); return; }
-      const count = db.transaction("sqlite", "readonly").objectStore("sqlite").getAllKeys();
-      count.onsuccess = () => { db.close(); resolve((count.result as IDBValidKey[]).some((key) => String(key).startsWith("db:account-v1:"))); };
-      count.onerror = () => { db.close(); resolve(false); };
-    };
-  }));
-}
+import { test, expect } from "@playwright/test";
+import { H, ready, expectOfflineReady, copySaved } from "./helpers";
 
 test("an offline reload opens this device's copy within 20 seconds", async ({ page, context }) => {
   const title = `Offline reload ${Date.now()}`;

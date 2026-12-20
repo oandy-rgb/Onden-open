@@ -52,6 +52,10 @@ services:
       # Who may create an account: first-only (default; the first account is
       # the owner, later sign-ups are refused) or open.
       ONDEN_SIGNUP: ${ONDEN_SIGNUP:-first-only}
+      # Device-to-device sync ("own-node transport") is ON by default (owner's decision 2026-12-19): leave this unset or empty for on.
+      # Set ONDEN_PEER_TRANSPORT=0 (or off) in .env to switch it off without a code change; the meaning lives in
+      # packages/backend/src/services/peerTransportSwitch.ts. What it opens up: docs/agents/deploy.md.
+      ONDEN_PEER_TRANSPORT: ${ONDEN_PEER_TRANSPORT:-}
       ONDEN_MAX_BACKUP_MB: ${ONDEN_MAX_BACKUP_MB:-16384}
       # The default time zone for "today" (an IANA zone such as Asia/Taipei) of
       # a workspace whose owner never chose one in Settings › Time; once chosen,

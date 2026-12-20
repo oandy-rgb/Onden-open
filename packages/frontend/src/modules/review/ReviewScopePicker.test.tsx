@@ -9,7 +9,7 @@ import ReviewPanel from "./ReviewPanel";
 import { formatPlace, parsePlace, scopeQuery } from "./reviewPlace";
 import { reviewScopePref } from "./reviewScopePref";
 import { resetAppState } from "../../lib/appStore";
-import { getModuleAddress, setModuleAddress } from "../../lib/moduleAddress";
+import { getModuleAddress, setModuleAddress, PanePageContext } from "../../lib/moduleAddress";
 import { takeHistoryIntent } from "../../lib/historyIntent";
 
 vi.mock("../../lib/liveEvents", () => ({
@@ -52,6 +52,17 @@ const screenOpen = () => render(<ReviewScreen online target={null} onOpenNode={(
 const queueUrls = () => calls.filter((call) => call.url.includes("/queue")).map((call) => call.url);
 
 describe("the review 範圍 picker", () => {
+  it("changes the second pane's scope without navigating the main page", async () => {
+    setModuleAddress("status");
+    const change = vi.fn();
+    render(<PanePageContext.Provider value={{ page: { kind: "page", mode: "review", moduleAddress: "all" }, change }}>
+      <ReviewScreen online target={null} onOpenNode={() => {}} onRefresh={() => {}} onImmersiveChange={() => {}} />
+    </PanePageContext.Provider>);
+    await userEvent.click(await screen.findByRole("button", { name: /Review scope/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /試用課程/ }));
+    expect(change).toHaveBeenCalledWith({ kind: "page", mode: "review", moduleAddress: `tag.${TAG_A}` });
+    expect(getModuleAddress()).toBe("status");
+  });
   it("starts on all cards, lists notes and tags with their counts, and a pick changes the queue in place", async () => {
     screenOpen();
     await waitFor(() => expect(getModuleAddress()).toBe("all"));

@@ -1,6 +1,6 @@
 # 公開庫（Onden-open）跟著私人庫
 
-> 狀態：現行（最後確認 2026-11-20）
+> 狀態：現行（最後確認 2026-12-20）
 > 涵蓋：scripts/public-mirror/*.sh, scripts/public-mirror/removed-paths.json, scripts/public-mirror/removedPaths.mjs, .github/workflows/public-mirror.yml
 
 業主 2026-11-15／16 的決定：分散式做完之前，私人庫開發、公開庫跑完整檢查；兩邊的程式必須一模一樣。
@@ -22,6 +22,10 @@
 - 公開庫收到推送就自己跑 CI（`.github/workflows/ci.yml`，業主 2026-11-20）：守門與全部完整檢查，只有完整 E2E 仍要手動
   （`gh workflow run ci.yml --repo oandy-rgb/Onden-open --ref <分支> -f fullstack=true`）。push 沒有 PR 說明，守門從上面那個提交訊息讀聲明。
   分支必須含有 main 這版的 `ci.yml`（先併 main），否則推上去不會自己開始。
+- [公開 CI 分支優先順序（擁有者於 2026-12-20 確認）](https://github.com/oandy-rgb/Onden/pull/2258#issuecomment-7877854428) 只適用以下四種分支名稱。只在推送前檢查，已啟動的工作不取消，手動啟動工作流程也不經過此腳本。
+  分支 `look/*`、`acc-look-*`（外觀）推上去之前，`public-push.sh` 用 `gh run list --status queued`／`in_progress` 查公開庫；有 `acc-91-train*`、`acc-b3-*`（分散式）的 run 排隊或在跑，就不推，印出是哪個 run、從什麼時候起，並說怎麼等。
+  明確要推就加 `--yield-override "<原因>"`（原因會印在輸出）。分散式與其他分支不受影響、也不查 GitHub；查不到時對外觀分支也擋（可用覆蓋）。
+  哪些分支算分散式、哪些要讓，只寫在 `ciPriority.sh` 的兩個清單；自測 `ciPriority-selftest.sh`（假 `gh`，守門通道跑）。
 - `verify.sh`：只讀。證明公開庫的 main 等於它提交訊息裡寫的那個私人庫提交，差別只有被排除的檔案與指向它們的連結。
 - `.github/workflows/public-mirror.yml`：私人庫的 main 每次有新提交，自動跑上面兩個（密鑰 `PUBLIC_MIRROR_KEY`
   是公開庫的一把只能寫公開庫的 deploy key）。**2026-11-17 起先關掉**：私人庫的 Actions 額度用完，業主不提高上限

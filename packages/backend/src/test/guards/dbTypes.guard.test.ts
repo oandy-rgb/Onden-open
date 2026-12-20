@@ -17,7 +17,8 @@ describe("generated database types", () => {
       execFileSync(process.execPath, ["--import", "tsx", "scripts/db-types.ts", "--out", out], {
         cwd: BACKEND,
         stdio: "pipe",
-        env: { ...process.env, ONDEN_DB_DRIVER: "pglite", ONDEN_PGLITE_DIR: "memory://" },
+        // Keep the tsx compiler cache in the same disposable directory as its output.
+        env: { ...process.env, TMPDIR: dir, TMP: dir, TEMP: dir, ONDEN_DB_DRIVER: "pglite", ONDEN_PGLITE_DIR: "memory://" },
       });
       const fresh = readFileSync(out, "utf8");
       const committed = readFileSync(join(BACKEND, "src", "dbSchema.generated.ts"), "utf8");

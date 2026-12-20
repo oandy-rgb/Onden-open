@@ -178,6 +178,14 @@ describe("css", () => {
     expect(rules(`@media (max-width: 700px) { a { color: var(--fg); } }`)).toEqual(["css-media-width"]);
     expect(rules(`@media (max-width: 600px) { a { color: var(--fg); } }`)).toEqual([]);
   });
+  it("reads @container width conditions the same way, under their own rule", () => {
+    expect(rules(`@container pane (max-width: 719px) { a { color: var(--fg); } }`)).toEqual(["css-container-width"]);
+    expect(rules(`@container (min-width: 480px) and (max-width: 560px) { a { color: var(--fg); } }`)).toEqual(["css-container-width", "css-container-width"]);
+    expect(rules(`@container pane (width > 1000px) { a { color: var(--fg); } }`)).toEqual(["css-container-width"]);
+    expect(rules(`@container pane (max-width: 900px) { a { color: var(--fg); } }`)).toEqual([]);
+    expect(rules(`.a { @container (max-width: 440px) { color: var(--fg); } }`)).toEqual(["css-container-width"]);
+    expect(rules(`@container style(--x: 1) { a { color: var(--fg); } }`)).toEqual([]);
+  });
 });
 
 // The look kinds (docs/agents/appearance-rules.md): each rule gets a sample that must fail and one that must pass, run through

@@ -6,6 +6,12 @@
 // (concurrency 1) and the database is kept, not rebuilt (ONDEN_TEST_DB_KEEP=1).
 process.env.ONDEN_TEST_DB_KEEP ??= "1";
 
+// ONDEN_MUTATION_SHARD="2/3" runs the 2nd of 3 round-robin slices of the file list below (one CI job each, see
+// .github/workflows/ci.yml scheduled-weekly); unset runs them all.
+const [shardIndex, shardCount] = (process.env.ONDEN_MUTATION_SHARD ?? "1/1").split("/").map(Number);
+if (!(shardCount >= 1 && shardIndex >= 1 && shardIndex <= shardCount)) throw new Error(`ONDEN_MUTATION_SHARD must look like 2/3, got "${process.env.ONDEN_MUTATION_SHARD}"`);
+const inShard = (_file, position) => position % shardCount === shardIndex - 1;
+
 /** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
 export default {
   testRunner: "vitest",
@@ -21,7 +27,7 @@ export default {
     "src/services/sync/delta.ts",
     "src/services/parentKind.ts",
     "src/services/nodeTree.ts",
-  ],
+  ].filter(inShard),
   coverageAnalysis: "perTest",
   concurrency: 1,
   // Static mutants (run at module load) re-run the whole test set each: hours for no signal.

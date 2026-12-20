@@ -13,7 +13,7 @@ export const PLATFORM_OWNERS: Record<string, PlatformOwner> = {
   document: { owners: ["lib/", "hooks/", "components/ui/", "main.tsx"] },
   navigator: { owners: ["lib/clipboard.ts", "lib/ink/touch.ts", "lib/haptics.ts", "lib/storagePersist.ts", "lib/pushBrowser.ts", "lib/i18n.ts", "lib/shortcuts.ts", "lib/browserNetwork.ts", "lib/webLock.ts"] },
   history: { owners: ["hooks/useUrlLocation.ts", "lib/pageUrl.ts"] },
-  location: { owners: ["hooks/useUrlLocation.ts", "lib/pageUrl.ts", "lib/api.ts"] },
+  location: { owners: ["hooks/useUrlLocation.ts", "lib/pageUrl.ts"] },
   crypto: { owners: ["lib/uuid.ts", "lib/hex.ts"] },
   localStorage: { owners: ["lib/prefs.ts", "lib/accountStorage.ts"] },
   sessionStorage: { owners: ["lib/sessionPrefs.ts"] },

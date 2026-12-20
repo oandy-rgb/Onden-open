@@ -3,9 +3,8 @@
 // through this.
 
 import { useEffect, useMemo } from "react";
-import { nodeNeedsBody } from "../../../lib/api";
 import { useAllNodes } from "../../../lib/appStore";
-import { dataSync } from "../../../lib/data";
+import { dataSync, nodeNeedsBody } from "../../../lib/data";
 import { personalSpaceId } from "../../../lib/spaces";
 import { dayChildren, dayNotesByDate } from "../journal";
 

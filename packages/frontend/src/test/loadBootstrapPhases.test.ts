@@ -3,7 +3,7 @@
 // the rest. Together they must say what loadBootstrap says, and the first
 // paint must keep the queue's text.
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import type { Bootstrap } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import { SLIM_MODE_NODE_THRESHOLD } from "../lib/slimMode";
 
 const disk = vi.hoisted(() => ({ bytes: null as ArrayBuffer | null }));

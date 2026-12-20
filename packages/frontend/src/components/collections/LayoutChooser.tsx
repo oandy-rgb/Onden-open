@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowLeft } from "lucide-react";
-import type { FieldDef } from "../../lib/api";
+import type { FieldDef } from "@onden/contract";
 import { useT } from "../../lib/i18n";
 import { paramOptions } from "./paramOptions";
 import { missingFieldHint, type LayoutChoice, type LayoutParam } from "./layoutChoices";

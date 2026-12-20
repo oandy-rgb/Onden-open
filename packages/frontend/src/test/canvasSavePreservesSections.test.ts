@@ -10,7 +10,8 @@ vi.mock("../lib/data/domainWriters", async (original) => {
 const ensureTab = vi.fn(async (_id: string) => {});
 vi.mock("../lib/whiteboardTab", () => ({ ensureWhiteboardTab: (id: string) => ensureTab(id) }));
 import { useCanvasActions } from "../hooks/useCanvasActions";
-import type { Bootstrap, Canvas, CanvasData, ContentNode } from "../lib/api";
+import type { Canvas, CanvasData } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 
 // Regression for [canvas-section-wipe]: dragging a sidebar note onto a board
 // (and the auto-rebuild path) used to save a payload that OMITTED

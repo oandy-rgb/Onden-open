@@ -12,7 +12,8 @@ import { renderHook } from "@testing-library/react";
 import fc from "fast-check";
 vi.mock("@xyflow/react", () => ({ MarkerType: { ArrowClosed: "arrowclosed" } }));
 import { useGraphLayout } from "../../hooks/useGraphLayout";
-import type { Canvas, ContentNode } from "../../lib/api";
+import type { Canvas } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
 
 const note = (i: number): ContentNode => ({

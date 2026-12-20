@@ -1,4 +1,5 @@
-import type { ContentNode, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { t } from "../../lib/i18n";
 import { setNoteSwitch } from "../../lib/noteSwitch";
 import { functionCatalog } from "../../lib/tagFunctions";

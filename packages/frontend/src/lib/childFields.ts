@@ -1,5 +1,6 @@
 import { isEditorStorageAttr, isSystemAttr } from "@onden/markdown";
-import type { ContentNode, FieldDef, Tag } from "./api";
+import type { Tag } from "./api";
+import type { ContentNode, FieldDef } from "@onden/contract";
 import { tagFields } from "./tagFields";
 
 /** Whether an attribute key is a property a person reads: not system-reserved

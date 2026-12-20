@@ -22,7 +22,7 @@ import { getAppState, resetAppState } from "../lib/appStore";
 import { _resetLocalCopyForTests, setLocalCopy, getLocalCopyState } from "../lib/localCopyState";
 import { _resetLocalDbForTests } from "../lib/localDb";
 import { bindAccountStorage } from "../lib/accountStorage";
-import type { Bootstrap, ContentNode } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 
 const slimNote: ContentNode = { id: "n1", title: "a note", markdown: "", body_len: 5, source_type: "manual", node_type: "content", slug: "n1" };
 const fullNote: ContentNode = { ...slimNote, markdown: "hello" };

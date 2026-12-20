@@ -22,7 +22,8 @@ vi.mock("../lib/localDb", () => ({
 }));
 
 import { createHash } from "node:crypto";
-import { ApiError, type ContentNode } from "../lib/api";
+import { ApiError } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { writeTargets } from "../lib/pendingWriteTargets";
 import { getAppState, resetAppState, setData } from "../lib/appStore";
 import { makeNoteSplitWriter } from "../lib/data/noteSplitWriter";

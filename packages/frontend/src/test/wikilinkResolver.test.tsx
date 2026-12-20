@@ -5,7 +5,7 @@ import { render } from "@testing-library/react";
 import MarkdownRenderer from "../components/MarkdownRenderer";
 import { nodeMatchesLink as fromBacklinks } from "../lib/backlinks";
 import { nodeMatchesLink as fromUtils } from "../lib/utils";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const page = { id: "p", title: "Process Scheduling", slug: "process-scheduling" } as ContentNode;
 

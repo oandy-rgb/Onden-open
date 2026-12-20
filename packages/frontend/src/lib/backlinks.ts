@@ -1,4 +1,4 @@
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { wikilinkSpan } from "./wikilinks";
 
 // Backlink snippet derivation, shared by the editor's reference strip and the

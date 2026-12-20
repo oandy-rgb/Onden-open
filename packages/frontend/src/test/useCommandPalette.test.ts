@@ -13,7 +13,8 @@ vi.mock("../lib/api", async original => ({
 import { useCommandPalette } from "../hooks/useCommandPalette";
 import { usePaletteState } from "../hooks/usePaletteState";
 import { capabilitiesFor } from "../lib/capabilities";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 import type { Space } from "../lib/spaces";
 const options = () => ({ setMode: vi.fn(), showTags: vi.fn(), setNotesView: vi.fn(), setSelectedId: vi.fn(), setCreateOpen: vi.fn(),

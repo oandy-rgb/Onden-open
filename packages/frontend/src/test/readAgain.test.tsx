@@ -64,7 +64,7 @@ import { bindAccountStorage } from "../lib/accountStorage";
 import { _resetLocalCopyForTests } from "../lib/localCopyState";
 import { forgetWatermark, startWatermarkFrom, syncPassEnded } from "../lib/data/writePositions";
 import { optimisticFields } from "../lib/data/optimisticFields";
-import type { Bootstrap, ContentNode } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 
 const WATERMARK = "50"; // a save of this device was acknowledged at 50, while the first read was out
 const slim: ContentNode = { id: "n2", title: "the next note", markdown: "", body_len: 9, source_type: "manual", node_type: "content", slug: "n2", parent_id: "p-moved-here" };

@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { lazyWithReload } from "../lib/lazyWithReload";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useAppSelector, useOnline, useAllNodes } from "../lib/appStore";
 import { subscribeNoteHistoryRequests, takeNoteHistoryRequest, type NoteHistoryVersion } from "../lib/history";
 

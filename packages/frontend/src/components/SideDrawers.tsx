@@ -1,6 +1,6 @@
 import { GitBranch } from "lucide-react";
 import { memo } from "react";
-import type { DomainEvent } from "../lib/api";
+import type { DomainEvent } from "@onden/contract";
 
 import "./TagsPanel.css";
 import "./SideDrawers.css";

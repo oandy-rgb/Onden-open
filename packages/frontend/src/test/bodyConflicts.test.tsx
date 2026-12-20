@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import BodyConflictList from "../components/BodyConflictList";
 import { findKeptText, resolveBodyConflict, type BodyConflictRegion } from "../lib/bodyConflict";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import type { LiveEvent } from "../lib/liveEvent";
 
 const region: BodyConflictRegion = { base: "買牛奶\n", incoming: "買豆漿\n", current: "買咖啡\n", before: "清單\n", after: "結束\n" };

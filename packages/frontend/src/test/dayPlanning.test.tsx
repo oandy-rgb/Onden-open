@@ -23,7 +23,7 @@ import { taskDayItems, toTaskItem } from "../lib/tasks";
 import TimelinePlanner from "../modules/daily/day/TimelinePlanner";
 import TaskRow from "../modules/tasks/TaskRow";
 import { TASK_DRAG_TYPE } from "../lib/taskDrag";
-import type { NodeTask } from "../lib/api";
+import type { NodeTask } from "@onden/contract";
 import { getAppState, resetAppState, setData } from "../lib/appStore";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { todayId } from "../lib/localDate";

@@ -1006,6 +1006,10 @@
     "packages/site/src/test/guards/site.guard.test.ts": {
       "tier": "must-fix",
       "reason": "首頁共用資料只一個主人：重複程式"
+    },
+    "packages/frontend/src/test/guards/apiContractTypes.guard.test.ts": {
+      "tier": "block",
+      "reason": "線上型別須從 @onden/contract 匯入，避免重新由 lib/api 轉出"
     }
   }
 }

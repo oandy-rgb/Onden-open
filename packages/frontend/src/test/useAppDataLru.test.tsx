@@ -48,10 +48,9 @@ vi.mock("../lib/api", async (orig) => {
 });
 
 import { useAppData } from "../lib/useAppData";
-import { dataSync } from "../lib/data";
+import { dataSync, nodeNeedsBody } from "../lib/data";
 
 const { HYDRATED_BODY_CAP } = dataSync;
-import { nodeNeedsBody } from "../lib/api";
 import { resetDraftForNode, __resetDraftStateForTests } from "../lib/data/draftActions";
 
 const N = HYDRATED_BODY_CAP + 2;

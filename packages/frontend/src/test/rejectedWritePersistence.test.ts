@@ -2,7 +2,7 @@
 // save boundary is controlled to reproduce disk failure and delayed commits.
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import initSqlJs from "sql.js";
-import type { Bootstrap } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import type { AppliedSyncDelta, PendingWrite } from "../lib/localDb";
 import { applySyncDelta } from "../lib/data/storeOps";
 

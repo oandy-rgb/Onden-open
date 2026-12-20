@@ -3,7 +3,7 @@
 // writes itself. Both ride the reserved attributes of lib/noteMarks; so does
 // 「不再提醒這則」 on the hint to split a very large note (NoteSplitHint).
 
-import type { ContentNode } from "../api";
+import type { ContentNode } from "@onden/contract";
 import { SPLIT_HINT_OFF_ATTR } from "@onden/markdown/contract";
 import { COLOR_ATTR, PINNED_ATTR, isPinned } from "../noteMarks";
 import { runBackgroundWrite } from "./backgroundWrite";

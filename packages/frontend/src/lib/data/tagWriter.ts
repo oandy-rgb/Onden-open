@@ -1,4 +1,4 @@
-import type { ContentNode } from "../api";
+import type { ContentNode } from "@onden/contract";
 import { upsertNode } from "../localDb";
 import { addNodeTag, dropNodeTag, patchNode, tagPlace, type TagPlace } from "./storeOps";
 import { optimisticFields } from "./optimisticFields";

@@ -1,4 +1,4 @@
-import type { ContentNode } from "../api";
+import type { ContentNode } from "@onden/contract";
 import { upsertNode, removeNode, upsertAttribute, removeAttribute } from "../localDb";
 import { randomUUID } from "../uuid";
 import { t } from "../i18n";

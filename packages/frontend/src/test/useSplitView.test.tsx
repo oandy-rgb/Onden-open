@@ -2,7 +2,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 import { applyUrlRight, getSplit, requestSplitOpen, setRight, splitDrag } from "../lib/splitViewStore";
 import { notePress } from "../lib/splitView";

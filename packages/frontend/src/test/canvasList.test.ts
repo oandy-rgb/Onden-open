@@ -12,7 +12,8 @@ vi.mock("../lib/localDb", () => ({
   upsertCanvas: vi.fn(), removeCanvas: vi.fn(), loadCanvas: vi.fn(), loadCanvases: vi.fn(),
   addPendingWrite: vi.fn(), getPendingWrites: vi.fn(),
 }));
-import { ApiError, noWorkspaceData, type Bootstrap, type Canvas, type ContentNode } from "../lib/api";
+import { ApiError, noWorkspaceData, type Canvas } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import * as db from "../lib/localDb";
 import { canvasList } from "../lib/canvasList";
 import { getAppState, resetAppState, selectCanvases, setData } from "../lib/appStore";

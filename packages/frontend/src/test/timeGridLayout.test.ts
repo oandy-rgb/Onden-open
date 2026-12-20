@@ -6,7 +6,7 @@ import { HOUR_PX, MIN_BLOCK_MINUTES, landingText, minutesAtOffset, px, stackOver
 import { dueItemsOn } from "../modules/daily/day/useGridDays";
 import { registerTaskDropZone, taskDragSource, taskDropHandlers, TASK_DRAG_TYPE } from "../lib/taskDrag";
 import { currentDragTag } from "../lib/dragTag";
-import type { NodeTask } from "../lib/api";
+import type { NodeTask } from "@onden/contract";
 
 const span = (top: number, height: number, id = `${top}`) => ({ id, topMinutes: top, heightMinutes: height });
 

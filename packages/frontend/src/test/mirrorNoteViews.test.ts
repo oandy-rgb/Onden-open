@@ -3,7 +3,7 @@
 // (lib/viewTabs defaultTabKey). Found by the e2e sweep 2026-11-01: a
 // deep link to a board this browser had seen opened on 內容.
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import type { Bootstrap, ContentNode } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import { isRetiredBoardKind } from "../lib/whiteboardNote";
 import { buildViewTabs, defaultTabKey } from "../lib/viewTabs";
 

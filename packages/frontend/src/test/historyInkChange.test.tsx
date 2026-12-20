@@ -4,12 +4,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeInk, type InkDocument, type InkStroke } from "@onden/markdown/ink";
 import { NoteHistory, WorkspaceHistory } from "../components/history";
-import type { ContentNode } from "../lib/api";
 import { setLocalePref } from "../lib/i18n";
 import { todayId } from "../lib/localDate";
 import * as historyApi from "../lib/history/workspaceHistoryApi";
 import { activityFixture, feedDayFixture } from "./workspaceHistoryFixtures";
-import type { DayNote } from "@onden/contract";
+import type { DayNote, ContentNode } from "@onden/contract";
 
 vi.mock("../lib/history/workspaceHistoryApi", async (original) => ({
   ...await original<typeof import("../lib/history/workspaceHistoryApi")>(),

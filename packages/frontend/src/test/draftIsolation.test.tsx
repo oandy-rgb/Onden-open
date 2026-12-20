@@ -3,7 +3,8 @@ import { render, screen, act } from "@testing-library/react";
 import { Profiler } from "react";
 import OverviewSidebar from "../components/OverviewSidebar";
 import { sidebarGroups } from "./fixtures/sidebarGroups";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState, setOverviewPane, useAppSelector, getAppState } from "../lib/appStore";
 import { typeIntoDraft, resetDraftForNode, __resetDraftStateForTests } from "../lib/data/draftActions";
 

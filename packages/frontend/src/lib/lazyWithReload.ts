@@ -18,7 +18,7 @@
 // Every code-split component goes through lazyWithReload (raw `lazy(` is
 // forbidden elsewhere: src/test/lazyWithReload.test.tsx).
 
-import { pageHref, reloadPage } from "./api";
+import { pageHref, reloadPage } from "./pageUrl";
 import { dictionariesReady } from "./i18n";
 import { isBrowserOnline } from "./browserNetwork";
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";

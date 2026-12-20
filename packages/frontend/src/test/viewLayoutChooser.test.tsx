@@ -8,7 +8,7 @@ import { resetAppState } from "../lib/appStore";
 import { nameAfterViewChange } from "../lib/viewTabs";
 import { requestViewSettings } from "../lib/viewSettingsRequest";
 import { viewNameParts } from "../components/collections";
-import type { FieldDef } from "../lib/api";
+import type { FieldDef } from "@onden/contract";
 
 const updated = vi.hoisted(() => [] as unknown[][]);
 const created = vi.hoisted(() => [] as unknown[][]);

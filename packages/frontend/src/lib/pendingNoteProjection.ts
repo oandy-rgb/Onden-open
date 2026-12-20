@@ -1,4 +1,4 @@
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import type { PendingWrite } from "./localDb";
 // The slug entry point, not the package root: this runs inside the local-DB
 // worker, and the root pulls in micromark, whose browser build touches

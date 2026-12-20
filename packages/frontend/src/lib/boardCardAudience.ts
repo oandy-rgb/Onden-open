@@ -10,7 +10,8 @@
 // not a second one here. Entry: `chooseNotesToPlace`, called by the one placement owner
 // (hooks/useBoardWorkspace `placeExistingNote`). Decision: docs/agents/decisions-ui.md.
 import { boardCardSpaceRefused } from "@onden/markdown/contract";
-import { ApiError, type ContentNode } from "./api";
+import { ApiError } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { addToast, getNode } from "./appStore";
 import { publishCardAudienceReview, type AudienceChoice } from "./cardAudienceGate";
 import { t } from "./i18n";

@@ -7,7 +7,7 @@
 // keeps the draft in the box (the writer reports it).
 
 import { useRef } from "react";
-import type { SchemaField } from "../../lib/api";
+import type { SchemaField } from "@onden/contract";
 import { addToast } from "../../lib/appStore";
 import { writeErrors } from "../../lib/data";
 import { useT } from "../../lib/i18n";

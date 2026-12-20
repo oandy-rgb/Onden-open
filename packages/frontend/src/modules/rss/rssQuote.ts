@@ -1,8 +1,7 @@
 import { blockLinkSource, blockLinkText, excerptsOfPage, sameExcerpt, sourceLine as excerptSourceLine, type Excerpt, type ExcerptSource } from "@onden/markdown";
 import { getAppState, getNode } from "../../lib/appStore";
-import { nodeNeedsBody } from "../../lib/api";
 import { anchorSpansOf } from "../../lib/blockAnchorStore";
-import { dayNotes, noteBodyEdits, noteWriter, reads, type BodyEditResult } from "../../lib/data";
+import { dayNotes, noteBodyEdits, noteWriter, reads, type BodyEditResult, nodeNeedsBody } from "../../lib/data";
 import { t } from "../../lib/i18n";
 import { PREFS, getPref, setPref } from "../../lib/prefs";
 import { randomUUID } from "../../lib/uuid";

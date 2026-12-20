@@ -1,7 +1,9 @@
 import { randomUUID } from "../lib/uuid";
 import { boardSpaceId } from "../lib/boardLayout";
-import { markdownExportUrl, nodeNeedsBody, type Bootstrap, type Canvas, type ContentNode } from "../lib/api";
-import { canvasWriter, dayNotes, nodeActions, noteWriter, propertyWriter, resolveTagPaths, tagWriter, uploadMedia, writeErrors, pins, PersonalSpaceUnknownError, writeAckMessage } from "../lib/data";
+import { type Canvas } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
+import { markdownExportUrl } from "./useNoteExport";
+import { nodeNeedsBody, canvasWriter, dayNotes, nodeActions, noteWriter, propertyWriter, resolveTagPaths, tagWriter, uploadMedia, writeErrors, pins, PersonalSpaceUnknownError, writeAckMessage } from "../lib/data";
 import type { CreateNote, DayNoteSeed } from "../lib/data";
 import { addToast, getAppState, getNode } from "../lib/appStore";
 import { t } from "../lib/i18n";

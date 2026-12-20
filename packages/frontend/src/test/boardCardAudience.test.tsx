@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { ApiError } from "../lib/api";
 import * as appStore from "../lib/appStore";
 import BoardCardAudienceConfirm from "../components/BoardCardAudienceConfirm";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 import { chooseNotesToPlace } from "../lib/boardCardAudience";
 import { reads } from "../lib/data";

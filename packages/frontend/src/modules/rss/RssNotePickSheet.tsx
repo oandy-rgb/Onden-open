@@ -3,7 +3,7 @@ import ShellDialog from "../../components/ShellDialog";
 import ParentPicker from "../../components/ParentPicker";
 import { Button } from "../../components/ui";
 import { useAllNodes } from "../../lib/appStore";
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useT } from "../../lib/i18n";
 import "./RssSheets.css";
 import { listsAsNote } from "../../lib/nodeTags";

@@ -8,7 +8,7 @@ import { useFieldSave } from "./useFieldSave";
 // migration over collection_schemas.fields lands).
 
 import { useMemo, useState } from "react";
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useT } from "../../lib/i18n";
 import { containsTitle } from "../../lib/noteSearch";
 import { isShownNote } from "../../lib/nodeTags";

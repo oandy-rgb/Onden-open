@@ -1,6 +1,7 @@
 import { randomUUID } from "../lib/uuid";
 import type { Dispatch, DragEvent, SetStateAction } from "react";
-import { type Bootstrap, type Canvas, type CanvasData } from "../lib/api";
+import { type Canvas, type CanvasData } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import { graphPositionWriter, noteWriter, runBackgroundWrite, WriteActionError, uploadMedia, writersFor, writeErrors } from "../lib/data";
 import { addToast } from "../lib/appStore";
 import { nodeActions } from "../lib/data";

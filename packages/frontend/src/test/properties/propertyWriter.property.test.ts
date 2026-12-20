@@ -12,7 +12,8 @@ vi.mock("../../lib/localDb", () => ({
   getNodeAttributeRecord: vi.fn(async () => null), addPendingWrite: vi.fn(), getPendingWrites: vi.fn(),
 }));
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
-import { noWorkspaceData, type Bootstrap } from "../../lib/api";
+import { noWorkspaceData } from "../../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import * as db from "../../lib/localDb";
 import { setPending } from "../../lib/data/syncStatus";
 import { makePropertyWriter } from "../../lib/data/propertyWriter";

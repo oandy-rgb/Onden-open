@@ -14,10 +14,9 @@
 
 import { blockTagSlot, stripLineMarker } from "@onden/markdown";
 import { withoutLineTrailers } from "@onden/markdown/block-id";
-import { nodeNeedsBody } from "../api";
 import { addToast, getNode } from "../appStore";
 import { anchorSpansOf, anchorsOf, type AnchorSpan } from "../blockAnchorStore";
-import { dataSync, noteWriter, reads } from "../data";
+import { dataSync, noteWriter, reads, nodeNeedsBody } from "../data";
 import { t } from "../i18n";
 
 export type DeletedBlock = {

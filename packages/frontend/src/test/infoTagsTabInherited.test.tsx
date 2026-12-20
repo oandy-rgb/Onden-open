@@ -4,7 +4,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import NodeInspector from "../components/NodeInspector";
-import { noWorkspaceData, type ContentNode, type NodeEdge } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode, NodeEdge } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
 import { loadNoteFunctionModules } from "./helpers/noteFunctionModules";

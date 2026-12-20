@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { CornerLeftUp, Layers } from "lucide-react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { addToast, useAllNodes, useOnline, usePointers } from "../lib/appStore";
 import { useCapabilities } from "../lib/capabilities";
 import { pins, placementRefusal } from "../lib/data";

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ContentNode, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import TitleTagRow, { cleanTagName, tagSuggestions } from "../components/TitleTagRow";
 import { tagWriter } from "../lib/data/domainWriters";
 

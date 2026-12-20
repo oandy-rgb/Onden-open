@@ -1,5 +1,5 @@
 import type { Database } from "sql.js";
-import type { Bootstrap, Workspace } from "./api";
+import type { Bootstrap, Workspace } from "@onden/contract";
 import type { DbRun } from "./localDbPersist";
 
 export type WorkspaceSettings = Pick<Bootstrap, "site_config" | "chrome">;

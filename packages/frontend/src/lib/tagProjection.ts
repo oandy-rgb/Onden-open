@@ -1,4 +1,5 @@
-import type { ContentNode, Tag } from "./api";
+import type { Tag } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { isTag } from "@onden/markdown/contract";
 
 /** Project an already read-filtered tag node for UI and the offline mirror.

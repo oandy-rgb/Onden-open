@@ -5,7 +5,7 @@
 // at CALL time (never destructure them at factory time).
 
 import type { Dispatch, SetStateAction } from "react";
-import type { Bootstrap } from "../api";
+import type { Bootstrap } from "@onden/contract";
 
 export type ToastFn = (
   msg: string,

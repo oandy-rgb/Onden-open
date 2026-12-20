@@ -5,8 +5,8 @@ import { useCallback, useRef, type MouseEvent, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 import { Button } from "../../../components/ui";
 import { NotePreview } from "../../../components/markdownSurfaces";
-import { nodeNeedsBody, type ContentNode } from "../../../lib/api";
-import { drafts } from "../../../lib/data";
+import type { ContentNode } from "@onden/contract";
+import { drafts, nodeNeedsBody } from "../../../lib/data";
 import { useT } from "../../../lib/i18n";
 import { toggleTaskLine } from "../../../lib/taskCheckbox";
 

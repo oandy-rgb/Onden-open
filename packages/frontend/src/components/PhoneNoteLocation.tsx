@@ -1,6 +1,6 @@
 import { Suspense, useState, type CSSProperties } from "react";
 import { ChevronDown, FolderInput } from "lucide-react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useOnline } from "../lib/appStore";
 import { useT } from "../lib/i18n";
 import { collapseAncestors, noteAncestors, pathSpace } from "../lib/noteLocation";

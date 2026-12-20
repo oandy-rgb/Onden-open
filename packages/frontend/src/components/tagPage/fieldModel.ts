@@ -1,4 +1,5 @@
-import type { ContentNode, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { draftFieldClashes, namesTakenAround, tagFields } from "../../lib/tagFields";
 import type { FieldDef } from "../TagsPanel";
 import { promotableProperties } from "./promotable";

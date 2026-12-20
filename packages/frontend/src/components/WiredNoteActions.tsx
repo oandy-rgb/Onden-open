@@ -10,7 +10,7 @@ import { useCapabilities } from "../lib/capabilities";
 import { importedModules, type NoteCommand } from "../modules";
 import { useModuleFilter } from "../hooks/useModuleFilter";
 import { useIsMobile } from "../hooks/useIsMobile";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import type { NoteExportOptions } from "../lib/noteExport";
 import NoteActions, { type ExportFormat, type NoteDisplayRow } from "./NoteActions";
 import { ViewStripEnd } from "./viewTabs";

@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { LinkTarget } from "@onden/markdown";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useOnline } from "../lib/appStore";
 import { useCapabilities } from "../lib/capabilities";
 import { reads } from "../lib/data";

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import OverviewEditor from "../components/OverviewEditor";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // ⌘S was bound twice — the shortcut dispatcher (lib/shortcuts "save-draft")
 // and a window listener of OverviewEditor's own — so one press sent two

@@ -3,10 +3,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import NoteRelations from "../components/NoteRelations";
 import { parentCandidates } from "../components/ParentPicker";
 import { resetAppState } from "../lib/appStore";
-import type { Bootstrap, ContentNode, NodeEdge } from "../lib/api";
 import { noWorkspaceData } from "../lib/api";
 import { setLocalePref } from "../lib/i18n";
-import type { CanvasMembership } from "@onden/contract";
+import type { CanvasMembership, Bootstrap, ContentNode, NodeEdge } from "@onden/contract";
 
 // This note's relationships, under the body (moved out of the right-hand
 // inspector): backlinks with their linking context, unlinked mentions

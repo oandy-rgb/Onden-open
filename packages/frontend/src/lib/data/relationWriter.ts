@@ -1,4 +1,4 @@
-import type { NodeEdge } from "../api";
+import type { NodeEdge } from "@onden/contract";
 import { upsertEdge, removeEdge } from "../localDb";
 import { randomUUID } from "../uuid";
 import { makeWriteLifecycle, reconcileFields } from "./writeLifecycle";

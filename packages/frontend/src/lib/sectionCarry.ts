@@ -3,7 +3,8 @@
 // its CENTER sat inside the section's rect BEFORE the drag. Pure so the
 // carry rule is unit-testable apart from the canvas plumbing.
 
-import type { CanvasData, CanvasNodeEntry, CanvasSection, GraphPosition } from "./api";
+import type { CanvasData, CanvasNodeEntry, CanvasSection } from "./api";
+import type { GraphPosition } from "@onden/contract";
 
 import { DEFAULT_CARD_H, DEFAULT_CARD_W } from "./cardGeometry";
 import { FOLDED_CARD_H, isCardFolded, type CardDisplaySettings } from "./cardDisplay";

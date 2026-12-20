@@ -3,7 +3,7 @@ import "./helpers/offlineNetwork";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import OverviewEditor from "../components/OverviewEditor";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // The path above the title is the desktop's; on a phone it lives in the top bar
 // (PhoneNoteLocation), so the title moves up.

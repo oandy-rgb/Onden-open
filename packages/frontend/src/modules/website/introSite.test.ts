@@ -31,7 +31,8 @@ vi.mock("../../lib/spaces", async (original) => ({
 
 import { buildIntroSite, introSiteSpace, resetIntroSiteForTest } from "./introSite";
 import { INTRO_HOME_TITLE, INTRO_PAGES } from "../../data/introSite";
-import { noWorkspaceData, type ContentNode } from "../../lib/api";
+import { noWorkspaceData } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState, setAppState } from "../../lib/appStore";
 import type { Space } from "../../lib/spaces";
 

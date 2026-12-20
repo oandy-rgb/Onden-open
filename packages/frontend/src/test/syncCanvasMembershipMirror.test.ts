@@ -4,9 +4,8 @@
 // and, through the same resolved delta, in the store.
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import type { AppliedSyncDelta } from "../lib/localDb";
-import type { Bootstrap } from "../lib/api";
 import { applySyncDelta } from "../lib/data/storeOps";
-import type { CanvasMembership } from "@onden/contract";
+import type { CanvasMembership, Bootstrap } from "@onden/contract";
 
 const disk = vi.hoisted(() => ({ bytes: null as ArrayBuffer | null }));
 vi.mock("../lib/indexedDbStorage", () => ({

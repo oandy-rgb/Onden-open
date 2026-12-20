@@ -1,9 +1,8 @@
 // The right column of 「變更」: the selected note's time slider (NoteHistory, inline), opened on
 // how the note looked at the end of the row's day.
 import { useEffect } from "react";
-import { nodeNeedsBody } from "../../lib/api";
 import { useAppSelector, useAllNodes } from "../../lib/appStore";
-import { dataSync } from "../../lib/data";
+import { dataSync, nodeNeedsBody } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import NoteHistory from "./NoteHistory";
 import EmptyState from "../EmptyState";

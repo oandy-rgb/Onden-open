@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { cutToUnits, parseBlocks, splitParagraphs } from "@onden/markdown";
-import type { ContentNode } from "../lib/api";
 import { anchorSpansOf, anchorsOf, anchorsVersion, blockAnchorsEnabled, watchAnchors, type AnchorSpan } from "../lib/blockAnchorStore";
 import { blockChildWriter, reads } from "../lib/data";
 import { useT } from "../lib/i18n";
@@ -9,7 +8,7 @@ import { revealBlockInNote } from "../lib/noteReveal";
 import { Button, Chip, Select } from "./ui";
 import "./InfoTagsTab.css";
 import "./InfoParagraphs.css";
-import type { NoteParagraph } from "@onden/contract";
+import type { NoteParagraph, ContentNode } from "@onden/contract";
 
 type Props = { node: ContentNode; canEdit?: boolean; onOpen: (id: string) => void };
 

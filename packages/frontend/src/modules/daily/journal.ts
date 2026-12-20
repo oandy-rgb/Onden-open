@@ -3,7 +3,7 @@
 // its hidden task nodes).
 
 import { compareChildren } from "@onden/markdown";
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { dayNoteDate } from "@onden/markdown";
 import { isNote } from "@onden/markdown/contract";
 import { isShownNote } from "../../lib/nodeTags";

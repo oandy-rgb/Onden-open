@@ -1,5 +1,5 @@
 import { inferFieldType } from "@onden/markdown";
-import type { FieldDef } from "./api";
+import type { FieldDef } from "@onden/contract";
 
 // Edits to a tag's OWN field list (its schema_fields), as pure functions: the
 // caller saves the result with tagSchemaWriter.update(tag.id, { fields }),

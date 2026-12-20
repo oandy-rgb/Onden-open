@@ -4,7 +4,7 @@ import {
   siteSettingsToManifestSite,
   type SiteSettings,
 } from "../lib/siteSettings";
-import type { SiteConfig } from "../lib/api";
+import type { SiteConfig } from "@onden/contract";
 import { accountSiteLocale } from "../lib/siteSettings";
 
 // The one site-settings home: config (attr-key dialect) ↔ SiteSettings ↔

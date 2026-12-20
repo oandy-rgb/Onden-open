@@ -3,7 +3,8 @@ import "./helpers/offlineNetwork";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import OverviewEditor from "../components/OverviewEditor";
-import { apiFetch, type ContentNode } from "../lib/api";
+import { apiFetch } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // A member who may only read a note must get both drawing surfaces read-only:
 // the same canEdit the text editor uses, not just the drawing's own format.

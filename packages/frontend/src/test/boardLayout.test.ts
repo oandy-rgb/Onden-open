@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { BOARD_CARDS_PER_REQUEST_MAX } from "@onden/markdown";
 import { diffBoard, isEmptyBoardChange, splitBoardChanges, materializeTagBoard, tagBoardMemberIds } from "../lib/boardLayout";
-import type { CanvasData, ContentNode } from "../lib/api";
+import type { CanvasData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";

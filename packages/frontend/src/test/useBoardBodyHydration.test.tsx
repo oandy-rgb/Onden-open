@@ -6,7 +6,8 @@
 import "./helpers/offlineNetwork";
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
-import { noWorkspaceData, type Canvas, type ContentNode } from "../lib/api";
+import { noWorkspaceData, type Canvas } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 import { dataSync } from "../lib/data";
 import { useBoardWorkspace } from "../hooks/useBoardWorkspace";

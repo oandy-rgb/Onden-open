@@ -4,7 +4,8 @@
 // (The former 「從子筆記建立白板」 is gone: a note's board follows its sub-notes by itself.)
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
-import { noWorkspaceData, type Bootstrap, type Canvas } from "../lib/api";
+import { noWorkspaceData, type Canvas } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { resetAppState } from "../lib/appStore";
 import { resetOwnerViews } from "../lib/ownerViews";

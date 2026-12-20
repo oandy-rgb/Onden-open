@@ -2,7 +2,8 @@
 import "./helpers/offlineNetwork";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
-import { noWorkspaceData, type ContentNode, type Tag } from "../lib/api";
+import { noWorkspaceData, type Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 import { useNoteFunctions } from "../hooks/useNoteFunctions";
 import { tagWriter } from "../lib/data";

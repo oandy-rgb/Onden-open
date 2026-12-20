@@ -39,7 +39,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { BOARD_CARDS_PER_REQUEST_MAX } from "@onden/markdown";
-import type { BoardCardPatch, BoardSectionPatch } from "@onden/contract";
+import type { BoardCardPatch, BoardSectionPatch, Bootstrap, ContentNode } from "@onden/contract";
 
 vi.mock("../../lib/api", async (original) => ({
   ...await original<typeof import("../../lib/api")>(),
@@ -53,7 +53,7 @@ vi.mock("../../lib/localDb", async () => {
   return { ...canvasWorld.localDb };
 });
 
-import { ApiError, type Bootstrap, type Canvas, type CanvasData, type CanvasNodeEntry, type CanvasSection, type ContentNode } from "../../lib/api";
+import { ApiError, type Canvas, type CanvasData, type CanvasNodeEntry, type CanvasSection } from "../../lib/api";
 import { ownerData } from "../ownerData";
 import { makeCanvasWriter, type CanvasCtx } from "../../lib/data/canvasWriter";
 import { flushPendingWrites, stopWriteRetry } from "../../lib/data/writeQueue";

@@ -10,7 +10,8 @@ vi.mock("../lib/localDb", () => ({
 import { useCardDraft, type SaveCardBody } from "../hooks/useCardDraft";
 import { makeNoteWriter } from "../lib/data/noteWriter";
 import { getRecoveryWrites, refreshRecoveryWrites } from "../lib/data/writeRecovery";
-import { ApiError,  type Bootstrap, type ContentNode } from "../lib/api";
+import { ApiError } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import { addToast, getAppState, resetAppState } from "../lib/appStore";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { ownerData } from "./ownerData";

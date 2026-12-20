@@ -1,7 +1,7 @@
 import { addToast } from "../lib/appStore";
 import { nodeActions, taskWriter, writeErrors } from "../lib/data";
 import { useEffect, useRef, type MouseEvent } from "react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import type { CtxMenu } from "../lib/ctxMenu";
 
 // A3 of the BuilderApp decomposition: the handlers that need the shell's React

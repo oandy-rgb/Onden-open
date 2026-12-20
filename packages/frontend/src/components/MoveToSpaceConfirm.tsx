@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { addToast } from "../lib/appStore";
 import { writeErrors } from "../lib/data";
 import { useT } from "../lib/i18n";

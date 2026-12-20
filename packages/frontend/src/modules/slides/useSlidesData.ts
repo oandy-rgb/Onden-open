@@ -5,7 +5,7 @@
 import { useMemo } from "react";
 import { SLIDES_DATA_ATTR, parseSlidesData, serializeSlidesData, type SlidesData } from "@onden/markdown";
 import { propertyWriter, runBackgroundWrite } from "../../lib/data";
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 export function useSlidesData(node: ContentNode): { data: SlidesData; change: (next: SlidesData) => void } {
   const raw = node.attrs?.[SLIDES_DATA_ATTR];

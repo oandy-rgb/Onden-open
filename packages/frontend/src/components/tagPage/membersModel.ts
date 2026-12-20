@@ -1,4 +1,5 @@
-import type { ContentNode, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { memberTagIds, tagMembers } from "../../lib/nodeTags";
 import { tagsExtending } from "../../lib/tagModules";
 import type { TagTreeModel } from "./tagTreeModel";

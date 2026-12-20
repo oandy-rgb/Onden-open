@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { NOTE_SPLIT_SUGGEST_CHARS, SPLIT_HINT_OFF_ATTR } from "@onden/markdown/note-split";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { noteMarkActions } from "../lib/data";
 import { getLocale, useT } from "../lib/i18n";
 import { lazyWithReload } from "../lib/lazyWithReload";

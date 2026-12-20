@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { CalendarDays, Hash, ListTodo, Clock3, Flame } from "lucide-react";
-import type { ContentNode, NodeTask, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode, NodeTask } from "@onden/contract";
 import { importedModules, type ModuleTarget } from "../modules";
 import { useDailyNotesEnabled, useModuleFilter } from "../hooks/useModuleFilter";
 import { useT, tn } from "../lib/i18n";

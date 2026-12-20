@@ -3,7 +3,7 @@
 // anytime, someday — whose title holds what was typed; with nothing typed, the ones with no time yet.
 
 import { taskBucket } from "@onden/markdown";
-import type { NodeTask } from "../../lib/api";
+import type { NodeTask } from "@onden/contract";
 
 export type SlotTaskBucket = ReturnType<typeof taskBucket>;
 export type SlotTaskChoice = { task: NodeTask; bucket: SlotTaskBucket };

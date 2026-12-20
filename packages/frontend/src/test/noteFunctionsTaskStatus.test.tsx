@@ -3,7 +3,8 @@
 import "./helpers/offlineNetwork";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { noWorkspaceData, type ContentNode, type NodeTask } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode, NodeTask } from "@onden/contract";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
 import { useNoteFunctions } from "../hooks/useNoteFunctions";

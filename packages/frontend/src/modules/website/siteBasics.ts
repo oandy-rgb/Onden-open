@@ -6,7 +6,7 @@
 // modules/website/publishing (publishedSet, htmlUtils, cname).
 
 import { cleanCustomDomain, isCustomDomainHost } from "@onden/markdown";
-import type { SiteConfig } from "../../lib/api";
+import type { SiteConfig } from "@onden/contract";
 import { accountSiteLocale } from "../../lib/siteSettings";
 
 // Languages a published site can be in: SITE_LOCALES (@onden/markdown), the one list.

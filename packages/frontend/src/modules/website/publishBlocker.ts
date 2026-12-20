@@ -1,5 +1,6 @@
 import { isSystemAttr, KEPT_OFF_BY_PARENT_ATTR_KEY, PUBLISHED_ATTR_KEY } from "@onden/markdown";
-import { nodeNeedsBody, type ContentNode } from "../../lib/api";
+import { nodeNeedsBody } from "../../lib/data";
+import type { ContentNode } from "@onden/contract";
 import { spaceLabel, type Space } from "../../lib/spaces";
 
 // Only a PREDICTION, for when the server's answer isn't there (offline, before

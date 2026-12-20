@@ -15,7 +15,8 @@ vi.mock("../lib/localDate", async (original) => ({
 }));
 
 import { QuickAddTask, openQuickAddTask } from "../modules/tasks";
-import { noWorkspaceData, type ContentNode, type Tag } from "../lib/api";
+import { noWorkspaceData, type Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 import { reads } from "../lib/data";
 import { suggestToken, applySuggestion } from "../modules/tasks/quickAddSuggest";

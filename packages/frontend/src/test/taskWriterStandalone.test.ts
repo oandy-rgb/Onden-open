@@ -11,7 +11,8 @@ vi.mock("../lib/localDb", () => ({
   upsertTask: vi.fn(), removeTask: vi.fn(), upsertNode: vi.fn(),
   addPendingWrite: vi.fn(), getPendingWrites: vi.fn(),
 }));
-import { ApiError, noWorkspaceData, type Bootstrap, type NodeTask } from "../lib/api";
+import { ApiError, noWorkspaceData } from "../lib/api";
+import type { Bootstrap, NodeTask } from "@onden/contract";
 import * as db from "../lib/localDb";
 import { makeTaskWriter, rowChanges } from "../lib/data/taskWriter";
 import { WriteActionError } from "../lib/data/writeErrors";

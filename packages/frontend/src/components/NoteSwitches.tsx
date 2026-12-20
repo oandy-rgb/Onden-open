@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { LucideIcon } from "lucide-react";
-import type { ContentNode, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useTagRows } from "../lib/appStore";
 import { noteSwitchOn } from "../lib/noteSwitch";
 import { useT } from "../lib/i18n";

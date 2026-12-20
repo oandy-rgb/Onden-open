@@ -1,4 +1,4 @@
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { backendReachable } from "../../lib/browserNetwork";
 import { reads } from "../../lib/data";
 

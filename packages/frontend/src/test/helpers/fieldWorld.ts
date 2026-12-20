@@ -11,7 +11,8 @@
 //
 // This file imports no app module on purpose (only types): the test mocks lib/api and lib/localDb with it.
 
-import type { Bootstrap, ContentNode, NodeTask, Tag, GraphPosition } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { Bootstrap, ContentNode, NodeTask, GraphPosition } from "@onden/contract";
 import { EVENT_POSITION_HEADER, READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
 
 export const FIELD_SERVER_ID = "server-1";

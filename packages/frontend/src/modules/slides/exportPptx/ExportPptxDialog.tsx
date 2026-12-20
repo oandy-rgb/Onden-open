@@ -9,7 +9,7 @@ import { anchorSpansOf } from "../../../lib/blockAnchorStore";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Segmented, Sheet, SheetHeader } from "../../../components/ui";
 import { useAllNodes } from "../../../lib/appStore";
-import type { ContentNode } from "../../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { drafts } from "../../../lib/data";
 import { downloadBlob } from "../../../lib/download";
 import { useT } from "../../../lib/i18n";

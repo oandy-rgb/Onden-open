@@ -14,7 +14,8 @@ import { tidyPositions } from "../lib/boardTidy";
 import { boardLinks } from "../lib/boardLinks";
 import { parentEdgePath, type EdgeSide } from "../lib/parentEdgePath";
 import type { EdgeSlot, LineChannel } from "../lib/parentEdgeGeometry";
-import type { Canvas, CanvasNodeEntry, ContentNode, NotePointer } from "../lib/api";
+import type { Canvas, CanvasNodeEntry } from "../lib/api";
+import type { ContentNode, NotePointer } from "@onden/contract";
 
 const note = (id: string, parent: string | null = null, order = ""): ContentNode =>
   ({ id, title: id, slug: id, markdown: "", parent_id: parent, order_key: order, node_type: "content", source_type: "manual", hidden: false }) as unknown as ContentNode;

@@ -1,4 +1,4 @@
-import type { ContentNode, FieldDef } from "../lib/api";
+import type { ContentNode, FieldDef } from "@onden/contract";
 import { useT } from "../lib/i18n";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { dateLabel } from "../lib/timeLabels";

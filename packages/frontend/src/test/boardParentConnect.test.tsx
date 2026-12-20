@@ -8,7 +8,8 @@
 import "./helpers/offlineNetwork";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
 import { useBoardWorkspace } from "../hooks/useBoardWorkspace";

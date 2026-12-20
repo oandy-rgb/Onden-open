@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { X } from "lucide-react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import type { LiveEvent } from "../lib/liveEvent";
 import type { BodyConflictChoice, BodyConflictPayload, BodyConflictRegion } from "../lib/bodyConflict";
 import { useT } from "../lib/i18n";

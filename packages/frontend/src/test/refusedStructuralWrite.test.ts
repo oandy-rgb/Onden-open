@@ -17,7 +17,8 @@ vi.mock("../lib/localDb", () => ({
   storeRejectedWrite: vi.fn(async (request, rejection) => ({ ...request, id: 301, attempts: 0, rejection })),
 }));
 
-import { ApiError, type ContentNode } from "../lib/api";
+import { ApiError } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState, setData } from "../lib/appStore";
 import { makeNoteWriter } from "../lib/data/noteWriter";
 import { flushPendingWrites } from "../lib/data/writeQueue";

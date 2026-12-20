@@ -1,4 +1,5 @@
-import { noWorkspaceData, type Bootstrap } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 
 /** A loaded workspace seen by its owner: what a test that needs to edit,
  *  review or manage starts from. The app's own default (noWorkspaceData) has

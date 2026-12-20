@@ -70,7 +70,7 @@ import { getAppState, resetAppState } from "../lib/appStore";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { setStoragePref } from "../lib/fileSystemStorage";
 import { _resetLocalCopyForTests } from "../lib/localCopyState";
-import type { Bootstrap, ContentNode } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 
 const node = (id: string): ContentNode => ({ id, title: id, markdown: "x", source_type: "manual", node_type: "content", slug: id });
 const remote = (nodes: ContentNode[], last: string): Bootstrap => ({

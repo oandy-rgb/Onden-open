@@ -13,7 +13,7 @@ import { feedSummary } from "../lib/siteFeed";
 import { extractTOC } from "../components/templates/publishedCore";
 import { findBacklinkSnippet } from "../lib/backlinks";
 import { noteExportFilename } from "../lib/noteExport";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { appendBlock } from "../components/MarkdownEditor";
 import { detectPopupTrigger } from "../lib/editorCompletion";
 import { evalFilter } from "../lib/basesEval";

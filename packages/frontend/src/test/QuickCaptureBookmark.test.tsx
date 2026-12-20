@@ -24,7 +24,8 @@ vi.mock("../lib/localDb", async (original) => ({
 import QuickCapture from "../modules/capture/QuickCapture";
 import { captureDestinationPref } from "../modules/capture/captureDestination";
 import { bindAccountStorage } from "../lib/accountStorage";
-import { ApiError, type ContentNode } from "../lib/api";
+import { ApiError } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState, setData } from "../lib/appStore";
 import { captureWriter } from "../lib/data";
 import { PREFS, removePref } from "../lib/prefs";

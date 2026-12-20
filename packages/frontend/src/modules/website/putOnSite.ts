@@ -1,6 +1,6 @@
 import { propertyWriter, writeErrors } from "../../lib/data";
 import { addToast } from "../../lib/appStore";
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { PUBLISHED_ATTR, PUBLISHED_FLAG } from "./publishBlocker";
 
 /** Bring a note the site leaves out back on: a note kept off (「不發布」) goes back to its space's

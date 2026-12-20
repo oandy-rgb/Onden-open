@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { reviewModule } from "../modules/review";
 import { noteStructure } from "../lib/data";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const BODY = "Q: 甲\nA: 一\n\nQ: 乙\nA: 二\n\nQ: 丙\nA: 三";
 const node = { id: "note-1", title: "講義" } as ContentNode;

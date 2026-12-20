@@ -25,7 +25,8 @@ vi.mock("../lib/localDb", () => ({
   removeNode: vi.fn(async () => null),
 }));
 
-import { ApiError, type Bootstrap } from "../lib/api";
+import { ApiError } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import { noWorkspaceData } from "../lib/api";
 import { addPendingWrite, clearPendingWrite, getPendingWrites } from "../lib/localDb";
 import { memoryQueue } from "./helpers/memoryQueue";

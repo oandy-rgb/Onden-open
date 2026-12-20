@@ -65,7 +65,7 @@ import { applySync, getAllMembershipIds, getMembershipEpoch, setMembershipEpoch 
 import { _resetLocalCopyForTests, setLocalCopy } from "../lib/localCopyState";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { forgetWatermark, syncPassEnded } from "../lib/data/writePositions";
-import type { Bootstrap, ContentNode } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 
 const EMPTY = (last: number, head?: string) => ({
   last_event_id: last, ...(head === undefined ? {} : { head_event_id: head }),

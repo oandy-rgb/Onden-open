@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { noWorkspaceData, type ContentNode } from "../../lib/api";
+import { noWorkspaceData } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../../lib/appStore";
 
 // The website module's row in the info panel's 「功能」 section

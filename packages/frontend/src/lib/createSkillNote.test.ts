@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFrontmatter, fieldValue } from "@onden/markdown";
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState } from "./appStore";
 import { noteWriter } from "./data";
 import { changeModuleImport } from "./moduleLibrary";

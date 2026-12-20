@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../lib/api", async (original) => ({ ...await original<typeof import("../../lib/api")>(), api: vi.fn() }));
 vi.mock("../../lib/localDb", () => ({
   storeRejectedWrite: async (request: import("../../lib/localDb").RejectedRequest, rejection: string) => ({ ...request, id: 901, attempts: 0, rejection }), upsertWorkspace: vi.fn(), upsertNode: vi.fn(), removeNode: vi.fn(), getPendingWrites: vi.fn(), addPendingWrite: vi.fn() }));
-import { api, ApiError, noWorkspaceData, type Bootstrap, type ContentNode } from "../../lib/api";
+import { api, ApiError, noWorkspaceData } from "../../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import * as db from "../../lib/localDb";
 import { makeWorkspaceWriter } from "../../lib/data/workspaceWriter";
 import { isDesignStale, makeWebsiteWriter } from "./websiteWriter";

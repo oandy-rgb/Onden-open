@@ -6,7 +6,7 @@ import { aiLabel } from "../../lib/actorLabel";
 import { waysOf } from "../../lib/handToAi";
 import { confirmDialog } from "../ConfirmDialog";
 import { openSettings, openSpacesAndMembers } from "../../lib/settingsRequest";
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { Button } from "../ui";
 import AnswerCard from "./AnswerCard";
 import ScopeBox from "./ScopeBox";

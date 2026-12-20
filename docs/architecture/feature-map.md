@@ -101,7 +101,7 @@ flowchart TB
 
 ## 對照程式與既有文件
 
-- 資料型別：`packages/frontend/src/lib/api.ts`
+- 資料型別：`packages/contract`（`@onden/contract`；前端直接從那裡 import）
 - 領域入口：`packages/frontend/src/lib/data/`
 - 前端模組規則：`packages/frontend/src/modules/README.md`
 - 後端模組規則：`packages/backend/src/modules/README.md`

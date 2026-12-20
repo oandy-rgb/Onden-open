@@ -1,4 +1,4 @@
-import { reloadPage } from "../lib/api";
+import { reloadPage } from "../lib/pageUrl";
 import { useEffect, useSyncExternalStore } from "react";
 import { confirmDialog } from "../components/ConfirmDialog";
 import { dataSync, localCopy, WriteActionError, writeErrors } from "../lib/data";

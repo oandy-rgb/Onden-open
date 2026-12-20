@@ -5,7 +5,8 @@
 // the reserved `_captured` flag stays, so "what I jotted down that day" can
 // still be answered (capturesOnDay).
 
-import type { ContentNode, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { captureWriter } from "../../lib/data";
 import { dateIdAt } from "../../lib/localDate";
 import { nodeHasTag } from "../../lib/nodeTags";

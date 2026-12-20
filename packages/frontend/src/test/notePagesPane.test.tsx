@@ -5,7 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import HandwritingPane from "../modules/handwriting/HandwritingPane";
-import { apiFetch, type ContentNode } from "../lib/api";
+import { apiFetch } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { saveInk } from "../lib/data/inkWriter";
 import { saveNotePages } from "../lib/data/notePagesWriter";
 import { encodeInk, type InkDocument } from "@onden/markdown/ink";

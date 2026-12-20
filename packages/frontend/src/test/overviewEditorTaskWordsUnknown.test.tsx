@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import OverviewEditor from "../components/OverviewEditor";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, setData } from "../lib/appStore";
 
 // A local copy from before the server sent the task-line words, opened offline: Ctrl/⌘+Shift+Enter on a

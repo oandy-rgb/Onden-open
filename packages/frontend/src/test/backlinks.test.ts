@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { findBacklinkSnippet, nodeMatchesLink, findMentionSnippet } from "../lib/backlinks";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // Backlink / mention derivation: wikilink matching (title OR slug), context
 // snippet windowing, and unlinked-mention detection (word boundary + skip

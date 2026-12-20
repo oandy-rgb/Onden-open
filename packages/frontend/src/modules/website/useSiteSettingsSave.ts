@@ -2,7 +2,7 @@
 // plus the edits this device has made, saved by autosave as the keys that
 // changed. Used by the home studio.
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
-import type { Bootstrap, SiteConfig } from "../../lib/api";
+import type { Bootstrap, SiteConfig } from "@onden/contract";
 import type { createAutosave } from "../../lib/data";
 import { siteSettingsFromConfig, siteSettingsToConfig, type SiteSettings } from "../../lib/siteSettings";
 import type { makeWebsiteWriter } from "./websiteWriter";

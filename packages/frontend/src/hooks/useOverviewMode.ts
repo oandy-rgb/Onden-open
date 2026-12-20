@@ -13,8 +13,7 @@
 
 import { randomUUID } from "../lib/uuid";
 import { useEffect, useState } from "react";
-import { nodeNeedsBody } from "../lib/api";
-import { drafts, noteWriter, reads } from "../lib/data";
+import { drafts, noteWriter, reads, nodeNeedsBody } from "../lib/data";
 import { t } from "../lib/i18n";
 import { resolveWikilink } from "../lib/wikilinks";
 import { blockLinkOutcome } from "../lib/blockHome";

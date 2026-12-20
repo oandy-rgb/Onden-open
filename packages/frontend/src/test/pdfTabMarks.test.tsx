@@ -24,7 +24,8 @@ import { excerptBlock, excerptBlockSpans } from "@onden/markdown";
 import { usePdfMarks } from "../modules/handwriting/usePdfMarks";
 import { addPendingWrite } from "../lib/localDb";
 import { bindAccountStorage } from "../lib/accountStorage";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState } from "../lib/appStore";
 
 bindAccountStorage("unit-test-account", "");

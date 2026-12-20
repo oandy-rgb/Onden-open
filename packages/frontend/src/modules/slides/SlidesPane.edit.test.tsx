@@ -3,7 +3,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseSlidesData } from "@onden/markdown";
-import { noWorkspaceData, type ContentNode } from "../../lib/api";
+import { noWorkspaceData } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState, setAppState, useAppSelector } from "../../lib/appStore";
 import { publishCaret, registerEditorControls } from "../../lib/editorCaretStore";
 import { setRight } from "../../lib/splitViewStore";

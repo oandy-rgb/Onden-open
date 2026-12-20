@@ -59,7 +59,7 @@
 | `document` | `lib/`、`hooks/`、`components/ui/`、`main.tsx` | 要碰瀏覽器的 window／document（事件、捲動、焦點）；要把整個 App 掛到網頁上（只有開機那一處） |
 | `navigator` | `lib/clipboard.ts`、`lib/ink/touch.ts`、`lib/haptics.ts`、`lib/storagePersist.ts`、`lib/pushBrowser.ts`、`lib/i18n.ts`、`lib/shortcuts.ts`、`lib/browserNetwork.ts`、`lib/webLock.ts` | 要知道現在有沒有網路、何時恢復連線；要複製文字到剪貼簿；要判斷裝置有沒有觸控螢幕、或讓手機輕震一下；要登記或比對鍵盤快捷鍵、顯示平台對應的按鍵提示；要請瀏覽器把本機資料標成「不要自動清掉」，或問 service worker 狀態；要判斷瀏覽器能不能收推播（Brave、iOS 的特例）；要知道裝置的語言；要讓同一個動作在多個分頁裡不同時執行 |
 | `history` | `hooks/useUrlLocation.ts`、`lib/pageUrl.ts` | 要讀或改網址列（目前在哪個畫面、哪則筆記；外部帶進來的一次性參數） |
-| `location` | `hooks/useUrlLocation.ts`、`lib/pageUrl.ts`、`lib/api.ts` | 要讀或改網址列（目前在哪個畫面、哪則筆記；外部帶進來的一次性參數）；要知道伺服器位址或呼叫伺服器 API |
+| `location` | `hooks/useUrlLocation.ts`、`lib/pageUrl.ts` | 要讀或改網址列（目前在哪個畫面、哪則筆記；外部帶進來的一次性參數） |
 | `crypto` | `lib/uuid.ts`、`lib/hex.ts` | 要產生新的 UUID（用戶端建立的 id）；要把位元組轉 hex，或算 SHA-256 |
 | `localStorage` | `lib/prefs.ts`、`lib/accountStorage.ts` | 要記住一個本機偏好設定（帳號分區）；要存「某帳號在這台裝置上」的本機資料（含舊版資料的認領） |
 | `sessionStorage` | `lib/sessionPrefs.ts` | 要記住只在這個分頁有效的暫存狀態 |

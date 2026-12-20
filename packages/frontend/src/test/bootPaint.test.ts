@@ -2,7 +2,7 @@
 // user's pending edits must never show reverted, and an answer from the worker
 // must never undo what was typed after the paint.
 import { describe, it, expect } from "vitest";
-import type { Bootstrap, ContentNode } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import type { PendingWrite } from "../lib/localDb";
 import { projectBootstrapForPaint, reconcilePersistedBootstrap } from "../lib/data/bootPaint";
 import { missingPendingNoteCreations, projectPendingNoteText } from "../lib/pendingNoteProjection";

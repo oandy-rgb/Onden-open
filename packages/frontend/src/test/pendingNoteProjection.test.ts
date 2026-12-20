@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import type { PendingWrite } from "../lib/localDb";
 import { missingPendingNoteCreations, projectPendingNoteText } from "../lib/pendingNoteProjection";
 

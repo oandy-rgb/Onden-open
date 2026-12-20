@@ -1,4 +1,4 @@
-import type { NodeAttribute } from "../api";
+import type { NodeAttribute } from "@onden/contract";
 import { isInkPageAttr } from "@onden/markdown/contract";
 import { getNodeAttributeRecord, upsertAttribute, removeAttribute } from "../localDb";
 import { setNodeAttr, dropNodeAttr } from "./storeOps";

@@ -26,7 +26,7 @@ import { fieldDisplayName } from "../viewLayoutKit";
 import QuickAddRow from "./QuickAddRow";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { Menu, MenuItem, Popover, Pressable, usePopover } from "../ui";
-import type { FieldDef } from "../../lib/api";
+import type { FieldDef } from "@onden/contract";
 import type { ViewOwner } from "../../lib/data";
 import { VIEW_MODULES } from "../../modules";
 import { layoutNames, paramOptions } from "./paramOptions";

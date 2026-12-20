@@ -1,7 +1,7 @@
 // getNode / useNode read the store's nodes through an id index that must always agree with the array.
 import { beforeEach, describe, expect, it } from "vitest";
 import { getAppState, getNode, resetAppState, setData } from "../lib/appStore";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const note = (id: string, title = id): ContentNode => ({ id, title, node_type: "content" } as ContentNode);
 const agrees = () => {

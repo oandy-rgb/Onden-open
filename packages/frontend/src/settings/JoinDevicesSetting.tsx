@@ -7,7 +7,8 @@
 // only): its joined row shows the sync line and 「現在同步」 alone.
 
 import { useEffect, useState } from "react";
-import { ApiError, reloadPage } from "../lib/api";
+import { ApiError } from "../lib/api";
+import { reloadPage } from "../lib/pageUrl";
 import { peerPairing, type HubState } from "../lib/data";
 import { hubSyncSentence, hubTrouble } from "../lib/peerStatus";
 import { tn, useT } from "../lib/i18n";

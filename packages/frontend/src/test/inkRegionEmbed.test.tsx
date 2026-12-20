@@ -8,7 +8,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { encodeInk, type InkDocument } from "@onden/markdown/ink";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const stroke = (id: string, points: Array<[number, number]>) => ({ id, color: "#1e1e1e", size: 4, toolId: "pen" as const, points });
 const inkOf = (strokes: InkDocument["strokes"]): InkDocument => ({ version: 1, erased: {}, page: { width: 1000 }, strokes });

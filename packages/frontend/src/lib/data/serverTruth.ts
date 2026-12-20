@@ -11,7 +11,8 @@
 // queue when a replayed write is refused or answered differently (writeQueue.ts).
 
 import { READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
-import { api, ApiError, readWithDeadline, type Bootstrap, type ContentNode } from "../api";
+import { api, ApiError, readWithDeadline } from "../api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import { forgetBody, forgetCopyWatermark, persistRemoteNode, removeNode, type AnswerRefusal } from "../localDb";
 import { addToast, getNode } from "../appStore";
 import { dictionariesReady, t } from "../i18n";

@@ -3,7 +3,7 @@
 // publish an unloaded (slim) body, and judge "missing" from the uncapped slim
 // bootstrap.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const calls: Array<{ path: string; init?: RequestInit }> = [];
 let serverIds: string[] = [];

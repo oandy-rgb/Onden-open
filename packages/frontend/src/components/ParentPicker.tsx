@@ -1,4 +1,4 @@
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { ParentCombobox } from "./ParentCombobox";
 
 // The note's Parent field under the body: the shared note-tree picker

@@ -49,7 +49,8 @@ vi.mock("../../lib/data", async (original) => {
 });
 import { prepareCanvasExport } from "../../lib/canvasExport";
 import { WriteActionError } from "../../lib/data";
-import type { Canvas, ContentNode } from "../../lib/api";
+import type { Canvas } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const run = { seed: PROPS_SEED, numRuns: PROPS_RUNS };
 

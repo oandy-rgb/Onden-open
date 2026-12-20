@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { displayTitle } from "../../lib/noteLabel";
-import type { ContentNode, FieldDef, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode, FieldDef } from "@onden/contract";
 import { useAppSelector, useOnline, useTagRows, useAllNodes } from "../../lib/appStore";
 import { useCapabilities } from "../../lib/capabilities";
 import { sharedChildFields } from "../../lib/childFields";

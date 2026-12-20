@@ -7,7 +7,7 @@
 //   const { kind, hubUrl } = await browserHostKind(client); declareHost(kind, hubUrl);
 
 import type { HostKind } from "../lib/hostCapabilities";
-import { pageOrigin } from "../lib/api";
+import { pageOrigin } from "../lib/pageUrl";
 import type { WorkerClient } from "../lib/browserAppWorker";
 
 type BrowserHost = { kind: Extract<HostKind, "localTrial" | "localNode">; hubUrl: string | null };

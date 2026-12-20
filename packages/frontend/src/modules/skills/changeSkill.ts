@@ -3,9 +3,8 @@
 // page. All of them edit the note's own text through drafts.editText (into the
 // open editor's draft, or saved directly like any edit), so a setting has one
 // copy: the note.
-import { nodeNeedsBody } from "../../lib/api";
 import { addToast, getNode } from "../../lib/appStore";
-import { dataSync, drafts } from "../../lib/data";
+import { dataSync, drafts, nodeNeedsBody } from "../../lib/data";
 import { t } from "../../lib/i18n";
 import { withSkillSettings, type SkillAiMode } from "@onden/markdown";
 

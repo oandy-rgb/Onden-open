@@ -5,7 +5,7 @@
 // before the server converted it — a stale local copy, or a server not yet
 // migrated — so both read as one.
 
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { isCanvas } from "@onden/markdown/contract";
 
 type NodeViews = Pick<ContentNode, "node_type" | "collection_views">;

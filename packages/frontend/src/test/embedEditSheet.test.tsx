@@ -10,7 +10,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useState } from "react";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { ApiError, type ContentNode } from "../lib/api";
+import { ApiError } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const saveNoteBody = vi.fn(async (..._args: unknown[]) => {});
 const editNoteText = vi.fn(async (..._args: unknown[]) => "applied" as const);

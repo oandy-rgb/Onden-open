@@ -6,7 +6,7 @@
 
 import { useMemo } from "react";
 import { isDayItemPast, onTimeline, type DayItem } from "@onden/markdown";
-import type { NodeTask } from "../../../lib/api";
+import type { NodeTask } from "@onden/contract";
 import { useCalendarFilter, type CalendarFilter } from "../../../lib/tasks";
 import { useAllNodes, useTagRows } from "../../../lib/appStore";
 import { useWorkspaceTasksRead } from "../../../lib/data";

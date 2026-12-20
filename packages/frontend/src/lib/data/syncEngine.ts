@@ -13,7 +13,9 @@
 import { announceDrawingChangesOf } from "../drawingChanges";
 import { applyAnchorsOfDelta, replaceAllAnchors, replaceAllBindings, applyServerFeatures, restoreBlockAnchorsEnabled } from "../blockAnchorStore";
 import { onIdle } from "./syncIdle";
-import { api, nodeNeedsBody, readWithDeadline, noWorkspaceData, type Bootstrap, type ContentNode } from "../api";
+import { api, readWithDeadline, noWorkspaceData } from "../api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
+import { nodeNeedsBody } from "./slimRow";
 import { SLIM_MODE_NODE_THRESHOLD } from "../slimMode";
 import { openLocalCopy, reopenStalledLocalCopy, wipeWorkspaceMirror, loadBootstrapList, loadBootstrapRelations, loadAttributePage, persistBootstrap, getStoredBody, applySync, getLastEventId, setLastEventId, getMembershipEpoch, setMembershipEpoch, getAllMembershipIds, getLastFullRefresh, exportDatabase, importDatabase, getPendingWrites, getWatermark, type AppliedSyncDelta, type SyncDelta } from "../localDb";
 import { getStoragePref, getStoredDirHandle, requestDirPermission, readDbFromDir, writeDbToDir } from "../fileSystemStorage";

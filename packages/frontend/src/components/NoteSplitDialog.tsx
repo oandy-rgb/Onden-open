@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   movedParts, noteSplitChoices, noteSplitParts, splitBlocked, suggestedNoteSplit, type NoteSplitBy, type NoteSplitKeep,
 } from "@onden/markdown/note-split";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { addToast, useOnline } from "../lib/appStore";
 import { blockChildWriter, drafts, noteSplitWriter, reads, type SplitPreviewAnswer } from "../lib/data";
 import { tn, useT } from "../lib/i18n";

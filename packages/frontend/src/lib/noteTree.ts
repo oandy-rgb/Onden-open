@@ -1,7 +1,8 @@
 // The notes as a tree: which sit at the top, which sit under which, in what order. Pure, from rows to rows, so it
 // asks no store and the same answer can be worked out from any set of notes. Where a module's notes or a space's
 // 任務 note go is not decided here (lib/sidebarTidy).
-import type { ContentNode, Tag } from "./api";
+import type { Tag } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { compareChildren } from "./childOrder";
 import { nodeIndexOf } from "./nodeIndex";
 import { isPinned } from "./noteMarks";

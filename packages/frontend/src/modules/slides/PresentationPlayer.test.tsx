@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import PresentationPlayer from "./PresentationPlayer";
 import { resetAppState } from "../../lib/appStore";
-import { noWorkspaceData, type ContentNode } from "../../lib/api";
+import { noWorkspaceData } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // Playing a note: keys and swipes move between slides, each slide names the
 // sources it cites, and choosing one leaves the deck and opens that note.

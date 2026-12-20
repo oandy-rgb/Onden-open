@@ -7,7 +7,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import NoteTagCards from "../components/NoteTagCards";
 import NoteMetaLine from "../components/NoteMetaLine";
-import { noWorkspaceData, type ContentNode, type Tag } from "../lib/api";
+import { noWorkspaceData, type Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
 

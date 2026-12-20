@@ -25,7 +25,8 @@ vi.mock("../lib/data", async (original) => {
   return { ...real, drafts: { ...real.drafts, editText } };
 });
 
-import { noWorkspaceData, type Bootstrap, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import { getAppState, resetAppState, setAppState } from "../lib/appStore";
 import { dayNotes } from "../lib/data";
 import { makeDayNotes } from "../lib/data/dayNotes";

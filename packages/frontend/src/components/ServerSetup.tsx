@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { setApiBase, pageOrigin } from "../lib/api";
+import { setApiBase } from "../lib/api";
+import { pageOrigin } from "../lib/pageUrl";
 import { t, useT } from "../lib/i18n";
 import "./ServerSetup.css";
 import { isEnterKey } from "../lib/keys";

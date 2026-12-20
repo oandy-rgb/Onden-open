@@ -1,5 +1,6 @@
 import { createAuthClient } from "better-auth/react";
-import { getApiBase, pageOrigin } from "./api";
+import { getApiBase } from "./api";
+import { pageOrigin } from "./pageUrl";
 
 // better-auth client appends `/api/auth/*` to baseURL itself, so the
 // baseURL must be the SITE ORIGIN, NOT the api prefix. Passing "/api"

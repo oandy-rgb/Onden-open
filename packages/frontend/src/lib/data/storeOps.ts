@@ -2,7 +2,8 @@
 // the merge logic (especially the sync-delta application) is unit-testable
 // without React. No I/O, no hooks — every function returns a new tree.
 
-import { nodeNeedsBody, type Bootstrap, type ContentNode } from "../api";
+import { nodeNeedsBody } from "./slimRow";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import type { SyncDelta, AppliedSyncDelta } from "../localDb";
 import { applyTagCatalog } from "../tagProjection";
 import { applyCanvasMembershipChange } from "../canvasMemberships";

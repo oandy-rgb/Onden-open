@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import OverviewEditor from "../components/OverviewEditor";
-import { apiFetch, ApiError, type ContentNode } from "../lib/api";
+import { apiFetch, ApiError } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { setOnline } from "../lib/appStore";
 import { mergeInk, noteDoc, notePages, type InkDocument, type InkPages } from "@onden/markdown/ink";
 

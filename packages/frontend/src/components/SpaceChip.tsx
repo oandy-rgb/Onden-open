@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Lock, Users } from "lucide-react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useT } from "../lib/i18n";
 import { memberLabel } from "../lib/actorLabel";
 import { spaceApi, spaceLabel, useSpaces, type Space, type SpaceMember } from "../lib/spaces";

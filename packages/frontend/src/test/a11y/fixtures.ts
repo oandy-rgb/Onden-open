@@ -1,7 +1,8 @@
 // A small workspace shaped like a student's: notes with tags and properties,
 // a tag with a schema, a parent note with children, a canvas. Shared by the
 // axe surfaces so each renders with content, not empty states.
-import { type ContentNode, type Tag } from "../../lib/api";
+import { type Tag } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { ownerData } from "../ownerData";
 
 export const fixtureTags: Tag[] = [

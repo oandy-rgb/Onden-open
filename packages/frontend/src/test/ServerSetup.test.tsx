@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 // setApiBase (the checked one, lib/api) is the only api.ts surface ServerSetup
 // touches; its check has its own suite (setApiBase.test.ts). Here: what base
 // each path asks for, and what the screen does with the answer.
-vi.mock("../lib/api", () => ({ setApiBase: vi.fn(), pageOrigin: () => window.location.origin }));
+vi.mock("../lib/api", () => ({ setApiBase: vi.fn() }));
 
 import { setApiBase } from "../lib/api";
 import ServerSetup from "../components/ServerSetup";

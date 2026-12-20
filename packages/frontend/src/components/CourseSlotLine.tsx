@@ -9,7 +9,7 @@
 import { Suspense, useRef, useState } from "react";
 import { CalendarClock, NotebookPen, Plus } from "lucide-react";
 import { SCHEDULE_ATTR, classNoteKey, decodeNoteSchedule } from "@onden/markdown/note-schedule";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { addToast, useHoldsNotes, useNoteIdMarked } from "../lib/appStore";
 import { noteWriter, writeErrors } from "../lib/data";
 import { useT } from "../lib/i18n";

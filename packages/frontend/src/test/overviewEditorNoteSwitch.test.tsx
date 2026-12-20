@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { act, render, screen } from "@testing-library/react";
 import OverviewEditor from "../components/OverviewEditor";
-import { apiFetch, type ContentNode } from "../lib/api";
+import { apiFetch } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { saveInk } from "../lib/data/inkWriter";
 
 // Scan finding #3: the editor is not remounted per note. On the first render

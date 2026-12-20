@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import SchemaLens from "../components/tagPage";
-import { api, type ContentNode, type Tag } from "../lib/api";
+import { api, type Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState, setAppState } from "../lib/appStore";
 // Online decisions check the local write queue first (onlineWrite.ts); jsdom has no DB worker.
 vi.mock("../lib/localDb", async (original) => ({ ...await original<typeof import("../lib/localDb")>(), getPendingWrites: vi.fn(async () => []), upsertNode: vi.fn(async () => null) }));

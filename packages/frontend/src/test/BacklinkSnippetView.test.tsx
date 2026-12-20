@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
 import { BacklinkSnippetView } from "../components/BacklinkSnippetView";
 import { findBacklinkSnippet, findMentionSnippet } from "../lib/backlinks";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const node = (over: Partial<ContentNode>): ContentNode => ({
   id: "n", title: "T", slug: "t", markdown: "", node_type: "content", source_type: "manual", ...over,

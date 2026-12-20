@@ -10,7 +10,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { encodeInk, type InkDocument } from "@onden/markdown/ink";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const ink: InkDocument = {
   version: 1, erased: {}, page: { width: 1000 },

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { noWorkspaceData, type Bootstrap, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import type { SyncDelta } from "../lib/localDb";
 import { applySyncDelta, isEmptyDelta, patchNode, dropNode, setNodeAttr, dropNodeAttr, addNodeTag, serverCopyOver } from "../lib/data/storeOps";
 import { optimisticFields } from "../lib/data/optimisticFields";

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { flattenSidebarTree, groupRootsBySpace, sidebarWindow } from "../lib/sidebarFlatten";
-import type { ContentNode, NotePointer } from "../lib/api";
+import type { ContentNode, NotePointer } from "@onden/contract";
 
 const n = (id: string, parent: string | null = null) =>
   ({ id, title: id, slug: id, markdown: "", node_type: "content", source_type: "manual", parent_id: parent, hidden: false, order_key: "a0" }) as unknown as ContentNode;

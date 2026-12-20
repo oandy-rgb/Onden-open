@@ -11,7 +11,8 @@ vi.mock("../lib/localDb", () => ({
   storeRejectedWrite: vi.fn(async (request: object, rejection: string) => ({ ...request, id: 301, attempts: 0, rejection })),
 }));
 
-import { ApiError, type Bootstrap, type ContentNode, type Tag } from "../lib/api";
+import { ApiError, type Tag } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import { addPendingWrite, getPendingWrites, clearPendingWrite } from "../lib/localDb";
 import { makeTagWriter } from "../lib/data/tagWriter";
 import { memoryQueue } from "./helpers/memoryQueue";

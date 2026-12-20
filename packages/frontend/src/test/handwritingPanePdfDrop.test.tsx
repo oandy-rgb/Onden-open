@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import HandwritingPane from "../modules/handwriting/HandwritingPane";
-import { apiFetch, type ContentNode } from "../lib/api";
+import { apiFetch } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // A PDF dropped on a note's 「手寫」 tab becomes pages after its last page (lib/fileIntake "into-pages", lib/pdf addPdfsToNotePages):
 // the surface is closed while the pages are added, and the tab reads its pages again after. A tab that cannot take it says so.

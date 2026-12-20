@@ -1,7 +1,7 @@
 import { Suspense, useState } from "react";
 import { ChevronRight, Minus, Plus } from "lucide-react";
 import { useT } from "../lib/i18n";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import type { ReadStatus } from "../lib/data";
 import type { NoteFunctionRow } from "../modules";
 import { classNames } from "../lib/utils";

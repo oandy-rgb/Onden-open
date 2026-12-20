@@ -75,7 +75,7 @@ function mockPageBoundary(): void {
   });
 }
 import { ownerData } from "../ownerData";
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import type { AppliedSyncDelta } from "../../lib/localDb";
 import { bodyKey, mergeGuard, tokensIn, world, SERVER_ID, type WorldRequest } from "../helpers/saveWorld";
 
@@ -100,11 +100,12 @@ async function loadPage() {
   const syncStatus = await import("../../lib/data/syncStatus");
   const accountStorage = await import("../../lib/accountStorage");
   const writePositions = await import("../../lib/data/writePositions");
+  const slimRow = await import("../../lib/data/slimRow");
   void localDb;
   accountStorage.bindAccountStorage("u", "");
   world.onResponse = (path, init, response) => responses.listener?.(path, init, response as unknown as Response);
   world.makeApiError = (status) => new api.ApiError(status, JSON.stringify({ error: "x" }));
-  return { api, appStore, draftActions, optimisticFields, storeOps, writeQueue, writeRecovery, syncStatus, writePositions };
+  return { api, appStore, draftActions, optimisticFields, storeOps, writeQueue, writeRecovery, syncStatus, writePositions, slimRow };
 }
 mockPageBoundary();
 vi.resetModules();
@@ -131,7 +132,7 @@ async function reloadPage(): Promise<void> {
 }
 
 // The current page's functions, by the names the app uses.
-const nodeNeedsBody: typeof page.api.nodeNeedsBody = (...a) => page.api.nodeNeedsBody(...a);
+const nodeNeedsBody: typeof page.slimRow.nodeNeedsBody = (...a) => page.slimRow.nodeNeedsBody(...a);
 const getAppState: typeof page.appStore.getAppState = () => page.appStore.getAppState();
 const resetAppState: typeof page.appStore.resetAppState = (...a) => page.appStore.resetAppState(...a);
 const selectOverviewSelectedNode: typeof page.appStore.selectOverviewSelectedNode = (...a) => page.appStore.selectOverviewSelectedNode(...a);

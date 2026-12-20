@@ -19,7 +19,7 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import { applySyncDelta } from "../../lib/data/storeOps";
-import type { Bootstrap } from "../../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import type { AppliedSyncDelta } from "../../lib/localDb";
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
 

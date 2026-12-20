@@ -3,7 +3,7 @@ import "./helpers/offlineNetwork";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import OverviewEditor from "../components/OverviewEditor";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import type { SaveStatus } from "../lib/appStore";
 import { SLOW_SAVE_MS } from "../lib/useSaveNotice";
 

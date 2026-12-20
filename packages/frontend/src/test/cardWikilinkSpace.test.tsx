@@ -15,7 +15,8 @@ vi.mock("@xyflow/react", () => ({
 import { CardNode } from "../components/CardNode";
 import { GraphCallbacksContext } from "../components/graphCallbacks";
 import { useOverviewMode } from "../hooks/useOverviewMode";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState } from "../lib/appStore";
 
 // D43 follow-up: a [[link]] clicked on a whiteboard card resolved from the

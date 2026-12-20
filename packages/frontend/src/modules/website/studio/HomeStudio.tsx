@@ -12,9 +12,9 @@ import { expandPattern, validateDesignV2, withImplicitStacks, type PuckComponent
 import { CloudUpload } from "lucide-react";
 import { Link, Pressable, Tab, TabList, TabPanel } from "../../../components/ui";
 import { makeMarkdownRenderer } from "../../../components/markdownSurfaces";
-import { nodeNeedsBody, type ContentNode } from "../../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { addToast, useTagRows, useAllNodes } from "../../../lib/appStore";
-import { reads } from "../../../lib/data";
+import { reads, nodeNeedsBody } from "../../../lib/data";
 import { useCapabilities } from "../../../lib/capabilities";
 import { lazyWithReload } from "../../../lib/lazyWithReload";
 import { useT } from "../../../lib/i18n";

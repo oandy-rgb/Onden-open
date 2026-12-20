@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: vi.fn() }));
 
-import { api, type ContentNode } from "../lib/api";
+import { api } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { refreshSpaces, resetSpacesForTest } from "../lib/spaces";
 import { onSettingsRequest, spaceFilterStore } from "../lib/settingsRequest";

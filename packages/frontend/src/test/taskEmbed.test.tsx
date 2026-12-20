@@ -8,7 +8,7 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { nodeRefTarget } from "@onden/markdown";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const { taskWriter } = await import("../lib/data");
 const { registerTaskRefs, resolveTaskRef, taskLineRange, taskRefsFrom } = await import("../lib/taskRefs");

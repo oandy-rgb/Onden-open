@@ -3,7 +3,8 @@ import "./helpers/offlineNetwork";
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import OverviewEditor from "../components/OverviewEditor";
-import { apiFetch, type ContentNode } from "../lib/api";
+import { apiFetch } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { displayTitle, isPlaceholderTitle, noteLabel } from "../lib/noteLabel";
 
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), apiFetch: vi.fn() }));

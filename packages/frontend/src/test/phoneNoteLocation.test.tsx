@@ -3,7 +3,7 @@ import "./helpers/offlineNetwork";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import NotesWorkspace from "../components/workspace/NotesWorkspace";
-import type { Bootstrap, ContentNode } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import { noWorkspaceData } from "../lib/api";
 import { resetAppState, getAppState } from "../lib/appStore";
 import { resetOwnerViews } from "../lib/ownerViews";

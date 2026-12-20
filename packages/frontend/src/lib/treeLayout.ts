@@ -12,7 +12,7 @@
 // result sticks; tapping the action again wipes manual positions and
 // recomputes from scratch.
 
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { compareChildren } from "./childOrder";
 
 const NODE_W = 280;

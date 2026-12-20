@@ -16,7 +16,7 @@ import { decodeTaskRow, upsertTaskInto } from "./taskMirror";
 // ───────────────────────────────────────────────────────────────────────────
 import initSqlJs from "sql.js";
 import type { BindParams, Database, SqlJsStatic } from "sql.js";
-import type { Bootstrap, ContentNode, NodeEdge, NodeTask, NodeAttribute, NotePointer, AiSuggestion, Workspace, Canvas, CanvasMeta, CanvasData, Tag } from "./api";
+import type { Canvas, CanvasMeta, CanvasData, Tag } from "./api";
 import type { CanvasMembershipChange } from "./canvasMemberships";
 import type { LinkBinding, NoteAnchor } from "./blockAnchorStore";
 import { idbAdoptLegacy, idbIsStale, idbLoad as idbLoadStored, idbSave as idbSaveStored } from "./indexedDbStorage";
@@ -40,7 +40,7 @@ import { LocalDbError, type LocalDbErrorCode } from "./localDbErrors";
 import { snippetAround, queryTerms, type Snippet } from "@onden/markdown/snippet";
 import { pageTextPlain } from "@onden/markdown/page-text";
 import { INK_PAGE_ATTRS } from "@onden/markdown/ink";
-import type { CanvasMembership } from "@onden/contract";
+import type { CanvasMembership, Bootstrap, ContentNode, NodeEdge, NodeTask, NodeAttribute, NotePointer, AiSuggestion, Workspace } from "@onden/contract";
 import { isTag, PDF_TEXT_ATTR } from "@onden/markdown/contract";
 
 // Drawings stay out of the in-memory attribute map (their readers load them on open); the keys of bootstrap.ts's lean bootstrap.

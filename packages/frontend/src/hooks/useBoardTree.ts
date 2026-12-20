@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { isTagBoard } from "../lib/nodeTags";
 import type { Edge, Node } from "@xyflow/react";
-import type { Canvas, CanvasData, CanvasNodeEntry, ContentNode, Tag } from "../lib/api";
+import type { Canvas, CanvasData, CanvasNodeEntry, Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { boardTreePositions, computeBoardTree, foldedSubNoteCounts, TREE_ROW_GAP, pathFromRoot, TREE_CARD_BUDGET, toggleBranch, type TreeDepth, type TreeNoteEntry } from "../lib/boardTree";
 import { compareChildren } from "../lib/childOrder";
 import { cardLayoutHeight } from "../lib/cardDisplay";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { EXPANDED_CARD_MAX_H, FOLDED_CARD_H } from "../lib/cardDisplay";
 import {
   boardTreePositions, computeBoardTree, pathFromRoot, toggleBranch, TREE_CARD_BUDGET, TREE_CHILD_PAGE,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { noteTreeOf, type NoteOrder } from "../lib/noteTree";
 
 const note = (id: string, more: Partial<ContentNode> = {}): ContentNode =>

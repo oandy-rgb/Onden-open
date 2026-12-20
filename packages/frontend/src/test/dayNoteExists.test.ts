@@ -16,7 +16,8 @@ vi.mock("../lib/localDb", () => ({
 const space = vi.hoisted(() => ({ id: "11111111-2222-4333-8444-555555555555" }));
 vi.mock("../lib/spacesState", async (original) => ({ ...await original<typeof import("../lib/spacesState")>(), personalSpaceId: () => space.id }));
 
-import { ApiError, noWorkspaceData, type Bootstrap, type ContentNode } from "../lib/api";
+import { ApiError, noWorkspaceData } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { getPendingWrites, getRejectedWrites, storeRejectedWrite } from "../lib/localDb";
 import { forgetAbandonedAttempts } from "../lib/data/writeQueue";

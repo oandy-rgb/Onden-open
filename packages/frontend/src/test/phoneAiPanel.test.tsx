@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { loadNoteFunctionModules } from "./helpers/noteFunctionModules";
 
 // The AI conversation in its two frames. The info panel's tab (a wide screen) and the phone's bottom panel are

@@ -18,7 +18,8 @@ vi.mock("../../lib/data", async (importOriginal) => {
 });
 
 import RssReaderPanel from "./RssReaderPanel";
-import { noWorkspaceData, type ContentNode, type Tag } from "../../lib/api";
+import { noWorkspaceData, type Tag } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState, getAppState } from "../../lib/appStore";
 
 const tag = (id: string, name: string, parent_id: string | null = null) => ({ id, name, parent_id, color: "", schema_id: null }) as Tag;

@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ContentNode, Tag } from "../api";
+import type { Tag } from "../api";
+import type { ContentNode } from "@onden/contract";
 import { NOTE_COMMANDS } from "../../modules";
 import { noteActionList, noteActionsFor, noteActionView, type NoteActionContext } from "./noteActionList";
 

@@ -3,7 +3,7 @@ import { snippetAround } from "@onden/markdown";
 import {
   nodeMatchesLink,
 } from "../lib/utils";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // ── search snippet (was extractSnippet; the one rule is snippetAround, D76) ──
 

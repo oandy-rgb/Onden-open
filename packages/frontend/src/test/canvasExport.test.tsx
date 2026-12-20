@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("../lib/api", async original => ({
   ...await original<typeof import("../lib/api")>(), api: vi.fn(),
 }));
-import { api, ApiError, noWorkspaceData, type Canvas, type ContentNode, type NodeEdge } from "../lib/api";
+import { api, ApiError, noWorkspaceData, type Canvas } from "../lib/api";
+import type { ContentNode, NodeEdge } from "@onden/contract";
 import { prepareCanvasExport } from "../lib/canvasExport";
 import { useCanvasExport } from "../hooks/useCanvasExport";
 import { getAppState, resetAppState, setAppState } from "../lib/appStore";

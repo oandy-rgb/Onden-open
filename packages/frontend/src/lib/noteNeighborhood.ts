@@ -1,4 +1,5 @@
-import type { ContentNode, NodeEdge, Tag } from "./api";
+import type { Tag } from "./api";
+import type { ContentNode, NodeEdge } from "@onden/contract";
 import { countsAsBacklink, drawsInGraph } from "./edgeKinds";
 import { appliedNoteTags, nodeHasTag } from "./nodeTags";
 import { isTag } from "@onden/markdown/contract";

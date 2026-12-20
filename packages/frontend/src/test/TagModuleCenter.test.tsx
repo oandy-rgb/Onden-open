@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import SchemaLens from "../components/tagPage";
-import { api, ApiError, type ContentNode, type Tag } from "../lib/api";
+import { api, ApiError, type Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState, setAppState } from "../lib/appStore";
 import { requestTagFields } from "../lib/tagPageRequest";
 // Online decisions check the local write queue first (onlineWrite.ts); jsdom has no DB worker.

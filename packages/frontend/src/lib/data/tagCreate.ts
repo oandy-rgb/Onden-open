@@ -1,7 +1,7 @@
 // A new tag (tagWriter.create), loaded on its first call (loadedOnFirstUse): making a tag is not on the boot path, and its
 // derived id and the answer's reconciliation are not small. lib/offlineWarmup fetches it ahead (loadTagCreate), so a first
 // tag made offline still queues.
-import type { ContentNode } from "../api";
+import type { ContentNode } from "@onden/contract";
 import { tagFromNode } from "../tagProjection";
 import { upsertNode, removeNode } from "../localDb";
 import { nameBasedUUID, randomUUID } from "../uuid";

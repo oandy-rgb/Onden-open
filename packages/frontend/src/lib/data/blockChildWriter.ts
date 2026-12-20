@@ -3,7 +3,8 @@
 // says what came of it; the paragraph's `^id` and the pending edit are the
 // caller's to settle first (hooks/useBlockChildNote.ts).
 
-import { api, ApiError, type ContentNode } from "../api";
+import { api, ApiError } from "../api";
+import type { ContentNode } from "@onden/contract";
 import { t } from "../i18n";
 import { webCryptoSha256 } from "../hex";
 import { makeOnlineOperation } from "./onlineWrite";

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef } from "react";
-import { nodeNeedsBody, type CanvasData, type NodeEdge } from "../lib/api";
+import type { CanvasData } from "../lib/api";
+import type { NodeEdge } from "@onden/contract";
 import { addToast, getActiveCanvas, getAppState, getNode, selectCanvases, setSelectedId, useAppSelector, useOnline, useSelectedId } from "../lib/appStore";
 import { canDelete, DERIVED_ARROW_HINT, edgeRole, existingRelation } from "../lib/edgeKinds";
-import { dataSync, runBackgroundWrite, backgroundWrite, canvasWriter, relationWriter, tagWriter, drafts, nodeActions, nodeMutations, noteWriter, placementRefusal } from "../lib/data";
+import { dataSync, runBackgroundWrite, backgroundWrite, canvasWriter, relationWriter, tagWriter, drafts, nodeActions, nodeMutations, noteWriter, placementRefusal, nodeNeedsBody } from "../lib/data";
 import { clampNoteTitle, NODE_TITLE_MAX } from "@onden/markdown";
 import type { BoardClipboardOps } from "./useBoardClipboard";
 import { useCapabilities } from "../lib/capabilities";

@@ -11,7 +11,7 @@ import { useState } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SchemaRow } from "../components/attributes/SchemaRow";
-import type { ContentNode, SchemaField } from "../lib/api";
+import type { ContentNode, SchemaField } from "@onden/contract";
 
 const allNodes = [["a", "Alpha"], ["b", "Beta"], ["c", "Gamma"]].map(([id, title]) => ({ id, title, hidden: false })) as unknown as ContentNode[];
 

@@ -25,7 +25,8 @@ import { createKindsFor } from "../lib/createKinds";
 import { shellFeatureModule, shellFeatureOnIn } from "../lib/shellFeatures";
 import { importedFeatures } from "../hooks/useImportedFeatures";
 import { splitTagSections } from "../lib/tagTree";
-import type { ContentNode, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import {
   BUILT_IN_MODULES, MODULES, MODULE_SETTINGS, NOTE_VIEW_MODULES, hiddenNoteViewLayouts, TAG_FUNCTIONS, enabledTagFunctions, importedModules, inModuleLibrary,
   isAlwaysOn, moduleFilterFor, noteCommandsOf, noteSwitchesOf, readingSectionsFor, slashInsertsOf, tagPageSectionsOf, collectDayItems,

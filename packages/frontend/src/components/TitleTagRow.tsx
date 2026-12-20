@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
-import type { ContentNode, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { addToast } from "../lib/appStore";
 import { useT } from "../lib/i18n";
 import { tagWriter } from "../lib/data";

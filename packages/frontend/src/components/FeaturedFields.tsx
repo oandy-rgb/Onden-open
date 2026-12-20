@@ -1,6 +1,7 @@
 import { useFieldSave } from "./attributes/useFieldSave";
 import { Suspense, useEffect, useRef, useState } from "react";
-import type { SchemaField, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { SchemaField } from "@onden/contract";
 import { storageType } from "@onden/markdown";
 import { useT } from "../lib/i18n";
 import "./FeaturedFields.css";

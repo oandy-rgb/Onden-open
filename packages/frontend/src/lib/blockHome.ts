@@ -13,9 +13,8 @@
 import { noteHasBlock } from "@onden/markdown";
 import { anchorSpansOf } from "./blockAnchorStore";
 import { reads } from "./data";
-import type { ContentNode } from "./api";
 import type { WikilinkNode } from "./wikilinks";
-import type { BlockHome } from "@onden/contract";
+import type { BlockHome, ContentNode } from "@onden/contract";
 import { registerModuleState } from "./moduleState";
 import { nodeIndexOf } from "./nodeIndex";
 

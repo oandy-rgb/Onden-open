@@ -16,7 +16,7 @@ import { taskTagRefusal, tellTask } from "./editorBlocks";
 import { rememberCopiedPartLink } from "./copiedPartLink";
 import { rememberCopiedBlock } from "./recentBlocksStore";
 import { getCompletions, type TagItem } from "./editorCompletion";
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { resolveEmbed } from "./embeds";
 import { tagName } from "./hashtags";
 import { nodeIndexOf } from "./nodeIndex";

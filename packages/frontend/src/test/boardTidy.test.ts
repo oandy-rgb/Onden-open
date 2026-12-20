@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import { tidyPositions } from "../lib/boardTidy";
 import { computeBoardTree, foldedSubNoteCounts } from "../lib/boardTree";
-import type { CanvasNodeEntry, ContentNode } from "../lib/api";
+import type { CanvasNodeEntry } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import { arrangedSlot } from "../lib/cardGeometry";
 import { FOLDED_CARD_H } from "../lib/cardDisplay";
 
@@ -116,7 +117,7 @@ describe("tidy up", () => {
 // (KnowledgeWorkspace.runArrange), so a single undo puts every card back.
 import { vi } from "vitest";
 import { useCanvasActions } from "../hooks/useCanvasActions";
-import type { Bootstrap, Canvas } from "../lib/api";
+import type { Canvas } from "../lib/api";
 
 describe("tidy up as an action", () => {
   const useActions = (saveCanvasData: (id: string, data: unknown) => void, board: Canvas, notes: ContentNode[], foldedSubNotes?: ReadonlyMap<string, number>) => useCanvasActions({

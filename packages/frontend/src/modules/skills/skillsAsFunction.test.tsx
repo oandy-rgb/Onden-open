@@ -5,7 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { readSkillSettings, skillNoteMarkdown } from "@onden/markdown";
-import type { ContentNode, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { setData, setOnline } from "../../lib/appStore";
 import { setLocalePref } from "../../lib/i18n";
 import { tagWriter } from "../../lib/data/domainWriters";

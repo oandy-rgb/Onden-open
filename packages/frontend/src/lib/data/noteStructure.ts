@@ -12,7 +12,7 @@ import { randomUUID } from "../uuid";
 import { shownParentId } from "../utils";
 import { nodeIndexOf } from "../nodeIndex";
 import { addToast, getAppState, getNode } from "../appStore";
-import type { ContentNode } from "../api";
+import type { ContentNode } from "@onden/contract";
 import { planSiblingOrder, sortChildren } from "../childOrder";
 import { t } from "../i18n";
 import type { OnlineSubmit } from "./onlineWrite";

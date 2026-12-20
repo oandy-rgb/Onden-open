@@ -9,7 +9,8 @@ vi.mock("../lib/localDb", () => ({
   storeRejectedWrite: vi.fn(async (request, rejection) => ({ ...request, id: 301, attempts: 0, rejection })),
 }));
 
-import { ApiError, type ContentNode } from "../lib/api";
+import { ApiError } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { upsertNode, removeNode, addPendingWrite, upsertAttribute, removeAttribute, getPendingWrites, clearPendingWrite } from "../lib/localDb";
 import { memoryQueue } from "./helpers/memoryQueue";
 

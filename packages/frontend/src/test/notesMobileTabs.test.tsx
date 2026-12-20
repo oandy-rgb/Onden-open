@@ -6,7 +6,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import NotesWorkspace from "../components/workspace/NotesWorkspace";
-import { noWorkspaceData, type ContentNode, type Tag } from "../lib/api";
+import { noWorkspaceData, type Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useBoardPhoneNav } from "../components/BoardPhoneNav";
 import { resetAppState } from "../lib/appStore";
 import { resetOwnerViews } from "../lib/ownerViews";

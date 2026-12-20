@@ -3,7 +3,8 @@
 // row (hooks/useNoteSwitch) and the note's ⋯ / ⌘K command that turns it on
 // (modules/index NOTE_COMMANDS) both go through here.
 
-import type { ContentNode, Tag } from "./api";
+import type { Tag } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { addToast } from "./appStore";
 import { tagWriter, writeErrors } from "./data";
 import { t } from "./i18n";

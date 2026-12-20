@@ -30,7 +30,7 @@ vi.mock("../lib/data", async (original) => {
 vi.mock("../modules/daily/day/DayPane", async (original) => (await import("./helpers/taskCalendarChunk")).slowTaskCalendarChunk(original));
 import "../modules";
 import TasksMode from "../modules/tasks/TasksMode";
-import type { ContentNode, NodeTask } from "../lib/api";
+import type { ContentNode, NodeTask } from "@onden/contract";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { getAppState, resetAppState, setData } from "../lib/appStore";
 import { addDays, todayId } from "../lib/localDate";

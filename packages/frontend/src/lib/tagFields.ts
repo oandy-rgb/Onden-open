@@ -1,5 +1,6 @@
 import { cutToGraphemes, fieldNameClashes, isAttributeKey, newFieldNameClashes, normalizeText, WORD_CHARS, type FieldClashRow } from "@onden/markdown";
-import type { SchemaField, Tag } from "./api";
+import type { Tag } from "./api";
+import type { SchemaField } from "@onden/contract";
 
 // Field inheritance (docs/architecture/module-library.md rule 2): the fields
 // notes with a tag get are its own plus those of every tag it extends, the

@@ -45,7 +45,8 @@ vi.mock("../lib/data/refusedValueSettle", async (importOriginal) => {
   };
 });
 
-import { ApiError, type Bootstrap } from "../lib/api";
+import { ApiError } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import type { AppliedSyncDelta } from "../lib/localDb";
 import { ownerData } from "./ownerData";
 import { getAppState, resetAppState, setData } from "../lib/appStore";

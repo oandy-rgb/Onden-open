@@ -7,7 +7,8 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import type { CardPosition, CanvasPositions } from "../lib/sectionCarry";
-import type { CanvasData, GraphPosition } from "../lib/api";
+import type { CanvasData } from "../lib/api";
+import type { GraphPosition } from "@onden/contract";
 import { useBoardHistory } from "./useBoardHistory";
 
 /** One gesture: where it moved things from, and (once known) to. */

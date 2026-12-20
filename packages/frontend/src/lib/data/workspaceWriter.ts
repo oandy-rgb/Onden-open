@@ -1,4 +1,5 @@
-import { api, type Bootstrap, type SiteConfig, type Tag, type Workspace } from "../api";
+import { api, type Tag } from "../api";
+import type { Bootstrap, SiteConfig, Workspace } from "@onden/contract";
 import { upsertWorkspace } from "../localDb";
 import { optimisticFields } from "./optimisticFields";
 import { makeWriteLifecycle, reconcileFields } from "./writeLifecycle";

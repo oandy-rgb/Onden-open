@@ -18,7 +18,7 @@ vi.mock("../lib/localDb", async (original) => ({
 import { makePointerPrimary, pinPointer, unpinPointer } from "../lib/data/pointerWriter";
 import { ApiError } from "../lib/api";
 import { getAppState, getNode, resetAppState, setData } from "../lib/appStore";
-import type { ContentNode, NotePointer } from "../lib/api";
+import type { ContentNode, NotePointer } from "@onden/contract";
 
 const errors = () => getAppState().toasts.filter((toast) => toast.kind === "error");
 function respond(status: number, body: unknown = {}) {

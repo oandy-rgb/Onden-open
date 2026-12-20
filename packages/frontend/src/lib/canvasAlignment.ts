@@ -1,5 +1,5 @@
 import type { Node } from "@xyflow/react";
-import type { GraphPosition } from "./api";
+import type { GraphPosition } from "@onden/contract";
 import { DEFAULT_CARD_H, DEFAULT_CARD_W } from "./cardGeometry";
 
 export type CanvasAlignment = "left" | "centerX" | "right" | "top" | "middleY" | "bottom" | "distH" | "distV";

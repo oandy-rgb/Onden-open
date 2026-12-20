@@ -9,7 +9,8 @@ vi.mock("../lib/localDb", () => ({
   getNodeAttributeRecord: vi.fn(), upsertCanvas: vi.fn(), removeCanvas: vi.fn(), loadCanvas: vi.fn(),
   addPendingWrite: vi.fn(), getPendingWrites: vi.fn(),
 }));
-import { ApiError, noWorkspaceData, type Bootstrap, type Canvas, type CanvasMeta, type ContentNode } from "../lib/api";
+import { ApiError, noWorkspaceData, type Canvas, type CanvasMeta } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import * as db from "../lib/localDb";
 import { makeTaskWriter } from "../lib/data/taskWriter";
 import { makePropertyWriter } from "../lib/data/propertyWriter";

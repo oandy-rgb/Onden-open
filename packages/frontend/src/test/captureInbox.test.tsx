@@ -23,7 +23,8 @@ import "../modules";
 import InboxScreen from "../modules/capture/InboxScreen";
 import CaptureNavIndicator from "../modules/capture/CaptureNavIndicator";
 import { bindAccountStorage } from "../lib/accountStorage";
-import { noWorkspaceData, type ContentNode, type Tag } from "../lib/api";
+import { noWorkspaceData, type Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState, setBootstrapped, setData } from "../lib/appStore";
 import { INBOX_TAG, INBOX_TAG_ID } from "./helpers/captureProps";
 

@@ -1,4 +1,4 @@
-import type { FieldDef } from "../../lib/api";
+import type { FieldDef } from "@onden/contract";
 import { t as tr } from "../../lib/i18n";
 import { VIEW_MODULES, type ViewModuleSpec } from "../../modules";
 

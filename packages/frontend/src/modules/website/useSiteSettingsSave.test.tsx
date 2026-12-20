@@ -2,7 +2,7 @@
 // this device must not send the old value of a key it did not change.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import type { SiteConfig } from "../../lib/api";
+import type { SiteConfig } from "@onden/contract";
 import { useSiteSettingsSave } from "./useSiteSettingsSave";
 
 afterEach(cleanup);

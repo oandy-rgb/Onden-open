@@ -1,6 +1,6 @@
 import { memo, Suspense, useDeferredValue, useId, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useAppSelector, useAllNodes } from "../lib/appStore";
 import { findBacklinkSnippet, findMentionSnippet, type BacklinkSnippet } from "../lib/backlinks";
 import { setPendingCursor } from "../lib/cursorHandoff";

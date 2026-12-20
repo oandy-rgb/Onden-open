@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import SchemaLens from "../components/tagPage";
 import MemberList from "../components/MemberList";
-import { api, type ContentNode, type Tag } from "../lib/api";
+import { api, type Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
 

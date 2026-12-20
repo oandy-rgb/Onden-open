@@ -13,7 +13,7 @@
 import initSqlJs from "sql.js";
 import { describe, expect, it } from "vitest";
 import { timeMs } from "../../../../scripts/bench/stats.mjs";
-import type { ContentNode } from "../../src/lib/api";
+import type { ContentNode } from "@onden/contract";
 import { patchedBody } from "../../src/lib/data/patchedBody";
 import { prepareLocalDatabase } from "../../src/lib/localDbSchema";
 import { upsertNodeInto } from "../../src/lib/localMirror";

@@ -5,7 +5,8 @@ import ForceGraph2D, {
   type NodeObject as FGNodeObject,
   type LinkObject as FGLinkObject,
 } from "react-force-graph-2d";
-import type { ContentNode, NodeEdge, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode, NodeEdge } from "@onden/contract";
 import { capGraphNodes, GRAPH_NODE_CAP } from "./graphCap";
 import { ellipsize } from "@onden/markdown";
 import { Maximize2, SlidersHorizontal } from "lucide-react";

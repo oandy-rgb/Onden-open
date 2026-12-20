@@ -1,4 +1,4 @@
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { byUpdatedDesc } from "./noteOrder";
 import { listsAsNote } from "./nodeTags";
 

@@ -72,7 +72,8 @@ import { loadBootstrapList, importDatabase, persistBootstrap, persistRemoteNode,
 import { ApiError } from "../lib/api";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { getStoragePref, getStoredDirHandle, requestDirPermission, readDbFromDir } from "../lib/fileSystemStorage";
-import type { Bootstrap, Canvas, ContentNode } from "../lib/api";
+import type { Canvas } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import type { SyncDelta } from "../lib/localDb";
 
 const EMPTY = (le: number) => ({

@@ -2,7 +2,7 @@ import { upsertManualGraphPosition } from "../manualGraphPositions";
 import { makeWriteLifecycle } from "./writeLifecycle";
 import { putGraphPosition } from "../localDb";
 import { optimisticFields } from "./optimisticFields";
-import type { GraphPosition } from "../api";
+import type { GraphPosition } from "@onden/contract";
 import type { DataCtx } from "./types";
 
 /** Hand-placed node positions on the global graph (node_positions,

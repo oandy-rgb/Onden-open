@@ -1,4 +1,4 @@
-import type { GraphPosition } from "./api";
+import type { GraphPosition } from "@onden/contract";
 
 // Pure helpers for the user's MANUAL node placements on the global graph surface
 // (node_positions, surface='graph') — i.e. where someone hand-dragged a node to,

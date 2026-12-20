@@ -1,6 +1,8 @@
 import { Bell, Blocks, Bot, CalendarDays, Clock, Home, History, Info, Keyboard, Languages, NotebookPen, PanelBottom, PenLine, Palette, Shield, UserRound, Users, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { getApiBase, markdownExportUrl, setApiBase, reloadPage, pageOrigin } from "../lib/api";
+import { getApiBase, setApiBase } from "../lib/api";
+import { reloadPage, pageOrigin } from "../lib/pageUrl";
+import { markdownExportUrl } from "../hooks/useNoteExport";
 import { confirmDialog } from "../components/ConfirmDialog";
 import {
   getStoragePref,

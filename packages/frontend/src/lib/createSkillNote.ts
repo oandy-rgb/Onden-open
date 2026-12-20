@@ -16,7 +16,7 @@
 // space that lets AI read notes.
 import { randomUUID } from "./uuid";
 import { skillNoteMarkdown, type SkillNoteInput, cutToUnits } from "@onden/markdown";
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { addToast } from "./appStore";
 import { noteWriter } from "./data";
 import { t } from "./i18n";

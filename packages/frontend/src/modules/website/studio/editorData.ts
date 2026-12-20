@@ -8,8 +8,10 @@ import { compareText, compareTitles, firstImage, mediaSrc, noteSummary } from "@
 import { walkHome, type SiteDesignV2, type SiteRow } from "@onden/site";
 import type { SiteNote, SiteRenderMeta } from "@onden/site/react";
 import { TAG_PAGE_ROWS_MAX } from "@onden/markdown";
-import type { ContentNode, Tag } from "../../../lib/api";
-import { getApiBase, nodeNeedsBody } from "../../../lib/api";
+import type { Tag } from "../../../lib/api";
+import { nodeNeedsBody } from "../../../lib/data";
+import type { ContentNode } from "@onden/contract";
+import { getApiBase } from "../../../lib/api";
 import { splitTagSections } from "../../../lib/tagTree";
 import { nodeTagIds, shownTags, listsAsNote } from "../../../lib/nodeTags";
 import { isShownPropertyKey } from "../../../lib/childFields";

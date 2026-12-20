@@ -5,7 +5,8 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import ContextMenu from "../components/ContextMenu";
-import { ApiError,  type ContentNode } from "../lib/api";
+import { ApiError } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { addToast, getAppState, resetAppState } from "../lib/appStore";
 import { nodeActions, reads, relationWriter, tagWriter } from "../lib/data";
 import { resetEdgeKindsForTest } from "../lib/edgeKinds";

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { addToast, getAppState, startWorking, subscribeApp, getNode, type WorkingNotice } from "../lib/appStore";
 import { WriteActionError, drafts, writeErrors } from "../lib/data";
 import type { NoteExportFormat, NoteExportOptions } from "../lib/noteExport";
-import { t } from "../lib/i18n";
+import { getLocale, t } from "../lib/i18n";
+import { getApiBase } from "../lib/api";
 import { downloadBlob } from "../lib/download";
 import { ClipboardRefused, writeClipboardLater } from "../lib/clipboard";
 
@@ -12,6 +13,12 @@ import { ClipboardRefused, writeClipboardLater } from "../lib/clipboard";
 const loadNoteExport = () => import("../lib/noteExport");
 // The words of the "saved" answer load with the export, not at boot.
 const savedAs = async (name: string) => (await import("../lib/pressFeedback")).savedMessage(name);
+
+/** The whole-workspace Markdown download, in the language the app is shown in (it names the task list and the
+ *  "left out" file). A link the browser downloads itself; the per-note exports are below. */
+export function markdownExportUrl(): string {
+  return `${getApiBase()}/api/export/markdown.zip${getLocale() === "en" ? "?lang=en" : ""}`;
+}
 
 /** Export failures surface as themselves; only the clipboard's own refusal
  * reads as "could not copy". */

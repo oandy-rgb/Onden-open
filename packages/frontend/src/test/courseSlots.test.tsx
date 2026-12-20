@@ -10,7 +10,8 @@ import { SCHEDULE_ATTR, classNoteKey, decodeNoteSchedule, encodeNoteSchedule } f
 import CourseSlotEditor from "../components/CourseSlotEditor";
 import CourseSlotLine from "../components/CourseSlotLine";
 import { propertyWriter } from "../lib/data";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
 import { classNoteTitle, inWeekOrder, meetingNow, slotPhrase } from "../lib/courseSlots";

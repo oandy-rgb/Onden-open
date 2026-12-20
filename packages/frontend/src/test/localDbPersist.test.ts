@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { persistBootstrapInto, persistBootstrapMetaInto, fillAttributesInto, planDrawingDownload, replaceStaleCopiesInto, drawingCopyKey, persistTagCatalogInto, slimBootstrapNodeDrops, dropNodeFromMirror } from "../lib/localDbPersist";
 import { upsertNodeInto, upsertAttributeInto } from "../lib/localMirror";
 import { restoreTagCatalog, tagFromNode } from "../lib/tagProjection";
-import type { Bootstrap, ContentNode } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 
 // Drives the real persist logic against a real in-memory sql.js DB (sql.js runs
 // fine under Node; only the worker module's wasm-on-jsdom path can't). This is

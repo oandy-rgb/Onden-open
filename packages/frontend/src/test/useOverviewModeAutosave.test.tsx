@@ -16,7 +16,8 @@ vi.mock("../lib/localDb", () => ({
   clearPendingWrite: vi.fn(async () => {}),
 }));
 
-import { api, ApiError, noWorkspaceData, type Bootstrap, type ContentNode } from "../lib/api";
+import { api, ApiError, noWorkspaceData } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import { useOverviewMode } from "../hooks/useOverviewMode";
 import { resetAppState, setSelectedId, getAppState, setData } from "../lib/appStore";
 import { typeIntoDraft, restoreOverviewDraft, prepareEditorForExit, editNoteText, saveNoteBody, beginBodyRewrite, __resetDraftStateForTests } from "../lib/data/draftActions";

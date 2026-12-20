@@ -7,7 +7,7 @@
 //     The personal space's top level is the default, so choosing it stores none.
 // A note under a note always takes that note's space (the database keeps them
 // equal), so only a top-level target carries a space.
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { capabilitiesFor } from "./capabilities";
 import { PREFS, getPref, removePref, setPref } from "./prefs";
 import type { Space } from "./spaces";

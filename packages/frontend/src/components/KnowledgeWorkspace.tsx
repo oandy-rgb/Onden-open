@@ -131,7 +131,7 @@ function fitPadding(minimap: boolean): NonNullable<FitViewOptions["padding"]> {
 
 export type { BoardView, BoardActions } from "../hooks/boardWorkspaceTypes";
 import type { BoardView, BoardActions } from "../hooks/boardWorkspaceTypes";
-import type { NodeEdge } from "../lib/api";
+import type { NodeEdge } from "@onden/contract";
 
 export type KnowledgeWorkspaceProps = {
   board: BoardView;

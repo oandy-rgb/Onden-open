@@ -1,4 +1,5 @@
-import type { ContentNode, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { nodeHasTag, nodeTagIds } from "../../lib/nodeTags";
 import { isShownPropertyKey } from "../../lib/childFields";
 import { tagFields } from "../../lib/tagFields";

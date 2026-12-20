@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CornerLeftUp, CornerRightDown, ArrowRight, ArrowLeft, Maximize2, ChevronDown, ChevronRight, Tag } from "lucide-react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useEdgeKinds } from "../lib/edgeKinds";
 import { useT } from "../lib/i18n";
 import type { NoteRelation } from "../lib/noteNeighborhood";

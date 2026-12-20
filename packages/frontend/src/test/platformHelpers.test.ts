@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { isBrowserOnline, prefersSavedData } from "../lib/browserNetwork";
 import { serviceWorkerContainer } from "../lib/storagePersist";
 import { systemLanguageTag } from "../lib/i18n";
-import { pageHref, pageOrigin, reloadPage } from "../lib/api";
+import { pageHref, pageOrigin, reloadPage } from "../lib/pageUrl";
 import { canObserveIntersection, observeIntersection } from "../lib/noteTitleVisibility";
 import { popOverlayEntry, pushOverlayEntry } from "../hooks/useUrlLocation";
 

@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({ api: vi.fn(), toast: vi.fn() }));
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: (...args: unknown[]) => mocks.api(...args) }));
 vi.mock("../lib/appStore", async (original) => ({ ...await original<typeof import("../lib/appStore")>(), addToast: (...args: unknown[]) => mocks.toast(...args) }));
 
-import { ApiError, noWorkspaceData, type ContentNode } from "../lib/api";
+import { ApiError, noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { resetAppState, setOnline } from "../lib/appStore";
 import { declareHost } from "../lib/hostCapabilities";

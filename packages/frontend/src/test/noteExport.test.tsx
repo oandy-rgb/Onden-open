@@ -8,7 +8,8 @@ vi.mock("../lib/api", async original => ({
   postRead: (path: string, body: unknown, init: RequestInit = {}) => request(path, { ...init, method: "POST", body: JSON.stringify(body) }),
 }));
 vi.mock("../lib/localDb", () => ({ flushLocalDbSync: vi.fn() }));
-import { noWorkspaceData, type ContentNode, ApiError } from "../lib/api";
+import { noWorkspaceData, ApiError } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState, setAppState } from "../lib/appStore";
 import { resetDraftForNode, typeIntoDraft, __resetDraftStateForTests } from "../lib/data/draftActions";
 import { snapshotNoteForExport, renderNoteExport, noteExportFilename } from "../lib/noteExport";

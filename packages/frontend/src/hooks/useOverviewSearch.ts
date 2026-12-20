@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { reads, type NoteSearchOutcome } from "../lib/data";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useAppSelector, selectSearchableNodes } from "../lib/appStore";
 import { parseSearchQuery, type Snippet } from "@onden/markdown";
 import { ancestorsOf, indexById } from "../lib/treeWalk";

@@ -15,8 +15,7 @@ import { excerptBlockSpans, parseExcerpts, sameExcerpt, type Excerpt, type Excer
 import { isNote } from "@onden/markdown/contract";
 import { addToast, useAllNodes } from "../../lib/appStore";
 import { nodeIndexOf } from "../../lib/nodeIndex";
-import { nodeNeedsBody } from "../../lib/api";
-import { noteBodyEdits, savedFor, writeAckMessage, writeErrors, type BodyEditResult } from "../../lib/data";
+import { nodeNeedsBody, noteBodyEdits, savedFor, writeAckMessage, writeErrors, type BodyEditResult } from "../../lib/data";
 import { t } from "../../lib/i18n";
 import { useBlockChildNote } from "../../hooks/useBlockChildNote";
 import { confirmDialog } from "../../components/ConfirmDialog";

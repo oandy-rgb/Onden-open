@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { Presentation } from "lucide-react";
 import InfoFunctions from "../components/InfoFunctions";
-import { type ContentNode, type NodeEdge, type NodeTask } from "../lib/api";
 import { setLocalePref } from "../lib/i18n";
 import taskNoteFunctionRows from "../modules/tasks/noteFunctionRows";
 import canvasNoteFunctionRows from "../modules/canvas/noteFunctionRows";
@@ -16,7 +15,7 @@ import type { NoteFunctionEnv, NoteFunctionRow } from "../modules";
 
 vi.mock("../modules/tasks/openQuickAddTask", () => ({ openQuickAddTask: vi.fn() }));
 import { openQuickAddTask } from "../modules/tasks/openQuickAddTask";
-import type { SuggestionItem } from "@onden/contract";
+import type { SuggestionItem, ContentNode, NodeEdge, NodeTask } from "@onden/contract";
 import type { CanvasMembership } from "@onden/contract";
 
 // The rows of the info panel's 「功能」 tab: each module's row with data and without, the card itself,

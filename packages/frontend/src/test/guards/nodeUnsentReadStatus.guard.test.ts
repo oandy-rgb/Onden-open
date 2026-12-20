@@ -9,7 +9,8 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
 vi.mock("../../lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../lib/api")>()), api: apiMock }));
 
-import { noWorkspaceData, type NodeTask } from "../../lib/api";
+import { noWorkspaceData } from "../../lib/api";
+import type { NodeTask } from "@onden/contract";
 import { resetAppState } from "../../lib/appStore";
 import { declareHost } from "../../lib/hostCapabilities";
 import { noteDeviceWrite } from "../../lib/data/deviceSendState";

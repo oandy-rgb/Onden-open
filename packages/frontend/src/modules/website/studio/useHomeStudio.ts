@@ -4,10 +4,9 @@
 // same autosave, `rev` / design_stale handling and offline copy as before.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PuckData, SiteDesignV2 } from "@onden/site";
-import type { Bootstrap } from "../../../lib/api";
-import { nodeNeedsBody } from "../../../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import { addToast } from "../../../lib/appStore";
-import { createAutosave, propertyWriter, reads, runBackgroundWrite, WriteActionError, type AutosaveStatus } from "../../../lib/data";
+import { createAutosave, propertyWriter, reads, runBackgroundWrite, WriteActionError, type AutosaveStatus, nodeNeedsBody } from "../../../lib/data";
 import { t } from "../../../lib/i18n";
 import { useSpaces } from "../../../lib/spaces";
 import { makeWebsiteWriter } from "../websiteWriter";

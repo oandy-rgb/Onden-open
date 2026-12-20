@@ -1,7 +1,7 @@
 // lib/tasks/todayCandidates: which open tasks the 今天 card offers to put on today, and in what order.
 import { describe, expect, it } from "vitest";
 import { CANDIDATES_SHOWN, todayCandidates, toTaskItem, type TaskItem } from "../lib/tasks";
-import type { NodeTask } from "../lib/api";
+import type { NodeTask } from "@onden/contract";
 
 const today = "2026-11-09";
 const item = (id: string, extra: Record<string, unknown> = {}): TaskItem =>

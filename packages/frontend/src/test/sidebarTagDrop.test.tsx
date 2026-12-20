@@ -11,7 +11,8 @@ import { act, renderHook } from "@testing-library/react";
 vi.mock("../lib/localDb", () => ({ getPendingWrites: vi.fn(async () => []), upsertNode: vi.fn(async () => {}), removeNode: vi.fn(async () => {}), addPendingWrite: vi.fn(async () => {}) }));
 
 import { useSidebarDrag } from "../hooks/useSidebarDrag";
-import { noWorkspaceData, type ContentNode, type Tag } from "../lib/api";
+import { noWorkspaceData, type Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState } from "../lib/appStore";
 import { tagWriter } from "../lib/data";
 

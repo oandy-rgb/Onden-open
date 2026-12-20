@@ -35,7 +35,8 @@ import { excerptBlock, parseExcerpts } from "@onden/markdown";
 import { replaceAllAnchors } from "../../lib/blockAnchorStore";
 import { addPendingWrite } from "../../lib/localDb";
 import { bindAccountStorage } from "../../lib/accountStorage";
-import { noWorkspaceData, type ContentNode } from "../../lib/api";
+import { noWorkspaceData } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState } from "../../lib/appStore";
 import "../../modules"; // the module registry (the 日記 switch reads it)
 import { knowPersonalSpace } from "../../test/helpers/knownSpaces";

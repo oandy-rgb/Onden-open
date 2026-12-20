@@ -18,7 +18,8 @@ vi.mock("../lib/localDb", async (original) => ({
 }));
 
 import { useNodeCreation } from "../hooks/useNodeCreation";
-import { ApiError, type Bootstrap, type ContentNode } from "../lib/api";
+import { ApiError } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import { getAppState, resetAppState, setData } from "../lib/appStore";
 import { todayId } from "../lib/localDate";
 import { knowPersonalSpace } from "./helpers/knownSpaces";

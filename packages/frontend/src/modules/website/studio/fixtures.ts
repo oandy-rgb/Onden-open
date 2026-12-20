@@ -1,6 +1,7 @@
 // Test data for the studio: a handful of notes and tags as the store holds them. A note starts kept off the site
 // (「不發布」: in a space that publishes, a note with words is on it otherwise); `published` puts it on.
-import type { ContentNode, Tag } from "../../../lib/api";
+import type { Tag } from "../../../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 export const published = { _published: "true" };
 export const kept = { _published: "false" };

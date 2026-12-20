@@ -3,7 +3,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { act, type ComponentType } from "react";
 import { setAppState } from "../lib/appStore";
 import { noWorkspaceData } from "../lib/api";
-import type { Tag, SchemaField } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { SchemaField } from "@onden/contract";
 import FeaturedFields from "../components/FeaturedFields";
 import { SchemaRow } from "../components/attributes";
 

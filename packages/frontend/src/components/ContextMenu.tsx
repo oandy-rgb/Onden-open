@@ -6,7 +6,7 @@ import { nodeActions, noteActionsFor, noteMarkActions, relationWriter, runBackgr
 import { useCapabilities } from "../lib/capabilities";
 import { t } from "../lib/i18n";
 import { canDelete, canRetype, DERIVED_ARROW_HINT, useEdgeKinds } from "../lib/edgeKinds";
-import type { ContentNode, NodeEdge } from "../lib/api";
+import type { ContentNode, NodeEdge } from "@onden/contract";
 import { ChevronRight } from "lucide-react";
 import { createKindsFor } from "../lib/createKinds";
 import { useModuleFilter } from "../hooks/useModuleFilter";

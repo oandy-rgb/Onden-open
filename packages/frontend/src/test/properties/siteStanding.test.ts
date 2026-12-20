@@ -17,7 +17,7 @@ import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
 import { modelPublished, worldArb, type World } from "../../../../backend/src/test/helpers/publishSetModel";
 import { newNoteSiteDefault } from "@onden/markdown";
 import { publishBlocker, siteStanding, PUBLISHED_ATTR } from "../../modules/website/publishBlocker";
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import type { Space } from "../../lib/spaces";
 
 const spaceOf = (id: string, publish: boolean): Space => ({

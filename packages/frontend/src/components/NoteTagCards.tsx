@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import type { ContentNode, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useTagRows, useAllNodes } from "../lib/appStore";
 import { propertyWriter } from "../lib/data";
 import { useT } from "../lib/i18n";

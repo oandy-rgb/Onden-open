@@ -9,7 +9,7 @@ import { newBlockId } from "@onden/markdown";
 import {
   SCHEDULE_ATTR, SCHEDULE_MAX_SLOTS, decodeNoteSchedule, encodeNoteSchedule, type ScheduleSlot, type ScheduleWeekday,
 } from "@onden/markdown/note-schedule";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { propertyWriter } from "../lib/data";
 import { useT } from "../lib/i18n";
 import { WEEKDAY_WORDS, inWeekOrder, slotPhrase } from "../lib/courseSlots";

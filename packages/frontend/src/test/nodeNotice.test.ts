@@ -71,7 +71,7 @@ describe("a device whose browser did not promise to keep its storage (hostCan(\"
 describe("what counts as a change of this page's (lib/browserAppBridge.ts onPageWrite)", () => {
   it("a write the page's backend took, not a read, a refused write, or the exchange's own requests", async () => {
     const { installFetchBridge, onPageWrite } = await import("../lib/browserAppBridge");
-    const { pageOrigin } = await import("../lib/api");
+    const { pageOrigin } = await import("../lib/pageUrl");
     const realFetch = window.fetch;
     const realEventSource = window.EventSource;
     try {

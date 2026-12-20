@@ -1,12 +1,11 @@
 import { useEffect, useRef, type MouseEvent } from "react";
 import { NotePreview } from "./markdownSurfaces";
-import type { ContentNode } from "../lib/api";
 import type { WikilinkSource } from "../lib/wikilinks";
 import { sourceOffsetFromPreviewText } from "../lib/viewSwitch";
 import { citationCount, groupCitations } from "../lib/blockSafety";
 import "./ObsidianImport.css";
 import { caretFromPoint, currentSelection } from "../lib/documentAccess";
-import type { BlockCitationRow } from "@onden/contract";
+import type { BlockCitationRow, ContentNode } from "@onden/contract";
 
 type Props = {
   draft: string;

@@ -17,7 +17,7 @@ import { ALL_MODULES, moduleFilterFor } from "../modules";
 import { useNodeCreation } from "../hooks/useNodeCreation";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { getAppState, resetAppState } from "../lib/appStore";
-import { type Bootstrap } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import { claimNoteTitleFocus } from "../lib/cardTitleFocus";
 import { ownerData } from "./ownerData";
 

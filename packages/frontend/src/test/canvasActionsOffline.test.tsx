@@ -7,7 +7,8 @@ const toasts = vi.hoisted(() => vi.fn());
 vi.mock("../lib/data", async (original) => ({ ...(await original<typeof import("../lib/data")>()), uploadMedia }));
 vi.mock("../lib/appStore", async (original) => ({ ...(await original<typeof import("../lib/appStore")>()), addToast: toasts }));
 import { useCanvasActions } from "../hooks/useCanvasActions";
-import type { Bootstrap, Canvas } from "../lib/api";
+import type { Canvas } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 
 // Scan 08 #13: offline, a board action either goes through the same path as its twin (which reports)
 // or says it needs a connection; it never does nothing.

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { decodeBootstrapWire, BOOTSTRAP_HEADER_VALUE } from "./bootstrapWire";
 import { encodeBootstrapNodes } from "../../../../backend/src/services/sync/bootstrapWire";
-import type { Bootstrap } from "../api";
+import type { Bootstrap } from "@onden/contract";
 
 const WS = "11111111-1111-4111-8111-111111111111";
 const SPACE = "22222222-2222-4222-8222-222222222222";

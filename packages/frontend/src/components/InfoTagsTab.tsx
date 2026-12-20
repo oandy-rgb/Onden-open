@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import type { ContentNode, NodeAttribute, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode, NodeAttribute } from "@onden/contract";
 import { addToast, useTagRows, useAllNodes } from "../lib/appStore";
 import { propertyWriter, tagSchemaWriter } from "../lib/data";
 import { useT } from "../lib/i18n";

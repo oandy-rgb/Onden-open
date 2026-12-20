@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import MarkdownEditor from "../components/MarkdownEditor";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 
 // `[[Note#` in the real editor: the popup lists the chosen note's headings and

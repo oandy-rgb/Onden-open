@@ -1,7 +1,7 @@
 // The merge of the warm boot's second phase (lib/data/bootRest): what the store
 // already holds wins; the rest only fills what is missing.
 import { describe, it, expect } from "vitest";
-import type { Bootstrap, ContentNode, NodeEdge } from "../lib/api";
+import type { Bootstrap, ContentNode, NodeEdge } from "@onden/contract";
 import { mergeAttributeRows, mergeBootstrapRelations } from "../lib/data/bootRest";
 
 const note = (id: string, attrs?: Record<string, string>): ContentNode => ({ id, title: id, slug: id, markdown: "", node_type: "content", source_type: "manual", parent_id: null, hidden: false, order_key: "a0", ...(attrs ? { attrs } : {}) } as ContentNode);

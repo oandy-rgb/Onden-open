@@ -13,7 +13,7 @@
 //   places.shortcuts     // [{ pointer, parent }] by the parent's title
 //   shortcutCounts(pointers, nodes).get(note.id) // how many shortcuts it has
 
-import type { ContentNode, NotePointer } from "./api";
+import type { ContentNode, NotePointer } from "@onden/contract";
 import { nodeIndexOf } from "./nodeIndex";
 
 type Node = Pick<ContentNode, "id" | "parent_id" | "title">;

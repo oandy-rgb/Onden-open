@@ -6,7 +6,8 @@ import { resetAppState, getAppState } from "../lib/appStore";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { sidebarGroups } from "./fixtures/sidebarGroups";
 import { ownerData } from "./ownerData";
-import type { ContentNode, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // The inbox is a tab beside 筆記: the phone's third (標籤 | 筆記 | 收件匣), the
 // desktop sidebar's second (筆記 | 收件匣). It is no longer a nav destination.

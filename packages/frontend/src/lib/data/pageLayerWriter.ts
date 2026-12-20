@@ -3,7 +3,7 @@ import { upsertAttribute } from "../localDb";
 import { domainContext } from "./domainWriters";
 import { makeWriteLifecycle } from "./writeLifecycle";
 import { runBackgroundWrite } from "./backgroundWrite";
-import type { NodeAttribute } from "../api";
+import type { NodeAttribute } from "@onden/contract";
 
 // The layers of a page that are saved as their own attribute — the text boxes
 // (`page_text`) and the pictures (`page_images`) — share this one write; each

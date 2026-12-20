@@ -1,4 +1,4 @@
-import { reloadPage } from "../../lib/api";
+import { reloadPage } from "../../lib/pageUrl";
 import { useId, useState } from "react";
 
 import { addToast } from "../../lib/appStore";

@@ -2,7 +2,7 @@ import { Suspense, memo, useMemo, useState, useSyncExternalStore } from "react";
 import { parseBlocks } from "@onden/markdown";
 import { blockAnchorsEnabled, watchAnchors } from "../lib/blockAnchorStore";
 import { noteNeighborhood } from "../lib/noteNeighborhood";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useAppSelector, useOnline, useTagRows, useAllNodes } from "../lib/appStore";
 import { useCapabilities } from "../lib/capabilities";
 import "./OverviewEditor.css";

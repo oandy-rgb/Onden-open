@@ -13,7 +13,7 @@
 // same guard as backend/src/services/nodeUpdate.ts (see nodeUpdate parity
 // test in the property file).
 
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { EVENT_POSITION_HEADER, READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
 import { higherPosition, isCurrentAnswer } from "../../lib/answerPositions";
 import { projectPendingNoteText } from "../../lib/pendingNoteProjection";

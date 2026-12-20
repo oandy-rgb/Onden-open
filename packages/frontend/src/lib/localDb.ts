@@ -11,7 +11,7 @@ import type { WorkspaceSettings } from "./workspaceMirror";
 // unchanged. Before this split sql.js ran inline on the main thread and only
 // db.export() was idle-deferred, so bootstrap hydration and search janked.
 // ───────────────────────────────────────────────────────────────────────────
-import type { Bootstrap, ContentNode, NodeEdge, NodeTask, NodeAttribute, NotePointer, Workspace, Canvas, CanvasMeta, CanvasData, Tag } from "./api";
+import type { Canvas, CanvasMeta, CanvasData, Tag } from "./api";
 import type { CanvasMembershipKey } from "./canvasMemberships";
 import { setLocalCopyUnavailable } from "./localCopyStatus";
 import type { LocalDbRequest, LocalDbResponse } from "./localDbWorker";
@@ -22,7 +22,7 @@ import type { Snippet } from "@onden/markdown/snippet";
 import type { WriteTarget } from "./pendingWriteTargets";
 import { onPageHide } from "./pageHide";
 import { isTemporarySession } from "./temporarySession";
-import type { AttributeDelta, CanvasMembership, SyncDelta as WireSyncDelta } from "@onden/contract";
+import type { AttributeDelta, CanvasMembership, SyncDelta as WireSyncDelta, Bootstrap, ContentNode, NodeEdge, NodeTask, NodeAttribute, NotePointer, Workspace } from "@onden/contract";
 
 let worker: Worker | null = null;
 let nextId = 1;

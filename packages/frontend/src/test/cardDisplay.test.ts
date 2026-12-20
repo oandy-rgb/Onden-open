@@ -6,7 +6,8 @@ import {
 } from "../lib/cardDisplay";
 import { diffBoard } from "../lib/boardLayout";
 import { boardTreePositions, computeBoardTree } from "../lib/boardTree";
-import type { CanvasData, ContentNode } from "../lib/api";
+import type { CanvasData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const card = (nodeId: string, extra: { folded?: boolean; height?: number; width?: number; x?: number; y?: number } = {}) => ({ nodeId, x: 0, y: 0, ...extra });
 

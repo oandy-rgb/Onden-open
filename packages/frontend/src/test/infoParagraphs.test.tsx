@@ -4,11 +4,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import InfoParagraphs from "../components/InfoParagraphs";
-import type { ContentNode } from "../lib/api";
 import { replaceAllAnchors, setBlockAnchorsEnabled } from "../lib/blockAnchorStore";
 import { holdAnchored } from "./helpers/anchoredText";
 import { toolLabel, SELECTION_TOOLS } from "../lib/toolbarLayout";
-import type { NoteParagraph } from "@onden/contract";
+import type { NoteParagraph, ContentNode } from "@onden/contract";
 
 const served = vi.hoisted(() => ({ rows: null as unknown, reassign: vi.fn(async () => true) }));
 vi.mock("../lib/data", async (original) => ({

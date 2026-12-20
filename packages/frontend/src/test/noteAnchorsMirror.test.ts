@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { prepareLocalDatabase } from "../lib/localDbSchema";
 import { NOTE_ANCHORS_SELECT, applyNoteAnchorDeltaInto, dropNodeFromMirror, persistBootstrapInto } from "../lib/localDbPersist";
 import { anchorsOf, applyAnchorsOfDelta, replaceAllAnchors, type NoteAnchor } from "../lib/blockAnchorStore";
-import type { Bootstrap, ContentNode } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 
 let SQL: SqlJsStatic;
 beforeEach(async () => { SQL = await initSqlJs(); replaceAllAnchors([]); });

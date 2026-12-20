@@ -12,7 +12,7 @@
 // Download links (`links`) are addresses the browser fetches itself, so no
 // api() is involved — they are here because the API base is the data layer's.
 
-import { api, getApiBase, postRead } from "../api";
+import { api, apiFetch, getApiBase, postRead } from "../api";
 
 const enc = encodeURIComponent;
 
@@ -61,10 +61,28 @@ const website = {
     postRead<T>("/api/publish/preview", body, { headers: { "Content-Type": "application/json" } }),
 };
 
+const map = {
+  /** The reader's notes with a place, the count of those without one, and whether the server has a base map
+   *  (backend modules/map/places.ts). */
+  places: <T>() => api<T>("/api/map/places"),
+  /** `length` bytes of the base map from `offset` (HTTP Range; backend modules/map/basemap.ts), for the map's
+   *  PMTiles reader. A refused or failed part throws: the map then draws that area blank and tries it again later. */
+  basemapPart: async (offset: number, length: number, signal?: AbortSignal, etag?: string) => {
+    const res = await apiFetch("/api/map/basemap.pmtiles", { signal, headers: { Range: `bytes=${offset}-${offset + length - 1}`, ...(etag ? { "If-Range": etag } : {}) } });
+    if (!res.ok) throw new Error(`base map part: ${res.status}`);
+    return {
+      data: await res.arrayBuffer(),
+      etag: res.headers.get("ETag") ?? undefined,
+      cacheControl: res.headers.get("Cache-Control") ?? undefined,
+      expires: res.headers.get("Expires") ?? undefined,
+    };
+  },
+};
+
 /** Addresses the browser opens by itself (an <a href download>). */
 const links = {
   rssOpml: () => `${getApiBase()}/api/rss/opml`,
   staticExport: () => `${getApiBase()}/api/export-static`,
 };
 
-export const moduleReads = { review, rss, semantic, website, links, importers };
+export const moduleReads = { review, rss, semantic, website, links, importers, map };

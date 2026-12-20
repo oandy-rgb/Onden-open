@@ -27,6 +27,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { ATTRIBUTE_FIELD_TYPES, fieldViolation, isAttributeKey } from "@onden/markdown";
+import { ROLLUP_OPS } from "@onden/markdown/contract";
 
 export const attributeFieldSchema = z.looseObject({
   /** The attribute key the field's values are stored under (its grammar is
@@ -49,7 +50,7 @@ export const attributeFieldSchema = z.looseObject({
   // Synthesized attribute (Knuth bottom-up): computed from descendants rather
   // than stored (routes/nodes.ts /:id/rollup-attributes).
   rollup: z.object({
-    op: z.enum(["count", "sum", "max", "min"]),
+    op: z.enum(ROLLUP_OPS),
     tag: z.string().optional(),
     attr: z.string().optional(),
   }).optional(),

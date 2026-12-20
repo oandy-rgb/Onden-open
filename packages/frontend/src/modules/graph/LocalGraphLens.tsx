@@ -6,6 +6,9 @@ import AllCardsGraph from "./AllCardsGraph";
 import { isSystemNode, tagsById } from "../../lib/systemNodes";
 import { isShownNote } from "../../lib/nodeTags";
 import { recenterGraph, useGraphFocus } from "../../hooks/useUrlLocation";
+import { useContext } from "react";
+import { PanePageContext } from "../../lib/moduleAddress";
+import { navigate } from "../../lib/historyIntent";
 import { graphRoles, noteNeighborhood } from "../../lib/noteNeighborhood";
 import "../../components/NodeLenses.css";
 import { useT } from "../../lib/i18n";
@@ -29,7 +32,9 @@ type Props = {
 
 export default function LocalGraphLens({ selectedNodeId, nodes, edges, tags, onSelectNode }: Props) {
   const t = useT();
-  const focusId = useGraphFocus();
+  const pane = useContext(PanePageContext);
+  const mainFocus = useGraphFocus();
+  const focusId = pane ? pane.page.focusId ?? null : mainFocus;
   // System machinery (workspace-config tag, system-source rows) and hidden
   // nodes are infrastructure, not notes — they leaked into the global graph
   // (audit ⑧ punch #2).
@@ -72,7 +77,11 @@ export default function LocalGraphLens({ selectedNodeId, nodes, edges, tags, onS
             edges={neighborhood.localEdges}
             tags={tags}
             selectedNodeId={center.id}
-            onNodeClick={(id) => { if (id !== center.id) recenterGraph(id); }}
+            onNodeClick={(id) => {
+              if (id === center.id) return;
+              if (pane) navigate(() => pane.change({ ...pane.page, focusId: id }), { history: "push" });
+              else recenterGraph(id);
+            }}
             arrows
             focus={focus}
           />

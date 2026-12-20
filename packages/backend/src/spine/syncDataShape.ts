@@ -126,7 +126,11 @@
 // receiver lacks, with their content; a drawing's chunks are fetched by hash afterwards), and a Have names the history label `note_versions` beside the carried
 // labels, with numbers of its own (they follow the versions' content: spine/historyLayer.ts). A node of version 38 would refuse a request naming that label
 // (`bundle_bad_have`), and a sender of version 38 sends no versions: a receiver would take the rows and never learn that versions are missing.
-export const SYNC_DATA_SHAPE_VERSION = 39;
+// 40 (a text version carries how it was made, Eg-walker step 1 batch 3, migration 307's table; no migration of its own): a version of a note's text in a
+// snapshot's history part or a bundle's `history` may have an `edit`, the row of note_body_edits its minting node recorded (the version it was made on and the
+// edits from that version's text: spine/historyLayer.ts THE EDITS). A node of version 39 would refuse such a version (`*_history_shape`: a field the format does
+// not have), and a sender of version 39 sends no edits: a receiver would take the versions and never learn how they were made.
+export const SYNC_DATA_SHAPE_VERSION = 40;
 
 /** The body merge rule (services/eventLog/bodyMerge.ts CURRENT_BODY_MERGE_RULE) that every node of a data shape at or above the one named computes shown
  *  bodies with: { rule: the first shape whose every build had it }. A shown body is each node's own view of a note's heads (stampedMerge/body.ts,

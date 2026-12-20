@@ -22,8 +22,12 @@ const frontend = join(root, "packages/frontend");
 const reactDev = process.argv.includes("--react-dev");
 // --peer-test: the browser version as one of the owner's devices with the transport's startup guard's test-only variable set (packages/backend/src/browser/peerNode.ts;
 // services/peerAdmission.ts UNFINISHED_TRANSPORT_TEST), in its own folder for e2e/browser-app/peerNode.mjs. Never what is shipped: an ordinary build takes the
-// switch from ONDEN_PEER_TRANSPORT in the environment (off when unset) and never the test-only variable, so it stays off until the guard lets it start.
+// switch from ONDEN_PEER_TRANSPORT in the environment (on when unset, owner's decision 2026-12-19; off only with an explicit off value, see
+// peerTransportOff below) and never the test-only variable.
 const peerTest = process.argv.includes("--peer-test");
+// Mirrors PEER_TRANSPORT_OFF_VALUES in packages/backend/src/services/peerTransportSwitch.ts (this script cannot import it): ONDEN_PEER_TRANSPORT=0 or =off at build time
+// builds the browser version with the transport off; unset, empty or anything else builds it on. --peer-test always builds it on.
+const peerTransportOff = !peerTest && ["0", "off"].includes((process.env.ONDEN_PEER_TRANSPORT ?? "").trim().toLowerCase());
 // --local-node: once this browser joined the owner's server, the page is one of the owner's devices with accounts and members and no copy of
 // its own (packages/frontend/src/lib/hostCapabilities.ts "localNode"; docs/architecture/proposals/local-node-account-mode-2026-12-07.md). Off unless
 // asked: no published build has it yet. With --peer-test it goes to its own folder for e2e/browser-app/localNodeAccount.mjs.
@@ -133,7 +137,7 @@ async function bundleWorker() {
     conditions: ["import", "module", "browser"],
     mainFields: ["browser", "module", "main"],
     define: {
-      __ONDEN_PEER_TRANSPORT__: JSON.stringify(peerTest || process.env.ONDEN_PEER_TRANSPORT === "1" ? "1" : ""),
+      __ONDEN_PEER_TRANSPORT__: JSON.stringify(peerTransportOff ? "0" : "1"),
       __ONDEN_PEER_TRANSPORT_UNFINISHED_TEST__: JSON.stringify(peerTest ? "two-process-test" : ""),
     },
   });

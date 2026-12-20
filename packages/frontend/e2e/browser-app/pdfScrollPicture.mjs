@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/pdfScrollPicture.mjs [chromium|mobile-chrome] [--dir dist-browser]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/pdfScrollPicture.mjs [chromium|mobile-chrome] [--dir dist-browser]
 // A PDF note scrolled page by page, then flicked, on a tablet-sized window with its panels closed (large pages) and the CPU slowed 4×.
 // What it pins, each as a state the page reaches (it waits on the pictures themselves, never on a clock):
 //   - when the scroll comes to rest, every sheet on screen shows a picture, and it is the sharp one;

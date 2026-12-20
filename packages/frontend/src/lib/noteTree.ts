@@ -13,11 +13,11 @@ import { isTag } from "@onden/markdown/contract";
 export const NOTE_ORDERS = ["natural", "modified", "title", "created"] as const;
 export type NoteOrder = typeof NOTE_ORDERS[number];
 
-export type NoteTree = {
+export type NoteTree<Row = ContentNode> = {
   /** Top-level notes, in order. */
-  roots: ContentNode[];
+  roots: Row[];
   /** A note's id → the notes under it, in order. Tags and what sits under them are not in it. */
-  childrenByParent: Map<string, ContentNode[]>;
+  childrenByParent: Map<string, Row[]>;
 };
 
 function compareIn(order: NoteOrder): (a: ContentNode, b: ContentNode) => number {
@@ -46,14 +46,26 @@ export function noteTreeOf({ listed, held, tags, order }: {
   const rowless = new Set([
     ...listed.filter((n) => isTag(n)).map((n) => n.id), ...tags.map((tag) => tag.id), ...held.filter((n) => n.hidden).map((n) => n.id),
   ]);
-  const roots: ContentNode[] = [];
-  const childrenByParent = new Map<string, ContentNode[]>();
-  for (const note of [...listed].sort(compareIn(order))) {
-    if (isTag(note)) continue;
-    const parent = shownParentId(note, heldIds);
-    if (!parent || rowless.has(parent)) { roots.push(note); continue; }
+  return orderedNoteTree(listed.filter((n) => !isTag(n)), {
+    has: (id) => heldIds.has(id) && !rowless.has(id),
+  }, compareIn(order));
+}
+
+/** orderedNoteTree(snapshot.nodes) uses only the supplied rows, in natural order.
+ * The workspace can hold parents outside the current list and choose another sibling order. */
+export function orderedNoteTree<Row extends Pick<ContentNode, "id" | "parent_id">>(
+  rows: readonly Row[], parents: Pick<ReadonlySet<string>, "has"> = nodeIndexOf(rows),
+  compare: (a: Row, b: Row) => number = compareChildren,
+): NoteTree<Row> {
+  const roots: Row[] = [];
+  const childrenByParent = new Map<string, Row[]>();
+  for (const note of rows) {
+    const parent = shownParentId(note, parents);
+    if (!parent || parent === note.id) { roots.push(note); continue; }
     const siblings = childrenByParent.get(parent);
     if (siblings) siblings.push(note); else childrenByParent.set(parent, [note]);
   }
+  roots.sort(compare);
+  for (const siblings of childrenByParent.values()) siblings.sort(compare);
   return { roots, childrenByParent };
 }

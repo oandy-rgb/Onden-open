@@ -46,8 +46,11 @@ test("FIND-04: backlinks follow saves, removal, caret handoff and phone", async 
   await editorPage.keyboard.press("Control+a");
   await editorPage.keyboard.insertText("no links any more");
   await editorPage.keyboard.press("Control+s");
+  // A final empty editor line is part of the saved text. Compare the exact lines, including that line if present.
+  const replacement = (await editorPage.locator(".cm-content .cm-line").allTextContents()).join("\n");
+  expect(replacement).toMatch(/^no links any more\n?$/);
   // The removal is saved before Target is looked at again; then its mention card is gone.
-  await expect.poll(async () => (await (await page.request.get(`/api/nodes/${src.id}`, H)).json()).markdown, { timeout: 20_000 }).toBe("no links any more");
+  await expect.poll(async () => (await (await page.request.get(`/api/nodes/${src.id}`, H)).json()).markdown, { timeout: 20_000 }).toBe(replacement);
   await ready(page, `/?view=notes&node=${target.id}`);
   await expect(page.locator(".obsidian-title-input")).toHaveValue(`Target${stamp}`);
   await expect.poll(() => backlinkCount(page), { timeout: 20_000 }).toBe(0);

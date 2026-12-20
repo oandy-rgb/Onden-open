@@ -399,11 +399,11 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
   // in view while the list settles — space groups arrive and move rows, and what sits below the list loads later and
   // shortens it (the tag tidy bar is lazy) — until the person scrolls the list themselves. A few seconds at most, so a
   // note that is not in the list never moves the person's scrolling later.
-  const reveal = useRef<{ id: string; until: number; jumpedAtPitch: number | null; shown: boolean } | null>(null);
+  const reveal = useRef<{ id: string; until: number; jumpedTo: number | null; shown: boolean } | null>(null);
   const REVEAL_OWED_MS = 10_000;
   useEffect(() => {
     // A phone shows the note full-screen, not beside the list: nothing to reveal.
-    reveal.current = mobileLayout || !overviewSelectedNode?.id ? null : { id: overviewSelectedNode.id, until: Date.now() + REVEAL_OWED_MS, jumpedAtPitch: null, shown: false };
+    reveal.current = mobileLayout || !overviewSelectedNode?.id ? null : { id: overviewSelectedNode.id, until: Date.now() + REVEAL_OWED_MS, jumpedTo: null, shown: false };
   }, [overviewSelectedNode?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- mobileLayout read at selection time
   // After every render (rows arriving or moving, the window moving) and whenever the list's box changes size: bring the
   // active row into the list's visible box if it is not there.
@@ -425,14 +425,16 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
       el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: owed.shown || virtualized ? "auto" : "smooth" });
       return;
     }
-    // Jumped already with the pitch known now: wait for the window to render (a measured pitch jumps again, closer).
-    if (!virtualized || owed.jumpedAtPitch === virtRow) return;
+    if (!virtualized) return;
     // Windowed mode: the active row may not EXIST in the DOM yet — jump the scroll container near its flat index so
     // the window materializes it; the render that follows (scroll handler) brings it fully into view above.
     const idx = flatRows.findIndex((r) => r.kind === "node" && r.item.id === owed.id);
     if (idx >= 0 && list) {
-      owed.jumpedAtPitch = virtRow;
-      list.scrollTop = Math.max(0, idx * virtRow - list.clientHeight / 2);
+      // Late space groups can move the row without changing the measured pitch.
+      const target = Math.max(0, idx * virtRow - list.clientHeight / 2);
+      if (owed.jumpedTo === target) return;
+      owed.jumpedTo = target;
+      list.scrollTop = target;
     }
   };
   const tryRevealRef = useRef(tryReveal);

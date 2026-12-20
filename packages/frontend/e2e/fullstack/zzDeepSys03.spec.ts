@@ -158,10 +158,11 @@ test("SYS-03: dependent replay, refused create, lost response, 401", async ({ pa
   await page.unroute(`**/api/nodes/${existing.id}`);
   // The next sync: the person's "Sync now" in the account dialog. Another sync trigger may get there first, so it is pressed only while the edit still waits.
   await page.locator(".user-chip").first().click();
-  if (await page.locator(".sync-status--btn").filter({ hasText: "Sync now" }).count() > 0) {
-    // The status row is redrawn while a failure is being reported, so Playwright never finds it still enough to click: press it in the page.
-    await page.evaluate(() => { [...document.querySelectorAll<HTMLElement>(".sync-status--btn")].find((el) => el.getBoundingClientRect().width > 0)?.click(); });
-  }
+  const account = page.getByRole("dialog", { name: "Account" });
+  await expect(account).toBeVisible();
+  const retry = account.getByRole("button", { name: /waiting to sync .*sync now/i });
+  await expect.poll(async () => await pendingCount(page) === 0 || await retry.isVisible()).toBe(true);
+  if (await pendingCount(page) > 0) await retry.click();
   await expect.poll(async () => bodyOf(page, existing.id), { timeout: 30_000 }).toContain(`offline-401-${s}`);
   await expect.poll(() => pendingCount(page), { timeout: 30_000 }).toBe(0);
   await expect(recovery(page)).toHaveCount(0);

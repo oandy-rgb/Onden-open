@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/addDeviceFile.mjs [chromium|mobile-chrome] [--dir dist-browser] [--shots <folder>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/addDeviceFile.mjs [chromium|mobile-chrome] [--dir dist-browser] [--shots <folder>]
 // "Take my notes to another device" through one file, end to end between two browser versions (each its own fresh browser context =
 // its own empty copy):
 //   device A has notes (tags, a task, a view, a handwriting page) and saves the file from 設定 › 你的資料 › 帶到另一台裝置;

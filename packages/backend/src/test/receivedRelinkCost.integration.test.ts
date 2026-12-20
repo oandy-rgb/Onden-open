@@ -61,7 +61,7 @@ async function derivationRows(workspaceId: string, made: number, run: () => Prom
   const real = receivedDerivation()!;
   const xact = () => rowsReadByTable("pg_stat_xact_user_tables");
   let derived: Rows = new Map(), control: Rows = new Map();
-  setReceivedDerivation({ before: real.before, after: async (prepared, bundle) => {
+  setReceivedDerivation({ ...real, after: async (prepared, bundle) => {
     const from = await xact();
     await real.after(prepared, bundle);
     derived = minusRows(await xact(), from);

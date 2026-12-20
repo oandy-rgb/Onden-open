@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/bigBoardPerf.mjs [--cards 70]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/bigBoardPerf.mjs [--cards 70]
 // A big whiteboard (default 70 cards, 70 dashed lines; generated here, no real data) in real Chromium: how long the
 // frames take while the board is panned and zoomed, and how long a click that selects a card and a click that
 // clears the selection take. Prints numbers only (it checks nothing): paste the before/after tables in the PR.

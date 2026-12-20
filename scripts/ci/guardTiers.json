@@ -107,6 +107,10 @@
       "tier": "block",
       "reason": "後端 lint、型別、單元測試；守門檔依 guardTests 逐檔分級"
     },
+    ".github/workflows/ci.yml#mutation-gate": {
+      "tier": "must-fix",
+      "reason": "改到的行變異測試閘門（尚未在 GitHub runner 實測 15 分鐘上限，尚未列為必要工作）"
+    },
     ".github/workflows/ci.yml#backend-postgres": {
       "tier": "block",
       "reason": "真 Postgres 整合測試（擁有者列為 BLOCK）"
@@ -571,6 +575,10 @@
       "tier": "must-fix",
       "reason": "寫檔 hook 本身：只服務允許清單規則"
     },
+    "packages/frontend/src/test/guards/chromeHeights.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "頂欄／底部導覽列／同步列高度單一來源：版面樣式規則"
+    },
     "packages/frontend/src/test/guards/color-swatches.guard.test.ts": {
       "tier": "must-fix",
       "reason": "色票只有一個畫法：重複程式"
@@ -738,6 +746,10 @@
     "packages/frontend/src/test/guards/note-pages.guard.test.ts": {
       "tier": "must-fix",
       "reason": "筆記頁面 key 只一處：重複程式"
+    },
+    "packages/frontend/src/test/guards/noteEditorCore.guard.test.ts": {
+      "tier": "block",
+      "reason": "新增的 Markdown 編輯器沿用共用核心，避免漏掉組字、觸控及復原行為"
     },
     "packages/frontend/src/test/guards/noteSearch.guard.test.ts": {
       "tier": "must-fix",
@@ -962,6 +974,10 @@
     "packages/markdown/src/test/guards/reviewHistoryComments.guard.test.ts": {
       "tier": "must-fix",
       "reason": "註解不寫審查歷史（擁有者列為 MUST-FIX）"
+    },
+    "packages/markdown/src/test/guards/sharedStringLists.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "前後端共用字串清單只准一份：重複程式"
     },
     "packages/markdown/src/test/guards/site.guard.test.ts": {
       "tier": "must-fix",

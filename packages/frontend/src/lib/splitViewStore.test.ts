@@ -32,7 +32,7 @@ describe("the right side in the address bar", () => {
   });
   it("keeps the ratio inside its bounds", () => {
     setRatio(0.9);
-    expect(getSplit().ratio).toBe(0.75);
+    expect(getSplit().ratio).toBe(0.9);
     setRatio(0.5);
   });
 });

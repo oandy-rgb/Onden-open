@@ -8,10 +8,10 @@
 
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { createHash } from "node:crypto";
 import { applySyncDelta, isEmptyDelta } from "../lib/data/storeOps";
-import { membershipDigestOf, MEMBERSHIP_BUCKET_CHARS } from "../lib/data/membershipDigest";
-import { membershipDigestOf as serverDigest } from "../../../backend/src/services/sync/membership";
+import { membershipDigestOf, MEMBERSHIP_BUCKET_CHARS } from "@onden/markdown/contract";
+import { webCryptoSha256 } from "../lib/data/membershipDigest";
+import { sha256Hex as serverSha256 } from "../../../backend/src/utils";
 import type { Bootstrap } from "../lib/api";
 import type { AppliedSyncDelta } from "../lib/localDb";
 import { anyString, fuzzParams } from "./fuzzSupport";
@@ -92,11 +92,13 @@ describe("sync delta application fuzz", () => {
 });
 
 describe("membership digest: client and server agree", () => {
-  const sha256 = async (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
+  // One rule (membershipDigestOf); the two sides differ only in the hash they pass:
+  // the browser's asynchronous crypto.subtle and the server's synchronous node:crypto.
+  const browserSha256 = webCryptoSha256()!;
 
   it("the client's digest of a set equals the server's, for any ids", async () => {
     await fc.assert(fc.asyncProperty(fc.uniqueArray(anyString, { maxLength: 30 }), async (list) => {
-      expect(await membershipDigestOf(list, sha256)).toEqual(serverDigest(list));
+      expect(await membershipDigestOf(list, browserSha256)).toEqual(membershipDigestOf(list, serverSha256));
     }), fuzzParams(300));
     expect(MEMBERSHIP_BUCKET_CHARS).toBe(2);
   });

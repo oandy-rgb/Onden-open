@@ -22,6 +22,13 @@ const code = (text: string) => text.split("\n").filter((line) => !/^\s*(\/\/|\*|
 const scan = (root: string, pattern: RegExp) =>
   sourceFiles(join(SRC, root)).filter((file) => pattern.test(code(readFileSync(file, "utf8")))).map(posix);
 
+it("the site tree uses the shared hierarchy with snapshot rows alone", () => {
+  const model = code(readFileSync(join(SRC, "components/siteFrame/siteModel.ts"), "utf8"));
+  expect(model).toMatch(/orderedNoteTree\(nodes\)/);
+  expect(model).not.toContain("shownParentId");
+  expect(code(readFileSync(join(SRC, "lib/noteTree.ts"), "utf8"))).not.toMatch(/from ["']\.\/(?:appStore|data|spaces)(?:\/|["'])/);
+});
+
 describe("the _published attribute name", () => {
   it("is spelled nowhere in the app: PUBLISHED_ATTR (publishBlocker.ts) is @onden/markdown's PUBLISHED_ATTR_KEY", () => {
     // Backend counterpart: PUBLISHED_KEY in systemAttributes.ts, the same shared constant. Everyone else imports it.

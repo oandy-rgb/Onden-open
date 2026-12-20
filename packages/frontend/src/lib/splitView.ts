@@ -11,16 +11,14 @@ import { CONTENT_TAB } from "./viewTabs";
 /** What a pane shows. `tab` is the note's view key: "content", "canvas" or a saved view's id. */
 export type PaneTarget =
   | { kind: "note"; id: string; tab: string }
-  | { kind: "page"; mode: string };
+  | { kind: "page"; mode: string; focusId?: string; moduleAddress?: string; nodeId?: string };
 
 export type Side = "left" | "right";
 
 export const SPLIT_RATIO_DEFAULT = 0.5;
-export const SPLIT_RATIO_MIN = 0.25;
-export const SPLIT_RATIO_MAX = 0.75;
-
+// Preferences travel between screens; pixel bounds belong to the current layout only.
 export const clampRatio = (ratio: number): number =>
-  Number.isFinite(ratio) ? Math.min(SPLIT_RATIO_MAX, Math.max(SPLIT_RATIO_MIN, ratio)) : SPLIT_RATIO_DEFAULT;
+  Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : SPLIT_RATIO_DEFAULT;
 
 /** "note:<id>:<tab>" / "page:<mode>" — the `right=` URL value and the pref's. */
 export function encodePane(target: PaneTarget): string {
@@ -36,7 +34,8 @@ export function decodePane(text: string | null | undefined): PaneTarget | null {
 }
 
 export const samePane = (a: PaneTarget | null, b: PaneTarget | null): boolean =>
-  !!a && !!b && encodePane(a) === encodePane(b);
+  !!a && !!b && encodePane(a) === encodePane(b) && (a.kind !== "page" || b.kind !== "page" ||
+    (a.focusId === b.focusId && a.moduleAddress === b.moduleAddress && a.nodeId === b.nodeId));
 
 /** One page twice, or one saved view twice, shows the same thing twice: neither
  *  pair may share the screen. The same note in two DIFFERENT views (text |

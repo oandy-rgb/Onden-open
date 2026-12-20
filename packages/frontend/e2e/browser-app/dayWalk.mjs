@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/dayWalk.mjs [<profile>] [--dir dist-browser] [--shots <dir>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/dayWalk.mjs [<profile>] [--dir dist-browser] [--shots <dir>]
 // A student's day, walked as ONE continuous session in real Chromium against the browser version, from an empty profile:
 // open the site → create panel → write a note (at a person's pace, then as fast as the driver can) → upload a PDF → look at the
 // tasks page → search → handwriting tab with one stroke → enlarge it → reload. After each step it asserts what a person would

@@ -420,7 +420,15 @@ async function runScenario(specIn: Spec): Promise<string[]> {
     const second = await collect(owner, "second publish", true);
     problems.push(...leaks(second.items, never, nameOnly).map((m) => `after second publish: ${m}`));
     const strip = (c: Collected) => JSON.stringify({ title: c.served.title, home: c.served.home_node_id, payload: c.served.payload });
-    if (strip(first) !== strip(second)) problems.push("publishing the same state twice changed the served site");
+    // The same content gets one new release date. Compare the full second response to that exact change.
+    // The marker checks above still inspect both unmodified responses.
+    const expected = structuredClone(first);
+    const prior = expected.served.payload as { nodes: Array<{ releases: string[] }> };
+    for (const node of prior.nodes) {
+      expect(node.releases[0]).toBe(first.served.created_at);
+      node.releases = [String(second.served.created_at), ...node.releases.slice(0, 19)];
+    }
+    if (strip(expected) !== strip(second)) problems.push("publishing the same state twice changed the served site");
     for (const [kind, a, b] of [["static export", first.zip, second.zip], ["static host push", first.push, second.push]] as const) {
       const names = new Set([...a.keys(), ...b.keys()]);
       const differing = [...names].filter((n) => a.get(n) !== b.get(n));

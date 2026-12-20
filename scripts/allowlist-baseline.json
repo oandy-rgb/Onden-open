@@ -264,6 +264,13 @@
     "modules/slides/slideView.css": 3
   },
   "fe-css-color": {},
+  "fe-css-container-width": {
+    "components/splitView/SplitView.css": 1,
+    "modules/daily/day/day.css": 1,
+    "modules/slides/slidesPane.css": 1,
+    "modules/website/PublishPreviewDialog.css": 1,
+    "settings/JoinDevicesSetting.css": 1
+  },
   "fe-css-control-height": {
     "components/CanvasMode.css": 1,
     "components/CardNode.css": 1,

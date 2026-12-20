@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 簡報裡的表格 → PPTX, in a real browser: the file's cells must sit where the slide draws them and none may run
 // past the slide. Exports a note with a table page, opens the .pptx (a zip) and compares every text box with the cell
-// the slide measured.  node e2e/browser-app/slideTablesPptx.mjs   (needs `npm run build:browser`)
+// the slide measured.  node e2e/browser-app/slideTablesPptx.mjs   (needs `ONDEN_PEER_TRANSPORT=0 npm run build:browser`)
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

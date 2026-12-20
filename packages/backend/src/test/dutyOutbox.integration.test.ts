@@ -126,7 +126,7 @@ describe.skipIf(!isTestDatabase())("the effects that leave this node wait off du
     });
     expect(await pass(a)).not.toContain("github_backup");
     expect((await rowsOf(a, [id])).find((r) => r.kind === "github_backup")).toMatchObject({ status: "pending", attempts: 0 });
-    delete process.env.ONDEN_PEER_TRANSPORT;
+    process.env.ONDEN_PEER_TRANSPORT = "0"; // explicitly off: unset now means on
     expect(await pass(a)).toContain("github_backup");
     expect(await pass(a)).not.toContain("github_backup");
   }, 600_000);

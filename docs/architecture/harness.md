@@ -53,6 +53,14 @@ type Scope =
 - 內建技能（`builtinSkills.ts`）：`ask`、`outline`、`expand`、`summarize`、`fix`——現在都只是 MCP prompt 的範本。
 - `backend/src/test/harnessBoundary.test.ts` 守住：後端只有 `services/agentRuntime/api/protocols/` 可以 import 模型 SDK，避免伺服器端 API AI 悄悄回來。
 
+## 預設不給 AI 的屬性（2026-12-07，#2511）
+
+- 筆記的地點（`_place`）預設不給 AI：`services/harness/aiWithheld.ts` 的 `withoutAiWithheld` 在 `callTool`／`callPrompt`
+  （`services/agentTools/registry.ts`）把每個工具結果裡的這個屬性拿掉——屬性清單裡 `{ key, value }` 那一列、或屬性紀錄的那個鍵。
+  MCP、API 跑法、`/api/mcp` 都經 `callTool`，所以工具不必各寫一份，新工具回傳屬性也不會漏。其他屬性照舊。
+- 已知限制：搜尋工具的 `key:value` 篩選要整個值完全相同（不分大小寫）才命中，所以無法逐位試探座標；但已經知道完整值的人可以用 `_place:<完整值>` 確認某則筆記是不是那個地點。
+- 測試：`aiWithheld.test.ts`（各種形狀＋負向對照）、`notePlace.integration.test.ts`（`getNode` 看不到、一般讀取看得到）。
+
 ## 已移除（2026-10-23）
 
 | 移除的 | 說明 |

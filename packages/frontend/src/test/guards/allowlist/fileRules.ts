@@ -22,6 +22,7 @@ const CSS_META: Record<CssRule, RuleMeta> = {
   "css-z-index": { what: "a literal z-index", owner: "a layer token, var(--z-*), or 0" },
   "css-font-size": { what: "a literal font-size", owner: "an --ac-fs-* token, an em/% size, or inherit" },
   "css-media-width": { what: "a @media width other than 600 / 900 / 1280px", owner: "one of the three breakpoints (600, 900, 1280px)" },
+  "css-container-width": { what: "a @container width other than 600 / 900 / 1280px (the container scale is not decided yet; the count may only go down)", owner: "one of the three breakpoints (600, 900, 1280px)" },
   "css-position-fixed": { what: "position: fixed", owner: "an overlay from components/ui (Modal, Sheet, Popover, Toast)" },
   "css-spacing": { what: "a literal padding / margin / gap", owner: "a --ac-space-* token, or 0 / auto" },
   "css-line-height": { what: "a literal line-height", owner: "an --ac-lh-* token, or normal / inherit" },

@@ -4,6 +4,7 @@ import { withViews } from "./functionRefs.js";
 import { anchorsForSaveOver, shownBodiesOf } from "./shownBody.js";
 import { appendOrderKey, assertOrderKey, respaceIfTooLong, translateLegacySortOrder } from "./orderKeys.js";
 import { isDeepStrictEqual } from "node:util";
+import { sql } from "kysely";
 import type { z } from "zod";
 import { q, event } from "../db.js";
 import { sqlIdentifier } from "../sqlText.js";
@@ -27,6 +28,7 @@ import { assertTagNameAvailable, assertTagNameShape } from "./tagHierarchy.js";
 import { writeTagIdentity } from "./tagIdentity.js";
 import { assertReparent, ReparentError } from "./nodeTree.js";
 import { applyBodyChange } from "./bodySideEffects.js";
+import { SHOWN_BODY_VERSION_OF_N } from "./bodyVersionSql.js";
 import { retireAnchor, type EditorBodyChange } from "./blockAnchors/index.js";
 import type { AdoptAnchor } from "./blockAnchors/index.js";
 import { claimUploadedMedia, presentationText } from "./mediaOwners.js";
@@ -227,17 +229,28 @@ export async function restoreNodeVersion(
 
 /** The saved (or, dry run, would-be) row, its event, and the lines a
  *  three-way merge could not combine: there the body holds this writer's
- *  text and BODY_CONFLICT (the inbox) keeps the other writer's. */
+ *  text and BODY_CONFLICT (the inbox) keeps the other writer's.
+ *  `bodyVersion`: which version of the note's text the row's `markdown` is (null: none, e.g. two heads shown merged; absent: a dry run), so the writer's
+ *  next save can name the version it is based on (services/bodyEdits.ts). */
 export type NodeSaveResult =
-  | { node: Record<string, unknown>; eventId: string; bodyConflicts: BodyConflict[]; noop?: undefined }
+  | { node: Record<string, unknown>; eventId: string; bodyConflicts: BodyConflict[]; bodyVersion?: string | null; noop?: undefined }
   /** Every supplied field already held its value: nothing was written, no event
    *  exists for it, and `node` is the row as it is. */
-  | { node: Record<string, unknown>; eventId: null; bodyConflicts: []; noop: true };
+  | { node: Record<string, unknown>; eventId: null; bodyConflicts: []; bodyVersion?: string | null; noop: true };
 
 /** A save that adds its own writes (`within`) is never a noop. */
 export function writtenSave(saved: NodeSaveResult): Extract<NodeSaveResult, { eventId: string }> {
   if (saved.noop) throw new Error("a save with its own writes cannot be a noop");
   return saved;
+}
+
+/** The version of the text the note shows now (the text the editor loads, services/shownBody.ts), the newest holding exactly that text; null when it is none
+ *  (two heads shown merged, a note with no version list). What a save's answer tells the editor to base its next save on. Under the save's own write check. */
+async function shownBodyVersion(workspaceId: string, noteId: string): Promise<string | null> {
+  const row = (await sql<{ v: string | null }>`
+    SELECT ${sql.raw(SHOWN_BODY_VERSION_OF_N)} AS v FROM content_nodes n
+     WHERE n.workspace_id = ${workspaceId}::uuid AND n.id = ${noteId}::uuid`.execute(db)).rows[0];
+  return row?.v ?? null;
 }
 
 /** The supplied fields whose value differs from the stored row. `body` is the
@@ -486,7 +499,7 @@ async function saveNodeChange(
     const changed = differingKeys(oldRow, nodeInput, newBody);
     if (!dryRun && tagRename === null && changed.length === 0 && bodyConflicts.length === 0 && !record.within) {
       await claim();
-      return { node: oldRow, eventId: null, bodyConflicts: [], noop: true };
+      return { node: oldRow, eventId: null, bodyConflicts: [], noop: true, bodyVersion: await shownBodyVersion(workspaceId, id) };
     }
     const inversePatch = "markdown" in nodeInput ? makeInversePatch(oldBody, newBody) : "";
     const prevFieldValues: Record<string, unknown> = {};
@@ -530,7 +543,7 @@ async function saveNodeChange(
     // space (a parent in another space is refused above), so nobody's readable
     // set moves: no membership epoch bump.
     // A tag rename alone records only its TAG_UPDATED (below).
-    const result = tagRename !== null && changedKeys.length === 0 ? null : await mutate<{ node: Record<string, unknown>; eventId: string }>({
+    const result = tagRename !== null && changedKeys.length === 0 ? null : await mutate<{ node: Record<string, unknown>; eventId: string; bodyVersion: string | null }>({
       actor,
       workspaceId,
       authority: writeAuthority,
@@ -563,8 +576,9 @@ async function saveNodeChange(
         if (setAsideHash !== null) {
           await recordVersion({ workspaceId, noteId: id, unit: "body", contentHash: setAsideHash, kind: "set_aside", title: next.title });
         }
+        let madeVersion: string | null = null;
         if (bodyHash !== null) {
-          await recordVersion({
+          madeVersion = await recordVersion({
             workspaceId, noteId: id, unit: "body", contentHash: bodyHash, kind: record.eventType === "NODE_RESTORED" ? "restored" : "updated",
             // A tag's name is written apart (below), so the row's title here is not the one the save's event names: the version says what the event says.
             title: isTag ? String(record.payload.title ?? next.title) : updated.title as string, restoredFrom: record.restoredFrom ?? null,
@@ -617,7 +631,10 @@ async function saveNodeChange(
         // is listed as two versions of one text. Nothing is written when the move already ended them.
         if (savedOverView) await endHeadsOverStoredValue(workspaceId, id, "anchors");
         // the row as the editor reads it: while a merged view stands (a save that left the body alone), the text it shows, not the winning head
-        return { node: { ...updated, markdown: (await shownBodiesOf(workspaceId, [id])).get(id) ?? updated.markdown }, eventId };
+        const shown = (await shownBodiesOf(workspaceId, [id])).get(id) ?? updated.markdown as string;
+        // its version: the one this save made when that holds the text shown (the answer's text, whichever of two versions of one text it is), else the one found by the text
+        const bodyVersion = madeVersion !== null && shown === newBody ? `v:${sha256Hex(`${id.toLowerCase()}:${madeVersion}`)}` : await shownBodyVersion(workspaceId, id);
+        return { node: { ...updated, markdown: shown }, eventId, bodyVersion };
       },
     });
     if (tagRename === null) return { ...result!, bodyConflicts };

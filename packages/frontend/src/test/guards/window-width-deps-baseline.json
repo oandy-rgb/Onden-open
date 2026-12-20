@@ -3,7 +3,7 @@
   "groups": {
     "editor": {
       "mediaWidth": 5,
-      "viewportUnit": 17,
+      "viewportUnit": 16,
       "widthCheck": 8,
       "fixedLayer": 0
     },
@@ -93,7 +93,7 @@
     },
     "tasks": {
       "mediaWidth": 5,
-      "viewportUnit": 9,
+      "viewportUnit": 8,
       "widthCheck": 3,
       "fixedLayer": 0
     },

@@ -305,7 +305,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
     const w = await world();
     const [d] = w.devices;
     await write(d!.peer, "Not sent", w.space);
-    delete process.env.ONDEN_PEER_TRANSPORT;
+    process.env.ONDEN_PEER_TRANSPORT = "0"; // explicitly off: unset now means on
     await refusedUnchanged(w, d!, "check:peer_transport_off", () => exchangeOf(w, d!));
     const codes = await onNode(w.centre.node, async () => Promise.all([
       codeOf(answerHave(d!.ctx, w.deps, { turn: null, next: newCode() })),
@@ -643,7 +643,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       const real = setReceivedDerivation(null)!;
       const counts = new Map<string, number>();
       setReceivedDerivation({
-        before: real.before,
+        ...real,
         after: async (prepared, bundle) => { const node = await localNodeId(); counts.set(node, (counts.get(node) ?? 0) + 1); return real.after(prepared, bundle); },
       });
       try { return await run(counts); } finally { setReceivedDerivation(real); }
@@ -670,7 +670,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       const id = randomUUID();
       await onNode(d!.peer.node, () => d!.peer.call("POST", "/api/nodes", { id, title: "Refused whole", markdown: "# Refused whole", space_id: w.space }));
       const real = setReceivedDerivation(null)!;
-      setReceivedDerivation({ before: real.before, after: async (prepared, bundle) => {
+      setReceivedDerivation({ ...real, after: async (prepared, bundle) => {
         if ((await localNodeId()) === w.centreId) await deriving("the links out", [id], async () => { throw new Error("a fault of this version"); });
         return real.after(prepared, bundle);
       } });
@@ -974,7 +974,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
     async function withBrokenDerivation<T>(broken: { on: boolean; note: string; node: string }, run: () => Promise<T>): Promise<T> {
       const real = setReceivedDerivation(null)!;
       setReceivedDerivation({
-        before: real.before,
+        ...real,
         after: async (prepared, bundle) => {
           if (broken.on && (await localNodeId()) === broken.node) await deriving("the links out", [broken.note], async () => { throw new Error("a fault of this version"); });
           return real.after(prepared, bundle);
@@ -1262,7 +1262,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       await onNode(d!.peer.node, () => d!.peer.call("POST", "/api/nodes", { id: note, title: "卡住的那一則", markdown: "# 卡住的那一則", space_id: w.space }));
       const real = setReceivedDerivation(null)!;
       const broken = { on: true };
-      setReceivedDerivation({ before: real.before, after: async (p, b) => { if (broken.on && (await localNodeId()) === w.centreId) await deriving("the links out", [note], async () => { throw new Error("a fault of this version"); }); return real.after(p, b); } });
+      setReceivedDerivation({ ...real, after: async (p, b) => { if (broken.on && (await localNodeId()) === w.centreId) await deriving("the links out", [note], async () => { throw new Error("a fault of this version"); }); return real.after(p, b); } });
       try {
         expect(refused(await overHttpOf(w, d!, credential))).toBe("push:bundle_derivation_failed");
         expect((await list())[0]).toMatchObject({ standing: "refused", refusal: "bundle_derivation_failed", stuckOn: ["卡住的那一則"] });

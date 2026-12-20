@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/localEditionNoGate.mjs [chromium|mobile-chrome] [--dir dist-browser]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/localEditionNoGate.mjs [chromium|mobile-chrome] [--dir dist-browser]
 // The local edition (the browser version: one person, no server, no members) has no sign-out and never locks the
 // workspace behind 「正在確認工作區資料…」 (lib/hostCapabilities.ts). Owner report 2026-11-23: after pressing 登出 there,
 // every reload went back to that screen within seconds and 「重新檢查」 never let them in.

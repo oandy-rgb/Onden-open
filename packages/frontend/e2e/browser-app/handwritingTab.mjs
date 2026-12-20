@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/handwritingTab.mjs [--shots <dir>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/handwritingTab.mjs [--shots <dir>]
 // A plain note's 「手寫」 tab in real Chromium (desktop light, desktop dark, phone with touch): 新增檢視 → 手寫 → draw →
 // ＋ 新增一頁 → draw again → 內容 and type → reload → text and both pages' strokes are still there, on the tab and in the
 // note's own attribute (note_ink). Taking the tab away and adding it again brings the strokes back; a handwriting note

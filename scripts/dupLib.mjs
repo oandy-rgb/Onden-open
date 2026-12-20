@@ -169,8 +169,17 @@ export function scanDuplicateNames(rootDir = root) {
   return { names, types, typesAllowedSeen };
 }
 
-/** names 照目前清單寫；types 只准縮：只留基準裡已有的名稱與檔案，所以 --write-baseline 不會讓清單變長。 */
+/** 前端與後端的「產品程式」（不含測試與測試輔助）各自定義了同一個名稱：這種重複不能記進基準，只能搬到共用套件。 */
+const isProductSide = (file, side) => file.startsWith(side) && !TEST_HELPER_DIRS.some((dir) => file.startsWith(`${dir}/`));
+export const definedOnBothSides = (files) => CONTRACT_SIDES.every((side) => files.some((f) => isProductSide(f, side)));
+
+const BOTH_SIDES_HINT = '前端與後端的產品程式各自定義同一個名稱，不能記進 scripts/dup-names-baseline.json 的 names：把定義搬到共用套件（前後端要一致的常數與規則 → @onden/markdown 的 sharedContract.ts，同步格式 → 旁邊的 syncProtocol.ts；API 形狀 → @onden/contract），兩邊 import；只是同名、概念不同就改成能分辨的名字。';
+
+/** names 照目前清單寫；types 只准縮：只留基準裡已有的名稱與檔案，所以 --write-baseline 不會讓清單變長。
+ *  前後端產品程式各自定義的同名（definedOnBothSides）不寫，丟錯：那種重複只能搬到共用套件。 */
 export function writeNamesBaseline(current) {
+  const bothSides = Object.entries(current.names).filter(([, files]) => definedOnBothSides(files));
+  if (bothSides.length > 0) throw new Error([BOTH_SIDES_HINT, ...bothSides.map(([name, files]) => `  ${name}：${files.join('、')}`)].join('\n'));
   const { allow, types: baseTypes = {}, typesAllow = {} } = readJson(namesBaselinePath);
   const types = {};
   for (const [name, files] of Object.entries(current.types)) {
@@ -181,10 +190,11 @@ export function writeNamesBaseline(current) {
   writeFileSync(namesBaselinePath, JSON.stringify({ allow, typesAllow, names: current.names, types }, null, 2) + '\n');
 }
 
-/** 新名稱、或既有名稱多了定義檔案就失敗；變少只提醒降 baseline。names 與 types 同一規則。 */
-export function compareDuplicateNames(current) {
-  const baseline = readJson(namesBaselinePath);
-  const nameResult = compareNameMap(current.names, baseline.names);
+/** 新名稱、或既有名稱多了定義檔案就失敗；變少只提醒降 baseline。names 與 types 同一規則。
+ *  基準的 names 裡有前後端產品程式各自定義的名稱（definedOnBothSides），一律失敗：那種重複不能放行。
+ *  `baseline` 預設讀 scripts/dup-names-baseline.json；守門測試傳入假的來驗證規則。 */
+export function compareDuplicateNames(current, baseline = readJson(namesBaselinePath)) {
+  const nameResult = compareNameMap(current.names, baseline.names ?? {});
   const typeResult = compareNameMap(current.types, baseline.types ?? {});
   const errors = [];
   const notes = [];
@@ -203,6 +213,8 @@ export function compareDuplicateNames(current) {
       '請把形狀放進 packages/contract（@onden/contract，純型別），兩邊都用 import type 引用，不要在後端 re-export；見 packages/contract/AGENTS.md。若只是同名但不同概念，改成能分辨的名字。',
     );
   }
+  const bothSides = Object.entries(baseline.names ?? {}).filter(([, files]) => definedOnBothSides(files));
+  if (bothSides.length > 0) errors.push(BOTH_SIDES_HINT, ...bothSides.map(([name, files]) => `  ${name}：${files.join('、')}`));
   const goneAllowed = Object.keys(baseline.typesAllow ?? {}).filter((name) => !(current.typesAllowedSeen ?? []).includes(name));
   if (goneAllowed.length > 0) errors.push(`typesAllow 裡的型別已經不是前後端各自定義的同名型別了（${goneAllowed.join('、')}）：請從 scripts/dup-names-baseline.json 的 typesAllow 刪掉，讓清單只減不增。`);
   if (nameResult.stale.length > 0) notes.push(`同名匯出變少了（${nameResult.stale.join('、')}）：請執行 npm run dup:names:baseline 把 scripts/dup-names-baseline.json 降下來。`);

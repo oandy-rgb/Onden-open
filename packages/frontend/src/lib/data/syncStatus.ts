@@ -153,6 +153,9 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** Outside React: called whenever the pending count, stuck state or unconfirmed list changes. Returns the unsubscribe. */
+export const onPendingWritesChange = subscribe;
+
 export function usePendingWrites(): number {
   return useSyncExternalStore(subscribe, getPendingCount, () => 0);
 }

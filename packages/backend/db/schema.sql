@@ -3917,6 +3917,7 @@ INSERT INTO schema_migrations (version) VALUES ('312_sync_join_history') ON CONF
 INSERT INTO schema_migrations (version) VALUES ('313_note_versions_waiting') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('314_slug_claim_of_its_generation') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('315_panel_chat_image') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('316_note_body_edits_record_names_version') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -11415,6 +11416,53 @@ BEGIN
     IF k IS NOT NULL THEN
       INSERT INTO note_body_edits (workspace_id, note_id, version_key, gen, parent_keys, parent_by, source, lands, ops)
       VALUES (p_ws, p_note, one.version_key, one.gen, ARRAY[k], 'hash', c->>'source', c->>'lands', c->'ops');
+      RETURN 'done';
+    END IF;
+  END LOOP;
+  RETURN 'general';
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'note_body_edit_not_recorded: % (%) on note %', SQLERRM, SQLSTATE, p_note;
+  RETURN 'failed';
+END;
+$$ LANGUAGE plpgsql SET enable_seqscan = off;
+
+-- 316: the usual save's edit is recorded in one statement also when the writer named the version it started from (db/migrations/316_note_body_edits_record_names_version.sql)
+CREATE OR REPLACE FUNCTION note_body_edits_record(p_ws uuid, p_note uuid, p_stored_hash text, p_candidates jsonb) RETURNS text AS $$
+DECLARE s jsonb; pos record; v record; one record; n int := 0; c jsonb; k text; how text;
+BEGIN
+  s := NULLIF(current_setting(sync_stamp_setting(p_ws), true), '')::jsonb;
+  IF s IS NULL THEN RETURN 'none'; END IF;
+  -- every lookup below names a whole key (the transaction's positions of this note; a version by its primary key; an edit by its primary key;
+  -- a parent by its content: note_versions_content_idx, then the note), so it reads the rows it names and no more, however long the note's history is
+  FOR pos IN SELECT p.version_key FROM note_version_positions p
+              WHERE p.note_id = p_note AND p.unit = 'body' AND p.origin = s->>'origin' AND p.seq = (s->>'seq')::bigint AND p.workspace_id = p_ws LOOP
+    SELECT nv.version_key, nv.kind, nv.gen, nv.content_hash INTO v FROM note_versions nv
+     WHERE nv.note_id = p_note AND nv.unit = 'body' AND nv.version_key = pos.version_key;
+    CONTINUE WHEN NOT FOUND OR v.version_key NOT LIKE 's:%' OR v.kind NOT IN ('updated', 'restored', 'set_aside');
+    CONTINUE WHEN EXISTS (SELECT 1 FROM note_body_edits e WHERE e.note_id = p_note AND e.version_key = pos.version_key);
+    n := n + 1;
+    IF n > 1 THEN RETURN 'general'; END IF;
+    one := v;
+  END LOOP;
+  IF n = 0 THEN RETURN 'none'; END IF;
+  IF one.kind = 'set_aside' OR one.content_hash IS DISTINCT FROM p_stored_hash THEN RETURN 'general'; END IF;
+  FOR c IN SELECT x FROM jsonb_array_elements(p_candidates) x LOOP
+    k := NULL; how := 'hash';
+    IF c->>'version' IS NOT NULL THEN
+      -- the version the writer named: a version of this note's text in this generation holding the candidate's text (a primary-key look-up)
+      SELECT nv.version_key INTO k FROM note_versions nv
+       WHERE nv.note_id = p_note AND nv.unit = 'body' AND nv.version_key = c->>'version' AND nv.gen = one.gen
+         AND nv.content_hash = c->>'hash' AND nv.kind <> 'set_aside' AND nv.version_key <> one.version_key;
+      IF k IS NOT NULL THEN how := 'editor'; END IF;
+    END IF;
+    IF k IS NULL THEN
+      SELECT nv.version_key INTO k FROM note_versions nv
+       WHERE nv.note_id = p_note AND nv.content_hash = c->>'hash' AND nv.unit = 'body' AND nv.gen = one.gen AND nv.kind <> 'set_aside' AND nv.version_key <> one.version_key
+       ORDER BY COALESCE(nv.clock_wall, 0) DESC, nv.clock_counter DESC NULLS LAST, nv.at DESC, nv.ordinal DESC LIMIT 1;
+    END IF;
+    IF k IS NOT NULL THEN
+      INSERT INTO note_body_edits (workspace_id, note_id, version_key, gen, parent_keys, parent_by, source, lands, ops)
+      VALUES (p_ws, p_note, one.version_key, one.gen, ARRAY[k], how, c->>'source', c->>'lands', c->'ops');
       RETURN 'done';
     END IF;
   END LOOP;

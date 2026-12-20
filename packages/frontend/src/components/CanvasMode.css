@@ -141,7 +141,7 @@
 /* ⑦ add-existing-note picker — a ui/Modal card, centred (bottom-docked on a phone) */
 .canvas-add-popover {
   width: min(320px, calc(100vw - 24px));
-  max-height: min(480px, calc(100dvh - 48px));
+  max-height: min(480px, calc(100dvh - var(--ac-topbar-height)));
   background: var(--ac-surface);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-lg);

@@ -28,7 +28,7 @@ describe("the feature list's layout comes from the registry", () => {
     const layout = libraryLayout();
     expect(layout.map((g) => g.id)).toEqual(["search", "time", "reading", "ai", "publish"]);
     expect(Object.fromEntries(layout.map((g) => [g.id, g.rows.map((r) => r.mod.id)]))).toMatchObject({
-      search: ["semantic"],
+      search: ["semantic", "map"],
       time: ["daily", "tasks", "external_calendars"],
       ai: ["ai", "skills"],
       publish: ["website"],

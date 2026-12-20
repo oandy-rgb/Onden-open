@@ -6,6 +6,7 @@ vi.mock("./AllCardsGraph", () => ({
   default: (props: GraphProps) => { graph.props = props; return <div data-testid="graph" />; },
 }));
 import LocalGraphLens from "./LocalGraphLens";
+import { PanePageContext } from "../../lib/moduleAddress";
 import { setGraphFocus, getGraphFocus, locationToSearch, recenterGraph, useUrlSync } from "../../hooks/useUrlLocation";
 import type { ContentNode, NodeEdge } from "../../lib/api";
 
@@ -23,6 +24,17 @@ beforeEach(() => { window.history.replaceState(null, "", "/?view=graph"); setGra
 afterEach(cleanup);
 
 describe("the graph page", () => {
+  it("centres and follows neighbours independently in a second pane", () => {
+    setGraphFocus("far");
+    const change = vi.fn();
+    render(<PanePageContext.Provider value={{ page: { kind: "page", mode: "graph", focusId: "me" }, change }}>
+      <LocalGraphLens selectedNodeId={null} nodes={nodes} edges={edges} tags={[]} onSelectNode={vi.fn()} />
+    </PanePageContext.Provider>);
+    expect(graph.props.focus?.centerId).toBe("me");
+    act(() => graph.props.onNodeClick("kid"));
+    expect(change).toHaveBeenCalledWith({ kind: "page", mode: "graph", focusId: "kid" });
+    expect(getGraphFocus()).toBe("far");
+  });
   it("without focus the header says 'Graph', the name the menu uses", () => {
     lens();
     expect(screen.getByRole("heading", { name: "Graph" })).toBeInTheDocument();

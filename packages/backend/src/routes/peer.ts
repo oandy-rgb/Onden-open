@@ -17,7 +17,8 @@ import type { ActorCtx, PeerCtx } from "../types.js";
 import { parseBody, uuidParam } from "./params.js";
 
 // /api/peer: the owner's own devices joining each other (docs/architecture/proposals/own-node-transport-2026-11-22.md §3.8). Every route is one service call.
-// While ONDEN_PEER_TRANSPORT is off, none of them answers (404, as for a path that does not exist).
+// The transport is on unless ONDEN_PEER_TRANSPORT is explicitly "0" or "off" (services/peerTransportSwitch.ts; the owner decided on 2026-12-19 that it is on by default
+// everywhere). While it is off, none of them answers (404, as for a path that does not exist).
 //
 // WHO MAY CALL WHAT (the security boundary; app.ts resolves the credentials, the services check them again):
 //   on the centre

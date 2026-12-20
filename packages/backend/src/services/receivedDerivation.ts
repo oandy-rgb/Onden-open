@@ -47,7 +47,7 @@ import { sha256Hex } from "../utils.js";
 import { nodeAttributeCommitted, nodeContentCommitted } from "./nodeCommits.js";
 import { readBefore, receivedEventsOf, type EventsBefore, type MergedReads } from "./receivedEvents.js";
 import { encodeSnapshot, type AttributeSnapshot } from "./eventLog/index.js";
-import { refreshShownBodies, shownBlocksOf, shownBodiesOf } from "./shownBody.js";
+import { refreshShownBodies, shownBlocksOf, shownBodiesOf, shownBodyKinds } from "./shownBody.js";
 import { appendReceivedEvents } from "../spine/receivedEvents.js";
 import { refreshTwinPairs } from "./tasksStore.js";
 
@@ -186,20 +186,7 @@ async function after(prepared: Prepared, bundle: ReceivedBundle): Promise<void> 
   // note is among note_anchor_places' rows; a paragraph row names its note
   const otherNotes = [...of("note_anchor_places"), ...await notesOfBlockRows(workspaceId, of("block_nodes").filter(isUuid))];
   const derive = idsOf([...bodyChanged, ...otherNotes, ...made, ...restored]);
-  const bodies = await notesAsTheyAre(workspaceId, derive);
-  const shown = await shownBodiesOf(workspaceId, derive);
-  for (const id of derive) {
-    const n = bodies.get(id);
-    // a note in the trash whose text did not change keeps the links it had (a trashed source gains none: wikilinkEdges.ts relinkTarget)
-    if (!n || (!n.live && !bodyChanged.has(id))) continue;
-    // a merged view: its paragraphs are found by the anchors carried onto it (shownBlocksOf), never by positions measured on the winning head's text
-    const view = shown.has(id) && shown.get(id) !== n.markdown ? await shownBlocksOf(workspaceId, id) : null;
-    await step("the links and paragraph rows of the text", [id], () => deriveFromBody(workspaceId, id, view?.markdown ?? n.markdown, undefined, view?.anchors));
-  }
-
-  // 2b. which task of a line two devices each made is read with which (services/tasksStore.ts refreshTwinPairs), after the paragraph rows: which of the two
-  // the text shows is a pair's half
-  await step("the twin tasks shown as one", [], () => refreshTwinPairs(workspaceId));
+  const { bodies, shown } = await deriveShownText(workspaceId, derive, bodyChanged);
 
   // 3. what names a note, or where it is, changed: the links that cross spaces, and the links into it
   if (moved.length) await step("the links of notes that changed space", moved, () => relinkAfterMove(workspaceId, moved));
@@ -223,8 +210,7 @@ async function after(prepared: Prepared, bundle: ReceivedBundle): Promise<void> 
     const text = shown.get(id) ?? n.markdown;
     await step("the backup and content hooks of the text", [id], async () => {
       await enqueueBackup({ workspaceId, nodeId: id, markdown: text, message: `RECEIVED: ${n.title}` });
-      // the body and the actor too, as a local body save gives them: the website's hook takes an emptied published note off the static copy with them (final review of PR #1941, point 1)
-      await nodeContentCommitted({ workspaceId, nodeId: id, text: `${n.title}\n\n${text}`, markdown: text, actor }, RECEIVED);
+      await receivedText(workspaceId, id, n.title, text, actor);
     });
   }
   // an attribute value set or removed: what a local write of it runs after commit (nodeCommits.ts: the uploads it names, `aliases` re-links, and the modules that
@@ -257,4 +243,47 @@ async function after(prepared: Prepared, bundle: ReceivedBundle): Promise<void> 
     await receivedEventsOf(workspaceId, bundle.units, { was, now, made, gone, trashed, restored, moved, hiddenChanged }, prepared.events, mergedReads(workspaceId, snapshots))));
 }
 
-setReceivedDerivation({ before, after: (prepared, bundle) => after(prepared as Prepared, bundle) });
+// Only the hooks for received text: upload claims, the local semantic index and taking
+// an emptied published note off the static copy. No new backup intent for a projection.
+function receivedText(workspaceId: string, nodeId: string, title: string, markdown: string, actor: ActorCtx) {
+  return nodeContentCommitted({ workspaceId, nodeId, text: `${title}\n\n${markdown}`, markdown, actor }, RECEIVED);
+}
+
+// A complete replay of the same heads stores no unit and emits no event. A base supplied
+// with it may still turn an unresolved view into a merge. Do not replay the write.
+async function afterBases(workspaceId: string, notes: readonly string[]): Promise<void> {
+  const kinds = await shownBodyKinds(workspaceId, notes);
+  const waiting = [...kinds].filter(([, kind]) => kind === "needs-decision").map(([id]) => id);
+  if (!waiting.length) return;
+  const resolved = await refreshShownBodies(workspaceId, waiting, "resolve-only");
+  if (!resolved.size) return;
+  const ids = [...resolved.keys()];
+  const { bodies } = await deriveShownText(workspaceId, ids, new Set(ids));
+  // A needs-decision view displayed the stored head. Only a different text changes
+  // what the content hooks see. A repeat finds no waiting view.
+  const actor = await ownerOf(workspaceId);
+  for (const [id, view] of resolved) {
+    const note = bodies.get(id);
+    if (note && note.markdown !== view.text) await receivedText(workspaceId, id, note.title, view.text, actor);
+  }
+}
+
+async function deriveShownText(workspaceId: string, derive: readonly string[], bodyChanged: ReadonlySet<string>) {
+  const bodies = await notesAsTheyAre(workspaceId, derive);
+  const shown = await shownBodiesOf(workspaceId, derive);
+  for (const id of derive) {
+    const n = bodies.get(id);
+    // a note in the trash whose text did not change keeps the links it had (a trashed source gains none: wikilinkEdges.ts relinkTarget)
+    if (!n || (!n.live && !bodyChanged.has(id))) continue;
+    // a merged view: its paragraphs are found by the anchors carried onto it (shownBlocksOf), never by positions measured on the winning head's text
+    const view = shown.has(id) && shown.get(id) !== n.markdown ? await shownBlocksOf(workspaceId, id) : null;
+    await step("the links and paragraph rows of the text", [id], () => deriveFromBody(workspaceId, id, view?.markdown ?? n.markdown, undefined, view?.anchors));
+  }
+
+  // 2b. which task of a line two devices each made is read with which (services/tasksStore.ts refreshTwinPairs), after the paragraph rows: which of the two
+  // the text shows is a pair's half
+  await step("the twin tasks shown as one", [], () => refreshTwinPairs(workspaceId));
+  return { bodies, shown };
+}
+
+setReceivedDerivation({ before, afterBases, after: (prepared, bundle) => after(prepared as Prepared, bundle) });

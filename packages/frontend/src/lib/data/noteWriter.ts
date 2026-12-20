@@ -19,6 +19,8 @@ import { nodeIndexOf } from "../nodeIndex";
 export type NotePatch = Partial<Pick<ContentNode, "title" | "markdown" | "parent_id" | "hidden" | "slug" | "presentation" | "order_key">>;
 type CursorState = { anchor: number; head: number };
 type NoteWriteOptions = { cursorState?: CursorState; baseMarkdown?: string; keepalive?: boolean;
+  /** The version of the note's text `baseMarkdown` is, when the caller knows it (the editor's base: lib/data/bodyVersions.ts); sent as `based_on_version`. */
+  basedOnVersion?: string;
   /** The editor's own edits since the base (lib/editorChangeLog.ts); the server uses them to move block anchors. */
   bodyChange?: { changes: unknown; device: string } };
 /** A note's first value for one attribute, written with the note itself. */
@@ -234,7 +236,7 @@ export function makeNoteWriter(ctx: DataCtx) {
   async function change(id: string, changes: NotePatch, options: NoteWriteOptions = {}, promote = false): Promise<NoteResult> {
     const request: WriteRequest = {
       method: promote ? "POST" : "PATCH", path: `/api/nodes/${id}${promote ? "/promote" : ""}`,
-      body: promote ? null : JSON.stringify({ ...changes, cursor_state: options.cursorState, base_markdown: options.baseMarkdown, ...(options.bodyChange ? { body_change: options.bodyChange } : {}) }),
+      body: promote ? null : JSON.stringify({ ...changes, cursor_state: options.cursorState, base_markdown: options.baseMarkdown, ...(options.basedOnVersion && options.baseMarkdown !== undefined ? { based_on_version: options.basedOnVersion } : {}), ...(options.bodyChange ? { body_change: options.bodyChange } : {}) }),
       init: { keepalive: options.keepalive },
     };
     const previous = nodeOf(ctx.data, id);

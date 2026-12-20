@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/boardPhoneFull.mjs [--shots <dir>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/boardPhoneFull.mjs [--shots <dir>]
 // A phone's whiteboard is full screen for good and the page cannot move (docs/agents/decisions-canvas.md), in real
 // Chromium with real touch events, Pixel 5 (touch), dark and light, at 390×844 and 320×640; desktop stays as it was:
 //   full     the board opens full screen: no ⤢, no bottom bar, no top bar, the tool bar sits on the bottom edge

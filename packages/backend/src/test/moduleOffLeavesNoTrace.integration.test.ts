@@ -85,7 +85,7 @@ describe.skipIf(!isTestDatabase())("a module switched off leaves no trace", () =
   afterAll(() => { vi.unstubAllGlobals(); __setCalendarFetchForTests(null); delete process.env.ONDEN_SECRET_KEY; });
 
   it("the modules under test are the ones the code says can be switched off", () => {
-    expect(SWITCHABLE.map((m) => m.id).sort()).toEqual(["ai", "daily", "external_calendars", "review", "rss", "semantic", "skills", "tasks", "website"]);
+    expect(SWITCHABLE.map((m) => m.id).sort()).toEqual(["ai", "daily", "external_calendars", "map", "review", "rss", "semantic", "skills", "tasks", "website"]);
   });
 
   /** Tests run in any order: start each from no leftovers of another test's planted work. */

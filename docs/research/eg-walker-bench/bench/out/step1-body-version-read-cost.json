@@ -1,0 +1,565 @@
+{
+  "database": "PGlite (embedded PostgreSQL) on one machine, empty test database; analyze=true: ANALYZE run after the data is in (a server with autovacuum); analyze=false: no statistics (the embedded database has no autovacuum)",
+  "runs": [
+    {
+      "at": "2026-12-19T16:50:27.141Z",
+      "label": "main",
+      "part": "one-note",
+      "analyze": true,
+      "bodyBytes": 204821,
+      "versions": 3004,
+      "hasColumn": false,
+      "singleRoute": {
+        "median": 7.88,
+        "min": 7.22,
+        "max": 12.48
+      },
+      "singleSql": {
+        "median": 2.5,
+        "min": 2.3,
+        "max": 3.77
+      },
+      "singleBuffers": 10,
+      "singleExecMs": 0.301,
+      "singleVersionsPlan": [],
+      "baselineInRun": null,
+      "delta": {
+        "median": 10.26,
+        "min": 9.22,
+        "max": 17.79
+      },
+      "run": "run1"
+    },
+    {
+      "at": "2026-12-19T16:52:07.144Z",
+      "label": "main",
+      "part": "bootstrap",
+      "analyze": true,
+      "notes": 2000,
+      "notesOfAbout5KB": 2000,
+      "versionsPerNoteBefore": 1,
+      "extra": 20,
+      "bootstrap": {
+        "median": 223.79,
+        "min": 198.5,
+        "max": 276.08
+      },
+      "bootstrapWithExtraVersions": {
+        "median": 215.63,
+        "min": 187.86,
+        "max": 250.41
+      },
+      "nodesCarryingBodyVersion": 0,
+      "run": "run1"
+    },
+    {
+      "at": "2026-12-19T16:53:42.665Z",
+      "label": "branch-column-in-projection",
+      "part": "bootstrap",
+      "analyze": true,
+      "notes": 2000,
+      "notesOfAbout5KB": 2000,
+      "versionsPerNoteBefore": 1,
+      "extra": 20,
+      "bootstrap": {
+        "median": 280.63,
+        "min": 275.08,
+        "max": 312.69
+      },
+      "bootstrapWithExtraVersions": {
+        "median": 283.06,
+        "min": 276.87,
+        "max": 319.62
+      },
+      "nodesCarryingBodyVersion": 2003,
+      "run": "run1"
+    },
+    {
+      "at": "2026-12-19T16:53:45.831Z",
+      "label": "branch-column-in-projection",
+      "part": "one-note",
+      "analyze": true,
+      "bodyBytes": 204821,
+      "versions": 3004,
+      "hasColumn": true,
+      "singleRoute": {
+        "median": 9.36,
+        "min": 8.58,
+        "max": 16.8
+      },
+      "singleSql": {
+        "median": 4.32,
+        "min": 4.02,
+        "max": 5.74
+      },
+      "singleBuffers": 31,
+      "singleExecMs": 1.695,
+      "singleVersionsPlan": [
+        "->  Index Scan using note_versions_content_idx on note_versions v (actual time=0.051..0.053 rows=1.00 loops=1)"
+      ],
+      "baselineInRun": {
+        "sql": {
+          "median": 2.32,
+          "min": 2.24,
+          "max": 4.54
+        },
+        "buffers": 10,
+        "execMs": 0.139
+      },
+      "delta": {
+        "median": 10.65,
+        "min": 10.29,
+        "max": 12.52
+      },
+      "run": "run1"
+    },
+    {
+      "at": "2026-12-19T16:53:59.128Z",
+      "label": "main",
+      "part": "one-note",
+      "analyze": false,
+      "bodyBytes": 204821,
+      "versions": 3004,
+      "hasColumn": false,
+      "singleRoute": {
+        "median": 8.28,
+        "min": 7.51,
+        "max": 10.89
+      },
+      "singleSql": {
+        "median": 2.64,
+        "min": 2.34,
+        "max": 3.14
+      },
+      "singleBuffers": 31,
+      "singleExecMs": 0.294,
+      "singleVersionsPlan": [],
+      "baselineInRun": null,
+      "delta": {
+        "median": 10.38,
+        "min": 9.35,
+        "max": 17.61
+      },
+      "run": "run1"
+    },
+    {
+      "at": "2026-12-19T16:55:07.158Z",
+      "label": "main",
+      "part": "bootstrap",
+      "analyze": false,
+      "notes": 2000,
+      "notesOfAbout5KB": 2000,
+      "versionsPerNoteBefore": 1,
+      "extra": 20,
+      "bootstrap": {
+        "median": 195.91,
+        "min": 191.36,
+        "max": 206.02
+      },
+      "bootstrapWithExtraVersions": {
+        "median": 202.73,
+        "min": 195.03,
+        "max": 207.45
+      },
+      "nodesCarryingBodyVersion": 0,
+      "run": "run1"
+    },
+    {
+      "at": "2026-12-19T17:01:52.390Z",
+      "label": "branch-column-in-projection",
+      "part": "one-note",
+      "analyze": false,
+      "bodyBytes": 204821,
+      "versions": 3004,
+      "hasColumn": true,
+      "singleRoute": {
+        "median": 4168.94,
+        "min": 4032.57,
+        "max": 4653.4
+      },
+      "singleSql": {
+        "median": 4153.29,
+        "min": 4012.71,
+        "max": 4385.58
+      },
+      "singleBuffers": 45766,
+      "singleExecMs": 4087.31,
+      "singleVersionsPlan": [
+        "->  Index Scan using note_versions_pkey on note_versions v (actual time=4086.888..4086.889 rows=1.00 loops=1)"
+      ],
+      "baselineInRun": {
+        "sql": {
+          "median": 3.11,
+          "min": 2.39,
+          "max": 9.99
+        },
+        "buffers": 31,
+        "execMs": 0.205
+      },
+      "delta": {
+        "median": 4171.32,
+        "min": 4037.87,
+        "max": 4398.07
+      },
+      "run": "run1"
+    },
+    {
+      "at": "2026-12-19T17:03:22.595Z",
+      "label": "branch-column-in-projection",
+      "part": "bootstrap",
+      "analyze": false,
+      "notes": 2000,
+      "notesOfAbout5KB": 2000,
+      "versionsPerNoteBefore": 1,
+      "extra": 20,
+      "bootstrap": {
+        "median": 330.61,
+        "min": 327.04,
+        "max": 335.47
+      },
+      "bootstrapWithExtraVersions": {
+        "median": 1775.54,
+        "min": 1726.48,
+        "max": 1811.51
+      },
+      "nodesCarryingBodyVersion": 2003,
+      "run": "run1"
+    },
+    {
+      "at": "2026-12-19T17:08:06.543Z",
+      "label": "branch-fixed",
+      "part": "same-text",
+      "analyze": true,
+      "notesWithTheText": 2000,
+      "hasColumn": true,
+      "singleRoute": {
+        "median": 5.68,
+        "min": 4.42,
+        "max": 9.18
+      },
+      "singleSql": {
+        "median": 1.85,
+        "min": 1.74,
+        "max": 3.69
+      },
+      "singleBuffers": 16,
+      "singleExecMs": 0.418,
+      "singleVersionsPlan": [
+        "->  Index Scan using note_versions_pkey on note_versions v (actual time=0.057..0.058 rows=1.00 loops=1)"
+      ],
+      "withoutColumnSql": {
+        "median": 1.43,
+        "min": 1.35,
+        "max": 3.64
+      },
+      "run": "run2"
+    },
+    {
+      "at": "2026-12-19T17:08:10.035Z",
+      "label": "branch-fixed",
+      "part": "one-note",
+      "analyze": true,
+      "bodyBytes": 204821,
+      "versions": 3004,
+      "hasColumn": true,
+      "singleRoute": {
+        "median": 10.83,
+        "min": 9.09,
+        "max": 13.78
+      },
+      "singleSql": {
+        "median": 4.99,
+        "min": 4.26,
+        "max": 9.53
+      },
+      "singleBuffers": 31,
+      "singleExecMs": 1.547,
+      "singleVersionsPlan": [
+        "->  Index Scan using note_versions_content_idx on note_versions v (actual time=0.047..0.048 rows=1.00 loops=1)"
+      ],
+      "baselineInRun": {
+        "sql": {
+          "median": 2.52,
+          "min": 2.32,
+          "max": 4.2
+        },
+        "buffers": 10,
+        "execMs": 0.245
+      },
+      "delta": {
+        "median": 10.75,
+        "min": 8.72,
+        "max": 15.07
+      },
+      "run": "run2"
+    },
+    {
+      "at": "2026-12-19T17:09:28.560Z",
+      "label": "branch-fixed",
+      "part": "bootstrap",
+      "analyze": true,
+      "notes": 2000,
+      "notesOfAbout5KB": 2000,
+      "versionsPerNoteBefore": 1,
+      "extra": 20,
+      "bootstrap": {
+        "median": 216.34,
+        "min": 208.25,
+        "max": 229.82
+      },
+      "bootstrapWithExtraVersions": {
+        "median": 192.26,
+        "min": 190.63,
+        "max": 203.82
+      },
+      "nodesCarryingBodyVersion": 0,
+      "run": "run2"
+    },
+    {
+      "at": "2026-12-19T17:09:43.793Z",
+      "label": "branch-fixed",
+      "part": "one-note",
+      "analyze": false,
+      "bodyBytes": 204821,
+      "versions": 3004,
+      "hasColumn": true,
+      "singleRoute": {
+        "median": 13.12,
+        "min": 10.21,
+        "max": 18.13
+      },
+      "singleSql": {
+        "median": 8,
+        "min": 5.15,
+        "max": 10.88
+      },
+      "singleBuffers": 721,
+      "singleExecMs": 4.852,
+      "singleVersionsPlan": [
+        "->  Index Scan using note_versions_pkey on note_versions v (actual time=3.144..3.146 rows=1.00 loops=1)"
+      ],
+      "baselineInRun": {
+        "sql": {
+          "median": 3.04,
+          "min": 2.47,
+          "max": 5.07
+        },
+        "buffers": 31,
+        "execMs": 0.354
+      },
+      "delta": {
+        "median": 11.95,
+        "min": 9.88,
+        "max": 17.73
+      },
+      "run": "run2"
+    },
+    {
+      "at": "2026-12-19T17:11:04.563Z",
+      "label": "branch-fixed",
+      "part": "bootstrap",
+      "analyze": false,
+      "notes": 2000,
+      "notesOfAbout5KB": 2000,
+      "versionsPerNoteBefore": 1,
+      "extra": 20,
+      "bootstrap": {
+        "median": 241.2,
+        "min": 224.11,
+        "max": 300.28
+      },
+      "bootstrapWithExtraVersions": {
+        "median": 215.97,
+        "min": 212.94,
+        "max": 231.89
+      },
+      "nodesCarryingBodyVersion": 0,
+      "run": "run2"
+    },
+    {
+      "at": "2026-12-19T17:12:04.986Z",
+      "label": "branch-fixed",
+      "part": "same-text",
+      "analyze": false,
+      "notesWithTheText": 2000,
+      "hasColumn": true,
+      "singleRoute": {
+        "median": 6.79,
+        "min": 4.59,
+        "max": 24.2
+      },
+      "singleSql": {
+        "median": 3.04,
+        "min": 1.82,
+        "max": 5.95
+      },
+      "singleBuffers": 48,
+      "singleExecMs": 0.282,
+      "singleVersionsPlan": [
+        "->  Index Scan using note_versions_pkey on note_versions v (actual time=0.054..0.055 rows=1.00 loops=1)"
+      ],
+      "withoutColumnSql": {
+        "median": 1.53,
+        "min": 1.37,
+        "max": 3.74
+      },
+      "run": "run2"
+    },
+    {
+      "at": "2026-12-19T17:12:19.877Z",
+      "label": "main",
+      "part": "one-note",
+      "analyze": true,
+      "bodyBytes": 204821,
+      "versions": 3004,
+      "hasColumn": false,
+      "singleRoute": {
+        "median": 9.39,
+        "min": 7.36,
+        "max": 16.7
+      },
+      "singleSql": {
+        "median": 4.17,
+        "min": 2.49,
+        "max": 5.97
+      },
+      "singleBuffers": 10,
+      "singleExecMs": 0.384,
+      "singleVersionsPlan": [],
+      "baselineInRun": null,
+      "delta": {
+        "median": 12.31,
+        "min": 10.24,
+        "max": 19.53
+      },
+      "run": "run2"
+    },
+    {
+      "at": "2026-12-19T17:13:24.160Z",
+      "label": "main",
+      "part": "same-text",
+      "analyze": true,
+      "notesWithTheText": 2000,
+      "hasColumn": false,
+      "singleRoute": {
+        "median": 4.58,
+        "min": 4.04,
+        "max": 6.39
+      },
+      "singleSql": {
+        "median": 1.69,
+        "min": 1.41,
+        "max": 3.31
+      },
+      "singleBuffers": 10,
+      "singleExecMs": 0.186,
+      "singleVersionsPlan": [],
+      "withoutColumnSql": {
+        "median": 1.73,
+        "min": 1.43,
+        "max": 2.36
+      },
+      "run": "run2"
+    },
+    {
+      "at": "2026-12-19T17:14:43.986Z",
+      "label": "main",
+      "part": "bootstrap",
+      "analyze": true,
+      "notes": 2000,
+      "notesOfAbout5KB": 2000,
+      "versionsPerNoteBefore": 1,
+      "extra": 20,
+      "bootstrap": {
+        "median": 213.72,
+        "min": 204.57,
+        "max": 225.66
+      },
+      "bootstrapWithExtraVersions": {
+        "median": 199.7,
+        "min": 194.85,
+        "max": 204.9
+      },
+      "nodesCarryingBodyVersion": 0,
+      "run": "run2"
+    },
+    {
+      "at": "2026-12-19T17:14:59.631Z",
+      "label": "main",
+      "part": "one-note",
+      "analyze": false,
+      "bodyBytes": 204821,
+      "versions": 3004,
+      "hasColumn": false,
+      "singleRoute": {
+        "median": 9.37,
+        "min": 7.78,
+        "max": 13.02
+      },
+      "singleSql": {
+        "median": 2.85,
+        "min": 2.55,
+        "max": 4.92
+      },
+      "singleBuffers": 31,
+      "singleExecMs": 0.431,
+      "singleVersionsPlan": [],
+      "baselineInRun": null,
+      "delta": {
+        "median": 12.03,
+        "min": 9.97,
+        "max": 15.77
+      },
+      "run": "run2"
+    },
+    {
+      "at": "2026-12-19T17:16:09.546Z",
+      "label": "main",
+      "part": "same-text",
+      "analyze": false,
+      "notesWithTheText": 2000,
+      "hasColumn": false,
+      "singleRoute": {
+        "median": 5.69,
+        "min": 4,
+        "max": 8.43
+      },
+      "singleSql": {
+        "median": 1.5,
+        "min": 1.35,
+        "max": 3.39
+      },
+      "singleBuffers": 40,
+      "singleExecMs": 0.357,
+      "singleVersionsPlan": [],
+      "withoutColumnSql": {
+        "median": 2.1,
+        "min": 1.37,
+        "max": 4.05
+      },
+      "run": "run2"
+    },
+    {
+      "at": "2026-12-19T17:17:35.504Z",
+      "label": "main",
+      "part": "bootstrap",
+      "analyze": false,
+      "notes": 2000,
+      "notesOfAbout5KB": 2000,
+      "versionsPerNoteBefore": 1,
+      "extra": 20,
+      "bootstrap": {
+        "median": 221.42,
+        "min": 216.68,
+        "max": 284.59
+      },
+      "bootstrapWithExtraVersions": {
+        "median": 228.97,
+        "min": 221.51,
+        "max": 238.83
+      },
+      "nodesCarryingBodyVersion": 0,
+      "run": "run2"
+    }
+  ]
+}

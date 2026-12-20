@@ -1,5 +1,6 @@
 import type { SyncDelta } from "../localDb";
-import { bucketOf, membershipDigestOf, unequalBuckets, type Sha256Hex } from "./membershipDigest";
+import { membershipBucketOf, membershipDigestOf } from "@onden/markdown/contract";
+import { unequalBuckets, type Sha256Hex } from "./membershipDigest";
 
 /** Version of a readable set and its projection. event_cursor is a decimal
  * string: where the event log stood when the server read the set. It does NOT
@@ -147,7 +148,7 @@ export async function reconcileMembership(deps: ReconcileDeps): Promise<Reconcil
     }
     const version = { epoch: expected, event_cursor: eventCursor };
     // Scoped: a bucket outside the scope has equal digests, so equal ids.
-    const revoked = [...localKnown].filter(id => (!inScope || inScope.has(bucketOf(id))) && !readable.has(id));
+    const revoked = [...localKnown].filter(id => (!inScope || inScope.has(membershipBucketOf(id))) && !readable.has(id));
     const granted = [...readable].filter(id => !localKnown.has(id));
     await deps.isolateRevoked(revoked, version);
     for (let offset = 0; offset < granted.length; offset += HYDRATION_BATCH_SIZE) {

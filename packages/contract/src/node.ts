@@ -89,6 +89,12 @@ export const ServerNodeRow = z.object({
   anchor_form: z.number().optional(),
   /** The note's space; null on tag definitions. */
   space_id: z.string().nullable(),
+  /** Which version of the note's text `markdown` is (a body version's key, `s:<origin>:<seq>:<n>`): the newest one holding exactly that text in the note's
+   *  current generation. Said by the read of one note (GET /api/nodes/:id) and by a save's reply (the version that save made); null when the text is no
+   *  version of the note (two heads shown merged). Absent on the reads of many notes (bootstrap, sync delta, /api/sync/nodes: hashing every text there is
+   *  what only the note being opened needs), on a slim row, and from a server before this field. The editor sends it back as `based_on_version` with the text
+   *  its save started from (PATCH /api/nodes/:id); a row without it is "no version known" and the server finds the version by the text. Never a permission decision. */
+  body_version: z.string().nullable().optional(),
 });
 
 /** The reply to creating a note (POST /api/nodes): the row, plus `attrs` — only the note's place on the site

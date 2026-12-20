@@ -4,6 +4,14 @@
 // 新字串加在哪一半，建置時由 scripts/bootReportPlugin.mjs 檢查：late 裡的字串若出現在開機 JS 就失敗。
 
 export const ZH_TW_BOOT: Record<string, string> = {
+  "Map": "地圖",
+  "Go to Map": "前往地圖",
+  "All the places your notes keep, on one map.": "把筆記記下的地點都放在一張地圖上。",
+  "Your notes on a map": "把筆記放在地圖上",
+  "Draws your notes' places on the map this server gives. Places are never published, and an AI does not get them by default.": "用這台伺服器提供的地圖畫出筆記的地點。地點不會發布，AI 預設也看不到。",
+  "A Map page.": "「地圖」頁。",
+  "Reads places; writes nothing.": "只讀地點，不寫入。",
+  "Base map from this server only.": "底圖只來自這台伺服器。",
   "Starting…": "啟動中…",
   "Publishing a website is not available in this browser version.": "這個瀏覽器版沒有發布網站的功能。",
   "Today's diary is started once this device has connected to the internet.": "連上網路後才會建今天的日記。",
@@ -152,6 +160,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
 
   // ── Overview empty state ──
   "No notes yet": "還沒有筆記",
+  "Couldn't load your notes": "暫時無法載入筆記",
   // ── Canvas card colours ──
   "Red": "紅",
   "Orange": "橘",

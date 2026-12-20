@@ -135,6 +135,8 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 
 ## 第十七批：既有筆記的待同步文字與遠端載入（2026-09-13）
 
+（2026-12-19 補）草稿的離線入列結果按筆記記錄，切換筆記、重新載入同篇資料、沒有文字差異的手動存檔都不是伺服器確認。即使離開筆記後才收到入列結果，也只記到原筆記。這筆紀錄在佇列第一次清空時就定案：當時沒有屬於該筆記的新拒絕就刪掉（之後再回到該筆記是「已保存」，之後才被拒的別的寫入不算在它頭上）；被拒就留著顯示「被拒」，直到該筆記再被伺服器直接收下。測試用的頁面狀態重設會清掉紀錄，重設前發出的回應不得補回（正式環境換帳號是重新載入頁面）。
+
 - **遠端載入回傳實際套用的投影。** 比較每個畫面在 GET 後自行查 queue、重套文字，與由現有
   SQLite 接收操作統一調和後，選後者。`persistBootstrap`、`applySync`、`persistRemoteNode`
   在同一 worker 工作序列中讀目前 pending，保存調和後的快取並回傳該投影；畫面使用回傳值。
@@ -166,7 +168,7 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   再讀一次（`syncEngine.readAgainWhenAnswered`，與排在佇列後面的筆記同一條 `releaseHeldNotes`），所以別人的較新文字仍會到。
   編輯器的邊界（`draftActions.applyRemoteNode`）：已被接受的存檔，它的回應標頭一到，頁面就不再收在它之前讀的回應（位置，不是伺服器時間），
   所以比它舊的列到不了草稿（`typedTextNeverReplacedByOlder` 的「編輯器自己的防線」那一則經頁面的入口送進來）；
-  輸入法正在組字時，外來文字不進草稿，組字結束（`setEditorComposing`）時再交給同一條路。`MarkdownEditor` 的外來文字同步在組字中不動文件，
+  同篇筆記只要有編輯器還在組字，外來文字就不進草稿。每個編輯器實例用自己的識別傳 `drafts.composing(node.id, on, owner)`，結束或卸載時只解除自己。用識別集合而非計數，重複結束不會提早放行。最後一個結束時再交給同一條路。`MarkdownEditor` 的外來文字同步在組字中不動文件，
   組字結束（compositionend）時用同一個區段替換套用，不用計時器。測試：`test/typedTextNeverReplacedByOlder.test.tsx`（真編輯器、隨機順序）、
   `saveTiming.property.test.ts` 的 2026-11-19 案例、`offlineBodyHydrate.test.ts`。
   時間規則已刪，伺服器時鐘倒退不再影響（`saveTiming` 的時鐘案例照舊通過）。
@@ -323,6 +325,7 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 > 臨時工作階段讀的是開啟它的人的偏好（`readPref` 問 `personalDataOwnerId`），但內含筆記、標籤、訂閱源或文章 id 的 key 對它讀成「沒設過」
 > （`SESSION_MAY_READ_PREF`：每個 key 都要表態，新增 key 時型別會逼人決定）；寫入仍然被拒。
 
+- **並排偏好**：`splitPane` 及手機、桌面分鍵的 `ratio` 是 0 到 1 的左側內容占比。後端只驗比例，螢幕可用寬度由前端判斷，縮放不回寫偏好。
 - **四個原本存在本機、現在跟著帳號的偏好**：RSS「顯示未讀數字」（`rssShowCounts`）、每個訂閱的數字開關（`rssFeedCounts`）、
   閱讀位置（`rssReadingPosition`）、上次打開閱讀的時間（`rssLastVisit`）。
   共用 `lib/accountPrefStore.ts` 的 `createAccountPref`（`syncedPrefStore` 加 serverKey、本機副本 `…Copy`、parser、搬遷；
@@ -421,8 +424,21 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   白板與任務改名不經 `applyBodyChange`，各自呼叫一次。設計與業主 2026-12-13 的七題答案：[開工計畫](../architecture/proposals/eg-walker-step1-2026-12-13.md)。
 - **不讓存檔失敗**：算不出修改、資料庫拒收那一列，都退回 savepoint（一般存檔是 SQL 函式自己的 EXCEPTION 區塊）並只寫 warn；唯一例外是語句被取消（逾時）或連線斷了，那時交易本來就結束了，存檔以那個錯誤失敗、不被吞掉；提交時 `note_versions_have_body_edit` 數出沒記到的版本（`sync_clock.body_edit_misses`，`countBodyEditMisses`），不拒收。
   每條正式路徑的測試斷言它是 0（`bodyEdits.integration.test.ts`、`noteVersions*.integration.test.ts`、`noteConflicts.integration.test.ts`）。
-- **找根據的版本**：先找「寫的人說他從哪份文字開始」（`base_markdown`），再找被取代的文字，以文字雜湊找同一則筆記同一代最新的那個版本（`parent_by = 'hash'`）；
+- **找根據的版本**：寫的人若指名版本（`based_on_version`：編輯器送的、共編房間給的）且那版是這則筆記、同一代、文字就是 `base_markdown`、不是 `set_aside`，就採用它（`parent_by = 'editor'`；格式不對或對不上都不拒絕存檔，退回下面的做法；`body_version` 只有單筆讀取與存檔回應帶，讀很多則的路徑不帶，見 [note-writes.md](../architecture/note-writes.md)；指名版本的存檔也走一句 SQL 的快路徑，migration 316）。
+  否則先找「寫的人說他從哪份文字開始」（`base_markdown`），再找被取代的文字，以文字雜湊找同一則筆記同一代最新的那個版本（`parent_by = 'hash'`）；
   都不是版本（例如存在兩個頭合起來的檢視上）就接這則筆記最新的版本、從它的文字換算（`latest`）。這台上這則筆記還沒有任何版本（收到時沒帶歷史的筆記、標籤第一次寫描述）時，
   這一版和 `created` 一樣是重播的起點，不寫修改、也不算漏記。
 - **換算是純函式**：`deriveBodyEditOps`（`blockAnchors/changes.ts` 的 `deriveChangeSet(…, { joinNear: false })`，相隔幾個字的兩處不合成一處，沒改的字不換身分）；從空白開始直接記成一筆插入。
-- **沒動的**：合併規則與結果、修改包、快照、資料形狀（`syncClasses.json` 登記為 `separate`、還沒帶）。永久刪除靠外鍵連鎖（`note_versions` → `note_body_edits`），不另寫清理。
+- **沒動的（第 1 批當時）**：合併規則與結果、修改包、快照、資料形狀（`syncClasses.json` 登記為 `separate`、第 3 批起跟著版本帶，見下一節）。永久刪除靠外鍵連鎖（`note_versions` → `note_body_edits`），不另寫清理。
+
+## 內文的修改紀錄：第 3 批跟著版本帶（2026-12-20，資料形狀 40；Eg-walker 第 1 步）
+
+- **做什麼**：一個內文版本在快照的歷史層與修改包的 `history` 裡多一個可有可無的欄位 `edit`（`parents`、`by`、`source`、`lands`、`ops`），就是它那一列 `note_body_edits`。
+  沒有自己的標籤、數字、migration：版本到了修改就到了，補送也跟著歷史數字。程式在 `spine/historyLayer.ts`（THE EDITS、`editFits`、`storeEdits`）；
+  套修改與檢查形狀的純函式搬到 `spine/bodyEditOps.ts`（`spine/` 不能引用 `services/`）。
+- **收件檢查**：形狀不對（多餘欄位、不是內文版本、種類不是 `updated`／`restored`／`set_aside`、根據的不是一個版本編號、修改重疊或插入不完整的代理對）整包拒收（`*_history_shape`）。
+  這台握有根據版本的全文時，修改必須套得上，位置不能切開代理對，`exact` 的套完必須等於版本的全文雜湊。驗不過只捨棄那一列修改並記錄筆數，版本全文與其他修改照收。
+  這台已有同一個版本的修改、送來的不一樣：`*_history_clash`（409）。已有版本但沒有修改的，補上。
+- **根據的版本不在這台時**，先存修改。收到根據版本時，在同一筆交易中先重驗以它為根據的修改，再處理新收到的修改。這樣即使中繼裝置送來套不上的修改，後面的包也能繼續收，日後還可補回正確修改。
+- **不在裡面的**：修改不進版本的摘要（`note_version_digest`），所以兩台「歷史相同」的比對不看修改；合併規則與結果沒動。
+- **測試**：`bundleHistory.integration.test.ts` 的「a text version carries how it was made」五條，加上原本的性質測試多比每台的修改集合並逐列重播。

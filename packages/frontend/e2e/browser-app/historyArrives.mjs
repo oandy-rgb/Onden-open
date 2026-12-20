@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/historyArrives.mjs [chromium|mobile-chrome] [--dir dist-browser] [--shots <folder>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/historyArrives.mjs [chromium|mobile-chrome] [--dir dist-browser] [--shots <folder>]
 // A device file whose notes are all in but whose earlier versions are not (the file stopped after the notes), through the real screens of
 // two browser versions (review of PR #1988, round 1, point 1):
 //   device E takes the whole file while the browser stores nothing (its quota is taken away): the screen says nothing was kept; the page is hidden once the

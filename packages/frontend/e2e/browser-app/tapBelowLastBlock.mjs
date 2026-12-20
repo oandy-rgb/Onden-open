@@ -45,7 +45,8 @@ try {
       const note = await api("/api/nodes", "POST", { title: `最後一塊 ${name} ${taps} ${Date.now()}`, markdown: `前面一段\n\n${block}` });
       for (let i = 0; i < 60; i++) { const st = await api("/api/browser-app/state"); if (!st.json.unsaved && st.json.lastSavedAt !== null) break; await page.waitForTimeout(400); }
       await page.goto(`${site.base}?view=notes&node=${note.json.id}`);
-      await page.locator(".md-editor-cm .cm-content").first().waitFor({ timeout: 60_000 });
+      // The note can be visible read-only until the workspace grants editing. A tap then cannot insert text.
+      await page.locator(".md-editor-cm .cm-content[contenteditable='true']").first().waitFor({ timeout: 60_000 });
       await page.waitForTimeout(800);
       const before = await lines();
       for (let i = 0; i < taps; i++) {

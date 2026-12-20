@@ -15,7 +15,8 @@ import { lastContentEdits } from "../../../services/history/index.js";
 import { staticSiteUrl } from "./cname.js";
 import { overlaySiteConfig, publishedNodeIds, uniquePublishedSlugs } from "./publishedSet.js";
 import { scrubUnpublishedParents, attachPublishedTags, linkAliasesBySlug, publishedAliases, publishedNames, redactPayloadNodes } from "./redaction.js";
-import { readerHash, type PayloadEdge, type PayloadNode } from "./siteDiff.js";
+import { nodesOf, readerHash, type PayloadEdge, type PayloadNode } from "./siteDiff.js";
+import { carryReleaseDates } from "./latestSnapshot.js";
 import { carryEmbeddedPictures, pictureSourceList } from "./drawingEmbeds.js";
 import { presentationWords } from "./siteWords.js";
 import { forgetReplacedPages, prepareHandwritingPages, storeHandwritingPages, type PageFiles } from "./handwritingPages.js";
@@ -314,6 +315,7 @@ export async function buildAndEnqueueSnapshot(
     if (opts.expectedHash !== undefined && candidateHash(candidate) !== opts.expectedHash) throw new PublishPreviewStale();
     const { homeNodeId } = candidate;
     const artifactRef = (await staticSiteUrl(workspaceId)) ?? "/site/";
+    await carryReleaseDates(workspaceId, nodesOf(candidate.payload));
 
     const snapshot = await q<Record<string, unknown> & { id: string; artifact_ref: string }>(
       `INSERT INTO publish_snapshots (workspace_id, title, home_node_id, event_cursor, payload, artifact_ref)

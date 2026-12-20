@@ -7,7 +7,7 @@
   flex-direction: column;
   grid-column: 1 / -1;
   /* Sits inside .workspace-grid (padding-top: 48px). */
-  height: calc(100dvh - 48px);
+  height: calc(100dvh - var(--ac-topbar-height));
   overflow: hidden;
   background: var(--ac-bg);
   color: var(--ac-ink);

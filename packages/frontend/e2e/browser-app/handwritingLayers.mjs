@@ -5,7 +5,7 @@
 //   3. ⋯ › 「刪除這一頁…」 → the picture and the box leave with the page (on screen and stored) → 「復原」 → both come back.
 // Two windows: a desktop (1280 × 800) and the owner's tablet size (1204 × 714, touch screen, two device pixels). The pointer is
 // Playwright's mouse on both: no finger or pen, and the tablet window is an emulation, not the device.
-//   npm run build:browser (repo root), then: node e2e/browser-app/handwritingLayers.mjs [chromium|tablet] [--dir dist-browser] [--shots dir]
+//   ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/handwritingLayers.mjs [chromium|tablet] [--dir dist-browser] [--shots dir]
 // Without an engine both windows run. Exit code 1 when a check fails.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";

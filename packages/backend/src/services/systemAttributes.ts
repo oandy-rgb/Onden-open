@@ -3,6 +3,7 @@
 // one list both PUT and DELETE /api/nodes/:id/attributes/:key check.
 
 import { isHexColor, isSystemAttr, PUBLISHED_ATTR_KEY } from "@onden/markdown";
+import { isPlaceValue, PLACE_ATTR } from "@onden/markdown/place";
 import { SPLIT_HINT_OFF_ATTR } from "@onden/markdown/note-split";
 import { SCHEDULE_ATTR, isClassNoteKey, isNoteScheduleValue } from "@onden/markdown/note-schedule";
 import { EDITOR_STORAGE_ATTR_KEYS, NOTE_PAGES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
@@ -67,6 +68,8 @@ const VALUE_RULES: Record<string, (value: string) => boolean> = {
   [PINNED_KEY]: isFlag,
   [COLOR_KEY]: isHexColor,
   [CAPTURED_KEY]: isFlag,
+  // The note's place (@onden/markdown place.ts): written by the place line under the title, never published.
+  [PLACE_ATTR]: isPlaceValue,
   // 「不再提醒這則」 on the hint to split a very large note (@onden/markdown noteSplit.ts): on the note, so every device stops asking.
   [SPLIT_HINT_OFF_ATTR]: isFlag,
   // A note's weekly time slots and the mark on the day's class note (@onden/markdown noteSchedule.ts; the note's own info line writes both).

@@ -19,11 +19,11 @@ describe("useWorkspaceChunks", () => {
   it("is ready once a chunk that never downloads has used up its deadline", async () => {
     vi.useFakeTimers();
     try {
-      const { result } = renderHook(() => useWorkspaceChunks());
+      const { result } = renderHook(() => useWorkspaceChunks(true));
       await act(async () => { await vi.advanceTimersByTimeAsync(14_000); });
-      expect(result.current).toBe(false);
+      expect(result.current.ready).toBe(false);
       await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
-      expect(result.current).toBe(true);
+      expect(result.current.ready).toBe(true);
     } finally { vi.useRealTimers(); }
   });
 });

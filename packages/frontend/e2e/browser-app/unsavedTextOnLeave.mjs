@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/unsavedTextOnLeave.mjs [chromium|mobile-chrome] [--dir dist-browser]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/unsavedTextOnLeave.mjs [chromium|mobile-chrome] [--dir dist-browser]
 // Text typed into an attribute box and a table cell, then the page is hidden and closed WITHOUT leaving the box (no
 // blur, no Enter), is there when the app is opened again: in the box and on the server side of the browser app.
 // mobile-chrome is Chromium with Pixel 5's window, touch and pixel ratio: an emulation, not a phone.

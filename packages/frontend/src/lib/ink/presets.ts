@@ -3,13 +3,12 @@
 // lib/inkPrefs.ts (backend services/actorPrefs `inkPresets` holds the same shape).
 
 import { cutToGraphemes, INK_PRESET_NAME_MAX } from "@onden/markdown";
+import { INK_PRESET_SIZE_IDS } from "@onden/markdown/contract";
 import { normalizeHex } from "./palette";
 
 /** The tools a preset can hold: the two that draw with a colour and a thickness. */
 export const PRESET_TOOLS = ["pen", "highlighter"] as const;
 export type PresetTool = (typeof PRESET_TOOLS)[number];
-/** The thickness ids of the toolbar (components/InkToolbar INK_SIZES). */
-export const PRESET_SIZE_IDS = ["fine", "medium", "broad"] as const;
 
 export const MAX_PRESETS = 6;
 
@@ -20,13 +19,14 @@ export interface InkPreset {
   tool: PresetTool;
   /** `#rrggbb`. */
   color: string;
-  sizeId: (typeof PRESET_SIZE_IDS)[number];
+  /** A thickness id of the toolbar (components/InkToolbar INK_SIZES); the server checks the same list. */
+  sizeId: (typeof INK_PRESET_SIZE_IDS)[number];
 }
 
 export type InkPresetList = InkPreset[];
 
 const isTool = (v: unknown): v is PresetTool => (PRESET_TOOLS as readonly unknown[]).includes(v);
-const isSizeId = (v: unknown): v is InkPreset["sizeId"] => (PRESET_SIZE_IDS as readonly unknown[]).includes(v);
+const isSizeId = (v: unknown): v is InkPreset["sizeId"] => (INK_PRESET_SIZE_IDS as readonly unknown[]).includes(v);
 
 /** The stored list, made safe: a bad entry (or a duplicate id) is dropped, at most MAX_PRESETS kept. */
 export function parsePresets(value: unknown): InkPresetList | null {

@@ -35,7 +35,9 @@ function renderNavigation(overrides: Partial<Parameters<typeof AppNavigation>[0]
 const labels = () => within(screen.getByRole("navigation", { name: "Primary" })).getAllByRole("button").map((b) => b.textContent).filter((label) => label !== "More");
 
 describe("desktop primary navigation", () => {
-  it("shows the core pages in order, then the imported modules' pages", () => {
+  it.each(["all", "off", "on"])("shows the core pages in order, then the imported modules' pages (map: %s)", (map) => {
+    const extra = map === "off" ? [] : ["Map"];
+    if (map !== "all") withModules(map === "on" ? [...IN_USE, "map"] : IN_USE);
     renderNavigation();
     // The whiteboard is in use too, and still has no entry: boards are notes. 日記 neither: with 任務 on it is the
     // 任務 page's 日記 panel.
@@ -44,7 +46,7 @@ describe("desktop primary navigation", () => {
     expect(labels()).not.toContain("Workspace changes");
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(within(screen.getByRole("menu", { name: "More" })).getAllByRole("menuitem").map((b) => b.textContent))
-      .toEqual(["Workspace changes", "Customize navigation bar…"]);
+      .toEqual(["Workspace changes", ...extra, "Customize navigation bar…"]);
   });
 
   it("core pages are there with no module imported", () => {
@@ -158,7 +160,9 @@ describe("desktop overflow", () => {
     expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual([...CORE, "Review", "More"]);
   });
 
-  it("moves the trailing entries into 更多 ▾ when the bar runs out of width", () => {
+  it.each(["all", "off", "on"])("moves the trailing entries into 更多 ▾ when the bar runs out of width (map: %s)", (map) => {
+    const extra = map === "off" ? [] : ["Map"];
+    if (map !== "all") withModules(map === "on" ? [...IN_USE, "map"] : IN_USE);
     // A 700px left group with a 100px sibling; every button 100px, no gaps.
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
       return this.classList.contains("app-topbar-left") ? 700 : 0;
@@ -169,7 +173,7 @@ describe("desktop overflow", () => {
     });
     const props = { mode: "website" as const, setMode: vi.fn(), onOpenModule: vi.fn(), onOpenFeature: vi.fn() };
     render(<div className="app-topbar-left"><span className="app-logo">Onden</span><AppNavigation {...props} /></div>);
-    // Budget 600: all nine need 900; four core (400) + one module + 更多 = 600.
+    // Budget 600: three core pages, two modules and More fit.
     const nav = screen.getByRole("navigation", { name: "Primary" });
     const shown = within(nav).getAllByRole("button").map((b) => b.textContent);
     expect(shown).toEqual([...CORE, "Review", "Reading", "More"]);
@@ -180,7 +184,7 @@ describe("desktop overflow", () => {
     const menu = screen.getByRole("menu", { name: "More" });
     const folded = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
     // The folded entries in order, then the way to change what is pinned.
-    expect([...shown.filter((label) => label !== "More"), ...folded]).toEqual([...CORE, "Review", "Reading", "Website", "Workspace changes", "Customize navigation bar…"]);
+    expect([...shown.filter((label) => label !== "More"), ...folded]).toEqual([...CORE, "Review", "Reading", "Website", "Workspace changes", ...extra, "Customize navigation bar…"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Website" }));
     expect(props.onOpenFeature).toHaveBeenCalledWith("website");
     expect(screen.queryByRole("menu")).toBeNull();

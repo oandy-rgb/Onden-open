@@ -110,9 +110,13 @@
    pane gets the height by making the workspace one screen high above the bar's clearance (MobileNav.css) and dropping the
    scroll room the page otherwise reserves for the bar. */
 @media (max-width: 900px) {
-  .overview-workspace:has(.view-pane-fill) { display: flex; flex-direction: column; height: calc(100dvh - var(--mobile-bottom-clearance, 70px) - env(safe-area-inset-bottom)); min-height: 0; }
-  .overview-workspace:has(.view-pane-fill) .notes-center-wrap { flex: 1 1 auto; }
-  .app-shell:has(.view-pane-fill), .workspace-grid:has(.view-pane-fill) { padding-bottom: 0; min-height: 0; }
+  .overview-workspace:is(:has(.view-pane-fill), :has(.obsidian-tiptap-wrap--media)) { display: flex; flex-direction: column; height: calc(100dvh - var(--mobile-bottom-clearance, 70px) - env(safe-area-inset-bottom) - var(--ui-dock-clearance, 0px)); min-height: 0; }
+  .overview-workspace:is(:has(.view-pane-fill), :has(.obsidian-tiptap-wrap--media)) .notes-center-wrap { flex: 1 1 auto; }
+  /* A PDF or handwriting note's column: the note's page fills it (OverviewEditor.css), its own foot padding goes. A panel docked on the bar
+     (--ui-dock-clearance) takes its height from the column: the toolbar at the foot stays above it. */
+  .overview-workspace:has(.obsidian-tiptap-wrap--media) .obsidian-main { flex: 1 1 auto; min-height: 0; padding-bottom: 0; }
+  .overview-workspace .obsidian-tiptap-wrap.obsidian-tiptap-wrap--media { min-height: 0; }
+  .app-shell:is(:has(.view-pane-fill), :has(.obsidian-tiptap-wrap--media)), .workspace-grid:is(:has(.view-pane-fill), :has(.obsidian-tiptap-wrap--media)) { padding-bottom: 0; min-height: 0; }
   .view-pane-fill { padding-bottom: 0; }
 }
 /* Held by a finger: raised, like a lifted sidebar row. */

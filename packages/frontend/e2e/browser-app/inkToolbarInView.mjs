@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/inkToolbarInView.mjs [--shots <dir>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/inkToolbarInView.mjs [--shots <dir>]
 // A handwriting note (the note's own ink_data page) opens with the pen toolbar already inside the screen — on a tablet
 // (1204×714), a phone (390×844) and a desktop (1440×900) — without scrolling anything first. The pen surface keeps its room
 // (the page book is still tall enough to draw on), and a point on the sheet reaches the sheet rather than the toolbar.

@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/bigInk.mjs
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/bigInk.mjs
 // The browser app's own database (PGlite) with a drawing over the chunk threshold (backend services/inkChunks.ts, migration 203):
 // saved twice, read back whole (the note and its History list), still there after a reload, and carried by a backup that is
 // restored into a second space (the copy holds the same drawing, byte for byte). Exit code 1 when a check fails.

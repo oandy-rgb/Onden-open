@@ -316,7 +316,7 @@
  },
  "note_body_edits": {
   "class": "separate",
-  "note": "how each version of a note's text was made: the edits from the version it was based on, one row per body version (migration 307, services/bodyEdits.ts); minted once by the node that wrote the version and never changed, so copies cannot conflict. Step 1 of docs/architecture/proposals/eg-walker-step1-2026-12-13.md: kept here, not carried yet; carried with note_versions in its batch 3"
+  "note": "how each version of a note's text was made: the edits from the version it was based on, one row per body version (migration 307, services/bodyEdits.ts); minted once by the node that wrote the version and never changed, so copies cannot conflict. Step 1 of docs/architecture/proposals/eg-walker-step1-2026-12-13.md. Carried with note_versions, inside the version it is of (spine/historyLayer.ts THE EDITS, batch 3): no label and no number of its own"
  },
  "note_version_positions": {
   "class": "separate",

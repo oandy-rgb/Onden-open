@@ -695,11 +695,11 @@ export const leastAt = (have: Have, origin: string): number => Math.min(...CARRI
 
 export { makeRng };
 
-/** What taking a bundle changed, for "did this round store anything": the units it stored, the versions and positions it wrote or put to wait (history batch 4), and
+/** What taking a bundle changed, for "did this round store anything": the units it stored, the versions, positions and edits it wrote or put to wait (history batch 4; the edits: Eg-walker step 1 batch 3), and
  *  the origins whose history number moved. A history number can move one hop after the versions it covers arrived (a node relays the number once it holds it), with
  *  no unit and no version stored: a round that moved one is no quiet round. */
-export function movedBy(report: { stored?: number; history?: { versions: number; positions: number; waiting: number }; advanced?: Record<string, Record<string, number>> } | undefined): number {
+export function movedBy(report: { stored?: number; history?: { versions: number; positions: number; edits?: number; waiting: number }; advanced?: Record<string, Record<string, number>> } | undefined): number {
   if (!report) return 0;
   const h = report.history;
-  return (report.stored ?? 0) + (h ? h.versions + h.positions + h.waiting : 0) + Object.keys(report.advanced?.[HISTORY_LABEL] ?? {}).length;
+  return (report.stored ?? 0) + (h ? h.versions + h.positions + (h.edits ?? 0) + h.waiting : 0) + Object.keys(report.advanced?.[HISTORY_LABEL] ?? {}).length;
 }

@@ -70,6 +70,7 @@
 //     from the tasks page, a day or the graph belongs to that page's stack: Back returns to it.
 //
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { provideHistoryEntries } from "./useEscapeKey";
 import type { AppMode, CoreMode } from "./useUiMode";
 import { isModuleScreen, isReadingSection, viewShownAs } from "../modules";
 import type { NodeLens } from "../lib/nodeLens";
@@ -167,21 +168,90 @@ function depthOf(state: unknown): number | null {
   return typeof d === "number" ? d : null;
 }
 
-/** The only pushState of the app: a new page on top of this one. */
-function pushEntry(url: string, extra: Record<string, unknown> = {}): void {
+// A surface that closed by itself takes its own entry off (leaveOverlayEntry), and history.back() lands a task or more
+// later: a page or surface opened meanwhile (a menu item that opens a panel or another page) would be the entry it takes off.
+// So the step back waits for the end of the task, and an entry pushed before then takes the closed surface's place instead;
+// a history write made while the step back is under way waits for its popstate, which is then nobody's Back (no listener
+// hears it: the page shown is the one just written).
+// Surfaces that close in the same task (the phone's settings list and its open section, both closed by one tap) are
+// collected: the step back takes every entry of theirs on top of the history at once, so none is left behind as a Back
+// that does nothing.
+const leavingMarkers = new Set<string>();
+let leaveScheduled = false;
+let stepBackUnderWay = false;
+const afterStepBack: (() => void)[] = [];
+
+/** How many entries on top of the history belong to surfaces closing in this task. The shown entry's overlay list names
+ *  one marker per entry of the run of overlay entries under it (newest last), so the leaving tail of that list is the
+ *  count; it starts only when the shown entry's own marker is leaving. */
+function leavingEntriesShown(): number {
   const state = window.history.state as Record<string, unknown> | null;
-  const trail = state?.[TRAIL_STATE];
-  const shown = shownTabOf(state);
-  hereDepth = (depthOf(state) ?? 0) + 1;
-  hereTab = TAB_STATE in extra;
-  window.history.pushState({
-    ...(typeof trail === "number" ? { [TRAIL_STATE]: trail } : {}),
-    // The same address in a new entry (an overlay, a link follow) shows the same tab until the next location write says otherwise.
-    ...(shown !== null ? { [SHOWN_TAB_STATE]: shown } : {}),
-    ...extra,
-    [DEPTH_STATE]: hereDepth,
-    [ENTRY_STATE]: newEntryId(),
-  }, "", url);
+  const open = overlaysOf(state);
+  const own = open[open.length - 1];
+  if (own === undefined || !(own in (state ?? {})) || !leavingMarkers.has(own)) return 0;
+  let count = 0;
+  for (let i = open.length - 1; i >= 0 && leavingMarkers.has(open[i]!); i--) count++;
+  return count;
+}
+
+function writeHistory(write: () => void): void {
+  if (stepBackUnderWay) afterStepBack.push(write);
+  else write();
+}
+
+if (typeof window !== "undefined") {
+  // Capture: it runs before useUrlSync's listener and the surfaces' (all on window, in the bubble phase).
+  window.addEventListener("popstate", (event) => {
+    if (!stepBackUnderWay) return;
+    stepBackUnderWay = false;
+    if (afterStepBack.length === 0) return;
+    event.stopImmediatePropagation();
+    for (const write of afterStepBack.splice(0)) write();
+  }, { capture: true });
+}
+
+/** Take the entry of a surface that closed by itself (not through Back) off the history, at the end of this task. Only while
+ *  it is on top of the page shown: a move made since is the page now, and Back must not undo it; a surface still open over
+ *  it keeps both entries. */
+function leaveOverlayEntry(marker: string): void {
+  if (!overlayEntryShown(marker)) return;
+  leavingMarkers.add(marker);
+  if (leaveScheduled) return;
+  leaveScheduled = true;
+  const href = window.location.href;
+  setTimeout(() => {
+    leaveScheduled = false;
+    const count = leavingEntriesShown(); // 0 when a new entry took their place
+    leavingMarkers.clear();
+    if (count === 0 || window.location.href !== href) return;
+    stepBackUnderWay = true;
+    window.history.go(-count);
+  }, 0);
+}
+
+/** The only pushState of the app: a new page on top of this one. */
+function pushEntry(url: string, extra: Record<string, unknown> | (() => Record<string, unknown>) = {}): void {
+  writeHistory(() => {
+    const state = window.history.state as Record<string, unknown> | null;
+    const fields = typeof extra === "function" ? extra() : extra;
+    // The entry of a surface that closed by itself in this task is still shown: the new page takes its place.
+    const replacing = leavingEntriesShown() > 0;
+    if (replacing) leavingMarkers.clear();
+    const trail = state?.[TRAIL_STATE];
+    const shown = shownTabOf(state);
+    hereDepth = (depthOf(state) ?? 0) + (replacing ? 0 : 1);
+    hereTab = TAB_STATE in fields;
+    const next = {
+      ...(typeof trail === "number" ? { [TRAIL_STATE]: trail } : {}),
+      // The same address in a new entry (an overlay, a link follow) shows the same tab until the next location write says otherwise.
+      ...(shown !== null ? { [SHOWN_TAB_STATE]: shown } : {}),
+      ...fields,
+      [DEPTH_STATE]: hereDepth,
+      [ENTRY_STATE]: newEntryId(),
+    };
+    if (replacing) window.history.replaceState(next, "", url);
+    else window.history.pushState(next, "", url);
+  });
 }
 
 /** A new page at the same address: what the page shows changes without its address changing (the note already open, shown
@@ -233,8 +303,11 @@ export const onHistoryPop = (listener: () => void): (() => void) => {
  *  Back gesture closes the overlay instead of leaving the page. Pair it with `popOverlayEntry`. */
 export function pushOverlayEntry(marker: string): void {
   // An overlay opened over another one (a sheet over the phone's Info screen) keeps that one: both are still open on its entry.
-  const open = overlaysOf(window.history.state).filter((m) => m !== marker);
-  pushEntry(window.location.href, { [marker]: 2, [OVERLAY_STATE]: true, [OVERLAYS_STATE]: [...open, marker] });
+  // Read when the entry is written (pushEntry may wait), without a surface that just closed.
+  pushEntry(window.location.href, () => {
+    const open = overlaysOf(window.history.state).filter((m) => m !== marker && !leavingMarkers.has(m));
+    return { [marker]: 2, [OVERLAY_STATE]: true, [OVERLAYS_STATE]: [...open, marker] };
+  });
 }
 
 /** The overlay made with `marker` belongs to the entry that is shown (alone, or under one opened over it). */
@@ -254,6 +327,9 @@ export function dropStaleOverlayMarker(marker: string): void {
 export function popOverlayEntry(): void {
   window.history.back();
 }
+
+// Back in a browser with no close request closes surfaces through these entries (hooks/useEscapeKey).
+provideHistoryEntries({ push: pushOverlayEntry, shown: overlayEntryShown, leave: leaveOverlayEntry, onPop: onHistoryPop });
 
 /** Open the history entry of a link follow; call before the location changes. */
 export function openTrailEntry(): void {
@@ -361,6 +437,8 @@ function isLens(v: string | null): v is NodeLens {
 
 export interface AppLocation {
   view: AppView;
+  focusId?: string;
+  moduleAddress?: string;
   nodeId: string | null;
   lens: NodeLens;
   /** The open saved-view tab (a view id), in the editor lens; null/absent = 「內容」. */
@@ -387,6 +465,8 @@ export function parseLocation(search: string, fallback: AppLocation): AppLocatio
     // A page another page hosts while that one is on (?view=daily: the 任務 page's 日記 panel) opens there.
     view: view === "today" ? viewOfRetiredToday() : isView(view) ? viewShownAs(view) as AppView : fallback.view,
     nodeId: node && node.length > 0 ? node : null,
+    ...(view === "graph" && p.get("focus") ? { focusId: p.get("focus")! } : {}),
+    ...(view && isModuleScreen(view) && p.get("m") ? { moduleAddress: p.get("m")! } : {}),
     // canvas is a live lens again (gated per-node, but always a valid deep
     // link). Only local-graph is aliased to editor — its this-note half moved
     // to the inspector and the everything-graph is a Place. Old links land on
@@ -400,7 +480,7 @@ export function parseLocation(search: string, fallback: AppLocation): AppLocatio
 
 /** Serialize a location to a canonical `?view=…[&node=…][&lens=…]` search string.
  *  lens is only carried in the node home ("notes") — places have no per-node lens. */
-export function locationToSearch(loc: AppLocation, focusId: string | null = null, moduleAddress: string | null = null): string {
+export function locationToSearch(loc: AppLocation, focusId: string | null = loc.focusId ?? null, moduleAddress: string | null = loc.moduleAddress ?? null): string {
   const p = new URLSearchParams();
   p.set("view", loc.view);
   if (loc.nodeId) p.set("node", loc.nodeId);
@@ -413,9 +493,22 @@ export function locationToSearch(loc: AppLocation, focusId: string | null = null
   return `?${p.toString()}`;
 }
 
-/** The `right=` value of the address (the side-by-side pane, lib/splitViewStore), or null. */
-export function readRightFromUrl(): string | null {
-  return typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("right");
+/** Deep places use the same address as the main page. Preferences keep only the short destination. */
+export function readRightFromUrl(): PaneTarget | string | null {
+  const value = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("right");
+  if (!value?.startsWith("view=")) return value;
+  const params = new URLSearchParams(value);
+  if (!isView(params.get("view")) || params.has("right")) return null;
+  const loc = parseLocation(value, { view: "notes", nodeId: null, lens: "editor" });
+  if (loc.view === "notes") return loc.nodeId ? { kind: "note", id: loc.nodeId, tab: activeTabKey({ lens: loc.lens, viewTab: loc.viewTab ?? null }) } : null;
+  return { kind: "page", mode: loc.view, ...(loc.nodeId && { nodeId: loc.nodeId }),
+    ...(loc.focusId && { focusId: loc.focusId }), ...(loc.moduleAddress && { moduleAddress: loc.moduleAddress }) };
+}
+
+function paneSearch(right: PaneTarget | null): string {
+  if (right?.kind !== "page" || !(right.focusId || right.moduleAddress || right.nodeId) || !isView(right.mode)) return rightSearch(right);
+  const inner = locationToSearch({ view: right.mode, nodeId: right.nodeId ?? null, lens: "editor", focusId: right.focusId, moduleAddress: right.moduleAddress });
+  return `&right=${encodeURIComponent(inner.slice(1))}`;
 }
 
 /** The full address of a note, for a link that leaves the app (an excerpt's source). */
@@ -434,8 +527,7 @@ export function readLocation(fallback: AppLocation): AppLocation {
 
 // ── The graph page's focus ───────────────────────────────────────────────
 // The note the graph page (`?view=graph&focus=<noteId>`) is centred on, or null
-// for the whole workspace. It is not part of AppLocation because only the graph
-// page reads it, but its URL is written here and read back on Back/forward by
+// for the whole workspace. The main page's focus is written here and read back on Back/forward by
 // useUrlSync's one popstate listener: this file is the only owner of the history.
 
 const focusListeners = new Set<() => void>();
@@ -495,7 +587,7 @@ export function useUrlSync(
   /** Back / forward crossed a trail entry: true when the link trail took the
    *  step (it restores the note itself, so the state is not set from the URL).
    *  "left" = the history jumped to the default screen past the trail's entries; the answer is ignored. */
-  onTrailPop: (step: TrailPopStep) => boolean = () => false,
+  onTrailPop: (step: TrailPopStep, destination: AppLocation) => boolean = () => false,
   /** The side-by-side pane (`right=`, lib/splitViewStore): written after the location, read back on Back/forward. */
   right: PaneTarget | null = null,
   /** A phone: with no in-app page behind the first one, put the default screen (the notes list) under it. */
@@ -560,8 +652,8 @@ export function useUrlSync(
       const step = trailDirection(window.history.state);
       trailHere = serialOf(window.history.state);
       trailFresh = false;
-      if (landedOnDefault) trailPop.current("left");
-      if (!landedOnDefault && step && trailPop.current(step)) {
+      if (landedOnDefault) trailPop.current("left", arrived);
+      if (!landedOnDefault && step && trailPop.current(step, arrived)) {
         trailAhead = true; // the entry just left, or the one beyond, is the trail's
         // The trail restores the note and its tab; the side-by-side pane is the entry's own, so it is read from the address
         // here (else the state → URL write below finds the old pane and pushes it as a new page).
@@ -601,7 +693,7 @@ export function useUrlSync(
     if (view !== "graph") setGraphFocus(null);
     if (!isModuleScreen(view)) setModuleAddress(null);
     const base = locationToSearch({ view, nodeId, lens, viewTab }, getGraphFocus(), isModuleScreen(view) ? getModuleAddress() : null);
-    const search = base + rightSearch(right);
+    const search = base + paneSearch(right);
     // D5 "where I left off": every location is also the last location. A
     // per-account mirror of the canonical search string — the resume
     // landing parses it with the same parseLocation as a deep link.
@@ -626,7 +718,7 @@ export function useUrlSync(
       return shownTab === null ? rest : { ...rest, [SHOWN_TAB_STATE]: shownTab };
     };
     if (search === window.location.search) {
-      if (shownTab !== shownTabOf(window.history.state)) window.history.replaceState(entry(), "", window.location.href);
+      if (shownTab !== shownTabOf(window.history.state)) writeHistory(() => window.history.replaceState(entry(), "", window.location.href));
       lastView.current = view;
       return;
     }
@@ -634,7 +726,7 @@ export function useUrlSync(
     if (kind === "push") {
       pushEntry(url, { ...(tabTap ? { [TAB_STATE]: true } : {}), ...(shownTab !== null ? { [SHOWN_TAB_STATE]: shownTab } : {}) });
     } else {
-      window.history.replaceState(entry(), "", url); // keeps a trail entry's mark
+      writeHistory(() => window.history.replaceState(entry(), "", url)); // keeps a trail entry's mark
     }
     trailAhead = false;
     lastView.current = view;

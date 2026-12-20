@@ -1,8 +1,34 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { resetAppState, setData } from "../lib/appStore";
-import { parseLocation, locationToSearch, type AppLocation } from "./useUrlLocation";
+import { parseLocation, locationToSearch, readRightFromUrl, useUrlSync, type AppLocation } from "./useUrlLocation";
+import { renderHook } from "@testing-library/react";
+import { encodePane, type PaneTarget } from "../lib/splitView";
 
 const FALLBACK: AppLocation = { view: "notes", nodeId: null, lens: "editor" };
+
+describe("two places in one address", () => {
+  it("keeps the old bytes for simple destinations and deep places out of preferences", () => {
+    const left = "?view=notes&node=abc&lens=editor";
+    window.history.replaceState(null, "", left);
+    const noop = () => {};
+    const hook = renderHook((right: PaneTarget) => useUrlSync("notes", "abc", "editor", noop, noop, noop, null, noop, undefined, right),
+      { initialProps: { kind: "note", id: "x", tab: "canvas" } as PaneTarget });
+    expect(window.location.search).toBe(`${left}&right=note%3Ax%3Acanvas`);
+    hook.rerender({ kind: "page", mode: "tasks" });
+    expect(window.location.search).toBe(`${left}&right=page%3Atasks`);
+    for (const right of [
+      { kind: "page", mode: "graph", focusId: "n&1" },
+      { kind: "page", mode: "review", moduleAddress: "tag.筆記+2", nodeId: "b" },
+    ] as const) {
+      hook.rerender(right);
+      expect(readRightFromUrl()).toEqual(right);
+      expect(encodePane(right)).toBe(`page:${right.mode}`);
+      expect(parseLocation(window.location.search, FALLBACK)).toEqual({ ...FALLBACK, nodeId: "abc" });
+    }
+    hook.unmount();
+    window.history.replaceState(null, "", "/");
+  });
+});
 
 describe("parseLocation", () => {
   it("reads view + node + lens from the search string", () => {

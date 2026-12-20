@@ -52,9 +52,9 @@ describe("where a drag lands", () => {
     expect(dropSideAt(-1, 1280)).toBeNull();
     expect(dropSideAt(10, 0)).toBeNull();
   });
-  it("keeps the split between a quarter and three quarters", () => {
-    expect(clampRatio(0.1)).toBe(0.25);
-    expect(clampRatio(0.9)).toBe(0.75);
+  it("preserves wide-screen preferences independently of the current screen", () => {
+    expect(clampRatio(0.1)).toBe(0.1);
+    expect(clampRatio(0.9)).toBe(0.9);
     expect(clampRatio(Number.NaN)).toBe(0.5);
   });
 });

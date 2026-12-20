@@ -10,7 +10,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { collectConsoleErrors, consoleErrorName, englishUiStrings, ownPersonalSpace, partitionResults, sampleBoot, scrub, serverProbeSkipReason } from "./probeLib.mjs";
+import { collectConsoleErrors, consoleErrorName, englishUiStrings, ownPersonalSpace, partitionResults, localScreenReady, sampleBoot, scrub, serverProbeSkipReason } from "./probeLib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -48,6 +48,21 @@ await new Promise((ok) => server.listen(0, ok));
 const base = `http://localhost:${server.address().port}`;
 let browser;
 try { browser = await playwright.chromium.launch(); } catch (e) { console.log(`FAIL  Chromium cannot start: ${String(e.message).split("\n")[0]}`); process.exit(1); }
+{
+  const page = await browser.newPage();
+  for (const [label, html, ready] of [
+    ["fresh device", '<div class="obsidian-empty"><h2>還沒有筆記</h2><button class="onden-empty-state-cta">新增筆記</button></div>', true],
+    ["no open note", '<div class="obsidian-empty"><h2>沒有開啟的筆記</h2><button class="onden-empty-state-cta">新筆記</button></div>', true],
+    ["disabled create action", '<div class="obsidian-empty"><h2>還沒有筆記</h2><button disabled class="onden-empty-state-cta">新增筆記</button></div>', false],
+    ["sidebar alone", "<div>還沒有筆記</div>", false],
+    ["welcome", "<div>歡迎來到 Onden 試用版</div>", true],
+    ["existing note", '<div class="cm-content">筆記</div>', true],
+  ]) {
+    await page.setContent(html);
+    check(`local boot: ${label}`, await localScreenReady(page) === ready);
+  }
+  await page.close();
+}
 for (const [path, flashes] of [["/", true], ["/clean", false]]) {
   const page = await browser.newPage({ locale: "zh-TW" });
   await page.goto(base + path, { waitUntil: "commit" });

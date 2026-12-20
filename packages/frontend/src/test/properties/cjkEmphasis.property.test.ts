@@ -66,6 +66,11 @@ const sentence = fc.array(
 ).map((p) => p.join(""));
 
 describe("emphasis next to CJK punctuation: editor and pipeline agree", () => {
+  it("agrees on adjacent runs before a supplementary Han character (seed 20261023)", () => {
+    const doc = "**「的(****「的***「𠀀*「";
+    expect(editorSpans(doc)).toEqual(parserSpans(doc));
+  });
+
   it("find the same bold and italic spans", () => {
     fc.assert(fc.property(sentence, (doc) => {
       expect(editorSpans(doc), JSON.stringify(doc)).toEqual(parserSpans(doc));

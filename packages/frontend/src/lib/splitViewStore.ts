@@ -84,10 +84,10 @@ export function commitRatio(): void { remember(); }
 let urlNamedRight = false;
 /** Whether the address named the right pane when the app opened (it wins over the saved one). */
 export const addressNamedRight = (): boolean => urlNamedRight;
-export function applyUrlRight(value: string | null, initial = false): void {
+export function applyUrlRight(value: string | PaneTarget | null, initial = false): void {
   // A phone shows only the left note: `right=` is ignored there, and never written.
   if (!canSplit()) return;
-  const right = decodeRight(value);
+  const right = typeof value === "string" ? decodeRight(value) : value;
   if (initial) urlNamedRight = right !== null;
   if (!samePane(right, state.right)) set({ right });
 }

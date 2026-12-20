@@ -1,0 +1,2 @@
+.note-place-field { display: flex; flex-direction: column; gap: var(--ac-space-1); }
+.note-place-dialog .ui-error { display: block; }

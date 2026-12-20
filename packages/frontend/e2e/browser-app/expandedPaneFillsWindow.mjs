@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/expandedPaneFillsWindow.mjs [chromium|mobile-chrome] [--shots <dir>] [--measure]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/expandedPaneFillsWindow.mjs [chromium|mobile-chrome] [--shots <dir>] [--measure]
 // 「放大」 on a PDF note and on a handwriting note, in real Chromium: the pane must cover the whole window (its rect
 // equals the viewport), nothing of the app (top bar, tab strip, info panel, sidebar) may still be hit at its old
 // place, Esc and the button both give the earlier layout back, and a reload keeps it enlarged. Cases: info panel

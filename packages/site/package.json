@@ -28,7 +28,7 @@
     "@onden/markdown": "*"
   },
   "peerDependencies": {
-    "@puckeditor/core": "0.23.0",
+    "@puckeditor/core": "0.24.3",
     "react": "^19.0.0"
   },
   "peerDependenciesMeta": {
@@ -36,8 +36,8 @@
     "react": { "optional": true }
   },
   "devDependencies": {
-    "@puckeditor/core": "0.23.0",
-    "@types/react": "^19.0.12",
+    "@puckeditor/core": "0.24.3",
+    "@types/react": "^19.3.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "typescript": "^5.8.3",

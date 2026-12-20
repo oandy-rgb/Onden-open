@@ -123,7 +123,7 @@ async function readSnapshot(credential: string) {
   return { status: res.status, lines, cut: lines[0]?.kind === "hello" ? lines[0].cut! : null, json: res.json };
 }
 
-const setSwitch = (on: boolean) => { if (on) process.env.ONDEN_PEER_TRANSPORT = "1"; else delete process.env.ONDEN_PEER_TRANSPORT; };
+const setSwitch = (on: boolean) => { process.env.ONDEN_PEER_TRANSPORT = on ? "1" : "0"; }; // unset now means on, so "off" is written out
 /** Runs `body` on a centre whose stamp trigger on node_edges is gone, so A6 (spine/carriedTables.ts) does not hold; the trigger is put back after, whatever `body` does. */
 async function withA6Broken<T>(body: () => Promise<T>): Promise<T> {
   const def = (await q<{ def: string }>(`SELECT pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgname = 'node_edges_sync_stamp_insert' AND tgrelid = 'node_edges'::regclass`)).rows[0]!.def;
@@ -144,7 +144,7 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
     setSwitch(true);
     await q(`DELETE FROM sync_peer_requests WHERE workspace_id = $1`, [ownWorkspace]);
   });
-  afterEach(() => { setSwitch(false); });
+  afterEach(() => { delete process.env.ONDEN_PEER_TRANSPORT; });
   afterAll(async () => { delete process.env.ONDEN_DESKTOP_DATA_DIR; await pool.end(); });
 
   it("with the switch off no /api/peer route answers: 404 for the owner, 401 for anyone else, a device credential is refused, and nothing is written", async () => {

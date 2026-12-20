@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/pageClipboard.mjs [--shots <dir>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/pageClipboard.mjs [--shots <dir>]
 // 手寫頁的「選取」：圈一個範圍 → 複製 → 在另一則手寫筆記貼上（兩次是兩筆）→ 重新整理後還在；
 // 貼上一次、復原一次就整次拿掉。真實 Chromium，桌面與手機尺寸（手機只是 viewport 模擬，不是真機）。Exit code 1 when a check fails.
 import { mkdirSync } from "node:fs";

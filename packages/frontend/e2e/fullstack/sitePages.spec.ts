@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
+import JSZip from "jszip";
 import { hostDefaultDesign } from "./hostContract";
 import { createPublishingSpace, defaultSpaceId, keepOffSite, markPublished, publishSite, requireAdmin, saveSiteDesign, searchPublishedSite, siteDesign, tagNote, H } from "./helpers";
 
@@ -32,6 +33,76 @@ async function tagPageOf(request: APIRequestContext, name: string): Promise<{ sl
 }
 
 const html = async (request: APIRequestContext, path: string) => (await request.get(path)).text();
+
+test("the downloaded snapshot needs no script or server and lists only public releases", async ({ page, browser }, info) => {
+  test.setTimeout(90_000);
+  const request = page.request;
+  const stamp = Date.now();
+  const title = `Chapter${stamp}`;
+  const chapter = await mk(request, title, `FirstEdition${stamp}`);
+  const hidden = await mk(request, `Private${stamp}`, `Secret${stamp}`, { privateNote: true });
+  const removed = await mk(request, `Retired${stamp}`, `Withdrawn${stamp}`);
+  const home = await mk(request, `Garden${stamp}`, `Read [[${title}]]`);
+  await saveSiteDesign(request, siteDesign({ homeNoteId: home.id }));
+  const publish = () => publishSite(request, { home_node_id: home.id });
+  const edit = async (markdown: string) => {
+    const res = await request.patch(`/api/nodes/${chapter.id}`, { ...H, data: { markdown } });
+    expect(res.ok(), await res.text()).toBeTruthy();
+  };
+  await publish();
+  const first = await (await request.get("/api/site")).json();
+  const publishedIds = first.payload.nodes.map((n: { id: string }) => n.id);
+  expect(publishedIds).toContain(removed.id);
+  expect(publishedIds).not.toContain(hidden.id);
+  await edit(`Draft${stamp}`);
+  await edit(`SecondEdition${stamp}`);
+  await publish();
+  await edit(`LaterEdit${stamp}`);
+  await keepOffSite(request, removed.id);
+  const served = await (await request.get("/api/site")).json();
+  const download = await request.get("/api/export-static");
+  expect(download.status()).toBe(200);
+  const zip = await JSZip.loadAsync(await download.body());
+  const forbidden = [hidden.id, removed.id, ...["Private", "Secret", "Retired", "Withdrawn", "Draft", "LaterEdit"].map(word => word + stamp)];
+  for (const word of forbidden) expect(JSON.stringify(served).includes(word), word).toBe(false);
+  for (const file of Object.values(zip.files)) {
+    const bytes = await file.async("nodebuffer");
+    for (const word of forbidden) expect(file.name.includes(word) || bytes.includes(word), `${file.name}: ${word}`).toBe(false);
+  }
+  const reader = await browser.newContext({ javaScriptEnabled: false, storageState: { cookies: [], origins: [] } });
+  try {
+    // No fallback to the running SSR server, its search or its API.
+    await reader.route("**/*", async route => {
+      const url = new URL(route.request().url());
+      const file = url.origin === "https://copy.invalid" && zip.file(decodeURIComponent(url.pathname.slice(1)));
+      if (!file) return route.fulfill({ status: 404 });
+      const contentType = file.name.endsWith(".html") ? "text/html; charset=utf-8" : file.name.endsWith(".css") ? "text/css" : "application/octet-stream";
+      await route.fulfill({ contentType, body: await file.async("nodebuffer") });
+    });
+    const tab = await reader.newPage();
+    for (const width of [1280, 390]) {
+      await tab.setViewportSize({ width, height: 844 });
+      await tab.goto("https://copy.invalid/site/index.html");
+      await tab.getByRole("link", { name: title, exact: true }).first().click();
+      await expect(tab.locator("article")).toContainText(`SecondEdition${stamp}`);
+      await tab.screenshot({ path: info.outputPath(`article-${width}.png`) });
+      const history = tab.locator("article details.s-releases");
+      await history.locator("summary").click({ timeout: 3000 });
+      await expect(history.locator("time")).toHaveCount(2);
+      for (const [index, site] of [served, first].entries()) {
+        await expect(history.locator("time").nth(index)).toHaveAttribute("datetime", new Date(site.created_at).toISOString());
+      }
+      expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await tab.screenshot({ path: info.outputPath(`history-${width}.png`) });
+    }
+  } finally { await reader.close(); }
+  await markPublished(request, removed.id);
+  expect(await html(request, "/api/site")).not.toContain(removed.id);
+  await publish();
+  const again = await (await request.get("/api/site")).json();
+  expect(again.payload.nodes.find((n: { id: string }) => n.id === removed.id)?.releases)
+    .toEqual([new Date(again.created_at).toISOString()]);
+});
 
 test("the home page draws the saved design on the server, with the tagline under the site name", async ({ page }) => {
   test.setTimeout(90_000);

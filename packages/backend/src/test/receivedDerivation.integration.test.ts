@@ -116,7 +116,7 @@ async function watchingUnits<T>(fn: () => Promise<T>, extra?: (workspaceId: stri
   const real = receivedDerivation()!;
   const pairs: Array<[Record<string, string | null>, Record<string, string | null>]> = [];
   const watched: ReceivedDerivation = {
-    before: real.before,
+    ...real,
     after: async (prepared, bundle) => {
       const before = await unitsAndStamps(bundle.workspaceId);
       await real.after(prepared, bundle);
@@ -134,7 +134,7 @@ beforeEach(() => {
   const real = receivedDerivation()!;
   const pairs: Array<[Record<string, string | null>, Record<string, string | null>]> = [];
   setReceivedDerivation({
-    before: real.before,
+    ...real,
     after: async (prepared, bundle) => {
       const before = await unitsAndStamps(bundle.workspaceId);
       await real.after(prepared, bundle);
@@ -546,7 +546,7 @@ describe.skipIf(!isTestDb)("what a node derives from a bundle it took (batch 4a)
     const { a, b } = await pair(10);
     const fresh = await note(a, "Fails to derive", "text");
     const slot = setReceivedDerivation(null)!;
-    setReceivedDerivation({ before: slot.before, after: async () => { throw new Error("a step that cannot work"); } });
+    setReceivedDerivation({ ...slot, after: async () => { throw new Error("a step that cannot work"); } });
     try {
       await expect(exchange(a, b)).rejects.toMatchObject({ code: "bundle_derivation_failed", status: 422 });
     } finally { setReceivedDerivation(slot); }

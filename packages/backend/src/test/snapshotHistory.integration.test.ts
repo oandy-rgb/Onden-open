@@ -446,6 +446,11 @@ describe.skipIf(!isTestDb)("a snapshot carries the earlier versions", () => {
       await seedQ(`UPDATE ink_chunks SET created_at = now() - interval '30 days'`);
       await collectOrphanBlobs();
     });
+    // Page order varies with note ids. Exercise a chunked drawing first even when a text version sorts before it.
+    const manifest = pages.flatMap((p) => p.items).find((i) => i.kind === "ink_manifest")!;
+    const drawing = pages.flatMap((p) => p.items).find((i) => i.kind === "version" && i.version.contentHash === manifest.hash)!;
+    const drawingPage = { ...pages[firstHistory]!, items: [drawing] };
+    expect(await codeOf(onNode(b, () => applyJoinPage(drawingPage)))).toBe("join_history_content_gone");
     expect(await codeOf(onNode(b, () => applyJoinPage(pages[firstHistory]!)))).toBe("join_history_content_gone");
     await onNode(b, async () => { for (const page of pages) await applyJoinPage(page); });
     await finish(b);

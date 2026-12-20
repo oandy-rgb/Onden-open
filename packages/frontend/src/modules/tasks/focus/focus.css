@@ -11,8 +11,8 @@
     align-items: center;
     gap: var(--ac-space-2);
     position: sticky;
-    /* Above the navigation (56px), and above the sync strip when that is showing (100px in all): MobileNav.css. */
-    bottom: calc(56px + env(safe-area-inset-bottom));
+    /* Above the navigation, and above the sync strip when that is showing: --ac-mobile-dock-base (MobileNav.css). */
+    bottom: var(--ac-mobile-dock-base);
     z-index: var(--z-bar);
     padding: var(--ac-space-2) var(--ac-space-4);
     border-top: var(--ac-border-thin) solid var(--ac-line);

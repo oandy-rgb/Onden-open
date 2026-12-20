@@ -22,6 +22,7 @@ import { sha256Hex } from "../../../utils.js";
 import type { PreviewNote } from "@onden/contract";
 
 export type PayloadNode = {
+  previous_releases?: string[];
   id: string; title?: string; slug?: string; markdown?: string; parent_id?: string | null; tags?: string[];
   /** The place among siblings: a key since migration 200 (and the stamp that breaks a tie); a snapshot from before has the integer. */
   order_key?: string; order_stamp?: string; sort_order?: number; created_at?: unknown;

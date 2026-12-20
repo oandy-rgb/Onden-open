@@ -119,6 +119,9 @@
   標記改寫成 `onden_publish: false`；匯入兩個鍵都認，`onden_publish` 讀完不留在筆記裡。作者自己的 `publish: false`
   已經表達同一件事，不再多寫第二行。常數在 `@onden/markdown` 的 `PUBLISH_OFF_KEY`／`PUBLISH_OFF_FALLBACK_KEY`。
   匯入一份「檔案沒變、但本筆記還沒有 `_published`」的舊匯入筆記也會補上標記（已有任何值就不動，之後使用者給的「發布」不被覆蓋）。
+- **地點的 frontmatter 鍵**（2026-12-07，#2511）：有地點（`_place`）的筆記匯出成 `location: [緯度, 經度]`（Obsidian 地圖外掛讀的寫法；
+  `@onden/markdown` 的 `placeExportEntry`），作者自己有 `location` 欄位時不寫。地名不匯出；匯入目前不把 `location` 讀回成地點
+  （會變成一般欄位）。備份的 `.onden/` 照舊保留完整的 `_place`，還原時當成筆記自己的屬性寫回。
 - **讀取與復原。** 匯出走 `readableScopeSql`，別人個人空間的任務與內文不會出現。
   `taskHostLiveSql` 現在把沒有宿主的任務視為自己存活（原本一律當成「宿主已刪」，
   任何節點授權與讀取都看不到它）。備份還原把獨立任務經 `createStandaloneTask` 還原

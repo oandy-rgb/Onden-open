@@ -222,6 +222,23 @@ export function followLink(view: EditorView, link: EditorLink, env: LinkFollowEn
   return true;
 }
 
+/** The note a `[[link]]` shows in a hover preview, and where in it: the same reading as followLink (partTarget, then
+ *  resolveNote), so the preview and a click never disagree about the target. null: not a note link, a link to the
+ *  note it is written in, or one that leads nowhere (an unresolved name, a closed part). */
+export type PreviewTarget = { noteId: string; heading?: string; blockId?: string; at?: number };
+export function previewKey(t: PreviewTarget): string {
+  return `${t.noteId}|${t.heading ?? ""}|${t.blockId ?? ""}|${t.at ?? ""}`;
+}
+export function previewTargetOf(link: EditorLink, env: LinkFollowEnv): PreviewTarget | null {
+  if (link.kind !== "wikilink" || link.label === "") return null;
+  const part = env.partTarget?.(link.label) ?? null;
+  if (part === "closed") return null;
+  if (part) return part.noteId === env.selfId() ? null : part.at === null ? { noteId: part.noteId } : { noteId: part.noteId, at: part.at };
+  const target = env.resolveNote(link.label);
+  if (!target || target.id === env.selfId()) return null;
+  return { noteId: target.id, ...(link.heading !== undefined && { heading: link.heading }), ...(link.blockId !== undefined && { blockId: link.blockId }) };
+}
+
 function defaultOpenUrl(url: string): void {
   window.open(url, "_blank", "noopener,noreferrer");
 }
@@ -244,7 +261,7 @@ type Press = {
  *  line's end is not a link). posAtCoords returns the nearer character
  *  boundary, so the character is the one before it when the pointer is left
  *  of that boundary. */
-function charUnder(view: EditorView, x: number, y: number): number | null {
+export function charUnder(view: EditorView, x: number, y: number): number | null {
   const pos = view.posAtCoords({ x, y });
   if (pos === null) return null;
   const edge = view.coordsAtPos(pos);

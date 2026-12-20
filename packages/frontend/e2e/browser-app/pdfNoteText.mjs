@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/pdfNoteText.mjs [chromium] [--dir dist-browser]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/pdfNoteText.mjs [chromium] [--dir dist-browser]
 // A note made from a PDF is its pages and carries its text: the create sheet's 「上傳檔案」 with a text PDF → the note opens on its
 // 「PDF」 tab, the row has no 「內容」, the PDF's words are its hidden `pdf_text` (not the body), and 「＋」 adds 「內容」 back, empty.
 // The server's text search does not read `pdf_text` yet (docs/architecture/proposals/pdf-pages-in-note-2026-11-16.md §12): not checked here.

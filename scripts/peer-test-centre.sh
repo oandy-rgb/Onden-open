@@ -7,7 +7,7 @@
 #   scripts/peer-test-centre.sh up                    start (or recreate) the stack on the images built last
 #   scripts/peer-test-centre.sh reset [manual-<ts>]   put a production backup (default: the newest manual-*) into the copy,
 #                                                     cancel its queued outside effects, start the backend
-#   scripts/peer-test-centre.sh transport on|off      set ONDEN_PEER_TRANSPORT in the copy's .env and recreate backend+frontend
+#   scripts/peer-test-centre.sh transport on|off      set ONDEN_PEER_TRANSPORT in the copy's .env (on: 1, off: 0; empty means on) and recreate backend+frontend
 #   scripts/peer-test-centre.sh browser               build the browser version (transport on, --local-node) HERE from this clean
 #                                                     checkout's HEAD, upload it, serve it on :10000, add its origin to CORS_ORIGIN
 #   scripts/peer-test-centre.sh status                what runs, memory, health, served build
@@ -130,7 +130,7 @@ POSTGRES_PASSWORD=$(rnd)
 BETTER_AUTH_SECRET=$(rnd)
 ONDEN_SIGNUP=first-only
 ONDEN_TIMEZONE=Asia/Taipei
-ONDEN_PEER_TRANSPORT=
+ONDEN_PEER_TRANSPORT=1
 ENV
   echo "wrote $T/.env (mode 600, fresh secrets)"
 fi
@@ -229,11 +229,13 @@ echo "$(basename "$b") $(date -u +%FT%TZ)" > "$T/RESTORED_FROM"
 REMOTE
   ;;
 transport)
-  case "${1:-}" in on) v=1 ;; off) v= ;; *) die "transport on|off" ;; esac
-  remote "${v:-off}" <<'REMOTE'
+  # Since the owner's decision of 2026-12-19 the transport is ON unless the variable is an explicit off value (services/peerTransportSwitch.ts: "0" or "off";
+  # empty or unset means on), so off writes 0, not an empty value.
+  case "${1:-}" in on) v=1 ;; off) v=0 ;; *) die "transport on|off" ;; esac
+  remote "$v" <<'REMOTE'
 {
-v=${1#off}   # ssh drops an empty argument: "off" stands for empty
-lock "transport ${v:-off}"
+v=$1
+lock "transport $v"
 if grep -q '^ONDEN_PEER_TRANSPORT=' "$T/.env"; then sed -i "s/^ONDEN_PEER_TRANSPORT=.*/ONDEN_PEER_TRANSPORT=$v/" "$T/.env"
 else echo "NOTE: $T/.env had no ONDEN_PEER_TRANSPORT line; appending it"; echo "ONDEN_PEER_TRANSPORT=$v" >> "$T/.env"; fi
 grep -qx "ONDEN_PEER_TRANSPORT=$v" "$T/.env" || { echo "could not set ONDEN_PEER_TRANSPORT=$v in $T/.env"; exit 1; }
@@ -311,7 +313,8 @@ status)
 {
 echo "build     $(cat "$T/current/BUILD_ID" 2>/dev/null || echo none)"
 echo "data      $(cat "$T/RESTORED_FROM" 2>/dev/null || echo 'never restored')"
-echo "transport $(sed -n 's/^ONDEN_PEER_TRANSPORT=//p' "$T/.env" | grep . || echo off)"
+# on unless the line is an explicit off value (0 or off; services/peerTransportSwitch.ts); a missing or empty line means on
+echo "transport $(case "$(sed -n 's/^ONDEN_PEER_TRANSPORT=//p' "$T/.env" | tr 'A-Z' 'a-z')" in 0|off) echo off ;; *) echo on ;; esac)"
 echo "lock      $(cat "$T/lock/owner" 2>/dev/null || echo free)"
 echo "nightly   $(cat "$T/reports/LAST" 2>/dev/null || echo 'no result yet')"
 a=$(cat "$T/reports/LAST-ATTEMPT" 2>/dev/null || true)

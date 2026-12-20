@@ -14,9 +14,11 @@ import { isEscapeKey } from "../lib/keys";
 // *before* history, so an entry pushed for a menu inside a modal is never the one Back reaches,
 // and every entry leaves a step in the history that Forward and the long-press list show.
 //
-// No CloseWatcher (Firefox, jsdom): Esc still works through the window listener below; Back
-// leaves the page as it did. The desktop toolbar's Back button is history, not a close request,
-// so it navigates as before.
+// No CloseWatcher (Firefox, jsdom): Esc works through the window listener below, and Back through
+// one same-address history entry per open surface (the same entry useHistoryEntry makes): Back
+// takes the entry off and closes the newest surface; a surface closed another way takes its entry
+// off again. There is no Modal there to be outranked, so the order of Back is the order of entries.
+// The desktop toolbar's Back button is history too, so it closes the newest surface first.
 
 /** The browser's CloseWatcher (Chrome 120+; Samsung Internet and Brave follow Chromium). */
 type CloseWatcherLike = { onclose: (() => void) | null; destroy(): void };
@@ -26,6 +28,42 @@ const closeWatcherCtor = (): CloseWatcherCtor | undefined => (globalThis as { Cl
 type Handler = { current: (via: KeyboardEvent | "back") => boolean | void };
 /** `watcher`: Esc and Back of this entry come as the browser's close request, not through the key listener. */
 type Entry = { handler: Handler; back: boolean; watcher: CloseWatcherLike | null };
+
+/** The history the fallback below writes to. useUrlLocation owns the entries and registers itself here at load
+ *  (importing it from this file would pull the app's stores into the sign-in page). */
+type HistoryEntries = {
+  push(marker: string): void;
+  shown(marker: string): boolean;
+  /** Take the entry off after its surface closed by itself (useUrlLocation: at the end of the task, so a panel or page
+   *  opened by the same click takes its place instead of being undone). */
+  leave(marker: string): void;
+  onPop(listener: () => void): () => void;
+};
+let entries: HistoryEntries | null = null;
+export function provideHistoryEntries(provided: HistoryEntries): void { entries = provided; }
+
+let entrySerial = 0;
+/** Back without a CloseWatcher: push a history entry now and close the surface when Back takes it off.
+ *  Returns what to call when the surface closes by itself (it takes its entry off, unless Back did). */
+function historyBack(handler: Handler, history: HistoryEntries): () => void {
+  const { push, shown, leave, onPop } = history;
+  const marker = `ondenDismiss${++entrySerial}`;
+  push(marker);
+  let taken = false;
+  const stop = onPop(() => {
+    // Only the newest surface's entry is the one just taken off: an older one is still under the page shown.
+    if (taken || shown(marker)) return;
+    taken = true;
+    stop();
+    handler.current("back");
+  });
+  return () => {
+    stop();
+    if (taken) return;
+    taken = true;
+    leave(marker);
+  };
+}
 
 /** Surfaces that Esc can leave, oldest first. Esc goes to the newest one: a zen page with an
  *  enlarged pane inside it leaves the pane first. */
@@ -56,10 +94,12 @@ function register(handler: Handler, back: boolean): () => void {
   } catch { watcher = null; }
   if (watcher) watcher.onclose = () => { handler.current("back"); };
   const entry: Entry = { handler, back, watcher };
+  const leaveHistory = back && !watcher && entries ? historyBack(handler, entries) : null;
   if (stack.length === 0) window.addEventListener("keydown", onKey);
   stack.push(entry);
   return () => {
     watcher?.destroy();
+    leaveHistory?.();
     stack.splice(stack.indexOf(entry), 1);
     if (stack.length === 0) window.removeEventListener("keydown", onKey);
   };

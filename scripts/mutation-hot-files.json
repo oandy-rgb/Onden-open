@@ -1,0 +1,87 @@
+{
+  "_about": "The files where a wrong line corrupts data silently (merge, order, AI-suggestion apply). The changed-lines mutation gate (scripts/mutationGate.mjs, docs/agents/testing.md「變異測試：改到的行」) mutates only the lines a branch changes in these files. Each entry names why the file is here; every entry needs pure (database-free) killers listed in that package's vitest.mutation.changedLines.config.ts. Adding a file: add it here with the reason, list its tests in that config, and run `npm run mutation:gate -- --full` once to see what survives.",
+  "scopes": [
+    "packages/backend/src/spine/stampedMerge/**",
+    "packages/backend/src/services/eventLog/body*.ts"
+  ],
+  "entries": [
+    {
+      "pattern": "packages/backend/src/spine/stampedMerge/unit.ts",
+      "reason": "The stamped merge's unit: which of two writes of one cell wins, and when they conflict. A wrong comparison here makes two devices keep different values, or drops a write, without any error."
+    },
+    {
+      "pattern": "packages/backend/src/spine/stampedMerge/store.ts",
+      "reason": "The merge store: what is kept, deferred or refused when a stamped write arrives. Wrong here loses or resurrects a value silently."
+    },
+    {
+      "pattern": "packages/backend/src/spine/stampedMerge/body.ts",
+      "reason": "Merge of a note body (text and block anchors) between devices. Wrong here drops a paragraph or an anchor."
+    },
+    {
+      "pattern": "packages/backend/src/spine/stampedMerge/anchorUnit.ts",
+      "reason": "The anchor cell of the body merge: which block id belongs to which text after a merge."
+    },
+    {
+      "pattern": "packages/backend/src/spine/stampedMerge/anchorMerge.ts",
+      "reason": "Pure anchor merge across multiple body heads (split from body.ts). Wrong here attaches block anchors to the wrong paragraph."
+    },
+    {
+      "pattern": "packages/backend/src/spine/stampedMerge/life.ts",
+      "reason": "Pure generation and delete-held rules (life, generation, DeleteHeld, dismissed). Wrong here resurrects deleted writes or drops concurrent edits."
+    },
+    {
+      "pattern": "packages/backend/src/spine/stampedMerge/remadeOverDelete.ts",
+      "reason": "Pure rule for keys remade under another note over a delete. Wrong here leaks or hides field writes from an earlier owner."
+    },
+    {
+      "pattern": "packages/backend/src/spine/stampedMerge/dbRescue.ts",
+      "reason": "Pure adapter from stored database cells to store.ts rescue/unended judgement. Wrong here loses unended writes on permanent delete."
+    },
+    {
+      "pattern": "packages/backend/src/spine/stampedMerge/rows.ts",
+      "reason": "The merge of a whole row (node, tag, link) cell by cell. Wrong here mixes cells of two different writes into a row neither device wrote."
+    },
+    {
+      "pattern": "packages/backend/src/spine/stampedMerge/rules/*.ts",
+      "reason": "The domain rules the merge applies after the cells agree (permission, move cycle, trash, names, space, place, focus, function refs). A wrong rule lets a merge produce a state a normal write would have refused."
+    },
+    {
+      "pattern": "packages/backend/src/services/eventLog/body*.ts",
+      "reason": "The three-way merge of a note body (threeWayMergeBody, its moves, loss check and the diff under it). Wrong here silently drops or duplicates text that two editors wrote."
+    },
+    {
+      "pattern": "packages/backend/src/services/aiSuggestionBlocks.ts",
+      "reason": "Applies an AI suggestion paragraph by paragraph to the note. Wrong here accepts a change onto the wrong paragraph, or overwrites text the user edited after the proposal."
+    },
+    {
+      "pattern": "packages/markdown/src/orderKey.ts",
+      "reason": "Order keys (keyBetween, respace): a wrong key puts a child in the wrong place or gives two siblings the same position on every device."
+    },
+    {
+      "pattern": "packages/markdown/src/childOrder.ts",
+      "reason": "The one comparison every client and the server use to sort children; a mismatch shows a different order per host."
+    },
+    {
+      "pattern": "packages/markdown/src/jsonMerge.ts",
+      "reason": "The three-way merge of the stored page formats (ink, page text, page images): wrong here drops a stroke or text box one device drew."
+    }
+  ],
+  "excluded": [
+    {
+      "pattern": "packages/backend/src/spine/stampedMerge/dbRows.ts",
+      "reason": "The database form of the row merge; its killers are integration tests that need Postgres, which this job does not start. stampedRows.test.ts checks it against rows.ts."
+    },
+    {
+      "pattern": "packages/backend/src/spine/stampedMerge/dbUnits.ts",
+      "reason": "The database form of the unit merge; killers need Postgres (stampedBundle*.integration tests), not run by this job."
+    },
+    {
+      "pattern": "packages/backend/src/spine/stampedMerge/dbDismiss.ts",
+      "reason": "The database form of rescue list queries and set-aside writes (uses dbRows/dbUnits/snapshotSql); killers need Postgres, not run by this job."
+    },
+    {
+      "pattern": "packages/backend/src/spine/stampedMerge/index.ts",
+      "reason": "Only re-exports; no logic to mutate."
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Hold-then-drag with real touch input (CDP Input.dispatchTouchEvent) in the browser app: sidebar note rows, tag rows, view tabs.
-//   node e2e/browser-app/touchHold.mjs [--dir dist-browser]       (needs `npm run build:browser`)
+//   node e2e/browser-app/touchHold.mjs [--dir dist-browser]       (needs `ONDEN_PEER_TRANSPORT=0 npm run build:browser`)
 // Chromium only makes a touch sequence cancelable if a non-passive touchstart listener exists when the finger lands
 // (lib/touchHold holdSurface). Without it the list scrolls under the held row and the drag is cancelled, so this checks
 // the outcome (no scroll, no pointercancel, the note moved) and the cause (touchstart / touchmove are cancelable).

@@ -4,7 +4,7 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
 import { readFileSync } from "node:fs";
-import { common } from "lowlight";
+import { all, common } from "lowlight";
 import hljs from "highlight.js";
 import type { Mode } from "highlight.js";
 import { ondenMarkdown } from "./full.js";
@@ -26,6 +26,7 @@ const full = (source: string, profile: MarkdownProfile = "published") => html(on
 describe("grammar table", () => {
   it("is every grammar highlight.js has, with each one's aliases and embedded grammars", () => {
     const names = hljs.listLanguages();
+    expect(Object.keys(all).sort()).toEqual([...names].sort());
     expect(names.length).toBeGreaterThan(150);
     expect(hasAllGrammars()).toBe(true); // importing full.js registers the whole table
     expect([...grammarNames()].sort()).toEqual([...names].sort());

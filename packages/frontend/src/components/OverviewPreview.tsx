@@ -5,6 +5,7 @@ import type { WikilinkSource } from "../lib/wikilinks";
 import { sourceOffsetFromPreviewText } from "../lib/viewSwitch";
 import { citationCount, groupCitations } from "../lib/blockSafety";
 import "./ObsidianImport.css";
+import { useDomLinkHover, useLinkHover } from "./LinkHoverPreview";
 import { caretFromPoint, currentSelection } from "../lib/documentAccess";
 import type { BlockCitationRow } from "@onden/contract";
 
@@ -40,6 +41,9 @@ function textUnderPoint(x: number, y: number): { text: string; offset: number } 
 
 export default function OverviewPreview({ draft, nodes, from, onOpenWikilink, onToggleTask, onRequestEdit, citations, onOpenCitations }: Props) {
   const article = useRef<HTMLElement>(null);
+  // Mouse or pen over a [[link]]: a read-only preview of that note (components/LinkHoverPreview).
+  const hover = useLinkHover({ nodes, onOpenWikilink });
+  useDomLinkHover(article, hover.sink, from?.id);
   // The number is drawn by the stylesheet from `data-cited`, so the rendered text is not touched.
   useEffect(() => {
     const root = article.current;
@@ -66,6 +70,7 @@ export default function OverviewPreview({ draft, nodes, from, onOpenWikilink, on
     onRequestEdit(hit ? sourceOffsetFromPreviewText(draft, hit.text, hit.offset) : null);
   };
   return (
+    <>
     <article ref={article} className="obsidian-preview obsidian-preview--md"
       onClick={(e) => { if (openCited(e)) return; if (e.target === e.currentTarget) requestEdit(e, true); }}
       onDoubleClick={(e) => requestEdit(e, false)}>
@@ -76,5 +81,7 @@ export default function OverviewPreview({ draft, nodes, from, onOpenWikilink, on
         {draft}
       </NotePreview>
     </article>
+    {hover.surface}
+    </>
   );
 }

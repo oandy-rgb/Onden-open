@@ -9,6 +9,7 @@ import { targetsEntity, type WriteTarget } from "../pendingWriteTargets";
 import { noteSizeProblem } from "@onden/markdown";
 import { hostCan } from "../hostCapabilities";
 import { parseFields } from "./patchedBody";
+import { rememberAnsweredBodyVersion, withBaseVersion } from "./bodyVersions";
 
 const pendingExitProtection = new Set<OfflineQueueFailedDetail>();
 let offPageHide: (() => void) | null = null;
@@ -389,6 +390,13 @@ export async function settleRefusedNoteText(nodeId: string, saved: { markdown: s
  *  road. Any other request is returned as is. `body_change` is left alone: the server trusts it only when it turns the
  *  stored body into the new one. */
 export function withoutRefusedBase<R extends { method: string; path: string; body: string | null }>(request: R): R {
+  return withBaseVersion(withUnrefusedBase(request));
+}
+
+/** `withoutRefusedBase` says what base a save goes with; the version of that base (`based_on_version`, bodyVersions.ts) goes with it: one a save was made
+ *  with is dropped when its base is replaced here (it names the version of another text), and a save that has none gets the one the server told us
+ *  for its base text — the answer of the save it was queued behind (writeQueue drain). */
+function withUnrefusedBase<R extends { method: string; path: string; body: string | null }>(request: R): R {
   const merged = MERGED_SAVES[request.method];
   const fields = merged ? parseFields(request.body) : null;
   if (!merged || !fields || typeof fields[merged.base] !== "string") return request;
@@ -405,7 +413,8 @@ export function withoutRefusedBase<R extends { method: string; path: string; bod
   }
   let base = fields[merged.base] as string;
   for (const seen = new Set<string>(); refusedBase.has(base) && !seen.has(base);) { seen.add(base); base = refusedBase.get(base)!; }
-  return base === fields[merged.base] ? request : { ...request, body: JSON.stringify({ ...fields, [merged.base]: base }) };
+  const { based_on_version: _ofReplacedBase, ...rest } = fields;
+  return base === fields[merged.base] ? request : { ...request, body: JSON.stringify({ ...rest, [merged.base]: base }) };
 }
 
 /** The fields a save keeps its value and its merge base in, by method: a note save (PATCH of the note), an attribute's
@@ -425,6 +434,8 @@ const acceptedValues = new Map<string, string>();
  *  "a value the server never had" either. A failed removal leaves the entry (a copy too many beats one too few).
  *  Never throws: the save stays accepted whatever happens here. */
 export async function settleAcceptedSave(request: { method: string; path: string }, answer: unknown): Promise<void> {
+  // a note save's answer says which version of the note's text it holds: the next save made on that text names it
+  rememberAnsweredBodyVersion(request, answer);
   // Attributes only: a note's refused text has its own rule (settleRefusedNoteText: the title counts too), and its
   // answer is the whole note, whose text a later save may not be made from as it is.
   const value = request.method === "PUT" ? (answer as { value?: unknown } | null)?.value : undefined;

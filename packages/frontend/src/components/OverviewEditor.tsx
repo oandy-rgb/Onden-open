@@ -778,7 +778,7 @@ export default function OverviewEditor({
                   if (node) yieldNoteAiToEdit(node.id);
                   onDraftChange(value);
                 }}
-                onComposingChange={(on) => { if (node) drafts.composing(node.id, on); }}
+                onComposingChange={(on, owner) => { if (node) drafts.composing(node.id, on, owner); }}
                 nodes={nodes}
                 nodeKey={node?.id}
                 noteTitle={node?.title}

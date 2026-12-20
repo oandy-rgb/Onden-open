@@ -43,7 +43,7 @@ vi.mock("../lib/data/syncStatus", () => ({ refreshPendingCount: vi.fn(), bumpPen
 vi.mock("../lib/lazyWithReload", async (orig) => ({ ...(await orig<typeof import("../lib/lazyWithReload")>()), BUILD_ID: "build-a" }));
 
 import { useAppData } from "../lib/useAppData";
-import { resetAppState } from "../lib/appStore";
+import { resetAppState, setData } from "../lib/appStore";
 import { setNewVersionAvailable } from "../lib/newVersion";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { resetProtocolGate } from "../lib/protocolGate";
@@ -54,8 +54,8 @@ import BootScreen from "../components/BootScreen";
 
 /** What the workspace shows while it boots (BuilderWorkspace: BootScreen until bootstrapped). */
 function Boot() {
-  const { bootstrapped, online } = useAppData();
-  return bootstrapped ? <p>{online ? "workspace online" : "workspace offline"}</p> : <BootScreen />;
+  const { firstRead, online } = useAppData();
+  return firstRead === "current" ? <p>{online ? "workspace online" : "workspace offline"}</p> : <BootScreen failed={firstRead === "failed"} />;
 }
 
 type Answer = (path: string) => Promise<Response>;
@@ -104,7 +104,9 @@ describe("a bootstrap that never answers", () => {
     await act(async () => { screen.getByRole("button", { name: "Reload page" }).click(); await vi.advanceTimersByTimeAsync(0); });
     expect(reload).toHaveBeenCalledTimes(1);
     await advance(3_000);
-    expect(screen.getByText("workspace offline")).toBeTruthy();
+    expect(screen.getByText("Couldn't load your notes")).toBeTruthy();
+    expect(screen.queryByText(/^workspace/)).toBeNull();
+    expect(reload).toHaveBeenCalledTimes(1);
     expect(asked.some((p) => p.includes("bodies=none"))).toBe(true);
     expect(fullBootstrapAsks()).toEqual([]);
   });
@@ -123,6 +125,10 @@ describe("a slim bootstrap refused without a cached copy", () => {
     await advance(13_000);
     expect(screen.queryByText(/^workspace/)).toBeNull();
     await advance(2_000);
+    expect(screen.getByText("Couldn't load your notes")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reload page" })).toBeTruthy();
+    // Even an empty copy is a valid first read, independently of the connection.
+    act(() => setData((prev) => ({ ...prev, workspace: { ...prev.workspace, id: "workspace" } })));
     expect(screen.getByText("workspace offline")).toBeTruthy();
   });
 });

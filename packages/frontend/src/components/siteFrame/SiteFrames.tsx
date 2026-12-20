@@ -191,6 +191,14 @@ export function ArticleFrame({ data, node, editing }: { data: SiteData; node: Pu
         {children.length > 0 ? <ChildNotes data={data} node={node} notes={children} titled={hasText} /> : null}
         {!hasText && children.length === 0 ? <p className="s-article__empty">{t("noText")}</p> : null}
         <Box id="note.end" ctx={ctx} className="s-article__end" />
+        {node.releases?.length ? (
+          <details className="s-releases" data-pagefind-ignore="">
+            <summary>{t("releases")}</summary>
+            <ol>{node.releases.map((at, index) => (
+              <li key={index}><time dateTime={at}>{formatSiteDay(isoDay(at, data.timeZone, data.dayStartHour), localeOf(data))}</time></li>
+            ))}</ol>
+          </details>
+        ) : null}
       </article>
       {previews && Object.keys(previews.notes).length > 0 ? (
         <script type="application/json" id="s-previews" dangerouslySetInnerHTML={{ __html: previewsScriptText(previews) }} />

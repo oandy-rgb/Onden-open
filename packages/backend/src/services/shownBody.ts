@@ -101,13 +101,16 @@ async function notesToRefresh(workspaceId: string): Promise<string[]> {
  * Work the projection of `noteIds` (every note of the workspace when left out) out again from their body units, and store it: a row for a note whose heads hold
  * more than one text. It never deletes one: a row hangs on one of the heads it was made from, and any change of a unit's heads (a merge stores them again, a
  * person's write ends them) deletes the heads and, by the foreign key, the row, before this runs. So a note whose heads now hold one text has no row already.
- * Returns what each note given shows. In the caller's transaction.
+ * A late base arrives without replacing the heads. In resolve-only mode the caller gives unresolved notes,
+ * and we return and store only those that can now be merged. Different bases still require a decision.
+ * Otherwise returns what each note given shows. In the caller's transaction.
  */
-export async function refreshShownBodies(workspaceId: string, noteIds?: readonly string[]): Promise<Map<string, WorkedOut>> {
+export async function refreshShownBodies(workspaceId: string, noteIds?: readonly string[], mode: "all" | "resolve-only" = "all"): Promise<Map<string, WorkedOut>> {
   const ids = [...new Set(noteIds ?? await notesToRefresh(workspaceId))].sort();
   const out = new Map<string, WorkedOut>();
   for (const id of ids) {
     const shown = await workOut(workspaceId, id);
+    if (mode === "resolve-only" && (!shown.row || shown.row.kind === "needs-decision")) continue;
     out.set(id, shown);
     if (shown.row === null) continue;
     // the shown text is a text this node holds from now on: a person who edits it writes `meta.base` = its hash, and every node that merges that write with

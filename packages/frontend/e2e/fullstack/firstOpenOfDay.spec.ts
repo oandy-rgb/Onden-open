@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
-import { H, ready } from "./helpers";
+import { H, ready, copySaved } from "./helpers";
 import { E2E_CLIENT_PROTOCOL } from "./hostContract";
 
 // The first open of a new day on a device that already holds the workspace (owner report 2026-11-24, 01:50 in Taipei,
@@ -37,6 +37,9 @@ async function deviceUsedYesterday(context: BrowserContext): Promise<{ dayOne: D
   expect((await page.request.put("/api/me/prefs/dayNoteParent", { ...H, data: { value: parent.id } })).ok()).toBe(true);
   await ready(page, "/");
   await expect.poll(() => parentOfDay(page, taipeiDay(dayOne)), { timeout: 20_000 }).toBe(parent.id);
+  // The server can see yesterday's note before this device has saved its first
+  // copy. The next boot measures a returning device, so require that copy first.
+  await expect.poll(() => copySaved(page), { timeout: 20_000 }).toBe(true);
   await page.close();
   return { dayOne, parent };
 }

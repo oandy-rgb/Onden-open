@@ -18,7 +18,8 @@
 | 檢查網址協定、內嵌 data 媒體 | `urlSchemes.ts` | `ownership.guard.test.ts` |
 | 字數、閱讀時間 | `readingTime.ts` | `ownership.guard.test.ts` |
 | 名稱長度上限 | `sharedContract.ts` 的常數 | `ownership.guard.test.ts` |
-| 前後端要一致的常數（任務模組 id、`_task_*` 屬性鍵、回溯上限、密碼長度、檢視欄位…） | `sharedContract.ts` | `crossPackage.guard.test.ts` |
+| 前後端要一致的常數（任務模組 id、`_task_*` 屬性鍵、回溯上限、密碼長度、檢視欄位、排序欄位、彙總運算、筆的粗細…） | `sharedContract.ts` | `crossPackage.guard.test.ts`、`sharedStringLists.guard.test.ts` |
+| 同步的線上格式（開機資料 lean2 的版本與省略規則、成員清單的分桶雜湊） | `syncProtocol.ts`（由 `sharedContract.ts` 轉出，`@onden/markdown/contract`） | `crossPackage.guard.test.ts`、`sharedStringLists.guard.test.ts` |
 | UUID、顏色、區塊 id 長什麼樣 | `isUuid`／`UUID_SOURCE`、`isHexColor`、`BLOCK_ID_CHARS` | `crossPackage.guard.test.ts` |
 | 一段文字是哪一天、任務落在哪個 bucket、日期加減 | `parseDateText`、`taskBucket`／`taskHome`、`addDays`／`daysBetween`／`addMonths`、`isCalendarDay` | `tasks-time.guard.test.ts` |
 

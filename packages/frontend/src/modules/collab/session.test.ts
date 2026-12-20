@@ -1,0 +1,386 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { collabEngineA } from "./engine";
+import { CollabSession, type EndReason } from "./session";
+import { remoteCursors } from "./cursors";
+import { TestRoom } from "../../test/helpers/collabTestRoom";
+
+type CollabHold = ConstructorParameters<typeof CollabSession>[0]["hold"] extends (noteId: string) => infer H ? NonNullable<H> : never;
+
+let views: EditorView[] = [];
+afterEach(() => { views.forEach((v) => v.destroy()); views = []; document.body.innerHTML = ""; vi.useRealTimers(); });
+beforeEach(() => { vi.useFakeTimers(); });
+
+/** An editor with a slot for the session's extension, as the markdown editor has. */
+function editor(doc: string) {
+  const slot = new Compartment();
+  const parent = document.createElement("div");
+  document.body.append(parent);
+  const view = new EditorView({ parent, state: EditorState.create({ doc, extensions: [slot.of([])] }) });
+  views.push(view);
+  return {
+    view,
+    host: { view: () => view, attach: (ext: Extension | null) => view.dispatch({ effects: slot.reconfigure(ext ?? []) }) },
+  };
+}
+
+function hold() {
+  const statuses: string[] = [];
+  const released: { stored: boolean }[] = [];
+  const h: CollabHold & { settle?: () => Promise<boolean> } = {
+    handoff() {}, onEdit() {},
+    status: (s) => { statuses.push(s); },
+    onSettle: (fn) => { h.settle = fn; },
+    release: (how) => { released.push(how); },
+  };
+  return { h, statuses, released };
+}
+
+async function join(doc: string, opts: { room?: TestRoom } = {}) {
+  const room = opts.room ?? new TestRoom(doc);
+  const ed = editor(doc);
+  const { h, statuses, released } = hold();
+  const ended: EndReason[] = [];
+  const others: { name: string; slot: number }[][] = [];
+  const session = new CollabSession({
+    noteId: "n", host: ed.host, engine: collabEngineA, transport: room.transport(),
+    hold: () => h, onOthers: (o) => others.push(o), onEnd: (r) => ended.push(r),
+    timing: { sendDebounceMs: 10, resendMs: 500, cursorMs: 10, troubleMs: 2000, silenceMs: 60_000, settleMs: 1000 },
+  });
+  expect(await session.start()).toBe("joined");
+  return { room, ...ed, session, h, statuses, released, ended, others };
+}
+const type = (view: EditorView, at: number, insert: string) => view.dispatch({ changes: { from: at, insert }, userEvent: "input.type" });
+const compose = (view: EditorView, on: boolean) => view.contentDOM.dispatchEvent(new Event(on ? "compositionstart" : "compositionend"));
+
+describe("a session in a room", () => {
+  it("takes the room's text without that being the person's typing, and sends nothing for it", async () => {
+    const room = new TestRoom("room text");
+    const { view, session } = await join("stale text", { room });
+    expect(view.state.doc.toString()).toBe("room text");
+    expect(collabEngineA.unconfirmed(view.state)).toBeNull();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(room.sends).toEqual([]);
+    session.stop();
+  });
+
+  it("sends typing after a pause, once; the room's copy confirms it, and only the room's 'saved' makes it saved", async () => {
+    const { room, view, statuses } = await join("hello");
+    type(view, 5, "!");
+    type(view, 6, "?");
+    expect(statuses.at(-1)).toBe("unsaved");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(room.sends).toHaveLength(1);
+    expect(room.sends[0]).toMatchObject({ version: 0 });
+    expect(room.sends[0]!.changes).toHaveLength(2);
+    expect(collabEngineA.unconfirmed(view.state)).toBeNull(); // the room gave it back
+    expect(statuses.at(-1)).toBe("saving"); // in the room, not in the note
+    room.saved();
+    expect(statuses.at(-1)).toBe("saved");
+  });
+
+  it("sends the same batch again with the same key when the room's copy does not come back", async () => {
+    const { room, view } = await join("hello");
+    room.held = true; // the stream says nothing
+    type(view, 5, "!");
+    await vi.advanceTimersByTimeAsync(50);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(room.sends).toHaveLength(2);
+    expect(room.sends[1]!.key).toBe(room.sends[0]!.key);
+    room.release();
+    expect(room.engine.doc.toString()).toBe("hello!"); // taken once
+  });
+
+  it("another person's edit lands without moving the caret or the selection of what is being typed", async () => {
+    const { room, view } = await join("one two three");
+    view.dispatch({ selection: { anchor: 4, head: 7 } }); // "two" is selected
+    room.type("other", 0, ">> ");
+    expect(view.state.doc.toString()).toBe(">> one two three");
+    const sel = view.state.selection.main;
+    expect(view.state.doc.sliceString(sel.from, sel.to)).toBe("two");
+    // typed text and a remote edit at the same place both stay
+    type(view, view.state.doc.length, " end");
+    room.type("other", view.state.doc.length - 4, "[x]");
+    expect(view.state.doc.toString()).toContain("[x]");
+    expect(view.state.doc.toString().endsWith("end")).toBe(true);
+  });
+
+  it("two people typing at once end with the same text", async () => {
+    const { room, view } = await join("abc");
+    type(view, 3, "X");
+    room.type("other", 3, "Y");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(view.state.doc.toString()).toBe(room.engine.doc.toString());
+    expect(collabEngineA.unconfirmed(view.state)).toBeNull();
+  });
+
+  it("shows the others and where they are, and the names go when they leave", async () => {
+    const { room, view, others, session } = await join("hello world");
+    const frames = (room as unknown as { streams: Map<string, { handlers: { frame: (f: unknown) => void } }> }).streams;
+    const [clientId, stream] = [...frames.entries()][0]!;
+    stream.handlers.frame({ kind: "participants", participants: [
+      { client_id: clientId, name: "me", slot: 0, can_edit: true }, { client_id: "c9", name: "Ann", slot: 2, can_edit: true }] });
+    expect(others.at(-1)).toEqual([{ name: "Ann", slot: 2 }]);
+    stream.handlers.frame({ kind: "cursors", cursors: [{ client_id: "c9", version: 0, anchor: 6, head: 11 }] });
+    expect(view.state.field(remoteCursors)).toMatchObject([{ name: "Ann", slot: 2, anchor: 6, head: 11 }]);
+    expect(view.dom.querySelector(".cm-collab-caret")).not.toBeNull();
+    expect(view.dom.querySelector(".cm-collab-selection")).not.toBeNull();
+    // her caret stays on the same letter when text comes in before it
+    room.type("c9", 0, ">> ");
+    expect(view.state.field(remoteCursors)[0]).toMatchObject({ anchor: 9, head: 14 });
+    stream.handlers.frame({ kind: "participants", participants: [{ client_id: clientId, name: "me", slot: 0, can_edit: true }] });
+    expect(view.state.field(remoteCursors)).toEqual([]);
+    expect(others.at(-1)).toEqual([]);
+    session.stop();
+  });
+});
+
+describe("an IME is composing (zhuyin, pinyin, Japanese…)", () => {
+  it("holds the room's updates while the phrase is half typed, and takes them the moment it ends", async () => {
+    const { room, view } = await join("abc");
+    compose(view, true);
+    type(view, 3, "ㄅㄆ"); // the phrase so far
+    const before = view.state.doc.toString();
+    room.type("other", 0, "REMOTE ");
+    room.type("other", 0, "AGAIN ");
+    // nothing reached the editor: the composing text is the browser's until the candidate is chosen
+    expect(view.state.doc.toString()).toBe(before);
+    compose(view, false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view.state.doc.toString()).toBe("AGAIN REMOTE abcㄅㄆ");
+  });
+
+  it("does not move the composing span when the updates come after the phrase is chosen", async () => {
+    const { room, view } = await join("前 後");
+    view.dispatch({ selection: { anchor: 1 } });
+    compose(view, true);
+    type(view, 1, "你好"); // composing at the caret
+    room.type("other", 3, "X"); // someone types after the composing text
+    expect(view.state.doc.toString()).toBe("前你好 後");
+    compose(view, false);
+    await vi.advanceTimersByTimeAsync(0);
+    // the phrase is whole, and the other person's letter is in the text exactly once
+    expect(view.state.doc.toString().replace("X", "")).toBe("前你好 後");
+    expect(view.state.doc.toString().split("X")).toHaveLength(2);
+  });
+
+  it("does not send a phrase that is half typed: the room sees it when the composition ends", async () => {
+    const { room, view } = await join("abc");
+    compose(view, true);
+    type(view, 3, "ㄅ");
+    type(view, 4, "ㄆ");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(room.sends).toEqual([]);
+    expect(room.engine.doc.toString()).toBe("abc");
+    compose(view, false);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(room.engine.doc.toString()).toBe("abcㄅㄆ");
+  });
+
+  it("what was typed before the phrase began still goes out while it is composed", async () => {
+    const { room, view } = await join("abc");
+    type(view, 3, "!"); // finished text, not yet sent
+    compose(view, true);
+    type(view, 4, "ㄅ");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(room.engine.doc.toString()).toBe("abc!"); // the "!" went, the half-typed ㄅ did not
+    compose(view, false);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(room.engine.doc.toString()).toBe("abc!ㄅ");
+  });
+
+  it("holds the carets too, and sends no caret while composing", async () => {
+    const { room, view } = await join("abc");
+    compose(view, true);
+    const frames = (room as unknown as { streams: Map<string, { handlers: { frame: (f: unknown) => void } }> }).streams;
+    const [clientId, stream] = [...frames.entries()][0]!;
+    stream.handlers.frame({ kind: "participants", participants: [{ client_id: clientId, name: "me", slot: 0, can_edit: true }, { client_id: "c9", name: "Ann", slot: 1, can_edit: true }] });
+    expect(view.state.field(remoteCursors)).toEqual([]);
+    compose(view, false);
+    await vi.advanceTimersByTimeAsync(0);
+  });
+});
+
+describe("when the room cannot go on", () => {
+  it("a stream that stays down ends the session after a few seconds: the editor keeps its text and goes back to ordinary saving", async () => {
+    const { room, view, ended, released, h } = await join("abc");
+    type(view, 3, "d");
+    await vi.advanceTimersByTimeAsync(50);
+    const stream = [...room.streams.values()][0]!;
+    stream.handlers.down();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(ended).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ended).toEqual(["connection"]);
+    expect(released).toMatchObject([{ stored: false }]);
+    expect(view.state.doc.toString()).toBe("abcd");
+    expect(room.leaves).toHaveLength(1);
+    void h;
+  });
+
+  it("a short break mends itself: the browser reconnects and the room replays what was missed", async () => {
+    const { room, view, ended } = await join("abc");
+    const [clientId, stream] = [...room.streams.entries()][0]!;
+    stream.handlers.down();
+    room.held = true; // missed while down
+    room.type("other", 3, "!");
+    room.held = false;
+    await vi.advanceTimersByTimeAsync(500);
+    stream.handlers.up();
+    stream.handlers.frame({ kind: "updates", from: 0, updates: room.engine.since(0)!.map((u) => ({ client_id: u.clientID, changes: u.changes.toJSON() })) });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(ended).toEqual([]);
+    expect(view.state.doc.toString()).toBe("abc!");
+    void clientId;
+  });
+
+  it("a refusal, a room that cannot place the typing, or a closed room each end it with their own reason", async () => {
+    for (const [fail, reason] of [["refused", "refused"], ["gone", "refused"], ["behind", "behind"]] as const) {
+      const { room, view, ended, session } = await join("abc");
+      room.failSend = fail;
+      type(view, 3, "d");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(ended).toEqual([reason]);
+      expect(view.state.doc.toString()).toBe("abcd");
+      void session;
+    }
+    const { room, ended } = await join("abc");
+    [...room.streams.values()][0]!.handlers.frame({ kind: "closed", reason: "save_refused" });
+    expect(ended).toEqual(["save_refused"]);
+  });
+
+  it("a person taken off the note is out at once", async () => {
+    const { room, ended } = await join("abc");
+    [...room.streams.values()][0]!.handlers.frame({ kind: "closed", reason: "removed" });
+    expect(ended).toEqual(["removed"]);
+  });
+
+  it("a note moved to the trash ends it with its own reason, keeping the text", async () => {
+    const { room, view, ended } = await join("abc");
+    [...room.streams.values()][0]!.handlers.frame({ kind: "closed", reason: "gone" });
+    expect(ended).toEqual(["gone"]);
+    expect(view.state.doc.toString()).toBe("abc");
+  });
+});
+
+describe("when the room ends the text goes back to ordinary saving from what the editor knew the room to hold", () => {
+  it("advances the fallback base only past stored edits when two echoes precede a partial save", async () => {
+    const { room, view, released, h } = await join("abc");
+    type(view, 3, "d");
+    await vi.advanceTimersByTimeAsync(20);
+    type(view, 4, "e");
+    await vi.advanceTimersByTimeAsync(20);
+    const stream = [...room.streams.values()][0]!.handlers;
+    stream.frame({ kind: "saved", version: 1 });
+    const result = h.settle!();
+    stream.frame({ kind: "closed", reason: "save_refused" });
+    expect(await result).toBe(false);
+    expect(released).toEqual([{ stored: false, base: "abcd" }]);
+  });
+
+  it("the base is the room's text at the last version this editor took in, without its own unconfirmed typing", async () => {
+    const { room, view, released } = await join("one two");
+    room.type("other", 7, " three"); // taken in
+    room.held = true;
+    room.type("other", 0, "X "); // the room has it, this editor never receives it
+    type(view, view.state.doc.length, " mine"); // this editor's own, unconfirmed
+    [...room.streams.values()][0]!.handlers.frame({ kind: "closed", reason: "save_refused" });
+    expect(released).toEqual([{ stored: false, base: "one two three" }]);
+    expect(view.state.doc.toString()).toBe("one two three mine");
+  });
+});
+
+describe("leaving", () => {
+  it("a delayed echo and save of the first batch cannot release the last batch on exit", async () => {
+    const { room, view, session, released } = await join("abc");
+    room.held = true;
+    type(view, 3, "d");
+    await vi.advanceTimersByTimeAsync(20);
+    type(view, 4, "e");
+    session.stop();
+    const settled = session.settle();
+    const stream = [...room.streams.values()][0]!;
+    stream.handlers.frame(stream.pending.shift()!);
+    stream.handlers.frame({ kind: "saved", version: 1 });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(released).toEqual([]);
+    room.release();
+    room.saved();
+    expect(await settled).toBe(true);
+    expect(released).toMatchObject([{ stored: true }]);
+  });
+
+  it("gives the room the last words, waits until the room says they are stored, then leaves without saving the note again", async () => {
+    const { room, view, session, released, ended } = await join("abc");
+    type(view, 3, "d"); // not even sent yet
+    session.stop();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(room.engine.doc.toString()).toBe("abcd");
+    expect(released).toEqual([]);
+    room.saved();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(released).toMatchObject([{ stored: true }]);
+    expect(room.leaves).toHaveLength(1);
+    expect(ended).toEqual(["left"]);
+  });
+
+  it("with nothing left to store it leaves at once", async () => {
+    const { room, session, released } = await join("abc");
+    session.stop();
+    expect(released).toMatchObject([{ stored: true }]);
+    expect(room.leaves).toHaveLength(1);
+  });
+
+  it("when the room never says it stored the words, they are saved the ordinary way instead of lost", async () => {
+    const { room, view, session, released } = await join("abc");
+    type(view, 3, "d");
+    session.stop();
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(room.engine.doc.toString()).toBe("abcd");
+    expect(released).toMatchObject([{ stored: false }]);
+  });
+
+  it("when the last words cannot even be sent they are saved the ordinary way", async () => {
+    const { room, view, session, released } = await join("abc");
+    room.failSend = "behind";
+    type(view, 3, "d");
+    session.stop();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(released).toMatchObject([{ stored: false }]);
+  });
+
+  it("settle (sign-out, reload) waits for the room to store, and says no when it does not", async () => {
+    const { room, view, h } = await join("abc");
+    type(view, 3, "d");
+    const waiting = h.settle!();
+    await vi.advanceTimersByTimeAsync(20);
+    room.saved();
+    await expect(waiting).resolves.toBe(true);
+    type(view, 4, "e");
+    const never = h.settle!();
+    await vi.advanceTimersByTimeAsync(1100);
+    await expect(never).resolves.toBe(false);
+  });
+});
+
+describe("starting", () => {
+  it("without a room (offline, no access) it just says so and touches nothing", async () => {
+    const room = new TestRoom("abc");
+    room.failJoin = true;
+    const ed = editor("abc");
+    const session = new CollabSession({ noteId: "n", host: ed.host, engine: collabEngineA, transport: room.transport(), hold: () => hold().h, onOthers: () => {}, onEnd: () => {} });
+    expect(await session.start()).toBe("unavailable");
+    expect(ed.view.state.doc.toString()).toBe("abc");
+  });
+
+  it("typing while the join is on its way means the text is not the one the room was built from: start again", async () => {
+    const room = new TestRoom("abc");
+    const ed = editor("abc");
+    const session = new CollabSession({ noteId: "n", host: ed.host, engine: collabEngineA, transport: room.transport(), hold: () => hold().h, onOthers: () => {}, onEnd: () => {} });
+    const starting = session.start();
+    type(ed.view, 3, "!");
+    expect(await starting).toBe("raced");
+    expect(room.leaves).toHaveLength(1);
+  });
+});

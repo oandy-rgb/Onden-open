@@ -1,0 +1,527 @@
+// The live-editing rooms of this server: who may join which note, which room a note has, and how a room stores its text.
+// A room is in memory only. It is made when the first person joins a note and closed a little after the last one leaves;
+// nothing here is a second copy of a note that the note does not also have.
+//
+// Permissions are read again when a person joins and on every batch of typing (the right to edit, from the current policy);
+// a caret only has to come from the editor the client id was issued to. Besides that the room re-checks everyone it holds every
+// few seconds, and before it pushes text whenever the workspace's membership epoch moved since it last did (`recheckMembers`): the epoch
+// moves in the transaction of every write that changes who can read or edit what, so text typed after such a write commits is not
+// pushed to a person it took off the note.
+
+import { ChangeSet } from "@codemirror/state";
+import type { CollabFrame, CollabJoin } from "@onden/contract";
+import { log } from "../../logger.js";
+import { StatusError } from "../../statusError.js";
+import { NODE_MARKDOWN_MAX } from "../../utils.js";
+import { assertAuthority, AuthorityError, isPerson } from "../../spine/authority.js";
+import { resolveCurrentActor } from "../../spine/currentActor.js";
+import { canReadNode } from "../../services/readPolicy.js";
+import { updateNode } from "../../services/nodeUpdate.js";
+import { workspaceHead } from "../../services/sync/index.js";
+import { getLiveNodeRow } from "../../services/nodeReads.js";
+import { isTag } from "@onden/markdown/contract";
+import { onBodyCommitted, type BodyCommit } from "../../services/bodyCommitted.js";
+import { subscribeRealtime } from "../../services/realtime.js";
+import type { ActorCtx } from "../../types.js";
+import { ROOM_LIMITS } from "./limits.js";
+import { onBeforePoolEnd } from "../../dbClose.js";
+import { afterCommit } from "../../spine/txHooks.js";
+import { membershipEpochOf } from "../../db.js";
+import { collabWork, Room, RoomClosedError, ROOM_TIMING, type CloseReason, type RoomStore, type RoomTiming } from "./room.js";
+
+
+
+/** Timings of the registry; tests shorten them. */
+const collabTiming = {
+  /** A room with nobody in it closes after this. A reload (leave, then join) finds the room still there. */
+  closeGraceMs: 15_000,
+  /** A stream that dropped keeps its place this long; a reconnect inside it carries on, after it the editor is out. */
+  reconnectGraceMs: 20_000,
+  /** Members are checked against the note's permissions at most this often when text is pushed. */
+  recheckMs: 2_000,
+  flush: ROOM_TIMING as RoomTiming,
+};
+
+type Entry = { room: Room; workspaceId: string; recheckedAt: number; /** the membership epoch the members were last checked under */ checkedEpoch: string | null; /** the check of the members that is running, if one is */ checking: Promise<void> | null; emptyTimer: ReturnType<typeof setTimeout> | null; detach: Map<string, ReturnType<typeof setTimeout>> };
+const entries = new Map<string, Entry>();
+const opening = new Map<string, Promise<Entry>>();
+const keyOf = (workspaceId: string, noteId: string) => `${workspaceId}:${noteId}`;
+
+// ── permissions ────────────────────────────────────────────────────────────
+
+/** What this person may do in the note right now: edit it, only read it, or nothing (the note may not even exist for them).
+ *  Reads the current policy; an ActorCtx held from before is not used as a grant. */
+async function accessTo(identity: { id: string; tokenScope?: { tokenId: string } }, workspaceId: string, noteId: string): Promise<"edit" | "view" | null> {
+  const current = await resolveCurrentActor({ id: identity.id, ...(identity.tokenScope ? { tokenScope: { tokenId: identity.tokenScope.tokenId } } : {}) }, workspaceId);
+  if (!(await canReadNode(current, noteId))) return null;
+  // An agent works through suggestions, which a person decides on: in a room it only watches.
+  if (!isPerson(current)) return "view";
+  try {
+    await assertAuthority(current, { kind: "node", nodeId: noteId, op: "write_node" });
+    return "edit";
+  } catch (error) {
+    if (error instanceof AuthorityError) return "view";
+    throw error;
+  }
+}
+
+/** accessTo for a member the room holds: a person who is gone, or cannot be found, has no access (null); any other failure (the database) is thrown,
+ *  so a fault is never read as "this person lost the note" and nobody is put out of a room by it. */
+async function accessOfMember(person: { actorId: string; tokenId?: string }, workspaceId: string, noteId: string): Promise<"edit" | "view" | null> {
+  try {
+    return await accessTo({ id: person.actorId, ...(person.tokenId ? { tokenScope: { tokenId: person.tokenId } } : {}) }, workspaceId, noteId);
+  } catch (error) {
+    if (error instanceof StatusError || (error as { name?: string }).name === "UnauthorizedError") return null;
+    throw error;
+  }
+}
+
+// ── storing ────────────────────────────────────────────────────────────────
+
+function storeFor(workspaceId: string, noteId: string): RoomStore {
+  return {
+    async write({ author, base, text, changes }) {
+      // The author may have lost the note since they typed: then this throws and the room ends (their editor keeps the text).
+      const actor = await resolveCurrentActor({ id: author.actorId }, workspaceId);
+      const saved = await updateNode(workspaceId, noteId, { markdown: text }, {
+        actor, baseMarkdown: base, bodyChange: { changes: changes.toJSON(), device: "collab-room" },
+      });
+      return { markdown: String(saved.node.markdown ?? text), eventId: saved.eventId };
+    },
+  };
+}
+
+/** The text the note shows (services/nodeReads getLiveNodeRow: read as this person, live notes only) and the newest domain event it
+ *  already includes. The event head is read BEFORE the row (services/sync workspaceHead), so the row holds at least every write up to
+ *  it: a write after the head that the row already shows also reaches the room as a notice, and the room finds it has that text.
+ *  A tag's description is not edited here. */
+async function loadSource(actor: ActorCtx, workspaceId: string, noteId: string): Promise<{ markdown: string; latestEventId: string } | null> {
+  const latestEventId = await workspaceHead(workspaceId);
+  const row = await getLiveNodeRow(actor, workspaceId, noteId);
+  if (!row || isTag(row)) return null;
+  return { markdown: row.markdown ?? "", latestEventId };
+}
+
+// ── the registry ───────────────────────────────────────────────────────────
+
+async function entryFor(actor: ActorCtx, workspaceId: string, noteId: string): Promise<Entry> {
+  const key = keyOf(workspaceId, noteId);
+  const existing = entries.get(key);
+  if (existing && !existing.room.isClosed) {
+    // A room nobody is in may have been left behind by a save that did not announce itself: start again from the note.
+    if (existing.room.size > 0 || existing.room.hasPendingEdits()) return existing;
+    const source = await loadSource(actor, workspaceId, noteId);
+    if (!source) throw new StatusError(404, "note not found");
+    if (existing.room.stored === source.markdown && !existing.room.isClosed) return existing;
+    existing.room.close("replaced");
+  }
+  const pending = opening.get(key);
+  if (pending) return pending;
+  if (entries.size + opening.size >= ROOM_LIMITS.rooms) throw new StatusError(409, "room_full");
+  const made = (async () => {
+    const source = await loadSource(actor, workspaceId, noteId);
+    if (!source) throw new StatusError(404, "note not found");
+    const room = new Room(noteId, source.markdown, source.latestEventId, storeFor(workspaceId, noteId), collabTiming.flush, NODE_MARKDOWN_MAX);
+    const entry: Entry = { room, workspaceId, recheckedAt: 0, checkedEpoch: null, checking: null, emptyTimer: null, detach: new Map() };
+    room.beforeMergedText = async () => {
+      try { await recheckMembers(entry, noteId); }
+      catch (error) {
+        log.error("collab", "members could not be checked after a merged save", { noteId, err: error });
+        throw error;
+      }
+    };
+    room.onEmpty = () => {
+      if (entry.emptyTimer) clearTimeout(entry.emptyTimer);
+      entry.emptyTimer = setTimeout(() => { if (room.size === 0 && !room.hasPendingEdits()) room.close("idle"); }, collabTiming.closeGraceMs);
+      entry.emptyTimer.unref?.();
+    };
+    room.onClosed = () => {
+      if (entry.emptyTimer) clearTimeout(entry.emptyTimer);
+      for (const t of entry.detach.values()) clearTimeout(t);
+      if (entries.get(key) === entry) entries.delete(key);
+    };
+    room.onStoreFailed = (error) => {
+      // a person who lost the note is an ordinary end of a room; anything else (the database, a constraint) is a fault
+      if (error instanceof AuthorityError || error instanceof StatusError) log.warn("collab", "a room's text was refused by the save and the room ended", { noteId, err: error });
+      else log.error("collab", "a room could not store its text and ended", { noteId, err: error });
+    };
+    entries.set(key, entry);
+    return entry;
+  })().finally(() => { opening.delete(key); });
+  opening.set(key, made);
+  return made;
+}
+
+/** Puts `actor` in the note's room (making it if they are first). Throws 404 for a note they cannot read. */
+async function joinRoom(
+  actor: ActorCtx, workspaceId: string, noteId: string, push: (frame: CollabFrame) => void,
+): Promise<CollabJoin> {
+  // Joining hands over the whole text: a person may do it so many times in ten seconds, and not while their typing has used their share of the
+  // server's time (both refused before anything is read for them; the editor goes on with ordinary saving).
+  if (!openingAllowed(actor.id, "joins")) throw new StatusError(409, "room_full");
+  const access = await accessTo(actor, workspaceId, noteId);
+  if (!access) throw new StatusError(404, "note not found");
+  const open = [...entries.values()].reduce((n, e) => n + (e.room.isClosed ? 0 : e.room.editorsOf(actor.id)), 0);
+  if (open >= ROOM_LIMITS.editorsPerPerson) throw new StatusError(409, "room_full");
+  const entry = await entryFor(actor, workspaceId, noteId);
+  if (entry.emptyTimer) { clearTimeout(entry.emptyTimer); entry.emptyTimer = null; }
+  let joined;
+  // (asked again: joins that arrived together all passed the check above before any was counted)
+  if (collabWork.spentBy(actor.id) >= ROOM_LIMITS.workMsPerSecond) throw new StatusError(409, "room_full");
+  const started = performance.now();
+  try {
+    joined = entry.room.join({ actorId: actor.id, name: actor.name, ...(actor.tokenScope ? { tokenId: actor.tokenScope.tokenId } : {}) }, access === "edit", push);
+  } catch (error) {
+    if (error instanceof RoomClosedError) throw new StatusError(409, "room_closed");
+    throw error;
+  } finally {
+    collabWork.charge(actor.id, performance.now() - started);
+  }
+  // A person who joins and never opens the stream (the tab closed, the network went) is out after the grace period, like one whose stream dropped.
+  scheduleLeave(entry, joined.member.client_id);
+  return { client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: access === "edit", participants: joined.participants };
+}
+
+/** An editor normally joins once, then opens a stream. Reconnects do not consume new joins. */
+const openings = new Map<string, { startedAt: number; joins: number; streams: number }>();
+function openingAllowed(actorId: string, kind: "joins" | "streams", now = Date.now()): boolean {
+  if (collabWork.spentBy(actorId, now) >= ROOM_LIMITS.workMsPerSecond) return false;
+  let w = openings.get(actorId);
+  if (!w || now - w.startedAt >= 10_000) {
+    if (openings.size > 5_000) for (const [id, other] of openings) if (now - other.startedAt >= 10_000) openings.delete(id);
+    w = { startedAt: now, joins: 0, streams: 0 };
+    openings.set(actorId, w);
+  }
+  return ++w[kind] <= (kind === "joins" ? ROOM_LIMITS.joinsPerTenSeconds : ROOM_LIMITS.streamsPerTenSeconds);
+}
+
+function scheduleLeave(entry: Entry, clientId: string): void {
+  const old = entry.detach.get(clientId);
+  if (old) clearTimeout(old);
+  const timer = setTimeout(() => { entry.detach.delete(clientId); entry.room.leave(clientId); }, collabTiming.reconnectGraceMs);
+  timer.unref?.();
+  entry.detach.set(clientId, timer);
+}
+
+export type MemberInRoom = { entry: Entry; room: Room; person: { actorId: string; name: string }; canEdit: boolean };
+
+/** The room and member a request is about, or a refusal. The person must be the one the client id was issued to. */
+function memberRoom(actor: ActorCtx, workspaceId: string, noteId: string, clientId: string): MemberInRoom {
+  const entry = entries.get(keyOf(workspaceId, noteId));
+  if (!entry || entry.room.isClosed) throw new StatusError(409, "room_closed");
+  const member = entry.room.memberOf(clientId);
+  if (!member) throw new StatusError(409, "room_closed");
+  if (member.person.actorId !== actor.id) throw new StatusError(403, "forbidden");
+  return { entry, room: entry.room, person: member.person, canEdit: member.canEdit };
+}
+
+/** memberRoom for a request that may come from anyone: someone who cannot read the note is told so (404) before they learn whether
+ *  it has a room or whose a client id is. Only the refusal pays for the permission check; a member's request stays cheap (members
+ *  are checked again every few seconds, recheckMembers). */
+async function memberRoomOrRefuse(actor: ActorCtx, workspaceId: string, noteId: string, clientId: string): Promise<MemberInRoom> {
+  try {
+    return memberRoom(actor, workspaceId, noteId, clientId);
+  } catch (error) {
+    if (!(await accessTo(actor, workspaceId, noteId).catch(() => null))) throw new StatusError(404, "note not found");
+    throw error;
+  }
+}
+
+/** memberRoomOrRefuse for opening (or reopening) a stream: the stream replays what was typed since `since` the moment it opens, so the
+ *  person's access is read first, not left to the next periodic check. One who lost the note is out of the room before anything is
+ *  sent; one who joined to edit and may now only read is out too (as recheckMembers does), and rejoins to watch. */
+async function admitStreamOrRefuse(actor: ActorCtx, workspaceId: string, noteId: string, clientId: string): Promise<MemberInRoom> {
+  if (!openingAllowed(actor.id, "streams")) throw new StatusError(409, "collab_behind");
+  const held = await memberRoomOrRefuse(actor, workspaceId, noteId, clientId);
+  const access = await accessTo(actor, workspaceId, noteId).catch(() => null);
+  if (access && !(held.canEdit && access !== "edit")) return held;
+  held.room.remove(clientId, "removed");
+  if (!access) throw new StatusError(404, "note not found");
+  throw new StatusError(403, "read_only");
+}
+
+/** A batch of typing from `clientId`. The permission to edit is read again here: a person taken off the note, or
+ *  lowered to reading, is refused and leaves the room. */
+async function submitTyping(
+  actor: ActorCtx, workspaceId: string, noteId: string, clientId: string,
+  version: number, updates: { changes: unknown }[], key: string | undefined,
+): Promise<{ version: number }> {
+  // A member sending more than a member may is refused before anything is read for them (the answer tells a member nothing new).
+  const known = entries.get(keyOf(workspaceId, noteId))?.room;
+  if (known && !known.isClosed && known.memberOf(clientId)?.person.actorId === actor.id && !known.allow(clientId, "updates")) throw new StatusError(409, "collab_behind");
+  // The permission comes first, before the room is looked at: a person who cannot read the note learns nothing about its room.
+  const access = await accessTo(actor, workspaceId, noteId).catch((error) => {
+    if (error instanceof StatusError) return null;
+    // A person who no longer exists has no authority: the same as no access.
+    if ((error as { name?: string }).name === "UnauthorizedError") return null;
+    throw error;
+  });
+  if (access !== "edit") {
+    // Joined to edit, no longer allowed: out of the room. Joined to watch: only this request is refused.
+    const member = entries.get(keyOf(workspaceId, noteId))?.room.memberOf(clientId);
+    if (member?.canEdit && member.person.actorId === actor.id) entries.get(keyOf(workspaceId, noteId))!.room.remove(clientId, "removed");
+    if (!access) throw new StatusError(404, "note not found");
+    throw new StatusError(403, "read_only");
+  }
+  const held = memberRoom(actor, workspaceId, noteId, clientId);
+  await recheckMembers(held.entry, noteId);
+  // the checks above waited: the room may have closed, or this member left it, meanwhile
+  if (held.room.isClosed || !held.room.memberOf(clientId)) throw new StatusError(409, "room_closed");
+  // From here to the answer nothing waits: the person's share of the server's time is asked for, and what reading the changes takes is counted in it.
+  if (collabWork.spentBy(actor.id) >= ROOM_LIMITS.workMsPerSecond) throw new StatusError(409, "collab_behind");
+  let changes: ChangeSet[];
+  const started = performance.now();
+  try {
+    changes = updates.map((u) => ChangeSet.fromJSON(u.changes));
+  } catch {
+    throw new StatusError(422, "collab_bad_changes");
+  } finally {
+    collabWork.charge(actor.id, performance.now() - started);
+  }
+  let result;
+  try {
+    result = held.room.submit(clientId, version, changes, key);
+  } catch (error) {
+    if (error instanceof RoomClosedError) throw new StatusError(409, "room_closed");
+    throw error;
+  }
+  if (result.ok) return { version: result.version };
+  switch (result.reason) {
+    case "too_old": case "ahead": case "not_a_member": throw new StatusError(409, "collab_behind");
+    case "read_only": throw new StatusError(403, "read_only");
+    case "too_large": throw new StatusError(422, "collab_too_large");
+    default: throw new StatusError(422, "collab_bad_changes");
+  }
+}
+
+/** Members are checked against the note before text is pushed to them; one who lost the note is cut off. */
+async function recheckMembers(entry: Entry, noteId: string): Promise<void> {
+  for (;;) {
+    // One check at a time, and everyone who is about to push waits for it: the members are "checked" only once it is over (a request that came while
+    // it ran would otherwise push to a person the check was about to remove).
+    if (entry.checking) { await entry.checking.catch(() => {}); continue; }
+    const now = Date.now();
+    // Read before the members are: a permission change that commits while they are being checked leaves the epoch ahead of this one, and the next push checks again.
+    const epoch = await membershipEpochOf(entry.workspaceId);
+    if (entry.checking) continue; // another request started the check while the epoch was read
+    if (epoch === entry.checkedEpoch && now - entry.recheckedAt < collabTiming.recheckMs) return;
+    const run = checkMembers(entry, noteId).then(() => { entry.recheckedAt = now; entry.checkedEpoch = epoch; }).finally(() => { if (entry.checking === run) entry.checking = null; });
+    entry.checking = run;
+    await run;
+    return;
+  }
+}
+
+async function checkMembers(entry: Entry, noteId: string): Promise<void> {
+  const seen = new Map<string, "edit" | "view" | null>();
+  for (const clientId of entry.room.memberIds()) {
+    const who = entry.room.memberOf(clientId);
+    if (!who) continue;
+    if (!seen.has(who.person.actorId)) {
+      seen.set(who.person.actorId, await accessOfMember(who.person, entry.workspaceId, noteId));
+    }
+    const access = seen.get(who.person.actorId);
+    if (!access || (who.canEdit && access !== "edit")) entry.room.remove(clientId, "removed");
+  }
+}
+
+/** A stream of `clientId` ended without a leave: it keeps its place for a short while. */
+function streamDropped(workspaceId: string, noteId: string, clientId: string, push: (frame: CollabFrame) => void): void {
+  const entry = entries.get(keyOf(workspaceId, noteId));
+  if (!entry || entry.room.isClosed || !entry.room.memberOf(clientId)) return;
+  // Only the stream that is still the member's current one lets go: after a reconnect the old connection closes late.
+  if (!entry.room.detach(clientId, push)) return;
+  scheduleLeave(entry, clientId);
+}
+
+/** A stream of `clientId` opened (or came back): frames after `since` are sent first, then the live ones. */
+function attachStream(held: MemberInRoom, clientId: string, since: number | null, push: (frame: CollabFrame) => void, end: (() => void) | null = null): { state: "ok" | "behind"; live: (frame: CollabFrame) => void } {
+  const live = (frame: CollabFrame) => push(frame);
+  const actorId = held.person.actorId;
+  // Permission checks awaited I/O. Check again synchronously before materializing any replay.
+  if (held.room.isClosed || !held.room.memberOf(clientId) || collabWork.spentBy(actorId) >= ROOM_LIMITS.workMsPerSecond) {
+    return { state: "behind", live };
+  }
+  const started = performance.now();
+  try {
+    const missed = since === null ? [] : held.room.engine.since(since);
+    if (!missed || !held.room.attach(clientId, live, end)) return { state: "behind", live };
+    const timer = held.entry.detach.get(clientId);
+    if (timer) { clearTimeout(timer); held.entry.detach.delete(clientId); }
+    if (missed.length) push({ kind: "updates", from: since!, updates: missed.map(u => ({ client_id: u.clientID, changes: u.changes.toJSON() })) });
+    // Last-Event-ID covers edits only. A save may have completed while this stream was down.
+    if (held.room.storedVersion > 0) push({ kind: "saved", version: held.room.storedVersion });
+    push({ kind: "participants", participants: held.room.participants() });
+    const cursors = held.room.cursors();
+    if (cursors.length > 0) push({ kind: "cursors", cursors });
+    return { state: "ok", live };
+  } finally {
+    collabWork.charge(actorId, performance.now() - started);
+  }
+}
+
+function leaveRoom(workspaceId: string, noteId: string, clientId: string): void {
+  const entry = entries.get(keyOf(workspaceId, noteId));
+  if (!entry) return;
+  const timer = entry.detach.get(clientId);
+  if (timer) { clearTimeout(timer); entry.detach.delete(clientId); }
+  entry.room.leave(clientId);
+}
+
+// ── a save made somewhere else ─────────────────────────────────────────────
+
+let stopListening: (() => void) | null = null;
+
+/** What the rooms started on an event and nobody waits for (taking in a save made outside a room, checking members after a permission change): each
+ *  reads the database, so closing it (and a test that moves the process to another database) waits for them first. */
+const reactions = new Set<Promise<unknown>>();
+function reacting(work: Promise<unknown>): void {
+  reactions.add(work);
+  void work.finally(() => reactions.delete(work));
+}
+/** Every reaction the rooms started is over (those started meanwhile too). */
+async function reactionsSettled(): Promise<void> {
+  while (reactions.size > 0) await Promise.allSettled([...reactions]);
+}
+
+/** Started once when the routes are mounted (only with the experiment on). */
+function listenForBodyCommits(): void {
+  listenForMembershipChanges();
+  if (stopListening) return;
+  stopListening = onBodyCommitted((commit: BodyCommit) => {
+    const entry = entries.get(keyOf(commit.workspaceId, commit.nodeId));
+    if (!entry || entry.room.isClosed) return;
+    const hint = commit.bodyChange && commit.previousMarkdown !== null ? { json: commit.bodyChange.changes, before: commit.previousMarkdown } : undefined;
+    // the members are checked before the text is pushed to them, as before typing is: the save may follow a permission change by no time at all
+    reacting(recheckMembers(entry, commit.nodeId).then(() => entry.room.external(commit.markdown, commit.eventId, hint)).catch((error) => {
+      log.error("collab", "a save made outside the room could not be taken into it", { err: error });
+      entry.room.close("replaced");
+    }));
+  });
+}
+
+function stopListeningForBodyCommits(): void { stopListening?.(); stopListening = null; stopMembership?.(); stopMembership = null; }
+
+let stopMembership: (() => void) | null = null;
+
+/** A permission change committed (the membership epoch moved, services/realtime.ts): every room checks its members now, so a person
+ *  taken off a note stops receiving its text within the tick's coalescing window instead of at the next periodic check. */
+function listenForMembershipChanges(): void {
+  if (stopMembership) return;
+  stopMembership = subscribeRealtime((tick) => {
+    if (tick.kind !== "membership_changed") return;
+    for (const entry of [...entries.values()]) {
+      if (entry.room.isClosed) continue;
+      entry.recheckedAt = 0;
+      reacting(recheckMembers(entry, entry.room.noteId).catch((error) => log.error("collab", "members could not be checked after a permission change", { err: error })));
+    }
+  });
+}
+
+/** A note's text was changed by a change taken from another node (a change bundle; modules/collab/index.ts): no save of this server announced
+ *  it, so its room reads the note again once that commits and takes the text as a save made outside it. Called inside the receiving transaction.
+ *  The note is read as a person in the room who can read it now (the one who took the bundle, the workspace's owner, may not be in the note's
+ *  space). When nobody in the room can, nothing is read: the members are checked (those who lost the note leave), and what the room still has to
+ *  store meets the note's text in the ordinary save's merge. */
+function rereadRoomOfNote(workspaceId: string, noteId: string): void {
+  if (!entries.has(keyOf(workspaceId, noteId))) return;
+  afterCommit(() => {
+    const entry = entries.get(keyOf(workspaceId, noteId));
+    if (!entry || entry.room.isClosed) return;
+    reacting((async () => {
+      await recheckMembers(entry, noteId);
+      const tried = new Set<string>();
+      for (const clientId of entry.room.memberIds()) {
+        const who = entry.room.memberOf(clientId)?.person;
+        if (!who || tried.has(who.actorId)) continue;
+        tried.add(who.actorId);
+        const reader = await resolveCurrentActor({ id: who.actorId, ...(who.tokenId ? { tokenScope: { tokenId: who.tokenId } } : {}) }, workspaceId).catch(() => null);
+        const source = reader ? await loadSource(reader, workspaceId, noteId) : null;
+        if (source) { await entry.room.reread(source.markdown, source.latestEventId); return; }
+        // (the members were checked above, before anything is read for them: the bundle may have taken the note from some of them)
+      }
+      entry.recheckedAt = 0;
+      await recheckMembers(entry, noteId);
+    })().catch((error) => {
+      log.error("collab", "a text taken from another node could not be taken into the note's room", { err: error });
+      entry.room.close("replaced");
+    }));
+  });
+}
+
+/** The notes left the live set (trashed here or by a change bundle): their rooms end once the trash commits, saying why. Called
+ *  inside the trash's transaction. What a room had not stored yet is not written: the note is in the trash, and the editors keep the text. */
+function closeRoomsOfNotes(workspaceId: string, noteIds: readonly string[]): void {
+  if (entries.size === 0) return;
+  afterCommit(() => { for (const noteId of noteIds) entries.get(keyOf(workspaceId, noteId))?.room.close("gone"); });
+}
+
+/** For tests and shutdown: closes every room (unstored typing stays in the editors). */
+function closeAllRooms(reason: CloseReason = "idle"): void {
+  for (const entry of [...entries.values()]) entry.room.close(reason);
+  entries.clear();
+  openings.clear();
+  collabWork.clear();
+}
+
+function entryOf(workspaceId: string, noteId: string): Entry | null {
+  return entries.get(keyOf(workspaceId, noteId)) ?? null;
+}
+
+/** Server shutdown: store what each room holds (people's editors keep their text either way). */
+async function flushAllRooms(): Promise<void> {
+  await Promise.all([...entries.values()].map((e) => e.room.flush().catch((error) => { log.error("collab", "a room could not store its text at shutdown", { err: error }); })));
+}
+
+function roomOf(workspaceId: string, noteId: string): Room | null {
+  return entries.get(keyOf(workspaceId, noteId))?.room ?? null;
+}
+
+/** Closing the database (dbClose.ts): nothing hears a save any more, what the rooms hold is stored, then every room closes
+ *  (its editors are told and keep their text). */
+onBeforePoolEnd("collab-rooms", {
+  pending: () => entries.size + reactions.size,
+  drain: async () => { stopListeningForBodyCommits(); await reactionsSettled(); await flushAllRooms(); closeAllRooms(); },
+});
+
+/** How long a stop signal waits for the rooms to store. */
+const STOP_STORE_LIMIT_MS = 5_000;
+let stopSignalHooked = false;
+/** A stop signal stores what the rooms hold first, then ends the process (their editors keep the text either way). The server has no
+ *  shutdown hook of its own, so nothing else ends the pool on this path; hooked once, when the routes are mounted. */
+function storeOnStopSignal(): void {
+  if (stopSignalHooked) return;
+  stopSignalHooked = true;
+  process.once("SIGTERM", () => {
+    // not for ever: a database that does not answer must not keep the process from stopping (the editors keep their text either way)
+    const limit = new Promise<void>((resolve) => { setTimeout(resolve, STOP_STORE_LIMIT_MS).unref?.(); });
+    void Promise.race([flushAllRooms(), limit]).finally(() => { closeAllRooms(); process.exit(0); });
+  });
+}
+
+/** The live-editing rooms of this server: the one face of this file (routes.ts, stream.ts, the module's index and the tests use it). */
+export const collabRooms = {
+  /** Timings; tests shorten them. */
+  timing: collabTiming,
+  accessTo,
+  join: joinRoom,
+  member: memberRoom,
+  memberOrRefuse: memberRoomOrRefuse,
+  admitStream: admitStreamOrRefuse,
+  submit: submitTyping,
+  recheck: recheckMembers,
+  /** Every reaction the rooms started on an event is over: what a caller that is about to close or move the database waits for. */
+  reactionsSettled,
+  attach: attachStream,
+  dropped: streamDropped,
+  leave: leaveRoom,
+  listen: listenForBodyCommits,
+  stopListening: stopListeningForBodyCommits,
+  closeNotes: closeRoomsOfNotes,
+  rereadNote: rereadRoomOfNote,
+  closeAll: closeAllRooms,
+  flushAll: flushAllRooms,
+  storeOnStopSignal,
+  entryOf,
+  roomOf,
+};

@@ -15,6 +15,14 @@ const INVALID = "The request wasn't valid.";
  *  contract as SERVER_ERROR_MESSAGES; test/serverErrors.test.ts checks that every code
  *  the backend sends is in one of the two tables, and in neither twice. */
 const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
+  // Live editing (experiment, modules/collab): the editor branches on these codes and shows its own sentences; if one is ever shown,
+  // it is one of these plain words.
+  room_closed: "It no longer exists, or you can't see it.",
+  collab_behind: "It no longer exists, or you can't see it.",
+  room_full: "It no longer exists, or you can't see it.",
+  collab_bad_changes: "The request wasn't valid.",
+  collab_too_large: "The request wasn't valid.",
+  read_only: "You don't have permission to do that.",
   rescue_not_found: "Those changes are no longer waiting here. They may have been handled on another device.",
   owner_only: "Only the workspace owner can do that.",
   join_incomplete: "The file is cut short, so nothing was kept. Make it again on the other device.",

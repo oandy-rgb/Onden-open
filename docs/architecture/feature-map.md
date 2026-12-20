@@ -49,6 +49,7 @@ flowchart TB
 | 搜尋與查詢 | 搜尋筆記、篩選、查反向連結 | 可讀資料範圍、查詢條件、排序與結果 | 資料核心、搜尋索引、權限 | `hooks/useOverviewSearch.ts`、`lib/data/noteSearch.ts`（`reads.notes.search`）、後端 `routes/query.ts` |
 | 網站 | 編輯版型、選首頁、預覽、發佈 | 網站草稿、設定、發佈前置條件與結果 | 筆記、工作區設定、發佈服務 | `modules/website/WebsiteScreen.tsx`、`modules/website/studio/`、`modules/website/websiteWriter.ts`、`lib/data/workspaceWriter.ts` |
 | AI 與變更審核 | 讓自己的 AI 透過 MCP 操作、審核變更（伺服器只在使用者自己的 API 金鑰下提建議，見 [decisions-ai-collaboration.md](../agents/decisions-ai-collaboration.md)） | 工具授權、技能 prompts、建議與審核流程 | 搜尋、領域操作、權限、事件 | `components/InboxReview.tsx`、後端 `routes/mcpProtocol.ts`、`routes/skills.ts`、`routes/inbox.ts`、`services/agentTools/`、`services/harness/` |
+| 即時共編（實驗，預設關） | 兩個人同時打開同一則筆記，看得到對方的字、游標與名字 | 房間的順序、誰能打字、存檔歸誰、筆記進垃圾桶就結束 | 筆記儲存（`updateNode`）、權限、草稿 | 後端 `modules/collab/`（`rooms.ts`、`room.ts`、`routes.ts`）、前端 `modules/collab/`、契約 `contract/src/collab.ts`；設計 [realtime-collab.md](realtime-collab.md) |
 | 資料移轉與管理 | 匯入、匯出、備份、設定儲存位置 | 格式轉換、來源識別、覆蓋保護、還原與資料完整性 | 資料核心、儲存、工作區權限 | 後端 `modules/importers/routes.ts`、`modules/importers/markdown/note.ts`、`modules/importers/shared/identity.ts`、`routes/export.ts`；前端 `lib/localDbSchema.ts`、`lib/fileSystemStorage.ts` |
 
 表中的一列是一組可理解的責任，未必只對應一個檔案或單一模組。例如集合的 schema

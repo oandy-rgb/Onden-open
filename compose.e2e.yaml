@@ -49,6 +49,9 @@ services:
       # Specs sign up several throwaway users; the deployed default refuses all
       # but the first account.
       ONDEN_SIGNUP: open
+      # Live editing together (experiment, off unless asked for): realtimeCollab.spec.ts and one case of imeEditor.spec.ts need it,
+      # and skip by name without it. Start the stack with ONDEN_REALTIME_COLLAB=1 in the environment to turn it on.
+      ONDEN_REALTIME_COLLAB: ${ONDEN_REALTIME_COLLAB:-}
       # This isolated stack is NOT production (overrides the image's
       # NODE_ENV=production): it runs migrate() on boot (skipped only under
       # NODE_ENV=test) and the background reconciler the RSS specs need, while

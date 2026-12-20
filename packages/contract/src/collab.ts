@@ -1,0 +1,53 @@
+// The live-editing channel (experiment, off by default): what the browser and the server say to each other
+// about one note's room. Pure types, like the rest of this package. docs/architecture/realtime-collab.md.
+//
+// `changes` is a CodeMirror ChangeSet as `toJSON()` gives it; both sides read it back with ChangeSet.fromJSON.
+// The browser takes the room's updates ONE AT A TIME (the room rebases the same way, modules/collab/engine.ts), never a frame
+// folded into one change: that is part of the protocol, not a detail.
+// A `client_id` is issued by the server at join and tells one open editor from another: the server maps it to the
+// signed-in person, so an update can never be written under someone else's name.
+
+/** One update in the room's order, whatever type the side keeps its changes in (a ChangeSet in the editor and the room). `clientID`
+ *  is the editor that made it, or `external` for a save that came from another path. */
+export type RoomUpdate<Changes> = { clientID: string; changes: Changes };
+
+type CollabUpdate = { client_id: string; changes: unknown };
+
+/** The person at the other end, as the others see them: a name and one of a few colour slots (0–5), never an id. */
+export type CollabParticipant = { client_id: string; name: string; slot: number; can_edit: boolean };
+
+/** Where a person's caret and selection are, in the room's text at `version`. */
+export type CollabCursor = { client_id: string; version: number; anchor: number; head: number };
+
+export type CollabJoin = {
+  client_id: string;
+  /** The room's version and its whole text at that version. */
+  version: number;
+  doc: string;
+  /** False for a person who may read but not edit the note: they see everything and send nothing. */
+  can_edit: boolean;
+  participants: CollabParticipant[];
+};
+
+export type CollabSubmit = {
+  client_id: string;
+  /** The room version the updates were made against. */
+  version: number;
+  updates: { changes: unknown }[];
+};
+
+/** `version` is the room's version after the accepted updates. `behind`: the room could not place them (too old, or the
+ *  room is gone); the editor then goes back to ordinary saving and merging. */
+export type CollabSubmitResult = { version: number };
+
+/** What the stream says, one JSON object per frame. */
+export type CollabFrame =
+  | { kind: "updates"; from: number; updates: CollabUpdate[] }
+  | { kind: "cursors"; cursors: CollabCursor[] }
+  | { kind: "participants"; participants: CollabParticipant[] }
+  /** The room's text up to `version` is stored in the note (the editor may say "saved" once its own edits are inside). */
+  | { kind: "saved"; version: number }
+  /** The room is over for this editor: carry on with ordinary saving. `reason` is a code the client words in its own language;
+   *  `gone`: the note was moved to the trash, and whatever was not stored yet stays in the editor. */
+  | { kind: "closed"; reason: "idle" | "removed" | "save_refused" | "replaced" | "gone" }
+  | { kind: "heartbeat" };

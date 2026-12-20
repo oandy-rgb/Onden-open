@@ -16,6 +16,7 @@ import { deriveFromBody } from "./bodyDerivation.js";
 import { enqueueBackup } from "./outbox.js";
 import { queueDispatcher, enqueueCascadeIntent } from "./dispatcherQueue.js";
 import { afterCommit } from "../spine/txHooks.js";
+import { announceBodyCommitted } from "./bodyCommitted.js";
 import { systemJobOf } from "../spine/systemJobs.js";
 import { nodeContentCommitted } from "./nodeCommits.js";
 import { assertNoteSize } from "./noteSize.js";
@@ -118,6 +119,8 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   await refreshTwinPairs(workspaceId);
   await enqueueBackup({ workspaceId, nodeId, markdown: body, message: `${backupPrefix}: ${title}`, triggeredByEventId: eventId });
   await nodeContentCommitted({ workspaceId, nodeId, text: `${title}\n\n${body}`, triggeredByEventId: eventId, actor, markdown: body });
+  // Whoever keeps a live copy of this body (the live-editing room, modules/collab) hears of it once this commits: the body as stored, after the task lines.
+  announceBodyCommitted({ workspaceId, nodeId, previousMarkdown: change.previousMarkdown, markdown: body, eventId, bodyChange: body === markdown ? change.bodyChange : undefined });
   // A system job (spine/systemJobs.ts) holds no authority to write attributes, and what it changes in a body
   // (block markers, services/blockMarkerRepair.ts) is not read by attribute derivation: no cascade for it.
   if (systemJobOf(actor)) return;

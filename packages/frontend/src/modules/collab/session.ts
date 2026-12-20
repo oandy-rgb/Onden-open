@@ -1,0 +1,523 @@
+// One editor's visit to a note's room: join, take the room's text, send what is typed, take what others typed, show their
+// carets, and leave. Framework-free (the React side is CollabBridge.tsx) and fed its transport, so the tests drive it without a
+// server. What it never does: store the note (the room does, as ordinary body saves), say "saved" on its own word (only the
+// room's `saved` frame does), or hold a change back from another person's rebase (the engine moves it).
+//
+// Rules this file keeps (docs/architecture/realtime-collab.md):
+//  - the room's updates are taken one at a time and, while an IME is composing, not at all: they wait, and are taken the moment
+//    the composition ends, so a remote edit never breaks a phrase half-typed;
+//  - the editor never goes on alone after a break it cannot mend: a few seconds without the room, a refusal, a version the room
+//    cannot place, or a closed room ends the session and the text goes back to ordinary saving and merging;
+//  - leaving does not strand typing: what the room has not stored is waited for, and only if that fails is it saved the ordinary way.
+
+import { ChangeSet, type Extension, Text, Transaction } from "@codemirror/state";
+import { changedSpan } from "../../lib/changedSpan";
+import { EditorView, type ViewUpdate } from "@codemirror/view";
+import type { CollabFrame, CollabJoin, CollabParticipant } from "@onden/contract";
+import { composingEnded, composingField, trackComposing } from "../../lib/editorComposing";
+import type { CollabClientEngine } from "./engine";
+import { cursorDecorations, remoteCursors, setRemoteCursors, type RemoteCursor } from "./cursors";
+
+/** What the session asks of the server (lib/data collabChannel; a fake in the tests). */
+export interface CollabTransport {
+  join(noteId: string): Promise<CollabJoin>;
+  send(noteId: string, clientId: string, version: number, changes: unknown[], key: string, init?: { keepalive?: boolean }): Promise<{ version: number }>;
+  cursor(noteId: string, clientId: string, version: number, anchor: number, head: number): Promise<{ placed: boolean }>;
+  leave(noteId: string, clientId: string): void;
+  openStream(noteId: string, clientId: string, since: number, handlers: { frame: (frame: CollabFrame) => void; down: () => void; up: () => void }): () => void;
+  newBatchKey(): string;
+  failure(error: unknown): "behind" | "refused" | "gone" | "offline";
+}
+
+/** What the session asks of the note's draft (holdNoteForRoom, lib/data/draftRoomHold.ts). */
+type CollabHold = import("../../lib/data/draftRoomHold").RoomHold;
+
+/** What the session asks of the editor component. */
+interface CollabHost {
+  view(): EditorView | null;
+  /** Install the extension (or, with null, remove it and the room's text stops being the editor's own). */
+  attach(extension: Extension | null): void;
+}
+
+/** Why a session ended. "left" is the person moving on; the rest are the room's or the connection's doing. */
+export type EndReason = "left" | "connection" | "behind" | "refused" | "removed" | "save_refused" | "gone";
+
+type CollabTiming = {
+  /** Typing is sent this long after the last keystroke. */
+  sendDebounceMs: number;
+  /** A batch the room has not given back is sent again after this long (same key: the room takes it once). */
+  resendMs: number;
+  cursorMs: number;
+  /** No room for this long (stream down, or sends failing) ends the session. */
+  troubleMs: number;
+  /** No frame at all for this long (the room sends a heartbeat every 25 s) means the stream is dead: open it again. */
+  silenceMs: number;
+  /** Leaving, signing out: how long to wait for the room to store this editor's text. */
+  settleMs: number;
+};
+const COLLAB_TIMING: CollabTiming = { sendDebounceMs: 120, resendMs: 3000, cursorMs: 150, troubleMs: 8000, silenceMs: 60_000, settleMs: 8000 };
+
+type CollabOptions = {
+  noteId: string;
+  host: CollabHost;
+  engine: CollabClientEngine;
+  transport: CollabTransport;
+  hold: (noteId: string) => CollabHold | null;
+  /** The people in the room besides this editor: a name and a colour slot each, one entry per person. */
+  onOthers: (others: { name: string; slot: number }[]) => void;
+  onEnd: (reason: EndReason) => void;
+  timing?: Partial<CollabTiming>;
+};
+
+type StartResult = "joined" | "raced" | "unavailable";
+
+const SEND_RETRY_MS = [500, 1000, 2000, 2000];
+
+export class CollabSession {
+  private readonly timing: CollabTiming;
+  private phase: "starting" | "live" | "handoff" | "over" = "starting";
+  private view: EditorView | null = null;
+  private clientId = "";
+  private canEdit = false;
+  private hold: CollabHold | null = null;
+  private participants = new Map<string, CollabParticipant>();
+  private stamps = new Map<string, number>();
+  private queue: CollabFrame[] = [];
+  private closeStream: (() => void) | null = null;
+  /** The newest room version stored in the note, and the version of this editor's own newest update in the room. */
+  private savedVersion = 0;
+  private ownVersion = 0;
+  /** The room's text at the version this editor has taken in, without unconfirmed changes. An echo alone does not mean the note was saved. */
+  private synced: Text = Text.empty;
+  // From the first unpersisted local edit onwards, keep changes, not a copy of the document per keystroke.
+  private recovery: { base: Text; pending: { version: number; changes: ChangeSet; own: boolean }[] } | null = null;
+  /** While an IME composes: how many of this editor's unconfirmed updates were made before it began (those are text; what follows is not yet). */
+  private settledCount: number | null = null;
+  private sending = false;
+  private lastSent: { base: number; count: number; key: string; at: number } | null = null;
+  private lastCursor: { version: number; anchor: number; head: number } | null = null;
+  private cursorWaiting = false;
+  private sendTimer: ReturnType<typeof setTimeout> | null = null;
+  private cursorTimer: ReturnType<typeof setTimeout> | null = null;
+  private troubleTimer: ReturnType<typeof setTimeout> | null = null;
+  private watchdog: ReturnType<typeof setTimeout> | null = null;
+  private streamOk = true;
+  private sendOk = true;
+  private lastFrameAt = 0;
+  private storedWaiters: Array<(stored: boolean) => void> = [];
+  /** Handoff: wakes the wait for the room to store the last words. */
+  private ownThenWait: (() => void) | null = null;
+
+  constructor(private readonly o: CollabOptions) {
+    this.timing = { ...COLLAB_TIMING, ...o.timing };
+  }
+
+  /** Joins the room and takes its text. "raced": the person typed while joining, so the text they have is not the one the
+   *  room was built from: try again. "unavailable": no room (offline, no access, the note is not a note a room can hold). */
+  async start(): Promise<StartResult> {
+    const view = this.o.host.view();
+    if (!view) return "unavailable";
+    const before = view.state.doc.toString();
+    let joined: CollabJoin;
+    try { joined = await this.o.transport.join(this.o.noteId); } catch { return "unavailable"; }
+    if (this.phase !== "starting") { this.o.transport.leave(this.o.noteId, joined.client_id); return "unavailable"; }
+    if (view.state.doc.toString() !== before) { this.o.transport.leave(this.o.noteId, joined.client_id); return "raced"; }
+    const hold = this.o.hold(this.o.noteId);
+    if (!hold) { this.o.transport.leave(this.o.noteId, joined.client_id); return "unavailable"; }
+
+    this.view = view;
+    this.hold = hold;
+    this.clientId = joined.client_id;
+    this.canEdit = joined.can_edit;
+    this.savedVersion = this.ownVersion = joined.version;
+    this.synced = Text.of(joined.doc.split("\n"));
+    for (const p of joined.participants) this.participants.set(p.client_id, p);
+    this.phase = "live";
+    // The room's text becomes the editor's: only the span that differs, so the caret and the scroll stay where they were. It is
+    // not this person typing (remote), and it comes before the engine starts counting what this editor changes.
+    if (joined.doc !== before) replaceDifference(view, before, joined.doc);
+    this.o.host.attach([
+      this.o.engine.extension({ version: joined.version, clientID: joined.client_id }),
+      cursorDecorations,
+      composingField,
+      trackComposing,
+      EditorView.updateListener.of((update) => this.viewUpdated(update)),
+    ]);
+    hold.onEdit(text => {
+      if (!this.canEdit || this.phase !== "live" || this.composing()) return false;
+      view.dispatch({ changes: changedSpan(view.state.doc.toString(), text) });
+      return true;
+    });
+    hold.onSettle(() => this.settle());
+    this.lastFrameAt = Date.now();
+    this.openStream(joined.version);
+    this.watch();
+    this.publishOthers();
+    this.refreshStatus();
+    return "joined";
+  }
+
+  /** The person moves on (another note, the preview, closing the editor). What they typed is still stored: the session
+   *  gives the room its last words and waits for the room to say it has stored them, in the background. */
+  stop(): void {
+    if (this.phase === "starting") { this.phase = "over"; return; }
+    if (this.phase !== "live") return;
+    const view = this.view!;
+    const pending = this.o.engine.unconfirmed(view.state);
+    const base = this.o.engine.confirmedVersion(view.state);
+    this.quiet();
+    this.o.host.attach(null);
+    this.phase = "handoff";
+    this.hold?.handoff();
+    if (!pending && this.queue.length === 0 && this.savedVersion >= this.ownVersion) { this.finishHandoff(true); return; }
+    void this.handoff(pending ? { base, changes: pending.map((c) => c.toJSON()) } : null);
+  }
+
+  /** Send what is typed now, without waiting for the pause (the page is being hidden). Does not leave the room. */
+  flushNow(): void {
+    if (this.phase !== "live") return;
+    void this.transmit(true);
+  }
+
+  /** Until the room has stored this editor's text, or gives up (sign-out, reload). True when it is stored. */
+  settle(): Promise<boolean> {
+    if (this.phase === "handoff") return new Promise(resolve => this.storedWaiters.push(resolve));
+    if (this.phase !== "live") return Promise.resolve(false);
+    return this.untilStored(this.timing.settleMs);
+  }
+
+  // ── the room's frames ────────────────────────────────────────────────────
+
+  private openStream(since: number): void {
+    this.closeStream?.();
+    this.streamOk = true;
+    this.closeStream = this.o.transport.openStream(this.o.noteId, this.clientId, since, {
+      frame: (frame) => this.onFrame(frame),
+      down: () => { this.streamOk = false; this.updateTrouble(); },
+      up: () => { this.streamOk = true; this.updateTrouble(); },
+    });
+  }
+
+  private composing(): boolean {
+    const view = this.view;
+    return !!view && (view.composing || view.state.field(composingField, false) === true);
+  }
+
+  private onFrame(frame: CollabFrame): void {
+    this.lastFrameAt = Date.now();
+    if (this.phase === "handoff") { this.handoffFrame(frame); return; }
+    if (this.phase !== "live") return;
+    if (frame.kind === "heartbeat") return;
+    // An IME is composing: whatever the room says waits, in order, and is taken the moment the composition ends.
+    if (this.composing()) { this.queue.push(frame); return; }
+    this.handle(frame);
+  }
+
+  private drain(): void {
+    while (this.phase === "live" && this.queue.length > 0 && !this.composing()) this.handle(this.queue.shift()!);
+  }
+
+  private handle(frame: CollabFrame): void {
+    const view = this.view!;
+    switch (frame.kind) {
+      case "updates": {
+        const engine = this.o.engine;
+        let confirmed = engine.confirmedVersion(view.state);
+        try {
+          frame.updates.forEach((u, i) => {
+            const version = frame.from + i;
+            if (version < confirmed) return; // seen already: a replay after a break
+            if (version > confirmed) throw new RangeError("a gap in the room's updates");
+            const changes = ChangeSet.fromJSON(u.changes);
+            view.dispatch(engine.receive(view.state, { clientID: u.client_id, changes }));
+            const own = u.client_id === this.clientId;
+            if (own) this.recovery ??= { base: this.synced, pending: [] };
+            this.recovery?.pending.push({ version: version + 1, changes, own });
+            this.synced = changes.apply(this.synced);
+            confirmed++;
+            if (u.client_id === this.clientId) { this.ownVersion = confirmed; if (this.settledCount) this.settledCount--; }
+          });
+        } catch {
+          this.end("behind");
+          return;
+        }
+        this.refreshStatus();
+        if (this.o.engine.unconfirmed(view.state)) this.scheduleSend();
+        if (this.cursorWaiting) this.scheduleCursor();
+        return;
+      }
+      case "cursors": {
+        const confirmed = this.o.engine.confirmedVersion(view.state);
+        const unconfirmed = this.o.engine.unconfirmed(view.state);
+        const mine = unconfirmed ? unconfirmed.reduce((all, c) => all.compose(c)) : null;
+        const list: RemoteCursor[] = [];
+        for (const c of frame.cursors) {
+          const who = this.participants.get(c.client_id);
+          if (!who || c.client_id === this.clientId || c.version !== confirmed) continue;
+          const at = (pos: number) => (mine ? mine.mapPos(pos, -1) : pos);
+          const length = mine ? mine.length : view.state.doc.length;
+          if (c.anchor > length || c.head > length) continue;
+          const stamp = (this.stamps.get(c.client_id) ?? 0) + 1;
+          this.stamps.set(c.client_id, stamp);
+          list.push({ clientId: c.client_id, name: who.name, slot: who.slot, anchor: at(c.anchor), head: at(c.head), stamp });
+        }
+        view.dispatch({ effects: setRemoteCursors.of(list) });
+        return;
+      }
+      case "participants": {
+        this.participants = new Map(frame.participants.map((p) => [p.client_id, p]));
+        const kept = (view.state.field(remoteCursors, false) ?? []).filter((c) => this.participants.has(c.clientId));
+        view.dispatch({ effects: setRemoteCursors.of(kept) });
+        this.publishOthers();
+        return;
+      }
+      case "saved":
+        this.acknowledgeSave(frame.version);
+        this.refreshStatus();
+        return;
+      case "closed":
+        this.end(frame.reason === "removed" || frame.reason === "save_refused" || frame.reason === "gone" ? frame.reason : "behind");
+        return;
+    }
+  }
+
+  private publishOthers(): void {
+    const seen = new Set<string>();
+    const others: { name: string; slot: number }[] = [];
+    for (const p of this.participants.values()) {
+      if (p.client_id === this.clientId || seen.has(p.name)) continue;
+      seen.add(p.name);
+      others.push({ name: p.name, slot: p.slot });
+    }
+    this.o.onOthers(others);
+  }
+
+  // ── what the editor does ─────────────────────────────────────────────────
+
+  private viewUpdated(update: ViewUpdate): void {
+    if (this.phase !== "live") return;
+    if (composingEnded(update)) { this.settledCount = null; queueMicrotask(() => { this.drain(); this.scheduleSend(); }); }
+    else if (this.settledCount === null && update.state.field(composingField, false) === true) {
+      this.settledCount = this.o.engine.unconfirmed(update.startState)?.length ?? 0;
+    }
+    const typed = update.docChanged && !update.transactions.every((tr) => tr.annotation(Transaction.remote));
+    if (typed) {
+      this.refreshStatus();
+      this.scheduleSend();
+    }
+    if (update.selectionSet || typed) this.scheduleCursor();
+  }
+
+  private scheduleSend(delay = this.timing.sendDebounceMs): void {
+    if (this.sendTimer || this.phase !== "live" || !this.canEdit) return;
+    this.sendTimer = setTimeout(() => { this.sendTimer = null; void this.transmit(); }, delay);
+  }
+
+  private async transmit(now = false): Promise<void> {
+    if (this.phase !== "live" || this.sending || !this.canEdit) return;
+    const view = this.view!;
+    let pending = this.o.engine.unconfirmed(view.state);
+    // What an IME is still composing is not text yet (the phrase may change or be thrown away): only what was typed before it began
+    // goes out, and the rest when the composition ends. Leaving (`now`) sends it as it stands.
+    if (pending && !now && this.settledCount !== null) pending = this.settledCount > 0 ? pending.slice(0, this.settledCount) : null;
+    if (!pending) return;
+    const base = this.o.engine.confirmedVersion(view.state);
+    const again = this.lastSent && this.lastSent.base === base && this.lastSent.count === pending.length ? this.lastSent : null;
+    if (again && !now && Date.now() - again.at < this.timing.resendMs) {
+      // Already sent and the room's copy has not come back yet: give it time before sending again.
+      this.scheduleSend(this.timing.resendMs - (Date.now() - again.at));
+      return;
+    }
+    const key = again?.key ?? this.o.transport.newBatchKey();
+    this.sending = true;
+    try {
+      await this.o.transport.send(this.o.noteId, this.clientId, base, pending.map((c) => c.toJSON()), key, now ? { keepalive: true } : undefined);
+      this.lastSent = { base, count: pending.length, key, at: Date.now() };
+      this.sendOk = true;
+      this.updateTrouble();
+    } catch (error) {
+      this.sending = false;
+      const why = this.o.transport.failure(error);
+      if (why === "offline") {
+        this.sendOk = false;
+        this.updateTrouble();
+        this.scheduleSend(1000);
+      } else {
+        // 404: the server no longer shows this person the note (taken off it, or it is in the trash): the same words as a refusal.
+        this.end(why === "refused" || why === "gone" ? "refused" : "behind");
+      }
+      return;
+    }
+    this.sending = false;
+    if (this.phase !== "live") return;
+    // Typed more while it was on its way, or the room's copy of this one is still to come.
+    if (this.o.engine.unconfirmed(view.state)) this.scheduleSend();
+  }
+
+  private scheduleCursor(): void {
+    if (this.cursorTimer || this.phase !== "live") return;
+    this.cursorTimer = setTimeout(() => { this.cursorTimer = null; void this.sendCursor(); }, this.timing.cursorMs);
+  }
+
+  private async sendCursor(): Promise<void> {
+    const view = this.view;
+    if (!view || this.phase !== "live") return;
+    // Positions are told in the text the room has: nothing of this editor's may be waiting, and no composition under way.
+    if (this.o.engine.unconfirmed(view.state) || this.composing()) { this.cursorWaiting = true; return; }
+    this.cursorWaiting = false;
+    const { anchor, head } = view.state.selection.main;
+    const version = this.o.engine.confirmedVersion(view.state);
+    const last = this.lastCursor;
+    if (last && last.version === version && last.anchor === anchor && last.head === head) return;
+    this.lastCursor = { version, anchor, head };
+    try { await this.o.transport.cursor(this.o.noteId, this.clientId, version, anchor, head); } catch { /* a caret is a hint, never an edit */ }
+  }
+
+  // ── saved or not ─────────────────────────────────────────────────────────
+
+  private acknowledgeSave(version: number): void {
+    if (version <= this.savedVersion) return;
+    this.savedVersion = version;
+    const recovery = this.recovery;
+    if (!recovery) return;
+    const first = recovery.pending.findIndex(edit => edit.own && edit.version > version);
+    if (first < 0) { this.recovery = null; return; }
+    for (const edit of recovery.pending.splice(0, first)) recovery.base = edit.changes.apply(recovery.base);
+  }
+
+  private release(stored: boolean): void {
+    this.hold?.release({ stored, base: (this.recovery?.base ?? this.synced).toString() });
+    for (const wake of this.storedWaiters.splice(0)) wake(stored);
+  }
+
+  /** unsaved: something of this editor's is not in the room yet. saving: the room has it, the note does not. saved: the note has it. */
+  private refreshStatus(): void {
+    if (this.phase !== "live") return;
+    const view = this.view;
+    if (!view || !this.hold) return;
+    const status = this.o.engine.unconfirmed(view.state) ? "unsaved" : this.ownVersion > this.savedVersion ? "saving" : "saved";
+    this.hold.status(status);
+    if (status === "saved") for (const wake of this.storedWaiters.splice(0)) wake(true);
+  }
+
+  private untilStored(timeoutMs: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (ok: boolean) => { if (!done) { done = true; clearTimeout(timer); resolve(ok); } };
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      this.storedWaiters.push(finish);
+      void this.transmit(true).then(() => this.refreshStatus());
+    });
+  }
+
+  // ── trouble ──────────────────────────────────────────────────────────────
+
+  /** No room for troubleMs in a row ends the session: the text goes back to ordinary saving, which can queue it offline. */
+  private updateTrouble(): void {
+    if (this.phase !== "live") return;
+    if (this.streamOk && this.sendOk) {
+      if (this.troubleTimer) { clearTimeout(this.troubleTimer); this.troubleTimer = null; }
+    } else if (!this.troubleTimer) {
+      this.troubleTimer = setTimeout(() => this.end("connection"), this.timing.troubleMs);
+    }
+  }
+
+  /** A stream that has said nothing for silenceMs is dead even if the browser does not know: open it again. */
+  private watch(): void {
+    this.watchdog = setTimeout(() => {
+      if (this.phase !== "live") return;
+      if (Date.now() - this.lastFrameAt > this.timing.silenceMs) {
+        this.streamOk = false;
+        this.updateTrouble();
+        this.openStream(this.o.engine.confirmedVersion(this.view!.state));
+        this.lastFrameAt = Date.now();
+      }
+      this.watch();
+    }, Math.min(15_000, this.timing.silenceMs));
+  }
+
+  // ── ending ───────────────────────────────────────────────────────────────
+
+  private quiet(): void {
+    for (const t of [this.sendTimer, this.cursorTimer, this.troubleTimer, this.watchdog]) if (t) clearTimeout(t);
+    this.sendTimer = this.cursorTimer = this.troubleTimer = this.watchdog = null;
+  }
+
+  /** The room cannot go on for this editor. The text stays in the editor and goes back to ordinary saving and merging. */
+  private end(reason: Exclude<EndReason, "left">): void {
+    if (this.phase === "over") return;
+    this.phase = "over";
+    this.quiet();
+    this.closeStream?.();
+    this.closeStream = null;
+    this.o.host.attach(null);
+    this.release(false);
+    this.o.transport.leave(this.o.noteId, this.clientId);
+    this.o.onOthers([]);
+    this.o.onEnd(reason);
+  }
+
+  /** After stop(): give the room what was typed last, wait until it says it stored it, then leave. If it cannot, the text is saved the ordinary way. */
+  private async handoff(last: { base: number; changes: unknown[] } | null): Promise<void> {
+    const t = this.o.transport;
+    // Frames the editor had not taken yet (an IME was composing) may carry its own confirmation.
+    for (const frame of this.queue.splice(0)) this.handoffFrame(frame);
+    if (this.phase !== "handoff") return;
+    if (last) {
+      let reached = false;
+      const key = t.newBatchKey();
+      for (let attempt = 0; attempt <= SEND_RETRY_MS.length && !reached; attempt++) {
+        if (this.phase !== "handoff") return;
+        try {
+          // A delayed echo may cover only an earlier batch. Wait for the version containing the whole final submission.
+          const result = await t.send(this.o.noteId, this.clientId, last.base, last.changes, key, { keepalive: true });
+          this.ownVersion = Math.max(this.ownVersion, result.version);
+          reached = true;
+        }
+        catch (error) {
+          if (t.failure(error) !== "offline" || attempt === SEND_RETRY_MS.length) break;
+          await new Promise((r) => setTimeout(r, SEND_RETRY_MS[attempt]));
+        }
+      }
+      if (!reached) { this.finishHandoff(false); return; }
+      if (this.phase !== "handoff") return;
+    }
+    if (this.handoffStored()) { this.finishHandoff(true); return; }
+    const stored = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => { this.ownThenWait = null; resolve(false); }, this.timing.settleMs);
+      this.ownThenWait = () => { clearTimeout(timer); resolve(true); };
+    });
+    this.finishHandoff(stored);
+  }
+
+  private handoffStored(): boolean { return this.savedVersion >= this.ownVersion; }
+
+  private handoffFrame(frame: CollabFrame): void {
+    if (frame.kind === "saved") {
+      this.acknowledgeSave(frame.version);
+    } else if (frame.kind === "closed") {
+      this.finishHandoff(false);
+      return;
+    }
+    if (this.ownThenWait && this.handoffStored()) { const wake = this.ownThenWait; this.ownThenWait = null; wake(); }
+  }
+
+  private finishHandoff(stored: boolean): void {
+    if (this.phase === "over") return;
+    this.phase = "over";
+    this.closeStream?.();
+    this.closeStream = null;
+    this.o.transport.leave(this.o.noteId, this.clientId);
+    this.release(stored);
+    this.o.onOthers([]);
+    this.o.onEnd("left");
+  }
+}
+
+/** Replace only the span that differs between two texts (the caret and the scroll stay), as a change that is not the person typing. */
+function replaceDifference(view: EditorView, from: string, to: string): void {
+  view.dispatch({
+    changes: changedSpan(from, to),
+    annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
+  });
+}

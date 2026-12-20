@@ -23,6 +23,12 @@ describe("what this environment can do", () => {
     expect([hostCan("accounts"), hostCan("members"), hostCan("membershipCheck"), hostCan("deviceSync"), hostCan("worksOffline")]).toEqual([true, true, true, false, true]);
   });
 
+  // Live editing (modules/collab): only a page with a server can reach a room; a bootstrap that offers it changes nothing elsewhere.
+  it.each([["server", true], ["localTrial", false], ["localNode", false]] as const)("%s page: live editing offered → %s", (kind, on) => {
+    if (kind !== "server") declareHost(kind, kind === "localNode" ? "https://server.example" : null);
+    expect(hostCan("liveEditing")).toBe(on);
+  });
+
   it("the local edition has none of them once its shell declared it", () => {
     declareHost("localTrial");
     expect([hostCan("accounts"), hostCan("members"), hostCan("membershipCheck")]).toEqual([false, false, false]);

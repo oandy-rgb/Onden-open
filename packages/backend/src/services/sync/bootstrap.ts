@@ -33,6 +33,7 @@ import { INK_PAGE_ATTRS } from "@onden/markdown";
 import { PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { liveNodeSql } from "../../spine/nodeSql.js";
 import { serverIdentityField } from "../../spine/stamps.js";
+import { collabEnabled } from "../collabFlag.js";
 import { joinOfferedHere } from "../joinOffers.js";
 
 // Scale plane: the cap conflates two distinct concerns that we now separate.
@@ -311,7 +312,8 @@ async function readBootstrap(actor: ActorCtx, workspaceId: string, slimBodies: b
     // block-node UI without it; current clients ignore it. Remove one
     // release after the flag removal is deployed, once those shells reloaded.
     // paragraph_anchors: always true now (a block's identity is its anchor); kept on the wire for clients that still read it.
-    features: { block_nodes: true, paragraph_anchors: true },
+    // realtime_collab: the live-editing experiment is on (ONDEN_REALTIME_COLLAB=1); absent otherwise, so the app loads none of its code.
+    features: { block_nodes: true, paragraph_anchors: true, ...(collabEnabled() ? { realtime_collab: true } : {}) },
     // The calendar zone of every date rule (localDay.ts), so the client's
     // offline agenda and "today" use it too. Sent when the owner chose one or
     // ONDEN_TIMEZONE is set; otherwise omitted: the server then runs on UTC and

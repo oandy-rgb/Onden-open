@@ -4,6 +4,7 @@ export type * from "./board.js";
 export type * from "./bootstrap.js";
 export type * from "./backup.js";
 export type * from "./blocks.js";
+export type * from "./collab.js";
 export type * from "./history.js";
 export type * from "./importers.js";
 export type * from "./noteConflicts.js";

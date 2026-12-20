@@ -115,6 +115,8 @@ async function fetchBootstrap(path: string, signal?: AbortSignal): Promise<Boots
   const data = decodeBootstrapWire(await api<Bootstrap>(path, { headers: { "X-Onden-Bootstrap": BOOTSTRAP_HEADER_VALUE }, signal }));
   assertBootstrapShape(data); // before anything below touches memory or the local copy
   applyServerFeatures(data.features);
+  // Live editing: the server offers it, and this page can reach a room (not the trial, not a localNode page).
+  setAppState({ liveEditingOffered: data.features?.realtime_collab === true && hostCan("liveEditing") });
   // New notes may have come with it, without their drawings.
   invalidateDrawingCoverage();
   const bootstrap = data.attrs_omitted === true ? withAttrsFromRows(data) : data;

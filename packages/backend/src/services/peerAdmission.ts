@@ -95,13 +95,14 @@ export { peerTransportOn } from "./peerTransportSwitch.js";
  *  the rest), and the first device to join would exchange writes no later batch could take back. Batches 4, 5 and 6 are made at the same time and merge in no fixed order,
  *  so none of them flipped it: once all three were merged, a pull request of that one line did (2026-12-14, owner-approved, after 「放回那天的日記」 #2708,
  *  #2697's tests #2710 and #2633's fix #2712 reached sync/next; the follow-ups the owner accepted as not blocking are listed in §7). True does not switch the
- *  transport on: ONDEN_PEER_TRANSPORT still decides, and production keeps it off (docs/agents/deploy.md). */
+ *  transport on: ONDEN_PEER_TRANSPORT decides (services/peerTransportSwitch.ts: on unless explicitly "0" or "off"; the owner decided on 2026-12-19 that production runs
+ *  with it on, docs/agents/deploy.md). */
 export const PERMANENT_DELETE_BATCHES_1_TO_6_MERGED = true;
 /** The one way to start with the transport on before that mark: the two-process join test (peerJoinTwoProcess.integration.test.ts) sets it on its own throwaway
  *  databases (its device process runs with the desktop app's own production settings, so the variable's exact name and value are the gate). Never set it on a
  *  server or a device (docs/agents/deploy.md). */
 export const UNFINISHED_TRANSPORT_TEST = { name: "ONDEN_PEER_TRANSPORT_UNFINISHED_TEST", value: "two-process-test" } as const;
-/** Why the server must not start: the transport is switched on (ONDEN_PEER_TRANSPORT=1) before batches 1–6 of the permanent-delete redesign are all merged
+/** Why the server must not start: the transport is switched on (ONDEN_PEER_TRANSPORT on, which is the default) before batches 1–6 of the permanent-delete redesign are all merged
  *  (`batchesIn`), outside the two-process test (`testRun`). Null when it may. server.ts stops on it before anything listens or migrates.
  *    transportStartProblem(peerTransportOn())   // null while off; the reason while on */
 export function transportStartProblem(transportOn: boolean, batchesIn: boolean = PERMANENT_DELETE_BATCHES_1_TO_6_MERGED,

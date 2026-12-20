@@ -5,13 +5,15 @@
 //   dup:check  jscpd verbatim clones, only allowed to shrink (scripts/dup-baseline.json)
 //   dup:names  the same exported function/const name defined in two files
 //              (scripts/dup-names-baseline.json), which jscpd cannot see.
+//              One defined in both backend and frontend product code never
+//              goes in that baseline: it moves to a shared package.
 // Lower a baseline after a cleanup: npm run dup:baseline / dup:names:baseline.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { compareNearDuplicates, findNearPairs, functionsInSource, scanNearDuplicates } from "../../../../../scripts/dupNearLib.mjs";
-import { compareDuplicateNames, compareDuplicates, exportedTypeNames, exportedValueNames, scanDuplicateNames, scanDuplicates } from "../../../../../scripts/dupLib.mjs";
+import { compareDuplicateNames, compareDuplicates, exportedTypeNames, exportedValueNames, scanDuplicateNames, scanDuplicates, writeNamesBaseline } from "../../../../../scripts/dupLib.mjs";
 
 const report = (r: { errors: string[] }) => r.errors.join("\n");
 
@@ -58,6 +60,33 @@ describe("no new duplicated code", () => {
     const gone = compareDuplicateNames({ names: {}, types: {}, typesAllowedSeen: [] });
     expect(gone.ok).toBe(false);
     expect(report(gone)).toContain("typesAllow");
+  });
+
+  it("a name the backend and the frontend product code both define cannot be put in the baseline; one inside a package, or in test helpers, still can", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dup-names-sides-"));
+    try {
+      const put = (file: string, text: string) => { mkdirSync(join(dir, file, ".."), { recursive: true }); writeFileSync(join(dir, file), text); };
+      put("packages/backend/src/services/zz.ts", "export const ZZ_BUCKET_CHARS = 2;\nexport const zzLocal = 1;\n");
+      put("packages/frontend/src/lib/zz.ts", "export const ZZ_BUCKET_CHARS = 2;\n");
+      put("packages/backend/src/services/zz2.ts", "export const zzLocal = 1;\n");
+      put("packages/backend/src/test/helpers/zzProps.ts", "export const ZZ_RUNS = 1;\n");
+      put("packages/frontend/src/test/helpers/zzProps.ts", "export const ZZ_RUNS = 1;\n");
+      const found = scanDuplicateNames(dir);
+      expect(Object.keys(found.names).sort()).toEqual(["ZZ_BUCKET_CHARS", "ZZ_RUNS", "zzLocal"]);
+      // Trying to record all three: the cross-side one fails, with the shared home named.
+      const recorded = { names: found.names, types: {}, typesAllow: {} };
+      const result = compareDuplicateNames({ ...found, typesAllowedSeen: [] }, recorded);
+      expect(result.ok).toBe(false);
+      expect(report(result)).toContain("ZZ_BUCKET_CHARS");
+      expect(report(result)).toContain("sharedContract.ts");
+      expect(report(result)).not.toContain("zzLocal");
+      expect(report(result)).not.toContain("ZZ_RUNS");
+      // Without it, the baseline holds the in-package and test-helper duplicates as before.
+      const { ZZ_BUCKET_CHARS: _crossSide, ...rest } = found.names;
+      expect(compareDuplicateNames({ names: rest, types: {}, typesAllowedSeen: [] }, { names: rest, types: {}, typesAllow: {} }).ok).toBe(true);
+      // `npm run dup:names:baseline` refuses to write it.
+      expect(() => writeNamesBaseline(found)).toThrow(/ZZ_BUCKET_CHARS/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
   it("the type scanner sees own type/interface exports only", () => {

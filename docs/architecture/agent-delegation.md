@@ -65,6 +65,9 @@ Onden 的 AI 只有兩條路，共用同一組工具、權限、寫入與紀錄�
 - 圖片經 MCP 回 `image` 內容區塊（加一段文字說明），REST 回 `data_base64`；非圖片只回中繼資料。超過 5 MB 的圖片縮到長邊 1600px 的 WebP，仍過大或無法解碼回 `error: "too_large"`。
 - 不增加 token 在 `/api/mcp/*` 以外的權限；呼叫與其他工具一樣寫入 `AGENT_TOOL_CALLED`／`AGENT_TOOL_FAILED`。
 
+每個工具的結果在回給 MCP、API 跑法或 `/api/mcp` 之前，都經 `services/harness/aiWithheld.ts` 的 `withoutAiWithheld`
+拿掉預設不給 AI 的屬性（目前只有筆記的地點 `_place`）；規則只在那一處，工具不各寫一份（[harness.md](harness.md)）。
+
 每個工具呼叫的稽核紀錄（`AGENT_TOOL_CALLED`／`AGENT_TOOL_FAILED`，含被拒的嘗試）由 `services/agentTools/registry.ts` 經
 `spine/currentActor.ts` 的 `appendEventAsCurrentActor` 寫入：先取事件鎖，再重讀代理與 token，再寫。請求通過驗證之後代理被移除、
 或 token 被撤，這次呼叫回 401（和從沒發出過的 token 相同），不留稽核紀錄（資料庫不收指向不存在的操作者的事件），

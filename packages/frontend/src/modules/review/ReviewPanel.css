@@ -14,7 +14,7 @@
 @media (max-width: 900px) {
   .review-panel {
     height: auto;
-    min-height: calc(100dvh - 48px - 56px - env(safe-area-inset-bottom));
+    min-height: calc(100dvh - var(--ac-topbar-height) - var(--ac-mobile-dock-base));
   }
 }
 /* The title row lines up with what is under it: the scope bar, the budget line and the card all keep a 16px gutter,

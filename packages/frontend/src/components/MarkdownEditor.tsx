@@ -3,33 +3,25 @@ import { SESSION_KEYS, readSession, removeSession, writeSession } from "../lib/s
 import { addToast } from "../lib/appStore";
 import { useAutoReset } from "../hooks/useTransientFlag";
 import { EditorView, keymap, type ViewUpdate } from "@codemirror/view";
-import { EditorState, Annotation, Compartment, Transaction, Prec } from "@codemirror/state";
+import { EditorState, Annotation, Compartment, Transaction } from "@codemirror/state";
 
 // Marks a dispatch as a programmatic value-prop sync (not a user edit), so the
 // updateListener can skip onChange for it. Without this, pushing a new `value`
 // in (node switch, version restore) echoes back as a fake user edit → the
 // autosave marks the doc dirty and writes a redundant, identical version.
 const ExternalSync = Annotation.define<boolean>();
-import { clusterKeymap } from "../lib/editorCharKeys";
-import { swallowDuplicateListMarker } from "../lib/editorListInput";
-import { history, defaultKeymap, insertNewlineAndIndent } from "@codemirror/commands";
-import { syntaxHighlighting } from "@codemirror/language";
 import { CheckSquare, Square, Plus, ChevronDown } from "lucide-react";
 import type { ContentNode, NodeAttribute, SchemaField, Tag } from "../lib/api";
-import { editorLinks } from "../lib/editorLinks";
 import { publishCaret, registerEditorControls } from "../lib/editorCaretStore";
-import { composingEnded, composingField, imeEnterGuard } from "../lib/editorComposing";
-import { blockTaskWords, editorBlocks, endsWithTaskTag, taskNotice } from "../lib/editorBlocks";
+import { composingEnded, composingField } from "../lib/editorComposing";
+import { taskNotice } from "../lib/editorBlocks";
 import { hasUntickedBoxOnLine, lineTasks } from "../lib/editorCheckboxes";
 import { lineTasksOf } from "../lib/taskLineBoxes";
 import { carriedInUpdate, editorAnchors, setEditorAnchors } from "../lib/editorAnchors";
 import { anchorSpansOf, anchorsVersion, watchAnchors } from "../lib/blockAnchorStore";
-import { editorCitations, editorLinkedParagraphs, pasteBlockLink, setCitations } from "../lib/blockSafety";
-import { editorMarkdownLanguage, mdHighlight } from "../lib/editorMarkdownLanguage";
-import { editorRendered } from "../lib/editorRendered";
-import { codeHighlightOnDemand } from "../lib/editorCodeHighlightOnDemand";
+import { editorCitations, editorLinkedParagraphs, setCitations } from "../lib/blockSafety";
 import { editorPartLinks } from "../lib/editorPartLinks";
-import { editorEmbeds, refreshEmbeds, type EmbedContext, type EmbedEditRequest } from "../lib/editorEmbeds";
+import { refreshEmbeds, type EmbedContext, type EmbedEditRequest } from "../lib/editorEmbeds";
 import { mentionCardsExtension, setMentionCards } from "../lib/editorMentions";
 import { setSuggestionPlaces, suggestionPlacesExtension, type SuggestionHost } from "../lib/editorSuggestions";
 import type { Place } from "../lib/aiSuggestions";
@@ -38,17 +30,15 @@ import { useTaskRefs } from "../lib/taskRefs";
 import EmbedEditSheet from "./EmbedEditSheet";
 import { useEditorLinkFollow } from "./useEditorLinkFollow";
 import { emptyDocHint } from "../lib/editorEmptyHint";
-import { editorFrontmatter } from "../lib/editorFrontmatter";
 import { useT } from "../lib/i18n";
 import { NO_WORDS } from "../lib/lineWords";
 import { isImeComposing, isEscapeKey } from "../lib/keys";
 import { selectionBubblePosition } from "../lib/selectionBubble";
 import { COARSE_POINTER_QUERY, useIsMobile, useMediaQuery } from "../hooks/useIsMobile";
 import { isAppliedByAppTag, isTagShown, tagKind } from "../lib/nodeTags";
-import { applyCompletion, detectPopupTrigger, getCompletions, inFencedCode, popupBlockedAt, writeBlockTagName, type CompletionItem, type CompletionType, type InsertPageKind, type SlashItem, type TagItem, type TaskLinkItem } from "../lib/editorCompletion";
+import { applyCompletion, getCompletions, popupBlockedAt, writeBlockTagName, type CompletionItem, type CompletionType, type InsertPageKind, type SlashItem, type TagItem, type TaskLinkItem } from "../lib/editorCompletion";
 export type { InsertPageKind } from "../lib/editorCompletion";
-import { gapBeforeNewParagraph, leaveMarkupStep } from "../lib/editorAfterBlock";
-import { isHttpUrl, splitTaggedParagraph, storageType } from "@onden/markdown";
+import { storageType } from "@onden/markdown";
 import HashtagScopeHint from "./HashtagScopeHint";
 import { caretPoint, type CaretPoint } from "../lib/popoverPoint";
 import { Popover, keepFocus, useInlinePopover, type PopoverPoint, Pressable, TextField, layerClass } from "./ui";
@@ -72,7 +62,6 @@ import type { BlockFunction } from "../lib/tagFunctions";
 import { lazyWithReload } from "../lib/lazyWithReload";
 
 const HandToAiPreview = lazyWithReload(() => import("./HandToAiPreview"));
-import { tabInTable } from "../lib/editorTables";
 import { editorFind, openFind, revealFirstMatch, revealRange } from "../lib/editorFind";
 import { isCoarsePointer } from "../lib/mediaQuery";
 import { takePendingFind } from "../lib/findInNote";
@@ -81,7 +70,8 @@ import "../lib/editorFind.css";
 import "../lib/editorTools.css";
 import { applyFoldMarks, foldAllHeadings, revealFolded, headingFolding, unfoldAllHeadings } from "../lib/editorFold";
 import { loadFoldMarks, saveFoldMarks } from "../lib/editorFoldStore";
-import { editorKeyboard, typewriterScroll } from "../lib/editorKeyboard";
+import { typewriterScroll } from "../lib/editorKeyboard";
+import { completionTriggerAt, noteEditorCore, restartNoteEditorHistory, setNoteEditorReadOnly, setNoteEditorTaskWords } from "../lib/noteEditorCore";
 import { useEditorKeyboard } from "../hooks/useEditorKeyboard";
 import { editorSelectionTools } from "../lib/editorSelectionTools";
 import { closeSearchPanel, searchPanelOpen, setSearchQuery, SearchQuery } from "@codemirror/search";
@@ -91,9 +81,9 @@ import { paragraphFrame } from "../lib/editorParagraphFrame";
 import { useBlockHistory } from "./useBlockHistory";
 import { confirmDialog } from "./ConfirmDialog";
 import { useBlockChildNote } from "../hooks/useBlockChildNote";
-import { activeFormats, dispatchUserEdit, formatKeyBindings, historyKeys, insertLink, stepOutOfClosingMark, listIndentWidth, toggleHeading, toggleLinePrefix, toggleWrap } from "../lib/editorFormat";
+import { activeFormats, dispatchUserEdit, insertLink, toggleHeading, toggleLinePrefix, toggleWrap } from "../lib/editorFormat";
 import { afterPause } from "../lib/afterPause";
-import { INSERT_MEDIA_ACCEPT, pastedMediaFiles, splitDroppedFiles } from "../lib/mediaInsert";
+import { INSERT_MEDIA_ACCEPT, splitDroppedFiles } from "../lib/mediaInsert";
 import { PDF_NOTE_ACCEPT } from "../lib/fileIntake";
 import { setTaskLine, taskAtLine, type TaskLine } from "../lib/taskLines";
 import { activeElement, createElement } from "../lib/documentAccess";
@@ -133,7 +123,7 @@ type Props = {
   onChange: (v: string) => void;
   /** An IME composition opened (true) or closed (false). The host keeps outside text away meanwhile
    *  (draftActions.setEditorComposing); a `value` that changes anyway waits here for the end (see the sync below). */
-  onComposingChange?: (composing: boolean) => void;
+  onComposingChange?: (composing: boolean, owner: symbol) => void;
   nodes: ContentNode[];
   // G5 cursor state preservation. When set, the editor writes the live caret
   // position to sessionStorage("onden.cursor.<nodeKey>") on every selection
@@ -285,12 +275,8 @@ export function tickTaskAt(body: string, line: number, label: string): string {
   return task?.text === label ? setTaskLine(body, task, true) : body;
 }
 
-// The bullet marks that make a line a list item: one source for Enter (both paths) and Tab.
 /** How long the caret must rest before the phone bar re-reads what the paragraph under it offers. */
 const CARET_OFFERS_PAUSE_MS = 250;
-const BULLET = "[-*+]";
-const LIST_ITEM_START = new RegExp(`^(\\s*)(${BULLET}|\\d+\\.) `);
-const QUOTE_OR_CHECKBOX_LINE = new RegExp(`^((?:>[ \\t]?)*)(\\s*(?:${BULLET} \\[[ xX]\\] |${BULLET} |\\d+\\. )?)(.*)$`);
 
 // ── CodeMirror theme ──────────────────────────────────────────────────────────
 
@@ -358,13 +344,11 @@ function MarkdownEditor({
   // Typewriter-scroll lives in a compartment so toggling zen reconfigures the
   // running editor in place (no remount, no lost caret).
   const typewriterRef = useRef(new Compartment());
-  const readOnlyRef = useRef(new Compartment());
   // Keeps the caret above the mobile bottom bar while the bar is up.
   // The note whose saved folds the editor last applied (see the restore effect).
   const foldsAppliedFor = useRef<string | undefined>(undefined);
   const taskWord = taskWords[0] ?? null;
   const taskWordRef = useRef(taskWord);
-  const blockTaskTagRef = useRef(new Compartment());
   // The tasks of this note's task lines, by their line's anchor: a task line's box shows (and writes) its task (lib/editorCheckboxes.ts);
   // the preview and a board card read the same rows the same way (lib/taskLineBoxes.ts).
   const lineTasksRef = useRef(new Compartment());
@@ -373,8 +357,6 @@ function MarkdownEditor({
   const noteLineTasksRef = useRef(noteLineTasks);
   noteLineTasksRef.current = noteLineTasks;
   taskWordRef.current = taskWord;
-  // Undo history lives in a compartment so a note switch can start it afresh.
-  const historyRef = useRef(new Compartment());
   // The note the editor's text (and its undo history) belongs to.
   const shownKeyRef = useRef(nodeKey);
   const valueSeenRef = useRef(value);
@@ -385,7 +367,6 @@ function MarkdownEditor({
   const carriedTextTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [carriedSettled, setCarriedSettled] = useState(0);
   useEffect(() => () => { if (carriedTextTimer.current) clearTimeout(carriedTextTimer.current); }, []);
-  const readOnlyExtension = (on: boolean) => (on ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []);
 
   // Keep latest prop values accessible from CM closures
   const onChangeRef       = useRef(onChange);
@@ -434,7 +415,7 @@ function MarkdownEditor({
   // Deleting a paragraph that part links in other notes point to says so (lib/blockSafety).
   const linkedParagraphs = useLinkedParagraphs(nodeKey);
   const [linkedParagraphsExtension] = useState(() => editorLinkedParagraphs(() => linkedParagraphs.current));
-  const [renderedExtensions] = useState(() => { const context = (): EmbedContext => {
+  const [embedContext] = useState(() => (): EmbedContext => {
     const notes = nodesRef.current;
     const self = notes.find((n) => n.id === nodeKeyRef.current);
     return {
@@ -448,7 +429,7 @@ function MarkdownEditor({
         if (open) open(notes.find((n) => n.id === nodeId)?.title ?? "", nodeId);
       },
     };
-  }; return editorRendered(editorEmbeds(context), context); });
+  });
   useEffect(() => { workspaceTagsRef.current = workspaceTags; }, [workspaceTags]);
   useEffect(() => { onUnsupportedDropRef.current = onUnsupportedDrop; }, [onUnsupportedDrop]);
   useEffect(() => { onMediaInsertRef.current = onMediaInsert; }, [onMediaInsert]);
@@ -732,15 +713,11 @@ function MarkdownEditor({
   // ── Trigger detection ──────────────────────────────────────────────────────
 
   const detectTrigger = useCallback((view: EditorView) => {
-    const pos  = view.state.selection.main.head;
-    const line = view.state.doc.lineAt(pos);
-    const txt  = view.state.doc.sliceString(line.from, pos);
-
-    // No list in code or a formula (lib/editorCompletion popupBlockedAt).
-    const m = detectPopupTrigger(txt, popupBlockedAt(view.state, pos));
+    // No list in code or a formula (lib/noteEditorCore completionTriggerAt).
+    const m = completionTriggerAt(view.state);
     // `@` is only text where mentions are not wired (read-only host, no note).
     if (!m || ((m.type === "mention" || m.type === "skill") && !mentionsRef.current)) { setPopup(null); return; }
-    const triggerStart = line.from + m.markerIndex;
+    const triggerStart = m.triggerStart;
     // No position to draw at (the line is not laid out): close rather than
     // leave the previous popup open over text it no longer belongs to.
     const c = caretPoint(view, triggerStart);
@@ -911,102 +888,10 @@ function MarkdownEditor({
 
   // ── Keymap handlers ────────────────────────────────────────────────────────
 
-  // The Enter cases the markdown language's own Enter (continue a list) gets wrong or lacks: the open
-  // suggestion list, a quote, an empty checkbox. Registered ahead of it (Prec.highest: lang-markdown's is Prec.high); anything else
-  // returns false and lang-markdown continues the list (renumbering what follows).
-  const handleBlockEnter = useCallback((view: EditorView, soft = false): boolean => {
-    // IME guard: an Enter mid-composition is the user committing a CJK
-    // candidate, not confirming the autocomplete popup. Let CodeMirror /
-    // the IME handle it (return false → fall through to default).
-    if (view.composing) return false;
+  // Enter and Shift+Enter with the suggestion list open apply its item; the core's Enter rules run otherwise (lib/noteEditorCore).
+  const applyPopupOnEnter = useCallback((): boolean => {
     if (popupRef.current && popupItemsRef.current.length > 0) {
       applyItemRef.current(popupItemsRef.current[selIdxRef.current]);
-      return true;
-    }
-    stepOutOfClosingMark(view);
-    const sel  = view.state.selection.main;
-    // Several carets: each line's own continuation is lang-markdown's job.
-    if (!sel.empty || view.state.selection.ranges.length > 1) return false;
-    const pos  = sel.head;
-    const line = view.state.doc.lineAt(pos);
-
-    // A paragraph with a `{…}` is one item (task, review card) because of it, and the `{…}` counts only on its last line:
-    // Enter anywhere in it cuts it into two paragraphs, and the item stays with the half that has the `{…}` (業主
-    // 2026-11-08, @onden/markdown splitTaggedParagraph / splitAnchorSpan). Shift+Enter is `soft`: a line break inside
-    // the same paragraph. A touch keyboard has no Shift, so there Enter always cuts.
-    if (!soft && line.text.length > 0) {
-      const cut = splitTaggedParagraph(view.state.doc.toString(), pos);
-      if (cut) {
-        dispatchUserEdit(view, { changes: { from: cut.at, insert: cut.insert }, selection: { anchor: cut.caret } });
-        return true;
-      }
-    }
-
-    // A quote (`> `, nested `> > `, a callout's `> [!note]` title included) and a checkbox item: the
-    // next line keeps the same marks; Enter on a line with nothing after its marks leaves them, one
-    // level at a time (the list mark inside a quote, then one `>`), as on an empty list item.
-    // Judged on the whole line, so Enter right after the marks splits the line and keeps them.
-    const m = line.text.match(QUOTE_OR_CHECKBOX_LINE);
-    if (!m) return false;
-    const [, quoteMarks, listMark, rest] = m as unknown as [string, string, string, string];
-    const isCheckbox = /\[[ xX]\] $/.test(listMark);
-    // Plain bullets and numbers outside a quote are lang-markdown's (it renumbers what follows).
-    if (!quoteMarks && !isCheckbox) return false;
-    const marksEnd = line.from + quoteMarks.length + listMark.length;
-    // Inside the marks is lang-markdown's; a checkbox is one unit, so a caret just after its `]` (before
-    // the space) counts as after it.
-    if (pos < marksEnd - (isCheckbox ? 1 : 0)) return false;
-    const at = Math.max(pos, marksEnd);
-    if (inFencedCode(view.state.doc.sliceString(0, line.from))) return false;
-    if (!rest.trim()) {
-      const left = listMark.trim() ? quoteMarks : quoteMarks.replace(/>[ \t]?$/, "");
-      // Leaving the block altogether: a blank line stays above the caret, so what is typed next is a new paragraph.
-      const gap = /\S/.test(left) ? "" : gapBeforeNewParagraph(view.state.doc, line.number);
-      dispatchUserEdit(view, { changes: { from: line.from, to: line.to, insert: gap + left }, selection: { anchor: line.from + gap.length + left.length } });
-      return true;
-    }
-    const quoteNext = quoteMarks ? quoteMarks.trimEnd() + " " : "";
-    // A box that came from a `{task}` stays with that line: the next one continues the bullet only.
-    const listNext = isCheckbox ? (endsWithTaskTag(view.state, rest) ? listMark.replace(/\[[ xX]\] $/, "") : listMark.replace(/\[[ xX]\]/, "[ ]"))
-      : /^\s*\d+\. $/.test(listMark) ? listMark.replace(/\d+/, (n) => String(Number(n) + 1)) : listMark;
-    const prefix = `\n${quoteNext}${listNext}`;
-    dispatchUserEdit(view, { changes: { from: at, insert: prefix }, selection: { anchor: at + prefix.length } });
-    return true;
-  }, []);
-
-  // Enter where lang-markdown's Enter is not in front (touch keyboards reach it through beforeinput): the list
-  // continues the way it does on a desktop, by lang-markdown's own command (whole-line judgement, renumbering, nothing
-  // in a code block; a selection is left to the caller's plain newline, which replaces it).
-  const handleEnter = useCallback((view: EditorView, soft = false): boolean => {
-    if (handleBlockEnter(view, soft)) return true;
-    if (view.composing) return false;
-    return leaveMarkupStep(view);
-  }, [handleBlockEnter]);
-
-  const handleTab = useCallback((view: EditorView): boolean => {
-    if (view.composing) return false;
-    if (tabInTable(view, false)) return true;
-    const pos  = view.state.selection.main.head;
-    const line = view.state.doc.lineAt(pos);
-    if (LIST_ITEM_START.test(line.text)) {
-      // A child item must start at or after its parent's content ("1. " is 3 wide: two spaces would leave it a sibling).
-      dispatchUserEdit(view, { changes: { from: line.from, insert: " ".repeat(listIndentWidth(line.text)) } });
-    } else {
-      dispatchUserEdit(view, { changes: { from: pos, insert: "  " } });
-    }
-    return true;
-  }, []);
-
-  const handleShiftTab = useCallback((view: EditorView): boolean => {
-    if (view.composing) return false;
-    if (tabInTable(view, true)) return true;
-    const line = view.state.doc.lineAt(view.state.selection.main.head);
-    if (line.text.startsWith("  ")) {
-      dispatchUserEdit(view, { changes: { from: line.from, to: line.from + 2, insert: "" } }, "delete");
-      return true;
-    }
-    if (line.text.startsWith("\t")) {
-      dispatchUserEdit(view, { changes: { from: line.from, to: line.from + 1, insert: "" } }, "delete");
       return true;
     }
     return false;
@@ -1018,270 +903,196 @@ function MarkdownEditor({
     if (!containerRef.current) return;
 
     if (nodeKeyRef.current) resetEditorChanges(nodeKeyRef.current);
+    const compositionOwner = Symbol();
     const view = new EditorView({
       state: EditorState.create({
         doc: value,
-        extensions: [
-          historyRef.current.of(history()),
-          editorMarkdownLanguage(),
-          EditorView.lineWrapping,
-          EditorView.contentAttributes.of({ "aria-label": t("Note content") }),
-          syntaxHighlighting(mdHighlight),
-          editorLinks,
-          editorTheme,
-          typewriterRef.current.of(zen ? typewriterScroll : []),
-          readOnlyRef.current.of(readOnlyExtension(readOnly)),
-          blockHistoryPreview,
-          paragraphFrame,
-          editorKeyboard(),
-          headingFolding((marks) => saveFoldMarks(nodeKeyRef.current, marks), ExternalSync),
-          editorSelectionTools(),
-          editorBlocks,
-          editorAnchors(() => nodeKeyRef.current),
-          blockTaskTagRef.current.of(blockTaskWords.of(taskWords)),
-          taskNotice.of((notice) => addToast(
-            "created" in notice ? tRef.current("{n} tasks created", { n: notice.created })
-              : tRef.current(notice.refused === "heading" ? "A heading can't become a task. Put the words on a normal line first." : "A quote can't become a task. Put the words on a normal line first."),
-            "info")),
-          lineTasksRef.current.of(lineTasks.of(noteLineTasksRef.current)),
-          editorCitations((blockId, anchor) => openCitationsRef.current?.(blockId, anchor)),
-          renderedExtensions,
-          codeHighlightOnDemand,
-          partLinksExtension,
-          linkedParagraphsExtension,
-          mentionCards,
-          suggestionPlaces,
-          linkFollow.extension,
-          emptyDocHint(placeholder ?? ""),
-          editorFrontmatter,
-          editorFind,
-          // A read-only note takes no paste at all. CodeMirror's own paste checks that, but the handlers ahead of it
-          // (lang-markdown's paste-a-URL-over-a-selection, ours below) do not, so this one stands in front of them.
-          Prec.highest(EditorView.domEventHandlers({
-            paste(e, view) { if (!view.state.readOnly) return false; e.preventDefault(); return true; },
-          })),
-          imeEnterGuard,
-          swallowDuplicateListMarker,
-          Prec.highest(keymap.of([
-            { key: "Enter", run: (v) => handleBlockEnter(v) },
-            // Shift+Enter: a line break inside the same paragraph, never a cut (a touch keyboard has no Shift: its Enter cuts).
-            { key: "Shift-Enter", run: (v) => { if (v.composing) return false; if (!handleEnter(v, true)) insertNewlineAndIndent(v); return true; } },
-          ])),
-          keymap.of([
-            // Popup navigation. IME guard (CJK/IME): while a composition is
-            // active, Arrow/Escape/Enter belong to the IME candidate picker —
-            // the popup must NOT hijack them, or a Chinese-speaking user can't
-            // select a candidate. Mirrors CommandPalette's isComposing guard;
-            // here we read CodeMirror's view.composing (the keymap has no DOM
-            // event to read isComposing from). Enter is guarded inside
-            // handleBlockEnter and handleEnter.
-            { key: "ArrowDown", run: (v) => {
-              if (v.composing) return false;
-              if (!popupRef.current || !popupItemsRef.current.length) return false;
-              setSelIdx(i => (i + 1) % popupItemsRef.current.length); return true;
-            }},
-            { key: "ArrowUp", run: (v) => {
-              if (v.composing) return false;
-              if (!popupRef.current || !popupItemsRef.current.length) return false;
-              setSelIdx(i => (i - 1 + popupItemsRef.current.length) % popupItemsRef.current.length); return true;
-            }},
-            { key: "Escape", run: (v) => { if (v.composing) return false; if (!popupRef.current) return false; setPopup(null); return true; }},
-            // Formatting shortcuts
-            ...formatKeyBindings((_v, from, to, before, after) => wrapAtSel(from, to, before, after)),
-            // Structural keys
-            { key: "Enter",     run: (v) => handleEnter(v) },
-            { key: "Mod-Shift-Enter", run: v => {
-              // Promote the caret's checkbox line to a task. Only consumes the
-              // key when the line is actually an unconverted checkbox AND a
-              // host handler is wired — otherwise it falls through.
-              if (!onCreateTaskRef.current && !taskWordRef.current) return false;
-              const line = v.state.doc.lineAt(v.state.selection.main.head);
-              if (!hasUntickedBoxOnLine(v.state, line.from, line.to)) return false;
-              void convertCheckboxToTask(v.state.selection.main.head);
-              return true;
-            }},
-            { key: "Tab",       run: handleTab },
-            { key: "Shift-Tab", run: handleShiftTab },
-            ...clusterKeymap,
-            ...defaultKeymap,
-            ...historyKeys,
-          ]),
-          EditorView.updateListener.of(update => {
-            const wasComposing = update.startState.field(composingField, false) === true;
-            if (wasComposing !== (update.state.field(composingField, false) === true)) onComposingChangeRef.current?.(!wasComposing);
-            if (composingEnded(update) && outsideWaiting.current) setCompositionEnds((n) => n + 1);
-            // Skip onChange for programmatic value syncs — they aren't user edits.
-            const external = update.transactions.some(tr => tr.annotation(ExternalSync));
-            if (update.docChanged && nodeKeyRef.current) recordEditorUpdate(nodeKeyRef.current, update.changes, { external, carried: carriedInUpdate(update) });
-            if (update.docChanged) {
-              for (const spot of pendingLinkSpots.current) {
-                spot.from = update.changes.mapPos(spot.from, 1);
-                spot.to = Math.max(spot.from, update.changes.mapPos(spot.to, -1));
+        extensions: [noteEditorCore({
+          embeds: embedContext,
+          readOnly,
+          taskWords,
+          enterFirst: applyPopupOnEnter,
+          afterFormat: () => setToolbar(null),
+          // Each lands where the caret is, in order, so the person can keep typing after the last.
+          pasteMedia: (media) => { void (async () => { for (const f of media) await insertMediaAtCaret(f); })(); },
+          partLinkPaste: () => ({
+            noteId: nodeKeyRef.current,
+            stillOn: (id) => (id === nodeKeyRef.current ? viewRef.current : null),
+          }),
+          host: [
+            EditorView.contentAttributes.of({ "aria-label": t("Note content") }),
+            editorTheme,
+            typewriterRef.current.of(zen ? typewriterScroll : []),
+            blockHistoryPreview,
+            paragraphFrame,
+            headingFolding((marks) => saveFoldMarks(nodeKeyRef.current, marks), ExternalSync),
+            editorSelectionTools(),
+            editorAnchors(() => nodeKeyRef.current),
+            taskNotice.of((notice) => addToast(
+              "created" in notice ? tRef.current("{n} tasks created", { n: notice.created })
+                : tRef.current(notice.refused === "heading" ? "A heading can't become a task. Put the words on a normal line first." : "A quote can't become a task. Put the words on a normal line first."),
+              "info")),
+            lineTasksRef.current.of(lineTasks.of(noteLineTasksRef.current)),
+            editorCitations((blockId, anchor) => openCitationsRef.current?.(blockId, anchor)),
+            partLinksExtension,
+            linkedParagraphsExtension,
+            mentionCards,
+            suggestionPlaces,
+            linkFollow.extension,
+            emptyDocHint(placeholder ?? ""),
+            editorFind,
+            // Ahead of the core's keys, which end with CodeMirror's defaults (lib/noteEditorCore).
+            keymap.of([
+              // Popup navigation. IME guard (CJK/IME): while a composition is
+              // active, Arrow/Escape/Enter belong to the IME candidate picker —
+              // the popup must NOT hijack them, or a Chinese-speaking user can't
+              // select a candidate. Mirrors CommandPalette's isComposing guard;
+              // here we read CodeMirror's view.composing (the keymap has no DOM
+              // event to read isComposing from). Enter is guarded inside
+              // the core's Enter and applyPopupOnEnter is asked after it.
+              { key: "ArrowDown", run: (v) => {
+                if (v.composing) return false;
+                if (!popupRef.current || !popupItemsRef.current.length) return false;
+                setSelIdx(i => (i + 1) % popupItemsRef.current.length); return true;
+              }},
+              { key: "ArrowUp", run: (v) => {
+                if (v.composing) return false;
+                if (!popupRef.current || !popupItemsRef.current.length) return false;
+                setSelIdx(i => (i - 1 + popupItemsRef.current.length) % popupItemsRef.current.length); return true;
+              }},
+              { key: "Escape", run: (v) => { if (v.composing) return false; if (!popupRef.current) return false; setPopup(null); return true; }},
+              { key: "Mod-Shift-Enter", run: v => {
+                // Promote the caret's checkbox line to a task. Only consumes the
+                // key when the line is actually an unconverted checkbox AND a
+                // host handler is wired — otherwise it falls through.
+                if (!onCreateTaskRef.current && !taskWordRef.current) return false;
+                const line = v.state.doc.lineAt(v.state.selection.main.head);
+                if (!hasUntickedBoxOnLine(v.state, line.from, line.to)) return false;
+                void convertCheckboxToTask(v.state.selection.main.head);
+                return true;
+              }},
+            ]),
+            EditorView.updateListener.of(update => {
+              const wasComposing = update.startState.field(composingField, false) === true;
+              if (wasComposing !== (update.state.field(composingField, false) === true)) onComposingChangeRef.current?.(!wasComposing, compositionOwner);
+              if (composingEnded(update) && outsideWaiting.current) setCompositionEnds((n) => n + 1);
+              // Skip onChange for programmatic value syncs — they aren't user edits.
+              const external = update.transactions.some(tr => tr.annotation(ExternalSync));
+              if (update.docChanged && nodeKeyRef.current) recordEditorUpdate(nodeKeyRef.current, update.changes, { external, carried: carriedInUpdate(update) });
+              if (update.docChanged) {
+                for (const spot of pendingLinkSpots.current) {
+                  spot.from = update.changes.mapPos(spot.from, 1);
+                  spot.to = Math.max(spot.from, update.changes.mapPos(spot.to, -1));
+                }
               }
-            }
-            if (update.docChanged && !external) {
-              // The person typed: the caret is theirs. An empty note (a new one) had nothing to restore a caret into,
-              // so the restore was still waiting for "the body" — and took the first key for it: it put the caret
-              // back with a second transaction, which closed the list that key had just opened (`/` in a new note).
-              if (nodeKeyRef.current) restoredForRef.current = nodeKeyRef.current;
-              onChangeRef.current(docString(update.state.doc));
-              detectTrigger(update.view);
-              setToolbar(null);
-              trackHashtagHint(update);
-            } else if (update.selectionSet && !update.docChanged && !external) {
-              // The caret moved without typing (End, Home, arrows, a tap): it left the text the list was
-              // completing, and Enter would replace everything up to wherever the caret now is.
-              setPopup(null);
-            }
-            // G5: live cursor stash. Writes the current selection main range
-            // to sessionStorage so BuilderApp's save handler can pull it
-            // into the PATCH cursor_state field. Cheap (sync write to ~32
-            // bytes); no debounce needed for a single-key sessionStorage.
-            // ExternalSync transactions are NOT the user moving the caret —
-            // the mount-time body swap carries selection 0 and would clobber
-            // the stash the P0-2 restore is about to read.
-            const shownNote = nodeKeyRef.current;
-            if ((update.docChanged || update.selectionSet) && !external && shownNote) {
-              const sel = update.state.selection.main;
-              writeSession(SESSION_KEYS.cursor(shownNote), JSON.stringify({ anchor: sel.anchor, head: sel.head }));
-            }
-            // Beside the editor, other panes follow the caret (the slides tab: lib/editorCaretStore).
-            if ((update.docChanged || update.selectionSet) && nodeKeyRef.current) {
-              const { from, head } = update.state.selection.main;
-              publishCaret(nodeKeyRef.current, { from, head });
-            }
-            if (touchRef.current) {
-              if (update.selectionSet || update.docChanged) {
-                const { from, to, head } = update.state.selection.main;
-                setTouchSel(from === to ? null : { from, to, active: activeFormats(update.state.doc, from, to, head) });
-                // Each of these parses the whole note: once typing pauses, not on every key.
-                if (from === to) caretOffersRef.current.schedule(); else caretOffersRef.current.cancel();
-              }
-            } else if (update.selectionSet && !update.docChanged) {
-              const { from, to } = update.state.selection.main;
-              if (from !== to) {
-                const at = selectionBubblePosition(update.view, from, to);
-                if (at) setToolbar({ ...at, selFrom: from, selTo: to });
-              } else {
+              if (update.docChanged && !external) {
+                // The person typed: the caret is theirs. An empty note (a new one) had nothing to restore a caret into,
+                // so the restore was still waiting for "the body" — and took the first key for it: it put the caret
+                // back with a second transaction, which closed the list that key had just opened (`/` in a new note).
+                if (nodeKeyRef.current) restoredForRef.current = nodeKeyRef.current;
+                onChangeRef.current(docString(update.state.doc));
+                detectTrigger(update.view);
                 setToolbar(null);
+                trackHashtagHint(update);
+              } else if (update.selectionSet && !update.docChanged && !external) {
+                // The caret moved without typing (End, Home, arrows, a tap): it left the text the list was
+                // completing, and Enter would replace everything up to wherever the caret now is.
+                setPopup(null);
               }
-            }
-          }),
-          EditorView.domEventHandlers({
-            // Mobile toolbar focus tracking. Toolbar buttons preventDefault on
-            // pointerdown so tapping one never blurs the editor — so a real blur
-            // here means focus genuinely left (keyboard dismissed) → hide the bar.
-            // Focus moving into the bar (its link or new-note form) stays "in the editor".
-            focus() { setEditorFocused(true); return false; },
-            blur(e) {
-              if (e.relatedTarget instanceof Node && barRef.current?.contains(e.relatedTarget)) return false;
-              setEditorFocused(false);
-              return false;
-            },
-            // Android Chrome (and its emulation) routes Enter through
-            // CM6's delayAndroidKey path, which waits for the virtual
-            // keyboard's own DOM mutation and silently DROPS the key when
-            // none arrives (e.g. right after typing, force=false) — Enter
-            // produced no line break on mobile. Handle the input intent
-            // directly: insertParagraph/insertLineBreak becomes a real
-            // newline via the same path as the desktop Enter keymap.
-            // Desktop is unaffected (the keydown keymap preventDefaults
-            // first, so beforeinput never fires); IME composition is left
-            // alone — preventDefault mid-composition breaks GBoard.
-            beforeinput(e, view) {
-              if (e.inputType !== "insertParagraph" && e.inputType !== "insertLineBreak") return false;
-              if (view.composing) return false;
-              e.preventDefault();
-              if (!handleEnter(view)) insertNewlineAndIndent(view);
-              return true;
-            },
-            paste(e, view) {
-              // Pictures only when the clipboard holds no text (a spreadsheet range brings a preview image along).
-              const clip = e.clipboardData;
-              const media = pastedMediaFiles(
-                Array.from(clip?.items ?? []).flatMap((i) => (i.kind === "file" ? [i.getAsFile()] : [])).filter((f): f is File => !!f),
-                clip?.getData("text/plain") ?? "",
-              );
-              if (media.length > 0) {
+              // G5: live cursor stash. Writes the current selection main range
+              // to sessionStorage so BuilderApp's save handler can pull it
+              // into the PATCH cursor_state field. Cheap (sync write to ~32
+              // bytes); no debounce needed for a single-key sessionStorage.
+              // ExternalSync transactions are NOT the user moving the caret —
+              // the mount-time body swap carries selection 0 and would clobber
+              // the stash the P0-2 restore is about to read.
+              const shownNote = nodeKeyRef.current;
+              if ((update.docChanged || update.selectionSet) && !external && shownNote) {
+                const sel = update.state.selection.main;
+                writeSession(SESSION_KEYS.cursor(shownNote), JSON.stringify({ anchor: sel.anchor, head: sel.head }));
+              }
+              // Beside the editor, other panes follow the caret (the slides tab: lib/editorCaretStore).
+              if ((update.docChanged || update.selectionSet) && nodeKeyRef.current) {
+                const { from, head } = update.state.selection.main;
+                publishCaret(nodeKeyRef.current, { from, head });
+              }
+              if (touchRef.current) {
+                if (update.selectionSet || update.docChanged) {
+                  const { from, to, head } = update.state.selection.main;
+                  setTouchSel(from === to ? null : { from, to, active: activeFormats(update.state.doc, from, to, head) });
+                  // Each of these parses the whole note: once typing pauses, not on every key.
+                  if (from === to) caretOffersRef.current.schedule(); else caretOffersRef.current.cancel();
+                }
+              } else if (update.selectionSet && !update.docChanged) {
+                const { from, to } = update.state.selection.main;
+                if (from !== to) {
+                  const at = selectionBubblePosition(update.view, from, to);
+                  if (at) setToolbar({ ...at, selFrom: from, selTo: to });
+                } else {
+                  setToolbar(null);
+                }
+              }
+            }),
+            EditorView.domEventHandlers({
+              // Mobile toolbar focus tracking. Toolbar buttons preventDefault on
+              // pointerdown so tapping one never blurs the editor — so a real blur
+              // here means focus genuinely left (keyboard dismissed) → hide the bar.
+              // Focus moving into the bar (its link or new-note form) stays "in the editor".
+              focus() { setEditorFocused(true); return false; },
+              blur(e) {
+                if (e.relatedTarget instanceof Node && barRef.current?.contains(e.relatedTarget)) return false;
+                setEditorFocused(false);
+                return false;
+              },
+              // A file over the editor is ours to take or refuse, never the browser's to open: without a
+              // dragover default prevented it would navigate away (a read-only editor is not editable, so it
+              // gets no drop at all unless this says it may).
+              dragover(e) {
+                if (!e.dataTransfer?.types.includes("Files")) return false;
                 e.preventDefault();
-                // Each lands where the caret is, in order, so the person can keep typing after the last.
-                void (async () => { for (const f of media) await insertMediaAtCaret(f); })();
                 return true;
-              }
-              // A part link copied from a paragraph: it goes in, and is bound to that paragraph.
-              const pastedText = e.clipboardData?.getData("text/plain") ?? "";
-              if (pastedText.includes("[[") && pasteBlockLink(view, pastedText, {
-                noteId: nodeKeyRef.current,
-                stillOn: (id) => (id === nodeKeyRef.current ? viewRef.current : null),
-              })) {
+              },
+              drop(e, view) {
+                const all = Array.from(e.dataTransfer?.files ?? []);
+                if (!all.length) return false;
+                // Always preventDefault once a file lands on the editor — stops
+                // the browser from navigating to a PDF / random file dropped by
+                // accident, even if no image survives the filter.
                 e.preventDefault();
+                if (view.state.readOnly) return true;
+                const { media, rest } = splitDroppedFiles(all);
+                // Drop position translates from page coords to a doc offset, so
+                // the image lands where the cursor dropped — not at the end.
+                const dropPos = view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? view.state.selection.main.head;
+                if (media.length > 0) {
+                  const startedOn = nodeKeyRef.current;
+                  void (async () => {
+                    let cursor = dropPos;
+                    for (const f of media) {
+                      const snippet = await onMediaInsertRef.current(f);
+                      if (!snippet) continue;
+                      const view = stillOn(startedOn, (body) => appendBlock(body, snippet));
+                      if (!view) continue;
+                      // The upload await can let an autosave value-sync shrink the
+                      // doc, so the captured absolute `cursor` may now exceed doc
+                      // length → RangeError (the rest of the images silently dropped).
+                      // Clamp to the live doc before each insert.
+                      const from = Math.min(cursor, view.state.doc.length);
+                      dispatchUserEdit(view, {
+                        changes: { from, insert: snippet },
+                        selection: { anchor: from + snippet.length },
+                      });
+                      cursor = from + snippet.length;
+                    }
+                  })();
+                }
+                if (rest.length > 0) onUnsupportedDropRef.current?.(rest);
                 return true;
-              }
-              // Paste-over-selection: if the clipboard is a bare URL and text is
-              // selected, wrap the selection as a [text](url) markdown link
-              // instead of replacing it. Mirrors the iA Writer / VS Code behaviour.
-              const { from, to } = view.state.selection.main;
-              if (from === to) return false;
-              const pasted = e.clipboardData?.getData("text/plain")?.trim() ?? "";
-              if (!pasted || /\s/.test(pasted) || !isHttpUrl(pasted)) return false;
-              e.preventDefault();
-              const sel  = view.state.doc.sliceString(from, to);
-              const link = `[${sel}](${pasted})`;
-              dispatchUserEdit(view, {
-                changes:   { from, to, insert: link },
-                selection: { anchor: from + link.length },
-              });
-              view.focus();
-              return true;
-            },
-            // A file over the editor is ours to take or refuse, never the browser's to open: without a
-            // dragover default prevented it would navigate away (a read-only editor is not editable, so it
-            // gets no drop at all unless this says it may).
-            dragover(e) {
-              if (!e.dataTransfer?.types.includes("Files")) return false;
-              e.preventDefault();
-              return true;
-            },
-            drop(e, view) {
-              const all = Array.from(e.dataTransfer?.files ?? []);
-              if (!all.length) return false;
-              // Always preventDefault once a file lands on the editor — stops
-              // the browser from navigating to a PDF / random file dropped by
-              // accident, even if no image survives the filter.
-              e.preventDefault();
-              if (view.state.readOnly) return true;
-              const { media, rest } = splitDroppedFiles(all);
-              // Drop position translates from page coords to a doc offset, so
-              // the image lands where the cursor dropped — not at the end.
-              const dropPos = view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? view.state.selection.main.head;
-              if (media.length > 0) {
-                const startedOn = nodeKeyRef.current;
-                void (async () => {
-                  let cursor = dropPos;
-                  for (const f of media) {
-                    const snippet = await onMediaInsertRef.current(f);
-                    if (!snippet) continue;
-                    const view = stillOn(startedOn, (body) => appendBlock(body, snippet));
-                    if (!view) continue;
-                    // The upload await can let an autosave value-sync shrink the
-                    // doc, so the captured absolute `cursor` may now exceed doc
-                    // length → RangeError (the rest of the images silently dropped).
-                    // Clamp to the live doc before each insert.
-                    const from = Math.min(cursor, view.state.doc.length);
-                    dispatchUserEdit(view, {
-                      changes: { from, insert: snippet },
-                      selection: { anchor: from + snippet.length },
-                    });
-                    cursor = from + snippet.length;
-                  }
-                })();
-              }
-              if (rest.length > 0) onUnsupportedDropRef.current?.(rest);
-              return true;
-            },
-            scroll() { setToolbar(null); return false; },
-          }),
-        ],
+              },
+              scroll() { setToolbar(null); return false; },
+            }),
+          ],
+        })],
       }),
       parent: containerRef.current,
     });
@@ -1291,7 +1102,7 @@ function MarkdownEditor({
 
     return () => {
       // A composition the editor goes away in never sends its end: the host must not keep waiting for it.
-      if (view.state.field(composingField, false)) onComposingChangeRef.current?.(false);
+      if (view.state.field(composingField, false)) onComposingChangeRef.current?.(false, compositionOwner);
       view.destroy(); viewRef.current = null;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1340,8 +1151,7 @@ function MarkdownEditor({
           annotations: [ExternalSync.of(true), Transaction.addToHistory.of(false)],
         });
       }
-      view.dispatch({ effects: historyRef.current.reconfigure([]) });
-      view.dispatch({ effects: historyRef.current.reconfigure(history()) });
+      restartNoteEditorHistory(view);
       return;
     }
     if (cur === value) { outsideWaiting.current = false; return; }
@@ -1475,7 +1285,7 @@ function MarkdownEditor({
   // turning zen ON, immediately centre the current line so the jump happens
   // once on toggle rather than only on the next keystroke.
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: blockTaskTagRef.current.reconfigure(blockTaskWords.of(taskWords)) });
+    if (viewRef.current) setNoteEditorTaskWords(viewRef.current, taskWords);
   }, [taskWords]);
 
   useEffect(() => {
@@ -1483,7 +1293,7 @@ function MarkdownEditor({
   }, [noteLineTasks]);
 
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: readOnlyRef.current.reconfigure(readOnlyExtension(readOnly)) });
+    if (viewRef.current) setNoteEditorReadOnly(viewRef.current, readOnly);
   }, [readOnly]);
 
   useEffect(() => {

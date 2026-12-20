@@ -27,7 +27,7 @@ zip 本身由 `services/zip.ts` 寫與讀（fflate，伺服器與瀏覽器版同
 | 屬性 | 一般還原 | 搬整個工作區 | 理由 |
 | --- | --- | --- | --- |
 | `_import_*`（匯入來源、路徑、基準雜湊） | 帶 | 帶 | 屬於筆記本身；沒有它從 Obsidian 再匯入一次會重複 |
-| `_pinned`、`_color`、`_captured`、`_split_hint_off`（大筆記「不再提醒這則」）、`_tpl_origin`、`_rss_guid`／`_rss_url`／`_rss_published_at` | 帶 | 帶 | 筆記本身的狀態或來源 |
+| `_pinned`、`_color`、`_captured`、`_place`（地點）、`_split_hint_off`（大筆記「不再提醒這則」）、`_tpl_origin`、`_rss_guid`／`_rss_url`／`_rss_published_at` | 帶 | 帶 | 筆記本身的狀態或來源 |
 | `_published` | 只對「以原貌回來」的未刪除筆記（不含「備份」副本） | 同左 | 只是筆記的選用旗標：站台要等擁有者下次按發布才會變，且只有空間的發布開關開著、筆記公開可讀才會被服務（`publishedSet.ts`）；寫入走筆記選單同一條 `setNodeAttribute`，還原者現在沒有 `set_attribute` 就被拒絕並計數。不帶它，已發布的網站在搬家後等於下架。 |
 | `_review_state`、`_rss_source`、`_rss_kind` | 不帶 | 帶 | 屬於「這個人」的進度與訂閱，只在搬家（訂閱與進度一起搬）才有意義 |
 | `_task_*` | 見任務 | 見任務 | 只寫白名單與合法值 |

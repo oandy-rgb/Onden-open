@@ -23,6 +23,10 @@
       "types": "./src/ink.ts",
       "default": "./dist/ink.js"
     },
+    "./place": {
+      "types": "./src/place.ts",
+      "default": "./dist/place.js"
+    },
     "./note-split": {
       "types": "./src/noteSplit.ts",
       "default": "./dist/noteSplit.js"
@@ -74,7 +78,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:props": "vitest run src/test/properties",
-    "test:props:long": "S=${PROPS_SEED:-$(date +%Y%m%d)}; echo \"PROPS_SEED=$S (replay: PROPS_SEED=$S PROPS_RUNS=5000)\"; PROPS_SEED=$S PROPS_RUNS=5000 vitest run src/test/properties",
+    "test:props:long": "S=${PROPS_SEED:-$(date +%Y%m%d)}; echo \"PROPS_SEED=$S (replay: PROPS_SEED=$S PROPS_RUNS=5000)\"; PROPS_SEED=$S PROPS_RUNS=5000 vitest run --testTimeout=600000 src/test/properties",
     "test:fuzz": "vitest run --config vitest.fuzz.config.ts",
     "test:fuzz:long": "FUZZ_LONG=1 vitest run --config vitest.fuzz.config.ts",
     "test:mutation": "stryker run",

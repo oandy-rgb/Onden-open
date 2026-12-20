@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/phoneViewTabs.mjs [--shots <dir>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/phoneViewTabs.mjs [--shots <dir>]
 // A phone's note and tag pages draw their view tabs (内容, 表格, 月曆…, ＋) as one row inside the page, above the
 // title (docs/agents/decisions-ui.md, 筆記與標籤頁的視角分頁), in real Chromium with real touch events (Pixel 5, 390×844):
 //   row      the row is above the title on 內容 and on a table tab, at the same place; one tap switches; with only 內容 it is there with ＋

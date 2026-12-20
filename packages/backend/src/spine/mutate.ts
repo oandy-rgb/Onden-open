@@ -62,6 +62,11 @@ export type { Authority };
 type CascadeCtx = { rootActor: ActorCtx; causeEventId: string | undefined };
 const cascade = createContextSlot<CascadeCtx>();
 
+/** The effective actor while a mutation or its children are running. Node transfers normally run outside a cascade. */
+export function currentCascadeActor(): Readonly<ActorCtx> | undefined {
+  return cascade.getStore()?.rootActor;
+}
+
 /** The root actor of a transaction, read under the event lock. A person or
  *  agent is reloaded (role and token may have changed while waiting); a system
  *  actor has no row to reload and is checked for being a registered job. */

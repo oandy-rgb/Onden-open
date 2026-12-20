@@ -1,7 +1,7 @@
 // One exchange between a device and the centre of the owner's own devices (docs/architecture/proposals/own-node-transport-2026-11-22.md §2.2, batch 9): the device asks what the
 // centre holds (have), pulls what it lacks and takes it, then pushes what the centre lacks, which the centre takes. Reading is always readChangeBundle and taking is always
 // receiveChangeBundle (the inbox, in bounded segments: spine/stampedImport.ts, §2.10), on both ends: this file adds who may ask, what must hold before anything is read or taken (§4.1 A1–A6, the sender, the clock, the turn code against
-// copies), and the order. Nothing here runs unless ONDEN_PEER_TRANSPORT is "1" (peerTransportOn, services/peerAdmission.ts).
+// copies), and the order. Nothing here runs while ONDEN_PEER_TRANSPORT is explicitly switched off (peerTransportOn, services/peerTransportSwitch.ts: on by default).
 //
 // The two ends talk through `HubTransport`, one function per step, so an exchange also runs without HTTP (the tests). On the centre, routes/peer.ts calls `answerHave`,
 // `answerPull` and `takePush` with the `PeerCtx` that app.ts resolved from the device's credential (services/peerAdmission.ts) and `peerCentre`, whose device records

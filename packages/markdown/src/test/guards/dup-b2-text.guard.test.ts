@@ -53,7 +53,7 @@ check({
     "markdown/src/mentions.ts": "a mention inside a task item: reads the box to skip it (TASK_BOX), part of the mentions block reader",
     "markdown/src/paragraphs.ts": "paragraph diff sampling; in-flight PR on this file",
     "markdown/src/blocks.ts": "block label; in-flight PR on this file",
-    "frontend/src/components/MarkdownEditor.tsx": "Enter on a task line; in-flight PR on this file — use checklistLine after it lands",
+    "frontend/src/lib/noteEditorCore.ts": "Enter on a task line (moved here from MarkdownEditor with the rest of the Enter rules); use checklistLine in a later step",
   },
   samples: ["const TASK = /^\\[[ xX]\\]\\s+/;"],
 } as Rule);

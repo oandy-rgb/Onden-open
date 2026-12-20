@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { ready, H } from "./helpers";
+import { addToDefaultSpace, BASE, defaultSpaceId, ready, H } from "./helpers";
 import { keysSeen, startIme } from "./imeHelpers";
 
 // IME composition in the note editor (CodeMirror), driven in real Chromium.
@@ -168,4 +168,85 @@ test("editor: a change arriving from another tab does not interrupt the composit
   await page.keyboard.type("Z");
   await expect.poll(() => savedMarkdown(page, id), { timeout: 20_000 }).toBe("hello你Z\n\nsecond remote");
   await other.close();
+});
+
+// Live editing together (experiment, only on a server started with ONDEN_REALTIME_COLLAB=1): another PERSON's words reach the room
+// while this person is composing. They are held, not pushed into the phrase, and taken the moment the phrase is chosen.
+test("editor: in a live-editing room, another person's words wait for the phrase and arrive after it", async ({ page, request, browser }) => {
+  const bootstrap = await (await request.get("/api/bootstrap")).json() as { features?: { realtime_collab?: boolean } };
+  test.skip(bootstrap.features?.realtime_collab !== true, "the server was not started with ONDEN_REALTIME_COLLAB=1");
+  const stamp = String(Date.now());
+  // In the default space, which the other person is a member of (a new note otherwise starts in the owner's personal space).
+  const shared = await (await request.post("/api/nodes", { ...H, data: { title: `IME shared ${stamp}`, markdown: "hello\n\nsecond", space_id: await defaultSpaceId(request) } })).json() as { id: string };
+  const id = shared.id;
+  await ready(page, `/?view=notes&node=${id}`);
+  await expect(page.locator(".cm-content")).toBeVisible();
+  const context = await browser.newContext({ baseURL: BASE, storageState: { cookies: [], origins: [] } });
+  try {
+    const signup = await context.request.post("/api/auth/sign-up/email", { headers: H.headers, data: { name: `Bo ${stamp}`, email: `ime-${stamp}@example.com`, password: `test-${stamp}` } });
+    expect(signup.ok()).toBeTruthy();
+    const user = (await signup.json() as { user: { id: string } }).user;
+    const actor = await (await request.post("/api/actors", { ...H, data: { name: `Bo ${stamp}`, type: "human", external_id: user.id } })).json() as { id: string };
+    await addToDefaultSpace(request, actor.id, "edit");
+    const other = await context.newPage();
+    await other.addInitScript(() => localStorage.setItem("onden.welcomeDismissed", "1"));
+    await ready(other, `/?view=notes&node=${id}`);
+    await expect(page.locator(".collab-strip")).toContainText(`Bo ${stamp}`, { timeout: 15_000 });
+
+    const ime = await startIme(page);
+    await placeCaret(page, "hello", "end");
+    await ime.composeSteps(["ㄋ", "ㄋㄧ"]);
+    await other.locator(".cm-line", { hasText: "second" }).click();
+    await other.keyboard.press("End");
+    await other.keyboard.type(" remote");
+    await page.waitForTimeout(2_500);
+
+    expect(await ime.composing()).toBe(true);
+    await expect(page.locator(".cm-content")).not.toContainText("remote"); // held until the phrase is chosen
+    await ime.composeSteps(["你"]);
+    await ime.pickWithEnter("你");
+    await page.keyboard.type("Z");
+    await expect(page.locator(".cm-content")).toContainText("second remote", { timeout: 10_000 });
+    await expect.poll(() => savedMarkdown(page, id), { timeout: 20_000 }).toBe("hello你Z\n\nsecond remote");
+  } finally {
+    await context.close();
+  }
+});
+
+// Live editing: what is sent is held back too. The other person never sees the half-typed phrase (ㄋㄧ) come and go; the final character arrives once.
+test("editor: in a live-editing room, the other person sees the chosen phrase and never the half-typed one", async ({ page, request, browser }) => {
+  const bootstrap = await (await request.get("/api/bootstrap")).json() as { features?: { realtime_collab?: boolean } };
+  test.skip(bootstrap.features?.realtime_collab !== true, "the server was not started with ONDEN_REALTIME_COLLAB=1");
+  const stamp = String(Date.now());
+  const shared = await (await request.post("/api/nodes", { ...H, data: { title: `IME seen ${stamp}`, markdown: "hello", space_id: await defaultSpaceId(request) } })).json() as { id: string };
+  await ready(page, `/?view=notes&node=${shared.id}`);
+  const context = await browser.newContext({ baseURL: BASE, storageState: { cookies: [], origins: [] } });
+  try {
+    const signup = await context.request.post("/api/auth/sign-up/email", { headers: H.headers, data: { name: `Cy ${stamp}`, email: `ime2-${stamp}@example.com`, password: `test-${stamp}` } });
+    const user = (await signup.json() as { user: { id: string } }).user;
+    const actor = await (await request.post("/api/actors", { ...H, data: { name: `Cy ${stamp}`, type: "human", external_id: user.id } })).json() as { id: string };
+    await addToDefaultSpace(request, actor.id, "edit");
+    const other = await context.newPage();
+    await other.addInitScript(() => localStorage.setItem("onden.welcomeDismissed", "1"));
+    await ready(other, `/?view=notes&node=${shared.id}`);
+    await expect(page.locator(".collab-strip")).toContainText(`Cy ${stamp}`, { timeout: 15_000 });
+    // everything the other page ever shows of the note's text, to prove the half-typed phrase never appears there
+    await other.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { __seen: string[] }).__seen = seen;
+      new MutationObserver(() => seen.push(document.querySelector(".cm-content")?.textContent ?? "")).observe(document.querySelector(".cm-content")!, { subtree: true, childList: true, characterData: true });
+    });
+    const ime = await startIme(page);
+    await placeCaret(page, "hello", "end");
+    await ime.composeSteps(["ㄋ", "ㄋㄧ"]);
+    await page.waitForTimeout(1_500);
+    expect(await ime.composing()).toBe(true);
+    await ime.composeSteps(["你"]);
+    await ime.pickWithEnter("你");
+    await expect(other.locator(".cm-content")).toContainText("hello你", { timeout: 10_000 });
+    const seen = await other.evaluate(() => (window as unknown as { __seen: string[] }).__seen);
+    expect(seen.filter((text) => /[ㄋㄧ]/.test(text))).toEqual([]);
+  } finally {
+    await context.close();
+  }
 });

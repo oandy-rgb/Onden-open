@@ -18,6 +18,8 @@ export type NodeContentCommit = {
   /** Who made the change, when the write has one (a body edit does; the derived
    *  writes of a new note or a tag rename do not). */
   actor?: ActorCtx;
+  /** The change was taken from another node (a change bundle), not written here: set by the fan-out for the modules that hear received changes. */
+  received?: true;
 };
 
 export type NodeAttributeCommit = {
@@ -138,7 +140,8 @@ const hooksFor = (origin: HookOrigin): [string, NodeHooks][] => [...hooks].filte
  *  nodeContentCommitted runs the core half first). A hook's throw rolls the
  *  write back with it. */
 export async function modulesContentCommitted(change: NodeContentCommit, origin: HookOrigin = {}): Promise<void> {
-  for (const [, h] of hooksFor(origin)) await h.contentCommitted?.(change);
+  const told: NodeContentCommit = origin.received ? { ...change, received: true } : change;
+  for (const [, h] of hooksFor(origin)) await h.contentCommitted?.(told);
 }
 
 /** The modules' half of a permanent delete's snapshot rewrite (see NodeHooks.snapshotPurged). */

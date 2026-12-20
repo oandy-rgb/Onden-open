@@ -64,6 +64,8 @@ vi.mock("../auth.js", () => ({
   },
 }));
 
+// Live editing (modules/collab) is mounted only when the server starts with it on: on here, so its routes are swept like every other.
+process.env.ONDEN_REALTIME_COLLAB = "1";
 const { app } = await import("../app.js");
 
 const STAMP = `${Date.now()}`;
@@ -339,6 +341,11 @@ const BODY_FILL: Record<string, BodyFill> = {
   "PUT /api/rss/source-space": json((g) => ({ space_id: g.space })),
   "PUT /api/spaces/:id/members/:actorId": json(() => ({ permission: "edit" })),
   "PUT /api/tags/:id/extends": json((g) => ({ extends: [g.tag2] })),
+  // Live editing: a client id nobody was given; the permission is answered before the room is looked at.
+  "POST /api/collab/notes/:nodeId/join": none,
+  "POST /api/collab/notes/:nodeId/updates": json(() => ({ client_id: "c0-none", version: 0, updates: [{ changes: [0] }] })),
+  "POST /api/collab/notes/:nodeId/cursor": json(() => ({ client_id: "c0-none", version: 0, anchor: 0, head: 0 })),
+  "POST /api/collab/notes/:nodeId/leave": json(() => ({ client_id: "c0-none" })),
 };
 
 // ── Allowlist ──────────────────────────────────────────────────────────────
@@ -366,6 +373,14 @@ const ALLOW: Record<string, Allow> = {
   "POST /api/csp-report": {
     reason: "browsers' reports of the app page's CSP: taken from anyone, before the sign-in guard; writes no row, only a log line without page content (cspReport.test.ts)",
     skip: ["anonymous", "viewer", "editor", "token"],
+  },
+  "POST /api/collab/notes/:nodeId/join": {
+    reason: "joins the note's live-editing room (memory only, modules/collab): a person who may read the note may watch it (can_edit false) and cannot type; nothing is written. Someone who cannot read it gets 404",
+    may2xx: ["viewer"],
+  },
+  "POST /api/collab/notes/:nodeId/leave": {
+    reason: "leaves the room the caller's own editor is in; for a reader with no editor there it is a no-op that writes nothing. Someone who cannot read the note gets 404",
+    may2xx: ["viewer"],
   },
   "POST /api/invites/claim": {
     reason: "a signed-in person claims their own invite; a member who already belongs gets 409",
@@ -512,6 +527,7 @@ const UNREACHED: Record<string, string> = {
   "POST /api/review/:nodeId/undo-grade": "undoes the caller's own grade; nothing to undo before a first grade",
   "POST /api/rss/opml": "creates the caller's own subscriptions in their personal space; needs live feeds",
   "POST /api/rss/subscribe": "creates the caller's own subscription in their personal space; needs a live feed",
+  "POST /api/collab/notes/:nodeId/cursor": "a caret of the caller's own editor in an open room (a client id from join): a reader may send one; without an editor it is 409 room_closed. Someone who cannot read the note gets 404 (collabRoutes.integration.test.ts)",
 };
 
 const key = (r: MountedRoute) => `${r.method} ${r.path}`;

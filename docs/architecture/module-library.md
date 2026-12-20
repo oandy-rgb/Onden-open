@@ -125,6 +125,7 @@
   列在設定裡的還要 `group` 與 `blurb`。
 - 後端 `library` 選填：`inUse`、`requires`、`confirmOnce`、`alwaysOn`、`whenTurnedOn`、`moduleTag`。後端用 `routePrefixes` 宣告路由前綴才會得到「關著時擋寫入」。
 - 判斷成員或功能一律問核心入口，不自己讀標籤名稱或旗標。
+- 前端內建模組可以宣告 `noteEditorCompanion`（畫在筆記編輯器旁的部件；`useActive` 回答否就不下載）：現在只有即時共編用，編輯器經 `BUILT_IN_MODULES` 找它。
 - 前端 `library` 不再有 `lineWord`：讓一行變任務或複習卡的字由伺服器決定，放在 `workspace.line_words`（`services/lineWords.ts`、前端 `lib/lineWords.ts`）。
 - 模組撰寫指南尚無檔案。
 

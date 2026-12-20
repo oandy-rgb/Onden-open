@@ -106,10 +106,10 @@ test("TAG-01: slug, resolve-path, import vs path, resend, rename projections", a
   expect(await patch({ name: `sib${stamp}` })).toEqual({ status: 409, error: "tag_name_conflict" });
   expect(await patch({ name: "   " })).toEqual({ status: 400, error: "tag_name_invalid" });
   expect((await tagRow(R)).name).toBe(`ren${stamp}`);
-  expect(await patch({ name: `with/slash${stamp}` })).toEqual({ status: 400, error: "tag_name_invalid" });
+  expect(await patch({ name: `with${stamp}/slash${stamp}` })).toEqual({ status: 400, error: "tag_name_invalid" });
   expect((await tagRow(R)).name).toBe(`ren${stamp}`);
   // A "/" in a path is a level, not part of a name: it makes two tags, neither of them the renamed one.
-  const slashPath = await rp(`with/slash${stamp}`);
+  const slashPath = await rp(`with${stamp}/slash${stamp}`);
   expect(createdOf(slashPath)).toHaveLength(2);
   expect(leafOf(slashPath)).not.toBe(R);
   const colorBefore = (await tagRow(R)).color;

@@ -2,7 +2,8 @@
 // through modules/index.ts and never names a module, so deleting a module's
 // directory and its line in the registry removes it whole.
 
-import type { ComponentType, LazyExoticComponent } from "react";
+import type { ComponentType, LazyExoticComponent, RefObject } from "react";
+import type { EditorView } from "@codemirror/view";
 import type { LucideIcon } from "lucide-react";
 import type { DayItem } from "@onden/markdown";
 import type { ContentNode, NodeEdge, NodeTask, Tag } from "../lib/api";
@@ -487,4 +488,13 @@ export type BuiltInModule = {
   screen?: ModuleScreen;
   /** A small mark after the screen's navigation entries (the inbox's waiting count). */
   NavIndicator?: ComponentType<NavIndicatorProps>;
+  /** A part drawn beside the note editor while a note is open for editing (live editing: its session and the strip that says who
+   *  is here). `useActive` answers from state the app already holds whether it is wanted at all: a part that is not is never
+   *  downloaded. The editor reaches it through `BUILT_IN_MODULES` (modules/index), never by name. */
+  noteEditorCompanion?: { useActive: () => boolean; Component: LazyExoticComponent<ComponentType<NoteEditorCompanionProps>> };
 };
+
+/** What a companion may ask of the note editor (the markdown editor's handle has these two among its own). */
+export type NoteEditorHandle = { roomView: (inRoom?: boolean) => EditorView | null };
+
+export type NoteEditorCompanionProps = { noteId: string | undefined; editorRef: RefObject<NoteEditorHandle | null> };

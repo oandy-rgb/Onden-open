@@ -14,7 +14,8 @@ export function serverProtocolHeader(): MiddlewareHandler {
 
 /** Routes whose writes carry a note's text. A browser page that sends no protocol header predates block anchors
  *  (段落錨點批 3) and would send text with `^id` marks to a server whose notes no longer have them. */
-const NOTE_WRITE_PREFIXES = ["/api/nodes", "/api/sync", "/api/versions", "/api/history"];
+// Live editing (modules/collab) carries typing that a room stores as the note's text: a page too old for the note is too old for it.
+const NOTE_WRITE_PREFIXES = ["/api/nodes", "/api/sync", "/api/versions", "/api/history", "/api/collab"];
 const underPrefix = (path: string, prefixes: readonly string[]) => prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 
 /** One version policy for every request that says which protocol it speaks (X-Onden-Client-Protocol): the protocols

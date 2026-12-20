@@ -538,7 +538,7 @@ async function purgesReadableBy<P extends { spaceId: string }>(
 // Where a workspace's event log ends now (`MAX(id)` of domain_events, "0" when empty), for a read that is not taken in
 // a sync snapshot: read it BEFORE the row, and the row holds at least every write up to it (ids are committed in order
 // under the workspace's event lock, spine/eventLock.ts). The app compares it with what it knows (lib/answerPositions.ts).
-async function workspaceHead(workspaceId: string): Promise<string> {
+export async function workspaceHead(workspaceId: string): Promise<string> {
   const row = await db.selectFrom("domain_events").select(sql<string>`COALESCE(MAX(id), 0)::text`.as("head"))
     .where("workspace_id", "=", workspaceId).executeTakeFirst();
   return row?.head ?? "0";

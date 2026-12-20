@@ -39,6 +39,7 @@ import { importersModule } from "./importers/index.js";
 import { captureModule } from "./capture/index.js";
 import { aiModule } from "./ai/index.js";
 import { externalCalendarsModule } from "./external_calendars/index.js";
+import { collabModule } from "./collab/index.js";
 
 export type { ModuleDefinition, ModuleApp } from "./types.js";
 
@@ -61,6 +62,7 @@ export const MODULES: ModuleDefinition[] = [
   captureModule,
   aiModule,
   externalCalendarsModule,
+  collabModule,
 ];
 
 /** Called once by index.ts after the core routers are mounted. Mounts every

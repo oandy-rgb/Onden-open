@@ -10,7 +10,7 @@ describe("unavailable in the browser app", () => {
   });
 
   it("refuses what needs the network or a server, whatever the method", () => {
-    for (const [method, path] of [["POST", "/api/push/subscribe"], ["POST", "/api/bookmark/meta"]] as const) {
+    for (const [method, path] of [["POST", "/api/push/subscribe"], ["POST", "/api/bookmark/meta"], ["POST", "/api/collab/notes/abc/join"], ["GET", "/api/collab/notes/abc/stream"]] as const) {
       expect(unavailableInBrowserApp(method, path), `${method} ${path}`).not.toBeNull();
     }
   });

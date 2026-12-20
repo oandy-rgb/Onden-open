@@ -212,7 +212,7 @@ export type Bootstrap = {
   /** Where each held note's paragraphs are (backend services/blockAnchors); omitted by a ?nodes=none snapshot. */
   note_anchors?: NoteAnchor[];
   /** What the server has switched on; `paragraph_anchors` false/absent hides 「本篇的段落」 and 「獨立出去」. */
-  features?: { block_nodes?: boolean; paragraph_anchors?: boolean };
+  features?: { block_nodes?: boolean; paragraph_anchors?: boolean; realtime_collab?: boolean };
   /** Which anchor each part link written in a held note means (backend services/blockLinks). */
   note_link_bindings?: LinkBinding[];
 };

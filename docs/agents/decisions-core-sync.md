@@ -417,6 +417,22 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 - **守門**：`src/test/guards/moduleState.guard.test.ts`——叫 `…Store` 或頂層有 `let`／Map／Set 的 `lib/` 檔案要登記，未登記清單只減不增。
 - 寫測試時：模組狀態每個測試後都是空的，要用的錨點、快取在 `beforeEach` 放入，不要在檔案頂層放一次就指望它一直在。
 
+## 即時共編實驗（2026-11-10；2026-12-13 接回）
+
+來源：業主 2026-11-02 決定、2026-11-11「派出去」。[realtime-collab.md](../architecture/realtime-collab.md) 開頭說 2026-12-13 把它定為即時共編的過渡（長期換 Eg-walker），但那句沒有連到業主的原話；它和[共編第二期](../decisions/coediting-phase-2.md) §2 的關係等業主確認，這裡不當成已定。全文與限制在 [realtime-collab.md](../architecture/realtime-collab.md)；這裡只留之後改草稿、同步或 `applyBodyChange` 的人要知道的接縫。
+
+- **預設關閉，且關著不改任何行為**：`ONDEN_REALTIME_COLLAB=1` 才掛 `/api/collab`、才有監聽者、bootstrap 才帶 `features.realtime_collab`、前端才下載共編程式（`modules/collab/module.test.ts` 守）。
+- **內文寫入通知**：`applyBodyChange` 在交易提交後呼叫 `services/bodyCommitted.ts` 的 `announceBodyCommitted`（沒有監聽者就立刻返回）。它不是同步機制也不是事件來源，
+  只讓「記憶體裡持有內文副本的東西」（現在只有共編房間）不漏掉**這台伺服器自己**別條路徑的寫入。新增內文寫入路徑不需要另外通知，只要走 `applyBodyChange`。
+  **例外**：從別台節點收到的內文（`receivedDerivation.ts`）不經 `applyBodyChange`、不發這個通知；共編房間靠模組的 `contentCommitted` hook 重讀筆記（realtime-collab.md §6）。
+- **草稿握持**（`lib/data/draftRoomHold.ts` 的 `holdNoteForRoom`，跟著共編才載入；草稿這一邊在 `draftActions.ts`）：房間握持一則筆記時，草稿只顯示房間的字；不自動存內文、`applyRemoteNode` 略過、標題照存；
+  離開時 `release({ stored })`：房間已存＝放手，否則走既有的三方合併路徑。重新載入與登出閘（`prepareEditorForReload`／`prepareEditorForExit`）會等房間存完。
+  **「已儲存」只能來自房間的 `saved` 訊框**（伺服器接受並寫入），不是本機更新。
+- **不用 `rebaseUpdates`**：伺服器逐筆 rebase、瀏覽器逐筆 `receive`（`modules/collab/engine.ts` 開頭說明原因，隨機測試抓到過）。
+- **作者歸屬**：房間按作者分段，每段以那個人現在的身分走 `updateNode`（每段剛好一個版本）；作者存檔前失去權限時不替他存、房間結束、字留在編輯器。
+- **筆記進垃圾桶就關房間**：`modules/collab` 的 `lifecycleCommitted` 節點 hook（提交後、也收別台的修改包）；新的刪除路徑只要走 `nodeLifecycleCommitted` 就會關。
+- **只在伺服器網頁**：`hostCapabilities` 的 `liveEditing`；試用頁與節點頁不載入。
+
 ## 內文的修改紀錄：第 1 批只存（2026-12-13，migration 307；Eg-walker 第 1 步）
 
 - **做什麼**：每個內文版本（`created`、這台第一個版本、收到的除外）在同一筆交易裡多一列 `note_body_edits`：根據的版本（`parent_keys`）、修改（`ops`，UTF-16、以根據版本的文字為座標）、

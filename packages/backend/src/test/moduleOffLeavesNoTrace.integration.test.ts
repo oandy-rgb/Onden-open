@@ -210,7 +210,7 @@ describe.skipIf(!isTestDatabase())("a module switched off leaves no trace", () =
         await checks[check]();
       }
     }
-  });
+  }, 30_000); // every module times every check, each against the database: a few seconds alone, more beside other files
 
   describe.each(SWITCHABLE.map((m) => [m.id, m] as const))("%s", (id, mod) => {
     const offChecks = offChecksFor(id, mod);

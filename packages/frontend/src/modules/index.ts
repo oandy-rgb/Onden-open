@@ -35,6 +35,7 @@ import { importersModule } from "./importers";
 import { graphModule } from "./graph";
 import { captureModule, loadQuickCapture } from "./capture";
 import { handwritingModule } from "./handwriting";
+import { collabModule } from "./collab";
 import { aiModule } from "./ai";
 import { isNote } from "@onden/markdown/contract";
 
@@ -53,7 +54,8 @@ export { QuickCapture, openQuickCapture, isPendingCapture, pendingCaptures, capt
 
 /** Modules that are always available (no switch, not in Settings › Features).
  *  Their backend twins are the backend modules without `library`. */
-export const BUILT_IN_MODULES: readonly BuiltInModule[] = [importersModule, graphModule, captureModule, handwritingModule];
+export const BUILT_IN_MODULES: readonly BuiltInModule[] = [importersModule, graphModule, captureModule, handwritingModule, collabModule];
+
 
 /** The inbox page (modules/capture). It is no nav destination: the shell shows it as
  *  the phone's third 筆記 tab and the desktop sidebar's first row (`id` is what
@@ -88,6 +90,7 @@ export function tagPageSectionsOf(isImported: ModuleFilter = ALL_MODULES): Array
   return MODULES.flatMap((mod) => mod.tagPageSection && isImported(mod.id) ? [{ moduleId: mod.id, Section: mod.tagPageSection }] : []);
 }
 export type { TagPageSectionProps };
+export type { BuiltInModule, NoteEditorCompanionProps, NoteEditorHandle } from "./types";
 
 /** Code that modules load on use but that must work offline: lib/offlineWarmup
  *  fetches these once while online so the service worker keeps them (each is the

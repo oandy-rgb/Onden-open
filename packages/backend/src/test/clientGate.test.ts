@@ -27,6 +27,8 @@ describe("client protocol gate", () => {
       expect(await res.json()).toEqual({ error: "client_too_old" });
     }
     expect((await write(app, "/api/sync/push")).status).toBe(426);
+    // live editing's typing becomes the note's text (modules/collab)
+    expect((await write(app, "/api/collab/notes/abc/updates")).status).toBe(426);
   });
   it("lets a current page write, and never stops a read", async () => {
     const app = appFor(person);

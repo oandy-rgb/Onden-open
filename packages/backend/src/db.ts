@@ -803,6 +803,12 @@ export async function getWorkspaceId() {
 // event. A pool.query() would commit independently and either leave a phantom
 // epoch on a later rollback, or bump before the change is visible (a client
 // reconciling in that window reads the OLD readable set and misses the change).
+/** The workspace's membership epoch now (it moves in the transaction of every write that changes who can read or edit what): what a holder of a
+ *  permission answer compares to know the answer is still the current one. */
+export async function membershipEpochOf(workspaceId: string): Promise<string> {
+  return (await q<{ e: string }>(`SELECT membership_epoch::text AS e FROM workspaces WHERE id = $1`, [workspaceId])).rows[0]?.e ?? "0";
+}
+
 export async function bumpMembershipEpoch(workspaceId: string): Promise<void> {
   const r = await q<{ membership_epoch: string }>(
     `UPDATE workspaces SET membership_epoch = membership_epoch + 1 WHERE id = $1

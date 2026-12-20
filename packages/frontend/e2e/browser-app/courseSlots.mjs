@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/courseSlots.mjs [--shots <dir>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/courseSlots.mjs [--shots <dir>]
 // A course note's weekly class times in real Chromium, on a desktop (1280×800), a touch tablet (1204×714, side panes
 // open) and a phone window (Pixel 5): a folder note shows 「＋ 上課時間」 in the grey line under its title (not in ⋯) → choose 週二 08:00–20:00 → the
 // line says 「每週二 08:00–20:00」 → during that time 「開今天的課堂筆記」 makes 「12/8 課堂筆記」 under the course and opens

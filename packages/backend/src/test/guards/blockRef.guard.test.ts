@@ -71,7 +71,7 @@ describe("block-link fallback is decided once", () => {
   it("a copied block link writes its id only through the paste path", () => {
     // copyBlockLink prepares an id (pending); only pasteBlockLink / the ((-pick write it.
     expect(offenders(/\bpasteBlockLink\(/, [
-      "frontend/src/lib/blockSafety/pendingLink.ts", "frontend/src/components/MarkdownEditor.tsx",
+      "frontend/src/lib/blockSafety/pendingLink.ts", "frontend/src/lib/noteEditorCore.ts",
     ])).toEqual([]);
     expect(offenders(/\bprepareBlockId\(/, ["frontend/src/lib/editorParagraphActions.ts"])).toEqual([]);
   });

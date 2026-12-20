@@ -7,7 +7,7 @@ import postcss, { type AtRule, type Declaration } from "postcss";
 import { basicRule, CSS_LOOK_RULES, declarationContext, declarationLooks, exemptedRules } from "../../../../scripts/appearanceLook.mjs";
 
 export const CSS_RULES = [
-  "css-color", "css-radius", "css-shadow", "css-z-index", "css-font-size", "css-media-width", "css-position-fixed",
+  "css-color", "css-radius", "css-shadow", "css-z-index", "css-font-size", "css-media-width", "css-container-width", "css-position-fixed",
   "css-spacing", "css-line-height", "css-font-weight", "css-letter-spacing", "css-font-family", "css-border-width", "css-opacity",
   "css-duration", "css-easing", "css-control-height", "css-max-width", "css-focus-ring",
 ] as const;
@@ -20,7 +20,7 @@ export const MEDIA_WIDTHS_PX = [600, 900, 1280] as const;
 
 const RULE_OF = (decl: Declaration): CssRule | null => basicRule(decl.prop, decl.value) as CssRule | null;
 
-/** Widths used by width conditions of a media query that are not one of MEDIA_WIDTHS_PX. */
+/** Widths used by width conditions of a @media or @container query that are not one of MEDIA_WIDTHS_PX (same reading for both). */
 export function offStandardMediaWidths(params: string): string[] {
   const bad: string[] = [];
   // `(min-width: 600px)`, `(max-width: 40em)`, and range syntax `(width >= 600px)` / `(600px <= width)`.
@@ -47,9 +47,14 @@ export function cssViolations(source: string, from = "style.css"): { rule: CssRu
       if (look.raw.length && !excused.has(look.rule)) out.push({ rule: look.rule as CssRule, line: decl.source?.start?.line ?? 0 });
     }
   });
-  root.walkAtRules("media", (at: AtRule) => {
-    for (const _ of offStandardMediaWidths(at.params)) out.push({ rule: "css-media-width", line: at.source?.start?.line ?? 0 });
-  });
+  // A container query measures a pane, card or dialog, not the window, so its scale is undecided: it has its own
+  // rule (a ratchet) while @media stays strict.
+  const widthRules = { media: "css-media-width", container: "css-container-width" } as const;
+  for (const [atName, rule] of Object.entries(widthRules)) {
+    root.walkAtRules(atName, (at: AtRule) => {
+      for (const _ of offStandardMediaWidths(at.params)) out.push({ rule, line: at.source?.start?.line ?? 0 });
+    });
+  }
   return out;
 }
 

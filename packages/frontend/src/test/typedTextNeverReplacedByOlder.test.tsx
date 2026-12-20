@@ -74,7 +74,7 @@ function Host() {
   return (
     <MarkdownEditor nodeKey={node?.id} value={state.overviewDraft} nodes={[]} onMediaInsert={async () => null}
       onChange={(markdown) => { if (node) typeIntoDraft(node.id, { markdown }); }}
-      onComposingChange={(on) => { if (node) setEditorComposing(node.id, on); }} />
+      onComposingChange={(on, owner) => { if (node) setEditorComposing(node.id, on, owner); }} />
   );
 }
 
@@ -377,6 +377,67 @@ describe("typed text is never replaced by an older text (report 2026-11-19)", { 
     await phone.arrive([{ ...acceptedRow, markdown: `${accepted}\n別台` }], acceptedAt + 1);
     expect(getAppState().overviewDraft).toBe(`${accepted}\n別台`);
     expect(phone.view.state.doc.toString()).toBe(`${accepted}\n別台`);
+  });
+
+  it("opening another view mid-edit keeps the pending draft and its original save deadline", async () => {
+    await phone.type();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    const other = render(<Host />);
+    await settle();
+    const right = EditorView.findFromDOM(other.container.querySelector(".cm-editor") as HTMLElement)!;
+    expect(right.state.doc.toString()).toBe(phone.typed);
+    expect(world.inflight).toHaveLength(0);
+    expect(getAppState().saveStatus).toBe("unsaved");
+    other.unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    await settle();
+    expect(world.inflight).toHaveLength(1);
+    await phone.deliver(0);
+    expect(world.server.get("a")?.markdown).toBe(phone.typed);
+  });
+
+  it("two real editors share one save, map selections separately and survive closing the second", async () => {
+    const other = render(<Host />);
+    await settle();
+    const right = EditorView.findFromDOM(other.container.querySelector(".cm-editor") as HTMLElement)!;
+    act(() => right.dispatch({ selection: { anchor: 1, head: 3 } }));
+    await phone.type();
+    expect(right.state.doc.toString()).toBe(phone.typed);
+    expect(right.state.selection.main).toMatchObject({ anchor: 1, head: 3 });
+    act(() => right.dispatch({ changes: { from: 0, insert: "右" }, selection: { anchor: 1 }, userEvent: "input.type" }));
+    await settle();
+    const combined = `右${phone.typed}`;
+    expect(phone.view.state.doc.toString()).toBe(combined);
+    expect(phone.view.state.selection.main.head).toBe(combined.length);
+    expect(right.state.selection.main.head).toBe(1);
+    other.unmount();
+    await phone.autosave();
+    expect(world.inflight).toHaveLength(1);
+    await phone.deliver(0);
+    await phone.autosave();
+    expect(world.inflight).toHaveLength(0);
+    expect(world.server.get("a")?.markdown).toBe(combined);
+  });
+
+  it("ending one composition twice cannot release another editor's draft", async () => {
+    const left = Symbol(), right = Symbol();
+    const shown = getAppState().overviewDraft;
+    setEditorComposing("a", true, left);
+    setEditorComposing("a", true, right);
+    const server = world.server.get("a")!;
+    server.markdown = `另一台\n${shown}`;
+    server.at += 1;
+    world.remoteWrites += 1;
+    phone.ask();
+    await phone.answer(0);
+    expect(getNode("a")?.markdown).toBe(server.markdown);
+    act(() => {
+      setEditorComposing("a", false, left);
+      setEditorComposing("a", false, left);
+    });
+    expect(getAppState().overviewDraft).toBe(shown);
+    act(() => setEditorComposing("a", false, right));
+    expect(getAppState().overviewDraft).toBe(server.markdown);
   });
 
   it("an outside text during an IME composition waits for its end, then arrives without moving the caret", async () => {

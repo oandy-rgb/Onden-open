@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/handwritingFillsHeight.mjs [--shots <dir>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/handwritingFillsHeight.mjs [--shots <dir>]
 // A note's 「手寫」 tab takes the height the note area has left (view-pane-fill, ViewTabs.css), in real Chromium at the
 // sizes a tablet and a desktop really have, with the right panel and the left sidebar open and closed, on a phone, and in
 // the side-by-side pane. Per case: the page book ends where the area ends (no empty band under the pen toolbar, the

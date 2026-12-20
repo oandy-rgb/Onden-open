@@ -1,0 +1,60 @@
+/* The map page: list left (280px) and map right on a wide screen; on a narrow one (the page's own width, a container
+ * query) the map fills the page and the list is a sheet at the bottom that pulls up. Colours are the app's tokens; the
+ * pins are one colour (owner, 2026-12-08). */
+/* A direct .workspace-grid child: it claims the middle column, or .full-page gives it 0 width (RssReaderPanel.css). */
+.map-screen { grid-column: 2; width: 100%; container: map-screen / size; height: 100%; min-height: 0; }
+.map-screen-body { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--ac-space-5); height: 100%; min-height: 0; padding: var(--ac-space-5); box-sizing: border-box; }
+.map-screen--empty { display: flex; align-items: center; justify-content: center; }
+.map-screen-quiet { color: var(--ac-muted); }
+.map-list { display: flex; flex-direction: column; min-height: 0; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-bg); overflow: hidden; }
+.map-list-head { display: flex; flex-direction: column; gap: var(--ac-space-4); padding: var(--ac-space-5); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
+.map-list-count { font-weight: var(--ac-fw-semibold); }
+.map-list-items { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 0; }
+.map-list-item { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: var(--ac-space-1) var(--ac-space-5); width: 100%; padding: var(--ac-space-5); border: 0; border-bottom: var(--ac-border-thin) solid var(--ac-line); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.map-list-item:hover, .map-list-item.is-lit { background: var(--ac-accent-tint-7); }
+.map-list-day { grid-row: span 2; color: var(--ac-muted); font-size: var(--ac-fs-caption); font-variant-numeric: tabular-nums; }
+.map-list-title { font-weight: var(--ac-fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-list-excerpt { color: var(--ac-muted); font-size: var(--ac-fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.map-list-missing { margin: 0; padding: var(--ac-space-5); color: var(--ac-muted); font-size: var(--ac-fs-caption); }
+.map-list-grab { display: none; }
+.map-area { position: relative; min-height: 0; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); overflow: hidden; }
+.map-area-note { position: absolute; inset-inline: var(--ac-space-5); top: var(--ac-space-5); margin: 0; padding: var(--ac-space-4) var(--ac-space-5); border-radius: var(--ac-radius-sm); background: var(--ac-surface); color: var(--ac-muted); font-size: var(--ac-fs-caption); box-shadow: var(--ac-shadow-sm); pointer-events: none; }
+
+/* The map itself: MapLibre's canvas, the pins over it, the card by the selected pin. The container takes every touch
+ * (two fingers zoom the map, not the page). */
+.map-canvas { position: absolute; inset: 0; touch-action: none; }
+.map-canvas-gl { position: absolute; inset: 0; }
+.map-canvas-pins { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.map-pin { position: absolute; left: 0; top: 0; width: 18px; height: 18px; transform: translate(calc(var(--pin-x) - 50%), calc(var(--pin-y) - 50%)); padding: 0; border-radius: var(--ac-radius-full); border: var(--ac-border-thick) solid var(--ac-bg); background: var(--ac-accent); box-shadow: var(--ac-shadow-sm); cursor: pointer; pointer-events: auto; }
+.map-pin::after { content: ""; position: absolute; inset: calc(-1 * var(--ac-space-5)); }
+.map-pin--many { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; color: var(--ac-accent-ink); font: inherit; font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-bold); }
+.map-pin.is-lit { background: var(--ac-warning); }
+.map-pin:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
+.map-canvas-note { position: absolute; inset: auto var(--ac-space-5) var(--ac-space-5); margin: 0; color: var(--ac-muted); }
+.map-canvas-card { position: absolute; left: clamp(130px, var(--card-x), calc(100% - 130px)); top: var(--card-y); transform: translate(-50%, calc(-100% - 18px)); width: 240px; }
+.map-card { display: flex; flex-direction: column; gap: var(--ac-space-2); padding: var(--ac-space-5); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-bg); box-shadow: var(--ac-shadow-float); }
+.map-card-day, .map-card-place { color: var(--ac-muted); font-size: var(--ac-fs-caption); display: inline-flex; align-items: center; gap: var(--ac-space-1); }
+.map-card-title { font-size: var(--ac-fs-lg); }
+.map-card-excerpt { color: var(--ac-muted); line-height: var(--ac-lh-ui); }
+.map-card-actions { display: flex; justify-content: flex-end; gap: var(--ac-space-4); }
+
+/* Narrow: the map fills the page, the list is a sheet at the bottom, the card sits at the bottom of the map. */
+@container map-screen (max-width: 600px) {
+  .map-screen-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; padding: 0; gap: 0; }
+  .map-area { grid-row: 1; border: 0; border-radius: 0; }
+  .map-list { grid-row: 2; max-height: 152px; border-radius: var(--ac-radius-lg) var(--ac-radius-lg) 0 0; border-bottom: 0; transition: max-height var(--ac-duration-panel) var(--onden-motion-ease); }
+  .map-list.is-open { max-height: 60cqh; }
+  .map-list-grab { display: block; align-self: center; width: 44px; height: 20px; padding: 0; border: 0; background: none; cursor: pointer; position: relative; }
+  .map-list-grab::before { content: ""; position: absolute; inset-inline: var(--ac-space-2); top: var(--ac-space-4); height: 4px; border-radius: var(--ac-radius-full); background: var(--ac-line); }
+  .map-canvas-card { left: 50%; top: auto; bottom: var(--ac-space-5); transform: translateX(-50%); width: calc(100% - 2 * var(--ac-space-5)); }
+}
+/* No base map on this server: no map to draw, so the list is the page. */
+.map-screen--list-only .map-screen-body { grid-template-columns: minmax(0, 640px); justify-content: center; }
+.map-list-note { margin: 0; padding: var(--ac-space-4) var(--ac-space-5); color: var(--ac-muted); font-size: var(--ac-fs-caption); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
+.map-list-card { padding: var(--ac-space-5); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
+@container map-screen (max-width: 600px) {
+  .map-screen--list-only .map-screen-body { grid-template-rows: minmax(0, 1fr); padding: var(--ac-space-5); }
+  .map-screen--list-only .map-list { grid-row: 1; max-height: none; border-radius: var(--ac-radius-md); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
+}
+@media (prefers-reduced-motion: reduce) { .map-list { transition: none; } }
+.map-canvas-fit { position: absolute; right: var(--ac-space-5); bottom: var(--ac-space-8); box-shadow: var(--ac-shadow-sm); }

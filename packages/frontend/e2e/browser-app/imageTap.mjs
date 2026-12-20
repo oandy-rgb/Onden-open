@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 點圖片不跳走: tapping a picture in the middle of a note (browser app, real editor):
-//   npm run build:browser (repo root), then: node e2e/browser-app/imageTap.mjs [chromium|mobile-chrome] [--shots <dir>]
+//   ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/imageTap.mjs [chromium|mobile-chrome] [--shots <dir>]
 // The caret stays where it was (or the picture is selected), the page does not scroll to the end of the note,
 // the keyboard does not open for the tap, and the picture is still a picture. Two taps: with the editor not focused, and
 // with the caret already on a line above the picture. The picture sits mid-note, so the page is scrolled before the tap

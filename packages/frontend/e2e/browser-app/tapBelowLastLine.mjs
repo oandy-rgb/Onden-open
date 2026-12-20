@@ -68,7 +68,8 @@ try {
         const note = await api("/api/nodes", "POST", { title: `點最後一行下面 ${scenario.name} ${Date.now()}`, markdown: Array.from({ length: scenario.lines }, (_, i) => `第 ${i + 1} 行文字內容`).join("\n\n") });
         for (let i = 0; i < 60; i++) { const st = await api("/api/browser-app/state"); if (!st.json.unsaved && st.json.lastSavedAt !== null) break; await page.waitForTimeout(400); }
         await page.goto(`${site.base}?view=notes&node=${note.json.id}`);
-        await page.locator(".md-editor-cm .cm-content").first().waitFor({ timeout: 60_000 });
+        // The note can be visible read-only until the workspace grants editing. A tap then cannot insert text.
+        await page.locator(".md-editor-cm .cm-content[contenteditable='true']").first().waitFor({ timeout: 60_000 });
         await page.waitForTimeout(800);
         // Writing with the keyboard up: tap the first line first, so the editor is focused and the window has shrunk.
         if (!cold) {

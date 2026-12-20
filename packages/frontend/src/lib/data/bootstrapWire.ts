@@ -1,20 +1,20 @@
 // Decoder for the compact bootstrap (`X-Onden-Bootstrap: lean2`), the one
-// place that knows the format. Its definition and the list of what is left
-// out is backend services/sync/bootstrapWire.ts. decodeBootstrapWire returns
+// place in the app that knows the format. The encoder is backend
+// services/sync/bootstrapWire.ts; what it leaves out and this puts back
+// (version, null columns, defaults, dictionary columns) is defined once in
+// @onden/markdown syncProtocol.ts and read by both. decodeBootstrapWire returns
 // the lean shape the app already handles — full node objects with workspace
 // id, nulls, defaults and tag/actor lists restored, and flat `attributes`
 // rows — so syncEngine.fetchBootstrap carries on with attrs_omitted as before.
 
 import type { Bootstrap } from "../api";
+import {
+  BOOTSTRAP_WIRE_VERSION, WIRE_DICT_LISTS, WIRE_DICT_SCALARS, WIRE_NODE_DEFAULTS, WIRE_NODE_NULLABLE,
+} from "@onden/markdown/contract";
 
-/** Sent by fetchBootstrap. An older server does not know it and answers in
- *  the lean-less shape, which decodeBootstrapWire passes through. */
-export const BOOTSTRAP_HEADER_VALUE = "lean2";
-
-const NODE_NULLABLE = [
-  "parent_id", "presentation", "deleted_at", "deleted_by_event_id", "tag_color", "tag_schema",
-  "collection_views", "reserved_key", "space_id", "last_actor", "last_modified_at",
-] as const;
+/** Sent by fetchBootstrap as `X-Onden-Bootstrap`. An older server does not know
+ *  it and answers in the lean-less shape, which decodeBootstrapWire passes through. */
+export { BOOTSTRAP_HEADER_VALUE } from "@onden/markdown/contract";
 
 type WireBootstrap = Omit<Bootstrap, "nodes" | "attributes"> & {
   wire?: number;
@@ -38,7 +38,7 @@ export function decodeBootstrapWire(data: Bootstrap): Bootstrap {
   if (data === null || typeof data !== "object") throw new BootstrapFormatError("not an object");
   const wire = data as unknown as WireBootstrap;
   if (wire.wire === undefined) return data;
-  if (wire.wire !== 2) throw new Error(`Unsupported bootstrap format ${String(wire.wire)}`);
+  if (wire.wire !== BOOTSTRAP_WIRE_VERSION) throw new Error(`Unsupported bootstrap format ${String(wire.wire)}`);
   if (!Array.isArray(wire.dict)) throw new BootstrapFormatError("no dictionary");
   if (!Array.isArray(wire.nodes)) throw new BootstrapFormatError("nodes is not a list");
   if (typeof data.workspace?.id !== "string") throw new BootstrapFormatError("no workspace");
@@ -54,12 +54,12 @@ export function decodeBootstrapWire(data: Bootstrap): Bootstrap {
   const nodes = wire.nodes.map((n) => {
     if (n === null || typeof n !== "object" || typeof n.id !== "string") throw new BootstrapFormatError("node without an id");
     const node: Record<string, unknown> = {
-      workspace_id: workspaceId, source_type: "manual", node_type: "content", hidden: false, order_stamp: "",
+      workspace_id: workspaceId, ...WIRE_NODE_DEFAULTS,
       ...n,
     };
-    for (const key of NODE_NULLABLE) if (node[key] === undefined) node[key] = null;
-    for (const key of ["space_id", "last_actor"] as const) if (typeof node[key] === "number") node[key] = str(node[key]);
-    for (const key of ["class_tag_ids", "label_tag_ids", "recent_actors"] as const) node[key] = list(node[key]);
+    for (const key of WIRE_NODE_NULLABLE) if (node[key] === undefined) node[key] = null;
+    for (const key of WIRE_DICT_SCALARS) if (typeof node[key] === "number") node[key] = str(node[key]);
+    for (const key of WIRE_DICT_LISTS) node[key] = list(node[key]);
     return node;
   });
 

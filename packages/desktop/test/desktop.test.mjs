@@ -54,6 +54,21 @@ describe("後端啟動參數", () => {
     assert.equal(env.ONDEN_LISTEN_HOST, "127.0.0.1");
     assert.equal(env.PORT, "4000");
   });
+
+  // 裝置之間的同步預設開（業主 2026-12-19）：沒設就不傳（後端的預設就是開）；只有明說關閉值（packages/backend/src/services/peerTransportSwitch.ts）才傳給後端
+  it("裝置同步：沒設不傳、開著不傳；明說 0 或 off 才把關閉值傳給後端（大小寫與空白不影響）", () => {
+    const was = process.env.ONDEN_PEER_TRANSPORT;
+    const envWith = (value) => {
+      if (value === undefined) delete process.env.ONDEN_PEER_TRANSPORT; else process.env.ONDEN_PEER_TRANSPORT = value;
+      return backendEnv({ layout: dataLayout(tmp()), secrets: { ONDEN_SECRET_KEY: "a", BETTER_AUTH_SECRET: "b" }, backendPort: 4000, origin: "http://127.0.0.1:5000", timezone: "UTC" });
+    };
+    try {
+      for (const value of [undefined, "", "1", "no"]) assert.equal("ONDEN_PEER_TRANSPORT" in envWith(value), false, `value ${JSON.stringify(value)}`);
+      for (const value of ["0", "off", " OFF "]) assert.equal(envWith(value).ONDEN_PEER_TRANSPORT, "0", `value ${JSON.stringify(value)}`);
+    } finally {
+      if (was === undefined) delete process.env.ONDEN_PEER_TRANSPORT; else process.env.ONDEN_PEER_TRANSPORT = was;
+    }
+  });
 });
 
 describe("找埠", () => {

@@ -6,7 +6,7 @@
 //   3. ⋯ › 「在這頁後面加一頁…」 › 「PDF 檔…」 with two files: the panel shows their pages as pictures; one page taken out; 「加入」 puts the pages after
 //      the page on screen, the second file's chosen pages after the first's.
 // Screenshots of the panel and the tab go to --shots <dir> (default: none).
-//   npm run build:browser (repo root), then: node e2e/browser-app/notePagesAddDelete.mjs [chromium|mobile-chrome] [--dir dist-browser] [--shots dir]
+//   ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/notePagesAddDelete.mjs [chromium|mobile-chrome] [--dir dist-browser] [--shots dir]
 // The pointer is a mouse (Playwright's mouse events), on the phone size too: a finger or a pen is not tested here.
 import { launch, startSite, openApp, waitSaved, VIEWPORTS } from "../layout-audit/env.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";

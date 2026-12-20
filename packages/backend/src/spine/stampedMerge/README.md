@@ -661,10 +661,12 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 
 - **在頭分岔之後才以快照加入的那台**（已接，2026-12-15，歷史同步第 3 批 #1988）：快照的歷史部分帶每一段現存的內文頭當作基底的字（`spine/historyLayer.ts` THE BASES，連沒有版本指著的、合起來的那段字也帶），收的那台每收到這樣的一頁就重算那幾則筆記顯示的字（`services/stampedJoin.ts` `applyJoinPage`），所以和握有基底的那幾台顯示同一段合起來的字（`bodyShownView.integration`「after the heads diverged」，一般測試，原本的 `it.fails`）。基底只在這台和那則筆記有來歷時才送（那則筆記某個版本的內容、這台替它算出過的合起來的字、或以它的基底收到的字：`historyLayer.ts` TIED TO ITS NOTE、`note_base_links`）：頭的 `meta.base` 是寫的那台自己填的，指著一段無關的字（別則筆記、別的工作區）不會讓它被送出（「a head whose base names an unrelated text」）。修改包也一樣（歷史同步第 4 批 #2327）：包送一則筆記的列時，一起送它的內文頭當作基底的字（`historyLayer.ts` `readBundleHistory`），收的那台在寫列之前先存（`storeBases`，一次收與分段收都是），列寫進來之後也記下它和那則筆記的來歷（`takeBundleHistory`），所以第一次收到這則筆記、頭已經分岔的那台也顯示合起來的字（`bodyShownView.integration`「takes the note by bundle」）。壓實要留著這些字（`formal/lean/README.md`「不在這次證明範圍的」）。
 
-**沒做到的**（釘住）：
+- **兩台各送一個頭**。兩人從同一份合併文字繼續寫，兩台可能各自只剩自己的頭，第三台也可能沒見過上一次合併。快照、修改包、接收後的轉送和清理共用 `dbUnits.ts` 的 `BODY_BASES_SQL`，涵蓋目前這一代的勝出頭與其他頭，排除永久刪除後留下的救回、沒有值的頭和等下一代建立的寫入。傳送前仍需確認筆記在可讀範圍且文字有來歷。清理和永久刪除也保留別則筆記仍顯示的合併文字。見 `noteConflictsShown.integration`「separately delivered body heads」與 `bodyShownView.integration`「a lone head」。
+- **只收到筆記，歷史還沒到**。這時第一次收到的底稿可能正是這次被取代的文字。真 PostgreSQL 先在獨立連線依雜湊排序、去重並存下底稿，記錄被取代的文字時才能看見它，避免等自己那筆交易。後續拒收時，沒被引用的底稿與一般寫入留下的文字一樣，過了寬限期交由清理回收（`bundleHistory.integration`「a base missing from a rows-only join」、`blobGcGrace.integration`「duplicate bases」）。
+- **傳送成本與舊資料**。沿用歷史層的 `base: true`，同一包相同文字只送一次。即使只改了標題，只要送筆記列也可能附上前一次的全文。空包不會主動補送。沒有共同基底時保留各頭供人決定，同一段的衝突仍顯示在清單。
 
-- 寫入帶上 `meta.base` 的那一批（PR #2317）合併之前，產品的寫入不帶基底，所以所有第二個頭都是 `needs-decision`：今天不會自動合併；整合測試在寫入後照那一批的做法補上基底。
-- 人存回的文字剛好等於勝出的頭（不等於顯示的那份；例如在合併的畫面上刪掉另一台加的段落）時，欄位沒變，觸發器不寫標記，頭不會結束，刪掉的段落又出現（`bodyShownView.integration`「exactly the winning head's」，`it.fails`；issue #2346）。
+**限制**：
+
 - 新錨點（段落連結、@ 提及）量在勝出的頭上：只在另一個頭才有的段落，在人存一次之前不能新建段落連結；@ 提及在勝出的頭裡找不到時不建錨點。
 - 投影的真 Postgres（pgroonga）搜尋計畫：本機只有 Postgres 16 加 pg_trgm 代替文字索引驗過形狀（BitmapOr）。pgroonga 的計畫由 `properties/searchUnicode.integration.property.test.ts`「a search over notes with merged views still goes through the text index」在公開 CI 的真 Postgres 上斷言（`needsPgroonga`，PGlite 跳過）：三千則的工作區，投影空的與有列各一次、`enable_seqscan` 關與開各一次，`content_nodes` 只經文字索引與主鍵讀、`&@~` 是索引條件。
 - 投影表沒有文字索引，pgroonga 對合併過的筆記逐列比對 `&@~`，比法接近子字串搜尋，和走索引的分詞不完全一樣：只影響少數合併過的筆記、只在用一個字的一部分搜尋時（`shownTextMatchSql` 的註解）。

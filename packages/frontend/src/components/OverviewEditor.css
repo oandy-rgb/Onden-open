@@ -117,7 +117,11 @@
 .note-document .prop-tag-name[aria-expanded="true"] { text-decoration: none; }
 /* The empty row now holds the line's "·" before the button: folded to 0 wide it must not wrap
  * them onto two lines (that made the line 38px tall, and the note jumped on hover). */
-.note-document .note-meta-line > .title-tag-row--empty { flex-wrap: nowrap; }
+.note-document .note-meta-line > :is(.title-tag-row--empty, .note-place-row--empty) { flex-wrap: nowrap; }
+/* The place: 「📍 台北101 · 在地圖開啟」, two grey words like the history link. */
+.note-document .note-meta-line > .note-place-row { display: inline-flex; align-items: center; flex-wrap: wrap; --meta-inner-gap: 8px; gap: 0 var(--meta-inner-gap); }
+.note-document .note-place-name { display: inline-flex; align-items: center; gap: var(--ac-space-1); }
+.note-document .note-place-row .prop-tag--add { display: inline-flex; align-items: center; padding: 0; background: none; color: var(--ac-muted); border: 0; gap: var(--ac-space-2); white-space: nowrap; font: inherit; cursor: pointer; }
 /* nowrap: folded to max-width 0 (below), 「標籤」 would break a character per line and make
  * the line taller, so the note jumped each time the pointer came near the title. */
 .note-document .obsidian-prop-strip .prop-tag--add { color: var(--ac-muted); border: 0; white-space: nowrap; font-family: inherit; }
@@ -133,19 +137,20 @@
 }
 @media (hover: hover) {
   @container pane (width > 900px) {
-    .note-document .title-tag-row--empty:not(:focus-within) { max-width: 0; overflow: hidden; opacity: 0; }
-    .note-document .note-heading:is(:hover, :focus-within) .title-tag-row--empty { max-width: 12em; overflow: visible; opacity: 1; }
+    /* Folded, it also gives back the line's gap after it, so a part that follows (the place) does not stand two gaps away. */
+    .note-document :is(.title-tag-row--empty, .note-place-row--empty):not(:focus-within) { max-width: 0; overflow: hidden; opacity: 0; margin-inline-end: calc(-1 * var(--ac-space-6)); }
+    .note-document .note-heading:is(:hover, :focus-within) :is(.title-tag-row--empty, .note-place-row--empty) { max-width: 12em; overflow: visible; opacity: 1; margin-inline-end: 0; }
   }
 }
 /* Touch and a narrow pane: no hover (or no room for it), so the tag x shows only on the open chip (its card), and the
  * ＋ is always there, faint. Said twice: a media query and a container query cannot share one condition. */
 @media (hover: none) {
   .note-document .prop-tag--applied:not(:has(.prop-tag-name[aria-expanded="true"])) .prop-tag-remove { display: none; }
-  .note-document .title-tag-row--empty .prop-tag--add { opacity: var(--ac-opacity-disabled); }
+  .note-document :is(.title-tag-row--empty, .note-place-row--empty) .prop-tag--add { opacity: var(--ac-opacity-disabled); }
 }
 @container pane (max-width: 900px) {
   .note-document .prop-tag--applied:not(:has(.prop-tag-name[aria-expanded="true"])) .prop-tag-remove { display: none; }
-  .note-document .title-tag-row--empty .prop-tag--add { opacity: var(--ac-opacity-disabled); }
+  .note-document :is(.title-tag-row--empty, .note-place-row--empty) .prop-tag--add { opacity: var(--ac-opacity-disabled); }
 }
 /* Each clickable word of the grey line has a touch area of 32px (44px on a phone)
  * without growing the line: an invisible box around it, around it. */
@@ -232,11 +237,16 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   .notes-center-wrap > .welcome-banner { width: calc(100% - 40px); }
 }
 
-/* PDF and handwriting embeds use the full viewport minus toolbar+title chrome. */
+/* PDF and handwriting embeds take what the note column has left under the title: the same arrangement as a fill pane (.view-pane-fill,
+   ViewTabs.css), so the toolbar at the foot stays inside the screen at any width, with no number taken off the viewport. This was
+   `height: calc(100dvh - 238px)`, the desktop's chrome: on a phone the host came out taller than the visible area and the toolbar sat
+   behind the bottom bar until the note was scrolled (owner's phone, 2026-11-17). The floor is for a very short computer window, where the
+   column scrolls; a phone's column is one screen high and does not scroll, so ViewTabs.css takes the floor off there (a floor larger than
+   what is left would clip the toolbar's foot again). */
+.note-document .obsidian-tiptap-wrap:has(> .obsidian-tiptap-wrap--media) { flex: 1 1 auto; min-height: 0; }
 .obsidian-tiptap-wrap.obsidian-tiptap-wrap--media {
-  /* On a phone the fixed bottom navigation takes its clearance off too (the variable only exists there). */
-  height: calc(100dvh - 238px - var(--mobile-bottom-clearance, 0px) - env(safe-area-inset-bottom));
-  min-height: 600px;
+  flex: 1 1 auto;
+  min-height: 480px;
 }
 
 /* A handwriting note opens with its pen toolbar (docked under the sheets) on screen: the book may shrink to the least a sheet

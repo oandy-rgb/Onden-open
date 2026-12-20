@@ -6,10 +6,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import ColumnResizer from "../components/ui/ColumnResizer";
 import PaneResizer from "../components/ui/PaneResizer";
-import { fitPaneWidths, maxPaneWidth, setPaneWidth, useColumnWidth, usePaneWidthVars, type PaneColumn } from "../lib/paneWidths";
+import { fitPaneWidths, fitSplit, maxPaneWidth, setPaneWidth, useColumnWidth, usePaneWidthVars, type PaneColumn } from "../lib/paneWidths";
 import { PREFS } from "../lib/prefs";
 
 const BOTH = { sidebar: true, inspector: true };
+
+describe("split content budget", () => {
+  it("folds panels before giving up the second page", () => {
+    expect(fitSplit(1266, 0.9, 240, 300)).toMatchObject({ sidebar: 240, inspector: 300, left: 900 });
+    expect(fitSplit(1265, 0.9, 240, 300)).toMatchObject({ sidebar: 240, inspector: 0, left: 899 });
+    expect(fitSplit(726, 0.9, 240, 300)).toMatchObject({ sidebar: 0, inspector: 0, left: 360 });
+    expect(fitSplit(725, 0.5, 0, 0)).toBeNull();
+  });
+  it("maps pointer and key limits to the same divider position on a wide screen", () => {
+    const fit = fitSplit(2546, 0.2, 240, 300)!;
+    expect(fit.left).toBe(940);
+    expect(fit.at(943)).toBeCloseTo(0.2);
+    expect(fit.at(-10)).toBe(fit.clamp(0.1));
+    expect(fit.at(2600)).toBe(fit.clamp(0.9));
+    expect(fit.min).toBeCloseTo(0.18);
+    expect(fit.max).toBeCloseTo(0.82);
+  });
+});
 
 function setViewport(width: number) {
   Object.defineProperty(window, "innerWidth", { configurable: true, value: width });

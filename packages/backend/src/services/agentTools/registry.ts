@@ -24,6 +24,7 @@ import { loadSkill } from "./loadSkill.js";
 import { proposeTagPack } from "./proposeTagPack.js";
 import { getSessionLog, listMySessions } from "./sessionMemory.js";
 import { ModuleNotImportedError } from "../workspaceModules.js";
+import { withoutAiWithheld } from "../harness/index.js";
 
 // Built-in registry. Day 4-5 adds write tools (updateNode/applyTag/queryView).
 // Third-party tools register via `register(tool)` once the plugin API lands
@@ -237,7 +238,9 @@ async function runRecorded<T>(
       { ok: false, duration_ms: Date.now() - started, message: (err as Error).message, ...record.failureExtra }, { txMeta });
     throw err;
   }
-  if (!record.recordSuccess) return result;
+  // What a note keeps from an AI (its place) leaves no tool or prompt, read or write: the harness's one rule.
+  const filtered = withoutAiWithheld(result);
+  if (!record.recordSuccess) return filtered;
   try {
     await appendEventAsCurrentActor(ctx.actor, ctx.workspaceId, "AGENT_TOOL_CALLED", "tool", auditName,
       { ok: true, duration_ms: Date.now() - started }, { txMeta });
@@ -245,7 +248,7 @@ async function runRecorded<T>(
     if (await actorGoneDuring(ctx.actor, err)) throw err;
     log.error("agent-tools", "call succeeded but its audit record was not written", { tool: auditName, token_id: ctx.actor.tokenScope?.tokenId ?? null, err });
   }
-  return result;
+  return filtered;
 }
 
 /** What a tool call's audit event keeps of its arguments: their names and the

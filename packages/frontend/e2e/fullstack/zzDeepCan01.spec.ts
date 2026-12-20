@@ -103,13 +103,17 @@ test("CAN-01: board create / rename / delete through the UI", async ({ page, bro
   // the typed text (nodeMutations.renameNode: false keeps the rename form open; the writer has reported why).
   await page.route(`**/api/nodes/${bd.id}`, (r) => r.request().method() === "PATCH" ? r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "forbidden" }) }) : r.continue());
   await page.route(`**/api/canvases/${bd.id}`, (r) => r.request().method() === "PATCH" ? r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "forbidden" }) }) : r.continue());
+  // The recovery panel can still show the earlier refused creation. Keep the route in place until this rename really fails.
+  const refusedRename = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith(`/${bd.id}`) && r.status() === 403);
   await rename(`C01Renamed ${stamp}`, `C01Refused ${stamp}`);
+  await refusedRename;
   await expect(page.locator(".failed-write-recovery").filter({ visible: true })).toContainText(forbiddenText);
   expect(await serverTitle(bd.id), "a refused rename changes nothing on the server").toBe(`C01Renamed ${stamp}`);
   await expect(page.locator(".obsidian-page-button", { hasText: `C01Refused ${stamp}` }), "the refused title is not a row").toHaveCount(0);
   await expect(page.locator(".sb-rename-input"), "the form stays open").toHaveValue(`C01Refused ${stamp}`);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.locator(".sb-rename-input").press("Escape");
+  await expect(page.locator(".sb-rename-input")).toHaveCount(0);
   // Empty title: no write; the form stays open.
   await ready(page, `/?view=notes&node=${bd.id}`);
   await (await findRow(page, `C01Renamed ${stamp}`)).click({ button: "right" });

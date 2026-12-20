@@ -7,6 +7,7 @@ import type { SyncDelta, AppliedSyncDelta } from "../localDb";
 import { applyTagCatalog } from "../tagProjection";
 import { applyCanvasMembershipChange } from "../canvasMemberships";
 import { pendingFields } from "./optimisticFields";
+import { rememberBodyVersion } from "./bodyVersions";
 import { nodeOf } from "../nodeIndex";
 import { isTag } from "@onden/markdown/contract";
 import { nodeIndexOf } from "../nodeIndex";
@@ -192,6 +193,8 @@ function tagPlaces(row: ContentNode): Record<string, TagPlace> {
 /** A note row (keepUnanswered over its three journals). `held`: a field was kept, so the note is read again once its edit
  *  has its answer (syncEngine.readAgainWhenAnswered). */
 export function serverCopyOver(incoming: ContentNode, current: ContentNode | undefined): { row: ContentNode; held: boolean } {
+  // which version of the note's text the copy's text is (the next save made on that text names it; bodyVersions.ts)
+  rememberBodyVersion(incoming.id, incoming.markdown, incoming.body_version);
   if (!current) return { row: incoming, held: false };
   const id = incoming.id;
   // A slim row's empty text is "not loaded here", not a value this device holds: it is never kept over a copy.

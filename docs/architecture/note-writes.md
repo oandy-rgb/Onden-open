@@ -237,6 +237,17 @@ Eg-walker 第 1 步第 1 批（[開工計畫](proposals/eg-walker-step1-2026-12-
 只改名、不經 `applyBodyChange` 的白板與任務改名直接呼叫它（修改是空的）。寫修改紀錄在 savepoint 裡、失敗不讓存檔失敗（語句逾時或連線斷掉除外：交易本來就結束了，存檔以那個錯誤失敗）；沒記到的版本記在 `sync_clock.body_edit_misses`（開機寫進紀錄，正式路徑上是 0）。
 還沒有人讀、也還沒帶給別台；合併照舊。
 
+**編輯器說它根據哪一版（第 2 批，2026-12-19）**：存檔隨 `base_markdown` 送 `based_on_version`（版本編號 `note_versions.version_key`），修改紀錄記成 `parent_by = 'editor'`。
+伺服器的條件在 `bodyEdits.ts`：那版是這則筆記、同一代、內容雜湊等於 `base_markdown` 的雜湊、不是 `set_aside`，否則退回用雜湊找；編號格式不對的請求當沒送（`readBasedOnVersion`），不拒絕存檔。
+單筆讀取和存檔回應的版本代號是 `v:` 加上筆記 UUID、冒號和內部版本鍵串接後的 SHA-256 十六進位值。內部版本鍵可能含來源裝置識別碼，不能直接放進這兩種回應。存檔仍接受舊版已排隊的內部鍵，兩種格式都要核對筆記、世代和底稿。
+編號從伺服器來：讀一則筆記（`GET /api/nodes/:id`，`nodeReads.ts` 的 `getLiveNodeRow`）帶 `body_version`（`bodyVersionSql.ts`：這則筆記、目前這一代、內容雜湊等於這一列文字的 SHA-256 的最新一版，雜湊與世代每列只算一次；
+送出的文字不是任何版本時是 `null`），存檔回應帶這次存檔鑄出的版本。讀很多則的路徑（完整啟動資料、同步增量、`/api/sync/nodes`）**不帶**：每列內文多算一次 SHA-256、再到 `note_versions` 找，
+量過（第 2 批進度）：2,000 則 × 5 KB 的完整啟動資料多 25%，統計資料還沒有的嵌入式資料庫更多；只有正在開的那則需要它，而前端把「沒有」當「不知道」、存檔退回用雜湊找。
+前端 `lib/data/bodyVersions.ts` 只在「文字完全相同」時回傳版本（`serverCopyOver` 與 `settleAcceptedSave` 記下）；
+編輯器載入時把版本記在基底旁（`draftActions` 的 `bases`），所以載入後別台把同一段文字改回原樣，也不會換掉它根據的那一版（載入的文字是單筆讀取或自己的存檔回應給的；只靠同步增量送來的文字沒有版本，存檔退回用雜湊找）。
+離線連存的第二筆，基底是第一筆的文字，版本要等第一筆被收下才知道：`withoutRefusedBase` 在每個請求送出前補上（`withBaseVersion`），基底被換掉就丟掉原編號；對不上就不送。本機副本不存版本編號。
+指名版本的存檔和一般存檔一樣在一句 SQL 裡寫完（migration 316 讓 `note_body_edits_record` 接受候選文字帶 `version`）：不另走 savepoint 加好幾句查詢的一般路徑。
+
 ## 離線重送遭拒絕（2026-09-13）
 
 `queued` 只確認本機持久化，不能預先保證伺服器之後接受。重送遇到永久拒絕時，

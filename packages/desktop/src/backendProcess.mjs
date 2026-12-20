@@ -45,8 +45,9 @@ export function backendEnv({ layout, secrets, backendPort, origin, timezone, bui
     LOG_LEVEL: "info",
     // 與視窗載入的前端同一個建置編號：網頁那套「有新版」比對才有東西可比（空＝不送，不誤報舊版）。
     ...(buildId ? { ONDEN_BUILD_ID: buildId } : {}),
-    // 自己的裝置之間的同步（還沒做完，預設關）：業主用 ONDEN_PEER_TRANSPORT=1 開啟 Onden 時才傳給後端，設定裡才出現「加入我的裝置」。
-    ...(process.env.ONDEN_PEER_TRANSPORT === "1" ? { ONDEN_PEER_TRANSPORT: "1" } : {}),
+    // 自己的裝置之間的同步預設開（業主 2026-12-19）：不設就是開，後端不用收到這個變數。業主用 ONDEN_PEER_TRANSPORT=0（或 off）開啟 Onden 時
+    // 才把關閉值傳給後端。關閉值的定義只在 packages/backend/src/services/peerTransportSwitch.ts（外殼不能 import 它，這裡照抄並指向它）。
+    ...(["0", "off"].includes((process.env.ONDEN_PEER_TRANSPORT ?? "").trim().toLowerCase()) ? { ONDEN_PEER_TRANSPORT: "0" } : {}),
   };
 }
 

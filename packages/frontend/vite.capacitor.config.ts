@@ -19,6 +19,7 @@ export default defineConfig({
     "@onden/markdown/note-split": fileURLToPath(new URL("../markdown/src/noteSplit.ts", import.meta.url)),
     "@onden/markdown/note-schedule": fileURLToPath(new URL("../markdown/src/noteSchedule.ts", import.meta.url)),
     "@onden/markdown/note-pages": fileURLToPath(new URL("../markdown/src/notePages.ts", import.meta.url)),
+    "@onden/markdown/place": fileURLToPath(new URL("../markdown/src/place.ts", import.meta.url)),
     "@onden/markdown/snippet": fileURLToPath(new URL("../markdown/src/snippet.ts", import.meta.url)),
     "@onden/markdown/contract": fileURLToPath(new URL("../markdown/src/sharedContract.ts", import.meta.url)),
     "@onden/markdown": fileURLToPath(new URL("../markdown/src/index.ts", import.meta.url)),

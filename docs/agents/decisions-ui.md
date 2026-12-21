@@ -1,6 +1,6 @@
 # 邊界決定：介面（側欄與頂欄、指令面板、匯出、選位置、視角分頁、設定、編輯器）
 
-> 狀態：現行（最後確認 2026-12-20）
+> 狀態：現行（最後確認 2026-12-21）
 > 涵蓋：packages/frontend/src/components/AppTopbar.tsx, packages/frontend/src/components/NoteLocations.tsx, packages/frontend/src/components/SidebarDropChoice.tsx, packages/frontend/src/lib/notePlaces.ts, packages/frontend/src/hooks/useWorkspacePanes.ts, packages/frontend/src/hooks/useUrlLocation.ts, packages/frontend/src/lib/pageScrollRestore.ts, packages/frontend/src/hooks/usePageScrollRestore.ts, packages/frontend/src/hooks/useCommandPalette.ts, packages/frontend/src/hooks/useNoteExport.ts, packages/frontend/src/components/SidebarTagTree.tsx, packages/frontend/src/components/CreateSheet.tsx, packages/frontend/src/components/PlacePicker.tsx, packages/frontend/src/components/viewTabs/**, packages/frontend/src/components/ui/Sheet.tsx, packages/frontend/src/lib/splitViewStore.ts, packages/frontend/src/hooks/useEscapeKey.ts, packages/frontend/src/lib/editorKeyboard.ts, packages/frontend/src/lib/cardDisplay.ts, packages/frontend/src/settings/registry.tsx, packages/frontend/src/modules/review/reviewPlace.ts, packages/frontend/src/components/ui/initialFocus.ts, packages/frontend/src/components/tagPage/FieldPopover.tsx
 
 何時讀：改側欄與頂欄、寫作模式、指令面板、筆記匯出與剪貼簿、移動到…／選位置、筆記與標籤頁的視角分頁、並排、設定頁、編輯器的輸入與鍵盤行為之前。
@@ -206,6 +206,18 @@
 - **短高度打字版面（2026-11-20）**：寫字、鍵盤開著、可見高度低於 520 px（`SHORT_VISIBLE_PX`；平板橫向鍵盤開著約 364）時，頂欄與筆記的分頁列讓路（`html[data-typing-short]`，`global.css`），
   文字多拿到它們的高度；狀態來自同一個鍵盤擁有者（`useEditorKeyboard`），殼只讀這個屬性，沒有第二個偵測器；游標那行在筆記往下捲過時不動（`keepCaretLineStill`），
   在筆記最上面時文字跟著欄位上移那兩列的高度（頂端之上無處可捲）。返回鍵、編輯器自己的工具列不變。檢查 `e2e/browser-app/shortTypingLayout.mjs`。
+  **讓開與回來有短動畫（2026-12-21，擁有者：「我的感覺是上面那塊突然消失」）**：版面仍在屬性一設上就切換（頂端列本來就是 `fixed`；分頁列改成不佔位的絕對定位、貼著欄的頂端），
+  正文在第一格就拿到最終高度，所以游標那行的補償只做一次、不隨動畫逐格重排；兩條列只做 200 ms（`--ac-duration-panel`）的 `transform`＋`opacity` 滑出淡出與滑入淡入，
+  之後 `visibility: hidden`（看不見的列不能被聚焦或讀出），動畫中 `pointer-events: none`。套用既有的動態系統（§4.16）：時間 `--ac-duration-panel`、回來 `--onden-motion-ease`，寫法同 `.ui-sheet-dock`；離開用 `--onden-ease-leave` 是實作者的選擇，擁有者還沒決定；另兩個選項是離開也用 `--onden-motion-ease`，或另加一個跟著鍵盤的時間 token；「減少動態」不另寫規則，沿用 `theme-tokens.css` 那條統一的 0.01 ms（OS 與 `html[data-reduce-motion]` 都適用）。
+  檢查 `e2e/browser-app/typingShortMotion.mjs`（每一格量游標那行、筆記欄高度與兩條列的 opacity）。
+  **和鍵盤一起起跑（2026-12-21，擁有者問：「能不能改成跟著鍵盤同步往上」；以下是實作者的作法，擁有者沒有決定這個作法或數值）**：
+  能不能逐格同步，目前無法下定論：網頁的標準介面（`visualViewport` 的 `resize`、`navigator.virtualKeyboard` 的 `geometrychange`、`env(keyboard-inset-*)`）都沒有提供逐格進度，但 Chromium 內的兩處說法不一致
+  （Android Chrome 的 `CompositorViewHolder` 說鍵盤動畫開始前就以最終 inset 排版、`onProgress` 是空的，也只在 `overlays-content` 才把鍵盤位置傳給網頁；`VirtualKeyboardState` 卻提到 `resizes-content` 會容納動畫中間格）；另有一則 WebKit 的單一回報（2023 年，iOS Safari 在瀏覽器介面展開時到動畫結束才改 visual viewport），那是另一個平台的資料，不是和 Chromium 矛盾，
+  要用實機量測才知道（探針頁沒有放進 repo）。在量到之前只做「同時起跑」：`useVirtualKeyboard` 記住這個寬度下鍵盤升起後的可見高度（`rememberedOpenHeight`，唯一的記錄，沒有第二個偵測器），`useEditorKeyboard` 在取得焦點、鍵盤還沒量到時，
+  若記錄低於 `SHORT_VISIBLE_PX` 就先設 `data-typing-short`；`GUESS_MS` 內鍵盤沒來就撤回，等待期間可見高度完全沒變小才忘掉記錄（實體鍵盤不會每次點都閃一次），來了就交給量到的值。
+  `GUESS_MS = 700` 與總長上限 `GUESS_MAX_MS = 2500` 都是暫定值，沒有任何實機量測的依據。鍵盤大小每變一次，等待就重新計時，第一段還沒過 150 px（還不算「開著」）也算（分段升起、段間有停頓時不會中途把兩條列放回來又收走）；限制：兩段之間停頓超過 `GUESS_MS`，兩條列還是會回來一次，但已經升起一段就不會忘掉記錄，下次點進文字照樣先收；等待期間鍵盤收起也會重新計時，兩條列最多多藏 `GUESS_MS` 才回來。重新計時有總長上限：從預判開始起算最多 `GUESS_MAX_MS`，大小一直變動（間隔都小於 `GUESS_MS`）也不會讓兩條列一直藏著（沒有上限時審查量到 8 秒），到了上限就交給量到的值（鍵盤真的把可見高度壓到 520 px 以下就仍是短版面）。
+  不預判的情形：「減少動態」開著（OS 或設定，`reducedMotion()`）時完全不預判，因為沒有動畫可以重疊，預判錯（實體鍵盤）在減少動態下還會觸發 #3059 的游標行跳動；縮放（`visualViewport.scale` 不是 1）時的高度不當成鍵盤高度記錄（否則放大後的下一次點進文字會白白出入一次）。
+  收起時本來就是失焦或量到高度變大就回來。時間與緩動不變（`--ac-duration-panel`），沒有新的數值。檢查 `e2e/browser-app/typingShortAnticipate.mjs`（含「慢速分段升起」情境）與 `lib/editorKeyboard.test.ts`。
 - **紙在兩種主題都是白的（2026-11-20，擁有者：「紙應該要白色的吧」）**：手寫頁、PDF 頁、嵌在筆記裡的手繪圖（`styles/embeds.css` 的 `.md-drawing-picture`）、引用的手寫區域，底色是 `--ac-pure-white`（`#fff`，兩種主題相同），
   筆跡用存下來的（淺色主題）顏色畫，**不**反轉；周圍的介面仍跟主題。`lib/ink/color.ts` 的明度反轉只給吃主題的面（白板畫布）。筆預設近黑。守門 `inkPaper.guard.test.ts`；`handwritingTab.mjs` 在深色主題量畫布像素。
 - **手寫／PDF 頁與筆工具列在筆記欄置中**：`.view-pane-fill` 左右都是頁面留白（`--ac-page-gutter`）；原本跟表格一樣從 `--view-start` 起算，1204 寬時左邊離螢幕邊 134 px、右邊 24 px。檢查 `handwritingFillsHeight.mjs` 的置中斷言（含 1204×714 側欄開／關）。

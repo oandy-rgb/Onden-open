@@ -1,3 +1,4 @@
+import { rootAttribute } from "./documentAccess";
 // Screen-width and pointer questions, answered without React: the ONE place that calls window.matchMedia
 // (hooks/useIsMobile wraps it for components). lib/ and hooks/ files ask here.
 
@@ -19,6 +20,12 @@ export const COARSE_POINTER_QUERY = "(pointer: coarse)";
 /** Whether the query holds right now; false where matchMedia is missing. */
 export function matchesMedia(query: string): boolean {
   return mediaQueryList(query)?.matches ?? false;
+}
+
+/** "Reduce motion" is in force right now: the OS asks for it, or the setting pinned it (`html[data-reduce-motion]`, settings/appearance).
+ *  Either one ends in styles/theme-tokens.css's one rule (every transition 0.01 ms), so there is nothing to animate. */
+export function reducedMotion(): boolean {
+  return matchesMedia("(prefers-reduced-motion: reduce)") || rootAttribute("data-reduce-motion") === "true";
 }
 
 /** One-off check for event handlers and layout maths (no re-render). */

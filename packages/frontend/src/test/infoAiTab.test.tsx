@@ -214,13 +214,44 @@ describe("the answer goes into the note on the person's say-so", () => {
     turns = [turn({ reply: "可以放進去的答案", sources: [] })];
     const insert = vi.fn();
     const off = registerNoteEditor("open", insert);
+    try {
+      mount();
+      fireEvent.click(await screen.findByRole("button", { name: "Put into the note" }));
+      await waitFor(() => expect(insert).toHaveBeenCalledWith("\n\n可以放進去的答案\n", { endIfNoCaret: true }));
+      expect(sent("POST", "/api/ai-suggestions")).toHaveLength(0);
+      const { getAppState } = await import("../lib/appStore");
+      expect(getAppState().toasts.some((x) => x.message === "Put into the note." && x.action?.label === "Undo")).toBe(true);
+    } finally { off(); }
+  });
+
+  // The panel draws a formula whose `$$` share its lines tidied (lib/aiAnswerMath), but what goes into the note, and what is copied, is the answer as the AI wrote it.
+  const FORMULA_REPLY = "推導如下：\n\n$$\\begin{aligned}\nL(f) &= \\int_0^2 f \\\\\n&= 3\n\\end{aligned}$$\n\n所以 **x**";
+  it("a formula answer is put into the note, at the caret and at the end, character for character as the AI wrote it", async () => {
+    turns = [turn({ reply: FORMULA_REPLY, sources: [] })];
+    const insert = vi.fn();
+    const off = registerNoteEditor("open", insert);
+    try {
+      mount();
+      fireEvent.click(await screen.findByRole("button", { name: "Put into the note" }));
+      await waitFor(() => expect(insert).toHaveBeenCalledWith(`\n\n${FORMULA_REPLY}\n`, { endIfNoCaret: true }));
+    } finally { off(); }
+    cleanup();
+    let text = "內文";
+    vi.spyOn(drafts, "editText").mockImplementation(async (_id, change) => { text = change(text); return "applied"; });
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Put into the note" }));
-    await waitFor(() => expect(insert).toHaveBeenCalledWith("\n\n可以放進去的答案\n", { endIfNoCaret: true }));
-    expect(sent("POST", "/api/ai-suggestions")).toHaveLength(0);
-    const { getAppState } = await import("../lib/appStore");
-    expect(getAppState().toasts.some((x) => x.message === "Put into the note." && x.action?.label === "Undo")).toBe(true);
-    off();
+    await waitFor(() => expect(text).toBe(`內文\n\n${FORMULA_REPLY}\n`));
+  });
+
+  it("「Copy」 copies the answer as the AI wrote it", async () => {
+    turns = [turn({ reply: FORMULA_REPLY, sources: [] })];
+    const written: string[] = [];
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (t: string) => { written.push(t); } } });
+    try {
+      mount();
+      fireEvent.click(await screen.findByRole("button", { name: "Copy" }));
+      await waitFor(() => expect(written).toEqual([FORMULA_REPLY]));
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("without an open editor it is added at the end of the note's text, and undone exactly", async () => {

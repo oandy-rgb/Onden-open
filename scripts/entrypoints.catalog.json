@@ -5619,7 +5619,7 @@
           ]
         }
       ],
-      "use": "import { viewportContent } from \"./appShell/head\";\nexport const phoneViewport = viewportContent(\"web\"); // 各入口頁的差異（viewport-fit、圖示、manifest…）是 head.ts 裡該入口的選項，並寫明理由",
+      "use": "import { viewportContent } from \"./appShell/head\";\nexport const viewport = viewportContent(); // 三個殼共用（viewport-fit=cover 與鍵盤規則）；各入口頁的差異（圖示、manifest…）是 head.ts 裡該入口的選項，並寫明理由",
       "replaces": "在 index.astro、index.html、browser.html 各自手寫 <meta name=\"viewport\">、icon、manifest、theme-color、apple-* meta",
       "rules": [],
       "why": "三份手寫入口頁曾漂移：#1400 只改了 index.html，手機拿不到 interactive-widget=resizes-content，直到 #1412。共用部分只寫一處（資料），入口頁只放位置（index.astro 用 AppHead.astro，其餘由 Vite 外掛 appHeadPlugin 取代 <!-- app-head -->）。守門：appShell.guard.test.ts。"

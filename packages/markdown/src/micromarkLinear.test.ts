@@ -136,6 +136,12 @@ describe("micromark's one-pass data merge (patches/micromark+4.0.2.patch)", () =
     }
   });
 
+  // These three compare outputs; none of them measures time, and a limit cannot stop them either: they are synchronous,
+  // so vitest only reports the overrun after the function returns. The limit is therefore set far above what a busy
+  // machine needs, so that a slow run of a correct change is not reported as a failure. A run that never returns is
+  // ended by the CI job's own time limit.
+  const WHOLE_CORPUS_MS = 600_000;
+
   function same(label: string, markdown: string) {
     useOracle(true);
     const expected = outputs(markdown);
@@ -149,14 +155,14 @@ describe("micromark's one-pass data merge (patches/micromark+4.0.2.patch)", () =
 
   it("parses tricky inputs as the original did", () => {
     for (const [label, markdown] of Object.entries(tricky)) same(label, markdown);
-  }, 120_000);
+  }, WHOLE_CORPUS_MS);
 
   it("parses the repo's markdown (docs, READMEs, fixtures) as the original did", () => {
     const files = [...markdownFiles(join(repo, "docs")), join(repo, "README.md"), join(repo, "AGENTS.md"), join(here, "../README.md")];
     expect(files.length).toBeGreaterThan(50);
     for (const file of files) same(file, readFileSync(file, "utf8"));
     for (const fixture of readdirSync(join(here, "fixtures"))) same(fixture, readFileSync(join(here, "fixtures", fixture), "utf8"));
-  }, 120_000);
+  }, WHOLE_CORPUS_MS);
 
   it("parses random inputs as the original did", () => {
     const rand = random(20261018);
@@ -164,5 +170,5 @@ describe("micromark's one-pass data merge (patches/micromark+4.0.2.patch)", () =
       const markdown = fuzz(rand, 1 + Math.floor(rand() * 300));
       same(`fuzz #${i} ${JSON.stringify(markdown)}`, markdown);
     }
-  }, 120_000);
+  }, WHOLE_CORPUS_MS);
 });

@@ -119,6 +119,9 @@ const FEATURES = [
   // Two fingers never zoom the whole window and interface labels are not selectable (the old root rule put back must zoom).
   ["noPageZoom.mjs"], ["noPageZoom.mjs", "mobile-chrome"],
   ["bigInk.mjs"], ["contentTabRemovable.mjs"], ["phoneAiPanel.mjs"], ["phonePanelMotion.mjs"], ["reviewCardFront.mjs"], ["reviewGroups.mjs"], ["splitNoteWraps.mjs"], ["phoneViewTabs.mjs"], ["tabletViews.mjs"],
+  // A window whose edges the system covers (status bar of an installed web app, a notch, the gesture bar): the top bar, the page, the bottom bar and
+  // the modes without a bar keep clear of them, and with no insets the layout is the old one (--onden-safe-* set by the test; safeArea.mjs).
+  ["safeArea.mjs"],
   // The local edition has no sign-out and no membership gate, even with a check that never finishes (2026-11-23 owner report).
   ["localEditionNoGate.mjs"], ["localEditionNoGate.mjs", "mobile-chrome"],
   // The app opened again in the same tab, or brought back with back/forward, opens; a second tab really open at once is still kept out (issue #2165).

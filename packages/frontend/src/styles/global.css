@@ -156,7 +156,8 @@ button:disabled {
 .app-shell {
   display: block;
   min-height: 100dvh;
-  padding: 0;
+  /* What the system covers at the sides (a cut-out when the screen is held sideways); the fixed bars pad themselves. */
+  padding: 0 var(--onden-safe-right) 0 var(--onden-safe-left);
   /* Hard cap horizontal — no child should ever cause horizontal scroll.
    * Trumps any descendent that forgets to box-sizing border-box. `clip`, not
    * `hidden`: hidden makes the shell a scroll container, and the phone note
@@ -465,7 +466,7 @@ h3 {
   /* Sits inside .workspace-grid which has padding-top: 48px for the fixed
    * topbar. Using 100dvh here would force the page total to (48 + 100dvh)
    * and let the user scroll down into 48px of dead space. */
-  min-height: calc(100dvh - var(--ac-topbar-height));
+  min-height: var(--ac-workspace-height);
   background: var(--ac-bg);
 }
 
@@ -477,7 +478,7 @@ h3 {
   gap: 0;
   /* Cap height to the viewport (minus topbar) so inner sections scroll
    * instead of pushing the page taller than the screen. */
-  height: calc(100dvh - var(--ac-topbar-height));
+  height: var(--ac-workspace-height);
   overflow-y: auto;
   /* Hard-cap horizontal too — prevent Properties / Parent rows from
    * blowing past the column edge on narrow screens. */
@@ -540,7 +541,7 @@ h3 {
    * the editor a whole viewport below the strip creates dead space under both
    * sidebars and makes the entire desktop page scroll. */
   .overview-workspace {
-    height: calc(100dvh - var(--ac-topbar-height));
+    height: var(--ac-workspace-height);
     min-height: 0;
   }
   .overview-workspace .obsidian-sidebar,
@@ -559,7 +560,7 @@ h3 {
      attribute and the height only on such browsers). */
   html[data-kb-bar] .overview-workspace .obsidian-main { margin-bottom: var(--ac-kb-bar-height, 0px); }
   body.onden-zen .overview-workspace,
-  html[data-typing-short] .overview-workspace { height: 100dvh; }
+  html[data-typing-short] .overview-workspace { height: calc(100dvh - var(--onden-safe-top) - var(--onden-safe-bottom)); }
 }
 
 .inbox-promote-btn {
@@ -840,15 +841,15 @@ body.onden-zen .tiptap-slash-hint {
    the editor's own bar stay). Their rows give the height back to the text; Back and the bar's own buttons are unchanged. */
 html[data-typing-short] .app-topbar,
 html[data-typing-short] .center-lens-bar { display: none; }
-html[data-typing-short] .workspace-grid { padding-top: 0; }
+html[data-typing-short] .workspace-grid { padding-top: var(--onden-safe-top); }
 /* The notes workspace itself owns the columns; hiding the left rail must
    also release its column. The app shell reserves room for desktop/mobile nav. */
-body.onden-zen .app-shell,
-body.onden-zen .workspace-grid { padding: 0 !important; }
+body.onden-zen .app-shell { padding: 0 !important; }
+body.onden-zen .workspace-grid { padding: var(--onden-safe-top) var(--onden-safe-right) 0 var(--onden-safe-left) !important; }
 body.onden-zen .overview-workspace.obsidian-workspace {
   display: flex;
-  min-height: 100dvh;
-  height: 100dvh;
+  min-height: calc(100dvh - var(--onden-safe-top) - var(--onden-safe-bottom));
+  height: calc(100dvh - var(--onden-safe-top) - var(--onden-safe-bottom));
   background: var(--ac-bg);
 }
 body.onden-zen .notes-center-wrap { width: 100%; min-width: 0; }
@@ -938,14 +939,14 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
 }
 
 .md-mobile-toolbar {
-  left: 0;
-  right: 0;
+  left: var(--onden-safe-left);
+  right: var(--onden-safe-right);
   bottom: var(--kb-inset, 0px);
   z-index: var(--z-kb-toolbar);
   display: flex;
   align-items: stretch;
   gap: var(--ac-space-2);
-  padding: var(--ac-space-4) var(--ac-space-4) calc(var(--ac-space-4) + env(safe-area-inset-bottom, 0px));
+  padding: var(--ac-space-4) var(--ac-space-4) calc(var(--ac-space-4) + var(--onden-safe-bottom));
   background: var(--ac-surface);
   border-top: var(--ac-border-thin) solid var(--ac-line);
   box-shadow: none;
@@ -1288,7 +1289,7 @@ button.wikilink-token {
   border-width: 0 var(--ac-border-thin);
   border-radius: 0;
   /* Sits inside .workspace-grid (padding-top: 48px). */
-  height: calc(100dvh - var(--ac-topbar-height));
+  height: var(--ac-workspace-height);
   display: flex;
   flex-direction: column;
 }
@@ -1297,12 +1298,15 @@ button.wikilink-token {
   top: 0;
   left: 0;
   right: 0;
-  height: 48px;
+  /* The bar's own 48px plus the status bar's strip above it (--ac-topbar-height, chrome-heights.css): the bar's background fills the strip,
+     the buttons sit in the 48px below it, and the side insets (a cut-out held sideways) keep them off the screen's rounded edge. */
+  height: var(--ac-topbar-height);
+  box-sizing: border-box;
   z-index: var(--z-pane-overlay);
   display: flex;
   align-items: center;
   gap: var(--ac-space-5);
-  padding: 0 var(--ac-space-6);
+  padding: var(--onden-safe-top) max(var(--ac-space-6), var(--onden-safe-right)) 0 max(var(--ac-space-6), var(--onden-safe-left));
   /* Frosted paper — the surface behind shows through faintly so the topbar
      reads as part of the same sheet, not a bar bolted on top. */
   background: color-mix(in srgb, var(--ac-surface) 80%, transparent);
@@ -1333,7 +1337,9 @@ button.wikilink-token {
 }
 
 .workspace-grid {
-  padding-top: var(--ac-space-10);
+  /* Room for the fixed top bar (its 48px and the status bar's strip). Where the bar is hidden (zen, a phone's note page, typing with the
+     keyboard up, a reader) this goes back to --onden-safe-top, or 0 where a strip of the page's own takes that place. */
+  padding-top: var(--ac-topbar-height);
 }
 @media (max-width: 900px) {
   /* The bottom bar (MobileNav) is position:fixed (~56px + safe-area) and
@@ -1343,7 +1349,7 @@ button.wikilink-token {
    * the bar's height so the page scrolls content clear of it. */
   .workspace-grid {
     padding-left: 0;
-    padding-bottom: calc(64px + env(safe-area-inset-bottom));
+    padding-bottom: calc(64px + var(--onden-safe-bottom));
   }
 }
 
@@ -1582,12 +1588,12 @@ pre {
 
 @media (max-width: 900px) {
   .app-shell {
-    padding: 0;
+    padding: 0 var(--onden-safe-right) 0 var(--onden-safe-left);
   }
 
   .workspace-grid {
     display: block;
-    min-height: calc(100dvh - 45px);
+    min-height: calc(100dvh - 45px - var(--onden-safe-bottom));
   }
 
   /* Specificity bump: ObsidianImport.css sets the desktop grid for
@@ -1637,7 +1643,7 @@ pre {
   .overview-mobile-tabs {
     display: flex;
     position: sticky;
-    top: 48px;
+    top: var(--ac-topbar-height);
     /* Below the topbar (50), above content (auto). The topbar sits at 0–48 and
        this strip at 48+, so they never overlap — lowering z only lets the
        topbar's stacking context (which traps the account dropdown, anchored
@@ -1654,7 +1660,8 @@ pre {
      fixed-vs-sticky desync. The LIST level (no body class) keeps the brand bar. */
   body.onden-note-detail .app-topbar { display: none; }
   body.onden-note-detail .workspace-grid { padding-top: 0; }
-  body.onden-note-detail .overview-mobile-tabs { top: 0; }
+  /* The strip is the top of the screen here, so it grows by the status bar's strip itself (its own background fills it). */
+  body.onden-note-detail .overview-mobile-tabs { top: 0; padding-top: var(--onden-safe-top); }
 
   .overview-mobile-tabs button {
     flex: 1;
@@ -1860,10 +1867,10 @@ pre {
     flex-shrink: 0;
   }
 
-  /* Clear the fixed/sticky topbar (48px) plus the device safe-area inset so the
-   * note title / main content isn't tucked under the bar or the notch. */
+  /* Clear the fixed/sticky bar so the note title / main content isn't tucked under it. The status bar's strip is the bar's own
+   * (--ac-topbar-height, or the note strip's padding), so it is not added here a second time. */
   .obsidian-main {
-    padding-top: calc(var(--ac-space-8) + env(safe-area-inset-top));
+    padding-top: var(--ac-space-8);
   }
 }
 
@@ -1880,14 +1887,14 @@ pre {
 }
 
 .toast-stack {
-  bottom: 24px;
+  bottom: calc(24px + var(--onden-safe-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
   gap: var(--ac-space-4);
-  width: min(480px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - 32px - 2 * max(var(--onden-safe-left), var(--onden-safe-right))));
   max-height: min(50dvh, calc(100dvh - var(--ac-topbar-height)));
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1965,15 +1972,15 @@ pre {
 
 @media (max-width: 900px) {
   .toast-stack {
-    bottom: calc(var(--mobile-bottom-clearance, 70px) + 8px + env(safe-area-inset-bottom));
+    bottom: calc(var(--mobile-bottom-clearance, 70px) + 8px + var(--onden-safe-bottom));
     max-height: 45dvh;
   }
   :root:has(.fwr-collapsed) .toast-stack {
-    bottom: calc(var(--mobile-bottom-clearance, 70px) + 64px + env(safe-area-inset-bottom));
+    bottom: calc(var(--mobile-bottom-clearance, 70px) + 64px + var(--onden-safe-bottom));
   }
   /* The open recovery panel (up to 40dvh) owns the bottom; toasts rise above it. */
   :root:has(.failed-write-recovery:not(.fwr-collapsed)) .toast-stack {
-    bottom: calc(var(--mobile-bottom-clearance, 70px) + 40dvh + 16px + env(safe-area-inset-bottom));
+    bottom: calc(var(--mobile-bottom-clearance, 70px) + 40dvh + 16px + var(--onden-safe-bottom));
   }
   .toast-dismiss { width: 44px; height: 44px; }
   .toast-action { min-height: 44px; }
@@ -2141,7 +2148,7 @@ pre {
 
 /* ── Login ── */
 .login-loading { display: flex; align-items: center; justify-content: center; height: 100dvh; color: var(--ac-muted); font-size: var(--ac-fs-small); }
-.login-gate { display: flex; align-items: center; justify-content: center; min-height: 100dvh; min-height: 100dvh; padding: var(--ac-space-8) var(--ac-space-6); background: var(--ac-bg); }
+.login-gate { display: flex; align-items: center; justify-content: center; min-height: 100dvh; padding: max(var(--ac-space-8), var(--onden-safe-top)) max(var(--ac-space-6), var(--onden-safe-right)) max(var(--ac-space-8), var(--onden-safe-bottom)) max(var(--ac-space-6), var(--onden-safe-left)); background: var(--ac-bg); }
 .login-card { width: 320px; max-width: 100%; display: flex; flex-direction: column; gap: var(--ac-space-6); padding: var(--ac-space-9); background: var(--ac-surface); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); }
 .login-logo { font-size: var(--ac-fs-h3); font-weight: var(--ac-fw-bold); color: var(--ac-ink); text-align: center; letter-spacing: var(--onden-tracking-tight); }
 .login-connection { width: 380px; padding: clamp(var(--ac-space-8), 5vw, var(--ac-space-9)); }
@@ -2194,7 +2201,7 @@ pre {
   flex-direction: column;
   flex: 1;
   /* Sits inside .workspace-grid (padding-top: 48px). */
-  min-height: calc(100dvh - var(--ac-topbar-height));
+  min-height: var(--ac-workspace-height);
   background: var(--ac-bg);
 }
 .tasks-mode-header {

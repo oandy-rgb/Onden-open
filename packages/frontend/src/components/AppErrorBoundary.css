@@ -7,7 +7,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--ac-space-5);
-  padding: var(--ac-space-8);
+  padding: max(var(--ac-space-8), var(--onden-safe-top)) max(var(--ac-space-8), var(--onden-safe-right)) max(var(--ac-space-8), var(--onden-safe-bottom)) max(var(--ac-space-8), var(--onden-safe-left));
   background: var(--ac-bg);
   color: var(--ac-ink);
   text-align: center;

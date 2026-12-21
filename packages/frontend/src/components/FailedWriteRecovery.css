@@ -7,7 +7,7 @@
  * is blocked. */
 
 .failed-write-recovery {
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: max(16px, var(--onden-safe-bottom));
   right: 16px;
   pointer-events: none;
   z-index: var(--z-notice-top); /* above toasts when no modal is open; under a modal it is portaled into the dialog (TopLayerPortal) */
@@ -16,7 +16,7 @@
   gap: var(--ac-space-4);
   width: min(440px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
-  max-height: min(45dvh, calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  max-height: min(45dvh, calc(100dvh - 32px - var(--onden-safe-top) - var(--onden-safe-bottom)));
   align-items: stretch;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -115,7 +115,7 @@
 
 @media (max-width: 900px) {
   .failed-write-recovery {
-    bottom: calc(var(--mobile-bottom-clearance, 70px) + 8px + env(safe-area-inset-bottom));
+    bottom: calc(var(--mobile-bottom-clearance, 70px) + 8px + var(--onden-safe-bottom));
     right: 12px;
     max-height: 40dvh;
   }

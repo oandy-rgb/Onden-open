@@ -18,7 +18,8 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 0;
-    padding: 0;
+    /* Each segment pads itself sideways; the bar adds only what the system covers (the status bar above, a cut-out at the sides). */
+    padding: var(--onden-safe-top) var(--onden-safe-right) 0 var(--onden-safe-left);
   }
   .app-topbar .app-topbar-left,
   .app-topbar .app-topbar-center,

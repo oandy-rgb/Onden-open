@@ -49,7 +49,7 @@
 .note-ai-source-block { margin-left: var(--ac-space-2); color: var(--ac-muted); }
 .note-ai-proposed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ac-space-4); font-size: var(--ac-fs-caption); color: var(--ac-ink); }
 
-.note-ai-composer { flex-shrink: 0; padding: var(--ac-space-2) 0 calc(var(--ac-space-2) + env(safe-area-inset-bottom, 0px)); background: inherit; }
+.note-ai-composer { flex-shrink: 0; padding: var(--ac-space-2) 0 calc(var(--ac-space-2) + var(--onden-safe-bottom)); background: inherit; }
 .note-ai-box { position: relative; display: flex; flex-direction: column; gap: var(--ac-space-4); }
 .note-ai-scope-list { display: flex; flex-wrap: wrap; gap: var(--ac-space-2); margin: 0; padding: 0; list-style: none; }
 .note-ai-clear { align-self: flex-end; flex: none; color: var(--ac-muted); }

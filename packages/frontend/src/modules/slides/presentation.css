@@ -7,7 +7,7 @@
   display: flex; flex-direction: column;
   background: var(--ac-bg); color: var(--ac-ink);
   touch-action: pan-y; outline: none;
-  padding: max(var(--ac-space-6), env(safe-area-inset-top)) var(--ac-space-6) max(var(--ac-space-5), env(safe-area-inset-bottom));
+  padding: max(var(--ac-space-6), var(--onden-safe-top)) var(--ac-space-6) max(var(--ac-space-5), var(--onden-safe-bottom));
 }
 .presentation-stage {
   flex: 1 1 auto; min-height: 0; display: grid; place-items: center;

@@ -17,8 +17,6 @@ export type HeadEntry =
 interface ShellOptions {
   title: string;
   description: string;
-  /** `viewport-fit=cover` lets the page draw under the notch; the web page has never asked for it. */
-  viewportFitCover: boolean;
   /** href of the tab icon; null = the shell links none (Capacitor has the app's native icon). */
   icon: string | null;
   /** href of the web app manifest; null = none (only the installable web page has one). */
@@ -29,15 +27,18 @@ interface ShellOptions {
   appleTitle: string | null;
 }
 
+/** `viewport-fit=cover` is in the viewport of every shell, not an option. It lets the page draw under the notch and the system bars and makes the browser
+ *  report how far they reach (`env(safe-area-inset-*)`, read once as --onden-safe-* in styles/chrome-heights.css). Without it `env()` is always 0, so
+ *  where the system draws the window edge to edge (an installed web app on Android, an iPhone's home-screen app, the Android app) the top bar would sit
+ *  under the status bar and nothing in the page could move it. Where the system leaves the bars their own room the insets are 0 and nothing changes. */
+export const SHARED_VIEWPORT = ["width=device-width", "initial-scale=1.0", "viewport-fit=cover"] as const;
 /** The keyboard rule is in the viewport of every shell, not an option: lib/editorKeyboard relies on it (decisions-ui). */
-export const SHARED_VIEWPORT = ["width=device-width", "initial-scale=1.0"] as const;
 export const KEYBOARD_RULE = "interactive-widget=resizes-content";
 
 export const APP_SHELLS: Record<AppShell, ShellOptions> = {
   web: {
     title: "Onden",
     description: "Onden knowledge website studio",
-    viewportFitCover: false,
     icon: "/favicon.svg",
     manifest: "/manifest.webmanifest",
     themeColor: true,
@@ -46,7 +47,6 @@ export const APP_SHELLS: Record<AppShell, ShellOptions> = {
   capacitor: {
     title: "Onden",
     description: "Onden knowledge website studio",
-    viewportFitCover: true,
     icon: null,
     manifest: null,
     themeColor: false,
@@ -55,7 +55,6 @@ export const APP_SHELLS: Record<AppShell, ShellOptions> = {
   browser: {
     title: "Onden 試用版",
     description: "Onden 試用版：打開就能寫，資料只存在這個瀏覽器。",
-    viewportFitCover: true,
     // Relative: the browser app can be served from any folder (vite.browser.config.ts `base: "./"`).
     icon: "./favicon.svg",
     manifest: null,
@@ -64,9 +63,9 @@ export const APP_SHELLS: Record<AppShell, ShellOptions> = {
   },
 };
 
-/** The viewport content of `shell`; the one place the keyboard rule is written. */
-export function viewportContent(shell: AppShell): string {
-  return [...SHARED_VIEWPORT, ...(APP_SHELLS[shell].viewportFitCover ? ["viewport-fit=cover"] : []), KEYBOARD_RULE].join(", ");
+/** The viewport content every shell shares; the one place the keyboard rule and the edge-to-edge request are written. */
+export function viewportContent(): string {
+  return [...SHARED_VIEWPORT, KEYBOARD_RULE].join(", ");
 }
 
 /** Head entries in render order. `themeColorLight` is required for (and only used by) shells with `themeColor`. */
@@ -74,7 +73,7 @@ export function appHeadEntries(shell: AppShell, themeColorLight?: string): HeadE
   const o = APP_SHELLS[shell];
   const entries: HeadEntry[] = [
     { tag: "meta", attrs: { charset: "UTF-8" } },
-    { tag: "meta", attrs: { name: "viewport", content: viewportContent(shell) } },
+    { tag: "meta", attrs: { name: "viewport", content: viewportContent() } },
     { tag: "meta", attrs: { name: "description", content: o.description } },
     { tag: "title", text: o.title },
   ];

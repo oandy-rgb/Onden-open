@@ -128,14 +128,14 @@
 }
 .ui-menu--sheet {
   top: auto;
-  left: 0;
-  right: 0;
+  left: var(--onden-safe-left);
+  right: var(--onden-safe-right);
   bottom: 0;
-  width: 100%;
+  width: auto;
   max-width: 100%;
   max-height: var(--ui-sheet-max-height);
   gap: var(--ac-space-4);
-  padding: var(--ac-space-4) var(--ac-space-5) calc(var(--ac-space-5) + env(safe-area-inset-bottom, 0px));
+  padding: var(--ac-space-4) var(--ac-space-5) calc(var(--ac-space-5) + var(--onden-safe-bottom));
   border-width: var(--ac-border-thin) 0 0;
   border-radius: var(--ui-sheet-radius);
   animation: var(--ui-sheet-animation);
@@ -175,7 +175,7 @@
 .ui-modal.ui-sheet-layer--bottom > .ui-sheet { border-radius: var(--ui-sheet-radius); }
 @media (width > 600px) { .ui-modal.ui-sheet-layer--bottom[open] { align-items: flex-end; } }
 @media (max-width: 600px) {
-  .ui-modal.ui-sheet-layer { padding: 0; }
+  .ui-modal.ui-sheet-layer { padding: 0 var(--onden-safe-right) 0 var(--onden-safe-left); }
   .ui-modal.ui-sheet-layer[open] { align-items: flex-end; justify-content: center; }
   .ui-modal.ui-sheet-layer > .ui-sheet {
     --ui-sheet-transition: margin-bottom, max-height, padding-bottom;
@@ -188,7 +188,7 @@
     max-height: var(--ui-sheet-room);
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding-bottom: calc(var(--ac-space-6) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--ac-space-6) + var(--onden-safe-bottom));
     border: var(--ac-border-thin) solid var(--ac-line);
     border-width: var(--ac-border-thin) 0 0;
     border-radius: var(--ui-sheet-radius);
@@ -219,6 +219,7 @@
   position: fixed;
   left: 0;
   right: 0;
+  padding-inline: var(--onden-safe-left) var(--onden-safe-right);
   bottom: calc(var(--ui-dock-lift, 0px) + var(--ui-dock-nav));
   z-index: var(--z-floating-panel);
   box-sizing: border-box;
@@ -231,7 +232,7 @@
   background: var(--ac-surface);
   color: var(--ac-ink);
   box-shadow: var(--ac-shadow-sheet);
-  --ui-dock-room: calc(100dvh - var(--ui-dock-lift, 0px) - var(--ui-dock-nav) - var(--ui-sheet-gap-top) - env(safe-area-inset-top, 0px));
+  --ui-dock-room: calc(100dvh - var(--ui-dock-lift, 0px) - var(--ui-dock-nav) - var(--ui-sheet-gap-top) - var(--onden-safe-top));
 }
 /* The bottom navigation is hidden while the editor's keyboard row shows; and the keyboard covers it while typing here. */
 body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui-dock-nav: 0px; }
@@ -330,7 +331,7 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
   height: 100%;
   max-height: none;
   margin: 0;
-  padding: var(--ac-space-8);
+  padding: max(var(--ac-space-8), var(--onden-safe-top)) max(var(--ac-space-8), var(--onden-safe-right)) max(var(--ac-space-8), var(--onden-safe-bottom)) max(var(--ac-space-8), var(--onden-safe-left));
   border: 0;
   background: transparent;
   color: var(--ac-ink);
@@ -341,7 +342,7 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
 .ui-modal::backdrop { background: var(--ac-scrim); animation: onden-fade-in var(--onden-motion-fast) var(--onden-motion-ease); }
 .ui-modal > * { animation: onden-pop-in var(--onden-motion-base) var(--onden-motion-ease); }
 .ui-modal:focus { outline: none; }
-@media (max-width: 600px) { .ui-modal { padding: var(--ac-space-5); } }
+@media (max-width: 600px) { .ui-modal { padding: max(var(--ac-space-5), var(--onden-safe-top)) max(var(--ac-space-5), var(--onden-safe-right)) max(var(--ac-space-5), var(--onden-safe-bottom)) max(var(--ac-space-5), var(--onden-safe-left)); } }
 
 /* Drag handle on the inner edge of a desktop side pane or a page's list column (components/ui/PaneHandle).
  * The line is invisible until hover, keyboard focus or a drag. */
@@ -361,7 +362,7 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
   display: block;
   pointer-events: none;
   left: var(--pane-preview-x);
-  inset-block: 48px 0;
+  inset-block: var(--ac-topbar-height) 0;
   width: 2px;
   background: var(--ac-accent);
   z-index: var(--z-floating-panel);
@@ -407,10 +408,10 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
   top: 0;
   left: 0;
   width: 6px;
-  height: calc(100dvh - var(--ac-topbar-height));
+  height: var(--ac-workspace-height);
 }
 /* The handle starts 2px inside the pane's padding edge (margin above): the line goes back against the border. */
-.pane-resizer--inspector::after { height: calc(100dvh - var(--ac-topbar-height)); bottom: auto; left: -2px; transform: none; }
+.pane-resizer--inspector::after { height: var(--ac-workspace-height); bottom: auto; left: -2px; transform: none; }
 /* A finger is not a pointer: the line stays 2px, the strip a finger can catch it in is --ac-space-8 (24px) wide.
  * It lies inside the pane (the panes clip at their border), over the pane's own padding first. */
 @media (pointer: coarse) {

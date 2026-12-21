@@ -8,7 +8,7 @@
 
 @media (max-width: 900px) {
   .mobile-shell { display: block; }
-  .mobile-sync-strip { bottom: calc(var(--ac-mobile-nav-height) + env(safe-area-inset-bottom)); left: 0; right: 0; z-index: var(--z-bar); background: var(--ac-surface); border-top: var(--ac-border-thin) solid var(--ac-line); }
+  .mobile-sync-strip { bottom: calc(var(--ac-mobile-nav-height) + var(--onden-safe-bottom)); left: 0; right: 0; padding-inline: var(--onden-safe-left) var(--onden-safe-right); z-index: var(--z-bar); background: var(--ac-surface); border-top: var(--ac-border-thin) solid var(--ac-line); }
   .mobile-sync-strip .sync-status { border: 0; border-radius: 0; }
   /* On the root: toasts and the recovery panel are portalled to <body>, outside the app shell, and only inherit from here. */
   :root:has(.mobile-sync-strip) { --mobile-bottom-clearance: 100px; --ac-mobile-sync-strip-height: 44px; }
@@ -23,7 +23,7 @@
     background: var(--ac-surface);
     border-top: var(--ac-border-thin) solid var(--ac-line);
     box-shadow: var(--ac-edge-up);
-    padding-bottom: env(safe-area-inset-bottom);
+    padding: 0 var(--onden-safe-right) var(--onden-safe-bottom) var(--onden-safe-left);
   }
 
   .mobile-nav-btn {

@@ -12,7 +12,8 @@
   position: relative;
 }
 
-/* 「放大」 is the shared .pane--expanded (ExpandPaneButton.css). */
+/* 「放大」 is the shared .pane--expanded (ExpandPaneButton.css); it covers the window, so what the system covers at the edges is padding. */
+.pdf-node.pane--expanded { padding: var(--onden-safe-top) var(--onden-safe-right) var(--onden-safe-bottom) var(--onden-safe-left); }
 
 /* The one toolbar (InkToolbar) is the whole chrome; in fullscreen the Exit
    button sits beside it in the same row, so it never covers a tool. */

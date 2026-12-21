@@ -153,6 +153,7 @@ export function buildNoteExportCss(manifest: Manifest): string {
   return (fontImport + katexBlock + `\n${MARKDOWN_ELEMENTS_CSS}\n` + `
 /* ── Reset ── */
 *{box-sizing:border-box;margin:0;padding:0}
+html{touch-action:manipulation;}
 
 /* ── Design tokens ── */
 :root{

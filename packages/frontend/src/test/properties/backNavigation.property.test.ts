@@ -52,7 +52,7 @@ import { describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { act, renderHook, type RenderHookResult } from "@testing-library/react";
 import { useEffect, useState } from "react";
-import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
+import { PROPS_RUNS, PROPS_SEED, INCLUDE_KNOWN } from "../helpers/propsConfig";
 import { installFakeCloseWatcher, liveWatchers, requestClose } from "../fakeCloseWatcher";
 
 // The data layer is a long import chain (sync engine, local database) that the location hooks only touch for
@@ -60,7 +60,6 @@ import { installFakeCloseWatcher, liveWatchers, requestClose } from "../fakeClos
 vi.mock("../../lib/data", () => ({ runBackgroundWrite: (work: Promise<unknown>) => { void work.catch(() => {}); }, canvasWriter: {} }));
 
 const RUNS = process.env.PROPS_RUNS ? PROPS_RUNS : Math.min(PROPS_RUNS, 80);
-const INCLUDE_KNOWN = !!process.env.PROPS_INCLUDE_KNOWN;
 
 // ── the app under test ───────────────────────────────────────────────────────
 
@@ -723,6 +722,13 @@ describe("what the property found (expected to fail until fixed)", () => {
   });
   it("tabless-address-shows-the-remembered-tab: Back and Forward show each entry's own tab, and a reload on them keeps it", async () => {
     expect(await runCommands(true, [OpenNote(0), SwitchTab(1), OpenNote(1), Back(), Reload(), Forward(), Reload(), Back()], true)).toEqual([]);
+  });
+
+  // Issue #2115, found by a fresh seed: PROPS_SEED=1710951501 (phone, at 80 runs, shrunk 11 times), with the steering on (the default).
+  // Scenario: open a note from the list, choose tab v1, follow a link, Back, delete the open note, Forward, Back, open a note on the right.
+  // The last Back shows the entry the model's stack names (it showed the list without the tab before the fix).
+  it("tab-lost-after-delete-and-forward: Back after deleting the open note and going Forward shows the entry the stack names", async () => {
+    expect(await runCommands(true, [OpenNote(0), SwitchTab(1), FollowLink(1), Back(), DeleteOpen(), Forward(), Back(), OpenSplit(0)])).toEqual([]);
   });
 });
 

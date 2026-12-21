@@ -1,9 +1,10 @@
+import { PROPS_SEED } from "../../test/helpers/propsConfig";
 import { describe, expect, it } from "vitest";
 import { fitView } from "./graphFit";
 import { gravityForce, ringForce } from "./graphRoleForce";
 
-const seed = Math.floor(Math.random() * 2 ** 31) || 1;
-const rng = (() => { let x = seed; return () => (x = (x * 48271) % 2147483647) / 2147483647; })();
+const seed = PROPS_SEED;
+const rng = (() => { let x = Math.max(1, seed % 2147483647); return () => (x = (x * 48271) % 2147483647) / 2147483647; })();
 
 type P = { id: string; x: number; y: number; vx: number; vy: number };
 

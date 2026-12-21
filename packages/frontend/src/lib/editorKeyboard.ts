@@ -27,6 +27,8 @@ import { editorTouch } from "./editorTouch";
 // Short typing layout: while writing with the keyboard up and what is left to see below SHORT_VISIBLE_PX, the shell's top bar
 // and the page's tab strip step aside (`html[data-typing-short]`, global.css, set by hooks/useEditorKeyboard from the same keyboard
 // state: no second detector) so the text gets their height; the caret's line does not move when they go or come back.
+// They start to leave at the focus when a keyboard has been seen at this width (the web gets only the keyboard's final size, never its
+// progress), so their motion overlaps the keyboard's rise; the guess is withdrawn if no keyboard comes (see useEditorKeyboard).
 //
 // This file is the editor side (extension, margins, room slot); hooks/useEditorKeyboard is the React side that
 // feeds it (lib/ may not import hooks/). Both together are the owner:

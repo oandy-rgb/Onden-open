@@ -32,6 +32,7 @@ import { mediaUrl, handwritingPageMarkdown } from "@onden/markdown";
 import { INK_PAGE_RENDER_VERSION, inkPages } from "@onden/markdown/ink";
 import { q } from "../../../db.js";
 import { removeMediaFiles, storeGeneratedMedia } from "../../../services/media.js";
+import { GENERATED_MEDIA_PREFIX } from "../../../services/mediaStore.js";
 import { sha256Hex } from "../../../utils.js";
 import { handwritingInkRows } from "./drawingEmbeds.js";
 
@@ -39,7 +40,7 @@ type PageNode = { id?: unknown; markdown?: unknown; ink_pages?: string[] };
 
 /** Handwriting page files all start with this: what tells them from an upload
  *  (whose names are opaque) when a replaced one is forgotten. */
-const FILE_PREFIX = "ink-";
+const FILE_PREFIX = GENERATED_MEDIA_PREFIX;
 
 /** The files of a candidate's handwriting pages, by media file name. `render`
  *  draws the page; it is called only for a file that is not stored yet. */

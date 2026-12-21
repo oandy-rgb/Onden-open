@@ -335,6 +335,8 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   也沒有「資料層 → 外面的模組 → 總入口」的路。資料層需要的空間清單載入在 `lib/data/spaceList.ts`、空間清單的記憶體狀態在 `lib/spacesState.ts`
   （不 import 資料層）；總入口的 export 順序因此不再有先後要求。
 - **複習頁的「範圍」**（`reviewScope`，頁面位址文字：全部、筆記、標籤或沒有標籤；`reviewScopePref`）同樣走 `createAccountPref`；內含筆記與標籤 id，所以臨時工作階段讀成「沒設過」。
+- **AI 面板「誰來回答」的選擇**（`aiAnswerer`：空間 id → `{ roleId, runtime?, at }`，最多 200 筆；`components/infoAi/answererPref.ts`）同樣走 `createAccountPref`，`follows: "account"`，
+  並用 `merge` 逐空間合併（取較晚的 `at`，忘記寫成 `roleId: null` 的標記）；內含空間與 AI 的 id，臨時工作階段讀成「沒設過」。記的只是心願，什麼時候忘掉見 [decisions-ai-collaboration.md](decisions-ai-collaboration.md)。
 - **貼紙面板的「最近用過」**（`recentStickers`，貼紙 id 清單、新的在前、最多 24 個；`lib/stickerRecent.ts`）同樣走 `createAccountPref`，換裝置也跟著走；
   合併時本機清單在前、對方的接在後，所以離線時放過的貼紙不會被蓋掉。後端 `actorPrefs.ts` 驗每個都是 uuid、最多 24 筆；
   內含貼紙 id，臨時工作階段讀成「沒設過」（它沒有本人的貼紙可放）。放貼紙只改這份清單，不動貼紙本身。
@@ -458,3 +460,7 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 - **根據的版本不在這台時**，先存修改。收到根據版本時，在同一筆交易中先重驗以它為根據的修改，再處理新收到的修改。這樣即使中繼裝置送來套不上的修改，後面的包也能繼續收，日後還可補回正確修改。
 - **不在裡面的**：修改不進版本的摘要（`note_version_digest`），所以兩台「歷史相同」的比對不看修改；合併規則與結果沒動。
 - **測試**：`bundleHistory.integration.test.ts` 的「a text version carries how it was made」五條，加上原本的性質測試多比每台的修改集合並逐列重播。
+
+## 讀取連線狀態與斷線重載保護（2026-12-19）
+
+- 啟動與重連因版本暫停時仍讓寫入排隊；`heldForUpdate` 只記這次暫停的原因（僅用於讀取狀態判斷；其餘寫入排隊仍看 `online`）。無法連線或收到斷線事件時清除此原因，不能拿常駐的新版提示判斷網路。「有新版」的手動更新在保存前後各確認一次連線，斷線就回 `offline`、畫面說是沒有網路，確定要重載才記下已處理的版本；開機卡住與離線副本沒回應的「重新載入」本身就是補救，斷線也照樣重載（`reloadForNewVersion` 不帶 `newBuild`）。

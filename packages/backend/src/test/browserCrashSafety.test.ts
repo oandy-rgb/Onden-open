@@ -8,6 +8,7 @@
 // and now and then a CHECKPOINT runs between two saves (PglitePool.recycleWal), deleting a WAL file. PGlite runs with the
 // worker's own start parameters (dbPglite.ts openPglite).
 // The seed is random (owner's rule: a red run is a finding); SEED=<n> replays one.
+import { fixedCase, seedFrom } from "./helpers/propsConfig.js";
 import { describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import { openDatabaseFiles, savedTree, wholeCopy, type DatabaseFiles, type DatabaseImage } from "../browser/databaseFiles.js";
@@ -120,7 +121,7 @@ async function life(disk: CrashingDisk, rng: Rng, history: { saves: Rows[]; last
 
 describe("the browser worker's saved database, killed at random moments", () => {
   it("always opens as exactly the database of the last finished save (or of the one being written)", async () => {
-    const seed = Number(process.env.SEED ?? Math.floor(Math.random() * 2 ** 31));
+    const seed = seedFrom("SEED");
     console.log(`[crash-safety] seed ${seed} (SEED=${seed} replays it)`);
     const rng = makeRng(seed);
     const disk = new CrashingDisk();
@@ -159,14 +160,14 @@ describe("the browser worker's saved database, killed at random moments", () => 
 const fingerprint = (tree: FileTree): string[] => [...tree].map(([path, data]) => `${path} ${data === null ? "dir" : `${data.byteLength} ${crc32(data)}`}`).sort();
 
 async function storedFingerprint(disk: CrashingDisk): Promise<string[] | "nothing"> {
-  const store = await createOpfsStore(disk.directory(makeRng(1)));
+  const store = await createOpfsStore(disk.directory(makeRng(fixedCase(1, "fixed disk for the deterministic recovery check"))));
   const saved = await store.read();
   return saved ? fingerprint(await savedTree(saved)) : "nothing";
 }
 
 describe("one save, killed at each of its moments", () => {
   it("a record or an image killed at any operation leaves the database before it or after it, byte for byte", async () => {
-    const rng = makeRng(Number(process.env.SEED ?? Math.floor(Math.random() * 2 ** 31)));
+    const rng = makeRng(seedFrom("SEED"));
     // A database with an image and a few records on the disk.
     const disk = new CrashingDisk();
     const store = await createOpfsStore(disk.directory(rng));

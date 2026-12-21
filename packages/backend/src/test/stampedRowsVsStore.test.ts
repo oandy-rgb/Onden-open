@@ -7,8 +7,9 @@
 // (§2.11 「送達的前提」), so a deleter can hold a later write of an origin without its earlier write of another field (issue #2212): one number per origin for the
 // whole row would end that earlier write, the core does not.
 // stampedMergeAlgebra compares what the two SHOW; this compares the rescue, which the shown result cannot tell apart. No database.
+import { PROPS_SEED } from "./helpers/propsConfig.js";
 import { describe, expect, it } from "vitest";
-import { type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, rescue, rowLife, rowOf, writeField, STAR, addressKey } from "../spine/stampedMerge/store.js";
+import { type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, pending, rescue, rowLife, rowOf, writeField, STAR, addressKey } from "../spine/stampedMerge/store.js";
 import { type Cell, type Stamp, type Unit, canonical, cellGeneration, stampKey } from "../spine/stampedMerge/unit.js";
 import { generationOf } from "../spine/stampedMerge/life.js";
 import { heldOnlyByCreation, mergeRow, type RowState } from "../spine/stampedMerge/rows.js";
@@ -31,13 +32,24 @@ const keptEarlier = (store: Store) => rescued(store, (g, rowGen) => g < rowGen);
 /** Of the generation the row is in when that one is dead (a database keeps them where the row is not, migration 264: rows.ts `leftOver`). */
 const keptDead = (store: Store) => rowLife(store, row.table, row.row) % 2 === 0 ? rescued(store, (g, rowGen) => g === rowGen) : new Map<string, Cell[]>();
 
+/** dbRows persists later writes beside the shown heads until their creation arrives. */
+function waiting(store: Store): Map<string, Cell[]> {
+  const out = new Map<string, Cell[]>();
+  for (const { field, cell } of pending(store, row.table, row.row)) {
+    const cells = out.get(field) ?? [];
+    cells.push(cell);
+    out.set(field, cells);
+  }
+  return out;
+}
+
 /** What a database holds of a row, from a store (as stampedRows.test.ts peerStateOf): `*` as `{}` or a tombstone (its `meta.seen` as it is: the database writes
  *  the core's form), each field of the generation that counts held whole or only by its creation (rows.ts heldOnlyByCreation), and the writes of earlier generations
  *  the store keeps stored beside it as heads (dbUnits.ts storeUnit `older`): the field then keeps a stamp row, so it is held whole. */
 function peerStateOf(store: Store): RowState {
   const star = store.get(addressKey({ ...row, field: STAR }));
   const creations = new Set((star ?? []).map((c) => stampKey(c.stamp)));
-  const earlier = keptEarlier(store), dead = keptDead(store);
+  const earlier = keptEarlier(store), dead = keptDead(store), later = waiting(store);
   const own = new Map<string, Unit>();
   const creation = new Map<string, string | null>();
   for (const f of new Set([...fieldsOf(store, row.table, row.row), ...earlier.keys(), ...dead.keys()])) {
@@ -46,9 +58,9 @@ function peerStateOf(store: Store): RowState {
       const { meta: _meta, ...value } = c;
       return value;
     });
-    const older = [...(earlier.get(f) ?? []), ...(dead.get(f) ?? [])];
-    if (shown.length && !older.length && heldOnlyByCreation(shown, creations)) creation.set(f, shown[0]!.value as string);
-    else if (shown.length || older.length) own.set(f, [...shown, ...older]);
+    const other = [...(earlier.get(f) ?? []), ...(dead.get(f) ?? []), ...(later.get(f) ?? [])];
+    if (shown.length && !other.length && heldOnlyByCreation(shown, creations)) creation.set(f, shown[0]!.value as string);
+    else if (shown.length || other.length) own.set(f, [...shown, ...other]);
   }
   const asDatabase = (c: Cell): Cell => ({ ...c, value: c.deleted ? null : {} });
   return { star: star?.map(asDatabase), own, creation };
@@ -68,7 +80,9 @@ function keepsTheSame(a: Store, b: Store, label: string): string[] {
     const view = rowOf(store, row.table, row.row);
     // what the database stores of a row that is not here: the merge's cells less what the row's deletes and set-asides end (dbRescue.ts unendedOfRow, as dbRows.ts)
     const stored = unendedOfRow(row.table, row.row, m.star, new Map(m.leftOver.map((x) => [x.field, x.cells])));
-    if (!view.exists) expect(keysOf(stored), `${label}: what is kept of the dead generation`).toEqual(keysOf(keptDead(store)));
+    const future = keysOf(waiting(store));
+    if (view.exists) expect(keysOf(m.pending), `${label}: waiting for creation`).toEqual(future);
+    else expect(keysOf(stored), `${label}: dead and waiting writes`).toEqual([...keysOf(keptDead(store)), ...future].sort());
     expect(m.exists, `${label}: exists`).toBe(view.exists);
     if (!view.exists) {
       // a row gone for good: what the database lists of it (its own generation's writes and what that generation's creations gave, `leftOver`, with the earlier
@@ -117,9 +131,19 @@ describe("what a database lists of an earlier generation equals what the store k
     expect(keepsTheSame(a, b, "partial"), "B's body edit, which A's delete had not held").toEqual([`body|b:1|1|"B's body"`]);
   });
 
+  it("keeps a body delivered before its generation's creation until that creation arrives (seed 1933135337)", () => {
+    const remade = createRow(deleteRow(base(), row, st("b", 1, T0 + 1)), row, st("b", 2, T0 + 2), { title: "new", body: "x" });
+    const edited = writeField(remade, { ...row, field: "body" }, st("a", 3, T0 + 3), { value: "ab3" });
+    const body = addressKey({ ...row, field: "body" });
+    const partial = mergeStore(base(), new Map([[body, edited.get(body)!]])).store;
+    expect(rowOf(partial, row.table, row.row).fields.get("body")?.map((c) => c.value)).toEqual(["b"]);
+    expect(peerStateOf(partial).own.get("body")?.some((c) => c.value === "ab3")).toBe(true);
+    keepsTheSame(remade, partial, "creation catches up");
+  });
+
   it("random histories of three nodes that edit, delete for good and make again, and take part of each other's writes in any order: every pair lists the same earlier writes", () => {
     let partialDeletes = 0;
-    for (let seed = 1; seed <= 200; seed++) {
+    for (let seed = PROPS_SEED; seed < PROPS_SEED + 200; seed++) {
       const rng = makeRng(seed);
       const who = ["a", "b", "c"] as const;
       const nodes: Store[] = [base(), base(), base()];

@@ -44,6 +44,7 @@
 //          (fast-check prints seed, path and the shrunk command list.)
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PROPS_SEED } from "../helpers/propsConfig";
 import fc from "fast-check";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -160,8 +161,8 @@ const takeAnswer: typeof page.writePositions.takeAnswer = (...a) => page.writePo
  *  would report it first every time and hide the others. */
 const SKIP = (process.env.PROPS_SKIP ?? "").split(",").filter(Boolean).map((n) => `#${n} `);
 const RUNS = Number(process.env.PROPS_RUNS ?? 100);
-// A fresh seed every run (printed below), so each run looks at interleavings the last one did not; PROPS_SEED replays one.
-const SEED = process.env.PROPS_SEED ? Number(process.env.PROPS_SEED) : Math.floor(Math.random() * 2 ** 31);
+// The run's fresh seed (helpers/propsConfig.ts), so each run looks at interleavings the last one did not; PROPS_SEED replays one.
+const SEED = PROPS_SEED;
 console.log(`[props] saveTiming seed=${SEED} runs=${RUNS} (replay: PROPS_SEED=${SEED} PROPS_RUNS=${RUNS})`);
 
 // ── the editor, wired like useOverviewMode ──────────────────────────────────
@@ -666,6 +667,13 @@ describe("save path under random timing", () => {
   // got acknowledged does not reach the base the next title rename starts from.
   regression("nightly 2026-11-22 (seed 697871): a rename after a reload carries a base already replaced by an acknowledged save", [
     C.longTitle(), C.type({ kind: "append", k: 0 }), C.background(), C.rename(), C.reload(), C.rename(),
+  ], /#S3/, true);
+
+  // Nightly 2026-12-20, PROPS_SEED=808500678 PROPS_RUNS=2000 (found at run 1303). Invariant S3: a save request never carries a base this device already
+  // replaced by an acknowledged save. No reload, no rename: typing, an autosave, a NUL typed (refused by the app itself), the keepalive flush, typing again.
+  // Likely cause: the keepalive flush built on the autosave still in flight (or on the refused NUL text) as its base, like the 2026-11-22 case above.
+  regression("nightly 2026-12-20 (seed 808500678): a keepalive flush after an autosave and a NUL typed carries a base already replaced (S3)", [
+    C.type({ kind: "append", k: 0 }), C.tick(), C.typeRefused({ kind: "prepend", k: 0 }, "\u0000"), C.background(), C.type({ kind: "delete", k: 0 }),
   ], /#S3/, true);
 
   // Review #1: save in flight, type more, switch away and back — the draft is

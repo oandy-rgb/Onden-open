@@ -7,6 +7,7 @@
 //   - a bundle the checks refuse is refused before anything of it is taken, as in one piece, and leaves the inbox empty.
 // The seeds are new every run (printed with a failure): a red from a new seed is a finding (README 「接上傳輸前必須完成」).
 // SAFETY: databases made from the migrated template (PGlite, or new databases on a `_test` server); nothing shared is touched.
+import { fixedCase } from "./helpers/propsConfig.js";
 import { randomInt, randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { q, withTransaction } from "../db.js";
@@ -258,7 +259,7 @@ describe.runIf(isTestDb)("while the inbox is not empty", () => {
    *  a refusal of the bundle's content, not of the inbox. This world has a second person and a space the owner is not in, so the own-node transport would refuse to
    *  exchange it at all (services/peerExchange.ts assertOwnNodeTransport, A1/A2); the bundle here is read directly, past those checks. */
   it("seed 1178496157: a bundle that withheld a write leaves B unable to be a source, after one piece and after segments alike; the inbox is not what refuses", async () => {
-    const { whole, taken, pastUpTo } = await snapshotWhileBusyThenTaken(makeRng(1178496157));
+    const { whole, taken, pastUpTo } = await snapshotWhileBusyThenTaken(makeRng(fixedCase(1178496157, "recorded busy snapshot history")));
     expect(pastUpTo, "the bundle withheld a write of A's to notes and carried later ones").toBe(true);
     expect(whole).toEqual({ status: 409, error: "snapshot_source_unsettled" });
     expect(taken).toEqual(whole);

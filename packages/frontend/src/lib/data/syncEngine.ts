@@ -889,8 +889,8 @@ export async function recheckWorkspace(): Promise<SyncResult> {
 
 /** Offline mode with the cached copy usable: the indicator off and the membership gate down. Membership is re-checked on
  *  the next reconnect (a person removed meanwhile is told then, the copy wiped). */
-function stayOffline(): void {
-  setOnline(false);
+function stayOffline(reason?: "update"): void {
+  setOnline(false, reason);
   setMembershipGated(false);
 }
 
@@ -1126,6 +1126,7 @@ export function boot(): Promise<{ endedOffline: boolean }> {
 
 async function runBoot(): Promise<{ endedOffline: boolean }> {
   let endedOffline = false;
+  let stoppedForUpdate = false;
   const since = offlineEvents;
   // A second boot (the host was swapped or re-attached) must not strand a
   // sync() still waiting on the first one's promise.
@@ -1258,7 +1259,10 @@ async function runBoot(): Promise<{ endedOffline: boolean }> {
       // bootstrap (catch below — cached copy usable, gate lowered). Reached
       // but not confirmed (a refusal, membership churn): stay online behind
       // the gate, which MembershipGate keeps retrying (fail-closed).
-      if (serverNotReached(checked)) throw new Error("server unreachable during the boot sync");
+      if (serverNotReached(checked)) {
+        stoppedForUpdate = !!checked.heldForUpdate && !checked.unreachable;
+        throw new Error("boot sync could not run");
+      }
       // A large workspace stays slim (its painted copy is): the offline body
       // download starts once the check is through. Started before it, its
       // requests to the mirror worker (one at a time) queued ahead of the
@@ -1314,7 +1318,7 @@ async function runBoot(): Promise<{ endedOffline: boolean }> {
     // Offline cold start: we couldn't reconcile, so lower the gate-first GATE
     // and show the cached mirror. This is the accepted offline-first limit —
     // membership is re-checked (and revoked rows deleted) on reconnect.
-    stayOffline();
+    stayOffline(stoppedForUpdate && since === offlineEvents ? "update" : undefined);
     // LRU test caught this: the slim paint must survive a full-fetch
     // failure (connection dropping mid-boot) — only fall back to the
     // empty shell when NOTHING painted at all.
@@ -1444,8 +1448,9 @@ export async function reconnect(): Promise<boolean> {
  *  stays up while the browser is online. When the browser itself went offline during this sync, wentOffline() already lowered
  *  it (cached work stays usable; membership re-checks on the next reconnect). */
 function stayedOffline(res: SyncResult): false {
-  if (serverNotReached(res) && !runsWithoutLocalCopy()) stayOffline();
-  else { setMembershipGated(isBrowserOnline()); setOnline(false); }
+  const reason = res.heldForUpdate && !res.unreachable && isBrowserOnline() ? "update" : undefined;
+  if (serverNotReached(res) && !runsWithoutLocalCopy()) stayOffline(reason);
+  else { setMembershipGated(isBrowserOnline()); setOnline(false, reason); }
   return false;
 }
 

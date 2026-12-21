@@ -3,6 +3,7 @@
 // an edit on one line can change how every later line reads (a code fence, a `$$` block, an HTML comment opened or
 // broken), and a field that stops too early leaves a drawing missing, or a stale one covering text that is now
 // something else (a table widget is also an atomic range, so the caret would skip that text).
+import { PROPS_SEED } from "./helpers/propsConfig";
 import { describe, expect, it } from "vitest";
 import { EditorState, type Extension } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, type WidgetType } from "@codemirror/view";
@@ -122,7 +123,7 @@ describe("incremental drawing equals drawing from scratch", () => {
     it(`${name}: ${SEEDS} seeds × ${STEPS} random edits`, { timeout: 120_000 }, () => {
       const failures: string[] = [];
       let compared = 0, parsedApart = 0;
-      for (let seed = 1; seed <= SEEDS; seed++) {
+      for (let seed = PROPS_SEED; seed < PROPS_SEED + SEEDS; seed++) {
         const rnd = random(seed);
         let state = fresh(START, 0, field);
         for (let step = 0; step < STEPS; step++) {

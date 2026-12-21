@@ -18,6 +18,7 @@ import {
 import {
   adjacentNotes, backlinksOf, hasBody, noteTree, notePath, pathIfAmbiguous, tagPageByName, tagPath, isoDay, type Backlink, type SiteData, type TreeItem,
 } from "./siteModel";
+import { TreeList, type NoteLink } from "./SpaceNavigation";
 import { nodeOf } from "../../lib/nodeIndex";
 
 type T = ReturnType<typeof makeT>;
@@ -29,6 +30,8 @@ export type BoxContext = {
   meta: SiteRenderMeta;
   facts: WidgetFacts;
   node?: PublishedNode;
+  /** Historical articles link to tag pages in the current static site. */
+  liveDesign?: SiteData["design"];
   tag?: { id: string; page: SiteTagPage };
   /** The website screen: an empty box or a widget with nothing to show stays, with a line saying why. */
   editing?: {
@@ -56,7 +59,7 @@ function PathHint({ note, ctx }: { note: PublishedNode; ctx: BoxContext }) {
   return path ? <span className="s-path">{path}</span> : null;
 }
 
-function NoteRows({ notes, ctx, summary }: { notes: readonly PublishedNode[]; ctx: BoxContext; summary?: boolean }) {
+export function NoteRows({ notes, ctx, summary }: { notes: readonly PublishedNode[]; ctx: BoxContext; summary?: boolean }) {
   return (
     <ul className="s-list s-list--notes">
       {notes.map((n) => (
@@ -76,17 +79,10 @@ function Maturity({ node, t }: { node: PublishedNode; t: T }) {
   return level ? <span className="s-maturity" data-level={level}>{t(MATURITY_KEY[level])}</span> : null;
 }
 
-function TreeList({ items, activeId, nodes }: { items: TreeItem[]; activeId: string; nodes: PublishedNode[] }) {
-  return (
-    <ul>
-      {items.map(({ node, children }) => (
-        <li key={node.id}>
-          <Link href={notePath(nodes, node.slug)} aria-current={node.id === activeId ? "page" : undefined}>{node.title}</Link>
-          {children.length > 0 ? <TreeList items={children} activeId={activeId} nodes={nodes} /> : null}
-        </li>
-      ))}
-    </ul>
-  );
+function treeLinks(items: TreeItem[], nodes: PublishedNode[]): NoteLink[] {
+  return items.map(({ node, children }) => ({
+    id: node.id, title: node.title, href: notePath(nodes, node.slug), children: treeLinks(children, nodes),
+  }));
 }
 
 /** One "Linked from" entry: the note, and the sentence(s) it links from. */
@@ -116,14 +112,20 @@ function MetaLine({ variant, ctx }: { variant: string; ctx: BoxContext }) {
   const when = p.date ? dayText(ctx, p.date) : p.updated ? ctx.t("updated").replace("{date}", dayText(ctx, p.updated)) : null;
   const date = when ? <time className="s-date" dateTime={p.date ?? p.updated ?? undefined}>{when}</time> : null;
   const reading = <span className="s-date s-reading" data-pagefind-ignore="">{ctx.t("readingTime").replace("{n}", String(p.minutes))}</span>;
-  const tags = p.tags.length > 0 ? (
-    <ul className="s-article__tags">
-      {p.tags.map((name) => {
-        const page = tagPageByName(ctx.data.design, name)?.page;
-        return <li key={name}>{page ? <Link href={tagPath(page.slug)}>{name}</Link> : <span>{name}</span>}</li>;
-      })}
-    </ul>
-  ) : null;
+  const { design } = ctx.data;
+  const directory = ctx.liveDesign ?? design;
+  const explicit = ["date-tags", "all", "tags", "reading-tags"].includes(variant);
+  const automatic = design.reading.space && variant === "date-reading" && directory.boxes["tag.list"] !== null;
+  const tags = explicit || automatic ? p.tags.map(name => {
+    const tag = tagPageByName(design, name);
+    const page = tag && directory.tag_pages[tag.id];
+    // A saved tag view can exclude this note. Only add a shortcut when the
+    // reader can get back through the list. Explicit tag labels still stand.
+    if (page && (!automatic || page.rows.some(row => row.id === node.id))) {
+      return <li key={name}><Link href={tagPath(page.slug)}>{name}</Link></li>;
+    }
+    return explicit ? <li key={name}><span>{name}</span></li> : null;
+  }).filter(Boolean) : [];
   const stage = <Maturity node={node} t={ctx.t} />;
   const inline = variant === "maturity-date" ? [stage, date]
     : variant === "date-tags" ? [date]
@@ -133,7 +135,7 @@ function MetaLine({ variant, ctx }: { variant: string; ctx: BoxContext }) {
   return (
     <>
       <p className="s-article__meta" data-pagefind-ignore="">{inline.map((x, i) => (x ? <span key={i} className="s-meta__piece">{x}</span> : null))}</p>
-      {["date-tags", "all", "tags", "reading-tags"].includes(variant) ? tags : null}
+      {tags.length > 0 && <ul className="s-article__tags">{tags}</ul>}
     </>
   );
 }
@@ -162,7 +164,14 @@ export const WIDGET_RENDERERS: Record<string, WidgetRenderer> = {
     const note = introNoteOf(ctx.data);
     if (!note) return null;
     const paragraph = firstParagraph(note);
-    return <div className="s-prose s-intro" data-note={note.id} data-user-content={ctx.editing ? true : undefined}>{ctx.meta.renderMarkdown(variant === "sentence" ? firstSentence(paragraph) : paragraph)}</div>;
+    return (
+      <>
+        {ctx.data.design.reading.space && <h1 className="s-intro__title"><Link href={href(ctx, note)}>{note.title}</Link></h1>}
+        <div className="s-prose s-intro" data-note={note.id} data-user-content={ctx.editing ? true : undefined}>
+          {ctx.meta.renderMarkdown(variant === "sentence" ? firstSentence(paragraph) : paragraph)}
+        </div>
+      </>
+    );
   },
   latest(variant, ctx) {
     // A folder with no text of its own is a page of links, not the newest thing written.
@@ -259,7 +268,7 @@ export const WIDGET_RENDERERS: Record<string, WidgetRenderer> = {
     const toc = ctx.node ? extractTOC(ctx.node.markdown) : [];
     return (
       <nav className="s-toc" aria-label={ctx.t("onThisPage")}>
-        <h2 className="s-frame-label">{ctx.t("onThisPage")}</h2>
+        {!ctx.data.design.reading.space && <h2 className="s-frame-label">{ctx.t("onThisPage")}</h2>}
         <ul>{toc.map((e) => <li key={e.id} className={e.level === 3 ? "s-toc__sub" : undefined}><Link href={e.href}>{e.text}</Link></li>)}</ul>
       </nav>
     );
@@ -276,7 +285,7 @@ export const WIDGET_RENDERERS: Record<string, WidgetRenderer> = {
   tree(_variant, ctx) {
     return (
       <nav className="s-tree" aria-label={ctx.t("allNotes")}>
-        <TreeList items={noteTree(ctx.data.nodes)} activeId={ctx.node?.id ?? ""} nodes={ctx.data.nodes} />
+        <TreeList items={treeLinks(noteTree(ctx.data.nodes), ctx.data.nodes)} activeId={ctx.node?.id ?? ""} />
       </nav>
     );
   },

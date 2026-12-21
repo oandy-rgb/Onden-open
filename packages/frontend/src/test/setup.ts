@@ -1,4 +1,6 @@
 import "@testing-library/jest-dom";
+import fc from "fast-check";
+import { seedFastCheck } from "../../../../scripts/lib/testSeed.mjs";
 import { afterAll, afterEach, beforeEach, vi } from "vitest";
 import { flushNanostoresUnmountTimers, trackNanostoresUnmountTimers } from "./helpers/nanostoresCleanup";
 import { EditorView } from "@codemirror/view";
@@ -13,6 +15,8 @@ import "../lib/i18n.app";
 import { registerDictionary } from "../lib/i18n";
 import { ZH_TW_LATE } from "../lib/i18n.zh-TW.late";
 registerDictionary("zh-TW", ZH_TW_LATE);
+// An `fc.assert` that names no seed takes the run's seed, so PROPS_SEED replays it too.
+seedFastCheck(fc);
 // Likewise the rarer server error codes' wording, which readErrorBody loads before an
 // ApiError is built: a test that builds an ApiError directly gets it already loaded.
 import { ensureWordingFor } from "../lib/serverErrors";
@@ -136,6 +140,12 @@ afterEach(async () => {
 // helpers/nanostoresCleanup.ts.
 trackNanostoresUnmountTimers();
 afterAll(() => { flushNanostoresUnmountTimers(); });
+
+// A screen starts import()s nobody in the test waits for (BuilderWorkspace loads lib/fontApply after its first paint). A file that
+// ends first has its environment torn down under them: "EnvironmentTeardownError: Cannot load …", an unhandled error that fails the
+// whole run although every test passed (public run 50899292301). Tests cannot know which imports a screen starts, so every file
+// waits here for the ones still loading. A vi.mock factory that never answers would run into the hook's time limit: answer it before the test ends.
+afterAll(async () => { await vi.dynamicImportSettled(); });
 
 // happy-dom fires `selectionchange` inside the call that moves the selection; browsers fire it later, as a task of its own.
 // CodeMirror 6.43.15 takes the synchronous one, fired while its own update writes the selection to the DOM, for an update inside

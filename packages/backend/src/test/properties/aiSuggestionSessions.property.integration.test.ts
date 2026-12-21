@@ -19,7 +19,7 @@
 // KNOWN DEFECT (pinned, see the FINDING cases at the end): services/aiSuggestions.ts createSuggestions marks EVERY
 // pending place of the session on the note as replaced, not only those of the revised paragraph, comments included.
 // The random property skips the one step that triggers it (a create by a session that holds pending places outside
-// the paragraphs it now revises); AI_SESS_INCLUDE_PINNED=1 runs it anyway, to find more or to confirm a fix.
+// the paragraphs it now revises); PROPS_INCLUDE_KNOWN=1 runs it anyway, to find more or to confirm a fix.
 // Delete the skip (and the `.fails`) when the fix lands.
 //
 // Not covered: inserts and deletes of whole paragraphs, title places, a stale read by the agent (base older than the
@@ -42,12 +42,12 @@ import { updateNode as updateNodeTool } from "../../services/agentTools/updateNo
 import { listSuggestions } from "../../services/agentTools/listSuggestions.js";
 import type { ActorCtx } from "../../types.js";
 import { agentWorld, sessionActor } from "../helpers/agentSessionFixture.js";
-import { checkAsync } from "../helpers/propsConfig.js";
+import { checkAsync, INCLUDE_KNOWN } from "../helpers/propsConfig.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 afterAll(async () => { await pool.end(); });
 const RUN_CAP = process.env.PROPS_RUNS ? Infinity : 12;
-const INCLUDE_PINNED = process.env.AI_SESS_INCLUDE_PINNED === "1";
+const INCLUDE_PINNED = INCLUDE_KNOWN;
 
 // ── The note: paragraphs of four shapes, each with a unique text per version ─
 
@@ -307,7 +307,7 @@ describe.skipIf(!isTestDb)("regressions and pinned behaviour (createSuggestions 
     // Scenario: session one suggests a change to paragraph 0, then (base = the note, unchanged) a change to paragraph 1.
     // Expected: the person is shown both places (paragraph 1 is not a revision of paragraph 0).
     // Actual: the first place becomes `replaced` and is no longer listed; only paragraph 1 is shown.
-    // Seed: AI_SESS_INCLUDE_PINNED=1 PROPS_SEED=3 PROPS_RUNS=60 shrinks to this (suggestEdit para 0, suggestEdit para 1, same session).
+    // Seed: PROPS_INCLUDE_KNOWN=1 PROPS_SEED=3 PROPS_RUNS=60 shrinks to this (suggestEdit para 0, suggestEdit para 1, same session).
     // File: services/aiSuggestions.ts:163-168 (the UPDATE … SET status = 'replaced', in createSuggestions).
     const w = await suggestWorld("sess-diff");
     const base = doc("alpha", "beta", "gamma");
@@ -322,7 +322,7 @@ describe.skipIf(!isTestDb)("regressions and pinned behaviour (createSuggestions 
     // Scenario: session one comments on a paragraph, then suggests an edit of another paragraph.
     // Expected: the comment is still shown (a comment is never replaced, and the edit is not a revision of it).
     // Actual: the comment becomes `replaced` and disappears from the person's view.
-    // Seed: AI_SESS_INCLUDE_PINNED=1 PROPS_SEED=1 PROPS_RUNS=60 shrinks to this. File: services/aiSuggestions.ts:163-168.
+    // Seed: PROPS_INCLUDE_KNOWN=1 PROPS_SEED=1 PROPS_RUNS=60 shrinks to this. File: services/aiSuggestions.ts:163-168.
     const w = await suggestWorld("sess-comment");
     const base = doc("alpha", "beta");
     const nodeId = await w.note(base);
@@ -336,7 +336,7 @@ describe.skipIf(!isTestDb)("regressions and pinned behaviour (createSuggestions 
     // Scenario: session one suggests an edit, then leaves a comment (which changes no text).
     // Expected: the edit place is still shown next to the comment.
     // Actual: the comment filing marks the edit `replaced`; only the comment is shown.
-    // Seed: AI_SESS_INCLUDE_PINNED=1 PROPS_SEED=2 PROPS_RUNS=60 shrinks to this. File: services/aiSuggestions.ts:163-168.
+    // Seed: PROPS_INCLUDE_KNOWN=1 PROPS_SEED=2 PROPS_RUNS=60 shrinks to this. File: services/aiSuggestions.ts:163-168.
     const w = await suggestWorld("sess-comment2");
     const base = doc("alpha", "beta");
     const nodeId = await w.note(base);

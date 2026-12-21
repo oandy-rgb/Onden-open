@@ -3,10 +3,13 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { launch, startSite, openApp, waitSaved } from "../layout-audit/env.mjs";
+import { seedFrom } from "../../../../scripts/lib/testSeed.mjs";
 
 const shots = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
 if (shots) mkdirSync(shots, { recursive: true });
 const failures = [];
+// The random widths' seed: fresh each run (scripts/lib/testSeed.mjs prints it); SPLIT_SEED=<n> or PROPS_SEED=<n> replays one.
+const SPLIT_SEED = seedFrom("SPLIT_SEED");
 const check = (ok, what, detail = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${what}${detail ? ` — ${detail}` : ""}`); if (!ok) failures.push(what); };
 
 const A = "00000000-0000-4000-8000-0000000e0001";
@@ -41,7 +44,7 @@ export async function measureSide(page, sideSelector, textSelector) {
 }
 
 const SIDES = [["左", ".split-left", ".split-left .obsidian-main.note-document"], ["右", ".split-pane", ".split-pane .split-pane-text"]];
-/** mulberry32: the same sequence every run, so a failure can be replayed. */
+/** mulberry32: the same sequence for the same seed, so a failure can be replayed. */
 const seeded = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const MEASURES = { 窄: "30em", 標準: "41.18em", 寬: "52em", 全寬: "100cqw" };
 const TEXT_SCALES = [0.8, 1, 1.15, 1.5];
@@ -95,13 +98,13 @@ const run = async (browser, site, vp, right = `note:${B}:content`) => {
   await page.waitForTimeout(1000);
   await sides("左右對調後的最小");
 
-  // Random widths × 「寬度」 × 「內文大小」: the same pane counts as before, the sequence is fixed.
+  // Random widths × 「寬度」 × 「內文大小」: the same pane counts as before, a fresh sequence each run.
   // The widths are picked between the narrowest and widest the divider allows here (both sides keep their minimum),
   // and each round checks the left side really became that wide, so a round never measures the previous width again.
   await drag(0); const narrowest = await leftWidth();
   await drag(1); const widest = await leftWidth();
   check(widest - narrowest >= 40, `${label} 分隔線拖得動`, `左側 ${Math.round(narrowest)}–${Math.round(widest)}`);
-  const rnd = seeded(20261116);
+  const rnd = seeded(SPLIT_SEED);
   for (let i = 0; i < 12; i++) {
     const want = Math.round(narrowest + rnd() * (widest - narrowest));
     const measure = Object.keys(MEASURES)[Math.floor(rnd() * 4)];
@@ -122,4 +125,4 @@ for (const vp of [{ width: 1000, height: 625, hasTouch: true }, { width: 1280, h
   await run(browser, site, vp, "page:rss");
 }
 site.close(); await browser.close();
-if (failures.length) { console.log(`\n${failures.length} FAIL`); process.exit(1); }
+if (failures.length) { console.log(`\n${failures.length} FAIL (replay: SPLIT_SEED=${SPLIT_SEED})`); process.exit(1); }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Send } from "lucide-react";
+import { confirmDialog } from "../../components/ConfirmDialog";
 import { reads } from "../../lib/data";
-import { makeWebsiteWriter } from "./websiteWriter";
+import { isEditionMissing, makeWebsiteWriter } from "./websiteWriter";
 import { useT } from "../../lib/i18n";
 import { dateLabel } from "../../lib/timeLabels";
 import { getAppState } from "../../lib/appStore";
@@ -28,11 +29,28 @@ const writer = makeWebsiteWriter();
 export default function PublishedSnapshots({ online, onRefresh }: PublishedSnapshotsProps) {
   const t = useT();
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
+  const [removing, setRemoving] = useState(false);
   const review = usePublishReview(writer);
   const load = useCallback(async () => {
     try { setSnapshots(await reads.modules.website.snapshots<Snapshot>()); } catch { /* the section stays as it was */ }
   }, []);
   useEffect(() => { void load(); }, [load]);
+
+  async function remove(snap: Snapshot) {
+    if (!await confirmDialog(t("Remove the entire site edition published at {date}? This cannot be undone. Downloaded copies will remain.", { date: dateLabel(snap.created_at, "shortDateTime") }), { confirmLabel: t("Delete edition") })) return;
+    setRemoving(true);
+    try {
+      try {
+        await writer.removeEdition(snap.id);
+      } catch (error) {
+        // The writer already reported the refusal. Only a missing edition is safe to drop before reloading.
+        if (!isEditionMissing(error)) return;
+      }
+      setSnapshots(rows => rows.filter(row => row.id !== snap.id));
+      await load();
+      onRefresh();
+    } finally { setRemoving(false); }
+  }
 
   const confirm = async (): Promise<boolean> => {
     if (!(await review.confirm())) return false; // reported; a stale preview shows the new one
@@ -67,6 +85,7 @@ export default function PublishedSnapshots({ online, onRefresh }: PublishedSnaps
               <span className="tl-publish-index">#{snapshots.length - i}</span>
               <span className="tl-publish-date">{dateLabel(snap.created_at, "shortDateTime")}</span>
               <span className="tl-publish-nodes">{t("{n} nodes", { n: snap.node_count })}</span>
+              {i > 0 && <Pressable className="timeline-snapshot-btn" aria-label={t("Delete edition #{n}, {date}", { n: snapshots.length - i, date: dateLabel(snap.created_at, "shortDateTime") })} disabled={!online || removing} onClick={() => void remove(snap)}>{t("Delete edition")}</Pressable>}
             </div>
           ))}
         </div>

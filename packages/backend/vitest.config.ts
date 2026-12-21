@@ -2,7 +2,10 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { SkipGateReporter } from "../../scripts/lib/skipGateReporter.mjs";
 import { testResultsReporters } from "../../scripts/lib/testResultsReporter.mjs";
+import { pinRunSeed } from "../../scripts/lib/testSeed.mjs";
 import { PGLITE_SKIPS, POSTGRES_SKIPS } from "./src/test/helpers/pgliteSkipList";
+
+pinRunSeed();
 
 const GUARD_TIMEOUT_SETUP = fileURLToPath(new URL("../../scripts/lib/guardTimeoutSetup.mjs", import.meta.url));
 
@@ -64,7 +67,7 @@ export default defineConfig({
     reporters: ["default", SKIP_GATE, ...testResultsReporters(SKIP_GATE)],
     // Report-only: ONDEN_REPORT_CORE_WRITES=<file> lists core writes outside mutate()/withEventTransaction().
     // stampedEndingSetup.ts: every bundle, join and unit merge a test makes is recorded for the ending every such test has (src/test/helpers/stampedEnding.ts).
-    setupFiles: ["src/test/reportCoreWrites.ts", "src/test/stampedEndingSetup.ts", GUARD_TIMEOUT_SETUP, "src/test/dbDefinitionsGuard.ts"],
+    setupFiles: ["src/test/reportCoreWrites.ts", "src/test/stampedEndingSetup.ts", GUARD_TIMEOUT_SETUP, "src/test/dbDefinitionsGuard.ts", "src/test/seedFastCheck.ts"],
     // Files run one at a time already; this caps the pool too (7 GB RAM, 16
     // cores; see frontend vitest.config.ts). Widen with --maxWorkers=N.
     maxWorkers: 2,

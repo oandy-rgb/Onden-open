@@ -1,0 +1,10 @@
+export function pinRunSeed(): number;
+export const PROPS_SEED: number;
+export function seedFrom(name: string, knownClass?: string): number;
+export const ALL_FRESH: boolean;
+export const KNOWN_CLASSES: Record<string, { file: string; issues: number[]; pins: string[]; seed: string }>;
+export function knownClassSeed(name: string): number;
+export function fixedCase(seed: number, reason: string): number;
+export const PROPS_RUNS: number;
+export const INCLUDE_KNOWN: boolean;
+export function seedFastCheck(fc: { configureGlobal(parameters: object): void; readConfigureGlobal(): object }): void;

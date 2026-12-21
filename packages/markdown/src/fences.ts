@@ -18,7 +18,9 @@ type FenceOptions = {
   /** Also read `$$` math blocks as fenced (same open/inside/close answers): a
    *  line of two or more `$`, up to three spaces in, with no `$` after it, opens
    *  one; a line of only `$` at least as many closes it; unclosed runs to the
-   *  end. The rule of remark-math (mathFixture.test.ts "block …" cases). */
+   *  end. The rule of remark-math (mathFixture.test.ts "block …" cases). It reads only fences alone on their line;
+   *  an AI answer's `$$` with a formula on its line is read, and moved onto lines of its own, by the frontend's
+   *  lib/aiAnswerMath.ts, which has its own `$$` reading — change the two together. */
   math?: boolean;
 };
 

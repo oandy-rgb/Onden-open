@@ -86,7 +86,7 @@
      topbar (48px) and the bottom nav (56px), growing + page-scrolling beyond. */
   .rss-reader {
     height: auto;
-    min-height: calc(100dvh - 48px - 56px - env(safe-area-inset-bottom));
+    min-height: calc(100dvh - 48px - var(--onden-safe-top) - 56px - var(--onden-safe-bottom));
   }
   .rss-reader-body { grid-template-columns: minmax(0, 1fr); }
   .rss-reader-body[data-has-article="0"] .rss-right { display: none; }
@@ -463,9 +463,9 @@
   .app-shell.rss-reading .mobile-bottom-nav { display: none; }
   /* Reclaim the 48px the grid reserves for the (now hidden) fixed topbar —
      the same move body.onden-zen makes. */
-  .app-shell.rss-reading .workspace-grid { padding-top: 0; padding-bottom: 0; }
+  .app-shell.rss-reading .workspace-grid { padding-top: var(--onden-safe-top); padding-bottom: 0; }
   .app-shell.rss-reading .rss-reader {
-    min-height: 100dvh;
+    min-height: calc(100dvh - var(--onden-safe-top));
   }
 
   /* Double-tap = paragraph highlight, so the browser's double-tap zoom has
@@ -474,7 +474,7 @@
 
   /* No bottom toolbar (存成筆記 sits beside the title and at the end): the
      article only keeps the home-indicator inset below it. */
-  .rss-reader[data-reading="1"] .rss-right { padding-bottom: env(safe-area-inset-bottom); }
+  .rss-reader[data-reading="1"] .rss-right { padding-bottom: var(--onden-safe-bottom); }
   .rss-reader[data-reading="1"] .rss-article-end { padding-bottom: var(--ac-space-6); }
   /* The shell (56px) and the workspace grid (64px) each keep room under
      everything for the bottom nav, which is hidden while reading: with the
@@ -496,7 +496,7 @@
     left: 0;
     right: 0;
     top: 0;
-    padding-top: calc(var(--ac-space-4) + env(safe-area-inset-top));
+    padding-top: calc(var(--ac-space-4) + var(--onden-safe-top));
     z-index: var(--z-dropdown);
     border-top: 0;
     border-bottom: var(--ac-border-thin) solid var(--ac-line);
@@ -518,7 +518,7 @@
    topbar, so the list and the article scroll inside it instead of the whole
    page growing with the longer column. */
 @media (width > 900px) {
-  .workspace-grid > .rss-reader { height: calc(100dvh - 48px); }
+  .workspace-grid > .rss-reader { height: calc(100dvh - 48px - var(--onden-safe-top) - var(--onden-safe-bottom)); }
 }
 
 /* The end-of-article actions: 寫點什麼 and 存成筆記 side by side on one row,

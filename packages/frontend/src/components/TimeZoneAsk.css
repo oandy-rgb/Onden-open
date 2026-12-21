@@ -1,7 +1,7 @@
 /* 旅行時詢問: a small card in the corner, never over the content being edited. */
 .time-zone-ask {
-  right: 16px;
-  bottom: 16px;
+  right: max(16px, var(--onden-safe-right));
+  bottom: calc(16px + var(--onden-safe-bottom));
   z-index: var(--z-notice-low);
   display: flex;
   flex-direction: column;
@@ -19,5 +19,5 @@
 .time-zone-ask-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
 @media (max-width: 600px) {
   /* Above the phone's bottom navigation bar. */
-  .time-zone-ask { right: 16px; left: 16px; width: auto; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+  .time-zone-ask { right: max(16px, var(--onden-safe-right)); left: max(16px, var(--onden-safe-left)); width: auto; bottom: calc(72px + var(--onden-safe-bottom)); }
 }

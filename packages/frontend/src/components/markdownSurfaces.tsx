@@ -6,9 +6,10 @@
 // is one edit here. Only this file and the published pages (siteFrame/
 // siteMarkdown) may import MarkdownRenderer (test/guards/dup-b2-text.guard).
 
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { drawnWikilinks, wikilinkLabel, type FrozenQueryBlock } from "@onden/markdown";
 import MarkdownRenderer from "./MarkdownRenderer";
+import { aiAnswerMath } from "../lib/aiAnswerMath";
 import { nodeIndexOf } from "../lib/nodeIndex";
 import { readerHtmlAsOneBlock } from "../lib/readerHtml";
 import type { WikilinkNode, WikilinkSource } from "../lib/wikilinks";
@@ -31,9 +32,13 @@ export function NotePreview({ children, nodes, from, onNavigate, onToggleTask }:
 
 /** An AI's answer: text the AI wrote, so it is untrusted. Drawn with the published reading (`profile="published"`):
  *  inline HTML such as `<img onerror>` or `<script>` is shown as text and never becomes an element. [[links]]
- *  still resolve among `nodes` and go to `onNavigate`. */
+ *  still resolve among `nodes` and go to `onNavigate`. Its `$$` formulas are put on lines of their own first (aiAnswerMath),
+ *  as models write `$$\begin{aligned}` … `\end{aligned}$$`, which would turn the rest of the answer into one red error; the
+ *  text copied or put into a note stays the answer as written. */
 export function AiAnswer({ children, nodes, onNavigate }: { children: string; nodes: WikilinkNode[]; onNavigate?: OpenLink }) {
-  return <MarkdownRenderer nodes={nodes} onNavigate={onNavigate} profile="published" linkStyle="editor">{children}</MarkdownRenderer>;
+  // Tidying parses the answer a few times: once per text, not once per render (an answer that streams in gets a new text per chunk).
+  const tidied = useMemo(() => aiAnswerMath(children), [children]);
+  return <MarkdownRenderer nodes={nodes} onNavigate={onNavigate} profile="published" linkStyle="editor">{tidied}</MarkdownRenderer>;
 }
 
 /** A review card's back: the whole note drawn as text, math, diagrams and

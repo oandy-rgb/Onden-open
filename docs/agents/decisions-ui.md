@@ -1,6 +1,6 @@
 # 邊界決定：介面（側欄與頂欄、指令面板、匯出、選位置、視角分頁、設定、編輯器）
 
-> 狀態：現行（最後確認 2026-12-19）
+> 狀態：現行（最後確認 2026-12-20）
 > 涵蓋：packages/frontend/src/components/AppTopbar.tsx, packages/frontend/src/components/NoteLocations.tsx, packages/frontend/src/components/SidebarDropChoice.tsx, packages/frontend/src/lib/notePlaces.ts, packages/frontend/src/hooks/useWorkspacePanes.ts, packages/frontend/src/hooks/useUrlLocation.ts, packages/frontend/src/lib/pageScrollRestore.ts, packages/frontend/src/hooks/usePageScrollRestore.ts, packages/frontend/src/hooks/useCommandPalette.ts, packages/frontend/src/hooks/useNoteExport.ts, packages/frontend/src/components/SidebarTagTree.tsx, packages/frontend/src/components/CreateSheet.tsx, packages/frontend/src/components/PlacePicker.tsx, packages/frontend/src/components/viewTabs/**, packages/frontend/src/components/ui/Sheet.tsx, packages/frontend/src/lib/splitViewStore.ts, packages/frontend/src/hooks/useEscapeKey.ts, packages/frontend/src/lib/editorKeyboard.ts, packages/frontend/src/lib/cardDisplay.ts, packages/frontend/src/settings/registry.tsx, packages/frontend/src/modules/review/reviewPlace.ts, packages/frontend/src/components/ui/initialFocus.ts, packages/frontend/src/components/tagPage/FieldPopover.tsx
 
 何時讀：改側欄與頂欄、寫作模式、指令面板、筆記匯出與剪貼簿、移動到…／選位置、筆記與標籤頁的視角分頁、並排、設定頁、編輯器的輸入與鍵盤行為之前。
@@ -278,6 +278,20 @@
 - `Popover` 不是對話框，不套用（色盤這類工具面板跳進色碼欄會彈鍵盤）；表單型 Popover 自己在欄位寫 `autoFocus`（它開啟時已顯示，有效）。
 - Enter：欄位有內容＝送出；沒有內容＝不做事、不關閉。「新增欄位」先輸入名稱與種類，按「確定」才建立（`tagPage/FieldPopover` 的 `NewFieldBody`），取消不留任何東西。
 - 守門：`dialogFocus.guard.test.ts`；行為：`dialogInitialFocus.test.tsx`；`test/setup.ts` 讓測試環境的 `showModal`／`focus()` 像瀏覽器。
+
+## 系統內縮（狀態列、瀏海、手勢列、側邊缺口）
+
+- **三種殼的 viewport 都有 `viewport-fit=cover`**（`appShell/head.ts` 的 `SHARED_VIEWPORT`，不是選項）。沒有它，`env(safe-area-inset-*)` 一律是 0，頁面沒有任何辦法在系統把視窗畫成邊到邊（新版 Android 的已安裝網頁 App、iPhone 主畫面 App、Capacitor App）時讓位。
+  Capacitor 的原生層（`SystemBars`）在 WebView ≥140 且有 `viewport-fit=cover` 時不再自己墊 padding，把內縮交給 `env()`，所以那一殼也靠頁面讓位。
+- **只有一處讀 `env(safe-area-inset-*)`**：`styles/chrome-heights.css` 的 `:root` 把它轉成 `--onden-safe-top|right|bottom|left`，其他樣式表一律讀這四個（`safeArea.guard.test.ts` 擋；已發布網站自己的樣式表不載入那個檔，列在守門的例外）。
+  好處是測試能設定這四個變數看「有內縮的視窗」（Chromium 無法讓 `env()` 非 0：`e2e/browser-app/safeArea.mjs`）。
+- **頂端**：`--ac-topbar-height` ＝ 列自己的 48px ＋ 頂端內縮；列的背景填滿狀態列那一條，按鈕在下面的 48px。所有讀它的畫面（工作區上緣、`100dvh - var(--ac-topbar-height)`、並排的窗格、側邊拖曳條）自動下移，沒有內縮時與原來逐像素相同。
+  頂端列不顯示的情況（寫作模式、手機的筆記頁、鍵盤升起的短版面、閱讀器、手機白板全螢幕）由頁面自己的第一條補上：頁面頂條 `padding-top`，或工作區 `padding-top: var(--onden-safe-top)`。**不要在內容上再加一次** `--onden-safe-top`（`.obsidian-main` 以前自己加過，頂端列有內縮後會讓位兩次，已拿掉）。
+- **底部**：手機的底部導覽、同步條、底部面板與浮動通知本來就讀它（現在改讀變數）。寬螢幕（>900px）沒有底部導覽，整頁面板的高度讀 `--ac-workspace-height`（視窗減頂端列減底部內縮），所以手勢列下方不放內容。
+- **左右**：`.app-shell` 的左右內距吃側邊內縮（橫向拿 iPhone 時的缺口），裡面的東西（例如手機筆記頁的頂條）**不要再加一次**；放在 `.app-shell` 外面、自己 `position: fixed` 的（頂端列、底部導覽、同步條、底部面板、通知、手機輸入工具列、登入頁）各自吃一次。
+- **浮在上面的東西**（通知堆、手機輸入工具列、裝置通知、旅行時詢問）離邊緣的距離寫成 `max(原本距離, 內縮)` 或 `原本距離 + 內縮`，沒有內縮時與原來相同。彈出選單（`ui-popover`）由 `usePopover` 算位置，不在 CSS 讓位，頂端列在它上方，一般碰不到邊。
+- **覆蓋整個視窗的東西**（放大的 PDF／手寫頁、對話框 `.ui-modal`、歷史、錯誤頁、設定）把內縮算進自己的內距，背景仍鋪滿到螢幕邊。
+- **沒有查證到的**：官方文件沒寫已安裝 PWA（WebAPK）從哪個 Android／Chrome 版本起強制邊到邊，也沒寫沒有 `viewport-fit=cover` 時頁面會被怎麼放；這份規則不依賴那個答案（內縮是 0 就什麼都不變）。實機沒驗過。
 
 ## 設計例外與尚未做
 

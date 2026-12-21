@@ -34,10 +34,18 @@ describe("the head source", () => {
   const shells = Object.keys(APP_SHELLS) as AppShell[];
   for (const shell of shells) {
     it(`${shell}: the viewport has interactive-widget=resizes-content`, () => {
-      expect(viewportContent(shell).split(",").map((p) => p.trim())).toContain("interactive-widget=resizes-content");
+      expect(viewportContent().split(",").map((p) => p.trim())).toContain("interactive-widget=resizes-content");
       const meta = appHeadEntries(shell, "#fff").find((e) => e.tag === "meta" && e.attrs.name === "viewport");
       expect(meta).toBeDefined();
       expect(renderAppHead(shell, "#fff")).toContain("interactive-widget=resizes-content");
+    });
+  }
+  // An installed web app on a recent Android is drawn edge to edge; the page then has to say it wants the insets
+  // (`env(safe-area-inset-*)` is 0 without viewport-fit=cover), or the top bar sits under the status bar.
+  for (const shell of shells) {
+    it(`${shell}: the viewport has viewport-fit=cover, so the safe-area insets reach the page`, () => {
+      expect(viewportContent().split(",").map((p) => p.trim())).toContain("viewport-fit=cover");
+      expect(renderAppHead(shell, "#fff")).toContain("viewport-fit=cover");
     });
   }
   it("a shell that wants theme-color must be given its colour", () => {

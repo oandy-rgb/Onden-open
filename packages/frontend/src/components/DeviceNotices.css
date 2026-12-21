@@ -3,11 +3,11 @@
    not left: 50% + translate: with left at 50% the box could only grow into the
    right half, so a wide notice on a phone was squeezed to half the screen. */
 .device-notices {
-  left: var(--ac-space-6);
-  right: var(--ac-space-6);
+  left: max(var(--ac-space-6), var(--onden-safe-left));
+  right: max(var(--ac-space-6), var(--onden-safe-right));
   width: fit-content;
   margin-inline: auto;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 76px);
+  bottom: calc(var(--onden-safe-bottom) + 76px);
   z-index: var(--z-pane-top);
   display: flex;
   flex-direction: column;

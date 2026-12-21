@@ -18,14 +18,14 @@
     border-top: var(--ac-border-thin) solid var(--ac-line);
     background: var(--ac-elevated);
   }
-  .app-shell:has(.mobile-sync-strip) .focus-bar { bottom: calc(100px + env(safe-area-inset-bottom)); }
+  .app-shell:has(.mobile-sync-strip) .focus-bar { bottom: calc(100px + var(--onden-safe-bottom)); }
   .focus-bar-main { flex: 1; min-width: 0; justify-content: flex-start; min-height: var(--ac-tap); }
   .focus-bar-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
   .focus-bar-time { flex: none; color: var(--ac-muted); font-variant-numeric: tabular-nums; }
 }
 
-/* Desktop: the little mark at the top. Zero height, so it never pushes the page. */
-.focus-mark-slot { position: sticky; top: 0; z-index: var(--z-bar); height: 0; overflow: visible; }
+/* Desktop: the little mark at the top. Zero height, so it never pushes the page; it sticks below the status bar (an installed app drawn under it). */
+.focus-mark-slot { position: sticky; top: var(--onden-safe-top); z-index: var(--z-bar); height: 0; overflow: visible; }
 .focus-mark { position: absolute; top: var(--ac-space-2); inset-inline-end: var(--ac-space-4); font-variant-numeric: tabular-nums; }
 
 .focus-sheet { display: flex; flex-direction: column; gap: var(--ac-space-4); padding: var(--ac-space-4); width: min(440px, 100%); box-sizing: border-box; }
@@ -43,9 +43,9 @@
 .focus-actions { display: flex; justify-content: flex-end; gap: var(--ac-space-2); flex-wrap: wrap; }
 
 /* Desktop full screen: the clock in the middle of its half, the note beside it. */
-.focus-full-layer { padding: 0; }
-.ui-modal.focus-full-layer { width: 100vw; height: 100dvh; max-width: none; max-height: none; background: var(--ac-bg); color: var(--ac-ink); }
-.focus-full { display: flex; height: 100dvh; box-sizing: border-box; }
+/* The layer fills the window and takes the system's insets as its padding; the card inside is what is left. */
+.ui-modal.focus-full-layer { padding: var(--onden-safe-top) var(--onden-safe-right) var(--onden-safe-bottom) var(--onden-safe-left); width: 100vw; height: 100dvh; max-width: none; max-height: none; background: var(--ac-bg); color: var(--ac-ink); }
+.focus-full { display: flex; height: calc(100dvh - var(--onden-safe-top) - var(--onden-safe-bottom)); box-sizing: border-box; }
 .focus-full-clock { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--ac-space-4); padding: var(--ac-space-6); min-width: 0; }
 .focus-big--full { zoom: 3; }
 .focus-full-note { flex: 0 0 min(var(--ac-prose-max), 45vw); display: flex; flex-direction: column; border-inline-start: var(--ac-border-thin) solid var(--ac-line); background: var(--ac-surface); min-width: 0; }

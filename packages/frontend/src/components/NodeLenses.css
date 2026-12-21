@@ -7,7 +7,7 @@
      definite-height parent; the workspace grid is min-height (growable), so a
      tall lens grew the row and stranded the fixed-height col-1 sidebar with an
      empty block beneath it. calc fixes that. */
-  height: calc(100dvh - var(--ac-topbar-height));
+  height: var(--ac-workspace-height);
   min-height: 0;
   display: flex;
   flex-direction: column;

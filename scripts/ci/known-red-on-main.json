@@ -1,20 +1,4 @@
 {
   "說明": "main 上已知會紅的測試（只有合併閘門讀）。規則：docs/architecture/proposals/known-red-on-main-2026-12-03.md；檢查：scripts/ci/knownRedLib.mjs（guard lane 跑 node scripts/ci/knownRed.mjs check）。每筆：test（檔案路徑 > 測試名稱，和 vitest 印的一樣）、jobs（會紅的必跑工作）、issue、area（issue 指名的檔；測試檔的 import 閉包由閘門自己算）、signature（失敗訊息的正規表示式）、evidence（main 上也紅的證據：run 連結或重放指令與結果）、added、until（最多 added 加 7 天）；延期一次加 extended（擁有者同意的連結），最多到 added 加 14 天。測試名稱裡的種子寫成 `seed *`（例如 `seed * (replay: ONDEN_SAW_SEED=*): …`），其餘照寫。最多 5 筆；在 main 變綠就刪掉。",
-  "entries": [
-    {
-      "test": "packages/backend/src/test/versionCommitCost.integration.test.ts > the version machinery's cost in one large write > one ordinary save reads no more rows after 2,000 more notes were made in the workspace (fails today: its read check reads every note of the space)",
-      "jobs": [
-        "Backend — real Postgres"
-      ],
-      "issue": "https://github.com/oandy-rgb/Onden/issues/2001",
-      "area": [
-        "packages/backend/src/spine/spaceScope.ts",
-        "packages/backend/src/test/versionCommitCost.integration.test.ts"
-      ],
-      "signature": "Expect test to fail",
-      "evidence": "`npm run test:real-pg -- src/test/versionCommitCost.integration.test.ts` on sync/next (2026-12-13, Postgres 16 in rootless podman): this it.fails passed unexpectedly (\"Error: Expect test to fail\"), planner-dependent: rows per save measured 1084→3189 and 1089→327 on reruns (https://github.com/oandy-rgb/Onden/issues/2001#issuecomment-7661416289); the same test is unchanged on main",
-      "added": "2026-12-14",
-      "until": "2026-12-21"
-    }
-  ]
+  "entries": []
 }

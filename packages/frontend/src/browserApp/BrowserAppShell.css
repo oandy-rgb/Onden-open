@@ -5,7 +5,7 @@
   justify-content: center;
   gap: var(--ac-space-5);
   min-height: 100dvh;
-  padding: var(--ac-space-8) var(--ac-space-6);
+  padding: max(var(--ac-space-8), var(--onden-safe-top)) max(var(--ac-space-6), var(--onden-safe-right)) max(var(--ac-space-8), var(--onden-safe-bottom)) max(var(--ac-space-6), var(--onden-safe-left));
   text-align: center;
   color: var(--ac-ink);
   background: var(--ac-bg);

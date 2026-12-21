@@ -783,6 +783,10 @@
       "tier": "block",
       "reason": "執行時載入的檔案在每個 build 裡（建置錯誤）"
     },
+    "packages/frontend/src/test/guards/safeArea.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "系統內縮只在 chrome-heights.css 讀一次：版面樣式規則（不保護資料或權限）"
+    },
     "packages/frontend/src/test/guards/settingsPageSize.guard.test.ts": {
       "tier": "must-fix",
       "reason": "設定視窗尺寸：樣式規則"

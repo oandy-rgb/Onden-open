@@ -9,7 +9,7 @@
     },
     "global-css": {
       "mediaWidth": 10,
-      "viewportUnit": 43,
+      "viewportUnit": 37,
       "widthCheck": 0,
       "fixedLayer": 0
     },
@@ -69,37 +69,37 @@
     },
     "settings": {
       "mediaWidth": 9,
-      "viewportUnit": 12,
+      "viewportUnit": 10,
       "widthCheck": 7,
       "fixedLayer": 0
     },
     "shared-ui": {
       "mediaWidth": 18,
-      "viewportUnit": 28,
+      "viewportUnit": 27,
       "widthCheck": 7,
       "fixedLayer": 6
     },
     "split-view": {
       "mediaWidth": 0,
-      "viewportUnit": 2,
+      "viewportUnit": 1,
       "widthCheck": 3,
       "fixedLayer": 0
     },
     "tag-page": {
       "mediaWidth": 8,
-      "viewportUnit": 4,
+      "viewportUnit": 3,
       "widthCheck": 0,
       "fixedLayer": 0
     },
     "tasks": {
       "mediaWidth": 5,
-      "viewportUnit": 8,
+      "viewportUnit": 7,
       "widthCheck": 3,
       "fixedLayer": 0
     },
     "website-slides": {
       "mediaWidth": 2,
-      "viewportUnit": 26,
+      "viewportUnit": 24,
       "widthCheck": 3,
       "fixedLayer": 1
     }

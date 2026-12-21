@@ -388,7 +388,7 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   body.onden-note-detail .note-document .obsidian-actions,
   body.onden-note-detail .note-tab-actions {
     z-index: var(--z-pane-float);
-    top: env(safe-area-inset-top, 0px); right: max(8px, env(safe-area-inset-right, 0px));
+    top: var(--onden-safe-top); right: max(8px, var(--onden-safe-right));
     /* appearance-ok css-control-height: the whole action bar of a note tab, not a single control */
     height: 41px; align-items: center; gap: var(--ac-space-2); padding: 0;
   }

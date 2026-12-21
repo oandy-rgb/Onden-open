@@ -38,10 +38,10 @@
 .reading-hub-body > .rss-reader { flex: 1; height: auto; min-height: 0; }
 
 @media (width > 900px) {
-  .workspace-grid > .reading-hub { height: calc(100dvh - 48px); }
+  .workspace-grid > .reading-hub { height: calc(100dvh - 48px - var(--onden-safe-top) - var(--onden-safe-bottom)); }
 }
 @media (max-width: 900px) {
-  .reading-hub { min-height: calc(100dvh - 48px - 56px - env(safe-area-inset-bottom)); }
-  .reading-hub[data-immersive="1"] { min-height: 100dvh; }
+  .reading-hub { min-height: calc(100dvh - 48px - var(--onden-safe-top) - 56px - var(--onden-safe-bottom)); }
+  .reading-hub[data-immersive="1"] { min-height: calc(100dvh - var(--onden-safe-top)); }
 }
 

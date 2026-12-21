@@ -15,10 +15,13 @@ import { dayClock } from "../../../localDay.js";
 import { overlaySiteConfig, publishedNodeIds } from "./publishedSet.js";
 import { servedNodeIds, servedPictureSources } from "./takenDown.js";
 import { presentationWords } from "./siteWords.js";
-import { storedNote } from "./latestSnapshot.js";
+import { attachEditions, storedNote } from "./latestSnapshot.js";
+import { db } from "../../../dbKysely.js";
+import { mediaRefs, rewriteMediaRefs } from "@onden/markdown";
+import { nodesOf } from "./siteDiff.js";
 import { staticSiteUrl } from "./cname.js";
 import { findConfigNodeId } from "../../../services/siteConfig.js";
-import { anonymousMediaOwners } from "../../../services/mediaOwners.js";
+import { anonymousMediaOwners, presentationText } from "../../../services/mediaOwners.js";
 import { keepServedQueryRows, keepShownTags, publishedAliases, publishedNames, inertUnpublishedWikilinks, siteShowsTagSql, redactPayloadNodes, scrubUnpublishedParents } from "./redaction.js";
 import { buildSingleNoteHtml } from "./singleNoteHtml.js";
 import type { Manifest } from "./types.js";
@@ -42,7 +45,7 @@ type SiteEdge = { source_node_id?: string; target_node_id?: string };
  *  was built: nodes no longer published (publishedNodeIds: in a space that publishes, not
  *  kept off, hidden or trashed), the edges touching them, and the [[links]] that now
  *  point out of the site. Only removes; returns a new row. */
-async function applyTakedown<T extends { home_node_id?: string | null; payload?: Record<string, unknown> | null }>(
+async function applyTakedown<T extends { id: string; home_node_id?: string | null; payload?: Record<string, unknown> | null }>(
   workspaceId: string, row: T, allowed: ReadonlySet<string>,
 ): Promise<T> {
   // `row` was read for this request (loadServedSite), so its payload is ours to edit.
@@ -106,13 +109,34 @@ async function applyTakedown<T extends { home_node_id?: string | null; payload?:
     workspaceId, nodes, row.home_node_id ?? (payload.home_node_id as string | null | undefined) ?? null,
   );
   payload.home_node_id = homeId;
-  return { ...row, home_node_id: homeId, payload };
+  return { ...row, home_node_id: homeId, payload: await withoutBlockedMedia(workspaceId, row.id, payload, allowed) };
+}
+
+/** Keep a copied URL only while its owner still makes it public. Check the
+ *  latest snapshot even for an earlier edition. Common case: a published
+ *  upload carried by its own note (servedSiteShowsMedia), in one batch.
+ *  Config, legacy and other references go through the full media gate. */
+async function withoutBlockedMedia(workspaceId: string, latestId: string, payload: Record<string, unknown>, allowed: ReadonlySet<string>) {
+  const files = mediaRefs(presentationText(payload));
+  if (!files.length) return payload;
+  const owned = await db.selectFrom("snapshot_media as m")
+    .innerJoin("media_uploads as u", "u.filename", "m.filename")
+    .select(["u.filename", "u.node_id", "m.owner_id"])
+    .where("m.snapshot_id", "=", latestId).where("m.kind", "=", "node")
+    .where("u.workspace_id", "=", workspaceId).execute();
+  const visible = new Set(owned.filter(r => r.node_id === r.owner_id && allowed.has(r.owner_id)).map(r => r.filename));
+  const blocked = new Set<string>();
+  for (const file of files) if (!visible.has(file) && !await siteShowsMedia(workspaceId, file)) blocked.add(file);
+  if (!blocked.size) return payload;
+  // Match each string before JSON escaping can hide a URL at the start of a line.
+  return JSON.parse(JSON.stringify(payload, (_, value) => typeof value === "string"
+    ? rewriteMediaRefs(value, (file, url) => blocked.has(file) ? "#" : url) : value)) as Record<string, unknown>;
 }
 
 /** The served site: the latest snapshot minus takedowns. A workspace never
  *  published serves an empty site — nothing is public before the first
  *  Publish. */
-export async function loadServedSite(workspaceId: string): Promise<ServedSite> {
+export async function loadServedSite(workspaceId: string, edition?: string): Promise<ServedSite> {
   // The snapshot is read already cut down to the notes (and edges between
   // them) still on the site: the payload of a large site is tens of MB, and
   // parsing all of it in Node for every request — to throw most away — blocked
@@ -129,16 +153,32 @@ export async function loadServedSite(workspaceId: string): Promise<ServedSite> {
                    'edges', ARRAY(SELECT e FROM jsonb_array_elements(coalesce(payload->'edges', '[]'::jsonb)) e
                                    WHERE e->>'source_node_id' = ANY($2::text[]) AND e->>'target_node_id' = ANY($2::text[]))
                  ) AS payload
-       FROM publish_snapshots WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT 1`,
+       FROM publish_snapshots WHERE workspace_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`,
     [workspaceId, [...allowed]],
   );
   if (snapshot.rows[0]) {
     // The address is what the static host serves at NOW (custom domain included), not what it was when the snapshot was made.
     const row = { ...snapshot.rows[0], artifact_ref: (await staticSiteUrl(workspaceId)) ?? "/site/" };
-    for (const node of row.payload.nodes) {
-      node.releases = [new Date(row.created_at).toISOString(), ...(node.previous_releases ?? [])];
-      delete node.previous_releases;
+    if (edition) {
+      const continuous = new Set(nodesOf(row.payload).filter(n => n.release_ids?.includes(edition)).map(n => n.id));
+      const old = continuous.size ? await db.selectFrom("publish_snapshots").select("payload")
+        .where("workspace_id", "=", workspaceId).where("id", "=", edition).executeTakeFirst() : null;
+      const payload = (old?.payload ?? {}) as Record<string, unknown>;
+      const withdrawn = new Set(Array.isArray(payload.taken_down) ? payload.taken_down : []);
+      const nodes = nodesOf(payload).filter(n => continuous.has(n.id) && !withdrawn.has(n.id));
+      for (const n of nodes) {
+        delete n.release_ids;
+        delete n.previous_releases;
+      }
+      // Only the old article graph travels. Old navigation, settings and redirects
+      // cannot bring back a withdrawn page. Pictures require continuous publication.
+      const ids = new Set(nodes.map(n => n.id));
+      for (const n of nodes) if (n.pictures) n.pictures = n.pictures.filter(p => ids.has(p.source_node_id));
+      row.payload = { nodes, edges: payload.edges, diagrams: payload.diagrams, pictures_taken_down: payload.pictures_taken_down,
+        settings_frozen: true, presentation: row.payload.presentation };
+      return withTimeZone(await applyTakedown(workspaceId, row, ids) as ServedSite);
     }
+    await attachEditions(workspaceId, row.payload.nodes, new Date(row.created_at).toISOString());
     return withTimeZone(await applyTakedown(workspaceId, row, allowed) as ServedSite);
   }
   return withTimeZone({
@@ -259,7 +299,7 @@ export async function servedSiteShowsMedia(
  *  payload and only the site-config case asks for it (latestSnapshotFrozen). */
 async function latestSnapshotCarrying(workspaceId: string, filename: string, owners: string[]) {
   const r = (await q<{ nodes: string[]; in_presentation: boolean }>(
-    `WITH latest AS (SELECT id FROM publish_snapshots WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT 1)
+    `WITH latest AS (SELECT id FROM publish_snapshots WHERE workspace_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1)
      SELECT coalesce(array_agg(m.owner_id) FILTER (WHERE m.kind = 'node'), '{}') AS nodes,
             coalesce(bool_or(m.kind = 'presentation'), false) AS in_presentation
        FROM latest l
@@ -275,7 +315,7 @@ async function latestSnapshotCarrying(workspaceId: string, filename: string, own
 async function latestSnapshotFrozen(workspaceId: string): Promise<boolean> {
   return (await q<{ frozen: boolean }>(
     `SELECT coalesce(payload->>'settings_frozen', '') = 'true' AS frozen FROM publish_snapshots
-      WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT 1`, [workspaceId],
+      WHERE workspace_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`, [workspaceId],
   )).rows[0]?.frozen ?? false;
 }
 

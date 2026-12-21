@@ -1,0 +1,31 @@
+---
+export const prerender = false;
+import { loadAllEnhancers, sitePathFor } from "@onden/markdown";
+import SiteLayout from "../../../../components/SiteLayout.astro";
+import SiteMissing from "../../../../components/SiteMissing.astro";
+import { ArticleFrame } from "../../../../components/siteFrame";
+import { loadEdition, loadSite } from "../../_siteLoad";
+import { publicUrl } from "../../../../lib/siteOrigin";
+
+const live = await loadSite();
+const data = live.kind === "ok" ? live.data : null;
+let slug = Astro.params.slug ?? "";
+try { slug = decodeURIComponent(slug); } catch { /* no matching page */ }
+const current = data?.nodes.find(n => n.slug === slug);
+const release = current?.releases?.find(r => r.id === Astro.params.edition);
+const past = release?.id ? await loadEdition(release.id) : null;
+const edition = past?.kind === "ok" ? past.data : null;
+const node = edition?.nodes.find(n => n.id === current?.id);
+if (!node) Astro.response.status = live.kind === "error" || past?.kind === "error" ? 503 : 404;
+else await loadAllEnhancers();
+Astro.response.headers.set("X-Robots-Tag", "noindex");
+const canonical = publicUrl(Astro.url, current && data ? sitePathFor(current.id, data.nodes) ?? "/site/" : "/site/");
+---
+{edition && node && release && current && data ? (
+  <SiteLayout data={data} pageTitle={node.title} canonical={canonical} variant="article">
+    <div data-pagefind-ignore="">
+      <p><a href={sitePathFor(current.id, data.nodes)}>← {current.title}</a> · <time datetime={release.at}>{release.at.slice(0, 10)}</time></p>
+      <ArticleFrame data={edition} node={node} />
+    </div>
+  </SiteLayout>
+) : <SiteMissing data={data} canonical={canonical} />}

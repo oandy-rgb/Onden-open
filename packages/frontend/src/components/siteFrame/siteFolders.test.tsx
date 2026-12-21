@@ -142,6 +142,15 @@ describe("the cover picture", () => {
     expect(coverOf(`---\ncover: false\n---\n\n${withPicture}`)).toBeUndefined();
   });
 
+  it("keeps the caption without a broken image when a published picture is withdrawn", () => {
+    const body = "![實驗記錄](#)";
+    const out = page(siteOf({ nodes: [note("lab", "實驗", body)] }), "lab");
+    expect(out).toContain("實驗記錄");
+    expect(out).not.toContain('alt="實驗記錄"');
+    expect(coverOf(`---\ncover: true\n---\n\n${body}\n\n${withPicture}`)).toBe("/api/media/slide.png");
+    expect(coverOf("---\ncover: #\n---\n")).toBeUndefined();
+  });
+
   it("a broken embed is left as the text it is", () => {
     expect(page(siteOf(), "slide")).toContain("![[Pasted image 20241027003912.jpg");
   });

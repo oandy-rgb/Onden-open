@@ -37,7 +37,7 @@ export type CandidateDiagrams = {
 /** The latest snapshot's diagrams, each checked again on the way out. */
 async function lastSnapshotDiagrams(workspaceId: string): Promise<Map<string, DiagramLayout>> {
   const r = await q<{ diagrams: unknown }>(
-    `SELECT payload->'diagrams' AS diagrams FROM publish_snapshots WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT 1`,
+    `SELECT payload->'diagrams' AS diagrams FROM publish_snapshots WHERE workspace_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`,
     [workspaceId],
   );
   return diagramsBySource(r.rows[0]?.diagrams);

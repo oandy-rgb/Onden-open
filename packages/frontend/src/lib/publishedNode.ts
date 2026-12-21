@@ -8,7 +8,7 @@ export type PublishedNode = {
   slug: string;
   markdown: string;
   updated_at?: string;
-  releases?: string[];
+  releases?: { at: string; id?: string }[];
   /** Sibling order (lib/childOrder): the key, and the stamp that breaks a tie. A snapshot from before order keys
    *  carries the integer `sort_order` instead, one from before D64 neither (listed by title). */
   order_key?: string;

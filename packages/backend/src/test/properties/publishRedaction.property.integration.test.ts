@@ -167,7 +167,7 @@ async function request(actor: ActorCtx | null, url: string, init?: RequestInit):
   try { return await app.request(url, init); } finally { currentActor = before; }
 }
 
-type Collected = { items: Item[]; served: Record<string, unknown>; zip: Map<string, string>; push: Map<string, string> };
+type Collected = { snapshotId: string | undefined; items: Item[]; served: Record<string, unknown>; zip: Map<string, string>; push: Map<string, string> };
 
 async function collect(owner: ActorCtx, label: string, snapshot: boolean): Promise<Collected> {
   const items: Item[] = [];
@@ -193,7 +193,7 @@ async function collect(owner: ActorCtx, label: string, snapshot: boolean): Promi
   }
   if (snapshot && last) items.push({ source: `${label}: snapshot payload`, name: "", text: JSON.stringify({ title: last.title, payload: last.payload }).toLowerCase() });
   if (process.env.PROPS_DEBUG) console.log(`[collect ${label}] ${items.map((i) => i.source.split(': ')[1] + ':' + (i.name || '-') + ':' + i.text.length).join(' | ')}`);
-  return { items: withDecoded(items), served: JSON.parse(servedText) as Record<string, unknown>, zip, push };
+  return { snapshotId: last?.id, items: withDecoded(items), served: JSON.parse(servedText) as Record<string, unknown>, zip, push };
 }
 
 /** The markers found in any artifact: "<marker> in <source> (<file>)". */
@@ -423,10 +423,14 @@ async function runScenario(specIn: Spec): Promise<string[]> {
     // The same content gets one new release date. Compare the full second response to that exact change.
     // The marker checks above still inspect both unmodified responses.
     const expected = structuredClone(first);
-    const prior = expected.served.payload as { nodes: Array<{ releases: string[] }> };
+    const prior = expected.served.payload as { nodes: Array<{ releases: Array<{ at: string; id?: string }> }> };
     for (const node of prior.nodes) {
-      expect(node.releases[0]).toBe(first.served.created_at);
-      node.releases = [String(second.served.created_at), ...node.releases.slice(0, 19)];
+      expect(node.releases[0]!.at).toBe(first.served.created_at);
+      node.releases = [
+        { at: String(second.served.created_at) },
+        { at: String(first.served.created_at), id: first.snapshotId },
+        ...node.releases.slice(1, 19),
+      ];
     }
     if (strip(expected) !== strip(second)) problems.push("publishing the same state twice changed the served site");
     for (const [kind, a, b] of [["static export", first.zip, second.zip], ["static host push", first.push, second.push]] as const) {

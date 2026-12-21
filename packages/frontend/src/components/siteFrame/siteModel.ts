@@ -4,7 +4,7 @@
 // rule) are what the article frame switches use. No React here.
 import { validateDesign, type FrozenDesign, type SiteDesign, type SiteRow, type SiteTagPage } from "@onden/site";
 import {
-  bodyAfterTitle, compareChildren, diagramsBySource, mermaidSources, usesSteps, fenceInfoWord, fenceScanner, openingFenceInfo, extractBlock, extractSection, firstImage, linkPlaces, parseFrontmatter, noteSummary, plainExcerpt, plainText, readingMinutes, drawnWikilinks,
+  bodyAfterTitle, compareChildren, diagramsBySource, mermaidSources, usesSteps, fenceInfoWord, fenceScanner, openingFenceInfo, extractBlock, extractSection, firstImage, mediaSrc, linkPlaces, parseFrontmatter, noteSummary, plainExcerpt, plainText, readingMinutes, drawnWikilinks,
   servedBlockPage, servedLinkTarget, sitePathFor, type ContextPiece, type DiagramLayout,
 } from "@onden/markdown";
 import { dateIdAt } from "../../lib/localDate";
@@ -297,7 +297,8 @@ export function coverImage(markdown: string): string | undefined {
 export function coverOf(markdown: string): string | undefined {
   const value = (parseFrontmatter(markdown).cover ?? "").trim();
   if (!value || /^(false|no|0)$/i.test(value)) return undefined;
-  return /^(true|yes|1)$/i.test(value) ? firstImage(markdown) : value;
+  if (/^(true|yes|1)$/i.test(value)) return firstImage(markdown, (url) => !!mediaSrc(url));
+  return mediaSrc(value) ? value : undefined;
 }
 
 /** Whether any published note still has a diagram the reader's browser must draw: a

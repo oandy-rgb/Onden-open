@@ -5,7 +5,7 @@
 // hash as the Studio, and a failure is reported instead of silently
 // re-enabling the button.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const apiMock = vi.fn();
@@ -24,6 +24,7 @@ import PublishLog from "./PublishLog";
 import { MODULE_SCREENS } from "..";
 import { ApiError } from "../../lib/api";
 import { getAppState, resetAppState } from "../../lib/appStore";
+import { ZH_TW_LATE } from "../../lib/i18n.zh-TW.late";
 
 const snap = (id: string) => ({ id, title: "Site", node_count: 3, created_at: "2026-10-06T00:00:00Z", artifact_ref: "https://example.test/site/" });
 
@@ -51,6 +52,44 @@ describe("website module", () => {
     expect(screen.getByRole("heading", { name: "Publish log" })).toBeInTheDocument();
     expect(await screen.findByText("#2")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Publish…/ })).toBeEnabled();
+  });
+
+  it.each([
+    [404, "snapshot_missing", true],
+    [409, "current_snapshot", false],
+    [404, "not_found", false],
+  ] as const)("only drops a confirmed missing edition when the list cannot reload (%s %s)", async (status, error, missing) => {
+    apiMock.mockResolvedValueOnce([{ ...snap("live"), artifact_ref: "/site/live" }, snap("old")])
+      .mockRejectedValueOnce(new ApiError(status, JSON.stringify({ error })))
+      .mockRejectedValueOnce(new TypeError("offline"));
+    const onRefresh = vi.fn();
+    render(<PublishedSnapshots online onRefresh={onRefresh} />);
+    const remove = { name: /^Delete edition/ };
+    await userEvent.click(await screen.findByRole("button", remove));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", remove));
+    await waitFor(() => expect(apiMock).toHaveBeenCalledTimes(missing ? 3 : 2));
+    expect(apiMock.mock.calls.map(([path]) => path)).toEqual([
+      "/api/snapshots", "/api/snapshots/old/remove", ...(missing ? ["/api/snapshots"] : []),
+    ]);
+    expect(screen.getByText("View Site ↗")).toHaveAttribute("href", "/site/live");
+    expect(screen.queryAllByRole("button", remove)).toHaveLength(missing ? 0 : 1);
+    expect(onRefresh).toHaveBeenCalledTimes(missing ? 1 : 0);
+  });
+
+  it("each Delete edition button is named by its edition number and date, so rows are told apart by name", async () => {
+    apiMock.mockResolvedValueOnce([
+      { ...snap("live"), artifact_ref: "/site/live" },
+      { ...snap("b"), created_at: "2026-10-05T15:04:00Z" },
+      { ...snap("a"), created_at: "2026-10-05T15:04:30Z" },
+    ]);
+    render(<PublishedSnapshots online onRefresh={vi.fn()} />);
+    const buttons = await screen.findAllByRole("button", { name: /^Delete edition/ });
+    const names = buttons.map((b) => b.getAttribute("aria-label"));
+    expect(names).toHaveLength(2);
+    expect(names[0]).toMatch(/^Delete edition #2, \S+ \d/);
+    expect(names[1]).toMatch(/^Delete edition #1, \S+ \d/);
+    expect(new Set(names).size).toBe(2); // same minute, still distinct
+    expect(ZH_TW_LATE["Delete edition #{n}, {date}"]).toMatch(/^刪除這一版.*\{n\}.*\{date\}/); // zh-TW starts with the visible label too
   });
 
   const preview = {

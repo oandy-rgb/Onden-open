@@ -4,6 +4,11 @@
 // 開機 JS 用到的字串不可放這裡：建置時 scripts/bootReportPlugin.mjs 會檢查並指出是哪一條。
 
 export const ZH_TW_LATE: Record<string, string> = {
+  "This edition is live. Publish a new edition before deleting this one.": "這一版正在公開，請先發布新版再刪除這一版。",
+  "This edition is no longer available. Nothing was deleted.": "找不到這一版。這次沒有刪除任何版本。",
+  "Delete edition": "刪除這一版",
+  "Delete edition #{n}, {date}": "刪除這一版：第 {n} 版，{date}",
+  "Remove the entire site edition published at {date}? This cannot be undone. Downloaded copies will remain.": "刪除 {date} 發布的整站版本？刪除後無法復原，已下載的副本仍會保留。",
   "Signing out…": "正在登出…",
   "You no longer have access to this workspace": "你已經沒有這個工作區的存取權",
   "The owner removed your account. This device's copy of the workspace has been deleted.": "擁有者已將你的帳號移出。這台裝置上的工作區副本已刪除。",
@@ -1930,6 +1935,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "WORKSPACE_OWNER_TRANSFERRED": "轉移擁有權",
   "SITE_CONFIG_UPDATED": "更新網站設定",
   "PUBLISH_SNAPSHOT_CREATED": "發布網站",
+  "PUBLISH_SNAPSHOT_REMOVED": "刪除網站舊版",
   "COLLECTION_VIEW_CREATED": "建立檢視",
   "COLLECTION_VIEW_UPDATED": "更新檢視",
   "COLLECTION_VIEW_DELETED": "刪除檢視",

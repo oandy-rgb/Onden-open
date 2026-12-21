@@ -16,12 +16,13 @@ import { ALL_TABLES, bundleFor, nodeIdOf, take, exchange, makeRng, peerStateOf, 
 import { readTagCatalog } from "../services/tagCatalog.js";
 import { tagIdForWrittenName } from "../services/tagHierarchy.js";
 import { assertCanonicalStores } from "./helpers/canonicalStore.js";
+import { fixedCase, seedFrom } from "./helpers/propsConfig.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
-const BASE = Number(process.env.ONDEN_SAW_SEED ?? Date.now() % 1_000_000);
+const BASE = seedFrom("ONDEN_SAW_SEED");
 // the generator's row kinds take turns per peer NAME across tests (helpers/stampedBundleWorld.ts ROW_TURNS): forgotten before each test, so a seed draws the
 // same writes whatever ran before it in this file and a red replays alone (seeds 548460 and 617287 went red after other tests and green alone before this)
 beforeEach(() => resetRowTurns());
@@ -213,7 +214,7 @@ describe.skipIf(!isTestDb)("saw on three nodes that write at random, emptied col
   // three fresh seeds, and 902 of base 900: the first that found a relayed write past a withheld one refused for ever (bundle_stamp_beyond_cut, fixed in this batch);
   // 496223 of base 496221: the pointer on two notes deleted for good one after the other (written out above; the generator has changed since, so this seed now
   // draws other writes, and stays as one more fixed history)
-  for (const seed of new Set([BASE, BASE + 1, BASE + 2, 902, 496223])) {
+  for (const seed of new Set([BASE, BASE + 1, BASE + 2, fixedCase(902, "a withheld relay"), fixedCase(496223, "two deleted notes")])) {
     it(`seed ${seed} (replay: ONDEN_SAW_SEED=${BASE}): the same stamps and heads with the same saw on all three; one more round and a full resend store nothing`, async () => {
       const peers = await threePeers(open);
       const rng = makeRng(seed);

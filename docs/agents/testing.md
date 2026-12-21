@@ -196,7 +196,7 @@ PGlite 跳過清單是「檔案：個數」且要**剛好相等**：跳過比清
 | 改到這些路徑的 PR | 要跑（本機，或在 CI 手動觸發 `parity` 工作） |
 | --- | --- |
 | `packages/backend`、`packages/markdown`、`packages/contract`、`packages/site`、`packages/desktop`、根目錄 `package.json`／`package-lock.json` | `npm run desktop:check`、`npm run parity` |
-| `packages/frontend`（只動 UI、不動 API） | 既有的 `e2e/browser-app/smoke.mjs` 就夠（動到側欄／標籤列／檢視分頁或週看板的「按住後拖」（`lib/touchHold`）時加 `npm run e2e:touch-hold`：用 CDP 送真觸控序列，需先 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`；動到簡報 `modules/slides/` 的版面、表格或匯出時加 `npm run e2e:slides`：真瀏覽器量表格有沒有超出投影片、PPTX 位置是否一致，需先 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`）；改到 `src/browserApp`、`dist-browser` 的建置時加 `npm run parity -- --hosts browser`；改鍵盤與游標（`useEditorKeyboard`）時，`run-all.mjs` 跑 `caretClearOfBar.mjs`（Pixel 5、平板、iPhone 視窗，瞬間與分段升起）、`caretKeyboardMatrix.mjs`、`typeAtTheEnd.mjs`、`shortTypingLayout.mjs` 與 `keyboardBarTabletLandscape.mjs`（主要指標不是手指的平板：螢幕鍵盤升起後的功能列與短版面，以及縮小但不是鍵盤的對照）；改手寫頁的「引用」、區域嵌入或 `inkRegion` 時加 `npm run e2e:quote-region`（packages/frontend，先 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`；`run-all.mjs` 也會跑）；改頁面清單（`note_pages`、`modules/handwriting/NotePagesBook`、`@onden/markdown/note-pages`）時加 `npm run e2e:note-pages`（先 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`；`run-all.mjs` 也會跑）；改「手寫」分頁的文字框與圖片（`hooks/usePageLayerSources`、`HandwritingPane` 的接線）時加 `node e2e/browser-app/handwritingLayers.mjs`（PDF 頁上插入、搬移、拉大、打字、重新整理、刪頁再復原；桌面與平板尺寸各一輪，模擬不是真機；`run-all.mjs` 的功能清單也跑它）；改任務刪除（`taskWriter.remove`、`DELETE /api/nodes/:id` 的任務行）時加 `node e2e/browser-app/deleteLineTask.mjs`（`run-all.mjs` 的功能清單也跑它）；改任務頁的行事曆（`modules/daily/day/TimeGrid`、`DayPane`、`MonthBoard`、`lib/taskDrag`）時加 `node e2e/browser-app/tasksCalendar.mjs desktop|tablet|phone`（滑鼠拖到時段、平板長按拖、手機直向週只排到哪天與轉橫；`run-all.mjs` 的功能清單三個都跑）與 `timelineDrag.mjs`；改多行段落做成任務（`taskBox.ts`、`editorBlocks` 的任務標籤過濾器）時加 `node e2e/browser-app/multilineTask.mjs`（桌面 1440 與 390 寬各一輪，`run-all.mjs` 也跑；它在拿掉修正的版本上會紅）；改手寫頁或白板選取框的搬移、縮放（`lib/ink/frameTransform.ts`、`useInkRegionFrame`、`useInkSelectionScale`）時加 `node e2e/browser-app/pageFrameMove.mjs`（桌面與手機視窗：搬移後位置變、拉角後等比例變大、復原一次退一步；`run-all.mjs` 的功能清單也跑它）；改編輯器每次按鍵會跑的東西（畫區塊的欄位 `lib/editorRegions` 與其使用者、`MarkdownEditor` 的 render 與 update listener、編輯器旁讀全文的窗格）時跑 `src/test/hugeNoteKeystroke.test.tsx`，並用 `node e2e/browser-app/hugeNoteTyping.mjs` 量 58 萬字筆記在手機視窗、CPU 4 倍降速下每次按鍵的處理時間、長工作與堆積裡的全文份數（`--save-profiles` 存 CPU 取樣；`run-all.mjs` 以寬鬆上限跑它）；改頂端列、底部導覽、系統內縮（`styles/chrome-heights.css` 的 `--onden-safe-*`）或放大／全螢幕的窗格時加 `node e2e/browser-app/safeArea.mjs`（桌面、平板橫放、手機：把四個內縮變數設成有狀態列、手勢列與側邊缺口的值，量沒有可按的東西落在被蓋的邊帶裡、頂端列與頁面往下讓、寫作模式與短版面也讓；沒有內縮時頂端列仍是原本的 48px；Chromium 模擬 `env()` 不了，所以用變數代替，不是真機；`run-all.mjs` 的功能清單也跑它）；改根元素的 `touch-action`、全站選字規則（`styles/global.css`）或自己處理兩指的畫面時加 `node e2e/browser-app/noPageZoom.mjs [tablet|mobile-chrome]`（平板與手機視窗：真的兩指觸控撐開，整頁維持 100%；介面按鈕與分頁不能選字、筆記內文能選；把舊的 `manipulation` 放回去同樣兩指會放大，當對照；`run-all.mjs` 的功能清單兩個視窗都跑）|
+| `packages/frontend`（只動 UI、不動 API） | 既有的 `e2e/browser-app/smoke.mjs` 就夠（動到側欄／標籤列／檢視分頁或週看板的「按住後拖」（`lib/touchHold`）時加 `npm run e2e:touch-hold`：用 CDP 送真觸控序列，需先 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`；動到簡報 `modules/slides/` 的版面、表格或匯出時加 `npm run e2e:slides`：真瀏覽器量表格有沒有超出投影片、PPTX 位置是否一致，需先 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`）；改到 `src/browserApp`、`dist-browser` 的建置時加 `npm run parity -- --hosts browser`；改鍵盤與游標（`useEditorKeyboard`）時，`run-all.mjs` 跑 `caretClearOfBar.mjs`（Pixel 5、平板、iPhone 視窗，瞬間與分段升起）、`caretKeyboardMatrix.mjs`、`typeAtTheEnd.mjs`、`shortTypingLayout.mjs`、`keyboardBarTabletLandscape.mjs`（主要指標不是手指的平板：螢幕鍵盤升起後的功能列與短版面，以及縮小但不是鍵盤的對照）、`typingShortMotion.mjs`（頂端列與分頁列讓開的動畫：正文不跟著動、減少動態一步到位）與 `typingShortAnticipate.mjs`（看過鍵盤後點下去就預先讓開；鍵盤沒來約 0.7 秒後撤回）；改手寫頁的「引用」、區域嵌入或 `inkRegion` 時加 `npm run e2e:quote-region`（packages/frontend，先 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`；`run-all.mjs` 也會跑）；改頁面清單（`note_pages`、`modules/handwriting/NotePagesBook`、`@onden/markdown/note-pages`）時加 `npm run e2e:note-pages`（先 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`；`run-all.mjs` 也會跑）；改「手寫」分頁的文字框與圖片（`hooks/usePageLayerSources`、`HandwritingPane` 的接線）時加 `node e2e/browser-app/handwritingLayers.mjs`（PDF 頁上插入、搬移、拉大、打字、重新整理、刪頁再復原；桌面與平板尺寸各一輪，模擬不是真機；`run-all.mjs` 的功能清單也跑它）；改任務刪除（`taskWriter.remove`、`DELETE /api/nodes/:id` 的任務行）時加 `node e2e/browser-app/deleteLineTask.mjs`（`run-all.mjs` 的功能清單也跑它）；改任務頁的行事曆（`modules/daily/day/TimeGrid`、`DayPane`、`MonthBoard`、`lib/taskDrag`）時加 `node e2e/browser-app/tasksCalendar.mjs desktop|tablet|phone`（滑鼠拖到時段、平板長按拖、手機直向週只排到哪天與轉橫；`run-all.mjs` 的功能清單三個都跑）與 `timelineDrag.mjs`；改多行段落做成任務（`taskBox.ts`、`editorBlocks` 的任務標籤過濾器）時加 `node e2e/browser-app/multilineTask.mjs`（桌面 1440 與 390 寬各一輪，`run-all.mjs` 也跑；它在拿掉修正的版本上會紅）；改手寫頁或白板選取框的搬移、縮放（`lib/ink/frameTransform.ts`、`useInkRegionFrame`、`useInkSelectionScale`）時加 `node e2e/browser-app/pageFrameMove.mjs`（桌面與手機視窗：搬移後位置變、拉角後等比例變大、復原一次退一步；`run-all.mjs` 的功能清單也跑它）；改編輯器每次按鍵會跑的東西（畫區塊的欄位 `lib/editorRegions` 與其使用者、`MarkdownEditor` 的 render 與 update listener、編輯器旁讀全文的窗格）時跑 `src/test/hugeNoteKeystroke.test.tsx`，並用 `node e2e/browser-app/hugeNoteTyping.mjs` 量 58 萬字筆記在手機視窗、CPU 4 倍降速下每次按鍵的處理時間、長工作與堆積裡的全文份數（`--save-profiles` 存 CPU 取樣；`run-all.mjs` 以寬鬆上限跑它）；改頂端列、底部導覽、系統內縮（`styles/chrome-heights.css` 的 `--onden-safe-*`）或放大／全螢幕的窗格時加 `node e2e/browser-app/safeArea.mjs`（桌面、平板橫放、手機：把四個內縮變數設成有狀態列、手勢列與側邊缺口的值，量沒有可按的東西落在被蓋的邊帶裡、頂端列與頁面往下讓、寫作模式與短版面也讓；沒有內縮時頂端列仍是原本的 48px；Chromium 模擬 `env()` 不了，所以用變數代替，不是真機；`run-all.mjs` 的功能清單也跑它）；改根元素的 `touch-action`、全站選字規則（`styles/global.css`）或自己處理兩指的畫面時加 `node e2e/browser-app/noPageZoom.mjs [tablet|mobile-chrome]`（平板與手機視窗：真的兩指觸控撐開，整頁維持 100%；介面按鈕與分頁不能選字、筆記內文能選；把舊的 `manipulation` 放回去同樣兩指會放大，當對照；`run-all.mjs` 的功能清單兩個視窗都跑）|
 
 **`npm run desktop:check`**（`scripts/desktopCheck.mjs`，一個指令、一個結果；前提是根目錄已 `npm ci`、Linux x64）：
 裝桌面依賴 → 打包（`stage.mjs` 建 markdown／site／contract／backend／frontend，`electron-builder` 只產 `release/linux-unpacked`，不做 AppImage）→ `desktop:test` →
@@ -305,7 +305,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
 用 fast-check 加上 `src/test/fuzz-corpus/` 的惡意種子；一般 `npm test` 不跑它們。
 
 - 在 repo 根目錄 `npm run test:fuzz`（約 30 秒）或 `npm run test:fuzz:long`（每項次數乘 20）；也可在單一套件目錄執行同名指令。
-- 每次執行會在開頭印出 `[fuzz] seed=…`；重現失敗：`FUZZ_SEED=<seed> npm run test:fuzz`，fast-check 會印出縮小後的反例。
+- 每次執行會在開頭印出 `[fuzz] seed=…`（沒設 `FUZZ_SEED` 時就是這一輪的 `PROPS_SEED`，見下方「種子」）；重現失敗：`FUZZ_SEED=<seed> npm run test:fuzz`，fast-check 會印出縮小後的反例。
 - 已確認、尚未修的缺陷寫成具名的 `it.fails("FINDING …")`，註解寫輸入與影響；修好後該案例會變紅，刪掉 `.fails` 即可。
   一般性質測試只略過屬於這些缺陷的輸入，其餘仍照常檢查。
 - 新增惡意種子：加到對應的 `fuzz-corpus/*.json`（名稱 → 輸入字串）；種子只放無害的標記字串。
@@ -322,7 +322,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   常用字有權重，怪字元每片段機率低、但幾個片段內幾乎一定出現。常用入口：`unicodeText`、`unicodeMultiline`、`markdownText`、`titleText`、
   `hostileTitle`（檔名與網址的惡意標題，含全形括號、Windows 禁用字元、超過 255 位元組）、`proseBody`、`searchCorpus`／`pieceOf`（前後端搜尋共用同一批筆記與查詢）。
 - **放在哪、誰會跑**：各套件的 `src/test/properties/*.property.test.ts`（需要資料庫的叫 `*.integration.property.test.ts`，沒有 `_test` 資料庫就跳過）。
-  `npm -w packages/<套件> run test:props:long`（`PROPS_RUNS=5000`，每則測試的時限放寬到 10 分鐘（`--testTimeout=600000`，三個套件同一條，預設 5 秒跑不完五千次），種子預設為當天日期 `YYYYMMDD` 並印在輸出開頭，可用 `PROPS_SEED` 覆寫重現）會跑到它們；根目錄的 `npm run test:props` 只跑後端。
+  `npm -w packages/<套件> run test:props:long`（`PROPS_RUNS=5000`，每則測試的時限放寬到 10 分鐘（`--testTimeout=600000`，三個套件同一條，預設 5 秒跑不完五千次），種子和一般執行一樣每次新的並印在輸出開頭，可用 `PROPS_SEED` 重現）會跑到它們；根目錄的 `npm run test:props` 只跑後端。
   靜態守門在 `packages/markdown/src/test/guards/textCut.guard.test.ts`。
 - **多裝置同步的故障模擬**：`packages/frontend/src/test/properties/syncFaultSimulation.integration.property.test.ts`（`npm run test:sync-sim`）。
   每台「裝置」跑前端真正的寫入佇列、本機副本與同步引擎，`fetch` 接到後端真正的 `app`（真 Postgres），中間的網路可丟請求、丟回應、
@@ -331,9 +331,47 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   開著的 IndexedDB 交易保留或捨棄時死掉，用同一份本機儲存重新開機（走 `attachConnectivity`，和 App 一樣）；檢查「告知已保存的內文行、標題、建立不消失」、
   「同一冪等鍵只套用一次」、「裝置認為自己在線時，佇列在安靜時間內自己動」、以及原有的收斂與佇列排空。沒有真 Postgres 時用
   `ONDEN_DB_DRIVER=pglite DATABASE_URL=postgres://x@localhost/onden_cloud_test`（測試自己跑 migration）。
-  已知問題以 `it.fails("KNOWN: …")` 留在檔尾，隨機測試預設繞開；`SIM_INCLUDE_KNOWN=1` 不繞、`SIM_STRICT_RETRY=1` 也要求「已生效寫入的重送要回成功」，`SIM_STATS=1` 印出實際打到哪些故障。
-- **重現**：失敗時 fast-check 印出種子與縮小後的反例；`PROPS_SEED=<種子> PROPS_RUNS=<次數> npm -w packages/<套件> exec vitest -- run <測試檔>`。
-  預設種子固定（20261023），所以平常的 `npm test` 是確定的；夜間跑換新種子。
+  已知問題以 `it.fails("KNOWN: …")` 留在檔尾，隨機測試預設繞開；`PROPS_INCLUDE_KNOWN=1` 不繞、`SIM_STRICT_RETRY=1` 也要求「已生效寫入的重送要回成功」，`SIM_STATS=1` 印出實際打到哪些故障。
+- **種子**（業主 2026-11-18「種子都隨機」）：每次執行都是新的種子，所有套件與 e2e 腳本只有一個來源 `scripts/lib/testSeed.mjs`
+  （各套件的 `src/test/helpers/propsConfig.ts` 轉出 `PROPS_SEED`、`seedFrom`、`fixedCase`、`PROPS_RUNS`、`INCLUDE_KNOWN`）。
+  vitest 設定檔呼叫 `pinRunSeed()`：一輪取一個、開頭印一行 `[seed] PROPS_SEED=…`，worker 繼承，所以同一輪每個測試檔的種子相同；
+  setup 檔用 `seedFastCheck` 把 fast-check 自己的預設種子也設成它，沒寫 `seed` 的 `fc.assert` 一樣能重放。全端 e2e 的 `run.sh` 在主機上取種子再傳進容器；
+  容器只掛 `e2e/`，其他載入方式（`check:specs`、`playwright test --list`、沒經過 `run.sh`）由 `e2e/playwright.config.ts` 呼叫 `e2e/runSeed.ts` 取一個新的、同樣印出。
+  新種子找到的紅燈是發現，不重試、不改回固定種子（處理方式見下面「找到反例怎麼處理」）。
+- **已知類別清單**（業主 2026-11-30）：已知、還沒修的缺陷一直讓某個隨機屬性在新種子上紅（別人的 PR 也跟著紅），就把那個屬性列進
+  `scripts/known-class-seeds-baseline.json`：一筆＝測試名稱、所在檔、issue、同檔釘住它的 `it.fails` 標題（`pins`）、一個今天會過的種子（字串）。
+  測試用 `knownClassSeed("<名稱>")`（或 `seedFrom("<變數>", "<名稱>")`、後端 `check(…, 次數, knownClassSeed(…))`、`roundTripRuns({ knownClass })`）取種子：
+  - **PR 的執行**（一般 `vitest run`、CI 的 push／PR）：列出的屬性用列出的種子，其他隨機測試照舊每次新的。開頭在 `[seed]` 那一行下面逐筆印出哪些測試用了列出的種子，不探索。
+  - **每天的排程**（`ci.yml` 的 `extended=daily`，整個 workflow 帶 `PROPS_ALL_FRESH=1`）：清單不生效，每個隨機測試都用這一輪的新種子；紅了照舊開 issue，不重跑。
+    本機重放：`PROPS_ALL_FRESH=1 PROPS_SEED=<種子>`（失敗訊息印的就是這行）。
+  - **只准減少**：`npm run ratchet:check` 比對 `origin/main`，多一筆或多一個 pin／issue 要擁有者的 `ratchet-override`。
+  - **修好就刪**：守門 `packages/markdown/src/test/guards/knownClassSeeds.guard.test.ts`。修好時被釘住的 `it.fails` 會轉紅、必須改成 `it`，守門就紅到這一筆被刪掉
+    （連同 `knownClassSeed` 呼叫）；測試還在要一筆清單上沒有的名稱（例如問題沒修就刪掉那一筆）也紅，測試本身也會丟錯。
+    不在測試裡查 issue 狀態（守門環境沒有 `gh`）：pin 是修好的那張 PR 自己一定會動的東西，所以在同一張 PR 擋；沒修就關掉的 issue 不會被抓到，那時屬性照樣會紅，留著是對的。
+  - 沒列的：用 `INCLUDE_KNOWN` 繞開觸發情境的（例如 `stampedMergeSim`「4.10 move cycles」，#2137）不會因那個類別紅，不需要列。
+- **重現**：`PROPS_SEED=<種子>` 重放整輪，`PROPS_RUNS=<次數>` 設每個屬性的次數：`PROPS_SEED=<種子> PROPS_RUNS=<次數> npm -w packages/<套件> exec vitest -- run <測試檔>`。
+  只重放一個檔時也可以用它自己的變數（`seedFrom("<變數>")`，沒設時用 `PROPS_SEED`）：
+
+  | 變數 | 檔案 | 說明 |
+  | --- | --- | --- |
+  | `SYNC_SIM_SEED` | `syncSimulator.integration`、`syncSimulatorMembers.integration` | 另有 `SYNC_SIM_RUNS`（預設 200）、`SYNC_SIM_MEMBERS_RUNS`（預設 100）、`SYNC_SIM_PATH`、`SYNC_SIM_REPLAY`；輪數不足（主模擬器 60 分鐘、成員 8 分鐘的上限截斷）算失敗 |
+  | `DS_SEED` | `distributedSyncSimulator` | 單一種子；整組是 `PROPS_SEED`、`PROPS_SEED+1`…（`DS_SEEDS` 個） |
+  | `PROPS_SEED` ＋ `STAMPED_SIM_SEEDS=1` | `stampedMergeSim` | 每個情境的種子是 `PROPS_SEED`、`+1`…；已知類別清單上的情境（一般混合、時鐘偏移、列被重建，#2212）加 `PROPS_ALL_FRESH=1` |
+  | `PROPS_SEED` ＋ `DS_REAL_SEEDS=1` | `distributedSyncRealSim.integration` | star = mesh 的計畫也用它 |
+  | `ONDEN_SAW_SEED` | `stampedSawThreeNodes.integration` | 起點；測 `BASE`、`+1`、`+2` |
+  | `MERGE_INVARIANT_SEED` | `mergeCrossFieldSim` | |
+  | `ROUNDTRIP_SEED` | 匯出匯入來回（`helpers/roundTripArb.ts`） | |
+  | `TASK_LINE_SEED` | `taskLineDeleteUndo.property.integration` | |
+  | `FUZZ_SEED` | `*.fuzz.test.ts` | |
+| `TEST_SEED` | `lib/editorAfterBlock.test.ts` | |
+  | `E2E_RANDOM_SEED` | `e2e/fullstack/faults/randomSync.spec.ts` | 預設 12 輪；`run.sh` 傳入 `PROPS_SEED` |
+  | `SEED`、`SPLIT_SEED`、`KEYBOARD_SEED` | `e2e/browser-app` 的 `touchSelection`、`splitNoteWraps`、`caretKeyboardMatrix` | |
+
+- **固定的測試資料**：種子只用來做出一份不變的輸入（量預算的那一份筆跡、手寫的情境、`fc.sample` 檢查產生器走得到哪裡）或重放一個回歸案例時，
+  寫成 `fixedCase(種子, "一句理由")`。守門 `packages/markdown/src/test/guards/seedRandom.guard.test.ts` 掃每個測試檔與 e2e 腳本：
+  寫死的預設種子（`?? 數字`、`let seed = 7`、`for (let seed = 1; …)`、`seed: 數字`、`makeRng(數字)`）、自己用 `Math.random`／`Date.now` 取種子、
+  沒寫理由的 `fixedCase` 都會紅；例外清單 `FIXED_SEED_STILL_OPEN` 是空的（只准減少，每項要寫理由）。
+- **已知問題**：隨機回合排除已知問題的觸發情境時，一律用共用開關 `INCLUDE_KNOWN`（`PROPS_INCLUDE_KNOWN=1` 放回），並在同檔用 `it.fails("FINDING …")` 釘住字面反例。
 - **種子要能重播**：用種子的產生器，一個種子只能寫出一串東西。從資料庫讀回來再挑對象時，挑選要依種子自己決定的順序：
   `packages/backend/src/test/helpers/distSim/rng.ts` 的 `inSeedOrder`（依這一輪自己取的名字排，例如筆記或標籤的標題、指標的前綴、訂閱的標題，
   或產生器用 rng 做出的 id；逐字元比較，所以 Postgres 與 PGlite 一樣；同名的兩列直接報錯），或測試自己依建立順序記的清單。

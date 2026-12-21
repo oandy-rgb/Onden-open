@@ -13,6 +13,11 @@ export function isDesignStale(error: unknown): boolean {
   return hasApiErrorCode(error, "design_stale");
 }
 
+/** A stale publish log can still list an edition removed from another tab. */
+export function isEditionMissing(error: unknown): boolean {
+  return hasApiErrorCode(error, "snapshot_missing");
+}
+
 /** POST /api/publish/include's answer. */
 export type IncludeResult = { published: string[]; failed: Array<{ noteId: string; error: string }> };
 
@@ -22,6 +27,7 @@ export function makeWebsiteWriter(options: WriterOptions = {}) {
   const onlineWrite = writers.online;
   const data = () => getAppState().data;
   return {
+    removeEdition: (id: string) => onlineWrite<{ removed: true }>(`workspace:${data().workspace.id}`, `/api/snapshots/${id}/remove`, "{}", t("Publishing needs a connection.")),
     saveSettings: (config: SiteConfig, options: { keepalive?: boolean } = {}) => workspace.saveDesign({ config }, options),
     /** Save the home studio's design. What is sent is the stored v3 design with the studio's changes laid over it (designForSave). What is sent is the design after
      *  validateDesignV2, never the raw editor state; it replaces the stored chrome

@@ -39,6 +39,7 @@
 權限改變時以 `membership_epoch` 核對。保存確認只來自「伺服器接受」或「離線佇列已持久化」，兩者在介面上分開顯示。
 
 - 位置：前端 `lib/data/syncEngine.ts`、`lib/data/writeQueue.ts`、`lib/localDbWorker.ts`、`lib/accountStorage.ts`；後端 `routes/sync.ts`、`services/sync/`
+- 連線與更新：不能用常駐的新版提示推論現在有網路，也不能把同步暫停一律顯示為斷線。同步因版本不合而暫停時用 `setOnline(false, "update")`，照常排隊；`connectionForRead` 和分塊重載共用瀏覽器的斷線判斷。真斷線優先，裝置回傳未送出量與交換狀態仍由裝置判定。恢復連線不等於寫入已確認。
 - 專文：[同步協定](sync-protocol.md)、[成員與權限世代](membership-and-permission-epoch.md)、[錯誤與保存契約](../agents/errors-and-saves.md)
 
 ## 4. 內文三方合併

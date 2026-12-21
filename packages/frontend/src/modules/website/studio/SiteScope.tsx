@@ -21,7 +21,7 @@ export function useDefaultSchemeMode(scheme: SiteScheme): SchemeMode {
  *  that width (the phone preview inside a wider window). */
 export function SiteScope({ design, mode, viewport, className, children }: {
   /** The style and CSS to draw with; `home` is the Puck home page whose per-part CSS applies (the old studio's, or the design's `legacy_home` while it is drawn). */
-  design: { style: SiteStyle; css: string; home?: PuckData | null };
+  design: { space?: boolean; style: SiteStyle; css: string; home?: PuckData | null };
   mode?: SchemeMode;
   viewport?: number;
   className?: string;
@@ -35,9 +35,9 @@ export function SiteScope({ design, mode, viewport, className, children }: {
   useLayoutEffect(() => {
     const frame = ref.current;
     if (!frame) return;
-    for (const [name, value] of Object.entries(styleVars(design.style, { mode: shown, viewport }))) frame.style.setProperty(name, value);
+    for (const [name, value] of Object.entries(styleVars(design.style, { mode: shown, viewport, space: design.space }))) frame.style.setProperty(name, value);
     frame.style.colorScheme = shown;
-  }, [design.style, shown, viewport]);
+  }, [design.style, design.space, shown, viewport]);
   return (
     <div ref={ref} className={["site-scope", "hs-paper", className].filter(Boolean).join(" ")} data-scheme={shown}>
       <style>{css}</style>

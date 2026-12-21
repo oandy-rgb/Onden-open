@@ -16,6 +16,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { q, pool } from "../db.js";
+import { db } from "../dbKysely.js";
 
 let WS = "";
 vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => WS }));
@@ -74,6 +75,24 @@ describe.skipIf(!isTestDb)("what a snapshot freezes beside note text, after a ta
     expect(await servedJson()).toContain(`Control target ${stamp}`);
     await unpublish(target);
     expect(await servedJson()).not.toContain(`Control target ${stamp}`);
+  });
+
+  it("a copied upload follows its owner's published body in both current and earlier articles", async () => {
+    const filename = `${randomUUID()}.wav`;
+    const url = `/api/media/${filename}`;
+    const source = await note("Lecture", `![Lecture](${url})`, { published: true });
+    await db.insertInto("media_uploads").values({ filename, workspace_id: WS, node_id: source, uploader_actor_id: owner.id }).execute();
+    await note("Replay", `Replay\n${url}\n\n![Listen](${url})`, { published: true });
+    const first = await publish();
+    await seedQ("UPDATE content_nodes SET markdown = 'Notes only' WHERE id = $1", [source]);
+    expect(await servedJson()).toContain(filename); // still in the published body
+    await publish();
+    for (const edition of [undefined, first.id]) {
+      const { payload } = await loadServedSite(WS, edition);
+      const text = JSON.stringify(payload);
+      expect(text).toContain("Replay");
+      expect(text).not.toContain(filename);
+    }
   });
 
   it("the excerpt a tag page / home listing froze for a note does not keep the title of a note taken down since", async () => {

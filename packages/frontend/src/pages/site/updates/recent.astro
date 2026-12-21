@@ -1,0 +1,23 @@
+---
+export const prerender = false;
+
+import SiteLayout from "../../../components/SiteLayout.astro";
+import SiteMissing from "../../../components/SiteMissing.astro";
+import { RecentFrame } from "../../../components/siteFrame";
+import { makeT } from "../../../components/templates";
+import { publicUrl } from "../../../lib/siteOrigin";
+import { recentPath } from "../../../lib/siteStatic";
+import { siteName } from "../../../lib/siteName";
+import { loadSite } from "../_siteLoad";
+
+const loaded = await loadSite();
+if (loaded.kind === "error") Astro.response.status = 503;
+const data = loaded.kind === "ok" ? loaded.data : null;
+const canonical = publicUrl(Astro.url, recentPath);
+const t = makeT(typeof data?.site.locale === "string" ? data.site.locale : undefined);
+---
+{data ? (
+  <SiteLayout data={data} pageTitle={`${t("recentlyUpdated")} — ${siteName(data.site.brand, data.title)}`} canonical={canonical} variant="index" space={data.design.reading.space}>
+    <RecentFrame data={data} />
+  </SiteLayout>
+) : <SiteMissing data={data} canonical={canonical} />}

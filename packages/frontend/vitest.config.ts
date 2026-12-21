@@ -3,6 +3,9 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { SkipGateReporter } from "../../scripts/lib/skipGateReporter.mjs";
 import { testResultsReporters } from "../../scripts/lib/testResultsReporter.mjs";
+import { pinRunSeed } from "../../scripts/lib/testSeed.mjs";
+
+pinRunSeed();
 
 const GUARD_TIMEOUT_SETUP = fileURLToPath(new URL("../../scripts/lib/guardTimeoutSetup.mjs", import.meta.url));
 

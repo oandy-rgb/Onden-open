@@ -175,6 +175,7 @@ describe("buildSingleNoteHtml — ⑩ styled single-note export", () => {
     const html = buildSingleNoteHtml(note, { template: "clean-docs", tokens: { accent: "#abcdef" } });
     expect(html.startsWith("<!doctype html>")).toBe(true);
     expect(html).toContain("<style>");          // CSS is inlined (no external link)
+    expect(html).toMatch(/<style>[^<]*html\s*\{\s*touch-action:\s*manipulation;/);
     expect(html).toContain("#abcdef");          // theme accent flows through
     expect(html).toContain("Hello <strong>world</strong>"); // rendered markdown
     expect(html).toContain('class="markdown-body"');

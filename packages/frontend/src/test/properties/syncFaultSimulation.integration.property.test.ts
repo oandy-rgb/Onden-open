@@ -79,7 +79,7 @@ vi.mock("../../../../backend/src/auth", () => ({
 
 import { CLIENT_PROTOCOL, CLIENT_PROTOCOL_HEADER } from "@onden/markdown";
 import { nodeNeedsBody } from "../../lib/api";
-import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
+import { PROPS_RUNS, PROPS_SEED, INCLUDE_KNOWN } from "../helpers/propsConfig";
 import { RealBackendWorld, type Fate, type Handled } from "../helpers/realBackendWorld";
 import { dataCtx, tabContext, type Tab } from "../helpers/tabWorld";
 
@@ -92,8 +92,6 @@ const RUN_LIMIT_MS = 90_000;
 /** Shrinking a failure takes about a second per step; the report keeps the smallest case found when the budget ends. */
 const SHRINK_BUDGET_MS = 6 * 60_000;
 const STRICT_RETRY = !!process.env.SIM_STRICT_RETRY;
-/** Look at the known bugs instead of steering around them (the KNOWN cases at the bottom). */
-const INCLUDE_KNOWN = !!process.env.SIM_INCLUDE_KNOWN;
 
 // The backend is loaded by a computed path and typed here by what the test uses: a type-level import would make
 // the frontend's tsc check the whole backend with the frontend's settings.
@@ -836,7 +834,7 @@ describe("devices on the real backend over a faulty network", () => {
   //     back for good (the sync cursor is already past its delete event).
   // Fixed since: the first and third (a refused move or delete is settled against the server's row, serverTruth.ts).
   // Still known: the page going away mid-write (second case), and refused tag writes (skipped by the property).
-  // SIM_INCLUDE_KNOWN=1 turns the skips off.
+  // PROPS_INCLUDE_KNOWN=1 turns the skips off.
   it("a queued move refused on replay goes back to where the server has the note", async (ctx) => {
     if (!enabled || !app) ctx.skip();
     expect(await runCommands([ServerOff(), Advance(500), Move("A", 0, 26, 0, 0), Tag("A", 0, 0, false, 5, 0)], true)).toEqual([]);
@@ -879,5 +877,15 @@ describe("devices on the real backend over a faulty network", () => {
   it("a refused second delete leaves the deleted note off the screen", async (ctx) => {
     if (!enabled || !app) ctx.skip();
     expect(await runCommands([Advance(500), Delete("A", 0, 0, 0), Respond(0, "deliver", 0, 0), Sync("A", 5, 0), Delete("A", 0, 0, 0)], true)).toEqual([]);
+  });
+
+  // FINDING nightly 2026-12-21, PROPS_SEED=381883 PROPS_RUNS=2000 (replay: SIM_INCLUDE_KNOWN unset; shrunk by hand from the property's counterexample).
+  // Device A makes a note under note#0 and the page reloads (pagehide first); device B deletes note#0. After everything settles the
+  // server has no such note, yet the reopened device A still shows it. Invariant #1: a settled device shows no note the server never kept.
+  // Likely cause: the create refused (or cascaded away) because its parent was deleted is not taken off the device's local copy
+  // after the reload (lib/data/serverTruth.ts reads back refused moves/deletes, maybe not a refused create).
+  it.fails("FINDING nightly: a note made under a parent another device then deleted does not stay on the reopened device", async (ctx) => {
+    if (!enabled || !app) ctx.skip();
+    expect(await runCommands([Advance(16000), Create("A", 0, 5, 247590), Reboot("A", 0, 663079, true), Delete("B", 0, 14, 369342)], false)).toEqual([]);
   });
 });

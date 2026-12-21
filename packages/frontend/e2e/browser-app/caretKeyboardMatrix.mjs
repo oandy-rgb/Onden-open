@@ -12,13 +12,14 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "./serve.mjs";
 import { TAB_S9 } from "./lib/devices.mjs";
+import { seedFrom } from "../../../../scripts/lib/testSeed.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const playwright = (() => { try { return require("playwright"); } catch { return require(join(process.env.PLAYWRIGHT_LIB ?? "/opt/node-tools/node_modules", "playwright")); } })();
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
 const RUNS = Number(arg("runs", process.env.MATRIX_RUNS ?? 8));
-const SEED = Number(arg("seed", process.env.KEYBOARD_SEED ?? Math.floor(Math.random() * 2 ** 31)));
+const SEED = Number(arg("seed", seedFrom("KEYBOARD_SEED")));
 const mulberry = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const rand = mulberry(SEED);
 const pick = (list) => list[Math.floor(rand() * list.length)];

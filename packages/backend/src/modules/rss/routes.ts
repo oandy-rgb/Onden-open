@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { StatusError } from "../../statusError.js";
 import { readJsonBody, uuidParam } from "../../routes/params.js";
@@ -46,6 +46,14 @@ const PAGE_DEFAULT = 20;
 const PAGE_MAX = 100;
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
+
+/** The opening every `/items/:id…` route shares: workspace, item id, actor, and the item behind the reader gate. */
+async function gateItemOfPath(c: Context) {
+  const workspaceId = await getWorkspaceId();
+  const id = uuidParam(c, "id");
+  const actor = requireActor(c.get("actor"));
+  return { workspaceId, id, actor, gated: await gateItem(actor, workspaceId, id) };
+}
 
 /** First http(s) image in an article body: the list's thumbnail. */
 function firstImageUrlInHtml(html: string): string | null {
@@ -221,10 +229,7 @@ router.get("/items", async (c) => {
 
 // GET /api/rss/items/:id — one article, body included (the reader pane).
 router.get("/items/:id", async (c) => {
-  const workspaceId = await getWorkspaceId();
-  const id = uuidParam(c, "id");
-  const actor = requireActor(c.get("actor"));
-  const gated = await gateItem(actor, workspaceId, id);
+  const { workspaceId, id, actor, gated } = await gateItemOfPath(c);
   if (!gated.ok) return c.json({ error: gated.error }, gated.status);
   // Articles stored before relative URLs were resolved at fetch still carry
   // them: resolve on the way out too.
@@ -248,10 +253,7 @@ router.get("/items/:id/link", async (c) => {
 // not a debt — and not a domain event either (nothing about your knowledge
 // changed). Non-destructive and reversible.
 router.post("/items/:id/seen", async (c) => {
-  const workspaceId = await getWorkspaceId();
-  const id = uuidParam(c, "id");
-  const actor = requireActor(c.get("actor"));
-  const gated = await gateItem(actor, workspaceId, id);
+  const { workspaceId, id, actor, gated } = await gateItemOfPath(c);
   if (!gated.ok) return c.json({ error: gated.error }, gated.status);
   const body = await readJsonBody(c, { optional: true });
   const seen = (body as { seen?: boolean }).seen !== false;

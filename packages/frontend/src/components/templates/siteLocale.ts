@@ -8,7 +8,7 @@ import type { SiteLocale } from "@onden/markdown";
 type SiteStringKey =
   | "allNotes" | "backHome" | "backlinks" | "closePreview" | "embedsPage" | "embedsPassage" | "feed" | "navigation" | "next"
   | "noResults" | "onThisPage" | "openNote" | "pageNotFound" | "preview" | "previous" | "readingTime" | "search" | "updated"
-  | "topics" | "recentlyUpdated" | "allArticles" | "latestArticle" | "featured" | "subscribe" | "subscribeLead" | "tagFeed" | "theme"
+  | "topics" | "recentlyUpdated" | "noArticles" | "allArticles" | "latestArticle" | "featured" | "subscribe" | "subscribeLead" | "tagFeed" | "theme"
   | "handwritingPage" | "notesCount" | "maturity1" | "maturity2" | "maturity3" | "footnotes" | "footnoteBack" | "sideNotes" | "articlesInTag"
   | "stepPrev" | "stepNext" | "stepsAll" | "stepsOne" | "stepCount" | "siteUnavailable" | "siteUnavailableLead"
   | "searchOpen" | "searchClose" | "searchBuilding" | "searchMore" | "breadcrumb" | "childNotes" | "noText" | "showAllNotes" | "releases";
@@ -34,6 +34,7 @@ const EN: Record<SiteStringKey, string> = {
   handwritingPage: "Handwriting, page {n}",
   updated: "Updated {date}",
   topics: "Topics",
+  noArticles: "No articles have been published yet.",
   recentlyUpdated: "Recently updated",
   allArticles: "All articles",
   latestArticle: "Latest",
@@ -91,6 +92,7 @@ const STRINGS: Record<SiteLocale, Record<SiteStringKey, string>> = {
     handwritingPage: "手寫第 {n} 頁",
     updated: "更新於 {date}",
     topics: "主題",
+    noArticles: "還沒有發布文章。",
     recentlyUpdated: "最近更新",
     allArticles: "全部文章",
     latestArticle: "最新一篇",
@@ -145,6 +147,7 @@ const STRINGS: Record<SiteLocale, Record<SiteStringKey, string>> = {
     handwritingPage: "手書き {n} ページ目",
     updated: "更新 {date}",
     topics: "トピック",
+    noArticles: "まだ記事が公開されていません。",
     recentlyUpdated: "最近の更新",
     allArticles: "すべての記事",
     latestArticle: "最新の記事",

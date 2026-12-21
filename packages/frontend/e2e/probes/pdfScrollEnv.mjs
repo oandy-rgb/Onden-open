@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import { serve } from "../browser-app/serve.mjs";
 import { READY_TEXT, playwright, waitSaved } from "../layout-audit/env.mjs";
+import { fixedCase } from "../../../../scripts/lib/testSeed.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -26,7 +27,7 @@ export function makePdf({ pages, imageEvery = 0, weight = 1 }) {
   const stream = (dict, data) => Buffer.concat([Buffer.from(`<< ${dict} /Length ${data.length} >>\nstream\n`, "latin1"), data, Buffer.from("\nendstream", "latin1")]);
   const catalog = add(null), pageTree = add(null);
   const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
-  let seed = 12345;
+  let seed = fixedCase(12345, "the noise of the big picture: the same PDF every run, so the timings compare");
   const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed; };
   const noise = Buffer.alloc(IMAGE_SIDE * IMAGE_SIDE * 3);
   for (let i = 0; i < noise.length; i++) noise[i] = rnd() >> 7 & 255;

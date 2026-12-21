@@ -12,16 +12,20 @@ export type SiteLoad =
   | { kind: "ok"; data: SiteData }
   | { kind: "error" };
 
-export function createSiteLoader(fetchImpl: typeof fetch, apiBase: string): () => Promise<SiteLoad> {
-  let kept: { etag: string; data: SiteData } | null = null;
-  return async () => {
+export function createSiteLoader(fetchImpl: typeof fetch, apiBase: string): (edition?: string) => Promise<SiteLoad> {
+  let kept: { url: string; etag: string; data: SiteData } | null = null;
+  return async (edition) => {
     try {
-      const res = await fetchImpl(`${apiBase}/api/site`, kept ? { headers: { "If-None-Match": kept.etag } } : undefined);
-      if (res.status === 304 && kept) return { kind: "ok", data: kept.data };
+      const url = `${apiBase}/api/site${edition ? `?edition=${encodeURIComponent(edition)}` : ""}`;
+      // A concurrent page may replace the slot before this request returns.
+      // A 304 confirms only the copy whose validator this request supplied.
+      const candidate = kept?.url === url ? kept : null;
+      const res = await fetchImpl(url, candidate ? { headers: { "If-None-Match": candidate.etag } } : undefined);
+      if (res.status === 304 && candidate) return { kind: "ok", data: candidate.data };
       if (res.ok) {
         const data = readSiteData((await res.json()) as SiteSnapshot);
         const etag = res.headers.get("ETag");
-        kept = etag ? { etag, data } : null;
+        kept = etag ? { url, etag, data } : null;
         return { kind: "ok", data };
       }
     } catch {
@@ -34,3 +38,6 @@ export function createSiteLoader(fetchImpl: typeof fetch, apiBase: string): () =
 }
 
 export const loadSite = createSiteLoader((input, init) => fetch(input, init), API_BASE);
+// Separate from the live site. A single slot bounds retained history, and each
+// read still asks the server to confirm the edition after any takedown.
+export const loadEdition: (id: string) => Promise<SiteLoad> = createSiteLoader((input, init) => fetch(input, init), API_BASE);

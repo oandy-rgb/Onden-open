@@ -53,7 +53,9 @@ export async function canReadMedia(
   // a file claims it — body, attribute or presentation (D56) — and migrations
   // 095 and 107 claimed the files referenced before that, so what is left is
   // a fresh upload not saved into a note yet, or one whose owning note was
-  // deleted for good. Its uploader alone may read it. Deliberately not the
+  // deleted for good and left no note of its own space that references it
+  // (services/purgedContent.ts forgetUnreferencedMedia, which marks it released: no later save claims it,
+  // mediaOwners.claimUploadedMedia). Its uploader alone may read it. Deliberately not the
   // oldest-reference rule below: a reference anyone adds to an older note of
   // their own would hand them, and that note's whole space, the file.
   if (upload) return actor !== null && upload.uploader === actor.id;

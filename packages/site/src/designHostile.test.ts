@@ -9,6 +9,7 @@ import { scopedCss, sanitizeSiteCss, SITE_CSS_MAX } from "./css.js";
 import { STYLE_PRESET_NAMES, SCHEMES } from "./style.js";
 import { COMPONENTS_MAX } from "./registry.js";
 import { walkHome } from "./walk.js";
+import { PROPS_SEED } from "../../../scripts/lib/testSeed.mjs";
 
 /** The rendered CSS text must never contain what ends a raw-text `<style>`, nor an import. */
 function assertInertCss(css: string): void {
@@ -80,8 +81,8 @@ describe("hostile design values", () => {
   });
 
   it("junk of every shape never throws and always returns a design that validates to itself", () => {
-    // A small deterministic generator (no extra dependency): objects, arrays, strings, numbers, nulls.
-    let seed = 20261111;
+    // A small generator (no extra dependency): objects, arrays, strings, numbers, nulls. The run's fresh seed: PROPS_SEED replays it.
+    let seed = PROPS_SEED;
     const next = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
     const keys = ["v", "preset", "boxes", "style", "css", "legacy_home", "content", "type", "props", "items", "id", "accent", "scheme", "reading", "date_tags", "foot", "header", "widget", "variant", "noteId", "tagId", "cls", "css", "__proto__"];
     const junk = (depth: number): unknown => {
@@ -93,7 +94,7 @@ describe("hostile design values", () => {
     for (let i = 0; i < 400; i++) {
       const input = { v: 3, ...(junk(0) as object) };
       const first = validateDesign(input).design;
-      expect(first.v).toBe(3);
+      expect(first.v, `PROPS_SEED=${PROPS_SEED} input ${i}`).toBe(3);
       expect(first.style.accent).toMatch(/^#[0-9a-f]{6}$/);
       expect(validateDesign(first).design).toEqual(first);
       assertInertCss(scopedCss(first.css, first.legacy_home));

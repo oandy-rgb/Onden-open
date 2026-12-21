@@ -44,7 +44,7 @@ import type { ActorCtx } from "../../types.js";
 import { persistActor } from "../helpers/persistActor.js";
 import { registerShippedModules } from "../helpers/registerShippedModules.js";
 import { isTestDatabase } from "../helpers/testDatabase.js";
-import { checkAsync } from "../helpers/propsConfig.js";
+import { checkAsync, knownClassSeed } from "../helpers/propsConfig.js";
 
 const RUN_CAP = process.env.PROPS_RUNS ? Infinity : 10;
 const MIN = 60_000;
@@ -256,6 +256,26 @@ describe.skipIf(!isTestDatabase())("focus records under random use (property)", 
     await checkAsync(fc.asyncProperty(opsArb, (ops) => play(ops, { checkEscape: false })), RUN_CAP);
   }, 900_000);
 
+  // Nightly 2026-12-20, PROPS_SEED=808500678 PROPS_RUNS=2000 (found at run 453; PGlite). Invariant F6: GET /focus shows the record that is running.
+  // Shortest sequence: start, end and start again within the same millisecond (the clock does not move). The second record is running, but GET /focus says nothing runs.
+  // Likely cause: two records with the same start time are ordered by id (spine/stampedMerge/rules/focus.ts byStart), so the newer one can sort first and
+  // read as ended by the older one (modules/tasks/focus.ts ownRow).
+  // Pinned to this defect's own message (F6 for my running record): any other error (F1 on a 5xx, a timeout) fails the case instead of passing it.
+  // When the defect is fixed the rejection stops and this case fails: then turn it back into a plain run of `play`.
+  it("nightly 2026-12-20: a record started in the same millisecond as the one just ended is shown as running (seed 808500678, known failure)", async () => {
+    // The ids are random, so one run fails only when the newer id sorts first (half of the runs); 24 runs miss it once in 16 million.
+    const sameMillisecond = async () => {
+      for (let i = 0; i < 24; i++) {
+        await play([
+          { k: "start", dev: "A", offline: false, delay: 0, replay: false, withTask: false },
+          { k: "end", dev: "A", offline: false, delay: 0, note: false, diary: false, task: false, again: false },
+          { k: "start", dev: "A", offline: false, delay: 0, replay: false, withTask: false },
+        ], { checkEscape: false });
+      }
+    };
+    await expect(sameMillisecond()).rejects.toThrow(/^F6 GET \/focus running of me\n/);
+  }, 180_000);
+
   // KNOWN (F4). A record is refused an end more than 24 h after its start (focus_too_long, MAX_FOCUS_MS), and
   // the app has no other way to end one: ending with no time stamps "now", ending offline stamps the press, and
   // the app sends no edit. A start is not held to the same limit (a queued offline start may carry a time days
@@ -265,7 +285,7 @@ describe.skipIf(!isTestDatabase())("focus records under random use (property)", 
   describe("F4 the person can always get to 'no record running' with what the app sends", () => {
     // At least 60 runs even at the default cap: a known failure that a short run can miss would turn red by itself.
     it("random sequences", async () => {
-      await checkAsync(fc.asyncProperty(opsArb, (ops) => play(ops, { checkEscape: true })), Math.max(RUN_CAP, 60));
+      await checkAsync(fc.asyncProperty(opsArb, (ops) => play(ops, { checkEscape: true })), Math.max(RUN_CAP, 60), knownClassSeed("focusRecords: F4 random sequences"));
     }, 900_000);
 
     it("named case: a timer left running for 25 hours cannot be ended (focus.ts assertTimes → focus_too_long)", async () => {
@@ -277,7 +297,7 @@ describe.skipIf(!isTestDatabase())("focus records under random use (property)", 
       ], { checkEscape: true });
     });
 
-    // Nightly 2026-11-19, PROPS_SEED=111421 PROPS_RUNS=2000 (found at run 897). Invariant F4: the person can always reach "no record running".
+    // Nightly 2026-11-19, PROPS_SEED=111421 PROPS_RUNS=2000 (found at run 897; issue #2148). Invariant F4: the person can always reach "no record running".
     // Likely cause: an edit may move the start up to a minute past now (F3 slack), and then every end the app sends (no time, or now) is refused focus_ends_before_it_starts.
     it.fails("nightly 2026-11-19: a start edited one minute into the future cannot be ended (seed 111421)", async () => {
       await play([

@@ -1,10 +1,12 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { EditorView } from "@codemirror/view";
 import { barClearance, BAR_GAP_PX, barClearancePx, baseRoomPx, keepCaretLineStill, roomSlot, scrollerOf, setBarClearance, SHORT_VISIBLE_PX, TYPING_SHORT_ATTR, whenNotComposing } from "../lib/editorKeyboard";
 import { setRootAttribute, setRootStyle } from "../lib/documentAccess";
 import { afterEndRoomPlaced, collapseEndRoom, endRoom } from "../lib/editorEndRoom";
 import { observeSize } from "../lib/observeSize";
-import { useVirtualKeyboard, visibleViewportBottom } from "./useVirtualKeyboard";
+import { NO_SCREEN_KEYBOARD, screenKeyboardCovers, screenKeyboardSeen, stepScreenKeyboard, type ScreenKeyboard, type ScreenKeyboardEvent } from "../lib/screenKeyboard";
+import { pressedOnScreen } from "../lib/touchHold";
+import { useVirtualKeyboard, viewAtPress, visibleViewportBottom } from "./useVirtualKeyboard";
 
 // React side of the editor's keyboard owner; the caret rule and the why are in lib/editorKeyboard.
 
@@ -15,20 +17,57 @@ const KEYBOARD_CLOSE_MS = 350;
 const QUIET_FRAMES = 6;
 /** A pan that comes this soon after the person's own input answers it (Chrome pans the visual viewport to keep the caret in view). */
 const TYPING_PAN_MS = 800;
-
 export interface EditorKeyboardOptions {
   viewRef: RefObject<EditorView | null>;
   barRef: RefObject<HTMLElement | null>;
   /** The bar is shown (touch layout, editor focused). */
   barUp: boolean;
+  /** The device has a touch screen but its primary pointer is not a finger (a mouse, trackpad or pen is attached, or the OS says so),
+   *  and the editor is focused: there the bar is up once the on-screen keyboard has actually risen after a finger or a pen pressed into
+   *  the editor (the result's `barUp`); after a mouse click nothing is watched. */
+  watchScreenKeyboard?: boolean;
   /** The person is writing: the editor has focus and is editable. */
   writing: boolean;
   /** A keyboard that was open under a focused editor stayed closed (Android Back, iOS ⌄): leave the editor. */
   onKeyboardClosed: () => void;
 }
 
-export function useEditorKeyboard({ viewRef, barRef, barUp, writing, onKeyboardClosed }: EditorKeyboardOptions): { barInset: string } {
-  const keyboard = useVirtualKeyboard(barUp);
+export function useEditorKeyboard({ viewRef, barRef, barUp: barWanted, watchScreenKeyboard = false, writing, onKeyboardClosed }: EditorKeyboardOptions): { barUp: boolean; barInset: string } {
+  // Where only the view shrinking can tell of the on-screen keyboard (a touch screen whose primary pointer is not a finger), what counts as
+  // one is decided in one place, lib/screenKeyboard (its transition table is there): this hook feeds it the presses into the editor, the
+  // focus, and every reading of the view, and reads whether a keyboard was recognised. A smaller view that is not recognised never raises
+  // the bar, never starts the short layout and never makes the editor be left.
+  const [screen, setScreen] = useState<ScreenKeyboard>(NO_SCREEN_KEYBOARD);
+  const screenRef = useRef(screen);
+  const feed = useCallback((e: ScreenKeyboardEvent) => {
+    const next = stepScreenKeyboard(screenRef.current, e);
+    if (next === screenRef.current) return;
+    screenRef.current = next;
+    setScreen(next);
+  }, []);
+  useEffect(() => {
+    const dom = viewRef.current?.dom;
+    if (!dom) return;
+    const press = (e: PointerEvent) => {
+      const active = document.activeElement; // before this press moves the focus
+      const fieldFocused = !!active?.matches("input,textarea,[contenteditable]:not([contenteditable=false])") && !dom.contains(active);
+      feed({ type: "press", at: performance.now(), onScreen: pressedOnScreen(e), fieldFocused, ...viewAtPress() });
+    };
+    const focus = () => feed({ type: "focus", at: performance.now() });
+    dom.addEventListener("pointerdown", press, true);
+    dom.addEventListener("focusin", focus);
+    return () => { dom.removeEventListener("pointerdown", press, true); dom.removeEventListener("focusin", focus); };
+  }, [viewRef, feed]);
+  // The editor was left: what was recognised ends with it.
+  const watched = useRef(false);
+  if (watched.current && !watchScreenKeyboard && screenRef.current.phase !== "idle") feed({ type: "leave" });
+  watched.current = watchScreenKeyboard;
+  const keyboard = useVirtualKeyboard(barWanted || watchScreenKeyboard, 0, (view) => feed({ type: "view", at: performance.now(), ...view }));
+  // A wide touch screen without a finger as primary pointer is neither phone layout nor `(pointer: coarse)`, so nothing else would
+  // raise the bar there. Once the keyboard is recognised the bar stays until the editor is left, so a keyboard that blinks while IME
+  // panels switch does not take the bar and the short layout away and back.
+  const screenKeyboardUp = watchScreenKeyboard && screenKeyboardSeen(screen);
+  const barUp = barWanted || screenKeyboardUp;
   const insetRef = useRef(0);
   insetRef.current = keyboard.inset;
   const closedRef = useRef(onKeyboardClosed);
@@ -94,7 +133,7 @@ export function useEditorKeyboard({ viewRef, barRef, barUp, writing, onKeyboardC
     roomApply.current = apply;
     apply(writing && !touchBar.current ? baseRoomPx(visibleViewportBottom()) : 0);
     return () => { cancel(); roomApply.current = () => {}; };
-  }, [viewRef, writing]);
+  }, [viewRef, writing, barUp]); // barUp: a bar that comes up after the focus (the keyboard was seen later) takes the computer's room away again
 
   // The keyboard has finished opening (once per opening, the size still for KEYBOARD_SETTLE_MS): grow the room if it must,
   // then ask "nearest" once. Keyed on the size, so growth after the first resize restarts the wait (Tab S9, 2026-11-20).
@@ -170,14 +209,16 @@ export function useEditorKeyboard({ viewRef, barRef, barUp, writing, onKeyboardC
   // A keyboard that closes under a focused editor, without a blur, strands the bar: report it. "Was open" belongs to the
   // writing session it was seen in: a keyboard that closed while nobody was writing must not make the NEXT tap, with the keyboard
   // still on its way up, count as a close (it left the editor 350 ms after the tap).
+  // A shrunk view that was not recognised as a keyboard never ends the writing; a recognised one is measured against the press's height.
+  const keyboardCounts = barWanted ? keyboard.open : watchScreenKeyboard && screenKeyboardCovers(screen);
   const wasOpen = useRef(false);
   useEffect(() => {
     if (!writing) { wasOpen.current = false; return; }
-    if (keyboard.open) { wasOpen.current = true; return; }
+    if (keyboardCounts) { wasOpen.current = true; return; }
     if (!wasOpen.current) return;
     const timer = setTimeout(() => { wasOpen.current = false; closedRef.current(); }, KEYBOARD_CLOSE_MS);
     return () => clearTimeout(timer);
-  }, [keyboard.open, writing]);
+  }, [keyboardCounts, writing]);
 
-  return { barInset: `${keyboard.inset}px` };
+  return { barUp, barInset: `${keyboard.inset}px` };
 }

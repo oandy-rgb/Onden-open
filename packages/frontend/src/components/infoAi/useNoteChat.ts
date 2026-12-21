@@ -9,6 +9,7 @@ import { pollWhileVisible } from "../../lib/noteChatDom";
 import { insertIntoNoteEditor } from "../../lib/editorInsert";
 import { announceSuggestionsChanged } from "../../lib/aiSuggestionsBus";
 import { useSpaces } from "../../lib/spaces";
+import { aiAnswerForNote } from "../../lib/aiAnswerForNote";
 import type { HandOptions, HandPick } from "../../lib/handToAi";
 import {
   addChip, additionAtEnd, chatEntry, chipsToScope, insertion, removeChip, turnIsOpen, withoutAddition,
@@ -270,7 +271,8 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
   /** 「放進筆記」: the person's own edit, written like typing (at the caret of the open editor, else at the end). */
   const putIntoNote = useCallback(async (answer: string): Promise<boolean> => {
     const id = nodeRef.current;
-    const text = answer.trim();
+    // The `$$` fences of a formula are put on lines of their own first (or the text is left as the AI wrote it: aiAnswerForNote).
+    const text = aiAnswerForNote(answer.trim());
     if (!text || !canEdit) return false;
     let added = insertion(text);
     let done = insertIntoNoteEditor(id, added, { endIfNoCaret: true });

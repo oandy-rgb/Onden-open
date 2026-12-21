@@ -224,23 +224,37 @@ describe("the answer goes into the note on the person's say-so", () => {
     } finally { off(); }
   });
 
-  // The panel draws a formula whose `$$` share its lines tidied (lib/aiAnswerMath), but what goes into the note, and what is copied, is the answer as the AI wrote it.
+  // The `$$` fences of a formula the AI wrote on the formula's own line are put on lines of their own (aiAnswerForNote), so the note reads one math block.
   const FORMULA_REPLY = "推導如下：\n\n$$\\begin{aligned}\nL(f) &= \\int_0^2 f \\\\\n&= 3\n\\end{aligned}$$\n\n所以 **x**";
-  it("a formula answer is put into the note, at the caret and at the end, character for character as the AI wrote it", async () => {
+  const TIDIED_REPLY = "推導如下：\n\n$$\n\\begin{aligned}\nL(f) &= \\int_0^2 f \\\\\n&= 3\n\\end{aligned}\n$$\n\n所以 **x**";
+  it("a formula answer is put into the note with its fences on lines of their own, at the caret and at the end, and undone exactly", async () => {
     turns = [turn({ reply: FORMULA_REPLY, sources: [] })];
     const insert = vi.fn();
     const off = registerNoteEditor("open", insert);
     try {
       mount();
       fireEvent.click(await screen.findByRole("button", { name: "Put into the note" }));
-      await waitFor(() => expect(insert).toHaveBeenCalledWith(`\n\n${FORMULA_REPLY}\n`, { endIfNoCaret: true }));
+      await waitFor(() => expect(insert).toHaveBeenCalledWith(`\n\n${TIDIED_REPLY}\n`, { endIfNoCaret: true }));
     } finally { off(); }
     cleanup();
     let text = "內文";
     vi.spyOn(drafts, "editText").mockImplementation(async (_id, change) => { text = change(text); return "applied"; });
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Put into the note" }));
-    await waitFor(() => expect(text).toBe(`內文\n\n${FORMULA_REPLY}\n`));
+    await waitFor(() => expect(text).toBe(`內文\n\n${TIDIED_REPLY}\n`));
+    const { getAppState } = await import("../lib/appStore");
+    await act(async () => { getAppState().toasts.find((x) => x.action?.label === "Undo")!.action!.onClick(); });
+    await waitFor(() => expect(text).toBe("內文"));
+  });
+
+  it("an answer whose formula is never closed is put in exactly as the AI wrote it: nothing is added to close it", async () => {
+    const reply = "前面\n\n$$\\begin{aligned}\na &= b\n\n後面";
+    turns = [turn({ reply, sources: [] })];
+    let text = "內文";
+    vi.spyOn(drafts, "editText").mockImplementation(async (_id, change) => { text = change(text); return "applied"; });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Put into the note" }));
+    await waitFor(() => expect(text).toBe(`內文\n\n${reply}\n`));
   });
 
   it("「Copy」 copies the answer as the AI wrote it", async () => {

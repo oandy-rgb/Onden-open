@@ -15,6 +15,9 @@ export const PORTRAIT_PHONE_QUERY = `(max-width: ${BREAKPOINT_PX.phone}px) and (
  *  screen, a touch laptop too, for the pen layer) or a single event's
  *  `pointerType === "touch"`; ask the one that matches the question. */
 export const COARSE_POINTER_QUERY = "(pointer: coarse)";
+/** Some pointer of the device is a finger. A tablet whose primary pointer is something else (a mouse, a trackpad or a pen is attached,
+ *  or the OS reports it so) still has its touch screen, and its on-screen keyboard. */
+export const ANY_COARSE_POINTER_QUERY = "(any-pointer: coarse)";
 
 /** Whether the query holds right now; false where matchMedia is missing. */
 export function matchesMedia(query: string): boolean {
@@ -25,7 +28,7 @@ export function matchesMedia(query: string): boolean {
 export function isMobileLayout(): boolean { return matchesMedia(MOBILE_QUERY); }
 export function isCoarsePointer(): boolean { return matchesMedia(COARSE_POINTER_QUERY); }
 /** Some pointer of this device is a finger (an iPad with a trackpad attached still has its screen). */
-export function hasAnyCoarsePointer(): boolean { return matchesMedia("(any-pointer: coarse)"); }
+export function hasAnyCoarsePointer(): boolean { return matchesMedia(ANY_COARSE_POINTER_QUERY); }
 /** The app was opened from the Home Screen / as an installed app, not in a browser tab. */
 export function runsStandalone(): boolean { return matchesMedia("(display-mode: standalone)"); }
 

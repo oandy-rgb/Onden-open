@@ -3,7 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { useEditorKeyboard } from "../hooks/useEditorKeyboard";
-import { barClearancePx, baseRoomPx, editorKeyboard } from "./editorKeyboard";
+import { barClearancePx, baseRoomPx, editorKeyboard, roomSlot } from "./editorKeyboard";
 
 // A fake visualViewport that pans and shrinks like a phone's does while the keyboard is up.
 function installViewport(height: number) {
@@ -11,7 +11,7 @@ function installViewport(height: number) {
   const listeners = new Set<() => void>();
   const vv = { height, offsetTop: 0, addEventListener: (_: string, fn: () => void) => listeners.add(fn), removeEventListener: (_: string, fn: () => void) => listeners.delete(fn) };
   Object.defineProperty(window, "visualViewport", { value: vv, configurable: true });
-  return { move(next: { height?: number; offsetTop?: number }) { Object.assign(vv, next); act(() => listeners.forEach((fn) => fn())); } };
+  return { move(next: { height?: number; offsetTop?: number; scale?: number }) { Object.assign(vv, next); act(() => listeners.forEach((fn) => fn())); } };
 }
 
 const views: EditorView[] = [];
@@ -23,6 +23,8 @@ function mount(doc = "one\ntwo") {
   bar.getBoundingClientRect = () => ({ top: 716, height: 52 }) as DOMRect; // the window is 768 px high
   return { view, viewRef: { current: view }, barRef: { current: bar } };
 }
+/** A press into the editor, by "touch", "pen" or "mouse" (jsdom has no PointerEvent). */
+const press = (view: EditorView, pointerType: string) => act(() => { view.dom.dispatchEvent(Object.assign(new Event("pointerdown", { bubbles: true }), { pointerType })); });
 const bottomMargin = (view: EditorView) => Math.max(0, ...view.state.facet(EditorView.scrollMargins).map((f) => f(view)?.bottom ?? 0));
 
 beforeEach(() => { Object.defineProperty(document.documentElement, "clientHeight", { value: 768, configurable: true }); });
@@ -148,6 +150,207 @@ describe("editor keyboard owner", () => {
     rerender({ writing: true }); // a tap: the keyboard is still on its way up
     act(() => { vi.advanceTimersByTime(1000); });
     expect(closed).not.toHaveBeenCalled();
+  });
+
+  it("a touch screen whose primary pointer is not a finger gets the bar once its keyboard has risen, and keeps it until the editor is left", () => {
+    vi.useFakeTimers();
+    const vv = installViewport(800);
+    const { view, viewRef, barRef } = mount();
+    const { result, rerender } = renderHook((p) => useEditorKeyboard({ viewRef, barRef, barUp: false, writing: true, onKeyboardClosed: () => {}, ...p }), { initialProps: { watchScreenKeyboard: true } });
+    press(view, "touch");
+    expect(result.current.barUp).toBe(false); // focused, but no keyboard yet: no bar over the note
+    vv.move({ height: 450 }); // the keyboard rises (only the visual viewport shrinks)
+    expect(result.current.barUp).toBe(true);
+    expect(result.current.barInset).toBe("350px");
+    vv.move({ height: 800 }); // an IME panel switch drops it for a moment: the bar and the short layout do not come and go
+    expect(result.current.barUp).toBe(true);
+    rerender({ watchScreenKeyboard: false }); // the editor is left
+    expect(result.current.barUp).toBe(false);
+    rerender({ watchScreenKeyboard: true }); // the next time starts from "not seen"
+    expect(result.current.barUp).toBe(false);
+  });
+
+  it("a touch-screen laptop clicked into with the mouse: a zoom that shrinks the view is not a keyboard (no bar, the editor is not left)", () => {
+    vi.useFakeTimers();
+    const vv = installViewport(800);
+    const { view, viewRef, barRef } = mount();
+    const closed = vi.fn();
+    const { result } = renderHook(() => useEditorKeyboard({ viewRef, barRef, barUp: false, watchScreenKeyboard: true, writing: true, onKeyboardClosed: closed }));
+    press(view, "mouse");
+    vv.move({ height: 450 }); // pinch zoom, devtools below, a shorter window
+    expect(result.current.barUp).toBe(false);
+    vv.move({ height: 800 });
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(result.current.barUp).toBe(false);
+    expect(closed).not.toHaveBeenCalled();
+    press(view, "pen"); // an S Pen tap raises the on-screen keyboard like a finger
+    vv.move({ height: 450 });
+    expect(result.current.barUp).toBe(true);
+  });
+
+  it("a touch-screen laptop pressed by a finger: a window that shrinks long after the press, or a pinch zoom, is not a keyboard", () => {
+    vi.useFakeTimers();
+    const vv = installViewport(800);
+    const { view, viewRef, barRef } = mount();
+    const closed = vi.fn();
+    const { result } = renderHook(() => useEditorKeyboard({ viewRef, barRef, barUp: false, watchScreenKeyboard: true, writing: true, onKeyboardClosed: closed }));
+    press(view, "touch");
+    act(() => { vi.advanceTimersByTime(4000); }); // the window is dragged shorter, a devtools panel is docked: nobody pressed lately
+    vv.move({ height: 600 });
+    expect(result.current.barUp).toBe(false);
+    vv.move({ height: 440 });
+    expect(result.current.barUp).toBe(false);
+    vv.move({ height: 800 });
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(closed).not.toHaveBeenCalled();
+    press(view, "touch"); // a pinch zoom right after a press: the view is small because it is magnified
+    (window.visualViewport as unknown as { scale: number }).scale = 2;
+    vv.move({ height: 400 });
+    expect(result.current.barUp).toBe(false);
+    (window.visualViewport as unknown as { scale: number }).scale = 1;
+    vv.move({ height: 800 });
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(closed).not.toHaveBeenCalled();
+    press(view, "touch"); // a press, then the keyboard: that still works after all of the above
+    vv.move({ height: 450 });
+    expect(result.current.barUp).toBe(true);
+  });
+
+  it("a finger tap, then a pinch zoom: no bar, and zooming back out does not leave the editor; the keyboard that really rises afterwards still counts", () => {
+    vi.useFakeTimers();
+    const vv = installViewport(800);
+    const { view, viewRef, barRef } = mount();
+    const closed = vi.fn();
+    const { result } = renderHook(() => useEditorKeyboard({ viewRef, barRef, barUp: false, watchScreenKeyboard: true, writing: true, onKeyboardClosed: closed }));
+    press(view, "touch");
+    vv.move({ height: 400, scale: 2 }); // pinch zoom x2: the visual viewport is half as tall, no keyboard
+    expect(result.current.barUp).toBe(false);
+    vv.move({ height: 800, scale: 1 });
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(result.current.barUp).toBe(false);
+    expect(closed).not.toHaveBeenCalled();
+    vv.move({ height: 450 }); // then the keyboard really rises
+    expect(result.current.barUp).toBe(true);
+  });
+
+  it("a keyboard that rose on a press is a keyboard: closing it later leaves the editor; a window that shrank in between does not matter", () => {
+    vi.useFakeTimers();
+    const vv = installViewport(800);
+    const { view, viewRef, barRef } = mount();
+    const closed = vi.fn();
+    renderHook(() => useEditorKeyboard({ viewRef, barRef, barUp: false, watchScreenKeyboard: true, writing: true, onKeyboardClosed: closed }));
+    press(view, "touch");
+    vv.move({ height: 450 });
+    act(() => { vi.advanceTimersByTime(5000); });
+    vv.move({ height: 800 });
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("a window that was already shrunk before the finger or pen pressed in is the starting level: no bar, and the editor is not left when it grows back", () => {
+    for (const pointer of ["touch", "pen"]) {
+      vi.useFakeTimers();
+      const vv = installViewport(800);
+      const { view, viewRef, barRef } = mount();
+      const closed = vi.fn();
+      const { result, unmount } = renderHook(() => useEditorKeyboard({ viewRef, barRef, barUp: false, watchScreenKeyboard: true, writing: true, onKeyboardClosed: closed }));
+      vv.move({ height: 600 }); // docked devtools, a dragged window edge, a split screen: before anyone pressed
+      press(view, pointer);
+      expect(result.current.barUp).toBe(false);
+      vv.move({ height: 800 });
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(result.current.barUp).toBe(false);
+      expect(closed).not.toHaveBeenCalled();
+      vv.move({ height: 600 });
+      press(view, pointer);
+      vv.move({ height: 360 }); // a keyboard that does rise from there is one, and it is measured from the press's level
+      expect(result.current.barUp).toBe(true);
+      vv.move({ height: 600 }); // closed: back at the level it was pressed at, although the window is still shorter than it once was
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(closed).toHaveBeenCalledTimes(1);
+      unmount();
+      views.splice(0).forEach((v) => { v.destroy(); v.dom.parentElement?.remove(); });
+      vi.useRealTimers();
+    }
+  });
+
+  it("once the keyboard is recognised, a mouse click or a trackpad tap in the editor does not take the bar away or leave the editor", () => {
+    vi.useFakeTimers();
+    const vv = installViewport(800);
+    const { view, viewRef, barRef } = mount();
+    const closed = vi.fn();
+    const { result } = renderHook(() => useEditorKeyboard({ viewRef, barRef, barUp: false, watchScreenKeyboard: true, writing: true, onKeyboardClosed: closed }));
+    press(view, "touch");
+    vv.move({ height: 364 });
+    expect(result.current.barUp).toBe(true);
+    press(view, "mouse"); // moving the caret with the pointer that is attached
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(result.current.barUp).toBe(true);
+    expect(closed).not.toHaveBeenCalled();
+    press(view, "touch");
+    expect(result.current.barUp).toBe(true);
+    vv.move({ height: 800 }); // the keyboard is really put away
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("a keyboard that rises late is followed inside the window and never after it; a first step too small to count extends the wait", () => {
+    vi.useFakeTimers();
+    const vv = installViewport(800);
+    const { view, viewRef, barRef } = mount();
+    const { result } = renderHook(() => useEditorKeyboard({ viewRef, barRef, barUp: false, watchScreenKeyboard: true, writing: true, onKeyboardClosed: () => {} }));
+    press(view, "touch");
+    act(() => { vi.advanceTimersByTime(2500); });
+    vv.move({ height: 450 }); // a slow keyboard, 2.5 s after the press
+    expect(result.current.barUp).toBe(true);
+    vv.move({ height: 800 });
+    // a new tap: its first step is under the threshold, the second comes after the plain window
+    press(view, "touch");
+    act(() => { vi.advanceTimersByTime(2900); });
+    vv.move({ height: 700 });
+    act(() => { vi.advanceTimersByTime(900); });
+    vv.move({ height: 450 });
+    expect(result.current.barUp).toBe(true);
+  });
+
+  it("a text field that already has the keyboard up: pressing into the editor from it gives the bar at once", () => {
+    vi.useFakeTimers();
+    const vv = installViewport(800);
+    const { view, viewRef, barRef } = mount();
+    const { result } = renderHook(() => useEditorKeyboard({ viewRef, barRef, barUp: false, watchScreenKeyboard: true, writing: true, onKeyboardClosed: () => {} }));
+    const title = document.body.appendChild(document.createElement("input"));
+    title.focus();
+    vv.move({ height: 450 }); // the title's keyboard
+    expect(result.current.barUp).toBe(false); // nobody pressed the editor: a keyboard for something else
+    press(view, "touch");
+    expect(result.current.barUp).toBe(true);
+    title.remove();
+  });
+
+  it("the bar that comes up after the focus takes the computer's room under the last line away again", () => {
+    vi.useFakeTimers();
+    const vv = installViewport(800);
+    const { view, viewRef, barRef } = mount();
+    const { result } = renderHook(() => useEditorKeyboard({ viewRef, barRef, barUp: false, watchScreenKeyboard: true, writing: true, onKeyboardClosed: () => {} }));
+    frames(30);
+    const placed = () => (roomSlot.get(view.state) as unknown as unknown[]).length > 0;
+    expect(placed()).toBe(true); // focused, no keyboard seen yet: a computer
+    press(view, "touch");
+    act(() => { document.dispatchEvent(new Event("pointerup", { bubbles: true })); }); // the press is over (the room waits for a pressed pointer)
+    Object.defineProperty(window, "innerHeight", { value: 450, configurable: true });
+    vv.move({ height: 450 }); // the window shrinks with the keyboard
+    expect(result.current.barUp).toBe(true);
+    frames(30);
+    expect(placed()).toBe(false);
+  });
+
+  it("no bar for a computer whose window shrinks without a touch screen keyboard to watch", () => {
+    vi.useFakeTimers();
+    const vv = installViewport(800);
+    const { viewRef, barRef } = mount();
+    const { result } = renderHook(() => useEditorKeyboard({ viewRef, barRef, barUp: false, watchScreenKeyboard: false, writing: true, onKeyboardClosed: () => {} }));
+    vv.move({ height: 450 });
+    expect(result.current.barUp).toBe(false);
   });
 
   it("places the bar by the inset only, and reports a keyboard that stayed closed", () => {

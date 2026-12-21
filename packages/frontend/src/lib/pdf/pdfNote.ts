@@ -1,8 +1,8 @@
-import { PDF_TEXT_ATTR } from "@onden/markdown/contract";
-import { encodeNotePages, insertPdfPages, pdfNoteShape, pdfTextAsBody, type NotePages } from "@onden/markdown/note-pages";
-import { propertyWriter, reads, saveNotePages, type CreateNote } from "../data";
+import { encodeNotePages, insertPdfPages, pdfNoteShape, pdfTextAsBody, type NotePages, type PdfLine, type PdfLinesByPage } from "@onden/markdown/note-pages";
+import { saveNotePages, type CreateNote } from "../data";
 import { t } from "../i18n";
-import { extractPdfPageTexts, extractPdfText, type PdfTextResult } from "./extractText";
+import { extractPdfPageTexts, extractPdfText, type PdfPageTextsResult, type PdfTextResult } from "./extractText";
+import { addPdfPageLines } from "./pdfPageText";
 
 // The one place a note is made from a PDF file: read its text, upload it, create the note in ONE request. Every door that
 // makes a new note from a PDF ("＋ → 上傳檔案", the phone's file picker, and any later one) comes through here
@@ -12,8 +12,9 @@ import { extractPdfPageTexts, extractPdfText, type PdfTextResult } from "./extra
 //   - its pages are the PDF: `note_pages` lists one run of the file, every page;
 //   - its tabs: 「PDF」 (the 手寫 tab, named when it is made and not renamed after) first, so the note opens on it, and a hidden
 //     「內容」 record, so there is no 「內容」 tab until the person adds it back from 「＋」 — then it is empty, their own text;
-//   - the text read from the file is the hidden `pdf_text` (`{ [pageKey]: text }`), never the body: search by meaning and the AI
-//     read it, publishing, export and embeds do not see it.
+//   - the text read from the file is the hidden `pdf_lines` (each page's lines with where they are) and `pdf_text` made from it
+//     (`{ [pageKey]: text }`, pdfPageText.ts), never the body: search by meaning and the AI read it, publishing, export and embeds
+//     do not see it. A page without text (a scan) has no entry yet: the 「手寫」 tab recognises it when it is open (ocr.ts).
 // A PDF dropped INTO a note's text (or chosen from its `/` menu) still makes a note of the older shape (`pdf_url`, the text in
 // the body) until that door puts the pages into the note itself (step 4 of the proposal): `inText`.
 
@@ -28,28 +29,25 @@ function textNoteInput(file: { name: string }, url: string, text: string): Creat
   return { title: pdfNoteTitle(file.name), markdown: pdfTextAsBody(text), attributes: [{ key: "pdf_url", value: url }] };
 }
 
-/** A note whose pages are the PDF at `url`; `pageTexts[n - 1]` is page n's text. The shape is @onden/markdown's pdfNoteShape, the
- *  one the server's conversion of an older PDF note writes too (backend services/pdfPageConversion.ts). */
-function pagesNoteInput(file: { name: string }, url: string, pageTexts: readonly string[]): CreateNote {
+/** A note whose pages are the PDF at `url`, read as `read`. The shape is @onden/markdown's pdfNoteShape, the one the server's
+ *  conversion of an older PDF note writes too (backend services/pdfPageConversion.ts). */
+function pagesNoteInput(file: { name: string }, url: string, read: PdfPageTextsResult): CreateNote {
   const { pages, prefixes: [prefix] } = insertPdfPages(null, "end", [{ file: url, pages: "all" }])!;
-  const shape = pdfNoteShape({ pages, pdfText: pageTextsByKey(prefix!, pageTexts, "all"), showContent: false });
+  const shape = pdfNoteShape({ pages, pdfLines: pageLinesByKey(prefix!, read.lines, "all"), showContent: false });
   return { title: pdfNoteTitle(file.name), markdown: "", attributes: shape.attributes, views: shape.tabs };
 }
 
-/** `pdf_text`'s entries for the pages of a file put into a list under `prefix`: `<prefix>:<n>` → page n's text, for the pages chosen
- *  (pages without text have none). */
-const pageTextsByKey = (prefix: string, pageTexts: readonly string[], chosen: "all" | readonly number[]): Record<string, string> => {
+const chosenPages = (chosen: "all" | readonly number[]) => {
   const wanted = chosen === "all" ? null : new Set(chosen);
-  return Object.fromEntries(pageTexts.flatMap((text, i) => (text.trim() && (!wanted || wanted.has(i + 1)) ? [[`${prefix}:${i + 1}`, text]] : [])));
+  return (n: number) => !wanted || wanted.has(n);
 };
 
-/** A stored `pdf_text` as its entries ({} for none or a value that is not a page map). */
-function storedPageTexts(value: string | null): Record<string, string> {
-  try {
-    const parsed: unknown = value ? JSON.parse(value) : {};
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, string> : {};
-  } catch { return {}; }
-}
+/** `pdf_lines`' entries for the pages of a file put into a list under `prefix`: `<prefix>:<n>` → page n's lines, for the pages chosen
+ *  that have text (a page without text has no entry, so the 「手寫」 tab recognises it, ocr.ts). */
+const pageLinesByKey = (prefix: string, pageLines: readonly (readonly PdfLine[])[], chosen: "all" | readonly number[]): PdfLinesByPage => {
+  const wanted = chosenPages(chosen);
+  return Object.fromEntries(pageLines.flatMap((lines, i) => (lines.length > 0 && wanted(i + 1) ? [[`${prefix}:${i + 1}`, { source: "pdf" as const, lines: [...lines] }]] : [])));
+};
 
 /** Tells the person (once) when extraction failed; "none" (a scan) is not a failure. */
 function reportPdfText(status: PdfTextResult["status"], notify: (message: string) => void): void {
@@ -81,7 +79,7 @@ export async function createPdfNote<Made>(
   }
   const result = await extractPdfPageTexts(file);
   const url = await upload();
-  const made = await create({ ...pagesNoteInput(file, url, result.pages), ...parent });
+  const made = await create({ ...pagesNoteInput(file, url, result), ...parent });
   reportPdfText(result.status, notify);
   return made;
 }
@@ -103,35 +101,22 @@ export async function addPdfsToNotePages(
     upload: (file: File) => Promise<string>; notify: (message: string) => void;
   },
 ): Promise<string | null> {
-  const read: Array<{ url: string; texts: string[]; status: PdfTextResult["status"] }> = [];
+  const read: Array<{ url: string; result: PdfPageTextsResult }> = [];
   for (const { file } of choices) {
     const result = await extractPdfPageTexts(file);
-    read.push({ url: await upload(file), texts: result.pages, status: result.status });
+    read.push({ url: await upload(file), result });
   }
   const inserted = insertPdfPages(list, after, choices.map((choice, i) => ({ file: read[i]!.url, pages: choice.pages })), inUse);
   if (!inserted) return null;
   const value = encodeNotePages(inserted.pages);
   // Awaited: the tab reads its pages again once this resolves, and must read the new list (also when no page has text to write).
   await saveNotePages(nodeId, value, listValue || null);
-  const added = Object.assign({}, ...inserted.prefixes.map((prefix, i) => (prefix ? pageTextsByKey(prefix, read[i]!.texts, choices[i]!.pages) : {}))) as Record<string, string>;
-  if (Object.keys(added).length > 0) {
-    const stored = (await reads.notes.attributeValues(nodeId, [PDF_TEXT_ATTR] as const))[PDF_TEXT_ATTR];
-    await propertyWriter.set(nodeId, PDF_TEXT_ATTR, JSON.stringify({ ...storedPageTexts(stored), ...added }));
-  }
-  if (read.some((r) => r.status === "failed")) reportPdfText("failed", notify);
+  const added: PdfLinesByPage = Object.assign({}, ...inserted.prefixes.map((prefix, i) => {
+    return prefix ? pageLinesByKey(prefix, read[i]!.result.lines, choices[i]!.pages) : {};
+  }));
+  await addPdfPageLines(nodeId, added);
+  if (read.some((r) => r.result.status === "failed")) reportPdfText("failed", notify);
   return value;
 }
 
-/** Takes the text of page `key` out of the note's `pdf_text` (a page deleted). Resolves what puts it back (into the value as it is
- *  then); null when the note keeps no text for that page (nothing written). Rejects when the value cannot be read. */
-export async function takePdfPageText(nodeId: string, key: string): Promise<(() => void) | null> {
-  const texts = storedPageTexts((await reads.notes.attributeValues(nodeId, [PDF_TEXT_ATTR] as const))[PDF_TEXT_ATTR]);
-  if (!(key in texts)) return null;
-  const { [key]: text, ...rest } = texts;
-  await propertyWriter.set(nodeId, PDF_TEXT_ATTR, JSON.stringify(rest));
-  return () => {
-    void reads.notes.attributeValues(nodeId, [PDF_TEXT_ATTR] as const)
-      .then((now) => propertyWriter.set(nodeId, PDF_TEXT_ATTR, JSON.stringify({ ...storedPageTexts(now[PDF_TEXT_ATTR]), [key]: text! })))
-      .catch(() => undefined);
-  };
-}
+export { takePdfPageText } from "./pdfPageText";

@@ -38,6 +38,8 @@ export type NoteSearchRow = {
   title: string;
   node_type: string;
   snippet: Snippet | null;
+  /** The server's search hit the note's PDF text on this page and line (services/nodeSearch.ts); opening the note goes there. */
+  pdf_hit?: { page: string; y: number };
   /** Half-open [start, end) ranges of `title` a typo-tolerant match hit; absent for other rows. */
   titleRanges?: [number, number][];
 };

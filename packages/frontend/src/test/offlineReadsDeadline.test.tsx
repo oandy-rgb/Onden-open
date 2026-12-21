@@ -6,11 +6,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 
-const network = vi.hoisted(() => ({ asked: [] as string[] }));
+const network = vi.hoisted(() => ({ asked: [] as string[], hang: null as unknown as (path: string) => Promise<never> }));
 vi.mock("../lib/api", async (original) => {
   const actual = await original<typeof import("../lib/api")>();
   // Every request is left waiting: neither answered nor failed.
   const hang = (path: string) => { network.asked.push(path); return new Promise<never>(() => {}); };
+  network.hang = hang;
   return { ...actual, api: vi.fn(hang), apiFetch: vi.fn(hang) };
 });
 const kept = vi.hoisted(() => ({ views: new Map<string, unknown[]>(), attributes: new Map<string, string>() }));
@@ -23,10 +24,11 @@ vi.mock("../lib/localDb", async (original) => ({
   getPendingWrites: vi.fn(async () => []),
 }));
 
-import { api } from "../lib/api";
+import { api, apiFetch } from "../lib/api";
 import { reads } from "../lib/data";
 import { refreshMeta } from "../lib/data/syncEngine";
 import { resetOwnerViews, useOwnerViews, type SavedView } from "../lib/ownerViews";
+import { removePageFromLayers } from "../modules/handwriting/pageLayers";
 
 const NOTE = "00000000-0000-4000-8000-00000000b001";
 const view = (id: string, name: string, layout: string): SavedView => ({
@@ -80,6 +82,37 @@ describe("reads an open screen waits on, on a network that never answers", () =>
       expect(drawing.now).toBe("resolved");
       expect(drawing.value).toEqual({ ink_data: "stroke-on-this-device" });
     } finally { vi.useRealTimers(); }
+  });
+
+  it("attributeValues with fallback: false rejects on timeout and offline failure while default resolves from local copy", async () => {
+    kept.attributes.set(`${NOTE}/pdf_text`, JSON.stringify({ "r1:1": "local" }));
+    vi.useFakeTimers();
+    try {
+      const withFallback = track(reads.notes.attributeValues(NOTE, ["pdf_text"] as const));
+      const withoutFallback = track(reads.notes.attributeValues(NOTE, ["pdf_text"] as const, { fallback: false }));
+      await vi.advanceTimersByTimeAsync(16_000);
+      expect(withFallback.now).toBe("resolved");
+      expect(withFallback.value).toEqual({ pdf_text: JSON.stringify({ "r1:1": "local" }) });
+      expect(withoutFallback.now).toBe("rejected");
+      expect((withoutFallback.error as { name?: string }).name).toBe("TimeoutError");
+    } finally { vi.useRealTimers(); }
+
+    vi.mocked(apiFetch).mockImplementation(async () => { throw new TypeError("Failed to fetch"); });
+    try {
+      await expect(reads.notes.attributeValues(NOTE, ["pdf_text"] as const)).resolves.toEqual({ pdf_text: JSON.stringify({ "r1:1": "local" }) });
+      await expect(reads.notes.attributeValues(NOTE, ["pdf_text"] as const, { fallback: false })).rejects.toThrow("Failed to fetch");
+    } finally {
+      vi.mocked(apiFetch).mockImplementation(network.hang);
+    }
+  });
+
+  it("deleting a note page succeeds offline when the server is unreachable", async () => {
+    vi.mocked(apiFetch).mockImplementation(async () => { throw new TypeError("Failed to fetch"); });
+    try {
+      await expect(removePageFromLayers(NOTE, "r1:1")).resolves.toBeNull();
+    } finally {
+      vi.mocked(apiFetch).mockImplementation(network.hang);
+    }
   });
 });
 

@@ -26,4 +26,13 @@ describe("getNode's pdf_note for a note whose pages are a PDF", () => {
   it("is absent for pages that are only blank pages (negative control)", () => {
     expect(pdfNoteSummary(pages([{ id: "b1", kind: "blank" }]), "", "")).toBeNull();
   });
+  it("says how many pages were recognised on a scan (OCR) and that their text may be misread; not for a PDF's own text layer", () => {
+    const lines = (pagesOf: Record<string, unknown>) => ({ key: "pdf_lines", value: JSON.stringify(pagesOf) });
+    const ocr = { source: "ocr", lines: [{ text: "辨識", box: [0, 0, 10, 10] }] };
+    const said = pdfNoteSummary([...pages([pdfRun]), lines({ "r1:1": ocr, "r1:2": ocr, "r1:3": { source: "ocr", lines: [] } })], "", "辨識\n辨識")!;
+    expect(said).toContain("The text of 2 scanned pages was recognised from the page picture (OCR)");
+    expect(said).toContain("misread");
+    // Negative control: lines from the file's own text layer are not recognised text.
+    expect(pdfNoteSummary([...pages([pdfRun]), lines({ "r1:1": { source: "pdf", lines: [{ text: "x", box: [0, 0, 1, 1] }] } })], "", "x")).not.toContain("OCR");
+  });
 });

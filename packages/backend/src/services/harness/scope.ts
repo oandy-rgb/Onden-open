@@ -19,6 +19,16 @@ import { liveNodeSql } from "../../spine/nodeSql.js";
 import { SHOWN_MARKDOWN_OF_CONTENT_NODES, SHOWN_MARKDOWN_OF_C } from "../shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 import { taskLinesShown } from "../taskLineDisplay.js";
 import { FOCUS_NOTE_BLOCK_UNITS, NOTE_BLOCK_UNITS, notePdfsForAi, noteTextForAi } from "../noteTextForAi.js";
+import { regionQuotesOf, withRegionQuoteText } from "../regionQuotes.js";
+
+/** A note's body as an AI's note block gives it: its task lines show their tasks (taskLineDisplay.ts), and each quoted area of a PDF
+ *  page is followed by the text inside it (`引用內容：…`, regionQuotes.ts) — only when the quoted note may be sent to an AI too
+ *  (`allowed`, aiReadable). noteTextForAi then adds the note's own PDF text and cuts it. */
+async function noteBlockBody(workspaceId: string, id: string, markdown: string, allowed: ReadonlySet<string>): Promise<string> {
+  const shown = await taskLinesShown(workspaceId, id, markdown);
+  const [quotes] = await regionQuotesOf(workspaceId, async (ids) => new Set(ids.filter((target) => allowed.has(target))), [{ noteId: id, markdown: shown }]);
+  return withRegionQuoteText(shown, quotes ?? []);
+}
 
 /** A numbered source ([n] in a rendered prompt). */
 export type Source = {
@@ -168,7 +178,7 @@ export async function gatherSearch(
     const n = sources.length + 1;
     sources.push({ n, kind: "node", id: h.id, slug: h.slug, title: h.title });
     // A task line shows its task's status, as every reader does (services/taskLineDisplay.ts); a PDF note adds its PDF's text.
-    blocks.push(`[${n}] "${body.title}" (note)\n${noteTextForAi(await taskLinesShown(workspaceId, h.id, body.markdown), pdfs.get(h.id) ?? null, NOTE_BLOCK_UNITS)}`);
+    blocks.push(`[${n}] "${body.title}" (note)\n${noteTextForAi(await noteBlockBody(workspaceId, h.id, body.markdown, readable), pdfs.get(h.id) ?? null, NOTE_BLOCK_UNITS)}`);
   }
   for (const w of pages) {
     const n = sources.length + 1;
@@ -204,7 +214,7 @@ async function numberedNotes(workspaceId: string, actor: ActorCtx | null, ids: s
     sources.push({ n, kind: "node", id: row.id, slug: row.slug, title: row.title });
     const limit = row.id === focus ? FOCUS_NOTE_BLOCK_UNITS : NOTE_BLOCK_UNITS;
     // A task line shows its task (taskLineDisplay.ts).
-    blocks.push(`[${n}] "${row.title}" (note)\n${noteTextForAi(await taskLinesShown(workspaceId, row.id, row.markdown), pdfs.get(row.id) ?? null, limit)}`);
+    blocks.push(`[${n}] "${row.title}" (note)\n${noteTextForAi(await noteBlockBody(workspaceId, row.id, row.markdown, readable), pdfs.get(row.id) ?? null, limit)}`);
   }
   return { sources, blocks, ...(blockedSpaceIds.length ? { blockedSpaceIds } : {}) };
 }

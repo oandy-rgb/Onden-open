@@ -56,6 +56,30 @@ describe("PdfMarkLayer", () => {
     expect(container.querySelectorAll("[data-pdf-mark]")).toHaveLength(0);
   });
 
+  it("a scanned page (no text layer) is marked and picked over its recognised lines, the same way", async () => {
+    // The same line, recognised: one line box where the text layer's run would be ("Before it. ..." at x 100, 6 × 2 units a character).
+    const scanLines = [{ text: LINE, box: [100, 88, LINE.length * 12, 22] as [number, number, number, number] }];
+    const onHighlight = vi.fn();
+    const { container } = render(<PdfMarkLayer pdf={fakePdf(null)} pageNumber={1} pageSize={SIZE} near active stylusOnly={false}
+      marks={[{ key: "a", quote: { exact: "chosen words" } }]} onHighlight={onHighlight} scanLines={scanLines} />);
+    sized(container.querySelector(".pdf-mark-layer")!);
+    await waitFor(() => expect(container.querySelectorAll("[data-pdf-mark]")).toHaveLength(1));
+    expect(container.querySelector<HTMLElement>("[data-pdf-mark]")!.style.getPropertyValue("--ml")).toBe(`${((50 + 6 * 15) * 2 / 1000) * 100}%`);
+    const capture = container.querySelector("[data-pdf-mark-capture]")!;
+    press(capture, "pointerDown", at(11));
+    press(capture, "pointerMove", at(20));
+    press(capture, "pointerUp", at(27));
+    fireEvent.click(await screen.findByRole("button", { name: "Mark" }));
+    expect(onHighlight).toHaveBeenCalledWith({ exact: "The chosen words", prefix: "Before it.", suffix: "here.", rects: expect.any(Array) });
+  });
+
+  it("negative control: a page WITH a text layer reads the file's own text, not lines given beside it", async () => {
+    const scanLines = [{ text: "other words entirely", box: [100, 88, 240, 22] as [number, number, number, number] }];
+    const { container } = render(<PdfMarkLayer pdf={fakePdf(LINE)} pageNumber={1} pageSize={SIZE} near active={false} stylusOnly={false}
+      marks={[{ key: "a", quote: { exact: "chosen words" } }, { key: "b", quote: { exact: "other words" } }]} scanLines={scanLines} />);
+    await waitFor(() => expect(container.querySelectorAll("[data-pdf-mark]")).toHaveLength(1));
+  });
+
   it("with the tool on, a drag over the text picks the passage and 「劃線」 writes it with the words around it", async () => {
     const onHighlight = vi.fn();
     const { container } = render(<PdfMarkLayer pdf={fakePdf(LINE)} pageNumber={1} pageSize={SIZE} near active stylusOnly={false} marks={[]} onHighlight={onHighlight} />);

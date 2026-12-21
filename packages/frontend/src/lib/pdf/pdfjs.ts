@@ -28,12 +28,14 @@ export type PdfJsCore = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 /** The vendored legacy worker (see VERSION LOCK), as the web and Android builds serve it: at the site root. */
 export const PDF_WORKER_SRC = "/pdf.worker.min.mjs";
 
-/** Where this page finds the worker. The browser version can be served from a sub-folder (a preview address per pull request,
- *  `base: "./"`), so it asks next to its own page like sql.js does; the other builds are always at the root. */
-function pdfWorkerAddress(): string {
+/** Where this page finds a file the site serves at `rootPath` ("/…"): the browser version can be served from a sub-folder (a preview
+ *  address per pull request, `base: "./"`), so it asks next to its own page like sql.js does; the other builds are always at the root.
+ *  The PDF worker, and the text recogniser's files (ocrEngine.ts). */
+export function siteFileAddress(rootPath: string): string {
   const base = import.meta.env.VITE_BROWSER_APP === "true" ? documentBaseUrl() : undefined;
-  return base ? new URL(PDF_WORKER_SRC.slice(1), base).href : PDF_WORKER_SRC;
+  return base ? new URL(rootPath.slice(1), base).href : rootPath;
 }
+const pdfWorkerAddress = (): string => siteFileAddress(PDF_WORKER_SRC);
 
 let corePromise: Promise<PdfJsCore> | null = null;
 

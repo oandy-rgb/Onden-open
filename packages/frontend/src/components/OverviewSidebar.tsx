@@ -1,3 +1,4 @@
+import { setPendingPdfSpot } from "../lib/findInNote";
 import { SnippetText } from "./SnippetText";
 import { useDismiss } from "../hooks/useEscapeKey";
 import React, { Suspense, memo, useState, useMemo, useRef, useEffect, useId, useCallback } from "react";
@@ -589,7 +590,7 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
           label={t("Search notes…")} shortcut="focus-search"
           value={overviewSearch}
           onValueChange={(v) => { setOverviewSearch(v); setSearchIdx(0); }}
-          nav={{ count: overviewSearchResults.length, active: searchIdx, onActive: setSearchIdx, onPick: (i) => { const r = overviewSearchResults[i]; if (r) openNote(r.id); } }}
+          nav={{ count: overviewSearchResults.length, active: searchIdx, onActive: setSearchIdx, onPick: (i) => { const r = overviewSearchResults[i]; if (r) { setPendingPdfSpot(r.id, r.pdfHit); openNote(r.id); } } }}
           onEscape={closeSearch}
         />
       )}
@@ -623,11 +624,11 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
                 description={t("Nothing matched “{query}”.", { query: overviewSearch })}
               />
             )}
-            {overviewSearchResults.map(({ id, node, node_type, title, snippet, path, titleIndices }, idx) => (
+            {overviewSearchResults.map(({ id, node, node_type, title, snippet, path, titleIndices, pdfHit }, idx) => (
               <div className="obsidian-page-row obsidian-search-row" key={id}>
                 <Pressable
                   className={classNames("obsidian-page-button", node_type === TAG_NODE_TYPE && "sb-tag-node", (id === overviewSelectedNode?.id || idx === searchIdx) && "active")}
-                  onClick={() => openNote(id)}
+                  onClick={() => { setPendingPdfSpot(id, pdfHit); openNote(id); }}
                 >
                   {path.length > 0 && (
                     <span className="search-result-path">{path.join(" › ")}</span>

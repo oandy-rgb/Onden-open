@@ -137,6 +137,12 @@
   停著放開 ＝ 點一下（劃線：開色塊選單；引用：收起舊框）；移動超過 `HOLD_SLOP` ＝ 捲動，這次按壓作廢；停滿 `HOLD_MS` ＝ 接手並 `vibrate`，之後拖動才選字／拉框，放開後的選單與筆選的一樣。
   只在長按成立後才 `preventDefault` touchmove，成立前什麼都不擋；`fingerSurface`（＝`holdSurface`）要在手指落下前就掛上非 passive 的 touchstart（Samsung Internet 在手勢開始後改 `touch-action` 沒用）。
   第二根手指或 `pointercancel` 作廢。筆、滑鼠、「手指也能畫」照舊：直接拖就選；「手」工具時筆照樣寫字（`penDraws`）。元件不讀 `pointerType`。
+- **PDF 頁的文字一律帶位置，掃描頁在瀏覽器裡辨識**（業主 2026-12-07 破例，#2497）：OCR 只用在沒有文字層的 PDF 頁（`lib/pdf/ocr.ts`，有文字層的頁直接讀 pdf.js 的行），
+  在瀏覽器跑（tesseract.js、繁中＋英文，檔案由自己網站 `/ocr/<版本>/` 提供，用到才載；`lib/pdf/ocrEngine.ts`），逐頁寫入、可停可續；
+  兩種來源存成同一個隱藏屬性 `pdf_lines`（每行 `{ text, box }`，頁寬 1000 單位；`@onden/markdown` 的 `pdfLines.ts`），`pdf_text` 由它導出（`lib/pdf/pdfPageText.ts` 是唯一寫入口）。
+  掃描頁沿用同一套 pdf.js 文字層與「劃線」（`PdfPageBackground`／`PdfMarkLayer` 的 `scanLines`），不另做選字。手寫不做 OCR，交給 AI 看圖（#2495）。
+- **引用一塊帶得出框裡的字**（#2497 PR B）：規則只有一份，`@onden/markdown` 的 `pdfAreaText`（行的高度至少一半在框內才算、字的中點在框內才取）；伺服器讀法集中在 `services/regionQuotes.ts`，
+  getNode 的 `region_quotes`、AI 筆記區塊的「引用內容：…」、搜尋（引用它的筆記也找得到，PDF 文字命中帶 `pdf_hit` 頁與行）、Markdown 匯出與發布網站的引用行都從那裡來；只取讀者（AI 則是可送出）讀得到的筆記。
 - 引用框與已引用區域的底色是半透明，框裡看得到底下的頁面與劃線。
 - **PDF 只有一條工具列**（共用 `InkToolbar`，PDF 以 `leadingTools`／`trailingTools` 加「選取」「文字」與 `PageMoreMenu`）；`PdfNodeView` 的 `selectTool` 是唯一換工具入口，離開繪圖工具前先 `commitDrawSession()`；
   Esc 回選取並保留已畫的；復原／重做：文字工具作用在文字框，手形在文字框有步驟時也是，其他工具作用在筆跡。

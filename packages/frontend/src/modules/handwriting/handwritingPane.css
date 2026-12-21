@@ -1,7 +1,28 @@
 /* The 「手寫」 tab of a note: the notebook fills the note area like a handwriting note's content tab.
    Its height is the section's (.view-pane-fill in ViewTabs.css), not a number taken off the viewport. */
-.handwriting-pane { min-width: 0; min-height: 0; }
+.handwriting-pane { position: relative; min-width: 0; min-height: 0; }
 /* A PDF of the note that is not on this device: said in a line above the pages, not shown as a blank notebook. */
 .handwriting-pane-notice { margin: 0; padding: var(--ac-space-4) var(--ac-space-5); font-size: 0.88em; line-height: var(--ac-lh-ui); color: var(--ac-muted); }
 /* A page with strokes that the note's page list does not name: said at the top of the page, over the paper and under the strokes. */
 .handwriting-unlisted-note { position: absolute; top: 6px; left: 8px; right: 8px; margin: 0; font-size: 0.8em; line-height: var(--ac-lh-title); color: var(--ac-muted); pointer-events: none; }
+/* The reading of scanned pages (ScanReadingBar): a small bar floating over the top of the pages, its sentence then what can be done.
+   Over the pages, not above them: it comes and goes while the pages are read, and must not move the pages (or which page is on screen). */
+.handwriting-scan-bar {
+  position: absolute;
+  top: var(--ac-space-2);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-local-7);
+  display: flex;
+  align-items: center;
+  gap: var(--ac-space-2);
+  max-width: calc(100% - 2 * var(--ac-space-5));
+  margin: 0;
+  padding: var(--ac-space-1) var(--ac-space-2) var(--ac-space-1) var(--ac-space-5);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-full);
+  background: var(--ac-surface);
+  color: var(--ac-muted);
+  font-size: var(--ac-fs-caption);
+  line-height: var(--ac-lh-ui);
+}

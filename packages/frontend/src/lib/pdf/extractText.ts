@@ -1,6 +1,11 @@
 import { trimLineSpaces } from "../textScan";
 import { loadPdfCore } from "./pdfjs";
 import { cutToUnits } from "@onden/markdown";
+import { PDF_TEXT_CHAR_LIMIT } from "@onden/markdown/contract";
+import { INK_PAGE_UNITS } from "@onden/markdown/ink";
+import { clampPdfLines, pdfPageText, type PdfLine, type PdfPageLines } from "@onden/markdown/note-pages";
+import { textItemsOf } from "./locateQuote";
+import { linesOfItems } from "./pageLines";
 // PDF text extraction for RAG. The PDF page background (PdfPageBackground) renders a
 // visible text layer but never persists the text, so an uploaded paper stores
 // markdown:'' and is invisible to embeddings/Ask. This module pulls the full
@@ -47,9 +52,8 @@ export function joinPages(pages: string[]): string {
 
 // Embeddings run on a small local model with a bounded context; a 40-page paper
 // would blow it out and the tail would be silently truncated mid-pipeline.
-// Cap the stored body at a generous size — enough for Ask to retrieve the paper
-// and cite it, without persisting a megabyte of glyphs into the node body.
-export const PDF_TEXT_CHAR_LIMIT = 60_000;
+// Cap the stored body at a generous size (PDF_TEXT_CHAR_LIMIT, @onden/markdown/contract: `pdf_lines` is capped by the same number).
+export { PDF_TEXT_CHAR_LIMIT };
 
 /** Clamp extracted text to the embedding-friendly limit, cutting on a paragraph
  *  boundary when possible so we don't slice a sentence in half. */
@@ -62,13 +66,25 @@ export function clampForEmbedding(text: string, limit = PDF_TEXT_CHAR_LIMIT): st
 
 /** Duck-typed pdfjs document, so this module doesn't depend on the heavy
  *  viewer types and tests can supply a fake. */
-interface PdfDocumentLike {
+interface PdfDocumentLike<Page = TextPageLike> {
   numPages: number;
-  getPage(n: number): Promise<{ getTextContent(): Promise<{ items: PdfTextItemLike[] }> }>;
+  getPage(n: number): Promise<Page>;
   destroy?(): Promise<void>;
 }
+/** The part of a pdf.js page its text is read from. */
+type TextPageLike = { getTextContent(): Promise<{ items: PdfTextItemLike[] }> };
+/** ... and its lines: its viewport at scale 1 places the text on the page. */
+interface PdfPageLike extends TextPageLike {
+  getViewport(options: { scale: number }): { width: number; convertToViewportPoint(x: number, y: number): number[] };
+}
 
-type GetDocument = (args: { data: ArrayBuffer }) => { promise: Promise<PdfDocumentLike> };
+/** A page's lines in page units (INK_PAGE_UNITS wide), from its own text layer. */
+export async function pageLinesOf(page: PdfPageLike): Promise<PdfLine[]> {
+  const content = await page.getTextContent();
+  return linesOfItems(textItemsOf(content, page.getViewport({ scale: 1 }), INK_PAGE_UNITS));
+}
+
+type GetDocument<Page = TextPageLike> = (args: { data: ArrayBuffer }) => { promise: Promise<PdfDocumentLike<Page>> };
 
 /** Each page's text in order (index n-1 is page n), read until there are PDF_TEXT_CHAR_LIMIT characters. */
 async function readPages(doc: PdfDocumentLike): Promise<string[]> {
@@ -85,20 +101,6 @@ async function readPages(doc: PdfDocumentLike): Promise<string[]> {
 
 const textOfPages = async (doc: PdfDocumentLike): Promise<string> => clampForEmbedding(joinPages(await readPages(doc)));
 
-/** The pages' texts within PDF_TEXT_CHAR_LIMIT characters in all: the page that crosses the limit is cut (as clampForEmbedding
- *  cuts), the pages after it are left out. */
-function clampPages(pages: readonly string[], limit = PDF_TEXT_CHAR_LIMIT): string[] {
-  const out: string[] = [];
-  let room = limit;
-  for (const text of pages) {
-    if (room <= 0) break;
-    const kept = text.length <= room ? text : clampForEmbedding(text, room);
-    out.push(kept);
-    room -= kept.length;
-  }
-  return out;
-}
-
 /** Walk every page, concatenate text. Exposed (with an injectable getDocument)
  *  for tests; production callers use extractPdfText below. */
 export async function extractTextFromDocument(
@@ -113,11 +115,20 @@ export async function extractTextFromDocument(
   }
 }
 
-/** Each page's text (index n-1 is page n; "" for a page without text), within PDF_TEXT_CHAR_LIMIT characters in all. */
-async function extractPageTextsFromDocument(buffer: ArrayBuffer, getDocument: GetDocument): Promise<string[]> {
+/** Each page's lines (index n-1 is page n; [] for a page without text), within PDF_TEXT_CHAR_LIMIT characters in all: the page
+ *  that crosses the limit keeps the lines that fit, the pages after it are not read. */
+async function extractPageLinesFromDocument(buffer: ArrayBuffer, getDocument: GetDocument<PdfPageLike>): Promise<PdfLine[][]> {
   const doc = await getDocument({ data: buffer }).promise;
   try {
-    return clampPages(await readPages(doc));
+    const read: Array<readonly [string, PdfPageLines]> = [];
+    let chars = 0;
+    for (let n = 1; n <= doc.numPages && chars < PDF_TEXT_CHAR_LIMIT; n++) {
+      const lines = await pageLinesOf(await doc.getPage(n));
+      read.push([String(n), { source: "pdf", lines }]);
+      chars += lines.reduce((total, line) => total + line.text.length, 0);
+    }
+    const { pages } = clampPdfLines(read);
+    return read.map(([key]) => pages[key]?.lines ?? []);
   } finally {
     await doc.destroy?.().catch(() => undefined);
   }
@@ -142,17 +153,19 @@ export async function extractPdfText(file: File | Blob): Promise<PdfTextResult> 
   }
 }
 
-/** What per-page extraction found: `pages[n - 1]` is page n's text. The statuses are extractPdfText's. */
-type PdfPageTextsResult = { status: PdfTextResult["status"]; pages: string[] };
+/** What per-page extraction found: `lines[n - 1]` is page n's lines (where each is on the page) and `pages[n - 1]` its text, made
+ *  from them (pdfPageText: the one way a page's text is made from its lines). The statuses are extractPdfText's. */
+export type PdfPageTextsResult = { status: PdfTextResult["status"]; pages: string[]; lines: PdfLine[][] };
 
-/** The text of each page of a PDF File (see extractPdfText; never throws). */
+/** The text of each page of a PDF File, with where it is (see extractPdfText; never throws). */
 export async function extractPdfPageTexts(file: File | Blob): Promise<PdfPageTextsResult> {
   try {
     const buffer = await file.arrayBuffer();
     const core = await loadPdfCore();
-    const pages = await extractPageTextsFromDocument(buffer, core.getDocument as unknown as GetDocument);
-    return { status: pages.some((text) => text.trim()) ? "text" : "none", pages };
+    const lines = await extractPageLinesFromDocument(buffer, core.getDocument as unknown as GetDocument<PdfPageLike>);
+    const pages = lines.map((page) => pdfPageText({ source: "pdf", lines: page }));
+    return { status: pages.some((text) => text.trim()) ? "text" : "none", pages, lines };
   } catch {
-    return { status: "failed", pages: [] };
+    return { status: "failed", pages: [], lines: [] };
   }
 }

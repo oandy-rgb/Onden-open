@@ -1,5 +1,5 @@
 import { isSystemNode } from "../lib/systemNodes";
-import { setPendingFind } from "../lib/findInNote";
+import { setPendingFind, setPendingPdfSpot } from "../lib/findInNote";
 import { FOLD_ALL_HEADINGS_EVENT, UNFOLD_ALL_HEADINGS_EVENT } from "../lib/foldInNote";
 import { openSettings as openSettingsTab } from "../lib/settingsRequest";
 import { requestWritingMode } from "../lib/writingModeRequest";
@@ -382,13 +382,13 @@ export function useCommandPalette({
     if (searchMode) {
       return searchResults
         .slice(0, 12)
-        .map((n) => ({ kind: "node" as const, id: n.id, title: n.title, hint: n.node_type, group: "Search", snippet: n.snippet }));
+        .map((n) => ({ kind: "node" as const, id: n.id, title: n.title, hint: n.node_type, group: "Search", snippet: n.snippet, pdfHit: n.pdf_hit }));
     }
 
     if (q.length >= 2) {
       const nodeItems: PaletteItem[] = searchResults
         .slice(0, 8)
-        .map((n) => ({ kind: "node" as const, id: n.id, title: n.title, hint: n.node_type, group: "Notes", snippet: n.snippet }));
+        .map((n) => ({ kind: "node" as const, id: n.id, title: n.title, hint: n.node_type, group: "Notes", snippet: n.snippet, pdfHit: n.pdf_hit }));
       const filteredActions = filterActionsFuzzy(allActions, q);
       // Create-on-miss: append a create row unless a result already titles
       // exactly the query (case-insensitive) — search and capture in one gesture.
@@ -450,6 +450,7 @@ export function useCommandPalette({
     try {
       if (item.kind === "node") {
         setPendingFind(item.id, paletteQuery); // the note opens at the first hit
+        setPendingPdfSpot(item.id, item.pdfHit); // ...or, a hit in its PDF text, its 「手寫」 tab at that page and line
         setSelectedId(item.id);
         setMode("notes");
       } else {

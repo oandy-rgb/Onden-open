@@ -58,7 +58,7 @@ Onden 的 AI 只有兩條路，共用同一組工具、權限、寫入與紀錄�
 `queryView` 一次回一頁：帶 `offset` 翻頁，回應的 `total` 是全部符合的列數、`next` 是下一頁的 offset（最後一頁是 `null`），`count` 只是這一頁的列數（[workspace-query.md](workspace-query.md)）。
 `read` 等級的 token 含所有讀取工具，包括 `getAttachment`；已發出的 token 帶的是當時展開的清單，不會自動增加，要讀附件須重發或編輯 token 的工具清單。
 
-`getAttachment({ nodeId, ref })` 讓代理看到筆記裡貼的圖（例如手機截圖的錯誤回報）。`getNode` 回傳的 `attachments` 列出正文引用的檔案（`ref`、種類、MIME、大小）。PDF 筆記另有一句 `pdf_note`：抽出的文字在哪、有幾個字元，或抽不出文字（掃描檔）。舊形狀（`pdf_url`）的文字在內文；頁面就是 PDF 的筆記（`note_pages`）文字在結果的 `pdf_text` 欄（每頁一行），內文是使用者自己寫的。AI 面板與 @提及 交給模型的筆記區塊也帶上同一份 PDF 文字（`services/noteTextForAi.ts`，`getNode` 讀 PDF 也經它；見 [harness.md](harness.md)），截斷時指向 `getNode` 拿全文。代理沒有取得 PDF 檔本身的方式。規則：
+`getAttachment({ nodeId, ref })` 讓代理看到筆記裡貼的圖（例如手機截圖的錯誤回報）。`getNode` 回傳的 `attachments` 列出正文引用的檔案（`ref`、種類、MIME、大小）。PDF 筆記另有一句 `pdf_note`：抽出的文字在哪、有幾個字元，或抽不出文字（掃描檔）。舊形狀（`pdf_url`）的文字在內文；頁面就是 PDF 的筆記（`note_pages`）文字在結果的 `pdf_text` 欄（每頁一行），內文是使用者自己寫的。AI 面板與 @提及 交給模型的筆記區塊也帶上同一份 PDF 文字（`services/noteTextForAi.ts`，`getNode` 讀 PDF 也經它；見 [harness.md](harness.md)），截斷時指向 `getNode` 拿全文。內文裡「引用一塊」PDF 頁的嵌入（`![[筆記|ink=頁@x,y,w,h]]`）框住的字在 `region_quotes`（`services/regionQuotes.ts`，只取代理讀得到的筆記）。代理沒有取得 PDF 檔本身的方式。規則：
 
 - 代理須能讀該筆記（和 `getNode` 同一套空間／token 範圍；讀不到回 `null`，與不存在無法區分）。
 - 檔案須被**這則筆記的正文**引用（`/api/media/<id>`、`![[<id>]]` 或裸 id），且媒體擁有者規則（`canReadMedia`）也允許；不能憑媒體 id 任意取檔，也不能把別處私有圖的網址貼進可讀筆記來取得。

@@ -5,7 +5,7 @@ import type { Snippet } from "@onden/markdown";
 export type PaletteAction = () => void | boolean | Promise<void | boolean>;
 
 export type PaletteItem =
-  | { kind: "node"; id: string; title: string; hint: string; group?: string; snippet?: Snippet | null }
+  | { kind: "node"; id: string; title: string; hint: string; group?: string; snippet?: Snippet | null; pdfHit?: { page: string; y: number } }
   | {
       kind: "action";
       id: string;

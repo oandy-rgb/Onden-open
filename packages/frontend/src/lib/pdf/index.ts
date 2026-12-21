@@ -29,3 +29,10 @@ export {
 // as a picture (a `![[筆記|ink=…]]` embed of a PDF page).
 export { locateQuote, quoteBetween, textItemsOf, type PageQuote, type PageRect, type PageTextItem } from "./locateQuote";
 export { pdfRegionPicture } from "./regionPicture";
+// A page's text with where it is (`pdf_lines`, and `pdf_text` made from it): read from the file's text layer, or recognised on a scanned
+// page (OCR, in the browser, tesseract.js loaded only when a page needs it); the scanned page's lines as runs and as pdf.js text content.
+export { pageLinesOf } from "./extractText";
+export { itemsOfLines, linesOfItems, textContentOfLines } from "./pageLines";
+export { addPdfPageLines, readPdfPageText, type StoredPdfPageText } from "./pdfPageText";
+export { OCR_PAGES_PER_RUN, readMissingPageText, type OcrEngine, type OcrOutcome, type OcrProgress, type OcrTarget } from "./ocr";
+export { OCR_ASSETS_PATH, tesseractEngine } from "./ocrEngine";

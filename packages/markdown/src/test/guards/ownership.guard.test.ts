@@ -59,6 +59,7 @@ const RULES: Record<string, OwnerRule> = {
     exceptions: {
       "markdown/src/snippet.ts": "a character class for case folding, not a count",
       "backend/src/services/harness/scope.ts": "finds runs of CJK text to search for, not a word count",
+      "frontend/src/lib/pdf/ocr.ts": "joins the Han characters a text recogniser reads with a space between each, not a count",
     },
   },
   "countWords definition": {

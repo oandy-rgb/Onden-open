@@ -533,7 +533,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（141）
+## 共用邏輯（142）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -1604,6 +1604,14 @@ export const pageKeys = (stored: string | null, pdfUrl: string | null) => {
 - 取代：自己解析 `note_pages` 的 JSON、自己用 `pdf_url` 數頁、自己用 randomUUID 產生頁 key
 - 為什麼：頁清單（`note_pages`）只存「有哪些頁、什麼順序」，筆跡在 `note_ink`、PDF 文字在 `pdf_text`；頁 key 只由 `mintPageId` 產生且不重複使用，切段的後半拿新 id 但保留 key 前綴。舊的 PDF 筆記用 `pagesFromPdfUrl` 讀成同一種清單（key 仍是 `pdf:<n>`）。伺服器與前端的合併（`mergeNotePages`）是同一個純函式。
 
+### 要讀或寫一則筆記 PDF 頁的文字（帶每行位置）、辨識掃描頁（沒有文字層的頁）的字、刪頁時帶走那頁的文字
+
+- 入口：`markdown/src/pdfLines.ts`（`decodePdfLines`、`encodePdfLines`、`pdfTextsFromLines`、`clampPdfLines`、`isPdfLinesValue`、`pdfAreaText`、`findPdfLine`）；`frontend/src/lib/pdf/index.ts`（`addPdfPageLines`、`readPdfPageText`、`takePdfPageText`、`readMissingPageText`、`tesseractEngine`、`pageLinesOf`、`textContentOfLines`、`itemsOfLines`）　項目 `pdf-page-text`
+- 寫法：`import { addPdfPageLines } from "./lib/pdf";
+export const keepLines = (nodeId: string) => addPdfPageLines(nodeId, { "r1:1": { source: "pdf", lines: [{ text: "Title", box: [100, 80, 300, 20] }] } });`
+- 取代：自己寫 `pdf_text` 或 `pdf_lines` 的 JSON、另寫一份 OCR 或選字層、在別處 import tesseract.js
+- 為什麼：PDF 的文字只有一種格式：`pdf_lines`（每頁每行 `{ text, box }`，頁寬 1000 單位，來源 `pdf` 或 `ocr`），`pdf_text` 一律由它導出、同一個入口一起寫，所以搜尋、AI、getNode 不用知道 OCR。只有沒有文字層的頁才辨識（在瀏覽器、逐頁、可停可續）；掃描頁的文字層與「劃線」用同一套 pdf.js 文字層，給它存下來的行。
+
 ### 按下去要好幾秒才有結果、或結果在頁面外的操作（發布網站、下載備份或匯出的檔案）：要先說正在做什麼，再說結果
 
 - 入口：`frontend/src/lib/pressFeedback.ts`（`announceDownloadPreparing`、`publishedAnswer`、`savedMessage`）；`frontend/src/lib/appStore.ts`（`startWorking`）　項目 `press-feedback`
@@ -1895,7 +1903,7 @@ export const noteView: NoteViewSpec = { Pane: lazyWithReload(() => import("./mod
 - 守門：`fe-import-boundaries`
 - 為什麼：殼層只透過這裡讀模組貢獻的東西，不 import 任何模組目錄；這樣模組才能被關掉或刪掉而殼層不壞。
 
-## 後端（66）
+## 後端（67）
 
 ### 要寫日誌
 
@@ -2430,6 +2438,18 @@ export async function copyWorkspace(owner: ActorCtx, workspaceId: string, pages:
 - 取代：用備份（不帶標記、每列重新蓋章）複製工作區，或在別處另寫一套逐表匯出匯入與比對
 - 守門：`guard:stampedImport`、`guard:stampTablesServerSide`
 - 為什麼：快照要保留每列的標記，標記的 trigger 只在欄位值改變時才蓋章，所以不能用一般寫入重放；匯入只有 spine/stampedImport.ts 這一個受保護入口（只在空工作區的加入中狀態、trigger 讓開、本機序號不動），帶哪些表只讀 syncClasses.json 的 snapshot 欄位與 snapshotTables.json。
+
+### 要知道一則筆記裡「引用一塊」（`![[筆記|ink=頁@x,y,w,h]]`）框住的 PDF 頁上寫了什麼（給 AI、搜尋、匯出、發布用）
+
+- 入口：`backend/src/services/regionQuotes.ts`（`regionQuotesOf`、`readableBy`、`withRegionQuoteText`）　項目 `be-region-quote-text`
+- 寫法：`import { readableBy, regionQuotesOf, withRegionQuoteText } from "./services/regionQuotes.js";
+import type { ActorCtx } from "./types.js";
+export async function shown(workspaceId: string, actor: ActorCtx, note: { id: string; markdown: string }) {
+  const [quotes] = await regionQuotesOf(workspaceId, readableBy(workspaceId, actor), [{ noteId: note.id, markdown: note.markdown }]);
+  return withRegionQuoteText(note.markdown, quotes ?? []);
+}`
+- 取代：自己解析 `ink=` 嵌入、自己找被引用的筆記、自己算框和行相交
+- 為什麼：框裡的字只有一條規則（@onden/markdown 的 pdfAreaText），被引用筆記的讀取權限由呼叫者給（讀者讀得到的、AI 可送出的），讀者各自另寫就會有人漏掉權限或規則不一致。
 
 ### 要求「剛剛再確認過是本人」才給整個工作區或做不可逆的事（再輸入一次密碼）
 

@@ -5,10 +5,15 @@ import { TASK_FUNCTION_ID, hasTaskRefSql } from "../spine/taskIdentity.js";
 import { memberTagIdsNamed } from "./tagHierarchy.js";
 import { NOT_SYSTEM_NODE_SQL } from "../spine/reservedNodes.js";
 import type { ActorCtx } from "../types.js";
-import { parseSearchQuery, snippetAround, type Snippet } from "@onden/markdown";
-import { textSearchEngine } from "./textSearch.js";
+import { parseSearchQuery, queryTerms, snippetAround, type Snippet } from "@onden/markdown";
+import { findPdfLine } from "@onden/markdown/note-pages";
+import { parsePortableQuery, textSearchEngine } from "./textSearch.js";
 import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js";
-import { pdfTextPlain } from "./pdfText.js";
+import { pdfLinesOf, pdfTextPlain } from "./pdfText.js";
+import { readableBy, regionQuotesOf } from "./regionQuotes.js";
+import { db, numberedSql } from "../dbKysely.js";
+import { escapeLike } from "../utils.js";
+import { sql as kysql } from "kysely";
 
 import { liveNodeSql } from "../spine/nodeSql.js";
 // Node search extracted from routes/nodes.ts. Parses the query DSL
@@ -37,6 +42,11 @@ export type NodeSearchResult = {
    *  terms, the same around the first match in the note's PDF text. null when
    *  neither matched (a title-only or pure-filter hit). */
   snippet: Snippet | null;
+  /** When the snippet is from the note's PDF text: the page and line it is on (`y`: the line's top in page units, 1000 wide), when the
+   *  note keeps where its PDF text is (`pdf_lines`); opening the result goes there. */
+  pdf_hit?: { page: string; y: number };
+  /** The result is a note whose quoted area of a PDF page holds the words (services/regionQuotes.ts), not its own text. */
+  quoted?: true;
   /** A task (hidden #task node), only ever returned when the caller asked for
    *  tasks: the result reads as a task, not a note to open in the editor. */
   is_task: boolean;
@@ -146,11 +156,61 @@ export async function searchNodes(workspaceId: string, raw: string, actor: Actor
   `;
   type Row = Omit<NodeSearchResult, "snippet"> & { snippet_body?: string | null; snippet_terms?: string[] | null; snippet_pdf_text?: string | null };
   const result = await q<Row>(sql, params);
-  return result.rows.map(({ snippet_body, snippet_terms, snippet_pdf_text, ...row }) => ({
-    ...row,
-    snippet: snippet_terms?.length
-      ? (snippet_body ? snippetAround(snippet_body, snippet_terms) : null)
-        ?? (snippet_pdf_text ? snippetAround(pdfTextPlain(snippet_pdf_text), snippet_terms) : null)
-      : null,
-  }));
+  const rows = result.rows.map(({ snippet_body, snippet_terms, snippet_pdf_text, ...row }) => {
+    const inBody = snippet_terms?.length && snippet_body ? snippetAround(snippet_body, snippet_terms) : null;
+    const inPdf = !inBody && snippet_terms?.length && snippet_pdf_text ? snippetAround(pdfTextPlain(snippet_pdf_text), snippet_terms) : null;
+    return { row: { ...row, snippet: inBody ?? inPdf } as NodeSearchResult, pdfTerms: inPdf ? snippet_terms! : null };
+  });
+  // A hit in a note's PDF text: the page and line it is on, when the note keeps where its text is (`pdf_lines`).
+  const linesOf = await pdfLinesOf(workspaceId, rows.filter((r) => r.pdfTerms).map((r) => r.row.id));
+  const found = rows.map(({ row, pdfTerms }) => {
+    const pages = pdfTerms ? linesOf.get(row.id) : undefined;
+    const line = pages ? findPdfLine(pages, pdfTerms!) : null;
+    return line ? { ...row, pdf_hit: { page: line.page, y: Math.round(line.box[1]) } } : row;
+  });
+  // The words may also be in a quoted area of a PDF page that a note embeds (a picture in its text): those notes come after the text's
+  // hits, while the page has room. Only for a plain text query by a reader (not filters, not the public site).
+  if (!text || !actor || parsed.tags.length > 0 || parsed.attrs.length > 0 || found.length >= limit) return found;
+  const terms = queryTerms(parsed.text);
+  const quoting = await notesQuotingTerms(workspaceId, actor, parsed.text, new Set(found.map((r) => r.id)), limit - found.length, !options.tasks);
+  return [...found, ...quoting.map(({ quoted, ...row }) => ({ ...row, is_task: false, quoted: true as const, snippet: snippetAround(quoted, terms) }))];
+}
+
+/** At most this many notes that quote an area, among those the reader may read, are looked at by one search (the most recently changed first). */
+const QUOTING_NOTES_SCANNED = 200;
+/** A note's text that quotes an area somewhere (`|ink=`, inkRegion.ts), as a LIKE pattern. */
+const QUOTED_AREA_LIKE = `%${escapeLike("|ink=")}%`;
+
+/** The search's other place: the notes `actor` may read whose quoted areas of PDF pages (services/regionQuotes.ts) hold the query
+ *  `queryText` — the words are in the picture, not in the note's text. One quoted area must hold the whole query by the rule the text
+ *  search reads it with (parsePortableQuery: every word or phrase, `a OR b`, no `-excluded` word; case and full-width forms folded),
+ *  as the title or the body must. Not those in `exclude` (found already); at most `limit`; tasks left out when `notTasks`. Each with
+ *  the quoted text that holds the query. The reader's scope is in the candidates' SQL (readableScopeSql), so notes the reader cannot
+ *  read never take the scanned places. */
+async function notesQuotingTerms(workspaceId: string, actor: ActorCtx, queryText: string, exclude: ReadonlySet<string>, limit: number, notTasks: boolean): Promise<Array<{ id: string; title: string; slug: string; node_type: string; quoted: string }>> {
+  const fold = (value: string) => value.normalize("NFKC").toLowerCase();
+  const query = parsePortableQuery(queryText);
+  const groups = query.groups.map((group) => group.map(fold).filter(Boolean)).filter((group) => group.length > 0);
+  const excluded = query.excluded.map(fold).filter(Boolean);
+  if (groups.length === 0 || limit <= 0) return [];
+  const holdsQuery = (text: string) => {
+    const folded = fold(text);
+    return groups.every((group) => group.some((term) => folded.includes(term))) && !excluded.some((term) => folded.includes(term));
+  };
+  // The text a note shows (services/shownBody.ts), as every reader reads it.
+  const shown = kysql<string>`${kysql.raw(SHOWN_MARKDOWN_OF_N)}`;
+  const scopeParams: unknown[] = [];
+  const scope = readableScopeSql(actor, "n", scopeParams);
+  const notes = (await db.selectFrom("content_nodes as n").select(["n.id", "n.title", "n.slug", "n.node_type", shown.as("markdown")])
+    .where("n.workspace_id", "=", workspaceId).where(kysql<boolean>`${shown} like ${QUOTED_AREA_LIKE}`)
+    .where(kysql<boolean>`${kysql.raw([liveNodeSql("n"), NOT_SYSTEM_NODE_SQL("n"), ...(notTasks ? [notATaskNodeSql("n")] : [])].join(" AND "))}`)
+    .where(numberedSql<boolean>(scope, scopeParams))
+    .orderBy("n.updated_at", "desc").limit(QUOTING_NOTES_SCANNED).execute())
+    .filter((c) => !exclude.has(String(c.id)));
+  if (notes.length === 0) return [];
+  const quotes = await regionQuotesOf(workspaceId, readableBy(workspaceId, actor), notes.map((c) => ({ noteId: String(c.id), markdown: c.markdown ?? "" })));
+  return notes.flatMap((c, i) => {
+    const hit = quotes[i]!.find((quote) => holdsQuery(quote.text));
+    return hit ? [{ id: String(c.id), title: c.title, slug: c.slug ?? "", node_type: c.node_type, quoted: hit.text }] : [];
+  }).slice(0, limit);
 }

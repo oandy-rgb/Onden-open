@@ -66,6 +66,8 @@
     "@onden/site": "*",
     "@puckeditor/core": "0.24.3",
     "@tailwindcss/vite": "^4.3.5",
+    "@tesseract.js-data/chi_tra": "^1.0.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "@vitejs/plugin-react": "^4.3.4",
     "@xyflow/react": "^12.6.0",
     "astro": "^6.4.2",
@@ -89,6 +91,7 @@
     "remark-parse": "^11.0.0",
     "sql.js": "1.14.1",
     "tailwindcss": "^4.3.0",
+    "tesseract.js": "^7.0.0",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.2.0",
     "uqr": "^0.1.3"

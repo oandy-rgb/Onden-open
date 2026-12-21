@@ -26,7 +26,11 @@
 
 import { openingFenceInfo } from "./fences.js";
 import { MEDIA_URL_PREFIX, isMediaId } from "./mediaRefs.js";
-import { CONTENT_LAYOUT, HANDWRITING_LAYOUT, NOTE_PAGES_ATTR, PDF_TEXT_ATTR } from "./sharedContract.js";
+import { CONTENT_LAYOUT, HANDWRITING_LAYOUT, NOTE_PAGES_ATTR, PDF_LINES_ATTR, PDF_TEXT_ATTR } from "./sharedContract.js";
+import { encodePdfLines, pdfTextsFromLines, type PdfLinesByPage } from "./pdfLines.js";
+
+// A PDF page's text with where it is (`pdf_lines`), the format both a file's text layer and text recognition write: pdfLines.ts.
+export * from "./pdfLines.js";
 
 const NOTE_PAGES_VERSION = 1;
 const MAX_RUNS = 2000;
@@ -556,22 +560,28 @@ interface PdfNoteTab {
 }
 
 export interface PdfNoteShape {
-  /** The attributes to set, in this order. `pdf_text` is left out when there is no text. */
-  attributes: Array<{ key: typeof NOTE_PAGES_ATTR | typeof PDF_TEXT_ATTR; value: string }>;
+  /** The attributes to set, in this order. `pdf_lines` is left out when no page was read, `pdf_text` when there is no text. */
+  attributes: Array<{ key: typeof NOTE_PAGES_ATTR | typeof PDF_LINES_ATTR | typeof PDF_TEXT_ATTR; value: string }>;
   /** The tab records, first tab first. */
   tabs: PdfNoteTab[];
 }
 
 /** The shape of a PDF note. `pages`: its page list (a new upload: one run with a minted id, mintPageId; a note made before
  *  `note_pages`: pagesFromPdfUrl, whose keys are the `pdf:<n>` its strokes are stored under). `pdfText`: the text of its pages by
- *  page key (a key may also be a run's id: the text of the whole run when its pages were not read one by one). `showContent`:
- *  the note has text of its own, so its 「內容」 tab stays shown, second (§4.5: a person's own text is never tucked away).
- *    const shape = pdfNoteShape({ pages: pagesFromPdfUrl(url), pdfText: { pdf: text }, showContent: false }); */
-export function pdfNoteShape({ pages, pdfText, showContent }: { pages: NotePages; pdfText: Readonly<Record<string, string>>; showContent: boolean }): PdfNoteShape {
-  const texts = Object.entries(pdfText).filter(([, text]) => text.trim() !== "");
+ *  page key (a key may also be a run's id: the text of the whole run when its pages were not read one by one) — or `pdfLines`, the
+ *  pages' lines with where they are, from which `pdf_text` is derived (pdfTextsFromLines; the two are not given together).
+ *  `showContent`: the note has text of its own, so its 「內容」 tab stays shown, second (§4.5: a person's own text is never tucked away).
+ *    const shape = pdfNoteShape({ pages: pagesFromPdfUrl(url), pdfText: { pdf: text }, showContent: false });
+ *    const shape = pdfNoteShape({ pages, pdfLines: { "r1:1": { source: "pdf", lines } }, showContent: false }); */
+export function pdfNoteShape({ pages, pdfText, pdfLines, showContent }: { pages: NotePages; showContent: boolean } & (
+  { pdfText: Readonly<Record<string, string>>; pdfLines?: never } | { pdfLines: Readonly<PdfLinesByPage>; pdfText?: never }
+)): PdfNoteShape {
+  const texts = Object.entries(pdfLines ? pdfTextsFromLines(pdfLines) : pdfText!).filter(([, text]) => text.trim() !== "");
+  const read = pdfLines && Object.keys(pdfLines).length > 0;
   return {
     attributes: [
       { key: NOTE_PAGES_ATTR as typeof NOTE_PAGES_ATTR, value: encodeNotePages(pages) },
+      ...(read ? [{ key: PDF_LINES_ATTR as typeof PDF_LINES_ATTR, value: encodePdfLines(pdfLines) }] : []),
       ...(texts.length > 0 ? [{ key: PDF_TEXT_ATTR as typeof PDF_TEXT_ATTR, value: JSON.stringify(Object.fromEntries(texts)) }] : []),
     ],
     tabs: [

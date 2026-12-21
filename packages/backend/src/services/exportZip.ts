@@ -34,7 +34,7 @@ import { shownTagNames } from "./tagShownNames.js";
 import { q } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import { pacedArchive, produceArchive, type ArchiveSink } from "./archiveStream.js";
-import { NOTE_PAGES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
+import { NOTE_PAGES_ATTR, PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { canReadMedia } from "./mediaAccess.js";
 import { readableScopeSql } from "./readPolicy.js";
 import { spaceScopeSql } from "../spine/spaceScope.js";
@@ -49,6 +49,7 @@ import { writeLeftOutReport } from "./exportLeftOut.js";
 import { exportedWithPartLinks } from "./exportPartLinks.js";
 import { anchorRowsForNotes } from "./blockAnchors/index.js";
 import { noteInkFiles, withInkEmbeds } from "./exportInk.js";
+import { readableBy, regionQuotesOf, withRegionQuoteText } from "./regionQuotes.js";
 import { holderViewsSql } from "./functionRefSql.js";
 import type { TaskListLang } from "./taskListFile.js";
 import { attributeValues, bundleMedia, rewriteMediaRefs, linkNameKey, replaceWikilinks, linkSlug, splitWikilink, wikilinkNames, encodeValues, entryFor, entryValue, CHILD_KEY_PREFIX, isListValue, mediaRefs, readFrontmatter, writeFrontmatter, type FrontmatterEntry, type FrontmatterValue, isUuid, isSystemAttr, PUBLISH_OFF_KEY, PUBLISH_OFF_FALLBACK_KEY, publishOffEntry, fieldValue, UUID_SOURCE, INK_PAGE_ATTRS, parseInkRegion, writeLegacyIds, type PartLinkExportMode } from "@onden/markdown";
@@ -122,11 +123,12 @@ export const EXPORT_KEYS = new Set(["title", "id", "slug", "tags", "updated_at"]
 /** Export keys an author may also use for their own values (Zettel ids, custom slugs). */
 const AUTHOR_KEYS = new Set(["id", "slug", "updated_at"]);
 /** Attributes that are data, not text a vault can carry: drawings, PDF
- *  marks, the text boxes and pictures on pages, a note's list of pages and its PDF text (the full backup carries all of them).
+ *  marks, the text boxes and pictures on pages, a note's list of pages and its PDF text with and without where it is (the full
+ *  backup carries all of them).
  *  They don't go into the frontmatter (Markdown export is text). A PDF
  *  note's `pdf_url` does: the bundle pass copies the PDF into attachments/
  *  and the importer points it at the re-uploaded file. */
-const DATA_ATTRIBUTES = new Set([...INK_PAGE_ATTRS, "pdf_annotations", "page_text", "page_images", NOTE_PAGES_ATTR, PDF_TEXT_ATTR]);
+const DATA_ATTRIBUTES = new Set([...INK_PAGE_ATTRS, "pdf_annotations", "page_text", "page_images", NOTE_PAGES_ATTR, PDF_TEXT_ATTR, PDF_LINES_ATTR]);
 /* Only values a person authored (spine/attributeSource.ts isPersonAuthored:
  * set in the UI — any panel, a table cell, Website › Collections, legacy
  * `explicit` rows included — or in the frontmatter) go into the frontmatter.
@@ -569,7 +571,11 @@ export async function writeVault(
         // A backup keeps the boxes as written: it carries the tasks themselves, and a restored note's line takes its box from its task again. Only the
         // box changes: the anchors stay true.
         const shown = backup ? n.markdown : await taskLinesShown(workspaceId, id, n.markdown);
-        const text = anchors ? writeLegacyIds(shown, anchors).markdown : shown;
+        const legacy = anchors ? writeLegacyIds(shown, anchors).markdown : shown;
+        // A quoted area of a PDF page (`![[…|ink=…]]`) is a picture no other app draws: in a Markdown export its text follows it
+        // (`引用內容：…`, regionQuotes.ts), the words the picture holds. A backup keeps the text as stored.
+        const quotes = backup || !actor ? [] : (await regionQuotesOf(workspaceId, readableBy(workspaceId, actor), [{ noteId: id, markdown: legacy }]))[0]!;
+        const text = withRegionQuoteText(legacy, quotes);
         const body = wikilinksByFileName(rewriteLinks(text, baseById, up), links, baseById, titleById);
         // One bundle pass over the whole file, frontmatter included: a PDF
         // note's pdf_url and a media field travel like a body link.

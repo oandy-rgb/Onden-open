@@ -57,6 +57,7 @@ const send = (a: ActorCtx, url: string, method: string, body: unknown = {}) =>
 
 const PAGES_VALUE = JSON.stringify({ version: 1, runs: [{ id: "b1", kind: "blank" }, { id: "r1", kind: "pdf", file: "/api/media/paged-fidelity.pdf", from: 1, to: null }] });
 const PDF_TEXT_VALUE = JSON.stringify({ "r1:1": "第一頁的文字" });
+const PDF_LINES_VALUE = JSON.stringify({ "r1:1": { source: "ocr", engine: "tesseract.js", confidence: 80, lines: [{ text: "第一頁的文字", box: [100, 120, 300, 30] }] } });
 
 const MERGED_BASE = "Merged first.\n\nMerged second.\n";
 const MERGED_HERE = MERGED_BASE.replace("first.", "first, here.");
@@ -129,7 +130,7 @@ describe.skipIf(!enabled)("a restored backup keeps what a person would notice", 
 
     // A note of PDF pages: its list of pages and the text of its pages are data attributes, carried like its strokes.
     const paged = await create("Paged", "內文。\n");
-    for (const [key, value] of [["note_pages", PAGES_VALUE], ["pdf_text", PDF_TEXT_VALUE]]) {
+    for (const [key, value] of [["note_pages", PAGES_VALUE], ["pdf_text", PDF_TEXT_VALUE], ["pdf_lines", PDF_LINES_VALUE]]) {
       await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, source) VALUES ($1, $2, $3, $4, 'text', 'ui')`, [ws, paged, key, value]);
     }
 
@@ -183,8 +184,8 @@ describe.skipIf(!enabled)("a restored backup keeps what a person would notice", 
 
   it("brings back a note's list of pages and the text of its PDF pages", () => {
     const attrs = (views: Map<string, NoteView>, name: string) => inSpace(views, name).find((n) => n.title === "Paged")!.attributes;
-    expect(attrs(source, `A ${stamp}`)).toMatchObject({ note_pages: PAGES_VALUE, pdf_text: PDF_TEXT_VALUE });
-    expect(attrs(restored, `B ${stamp}`)).toMatchObject({ note_pages: PAGES_VALUE, pdf_text: PDF_TEXT_VALUE });
+    expect(attrs(source, `A ${stamp}`)).toMatchObject({ note_pages: PAGES_VALUE, pdf_text: PDF_TEXT_VALUE, pdf_lines: PDF_LINES_VALUE });
+    expect(attrs(restored, `B ${stamp}`)).toMatchObject({ note_pages: PAGES_VALUE, pdf_text: PDF_TEXT_VALUE, pdf_lines: PDF_LINES_VALUE });
   });
 
   it("brings back the system attributes that belong to a note", () => {

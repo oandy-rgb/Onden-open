@@ -8,7 +8,7 @@
 // text the user had just taken back.
 
 import type { ActorCtx } from "../types.js";
-import { relinkTarget, syncAuthorizedNodeAttributes } from "./nodes.js";
+import { relinkTarget, syncAuthorizedNodeAttributes, syncQueuedNodeAttributes } from "./nodes.js";
 import { syncBlockNodes } from "./blockNodes.js";
 import { concurrentTwinAnchors, readUnit } from "../spine/stampedMerge/index.js";
 import { refreshTwinPairs } from "./tasksStore.js";
@@ -16,6 +16,8 @@ import { deriveFromBody } from "./bodyDerivation.js";
 import { enqueueBackup } from "./outbox.js";
 import { queueDispatcher, enqueueCascadeIntent } from "./dispatcherQueue.js";
 import { afterCommit } from "../spine/txHooks.js";
+import { withSavepoint } from "../db.js";
+import { log } from "../logger.js";
 import { announceBodyCommitted } from "./bodyCommitted.js";
 import { systemJobOf } from "../spine/systemJobs.js";
 import { nodeContentCommitted } from "./nodeCommits.js";
@@ -62,6 +64,15 @@ export type BodyChange = {
   cascadeLabel: string;
   /** What the backup commit says before the title, e.g. "NODE_UPDATED". */
   backupPrefix: string;
+  /** The text of this save that is its own, to derive its attributes now, in this transaction, instead of after commit. For the one write after which
+   *  the actor's credential is revoked in the same transaction (a session's reply, services/agentSessions.ts finish): the derivation queued after
+   *  commit would ask for the actor again and find the token gone. Done here it is asked under the same event lock, with the actor's current
+   *  authority, before the revocation. What it writes is what services/nodes.ts syncQueuedNodeAttributes writes for an older text, through the same
+   *  function: the values this text gives that the note as stored still gives. The rest of the note (another writer's text, whose derivation may be
+   *  waiting in the note's queue, which this one runs ahead of) is not this actor's to derive; that writer's own turn does it. If it fails the save
+   *  stands and the derivation is queued as usual; with the token gone that queued task cannot succeed, it only leaves the record
+   *  (DISPATCHER_FAILED). Only a session's reply passes it (guard: dupSweep.guard.test.ts). */
+  deriveInTransaction?: string;
 };
 
 /**
@@ -124,13 +135,21 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   // A system job (spine/systemJobs.ts) holds no authority to write attributes, and what it changes in a body
   // (block markers, services/blockMarkerRepair.ts) is not read by attribute derivation: no cascade for it.
   if (systemJobOf(actor)) return;
+  if (change.deriveInTransaction !== undefined) {
+    try {
+      await withSavepoint(() => syncAuthorizedNodeAttributes(workspaceId, nodeId, change.deriveInTransaction!, actor, eventId, body));
+      return;
+    } catch (error) {
+      log.warn("bodySideEffects", "attributes not derived inside the save; queued for after commit", { err: error, nodeId, eventId });
+    }
+  }
   // A crash before the post-commit cascade settles leaves this row for
   // runDispatcherCatchup() to replay.
   await enqueueCascadeIntent({ workspaceId, nodeId, actor, label: cascadeLabel, eventId });
   afterCommit(() => {
     void queueDispatcher(
       { workspaceId, nodeId, actorId: actor.id, label: cascadeLabel, triggerEventId: eventId },
-      () => syncAuthorizedNodeAttributes(workspaceId, nodeId, markdown, actor, eventId),
+      () => syncQueuedNodeAttributes(workspaceId, nodeId, body, actor, eventId),
     );
   });
 }

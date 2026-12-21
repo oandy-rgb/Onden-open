@@ -199,6 +199,14 @@ export async function anchorsForSaveOver(workspaceId: string, noteId: string, sh
   throw new ShownViewUnplaceable();
 }
 
+/** The text one note shows now: its projection while its body holds two heads, else its stored body; null when the note does not exist. Reads only.
+ *  What a derivation that runs after the save that queued it reads (services/nodes.ts syncQueuedNodeAttributes). */
+export async function shownTextOf(workspaceId: string, noteId: string): Promise<string | null> {
+  const note = await db.selectFrom(notesWithIds([noteId]).as("n")).select(["n.markdown"]).where("n.workspace_id", "=", workspaceId).executeTakeFirst();
+  if (!note) return null;
+  return (await shownBodiesOf(workspaceId, [noteId])).get(noteId) ?? note.markdown ?? "";
+}
+
 /** The text a note shows and its stored body, when the two differ (a merged or conflict view that is not the winning head); null when the note shows its
  *  stored body or does not exist. What keeping the shown version writes (services/noteConflicts.ts). Reads only. */
 export async function shownOverStored(workspaceId: string, noteId: string): Promise<{ shown: string; stored: string } | null> {

@@ -571,6 +571,8 @@ async function writeReply(session: AgentSession, actor: ActorCtx, markdown: stri
     { actor, workspaceId, authority, causeEventId: session.root_event_id ?? undefined },
     () => updateNode(workspaceId, nodeId, { markdown: body }, {
       actor, baseMarkdown: note.markdown, adoptAnchors: [{ anchorId: id, text: placed.block, at: placed.at, kind: "new" }],
+      // finish revokes the session's token in this same transaction: the attributes of the reply's own block are derived under it now (BodyChange.deriveInTransaction)
+      deriveInTransaction: placed.block,
       event: {
         uiContext: "agent.session.reply", txMeta: { session_id: session.id, token_id: actor.tokenScope?.tokenId },
         cascadeLabel: "agent.session.reply.cascade", backupPrefix: "NODE_UPDATED",
@@ -610,7 +612,9 @@ export async function insertReplyAsSuggestion(sessionId: string, { actor }: { ac
  *  else the agent wrote in the session leaves the chain in the inbox. */
 async function approveIfReplyOnly(session: AgentSession, replyEventId: string): Promise<void> {
   if (!session.root_event_id) return;
-  const chain = (await eventChain(session.workspace_id, session.root_event_id)).map((e) => e.id);
+  // what the reply's own text wrote (its attributes, derived in the same save) is the reply, not another write of the session
+  const own = new Set((await eventChain(session.workspace_id, replyEventId)).map((e) => e.id));
+  const chain = (await eventChain(session.workspace_id, session.root_event_id)).map((e) => e.id).filter((id) => !own.has(id));
   const others = await sql`SELECT 1 FROM domain_events e LEFT JOIN event_reviews r ON r.event_id = e.id
       WHERE e.id = ANY(${chain}::bigint[]) AND e.id <> ${replyEventId}::bigint AND e.actor_type = 'ai_agent'
         AND e.event_type <> ALL(${AUDIT_EVENT_TYPES}::text[]) AND r.event_id IS NULL LIMIT 1`.execute(db);

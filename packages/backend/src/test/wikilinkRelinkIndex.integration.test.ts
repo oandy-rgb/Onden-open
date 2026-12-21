@@ -355,9 +355,15 @@ describe.skipIf(!isTestDb)("relinkTarget through the link index equals reading t
     const [odd] = await rawNotes([{ title: `Odd alias ${s}`, slug: `odd-alias-${s}` }]);
     await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, source) VALUES ($1,$2,'aliases',$3,'text','ui')`,
       [workspaceId, odd, `[draft ${s}`]);
-    const linker = await note(`Odd linker ${s}`, `see [[[draft ${s}]] and [[nothing ${s}]]`);
-    expect(await linksOut(linker), "the malformed value is no alias").toEqual([]);
-    await expect(withTransaction(() => relinkTarget(workspaceId, [odd!]))).rejects.toThrow(/json/i);
+    // The row is taken out again at the end, pass or fail: every look-up of this workspace's aliases as JSON fails while it is there, and the
+    // other tests of this file (their order is shuffled) run in the same workspace.
+    try {
+      const linker = await note(`Odd linker ${s}`, `see [[[draft ${s}]] and [[nothing ${s}]]`);
+      expect(await linksOut(linker), "the malformed value is no alias").toEqual([]);
+      await expect(withTransaction(() => relinkTarget(workspaceId, [odd!]))).rejects.toThrow(/json/i);
+    } finally {
+      await seedQ(`DELETE FROM node_attributes WHERE workspace_id = $1 AND node_id = $2 AND key = 'aliases'`, [workspaceId, odd]);
+    }
   });
 
   // The `aliases` rule of linkCandidatesSql finds its candidates through the alias index (migration 310 node_attributes_alias_key_idx), keyed by each alias
@@ -369,6 +375,9 @@ describe.skipIf(!isTestDb)("relinkTarget through the link index equals reading t
       const ids = await rawNotes(Array.from({ length: count }, (_, k) => ({ title: `Aliased ${from + k} ${s}`, slug: `aliased-${from + k}-${s}` })));
       await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, source) SELECT $1, x, 'aliases', $3, 'text', 'ui' FROM unnest($2::uuid[]) x`,
         [workspaceId, ids, JSON.stringify([`other name ${s}`])]);
+      // Statistics as autovacuum leaves them in a workspace that size. Left to chance, the plan depends on the state the file run before this one left in the
+      // shared database: after a file that left one `node_attributes` row of another key (no statistics yet), this save read all 300 `aliases` rows (CI shard 7).
+      await seedQ(`ANALYZE node_attributes`);
     };
     const body = `see [[nothing named ${s}]]`;
     const linker = await note(`Alias linker ${s}`, body);

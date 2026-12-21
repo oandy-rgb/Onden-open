@@ -56,6 +56,9 @@ step "before it is public" node scripts/publishCheck.mjs guard
 # and evidence, ends at most 7 days after it was added (one extension, with the owner's link), at most 5; ci.yml uploads the
 # per-test results the merge gate reads. Compared with origin/main's copy, like the ratchet.
 step "known-red list" node scripts/ci/knownRed.mjs check
+# The real-Postgres shards (ci.yml `backend-postgres`): the files are dealt out by recorded duration (scripts/ci/pgShardLib.mjs), and every
+# file vitest selects must land in exactly one shard, none empty, whatever the durations file says (a new file runs on a default duration).
+step "real-Postgres shard plan" node scripts/ci/pgShardPlan.mjs check
 # Every lane step, CI job and guard test has a tier, and the MUST-FIX ledger only lost entries on this branch (only the merge gate adds).
 step "guard tiers and must-fix ledger" node scripts/ci/guardTiers.mjs check
 # The merge gate (scripts/ci/mergeGate.sh) against a fake gh: each refusal refuses, the good case passes.

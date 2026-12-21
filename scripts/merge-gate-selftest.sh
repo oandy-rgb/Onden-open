@@ -64,8 +64,12 @@ EOF
 chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH" FAKE_GH="$work/gh"
 mkdir -p "$FAKE_GH"
-green() { for j in "Guard lane" "Pairing and relay — typecheck · unit" "Backend — lint · typecheck · unit" "Backend — real Postgres (1/4)" "Backend — real Postgres (2/4)" \
-  "Backend — real Postgres (3/4)" "Backend — real Postgres (4/4)" "Frontend — lint · typecheck · unit · build" "Three-host parity" "Critical-path E2E" "Lean model (changed formal/ or merge core)" "Repeat changed tests (5 runs, random seeds)"; do printf 'success\t%s\n' "$j"; done; }
+green() {
+  { printf '%s\n' "Guard lane" "Pairing and relay — typecheck · unit" "Backend — lint · typecheck · unit"
+    for n in $(seq 1 12); do echo "Backend — real Postgres ($n/12)"; done
+    printf '%s\n' "Frontend — lint · typecheck · unit · build" "Three-host parity" "Critical-path E2E" "Lean model (changed formal/ or merge core)" "Repeat changed tests (5 runs, random seeds)"
+  } | while IFS= read -r j; do printf 'success\t%s\n' "$j"; done
+}
 reset() {
   echo tree1 > "$FAKE_GH/ptree"; green > "$FAKE_GH/jobs"; echo "$head" > "$FAKE_GH/head"; echo false > "$FAKE_GH/draft"; echo main > "$FAKE_GH/base"
   rm -f "$FAKE_GH/artifacts" "$FAKE_GH/artifact.zip" "$FAKE_GH/issues"; jobsjson > "$FAKE_GH/jobsjson"
@@ -97,6 +101,15 @@ expect() { # expect <pass|refuse> <what> <words the refusal must say, or the out
 reset; expect pass "tested, green, head unchanged, review says merge with no gap"
 reset; : > "$FAKE_GH/ptree"; expect refuse "the tested commit never reached the public CI" "沒有跑過"
 reset; sed -i '1s/^success/failure/' "$FAKE_GH/jobs"; expect refuse "a required job is red" "全綠"
+# The run lists 11 of the 12 real-Postgres shards (a shard that never started, or was dropped from the matrix): the count of required jobs is
+# 19, not 20, so the run is not green, and the known-red judgement refuses it too (it never sees the missing shard's failures).
+reset; sed -i '/Backend — real Postgres (12\/12)/d' "$FAKE_GH/jobs"; jobsjson > "$FAKE_GH/jobsjson"
+  expect refuse "one of the 12 real-Postgres shards is missing from the run: not green, not let through" "必跑工作有 19 個，應該是 20 個"
+# A run of the four-shard days (the names ci.yml had before): 12 required jobs, not 20.
+reset; { printf 'success\t%s\n' "Guard lane" "Pairing and relay — typecheck · unit" "Backend — lint · typecheck · unit" "Backend — real Postgres (1/4)" "Backend — real Postgres (2/4)" \
+  "Backend — real Postgres (3/4)" "Backend — real Postgres (4/4)" "Frontend — lint · typecheck · unit · build" "Three-host parity" "Critical-path E2E" \
+  "Lean model (changed formal/ or merge core)" "Repeat changed tests (5 runs, random seeds)"; } > "$FAKE_GH/jobs"; jobsjson > "$FAKE_GH/jobsjson"
+  expect refuse "a run with the four-shard job names is not a green run of the twelve-shard workflow" "必跑工作有 12 個，應該是 20 個"
 reset; git checkout -q pr && echo c > c.txt && git add c.txt && git commit -qm later && git push -q origin "HEAD:refs/pull/7/head" -f
   git rev-parse HEAD > "$FAKE_GH/head"; git checkout -q main
   expect refuse "the PR got a commit after the tested push" "又推了東西"
@@ -177,8 +190,8 @@ writelist() { # writelist <until> [test id]
     "${2:-$ID}" "$SIG" "$(day -1)" "$1" > scripts/ci/known-red-on-main.json
 }
 redrun() { # redrun <failing test id> <failure message>: shard 4 red in its suite step, with that one failed test in its results
-  sed -i 's/^success\tBackend — real Postgres (4\/4)$/failure\tBackend — real Postgres (4\/4)/' "$FAKE_GH/jobs"
-  echo "Suite on real Postgres (shard 4 of 4)" > "$FAKE_GH/failedstep"; jobsjson > "$FAKE_GH/jobsjson"
+  sed -i 's/^success\tBackend — real Postgres (4\/12)$/failure\tBackend — real Postgres (4\/12)/' "$FAKE_GH/jobs"
+  echo "Suite on real Postgres (shard 4 of 12)" > "$FAKE_GH/failedstep"; jobsjson > "$FAKE_GH/jobsjson"
   local id=$1 file=${1%% > *} rest=${1#* > } d; d=$(mktemp -d)
   node -e 'const [id, file, rest, msg] = process.argv.slice(1); const titles = rest.split(" > ");
     console.log(JSON.stringify({ numFailedTestSuites: titles.length, testResults: [{ name: "/home/runner/work/Onden-open/Onden-open/" + file, message: "",
@@ -214,7 +227,7 @@ reset; trainl; redrun "$ID" "$MSG"; rm "$FAKE_GH/artifacts"
 reset; trainl; sed -i 's/^success\tFrontend — lint · typecheck · unit · build$/failure\tFrontend — lint · typecheck · unit · build/' "$FAKE_GH/jobs"
   echo Build > "$FAKE_GH/failedstep"; jobsjson > "$FAKE_GH/jobsjson"
   expect refuse "a red job whose failed step is not a test (the build): no per-test results" "不是測試步驟"
-reset; trainl; sed -i 's/^success\tBackend — real Postgres (2\/4)$/timed_out\tBackend — real Postgres (2\/4)/' "$FAKE_GH/jobs"; jobsjson > "$FAKE_GH/jobsjson"
+reset; trainl; sed -i 's/^success\tBackend — real Postgres (2\/12)$/timed_out\tBackend — real Postgres (2\/12)/' "$FAKE_GH/jobs"; jobsjson > "$FAKE_GH/jobsjson"
   expect refuse "a required job that timed out" "timed_out"
 git checkout -q main && writelist "$(day -2)" && git commit -qam "the entry is past its term" && git push -q origin main && mainkr=$(git rev-parse HEAD)
 reset; trainl

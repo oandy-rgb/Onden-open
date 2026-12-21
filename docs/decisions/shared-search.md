@@ -25,3 +25,5 @@
 
 - packages/frontend/src/lib/data/noteSearch.ts（`reads.notes.search`）
 - 查詢語法 `parseSearchQuery`（`@onden/markdown`）
+- 伺服器的結果（`services/nodeSearch.ts`）多兩種（2026-12-07，#2497）：命中 PDF 文字時帶 `pdf_hit`（頁與行，打開時「手寫」分頁捲到那一行，`lib/findInNote.ts` 的 `setPendingPdfSpot`）；
+  引用一塊 PDF 頁的筆記也找得到（`quoted`，框裡的字由 `services/regionQuotes.ts` 算），排在正文命中之後。離線的本機搜尋不讀 PDF 文字，這兩種都只有伺服器有。

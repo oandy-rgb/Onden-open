@@ -9,7 +9,11 @@ vi.mock("../lib/pdf/pdfjs", async (original) => ({ ...(await original<typeof imp
 vi.mock("../lib/pdf/extractText", async (original) => ({
   ...(await original<typeof import("../lib/pdf/extractText")>()),
   extractPdfText: (file: File) => extractPdfText(file),
-  extractPdfPageTexts: (file: File) => extractPdfPageTexts(file),
+  // A stand-in read gives each page's text; its lines are made from it (one line a page), as the real read gives both.
+  extractPdfPageTexts: async (file: File) => {
+    const read = await extractPdfPageTexts(file) as { status: string; pages: string[]; lines?: unknown };
+    return { lines: read.pages.map((text) => (text.trim() ? [{ text, box: [50, 60, 400, 12] }] : [])), ...read };
+  },
 }));
 
 /** A made note with its minted page-run id written as "RUN", so two makes of the same file compare equal. */
@@ -69,6 +73,8 @@ describe("the one definition: file kind → what is made", () => {
         title: "paper", markdown: "",
         attributes: [
           { key: "note_pages", value: JSON.stringify({ version: 1, runs: [{ id: "RUN", kind: "pdf", file: "/api/media/m1", from: 1, to: null }] }) },
+          // Each page's lines with where they are (a page without text has none: it is recognised later), and the text made from them.
+          { key: "pdf_lines", value: JSON.stringify({ "RUN:1": { source: "pdf", lines: [{ text: "Hello paper", box: [50, 60, 400, 12] }] }, "RUN:3": { source: "pdf", lines: [{ text: "Page three", box: [50, 60, 400, 12] }] } }) },
           { key: "pdf_text", value: JSON.stringify({ "RUN:1": "Hello paper", "RUN:3": "Page three" }) },
         ],
         views: PDF_VIEWS,
@@ -172,7 +178,8 @@ describe("a note made from a PDF keeps the text out of its body", () => {
 describe("reading each page's text stops at the text limit", () => {
   it("keeps the pages in order, cuts the page that crosses the limit and reads no further", async () => {
     const { PDF_TEXT_CHAR_LIMIT } = await import("../lib/pdf/extractText");
-    const getPage = vi.fn(async (n: number) => ({ getTextContent: async () => ({ items: [{ str: n === 2 ? "" : "x".repeat(PDF_TEXT_CHAR_LIMIT / 2 + 10) }] }) }));
+    const viewport = { width: 600, convertToViewportPoint: (x: number, y: number) => [x, 800 - y] };
+    const getPage = vi.fn(async (n: number) => ({ getViewport: () => viewport, getTextContent: async () => ({ items: [{ str: n === 2 ? "" : "x".repeat(PDF_TEXT_CHAR_LIMIT / 2 + 10), transform: [10, 0, 0, 10, 50, 700], width: 500, hasEOL: true }] }) }));
     loadPdfCore.mockResolvedValue({ getDocument: () => ({ promise: Promise.resolve({ numPages: 100, getPage }) }) });
     const { extractPdfPageTexts: realExtract } = await vi.importActual<typeof import("../lib/pdf/extractText")>("../lib/pdf/extractText");
     const { pages } = await realExtract(new File(["x"], "a.pdf"));
@@ -221,7 +228,9 @@ describe("a new upload and the server's conversion of an older PDF note write th
     const upload = sameRun(made[0]!);
     expect(upload.markdown).toBe("");
     expect(upload.views).toEqual(converted.tabs);
-    expect(upload.attributes!.map((a) => a.key)).toEqual(converted.attributes.map((a) => a.key));
+    // The same attributes in the same order, but for the lines with where they are: only an upload read them (the server has no PDF reader).
+    expect(upload.attributes!.map((a) => a.key).filter((key) => key !== "pdf_lines")).toEqual(converted.attributes.map((a) => a.key));
+    expect(upload.attributes!.map((a) => a.key)).toEqual(["note_pages", "pdf_lines", "pdf_text"]);
     const listOf = (attrs: ReadonlyArray<{ key: string; value: string }>) => attrs.find((a) => a.key === "note_pages")!.value;
     // The conversion keeps the run id "pdf" so the strokes' `pdf:<n>` keys stay; a new upload mints one. Nothing else differs.
     expect(listOf(upload.attributes!).replace('"RUN"', '"pdf"')).toBe(listOf(converted.attributes));

@@ -3,10 +3,11 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { appHeadPlugin } from "./src/appShell/vitePlugin";
+import ocrAssetsPlugin from "./scripts/ocrAssets.mjs";
 
 // Capacitor build — standalone React SPA, separate from Astro
 export default defineConfig({
-  plugins: [appHeadPlugin("capacitor"), react(), tailwindcss()],
+  plugins: [appHeadPlugin("capacitor"), react(), tailwindcss(), ocrAssetsPlugin()],
   // @onden/markdown is read from source (the backend image alone builds its dist).
   resolve: { alias: {
     // The subpath entries first: an alias matches by prefix, and the local-DB

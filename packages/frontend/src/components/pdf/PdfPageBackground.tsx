@@ -15,6 +15,10 @@
 // out in percent and by the `--pdf-scale` custom property, so a zoom needs no redraw of them.
 // Canvas pixels per CSS px follow cappedPixelRatio (the same cap the ink canvases use).
 //
+// A scanned page (no text layer in the file) whose text was recognised (lib/pdf/ocr.ts) gets the same text layer, built from its
+// stored lines (`scanLines`, lib/pdf/pageLines.ts textContentOfLines) instead of the file's text: the same pdf.js TextLayer, so
+// selecting, copying and 「劃線」 work on it as on any page.
+//
 // GEOMETRY: this fills the page sheet exactly (inset 0 of a sheet with no border or padding), the
 // frame that stored highlights are measured against (lib/pdf/coords.ts).
 
@@ -25,6 +29,9 @@ import { t } from "../../lib/i18n";
 import { onAppResume } from "../../lib/appResume";
 import { onDocument, onWindow } from "../../lib/globalEvents";
 import { Link } from "../ui";
+import { INK_PAGE_UNITS } from "@onden/markdown/ink";
+import type { PdfLine } from "@onden/markdown/note-pages";
+import { textContentOfLines } from "../../lib/pdf";
 import { pageLinkBoxes, type PdfLinkBox } from "./pageLinks";
 import { drawRank } from "./drawQueue";
 import type { LoadedPdf, PdfPage } from "./usePdfDocument";
@@ -48,6 +55,8 @@ export interface PdfPageBackgroundProps {
   tier: DrawTier;
   /** A link inside the document was followed. */
   onGoToPage: (pageNumber: number) => void;
+  /** The page's recognised lines when the file has no text on it (a scan): its text layer is made of them. */
+  scanLines?: readonly PdfLine[] | null;
 }
 
 /** While a text selection is being made the layer's `.endOfContent` covers the layer, so a drag
@@ -72,7 +81,7 @@ type RenderTask = ReturnType<PdfPage["render"]>;
 /** Signals for tests and diagnostics: the picture on the page and where its draw is (set on the element, no re-render). */
 const mark = (el: HTMLElement | null, name: "picture" | "draw", value: string) => el?.setAttribute(`data-pdf-${name}`, value);
 
-export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage }: PdfPageBackgroundProps) {
+export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage, scanLines }: PdfPageBackgroundProps) {
   /** The page object, with the document it came from: a page of another document is not this one's. */
   const [loaded, setLoaded] = useState<{ doc: LoadedPdf["doc"]; page: PdfPage } | null>(null);
   const page = loaded?.doc === pdf.doc ? loaded.page : null;
@@ -220,7 +229,9 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
     let cancelled = false;
     let unbind = () => {};
     const layer = new pdf.core.TextLayer({
-      textContentSource: page.streamTextContent({ includeMarkedContent: true, disableNormalization: true }),
+      textContentSource: scanLines?.length
+        ? textContentOfLines(scanLines, page.getViewport({ scale: 1 }), INK_PAGE_UNITS) as unknown as Awaited<ReturnType<PdfPage["getTextContent"]>>
+        : page.streamTextContent({ includeMarkedContent: true, disableNormalization: true }),
       container,
       viewport: page.getViewport({ scale: Math.max(0.1, scaleRef.current) }),
     });
@@ -242,7 +253,7 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
       container.removeAttribute("data-main-rotation");
       container.classList.remove("selecting");
     };
-  }, [near, firstPass, page, pdf.core]);
+  }, [near, firstPass, page, pdf.core, scanLines]);
   useEffect(() => {
     const layer = textLayer.current;
     if (!layer || !page || !scale) return;
@@ -283,7 +294,7 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
   return (
     <div ref={root} className="pdf-page-bg" data-pdf-page={pageNumber} data-pdf-tier={tier} style={{ "--pdf-scale": String(scale || 1) } as CSSProperties}>
       <div ref={canvasHost} className="pdf-page-canvas" data-loading={`${pageNumber} · ${t("Loading…")}`} />
-      <div ref={textHost} className="pdf-text-layer" />
+      <div ref={textHost} className="pdf-text-layer" {...(scanLines?.length ? { "data-pdf-text": "ocr" } : {})} />
       {links.length > 0 && (
         <div className="pdf-link-layer">
           {links.map((link, i) => (

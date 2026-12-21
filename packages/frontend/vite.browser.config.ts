@@ -4,6 +4,7 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { appHeadPlugin } from "./src/appShell/vitePlugin";
+import ocrAssetsPlugin from "./scripts/ocrAssets.mjs";
 
 // The browser app's page (npm run build:browser, scripts/build-browser.mjs): the same React app as the web build,
 // as a standalone static page. Separate from Astro and from vite.capacitor.config.ts, so the web build's boot
@@ -57,7 +58,7 @@ const preloadFirstScreen: Plugin = {
 };
 
 export default defineConfig({
-  plugins: [appHeadPlugin("browser"), react(), tailwindcss(), takeFromPublic, preloadFirstScreen],
+  plugins: [appHeadPlugin("browser"), react(), tailwindcss(), takeFromPublic, preloadFirstScreen, ocrAssetsPlugin()],
   publicDir: false,
   // Relative addresses: the folder can be served from any path (a preview address per pull request).
   base: "./",

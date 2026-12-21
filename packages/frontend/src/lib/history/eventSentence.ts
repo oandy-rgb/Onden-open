@@ -2,6 +2,7 @@
 // event's type and payload. The event log's compact rows and their grouped
 // form use it; the raw type name stays in the row's expanded details.
 import { KEPT_OFF_BY_PARENT_ATTR_KEY, PUBLISHED_ATTR_KEY, SLIDES_DATA_ATTR } from "@onden/markdown";
+import { PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { t } from "../i18n";
 import { eventTypeLabel } from "../eventKinds";
 import type { LiveEvent } from "../liveEvent";
@@ -70,6 +71,10 @@ function changeSentence(e: LiveEvent, ctx: SentenceContext): string {
     // The text boxes on a page (page_text): said in words, never by key.
     if ((e.event_type === "ATTRIBUTE_SET" || e.event_type === "ATTRIBUTE_DELETED") && p.key === "page_text") {
       return t("Changed the text on the pages of {title}", { title: quoted });
+    }
+    // The text read from a note's PDF pages (pdf_lines, and pdf_text made from it): written by the app, never typed; said in words.
+    if ((e.event_type === "ATTRIBUTE_SET" || e.event_type === "ATTRIBUTE_DELETED") && (p.key === PDF_LINES_ATTR || p.key === PDF_TEXT_ATTR)) {
+      return t("Read the text of the PDF pages of {title}", { title: quoted });
     }
     // The deck's chosen layouts and theme (slides_data): the same.
     if ((e.event_type === "ATTRIBUTE_SET" || e.event_type === "ATTRIBUTE_DELETED") && p.key === SLIDES_DATA_ATTR) {

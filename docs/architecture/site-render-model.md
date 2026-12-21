@@ -129,6 +129,9 @@ Onden 照這個做，但保留發布前確認：
 - **一張多頁的手寫整份嵌入**：只畫第一頁，和 App 裡的嵌入看到的一樣（兩邊都用 `inkToSvg`）；其他頁不出去，對話框在那張圖旁寫「其他 N 頁不會公開」（`pages_not_shown`）。
   兩張長得一樣的手寫（例如一份和它的複本）在對話框是兩列，各自有「不公開」（`carriedPictures` 以手寫＋圖分組）。
 - **簿記**：快照頂層另存一個小清單 `picture_sources`（`[{ source_node_id }]`，`pictureSourceList`），下架紀錄與網站模組的 `touchesSite` 只讀它，不在寫入交易裡掃整份含 SVG 的 payload；服務與預覽時拿掉。
+- **引用一塊 PDF 頁**：網站畫不出 PDF 頁，嵌入照原樣交給一般規則（連結或佔位；PDF 上有人用筆寫過時，畫出框裡的筆跡）；框裡的字（`@onden/markdown` 的 `pdfAreaText`，讀被引用筆記的 `pdf_lines`）隨宿主筆記帶著（`quotes: [{ key, source_node_id, text }]`，內文裡留一個記號），
+  只對**已發布的 PDF 頁**帶出（`carryEmbeddedPictures` 裡的 `quotePdfAreas` 先以原文位置查出，再和手寫圖記號在同一次改寫裡寫入，互不移位；有筆跡的 PDF 也照帶，接在筆跡圖後面），**每次提供時以還在網站上的頁面集合判斷**（`servedIds`／`taken_down`）：
+  被引用的 PDF 頁標「不發布」、丟垃圾桶、或搬到個人／未開發布的空間，那行字立刻不出現、放回也要等下次發布；永久刪除時 `withoutNodes` 把它從快照拿掉。
 - **讀者看到的**：`![手繪圖](data:image/svg+xml…)`，沒有 label 時 alt 用網站語言的字（`siteWords` 的 `drawingAlt`），不用手寫的名字；`pictures` 與手寫 id 不會出現在服務出去的內容。
 
 ## 中文網站、搜尋、資料夾頁（feat/site-zh-search-folders，業主 2026-11-20「功能與體驗能追上 Quartz」）

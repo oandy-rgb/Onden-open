@@ -12,6 +12,8 @@ import { encodeInk, type InkDocument } from "@onden/markdown/ink";
 import { encodeNotePages, expandNotePages, type NotePages } from "@onden/markdown/note-pages";
 import { fakePdf, settlePdf } from "./helpers/fakePdf";
 
+// Reading the scanned pages (useScanReading) has its own tests (scanReading.test.tsx): here every page already has its text.
+vi.mock("../lib/pdf/ocr", () => ({ readMissingPageText: async () => ({ state: "done", read: 0, left: 0, lines: {} }) }));
 vi.mock("../lib/pdf/pdfjs", async () => (await import("./helpers/fakePdf")).fakePdfjsModule());
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), apiFetch: vi.fn() }));
 vi.mock("../lib/data/notePagesWriter", () => ({ saveNotePages: vi.fn() }));

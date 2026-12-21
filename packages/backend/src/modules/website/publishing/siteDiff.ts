@@ -28,6 +28,8 @@ export type PayloadNode = {
   order_key?: string; order_stamp?: string; sort_order?: number; created_at?: unknown;
   /** The pictures of the drawings this note embeds, named in its text by key (drawingEmbeds.ts). */
   pictures?: Array<{ key: string; source_node_id: string; svg: string }>;
+  /** The text inside the quoted areas of PDF pages this note embeds, named in its text by key (drawingEmbeds.ts). */
+  quotes?: Array<{ key: string; source_node_id: string; text: string }>;
   /** A snapshot from before 2026-11-20: a published drawing's picture on its own node, and its quoted areas (drawingEmbeds.ts). */
   drawing_svg?: string;
   drawing_regions?: Record<string, string>;
@@ -68,6 +70,7 @@ function readerView(node: PayloadNode, publishedIds: ReadonlySet<string>, edges:
     // Only when there is one, so a site without embedded drawings hashes as before.
     // What readers see of an embedded picture is its drawing, not which note lent it.
     ...(node.pictures?.length ? { pictures: node.pictures.map((p) => [p.key, p.svg]) } : {}),
+    ...(node.quotes?.length ? { quotes: node.quotes.map((q) => [q.key, q.text]) } : {}),
     ...(node.drawing_svg ? { drawing: node.drawing_svg } : {}),
     ...(node.drawing_regions ? { drawing_regions: node.drawing_regions } : {}),
     // Named by content, so a redrawn page is a changed note.

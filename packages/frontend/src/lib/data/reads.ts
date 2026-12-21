@@ -137,8 +137,8 @@ const notes = {
   /** One attribute row of one note as this device last saw it (type and "shares to children" flag included). */
   attributeRecord: (id: string, key: string) => localCopy.attributeRecord(id, key),
   /** Some attribute values of one note. While a write to its attributes is
-   *  queued, or the server cannot answer, the on-device copy answers. */
-  async attributeValues<K extends string>(id: string, keys: readonly K[]): Promise<Record<K, string | null>> {
+   *  queued, or (with `fallback: true`, the default) when the server cannot answer, the on-device copy answers. */
+  async attributeValues<K extends string>(id: string, keys: readonly K[], { fallback = true }: { fallback?: boolean } = {}): Promise<Record<K, string | null>> {
     const fromMirror = async () => Object.fromEntries(await Promise.all(
       keys.map(async (key) => [key, await localCopy.attribute(id, key).catch(() => null)] as const),
     )) as Record<K, string | null>;
@@ -151,12 +151,16 @@ const notes = {
         const res = await apiFetch(`/api/nodes/${id}/attributes?keys=${keys.map(enc).join(",")}`, { signal });
         return res.ok ? await res.json() as Array<{ key: string; value: string; value_type?: string; is_inheritable?: boolean; source?: string }> : null;
       });
-      if (!attrs) return fromMirror();
+      if (!attrs) {
+        if (!fallback) throw new Error("attributeValues: server unavailable");
+        return fromMirror();
+      }
       // Drawings are not in the bootstrap: keep a copy of what was read, so
       // this note opens offline too. Never replaces a value already here.
       if (attrs.length) void localCopy.fillAttributes(id, attrs).catch(() => null);
       return Object.fromEntries(keys.map((key) => [key, attrs.find((a) => a.key === key)?.value ?? null])) as Record<K, string | null>;
-    } catch {
+    } catch (err) {
+      if (!fallback) throw err;
       return fromMirror();
     }
   },

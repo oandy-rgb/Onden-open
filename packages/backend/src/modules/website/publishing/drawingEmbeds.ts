@@ -46,6 +46,9 @@
 
 import { embedLabel, embedMatches, formatInkRegion, nodeRefId, servedLinkTarget, type EmbedMatch, type ServedPage } from "@onden/markdown";
 import { inkPages, inkRegionToSvg, inkToSvg } from "@onden/markdown/ink";
+import { PDF_LINES_ATTR } from "@onden/markdown/contract";
+import { decodePdfLines, pdfAreaText } from "@onden/markdown/note-pages";
+import { REGION_QUOTE_LABEL } from "../../../services/regionQuotes.js";
 import { q } from "../../../db.js";
 import { db } from "../../../dbKysely.js";
 import type { ActorCtx } from "../../../types.js";
@@ -59,9 +62,14 @@ type CarriedPicture = {
   pages_not_shown?: number;
 };
 
+/** The text inside a quoted area of a PDF page a note embeds (publish step), named in its text by `key`; `source_node_id` is the
+ *  PDF note it is read from. Carried like a picture, so the same rules decide at every serve whether it is shown. */
+type CarriedQuote = { key: string; source_node_id: string; text: string };
+
 type EmbedNode = {
   id?: unknown; title?: unknown; slug?: unknown; markdown?: unknown;
   pictures?: CarriedPicture[];
+  quotes?: CarriedQuote[];
   /** A snapshot from before 2026-11-20: a published drawing's picture on its own node. */
   drawing_svg?: string;
   /** The same, the quoted areas of it, by region text (formatInkRegion). */
@@ -175,8 +183,10 @@ export async function carryEmbeddedPictures(
   }
   if (wanted.size === 0) return;
   const inkRows = await handwritingInkRows(workspaceId, [...wanted]);
-  if (inkRows.length === 0) return;
   const inkOf = new Map(inkRows.map((r) => [r.node_id, r.value]));
+  // A quoted area of a published PDF page: its text, looked up over the text as written (positions of the original), whether or not
+  // the PDF also carries handwriting (a PDF someone wrote on is drawn as its strokes and keeps its words too).
+  const quotesAt = await quotePdfAreas(workspaceId, named);
   // The text boxes laid on a quoted page come along (the pictures do not: an SVG shown as an image loads no other file).
   const quoted = [...named.values()].some((hits) => hits.some(({ m, drawing }) => m.inkRegion && inkOf.has(drawing.id)));
   const textOf = new Map(quoted
@@ -191,7 +201,7 @@ export async function carryEmbeddedPictures(
     const at = new Map<number, string>();
     for (const { m, drawing } of hits) {
       const raw = inkOf.get(drawing.id);
-      if (raw === undefined) continue; // not a drawing (a note, a PDF): the ordinary rules
+      if (raw === undefined) continue; // not a drawing (a note, a PDF no one wrote on): the ordinary rules
       const region = m.inkRegion && formatInkRegion(m.inkRegion);
       if (m.inkRegion && !region) continue;
       let svg: string | null;
@@ -213,14 +223,58 @@ export async function carryEmbeddedPictures(
       }
       at.set(m.start, key);
     }
-    if (pictures.length === 0) continue;
-    n.markdown = rewriteEmbeds(n.markdown as string, (m) => {
+    const quoteAt = quotesAt.get(n);
+    if (pictures.length === 0 && !quoteAt) continue;
+    // One pass over the text as written, so every mark lands on the embed it was found at. Not a quote's text itself: a mark after
+    // the embed (or its picture) and the text carried beside it, with the note it is read from, so a PDF page taken off the site
+    // (「不發布」, trashed, moved to a personal or unpublished space) takes its words off with it at the next serve, and a permanent
+    // delete drops them (purgedContent.withoutNodes drops every entry naming a gone note).
+    const source = n.markdown as string;
+    const quotes: CarriedQuote[] = [];
+    n.markdown = rewriteEmbeds(source, (m) => {
       const key = at.get(m.start);
-      return key ? `![${altOf(m.label ?? "")}](${PICTURE_SCHEME}${key})` : null;
+      const quote = quoteAt?.get(m.start);
+      if (!key && !quote) return null;
+      const shown = key ? `![${altOf(m.label ?? "")}](${PICTURE_SCHEME}${key})` : source.slice(m.start, m.end);
+      if (!quote) return shown;
+      const quoteKey = `q${quotes.length + 1}`;
+      quotes.push({ key: quoteKey, ...quote });
+      return `${shown}\n\n${QUOTE_MARK_OPEN}${quoteKey})\n`;
     });
-    n.pictures = pictures;
+    if (pictures.length > 0) n.pictures = pictures;
+    if (quotes.length > 0) n.quotes = quotes;
   }
 }
+
+/** carryEmbeddedPictures' step for quoted areas of published PDF pages: for each host, the embeds (by their position in the text as
+ *  written) of an area of a published note whose page keeps its lines, with the text inside the area and the note it is read from.
+ *  Reads only; carryEmbeddedPictures writes the marks with the pictures'. serveDrawingEmbeds shows a quote only while that PDF is
+ *  still a page of the site. */
+async function quotePdfAreas(
+  workspaceId: string, named: ReadonlyMap<EmbedNode, Array<{ m: EmbedMatch; drawing: DrawingRow }>>,
+): Promise<Map<EmbedNode, Map<number, { source_node_id: string; text: string }>>> {
+  const out = new Map<EmbedNode, Map<number, { source_node_id: string; text: string }>>();
+  const ids = [...new Set([...named.values()].flatMap((hits) => hits.filter(({ m, drawing }) => m.inkRegion && drawing.published).map(({ drawing }) => drawing.id)))];
+  if (ids.length === 0) return out;
+  const linesOf = new Map((await db.selectFrom("node_attributes").select(["node_id", "value"])
+    .where("workspace_id", "=", workspaceId).where("node_id", "in", ids).where("key", "=", PDF_LINES_ATTR).execute())
+    .map((r) => [String(r.node_id), decodePdfLines(r.value)] as const));
+  for (const [n, hits] of named) {
+    const textAt = new Map<number, { source_node_id: string; text: string }>();
+    for (const { m, drawing } of hits) {
+      const pages = m.inkRegion && drawing.published ? linesOf.get(drawing.id) : undefined;
+      const text = pages ? pdfAreaText(pages[m.inkRegion!.page], m.inkRegion!) : "";
+      if (text) textAt.set(m.start, { source_node_id: drawing.id, text });
+    }
+    if (textAt.size > 0) out.set(n, textAt);
+  }
+  return out;
+}
+
+/** Where a carried quote stands in a note's frozen text until serveDrawingEmbeds writes it or drops it: an empty link of a scheme no
+ *  renderer loads, so a copy that skipped the serve step shows nothing. */
+const QUOTE_MARK_OPEN = "[](onden-quote:";
+const QUOTE_MARK = /\[\]\(onden-quote:(q\d{1,6})\)/g;
 
 /** What the serve step writes in place of what is not on the site: `privateText` for an embed with no label of its
  *  own (the site's language, siteWords), `drawingAlt` as the alt of a picture whose embed had no label. */
@@ -232,6 +286,7 @@ type EmbedWords = { privateText: string; drawingAlt: string };
  *  `drawing_regions`) is removed from every node. Resolves as the site does, without aliases. Mutates `nodes`. */
 export function serveDrawingEmbeds(nodes: EmbedNode[], showsPicture: (drawingId: string) => boolean, words: EmbedWords): void {
   const pages = nodes.map((n) => pageOf(n));
+  const servedIds = new Set(pages.map((p) => p.id));
   const svgOf = new Map(nodes.map((n) => [String(n.id), n.drawing_svg]));
   const regionsOf = new Map(nodes.map((n) => [String(n.id), n.drawing_regions]));
   const image = (alt: string, svg: string) => `![${alt || altOf(words.drawingAlt)}](${svgDataUri(svg)})`;
@@ -244,6 +299,16 @@ export function serveDrawingEmbeds(nodes: EmbedNode[], showsPicture: (drawingId:
       markdown = replacePictureMarks(markdown, (alt, key) => {
         const picture = carried.get(key);
         return picture && showsPicture(picture.source_node_id) ? image(alt, picture.svg) : alt || words.privateText;
+      });
+      n.markdown = markdown;
+    }
+    if (markdown.includes(QUOTE_MARK_OPEN)) {
+      // A quoted area's text, only while its PDF page is still on the served site (not unpublished, trashed, or moved to a
+      // personal/unpublished space); otherwise nothing.
+      const carried = new Map((n.quotes ?? []).map((q) => [q.key, q]));
+      markdown = markdown.replace(QUOTE_MARK, (_mark, key: string) => {
+        const quote = carried.get(key);
+        return quote && servedIds.has(quote.source_node_id) ? `> ${REGION_QUOTE_LABEL}${quote.text.replace(/\n/g, " / ")}` : "";
       });
       n.markdown = markdown;
     }
@@ -265,7 +330,7 @@ export function serveDrawingEmbeds(nodes: EmbedNode[], showsPicture: (drawingId:
     });
     if (linked.length > 0) n.embeds = [...new Set(linked)];
   }
-  for (const n of nodes) { delete n.pictures; delete n.drawing_svg; delete n.drawing_regions; }
+  for (const n of nodes) { delete n.pictures; delete n.quotes; delete n.drawing_svg; delete n.drawing_regions; }
 }
 
 /** The drawings whose pictures `nodes` carry, once each. */

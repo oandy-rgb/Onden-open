@@ -240,7 +240,7 @@ export function isSystemAttr(key: string): boolean {
 /** Attributes the editors store for their own content (handwriting strokes,
  *  PDF marks, sketches): drawn on the page, never listed as a field to edit.
  *  They are not `_`-prefixed, so a property list asks for both. */
-export const EDITOR_STORAGE_ATTR_KEYS: ReadonlySet<string> = new Set(["ink_data", "page_text", "page_images", "board_ink", "note_ink", "note_pages", "pdf_text", "pdf_annotations", "pdf_page", "pdf_url", "sketch_data", "slides_data"]);
+export const EDITOR_STORAGE_ATTR_KEYS: ReadonlySet<string> = new Set(["ink_data", "page_text", "page_images", "board_ink", "note_ink", "note_pages", "pdf_text", "pdf_lines", "pdf_annotations", "pdf_page", "pdf_url", "sketch_data", "slides_data"]);
 /** Where a note keeps a drawing page. `ink_data` is the note's own content: a handwriting page, or a PDF's
  *  envelope. `board_ink` is the pen layer of its whiteboard view (the same single-page format, the same codec,
  *  the same merging write): a separate attribute so that drawing on the board never turns the note's content
@@ -259,6 +259,13 @@ export const NOTE_PAGES_ATTR = "note_pages";
  *  and from the Markdown export, never the note's body. Left out of the lean bootstrap (up to ~60,000 characters a note),
  *  so the offline local search does not find PDF text. */
 export const PDF_TEXT_ATTR = "pdf_text";
+/** The same text WITH where it is on each page, the one format for a PDF's own text layer and for text recognised on a scanned page
+ *  (`{ [pageKey]: { source: "pdf" | "ocr", lines: [{ text, box }] } }`, pdfLines.ts). `pdf_text` is derived from it and written with
+ *  it. Hidden like `pdf_text`, left out of the lean bootstrap and of the local copy for the same reason. */
+export const PDF_LINES_ATTR = "pdf_lines";
+/** At most this many characters of a PDF's text are kept (`pdf_text` and `pdf_lines` alike): enough for search and the AI to find and
+ *  cite a paper, without storing a megabyte of glyphs. */
+export const PDF_TEXT_CHAR_LIMIT = 60_000;
 /** The layout (= the handwriting module's id) of the stored view that is a note's 「手寫」 tab. */
 export const HANDWRITING_LAYOUT = "handwriting";
 /** The layout of the stored view that places or hides a note's own 「內容」 tab (a note with no such view shows the built-in tab,

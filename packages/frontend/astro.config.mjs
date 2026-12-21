@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "astro/config";
 import bootReportPlugin from "./scripts/bootReportPlugin.mjs";
 import hoverWithPointer from "./scripts/hoverWithPointer.mjs";
+import ocrAssetsPlugin from "./scripts/ocrAssets.mjs";
 
 // One id per build: lib/lazyWithReload.ts keys its one-reload-per-build guard
 // on it. A deploy may pass ONDEN_BUILD_ID (e.g. the git sha); otherwise the
@@ -14,7 +15,7 @@ const BUILD_ID = process.env.ONDEN_BUILD_ID || Date.now().toString(36);
 export default defineConfig({
   integrations: [react()],
   vite: {
-    plugins: [tailwindcss(), bootReportPlugin()],
+    plugins: [tailwindcss(), bootReportPlugin(), ocrAssetsPlugin()],
     // A hover tint only with a pointer that hovers; on a touch screen it would stick to the last tap.
     css: { postcss: { plugins: [hoverWithPointer()] } },
     // The build time is its own constant: lib/buildTime (「這次更新」 compares it with when the account was created).

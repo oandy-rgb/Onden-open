@@ -1,8 +1,9 @@
 // The other things a note keeps under a page's key, beside its strokes (`note_ink`, which the page book saves itself): the text
-// boxes (`page_text`), the pictures (`page_images`) and the text read from a PDF page (`pdf_text`). Deleting a page takes the page
+// boxes (`page_text`), the pictures (`page_images`) and the text read from a PDF page (`pdf_lines`, its lines with where they are —
+// read from the file or recognised on a scan — and `pdf_text`, the text made from them). Deleting a page takes the page
 // out of all of them (docs/architecture/proposals/pdf-pages-in-note-2026-11-16.md 6.1, L1); its undo puts back what it took.
 // Each layer is changed by its own writer, and only when it holds the page (lib/data takePageText / takePageImages, lib/pdf
-// takePdfPageText).
+// takePdfPageText, which takes the page out of `pdf_lines` and `pdf_text` together).
 
 import { takePageImages, takePageText } from "../../lib/data";
 import { takePdfPageText } from "../../lib/pdf";

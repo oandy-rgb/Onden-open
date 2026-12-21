@@ -21,6 +21,20 @@ export function setPendingFind(nodeId: string, query: string): void {
   pendingFromSearch.set(nodeId, text);
   rememberFindText(text);
 }
+// Where a search hit in a note's PDF text is (the server's search, services/nodeSearch.ts `pdf_hit`): the page and the line's top in
+// page units. One-shot per note, like the words: taken by the note's 「手寫」 tab (modules/handwriting/NotePagesBook) when its pages are
+// laid out, which scrolls there.
+type PdfSpot = { page: string; y: number };
+const pendingPdfSpots = new Map<string, PdfSpot>();
+export function setPendingPdfSpot(nodeId: string, spot: PdfSpot | null | undefined): void {
+  if (spot) pendingPdfSpots.set(nodeId, spot); else pendingPdfSpots.delete(nodeId);
+}
+export function takePendingPdfSpot(nodeId: string): PdfSpot | null {
+  const spot = pendingPdfSpots.get(nodeId) ?? null;
+  pendingPdfSpots.delete(nodeId);
+  return spot;
+}
+
 /** Words wait for this note's editor (set, not yet taken): an explicit place to land, which a remembered scroll position never overrides. */
 export const hasPendingFind = (nodeId: string): boolean => pendingFromSearch.has(nodeId);
 export function takePendingFind(nodeId: string): string | null {

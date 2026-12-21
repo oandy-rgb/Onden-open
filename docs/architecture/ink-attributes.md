@@ -58,7 +58,7 @@
 | 後端 `services/attributeWrites.ts` | 改 | `MERGED_KEYS` 含 `board_ink`（`base_value` 合併、衝突紀錄；合併沒留下送出的那一版時，紀錄多存 `submitted_value_ref`，還原兩個方向都拿得回來） |
 | 後端 `services/eventLog/attributeSnapshot.ts` | 改 | `board_ink` 的事件同樣內容定址（`value_ref`），復原讀得到 |
 | 後端 `services/eventQuery.ts` | 改 | `board_ink` 的 ATTRIBUTE_CONFLICT 列表同樣不帶兩份整張圖 |
-| 後端 `services/sync/bootstrap.ts`、`sync/drawings.ts`、`routes/sync.ts` | 改 | `BOOTSTRAP_DEFERRED_ATTRIBUTE_KEYS`＝`INK_PAGE_ATTRS` ＋ `pdf_annotations` ＋ `pdf_text`（2026-11-17 起）；`drawings.ts` 用同一串，不另寫 |
+| 後端 `services/sync/bootstrap.ts`、`sync/drawings.ts`、`routes/sync.ts` | 改 | `BOOTSTRAP_DEFERRED_ATTRIBUTE_KEYS`＝`INK_PAGE_ATTRS` ＋ `pdf_annotations` ＋ `pdf_text`（2026-11-17 起）＋ `pdf_lines`（2026-12-07 起）；`drawings.ts` 用同一串，不另寫 |
 | 後端 `services/backupArchive.ts` | 改（計數）／不用改（內容） | 備份側車帶節點的**所有**屬性，`board_ink` 不會遺失；`counts.drawings` 加算 `board_ink` |
 | 後端 `services/exportZip.ts`（`DATA_ATTRIBUTES`） | 改 | 同 `ink_data`：資料屬性不寫進 frontmatter。**`board_ink` 因此不在 Markdown 匯出中**，完整備份才有；`feat/export-ink` 若要匯出白板筆跡須以 `board_ink` 為來源 |
 | 後端 `modules/importers/markdown/note.ts`、`obsidian/import.ts` | 不用改 | 匯入的繪圖是手寫筆記 |
@@ -119,6 +119,16 @@ board／handwriting／unknown、`signals` 證據、`value_hash`）。
 `pdf_text`（`PDF_TEXT_ATTR`）是 PDF 各頁的文字 `{ [頁 key]: 文字 }`，給語意索引、`getNode` 的摘要與伺服器文字搜尋用（`services/pdfText.ts`；搜尋經 migration 245 的 `pdf_text_plain` 與它的索引，見 `services/textSearch.ts`）；離線的本機搜尋不讀它。
 兩者都不在 `INK_PAGE_ATTRS`，在 `EDITOR_STORAGE_ATTR_KEYS`（屬性面板不列）。`note_pages` 是合併寫入的鍵（`MERGED_KEYS`，`mergeNotePages`）、跟著精簡 bootstrap 走；
 `pdf_text` 在 `BOOTSTRAP_DEFERRED_ATTRIBUTE_KEYS`，所以不在精簡 bootstrap 裡，並和筆跡一樣由 `/sync/drawings` 列出（`drawings.ts` 用同一串鍵）。
+
+## `pdf_lines`：PDF 頁的文字帶位置（2026-12-07，#2497）
+
+`pdf_lines`（`PDF_LINES_ATTR`）是同一份文字加上位置：`{ [頁 key]: { source: "pdf" | "ocr", lines: [{ text, box: [x, y, w, h] }], engine?, confidence? } }`，
+座標是頁自己的單位（寬 1000、左上角、已套用旋轉，和引用一塊 `ink=頁@x,y,w,h` 同一種）。`source: "pdf"` 是檔案自己的文字層合成的行，`"ocr"` 是沒有文字層的頁在瀏覽器裡辨識出來的（可能有錯）；
+讀過但沒有字的頁留一筆空的 `lines`，不再辨識；讀過但筆記的文字已存滿、一行都放不下的頁記成 `unstored: true`（也是空的 `lines`），不再讀；文字已滿的筆記打開時什麼都不讀、也不顯示辨識列。格式、驗證與上限在 `@onden/markdown` 的 `pdfLines.ts`（`PDF_LINES_MAX_BYTES`，文字總數和 `pdf_text` 共用 `PDF_TEXT_CHAR_LIMIT`）。
+`pdf_text` 由它導出（`pdfTextsFromLines`），兩者由前端 `lib/pdf/pdfPageText.ts` 一起寫，所以搜尋、語意索引、`getNode` 照舊只讀 `pdf_text`；`getNode` 的 `pdf_note` 會說有幾頁是辨識出來的。
+它和 `pdf_text` 一樣：在 `EDITOR_STORAGE_ATTR_KEYS`、在 `BOOTSTRAP_DEFERRED_ATTRIBUTE_KEYS`（也就在 `/sync/drawings`）、本機副本的記憶體屬性表不放（`localDbWorker`）、
+事件以雜湊存（`attributeSnapshot.ts`）、Markdown 匯出不寫、`getNode` 的屬性不列；刪頁時和 `pdf_text` 一起帶走（`takePdfPageText`）。
+同步資料形狀版本不加一：它只是 `node_attributes` 的一個新鍵（值是文字），舊版節點照樣存放與轉送，不會讀錯任何單位。
 
 ## 轉換成頁面之後，回到轉換前的筆跡（2026-12-02）
 

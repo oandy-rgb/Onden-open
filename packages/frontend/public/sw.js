@@ -15,6 +15,8 @@
 //     NEW build's chunk is simply a cache miss that goes to the network. (The
 //     old "cache-first broke lazy imports" problem was a miss that never fell
 //     back to the network; here a miss always does.)
+//     The text recognition files (/ocr/<version>/*) are kept the same way: their
+//     folder is the version, so a cached copy is never stale.
 //   - the local database engine (/sql.js/*.wasm), fonts, icons, manifest:
 //     network-first with the cached copy as the offline fallback. They are not
 //     hashed, so serving a cached copy while online could pair an old wasm with
@@ -53,7 +55,8 @@ const MAX_HASHED_ENTRIES = 1000;
 const NETWORK_WAIT_MS = 4000;
 
 function isHashedAsset(url) {
-  return url.pathname.startsWith("/_astro/");
+  // The text recognition files (/ocr/<tesseract.js version>/…, scripts/ocrAssets.mjs) are named by their version: never stale either.
+  return url.pathname.startsWith("/_astro/") || url.pathname.startsWith("/ocr/");
 }
 
 function isStaticAsset(url) {

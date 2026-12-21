@@ -15,6 +15,9 @@ import { t as translate, useT } from "../../lib/i18n";
 import { buildNoteBook, pagesToStore, type FileState } from "./notePagesBook";
 import { removePageFromLayers } from "./pageLayers";
 import { usePdfMarks } from "./usePdfMarks";
+import { useScanReading } from "./useScanReading";
+import { ScanReadingBar } from "./ScanReadingBar";
+import { takePendingPdfSpot } from "../../lib/findInNote";
 
 type Props = {
   nodeId: string;
@@ -39,6 +42,9 @@ type Props = {
 };
 
 type Opened = { state: FileState; pdf: LoadedPdf | null };
+
+/** Opened at a search hit's line: this many page units above it are shown too. */
+const SPOT_MARGIN_UNITS = 60;
 
 /** Opens one file and says what it found; draws nothing. */
 function PdfFile({ file, onOpened }: { file: string; onOpened: (file: string, opened: Opened) => void }) {
@@ -153,6 +159,10 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
   };
   const pageActions = readOnly ? undefined : { add: addPages, remove: removePage };
 
+  // The pages without text (scans) read while the tab is open; their lines make their text layer and what 「劃線」 picks from.
+  const openedPdfs = useMemo(() => Object.fromEntries(Object.entries(opened).map(([file, o]) => [file, o.pdf])), [opened]);
+  const scans = useScanReading(nodeId, book.entries, openedPdfs, { enabled: !readOnly && online, settled: book.settled });
+
   // 「劃線」 on the PDF pages and 「引用」 of an area: both written into this note's own text (usePdfMarks).
   const marks = usePdfMarks(nodeId, readOnly);
   const pageTool = {
@@ -162,7 +172,7 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
       const open = pdf && opened[pdf.file]?.pdf;
       if (!pdf || !open) return null;
       return <PdfMarkLayer pdf={open} pageNumber={pdf.page} pageSize={record.size} near={context.near} active={input.active}
-        stylusOnly={input.stylusOnly} onPenSeen={input.onPenSeen} marks={marks.marksOf(pdf.file, pdf.page)}
+        stylusOnly={input.stylusOnly} onPenSeen={input.onPenSeen} marks={marks.marksOf(pdf.file, pdf.page)} scanLines={scans.scanLines[record.key]}
         onHighlight={readOnly ? undefined : (quote) => marks.highlight(pdf.file, pdf.page, quote)} />;
     },
   };
@@ -170,6 +180,7 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
   return (
     <>
       {files.map((file) => <PdfFile key={file} file={file} onOpened={onOpened} />)}
+      <ScanReadingBar reading={scans.reading} onStop={scans.stop} onMore={() => void scans.more()} onDismiss={scans.dismiss} />
       {book.missing.length > 0 && <p className="handwriting-pane-notice" role="status">{t("A PDF of this note is not on this device yet. It appears when you are online.")}</p>}
       {laidOut.current && (
         <InkNodeView
@@ -184,7 +195,13 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
           pageSizes={book.sizes}
           pageActions={pageActions}
           onSurfaceReady={onSurfaceReady}
-          onBookReady={(api) => { bookApi.current = api; }}
+          onBookReady={(api) => {
+            bookApi.current = api;
+            // Opened from a search hit in the PDF's text: to that page and line (a page the list does not show: nowhere).
+            const spot = takePendingPdfSpot(nodeId);
+            // A little above the line, so the line itself (and the one before it) is in view.
+            if (spot && bookRef.current.entries.has(spot.page)) requestAnimationFrame(() => api.scrollToUnit(spot.page, Math.max(0, spot.y - SPOT_MARGIN_UNITS)));
+          }}
           pageTool={pageTool}
           quoteAs={{ title: marks.title, nodes: marks.nodes }}
           quoteInto={readOnly ? undefined : marks.addRegion}
@@ -193,7 +210,7 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
             if (bookRef.current.unlisted.has(record.key)) return <p className="handwriting-unlisted-note">{t("This page is not in the note's page list.")}</p>;
             const open = pdf && opened[pdf.file]?.pdf;
             if (!pdf || !open) return null;
-            return <PdfPageBackground pdf={open} pageNumber={pdf.page} box={box} near={near} tier={tier} onGoToPage={(n) => {
+            return <PdfPageBackground pdf={open} pageNumber={pdf.page} box={box} near={near} tier={tier} scanLines={scans.scanLines[record.key]} onGoToPage={(n) => {
               const target = [...bookRef.current.entries.values()].find((e) => e.pdf?.file === pdf.file && e.pdf.page === n);
               if (target) bookApi.current?.scrollToPage(target.key);
             }} />;

@@ -3,7 +3,7 @@ import { encodePageText, decodePageText } from "@onden/markdown/page-text";
 import { encodePageImages, decodePageImages } from "@onden/markdown/page-images";
 
 // Deleting a page takes it out of the note's other layers (modules/handwriting/pageLayers removePageFromLayers): its text boxes,
-// pictures and PDF text, each through its own writer (lib/data takePageText / takePageImages over the one page-layer write,
+// pictures and PDF text (its lines with where they are, `pdf_lines`, and the text made from them, `pdf_text`), each through its own writer (lib/data takePageText / takePageImages over the one page-layer write,
 // lib/pdf takePdfPageText) and only when the layer holds the page; the undo puts back what it took.
 
 const calls = vi.hoisted(() => ({
@@ -73,6 +73,27 @@ describe("a deleted page leaves the note's other layers", () => {
     calls.readFails = true;
     await expect(removePageFromLayers("n1", "r1:1")).rejects.toThrow();
     expect([calls.text, calls.images, calls.props]).toEqual([[], [], []]);
+  });
+
+  it("a page's recognised or read lines (pdf_lines) leave with it and its text; undo puts both back, other pages untouched", async () => {
+    const lines = { "r1:1": { source: "pdf", lines: [{ text: "one", box: [1, 2, 3, 4] }] }, "r1:2": { source: "ocr", engine: "e", confidence: 80, lines: [{ text: "two", box: [5, 6, 7, 8] }] } };
+    calls.stored = { pdf_lines: JSON.stringify(lines), pdf_text: JSON.stringify({ "r1:1": "one", "r1:2": "two" }) };
+    const undo = await removePageFromLayers("n1", "r1:2");
+    expect(calls.props.map(([key]) => key)).toEqual(["pdf_lines", "pdf_text"]);
+    expect(JSON.parse(calls.props[0]![1])).toEqual({ "r1:1": lines["r1:1"] });
+    expect(JSON.parse(calls.props[1]![1])).toEqual({ "r1:1": "one" });
+    // Another page recognised meanwhile stays when the undo puts this one back.
+    calls.stored.pdf_lines = JSON.stringify({ "r1:1": lines["r1:1"], "r1:3": { source: "ocr", lines: [] } });
+    undo!();
+    await vi.waitFor(() => expect(calls.props).toHaveLength(4));
+    expect(JSON.parse(calls.props[2]![1])).toEqual({ "r1:1": lines["r1:1"], "r1:3": { source: "ocr", lines: [] }, "r1:2": lines["r1:2"] });
+    expect(JSON.parse(calls.props[3]![1])).toEqual({ "r1:1": "one", "r1:2": "two" });
+  });
+
+  it("a page read with no text (lines but no pdf_text entry) is still taken out of pdf_lines, and only there", async () => {
+    calls.stored = { pdf_lines: JSON.stringify({ "r1:2": { source: "ocr", lines: [] } }) };
+    expect(await removePageFromLayers("n1", "r1:2")).not.toBeNull();
+    expect(calls.props).toEqual([["pdf_lines", "{}"]]);
   });
 
   it("a layer written by a newer version is never saved over: it keeps the page", async () => {

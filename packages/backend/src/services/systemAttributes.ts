@@ -5,8 +5,8 @@
 import { isHexColor, isSystemAttr, PUBLISHED_ATTR_KEY } from "@onden/markdown";
 import { SPLIT_HINT_OFF_ATTR } from "@onden/markdown/note-split";
 import { SCHEDULE_ATTR, isClassNoteKey, isNoteScheduleValue } from "@onden/markdown/note-schedule";
-import { EDITOR_STORAGE_ATTR_KEYS, NOTE_PAGES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
-import { decodeNotePages } from "@onden/markdown/note-pages";
+import { EDITOR_STORAGE_ATTR_KEYS, NOTE_PAGES_ATTR, PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
+import { decodeNotePages, isPdfLinesValue } from "@onden/markdown/note-pages";
 import { db } from "../dbKysely.js";
 
 /** The note is on the published site (D9): the website module redeploys
@@ -63,6 +63,8 @@ function isPdfTextValue(value: string): boolean {
 const VALUE_RULES: Record<string, (value: string) => boolean> = {
   [NOTE_PAGES_ATTR]: isNotePagesValue,
   [PDF_TEXT_ATTR]: isPdfTextValue,
+  /** `pdf_lines`: the same text with where it is, `{ [pageKey]: { source, lines } }` (@onden/markdown pdfLines.ts, PDF_LINES_MAX_BYTES). */
+  [PDF_LINES_ATTR]: isPdfLinesValue,
   [PUBLISHED_KEY]: isFlag,
   [PINNED_KEY]: isFlag,
   [COLOR_KEY]: isHexColor,

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { usePageTextDrag } from "../../hooks/usePageTextDrag";
 import { useDismiss } from "../../hooks/useEscapeKey";
-import { locateQuote, quoteBetween, textItemsOf, type PageQuote, type PageRect, type PageTextItem } from "../../lib/pdf";
+import { itemsOfLines, locateQuote, quoteBetween, textItemsOf, type PageQuote, type PageRect, type PageTextItem } from "../../lib/pdf";
+import type { PdfLine } from "@onden/markdown/note-pages";
 import { fingerSurface } from "../../lib/ink";
 import { useT } from "../../lib/i18n";
 import { classNames } from "../../lib/utils";
@@ -11,7 +12,8 @@ import "./PdfMarkLayer.css";
 
 // The highlights of one PDF page of a note (the 「劃線」 tool): each is an excerpt in the note's text (or in a child note it
 // became), and its marks are found again on the page's text each time the page is read (lib/pdf/locateQuote) — nothing
-// about where it is is stored. A highlight whose passage cannot be found on the page has no mark.
+// about where it is is stored. A highlight whose passage cannot be found on the page has no mark. A scanned page (no text in the
+// file) is read from its recognised lines (`scanLines`, lib/pdf/ocr.ts): the same finding and picking, over those lines.
 //
 // With the tool on, a drag over the text picks a passage (a pen, the mouse, and a finger unless fingers only scroll);
 // letting go offers 「劃線」. A tap on a mark offers what can be done with that highlight (「移除」, 「→ 卡片」). With the tool
@@ -34,12 +36,20 @@ type Props = {
   /** Write the picked passage as a highlight; absent where the note cannot be changed. */
   onHighlight?: (quote: Required<PageQuote>) => void;
   onPenSeen?: () => void;
+  /** The page's recognised lines when the file has no text on it (a scan). */
+  scanLines?: readonly PdfLine[] | null;
 };
 
 const pct = (n: number, of: number) => `${(n / of) * 100}%`;
 
-/** The page's text runs, read once while the page is near and something needs them. */
-function usePageText(pdf: LoadedPdf, pageNumber: number, unitsWide: number, wanted: boolean): PageTextItem[] | null {
+/** The page's text runs, read once while the page is near and something needs them; a page whose file has no text runs is read
+ *  from its recognised lines (`scanLines`) when it has them. */
+function usePageText(pdf: LoadedPdf, pageNumber: number, unitsWide: number, wanted: boolean, scanLines: readonly PdfLine[] | null | undefined): PageTextItem[] | null {
+  const own = useOwnPageText(pdf, pageNumber, unitsWide, wanted);
+  return useMemo(() => (own && own.length === 0 && scanLines?.length ? itemsOfLines(scanLines) : own), [own, scanLines]);
+}
+
+function useOwnPageText(pdf: LoadedPdf, pageNumber: number, unitsWide: number, wanted: boolean): PageTextItem[] | null {
   const [read, setRead] = useState<{ doc: LoadedPdf["doc"]; items: PageTextItem[] } | null>(null);
   const items = read?.doc === pdf.doc ? read.items : null;
   useEffect(() => {
@@ -60,10 +70,10 @@ function usePageText(pdf: LoadedPdf, pageNumber: number, unitsWide: number, want
   return items;
 }
 
-export default function PdfMarkLayer({ pdf, pageNumber, pageSize, near, active, stylusOnly, marks, onHighlight, onPenSeen }: Props) {
+export default function PdfMarkLayer({ pdf, pageNumber, pageSize, near, active, stylusOnly, marks, onHighlight, onPenSeen, scanLines }: Props) {
   const t = useT();
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const items = usePageText(pdf, pageNumber, pageSize.width, near && (active || marks.length > 0));
+  const items = usePageText(pdf, pageNumber, pageSize.width, near && (active || marks.length > 0), scanLines);
   const placed = useMemo(() => (items ? marks.flatMap((mark) => {
     const rects = locateQuote(items, mark.quote);
     return rects ? [{ mark, rects }] : [];

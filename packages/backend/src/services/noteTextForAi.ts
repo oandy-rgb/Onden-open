@@ -10,20 +10,21 @@
 import { cutToUnits } from "@onden/markdown";
 import { PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { pdfAttributesOf, pdfTextPlain } from "./pdfText.js";
-import { pdfNoteSummary } from "./pdfNoteSummary.js";
+import { pdfNoteSummary, recognisedTextNote } from "./pdfNoteSummary.js";
 
 const PDF_URL_ATTR = "pdf_url";
 
 /** A note's PDF as a model is told about it. `summary`: pdfNoteSummary's one sentence (null for a note that is not a PDF).
  *  `text`: the stored `pdf_text` as one text, a page per line ("" for none). `textInBody`: a note made before the PDF became
- *  the note's pages (`pdf_url`) holds the extracted text in its body, so a block must not add it a second time. */
-type NotePdfForAi = { summary: string | null; text: string; textInBody: boolean };
+ *  the note's pages (`pdf_url`) holds the extracted text in its body, so a block must not add it a second time. `recognised`: the
+ *  sentence saying part of the text was recognised on scanned pages and may be misread ("" for none, pdfNoteSummary.ts). */
+type NotePdfForAi = { summary: string | null; text: string; textInBody: boolean; recognised: string };
 
-/** A note's PDF from its attribute rows (any rows; only `pdf_url`, `note_pages` and `pdf_text` are read). `markdown` is the
+/** A note's PDF from its attribute rows (any rows; only `pdf_url`, `note_pages`, `pdf_text` and `pdf_lines` are read). `markdown` is the
  *  body the model is shown — an older PDF note's summary counts its characters. */
 export function notePdfForAi(attributes: ReadonlyArray<{ key: string; value?: string }>, markdown: string | null): NotePdfForAi {
   const text = pdfTextPlain(attributes.find((a) => a.key === PDF_TEXT_ATTR)?.value);
-  return { summary: pdfNoteSummary(attributes, markdown, text), text, textInBody: attributes.some((a) => a.key === PDF_URL_ATTR) };
+  return { summary: pdfNoteSummary(attributes, markdown, text), text, textInBody: attributes.some((a) => a.key === PDF_URL_ATTR), recognised: recognisedTextNote(attributes) };
 }
 
 /** The PDFs of these notes (by id, with the body the model is shown), read inside the caller's transaction when there is one.
@@ -50,7 +51,8 @@ export const FOCUS_NOTE_BLOCK_UNITS = 24_000;
 export function noteTextForAi(body: string, pdf: NotePdfForAi | null, limit: number): string {
   const parts = [body.trim() ? body : ""];
   if (pdf && !pdf.textInBody) {
-    if (pdf.text.trim()) parts.push(`${PDF_TEXT_HEADING}\n${pdf.text}`);
+    // Text recognised on a scanned page may be misread: said right under the heading, before the text (cut or not).
+    if (pdf.text.trim()) parts.push(`${PDF_TEXT_HEADING}\n${pdf.recognised ? `${pdf.recognised}\n` : ""}${pdf.text}`);
     else if (pdf.summary) parts.push(pdf.summary);
   }
   const full = parts.filter(Boolean).join("\n\n");

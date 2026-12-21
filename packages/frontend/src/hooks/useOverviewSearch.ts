@@ -23,6 +23,8 @@ export type SearchResult = {
   /** The loaded note, when this device has it (a delete button, the path); null for a note only the server named. */
   node: ContentNode | null;
   snippet: Snippet | null;
+  /** Where in the note's PDF text the server's search hit (NoteSearchRow `pdf_hit`). */
+  pdfHit?: { page: string; y: number };
   path: string[];
   titleIndices: [number, number][];
 };
@@ -78,6 +80,7 @@ export function useOverviewSearch() {
         node_type: row.node_type,
         node,
         snippet: row.snippet,
+        ...(row.pdf_hit ? { pdfHit: row.pdf_hit } : {}),
         path: node ? ancestorTitles(node) : [],
         titleIndices: row.titleRanges ?? exactTitleRanges(text, row.title),
       };

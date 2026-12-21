@@ -27,19 +27,31 @@ type TextContentLike = { items: ReadonlyArray<object> };
 type TextItemLike = { str?: unknown; transform?: unknown; width?: unknown; height?: unknown; hasEOL?: unknown };
 type ViewportLike = { width: number; convertToViewportPoint(x: number, y: number): number[] };
 
+/** How far above its baseline a run's box reaches, and how far below, in font sizes. */
+const ASCENT = 0.85, DESCENT = 0.25;
+
 /** The page's text runs in page units (`unitsWide`: the page's width in units). Empty runs and marked-content markers are
- *  left out; a run's box reaches from a little above its baseline (its ascent) to a little below (its descent). */
+ *  left out; a run's box reaches from a little above its baseline (its ascent) to a little below (its descent). The box is the one
+ *  the run's corners make on the page as it is shown, so a rotated page (or a run set at an angle) has its runs where they are seen. */
 export function textItemsOf(content: TextContentLike, viewport: ViewportLike, unitsWide: number): PageTextItem[] {
   const k = viewport.width > 0 ? unitsWide / viewport.width : 1;
   const items: PageTextItem[] = [];
   for (const item of content.items as ReadonlyArray<TextItemLike>) {
     if (typeof item.str !== "string" || !Array.isArray(item.transform)) continue;
-    const tx = item.transform as number[];
-    const [left, baseline] = viewport.convertToViewportPoint(tx[4] ?? 0, tx[5] ?? 0);
-    const size = Math.hypot(tx[2] ?? 0, tx[3] ?? 0) || (typeof item.height === "number" ? item.height : 0);
-    const width = typeof item.width === "number" ? item.width : 0;
     if (item.str === "" && !item.hasEOL) continue;
-    items.push({ str: item.str, x: (left ?? 0) * k, y: ((baseline ?? 0) - size * 0.85) * k, w: width * k, h: size * 1.1 * k, eol: item.hasEOL === true });
+    const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0] = item.transform as number[];
+    const size = Math.hypot(c, d) || (typeof item.height === "number" ? item.height : 0);
+    const width = typeof item.width === "number" ? item.width : 0;
+    // The run's direction and its "up", as unit vectors in the PDF's own space.
+    const along = Math.hypot(a, b) || 1;
+    const ux = a / along, uy = b / along;
+    const up = Math.hypot(c, d) || 1;
+    const vx = Math.hypot(c, d) ? c / up : -uy, vy = Math.hypot(c, d) ? d / up : ux;
+    const corner = (s: number, t: number) => viewport.convertToViewportPoint(e + ux * s + vx * t, f + uy * s + vy * t);
+    const corners = [corner(0, -DESCENT * size), corner(width, -DESCENT * size), corner(0, ASCENT * size), corner(width, ASCENT * size)];
+    const xs = corners.map((p) => p[0] ?? 0), ys = corners.map((p) => p[1] ?? 0);
+    const left = Math.min(...xs), top = Math.min(...ys);
+    items.push({ str: item.str, x: left * k, y: top * k, w: (Math.max(...xs) - left) * k, h: (Math.max(...ys) - top) * k, eol: item.hasEOL === true });
   }
   return items;
 }

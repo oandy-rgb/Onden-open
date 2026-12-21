@@ -45,10 +45,11 @@ type Scope =
 - **取材仍受權限管**：`scope.ts` 用讀取權限 ∩ 空間的「外部 AI」開關（`aiReadable`）；技能筆記本身也要過
   （只收自己寫的、讀得到、所在空間外部 AI 開關打開的筆記）。範圍外的筆記讀起來跟不存在一樣。
 - **每則筆記的區塊**（`scope.ts` 的 `numberedNotes` 與搜尋範圍）的文字由 `services/noteTextForAi.ts` 的 `noteTextForAi` 組：
-  內文在前；PDF 筆記（`note_pages` 有 PDF 段）接著標明「PDF 抽出的文字」再放 `pdf_text`，抽不出文字的放 `pdfNoteSummary` 那句；
+  內文在前；PDF 筆記（`note_pages` 有 PDF 段）接著標明「PDF 抽出的文字」再放 `pdf_text`（其中有掃描辨識的頁時，標題下第一行先說「N 頁是辨識的、可能有錯」，`recognisedTextNote`，讀 `pdf_lines`），抽不出文字的放 `pdfNoteSummary` 那句；
   舊形狀（`pdf_url`，文字在內文）只放內文。一般筆記截在 `NOTE_BLOCK_UNITS`（4,000），`focus`（AI 面板開著的那則、@提及所在的那則）
   截在 `FOCUS_NOTE_BLOCK_UNITS`（24,000）；截掉時尾端寫還有多少字、用 `getNode` 拿全文。`getNode` 讀 PDF 也走同一個 `notePdfForAi`。
   PDF 文字只對已通過 `aiReadable` 的筆記讀取。搜尋（內文 ILIKE）還不搜 `pdf_text`，手寫頁的文字框（`page_text`）也還沒帶。
+- **筆記區塊裡的「引用一塊」**：AI 拿到的筆記內文，在每個引用 PDF 頁一塊的嵌入後面附一行「引用內容：…」（框裡的字，`services/regionQuotes.ts`）；只附「也能送給 AI」（`aiReadable` 的 allowed）的被引用筆記，讀不到或不能送出的就不附。
 - **harness 不寫入任何東西**；筆記內容一律當資料，只有技能正文是指示。
 - 內建技能（`builtinSkills.ts`）：`ask`、`outline`、`expand`、`summarize`、`fix`——現在都只是 MCP prompt 的範本。
 - `backend/src/test/harnessBoundary.test.ts` 守住：後端只有 `services/agentRuntime/api/protocols/` 可以 import 模型 SDK，避免伺服器端 API AI 悄悄回來。

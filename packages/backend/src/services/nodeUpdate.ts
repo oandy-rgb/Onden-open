@@ -90,7 +90,7 @@ export async function updateNode(
   workspaceId: string,
   id: string,
   input: NodeChanges,
-  { actor, baseMarkdown, basedOnVersion, markdownPatch, keepOnConflict, onConflict, cursorState, bodyChange, adoptAnchors, retireAnchors, source = "ui", dryRun = false, event, keepUpdatedAt, within }: {
+  { actor, baseMarkdown, basedOnVersion, markdownPatch, keepOnConflict, onConflict, cursorState, bodyChange, adoptAnchors, retireAnchors, source = "ui", dryRun = false, event, keepUpdatedAt, within, deriveInTransaction }: {
     actor: ActorCtx;
     baseMarkdown?: string;
     /** The body as a patch against the text it was made from (@onden/markdown
@@ -121,6 +121,7 @@ export async function updateNode(
     /** The save is housekeeping, not an edit: the note keeps its `updated_at`, so "recent" lists do not move. */
     keepUpdatedAt?: boolean;
     within?: NodeChangePlan["within"];
+    deriveInTransaction?: NodeChangePlan["deriveInTransaction"];
   },
 ): Promise<NodeSaveResult> {
   input = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
@@ -160,6 +161,7 @@ export async function updateNode(
       adoptAnchors,
       retireAnchors,
       within,
+      ...(deriveInTransaction !== undefined ? { deriveInTransaction } : {}),
     };
   });
 }
@@ -318,6 +320,8 @@ type NodeChangePlan = {
   /** The caller's own writes in this event's transaction, after the node's
    *  row and before its body's derived state. */
   within?: (ctx: { nodeId: string; eventId: string }) => Promise<void>;
+  /** See BodyChange.deriveInTransaction (services/bodySideEffects.ts). */
+  deriveInTransaction?: string;
 };
 
 /** The columns of a note's row that a save or an undo writes (the column
@@ -623,6 +627,7 @@ async function saveNodeChange(
             ...(writerSent !== undefined ? { intendedMarkdown: writerSent } : {}),
             renamed: updated.title !== oldRow.title || updated.slug !== oldRow.slug,
             cascadeLabel: record.cascadeLabel, backupPrefix: record.backupPrefix,
+            ...(record.deriveInTransaction !== undefined ? { deriveInTransaction: record.deriveInTransaction } : {}),
           });
         }
         for (const anchorId of retired) await retireAnchor(workspaceId, id, anchorId);

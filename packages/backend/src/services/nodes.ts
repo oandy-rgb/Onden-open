@@ -1,3 +1,4 @@
+import { shownTextOf } from "./shownBody.js";
 import { q, requireTransaction } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import { extractAttributes, extractFrontmatterAttributes } from "../utils.js";
@@ -17,16 +18,34 @@ export { relinkTarget, syncWikilinkEdges } from "./wikilinkEdges.js";
 
 /** Post-commit derivation is a new authorized write. Recheck after the queue
  * wait, then commit both attribute rails and their events together. The low-level
- * reconcilers below also serve create flows already inside their root mutation. */
+ * reconcilers below also serve create flows already inside their root mutation.
+ * `stillIn`: derive only the values `markdown` gives that this text gives too (syncQueuedNodeAttributes). */
 export function syncAuthorizedNodeAttributes(
   workspaceId: string, nodeId: string, markdown: string,
-  authenticated: ActorCtx, causeEventId?: string,
+  authenticated: ActorCtx, causeEventId?: string, stillIn?: string,
 ): Promise<void> {
   return withEventTransaction(workspaceId, async () => {
     const actor = await resolveCurrentActor(authenticated, workspaceId);
     await assertAuthority(actor, { kind: "node", nodeId, op: "write_node" });
-    await syncAttributesAndDispatch(workspaceId, nodeId, markdown, actor, causeEventId);
-    await syncFrontmatterAttributes(workspaceId, nodeId, markdown, actor, causeEventId);
+    await syncAttributesAndDispatch(workspaceId, nodeId, markdown, actor, causeEventId, stillIn);
+    await syncFrontmatterAttributes(workspaceId, nodeId, markdown, actor, causeEventId, stillIn);
+  });
+}
+
+/** The derivation a save queued to run after its commit, as the actor that saved. `saved` is the text that save stored. By the time the queue
+ * reaches it the note may have been written again, by someone else or by a session's reply, which derives inside its own save, ahead of the queue
+ * (services/bodySideEffects.ts BodyChange). Then this save's actor derives only the values its own text gave and the text the note shows NOW
+ * still gives: a value the newer text moved or dropped is not this save's to write any more (the older text would put the old value back over the
+ * newer one), and a value only the newer text has was never this actor's text, so it is never written under this actor's name. The newer text's
+ * own writer derives those (its queued task or its own transaction; a text that came by sync brings the attributes its writer's node derived).
+ * A value both texts give is written as this save's actor, re-checked as always; one already stored is no change and no event. With the note
+ * unchanged this is exactly syncAuthorizedNodeAttributes. */
+export function syncQueuedNodeAttributes(
+  workspaceId: string, nodeId: string, saved: string, authenticated: ActorCtx, triggerEventId: string,
+): Promise<void> {
+  return withEventTransaction(workspaceId, async () => {
+    const now = await shownTextOf(workspaceId, nodeId); // what the note shows now: the text a derivation reads
+    await syncAuthorizedNodeAttributes(workspaceId, nodeId, saved, authenticated, triggerEventId, now === null || now === saved ? undefined : now);
   });
 }
 
@@ -143,12 +162,14 @@ export async function syncAttributesAndDispatch(
   markdown: string,
   actor: ActorCtx,
   causeEventId?: string,
+  stillIn?: string,
 ): Promise<{ changed: Array<{ key: string; old: string | null; new: string }> }> {
   // Reserved `_` keys (`_published`, the task and import indices)
   // belong to their domains, never to text in a note: as with frontmatter
   // below and the attribute API, `_published:: true` in a body must not put a
   // note on the public site.
-  const next = Object.fromEntries(Object.entries(extractAttributes(markdown)).filter(([key]) => !isSystemAttr(key)));
+  const kept = stillIn === undefined ? null : extractAttributes(stillIn);
+  const next = Object.fromEntries(Object.entries(extractAttributes(markdown)).filter(([key, value]) => !isSystemAttr(key) && (kept === null || kept[key] === value)));
   if (Object.keys(next).length === 0) return { changed: [] };
 
   return recordDerivedAttributes(workspaceId, nodeId, next, "markdown", actor, causeEventId);
@@ -174,10 +195,12 @@ export async function syncFrontmatterAttributes(
   markdown: string,
   actor: ActorCtx,
   causeEventId?: string,
+  stillIn?: string,
 ): Promise<{ changed: Array<{ key: string; old: string | null; new: string }> }> {
   const parsed = extractFrontmatterAttributes(markdown);
+  const kept = stillIn === undefined ? null : extractFrontmatterAttributes(stillIn) ?? {};
   // Internal indices are owned by their domain, never by user-authored YAML.
-  const next = parsed && Object.fromEntries(Object.entries(parsed).filter(([key]) => !isSystemAttr(key)));
+  const next = parsed && Object.fromEntries(Object.entries(parsed).filter(([key, value]) => !isSystemAttr(key) && (kept === null || kept[key] === value)));
   if (next === null || Object.keys(next).length === 0) return { changed: [] };
 
   return recordDerivedAttributes(workspaceId, nodeId, next, "frontmatter", actor, causeEventId);

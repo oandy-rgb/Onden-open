@@ -121,6 +121,8 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   pdf_became_pages: "This note's PDF is now shown as its pages, so this older change can't be put back the way it was. To get an earlier drawing back, open the note's history and choose “Go back to this drawing” on it.",
   target_gone: "The note or tag this change belonged to no longer exists, so it can't be undone.",
   field_required: "A required field can't be removed while its tag is applied.",
+  current_snapshot: "This edition is live. Publish a new edition before deleting this one.",
+  snapshot_missing: "This edition is no longer available. Nothing was deleted.",
   site_search_building: "Site search is still being prepared. Try again in a minute.",
   static_site_unavailable: "The site files could not be prepared right now. Try again in a moment.",
   invalid_have: "This device could not say which drawings it already has. Try again.",

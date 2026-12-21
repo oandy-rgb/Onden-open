@@ -25,7 +25,7 @@ buffer-equal-constant-time 1.0.1、d3-array 2.12.1、d3-ease 3.0.1、d3-path 1.0
 
 ## BSD-2-Clause（14）
 
-@yarnpkg/lockfile 1.1.0、css-select 6.0.0、css-what 8.1.0、domelementtype 2.3.0、domhandler 5.0.3、domutils 3.2.2、entities 2.2.0、entities 4.5.0、entities 6.0.1、entities 7.0.1、http-cache-semantics 4.2.0、json-schema-typed 8.0.2、nth-check 2.1.1、webidl-conversions 3.0.1
+@yarnpkg/lockfile 1.1.0、css-select 6.0.0、css-what 8.1.0、domelementtype 2.3.0、domhandler 5.0.3、domutils 3.2.2、entities 2.2.0、entities 4.5.0、entities 6.0.1、entities 7.0.1、http-cache-semantics 4.3.0、json-schema-typed 8.0.2、nth-check 2.1.1、webidl-conversions 3.0.1
 
 ## MPL-2.0（13）
 

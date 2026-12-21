@@ -668,6 +668,13 @@ describe("save path under random timing", () => {
     C.longTitle(), C.type({ kind: "append", k: 0 }), C.background(), C.rename(), C.reload(), C.rename(),
   ], /#S3/, true);
 
+  // Nightly 2026-12-20, PROPS_SEED=808500678 PROPS_RUNS=2000 (found at run 1303). Invariant S3: a save request never carries a base this device already
+  // replaced by an acknowledged save. No reload, no rename: typing, an autosave, a NUL typed (refused by the app itself), the keepalive flush, typing again.
+  // Likely cause: the keepalive flush built on the autosave still in flight (or on the refused NUL text) as its base, like the 2026-11-22 case above.
+  regression("nightly 2026-12-20 (seed 808500678): a keepalive flush after an autosave and a NUL typed carries a base already replaced (S3)", [
+    C.type({ kind: "append", k: 0 }), C.tick(), C.typeRefused({ kind: "prepend", k: 0 }, "\u0000"), C.background(), C.type({ kind: "delete", k: 0 }),
+  ], /#S3/, true);
+
   // Review #1: save in flight, type more, switch away and back — the draft is
   // rebuilt from the first save's text and the next save deletes the second.
   regression("review #1: switching away and back during a save, then typing", [

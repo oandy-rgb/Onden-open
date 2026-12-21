@@ -1,6 +1,6 @@
 # 邊界決定：介面（側欄與頂欄、指令面板、匯出、選位置、視角分頁、設定、編輯器）
 
-> 狀態：現行（最後確認 2026-12-20）
+> 狀態：現行（最後確認 2026-12-21）
 > 涵蓋：packages/frontend/src/components/AppTopbar.tsx, packages/frontend/src/components/NoteLocations.tsx, packages/frontend/src/components/SidebarDropChoice.tsx, packages/frontend/src/lib/notePlaces.ts, packages/frontend/src/hooks/useWorkspacePanes.ts, packages/frontend/src/hooks/useUrlLocation.ts, packages/frontend/src/lib/pageScrollRestore.ts, packages/frontend/src/hooks/usePageScrollRestore.ts, packages/frontend/src/hooks/useCommandPalette.ts, packages/frontend/src/hooks/useNoteExport.ts, packages/frontend/src/components/SidebarTagTree.tsx, packages/frontend/src/components/CreateSheet.tsx, packages/frontend/src/components/PlacePicker.tsx, packages/frontend/src/components/viewTabs/**, packages/frontend/src/components/ui/Sheet.tsx, packages/frontend/src/lib/splitViewStore.ts, packages/frontend/src/hooks/useEscapeKey.ts, packages/frontend/src/lib/editorKeyboard.ts, packages/frontend/src/lib/cardDisplay.ts, packages/frontend/src/settings/registry.tsx, packages/frontend/src/modules/review/reviewPlace.ts, packages/frontend/src/components/ui/initialFocus.ts, packages/frontend/src/components/tagPage/FieldPopover.tsx
 
 何時讀：改側欄與頂欄、寫作模式、指令面板、筆記匯出與剪貼簿、移動到…／選位置、筆記與標籤頁的視角分頁、並排、設定頁、編輯器的輸入與鍵盤行為之前。
@@ -206,6 +206,29 @@
 - **短高度打字版面（2026-11-20）**：寫字、鍵盤開著、可見高度低於 520 px（`SHORT_VISIBLE_PX`；平板橫向鍵盤開著約 364）時，頂欄與筆記的分頁列讓路（`html[data-typing-short]`，`global.css`），
   文字多拿到它們的高度；狀態來自同一個鍵盤擁有者（`useEditorKeyboard`），殼只讀這個屬性，沒有第二個偵測器；游標那行在筆記往下捲過時不動（`keepCaretLineStill`），
   在筆記最上面時文字跟著欄位上移那兩列的高度（頂端之上無處可捲）。返回鍵、編輯器自己的工具列不變。檢查 `e2e/browser-app/shortTypingLayout.mjs`。
+- **編輯功能列何時出現（2026-12-21，#3051）**：寫字中且（手機版面 ≤ 900 px，或主要指標是手指 `(pointer: coarse)`，或**螢幕有觸控但主要指標不是手指、而且螢幕鍵盤真的升起了**）。
+  第三條給寬的平板：接了滑鼠、觸控板、觸控筆或系統這樣回報時，`(pointer: coarse)` 是 false，只靠它功能列與短高度版面（同一個 `barUp`）都不出現。
+  「螢幕鍵盤升起」只能從可見高度變小推，而變小也可能是拉矮視窗、下方停駐開發者工具、分割螢幕、捏合放大，所以規則寫在**一個純函式**（`lib/screenKeyboard.ts` 的 `stepScreenKeyboard`，轉移表在檔案開頭，`hooks/useEditorKeyboard` 只餵事件、讀結果）：
+  升起是相對**手指或筆按進編輯器那一刻**的可見高度（不是「曾看過的最高」），在按下（或之後取得焦點，取較晚者）之後的時間窗內少了超過 150 px、寬度沒變、沒有被捏合放大，才算鍵盤；
+  時間窗 `RISE_WINDOW_MS` 3 秒、第一段太小（≤ 150 px）但已經開始降時**每次按下最多延長一次** `FALLING_EXTEND_MS` 1 秒（所以最長約 4 秒；一個每 0.9 秒矮 10 px 的視圖延不下去），**兩個數字都是暫定值，沒有實機量測**（repo 只記錄 Tab S9 的三星鍵盤分段、升得慢，測試用 300 ms 一段、約 0.7 秒到位）。
+  窗內再按一次（手指或筆）時，比較的基準取「舊基準」與「這時的可見高度」中較高的那個：晚升起的鍵盤收起、不到 3 秒又點一下，不會拿比現在矮的舊高度當基準，功能列才回得來。
+  認定之後就不再被滑鼠按下清掉（接滑鼠的平板在編輯器裡點一下移游標，功能列與焦點都不變）；只在可見高度回到按下前的水準（150 px 內）或離開編輯器時結束，收起照舊 350 ms 後離開編輯器，閃一下（切輸入法面板）不會讓功能列與短版面來回。
+  沒被認定為鍵盤的高度變化，永遠不出功能列、不進短版面、不會讓編輯器被 blur。
+  取捨（照實）：(1) 按下之後時間窗內的縮窗或分割畫面分不出來，仍會被當成鍵盤，還原時編輯器會被 blur；(2) 比時間窗晚升起的鍵盤、輸入法自己的按鈕叫出的鍵盤抓不到，**再點一下編輯器也不會出現**（升起是相對按下那一刻的高度，這時已經矮了）；要有功能列，得先把鍵盤收起、隔 3 秒以上再點（main 在這類裝置上任何時候都沒有功能列，這不是更差）；
+  (3) 從別的輸入框（標題）帶著鍵盤點進編輯器：別的輸入框有焦點時，比較的基準改成最高的那個，所以按下當下就認定、功能列立刻出現、頂端列收起，文字會上移一次，那一下可能點歪；
+  (4) 已認定鍵盤後寬度變了（旋轉、分割畫面）會回到 idle，功能列和短版面一起收掉，編輯器照舊 350 ms 後被 blur（在 main 上同一步驟，主要指標是手指的平板也一樣 blur：功能列 false、焦點 false；主要指標不是手指的平板 main 根本沒有功能列，沒有可比的）；(5) 編輯器掛上時鍵盤已在、又沒有輸入框有焦點，分不出是鍵盤還是小視窗；(6) 鍵盤只蓋在頁面上、兩個高度都不變時沒有訊號。檢查 `e2e/browser-app/keyboardBarTabletLandscape.mjs`、`lib/screenKeyboard.test.ts`、`lib/editorKeyboard.test.ts`。
+  **讓開與回來有短動畫（2026-12-21，擁有者：「我的感覺是上面那塊突然消失」）**：版面仍在屬性一設上就切換（頂端列本來就是 `fixed`；分頁列改成不佔位的絕對定位、貼著欄的頂端），
+  正文在第一格就拿到最終高度，所以游標那行的補償只做一次、不隨動畫逐格重排；兩條列只做 200 ms（`--ac-duration-panel`）的 `transform`＋`opacity` 滑出淡出與滑入淡入，
+  之後 `visibility: hidden`（看不見的列不能被聚焦或讀出），動畫中 `pointer-events: none`。套用既有的動態系統（§4.16）：時間 `--ac-duration-panel`、回來 `--onden-motion-ease`，寫法同 `.ui-sheet-dock`；離開用 `--onden-ease-leave` 是實作者的選擇，擁有者還沒決定；另兩個選項是離開也用 `--onden-motion-ease`，或另加一個跟著鍵盤的時間 token；「減少動態」不另寫規則，沿用 `theme-tokens.css` 那條統一的 0.01 ms（OS 與 `html[data-reduce-motion]` 都適用）。
+  檢查 `e2e/browser-app/typingShortMotion.mjs`（每一格量游標那行、筆記欄高度與兩條列的 opacity）。
+  **和鍵盤一起起跑（2026-12-21，擁有者問：「能不能改成跟著鍵盤同步往上」；以下是實作者的作法，擁有者沒有決定這個作法或數值）**：
+  能不能逐格同步，目前無法下定論：網頁的標準介面（`visualViewport` 的 `resize`、`navigator.virtualKeyboard` 的 `geometrychange`、`env(keyboard-inset-*)`）都沒有提供逐格進度，但 Chromium 內的兩處說法不一致
+  （Android Chrome 的 `CompositorViewHolder` 說鍵盤動畫開始前就以最終 inset 排版、`onProgress` 是空的，也只在 `overlays-content` 才把鍵盤位置傳給網頁；`VirtualKeyboardState` 卻提到 `resizes-content` 會容納動畫中間格）；另有一則 WebKit 的單一回報（2023 年，iOS Safari 在瀏覽器介面展開時到動畫結束才改 visual viewport），那是另一個平台的資料，不是和 Chromium 矛盾，
+  要用實機量測才知道（探針頁沒有放進 repo）。在量到之前只做「同時起跑」：`useVirtualKeyboard` 記住這個寬度下鍵盤升起後的可見高度（`rememberedOpenHeight`，唯一的記錄，沒有第二個偵測器），`useEditorKeyboard` 在取得焦點、鍵盤還沒量到時，
+  若記錄低於 `SHORT_VISIBLE_PX` 就先設 `data-typing-short`；`GUESS_MS` 內鍵盤沒來就撤回，等待期間可見高度完全沒變小才忘掉記錄（實體鍵盤不會每次點都閃一次），來了就交給量到的值。
+  `GUESS_MS = 700` 與總長上限 `GUESS_MAX_MS = 2500` 都是暫定值，沒有任何實機量測的依據。鍵盤大小每變一次，等待就重新計時，第一段還沒過 150 px（還不算「開著」）也算（分段升起、段間有停頓時不會中途把兩條列放回來又收走）；限制：兩段之間停頓超過 `GUESS_MS`，兩條列還是會回來一次，但已經升起一段就不會忘掉記錄，下次點進文字照樣先收；等待期間鍵盤收起也會重新計時，兩條列最多多藏 `GUESS_MS` 才回來。重新計時有總長上限：從預判開始起算最多 `GUESS_MAX_MS`，大小一直變動（間隔都小於 `GUESS_MS`）也不會讓兩條列一直藏著（沒有上限時審查量到 8 秒），到了上限就交給量到的值（鍵盤真的把可見高度壓到 520 px 以下就仍是短版面）。
+  不預判的情形：「減少動態」開著（OS 或設定，`reducedMotion()`）時完全不預判，因為沒有動畫可以重疊，預判錯（實體鍵盤）在減少動態下還會觸發 #3059 的游標行跳動；縮放（`visualViewport.scale` 不是 1）時的高度不當成鍵盤高度記錄（否則放大後的下一次點進文字會白白出入一次）。
+  收起時本來就是失焦或量到高度變大就回來。時間與緩動不變（`--ac-duration-panel`），沒有新的數值。檢查 `e2e/browser-app/typingShortAnticipate.mjs`（含「慢速分段升起」情境）與 `lib/editorKeyboard.test.ts`。
 - **紙在兩種主題都是白的（2026-11-20，擁有者：「紙應該要白色的吧」）**：手寫頁、PDF 頁、嵌在筆記裡的手繪圖（`styles/embeds.css` 的 `.md-drawing-picture`）、引用的手寫區域，底色是 `--ac-pure-white`（`#fff`，兩種主題相同），
   筆跡用存下來的（淺色主題）顏色畫，**不**反轉；周圍的介面仍跟主題。`lib/ink/color.ts` 的明度反轉只給吃主題的面（白板畫布）。筆預設近黑。守門 `inkPaper.guard.test.ts`；`handwritingTab.mjs` 在深色主題量畫布像素。
 - **手寫／PDF 頁與筆工具列在筆記欄置中**：`.view-pane-fill` 左右都是頁面留白（`--ac-page-gutter`）；原本跟表格一樣從 `--view-start` 起算，1204 寬時左邊離螢幕邊 134 px、右邊 24 px。檢查 `handwritingFillsHeight.mjs` 的置中斷言（含 1204×714 側欄開／關）。

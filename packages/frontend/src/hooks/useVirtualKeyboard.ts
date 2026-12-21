@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { KEYBOARD_PX as OPEN_THRESHOLD_PX } from "../lib/screenKeyboard";
 
-/** A keyboard covers far more than browser chrome or a zoom wobble does. */
-const OPEN_THRESHOLD_PX = 150;
+/** The view as it was at the last resize, active hook or not: what a press into the editor measures its keyboard against
+ *  (lib/screenKeyboard). `visible` is the visible height, `tallest` the tallest one seen at this width. */
+let lastView = { width: 0, visible: 0, tallest: 0 };
+export const viewAtPress = () => lastView;
 
 /** Bottom edge, in layout px, of what the person can see: the window's bottom
  *  minus the on-screen keyboard. With visibleViewportTop, the one reader of
@@ -31,6 +34,32 @@ export function visibleViewportTop(): number {
   return window.visualViewport?.offsetTop ?? 0;
 }
 
+/** What the visible height was the last time the keyboard was up at this width (the last step, for a keyboard that rises in steps).
+ *  The only memory of "how tall the keyboard is": it lets a surface that steps aside for a short screen start as the keyboard
+ *  starts to rise, before any resize is measured. Null: not seen at this width, or the last guess from it did not come true. */
+let openVisible: { width: number; height: number } | null = null;
+/** The width `learn` last saw (the key of openVisible). */
+let learnedWidth = 0;
+/** The size (see VirtualKeyboard) `learn` last measured, active hook or not. */
+let learnedSize = 0;
+
+/** The visible height (layout px) with the keyboard up, as last seen at the current width; null if there is no record. */
+export function rememberedOpenHeight(): number | null {
+  return openVisible && openVisible.width === learnedWidth ? openVisible.height : null;
+}
+
+/** The hook's `size` as it is right now, also while no hook is active (an inactive hook reports 0 but keeps learning): what a
+ *  surface that starts to wait for the keyboard compares later sizes with, so a screen already short without any keyboard
+ *  (the browser's own bars back) does not count as a keyboard that rose. */
+export function keyboardSizeNow(): number {
+  return learnedSize;
+}
+
+/** A guess made from rememberedOpenHeight did not come true (no keyboard: a hardware one is attached): stop guessing until it is seen up again. */
+export function forgetOpenKeyboard(): void {
+  openVisible = null;
+}
+
 export type VirtualKeyboard = {
   /** The on-screen keyboard is up. Always false without visualViewport or
    *  with a hardware keyboard, so never require it to show something. */
@@ -49,6 +78,9 @@ export type VirtualKeyboard = {
   size: number;
 };
 
+/** What the view is now, once per resize or pan: `visible` height, the `width` it is measured at, the pinch-zoom `scale`. */
+type ViewReading = { visible: number; width: number; scale: number };
+
 /** Sheets wait for the viewport resize and pan to settle together. */
 export const SHEET_KEYBOARD_SETTLE_MS = 120;
 
@@ -58,14 +90,18 @@ export const SHEET_KEYBOARD_SETTLE_MS = 120;
  * this width (since the hook mounted, active or not), so it works whether the browser shrinks only the visual
  * viewport (Chrome, Safari) or the whole layout (resizes-content).
  *
+ * `onView` hears every reading of the view (a callback, not state: the caller decides what a reading means).
+ *
  * `settleMs`: report only once the viewport has been still that long. While
  * the keyboard rises Chrome also pans the page to bring the focused field into
  * view; a bottom sheet that follows every event moves against the pan and
  * bounces (measured on the owner's phone, 2026-10-30). Settled, it moves once.
  */
-export function useVirtualKeyboard(active: boolean, settleMs = 0): VirtualKeyboard {
+export function useVirtualKeyboard(active: boolean, settleMs = 0, onView?: (view: ViewReading) => void): VirtualKeyboard {
   const [state, setState] = useState<VirtualKeyboard>({ open: false, inset: 0, height: 0, size: 0 });
   const baseline = useRef({ width: 0, height: 0 });
+  const heard = useRef(onView);
+  heard.current = onView;
   useEffect(() => {
     const vv = typeof window !== "undefined" ? window.visualViewport : null;
     if (!vv) { setState({ open: false, inset: 0, height: 0, size: 0 }); return; }
@@ -77,6 +113,9 @@ export function useVirtualKeyboard(active: boolean, settleMs = 0): VirtualKeyboa
       // Rotation or a split screen changes the width: start over.
       if (b.width !== window.innerWidth) { b.width = window.innerWidth; b.height = 0; }
       b.height = Math.max(b.height, window.innerHeight, vv.height);
+      learnedWidth = b.width;
+      learnedSize = Math.max(0, Math.round(b.height - vv.height));
+      lastView = { width: b.width, visible: Math.round(vv.height), tallest: Math.round(b.height) };
     };
     if (!active) {
       learn();
@@ -90,7 +129,11 @@ export function useVirtualKeyboard(active: boolean, settleMs = 0): VirtualKeyboa
       const height = Math.max(0, window.innerHeight - vv.height);
       const size = Math.max(0, Math.round(baseline.current.height - vv.height));
       const open = size > OPEN_THRESHOLD_PX;
+      // A pinch-zoomed view is smaller too, with no keyboard at all: that height is not "the keyboard's" (what a guess is made from).
+      const zoomed = (vv.scale ?? 1) > 1.01;
+      if (open && !zoomed) openVisible = { width: baseline.current.width, height: Math.round(vv.height) };
       setState((prev) => (prev.open === open && prev.inset === inset && prev.height === height && prev.size === size ? prev : { open, inset, height, size }));
+      heard.current?.({ visible: lastView.visible, width: baseline.current.width, scale: vv.scale ?? 1 });
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = settleMs > 0 ? () => { clearTimeout(timer); timer = setTimeout(update, settleMs); } : update;

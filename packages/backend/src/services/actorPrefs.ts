@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { INK_PRESET_NAME_MAX, UUID_SOURCE, isHexColor } from "@onden/markdown";
+import { INK_PRESET_NAME_MAX, UUID_SOURCE, isHexColor, isUuid } from "@onden/markdown";
 import { INK_PRESET_SIZE_IDS } from "@onden/markdown/contract";
 import { INK_SHAPE_KINDS } from "@onden/markdown/ink";
 import { q, getWorkspaceId } from "../db.js";
@@ -170,6 +170,19 @@ const PREF_SCHEMAS = {
    *  (reviewPlace) of all cards, a note's subtree, a tag, or the cards under no tag. Cleared reads as all cards. Holds ids, so a
    *  temporary session does not read it. Changes no note and no schedule. */
   reviewScope: z.string().regex(new RegExp(`^(all|untagged|(root|tag)\\.${UUID_SOURCE})$`, "i")),
+  /** Who the AI panel's 「誰來回答」 picker was last set to, per space (frontend components/infoAi/answererPref):
+   *  space id (a uuid, or "-" for a note outside any space) → the AI's actor id (a uuid; null: the choice was forgotten,
+   *  kept as a dated mark so two devices merge entry by entry) and, when the person chose one, the way it runs, with the
+   *  time it was set (ms). At most 200 entries. A remembered AI is only a wish: the note's own list of usable AIs decides
+   *  who can answer. Holds ids, so a temporary session does not read it. Changes no note and grants the AI nothing. */
+  aiAnswerer: z.record(
+    z.string().refine((key) => key === "-" || isUuid(key), "must be a space id"),
+    z.object({
+      roleId: z.string().refine(isUuid, "must be an AI's id").nullable(),
+      runtime: z.enum(["api", "mcp"]).optional(),
+      at: z.number().int().positive(),
+    }).strict().refine((entry) => entry.at <= Date.now() + 24 * 3600_000, "a time more than a day ahead"),
+  ).refine((map) => Object.keys(map).length <= 200),
   /** The built-in skills (their ids, not the person's own skill notes: those
    *  keep the switch in their note) the person turned off for the AI's own
    *  picking (frontend modules/skills): off means the AI uses it only when

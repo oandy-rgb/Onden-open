@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../lib/api", async (original) => ({ ...await original<typeof import("../../lib/api")>(), api: vi.fn() }));
 vi.mock("../../lib/localDb", () => ({
   storeRejectedWrite: async (request: import("../../lib/localDb").RejectedRequest, rejection: string) => ({ ...request, id: 901, attempts: 0, rejection }), upsertWorkspace: vi.fn(), upsertNode: vi.fn(), removeNode: vi.fn(), getPendingWrites: vi.fn(), addPendingWrite: vi.fn() }));
-import { api, ApiError, noWorkspaceData, type Bootstrap, type ContentNode } from "../../lib/api";
+import { api, ApiError, readErrorBody, noWorkspaceData, type Bootstrap, type ContentNode } from "../../lib/api";
 import * as db from "../../lib/localDb";
 import { makeWorkspaceWriter } from "../../lib/data/workspaceWriter";
 import { isDesignStale, makeWebsiteWriter } from "./websiteWriter";
@@ -99,6 +99,25 @@ describe("website and workspace domain contract", () => {
     await expect(makeWorkspaceWriter(h.ctx).saveDesign({ config: { brand: "Keep draft" } })).rejects.toBeInstanceOf(WriteStorageError);
     expect(h.get().site_config?.brand).toBe("Keep draft");
     expect(h.ctx.addToast).toHaveBeenCalledWith(expect.stringContaining("recovery panel"), "error");
+  });
+
+  it.each([
+    [409, "current_snapshot", "This edition is live. Publish a new edition before deleting this one.", "這一版正在公開，請先發布新版再刪除這一版。"],
+    [404, "snapshot_missing", "This edition is no longer available. Nothing was deleted.", "找不到這一版。這次沒有刪除任何版本。"],
+  ] as const)("reports %s edition removal once in the owner’s language (D115)", async (status, error, detail, zh) => {
+    for (const locale of ["en", "zh-TW"] as const) {
+      setLocalePref(locale);
+      const h = harness();
+      const writer = makeWebsiteWriter(storeOptions(h));
+      const body = await readErrorBody(Response.json({ error, detail }, { status }));
+      const refusal = new ApiError(status, body);
+      expect(new ApiError(status, JSON.stringify({ error })).message).toBe(refusal.message);
+      vi.mocked(api).mockRejectedValueOnce(refusal);
+      await expect(writer.removeEdition("old")).rejects.toBe(refusal);
+      expect(api).toHaveBeenLastCalledWith("/api/snapshots/old/remove", expect.objectContaining({ method: "POST" }));
+      expect(h.ctx.addToast).toHaveBeenCalledExactlyOnceWith(locale === "en" ? detail : zh, "error");
+      expect(db.addPendingWrite).not.toHaveBeenCalled();
+    }
   });
 
   it("publishing refuses queued changes and reuses the key after a lost response", async () => {

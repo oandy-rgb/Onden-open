@@ -13,11 +13,21 @@
 }
 .tl-publish-header .timeline-snapshot-btn:hover:not(:disabled) { filter: brightness(1.08); }
 .tl-publish-header .timeline-snapshot-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
-.tl-publish-list { display: flex; flex-direction: column; }
+.tl-publish-list { display: flex; flex-direction: column; container-type: inline-size; }
 .tl-publish-row {
-  display: grid; grid-template-columns: 3.5ch minmax(0, 1fr) auto; column-gap: var(--ac-space-6); align-items: baseline;
+  display: grid; grid-template-columns: 3.5ch minmax(0, 1fr) auto 8rem; column-gap: var(--ac-space-6); align-items: baseline;
   padding: var(--ac-space-4) 0; border-top: var(--ac-border-thin) solid var(--ac-line);
 }
+.tl-publish-row .timeline-snapshot-btn {
+  min-block-size: var(--ac-tap); padding-inline: var(--ac-space-5); box-sizing: border-box; align-self: center; justify-self: end;
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: transparent; color: var(--ac-danger); font: inherit; cursor: pointer;
+}
+.tl-publish-row .timeline-snapshot-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .tl-publish-index, .tl-publish-nodes { color: var(--ac-muted); font-variant-numeric: tabular-nums; }
 .tl-publish-date { font-variant-numeric: tabular-nums; }
 .tl-publish-nodes { text-align: end; }
+/* A narrow list puts the delete button on its own line under the date: the date keeps its width, the button stays 44px high. */
+@container (max-width: 600px) {
+  .tl-publish-row { grid-template-columns: 3.5ch minmax(0, 1fr) auto; }
+  .tl-publish-row .timeline-snapshot-btn { grid-column: 2 / -1; justify-self: start; margin-block-start: var(--ac-space-3); }
+}

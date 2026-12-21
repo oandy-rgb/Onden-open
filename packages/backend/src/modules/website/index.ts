@@ -21,7 +21,7 @@ async function touchesSite(workspaceId: string, nodeIds: string[]): Promise<bool
     `WITH lending AS MATERIALIZED (
        SELECT coalesce(p.payload->'picture_sources', '[]'::jsonb) AS sources FROM publish_snapshots p
         WHERE p.workspace_id = $3
-        ORDER BY p.created_at DESC LIMIT 1)
+        ORDER BY p.created_at DESC, p.id DESC LIMIT 1)
      SELECT 1 FROM content_nodes n LEFT JOIN spaces s ON s.id = n.space_id
        LEFT JOIN node_attributes flag ON flag.node_id = n.id AND flag.key = $2
       WHERE n.id = ANY($1::uuid[])

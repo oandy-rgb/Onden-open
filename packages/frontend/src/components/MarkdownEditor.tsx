@@ -35,7 +35,7 @@ import { useT } from "../lib/i18n";
 import { NO_WORDS } from "../lib/lineWords";
 import { isImeComposing, isEscapeKey } from "../lib/keys";
 import { selectionBubblePosition } from "../lib/selectionBubble";
-import { COARSE_POINTER_QUERY, useIsMobile, useMediaQuery } from "../hooks/useIsMobile";
+import { COARSE_POINTER_QUERY, useHasTouchScreen, useIsMobile, useMediaQuery } from "../hooks/useIsMobile";
 import { isAppliedByAppTag, isTagShown, tagKind } from "../lib/nodeTags";
 import { applyCompletion, getCompletions, popupBlockedAt, writeBlockTagName, type CompletionItem, type CompletionType, type InsertPageKind, type SlashItem, type TagItem, type TaskLinkItem } from "../lib/editorCompletion";
 export type { InsertPageKind } from "../lib/editorCompletion";
@@ -1338,7 +1338,9 @@ function MarkdownEditor({
   // layout or any touch screen. Nothing shows while the editor is blurred or
   // read-only, even with text selected: formatting needs the editor, and the
   // OS menu covers copying; a bar there would only cover the note.
-  const barUp = (isMobile || touch) && (editorFocused || paragraphOpen) && !readOnly;
+  const touchScreen = useHasTouchScreen();
+  const writingFocus = (editorFocused || paragraphOpen) && !readOnly;
+  const barWanted = (isMobile || touch) && writingFocus;
   /** Leave the editor: blur it, or the bar's form holding focus. */
   const leaveEditor = useCallback(() => {
     const active = activeElement();
@@ -1347,7 +1349,8 @@ function MarkdownEditor({
     setEditorFocused(false);
   }, []);
   // lib/editorKeyboard owns the bar's place on the keyboard, the caret's clearance and the room under the last line.
-  const keyboard = useEditorKeyboard({ viewRef, barRef, barUp, writing: editorFocused && !readOnly, onKeyboardClosed: leaveEditor });
+  const keyboard = useEditorKeyboard({ viewRef, barRef, barUp: barWanted, watchScreenKeyboard: touchScreen && !touch && writingFocus, writing: editorFocused && !readOnly, onKeyboardClosed: leaveEditor });
+  const barUp = keyboard.barUp;
   // Run a formatting action against the live view, keeping focus (so the keyboard
   // — and this bar — stay up). The button's pointerdown already preventDefaulted
   // the focus steal; we re-focus defensively.

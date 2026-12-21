@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { MOBILE_QUERY, matchesMedia, mediaQueryList } from "../lib/mediaQuery";
+import { ANY_COARSE_POINTER_QUERY, MOBILE_QUERY, matchesMedia, mediaQueryList } from "../lib/mediaQuery";
 
 // The widths, queries and one-off checks live in lib/mediaQuery (lib/ may not import hooks/); re-exported so
 // components keep asking here.
@@ -21,3 +21,6 @@ export function useMediaQuery(query: string): boolean {
 
 /** True while the app is in its phone layout (≤900px wide). */
 export function useIsMobile(): boolean { return useMediaQuery(MOBILE_QUERY); }
+
+/** The device has a touch screen, whatever its primary pointer is (a mouse, trackpad or pen attached makes that `fine`). */
+export function useHasTouchScreen(): boolean { return useMediaQuery(ANY_COARSE_POINTER_QUERY); }

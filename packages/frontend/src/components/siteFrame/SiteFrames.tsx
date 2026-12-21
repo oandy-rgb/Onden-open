@@ -10,6 +10,8 @@ import { bodyAfterTitle, fencedLines, noteSummary } from "@onden/markdown";
 import { createPuckConfig, type SiteNote, type SiteRenderMeta } from "@onden/site/react";
 import { picksOf, usesLegacyHome, withImplicitStacks, type SiteTagPage } from "@onden/site";
 import { formatSiteDay, makeT, resolveMediaSrc, resolveNavItem, type PublishedNode } from "../templates";
+import { dateTimeId } from "../../lib/localDate";
+import { editionPath } from "../../lib/siteStatic";
 import { sitePathFor } from "@onden/markdown";
 import { makeSiteMarkdown } from "./siteMarkdown";
 import { Img, Link, Pressable, TextField } from "../ui";
@@ -194,9 +196,10 @@ export function ArticleFrame({ data, node, editing }: { data: SiteData; node: Pu
         {node.releases?.length ? (
           <details className="s-releases" data-pagefind-ignore="">
             <summary>{t("releases")}</summary>
-            <ol>{node.releases.map((at, index) => (
-              <li key={index}><time dateTime={at}>{formatSiteDay(isoDay(at, data.timeZone, data.dayStartHour), localeOf(data))}</time></li>
-            ))}</ol>
+            <ol>{node.releases.map(({ at, id }) => {
+              const date = <time dateTime={at}>{formatSiteDay(isoDay(at, data.timeZone, 0), localeOf(data))} {dateTimeId(new Date(at), data.timeZone).slice(11)}</time>;
+              return <li key={id ?? "current"}>{id ? <Link href={editionPath(id, node.slug)}>{date}</Link> : date}</li>;
+            })}</ol>
           </details>
         ) : null}
       </article>

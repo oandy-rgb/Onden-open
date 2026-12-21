@@ -35,7 +35,7 @@ const indentOf = (line: string) => line.replace(/^[ \t]*/, (lead) => " ".repeat(
 
 /** An answer longer than this is drawn as written: the tidying is checked by reading the answer twice more, and that reading
  *  is not linear in the text. */
-const ANSWER_TIDY_MAX_CHARS = 12_000;
+export const ANSWER_TIDY_MAX_CHARS = 12_000;
 
 // A link put after the answer is still a link when the text before it ends all its `$$` blocks.
 const MARK = "ONDEN-AFTER-THE-ANSWER";
@@ -58,8 +58,8 @@ const endsItsBlocks = (text: string) => drawnWikilinks(`${text}\n\n[[${MARK}]]`)
  *  Running it again on its own result changes nothing, in the cases tested (aiAnswerMath.test.ts, the property test). */
 export function aiAnswerMath(markdown: string, shortcut = true): string {
   if (!markdown.includes("$$") || markdown.length > ANSWER_TIDY_MAX_CHARS) return markdown;
-  const tidied = tidyLines(markdown, shortcut);
-  if (tidied === markdown) return markdown;
+  const tidied = tidyAnswerFences(markdown, true, shortcut);
+  if (tidied === null || tidied === markdown) return markdown;
   return endsItsBlocks(markdown) && !endsItsBlocks(tidied) ? markdown : tidied;
 }
 
@@ -67,7 +67,10 @@ export function aiAnswerMath(markdown: string, shortcut = true): string {
  *  `marks` quote marks and are indented `need` columns. */
 type Block = { run: number; prefix: string; marks: number; need: number; rawAt: number; outAt: number; extra: number };
 
-function tidyLines(markdown: string, shortcut: boolean): string {
+/** The `$$` fences of `markdown` moved onto lines of their own (see `aiAnswerMath`). A block that is never closed ends at its
+ *  next blank line when `endUnclosed`, and stays as written when it is still being written; without `endUnclosed` there is
+ *  no good way to tidy it, and the answer is given up (null). */
+export function tidyAnswerFences(markdown: string, endUnclosed: boolean, shortcut = true): string | null {
   const eol = markdown.includes("\r\n") ? "\r\n" : "\n";
   // The end of the last line is no line of its own: an empty last element is not a blank line (the answer may go on from there).
   const endsWithEol = /\n$/.test(markdown);
@@ -89,7 +92,7 @@ function tidyLines(markdown: string, shortcut: boolean): string {
    *  after it, and the lines after that are read again; with none (it is still being written) it stays as written.
    *  Blank lines at the very end of the answer are not that line: they are the line end of the last line received (or an indent, a `>`
    *  of the next), and closing the block there would draw a formula that has only its first line, in red. The line to go on from. */
-  const endUnclosed = (block: Block, at: number): number => {
+  const endBlock = (block: Block, at: number): number => {
     if (at === lines.length) never.at = { run: block.run, marks: block.marks, need: block.need, from: block.rawAt + 1 };
     let blank = block.outAt + 1;
     while (blank < out.length && !ONLY_MARKS.test(out[blank]!)) blank++;
@@ -105,7 +108,8 @@ function tidyLines(markdown: string, shortcut: boolean): string {
 
   for (let at = 0; at <= lines.length; at++) {
     if (open !== null && (at === lines.length || !contained(lines[at]!, open))) {
-      at = endUnclosed(open, at) - 1;
+      if (!endUnclosed) return null;
+      at = endBlock(open, at) - 1;
       open = null;
       continue;
     }
@@ -150,7 +154,8 @@ function tidyLines(markdown: string, shortcut: boolean): string {
       let blank = at + 1;
       while (blank < lines.length - 1 && !ONLY_MARKS.test(lines[blank]!)) blank++;
       out.push(...lines.slice(at + 1, blank + 1));
-      at = endUnclosed(open, lines.length) - 1;
+      if (!endUnclosed) return null;
+      at = endBlock(open, lines.length) - 1;
       open = null;
     }
   }

@@ -15,7 +15,7 @@
 // spaces, tags, attributes), edges, tasks, tag catalog, workspace row and the
 // permission flags the bootstrap carries come out the same as the current
 // decoder's. Differences that are real are listed in KNOWN_DIFFERENCES with the
-// field and the suggested fix, and run as `it.fails`.
+// field and the suggested fix, and run as `itFailsBecause`.
 //
 // NOT covered, so nobody reads this as more than it is: the local DB worker
 // (localDb applySync resolves a delta into the "applied" form before
@@ -70,7 +70,7 @@ async function releaseDecoders(): Promise<Decoders[]> {
 
 /**
  * Real differences found: `<short commit> <check>` → what differs and the fix.
- * Each runs as `it.fails`; delete the entry when the difference is gone.
+ * Each runs as `itFailsBecause`; delete the entry when the difference is gone.
  */
 const KNOWN_DIFFERENCES: Record<string, string> = {};
 

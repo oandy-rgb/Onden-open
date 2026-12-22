@@ -22,7 +22,7 @@ import { createGeminiAdapter } from "./gemini.mjs";
  *   onOutput?: (chunk: string) => void,
  * }} AnswerInput
  * @typedef {{
- *   id: string, label: string,
+ *   id: string, label: string, provider?: string,
  *   detect(): Promise<DetectResult>,
  *   run(input: AnswerInput): Promise<RunResult>,
  *   dispose?: () => Promise<void> | void,

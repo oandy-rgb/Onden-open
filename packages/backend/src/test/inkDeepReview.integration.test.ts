@@ -1,6 +1,6 @@
 // 深入審查 2026-11-11（手寫）：docs/archive/deep-review-ink-2026-11-11.md。
 // 手寫 × 垃圾桶／複製／匯出：一則筆記的四個手寫屬性（ink_data、board_ink、page_text、page_images）
-// 是不是跟著筆記走。`it.fails` 釘住已重現的缺口：名稱寫應有的行為，修好後拿掉 `.fails`。
+// 是不是跟著筆記走。`itFailsBecause` 釘住已重現的缺口：名稱寫應有的行為，修好後它會變紅，改回 `it`。
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";

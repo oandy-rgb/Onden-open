@@ -7,6 +7,7 @@
 // Replay: FUZZ_SEED=<seed> npm run test:fuzz.
 
 import { describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { decodeBootstrapWire } from "../lib/data/bootstrapWire";
 import { encodeBootstrapNodes } from "../../../backend/src/services/sync/bootstrapWire";
@@ -137,7 +138,7 @@ describe("bootstrap wire fuzz", () => {
   // Found by the nightly long fuzz (FUZZ_LONG=1, seed 977906633, path 15176; 1 run in ~6 of the default
   // seeds). A node whose `space_id` index is an array (not an integer) is not rejected: it decodes with an
   // object where a string or null is required.
-  it.fails("FINDING a non-integer space_id index (an array) decodes to an object instead of being rejected", () => {
+  itFailsBecause(/expected false to be true \/\/ Object\.is equality/)("FINDING a non-integer space_id index (an array) decodes to an object instead of being rejected", () => {
     const text = '{"wire":2,"dict":["a"],"nodes":[{"id":"n1","space_id":[9,1.5,null]}],"workspace":{"id":"w"}}';
     const result = decodeText(text);
     expect("error" in (result as object) || holes((result as { state: Bootstrap }).state).length === 0).toBe(true);

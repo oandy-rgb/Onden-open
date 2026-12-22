@@ -3,6 +3,14 @@
 Lets an AI command-line tool, already logged in on a computer, pull questions from Onden and answer them.
 Usage and the safety model: [docs/self-host/ai-client-on-a-machine.md](../../docs/self-host/ai-client-on-a-machine.md).
 
+Two modes:
+
+- **Managed** (`run`, `install`, the desktop app): this program starts the AI tool itself, locked to Onden's tools, and
+  watches what the tool reports it used (everything below).
+- **External** (`external next|tools|call|finish|fail`): for an AI this program **cannot launch or watch**, such as an AI
+  service on someone else's servers that runs commands on its own schedule. **It is not watched**: the AI keeps whatever
+  else its service lets it do, and the question and the notes it reads go to that service. See [External mode](#external-mode-not-watched).
+
 Supported AI tools today (auto-detected in this order unless `--tool` / `ONDEN_AI_TOOL` is specified):
 
 | `--tool` id | Tool | Executable | Transport / Isolation |
@@ -56,6 +64,41 @@ request and is now refused without a check. Codex CLI 0.172.0 passed an earlier 
 the test computer expired during testing, so the current check, `view_image = false` and the login write-back were not
 run on the real Codex. Gemini CLI was not available to check.
 
+## External mode (not watched)
+
+The external agent's own schedule runs one command per step; every command prints one line of JSON.
+
+| Command | What it does |
+| --- | --- |
+| `external next [--wait 0–25]` | Long-polls `pending` once, claims the first question it can (`takeQuestion`, the managed loop's own), acks it, prints `{ id, answer_before, instructions, question }`; `{ "id": null }` when none waits. A second `next` before `finish` prints the same question again (`resumed: true`). |
+| `external tools` | The Onden tools this question may use. |
+| `external call <tool> '<json>'` | Calls one tool through the question's session key (`POST /api/mcp/tools/:toolName`), after checking the question was not cancelled; logs an `action` event. |
+| `external finish` | Markdown on stdin → `completed`; empty stdin → `failed`. `handBack`: 3 tries, an answer the server refuses is sent as a failure. |
+| `external fail` | Gives up → `failed`. |
+
+What it keeps, and what it cannot:
+
+- The server and the state file are the owner's settings, set in the environment at install (`ONDEN_SERVER_URL`,
+  `ONDEN_AI_STATE_FILE`); external mode refuses `--server` and `--state-file` (`set_by_owner`), and a state file only
+  talks to the server it first used (`other_server`; to change servers, delete the state file). Otherwise an agent that
+  writes its own command line could send the role's connection code to any server. An agent that also controls the
+  environment could still choose them: this stops a command line, not a shell.
+- The session key goes from `claim` into a 0600 state file in this program's config folder (`ONDEN_AI_STATE_FILE`, default
+  `~/.config/onden/external-answerer.json`) and from there into `Authorization` headers only: never into the output, the
+  arguments or the environment (`sessionKey.guard.test.ts`). A resident helper was not used because every step is a separate
+  command, maybe in a fresh shell. An agent with a shell as the same user *could* read that file: the guarantee is that
+  the key never passes through what the agent is handed, not that the agent could not look.
+- `answer_before` is the deadline less the same margin the managed loop keeps. After it, every command refuses to work
+  on the question and reports it failed (`timed_out`) while the key still works.
+- Retries per the doc: a refused code waits 1 min, a network failure 15 s, a busy AI (429 on claim) 10 s; a `next` inside
+  that wait answers `{ "id": null, "retry_after_seconds": … }` without asking the server (exit code 2). One command at a
+  time per state file (a lock file), so two overlapping schedule runs never both claim.
+- Every poll and claim reports `answerer_mode=external`, with or without a name, so the server can tell this mode from the
+  managed one. `--name <service>` (or `ONDEN_AI_SERVICE_NAME`) and `--provider <company>` (or `ONDEN_AI_SERVICE_PROVIDER`)
+  are added when given, so Settings › AI can say which service answers; the managed mode reports its adapter's company.
+  The report is informational, not a security control.
+- `external call` accepts only a plain tool name (`^[A-Za-z][A-Za-z0-9_]*$`), so a name cannot change the request path.
+
 ## Files
 
 Plain Node ES modules (JSDoc types, `tsc` checks them), no build step, no dependencies, so it runs straight from a checkout
@@ -63,7 +106,7 @@ and the desktop app can import it.
 
 | File | Responsibility |
 | --- | --- |
-| `src/protocol.mjs` | The HTTP protocol (pending, claim, events, status, finish with retry). Pure: takes `fetch`. |
+| `src/protocol.mjs` | The HTTP protocol (pending, claim, events, status, tools, finish with retry), and what both modes share: `takeQuestion` (claim + ack), `handBack` (the one outcome), `stopBy`, `pollRetryMs`, the answerer report. Pure: takes `fetch`. |
 | `src/prompt.mjs` | Prompt assembly from `claim`'s `rendered`, and reading the tool's JSON output. |
 | `src/adapters/` | One adapter per AI tool (`claudeCode.mjs`, `codex.mjs`, `gemini.mjs`, `antigravity.mjs`, `copilot.mjs`): only what differs between tools. A plain list, not a plugin system; `safety.guard.test.ts` locks every adapter's safety flags. |
 | `src/adapters/adapter.mjs` | `defineAdapter`: detect (find, version, login, self-check) and run (self-check, then answer), written once. |
@@ -73,8 +116,10 @@ and the desktop app can import it.
 | `src/adapters/ondenTools.mjs` | Onden's MCP tool names (a copy of the backend registry, kept equal by `packages/backend/src/test/guards/aiAnswererToolNames.guard.test.ts`) and the per-run server name. |
 | `src/adapters/runtime.mjs` | Process, temp-directory, executable-lookup helpers and the shared detect messages. |
 | `src/loop.mjs` | One question at a time, cancel and deadline, never a tight retry loop. |
+| `src/external.mjs` | External mode (not watched): the five commands, the 0600 state file and its lock. |
 | `src/address.mjs`, `src/keyFile.mjs` | Which server addresses are allowed; reading the connection code from a 0600 file. |
 | `src/service.mjs`, `src/cli.mjs` | systemd user service (Linux) and the command line (`--tool`, `--tool-command`). |
 | `src/testing/fakeTool.mjs` | A stand-in executable that records how it was started (tests only). |
+| `src/testing/fakeServer.mjs` | A stand-in Onden server for external mode's tests, recording which credential went where (tests only). |
 
 The loop is also tested against the real backend routes: `packages/backend/src/test/aiAnswerer.integration.test.ts`.

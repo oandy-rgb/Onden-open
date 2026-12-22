@@ -539,6 +539,16 @@
    "seen": "derived",
    "note": "the list of this node's devices and their pairing (sync_peers, sync_peer_requests: node-local in syncClasses.json); no event"
   },
+  "POST /api/peer/media/manifest": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the attachment rail (routes/peer.ts): reads which of the named files this side stores; changes nothing"
+  },
+  "PUT /api/peer/media/:filename": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the attachment rail: stores a file the workspace already refers to, once and never over another (a file is not a row: media is class `separate` in syncClasses.json); no event"
+  },
   "POST /api/peer/owner-devices": {
    "class": "none",
    "seen": "derived",

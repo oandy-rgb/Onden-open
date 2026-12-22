@@ -246,7 +246,7 @@ describe.skipIf(!isTestDb)("匿名訪客能拿到的內容 properties (published
   // page freezes carry each note's excerpt, built from text that links to other notes by title; the takedown removes the
   // rows of notes no longer public but leaves the title of a taken-down note inside another row's excerpt (and the
   // purge of a note erases it by id only, so it stays there too). Fix direction: see publishFrozenLeaks.integration.test.ts.
-  // Turns red the day it is fixed: change `it.fails` to `it`.
+  // Turns red the day it is fixed: change `itFailsBecause` to `it`.
   it("with a tag page on the site, after every operation, no title of a note outside the public set is served", async () => {
     const runs = process.env.PROPS_RUNS ? Infinity : DEFAULT_RUNS;
     await checkAsync(fc.asyncProperty(fc.array(opArb, { minLength: 3, maxLength: 14 }), runWith(true)), runs);

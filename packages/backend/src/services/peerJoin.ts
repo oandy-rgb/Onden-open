@@ -47,6 +47,7 @@ import type { ChangeBundlePage } from "../spine/snapshotSql.js";
 import { importSnapshotStream, joinedCut, joinedHistoryByBundles, snapshotReadiness } from "./stampedSnapshotStream.js";
 import { getWorkspaceId } from "./workspaceId.js";
 import { keepStuck, stuckTitles, type StuckBundle } from "./stuckBundle.js";
+import { mediaSyncStatus, noteMediaSyncFailure, syncMediaWithHub } from "./mediaReplication.js";
 
 class JoinRefused extends CodedStatusError {}
 const refuse = (status: RefusalStatus, code: string, message: string) => new JoinRefused(status, code, message);
@@ -126,7 +127,8 @@ export async function joinScreenState(actor: ActorCtx): Promise<JoinScreenState>
     // the notes only while the last refusal is the derivation's: a later refusal of another kind is what the line says then
     const stuckOn = sync.refusal === "bundle_derivation_failed" ? await stuckTitles(actor, link.workspaceId, row.stuck_bundle as StuckBundle | null) : null;
     const unsent = await unsentOf(link.workspaceId, row.last_peer_have);
-    return { state: "joined", hubUrl: link.hubUrl, sync: { ...sync, stuckOn, unsent } };
+    const media = mediaSyncStatus(link.workspaceId);
+    return { state: "joined", hubUrl: link.hubUrl, sync: { ...sync, stuckOn, unsent, mediaPending: media.pending, mediaDiffering: media.differing, mediaError: media.lastError } };
   }
   if (link) return { state: "added", hubUrl: link.hubUrl };
   return { state: "none" };
@@ -488,6 +490,14 @@ async function runHubExchange(run: StepRunner): Promise<ExchangeOutcome | null> 
   if (!link?.joined) return null;
   const exchange: ExchangeLink = { hub: hubTransportOf(link), records: recordsThrough(run), here: deviceThrough(link.workspaceId, run) };
   const outcome = await exchangeWithHub(link.workspaceId, exchange);
+  if (outcome.done) {
+    try {
+      await syncMediaWithHub(link.workspaceId, link.hubUrl, link.credential);
+    } catch (error) {
+      noteMediaSyncFailure(link.workspaceId, error);
+      log.warn("peer", "the note exchange succeeded but media replication did not", { err: error });
+    }
+  }
   if (!outcome.done) log.info("peer", "an exchange with the server stopped", { step: outcome.step, code: outcome.code, detail: outcome.detail });
   return outcome;
 }

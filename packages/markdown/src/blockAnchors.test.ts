@@ -3,6 +3,7 @@
 // input, and `anchored()` (stripLegacyIds) turns it into what a note is now: text without ids plus anchor rows. The
 // frontend MarkdownRenderer / extractBlock and the backend md2html load the same fixture.
 import { describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../scripts/lib/expectedFailure.mjs";
 import { readFileSync } from "node:fs";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
@@ -80,7 +81,7 @@ describe("block anchors (shared fixture)", () => {
     for (const { id } of expectedAnchors) expect(out, id).not.toContain(`^${id}`);
   });
 
-  it.fails("KNOWN GAP: every anchor of the fixture is placed (`- nested ^li2` as a list item, `> quoted ^qp` as a paragraph)", () => {
+  itFailsBecause(/expected \[ \[ 'h\d+(?:\.\d+)?', 'heading' \], …\(\d+(?:\.\d+)?\) \] to deeply equal \[ \[ 'h\d+(?:\.\d+)?', 'headin/)("KNOWN GAP: every anchor of the fixture is placed (`- nested ^li2` as a list item, `> quoted ^qp` as a paragraph)", () => {
     const all = anchored(note.replace("Hashtag line #topic ^hb", "Hashtag line ^hb"));
     expect(anchoredBlocks(all.markdown, all.anchors).map((b) => [b.id, b.kind])).toEqual(fixture.anchors.map((a) => [a.id, a.kind]));
   });

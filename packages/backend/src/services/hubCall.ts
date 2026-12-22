@@ -63,16 +63,17 @@ export function hubAddress(text: string): string {
 /** Call `path` (an /api/peer route) on the centre at `hubUrl`. Answers the centre's response, whatever its status, for the caller to read; throws 503
  *  `peer_unreachable` when no answer came (no connection, the time ran out, a redirect: a centre never redirects its peer routes). `timeoutMs` bounds
  *  the whole call, the reading of the answer's body included (a stalled stream ends as an error the reader sees, never as a wait for ever). */
-export async function callHub(hubUrl: string, path: string, init: { method: "GET" | "POST"; credential?: string; json?: unknown; timeoutMs?: number }): Promise<Response> {
+export async function callHub(hubUrl: string, path: string, init: { method: "GET" | "POST" | "PUT"; credential?: string; json?: unknown; body?: BodyInit; headers?: Record<string, string>; timeoutMs?: number }): Promise<Response> {
   if (!path.startsWith("/api/peer/")) throw new Error("callHub only calls the centre's /api/peer routes");
   const headers: Record<string, string> = {};
   if (init.credential) headers.authorization = `Bearer ${init.credential}`;
+  if (init.headers) Object.assign(headers, init.headers);
   if (init.json !== undefined) headers["content-type"] = "application/json";
   let response: Response;
   try {
     response = await fetch(`${hubAddress(hubUrl)}${path}`, {
       method: init.method, headers, redirect: "manual", signal: AbortSignal.timeout(init.timeoutMs ?? DEFAULT_TIMEOUT_MS),
-      ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),
+      ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : init.body !== undefined ? { body: init.body } : {}),
     });
   } catch {
     throw new HubUnreachable(503, "peer_unreachable", "the server did not answer");

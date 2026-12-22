@@ -4,13 +4,17 @@
 //   setRoleRuntime(ws, id, input, …)   choose the runtime and, for the API, key + model + limits
 //
 //   setRoleReviewRule(ws, id, rule, …) "show me first" (suggest) or "edit directly" (apply)
-//   touchRunnerSeen(actorId)           a client polled for queued sessions just now
+//   touchRunnerSeen(actorId)           an answerer just did something (any call it makes while it holds a question)
+//   recordAnswererReport(actorId, r)   a poll or a claim: it is seen, and what it said about how it runs (none = cleared)
+//   setExternalServiceName(ws, id, …)  the owner's own name for the external service that answers for a role
 //
 // The runtime does not change what the role may do — only who executes it and who
 // pays — so permissions and spaces stay where they were (spine/spaceAccess.ts).
 // There is NO default model: the API needs one the owner picked from the key's list.
 import type { ActorCtx, WriteMode } from "../types.js";
 import { q } from "../db.js";
+import { db } from "../dbKysely.js";
+import { sql } from "kysely";
 import { mutate } from "../spine/mutate.js";
 import { AuthorityError, isWorkspaceOwner, requirePerson } from "../spine/authority.js";
 import { AgentSessionError } from "./agentSessionError.js";
@@ -32,6 +36,11 @@ export type RoleRuntimes = {
    *  directly (undoable from history). `review_rule_locked`: runs through the API, where
    *  edits are always suggestions whatever this says (the rule still applies to its MCP keys). */
   review_rule: WriteMode; review_rule_locked: boolean;
+  /** Who answers, as the answerer program last said (AnswererReport), for the one line in Settings › AI; null = none
+   *  has said. `service_name` (external): the owner's own name when set, else the reported one. Informational only. */
+  answerer: { mode: "managed"; tool: string | null; host: string | null } | { mode: "external"; service_name: string | null } | null;
+  /** The owner's own name for the external service (setExternalServiceName); null = use the reported one. */
+  external_service_name: string | null;
   /** Per shared space; a space the role is not in is absent. */
   spaces: Record<string, "view" | "edit">;
   /** This UTC month. Tokens as the runtimes reported them; the money is only present
@@ -73,8 +82,12 @@ export async function roleRuntimes(workspaceId: string, { actor }: { actor: Acto
        FROM agent_runners r JOIN actors a ON a.id = r.actor_id
        LEFT JOIN ai_credentials c ON c.id = r.api_credential_id AND c.revoked_at IS NULL
       WHERE r.workspace_id = $1 ORDER BY r.handle`, [workspaceId])).rows;
+  const reports = new Map((await db.selectFrom("agent_runners")
+    .select(["actor_id", "answerer_mode", "answerer_tool", "answerer_host", "answerer_name", "external_service_name"])
+    .where("workspace_id", "=", workspaceId).execute()).map((r) => [r.actor_id, r]));
   const out: RoleRuntimes[] = [];
   for (const row of rows) {
+    const report = reports.get(row.actor_id);
     const role = (await loadRunner(workspaceId, { actorId: row.actor_id }))!;
     const runtimes = (await runtimeAvailability(role)).map((r) => ({
       kind: r.kind, available: r.ok, unavailable_reason: r.ok ? null : r.reason,
@@ -86,6 +99,12 @@ export async function roleRuntimes(workspaceId: string, { actor }: { actor: Acto
       actor_id: role.actor_id, handle: role.handle, name: row.name, enabled: role.enabled,
       default_runtime: role.default_runtime, runtimes,
       review_rule: row.write_mode, review_rule_locked: role.default_runtime === "api",
+      // Only while this role answers through a connection code: on the api runtime the server's model answers, not the program that reported.
+      answerer: role.default_runtime !== "mcp" ? null
+        : report?.answerer_mode === "managed" ? { mode: "managed", tool: report.answerer_tool, host: report.answerer_host }
+        : report?.answerer_mode === "external" ? { mode: "external", service_name: report.external_service_name ?? report.answerer_name }
+        : null,
+      external_service_name: report?.external_service_name ?? null,
       spaces: Object.fromEntries(memberships.filter((m) => m.actor_id === row.actor_id).map((m) => [m.space_id, m.permission])),
       usage_this_month: usage.get(row.actor_id) ?? { input_tokens: 0, output_tokens: 0, cost_estimate_micro_usd: null },
       api: apiShown ? {
@@ -203,15 +222,76 @@ export async function setRoleReviewRule(
   });
 }
 
+/**
+ * How an answerer program says it runs (packages/ai-answerer protocol.mjs `AnswererReport`), sent with every poll and claim:
+ *   managed   it launched the AI tool itself, locked to Onden's tools: which tool, on which computer
+ *   external  an AI it cannot launch or watch drives it step by step: the service name the owner passed it
+ * INFORMATIONAL, NOT A SECURITY CONTROL: whoever holds the role's connection code can say anything here, and nothing
+ * allows or refuses anything by it. It only lets Settings › AI say in one line who answers (docs/self-host/ai-client-on-a-machine.md).
+ */
+export type AnswererReport =
+  | { mode: "managed"; tool: string | null; host: string | null }
+  | { mode: "external"; name: string | null };
+
 /** An answerer just did something only a running answerer does: polled for queued sessions, claimed one, or reported on one it holds
  *  (progress, status check, result). Its `last_seen_at` is only this: a call made with the role's key by some other client (an MCP
- *  tool in an editor) is not an answerer taking questions. Diagnostic only (no event). Written at most every 10 seconds per role. */
+ *  tool in an editor) is not an answerer taking questions. Diagnostic only (no event). Written at most every 10 seconds per role.
+ *  It never touches the report: only a poll or a claim speaks for how the answerer runs (recordAnswererReport). */
 export async function touchRunnerSeen(agentActorId: string): Promise<void> {
   await q(`UPDATE agent_runners SET runner_seen_at = now()
             WHERE actor_id = $1 AND (runner_seen_at IS NULL OR runner_seen_at < now() - interval '10 seconds')`, [agentActorId]);
 }
 
-export type RolePatch = { reviewRule?: WriteMode; defaultRuntime?: RuntimeKind; enabled?: boolean };
+/** A poll or a claim: the answerer is seen (touchRunnerSeen) and the report it sent is the one Settings shows; none = it sent
+ *  nothing (an older answerer, a script), so the last report no longer says who answers. The report is written at once when it
+ *  changed, else at most every 10 seconds. */
+export async function recordAnswererReport(agentActorId: string, report: AnswererReport | null): Promise<void> {
+  await touchRunnerSeen(agentActorId);
+  if (!report) {
+    await db.updateTable("agent_runners")
+      .set({ answerer_mode: null, answerer_tool: null, answerer_host: null, answerer_name: null, answerer_reported_at: null })
+      .where("actor_id", "=", agentActorId).where("answerer_mode", "is not", null).execute();
+    return;
+  }
+  const fields = {
+    answerer_mode: report.mode,
+    answerer_tool: report.mode === "managed" ? report.tool : null,
+    answerer_host: report.mode === "managed" ? report.host : null,
+    answerer_name: report.mode === "external" ? report.name : null,
+  };
+  await db.updateTable("agent_runners").set({ ...fields, answerer_reported_at: sql`now()` })
+    .where("actor_id", "=", agentActorId)
+    .where((eb) => eb.or([
+      eb("answerer_mode", "is distinct from", fields.answerer_mode),
+      eb("answerer_tool", "is distinct from", fields.answerer_tool),
+      eb("answerer_host", "is distinct from", fields.answerer_host),
+      eb("answerer_name", "is distinct from", fields.answerer_name),
+      eb("answerer_reported_at", "is", null),
+      eb("answerer_reported_at", "<", sql<Date>`now() - interval '10 seconds'`),
+    ]))
+    .execute();
+}
+
+/** The owner's own name for the external service that answers for this role (shown instead of the reported one); null
+ *  goes back to the reported one. Owner only, recorded like the role's other settings. */
+export async function setExternalServiceName(
+  workspaceId: string, agentActorId: string, name: string | null, { actor }: { actor: ActorCtx },
+): Promise<void> {
+  requirePerson(actor, "ai_role");
+  const value = name?.trim() || null; // at most AI_NAME_MAX: the route refuses longer, the column checks it
+  await mutate({
+    actor, workspaceId,
+    authority: { kind: "principal_admin" },
+    event: { type: "AI_ROLE_SERVICE_NAMED", targetType: "actor", targetId: agentActorId, payload: { external_service_name: value } },
+    apply: async () => {
+      const done = await db.updateTable("agent_runners").set({ external_service_name: value })
+        .where("workspace_id", "=", workspaceId).where("actor_id", "=", agentActorId).executeTakeFirst();
+      if (done.numUpdatedRows === 0n) throw new AgentSessionError("unknown_agent", "this agent has no @handle yet", 404);
+    },
+  });
+}
+
+export type RolePatch = { reviewRule?: WriteMode; defaultRuntime?: RuntimeKind; enabled?: boolean; externalServiceName?: string | null };
 
 /** The role-level switches the settings page flips one at a time. Every change is its
  *  own recorded event; what cannot be done (an API role without key and model) is
@@ -225,4 +305,5 @@ export async function patchRole(
   if (patch.defaultRuntime !== undefined) await setRoleRuntime(workspaceId, agentActorId, { defaultRuntime: patch.defaultRuntime }, { actor });
   if (patch.reviewRule !== undefined) await setRoleReviewRule(workspaceId, agentActorId, patch.reviewRule, { actor });
   if (patch.enabled !== undefined) await setRunnerEnabled(workspaceId, agentActorId, patch.enabled, { actor });
+  if (patch.externalServiceName !== undefined) await setExternalServiceName(workspaceId, agentActorId, patch.externalServiceName, { actor });
 }

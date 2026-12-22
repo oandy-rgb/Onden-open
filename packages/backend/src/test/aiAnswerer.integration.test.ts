@@ -16,6 +16,8 @@ import { cancel, configureRunner, loadRunner, loadSession, startSession } from "
 import { createAdapters, createClient, runLoop } from "../../../ai-answerer/src/index.mjs";
 // @ts-expect-error — plain .mjs, see above
 import { writeFakeTool } from "../../../ai-answerer/src/testing/fakeTool.mjs";
+// @ts-expect-error — plain .mjs, see above
+import { main as answererCli } from "../../../ai-answerer/src/cli.mjs";
 import { agentWorld } from "./helpers/agentSessionFixture.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
@@ -239,5 +241,35 @@ describe.skipIf(!isTestDb)("ai answering program against the backend", () => {
     });
     expect(waits).toEqual([60_000, 60_000]);
     void w;
+  });
+
+  it("external mode: next → tools → call → finish against the real routes, the session key only in the program's state", async () => {
+    const w = await agentWorld("ans-external");
+    const { nodeId, session } = await ask(w, "外部模式的問題");
+    const keyFile = join(toolDir, "external.key");
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(keyFile, await codeFor(w), { mode: 0o600 });
+    const printed: string[] = [];
+    const ext = async (args: string[], stdin = "") => {
+      const lines: string[] = [];
+      const code = await answererCli(["external", ...args, "--key-file", keyFile, "--wait", "1", "--name", "Muse"],
+        { ONDEN_SERVER_URL: "http://127.0.0.1", ONDEN_AI_STATE_FILE: join(toolDir, "external-state.json") }, {
+        out: (l: string) => lines.push(l), err: (l: string) => lines.push(l), readStdin: async () => stdin, fetch: appFetch(), sleep: async () => {},
+      });
+      printed.push(...lines);
+      return { code, json: JSON.parse(lines.join("\n")) };
+    };
+    const next = await ext(["next"]);
+    expect(next).toMatchObject({ code: 0, json: { id: session.id } });
+    expect(next.json.question).toContain("外部模式的問題");
+    expect(await statusOf(session.id)).toBe("running");
+    const tools = await ext(["tools"]);
+    expect(tools.json.tools.map((t: { name: string }) => t.name)).toContain("getNode");
+    const call = await ext(["call", "getNode", JSON.stringify({ id: nodeId })]);
+    expect(call).toMatchObject({ code: 0, json: { ok: true, result: { id: nodeId } } });
+    expect(await ext(["finish"], "外部的答案")).toMatchObject({ code: 0, json: { ok: true, status: "completed" } });
+    expect(await statusOf(session.id)).toBe("completed");
+    expect(await w.body(nodeId)).toContain("外部的答案");
+    expect(printed.join("\n")).not.toMatch(/ondt_[A-Za-z0-9_-]{8,}/);
   });
 });

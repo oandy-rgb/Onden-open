@@ -34,6 +34,7 @@ import { assertIdRenewed, assertJoinable, peerTransportOn } from "./peerAdmissio
 import { freshTurn, isTurnCode, judgeTurn } from "./peerTurn.js";
 import { bundleScopeFor } from "./readPolicy.js";
 import { ownerOf } from "./receivedDerivation.js";
+import { goOnInBackground, inboxRunnerRunning } from "./inboxGoOn.js";
 import { historyChunksWanted, readChangeBundle, readHistoryChunks, takeHistoryChunks } from "./stampedBundle.js";
 import { keepStuck, stuckNotesOf, type StuckNote } from "./stuckBundle.js";
 import { wantedChunks, type HistoryItem } from "../spine/historyLayer.js";
@@ -338,6 +339,26 @@ const onlyChanges = (layer: string | undefined): void => {
   if ((layer ?? "changes") !== "changes") throw peerRefused("peer_layer_not_done", "only the change bundle is exchanged for now (history and attachments are not)", 422);
 };
 
+/** A2 alone (see assertOwnNodeTransport): the one query, shared with the attachment rail. */
+async function assertOnlyPerson(workspaceId: string, owner: ActorCtx): Promise<void> {
+  const another = await db.selectFrom("actors").select("id").where("workspace_id", "=", workspaceId).where("type", "=", "human").where("id", "<>", owner.id).limit(1).executeTakeFirst();
+  if (another) throw peerRefused("peer_assumption_members", "another person (or an invitation to one) is in this workspace");
+}
+
+/**
+ * The attachments (routes/peer.ts /media) travel under the conditions the notes do: the device's record (the switch, standing, joined, the whole workspace: deviceRecordOf and
+ * assertRecordAllows) and the workspace (A2, A1, A6: assertOwnNodeTransport), refused with the same codes. A sync asks for many files, and the scope query (A1) reads every table, so
+ * the manifest, which opens a sync, asks all of it (`full`); each file asked for after it asks the record and A2 only (a person who comes in between is still seen at once).
+ *   await assertMediaMayTravel(peer, peerCentre, { full: true });
+ */
+export async function assertMediaMayTravel(peer: ExchangePeer, centre: Centre, opts: { full: boolean }): Promise<void> {
+  await deviceRecordOf(peer, centre);
+  await assertRecordAllows(peer, centre, null);
+  const owner = await ownerOf(peer.workspaceId);
+  if (opts.full) await assertOwnNodeTransport(peer.workspaceId, owner, centre);
+  else await assertOnlyPerson(peer.workspaceId, owner);
+}
+
 /**
  * What must hold of the workspace before the centre reads a bundle for a device or takes one from it (§4.1), checked INSIDE the read snapshot or the taking transaction,
  * so nothing (a new member, a note moved into a space the owner is not in) commits between the check and the read or the take. `owner` is the owner as read in that
@@ -350,8 +371,7 @@ const onlyChanges = (layer: string | undefined): void => {
  */
 async function assertOwnNodeTransport(workspaceId: string, owner: ActorCtx, centre: Centre): Promise<void> {
   // A2 before A1: another person's personal space is also a row the owner does not read, and "another person" is the reason the owner can act on
-  const another = await db.selectFrom("actors").select("id").where("workspace_id", "=", workspaceId).where("type", "=", "human").where("id", "<>", owner.id).limit(1).executeTakeFirst();
-  if (another) throw peerRefused("peer_assumption_members", "another person (or an invitation to one) is in this workspace");
+  await assertOnlyPerson(workspaceId, owner);
   const left = await rowsOutsideScope([...new Set(UNIT_SOURCES.map((s) => s.table))], workspaceId, await bundleScopeFor(owner));
   if (Object.keys(left).length) throw peerRefused("peer_assumption_scope", `rows of the workspace are outside what its owner reads (${Object.entries(left).map(([t, n]) => `${t}: ${n}`).join(", ")})`);
   await centre.assertTablesCarried();
@@ -378,7 +398,7 @@ export async function answerHave(peer: ExchangePeer, centre: Centre, ask: HaveAs
  *   const pages = await answerPull(peer, centre, { have: await readHave(workspaceId), turn, next });
  */
 export async function answerPull(peer: ExchangePeer, centre: Centre, ask: PullAsk): Promise<ChangeBundlePage[]> {
-  return noted(peer, centre, "pull", async () => {
+  return goingOnWhenBusy(peer.workspaceId, () => noted(peer, centre, "pull", async () => {
     await deviceRecordOf(peer, centre);
     onlyChanges(ask.layer);
     const have = normalizeHave(ask.have);
@@ -391,7 +411,20 @@ export async function answerPull(peer: ExchangePeer, centre: Centre, ask: PullAs
       // the labels the device's snapshot did not carry: read whole, until its push of them is taken (services/labelRealign.ts)
       realign: async () => labelsToRealign(joined),
     });
-  });
+  }));
+}
+
+/** A pull or a push refused `peer_busy`: this node's inbox holds a bundle, and while it does every exchange is refused. On a host that runs the inbox's runner it is
+ *  gone on with now (services/inboxGoOn.ts goOnSoon; it leaves alone a bundle a request of this process is taking), so the device's next try finds the node
+ *  free, not after the runner's five-minute pass. The refusal is answered as it was.
+ *    return goingOnWhenBusy(workspaceId, () => noted(peer, centre, "pull", read)); */
+async function goingOnWhenBusy<T>(workspaceId: string, exchangeStep: () => Promise<T>): Promise<T> {
+  try {
+    return await exchangeStep();
+  } catch (e) {
+    if (e instanceof CodedStatusError && e.code === "peer_busy" && inboxRunnerRunning()) goOnInBackground(workspaceId);
+    throw e;
+  }
 }
 
 /** The most bytes a push request may carry: the general request bound (@onden/markdown MAX_REQUEST_BYTES), which nginx also holds every /api/ path to
@@ -418,7 +451,7 @@ export const pushTooLarge = (bytes: number | null) =>
  *   const taken = await takePush(peer, centre, { pages, turn, next });
  */
 export async function takePush(peer: ExchangePeer, centre: Centre, ask: PushAsk): Promise<Taken> {
-  return noted(peer, centre, "push", async () => {
+  return goingOnWhenBusy(peer.workspaceId, () => noted(peer, centre, "push", async () => {
     await deviceRecordOf(peer, centre);
     onlyChanges(ask.layer);
     await takeTurn(peer, centre, ask);
@@ -440,7 +473,7 @@ export async function takePush(peer: ExchangePeer, centre: Centre, ask: PushAsk)
       // the chunks the centre lacks now for the drawing versions the bundle brought (and earlier ones): the device gives them next
       return { stored: report.stored, advanced: report.advanced, want: await wantedChunks(peer.workspaceId, MAX_CHUNKS_ASKED) };
     });
-  });
+  }));
 }
 
 /** `want` as the wire brings it, checked: a list of at most MAX_CHUNKS_ASKED pairs of a note id and a sha256. */

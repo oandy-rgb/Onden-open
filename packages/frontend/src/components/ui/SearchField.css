@@ -15,7 +15,7 @@
   transition: border-color var(--onden-motion-fast);
 }
 .ui-search:focus-within { border-color: var(--ac-accent); }
-.ui-search--large { min-height: var(--ac-tap); padding: 0 var(--ac-space-5); }
+.ui-search--large { min-height: calc(var(--ac-tap) + 2 * var(--ac-border-thin)); padding: 0 var(--ac-space-5); }
 .ui-search__icon { flex: none; }
 .ui-search__input {
   flex: 1;
@@ -32,7 +32,7 @@
   -webkit-appearance: none;
   appearance: none;
 }
-.ui-search--large .ui-search__input { font-size: var(--ac-fs-ui-touch); }
+.ui-search--large .ui-search__input { font-size: var(--ac-fs-ui-touch); min-height: var(--ac-tap); }
 /* The box shows focus (its border); the input inside draws no second ring. */
 .ui-search__input:focus-visible { outline: none; box-shadow: none; }
 .ui-search__input::placeholder { color: var(--ac-muted); }

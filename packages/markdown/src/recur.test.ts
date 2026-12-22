@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { isCalendarDay } from "./attributeValue.js";
 import { addDays, addMonths, daysBetween } from "./calendar.js";
@@ -66,7 +67,7 @@ describe("monthly recurrence anchor", () => {
   });
   // Known gap: a minted occurrence stores only its own day, so the 31st anchor is lost
   // between two completions (1/31 → 2/28, then 2/28 → 3/28). Needs a stored anchor day.
-  it.fails("completing one occurrence at a time keeps the 31st", () => {
+  itFailsBecause(/expected '\d+(?:\.\d+)?-\d+(?:\.\d+)?-\d+(?:\.\d+)?' to be '\d+(?:\.\d+)?-\d+(?:\.\d+)?-\d+(?:\.\d+)?' \/\/ Object\.is equality/)("completing one occurrence at a time keeps the 31st", () => {
     const second = nextOccurrenceDate({ recur: "1m", recurMode: "fixed", when: "2026-01-31" }, "2026-02-01");
     expect(second).toBe("2026-02-28");
     expect(nextOccurrenceDate({ recur: "1m", recurMode: "fixed", when: second }, "2026-03-01")).toBe("2026-03-31");

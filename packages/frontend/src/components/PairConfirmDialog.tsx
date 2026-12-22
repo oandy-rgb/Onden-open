@@ -83,7 +83,7 @@ export default function PairConfirmDialog({ requestId }: { requestId: string }) 
             <p className="pair-confirm-fine">{tr("If you cannot see that computer's screen, do not add it. After three wrong numbers, start again on that computer.")}</p>
             <p>{request.rebuilt
               ? tr("This server was made from that computer's file, so that computer keeps its notes and takes nothing again. Once added, the two update each other.")
-              : tr("Once added, that computer can take a copy of all your notes. Version history, pictures and files do not go along yet.")}</p>
+              : tr("Once added, that computer can take a copy of all your notes. Attachments are copied after the notes and retried if the connection drops.")}</p>
           </div>
         )}
       />

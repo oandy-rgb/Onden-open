@@ -59,7 +59,7 @@
 .ui-menu-item:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
 .ui-menu-item:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .ui-menu-item--danger { color: var(--ac-danger); }
-.ui-menu-item--danger:hover { background: var(--ac-danger-soft); }
+.ui-menu-item--danger:hover { background: var(--ac-overlay-hover); }
 .ui-menu-item--checked { font-weight: var(--ac-fw-semibold); background: var(--ac-overlay-selected); }
 /* The ✓ only draws what aria-checked already says: empty alternative text keeps it out of the item's
    name (「Full width」, not 「Full width ✓」); the first declaration is for browsers without alt text. */
@@ -294,10 +294,10 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
 /* A secondary button is a soft wash with no line around it (appearance rules §4.8): see-through ink,
    so it shows on the page, a side panel or a card alike; hover darkens the same wash. */
 .ui-btn--secondary { border-color: transparent; background: var(--ac-overlay-hover); }
-.ui-btn--secondary:hover:not(:disabled) { background: var(--ac-overlay-selected); }
+.ui-btn--secondary:hover:not(:disabled) { background: var(--ac-overlay-hover); }
 
 .ui-btn--primary { border-color: var(--ac-accent); background: var(--ac-accent); color: var(--ac-accent-ink); }
-.ui-btn--primary:hover:not(:disabled) { border-color: var(--ac-accent-hover); background: var(--ac-accent-hover); }
+.ui-btn--primary:hover:not(:disabled) { border-color: var(--ac-accent-hover); /* appearance-ok css-state-look: 實心按鈕滑過是加深自己的底色，不是加一層淡色 */ background: var(--ac-accent-hover); }
 
 /* Ghost and icon buttons are quiet at rest: no line around them and no fill
    (appearance rules §4.8); hover and pressed are the only states that paint. */
@@ -305,13 +305,13 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
 .ui-btn--ghost:hover:not(:disabled) { background: var(--ac-overlay-hover); color: var(--ac-ink); }
 
 .ui-btn--danger { border-color: var(--ac-danger); background: var(--ac-danger); color: var(--ac-bg); }
-.ui-btn--danger:hover:not(:disabled) { border-color: color-mix(in srgb, var(--ac-danger) 82%, var(--ac-pure-black)); background: color-mix(in srgb, var(--ac-danger) 82%, var(--ac-pure-black)); }
+.ui-btn--danger:hover:not(:disabled) { border-color: color-mix(in srgb, var(--ac-danger) 82%, var(--ac-pure-black)); /* appearance-ok css-state-look: 實心按鈕滑過是加深自己的底色，不是加一層淡色 */ background: color-mix(in srgb, var(--ac-danger) 82%, var(--ac-pure-black)); }
 
 .ui-btn--icon { width: 38px; height: var(--ac-control-md); padding: 0; border-color: transparent; border-radius: var(--ac-radius-md); background: transparent; color: var(--ac-ink); }
 .ui-btn--icon.ui-btn--sm { width: 30px; height: var(--ac-control-sm); }
-.ui-btn--icon:hover:not(:disabled) { background: var(--ac-overlay-hover); }
-/* A toggle that is on wears the accent (the supporting pane, focus mode). */
-.ui-btn--icon[aria-pressed="true"], .ui-btn--icon.is-active { color: var(--ac-accent); background: var(--ac-accent-soft); }
+.ui-btn--icon:hover:not(:disabled, [aria-pressed="true"], .is-active) { background: var(--ac-overlay-hover); }
+/* A toggle that is on wears the accent (the supporting pane, focus mode), under the pointer too: hover leaves it alone. */
+.ui-btn--icon[aria-pressed="true"], .ui-btn--icon.is-active { color: var(--ac-accent-ink); background: var(--ac-accent); }
 
 @media (pointer: coarse) {
   .ui-btn:not(.ui-btn--sm) { min-height: var(--ac-tap); }
@@ -482,9 +482,20 @@ body.onden-zen .pane-resizer { display: none; }
 .ui-sheet-header__actions { display: inline-flex; align-items: center; gap: var(--ac-space-2); flex-shrink: 0; }
 .ui-sheet-header .ui-btn { box-sizing: border-box; height: var(--ui-sheet-header-control); min-height: var(--ui-sheet-header-control); border-color: transparent; background: transparent; }
 .ui-sheet-header .ui-btn--icon { width: var(--ui-sheet-header-control); min-width: var(--ui-sheet-header-control); }
-.ui-sheet-header .ui-btn:hover:not(:disabled) { background: var(--ac-overlay-hover); }
-@media (pointer: coarse) { .ui-sheet-header { --ui-sheet-header-control: 44px; } }
+.ui-sheet-header .ui-btn:hover:not(:disabled, [aria-pressed="true"], .is-active) { background: var(--ac-overlay-hover); }
+@media (pointer: coarse) { .ui-sheet-header { --ui-sheet-header-control: 44px; } .ui-sheet-header .ui-btn { min-width: var(--ui-sheet-header-control); } }
 
+/* Forced colours (high-contrast mode) throw away backgrounds, so a selected / pressed / current thing would look like all the others.
+   One mark for every such thing in the app (list row, segmented choice, tab): an inset outline in the system selection colour.
+   appearance-rules.md §4.19. The selector list mirrors STATE_SELECTOR in scripts/appearanceLook.mjs, which is the one to follow; change both together.
+   A focused one keeps its focus ring instead: a keyboard user must see where they are. */
+@media (forced-colors: active) {
+  :is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [aria-current]:not([aria-current="false"]), [data-state="active"], [data-state="on"], [data-state="checked"], .is-active, .is-selected, .is-current, .active, .selected, .current):not(:focus-visible) {
+    outline: var(--ac-focus-outline);
+    outline-color: Highlight;
+    outline-offset: var(--ac-focus-inset);
+  }
+}
 /* The card beside a carried task (DragTag): above the finger, so the finger does not hide it. */
 .ui-drag-tag { left: var(--x); top: var(--y); transform: translate(-50%, calc(-100% - 28px)); z-index: var(--z-popover); pointer-events: none;
   max-width: var(--ac-prose-max); padding: var(--ac-space-2) var(--ac-space-5); border: var(--ac-border-thin) solid var(--ac-accent); border-radius: var(--ac-radius-md);

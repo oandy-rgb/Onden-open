@@ -143,18 +143,84 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("member invites
     await expect(signUp("Mallory", mail("mallory"), ivy.invite_token)).rejects.toMatchObject({ body: { code: "INVITE_EMAIL_MISMATCH" } });
   });
 
-  it("the right email WITHOUT the link claims nothing: it falls through to a new member in no shared space", async () => {
+  it("the right email WITHOUT the link cannot create a duplicate actor while an invite is pending", async () => {
     const carol = await invite("Carol", mail("carol"));
     const loginId = `carol-login-${tag}`;
-    const resolved = await actorForSession({ id: loginId, name: "Carol", email: mail("carol") }, ws);
-    expect(resolved.id).not.toBe(carol.id);
+    await expect(actorForSession({ id: loginId, name: "Carol", email: mail("carol") }, ws))
+      .rejects.toMatchObject({ code: "invite_required", status: 409 });
+    expect(await actorsByLogin(loginId)).toEqual([]);
+    expect(await pending(carol.id)).toMatchObject({ external_id: null, invite_used_at: null });
+    // The same login can now present the link and claim the invited row.
+    const resolved = await actorForSession({ id: loginId, name: "Carol", email: mail("carol") }, ws, { inviteToken: carol.invite_token });
+    expect(resolved.id).toBe(carol.id);
+  });
+
+  it("the right email WITHOUT the link after the invite expired is not held back: it becomes a plain member", async () => {
+    const dora = await invite("Dora", mail("dora"));
+    await db.q("UPDATE actors SET invite_expires_at = now() - interval '1 minute' WHERE id=$1", [dora.id]);
+    const loginId = `dora-login-${tag}`;
+    const resolved = await actorForSession({ id: loginId, name: "Dora", email: mail("dora") }, ws);
+    expect(resolved.id).not.toBe(dora.id);
+    expect(await actorsByLogin(loginId)).toHaveLength(1);
     const sharedMemberships = await db.q(
       `SELECT 1 FROM space_members m JOIN spaces s ON s.id = m.space_id WHERE m.actor_id = $1 AND s.kind = 'shared'`, [resolved.id]);
     expect(sharedMemberships.rows).toHaveLength(0);
-    expect(await pending(carol.id)).toMatchObject({ external_id: null, invite_used_at: null });
-    // Her link afterwards meets a login that is already a member here.
-    await expect(actorForSession({ id: loginId, name: "Carol", email: mail("carol") }, ws, { inviteToken: carol.invite_token }))
-      .rejects.toMatchObject({ code: "already_member", status: 409 });
+  });
+
+  it("does not bootstrap an actor before the signed-in invite is claimed", async () => {
+    // This is the real cold-start order from the client: authentication has
+    // completed, then the workspace is fetched, and only afterwards can the
+    // invite link be submitted. The workspace request must stop at the
+    // pending invite instead of silently creating a second, ordinary actor.
+    const diana = await invitedToTeam("Diana", mail("diana-bootstrap"));
+    const up = await signUp("Diana Smith", mail("diana-bootstrap"), diana.invite_token);
+    const cookie = await signIn(mail("diana-bootstrap"));
+
+    const me = await get("/api/me/prefs/nav", cookie);
+    expect(me.status).toBe(409);
+    expect(await me.json()).toEqual({ error: "invite_required" });
+
+    const bootstrap = await get("/api/spaces", cookie);
+    expect(bootstrap.status).toBe(409);
+    expect(await bootstrap.json()).toEqual({ error: "invite_required" });
+    expect(await actorsByLogin(up.user.id)).toEqual([]);
+    expect(await pending(diana.id)).toMatchObject({ external_id: null, invite_used_at: null });
+
+    const claimed = await post("/api/invites/claim", cookie, { token: diana.invite_token });
+    expect(claimed.status).toBe(200);
+    expect((await claimed.json() as { actor: { id: string } }).actor.id).toBe(diana.id);
+    expect(await actorsByLogin(up.user.id)).toEqual([{ id: diana.id, name: "Diana Smith" }]);
+    expect((await get("/api/spaces", cookie)).status).toBe(200);
+  });
+
+  it("two claims of one link at the same moment: one member, one claim event, both answered with that member", async () => {
+    const erin = await invitedToTeam("Erin", mail("erin-twice"));
+    const up = await signUp("Erin Smith", mail("erin-twice"), erin.invite_token);
+    const cookie = await signIn(mail("erin-twice"));
+    const answers = await Promise.all([
+      post("/api/invites/claim", cookie, { token: erin.invite_token }),
+      post("/api/invites/claim", cookie, { token: erin.invite_token }),
+    ]);
+    expect(answers.map(a => a.status)).toEqual([200, 200]);
+    const actors = await Promise.all(answers.map(async a => (await a.json() as { actor: { id: string } }).actor.id));
+    expect(actors).toEqual([erin.id, erin.id]);
+    expect(await actorsByLogin(up.user.id)).toEqual([{ id: erin.id, name: "Erin Smith" }]);
+    expect(await eventsOf("ACTOR_CLAIMED", erin.id)).toHaveLength(1);
+  });
+
+  it("a claim and a request without the link at the same moment never leave an ordinary member behind", async () => {
+    const finn = await invitedToTeam("Finn", mail("finn-race"));
+    const up = await signUp("Finn Smith", mail("finn-race"), finn.invite_token);
+    const cookie = await signIn(mail("finn-race"));
+    const [claim, withoutLink] = await Promise.all([
+      post("/api/invites/claim", cookie, { token: finn.invite_token }),
+      get("/api/spaces", cookie),
+    ]);
+    expect(claim.status).toBe(200);
+    // The request either lost the race (the invite still held the email) or ran after the claim made the member.
+    expect([200, 409]).toContain(withoutLink.status);
+    expect(await actorsByLogin(up.user.id)).toEqual([{ id: finn.id, name: "Finn Smith" }]);
+    expect(await eventsOf("ACTOR_CLAIMED", finn.id)).toHaveLength(1);
   });
 
   it("Bob signs up with his link and claims the invited member through POST /api/invites/claim", async () => {

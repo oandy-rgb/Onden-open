@@ -95,6 +95,7 @@ const SKIPPED_NOT_JSON: Record<string, string> = {
   "GET /api/rss/opml": "xml download",
   "GET /api/snapshot": "lines of JSON, one message a line (owner only; services/stampedSnapshotStream.ts)",
   "GET /api/peer/snapshot": "lines of JSON, one message a line, as GET /api/snapshot (a device's credential only; services/peerAdmission.ts peerSnapshot)",
+  "GET /api/peer/media/:filename": "binary file (a device's credential only; routes/peer.ts, the attachment rail)",
   "GET /api/git/diff/:hash": "git backup only",
   "GET /api/auth/*": "better-auth, mocked here",
   "GET /api/auth/providers": "better-auth, mocked here",

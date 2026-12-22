@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import { BareItFailsReporter } from "../../scripts/lib/bareItFailsReporter.mjs";
 import { pinRunSeed } from "../../scripts/lib/testSeed.mjs";
 
 // `npm run test:fuzz` / `test:fuzz:long`: only the *.fuzz.test.ts files (the
@@ -10,6 +11,7 @@ export default defineConfig({
   test: {
     include: ["src/**/*.fuzz.test.ts"],
     maxWorkers: 2,
+    reporters: ["default", new BareItFailsReporter()],
     testTimeout: 120_000,
   },
 });

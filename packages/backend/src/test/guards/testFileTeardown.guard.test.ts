@@ -1,6 +1,6 @@
 // A test file shares ONE pool, server or clock between all its top-level describes. Ending that resource in a hook of ONE
 // describe breaks the others when they run after it (the shuffle puts them in any order): their queries fail on a closed
-// pool, and an `it.fails` there "passes" on the pool error. The end belongs in a file-level afterAll.
+// pool: a bare `it.fails` there "passes" on the pool error, an `itFailsBecause` turns red with it. The end belongs in a file-level afterAll.
 // A resource a describe made for itself (a scratch pool, a server it started) may be ended in that describe's own hook.
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";

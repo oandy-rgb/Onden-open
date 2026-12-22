@@ -3,6 +3,8 @@ import { useT } from "../lib/i18n";
 import { WriteActionError, writeErrors } from "../lib/data";
 import { register } from "../lib/liveInvalidation";
 import { isPageHidden } from "../lib/documentAccess";
+import { useProtocolBlock } from "../lib/protocolGate";
+import { useReloadForNewBuild } from "../lib/buildVersion";
 import { Pressable, layerClass } from "./ui";
 
 /** The sync layer alone releases the gate. Retrying a failed check must remain
@@ -12,6 +14,12 @@ export default function MembershipGate({ onRetry }: { onRetry: () => Promise<{ o
   const retryRef = useRef<(() => void) | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Too old for the server (lib/protocolGate): every check is held, so "check again" cannot end this. The way out is
+  // the reload, which waits for the person here (lib/buildVersion: the workspace never reloads by itself).
+  // The held checks' own failures ("check your connection") would be wrong here: only the reload's answer is shown.
+  const pageOld = useProtocolBlock() === "page_old";
+  const [refusal, reload] = useReloadForNewBuild();
+  const alert = pageOld ? refusal : error;
   useEffect(() => {
     let disposed = false;
     let busy = false;
@@ -58,10 +66,12 @@ export default function MembershipGate({ onRetry }: { onRetry: () => Promise<{ o
   }, [onRetry, t]);
   return <div className={`${layerClass.fixed} membership-gate`}>
     <div className="membership-gate-card">
-      <div className="app-boot-spinner" aria-hidden="true" />
-      <span role="status">{t("Checking your workspace…")}</span>
-      <Pressable type="button" onClick={() => retryRef.current?.()} disabled={working}>{t("Check again")}</Pressable>
-      {error && <p role="alert">{error}</p>}
+      {!pageOld && <div className="app-boot-spinner" aria-hidden="true" />}
+      <span role="status">{pageOld ? t("A new version is out") : t("Checking your workspace…")}</span>
+      <Pressable type="button" onClick={pageOld ? reload : () => retryRef.current?.()} disabled={!pageOld && working}>
+        {pageOld ? t("Reload page") : t("Check again")}
+      </Pressable>
+      {alert && <p role="alert">{alert}</p>}
     </div>
   </div>;
 }

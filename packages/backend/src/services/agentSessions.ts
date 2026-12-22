@@ -679,7 +679,9 @@ export type ClaimPayload = {
  *  failed(space_unavailable) rather than leaving it to time out.
  *
  *  claimSession(id, { actor })  // actor: the agent's resident token */
-export async function claimSession(sessionId: string, { actor, acceptsImage }: { actor: ActorCtx; acceptsImage?: boolean }): Promise<ClaimPayload> {
+/** `answeredByMode`: how the claiming answerer said it runs (aiRoles.ts AnswererReport), kept on the session as data only
+ *  (agent_sessions.answered_by_mode; not shown per answer, not a security control). */
+export async function claimSession(sessionId: string, { actor, acceptsImage, answeredByMode = null }: { actor: ActorCtx; acceptsImage?: boolean; answeredByMode?: "managed" | "external" | null }): Promise<ClaimPayload> {
   assertSessionsEnabled();
   assertRunnerActor(actor);
   const session = await loadSession(sessionId);
@@ -706,6 +708,7 @@ export async function claimSession(sessionId: string, { actor, acceptsImage }: {
   const taken = await withTransaction(async () => {
     const delivered = await markDelivered(sessionId, actor.tokenScope!.tokenId);
     if (!delivered) return null;
+    await db.updateTable("agent_sessions").set({ answered_by_mode: answeredByMode }).where("id", "=", sessionId).execute();
     await db.updateTable("agent_tokens").set({ revoked_at: sql<Date>`now()` }).where("session_id", "=", sessionId).where("revoked_at", "is", null).execute();
     const token = await createToken(actor.id, {
       name: `session ${sessionId}`,

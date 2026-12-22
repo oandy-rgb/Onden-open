@@ -16,6 +16,7 @@ import { ruleActivity, checkAgainstOracle, checkAlgebra, checkCausality, checkCo
 import type { StampedWorld } from "./helpers/stampedSim/world.js";
 import type { Step } from "./helpers/stampedSim/domain.js";
 import { INCLUDE_KNOWN, PROPS_SEED, fixedCase } from "./helpers/propsConfig.js";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 
 const SEEDS = Number(process.env.STAMPED_SIM_SEEDS ?? 5), STEPS = Number(process.env.STAMPED_SIM_STEPS ?? 100);
 const replay = (seed: number) => `replay: PROPS_SEED=${seed} STAMPED_SIM_SEEDS=1 STAMPED_SIM_STEPS=${STEPS} npm -w packages/backend exec vitest -- run src/test/stampedMergeSim.test.ts`;
@@ -85,7 +86,7 @@ describe("the merge converges (invariants 1–4, 6) under a faulty network", () 
   // FINDING (issue #2137), found by fresh seeds: the scenario built to make move cycles made none in the 5 seeds 40461659..40461663
   // (100 steps each); every invariant held, so this is a weak scenario, not a merge bug. Turns red once the scenario reliably makes
   // its cycle: then make it an `it` and drop `known` above.
-  it.fails("FINDING 4.10 move cycles: seeds 40461659..40461663 (100 steps) make no move cycle", () => {
+  itFailsBecause(/expected 0 to be greater than 0/)("FINDING 4.10 move cycles: seeds 40461659..40461663 (100 steps) make no move cycle", () => {
     const sc = ADVERSARIAL.find((x) => x.name === "4.10 move cycles")!;
     let cycles = 0;
     for (let i = 0; i < 5; i++) {

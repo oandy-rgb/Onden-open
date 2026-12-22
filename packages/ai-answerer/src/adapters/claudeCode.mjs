@@ -110,6 +110,7 @@ export function createClaudeCodeAdapter({ command = "claude", env = process.env 
   return defineAdapter({
     id: "claude-code",
     label: "Claude Code",
+    provider: "Anthropic",
     displayName: command,
     env,
     find: () => resolveExecutable(command, env),

@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { useT } from "../../lib/i18n";
 import { useRuntimeText } from "./aiRoleInfo";
+import { AnswererLine } from "./Answerer";
 import type { AiRoleInfo } from "./aiRoleInfo";
 import { Button } from "../../components/ui";
 import ConnectionCodeSteps from "./ConnectionCodeSteps";
@@ -66,6 +67,7 @@ export default function AiCard({ role, connection, state, merged, online, onEdit
       )}
       <p className="ai-card-line"><ConnectionLine connection={connection} seenAt={seenAt} />{model && !merged && <> · {model}</>}</p>
       {merged && model && <p className="ai-card-line">{t("Model: {model}", { model })}</p>}
+      <AnswererLine role={role} />
       <div className="ai-card-actions">
         {merged && key && <Button variant="secondary" size="sm" className="ai-touch" disabled={!online || test.result === "testing"} onClick={() => void test.run()}>{t("Test")}</Button>}
         {(merged || off) && <Button variant={off ? "primary" : "secondary"} size="sm" className="ai-touch" disabled={!online} onClick={onChangeConnection}>{t("Change connection")}</Button>}

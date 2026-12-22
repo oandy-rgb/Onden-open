@@ -32,6 +32,7 @@
 // without it the file skips. The on-device engine on its own (no backend) is searchPrefixLocal.metamorphic.test.ts.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
@@ -278,7 +279,7 @@ describe.skipIf(!enabled)("the app's one search on a browser-version device", ()
   // Cause (verified by reading): noteSearch.ts `tooShortForServer` sends text under 2 UTF-16 units to localRows → localCopy.search,
   // whose LIKE fallback reads nodes.markdown (localDbWorker searchTitlesAndBodies), and the slim bootstrap stores no bodies until the
   // idle slot (syncEngine.ts boot: onIdle(hydrateFullBootstrap)) or downloadBodiesForOffline has run. The fix is one mechanism, after this.
-  it.fails("KNOWN OPEN first paint: a one-character query finds a body-only note that the two-character query finds", async () => {
+  itFailsBecause(/the query .* lacks note #\d+ that the longer query/)("KNOWN OPEN first paint: a one-character query finds a body-only note that the two-character query finds", async () => {
     await walk([{ title: "筆", body: "ㄅㄅㄅ" }, { title: "筆", body: "" }], "ㄅㄅㄅ", false);
   }, TIMEOUT);
 

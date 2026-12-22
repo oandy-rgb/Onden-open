@@ -124,6 +124,7 @@ function fillPath(path: string, g: Group, w: World): string {
       case "functionId": return "skills";
       // An edition no one has. That only the site admin may delete one is publishBackOfficeAdmin.integration.test.ts; another workspace's edition, crossWorkspaceWriteSweep.
       case "snapshotId": return ZERO_UUID;
+      case "filename": return "wpmnone.png"; // an attachment no one's note refers to; the media routes answer a person's sign-in 403 before they look
       case "requestId": return ZERO_UUID; // a device's request to be added: none has this id
       default:
         throw new Error(
@@ -327,6 +328,9 @@ const BODY_FILL: Record<string, BodyFill> = {
   "POST /api/peer/push": json(() => ({ turn: null, next: "t".repeat(43), pages: [] })),
   "POST /api/peer/chunks": json(() => ({ turn: null, next: "t".repeat(43), want: [] })),
   "POST /api/peer/chunks/give": json(() => ({ turn: null, next: "t".repeat(43), items: [] })),
+  // the attachment rail: a device credential only (routes/peer.ts requirePeer), so every leg here is refused and none needs an ALLOW entry; the device's own requests are in helpers/sweepWriteBodies.ts
+  "POST /api/peer/media/manifest": json(() => ({ names: [] })),
+  "PUT /api/peer/media/:filename": none,
   // the owner's list of devices (services/peerAdmission.ts): the workspace owner's sign-in only, so every leg here is refused
   "PATCH /api/peer/devices/:id": json(() => ({ name: `wpm device ${STAMP}` })),
   "DELETE /api/peer/devices/:id": none,

@@ -17,6 +17,7 @@
 // Replay a failure:  PROPS_SEED=<seed> PROPS_RUNS=<n> npx vitest run src/test/properties/slidesPages
 
 import { describe, it, expect } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { parseDeck } from "../../modules/slides/slides";
 import { withPageLayout } from "@onden/markdown";
@@ -493,14 +494,14 @@ describe("cases found by these properties", () => {
 });
 
 // ---- Known limits: what parseDeck still cuts wrongly (the generator keeps away from these) ----
-// Each `it.fails` turns red the day the cut is fixed; then it becomes a plain `it` and the generator may produce the case.
+// Each `itFailsBecause` turns red the day the cut is fixed; then it becomes a plain `it` and the generator may produce the case.
 
-describe("known limits of the page cut (it.fails) and the quote cases that already hold", () => {
-  it.fails("a `---` inside an HTML comment is not a page break", () => {
+describe("known limits of the page cut (itFailsBecause) and the quote cases that already hold", () => {
+  itFailsBecause(/expected \[ \{ …\(\d+(?:\.\d+)?\) \}, …\(\d+(?:\.\d+)?\) \] to have a length of \d+(?:\.\d+)? but got \d+(?:\.\d+)?/)("a `---` inside an HTML comment is not a page break", () => {
     expect(parseDeck("intro\n\n<!--\n\n---\n\n-->\n\nend").slides).toHaveLength(1);
   });
 
-  it.fails("an indented `    ---` (code) is not a page break", () => {
+  itFailsBecause(/expected \[ …\(\d+(?:\.\d+)?\) \] to have a length of \d+(?:\.\d+)? but got \d+(?:\.\d+)?/)("an indented `    ---` (code) is not a page break", () => {
     expect(parseDeck("A\n\n    ---\n\nB").slides).toHaveLength(1);
   });
 
@@ -508,7 +509,7 @@ describe("known limits of the page cut (it.fails) and the quote cases that alrea
     expect(parseDeck("> ```\n>\n> ---\n>\n> ```\n\nend").slides).toHaveLength(1);
   });
 
-  it.fails("a code block inside a list item does not cut the page at its `---`", () => {
+  itFailsBecause(/expected \[ \{ markdown: '- ```', …\(\d+(?:\.\d+)?\) \}, …\(\d+(?:\.\d+)?\) \] to have a length of \d+(?:\.\d+)? but/)("a code block inside a list item does not cut the page at its `---`", () => {
     expect(parseDeck("- ```\n\n  ---\n\n  ```\n\nend").slides).toHaveLength(1);
   });
 

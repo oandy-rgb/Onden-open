@@ -4,7 +4,7 @@ import { FOLD_ALL_HEADINGS_EVENT, UNFOLD_ALL_HEADINGS_EVENT } from "../lib/foldI
 import { openSettings as openSettingsTab } from "../lib/settingsRequest";
 import { requestWritingMode } from "../lib/writingModeRequest";
 import { isNoteSwitchTag, isTagShown, isShownNote } from "../lib/nodeTags";
-import { addToast, selectTagsById, useAppSelector, type OverviewPane, useOnline, useTagRows } from "../lib/appStore";
+import { addToast, type OverviewPane, useOnline, useTagRows, useTagsById } from "../lib/appStore";
 import { drafts, NOTE_ACTION_PALETTE_LABELS, noteActionsFor, noteMarkActions, reads, writeErrors, type NoteSearchOutcome, type NoteSearchRow } from "../lib/data";
 import type { Capabilities } from "../lib/capabilities";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -125,7 +125,7 @@ export function useCommandPalette({
   createNamedNote,
   toggleSidebar, toggleInspector, toggleFocusMode, openSettings,
 }: UseCommandPaletteOptions, { paletteOpen, setPaletteOpen, paletteQuery, setPaletteQuery, paletteIndex, setPaletteIndex }: PaletteState) {
-  const tagIndex = useAppSelector(selectTagsById);
+  const tagIndex = useTagsById();
   const online = useOnline();
   const tags = useTagRows();
   const [actionBusy, setActionBusy] = useState(false);

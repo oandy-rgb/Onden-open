@@ -8,10 +8,9 @@
 // the live site uses (zh-TW) and stores a language only when the owner picks one.
 
 import { useEffect, useState } from "react";
-import { useAppSelector } from "../../lib/appStore";
 import { useIsOwner } from "../../lib/capabilities";
 import { onPageHide } from "../../lib/pageHide";
-import { createAutosave } from "../../lib/data";
+import { createAutosave, useSiteConfig } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { siteSettingsFromConfig } from "../../lib/siteSettings";
 import type { SettingContext } from "../../lib/settingsTypes";
@@ -26,7 +25,7 @@ const writer = makeWebsiteWriter();
 export default function SiteBasicsSettings(_props: { ctx: SettingContext }) {
   const t = useT();
   const isOwner = useIsOwner();
-  const config = useAppSelector((s) => s.data.site_config);
+  const config = useSiteConfig();
   const site = siteSettingsFromConfig(config);
   const storedLocale = siteLocaleOf(config);
   // The writers report a failed save themselves; the status is not shown again.

@@ -16,6 +16,7 @@ import { createEdge } from "../../services/edgeWrites.js";
 import { createStandaloneTask } from "../../services/standaloneTasks.js";
 import { addWhiteboardTab } from "../../services/boardStore.js";
 import { storeMedia } from "../../services/media.js";
+import { mediaFiles } from "../../services/mediaFiles.js";
 import { createToken } from "../../services/agentTokens.js";
 import { trashNode } from "../../services/nodeTrash.js";
 import { addFunction } from "../../services/functionRefs.js";
@@ -86,6 +87,8 @@ export type SweepObjects = {
   member: string; memberToken: string;
   feed: string; article: string;
   media: string;
+  /** the bytes of `media` as stored, base64: a device sends them back to the byte rail (PUT /api/peer/media/:filename answers 200 for a file it already holds) */
+  mediaBytes: string;
   attrKey: string;
   /** two @mentions in `aiNote`: one session still open, one cancelled; a pending suggestion of the open one */
   session: string; endedSession: string; suggestion: string;
@@ -154,7 +157,7 @@ const NEEDS: Partial<Record<keyof SweepObjects, Array<keyof SweepObjects>>> = {
   pointer: ["child", "otherNote"], reviewNote: [], fnTag: ["moduleTag"], handle: ["agent"], agent: ["note"], aiNote: ["space", "agent"], deleteEvent: ["trashed"], placedTask: ["note"], focus: ["task"], article: ["feed"],
   temporarySession: ["space"], openSessionTicket: ["space"], session: ["aiNote"], endedSession: ["aiNote"], suggestion: ["session"], agentNote: ["aiNote"], agentEvent: ["agentNote"], agentRun: ["agentEvent"],
   approval: ["agent"], deadEffect: ["deadKind"], conflictEvent: ["note"], upload: ["backupZipBase64"], rewindId: ["rewindNote"], inkEvent: ["note"], block: ["moduleTag"], blockNote: ["block"], blockNoteHash: ["block"], blockAt: ["block"],
-  collabEditor: ["note"], collabTyping: ["note"], peerCode: ["peerRequest"], peerSecret: ["peerAdded"], peerCut: ["peerCredential"], peerHave: ["peerJoined"], peerPages: ["peerJoined"],
+  collabEditor: ["note"], collabTyping: ["note"], peerCode: ["peerRequest"], peerSecret: ["peerAdded"], peerCut: ["peerCredential"], peerHave: ["peerJoined"], peerPages: ["peerJoined"], mediaBytes: ["media"],
 };
 
 const collect = async (stream: NodeJS.ReadableStream): Promise<Buffer> => {
@@ -206,7 +209,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
   const o: SweepObjects = {
     ws, canary, attrKey: SWEEP_ATTR_KEY, epoch: "", note: id("note"), child: id("child"), otherNote: id("otherNote"), trashed: id("trashed"),
     tag: "", otherTag: "", task: "", edge: "", canvas: id("canvas"), event: "", noteView: "", tagView: "", space: "", moduleTag: "", placedTask: "",
-    pointer: "", deleteEvent: "", focus: "", sticker: "", trashedSticker: "", reviewNote: id("reviewNote"), fnTag: "", agent: "", handle: "", aiNote: id("aiNote"), credential: "", member: "", memberToken: "", feed: "", article: "", media: "",
+    pointer: "", deleteEvent: "", focus: "", sticker: "", trashedSticker: "", reviewNote: id("reviewNote"), fnTag: "", agent: "", handle: "", aiNote: id("aiNote"), credential: "", member: "", memberToken: "", feed: "", article: "", media: "", mediaBytes: "",
     temporarySession: "", openSessionTicket: "", session: "", endedSession: "", suggestion: "", agentNote: id("agentNote"), agentEvent: "", agentRun: "", approval: "", deadEffect: "", deadKind: need.has("deadKind") ? `sweepdead${canary.toLowerCase()}` : "",
     conflictEvent: "", calendar: "", upload: "", backupZipBase64: "", rewindNote: id("rewindNote"), rewindId: "", inkEvent: "", block: "", blockNote: "", blockNoteHash: "", blockAt: "", mute: "", historyArriving: "",
     peerRequest: "", peerCode: "", admitTicket: "", peerAdded: "", peerSecret: "", peerCredential: "", peerCut: "",
@@ -272,6 +275,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     if (!stored.ok) throw new Error(`media: ${stored.reason}`);
     o.media = stored.filename;
   }
+  if (need.has("mediaBytes")) o.mediaBytes = Buffer.from((await mediaFiles().read(o.media))!).toString("base64");
   if (need.has("feed")) {
     o.feed = (await seedQ<{ id: string }>(
       `INSERT INTO rss_subscriptions (workspace_id, space_id, title, url, created_by_actor_id)

@@ -20,7 +20,7 @@
 - 分頁：文字＋2px 底線；**筆記的分頁與側欄的分頁是同一個元件**；分頁列高 42px。頂列 48px。
 - 圖示按鈕靜止時沒有框、沒有底色。小標籤（chip）：膠囊形、淡色底、12px 字。AI 面板的提問：靠右、淡色底的方塊。
 - 內文 16px／行高 1.8，欄寬上限約 640px；標題 34px 粗體；二級標題 20px。
-- 觸控目標：手機與平板 44px。
+- 觸控目標：手機與平板 44px（基準裡的 12 個畫面現況：手機 1 處、平板 28 處未達，原因見 §4.11；基準以外的畫面只量不守）。
 - 深色：底 `#171716`、字 `#f1f0ec`、細線 `#2c2c2a`、強調色調亮。
 
 **相對於業主看過的示意圖，我調整或補充的地方**（每一條都有理由，業主可以推翻）：
@@ -67,6 +67,7 @@
 | 透明度 `opacity` | 0、0.5、0.7（1 是預設） | `fe-css-opacity`：**8 條／4 檔**（2026-11-30 第十四批從 149 降下來；剩下 3 條是動畫中途的一格：`rss-enter-*` 進場的 0.4 與 `phone-ai-pulse` 呼吸的 0.35，換成 0.5 會讓動畫幾乎看不出變化；另 5 條在與已發布網站共用的 `MarkdownRenderer.css`、`StepsFigure.css`，網站外觀凍結） | 15 種（0.25–0.96）；剩 0.35、0.4（只在動畫裡） |
 | 動畫時間 `transition-ms` | 120、200（0 即無動畫）；一種緩動 | `fe-css-duration`：**10 條／7 檔**；緩動 `fe-css-easing`：**11 條／8 檔**（2026-11-30 第十三批從 66、29 降下來；剩下的是刻意拉長的提示：找到的字閃一下 1.8 秒、手寫範圍標記 2.4 秒、新加的行亮 1 秒、畫布樹淡出前停 4.6 秒、登入遮罩延遲 1.5 秒出現、側欄彈開的進度線用等速，以及與已發布網站共用的 `MarkdownRenderer.css`、`StepsFigure.css`） | 原本 21 種時間；現在互動一律 `--onden-motion-fast`，面板與展開 `--ac-duration-panel`，緩動 `--onden-motion-ease` |
 | 焦點框 `focus-ring` | `--ac-focus-outline`：2px 實線，外距 2（會被裁切的列用內距 -2） | `fe-css-focus-ring`：**8 條／4 檔**（2026-11-29 第十批從 44 降下來；剩下的是選取與滑過的框，以及提示訊息上跟著文字顏色的焦點框，因為提示的底色會變）（outline 的字面值，以及 `:focus` 規則裡不是焦點 token 的 box-shadow） | 8 處寫死的 outline／outline-offset（選取、滑過的框，提示訊息的焦點框） |
+| 選取與滑過 `state-look` | 每種角色一種樣子（§4.19）：清單列 `--ac-selected`、分段選擇 `--ac-accent`＋`--ac-accent-ink`、分頁 `--ac-bar-bottom`、內容 `--ac-shadow-card-selected`；滑過只有 `--ac-overlay-hover` | `fe-css-state-look`：**嚴格（0 條）**（2026-12-06 第三十二批從 95 清到 0；沒有基準。例外共 21 處，都用 `appearance-ok` 逐條寫理由：實心按鈕滑過加深自己的底色 13 處、亮著的白板工具 1 處、白板卡片／連線把手／頁面文字框／歷史時間軸的內容 4 處、錄音中的危險色、色票、提示的深色底各 1 處；已發布網站的 `siteFrame.css` 凍結不管） | 選取長相 42 種、滑過 49 種；選取與滑過同色（`--ac-overlay-hover`）3 處 |
 | 斷點 `breakpoint` | 600、900、1280 | `fe-css-media-width`（只擋**寬度**條件） | 3 個；`height`、`orientation` 等沒人管 |
 | 容器寬度 `container-width`（`@container` 的寬度條件） | 暫沿用 600、900、1280；**容器刻度待擁有者決定** | `fe-css-container-width`：**5 條／5 檔**（凍住現況，只准減；偵測與 `@media` 是同一個函式，只是規則 id 分開，因為 `@media` 那條是嚴格模式，而容器量的是面板、卡片、對話框，不是視窗；目前 13 處 `@container`，8 處已在三個刻度上，5 處不在：1180、719、480、560、440） | 寬度條件 8 種（440、480、560、600、719、900、1180、1280） |
 | 固定位置 `position-fixed` | 只准 `components/ui` | `fe-css-position-fixed` | — |
@@ -216,8 +217,8 @@ A 幾乎沒有陰影：層次靠留白與細線。
 
 **觸控目標用「實際量到的可點大小」判定**（業主 2026-11-17 的要求）：在 `pointer: coarse` 的裝置上，每個 button、連結、tab、輸入框、可點的列，**可點的範圍寬與高都要 ≥ 44 CSS px**；不必把畫出來的框變高，可以用看不見的擴大點擊範圍（`.tap-target` 的偽元素、外包的可點容器）達成。普查在觸控模擬下用 `elementFromPoint` 從四邊往外量，擴大的範圍算進去，所以第一批改完可以用同一個數字比前後（`tap-target`）。判斷依 `(pointer: coarse)`，不依寬度：1280×800 的平板橫放是桌面版面，仍然是手指在點。
 
-**第一批（觸控目標）已做的**：共用零件在 `pointer: coarse` 下改——`global.css` 的擴大點擊範圍清單、`.ui-btn--icon.ui-btn--sm` 與 `.ui-segment` 的 44、側欄的列與展開箭頭（`OverviewSidebar.css`）、頂列的控制項（`AppTopbar.css`）、設定清單與搜尋框；面板拖曳邊（`.pane-resizer`）在觸控裝置上可抓範圍 24px（線仍是 2px）。守門：`scripts/tap-target-baseline.json`（Tab S9 尺寸 1204×714 與手機 390 的各畫面「不到 44」數量，只減不增；`npm run style:census -- --check-taps`，手動）。普查的量法用二分逼近邊界，所以剛好 44 的擴大範圍讀作 44，不是 43。**第三十一批（2026-12-01）已做的**：麵包屑的上層筆記名在觸控裝置上用「內距加等量負外距」補到 44 高（名字會被 `overflow` 切成 …，偽元素會被切掉；列高不變）；白板頁本子的縮放鈕、首頁歡迎橫幅的按鈕與關閉、快速記錄的「儲存」加進 `global.css` 的擴大清單。
-還沒到 44 的（逐條理由）：「移到…」字（麵包屑旁，緊貼標題，向下再擴會蓋住標題的字，只向上長到 37）；標題旁的標籤與「＋」、灰字行的空間標籤（那一行刻意只留 44 高，字之間 12px，再擴會互蓋）；筆記邊緣的標題刻度（每條高 20、間隔 4，上下相鄰，高度補不到 44 又不重疊）；筆記右上的「資訊／問 AI／更多動作」（三個圖示按鈕間隔只有 8，各自最多 40–45）；資訊欄關係區的小標題按鈕（量到 36，被下面的內容壓住）；日記的行內筆記連結（WCAG 行內例外）；白板卡片上的小按鈕與卡片標題輸入（卡片本身會被拖動，擴大範圍會吃掉拖動區）。
+**第一批（觸控目標）已做的**：共用零件在 `pointer: coarse` 下改——`global.css` 的擴大點擊範圍清單、`.ui-btn--icon.ui-btn--sm` 與 `.ui-segment` 的 44、側欄的列與展開箭頭（`OverviewSidebar.css`）、頂列的控制項（`AppTopbar.css`）、設定清單與搜尋框；面板拖曳邊（`.pane-resizer`）在觸控裝置上可抓範圍 24px（線仍是 2px）。守門：`scripts/tap-target-baseline.json`（Tab S9 尺寸 1204×714 與手機 390 的各畫面「不到 44」數量，只減不增；`npm run style:census -- --check-taps`，手動）。普查的量法用二分逼近邊界，所以剛好 44 的擴大範圍讀作 44，不是 43。**第三十一批（2026-12-01）已做的**：麵包屑的上層筆記名在觸控裝置上用「內距加等量負外距」補到 44 高（名字會被 `overflow` 切成 …，偽元素會被切掉；列高不變）；白板頁本子的縮放鈕、首頁歡迎橫幅的按鈕與關閉、快速記錄的「儲存」加進 `global.css` 的擴大清單。 **第三十四批（2026-12-06）已做的**：普查的量法把「不會被按到的東西」排除（`pointer-events: none`、`inert` 的預覽）；基準裡的 12 個畫面：平板 50 → 28、手機 7 → 1。基準仍只有這 12 個畫面（手機 390、平板 1204×714 各 12）：擁有者 2026-12-06 同意把基準以外量到的畫面納入基準，但併入 main 後普查跑不起來（第一次開啟已改為空白，`layout-audit/env.mjs` 的 `READY_TEXT` 等不到歡迎筆記），沒有重量，所以那些畫面還沒寫進基準，仍待 `--write-taps` 補寫；先前量到的「平板 87、手機 13 處」是併入 main 之前的數字，沒有重驗。改法一律在 `pointer: coarse` 下：圖示鈕與關閉鈕、搜尋框與設定欄位、清單列（上層選單、近旁筆記、AI 來源）長到 44；筆記頂列的「移到…」與上層名稱補高；簡報縮圖與「新增投影片」。**還沒做、留在基準的**：筆記右緣的標題小橫線（`note-edge-line`，一條 20 高，做成 44 會變成很長的條）、側欄展開箭頭（左邊貼側欄邊、右邊是標題，只有 32 寬）、白板卡片上的控制項（跟著畫布縮放，100% 縮放時是 44）、文字行內的 `[[連結]]` 與任務核取方塊（擴大會蓋到上下行）、日記時間軸上的「開始專注」。
+還沒到 44 的（逐條理由）：「移到…」字（麵包屑旁，緊貼標題，向下再擴會蓋住標題的字，只向上長到 37）；標題旁的標籤與「＋」、灰字行的空間標籤（那一行刻意只留 44 高，字之間 12px，再擴會互蓋）；筆記邊緣的標題刻度（每條高 20、間隔 4，上下相鄰，高度補不到 44 又不重疊）；日記的行內筆記連結（WCAG 行內例外）；白板卡片上的小按鈕與卡片標題輸入（卡片本身會被拖動，擴大範圍會吃掉拖動區）。
 
 真機基準（業主的 Galaxy Tab S9，`pointer: coarse`，視窗 1204×714，寬或高任一邊 <44 算不到）：
 
@@ -307,6 +308,27 @@ A 幾乎沒有陰影：層次靠留白與細線。
 
 600（手機）、900（以下用手機版面）、1280（桌面）；不新增。觸控大小跟著 `(pointer: coarse)`，不跟寬度。`fe-css-media-width` 只管 `@media` 的 `width` 條件；`@container` 的寬度條件由 `fe-css-container-width` 用同一個函式讀（刻度未決，見 §三；建議：容器沿用 600／900／1280，但允許把 440、480、560 這類「窄面板」併成 600，719 併成 600 或 900，1180 併成 900 或 1280，由擁有者決定每個容器的併法）；`height`、`orientation`、`hover`、`pointer`、`prefers-*` 目前沒有規則（原始碼裡 `pointer: coarse` 40 處、`hover: none` 11 處、`prefers-reduced-motion` 22 處）。
 
+### 4.19 選取與滑過 `state-look`
+
+**每種角色只有一種樣子；選取永遠不能和滑過同一個樣子；已選取的項目被滑過，仍是選取的樣子**（salt.md 的結論：每一種狀態只有一種樣子、滑過≠選取、一個「選中」記號）。
+
+| 角色 | 例子 | 樣子 |
+| --- | --- | --- |
+| A 列的「目前這一個」 | 樹、清單、選單項目、側欄、結果列、鍵盤游標所在的列；「目前在哪裡／目前的檢視」：頂列模式、編輯／分割／預覽（`Segmented`）、側欄與資訊面板的開關（開著時） | 底色 `--ac-selected`、字 `--ac-ink`；不再另加左邊的色條或框 |
+| B 選中／按下 | 工具列裡按下的工具、篩選膠囊、檢視切換按鈕（實心 accent 只留給這些，不用在「目前在哪裡」） | 底色 `--ac-accent`、字 `--ac-accent-ink` |
+| C 目前這一頁 | 筆記分頁、面板分頁（同一種） | 字 `--ac-ink`＋底線 `--ac-bar-bottom`，不加底色 |
+| D 內容的選取 | 白板卡片、手寫的顏色色票 | `--ac-shadow-card-selected`、`--ac-shadow-swatch-chosen*`（屬於內容，保留） |
+| E 滑過 | 以上所有東西 | 只有底色 `--ac-overlay-hover`；字色不變 |
+
+規則看的是選擇器**最後一段**（元素本身；`:not()`、`:has()`、偽元素不算）：含 `[aria-selected=true]`、`[aria-checked=true]`、`[aria-current]`、`[aria-pressed=true]`、`[data-state=active|on|checked]`、`.is-active／.is-selected／.is-current`、`.x--active／--selected／--current`、`.active／.selected／.current` 的是「選取」，含 `:hover` 的是「滑過」。同一條規則兩者都有（`.a:hover, .a.active`）就一定違規，要拆成兩條；被選取的列要滑過時維持選取的樣子，寫成 `.a.active, .a.active:hover`。
+`background`、`background-color`、`box-shadow` 只准上表的 token 與 `transparent`／`none`；字面顏色、`color-mix()`、`--ac-accent-soft` 都違規。
+
+**偵測器只擋 token、不分角色**：`--ac-selected` 與 `--ac-accent` 對任何選取規則都放行，清單列該用哪個、工具列按下該用哪個，靠上表與審查，不是守門保證的。偵測器的選取選擇器（`appearanceLook.mjs` 的 `STATE_SELECTOR`）與強制色彩規則（`ui.css`）的選擇器是兩份清單，新增選取記號時要兩邊一起改，以偵測器為準。
+
+**例外**（`/* appearance-ok css-state-look: 理由 */`，逐條）：實心按鈕（主要、危險、確認）滑過是加深自己的底色，不能換成淡色；錄音中的危險色；色票滑過要看到自己的顏色；深色底的提示。已發布網站的 `siteFrame.css` 凍結。
+`--ac-accent-soft` 還有別處在用（沒有併掉）：標籤、徽章與提示的底色，不是選取；`--ac-selected` 與 `--ac-accent-soft` 幾乎同色的問題，這批只讓選取不再讀 `--ac-accent-soft`，併掉要等其他用途也搬完。
+**強制色彩模式**（高對比，#2060）：底色會被系統拿掉，所以 `components/ui/ui.css` 的一條 `@media (forced-colors: active)` 給所有選取／按下／目前的東西加一圈系統選取色（`Highlight`）的內框，A、B、C 共用這一處。
+
 ## 五、守門怎麼做
 
 **同一套機制，沒有第二套**：偵測寫在 `packages/frontend/scripts/appearanceLook.mjs`（CSS 用 postcss，TSX 用 TypeScript 的語法樹），
@@ -330,6 +352,7 @@ A 幾乎沒有陰影：層次靠留白與細線。
 | `fe-css-control-height` | **選擇器像控制項**的 `height`／`min-height`／`block-size` 的 px／rem 字面值（定義與看不到的見 §4.11） | `var()`、`auto`、`%`、`em`、0 | `--ac-control-sm`／`md`（28／32）、`--ac-tap`（44） |
 | `fe-css-max-width` | `max-width`／`max-inline-size` 的 px／rem／em／ch 字面值（分不出是不是文字欄） | `%`、`vw`、`none`、`var()` | `--ac-prose-max`（640）、`--ac-list-max`（720）、`--ac-width-sm`／`md`／`lg`（320／400／560） |
 | `fe-css-focus-ring` | `outline`、`outline-offset`、`outline-width`、`outline-style` 的長度或線型字面值；`:focus`／`:focus-visible`／`:focus-within` 規則裡沒有引用「名字含 focus 的 token」的 `box-shadow` | `none`、0、`var()`；`box-shadow: none` | `outline: var(--ac-focus-outline)` 加 `--ac-focus-offset`／`--ac-focus-inset` |
+| `fe-css-state-look` | 選取規則或 `:hover` 規則（看元素本身）的 `background`／`background-color`／`box-shadow`：滑過用了 `--ac-overlay-hover` 以外的值，或選取用了 `--ac-selected`／`--ac-accent`／`--ac-bar-bottom`／卡片與色票選取 token 以外的值（含 `--ac-overlay-hover`、字面顏色、`color-mix()`） | `transparent`、`none`、繼承類關鍵字；`appearance-ok` 附理由 | 角色表見 §4.19 |
 | `fe-icon-size` | 圖示元素（lucide 匯入、`...Icon` 元件、指到圖示的區域名字）的 `size={n}`（或 `size="n"`、`x ? 18 : 15` 的每個數字）字面值，**不是 12、16、20、24** | 變數；不是圖示的元件（`<Background size={1}>`） | 12／16／20／24（常數 `lib/iconSize.ts` 之後建立） |
 | `fe-icon-stroke` | 同上的圖示元素的 `strokeWidth` 字面值，**不是 1.5** | 變數 | 1.5 |
 

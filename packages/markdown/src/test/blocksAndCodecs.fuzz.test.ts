@@ -5,6 +5,7 @@
 // fixed point. Replay: FUZZ_SEED=<seed> npm run test:fuzz.
 
 import { describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import {
   parseBlocks, parseLegacyBlocks, legacyBlockAnchors, anchoredBlocks, mayHaveBlocks, addBlockTag, blockTagSlot, blocksParsable, BLOCK_PARSE_MAX,
@@ -193,7 +194,7 @@ describe("ink codec and ink SVG", () => {
     }), fuzzParams(300));
   });
 
-  it.fails("FINDING a stroke whose id is an Object.prototype name (`__proto__`, `constructor`) makes inkToSvg throw", () => {
+  itFailsBecause(/__proto__: expected \[Function\] to not throw an error but 'TypeError: int/)("FINDING a stroke whose id is an Object.prototype name (`__proto__`, `constructor`) makes inkToSvg throw", () => {
     // ink_data `{"version":1,"strokes":[{"id":"__proto__","points":[[0,0],[5,5]],"color":"red","size":4,"toolId":"pen"}],"erased":{},"page":{"width":1000}}`
     // is valid JSON that decodeInk accepts; the eraser lookup `erased[id]` then finds Object.prototype and
     // `TypeError: intervals is not iterable` escapes. Rendering the drawing (published page, export) fails

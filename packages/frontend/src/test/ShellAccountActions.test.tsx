@@ -198,9 +198,20 @@ describe("one sign-out (lib/signOut.ts)", () => {
   it("the access-revoked screen signs out without waiting for saves, then reloads", async () => {
     const { default: AccessRevokedNotice } = await import("../components/AccessRevokedNotice");
     mocks.prepare.mockResolvedValue(false); // a save that can never land for a removed account
-    render(<AccessRevokedNotice />);
+    render(<AccessRevokedNotice why="removed" />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign out" })); });
     expect(mocks.prepare).not.toHaveBeenCalled();
+    expect(mocks.signOut).toHaveBeenCalled();
+    expect(pageLifecycle.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("an invited email that came without the link sees what to do and a sign-out, not a workspace that never loads", async () => {
+    const { default: AccessRevokedNotice } = await import("../components/AccessRevokedNotice");
+    render(<AccessRevokedNotice why="invite_required" />);
+    expect(screen.getByRole("heading", { name: "Use your invitation link to join" })).toBeTruthy();
+    expect(screen.getByText("Open the invitation link from the person who invited you to finish joining this workspace.")).toBeTruthy();
+    expect(screen.queryByText(/removed/i)).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign out" })); });
     expect(mocks.signOut).toHaveBeenCalled();
     expect(pageLifecycle.reload).toHaveBeenCalledTimes(1);
   });

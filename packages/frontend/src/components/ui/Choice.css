@@ -24,7 +24,7 @@
 }
 .ui-segment--icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 30px; padding: 0; }
 .ui-segment:hover:not([aria-checked="true"]) { background: var(--ac-overlay-hover); }
-.ui-segment[aria-checked="true"] { background: var(--ac-overlay-selected); color: var(--ac-ink); font-weight: var(--ac-fw-semibold); }
+.ui-segment[aria-checked="true"] { background: var(--ac-selected); color: var(--ac-ink); font-weight: var(--ac-fw-semibold); }
 
 .ui-preview-block {
   position: relative; padding: var(--ac-space-6); overflow: hidden;

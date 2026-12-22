@@ -18,20 +18,38 @@ abbrev Frontier := Node → Nat
 def below (F : Frontier) (d : Dot) : Prop := d.seq ≤ F d.origin
 instance (F : Frontier) (d : Dot) : Decidable (below F d) := by unfold below; infer_instance
 
-/-- 從 `T` 拿掉每一個 `Dot ≤ F`、而 `S` 裡沒有的元素。 -/
+/-- `S` 裡有這一筆寫入的某一份副本（去掉值之後相同，`bare`）。「這一台有沒有這一格」按身分認，不看有沒有值：
+實作認元素是按（表、列、單位、來源、序號）（`stampedMerge/unit.ts` 的 `cellKey`），收件是純 join、同一筆寫入有值的勝，
+所以一台只握有沒有值的副本時，後到的有值那份不是「這一台已經有的」，不能被當成已支配而丟掉。 -/
+def HasCopy (S : State) (c : Cell) : Prop := ∃ c' ∈ S.cells, c'.bare = c.bare
+instance (S : State) (c : Cell) : Decidable (HasCopy S c) := by unfold HasCopy; infer_instance
+
+theorem HasCopy.of_mem {S : State} {c : Cell} (h : c ∈ S.cells) : HasCopy S c := ⟨c, h, rfl⟩
+
+theorem HasCopy.mono {S T : State} (h : Sub S T) {c : Cell} : HasCopy S c → HasCopy T c :=
+  fun ⟨c', hc', hb⟩ => ⟨c', h.2.1 c' hc', hb⟩
+
+/-- 從 `T` 拿掉每一個 `Dot ≤ F`、而 `S` 裡沒有的元素。格子按 `bare` 認：`S` 裡有它的任何一份副本（含沒有值的）就不拿掉；
+生命事件與按掉照原樣（它們沒有「沒有值的副本」）。 -/
 def drop (F : Frontier) (S T : State) : State :=
   ⟨T.lives.filter (fun e => decide (¬ (below F e.dot ∧ e ∉ S.lives))),
-   T.cells.filter (fun c => decide (¬ (below F c.dot ∧ c ∉ S.cells))),
+   T.cells.filter (fun c => decide (¬ (below F c.dot ∧ ¬ HasCopy S c))),
    T.dismissals.filter (fun x => decide (¬ (below F x.dot ∧ x ∉ S.dismissals)))⟩
 
 /-- 收件函式。 -/
 def receive (F : Frontier) (S T : State) : State := merge S (drop F S T)
 
-/-- `F` 對第 n 台穩定：宇宙裡每一個 `Dot ≤ F` 的元素，第 n 台都收到過。 -/
+/-- `F` 對第 n 台穩定：宇宙裡每一個 `Dot ≤ F` 的元素，第 n 台都收到過。格子是「收到過它的某一份副本」（`HasCopy`）。 -/
 def StableFor (σ : Sys) (F : Frontier) (n : Node) : Prop :=
   (∀ e ∈ σ.U.lives, below F e.dot → e ∈ (σ.R n).lives) ∧
-  (∀ c ∈ σ.U.cells, below F c.dot → c ∈ (σ.R n).cells) ∧
+  (∀ c ∈ σ.U.cells, below F c.dot → HasCopy (σ.R n) c) ∧
   (∀ x ∈ σ.U.dismissals, below F x.dot → x ∈ (σ.R n).dismissals)
+
+/-- 整份送達下，同一個號碼寫的幾格一起送達（`Inv.together`），所以收到某一份副本就收到了宇宙裡的那一份。 -/
+theorem Inv.mem_of_copy {σ : Sys} (hI : Inv σ) {n : Node} {c : Cell} (hc : c ∈ σ.U.cells)
+    (h : HasCopy (σ.R n) c) : c ∈ (σ.R n).cells := by
+  obtain ⟨c', hc', hb⟩ := h
+  exact hI.together n c' hc' c hc (bare_keys hb).1.symm
 
 theorem drop_sub (F : Frontier) (S T : State) : Sub (drop F S T) T :=
   ⟨fun _ h => (List.mem_filter.mp h).1, fun _ h => (List.mem_filter.mp h).1,
@@ -89,7 +107,7 @@ theorem receive_uncompacted {σ : Sys} (h : Reachable σ) (F : Frontier) (n : No
     · rintro (h | h)
       · exact Or.inl h
       · by_cases hb : below F c.dot
-        · exact Or.inl (hF.2.1 c (hT.2.1 c h) hb)
+        · exact Or.inl (hI.mem_of_copy (hT.2.1 c h) (hF.2.1 c (hT.2.1 c h) hb))
         · exact Or.inr ⟨h, fun h' => hb h'.1⟩
   · constructor
     · rintro (h | ⟨h, _⟩); exact Or.inl h; exact Or.inr h
@@ -360,7 +378,9 @@ theorem dismissDead_reachable {σ : Sys} (h : Reachable σ) : ∀ k, DismissDead
 /-! ## 穩定視界：收件一方的前提，與「壓實過的狀態代表哪些收到過的」 -/
 
 /-- 穩定視界（提案第 2.8、2.12 節的 `F`），對收件的一方：宇宙裡每一個 `Dot ≤ F` 的元素，它都已經收到。
-「送來的元素若在 `F` 之下，收件的一方一定已經握有」就是這一條。 -/
+「送來的元素若在 `F` 之下，收件的一方一定已經握有」就是這一條。
+這裡的格子是**原樣**在 `R` 裡（比 `StableFor` 的「收到某一份副本」強）：整份送達下兩者相等（`Inv.mem_of_copy`：同一個號碼的格一起到），
+`horizon` 把 `GoodFrontier`（按副本）推成這一條；核心定理 `creceive_represents` 只用它，不碰副本。 -/
 def Holds (F : Frontier) (U R : State) : Prop :=
   (∀ e ∈ U.lives, below F e.dot → e ∈ R.lives) ∧
   (∀ c ∈ U.cells, below F c.dot → c ∈ R.cells) ∧
@@ -504,7 +524,7 @@ theorem T_lives_mem_mu {e : LifeEvent} (h : e ∈ T.st.lives)
     exact Or.inr ⟨h, by simp [hbe]⟩
 
 theorem mu_cells_cases {c : Cell} (h : c ∈ (mu C T).cells) :
-    c ∈ C.st.cells ∨ (c ∈ T.st.cells ∧ (below (hor C T) c.dot → c ∈ C.st.cells)) := by
+    c ∈ C.st.cells ∨ (c ∈ T.st.cells ∧ (below (hor C T) c.dot → HasCopy C.st c)) := by
   simp only [mu, union_cells, withFloor, drop, List.mem_append, List.mem_filter,
     decide_eq_true_eq] at h
   rcases h with h | ⟨h1, h2⟩
@@ -516,11 +536,9 @@ theorem C_cells_mem_mu {c : Cell} (h : c ∈ C.st.cells) : c ∈ (mu C T).cells 
   exact Or.inl h
 
 theorem T_cells_mem_mu {c : Cell} (h : c ∈ T.st.cells)
-    (hb : below (hor C T) c.dot → c ∈ C.st.cells) : c ∈ (mu C T).cells := by
-  by_cases hbe : below (hor C T) c.dot
-  · exact C_cells_mem_mu (hb hbe)
-  · simp only [mu, union_cells, drop, List.mem_append, List.mem_filter]
-    exact Or.inr ⟨h, by simp [hbe]⟩
+    (hb : below (hor C T) c.dot → HasCopy C.st c) : c ∈ (mu C T).cells := by
+  simp only [mu, union_cells, drop, List.mem_append, List.mem_filter, decide_eq_true_eq]
+  refine Or.inr ⟨h, fun ⟨hbe, hn⟩ => hn (hb hbe)⟩
 
 theorem mu_dis_cases {x : DismissEvent} (h : x ∈ (mu C T).dismissals) :
     x ∈ C.st.dismissals ∨ x ∈ T.st.dismissals := by
@@ -573,10 +591,10 @@ theorem creceive_represents {U R₁ R₂ : State} {C₁ C₂ : CState}
     · exact C_dis_mem_mu (h₁.disSup x hx hns₁)
     · exact T_dis_mem_mu (h₂.disSup x hx (fun h => hns (stableDismiss_mono m₂ h)))
         (fun hb => h₁.disSup x (hH.2.2 x (h₂U.2.2 x hx) hb) hns₁)
-  have cellBelow : ∀ c ∈ (mu C₁ C₂).cells, below (hor C₁ C₂) c.dot → c ∈ C₁.st.cells := by
+  have cellBelow : ∀ c ∈ (mu C₁ C₂).cells, below (hor C₁ C₂) c.dot → HasCopy C₁.st c := by
     intro c hc hb
     rcases mu_cells_cases hc with h | ⟨_, h⟩
-    · exact h
+    · exact HasCopy.of_mem h
     · exact h hb
   have cellY : ∀ c ∈ (mu C₁ C₂).cells, c ∈ (union R₁ R₂).cells := by
     intro c hc
@@ -655,8 +673,9 @@ theorem creceive_represents {U R₁ R₂ : State} {C₁ C₂ : CState}
   -- 那種格收件的一方早就結束了，不會在 mu 裡
   have endMu : ∀ c ∈ (mu C₁ C₂).cells, ended (union R₁ R₂) c → ended (mu C₁ C₂) c := by
     intro c hc hen
-    have notEnded : below (hor C₁ C₂) c.dot → ¬ ended R₁ c := fun hb hen =>
-      (mem_norm_cells.mp ((h₁.cells c).mp (cellBelow c hc hb))).2.2.1 hen
+    have notEnded : below (hor C₁ C₂) c.dot → ¬ ended R₁ c := fun hb hen => by
+      obtain ⟨c', hc', hbare⟩ := cellBelow c hc hb
+      exact (mem_norm_cells.mp ((h₁.cells c').mp hc')).2.2.1 ((ended_bare hbare).mpr hen)
     -- 被按掉：穩定的按掉只可能按掉 G 之下的格，那一格在收件的一方已經結束
     have disMu : dismissed (union R₁ R₂) (c.dot, c.unit) → dismissed (mu C₁ C₂) (c.dot, c.unit) := by
       rintro ⟨x, hx, hxi⟩
@@ -702,7 +721,7 @@ theorem creceive_represents {U R₁ R₂ : State} {C₁ C₂ : CState}
          fun he => hne (ended_mono (fun e he => List.mem_append_right _ he)
            (fun x hx => List.mem_append_right _ hx) he),
          fun hs => hsh (shadowed_mono (fun x hx => List.mem_append_right _ hx) hs)⟩)
-      exact T_cells_mem_mu hc₂ (fun hb => inC₁ (hH.2.1 c (h₂U.2.1 c h) hb))
+      exact T_cells_mem_mu hc₂ (fun hb => HasCopy.of_mem (inC₁ (hH.2.1 c (h₂U.2.1 c h) hb)))
   have hcells := norm_equiv hU hYU cellY (fun c hc => ⟨endY c, endMu c hc⟩) toMu
   refine ⟨?_, fun c => ?_, fun e he => ?_, fun e he hns => ?_, fun x hx => ?_,
     fun x hx hns => ?_⟩
@@ -875,7 +894,7 @@ theorem goodFrontier_future {σ σ' : Sys} {K : List Node} {F : Frontier}
   refine ⟨fun k hk => ⟨fun e he hb => ?_, fun c hc hb => ?_, fun x hx hb => ?_⟩,
     fun o => Nat.lt_of_lt_of_le (hF.2 o) (hold.next o)⟩
   · exact (hf.grows k).1 e ((hF.1 k hk).1 e ((hold.lives e he).resolve_right (old hb)) hb)
-  · exact (hf.grows k).2.1 c ((hF.1 k hk).2.1 c ((hold.cells c hc).resolve_right (old hb)) hb)
+  · exact HasCopy.mono (hf.grows k) ((hF.1 k hk).2.1 c ((hold.cells c hc).resolve_right (old hb)) hb)
   · exact (hf.grows k).2.2 x ((hF.1 k hk).2.2 x ((hold.dis x hx).resolve_right (old hb)) hb)
 
 /-- 系統裡的穩定視界：σ 時第 k 台收到過的，放在更晚的 σ' 的宇宙裡看，
@@ -895,7 +914,8 @@ theorem horizon {σ σ' : Sys} (h : Reachable σ) (hf : Future σ σ') (k : Node
       have := hF.2 d.origin; unfold below at hb; omega
     refine ⟨fun e he hb => ?_, fun c hc hb => ?_, fun x hx hb => ?_⟩
     · exact (hF.1 k hk).1 e ((hf.older.lives e he).resolve_right (old hb)) hb
-    · exact (hF.1 k hk).2.1 c ((hf.older.cells c hc).resolve_right (old hb)) hb
+    · have hcU := (hf.older.cells c hc).resolve_right (old hb)
+      exact hI.mem_of_copy hcU ((hF.1 k hk).2.1 c hcU hb)
     · exact (hF.1 k hk).2.2 x ((hf.older.dis x hx).resolve_right (old hb)) hb
 
 /-! ## 性質 7b、7c -/

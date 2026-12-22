@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { TimeZonePicker } from "../components/TimeZonePicker";
 import { Button, Select, Switch } from "../components/ui";
-import { useAppSelector } from "../lib/appStore";
+import { useIsOwner, useChosenTimeZone, useDayStartHour, useWorkspaceZone } from "../lib/appStore";
 import { useT } from "../lib/i18n";
 import { changeClockAsking } from "../components/workspaceClockChange";
 import { asksAboutDeviceZone, timeZoneAskPref } from "../lib/timeZonePrefs";
-import { deviceTimeZone, hourLabel, workspaceZoneOf, zoneLabel } from "../lib/workspaceTime";
+import { deviceTimeZone, hourLabel, zoneLabel } from "../lib/workspaceTime";
 import { DataRow } from "./DataRow";
 import OwnerLock from "../components/OwnerLock";
 import type { SettingContext } from "../lib/settingsTypes";
@@ -33,9 +33,9 @@ function useClockChange() {
 
 export default function TimeSetting({ ctx }: { ctx: SettingContext }) {
   const t = useT();
-  const isOwner = useAppSelector((s) => s.data.actor_is_owner === true);
-  const chosen = useAppSelector((s) => s.data.workspace.time_zone ?? null);
-  const zone = useAppSelector((s) => workspaceZoneOf(s.data)) ?? "UTC";
+  const isOwner = useIsOwner();
+  const chosen = useChosenTimeZone();
+  const zone = useWorkspaceZone() ?? "UTC";
   const ask = timeZoneAskPref.useValue();
   const { busy, change } = useClockChange();
   const device = deviceTimeZone();
@@ -75,8 +75,8 @@ export default function TimeSetting({ ctx }: { ctx: SettingContext }) {
  *  still counts as the day before. Workspace-wide, owner only. */
 export function DayStartSetting({ ctx }: { ctx: SettingContext }) {
   const t = useT();
-  const isOwner = useAppSelector((s) => s.data.actor_is_owner === true);
-  const dayStartHour = useAppSelector((s) => s.data.workspace.day_start_hour ?? 0);
+  const isOwner = useIsOwner();
+  const dayStartHour = useDayStartHour();
   const { busy, change } = useClockChange();
   return (
     <DataRow

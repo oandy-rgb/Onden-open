@@ -42,6 +42,7 @@
 // SAFETY: only runs against a *_test database; skips otherwise.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
@@ -692,7 +693,7 @@ describe.skipIf(!isTestDb)("inbox and RSS reader: model-based random test", () =
   // sequence (the literal case below). Broken
   // invariant: one live note per article per person. rss_staging.saved_node_id is one column per article, so
   // after A's save overwrites B's pointer, B's next save cannot see B's own note and creates a second one.
-  it.fails("B saves, A saves, B saves again: B ends with two live notes of the same article (nightly 2026-11-05)", async () => {
+  itFailsBecause(/\[#\d+(?:\.\d+)? Save\(B, src#\d+(?:\.\d+)?, art#\d+(?:\.\d+)?\)\] a person has more than one live note of an ar/)("B saves, A saves, B saves again: B ends with two live notes of the same article (nightly 2026-11-05)", async () => {
     await runCommands([
       new SetFeed(1, [[0, 0]]), new Subscribe("A", 1, true),
       new Save("B", 0, 0), new Save("A", 0, 0), new Save("B", 0, 0),
@@ -702,14 +703,14 @@ describe.skipIf(!isTestDb)("inbox and RSS reader: model-based random test", () =
   // F1, the literal sequence of PROPS_SEED=104376501 (replayPath "CBCBBHD/O:qG"): two people save the same article of a
   // shared feed, the second person twice. Pinned as the same defect, with what each person ends up holding
   // (asserted below the failing line so the case shows the whole picture when it is fixed): nothing a person wrote is lost.
-  it.fails("F1 literal: Subscribe(A, shared), Refresh, Save(B), Save(A), Save(B): B holds two live notes of the article (seed 104376501)", async () => {
+  itFailsBecause(/\[#\d+(?:\.\d+)? Save\(B, src#\d+(?:\.\d+)?, art#\d+(?:\.\d+)?\)\] a person has more than one live note of an ar/)("F1 literal: Subscribe(A, shared), Refresh, Save(B), Save(A), Save(B): B holds two live notes of the article (seed 104376501)", async () => {
     await runCommands([
       new Subscribe("A", 0, true), new SetFeed(0, [[0, 0]]), new Refresh("A", 0, false),
       new Save("B", 0, 0), new Save("A", 0, 0), new Save("B", 0, 0),
     ]);
   }, 120_000);
 
-  // Only what must hold whichever way F1 is decided: nothing a person saved is lost (the defect itself is the `it.fails` above).
+  // Only what must hold whichever way F1 is decided: nothing a person saved is lost (the defect itself is the `itFailsBecause` above).
   it("F1: after B, A, B save the same article, B's first note and A's note are both still live", async () => {
     const real = await newReal();
     const model = new Model(real);

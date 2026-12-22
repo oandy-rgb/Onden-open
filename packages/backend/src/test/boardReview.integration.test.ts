@@ -1,6 +1,6 @@
 // Whiteboard review 2026-11-11 (docs/archive/deep-review-board-2026-11-11.md): the places where a board
 // meets another feature (trash, purge, move to another space, retry after a lost reply, two devices).
-// Each `it.fails` pins a confirmed defect; its name states the behaviour that is right.
+// Each `itFailsBecause` pins a confirmed defect; its name states the behaviour that is right.
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 

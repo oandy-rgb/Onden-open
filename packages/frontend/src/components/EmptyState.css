@@ -82,7 +82,7 @@
 }
 
 .onden-empty-state-cta:hover:not(:disabled) {
-  background: var(--ac-accent-hover);
+  /* appearance-ok css-state-look: 實心按鈕滑過是加深自己的底色，不是加一層淡色 */ background: var(--ac-accent-hover);
 }
 
 .onden-empty-state-cta:focus-visible {

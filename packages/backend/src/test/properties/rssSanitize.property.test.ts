@@ -29,13 +29,14 @@
 //      Markdown, rendered with the app profile, shows the article's words
 //
 // Known defects on main are KNOWN cases: a property over the part of the domain where the defect
-// lives is `it.fails` (red the day it is fixed: drop the `.fails`), next to a minimal named case.
+// lives is `itFailsBecause` (red the day it is fixed: change it back to `it`), next to a minimal named case.
 // Everything else runs over the rest of the domain and must stay green. No invariant is weakened:
 // the domains only split which test owns a failure.
 //
 // Replay: PROPS_SEED=<seed> PROPS_RUNS=<n> npx vitest run src/test/properties/rssSanitize.property.test.ts
 
 import { afterAll, describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
@@ -204,7 +205,7 @@ describe("1-3. cleaned bodies are safe, keep every visible word, and cleaning tw
     ["text-js", "the word JavaScript: is deleted from prose (the last javascript: rule in sanitizeFeedHtml is not tag-aware)"],
   ];
   for (const [defect, what] of KNOWN) {
-    it.fails(`KNOWN ${defect}: ${what}`, async () => {
+    itFailsBecause(/sanitizeFeedHtml\([^\n]*\) = [^\n]*: expected \[[^\n]*\] to deeply equal \[\]/)(`KNOWN ${defect}: ${what}`, async () => {
       await checkAsync(fc.asyncProperty(docArb({ defects: [defect], force: true }), async (doc) => { expectClean(doc); }));
     }, 120_000);
   }
@@ -225,7 +226,7 @@ describe("1-3. cleaned bodies are safe, keep every visible word, and cleaning tw
     ["text-js", "<p>JavaScript: The Good Parts is a book</p>", "the title of the book loses its first word"],
   ];
   for (const [defect, html, why] of MINIMAL) {
-    it.fails(`KNOWN (minimal) ${defect}: ${why}`, () => {
+    itFailsBecause(/sanitizeFeedHtml\([^\n]*\) = [^\n]*: expected \[[^\n]*\] to deeply equal \[\]/)(`KNOWN (minimal) ${defect}: ${why}`, () => {
       // The text a reader must still see is every text node of the input outside script/style.
       const parts: Part[] = tokenizeHtml(html).flatMap((t) => (t.type === "text" && !t.raw ? [{ html: "", visible: t.text }] : []));
       for (const [name, output, clean] of cleanedBoth(html).slice(0, 1)) expect(violations(parts, output, clean), `${name}(${JSON.stringify(html)}) = ${JSON.stringify(output)}`).toEqual([]);
@@ -319,7 +320,7 @@ describe("4. time grows about linearly with the input (unclosed tags, 10 KB / 10
   // KNOWN: htmlToMarkdown.ts parse() builds one nested element per unclosed tag and textOf / blocks / inline recurse
   // over them: a few thousand to tens of thousands of open tags is "Maximum call stack size exceeded", so POST /items/:id/save answers 500.
   for (const unit of DEEP) {
-    it.fails(`KNOWN: htmlToMarkdown does not throw on 100 KB of ${JSON.stringify(unit)}`, () => {
+    itFailsBecause(/expected \[Function\] to not throw an error but 'RangeError: Maximum call /)(`KNOWN: htmlToMarkdown does not throw on 100 KB of ${JSON.stringify(unit)}`, () => {
       expect(() => htmlToMarkdown(make(unit, 100_000))).not.toThrow();
     });
   }
@@ -366,7 +367,7 @@ describe("5. saving as a note keeps the article's words as literal text", () => 
     ["[", fc.constantFrom("[x](y)", "[link](https://example.com)", "![img](u)"), "[text](url) becomes a link (htmlToMarkdown.ts escapeInline only escapes [[)"],
   ];
   for (const [name, trigger, what] of TRIGGERS) {
-    it.fails(`KNOWN ${name}: ${what}`, async () => {
+    itFailsBecause(/expected \[ Array\(\d+(?:\.\d+)?\) \] to deeply equal \[\]/)(`KNOWN ${name}: ${what}`, async () => {
       await checkAsync(fc.asyncProperty(paragraphs(trigger), async ([before, withTrigger]) => {
         const ps = [...before, ...withTrigger];
         expect(lostFromNote(ps, articleOf(ps))).toEqual([]);
@@ -389,7 +390,7 @@ describe("5. saving as a note keeps the article's words as literal text", () => 
     ["__init__ and __main__", "double underscores around a word"],
   ];
   for (const [sentence, why] of ALSO) {
-    it.fails(`KNOWN (minimal): "${sentence}" — ${why}`, () => {
+    itFailsBecause(/expected \[ Array\(\d+(?:\.\d+)?\) \] to deeply equal \[\]/)(`KNOWN (minimal): "${sentence}" — ${why}`, () => {
       expect(lostFromNote([sentence], articleOf([sentence]))).toEqual([]);
     });
   }

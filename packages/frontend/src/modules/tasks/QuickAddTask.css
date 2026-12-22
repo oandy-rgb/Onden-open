@@ -66,14 +66,15 @@ span.quick-add-chip { min-height: var(--ac-control-md); color: var(--ac-muted); 
 .ui-popover.quick-add-suggest-popover { min-width: 220px; max-width: min(var(--ac-width-md), 92vw); max-height: 260px; padding: var(--ac-space-2); overflow-y: auto; }
 .quick-add-suggest { margin: 0; padding: 0; list-style: none; }
 .quick-add-suggest-item { padding: var(--ac-space-5) var(--ac-space-5); border-radius: var(--ac-radius-md); cursor: pointer; overflow-wrap: anywhere; font-size: var(--ac-fs-ui-touch); }
-.quick-add-suggest-item.is-active, .quick-add-suggest-item:hover { background: var(--ac-accent-tint-7); }
+.quick-add-suggest-item:hover { background: var(--ac-overlay-hover); }
+.quick-add-suggest-item.is-active, .quick-add-suggest-item.is-active:hover { background: var(--ac-selected); }
 
 /* In a timeline slot: when it is, how long, and the existing tasks that can take it. */
 .quick-add-slot-when { margin: 0; font-size: var(--ac-fs-caption); color: var(--ac-muted); font-variant-numeric: tabular-nums; }
 .quick-add-slot { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--ac-space-4); }
 .quick-add-slot-legend { padding: 0; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .quick-add-slot-lengths { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
-.quick-add-slot-length.is-selected { border-color: var(--ac-accent); background: var(--ac-accent-soft); }
+.quick-add-slot-length.is-selected { border-color: var(--ac-accent); background: var(--ac-accent); color: var(--ac-accent-ink); }
 .quick-add-slot-clock { display: flex; flex-wrap: wrap; gap: var(--ac-space-5); }
 .quick-add-slot-part { display: flex; flex-direction: column; gap: var(--ac-space-1); font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .quick-add-slot-clock select { min-height: var(--ac-control-md); padding: 0 var(--ac-space-4); border: var(--ac-border-thin) solid var(--ac-field-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-input); }

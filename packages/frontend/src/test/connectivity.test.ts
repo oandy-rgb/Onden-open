@@ -11,13 +11,14 @@ const engine = vi.hoisted(() => ({
   sync: vi.fn(),
   refreshIfStale: vi.fn(),
   forgetWorkspace: vi.fn(),
+  holdWorkspaceBack: vi.fn(),
 }));
 vi.mock("../lib/data/syncEngine", () => engine);
 const unloadFlush = vi.hoisted(() => ({ dispose: vi.fn(), install: vi.fn() }));
 vi.mock("../lib/localDb", () => ({ installUnloadFlush: unloadFlush.install }));
-const revoked = vi.hoisted(() => ({ listener: null as null | (() => void) }));
+const revoked = vi.hoisted(() => ({ listener: null as null | ((why: "removed" | "invite_required") => void) }));
 vi.mock("../lib/accessRevoked", () => ({
-  onAccessRevoked: (next: () => void) => {
+  onAccessRevoked: (next: (why: "removed" | "invite_required") => void) => {
     revoked.listener = next;
     return () => { if (revoked.listener === next) revoked.listener = null; };
   },
@@ -63,6 +64,7 @@ beforeEach(() => {
   engine.sync.mockReset().mockResolvedValue({ ok: true });
   engine.refreshIfStale.mockReset().mockResolvedValue(undefined);
   engine.forgetWorkspace.mockReset();
+  engine.holdWorkspaceBack.mockReset();
   unloadFlush.dispose.mockReset();
   unloadFlush.install.mockReset().mockReturnValue(unloadFlush.dispose);
   revoked.listener = null;
@@ -332,10 +334,18 @@ describe("one lifecycle at a time", () => {
 });
 
 describe("access revoked", () => {
-  it("forgets the workspace", () => {
+  it("forgets the workspace of a removed account", () => {
     attach(fakeWindow().host);
-    revoked.listener?.();
+    revoked.listener?.("removed");
     expect(engine.forgetWorkspace).toHaveBeenCalledTimes(1);
+    expect(engine.holdWorkspaceBack).not.toHaveBeenCalled();
+  });
+
+  it("only holds the workspace back for an invited email that came without the link: there is nothing to forget", () => {
+    attach(fakeWindow().host);
+    revoked.listener?.("invite_required");
+    expect(engine.holdWorkspaceBack).toHaveBeenCalledWith("invite_required");
+    expect(engine.forgetWorkspace).not.toHaveBeenCalled();
   });
 });
 
@@ -425,7 +435,7 @@ describe("the server was unreachable while the browser stayed online", () => {
   it("access revoked starts no retry", async () => {
     attach(fakeWindow(true).host);
     setOnline(true);
-    setAccessRevoked(true);
+    setAccessRevoked("removed");
     setOnline(false);
     expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(RECONNECT_RETRY_MS * 2);

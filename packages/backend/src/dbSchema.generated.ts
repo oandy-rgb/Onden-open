@@ -56,6 +56,11 @@ export interface Actors {
 
 export interface AgentRunners {
   actor_id: string;
+  answerer_host: string | null;
+  answerer_mode: string | null;
+  answerer_name: string | null;
+  answerer_reported_at: Timestamp | null;
+  answerer_tool: string | null;
   api_cap_choice: string | null;
   api_credential_id: string | null;
   api_model: string | null;
@@ -64,6 +69,7 @@ export interface AgentRunners {
   api_web_search: Generated<boolean>;
   default_runtime: Generated<string>;
   enabled: Generated<boolean>;
+  external_service_name: string | null;
   handle: string;
   max_concurrent: Generated<number>;
   max_per_hour: Generated<number>;
@@ -86,6 +92,7 @@ export interface AgentSessions {
   acked_at: Timestamp | null;
   agent_actor_id: string;
   anchor_block_id: string | null;
+  answered_by_mode: string | null;
   attempt: Generated<number>;
   cache_read_tokens: Generated<Int8>;
   chat_cleared_at: Timestamp | null;

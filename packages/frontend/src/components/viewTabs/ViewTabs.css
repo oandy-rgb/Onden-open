@@ -49,7 +49,7 @@
 .view-tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .view-tab-via { font-size: var(--ac-fs-xs); color: var(--ac-muted); }
 .view-tab:hover:not(:disabled) { color: var(--ac-ink); background: var(--ac-overlay-hover); }
-.view-tab--active { color: var(--ac-ink); background: var(--ac-raised); }
+.view-tab--active { color: var(--ac-ink); }
 .view-tab::after {
   content: "";
   position: absolute;

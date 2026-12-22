@@ -13,6 +13,8 @@ export const aiRoleWriter = {
   /** Remove the AI (or any member): its keys stop and it leaves every space. */
   remove: (actorId: string) => sendWrite("DELETE", `/api/actors/${actorId}`),
   setReviewRule: (actorId: string, reviewRule: "suggest" | "apply") => sendWrite("PATCH", `/api/ai/roles/${actorId}`, { review_rule: reviewRule }),
+  /** The owner's own name for the outside AI service that answers for this AI; null = the name it reports. */
+  setExternalServiceName: (actorId: string, name: string | null) => sendWrite("PATCH", `/api/ai/roles/${actorId}`, { external_service_name: name }),
   /** Run on the owner's own client with a connection code. */
   useConnectionCode: (actorId: string) => sendWrite("PATCH", `/api/ai/roles/${actorId}`, { default_runtime: "mcp" }),
   /** Run on a kept key (`api`) or on a connection code (`mcp`). */

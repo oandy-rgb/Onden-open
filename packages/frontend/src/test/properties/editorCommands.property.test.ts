@@ -15,6 +15,7 @@
 // Replay a failure:  PROPS_SEED=<seed> PROPS_RUNS=<n> npx vitest run src/test/properties/editorCommands
 
 import { describe, it, expect } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { EditorState, type TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -103,7 +104,7 @@ describe("editorFormat inline wraps", () => {
   }, TIMEOUT);
 
   // nightly 2026-11-17, PROPS_SEED=20261117 PROPS_RUNS=5000: Inline code over a document that is all backticks (the selection is made only of marker characters; a narrow case, known limit).
-  it.fails("FINDING toggling Inline code twice over a selection of six backticks leaves the document as it was (nightly 2026-11-17)", () => {
+  itFailsBecause(/expected '``' to be '``````'/)("FINDING toggling Inline code twice over a selection of six backticks leaves the document as it was (nightly 2026-11-17)", () => {
     const v = viewOf("``````", 0, 6, true);
     const w = INLINE_WRAPS.find((x) => x.label === "Inline code")!;
     toggleWrap(v, 0, 6, w.before, w.after);
@@ -273,7 +274,7 @@ describe("editorLinkFollow", () => {
   // Nightly 2026-11-07, seed 956501947: a markdown link whose text has a line break ("[\nhttps://x.test/a]")
   // is returned by linkAt as one span that contains "\n". Likely cause: the link span is taken from the
   // syntax-tree node without checking it stays on one line.
-  it.fails("nightly 2026-11-07: linkAt never returns a span containing a line break (seed 956501947)", () => {
+  itFailsBecause(/expected '\[\\nhttps:\/\/x\.test\/a\]' not to contain '\\n'/)("nightly 2026-11-07: linkAt never returns a span containing a line break (seed 956501947)", () => {
     const doc = "[\nhttps://x.test/a]";
     const hit = linkAt(mdState(doc), 0);
     if (hit) expect(doc.slice(hit.from, hit.to)).not.toContain("\n");

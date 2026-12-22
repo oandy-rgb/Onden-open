@@ -35,6 +35,7 @@ const CSS_META: Record<CssRule, RuleMeta> = {
   "css-easing": { what: "a literal transition / animation easing", owner: "--onden-motion-ease or --onden-ease-leave; a looping animation is exempt" },
   "css-control-height": { what: "a literal height / min-height on a button, input or other control", owner: "an --ac-control-* / --ac-tap / --ac-row* token" },
   "css-max-width": { what: "a literal max-width (px / rem / ch)", owner: "an --ac-prose-max / --ac-list-max / --ac-width-* token, or a % / vw size" },
+  "css-state-look": { what: "a selected / pressed / current rule or a :hover rule whose background or box-shadow is not that role's one look (a hover with anything but --ac-overlay-hover; a selected thing with --ac-overlay-hover or a colour of its own)", owner: "the selected look of its role (list row: --ac-selected; segmented choice: --ac-accent; tab: --ac-bar-bottom) and the hover look --ac-overlay-hover (appearance-rules.md §4.19)" },
   "css-focus-ring": { what: "a literal outline, or a box-shadow that is not the focus token used as a focus ring", owner: "outline: var(--ac-focus-outline) with --ac-focus-offset / --ac-focus-inset" },
 };
 

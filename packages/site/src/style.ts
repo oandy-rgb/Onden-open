@@ -2,7 +2,7 @@
 // (preset), an accent colour, a scheme — and everything else is a formula:
 // the type scale, the spacing, the light and the dark colours.
 import type { FontKind, SiteScheme, SiteStyle, StylePresetName } from "./design.js";
-import { schemeColors, type SchemeColors, type SchemeMode } from "./palette.js";
+import { appTokens, DEFAULT_APP_SEED, schemeColors, type SchemeColors, type SchemeMode } from "./palette.js";
 
 export { contrastRatio, schemeColors, type SchemeColors, type SchemeMode } from "./palette.js";
 
@@ -87,6 +87,8 @@ export const SPACE_LINES = [0.25, 0.5, 1, 1.5, 2, 3] as const;
 const stepName = (n: number) => (n === 0 ? "--s-base" : `--s-step${n}`);
 
 export type StyleVarOptions = {
+  /** Use the read-only note space, without changing the design saved for the other pages. */
+  space?: boolean;
   /** Which scheme's colours. Default: dark for a dark site, light otherwise. */
   mode?: SchemeMode;
   /** Draw the type at this viewport width in plain px instead of `clamp()` (the studio's phone preview). */
@@ -94,7 +96,15 @@ export type StyleVarOptions = {
 };
 
 /** The colour variables of one scheme (`--s-bg` …). */
-export function colorVars(style: SiteStyle, mode: SchemeMode): Record<string, string> {
+export function colorVars(style: SiteStyle, mode: SchemeMode, space = false): Record<string, string> {
+  if (space) {
+    const c = appTokens(DEFAULT_APP_SEED.accent, DEFAULT_APP_SEED.paper, mode);
+    return {
+      "--s-bg": c.bg, "--s-surface": c.surface, "--s-border": c.line, "--s-text": c.ink, "--s-muted": c.muted,
+      "--s-link": c.link, "--s-chip-bg": c.selected, "--s-chip-text": c.ink,
+      "--s-button": c.accent, "--s-button-text": c["accent-ink"], "--s-soft": c.hover, "--s-accent": c.accent,
+    };
+  }
   const c: SchemeColors = schemeColors(style.accent, mode, STYLE_PRESETS[style.preset].tint);
   return {
     "--s-bg": c.bg, "--s-surface": c.surface, "--s-border": c.border, "--s-text": c.text, "--s-muted": c.muted,
@@ -106,8 +116,8 @@ export function colorVars(style: SiteStyle, mode: SchemeMode): Record<string, st
 
 /** The CSS variables a style produces (`--s-*`): the type scale, spacing, fonts,
  *  radius and line length, and the colours of one scheme. */
-export function styleVars(style: SiteStyle, { mode, viewport }: StyleVarOptions = {}): Record<string, string> {
-  const preset = STYLE_PRESETS[style.preset];
+export function styleVars(style: SiteStyle, { mode, viewport, space }: StyleVarOptions = {}): Record<string, string> {
+  const preset = space ? STYLE_PRESETS.quiet : STYLE_PRESETS[style.preset];
   const vars: Record<string, string> = {};
   for (const n of SCALE_STEPS) {
     const range = stepRange(preset, n);
@@ -117,13 +127,13 @@ export function styleVars(style: SiteStyle, { mode, viewport }: StyleVarOptions 
     vars[`--s-space-${i + 1}`] = `calc(var(--s-base) * ${+(preset.leading * lines).toFixed(4)})`;
   });
   vars["--s-space"] = "var(--s-space-3)";
-  vars["--s-font-h"] = FONT_STACKS[preset.head];
+  vars["--s-font-h"] = FONT_STACKS[space ? "serif" : preset.head];
   vars["--s-font-b"] = FONT_STACKS[preset.body];
   vars["--s-weight-h"] = String(preset.headWeight);
   vars["--s-leading"] = String(preset.leading);
   vars["--s-radius"] = px(preset.radius);
-  vars["--s-measure"] = preset.measure;
-  return { ...vars, ...colorVars(style, mode ?? (style.scheme === "dark" ? "dark" : "light")) };
+  vars["--s-measure"] = space ? "700px" : preset.measure;
+  return { ...vars, ...colorVars(style, mode ?? (style.scheme === "dark" ? "dark" : "light"), space) };
 }
 
 const declarations = (vars: Record<string, string>) => Object.entries(vars).map(([k, v]) => `${k}:${v}`).join(";");
@@ -143,11 +153,11 @@ function themed(selector: string, test: { is: SchemeMode } | { not: SchemeMode }
  *  dark`, the dark ones; a light or dark site gets only its own. A visitor who
  *  used the page's light/dark button (`data-theme` on <html>) gets the one they
  *  chose, whatever their system says. */
-export function styleCss(style: SiteStyle, selector: string): string {
+export function styleCss(style: SiteStyle, selector: string, { space }: Pick<StyleVarOptions, "space"> = {}): string {
   const scheme = `color-scheme:${style.scheme === "system" ? "light dark" : style.scheme}`;
-  const base = `${selector}{${declarations(styleVars(style))};${scheme}}`;
+  const base = `${selector}{${declarations(styleVars(style, { space }))};${scheme}}`;
   if (style.scheme !== "system") return base;
-  const dark = declarations(colorVars(style, "dark"));
+  const dark = declarations(colorVars(style, "dark", space));
   return `${base}@media (prefers-color-scheme: dark){${themed(selector, { not: "light" })}{${dark}}}`
-    + `${themed(selector, { is: "dark" })}{${dark};color-scheme:dark}${themed(selector, { is: "light" })}{${declarations(colorVars(style, "light"))};color-scheme:light}`;
+    + `${themed(selector, { is: "dark" })}{${dark};color-scheme:dark}${themed(selector, { is: "light" })}{${declarations(colorVars(style, "light", space))};color-scheme:light}`;
 }

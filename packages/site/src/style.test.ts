@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_APP_SEED, appTokens } from "./palette.js";
 import type { SiteStyle } from "./design.js";
 import { ACCENT_SWATCHES, FONT_STACKS, SPACE_LINES, STYLE_PRESETS, colorVars, stepRange, styleCss, styleVars } from "./style.js";
 
@@ -48,6 +49,18 @@ describe("type scale", () => {
 });
 
 describe("styleVars", () => {
+  it("the space reader and the studio use the app palette in both schemes", () => {
+    const css = styleCss(quiet, ".site-scope", { space: true });
+    for (const mode of ["light", "dark"] as const) {
+      const vars = styleVars(quiet, { mode, space: true });
+      const colors = appTokens(DEFAULT_APP_SEED.accent, DEFAULT_APP_SEED.paper, mode);
+      expect(vars["--s-bg"]).toBe(colors.bg);
+      expect(vars["--s-accent"]).toBe(colors.accent);
+      expect(vars["--s-font-h"]).toBe(FONT_STACKS.serif);
+      expect(css).toContain("--s-bg:" + colors.bg);
+      expect(styleVars(quiet, { mode })["--s-bg"]).not.toBe(colors.bg);
+    }
+  });
   it("spaces by lines of text: ¼, ½, 1, 1.5, 2, 3 of body size × line height", () => {
     const v = styleVars(quiet);
     expect(SPACE_LINES).toEqual([0.25, 0.5, 1, 1.5, 2, 3]);

@@ -10,7 +10,7 @@ export function useNoteAi(node: ContentNode) {
   const online = useOnline();
   const canEdit = useCapabilities(online).canEdit(node);
   const runtimeText = useRuntimeText();
-  const chat = useNoteChat({ nodeId: node.id, online, canEdit, reasonText: runtimeText.reason });
+  const chat = useNoteChat({ nodeId: node.id, spaceId: node.space_id, online, canEdit, reasonText: runtimeText.reason });
   return { chat, online, canEdit };
 }
 export type NoteAi = ReturnType<typeof useNoteAi>;

@@ -70,7 +70,7 @@ export async function snapshotRedirects(
               FROM jsonb_each(CASE WHEN jsonb_typeof(payload->'presentation'->'design'->'tag_pages') = 'object'
                                    THEN payload->'presentation'->'design'->'tag_pages' ELSE '{}'::jsonb END) t
              WHERE t.value->>'slug' IS NOT NULL) AS tags
-      FROM publish_snapshots WHERE workspace_id = ${workspaceId} ORDER BY created_at DESC LIMIT 1`.execute(db)).rows[0];
+      FROM publish_snapshots WHERE workspace_id = ${workspaceId} ORDER BY created_at DESC, id DESC LIMIT 1`.execute(db)).rows[0];
   if (!previous) return null;
   const stored = (previous.redirects ?? {}) as { notes?: unknown; tags?: unknown };
   const result: StoredRedirects = {

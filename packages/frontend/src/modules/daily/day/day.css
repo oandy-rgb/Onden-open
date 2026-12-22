@@ -22,6 +22,8 @@
 .cal-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); min-height: 56px; }
 .ui-btn.cal-today { border-radius: var(--ac-radius-full); padding-inline: var(--ac-space-6); }
 .cal-steps { display: flex; align-items: center; }
+/* Keep the two small buttons’ touch targets inside their own columns. */
+@media (pointer: coarse) { .cal-steps > .ui-btn { min-width: var(--onden-tap); } }
 .cal-title { margin: 0; min-width: 0; font-size: var(--ac-fs-lg); font-weight: var(--ac-fw-regular); color: var(--ac-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cal-head-end { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ac-space-4); }
 .cal-head-end .tasks-reminder { margin-left: 0; }

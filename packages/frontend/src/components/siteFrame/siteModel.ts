@@ -4,7 +4,7 @@
 // rule) are what the article frame switches use. No React here.
 import { validateDesign, type FrozenDesign, type SiteDesign, type SiteRow, type SiteTagPage } from "@onden/site";
 import {
-  bodyAfterTitle, compareChildren, diagramsBySource, mermaidSources, usesSteps, fenceInfoWord, fenceScanner, openingFenceInfo, extractBlock, extractSection, firstImage, linkPlaces, parseFrontmatter, noteSummary, plainExcerpt, plainText, readingMinutes, drawnWikilinks,
+  bodyAfterTitle, compareChildren, diagramsBySource, mermaidSources, usesSteps, fenceInfoWord, fenceScanner, openingFenceInfo, extractBlock, extractSection, firstImage, mediaSrc, linkPlaces, parseFrontmatter, noteSummary, plainExcerpt, plainText, readingMinutes, drawnWikilinks,
   servedBlockPage, servedLinkTarget, sitePathFor, type ContextPiece, type DiagramLayout,
 } from "@onden/markdown";
 import { dateIdAt } from "../../lib/localDate";
@@ -123,10 +123,17 @@ export function pathIfAmbiguous(node: PublishedNode, nodes: readonly PublishedNo
 /** Whether the note says anything itself (a folder may only hold other notes). */
 export const hasBody = (node: PublishedNode): boolean => bodyAfterTitle(node.markdown ?? "", node.title).trim() !== "";
 
+// The full recent list visits every article. Index its served slugs once per
+// immutable snapshot instead of searching the site twice for each link.
+const sitePaths = new WeakMap<readonly PublishedNode[], ReadonlyMap<string, string>>();
 /** The address of a published note, read off the served pages (sitePathFor). */
 export function notePath(nodes: readonly PublishedNode[], slug: string): string {
-  const node = nodes.find((n) => n.slug === slug);
-  return (node && sitePathFor(node.id, nodes)) ?? `/site/${slug}`;
+  let paths = sitePaths.get(nodes);
+  if (!paths) {
+    paths = new Map(nodes.map(n => [n.slug, sitePathFor(n.id, [n])!]));
+    sitePaths.set(nodes, paths);
+  }
+  return paths.get(slug) ?? `/site/${slug}`;
 }
 
 export const tagPath = (slug: string): string => `/site/tag/${slug}/`;
@@ -297,7 +304,8 @@ export function coverImage(markdown: string): string | undefined {
 export function coverOf(markdown: string): string | undefined {
   const value = (parseFrontmatter(markdown).cover ?? "").trim();
   if (!value || /^(false|no|0)$/i.test(value)) return undefined;
-  return /^(true|yes|1)$/i.test(value) ? firstImage(markdown) : value;
+  if (/^(true|yes|1)$/i.test(value)) return firstImage(markdown, (url) => !!mediaSrc(url));
+  return mediaSrc(value) ? value : undefined;
 }
 
 /** Whether any published note still has a diagram the reader's browser must draw: a

@@ -265,6 +265,7 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   "POST /api/publish/include": (_o, r) => ({ json: { noteIds: [r.note] } }),
   "POST /api/publish/keep-off-subtree": (_o, r) => ({ json: { noteId: r.note } }),
   "POST /api/publish": (_o, r) => ({ json: { title: "Sweep site", home_node_id: r.note } }),
+  "POST /api/snapshots/:snapshotId/remove": (o) => ({ params: { snapshotId: o.edition } }),
   "POST /api/import/obsidian": () => ({ json: { files: [{ path: "sweep/Imported.md", content: "# Imported\n\nsweep body" }] } }),
   "POST /api/tags/import": (o) => ({ json: { name: `sweepimport${o.canary.toLowerCase()}`, description: "a pack", fields: [] } }),
   // seen_reps: a real client names the reps it showed; the sweep world graded this card once already (so there is a grade to undo).

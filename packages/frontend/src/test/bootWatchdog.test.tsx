@@ -95,4 +95,14 @@ describe("boot watchdog", () => {
     expect(screen.getByText("A new version is out")).toBeTruthy();
     expect(reloadButton()).toBeTruthy();
   });
+
+  it("a stalled boot still reloads when the browser is offline: the reload is the remedy the card offers", async () => {
+    const reload = vi.spyOn(chunkReloadPage, "reload").mockImplementation(() => {});
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    render(<BootScreen />);
+    await advance(BOOT_STALL_MS);
+    await act(async () => { reloadButton()!.click(); await vi.advanceTimersByTimeAsync(0); });
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Couldn't confirm your text is saved, so the page can't reload. Try again in a moment.")).toBeNull();
+  });
 });

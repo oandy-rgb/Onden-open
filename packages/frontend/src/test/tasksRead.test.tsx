@@ -18,7 +18,8 @@ vi.mock("../lib/localDb", () => ({
 }));
 
 import { ApiError, noWorkspaceData, type NodeTask } from "../lib/api";
-import { resetAppState, setAppState } from "../lib/appStore";
+import { resetAppState, setAppState, setOnline } from "../lib/appStore";
+import { setNewVersionAvailable } from "../lib/newVersion";
 import { addPendingWrite, clearPendingWrite, getPendingWrites } from "../lib/localDb";
 import { memoryQueue } from "./helpers/memoryQueue";
 import { submitWrite } from "../lib/data/writeQueue";
@@ -59,6 +60,24 @@ beforeEach(async () => {
 afterEach(() => cleanup());
 
 describe("useTasksRead", () => {
+  it("a version hold keeps a write pending; real disconnection wins even with the notice, and reconnect is not confirmation", async () => {
+    const { result } = start();
+    let sent!: Awaited<ReturnType<typeof held>>;
+    await act(async () => { sent = await held(() => saveNote("mine")); });
+    const since = result.current.unconfirmedSince;
+    try {
+      act(() => { setNewVersionAvailable(true); setOnline(false, "update"); });
+      expect(result.current.status).toBe("pending");
+      act(() => setOnline(false));
+      expect(result.current.status).toBe("offline");
+      act(() => setOnline(true));
+      expect(result.current.status).toBe("pending");
+      expect(result.current.unconfirmedSince).toBe(since);
+    } finally {
+      await act(async () => { setNewVersionAvailable(false); sent.answer({}); await sent.written; });
+    }
+    expect(result.current.status).toBe("current");
+  });
   it("gives the note's own tasks as the server confirmed them, current when nothing waits", () => {
     const { result } = start();
     expect(result.current.value.map((row) => row.id)).toEqual(["t1"]);

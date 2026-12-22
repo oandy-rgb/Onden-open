@@ -41,7 +41,7 @@ async function editLogHolds(start: string[], saves: Save[]): Promise<void> {
   const versions: Array<{ key: string; text: string }> = [{
     key: (await q<{ version_key: string }>(`SELECT version_key FROM note_versions WHERE note_id = $1 AND unit = 'body'`, [id])).rows[0]!.version_key, text: texts[0]!,
   }];
-  const named: Array<{ made: string; parent: string | null; base: string }> = [];
+  const named: Array<{ made: string; parent: string | null; base: string; held: boolean }> = [];
   for (const s of saves) {
     const now = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [id])).rows[0]!.markdown;
     if (s.says === "title") { await world.call("PATCH", `/api/nodes/${id}`, { title: `P${++title}` }); continue; }
@@ -63,7 +63,7 @@ async function editLogHolds(start: string[], saves: Save[]): Promise<void> {
     }) as { markdown: string; body_version: string | null; noop?: boolean };
     if (!saved.noop && saved.body_version) {
       versions.push({ key: saved.body_version, text: saved.markdown });
-      if (name !== undefined) named.push({ made: saved.body_version, parent: s.names === "right" ? name : null, base });
+      if (name !== undefined) named.push({ made: saved.body_version, parent: s.names === "right" ? name : null, base, held: holding.length > 0 });
     }
     texts.push(next);
   }
@@ -90,7 +90,11 @@ async function editLogHolds(start: string[], saves: Save[]): Promise<void> {
     if (!edit) continue; // a version this save made when it was a noop elsewhere is not listed; the counts below say none is missing
     namedAndChecked++; if (m.parent !== null) namedRight++;
     if (m.parent !== null) expect(edit, `named ${m.parent}`).toMatchObject({ parent_by: "editor", parent_keys: [internal.get(m.parent) ?? m.parent] });
-    else { expect(edit.parent_by, "a name of another text is not taken").toBe("hash"); expect(edit.parent_text, "the parent found by hash holds the text the save started from").toBe(m.base); }
+    else {
+      // a name of another text is not taken: the version holding the text the save started from, or, when none holds it, the note's latest version
+      expect(edit.parent_by).toBe(m.held ? "hash" : "latest");
+      if (m.held) expect(edit.parent_text, "the parent found by hash holds the text the save started from").toBe(m.base);
+    }
   }
   expect(await countBodyEditMisses()).toBe(0);
   expect(await countVersionMisses()).toBe(0);
@@ -112,22 +116,22 @@ describe.skipIf(!isTestDatabase())("the edit log after any series of saves", () 
     expect(namedAndChecked, "saves that named a version").toBeGreaterThan(namedRight);
   }, 900_000);
 
-  // Nightly 2026-12-20, PROPS_SEED=808500678 PROPS_RUNS=2000 (found at run 14; PGlite, `npm run test:pglite` setup). Invariant: a save that names a
-  // version of another text is not taken at its word; its edit's parent is found by hash and holds the text the save started from. Shortest sequence: a
-  // note "a" becomes "字"; a save based on the older "a" adds a line "a" and is merged (the note now holds "字\na", no version holds "a\na"); another save
-  // based on the older "a\na" adds a line and names a version of another text. Its edit is recorded `parent_by: "hash"`, but that parent holds "字\na",
-  // not "a\na". The check of every `exact` edit holds on this sequence.
-  // Likely cause: services/bodyEdits.ts falls back to a parent that does not hold the save's base text (the merged text) while still recording it as found by hash.
-  // Pinned to this defect's own message: any other error (a 4xx/5xx answer, another invariant, a timeout) fails the case instead of passing it. When the
-  // defect is fixed the rejection stops and this case fails: then call `editLogHolds` plainly.
-  it("nightly 2026-12-20 (seed 808500678): the parent found by hash for a save naming another text holds the text it started from (known failure)", async () => {
-    await onNode(n, async () => {
-      await expect(editLogHolds(["a"], [
-        { at: 0, text: "字", add: false, based: "now", says: "typed", names: "nothing", pick: 0 },
-        { at: 0, text: "a", add: true, based: "older", says: "typed", names: "nothing", pick: 0 },
-        { at: 855776294, text: "a", add: true, based: "older", says: "typed", names: "another text", pick: 0 },
-        { at: 0, text: "a", add: false, based: "now", says: "typed", names: "nothing", pick: 0 },
-      ])).rejects.toThrow(/^the parent found by hash holds the text the save started from: expected '字\\na' to be 'a\\na'/);
-    });
+  // Two sequences the random runs found (nightly 2026-12-20, PROPS_SEED=808500678; acc-wave-30, 2026-12-22): a save based on an older text is merged on
+  // the server, so no version holds the text it sent; the next save starts from that text and names a version of another one. Its parent is the note's
+  // latest version, and says so (`latest`), not one "found by hash" that holds another text.
+  it.each<{ name: string; saves: Save[] }>([
+    { name: "the note changed, then two saves on the older line", saves: [
+      { at: 0, text: "字", add: false, based: "now", says: "typed", names: "nothing", pick: 0 },
+      { at: 0, text: "a", add: true, based: "older", says: "typed", names: "nothing", pick: 0 },
+      { at: 855776294, text: "a", add: true, based: "older", says: "typed", names: "another text", pick: 0 },
+      { at: 0, text: "a", add: false, based: "now", says: "typed", names: "nothing", pick: 0 },
+    ] },
+    { name: "a line added, then two saves on the older line", saves: [
+      { at: 0, text: "a", add: true, based: "now", says: "typed", names: "nothing", pick: 0 },
+      { at: 0, text: "aa", add: false, based: "older", says: "typed", names: "nothing", pick: 0 },
+      { at: 1242290672, text: "a", add: false, based: "older", says: "typed", names: "another text", pick: 0 },
+    ] },
+  ])("a save started from a text no version holds goes on the latest version: $name", async ({ saves }) => {
+    await onNode(n, () => editLogHolds(["a"], saves));
   }, 120_000);
 });

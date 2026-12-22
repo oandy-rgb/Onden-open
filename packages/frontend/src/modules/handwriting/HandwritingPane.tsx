@@ -8,15 +8,16 @@
 // page on screen, as the toolbar's 「插入」 puts one (NotePagesSurface insertImages).
 // The text boxes and pictures on the pages (`page_text`, `page_images`) are read with the strokes and handed to the surface the way
 // the 「內容」 tab hands them (hooks/usePageLayerSources); reading again after a version is put back from History reads them too.
-import { Suspense, useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent } from "react";
 import { INK_DATA_ATTR, NOTE_INK_ATTR, inkHasContent, isInkReadOnly, noteDoc, notePages, type InkPages, decodeInk } from "@onden/markdown/ink";
 import { NOTE_PAGES_ATTR } from "@onden/markdown/contract";
-import { decodeNotePages, mintPageId, type NotePages } from "@onden/markdown/note-pages";
+import { decodeNotePages, mintPageId } from "@onden/markdown/note-pages";
 import type { NotePagesSurface } from "../../components/InkNodeView";
 import type { PdfFileChoice } from "../../lib/pdf";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { useDrawingRestoreSerial } from "../../hooks/useDrawingRestoreSerial";
-import { loadInkAttributes, notifyInkReadOnly, useInkSurfaceSaver } from "../../lib/ink";
+import { loadInkAttributes, notifyInkReadOnly } from "../../lib/ink";
+import { OpenBook, watchBook } from "./openBook";
 import { uploadMedia, writeErrors, type InkSaveOptions } from "../../lib/data";
 import { addToast, useOnline } from "../../lib/appStore";
 import { goesIntoPages, goesOntoPage } from "../../lib/fileIntake";
@@ -34,14 +35,16 @@ const NotePagesBook = lazyWithReload(() => import("./NotePagesBook"));
 const AddPageSheet = lazyWithReload(() => import("./AddPageSheet"));
 
 type Loaded = {
-  nodeId: string; pages: InkPages; readOnly: boolean; list: NotePages | null; listValue: string; pageText: string | null; pageImages: string | null;
+  book: OpenBook;
+  beginImport: ReturnType<typeof watchBook>["beginImport"];
+  nodeId: string; readOnly: boolean; pageText: string | null; pageImages: string | null;
   /** The note's 「內容」 tab is a handwriting page (`ink_data`, the old shape): its text boxes and pictures are under the key `page`,
    *  the key of this tab's first page when it has no page list. Such a tab shows no text boxes or pictures, so the two never share
    *  them (a page list names its pages otherwise, and an old PDF note keys its pages `pdf:<n>`). */
   layersOfContent: boolean;
 };
 /** Where 「＋ 新增一頁」 puts pages, while its sheet is open. */
-type AddPlace = { after: string | "end"; number: number | null; blank: () => void; list: NotePages | null; listValue: string };
+type AddPlace = { after: string | "end"; number: number | null; blank: () => void };
 
 /** The PDFs among dropped files. */
 const droppedPdfs = (event: DragEvent): File[] => [...(event.dataTransfer?.files ?? [])].filter(goesIntoPages);
@@ -59,68 +62,78 @@ export default function HandwritingPane({ node, canEdit }: NoteViewPaneProps) {
   const t = useT();
   const nodeId = node.id;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const { rebase, save, keepAdded } = useInkSurfaceSaver(NOTE_INK_ATTR);
   // A version put back from History: this pane loads it again.
   const drawingRestored = useDrawingRestoreSerial(nodeId);
   const online = useOnline();
-  // A dropped PDF is being added: the surface is closed meanwhile, and the pages load again after (`added`).
+  // A dropped PDF is being added: the surface is closed meanwhile, and the pages load again after.
   const [adding, setAdding] = useState(false);
-  const [added, setAdded] = useState(0);
   const [place, setPlace] = useState<AddPlace | null>(null);
   // The surface on screen: a notebook without a page list adds its blank pages there (no list to write); both paths take dropped
   // and pasted pictures there.
   const surface = useRef<NotePagesSurface | null>(null);
   const onSurfaceReady = useCallback((ready: NotePagesSurface) => { surface.current = ready; }, []);
-  // The list as the book last had it (it adds blank pages itself), for a drop.
-  const listNow = useRef<{ list: NotePages; listValue: string } | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    setLoaded(null); // a note opened again reloads; never re-show an older copy
-    void (async () => {
+    let serial = 0;
+    const watcher = watchBook(nodeId, drawingRestored, (busy) => {
+      const request = ++serial;
+      setLoaded(null);
+      setPlace(null);
+      setAdding(busy);
+      if (!busy) void load(request);
+    });
+    async function load(request: number) {
       // The server, or the local mirror while this note's attribute writes are still queued or the network is down.
       const { note_ink: stored, note_pages: listValue, page_text: pageText, page_images: pageImages, ink_data: contentInk } =
         await loadInkAttributes(nodeId, [NOTE_INK_ATTR, NOTE_PAGES_ATTR, INK_DATA_ATTR, ...PAGE_LAYER_ATTRS] as const);
-      if (cancelled) return;
+      if (request !== serial) return;
       const ink = decodeInk(stored);
       const pages = notePages(ink.kind === "page" ? ink.doc : null);
       const doc = stored == null ? null : noteDoc(pages);
-      rebase(nodeId, doc);
+
       // A list made with a newer version is not read here: the strokes show as stored and nothing is saved over it.
       const decoded = decodeNotePages(listValue);
       const readOnly = isInkReadOnly(doc) || (!decoded.ok && decoded.reason === "newer");
       if (readOnly) notifyInkReadOnly();
-      listNow.current = null;
-      setLoaded({ nodeId, pages, readOnly, list: decoded.ok ? decoded.pages : null, listValue: listValue ?? "", pageText, pageImages,
-        layersOfContent: !decoded.ok && contentInk != null && decodeInk(contentInk).kind !== "pdf" });
-    })();
-    return () => { cancelled = true; };
-  }, [nodeId, rebase, drawingRestored, added]);
+      const create = () => new OpenBook(nodeId, pages, doc, decoded.ok ? decoded.pages : null, listValue ?? "");
+      const book = readOnly ? create() : watcher.join(create);
+      setLoaded({ nodeId, book, beginImport: watcher.beginImport, readOnly, pageText, pageImages,
+        layersOfContent: !book.list && contentInk != null && decodeInk(contentInk).kind !== "pdf" });
+    }
+    return () => {
+      serial++;
+      watcher.release();
+    };
+  }, [nodeId, drawingRestored]);
 
   const layers = usePageLayerSources(loaded && loaded.nodeId === nodeId && !loaded.layersOfContent ? loaded : null);
-  const takesDrop = !!loaded && loaded.nodeId === nodeId && canEdit && !loaded.readOnly && !adding;
+  // The PDF of this note was replaced on another device: both panes stop taking strokes until the note is opened again (PageList.lock).
+  const list = loaded?.book.list;
+  const replaced = useSyncExternalStore((read) => list?.subscribe(read) ?? (() => {}), () => list?.locked() ?? false);
+  const behind = useSyncExternalStore((read) => loaded?.book.watchBehind(read) ?? (() => {}), () => loaded?.book.isBehind() ?? false);
+  const takesDrop = !!loaded && loaded.nodeId === nodeId && canEdit && !loaded.readOnly && !replaced && !adding;
   const onDragOver = (event: DragEvent) => {
     if (takesDrop && [...(event.dataTransfer?.items ?? [])].some((item) => item.kind === "file")) event.preventDefault();
   };
-  /** PDF pages into the list (as `list`/`listValue` have it now) after the page `after`: the surface closes meanwhile. */
-  const addPdfs = (choices: PdfFileChoice[], at: { after: string | "end"; list: NotePages | null; listValue: string | null }) => {
+  const addPdfs = (choices: PdfFileChoice[], after: string) => {
     if (!loaded || choices.length === 0) return;
     if (!online) { addToast(translate("Can't upload files while offline. Connect to the internet and try again."), "info"); return; }
-    const inUse = Object.keys(loaded.pages.pages);
-    setAdding(true);
+    const { book } = loaded;
+    if (!book.list && hasOwnPages(book.currentPages())) { addToast(translate("This tab already has handwritten pages of its own, so a PDF cannot be added to it yet. An empty handwriting tab or a PDF tab can take one."), "info"); return; }
+    const finish = loaded.beginImport();
+    if (!finish) return;
     void (async () => {
-      const { addPdfsToNotePages } = await import("../../lib/pdf");
       try {
+        const { addPdfsToNotePages } = await import("../../lib/pdf");
         const value = await addPdfsToNotePages(choices, {
-          nodeId, list: at.list, listValue: at.listValue || null, after: at.after, inUse,
+          nodeId, list: book.list?.snapshot().list ?? null, listValue: (book.list?.value ?? book.listValue) || null, after, inUse: Object.keys(book.currentPages().pages),
           upload: (file) => uploadMedia(file), notify: (message) => addToast(message, "info"),
         });
         if (value === null) addToast(translate("That page is no longer in this note, so nothing was added. Try again."), "info");
       } catch (error) {
         addToast(writeErrors.message(error), "error");
       } finally {
-        setAdding(false);
-        setAdded((n) => n + 1);
+        finish();
       }
     })();
   };
@@ -136,35 +149,35 @@ export default function HandwritingPane({ node, canEdit }: NoteViewPaneProps) {
       return;
     }
     event.preventDefault();
-    if (!loaded.list && hasOwnPages(loaded.pages)) { addToast(translate("This tab already has handwritten pages of its own, so a PDF cannot be added to it yet. An empty handwriting tab or a PDF tab can take one."), "info"); return; }
-    // One file after another, after the last page.
-    addPdfs(pdfs.map((file) => ({ file, pages: "all" })), { after: "end", list: listNow.current?.list ?? loaded.list, listValue: listNow.current?.listValue ?? loaded.listValue });
+    addPdfs(pdfs.map((file) => ({ file, pages: "all" })), "end");
   };
 
   if (!loaded || loaded.nodeId !== nodeId || adding) {
     return <div className="handwriting-pane" aria-busy="true">{adding && <p className="handwriting-pane-notice" role="status">{t("Adding the PDF's pages…")}</p>}</div>;
   }
+  const { book } = loaded;
   // The surface hands over a settled document (debounced inside the pages' session, flushed when the view goes away).
   const persist = (next: InkPages, options?: InkSaveOptions) => {
     const doc = noteDoc(next);
-    if (doc && !loaded.readOnly) save(nodeId, doc, options);
+    if (doc && !loaded.readOnly) book.save(doc, options);
   };
   // At pen-up: only the strokes just drawn, kept on the device at once (lib/ink/surfaceSaver keepAdded).
   const keep = (added: InkPages) => {
     const doc = noteDoc(added);
-    if (doc && !loaded.readOnly) keepAdded(nodeId, doc);
+    if (doc && !loaded.readOnly) book.saver.keepAdded(nodeId, doc);
   };
-  const editable = canEdit && !loaded.readOnly;
+  const editable = canEdit && !loaded.readOnly && !replaced;
   // A notebook with pages of its own and no list takes blank pages the way it always did ("+ Add page" at the end); one that is
   // still empty opens the sheet too, so a PDF can start its list.
-  const takesPdfs = !!loaded.list || !hasOwnPages(loaded.pages);
-  const plainActions = editable && !loaded.list && takesPdfs ? {
+  const takesPdfs = !!book.list || !hasOwnPages(book.currentPages());
+  const plainActions = editable && !book.list && takesPdfs ? {
     add: (page: string | null) => setPlace({
-      after: "end", number: null, list: null, listValue: "",
-      blank: () => surface.current?.insertBlankPage(mintPageId(Object.keys(loaded.pages.pages)), page),
+      after: "end", number: null,
+      blank: () => surface.current?.insertBlankPage(mintPageId(Object.keys(book.currentPages().pages)), page),
     }),
   } : undefined;
-  const readOnlyNotice = loaded.readOnly ? undefined : t("You can read this note but not change it, so this opens read-only.");
+  const readOnlyNotice = replaced ? t("A PDF was replaced on another device. Reopen this note to write on the new PDF.")
+    : loaded.readOnly ? undefined : t("You can read this note but not change it, so this opens read-only.");
   const onPaste = (event: ClipboardEvent) => {
     if (!takesDrop || pastesIntoText(event.target)) return;
     const pasted = pictures(event.clipboardData?.files);
@@ -175,21 +188,21 @@ export default function HandwritingPane({ node, canEdit }: NoteViewPaneProps) {
   };
   return (
     <div className="handwriting-pane" onDragOver={onDragOver} onDrop={onDrop} onPaste={onPaste}>
+      {behind && !replaced && <p className="handwriting-pane-notice" role="status">{t("This note changed on another device. Reopen it to see the change.")}</p>}
       <Suspense fallback={null}>
-        {loaded.list ? (
-          <NotePagesBook key={nodeId} nodeId={nodeId} list={loaded.list} listValue={loaded.listValue} stored={loaded.pages} readOnly={!editable}
-            readOnlyNotice={readOnlyNotice} online={online}
-            onAddPages={(at) => { listNow.current = { list: at.list, listValue: at.listValue }; setPlace(at); }}
-            save={(doc, options) => save(nodeId, doc, options)} keepAdded={(doc) => keepAdded(nodeId, doc)} pageText={layers.pageText} pageImages={layers.pageImages} onSurfaceReady={onSurfaceReady} />
-        ) : <InkNodeView key={nodeId} initialPages={loaded.pages} onPagesChange={persist} onAdded={keep} readOnly={!editable} readOnlyNotice={readOnlyNotice} nodeId={nodeId}
+        {book.list ? (
+          <NotePagesBook key={nodeId} nodeId={nodeId} book={book} pageList={book.list} readOnly={!editable}
+            readOnlyNotice={readOnlyNotice} online={online} onAddPages={setPlace}
+            pageText={layers.pageText} pageImages={layers.pageImages} onSurfaceReady={onSurfaceReady} />
+        ) : <InkNodeView key={nodeId} initialPages={book.pages} notebook={book.layOut(book.pages)} onPagesChange={persist} onAdded={keep} readOnly={!editable} readOnlyNotice={readOnlyNotice} nodeId={nodeId}
           pageActions={plainActions} onSurfaceReady={onSurfaceReady} pageText={layers.pageText} pageImages={layers.pageImages} />}
-        {place && (
+        {editable && place && (
           <AddPageSheet
             after={place.number}
             online={online}
             pdfs={takesPdfs}
             onBlank={place.blank}
-            onPdfs={(choices) => addPdfs(choices, place)}
+            onPdfs={(choices) => addPdfs(choices, place.after)}
             onClose={() => setPlace(null)}
           />
         )}

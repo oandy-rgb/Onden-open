@@ -137,7 +137,7 @@ function NodeInspector({
   const labels: Record<InfoTab, string> = { functions: t("Functions"), tags: t("Tags"), relations: t("Relations"), ai: aiLabel() };
 
   return (
-    <aside className={classNames("overview-activity info-panel", tab === "ai" && "info-panel--ai")}>
+    <aside data-note-id={node.id} className={classNames("overview-activity info-panel", tab === "ai" && "info-panel--ai")}>
       <PaneResizer side="inspector" />
       {!noHeadings && <TabList className="info-panel-tabs" label={t("Info")}>
         {infoTabsFor(aiOn).map((id) => (

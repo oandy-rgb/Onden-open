@@ -26,7 +26,9 @@ async function copyExport(text: Promise<string>): Promise<void> {
 
 /** Shared by note menu and palette. False keeps their input/menu available.
  * Waiting work is cancelled by selection/workspace/readability changes. */
-export function useNoteExport(editorVisible: boolean) {
+export function useNoteExport(editorVisible: boolean, paneId?: string | null) {
+  const currentPane = useRef(paneId);
+  currentPane.current = paneId;
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const mounted = useRef(true);
@@ -34,11 +36,11 @@ export function useNoteExport(editorVisible: boolean) {
 
   async function run(format: NoteExportFormat | "copy", options: NoteExportOptions = {}): Promise<boolean> {
     if (running.current) return false;
-    const node = getNode(getSelectedId());
+    const node = getNode(paneId === undefined ? getSelectedId() : paneId);
     if (!node || isMembershipGated()) return false;
     let cancelled = false;
-    const unsubscribe = watchOpenNote(() => { cancelled = true; });
-    const current = () => mounted.current && !cancelled;
+    const unsubscribe = watchOpenNote(() => { cancelled = true; }, paneId);
+    const current = () => mounted.current && !cancelled && currentPane.current === paneId;
     // A file is made first (the server writes the Markdown, Word is built here, the page to print is rendered): say so, then
     // what it was called. Copy answers with its own toast.
     const notice: WorkingNotice | null = format === "copy" ? null : startWorking(t("Preparing export…"));

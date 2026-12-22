@@ -6,7 +6,8 @@
 // 項目的 undo／redo 回傳 false ＝ 這個動作已無事可做（例如卡片之後又被移動過），項目從紀錄移除。
 // 回傳 true 才算完成，項目換到另一邊；丟出錯誤＝被拒絕，項目留在原處可再試。
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { PaneCommandsActive } from "../lib/paneCommands";
 import { runBackgroundWrite } from "../lib/data";
 
 const STACK_CAP = 50;
@@ -29,6 +30,7 @@ export type BoardHistory = {
 };
 
 export function useBoardHistory({ canvasId }: { canvasId: string | null }): BoardHistory {
+  const active = useContext(PaneCommandsActive);
   const undoStack = useRef<BoardHistoryEntry[]>([]);
   const redoStack = useRef<BoardHistoryEntry[]>([]);
   const busy = useRef(false);
@@ -124,9 +126,10 @@ export function useBoardHistory({ canvasId }: { canvasId: string | null }): Boar
         runBackgroundWrite(redoing ? redo() : undo());
       }
     };
+    if (!active) return;
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [undo, redo]);
+  }, [undo, redo, active]);
 
   return useMemo(() => ({ push, batch, undo, redo, canUndo, canRedo }), [push, batch, undo, redo, canUndo, canRedo]);
 }

@@ -9,7 +9,7 @@ import { settledWithin } from "../../lib/syncedPrefStore";
 import ReviewPanel from "./ReviewPanel";
 import ReviewScopePicker from "./ReviewScopePicker";
 import { reviewScopePref, parseReviewScope } from "./reviewScopePref";
-import { formatPlace, isScope, parsePlace, type ReviewPlace, type ReviewScope } from "./reviewPlace";
+import { formatPlace, isScope, parsePlace, reviewTargetAddress, type ReviewPlace, type ReviewScope } from "./reviewPlace";
 
 // The FSRS study session as a full page (`?view=review`). Where inside it the person is (all cards, the status
 // page, or the cards of one group) is the page's address (reviewPlace), so a reload and Back keep it; moving
@@ -52,7 +52,7 @@ export default function ReviewScreen({ online, target, onOpenNode, onRefresh }: 
   // entry, and an address change on the same page rewrites it.
   useEffect(() => {
     if (!target) return;
-    replace(formatPlace(target.rootId ? { kind: "root", id: target.rootId } : target.page === "status" ? { kind: "status" } : ALL));
+    replace(reviewTargetAddress(target));
   }, [target, replace]);
   // What the page shows is what is remembered: the status page and the next visit open on the same scope.
   useEffect(() => { if (isScope(place) && formatPlace(place) !== (savedText ?? "all")) saveScope(formatPlace(place)); }, [address]); // eslint-disable-line react-hooks/exhaustive-deps -- runs when the shown place changes

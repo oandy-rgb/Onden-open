@@ -140,6 +140,10 @@ beforeEach(async () => {
   // pending writes or a membership epoch of their own.
   getLastEventId.mockReset(); getPendingWrites.mockReset();
   for (const mock of [getAllMembershipIds, getMembershipEpoch, setMembershipEpoch, persistBootstrap, persistRemoteNode, upsertCanvas]) vi.mocked(mock).mockReset();
+  // The copy keeps the version a check saved (a delta read under another one is not taken before it, lib/data/syncEngine.ts).
+  let heldEpoch = 0;
+  vi.mocked(getMembershipEpoch).mockImplementation(async () => heldEpoch);
+  vi.mocked(setMembershipEpoch).mockImplementation(async (epoch) => { heldEpoch = epoch; });
   vi.mocked(getStoragePref).mockReturnValue("opfs");
   vi.mocked(loadBootstrapList).mockReset().mockResolvedValue(null);
   vi.mocked(importDatabase).mockReset().mockResolvedValue(undefined);
@@ -326,7 +330,8 @@ describe("membership display gate (Step D fail-closed)", () => {
       throw new Error("unexpected " + path);
     });
     await act(async () => { expect(await result.current.sync()).toEqual({ ok: true }); });
-    expect(requested).toEqual([0, "500", "1000", "1014"]);
+    // The first delta was read under a version the copy did not hold: not taken, the check runs, the same cursor is asked again.
+    expect(requested).toEqual([0, 0, "500", "1000", "1014"]);
     expect(setLastEventId.mock.calls.map((call) => call[0])).toEqual(["500", "1000", "1014"]);
     expect(getAppState().membershipGated).toBe(false);
   });
@@ -505,7 +510,6 @@ describe("membership display gate (Step D fail-closed)", () => {
     });
     // The session's first check reconciles; the device then holds epoch 5.
     await act(async () => { await result.current.sync(); });
-    vi.mocked(getMembershipEpoch).mockResolvedValue(5);
     const transitions: boolean[] = [];
     let last = getAppState().membershipGated;
     const stop = subscribeApp(() => {
@@ -523,7 +527,6 @@ describe("membership display gate (Step D fail-closed)", () => {
       expect(membershipReads).toBeGreaterThan(before); // pages plus the final check
     } finally {
       stop();
-      vi.mocked(getMembershipEpoch).mockResolvedValue(0);
     }
   });
 

@@ -9,6 +9,7 @@ import "./helpers/offlineNetwork";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
+vi.mock("../lib/accountSession", () => ({ useAccountSession: () => null }));
 const sendOrQueue = vi.fn();
 vi.mock("../lib/data/writeQueue", async (original) => ({
   ...await original<typeof import("../lib/data/writeQueue")>(),
@@ -37,6 +38,7 @@ import DayPane from "../modules/daily/day/DayPane";
 import JournalScreen from "../modules/daily/JournalScreen";
 import { captureDayItems } from "../modules/daily/dayItems";
 import { joinDayItems } from "../modules/daily/day/useDayItems";
+import AppTopbar from "../components/AppTopbar";
 import NextUpTag from "../components/NextUpTag";
 import { taskDayItems } from "../lib/tasks";
 import type { ContentNode, NodeTask } from "../lib/api";
@@ -236,6 +238,19 @@ describe("the top bar's 「接下來」 tag", () => {
     setData((s) => ({ ...s, tasks: [task("untimed", day)] }));
     rerender(<NextUpTag onOpen={() => {}} />);
     expect(container.textContent).toBe("");
+  });
+
+  it("opens the active pane's core Tasks page from the top bar and hides the tag there", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-30T06:00:00") });
+    setData((s) => ({ ...s, tasks: [task("call", todayId(), { time: "07:00" })] }));
+    const bar = { setMode: vi.fn(), onOpenModule: vi.fn(), onOpenFeature: vi.fn(),
+      onOpenPalette: vi.fn(), onOpenSettings: vi.fn(), onOpenMembers: vi.fn() };
+    const { rerender } = render(<AppTopbar mode="notes" {...bar} />);
+    fireEvent.click(await screen.findByTitle("Go to Tasks"));
+    expect(bar.setMode).toHaveBeenCalledWith("tasks");
+    expect(bar.onOpenFeature).not.toHaveBeenCalled();
+    rerender(<AppTopbar mode="tasks" {...bar} />);
+    expect(screen.queryByTitle("Go to Tasks")).toBeNull();
   });
 
   it("is not shown when the tasks module is off: it opens the Tasks page", () => {

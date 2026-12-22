@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { PaneCommandsActive } from "../lib/paneCommands";
 import type { InkActiveTool } from "../lib/ink/types";
 import { BOARD_TOOL_KEYS } from "../lib/shortcuts";
 import { useDismiss } from "./useEscapeKey";
@@ -25,6 +26,7 @@ function typingInto(target: EventTarget | null): boolean {
  * (`spaceHeld`); the ink layer turns pointer-transparent meanwhile.
  */
 export function useCanvasTools({ boardId, inkEnabled, onPenTool }: { boardId: string | null; inkEnabled: boolean; onPenTool: (tool: InkActiveTool) => void }) {
+  const active = useContext(PaneCommandsActive);
   const [tool, setTool] = useState<CanvasTool>("select");
   const [spaceHeld, setSpaceHeld] = useState(false);
   const canDraw = !!boardId && inkEnabled;
@@ -52,10 +54,11 @@ export function useCanvasTools({ boardId, inkEnabled, onPenTool }: { boardId: st
       if (pick === "select" || pick === "card" || pick === "section") setTool(pick);
       else if (pick) startPen(pick);
     }
+    if (!active) return;
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- startPen reads canDraw, which these determine
-  }, [boardId, inkEnabled]);
+  }, [boardId, inkEnabled, active]);
 
   // Spacebar-pan while in pen mode: hold space → the ink layer goes
   // pointer-transparent and React Flow pans on left-drag; release → draw.
@@ -74,6 +77,7 @@ export function useCanvasTools({ boardId, inkEnabled, onPenTool }: { boardId: st
       if (e.key === " ") setSpaceHeld(false);
     }
     const blur = () => setSpaceHeld(false);
+    if (!active) { setSpaceHeld(false); return; }
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", blur);
@@ -82,7 +86,7 @@ export function useCanvasTools({ boardId, inkEnabled, onPenTool }: { boardId: st
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", blur);
     };
-  }, [tool]);
+  }, [tool, active]);
 
   // Nothing to draw on any more — no board, or one that holds no ink (a tag's) —
   // while the pen is in hand: drop back to select.

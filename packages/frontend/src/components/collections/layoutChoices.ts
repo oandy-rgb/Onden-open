@@ -2,8 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import { VIEW_MODULES, type ViewModuleSpec } from "../../modules";
 import type { ViewChanges } from "../../lib/data";
 
-// What LayoutChooser offers and how its answer is stored, apart from the chooser itself: the view
-// tabs' 「＋」 (viewTabs/useAddView) reads these at boot, while the chooser loads with the panel.
+// What LayoutChooser offers and how its answer is stored, shared by the tab row’s 「＋」 and saved views.
 
 export type LayoutParam = NonNullable<ViewModuleSpec["param"]>;
 /** `present`: the page already has a tab of this kind, so choosing it goes there instead of adding. */

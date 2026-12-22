@@ -25,7 +25,7 @@ const { noWorkspaceData, api, ApiError } = await import("../lib/api");
 const { resetAppState, getAppState, setSelectedId } = await import("../lib/appStore");
 const { bindAccountStorage } = await import("../lib/accountStorage");
 const { setPending } = await import("../lib/data/syncStatus");
-const { resetDraftForNode, queuedDraftOutcome, saveDraft, typeIntoDraft, __resetDraftStateForTests } = await import("../lib/data/draftActions");
+const { resetDraftForNode, queuedDraftOutcome, saveDraft, typeIntoDraft, __resetDraftStateForTests, joinDraft, readOverviewDraft, flushPendingSave, restoreOverviewDraft } = await import("../lib/data/draftActions");
 
 const note = { id: "a", title: "A", slug: "a", markdown: "before", source_type: "manual" as const, node_type: "content" as const };
 
@@ -39,6 +39,8 @@ async function queueDraft(text: string, id = "a") {
 }
 
 beforeEach(() => {
+  // Tests run shuffled: a reply one test queued and did not use must not answer the next test's save.
+  vi.mocked(api).mockReset();
   bindAccountStorage("unit-test-account", "");
   replay.rejections = 0; replay.recovery = [];
   setPending(0);
@@ -49,6 +51,60 @@ beforeEach(() => {
 afterEach(() => { __resetDraftStateForTests(); resetAppState(); });
 
 describe("a queued draft once the queue drains", () => {
+  it("keeps separate deadlines and does not flush when one view of a shared draft leaves", async () => {
+    vi.useFakeTimers();
+    try {
+      const send = vi.mocked(api).mockClear();
+      send.mockRejectedValueOnce(new ApiError(503, "offline")).mockRejectedValueOnce(new ApiError(503, "offline"));
+      const leave = joinDraft(note);
+      typeIntoDraft("a", { markdown: "first" });
+      await vi.advanceTimersByTimeAsync(900);
+      joinDraft(other);
+      typeIntoDraft("b", { markdown: "second" });
+      leave();
+      await vi.advanceTimersByTimeAsync(599);
+      expect(send).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(send.mock.calls.map(([path]) => path)).toEqual(["/api/nodes/a"]);
+      expect(readOverviewDraft("b")?.markdown).toBe("second");
+      await vi.advanceTimersByTimeAsync(900);
+      expect(send.mock.calls.map(([path]) => path)).toEqual(["/api/nodes/a", "/api/nodes/b"]);
+      expect(queuedDraftOutcome("b")).toBe("saved");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("two views of one draft: the first leaving sends nothing and keeps the text; the last leaving sends it", async () => {
+    vi.useFakeTimers();
+    try {
+      const send = vi.mocked(api).mockClear().mockRejectedValueOnce(new ApiError(503, "offline"));
+      const leaveFirst = joinDraft(other);
+      const leaveSecond = joinDraft(other);
+      typeIntoDraft("b", { markdown: "typed in both views" });
+      leaveFirst();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(send).not.toHaveBeenCalled();
+      expect(readOverviewDraft("b")?.markdown).toBe("typed in both views");
+      leaveSecond();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(send.mock.calls.map(([path]) => path)).toEqual(["/api/nodes/b"]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("keeps a refused second draft until explicit retry without resending the first", async () => {
+    joinDraft(other);
+    typeIntoDraft("b", { markdown: "keep" });
+    vi.mocked(api).mockClear().mockRejectedValueOnce(new ApiError(403, "refused"));
+    await saveDraft("b");
+    await queueDraft("first");
+    expect(await flushPendingSave()).toBe(false);
+    expect(readOverviewDraft("b")?.markdown).toBe("keep");
+    expect(api).toHaveBeenCalledTimes(2);
+    vi.mocked(api).mockRejectedValueOnce(new ApiError(503, "offline"));
+    await saveDraft("b");
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/nodes/b", "/api/nodes/a", "/api/nodes/b"]);
+    expect(getAppState().overviewDraft).toBe("first");
+  });
+
   it("keeps both receipts when switching notes and rejects only the refused replay", async () => {
     await queueDraft("first");
     setSelectedId("b");
@@ -157,6 +213,61 @@ describe("a queued draft once the queue drains", () => {
     setSelectedId("a");
     resetDraftForNode(getAppState().data.nodes.find((n) => n.id === "a")!);
     expect(getAppState().saveStatus).toBe("rejected");
+  });
+
+  // A version restore the server accepted is the note's newest saved text, whatever an earlier offline
+  // replay became; a restore that did not happen leaves the queued receipt's outcome as it was.
+  it("shows saved after the server accepts a restore, even when an earlier queued replay was refused", async () => {
+    await queueDraft("offline text");
+    replay.rejections = 1;
+    replay.recovery = [{ id: "r1", path: "/api/nodes/a", rejection: "No write permission" }];
+    vi.mocked(api).mockClear().mockResolvedValueOnce({ node: { ...note, markdown: "offline text" } });
+    const restored = { ...note, markdown: "restored", title: "A" };
+    expect(await restoreOverviewDraft("a", async () => restored)).toBe(true);
+    expect(getAppState().overviewDraft).toBe("restored");
+    expect(getAppState().saveStatus).toBe("saved");
+  });
+
+  it("still shows saved after switching to another note and back once the server accepted a restore", async () => {
+    await queueDraft("offline text");
+    replay.rejections = 1;
+    replay.recovery = [{ id: "r1", path: "/api/nodes/a", rejection: "No write permission" }];
+    vi.mocked(api).mockClear().mockResolvedValueOnce({ node: { ...note, markdown: "offline text" } });
+    const restored = { ...note, markdown: "restored", title: "A" };
+    expect(await restoreOverviewDraft("a", async () => restored)).toBe(true);
+    setSelectedId("b");
+    resetDraftForNode(other);
+    setSelectedId("a");
+    resetDraftForNode({ ...note, markdown: "restored" });
+    expect(getAppState().overviewDraft).toBe("restored");
+    expect(getAppState().saveStatus).toBe("saved");
+  });
+
+  it("keeps the receipt of a write queued while the restore was on its way", async () => {
+    await queueDraft("offline text");
+    vi.mocked(api).mockClear().mockResolvedValueOnce({ node: { ...note, markdown: "offline text" } });
+    const restored = { ...note, markdown: "restored", title: "A" };
+    expect(await restoreOverviewDraft("a", async () => {
+      // Typed and queued while the server was still answering the restore.
+      vi.mocked(api).mockReset();
+      await queueDraft("typed meanwhile");
+      return restored;
+    })).toBe(true);
+    expect(getAppState().saveStatus).toBe("queued");
+    // Reopening the note derives the status from the receipt again: that write still waits.
+    setSelectedId("b");
+    resetDraftForNode(other);
+    setSelectedId("a");
+    resetDraftForNode({ ...note, markdown: "typed meanwhile" });
+    expect(getAppState().saveStatus).toBe("queued");
+  });
+
+  it("keeps the queued status when the restore itself did not happen", async () => {
+    await queueDraft("offline text");
+    vi.mocked(api).mockClear().mockResolvedValueOnce({ node: { ...note, markdown: "offline text" } });
+    expect(await restoreOverviewDraft("a", async () => undefined)).toBe(true);
+    expect(getAppState().overviewDraft).toBe("offline text");
+    expect(getAppState().saveStatus).not.toBe("saved");
   });
 
   it("is never called saved for a note whose queued save it does not know", () => {

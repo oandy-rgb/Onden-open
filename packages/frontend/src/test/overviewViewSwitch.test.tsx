@@ -1,7 +1,7 @@
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
 import OverviewEditor from "../components/OverviewEditor";
 import type { NoteDisplayRow } from "../components/NoteActions";
@@ -9,7 +9,7 @@ import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { apiFetch, type ContentNode } from "../lib/api";
 import { getSplit, onSplitDrop, setRight } from "../lib/splitViewStore";
 
-// A wide screen shows the note one of three ways, picked from the icons beside ⋯
+// A single wide page offers three controls beside ⋯
 // (編輯｜並排｜預覽, ui/Segmented; 並排 is the workspace's side by side with this note on the right); ⋯ › 顯示… keeps full width and writing mode. Ctrl+E
 // still flips edit ⇄ preview, and a click on the preview's blank space or a double-click
 // on text returns to editing (never a link, a task box or an embed).
@@ -52,7 +52,7 @@ const current = () => screen.getByTestId("view").textContent;
 afterEach(() => { cleanup(); vi.mocked(apiFetch).mockReset(); });
 
 describe("edit ⇄ preview without the pill", () => {
-  it("edit, side by side and preview are three icons, the current one checked", { timeout: 20_000 }, async () => {
+  it("opening a split leaves the view controls local to the note until the workspace closes it", { timeout: 20_000 }, async () => {
     respondWith([]);
     const { container } = render(<Harness />);
     expect(container.querySelector(".editor-view-toggle")).toBeNull();
@@ -64,13 +64,24 @@ describe("edit ⇄ preview without the pill", () => {
     expect(button("Preview").getAttribute("aria-checked")).toBe("true");
     // 並排 opens this note's text on the right through the workspace's side by side.
     const off = onSplitDrop((target, side) => { if (side === "right") setRight(target); });
-    fireEvent.click(button("Side by side"));
-    expect(current()).toBe("edit");
-    expect(getSplit().right).toEqual({ kind: "note", id: note.id, tab: "content" });
-    expect(button("Side by side").getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(button("Edit"));
+    try {
+      fireEvent.click(button("Side by side"));
+      const second = { kind: "note", id: note.id, tab: "content" };
+      expect(getSplit().right).toEqual(second);
+      expect(current()).toBe("edit");
+      expect(within(modes).queryByRole("radio", { name: "Side by side" })).toBeNull();
+      expect(button("Edit")).toBeChecked();
+      fireEvent.click(button("Preview"));
+      expect(button("Preview")).toBeChecked();
+      fireEvent.click(button("Edit"));
+      expect(button("Edit")).toBeChecked();
+      expect(getSplit().right).toEqual(second);
+    } finally {
+      off();
+      act(() => setRight(null));
+    }
     expect(getSplit().right).toBeNull();
-    off();
+    expect(button("Side by side")).not.toBeChecked();
   });
 
   it("⋯ › 顯示… keeps full width and writing mode; the three ways to show the text are not in it", { timeout: 20_000 }, () => {

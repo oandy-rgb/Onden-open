@@ -6,12 +6,16 @@
   content: ""; position: sticky; display: block; height: 2px; margin-bottom: calc(-1 * var(--ac-space-1));
   flex: none; pointer-events: none; background: var(--ac-accent); z-index: var(--z-local-2);
 }
-.split-left[data-active-pane="left"]::before { top: var(--ac-topbar-height); }
+.split-left[data-active-pane="left"]::before { top: var(--ac-topbar-height); margin-inline-start: var(--onden-sidebar-width); }
 .split-left[data-active-pane="right"] ~ .split-pane::before { top: 0; }
 .split-left { flex: 0 0 var(--split-left); min-width: 0; }
 /* Keep each host's width and DOM. The shared list still owns the first track. */
-.split-root[data-swapped] > .split-pane { order: -2; margin-inline: var(--onden-sidebar-width) calc(-1 * var(--onden-sidebar-width)); border-inline-start: none; border-inline-end: var(--ac-border-thin) solid var(--ac-line); }
+.split-root[data-swapped] > .split-pane { order: -2; margin-inline: var(--onden-sidebar-width) calc(-1 * var(--onden-sidebar-width)); }
 .split-root[data-swapped] > .split-divider { order: -1; position: relative; left: var(--onden-sidebar-width); }
+/* The shared list moves past A's grid edge. Its empty track now overlaps
+   B, so paint B above the track but below the divider and expanded panes. */
+.split-root[data-swapped] > .split-left > .workspace-grid:not(.sidebar-collapsed) { overflow: visible; }
+:where(.split-root[data-swapped]) > .split-pane { z-index: var(--z-local-1); }
 .split-root[data-swapped] .obsidian-sidebar { right: var(--split-offset); }
 /* The list is moved out of the workspace's own box, which clips (it scrolls): the box reaches back to the window's
    edge and pads its columns to where they were. The pane then lies over that padding, so it paints above it. */
@@ -23,7 +27,9 @@
    the note keeps its words. The measure needs nothing: it is a max-width on a column that is already the side's width.
    The font keeps following the window. */
 .split-root--on > .split-left { container: split-side / inline-size; }
-/* The right side is also a pane: its note reads @container pane like the left workspace does (.overview-workspace). */
+/* The shared list belongs to A's outer host. Ask its content column about
+   note gutters and titles, just like B. Keep the home strip's size query. */
+.split-root--on .notes-center-wrap:where(:has(> .note-document)) { container: split-side pane / inline-size; }
 .split-pane { container-name: split-side pane; }
 @container split-side (max-width: 560px) {
   .note-document { --onden-note-gutter: 20px; }
@@ -37,53 +43,55 @@
   width: var(--split-divider);
   z-index: var(--z-local-2);
   cursor: col-resize;
-  background: transparent;
+  background: linear-gradient(var(--ac-line), var(--ac-line)) center / var(--ac-border-thin) 100% no-repeat;
   touch-action: none;
 }
+.split-inspector { flex: 0 0 var(--onden-inspector-width); min-width: 0; position: sticky; }
 .split-divider:hover, .split-divider:focus-visible { background: var(--ac-overlay-hover); }
 
 .split-pane {
   flex: 1 1 0;
   min-width: 0;
   position: sticky;
-  top: 0;
-  height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-inline-start: var(--ac-border-thin) solid var(--ac-line);
+
   background: var(--ac-bg);
   container-type: inline-size;
 }
 /* Side by side on a computer the fixed top bar (48px, global.css .app-topbar)
    spans the whole window, so the right side starts under it; otherwise the bar
    covers the side's name and buttons. */
-.split-root--on > .split-pane { top: var(--ac-topbar-height); margin-top: var(--ac-topbar-height); height: var(--ac-workspace-height); }
+.split-root--on > :is(.split-pane, .split-inspector) { top: var(--ac-topbar-height); margin-top: var(--ac-topbar-height); height: var(--ac-workspace-height); }
 /* A sticky pane is its own stacking context, so an enlarged pane inside it (ExpandPaneButton.css, z-index
    --z-pane-expand) only competed with its neighbours and stayed under the fixed top bar. While one is enlarged the
    whole side takes the enlarged pane's level instead; the left side has no such context and needs nothing. */
 .split-pane:has(.pane--expanded) { z-index: var(--z-pane-expand); }
-.split-pane-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--ac-space-4);
-  min-height: var(--ac-topbar-h);
-  padding: 0 var(--ac-space-5);
-  border-bottom: var(--ac-border-thin) solid var(--ac-line);
-}
-.split-pane-name { font-weight: var(--ac-fw-semibold); cursor: grab; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.split-pane-spacer { flex: 1; }
+.split-pane-name { flex: 0 1 auto; max-width: 28%; font-weight: var(--ac-fw-semibold); cursor: grab; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split-root--on .center-lens-bar { padding-inline: var(--ac-space-5); gap: var(--ac-space-4); }
 .split-pane-body { flex: 1; min-height: 0; overflow: auto; padding: var(--ac-space-4) var(--ac-space-6) var(--ac-space-5); }
-/* The note page's column (obsidian-main note-document) inside the pane: its type and measure,
-   but the pane body is what scrolls. */
-.split-pane-body > .split-pane-text { height: auto; overflow: visible; padding-top: var(--ac-space-4); padding-bottom: var(--ac-space-6); }
+/* Both function pages use the space below their own strip. Let the strip set
+   the first row (taller on touch screens); keep the page mounted when it opens. */
+.split-root--on .workspace-grid.full-page { height: 100dvh; grid-template-rows: auto minmax(0, 1fr); }
+.split-root--on .workspace-grid.full-page > .center-lens-bar { grid-area: 1 / 2; }
+.split-pane-body[data-function-page] { padding: 0; }
+.split-root--on .workspace-grid.full-page > .center-lens-bar + *,
+.split-pane-body[data-function-page] > * { height: 100%; min-height: 0; min-width: 0; }
+/* Tag pages own their gutters. Measure A after its shared sidebar, like B. */
+.split-root--on .notes-center-wrap:has(> .tag-page) { container: pane / inline-size; }
+.split-pane-body:has(> .split-pane-text, > .split-board, > .view-pane, > .tag-page) { padding: 0; }
+.split-board { display: flex; height: 100%; min-width: 0; }
+.split-board > .graph-panel { flex: 1; min-width: 0; height: 100%; }
+/* Narrow boards stack zoom controls above the tool row. */
+:root:has(.split-root--on .graph-panel) .toast-stack { bottom: 152px; }
+.split-pane-body > .split-pane-text { display: flex; flex-direction: column; height: 100%; min-width: 0; }
+.split-pane-text > .note-document { box-sizing: border-box; flex: 1; min-height: 0; overflow: auto; width: 100%; margin-inline: auto; }
+.split-pane-text .note-topbar { flex-shrink: 0; }
 /* A fill pane (the 「手寫」 tab) takes the body's height; the body still scrolls when the pane is at its minimum. */
 .split-pane-body > .view-pane-fill { height: 100%; box-sizing: border-box; }
-.split-quick { display: flex; gap: var(--ac-space-4); position: sticky; bottom: 0; padding: var(--ac-space-4) 0; background: var(--ac-bg); }
-.split-quick-input { flex: 1; min-width: 0; }
 
-/* The landing shown while something is dragged over the right half. */
+/* A single page offers half its container. Once split, match the destination page. */
 .split-drop {
   position: absolute;
   top: 0;
@@ -102,6 +110,19 @@
 }
 .split-drop--right { right: 0; }
 .split-drop--left { left: 0; }
+.split-root--on {
+  --drop-divider: var(--split-left);
+  &[data-swapped] { --drop-divider: calc(var(--onden-sidebar-width) + var(--split-offset) - var(--split-divider)); }
+  & > .split-drop--left {
+    left: var(--onden-sidebar-width);
+    width: calc(var(--drop-divider) - var(--onden-sidebar-width));
+  }
+  & > .split-drop--right {
+    left: calc(var(--drop-divider) + var(--split-divider));
+    right: var(--onden-inspector-width);
+    width: auto;
+  }
+}
 .split-drop[data-active] { opacity: 1; }
 
 .split-quote {

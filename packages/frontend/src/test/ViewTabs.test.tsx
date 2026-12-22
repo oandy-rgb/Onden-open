@@ -2,6 +2,7 @@
 // 「內容」 first, the page's views, 「＋」; rename, delete, move; the whiteboard
 // tab; what 「＋」 offers and says.
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
+import { showLanding } from "./helpers/splitLanding";
 import "./helpers/offlineNetwork";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ViewTabs } from "../components/viewTabs";
 import { reads, tagSchemaWriter } from "../lib/data";
+import { onTagFieldsRequest } from "../lib/tagPageRequest";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { resetOwnerViews } from "../lib/ownerViews";
 import { takeViewSettingsRequest } from "../lib/viewSettingsRequest";
@@ -86,12 +88,12 @@ describe("ViewTabs", () => {
       await waitFor(() => expect(tabNames()).toEqual(["Content", "Shelf"]));
       expect(screen.getByRole("button", { name: "Add a view" })).toBeInTheDocument();
       fireEvent.contextMenu(tab("Shelf"));
-      expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([...(phone ? [] : ["Open on the right"]), "Rename", "Move left", "Move right", "Make a variation…", "Delete view"]);
+      expect((await within(screen.getByRole("menu")).findAllByRole("menuitem")).map((i) => i.textContent)).toEqual([...(phone ? [] : ["Open on the right"]), "Rename", "Move left", "Move right", "Make a variation…", "Delete view"]);
       if (phone) {
         fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
         fireEvent.contextMenu(tab("Content"));
         // A phone has no 「開在右邊」: 「內容」 moves like any tab (owner 2026-11-23) and can be removed; it keeps its name.
-        expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Move left", "Move right", "Remove tab"]);
+        expect((await within(screen.getByRole("menu")).findAllByRole("menuitem")).map((i) => i.textContent)).toEqual(["Move left", "Move right", "Remove tab"]);
       }
     } finally { clearPhoneLayout(); }
   });
@@ -193,12 +195,18 @@ describe("ViewTabs", () => {
   });
 
   it("on a tag, the board hint offers the tag's field settings", async () => {
-    const edit = vi.fn();
-    renderTabs({ owner: { kind: "tag", id: NODE, name: "task" }, fields: [], onEditFields: edit });
+    reply.views = [saved("v1", "Shelf", "table")];
+    renderTabs({ owner: { kind: "tag", id: NODE, name: "task" }, fields: [], activeKey: "v1" });
+    await screen.findByRole("tab", { name: /Shelf/, selected: true });
     fireEvent.click(within(await openAdd()).getByRole("button", { name: "Board" }));
     expect(await screen.findByRole("note")).toHaveTextContent(/Add a Select field/);
     fireEvent.click(screen.getByRole("button", { name: "Edit fields" }));
-    expect(edit).toHaveBeenCalled();
+    expect(onSelect).toHaveBeenCalledWith("content");
+    const openFields = vi.fn();
+    // Switching views mounts the page after the request. A remount must not replay it.
+    onTagFieldsRequest(NODE, openFields)();
+    onTagFieldsRequest(NODE, openFields)();
+    expect(openFields).toHaveBeenCalledTimes(1);
   });
 
   // A first view is made at once from the default the chooser has already picked; the field is changed in the view's settings.
@@ -295,6 +303,23 @@ describe("ViewTabs", () => {
     fireEvent.click(within(await openAdd()).getByRole("button", { name: "Board" }));
     await screen.findByRole("note");
     expect(screen.queryByRole("button", { name: "Add a “Status” field" })).toBeNull();
+  });
+
+  it("the keyboard menu follows current permissions and closes when its page changes", async () => {
+    reply.views = [saved("v1", "Shelf", "table")];
+    const { rerender } = renderTabs();
+    const shelf = await screen.findByRole("tab", { name: "Shelf" });
+    shelf.focus();
+    fireEvent.keyDown(shelf, { key: "F10", shiftKey: true });
+    await screen.findByRole("menuitem", { name: "Rename" });
+    expect(screen.getByRole("menu")).toHaveFocus();
+    const props = { activeKey: "content", earnsWhiteboard: false, canManage: false, fields: [], onSelect };
+    rerender(<ViewTabs {...props} owner={{ kind: "node", id: NODE, name: "Reading list" }} />);
+    expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Open on the right" })).toBeInTheDocument();
+    rerender(<ViewTabs {...props} owner={{ kind: "tag", id: NODE, name: "Books" }} />);
+    await screen.findByRole("tab", { name: "Shelf" });
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("renames a view from its menu", async () => {
@@ -424,7 +449,7 @@ describe("ViewTabs", () => {
   describe("side by side (docs/agents/decisions-ui.md, 視角＋並排)", () => {
     const drops: Array<[unknown, string, string]> = [];
     let stop = () => {};
-    beforeEach(() => { drops.length = 0; stop = onSplitDrop((target, side, from) => { drops.push([target, side, from]); }); vi.stubGlobal("innerWidth", 1280); });
+    beforeEach(() => { drops.length = 0; stop = onSplitDrop((target, side, from) => { drops.push([target, side, from]); }); showLanding("right"); });
     afterEach(() => { stop(); splitDrag.cancel(); vi.unstubAllGlobals(); });
     const overWindow = (x: number) => act(() => { window.dispatchEvent(new MouseEvent("dragover", { clientX: x })); });
 
@@ -557,7 +582,7 @@ describe("ViewTabs", () => {
       touch("pointerdown", 20, 10, tab("Content"));
       await hold();
       touch("pointerup", 20, 10);
-      expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open on the right", "Move left", "Move right", "Remove tab"]);
+      expect((await within(screen.getByRole("menu")).findAllByRole("menuitem")).map((i) => i.textContent)).toEqual(["Open on the right", "Move left", "Move right", "Remove tab"]);
     });
 
     it("the browser's own long-press contextmenu is swallowed while held", async () => {
@@ -588,7 +613,7 @@ describe("ViewTabs", () => {
     await waitFor(() => tab("Shelf"));
     expect(screen.queryByRole("button", { name: "Add a view" })).toBeNull();
     fireEvent.contextMenu(tab("Shelf"));
-    expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open on the right"]);
+    expect((await within(screen.getByRole("menu")).findAllByRole("menuitem")).map((i) => i.textContent)).toEqual(["Open on the right"]);
     // Draggable to the side, but dropping it on another tab changes no order.
     expect(tab("Shelf")).toHaveAttribute("draggable", "true");
     const data = { setData: vi.fn(), effectAllowed: "" };
@@ -621,13 +646,18 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
     toasts.length = 0;
   });
   const hiddenRecord = (extra: Record<string, unknown> = {}) => saved("c1", "Content", "content", { layout_config: { hidden: true }, pin_order: 1, ...extra });
-  const openMenuOf = (name: string) => { fireEvent.contextMenu(tab(name)); return screen.getByRole("menu"); };
+  const openMenuOf = async (name: string) => {
+    fireEvent.contextMenu(tab(name));
+    const menu = screen.getByRole("menu");
+    await within(menu).findAllByRole("menuitem");
+    return menu;
+  };
 
   it("an existing note (no record): 「內容」 stays first, and its menu offers 「Remove tab」, which asks once in plain words and then hides it", async () => {
     reply.views = [saved("v1", "Shelf", "table")];
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "Shelf"]));
-    fireEvent.click(within(openMenuOf("Content")).getByRole("menuitem", { name: "Remove tab" }));
+    fireEvent.click(within(await openMenuOf("Content")).getByRole("menuitem", { name: "Remove tab" }));
     await waitFor(() => expect(writes.create).toHaveBeenCalledTimes(1));
     expect(confirm).toHaveBeenCalledTimes(1);
     const message = String((confirm.mock.calls[0] as unknown[])[0]);
@@ -643,14 +673,14 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
     reply.board = true;
     renderTabs({ earnsWhiteboard: true });
     await waitFor(() => expect(tabNames()).toEqual(["Content", "Canvas"]));
-    fireEvent.click(within(openMenuOf("Content")).getByRole("menuitem", { name: "Remove tab" }));
+    fireEvent.click(within(await openMenuOf("Content")).getByRole("menuitem", { name: "Remove tab" }));
     await waitFor(() => expect(writes.create).toHaveBeenCalledTimes(1));
     cleanup(); resetOwnerViews(); writes.create.mockClear();
     // The server does not count the board (say, its tab is hidden): two tabs are drawn here, but nothing is offered.
     reply.board = false;
     renderTabs({ earnsWhiteboard: true });
     await waitFor(() => expect(tabNames()).toEqual(["Content", "Canvas"]));
-    expect(within(openMenuOf("Content")).queryByRole("menuitem", { name: "Remove tab" })).toBeNull();
+    expect(within(await openMenuOf("Content")).queryByRole("menuitem", { name: "Remove tab" })).toBeNull();
   });
 
   it("offline, the first removal (it makes the record) is refused before anything is asked: one sentence, nothing changes", async () => {
@@ -658,7 +688,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
     reply.views = [saved("v1", "Shelf", "table")];
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "Shelf"]));
-    fireEvent.click(within(openMenuOf("Content")).getByRole("menuitem", { name: "Remove tab" }));
+    fireEvent.click(within(await openMenuOf("Content")).getByRole("menuitem", { name: "Remove tab" }));
     await waitFor(() => expect(toasts).toEqual(["Removing the tab needs a connection."]));
     expect(confirm).not.toHaveBeenCalled();
     expect(writes.create).not.toHaveBeenCalled();
@@ -669,7 +699,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
     reply.views = [saved("a", "A", "table", { pin_order: 0 }), saved("b", "B", "table", { pin_order: 1 })];
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "A", "B"]));
-    const menu = openMenuOf("Content");
+    const menu = await openMenuOf("Content");
     expect(within(menu).getByRole("menuitem", { name: "Move left" })).toBeDisabled();
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Move right" }));
     await waitFor(() => expect(writes.create).toHaveBeenCalledTimes(1));
@@ -685,7 +715,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
     reply.views = [saved("a", "A", "table", { pin_order: 0 }), saved("b", "B", "table", { pin_order: 1 })];
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "A", "B"]));
-    fireEvent.click(within(openMenuOf("B")).getByRole("menuitem", { name: "Move left" }));
+    fireEvent.click(within(await openMenuOf("B")).getByRole("menuitem", { name: "Move left" }));
     await waitFor(() => expect(writes.update).toHaveBeenCalledTimes(2));
     expect(writes.create).not.toHaveBeenCalled();
     expect(writes.update).toHaveBeenCalledWith({ kind: "node", id: NODE }, "b", { pin_order: 0 });
@@ -693,7 +723,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
     cleanup(); resetOwnerViews(); writes.update.mockClear();
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "A", "B"]));
-    fireEvent.click(within(openMenuOf("A")).getByRole("menuitem", { name: "Move left" }));
+    fireEvent.click(within(await openMenuOf("A")).getByRole("menuitem", { name: "Move left" }));
     await waitFor(() => expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({ layout: "content", pin_order: 1 }), expect.any(String)));
     expect((writes.create.mock.calls[0] as unknown[])[1]).not.toHaveProperty("layout_config");
   });
@@ -703,7 +733,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "A", "B"]));
     reply.views = [...reply.views, saved("c9", "Content", "content", { pin_order: 7 })];
-    fireEvent.click(within(openMenuOf("Content")).getByRole("menuitem", { name: "Move right" }));
+    fireEvent.click(within(await openMenuOf("Content")).getByRole("menuitem", { name: "Move right" }));
     await waitFor(() => expect(writes.update).toHaveBeenCalledWith({ kind: "node", id: NODE }, "c9", { pin_order: 1 }));
     expect(writes.create).not.toHaveBeenCalled();
   });
@@ -712,9 +742,9 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
     reply.views = [saved("a", "A", "table", { pin_order: 0 }), saved("b", "B", "table", { pin_order: 1 })];
     renderTabs({ owner: { kind: "tag", id: NODE, name: "Books" } });
     await waitFor(() => expect(tabNames()).toHaveLength(3));
-    expect(within(openMenuOf("A")).getByRole("menuitem", { name: "Move left" })).toBeDisabled();
+    expect(within(await openMenuOf("A")).getByRole("menuitem", { name: "Move left" })).toBeDisabled();
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-    fireEvent.click(within(openMenuOf("B")).getByRole("menuitem", { name: "Move left" }));
+    fireEvent.click(within(await openMenuOf("B")).getByRole("menuitem", { name: "Move left" }));
     await waitFor(() => expect(writes.update).toHaveBeenCalledTimes(2));
     expect(writes.update).toHaveBeenCalledWith({ kind: "tag", id: NODE }, "b", { pin_order: 0 });
     expect(writes.create).not.toHaveBeenCalled();
@@ -725,7 +755,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
     reply.views = [saved("a", "A", "table", { pin_order: 0 }), saved("b", "B", "table", { pin_order: 1 })];
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "A", "B"]));
-    fireEvent.click(within(openMenuOf("Content")).getByRole("menuitem", { name: "Move right" }));
+    fireEvent.click(within(await openMenuOf("Content")).getByRole("menuitem", { name: "Move right" }));
     await waitFor(() => expect(toasts).toEqual(["Moving the Content tab the first time needs a connection."]));
     expect(writes.create).not.toHaveBeenCalled();
     expect(writes.update).not.toHaveBeenCalled();
@@ -742,7 +772,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
     }
     render(<Page />);
     await waitFor(() => expect(tabNames()).toEqual(["Handwriting"]));
-    fireEvent.click(within(openMenuOf("Handwriting")).getByRole("menuitem", { name: "Delete view" }));
+    fireEvent.click(within(await openMenuOf("Handwriting")).getByRole("menuitem", { name: "Delete view" }));
     await waitFor(() => expect(tabNames()).toEqual(["Content"]));
     await waitFor(() => expect(selected).toEqual(["content"]));
     expect(writes.remove).toHaveBeenCalledTimes(1);
@@ -768,11 +798,11 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "Shelf"]));
     confirm.mockResolvedValueOnce(false);
-    fireEvent.click(within(openMenuOf("Content")).getByRole("menuitem", { name: "Remove tab" }));
+    fireEvent.click(within(await openMenuOf("Content")).getByRole("menuitem", { name: "Remove tab" }));
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
     expect(writes.create).not.toHaveBeenCalled();
     expect(onSelect).not.toHaveBeenCalled();
-    fireEvent.click(within(openMenuOf("Content")).getByRole("menuitem", { name: "Remove tab" }));
+    fireEvent.click(within(await openMenuOf("Content")).getByRole("menuitem", { name: "Remove tab" }));
     await waitFor(() => expect(writes.create).toHaveBeenCalledTimes(1));
     expect(onSelect).toHaveBeenCalledWith("v1");
   });
@@ -824,13 +854,13 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
     reply.views = [saved("v1", "Shelf", "table"), hiddenRecord({ layout_config: {}, pin_order: 1 })];
     renderTabs({ activeKey: "content" });
     await waitFor(() => expect(tabNames()).toEqual(["Shelf", "Content"]));
-    const menu = openMenuOf("Content");
+    const menu = await openMenuOf("Content");
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(expect.arrayContaining(["Move left", "Remove tab"]));
     // 「內容」 keeps its name: the question, 「＋」 and the removal all call it that.
     expect(within(menu).queryByRole("menuitem", { name: "Rename" })).toBeNull();
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Move left" }));
     await waitFor(() => expect(writes.update).toHaveBeenCalledWith({ kind: "node", id: NODE }, "c1", { pin_order: 0 }));
-    fireEvent.click(within(openMenuOf("Content")).getByRole("menuitem", { name: "Remove tab" }));
+    fireEvent.click(within(await openMenuOf("Content")).getByRole("menuitem", { name: "Remove tab" }));
     await waitFor(() => expect(writes.update).toHaveBeenCalledWith({ kind: "node", id: NODE }, "c1", { layout_config_patch: { hidden: true } }));
     expect(writes.remove).not.toHaveBeenCalled();
   });

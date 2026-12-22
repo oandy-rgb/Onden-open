@@ -5,6 +5,9 @@
 import * as actions from "./draftActions";
 
 export const drafts = {
+  get useSnapshot() { return actions.useDraftSnapshot; },
+  /** Join a loaded note; release the returned lease on unmount. */
+  get join() { return actions.joinDraft; },
   /** The editor's unsaved title and text for `nodeId`, or null when it isn't open. */
   get read() { return actions.readOverviewDraft; },
   /** Start editing a note: its draft session. */

@@ -2,7 +2,7 @@ import { reloadPage } from "../lib/api";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { t } from "../lib/i18n";
 import { reportRenderError } from "../lib/reportRenderError";
-import { browserOffline, isChunkLoadError } from "../lib/lazyWithReload";
+import { chunkFailureNotice, isChunkLoadError, reloadForNewVersion } from "../lib/lazyWithReload";
 import "./AppErrorBoundary.css";
 import { Button, layerClass } from "./ui";
 
@@ -15,7 +15,7 @@ import { Button, layerClass } from "./ui";
 // for getDerivedStateFromError/componentDidCatch.
 
 type Props = { children: ReactNode };
-type State = { error: Error | null };
+type State = { error: Error | null; refusal?: string; reloading?: boolean };
 
 export default class AppErrorBoundary extends Component<Props, State> {
   state: State = { error: null };
@@ -28,23 +28,28 @@ export default class AppErrorBoundary extends Component<Props, State> {
     reportRenderError("AppErrorBoundary", error, info);
   }
 
+  private async reloadPart() {
+    if (this.state.reloading) return;
+    this.setState({ reloading: true, refusal: undefined });
+    const verdict = await reloadForNewVersion({}).catch(() => ({ kind: "unknown" } as const));
+    if (verdict.kind !== "safe") this.setState({ reloading: false, refusal: verdict.kind === "offline"
+      ? t("No network right now. Reload once you're back online.")
+      : t("Couldn't confirm your text is saved, so the page can't reload. Try again in a moment.") });
+  }
+
   render() {
     if (!this.state.error) return this.props.children;
-    // A code-split file this tab asked for did not load. Online, Onden was
-    // updated since the page loaded (lib/lazyWithReload.ts already tried one
-    // reload); offline, this device never fetched that part (lib/offlineWarmup.ts).
     const chunk = isChunkLoadError(this.state.error);
-    const offline = chunk && browserOffline();
-    const [title, body] = offline
-      ? [t("Not available offline yet"), t("This part of Onden is not on this device yet. Reconnect, then reload. Your notes are safe.")]
-      : chunk
-        ? [t("Onden was updated"), t("This page is running an older version of Onden. Reload to load the new one. Your notes are safe.")]
-        : [t("Something went wrong"), t("The app hit an unexpected error. Your notes are safe — changes are persisted as you work. Reloading usually fixes it.")];
+    const { title, body } = chunk ? chunkFailureNotice() : {
+      title: t("Something went wrong"),
+      body: t("The app hit an unexpected error. Your notes are safe — changes are persisted as you work. Reloading usually fixes it."),
+    };
     return (
       <div className={`${layerClass.fill} app-error-boundary`} role="alert">
         <h1>{title}</h1>
         <p>{body}</p>
-        <Button type="button" onClick={() => reloadPage()}>
+        {this.state.refusal && <p role="status">{this.state.refusal}</p>}
+        <Button type="button" disabled={this.state.reloading} onClick={() => chunk ? void this.reloadPart() : reloadPage()}>
           {t("Reload")}
         </Button>
       </div>

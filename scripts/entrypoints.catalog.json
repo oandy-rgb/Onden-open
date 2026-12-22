@@ -7,6 +7,46 @@
   ],
   "entries": [
     {
+      "id": "board-pane",
+      "need": "取得目前窗格的白板與選取",
+      "area": "共用邏輯",
+      "entry": [{ "file": "packages/frontend/src/hooks/useBoardPane.ts", "exports": ["useBoardPane"] }],
+      "use": "import { useBoardPane } from \"./hooks/useBoardPane\";\nconst { canvas, selectedId } = useBoardPane();",
+      "replaces": "白板工具一律讀取工作空間的主白板",
+      "rules": [],
+      "why": "白板可同時開兩個視野，共用布局但各自選卡。"
+    },
+    {
+      "id": "pane-commands",
+      "need": "讓共用編輯指令只作用於目前窗格",
+      "area": "共用邏輯",
+      "entry": [{ "file": "packages/frontend/src/lib/paneCommands.ts", "exports": ["PaneCommandsActive"] }],
+      "use": "import { useContext } from \"react\";\nimport { PaneCommandsActive } from \"./lib/paneCommands\";\nconst commandsActive = useContext(PaneCommandsActive);",
+      "replaces": "兩個編輯器都處理同一個全域指令",
+      "rules": [],
+      "why": "焦點移到面板或兩邊讀同一篇時，仍由工作空間記得指令所屬的窗格。"
+    },
+    {
+      "id": "pane-reading",
+      "need": "並排筆記在上一頁與下一頁放回各自的閱讀位置",
+      "area": "共用邏輯",
+      "entry": [{ "file": "packages/frontend/src/hooks/usePageScrollRestore.ts", "exports": ["usePaneReading", "PaneReading"] }],
+      "use": "import { useRef } from \"react\";\nimport { usePaneReading } from \"./hooks/usePageScrollRestore\";\nconst mainRef = useRef<HTMLElement>(null);\nconst scrollMemory = usePaneReading(mainRef, \"note-id\", \"editor\");",
+      "replaces": "依筆記編號或畫面左右共用捲動位置",
+      "rules": [],
+      "why": "每次造訪各自保留位置，交換時跟著窗格移動。"
+    },
+    {
+      "id": "note-drafts",
+      "rules": [],
+      "need": "在另一個窗格編輯筆記或讀同篇即時草稿",
+      "area": "共用邏輯",
+      "entry": [{ "file": "packages/frontend/src/lib/data/drafts.ts", "exports": ["drafts"] }],
+      "use": "import { drafts } from \"./lib/data\";\nimport type { ContentNode } from \"./lib/api\";\ndeclare const node: ContentNode;\nconst snapshot = drafts.useSnapshot(node.id); // 在 effect 中 return drafts.join(node)",
+      "replaces": "各窗格另存草稿或讀取另一側的選取狀態",
+      "why": "筆記擁有文字、保存期限與重試，檢視各自持有游標與選取。"
+    },
+    {
       "id": "slides-slide",
       "need": "要畫一頁簡報（視角的大圖、縮圖、播放）",
       "area": "共用邏輯",
@@ -1221,8 +1261,7 @@
         {
           "file": "packages/frontend/src/lib/splitViewStore.ts",
           "exports": [
-            "requestSplitOpen",
-            "requestSplitClose"
+            "requestSplitOpen"
           ]
         }
       ],
@@ -2473,14 +2512,15 @@
         {
           "file": "packages/frontend/src/lib/ink/index.ts",
           "exports": [
-            "InkPageSession"
+            "InkPageSession",
+            "InkNotebook"
           ]
         }
       ],
-      "use": "import { InkPageSession } from \"./lib/ink\";\nimport { withPageDoc, type InkPages } from \"@onden/markdown/ink\";\nexport const session = new InkPageSession<InkPages>((pages, key, doc) => withPageDoc(pages, key, doc));\nexport const edited = (pages: InkPages) => session.apply(pages);",
+      "use": "import { InkNotebook, InkPageSession } from \"./lib/ink\";\nimport { withPageDoc, type InkPages } from \"@onden/markdown/ink\";\nexport const notebook = new InkNotebook();\nexport const session = new InkPageSession<InkPages>((pages, key, doc) => withPageDoc(pages, key, doc));\nexport const edited = (pages: InkPages) => session.apply(pages);",
       "replaces": "每個畫面自己記哪些頁面的引擎有未存的修改、復原要找哪一頁",
       "rules": [],
-      "why": "每頁一個引擎，頁面捲遠了引擎會被收掉：session 記著每個引擎的修改，被收掉時先交回信封，復原作用在最後畫的那一頁。PDF 與手寫筆記共用；怎麼把一頁寫進自己的信封由外殼提供。"
+      "why": "同一本手寫筆記的畫面共用 InkNotebook。每個可見頁面各有引擎，同頁共用筆跡和復原紀錄。頁面捲遠了引擎會被收掉：session 記著每個引擎的修改，被收掉時先交回信封，復原作用在最後畫的那一頁。PDF 與手寫筆記共用；怎麼把一頁寫進自己的信封由外殼提供。"
     },
     {
       "id": "ink-palette",

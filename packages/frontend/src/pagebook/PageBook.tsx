@@ -255,7 +255,10 @@ export function PageBook({
   const sizes = new Map(order.map((key) => [key, `${pages.pages[key]!.size.width}x${pages.pages[key]!.size.height}`] as const));
   const prevSizes = sizeSnapshot.current;
   const refitting = viewWidthRef.current > 0 && viewWidthRef.current !== viewWidth;
-  if (refitting || (prevSizes.size > 0 && order.some((key) => prevSizes.has(key) && prevSizes.get(key) !== sizes.get(key)))) {
+  // The same pages in another order (another device moved them): each viewport stays on the page it was on, so its engine lives on.
+  const priorOrder = [...prevSizes.keys()];
+  const reordered = priorOrder.length === order.length && order.every((key) => prevSizes.has(key)) && order.some((key, i) => key !== priorOrder[i]);
+  if (reordered || refitting || (prevSizes.size > 0 && order.some((key) => prevSizes.has(key) && prevSizes.get(key) !== sizes.get(key)))) {
     sizeAnchor.current = unitAnchorAtViewTop();
   }
   sizeSnapshot.current = sizes;

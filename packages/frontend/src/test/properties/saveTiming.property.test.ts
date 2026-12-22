@@ -136,7 +136,7 @@ async function reloadPage(): Promise<void> {
 const nodeNeedsBody: typeof page.api.nodeNeedsBody = (...a) => page.api.nodeNeedsBody(...a);
 const getAppState: typeof page.appStore.getAppState = () => page.appStore.getAppState();
 const resetAppState: typeof page.appStore.resetAppState = (...a) => page.appStore.resetAppState(...a);
-const selectOverviewSelectedNode: typeof page.appStore.selectOverviewSelectedNode = (...a) => page.appStore.selectOverviewSelectedNode(...a);
+const selectSelectedNode: typeof page.appStore.selectSelectedNode = (...a) => page.appStore.selectSelectedNode(...a);
 const setAppState: typeof page.appStore.setAppState = (...a) => page.appStore.setAppState(...a);
 const setData: typeof page.appStore.setData = (...a) => page.appStore.setData(...a);
 const subscribeApp: typeof page.appStore.subscribeApp = (...a) => page.appStore.subscribeApp(...a);
@@ -251,7 +251,7 @@ class Editor {
   /** The two effects of useOverviewMode: seed the draft when the open note (or
    *  whether its body is loaded) changes, then apply a newer row. */
   private effects(): void {
-    const node = selectOverviewSelectedNode(getAppState());
+    const node = selectSelectedNode(getAppState());
     const needsBody = nodeNeedsBody(node);
     const resetKey = `${node?.id}|${needsBody}`;
     if (resetKey !== this.resetKey) { this.resetKey = resetKey; resetDraftForNode(needsBody ? null : node); }

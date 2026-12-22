@@ -1,4 +1,6 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import type { PaneTarget } from "../../lib/splitView";
+import { splitDrag } from "../../lib/splitViewStore";
 import { createPortal } from "react-dom";
 import { classNames } from "../../lib/utils";
 
@@ -30,11 +32,19 @@ export const ViewStripProvider = ViewStripContext.Provider;
 export function useInViewStrip(): boolean { return useContext(ViewStripContext).present; }
 
 /** The strip: the tabs at the left, the two slots at the right. */
-export function ViewStripBar({ children, toolsRef, moreRef }: {
-  children: ReactNode; toolsRef: (el: HTMLElement | null) => void; moreRef: (el: HTMLElement | null) => void;
+export function ViewStripBar({ children, toolsRef, moreRef, page }: {
+  page?: { target: PaneTarget; name: string; atLeft: boolean };
+  children?: ReactNode; toolsRef?: (el: HTMLElement | null) => void; moreRef?: (el: HTMLElement | null) => void;
 }) {
   return (
     <div className="center-lens-bar">
+      {page && <span className="split-pane-name" title={page.name} draggable
+        onDragStart={event => {
+          event.dataTransfer.setData("text/plain", page.name);
+          event.dataTransfer.effectAllowed = "move";
+          splitDrag.begin(page.target, page.atLeft ? "left-header" : "right-header");
+        }}
+        onDragEnd={() => { splitDrag.cancel(); }}>{page.name}</span>}
       {children}
       <div className="view-strip-end">
         <div className="view-strip-slot" ref={toolsRef} data-slot="tools" />

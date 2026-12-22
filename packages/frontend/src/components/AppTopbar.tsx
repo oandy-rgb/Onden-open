@@ -27,7 +27,7 @@ const AccountPanel = lazyWithReload(loadAccountPanel);
 // 「接下來」 is a hint that may show a moment after the app: it and the day
 // timeline it reads load on use, outside the boot JS (check-boot-bundle).
 const NextUpTag = lazyWithReload(() => import("./NextUpTag"));
-/** The page the 「接下來」 tag leads to (the tasks module's view id). */
+/** Tasks is a core destination, so it opens through the active pane's setMode. */
 const NEXT_UP_TARGET = "tasks";
 
 type NavigationProps = {
@@ -221,6 +221,7 @@ type Props = {
    *  is absent on a phone, where the note header holds the info button. */
   sidebarToggle?: PaneToggle;
   inspectorToggle?: PaneToggle;
+  splitControls?: React.ReactNode;
   onOpenMembers: () => void;
   onOpenSettings: () => void;
   /** Manual "sync now" — flushes queued offline writes + pulls a delta. Wired
@@ -258,7 +259,7 @@ function PaneSwitch({ sidebarToggle, inspectorToggle }: Pick<Props, "sidebarTogg
  *  destinations and search, and the account with the layout switch. None
  *  follows the columns below, so dragging a column's edge never moves the bar;
  *  see AppTopbar.css. */
-function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, onOpenPalette, sidebarToggle, inspectorToggle, onOpenMembers, onOpenSettings, onSyncNow, onOpenNote }: Props) {
+function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, onOpenPalette, sidebarToggle, inspectorToggle, splitControls, onOpenMembers, onOpenSettings, onSyncNow, onOpenNote }: Props) {
   const t = useT();
   const session = useAccountSession();
   const paletteKeys = useKbdHint("open-palette");
@@ -322,7 +323,7 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
         </Pressable>
       </div>
       <div className="app-topbar-right">
-        {mode !== NEXT_UP_TARGET && <Suspense fallback={null}><NextUpTag onOpen={() => onOpenFeature(NEXT_UP_TARGET)} /></Suspense>}
+        {mode !== NEXT_UP_TARGET && <Suspense fallback={null}><NextUpTag onOpen={() => setMode(NEXT_UP_TARGET)} /></Suspense>}
         {/* Phone: what the page's title row used to hold, left of search. */}
         {phone && pageActions.map(({ id, label, Icon, onSelect, marked }) => (
           <Button key={id} type="button" variant="icon" size="sm" className="topbar-phone-action" data-action={id}
@@ -339,6 +340,7 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
           </Button>
         )}
         {!phone && avatar}
+        {splitControls}
         {!phone && <PaneSwitch sidebarToggle={sidebarToggle} inspectorToggle={inspectorToggle} />}
         {!phone && (
           <Button type="button" variant="icon" size="sm" className="topbar-settings" onClick={onOpenSettings}

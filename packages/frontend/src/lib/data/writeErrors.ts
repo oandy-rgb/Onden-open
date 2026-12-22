@@ -1,3 +1,4 @@
+import { isChunkLoadError } from "../newVersion";
 import { ApiError } from "../api";
 import { t } from "../i18n";
 import { isKnownServerCode } from "../serverErrors";
@@ -51,7 +52,7 @@ export type WriteFailureKind = "storage" | "authentication" | "rejected" | "retr
 const GATEWAY_DOWN = new Set([502, 503, 504]);
 
 /** The server could not be reached: the fetch itself failed (a TypeError —
- *  no network, DNS, connection refused), the read hit its deadline
+ *  no network, DNS, connection refused, excluding a failed module import), the read hit its deadline
  *  (readWithDeadline / AbortSignal.timeout reject with a "TimeoutError"), or
  *  only the gateway answered (502/503/504 without the backend's JSON error
  *  code — a backend JSON error came from a reachable server). One rule for
@@ -64,7 +65,7 @@ const GATEWAY_DOWN = new Set([502, 503, 504]);
  *  (an "AbortError") is neither. */
 export function isServerUnreachable(error: unknown): boolean {
   if (error instanceof ApiError) return GATEWAY_DOWN.has(error.status) && !error.code;
-  if (error instanceof TypeError) return true;
+  if (error instanceof TypeError) return !isChunkLoadError(error);
   return isReadTimeout(error);
 }
 

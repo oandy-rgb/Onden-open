@@ -1,4 +1,5 @@
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
+import { showLanding } from "./helpers/splitLanding";
 import "./helpers/offlineNetwork";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -194,7 +195,7 @@ describe("desktop overflow", () => {
 describe("side by side: a function dragged from the bar", () => {
   const drops: Array<[unknown, string, string]> = [];
   let stop = () => {};
-  beforeEach(() => { drops.length = 0; stop = onSplitDrop((target, side, from) => { drops.push([target, side, from]); }); vi.stubGlobal("innerWidth", 1280); });
+  beforeEach(() => { drops.length = 0; stop = onSplitDrop((target, side, from) => { drops.push([target, side, from]); }); showLanding("right"); });
   afterEach(() => { stop(); splitDrag.cancel(); vi.unstubAllGlobals(); });
   const button = (name: string) => within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name });
 

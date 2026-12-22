@@ -66,8 +66,8 @@ export async function recordBodyEdits(facts: BodyEditFacts): Promise<void> {
     log.warn("body-edits", "the edit of a version was not worked out (counted in body_edit_misses)", { noteId: facts.noteId, err: error });
     return;
   }
-  // The usual save (one version, its text the one stored, based on a text that is a version) in one statement: the edit worked out above for each
-  // text it may be based on, and the SQL function picks the first that is a version and writes the row (migration 307 note_body_edits_record, 316 for the
+  // The usual save (one version, its text the one stored, based on a text that is a version) in one statement: the edit worked out above, and the SQL
+  // function finds the version holding the text it is based on and writes the row (migration 307 note_body_edits_record, 316 for the
   // version a writer names; its own EXCEPTION block is the savepoint, and its plans are kept on the connection). Not caught here: what that block cannot
   // catch (the statement cancelled by its timeout, the connection lost) has already ended the transaction, and the save fails with that error, not a later "aborted".
   // Resolve the editor reference only among this note's versions of the supplied base text.
@@ -105,13 +105,15 @@ function editOf(f: BodyEditFacts, parentText: string, target: string, writersOwn
   return { ops, source, lands: to === target ? "exact" : "merged" };
 }
 
-/** The texts the version may be based on, in order (what the writer said it started from, then what the note held), each with its hash and the edit
- *  from it to the text stored. The text the writer started from also carries the version it named (`basedOn`), for the SQL function to try first. */
+/** The text the version is based on: what the writer said it started from, else what the note held. */
+const baseTextOf = (f: BodyEditFacts): string | null => f.base ?? f.previous;
+
+/** The usual save's edit for the SQL function: the text it is based on (its hash, and the version the writer named) with the edit from it to the text
+ *  stored. Empty when there is no such text or no edit: the function then answers `general`. */
 function usualCandidates(f: BodyEditFacts): Array<{ hash: string; version?: string } & Edit> {
-  return [...new Set([f.base, f.previous].filter((t): t is string => t !== undefined && t !== null))].flatMap((text) => {
-    const edit = editOf(f, text, f.stored, f.base === undefined || text === f.base);
-    return edit ? [{ hash: sha256Hex(text), ...(f.basedOn !== undefined && text === f.base ? { version: f.basedOn } : {}), ...edit }] : [];
-  });
+  const text = baseTextOf(f);
+  const edit = text === null ? null : editOf(f, text, f.stored, true);
+  return text !== null && edit ? [{ hash: sha256Hex(text), ...(f.basedOn !== undefined && f.base !== undefined ? { version: f.basedOn } : {}), ...edit }] : [];
 }
 
 async function writeBodyEdits(f: BodyEditFacts): Promise<void> {
@@ -132,15 +134,7 @@ async function writeBodyEdits(f: BodyEditFacts): Promise<void> {
   if (pending.length === 0) return;
   const pendingKeys = pending.map((p) => p.version_key);
   const textOf = (p: Pending): string | null => (p.content_hash === storedHash ? f.stored : p.content_hash === intendedHash ? intended : p.content);
-  // The texts the first version may be based on, in order: what the writer said it started from, then what the note held.
-  const candidates = [...new Set([f.base, f.previous].filter((t): t is string => t !== undefined && t !== null))];
-  const candidateHashes = candidates.map((t) => sha256Hex(t));
-  const known = new Map((await sql<{ content_hash: string; version_key: string }>`
-    SELECT DISTINCT ON (v.content_hash) v.content_hash, v.version_key FROM note_versions v
-     WHERE v.note_id = ${f.noteId}::uuid AND v.unit = 'body' AND v.gen = ${pending[0]!.gen} AND v.content_hash = ANY(${candidateHashes}::text[])
-       AND v.kind <> 'set_aside' AND v.version_key <> ALL(${pendingKeys}::text[])
-     ORDER BY v.content_hash, COALESCE(v.clock_wall, 0) DESC, v.clock_counter DESC NULLS LAST, v.at DESC, v.ordinal DESC`.execute(db)).rows
-    .map((r) => [r.content_hash, r.version_key] as const));
+  const base = baseTextOf(f);
   let parent: { key: string; text: string; by: Row["parent_by"] } | null = null;
   if (f.basedOn !== undefined && f.base !== undefined) {
     const named = (await sql<{ version_key: string }>`
@@ -148,11 +142,15 @@ async function writeBodyEdits(f: BodyEditFacts): Promise<void> {
          AND v.content_hash = ${sha256Hex(f.base)} AND v.kind <> 'set_aside' AND v.version_key <> ALL(${pendingKeys}::text[])`.execute(db)).rows[0];
     if (named) parent = { key: named.version_key, text: f.base, by: "editor" };
   }
-  for (let i = 0; i < candidates.length && parent === null; i++) {
-    const key = known.get(candidateHashes[i]!);
-    if (key !== undefined) parent = { key, text: candidates[i]!, by: "hash" };
+  if (parent === null && base !== null) {
+    const holding = (await sql<{ version_key: string }>`
+      SELECT v.version_key FROM note_versions v
+       WHERE v.note_id = ${f.noteId}::uuid AND v.unit = 'body' AND v.gen = ${pending[0]!.gen} AND v.content_hash = ${sha256Hex(base)}
+         AND v.kind <> 'set_aside' AND v.version_key <> ALL(${pendingKeys}::text[])
+       ORDER BY COALESCE(v.clock_wall, 0) DESC, v.clock_counter DESC NULLS LAST, v.at DESC, v.ordinal DESC LIMIT 1`.execute(db)).rows[0];
+    if (holding) parent = { key: holding.version_key, text: base, by: "hash" };
   }
-  // The text the writer started from is no version (a view merged from two heads, a caller that did not have it): the note's latest version.
+  // The text the writer started from is no version (a view merged from two heads, a text the server merged when it was saved, a caller that did not have it): the note's latest version.
   parent ??= await latestVersion(f.noteId, pending[0]!.gen, pendingKeys);
   let from = 0;
   if (parent === null) {

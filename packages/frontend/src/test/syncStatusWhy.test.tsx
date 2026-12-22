@@ -12,7 +12,8 @@ vi.mock("../lib/localDb", () => ({
 }));
 
 import SyncStatus, { useSyncTrouble } from "../components/SyncStatus";
-import { resetAppState } from "../lib/appStore";
+import { noteRefusedAsTooOld, resetProtocolGate, noteServerProtocol } from "../lib/protocolGate";
+import { resetAppState, setOnline } from "../lib/appStore";
 import { noWorkspaceData } from "../lib/api";
 import { setLocalePref } from "../lib/i18n";
 import "../lib/i18n.zh-TW";
@@ -42,7 +43,22 @@ beforeEach(async () => {
   setPending(0); setIncomingProblem(null);
   await refreshPendingCount(null); // clears a stuck head left by an earlier test
 });
-afterEach(() => { cleanup(); setLocalePref("system"); setPending(0); setIncomingProblem(null); });
+afterEach(() => { cleanup(); resetProtocolGate(); setLocalePref("system"); setPending(0); setIncomingProblem(null); });
+
+it.each(["page", "server"])("the %s needs updating: do not offer sync or say offline", async (side) => {
+  waiting(1);
+  await refreshPendingCount(null);
+  open();
+  act(() => {
+    if (side === "page") noteRefusedAsTooOld();
+    else noteServerProtocol("1");
+    setOnline(false, "update");
+  });
+  expect(text()).toContain(side === "page" ? "Reload to continue" : "The server needs an update");
+  expect(text()).toContain("1 change waiting to sync");
+  expect(text()).not.toMatch(/offline|sync now/i);
+  expect(screen.getByTestId("trouble").textContent).toMatch(/^pending:/);
+});
 
 describe("sending: still retrying, before it counts as stuck", () => {
   const cases = [

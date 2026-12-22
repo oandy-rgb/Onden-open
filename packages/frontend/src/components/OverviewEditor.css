@@ -205,6 +205,7 @@
   overflow: visible;
 }
 .note-document .obsidian-preview {
+  font-family: var(--onden-ui-font-family-editor);
   padding: var(--ac-space-6) 0 var(--ac-space-10);
   min-height: 0;
   font-size: var(--onden-note-font);
@@ -215,8 +216,8 @@
 .note-document .obsidian-preview :is(h1, h2, h3) { line-height: var(--ac-lh-ui); font-weight: var(--ac-fw-bold); }
 .note-document .obsidian-preview > :first-child { margin-top: 0; }
 .note-document .md-editor-cm .cm-editor { min-height: 260px; }
-.overview-workspace .note-document .md-editor-cm .cm-scroller,
-.overview-workspace .note-document .md-editor-cm .cm-content {
+.obsidian-main.note-document .md-editor-cm .cm-scroller,
+.obsidian-main.note-document .md-editor-cm .cm-content {
   font-size: var(--onden-note-font);
   line-height: var(--ac-lh-quote);
 }
@@ -233,7 +234,7 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   margin: var(--ac-space-6) auto 0;
 }
 @container pane (max-width: 900px) {
-  .overview-workspace .obsidian-main.note-document { padding: var(--ac-space-4) var(--ac-space-8) var(--ac-space-9); }
+  .obsidian-main.note-document { padding: var(--ac-space-4) min(var(--onden-note-gutter, 32px), var(--ac-space-8)) var(--ac-space-9); }
   .note-document .obsidian-title-input { --onden-input-size: calc(var(--onden-ui-font-size-base, 14px) * 26 / 14); }
   .notes-center-wrap > .welcome-banner { width: calc(100% - 40px); }
 }

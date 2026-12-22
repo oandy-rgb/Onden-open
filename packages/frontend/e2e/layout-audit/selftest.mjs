@@ -6,7 +6,23 @@ import { RULES } from "./rules/index.mjs";
 
 const byId = Object.fromEntries(RULES.map((r) => [r.id, r]));
 const STYLE = "<meta name=viewport content='width=device-width,initial-scale=1'><style>body{margin:0;font:14px sans-serif} .row{height:36px}</style>";
+const week = (side, days = 7, width = 350, wide = false) => `
+  <div data-pane-id="${side}" style="width:450px"><section class="tasks-page">
+    <div class="cal-wide ${wide ? "" : "cal-compact"}">
+    ${wide ? '<button class="cal-create">新增</button>' : ''}
+    <header class="cal-head">${wide ? '' : '<button class="cal-add">新增</button>'}
+      <div class="cal-views">${'<button role="radio">日</button>'.repeat(4)}</div>
+    </header>
+    <div class="tg" style="display:flex;overflow:auto;width:${width}px">
+      ${'<button class="tg-day-name" style="flex:none;width:50px">日</button>'.repeat(days)}
+    </div>
+  </div></section></div>`;
+const wideWeek = week("B", 7, 350, true);
 const CASES = [
+  { rule: "R11", screen: "split-tasks-equal", name: "寬版週曆在側欄新增任務", bad: false, vp: "desktop",
+    html: week("A") + wideWeek },
+  { rule: "R11", screen: "split-tasks-equal", name: "寬版側欄的新增按鈕看不到", bad: true, vp: "desktop",
+    html: week("A") + wideWeek.replace('class="cal-create"', 'class="cal-create" hidden') },
   { rule: "R1", name: "展開箭頭被左側直條蓋住", bad: true, vp: "desktop",
     html: `<ul style="margin:20px;padding:0;list-style:none"><li style="position:relative;height:36px"><span style="position:absolute;left:0;top:0;width:12px;height:36px;background:#a33"></span><button style="position:absolute;left:2px;top:8px;width:16px;height:16px;z-index:0">▸</button><span style="position:absolute;left:0;top:0;width:12px;height:36px;z-index:1;background:#a33"></span></li></ul>` },
   { rule: "R1", name: "箭頭沒有被蓋住", bad: false, vp: "desktop",
@@ -33,6 +49,10 @@ const CASES = [
     html: `<div style="margin:20px"><button>按鈕</button><p>內文</p></div><script>setTimeout(() => { document.querySelector("p").style.marginTop = "80px"; }, 80);</script>` },
   { rule: "R5", name: "hover 只變色、版面不動", bad: false, vp: "desktop",
     html: `<style>button:hover{background:#fcc}</style><div style="margin:20px"><h2>標題</h2><button>按鈕</button><p>內文</p></div>` },
+  { rule: "R11", screen: "split-note-equal", name: "頁首按鈕仍有寬度，點擊卻被另一欄攔走", bad: true, vp: "desktop",
+    html: '<div data-pane-id="B"><div class="view-strip-end"><button>預覽</button></div></div><div style="position:absolute;inset:0"></div>' },
+  { rule: "R11", screen: "split-note-equal", name: "按到按鈕內的圖示，透明提示線不攔截點擊", bad: false, vp: "desktop",
+    html: '<div data-pane-id="A"><div class="view-strip-end"><button><span>編輯</span></button></div></div><div style="position:absolute;inset:0;pointer-events:none"></div>' },
   { rule: "R11", name: "並排窗格裡的字超出窗格右緣（被切掉）", bad: true, vp: "desktop",
     html: `<div class="split-root--on"><div class="split-left" data-pane-size="narrow" style="width:200px;overflow:hidden"><div class="note-document" style="width:360px">當時美國長途電話網的交換機之間，線路閑置時，兩端會持續送出</div></div></div>` },
   { rule: "R11", name: "並排窗格裡的字折行在窗格內", bad: false, vp: "desktop",
@@ -41,6 +61,14 @@ const CASES = [
     html: `<section data-pane-size="wide" style="width:600px"><div class="note-document">短短一行字</div></section>` },
   { rule: "R11", name: "窗格 1000px 寬、data-pane-size 是 wide；600px 寬的是 narrow", bad: false, vp: "desktop",
     html: `<section data-pane-size="narrow" style="width:600px"><div class="note-document">短短一行字</div></section><section data-pane-size="wide" style="width:1000px"><div class="note-document">短短一行字</div></section>` },
+  { rule: "R11", screen: "split-tasks-equal", name: "第一側沒有尺寸標記，仍能抓到週曆少一天", bad: true, vp: "desktop",
+    html: week("A", 6) + week("B") },
+  { rule: "R11", screen: "split-tasks-equal", name: "第二側週曆第七天藏在內層橫向捲軸後面", bad: true, vp: "desktop",
+    html: week("A") + week("B", 7, 300) },
+  { rule: "R11", screen: "split-tasks-equal", name: "第二側新增按鈕看不到", bad: true, vp: "desktop",
+    html: week("A") + week("B").replace('class="cal-add"', 'class="cal-add" hidden') },
+  { rule: "R11", screen: "split-tasks-equal", name: "兩側都放得下完整七天", bad: false, vp: "desktop",
+    html: week("A") + week("B") },
   { rule: "R6", name: "寬度超過視窗，出現橫向捲軸", bad: true, vp: "mobile",
     html: `<div style="width:900px;height:20px;background:#eee">太寬</div>` },
   { rule: "R6", name: "沒有橫向捲軸", bad: false, vp: "mobile", html: `<div style="height:20px;background:#eee">剛好</div>` },
@@ -98,7 +126,7 @@ for (const c of CASES) {
   const page = await context.newPage();
   await page.setContent(STYLE + c.html);
   await installHelpers(page);
-  const hits = await byId[c.rule].run(page, { vp });
+  const hits = await byId[c.rule].run(page, { vp, screen: { id: c.screen } });
   const ok = c.bad ? hits.length > 0 : hits.length === 0;
   if (!ok) failed++;
   console.log(`${ok ? "PASS" : "FAIL"}  ${c.rule} ${c.name}（${c.bad ? "應該報" : "不該報"}，報了 ${hits.length} 筆${hits[0] ? `：${JSON.stringify(hits[0].detail).slice(0, 120)}` : ""}）`);

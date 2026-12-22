@@ -10,6 +10,10 @@
 
 ## 複習畫面
 
+練習頁和複習狀況頁共用同一個內容欄。單頁與並排都在各自的可用寬度內置中，最寬 760px，交換位置後標題上方與兩邊的留白不變。
+
+並排時，空白鍵、Enter 揭曉答案及數字鍵 1–4 評分只作用在使用中的窗格。切換焦點或交換位置時，兩側各自保留已揭曉的答案。輸入法選字時不接收這些快捷鍵。
+
 - 答案揭曉後帶出來源筆記名稱與前後段（`neighbours`、`source_title`，`modules/review/service.ts`）。
 - 四個評分按鈕各寫下次的間隔（`intervalLabel`，來自伺服器的 `next_days`）。
 - 看得到的動作：開啟原文、改這段（當場編輯，`ReviewEditSheet`）、明天再說（`POST …/tomorrow`）、先不複習這張（`…/suspend`，可在狀況頁或筆記裡恢復，`…/resume`）。
@@ -22,6 +26,7 @@
 ## 以範圍練習
 
 並排時，選取的複習範圍是該窗格的位置。從複習頁開啟筆記、交換兩側再返回，應回到原範圍；另一側的導覽位置不變。
+從首頁選擇複習時，兩側都由 `reviewTargetAddress` 將總數、狀況和筆記範圍轉成該側的位置。交換後，畫面左側的位置寫在 `m`，右側的位置寫在 `right` 內的 `m`。
 
 - `GET /api/review/queue` 接受三種範圍之一：`root`（一棵樹）、`tag_id`（一個標籤）、`untagged`（沒有被任何標籤分組的卡）；同時給兩種回 400。`/api/review/groups` 與 `/decks` 給「依標籤」「依樹」的清單，畫面 `ReviewGroups.tsx` 由那裡開始練；複習主頁標題下的「範圍」選擇器（`ReviewScopePicker.tsx`，業主 2026-11-20）用同樣的列與同一個 `placeOfGroup`，細節見 [decisions-ui.md](../../agents/decisions-ui.md)「複習按分組練」。
 - 標籤範圍的規則（`modules/review/service.ts` 的 `tagScope`）：筆記掛著該標籤或其子標籤、延伸它的標籤（`tagHierarchy.memberTagIds`），範圍內的筆記與這些筆記的段落、以及自己掛著這些標籤的段落都算；子筆記不算。樹範圍是該筆記與底下所有 live 的子筆記。

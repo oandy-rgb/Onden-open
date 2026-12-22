@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { BASE, H, expectNoPending, expectOffline, expectOfflineReady, expectOnline, expectPending, openInfoFunctions, openTodo, ready, taskRow } from "./helpers";
+import { BASE, H, closeSideBySide, pendingCount, expectNoPending, expectOffline, expectOfflineReady, expectOnline, expectPending, openInfoFunctions, openTodo, ready, taskRow } from "./helpers";
 
 function taskSave(page: Page, id: string, title: string) {
   return page.waitForResponse(r => new URL(r.url()).pathname === `/api/nodes/${id}`
@@ -141,5 +141,114 @@ test("the local copy accepts the replayed task before sync and shows it after me
     release();
     await context.setOffline(false);
     await page.request.delete(`/api/nodes/${id}`, H);
+  }
+});
+
+// The left and right editors share one queue and one inspector. A later save
+// in another note must not replace the first note's task or its receipt.
+test("two offline notes keep their own tasks on replay, pane swap and reload", async ({ page, context, request }, info) => {
+  await page.setViewportSize({ width: 1600, height: 920 });
+  const stamp = Date.now();
+  const ids: string[] = [];
+  const create = async (side: string) => {
+    const body = `Lesson ${side} ${stamp}`;
+    const title = `Homework ${side} ${stamp}`;
+    const created = await request.post("/api/nodes", { ...H, data: { title: body, markdown: body } });
+    expect(created.ok()).toBe(true);
+    const { id } = await created.json() as { id: string };
+    ids.push(id);
+    return { id, title, body, line: `- [ ] ${title} {task}` };
+  };
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  try {
+    const a = await create("A"), b = await create("B");
+    await ready(page, `/?view=notes&lens=editor&node=${a.id}&right=note:${b.id}:content`);
+    const editor = (note: typeof a) => page.locator(".note-document .cm-content[contenteditable=true]").filter({ hasText: note.body });
+    const panel = (note: typeof a) => page.locator(`.info-panel[data-note-id="${note.id}"]`);
+    const tasks = (note: typeof a) => panel(note).locator(".info-fn-head").filter({ has: page.locator(".info-fn-name", { hasText: "Tasks" }) });
+    const focus = async (note: typeof a) => {
+      await editor(note).click();
+      await openInfoFunctions(page);
+      await expect(panel(note).locator(".info-fn")).toBeVisible();
+    };
+    await expect(editor(b)).toBeVisible();
+    await focus(a);
+    await expectOfflineReady(page);
+    await expectNoPending(page);
+    await context.setOffline(true);
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await expectOffline(page);
+    for (const [index, note] of [a, b].entries()) {
+      await focus(note);
+      await page.keyboard.press("Control+End");
+      await page.keyboard.insertText(`\n${note.line}\n`);
+      await expect.poll(() => pendingCount(page)).toBe(index + 1);
+      await expect(panel(note).locator(".info-fn-sync")).toContainText("Offline");
+      await expect(tasks(note)).toHaveCount(0);
+      expect((await (await request.get(`/api/nodes/${note.id}`)).json()).markdown).toBe(note.body);
+    }
+    await page.screenshot({ path: info.outputPath("both-pending.png") });
+
+    // A reconnect hides task rows until membership is confirmed: hold that check, and see what the local copy
+    // accepted from each note's replay meanwhile.
+    const expectApplied = await observeReplay(page);
+    await page.route(url => url.pathname === "/api/sync" || url.pathname === "/api/bootstrap", async route => {
+      await held;
+      await route.continue();
+    });
+    const replies = Promise.all([a, b].map(note => taskSave(page, note.id, note.title)));
+    await context.setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    const receipts = await Promise.all((await replies).map(async (response, i) => {
+      const note = [a, b][i]!;
+      expect(response.ok()).toBe(true);
+      const { saved_tasks } = await response.json();
+      expect(saved_tasks.head).toMatch(/^[1-9]\d*$/);
+      expect(saved_tasks.rows).toEqual([expect.objectContaining({ title: note.title, node_id: note.id, id: expect.any(String) })]);
+      return saved_tasks.rows[0].id as string;
+    }));
+    expect(receipts[0]).not.toBe(receipts[1]);
+    await expectApplied(receipts, tasks(b));
+    release();
+    await expectOnline(page);
+    await expectNoPending(page);
+
+    const check = async (phase: string) => {
+      for (const [note, other] of [[a, b], [b, a]] as const) {
+        await focus(note);
+        await expect(editor(note)).toContainText(note.title);
+        await expect(editor(note)).not.toContainText(other.title);
+        await expect(panel(note).locator(".info-fn-sync")).toHaveCount(0);
+        await expect(tasks(note).locator(".info-fn-count")).toHaveText("1");
+        if (await tasks(note).getAttribute("aria-expanded") !== "true") await tasks(note).click();
+        await expect(panel(note).locator(".info-fn-detail", { hasText: note.title })).toBeVisible();
+        await expect(panel(note)).not.toContainText(other.title);
+        await page.screenshot({ path: info.outputPath(`${phase}-${note === a ? "a" : "b"}.png`) });
+      }
+    };
+    await check("replayed");
+    const swapped = async () => (await editor(b).boundingBox())!.x < (await editor(a).boundingBox())!.x;
+    expect(await swapped()).toBe(false);
+    await page.locator("[data-pane-swap]").click();
+    await expect(page).toHaveURL(url => url.searchParams.get("node") === b.id && url.searchParams.get("right") === `note:${a.id}:content`);
+    await expect.poll(swapped).toBe(true);
+    await check("swapped");
+    await page.reload();
+    await check("reloaded");
+    expect(await swapped()).toBe(true);
+
+    const snapshot = await (await request.get("/api/bootstrap")).json();
+    for (const [i, note] of [a, b].entries()) {
+      const stored = await (await request.get(`/api/nodes/${note.id}`)).json();
+      expect(stored.markdown).toBe(`${note.body}\n${note.line}\n`);
+      expect(snapshot.tasks.filter((row: { node_id: string }) => row.node_id === note.id))
+        .toEqual([expect.objectContaining({ id: receipts[i], title: note.title })]);
+    }
+  } finally {
+    release();
+    await context.setOffline(false);
+    await closeSideBySide(request, page);
+    for (const id of ids) await request.delete(`/api/nodes/${id}`, H);
   }
 });

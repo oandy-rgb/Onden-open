@@ -11,7 +11,7 @@
 // Completeness is enforced by the test: a mounted write route without an entry fails it, and so does an entry
 // that matches no mounted route.
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { SWEEP_API_KEY, type SweepObjects } from "./sweepWriteWorld.js";
 
 export type SweepRequest = {
@@ -292,6 +292,13 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   "POST /api/peer/push": (o, r) => ({ headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN, pages: jsonOf(r.peerPages) } }),
   "POST /api/peer/chunks": (o) => ({ headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN, want: [] } }),
   "POST /api/peer/chunks/give": (o) => ({ headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN, items: [] } }),
+  // the attachment rail (routes/peer.ts /media): a device credential only, so a person's every leg is refused; the device asks what this side holds of the owner's
+  // attachments and sends the same bytes back (stored already: 200, nothing replaced)
+  "POST /api/peer/media/manifest": (o) => ({ headers: { authorization: `Bearer ${o.peerJoined}` }, json: { names: [o.media] } }),
+  "PUT /api/peer/media/:filename": (o) => {
+    const bytes = Buffer.from(o.mediaBytes, "base64");
+    return { params: { filename: o.media }, headers: { authorization: `Bearer ${o.peerJoined}`, "x-onden-media-size": String(bytes.byteLength), "x-onden-media-sha256": createHash("sha256").update(bytes).digest("hex") }, raw: { bytes, contentType: "application/octet-stream" } };
+  },
   // the owner's list of devices: a device the owner added, renamed and removed by the owner signed in
   "PATCH /api/peer/devices/:id": (o) => ({ params: { id: o.peerDevice }, json: { name: "Sweep laptop" } }),
   "DELETE /api/peer/devices/:id": (o) => ({ params: { id: o.peerDevice } }),

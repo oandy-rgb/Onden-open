@@ -9,6 +9,7 @@ import NoteTagCards from "../components/NoteTagCards";
 import NoteMetaLine from "../components/NoteMetaLine";
 import { noWorkspaceData, type ContentNode, type Tag } from "../lib/api";
 import { resetAppState } from "../lib/appStore";
+import { onTagFieldsRequest } from "../lib/tagPageRequest";
 import { setLocalePref } from "../lib/i18n";
 
 // A tag's card (path, parent, functions, fields) opens under the title when its
@@ -149,10 +150,15 @@ describe("tag cards: values here, structure on the tag page", () => {
       <NoteTagCards node={note} canEdit onOpenTag={onOpenTag} show={{ tagId: "t-meeting" }} />
     </>);
     const novelCard = await screen.findByRole("region", { name: "#小說" });
-    fireEvent.click(within(novelCard).getByRole("button", { name: "編輯 #小說 的欄位 →" }));
-    expect(onOpenTag).toHaveBeenCalledWith("t-novel");
-    const { takeTagFieldsRequest } = await import("../lib/tagPageRequest");
-    expect(takeTagFieldsRequest("t-novel")).toBe(true);
+    const openFields = vi.fn();
+    const stop = onTagFieldsRequest("t-novel", openFields);
+    try {
+      fireEvent.click(within(novelCard).getByRole("button", { name: "編輯 #小說 的欄位 →" }));
+      expect(onOpenTag).toHaveBeenCalledWith("t-novel");
+      expect(openFields).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
     expect(within(screen.getByRole("region", { name: "#meeting" })).getByRole("button", { name: "編輯 #meeting 的欄位 →" })).toBeInTheDocument();
     // The owner may add an option to a select field inline.
     await waitFor(() => expect(screen.getByRole("button", { name: "＋ 新增選項…" })).toBeInTheDocument());

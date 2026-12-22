@@ -11,6 +11,10 @@ describe("isServerUnreachable", () => {
   it.each([502, 503, 504])("a bare gateway %i (no server code) is unreachable", (status) => {
     expect(isServerUnreachable(answer(status))).toBe(true);
   });
+  it("a missing screen is not evidence that the API is unreachable", () => {
+    expect(isServerUnreachable(new TypeError("Failed to fetch dynamically imported module: /_astro/a.js"))).toBe(false);
+    expect(isServerUnreachable(answer(426, "client_too_old"))).toBe(false);
+  });
   it("a network failure and a timeout are unreachable", () => {
     expect(isServerUnreachable(new TypeError("Failed to fetch"))).toBe(true);
     expect(isServerUnreachable(Object.assign(new Error("deadline"), { name: "TimeoutError" }))).toBe(true);

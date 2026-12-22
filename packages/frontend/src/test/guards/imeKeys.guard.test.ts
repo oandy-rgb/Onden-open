@@ -26,7 +26,6 @@ const NO_TEXT_FIELD: Readonly<Record<string, string>> = {
   "components/history/WorkspaceHistoryChanges.tsx": "arrow/Enter on list rows (data-row buttons)",
   "components/history/WorkspaceHistoryDeleted.tsx": "arrow keys on list rows (data-row buttons)",
   "components/ui/Tabs.tsx": "arrow keys on role=tab buttons",
-  "modules/review/ReviewPanel.tsx": "window handler that returns early for INPUT/TEXTAREA/contenteditable targets",
   // Inline on the page, so it also works in a site copy opened from disk; importing lib/keys.ts would make it a module
   // file of its own, which a browser does not load over file://.
   "components/siteFrame/SitePreview.astro": "Esc closes the link preview card, which holds no text field, so nothing typed is lost",

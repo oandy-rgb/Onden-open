@@ -47,8 +47,7 @@ export type Shortcut = {
 export const SHORTCUTS: Shortcut[] = [
   { id: "open-palette",     label: "Open command palette",       group: "Navigate", chord: "$mod+k", overModals: true },
   { id: "focus-search",     label: "Focus search",               group: "Navigate", chord: "$mod+f" },
-  // Not $mod chords, so matchShortcut drops them while a text field (the
-  // editor, where Alt+← moves the caret by word on a Mac) has focus.
+  // Option+arrow belongs to word movement in Mac text fields.
   { id: "nav-back",         label: "Previous page",              group: "Navigate", chord: "alt+arrowleft" },
   { id: "nav-forward",      label: "Next page",                  group: "Navigate", chord: "alt+arrowright" },
   { id: "quick-capture",    label: "Quick capture",              group: "Capture",  chord: "$mod+shift+n" },
@@ -356,6 +355,11 @@ export function matchShortcut(e: KeyboardEvent): Shortcut | undefined {
   const chord = chordOf(e);
   const hit = effectiveShortcuts().find((s) => s.chord === chord);
   if (!hit) return undefined;
-  if (!isGlobal(hit.chord) && isEditableTarget(e.target)) return undefined;
+  if (!isGlobal(hit.chord) && isEditableTarget(e.target)) {
+    const titleHistory = !IS_MAC && (hit.id === "nav-back" || hit.id === "nav-forward")
+      && (chord === "alt+arrowleft" || chord === "alt+arrowright")
+      && e.target instanceof HTMLElement && e.target.matches(".obsidian-title-input");
+    if (!titleHistory) return undefined;
+  }
   return hit;
 }

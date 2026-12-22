@@ -17,6 +17,7 @@
 // pair (see useAppData.ts). Components NEVER write state directly; they call
 // actions exported here or mutations from lib/data/.
 
+import { connectionForRead } from "./browserNetwork";
 import { setWorkspaceDayStartSource, setWorkspaceTimeZoneSource } from "./localDate";
 import { workspaceZoneOf } from "./workspaceTime";
 import { useCallback, useRef, useSyncExternalStore } from "react";
@@ -416,6 +417,11 @@ export function useOnline(): boolean {
   return useAppSelector((s) => s.online);
 }
 
+/** Offline, held for an update, or online, as the app's own connection facts and the browser together say (see connectionForRead). */
+export function useConnection(): ReturnType<typeof connectionForRead> {
+  return useAppSelector(connectionForRead);
+}
+
 /** The workspace's first load has come back: before that an empty list means "not read yet", not "nothing there". */
 export function useBootstrapped(): boolean {
   return useAppSelector((s) => s.bootstrapped);
@@ -489,6 +495,14 @@ export function useTaskSnapshot() {
     loaded: workspaceChecked(s) && !s.accessRevoked && !s.cachedRelationsPending && !s.cachedRelationsUnreadable,
     unreadable: s.cachedRelationsUnreadable,
   }), shallowEqual);
+}
+
+/** Only the pane showing the workspace home needs its automatic sections. */
+export function useHomeNoteId(paneNode?: ContentNode): string | null {
+  return useAppSelector(s => {
+    const home = s.data.workspace.home_node_id;
+    return home && home === (paneNode ?? selectOverviewSelectedNode(s))?.id ? home : null;
+  });
 }
 
 /** The task rows of the workspace (standalone tasks and checkbox lines). Re-renders when any task changes. */
@@ -570,7 +584,7 @@ export function selectSelectedNode(s: AppState): ContentNode | null {
 /** The note the list/editor shows: only the explicitly selected one. With
  * nothing open there is no selection (no first-note fallback — it highlighted
  * and scrolled the list to a note the user never opened). */
-export function selectOverviewSelectedNode(s: AppState): ContentNode | null {
+function selectOverviewSelectedNode(s: AppState): ContentNode | null {
   return selectSelectedNode(s);
 }
 
@@ -592,13 +606,7 @@ export const useToastList = (): Toast[] => useAppSelector((s) => s.toasts);
 
 // The open board
 export const useActiveCanvas = (): Canvas | null => useAppSelector((s) => s.activeCanvas);
-/** The open board's stored cards, or undefined with none open. */
-export const useActiveCanvasData = (): Canvas["data"] | undefined => useAppSelector((s) => s.activeCanvas?.data);
-
 // The selection and the editor draft
-export const useOverviewDraft = (): string => useAppSelector((s) => s.overviewDraft);
-export const useOverviewTitleDraft = (): string => useAppSelector((s) => s.overviewTitleDraft);
-export const useSaveStatus = (): SaveStatus => useAppSelector((s) => s.saveStatus);
 export const useOverviewView = (): "edit" | "preview" => useAppSelector((s) => s.overviewView);
 /** The editor draft of `noteId` while that note is the selected one; null otherwise (and while `noteId` is unknown). */
 export const useDraftOf = (noteId: string | null | undefined): string | null =>
@@ -617,16 +625,17 @@ export const useSearchableNodes = (): ContentNode[] => useAppSelector(selectSear
 export const useOverviewSelectedNode = (): ContentNode | null => useAppSelector(selectOverviewSelectedNode);
 export const useCanvases = (): CanvasMeta[] => useAppSelector(selectCanvases);
 export const useTagsById = (): ReturnType<typeof selectTagsById> => useAppSelector(selectTagsById);
-export const getOverviewSelectedNode = (): ContentNode | null => selectOverviewSelectedNode(state);
 
 /** Calls `onLeft` on every store change after which work started on the open note should be dropped: another note is
- *  selected, the workspace changed, the gate closed, or the note is gone or deleted. Returns the unsubscribe. */
-export function watchOpenNote(onLeft: () => void): () => void {
+ *  selected, the workspace changed, the gate closed, or the note is gone or deleted. Returns the unsubscribe.
+ *  `paneNoteId`: the note a side-by-side page shows; the selection moving then does not end the work. */
+export function watchOpenNote(onLeft: () => void, paneNoteId?: string | null): () => void {
   const startSelectedId = state.selectedId;
   const startWorkspaceId = state.data.workspace.id;
+  const watched = paneNoteId === undefined ? startSelectedId : paneNoteId;
   return subscribeApp(() => {
-    const live = getNode(startSelectedId);
-    if (state.selectedId !== startSelectedId || state.data.workspace.id !== startWorkspaceId || state.membershipGated || !live || !!live.deleted_at) onLeft();
+    const live = getNode(watched);
+    if ((paneNoteId === undefined && state.selectedId !== startSelectedId) || state.data.workspace.id !== startWorkspaceId || state.membershipGated || !live || !!live.deleted_at) onLeft();
   });
 }
 

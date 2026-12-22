@@ -19,7 +19,7 @@
 // the device, through the notes each side answers.
 import { fork, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest, type IncomingHttpHeaders, type Server } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -254,7 +254,7 @@ describe.skipIf(!isTestDatabase())("the faults of an exchange between two proces
     layoutOf.ensureDataDirs(layout);
     deviceEnv = {
       ...desktop.backendEnv({ layout, secrets: { ONDEN_SECRET_KEY: randomBytes(32).toString("hex"), BETTER_AUTH_SECRET: randomBytes(32).toString("hex") }, backendPort: devicePort, origin: `http://127.0.0.1:${devicePort}`, timezone: "UTC" }),
-      ...QUIET_CHILD, ...TRANSPORT_ON_IN_TEST, TSX_TSCONFIG_PATH: join(backendDir, "tsconfig.json"),
+      ...QUIET_CHILD, ...TRANSPORT_ON_IN_TEST, ONDEN_TEST_DISABLE_PEER_SCHEDULE: "1", TSX_TSCONFIG_PATH: join(backendDir, "tsconfig.json"),
     };
     await Promise.all([startCentre(), startDevice()]);
     proxy = new Proxy(centrePort);
@@ -363,6 +363,62 @@ describe.skipIf(!isTestDatabase())("the faults of an exchange between two proces
     for (const [i, id] of onDevice.entries()) expect(await holds(centre, id)).toBe(`Big on the device ${i + 1}`);
   };
 
+  const stepMedia = async () => {
+    // The note exchange and the byte rail are separate: prove both directions with
+    // real centre/device processes, authenticated peer routes, and the stored bytes.
+    const centreBytes = Buffer.from("ID3 ONDEN CENTRE MEDIA ROUNDTRIP");
+    const uploadedCentre = await centre.upload("/api/media", "centre.mp3", centreBytes);
+    expect(uploadedCentre.status, uploadedCentre.text).toBe(200);
+    const centreUrl = uploadedCentre.json.url as string;
+    expect(centreUrl).toMatch(/^\/api\/media\/[0-9a-f]{32}\.mp3$/);
+    await write(centre, "Centre attachment", `![centre](${centreUrl})`);
+    expect(stopped(await exchange())).toBe("done");
+    const pulled = await device.call(centreUrl);
+    expect(pulled.status, pulled.text).toBe(200);
+    expect(Buffer.from(pulled.text).equals(centreBytes)).toBe(true);
+    expect((await device.call("/api/peer/hub")).json.sync.mediaPending).toBe(0);
+    expect((await device.call("/api/peer/hub")).json.sync.mediaError).toBeNull();
+
+    const deviceBytes = Buffer.from("ID3 ONDEN DEVICE MEDIA ROUNDTRIP");
+    const uploadedDevice = await device.upload("/api/media", "device.mp3", deviceBytes);
+    expect(uploadedDevice.status, uploadedDevice.text).toBe(200);
+    const deviceUrl = uploadedDevice.json.url as string;
+    expect(deviceUrl).toMatch(/^\/api\/media\/[0-9a-f]{32}\.mp3$/);
+    await write(device, "Device attachment", `![device](${deviceUrl})`);
+    expect(stopped(await exchange())).toBe("done");
+    const pushed = await centre.call(deviceUrl);
+    expect(pushed.status, pushed.text).toBe(200);
+    expect(Buffer.from(pushed.text).equals(deviceBytes)).toBe(true);
+  };
+
+  const stepMediaDiffers = async () => {
+    // One attachment name with other bytes on each side (names are random, so nothing can say which is right): the exchange
+    // leaves both files as they are, says so, and the next exchange says the same. The device's file is written into its
+    // own media folder, the centre's through its upload route and then replaced on disk with the other bytes.
+    const centreMedia = join(backendDir, "content", "media");
+    const deviceMedia = join(layout.data, "content", "media");
+    mkdirSync(deviceMedia, { recursive: true });
+    const centreBytes = Buffer.from("ID3 ONDEN BYTES HELD BY THE CENTRE");
+    const deviceBytes = Buffer.from("ID3 ONDEN OTHER BYTES HELD BY THE DEVICE");
+    const uploaded = await centre.upload("/api/media", "differs.mp3", centreBytes);
+    expect(uploaded.status, uploaded.text).toBe(200);
+    const url = uploaded.json.url as string;
+    const file = url.split("/").pop()!;
+    try {
+      writeFileSync(join(deviceMedia, file), deviceBytes);
+      await write(centre, "Attachment that differs", `![x](${url})`);
+      for (let round = 0; round < 2; round++) {
+        expect(stopped(await exchange())).toBe("done");
+        const sync = (await device.call("/api/peer/hub")).json.sync;
+        expect([sync.mediaPending, sync.mediaDiffering, sync.mediaError]).toEqual([0, 1, null]);
+        expect(Buffer.from((await device.call(url)).text).equals(deviceBytes)).toBe(true);
+        expect(Buffer.from((await centre.call(url)).text).equals(centreBytes)).toBe(true);
+      }
+    } finally {
+      rmSync(join(centreMedia, file), { force: true });
+    }
+  };
+
   const step4 = async () => { // clocks more than 10 minutes apart, both ways: nothing is pulled or pushed; a write made ahead is refused by the other side, nothing taken, until real time catches up
     // the device's clock ahead: it neither pulls nor pushes, and says so
     await stop(deviceProc);
@@ -448,8 +504,8 @@ describe.skipIf(!isTestDatabase())("the faults of an exchange between two proces
     expect(await centreState()).toBe(c0);
   };
 
-  it("one story, in this order (the tests of a file run shuffled, and each step leaves the two processes where the next one starts): cut midway; the same piece twice; pages out of order; clocks apart both ways; one side put back", async () => {
-    for (const [name, step] of [["cut midway", step1], ["the same piece twice", step2], ["pages out of order", step3], ["clocks apart", step4], ["one side put back", step5]] as const) {
+  it("one story, in this order (the tests of a file run shuffled, and each step leaves the two processes where the next one starts): cut midway; the same piece twice; pages out of order; attachment bytes both ways; an attachment with other bytes on each side; clocks apart both ways; one side put back", async () => {
+    for (const [name, step] of [["cut midway", step1], ["the same piece twice", step2], ["pages out of order", step3], ["attachment bytes", stepMedia], ["attachment that differs", stepMediaDiffers], ["clocks apart", step4], ["one side put back", step5]] as const) {
       try { await step(); } catch (e) { throw Object.assign(e instanceof Error ? e : new Error(String(e)), { message: `${name}: ${e instanceof Error ? e.message : String(e)}` }); }
     }
   }, 2_400_000);

@@ -1,4 +1,4 @@
-// 「＋」 of a note's title strip, with the real shared hook (viewTabs/useAddView): the kinds
+// 「＋」 of a note's title strip, with the real shared hook (collections/useAddView): the kinds
 // listed are the same for a note and a tag, choosing one writes the view and
 // opens its tab, and no second floating panel appears for a kind that needs none.
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
@@ -11,11 +11,18 @@ import { resetOwnerViews } from "../lib/ownerViews";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
 
 vi.mock("../lib/localDb", async (original) => ({ ...await original<typeof import("../lib/localDb")>(), getPendingWrites: vi.fn(async () => []) }));
+const loadChoices = vi.hoisted(() => vi.fn());
+vi.mock("../components/collections/useAddView", async (load) => {
+  loadChoices();
+  return load<typeof import("../components/collections/useAddView")>();
+});
 const writes = vi.hoisted(() => ({ create: vi.fn(async () => "new-id" as string | null), update: vi.fn(async () => ({ status: "ok" })), remove: vi.fn(async () => {}) }));
 vi.mock("../lib/data/domainWriters", async (load) => {
   const actual = await load<typeof import("../lib/data/domainWriters")>();
   return { ...actual, viewWriter: { create: writes.create, update: writes.update, remove: writes.remove } };
 });
+// Vitest shuffles the tests. Snapshot the initial import before any test opens the menu.
+const loadedAtBoot = loadChoices.mock.calls.length;
 const NODE = "00000000-0000-4000-8000-00000000a001";
 const reply = vi.hoisted(() => ({ views: [] as unknown[] }));
 vi.mock("../lib/api", async (original) => {
@@ -45,6 +52,18 @@ const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Add a
 const panel = async () => within(await screen.findByRole("dialog", { name: "Add a view" }));
 const view = (id: string, name: string, layout: string, pin_order = 0) =>
   ({ id, node_id: NODE, name, layout, filters: [], sorts: [], group_by: null, visible_fields: ["title"], layout_config: {}, pin_order });
+
+it("keeps both tab rows ready without loading the choices until one ＋ opens", async () => {
+  render(<><Note /><Note /></>);
+  const buttons = screen.getAllByRole("button", { name: "Add a view" });
+  expect(buttons).toHaveLength(2);
+  expect(loadedAtBoot).toBe(0);
+  fireEvent.click(buttons[1]!);
+  await panel();
+  expect(loadChoices).toHaveBeenCalledTimes(1);
+  expect(buttons[0]).toHaveAttribute("aria-expanded", "false");
+  expect(buttons[1]).toHaveAttribute("aria-expanded", "true");
+});
 
 describe.each([["wide", false], ["phone", true]])("＋ on a note (%s)", (_name, phone) => {
   beforeEach(() => { onSelect.mockClear(); setPhoneLayout(phone); });

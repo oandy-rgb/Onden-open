@@ -3,6 +3,7 @@
 // InkEngine layers the canvases / pointer pipeline on top.
 
 import { isInkReadOnly } from "@onden/markdown/ink";
+import { onlyAddsStrokes } from "./additions";
 import { mergeIntervals } from "./erase";
 import { shapeMaxY } from "./shapes";
 import {
@@ -153,6 +154,18 @@ export class InkModel {
       return { ...shape, start: [shape.start[0] + dx, shape.start[1] + dy], end: [shape.end[0] + dx, shape.end[1] + dy] };
     });
     return moved;
+  }
+
+  /** Strokes another device drew, taken as they are stored (`after` is the drawing with them): not an edit, so nothing is
+   *  recorded, undone or saved because of them, and undo never reaches them. Only a drawing that is this one plus extra
+   *  strokes qualifies (every other field, and every stroke already here, the same), and nothing may be waiting to redo,
+   *  or an old redo would act on a list it was not made for. A stroke an undo of a snapped shape brings back keeps its id,
+   *  so an incoming stroke with that id would be drawn twice. Returns the change to make, or null. */
+  takeStrokes(after: InkDocument): (() => void) | null {
+    if (this.readOnly || this.canRedo() || !onlyAddsStrokes(this.serialize(), after)) return null;
+    const ids = new Set(after.strokes.map((s) => s.id));
+    if (this.undoStack.some((op) => op.type === "snap" && ids.has(op.stroke.id))) return null;
+    return () => { this.strokes = after.strokes.map(cloneStroke); };
   }
 
   canUndo(): boolean { return this.undoStack.length > 0; }

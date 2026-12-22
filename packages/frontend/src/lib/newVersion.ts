@@ -4,6 +4,7 @@
 // (test/signInBundle.test.tsx). A server build mismatch, a refused client version or a missing build file
 // turns it on. A later network failure can coexist with this notice; it is never proof of connectivity.
 import { useSyncExternalStore } from "react";
+import { currentProtocolBlock, useProtocolBlock } from "./protocolGate";
 import { registerModuleState } from "./moduleState";
 
 let available = false;
@@ -22,6 +23,22 @@ function subscribe(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
+/** A different build need not be newer. An older server needs an update on its side. */
+export function pageNeedsUpdate(block = currentProtocolBlock()): boolean {
+  return block === "page_old" || (block === null && available);
+}
+
 export function useNewVersionAvailable(): boolean {
-  return useSyncExternalStore(subscribe, () => available, () => available);
+  const block = useProtocolBlock();
+  return useSyncExternalStore(subscribe, () => pageNeedsUpdate(block), () => false);
+}
+
+const CHUNK_ERROR = /dynamically imported module|Importing a module script failed|Unable to preload CSS|is not a valid JavaScript MIME type|module script.*MIME type|ChunkLoadError|Loading (CSS )?chunk .* failed/i;
+
+/** A failed dynamic import / chunk preload (Chrome, Firefox, Safari wording). */
+export function isChunkLoadError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { name, message } = error as { name?: unknown; message?: unknown };
+  if (name === "ChunkLoadError") return true;
+  return typeof message === "string" && CHUNK_ERROR.test(message);
 }

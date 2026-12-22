@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // A link inside an article to another article of the same feed is read in the reader (owner decision 2026-11-09):
@@ -16,6 +16,7 @@ vi.mock("../../lib/data", async (importOriginal) => {
   return { ...mod, sendWrite: vi.fn(async () => ({})) };
 });
 
+import { PaneReading, type ReadingPlace } from "../../hooks/usePageScrollRestore";
 import { forgetRssPrefs } from "./rssPrefs";
 import RssReaderPanel from "./RssReaderPanel";
 import { bindAccountStorage } from "../../lib/accountStorage";
@@ -40,6 +41,8 @@ const BODY = `<p>${"Body text. ".repeat(40)}</p>
 
 beforeEach(() => {
   localStorage.clear();
+  // Entries an earlier test left say what its reader showed.
+  window.history.replaceState(null, "", "/");
   forgetRssPrefs();
   resetAppState({ data: { ...noWorkspaceData }, online: true });
   apiMock.mockReset();
@@ -65,6 +68,96 @@ async function openFirst() {
 const linkCalls = () => apiMock.mock.calls.map((c) => String(c[0])).filter((p) => p.includes("/link?"));
 
 describe("links inside an article", () => {
+  it("a pane first steps off its linked page, then its article, and unregisters on leaving", async () => {
+    const place: ReadingPlace = {};
+    const reader = render(<PaneReading.Provider value={place}>
+      <RssReaderPanel online onOpenNode={() => {}} />
+    </PaneReading.Provider>);
+    await userEvent.click(await screen.findByRole("button", { name: /First story/ }));
+    fireEvent.click(await screen.findByText("older"));
+    await screen.findByRole("heading", { name: "An older one" });
+    // The browser's Back onto the entry before; the shell then asks the pane's detail to take the step.
+    const stepBack = async () => {
+      const arrived = new Promise<void>((resolve) => window.addEventListener("popstate", () => resolve(), { once: true }));
+      window.history.back();
+      await arrived;
+      act(() => { expect(place.stepDetail?.("back")).toBe(true); });
+    };
+    await stepBack();
+    expect(await screen.findByRole("heading", { name: /First story/ })).toBeVisible();
+    expect(screen.queryByText("Written last year.")).toBeNull();
+    await stepBack();
+    await waitFor(() => expect(screen.queryByRole("heading", { name: /First story/ })).toBeNull());
+    expect(place.stepDetail?.("back")).toBe(false);
+    reader.unmount();
+    expect(place.stepDetail).toBeUndefined();
+  });
+
+  /** A pane's reader, its link answer held back until `release`, and the browser's Back as the shell passes it on. */
+  async function paneWithHeldLink(answer: object) {
+    const place: ReadingPlace = {};
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const before = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(async (path: string, ...rest: unknown[]) => {
+      if (/\/link\?url=/.test(path)) { await held; return answer; }
+      return before(path, ...rest);
+    });
+    render(<PaneReading.Provider value={place}><RssReaderPanel online onOpenNode={() => {}} /></PaneReading.Provider>);
+    await userEvent.click(await screen.findByRole("button", { name: /First story/ }));
+    fireEvent.click(await screen.findByText("older"));
+    const stepBack = async () => {
+      const arrived = new Promise<void>((resolve) => window.addEventListener("popstate", () => resolve(), { once: true }));
+      await act(async () => { window.history.back(); await arrived; place.stepDetail?.("back"); });
+    };
+    return { release: () => act(async () => { release(); await new Promise((r) => setTimeout(r, 20)); }), stepBack };
+  }
+
+  it("an answer that comes after the reader went back to the article, or to the list, shows nothing", async () => {
+    for (const answer of [{ kind: "page", url: `${WRITER}/older`, title: "An older one", body: "<p>Written last year.</p>" }, { kind: "item", id: "i2" }]) {
+      cleanup();
+      window.history.replaceState(null, "", "/");
+      const pane = await paneWithHeldLink(answer);
+      await pane.stepBack();
+      expect(await screen.findByRole("heading", { name: /First story/ })).toBeVisible();
+      await pane.stepBack();
+      await waitFor(() => expect(screen.queryByRole("heading", { name: /First story/ })).toBeNull());
+      await pane.release();
+      expect(screen.queryByRole("heading", { name: /An older one|Second story/ })).toBeNull();
+      expect(screen.getByRole("button", { name: /First story/ })).toBeVisible();
+    }
+  });
+
+  it("Back onto the list at once after Forward to a link entry, before its article has arrived, leaves the list alone", async () => {
+    const place: ReadingPlace = {};
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const before = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(async (path: string, ...rest: unknown[]) => {
+      if (/\/items\/i1$/.test(path)) await held;
+      return before(path, ...rest);
+    });
+    // The list's entry, then the entry the reader made for the page over First story.
+    const link = { id: "i1", from: { id: "i1", title: "First story" }, url: `${WRITER}/older` };
+    window.history.replaceState({ ondenReader: { A: { screen: null, listSteps: 0 } } }, "", "/");
+    window.history.pushState({ ondenReader: { A: { screen: link, listSteps: 2 } } }, "", "/");
+    render(<PaneReading.Provider value={place}><RssReaderPanel online onOpenNode={() => {}} /></PaneReading.Provider>);
+    const arrived = new Promise<void>((resolve) => window.addEventListener("popstate", () => resolve(), { once: true }));
+    await act(async () => { window.history.back(); await arrived; place.stepDetail?.("back"); });
+    await act(async () => { release(); await new Promise((r) => setTimeout(r, 30)); });
+    expect(screen.queryByRole("heading", { name: /First story|An older one/ })).toBeNull();
+    expect(await screen.findByRole("button", { name: /First story/ })).toBeVisible();
+    expect(linkCalls()).toEqual([]);
+  });
+
+  it("a link whose answer is an article of the feed shows that article behind 「‹ 回到…」", async () => {
+    const pane = await paneWithHeldLink({ kind: "item", id: "i2" });
+    await pane.release();
+    expect(await screen.findByRole("heading", { name: /Second story/ })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Back to the article" }));
+    expect(await screen.findByRole("heading", { name: /First story/ })).toBeVisible();
+  });
+
   it("a page of the same feed is read over the article, and 「‹ 回到…」 brings the article back", async () => {
     await openFirst();
     fireEvent.click(screen.getByText("older"));

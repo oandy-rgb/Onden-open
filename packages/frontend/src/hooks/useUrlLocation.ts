@@ -69,7 +69,7 @@
 //     there out of the app, the same rule as the default screen above (the first entry). A note opened
 //     from the tasks page, a day or the graph belongs to that page's stack: Back returns to it.
 //
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useReducer, useRef, useSyncExternalStore } from "react";
 import { provideHistoryEntries } from "./useEscapeKey";
 import type { AppMode, CoreMode } from "./useUiMode";
 import { isModuleScreen, isReadingSection, viewShownAs } from "../modules";
@@ -121,9 +121,9 @@ let paneAhead = 0;
 let rightOnlyPushes = 0;
 /** Keep keyboard and browser traversal on the same entries. With no carrier
  * (e.g. a fresh deep link) the caller steps the pane in place. */
-export function stepPaneEntry(direction: "back" | "forward"): boolean {
+export function stepPaneEntry(direction: "back" | "forward", count = 1): boolean {
   if (!urlSyncs || (direction === "back" ? !hereDepth : !paneAhead)) return false;
-  window.history.go(direction === "back" ? -1 : 1);
+  window.history.go(direction === "back" ? -Math.min(hereDepth, count) : 1);
   return true;
 }
 // ...and whether that entry is one a bottom-tab tap made.
@@ -278,8 +278,19 @@ function pushEntry(url: string, extra: Record<string, unknown> | (() => Record<s
 
 /** A new page at the same address: what the page shows changes without its address changing (the note already open, shown
  *  from the phone's Info screen), so Back returns to what was there before. */
-export function pushPageEntry(): void {
-  pushEntry(window.location.href);
+export function pushPageEntry(extra: Record<string, unknown> = {}): void {
+  pushEntry(window.location.href, extra);
+}
+
+/** What a page wrote into the entry that is shown (a field of `pushPageEntry`, or `writeEntryField`). It stays with
+ *  the entry through Back, Forward and a reload, so the entry itself can say what its page shows. */
+export function readEntryField<T>(key: string): T | undefined {
+  return (window.history.state as Record<string, T> | null)?.[key];
+}
+
+/** Change what the shown entry says, without a new entry. */
+export function writeEntryField(key: string, value: unknown): void {
+  writeHistory(() => window.history.replaceState({ ...(window.history.state as Record<string, unknown> | null), [key]: value }, "", window.location.href));
 }
 
 /** There is an in-app page behind this one (so ‹ / Back stays in the app). */
@@ -516,6 +527,17 @@ export function locationToSearch(loc: AppLocation, focusId: string | null = loc.
   return `?${p.toString()}`;
 }
 
+/** The address used by pane history, dragging and the swapped URL.
+ * Only a graph owns a selection. Its local centre is independent of that selection. */
+export function functionPageTarget(mode: AppView, nodeId: string | null, focusId: string | null, moduleAddress: string | null): PaneTarget {
+  return {
+    kind: "page", mode,
+    ...(mode === "graph" && nodeId && { nodeId }),
+    ...(mode === "graph" && focusId && { focusId }),
+    ...(isModuleScreen(mode) && moduleAddress && { moduleAddress }),
+  };
+}
+
 /** Deep places use the same address as the main page. Preferences keep only the short destination. */
 export function readRightFromUrl(): PaneTarget | string | null {
   const value = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("right");
@@ -616,6 +638,9 @@ export function useUrlSync(
   onPanePop?: (direction: "back" | "forward") => boolean,
   swapped = false,
 ): void {
+  // A step inside a detail may leave both outer locations unchanged even
+  // though the browser just landed on an older address of the other pane.
+  const [paneStep, syncPaneAddress] = useReducer((n: number) => n + 1, 0);
   const lastOrder = useRef(swapped);
   const panePop = useRef(onPanePop);
   panePop.current = onPanePop;
@@ -671,6 +696,7 @@ export function useUrlSync(
           trailFresh = trailAhead = false;
           // The carrier may have been written by the other pane. Never replay it over that pane.
           navigate(() => {}, { history: "replace" });
+          syncPaneAddress();
           return;
         }
       }
@@ -741,7 +767,7 @@ export function useUrlSync(
     const first = swapped && right ? right : null;
     const second: PaneTarget | null = !first ? right : view === "notes" && nodeId
       ? { kind: "note", id: nodeId, tab: activeTabKey({ lens, viewTab }) }
-      : { kind: "page", mode: view, focusId: getGraphFocus() ?? undefined, moduleAddress: getModuleAddress() ?? undefined };
+      : functionPageTarget(view, nodeId, getGraphFocus(), getModuleAddress());
     const base = first?.kind === "note" ? locationToSearch({ view: "notes", nodeId: first.id, ...locationOfTab(first.tab) })
       : first?.kind === "page" ? locationToSearch({ view: first.mode, nodeId: first.nodeId ?? null, lens: "editor", focusId: first.focusId, moduleAddress: first.moduleAddress })
       : locationToSearch({ view, nodeId, lens, viewTab }, focus, isModuleScreen(view) ? getModuleAddress() : null);
@@ -799,7 +825,7 @@ export function useUrlSync(
     }
     trailAhead = false;
     lastView.current = view;
-  }, [view, nodeId, lens, viewTab, right, moduleAddress, focus, swapped]);
+  }, [view, nodeId, lens, viewTab, right, moduleAddress, focus, swapped, paneStep]);
 }
 
 /** The first entry of this session of the app. A phone with nothing in-app behind the page it was

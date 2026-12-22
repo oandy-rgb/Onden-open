@@ -18,6 +18,33 @@ type Env = Record<string, InkDocument>;
 const newSession = () => new InkPageSession<Env>((env, key, doc) => ({ ...env, [key]: doc }));
 
 describe("InkPageSession", () => {
+  it("shares edits and undo across two live views, retaining the surviving view and its tools", () => {
+    const session = newSession();
+    const a = engineWith(withStroke("first")), b = engineWith(), other = engineWith();
+    const selection = { strokeIds: ["first"], shapeIds: [] };
+    session.attach("page", a, 1);
+    session.attach("other", other, 1);
+    a.moveItems(selection, 10, 0);
+    session.attach("page", b, 1);
+    b.setTool("hand");
+    expect(a.getTool()).toBe("pen");
+    expect(b.serialize().strokes[0]?.points[0]).toEqual([11, 1]);
+    expect(b.undo()).toBe(true);
+    expect(a.serialize().strokes[0]?.points[0]).toEqual([1, 1]);
+    expect(a.redo()).toBe(true);
+    const saved = session.apply({});
+    expect(saved).toEqual({ page: b.serialize() });
+    expect(session.apply(saved)).toBe(saved);
+    session.detach("page", a);
+    a.destroy();
+    expect(session.engineOf("page")).toBe(b);
+    session.undo();
+    expect(session.apply(saved).page?.strokes[0]?.points[0]).toEqual([1, 1]);
+    expect(other.serialize().strokes).toEqual([]);
+    b.destroy();
+    other.destroy();
+  });
+
   it("writes only the pages whose drawing changed since the last apply, once", () => {
     const session = newSession();
     const a = engineWith(), b = engineWith(withStroke("kept"));

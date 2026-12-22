@@ -404,7 +404,7 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
           >
             <LayoutDashboard size={12} />
           </Pressable>
-        ) : ((selected || hovered) && (
+        ) : selected || hovered ? (
           <Pressable
             className="card-node-subcanvas-btn card-node-subcanvas-btn--create nodrag"
             // It appears when the card is selected, and a tap selects the card: a press that began on a card not yet
@@ -416,7 +416,7 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
           >
             <Plus size={12} />
           </Pressable>
-        ))}
+        ) : <span className="card-node-subcanvas-btn" aria-hidden="true" />}
         <Pressable
           type="button"
           className="card-node-fold-btn nodrag nopan"

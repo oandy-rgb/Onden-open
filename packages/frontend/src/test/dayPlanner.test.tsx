@@ -36,6 +36,8 @@ import type { ContentNode, NodeTask } from "../lib/api";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { getAppState, resetAppState, setAppState, setData } from "../lib/appStore";
 import { addDays, todayId } from "../lib/localDate";
+import * as paneSize from "../hooks/usePaneSize";
+import { PREFS, getPref, setPref } from "../lib/prefs";
 import { clearPhoneLayout } from "./phoneMedia";
 import { loadTaskCalendarChunk } from "./helpers/taskCalendarChunk";
 import { HOUR_PX } from "../modules/daily/day/timeGridLayout";
@@ -74,6 +76,23 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 afterEach(() => clearPhoneLayout());
+
+it("a narrow desktop pane opens a linked journal without changing the wide panel preference", async () => {
+  seed([]);
+  const size = vi.spyOn(paneSize, "usePaneSize").mockReturnValue({ size: "narrow", ref: () => {} });
+  try {
+    setPref(PREFS.tasksPanelTab, "journal");
+    setPref(PREFS.tasksTodoShown, "1");
+    renderTasks();
+    const pane = await planner();
+    expect(within(pane).getByRole("tab", { name: "Journal", selected: true })).toBeTruthy();
+    await userEvent.click(within(pane).getByRole("button", { name: "Hide the side panel" }));
+    expect(within(pane).queryByRole("complementary")).toBeNull();
+    expect(getPref(PREFS.tasksTodoShown)).toBe("1");
+  } finally {
+    size.mockRestore();
+  }
+});
 
 describe("the Tasks page as a calendar, wide screen", () => {
   it("is laid out like Google Calendar: 新增任務 and the month on the left, the week in the middle, 待辦 on the right, no tabs", async () => {

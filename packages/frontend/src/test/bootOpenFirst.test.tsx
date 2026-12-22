@@ -24,6 +24,8 @@ const bootstrap = (nodes: ReturnType<typeof note>[], bodies = "full") => ({
   nodes, edges: [], tasks: [], suggestions: [], events: [], actor_role: "admin", tags: [], last_event_id: "0",
 });
 
+/** The version the copy holds: a delta read under another one is not taken before a check saved it (lib/data/syncEngine.ts). */
+const held = vi.hoisted(() => ({ epoch: 0 }));
 vi.mock("../lib/localDb", () => ({
   getWatermark: async () => ({ position: null, server: null }), raiseWatermark: async () => {}, rewindCursor: async () => {}, forgetCopyWatermark: async () => ({ alreadyOwed: false }),
   initLocalDb: vi.fn(async () => null),
@@ -36,9 +38,9 @@ vi.mock("../lib/localDb", () => ({
   applySync: vi.fn(async (delta) => delta),
   getLastEventId: vi.fn(async () => 0),
   setLastEventId: vi.fn(async () => {}),
-  getMembershipEpoch: vi.fn(async () => 0),
+  getMembershipEpoch: vi.fn(async () => held.epoch),
   getLastFullRefresh: vi.fn(async () => Date.now()),
-  setMembershipEpoch: vi.fn(async () => {}),
+  setMembershipEpoch: vi.fn(async (epoch: number) => { held.epoch = epoch; }),
   getAllMembershipIds: vi.fn(async () => []),
   getPendingWrites: vi.fn(async () => []),
   bumpPendingWriteAttempt: vi.fn(async () => {}),
@@ -104,6 +106,7 @@ async function serve(ids: string[], nodes: ReturnType<typeof note>[], bodies = "
 }
 
 beforeEach(async () => {
+  held.epoch = 0;
   await __resetSyncEngineForTests();
   resetAppState();
   apiMock.mockReset();

@@ -5,7 +5,7 @@
 // The full bootstrap is BLOCKED for the whole test, so any body that appears
 // can only have come through the lazy door.
 import { test, expect, type Page } from "@playwright/test";
-import { openSidebarSearch, H } from "./helpers";
+import { closeSideBySide, expectOffline, expectOfflineReady, expectOnline, openSidebarSearch, ready, scrollToSidebarRow, H } from "./helpers";
 
 
 async function makeNode(page: Page, title: string, markdown: string) {
@@ -57,4 +57,58 @@ test("slim-only session: opening a note lazily hydrates its body (no wipe)", asy
   await (await openSidebarSearch(page)).fill("");
   await openByTitle(`LazyNote ${stamp}`);
   await expect(page.locator(".cm-content")).toContainText("survives the slim window", { timeout: 15_000 });
+});
+
+test("the second pane opens an offline copy downloaded in the background", async ({ page, context }, info) => {
+  const stamp = Date.now();
+  const a = await makeNode(page, `First ${stamp}`, "First remains open");
+  const b = await makeNode(page, `Second ${stamp}`, "Second starts here");
+  const cached = await makeNode(page, `Train ${stamp}`, `Read on the train ${stamp}`);
+
+  try {
+    // Leave before the full download lands. On reopen the app fills the missing
+    // bodies in SQLite without putting them in memory, just as at scale.
+    await page.route("**/api/bootstrap*", (route) =>
+      route.request().url().includes("bodies=none") ? route.continue() : route.abort());
+    await ready(page, `/?view=notes&node=${a.id}&right=note:${b.id}:content`);
+    const first = page.locator("[data-pane-id=A] .cm-content");
+    const second = page.locator("[data-pane-id=B] .cm-content");
+    await expect(first).toContainText(a.markdown);
+    await expect(second).toContainText(b.markdown);
+    await expectOfflineReady(page);
+    const download = page.waitForResponse((res) => res.url().endsWith("/api/sync/bodies")
+      && res.request().postDataJSON().ids.includes(cached.id));
+    await page.reload();
+    const { bodies } = await (await download).json();
+    expect(bodies).toContainEqual(expect.objectContaining({ id: cached.id, markdown: cached.markdown }));
+    await expect(second).toContainText(b.markdown);
+    await context.setOffline(true);
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await expectOffline(page);
+    await page.locator(".app-topbar .notes-sidebar-toggle").click();
+    await second.click();
+    await (await scrollToSidebarRow(page, cached.id)).click();
+    await expect(second).toContainText(cached.markdown);
+    await expect(first).toContainText(a.markdown);
+    await page.screenshot({ path: info.outputPath("offline-copy.png") });
+
+    // Another device updates the copy while this page is disconnected.
+    const newer = `Changed at the station ${stamp}`;
+    const changed = await page.request.patch(`/api/nodes/${cached.id}`, { ...H, data: { markdown: newer } });
+    expect(changed.ok()).toBe(true);
+    await expect(second).toContainText(cached.markdown);
+    const sync = page.waitForResponse(async (res) => res.url().endsWith("/api/sync")
+      && res.ok() && (await res.text()).includes(cached.id));
+    await context.setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expectOnline(page);
+    const delta = await (await sync).json();
+    expect(delta.nodes.upsert).toContainEqual(expect.objectContaining({ id: cached.id, markdown: newer }));
+    await expect(second).toContainText(newer);
+    await expect(first).toContainText(a.markdown);
+    await page.screenshot({ path: info.outputPath("reconnected.png") });
+  } finally {
+    await context.setOffline(false);
+    await closeSideBySide(page.request, context);
+  }
 });

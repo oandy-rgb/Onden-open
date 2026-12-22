@@ -9,9 +9,8 @@ export function otherView(view: NoteView): NoteView {
   return view === "edit" ? "preview" : "edit";
 }
 
-/** How a wide screen shows the note's text, one of three (HackMD's Edit｜Both｜View):
- *  the editor, the rendered page, or both — the editor left, the rendered page right. */
-export type NoteMode = "edit" | "preview" | "split";
+/** The split control opens another page. Each page keeps its own NoteView. */
+export type NoteMode = NoteView | "split";
 
 /** The three in the switch's order (編輯｜並排｜預覽), with their i18n keys. */
 export const NOTE_MODES: readonly { mode: NoteMode; label: string }[] = [
@@ -19,11 +18,6 @@ export const NOTE_MODES: readonly { mode: NoteMode; label: string }[] = [
   { mode: "split", label: "Side by side" },
   { mode: "preview", label: "Preview" },
 ];
-
-/** The mode the note is in: the preview wins; side by side is editing with the split on. */
-export function noteMode(view: NoteView, split: boolean): NoteMode {
-  return view === "preview" ? "preview" : split ? "split" : "edit";
-}
 
 /** PDF and handwriting notes replace the Markdown editor and preview wholesale. */
 export function previewAvailable(surface: { pdfUrl: string | null; inkActive: boolean }): boolean {

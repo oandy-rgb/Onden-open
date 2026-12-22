@@ -198,6 +198,11 @@ lets an equal set skip the pages.
 7. Sync continues to read deltas from its existing `since` until that event position
    has actually been scanned, then lowers the display gate. Never assign the
    membership event position directly to the saved cursor.
+8. A delta whose `membership_epoch` differs from the one the copy holds is **not taken**
+   (nothing applied, the cursor not moved): the check runs first and saves the version, then the
+   same `since` is asked again. The stored cursor was therefore always read under the copy's own
+   version; otherwise changes made while the device could not read a note it still holds would
+   sit below the cursor and never arrive (#3098). Offline, the pass ends instead of asking again.
 
 Application is **not one atomic local transaction**: partial batches may survive
 an error. The epoch is not certified on partial success; the next attempt diffs

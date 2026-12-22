@@ -1,4 +1,4 @@
-import { isInkReadOnly, INK_DATA_ATTR, encodeInk, mergeInk, type InkMergeConflict } from "@onden/markdown/ink";
+import { isInkReadOnly, INK_DATA_ATTR, NOTE_INK_ATTR, encodeInk, mergeInk, type InkMergeConflict } from "@onden/markdown/ink";
 import { getPendingWrites, upsertAttribute, type PendingWrite } from "../localDb";
 import { isInkPageAttr } from "@onden/markdown";
 import { announceDrawingChange } from "../drawingChanges";
@@ -9,6 +9,7 @@ import { runBackgroundWrite } from "./backgroundWrite";
 import { replayWaiters } from "./writeQueue";
 import { keepUnsentWrite, type KeptWrite } from "./keptWrites";
 import { classifyWriteFailure } from "./writeErrors";
+import { preserveDirectRejection } from "./writeRecovery";
 import type { InkPageAttr } from "../ink/store";
 import { notifyInkVersionNotKept } from "../inkVersionNotice";
 import { hostCan } from "../hostCapabilities";
@@ -55,6 +56,13 @@ export type InkSaveResult =
   | { status: "queued"; later: Promise<InkSynced | { status: "rejected" }> }
   | { status: "rejected" }
   | { status: "storageFailed" };
+
+/** Strokes drawn on pages whose PDF was replaced meanwhile (the strokes name pages, not files): the whole drawing goes to the recovery
+ *  panel for the person to take back, and is not sent, queued or put in the local copy, so it never lands on the new file. */
+export function keepReplacedPdfInk(nodeId: string, doc: InkDocument, reason: string): void {
+  const body = JSON.stringify({ value: encodeInk(doc), value_type: "text", is_inheritable: false });
+  runBackgroundWrite(preserveDirectRejection({ method: "PUT", path: `/api/nodes/${nodeId}/attributes/${NOTE_INK_ATTR}`, body, idemKey: randomUUID() }, reason));
+}
 
 /** Save a note's drawing — a handwriting/canvas page or a PDF's envelope
  *  (strokes and highlights together) — as its one `ink_data` attribute (`options.attr`: or `board_ink`): one

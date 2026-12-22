@@ -154,6 +154,7 @@ const FEATURES = [
   // 記一筆 with nothing but a link (desktop and a tablet window): the worker refuses a bookmark, so one ordinary note keeps the link;
   // the 建立 menu has no 書籤.
   ["captureLinkBookmark.mjs"],
+  ["captureOpening.mjs"],
   // A 70-card board panned, zoomed to titles only and back, a card selected and cleared. It prints frame times and
   // judges none of them, but it fails when the board cannot be built or driven, so it runs here to keep it working.
   ["bigBoardPerf.mjs"],

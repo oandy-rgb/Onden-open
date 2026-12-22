@@ -86,8 +86,8 @@
 .tg { --tg-gutter: 52px; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-bg); }
 .tg.is-narrow { --tg-gutter: 34px; }
 .tg-row { display: grid; grid-template-columns: var(--tg-gutter) repeat(var(--days), minmax(0, 1fr)); }
-/* A week on a wide grid keeps columns a block can be read in; narrower than that it scrolls sideways inside the box. */
-.tg:not(.is-narrow):not(.is-one) .tg-row { min-width: calc(var(--tg-gutter) + var(--days) * 88px); }
+/* Only the phone layout may scroll sideways. Desktop sidebars can leave a narrow grid even in a wide pane. */
+.day-pane.is-phone .tg:not(.is-narrow):not(.is-one) .tg-row { min-width: calc(var(--tg-gutter) + var(--days) * 88px); }
 .tg-head { position: sticky; top: 0; z-index: var(--z-local-5); background: var(--ac-bg); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
 .tg-day { min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--ac-space-1); padding: var(--ac-space-2) var(--ac-space-1); border-left: var(--ac-border-thin) solid var(--ac-line); }
 .tg.is-one .tg-day { padding: var(--ac-space-2); }
@@ -276,6 +276,33 @@
 .tg-course:hover { background: var(--ac-overlay-hover); }
 .tg-course-time { font-size: var(--ac-fs-caption); color: var(--ac-muted); font-variant-numeric: tabular-nums; }
 .tg-course-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* One column in a desktop pane. Keep the full desktop planner (including
+   subscribed events and hour drops), with all seven days in view. */
+.cal-wide.cal-compact { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "main"; }
+.cal-wide.cal-compact.has-todo { grid-template-rows: auto minmax(0, 1fr) minmax(0, 32%); grid-template-areas: "head" "main" "todo"; }
+.cal-compact .cal-head { gap: var(--ac-space-2); }
+.cal-compact .cal-title { flex: 1; overflow: hidden; text-overflow: ellipsis; font-size: var(--ac-fs-ui); }
+.cal-compact .cal-head-end { order: 1; width: 100%; justify-content: space-between; gap: var(--ac-space-1); }
+.cal-compact .cal-views { flex: 1; min-width: 0; }
+.cal-compact .cal-views .ui-segment { flex: 1; padding-inline: var(--ac-space-2); }
+.cal-compact .ui-btn.cal-add { padding: 0; width: var(--ac-tap); height: var(--ac-tap); border-radius: var(--ac-radius-full); }
+.cal-compact .tg { --tg-gutter: 40px; }
+.cal-compact .tg-day { padding-inline: 0; }
+.cal-compact .tg-day-num { min-width: 30px; height: 30px; font-size: var(--ac-fs-ui); }
+.cal-compact .tg-hour-label { right: var(--ac-space-1); font-size: var(--ac-fs-caption); }
+.cal-picker { width: 280px; padding: var(--ac-space-4); }
+.cal-picker .tasks-reminder { margin: var(--ac-space-4) 0 0; }
+
+/* A short booking still needs a name. The hour is on the grid and remains
+   in the button's accessible name. Keep the live landing time during drags. */
+.cal-compact .tg:not(.is-one) .day-lanes[data-lane] .day-block:not(.is-dragging) .day-block-time { position: absolute; clip-path: inset(50%); }
+.cal-compact .tg:not(.is-one) .day-lanes[data-lane] .day-block:not(.has-check) { padding-inline: var(--ac-space-1); }
+.cal-compact .tg:not(.is-one) .day-lanes[data-lane="tiny"] .day-block.has-check { padding-inline: var(--ac-space-1); }
+.cal-compact .tg:not(.is-one) .day-lanes[data-lane="tiny"] .day-block-check:not(:focus-visible) { opacity: 0; pointer-events: none; }
+.cal-compact .tg:not(.is-one) .day-lanes[data-lane="tiny"] .day-block.has-check:focus-visible + .day-block-check,
+.cal-compact .tg:not(.is-one) .day-lanes[data-lane="tiny"] .day-block.has-check:hover + .day-block-check,
+.cal-compact .tg:not(.is-one) .day-lanes[data-lane="tiny"] .day-block-check:hover { opacity: 1; pointer-events: auto; }
 
 /* A seven-day row needs seven distinct finger targets. Keep the mouse layout compact. */
 @media (pointer: coarse) {

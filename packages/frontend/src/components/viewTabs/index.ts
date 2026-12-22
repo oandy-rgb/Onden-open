@@ -3,6 +3,6 @@
 export { default as ViewTabs } from "./ViewTabs";
 export { default as OwnerViewPane } from "./OwnerViewPane";
 export { useViewOwner, type ViewOwnerInfo } from "./useViewOwner";
-export type { AddViewSource } from "./useAddView";
+export type { useViewTabActions } from "./useViewTabActions";
 export { ViewStripBar, ViewStripEnd, ViewStripProvider, useViewStripHost, useInViewStrip } from "./ViewStrip";
-export { useOwnerTabs } from "./useAddView";
+export { useHiddenLayouts, useOwnerTabs } from "./useOwnerTabs";

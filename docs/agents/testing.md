@@ -331,6 +331,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
 - **放在哪、誰會跑**：各套件的 `src/test/properties/*.property.test.ts`（需要資料庫的叫 `*.integration.property.test.ts`，沒有 `_test` 資料庫就跳過）。
   `npm -w packages/<套件> run test:props:long`（`PROPS_RUNS=5000`，每則測試的時限放寬到 10 分鐘（`--testTimeout=600000`，三個套件同一條，預設 5 秒跑不完五千次），種子和一般執行一樣每次新的並印在輸出開頭，可用 `PROPS_SEED` 重現）會跑到它們；根目錄的 `npm run test:props` 只跑後端。
   靜態守門在 `packages/markdown/src/test/guards/textCut.guard.test.ts`。
+- **並排返回與前進**：前端 `paneForwardBranch.property.test.ts` 用兩份獨立的頁面清單比對 `useSplitView`。兩側開同一篇後各自返回、交換、換分頁，再讓其中一側改開任務，確認另一側仍可前進。接著隨機交錯前進、返回、換分頁與開頁。這裡驗窗格自己的紀錄，瀏覽器事件與浮層另由 `backNavigation.property.test.ts` 驗證。
 - **多裝置同步的故障模擬**：`packages/frontend/src/test/properties/syncFaultSimulation.integration.property.test.ts`（`npm run test:sync-sim`）。
   每台「裝置」跑前端真正的寫入佇列、本機副本與同步引擎，`fetch` 接到後端真正的 `app`（真 Postgres），中間的網路可丟請求、丟回應、
   重複送達、延遲亂序、假在線（逾時）、整段停機；裝置可離線、重開。需要 `DATABASE_URL` 指向已建好 schema 的 `…_test` 資料庫（先跑過後端測試即可），沒有就跳過。

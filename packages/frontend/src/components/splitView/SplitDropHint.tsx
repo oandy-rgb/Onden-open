@@ -16,17 +16,9 @@ export default function SplitDropHint() {
   useEscapeKey(() => { splitDrag.cancel(); }, live);
   if (!drag) return null;
   return (
-    <>
-      {drag.from === "right-header" ? null : (
-        <div className="split-drop split-drop--right" data-active={drag.side === "right" || undefined} aria-hidden="true">
-          <span>{t("Drop to open on the right")}</span>
-        </div>
-      )}
-      {drag.from === "right-header" && (
-        <div className="split-drop split-drop--left" data-active={drag.side === "left" || undefined} aria-hidden="true">
-          <span>{t("Drop to read on the left")}</span>
-        </div>
-      )}
-    </>
+    <div ref={splitDrag.landing} className={drag.destination === "left" ? "split-drop split-drop--left" : "split-drop split-drop--right"}
+      data-active={drag.side !== null || undefined} aria-hidden="true">
+      <span>{drag.destination === "left" ? t("Drop to read on the left") : t("Drop to open on the right")}</span>
+    </div>
   );
 }

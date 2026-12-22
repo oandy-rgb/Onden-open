@@ -29,11 +29,15 @@
 | `propertyWriter` | `set / remove` | 值、型別、繼承與來源、本機 metadata 還原、欄位 URL 編碼；合併寫入的鍵（例如筆記的每週上課時間 `_schedule`）帶 `{ base }`＝它出發的值，伺服器依 id 合併後，本機改成伺服器存的值 |
 | `tagWriter` | `create / apply / remove` | 標籤節點與清單、分類／標籤成員關係及冪等的回復；新標籤的 id 由上層、名字與建立者（bootstrap 的 `actor_id`）算出（`derivedIdName.tag`，同一個人在兩台各建是同一個標籤），伺服器回了另一個 id 時樂觀的標籤跟著換 |
 | `relationWriter` | `connect / remove` | 連結 ID、伺服器既有連結去重、刪除確認與回復 |
-| `canvasWriter` | `select / create / rename / save / remove` | 白板資料、本機布局、選擇競態、保存排序與回復 |
+| `canvasWriter` | `select / observeBoard / create / place / save / refreshOpenCanvas` | 白板資料、本機布局、選擇競態、保存排序與回復 |
 
 例：任務畫面只呼叫 `writer.patch(id, { due_date, recur })`；表格與看板只呼叫
 `propertyWriter.set(nodeId, field, value, options)`。各領域共用**寫入生命週期**，但
 任務排程、標籤分類、白板選擇不塞進一個「萬用服務」。
+
+並排開白板時，第二窗格以 `const leave = canvasWriter.observeBoard(id, show)` 訂閱，離開時呼叫 `leave()`。
+同一張白板的讀者共用布局、樂觀更新與拒絕回復。重連按白板去重，已關閉的訂閱不接收遲到的讀取。
+各窗格自己保管鏡頭與選卡，點選或縮放不寫入共用布局。
 
 ## 共用生命週期
 

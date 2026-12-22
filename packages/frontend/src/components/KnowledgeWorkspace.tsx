@@ -45,7 +45,10 @@ import { t, tn } from "../lib/i18n";
 import { useCanvasTools } from "../hooks/useCanvasTools";
 import { memo, useState, useMemo, useEffect, useCallback, useRef, Suspense } from "react";
 import { lazyWithReload } from "../lib/lazyWithReload";
-import { addToast, useSelectedId, useAllNodes, useActiveCanvasData, useActiveCanvasId, useEdges } from "../lib/appStore";
+import { addToast, useAllNodes, useEdges } from "../lib/appStore";
+import { useBoardPane } from "../hooks/useBoardPane";
+import { PaneCommandsActive } from "../lib/paneCommands";
+import { useContext, useImperativeHandle, type Ref } from "react";
 import { useCanvasUndo } from "../hooks/useCanvasUndo";
 import { useBoardClipboard } from "../hooks/useBoardClipboard";
 import { useBoardTouchGestures } from "../hooks/useBoardTouchGestures";
@@ -135,6 +138,7 @@ import type { BoardView, BoardActions } from "../hooks/boardWorkspaceTypes";
 import type { NodeEdge } from "../lib/api";
 
 export type KnowledgeWorkspaceProps = {
+  arrange?: Ref<(kind: "tidy" | "tree") => void>;
   board: BoardView;
   actions: BoardActions;
   mobileView: string;
@@ -160,7 +164,7 @@ const NODE_TYPES = { card: CardNode, section: SectionNode, treeMore: TreeMoreNod
 const EDGE_TYPES = { parentEdge: ParentEdge };
 
 function KnowledgeWorkspace({
-  board, actions,
+  board, actions, arrange,
   mobileView, onScreen = true,
   onClickWikilink,
 }: KnowledgeWorkspaceProps) {
@@ -184,9 +188,10 @@ function KnowledgeWorkspace({
   // H4: data/selection/canvas-list state comes from the app store — the
   // ~50-prop interface shrank to handlers + local UI state.
   const nodes = useAllNodes();
-  const selectedNodeId = useSelectedId();
-  const activeCanvasId = useActiveCanvasId();
-  const storedData = useActiveCanvasData();
+  const { pane, canvas, selectedId: selectedNodeId } = useBoardPane();
+  const commandsActive = useContext(PaneCommandsActive);
+  const activeCanvasId = canvas?.id ?? null;
+  const storedData = canvas?.data;
   const canvasData = board.layout ?? storedData;
   const { exportBoard, isExporting } = useCanvasExport();
   const [rfInstance, setRfInstance] = useState<ReactFlowInstance | null>(null);
@@ -339,7 +344,7 @@ function KnowledgeWorkspace({
   const dragRef = useRef<{ canvasId: string | null; origin: { x: number; y: number }; before: CanvasPositions } | null>(null);
 
   const camera = useBoardCamera({
-    rfInstance, boardId: activeCanvasId, selectedNodeId,
+    rfInstance, boardId: pane && activeCanvasId ? `B:${activeCanvasId}` : activeCanvasId, selectedNodeId,
     displayNodes: displayGraphNodes, wrapRef: canvasWrapRef,
     fitOptions: { padding: fitPadding(minimapShown) }, openPadding: fitPaddingPx(minimapShown), readableOpen: touchPrimary,
   });
@@ -688,13 +693,13 @@ function KnowledgeWorkspace({
     });
   }
   useEffect(() => {
-    return onWindow("keydown", boardKeyDown);
-  }, [boardKeyDown]);
+    if (commandsActive) return onWindow("keydown", boardKeyDown);
+  }, [boardKeyDown, commandsActive]);
 
   // ⌘C / ⌘V / ⌘D and the selection bar's 複製一份: cards (as new notes), their arrows and the selected ink.
   const allEdges = useEdges();
   const { placeClip } = useBoardClipboard({
-    enabled: !!clipboardOps && !!activeCanvasId && onScreen && !tagBoard && !(tree && tree.crumbs.length > 0) && canvasMode !== "pen",
+    enabled: commandsActive && !!clipboardOps && !!activeCanvasId && onScreen && !tagBoard && !(tree && tree.crumbs.length > 0) && canvasMode !== "pen",
     boardId: activeCanvasId, panelRef, rfInstance, history, inkRef, ops: clipboardOps!,
     layout: () => canvasData, notes: () => nodes, edges: () => allEdges,
     selectedCardIds: () => multiSelRef.current.length ? multiSelRef.current : focusedCardId ? [focusedCardId] : [],
@@ -721,6 +726,8 @@ function KnowledgeWorkspace({
     fn();
   }
 
+  useImperativeHandle(commandsActive ? arrange : null, () => kind => runArrange(kind === "tidy" ? onTidyCanvas : onArrangeTree));
+
   function handleImportFile(file: File) {
     if (onImportCanvas) void importCanvasFile(file, onImportCanvas, addToast);
   }
@@ -743,6 +750,7 @@ function KnowledgeWorkspace({
       <GraphCallbacksContext.Provider value={callbacks}>
       <section
         ref={panelRef}
+        data-board-id={activeCanvasId}
         className={classNames("graph-panel", cursorClass, phone && "graph-panel--top-row", mobileView !== "graph" && "mobile-hidden")}
         onDrop={handleDrop}
         onDragOver={(e) => e.preventDefault()}

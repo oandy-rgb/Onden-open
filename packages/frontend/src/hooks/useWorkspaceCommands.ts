@@ -8,6 +8,8 @@ import type { useCreateDialog } from "./useCreateDialog";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
 import type { useNodeCreation } from "./useNodeCreation";
 import { useNoteExport } from "./useNoteExport";
+import { TOGGLE_PANE_VIEW } from "../lib/paneCommands";
+import { emitWindowEvent } from "../lib/globalEvents";
 import { useStableCallback } from "./useStableCallback";
 import type { useUiMode } from "./useUiMode";
 import type { useWorkspaceFocus } from "./useWorkspaceFocus";
@@ -21,10 +23,10 @@ type Options = {
   focus: Pick<ReturnType<typeof useWorkspaceFocus>, "selectedNode" | "openNote" | "openBoardId" | "goBack" | "canGoBack" | "goForward" | "canGoForward">;
   createDialog: Pick<ReturnType<typeof useCreateDialog>, "createOpen" | "setCreateOpen">;
   creation: Pick<ReturnType<typeof useNodeCreation>, "create" | "openDailyNote" | "exportMarkdown">;
-  /** The board's commands wait for its code to load (hooks/boardController); the search box is the shell's. */
+  /** Arrangement goes to the mounted board in the pane taking commands (nothing happens while none is mounted); the search box is the shell's. */
   board: {
-    tidyActiveCanvas: () => Promise<void>;
-    autoArrangeCanvasAsTree: () => Promise<void>;
+    tidyActiveCanvas: () => void;
+    autoArrangeCanvasAsTree: () => void;
     canvasSearch: string;
     setCanvasSearch: React.Dispatch<React.SetStateAction<string>>;
   };
@@ -53,13 +55,14 @@ export function useWorkspaceCommands({
   const { selectedNode, openNote } = focus;
   const nodes = useAllNodes();
   const canvases = useCanvases();
-  const activeCanvasId = useActiveCanvasId();
+  const leftBoardId = useActiveCanvasId();
+  const activeCanvasId = rightActive ? focus.openBoardId : leftBoardId;
   const leftId = useSelectedId();
   const selectedId = rightActive ? selectedNode?.id ?? null : leftId;
   const online = useOnline();
   const capabilities = useCapabilities(online);
 
-  const noteExport = useNoteExport(mode === "notes" && notesView === "editor" && isNote(selectedNode));
+  const noteExport = useNoteExport(mode === "notes" && notesView === "editor" && isNote(selectedNode), rightActive ? selectedId : undefined);
 
   const paletteState = usePaletteState();
   const paletteOptions: UseCommandPaletteOptions = {
@@ -119,8 +122,8 @@ export function useWorkspaceCommands({
     setPaletteOpen: paletteState.setPaletteOpen,
     setPaletteQuery: paletteState.setPaletteQuery,
     setPaletteIndex: paletteState.setPaletteIndex,
-    saveOverviewDraft: () => selectedNode && !rightActive ? drafts.save(selectedNode.id) : undefined,
-    setOverviewView,
+    saveOverviewDraft: () => selectedNode ? drafts.save(selectedNode.id) : undefined,
+    setOverviewView: rightActive ? () => emitWindowEvent(TOGGLE_PANE_VIEW) : setOverviewView,
     openDailyNote: creation.openDailyNote,
     toggleInspector: panes.toggleInspector,
     toggleSidebar: panes.toggleSidebar,

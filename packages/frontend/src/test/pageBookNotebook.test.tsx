@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { INK_NOTE_MIN_HEIGHT, emptyInkPages, inkPageOrder, noteDoc, notePages, withPageAppended, type InkPages } from "@onden/markdown/ink";
 import InkNodeView from "../components/InkNodeView";
-import { emptyInkDocument } from "../lib/ink";
+import { InkNotebook, emptyInkDocument } from "../lib/ink";
 import { stubPagesNearScreen } from "./helpers/nearScreen";
 
 function pointer(type: string, o: { x: number; y: number; t: number }): Event {
@@ -53,6 +53,26 @@ describe("a notebook's pages", () => {
     const box = container.querySelector<HTMLElement>('[data-page-key="a"]')!;
     const ratio = parseFloat(box.style.getPropertyValue("--pagebook-h")) / parseFloat(box.style.getPropertyValue("--pagebook-w"));
     expect(ratio).toBeCloseTo(INK_NOTE_MIN_HEIGHT / 1000, 6);
+  });
+
+  it("keeps each pane's top page and its ink engine when another device moves the sheets", () => {
+    const notebook = new InkNotebook(twoPages());
+    const { container } = render(<><InkNodeView notebook={notebook} /><InkNodeView notebook={notebook} /></>);
+    const scrolls = Array.from(container.querySelectorAll<HTMLElement>(".pagebook-scroll"));
+    const first = scrolls[0]!, second = scrolls[1]!;
+    first.scrollTop = 125;
+    second.scrollTop = 1000;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const scroll = this.closest(".pagebook-scroll");
+      const top = this.dataset.pageKey ? (this.previousElementSibling ? 900 : 0) - scroll!.scrollTop : 0;
+      return { top, bottom: top + 900, left: 0, right: 700, width: 700, height: 900, x: 0, y: top, toJSON: () => ({}) };
+    });
+    const engine = notebook.session.engineOf("page");
+    expect(engine).toBeDefined();
+    act(() => { notebook.edit((current) => ({ ...current, order: ["second", "page"] })); });
+    expect(first.scrollTop).toBe(1025);
+    expect(second.scrollTop).toBe(100);
+    expect(notebook.session.engineOf("page")).toBe(engine);
   });
 
   it("a note without a drawing yet still has its first page, and a long page keeps its height", () => {

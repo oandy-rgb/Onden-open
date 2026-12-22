@@ -7,8 +7,8 @@ import { useState } from "react";
 import { fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { LayoutDashboard } from "lucide-react";
 import AddViewPanel from "../components/collections/AddViewPanel";
-import { useAddView, type AddViewSource } from "../components/viewTabs/useAddView";
-import { layoutChoices, type LayoutChoice } from "../components/collections";
+import { useAddView, type AddViewSource } from "../components/collections/useAddView";
+import { layoutChoices, type LayoutChoice } from "../components/collections/layoutChoices";
 import { usePopover } from "../components/ui";
 import { calendarDateField } from "../components/viewLayoutKit";
 import ModuleLibrary from "../components/ModuleLibrary";
@@ -37,7 +37,7 @@ function Harness({ source }: { source: AddViewSource }) {
 }
 // The panel only lists the source's choices and hands the pick back; what
 // `add` stores (a free name, the visible fields, the tab opened) is
-// viewTabs/useAddView, covered by ViewTabs.test and NoteActions.test.
+// collections/useAddView, covered by ViewTabs.test and NoteActions.test.
 function menu({ offerWhiteboard, ...props }: PanelProps = {}) {
   const add = vi.fn(async (_choice: LayoutChoice, _field: string) => {});
   const choices = [...(offerWhiteboard ? [{ layout: "canvas", title: "Canvas", Icon: LayoutDashboard }] : []), ...layoutChoices()];

@@ -1,4 +1,5 @@
 import { chromium } from "@playwright/test";
+import { closeSideBySide } from "./helpers";
 
 // Sign up a throwaway user (emailAndPassword signup is open) and dismiss the
 // first-run storage picker (choose browser OPFS — the folder option opens a
@@ -31,6 +32,8 @@ export default async function globalSetup() {
   }
 
   const page = await ctx.newPage();
+  // Clear the returning owner’s saved pane before the app copies it onto this device.
+  await closeSideBySide(ctx.request, page);
   await page.goto("/?view=notes", { waitUntil: "load" });
   // The app mounts asynchronously after `load` (SSE keeps networkidle from ever
   // firing, so we can't use it). Wait for whichever surfaces first: the app

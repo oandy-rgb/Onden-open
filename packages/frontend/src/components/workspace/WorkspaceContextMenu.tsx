@@ -6,6 +6,7 @@ import ContextMenu from "../ContextMenu";
 import type { CtxMenu } from "../../lib/ctxMenu";
 
 type Props = {
+  board?: ReturnType<typeof useBoardControllerReady>;
   menu: CtxMenu;
   onClose: () => void;
   openNote: (id: string) => void;
@@ -17,9 +18,16 @@ type Props = {
  *  arrows), rendered outside the mode branches so it works in all modes. The
  *  menu runs a note's own actions itself (lib/data's nodeActions); this binds
  *  what only the shell has: navigation, the rename form, the board and pins. */
-export default function WorkspaceContextMenu({ menu, onClose, openNote, rename, creation }: Props) {
-  // Waits (the menu's Suspense) for the board code, which loads right after the first paint.
+export default function WorkspaceContextMenu(props: Props) {
+  return props.board ? <BoundMenu {...props} board={props.board} /> : <ShellMenu {...props} />;
+}
+
+function ShellMenu(props: Props) {
   const board = useBoardControllerReady();
+  return <BoundMenu {...props} board={board} />;
+}
+
+function BoundMenu({ menu, onClose, openNote, rename, creation, board }: Required<Props>) {
   return (
     <ContextMenu
       menu={menu}

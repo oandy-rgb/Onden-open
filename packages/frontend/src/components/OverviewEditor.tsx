@@ -1,4 +1,4 @@
-import { NOTE_MODES, noteMode, previewAvailable, type NoteMode } from "../lib/viewSwitch";
+import { NOTE_MODES, previewAvailable, type NoteMode } from "../lib/viewSwitch";
 import { ViewStripEnd } from "./viewTabs";
 import { dateTimeId } from "../lib/localDate";
 import { FIND_IN_NOTE_EVENT, setPendingFind } from "../lib/findInNote";
@@ -22,7 +22,7 @@ import { type InkSaveOptions, noteWriter, relationWriter, uploadMedia, drafts, w
 import { changeModuleImport, hashtagSuggestionTags } from "../lib/moduleLibrary";
 import { useModuleImportConfirm } from "./ModuleImportConfirm";
 import { t, useT } from "../lib/i18n";
-import { Suspense, useRef, useCallback, useState, useEffect, useMemo, useLayoutEffect } from "react";
+import { Suspense, useContext, useRef, useCallback, useState, useEffect, useMemo, useLayoutEffect } from "react";
 import { toggleTaskLine } from "../lib/taskCheckbox";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import MarkdownEditor, { type InsertPageKind, type MarkdownEditorHandle } from "./MarkdownEditor";
@@ -45,6 +45,8 @@ import { activeWords } from "../lib/lineWords";
 import { Columns2, Eye, Minimize2, PenLine, type LucideIcon } from "lucide-react";
 import EmptyState from "./EmptyState";
 import { useZenMode } from "../hooks/useZenMode";
+import { usePaneReading } from "../hooks/usePageScrollRestore";
+import { PaneCommandsActive } from "../lib/paneCommands";
 import { onWritingModeRequest } from "../lib/writingModeRequest";
 import { previewOutline, registerOutlineTarget } from "../lib/noteOutline";
 import { useAgentMentions } from "../hooks/useAgentMentions";
@@ -59,7 +61,7 @@ import { anchorSpansOf } from "../lib/blockAnchorStore";
 import { clearReveal, lineOfBlock, pendingReveal, watchReveal } from "../lib/noteReveal";
 import { claimNoteTitleFocus, focusTitleField, onNoteTitleFocusRequest } from "../lib/cardTitleFocus";
 import { PREFS, usePersistedFlag } from "../lib/prefs";
-import { requestSplitClose, requestSplitOpen, useSplit } from "../lib/splitViewStore";
+import { requestSplitOpen, useSplit } from "../lib/splitViewStore";
 import { CONTENT_TAB } from "../lib/viewTabs";
 import { addToast, getTags, useLineWords, useTagRows } from "../lib/appStore";
 
@@ -110,6 +112,7 @@ type Props = {
   onDraftChange: (draft: string) => void;
   view: "edit" | "preview";
   setView: (v: "edit" | "preview") => void;
+  secondary?: boolean;
   saveStatus: SaveStatus;
   onSave: () => void;
   online: boolean;
@@ -159,7 +162,7 @@ type Props = {
 
 export default function OverviewEditor({
   node, titleDraft, onTitleChange, draft, onDraftChange,
-  view, setView, saveStatus, onSave, online,
+  view, setView, saveStatus, onSave, online, secondary,
   nodes,
   onOpenWikilink, onCreateFirst, onSelectNode,
   extractTags, onExtract, onRefresh,
@@ -309,6 +312,7 @@ export default function OverviewEditor({
   };
   // Menu and dialog actions (a module's `/` insert) insert at this editor's caret.
   const editorNodeId = node?.id;
+  const commandsActive = useContext(PaneCommandsActive);
   // 「在本篇找字」 from the ⋯ menu or Cmd/Ctrl+F outside the text: the reading
   // view has no text to search, so it switches to the (read-only if need be)
   // editor first, then opens the one panel.
@@ -319,31 +323,37 @@ export default function OverviewEditor({
       if (viewRef.current !== "edit") setView("edit");
       requestAnimationFrame(() => requestAnimationFrame(() => editorRef.current?.openFind()));
     };
-    return onWindow(FIND_IN_NOTE_EVENT, open);
-  }, [setView]);
+    if (commandsActive) return onWindow(FIND_IN_NOTE_EVENT, open);
+  }, [setView, commandsActive]);
   // 「全部收起」／「全部展開」 from the command palette: only the open note's text editor.
   useEffect(() => {
+    if (!commandsActive) return;
     const offFold = onWindow(FOLD_ALL_HEADINGS_EVENT, () => editorRef.current?.foldAll());
     const offUnfold = onWindow(UNFOLD_ALL_HEADINGS_EVENT, () => editorRef.current?.unfoldAll());
     return () => { offFold(); offUnfold(); };
-  }, []);
+  }, [commandsActive]);
 
   useEffect(() => {
     if (!editorNodeId) return;
-    return registerNoteEditor(editorNodeId, (text, options) => editorRef.current?.insertText(text, options));
-  }, [editorNodeId]);
+    return registerNoteEditor(editorNodeId, (text, options) => {
+      const editor = editorRef.current;
+      editor?.insertText(text, options);
+      return !!editor;
+    }, commandsActive);
+  }, [editorNodeId, commandsActive]);
   // The info panel's 「段落」 tab scrolls and measures the text on screen: the
   // editor's lines while editing, the drawn headings while reading.
   const mainRef = useRef<HTMLElement>(null);
+  const scrollMemory = usePaneReading(mainRef, editorNodeId, view);
   useEffect(() => {
-    if (!editorNodeId) return;
+    if (!commandsActive || !editorNodeId) return;
     const scroller = () => mainRef.current;
     return registerOutlineTarget(editorNodeId, view === "edit" ? {
       scrollTo: (heading) => editorRef.current?.scrollToLine(heading.line),
       tops: (headings) => editorRef.current?.lineTops(headings.map((heading) => heading.line)) ?? headings.map(() => NaN),
       scroller,
     } : previewOutline(scroller, scroller));
-  }, [editorNodeId, view]);
+  }, [editorNodeId, view, commandsActive]);
   // A note just made from a note's menu (「在裡面新增」) opens with its
   // title selected, ready to be named (lib/cardTitleFocus).
   const titleInputRef = useRef<HTMLTextAreaElement>(null);
@@ -397,7 +407,7 @@ export default function OverviewEditor({
   // right: the editor here, the rendered page there (SplitPane), for checking images,
   // tables and maths while writing.
   const splitRight = useSplit().right;
-  const besideItself = !!node && splitRight?.kind === "note" && splitRight.id === node.id && splitRight.tab === CONTENT_TAB;
+  const canSplit = !secondary && !splitRight;
 
   // ── Specialised surfaces (attribute-driven branching) ────────────────────
   // The editor swaps based on attributes the node carries:
@@ -638,10 +648,8 @@ export default function OverviewEditor({
   // ⋯ › 顯示… (wide screens): the ways to show this note. The note's PDF and
   // handwriting surfaces fill the page already, so they have no width or split.
   const showsText = !pdfUrl && !inkActive;
-  const mode = noteMode(view, besideItself);
   const setMode = (next: NoteMode) => {
     if (next === "split" && node) requestSplitOpen({ kind: "note", id: node.id, tab: CONTENT_TAB }, "right");
-    else if (besideItself) requestSplitClose();
     setView(next === "preview" ? "preview" : "edit");
   };
   const displayRows: NoteDisplayRow[] = node ? [
@@ -651,7 +659,7 @@ export default function OverviewEditor({
 
   return (
     <section ref={mainRef} className="obsidian-main note-document" data-wide={wide}
-      data-media={!!pdfUrl || inkActive} data-scroll-memory={view === "preview" ? "note-preview" : "note-edit"}>
+      data-media={!!pdfUrl || inkActive} data-scroll-memory={scrollMemory}>
       {node ? (
         <>
           <div className="note-topbar">
@@ -667,8 +675,8 @@ export default function OverviewEditor({
                   where there is none, here. A phone flips edit ⇄ preview in ⋯. */}
               <ViewStripEnd slot="more">
                 {!phone && !zen && canPreview && (
-                  <Segmented className="note-mode-switch" label={t("Display")} value={mode} onChange={setMode}
-                    options={NOTE_MODES.map(({ mode: each, label }) => ({ value: each, label: t(label), Icon: MODE_ICONS[each] }))} />
+                  <Segmented className="note-mode-switch" label={t("Display")} value={view} onChange={setMode}
+                    options={NOTE_MODES.filter(item => canSplit || item.mode !== "split").map(({ mode: each, label }) => ({ value: each, label: t(label), Icon: MODE_ICONS[each] }))} />
                 )}
                 {typeof noteActions === "function" ? noteActions({ previewAvailable: canPreview, displayRows }) : noteActions}
               </ViewStripEnd>

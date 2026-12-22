@@ -45,6 +45,35 @@ type BoardRead = { id: string; cards: CanvasData["nodes"]; sections: NonNullable
 export function makeCanvasWriter(ctx: CanvasCtx) {
   const commit = makeWriteLifecycle(ctx);
   const layouts = new Map<string, CanvasData>();
+  type Reader = (board: Canvas | null) => void;
+  const open = new Map<string, { board: Canvas | null; readers: Set<Reader> }>();
+  function publish(id: string, board: Canvas | null) {
+    const slot = open.get(id);
+    if (!slot || slot.board === board) return;
+    slot.board = board;
+    for (const show of slot.readers) show(board);
+  }
+  function update(id: string, change: (board: Canvas) => Canvas | null) {
+    const board = open.get(id)?.board;
+    if (board) publish(id, change(board));
+    ctx.setActiveCanvas(current => current?.id === id ? change(current) : current);
+  }
+  function observeBoard(id: string, show: Reader) {
+    let slot = open.get(id);
+    if (!slot) {
+      slot = { board: ctx.activeCanvas?.id === id ? ctx.activeCanvas : null, readers: new Set() };
+      open.set(id, slot);
+      if (!slot.board) void readBoard(id, () => open.get(id) === slot).catch(() => showFailure());
+    }
+    // readBoard already reports the error. Retain the read intent for reconnect.
+    function showFailure() { if (open.get(id) === slot && !slot?.board) show(null); }
+    slot.readers.add(show);
+    show(slot.board);
+    return () => {
+      slot.readers.delete(show);
+      if (!slot.readers.size && open.get(id) === slot) open.delete(id);
+    };
+  }
   const placements = new Map<string, Promise<void>>();
   let selection = 0;
   // A selected board may not have a local snapshot yet. Keep the read intent
@@ -102,13 +131,18 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
    * check succeeded. A missing/unreadable board loses its local canvas copy,
    * never its note bodies. Only the selected board is fetched, not the whole list. */
   async function refreshOpenCanvas(): Promise<void> {
-    const id = selectedCanvasId;
-    if (!id) return;
+    const ids = new Set(open.keys());
+    if (selectedCanvasId) ids.add(selectedCanvasId);
+    await Promise.all([...ids].map(refreshBoard));
+  }
+  async function refreshBoard(id: string) {
     const ticket = selection;
+    const slot = open.get(id);
+    const wanted = () => (ticket === selection && selectedCanvasId === id) || (!!slot && open.get(id) === slot);
     await inWriteOrder(`canvas:${id}`, async () => {
-      if (ticket !== selection || selectedCanvasId !== id) return;
+      if (!wanted()) return;
       const revision = revisions.get(id);
-      const current = () => ticket === selection && selectedCanvasId === id && revision === revisions.get(id);
+      const current = () => wanted() && revision === revisions.get(id);
       if (await hasLocalIntent(id)) return;
       let canvas: Canvas | null;
       try { canvas = await fetchBoard(id); }
@@ -128,13 +162,14 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
         if (keepsCopy) await saveLocal(board);
         if (!current()) return;
         layouts.set(id, board.data);
-        ctx.setActiveCanvas(board);
+        publish(id, board);
+        if (selectedCanvasId === id) ctx.setActiveCanvas(board);
       } else {
         if (keepsCopy) await removeCanvas(localKey(id));
         if (!current()) return;
         layouts.delete(id);
-        selectedCanvasId = null;
-        ctx.setActiveCanvas(null);
+        publish(id, null);
+        if (selectedCanvasId === id) { selectedCanvasId = null; ctx.setActiveCanvas(null); }
       }
     });
   }
@@ -147,6 +182,16 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
     if (ctx.activeCanvas) layouts.set(ctx.activeCanvas.id, ctx.activeCanvas.data);
     if (!id) { ctx.setActiveCanvas(null); return; }
     if (ctx.activeCanvas?.id !== id) ctx.setActiveCanvas(null);
+    const existing = open.get(id)?.board;
+    if (existing) { ctx.setActiveCanvas(existing); return; }
+    return readBoard(id, () => ticket === selection);
+  }
+
+  async function readBoard(id: string, wanted: () => boolean) {
+    const show = (board: Canvas) => {
+      publish(id, board);
+      if (selectedCanvasId === id) ctx.setActiveCanvas(board);
+    };
     const revision = revisions.get(id);
     return inWriteOrder(`canvas:${id}`, async () => {
       try {
@@ -170,12 +215,12 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
             if (!canvas) throw error;
           }
         }
-        if (ticket !== selection) return;
+        if (!wanted()) return;
         if (revision !== revisions.get(id)) {
           const tag = tagBoard(id);
           const meta = tag ? { id, title: tag.title, created_at: "", updated_at: "" } : metaOf(id);
           const data = layouts.get(id);
-          if (meta && data) ctx.setActiveCanvas({ ...meta, data });
+          if (meta && data) show({ ...meta, data });
           return;
         }
         if (!canvas) {
@@ -184,11 +229,11 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
         }
         canvas = { ...canvas, data: shown(id, canvas.data) };
         layouts.set(id, canvas.data);
-        ctx.setActiveCanvas(canvas);
+        show(canvas);
         try { await saveLocal(canvas); }
         catch { ctx.addToast(t("The canvas is open, but its local copy could not be updated."), "error"); }
       } catch (error) {
-        if (ticket !== selection) return;
+        if (!wanted()) return;
         reportWriteFailure(error, ctx.addToast);
         throw error;
       }
@@ -252,14 +297,14 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
    * differ from the latest local layout, so the server merges it instead of
    * replacing the board. (Its title is the canvas node's: noteWriter.) */
   async function change(id: string, changes: { data: CanvasData }) {
-    const previousActive = ctx.activeCanvas?.id === id ? ctx.activeCanvas : null;
+    const previousActive = ctx.activeCanvas?.id === id ? ctx.activeCanvas : open.get(id)?.board;
     const previousData = layouts.get(id) ?? previousActive?.data ?? (await loadLocal(id))?.data;
     const boardChanges = diffBoard(previousData, changes.data);
     if (isEmptyBoardChange(boardChanges)) {
       // Nothing the server stores changed (e.g. a tag member's grid slot).
       const data = changes.data;
       layouts.set(id, data);
-      ctx.setActiveCanvas((current) => current?.id === id ? { ...current, data } : current);
+      update(id, current => ({ ...current, data }));
       return;
     }
     revise(id);
@@ -271,10 +316,10 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
         if (replacement.data) layouts.set(id, replacement.data);
         else layouts.delete(id);
       }
-      ctx.setActiveCanvas((current) => current?.id === id ? reconcileFields<Canvas>(current, expected, replacement) : current);
+      update(id, current => reconcileFields<Canvas>(current, expected, replacement));
     };
     layouts.set(id, changes.data);
-    ctx.setActiveCanvas((current) => current?.id === id ? { ...current, ...changes } : current);
+    update(id, current => ({ ...current, ...changes }));
     boards?.apply();
     // One request per run of at most the server's cap. All are queued now, in order, on this
     // board's lane, so a later change cannot land between two runs. The layout is accepted once
@@ -422,14 +467,13 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
   /** Keep an open tag board in step with the tag's members: newly tagged
    * notes appear in the grid, untagged ones leave the view. Nothing is saved;
    * a card is stored once it is moved, resized or styled. */
-  function reconcileTagBoard() {
-    const active = ctx.activeCanvas;
+  function reconcileTagBoard(active = ctx.activeCanvas) {
     if (!active || !tagBoard(active.id)) return;
     const base = layouts.get(active.id) ?? active.data;
     const next = shown(active.id, base);
     if (next === base && base === active.data) return;
     layouts.set(active.id, next);
-    ctx.setActiveCanvas((current) => current?.id === active.id ? { ...current, data: next } : current);
+    update(active.id, current => ({ ...current, data: next }));
   }
 
   /** The canvas list changed (`ids`: every canvas node's id). A board whose
@@ -443,7 +487,8 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
       revise(id);
       layouts.delete(id);
       if (selectedCanvasId === id) { selectedCanvasId = null; selection++; }
-      ctx.setActiveCanvas((current) => current?.id === id ? null : current);
+      update(id, () => null);
+      open.delete(id);
     }
     listed = next;
   }
@@ -465,5 +510,6 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
     }
   }
 
-  return { select, refreshOpenCanvas, pruneMirror, followList, reconcileTagBoard, create, place, updateCard, setListed, save: (id: string, data: CanvasData) => change(id, { data }) };
+  const boardSnapshot = (id: string) => open.get(id)?.board ?? null;
+  return { select, observeBoard, boardSnapshot, refreshOpenCanvas, pruneMirror, followList, reconcileTagBoard, create, place, updateCard, setListed, save: (id: string, data: CanvasData) => change(id, { data }) };
 }

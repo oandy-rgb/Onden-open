@@ -13,7 +13,7 @@
 // leaving, the page going away) is harmless and one call is one edit. How one page's drawing is
 // written into the envelope is the host's (`writePage`): the session knows pages only by key.
 
-import { strokeKey } from "@onden/markdown/ink";
+import { encodeInk, strokeKey } from "@onden/markdown/ink";
 import type { InkEngine } from "./engine";
 import type { InkDocument, InkShape, InkStroke } from "./types";
 
@@ -23,6 +23,7 @@ export type WritePage<Envelope> = (envelope: Envelope, key: string, doc: InkDocu
 
 interface Surface {
   engine: InkEngine;
+  mirrors?: Set<InkEngine>;
   key: string;
   ratio: number;
   /** Signature of the engine content as last written to (or loaded from) the envelope. */
@@ -45,6 +46,7 @@ export class InkPageSession<Envelope> {
   private recent: string[] = [];
   private pointersDown = 0;
   private settlePending = false;
+  private settledHooks: Array<() => void> = [];
   /** Called when the strokes have settled (no pen down, debounce elapsed):
    *  the host commits then, so ink is saved without leaving drawing mode. */
   onSettled: (() => void) | null = null;
@@ -61,6 +63,7 @@ export class InkPageSession<Envelope> {
     if (this.pointersDown > 0) { this.settlePending = true; return; }
     this.settlePending = false;
     this.onSettled?.();
+    for (const done of this.settledHooks.splice(0)) done();
   }
 
   /** A surface's engine committed new strokes or shapes (InkEngine onAdded). */
@@ -78,6 +81,39 @@ export class InkPageSession<Envelope> {
 
   /** The engine drawing page `key`, while that page is near the screen. */
   engineOf(key: string): InkEngine | undefined { return this.surfaces.get(key)?.engine; }
+
+  /** Nothing is waiting to be saved: no pen down, no edit still in its pause, and every page on screen shows exactly the drawing
+   *  `docOf` has for it (a page that scrolled away with unwritten edits counts as waiting). */
+  isClean(docOf: (key: string) => InkDocument | undefined): boolean {
+    if (this.pointersDown || this.retired.length || this.settlePending) return false;
+    for (const { key, engine } of this.surfaces.values()) {
+      const doc = docOf(key);
+      if (!doc || encodeInk(engine.serialize()) !== encodeInk(doc)) return false;
+    }
+    return true;
+  }
+
+  /** Puts strokes other devices drew (InkEngine.takeStrokes) on the pages that are on screen: every one of them first checks it can,
+   *  and only then do they all change, so two panes never differ. A page that is not on screen reads its drawing when it mounts. */
+  takeStrokes(updates: ReadonlyArray<{ key: string; after: InkDocument }>): boolean {
+    const changes: Array<() => void> = [];
+    for (const { key, after } of updates) {
+      const surface = this.surfaces.get(key);
+      if (!surface) continue;
+      const take = surface.engine.takeStrokes(after);
+      if (!take) return false;
+      changes.push(() => { take(); surface.applied = pageSignature(after); });
+    }
+    for (const change of changes) change();
+    return true;
+  }
+
+  /** Runs `fn` once no pen is down and what was drawn has been handed to the host (`onSettled`): now, or when the pen that is
+   *  down lifts. */
+  whenSettled(fn: () => void): void {
+    this.settledHooks.push(fn);
+    this.strokesChanged();
+  }
 
   touched(key: string): void {
     this.recent = [key, ...this.recent.filter((k) => k !== key)];
@@ -106,7 +142,10 @@ export class InkPageSession<Envelope> {
 
   /** Space held: mouse / pen drags pan instead of drawing, on every page. */
   setSpaceHeld(held: boolean): void {
-    for (const surface of this.surfaces.values()) surface.engine.setSpaceHeld(held);
+    for (const surface of this.surfaces.values()) {
+      if (surface.mirrors) surface.mirrors.forEach(engine => engine.setSpaceHeld(held));
+      else surface.engine.setSpaceHeld(held);
+    }
   }
 
   /** Clear: every surface starts over empty (the host writes the empty envelope). */
@@ -120,7 +159,13 @@ export class InkPageSession<Envelope> {
 
   /** A page surface mounted; `engine` already holds the page's drawing. */
   attach(key: string, engine: InkEngine, ratio: number): void {
-    this.surfaces.set(key, { engine, key, ratio, applied: pageSignature(engine.serialize()) });
+    const live = this.surfaces.get(key);
+    if (live) {
+      if (live.engine === engine) return;
+      live.mirrors = engine.joinPage(live.engine);
+    } else {
+      this.surfaces.set(key, { engine, key, ratio, applied: pageSignature(engine.serialize()) });
+    }
     this.historyChanged();
   }
 
@@ -129,7 +174,18 @@ export class InkPageSession<Envelope> {
    *  envelope) before the settle timer would. */
   detach(key: string, engine: InkEngine): void {
     const surface = this.surfaces.get(key);
-    if (surface?.engine !== engine) return;
+    if (!surface) return;
+    if (surface.engine !== engine) {
+      if (surface.mirrors?.delete(engine)) this.onSettled?.();
+      return;
+    }
+    surface.mirrors?.delete(engine);
+    const remaining = surface.mirrors?.values().next().value;
+    if (remaining) {
+      surface.engine = remaining;
+      this.onSettled?.();
+      return;
+    }
     this.surfaces.delete(key);
     this.historyChanged();
     const doc = engine.serialize();

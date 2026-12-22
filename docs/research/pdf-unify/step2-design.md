@@ -10,6 +10,7 @@
 
 - `packages/frontend/src/pagebook/` 是頁面本子：頁面由上往下排在一個原生捲動容器裡，每頁自己的繪圖面；只認得頁面信封（`@onden/markdown/ink` 的 `InkPages`），不認得頁面後面是什麼。契約（props、`background`／`layers` 插槽、鏡頭規則）寫在 `PageBook.tsx` 檔頭，這裡不再抄一份。
 - 鏡頭採 A（原生捲動；縮放＝頁面 CSS 寬度；兩指縮放用 `lib/ink/touchSplit.ts`，甩動用 `lib/ink/glide.ts`）；頁面是固定高度的紙，筆跡不會讓頁變長。
+- 同一組頁面只調換順序時，各側保留視窗頂端原來的頁鍵和頁內位置，沿用頁面尺寸改變時的定位方式。清單和筆跡是否可以接收由手寫簿核對，`PageBook` 只處理已確認的頁面順序。
 - 外殼：`InkNodeView`（手寫筆記）與 `PdfNodeView`（PDF 筆記，PDF 頁由 `components/pdf/PdfPageBackground.tsx` 當背景畫）各自接存檔；兩個畫面共用「更多」選單 `PageMoreMenu`。
 - import 邊界：`pagebook` 只准 import 自己、`components/ui`、`lib/ink`、`lib/pdf`、React、`@onden/markdown`（`eslint.boundaries.config.js` 的 `pagebook` 區）。
 - 已完成：輸入規則（筆不用切換，見 [decisions-canvas.md〈筆不用切換〉](../../agents/decisions-canvas.md)）、手寫筆記變成可加頁的本子（頁面合一 b，2026-11-09）、PDF 換到本子上（頁面合一 c，2026-11-09），細節見 decisions-canvas。

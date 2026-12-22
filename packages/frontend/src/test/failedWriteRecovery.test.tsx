@@ -456,6 +456,48 @@ describe("recovery shows only what the user typed", () => {
     expect(screen.getAllByText("This change was rejected"), "a title-only refusal does not hide the typed body").toHaveLength(2);
   });
 
+  it("removing a refused drawing does not discard another version of the same page", async () => {
+    render(<FailedWriteRecovery />);
+    const path = "/api/nodes/65025fb8-0000-4000-8000-000000000000/attributes/note_ink";
+    const save = (id: string) => direct(path, JSON.stringify({ value: JSON.stringify({ strokes: [{ id }] }) }), id, "PUT");
+    await save("left-stroke");
+    await save("right-stroke");
+    expect(screen.getAllByText("This change was rejected")).toHaveLength(2);
+    expect(screen.getByText(/left-stroke/)).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Remove recovery copy" })[1]!); });
+    expect(screen.getByText(/left-stroke/)).toBeInTheDocument();
+    expect(screen.queryByText(/right-stroke/)).toBeNull();
+  });
+
+  it("a drawing refused again after the user kept drawing stays one entry; a page layer that still holds the older items collapses the same way", async () => {
+    render(<FailedWriteRecovery />);
+    const node = "/api/nodes/65025fb8-0000-4000-8000-000000000000/attributes/";
+    const strokes = (...ids: string[]) => JSON.stringify({ value: JSON.stringify({ strokes: ids.map((id) => ({ id })) }) });
+    await direct(`${node}note_ink`, strokes("a"), "i1", "PUT");
+    await direct(`${node}note_ink`, strokes("a", "b"), "i2", "PUT");
+    await direct(`${node}note_ink`, strokes("a", "b", "c"), "i3", "PUT");
+    expect(screen.getAllByText("This change was rejected"), "each newer snapshot holds every stroke of the older ones").toHaveLength(1);
+    const boxes = (...ids: string[]) => JSON.stringify({ value: JSON.stringify({ v: 1, pages: { page: { boxes: ids.map((id) => ({ id, text: id })) } } }) });
+    await direct(`${node}page_text`, boxes("t1"), "t1", "PUT");
+    await direct(`${node}page_text`, boxes("t1", "t2"), "t2", "PUT");
+    expect(screen.getAllByText("This change was rejected"), "one drawing entry plus one text-box entry").toHaveLength(2);
+  });
+
+  it("a drawing or text box changed since an older refusal leaves that older copy as its own entry", async () => {
+    render(<FailedWriteRecovery />);
+    const node = "/api/nodes/65025fb8-0000-4000-8000-000000000000/attributes/";
+    const body = (value: object) => JSON.stringify({ value: JSON.stringify(value) });
+    await direct(`${node}page_text`, body({ v: 1, pages: { page: { boxes: [{ id: "t1", text: "first words" }] } } }), "t1", "PUT");
+    await direct(`${node}page_text`, body({ v: 1, pages: { page: { boxes: [{ id: "t1", text: "reworded" }] } } }), "t2", "PUT");
+    expect(screen.getAllByText("This change was rejected"), "the older wording exists nowhere else").toHaveLength(2);
+    await direct(`${node}note_ink`, body({ strokes: [{ id: "s1", points: [[1, 1]] }] }), "s1", "PUT");
+    await direct(`${node}note_ink`, body({ strokes: [{ id: "s1", points: [[1, 1], [5, 5]] }, { id: "s2", points: [[2, 2]] }] }), "s2", "PUT");
+    expect(screen.getAllByText("This change was rejected"), "a stroke that grew is not the stroke it was").toHaveLength(4);
+    await direct(`${node}note_ink`, body({ strokes: [{ id: "k1", points: [[1, 1]] }], erased: {} }), "e1", "PUT");
+    await direct(`${node}note_ink`, body({ strokes: [{ id: "k1", points: [[1, 1]] }], erased: { k1: [[0, 0.5]] } }), "e2", "PUT");
+    expect(screen.getAllByText("This change was rejected"), "the copy before one more stretch was erased is its own entry").toHaveLength(6);
+  });
+
   it("repeated refusals of one number cell collapse into one entry that can be dismissed", async () => {
     const rows: Array<{ id: number; method: string; path: string; body: string | null; idem_key: string; attempts: number; rejection: string }> = [];
     vi.mocked(storeRejectedWrite).mockImplementation(async (request, rejection) => {

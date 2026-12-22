@@ -19,6 +19,10 @@ type Effects<T> = {
 
 const pending = new Map<string, Promise<unknown>>();
 
+/** A write of this note is being made or is still in its lane, which includes the time before its queue row is durable
+ *  (the queue itself says nothing about it yet). */
+export const isWritingNode = (id: string): boolean => pending.has(`node:${id}`);
+
 /** Internal domain infrastructure. UI code uses task/tag/canvas intent APIs.
  * One resource lane also covers local mirror updates and rollback, so domains
  * sharing a node cannot race SQLite snapshots before queue persistence. */

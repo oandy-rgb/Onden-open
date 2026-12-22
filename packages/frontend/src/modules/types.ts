@@ -54,6 +54,8 @@ export type ModuleScreenProps = {
  *  the module is imported (hooks/shellNavigation) and addressable as
  *  `?view=<module id>`. */
 export type ModuleScreen = {
+  /** Turn an explicit destination into this page's address inside a pane. */
+  addressOf?: (target: ModuleTarget) => string;
   /** i18n key. */
   label: string;
   Icon: LucideIcon;

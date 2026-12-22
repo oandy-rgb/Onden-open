@@ -1,5 +1,5 @@
 import { randomUUID } from "../../lib/uuid";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ExternalLink, PenLine, Quote, Rss } from "lucide-react";
 import { dayNotes, latestOnly, noteBodyEdits, reads, rssWriter, savedFor, writeAckMessage, sendOrQueue, writeErrors } from "../../lib/data";
 import { addToast, getNode, useTagRows, useAllNodes } from "../../lib/appStore";
@@ -32,8 +32,8 @@ import { findDayNode } from "../../lib/dayNode";
 import { useToday } from "../../hooks/useToday";
 import { displayTitle } from "../../lib/noteLabel";
 import EmptyState from "../../components/EmptyState";
-import { clearSelection, createRange, currentSelection, onSelectionChange, queryElement, selectionText } from "../../lib/documentAccess";
-import { useHistoryEntry } from "../../hooks/useHistoryEntry";
+import { clearSelection, createRange, currentSelection, onSelectionChange, selectionText } from "../../lib/documentAccess";
+import { useReaderHistory, type ReaderEntry, type ShowHow } from "./useReaderHistory";
 import { useDismiss } from "../../hooks/useEscapeKey";
 // The reading surface (modules/rss). Left: sources (numbers only with
 // 「顯示未讀數字」, rssCounts) + the item list; right: the article, rendered
@@ -157,6 +157,7 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
   // it arrives a passage is simply written), plus this session's own.
   const pageExcerpts = useRef<KnownExcerpt[]>([]);
   const storeNodes = useAllNodes();
+  const listRef = useRef<HTMLElement>(null);
   const articleRef = useRef<HTMLDivElement>(null);
   const openedInitial = useRef(false);
   // The open article's automatic full text: running, loaded, failed, or not
@@ -213,8 +214,17 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
     });
   }, [refreshSources]);
 
-  /** Back to the list (or another feed): the open article is left. */
+  const shownEntry = useMemo<ReaderEntry | null>(() => !article ? null
+    : { id: article.id, ...(linkedFrom ? { from: linkedFrom, ...(linked ? { url: linked.url } : {}) } : {}) }, [article, linkedFrom, linked]);
+  // What was last asked to be shown, and which ask that was: an answer that arrives after a later ask (a Back onto
+  // the list, another article, another link) shows nothing. It may not be on the screen yet.
+  const asking = useRef<{ n: number; entry: ReaderEntry | null }>({ n: 0, entry: null });
+  const shownNow = useRef(shownEntry);
+  shownNow.current = shownEntry;
+  const history = useReaderHistory(shownEntry, () => asking.current.entry, showEntry);
+  /** Back to the list (or another feed): the open article is left, and what was asked to be shown is not wanted. */
   const closeArticle = useCallback(() => {
+    asking.current = { n: asking.current.n + 1, entry: null };
     markLeft(current.current);
     setArticle(null);
     setLinked(null);
@@ -228,8 +238,6 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
     if (a) rememberPosition(viewKey(activeSourceRef.current), { id: a.id, open: false });
     closeArticle();
   }
-  // An open article is a page of its own: Back returns to the list (previous / next keep the one entry).
-  const articleEntry = useHistoryEntry(article !== null, backToList, "ondenArticle");
 
   // Leaving the reader (unmount) leaves the open article too.
   const markLeftRef = useRef(markLeft);
@@ -257,7 +265,7 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
   /** Open an article: the one before is left (seen), and this view's place
    *  moves here. `resume` (reopening the view) fails quietly and forgets a
    *  place that is gone; `from` slides the article in from that side. */
-  const openItem = useCallback(async (id: string, opts: { resume?: boolean; from?: "next" | "prev"; viaLink?: boolean } = {}) => {
+  const openItem = useCallback(async (id: string, latest: () => boolean, opts: ShowHow & { viaLink?: boolean } = {}): Promise<boolean> => {
     setQuote(null);
     setWriteOpen(false);
     setNotice(null);
@@ -267,6 +275,7 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
     const view = viewKey(activeSourceRef.current);
     try {
       const a = await reads.modules.rss.item<Article>(id);
+      if (!latest()) return false;
       setEnterFrom(opts.from ?? null);
       setArticle(a);
       rememberPosition(view, { id: a.id, open: true });
@@ -276,9 +285,13 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
       const wanted = !!feed?.always_fulltext || looksLikeSummary(a.body ?? "");
       if (wanted && !a.saved_node_id && a.url && online) void loadFulltext(a, true);
       else setFullText({ id: a.id, status: "skipped" });
+      return true;
     } catch (e) {
-      if (opts.resume) return;
-      setNotice(writeErrors.requestMessage(e, t("Could not open the article")));
+      if (!latest()) return false;
+      // Nothing came of the ask: what is on the screen is what is asked.
+      asking.current.entry = shownNow.current;
+      if (!opts.resume) setNotice(writeErrors.requestMessage(e, t("Could not open the article")));
+      return false;
     }
   }, [online, markLeft, loadFulltext, t]);
 
@@ -298,29 +311,42 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
     const prefix = sourcesRef.current?.find((x) => x.id === from.source_id)?.article_prefix ?? null;
     if (!held && !(online && withinPrefix(url, prefix))) return;
     e.preventDefault();
-    setLinkedFrom({ id: from.id, title: from.title });
-    if (held) { void openItem(held.id, { viaLink: true }); return; }
+    const origin = { id: from.id, title: from.title };
+    if (held) history.go({ id: held.id, from: origin });
+    else history.go({ id: from.id, from: origin, url });
+  };
+  /** A page of the feed's own site, read over the article `from`. An answer that is an article of the feed shows that
+   *  article instead, behind the same 「‹ 回到…」; the entry stays the link's, and shows the same again. */
+  const openLinkedPage = async (from: { id: string; title: string }, url: string, latest: () => boolean) => {
+    setLinkedFrom(from);
     setLinked({ url, status: "loading" });
+    const settle = (next: LinkedPage) => setLinked((now) => now?.url === url ? next : now);
+    try {
+      const answer = await reads.modules.rss.link<{ kind: "item"; id: string } | { kind: "page"; url: string; title: string; body: string } | { kind: "outside" | "failed" }>(from.id, url);
+      if (!latest()) return;
+      if (answer.kind === "item") void openItem(answer.id, latest, { viaLink: true });
+      else if (answer.kind === "page") settle({ url: answer.url, status: "page", title: answer.title, body: answer.body });
+      else settle({ url, status: "failed" });
+    } catch {
+      if (latest()) settle({ url, status: "failed" });
+    }
+  };
+  /** Show what an entry says: the one place the reader's screen is set from an entry, for its own actions and for
+   *  the browser's steps alike. */
+  function showEntry(entry: ReaderEntry | null, how: ShowHow = {}) {
+    const n = asking.current.n + 1;
+    asking.current = { n, entry };
+    const latest = () => asking.current.n === n;
+    if (!entry) { backToList(); return; }
+    if (!entry.from) { void openItem(entry.id, latest, how); return; }
+    const { from, url } = entry;
+    setLinkedFrom(from);
+    if (!url) { void openItem(entry.id, latest, { ...how, viaLink: true }); return; }
     void (async () => {
-      try {
-        const answer = await reads.modules.rss.link<{ kind: "item"; id: string } | { kind: "page"; url: string; title: string; body: string } | { kind: "outside" | "failed" }>(from.id, url);
-        if (answer.kind === "item") void openItem(answer.id, { viaLink: true });
-        else if (answer.kind === "page") setLinked((now) => now?.url === url ? { url: answer.url, status: "page", title: answer.title, body: answer.body } : now);
-        else setLinked((now) => now?.url === url ? { url, status: "failed" } : now);
-      } catch {
-        setLinked((now) => now?.url === url ? { url, status: "failed" } : now);
-      }
+      if (current.current?.id !== from.id && !(await openItem(from.id, latest))) return;
+      if (latest()) await openLinkedPage(from, url, latest);
     })();
-  };
-  /** 「‹ 回到…」: the page shown over the article closes; an article opened by the link gives way to the one before. */
-  const backFromLink = () => {
-    const from = linkedFrom;
-    setLinkedFrom(null);
-    if (linked) { setLinked(null); return; }
-    if (from) void openItem(from.id);
-  };
-  const linkEntry = useHistoryEntry(linkedFrom !== null, backFromLink, "ondenRssLink");
-
+  }
   /** A view's list arrived: the first time per visit, go back to its place —
    *  the article itself when it was open, else the list scrolled to it. */
   const resumeRef = useRef<(view: string, rows: ItemRow[]) => void>(() => {});
@@ -328,13 +354,14 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
     if (resumedView.current === view) return;
     resumedView.current = view;
     setLastReadId(readingPosition(view)?.id ?? null);
-    if (current.current) return;
+    if (current.current || asking.current.entry) return;
     const pos = readingPosition(view);
     if (!pos) return;
-    if (pos.open) { void openItem(pos.id, { resume: true }); return; }
+    if (pos.open) { history.go({ id: pos.id }, { resume: true }); return; }
     if (rows.some((it) => it.id === pos.id)) {
       requestAnimationFrame(() => {
-        queryElement(`.rss-item[data-item-id="${pos.id}"]`)?.scrollIntoView?.({ block: "center" });
+        if (resumedView.current !== view || current.current) return;
+        listRef.current?.querySelector(`.rss-item[data-item-id="${pos.id}"]`)?.scrollIntoView?.({ block: "center" });
       });
     }
   };
@@ -343,9 +370,9 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
   useEffect(() => {
     if (initialItemId && !openedInitial.current) {
       openedInitial.current = true;
-      void openItem(initialItemId);
+      if (!asking.current.entry) history.go({ id: initialItemId });
     }
-  }, [initialItemId, openItem]);
+  }, [initialItemId, history]);
   useEffect(() => {
     if (initialSourceId) { setActiveSource(initialSourceId); closeArticle(); }
   }, [initialSourceId, closeArticle]);
@@ -375,8 +402,8 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
     if (!start || !t0) return;
     const selecting = selectionText().trim().length > 0;
     const intent = swipeIntent(start, { x: t0.clientX, y: t0.clientY, t: e.timeStamp || Date.now() }, { selecting });
-    if (intent === "next" && nextItem) void openItem(nextItem.id, { from: "next" });
-    else if (intent === "prev" && prevItem) void openItem(prevItem.id, { from: "prev" });
+    if (intent === "next" && nextItem) history.go({ id: nextItem.id }, { from: "next" });
+    else if (intent === "prev" && prevItem) history.go({ id: prevItem.id }, { from: "prev" });
   }
 
   /** A feed left this list (unsubscribed, or muted for a week): say so, and drop what depended on it. */
@@ -702,7 +729,7 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
 
       <div className="rss-reader-body" data-has-article={article ? "1" : "0"}
         style={listWidth === null ? undefined : { "--rss-list-width": `${listWidth}px` } as CSSProperties}>
-        <aside className="rss-left">
+        <aside className="rss-left" ref={listRef}>
           <ColumnResizer column={LIST_COLUMN} width={listWidth} onResize={setListWidth} label={t("Resize list")} />
           <RssSourceBar sources={sources} active={activeSource} counts={counts}
             onPick={(id) => { setActiveSource(id); closeArticle(); }} onOpenSources={() => setSourcesOpen(true)} />
@@ -712,7 +739,7 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
           <RssItemList items={items} today={today} lastReadId={lastReadId} activeId={article?.id ?? null}
             singleSource={activeSource !== null && activeSource !== VOICES_VIEW} sourceTitle={sourceTitle}
             displayModeOf={(id) => sources?.find((x) => x.id === id)?.display_mode ?? "text"} hasNewer={hasNewer}
-            nextCursor={nextCursor} loadingMore={loadingMore} onOpen={(id) => void openItem(id)}
+            nextCursor={nextCursor} loadingMore={loadingMore} onOpen={(id) => history.go({ id })}
             onLoadMore={() => { setLoadingMore(true); void loadItems(nextCursor).finally(() => setLoadingMore(false)); }}
             onShowNewer={showNewer} />
         </aside>
@@ -720,14 +747,11 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
         <section className="rss-right" onTouchStart={onArticleTouchStart} onTouchEnd={onArticleTouchEnd}>
           {article ? (
             <>
-              {/* Mobile single-pane drill: back to the list (hidden on desktop's
-                  two-pane layout via CSS). */}
-              {/* A slim toolbar stays put; the title scrolls away with the text. */}
-              {/* Phone: the way back to the list. Desktop has the list beside. */}
+              {/* Phones and narrow panes show one column at a time. */}
               <div className="rss-article-toolbar">
-                <Pressable className="rss-article-back" onClick={() => { articleEntry.leave(); backToList(); }} aria-label={t("Back to list")}>‹ {t("List")}</Pressable>
+                <Pressable className="rss-article-back" onClick={history.list} aria-label={t("Back to list")}>‹ {t("List")}</Pressable>
                 {linkedFrom && (
-                  <Pressable className="rss-article-back rss-link-back" onClick={() => { linkEntry.leave(); backFromLink(); }}
+                  <Pressable className="rss-article-back rss-link-back" onClick={history.article}
                     aria-label={t("Back to the article")}>‹ {ellipsize(linkedFrom.title, 28)}</Pressable>
                 )}
               </div>
@@ -796,13 +820,13 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
                   </div>
                   <nav className="rss-article-nav" aria-label={t("Previous and next article")}>
                     {prevItem ? (
-                      <Pressable className="rss-next-btn rss-prev-btn" onClick={() => void openItem(prevItem.id, { from: "prev" })}>
+                      <Pressable className="rss-next-btn rss-prev-btn" onClick={() => history.go({ id: prevItem.id }, { from: "prev" })}>
                         <span className="rss-next-label">‹ {t("Previous article")}</span>
                         <span className="rss-next-title">{prevItem.title}</span>
                       </Pressable>
                     ) : <span className="rss-nav-empty" />}
                     {nextItem ? (
-                      <Pressable className="rss-next-btn" onClick={() => void openItem(nextItem.id, { from: "next" })}>
+                      <Pressable className="rss-next-btn" onClick={() => history.go({ id: nextItem.id }, { from: "next" })}>
                         <span className="rss-next-label">{t("Next article")} ›</span>
                         <span className="rss-next-title">{nextItem.title}</span>
                       </Pressable>

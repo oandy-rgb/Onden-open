@@ -19,7 +19,21 @@ import { openTemporarySession } from "../services/participantSessions.js";
 import { createToken } from "../services/agentTokens.js";
 import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
 import { pairingCode } from "../services/peerAdmission.js";
+import { removeActor } from "../services/actors.js";
+import { setWorkspaceOwner } from "./helpers/setOwner.js";
 import { localNodeId } from "../spine/stamps.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { MAX_MEDIA_REQUEST_BYTES } from "@onden/markdown";
+import { diskMediaFiles, mediaFiles, useMediaFiles } from "../services/mediaFiles.js";
+
+// how often a body or an attribute is read for media names: a request that finds the workspace unchanged reads none (services/workspaceMedia.ts)
+const scanned = vi.hoisted(() => ({ calls: 0 }));
+vi.mock("@onden/markdown", async (original) => {
+  const real = await original<typeof import("@onden/markdown")>();
+  return { ...real, mediaRefs: (text: string) => { scanned.calls++; return real.mediaRefs(text); } };
+});
 
 registerShippedModules();
 
@@ -201,6 +215,8 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
         // (removing also needs the owner's password: a device nobody added is refused before it is checked); asked through this device by its owner
         "POST /api/peer/owner-devices": ["device credential"], "POST /api/peer/owner-devices/:id/remove": ["device credential"],
         "GET /api/peer/hub/devices": ["owner"], "POST /api/peer/hub/devices/:id/remove": ["owner"],
+        // the attachment bytes of the workspace the exchange is about (services/workspaceMedia.ts), after the notes
+        "POST /api/peer/media/manifest": ["device credential"], "GET /api/peer/media/:filename": ["device credential"], "PUT /api/peer/media/:filename": ["device credential"],
       };
       const peerRoutes = mountedRoutes(app, (m) => m !== "ALL").filter((r) => r.path.startsWith("/api/peer/"));
       expect(peerRoutes.map((r) => `${r.method} ${r.path}`).sort()).toEqual(Object.keys(allowed).sort());
@@ -214,7 +230,7 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
             : r.path.startsWith("/api/peer/devices/") ? { name: "Renamed" } : r.path.endsWith("/devices/:id/remove") ? { password: "not the password" } : r.path.endsWith("/put-back") ? { shownNow: null } : r.path.endsWith("/hub/duty") ? { here: false } : {};
           // digits for a request nobody made: the owner is told it is unknown (past the door) and no attempt is counted on any request; a device nobody added
           // (the owner is told it is unknown: nothing renamed or removed)
-          const path = r.path.replace(":requestId", r.path.endsWith("/confirm") ? randomUUID() : pending.requestId).replace(":id", randomUUID());
+          const path = r.path.replace(":requestId", r.path.endsWith("/confirm") ? randomUUID() : pending.requestId).replace(":id", randomUUID()).replace(":filename", `${randomBytes(16).toString("hex")}.png`);
           const res = r.path === "/api/peer/snapshot" && who === "device credential" ? { status: 200 } : await call(path, cred, { method: r.method, body: r.method === "GET" ? undefined : body });
           if (res.status !== 401 && res.status !== 403) passed.push(`${r.method} ${r.path} ${who}`);
         }
@@ -665,6 +681,214 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
         expect((await q(`SELECT count(*)::int AS n FROM pg_class WHERE relname = 'ds_ops' AND relpersistence = 't'`)).rows[0]).toEqual({ n: 1 });
         throw new Rollback();
       }).catch((e) => { if (!(e instanceof Rollback)) throw e; });
+    });
+  });
+
+  describe("attachments over /api/peer/media (the byte rail after an exchange)", () => {
+    const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+    const nameOf = (ext = "png") => `${randomBytes(16).toString("hex")}.${ext}`;
+    const PNG = (text: string) => Buffer.from(`\x89PNG fake ${text}`);
+    const put = (credential: string, name: string, bytes: Uint8Array, headers: Record<string, string> = {}) =>
+      app.request(`/api/peer/media/${name}`, { method: "PUT", headers: { authorization: `Bearer ${credential}`, "content-type": "application/octet-stream", "x-onden-media-size": String(bytes.byteLength), "x-onden-media-sha256": sha(bytes), ...headers }, body: new Uint8Array(bytes) });
+    const get = (credential: string, name: string) => app.request(`/api/peer/media/${name}`, { headers: { authorization: `Bearer ${credential}` } });
+    const manifest = (credential: string, names: string[]) => call("/api/peer/media/manifest", { bearer: credential }, { method: "POST", body: { names } });
+    let dir = "";
+    let mine = "", other = "";           // names a note of this workspace / of another workspace refers to
+    let device: Device & { credential: string };
+    let noteId = "";
+    // The attachments travel under the notes' conditions (routes/peer.ts assertMediaMayTravel), so these run in a workspace whose owner is alone, with a device that has joined;
+    // the world every other test here shares has a member in it. `w` and the workspace the app reads are put back after.
+    let shared: { w: World; ws: string };
+    const joined = async (name: string) => {
+      const added = await addedDevice(name);
+      const told = await call("/api/peer/joined", { bearer: added.credential }, { method: "POST", body: { cut: (await readSnapshot(added.credential)).cut } });
+      expect(told.status, told.text).toBe(200);
+      return added;
+    };
+    /** A person removed from the workspace: their personal space is left with nobody in it, which stops the manifest under A1 (the notes' rule, below) until the owner joins it. */
+    const orphans = async () => (await q<{ id: string }>(`SELECT s.id::text FROM spaces s WHERE s.workspace_id = $1 AND s.kind = 'shared' AND s.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id)`, [ownWorkspace])).rows;
+    const leave = async (id: string) => {
+      await removeActor(w.owner.ctx, id);
+      for (const space of await orphans()) await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit')`, [space.id, w.owner.id]);
+    };
+    beforeAll(async () => {
+      shared = { w, ws: ownWorkspace };
+      const ws = await newWorkspace("media-alone");
+      const alone = await newPerson(ws, "Owner");
+      await setWorkspaceOwner(ws, alone.id);
+      w = { ws, owner: alone, member: null as unknown as World["member"], spaceA: await makeSpace(ws, "space A", [{ id: alone.id, permission: "edit" }]), spaceB: "" };
+      ownWorkspace = ws;
+      dir = mkdtempSync(join(tmpdir(), "onden-peer-media-"));
+      useMediaFiles(diskMediaFiles(dir));
+      device = await joined("media");
+    });
+    afterAll(() => { w = shared.w; ownWorkspace = shared.ws; useMediaFiles(diskMediaFiles()); rmSync(dir, { recursive: true, force: true }); });
+    beforeEach(async () => {
+      await mediaFiles().clear();
+      mine = nameOf(); other = nameOf();
+      noteId = await newNote(ownWorkspace, `holds ${mine}`, w.spaceA, `![](/api/media/${mine})`);
+      const otherWs = await newWorkspace("elsewhere");
+      await newNote(otherWs, "elsewhere", await makeSpace(otherWs, "elsewhere", []), `![](/api/media/${other})`);
+    });
+
+    it("refuses a request that is not a device: no sign-in 401; the owner, a member and an AI 403 or 401; nothing is stored or served", async () => {
+      await mediaFiles().write(mine, PNG("held"));
+      const bytes = PNG("sent");
+      const agent = (await q<{ id: string }>(`INSERT INTO actors (workspace_id, name, type) VALUES ($1, 'An AI', 'agent') RETURNING id::text`, [ownWorkspace])).rows[0]!.id;
+      const token = (await createToken(agent, { access: "write" })).plaintext;
+      const member = await newPerson(ownWorkspace, "Member"); // a person of this workspace, signed in; gone again below
+      for (const [who, cred] of [["nobody", nobody], ["the owner", owner()], ["a member", { cookie: member.ext }], ["an AI token", { bearer: token }]] as const) {
+        const asked = [
+          await call(`/api/peer/media/${mine}`, cred),
+          await call(`/api/peer/media/${nameOf()}`, cred, { method: "PUT", headers: { "content-type": "application/octet-stream" } }),
+          await call("/api/peer/media/manifest", cred, { method: "POST", body: { names: [mine] } }),
+        ].map((r) => r.status);
+        for (const status of asked) expect([401, 403], `${who}: ${asked}`).toContain(status);
+      }
+      expect(await mediaFiles().names()).toEqual([mine]);
+      expect((await mediaFiles().read(mine))!.equals(PNG("held"))).toBe(true);
+      expect(bytes.byteLength).toBeGreaterThan(0);
+      await leave(member.id);
+    });
+
+    it("answers GET only for a file this workspace refers to and holds: another workspace's name, an unreferenced name and a name nobody stored are 404", async () => {
+      const stray = nameOf();
+      await mediaFiles().write(mine, PNG("mine")); await mediaFiles().write(other, PNG("other")); await mediaFiles().write(stray, PNG("stray"));
+      const ok = await get(device.credential, mine);
+      expect(ok.status).toBe(200);
+      expect(Buffer.from(await ok.arrayBuffer()).equals(PNG("mine"))).toBe(true);
+      expect((await get(device.credential, other)).status).toBe(404);   // another workspace's file
+      expect((await get(device.credential, stray)).status).toBe(404);   // stored, nobody refers to it
+      const missing = nameOf();
+      await newNote(ownWorkspace, "refers, bytes never arrived", w.spaceA, `![](/api/media/${missing})`);
+      expect((await get(device.credential, missing)).status).toBe(404);
+    });
+
+    it("refuses a name that is not a media id (a path, a temporary file): 400, nothing read", async () => {
+      for (const bad of ["..%2F..%2Fetc%2Fpasswd", ".store-abc.tmp", "a%2Fb.png"]) {
+        expect((await get(device.credential, bad)).status, bad).toBe(400);
+        expect((await put(device.credential, bad, PNG("x"))).status, bad).toBe(400);
+      }
+    });
+
+    it("PUT stores a referenced file once; the same bytes again change nothing", async () => {
+      const bytes = PNG("first");
+      const first = await put(device.credential, mine, bytes);
+      expect([first.status, await first.json()]).toEqual([200, { stored: true }]);
+      expect((await mediaFiles().read(mine))!.equals(bytes)).toBe(true);
+      const again = await put(device.credential, mine, bytes);
+      expect([again.status, await again.json()]).toEqual([200, { stored: false }]);
+    });
+
+    it("PUT never replaces a stored file: other bytes under the same name are 409 and the stored bytes stay", async () => {
+      await mediaFiles().write(mine, PNG("the centre's own"));
+      const res = await put(device.credential, mine, PNG("the device's"));
+      expect([res.status, (await res.json() as { error: string }).error]).toEqual([409, "media_differs"]);
+      expect((await mediaFiles().read(mine))!.equals(PNG("the centre's own"))).toBe(true);
+    });
+
+    it("PUT refuses what it cannot vouch for: a name this workspace does not refer to 404, a wrong size or hash 422, a type off the list 422; nothing is stored", async () => {
+      const bytes = PNG("x");
+      expect((await put(device.credential, other, bytes)).status).toBe(404);
+      expect((await put(device.credential, nameOf(), bytes)).status).toBe(404);
+      expect((await put(device.credential, mine, bytes, { "x-onden-media-sha256": sha(PNG("y")) })).status).toBe(422);
+      expect((await put(device.credential, mine, bytes, { "x-onden-media-size": String(bytes.byteLength + 1) })).status).toBe(422);
+      expect((await put(device.credential, mine, bytes, { "x-onden-media-sha256": "" })).status).toBe(422);
+      const exe = nameOf("exe");
+      await newNote(ownWorkspace, "refers to an exe", w.spaceA, `[x](/api/media/${exe})`);
+      const refusedType = await put(device.credential, exe, bytes);
+      expect([refusedType.status, (await refusedType.json() as { error: string }).error]).toEqual([422, "unsupported_type"]);
+      expect(await mediaFiles().names()).toEqual([]);
+    });
+
+    it("refuses everything while another person (or an unclaimed invitation) is in the workspace, with the notes' code, and stores and returns nothing; it works again once they leave", async () => {
+      await mediaFiles().write(mine, PNG("held"));
+      const lacking = nameOf();
+      await newNote(ownWorkspace, "refers, bytes not here", w.spaceA, `![](/api/media/${lacking})`);
+      const asks = async () => {
+        const out = [await manifest(device.credential, [mine]), await get(device.credential, mine), await put(device.credential, lacking, PNG("sent"))];
+        return Promise.all(out.map(async (r) => r instanceof Response ? { status: r.status, error: ((await r.clone().json().catch(() => ({}))) as { error?: string }).error } : { status: r.status, error: (r.json as { error?: string })?.error }));
+      };
+      const arrivals = [
+        ["a person", async () => (await newPerson(ownWorkspace, "Friend")).id],
+        ["an unclaimed invitation", async () => (await q<{ id: string }>(`INSERT INTO actors (workspace_id, name, type, invite_email) VALUES ($1, 'Invited', 'human', 'invited@example.test') RETURNING id::text`, [ownWorkspace])).rows[0]!.id],
+      ] as const;
+      for (const [who, arrive] of arrivals) {
+        const id = await arrive();
+        for (const r of await asks()) expect(r, who).toEqual({ status: 409, error: "peer_assumption_members" });
+        expect(await mediaFiles().names(), who).toEqual([mine]);
+        await removeActor(w.owner.ctx, id);
+        // as for the notes (peerExchange.integration.test.ts A2): what the person leaves behind (a personal space nobody is in) stops the manifest under A1 until the owner
+        // joins it; a file asked for on its own asks only the record and A2
+        const orphaned = await orphans();
+        const [list, got, stored] = await asks();
+        expect([got, stored], `${who} gone`).toEqual([{ status: 200, error: undefined }, { status: 200, error: undefined }]);
+        expect(list, `${who} gone`).toEqual(orphaned.length ? { status: 409, error: "peer_assumption_scope" } : { status: 200, error: undefined });
+        for (const space of orphaned) await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit')`, [space.id, w.owner.id]);
+        expect((await asks()).map((r) => r.status), `${who} gone, the owner in its space`).toEqual([200, 200, 200]);
+        expect(await mediaFiles().names(), `${who} gone`).toEqual([mine, lacking].sort());
+        await mediaFiles().remove(lacking);
+      }
+    });
+
+    it("refuses a device that has not joined, and a device the owner removed; nothing is stored or returned", async () => {
+      await mediaFiles().write(mine, PNG("held"));
+      const unjoined = await addedDevice("not joined");
+      const gone = await joined("removed after joining");
+      await q(`UPDATE sync_peers SET revoked_at = now() WHERE peer_node = $1`, [gone.node]);
+      const lacking = nameOf();
+      await newNote(ownWorkspace, "refers, bytes not here", w.spaceA, `![](/api/media/${lacking})`);
+      for (const [who, d, codes] of [["not joined", unjoined, ["peer_assumption_not_joined"]], ["removed", gone, ["peer_revoked", "unauthorized"]]] as const) {
+        const answers = [await manifest(d.credential, [mine]), await get(d.credential, mine), await put(d.credential, lacking, PNG("sent"))];
+        for (const a of answers) {
+          expect([401, 403, 409], who).toContain(a.status);
+          const body = (a instanceof Response ? await a.clone().json().catch(() => null) : a.json) as { error?: string } | null;
+          if (a.status !== 401) expect(codes, `${who}: ${body?.error}`).toContain(body?.error);
+        }
+      }
+      expect(await mediaFiles().names()).toEqual([mine]);
+    });
+
+    it("PUT answers a file over its type's cap with 413 file_too_large and stores nothing (an svg is held to 2 MB)", async () => {
+      const svg = nameOf("svg");
+      await newNote(ownWorkspace, "refers to an svg", w.spaceA, `![](/api/media/${svg})`);
+      const big = Buffer.alloc(2 * 1024 * 1024 + 1, "a");
+      const res = await put(device.credential, svg, big);
+      expect([res.status, (await res.json() as { error: string }).error]).toEqual([413, "file_too_large"]);
+      expect(await mediaFiles().names()).toEqual([]);
+    });
+
+    it("PUT answers a body past the limit with 413, not 500", async () => {
+      const res = await app.request(`/api/peer/media/${mine}`, { method: "PUT", headers: { authorization: `Bearer ${device.credential}`, "content-length": String(MAX_MEDIA_REQUEST_BYTES + 1), "x-onden-media-size": "1", "x-onden-media-sha256": sha(PNG("x")) }, body: PNG("x") });
+      expect(res.status).toBe(413);
+    });
+
+    it("the manifest lists what this workspace refers to and holds with size and hash, names it refers to and lacks as missing, and nothing else", async () => {
+      await mediaFiles().write(mine, PNG("mine")); await mediaFiles().write(other, PNG("other"));
+      const lacking = nameOf();
+      await newNote(ownWorkspace, "refers, bytes not here", w.spaceA, `![](/api/media/${lacking})`);
+      const res = await manifest(device.credential, [mine, other, lacking, nameOf(), "../x"]);
+      expect(res.status).toBe(200);
+      expect(res.json).toEqual({ files: [{ name: mine, size: PNG("mine").byteLength, sha256: sha(PNG("mine")) }], missing: [lacking] });
+      expect((await manifest(device.credential, Array.from({ length: 4_001 }, nameOf))).status).toBe(400);
+    });
+
+    it("reads no note for names while the workspace is unchanged, and sees a new reference at once", async () => {
+      await mediaFiles().write(mine, PNG("mine"));
+      expect((await get(device.credential, mine)).status).toBe(200);
+      const before = scanned.calls;
+      for (let i = 0; i < 5; i++) {
+        expect((await get(device.credential, mine)).status).toBe(200);
+        expect((await manifest(device.credential, [mine])).status).toBe(200);
+      }
+      expect(scanned.calls).toBe(before);
+      const added = nameOf();
+      await mediaFiles().write(added, PNG("added"));
+      expect((await get(device.credential, added)).status).toBe(404);
+      const saved = await call(`/api/nodes/${noteId}`, owner(), { method: "PATCH", body: { markdown: `![](/api/media/${mine}) ![](/api/media/${added})` } });
+      expect(saved.status, saved.text).toBe(200);
+      expect((await get(device.credential, added)).status).toBe(200);
+      expect(scanned.calls).toBeGreaterThan(before);
     });
   });
 

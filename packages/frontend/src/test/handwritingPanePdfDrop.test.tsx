@@ -21,7 +21,7 @@ vi.mock("../lib/appStore", async (original) => ({
   useOnline: () => toasts.online,
 }));
 vi.mock("../components/InkNodeView", () => ({ default: () => <div>surface</div> }));
-vi.mock("../modules/handwriting/NotePagesBook", () => ({ default: () => <div>surface</div> }));
+vi.mock("../modules/handwriting/NotePagesBook", () => ({ default: () => <div data-listed>surface</div> }));
 
 const node: ContentNode = { id: "n1", title: "Lecture", slug: "lecture", markdown: "", node_type: "content", source_type: "manual" };
 const stroked = { version: 1, strokes: [{ id: "s1", points: [[0, 0]], color: "#000", size: 2, toolId: "pen" }], erased: {}, page: { width: 1000 } };
@@ -54,6 +54,19 @@ describe("a PDF dropped on the 手寫 tab", () => {
     await drop([pdf()]);
     await waitFor(() => expect(added.calls).toHaveLength(1));
     expect(added.calls[0]).toMatchObject({ list: null, listValue: null });
+  });
+
+  it("importing the first PDF on one side reopens both sides with the new page list", async () => {
+    const attrs: Array<{ key: string; value: string }> = [];
+    const left = pane(attrs);
+    pane(attrs);
+    await waitFor(() => expect(screen.getAllByText("surface")).toHaveLength(2));
+    expect(document.querySelectorAll("[data-listed]")).toHaveLength(0);
+    attrs.push({ key: "note_pages", value: listed });
+    fireEvent.drop(left.container.querySelector(".handwriting-pane")!, { dataTransfer: { files: [pdf()] } });
+    await waitFor(() => expect(document.querySelectorAll("[data-listed]")).toHaveLength(2));
+    expect(added.calls).toHaveLength(1);
+    expect(added.calls[0]?.list).toBeNull();
   });
 
   it("negative controls: pages of its own and no list, offline, read-only, a file that is not a PDF — nothing is added", async () => {

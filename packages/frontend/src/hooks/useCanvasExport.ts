@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { addToast, useMembershipGated, useWorkspaceId, getActiveCanvas, getEdges, getNodes, getOpenWorkspaceId, isMembershipGated, useActiveCanvasId } from "../lib/appStore";
+import { addToast, useMembershipGated, useWorkspaceId, getActiveCanvas, getEdges, getNodes, getOpenWorkspaceId, isMembershipGated } from "../lib/appStore";
 import { prepareCanvasExport } from "../lib/canvasExport";
 import { writeErrors } from "../lib/data";
 import { downloadBlob } from "../lib/download";
+import { useBoardPane } from "./useBoardPane";
 
 /** One pending download per open board; late reads cannot download or report
  * errors after leaving that board, workspace, or readable-content lifetime. */
 export function useCanvasExport() {
-  const canvasId = useActiveCanvasId();
+  const { pane, canvas } = useBoardPane();
+  const canvasId = canvas?.id;
   const workspaceId = useWorkspaceId();
   const membershipGated = useMembershipGated();
   const lifetime = useRef({ active: true });
@@ -22,18 +24,18 @@ export function useCanvasExport() {
   }, [canvasId, workspaceId, membershipGated]);
 
   async function exportBoard() {
-    const canvas = getActiveCanvas();
-    if (pending.current || isMembershipGated() || !canvas) return;
+    const board = pane ? pane.current() : getActiveCanvas();
+    if (pending.current || isMembershipGated() || !board) return;
     const startWorkspaceId = getOpenWorkspaceId();
     const scope = lifetime.current;
     const current = () => {
       return scope.active && lifetime.current === scope && !isMembershipGated()
-        && getActiveCanvas()?.id === canvas.id && getOpenWorkspaceId() === startWorkspaceId;
+        && (pane ? pane.current() : getActiveCanvas())?.id === board.id && getOpenWorkspaceId() === startWorkspaceId;
     };
     pending.current = true;
     setIsExporting(true);
     try {
-      const prepared = await prepareCanvasExport(canvas, getNodes(), getEdges());
+      const prepared = await prepareCanvasExport(board, getNodes(), getEdges());
       if (!current()) return;
       if (prepared.ink) {
         const { canvasArchive } = await import("../lib/canvasArchive");

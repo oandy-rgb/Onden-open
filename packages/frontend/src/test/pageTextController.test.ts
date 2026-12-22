@@ -174,3 +174,36 @@ describe("a value from a newer version", () => {
     expect(save).not.toHaveBeenCalled();
   });
 });
+
+it("two views share the latest boxes and save base, with separate carets and undo boundaries", () => {
+  const layer = {};
+  const save = vi.fn();
+  const view = (readOnly = false) => new PageTextController({ initial: null, save, layer, readOnly });
+  const a = view();
+  const box = a.addBox("page", { text: "one" })!;
+  a.select("page", box.id, true);
+  const b = view(), reader = view(true);
+  const changed = vi.fn();
+  b.subscribe(changed);
+  a.setText("page", box.id, "two");
+  expect(b.getSnapshot()).toBe(a.getSnapshot());
+  expect(changed).toHaveBeenCalled();
+  expect(b.getSelection()).toBeNull();
+  expect(reader.addBox("page", {})).toBeUndefined();
+  expect(reader.undo()).toBe(false);
+  b.commit();
+  a.commit();
+  expect(save).toHaveBeenCalledTimes(1);
+  a.setText("page", box.id, "three");
+  b.addBox("page", { text: "other" });
+  a.setText("page", box.id, "four");
+  b.undo();
+  expect(reader.boxes("page").map(box => box.text)).toEqual(["three", "other"]);
+  expect(save.mock.calls[1]![1]).toBe(save.mock.calls[0]![0]);
+  b.removeBox("page", box.id);
+  expect(a.getSelection()).toBeNull();
+  a.dispose();
+  b.dispose();
+  vi.runAllTimers();
+  expect(save).toHaveBeenCalledTimes(3);
+});

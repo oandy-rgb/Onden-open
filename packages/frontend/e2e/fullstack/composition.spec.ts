@@ -285,13 +285,13 @@ test("braid 2 — governance chain: scoped agent cascade → live inbox group �
     // membership gate (the workspace goes inert) until B's sync reconciles,
     // and it can rise a few times in a row. Typing while it is up is dropped,
     // so wait for it to settle and retype if a late tick raised it again.
-    await expect(pageB.locator(".workspace-grid[inert]")).toHaveCount(0, { timeout: 15_000 });
+    await expect(pageB.locator(".split-root[inert]")).toHaveCount(0, { timeout: 15_000 });
     // Back to the Notes tab — the review left the sidebar on Inbox, where the
     // search input is hidden.
     await pageB.locator('.sidebar-tab:has-text("Notes")').click();
     const searchInput = await openSidebarSearch(pageB);
     await expect(async () => {
-      await expect(pageB.locator(".workspace-grid[inert]")).toHaveCount(0);
+      await expect(pageB.locator(".split-root[inert]")).toHaveCount(0);
       await searchInput.fill(title);
       await expect(searchInput).toHaveValue(title, { timeout: 1_000 });
     }).toPass({ timeout: 15_000 });

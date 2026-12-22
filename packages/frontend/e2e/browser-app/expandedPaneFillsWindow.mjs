@@ -73,7 +73,7 @@ const state = (page, probes) => page.evaluate((probes) => {
 /** Centres of the app pieces that are on screen before enlarging. */
 const pieces = (page) => page.evaluate(() => {
   const out = [];
-  for (const [name, sel] of [["top bar", ".app-topbar, header.topbar, [data-app-topbar]"], ["tab strip", ".center-lens-bar, .phone-view-tabs, .split-pane-head"], ["info panel", ".right-panel, .info-panel, [aria-label='資訊面板']"], ["bottom bar", ".mobile-bottom-nav"]]) {
+  for (const [name, sel] of [["top bar", ".app-topbar, header.topbar, [data-app-topbar]"], ["tab strip", ".center-lens-bar, .phone-view-tabs"], ["info panel", ".right-panel, .info-panel, [aria-label='資訊面板']"], ["bottom bar", ".mobile-bottom-nav"]]) {
     for (const el of document.querySelectorAll(sel)) {
       const r = el.getBoundingClientRect();
       if (r.width > 8 && r.height > 8 && getComputedStyle(el).visibility !== "hidden") { out.push([name, r.left + r.width / 2, r.top + Math.min(r.height / 2, 20)]); break; }

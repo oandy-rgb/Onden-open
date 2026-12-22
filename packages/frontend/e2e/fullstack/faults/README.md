@@ -67,6 +67,7 @@ How the faults are injected (no application code is touched):
 - closed mid-save: a persistent profile (`launchPersistentContext`, signed in by
   replaying the suite's storage state), closed with `page.close({ runBeforeUnload:
   true })` or `context.close()`, then reopened on the same directory;
+- temporary outage: return 503 for scripts and their HEAD probes, then disconnect before a manual reload.
 - deploy: a route answering not-yet-loaded `/_astro/*.js` with a 404 HTML page
   until the next document navigation. A different build id is not served — that
   needs a second build.

@@ -4,7 +4,7 @@
 // what it holds stays, these strokes are added (test/inkAdditionsMerge.test.ts). The cost is the size of what was added,
 // never of the whole drawing: nothing here reads or copies the other strokes. A PDF note's envelope: lib/pdf pdfWithOnly.
 
-import type { InkPages } from "@onden/markdown/ink";
+import { encodeInk, type InkPages } from "@onden/markdown/ink";
 import { INK_PAGE_KEY } from "@onden/markdown/page-text";
 import type { InkDocument, InkShape, InkStroke } from "./types";
 
@@ -31,4 +31,14 @@ export function notebookWithOnly(pages: InkPages, key: string, added: InkAdded):
       [key]: { ...record, doc: pageWithOnly(record.doc.page, added) },
     },
   };
+}
+
+/** `after` is `before` with strokes added and nothing else changed: every stroke of `before` is in it as it was, the same
+ *  erasing, shapes, settings and unknown fields, and no stroke id twice. The one rule for strokes another device drew
+ *  (InkModel.takeStrokes, InkNotebook.adopt). */
+export function onlyAddsStrokes(before: InkDocument, after: InkDocument): boolean {
+  const ids = new Set(after.strokes.map((s) => s.id));
+  if (ids.size !== after.strokes.length) return false;
+  const here = new Set(before.strokes.map((s) => s.id));
+  return encodeInk({ ...after, strokes: after.strokes.filter((s) => here.has(s.id)) }) === encodeInk(before);
 }

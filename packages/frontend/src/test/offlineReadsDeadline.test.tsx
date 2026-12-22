@@ -25,6 +25,9 @@ vi.mock("../lib/localDb", async (original) => ({
 }));
 
 import { api, apiFetch } from "../lib/api";
+import { getPendingWrites } from "../lib/localDb";
+import { inWriteOrder } from "../lib/data/writeLifecycle";
+import { noteWriteStarted } from "../lib/data/writeQueue";
 import { reads } from "../lib/data";
 import { refreshMeta } from "../lib/data/syncEngine";
 import { resetOwnerViews, useOwnerViews, type SavedView } from "../lib/ownerViews";
@@ -113,6 +116,58 @@ describe("reads an open screen waits on, on a network that never answers", () =>
     } finally {
       vi.mocked(apiFetch).mockImplementation(network.hang);
     }
+  });
+});
+
+describe("reading a listed handwriting book's page list and strokes together", () => {
+  const pair = [{ key: "note_pages", value: "list" }, { key: "note_ink", value: "ink" }];
+  const pending = { id: 1, method: "PUT", path: `/api/nodes/${NOTE}/attributes/note_pages`, body: null, idem_key: null, attempts: 0 };
+
+  it("is one read of both values, never the on-device copy", async () => {
+    const get = vi.mocked(apiFetch).mockClear().mockResolvedValueOnce(Response.json(pair));
+    expect(await reads.notes.listedInk(NOTE)).toEqual({ pages: "list", ink: "ink" });
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith(`/api/nodes/${NOTE}/attributes?keys=note_pages,note_ink`, expect.objectContaining({ signal: expect.anything(), cache: "no-store" }));
+  });
+
+  it("says null for a value the note does not have", async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(Response.json(pair.slice(0, 1)));
+    expect(await reads.notes.listedInk(NOTE)).toEqual({ pages: "list", ink: null });
+  });
+
+  it.each(["offline", "denied", "a write began meanwhile", "queued meanwhile"])("is null when %s", async (scenario) => {
+    for (const row of pair) kept.attributes.set(`${NOTE}/${row.key}`, row.value);
+    vi.mocked(apiFetch).mockImplementationOnce(async () => {
+      if (scenario === "offline") throw new Error("offline");
+      if (scenario === "a write began meanwhile") noteWriteStarted();
+      if (scenario === "queued meanwhile") vi.mocked(getPendingWrites).mockResolvedValueOnce([pending]);
+      return Response.json(pair, { status: scenario === "denied" ? 403 : 200 });
+    });
+    if (scenario === "queued meanwhile") vi.mocked(getPendingWrites).mockResolvedValueOnce([]);
+    expect(await reads.notes.listedInk(NOTE)).toBeNull();
+  });
+
+  it("does not ask while a write of the note is queued, unreadable, or still being recorded", async () => {
+    const get = vi.mocked(apiFetch).mockClear();
+    vi.mocked(getPendingWrites).mockResolvedValueOnce([pending]).mockRejectedValueOnce(new Error("queue unavailable"));
+    expect(await reads.notes.listedInk(NOTE)).toBeNull();
+    expect(await reads.notes.listedInk(NOTE)).toBeNull();
+    const writing = inWriteOrder(`node:${NOTE}`, () => Promise.resolve());
+    expect(await reads.notes.listedInk(NOTE)).toBeNull();
+    await writing;
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("ends at the read deadline even when the copy on this device holds matching values", async () => {
+    for (const row of pair) kept.attributes.set(`${NOTE}/${row.key}`, row.value);
+    vi.useFakeTimers();
+    try {
+      const state = track(reads.notes.listedInk(NOTE));
+      await vi.advanceTimersByTimeAsync(14_000);
+      expect(state.now).toBe("waiting");
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(state.value).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 });
 

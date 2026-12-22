@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ReviewPanel from "./ReviewPanel";
+import { PaneCommandsActive } from "../../lib/paneCommands";
 import ReviewHomeSection from "./ReviewHomeSection";
 import { resetAppState, setMembershipGated } from "../../lib/appStore";
 
@@ -513,6 +514,47 @@ describe("ReviewPanel", () => {
     const keys = gradeCalls.map((init) => new Headers(init.headers).get("Idempotency-Key"));
     expect(keys).toHaveLength(2);
     expect(keys[0]).not.toBe(keys[1]);
+  });
+
+  it("only the active review reveals or grades, even when both answers are showing", async () => {
+    mockFetch(url => url.includes("/queue") ? { cards: [card(url.includes("tag_id=left") ? 1 : 2)], total: 1 } : { ok: true });
+    const panes = (active: string) => ["left", "right"].map(id => (
+      <PaneCommandsActive.Provider key={id} value={active === id}>
+        <ReviewPanel online scope={{ kind: "tag", id }} onOpenNode={() => {}} />
+      </PaneCommandsActive.Provider>
+    ));
+    const { rerender } = render(<>{panes("right")}</>);
+    await screen.findByText("Card 1");
+    await screen.findByText("Card 2");
+
+    await userEvent.keyboard(" ");
+    expect(screen.getByText("body 2")).toBeVisible();
+    expect(screen.queryByText("body 1")).toBeNull();
+    rerender(<>{panes("left")}</>);
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByText("body 1")).toBeVisible();
+    expect(screen.getByText("body 2")).toBeVisible();
+
+    const grades = () => calls.filter(c => c.url.endsWith("/grade")).map(c => c.url);
+    await userEvent.keyboard("3");
+    await screen.findByText(/Done — 1 reviewed/);
+    expect(grades()).toEqual(["/api/review/node-1/grade"]);
+    expect(screen.getByText("body 2")).toBeVisible();
+    rerender(<>{panes("right")}</>);
+    await userEvent.keyboard("2");
+    await waitFor(() => expect(grades()).toEqual(["/api/review/node-1/grade", "/api/review/node-2/grade"]));
+  });
+
+  it("leaves composition keys to the input method before and after revealing", async () => {
+    mockFetch(url => url.includes("/queue") ? { cards: [card(1)], total: 1 } : { ok: true });
+    render(<ReviewPanel online onOpenNode={() => {}} />);
+    await screen.findByText("Card 1");
+    fireEvent.keyDown(window, { key: "Enter", isComposing: true });
+    expect(screen.queryByText("body 1")).toBeNull();
+    await userEvent.keyboard(" ");
+    expect(screen.getByText("body 1")).toBeVisible();
+    fireEvent.keyDown(window, { key: "2", keyCode: 229 });
+    expect(calls.some(c => c.url.endsWith("/grade"))).toBe(false);
   });
 
   it("keyboard 1–4 does nothing until revealed; Space reveals, then 1–4 grades", async () => {

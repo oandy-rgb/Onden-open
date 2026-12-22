@@ -183,7 +183,7 @@ async function probeWithIds(): Promise<void> {
 //   3. seed      : (was 6: now filled: a trashed note, saved views of a note and of a tag, a drawing, a stored file, a review tag)  — 0 routes
 //   4. module on : (was 5: now filled: a board, a block, two RSS routes; the fifth, skills, moved to 6)                       — 0 routes
 //   5. service   : an agent session needs a runner / an external AI service behind it                                      — 1 route
-//   6. never     : refused to a member too, closed to a session by design, or a thing that is the ACTOR'S OWN                — 11 routes
+//   6. never     : refused to a member too, closed to a session by design, or a thing that is the ACTOR'S OWN                — 12 routes
 // ratchet:list sessionProbeNo200
 const WHY = {
   state: "valid answer that is not a 200 until the world is arranged",
@@ -212,6 +212,7 @@ const NO_VALID_PROBE: Readonly<Record<string, string>> = {
   "GET /api/backup/restore/jobs/:job": `${WHY.person}: a backup-restore job id`,
   "GET /api/mcp/sessions/:id": `${WHY.person}: an AI session id on the tool surface`,
   "GET /api/peer/pair/:requestId": `${WHY.owner}: a device's request to be added is shown to the workspace owner alone (services/peerAdmission.ts readPairingRequest)`,
+  "GET /api/peer/media/:filename": `${WHY.person}: a stored file handed to a paired device, which shows its device credential (routes/peer.ts); a person and a session are refused`,
 };
 
 const wordsLeaked = (viewer: Viewer, kind: keyof typeof NAME) => [...new Set(leaks[viewer].filter((h) => h.word === NAME[kind]).map((h) => h.route))];

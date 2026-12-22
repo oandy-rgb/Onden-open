@@ -24,6 +24,6 @@ describe("the late chunk of the server's answers cannot load", () => {
     online.value = true;
     expect(await serverTruthOrTell()).toBeNull();
     expect(await serverTruthOrTell()).toBeNull();
-    expect(toasts).toEqual([["This version of the app is out of date. Reload the page.", "warning"]]);
+    expect(toasts).toEqual([["Check your connection and try reloading the page.", "warning"]]);
   });
 });

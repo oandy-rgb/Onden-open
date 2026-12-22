@@ -33,6 +33,14 @@ function ev(init: {
 }
 
 describe("SHORTCUTS single source of truth", () => {
+  it("allows history in a note title but leaves other text fields and Mac word movement alone", () => {
+    const title = document.createElement("textarea");
+    title.className = "obsidian-title-input";
+    for (const [key, id] of [["ArrowLeft", "nav-back"], ["ArrowRight", "nav-forward"]]) {
+      expect(matchShortcut(ev({ key, alt: true, target: title }))?.id).toBe(IS_MAC ? undefined : id);
+      expect(matchShortcut(ev({ key, alt: true, target: document.createElement("textarea") }))).toBeUndefined();
+    }
+  });
   it("has unique ids and unique chords", () => {
     const ids = SHORTCUTS.map((s) => s.id);
     const chords = SHORTCUTS.map((s) => s.chord);

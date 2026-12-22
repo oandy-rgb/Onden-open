@@ -1,7 +1,6 @@
 import { confirmDialog } from "./ConfirmDialog";
-import { Suspense, useCallback, useEffect, useState, type ComponentProps, type CSSProperties } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
-import { nodeOf } from "../lib/nodeIndex";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { useCardAudienceReview } from "../lib/cardAudienceGate";
 import { fontsPref } from "../lib/fontPrefs";
@@ -10,13 +9,13 @@ import { fontsPref } from "../lib/fontPrefs";
 import "./ObsidianImport.css";
 import "../styles/sidebar.css";
 import { nodeNeedsBody } from "../lib/api";
-import { setSelectedId, useSelectedId, useNode, useAccessRevoked, useMembershipGated } from "../lib/appStore";
+import { focusSidebarTags, setSelectedId, useSelectedId, useNode, useAccessRevoked, useMembershipGated } from "../lib/appStore";
 import { canvasWriter, dayNoteParentPref, nodeActions, taskWriter } from "../lib/data";
 import { inkAutoShapePref } from "../lib/inkPrefs";
 import { useAppData } from "../lib/useAppData";
 import { useRegisterTaskRefs } from "../lib/taskRefs.app";
 import { classNames } from "../lib/utils";
-import { FocusTopMark, isModuleScreen, openQuickCapture } from "../modules";
+import { FocusTopMark, isModuleScreen, openQuickCapture, type ModuleTarget } from "../modules";
 import { pageLayout } from "../hooks/shellNavigation";
 import { usePaneWidthVars } from "../lib/paneWidths";
 import { useGraphViewState } from "../hooks/useGraphViewState";
@@ -39,31 +38,29 @@ import { useSidebarDrag } from "../hooks/useSidebarDrag";
 import { useStableCallback, useStableHandlers } from "../hooks/useStableCallback";
 import { useUiMode } from "../hooks/useUiMode";
 import { usePhoneInfoScreen } from "../hooks/usePhoneInfoScreen";
-import { noteAddress, readLocation, readRightFromUrl, setGraphFocus, useUrlSync } from "../hooks/useUrlLocation";
+import { readLocation, readRightFromUrl, setGraphFocus, useUrlSync } from "../hooks/useUrlLocation";
 import { useWorkspaceCommands } from "../hooks/useWorkspaceCommands";
 import { useWorkspaceFocus } from "../hooks/useWorkspaceFocus";
 import { useWorkspaceLive } from "../hooks/useWorkspaceLive";
-import { useWorkspaceModules } from "../hooks/useWorkspaceModules";
-import { resolveWikilink } from "../lib/wikilinks";
+import { modulePageFor, useModulePage, useWorkspaceModules } from "../hooks/useWorkspaceModules";
 import { useSplitView } from "../hooks/useSplitView";
 import { applyUrlRight, useKeepSplitPaneSynced } from "../lib/splitViewStore";
 import { observeSize } from "../lib/observeSize";
-import { QuoteToOther, SplitDivider, SplitDropHint, SplitPane } from "./splitView";
+import { SplitDropHint, SplitControls, SplitPages } from "./splitView";
 import { useWorkspacePanes } from "../hooks/useWorkspacePanes";
 import AppTopbar from "./AppTopbar";
 import GateTypingBuffer from "./GateTypingBuffer";
 import MembershipGate from "./MembershipGate";
 import DeviceNotices from "./DeviceNotices";
 import MobileNav from "./MobileNav";
-import SecondaryLensOutlet from "./SecondaryLensOutlet";
-import { usePageScrollRestore } from "../hooks/usePageScrollRestore";
+import { PaneReading, usePageScrollRestore } from "../hooks/usePageScrollRestore";
+import { PaneCommandsActive } from "../lib/paneCommands";
 import { useIsMobile } from "../hooks/useIsMobile";
 import SideDrawers from "./SideDrawers";
 import { openSpacesAndMembers } from "../lib/settingsRequest";
 import type { RawShare } from "../lib/share";
 import BootScreen, { BootCover } from "./BootScreen";
-import { useWorkspaceChunks, useOfflineWarmup, NotesWorkspace, NotesCenter, loadWorkspaceContextMenu, WorkspaceInspector, WorkspaceOverlays, WorkspaceSidebar } from "./workspace";
-import { isNote } from "@onden/markdown/contract";
+import { useWorkspaceChunks, useOfflineWarmup, NotesWorkspace, NotesCenter, PaneView, loadWorkspaceContextMenu, WorkspaceInspector, WorkspaceOverlays, WorkspaceSidebar } from "./workspace";
 
 const BoardCardAudienceConfirm = lazyWithReload(() => import("./BoardCardAudienceConfirm"));
 const KnowledgeWorkspace = lazyWithReload(() => import("./KnowledgeWorkspace"));
@@ -149,10 +146,11 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   // pushState (back/forward), node/lens change = replaceState (no history
   // spam). lens = the per-node Editor/Canvas view (notesView), persisted
   // across reloads. Back/forward onto the link trail's notes steps the trail.
-  const modules = useWorkspaceModules({ setMode, refresh, openNote });
-  const { openModule, openModuleScreen } = modules;
+  const modulePage = useModulePage(setMode);
+  const { openModule } = modulePage;
+  const pageId = mode === "graph" ? selectedId : focus.pageId;
   const splitView = useSplitView({
-    mode, setMode, selectedId: focus.pageId, notesView, viewTab, openNote, selectTab: focus.selectTab, openModuleScreen,
+    mode, setMode, selectedId: pageId, notesView, viewTab, openNote, selectTab: focus.selectTab, openModuleScreen: openModule,
     openTab: (id, tab) => openNote(id, { tab }),
   });
   useKeepSplitPaneSynced();
@@ -170,20 +168,24 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
       flushSync(() => setWidth(measured));
     });
   }, [wantsSplit]);
-  const sideBySide = !splitView.phone && mode === "notes" && notesView === "editor" && !viewTab && !focus.openBoardId
-    && split.right?.kind === "note" && split.right.tab === "content" && split.right.id === selectedId;
+  const sideBySide = split.right?.kind === "page" || (!splitView.phone && mode === "notes" && notesView === "editor" && !viewTab && !focus.openBoardId
+    && split.right?.kind === "note" && split.right.tab === "content" && split.right.id === selectedId);
+  const right = splitView.activeRight;
+  const activeNode = useNode(right?.kind === "note" ? right.id : null);
   const panes = useWorkspacePanes(mode, { boardTab: mode === "notes" && (notesView === "canvas" || (notesView === "editor" && !!focus.openBoardId)), sideBySide,
-    split: split.right ? { width, ratio: split.ratio } : undefined });
+    split: split.right ? { width, ratio: split.ratio, activeRight: right ? activeNode ? "note" : "empty" : undefined } : undefined });
   const { fit } = panes;
   const splitOn = !!fit;
+  const splitPage = splitOn && splitView.left ? { target: splitView.left, atLeft: !splitView.swapped } : undefined;
   // A second side too narrow to show takes no navigation: the page in view is the left one.
-  const activeRight = splitOn ? splitView.activeRight : null;
+  const activeRight = splitOn ? right : null;
   const openActiveNote = activeRight ? splitView.openActiveNote : openNote;
   const openActivePage = activeRight ? splitView.openActivePage : setMode;
-  const activeNode = useNode(activeRight?.kind === "note" ? activeRight.id : null);
   const activeMode = activeRight ? activeRight.kind === "page" ? activeRight.mode : "notes" : mode;
   const activeTag = useStableCallback((id: string) => activeRight ? openActiveNote(id) : openTag(id));
-  const activeModule = useStableCallback((id: string) => activeRight ? openActivePage(id) : openModuleScreen(id));
+  const rightModule = useStableCallback((id: string, target?: ModuleTarget) => {
+    splitView.openRight(modulePageFor(id, target));
+  });
   // Two sides are for a desktop-width window; a phone shows only the left (the store's canSplit).
   // The phone's Back key and ‹ end at the notes list before leaving the app (hooks/useUrlLocation).
   const phoneLayout = useIsMobile();
@@ -203,7 +205,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   const { closeInfo, setNoteFromHistory } = usePhoneInfoScreen({ phone: phoneLayout, tab: displayedMobileTab, selectedId, setTab: setOverviewMobileTab, setSelectedId });
   // The address names the page (the note whose board is open), not the card picked on it: a card is no page, so picking
   // one or clicking the empty board neither changes the address nor adds a history entry, and a reload returns to the board.
-  const addressedId = displayedMobileTab === "list" ? selectedId : focus.pageId;
+  const addressedId = displayedMobileTab === "list" ? selectedId : pageId;
   useUrlSync(mode, addressedId, notesView, setMode, setNoteFromHistory, setNotesView, viewTab, setViewTab, focus.followBrowserStep, split.right, phoneLayout, splitView.paneStep, splitOn && splitView.swapped);
 
   // Back and Forward (browser, Alt+←/→, the top bar, the phone's ‹) return the page to where its entry was left.
@@ -215,11 +217,14 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
 
   // The sidebar's drag state and group expansion live here, not in the
   // sidebar: it remounts on every mode switch.
+  // The shared list follows the same pane as openActiveNote. A keeps its own selection.
+  const sidebarId = !activeRight ? selectedId : activeRight.kind === "note" ? activeRight.id : activeRight.nodeId ?? null;
+  const sidebarNode = useNode(sidebarId);
   const sidebarDrag = useSidebarDrag({
     nodes: data.nodes,
     online,
-    selectedNodeId: selectedId,
-    selectedNodeParentId: selectedNode?.parent_id,
+    selectedNodeId: sidebarId,
+    selectedNodeParentId: sidebarNode?.parent_id,
   });
 
   const overview = useOverviewMode({
@@ -228,6 +233,12 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
     onBeforeNavigate: () => pushNav(),
   });
   const { overviewSelectedNode } = overview;
+  const modules = useWorkspaceModules({
+    node: activeRight ? activeNode ?? null : selectedId ? overviewSelectedNode ?? null : null,
+    openModule: activeRight ? rightModule : openModule,
+    openNote: activeRight ? id => { splitView.openRight({ kind: "note", id, tab: "content" }); } : openNote,
+    refresh,
+  });
 
   // Lazy-body hydration (P0-3 stage 2): a node selected while the store still
   // holds its slim-bootstrap row (markdown stripped) fetches its full row on
@@ -249,12 +260,15 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   // 並排: the note's text open on the left and, rendered, on the right.
   const cardAudienceOpen = useCardAudienceReview() !== null;
   const graphView = useGraphViewState();
-  // What the commands ask of the board: a call made before the board's code has loaded waits for it.
+  const rightGraph = useGraphViewState();
+  const rightBoardId = activeRight?.kind === "note" && activeRight.tab === "canvas" ? activeRight.id : null;
+  const commandGraph = activeRight ? rightGraph : graphView;
+  const arrange = useRef<((kind: "tidy" | "tree") => void) | null>(null);
   const board = {
-    canvasSearch: graphView.canvasSearch,
-    setCanvasSearch: graphView.setCanvasSearch,
-    tidyActiveCanvas: async () => (await boardController.whenReady()).tidyActiveCanvas(),
-    autoArrangeCanvasAsTree: async () => (await boardController.whenReady()).autoArrangeCanvasAsTree(),
+    canvasSearch: commandGraph.canvasSearch,
+    setCanvasSearch: commandGraph.setCanvasSearch,
+    tidyActiveCanvas: () => arrange.current?.("tidy"),
+    autoArrangeCanvasAsTree: () => arrange.current?.("tree"),
   };
 
   // A1: node-creation / quick-create / upload / pointer handlers live in
@@ -293,11 +307,11 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   const settings = useSettingsDialog({ sync, refresh });
   const { palette, openPalette, noteActions } = useWorkspaceCommands({
     ui: activeRight ? { ...uiMode, mode: activeMode, setMode: (page) => { if (typeof page === "string") openActivePage(page); },
-      notesView: "editor", setNotesView: (lens) => { if (activeRight.kind === "note") splitView.openRight({ ...activeRight, tab: lens === "canvas" ? "canvas" : "content" }); } } : uiMode,
+      notesView: rightBoardId ? "canvas" : "editor", setNotesView: (lens) => { if (activeRight.kind === "note") splitView.openRight({ ...activeRight, tab: lens === "canvas" ? "canvas" : "content" }); } } : uiMode,
     focus: { ...focus, ...(splitOn ? splitView.history : {}), openNote: openActiveNote,
-      ...(activeRight ? { selectedNode: activeNode ?? null, openBoardId: null } : {}) },
+      ...(activeRight ? { selectedNode: activeNode ?? null, openBoardId: rightBoardId } : {}) },
     rightActive: !!activeRight, createDialog: { createOpen, setCreateOpen }, creation, board,
-    modules: activeRight ? { ...modules, openModule: activeModule } : modules, panes,
+    modules, panes,
     toggleSplit: splitView.phone ? undefined : () => { void splitView.toggleCurrent(); },
     createNodeRaw: _createNode,
     canvasAvailable: canvasImported && (lenses.hasChildren || lenses.hasBoard),
@@ -321,13 +335,13 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   // What the top bar opens (desktop, and the phone's avatar sheet).
   const shellNav = {
     mode: activeMode, setMode: openActivePage,
-    onOpenModule: activeModule, onOpenFeature: modules.openFeature, onOpenSettings: settings.openSettings,
+    onOpenModule: modules.openModule, onOpenFeature: modules.openFeature, onOpenSettings: settings.openSettings,
     onOpenMembers: handleOpenMembers, onSyncNow: sync, onOpenNote: openActiveNote,
   };
   // The side columns' stored widths, published for the grids (a non-notes lens also needs a selection to have an inspector).
   usePaneWidthVars({
     sidebar: panes.sidebarVisible,
-    inspector: panes.inspectorVisible && pageLayout(mode) !== "full" && (mode === "notes" || panes.showsSelection),
+    inspector: panes.inspectorVisible && (splitOn || (pageLayout(mode) !== "full" && panes.showsSelection)),
   });
   // Pane chunks have their own Suspense boundaries. They must not delay the
   // selected note: opening its attributes is independent of the board and
@@ -337,29 +351,34 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
 
   // The single node inspector (doc 09: one lens-stable pane). Same element used
   // in notes mode (inside the obsidian inner grid) and in every other lens (as a
-  // .workspace-grid col-3 sibling) — the two call sites are mutually exclusive
-  // by mode, so only one ever mounts. A canvas without a selected card has no
+  // .workspace-grid col-3 sibling) — in split mode it sits outside both pages.
+  // Only one inspector ever mounts. A canvas without a selected card has no
   // note to inspect; the editor's first-note fallback must not expose
   // unrelated writable fields.
-  const inspectorNode = mode === "notes" && notesView === "canvas" ? selectedNode : overviewSelectedNode;
+  const inspectorNode = activeRight ? activeNode ?? null : mode === "notes" && notesView === "canvas" ? selectedNode : overviewSelectedNode;
   const fullPage = pageLayout(mode) === "full";
-  const inspectorShown = !fullPage && panes.inspectorOpen && !!selectedNode && panes.showsSelection;
+  const { showsSelection } = panes;
+  const inspectorShown = splitOn ? panes.inspectorVisible : !fullPage && panes.inspectorOpen && !!selectedNode && showsSelection;
   const inspectorEl = (
     <WorkspaceInspector
       node={inspectorNode}
       collapsed={panes.inspectorCollapsed}
       onScreen={phoneLayout ? displayedMobileTab === "info" : inspectorShown && !panes.inspectorCollapsed}
-      noHeadings={!(mode === "notes" && notesView === "editor")}
-      nav={focus}
-      setMode={setMode}
+      noHeadings={activeRight ? activeRight.kind !== "note" || activeRight.tab === "canvas" : !(mode === "notes" && notesView === "editor")}
+      nav={activeRight ? { followLink: openActiveNote, showBoardInLens: id => { splitView.openRight({ kind: "note", id, tab: "canvas" }); } } : focus}
+      setMode={openActivePage}
       refresh={refresh}
-      onOpenFullRelations={(id) => { setGraphFocus(id); setMode("graph"); }}
+      onOpenFullRelations={(id) => {
+        if (activeRight) splitView.openRight({ kind: "page", mode: "graph", nodeId: id, focusId: id });
+        else { setGraphFocus(id); setMode("graph"); }
+      }}
       onShowContent={displayedMobileTab === "info" ? closeInfo : undefined}
       onRunNoteCommand={modules.runNoteCommand}
     />
   );
   const sidebarEl = (
     <WorkspaceSidebar
+      activeId={sidebarId}
       drag={sidebarDrag}
       rename={{ renamingNodeId, setRenamingNodeId, renameDraft, setRenameDraft }}
       lifecycle={lifecycle}
@@ -369,11 +388,20 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
     />
   );
 
+  const centerOverview = {
+    ...overview,
+    openWikilink: (label: string, targetId?: string | null, fromId?: string, blockId?: string) => {
+      const open = splitView.linkDestination("left", overview.openHere);
+      return overview.openWikilink(label, targetId, fromId, blockId, open);
+    },
+  };
+
   const boardEl = (
     <BoardScreen
+      arrange={arrange}
       mobileView={mobileView}
       onScreen={mobileView === "graph" && displayedMobileTab === "edit"}
-      onClickWikilink={(label, fromId) => void overview.openWikilink(label, null, fromId)}
+      onClickWikilink={(label, fromId) => void centerOverview.openWikilink(label, null, fromId)}
     />
   );
 
@@ -384,59 +412,39 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   // so the button is never "pressed" while it can be tapped.
   const showInfo = () => { setOverviewMobileTab("info"); panes.showInspector(); };
   const phoneInfoButton = phoneLayout ? { pressed: false, onToggle: showInfo } : undefined;
-  const noteActionsWired = { ...noteActions, inspectorToggle: phoneInfoButton, runNoteCommand: modules.runNoteCommand };
-  const inspectorToggle = phoneLayout || fullPage || !panes.canShowInfo ? undefined : { pressed: panes.inspectorVisible, onToggle: panes.toggleInspector };
+  const noteActionsWired = { ...noteActions, inspectorToggle: phoneInfoButton };
+  const inspectorToggle = phoneLayout || !panes.canShowInfo ? undefined : { pressed: panes.inspectorVisible, onToggle: panes.toggleInspector };
   const sidebarToggle = phoneLayout || fullPage || !panes.canShowList ? undefined : { pressed: panes.sidebarVisible, onToggle: panes.toggleSidebar };
+  const openTagsOverview = !splitOn ? uiMode.showTags : !sidebarToggle ? undefined : () => {
+    if (!panes.sidebarVisible) panes.toggleSidebar();
+    focusSidebarTags();
+  };
 
   // Ctrl/⌘ + click on a link opens it on the other side; a plain click opens it where it was clicked.
   const centerFocus = {
     ...focus,
-    followLink: (id: string) => { if (splitView.modClick()) splitView.openBeside(id, "left"); else focus.followLink(id); },
+    openNote: (id: string) => splitView.linkDestination("left", focus.openNote)(id),
+    followLink: (id: string) => splitView.linkDestination("left", focus.followLink)(id),
   };
-  const centerOverview = {
-    ...overview,
-    openWikilink: (label: string, targetId?: string | null, fromId?: string, blockId?: string) => {
-      if (splitView.modClick()) {
-        const id = targetId ?? resolveWikilink(label, selectedNode ? { id: selectedNode.id, space_id: selectedNode.space_id } : null, data.nodes)?.id;
-        if (id) { splitView.openBeside(id, "left"); return Promise.resolve(); }
-      }
-      return overview.openWikilink(label, targetId, fromId, blockId);
-    },
-  };
-
   // The right side: the same components as the left (components/splitView/SplitPane).
-  const rightPane = split.right && (
-    <SplitPane
-      swapped={splitView.swapped}
-      target={split.right}
-      outlet={{ refresh, dueSoon, openModule }}
-      onOpenNoteLeft={(id) => splitView.openBeside(id, "right")}
-      onChangeTarget={(target) => splitView.openRight(target)}
-      onSwap={splitView.swap}
-      onClose={splitView.closeRight}
-      refresh={refresh}
-    />
+  const rightPane = fit && split.right && (
+    <Suspense fallback={<aside className="split-pane" />}>
+      <SplitPages openWikilink={overview.openWikilink} openTagsOverview={openTagsOverview} fit={fit} view={splitView} inspector={inspectorEl} inspectorId={inspectorNode?.id}
+        board={canvasImported ? {
+          arrange, graphView: rightGraph, createNodeRaw: _createNode, assignToGroup: nodeActions.assignToGroup,
+          renderMenu: props => <Suspense fallback={null}><WorkspaceContextMenu {...props} rename={menus} creation={creation} /></Suspense>,
+        } : undefined}
+        target={split.right}
+        home={{ onOpenToday: () => void openDailyNote(), onSetTodayMood: dayWrites.setTodayMood }}
+        outlet={{ refresh, dueSoon, openModule: rightModule }}
+        noteActions={noteActionsWired}
+        refresh={refresh}
+      />
+    </Suspense>
   );
-  // 「放進另一邊」: the note on the other side, when that side shows a note's text.
-  const textNote = (target: typeof split.right) => {
-    if (!target || target.kind !== "note" || target.tab !== "content") return null;
-    const found = nodeOf(data, target.id);
-    const note = isNote(found) ? found : undefined;
-    return note ? { id: note.id, title: note.title } : null;
-  };
-  // Not the same note (並排: its text on both sides) — a quote never goes back into itself.
-  const otherNote = (from: "left" | "right") => {
-    const other = textNote(from === "left" ? split.right : splitView.left);
-    return other && other.id !== textNote(from === "left" ? splitView.left : split.right)?.id ? other : null;
-  };
-  const quoteSource = (from: "left" | "right") => {
-    const note = textNote(from === "left" ? splitView.left : split.right);
-    return note ? { title: note.title, url: noteAddress(note.id) } : null;
-  };
-
   return (
     <DecisionsProvider inbox={inbox.sidebarInbox}>
-    <main className={classNames("app-shell", isModuleScreen(mode) && modules.moduleImmersive && "rss-reading", !landed && "app-shell--landing")}>
+    <main className={classNames("app-shell", isModuleScreen(mode) && modulePage.moduleImmersive && "rss-reading", !landed && "app-shell--landing")}>
       {/* Until the launch has moved to where it lands, the screen stays the boot splash: nothing is drawn that
           the landing would cover a moment later (the membership gate, when up, is drawn over it). */}
       {!landed && <BootCover />}
@@ -444,23 +452,22 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
       {!accessRevoked && <GateTypingBuffer active={membershipGated} />}
       <DeviceNotices />
       <FocusTopMark />
-      <div onPointerDownCapture={splitView.capture} onFocusCapture={splitView.capture}
+      <div
+        // Step D: while the membership gate is up, both panes under the scrim are inert + hidden from
+        // assistive tech — keyboard focus and screen readers can't reach possibly-restricted content
+        // (the opaque scrim only hides it visually).
+        inert={membershipGated || accessRevoked !== null || undefined}
+        aria-hidden={membershipGated || accessRevoked !== null || undefined}
+        onPointerDownCapture={splitView.capture} onFocusCapture={splitView.capture}
         ref={measureSplit} data-swapped={splitOn && splitView.swapped || undefined} className={classNames("split-root", splitOn && "split-root--on")} style={fit ? {
-        "--split-offset": `${width - fit.left}px`,
+        "--split-offset": `${width - fit.left - fit.inspector}px`,
         "--split-left": `${fit.left}px`, "--split-divider": `${fit.divider}px`,
         "--onden-sidebar-width": `${fit.sidebar}px`, "--onden-inspector-width": `${fit.inspector}px`,
       } as CSSProperties : undefined}>
-      <div className="split-left" data-pane-id="A" data-split-side="left" data-active-pane={splitOn ? splitView.active : undefined}>
-      <section
-        // Step D: while the membership gate is up, the workspace under the scrim
-        // is inert + hidden from assistive tech — keyboard focus and screen
-        // readers can't reach possibly-restricted content (the opaque scrim only
-        // hides it visually).
-        inert={membershipGated || accessRevoked !== null || undefined}
-        aria-hidden={membershipGated || accessRevoked !== null || undefined}
-        className={classNames(
+      <div className="split-left" data-pane-id="A" data-pane-note={splitView.left?.kind === "note" ? splitView.left.id : undefined} data-split-side="left" data-active-pane={splitOn ? splitView.active : undefined}>
+      <section className={classNames(
         "workspace-grid",
-        inspectorShown && "inspector-open",
+        !splitOn && inspectorShown && "inspector-open",
         inspectorShown && panes.inspectorCollapsed && "inspector-collapsed",
         // A module screen is a full page; `module-screen-<id>` lets its own
         // CSS adjust the page (the site studio's phone height).
@@ -471,13 +478,15 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
         <AppTopbar
           {...shellNav}
           onOpenPalette={openPalette}
+          splitControls={splitOn && <Suspense fallback={null}><SplitControls swapped={splitView.swapped} onSwap={splitView.swap} onClose={splitView.closeRight} /></Suspense>}
           sidebarToggle={sidebarToggle}
           inspectorToggle={inspectorToggle}
         />
         {mode === "notes" ? (
           <NotesWorkspace
+            splitPage={splitPage}
             sidebar={sidebarEl}
-            inspector={inspectorEl}
+            inspector={splitOn ? null : inspectorEl}
             mobileTab={displayedMobileTab}
             ui={uiMode}
             onCloseInfo={closeInfo}
@@ -488,7 +497,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
             nodeVersions={overview.nodeVersions}
             onAssignGroup={nodeActions.assignToGroup}
             center={
-              <NotesCenter
+              <PaneCommandsActive.Provider value={!activeRight}><PaneReading.Provider value={splitOn ? splitView.placeA : null}><NotesCenter
                 notesView={notesView}
                 viewTab={viewTab}
                 board={boardEl}
@@ -501,35 +510,38 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
                 openModule={openModule}
                 canvasImported={canvasImported}
                 refresh={refresh}
-                openTagsOverview={uiMode.showTags}
-              />
+                openTagsOverview={openTagsOverview}
+              /></PaneReading.Provider></PaneCommandsActive.Provider>
             }
           />
         ) : (
           // doc 01 P1 — every other lens gets the same left sidebar (col-1) so a
           // node can be navigated/focused in place without ejecting to notes.
-          <>
+          <PaneCommandsActive.Provider value={!activeRight}>
+          <PaneReading.Provider value={splitOn ? splitView.placeA : null}>
             {/* Module screens (site studio, reader, review) and History are
                 full-width pages — no note-list sidebar beside them. */}
             {!fullPage && sidebarEl}
-            <SecondaryLensOutlet
-              mode={mode}
+            {splitView.left?.kind === "page" && <PaneView
+              page={splitView.left}
+              atLeft={splitPage?.atLeft}
               refresh={refresh}
-              onOpenNote={(id) => (splitView.modClick() ? splitView.openBeside(id, "left") : openNote(id))}
-              onOpenNoteFromAgenda={(id) => (splitView.modClick() ? splitView.openBeside(id, "left") : followLink(id))}
+              onOpenNote={(id) => splitView.linkDestination("left", openNote)(id)}
+              onOpenNoteFromAgenda={(id) => splitView.linkDestination("left", followLink)(id)}
               dueSoon={dueSoon}
               openModule={openModule}
-              moduleTarget={modules.moduleTarget}
-              onImmersiveChange={modules.setModuleImmersive}
-            />
-          </>
+              moduleTarget={modulePage.moduleTarget}
+              onImmersiveChange={modulePage.setModuleImmersive}
+            />}
+          </PaneReading.Provider>
+          </PaneCommandsActive.Provider>
         )}
 
         {/* doc 09 — the ONE inspector follows the focused node across every lens.
             In notes mode it renders inside the obsidian inner grid (above); in
             every other lens it renders here as the workspace-grid col-3 sibling.
             Mutually exclusive by mode, so the same element never double-mounts. */}
-        {mode !== "notes" && !fullPage && panes.showsSelection && inspectorEl}
+        {!splitOn && mode !== "notes" && !fullPage && showsSelection && inspectorEl}
         <SideDrawers
           eventsOpen={eventsOpen}
           onCloseEvents={() => setEventsOpen(false)}
@@ -538,18 +550,8 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
         />
       </section>
       </div>
-      {fit && split.right && (
-        <>
-          <Suspense fallback={null}>
-            <SplitDivider fit={fit} swapped={splitView.swapped} />
-          </Suspense>
-          <Suspense fallback={<aside className="split-pane" />}>{rightPane}</Suspense>
-        </>
-      )}
+      {rightPane}
       <SplitDropHint />
-      {splitOn && split.right !== null && (
-        <Suspense fallback={null}><QuoteToOther active otherNote={otherNote} sourceOf={quoteSource} /></Suspense>
-      )}
       </div>
 
       <Suspense fallback={null}>
@@ -576,7 +578,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
         onOpenNote={openNote}
         onCapture={openQuickCapture}
         onOpenFeature={modules.openFeature}
-        onOpenModule={openModuleScreen}
+        onOpenModule={openModule}
       />
 
       <WorkspaceOverlays

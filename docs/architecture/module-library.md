@@ -94,6 +94,8 @@
 核心問「這個功能開了嗎」（`shellFeatureOnIn`），不以模組 id 指名；`packages/frontend/src/test/moduleBoundary.test.ts` 擋住核心以 id 詢問或 import 模組檔案。
 前端各處列出模組都經過 `ModuleFilter`（`useModuleFilter()`）；從舊連結打開關著的模組畫面，顯示「未開啟」與前往設定的按鈕。
 
+功能頁若有子頁，可用 `ModuleScreen.addressOf` 把指定的 `ModuleTarget` 轉成網址中的 `m`。例如複習頁的狀況、全部及單篇範圍，單頁與並排都由複習模組產生相同的位址。
+
 ### 日記
 
 日記是模組 `daily`，預設開。`packages/frontend/src/lib/data/dayNotes.ts` 的 `openDay`／`openToday` 是唯一開始日記的地方；

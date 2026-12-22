@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Request } from "@playwright/test";
-import { ready, selectNodeByTitle, seedLayout, H, expectNoPending, expectOffline, expectOfflineReady, expectOnline, expectPending, fillWhenReady } from "./helpers";
+import { ready, closeSideBySide, selectNodeByTitle, seedLayout, H, expectNoPending, expectOffline, expectOfflineReady, expectOnline, expectPending, fillWhenReady } from "./helpers";
 
 type Item = { id: string; title: string };
 type Fixture = { a: Item; b: Item; boardA: Item; boardB: Item; createTag: () => Promise<Item>; trackCanvas: (id: string) => void };
@@ -52,6 +52,37 @@ async function withBoards(page: Page, run: (fixture: Fixture) => Promise<void>) 
 // The old global 白板 destination with its board chooser (#734) and the
 // board's tab strip (b48f1f34) are gone, so their checks went with them.
 const card = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
+
+for (const swapped of [false, true]) {
+  test(`a related board opens in the second pane ${swapped ? "after swapping" : "before swapping"}`, async ({ page, context }, info) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    try {
+      await withBoards(page, async ({ a, b, boardA, boardB }) => {
+        // B belongs to two boards. Only board A also has a card for the other note.
+        const update = await seedLayout(page.request, boardA.id, { ...H, data: {
+          data: { nodes: [{ nodeId: b.id, x: 380, y: 60, width: 280 }] },
+        } });
+        expect(update.ok()).toBe(true);
+        await ready(page, `/?view=notes&node=${a.id}&right=note:${b.id}:content`);
+        const paneA = page.locator("[data-pane-id=A]");
+        const paneB = page.locator("[data-pane-id=B]");
+        const boards = paneB.locator(".note-relations .ov-link-row");
+        await expect(boards).toHaveCount(2);
+        if (swapped) await page.locator("[data-pane-swap]").click();
+        await expect.poll(async () => (await paneB.boundingBox())!.x < (await paneA.boundingBox())!.x).toBe(swapped);
+        const chosen = swapped ? boardA : boardB;
+        await boards.filter({ hasText: chosen.title }).click();
+        await expect(paneB.locator(".split-pane-name")).toHaveText(chosen.title);
+        await expect(paneB.locator(`.react-flow__node[data-id="${b.id}"]`)).toBeVisible();
+        await expect(paneB.locator(`.react-flow__node[data-id="${a.id}"]`)).toHaveCount(swapped ? 1 : 0);
+        await expect(paneA.locator(".cm-content")).toContainText(`${a.title} body`);
+        await page.screenshot({ path: info.outputPath("related-board.png") });
+      });
+    } finally {
+      await closeSideBySide(page.request, context);
+    }
+  });
+}
 
 test("note navigation and card selection keep their distinct views", async ({ page }) => {
   test.setTimeout(90_000);
@@ -219,5 +250,48 @@ for (const outcome of ["delayed", "denied"] as const) {
         page.off("request", observeWrite);
       }
     });
+  });
+}
+for (const destination of ["across", "in place", "after narrowing"] as const) {
+  const beside = destination === "across";
+  test(`a new card link on the second board opens ${destination}`, async ({ page, context }, info) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    try {
+      await withBoards(page, async ({ a, b, boardB }) => {
+        const title = `Sketch ${Date.now()}`;
+        const updated = await page.request.patch(`/api/nodes/${b.id}`, { ...H, data: { markdown: `See [[${title}]]` } });
+        expect(updated.ok()).toBe(true);
+        await ready(page, `/?view=notes&node=${a.id}&right=note:${boardB.id}:canvas`);
+        const paneA = page.locator("[data-pane-id=A]");
+        const paneB = page.locator("[data-pane-id=B]");
+        const link = paneB.locator(".card-md-preview .wikilink-token", { hasText: title });
+        await expect(link).toBeVisible();
+        if (beside) await page.locator("[data-pane-swap]").click();
+        if (destination === "after narrowing") {
+          await page.route("**/api/nodes", async route => {
+            if (route.request().method() === "POST") {
+              await page.setViewportSize({ width: 390, height: 844 });
+              await expect(paneB).toHaveCount(0);
+            }
+            await route.continue();
+          });
+          const creation = page.waitForRequest(req => req.method() === "POST" && new URL(req.url()).pathname === "/api/nodes");
+          await link.click();
+          const created = (await creation).postDataJSON();
+          expect(created.title).toBe(title);
+          await expect(page).toHaveURL(url => url.searchParams.get("node") === created.id);
+          await expect(page.locator(".cm-content")).toHaveText("");
+          await page.screenshot({ path: info.outputPath("created-after-narrowing.png") });
+          return;
+        }
+        await link.click({ modifiers: beside ? ["ControlOrMeta"] : [] });
+        await expect((beside ? paneA : paneB).locator(".split-pane-name")).toHaveText(title);
+        if (beside) await expect(link).toBeVisible();
+        else await expect(paneA.locator(".cm-content")).toContainText(a.title);
+        await page.screenshot({ path: info.outputPath("created-from-card.png") });
+      });
+    } finally {
+      await closeSideBySide(page.request, context);
+    }
   });
 }

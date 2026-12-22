@@ -1027,6 +1027,19 @@ export function sync(): Promise<SyncResult> {
         }
         serverMembershipEpoch = delta.membership_epoch ?? serverMembershipEpoch;
         noteMembershipEpoch(serverMembershipEpoch);
+        // A delta read under another membership version than the copy holds is not taken (#3098): it left out what this
+        // device could not read then (or showed what it may not read now), and a cursor stored from it would skip the
+        // events of that time for the notes it still holds. The copy goes to that version first (the membership check
+        // converges and saves it), and the same cursor is asked again, now read under the version the copy holds.
+        // So the cursor in the copy was always read under its version. An older server says no version: as before.
+        if (delta.membership_epoch !== undefined && delta.membership_epoch !== await getMembershipEpoch()) {
+          const checked = await maybeReconcileMembership(serverMembershipEpoch, copy.tasksToRead, atRevision);
+          // Offline there is nothing to check against: this pass ends; asking again would only spin to the hop cap.
+          if (!isBrowserOnline()) return { ok: false, unreachable: true };
+          // No answer while online: another tab brought the shared copy to that version meanwhile.
+          if (checked !== undefined && BigInt(checked) > requiredEventCursor) requiredEventCursor = BigInt(checked);
+          continue;
+        }
         if (isEmptyDelta(delta)) {
           if (BigInt(delta.last_event_id) > BigInt(since)) {
             await setLastEventId(delta.last_event_id);

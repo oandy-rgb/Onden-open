@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStableCallback } from "./useStableCallback";
-import { navigate, stepPaneEntry } from "./useUrlLocation";
+import { functionPageTarget, navigate, setGraphFocus, stepPaneEntry, useGraphFocus } from "./useUrlLocation";
 import { onPaneDelete } from "../lib/historyIntent";
 import { neighborAfterDelete } from "../lib/childOrder";
-import { addToast, isNoteGone, useAllNodes, useNoteGone } from "../lib/appStore";
+import { addToast, isNoteGone, setSelectedId, useAllNodes, useNoteGone } from "../lib/appStore";
 import { dayNotes } from "../lib/data";
 import { t } from "../lib/i18n";
-import { CANVAS_TAB, CONTENT_TAB, activeTabKey } from "../lib/viewTabs";
+import { CONTENT_TAB, activeTabKey } from "../lib/viewTabs";
 import { defaultRightNote, isModClick, notePress, samePane, type PaneTarget, type Side } from "../lib/splitView";
 import {
   applySavedSplit, canSplit, handOffDeletedPane, onSplitDrop, setRight, setSwappedRight, useSavedSplit, useSplit,
@@ -16,16 +16,17 @@ import type { AppMode } from "./useUiMode";
 import { useIsMobile } from "./useIsMobile";
 import { nodeIndexOf } from "../lib/nodeIndex";
 import { useModuleAddress, setModuleAddress } from "../lib/moduleAddress";
-import { useGraphFocus, setGraphFocus } from "./useUrlLocation";
 
-type Trail = { location: PaneTarget | null; back: PaneTarget[]; forward: PaneTarget[] };
-const start = (location: PaneTarget | null): Trail => ({ location, back: [], forward: [] });
+import type { ReadingPlace } from "./usePageScrollRestore";
+type Visit = { location: PaneTarget; place: ReadingPlace };
+type Trail = { location: PaneTarget | null; place: ReadingPlace; back: Visit[]; forward: Visit[] };
+const start = (location: PaneTarget | null): Trail => ({ location, place: {}, back: [], forward: [] });
 function visit(trail: Trail, location: PaneTarget | null): Trail {
   const previous = trail.location;
   if (previous === location || samePane(previous, location)) return trail;
   if (!previous || !location) return start(location);
   if (previous.kind === "note" && location.kind === "note" && previous.id === location.id) return { ...trail, location };
-  return { location, back: [...trail.back.slice(-49), previous], forward: [] };
+  return { ...start(location), back: [...trail.back.slice(-49), { location: previous, place: trail.place }] };
 }
 
 type Args = {
@@ -57,7 +58,7 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
   const moduleAddress = useModuleAddress();
   const left: PaneTarget | null = mode === "notes"
     ? (selectedId ? { kind: "note", id: selectedId, tab: activeTabKey({ lens: notesView, viewTab }) } : null)
-    : { kind: "page", mode, ...(mode === "graph" && focusId && { focusId }), ...(isModuleScreen(mode) && moduleAddress && { moduleAddress }) };
+    : functionPageTarget(mode, selectedId, focusId, moduleAddress);
   const leftRef = useRef(left); leftRef.current = left;
 
   // The URL may already name the pane (App seeds it before this runs); the account's saved pane, once its preference
@@ -77,6 +78,7 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
 
   const openLeft = useCallback((target: PaneTarget) => {
     if (target.kind === "page") {
+      if (target.mode === "graph") setSelectedId(target.nodeId ?? null);
       setGraphFocus(target.focusId ?? null);
       setModuleAddress(target.moduleAddress ?? null);
       if (isModuleScreen(target.mode)) openModuleScreen(target.mode); else setMode(target.mode);
@@ -103,7 +105,7 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
   // screen coordinates, explicit destinations and the address use visual order.
   // The order is the store's, so applying an address (which names the panes in
   // screen order) ends a swap too. Closing always closes the second pane B,
-  // wherever it is shown: the pane whose ✕ was pressed goes, the other keeps its editor.
+  // wherever it is shown: the other keeps its editor.
   const swapped = !!stored.swappedRight && !!split.right;
   // The saved order names the workspace's page, so it follows the workspace while swapped. Every render: `left` is
   // rebuilt each time and the store ignores one it already has.
@@ -133,56 +135,54 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
   });
   const openActivePage = useStableCallback((mode: string) => {
     if (!activeRight) { setMode(mode); return; }
-    if (mode !== "notes") openRight({ kind: "page", mode: viewShownAs(mode) });
-    else if (activeRight.kind === "page") {
-      const note = pair.right.back.slice().reverse().find((p) => p.kind === "note");
+    if (mode !== "notes") {
+      const nodeId = activeRight.kind === "note" ? activeRight.id : activeRight.nodeId ?? null;
+      openRight(functionPageTarget(viewShownAs(mode), nodeId, null, null));
+    } else if (activeRight.kind === "page") {
+      const note = pair.right.back.slice().reverse().find((p) => p.location.kind === "note")?.location;
       if (note) openRight(note); else if (selectedId) openActiveNote(selectedId);
     }
   });
   const step = useStableCallback((direction: "back" | "forward") => {
     const trail = pair[active];
+    if (trail.place.stepDetail?.(direction)) return true;
     const remaining = trail[direction].slice();
-    let location = remaining.pop();
-    while (location?.kind === "note" && isNoteGone(location.id)) location = remaining.pop();
-    if (!location) {
+    let destination = remaining.pop();
+    while (destination?.location.kind === "note" && isNoteGone(destination.location.id)) destination = remaining.pop();
+    if (!destination || !trail.location) {
       if (direction === "forward") return false;
       closeRight();
       return true;
     }
     const opposite = direction === "back" ? "forward" : "back";
-    setPair({ ...pair, [active]: { location, [direction]: remaining, [opposite]: [...trail[opposite], trail.location] } });
+    const { location } = destination;
+    const current = { location: trail.location, place: trail.place };
+    setPair({ ...pair, [active]: { ...destination, [direction]: remaining, [opposite]: [...trail[opposite], current] } });
     if (active === "right") setRight(location); else openLeft(location);
     return true;
   });
-  const stepIn = (d: "back" | "forward") => { if (!stepPaneEntry(d)) navigate(() => step(d), { history: "replace" }); };
-  const history = {
-    goBack: useStableCallback(() => stepIn("back")), canGoBack: true,
-    goForward: useStableCallback(() => stepIn("forward")), canGoForward: pair[active].forward.length > 0,
-  };
+  const goBack = useStableCallback(() => { if (!stepPaneEntry("back")) navigate(() => step("back"), { history: "replace" }); });
+  const goForward = useStableCallback(() => { if (!stepPaneEntry("forward")) navigate(() => step("forward"), { history: "replace" }); });
+  const history = { goBack, canGoBack: true, goForward, canGoForward: pair[active].forward.length > 0 };
   const swap = useStableCallback(() => {
     if (!split.right || !leftRef.current) return;
-    // Only the workspace can mount a board. Honour the board placeholder's
-    // explicit handoff until the second host can render one too.
-    const target = split.right;
-    if (target.kind === "note" && target.tab === CANVAS_TAB) {
-      const previous = leftRef.current;
-      setPair({ left: pair.right, right: pair.left, active: active === "left" ? "right" : "left" });
-      navigate(() => { openLeft(target); setRight(previous); }, { history: "replace" });
-      return;
-    }
-    setSwappedRight(swapped ? undefined : leftRef.current ?? undefined);
+    setSwappedRight(swapped ? undefined : leftRef.current);
   });
 
-  /** A note or page opened FROM one side lands on the other (Ctrl-click, a
-   *  table row, a task's note) — except that the far side is only replaced when
-   *  it shows a note; a function page never replaces itself. */
-  const openBeside = useCallback((id: string, from: Side) => {
-    if (from === "left" && canSplit()) openRight({ kind: "note", id, tab: CONTENT_TAB });
-    else openLeft({ kind: "note", id, tab: CONTENT_TAB });
-  }, [openRight, openLeft]);
+  // Resolve the gesture before asynchronous link lookup or creation. The target
+  // may finish after another click or after the window narrows to one page.
+  function linkDestination(from: Side, here?: (id: string) => void) {
+    const across = canSplit() && isModClick(performance.now());
+    if (!across && here) return here;
+    const toRight = (from === "left") === across;
+    return (id: string) => {
+      const target = { kind: "note", id, tab: CONTENT_TAB } as const;
+      if (!toRight || !openRight(target)) openLeft(target);
+    };
+  }
 
   /** Ctrl+\: the current tab on the right, else the default note, or close. */
-  const toggleCurrent = useCallback(async () => {
+  const toggleCurrent = useStableCallback(async () => {
     if (!canSplit()) return;
     if (split.right) { closeRight(); return; }
     const now = leftRef.current;
@@ -198,7 +198,7 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
       ?? defaultRightNote(nodes, leftNoteId, await dayNotes.openToday({ create: false }).then((r) => r?.node.id ?? null, () => null));
     if (target) openRight(target);
     else addToast(t("Write a note first, then open it beside."), "info");
-  }, [split.right, nodes, openRight, selectTab, closeRight]);
+  });
 
   useEffect(() => onPaneDelete(handOffDeletedPane), []);
 
@@ -216,21 +216,23 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
   // A drop decides here, for every source.
   useEffect(() => onSplitDrop((target, side, from) => {
     const host = swapped ? side === "left" ? "right" : "left" : side;
-    if (from === "right-header") { if (host === "left" && samePane(target, split.right)) swap(); return; }
+    if (from === "left-header" || from === "right-header") {
+      if (samePane(target, host === "left" ? split.right : leftRef.current)) swap();
+      return;
+    }
     openOn(target, host);
   }), [openOn, swapped, swap, split.right]);
 
   return {
+    placeA: pair.left.place, placeB: pair.right.place,
     active, activate, activeRight, capture, openActiveNote, openActivePage, history, swapped,
     /** Passed to useUrlSync: follows the pane whenever desktop has a right pane, even before width is measured. */
     paneStep: !phone && split.right !== null ? step : undefined,
     /** The board an action in the active pane may write to: the left's open board only while the left is active
      *  (a note made on the right must not become a card on the left's board). */
     boardOnActiveSide: <T,>(leftBoard: T | null): T | null => activeRight ? null : leftBoard,
-    split, phone, left, openOn, openRight, closeRight, swap, openBeside, toggleCurrent, openLeft,
+    split, phone, left, openOn, openRight, closeRight, swap, linkDestination, toggleCurrent, openLeft,
     /** A tab's menu 「在這裡看／開在右邊」 for the note on the left. */
     openTabOnRight: (noteId: string, tab: string) => openRight({ kind: "note", id: noteId, tab }),
-    /** The click being handled held Ctrl/⌘, and the window has two sides. */
-    modClick: () => !phone && isModClick(performance.now()),
   };
 }

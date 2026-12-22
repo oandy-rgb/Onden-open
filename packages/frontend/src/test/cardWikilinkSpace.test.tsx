@@ -61,3 +61,14 @@ describe("a [[link]] on a whiteboard card", () => {
     expect(getAppState().selectedId).toBe(planB.id);
   });
 });
+
+it("a split link resolves in its source space and leaves the main selection alone", async () => {
+  resetAppState({ data: { ...noWorkspaceData, nodes: [planA, planB, openInA, cardInB] }, online: true, selectedId: openInA.id });
+  const before = vi.fn();
+  const pane = vi.fn();
+  const overview = renderHook(() => useOverviewMode({ setMode: vi.fn(), setNotesView: vi.fn(), onBeforeNavigate: before }));
+  await act(async () => { await overview.result.current.openWikilink("Plan", null, cardInB.id, undefined, pane); });
+  expect(pane).toHaveBeenCalledWith(planB.id);
+  expect(before).not.toHaveBeenCalled();
+  expect(getAppState().selectedId).toBe(openInA.id);
+});

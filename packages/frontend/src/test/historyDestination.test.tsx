@@ -23,7 +23,7 @@ describe("History destination", () => {
     expect(setMode).toHaveBeenCalledWith("timeline");
 
     const noop = vi.fn();
-    render(<SecondaryLensOutlet mode="timeline" refresh={async () => {}} onOpenNote={noop} onOpenNoteFromAgenda={noop}
+    render(<SecondaryLensOutlet selectedNodeId={null} mode="timeline" refresh={async () => {}} onOpenNote={noop} onOpenNoteFromAgenda={noop}
       dueSoon={{ permission: "default", requestPermission: noop } as never} openModule={noop}
       moduleTarget={null} onImmersiveChange={noop} />);
     expect(await screen.findByTestId("timeline-view")).toBeInTheDocument();

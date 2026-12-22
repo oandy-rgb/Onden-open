@@ -24,11 +24,12 @@
 // never moved. The data and the writes are the timeline's (useGridDays, dayTaskWrites, moveTaskToDay).
 
 import { useState, type ReactNode } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ListTodo, Plus, X } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ListTodo, Plus, X } from "lucide-react";
 import { addMonths } from "@onden/markdown";
-import { Button, DragTag, MonthGrid, Pressable, Segmented, Tab, TabList, TabPanel } from "../../../components/ui";
+import { Button, DragTag, MonthGrid, Popover, usePopover, Pressable, Segmented, Tab, TabList, TabPanel } from "../../../components/ui";
 import { MOBILE_QUERY, useMediaQuery } from "../../../hooks/useIsMobile";
 import { useTasksEnabled } from "../../../hooks/useShellFeature";
+import { usePaneSize } from "../../../hooks/usePaneSize";
 import { useToday } from "../../../hooks/useToday";
 import { useT } from "../../../lib/i18n";
 import { addDays, monthId } from "../../../lib/localDate";
@@ -99,7 +100,14 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
   const [tab, setPhoneTab] = useState<PhoneTab>(() => (getPref(PREFS.tasksPanelTab) === "journal" ? "journal" : "day"));
   const [span, setSpan] = useState<PhoneSpan>("week");
   const [todoOpen, setTodoOpen] = useState(true);
-  const [todoShown, showTodo] = usePersistedFlag(PREFS.tasksTodoShown, true);
+  const pane = usePaneSize(phone);
+  const compact = pane.size === "narrow";
+  // The narrow pane owns its temporary drawer. Resizing never writes the desktop preference.
+  const widePanel = usePersistedFlag(PREFS.tasksTodoShown, true);
+  const drawer = useState(journalOn && tab === "journal" && widePanel[0]);
+  const [todoShown, showTodo] = compact ? drawer : widePanel;
+  const [picking, setPicking] = useState(false);
+  const picker = usePopover<HTMLButtonElement>({ open: compact && picking, onClose: () => setPicking(false) });
   const [storedPanelTab, setPanelTab] = usePersistedChoice<PanelTab>(PREFS.tasksPanelTab, PANEL_TABS, "todo");
   const panelTab: PanelTab = journalOn ? storedPanelTab : "todo";
   // A phone's 日記 tab and a wide screen's 日記 panel are one remembered choice (a link to 日記 opens either).
@@ -178,12 +186,16 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
       </TabPanel>
     </aside>
   );
+  const sources = <>
+    <MonthGrid className="cal-mini" value={date} today={today} show={date} marked={written} planned={planned} onPick={(day) => { setPicking(false); pick(day); if (view === "month") setView("day"); }} />
+    <CalendarSources kinds={kinds} spaces={spaces} calendars={calendars} />
+  </>;
   const phoneTabs: readonly (readonly [PhoneTab, string])[] = journalOn
     ? [["day", "One day"], ["calendar", "Calendar view"], ["journal", "Journal"]]
     : [["day", "One day"], ["calendar", "Calendar view"]];
 
   return (
-    <section className={classNames("day-pane", "cal", phone ? "is-phone" : "is-wide")} aria-label={t("Task calendar")}>
+    <section ref={pane.ref} className={classNames("day-pane", "cal", phone ? "is-phone" : "is-wide")} aria-label={t("Task calendar")}>
       {phone ? (
         <>
           <TabList label={t("Task calendar")} className="tasks-tabs cal-tabs">
@@ -208,7 +220,7 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
           </TabPanel>
         </>
       ) : (
-        <div className={classNames("cal-wide", tasksOn && todoShown && "has-todo")}>
+        <div className={classNames("cal-wide", compact && "cal-compact", tasksOn && todoShown && "has-todo")}>
           <header className="cal-head">
             <Button size="sm" variant="secondary" className="cal-today" onClick={() => { backToToday(); if (month) setView("day"); }}>{t("Today")}</Button>
             <div className="cal-steps">
@@ -217,7 +229,11 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
             </div>
             <h2 className="cal-title" aria-live="polite">{rangeText}{shown === "day" && date === today && <span className="cal-nav-today"> · {t("Today")}</span>}</h2>
             <div className="cal-head-end">
-              {actions}
+              {compact ? <>
+                <Button ref={picker.anchor} variant="icon" aria-haspopup="dialog" aria-expanded={picking} aria-label={t("Calendar and filters")}
+                  title={t("Calendar and filters")} onClick={() => setPicking(!picking)}><CalendarDays size={20} aria-hidden="true" /></Button>
+                {picking && <Popover popover={picker} label={t("Calendar and filters")} className="cal-picker">{sources}{actions}</Popover>}
+              </> : actions}
               <Segmented className="cal-views" label={t("How many days")} value={view}
                 options={WIDE_VIEWS.map(([id, label]) => ({ value: id, label: t(label) }))} onChange={setView} />
               {tasksOn && (
@@ -227,16 +243,16 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
                 </Button>
               )}
             </div>
+            {compact && onCreate && <Button variant="primary" className="cal-add" aria-label={t("Add task")} title={t("Add task")} onClick={onCreate}><Plus size={20} aria-hidden="true" /></Button>}
           </header>
-          <aside className="cal-side" aria-label={t("Month and to do")}>
+          {!compact && <aside className="cal-side" aria-label={t("Month and to do")}>
             {onCreate && (
               <Pressable type="button" className="cal-create" onClick={onCreate}>
                 <Plus size={24} aria-hidden="true" /><span>{t("Add task")}</span>
               </Pressable>
             )}
-            <MonthGrid className="cal-mini" value={date} today={today} show={date} marked={written} planned={planned} onPick={(day) => { pick(day); if (view === "month") setView("day"); }} />
-            <CalendarSources kinds={kinds} spaces={spaces} calendars={calendars} />
-          </aside>
+            {sources}
+          </aside>}
           <div className="cal-main">{body}</div>
           {tasksOn && todoShown && sidePanel}
         </div>

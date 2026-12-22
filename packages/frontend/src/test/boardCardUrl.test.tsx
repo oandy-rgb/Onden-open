@@ -72,6 +72,16 @@ describe("a note's whiteboard address", () => {
     expect(new URLSearchParams(window.location.search).get("node")).toBe("w9");
   });
 
+  // The board is the note's whiteboard view (lens=canvas), not a board opened over the editor: removing the
+  // picked card still selects the board, so a reload opens the board rather than the removed card's note.
+  it("selects the board when the picked card is removed from the note's whiteboard view", async () => {
+    const { result } = renderHook(() => useScreen());
+    act(() => result.current.selectInWorkspace("card"));
+    act(() => result.current.settleCardRemoval("w9", "card"));
+    await waitFor(() => expect(result.current.selectedId).toBe("w9"));
+    expect(new URLSearchParams(window.location.search).get("node")).toBe("w9");
+  });
+
   it("adds no history entry for a card pick", async () => {
     const { result } = renderHook(() => useScreen());
     const before = window.history.length;

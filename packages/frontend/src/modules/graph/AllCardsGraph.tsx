@@ -392,7 +392,7 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
         )}
         {cappedNodes.map((n) => (
           <li key={n.id}>
-            <Pressable type="button" onClick={() => onNodeClick(n.id)}>
+            <Pressable type="button" aria-current={n.id === selectedNodeId ? "true" : undefined} onClick={() => onNodeClick(n.id)}>
               {t("{title}, {n} links", { title: `${isTag(n) ? "#" : ""}${displayTitle(n.title)}`, n: linkCounts.get(n.id) ?? 0 })}
             </Pressable>
           </li>

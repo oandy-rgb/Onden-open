@@ -1,6 +1,14 @@
 /* D5 — the home node's auto-content strip, above its markdown. Compact and
    paper-quiet: this is an orientation surface, not a dashboard. */
+/* Both hosts include the tab row, unlike the editor wrappers below it.
+   Measure the same height on each side. On a free-flowing phone page cqh
+   falls back to the small viewport, leaving room for the note below. */
+.split-root--on :is(.notes-center-wrap, .split-pane):has(.home-start) { container-type: size; }
 .home-start {
+  box-sizing: border-box;
+  max-block-size: 40cqh;
+  overflow: auto;
+  overflow-wrap: anywhere;
   padding: var(--ac-space-6) var(--ac-space-10) var(--ac-space-2);
   border-bottom: var(--ac-border-thin) solid var(--ac-line);
   background: var(--ac-surface);
@@ -31,6 +39,8 @@
 }
 .home-start-today:hover { border-color: var(--ac-accent); color: var(--ac-accent); }
 .home-start-tag {
+  max-inline-size: 100%;
+  white-space: normal;
   display: inline-flex;
   align-items: center;
   gap: var(--ac-space-2);
@@ -112,6 +122,7 @@
   padding: 0;
 }
 .home-start-list button {
+  white-space: normal;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -127,7 +138,9 @@
 }
 .home-start-list button:hover { color: var(--ac-accent); }
 .home-start-time {
+  flex: none;
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
-  white-space: nowrap;
+  min-width: 0;
+  max-inline-size: 45%;
 }

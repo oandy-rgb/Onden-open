@@ -137,6 +137,12 @@ afterEach(async () => {
 trackNanostoresUnmountTimers();
 afterAll(() => { flushNanostoresUnmountTimers(); });
 
+// A screen starts import()s nobody in the test waits for (BuilderWorkspace loads lib/fontApply after its first paint). A file that
+// ends first has its environment torn down under them: "EnvironmentTeardownError: Cannot load …", an unhandled error that fails the
+// whole run although every test passed (public run 50899292301). Tests cannot know which imports a screen starts, so every file
+// waits here for the ones still loading. A vi.mock factory that never answers would run into the hook's time limit: answer it before the test ends.
+afterAll(async () => { await vi.dynamicImportSettled(); });
+
 // happy-dom fires `selectionchange` inside the call that moves the selection; browsers fire it later, as a task of its own.
 // CodeMirror 6.43.15 takes the synchronous one, fired while its own update writes the selection to the DOM, for an update inside
 // its own update ("Calls to EditorView.update are not allowed while an update is in progress"). So while an editor update runs,

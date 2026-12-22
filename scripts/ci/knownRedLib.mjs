@@ -11,7 +11,7 @@
 //   judgeRedRun    the merge gate: may a red run be merged on the list, or as must-fix reds? (scripts/ci/knownRedGate.mjs, scripts/ci/mergeGate.sh check 1)
 // Tests: packages/markdown/src/test/guards/knownRedOnMain.guard.test.ts.
 import { OWNER_CONSENT_LINK } from "../ratchetLib.mjs";
-import { ciStepCheck, mergeFindings, testDetail, tierOf } from "./mustFixLib.mjs";
+import { ciStepCheck, jobsIn, mergeFindings, testDetail, tierOf } from "./mustFixLib.mjs";
 
 export const KNOWN_RED_FILE = "scripts/ci/known-red-on-main.json";
 export const MAX_ENTRIES = 5;
@@ -28,6 +28,14 @@ const REPLAY = /^(?:[A-Z][A-Z_]*SEED=\d+)\s+\S.*$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
+ * How many shards `backend-postgres` in ci.yml deals the real-Postgres suite out to (`vitest --shard=n/POSTGRES_SHARDS`). The merge gate
+ * and the same-tree receipt count the required jobs of a run (GREEN_RUN_WANT in scripts/ci/greenRunLib.sh), so a run with a shard
+ * missing is never green; postgresShardProblems fails when ci.yml, this number and GREEN_RUN_WANT do not name the same count.
+ */
+export const POSTGRES_SHARDS = 12;
+/** The one shard that also runs the frontend files that need a database (ci.yml: `matrix.shard == 1`). */
+export const FRONTEND_DATABASE_SHARD = 1;
+/**
  * The required jobs that run vitest, the artifact each uploads, and its test steps with the results file each writes
  * (ONDEN_TEST_RESULTS, scripts/lib/testResultsReporter.mjs). A red required job outside this table, or a failed step
  * that is not one of its test steps, has no per-test results: the merge gate never lets it through.
@@ -35,14 +43,15 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const RESULT_JOBS = [
   { job: "Backend — lint · typecheck · unit", artifact: "test-results-backend",
     steps: { "Unit tests (no database)": "backend-unit.json", "Tests that only run on PGlite": "backend-pglite.json" } },
-  ...[1, 2, 3, 4].map((n) => ({ job: `Backend — real Postgres (${n}/4)`, artifact: `test-results-backend-postgres-${n}`,
-    steps: { [`Suite on real Postgres (shard ${n} of 4)`]: "backend-postgres.json", ...(n === 1 ? { "Frontend tests that need a database": "frontend-database.json" } : {}) } })),
+  ...Array.from({ length: POSTGRES_SHARDS }, (_, i) => i + 1).map((n) => ({ job: `Backend — real Postgres (${n}/${POSTGRES_SHARDS})`, artifact: `test-results-backend-postgres-${n}`,
+    steps: { [`Suite on real Postgres (shard ${n} of ${POSTGRES_SHARDS})`]: "backend-postgres.json",
+      ...(n === FRONTEND_DATABASE_SHARD ? { "Frontend tests that need a database": "frontend-database.json" } : {}) } })),
   { job: "Frontend — lint · typecheck · unit · build", artifact: "test-results-frontend", steps: { "Unit tests (no database)": "frontend-unit.json" } },
   { job: "Pairing and relay — typecheck · unit", artifact: "test-results-pairing-relay",
     steps: { "Pairing typecheck and tests": "pairing.json", "Relay typecheck and tests (local Workers runtime, no account)": "relay.json" } },
 ];
 
-/** `"Backend — real Postgres"` names all four shards; a full job name names one. */
+/** `"Backend — real Postgres"` names every shard; a full job name (`Backend — real Postgres (3/12)`) names one. */
 export const jobMatches = (listed, job) => job === listed || job.startsWith(`${listed} (`);
 
 /** The id of one test, as vitest's console prints it: `<repo path> > <describe> > … > <title>`. */
@@ -300,8 +309,8 @@ export function ciResultsProblems(yaml) {
   const jobStarts = lines.flatMap((l, i) => (/^ {2}[\w-]+:\s*$/.test(l) ? [i] : []));
   const blocks = jobStarts.map((s, k) => lines.slice(s, jobStarts[k + 1] ?? lines.length));
   for (const want of RESULT_JOBS) {
-    const shard = /\((\d)\/4\)$/.exec(want.job)?.[1];
-    const template = shard ? want.job.replace(`(${shard}/4)`, "(${{ matrix.shard }}/4)") : want.job;
+    const shard = /\((\d+)\/\d+\)$/.exec(want.job)?.[1];
+    const template = shard ? want.job.replace(/\(\d+\//, "(${{ matrix.shard }}/") : want.job;
     const block = blocks.find((b) => b.some((l) => /^ {4}name:/.test(l) && l.replace(/^ {4}name:\s*/, "").replace(/^"|"$/g, "") === template));
     if (!block) { problems.push(`ci.yml 沒有「${want.job}」這個工作`); continue; }
     const steps = [];
@@ -323,10 +332,47 @@ export function ciResultsProblems(yaml) {
     if (!upload) problems.push(`「${want.job}」沒有上傳 test-results/`);
     else {
       if (!/\n\s+if: always\(\)/.test(upload.text)) problems.push(`「${want.job}」上傳逐則結果那一步要 if: always()（紅的時候才最需要）`);
-      const name = shard ? want.artifact.replace(`-${shard}`, "-${{ matrix.shard }}") : want.artifact;
+      const name = shard ? want.artifact.replace(/-\d+$/, "-${{ matrix.shard }}") : want.artifact;
       if (!upload.text.includes(`name: ${name}\n`) && !upload.text.endsWith(`name: ${name}`)) problems.push(`「${want.job}」上傳的 artifact 要叫 ${name}`);
     }
   }
+  return problems;
+}
+
+/**
+ * The real-Postgres shards of ci.yml against POSTGRES_SHARDS and the required-job count (scripts/ci/greenRunLib.sh, `greenRun` is its text):
+ * the matrix lists shards 1..N, the suite step asks scripts/ci/pgShardPlan.mjs for shard `matrix.shard` of N and hands exactly that list to
+ * vitest (no `--shard`, no other file filter), the frontend database step sits on FRONTEND_DATABASE_SHARD, and the required jobs the
+ * workflow would start (the matrix expanded) are exactly GREEN_RUN_WANT: a number that is smaller than the jobs would let a run with a
+ * failed or missing shard count as green; a larger one would never find a green run.
+ * (ciResultsProblems checks the job's and the suite step's names and the results upload; scripts/ci/pgShardPlan.mjs check, in the guard
+ * lane, that the plan is complete.) One message per problem; [] when they agree.
+ */
+export function postgresShardProblems(yaml, greenRun) {
+  const problems = [];
+  const lines = yaml.split("\n");
+  const start = lines.findIndex((l) => /^ {2}backend-postgres:\s*$/.test(l));
+  if (start < 0) return ["ci.yml 沒有 backend-postgres 這個工作"];
+  const next = lines.findIndex((l, i) => i > start && /^ {2}[\w-]+:\s*$/.test(l));
+  const block = lines.slice(start, next < 0 ? lines.length : next).join("\n");
+  const listed = /^ {8}shard: \[([^\]]*)\]\s*$/m.exec(block)?.[1];
+  const shards = listed === undefined ? [] : listed.split(",").map((x) => x.trim());
+  const expected = Array.from({ length: POSTGRES_SHARDS }, (_, i) => String(i + 1));
+  if (shards.join() !== expected.join()) problems.push(`backend-postgres 的 matrix.shard 要列出 1 到 ${POSTGRES_SHARDS}（POSTGRES_SHARDS），現在是 [${shards.join(", ")}]：少一個分片，那一片的測試就沒人跑`);
+  const suite = /- name: Suite on real Postgres[^\n]*\n(?:(?! {6}- ).*\n?)*/.exec(block)?.[0] ?? "";
+  const dealt = /files=\$\(node \.\.\/\.\.\/scripts\/ci\/pgShardPlan\.mjs \$\{\{ matrix\.shard \}\} (\d+)\)/.exec(suite)?.[1];
+  if (dealt !== String(POSTGRES_SHARDS)) problems.push(`backend-postgres 的測試步驟要用 pgShardPlan.mjs \${{ matrix.shard }} ${POSTGRES_SHARDS} 算出這一片的檔案，現在是 ${dealt === undefined ? "找不到" : `/${dealt}`}：分母和分片數不同，有的檔案不會被任何一片跑到`);
+  const runs = suite.split("\n").filter((l) => /npx vitest run/.test(l)).map((l) => l.trim());
+  if (runs.length !== 1 || runs[0] !== "npx vitest run $files") problems.push(`backend-postgres 的測試步驟要剛好跑一次「npx vitest run $files」（只跑這一片算出來的檔案，不加 --shard 或別的檔案篩選），現在是 ${runs.length ? runs.join("；") : "找不到"}`);
+  if (/\n\s+if:/.test(suite)) problems.push("backend-postgres 的測試步驟不能有 if:（一片不跑就等於那片的檔案沒人跑）");
+  const frontend = /- name: Frontend tests that need a database\n\s+if:[^\n]*matrix\.shard == (\d+)/.exec(block)?.[1];
+  if (frontend !== String(FRONTEND_DATABASE_SHARD)) problems.push(`「Frontend tests that need a database」要只在 matrix.shard == ${FRONTEND_DATABASE_SHARD}（FRONTEND_DATABASE_SHARD）那一片跑，現在是 ${frontend ?? "找不到條件"}`);
+  const required = /^GREEN_RUN_REQUIRED='([^']*)'/m.exec(greenRun)?.[1];
+  const want = Number(/^GREEN_RUN_WANT=(\d+)/m.exec(greenRun)?.[1]);
+  if (!required || !Number.isInteger(want)) return [...problems, "scripts/ci/greenRunLib.sh 讀不到 GREEN_RUN_REQUIRED 或 GREEN_RUN_WANT"];
+  const pattern = new RegExp(required);
+  const started = jobsIn(yaml).flatMap((j) => (j.name.includes("${{ matrix.shard }}") ? shards.map((n) => j.name.replaceAll("${{ matrix.shard }}", n)) : [j.name])).filter((n) => pattern.test(n));
+  if (started.length !== want) problems.push(`ci.yml 啟動的必跑工作有 ${started.length} 個，greenRunLib.sh 的 GREEN_RUN_WANT 是 ${want}：兩邊要一樣（分片數改了就一起改）`);
   return problems;
 }
 

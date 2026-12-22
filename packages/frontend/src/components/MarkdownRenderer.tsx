@@ -437,6 +437,8 @@ function MdImage({ src, alt }: ComponentProps<"img">) {
   }
   const raw = src ?? "";
   const resolved = resolveImage ? resolveImage(raw) : raw;
+  // A missing source (including a withdrawn picture) has only its text alternative.
+  if (!resolved) return alt || null;
   const kind = classifyMedia(raw);
   if (kind === "video") return <MdVideo src={resolved} />;
   if (kind === "audio") return <MdAudio src={resolved} />;

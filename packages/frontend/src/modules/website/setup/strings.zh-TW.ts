@@ -13,6 +13,7 @@ export const SITE_SETUP_ZH_TW: Record<string, string> = {
   "Tablet": "平板",
   "Empty — click to choose": "留空，點一下選擇",
   "Home page style": "首頁樣式",
+  "Onden space layout": "Onden 空間版面",
   "Note page": "筆記頁",
   "Tag page": "標籤頁",
   "Language, description, search engines, visitor statistics and your own domain.": "語言、描述、搜尋引擎、訪客統計和自己的網域。",

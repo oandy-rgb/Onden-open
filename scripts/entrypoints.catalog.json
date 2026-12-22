@@ -1172,6 +1172,7 @@
           "file": "packages/frontend/src/lib/browserNetwork.ts",
           "exports": [
             "isBrowserOnline",
+            "connectionForRead",
             "prefersSavedData"
           ]
         }

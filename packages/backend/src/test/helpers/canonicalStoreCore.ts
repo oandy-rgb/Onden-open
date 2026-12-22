@@ -6,8 +6,7 @@ import { loadLocal } from "../../spine/stampedMerge/dbRows.js";
 import { type RowSource, CARRIED_LABELS, addressOfUnit, jsonSourceOf, quote, readUnit, sourceOf, storeUnit } from "../../spine/stampedMerge/dbUnits.js";
 import { type UnitAddress, DISMISSED, STAR } from "../../spine/stampedMerge/store.js";
 import { placedSort } from "../../spine/stampedMerge/rules/place.js";
-import { type Cell, type Unit, cellGeneration, inWinnerOrder, stampKey } from "../../spine/stampedMerge/unit.js";
-import { generationOf, lifeOfRow } from "../../spine/stampedMerge/life.js";
+import { type Unit, inWinnerOrder, stampKey } from "../../spine/stampedMerge/unit.js";
 
 /** What one check did: how many rows (of `total`) and units it stored again, and what changed. */
 export type CanonicalReport = { rows: number; units: number; total: number; problems: string[] };
@@ -76,21 +75,15 @@ export async function canonicalStoreCheck(ws: string, options: CanonicalOptions 
               if (local.exists) {
                 const unit = await readUnit(ws, a);
                 if (unit) rowUnits.push({ a, unit, kept: false });
-              } else if (cells.length) rowUnits.push({ a, unit: cells, kept: true, creation });
+              // loadLocal gives the heads as they are stored: put in winner order here, or a unit stored the other way round would read back as itself
+              } else if (cells.length) rowUnits.push({ a, unit: inWinnerOrder(cells), kept: true, creation });
             }
-            // the order key shown is the one tied to the parent that won (rules/place.ts placedSort, a rule over two units the row merge applies, rows.ts
+            // the order key SHOWN is the one tied to the parent that won (rules/place.ts placedSort, a rule over two units the row merge applies, rows.ts
             // mergeRow): a unit read alone is in winner order only. The parent that won may have no stamp of its own: it follows the row's creation(s) of
-            // the generation shown (two nodes made the same id), read as readUnit reads such a field where the row is here; where it is not, the creations'
-            // stamps alone (placedSort reads stamps, not values)
-            const unitOf = (f: string) => rowUnits.find((x) => x.a.table === src.label && x.a.field === f);
-            const sort = unitOf("sort");
-            if (sort && Object.hasOwn(src.fields, "parent")) {
-              const shown = generationOf(lifeOfRow(star ?? []));
-              const parent = unitOf("parent")?.unit
-                ?? (local.exists ? await readUnit(ws, { table: src.label, row, field: "parent" })
-                  : (star ?? []).filter((c) => !c.deleted && cellGeneration(c) === shown).map((c): Cell => ({ stamp: c.stamp, saw: {}, deleted: false, value: null, gen: cellGeneration(c) })));
-              if (parent?.length) sort.unit = placedSort(parent, sort.unit);
-            }
+            // the generation shown (two nodes made the same id), read as readUnit reads such a field. A row that is not here shows no key: what is kept of
+              // its `sort` is in winner order as every other field's is (dbRows.ts storeTable)
+            const sort = rowUnits.find((x) => x.a.table === src.label && x.a.field === "sort");
+            if (sort && local.exists && Object.hasOwn(src.fields, "parent")) sort.unit = placedSort(await readUnit(ws, { table: src.label, row, field: "parent" }), sort.unit);
             plan.push(...rowUnits);
           }
         }

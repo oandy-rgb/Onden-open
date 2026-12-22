@@ -93,16 +93,25 @@ const kb = (n) => `${(n / 1024).toFixed(1)} KiB`;
 // (collections/LayoutChooser; the tab row reads collections/layoutChoices) and the offline warm-up's list of loaders
 // load on use, and the 34 zh-TW strings only they use went to the late half. measured + 5 KiB (312_812) would be higher
 // than today's budget, so it stays at 312_252 (4.5 KiB of room) instead of being raised.
+//
+// Slimming round 2026-12-22: measured 298_612 B, 311_847 B before (-12.9 KiB; main had 0.4 KiB of room). better-auth's
+// client (with @better-fetch and nanostores) was in the boot JS to read the session: lib/sessionStore does that over
+// plain fetch, and the client loads with the sign-in form (lib/authActions). Also out: due-soon reminders until
+// notifications are allowed (lib/dueSoonRunner, lib/webPush) and the share sheet's intake (lib/share/shareArrivals,
+// fetched when the workspace opens). The budget is not lowered to measured + 5 KiB this time: the batches already queued
+// need the room.
 export const BOOT_BUDGET_GZIP = 312_252;
 // The boot JS of main when the budget was last set. Update it with the budget, or when
 // a merge moves the boot JS by more than 1 KiB, so the delta below stays meaningful.
-export const BOOT_MEASURED_GZIP = 307_692;
+export const BOOT_MEASURED_GZIP = 298_612;
 /** Growth over this much (bytes, gzip) needs a reason in the PR description. */
 export const BOOT_GROWTH_NOTE = 1_024;
 // Libraries only a screen needs, which must never be in the boot JS: a value
 // imported from one of them, even a constant, brings the whole library along.
 // Import its types only (`import type`), or load the screen on use.
-export const FORBIDDEN_BOOT_PACKAGES = [/^@xyflow\//, /^d3-/, /^(unified|micromark|mdast-util-from-markdown|remark-parse|vfile)$/];
+export const FORBIDDEN_BOOT_PACKAGES = [/^@xyflow\//, /^d3-/, /^(unified|micromark|mdast-util-from-markdown|remark-parse|vfile)$/,
+  // The sign-in form's client; the boot reads the session with lib/sessionStore.
+  /^(better-auth|@better-auth\/|@better-fetch\/)/];
 // What one module directory (src/modules/<id>/) may bring into the boot JS, gzip,
 // estimated from each file's share of its chunk. A module not listed gets the
 // default, so a new module cannot bring a screen in without this check noticing.
@@ -128,7 +137,7 @@ export function checkBootReport(report, { total = BOOT_BUDGET_GZIP, caps = MODUL
   }
   const forbidden = (report.packages ?? []).filter((name) => FORBIDDEN_BOOT_PACKAGES.some((rule) => rule.test(name)));
   if (forbidden.length) {
-    problems.push(`the boot JS holds ${forbidden.join(", ")}, which only the board needs: ` +
+    problems.push(`the boot JS holds ${forbidden.join(", ")}, which only a screen loaded on use needs: ` +
       `import its types with \`import type\` (write an enum's value as its string) or load the screen on use`);
   }
   if (report.gzipTotal > total) {

@@ -548,6 +548,7 @@ export interface MediaUploads {
   created_at: Generated<Timestamp>;
   filename: string;
   node_id: string | null;
+  released_at: Timestamp | null;
   uploader_actor_id: string;
   workspace_id: string;
 }

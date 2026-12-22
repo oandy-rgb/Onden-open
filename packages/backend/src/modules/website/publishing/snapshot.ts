@@ -6,9 +6,12 @@
 
 import { BLOCK_ID_CHARS, PUBLISHED_EDGE_TYPES, stripLegacyIds, writeLegacyIds } from "@onden/markdown";
 import { validAnchorRangesByNote } from "../../../services/blockAnchors/index.js";
-import { q, withTransaction } from "../../../db.js";
+import { q } from "../../../db.js";
 import type { ActorCtx } from "../../../types.js";
-import { appendEventAsCurrentActor } from "../../../spine/currentActor.js";
+import { withIdempotencyClaim } from "../../../spine/idempotency.js";
+import { withEventTransaction } from "../../../spine/eventTransaction.js";
+import { assertAuthority } from "../../../spine/authority.js";
+import { appendEventAsCurrentActor, resolveCurrentActor } from "../../../spine/currentActor.js";
 import { CodedStatusError } from "../../../statusError.js";
 import { enqueueSiteOutput } from "../../../services/outbox.js";
 import { lastContentEdits } from "../../../services/history/index.js";
@@ -16,7 +19,9 @@ import { staticSiteUrl } from "./cname.js";
 import { overlaySiteConfig, publishedNodeIds, uniquePublishedSlugs } from "./publishedSet.js";
 import { scrubUnpublishedParents, attachPublishedTags, linkAliasesBySlug, publishedAliases, publishedNames, redactPayloadNodes } from "./redaction.js";
 import { nodesOf, readerHash, type PayloadEdge, type PayloadNode } from "./siteDiff.js";
-import { carryReleaseDates } from "./latestSnapshot.js";
+import { carryReleaseIds } from "./latestSnapshot.js";
+import { db } from "../../../dbKysely.js";
+import { mutate } from "../../../spine/mutate.js";
 import { carryEmbeddedPictures, pictureSourceList } from "./drawingEmbeds.js";
 import { presentationWords } from "./siteWords.js";
 import { forgetReplacedPages, prepareHandwritingPages, storeHandwritingPages, type PageFiles } from "./handwritingPages.js";
@@ -308,18 +313,24 @@ export async function buildAndEnqueueSnapshot(
   actor: SnapshotActor,
   opts: SnapshotOpts & { expectedHash?: string },
 ): Promise<Record<string, unknown> & { id: string; artifact_ref: string }> {
-  // One transaction with its snapshot row and pages push. READ COMMITTED:
-  // each read sees what had committed when it ran, not one frozen view.
-  return withTransaction(async () => {
-    const candidate = await buildCandidate(workspaceId, { ...opts, actor: opts.actor ?? asReader(actor) });
+  // Serialize the published set and its history with takedowns, edition removal
+  // and ownership transfer. A route check before rendering cannot cover that wait.
+  return withIdempotencyClaim(workspaceId, claim => withEventTransaction(workspaceId, async () => {
+    await claim();
+    const current = await resolveCurrentActor(actor, workspaceId);
+    await assertAuthority(current, { kind: "principal_admin" });
+    const candidate = await buildCandidate(workspaceId, { ...opts, actor: current });
     if (opts.expectedHash !== undefined && candidateHash(candidate) !== opts.expectedHash) throw new PublishPreviewStale();
     const { homeNodeId } = candidate;
     const artifactRef = (await staticSiteUrl(workspaceId)) ?? "/site/";
-    await carryReleaseDates(workspaceId, nodesOf(candidate.payload));
+    await carryReleaseIds(workspaceId, nodesOf(candidate.payload));
 
+    // now() dates the transaction before the lock wait. Order by the write
+    // itself, even for two snapshots in one transaction or one clock tick.
     const snapshot = await q<Record<string, unknown> & { id: string; artifact_ref: string }>(
-      `INSERT INTO publish_snapshots (workspace_id, title, home_node_id, event_cursor, payload, artifact_ref)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO publish_snapshots (workspace_id, title, home_node_id, event_cursor, payload, artifact_ref, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, GREATEST(clock_timestamp(),
+         (SELECT max(created_at) + interval '1 microsecond' FROM publish_snapshots WHERE workspace_id = $1)))
        RETURNING *`,
       [workspaceId, candidate.title, homeNodeId, candidate.eventCursor, candidate.payload, artifactRef],
     );
@@ -333,14 +344,14 @@ export async function buildAndEnqueueSnapshot(
     // ER4: external=true — restore must NOT try to "undo" a publish.
     // The actor is re-read under the event lock (appendEventAsCurrentActor): one removed after the route's site-admin check is refused
     // 401 and this whole transaction — snapshot row, pages push — rolls back, instead of the database's actor check answering 500.
-    const eventId = await appendEventAsCurrentActor(asReader(actor), workspaceId,
+    const eventId = await appendEventAsCurrentActor(current, workspaceId,
       "PUBLISH_SNAPSHOT_CREATED", "publish_snapshot", snap.id,
       { artifact_ref: artifactRef, home_node_id: homeNodeId, side_effects: opts.sideEffects ?? {} },
       { external: true, txMeta: { ui_context: opts.uiContext ?? "publish.dialog" } },
     );
     await enqueueSiteOutput({ workspaceId, snapshotId: snap.id, triggeredByEventId: eventId });
     return snap;
-  });
+  }));
 }
 
 /** Draw and store the handwriting pages a publish with `opts` would name,
@@ -353,6 +364,22 @@ export async function warmHandwritingPages(workspaceId: string, actor: SnapshotA
   await storeHandwritingPages(workspaceId, candidate.handwritingPages, actor.id);
 }
 
+export async function removeEdition(actor: ActorCtx, workspaceId: string, snapshotId: string) {
+  await mutate({
+    actor, workspaceId, authority: { kind: "principal_admin" },
+    event: { type: "PUBLISH_SNAPSHOT_REMOVED", targetType: "publish_snapshot", targetId: snapshotId, external: true },
+    apply: async ({ eventId }) => {
+      const current = await db.selectFrom("publish_snapshots").select("id").where("workspace_id", "=", workspaceId)
+        .orderBy("created_at", "desc").orderBy("id", "desc").limit(1).executeTakeFirst();
+      if (current?.id === snapshotId.toLowerCase()) throw new CodedStatusError(409, "current_snapshot", "This edition is live. Publish a new edition before deleting this one.");
+      const removed = await db.deleteFrom("publish_snapshots").where("workspace_id", "=", workspaceId)
+        .where("id", "=", snapshotId).returning("id").executeTakeFirst();
+      if (!removed || !current) throw new CodedStatusError(404, "snapshot_missing", "This edition is no longer available. Nothing was deleted.");
+      await enqueueSiteOutput({ workspaceId, snapshotId: current.id, triggeredByEventId: eventId });
+    },
+  });
+}
+
 /** The back-office list of published snapshots (titles, node counts, artifact
  *  refs; no payload), newest first, at most 20. For the site admin only. */
 export async function listSnapshots(workspaceId: string) {
@@ -362,7 +389,7 @@ export async function listSnapshots(workspaceId: string) {
             artifact_ref, created_at
      FROM publish_snapshots
      WHERE workspace_id = $1
-     ORDER BY created_at DESC
+     ORDER BY created_at DESC, id DESC
      LIMIT 20`,
     [workspaceId],
   );
@@ -380,7 +407,7 @@ export async function listSnapshots(workspaceId: string) {
 // may remove something; a site never published has nothing to take down.
 export async function republishSite(workspaceId: string, _actor: SnapshotActor): Promise<boolean> {
   const last = await q<{ id: string }>(
-    `SELECT id FROM publish_snapshots WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT 1`,
+    `SELECT id FROM publish_snapshots WHERE workspace_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`,
     [workspaceId],
   );
   if (!last.rows[0]) return false;

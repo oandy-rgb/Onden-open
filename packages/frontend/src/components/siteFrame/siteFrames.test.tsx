@@ -5,7 +5,7 @@ import { renderToString } from "react-dom/server";
 import { beforeAll, describe, expect, it } from "vitest";
 import { loadAllEnhancers } from "@onden/markdown";
 import { defaultBoxes, defaultFrames, type SiteBoxes } from "@onden/site";
-import { ArticleFrame, HomeBody, TagFrame } from "./SiteFrames";
+import { ArticleFrame, HomeBody, RecentFrame, SiteHeader, TagFrame } from "./SiteFrames";
 import { readSiteData, type SiteData, type SiteSnapshot } from "./siteModel";
 import type { PublishedNode } from "../templates/publishedCore";
 import type { DiagramLayout } from "@onden/markdown";
@@ -97,6 +97,11 @@ const article = (d: SiteData, id = "guide") => renderToString(<ArticleFrame data
 
 describe("home page body", () => {
   const out = renderToString(<HomeBody data={data()} />);
+
+  it("does not wrap a custom home canvas in the space reader", () => {
+    const draw = (space: boolean) => renderToString(<HomeBody data={withBoxes({}, { reading: { cover: true, preview: true, space } })} />);
+    expect(draw(true)).toBe(draw(false));
+  });
 
   it("draws every component type from ids and the site's metadata", () => {
     for (const marker of ["s-cover", "s-sidebar", "s-switcher", "s-center", "s-cards", "s-view--list", "s-view--cards", "s-view--table", "s-view--timeline", "s-card"]) {
@@ -209,5 +214,38 @@ describe("tag frame", () => {
     expect(renderToString(<TagFrame data={unpublished} tagId="tag-garden" page={page} />)).not.toContain("s-tag__description");
     const off = withBoxes({ "tag.desc": null });
     expect(renderToString(<TagFrame data={off} tagId="tag-garden" page={off.design.tag_pages["tag-garden"]!} />)).not.toContain("s-tag__description");
+  });
+});
+
+describe("space layout navigation", () => {
+  const space = () => withBoxes({}, { reading: { cover: true, preview: true, space: true } });
+
+  it("draws the note tree beside an index, kept out of the search index", () => {
+    const out = renderToString(<RecentFrame data={space()} />);
+    expect(out).toContain("s-space-notes");
+    expect(out).toMatch(/<aside class="s-space-notes" data-pagefind-ignore=""/);
+  });
+
+  it("draws no tree for a site with no published notes", () => {
+    const out = renderToString(<RecentFrame data={{ ...space(), nodes: [] }} />);
+    expect(out).toContain("data-space-reader");
+    expect(out).not.toContain("s-space-notes");
+  });
+});
+
+describe("recent updates", () => {
+  it("uses public content dates, includes articles past the first ten and omits the home and tag notes", () => {
+    const d = data();
+    const older = Array.from({ length: 12 }, (_, i) => node("n" + i, "Article " + i, "body"));
+    const all = { ...d, nodes: [...d.nodes, ...older, node("updates", "最新文章", "", { updated_at: "2026-04-01T00:00:00Z" })] };
+    expect(renderToString(<SiteHeader data={all} />)).toContain('href="/site/updates/recent/"');
+    const out = renderToString(<RecentFrame data={all} />);
+    expect(out).toContain("最近更新");
+    expect(out.match(/<li>/g)).toHaveLength(17);
+    expect(out.indexOf("最新文章")).toBeGreaterThan(0);
+    expect(out.indexOf("最新文章")).toBeLessThan(out.indexOf("Article 11"));
+    expect(out).not.toContain('href="/site/tag-garden"');
+    expect(out).not.toContain("首頁");
+    expect(renderToString(<RecentFrame data={{ ...d, nodes: [] }} />)).toContain("還沒有發布文章");
   });
 });

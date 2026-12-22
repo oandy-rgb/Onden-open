@@ -25,6 +25,8 @@ type Props = {
   onPreset: (preset: HomePresetId) => void;
   look: SiteStyle;
   onLook: (look: SiteStyle) => void;
+  space: boolean;
+  onSpace: (on: boolean) => void;
   readerOnly: boolean;
   onReaderOnly: (on: boolean) => void;
   saveText: string | undefined;
@@ -78,6 +80,12 @@ export default function SetupBar(p: Props) {
           {HOME_PRESET_IDS.map((id) => <option key={id} value={id}>{presetWord(HOME_PRESETS[id].label)}</option>)}
         </Select>
       </label>
+      {p.page === "note" && (
+        <div className="ss-bar__group">
+          <Switch on={p.space} label={t("Onden space layout")} onChange={p.onSpace} />
+          <span className="ss-bar__label">{t("Onden space layout")}</span>
+        </div>
+      )}
       <LookButton look={p.look} onLook={p.onLook} />
       <div className="ss-bar__group">
         <Switch on={p.readerOnly} label={t("Show only what readers see")} onChange={p.onReaderOnly} />

@@ -25,6 +25,7 @@ import { workspaceSwitch } from "./helpers/workspaceSwitch.js";
 import { mountedRoutes, type MountedRoute } from "./helpers/appRoutes.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
+import { fillPath } from "./helpers/sweepFillPath.js";
 import { snapshot, diffSnapshots, tablesMentioning } from "./helpers/workspaceSnapshot.js";
 import { SWEEP_SECRET_KEY, buildSweepObjects, fieldsUsed, needlesOf, type SweepObjects, type SweepSide } from "./helpers/sweepWriteWorld.js";
 import { startFakeMessagesService } from "./helpers/fakeMessagesService.js";
@@ -77,14 +78,6 @@ async function sideOf(label: string): Promise<SweepSide> {
   const ext = `sweepw-${label}-${STAMP}`;
   await q(`UPDATE actors SET external_id = $2 WHERE id = $1`, [w.actor.id, ext]);
   return { ws: w.ws, owner: w.actor, ownerExternalId: ext };
-}
-
-function fillPath(route: string, params: Record<string, string> = {}): string {
-  return route.replace(/:([A-Za-z_]+)(?:\{[^}]*\})?/g, (_m, name: string) => {
-    const v = params[name];
-    if (v === undefined) throw new Error(`no value for :${name} in ${route}`);
-    return encodeURIComponent(v);
-  });
 }
 
 async function send(who: SweepSide, method: string, route: string, req: SweepRequest): Promise<{ res: Response; path: string }> {
@@ -201,6 +194,8 @@ describe.skipIf(!enabled)("cross-workspace write sweep with valid requests (real
     PASSWORD_LOGINS.add(D.ownerExternalId);
     aObjects = await buildSweepObjects(A, "A");
     aNeedles = needlesOf(aObjects);
+    // C has a site of its own: deleting an edition answers 404 to a workspace that never published, before anyone asks whose edition it is
+    await buildSweepObjects(C, "C", new Set(["edition"]));
     writes = mountedRoutes(app, (m) => ["POST", "PUT", "PATCH", "DELETE"].includes(m)).filter((r) => !SKIP(r.path));
     for (const r of writes) {
       const content = WRITE_CONTENT[keyOf(r)];
@@ -268,6 +263,9 @@ describe.skipIf(!enabled)("cross-workspace write sweep with valid requests (real
       if (!content) continue;
       const own = mode === "cross" ? aObjects : early.get(`${keyOf(r)} C`) ?? await buildSweepObjects(C, "C", fieldsUsed(content));
       for (const req of asList(content(own, aObjects))) {
+      // an object the world did not build gives an empty id: the request would miss the route and be "refused" without testing anything
+      const empty = Object.entries(req.params ?? {}).filter(([, v]) => !v).map(([name]) => name);
+      if (empty.length) { failures.push(`${keyOf(r)}: the ${mode} request has no value for ${empty.join(", ")} (buildSweepObjects did not build it)`); continue; }
       const { res, path } = await send(C, r.method, r.path, req);
       const echoed = [...aNeedles.filter((n) => path.includes(n) || JSON.stringify(req.json ?? "").includes(n))];
       const text = await answerOf(res, echoed);

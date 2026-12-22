@@ -61,6 +61,10 @@
       "tier": "block",
       "reason": "main 已知紅清單（合併閘門的一部分）"
     },
+    "real-Postgres shard plan": {
+      "tier": "block",
+      "reason": "真 Postgres 各分片合起來要剛好是全部測試檔，少一個檔就是沒人跑它（資料可靠）"
+    },
     "guard tiers and must-fix ledger": {
       "tier": "block",
       "reason": "守門分級完整、帳本只由合併閘門增加（合併閘門的一部分）"
@@ -934,6 +938,10 @@
     "packages/markdown/src/test/guards/knownRedOnMain.guard.test.ts": {
       "tier": "block",
       "reason": "main 已知紅清單（合併閘門的一部分）"
+    },
+    "packages/markdown/src/test/guards/pgShardPlan.guard.test.ts": {
+      "tier": "block",
+      "reason": "真 Postgres 分片不漏不重、決定性與空片（合併閘門的一部分）"
     },
     "packages/markdown/src/test/guards/licencePolicy.guard.test.ts": {
       "tier": "block",

@@ -147,7 +147,9 @@ describe.skipIf(!isTestDatabase())("migrations 195 and 196 on a production-shape
     // What the person sees before: the cards of the old shape are the note and paragraphs on the review tag.
     cardsBefore = [id["card note"], ...Array.from({ length: 6 }, (_, i) => id[`paragraph ${i + 1}`])].sort();
     scheduleBefore = await schedules();
-    previewBefore = (await q<Record<string, unknown>>(PREVIEW)).rows;
+    // The preview reads every module tag of the shared database, other files' leftovers included (a trashed inbox tag that another file left
+    // reads "untouched (still read)" whatever its state): this test checks the tags it made, in its two workspaces.
+    previewBefore = (await q<Record<string, unknown>>(PREVIEW)).rows.filter((row) => row.workspace_id === ws || row.workspace_id === other);
     await seedQ(M195);
     await seedQ(M196);
     for (const row of previewBefore) {

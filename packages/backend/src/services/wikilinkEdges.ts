@@ -48,11 +48,22 @@ function linkMatchesNodeSql(n: string, s: string, linksLc: string, linkSlugs: st
     ))`;
 }
 
-/** The `aliases` attribute row `a` holds one of the link targets `linksLc` (linkMatchesNodeSql's alias rule). Aliases are stored as a JSON array string
- *  (frontmatter import): any element matches, case-insensitively in NFC; a non-array value (a single bare alias) is matched whole. */
+/** An `aliases` attribute value as a SQL text[] (the one SQL definition of how a value is read as a list; linkMatchesNodeSql's alias rule, linkCandidatesSql and
+ *  nodeAliasesSql all read it so. The TypeScript readers — the frontend's noteAliases and export's attributeValues — are
+ *  separate and differ on some values: noteAliases drops non-string elements, attributeValues keeps `[WIP] plan` as one alias): a JSON array string (frontmatter import) is read element by element, any other value is one alias (a single bare alias),
+ *  and a value that starts with `[` but is no JSON array holds no alias. It never raises: Postgres may run it for every `aliases` row of the table, not only
+ *  the rows of the notes asked about (a hashed sub-plan reads them all, whichever the planner judges cheaper), so one such value anywhere would otherwise
+ *  fail the save of an unrelated note. Nested CASEs, so that the cast is only tried on text that parses (an AND does not promise its order). */
+function aliasListSql(value: string): string {
+  return `(CASE WHEN ${value} LIKE '[%'
+             THEN (CASE WHEN pg_input_is_valid(${value}, 'jsonb') THEN ARRAY(SELECT jsonb_array_elements_text(${value}::jsonb)) ELSE '{}'::text[] END)
+             ELSE ARRAY[${value}] END)`;
+}
+
+/** The `aliases` attribute row `a` holds one of the link targets `linksLc` (linkMatchesNodeSql's alias rule): any alias of aliasListSql matches,
+ *  case-insensitively in NFC. */
 function aliasNamedSql(a: string, linksLc: string): string {
-  return `((${a}.value LIKE '[%' AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(${a}.value::jsonb) alias WHERE lower(normalize(alias, NFC)) = ANY(${linksLc})))
-           OR (${a}.value NOT LIKE '[%' AND lower(normalize(${a}.value, NFC)) = ANY(${linksLc})))`;
+  return `EXISTS (SELECT 1 FROM unnest(${aliasListSql(`${a}.value`)}) alias WHERE lower(normalize(alias, NFC)) = ANY(${linksLc}))`;
 }
 
 /** The columns of a note the link look-ups read, and all notesWithIdsSql gives (never a row a client gets). */
@@ -283,10 +294,7 @@ const LINK_CHAR = String.raw`[^]\n|#]`;
  *  a bare value is one alias, no attribute is '{}'. relinkTarget and the
  *  published site's link redaction read aliases through this. */
 export function nodeAliasesSql(n: string): string {
-  return `COALESCE((SELECT CASE WHEN a.value LIKE '[%'
-                              THEN ARRAY(SELECT jsonb_array_elements_text(a.value::jsonb))
-                              ELSE ARRAY[a.value] END
-                    FROM node_attributes a WHERE a.node_id = ${n}.id AND a.key = 'aliases'), '{}')`;
+  return `COALESCE((SELECT ${aliasListSql("a.value")} FROM node_attributes a WHERE a.node_id = ${n}.id AND a.key = 'aliases'), '{}')`;
 }
 
 /** Reverse of syncWikilinkEdges: re-derive the wikilink edges INTO each of

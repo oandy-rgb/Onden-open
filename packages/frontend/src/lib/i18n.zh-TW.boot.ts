@@ -61,7 +61,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Standard": "標準",
   "Large": "大",
   "Colours": "顏色",
-  "Custom": "自訂",
   "Reduce motion": "減少動態效果",
 
   // ── First-contact (login / storage / server setup) ──
@@ -96,8 +95,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
 
   // ── Quick capture ──
   "Quick capture": "記一筆",
-  "Reminder: {title}": "提醒：{title}",
-  "Time to start": "該開始了",
   "Close": "關閉",
   "Only me": "只有我",
   "Everyone": "所有成員",
@@ -203,7 +200,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Info": "資訊",
   "Ask AI about this note": "問 AI 這則筆記",
   "Back to notes list": "返回筆記列表",
-  "In “{note}”": "在「{note}」裡",
   "From {title}": "來自 {title}",
   "From the {date} journal": "來自 {date} 日記",
   "Undo": "復原",
@@ -501,11 +497,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Failed to load events": "無法載入歷史",
   "Read cancelled": "已取消讀取",
   "Read timed out": "讀取逾時",
-  "Overdue since {date} · {title}": "自 {date} 起逾期 · {title}",
-  "Overdue · {title}": "逾期 · {title}",
-  "Due today · {title}": "今天到期 · {title}",
-  "Overdue: {title}": "逾期：{title}",
-  "Due today: {title}": "今天到期：{title}",
   "Please sign in again.": "請重新登入。",
   "This server needs to be updated before your changes can be sent. They are kept on this device and will be sent once it is.": "伺服器需要更新，你的修改才能送出。修改已存在這台裝置上，更新後會自動送出。",
   "This screen is an old version. Reload it before you edit; what you just typed is still here.": "這個畫面是舊版，請重新載入後再編輯；你剛打的內容還在。",

@@ -7,7 +7,7 @@
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 const sendOrQueue = vi.fn();
 vi.mock("../lib/data/writeQueue", async (original) => ({
@@ -42,7 +42,7 @@ import { taskDayItems } from "../lib/tasks";
 import type { ContentNode, NodeTask } from "../lib/api";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { PREFS, setPref } from "../lib/prefs";
-import { resetAppState, setData } from "../lib/appStore";
+import { resetAppState, setAppState, setData } from "../lib/appStore";
 import { addDays, todayId } from "../lib/localDate";
 import { clockInstant } from "../lib/dayWindow";
 import { clearPhoneLayout } from "./phoneMedia";
@@ -59,11 +59,11 @@ const props = { online: true, target: null, onOpenNode: vi.fn(), onRefresh: vi.f
 const today = todayId();
 
 beforeEach(() => {
-  resetAppState();
+  resetAppState({ bootstrapped: true });
   sendOrQueue.mockReset().mockResolvedValue(undefined);
   lens.mockReset().mockImplementation(async (date: string) => dayLensOf(date));
   props.onOpenNode.mockReset();
-  setData((s) => ({ ...s, workspace: { ...s.workspace, modules: ["daily", "tasks"] } }));
+  setData((s) => ({ ...s, workspace: { ...s.workspace, id: "ws", modules: ["daily", "tasks"] } }));
   bindAccountStorage("day-timeline-test", "");
   rememberPickedDay(today, today);
   localStorage.clear();
@@ -210,6 +210,18 @@ describe("the time grid (the Tasks page's calendar, DayPane; the Journal page ha
 });
 
 describe("the top bar's 「接下來」 tag", () => {
+  it("does not present the only task seen so far as next when an earlier one is still loading", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-30T06:00:00") });
+    const day = todayId();
+    const later = task("later", day, { time: "15:00" });
+    setAppState({ cachedRelationsPending: true });
+    setData((s) => ({ ...s, tasks: [later] }));
+    render(<NextUpTag onOpen={vi.fn()} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    act(() => setAppState((s) => ({ cachedRelationsPending: false, data: { ...s.data, tasks: [later, task("first", day, { time: "09:00" })] } })));
+    expect(screen.getByRole("button")).toHaveTextContent("09:00 first");
+  });
+
   it("shows the next timed task with the minutes left, and nothing without one", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-30T06:00:00Z") });
     const day = todayId();

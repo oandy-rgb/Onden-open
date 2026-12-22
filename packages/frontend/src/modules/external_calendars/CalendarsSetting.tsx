@@ -126,7 +126,7 @@ export default function CalendarsSetting({ ctx }: { ctx: SettingContext }) {
   const full = (list?.calendars.length ?? 0) >= MAX_CALENDARS;
   return (
     <section className="cal-setting" aria-label={t("External calendars")}>
-      <h3 className="cal-title">{t("External calendars")}</h3>
+      <h3 className="cal-setting-title">{t("External calendars")}</h3>
       <p className="cal-help">{t("Paste a calendar's iCal link to see its events on your timeline. They are only shown, never changed, and only you can see them.")}</p>
       {!online && <p className="cal-note">{t("Connect to the server to add or change calendars.")}</p>}
       {loadFailed && <p className="cal-note">{t("The calendars couldn't be loaded.")}</p>}

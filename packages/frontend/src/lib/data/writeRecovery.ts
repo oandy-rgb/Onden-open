@@ -5,7 +5,7 @@ import { onAppResume } from "../appResume";
 import { randomUUID } from "../uuid";
 import { getRejectedWrites, rejectPendingWrite, storeRejectedWrite, dismissRejectedWrite, type RejectedWrite, type PendingWrite } from "../localDb";
 import { WriteStorageError, markRecoveryEntryShown } from "./writeErrors";
-import { targetsEntity, type WriteTarget } from "../pendingWriteTargets";
+import { targetIds, targetsEntity, type WriteTarget } from "../pendingWriteTargets";
 import { noteSizeProblem } from "@onden/markdown";
 import { hostCan } from "../hostCapabilities";
 import { parseFields } from "./patchedBody";
@@ -135,6 +135,8 @@ function textLines(body: string | null): Set<string> {
 
 function newerCoversOlder(newer: RejectedWrite, older: RejectedWrite): boolean {
   if (newer.method !== older.method || newer.path !== older.path || newer.rejection !== older.rejection) return false;
+  // A tick moved to recovery after a rename has no title. Removing its card must not discard the rename.
+  if (targetIds(newer, "task").length) return previewOf(newer.body) === previewOf(older.body);
   if (newer.method === "POST") return previewOf(newer.body) === previewOf(older.body);
   // A field or a cell is replaced by its latest value; only a note save is text that accumulates.
   if (!NOTE_SAVE_PATH.test(newer.path)) return true;

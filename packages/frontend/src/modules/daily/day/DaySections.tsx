@@ -13,7 +13,6 @@ import EmptyState from "../../../components/EmptyState";
 import { Button } from "../../../components/ui";
 import type { ContentNode } from "../../../lib/api";
 import { useAppSelector } from "../../../lib/appStore";
-import { useWorkspaceTasksRead } from "../../../lib/data";
 import { findBacklinkSnippet } from "../../../lib/backlinks";
 import { setPendingCursor } from "../../../lib/cursorHandoff";
 import { tn, useT } from "../../../lib/i18n";
@@ -23,6 +22,7 @@ import type { DayItem } from "@onden/markdown";
 import { itemTimeText } from "./dayItemText";
 import { dayItemNoteId, useDayItemActions } from "./dayTaskWrites";
 import { finishedTaskItems } from "./finishedTasks";
+import TasksUnreadable from "../../../components/TasksUnreadable";
 import { useDayItems } from "./useDayItems";
 import type { LensNote } from "./useDayLens";
 
@@ -43,9 +43,11 @@ type Props = {
 export default function DayBelow({ date, today, day, captures, nodes, tasksOn, onOpenNode, onOpenView }: Props) {
   const t = useT();
   const edges = useAppSelector((s) => s.data.edges);
-  const { items, lens } = useDayItems(date, today);
+  const { items, lens, lensLoading, tasksRead } = useDayItems(date, today);
 
-  const taskRows = useWorkspaceTasksRead().value;
+  const taskRows = tasksRead.value;
+  const tasksUnreadable = tasksOn && tasksRead.status === "unreadable";
+  const tasksLoading = tasksOn && tasksRead.status === "loading";
   const tasks = useMemo(() => (tasksOn ? items.filter((i) => i.kind === "task") : []), [items, tasksOn]);
   // Today: what is not done yet. A later day: everything scheduled on it. A past day: no line. No way to the Tasks
   // page (on it already: its 日記 panel): no line, but the day is not one with nothing on it.
@@ -74,6 +76,8 @@ export default function DayBelow({ date, today, day, captures, nodes, tasksOn, o
 
   if (todoCount === 0 && finished.length === 0 && captures.length === 0 && made.length === 0 && mentions.length === 0) {
     if (leftToDo > 0) return null;
+    if (tasksUnreadable) return <TasksUnreadable />;
+    if (tasksLoading || lensLoading) return <EmptyState size="inline" role="status" title={t("Loading…")} />;
     return <EmptyState size="inline" title={t("No tasks or records on this day, and no note mentions it yet.")} />;
   }
   return (
@@ -81,11 +85,11 @@ export default function DayBelow({ date, today, day, captures, nodes, tasksOn, o
       {todoCount > 0 && (
         // One whole row you can press (not a small text link): what is left, and the way to the Tasks page.
         <Button variant="secondary" className="day-todo-row" onClick={() => onOpenView?.("tasks")}>
-          <span className="day-todo-text">
+          {!tasksLoading && !tasksUnreadable && <span className="day-todo-text">
             {date === today
               ? tn("{n} thing left to do", "{n} things left to do", todoCount)
               : tn("{n} thing scheduled", "{n} things scheduled", todoCount)}
-          </span>
+          </span>}
           <span className="day-todo-go">{t("Go to Tasks ›")}</span>
         </Button>
       )}

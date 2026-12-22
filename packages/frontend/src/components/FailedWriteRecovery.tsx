@@ -2,34 +2,50 @@
 // rejected. Only unconfirmed input can be requeued here; a known refusal needs
 // a user's new decision, not another automatic attempt at the same operation.
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { copyText } from "../lib/clipboard";
-import { X } from "lucide-react";
-import { addToast, getNode } from "../lib/appStore";
-import { clampNoteTitle, ellipsize } from "@onden/markdown";
-import { targetIds } from "../lib/pendingWriteTargets";
-import { untitledTitle } from "../lib/noteLabel";
-import { noteWriter, writeErrors } from "../lib/data";
+// This part is in the boot JS and always mounted, so no failure goes unheard; the cards load beside it.
+
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import OptionalPartBoundary from "./OptionalPartBoundary";
+import { useT } from "../lib/i18n";
+import { Button, TopLayerPortal, layerClass } from "./ui";
+import { addToast } from "../lib/appStore";
+import { writeErrors } from "../lib/data";
 // Direct import: through the index Rollup warns of a cross-chunk cycle (lib/data/index.ts re-exports sync.ts).
 // eslint-disable-next-line onden/module-entry
 import { dataSync, recovery } from "../lib/data/sync";
-import type { OfflineQueueFailedDetail, LostWrite } from "../lib/data";
-import { useT } from "../lib/i18n";
-import { randomUUID } from "../lib/uuid";
-import "./FailedWriteRecovery.css";
-import { Button, Pressable, TopLayerPortal, layerClass } from "./ui";
+import type { OfflineQueueFailedDetail } from "../lib/data";
+import { lazyWithReload } from "../lib/lazyWithReload";
 import { onWindow } from "../lib/globalEvents";
+// Here, not beside the cards: the notice for cards that did not load is drawn with it too.
+import "./FailedWriteRecovery.css";
 
-/** How much of an input the panel draws. The whole input stays in recovery and 「複製」 copies all of it; drawing a long
- *  note's text in full (one copy per failed save) put millions of characters on the page (issue #2391). */
-const SHOWN_CHARS = 4000;
-const shownPart = (text: string) => ellipsize(text, SHOWN_CHARS);
+const loadCards = () => import("./FailedWriteRecoveryCards");
+const Cards = lazyWithReload(loadCards);
+
+// The cards file did not load (the preload failed, then the connection went): the changes are still kept, and this
+// plain notice says so and loads the cards again. Its wording is in the boot dictionary, like the rest of this part.
+function CardsMissing({ onRetry }: { onRetry: () => void }) {
+  const t = useT();
+  return (
+    <TopLayerPortal>
+      <div className={`${layerClass.fixed} failed-write-recovery`} role="alert">
+        <div className="fwr-card">
+          <span className="fwr-title">{t("Some changes were not saved. They are kept, but the recovery panel could not load.")}</span>
+          <div className="fwr-actions"><Button type="button" variant="secondary" onClick={onRetry}>{t("Load again")}</Button></div>
+        </div>
+      </div>
+    </TopLayerPortal>
+  );
+}
 
 export default function FailedWriteRecovery() {
-  const t = useT();
   const lost = useSyncExternalStore(recovery.subscribe, recovery.list, recovery.list);
-  const [busy, setBusy] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useState(false);
+  // A lazy component keeps its failure, so loading again needs a new one.
+  const [cards, setCards] = useState({ attempt: 0, Cards });
+
+  // Fetched as soon as the workspace is up, not when the first card is due: that moment is often one with no connection.
+  useEffect(() => { void loadCards().catch(() => null); }, []);
 
   useEffect(() => {
     void recovery.refresh().catch(error => writeErrors.report(error, addToast));
@@ -40,95 +56,11 @@ export default function FailedWriteRecovery() {
     return onWindow(dataSync.QUEUE_FAILED_EVENT, onFailed);
   }, []);
 
-  const remove = useCallback(async (id: string) => {
-    setBusy(current => new Set(current).add(id));
-    try { await recovery.remove(id); }
-    catch (error) { writeErrors.report(error, addToast); }
-    finally { setBusy(current => { const next = new Set(current); next.delete(id); return next; }); }
-  }, []);
-
-  const retry = useCallback(async (w: LostWrite) => {
-    // Keep the recovery mirror during the asynchronous IndexedDB commit so a
-    // reload while retrying cannot erase the only durable copy.
-    const key = w.idemKey ?? randomUUID();
-    if (!w.idemKey) recovery.setKey(w.id, key);
-    if (!await recovery.requeue(w.method, w.path, w.body, key)) return;
-    await remove(w.id);
-    // Queued is not sent: send it now, or the text would wait for the next sync round with the entry already gone.
-    await dataSync.flushQueue().catch(error => writeErrors.report(error, addToast));
-  }, [remove]);
-
-  // The note a refused save was meant for was deleted elsewhere: its text can still become a note of its own.
-  const keepAsNewNote = useCallback(async (w: LostWrite) => {
-    if (!w.noteText) return;
-    const firstLine = w.noteText.markdown.trim().split("\n", 1)[0]!.trim();
-    const title = clampNoteTitle((w.noteText.title ?? "").trim() || firstLine) || untitledTitle();
-    try { await noteWriter.create({ title, markdown: w.noteText.markdown }); }
-    catch { return; } // the writer reported why; the entry stays
-    await remove(w.id);
-  }, [remove]);
-
-  const copy = useCallback((w: LostWrite) => copyText(w.text), []);
-
   if (lost.length === 0) return null;
-
-  if (collapsed) return (
-    <TopLayerPortal>
-      <div className={`${layerClass.fixed} failed-write-recovery fwr-collapsed`}>
-        <Button type="button" variant="secondary" onClick={() => setCollapsed(false)}>
-          {t("Recovery inputs ({n})", { n: lost.length })}
-        </Button>
-      </div>
-    </TopLayerPortal>
-  );
-
+  const retry = () => setCards(({ attempt }) => ({ attempt: attempt + 1, Cards: lazyWithReload(loadCards) }));
   return (
-    <TopLayerPortal>
-      <div className={`${layerClass.fixed} failed-write-recovery`} role="alert" aria-live="assertive">
-        <Button type="button" variant="secondary" className="fwr-collapse" onClick={() => setCollapsed(true)}>
-          {t("Minimize recovery panel")}
-        </Button>
-        {lost.map((w) => (
-          <div key={w.id} className="fwr-card">
-            <div className="fwr-head">
-              <span className="fwr-title">{t(w.rejection ? "This change was rejected" : "This change couldn't be saved")}</span>
-              <Pressable
-                type="button"
-                className="fwr-dismiss"
-                onClick={() => void remove(w.id)}
-                disabled={busy.has(w.id)}
-                aria-label={t(w.rejection ? "Remove recovery copy" : "Dismiss")}
-                title={t(w.rejection ? "Remove recovery copy" : "Dismiss")}
-              >
-                <X size={16} />
-              </Pressable>
-            </div>
-            <p className="fwr-note">{t(w.unpersisted
-              ? "Recovery storage is not confirmed. Copy this input before leaving; it will not be sent again automatically."
-              : w.rejection && !w.text
-              ? "Nothing you typed is in this change. Remove it when you no longer need it."
-              : w.rejection
-              ? "Your input is saved on this device and will not be sent again automatically. Copy it before removing this recovery copy."
-              : "It wasn't queued and may be lost. Your text is below — try again or copy it somewhere safe.")}</p>
-            {w.rejection && <p className="fwr-note">{w.rejection}</p>}
-            {w.text && <pre className="fwr-content">{shownPart(w.text)}</pre>}
-            {w.text.length > SHOWN_CHARS && <p className="fwr-note">{t("Only the beginning is shown here ({n} more characters). Copy to get all of it.", { n: w.text.length - SHOWN_CHARS })}</p>}
-            <div className="fwr-actions">
-              {!w.rejection && <Button type="button" variant="primary" onClick={() => void retry(w)}>
-                {t("Try again")}
-              </Button>}
-              {w.rejection && w.noteText && targetIds(w, "node").some((id) => !getNode(id)) && (
-                <Button type="button" variant="primary" disabled={busy.has(w.id)} onClick={() => void keepAsNewNote(w)}>
-                  {t("Keep as a new note")}
-                </Button>
-              )}
-              {w.text && <Button type="button" variant="secondary" onClick={() => void copy(w)}>
-                {t("Copy to clipboard")}
-              </Button>}
-            </div>
-          </div>
-        ))}
-      </div>
-    </TopLayerPortal>
+    <OptionalPartBoundary key={cards.attempt} part="FailedWriteRecovery" fallback={<CardsMissing onRetry={retry} />}>
+      <Suspense fallback={null}><cards.Cards lost={lost} collapsed={collapsed} onCollapse={setCollapsed} /></Suspense>
+    </OptionalPartBoundary>
   );
 }

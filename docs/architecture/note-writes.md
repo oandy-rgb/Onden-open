@@ -1,7 +1,7 @@
 # 筆記寫入模組
 
 > 狀態：現行（最後確認 2026-12-04）
-> 涵蓋：packages/backend/src/services/nodeUpdate.ts, packages/frontend/src/lib/data/noteWriter.ts
+> 涵蓋：packages/backend/src/services/noteCreate.ts, packages/backend/src/services/savedTasks.ts, packages/backend/src/services/nodeUpdate.ts, packages/frontend/src/lib/data/noteWriter.ts
 
 > 總圖：一次寫入從按鍵到別台裝置收到的全貌，見[線上操作冪等提案的第 6 節](proposals/online-op-idempotency-2026-12-06.md#6-一次寫入的總圖跨前後端)。
 
@@ -19,7 +19,7 @@ API、SQLite、離線佇列、回復與錯誤提示。
 | `writeQueue.ts` | 提交與重播排序、持久化確認、固定冪等鍵、重試政策與同步計數 |
 | `writeErrors.ts` | 初次提交與重播共用的錯誤分類及使用者訊息 |
 | `writeRecovery.ts` | 未確認寫入的退出副本，以及直接／重播拒絕的持久復原輸入 |
-| `FailedWriteRecovery.tsx` | 顯示復原內容、複製、重試與清除；不再自行管理儲存格式 |
+| `FailedWriteRecovery.tsx`、`FailedWriteRecoveryCards.tsx` | 前者常駐、接住失敗事件；後者（用到前先抓好、不在開機 JS）顯示復原內容、複製、重試與清除；不自行管理儲存格式 |
 
 一般操作只需要表達意圖，例如 `writer.patch(id, { title })`。編輯器可以另傳
 `baseMarkdown` 保留伺服器三方合併所需資訊，以及 `keepalive` 表示頁面離開保存。
@@ -30,6 +30,8 @@ API、SQLite、離線佇列、回復與錯誤提示。
 以及錨點單位（錨點移完剛好落在已存的位置時也一樣）再寫一次，頭照樣結束，筆記不會被誤列成「有兩個版本」。不是在合併檢視上的存檔不多寫這一筆。
 
 ## 保存契約
+
+建立有內文的筆記（POST）或修改內文（PATCH）設定 `return_tasks: true` 時，伺服器可在成功回應附上 `saved_tasks`。writer 拆下這個欄位，不寫入筆記。只有明確回傳的空集合才清除該篇的任務。排隊、拒絕、未寫入或未附集合時，保留既有任務，等待一般同步。詳見[任務保存回應](proposals/frontend-state-model-2026-11-30.md#筆記保存的任務回應)。
 
 `submitWrite` 只在兩種情況下成功：
 
@@ -172,6 +174,11 @@ localStorage 也拒絕寫入，只能保留記憶體副本，無法承諾關閉�
 | 其他 HTTP 拒絕，例如 403、422 | 保存原請求為不可重播的復原輸入，仍拋出原拒絕；筆記操作回復受影響欄位 | 保存原請求為復原輸入，成功後退出重播；不自動重送 |
 | 佇列持久化失敗 | 拋出儲存錯誤、保留復原副本 | 本機確認失敗時停止；下次以同一冪等鍵重播 |
 | 筆記副本更新失敗但提交成功 | 保留提交結果，額外提示本機副本未更新 | 不把本機錯誤當成伺服器拒絕 |
+
+前景自動重送通常等 2、5、15 秒，之後每次等 60 秒。若一篇筆記重送收到 HTTP 500，還有另一篇筆記等在後面，
+前八次失敗之間每次最多等 8 秒。伺服器立即回答時，從首次重送算約 47 秒就能在同步狀態選「移到復原區」。
+這是等待時間，不含伺服器回應時間。背景分頁仍等回到前景才重送，裝置已知離線時不計次。
+第八次失敗起恢復一般退避，除非使用者手動移到復原區，否則仍按原順序和原鍵送出。
 
 ## 範圍與後續
 
@@ -322,6 +329,7 @@ UI 使用 `persistBootstrap`／`applySync`／`persistRemoteNode` 的回傳投影
 新增 `missingPendingNoteCreations` 處理已落盤 POST 的 content／canvas：遠端快照沒有新 ID 時，
 從請求重建必要內容並套用後續文字，不保留相同 ID 的舊鏡像 metadata／關聯；後續 DELETE 不再重建。
 worker 的 full／slim、sync 與冷啟動共用此契約；slim 清除進保存交易，失敗回滾。
+任務列同樣在讀出本機副本時疊上待送的欄位修改（`pendingTaskProjection`），見[任務保存回應](proposals/frontend-state-model-2026-11-30.md#筆記保存的任務回應)。
 `AppliedSyncDelta.pendingCreations` 是本機結果，在遠端刪除與相依清除後套用，不能由服務端欄位指定。
 UI 使用回傳投影，因此今日啟動不必各自查 queue，也不因重開遺漏新筆記而再建立。
 

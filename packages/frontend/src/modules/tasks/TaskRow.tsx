@@ -18,8 +18,6 @@ type Props = {
   today: string;
   /** The upcoming tab groups by day, so the day is not repeated on the row. */
   showWhen: boolean;
-  /** Ticked a moment ago: the row stays, struck through, until the tab changes. */
-  justDone?: boolean;
   disabled?: boolean;
   onToggle: (task: TaskItem) => void;
   onOpen: (task: TaskItem) => void;
@@ -33,9 +31,9 @@ type Props = {
   onSomeday?: (task: TaskItem) => void;
 };
 
-export default function TaskRow({ task, today, showWhen, justDone = false, disabled = false, onToggle, onOpen, onFocus, planDrag = false, onPlanToday, onSomeday }: Props) {
+export default function TaskRow({ task, today, showWhen, disabled = false, onToggle, onOpen, onFocus, planDrag = false, onPlanToday, onSomeday }: Props) {
   const t = useT();
-  const done = !isOpen(task.status) || justDone;
+  const done = !isOpen(task.status);
   const whenText = showWhen && task.whenDate && !done ? dayLabel(describeDay(task.whenDate, today), t) : null;
   const soon = deadlineIsSoon(task.deadline, today);
   // A past day sits on 今天 but is called late, as the due-soon notification calls it.

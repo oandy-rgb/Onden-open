@@ -26,6 +26,7 @@ import { persistActor } from "./helpers/persistActor.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { PROPS_SEED } from "./helpers/propsConfig.js";
 import { makeRng } from "./helpers/distSim/rng.js";
 
 registerShippedModules();
@@ -93,7 +94,7 @@ describe.skipIf(!enabled)("every note's [[links]] have their edges, whichever wa
   });
 
   it("the same vault imported in any order, in any number of batches, gives the same edges (seeded shuffle)", async () => {
-    const seed = Number(process.env.PROPS_SEED ?? Math.floor(Math.random() * 2 ** 31));
+    const seed = PROPS_SEED;
     const rng = makeRng(seed);
     const s = randomUUID().slice(0, 6);
     const results: string[][] = [];

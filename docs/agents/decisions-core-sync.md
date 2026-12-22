@@ -127,6 +127,7 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 - **部分套用不等於已核對。** 先隔離撤權，再套用各批；重試從當下本機集合重新計算，所有批次與最後
   核對成功才保存 epoch。中途例外或持續變動保留 gate，不回報完成；唯一例外：連不上伺服器，而且沒有任何已知未確認的內容（epoch 與本機確認過的相同、摘要沒顯示差異、沒有待檢查的被拒寫入）時放下 gate，顯示上次確認過的副本（與開機離線同一個限制；`maybeReconcileMembership`）。每次嘗試開始時取得 local IDs，
   避免把該次分頁期間才在本機建立的 ID 當成撤權；既有未提交草稿／佇列與跨嘗試的完整協調仍待盤。
+- **集合相同仍可能要補讀。** 離線更新任務遭拒時，不會有新事件。核對可見項目時只分批補讀仍能讀、沒有後續待送修改的目標，沿用相同的版本檢查與事件交接。
 - **membership 的事件位置只供交接。** `done.eventCursor` 表示同步還須實際讀過哪些事件，不能直接
   寫入 `last_event_id`。sync 沿原 since 繼續讀 delta，讀到該位置才解除 gate；補資料沿用已確認游標。
   本批不更改 bootstrap、事件游標 bigint 的既有 number 表示、cookie 驗證或真機離線保存契約。
@@ -356,6 +357,7 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 - **冷開先畫、再寫鏡像。** `paintThenPersist` 先讀佇列、畫面送出後才把 bootstrap 交給 worker。原本佇列讀取排在整份寫入之後，
   worker 一次只答一個請求，所以「先畫」實際上等了整份寫入（20k 筆記手機約 2 秒）。試過再加「等一個 frame、等 worker 安靜 1 秒」，
   量不出比單純換順序更好（誤差內），還讓 `multiTab.property.test.ts` 釘住的 KNOWN 重現序列（對開機時間差很敏感）失效，所以沒留。
+- **日誌仍有待送的任務修改。** 首次顯示、完整下載和重開時的第二階段都只對這次讀到的任務套用待送欄位。修改按佇列順序生效，不會把已移除的任務加回來。 下載時把這些任務記入補讀清單。若先前的改名已送達但回覆遺失，重送只會收到確認，清空待送後仍要核對另一台後來改的名稱。
 - **剛由伺服器填滿的鏡像，第一次核對不先升起 gate。** 沒有本機副本、整份 bootstrap（伺服器依讀取政策過濾）剛落地時，內容不可能比伺服器剛給的更舊，
   所以 `maybeReconcileMembership` 不再先遮住畫面（`mirrorFilledThisSession`）；核對照跑，digest 顯示集合不同、核對失敗或重試時仍升起（fail-closed）。
   有本機副本的重開不變：仍先升起，核對完才放下。
@@ -394,6 +396,8 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 - **協定閘門擋下的同步也算「沒問到」（2026-11-24 正式站）**：頁面和伺服器的同步協定不同時（`lib/protocolGate.ts`），同步請求根本不離開頁面，伺服器沒有回答任何事。`sync()` 在閘門關著時失敗，結果帶 `heldForUpdate`，`serverNotReached` 把它和連不到一樣看待：開機直接用本機副本、降遮罩、寫入進佇列，畫面上的「有新版，重新載入」是出口。`connectivity.ts` 在閘門關著時不排 5 秒重試（每次重試都會把狀態短暫切成連線、再升一次遮罩，畫面上列空間的元件又各問一次 `/api/spaces`）；閘門自己的變化（伺服器更新後 `onProtocolBlockChange(null)`）才開始下一次。頁面太舊時只等重新載入。測試：`src/test/firstOpenAfterUpdate.test.tsx`、`e2e/fullstack/firstOpenOfDay.spec.ts`。
 
 ## 晚到的回應不蓋掉已確認的保存：事件位置與水位（2026-11-16，取代 #1753 的 `updated_at` 規則；#1794 審查後定案）
+
+筆記建立（POST）和內文修改（PATCH）附帶的任務集合也走 `takeAnswer`。事件鎖內取得的 `saved_tasks.head` 和 `server_id` 用於判斷回應是否有效。這份集合只含該篇可讀任務，套用時不推進同步游標，其他事件仍由原同步路徑接收。
 
 - **原因**：一個在保存之前送出的同步請求，回應在保存確認之後才到，帶的是保存之前的資料，整份套用就把剛存好的蓋回去（記憶體與本機副本都是）。時間不是可靠的先後（伺服器時鐘會往回調）。
 - **伺服器**：`db.ts insertEvent` 在事件鎖下記下這筆 `domain_events.id`，提交之後才算數（`spine/eventPosition.ts`，`afterCommit`）；`eventPositionHeader.ts` 一個中介層把「這個請求最後提交的事件」放進 `X-Onden-Event-Position`。拒絕、沒有事件的寫入、回滾都沒有這個標頭；重送（同一個冪等鍵）回**原本的**位置（migration 212：`idempotency_keys.event_position`，與 claim 同一個交易寫入）。同步回應與 bootstrap 帶 `server_id`：由這台的節點 id 導出的值（`spine/stamps.ts serverIdentityField`，加固定用途字串取 SHA-256），不是節點 id 本身（節點 id 與標記不出現在任何給用戶端的回答裡，`syncStamps.integration`）；還原或 rebase 換了節點 id，它就跟著換，用戶端丟掉所有位置。單筆讀取 `GET /api/nodes/:id` 帶 `X-Onden-Read-Head`（讀列之前的 `MAX(id)`）。修剪事件（`pruneEvents`）不刪工作區最大的那一筆，`MAX(id)` 不會往下掉。`CLIENT_PROTOCOL` 升到 5：不說位置的伺服器與新頁面互相擋住，不會無聲沒有保護。

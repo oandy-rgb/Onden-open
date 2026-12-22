@@ -1,6 +1,7 @@
 // A unit that only moves forward shows the furthest of the heads that had not seen each other (spine/stampedMerge/unit.ts `FurthestShown`; dbUnits.ts RowSource
 // `conflicts: { furthest }`, today actor_prefs by its order_key: A59). The pure core only; the database end is test/prefsForwardTravel.integration.test.ts. Each claim
 // has its negative control (the same writes under `keep`, every table's default, show the later-written head).
+import { PROPS_SEED } from "./helpers/propsConfig.js";
 import { describe, expect, it } from "vitest";
 import { type ConflictRules, type Store, createRow, effectiveUnit, mergeStore, rowOf, writeField } from "../spine/stampedMerge/store.js";
 import { type Cell, type ConflictRule, type Stamp, conflictsOf, mergeUnit, settleHeads } from "../spine/stampedMerge/unit.js";
@@ -67,7 +68,7 @@ function furthestConverges(seed: number, r: ConflictRule): { same: boolean; furt
 
 describe("furthest, random histories of three nodes (moves made without seeing each other; partial exchanges)", () => {
   it("every node shows the same head, the furthest any node wrote", () => {
-    for (let seed = 1; seed <= 300; seed++) {
+    for (let seed = PROPS_SEED; seed < PROPS_SEED + 300; seed++) {
       const out = furthestConverges(seed, rule);
       expect(out.same, `seed ${seed}`).toBe(true);
       expect(out.furthest, `seed ${seed}`).toBe(true);
@@ -75,7 +76,7 @@ describe("furthest, random histories of three nodes (moves made without seeing e
   });
   it("negative control: under keep the same histories show a head behind the furthest somewhere", () => {
     let behind = 0;
-    for (let seed = 1; seed <= 300; seed++) if (!furthestConverges(seed, "keep").furthest) behind++;
+    for (let seed = PROPS_SEED; seed < PROPS_SEED + 300; seed++) if (!furthestConverges(seed, "keep").furthest) behind++;
     expect(behind).toBeGreaterThan(0);
   });
 });

@@ -3,6 +3,7 @@
 // in the older `pages[n]`, as an older drawing record in `annotations`, and in page units
 // in `units` — and `unitsFrom` fingerprints the older fields. Seeded, so a run is repeatable.
 import { legacyFingerprint, pdfPageRecord, type InkDocument, type InkEnvelope, type InkStroke } from "@onden/markdown/ink";
+import { fixedCase } from "./propsConfig.js";
 
 export type PdfInkSim = {
   /** Add one hand-drawn stroke (30 points, unrounded, pressure) to a page; returns the new stored value. */
@@ -16,7 +17,7 @@ export type PdfInkSim = {
 };
 
 export function pdfInkSim(options: { seed?: number; pages?: number; pointsPerStroke?: number } = {}): PdfInkSim {
-  let seed = options.seed ?? 7;
+  let seed = options.seed ?? fixedCase(7, "one fixed drawing envelope, the input the sizes are measured on");
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
   const pageCount = options.pages ?? 30, points = options.pointsPerStroke ?? 30;
   const units = new Map<number, InkDocument>();

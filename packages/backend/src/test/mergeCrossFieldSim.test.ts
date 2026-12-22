@@ -10,7 +10,7 @@
 //   R3 parent (cycles)     no loop after the 4.10 view (rules/moveCycle.ts resolveMoveCycles)
 //   R4 trash × parent      no live note under a trashed one after the 4.9 view, in the tree after the 4.10 cut (rules/trash.ts trashOrphanedChildren)
 //
-//   MERGE_INVARIANT_SEED   pins the seed of the random run (default: a fresh one each run, printed on failure)
+//   MERGE_INVARIANT_SEED   pins the seed of the random run (default: the run's fresh seed PROPS_SEED, scripts/lib/testSeed.mjs; printed)
 //   MERGE_INVARIANT_RUNS   seeds per random run (default 12), MERGE_INVARIANT_STEPS steps per seed (default 160)
 // A relation in KNOWN_OPEN is red today: the random run counts it and does not fail on it; its seed is pinned below as a fixed `it.fails` (with a test beside it
 // that says exactly what breaks with that seed, so the `it.fails` cannot pass for another reason). When the fix lands the `it.fails` turns: take the relation off the list.
@@ -19,6 +19,7 @@ import { makeRng, type Rng } from "./helpers/distSim/rng.js";
 import type { StampedWorld, SimNode } from "./helpers/stampedSim/world.js";
 import { type Relation, type TreeKind, CheckedWorld, applyTreeOp, deletionWritten, randomTreeOp, resetTreeIds, seedSpaces, spaceDeleted, trashView, treeNotes, treeSpaces, linkOf } from "./helpers/stampedSim/tree.js";
 import { resolveMoveCycles } from "../spine/stampedMerge/rules/moveCycle.js";
+import { fixedCase, seedFrom } from "./helpers/propsConfig.js";
 
 /** Red today; each has a pinned seed below. // ratchet:list merge-cross-field-known-open */
 const KNOWN_OPEN: readonly Relation[] = [];
@@ -68,7 +69,7 @@ const firstOf = (w: CheckedWorld, r: Relation) => w.broken.find((b) => b.relatio
 
 describe("relations between units hold after every merge step (pure simulator)", () => {
   const RUNS = Number(process.env.MERGE_INVARIANT_RUNS ?? 12), STEPS = Number(process.env.MERGE_INVARIANT_STEPS ?? 160);
-  const base = process.env.MERGE_INVARIANT_SEED !== undefined ? Number(process.env.MERGE_INVARIANT_SEED) : (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
+  const base = seedFrom("MERGE_INVARIANT_SEED");
 
   it(`random seeds (MERGE_INVARIANT_SEED=${base}): no relation outside KNOWN_OPEN breaks; the known ones are counted`, () => {
     const seen = new Map<Relation, number>();
@@ -85,9 +86,9 @@ describe("relations between units hold after every merge step (pure simulator)",
   // Pinned from the random run above (seed and step printed by it). Each pair: what breaks with that seed today, exactly; and the relation holding, `it.fails`.
   // Fixed since: the seed that broke it stays, as a test that it holds (R1: migration 218, a note's space follows its tree).
   const FIXED: readonly { relation: Relation; seed: number; how: string }[] = [
-    { relation: "R1 parent × space", seed: 1, how: "the space a note is in is derived from its tree (rules/space.ts); only a note at the top has a written space that counts" },
-    { relation: "R2 note in a deleted space", seed: 2, how: "a space's deletion is shown only while no note, live or in the trash, is in it; the deletion stays written (migrations 218 and 247 spaces_show_deleted)" },
-    { relation: "R4 live note under a trashed one after the 4.9 view", seed: 2, how: "the 4.9 view asks whether the deleter had seen the write that put the note under its parent (a move too), and a note under one it trashes goes with it" },
+    { relation: "R1 parent × space", seed: fixedCase(1, "the seed that found this relation"), how: "the space a note is in is derived from its tree (rules/space.ts); only a note at the top has a written space that counts" },
+    { relation: "R2 note in a deleted space", seed: fixedCase(2, "the seed that found this relation"), how: "a space's deletion is shown only while no note, live or in the trash, is in it; the deletion stays written (migrations 218 and 247 spaces_show_deleted)" },
+    { relation: "R4 live note under a trashed one after the 4.9 view", seed: fixedCase(2, "the seed that found this relation"), how: "the 4.9 view asks whether the deleter had seen the write that put the note under its parent (a move too), and a note under one it trashes goes with it" },
   ];
   for (const f of FIXED) {
     it(`seed ${f.seed}: ${f.relation} holds after every merge step (${f.how})`, () => {
@@ -108,7 +109,7 @@ describe("relations between units hold after every merge step (pure simulator)",
     // not vacuous: across fixed seeds the model closes loops that the 4.10 view has to cut, makes notes the 4.9 view has to put in the trash, and deletes spaces another
     // node moved a note into
     let loops = 0, orphans = 0, kept = 0;
-    for (let seed = 1; seed <= 40; seed++) {
+    for (let seed = fixedCase(1, "fixed seeds: whether the model reaches these views at all, not a random run (that is the one above)"); seed <= 40; seed++) {
       const s = runSeed(seed, 160).nodes[0]!.store, all = treeNotes(s);
       loops += resolveMoveCycles(all.map((id) => linkOf(s, id))).fixes.length;
       kept += treeSpaces(s).filter((id) => deletionWritten(s, id) && !spaceDeleted(s, id)).length;

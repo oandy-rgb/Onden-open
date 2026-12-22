@@ -7,6 +7,7 @@ import { drawingRecord, shapeRecord } from "../lib/pdf/capture";
 import { scaledToViewport, type PdfDrawingStroke, type PdfHighlightRecord, type PdfShapeType } from "../lib/pdf/coords";
 import { pagesFromLegacy, pdfPageDoc, readPdfInk, recordFrame, setPdfPageDoc, withUnits } from "../lib/pdf/pageUnits";
 import { addDrawingToPage, addShapeToPage, decodePdfInk, emptyMultiPageDoc, type InkMultiPageDoc } from "../lib/pdf/pdfAdapter";
+import { PROPS_SEED } from "./helpers/propsConfig";
 
 const VP = { width: 600, height: 800 };
 
@@ -326,7 +327,7 @@ describe("random drawings: older → page units → older, nothing lost, nothing
   const rng = (seed: number) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
 
   it("keeps every stroke, erased span and shape, within half a pixel at any zoom", () => {
-    for (let seed = 1; seed <= 40; seed++) {
+    for (let seed = PROPS_SEED; seed < PROPS_SEED + 40; seed++) {
       const r = rng(seed);
       const int = (n: number) => Math.floor(r() * n);
       const viewport = { width: 300 + int(900), height: 0 };

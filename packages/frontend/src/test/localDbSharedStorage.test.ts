@@ -3,6 +3,11 @@
 // real workers (real sql.js, the real snapshot adapter over a small fake
 // IndexedDB with transactions) against one shared disk and one shared journal.
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
+import { mergeBootstrapRelations } from "../lib/data/bootRest";
+import { withQueuedTaskEdits } from "../lib/pendingTaskProjection";
+import { taskRefsFrom } from "../lib/taskRefs";
+import { lineTasksOf, taskBoxesShown } from "../lib/taskLineBoxes";
+import type { Bootstrap } from "../lib/api";
 import type { JournalApplied, JournalEntry } from "../lib/localDbJournal";
 
 const journal = vi.hoisted(() => ({ rows: new Map<string, unknown>() }));
@@ -222,6 +227,164 @@ describe("the answer watermark is shared by the tabs (lib/answerPositions.ts)", 
     nodes: { upsert: [{ id: "n1", source_type: "manual", node_type: "content", title: "n1", slug: "n1", markdown: `at ${head}`, parent_id: null, hidden: false, order_key: "a0" }], delete: [] },
     tasks: { upsert: [], delete: [] }, edges: { upsert: [], delete: [] }, attributes: { upsert: [], delete: [] }, workspace: null,
   });
+  it.each(["saved", "revoked"])("a refused tick leaves its sibling checked while queued, then %s", async outcome => {
+    const tab = await openTab();
+    const read = { id: "read", node_id: "n1", title: "Read", status: "todo", block_ref: "a" };
+    const write = { ...read, id: "write", title: "Write", block_ref: "b" };
+    const markdown = "- [ ] Read {task}\n- [ ] Write {task}";
+    const note = { ...answer(10).nodes.upsert[0]!, markdown };
+    await tab.send("persistBootstrap", {
+      workspace: { id: "w", name: "W", slug: "w", home_node_id: null }, actor_role: "editor",
+      nodes: [note], edges: [], tasks: [read, write], suggestions: [], events: [], pointers: [],
+      server_id: "s1", last_event_id: "10",
+    });
+    for (const task of [read, write]) {
+      await tab.send("addPendingWrite", "PATCH", "/api/tasks/" + task.id, '{"status":"done"}', task.id);
+      await tab.send("upsertTask", { ...task, status: "done" });
+    }
+    await tab.send("holdRejectedTask", read.id);
+    await tab.send("clearPendingWrite", 1, read.id);
+    // A different device changed the second task's deadline before the second tick was delivered.
+    const remote = { ...write, deadline: "2027-01-04" };
+    const delta = (head: number, rows: typeof read[]) => ({ ...answer(head), nodes: { upsert: [], delete: [] },
+      tasks: { upsert: rows, delete: [] } });
+    const event = await tab.send("applySync", delta(11, [remote]));
+    expect(await tab.send("applySync", delta(11, [read]))).toMatchObject({ tasks: { upsert: [read] } });
+    expect(await queued(tab)).toEqual([write.id]);
+    const copy = await tab.send("loadBootstrap") as Bootstrap;
+    const anchors = [{ id: "a", from: 0 }, { id: "b", from: markdown.indexOf("\n") + 1 }];
+    const tasks = lineTasksOf(taskRefsFrom(copy.tasks, [note], () => true), note.id);
+    expect(taskBoxesShown(markdown, anchors, tasks)).toEqual({
+      markdown: "- [ ] Read {task}\n- [x] Write {task}", taskIds: [read.id, write.id],
+    });
+    expect(event).toMatchObject({ tasks: { upsert: [] } });
+    expect(await tab.send("getWatermark")).toMatchObject({ tasksToRead: [write.id] });
+    if (outcome === "revoked") {
+      await tab.send("applySync", { ...delta(12, [remote]), nodes: { upsert: [], delete: [write.id] } });
+      expect((await tab.send("loadBootstrap") as Bootstrap).tasks.map(task => task.id)).toEqual([read.id]);
+      expect(await tab.send("getWatermark")).not.toHaveProperty("tasksToRead");
+      return;
+    }
+    await tab.send("clearPendingWrite", 2, write.id);
+    const saved = { ...remote, status: "done" };
+    await tab.send("applySync", delta(12, [saved]));
+    expect((await tab.send("loadBootstrap") as Bootstrap).tasks).toContainEqual(expect.objectContaining(saved));
+    expect(await tab.send("getWatermark")).not.toHaveProperty("tasksToRead");
+  });
+
+  it("a fresh download over the journal hands out the queued task edits, in replay order", async () => {
+    const tab = await openTab();
+    await tab.send("addPendingWrite", "PATCH", "/api/tasks/read", '{"title":"Read tonight"}', "rename");
+    await tab.send("addPendingWrite", "PATCH", "/api/nodes/n1", '{"title":"Plan"}', "note");
+    await tab.send("addPendingWrite", "PATCH", "/api/tasks/read", '{"title":"Read tomorrow"}', "later");
+    const cold = await openTab();
+    expect(await cold.send("loadBootstrapList")).toBeNull();
+    const task = { id: "read", node_id: "n1", title: "Read", status: "todo" };
+    const downloaded = await cold.send("persistBootstrap", {
+      workspace: { id: "w", name: "W", slug: "w", home_node_id: null }, actor_role: "editor",
+      nodes: answer(10).nodes.upsert, edges: [], tasks: [task], suggestions: [], events: [], pointers: [],
+      server_id: "s1", last_event_id: "10",
+    });
+    // lib/localDb lays the queued edits on every answer before the page sees it (localDbTaskEdits.test.ts).
+    const handedOut = (answer: unknown) => withQueuedTaskEdits(answer as Bootstrap);
+    expect(handedOut(downloaded)).toMatchObject({ tasks: [{ ...task, title: "Read tomorrow" }] });
+    // Offline reopen of the same copy: the whole read and the deferred one say the same.
+    for (const read of ["loadBootstrap", "loadBootstrapRelations"]) {
+      expect(handedOut(await cold.send(read)).tasks).toEqual([expect.objectContaining({ title: "Read tomorrow" })]);
+    }
+    // Both acknowledgements were lost. The download already includes a later
+    // rename by a peer, so replay has no event left to deliver after cursor 10.
+    await cold.send("clearPendingWrite", 1, "rename");
+    await cold.send("clearPendingWrite", 3, "later");
+    expect(await cold.send("getWatermark")).toMatchObject({ tasksToRead: [task.id] });
+    const reread = { ...answer(10), nodes: { upsert: [], delete: [] }, tasks: { upsert: [task], delete: [] } };
+    expect(await cold.send("applySync", reread)).toMatchObject({ tasks: { upsert: [task] } });
+    expect(await cold.send("getWatermark")).not.toHaveProperty("tasksToRead");
+  });
+
+  it("a reload after a peer corrected the tick keeps the later rename even before the next snapshot", async () => {
+    const a = await openTab();
+    const task = { id: "read", node_id: "n1", title: "Read", status: "todo" };
+    await a.send("persistBootstrap", {
+      workspace: { id: "w", name: "W", slug: "w", home_node_id: null }, actor_role: "editor",
+      nodes: answer(10).nodes.upsert, edges: [], tasks: [task], suggestions: [], events: [], pointers: [],
+      server_id: "s1", last_event_id: "10",
+    });
+    await a.send("addPendingWrite", "PATCH", "/api/tasks/read", '{"status":"done"}', "tick");
+    await a.send("upsertTask", { ...task, status: "done" });
+    await a.send("flushLocalDbSync");
+    const peer = await openTab();
+    await peer.send("holdRejectedTask", task.id);
+    await peer.send("clearPendingWrite", 1, "tick");
+    await peer.send("applySync", { ...answer(10), tasks: { upsert: [task], delete: [] } });
+    await peer.send("flushLocalDbSync");
+    // A's later rename is durable in the queue. Its task row has not reached a snapshot yet.
+    await a.send("addPendingWrite", "PATCH", "/api/tasks/read", '{"title":"Read tomorrow"}', "rename");
+    await a.send("upsertTask", { ...task, title: "Read tomorrow", status: "done" });
+    const reopened = await openTab();
+    expect(await queued(reopened)).toEqual(["rename"]);
+    const list = await reopened.send("loadBootstrapList") as Bootstrap;
+    const rest = await reopened.send("loadBootstrapRelations") as Pick<Bootstrap, "edges" | "pointers" | "tasks" | "suggestions" | "graph_positions">;
+    const shown = mergeBootstrapRelations(list, withQueuedTaskEdits(rest));
+    expect(shown.tasks).toEqual([expect.objectContaining({ ...task, title: "Read tomorrow" })]);
+  });
+
+  it.each([false, true])("the tab showing a tick still needs the correction after another tab compacts (new edit: %s)", async newer => {
+    const a = await openTab();
+    const task = { id: "read", node_id: "n1", title: "Read", status: "todo" };
+    const sibling = { ...task, id: "write", title: "Write" };
+    await a.send("persistBootstrap", {
+      workspace: { id: "w", name: "W", slug: "w", home_node_id: null }, actor_role: "editor",
+      nodes: answer(10).nodes.upsert, edges: [], tasks: [task, sibling], suggestions: [], events: [], pointers: [],
+      server_id: "s1", last_event_id: "10",
+    });
+    await a.send("addPendingWrite", "PATCH", "/api/tasks/read", '{"status":"done"}', "tick");
+    await a.send("upsertTask", { ...task, status: "done" });
+    await a.send("flushLocalDbSync");
+
+    // A's page sleeps showing "done". B drains the shared queue, gets a refusal,
+    // reads the unchanged row and stores it before A sees any journal entry.
+    const b = await openTab();
+    expect(await queued(b)).toEqual(["tick"]);
+    await b.send("holdRejectedTask", task.id);
+    await b.send("clearPendingWrite", 1, "tick");
+    await b.send("applySync", { ...answer(10), tasks: { upsert: [task], delete: [] } });
+    await b.send("flushLocalDbSync");
+    expect(await b.send("getWatermark")).not.toHaveProperty("tasksToRead");
+
+    // Adopting the copy only updates A's worker. At the same cursor the page
+    // gets no task event, so it must still ask for this row on the next sync.
+    await a.send("catchUpWithOtherTabs");
+    expect(await queued(a)).toEqual([]);
+    expect(await a.send("getLastEventId")).toBe(10);
+    expect(await a.send("getWatermark")).toMatchObject({ tasksToRead: [task.id] });
+    const projection = (head: number, row = task) => ({ ...answer(head), last_event_id: 10,
+      nodes: { upsert: [], delete: [] }, tasks: { upsert: [row], delete: [] } });
+    expect(await a.send("applySync", projection(9))).toMatchObject({ stale: true });
+    expect(await a.send("getWatermark")).toMatchObject({ tasksToRead: [task.id] });
+    const revised = { ...task, title: "Read tomorrow" };
+    const other = newer ? { ...sibling, title: "Write today" } : sibling;
+    if (newer) {
+      // The user edited the task after the reread started, before its answer arrived.
+      await a.send("addPendingWrite", "PATCH", "/api/tasks/read", '{"title":"Read tomorrow"}', "rename");
+      await a.send("upsertTask", revised);
+      const incoming = projection(11);
+      incoming.tasks.upsert.push(other);
+      expect(await a.send("applySync", incoming)).toMatchObject({ tasks: { upsert: [other] } });
+      expect((await a.send("loadBootstrap") as Bootstrap).tasks).toContainEqual(expect.objectContaining(revised));
+      expect(await a.send("getWatermark")).toMatchObject({ tasksToRead: [task.id] });
+      await a.send("clearPendingWrite", 2, "rename");
+    }
+    const confirmed = newer ? revised : task;
+    expect(await a.send("applySync", projection(newer ? 12 : 10, confirmed))).toMatchObject({ tasks: { upsert: [confirmed] } });
+    expect(await a.send("getWatermark")).not.toHaveProperty("tasksToRead");
+    expect(await a.send("getLastEventId")).toBe(10);
+    const rows = (await a.send("loadBootstrap") as Bootstrap).tasks;
+    expect(rows).toHaveLength(2);
+    expect(rows).toContainEqual(expect.objectContaining(other));
+    expect(rows).toContainEqual(expect.objectContaining(confirmed));
+  });
+
   it("an answer tab B asked before tab A's write was acknowledged is not written into B's copy", async () => {
     const a = await openTab();
     const b = await openTab();

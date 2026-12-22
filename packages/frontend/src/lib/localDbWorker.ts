@@ -30,8 +30,9 @@ import { persistBootstrapInto, persistBootstrapMetaInto, fillAttributesInto, pla
 import { installUuidPolyfill, randomUUID } from "./uuid";
 import { webCryptoSha256 } from "./hex";
 import { projectPendingNoteText, missingPendingNoteCreations } from "./pendingNoteProjection";
-import { writeTargets, targetIds, parseStoredTargets, type WriteTarget } from "./pendingWriteTargets";
-import type { AppliedSyncDelta, LocalDbEvent, LocalDbPing, LocalDbPong, SyncDelta } from "./localDb";
+import { queuedTaskIds, writeTargets, targetIds, parseStoredTargets, type WriteTarget } from "./pendingWriteTargets";
+import type { QueuedTaskEdits } from "./pendingTaskProjection";
+import type { AppliedSyncDelta, CopyWatermark, LocalDbEvent, LocalDbPing, LocalDbPong, SyncDelta } from "./localDb";
 import { upsertNodeInto, upsertEdgeInto, upsertPointerInto, upsertAttributeInto, reindexNodeText } from "./localMirror";
 import { higherPosition, isCurrentAnswer } from "./answerPositions";
 import { LocalDbError, type LocalDbErrorCode } from "./localDbErrors";
@@ -249,6 +250,12 @@ async function adoptStoredSnapshot(): Promise<void> {
       replayJournalInto(fresh, mine.map((op, i) => ({ session: journalSession, seq: i, op })));
     }
     await replayJournal(fresh);
+    // A peer can finish a queued task edit and its corrective read before we wake.
+    // The page still shows our edit, and a refusal produced no event to replay.
+    // Carry only our outstanding task ids that still exist in the adopted copy.
+    if (db) {
+      retainTaskReads(fresh, [...heldTaskIds(), ...queuedTaskIds(await getPendingWrites())]);
+    }
     // The page shows what this database held (the deltas it applied), not what the stored one holds: continue
     // the sync from the earlier of the two cursors, so the next sync hands the page the changes between.
     const shown = db ? eventCursorIn(db) : null;
@@ -475,7 +482,7 @@ async function adoptLegacyStore(S: SqlJsStatic): Promise<Database | null> {
  *  arrive through loadBootstrapRelations / loadAttributePage, which the caller
  *  reads when idle and merges. Everything else is the same, including the queue
  *  projection, so a pending edit is in the first paint either way. */
-async function loadBootstrapCore(listOnly: boolean): Promise<Bootstrap | null> {
+async function loadBootstrapCore(listOnly: boolean): Promise<(Bootstrap & { queued?: QueuedTaskEdits }) | null> {
   const ws = qry<Omit<Workspace, "modules" | "modules_to_confirm" | "line_words"> & { line_words?: string | null; actor_role: string | null; actor_is_owner?: number | null; can_review?: number | null; site_config: string | null; chrome: string | null; modules?: string | null; modules_to_confirm?: string | null }>("SELECT * FROM workspace LIMIT 1");
   if (ws.length === 0) return null;
   const pending = await getPendingWrites();
@@ -500,9 +507,10 @@ async function loadBootstrapCore(listOnly: boolean): Promise<Bootstrap | null> {
     const length = body_len ?? (md_len > 0 ? md_len : null);
     return length === null ? n : { ...n, body_len: length };
   });
-  const { edges, pointers, tasks, suggestions, graph_positions: graphPositions } = listOnly
+  // A list-only paint leaves `queued` out: it hands out no task rows.
+  const { edges, pointers, tasks, queued, suggestions, graph_positions: graphPositions } = (listOnly
     ? { edges: [], pointers: [], tasks: [], suggestions: [], graph_positions: [] }
-    : readBootstrapRelations();
+    : readBootstrapRelations(pending)) as ReturnType<typeof readBootstrapRelations>;
   const canvasMemberships = qry<CanvasMembership>("SELECT canvas_id, canvas_title, node_id FROM canvas_memberships");
   const noteAnchors = qry<NoteAnchor>(NOTE_ANCHORS_SELECT);
   const noteLinkBindings = qry<LinkBinding>(NOTE_LINK_BINDINGS_SELECT);
@@ -545,6 +553,7 @@ async function loadBootstrapCore(listOnly: boolean): Promise<Bootstrap | null> {
     edges,
     pointers,
     tasks,
+    queued,
     suggestions,
     events: [],
     actor_role: ws[0].actor_role ?? null,
@@ -561,11 +570,14 @@ async function loadBootstrapCore(listOnly: boolean): Promise<Bootstrap | null> {
 
 /** The workspace's edges, pointers, tasks, suggestions and graph positions, as
  *  the bootstrap carries them. */
-function readBootstrapRelations() {
+/** Task rows go out as stored, with this device's queued task edits beside them: the queue may hold changes that have
+ *  not reached the snapshot (lib/localDb lays them on). */
+function readBootstrapRelations(pending: PendingWrite[]) {
   return {
     edges: qry<NodeEdge>("SELECT * FROM edges"),
     pointers: qry<NotePointer>("SELECT id, parent_id, target_id, order_key, order_stamp, display_prefix FROM pointers ORDER BY order_key IS NULL, order_key ASC, order_stamp ASC, id ASC"),
     tasks: qry<Record<string, unknown>>("SELECT * FROM tasks").map(decodeTaskRow),
+    queued: { writes: pending, dayStartHour: qry<{ h: number | null }>("SELECT day_start_hour h FROM workspace")[0]?.h },
     suggestions: qry<AiSuggestion>("SELECT id, target_id, suggestion_type, payload, status, reasoning FROM suggestions")
       .map((s) => ({ ...s, payload: JSON.parse(s.payload as unknown as string) })),
     graph_positions: qry<{ node_id: string; x: number; y: number }>("SELECT node_id, x, y FROM graph_positions")
@@ -575,7 +587,7 @@ function readBootstrapRelations() {
 
 const loadBootstrap = () => loadBootstrapCore(false);
 const loadBootstrapList = () => loadBootstrapCore(true);
-const loadBootstrapRelations = async () => readBootstrapRelations();
+const loadBootstrapRelations = async () => readBootstrapRelations(await getPendingWrites());
 
 /** One page of the attrs maps loadBootstrapList left empty: rows after the
  *  previous page's `next` (0 to start), in storage order; `next` is null on the
@@ -591,7 +603,7 @@ async function loadAttributePage(after: number, limit: number): Promise<{ rows: 
 // The sync cursor only moves forward: a late or repeated write cannot lower it.
 const CURSOR_MAX_SQL = "INSERT INTO sync_state (key, value) VALUES ('last_event_id', ?) ON CONFLICT(key) DO UPDATE SET value=CAST(MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)";
 
-async function persistBootstrap(data: Bootstrap): Promise<Bootstrap & { answer_stale?: true; answer_watermark?: string | null; answer_server?: string | null }> {
+async function persistBootstrap(data: Bootstrap): Promise<Bootstrap & { queued?: QueuedTaskEdits; answer_stale?: true; answer_watermark?: string | null; answer_server?: string | null }> {
   // ?nodes=none: the workspace parts only; every node row stays as it is.
   // The same rule as a delta (lib/answerPositions.ts): a bootstrap's head is the event cursor it was read at. A bootstrap
   // from another server identity is that server's whole state: it is taken, and the watermark starts over.
@@ -639,8 +651,11 @@ async function persistBootstrap(data: Bootstrap): Promise<Bootstrap & { answer_s
     );
     await raiseWatermark(String(data.last_event_id));
   }
+  // Replay can acknowledge a write already included in this snapshot without
+  // another event. Re-read the rows once their local edits leave the queue.
+  retainTaskReads(getDb(), queuedTaskIds(pending));
   scheduleSave();
-  return data;
+  return { ...data, queued: { writes: pending, dayStartHour: data.workspace.day_start_hour } };
 }
 
 /** The page refused an answer this copy had already applied (its own watermark rose while the copy worked): the cursor
@@ -651,12 +666,31 @@ async function rewindCursor(to: string): Promise<void> {
   scheduleSave();
 }
 
-/** What the page starts from on load, and learns at each sync pass's start: the watermark and identity this copy holds,
- *  and whether a rebuild is owed (the server went back and no whole bootstrap was stored since). */
-async function getWatermark(): Promise<{ position: string | null; server: string | null; rebuildOwed: boolean }> {
+// A rejected PATCH creates no event. Keep the need to reread its task with
+// the copy, before clearing the queued write, even across an interrupted reconnect.
+async function holdRejectedTask(id: string): Promise<void> {
+  const sql = "INSERT OR IGNORE INTO sync_state (key, value) VALUES ('task_read:' || ?, ?)";
+  run(sql, [id, id]);
+  await makeDurable({ t: "sql", stmts: [[sql, [id, id]]] });
+}
+
+function retainTaskReads(copy: Database, ids: string[]): void {
+  if (ids.length) copy.run(
+    "INSERT OR IGNORE INTO sync_state (key, value) SELECT 'task_read:' || id, id FROM tasks WHERE id IN (SELECT value FROM json_each(?))",
+    [JSON.stringify(ids)],
+  );
+}
+
+function heldTaskIds(): string[] {
+  return qry<{ value: string }>("SELECT value FROM sync_state WHERE key GLOB 'task_read:*'").map(row => row.value);
+}
+
+/** What the page learns on load and before a sync, including unfinished repairs. */
+async function getWatermark(): Promise<CopyWatermark> {
   // Another tab's raises and owed rebuild first (best effort, as judgeAnswer).
   await catchUpWithOtherTabs().catch((error: unknown) => console.warn("[onden] could not read other tabs' changes before the watermark", error));
-  return { position: watermark(), server: knownServerId(), rebuildOwed: qry("SELECT 1 FROM sync_state WHERE key='rebuild_owed'").length > 0 };
+  const tasksToRead = heldTaskIds();
+  return { position: watermark(), server: knownServerId(), ...(tasksToRead.length ? { tasksToRead } : {}), rebuildOwed: qry("SELECT 1 FROM sync_state WHERE key='rebuild_owed'").length > 0 };
 }
 
 /** A single note read from the server. `head`: where it was read (READ_HEAD_HEADER): judged like any answer
@@ -881,6 +915,13 @@ async function applySync(delta: SyncDelta): Promise<AppliedSyncDelta> {
     for (const id of delta.edges.delete) {
       d.run("DELETE FROM edges WHERE id = ?", [id] as any); // eslint-disable-line @typescript-eslint/no-explicit-any
     }
+    // A correction or an ordinary event can carry a task whose edit is still queued.
+    // Keep its local row on both surfaces and reread it once the queue settles.
+    const queued = new Set(queuedTaskIds(pending));
+    retainTaskReads(d, delta.tasks.upsert.map(row => row.id).filter(id => queued.has(id)));
+    const heldTasks = new Set(heldTaskIds());
+    const upsert = delta.tasks.upsert.filter(task => !heldTasks.has(task.id) || !queued.has(task.id));
+    delta = { ...delta, tasks: { ...delta.tasks, upsert } };
     for (const t of delta.tasks.upsert) {
       upsertTaskInto(d, t);
     }
@@ -910,6 +951,13 @@ async function applySync(delta: SyncDelta): Promise<AppliedSyncDelta> {
     // Delete after every remote channel so a same-batch edge/task/attribute
     // cannot revive revoked data. Recreate only the user's own queued input.
     for (const id of delta.nodes.delete) dropNodeFromMirror(d, id);
+    // Remove the marker in the same transaction as the confirmed row, never on a failed or stale read.
+    if (heldTasks.size) {
+      for (const task of delta.tasks.upsert) if (heldTasks.has(task.id)) {
+        d.run("DELETE FROM sync_state WHERE key=?", ["task_read:" + task.id]);
+      }
+      d.run("DELETE FROM sync_state WHERE key GLOB 'task_read:*' AND value NOT IN (SELECT id FROM tasks)");
+    }
     pendingCreations = missingPendingNoteCreations([], pending)
       .filter(note => qry<{ id: string }>("SELECT id FROM nodes WHERE id = ?", [note.id]).length === 0);
     for (const note of pendingCreations) await upsertNode(note);
@@ -1669,6 +1717,7 @@ const ops = {
   forgetBody,
   heldNotesNowSent,
   applySync,
+  holdRejectedTask,
   raiseWatermark,
   rewindCursor,
   getWatermark,

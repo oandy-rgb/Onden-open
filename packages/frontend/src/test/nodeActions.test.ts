@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { makeNodeActions } from "../lib/data/nodeActions";
+import { onPaneDelete } from "../lib/historyIntent";
+import { getSplit, handOffDeletedPane, setRight } from "../lib/splitViewStore";
 
 const note = { id: "n1", title: "Note", node_type: "content" } as ContentNode;
 
@@ -48,6 +51,52 @@ describe("nodeActions", () => {
     const at = (id: string, parent_id: string | null, order_key: string) =>
       ({ id, title: id, node_type: "content", parent_id, order_key }) as unknown as ContentNode;
     const tree = [at("p", null, "a0"), at("a", "p", "a0"), at("b", "p", "a1"), at("c", "p", "a2")];
+
+    describe("beside another page", () => {
+      beforeEach(() => onPaneDelete(handOffDeletedPane));
+      afterEach(() => setRight(null));
+      const original = { kind: "note", id: "b", tab: "canvas" } as const;
+      const next = { kind: "note", id: "c", tab: "content" } as const;
+
+      it("keeps a separately opened copy on its own tab when deleting the source", async () => {
+        const h = harness("a", tree);
+        setRight(original);
+        await h.actions.delete("a");
+        expect(h.selection.selectedId).toBe("b");
+        expect(getSplit().right).toEqual(original);
+      });
+
+      it("moves just the pane showing the deleted note before the reply", async () => {
+        const h = harness("a", tree);
+        setRight(original);
+        const deleting = h.actions.delete("b");
+        expect(getSplit().right).toEqual(next);
+        await deleting;
+        expect(h.selection.selectedId).toBe("a");
+      });
+
+      it("moves both copies and restores the original tab on refusal", async () => {
+        const h = harness("b", tree);
+        setRight(original);
+        h.mutations.deleteNode.mockResolvedValueOnce(false);
+        const deleting = h.actions.delete("b");
+        expect(getSplit().right).toEqual(next);
+        expect(h.selection.selectedId).toBe("c");
+        await deleting;
+        expect(getSplit().right).toEqual(original);
+        expect(h.selection.selectedId).toBe("b");
+      });
+
+      it("leaves a page opened while the delete was being refused alone", async () => {
+        const h = harness("a", tree);
+        setRight(original);
+        h.mutations.deleteNode.mockResolvedValueOnce(false);
+        const deleting = h.actions.delete("b");
+        setRight({ kind: "page", mode: "tasks" });
+        await deleting;
+        expect(getSplit().right).toEqual({ kind: "page", mode: "tasks" });
+      });
+    });
 
     it("opens the next sibling", async () => {
       const h = harness("b", tree);

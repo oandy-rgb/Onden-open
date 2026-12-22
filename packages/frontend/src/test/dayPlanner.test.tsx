@@ -20,6 +20,8 @@ vi.mock("../lib/data/writeQueue", async (original) => ({
 vi.mock("../lib/localDb", async (original) => ({
   ...await original<typeof import("../lib/localDb")>(),
   upsertNode: async () => {}, removeNode: async () => {}, upsertAttribute: async () => {}, upsertTask: async () => {}, removeTask: async () => {},
+  loadBootstrapRelations: async () => ({ edges: [], pointers: [], tasks: [], suggestions: [], graph_positions: [] }),
+  loadAttributePage: async () => ({ rows: [], next: null }),
 }));
 vi.mock("../lib/data", async (original) => {
   const real = await original<typeof import("../lib/data")>();
@@ -32,7 +34,7 @@ import "../modules";
 import TasksMode from "../modules/tasks/TasksMode";
 import type { ContentNode, NodeTask } from "../lib/api";
 import { bindAccountStorage } from "../lib/accountStorage";
-import { getAppState, resetAppState, setData } from "../lib/appStore";
+import { getAppState, resetAppState, setAppState, setData } from "../lib/appStore";
 import { addDays, todayId } from "../lib/localDate";
 import { clearPhoneLayout } from "./phoneMedia";
 import { loadTaskCalendarChunk } from "./helpers/taskCalendarChunk";
@@ -48,7 +50,7 @@ const note = (id: string, extra: Partial<ContentNode> = {}): ContentNode => ({
 const taskRow = (id: string, when: string | null, extra: Partial<NodeTask> & { time?: string } = {}): NodeTask => ({ id, node_id: `n-${id}`, title: id, status: "todo", when_date: when, due_date: when, ...extra });
 const patches = () => sendOrQueue.mock.calls.filter(([m]) => m === "PATCH").map(([, p, b]) => [p, JSON.parse(b as string)]);
 const seed = (tasks: NodeTask[], modules = ["daily", "tasks"]) =>
-  setData((s) => ({ ...s, workspace: { ...s.workspace, modules }, nodes: tasks.map((t) => note(`n-${t.id}`, { title: `note of ${t.title}` })), tasks }));
+  setData((s) => ({ ...s, workspace: { ...s.workspace, id: "ws", modules }, nodes: tasks.map((t) => note(`n-${t.id}`, { title: `note of ${t.title}` })), tasks }));
 const renderTasks = () => render(<TasksMode online onSelectNode={vi.fn()} onRefresh={() => {}} onError={vi.fn()} reminderPermission="unsupported" onEnableReminders={() => {}} />);
 // The calendar is a lazy chunk: wait for it.
 const planner = () => screen.findByRole("region", { name: "Task calendar" });
@@ -66,7 +68,7 @@ const dropOn = (target: Element, id: string, clientY = 0) => {
 };
 
 beforeEach(() => {
-  resetAppState();
+  resetAppState({ bootstrapped: true });
   sendOrQueue.mockReset().mockResolvedValue(undefined);
   bindAccountStorage("day-planner-test", "");
   Element.prototype.scrollIntoView = vi.fn();
@@ -459,3 +461,50 @@ describe("「可以排進今天的」 in 待辦", () => {
   });
 });
 
+describe("before the cached tasks arrive", () => {
+  it.each(["desktop", "phone"])("waits to show zero, keeping the calendar and local changes on %s", async (device) => {
+    if (device === "phone") setPhone(true);
+    seed([]);
+    setAppState({ cachedRelationsPending: true });
+    renderTasks();
+    const pane = await planner();
+    const todo = within(pane).getByRole("region", { name: "To do" });
+    const heading = () => device === "phone" ? within(todo).getByRole("button", { name: /^To do/ }) : within(pane).getByRole("tab", { name: /^To do/ });
+    expect(heading().textContent).toBe("To do");
+    expect(within(todo).getByRole("status")).toHaveTextContent("Loading…");
+    expect(within(todo).queryByText("Everything has a day.")).toBeNull();
+
+    act(() => seed([taskRow("local task", null)]));
+    expect(within(todo).getByText("local task")).toBeVisible();
+    expect(within(todo).queryByText("Loading…")).toBeNull();
+    expect(heading().textContent).toBe("To do"); // a count over the tasks read so far would change when the rest arrive
+    act(() => { seed([]); setAppState({ cachedRelationsPending: false }); });
+    expect(heading().textContent).toBe("To do0");
+    expect(within(todo).getByText("Everything has a day.")).toBeVisible();
+  });
+
+  it("saved tasks that cannot be read say so with a retry, not Loading and not an empty list", async () => {
+    seed([]);
+    setAppState({ cachedRelationsUnreadable: true });
+    renderTasks();
+    const pane = await planner();
+    const todo = within(pane).getByRole("region", { name: "To do" });
+    expect(within(todo).getByRole("alert")).toHaveTextContent("Couldn't read the tasks kept on this device");
+    expect(within(todo).queryByText("Loading…")).toBeNull();
+    expect(within(todo).queryByText("Everything has a day.")).toBeNull();
+    expect(within(pane).getByRole("tab", { name: /^To do/ }).textContent).toBe("To do");
+    await userEvent.click(within(todo).getByRole("button", { name: "Try again" }));
+    expect(await within(todo).findByText("Everything has a day.")).toBeVisible();
+    expect(getAppState().cachedRelationsUnreadable).toBe(false);
+  });
+
+  it("waits before declaring today empty in list view", () => {
+    seed([], ["daily"]);
+    setAppState({ cachedRelationsPending: true });
+    renderTasks();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading…");
+    expect(screen.queryByText("Nothing for today.")).toBeNull();
+    act(() => setAppState({ cachedRelationsPending: false }));
+    expect(screen.getByText("Nothing for today.")).toBeVisible();
+  });
+});

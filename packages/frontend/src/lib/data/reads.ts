@@ -178,7 +178,7 @@ const workspace = {
   /** Every readable note id, without bodies (the full bootstrap is capped). */
   slimBootstrap: () => api<Bootstrap>("/api/bootstrap?bodies=none"),
   /** One day for the 日子 page's timeline: `items` (edit runs, notes created, agent work) plus the older per-kind buckets. */
-  dayLens: <T>(date: string) => api<T>(`/api/day/${date}/lens`),
+  dayLens: <T>(date: string, signal?: AbortSignal) => api<T>(`/api/day/${date}/lens`, { signal }),
   taskAgenda: () => api<Agenda>("/api/tasks/agenda"),
   /** A day's focus records (that began on it) and the one still running, whatever day it began (omit `day`: today). */
   focusOfDay: (day?: string) => api<{ day: string; sessions: FocusSession[]; running: FocusSession | null }>(`/api/tasks/focus${day ? `?day=${enc(day)}` : ""}`),

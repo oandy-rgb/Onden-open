@@ -83,6 +83,10 @@ describe("on-device search finds Chinese and Unicode text", () => {
     }), { seed: PROPS_SEED, numRuns: PROPS_RUNS });
   });
 
+  it("a piece never starts with a joiner, which a snippet would draw on the space before it (seed 486404140)", () => {
+    expect(pieceOf("民\t\u200d】生步", 1, 4)).toBe("】生");
+  });
+
   it("a piece of any body finds that note, and the snippet highlights what was typed without splitting a character", async () => {
     await fc.assert(fc.asyncProperty(fc.nat(CORPUS_SIZE - 1), fc.nat(40), fc.integer({ min: 3, max: 8 }), async (at, from, length) => {
       const piece = pieceOf(corpus[at]!.body, from, length);

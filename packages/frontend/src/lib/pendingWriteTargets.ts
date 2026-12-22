@@ -28,6 +28,11 @@ export function targetIds(write: TargetedWrite, kind: WriteTargetKind): string[]
   return writeTargets(write).filter(target => target.kind === kind).map(target => target.id);
 }
 
+/** Tasks an active queued write edits. Creation and deletion do not patch an existing task. */
+export function queuedTaskIds(writes: TargetedWrite[]): string[] {
+  return writes.flatMap(write => write.method === "PATCH" ? targetIds(write, "task") : []);
+}
+
 /** The write acts on this entity itself (not one of its parts). */
 export function targetsEntity(write: TargetedWrite, kind: WriteTargetKind, id: string): boolean {
   return writeTargets(write).some(target => target.kind === kind && target.id === id && target.part === undefined);

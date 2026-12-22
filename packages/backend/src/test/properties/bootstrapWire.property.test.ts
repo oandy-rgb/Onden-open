@@ -22,7 +22,7 @@ import { ServerNode } from "@onden/contract";
 import { encodeBootstrapNodes } from "../../services/sync/bootstrapWire.js";
 import { attributeColumnsSql } from "../../services/syncProjection.js";
 import { NODE_COLUMNS_WITHOUT_MARKDOWN, nodeRowColumnsSql } from "../../services/nodeRowProjection.js";
-import { PROPS_RUNS } from "../helpers/propsConfig.js";
+import { PROPS_RUNS, PROPS_SEED, fixedCase } from "../helpers/propsConfig.js";
 
 // Runtime import keeps the backend build independent of the app's sources.
 const decoderModule = new URL("../../../../frontend/src/lib/data/bootstrapWire.ts", import.meta.url).href;
@@ -30,7 +30,6 @@ const { decodeBootstrapWire } = await import(/* @vite-ignore */ decoderModule) a
 
 type Row = Record<string, unknown>;
 const WS = "11111111-1111-4111-8111-111111111111";
-const seed = process.env.PROPS_SEED ? Number(process.env.PROPS_SEED) : undefined;
 
 /** Bootstrap sends attributes separately. Only single-node reads and saves return body_version. */
 const LEAN_NODE_COLUMNS = Object.keys(ServerNode.shape).filter((key) => key !== "attrs" && key !== "body_version");
@@ -108,12 +107,12 @@ describe("compact bootstrap: server encode → app decode is the lean shape", ()
       const decoded = roundTrip(nodes, attributes);
       expect(decoded.nodes).toEqual(sent(nodes));
       expect(byContent(decoded.attributes)).toEqual(byContent(sent(attributes)));
-    }), { seed, numRuns: PROPS_RUNS });
+    }), { seed: PROPS_SEED, numRuns: PROPS_RUNS });
   });
 
   it("would notice a column the encoder drops that the decoder does not put back", () => {
     // The check the property relies on: a node missing one column is not equal to it.
-    const [nodes] = fc.sample(nodesAndAttributes.filter(([n]) => n.length > 0), { numRuns: 1, seed: 1 })[0];
+    const [nodes] = fc.sample(nodesAndAttributes.filter(([n]) => n.length > 0), { numRuns: 1, seed: fixedCase(1, "one non-empty node sample for the column-drop check") })[0];
     expect(roundTrip(nodes, [], (wire) => { for (const n of wire) delete n.slug; }).nodes).not.toEqual(sent(nodes));
   });
 });

@@ -90,23 +90,23 @@ router.post("/", async (c) => {
   const body = await readJsonBody(c);
   const input = DraftNode.parse(body);
   const extras = newNoteExtrasSchema.parse(body);
-  const views = z.object({ views: newNoteViewsSchema.optional() }).parse(body).views;
+  const { views, return_tasks } = z.object({ views: newNoteViewsSchema.optional(), return_tasks: z.unknown().optional() }).parse(body);
   // Only a tag can be hidden (D104); a note is never born hidden.
   if (input.hidden) throw new StatusError(400, "only_tags_can_be_hidden");
   try {
     // services/noteCreate.ts: placement, space, slug, NODE_CREATED and the
     // derived state, with the first tags and attributes in the same
     // transaction under one Idempotency-Key.
-    const { node } = await createNote({
+    const { node, savedTasks } = await createNote({
       actor: requireActor(c.get("actor")), workspaceId,
       id: input.id, title: input.title, markdown: input.markdown,
       sourceType: input.source_type, parentId: input.parent_id, spaceId: extras.space_id,
       hidden: input.hidden, orderKey: input.order_key, legacySortOrder: input.sort_order,
       event: { uiContext: "node.create" },
-      tagIds: extras.tag_ids, attributes: extras.attributes, views,
+      tagIds: extras.tag_ids, attributes: extras.attributes, views, returnTasks: return_tasks === true,
     });
     // `attrs`: the note's place on the site as stored, so a device whose view of the parent was stale corrects its drawing.
-    return c.json({ ...node, attrs: await siteAttributesOf(String(node.id)) }, 201);
+    return c.json({ ...node, attrs: await siteAttributesOf(String(node.id)), ...(savedTasks ? { saved_tasks: savedTasks } : {}) }, 201);
   } catch (error) {
     if (error instanceof NoteCreateError) return c.json({ error: error.message }, error.status);
     // The client-minted id is already a note: a known conflict the client
@@ -168,7 +168,8 @@ router.patch("/:id", async (c) => {
     Object.entries(parsed).filter(([k]) =>
       Object.prototype.hasOwnProperty.call(rawBody ?? {}, k)),
   ) as typeof parsed;
-  const { node, noop, bodyVersion } = await updateNode(workspaceId, id, input, {
+  const saved = await updateNode(workspaceId, id, input, {
+    returnTasks: rawBody?.return_tasks === true,
     actor: requireActor(c.get("actor")),
     cursorState,
     baseMarkdown: typeof rawBody?.base_markdown === "string" ? rawBody.base_markdown : undefined,
@@ -178,7 +179,12 @@ router.patch("/:id", async (c) => {
   });
   // noop: every field sent was already stored, nothing was written (no history point).
   // body_version: which version of the note's text `markdown` is (what the next save names as its base: `based_on_version`).
-  return c.json({ ...node, ...(noop ? { noop: true } : {}), ...(bodyVersion !== undefined ? { body_version: bodyVersion } : {}) });
+  return c.json({
+    ...saved.node,
+    ...(saved.noop ? { noop: true } : {}),
+    ...(saved.bodyVersion !== undefined ? { body_version: saved.bodyVersion } : {}),
+    ...(!saved.noop && saved.savedTasks ? { saved_tasks: saved.savedTasks } : {}),
+  });
 });
 
 // ER5.5 soft delete and its counterpart. Trashing takes the live subtree, and

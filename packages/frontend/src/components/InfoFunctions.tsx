@@ -26,7 +26,7 @@ type Props = { node: ContentNode; rows: readonly NoteFunctionRow[]; tasksStatus?
 function taskStatusLine(status: ReadStatus, t: ReturnType<typeof useT>): string | null {
   if (status === "pending") return t("Still saving…");
   if (status === "offline") return t("Offline: this note's tasks will update once you are back online.");
-  if (status === "failed") return t("Some changes to this note were not accepted, so the task list may be out of date. Your text is kept.");
+  if (status === "failed") return t("Some changes were not accepted. Your text is still on this device. The task list may be out of date.");
   return null;
 }
 

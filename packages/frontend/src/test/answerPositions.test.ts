@@ -41,6 +41,29 @@ beforeEach(async () => {
 });
 
 describe("the watermark in the local copy", () => {
+  it("clears outstanding task reads with the workspace copy", async () => {
+    await rpc("holdRejectedTask", "old-workspace-task");
+    await rpc("wipeWorkspaceMirror");
+    await reopen();
+    expect(await rpc("getWatermark")).not.toHaveProperty("tasksToRead");
+  });
+
+  it("a refused task edit still needs a read after a reload, until a current projection lands", async () => {
+    const row = { id: "read", node_id: "n1", title: "Read", status: "done" };
+    await rpc("upsertTask", row);
+    await rpc("raiseWatermark", "12");
+    await rpc("holdRejectedTask", row.id);
+    await reopen();
+    expect(await rpc("getWatermark")).toMatchObject({ tasksToRead: [row.id] });
+    const correction = { upsert: [{ ...row, status: "todo" }], delete: [] };
+    await rpc("applySync", { ...answer("m0", 11), tasks: correction });
+    expect(await rpc("getWatermark")).toMatchObject({ tasksToRead: [row.id] });
+    await rpc("applySync", { ...answer("m0", 12), tasks: correction });
+    await reopen();
+    expect(await rpc("getWatermark")).not.toHaveProperty("tasksToRead");
+    expect((await rpc<Bootstrap>("loadBootstrap")).tasks).toContainEqual(expect.objectContaining({ id: row.id, status: "todo" }));
+  });
+
   it("an answer read before an acknowledged write is not applied, the cursor stays, the next one is taken", async () => {
     await rpc("applySync", answer("m0", 10));
     await rpc("raiseWatermark", "12"); // the save's response said 12

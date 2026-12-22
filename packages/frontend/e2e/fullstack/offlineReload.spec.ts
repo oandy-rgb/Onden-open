@@ -8,7 +8,7 @@
 // worker's network wait (serviceWorkerCache.test.ts), the sign-in check's deadline (sessionCheckDeadline.test.ts), the
 // local copy's worker that does not answer (offlineBootWorkerHang.test.ts, localCopyWorkerRestart.test.ts).
 import { test, expect } from "@playwright/test";
-import { H, ready, expectOfflineReady, copySaved } from "./helpers";
+import { H, ready, expectOfflineReady, copySaved, openTodo, taskRow } from "./helpers";
 
 test("an offline reload opens this device's copy within 20 seconds", async ({ page, context }) => {
   const title = `Offline reload ${Date.now()}`;
@@ -40,3 +40,52 @@ test("an offline reload opens this device's copy within 20 seconds", async ({ pa
   await expect(page.locator(".membership-gate")).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByText(title).first()).toBeVisible();
 });
+
+for (const width of [1280, 390]) {
+  test(`offline task count stays unknown until the local rows arrive at ${width}px`, async ({ page, context }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    const title = `Bring book ${Date.now()}`;
+    const created = await page.request.post("/api/nodes", { ...H, data: { title, markdown: "" } });
+    expect(created.ok()).toBe(true);
+    const { id } = await created.json();
+    try {
+      expect((await page.request.post(`/api/nodes/${id}/tasks`, { ...H, data: { title } })).ok()).toBe(true);
+      await ready(page, "/?view=tasks");
+      await openTodo(page);
+      const row = taskRow(page, title);
+      await expect(row).toBeVisible();
+      await expectOfflineReady(page);
+      await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+      await expect.poll(() => copySaved(page)).toBe(true);
+
+      // Delay just the second local read. The service worker serves the app and
+      // the real database supplies the rows, without a server refresh.
+      await page.addInitScript(() => {
+        Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
+          apply(post, worker, args) {
+            const send = () => Reflect.apply(post, worker, args);
+            if (args[0]?.op !== "loadBootstrapRelations") return send();
+            document.documentElement.dataset.waitingForTasks = "true";
+            window.addEventListener("resume-task-read", send, { once: true });
+          },
+        });
+      });
+      await context.setOffline(true);
+      await page.reload({ waitUntil: "load" });
+      await expect(page.locator("html")).toHaveAttribute("data-waiting-for-tasks", "true");
+      const todo = await openTodo(page);
+      const count = page.locator(".tasks-page .tasks-mode-count").first();
+      await expect(count).toHaveCount(0);
+      await expect(todo.getByRole("status")).toHaveText("Loading…");
+      await page.screenshot({ path: info.outputPath(`before-read-${width}.png`) });
+      await page.evaluate(() => window.dispatchEvent(new Event("resume-task-read")));
+      await expect(row).toBeVisible();
+      await expect(count).toHaveText(/^[1-9][0-9]*$/);
+      await expect(todo.getByText("Loading…")).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath(`after-read-${width}.png`) });
+    } finally {
+      await context.setOffline(false);
+      await page.request.delete(`/api/nodes/${id}`, H);
+    }
+  });
+}

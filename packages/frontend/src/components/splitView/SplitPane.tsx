@@ -13,7 +13,7 @@ import { splitDrag } from "../../lib/splitViewStore";
 import { PanePageContext } from "../../lib/moduleAddress";
 import { viewLabel } from "../../hooks/shellNavigation";
 import { usePaneSize } from "../../hooks/usePaneSize";
-import { Button, Menu, MenuItem, usePopover } from "../ui";
+import { Button, Menu, MenuItem, keepFocus, usePopover } from "../ui";
 import { OwnerViewPane, useOwnerTabs, useViewOwner } from "../viewTabs";
 import EmptyState from "../EmptyState";
 import SecondaryLensOutlet from "../SecondaryLensOutlet";
@@ -30,6 +30,7 @@ type OutletProps = Omit<Parameters<typeof SecondaryLensOutlet>[0], "mode" | "onO
 
 type Props = {
   target: PaneTarget;
+  swapped?: boolean;
   outlet: OutletProps;
   /** Open a note on the LEFT (a function page here never replaces itself). */
   onOpenNoteLeft: (id: string) => void;
@@ -46,7 +47,7 @@ type Props = {
  *  OwnerViewPane, a tag's page is the tag page. A note's TEXT is read here
  *  and written through 「記一下」 (QuickNote): only the left side has an
  *  editor, so two editors never hold one note (docs/agents/decisions-ui.md). */
-export default function SplitPane({ target, outlet, onOpenNoteLeft, onChangeTarget, onSwap, onClose, refresh }: Props) {
+export default function SplitPane({ target, swapped, outlet, onOpenNoteLeft, onChangeTarget, onSwap, onClose, refresh }: Props) {
   const t = useT();
   const pane = usePaneSize(false); // the right side exists only on a computer (canSplit), never in the phone layout
   const nodes = useAllNodes();
@@ -78,6 +79,10 @@ export default function SplitPane({ target, outlet, onOpenNoteLeft, onChangeTarg
   const name = target.kind === "page" ? t(viewLabel(target.mode)) : info?.owner.name ?? displayTitle(node?.title);
   const tabName = tabs.find((tab) => tab.key === activeKey)?.name ?? t("Content");
 
+  const follow = (id: string) => {
+    if (isModClick(performance.now())) onOpenNoteLeft(id);
+    else onChangeTarget({ kind: "note", id, tab: CONTENT_TAB });
+  };
   // One value per destination: the page's effects depend on it, so a new object each render would rerun them.
   const pageContext = useMemo(() => target.kind === "page" ? { page: target, change: onChangeTarget } : null, [target, onChangeTarget]);
 
@@ -85,18 +90,18 @@ export default function SplitPane({ target, outlet, onOpenNoteLeft, onChangeTarg
   if (target.kind === "page") {
     body = <PanePageContext.Provider value={pageContext ?? { page: target, change: onChangeTarget }}>
       <SecondaryLensOutlet {...outlet} mode={target.mode} moduleTarget={null} onImmersiveChange={() => {}}
-        onOpenNote={onOpenNoteLeft} onOpenNoteFromAgenda={onOpenNoteLeft} />
+        onOpenNote={follow} onOpenNoteFromAgenda={follow} />
     </PanePageContext.Provider>;
   } else if (!node && !tag) {
     body = <EmptyState variant="notFound" size="inline" title={t("This note is no longer available.")} />;
   } else if (target.tab === CANVAS_TAB) {
     body = <EmptyState size="inline" title={t("The whiteboard opens on the left. Use ⇄ to bring it there.")} />;
   } else if (target.tab !== CONTENT_TAB && info) {
-    body = <OwnerViewPane info={info} viewId={target.tab} onOpenNote={onOpenNoteLeft} onOpenView={(key) => onChangeTarget({ ...target, tab: key })} onSaved={refresh} />;
+    body = <OwnerViewPane info={info} viewId={target.tab} onOpenNote={follow} onOpenView={(key) => onChangeTarget({ ...target, tab: key })} onSaved={refresh} />;
   } else if (tag) {
     body = (
       <Suspense fallback={<div className="lazy-loading-pane" />}>
-        <SchemaLens tag={tag} online={online} onSaved={refresh} nodes={nodes} onOpenNode={onOpenNoteLeft} allTags={tags ?? []}
+          <SchemaLens tag={tag} online={online} onSaved={refresh} nodes={nodes} onOpenNode={follow} allTags={tags ?? []}
           onDeleteNode={nodeActions.delete} canManage={canEdit({ node_type: TAG_NODE_TYPE, space_id: null })} onOpenTagsOverview={() => {}} />
       </Suspense>
     );
@@ -111,7 +116,7 @@ export default function SplitPane({ target, outlet, onOpenNoteLeft, onChangeTarg
             <OverviewPreview draft={draft ?? node.markdown ?? ""} nodes={nodes} from={node} onOpenWikilink={(_slug, nodeId) => {
               // A plain click opens where it was clicked (the right stays the right); Ctrl/⌘ sends it to the other side.
               if (!nodeId) return;
-              if (isModClick(performance.now())) onOpenNoteLeft(nodeId); else onChangeTarget({ kind: "note", id: nodeId, tab: CONTENT_TAB });
+              follow(nodeId);
             }} />
           </Suspense>
         </div>
@@ -122,12 +127,12 @@ export default function SplitPane({ target, outlet, onOpenNoteLeft, onChangeTarg
   }
 
   return (
-    <aside ref={pane.ref} data-pane-size={pane.size} className="split-pane" aria-label={t("Right side: {name}", { name })} data-split-side="right">
+    <aside ref={pane.ref} data-pane-size={pane.size} className="split-pane" aria-label={swapped ? name : t("Right side: {name}", { name })} data-split-side="right" data-pane-id="B">
       <header className="split-pane-head">
         <span className="split-pane-name"
           draggable onDragStart={(event) => { event.dataTransfer.setData("text/plain", name); event.dataTransfer.effectAllowed = "move"; splitDrag.begin(target, "right-header"); }}
           onDragEnd={() => { splitDrag.cancel(); }}
-          title={t("Drag to the left to read it there")}>{name}</span>
+          title={swapped ? t("Swap sides") : t("Drag to the left to read it there")}>{name}</span>
         {target.kind === "note" && tabs.length > 1 && (
           <>
             <Button ref={pop.anchor} variant="ghost" size="sm" aria-haspopup="menu" aria-expanded={viewMenu}
@@ -142,10 +147,10 @@ export default function SplitPane({ target, outlet, onOpenNoteLeft, onChangeTarg
           </>
         )}
         <span className="split-pane-spacer" />
-        <Button variant="icon" size="sm" aria-label={t("Swap sides")} title={t("Swap sides")} onClick={onSwap}>
+        <Button data-pane-swap variant="icon" size="sm" aria-label={t("Swap sides")} title={t("Swap sides")} onMouseDown={keepFocus} onClick={onSwap}>
           <ArrowLeftRight size={16} aria-hidden="true" />
         </Button>
-        <Button variant="icon" size="sm" aria-label={t("Close the right side")} title={t("Close the right side")} onClick={onClose}>
+        <Button variant="icon" size="sm" aria-label={swapped ? t("Close the left side") : t("Close the right side")} title={swapped ? t("Close the left side") : t("Close the right side")} onClick={onClose}>
           <X size={16} aria-hidden="true" />
         </Button>
       </header>

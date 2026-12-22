@@ -301,7 +301,7 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
    *  search, a graph/collection pane, a notification). Closes a board the node
    *  is not, and on a phone moves from the list into the note. Mobile-safe
    *  chokepoint (H18): every note-open goes here. */
-  const openNote = useStableCallback((id: string, opts: { content?: boolean } = {}) => {
+  const openNote = useStableCallback((id: string, opts: { content?: boolean; tab?: string } = {}) => {
     // Opening a note from navigation is different from selecting its card on
     // a board. Reset both the tab and the sticky board for the note already
     // open, and when the caller wants the text itself (a followed link);
@@ -310,7 +310,7 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
     canvasCardSelection.current = null;
     autoCanvasRef.current = null;
     // The text itself is asked for; a note whose 「內容」 was removed has no such tab, so it opens as it would by itself.
-    const key = opts.content && !contentRemoved(id) ? CONTENT_TAB : id === selectedId ? defaultTabOf(id) : tabOf(id) ?? defaultTabOf(id);
+    const key = opts.tab ?? (opts.content && !contentRemoved(id) ? CONTENT_TAB : id === selectedId ? defaultTabOf(id) : tabOf(id) ?? defaultTabOf(id));
     tabByNode.current[id] = key;
     // Asking for the text itself (a followed link, the note already open) is a choice of its tab like any other: a reload shows it too.
     if (opts.content || id === selectedId) rememberTab(id, key, defaultTabOf(id));

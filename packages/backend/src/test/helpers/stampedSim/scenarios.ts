@@ -43,7 +43,7 @@ export const ADVERSARIAL: Scenario[] = [
   { name: "4.12 body on both sides", nodes: 3, burst: 4, meet: 0.1, seedNotes: 2, mix: [["note.body", 10], ["note.title", 1]] },
   { name: "4.5 derived ids made twice", nodes: 4, burst: 3, meet: 0.1, mix: [["note.derived", 6], ["note.title", 3]] },
   { name: "row made again over a row that is there (purged, or only partly held)", nodes: 4, burst: 4, meet: 0.1, mix: [["note.derived", 5], ["note.title", 4], ["note.purge", 2], ["note.body", 2]] },
-  { name: "genesis values that differ", nodes: 4, burst: 3, meet: 0.1, genesis: true, mix: [["note.title", 2], ["note.new", 6], ["note.system", 1]] },
+  { name: "genesis values that differ", nodes: 4, burst: 3, meet: 0.1, genesis: true, mix: [["note.title", 1], ["note.new", 6], ["note.system", 1]] }, // title 1, not 2: a title written after the genesis rows saw them and ends their conflict; at 2 a seed made the conflict 210 times in 300 (all 5 seeds of a run missing: about 1 run in 400), at 1 258 in 300 (about 1 in 18,000)
   { name: "system writes beside a conflict", nodes: 4, burst: 4, meet: 0.1, seedNotes: 2, mix: [["note.title", 5], ["note.system", 5]] },
   { name: "function_refs made twice", nodes: 4, burst: 5, meet: 0.12, mix: [["ref.new", 5], ["ref.config", 8]] },
   { name: "4.11 same field both sides", nodes: 4, burst: 4, meet: 0.1, seedNotes: 2, mix: [["note.title", 10], ["note.slug", 3]] },

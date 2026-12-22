@@ -31,7 +31,7 @@ vi.mock("../lib/localDb", () => ({
 }));
 
 import { ApiError } from "../lib/api";
-import { submitWrite, stopWriteRetry } from "../lib/data/writeQueue";
+import { flushPendingWrites, submitWrite, stopWriteRetry } from "../lib/data/writeQueue";
 import { serverTruth } from "../lib/data/serverTruthLoad";
 
 // The read-back after a refused write (serverTruth.ts) loads after boot; loaded here first, so it is a request inside the
@@ -90,6 +90,38 @@ describe("a queued write while the browser is online", () => {
     }
     expect(gaps).toEqual([2_000, 5_000, 15_000, 60_000, 60_000]);
     expect(queue.rows).toHaveLength(1);
+  });
+
+  it.each([
+    [500, "a"], [429, "b"], [503, "b"],
+  ] as const)("keeps ordinary backoff for HTTP %i with note %s waiting behind a", async (status, note) => {
+    apiMock.mockRejectedValue(new ApiError(status, "{}"));
+    queue.rows = ["a", note].map((id, index) => ({
+      id: index + 1, method: "PATCH", path: "/api/nodes/" + id, body: "{}", idem_key: String(index), attempts: 0,
+    }));
+    await flushPendingWrites();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent()).toBe(4);
+    expect(queue.rows.map(row => row.attempts)).toEqual([4, 0]);
+  });
+
+  it("shortens an existing wait when a second note is blocked, but only resumes in the foreground", async () => {
+    apiMock.mockRejectedValue(new ApiError(500, "{}"));
+    queue.rows = [{ id: 1, method: "PATCH", path: "/api/nodes/a", body: "{}", idem_key: "a", attempts: 0 }];
+    await flushPendingWrites();
+    await vi.advanceTimersByTimeAsync(22_000);
+    expect(sent()).toBe(4);
+    queue.rows.push({ id: 2, method: "PATCH", path: "/api/nodes/b", body: "{}", idem_key: "b", attempts: 0 });
+    await flushPendingWrites();
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(sent()).toBe(6);
+    setVisibility("hidden");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(sent()).toBe(6);
+    setVisibility("visible");
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(queue.rows.map(row => row.attempts)).toEqual([8, 0]);
+    expect(vi.getTimerCount()).toBe(1);
   });
 
   it("is not sent while the tab is in the background, and goes out when it comes back", async () => {

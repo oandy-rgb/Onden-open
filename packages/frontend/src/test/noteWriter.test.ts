@@ -4,12 +4,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ api: vi.fn() }));
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: mocks.api }));
 vi.mock("../lib/localDb", () => ({
-  upsertNode: vi.fn(), removeNode: vi.fn(), upsertAttribute: vi.fn(), removeAttribute: vi.fn(async () => {}),
+  applySync: vi.fn(async delta => delta), upsertNode: vi.fn(), removeNode: vi.fn(), upsertAttribute: vi.fn(), removeAttribute: vi.fn(async () => {}),
   addPendingWrite: vi.fn(), getPendingWrites: vi.fn(async () => []), clearPendingWrite: vi.fn(async () => {}),
   storeRejectedWrite: vi.fn(async (request, rejection) => ({ ...request, id: 301, attempts: 0, rejection })),
 }));
 
-import { ApiError, type ContentNode } from "../lib/api";
+import { ApiError, type ContentNode, type NodeTask } from "../lib/api";
 import { upsertNode, removeNode, addPendingWrite, upsertAttribute, removeAttribute, getPendingWrites, clearPendingWrite } from "../lib/localDb";
 import { memoryQueue } from "./helpers/memoryQueue";
 
@@ -20,6 +20,8 @@ import { makeNodeMutations } from "../lib/data/nodeMutations";
 import { makeTagWriter } from "../lib/data/tagWriter";
 import { WriteStorageError } from "../lib/data/writeErrors";
 import type { DataCtx } from "../lib/data/types";
+import type { SavedTasks } from "@onden/contract";
+import { forgetWatermark } from "../lib/data/writePositions";
 import { setPending } from "../lib/data/syncStatus";
 import { setLocalePref } from "../lib/i18n";
 import { getRecoveryWrites } from "../lib/data/writeRecovery";
@@ -32,6 +34,7 @@ const opensOnWhiteboard = (node: ContentNode) => defaultTabKey(buildViewTabs({
 })) === "canvas";
 
 
+type SavedNote = ContentNode & { saved_tasks: SavedTasks };
 const note: ContentNode = { id: "n1", title: "Original", markdown: "old body", slug: "original", source_type: "manual", node_type: "content", hidden: true };
 function harness(online = true) {
   let state = { ...ownerData, nodes: [{ ...note }] };
@@ -56,11 +59,55 @@ beforeEach(() => {
   vi.mocked(removeNode).mockReset().mockResolvedValue();
   vi.mocked(addPendingWrite).mockReset();
   queue = memoryQueue({ addPendingWrite, getPendingWrites, clearPendingWrite });
+  forgetWatermark();
   setPending(0);
   setLocalePref("en");
 });
 
 describe("note write lifecycle", () => {
+  it("requests task rows for a body save and keeps them out of the stored note", async () => {
+    const h = harness();
+    const markdown = "- [ ] Read {task}";
+    const row = { id: "t1", node_id: note.id, title: "Read", status: "todo" };
+    mocks.api.mockResolvedValueOnce({ ...note, markdown, saved_tasks: { head: "12", rows: [row] } });
+    const result = await h.writer.patch(note.id, { markdown });
+    expect(JSON.parse(mocks.api.mock.calls[0]![1].body)).toMatchObject({ return_tasks: true });
+    expect(result.status).toBe("accepted");
+    expect(h.get().tasks).toEqual([row]);
+    expect(h.get().nodes[0]).not.toHaveProperty("saved_tasks");
+    expect(result.node).not.toHaveProperty("saved_tasks");
+  });
+
+  it("shows both notes' tasks when their saves overlap", async () => {
+    const h = harness();
+    const other = { ...note, id: "n2" };
+    h.ctx.setData(state => ({ ...state, nodes: [note, other] }));
+    const firstRow = { id: "t1", node_id: note.id, title: "First", status: "todo" };
+    const secondRow = { ...firstRow, id: "t2", node_id: other.id, title: "Second" };
+    const firstBody = { markdown: "- [ ] First {task}" };
+    const secondBody = { markdown: "- [ ] Second {task}" };
+    mocks.api.mockResolvedValueOnce({ ...note, ...firstBody, saved_tasks: { head: "12", rows: [firstRow] } })
+      .mockResolvedValueOnce({ ...other, ...secondBody, saved_tasks: { head: "13", rows: [secondRow] } });
+    const results = await Promise.all([h.writer.patch(note.id, firstBody), h.writer.patch(other.id, secondBody)]);
+    expect(results.map(result => result.status)).toEqual(["accepted", "accepted"]);
+    expect(h.get().tasks).toEqual([firstRow, secondRow]);
+  });
+
+  it.each(["removed host", "task moved elsewhere"])("ignores a late task answer after a %s", async (change) => {
+    const h = harness();
+    const row: NodeTask = { id: "t1", node_id: note.id, title: "Read", status: "todo" };
+    const markdown = "- [ ] Read {task}";
+    const response = deferred<SavedNote>();
+    mocks.api.mockReturnValueOnce(response.promise);
+    const saving = h.writer.patch(note.id, { markdown });
+    await vi.waitFor(() => expect(mocks.api).toHaveBeenCalledOnce());
+    const tasks = change === "removed host" ? [] : [{ ...row, node_id: "n2" }];
+    h.ctx.setData(state => ({ ...state, nodes: change === "removed host" ? [] : state.nodes, tasks }));
+    response.resolve({ ...note, markdown, saved_tasks: { head: "12", rows: [row] } });
+    expect((await saving).status).toBe("accepted");
+    expect(h.get().tasks).toBe(tasks);
+  });
+
   it("queues a duplicate with one UUID and retry key after a lost response", async () => {
     const h = harness();
     mocks.api.mockRejectedValueOnce(new TypeError("response lost"));
@@ -275,19 +322,23 @@ describe("note write lifecycle", () => {
 
   it("does not let a late response replace a newer edit", async () => {
     const h = harness();
-    const firstResponse = deferred<ContentNode>();
-    const secondResponse = deferred<ContentNode>();
+    const firstResponse = deferred<SavedNote>();
+    const secondResponse = deferred<SavedNote>();
     mocks.api.mockReturnValueOnce(firstResponse.promise).mockReturnValueOnce(secondResponse.promise);
     const first = h.writer.patch(note.id, { markdown: "first edit" });
     await vi.waitFor(() => expect(mocks.api).toHaveBeenCalledOnce());
     const second = h.writer.patch(note.id, { markdown: "second edit" });
-    firstResponse.resolve({ ...note, markdown: "first edit" });
+    const row: NodeTask = { id: "t1", node_id: note.id, title: "First", status: "todo" };
+    firstResponse.resolve({ ...note, markdown: "first edit", saved_tasks: { head: "10", rows: [row] } });
     await first;
     expect(h.get().nodes[0]!.markdown).toBe("second edit");
     await vi.waitFor(() => expect(mocks.api).toHaveBeenCalledTimes(2));
     expect(upsertNode).toHaveBeenLastCalledWith(expect.objectContaining({ markdown: "second edit" }));
-    secondResponse.resolve({ ...note, markdown: "second edit" });
+    expect(h.get().tasks).toEqual([]);
+    const latest = { ...row, title: "Second" };
+    secondResponse.resolve({ ...note, markdown: "second edit", saved_tasks: { head: "11", rows: [latest] } });
     await second;
+    expect(h.get().tasks).toEqual([latest]);
   });
 
   it("rolls back only rejected fields and does not mirror a stale snapshot from the next operation", async () => {

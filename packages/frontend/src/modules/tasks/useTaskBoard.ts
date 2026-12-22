@@ -35,12 +35,13 @@ const NONE: readonly string[] = [];
 export function useTaskBoard({ online, onSelectNode, onRefresh, onError, hiddenSpaces = NONE }: TaskBoardOptions) {
   const t = useT();
   const today = useToday();
-  const rows = useWorkspaceTasksRead().value as TaskRowData[];
+  const tasksRead = useWorkspaceTasksRead();
+  const rows = tasksRead.value as TaskRowData[];
   const nodes = useAllNodes();
   const writer = useMemo(() => writersFor({ notify: (message) => onError(message), online }).task, [onError, online]);
 
   const [sheetId, setSheetId] = useState<string | null>(null);
-  // Ticked on this page: kept on screen, struck through, until the page moves on.
+  // Keep recently ticked rows visible. Only task.status decides the checkbox and next action.
   const [justDone, setJustDone] = useState<ReadonlySet<string>>(new Set());
 
   const noteTitles = useMemo(() => new Map(nodes.map((n) => [n.id, n.title])), [nodes]);
@@ -61,11 +62,11 @@ export function useTaskBoard({ online, onSelectNode, onRefresh, onError, hiddenS
     [nodes],
   );
 
-  const write = useCallback(async (id: string, changes: TaskChanges): Promise<boolean> => {
+  const write = useCallback(async (id: string, changes: TaskChanges) => {
     try {
-      await writer.patch(id, changes as TaskPatch);
+      const saved = await writer.patch(id, changes as TaskPatch);
       onRefresh();
-      return true;
+      return saved;
     } catch (e) {
       if (!writeErrors.wasReported(e)) onError(writeErrors.message(e));
       return false;
@@ -92,7 +93,13 @@ export function useTaskBoard({ online, onSelectNode, onRefresh, onError, hiddenS
 
   const complete = useCallback(async (task: TaskItem) => {
     keepDone(task.id, true);
-    if (!(await write(task.id, { status: "done" }))) { keepDone(task.id, false); return; }
+    const saved = await write(task.id, { status: "done" });
+    if (!saved) { keepDone(task.id, false); return; }
+    const undo = { label: t("Undo"), onClick: () => { void reopen(task); } };
+    if (saved.status === "queued") {
+      addToast(t('"{title}" saved locally', { title: task.title }), "info", undo);
+      return;
+    }
     // A hint for the notice; the server mints the real one by the same rule.
     const next = nextOccurrenceDate({ recur: task.recur, recurMode: task.recurMode, when: task.whenDate }, today);
     const message = next
@@ -100,7 +107,7 @@ export function useTaskBoard({ online, onSelectNode, onRefresh, onError, hiddenS
       : task.noteTitle
         ? t("Done “{title}”; the line in “{note}” is ticked too", { title: task.title, note: task.noteTitle })
         : t("Done “{title}”", { title: task.title });
-    addToast(message, "success", { label: t("Undo"), onClick: () => { void reopen(task); } });
+    addToast(message, "success", undo);
   }, [write, today, t, reopen, keepDone]);
 
   // Several writes in a row: stops at the first refusal (already told once), and returns the ones that landed.
@@ -141,9 +148,9 @@ export function useTaskBoard({ online, onSelectNode, onRefresh, onError, hiddenS
     unplace: (task) => { void settle(writer.unplaceTask(task.id)); },
   };
 
-  const toggle = (task: TaskItem) => { void (isOpen(task.status) && !justDone.has(task.id) ? complete(task) : reopen(task)); };
+  const toggle = (task: TaskItem) => { void (isOpen(task.status) ? complete(task) : reopen(task)); };
 
   return {
-    today, items, justDone, clearJustDone, sheetTask, setSheetId, notes, actions, toggle, planToday, parkSomeday, spaceOfTask,
+    today, items, tasksRead, justDone, clearJustDone, sheetTask, setSheetId, notes, actions, toggle, planToday, parkSomeday, spaceOfTask,
   };
 }

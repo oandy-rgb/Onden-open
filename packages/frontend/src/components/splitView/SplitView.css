@@ -1,7 +1,22 @@
 /* Side by side (components/splitView). Two sides, never three: the left is the
    workspace as ever, the right a pane. fitSplit budgets the supporting columns and divider. */
 .split-root { display: flex; position: relative; min-width: 0; }
+.split-left[data-active-pane="left"]::before,
+.split-left[data-active-pane="right"] ~ .split-pane::before {
+  content: ""; position: sticky; display: block; height: 2px; margin-bottom: calc(-1 * var(--ac-space-1));
+  flex: none; pointer-events: none; background: var(--ac-accent); z-index: var(--z-local-2);
+}
+.split-left[data-active-pane="left"]::before { top: var(--ac-topbar-height); }
+.split-left[data-active-pane="right"] ~ .split-pane::before { top: 0; }
 .split-left { flex: 0 0 var(--split-left); min-width: 0; }
+/* Keep each host's width and DOM. The shared list still owns the first track. */
+.split-root[data-swapped] > .split-pane { order: -2; margin-inline: var(--onden-sidebar-width) calc(-1 * var(--onden-sidebar-width)); border-inline-start: none; border-inline-end: var(--ac-border-thin) solid var(--ac-line); }
+.split-root[data-swapped] > .split-divider { order: -1; position: relative; left: var(--onden-sidebar-width); }
+.split-root[data-swapped] .obsidian-sidebar { right: var(--split-offset); }
+/* The list is moved out of the workspace's own box, which clips (it scrolls): the box reaches back to the window's
+   edge and pads its columns to where they were. The pane then lies over that padding, so it paints above it. */
+.split-root[data-swapped] > .split-left > .workspace-grid { margin-left: calc(-1 * var(--split-offset)); padding-left: var(--split-offset); max-width: none; }
+.split-root[data-swapped] > .split-pane { z-index: var(--z-local-2); }
 .split-left > .workspace-grid { max-width: 100%; }
 .split-root--on > .split-left > .workspace-grid { --onden-center-min: 0px; }
 /* Each side is a container: a narrow one takes the phone's note gutter (20px) instead of the window's 32/48px, so

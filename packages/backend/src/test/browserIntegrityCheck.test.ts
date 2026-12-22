@@ -16,8 +16,9 @@ import {
 import { createSerialQueue } from "../browser/queue.js";
 import { memoryIsStored, createSaveLoop } from "../browser/saveLoop.js";
 import type { CopyMeta, SnapshotStore } from "../browser/snapshotStore.js";
+import { seedFrom } from "./helpers/propsConfig.js";
 
-const SEED = Number(process.env.INTEGRITY_SEED ?? Math.floor(Math.random() * 2 ** 31));
+const SEED = seedFrom("INTEGRITY_SEED");
 console.log(`[integrity] seed=${SEED} (INTEGRITY_SEED=${SEED} repeats this run)`);
 /** mulberry32: small, seeded, good enough to pick offsets. */
 function seeded(seed: number): () => number {

@@ -49,10 +49,10 @@ export function deviceHasUnsent(s: DeviceSendState): boolean {
   return s.sync.unsent > 0 || (s.wroteAt !== null && s.wroteAt >= s.askedAt);
 }
 
-/** Whether the server answered the last exchanges: anything but "no answer, trying again" (a refusal is an answer). Unknown counts as reachable:
- *  a device writes here whatever the network does, so "offline" is said only once an exchange found no way through. Pure. */
+/** Only a failed connection warrants "offline". The same retry schedule also covers an older server,
+ *  a failed derivation or a local copy the browser could not keep (backend services/peerSchedule.ts). */
 export function deviceReachesServer(s: DeviceSendState): boolean {
-  return s.sync?.standing !== "retrying";
+  return !(s.sync?.standing === "retrying" && s.sync.refusal === "peer_unreachable");
 }
 
 function set(next: DeviceSendState): void {

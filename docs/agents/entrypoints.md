@@ -16,6 +16,7 @@
   需要的讀法沒有具名入口時，在 appStore 加一個**具名**窄 hook（如 `useSelectedId()`、`useHoldsNotes(id)`、`useNoteIdMarked(key, value)`），不要在新檔案寫 `useAppSelector((s) => …)`。
   成員確認閘門只由 `setMembershipGated` 設定；它問 `lib/hostCapabilities.ts` 的 `hostCan("membershipCheck")`，本機版（瀏覽器版）一律不升（[browser-app.md](../architecture/browser-app.md) §19）。
   目的：之後 `data.nodes` 的形狀（例如改成 `{ byId, order }`）只改 appStore 一處。降基準：改完後跑 `npm run allowlist:baseline`。
+- 任務畫面讀 `useTasksRead` 或 `useWorkspaceTasksRead` 的狀態。資料層用 `useWaitingFacts()` 取得連線與未確認寫入，`readStatusOf` 判斷是否影響這份資料。不要直接以 `online` 判斷離線，它也用在版本不相容時暫停送出。
 - 同步路由：`packages/backend/src/routes/sync.ts`（寫入、讀取政策、復原、前端領域寫入的入口在清單的「後端」「共用邏輯」）。
 - 前後端共用的資料形狀（API 契約）：`packages/contract`（`@onden/contract`，zod 與純型別；用法與守門見 `packages/contract/AGENTS.md`）。
   - 只有 `src/node.ts` 有執行期的 zod 結構：`ServerNode`（bootstrap、同步增量、`GET /api/nodes/:id` 送出的筆記）、`ServerNodeRow`（`POST`／`PATCH /api/nodes` 回的資料列，沒有標籤與事件欄位）、

@@ -62,6 +62,7 @@ import { withEventTransaction } from "../spine/eventTransaction.js";
 import type { ActorCtx } from "../types.js";
 import { K, TASK_FUNCTION_ID, TASK_TAG_NAME, TWIN_OF_KEY, hasTaskRefSql } from "../spine/taskIdentity.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
+import { deriveNewNodeLinks } from "./wikilinkEdges.js";
 import { presentNoteIdSql } from "../spine/taskIdentity.js";
 import { concurrentTwinAnchors, notesWithAnchorHeads, pairsOf, readUnit } from "../spine/stampedMerge/index.js";
 export { TASK_TAG_NAME, K } from "../spine/taskIdentity.js";
@@ -356,6 +357,9 @@ export async function insertTaskNodeTx(opts: TaskFields & {
   if (markdown && opts.bodyFrom) {
     const { finish, ...from } = opts.bodyFrom;
     await finish({ workspaceId: opts.workspaceId, nodeId: opts.id, title: opts.title, slug: `task-${opts.id}`, markdown }, from);
+  } else {
+    // No text: only its links (a note may already name it, by its title or by the id a client minted offline).
+    await deriveNewNodeLinks(opts.workspaceId, opts.id, markdown);
   }
 }
 

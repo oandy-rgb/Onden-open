@@ -9,7 +9,7 @@ import { authClient } from "./auth-client";
 import { forgetVerifiedAccount, markDeviceSignedOut } from "./accountStorage";
 import { WriteActionError, drafts } from "./data";
 import { t } from "./i18n";
-import { forgetPushDevice } from "./webPush";
+import { getPushStatus } from "./pushStatus";
 
 /** The page reload, behind a seam tests can observe (jsdom can't stub location). */
 export const pageLifecycle = { reload: () => reloadPage() };
@@ -24,7 +24,8 @@ export async function signOutOfAccount({ afterRevocation = false }: {
     throw new WriteActionError(t("Sign-out paused. Finish saving your edits, then try again."));
   }
   // This device stops getting the account's lock-screen reminders (needs the session, so before it ends).
-  await forgetPushDevice().catch(() => {});
+  // Only a device that has them on has loaded lib/webPush, so there is nothing to fetch otherwise.
+  if (getPushStatus().subscribed) await import("./webPush").then((m) => m.forgetPushDevice()).catch(() => {});
   try {
     const result = await authClient.signOut();
     if (result.error) throw result.error;

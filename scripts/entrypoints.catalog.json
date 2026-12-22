@@ -1172,6 +1172,7 @@
           "file": "packages/frontend/src/lib/browserNetwork.ts",
           "exports": [
             "isBrowserOnline",
+            "connectionForRead",
             "prefersSavedData"
           ]
         }
@@ -6411,6 +6412,51 @@
       "replaces": "呼叫 ensureSyntaxTree 後再讀 syntaxTree(state)（讀到的是 state 建立時那棵沒解析完的樹）",
       "rules": [],
       "why": "ensureSyntaxTree 只回傳較長的樹，不會更新 state；讀樹一律經過這兩個函式，守門擋其他地方直接呼叫。"
+    },
+    {
+      "id": "note-place",
+      "need": "要讀或寫一則筆記的地點、解析使用者貼的 Google 地圖連結",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/markdown/src/place.ts",
+          "exports": [
+            "decodePlace",
+            "encodePlace",
+            "readPlaceLink",
+            "placeMapsUrl"
+          ]
+        }
+      ],
+      "use": "import { readPlaceLink } from \"@onden/markdown/place\";\nexport const where = readPlaceLink(\"https://maps.google.com/?q=25.0136,121.5415\");",
+      "replaces": "另存一個標籤欄位或自己寫一套座標解析、地點驗證",
+      "rules": [],
+      "why": "地點是筆記自己的保留屬性 `_place`（sharedContract `PLACE_ATTR`），值的規則前後端共用 place.ts；寫入走 `noteMarkActions.setPlace`（一般屬性寫入，有事件、可復原）；發布與 AI 由各自的唯一關卡拿掉。"
+    },
+    {
+      "id": "map-canvas",
+      "need": "要在畫面上畫一張有圖釘的地圖（地圖頁，之後資料夾的小地圖）",
+      "area": "功能模組接口",
+      "entry": [
+        {
+          "file": "packages/frontend/src/modules/map/MapCanvas.tsx",
+          "exports": [
+            "default"
+          ]
+        },
+        {
+          "file": "packages/frontend/src/modules/map/mapModel.ts",
+          "exports": [
+            "clusterPins",
+            "cameraFor",
+            "filterPlaces"
+          ]
+        }
+      ],
+      "use": "import { clusterPins } from \"./modules/map/mapModel\";\nexport const groups = clusterPins([{ id: \"a\", x: 0, y: 0 }, { id: \"b\", x: 10, y: 0 }], 34);",
+      "replaces": "另寫一套地圖元件、圖釘合併或縮放計算",
+      "rules": [],
+      "why": "MapLibre、PMTiles 底圖、圖釘合併、自動縮放、WebGL 失去後重畫、深色模式都在 MapCanvas 一處；它只認地點不認筆記，所以資料夾小地圖之後直接重用。"
     },
     {
       "id": "be-note-text-for-ai",

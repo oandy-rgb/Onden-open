@@ -4,6 +4,7 @@ import { useIsMobile } from "../hooks/useIsMobile";
 import { useT } from "../lib/i18n";
 import { extractHeadings, scrollToNoteHeading, type NoteHeading } from "../lib/noteOutline";
 import { classNames } from "../lib/utils";
+import { HeadingBar } from "./HeadingBar";
 import "./NoteEdgeOutline.css";
 import { Pressable } from "./ui";
 
@@ -23,12 +24,12 @@ function Lines({ nodeId, headings }: { nodeId: string; headings: readonly NoteHe
           <Pressable
             key={heading.index}
             type="button"
-            className={classNames("note-edge-line", `note-edge-line--h${heading.level}`, active === heading.index && "is-active")}
+            className={classNames("note-edge-line", active === heading.index && "is-active")}
             aria-label={heading.text}
             aria-current={active === heading.index ? "location" : undefined}
             onClick={() => { scrollToNoteHeading(nodeId, heading); setClicked({ nodeId, scrolled, index: heading.index }); }}
           >
-            <span className="note-edge-bar" aria-hidden="true" />
+            <HeadingBar level={heading.level} />
             <span className="note-edge-label" aria-hidden="true">{heading.text}</span>
           </Pressable>
         ))}

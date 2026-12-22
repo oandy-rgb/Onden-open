@@ -23,12 +23,5 @@ export const canvasModule: FrontendModule = {
     Icon: PenTool,
     // Chosen with 「＋」 like the other ways of seeing, never switched (owner, 2026-10-28/30).
     alwaysOn: true,
-    manifest: {
-      adds: [
-        { kind: "page", text: "Boards under Notes: notes as cards, with connections and drawing." },
-      ],
-      notes: "Only the notes you put on a board.",
-      network: null,
-    },
   },
 };

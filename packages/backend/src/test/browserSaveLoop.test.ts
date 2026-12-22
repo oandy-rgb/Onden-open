@@ -10,7 +10,7 @@ import type { FileChange } from "../browser/fileFormats.js";
 
 type Written = { kind: "image" | "change"; label: string; journalSeq: number };
 
-function setup(options: { kind?: SnapshotStore["kind"]; writeFails?: () => boolean; hold?: () => Promise<void>; recordBytes?: number; imageBytes?: number; hasImage?: boolean } = {}) {
+function setup(options: { kind?: SnapshotStore["kind"]; writeFails?: () => boolean; hold?: () => Promise<void>; recordBytes?: number; imageBytes?: number; hasImage?: boolean; beforeImage?: () => Promise<void> } = {}) {
   let mark = 1;
   const writes: Written[] = [];
   const states: BridgeSaveState[] = [];
@@ -49,6 +49,7 @@ function setup(options: { kind?: SnapshotStore["kind"]; writeFails?: () => boole
     writeMark: async () => String(mark),
     report: (state) => states.push(state),
     meta: () => ({ journalSeq: mark, schema: "x" }),
+    ...(options.beforeImage ? { beforeImage: options.beforeImage } : {}),
   });
   return { loop, queue, writes, states, sizes, write: () => { mark++; }, mark: () => mark, copies: () => copies };
 }
@@ -109,6 +110,20 @@ describe("save loop", () => {
     t.loop.markUnsaved();
     await vi.advanceTimersByTimeAsync(MAX_UNSAVED_MS + 1_000);
     expect(t.writes).toHaveLength(1); // later changes are not saved
+  });
+
+  it("a whole image already past the start of its job when stop(\"damaged\") is called is not written (a damaged database must not replace the kept copy)", async () => {
+    // The damage check stops the loop from outside the queue while a save job is running: here, during the checkpoint before the image.
+    let stopping: Promise<void> | undefined;
+    const t = setup({ beforeImage: async () => { stopping = t.loop.stop("damaged"); } });
+    await t.loop.afterJob();
+    t.write();
+    await t.loop.afterJob();
+    await t.loop.flush(); // no image stored yet: this save is a whole image
+    await stopping;
+    expect(stopping).toBeDefined();
+    expect(t.writes).toEqual([]);
+    expect(t.loop.state()).toMatchObject({ failed: true, unsaved: true });
   });
 
   it("a flush after stop() writes nothing, nor one that was waiting in the queue when stop() was called (a file the screen said was not kept: worker.ts joinFile)", async () => {

@@ -49,6 +49,15 @@ describe("eventSentence", () => {
       expect(sentence).not.toContain("slides_data");
     }
   });
+  it("says a note's place in words, never by the attribute's name", () => {
+    const set = eventSentence(ev({ event_type: "ATTRIBUTE_SET", payload: { key: "_place" } }), ctx);
+    const cleared = eventSentence(ev({ event_type: "ATTRIBUTE_DELETED", payload: { key: "_place" } }), ctx);
+    expect(set).toBe("Set where 「書籤 新」 was written");
+    expect(cleared).toBe("Removed the place of 「書籤 新」");
+    for (const sentence of [set, cleared]) expect(sentence).not.toContain("_place");
+    // An ordinary field is still named by its key (the user chose that name).
+    expect(eventSentence(ev({ event_type: "ATTRIBUTE_SET", payload: { key: "status" } }), ctx)).toBe("Set status on 「書籤 新」");
+  });
   it("says Untitled for a note that is neither recorded nor loaded", () => {
     expect(eventSentence(ev({ target_id: "zzz" }), ctx)).toBe("Edited 「Untitled」");
   });

@@ -9,7 +9,8 @@
 //   readStatusOf({ loaded, online, waiting, waitingEverywhere, refused, affects })
 
 import { useMemo } from "react";
-import { useOnline } from "../appStore";
+import { useAppSelector } from "../appStore";
+import { connectionForRead } from "../browserNetwork";
 import { deviceHasUnsent, deviceReachesServer, useDeviceSendState } from "./deviceSendState";
 import { usePendingWriteList, type UnconfirmedWrite } from "./syncStatus";
 
@@ -23,7 +24,7 @@ type WaitingFacts = {
 };
 
 export function useWaitingFacts(): WaitingFacts {
-  const browserOnline = useOnline();
+  const browserOnline = useAppSelector(state => connectionForRead(state) !== "offline");
   const waiting = usePendingWriteList();
   const device = useDeviceSendState();
   return useMemo(() => {

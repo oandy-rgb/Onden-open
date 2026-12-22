@@ -1,0 +1,9 @@
+/* The stylesheet of the formulas this package renders (rehype-katex, resolved from the repo root: its own katex).
+   KaTeX renames its classes between versions (0.16 `.base`, 0.19 `.katex-base`, about twenty in all), and a
+   stylesheet only styles the names of its own version. The app also draws formulas in the editor with the
+   frontend's newer katex, so the frontend loads both sheets and each one styles the output of the renderer it
+   came with. Without this one, a long inline formula of a published page, its offline copy and the note
+   preview wrapped onto several lines (#3060). */
+/* A path, not `katex/…`: the frontend's CSS pipeline resolves a package name from the frontend and would pick its newer
+   katex. A test (frontend/src/test/katexSheets.test.ts) fails if this stops being the katex rehype-katex resolves. */
+@import "../../../node_modules/katex/dist/katex.min.css";

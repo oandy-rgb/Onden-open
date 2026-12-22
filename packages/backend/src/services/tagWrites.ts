@@ -55,6 +55,7 @@ import { assertNoNewFieldClash } from "./tagFields.js";
 import { AttributeWriteError, retypeGoverned } from "./attributeChange.js";
 import { liveTagNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
+import { deriveNewNodeLinks } from "./wikilinkEdges.js";
 
 export type TagSchemaParts = {
   name: string;
@@ -258,6 +259,8 @@ export async function insertTagRow(
     ],
   );
   const tag = inserted.rows[0]!;
+  // A tag is named by `[[its title]]` from any space: notes that already wrote it link to it now.
+  await deriveNewNodeLinks(workspaceId, tag.id, "");
   // A module tag provides its own function (function_refs holds that as a row).
   await ensureModuleSelfRef(workspaceId, tag.id, schema?.module);
   // A new tag with fields under a parent, or extending a function, may declare

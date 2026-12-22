@@ -204,6 +204,9 @@ export async function precompileDiagrams(sources: readonly string[], budgetMs = 
           new Promise<null>((resolve) => setTimeout(() => resolve(null), left)),
         ]);
         if (!drawn) break;
+        // Mermaid removes its temporary SVG before resolving. Measure the returned
+        // strict-mode drawing while attached, then discard it with the stage contents.
+        stage.innerHTML = drawn.svg;
         const holder = stage.querySelector<SVGSVGElement>("svg");
         const layout = holder ? extractLayout(holder, source) : null;
         if (layout) done.push({ source, layout });

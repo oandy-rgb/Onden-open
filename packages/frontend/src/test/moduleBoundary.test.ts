@@ -51,7 +51,8 @@ describe("module boundary", () => {
   // "ai" is also the info panel's tab id, a note's `source_type`, the default role handle and the
   // AI label's hint: data. Core asks whether AI is on only through the ai shell feature (useAiEnabled).
   // "handwriting" is also an InkKind (@onden/markdown INK_KINDS: which drawing a history row is about): data.
-  const DATA_IDS = new Set(["canvas", "table", "daily", "tasks", "graph", "capture", "ai", "handwriting"]);
+  // "map" is also an Obsidian Bases view type (components/views/BaseRenderer) and a search word of the palette: data.
+  const DATA_IDS = new Set(["canvas", "table", "daily", "tasks", "graph", "capture", "ai", "handwriting", "map"]);
   const ASKS_IF_ON = /\b(isImported|isModuleImported|useModuleFilter|moduleFilterFor|moduleInUse|moduleEntry|moduleId|modules[?!]?\.(?:includes|has|some))\b/;
 
   /** Whether a line of core code names `id` as a module id: a quoted id for

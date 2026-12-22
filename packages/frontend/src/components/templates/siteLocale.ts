@@ -6,9 +6,9 @@
 import type { SiteLocale } from "@onden/markdown";
 
 type SiteStringKey =
-  | "allNotes" | "backHome" | "backlinks" | "closePreview" | "embedsPage" | "embedsPassage" | "feed" | "navigation" | "next"
-  | "noResults" | "onThisPage" | "openNote" | "pageNotFound" | "preview" | "previous" | "readingTime" | "search" | "updated"
-  | "topics" | "recentlyUpdated" | "allArticles" | "latestArticle" | "featured" | "subscribe" | "subscribeLead" | "tagFeed" | "theme"
+  | "allNotes" | "backHome" | "backlinks" | "embedsPage" | "embedsPassage" | "feed" | "navigation" | "next"
+  | "noResults" | "onThisPage" | "openNote" | "pageNotFound" | "previous" | "readingTime" | "search" | "updated"
+  | "siteGraph" | "connections" | "linksTo" | "topics" | "recentlyUpdated" | "noArticles" | "allArticles" | "latestArticle" | "featured" | "subscribe" | "subscribeLead" | "tagFeed" | "theme"
   | "handwritingPage" | "notesCount" | "maturity1" | "maturity2" | "maturity3" | "footnotes" | "footnoteBack" | "sideNotes" | "articlesInTag"
   | "stepPrev" | "stepNext" | "stepsAll" | "stepsOne" | "stepCount" | "siteUnavailable" | "siteUnavailableLead"
   | "searchOpen" | "searchClose" | "searchBuilding" | "searchMore" | "breadcrumb" | "childNotes" | "noText" | "showAllNotes" | "releases";
@@ -25,16 +25,18 @@ const EN: Record<SiteStringKey, string> = {
   backlinks: "Linked from",
   allNotes: "All notes",
   feed: "RSS",
-  closePreview: "Close",
   embedsPage: "Embeds this page",
   embedsPassage: "Embeds a passage of this page: “{text}”",
   openNote: "Open this page",
-  preview: "Preview",
   readingTime: "{n} min read",
   handwritingPage: "Handwriting, page {n}",
   updated: "Updated {date}",
   topics: "Topics",
+  noArticles: "No articles have been published yet.",
   recentlyUpdated: "Recently updated",
+  siteGraph: "Site graph",
+  connections: "Connections",
+  linksTo: "Links to",
   allArticles: "All articles",
   latestArticle: "Latest",
   featured: "Featured",
@@ -82,16 +84,18 @@ const STRINGS: Record<SiteLocale, Record<SiteStringKey, string>> = {
     backlinks: "這些筆記連到這裡",
     allNotes: "所有筆記",
     feed: "RSS 訂閱",
-    closePreview: "關閉",
     embedsPage: "內嵌了這篇",
     embedsPassage: "內嵌了這篇的一段：『{text}』",
     openNote: "打開這篇",
-    preview: "預覽",
     readingTime: "約 {n} 分鐘讀完",
     handwritingPage: "手寫第 {n} 頁",
     updated: "更新於 {date}",
     topics: "主題",
+    noArticles: "還沒有發布文章。",
     recentlyUpdated: "最近更新",
+    siteGraph: "全站關係圖",
+    connections: "文章關係",
+    linksTo: "連到這些筆記",
     allArticles: "全部文章",
     latestArticle: "最新一篇",
     featured: "精選",
@@ -136,16 +140,18 @@ const STRINGS: Record<SiteLocale, Record<SiteStringKey, string>> = {
     backlinks: "このページへのリンク",
     allNotes: "すべてのノート",
     feed: "RSS",
-    closePreview: "閉じる",
     embedsPage: "このページを埋め込んでいます",
     embedsPassage: "このページの一部を埋め込んでいます：「{text}」",
     openNote: "このページを開く",
-    preview: "プレビュー",
     readingTime: "約{n}分で読めます",
     handwritingPage: "手書き {n} ページ目",
     updated: "更新 {date}",
     topics: "トピック",
+    noArticles: "まだ記事が公開されていません。",
     recentlyUpdated: "最近の更新",
+    siteGraph: "サイト全体のグラフ",
+    connections: "つながり",
+    linksTo: "リンク先",
     allArticles: "すべての記事",
     latestArticle: "最新の記事",
     featured: "注目",

@@ -62,6 +62,29 @@ describe("backlinksOf: the sentence a link sits in", () => {
     expect(out).toContain("內嵌了這篇的一段：『被內嵌的一句話』");
   });
 
+  it("includes rendered links from imports with no stored edges, once per source", () => {
+    const source = note("import", "匯入講義", "先讀 [[target#說明|這一節]]。\n\n再讀 [[目標]]。");
+    const sample = note("sample", "語法示範", "`[[目標]]`\n\n```md\n[[目標]]\n```");
+    const nodes = [target, source, sample];
+    const out = html(site(nodes, []), target.id);
+    expect(out).toContain('href="/site/import" data-note="import"');
+    expect(out).toContain("先讀 <mark>這一節</mark>");
+    expect(previewsOf(out).notes.import?.title).toBe("匯入講義");
+    // Links in code count as links, as in the app's backlinks and the stored edges: the sample is listed after the import.
+    expect(backlinksOf(target, nodes, [edge("import", "target")]).map(b => b.node.id)).toEqual(["import", "sample"]);
+    expect(html(site([target, sample], []), target.id)).not.toContain("匯入講義");
+  });
+
+  it("uses the served destination for duplicate titles and ignores self links", () => {
+    const other = note("other", "目標", "同名文章");
+    const source = note("src", "來源", "[[目標]]、[[來源]]");
+    const nodes = [other, target, source];
+    expect(backlinksOf(other, nodes, []).map(b => b.node.id)).toEqual(["src"]);
+    expect(backlinksOf(target, nodes, [])).toEqual([]);
+    expect(backlinksOf(source, nodes, [])).toEqual([]);
+    expect(backlinksOf(target, [target, source], []).map(b => b.node.id)).toEqual(["src"]);
+  });
+
   it("an entry whose link is not in the text (an edge only) still lists the note", () => {
     const source = note("src", "來源", "沒有連結");
     expect(backlinksOf(target, [target, source], [edge("src", "target")])).toEqual([{ node: source, places: [] }]);

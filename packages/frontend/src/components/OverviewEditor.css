@@ -117,7 +117,11 @@
 .note-document .prop-tag-name[aria-expanded="true"] { text-decoration: none; }
 /* The empty row now holds the line's "·" before the button: folded to 0 wide it must not wrap
  * them onto two lines (that made the line 38px tall, and the note jumped on hover). */
-.note-document .note-meta-line > .title-tag-row--empty { flex-wrap: nowrap; }
+.note-document .note-meta-line > :is(.title-tag-row--empty, .note-place-row--empty) { flex-wrap: nowrap; }
+/* The place: 「📍 台北101 · 在地圖開啟」, two grey words like the history link. */
+.note-document .note-meta-line > .note-place-row { display: inline-flex; align-items: center; flex-wrap: wrap; --meta-inner-gap: 8px; gap: 0 var(--meta-inner-gap); }
+.note-document .note-place-name { display: inline-flex; align-items: center; gap: var(--ac-space-1); }
+.note-document .note-place-row .prop-tag--add { display: inline-flex; align-items: center; padding: 0; background: none; color: var(--ac-muted); border: 0; gap: var(--ac-space-2); white-space: nowrap; font: inherit; cursor: pointer; }
 /* nowrap: folded to max-width 0 (below), 「標籤」 would break a character per line and make
  * the line taller, so the note jumped each time the pointer came near the title. */
 .note-document .obsidian-prop-strip .prop-tag--add { color: var(--ac-muted); border: 0; white-space: nowrap; font-family: inherit; }
@@ -133,19 +137,20 @@
 }
 @media (hover: hover) {
   @container pane (width > 900px) {
-    .note-document .title-tag-row--empty:not(:focus-within) { max-width: 0; overflow: hidden; opacity: 0; }
-    .note-document .note-heading:is(:hover, :focus-within) .title-tag-row--empty { max-width: 12em; overflow: visible; opacity: 1; }
+    /* Folded, it also gives back the line's gap after it, so a part that follows (the place) does not stand two gaps away. */
+    .note-document :is(.title-tag-row--empty, .note-place-row--empty):not(:focus-within) { max-width: 0; overflow: hidden; opacity: 0; margin-inline-end: calc(-1 * var(--ac-space-6)); }
+    .note-document .note-heading:is(:hover, :focus-within) :is(.title-tag-row--empty, .note-place-row--empty) { max-width: 12em; overflow: visible; opacity: 1; margin-inline-end: 0; }
   }
 }
 /* Touch and a narrow pane: no hover (or no room for it), so the tag x shows only on the open chip (its card), and the
  * ＋ is always there, faint. Said twice: a media query and a container query cannot share one condition. */
 @media (hover: none) {
   .note-document .prop-tag--applied:not(:has(.prop-tag-name[aria-expanded="true"])) .prop-tag-remove { display: none; }
-  .note-document .title-tag-row--empty .prop-tag--add { opacity: var(--ac-opacity-disabled); }
+  .note-document :is(.title-tag-row--empty, .note-place-row--empty) .prop-tag--add { opacity: var(--ac-opacity-disabled); }
 }
 @container pane (max-width: 900px) {
   .note-document .prop-tag--applied:not(:has(.prop-tag-name[aria-expanded="true"])) .prop-tag-remove { display: none; }
-  .note-document .title-tag-row--empty .prop-tag--add { opacity: var(--ac-opacity-disabled); }
+  .note-document :is(.title-tag-row--empty, .note-place-row--empty) .prop-tag--add { opacity: var(--ac-opacity-disabled); }
 }
 /* Each clickable word of the grey line has a touch area of 32px (44px on a phone)
  * without growing the line: an invisible box around it, around it. */
@@ -203,10 +208,7 @@
   overflow-wrap: anywhere;
 }
 .note-document .obsidian-preview > p { margin: 0 0 1em; }
-.note-document .obsidian-preview h1 { font-size: 1.65em; }
-.note-document .obsidian-preview h2 { font-size: 1.3em; }
-.note-document .obsidian-preview h3 { font-size: 1.15em; }
-.note-document .obsidian-preview :is(h1, h2, h3) { line-height: var(--ac-lh-ui); margin: 1.3em 0 .6em; font-weight: var(--ac-fw-bold); }
+.note-document .obsidian-preview :is(h1, h2, h3) { line-height: var(--ac-lh-ui); font-weight: var(--ac-fw-bold); }
 .note-document .obsidian-preview > :first-child { margin-top: 0; }
 .note-document .md-editor-cm .cm-editor { min-height: 260px; }
 .overview-workspace .note-document .md-editor-cm .cm-scroller,

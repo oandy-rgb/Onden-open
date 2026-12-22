@@ -1,5 +1,6 @@
-import { useRef, useState, type ReactNode } from "react";
-import { MODULES, type ModuleAddition } from "../modules";
+import { Suspense, useRef, useState, type ReactNode } from "react";
+import { MODULES, loadModuleDeclarations, type ModuleAddition, type ModuleDeclaration } from "../modules";
+import { lazyWithReload } from "../lib/lazyWithReload";
 import { useT } from "../lib/i18n";
 import { useIsOwner } from "../lib/capabilities";
 import { openSettings } from "../lib/settingsRequest";
@@ -17,7 +18,7 @@ import "./ModuleImportConfirm.css";
 // Modules — this dialog says what it does in plain words and asks once; after
 // yes it never asks again (the server stores it per workspace). It lists what
 // the module adds and what it can reach, from the module's own declaration
-// (FrontendModule.library.manifest). Settings › Modules stays the place to
+// (modules/<id>/manifest.ts). Settings › Modules stays the place to
 // adjust modules; the dialog links there.
 //
 // Usage — the caller says what happens after the yes and runs it:
@@ -51,8 +52,10 @@ export function useModuleImportConfirm(): ModuleImportConfirm {
     setRequest({ moduleId, ...options, resolve });
   });
   const element = request ? (
-    <ModuleImportDialog key={request.moduleId} request={request}
-      onDone={(done) => { request.resolve(done); setRequest(null); }} />
+    <Suspense fallback={null}>
+      <LoadedDialog key={request.moduleId} request={request}
+        onDone={(done) => { request.resolve(done); setRequest(null); }} />
+    </Suspense>
   ) : null;
   return { confirm, element };
 }
@@ -74,7 +77,15 @@ const ADDITION_LABEL: Record<ModuleAddition["kind"], string> = {
   page: "Page", fields: "Fields", tag: "Tag", schedule: "Schedule", import: "Import", command: "Command", view: "View",
 };
 
-function ModuleImportDialog({ request, onDone }: { request: Request; onDone: (done: boolean) => void }) {
+type DialogProps = { request: Request; onDone: (done: boolean) => void };
+
+// The dialog is drawn once the modules' confirmation text has arrived: that text is not in the boot JS.
+const LoadedDialog = lazyWithReload(async () => {
+  const { moduleDeclaration } = await loadModuleDeclarations();
+  return { default: (props: DialogProps) => <ModuleImportDialog {...props} declaration={moduleDeclaration(props.request.moduleId)} /> };
+});
+
+function ModuleImportDialog({ request, onDone, declaration }: DialogProps & { declaration: ModuleDeclaration | undefined }) {
   const t = useT();
   const isOwner = useIsOwner();
   const surface: NavSurface = useIsMobile() ? "phone" : "desktop";
@@ -82,8 +93,9 @@ function ModuleImportDialog({ request, onDone }: { request: Request; onDone: (do
   const [pin, setPin] = useState(false);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const mod = MODULES.find((m) => m.id === request.moduleId);
-  if (!mod) return null;
-  const { title, description, confirm, moduleTag, manifest } = mod.library;
+  if (!mod || !declaration) return null;
+  const { title, description, moduleTag } = mod.library;
+  const { confirm, manifest } = declaration;
   const name = t(title);
   const destination = moduleNavDestinationId(mod.id);
   // An edited nav starts the page in 「更多」 (a page nobody uses yet stays out

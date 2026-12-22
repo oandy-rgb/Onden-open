@@ -1,0 +1,15 @@
+diff --git a/node_modules/hast-util-raw/lib/index.js b/node_modules/hast-util-raw/lib/index.js
+index 7f30c82..1ba5e4e 100644
+--- a/node_modules/hast-util-raw/lib/index.js
++++ b/node_modules/hast-util-raw/lib/index.js
+@@ -199,6 +199,10 @@ function element(node, state) {
+ function text(node, state) {
+   endRaw(state)
+ 
++  // `startTag` calls the parser without its `onStartTag`, which would clear
++  // this: a newline is only dropped after `<pre>` in HTML source, not in a tree.
++  state.parser.skipNextNewLine = false
++
+   const location = createParse5Location(node)
+   const {value} = node
+   let start = 0

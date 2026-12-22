@@ -16,7 +16,7 @@ export const editorMarkdownLanguage = () => markdown({ base: markdownLanguage, e
 // the Markdown marks (#, **, [ ](), >, -, `) stay in place, faded. Nothing is
 // hidden or revealed as the caret moves, so lines never change length under
 // you (Obsidian Live Preview's jumping) and IME composition is untouched.
-// Heading sizes mirror .obsidian-preview h1–h3 (OverviewEditor.css).
+// Heading sizes mirror .obsidian-preview h1–h3 (MarkdownRenderer.css).
 const MARK = "color-mix(in srgb, var(--ac-muted) 55%, transparent)";
 export const mdHighlight = HighlightStyle.define([
   { tag: t.heading1, fontSize: "1.65em", fontWeight: "700", lineHeight: "1.4", color: "var(--ac-ink)" },

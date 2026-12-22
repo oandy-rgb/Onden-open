@@ -70,6 +70,8 @@ describe.skipIf(!isTestDb)("publish/site leak stop-gaps (A-group, DB)", () => {
       currentActor = actor;
       const res = await app.request("/api/snapshots");
       expect([401, 403], `${label} must be denied /snapshots`).toContain(res.status);
+      const remove = await app.request("/api/snapshots/00000000-0000-4000-8000-000000000001/remove", { method: "POST" });
+      expect([401, 403], `${label} cannot remove editions`).toContain(remove.status);
     }
     currentActor = admin;
     expect((await app.request("/api/snapshots")).status).toBe(200);

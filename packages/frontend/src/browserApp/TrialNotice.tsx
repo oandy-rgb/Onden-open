@@ -29,6 +29,7 @@ const BringEntry = lazyWithReload(() => import("./BringEntry"));
 /** "Saved a moment ago" in the person's words; the exact seconds do not matter to them. */
 function savedLine(state: BridgeSaveState | null): string {
   if (!state) return t("Starting…");
+  if (state.damage) return t("The notes in this browser may be damaged. Nothing more is saved over the last copy kept here.");
   if (state.store === "none") return t("This browser gave no place to keep your notes. Nothing is saved once you close the page: download a backup.");
   if (state.failed) return t("Your latest changes could not be saved in this browser (it may be full). Download a backup now.");
   if (state.unsaved) return t("Saving your latest changes in this browser…");
@@ -37,10 +38,12 @@ function savedLine(state: BridgeSaveState | null): string {
 
 /** The short line where the app shows its save status (account menu, phone menu): calm, or what to act on. */
 function statusLine(state: BridgeSaveState | null): string {
+  if (state?.damage) return t("Only in this browser · may be damaged");
   if (state?.unsaved) return t("Only in this browser · saving…");
   return t("Only in this browser · saved");
 }
 function troubleLine(state: BridgeSaveState | null, due: ReturnType<typeof backupDue>): string | null {
+  if (state?.damage) return t("The notes here may be damaged · see what to do");
   if (state?.store === "none") return t("This browser keeps nothing · download a backup");
   if (state?.failed) return t("Not saved in this browser · download a backup");
   if (due.due) return t("Time to download a backup");
@@ -70,6 +73,8 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
   const [storage, setStorage] = useState<StorageStatus>({ persistent: null, usedBytes: null, quotaBytes: null });
   const [folder, setFolder] = useState<string | null>(null);
   const [folderNeedsTap, setFolderNeedsTap] = useState(false);
+  /** A damage check found something (worker integrityWatch.ts): said once per page, in its own dialog. */
+  const [damageNotice, setDamageNotice] = useState(false);
   const refreshHabit = () => setHabit(readBackupHabit());
 
   // Once at start: say what the start did to the saved copy, and start the "never backed up" clock. The very first
@@ -88,6 +93,7 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
     setSave((previous) => {
       if (state.lastSavedAt !== null && state.lastSavedAt !== previous?.lastSavedAt) { noteSave(); refreshHabit(); void markNotesKeptWhenPersonal(async () => (await readBrowserAppState()).ownNotes); }
       if (state.failed && !previous?.failed) recordIssue("存檔失敗（瀏覽器拒絕寫入）");
+      if (state.damage && !previous?.damage) { recordIssue("資料檢查發現損壞"); setDamageNotice(true); }
       return state;
     });
   }), [client]);
@@ -195,7 +201,7 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
   }
 
   const homeScreen = shouldUrgeHomeScreen(homeScreenEnv());
-  const attention = save?.failed || save?.store === "none" || due.due || homeScreen;
+  const attention = !!save?.damage || save?.failed || save?.store === "none" || due.due || homeScreen;
   // No badge of its own: the app's save line (account menu, phone menu) says where the notes are and opens this;
   // a problem shows on the avatar like any other saving trouble.
   const line = statusLine(save);
@@ -215,6 +221,30 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
             <div className="trial-dialog-actions">
               <Button type="button" onClick={() => { setLostNotice(false); openSettings("data"); }}>{t("Restore from a backup")}</Button>
               <Button type="button" variant="secondary" onClick={() => setLostNotice(false)}>{t("Not now")}</Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {damageNotice && save?.damage && (
+        <Modal label={t("The notes on this device may be damaged")} onClose={() => setDamageNotice(false)} busy={busy}>
+          <div className="trial-dialog">
+            <h3 className="trial-dialog-title">{t("The notes on this device may be damaged")}</h3>
+            {save.damage === "saved-copy-intact" ? (
+              <>
+                <p>{t("A routine check found damage in the notes this page is using. The last copy kept in this browser was checked and is fine, and nothing will be saved over it. Your changes since then are remembered too.")}</p>
+                <p>{t("Reload the page to go back to that copy; your changes are put back on top.")}</p>
+              </>
+            ) : (
+              <>
+                <p>{t("A routine check found damage in the notes this page is using, and the copy kept in this browser has a problem too. To keep it from getting worse, nothing more is saved in this browser.")}</p>
+                <p>{t("Download a backup now. If it cannot be made, choose Start over first, then restore from a backup you downloaded earlier.")}</p>
+              </>
+            )}
+            <div className="trial-dialog-actions">
+              {save.damage === "saved-copy-intact" && <Button type="button" onClick={reloadPage} disabled={busy}>{t("Reload")}</Button>}
+              <Button type="button" onClick={() => void download()} disabled={busy}>{t("Download a backup")}</Button>
+              {save.damage === "saved-copy-damaged" && <Button type="button" variant="secondary" onClick={() => void startOver()} disabled={busy}>{t("Start over")}</Button>}
+              <Button type="button" variant="secondary" onClick={() => setDamageNotice(false)}>{t("Not now")}</Button>
             </div>
           </div>
         </Modal>

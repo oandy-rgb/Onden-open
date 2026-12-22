@@ -1,0 +1,3 @@
+.note-edge-bar { display: block; flex: none; height: 3px; width: 8px; }
+.note-edge-bar[data-level="1"] { width: 18px; }
+.note-edge-bar[data-level="2"] { width: 12px; }

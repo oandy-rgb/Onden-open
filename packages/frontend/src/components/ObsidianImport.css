@@ -543,9 +543,9 @@
   margin: 0 0 var(--ac-space-5);
   line-height: var(--ac-lh-quote);
 }
-.obsidian-preview--md h4 { font-size: 1em; font-weight: var(--ac-fw-bold); margin: 0 0 var(--ac-space-4); }
-.obsidian-preview--md h5 { font-size: 0.9em; font-weight: var(--ac-fw-bold); margin: 0 0 var(--ac-space-4); }
-.obsidian-preview--md h6 { font-size: 0.85em; font-weight: var(--ac-fw-semibold); color: var(--ac-muted); margin: 0 0 var(--ac-space-4); }
+.obsidian-preview--md h4 { font-weight: var(--ac-fw-bold); margin: 0 0 var(--ac-space-4); }
+.obsidian-preview--md h5 { font-weight: var(--ac-fw-bold); margin: 0 0 var(--ac-space-4); }
+.obsidian-preview--md h6 { font-weight: var(--ac-fw-semibold); color: var(--ac-muted); margin: 0 0 var(--ac-space-4); }
 .obsidian-preview--md strong { font-weight: var(--ac-fw-bold); }
 .obsidian-preview--md em { font-style: italic; }
 .obsidian-preview--md del { text-decoration: line-through; color: var(--ac-muted); }

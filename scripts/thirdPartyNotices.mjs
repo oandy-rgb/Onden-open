@@ -98,6 +98,9 @@ for (const [path, entry] of Object.entries(policy.bundled)) {
   if (entry.licence !== OWN_LICENCE) lines.push(`- \`${path}\`：${entry.what}。授權 ${entry.licence}，聲明在 \`${entry.notice}\`。`);
 }
 lines.push("");
+// Data the server makes for itself and never keeps in the repo, so no package or folder above carries its notice.
+lines.push("## 在伺服器上產生、不放進 repo 的資料", "");
+lines.push("- 地圖頁的底圖（`scripts/maps/build-basemap.sh` 從 Protomaps 的 OpenStreetMap 每日建置裁出擁有者指定的範圍，PMTiles 檔）：地圖資料 © OpenStreetMap 貢獻者，授權 ODbL-1.0（https://www.openstreetmap.org/copyright）。地圖頁上一律顯示「© OpenStreetMap 貢獻者」。", "");
 const text = lines.join("\n");
 
 if (process.argv.includes("--check")) {

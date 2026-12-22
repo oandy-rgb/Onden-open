@@ -79,13 +79,43 @@ async function oneTransaction(world: SourceWorld, items: number, write: () => Pr
   return { items, work, commit: minusRows(await rowsReadByTable("pg_stat_user_tables"), before, work), ms };
 }
 
-type Measured = { notes: Cost; ink: Cost; join: Cost; kept: Cost; raw: Cost; versions: number; drawings: number; keptVersions: number; keptNotes: number };
+type Measured = { notes: Cost; ink: Cost; join: Cost; joinControl: Cost; kept: Cost; raw: Cost; versions: number; drawings: number; keptVersions: number; keptNotes: number };
+
+/** Tables that hold the same rows however many items a write has (this file's world has a handful of spaces). A join's foreign-key check of every note
+ *  reads `spaces` in order and stops at the note's space: one row or five, by where the world's random space ids put it, so the rows read differed by
+ *  thousands between two runs of the same code. For these tables a join's measure is the scans, not the rows: the same every run, and a join that scanned
+ *  one a number of times growing with the square of the notes still shows. */
+const COUNTED_BY_SCAN = ["spaces"];
+async function scansOf(tables: readonly string[]): Promise<Rows> {
+  return new Map((await q<{ t: string; n: string }>(`SELECT relname AS t, (coalesce(seq_scan, 0) + coalesce(idx_scan, 0))::text AS n
+    FROM pg_stat_user_tables WHERE relname = ANY($1::text[])`, [tables])).rows.map((r) => [r.t, Number(r.n)]));
+}
+
+/** The ids of the world's two notes under another note (helpers/stampedWorld.ts), first in the order a snapshot pages the notes. Reading a page of
+ *  notes to carry them looks each parent up only when the page holds a note that has one (spine/snapshotTables.json `parent_id`), and each look-up is a
+ *  read of every note: with random ids the two fell in one page or in two, and a join read every note four times more or not (the measured ratio
+ *  moved by about 0.2, across the bound: 4.61 on public CI). First in order, they are in the first page at both sizes, whatever the other ids are. */
+const NESTED_NOTE_IDS = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"] as const;
+
+/** What a new device reads to join from `snapshot` (on a database of its own), as `join`; and the negative control of the linear bound, as `joinControl`:
+ *  a read of the whole of the joined notes once per 100 items, which grows with the square of the notes. */
+async function joinCost(world: SourceWorld, count: number, snapshot: Awaited<ReturnType<typeof capture>>): Promise<{ join: Cost; joinControl: Cost }> {
+  const joining = await measuredNode(`join-${count}`);
+  return onNode(joining, async () => {
+    await awaitCountsOfEveryConnection();
+    const before = await scansOf(COUNTED_BY_SCAN);
+    const join = await counted(count, () => fillFrom(joining, world, snapshot));
+    for (const [t, n] of minusRows(await scansOf(COUNTED_BY_SCAN), before)) join.work.set(t, n);
+    const joinControl = await counted(count, () => readEachWhole(world.ws, ["content_nodes"], count / 100));
+    return { join, joinControl };
+  });
+}
 
 /** `count` notes made in one transaction, then one drawing saved on each of them in another; then a new device joins from that database's
  *  snapshot (the rows read on the joining device). */
 async function notesThenDrawings(count: number): Promise<Measured> {
   const node = await measuredNode(`commit-${count}`);
-  const world = await buildSourceWorld(node);
+  const world = await buildSourceWorld(node, { nestedNoteIds: NESTED_NOTE_IDS });
   return onNode(node, async () => {
     const ids = Array.from({ length: count }, () => randomUUID());
     const notes = await oneTransaction(world, count, async () => {
@@ -124,10 +154,9 @@ async function notesThenDrawings(count: number): Promise<Measured> {
     return { notes, ink, kept, raw, versions: await of("body", ids), drawings: await of("ink_data", ids), keptVersions: await of("body", keptIds), keptNotes };
   }).then(async (m) => {
     const snapshot = await capture(node, world);
-    const joining = await measuredNode(`join-${count}`);
-    const join = await onNode(joining, () => counted(count, () => fillFrom(joining, world, snapshot)));
+    const { join, joinControl } = await joinCost(world, count, snapshot);
     console.log(`[version commit cost] ${dbDriver}: ${count} notes: ${show(m.notes)}; ${count} ink saves: ${show(m.ink)}; ${count} notes in savepoints: ${show(m.kept)}; ${count} raw rows: ${show(m.raw)}; joined from its snapshot: ${show(join)}`);
-    return { ...m, join };
+    return { ...m, join, joinControl };
   });
 }
 
@@ -377,7 +406,15 @@ describe.skipIf(!isTestDb)("the version machinery's cost in one large write", ()
 
   it("500 and 2,000 notes with a drawing each: a new device that joins from the snapshot reads rows linearly", async () => {
     const [small, large] = await measureWrites();
-    expect(sumRows(large.join.work) / sumRows(small.join.work), pair(small.join, large.join)).toBeLessThanOrEqual(MAX_ROWS_RATIO);
+    const ratio = sumRows(large.join.work) / sumRows(small.join.work);
+    console.log(`[version commit cost] ${dbDriver}: a join, 500 → 2,000 notes: ${ratio.toFixed(3)} times; ${growthByTable(small.join, large.join)}`);
+    expect(ratio, pair(small.join, large.join)).toBeLessThanOrEqual(MAX_ROWS_RATIO);
+  }, 1_800_000);
+
+  it("negative control: the same joins, each followed by reads of every note that grow with the square of the notes, break that bound", async () => {
+    const [small, large] = await measureWrites();
+    const withControl = (m: Measured) => sumRows(m.join.work) + sumRows(m.joinControl.work);
+    expect(withControl(large) / withControl(small), pair(small.joinControl, large.joinControl)).toBeGreaterThan(MAX_ROWS_RATIO);
   }, 1_800_000);
 
   it("500 and 2,000 notes made in savepoints, every fifth rolled back: the kept notes have their versions, the rolled-back ones leave nothing, and the rows read from the COMMIT on grow linearly", async () => {

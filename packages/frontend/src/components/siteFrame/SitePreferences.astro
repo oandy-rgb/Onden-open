@@ -1,0 +1,33 @@
+---
+// Reader preferences live on this device. A blocked or full store must
+// leave the native tree controls and the theme button usable on this page.
+---
+<script>
+  import { rememberBranches } from "./siteBranches";
+
+  const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+  const write = (key: string, value: string | null) => {
+    try {
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+    } catch { /* The choice lasts this visit. */ }
+  };
+
+  const root = document.documentElement;
+  const saved = read("s-theme");
+  if (saved === "light" || saved === "dark") root.dataset.theme = saved;
+  document.addEventListener("click", (event) => {
+    if (!(event.target as Element | null)?.closest("[data-s-scheme]")) return;
+    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+    write("s-theme", root.dataset.theme);
+  });
+
+  // The sitemap address is rewritten for each hosted copy, even without a header.
+  const space = document.querySelector("main[data-current-space]");
+  const sitemap = document.head.querySelector<HTMLLinkElement>('link[rel="sitemap"]');
+  if (space && sitemap) {
+    const key = `s-branches:${sitemap.href}`;
+    rememberBranches(space.querySelector(".s-space-notes .s-tree"), read(key), value => write(key, value));
+  }
+</script>

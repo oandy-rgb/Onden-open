@@ -18,7 +18,7 @@ import { markJoinDone, readJoinProgress } from "../spine/stampedImport.js";
 import { standAsideForImport, stampTransaction } from "../spine/stamps.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { buildBootstrap } from "../services/sync/index.js";
-import { indexMissingNoteLinks } from "../services/wikilinkEdges.js";
+import { deriveStaleNoteLinks } from "../services/wikilinkEdges.js";
 import { snapshotScopeFor } from "../services/readPolicy.js";
 import { withActorReadSnapshot } from "../services/actorReadSnapshot.js";
 import { persistActor } from "./helpers/persistActor.js";
@@ -167,7 +167,7 @@ describe.skipIf(!isTestDb)("a stamped snapshot copied to an empty database", () 
 
   it("reads the same notes as the source does: after the derived data is worked out again, bootstrap of the owner counts as many notes on both", async () => {
     // what is derived from the note text is not carried: the receiver works it out itself (the catch-up the product already runs)
-    await onNode(dst, () => indexMissingNoteLinks({ workspaceId: world.ws }));
+    await onNode(dst, () => deriveStaleNoteLinks({ workspaceId: world.ws }));
     const count = (node: RealNode) => onNode(node, async () => {
       const boot = await buildBootstrap(world.owner, world.ws, { slimBodies: true });
       return (boot.nodes as unknown[]).length;

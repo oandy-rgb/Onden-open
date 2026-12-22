@@ -68,6 +68,7 @@ PGlite 只有一條連線，而後端假設「握著交易的 client 之外，�
 | `ONDEN_SEARCH_ENGINE=portable\|pgroonga` | 強制搜尋引擎；預設依資料庫有沒有 pgroonga 自動選。 |
 
 PGlite 開機時另外 `CREATE EXTENSION vector, pgcrypto, pg_trgm`。每支遷移在 PGlite 上跑的是 `portableMigrationSql(檔案) + trigramStandInSql(檔案)`：被拿掉的 pgroonga 索引，在**同一支遷移、同一個交易**裡換成 `pg_trgm` GIN 替身（001 → `content_nodes_trgm_idx`、245 → `node_attributes_pdf_text_trgm_idx`，後者建在 245 自己的 `pdf_text_plain(value)` 上），供可攜搜尋。替身跟著它依賴的物件一起建，所以用較舊的遷移清單跑 `migrate()`（舊副本工具）也不會碰到還不存在的函式（#2457；以前這兩句寫死在遷移迴圈之後）。這些只在 PGlite 路徑做，正式伺服器的結構不變。
+`openPglite` 另外帶著 `amcheck` 的檔案（約 22 KB gzip），只給瀏覽器版的背景損壞檢查用：檢查在自己的交易裡 `CREATE EXTENSION amcheck` 再回滾，資料庫不會多出它的函式（[browser-app.md](browser-app.md) §22）。同一個檢查用到 `dbPglite.ts` 的 `onHeldConnection`（在已握住的連線上用 Kysely 的 `sql` 樣板，不走 `q()`）與 `db.ts` 的 `openPgliteCopy`（把存著的副本另外開成一個記憶體資料庫，不碰正在用的那個）。
 
 ## 3. 請求上下文：結論
 

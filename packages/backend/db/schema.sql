@@ -3918,6 +3918,8 @@ INSERT INTO schema_migrations (version) VALUES ('313_note_versions_waiting') ON 
 INSERT INTO schema_migrations (version) VALUES ('314_slug_claim_of_its_generation') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('315_panel_chat_image') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('316_note_body_edits_record_names_version') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('317_media_released') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('318_note_links_derived_again') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -11472,3 +11474,6 @@ EXCEPTION WHEN OTHERS THEN
   RETURN 'failed';
 END;
 $$ LANGUAGE plpgsql SET enable_seqscan = off;
+
+-- 317: an upload that a permanent delete left without an owner is never claimed again (db/migrations/317_media_released.sql)
+ALTER TABLE media_uploads ADD COLUMN IF NOT EXISTS released_at timestamptz;

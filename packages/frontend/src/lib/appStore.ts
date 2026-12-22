@@ -54,6 +54,8 @@ export type AppState = {
   /** The Bootstrap blob — server truth mirrored locally (sql.js write-through). */
   data: Bootstrap;
   online: boolean;
+  /** The last sync stopped for incompatible versions, rather than a failed connection. */
+  heldForUpdate: boolean;
   bootstrapped: boolean;
   /** Step D display gate: true while read-membership may be stale (a permission
    *  change is pending reconciliation, or a reconcile failed). The UI suppresses
@@ -94,6 +96,7 @@ function initialState(): AppState {
   return {
     data: noWorkspaceData,
     online: false,
+    heldForUpdate: false,
     bootstrapped: false,
     membershipGated: false,
     localCopy: "ok",
@@ -226,8 +229,8 @@ function resolve<T>(updater: Updater<T>, prev: T): T {
 export function setData(updater: Updater<Bootstrap>): void {
   setAppState((s) => ({ data: resolve(updater, s.data) }));
 }
-export function setOnline(online: boolean): void {
-  setAppState({ online });
+export function setOnline(online: boolean, reason?: "update"): void {
+  setAppState({ online, heldForUpdate: !online && reason === "update" });
 }
 export function useLiveEditingOffered(): boolean {
   return useAppSelector((s) => s.liveEditingOffered);

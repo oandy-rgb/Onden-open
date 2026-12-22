@@ -2,6 +2,8 @@ import { EditorView, ViewPlugin } from "@codemirror/view";
 // One definition of a tap for finger input (how long, how far it may move), shared with the handwriting engine.
 import { TAP_MAX_MS, TAP_SLOP_PX } from "./ink";
 import { openParagraphAtEnd } from "./editorAfterBlock";
+import { currentSelection } from "./documentAccess";
+import { pressedOnScreen } from "./touchHold";
 
 // Part of the editor's touch owner (lib/editorKeyboard says what the owner owns; this file is its caret rule).
 //
@@ -24,12 +26,20 @@ import { openParagraphAtEnd } from "./editorAfterBlock";
 // block is not plain text, lib/editorAfterBlock) and it is focused. This was the
 // job of the empty block after the text (the end room) until #1931 removed it on Android; the tap is the room's, not the layout's.
 //
+// The FIRST long press on an editor without a caret selects and focuses in one go: the browser has the selection, but tells the page
+// (`selectionchange`) only after the focus event. Anything dispatched in between (the keyboard bar's margin, a live-editing room) made
+// CodeMirror write its own older caret over it, and the selection was gone as it appeared. `selectionBroughtByFocus` gives the
+// selection to the editor's state in the focus event itself, so there is nothing older left to write.
+//
 // Left native, on purpose: a long press (selection handles, the magnifier, S Pen handwriting: no mousedown follows it),
 // a double or triple tap (word and line selection), anything while an IME composes, and widgets or links that handle
 // their own taps (INTERACTIVE below).
 
 /** A compatibility mousedown follows a finger tap this soon after its pointerup. */
 const TAP_TO_MOUSEDOWN_MS = 800;
+
+/** A focus this soon after a finger or pen came down on the text is that press's own (a long press selects after about half a second). */
+const PRESS_TO_FOCUS_MS = 3000;
 
 const INTERACTIVE = 'a, button, input, textarea, select, label, [contenteditable="false"], .cm-md-link';
 
@@ -68,10 +78,34 @@ export function placeCaretForTap(view: EditorView, event: MouseEvent, msSinceTou
   return true;
 }
 
+/** The range the browser has selected in the text, as editor positions; null when there is none, or an end is not in editable text. */
+function selectionBroughtByFocus(view: EditorView): { anchor: number; head: number } | null {
+  const selection = currentSelection();
+  if (!selection || selection.isCollapsed) return null;
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+  const inText = (node: Node | null): node is Node =>
+    view.contentDOM.contains(node) && !(node instanceof Element ? node : node!.parentElement)?.closest('[contenteditable="false"]');
+  if (!inText(anchorNode) || !inText(focusNode)) return null;
+  return { anchor: view.posAtDOM(anchorNode, anchorOffset), head: view.posAtDOM(focusNode, focusOffset) };
+}
+
 export function editorTouch() {
   let lastTouchUp = -Infinity;
+  let pressedAt = -Infinity;
   return [
     EditorView.domEventHandlers({
+      pointerdown(event) {
+        pressedAt = pressedOnScreen(event) ? event.timeStamp : -Infinity;
+        return false;
+      },
+      focus(event, view) {
+        // Only the press's own focus: one the app asks for (a toolbar's form closing) may find an outdated selection in the page.
+        const own = event.timeStamp - pressedAt < PRESS_TO_FOCUS_MS;
+        pressedAt = -Infinity;
+        const selection = own ? selectionBroughtByFocus(view) : null;
+        if (selection) view.dispatch({ selection, userEvent: "select.pointer" });
+        return false;
+      },
       pointerup(event) {
         if (event.pointerType !== "mouse") lastTouchUp = event.timeStamp;
         return false;

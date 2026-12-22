@@ -83,6 +83,8 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   // ── links, pointers, whiteboards ─────────────────────────────────────────
   "POST /api/edges": (o, r) => ({ json: { source_node_id: o.note, target_node_id: r.otherNote, edge_type: "sweep_link" } }),
   "DELETE /api/edges/:id": (o) => ({ params: { id: o.edge } }),
+  // A full link: read without any request (a share link would ask Google, and the test has no network).
+  "POST /api/nodes/:id/place-link": (o) => ({ params: { id: o.note }, json: { text: "https://www.google.com/maps/@25.0478,121.5170,15z" } }),
   "POST /api/pointers": (o, r) => ({ json: { target_id: r.otherNote, parent_id: o.note } }),
   "POST /api/canvases": () => ({ json: { title: "Sweep canvas" } }),
   "PATCH /api/canvases/:id": (o) => ({ params: { id: o.canvas }, json: { title: "Sweep canvas renamed" } }),
@@ -265,6 +267,7 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   "POST /api/publish/include": (_o, r) => ({ json: { noteIds: [r.note] } }),
   "POST /api/publish/keep-off-subtree": (_o, r) => ({ json: { noteId: r.note } }),
   "POST /api/publish": (_o, r) => ({ json: { title: "Sweep site", home_node_id: r.note } }),
+  "POST /api/snapshots/:snapshotId/remove": (o) => ({ params: { snapshotId: o.edition } }),
   "POST /api/import/obsidian": () => ({ json: { files: [{ path: "sweep/Imported.md", content: "# Imported\n\nsweep body" }] } }),
   "POST /api/tags/import": (o) => ({ json: { name: `sweepimport${o.canary.toLowerCase()}`, description: "a pack", fields: [] } }),
   // seen_reps: a real client names the reps it showed; the sweep world graded this card once already (so there is a grade to undo).

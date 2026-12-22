@@ -40,20 +40,10 @@ export const rssModule: FrontendModule = {
     // 145), so the count comes from the reader's shared feed list (useRssSourceCount).
     inUse: ({ subscriptions }) => (subscriptions ?? 0) > 0,
     title: "Reading",
-    confirm: "RSS makes the server visit the websites you subscribe to, on a schedule, to fetch new articles.",
     description: "Subscribe to sites and blogs, read new articles, and save the ones worth keeping as notes. Asks once before it starts.",
     Icon: Rss,
     group: { id: "reading", order: 1 },
     blurb: "Follow sites and read new articles",
-    manifest: {
-      adds: [
-        { kind: "page", text: "The Reading page: your feeds and their new articles." },
-        { kind: "schedule", text: "Checks each feed for new articles, every 60 minutes by default." },
-        { kind: "import", text: "OPML import and export of your subscriptions." },
-      ],
-      notes: "Makes a note for each article you save; saves quotes into the notes you pick.",
-      network: "Fetches the feeds you subscribe to, and an article's page when you load its full text.",
-    },
   },
   readingSections: [
     { id: "rss", label: "RSS", Icon: Rss, order: 10, Component: lazyWithReload(() => import("./RssScreen")), Badge: RssNavIndicator },

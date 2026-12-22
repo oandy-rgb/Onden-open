@@ -17,14 +17,13 @@ export const externalCalendarsModule: FrontendModule = {
   shellFeature: "ext-calendars",
   library: {
     title: "External calendars",
-    // Description and manifest are shown only by the first-use confirmation (library.confirm), which this module does not
-    // have: nothing is fetched until a person pastes a link, so there is no yes to ask for.
+    // The description is shown only by the first-use confirmation, which this module does not wait for (no `confirm` in
+    // its manifest.ts): nothing is fetched until a person pastes a link, so there is no yes to ask for.
     description: "iCal calendars.",
     Icon: Link2,
     requiresAny: ["daily", "tasks"],
     group: { id: "time", order: 3 },
     blurb: "Show events from elsewhere in the journal and tasks",
-    manifest: { adds: [], notes: "", network: null },
   },
   settings: [{
     id: "modules.calendars",

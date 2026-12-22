@@ -33,7 +33,14 @@ export type BridgeSaveState = {
   journal: boolean;
   /** Changes that were too large to log (they are covered by the next copy only). */
   journalSkipped: number;
+  /** Set once a check found the database this page uses damaged (absent: nothing found). */
+  damage?: BridgeDamage;
 };
+
+/** What a damage check found (backend browser/integrityWatch.ts). From then on this page saves nothing over the copy in the
+ *  browser's storage. "saved-copy-intact": that copy was checked and is sound, so reloading goes back to it and replays the
+ *  logged changes on top. "saved-copy-damaged": it is damaged too, or could not be checked: only a download keeps anything. */
+export type BridgeDamage = "saved-copy-intact" | "saved-copy-damaged";
 
 /** Why the worker could not start, so the page can say the right thing. */
 /** "damaged-copy": what is stored cannot be read back into a database (a pointer, an image or a change record is damaged,

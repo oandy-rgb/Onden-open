@@ -721,7 +721,7 @@ export async function applyRestore(
     // media id now (canReadMedia: their own upload, one a note they read
     // owns, or an id nothing here knows). Someone else's upload whose file
     // is gone from disk is not theirs to refill with other bytes.
-    if (!await canReadMedia(current, mediaId, workspaceId)) { attachmentsLeftOut.not_yours++; continue; }
+    if (!await canReadMedia(current, mediaId, workspaceId, { missing: true })) { attachmentsLeftOut.not_yours++; continue; }
     missing.push(mediaId);
   }
   // Fail before the first file, not with the disk full half way.

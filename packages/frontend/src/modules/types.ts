@@ -433,18 +433,10 @@ export type FrontendModule = {
     alwaysOn?: boolean;
     /** The group its nav destination sits in under 「更多」 (日記: 時間). */
     navGroup?: NavGroupPlacement;
-    /** What using it brings and what it can reach, shown in the one-time
-     *  confirm (components/ModuleImportConfirm). Required: a module that
-     *  adds fields, a schedule or network access must say so up front. */
-    manifest: ModuleManifest;
     /** Whether the function is in use in this workspace: it shows in the
      *  default navigation bars only then (「更多」 lists it either way). Left out, it is in use once its
      *  module tag is used (lib/moduleUse tagUsed). */
     inUse?: (data: ModuleUseData) => boolean;
-    /** Only for a module that waits for the owner's one-time yes (semantic
-     *  search, RSS, website; backend `library.confirmOnce`): what it does,
-     *  in plain words (an i18n key), shown first in the confirm. */
-    confirm?: string;
   };
 };
 
@@ -452,6 +444,17 @@ export type FrontendModule = {
 export type ModuleAddition = {
   kind: "page" | "fields" | "tag" | "schedule" | "import" | "command" | "view";
   text: string;
+};
+
+/** A library module's `manifest.ts` (default export): what its one-time confirmation says. Only that dialog reads it, so
+ *  it is not part of the registration above and stays out of the boot JS (modules/manifests.ts gathers the files). */
+export type ModuleDeclaration = {
+  /** What using it brings and what it can reach. Required: a module that adds fields, a schedule or network access
+   *  must say so up front. */
+  manifest: ModuleManifest;
+  /** Only for a module that waits for the owner's one-time yes (semantic search, RSS, website; backend
+   *  `library.confirmOnce`): what it does, in plain words (an i18n key), shown first in the confirm. */
+  confirm?: string;
 };
 
 /** What a module declares about itself for the one-time confirmation, honest

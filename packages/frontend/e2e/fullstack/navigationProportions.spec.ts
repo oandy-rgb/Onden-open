@@ -246,6 +246,12 @@ test("note header keeps word count and actions readable from phone to wide deskt
 
         await expect(noteDocument.locator(".tiptap-slash-hint")).toHaveCount(0);
         await expect(noteDocument.locator(".cm-content")).toContainText("Reading layout fixture");
+        // On wide panes the empty Tag and Place rows fold away until the heading is hovered.
+        await noteDocument.locator(".note-meta-line").hover();
+        for (const row of [".title-tag-row--empty", ".note-place-row--empty"]) {
+          await expect(noteDocument.locator(row)).toHaveCSS("opacity", "1");
+          await expect(noteDocument.locator(row + " button")).toBeVisible();
+        }
         await renderSettled(page);
 
         const surface = (await noteDocument.boundingBox())!;

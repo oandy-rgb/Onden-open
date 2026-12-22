@@ -24,6 +24,13 @@ vi.mock("../spine/authority.js", async (original) => ({
   assertAuthority: async () => {},
 }));
 
+// A new tag's links (wikilinkEdges.deriveNewNodeLinks: the notes already naming it) are not the SQL shape asserted here;
+// wikilinkEdgesEveryWrite.integration.test.ts covers them against a database.
+vi.mock("../services/wikilinkEdges.js", async (original) => ({
+  ...await original<typeof import("../services/wikilinkEdges.js")>(),
+  deriveNewNodeLinks: async () => {},
+}));
+
 const queries: Array<{ sql: string; params: unknown[] }> = [];
 type Row = Record<string, unknown>;
 type QueryResult<T extends Row = Row> = { rows: T[]; rowCount: number };

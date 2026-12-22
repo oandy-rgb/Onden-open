@@ -7,7 +7,9 @@
 // leaf: spine/nodeHooks.ts calls it on an `aliases` change, so it imports
 // nothing that reaches back there.
 
-import { q, requireTransaction } from "../db.js";
+import { q, requireTransaction, withTransaction } from "../db.js";
+import { acquireEventAppendLock, WorkspaceBusyError } from "../spine/eventLock.js";
+import { log } from "../logger.js";
 import { db } from "../dbKysely.js";
 import { linkIndexLookup, type LinkIndexRow } from "./linkIndexLookup.js";
 import { sql, type RawBuilder, type Selectable } from "kysely";
@@ -48,11 +50,22 @@ function linkMatchesNodeSql(n: string, s: string, linksLc: string, linkSlugs: st
     ))`;
 }
 
-/** The `aliases` attribute row `a` holds one of the link targets `linksLc` (linkMatchesNodeSql's alias rule). Aliases are stored as a JSON array string
- *  (frontmatter import): any element matches, case-insensitively in NFC; a non-array value (a single bare alias) is matched whole. */
+/** An `aliases` attribute value as a SQL text[] (the one SQL definition of how a value is read as a list; linkMatchesNodeSql's alias rule, linkCandidatesSql and
+ *  nodeAliasesSql all read it so. The TypeScript readers — the frontend's noteAliases and export's attributeValues — are
+ *  separate and differ on some values: noteAliases drops non-string elements, attributeValues keeps `[WIP] plan` as one alias): a JSON array string (frontmatter import) is read element by element, any other value is one alias (a single bare alias),
+ *  and a value that starts with `[` but is no JSON array holds no alias. It never raises: Postgres may run it for every `aliases` row of the table, not only
+ *  the rows of the notes asked about (a hashed sub-plan reads them all, whichever the planner judges cheaper), so one such value anywhere would otherwise
+ *  fail the save of an unrelated note. Nested CASEs, so that the cast is only tried on text that parses (an AND does not promise its order). */
+function aliasListSql(value: string): string {
+  return `(CASE WHEN ${value} LIKE '[%'
+             THEN (CASE WHEN pg_input_is_valid(${value}, 'jsonb') THEN ARRAY(SELECT jsonb_array_elements_text(${value}::jsonb)) ELSE '{}'::text[] END)
+             ELSE ARRAY[${value}] END)`;
+}
+
+/** The `aliases` attribute row `a` holds one of the link targets `linksLc` (linkMatchesNodeSql's alias rule): any alias of aliasListSql matches,
+ *  case-insensitively in NFC. */
 function aliasNamedSql(a: string, linksLc: string): string {
-  return `((${a}.value LIKE '[%' AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(${a}.value::jsonb) alias WHERE lower(normalize(alias, NFC)) = ANY(${linksLc})))
-           OR (${a}.value NOT LIKE '[%' AND lower(normalize(${a}.value, NFC)) = ANY(${linksLc})))`;
+  return `EXISTS (SELECT 1 FROM unnest(${aliasListSql(`${a}.value`)}) alias WHERE lower(normalize(alias, NFC)) = ANY(${linksLc}))`;
 }
 
 /** The columns of a note the link look-ups read, and all notesWithIdsSql gives (never a row a client gets). */
@@ -137,13 +150,20 @@ const linkedText = (id: string, markdown: string): LinkedText => {
   return { id, markdown, lc: links.map((link) => link.toLowerCase()), slugs: links.map((link) => linkSlug(link)) };
 };
 
-/** Index the notes whose note_link_index row is stale (every note after
- *  migration 146). Until a note is indexed relinkTarget reads its text, so
- *  this only makes that faster; run once at start-up, in batches, outside any
- *  transaction. A note without a row (inserted with triggers off) gets one
- *  first. Returns how many notes were looked at. `workspaceId` limits the
- *  pass to one workspace (start-up passes none: every workspace). */
-export async function indexMissingNoteLinks({ workspaceId, batchSize = 200 }: { workspaceId?: string; batchSize?: number } = {}): Promise<number> {
+/** Bring every live note whose note_link_index row is stale to the links a save of it gives now: its edges out (syncWikilinkEdges, the save's own
+ *  function, which also indexes it) and then the edges into it (relinkTarget, as its creation would). A row is stale when the note's text changed or it
+ *  was made and no syncWikilinkEdges followed in the same transaction (migration 146's triggers mark it, whatever wrote the row), and when migration
+ *  318 marked it (notes stored before every write derived their links: an import, a restore). So a write path that forgets the derivation leaves
+ *  wrong links only until the next start, never for good (docs/agents/mistakes/ says which writer forgot). A trashed note is not looked at: it keeps
+ *  the edges it has and gains none (backupLinks.ts's rule), its own sync runs when it comes back.
+ *
+ *  Run once at start-up, server and browser, outside any transaction and not awaited: a workspace's notes of a batch are worked out in one transaction
+ *  under its write lock, their text (the text each one shows, as every link rule reads it: services/shownBody.ts) read after the lock (a save that commits
+ *  first is the text derived; one after it derives its own). A workspace busy past the lock's wait leaves its notes stale for the next start. Idempotent:
+ *  what it writes is what a save writes, so a second run (nothing stale) changes nothing. `workspaceId` limits it to one workspace (start-up passes none).
+ *  Returns how many notes it derived. */
+export async function deriveStaleNoteLinks({ workspaceId, batchSize = 200 }: { workspaceId?: string; batchSize?: number } = {}): Promise<number> {
+  // A note without a row (inserted with triggers off) gets one, stale.
   await q(
     `INSERT INTO note_link_index (note_id, workspace_id)
      SELECT n.id, n.workspace_id FROM content_nodes n
@@ -152,19 +172,74 @@ export async function indexMissingNoteLinks({ workspaceId, batchSize = 200 }: { 
      ON CONFLICT (note_id) DO NOTHING`,
     [workspaceId ?? null],
   );
+  // The edges out first, every stale note: only then are the edges into them looked up through the index alone (relinkTarget reads the text of a
+  // note still stale), and only then does each source name the targets as they now stand.
+  const derived = new Map<string, string[]>();
   let after = "00000000-0000-0000-0000-000000000000";
-  let seen = 0;
   for (;;) {
-    const batch = await q<{ id: string; workspace_id: string; markdown: string }>(
-      `SELECT s.id::text, s.workspace_id::text, ${SHOWN_MARKDOWN_OF_S} AS markdown FROM note_link_index i JOIN content_nodes s ON s.id = i.note_id
+    const batch = await q<{ id: string; workspace_id: string }>(
+      `SELECT s.id::text, s.workspace_id::text FROM note_link_index i JOIN content_nodes s ON s.id = i.note_id
         WHERE i.stale AND ${liveNodeSql("s")} AND s.id > $1 AND ($3::uuid IS NULL OR s.workspace_id = $3)
         ORDER BY s.id LIMIT $2`,
       [after, batchSize, workspaceId ?? null],
     );
-    if (batch.rows.length === 0) return seen;
-    for (const note of batch.rows) await indexNoteLinks(note.workspace_id, [linkedText(note.id, note.markdown)]);
-    seen += batch.rows.length;
+    if (batch.rows.length === 0) break;
     after = batch.rows[batch.rows.length - 1]!.id;
+    for (const [ws, ids] of byWorkspace(batch.rows)) {
+      const done = await underWriteLock(ws, async () => {
+        // Read after the lock, live and stale still: a save or a trash since the batch was listed is what counts.
+        const notes = await db.selectFrom(notesWithIds(ids).as("s")).innerJoin("note_link_index as i", "i.note_id", "s.id")
+          .select(["s.id", sql<string>`${sql.raw(SHOWN_MARKDOWN_OF_S)}`.as("markdown")]).where("s.workspace_id", "=", ws).where("i.stale", "=", true)
+          .where(sql<boolean>`${sql.raw(liveNodeSql("s"))}`).execute();
+        await syncWikilinkEdges(ws, notes.map((n) => ({ id: n.id, markdown: n.markdown ?? "" })));
+        return notes.map((n) => n.id);
+      });
+      if (done.length) derived.set(ws, [...(derived.get(ws) ?? []), ...done]);
+    }
+  }
+  for (const [ws, ids] of derived) {
+    // relinkTarget skips a target trashed since: it keeps its edges, as a trashed target does.
+    for (let i = 0; i < ids.length; i += batchSize) await relinkEach(ws, ids.slice(i, i + batchSize));
+  }
+  return [...derived.values()].reduce((n, ids) => n + ids.length, 0);
+}
+
+/** relinkTarget for `ids` under the write lock; if the batch fails, one note at a time, so a note relinkTarget cannot relink costs only its own
+ *  links in, not those of the batch and of every note after it. (A malformed `aliases` value was such a note; it no longer is: aliasListSql never raises.)
+ *  A refused note is left as it is and said in the log; its index row is no longer stale, so the next write that relinks it (nodeCommits.ts) is what
+ *  brings its links in. */
+async function relinkEach(workspaceId: string, ids: readonly string[]): Promise<void> {
+  const relink = (some: readonly string[]) => underWriteLock(workspaceId, async () => { await relinkTarget(workspaceId, [...some]); return []; });
+  try {
+    await relink(ids);
+    return;
+  } catch (err) {
+    if (ids.length === 1) {
+      log.warn("wikilink", "links into a note could not be worked out at start-up", { workspaceId, noteId: ids[0], error: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+  }
+  for (const id of ids) await relinkEach(workspaceId, [id]);
+}
+
+/** `rows` grouped by workspace, in the order first met. */
+function byWorkspace(rows: ReadonlyArray<{ id: string; workspace_id: string }>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const row of rows) out.set(row.workspace_id, [...(out.get(row.workspace_id) ?? []), row.id]);
+  return out;
+}
+
+/** `fn` in its own transaction holding the workspace's write lock (spine/eventLock.ts), as a save holds it while it derives. A workspace busy past the
+ *  lock's wait gives [] (what `fn` would have done is left for the next run); any other failure is thrown. */
+async function underWriteLock(workspaceId: string, fn: () => Promise<string[]>): Promise<string[]> {
+  try {
+    return await withTransaction(async () => {
+      await acquireEventAppendLock(q, workspaceId);
+      return fn();
+    });
+  } catch (err) {
+    if (err instanceof WorkspaceBusyError) return [];
+    throw err;
   }
 }
 
@@ -203,6 +278,16 @@ export async function syncWikilinkEdges(workspaceId: string, source: string | re
   );
   if (targets.length) await q(UPSERT_WIKILINK_EDGES, [workspaceId, targets.map((t) => t.source), targets.map((t) => t.id)]);
   return typeof source === "string" ? out.get(source) ?? [] : out;
+}
+
+/** The links of a node just inserted that takes none of the body derivation (services/newNoteDerived.ts finishNewNote runs this pair for a note with text):
+ *  the notes that already name it link to it (relinkTarget: a `[[Title]]`, or an `onden://node/<id>` written before the id existed, as an offline client
+ *  mints it) and its own links out are those of `markdown`, its stored body (for a tag, a task without text or the site's config note: none, and its
+ *  index row is up to date, so the start-up pass has nothing left to do for it). In the caller's transaction, after the INSERT.
+ *  Example: await deriveNewNodeLinks(workspaceId, tag.id, ""). */
+export async function deriveNewNodeLinks(workspaceId: string, nodeId: string, markdown: string): Promise<void> {
+  await relinkTarget(workspaceId, [nodeId]);
+  await syncWikilinkEdges(workspaceId, nodeId, markdown);
 }
 
 /** The live nodes each `[[target]]` in `targets` names when written in the
@@ -283,10 +368,7 @@ const LINK_CHAR = String.raw`[^]\n|#]`;
  *  a bare value is one alias, no attribute is '{}'. relinkTarget and the
  *  published site's link redaction read aliases through this. */
 export function nodeAliasesSql(n: string): string {
-  return `COALESCE((SELECT CASE WHEN a.value LIKE '[%'
-                              THEN ARRAY(SELECT jsonb_array_elements_text(a.value::jsonb))
-                              ELSE ARRAY[a.value] END
-                    FROM node_attributes a WHERE a.node_id = ${n}.id AND a.key = 'aliases'), '{}')`;
+  return `COALESCE((SELECT ${aliasListSql("a.value")} FROM node_attributes a WHERE a.node_id = ${n}.id AND a.key = 'aliases'), '{}')`;
 }
 
 /** Reverse of syncWikilinkEdges: re-derive the wikilink edges INTO each of

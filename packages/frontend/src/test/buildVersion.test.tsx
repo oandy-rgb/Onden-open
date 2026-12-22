@@ -83,6 +83,16 @@ describe("reloading for the new version", () => {
   });
   afterEach(() => { reload.mockRestore(); resetChunkReloadForTests(); });
 
+  it("keeps the page and does not consume the version notice if the browser disconnects during a manual save", async () => {
+    const network = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    try {
+      setBeforeChunkReload(async () => { network.mockReturnValue(false); return { kind: "safe", recovered: [] }; });
+      expect((await reloadForNewBuild()).kind).not.toBe("safe");
+      expect(reload).not.toHaveBeenCalled();
+      expect(window.sessionStorage.length).toBe(0);
+    } finally { network.mockRestore(); }
+  });
+
   it("saves the open draft first, then reloads", async () => {
     const order: string[] = [];
     setBeforeChunkReload(async () => { order.push("save"); return { kind: "safe", recovered: [] }; });
@@ -142,6 +152,25 @@ describe("the notices", () => {
     render(<DeviceNotices />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "New version available — reload" })); });
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("offline, the stuck offline copy's reload still reloads: reopening the copy is the remedy", async () => {
+    const network = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    try {
+      resetAppState({ localCopy: "unresponsive" });
+      render(<DeviceNotices />);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Reload page" })); });
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(getAppState().toasts).toEqual([]);
+    } finally { network.mockRestore(); }
+  });
+
+  it("offline, the new-version reload stays and says the network is the reason, not unsaved text", async () => {
+    const network = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    try {
+      const [toast] = await clickReload();
+      expect(toast.message).toBe("No network right now, so the new version can't load. Reload once you're back online.");
+    } finally { network.mockRestore(); }
   });
 
   const clickReload = async () => {

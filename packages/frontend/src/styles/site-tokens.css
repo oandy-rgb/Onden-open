@@ -19,6 +19,11 @@
    ────────────────────────────────────────────────────────────────────────── */
 
 html.onden-site {
+  --ac-space-2: 4px;
+  --ac-space-4: 8px;
+  --ac-space-5: 12px;
+  --ac-space-6: 16px;
+  --ac-border-thin: 1px;
   --onden-gray-1: #fcfbf9;
   --onden-gray-2: #edebe4;
   --onden-gray-3: #e3e0d7;

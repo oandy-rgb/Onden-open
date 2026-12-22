@@ -228,3 +228,30 @@ describe("a tap in the blank below the editor", () => {
     expect(claims(v, container, 50, 300)).toBe(false);
   });
 });
+
+describe("the first long press: the browser selects and focuses before it says so", () => {
+  function longPress(v: EditorView, pointerType: string) {
+    const down = new MouseEvent("pointerdown", { bubbles: true });
+    Object.defineProperty(down, "pointerType", { value: pointerType });
+    const line = v.contentDOM.querySelectorAll(".cm-line")[1]!;
+    line.dispatchEvent(down);
+    window.getSelection()!.setBaseAndExtent(line.firstChild!, 0, line.firstChild!, 3);
+    v.contentDOM.focus();
+  }
+
+  it.each(["touch", "pen"])("keeps what a %s selected when something is dispatched before selectionchange", (pointerType) => {
+    const { v } = setup();
+    longPress(v, pointerType);
+    v.dispatch({ effects: StateEffect.define<null>().of(null) }); // the keyboard bar's margin, a room's frame
+    expect(window.getSelection()!.toString()).toBe("two");
+    expect(v.state.sliceDoc(v.state.selection.main.from, v.state.selection.main.to)).toBe("two");
+  });
+
+  it("a focus no press led to leaves the editor's own caret alone", () => {
+    const { v } = setup();
+    v.dispatch({ selection: { anchor: 5 } });
+    window.getSelection()!.selectAllChildren(v.contentDOM.querySelector(".cm-line")!);
+    v.focus();
+    expect(v.state.selection.main).toMatchObject({ anchor: 5, head: 5 });
+  });
+});

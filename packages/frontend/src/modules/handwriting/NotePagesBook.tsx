@@ -28,6 +28,8 @@ type Props = {
   readOnly: boolean;
   readOnlyNotice?: string;
   save: (doc: NonNullable<ReturnType<typeof noteDoc>>, options?: InkSaveOptions) => void;
+  /** At pen-up: the note's drawing holding only the strokes just drawn, stored the way `save` stores (lib/ink/surfaceSaver keepAdded). */
+  keepAdded?: (doc: NonNullable<ReturnType<typeof noteDoc>>) => void;
   /** Online: a page can be deleted (its layers are read from the server first). */
   online: boolean;
   /** 「＋ 新增一頁」: the host opens its sheet. `after`: the page the new ones go after ("end": the last), `number` that page's
@@ -57,7 +59,7 @@ function PdfFile({ file, onOpened }: { file: string; onOpened: (file: string, op
   return null;
 }
 
-export default function NotePagesBook({ nodeId, list: initialList, listValue, stored, readOnly, readOnlyNotice, save, online, onAddPages, pageText, pageImages, onSurfaceReady: hostSurfaceReady }: Props) {
+export default function NotePagesBook({ nodeId, list: initialList, listValue, stored, readOnly, readOnlyNotice, save, keepAdded, online, onAddPages, pageText, pageImages, onSurfaceReady: hostSurfaceReady }: Props) {
   const t = useT();
   const [list, setList] = useState(initialList);
   const listValueRef = useRef(listValue);
@@ -76,6 +78,10 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
   const persist = (edited: InkPages, options?: InkSaveOptions) => {
     const doc = noteDoc(pagesToStore(edited, bookRef.current));
     if (doc && !readOnly) save(doc, options);
+  };
+  const keep = (added: InkPages) => {
+    const doc = noteDoc(pagesToStore(added, bookRef.current));
+    if (doc && !readOnly) keepAdded?.(doc);
   };
   const surface = useRef<NotePagesSurface | null>(null);
   const onSurfaceReady = useCallback((ready: NotePagesSurface) => { surface.current = ready; hostSurfaceReady?.(ready); }, [hostSurfaceReady]);
@@ -187,6 +193,7 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
           key={nodeId}
           initialPages={laidOut.current.pages}
           onPagesChange={persist}
+          onAdded={keep}
           readOnly={readOnly}
           readOnlyNotice={readOnlyNotice}
           nodeId={nodeId}

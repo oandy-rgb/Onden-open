@@ -69,6 +69,9 @@ function run(entry: Entry, tick?: LiveTick): void {
   entry.running = true;
   let result: unknown;
   try { result = entry.refetch(tick); } catch { result = undefined; } // the surface keeps what it had
+  // A synchronous listener (notably the task row filter) has already finished.
+  // Waiting one microtask here would replay the first tick and lose the following IDs.
+  if (result === undefined && !entry.again) { entry.running = false; return; }
   void Promise.resolve(result).catch(() => {}).finally(() => {
     entry.running = false;
     if (entry.again) { entry.again = false; run(entry, tick); }

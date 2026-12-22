@@ -18,6 +18,7 @@
 // "Killed" is Worker.terminate() with the page's "save now" withheld (as crashReopen.mjs): nothing the page would do on a normal close happens.
 // The centre runs on an in-memory PGlite (its process's own; the real-Postgres centre is covered by the desktop's two-process test).
 // Exit code 1 when a check fails; 2 when the browser cannot start or the build is not the --peer-test one.
+import { seedFrom } from "../../../../scripts/lib/testSeed.mjs";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -44,7 +45,7 @@ const check = (name, ok, detail = "") => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // the seed of the one seeded step (a tab killed while the snapshot streams in); a failure is replayed with the same CHAOS_SEED
-const SEED = Number(process.env.CHAOS_SEED ?? Math.floor(Math.random() * 2 ** 31));
+const SEED = seedFrom("CHAOS_SEED");
 const seeded = (() => { let a = SEED >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
 console.log(`CHAOS_SEED=${SEED} (replay: CHAOS_SEED=${SEED} node e2e/browser-app/peerNode.mjs)`);
 const until = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn().catch(() => false)) return true; await sleep(250); } return false; };

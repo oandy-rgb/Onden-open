@@ -14,6 +14,7 @@ import { collectOrphanBlobs } from "../services/maintenance/prune.js";
 import { readFileSync } from "node:fs";
 import { sha256Hex } from "../utils.js";
 import { pdfInkSim } from "./helpers/pdfInkEnvelope.js";
+import { fixedCase } from "./helpers/propsConfig.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 
@@ -61,7 +62,7 @@ async function storedDrawingBytes(nodeId: string): Promise<number> {
 
 /** Grow a PDF drawing past the chunk threshold, saving each stroke; returns every saved value. */
 async function drawUntilBig(nodeId: string, extraStrokes = 0): Promise<{ values: string[]; sim: ReturnType<typeof pdfInkSim> }> {
-  const sim = pdfInkSim({ seed: 11 });
+  const sim = pdfInkSim({ seed: fixedCase(11, "one fixed drawing envelope") });
   const values: string[] = [];
   let previous: string | null = null;
   let past = 0;
@@ -134,7 +135,7 @@ describe.skipIf(!isTestDb)("a big PDF drawing is stored as chunks, and every sav
 
   it("a value stored whole (before chunks existed) is read as before", async () => {
     const id = await newNote();
-    const text = pdfInkSim({ seed: 3 }).value() + "x".repeat(INK_CHUNK_THRESHOLD + 10);
+    const text = pdfInkSim({ seed: fixedCase(3, "one fixed drawing envelope") }).value() + "x".repeat(INK_CHUNK_THRESHOLD + 10);
     const hash = await putBlob(text);
     expect(await readInkValue(workspaceId, id, hash)).toBe(text);
     expect(await readInkValue(workspaceId, id, sha256Hex("never stored"))).toBeNull();
@@ -143,7 +144,7 @@ describe.skipIf(!isTestDb)("a big PDF drawing is stored as chunks, and every sav
   it("a save adds a small part of what it saved: the storage budget", async () => {
     const id = await newNote();
     const { values } = await drawUntilBig(id, 0);
-    const sim = pdfInkSim({ seed: 11 });
+    const sim = pdfInkSim({ seed: fixedCase(11, "one fixed drawing envelope") });
     values.forEach(() => sim.drawStroke());
     let previous = values[values.length - 1]!;
     const before = await storedDrawingBytes(id);
@@ -191,7 +192,8 @@ describe.skipIf(!isTestDb)("a big PDF drawing is stored as chunks, and every sav
     const check = /name: "ink_version_unreadable"[\s\S]*?sql: `([\s\S]*?)` \}/.exec(script)![1]!;
     const id = await newNote();
     await drawUntilBig(id, 1);
-    const unreadable = async () => (await q<{ id: string }>(check)).rows.length;
+    // This note's only: the check reads the whole database, where other test files leave events of drawings they took away.
+    const unreadable = async () => (await q(`SELECT 1 FROM domain_events WHERE target_id = $1 AND id::text IN (SELECT id FROM (${check}) found)`, [id])).rows.length;
     expect(await unreadable()).toBe(0);
     await q(`DELETE FROM ink_chunks WHERE node_id = $1 AND hash = (SELECT hash FROM ink_chunks WHERE node_id = $1 LIMIT 1)`, [id]);
     expect(await unreadable()).toBeGreaterThan(0);

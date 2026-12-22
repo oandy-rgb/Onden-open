@@ -310,7 +310,7 @@
       "packages/frontend/src/lib/api.ts": ["ServerCheck", "SetApiBaseResult", "checkOndenServer"],
       "packages/frontend/src/lib/appColors.ts": ["COLORS_KEY", "StoredColors"],
       "packages/frontend/src/lib/appResume.ts": ["ResumeSignal"],
-      "packages/frontend/src/lib/appStore.ts": ["AppState", "ToastKind", "resetAppState", "selectSelectedNode", "shallowEqual"],
+      "packages/frontend/src/lib/appStore.ts": ["AppState", "ToastKind", "resetAppState", "selectSelectedNode"],
       "packages/frontend/src/lib/auth-client.ts": ["KNOWN_SOCIAL_PROVIDERS", "parseConfiguredProviders"],
       "packages/frontend/src/lib/basesEval.ts": ["EvalContext"],
       "packages/frontend/src/lib/blockAnchorStore.ts": ["setBlockAnchorsEnabled"],

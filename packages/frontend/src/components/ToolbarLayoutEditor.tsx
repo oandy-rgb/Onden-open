@@ -65,7 +65,7 @@ function ToolbarSurfaceEditor({ surface, title, hint }: { surface: ToolbarSurfac
                 title={t("Drag, or use the arrow keys")} {...handle(tool.id, index)} onKeyDown={keys(tool.id)}>
                 <GripVertical size={16} aria-hidden="true" />
               </Pressable>
-              <Icon size={18} aria-hidden="true" className="nav-reorder-icon" />
+              <Icon size={20} aria-hidden="true" className="nav-reorder-icon" />
               <span className="nav-reorder-label">{name}</span>
               {tool.onden && <span className="nav-reorder-note">{t("With words")}</span>}
               <span className="nav-reorder-actions">
@@ -91,7 +91,7 @@ function ToolbarSurfaceEditor({ surface, title, hint }: { surface: ToolbarSurfac
             return (
               <li key={tool.id} className="nav-reorder-row" data-tool={tool.id}>
                 <span className="nav-reorder-handle" aria-hidden="true" />
-                <Icon size={18} aria-hidden="true" className="nav-reorder-icon" />
+                <Icon size={20} aria-hidden="true" className="nav-reorder-icon" />
                 <span className="nav-reorder-label">{name}</span>
                 {tool.onden && <span className="nav-reorder-note">{t("With words")}</span>}
                 <span className="nav-reorder-actions">

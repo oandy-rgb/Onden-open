@@ -50,7 +50,8 @@ import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
 import { sql } from "kysely";
 import { functionTagNames, insertFunctionRefs } from "./functionRefs.js";
-import { db } from "../dbKysely.js";
+import { db, numberedSql } from "../dbKysely.js";
+import { readableScopeSql } from "./readPolicy.js";
 // type only: spaces.ts imports this module through nodeTrash, so the function is handed in by the caller (as finishNewNote is)
 import type { namingNotesFollow } from "./spaces.js";
 import { localDayId } from "../localDay.js";
@@ -226,6 +227,18 @@ export async function taskRowsByIds(workspaceId: string, ids: string[]): Promise
     [workspaceId, ids],
   );
   return r.rows;
+}
+
+/** The complete visible collection under one saved note. Use the same row projection
+ * as sync and scope both ends in this transaction, including after a move. */
+export async function tasksForSavedNote(actor: ActorCtx, workspaceId: string, noteId: string): Promise<TaskRow[]> {
+  const params: unknown[] = [workspaceId, noteId];
+  const text = `${TASK_ROW_SELECT}
+    JOIN content_nodes host ON host.id = t.parent_id AND host.workspace_id = t.workspace_id
+    WHERE t.workspace_id = $1 AND t.parent_id = $2
+      AND ${readableScopeSql(actor, "host", params)} AND ${readableScopeSql(actor, "t", params)}
+    ORDER BY t.created_at ASC`;
+  return (await numberedSql<TaskRow>(text, params).execute(db)).rows;
 }
 
 /** Whether a reader whose readable node ids are `readable` may be sent this

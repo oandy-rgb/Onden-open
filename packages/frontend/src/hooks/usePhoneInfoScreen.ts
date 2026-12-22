@@ -1,7 +1,7 @@
 import { useCallback, useRef } from "react";
 import type { OverviewMobileTab } from "./useUiMode";
 import { useHistoryEntry } from "./useHistoryEntry";
-import { dropStaleOverlayMarker, overlayEntryShown } from "./useUrlLocation";
+import { overlayEntryShown } from "./useUrlLocation";
 
 const INFO_MARKER = "ondenNoteInfo";
 
@@ -18,18 +18,18 @@ export function usePhoneInfoScreen(
     setSelectedId: (id: string | null) => void;
   },
 ) {
-  const entry = useHistoryEntry(phone && tab === "info", () => setTab("edit"), INFO_MARKER, () => setTab("info"));
+  const { leave, disown } = useHistoryEntry(phone && tab === "info", () => setTab("edit"), INFO_MARKER, () => setTab("info"));
   const shownNoteId = useRef(selectedId);
   shownNoteId.current = selectedId;
   const setNoteFromHistory = useCallback((id: string | null) => {
     // Another note leaves Info (it belongs to the note it was opened on), unless the entry arrived at is Info's own: that brings it back.
     if (id === null && overlayEntryShown(INFO_MARKER)) {
       // Forward can land on the list in place of a deleted note. Its Info screen cannot belong to the next note.
-      dropStaleOverlayMarker(INFO_MARKER);
+      disown();
       setTab("edit");
     } else if (id !== shownNoteId.current && !overlayEntryShown(INFO_MARKER)) setTab("edit");
     setSelectedId(id);
-  }, [setTab, setSelectedId]);
-  const closeInfo = () => { entry.leave(); setTab("edit"); };
+  }, [setTab, setSelectedId, disown]);
+  const closeInfo = () => { leave(); setTab("edit"); };
   return { closeInfo, setNoteFromHistory };
 }

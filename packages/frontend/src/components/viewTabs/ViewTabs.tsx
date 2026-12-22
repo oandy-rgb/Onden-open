@@ -205,7 +205,7 @@ export default function ViewTabs({ owner, activeKey, earnsWhiteboard, canManage,
             onDrop={(event) => { event.preventDefault(); dropOn(tabs.find((candidate) => candidate.key === dragKey), tab); }}
             onDragEnd={() => { setDragKey(null); setOverKey(null); splitDrag.cancel(); }}
           >
-            <Icon size={14} aria-hidden="true" />
+            <Icon size={16} aria-hidden="true" />
             <span className="view-tab-name">{tab.name}</span>
             {tab.inheritedName !== null && <span className="view-tab-via">{t("via #{name}", { name: tab.inheritedName })}</span>}
           </Tab>

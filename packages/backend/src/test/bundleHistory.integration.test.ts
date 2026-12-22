@@ -430,7 +430,7 @@ describe.skipIf(!isTestDb)("a change bundle carries the earlier versions (histor
         } else if (taken.length) {
           const again = rng.pick(taken); // a bundle that arrives a second time, late
           await take(again.to, through(again.bundle)).catch((e: { code?: string }) => { if (e.code !== "bundle_gap" && e.code !== "bundle_sender_restored") throw e; });
-        } else await resendAll(rng.pick(all), p);
+        } else await resendAll(rng.pick(all.filter((x) => x !== p)), p); // never to itself: a node refuses its own bundle
       }
       // what each node minted itself (recorded_by = its own id), before anything settles
       const minted = new Set<string>();

@@ -57,6 +57,11 @@ export type AppState = {
   /** The last sync stopped for incompatible versions, rather than a failed connection. */
   heldForUpdate: boolean;
   bootstrapped: boolean;
+  /** The local notes list painted before its task rows and edges were read. */
+  cachedRelationsPending: boolean;
+  /** The local copy's task rows and edges could not be read, even after retries (syncEngine loadLocalRest): the lists are
+   *  not waiting any more, and they must not read as empty either. Cleared by a retry or a whole server bootstrap. */
+  cachedRelationsUnreadable: boolean;
   /** Step D display gate: true while read-membership may be stale (a permission
    *  change is pending reconciliation, or a reconcile failed). The UI suppresses
    *  possibly-restricted content + shows "updating permissions…" until it clears.
@@ -98,6 +103,8 @@ function initialState(): AppState {
     online: false,
     heldForUpdate: false,
     bootstrapped: false,
+    cachedRelationsPending: false,
+    cachedRelationsUnreadable: false,
     membershipGated: false,
     localCopy: "ok",
     accessRevoked: false,
@@ -408,14 +415,9 @@ export function useOnline(): boolean {
   return useAppSelector((s) => s.online);
 }
 
-/** The workspace's first load has come back: before that an empty list means "not read yet", not "nothing there". */
 /** The person this page works as, as the server said with the workspace (bootstrap `actor_id`); null before it arrived. */
 export function useMyActorId(): string | null {
   return useAppSelector((s) => s.data.actor_id ?? null);
-}
-
-export function useBootstrapped(): boolean {
-  return useAppSelector((s) => s.bootstrapped);
 }
 
 /** Every node row in the workspace, for views that scan them all (e.g. “this
@@ -450,15 +452,37 @@ export function useActiveCanvasId(): string | null {
   return useAppSelector((s) => s.activeCanvas?.id ?? null);
 }
 
+// A boot also finishes when the server failed and there was no local copy.
+// Only a real workspace (including an empty one) can answer that a note is gone.
+function workspaceChecked(s: AppState): boolean {
+  return s.bootstrapped && !!s.data.workspace.id && !s.membershipGated;
+}
+
 /** The workspace is loaded and checked and has neither a note nor a tag with this id: it was deleted, or access to it was
  *  removed, and nothing is on its way. False while that cannot be told yet (a cold boot, a gated membership). */
 export function isNoteGone(id: string): boolean {
-  return state.bootstrapped && !state.membershipGated && !getNode(id) && !state.data.tags?.some((tag) => tag.id === id);
+  return workspaceChecked(state) && !getNode(id) && !state.data.tags?.some((tag) => tag.id === id);
+}
+
+/** Subscribe to the same answer Back uses, including changes to the tag
+ *  catalog or membership check that leave the note rows untouched. */
+export function useNoteGone(id: string | null): boolean {
+  return useAppSelector(() => id !== null && isNoteGone(id));
 }
 
 /** The workspace's notes are loaded and the membership check is done: a note id that is not among them is not on its way. */
 export function useWorkspaceChecked(): boolean {
-  return useAppSelector((s) => s.bootstrapped && !s.membershipGated);
+  return useAppSelector(workspaceChecked);
+}
+
+/** Permission checks hide the rows. A partial list can already contain a local edit
+ *  or a sync delta, but it cannot answer that a task is missing yet. */
+export function useTaskSnapshot() {
+  return useAppSelector((s) => ({
+    all: s.membershipGated || s.accessRevoked ? undefined : s.data.tasks,
+    loaded: workspaceChecked(s) && !s.accessRevoked && !s.cachedRelationsPending && !s.cachedRelationsUnreadable,
+    unreadable: s.cachedRelationsUnreadable,
+  }), shallowEqual);
 }
 
 /** The task rows of the workspace (standalone tasks and checkbox lines). Re-renders when any task changes. */

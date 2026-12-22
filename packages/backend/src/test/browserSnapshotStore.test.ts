@@ -1,6 +1,7 @@
 // The browser worker's saved-database store and its byte formats (src/browser/snapshotStore.ts, fileFormats.ts):
 // records and images read back, a copy saved before change records existed is read and upgraded without being touched
 // until the new image is whole, the IndexedDB store keeps the same contract, and "start over" leaves nothing.
+import { PROPS_SEED } from "./helpers/propsConfig.js";
 import "fake-indexeddb/auto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
@@ -11,7 +12,7 @@ import { CrashingDisk, Crashed } from "./helpers/crashingDisk.js";
 import { makeRng } from "./helpers/distSim/rng.js";
 import { olderIndexedDbRead, olderOpfsRead } from "./helpers/olderBrowserStore.js";
 
-const seed = Math.floor(Math.random() * 2 ** 31);
+const seed = PROPS_SEED;
 const rng = makeRng(seed);
 const meta = (journalSeq: number) => ({ journalSeq, schema: "s" });
 const bytes = (n: number, fill = 7) => new Uint8Array(n).fill(fill);

@@ -13,6 +13,7 @@ const pendingRows: unknown[] = vi.hoisted(() => []);
 const { addPendingWriteMock, apiMock } = vi.hoisted(() => ({ addPendingWriteMock: vi.fn(), apiMock: vi.fn() }));
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: apiMock }));
 vi.mock("../lib/localDb", () => ({
+  upsertNode: vi.fn(), applySync: vi.fn(async delta => delta), getWatermark: async () => ({}),
   addPendingWrite: addPendingWriteMock,
   getPendingWrites: vi.fn(async () => pendingRows),
   clearPendingWrite: vi.fn(async () => { pendingRows.length = 0; }),
@@ -23,21 +24,31 @@ vi.mock("../lib/localDb", () => ({
   rejectPendingWrite: vi.fn(),
 }));
 
+// The cards are a lazy chunk (kept off the boot JS); here they are there from the first render, so each assertion reads
+// what the panel shows for the state it just made.
+const cards = vi.hoisted(() => ({ Component: null as unknown }));
+vi.mock("../lib/lazyWithReload", async (original) => {
+  const { createElement } = await import("react");
+  return { ...await original<object>(), lazyWithReload: () => (props: object) => createElement(cards.Component as never, props as never) };
+});
+
 import { getRejectedWrites, dismissRejectedWrite, storeRejectedWrite, rejectPendingWrite } from "../lib/localDb";
 import { refreshRecoveryWrites, preserveDirectRejection, preserveRejectedWrite, getRecoveryWrites } from "../lib/data/writeRecovery";
 import FailedWriteRecovery from "../components/FailedWriteRecovery";
+import FailedWriteRecoveryCards from "../components/FailedWriteRecoveryCards";
 import { OFFLINE_QUEUE_FAILED_EVENT, queueWrite, type OfflineQueueFailedDetail } from "../lib/data/writeQueue";
 import { setPending, getPendingCount } from "../lib/data/syncStatus";
 import { accountStorageKey, bindAccountStorage } from "../lib/accountStorage";
 import { reportWriteFailure, WriteStorageError } from "../lib/data/writeErrors";
 import { noteWriter } from "../lib/data";
-import { resetAppState, setData } from "../lib/appStore";
+import { getAppState, resetAppState, setData } from "../lib/appStore";
 import { ownerData } from "./ownerData";
 import { ApiError } from "../lib/api";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 bindAccountStorage("u", "");
+cards.Component = FailedWriteRecoveryCards;
 const STORAGE_KEY = accountStorageKey("onden.lostWrites");
 
 function dispatchFailure(detail: OfflineQueueFailedDetail) {
@@ -310,6 +321,86 @@ describe("recovery shows only what the user typed", () => {
     expect(document.body.textContent).not.toMatch(/ac3f04da|"name"|\{"/);
   });
 
+  it("offers a new note when the deletion arrives after the refusal, and withdraws it on restore", async () => {
+    const nodes = [{ id: "late", title: "Here", markdown: "", node_type: "content" } as never];
+    resetAppState({ data: { ...ownerData, nodes } });
+    render(<FailedWriteRecovery />);
+    await direct("/api/nodes/late", JSON.stringify({ markdown: "keep this" }), "late", "PATCH");
+    const keep = () => screen.queryByRole("button", { name: "Keep as a new note" });
+    expect(keep()).toBeNull();
+    act(() => setData(data => ({ ...data, nodes: [] })));
+    expect(keep()).toBeInTheDocument();
+    act(() => setData(data => ({ ...data, nodes })));
+    expect(keep()).toBeNull();
+    expect(screen.getByText("keep this")).toBeInTheDocument();
+  });
+
+  it("keeps just one copy on repeated clicks and unlocks the recovery card if creating fails", async () => {
+    resetAppState({ data: ownerData });
+    let fail!: () => void;
+    const held = new Promise<never>((_, reject) => { fail = () => reject(new Error("refused")); });
+    const create = vi.spyOn(noteWriter, "create").mockReturnValue(held);
+    try {
+      render(<FailedWriteRecovery />);
+      await direct("/api/nodes/gone", JSON.stringify({ markdown: "only once" }), "once", "PATCH");
+      const keep = screen.getByRole("button", { name: "Keep as a new note" });
+      const remove = screen.getByRole("button", { name: "Remove recovery copy" });
+      fireEvent.click(keep);
+      fireEvent.click(keep);
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(keep).toBeDisabled();
+      expect(remove).toBeDisabled();
+      await act(async () => { fail(); });
+      expect(keep).toBeEnabled();
+      expect(remove).toBeEnabled();
+      expect(screen.getByText("only once")).toBeInTheDocument();
+      create.mockResolvedValueOnce({ status: "accepted", node: { id: "new" } } as never);
+      await act(async () => { fireEvent.click(keep); });
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(keep).not.toBeInTheDocument();
+    } finally {
+      await act(async () => { fail(); });
+      create.mockRestore();
+    }
+  });
+
+  it("retains the rejected draft when the offline queue cannot store the new note", async () => {
+    resetAppState({ bootstrapped: true, online: false, data: ownerData });
+    addPendingWriteMock.mockReset().mockRejectedValue(new Error("quota"));
+    render(<FailedWriteRecovery />);
+    await direct("/api/nodes/gone", JSON.stringify({ markdown: "original draft" }), "quota", "PATCH");
+    const keep = screen.getByRole("button", { name: "Keep as a new note" });
+    await act(async () => { fireEvent.click(keep); });
+    expect(addPendingWriteMock).toHaveBeenCalled();
+    expect(dismissRejectedWrite).not.toHaveBeenCalled();
+    expect(keep).toBeEnabled();
+    expect(getRecoveryWrites().some(write => write.rejection && write.noteText?.markdown === "original draft")).toBe(true);
+  });
+
+  it("keeping a deleted note's text as a new note takes the saved tasks without a sync", async () => {
+    resetAppState({ bootstrapped: true, online: true, data: ownerData });
+    const markdown = "Reading\n- [ ] Read chapter nine {task}";
+    const title = "Read chapter nine";
+    pendingRows.length = 0;
+    addPendingWriteMock.mockImplementationOnce(async (method, path, body, idem_key) => {
+      pendingRows.push({ id: 1, method, path, body, idem_key, attempts: 0 });
+    });
+    apiMock.mockReset().mockImplementationOnce(async (_path, init) => {
+      const input = JSON.parse(init.body);
+      const row = { id: "task1", node_id: input.id, title, status: "todo" };
+      return { id: input.id, title: input.title, markdown, attrs: {}, ...(input.return_tasks ? { saved_tasks: { head: "10", rows: [row] } } : {}) };
+    });
+    render(<FailedWriteRecovery />);
+    await direct("/api/nodes/gone", JSON.stringify({ markdown }), "lost", "PATCH");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Keep as a new note" })); });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Keep as a new note" })).toBeNull());
+    expect(apiMock).toHaveBeenCalledExactlyOnceWith("/api/nodes", expect.objectContaining({ method: "POST" }));
+    const created = getAppState().data.nodes.find(node => node.markdown === markdown);
+    expect(created).toBeDefined();
+    expect(created).not.toHaveProperty("saved_tasks");
+    expect(getAppState().data.tasks).toEqual([expect.objectContaining({ node_id: created!.id, title })]);
+  });
+
   it("typed text refused because its note was deleted elsewhere can be kept as a new note; a note that still exists offers no such button", async () => {
     resetAppState({ data: { ...ownerData, nodes: [{ id: "here", title: "Here", markdown: "", node_type: "content" } as never] } });
     const create = vi.spyOn(noteWriter, "create").mockResolvedValue({ status: "accepted", node: { id: "new" } } as never);
@@ -337,6 +428,21 @@ describe("recovery shows only what the user typed", () => {
     expect(screen.queryByText("This change was rejected")).toBeNull();
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
     expect(document.body.textContent).not.toMatch(/65025fb8/);
+  });
+
+  it("removing a stuck tick cannot remove the task title moved to recovery before it", async () => {
+    const base = { method: "PATCH", path: "/api/tasks/read", attempts: 8, rejection: "Moved to recovery" };
+    const rename = { ...base, body: '{"title":"Read chapter seven"}', id: 1, idem_key: "rename" };
+    const tick = { ...base, body: '{"status":"done"}', id: 2, idem_key: "tick" };
+    vi.mocked(getRejectedWrites).mockResolvedValue([rename, tick]);
+    await refreshRecoveryWrites();
+    render(<FailedWriteRecovery />);
+    const card = screen.getByText(/Nothing you typed/).closest(".fwr-card")!;
+    await act(async () => { fireEvent.click(card.querySelector(".fwr-dismiss")!); });
+    expect(dismissRejectedWrite).toHaveBeenCalledWith(tick);
+    expect(dismissRejectedWrite).not.toHaveBeenCalledWith(rename);
+    expect(screen.getByText("Read chapter seven")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copy to clipboard" })).toBeEnabled();
   });
 
   it("a refused note save holding text the newer refusal lacks stays its own entry; one it covers collapses", async () => {

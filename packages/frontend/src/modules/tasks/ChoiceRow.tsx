@@ -14,7 +14,7 @@ export function ChoiceRow({ label, value, unset, open, onToggle, children }: { l
       <Pressable type="button" className="setting-row-head" aria-expanded={open} onClick={onToggle}>
         <span className="setting-row-label">{label}</span>
         <span className={classNames("setting-row-value", value && "is-set")}>{value ?? unset}</span>
-        <Chevron size={18} aria-hidden />
+        <Chevron size={16} aria-hidden />
       </Pressable>
       {open && <div className="setting-row-body">{children}</div>}
     </div>

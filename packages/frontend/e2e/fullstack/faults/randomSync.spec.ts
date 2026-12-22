@@ -33,8 +33,10 @@
 //     server already has (syncSimulator). Recognised when every token in such a
 //     card is already in the server body: nothing is lost, the card is noise.
 //
-// Opt-in (@faults). Defaults: 3 rounds x 25 operations.
-//   E2E_RANDOM_SEED=<n>        replay a whole run (rounds are generated from it)
+// Opt-in (@faults). Defaults: 12 rounds x 25 operations, from the run's fresh seed: run.sh picks it on the host
+// (scripts/lib/testSeed.mjs, which this container cannot import) and passes PROPS_SEED in; loaded any other way
+// (check:specs, playwright --list) the spec takes a fresh one itself (../../runSeed.ts).
+//   E2E_RANDOM_SEED=<n>        replay a whole run (rounds are generated from it); PROPS_SEED=<n> does too
 //   E2E_RANDOM_RUNS=<n> E2E_RANDOM_OPS=<n>
 //   E2E_RANDOM_REPLAY='[{"kind":"type","slot":"A1","r":1234}, ...]'
 //        one round with exactly these operations (the list a failure prints)
@@ -44,14 +46,16 @@ import { H, ensureInbox, fillWhenReady, openQuickCapture, ready, reloadColdStart
 import {
   BASE, FAULTS_TAG, editor, openNote, offlineIndicator, setPageOffline, skipUnlessRequested,
 } from "./faultKit";
+import { runSeed } from "../../runSeed";
 import {
   type Op, type Slot, TOKEN_RE, bodyLines, describeRandomSyncStep, generateOps, occurrences, parseReplay, tokenFor,
 } from "./randomSyncKit";
 
 test.beforeEach(skipUnlessRequested);
 
-const SEED = process.env.E2E_RANDOM_SEED ? Number(process.env.E2E_RANDOM_SEED) : Math.floor(Math.random() * 2 ** 31);
-const RUNS = Number(process.env.E2E_RANDOM_RUNS ?? 3);
+const SEED = process.env.E2E_RANDOM_SEED ? Number(process.env.E2E_RANDOM_SEED) : runSeed();
+if (!Number.isInteger(SEED)) throw new Error(`randomSync: E2E_RANDOM_SEED=${process.env.E2E_RANDOM_SEED} is not a whole number.`);
+const RUNS = Number(process.env.E2E_RANDOM_RUNS ?? 12);
 const OPS = Number(process.env.E2E_RANDOM_OPS ?? 25);
 const REPLAY = process.env.E2E_RANDOM_REPLAY ? parseReplay(process.env.E2E_RANDOM_REPLAY) : null;
 const STORAGE = process.env.E2E_STORAGE || "/tmp/pw-auth.json";

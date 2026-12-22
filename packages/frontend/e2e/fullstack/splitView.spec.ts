@@ -9,9 +9,10 @@ import { ready, H, closeSideBySide, scrollToSidebarRow } from "./helpers";
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
-// Side by side is a per-account preference: a pane a case leaves open greets
-// the next case's page (cases that need one pane close theirs with the pane's
-// own button), and the file leaves the shared account on one pane.
+// Side by side is a per-account preference: a pane a case leaves open would greet
+// the next case's page, so every case starts on one pane and the file leaves the
+// shared account on one pane.
+test.beforeEach(async ({ page, context }) => { await closeSideBySide(page.request, context); });
 test.afterAll(async ({ browser }, testInfo) => {
   const { storageState, baseURL } = testInfo.project.use;
   const context = await browser.newContext({ storageState, baseURL });
@@ -138,12 +139,12 @@ test("Ctrl+\\ opens the note last written beside, again closes it, and a reload 
   await expect(page.locator(".split-pane")).toHaveCount(0);
 });
 
-test("the same text on both sides is refused with a sentence", async ({ page }) => {
+test("the same text on both sides stays open after reload", async ({ page }) => {
   const a = await note(page, `Split same ${Date.now()}`);
   await ready(page, `/?view=notes&node=${a}`);
   await page.evaluate((id) => window.history.replaceState(null, "", `/?view=notes&node=${id}&right=${encodeURIComponent(`note:${id}:content`)}`), a);
   await page.reload();
-  await expect(page.locator(".split-pane")).toHaveCount(0);
+  await expect(page.locator(".split-pane-name")).toContainText("Split same");
 });
 
 test("text selected on one side can be added to the note on the other", async ({ page }) => {
@@ -154,4 +155,93 @@ test("text selected on one side can be added to the note on the other", async ({
   await page.locator(".split-pane-text").getByText("A passage worth keeping.").selectText();
   await page.locator(".split-quote").click();
   await expect.poll(async () => (await (await page.request.get(`/api/nodes/${b}`, H)).json()).markdown as string).toContain("A passage worth keeping.");
+});
+
+const beside = (left: string, right: string) => `/?view=notes&node=${left}&right=${encodeURIComponent(`note:${right}:content`)}`;
+/** The address: what the left shows and what the right shows, as note ids. */
+const addressed = (left: string, right: string) => (url: URL) =>
+  url.searchParams.get("node") === left && url.searchParams.get("right") === `note:${right}:content`;
+
+/** A sidebar row. Side by side starts with the notes list folded away. */
+async function sidebarRow(page: Page, id: string) {
+  const toggle = page.locator(".notes-sidebar-toggle");
+  if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
+  const row = await scrollToSidebarRow(page, id);
+  await settledSidebarRow(row);
+  return row;
+}
+
+test("Ctrl+\\ opens a second side; after notes are opened there, Back and Forward move only that side", async ({ page }) => {
+  const stamp = Date.now();
+  const c = await note(page, `Trail c ${stamp}`);
+  const b = await note(page, `Trail b ${stamp}`);
+  const a = await note(page, `Trail a ${stamp}`, "left body");
+  await ready(page, `/?view=notes&node=${a}`);
+  await page.keyboard.press("Control+Backslash");
+  await expect(page.locator(".split-pane")).toBeVisible();
+  await page.locator(".split-pane-name").click();
+  for (const [id, name] of [[b, "b"], [c, "c"]]) {
+    await (await sidebarRow(page, id)).click();
+    await expect(page).toHaveURL(addressed(a, id));
+    await expect(page.locator(".split-pane-name")).toContainText(`Trail ${name} ${stamp}`);
+  }
+  await page.goBack();
+  await expect(page).toHaveURL(addressed(a, b));
+  await expect(page.locator(".split-pane-name")).toContainText(`Trail b ${stamp}`);
+  await expect(page.locator(".split-left .cm-content")).toContainText("left body");
+  await page.goForward();
+  await expect(page).toHaveURL(addressed(a, c));
+  await expect(page.locator(".split-left .cm-content")).toContainText("left body");
+});
+
+test("swapped sides and their widths come back after a reload; deleting the note on screen-right keeps the other side", async ({ page }) => {
+  const stamp = Date.now();
+  const a = await note(page, `Order a ${stamp}`, "body of a");
+  const next = await note(page, `Order next ${stamp}`, "body of next");
+  const b = await note(page, `Order b ${stamp}`, "body of b");
+  await ready(page, beside(a, b));
+  // The info column goes with the workspace, which a reload puts back on the left: closed, the divider stays where it was.
+  const info = page.locator(".topbar-pane-switch").getByRole("button", { name: "Info" });
+  if ((await info.getAttribute("aria-pressed")) === "true") await info.click();
+  const divider = page.locator(".split-divider");
+  await divider.focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
+  await page.locator("[data-pane-swap]").click();
+  await expect(page).toHaveURL(addressed(b, a));
+  const share = await divider.getAttribute("aria-valuenow");
+  const edge = (await divider.boundingBox())!.x;
+  expect(share).not.toBe("50");
+  // The account's copy is saved behind the screen; a reload reads the address, then that copy for the width.
+  await expect.poll(async () => (await page.request.get("/api/me/prefs/splitPane.desktop")).text()).toContain(`note:${a}:content`);
+  await page.reload();
+  await expect(page).toHaveURL(addressed(b, a));
+  await expect(page.locator(".split-left .cm-content")).toContainText("body of b");
+  await expect(page.locator(".split-pane-name")).toContainText(`Order a ${stamp}`);
+  await expect(divider).toHaveAttribute("aria-valuenow", share!);
+  expect(Math.abs((await divider.boundingBox())!.x - edge)).toBeLessThanOrEqual(1);
+  expect((await page.locator(".split-pane").boundingBox())!.x).toBeGreaterThan(edge);
+  // Now `a` is on the right, in the second pane: deleting it opens its neighbour there.
+  const row = await sidebarRow(page, a);
+  await row.hover();
+  await row.locator(".obsidian-delete-btn").click();
+  await expect(page).toHaveURL(addressed(b, next));
+  await expect(page.locator(".split-pane-name")).toContainText(`Order next ${stamp}`);
+  await expect(page.locator(".split-left .cm-content")).toContainText("body of b");
+});
+
+test("deleting the note on the right of swapped sides, before any reload, leaves the left one in place", async ({ page }) => {
+  const stamp = Date.now();
+  const a = await note(page, `Gone a ${stamp}`, "body of a");
+  await note(page, `Gone next ${stamp}`);
+  const b = await note(page, `Gone b ${stamp}`, "body of b");
+  await ready(page, beside(a, b));
+  await page.locator("[data-pane-swap]").click();
+  await expect(page).toHaveURL(addressed(b, a));
+  const row = await sidebarRow(page, a);
+  await row.hover();
+  await row.locator(".obsidian-delete-btn").click();
+  await expect(row).toHaveCount(0);
+  await expect(page.locator(".split-pane-name")).toContainText(`Gone b ${stamp}`);
+  await expect(page.locator(".split-left .cm-content")).not.toContainText("body of a");
+  await expect(page).toHaveURL((url) => url.searchParams.get("node") === b && url.searchParams.get("right") !== `note:${a}:content`);
 });

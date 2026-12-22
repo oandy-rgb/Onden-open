@@ -32,7 +32,7 @@ function RelationList({ relations, icon: Icon, className = "", onOpen }: {
       {relations.map((r) => (
         <li key={r.node.id}>
           <Button variant="ghost" size="sm" className="links-relation-row" onClick={() => onOpen(r.node.id)}>
-            <Icon size={13} aria-hidden="true" />
+            <Icon size={16} aria-hidden="true" />
             <span className="links-relation-title">{displayTitle(r.node.title)}</span>
           </Button>
         </li>
@@ -120,7 +120,7 @@ export default function InfoRelationsTab({ node, relations, onOpen, onOpenFullRe
               return (
                 <li key={`${r.direction}-${r.edgeType ?? ""}-${r.node.id}`}>
                   <Button variant="ghost" size="sm" className="links-relation-row" onClick={() => onOpen(r.node.id)}>
-                    <Icon size={13} aria-hidden="true" />
+                    <Icon size={16} aria-hidden="true" />
                     <span className="links-relation-title">{title(r.node)}</span>
                     <span className="links-relation-kind">{kind}</span>
                   </Button>

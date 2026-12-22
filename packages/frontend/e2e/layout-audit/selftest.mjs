@@ -29,6 +29,8 @@ const CASES = [
     html: `<div style="position:fixed;inset:0;overflow:auto;padding-bottom:70px;box-sizing:border-box"><div style="height:900px">很長的內容</div><button style="display:block;height:30px">最後一項：簡報</button></div><nav style="position:fixed;left:0;right:0;bottom:0;height:60px;background:#ddd">導覽列</nav>` },
   { rule: "R5", name: "hover 時標題下那一行換行、把內容往下推", bad: true, vp: "desktop",
     html: `<style>.meta{width:220px;white-space:normal} .meta button{white-space:nowrap}.meta:hover button.t{white-space:normal;width:20px;display:inline-block}</style><div style="margin:20px"><h2>標題</h2><div class="meta"><button class="t">標籤按鈕</button> <span>修改</span></div><p>內文往下推</p></div>` },
+  { rule: "R5", name: "量測前延遲載入的內容不算滑鼠移入造成的位移", bad: false, vp: "desktop",
+    html: `<div style="margin:20px"><button>按鈕</button><p>內文</p></div><script>setTimeout(() => { document.querySelector("p").style.marginTop = "80px"; }, 80);</script>` },
   { rule: "R5", name: "hover 只變色、版面不動", bad: false, vp: "desktop",
     html: `<style>button:hover{background:#fcc}</style><div style="margin:20px"><h2>標題</h2><button>按鈕</button><p>內文</p></div>` },
   { rule: "R11", name: "並排窗格裡的字超出窗格右緣（被切掉）", bad: true, vp: "desktop",

@@ -244,8 +244,17 @@ export function stylesheetLooks(source, from = "style.css") {
 export const ICON_SIZE_LEVELS = [12, 16, 20, 24];
 export const ICON_STROKE_LEVELS = [1.5];
 
+// What counts as an icon element. Judging by the lucide-react import alone misses every icon chosen at run time
+// (`<Icon>`, `<k.Icon>`, `<ToolIcon>`, `<Chevron>`), so a tag is an icon when any of these holds:
+//   1. its name is imported from "lucide-react" (`import { Plus, X as Close }`);
+//   2. its last name segment is `Icon` or ends in `Icon` (`<Icon>`, `<row.Icon>`, `<nav.notes.Icon>`, `<InkShapeIcon>`);
+//   3. it is a local bound to icons: `const Chevron = open ? ChevronDown : ChevronRight`, or a name typed `LucideIcon`,
+//      or taken from one by destructuring (`const [Low, High] = ends` where `ends: readonly [LucideIcon, LucideIcon]`).
+// A component that is none of these (`<Background size={1}>`, `<Widget size={18}>`) is left alone: `size` means other things there.
+
+const isIdentifier = (n) => ts.isIdentifier(n);
 /** Names imported from the icon library (`import { Plus, X as Close } from "lucide-react"`) → the local names. */
-function iconNames(file) {
+function importedIconNames(file) {
   const names = new Set();
   for (const st of file.statements) {
     if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || st.moduleSpecifier.text !== "lucide-react") continue;
@@ -254,29 +263,99 @@ function iconNames(file) {
   }
   return names;
 }
-const literalNumber = (init) => {
-  if (!init) return null;
-  const e = ts.isJsxExpression(init) ? init.expression : init;
-  if (!e) return null;
+
+const unwrap = (e) => (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e) ? unwrap(e.expression) : e);
+/** The identifiers a value can be: `a`, `c ? a : b`, `a ?? b`. null when any other shape is in it. */
+function valueIdentifiers(e) {
+  e = unwrap(e);
+  if (ts.isIdentifier(e)) return [e.text];
+  if (ts.isConditionalExpression(e)) { const a = valueIdentifiers(e.whenTrue), b = valueIdentifiers(e.whenFalse); return a && b ? [...a, ...b] : null; }
+  if (ts.isBinaryExpression(e) && [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken].includes(e.operatorToken.kind)) {
+    const a = valueIdentifiers(e.left), b = valueIdentifiers(e.right);
+    return a && b ? [...a, ...b] : null;
+  }
+  return null;
+}
+
+/** Every local name in the file that stands for an icon component (rules 1 and 3 above). */
+function iconNames(file) {
+  const names = importedIconNames(file);
+  const typed = new Set(); // names whose declared type says LucideIcon: `ends: readonly [LucideIcon, LucideIcon]`, `Icon: LucideIcon`
+  const bindings = []; // { names, from } for `const A = <value>` (from = identifiers) and `const [A, B] = x` (from = [x])
+  const collect = (node) => {
+    if ((ts.isPropertySignature(node) || ts.isParameter(node) || ts.isVariableDeclaration(node) || ts.isPropertyDeclaration(node)) && node.type && /\bLucideIcon\b/.test(node.type.getText(file))) {
+      if (isIdentifier(node.name)) typed.add(node.name.text);
+    }
+    if (ts.isVariableDeclaration(node) && node.initializer) {
+      if (isIdentifier(node.name)) { const from = valueIdentifiers(node.initializer); if (from) bindings.push({ names: [node.name.text], from, whole: true }); }
+      else if (ts.isArrayBindingPattern(node.name) || ts.isObjectBindingPattern(node.name)) {
+        const from = valueIdentifiers(node.initializer);
+        const own = node.name.elements.filter((el) => ts.isBindingElement(el) && isIdentifier(el.name)).map((el) => el.name.text);
+        if (from) bindings.push({ names: own, from, whole: false });
+      }
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(file);
+  for (const n of typed) names.add(n);
+  // a ternary of icons is an icon; a pair taken from something typed as icons is icons. Repeat until nothing is added (aliases of aliases).
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const b of bindings) {
+      const fromIcons = b.whole ? b.from.every((n) => names.has(n)) : b.from.some((n) => typed.has(n) || names.has(n));
+      if (fromIcons) for (const n of b.names) if (!names.has(n)) { names.add(n); grew = true; }
+    }
+  }
+  return names;
+}
+
+/** The tag's last name segment: `Icon` of `<nav.notes.Icon>`; null for a tag with no plain name. */
+function tagSegments(tag) {
+  if (ts.isIdentifier(tag)) return [tag.text];
+  if (ts.isPropertyAccessExpression(tag) && ts.isIdentifier(tag.name)) { const head = tagSegments(tag.expression); return head && [...head, tag.name.text]; }
+  return null;
+}
+function isIconTag(tag, icons) {
+  const segs = tagSegments(tag);
+  if (!segs) return false;
+  const last = segs[segs.length - 1];
+  return (segs.length === 1 && icons.has(last)) || /Icon$/.test(last);
+}
+
+const numberText = (e) => {
   if (ts.isNumericLiteral(e)) return e.text;
   if (ts.isStringLiteral(e) && /^-?\d*\.?\d+$/.test(e.text)) return e.text;
   return null;
 };
+/** Every number a value can be: `14`, `"14"`, `c ? 18 : 15`, `x ?? 16`, `c && 12`. Not a variable's value, which only the census sees. */
+function literalNumbers(init) {
+  if (!init) return [];
+  const e0 = ts.isJsxExpression(init) ? init.expression : init;
+  if (!e0) return [];
+  const walk = (e) => {
+    e = unwrap(e);
+    const n = numberText(e);
+    if (n !== null) return [n];
+    if (ts.isConditionalExpression(e)) return [...walk(e.whenTrue), ...walk(e.whenFalse)];
+    if (ts.isBinaryExpression(e) && [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken].includes(e.operatorToken.kind)) return [...walk(e.left), ...walk(e.right)];
+    return [];
+  };
+  return walk(e0);
+}
 
-/** `size={14}` and `strokeWidth={2}` written as numbers on an icon from lucide-react: `{ rule, line, raw, off }`; `off`: not one of the levels. */
+/** `size={14}`, `size={x ? 18 : 15}` and `strokeWidth={2}` on an icon element: one `{ rule, line, raw, off }` per number; `off`: not one of the levels. */
 export function iconLooks(path, source) {
   const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const icons = iconNames(file);
-  if (!icons.size) return [];
   const out = [];
   const visit = (node) => {
-    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && ts.isIdentifier(node.tagName) && icons.has(node.tagName.text)) {
+    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && isIconTag(node.tagName, icons)) {
       for (const attr of node.attributes.properties) {
         if (!ts.isJsxAttribute(attr) || !ts.isIdentifier(attr.name)) continue;
         const rule = attr.name.text === "size" ? "icon-size" : attr.name.text === "strokeWidth" ? "icon-stroke" : null;
-        const raw = rule ? literalNumber(attr.initializer) : null;
-        if (rule && raw !== null) {
-          const levels = rule === "icon-size" ? ICON_SIZE_LEVELS : ICON_STROKE_LEVELS;
+        if (!rule) continue;
+        const levels = rule === "icon-size" ? ICON_SIZE_LEVELS : ICON_STROKE_LEVELS;
+        for (const raw of literalNumbers(attr.initializer)) {
           out.push({ kind: rule, rule, raw: [raw], off: !levels.includes(Number(raw)), line: file.getLineAndCharacterOfPosition(attr.getStart(file)).line + 1 });
         }
       }

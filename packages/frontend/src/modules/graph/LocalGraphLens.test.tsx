@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 type GraphProps = { nodes: ContentNode[]; focus?: { centerId: string; roles: Record<string, string> }; arrows?: boolean; selectedNodeId: string | null; onNodeClick: (id: string) => void };
@@ -7,7 +8,9 @@ vi.mock("./AllCardsGraph", () => ({
 }));
 import LocalGraphLens from "./LocalGraphLens";
 import { PanePageContext } from "../../lib/moduleAddress";
-import { setGraphFocus, getGraphFocus, locationToSearch, recenterGraph, useUrlSync } from "../../hooks/useUrlLocation";
+import { useSplitView } from "../../hooks/useSplitView";
+import { applyUrlRight } from "../../lib/splitViewStore";
+import { readRightFromUrl, setGraphFocus, useGraphFocus, locationToSearch, recenterGraph, useUrlSync } from "../../hooks/useUrlLocation";
 import type { ContentNode, NodeEdge } from "../../lib/api";
 
 const mk = (id: string, extra: Partial<ContentNode> = {}): ContentNode =>
@@ -23,6 +26,9 @@ const lens = (onSelectNode = vi.fn()) =>
 beforeEach(() => { window.history.replaceState(null, "", "/?view=graph"); setGraphFocus(null); });
 afterEach(cleanup);
 
+// The centre as a component would read it now.
+const focusNow = () => { const h = renderHook(() => useGraphFocus()); h.unmount(); return h.result.current; };
+
 describe("the graph page", () => {
   it("centres and follows neighbours independently in a second pane", () => {
     setGraphFocus("far");
@@ -33,7 +39,7 @@ describe("the graph page", () => {
     expect(graph.props.focus?.centerId).toBe("me");
     act(() => graph.props.onNodeClick("kid"));
     expect(change).toHaveBeenCalledWith({ kind: "page", mode: "graph", focusId: "kid" });
-    expect(getGraphFocus()).toBe("far");
+    expect(focusNow()).toBe("far");
   });
   it("without focus the header says 'Graph', the name the menu uses", () => {
     lens();
@@ -84,7 +90,7 @@ describe("the graph page", () => {
       lens();
       const before = window.history.length;
       act(() => graph.props.onNodeClick("to"));
-      expect(getGraphFocus()).toBe("to");
+      expect(focusNow()).toBe("to");
       expect(window.location.search).toBe("?view=graph&focus=to");
       expect(window.history.length).toBe(before + 1);
       expect(graph.props.focus!.centerId).toBe("to");
@@ -108,12 +114,59 @@ describe("the focus in the URL", () => {
     expect(locationToSearch({ view: "notes", nodeId: "me", lens: "editor" }, "me")).toBe("?view=notes&node=me&lens=editor");
   });
   it("recenterGraph keeps the view and swaps the focus", () => {
-    recenterGraph("x");
+    const noop = () => {};
+    renderHook(() => useUrlSync("graph", null, "editor", noop, noop, noop));
+    act(() => recenterGraph("x"));
     expect(window.location.search).toBe("?view=graph&focus=x");
   });
 });
 
 describe("useUrlSync with a focus", () => {
+  it("keeps the swapped note in the outer URL when the graph moves and retraces its centres", async () => {
+    setGraphFocus("me");
+    const noop = () => {};
+    const { result, unmount } = renderHook(() => {
+      const panes = useSplitView({ mode: "graph", selectedId: null, notesView: "editor", viewTab: null,
+        openNote: noop, selectTab: noop, setMode: noop, openModuleScreen: noop });
+      useUrlSync("graph", null, "editor", noop, noop, noop, null, noop, undefined,
+        panes.split.right, false, panes.paneStep, panes.swapped);
+      return panes;
+    });
+    const traverse = async (go: () => void) => act(async () => {
+      const popped = new Promise<void>(resolve => window.addEventListener("popstate", () => resolve(), { once: true }));
+      go();
+      await popped;
+    });
+    const check = (note: string, focus: string) => {
+      const outer = new URLSearchParams(window.location.search);
+      expect(outer.get("view")).toBe("notes");
+      expect(outer.get("node")).toBe(note);
+      expect(outer.has("focus")).toBe(false);
+      expect(readRightFromUrl()).toEqual({ kind: "page", mode: "graph", focusId: focus });
+      expect(result.current.split.right).toMatchObject({ kind: "note", id: note });
+      expect(focusNow()).toBe(focus);
+    };
+    try {
+      act(() => { result.current.openRight({ kind: "note", id: "up", tab: "content" }); });
+      act(() => result.current.swap());
+      check("up", "me");
+      lens();
+      const depth = window.history.state.ondenDepth;
+      act(() => graph.props.onNodeClick("to"));
+      check("up", "to");
+      expect(window.history.state.ondenDepth).toBe(depth + 1);
+      // The latest browser entry belongs to the other host. Returning in
+      // the graph must keep the new note, even though the old URL names "up".
+      act(() => { result.current.openRight({ kind: "note", id: "kid", tab: "content" }); });
+      await traverse(() => window.history.back());
+      check("kid", "me");
+      await traverse(result.current.history.goForward);
+      check("kid", "to");
+    } finally {
+      unmount();
+      applyUrlRight(null, true);
+    }
+  });
   it("pushes ?view=graph&focus= when the view becomes the graph, and drops it on leaving", async () => {
     window.history.replaceState(null, "", "/?view=notes&node=me&lens=editor");
     const noop = () => {};
@@ -121,11 +174,11 @@ describe("useUrlSync with a focus", () => {
     const { rerender } = renderHook(({ view }) => useUrlSync(view, "me", "editor", noop, noop, noop), { initialProps: { view: "notes" as const as "notes" | "graph" } });
     // Focus belongs to the graph view: the notes URL carries none.
     expect(window.location.search).toBe("?view=notes&node=me&lens=editor");
-    setGraphFocus("me");
+    act(() => setGraphFocus("me"));
     rerender({ view: "graph" });
     expect(window.location.search).toBe("?view=graph&node=me&focus=me");
     rerender({ view: "notes" });
-    expect(getGraphFocus()).toBeNull();
+    expect(focusNow()).toBeNull();
     expect(window.location.search).toBe("?view=notes&node=me&lens=editor");
   });
 });

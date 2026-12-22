@@ -16,6 +16,7 @@ import type { useWorkspacePanes } from "./useWorkspacePanes";
 import { isNote } from "@onden/markdown/contract";
 
 type Options = {
+  rightActive?: boolean;
   ui: Pick<ReturnType<typeof useUiMode>, "mode" | "setMode" | "showTags" | "notesView" | "setNotesView">;
   focus: Pick<ReturnType<typeof useWorkspaceFocus>, "selectedNode" | "openNote" | "openBoardId" | "goBack" | "canGoBack" | "goForward" | "canGoForward">;
   createDialog: Pick<ReturnType<typeof useCreateDialog>, "createOpen" | "setCreateOpen">;
@@ -45,7 +46,7 @@ type Options = {
  * and the note header's actions — one set of handlers for all three.
  */
 export function useWorkspaceCommands({
-  ui, focus, createDialog, creation, board, modules, panes, toggleSplit,
+  ui, focus, createDialog, creation, board, modules, panes, toggleSplit, rightActive,
   createNodeRaw, canvasAvailable, refresh, openSettings, openNoteColor,
 }: Options) {
   const { mode, setMode, showTags, notesView, setNotesView } = ui;
@@ -53,7 +54,8 @@ export function useWorkspaceCommands({
   const nodes = useAllNodes();
   const canvases = useAppSelector(selectCanvases);
   const activeCanvasId = useAppSelector((s) => s.activeCanvas?.id ?? null);
-  const selectedId = useSelectedId();
+  const leftId = useSelectedId();
+  const selectedId = rightActive ? selectedNode?.id ?? null : leftId;
   const online = useOnline();
   const capabilities = useCapabilities(online);
 
@@ -64,7 +66,8 @@ export function useWorkspaceCommands({
     setMode,
     showTags,
     setNotesView,
-    setSelectedId,
+    openSearchResult: rightActive ? openNote : undefined,
+    setSelectedId: rightActive ? (id) => { if (id) openNote(id); } : setSelectedId,
     setCreateOpen: createDialog.setCreateOpen,
     setOverviewPane,
     refresh,
@@ -79,7 +82,7 @@ export function useWorkspaceCommands({
     // Command-palette "Create note '<query>'" — search-and-capture in one gesture.
     createNamedNote: async (title: string) => {
       const n = await createNodeRaw(title, "markdown", nodes.length);
-      if (n) { openNote(n.id); setNotesView("editor"); }
+      if (n) { openNote(n.id); if (!rightActive) setNotesView("editor"); }
       return !!n;
     },
     create: creation.create,
@@ -116,7 +119,7 @@ export function useWorkspaceCommands({
     setPaletteOpen: paletteState.setPaletteOpen,
     setPaletteQuery: paletteState.setPaletteQuery,
     setPaletteIndex: paletteState.setPaletteIndex,
-    saveOverviewDraft: () => selectedNode ? drafts.save(selectedNode.id) : undefined,
+    saveOverviewDraft: () => selectedNode && !rightActive ? drafts.save(selectedNode.id) : undefined,
     setOverviewView,
     openDailyNote: creation.openDailyNote,
     toggleInspector: panes.toggleInspector,

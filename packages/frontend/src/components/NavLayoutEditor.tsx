@@ -103,7 +103,7 @@ export function NavEditor(shellState: NavEditorShell = { shell: "phone" }) {
       <ul className="nav-reorder-list" aria-label={t("Navigation bar")}>
         <li className="nav-reorder-row nav-reorder-row--fixed" data-destination={nav.notes.id}>
           <span className="nav-reorder-handle" aria-hidden="true"><Lock size={16} /></span>
-          <nav.notes.Icon size={18} aria-hidden="true" className="nav-reorder-icon" />
+          <nav.notes.Icon size={20} aria-hidden="true" className="nav-reorder-icon" />
           <span className="nav-reorder-label">{t(nav.notes.label)}</span>
         </li>
         {pinned.map((destination, index) => {
@@ -118,7 +118,7 @@ export function NavEditor(shellState: NavEditorShell = { shell: "phone" }) {
                 title={t("Drag, or use the arrow keys")} {...handle(id, rowOf(index))} onKeyDown={keys(id)}>
                 <GripVertical size={16} aria-hidden="true" />
               </Pressable>
-              <Icon size={18} aria-hidden="true" className="nav-reorder-icon" />
+              <Icon size={20} aria-hidden="true" className="nav-reorder-icon" />
               <span className="nav-reorder-label">{t(label)}</span>
               {desktop
                 ? folded.has(id) && <span className="nav-reorder-note">{t("In More menu")}</span>
@@ -149,7 +149,7 @@ export function NavEditor(shellState: NavEditorShell = { shell: "phone" }) {
               {group.destinations.map(({ id, label, Icon }) => (
                 <li key={id} className="nav-reorder-row" data-destination={id}>
                   <span className="nav-reorder-handle" aria-hidden="true" />
-                  <Icon size={18} aria-hidden="true" className="nav-reorder-icon" />
+                  <Icon size={20} aria-hidden="true" className="nav-reorder-icon" />
                   <span className="nav-reorder-label">{t(label)}</span>
                   <span className="nav-reorder-actions">
                     <Button variant="icon" size="sm" aria-label={t("Pin “{name}” to the navigation bar", { name: t(label) })}
@@ -210,7 +210,7 @@ export function NavSwapDialog({ incoming, bar, onSwap, onCancel }: {
           {bar.map(({ id, label, Icon }) => (
             <li key={id}>
               <Pressable type="button" className="nav-swap-option" data-destination={id} onClick={() => onSwap(id)}>
-                <Icon size={18} aria-hidden="true" /><span>{t(label)}</span>
+                <Icon size={20} aria-hidden="true" /><span>{t(label)}</span>
               </Pressable>
             </li>
           ))}

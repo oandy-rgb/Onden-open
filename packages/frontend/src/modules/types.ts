@@ -187,6 +187,10 @@ export type NoteFunctionEnv = {
   /** The open note's tasks (written in it or added under it). May include one this device just added and the server has
    *  not confirmed yet; the panel shows that as a status line. */
   tasks: readonly NodeTask[];
+  /** Some tasks may already be visible before the first read can supply a total. */
+  tasksLoading: boolean;
+  /** The device's saved tasks could not be read (ReadStatus "unreadable"): the list says nothing about this note's tasks. */
+  tasksUnreadable?: boolean;
   canvasMemberships: readonly CanvasMembership[];
   /** The note's AI suggestions that wait for a decision (null: none or not read yet). */
   suggestions: AiSuggestionsSummary | null;

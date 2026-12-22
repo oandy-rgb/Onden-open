@@ -184,7 +184,7 @@ function TagPage({ tag, online, onSaved, nodes = [], onOpenNode, allTags = [], o
       {dialogEntry && (
         <p className="tag-page-module-action">
           <Button size="sm" disabled={!online} onClick={() => dialogEntry.open({ onOpenNode: (id) => onOpenNode?.(id) })}>
-            <dialogEntry.Icon size={14} aria-hidden="true" />{t(dialogEntry.label)}
+            <dialogEntry.Icon size={16} aria-hidden="true" />{t(dialogEntry.label)}
           </Button>
         </p>
       )}

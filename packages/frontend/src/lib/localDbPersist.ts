@@ -24,6 +24,7 @@ import type { CanvasMembershipChange } from "./canvasMemberships";
 import type { LinkBinding, NoteAnchor } from "./blockAnchorStore";
 import type { CanvasMembership } from "@onden/contract";
 import { isTag } from "@onden/markdown/contract";
+import { IN_JSON_LIST, putSyncState } from "./mirrorSql";
 
 /** Minimal write surface — exactly sql.js's Database.run, so the worker can pass
  *  its own db and a test can pass a real sql.js Database. The return type is
@@ -33,7 +34,7 @@ export interface DbRun {
 }
 
 export function persistTagCatalogInto(d: DbRun, tags: Tag[]): void {
-  d.run("INSERT INTO sync_state(key,value) VALUES('tags_json',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [JSON.stringify(tags)]);
+  putSyncState(d, "tags_json", JSON.stringify(tags));
 }
 
 /** Slim-bootstrap deletion reconcile (HIGH gap #2). A slim (?bodies=none)
@@ -89,7 +90,7 @@ function putNoteAnchorsInto(d: DbRun, rows: readonly NoteAnchor[]): void {
 /** A bootstrap's anchors: complete for the notes the payload carries (a slim bootstrap merges, so a note it
  *  does not carry keeps what it had). */
 export function persistNoteAnchorsInto(d: DbRun, rows: readonly NoteAnchor[], carriedNoteIds: readonly string[]): void {
-  d.run("DELETE FROM note_anchors WHERE note_id IN (SELECT value FROM json_each(?))", [JSON.stringify(carriedNoteIds)]);
+  d.run(`DELETE FROM note_anchors WHERE note_id ${IN_JSON_LIST}`, [JSON.stringify(carriedNoteIds)]);
   putNoteAnchorsInto(d, rows);
 }
 
@@ -111,7 +112,7 @@ function putBindingsInto(d: DbRun, rows: readonly LinkBinding[]): void {
 
 /** A bootstrap's bindings: complete for the notes the payload carries. */
 export function persistLinkBindingsInto(d: DbRun, rows: readonly LinkBinding[], carriedNoteIds: readonly string[]): void {
-  d.run("DELETE FROM note_link_bindings WHERE note_id IN (SELECT value FROM json_each(?))", [JSON.stringify(carriedNoteIds)]);
+  d.run(`DELETE FROM note_link_bindings WHERE note_id ${IN_JSON_LIST}`, [JSON.stringify(carriedNoteIds)]);
   putBindingsInto(d, rows);
 }
 
@@ -171,7 +172,7 @@ function persistWorkspaceInto(d: DbRun, data: Bootstrap): void {
   upsertWorkspaceInto(d, data.workspace, data);
   // The server's calendar zone, so an offline cold start's agenda and "today"
   // use it too (absent from older servers or when ONDEN_TIMEZONE is unset).
-  if (data.timezone) d.run("INSERT INTO sync_state(key,value) VALUES('timezone',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [data.timezone]);
+  if (data.timezone) putSyncState(d, "timezone", data.timezone);
   else d.run("DELETE FROM sync_state WHERE key='timezone'");
   persistTagCatalogInto(d, data.tags ?? data.nodes.filter(node => isTag(node)).map(tagFromNode));
   // Both ship whole on every bootstrap shape (full, slim, ?nodes=none); an
@@ -318,9 +319,9 @@ export function persistBootstrapInto(d: DbRun & Pick<Database, "prepare">, data:
     // A lean payload left some keys' values out (drawings): the copies this
     // device holds of those stay, as the payload says nothing about them.
     const kept = data.deferred_attribute_keys?.length ? JSON.stringify(data.deferred_attribute_keys) : null;
-    const notKept = kept ? " AND key NOT IN (SELECT value FROM json_each(?))" : "";
+    const notKept = kept ? ` AND key NOT ${IN_JSON_LIST}` : "";
     // Slim: one set-based delete, before any insert, of the payload's notes' attributes.
-    d.run(`DELETE FROM node_attributes WHERE ${slim ? "node_id IN (SELECT value FROM json_each(?))" : "1=1"}${notKept}`,
+    d.run(`DELETE FROM node_attributes WHERE ${slim ? `node_id ${IN_JSON_LIST}` : "1=1"}${notKept}`,
       [...(slim ? [JSON.stringify(data.nodes.map((n) => n.id))] : []), ...(kept ? [kept] : [])]);
     if (!slim) {
       // The kept copies of notes this full payload no longer has go with them

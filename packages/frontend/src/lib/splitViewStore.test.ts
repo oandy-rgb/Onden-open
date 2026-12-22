@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applySavedSplit, applyUrlRight, canSplit, getSplit, onSplitDrop, refuseRight, requestSplitOpen, rightSearch, setRatio, setRight, splitDrag } from "./splitViewStore";
+import { applySavedSplit, applyUrlRight, canSplit, getSplit, onSplitDrop, requestSplitOpen, rightSearch, setRatio, setRight, setSwappedRight, splitDrag } from "./splitViewStore";
 import type { PaneTarget } from "./splitView";
 
 // The phone layout is one media query (lib/mediaQuery); the tests flip it here.
@@ -9,17 +9,7 @@ vi.mock("./mediaQuery", async (importOriginal) => ({ ...(await importOriginal<ob
 const note = (id: string, tab = "content"): PaneTarget => ({ kind: "note", id, tab });
 const page = (mode: string): PaneTarget => ({ kind: "page", mode });
 
-afterEach(() => { layout.phone = false; splitDrag.cancel(); setRight(null); setRatio(0.5); applyUrlRight(null); vi.unstubAllGlobals(); });
-
-describe("which destinations may go to the right", () => {
-  it("refuses the left's own saved view and the left's own page, allows other views and 並排", () => {
-    expect(refuseRight(note("a", "v1"), note("a", "v1"))).toBe("same-view");
-    expect(refuseRight(note("a"), note("a"))).toBeNull();
-    expect(refuseRight(page("tasks"), page("tasks"))).toBe("same-page");
-    expect(refuseRight(note("a"), note("a", "canvas"))).toBeNull();
-    expect(refuseRight(null, note("a"))).toBeNull();
-  });
-});
+afterEach(() => { layout.phone = false; splitDrag.cancel(); setRight(null); setRatio(0.5); applyUrlRight(null, true); vi.unstubAllGlobals(); });
 
 describe("the right side in the address bar", () => {
   it("is written after the location and read back; nothing when closed", () => {
@@ -29,6 +19,55 @@ describe("the right side in the address bar", () => {
     expect(getSplit().right).toEqual(note("n1", "canvas"));
     applyUrlRight(null);
     expect(getSplit().right).toBeNull();
+  });
+  it("restores the divider without replacing a deep link or a later resize", () => {
+    const graph = { kind: "page", mode: "graph", focusId: "focus" } as const;
+    applyUrlRight(graph, true);
+    applySavedSplit({ right: "page:tasks", ratio: 0.4 });
+    expect(getSplit().right).toEqual(graph);
+    expect(getSplit().ratio).toBe(0.4);
+    setRatio(0.6);
+    applySavedSplit({ right: "page:tasks", ratio: 0.3 });
+    expect(getSplit().ratio).toBe(0.6);
+  });
+  it("does not reopen a pane the person closed before preferences loaded", () => {
+    applyUrlRight("page:tasks", true);
+    setRight(null);
+    applySavedSplit({ right: "page:graph", ratio: 0.3 });
+    expect(getSplit().right).toBeNull();
+    expect(getSplit().ratio).toBe(0.5);
+  });
+  it("keeps the visual share when closing and reopening after swapping", () => {
+    setRight(note("b"));
+    setRatio(0.6);
+    setSwappedRight(note("a"));
+    expect(getSplit().right).toEqual(note("b"));
+    setRight(null);
+    setRight(note("c"));
+    expect(getSplit().swappedRight).toBeUndefined();
+    expect(getSplit().ratio).toBe(0.4);
+  });
+  it("Back/forward without a right pane keeps the divider where it was", () => {
+    setRatio(0.7);
+    applyUrlRight(null); // the right side was already closed
+    expect(getSplit().ratio).toBe(0.7);
+    applyUrlRight(null);
+    expect(getSplit().ratio).toBe(0.7);
+  });
+  it("closing an unswapped right pane from the address keeps the divider", () => {
+    applyUrlRight("note:a:content");
+    setRatio(0.7);
+    applyUrlRight(null);
+    expect(getSplit().right).toBeNull();
+    expect(getSplit().ratio).toBe(0.7);
+  });
+  it("closing a swapped right pane from the address keeps the visual share", () => {
+    setRight(note("b"));
+    setRatio(0.6);
+    setSwappedRight(note("a"));
+    applyUrlRight(null);
+    expect(getSplit().swappedRight).toBeUndefined();
+    expect(getSplit().ratio).toBe(0.4);
   });
   it("keeps the ratio inside its bounds", () => {
     setRatio(0.9);

@@ -136,14 +136,11 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Someone changed the same text at the same time. Your version is saved in the note's history.": "另一邊同時改了同一段文字，你的版本已存到這篇筆記的歷史。",
 
   // ── Failed-write recovery (offline queue persist failure) ──
-  "Recovery inputs ({n})": "復原輸入（{n}）",
-  "Minimize recovery panel": "收合復原面板",
+  "Some changes were not saved. They are kept, but the recovery panel could not load.": "有些變更沒有儲存成功。內容已保留，但復原面板沒能載入。",
+  "Load again": "重新載入面板",
   "A queued change was rejected. Its input is available in recovery.": "一筆待同步修改未被接受，輸入已保留在復原面板。",
-  "This change couldn't be saved": "這筆變更無法儲存",
   "It wasn't queued and may be lost. Your text is below — try again or copy it somewhere safe.":
     "它沒有排入佇列，可能會遺失。你的內容在下方——請重試，或複製到安全的地方。",
-  "Copy to clipboard": "複製到剪貼簿",
-  "Only the beginning is shown here ({n} more characters). Copy to get all of it.": "這裡只顯示開頭（後面還有 {n} 字），按「複製到剪貼簿」可取得全文。",
 
   // ── Tag safe-delete (P2) ──
   "Delete tag": "刪除標籤",
@@ -245,7 +242,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Sync pending changes before continuing.": "請先完成待同步的變更，再繼續操作。",
   "Website changes saved locally": "網站變更已存本機，待同步",
   "Search is unavailable. Your query is still here.": "搜尋暫時無法使用，已保留查詢文字。",
-  "Recovery storage is not confirmed. Copy this input before leaving; it will not be sent again automatically.": "尚無法確認復原副本已儲存。離開前請先複製這段輸入；它不會再自動送出。",
   "The note was created, but its tag could not be applied. Add the tag to this note after retrying sync.": "筆記已建立，但標籤尚未套用。重試同步後，請在這篇筆記加入標籤。",
   "Version restored": "已還原版本",
   "The draft changed while preparing the restore. Keep your edits and try again.": "準備還原時草稿又有變更，已保留你的編輯。請確認後重試。",
@@ -301,7 +297,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "day": "天",
 
   // ── Reading queue (P1) ──
-  "Try again": "重試",
 
   // ── Tag packs ──
   "(this pack's functions need the {modules} module(s), not installed in this build — imported as a plain schema tag)":
@@ -375,7 +370,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "This file type can't be uploaded.": "這種檔案格式不能上傳。",
   "Copied": "已複製",
   "Decision failed": "決定失敗",
-  "Dismiss": "關閉",
   "Keyboard shortcuts": "鍵盤快捷鍵",
   "{message} (via #{tag})": "{message}（來自 #{tag}）",
   "{n}d": "{n} 天",
@@ -620,7 +614,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "The note was not made: one of the tabs it starts with could not be set up. Try again.": "筆記沒有建立：它一開始要有的分頁設定不起來。請再試一次。",
   "Note count": "筆記數",
   "Where new notes go…": "新筆記放在…",
-  "Nothing you typed is in this change. Remove it when you no longer need it.": "這項修改裡沒有你輸入的內容，不需要時可以移除。",
 
   // ── @ai mentions (lib/agentMentions.ts) ──
   "Time": "時間",
@@ -686,10 +679,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Open on the right": "開在右邊",
   "Drop to open on the right": "放在右邊",
   "Drop to read on the left": "放在左邊",
-  "That page is already open on the left.": "這個頁面已經在左邊開著了。",
-  "That view is already open on the left.": "左邊已經開著這個視角。",
   "Write a note first, then open it beside.": "先寫一則筆記，才能並排開。",
-  "The right side was closed: it showed what is now open on the left.": "右邊已關掉：它顯示的內容現在開在左邊了。",
   "Open side by side / close the right side": "並排開啟／關掉右邊",
   "Put this note on your public site": "把這則放上你的網站",
   "Let your AI use this note as a skill": "讓你的 AI 把這則當成技能來用",
@@ -722,10 +712,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Only scrolls": "只捲動",
   "Checking connection…": "正在確認連線…",
   "Connected": "已連線",
-  "This change was rejected": "這筆修改未被接受",
-  "Your input is saved on this device and will not be sent again automatically. Copy it before removing this recovery copy.": "輸入已保留在此裝置，不會再自動送出。移除這份復原副本前，請先複製需要的內容。",
-  "Remove recovery copy": "移除復原副本",
-  "Keep as a new note": "另存成新筆記",
   "Unpin": "取消釘選",
   "{n} approved, {m} skipped": "已核准 {n} 項，略過 {m} 項",
   "A board needs a field to split into columns. Add a Select field (for example “Status”) to this tag, then come back.": "看板需要一個欄位來分欄。請先替這個標籤新增「選項」欄位（例如「狀態」），再回來新增看板。",
@@ -752,4 +738,5 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Open the new note": "打開",
   "In this browser, which has not promised to keep it, and not yet sent to your server and other devices.": "修改在這個瀏覽器裡，但瀏覽器沒答應保留（可能被清掉），還沒送到伺服器與其他裝置。",
   "Not split: the note was edited before the split could be sent. Split it again if you still want to.": "沒有拆分：送出之前這則筆記又改過了。還想拆的話請再拆一次。",
+  "Recovery inputs ({n})": "復原輸入（{n}）",
 };

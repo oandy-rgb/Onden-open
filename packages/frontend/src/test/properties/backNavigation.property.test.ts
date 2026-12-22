@@ -52,7 +52,7 @@ import { describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { act, renderHook, type RenderHookResult } from "@testing-library/react";
 import { useEffect, useState } from "react";
-import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
+import { PROPS_RUNS, PROPS_SEED, INCLUDE_KNOWN } from "../helpers/propsConfig";
 import { installFakeCloseWatcher, liveWatchers, requestClose } from "../fakeCloseWatcher";
 
 // The data layer is a long import chain (sync engine, local database) that the location hooks only touch for
@@ -60,7 +60,6 @@ import { installFakeCloseWatcher, liveWatchers, requestClose } from "../fakeClos
 vi.mock("../../lib/data", () => ({ runBackgroundWrite: (work: Promise<unknown>) => { void work.catch(() => {}); }, canvasWriter: {} }));
 
 const RUNS = process.env.PROPS_RUNS ? PROPS_RUNS : Math.min(PROPS_RUNS, 80);
-const INCLUDE_KNOWN = !!process.env.PROPS_INCLUDE_KNOWN;
 
 // ── the app under test ───────────────────────────────────────────────────────
 
@@ -187,7 +186,7 @@ const top = (run: Run): Screen => run.entries[run.index]!;
 async function mount(run: Run): Promise<void> {
   run.m = await loadMods();
   const { store, url, split, api } = run.m;
-  store.resetAppState({ online: true, bootstrapped: true, data: { ...api.noWorkspaceData, nodes: run.nodes.map(row) as never, tags: [] } });
+  store.resetAppState({ online: true, bootstrapped: true, data: { ...api.noWorkspaceData, workspace: { ...api.noWorkspaceData.workspace, id: "ws" }, nodes: run.nodes.map(row) as never, tags: [] } });
   const initial = url.readLocation({ view: "notes", nodeId: null, lens: "editor" });
   store.setSelectedId(initial.nodeId);
   split.applyUrlRight(url.readRightFromUrl(), true);
@@ -641,6 +640,11 @@ describe("what the property found (expected to fail until fixed)", () => {
   it("split-change-then-trail-back-pushes: Back after changing the side-by-side pane pushes an entry instead of going back", async () => {
     expect(await runCommands(false, [OpenSearchResult(1), FollowLink(0), OpenSplit(1), Back()], true)).toEqual([]);
   });
+  // seed 408441712 (phone), shrunk to this. Forward arrives at the Info screen of a deleted note, which shows the list. The Info screen of the next note
+  // then took that arrival for its own entry and added none: Back from it skipped the note.
+  it("info-after-a-deleted-note: the Info screen opened after Forward onto a deleted note's Info has its own entry", async () => {
+    expect(await runCommands(true, [OpenNote(0), OpenInfo(), OnScreenBack(), DeleteOpen(), Forward(), OpenNote(0), OpenInfo(), Back()], true)).toEqual([]);
+  });
 
   // seed 8 at 500 runs (phone), shrunk to this. Scenario: follow two links, Back, delete the open note (the page is replaced by the list), Forward, ‹.
   // Expected: ‹ ends where Back would (the list entry). Actual: the link trail keeps the places it took before the delete, so the ‹ steps the trail
@@ -723,6 +727,13 @@ describe("what the property found (expected to fail until fixed)", () => {
   });
   it("tabless-address-shows-the-remembered-tab: Back and Forward show each entry's own tab, and a reload on them keeps it", async () => {
     expect(await runCommands(true, [OpenNote(0), SwitchTab(1), OpenNote(1), Back(), Reload(), Forward(), Reload(), Back()], true)).toEqual([]);
+  });
+
+  // Issue #2115, found by a fresh seed: PROPS_SEED=1710951501 (phone, at 80 runs, shrunk 11 times), with the steering on (the default).
+  // Scenario: open a note from the list, choose tab v1, follow a link, Back, delete the open note, Forward, Back, open a note on the right.
+  // The last Back shows the entry the model's stack names (it showed the list without the tab before the fix).
+  it("tab-lost-after-delete-and-forward: Back after deleting the open note and going Forward shows the entry the stack names", async () => {
+    expect(await runCommands(true, [OpenNote(0), SwitchTab(1), FollowLink(1), Back(), DeleteOpen(), Forward(), Back(), OpenSplit(0)])).toEqual([]);
   });
 });
 

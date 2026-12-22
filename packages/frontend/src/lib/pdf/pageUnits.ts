@@ -34,13 +34,14 @@
 // tall), which the older app scales to the page like any other.
 
 import {
-  INK_PAGE_UNITS, UNIFORM_TOOL_ID, inkHasContent, legacyFingerprint, pdfPageRecord,
+  INK_PAGE_UNITS, UNIFORM_TOOL_ID, inkHasContent, legacyFingerprint, pdfPageOfKey, pdfPageRecord,
   type EraseInterval, type InkDocument, type InkShape, type InkStroke,
 } from "@onden/markdown/ink";
 import { pdfPageKey } from "@onden/markdown/page-text";
 import { drawingRecord, shapeRecord } from "./capture";
 import type { PdfDrawingStroke, PdfHighlightRecord, PdfShapeType } from "./coords";
-import { addDrawingToPage, addShapeToPage, drawingStrokeId, type InkMultiPageDoc } from "./pdfAdapter";
+import { addDrawingToPage, addShapeToPage, drawingStrokeId, emptyMultiPageDoc, type InkMultiPageDoc } from "./pdfAdapter";
+import { pageWithOnly, type InkAdded } from "../ink";
 
 // The reading half (older fields → page units) is @onden/markdown/ink's (pdfLegacyInk.ts): the server's PDF page conversion reads them the same way.
 export { emptyPageDoc, pagesFromLegacy, readPdfInk, recordFrame, withUnits } from "@onden/markdown/ink";
@@ -156,4 +157,14 @@ export function setPdfPageDoc(envelope: InkMultiPageDoc, n: number, doc: InkDocu
     units: { ...env.units!, pages: { ...env.units!.pages, [key]: { ...had, ...pdfPageRecord(n, doc, ratio) } } },
     unitsFrom: legacyFingerprint(written),
   };
+}
+
+/** A PDF note's envelope holding only `added` on page `key` (strokes just finished: lib/ink/additions), in both forms
+ *  through setPdfPageDoc, the page's settings taken from the note's own envelope. What the saver keeps at pen-up; merged
+ *  from nothing it adds exactly those strokes (test/inkAdditionsMerge.test.ts). `ratio` = the page's height / width. */
+export function pdfWithOnly(envelope: InkMultiPageDoc, key: string, added: InkAdded, ratio: number): InkMultiPageDoc | null {
+  const n = pdfPageOfKey(key);
+  if (n === null) return null;
+  const page = envelope.units?.pages[key]?.doc.page ?? emptyPageDoc().page;
+  return setPdfPageDoc(emptyMultiPageDoc(), n, pageWithOnly(page, added), ratio);
 }

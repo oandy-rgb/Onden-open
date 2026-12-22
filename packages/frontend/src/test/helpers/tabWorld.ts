@@ -85,6 +85,9 @@ export class Tab {
   fire(type: string): void {
     for (const l of this.listeners.filter((x) => x.type === type)) tabContext.run(this, l.fn);
   }
+  /** The network goes or comes back, and the app of this page is told. What the app starts from here (its retries) belongs to the page. */
+  goOffline(): void { this.online = false; tabContext.run(this, () => this.mods.syncEngine.wentOffline()); }
+  goOnline(): void { this.online = true; tabContext.run(this, () => this.mods.appStore.setOnline(true)); }
   display(note: NoteId): number {
     return noteVersion(this.mods.appStore.getAppState().data.nodes.find((x) => x.id === note)?.markdown);
   }
@@ -454,7 +457,8 @@ export class World {
 
   // ── Web Locks ──
   private lockRequest(unscoped: string, { signal, ifAvailable }: LockOptions, callback: LockGrantedCallback<unknown>): Promise<unknown> {
-    const tab = tabContext.getStore()!;
+    const tab = tabContext.getStore();
+    if (!tab) throw new Error("tabWorld: page code asked for a lock outside any tab; call it through World.start or tabContext.run");
     // Locks belong to one browser: tabs of another device never wait for them.
     const name = lockName(tab, unscoped);
     return new Promise((resolve, reject) => {

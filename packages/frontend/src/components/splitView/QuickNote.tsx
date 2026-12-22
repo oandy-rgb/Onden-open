@@ -1,37 +1,17 @@
-import { useState } from "react";
-import { addToast } from "../../lib/appStore";
-import { noteBodyEdits, writeErrors } from "../../lib/data";
 import { useT } from "../../lib/i18n";
+import { sendQuickLine, typeQuickLine, useQuickLine } from "../../lib/quickLines";
 import { Button, TextField } from "../ui";
 
-/** 「記一下」: a line typed here goes to the end of the note the pane shows,
- *  through the normal note writer (lib/data noteBodyEdits.appendToNote: optimistic, sent or
- *  durably queued, merged with edits made elsewhere). The text stays in the box
- *  until the write is accepted or queued, so a refusal loses nothing. */
-export default function QuickNote({ noteId, onWritten }: { noteId: string; onWritten?: () => void }) {
+/** 「記一下」: a line typed here goes to the end of the note the pane shows. What is typed belongs to that note, not to
+ *  this box (lib/quickLines): another note in the pane shows its own line. */
+export default function QuickNote({ noteId }: { noteId: string }) {
   const t = useT();
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function submit() {
-    const line = text.trim();
-    if (!line || busy) return;
-    setBusy(true);
-    try {
-      const result = await noteBodyEdits.appendToNote(noteId, line);
-      setText("");
-      if (result.status === "queued") addToast(writeErrors.queuedMessage(), "info");
-      onWritten?.();
-    } catch (error) {
-      writeErrors.report(error, addToast);
-    } finally { setBusy(false); }
-  }
-
+  const { text, sending } = useQuickLine(noteId);
   return (
-    <form className="split-quick" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <form className="split-quick" onSubmit={(event) => { event.preventDefault(); void sendQuickLine(noteId); }}>
       <TextField className="ui-text-input split-quick-input" value={text} aria-label={t("Jot down")} placeholder={t("Jot down…")}
-        onChange={(event) => setText(event.target.value)} disabled={busy} />
-      <Button type="submit" variant="primary" disabled={busy || text.trim() === ""}>{t("Add")}</Button>
+        onChange={(event) => typeQuickLine(noteId, event.target.value)} disabled={sending} />
+      <Button type="submit" variant="primary" disabled={sending || text.trim() === ""}>{t("Add")}</Button>
     </form>
   );
 }

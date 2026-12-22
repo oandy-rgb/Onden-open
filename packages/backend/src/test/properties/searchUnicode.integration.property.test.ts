@@ -19,6 +19,7 @@ import { freshWorkspace } from "../helpers/roundTripWorld.js";
 import type { ActorCtx } from "../../types.js";
 import { needsPgroonga } from "../helpers/pgliteSkips.js";
 import { seedQ } from "../helpers/seedQ.js";
+import { typable } from "../helpers/pgroongaWords.js";
 import { pgroongaEngine } from "../../services/textSearch.js";
 
 // A workspace of a few hundred notes is read by the planner with a plain scan, which matches like a
@@ -31,17 +32,6 @@ const enabled = isTestDatabase();
 const TIMEOUT = 20 * 60_000;
 const CORPUS_SIZE = 120;
 const corpus = searchCorpus(CORPUS_SIZE, PROPS_SEED);
-/** What a person types to find part of `source` that the index reliably finds: a run of Chinese
- *  characters (extension planes included), or a whole Latin / numeric word. Other scripts, accents,
- *  Bopomofo, emoji and punctuation depend on the tokenizer (see the findings below). */
-const WORD_CHAR = /^(?!\p{Script=Han})[\p{L}\p{N}\p{M}]$/u;
-function typable(piece: string, source = ""): boolean {
-  if (/^\p{Script=Han}+$/u.test(piece)) return true;
-  if (!/^[A-Za-z0-9]+$/.test(piece)) return false;
-  const at = source.indexOf(piece);
-  const before = [...source.slice(0, Math.max(0, at))].at(-1) ?? "", after = [...source.slice(at + piece.length)][0] ?? "";
-  return at < 0 || !(WORD_CHAR.test(before) || WORD_CHAR.test(after));
-}
 
 describe.skipIf(!enabled)("server search finds Chinese and Unicode text (PGroonga)", () => {
   let ws = "";

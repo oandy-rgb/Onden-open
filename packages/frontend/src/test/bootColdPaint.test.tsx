@@ -2,7 +2,8 @@
 // before the worker has written the mirror. The queue is read once on the main
 // thread and its note text applied, so a pending edit is never shown reverted.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import type { Bootstrap } from "../lib/api";
+import { act, renderHook, waitFor } from "@testing-library/react";
 
 vi.mock("../lib/localDb", () => ({
   getWatermark: async () => ({ position: null, server: null }), raiseWatermark: async () => {}, rewindCursor: async () => {}, forgetCopyWatermark: async () => ({ alreadyOwed: false }),
@@ -18,6 +19,7 @@ vi.mock("../lib/localDb", () => ({
   getMembershipEpoch: vi.fn(async () => 0),
   setLastEventId: vi.fn(async () => {}),
   getPendingWrites: vi.fn(async () => []),
+  bumpPendingWriteAttempt: vi.fn(async () => 1),
   clearPendingWrite: vi.fn(async () => {}),
   exportDatabase: vi.fn(),
   importDatabase: vi.fn(),
@@ -46,6 +48,7 @@ vi.mock("../lib/api", async (orig) => {
 import { getAppState, resetAppState } from "../lib/appStore";
 import { persistBootstrap, getPendingWrites } from "../lib/localDb";
 import { useAppData } from "../lib/useAppData";
+import { hydrateFullBootstrap } from "../lib/data/syncEngine";
 import { forgetWatermark } from "../lib/data/writePositions";
 
 
@@ -78,6 +81,21 @@ beforeEach(() => {
 });
 
 describe("cold boot paints before the mirror is written", () => {
+  it("keeps the journaled task rename on the first paint and the full refresh before it can be sent", async () => {
+    const edit = { ...pendingEdit, path: "/api/tasks/read", body: '{"title":"Read tomorrow"}' };
+    const row = { id: "read", node_id: "n1", title: "Read", status: "todo" };
+    const shown = { ...row, title: "Read tomorrow" };
+    vi.mocked(getPendingWrites).mockResolvedValue([edit]);
+    vi.mocked(persistBootstrap).mockImplementation(async data => ({ ...data, tasks: data.tasks.map(task => task.id === row.id ? { ...task, title: "Read tomorrow" } : task) }));
+    apiMock.mockResolvedValueOnce({ ...structuredClone(slim), tasks: [row] });
+    const { result } = renderHook(() => useAppData());
+    await waitFor(() => expect(result.current.bootstrapped).toBe(true));
+    expect(result.current.data.tasks).toEqual([shown]);
+    const full = { ...structuredClone(slim), bodies: "full", tasks: [{ ...row, deadline: "2028-02-15" }] } as Bootstrap;
+    await act(async () => { await hydrateFullBootstrap(async () => full); });
+    expect(getAppState().data.tasks).toEqual([{ ...shown, deadline: "2028-02-15" }]);
+  });
+
   it("shows the list while persistBootstrap is still running, with the pending edit applied", async () => {
     vi.mocked(getPendingWrites).mockResolvedValue([pendingEdit]);
     let finishPersist!: (b: unknown) => void;
@@ -128,12 +146,14 @@ describe("cold boot paints before the mirror is written", () => {
     vi.mocked(getPendingWrites).mockResolvedValue([]);
     // The copy was told of an acknowledgement at 7 while it stored the bootstrap read at 5: it refuses that one.
     vi.mocked(persistBootstrap).mockImplementation(async (data) => (data.last_event_id === "5" ? { ...data, answer_stale: true } : data));
+    const first = { id: "read", node_id: "n1", title: "Read", status: "todo" };
+    const saved = { ...first, title: "Read tonight", status: "done" };
     let downloads = 0; // the first is read at 5, every later one at 7
     apiMock.mockImplementation(async (path: string) => {
       const p = String(path);
       if (p.startsWith("/api/bootstrap")) {
         downloads++;
-        return downloads === 1 ? structuredClone(slim) : { ...structuredClone(slim), last_event_id: "7", nodes: [{ ...slim.nodes[0]!, title: "Saved meanwhile" }, slim.nodes[1]] };
+        return downloads === 1 ? { ...structuredClone(slim), tasks: [first] } : { ...structuredClone(slim), tasks: [saved], last_event_id: "7", nodes: [{ ...slim.nodes[0]!, title: "Saved meanwhile" }, slim.nodes[1]] };
       }
       if (p.startsWith("/api/canvases")) return [];
       if (p.startsWith("/api/sync")) return { last_event_id: 7, nodes: { upsert: [], delete: [] }, edges: { upsert: [], delete: [] }, tasks: { upsert: [], delete: [] }, attributes: { upsert: [], delete: [] }, workspace: null };
@@ -147,5 +167,6 @@ describe("cold boot paints before the mirror is written", () => {
     const bootstraps = apiMock.mock.calls.map((c) => String(c[0])).filter((p) => p.startsWith("/api/bootstrap"));
     expect(bootstraps.slice(0, 2)).toEqual(["/api/bootstrap?bodies=none", "/api/bootstrap?bodies=none"]);
     await waitFor(() => expect(getAppState().data.nodes[0]!.title).toBe("Saved meanwhile"));
+    expect(getAppState().data.tasks).toEqual([saved]);
   });
 });

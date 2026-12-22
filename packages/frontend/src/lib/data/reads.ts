@@ -16,6 +16,7 @@ import {
   type NodeAttribute, type PendingApproval,
 } from "../api";
 import { hasPendingWrite } from "./writeQueue";
+import { isInkPageAttr } from "@onden/markdown";
 import { dedupedGet } from "./queryCache";
 import { writeTargets, type TargetedWrite } from "../pendingWriteTargets";
 import { localCopy } from "./sync";
@@ -140,11 +141,13 @@ const notes = {
   /** Some attribute values of one note. While a write to its attributes is
    *  queued, or (with `fallback: true`, the default) when the server cannot answer, the on-device copy answers. */
   async attributeValues<K extends string>(id: string, keys: readonly K[], { fallback = true }: { fallback?: boolean } = {}): Promise<Record<K, string | null>> {
-    const fromMirror = async () => Object.fromEntries(await Promise.all(
-      keys.map(async (key) => [key, await localCopy.attribute(id, key).catch(() => null)] as const),
-    )) as Record<K, string | null>;
     const queuedAttribute = (write: TargetedWrite) => writeTargets(write)
       .some((target) => target.kind === "node" && target.id === id && target.part?.split("/")[0] === "attributes");
+    const fromCopy = async () => Object.fromEntries(await Promise.all(
+      keys.map(async (key) => [key, await localCopy.attribute(id, key).catch(() => null)] as const),
+    )) as Record<K, string | null>;
+    // A drawing comes back with its queued saves laid over the copy (inkWriter.withQueuedInk), loaded only for a drawing.
+    const fromMirror = keys.some(isInkPageAttr) ? async () => (await import("./inkWriter")).withQueuedInk(id, queuedAttribute, fromCopy) : fromCopy;
     if (await hasPendingWrite(queuedAttribute).catch(() => false)) return fromMirror();
     try {
       // Under the read deadline (timely above), the body included: a network that never answers reads the copy too.
@@ -178,7 +181,7 @@ const workspace = {
   /** Every readable note id, without bodies (the full bootstrap is capped). */
   slimBootstrap: () => api<Bootstrap>("/api/bootstrap?bodies=none"),
   /** One day for the 日子 page's timeline: `items` (edit runs, notes created, agent work) plus the older per-kind buckets. */
-  dayLens: <T>(date: string) => api<T>(`/api/day/${date}/lens`),
+  dayLens: <T>(date: string, signal?: AbortSignal) => api<T>(`/api/day/${date}/lens`, { signal }),
   taskAgenda: () => api<Agenda>("/api/tasks/agenda"),
   /** A day's focus records (that began on it) and the one still running, whatever day it began (omit `day`: today). */
   focusOfDay: (day?: string) => api<{ day: string; sessions: FocusSession[]; running: FocusSession | null }>(`/api/tasks/focus${day ? `?day=${enc(day)}` : ""}`),

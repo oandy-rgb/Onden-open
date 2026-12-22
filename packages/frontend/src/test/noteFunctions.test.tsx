@@ -28,7 +28,7 @@ const node = (id: string, extra: Partial<ContentNode> = {}): ContentNode => ({
 const task = (id: string, extra: Partial<NodeTask> = {}): NodeTask => ({ id, node_id: "me", title: id, status: "todo", ...extra });
 const nav = { openNote: vi.fn(), setMode: vi.fn(), openCanvas: vi.fn(), showContent: vi.fn() };
 const env = (extra: Partial<NoteFunctionEnv> = {}): NoteFunctionEnv => ({
-  node: node("me", { title: "Me" }), body: "", canEdit: true, online: true, nodes: [], edges: [], tasks: [], canvasMemberships: [], suggestions: null, nav, ...extra,
+  node: node("me", { title: "Me" }), body: "", canEdit: true, online: true, nodes: [], edges: [], tasks: [], tasksLoading: false, canvasMemberships: [], suggestions: null, nav, ...extra,
 });
 const link = (source: string, target: string): NodeEdge =>
   ({ id: `${source}-${target}`, source_node_id: source, target_node_id: target, edge_type: "knowledge_link", status: "active", origin: "manual" });
@@ -47,6 +47,10 @@ describe("任務", () => {
     expect(openQuickAddTask).toHaveBeenCalledWith({ id: "me", title: "Me" });
     row!.jump!.run();
     expect(nav.setMode).toHaveBeenCalledWith("tasks");
+  });
+  it("while the tasks are read, a note with none yet is not offered as having none; unreadable says so", () => {
+    expect(taskNoteFunctionRows(env({ tasksLoading: true }))[0]).toMatchObject({ related: false, status: "Loading…" });
+    expect(taskNoteFunctionRows(env({ tasksUnreadable: true }))[0]).toMatchObject({ related: false, status: "Couldn't read the tasks kept on this device" });
   });
   it("without tasks it is offered under 「還能用在這則」; a viewer gets nothing", () => {
     const [row] = taskNoteFunctionRows(env());

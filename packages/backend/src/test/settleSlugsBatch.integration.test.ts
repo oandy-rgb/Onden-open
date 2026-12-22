@@ -4,6 +4,7 @@
 // transaction of the same stamp, reads every row and stamp they leave, rolls back, and compares. The same for the link step of a move
 // (services/wikilinkEdges.ts syncWikilinkEdges for all the notes against it one note at a time).
 // SAFETY: one database made from the migrated template (PGlite, or a new database on a `_test` server); nothing shared is touched.
+import { fixedCase, PROPS_SEED } from "./helpers/propsConfig.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { q, withTransaction } from "../db.js";
 import { withRequestDevice } from "../requestContext.js";
@@ -105,7 +106,7 @@ describe.runIf(isTestDb)("settleSlugs as a set gives every note the slug the one
     const world = await buildSourceWorld(node);
     await onNode(node, async () => {
       let met = 0, gaveWay = 0, heldByPlace = 0, byName = 0, byPlace = 0, refused = 0, received = 0;
-      for (let seed = 1; seed <= SEEDS; seed++) {
+      for (let seed = PROPS_SEED; seed < PROPS_SEED + SEEDS; seed++) {
         const rng = makeRng(seed);
         const { subtree, inB, spaceB } = await seedWorld(world, rng);
         const trashed = rng.chance(0.3) ? rng.pick(subtree.slice(1)) : null;
@@ -184,7 +185,7 @@ describe.runIf(isTestDb)("settleSlugs as a set gives every note the slug the one
     const node = await openNode("relink-surrogate"); open.push(node);
     const world = await buildSourceWorld(node);
     await onNode(node, async () => {
-      const { subtree } = await seedWorld(world, makeRng(3));
+      const { subtree } = await seedWorld(world, makeRng(fixedCase(3, "the same subtree for the batch comparison")));
       const linked = await inRolledBackWrite(world, null, async () => {
         await syncWikilinkEdges(world.ws, subtree[0]!, `see [[${NAMES[0]}]] \ud800 x`);
       }, async () => JSON.stringify((await q(`SELECT link_lc FROM note_link_index WHERE note_id = $1`, [subtree[0]])).rows));
@@ -196,7 +197,7 @@ describe.runIf(isTestDb)("settleSlugs as a set gives every note the slug the one
     const node = await openNode("relink-batch"); open.push(node);
     const world = await buildSourceWorld(node);
     await onNode(node, async () => {
-      const rng = makeRng(7);
+      const rng = makeRng(fixedCase(7, "fixed world for the slug example"));
       const { subtree, spaceB } = await seedWorld(world, rng);
       const linkState = async () => JSON.stringify({
         edges: (await q(`SELECT source_node_id::text, target_node_id::text, edge_type, status, origin FROM node_edges WHERE workspace_id = $1 ORDER BY 1, 2, 3, 5`, [world.ws])).rows,

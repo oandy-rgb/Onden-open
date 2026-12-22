@@ -41,5 +41,6 @@
 .ui-search__clear { flex: none; margin-right: calc(var(--ac-space-4) * -1); }
 @media (max-width: 900px), (pointer: coarse) {
   .ui-search { min-height: var(--ac-tap); }
+  .ui-search__input { min-height: var(--ac-tap); }
   .ui-search__clear { min-width: var(--ac-tap); min-height: var(--ac-tap); margin-right: calc(var(--ac-space-4) * -1); }
 }

@@ -21,6 +21,7 @@
 //   CHAOS_ONLY=join:<i>|exchange:<i>   only that run of the seed (what a replay command names); the others of its kind are skipped
 //   CHAOS_BULK_KB=<n>         how much text the centre holds before the joins (default 6000 KiB: two pages of a snapshot)
 // The nightly run (npm run test:kill-chaos) asks for more runs of each; a pull request's full suite runs the defaults.
+import { seedFrom } from "./helpers/propsConfig.js";
 import { fork, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -60,7 +61,7 @@ const centreDb = `peerchaos_${randomUUID().replaceAll("-", "").slice(0, 10)}_tes
 const urlOf = (database: string) => { const url = new URL(process.env.DATABASE_URL!); url.pathname = `/${database}`; return url.toString(); };
 const SLOW = 1_800_000;
 
-const SEED = Number(process.env.CHAOS_SEED ?? Math.floor(Math.random() * 2 ** 31));
+const SEED = seedFrom("CHAOS_SEED");
 const JOIN_RUNS = Number(process.env.CHAOS_JOIN_RUNS ?? 1);
 const EXCHANGE_RUNS = Number(process.env.CHAOS_EXCHANGE_RUNS ?? 2);
 const ONLY = process.env.CHAOS_ONLY ?? null;

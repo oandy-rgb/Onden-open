@@ -80,7 +80,7 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
 
   return (
     <div className={["ui-search", size === "large" && "ui-search--large", className].filter(Boolean).join(" ")}>
-      <Search className="ui-search__icon" size={size === "large" ? 18 : 15} aria-hidden="true" />
+      <Search className="ui-search__icon" size={size === "large" ? 20 : 16} aria-hidden="true" />
       <input
         autoComplete="off" spellCheck={false} enterKeyHint="search"
         {...rest}

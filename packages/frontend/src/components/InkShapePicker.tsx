@@ -82,7 +82,7 @@ export default function InkShapeButton({
         title={name}
         data-ink-tool="shape"
         data-ink-shape-kind={kind}
-      ><InkShapeIcon kind={kind} size={15} fill={fill} /></Pressable>
+      ><InkShapeIcon kind={kind} size={16} fill={fill} /></Pressable>
       {open && (
         <Popover popover={pop} label={t("Shape")} className="ink-shape-panel" role="group">
           {INK_SHAPE_KINDS.map((k) => (
@@ -95,7 +95,7 @@ export default function InkShapeButton({
               aria-label={label(k)}
               title={label(k)}
               data-ink-shape={k}
-            ><InkShapeIcon kind={k} size={18} fill={fill} /></Pressable>
+            ><InkShapeIcon kind={k} size={20} fill={fill} /></Pressable>
           ))}
           <div className="ink-shape-fill" role="group" aria-label={t("Shape fill")}>
             {(["none", "solid"] as const).map((value) => (

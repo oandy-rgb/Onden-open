@@ -6,7 +6,7 @@ vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("..
 vi.mock("../lib/appStore", () => ({ addToast: mocks.toast, getAppState: () => ({ online: mocks.online }) }));
 // Hoisted so a test that reloads the modules (a new page life) gets the same fakes: the queue they hold is the disk.
 const localDbFakes = vi.hoisted(() => ({
-  catchUpWithOtherTabs: vi.fn(), getOldestPendingWriteAt: vi.fn(), addPendingWrite: vi.fn(), getPendingWrites: vi.fn(), clearPendingWrite: vi.fn(), bumpPendingWriteAttempt: vi.fn(), rejectPendingWrite: vi.fn(), storeRejectedWrite: vi.fn(), getRejectedWrites: vi.fn(), dismissRejectedWrite: vi.fn(),
+  holdRejectedTask: vi.fn(), catchUpWithOtherTabs: vi.fn(), getOldestPendingWriteAt: vi.fn(), addPendingWrite: vi.fn(), getPendingWrites: vi.fn(), clearPendingWrite: vi.fn(), bumpPendingWriteAttempt: vi.fn(), rejectPendingWrite: vi.fn(), storeRejectedWrite: vi.fn(), getRejectedWrites: vi.fn(), dismissRejectedWrite: vi.fn(),
 }));
 vi.mock("../lib/localDb", () => localDbFakes);
 
@@ -416,31 +416,54 @@ describe("a queue head that keeps failing", () => {
     expect(writes).toEqual([]);
   });
 
+  it("a failed task marker keeps the queue intact; a retry marks the task once and leaves permissions alone", async () => {
+    const rename = { ...poison, path: "/api/tasks/read", body: '{"title":"Chapter seven"}', attempts: STUCK_AFTER_ATTEMPTS };
+    const tick = { ...dependent, path: rename.path, body: '{"status":"done"}' };
+    writes = [rename, tick, unrelated];
+    const revision = getReplayRejectionRevision();
+    localDbFakes.holdRejectedTask.mockRejectedValueOnce(new Error("disk full"));
+    await expect(moveStuckWritesToRecovery()).rejects.toBeInstanceOf(WriteStorageError);
+    expect(writes).toEqual([rename, tick, unrelated]);
+    expect(rejected).toEqual([]);
+    localDbFakes.holdRejectedTask.mockClear();
+    await expect(moveStuckWritesToRecovery()).resolves.toBe(2);
+    expect(localDbFakes.holdRejectedTask).toHaveBeenCalledExactlyOnceWith("read");
+    expect(writes).toEqual([unrelated]);
+    expect(getReplayRejectionRevision()).toBe(revision);
+  });
+
   it("moves nothing when the head is not stuck", async () => {
     writes = [{ ...poison, attempts: 1 }];
     await expect(moveStuckWritesToRecovery()).resolves.toBe(0);
     expect(rejected).toEqual([]);
   });
 
-  // The fault e2e stuckWrite.spec.ts (scenario 4) at the queue level, on fake timers: the server answers 500 for one
-  // note every time, and a write to ANOTHER note waits behind it. drain() stops at the first retryable failure, so the
-  // other write is not sent, and the queue only counts as stuck (the sync status' way out) after
-  // STUCK_AFTER_ATTEMPTS tries on the retry ladder, minutes later. Known open; FAULTS_FLIP=1 runs it as `it` to show why.
-  const knownOpen = process.env.FAULTS_FLIP ? it : it.fails;
-  knownOpen("a write to another note behind a head answered 500 goes out, or the queue says it is stuck, within a minute", async () => {
+  it("offers recovery within a minute when HTTP 500 blocks another note, preserving order and keys", async () => {
+    stopWriteRetry();
     vi.useFakeTimers();
     try {
-      writes = [{ ...poison }, { ...unrelated }];
-      vi.mocked(getOldestPendingWriteAt).mockResolvedValue(null); // without it refreshPendingCount throws and the stuck notice is never computed
-      mocks.api.mockImplementation(async (path: string) => {
-        if (path === poison.path) throw new ApiError(500, "{}");
-        return {};
-      });
+      writes = [{ ...poison }, { ...dependent }, { ...unrelated }];
+      vi.mocked(getOldestPendingWriteAt).mockResolvedValue(null);
+      mocks.api.mockRejectedValue(new ApiError(500, "{}"));
       await flushPendingWrites();
-      await vi.advanceTimersByTimeAsync(60_000);
-      const otherSent = mocks.api.mock.calls.some((call) => call[0] === unrelated.path);
-      const outcome = otherSent ? "other write landed" : getPendingStuck() ? "stuck item with a way out" : "trapped";
-      expect(outcome, `head tried ${writes[0]!.attempts} times`).not.toBe("trapped");
+      await vi.advanceTimersByTimeAsync(46_999);
+      expect(writes[0]!.attempts).toBe(7);
+      expect(getPendingStuck()).toBeNull();
+      await expect(moveStuckWritesToRecovery()).resolves.toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(getPendingStuck()).toMatchObject({ count: 3, reason: "server", noteId: "n1" });
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(mocks.api.mock.calls.map(([path, init]) => [path, new Headers(init.headers).get("Idempotency-Key")]))
+        .toEqual(Array(8).fill([poison.path, poison.idem_key]));
+      expect(rejected).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(writes[0]!.attempts).toBe(9);
+      mocks.api.mockResolvedValue({});
+      await flushPendingWrites();
+      expect(mocks.api.mock.calls.slice(-3).map(([, init]) => new Headers(init.headers).get("Idempotency-Key")))
+        .toEqual(["poison", "dependent", "unrelated"]);
+      expect(writes).toEqual([]);
+      expect(getPendingStuck()).toBeNull();
     } finally { stopWriteRetry(); vi.useRealTimers(); }
   });
 });

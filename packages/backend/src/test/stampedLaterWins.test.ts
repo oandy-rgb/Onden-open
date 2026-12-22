@@ -1,6 +1,7 @@
 // A table whose units keep only the later of two writes that had not seen each other (spine/stampedMerge/unit.ts settleHeads, `later-wins`; dbUnits.ts RowSource
 // `conflicts`, today rss_seen). The pure core only; the database end is test/rssSeenTravels.integration.test.ts. Each claim has its negative control (the same writes
 // under `keep`, every table's default, keep the loser as a conflict).
+import { PROPS_SEED } from "./helpers/propsConfig.js";
 import { describe, expect, it } from "vitest";
 import { type ConflictRules, type Store, STAR, createRow, deleteRow, effectiveUnit, mergeStore, parseAddress, rescue, rowOf, storeText, writeField } from "../spine/stampedMerge/store.js";
 import { type Cell, type ConflictRule, type Stamp, type Unit, conflictsOf, mergeUnit, ruleOfField, settleHeads, writeUnit } from "../spine/stampedMerge/unit.js";
@@ -155,7 +156,7 @@ function laterWinsConverges(seed: number, nodes = 3, rule: ConflictRule = "later
 
 describe("later-wins, random histories of three nodes (a mark made, changed, deleted, made again; partial exchanges; heads dropped and extended)", () => {
   it("every node ends with the store of all the writes, one head per unit, whatever the order", () => {
-    for (let seed = 1; seed <= 300; seed++) {
+    for (let seed = PROPS_SEED; seed < PROPS_SEED + 300; seed++) {
       const r = laterWinsConverges(seed);
       expect(r.same, `seed ${seed}`).toBe(true);
       expect(r.maxHeads, `seed ${seed}`).toBeLessThanOrEqual(1); // 0: every row ended up deleted for good
@@ -163,7 +164,7 @@ describe("later-wins, random histories of three nodes (a mark made, changed, del
   });
   it("negative control: under keep the same histories leave more than one head somewhere (the conflicts later-wins drops)", () => {
     let seen = 0;
-    for (let seed = 1; seed <= 300; seed++) if (laterWinsConverges(seed, 3, "keep").maxHeads > 1) seen++;
+    for (let seed = PROPS_SEED; seed < PROPS_SEED + 300; seed++) if (laterWinsConverges(seed, 3, "keep").maxHeads > 1) seen++;
     expect(seen).toBeGreaterThan(0);
   });
 });

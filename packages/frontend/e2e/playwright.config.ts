@@ -1,4 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
+import { runSeed } from "./runSeed";
+
+// One seed for the whole run, pinned before the workers start (they inherit PROPS_SEED): see runSeed.ts.
+runSeed();
 
 // Full-stack e2e config. Runs against the isolated stack on :5099 (compose.e2e
 // .yaml). global-setup signs up once + dismisses onboarding + saves storageState

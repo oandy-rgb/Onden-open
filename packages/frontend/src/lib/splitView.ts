@@ -1,11 +1,10 @@
 import { listsAsNote } from "./nodeTags";
 import { byUpdatedDesc } from "./noteOrder";
-import { CONTENT_TAB } from "./viewTabs";
 
 // Side by side (docs/agents/decisions-ui.md, 視角＋並排): exactly two panes.
 // A pane holds ONE destination — a note's (or tag's) view, or a function page.
 // This file is the pure part: the destination type, how it is written in the
-// URL and the account pref, which pairs may not share the screen, and where a
+// URL and the account pref, and where a
 // drag lands. The state is lib/splitViewStore.
 
 /** What a pane shows. `tab` is the note's view key: "content", "canvas" or a saved view's id. */
@@ -36,17 +35,6 @@ export function decodePane(text: string | null | undefined): PaneTarget | null {
 export const samePane = (a: PaneTarget | null, b: PaneTarget | null): boolean =>
   !!a && !!b && encodePane(a) === encodePane(b) && (a.kind !== "page" || b.kind !== "page" ||
     (a.focusId === b.focusId && a.moduleAddress === b.moduleAddress && a.nodeId === b.nodeId));
-
-/** One page twice, or one saved view twice, shows the same thing twice: neither
- *  pair may share the screen. The same note in two DIFFERENT views (text |
- *  whiteboard) is the point of the feature. A note's text on both sides is 並排:
- *  only the left has an editor, the right shows it rendered (SplitPane), so it
- *  is allowed. */
-export function panesConflict(a: PaneTarget, b: PaneTarget): boolean {
-  if (a.kind === "page" && b.kind === "page") return a.mode === b.mode;
-  if (a.kind === "note" && b.kind === "note") return a.id === b.id && a.tab === b.tab && a.tab !== CONTENT_TAB;
-  return false;
-}
 
 /** Which side of a window `width` wide a pointer at `x` is over, or null when
  *  it is outside. Used by every drag source, so there is one drop rule. */

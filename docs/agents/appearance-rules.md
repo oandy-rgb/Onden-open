@@ -60,7 +60,7 @@
 | 陰影 `shadow` | 無、float、modal、sheet ＋ 狀態標記 | `fe-css-shadow`（只擋寫死，基準 0） | 33 個陰影／光圈／邊條 token |
 | 控制項高度 `control-height`（畫出來的） | 桌面 28、32；觸控 44 | `fe-css-control-height`：**11 條／10 檔**（2026-11-30 第十八批從 157 降下來；只看「選擇器像控制項」的 height／min-height，見 §五。剩下的是核取方塊與開關的圖形本身（14–22px，小於任何控制項高度）、色票與子白板按鈕的小方塊（18px）、手機底部列的項目（56px，刻意比觸控 44 高，等手機導覽列另外決定），以及與已發布網站共用的 `StepsFigure.css`） | 24、26、28、30、32、34、36、40、44、48… 都有 |
 | 觸控目標 `tap-target`（實際可點的大小） | 觸控螢幕（`pointer: coarse`）：可點的範圍寬與高**都** ≥ 44 | `scripts/tap-target-baseline.json`：只減不增（`npm run style:census -- --check-taps`，手動，需要瀏覽器） | 真機（業主的平板）：每個畫面 60–90% 的控制項不到 44 |
-| 圖示尺寸 `icon-size` | 12、16、20、24 | `fe-icon-size`：**0 處**（2026-11-30 第二十批從 336 降到 0，已轉嚴格模式；lucide 圖示的 `size={n}` 字面值不是這四個數字就失敗，沒有保留的例外；`size={n}` 是變數或運算式、沒寫 `size` 的預設 24 只能由普查看到，見 §五） | `size={n}` 15 種（13、14、15、16 就占約 380 處） |
+| 圖示尺寸 `icon-size` | 12、16、20、24 | `fe-icon-size`：**0 處**（2026-11-30 第二十批從 336 降到 0，已轉嚴格模式；圖示元素的 `size={n}` 字面值（含 `x ? 18 : 15` 每個分支）不是這四個數字就失敗，沒有保留的例外；圖示元素＝lucide 匯入的名字、名字以 `Icon` 結尾的元件（`<Icon>`、`<k.Icon>`、`<ToolIcon>`）、指到圖示的區域名字（`const Chevron = a ? B : C`、型別 `LucideIcon`）；`size={n}` 是變數、沒寫 `size` 的預設 24 只能由普查看到，見 §五。2026-11-30 補漏洞：舊偵測器只看 lucide 匯入的字面值，漏掉動態圖示與運算式，實際還有 35 處不在四個尺寸上，已全部歸位） | `size={n}` 15 種（13、14、15、16 就占約 380 處） |
 | 圖示線寬 `icon-stroke` | 1.5 | `fe-icon-stroke`：**0 處**（2026-11-30 第十七批清到 0，已轉嚴格模式；lucide 圖示的 `strokeWidth={n}` 不是 1.5 就失敗）；沒寫 `strokeWidth` 的預設 2 只能由普查看到 | 預設 2＋少數 1.5、3 |
 | 層級 `z-index` | 15 個命名層（§4.13） | `fe-css-z-index`（只擋寫死，基準 0） | 28 個 `--z-*` 名字（含 `--z-local-1..7`；2026-11-19 對過 main） |
 | 最大寬度 `max-width` | 320、400、560、640、720 | `fe-css-max-width`：**63 條／41 檔**（2026-11-30 第十七批從 82 降下來；所有 `max-width`，分不出是不是文字欄，見 §五。剩下的不是那五種：視窗邊距的 `calc(100vw - n)`、`calc(100% - n)`、`min(…ch, …vw)` 護欄；頭像名稱、麵包屑、標籤膠囊、縮圖、選單說明、空狀態文字等小元件的截斷寬度；`ch`／`em` 限制一行字數的說明；寬於 720 的外框〔860、56rem、48rem、1200、1320〕） | 53 種 |
@@ -258,7 +258,9 @@ A 幾乎沒有陰影：層次靠留白與細線。
 
 線寬一律 1.5。大於 32 的是插圖，不算圖示。
 
-**只能由普查看到**：沒有寫 `size` 的圖示（lucide 預設 24）、沒有寫 `strokeWidth` 的預設線寬（2）、`size={n}` 的 n 是變數或運算式、CSS 設的 `width`／`height`、不是 lucide 的 SVG、`currentColor` 以外的繪製細節。**暫時的契約**：圖示常數（`lib/iconSize.ts`）會跟第一批搬圖示的改動一起建立，在那之前規則只擋不在 12／16／20／24（線寬 1.5）上的字面值，常數出現後改成「任何字面值」並重算基準。
+**共用常數（`lib/iconSize.ts`）這批還不建**：規則的契約是「字面值落在四個數字」，常數要等「搬圖示」的一批把數百處 `size={16}` 一起改成常數、規則才能改成「任何字面值」；這批只補偵測漏洞並把剩下 35 處歸位，建了常數也不會有呼叫者用。
+
+**只能由普查看到**：沒有寫 `size` 的圖示（lucide 預設 24）、沒有寫 `strokeWidth` 的預設線寬（2）、`size={n}` 的 n 是變數（運算式裡的數字字面值檢查看得到）、CSS 設的 `width`／`height`、不是 lucide 的 SVG、`currentColor` 以外的繪製細節。**暫時的契約**：圖示常數（`lib/iconSize.ts`）會跟第一批搬圖示的改動一起建立，在那之前規則只擋不在 12／16／20／24（線寬 1.5）上的字面值，常數出現後改成「任何字面值」並重算基準。
 
 ### 4.13 層級 `z-index`
 
@@ -328,8 +330,8 @@ A 幾乎沒有陰影：層次靠留白與細線。
 | `fe-css-control-height` | **選擇器像控制項**的 `height`／`min-height`／`block-size` 的 px／rem 字面值（定義與看不到的見 §4.11） | `var()`、`auto`、`%`、`em`、0 | `--ac-control-sm`／`md`（28／32）、`--ac-tap`（44） |
 | `fe-css-max-width` | `max-width`／`max-inline-size` 的 px／rem／em／ch 字面值（分不出是不是文字欄） | `%`、`vw`、`none`、`var()` | `--ac-prose-max`（640）、`--ac-list-max`（720）、`--ac-width-sm`／`md`／`lg`（320／400／560） |
 | `fe-css-focus-ring` | `outline`、`outline-offset`、`outline-width`、`outline-style` 的長度或線型字面值；`:focus`／`:focus-visible`／`:focus-within` 規則裡沒有引用「名字含 focus 的 token」的 `box-shadow` | `none`、0、`var()`；`box-shadow: none` | `outline: var(--ac-focus-outline)` 加 `--ac-focus-offset`／`--ac-focus-inset` |
-| `fe-icon-size` | `lucide-react` 圖示的 `size={n}`（或 `size="n"`）字面值，**不是 12、16、20、24** | 變數與運算式；非 lucide 的元件 | 12／16／20／24（常數 `lib/iconSize.ts` 之後建立） |
-| `fe-icon-stroke` | `lucide-react` 圖示的 `strokeWidth` 字面值，**不是 1.5** | 變數與運算式 | 1.5 |
+| `fe-icon-size` | 圖示元素（lucide 匯入、`...Icon` 元件、指到圖示的區域名字）的 `size={n}`（或 `size="n"`、`x ? 18 : 15` 的每個數字）字面值，**不是 12、16、20、24** | 變數；不是圖示的元件（`<Background size={1}>`） | 12／16／20／24（常數 `lib/iconSize.ts` 之後建立） |
+| `fe-icon-stroke` | 同上的圖示元素的 `strokeWidth` 字面值，**不是 1.5** | 變數 | 1.5 |
 
 **誤判時的例外（只有這一種寫法）**：規則猜錯（例如名字像控制項的容器）時，在那一條宣告正上方寫 `/* appearance-ok <規則 id>: <理由> */`（理由至少 6 個字，沒有理由不算數；只放過那一條規則、那一條宣告）。它留在 diff 裡讓審查看得到；其他放行方式（owners 表、改基準）不適用於這 12 條 CSS 規則。
 

@@ -34,12 +34,33 @@
 //     has a text from the server (it just loaded, or only the offline queue holds the drawing) nothing is applied again.
 
 import { useCallback, useRef } from "react";
+import { onAppResume } from "../appResume";
 import { mergeInk, encodeInk } from "@onden/markdown/ink";
-import { mergeDropsSent, saveInk, type InkSaveBase, type InkSaveDoc, type InkSaveOptions, type InkSaveResult } from "../data";
+import { mergeDropsSent, saveInk, keepUnsentInk, type InkSaveBase, type InkSaveDoc, type InkSaveOptions, type InkSaveResult, type KeptWrite } from "../data";
 
 type InkSend = (nodeId: string, doc: InkSaveBase, base: InkSaveBase | null | undefined, options?: InkSaveOptions) => Promise<InkSaveResult>;
 /** How a save ended, once the server (or the queue's later send) said so. */
 type InkSaveEnd = Exclude<InkSaveResult, { status: "queued" }>;
+
+/** Keeps a drawing that is not sent yet on this device (lib/data keepUnsentInk); injectable for tests. */
+type InkKeep = (nodeId: string, doc: InkSaveBase, base: InkSaveBase | null | undefined, options: { attr?: InkSaveOptions["attr"]; into?: KeptWrite; holdOnly?: boolean }) => { kept: KeptWrite | null; written: Promise<boolean> };
+
+/** A kept row no save has taken this long after its last addition, with no pointer pressed, is let go: the strokes were
+ *  taken back before the surface's pause (a stroke drawn and undone), so no save will carry them. Longer than any surface's
+ *  pause. While a pointer is pressed the wait starts over: surfaces hold their save until the pen is lifted
+ *  (lib/ink/pageSession), so a long next stroke is not a stroke taken back. */
+const KEPT_UNCLAIMED_MS = 5_000;
+/** A kept row holds at most this much (characters of the drawing of added strokes): past it the row is sealed and the next
+ *  strokes start a row of their own, so what one pen-up writes — and the local journal holds per record — stays bounded
+ *  however long one writes without the surface's pause. About 15–60 strokes. */
+const KEPT_ROW_MAX_CHARS = 32_000;
+
+/** A note's strokes added since its last save, kept on this device from pen-up (docs/architecture/note-writes.md
+ *  「筆跡：抬筆就記下」): `added`, a drawing holding only them, as text; `row`, the queue row it is written to (under the key
+ *  the save will use); one write at a time (`dirty`: more came while one was in flight). A save takes it. */
+type Keeping = { added: string; row: KeptWrite | null; busy: boolean; dirty: boolean; unclaimed: ReturnType<typeof setTimeout> | null;
+  /** Full rows from earlier in this change (KEPT_ROW_MAX_CHARS); they go once the save that carries their strokes has an outcome. */
+  sealed: KeptWrite[] };
 
 type Sent = {
   doc: InkSaveDoc;
@@ -82,10 +103,95 @@ type NodeState = {
 export class InkSaver {
   private seq = 0;
   private readonly nodes = new Map<string, NodeState>();
+  private readonly keeping = new Map<string, Keeping>();
+  /** Pointers pressed on the page while a kept row waits for its save (KEPT_UNCLAIMED_MS). */
+  private readonly pressed = new Set<number>();
+  private unwatchPointers: (() => void) | null = null;
 
-  /** `attr` is the attribute the surface keeps its drawing in (default `ink_data`; `note_ink` for the 手寫 tab); `send` is
-   *  injectable for tests. */
-  constructor(private readonly attr?: InkSaveOptions["attr"], private readonly send: InkSend = saveInk) {}
+  /** `attr` is the attribute the surface keeps its drawing in (default `ink_data`; `note_ink` for the 手寫 tab); `send` and
+   *  `keepWrite` are injectable for tests. */
+  constructor(
+    private readonly attr?: InkSaveOptions["attr"],
+    private readonly send: InkSend = saveInk,
+    private readonly keepWrite: InkKeep = keepUnsentInk,
+  ) {}
+
+  /** Strokes or shapes just finished (pen-up), as a drawing that holds only them (`added`, in the surface's own format:
+   *  lib/ink/additions). From this call on they are on this device until a save carries them: written into the note's kept
+   *  row — under the key its save will use — as a save made from nothing (the server adds them to whatever it holds and
+   *  takes nothing away). The work is the size of what was added since the last save, never of the whole drawing; the whole
+   *  drawing is encoded only by the save, at the surface's pause, as before. If the page dies first, the next page sends the
+   *  row; if a save also left the page (a keepalive save on the way out), it is the same key and the server applies it once. */
+  keepAdded(nodeId: string, added: InkSaveDoc): void {
+    const text = encodeInk(added);
+    let keeping = this.keeping.get(nodeId);
+    if (!keeping) { keeping = { added: text, row: null, busy: false, dirty: true, unclaimed: null, sealed: [] }; this.keeping.set(nodeId, keeping); }
+    else if (keeping.row && !keeping.busy && keeping.added.length + text.length > KEPT_ROW_MAX_CHARS) {
+      // Full: this row keeps what it has (it is durable: nothing is in flight); the new strokes start the next one.
+      keeping.sealed.push(keeping.row);
+      keeping.row = null;
+      keeping.added = text;
+      keeping.dirty = true;
+    } else { keeping.added = mergeInk("", keeping.added, text).value; keeping.dirty = true; }
+    const mine = keeping;
+    if (mine.unclaimed) clearTimeout(mine.unclaimed);
+    this.watchPointers();
+    const letGo = () => {
+      if (this.keeping.get(nodeId) !== mine) return;
+      if (this.pressed.size > 0) { mine.unclaimed = setTimeout(letGo, KEPT_UNCLAIMED_MS); return; }
+      const { row, sealed } = this.takeKept(nodeId);
+      for (const r of [...sealed, ...(row ? [row] : [])]) void r.drop();
+    };
+    mine.unclaimed = setTimeout(letGo, KEPT_UNCLAIMED_MS);
+    if (!mine.busy) this.writeKept(nodeId, mine);
+    // A write into the row is on its way, and this one waits for it: the strokes are copied now all the same, before this
+    // handler returns (KeptWrite.hold), so a page that ends before the row is written leaves them on the device.
+    else if (mine.row) this.keepWrite(nodeId, mine.added, null, { ...(this.attr ? { attr: this.attr } : {}), into: mine.row, holdOnly: true });
+  }
+
+  /** Counts pressed pointers while any kept row waits; capture phase, so a surface that stops the event still counts. A
+   *  release the page never sees (the pointer let go in another frame or window, or while the page was away) must not hold
+   *  a row forever: losing capture forgets that pointer, and coming back to the page (focus, the tab shown again) forgets
+   *  them all, since no press outlives the page losing focus. */
+  private watchPointers(): void {
+    if (this.unwatchPointers || typeof document === "undefined") return;
+    const down = (e: PointerEvent) => { this.pressed.add(e.pointerId); };
+    const up = (e: PointerEvent) => { this.pressed.delete(e.pointerId); };
+    const pointerEvents = ["pointerup", "pointercancel", "lostpointercapture"] as const;
+    document.addEventListener("pointerdown", down, true);
+    for (const type of pointerEvents) document.addEventListener(type, up, true);
+    const stopResume = onAppResume(() => { this.pressed.clear(); }, ["visible", "focus"]);
+    this.unwatchPointers = () => {
+      document.removeEventListener("pointerdown", down, true);
+      for (const type of pointerEvents) document.removeEventListener(type, up, true);
+      stopResume();
+      this.pressed.clear();
+      this.unwatchPointers = null;
+    };
+  }
+
+  private writeKept(nodeId: string, keeping: Keeping): void {
+    keeping.busy = true;
+    keeping.dirty = false;
+    const { kept, written } = this.keepWrite(nodeId, keeping.added, null, { ...(this.attr ? { attr: this.attr } : {}), ...(keeping.row ? { into: keeping.row } : {}) });
+    keeping.row ??= kept;
+    void written.then(() => {
+      keeping.busy = false;
+      // More strokes came while that write was on its way, and no save took the row meanwhile: write them in too.
+      if (keeping.dirty && this.keeping.get(nodeId) === keeping) this.writeKept(nodeId, keeping);
+    });
+  }
+
+  /** The kept row a save now carries (its request becomes the save's, under the same key), and the change's sealed rows
+   *  (removed once that save has an outcome). Strokes after this start a row of their own. */
+  private takeKept(nodeId: string): { row: KeptWrite | null; sealed: KeptWrite[] } {
+    const keeping = this.keeping.get(nodeId);
+    if (!keeping) return { row: null, sealed: [] };
+    this.keeping.delete(nodeId);
+    if (keeping.unclaimed) clearTimeout(keeping.unclaimed);
+    if (this.keeping.size === 0) this.unwatchPointers?.();
+    return { row: keeping.row, sealed: keeping.sealed };
+  }
 
   private state(nodeId: string): NodeState {
     let state = this.nodes.get(nodeId);
@@ -110,17 +216,30 @@ export class InkSaver {
     state.damaged = false;
   }
 
+  /** Save the surface's drawing (it arrives settled: the surface waited for its pause), made under the note's kept row
+   *  when strokes were kept since the last save. */
   save(nodeId: string, next: InkSaveDoc, options?: InkSaveOptions): void {
+    const { row, sealed } = this.takeKept(nodeId);
+    this.sendNow(nodeId, next, options, row, sealed);
+  }
+
+  /** `kept`: the change's kept row this save is made under (none for the re-save after a refusal: a drawing waiting
+   *  meanwhile keeps its own). */
+  private sendNow(nodeId: string, next: InkSaveDoc, options: InkSaveOptions | undefined, kept: KeptWrite | null, sealed: KeptWrite[] = []): void {
     const state = this.state(nodeId);
     // Unanswered saves (sent, or held by the queue): this one is made from the newest of them, else from what the server holds.
     const from = state.pending.size > 0 || state.queued.size > 0 ? state.latest : 0;
+    const { value, base, merged, replayed } = from ? { value: next, base: state.sent.get(from)!.doc, merged: false, replayed: [] } : this.fromServer(state, next);
     const seq = ++this.seq;
     state.pending.add(seq);
-    const { value, base, merged, replayed } = from ? { value: next, base: state.sent.get(from)!.doc, merged: false, replayed: [] } : this.fromServer(state, next);
     state.sent.set(seq, { doc: next, madeFrom: from, merged, replayed });
     state.latest = seq;
-    const sent = this.send(nodeId, value, base, this.attr ? { ...options, attr: this.attr } : options);
-    void Promise.resolve(sent).then((outcome) => this.answered(nodeId, state, seq, outcome));
+    const sent = this.send(nodeId, value, base, { ...options, ...(this.attr ? { attr: this.attr } : {}), ...(kept ? { kept } : {}) });
+    // Sealed rows go once the save that carries their strokes has an outcome; one nobody could keep leaves them, the only durable copy.
+    void Promise.resolve(sent).then((outcome) => {
+      this.answered(nodeId, state, seq, outcome);
+      for (const row of sealed) if (outcome.status === "storageFailed") row.release(); else void row.drop();
+    });
   }
 
   /** The value and base of a save made from what the server holds: `next` as it is, or — when the server's text holds
@@ -229,7 +348,7 @@ export class InkSaver {
       state.own = encodeInk(doc);
       return;
     }
-    this.save(nodeId, doc);
+    this.sendNow(nodeId, doc, undefined, null);
   }
 
   /** Nothing is pending or queued: the numbers of the saves so far no longer matter. A save still pending keeps its record. */
@@ -249,5 +368,6 @@ export function useInkSurfaceSaver(attr?: InkSaveOptions["attr"]) {
   saver.current ??= new InkSaver(attr);
   const rebase = useCallback((nodeId: string, doc: InkSaveBase | null) => saver.current!.rebase(nodeId, doc), []);
   const save = useCallback((nodeId: string, next: InkSaveDoc, options?: InkSaveOptions) => saver.current!.save(nodeId, next, options), []);
-  return { rebase, save };
+  const keepAdded = useCallback((nodeId: string, added: InkSaveDoc) => saver.current!.keepAdded(nodeId, added), []);
+  return { rebase, save, keepAdded };
 }

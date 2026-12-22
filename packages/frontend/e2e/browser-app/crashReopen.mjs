@@ -6,6 +6,7 @@
 // The worker is ended with Worker.terminate() (the closest a page gets to a tab being killed: no "save now", nothing
 // finishes), at a moment the seed decides; some rounds use the IndexedDB store (?store=indexeddb, Safari's path).
 // The seed is random unless given (owner's rule: a red run is a finding; --seed N replays it).
+import { PROPS_SEED } from "../../../../scripts/lib/testSeed.mjs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +18,7 @@ const playwright = (() => { try { return require("playwright"); } catch { return
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback; };
 const engine = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "chromium";
 const rounds = Number(arg("--rounds", 6));
-const seed = Number(arg("--seed", Math.floor(Math.random() * 2 ** 31)));
+const seed = Number(arg("--seed", PROPS_SEED));
 let s = seed >>> 0;
 const random = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 console.log(`crashReopen ${engine}: seed ${seed} (--seed ${seed} replays it)`);

@@ -13,23 +13,45 @@ test("wrapped tasks keep the note preview's text column and nested lists keep it
     "- 保留原始資料", "",
     "1. 到站前", "   - 核對路線", "   - 檢查電池，確認記錄器和備用儀器都能使用。",
     "2. 到站後", "   1. 記錄時間", "   2. 讀取氣溫", "3. 收拾器材",
-    "", "記下觀察結果。",
+    "", "記下觀察結果。", "", "- [ ] 彙整報告", "", "附錄", "", "- 雨量表", "",
+    "- [ ] 整理**數據**與[報告](https://example.org/)", "  - 子項", "",
+    "1. [ ] 準備儀器", "2. [x] 清點",
   ].join("\n"));
   const measure = async (tab: Page, surface: "app" | "live" | "zip", width: number) => {
     await tab.setViewportSize({ width, height: 844 });
     const root = tab.locator(surface === "app" ? ".note-document .obsidian-preview" : "[data-space-reader] .s-article__body");
     const rows = root.locator("ul > .task-list-item");
-    await expect(rows).toHaveCount(2);
+    await expect(rows).toHaveCount(4);
     const boxes = root.getByRole("checkbox");
     await expect(boxes.first()).not.toBeChecked();
+    await expect(boxes.nth(1)).toBeChecked();
     await expect(boxes.last()).toBeChecked();
     if (surface !== "app") {
       for (const box of await boxes.all()) await expect(box).toHaveAttribute("aria-readonly", "true");
-      await expect(root.locator("ul.contains-task-list > li:not(.task-list-item)")).toHaveCSS("list-style-type", "disc");
     }
     const name = surface + "-" + width;
     await tab.screenshot({ path: info.outputPath(name + ".png") });
-    const metrics = await rows.evaluateAll(items => items.map(item => {
+    // Compare marker columns in em so the published theme can keep its own body size.
+    const rich = rows.last();
+    const child = await rich.locator("ul").boundingBox();
+    const link = await rich.locator("a").boundingBox();
+    expect.soft(child!.y, name).toBeGreaterThanOrEqual(link!.y + link!.height);
+    const ordered = root.locator("ol > .task-list-item");
+    await expect(ordered).toHaveCount(2);
+    expect.soft(await ordered.first().evaluate(el => getComputedStyle(el).display), name).toBe("list-item");
+    const markers = await root.locator("ul > li").evaluateAll(items => items.map(item => {
+      const start = item.parentElement!.getBoundingClientRect().left;
+      const target = item.querySelector(".md-checkbox") ?? item;
+      const offset = target.getBoundingClientRect().left - start;
+      const style = getComputedStyle(item);
+      return { marker: style.listStyleType, indent: +(offset / parseFloat(style.fontSize)).toFixed(2) };
+    }));
+    await writeFile(info.outputPath(name + "-markers.json"), JSON.stringify(markers));
+    const task = { marker: "none", indent: 0.25 };
+    const bullet = { marker: "disc", indent: 1.5 };
+    // Mixed siblings, ordinary children of a numbered item, and two standalone lists.
+    expect.soft(markers, name).toEqual([task, task, bullet, bullet, bullet, task, bullet, task, bullet]);
+    const metrics = await rows.evaluateAll(items => items.slice(0, 3).map(item => {
       const box = item.querySelector(".md-checkbox")!.getBoundingClientRect();
       const range = document.createRange();
       range.selectNodeContents(item);

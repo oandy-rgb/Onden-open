@@ -173,7 +173,7 @@ describe("changing the zone", () => {
     await act(async () => { toastActions()[0]!.action!.onClick(); });
     await waitFor(() => expect(puts()).toHaveLength(2));
     expect(puts()[1]).toEqual({ time_zone: null, day_start_hour: 0 });
-    expect(getAppState().data.workspace.time_zone ?? null).toBeNull();
+    await waitFor(() => expect(getAppState().data.workspace.time_zone ?? null).toBeNull());
   });
 
   it("changes nothing while offline", async () => {

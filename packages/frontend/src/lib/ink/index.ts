@@ -95,5 +95,6 @@ export { mergeIntervals, eraseStrokeWithTrail, visibleRuns, isFullyErased } from
 export { clamp01, invertLightness, themedStrokeColor } from "./color";
 export { inkReadOnlyMessage, isInkReadOnly, loadInkAttributes, notifyInkReadOnly } from "./store";
 export { InkSaver, useInkSurfaceSaver } from "./surfaceSaver";
+export { notebookWithOnly, pageWithOnly, type InkAdded } from "./additions";
 export { createFingerPress, fingerSurface, type FingerPressHandlers } from "./fingerPress";
 export { PEN_HOVER_IDLE_MS } from "./penHover";

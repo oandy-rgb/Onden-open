@@ -1,7 +1,8 @@
 import type { Database } from "sql.js";
 import { CLIENT_PROTOCOL } from "@onden/markdown/contract";
 import { evenOrderKey } from "@onden/markdown/contract";
-import { LocalDbError } from "./localDbErrors";
+import { copyTooNewError } from "./localDbErrors";
+import { putSyncState } from "./mirrorSql";
 import { migrateWorkspaceMirror } from "./workspaceMirror";
 import { migrateTaskMirror } from "./taskMirror";
 
@@ -45,7 +46,7 @@ export function prepareLocalDatabase(database: Database): void {
   // forgets its whiteboard tab, so a board opened from this copy shows 內容
   // instead of its whiteboard (lib/viewTabs defaultTabKey).
   for (const col of ["tag_schema TEXT", "class_tag_ids TEXT", "label_tag_ids TEXT", "body_len INTEGER", "space_id TEXT", "created_at TEXT", "collection_views TEXT"]) {
-    try { database.run(`ALTER TABLE nodes ADD COLUMN ${col}`); } catch { /* column exists */ }
+    addColumn(database, "nodes", col);
   }
   migratePlaceKeys(database);
   database.run(`CREATE TABLE IF NOT EXISTS edges (
@@ -59,7 +60,7 @@ export function prepareLocalDatabase(database: Database): void {
   // from ("wikilink", "citation", "semantic"); lib/edgeRoles reads it to tell
   // a [[link]]'s arrow from a drawn one. NULL on rows from older builds until
   // the next bootstrap rewrites them.
-  try { database.run("ALTER TABLE edges ADD COLUMN origin TEXT"); } catch { /* column exists */ }
+  addColumn(database, "edges", "origin TEXT");
   database.run(`CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY,
     node_id TEXT,
@@ -121,7 +122,7 @@ export function prepareLocalDatabase(database: Database): void {
   )`);
   database.run("CREATE INDEX IF NOT EXISTS idx_note_anchors_note ON note_anchors(note_id)");
   // The words the paragraph had when last confirmed: what a link shows when the paragraph is gone or not here.
-  try { database.run("ALTER TABLE note_anchors ADD COLUMN quote TEXT NOT NULL DEFAULT ''"); } catch { /* column exists */ }
+  addColumn(database, "note_anchors", "quote TEXT NOT NULL DEFAULT ''");
   // Which anchor each `[[筆記/段落]]` link written in a held note means (block_link_bindings on the server).
   database.run(`CREATE TABLE IF NOT EXISTS note_link_bindings (
     note_id TEXT NOT NULL,
@@ -151,18 +152,18 @@ export function prepareLocalDatabase(database: Database): void {
   )`);
   // Existing local DBs predate idem_key — sqlite has no ADD COLUMN IF NOT
   // EXISTS, so probe-and-alter (the throw on "already exists" is the no-op).
-  try { database.run("ALTER TABLE pending_writes ADD COLUMN idem_key TEXT"); } catch { /* column exists */ }
+  addColumn(database, "pending_writes", "idem_key TEXT");
   // Transient failures remain pending; the counter only controls warnings.
-  try { database.run("ALTER TABLE pending_writes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0"); } catch { /* column exists */ }
+  addColumn(database, "pending_writes", "attempts INTEGER NOT NULL DEFAULT 0");
   // A terminal server rejection retains the original input for recovery,
   // separately from pending replay and from the readable content mirror.
-  try { database.run("ALTER TABLE pending_writes ADD COLUMN rejection TEXT"); } catch { /* column exists */ }
+  addColumn(database, "pending_writes", "rejection TEXT");
   // The entities a write acts on (JSON WriteTarget[]), recorded when queued
   // (D45). Rows from older builds keep NULL and are decoded from the request.
-  try { database.run("ALTER TABLE pending_writes ADD COLUMN targets TEXT"); } catch { /* column exists */ }
+  addColumn(database, "pending_writes", "targets TEXT");
   // When the row was made (microseconds since 1970): the queue's order across tabs (localDbWorker.queuedAt).
   // Rows from older builds keep NULL and sort first, in id order, as they did.
-  try { database.run("ALTER TABLE pending_writes ADD COLUMN made_at INTEGER"); } catch { /* column exists */ }
+  addColumn(database, "pending_writes", "made_at INTEGER");
   // Mirrors backend node_attributes. Keyed by (node_id, key); value carries
   // the typed string + value_type tag so we can round-trip exact values
   // (booleans-as-text "true"/"false", dates ISO strings, etc).
@@ -208,6 +209,12 @@ export function prepareLocalDatabase(database: Database): void {
   stampCopyProtocol(database);
 }
 
+/** Add a column to a table of an older copy. SQLite has no ADD COLUMN IF NOT EXISTS: the throw on "already exists" is the
+ *  no-op. Returns whether the column was added just now. */
+function addColumn(database: Database, table: string, definition: string): boolean {
+  try { database.run(`ALTER TABLE ${table} ADD COLUMN ${definition}`); return true; } catch { return false; /* column exists */ }
+}
+
 /** Order keys (server migration 200). A copy made before them has the integer `sort_order` and no key: the column is
  *  added and every row gets a key in the order older builds listed it (sort_order, then created_at, then id) — only when
  *  the column was just added, so a row written later with no key (a note not yet answered by the server) is never
@@ -221,9 +228,8 @@ function migratePlaceKeys(database: Database): void {
   for (const { table, order } of tables) {
     const hasTable = database.exec(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='${table}'`)[0]?.values.length;
     if (!hasTable) continue;
-    let added = false;
-    try { database.run(`ALTER TABLE ${table} ADD COLUMN order_key TEXT`); added = true; } catch { /* column exists */ }
-    try { database.run(`ALTER TABLE ${table} ADD COLUMN order_stamp TEXT NOT NULL DEFAULT ''`); } catch { /* column exists */ }
+    const added = addColumn(database, table, "order_key TEXT");
+    addColumn(database, table, "order_stamp TEXT NOT NULL DEFAULT ''");
     const hasOld = database.exec(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = 'sort_order'`)[0]?.values.length;
     if (!added || !hasOld) continue;
     const rows = database.exec(`SELECT id, parent_id FROM ${table} ORDER BY parent_id IS NULL, parent_id, ${order}`)[0]?.values ?? [];
@@ -261,10 +267,7 @@ function stampMirrorSchema(database: Database): void {
   const [row] = database.exec("SELECT value FROM sync_state WHERE key = 'mirror_schema_version'");
   if (Number(row?.values?.[0]?.[0] ?? 0) === MIRROR_SCHEMA_VERSION) return;
   database.run("DELETE FROM sync_state WHERE key IN ('full_refresh_at', 'spaces') OR key LIKE 'views:%'");
-  database.run(
-    "INSERT INTO sync_state (key, value) VALUES ('mirror_schema_version', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    [String(MIRROR_SCHEMA_VERSION)],
-  );
+  putSyncState(database, "mirror_schema_version", String(MIRROR_SCHEMA_VERSION));
 }
 
 const COPY_PROTOCOL_KEY = "local_copy_protocol";
@@ -282,12 +285,9 @@ function copyProtocol(database: Database): number {
  *  against a shape they do not know and its queued writes would be sent in a meaning this build lacks. Refusing leaves
  *  the stored copy untouched (the worker never saves what it did not open) for the newer build to use. */
 function refuseCopyFromNewerBuild(database: Database): void {
-  if (copyProtocol(database) > CLIENT_PROTOCOL) throw new LocalDbError("local_copy_too_new", "The local copy was written by a newer version");
+  if (copyProtocol(database) > CLIENT_PROTOCOL) throw copyTooNewError();
 }
 
 function stampCopyProtocol(database: Database): void {
-  database.run(
-    "INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    [COPY_PROTOCOL_KEY, String(CLIENT_PROTOCOL)],
-  );
+  putSyncState(database, COPY_PROTOCOL_KEY, String(CLIENT_PROTOCOL));
 }

@@ -117,8 +117,8 @@ prepare() {
     [ "$(mem_mb)" -ge 2500 ] || { echo "only $(mem_mb) MB available: not installing packages next to production now"; exit 3; }
     [ "$(disk_free_mb)" -ge 3072 ] || { echo "only $(disk_free_mb) MB free on /: not installing packages now"; exit 3; }
     rm -rf "$W" "$dir"; mkdir -p "$W"; mv "$dir.src" "$dir"
-    # patch-package fails on a patch for a package that is not installed: only the backend's (as the image's Dockerfile copies)
-    find "$dir/patches" -name '*.patch' ! -name 'micromark+*' -delete 2>/dev/null || true
+    # patch-package fails on a patch for a package that is not installed: take out the frontend-only ones, as the image's Dockerfile does
+    rm -f "$dir"/patches/astro+*.patch "$dir"/patches/@codemirror+*.patch
     local pkgs; pkgs=$(sed -n 's/.*"packages": *\[\(.*\)\].*/\1/p' "$dir/packages/backend/docker/runtime-packages.json" | tr -d '" ' | tr ',' ' ')
     local build="npm ci --workspace=packages/backend --no-audit --no-fund"
     for p in $pkgs; do build="$build && npm run build --workspace=packages/$p"; done

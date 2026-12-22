@@ -327,7 +327,7 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
         {phone && pageActions.map(({ id, label, Icon, onSelect, marked }) => (
           <Button key={id} type="button" variant="icon" size="sm" className="topbar-phone-action" data-action={id}
             onClick={(event) => onSelect(event.currentTarget)} title={label} aria-label={label}>
-            <Icon size={18} aria-hidden="true" />
+            <Icon size={20} aria-hidden="true" />
             {marked && <span className="topbar-action-dot" aria-hidden="true" />}
           </Button>
         ))}

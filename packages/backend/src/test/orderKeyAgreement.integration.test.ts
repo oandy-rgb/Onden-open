@@ -7,6 +7,7 @@ import { describe, it, expect } from "vitest";
 import { compareOrdered, evenOrderKeys, keyBetween, keysBetween } from "@onden/markdown/contract";
 import { q } from "../db.js";
 import { SIBLING_ORDER_N } from "../services/orderKeys.js";
+import { PROPS_SEED } from "./helpers/propsConfig.js";
 
 const DB = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(DB) || /_test\b/.test(DB);
@@ -15,7 +16,7 @@ function rng(seed: number) { let s = seed; return () => (s = (s * 1664525 + 1013
 
 describe.skipIf(!isTestDb)("order keys: SQL and JS agree (DB)", () => {
   it("plain byte order of random keys is the same in COLLATE \"C\" and in JS", async () => {
-    const next = rng(11);
+    const next = rng(PROPS_SEED);
     const keys = ["a0"];
     for (let i = 0; i < 2500; i++) {
       const at = Math.floor(next() * (keys.length + 1));
@@ -30,7 +31,7 @@ describe.skipIf(!isTestDb)("order keys: SQL and JS agree (DB)", () => {
   });
 
   it("the sibling ORDER BY (key, stamp, id) equals compareOrdered, ties included", async () => {
-    const next = rng(5);
+    const next = rng((PROPS_SEED + 1) >>> 0);
     const rows = Array.from({ length: 400 }, (_, i) => ({
       id: `00000000-0000-4000-8000-${String(Math.floor(next() * 1e12)).padStart(12, "0")}`,
       order_key: ["a0", "a1", "Zz", "a0V", "b00"][Math.floor(next() * 5)]!,

@@ -200,7 +200,8 @@ function runMode(mode: Mode, seed: number, runs: number, merge?: Merge): { probl
       const steps = stepsOf(intents, mode);
       const p = walkTheorems(steps, shuffleSeed, report, merge, mode.writes === true);
       if (p) throw new Error(`${p}\n步驟：\n  ${steps.map((s) => JSON.stringify(s)).join("\n  ")}`);
-    }), { seed, numRuns: runs });
+    // 換掉合併的負向對照只要知道「找得到」：不縮小反例（縮小一次幾十次重跑，久短看種子，5 秒的上限會超過）
+    }), { seed, numRuns: runs, endOnFailure: merge !== undefined });
   } catch (e) {
     // fast-check 把屬性丟出的錯誤放在 cause：定理名稱與步驟在那裡，種子與縮小後的意圖在外層
     const inner = e instanceof Error && e.cause instanceof Error ? `${e.cause.message}\n\n` : "";
@@ -243,7 +244,8 @@ describe("Partial.lean 的定理在實作上（純函式，隨機操作）", () 
     // 收件之後把已死的代的欄位格全部拿掉：刪的人沒看過的寫入默默不見（提案第 2.11 節之前的寫法），救回清單永遠是空的
     const endEverything: Merge = (a, b) => {
       const m = realMerge(a, b), life = rowLife(m, TABLE, ROW);
-      return new Map([...m].map(([k, u]) => [k, k.endsWith(`${STAR}`) || k.endsWith(DISMISSED) ? u : u.filter((c) => 2 * (c.gen ?? 1) > life)] as const));
+      // 格子拿光的欄位要整個拿掉：實作不存空的 unit（store.ts `putRow`），留著就是合併收不到的輸入，壞在定理之前
+      return new Map([...m].map(([k, u]) => [k, k.endsWith(`${STAR}`) || k.endsWith(DISMISSED) ? u : u.filter((c) => 2 * (c.gen ?? 1) > life)] as const).filter(([, u]) => u.length));
     };
     const { problem } = runMode(MODES[1]!.mode, PROPS_SEED, 100, endEverything);
     expect(problem, "換掉合併之後應該找得到違反").not.toBeNull();

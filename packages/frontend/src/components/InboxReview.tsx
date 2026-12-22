@@ -226,7 +226,7 @@ function GroupCard({ group, events, busyId, online, canReview, onGroupDecide }: 
   return (
     <li className="inbox-review-item inbox-review-item-group">
       <div className="inbox-review-top">
-        <span className="inbox-review-icon"><Icon size={13} /></span>
+        <span className="inbox-review-icon"><Icon size={16} /></span>
         <span className="inbox-review-desc"><span className="inbox-review-verb">{headline}</span></span>
       </div>
       <div className="inbox-review-meta">
@@ -469,7 +469,7 @@ export default function InboxReview({
           return (
             <li key={e.id} className={`inbox-review-item ${eventKindClass(e.event_type)}`}>
               <div className="inbox-review-top">
-                <span className="inbox-review-icon"><Icon size={13} /></span>
+                <span className="inbox-review-icon"><Icon size={16} /></span>
                 <span className="inbox-review-desc">
                   <span className="inbox-review-verb">{verb}</span>{" "}
                   <span className="inbox-review-target">“<EventNoteTitle e={e} />”</span>

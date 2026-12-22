@@ -1,14 +1,17 @@
-import { isInkReadOnly, INK_DATA_ATTR, encodeInk, type InkMergeConflict } from "@onden/markdown/ink";
-import { upsertAttribute } from "../localDb";
+import { isInkReadOnly, INK_DATA_ATTR, encodeInk, mergeInk, type InkMergeConflict } from "@onden/markdown/ink";
+import { getPendingWrites, upsertAttribute, type PendingWrite } from "../localDb";
+import { isInkPageAttr } from "@onden/markdown";
 import { announceDrawingChange } from "../drawingChanges";
 import { randomUUID } from "../uuid";
 import { domainContext } from "./domainWriters";
 import { makeWriteLifecycle } from "./writeLifecycle";
 import { runBackgroundWrite } from "./backgroundWrite";
 import { replayWaiters } from "./writeQueue";
+import { keepUnsentWrite, type KeptWrite } from "./keptWrites";
 import { classifyWriteFailure } from "./writeErrors";
 import type { InkPageAttr } from "../ink/store";
 import { notifyInkVersionNotKept } from "../inkVersionNotice";
+import { hostCan } from "../hostCapabilities";
 import { mergeDropsSent } from "./inkMergeLoss";
 import type { InkDocument } from "../ink/types";
 import type { InkMultiPageDoc } from "../pdf";
@@ -30,6 +33,9 @@ export type InkSaveOptions = {
    *  remembered before anything is awaited and sent so that it outlives the
    *  page; one the page's own limit cannot carry is recovered on the next start. */
   keepalive?: boolean;
+  /** The change's kept row (keepUnsentInk): the save is made under its key, its row now holding this request, so a copy
+   *  the page left behind and this save are one write to the server. */
+  kept?: KeptWrite;
 };
 
 /** The server took the save: `stored` is what it holds now (a merge may have added another device's strokes), `sent`
@@ -75,12 +81,9 @@ export type InkSaveResult =
  *    if (result.status === "synced") base = result.stored;   // only then */
 export function saveInk(nodeId: string, doc: InkSaveBase, base?: InkSaveBase | null, options: InkSaveOptions = {}): Promise<InkSaveResult> {
   if (typeof doc !== "string" && isInkReadOnly(doc)) return Promise.resolve({ status: "rejected" });
-  const attr = options.attr ?? INK_DATA_ATTR;
-  const value = typeof doc === "string" ? doc : encodeInk(doc);
-  const attribute = { value, value_type: "text", is_inheritable: false };
-  // The whole value and its base are kept (also in the offline queue); what
-  // goes over the wire is decided when it is sent (patchedBody.ts).
-  const body = JSON.stringify(base === undefined ? attribute : { ...attribute, base_value: base === null ? "" : typeof base === "string" ? base : encodeInk(base) });
+  const { attr, value, request } = inkRequest(nodeId, doc, base, options.attr);
+  // Before this write's own record (same chain): the kept row becomes this request, under the key it is sent with.
+  if (options.kept) void options.kept.rewrite(request, { asSave: true });
   // The server's answer, now or when the queue sends it. The merge kept another device's version of something this
   // save changed: say so once; the drawing on screen is not swapped (the version sent is in the conflict record, and
   // Revert in the inbox brings it back).
@@ -92,7 +95,7 @@ export function saveInk(nodeId: string, doc: InkSaveBase, base?: InkSaveBase | n
     return { status: "synced", stored, sent: value };
   };
   // Waited for before the write is made: the queue may send it the moment it is queued.
-  const idemKey = randomUUID();
+  const idemKey = options.kept?.idemKey ?? randomUUID();
   const later = new Promise<InkSynced | { status: "rejected" }>((resolve) => {
     replayWaiters.set(idemKey, (answer) => resolve(answer ? synced(answer.value) : { status: "rejected" }));
   });
@@ -102,7 +105,8 @@ export function saveInk(nodeId: string, doc: InkSaveBase, base?: InkSaveBase | n
   let mirrored = value;
   let answered: InkSynced | null = null;
   const write = commit<NodeAttribute>(`node:${nodeId}`, {
-    method: "PUT", path: `/api/nodes/${nodeId}/attributes/${attr}`, body, idemKey,
+    ...request,
+    idemKey,
     ...(options.keepalive ? { init: { keepalive: true } } : {}),
   }, {
     mirror: () => upsertAttribute(nodeId, attr, mirrored, "text", false, "ui"),
@@ -113,6 +117,15 @@ export function saveInk(nodeId: string, doc: InkSaveBase, base?: InkSaveBase | n
     },
   });
   runBackgroundWrite(write);
+  // The write took its own share of the key's lock: the kept one goes once it has an outcome.
+  // Its answer (accepted, or queued: its row is durable; or refused) leaves nothing for the copy taken at pen-up to keep.
+  if (options.kept) {
+    const kept = options.kept;
+    void write.then(() => { kept.answered(); kept.release(); }, (error: unknown) => {
+      if (classifyWriteFailure(error) === "rejected") kept.answered();
+      kept.release();
+    });
+  }
   // Once, when the save has settled (the server has it, or it is queued and the local copy answers): pictures of this
   // drawing elsewhere read it again.
   const settled = () => { if (attr === INK_DATA_ATTR) announceDrawingChange(nodeId); };
@@ -126,4 +139,54 @@ export function saveInk(nodeId: string, doc: InkSaveBase, base?: InkSaveBase | n
     notQueued();
     return { status: classifyWriteFailure(error) === "rejected" ? "rejected" : "storageFailed" };
   });
+}
+
+/** Strokes the person added and that are not saved yet, kept on this device from now on (keptWrites.keepUnsentWrite):
+ *  `doc` holds only them (lib/ink/additions) and goes as a save made from nothing (`base` null: the server adds them to
+ *  what it holds and removes nothing), as a queue row under the key the save will use (`into`: the row kept since the last
+ *  save, written again with everything added since). Hand the row to the save (`saveInk`'s `kept`), or `drop()` it when no
+ *  save follows. The local copy is not touched: it holds whole drawings, and a read lays what is queued over it
+ *  (lib/data/reads attributeValues). `written` is false when storage could not take it. */
+export function keepUnsentInk(nodeId: string, doc: InkSaveBase, base: InkSaveBase | null | undefined, options: { attr?: InkPageAttr; into?: KeptWrite; holdOnly?: boolean } = {}): { kept: KeptWrite | null; written: Promise<boolean> } {
+  if (typeof doc !== "string" && isInkReadOnly(doc)) return { kept: options.into ?? null, written: Promise.resolve(false) };
+  // A page whose writes count on this device has no queue to keep a row in (writeQueue.recordWrite): nothing is kept at
+  // pen-up there, the strokes go with the save.
+  if (hostCan("deviceSync")) return { kept: null, written: Promise.resolve(false) };
+  const { request } = inkRequest(nodeId, doc, base, options.attr);
+  // `holdOnly`: a write into the row is on its way; only the synchronous copy now (KeptWrite.hold), the row after it.
+  if (options.into && options.holdOnly) { options.into.hold(request); return { kept: options.into, written: Promise.resolve(true) }; }
+  const kept = options.into ?? keepUnsentWrite(request);
+  const written = options.into ? options.into.rewrite(request) : kept.recorded;
+  return { kept, written };
+}
+
+/** The one request a drawing's save is: the whole value and its base (also in the queue); what goes over the wire is
+ *  decided when it is sent (patchedBody.ts). */
+function inkRequest(nodeId: string, doc: InkSaveBase, base: InkSaveBase | null | undefined, attrOption: InkPageAttr | undefined) {
+  const attr = attrOption ?? INK_DATA_ATTR;
+  const value = typeof doc === "string" ? doc : encodeInk(doc);
+  const attribute = { value, value_type: "text", is_inheritable: false };
+  const body = JSON.stringify(base === undefined ? attribute : { ...attribute, base_value: base === null ? "" : typeof base === "string" ? base : encodeInk(base) });
+  return { attr, value, request: { method: "PUT" as const, path: `/api/nodes/${nodeId}/attributes/${attr}`, body } };
+}
+
+/** The copy's values (`readCopy`) with a drawing as this device will have it once its queued saves are sent: each queued
+ *  save of it on this note laid over the copy's, in queue order, merged the way the server merges a save (mergeInk with its
+ *  base; a save made from nothing — strokes kept at pen-up — adds them). What a page opened after a kill shows, so strokes
+ *  that only the queue holds are on screen and not drawn again. The queue is read before the copy, so a save sent in
+ *  between is in one of the two. A row that is not this writer's request is skipped. */
+export async function withQueuedInk<V extends Record<string, string | null>>(nodeId: string, queued: (row: PendingWrite) => boolean, readCopy: () => Promise<V>): Promise<V> {
+  const rows = (await getPendingWrites().catch(() => [])).filter(queued);
+  const values: Record<string, string | null> = await readCopy();
+  for (const attr of Object.keys(values).filter(isInkPageAttr)) {
+    const path = `/api/nodes/${nodeId}/attributes/${attr}`;
+    for (const row of rows) {
+      if (row.method !== "PUT" || row.path !== path || !row.body) continue;
+      let fields: { value?: unknown; base_value?: unknown };
+      try { fields = JSON.parse(row.body) as typeof fields; } catch { continue; }
+      if (typeof fields.value !== "string") continue;
+      values[attr] = typeof fields.base_value === "string" ? mergeInk(fields.base_value, values[attr]!, fields.value).value : fields.value;
+    }
+  }
+  return values as V;
 }

@@ -110,7 +110,7 @@ function InsideMenu({ menu, parent, onClose, onCreateInside }: {
       {createKindsFor(isImported).filter((kind) => kind.placeable).map(({ id, label, Icon, needsServer }) => (
         <MenuItem key={id} disabled={needsServer && !online} title={needsServer && !online ? t("Needs a connection") : undefined}
           onSelect={() => onCreateInside(id, parent.id)}>
-          <Icon size={13} /> {t(label)}
+          <Icon size={16} /> {t(label)}
         </MenuItem>
       ))}
     </Menu>

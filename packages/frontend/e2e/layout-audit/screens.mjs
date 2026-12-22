@@ -46,7 +46,7 @@ async function goList(h) {
 }
 
 export const SCREENS = [
-  { id: "note-long", tablet: true, name: "筆記：長內文、有標籤", go: (h) => open(h, note(IDS.long)) },
+  { id: "note-long", tablet: true, name: "筆記：長內文、有標籤", go: (h) => open(h, note(IDS.long), page => page.locator(".note-document .cm-content .cm-line")) },
   { id: "split-note-note", name: "並排：兩則筆記，左側最窄", async go(h) {
     if (h.phone) skip("手機沒有並排");
     await open(h, `${note(IDS.long)}&right=note:${IDS.parent}:content`);
@@ -64,7 +64,7 @@ export const SCREENS = [
     await dragDivider(h.page, h.page.viewportSize().width - 1);
     await settle(h, 500);
   } },
-  { id: "note-children", name: "筆記：有子筆記", go: (h) => open(h, note(IDS.parent)) },
+  { id: "note-children", name: "筆記：有子筆記", go: (h) => open(h, note(IDS.parent), page => page.locator(".note-relations-children").getByText("子筆記甲", { exact: true })) },
   { id: "note-parent-picker", tablet: true, name: "筆記：打開「移到…」的上層清單（標題上方）", async go(h) {
     await open(h, note(IDS.childB));
     if (h.phone) {

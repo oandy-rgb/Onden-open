@@ -44,6 +44,7 @@
 //          (fast-check prints seed, path and the shrunk command list.)
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PROPS_SEED } from "../helpers/propsConfig";
 import fc from "fast-check";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -160,8 +161,8 @@ const takeAnswer: typeof page.writePositions.takeAnswer = (...a) => page.writePo
  *  would report it first every time and hide the others. */
 const SKIP = (process.env.PROPS_SKIP ?? "").split(",").filter(Boolean).map((n) => `#${n} `);
 const RUNS = Number(process.env.PROPS_RUNS ?? 100);
-// A fresh seed every run (printed below), so each run looks at interleavings the last one did not; PROPS_SEED replays one.
-const SEED = process.env.PROPS_SEED ? Number(process.env.PROPS_SEED) : Math.floor(Math.random() * 2 ** 31);
+// The run's fresh seed (helpers/propsConfig.ts), so each run looks at interleavings the last one did not; PROPS_SEED replays one.
+const SEED = PROPS_SEED;
 console.log(`[props] saveTiming seed=${SEED} runs=${RUNS} (replay: PROPS_SEED=${SEED} PROPS_RUNS=${RUNS})`);
 
 // ── the editor, wired like useOverviewMode ──────────────────────────────────

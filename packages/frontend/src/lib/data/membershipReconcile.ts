@@ -40,6 +40,8 @@ export type MembershipProjection = MembershipVersion & {
 
 export type ReconcileDeps = {
   startEpoch: number;
+  /** Existing ids whose local fields are suspect even if membership has not changed. */
+  reread?: ReadonlySet<string>;
   /** One page of the readable ids, valid only while the epoch is `expectedEpoch`. */
   fetchPage: (cursor: string, expectedEpoch: number, prefixes?: readonly string[]) => Promise<MembershipPage>;
   /** The server set's digest. With `sha256`, compared first: equal sets need
@@ -91,6 +93,18 @@ function matches(actual: MembershipVersion & { retry_required?: boolean }, epoch
  * before reporting sync complete; never assign it to last_event_id directly. */
 export async function reconcileMembership(deps: ReconcileDeps): Promise<ReconcileResult> {
   let expected = deps.startEpoch;
+  // Grants and repairs use the same versioned, bounded reads. A drifted epoch starts over.
+  async function hydrate(requested: string[]): Promise<boolean> {
+    for (let offset = 0; offset < requested.length; offset += HYDRATION_BATCH_SIZE) {
+      const ids = requested.slice(offset, offset + HYDRATION_BATCH_SIZE);
+      const projection = await deps.fetchProjection(ids, expected);
+      if (!matches(projection, expected)) { expected = projection.epoch; return false; }
+      const received = new Set([...projection.nodes, ...projection.tasks].map(row => row.id));
+      if (ids.some(id => !received.has(id))) throw new Error("membership projection is incomplete");
+      await deps.applyProjection(projection);
+    }
+    return true;
+  }
   attempts: for (let attempt = 0; attempt <= (deps.maxRestarts ?? 5); attempt++) {
     // IDs created locally while paging are outside this revoke operation.
     // With digests, the held set is read and hashed while the digest request
@@ -102,6 +116,7 @@ export async function reconcileMembership(deps: ReconcileDeps): Promise<Reconcil
         fetchDigest(expected),
       ])
       : [[new Set(await deps.getLocalKnown()), undefined] as const, undefined];
+    const reread = deps.reread ? [...deps.reread].filter(id => localKnown.has(id)) : [];
     const readable = new Set<string>();
     let cursor = "";
     // Where the event log stood at this attempt's first read.
@@ -116,6 +131,11 @@ export async function reconcileMembership(deps: ReconcileDeps): Promise<Reconcil
         if (!matches(remote, expected)) { expected = remote.epoch; continue attempts; }
         if (local.digest === remote.digest && local.count === remote.count) {
           const version = { epoch: expected, event_cursor: remote.event_cursor };
+          if (reread.length) {
+            if (!await hydrate(reread)) continue attempts;
+            const confirm = await deps.fetchPage(PAST_ALL_IDS, expected);
+            if (!matches(confirm, expected)) { expected = confirm.epoch; continue attempts; }
+          }
           if (remote.tags !== undefined) {
             await deps.applyProjection({ ...version, nodes: [], edges: [], tasks: [],
               attributes: { upsert: [], delete: [] }, tags: remote.tags });
@@ -151,14 +171,8 @@ export async function reconcileMembership(deps: ReconcileDeps): Promise<Reconcil
     const revoked = [...localKnown].filter(id => (!inScope || inScope.has(membershipBucketOf(id))) && !readable.has(id));
     const granted = [...readable].filter(id => !localKnown.has(id));
     await deps.isolateRevoked(revoked, version);
-    for (let offset = 0; offset < granted.length; offset += HYDRATION_BATCH_SIZE) {
-      const ids = granted.slice(offset, offset + HYDRATION_BATCH_SIZE);
-      const projection = await deps.fetchProjection(ids, expected);
-      if (!matches(projection, expected)) { expected = projection.epoch; continue attempts; }
-      const received = new Set([...projection.nodes, ...projection.tasks].map(row => row.id));
-      if (ids.some(id => !received.has(id))) throw new Error("membership projection is incomplete");
-      await deps.applyProjection(projection);
-    }
+    const retained = reread.filter(id => (inScope && !inScope.has(membershipBucketOf(id))) || readable.has(id));
+    if (!await hydrate(retained.length ? granted.concat(retained) : granted)) continue attempts;
     if (tags !== undefined) {
       await deps.applyProjection({ ...version, nodes: [], edges: [], tasks: [],
         attributes: { upsert: [], delete: [] }, tags });

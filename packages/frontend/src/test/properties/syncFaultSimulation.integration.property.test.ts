@@ -79,7 +79,7 @@ vi.mock("../../../../backend/src/auth", () => ({
 
 import { CLIENT_PROTOCOL, CLIENT_PROTOCOL_HEADER } from "@onden/markdown";
 import { nodeNeedsBody } from "../../lib/api";
-import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
+import { PROPS_RUNS, PROPS_SEED, INCLUDE_KNOWN } from "../helpers/propsConfig";
 import { RealBackendWorld, type Fate, type Handled } from "../helpers/realBackendWorld";
 import { dataCtx, tabContext, type Tab } from "../helpers/tabWorld";
 
@@ -92,8 +92,6 @@ const RUN_LIMIT_MS = 90_000;
 /** Shrinking a failure takes about a second per step; the report keeps the smallest case found when the budget ends. */
 const SHRINK_BUDGET_MS = 6 * 60_000;
 const STRICT_RETRY = !!process.env.SIM_STRICT_RETRY;
-/** Look at the known bugs instead of steering around them (the KNOWN cases at the bottom). */
-const INCLUDE_KNOWN = !!process.env.SIM_INCLUDE_KNOWN;
 
 // The backend is loaded by a computed path and typed here by what the test uses: a type-level import would make
 // the frontend's tsc check the whole backend with the frontend's settings.
@@ -393,8 +391,7 @@ const SiteMark = cmd((d: Dev, note: number, off: boolean, k: number, sd: number)
 const GoOffline = cmd((d: Dev) => `offline(${d})`, async (run, d) => {
   const tab = alive(run, d);
   if (!tab) return;
-  tab.online = false;
-  tab.mods.syncEngine.wentOffline();
+  tab.goOffline();
   await w.pump(2);
 });
 const GoOnline = cmd((d: Dev, k: number, sd: number) => `online(${d}) pump(${k},${sd})`, async (run, d, k, sd) => {
@@ -539,7 +536,7 @@ async function settle(run: Run): Promise<void> {
   w.backend.down = false;
   if (w.live().length === 0) await openDevice(run, "A", false);
   for (let round = 0; round < 12; round++) {
-    for (const tab of w.live()) { tab.online = true; tab.mods.appStore.setOnline(true); }
+    for (const tab of w.live()) tab.goOnline();
     await drive(liveOps(run), "deliver");
     for (const tab of w.live()) {
       await drive(w.start(tab, () => reconnectLikeTheApp(tab)), "deliver");
@@ -836,7 +833,7 @@ describe("devices on the real backend over a faulty network", () => {
   //     back for good (the sync cursor is already past its delete event).
   // Fixed since: the first and third (a refused move or delete is settled against the server's row, serverTruth.ts).
   // Still known: the page going away mid-write (second case), and refused tag writes (skipped by the property).
-  // SIM_INCLUDE_KNOWN=1 turns the skips off.
+  // PROPS_INCLUDE_KNOWN=1 turns the skips off.
   it("a queued move refused on replay goes back to where the server has the note", async (ctx) => {
     if (!enabled || !app) ctx.skip();
     expect(await runCommands([ServerOff(), Advance(500), Move("A", 0, 26, 0, 0), Tag("A", 0, 0, false, 5, 0)], true)).toEqual([]);

@@ -49,6 +49,7 @@ export interface UseCommandPaletteOptions {
   showTags: () => void;
   setNotesView: (view: NotesView) => void;
   setSelectedId: (id: string | null) => void;
+  openSearchResult?: (id: string) => void;
   setCreateOpen: (open: boolean) => void;
   setOverviewPane: (pane: OverviewPane) => void;
   refresh: () => Promise<void>;
@@ -107,7 +108,7 @@ type SearchRow = NoteSearchRow;
 const NO_RESULTS: SearchRow[] = [];
 
 export function useCommandPalette({
-  setMode, showTags, setNotesView, setSelectedId, setCreateOpen, setOverviewPane: _setOverviewPane,
+  setMode, showTags, setNotesView, setSelectedId, openSearchResult, setCreateOpen, setOverviewPane: _setOverviewPane,
   refresh, nodes, canvases, activeCanvasId, selectedNode, selectCanvas: _selectCanvas, capabilities,
   canvasAvailable = false,
   create,
@@ -449,10 +450,13 @@ export function useCommandPalette({
     running.current = true; setActionBusy(true); setActionFailed(false);
     try {
       if (item.kind === "node") {
-        setPendingFind(item.id, paletteQuery); // the note opens at the first hit
-        setPendingPdfSpot(item.id, item.pdfHit); // ...or, a hit in its PDF text, its 「手寫」 tab at that page and line
-        setSelectedId(item.id);
-        setMode("notes");
+        if (openSearchResult) openSearchResult(item.id);
+        else {
+          setPendingFind(item.id, paletteQuery); // only the editor consumes the pending hit
+          setPendingPdfSpot(item.id, item.pdfHit); // ...or, a hit in its PDF text, its 「手寫」 tab at that page and line
+          setSelectedId(item.id);
+          setMode("notes");
+        }
       } else {
         // false means the owner refused the operation and already explained
         // why. Preserve the search/capture input; don't infer success from a

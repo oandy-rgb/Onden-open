@@ -46,6 +46,8 @@
 
 ## 關係圖（graph）屬於內建模組（2026-10-28）
 
+並排時，圖中心跟著所在窗格的導覽位置。交換兩邊後，從另一側返回複習範圍不應改變這張圖的中心。
+
 - 純前端：圖由前端已有的筆記與關聯畫出，沒有後端程式，所以沒有後端模組；`graphModule` 帶 `frontendOnly: true`，
   前後端對齊測試與 `moduleBoundary.test.ts` 的「同 id 後端模組」只對沒有這個旗標的內建模組要求。
 - 前端 `modules/graph/`：`AllCardsGraph`（力導向圖與其樣式）、`LocalGraphLens`（Graph 頁與 `?view=graph&focus=` 的「完整關係」）、

@@ -1042,6 +1042,14 @@
     "packages/site/src/test/guards/site.guard.test.ts": {
       "tier": "must-fix",
       "reason": "首頁共用資料只一個主人：重複程式"
+    },
+    "packages/markdown/src/test/guards/knownClassSeeds.guard.test.ts": {
+      "tier": "block",
+      "reason": "已知反例要保留可重現的固定種子"
+    },
+    "packages/markdown/src/test/guards/seedRandom.guard.test.ts": {
+      "tier": "block",
+      "reason": "隨機測試要能以同一種子重播"
     }
   }
 }

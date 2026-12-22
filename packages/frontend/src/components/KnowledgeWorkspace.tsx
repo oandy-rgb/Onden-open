@@ -122,7 +122,8 @@ const CHILDLESS_NOTE_MS = 5000;
 function fitPaddingPx(minimap: boolean): FitPadding {
   const phone = isMobileLayout();
   const side = phone ? 16 : 24;
-  return { top: 64, right: side, left: side, bottom: !phone && minimap ? 184 : 96 };
+  // The compact header puts the selection dock on a second row (BoardSelectionBar.css).
+  return { top: phone ? 112 : 64, right: side, left: side, bottom: !phone && minimap ? 184 : 96 };
 }
 function fitPadding(minimap: boolean): NonNullable<FitViewOptions["padding"]> {
   const { top, right, bottom, left } = fitPaddingPx(minimap);

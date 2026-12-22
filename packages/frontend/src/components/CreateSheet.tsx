@@ -163,7 +163,7 @@ function Body({ create, request, presentation, view, onClose }: { create: Create
                 className={classNames("create-sheet-kind", k.id === kind.id && "is-selected")}
                 disabled={!online && k.needsServer} title={!online && k.needsServer ? t("Needs a connection") : undefined}
                 onClick={() => chooseKind(k)}>
-                <k.Icon size={14} aria-hidden="true" />
+                <k.Icon size={16} aria-hidden="true" />
                 <span>{t(k.label)}</span>
               </Button>
             ))}

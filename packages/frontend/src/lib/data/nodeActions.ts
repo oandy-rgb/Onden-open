@@ -13,7 +13,7 @@ import { noteLabel } from "../noteLabel";
 import { neighborAfterDelete } from "../childOrder";
 import { markHistoryStep } from "../pageScrollRestore";
 import { nodeOf } from "../nodeIndex";
-import { navigate } from "../historyIntent";
+import { requestPaneHandoff, navigate } from "../historyIntent";
 
 /** The focused note, as the actions need it. */
 export type NodeSelection = {
@@ -54,9 +54,13 @@ export function makeNodeActions(ctx: Pick<DataCtx, "data">, mutations: Mutations
         if (selection.listIsSeparateScreen) markHistoryStep("in place");
         handOffFocus(() => { if (handoff) selection.select(handoff); else selection.clear(); });
       }
+      const restorePane = requestPaneHandoff(id, () => wasFocused ? handoff : neighborAfterDelete(ctx.data.nodes, id));
       const accepted = await mutations.deleteNode(id, title);
       // Only when the user has not moved elsewhere while the request ran.
-      if (!accepted && wasFocused && selection.selectedId === handoff) handOffFocus(() => selection.select(id));
+      if (!accepted) {
+        restorePane?.();
+        if (wasFocused && selection.selectedId === handoff) handOffFocus(() => selection.select(id));
+      }
       return accepted;
     },
     async duplicate(id: string): Promise<void> {

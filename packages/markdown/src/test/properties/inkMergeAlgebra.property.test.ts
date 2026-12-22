@@ -132,10 +132,9 @@ const enc = (d: InkDocument | InkEnvelope) => encodeInk(d);
 const permutations = <T,>(xs: T[]): T[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])));
 const describeScenario = (seed: number, base: string | null, heads: readonly string[]) => `seed ${seed}\nbase ${base}\nheads ${heads.join("\n      ")}`;
 const ALL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-// Owner rule (2026-11-18): a fresh seed on every run unless PROPS_SEED is set. This branch's shared helper still defaults to a
-// fixed seed (PR #1881 changes that), so the choice is made here; every failure message names its scenario seed, and the base
-// seed is printed so a run can be replayed with PROPS_SEED=<it> (PROPS_RUNS sets how many scenarios).
-const BASE_SEED = process.env.PROPS_SEED ? PROPS_SEED : Date.now() % 2 ** 31;
+// The run's fresh seed (helpers/propsConfig.ts); every failure message names its scenario seed, and the base seed is printed
+// so a run can be replayed with PROPS_SEED=<it> (PROPS_RUNS sets how many scenarios).
+const BASE_SEED = PROPS_SEED;
 console.info(`inkMergeAlgebra: base seed ${BASE_SEED}, ${PROPS_RUNS} scenarios (replay: PROPS_SEED=${BASE_SEED})`);
 const SEEDS = Array.from({ length: PROPS_RUNS }, (_, i) => BASE_SEED + i);
 

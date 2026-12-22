@@ -14,13 +14,19 @@ import { buildDatabase } from "./helpers/databaseBuild.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { ALL_TABLES } from "./helpers/stampedBundleWorld.js";
 import { compareDigests, type TableDigest } from "../spine/snapshotSql.js";
+import { fixedCase, knownClassSeed } from "./helpers/propsConfig.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const backendDir = resolve(here, "../..");
 const worker = resolve(here, "helpers/stampedBundleWorker.ts");
 const onPglite = process.env.ONDEN_DB_DRIVER === "pglite";
 const tag = randomUUID().replaceAll("-", "").slice(0, 10);
-const names = ["a", "b", "c"].map((n) => `stampbun_${n}_${tag}_test`);
+/** Three databases per run (the run as listed, and the finding's case). */
+const namesFor = (run: string) => ["a", "b", "c"].map((n) => `stampbun_${n}_${run}_${tag}_test`);
+const runs = { listed: namesFor("l"), finding: namesFor("f") };
+const allNames = [...runs.listed, ...runs.finding];
+/** The writes' seed: the known class (issue #2296) keeps the PR run on the listed seed; the daily run takes a fresh one. */
+const SEED = knownClassSeed("stampedBundleTwoProcess: three processes, two rounds");
 const urlOf = (database: string) => { const url = new URL(process.env.DATABASE_URL!); url.pathname = `/${database}`; return url.toString(); };
 
 async function admin<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
@@ -68,13 +74,13 @@ type State = { digest: TableDigest[]; stamps: string; heads: string; stored: str
 
 describe.skipIf(!isTestDatabase())("change bundles between three processes", () => {
   const nodes: Node[] = [];
-  beforeAll(async () => { if (!onPglite) for (const n of names) await makeDatabase(n); }, 600_000);
+  beforeAll(async () => { if (!onPglite) for (const n of allNames) await makeDatabase(n); }, 600_000);
   afterAll(async () => {
     for (const n of nodes) n.stop();
-    if (!onPglite) await admin(async (c) => { for (const n of names) await c.query(`DROP DATABASE IF EXISTS "${n}" WITH (FORCE)`); });
+    if (!onPglite) await admin(async (c) => { for (const n of allNames) await c.query(`DROP DATABASE IF EXISTS "${n}" WITH (FORCE)`); });
   }, 120_000);
 
-  it("A↔B and A↔C, twice: the same digest in all three; a bundle twice changes nothing; a sender nobody admitted is refused", async () => {
+  async function threeProcesses(seed: number, names: string[]): Promise<void> {
     const [a, b, c] = ["A", "B", "C"].map((l, i) => new Node(l, names[i]!));
     nodes.push(a, b, c);
     const ids = await Promise.all([a, b, c].map((n) => n.call<{ node: string }>("init")));
@@ -107,11 +113,11 @@ describe.skipIf(!isTestDatabase())("change bundles between three processes", () 
     };
 
     // batch 2b-2a: every stamped table travels. Tags every node can apply first, then each round writes notes AND attributes, tags, pointers and the keys of a tag's schema
-    await a.call("write", { seed: 50, count: 6, weights: { tagMake: 3 } });
+    await a.call("write", { seed: seed + 50, count: 6, weights: { tagMake: 3 } });
     await give(a, b); await give(a, c);
     for (let round = 0; round < 2; round++) {
-      await Promise.all([a.call("write", { seed: 100 + round, count: 25 }), b.call("write", { seed: 200 + round, count: 25 }), c.call("write", { seed: 300 + round, count: 25, aheadMs: 5 * 60_000 })]);
-      await Promise.all([a.call("write", { seed: 400 + round, count: 25, weights: ALL_TABLES }), b.call("write", { seed: 500 + round, count: 25, weights: ALL_TABLES }), c.call("write", { seed: 600 + round, count: 25, weights: ALL_TABLES })]);
+      await Promise.all([a.call("write", { seed: seed + 100 + round, count: 25 }), b.call("write", { seed: seed + 200 + round, count: 25 }), c.call("write", { seed: seed + 300 + round, count: 25, aheadMs: 5 * 60_000 })]);
+      await Promise.all([a.call("write", { seed: seed + 400 + round, count: 25, weights: ALL_TABLES }), b.call("write", { seed: seed + 500 + round, count: 25, weights: ALL_TABLES }), c.call("write", { seed: seed + 600 + round, count: 25, weights: ALL_TABLES })]);
       await give(b, a); await give(c, a);
       await give(a, b); await give(a, c);
     }
@@ -135,5 +141,12 @@ describe.skipIf(!isTestDatabase())("change bundles between three processes", () 
     const refused = await c.call("apply", { bundle });
     expect(refused.refused).toBe("bundle_unknown_sender");
     expect(await state(c)).toEqual(before);
-  }, 900_000);
+  }
+
+  it("A↔B and A↔C, twice: the same digest in all three; a bundle twice changes nothing; a sender nobody admitted is refused", () => threeProcesses(SEED, runs.listed), 900_000);
+
+  // FINDING (issue #2296), found by a fresh seed (PROPS_SEED=719699131): A and B end with the same 72 notes but one note is at the top on A
+  // and under another note on B (parent_id only). Turns red when it is fixed: then make it an `it` and drop the known-class entry.
+  it.fails("FINDING two-process-parent-differs: seed 719699131 ends with one note at the top on A and under a parent on B", () =>
+    threeProcesses(fixedCase(719699131, "the seed a fresh run found, kept as the finding's case"), runs.finding), 900_000);
 });

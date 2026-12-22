@@ -4,6 +4,7 @@
 // column. The lines checked here are the ones the board draws: positions from
 // tidyPositions, lines from useGraphLayout, paths from parentEdgePath.
 
+import { seedFrom } from "./helpers/propsConfig";
 import { describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { renderHook } from "@testing-library/react";
@@ -82,8 +83,7 @@ function expectRightAngledAndClear(lines: ReturnType<typeof tidyAndDraw>["lines"
 
 /** A seed printed with every run, so a failing board can be replayed: BOARD_TIDY_SEED=<n>. */
 function seedFor(name: string): number {
-  const fromEnv = Number(process.env.BOARD_TIDY_SEED);
-  const seed = Number.isFinite(fromEnv) && process.env.BOARD_TIDY_SEED ? fromEnv : (Date.now() ^ (Math.random() * 2 ** 31)) | 0;
+  const seed = seedFrom("BOARD_TIDY_SEED");
   console.info(`[boardTidyDag] ${name}: seed ${seed} (replay with BOARD_TIDY_SEED=${seed})`);
   return seed;
 }

@@ -22,7 +22,7 @@ import {
   setData, setOnline, setBootstrapped, setMembershipGated, setAccessRevoked, getNode } from "../appStore";
 import { forgetVerifiedAccount } from "../accountStorage";
 import { canvasList } from "../canvasList";
-import { targetsEntity, withoutPendingCreates, type TargetedWrite } from "../pendingWriteTargets";
+import { targetIds, targetsEntity, withoutPendingCreates, type TargetedWrite } from "../pendingWriteTargets";
 import { noteMembershipEpoch, restoreSpaces } from "./spaceList";
 import { bindDomainLifecycle, canvasWriter } from "./domainWriters";
 import { isBodyInUse } from "./draftActions";
@@ -163,14 +163,15 @@ function setWholeBootstrap(data: Bootstrap): void {
   wholeBootstrapGeneration++;
   // With a local copy the queued text is laid over the rows already; a device with none (IndexedDB blocked, a private
   // window) takes a whole bootstrap every pass and has only the store's rule (storeOps.keepUnanswered).
-  showServerCopy((prev) => wholeBootstrapOver(prev, data));
+  showServerCopy((prev) => wholeBootstrapOver(prev, data), "whole");
 }
 
 /** A server copy into the store through `over` (storeOps: every field whose edit still waits for its answer keeps the
  *  value held), and what it kept read again once that edit has its answer. */
-function showServerCopy(over: (prev: Bootstrap) => { state: Bootstrap; held: Held }): void {
-  let held: Held = { notes: [], rest: [] };
-  setData((prev) => { const taken = over(prev); held = taken.held; return taken.state; });
+function showServerCopy(over: (prev: Bootstrap) => { state: Bootstrap; held: Held }, coverage: "partial" | "whole" = "partial"): void {
+  const { state: data, held } = over(getAppState().data);
+  if (coverage === "whole") setAppState({ data, cachedRelationsPending: false, cachedRelationsUnreadable: false });
+  else setData(data);
   for (const id of held.notes) readAgainWhenAnswered(id);
   for (const journal of held.rest) readRestWhenAnswered(journal);
 }
@@ -189,7 +190,7 @@ async function loadLocalRest(generation: number): Promise<void> {
     try {
       const relations = await loadBootstrapRelations();
       if (generation !== wholeBootstrapGeneration) return;
-      setData((prev) => mergeBootstrapRelations(prev, relations));
+      setAppState(({ data }) => ({ data: mergeBootstrapRelations(data, relations), cachedRelationsPending: false }));
       for (let after = 0; ;) {
         const page = await loadAttributePage(after, ATTRIBUTE_PAGE_ROWS);
         if (generation !== wholeBootstrapGeneration) return;
@@ -198,10 +199,20 @@ async function loadLocalRest(generation: number): Promise<void> {
         after = page.next;
       }
     } catch (error) {
-      if (attempt === 2) console.warn("[onden] the cached edges and attributes could not be read", error);
-      else await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+      if (attempt === 2) {
+        console.warn("[onden] the cached edges and attributes could not be read", error);
+        // Without its relations the list can neither keep waiting nor be taken for empty: say it could not be read.
+        if (getAppState().cachedRelationsPending) setAppState({ cachedRelationsPending: false, cachedRelationsUnreadable: true });
+      } else await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
     }
   }
+}
+
+/** Read the mirror's relations again after they could not be read (the lists' 「再試一次」). */
+export function retryLocalRest(): void {
+  if (!getAppState().cachedRelationsUnreadable) return;
+  setAppState({ cachedRelationsPending: true, cachedRelationsUnreadable: false });
+  void loadLocalRest(wholeBootstrapGeneration);
 }
 
 /** Where a downloaded bootstrap came from (so a refused one can be downloaded again), and what this device knew when it
@@ -661,7 +672,7 @@ async function applyAndShow(delta: SyncDelta, request: { asked?: Asked; since?: 
   return { outcome, applied };
 }
 
-async function maybeReconcileMembership(serverEpoch: number | undefined): Promise<string | undefined> {
+async function maybeReconcileMembership(serverEpoch: number | undefined, tasksToRead: string[] | undefined, atRevision: number): Promise<string | undefined> {
   if (serverEpoch === undefined) return;
   // Offline: skip the reconcile entirely. A cold-start reconcile can still be
   // in-flight when the network drops (its /api/sync POST already succeeded);
@@ -683,7 +694,12 @@ async function maybeReconcileMembership(serverEpoch: number | undefined): Promis
   // genuinely unchanged AND this session's cold-start full reconcile already ran
   // → skip the expensive path. The first reconcile of a session ALWAYS runs (the
   // cold-start safety net), even on an exact epoch match, to catch offline drift.
-  if (serverEpoch === localEpoch && reconciledRejectionRevision === rejectionRevision) {
+  // Never replace a later queued edit with the answer to an earlier refusal.
+  const reread = new Set(atRevision === rejectionRevision ? tasksToRead : (await getWatermark()).tasksToRead);
+  if (reread.size) for (const write of await getPendingWrites()) {
+    for (const id of targetIds(write, "task")) reread.delete(id);
+  }
+  if (!reread.size && serverEpoch === localEpoch && reconciledRejectionRevision === rejectionRevision) {
     // sync() owns lowering the gate after any required event catch-up.
     return;
   }
@@ -714,7 +730,7 @@ async function maybeReconcileMembership(serverEpoch: number | undefined): Promis
   // (each request leaves after the acknowledgement, so the next one is read after it).
   for (let attempt = 0; ; attempt++) try {
     result = await reconcileMembership({
-    startEpoch: serverEpoch,
+    startEpoch: serverEpoch, reread,
     onSetDiffers: () => { setDiffersSeen = true; setMembershipGated(true); },
     // Pages of MEMBERSHIP_PAGE_LIMIT ids (an older server caps them lower),
     // only for the digest's unequal buckets when it names them.
@@ -936,6 +952,7 @@ export function sync(): Promise<SyncResult> {
       // back (a failed bootstrap, a reload, another tab): owed, it comes first.
       // A copy that cannot say fails the pass. One that counts in another log than this page (the page saw another
       // identity, and the rebuild that followed failed) owes the rebuild too, before its cursor is judged.
+      const atRevision = getReplayRejectionRevision();
       const copy = await getWatermark();
       // A refused answer's rewind that failed (storageSteps.ts "copyCursor"): the copy's cursor may be past rows the
       // screen never took, so only a whole read brings them; settled once one is taken.
@@ -1015,7 +1032,7 @@ export function sync(): Promise<SyncResult> {
             since = delta.last_event_id;
             continue; // more batches may follow
           }
-          const membershipCursor = await maybeReconcileMembership(serverMembershipEpoch);
+          const membershipCursor = await maybeReconcileMembership(serverMembershipEpoch, copy.tasksToRead, atRevision);
           if (membershipCursor !== undefined) requiredEventCursor = BigInt(membershipCursor);
           if (BigInt(since) < requiredEventCursor) continue;
           if (serverMembershipEpoch !== undefined && reconciledRejectionRevision !== getReplayRejectionRevision()) continue;
@@ -1046,7 +1063,7 @@ export function sync(): Promise<SyncResult> {
           since = delta.last_event_id;
           continue;
         }
-        const membershipCursor = await maybeReconcileMembership(serverMembershipEpoch);
+        const membershipCursor = await maybeReconcileMembership(serverMembershipEpoch, copy.tasksToRead, atRevision);
         if (membershipCursor !== undefined) requiredEventCursor = BigInt(membershipCursor);
         if (BigInt(since) < requiredEventCursor) continue;
         if (serverMembershipEpoch !== undefined && reconciledRejectionRevision !== getReplayRejectionRevision()) continue;
@@ -1194,12 +1211,12 @@ async function runBoot(): Promise<{ endedOffline: boolean }> {
     replaceAllAnchors(heldAnchors);
     replaceAllBindings(heldBindings);
     restoreBlockAnchorsEnabled();
-    setAppState({ data: held, bootstrapped: true });
+    const generation = ++wholeBootstrapGeneration;
+    setAppState({ data: held, bootstrapped: true, cachedRelationsPending: true, cachedRelationsUnreadable: false });
     // The list is up; the edges, tasks and attrs follow when the thread is idle.
     // A reopen waits for the check: each merge re-renders the whole store (half
     // a second at 20k notes on a phone) behind a gate nobody can see through,
     // and ran in the middle of the check's own steps.
-    const generation = wholeBootstrapGeneration;
     let started = false;
     startLocalRest = () => { if (!started) { started = true; onIdle(() => { void loadLocalRest(generation); }); } };
     if (!hasCursor) startLocalRest();
@@ -1362,6 +1379,7 @@ registerModuleState({ name: "syncEngine", scope: "page", clear: () => __resetSyn
 export async function __resetSyncEngineForTests(): Promise<void> {
   await __idleSyncEngineForTests();
   engineResets++;
+  wholeBootstrapGeneration++;
   forgetWatermark(); // the page's watermark is module state too (lib/data/writePositions.ts)
   syncPassEnded();
   if (membershipSettle) clearTimeout(membershipSettle);
@@ -1475,9 +1493,10 @@ export function forgetWorkspace(): void {
   void clearModuleState("workspace").then((failed) => {
     for (const { name, error } of failed) console.warn("[onden] could not forget what a module held of the workspace", name, error);
   });
+  wholeBootstrapGeneration++;
   setAccessRevoked(true);
   setMembershipGated(false);
-  setData(noWorkspaceData);
+  setAppState({ data: noWorkspaceData, cachedRelationsPending: false, cachedRelationsUnreadable: false });
   forgetVerifiedAccount();
   void wipeWorkspaceMirror().catch(() => null);
 }

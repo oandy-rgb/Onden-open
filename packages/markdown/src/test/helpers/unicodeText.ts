@@ -141,7 +141,12 @@ export function searchCorpus(size: number, seed: number): Array<{ title: string;
 export function pieceOf(text: string, from: number, length: number): string {
   const parts = graphemesOf(text);
   const start = from % Math.max(1, parts.length);
-  return parts.slice(start, start + length).join("").trim();
+  const run = parts.slice(start, start + length);
+  // Trimmed cluster by cluster. Nobody types a piece that starts with a joiner or a mark: after a tab or a line break it is a cluster of its own, but where
+  // that break is shown as a space (a snippet) it belongs to the space, and the highlight rightly takes both.
+  while (run.length && /^[\s\p{M}\u200c\u200d]/u.test(run[0]!)) run.shift();
+  while (run.length && /^\s/.test(run[run.length - 1]!)) run.pop();
+  return run.join("");
 }
 
 /** Full-width forms of the ASCII letters, digits and punctuation (Ａ １ ＃), as a Chinese IME types them. */

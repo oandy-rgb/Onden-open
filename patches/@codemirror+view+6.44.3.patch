@@ -1,0 +1,36 @@
+diff --git a/node_modules/@codemirror/view/dist/index.cjs b/node_modules/@codemirror/view/dist/index.cjs
+index 4727146..02fcd1b 100644
+--- a/node_modules/@codemirror/view/dist/index.cjs
++++ b/node_modules/@codemirror/view/dist/index.cjs
+@@ -3156,8 +3156,12 @@ class DocView {
+         let activeElt = view.root.activeElement, focused = activeElt == dom;
+         let selectionNotFocus = !focused && !(view.state.facet(editable) || dom.tabIndex > -1) &&
+             hasSelection(dom, view.observer.selectionRange) && !(activeElt && dom.contains(activeElt));
+-        if (!(focused || fromPointer || selectionNotFocus))
++        if (!(focused || fromPointer || selectionNotFocus)) {
++            // Onden: nothing of this view's is shown now, so there is nothing to rewrite, and no such debt may wait for the
++            // next focus: that focus can bring a selection the user just made, and Android hides its handles when it is written.
++            this.forceSelection = false;
+             return;
++        }
+         if (view.inputState.androidSelection > -1) {
+             view.inputState.androidSelectionNeedsFlush = true;
+             return;
+diff --git a/node_modules/@codemirror/view/dist/index.js b/node_modules/@codemirror/view/dist/index.js
+index 71fdc32..1933b69 100644
+--- a/node_modules/@codemirror/view/dist/index.js
++++ b/node_modules/@codemirror/view/dist/index.js
+@@ -3152,8 +3152,12 @@ class DocView {
+         let activeElt = view.root.activeElement, focused = activeElt == dom;
+         let selectionNotFocus = !focused && !(view.state.facet(editable) || dom.tabIndex > -1) &&
+             hasSelection(dom, view.observer.selectionRange) && !(activeElt && dom.contains(activeElt));
+-        if (!(focused || fromPointer || selectionNotFocus))
++        if (!(focused || fromPointer || selectionNotFocus)) {
++            // Onden: nothing of this view's is shown now, so there is nothing to rewrite, and no such debt may wait for the
++            // next focus: that focus can bring a selection the user just made, and Android hides its handles when it is written.
++            this.forceSelection = false;
+             return;
++        }
+         if (view.inputState.androidSelection > -1) {
+             view.inputState.androidSelectionNeedsFlush = true;
+             return;

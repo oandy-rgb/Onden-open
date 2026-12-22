@@ -1399,7 +1399,7 @@ function MarkdownEditor({
         <Pressable key={si.title} className={`slash-menu-item${active}`}
           onMouseDown={() => applyItem(si)}
           onMouseEnter={() => setSelIdx(i)}>
-          <span className="slash-menu-icon"><si.Icon size={14} /></span>
+          <span className="slash-menu-icon"><si.Icon size={16} /></span>
           <span className="slash-menu-title">{t(si.title)}</span>
         </Pressable>
       );

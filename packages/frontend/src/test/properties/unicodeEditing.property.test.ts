@@ -17,7 +17,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { cjkEmphasis } from "../../lib/editorCjkEmphasis";
 import { countWords } from "@onden/markdown";
 import { detectPopupTrigger } from "../../lib/editorCompletion";
-import { PROPS_RUNS, PROPS_SEED } from "../../../../markdown/src/test/helpers/propsConfig";
+import { PROPS_RUNS, PROPS_SEED, knownClassSeed } from "../../../../markdown/src/test/helpers/propsConfig";
 import { unicodeText, unicodeMultiline, markdownText, graphemesOf, plainWord } from "../../../../markdown/src/test/helpers/unicodeText";
 
 const fcOpts = { seed: PROPS_SEED, numRuns: PROPS_RUNS };
@@ -106,8 +106,18 @@ describe("cursor movement and deletion step by grapheme cluster", () => {
       expect(doc.slice(0, ends[i - 1]) + doc.slice(ends[i - 1], ends[i]! - removed) + doc.slice(ends[i])).toBe(after);
       expect(removed).toBeLessThanOrEqual(ends[i]! - ends[i - 1]!);
       expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(after), `lone surrogate in ${JSON.stringify(after)}`).toBe(false);
-    }), fcOpts);
+    }), { ...fcOpts, seed: knownClassSeed("unicodeEditing: deleteCharBackward") });
   }, TIMEOUT);
+
+  // FINDING (issue #2144), found by a fresh seed (PROPS_SEED=152575854): in a line of two spaces with the cursor after them, Backspace
+  // removes both (a whole indent unit), where the property above wants one cluster at most. Whether that is the editor's indent rule
+  // working as meant (then the property's model is wrong) is not decided here. Turns red when the two agree: then make it an `it`.
+  it.fails("FINDING backspace-after-two-spaces: Backspace after two spaces removes only one", () => {
+    const v = view("  ", 2);
+    deleteCharBackward(v);
+    expect(v.state.doc.toString()).toBe(" ");
+    v.destroy();
+  });
 
   // Found at PROPS_SEED=20261023: "가" typed as two jamo moves one jamo at a time.
   it("cursorCharRight steps over a decomposed Hangul syllable whole", () => {

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { ACCENT_SWATCHES } from "./style.js";
 import { APP_COLOR_PRESETS, DEFAULT_APP_SEED, appTokens, contrastRatio, hexToOklch, schemeColors, type AppSeed, type SchemeMode } from "./palette.js";
+import { PROPS_SEED, knownClassSeed } from "../../../scripts/lib/testSeed.mjs";
 
-// A fixed pseudo-random sequence, so a failing accent can be named in the report.
+// Random accents from the known-class list's seed in a PR run, the run's fresh seed in the daily run (PROPS_ALL_FRESH=1
+// PROPS_SEED replays them); a failing accent is named in the test's title.
 function randomAccents(count: number): string[] {
-  let seed = 20261025;
+  let seed = knownClassSeed("site palette: random accents");
   const next = () => { seed = (seed * 1664525 + 1013904223) % 2 ** 32; return seed / 2 ** 32; };
   return Array.from({ length: count }, () => `#${[next(), next(), next()].map((v) => Math.floor(v * 256).toString(16).padStart(2, "0")).join("")}`);
 }
@@ -13,6 +15,12 @@ const TINTS = [0.6, 1, 1.6, 2.2];
 const MODES: SchemeMode[] = ["light", "dark"];
 
 describe("schemeColors: contrast promises", () => {
+  // FINDING (issue #2149), found by fresh random accents (PROPS_SEED=1087495052): at tint 0.6 the button label on two accents is under
+  // the 4.5 promised (#2c74f9 light 4.29, #ab17cc dark 4.43). Turns red when the palette keeps the promise: then make it an `it`.
+  it.fails.each([["#2c74f9", "light"], ["#ab17cc", "dark"]] as const)("FINDING button-label-contrast: %s %s at tint 0.6 keeps the button label at 4.5", (accent, mode) => {
+    const c = schemeColors(accent, mode, 0.6);
+    expect(contrastRatio(c.buttonText, c.button)).toBeGreaterThanOrEqual(4.5);
+  });
   for (const accent of ACCENTS) {
     for (const mode of MODES) {
       it(`${accent} ${mode}: text ≥ 7, link ≥ 4.5, button label ≥ 4.5 (all tints)`, () => {
@@ -54,7 +62,7 @@ describe("schemeColors: contrast promises", () => {
 // ── appTokens: the app's two-seed palette ──
 
 function randomSeeds(count: number): AppSeed[] {
-  let seed = 20261030;
+  let seed = (PROPS_SEED + 1) >>> 0;
   const next = () => { seed = (seed * 1664525 + 1013904223) % 2 ** 32; return seed / 2 ** 32; };
   const hex = (r: number, g: number, b: number) => `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
   return Array.from({ length: count }, () => ({

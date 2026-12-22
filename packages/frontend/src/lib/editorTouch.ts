@@ -28,8 +28,10 @@ import { pressedOnScreen } from "./touchHold";
 //
 // The FIRST long press on an editor without a caret selects and focuses in one go: the browser has the selection, but tells the page
 // (`selectionchange`) only after the focus event. Anything dispatched in between (the keyboard bar's margin, a live-editing room) made
-// CodeMirror write its own older caret over it, and the selection was gone as it appeared. `selectionBroughtByFocus` gives the
-// selection to the editor's state in the focus event itself, so there is nothing older left to write.
+// CodeMirror write its own older caret over it, and the selection was gone as it appeared. `takeSelection` gives it to the editor in
+// the focus event itself. It must do so without the selection being written again, even as the same text: Android shows the two handles
+// only on a selection it made. So CodeMirror first reads the page once more (what it knew was a caret where the note was tapped in the
+// list), and the patch of @codemirror/view (patches/) keeps it from owing the page a write since before it had the focus.
 //
 // Left native, on purpose: a long press (selection handles, the magnifier, S Pen handwriting: no mousedown follows it),
 // a double or triple tap (word and line selection), anything while an IME composes, and widgets or links that handle
@@ -79,7 +81,7 @@ export function placeCaretForTap(view: EditorView, event: MouseEvent, msSinceTou
 }
 
 /** The range the browser has selected in the text, as editor positions; null when there is none, or an end is not in editable text. */
-function selectionBroughtByFocus(view: EditorView): { anchor: number; head: number } | null {
+function browserSelection(view: EditorView): { anchor: number; head: number } | null {
   const selection = currentSelection();
   if (!selection || selection.isCollapsed) return null;
   const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
@@ -87,6 +89,16 @@ function selectionBroughtByFocus(view: EditorView): { anchor: number; head: numb
     view.contentDOM.contains(node) && !(node instanceof Element ? node : node!.parentElement)?.closest('[contenteditable="false"]');
   if (!inText(anchorNode) || !inText(focusNode)) return null;
   return { anchor: view.posAtDOM(anchorNode, anchorOffset), head: view.posAtDOM(focusNode, focusOffset) };
+}
+
+/** Makes the browser's selection the editor's, ahead of the browser's own `selectionchange`, and without writing it to the page. */
+function takeSelection(view: EditorView): void {
+  if (!browserSelection(view)) return;
+  view.contentDOM.ownerDocument.dispatchEvent(new Event("selectionchange")); // CodeMirror reads the page, and usually takes it from here
+  const selection = browserSelection(view);
+  const { anchor, head } = view.state.selection.main;
+  // It had read this selection already, but before the focus, when it does not take one.
+  if (selection && (selection.anchor !== anchor || selection.head !== head)) view.dispatch({ selection, userEvent: "select.pointer" });
 }
 
 export function editorTouch() {
@@ -102,8 +114,7 @@ export function editorTouch() {
         // Only the press's own focus: one the app asks for (a toolbar's form closing) may find an outdated selection in the page.
         const own = event.timeStamp - pressedAt < PRESS_TO_FOCUS_MS;
         pressedAt = -Infinity;
-        const selection = own ? selectionBroughtByFocus(view) : null;
-        if (selection) view.dispatch({ selection, userEvent: "select.pointer" });
+        if (own) takeSelection(view);
         return false;
       },
       pointerup(event) {

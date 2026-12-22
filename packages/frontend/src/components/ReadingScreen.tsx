@@ -42,7 +42,7 @@ export default function ReadingScreen({ activeId, sections, onSelect, onImmersiv
                 <Pressable key={id} type="button" aria-current={id === active.id ? "page" : undefined}
                   className={classNames("reading-hub-section", id === active.id && "active")}
                   onClick={() => { if (id !== active.id) onSelect(id); }}>
-                  <Icon size={15} aria-hidden="true" /><span>{t(label)}</span>
+                  <Icon size={16} aria-hidden="true" /><span>{t(label)}</span>
                   {Badge && <Badge />}
                 </Pressable>
               ))}

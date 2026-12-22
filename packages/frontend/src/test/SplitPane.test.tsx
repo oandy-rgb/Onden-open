@@ -37,12 +37,12 @@ describe("SplitPane", () => {
     expect(screen.getByRole("complementary", { name: /Tasks/ })).toBeInTheDocument();
   });
 
-  it("a note opened from a function page in the pane goes to the other side, the page stays", () => {
+  it("a plain click from a function page opens the note in that pane", () => {
     const h = handlers();
     render(<SplitPane target={{ kind: "page", mode: "tasks" }} {...h} />);
     fireEvent.click(screen.getByTestId("outlet"));
-    expect(h.onOpenNoteLeft).toHaveBeenCalledWith("n2");
-    expect(h.onChangeTarget).not.toHaveBeenCalled();
+    expect(h.onOpenNoteLeft).not.toHaveBeenCalled();
+    expect(h.onChangeTarget).toHaveBeenCalledWith({ kind: "note", id: "n2", tab: "content" });
   });
 
   it("a note's text is read here, with the name in the header and a box to jot into it", async () => {

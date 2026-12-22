@@ -21,6 +21,7 @@ vi.mock("../lib/localDb", async (original) => ({
   ...await original<typeof import("../lib/localDb")>(),
   storeRejectedWrite: async (request: import("../lib/localDb").RejectedRequest, rejection: string) => ({ ...request, id: 901, attempts: 0, rejection }),
   addPendingWrite: vi.fn(async () => null),
+  replacePendingWrite: vi.fn(async () => {}),
   getPendingWrites: vi.fn(async () => []),
   clearPendingWrite: vi.fn(async () => {}),
   bumpPendingWriteAttempt: vi.fn(async () => {}),
@@ -215,8 +216,8 @@ describe.each(HOSTS)("ink-1 走真的存檔路徑：%s", (_name, host) => {
   });
 
   it("伺服器一直沒回應（連線失敗）：兩次存檔都留在離線佇列，依序送出後兩筆都在", { timeout: 60_000 }, async () => {
-    const { addPendingWrite, getPendingWrites, clearPendingWrite } = await import("../lib/localDb");
-    const queue = memoryQueue({ addPendingWrite, getPendingWrites, clearPendingWrite });
+    const { addPendingWrite, replacePendingWrite, getPendingWrites, clearPendingWrite } = await import("../lib/localDb");
+    const queue = memoryQueue({ addPendingWrite, replacePendingWrite, getPendingWrites, clearPendingWrite });
     wire(node.id, host.attr, B0);
     server.script = ["drop", "drop"];
     await host.mount();
@@ -233,8 +234,8 @@ describe.each(HOSTS)("ink-1 走真的存檔路徑：%s", (_name, host) => {
   // InkSaver 不把 base 移過去；佇列之後把它送出、被拒絕時，排在它後面、以它為 base 的那一筆由佇列改用它自己的 base 送出
   // （writeRecovery.withoutRefusedBase），InkSaver 也從佇列得知結果（writeQueue.replayWaiters），伺服器沒拿到畫面上的筆畫就再送一次。
   async function queueWithRefusals(): Promise<void> {
-    const { addPendingWrite, getPendingWrites, clearPendingWrite } = await import("../lib/localDb");
-    memoryQueue({ addPendingWrite, getPendingWrites, clearPendingWrite });
+    const { addPendingWrite, replacePendingWrite, getPendingWrites, clearPendingWrite } = await import("../lib/localDb");
+    memoryQueue({ addPendingWrite, replacePendingWrite, getPendingWrites, clearPendingWrite });
     // 被拒的那一列離開佇列、進「被拒絕」區（真的 localDb 在 worker 裡一起做）。
     const local = await import("../lib/localDb");
     vi.mocked(local.rejectPendingWrite).mockImplementation(async (write, reason) => {

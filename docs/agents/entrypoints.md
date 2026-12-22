@@ -14,6 +14,7 @@
   寬入口 `getAppState`、`useAppSelector`、`setAppState`、`setData`、`subscribeApp` 由規則 `fe-app-store-reach` 管：`lib/appStore.ts` 與 `lib/data/**`（資料寫入層，擁有 store 的寫入）以外，
   既有檔案記在 `scripts/allowlist-baseline.json`（逐檔計數，只准減不准增，與 `be-raw-sql` 同為 `RATCHET_RULES`；外觀的 14 條 CSS／圖示規則與寫在 TS 樣式物件裡的 `fe-ts-*` 也在其中，見 [appearance-rules.md](appearance-rules.md)；effect 本體裡同步呼叫 setState 的 `fe-set-state-in-effect`（2026-12-14）也是，見 [allowlist-strict.md](../decisions/allowlist-strict.md)），新檔案不能出現。
   需要的讀法沒有具名入口時，在 appStore 加一個**具名**窄 hook（如 `useSelectedId()`、`useHoldsNotes(id)`、`useNoteIdMarked(key, value)`），不要在新檔案寫 `useAppSelector((s) => …)`。
+  判斷筆記是否已無法開啟，導覽用 `isNoteGone(id)`，畫面用 `useWorkspaceChecked()` 確認清單已可判讀。首次讀取失敗且沒有副本時，兩者都回傳 `false`，保留原本的筆記網址。
   成員確認閘門只由 `setMembershipGated` 設定；它問 `lib/hostCapabilities.ts` 的 `hostCan("membershipCheck")`，本機版（瀏覽器版）一律不升（[browser-app.md](../architecture/browser-app.md) §19）。
   目的：之後 `data.nodes` 的形狀（例如改成 `{ byId, order }`）只改 appStore 一處。降基準：改完後跑 `npm run allowlist:baseline`。
 - 任務畫面讀 `useTasksRead` 或 `useWorkspaceTasksRead` 的狀態。資料層用 `useWaitingFacts()` 取得連線與未確認寫入，`readStatusOf` 判斷是否影響這份資料。不要直接以 `online` 判斷離線，它也用在版本不相容時暫停送出。

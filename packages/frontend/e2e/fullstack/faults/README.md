@@ -26,7 +26,7 @@ for a quick pass. Without Docker, `npx playwright test --list` (in
 | --- | --- | --- |
 | `twoTabQueue.spec.ts` | 1 stale tab's snapshot vs. other tab's queue; 2 same after A compacted; 9a phone variant of 1 | pass — fixed by #616; B's snapshot comes from a server change over live sync, and B may not send the note's writes (removing the generation check turns them red: PR #1877) |
 | `stalledSave.spec.ts` | 3 request that never answers; 9b phone variant | pass — fixed by #616 (25 s attempt deadline); the held route stays installed |
-| `stuckWrite.spec.ts` | 4 one write answered 500 forever | fails (`test.fail`) — known open: the stuck notice comes after 8 tries (~4.4 min) |
+| `stuckWrite.spec.ts` | 4 one write answered 500 forever | pass — manual recovery within a minute for rapid failures blocking another note, then both edits reach the server after reload |
 | `closeMidSave.spec.ts` | 5a graceful close mid-save; 5b hard context close; 9c phone variant of 5a | pass — the text must reach the server or recovery after the reopen ("in the editor" does not count); 5b fixed by queueing every save before it is sent (`fix/save-survives-kill`) |
 | `storageQuota.spec.ts` | 6 snapshot saves fail on quota | expected to pass — `fix/storage-quota-notice` (not yet run on a real browser) |
 | `workerDeath.spec.ts` | 7 local-DB worker dies | passes: the liveness check (`lib/localDb` `LOCAL_DB_PING_MS`) replaces a silent worker within about 20 s (#2361; before, only the 60 s call timeout, #617) |
@@ -34,13 +34,9 @@ for a quick pass. Without Docker, `npx playwright test --list` (in
 | `lateAnswer.spec.ts` | 10 a sync answer read before a save, delivered after its acknowledgement (answers out of order); the note reopened in the page must keep the saved text; 10b phone variant | pass with the watermark rule; fails with it switched off (checked on both) |
 | `refusedAcrossReload.spec.ts` | 11a a save on its way at a reload is refused (422, the resend too), then typing; 11c the same, then a rename; 11b the same save accepted; 11pa/11pc phone variants | not yet run on a real browser (this environment cannot run the stack): every typed word on the server or in recovery, no save after the reload uses the refused text as its base, the editor ends equal to the server (`fix/save-in-flight-across-reload`) |
 
-A test marked `test.fail()` is reported as *passed* while the bug exists and as
-**failed ("expected to fail, but passed")** once the fix lands. That is the
-signal to delete the `test.fail(...)` line. The open ones are listed in
-[e2e-first-full-run-2026-11-17.md](../../../../../docs/research/e2e-first-full-run-2026-11-17.md)
-(「預期失敗（已知但沒人在修）」). Those expectations were first written from
-reading the source, not from running the stack: if one flips unexpectedly, check
-whether the assertion or the app is wrong before blaming either.
+The original expected failures are documented in the
+[fault audit](../../../../../docs/research/e2e-first-full-run-2026-11-17.md).
+All eight scenarios now run as ordinary assertions.
 
 ## Run on the local stack
 
@@ -119,11 +115,12 @@ Not run by the author; Playwright only supports part of this, as noted.
 Random operations on the real app: device A (one context, two tabs on one
 IndexedDB) and device B (a second context). Invariants, replay and the known
 open issues it annotates instead of failing are described at the top of the
-spec. Needs the full stack (about 5–10 minutes for the default 3 rounds × 25
-operations):
+spec. Needs the full stack (about 20–40 minutes for the default 12 rounds × 25
+operations). The seed is fresh every run: run.sh picks it on the host (scripts/lib/testSeed.mjs)
+and prints `[seed] PROPS_SEED=…`; a red round is a finding, not a flake:
 
 ```sh
 packages/frontend/e2e/fullstack/run.sh fullstack/faults/randomSync.spec.ts --grep @faults
-E2E_RANDOM_SEED=<seed> ...            # replay a failed run
+E2E_RANDOM_SEED=<seed> ...            # replay a failed run (PROPS_SEED=<seed> too)
 E2E_RANDOM_REPLAY='[{"kind":"type","slot":"A1","r":1}]' ...   # one round, exact list
 ```

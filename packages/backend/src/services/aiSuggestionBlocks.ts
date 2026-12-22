@@ -63,24 +63,26 @@ export class SuggestionTooLargeError extends CodedStatusError {
 /** Marks a separator the proposal wrote as a lazy line: a text line right under a list item or quote
  *  with no blank line, which then belongs to it. Kept in the stored text only, never shown. */
 const LAZY = "\u2063";
-/** Marks the new place of a paragraph that moved (its old place is a delete): only then is its `^id` given up
- *  when the old place is still in the note. */
+/** Marks the new place of a paragraph that moved with its `^id` (its old place is a delete): only then is the id given
+ *  up when the old place is still in the note. Written once for the note's first paragraph with that id, twice for the
+ *  second, and so on: a note may repeat an id, and only the paragraph that moved is the old place. */
 const MOVED = "\u2064";
 
 /** Text of a paragraph as the item stores it: the paragraph and the separator after it, and, for the first
  *  paragraph added after the note's last one, the separator before it (that last paragraph has no
  *  separator of its own to compare). */
-export const encodeUnit = (text: string, after: string, lead = "", lazy: { lead?: boolean; after?: boolean; moved?: boolean } = {}): string =>
-  (lazy.moved ? MOVED : "") + (lazy.lead ? LAZY : "") + lead + text + (lazy.after ? LAZY : "") + after;
+export const encodeUnit = (text: string, after: string, lead: string, lazy: { lead: boolean; after?: boolean; moved: number }): string =>
+  MOVED.repeat(lazy.moved) + (lazy.lead ? LAZY : "") + lead + text + (lazy.after ? LAZY : "") + after;
 
 const SEPARATOR_AT_END = /\r?\n(?:[^\S\n]*\n)*$/;
 const SEPARATOR_AT_START = /^\r?\n(?:[^\S\n]*\n)*/;
 
 /** The paragraph and separators in an item's newText ("" separator: none stored). A paragraph starts on
  *  a non-blank line, so blank lines at the start can only be a stored separator. */
-export function decodeUnit(stored: string): { lead: string; leadLazy: boolean; moved: boolean; text: string; after: string; afterLazy: boolean } {
-  const moved = stored.startsWith(MOVED);
-  const unmoved = moved ? stored.slice(1) : stored;
+export function decodeUnit(stored: string): { lead: string; leadLazy: boolean; moved: number; text: string; after: string; afterLazy: boolean } {
+  let moved = 0;
+  while (stored[moved] === MOVED) moved++;
+  const unmoved = stored.slice(moved);
   const leadLazy = unmoved.startsWith(LAZY);
   const body = leadLazy ? unmoved.slice(1) : unmoved;
   const lead = SEPARATOR_AT_START.exec(body)?.[0] ?? "";
@@ -148,7 +150,7 @@ export function proposeItems(base: string, proposedText: string): ItemDraft[] {
   const indexOf = new Map(older.map((p, i) => [p, i]));
   const newIndexOf = new Map(newer.map((p, i) => [p, i]));
   /** What an item stores for a paragraph of `proposed`: bare for the last one. */
-  const unitOf = (p: Paragraph, lead = "", leadLazy = false, moved = false) => {
+  const unitOf = (p: Paragraph, lead: string, leadLazy: boolean, moved = 0) => {
     const i = newIndexOf.get(p)!;
     if (i >= newer.length - 1) return encodeUnit(p.text, "", lead, { lead: leadLazy, moved });
     const after = afterOf(proposed, newer, i);
@@ -160,6 +162,8 @@ export function proposeItems(base: string, proposedText: string): ItemDraft[] {
     return j > 0 && isLazy(newer[j - 1]!, p, afterOf(proposed, newer, j - 1));
   };
   const place = (p: Paragraph) => ({ baseText: p.text, baseOccurrence: paragraphOccurrence(older, indexOf.get(p)!) });
+  /** Which of the note's paragraphs with the id of `p` it moved from: 1 the first, 0 none (no id, or not the id it had). */
+  const movedFrom = (old: Paragraph, p: Paragraph) => (p.blockId ? older.filter((o) => o.blockId === p.blockId).indexOf(old) + 1 : 0);
   const drafts: ItemDraft[] = [];
   const rows = alignParagraphs(older, newer);
   const stays = paragraphsInOrder(rows);
@@ -168,7 +172,7 @@ export function proposeItems(base: string, proposedText: string): ItemDraft[] {
   let anchor: Paragraph | null = null;
   let anchorHasNext = true;
   let firstAfterAnchor = true;
-  const insert = (p: Paragraph, moved = false) => {
+  const insert = (p: Paragraph, moved = 0) => {
     // After the note's last paragraph there is no separator to compare: the first paragraph added carries it.
     const j = newIndexOf.get(p)!;
     const before = j > 0 ? afterOf(proposed, newer, j - 1) : "";
@@ -182,7 +186,7 @@ export function proposeItems(base: string, proposedText: string): ItemDraft[] {
   for (const row of rows) {
     if (row.kind === "removed") drafts.push({ kind: "delete", ...place(row.old) });
     else if (row.kind === "added") insert(row.new);
-    else if (!stays.has(row)) { drafts.push({ kind: "delete", ...place(row.old) }); insert(row.new, true); }
+    else if (!stays.has(row)) { drafts.push({ kind: "delete", ...place(row.old) }); insert(row.new, movedFrom(row.old, row.new)); }
     else {
       anchor = row.old;
       firstAfterAnchor = true;
@@ -238,6 +242,12 @@ export function applyItems(base: string, items: readonly ItemChange[]): { markdo
     else if (item.kind === "delete") deleted.add(i);
     else (insertsAfter.get(i) ?? insertsAfter.set(i, []).get(i)!).push(decodeUnit(item.newText));
   });
+  // A moved paragraph carries its id along, unless its old place was not taken: then that one stays with the id, and the new one goes without.
+  for (const u of [...insertsAfter.values()].flat()) {
+    const id = splitParagraphs(u.text)[0]?.blockId;
+    const oldPlace = paragraphs.flatMap((p, i) => (p.blockId === id ? [i] : []))[u.moved - 1];
+    if (oldPlace === undefined || deleted.has(oldPlace)) u.moved = 0;
+  }
   if (paragraphs.length === 0) {
     const added = insertsAfter.get(-1) ?? [];
     return { markdown: added.length ? added.map((u, k) => u.text + (k < added.length - 1 ? u.after || "\n\n" : "\n")).join("") : base, missing };
@@ -248,7 +258,7 @@ export function applyItems(base: string, items: readonly ItemChange[]): { markdo
   /** baseIndex: the paragraph of the note this is (-1: added). */
   /** trust: whose adjacency `gap` is. base: the note's (holds while the next paragraph of the note still follows);
    *  none: checked against the neighbour it gets. lazyOk: the proposal or the note runs a text line right under this one. */
-  type Entry = { text: string; gap: string; baseIndex: number; trust: "base" | "none"; moved?: true; /** the note lets a text line follow this paragraph right under it */ lazyOk?: true; untouched?: true };
+  type Entry = { text: string; gap: string; baseIndex: number; trust: "base" | "none"; /** goes without its id: the paragraph it moved from is still in the note */ moved?: true; /** the note lets a text line follow this paragraph right under it */ lazyOk?: true; untouched?: true };
   const entries: Entry[] = [];
   const first = paragraphs[0]!;
   // Added at the very start go after a note's front matter, which must stay first, unless they are front matter themselves.
@@ -275,12 +285,7 @@ export function applyItems(base: string, items: readonly ItemChange[]): { markdo
       entries.push({ text: u.text, gap: u.after || gapAfter(i), baseIndex: -1, trust: "none", ...(u.afterLazy ? { lazyOk: true as const } : {}), ...(u.moved ? { moved: true as const } : {}) });
     });
   });
-  const ids = new Set(entries.flatMap((e) => (e.untouched ? [splitParagraphs(e.text)[0]?.blockId ?? ""] : [])));
-  for (const e of entries) {
-    if (e.baseIndex >= 0) continue;
-    const added = splitParagraphs(e.text)[0];
-    if (e.moved && added?.blockId && ids.has(added.blockId)) e.text = added.body;
-  }
+  for (const e of entries) if (e.moved) e.text = splitParagraphs(e.text)[0]!.body;
   // A text line the note itself keeps right under a list item or quote may keep that place under another one.
   const lazyAttached = new Set(paragraphs.flatMap((p, j) => (j > 0 && isLazy(paragraphs[j - 1]!, p, gapAfter(j - 1)) ? [j] : [])));
   const body = entries.map((e, i) => {

@@ -1,10 +1,11 @@
 // Anchor path through the real save path (PATCH → applyBodyChange → moveAnchorsForBodyChange, outbox recovery):
 // two notes that start with the same body and the same anchors, saved along different paths to the same final text,
 // must (in a path-independent design) hold the same anchor rows. The pure counterpart is anchorPath.test.ts;
-// proposal docs/architecture/proposals/anchors-deterministic-2026-11-16.md. `it.fails` = differs today (cause on the line).
+// proposal docs/architecture/proposals/anchors-deterministic-2026-11-16.md. `itFailsBecause` = differs today (cause on the line).
 // SAFETY: only runs against a *_test database; skips otherwise.
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
 import { ChangeSet } from "@codemirror/state";
@@ -81,7 +82,7 @@ describe.skipIf(!isTestDb)("anchor path through the save path (DB)", () => {
     "散列表把鍵算成位置，碰撞以開放定址法解決，探測宜小心。",
   ].map((r) => doc(P.map((p, i) => (i === 1 ? r : p))));
 
-  it.fails("anchor path: the same final text by six PATCHes or by one — the paragraph stays valid in six, is lost in one (mapping.ts KEEP_MOVED against the refreshed quote)", async () => {
+  itFailsBecause(/expected \[ \{ …\(\d+(?:\.\d+)?\) \}, \{ …\(\d+(?:\.\d+)?\) \}, …\(\d+(?:\.\d+)?\) \] to deeply equal \[ \{ …\(\d+(?:\.\d+)?\) \}, \{ …\(\d+(?:\.\d+)?\)/)("anchor path: the same final text by six PATCHes or by one — the paragraph stays valid in six, is lost in one (mapping.ts KEEP_MOVED against the refreshed quote)", async () => {
     const many = await note(P), one = await note(P);
     for (const v of REWRITE.slice(1)) await patch(many.id, v);
     await patch(one.id, REWRITE.at(-1)!);
@@ -89,7 +90,7 @@ describe.skipIf(!isTestDb)("anchor path through the save path (DB)", () => {
     expect(await stateOf(one.id, one.ids)).toEqual(await stateOf(many.id, many.ids));
   });
 
-  it.fails("anchor path: a character typed in front of a block of the same character — with the editor's ChangeSet vs without (mapping.ts changes(): editorChanges ?? deriveChangeSet)", async () => {
+  itFailsBecause(/expected \[ \{ …\(\d+(?:\.\d+)?\) \}, \{ …\(\d+(?:\.\d+)?\) \}, …\(\d+(?:\.\d+)?\) \] to deeply equal \[ \{ …\(\d+(?:\.\d+)?\) \}, \{ …\(\d+(?:\.\d+)?\)/)("anchor path: a character typed in front of a block of the same character — with the editor's ChangeSet vs without (mapping.ts changes(): editorChanges ?? deriveChangeSet)", async () => {
     const ten = "好好好好好好好好好好", start = doc(["前", ten, "後"]);
     const withCs = await note(["前", ten, "後"]), without = await note(["前", ten, "後"]);
     const at = start.indexOf(ten), next = start.slice(0, at) + "好" + start.slice(at);
@@ -110,7 +111,7 @@ describe.skipIf(!isTestDb)("anchor path through the save path (DB)", () => {
       expect(await bodyOf(n.id)).toBe(reversed);
       return n;
     }
-    it.fails("anchor path: in one PATCH some anchors stay maybe+pending (over FIND_BUDGET), moved a step at a time none do — before the pass", async () => {
+    itFailsBecause(/expected \[ false, false, false, false, …\(\d+(?:\.\d+)?\) \] to deeply equal \[ false, f/)("anchor path: in one PATCH some anchors stay maybe+pending (over FIND_BUDGET), moved a step at a time none do — before the pass", async () => {
       const one = await note(P);
       // An untrusted body (positions not measured on it), as a body that arrived by another route would be.
       await seedQ(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [one.id, reversed]);

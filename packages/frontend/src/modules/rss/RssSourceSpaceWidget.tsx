@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { useAppSelector } from "../../lib/appStore";
 import { canWriteSpace, useIsOwner } from "../../lib/capabilities";
-import { reads, workspaceWriter, writeErrors } from "../../lib/data";
+import { reads, workspaceWriter, writeErrors, useSiteConfigText } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { spaceLabel, useSpaces, type Space } from "../../lib/spaces";
 import { confirmDialog } from "../../components/ConfirmDialog";
@@ -20,10 +19,7 @@ const KEY = "rss_source_space";
 export default function RssSourceSpaceWidget({ ctx }: { ctx: SettingContext }) {
   const t = useT();
   const isOwner = useIsOwner();
-  const stored = useAppSelector((s) => {
-    const value = (s.data.site_config as Record<string, unknown> | undefined)?.[KEY];
-    return typeof value === "string" ? value : "";
-  });
+  const stored = useSiteConfigText(KEY);
   const { spaces } = useSpaces(ctx.online);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);

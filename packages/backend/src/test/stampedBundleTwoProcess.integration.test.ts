@@ -14,7 +14,7 @@ import { buildDatabase } from "./helpers/databaseBuild.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { ALL_TABLES } from "./helpers/stampedBundleWorld.js";
 import { compareDigests, type TableDigest } from "../spine/snapshotSql.js";
-import { fixedCase, knownClassSeed } from "./helpers/propsConfig.js";
+import { PROPS_SEED, fixedCase } from "./helpers/propsConfig.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const backendDir = resolve(here, "../..");
@@ -25,8 +25,8 @@ const tag = randomUUID().replaceAll("-", "").slice(0, 10);
 const namesFor = (run: string) => ["a", "b", "c"].map((n) => `stampbun_${n}_${run}_${tag}_test`);
 const runs = { listed: namesFor("l"), finding: namesFor("f") };
 const allNames = [...runs.listed, ...runs.finding];
-/** The writes' seed: the known class (issue #2296) keeps the PR run on the listed seed; the daily run takes a fresh one. */
-const SEED = knownClassSeed("stampedBundleTwoProcess: three processes, two rounds");
+/** The writes' seed: fresh for every run (PROPS_SEED). */
+const SEED = PROPS_SEED;
 const urlOf = (database: string) => { const url = new URL(process.env.DATABASE_URL!); url.pathname = `/${database}`; return url.toString(); };
 
 async function admin<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
@@ -143,10 +143,11 @@ describe.skipIf(!isTestDatabase())("change bundles between three processes", () 
     expect(await state(c)).toEqual(before);
   }
 
-  it("A↔B and A↔C, twice: the same digest in all three; a bundle twice changes nothing; a sender nobody admitted is refused", () => threeProcesses(SEED, runs.listed), 900_000);
-
-  // FINDING (issue #2296), found by a fresh seed (PROPS_SEED=719699131): A and B end with the same 72 notes but one note is at the top on A
-  // and under another note on B (parent_id only). Turns red when it is fixed: then make it an `it` and drop the known-class entry.
-  it.fails("FINDING two-process-parent-differs: seed 719699131 ends with one note at the top on A and under a parent on B", () =>
-    threeProcesses(fixedCase(719699131, "the seed a fresh run found, kept as the finding's case"), runs.finding), 900_000);
+  // The fresh seed of the run, and then the seed that a fresh run found a note at the top on A and under another note on B with (PROPS_SEED=719699131, issue #2296: the 72 notes
+  // were the same, parent_id only differed). That seed passes on main now (checked on a real Postgres 16, and on #2153 merged into main), so it is no longer a known class
+  // and it stays here as the case that proved it. One test, so the ending's entry (helpers/stampedEndingExceptions.ts) covers both.
+  it("A↔B and A↔C, twice: the same digest in all three; a bundle twice changes nothing; a sender nobody admitted is refused", async () => {
+    await threeProcesses(SEED, runs.listed);
+    await threeProcesses(fixedCase(719699131, "the seed a fresh run found #2296 with, kept as its regression case"), runs.finding);
+  }, 1_800_000);
 });

@@ -1132,6 +1132,39 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The backend as a process of its own on a real Postgres that fails under it (packages/backend/src/test/dbFaults.integration.test.ts): sessions ended
+  # inside transactions, the leader lock's and the LISTEN connection; the Postgres container restarted; the backend killed mid-transaction; two desktop
+  # devices joined and exchanging. A random seed every night (the log's FAULT_SEED= line replays it). Every full real-Postgres run carries one short run of it.
+  scheduled-db-faults:
+    name: Scheduled — database faults
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily'
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Test Postgres
+        uses: ./.github/actions/test-postgres
+      - name: Database faults (3 runs of 40 steps, 2 devices; the container onden-pg is restarted by the test)
+        working-directory: packages/backend
+        env:
+          DATABASE_URL: postgres://onden:onden@localhost:5432/onden_test
+          FAULT_RUNS: "3"
+          FAULT_STEPS: "40"
+          FAULT_DEVICES: "2"
+          FAULT_PG_CONTAINER: onden-pg
+          # a new seed every night; without it the test runs its fixed default seed
+          FAULT_SEED: ${{ github.run_id }}
+        run: npm run test:db-faults
+      - name: Postgres logs (on failure)
+        if: failure()
+        run: docker logs onden-pg 2>&1 | tail -200
+
   # Every job here is sized to finish well inside two hours, and has its own `timeout`: a job still running at 2:00:00 was
   # cancelled with no log and no conclusion step (run of 2026-11-29: the three jobs that held a whole package's mutation
   # run or all the long property runs), so nobody saw why. A timeout below that turns a hang into a red job with its log.
@@ -1275,7 +1308,7 @@ jobs:
   scheduled-report:
     name: Scheduled — report
     runs-on: ubuntu-24.04
-    needs: [receipt, guard, repeat-changed, pairing-relay, backend, mutation-gate, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly, scheduled-bench, scheduled-lean, lean-changed]
+    needs: [receipt, guard, repeat-changed, pairing-relay, backend, mutation-gate, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-db-faults, scheduled-weekly, scheduled-bench, scheduled-lean, lean-changed]
     # extended=bench is a hand-started measurement for the budgets, not the scheduled record: its result is the bench job itself.
     if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && inputs.extended != 'bench' && github.repository_id == '1458528879'
     permissions:

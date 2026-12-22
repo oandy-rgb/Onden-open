@@ -19,7 +19,7 @@
 // closest are withImplicitStacks (how it is drawn) and insertAfter / removeComponent on a part;
 // those are what is checked.
 //
-// Known findings are `it.fails` below; the random properties leave out the class
+// Known findings are `itFailsBecause` below; the random properties leave out the class
 // so the shrinker can reach the next one.
 //
 // Replay:  PROPS_SEED=<seed> PROPS_RUNS=<n> npm run test:props -- siteDesign

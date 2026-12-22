@@ -8,14 +8,14 @@
 
 import { useEffect } from "react";
 import { dataSync, nodeMutations } from "./data";
-import { selectCanvases, useAppSelector, useOnline } from "./appStore";
+import { useOnline, useActiveCanvas, useBootstrapped, useCanvases, useAppSelector } from "./appStore";
 
 export function useAppData() {
   const data = useAppSelector((s) => s.data);
   const online = useOnline();
-  const bootstrapped = useAppSelector((s) => s.bootstrapped);
-  const canvases = useAppSelector(selectCanvases);
-  const activeCanvas = useAppSelector((s) => s.activeCanvas);
+  const bootstrapped = useBootstrapped();
+  const canvases = useCanvases();
+  const activeCanvas = useActiveCanvas();
 
   useEffect(() => dataSync.attachConnectivity(window), []);
 

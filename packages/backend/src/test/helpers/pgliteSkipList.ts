@@ -21,6 +21,7 @@ export const PGLITE_SKIPS: Readonly<Record<string, number>> = {
   "src/test/createNodeAuthority.integration.test.ts": 12,
   "src/test/dbConnectionLost.integration.test.ts": 3, // Postgres drops a connection the pool has lent out (pg_terminate_backend from a second connection); PGlite has one in-process connection and nothing to drop
   "src/test/dbDriver.integration.test.ts": 1,
+  "src/test/dbFaults.integration.test.ts": 1, // ends the Postgres server's sessions, refuses its connections, restarts it; PGlite has no server
   "src/test/eventTransaction.integration.test.ts": 2,
   "src/test/genesisStampsMigration.integration.test.ts": 1, // a write on a second connection while the migration is open; runs on real Postgres
   "src/test/idempotencyRollback.integration.test.ts": 1,

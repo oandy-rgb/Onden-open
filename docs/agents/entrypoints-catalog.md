@@ -11,7 +11,7 @@
 - 「守門」：`fe-`／`be-` 開頭是白名單規則（現況違規次數記在 `scripts/allowlist-baseline.json`，只准減少）；`guard:名稱` 是 `src/test/guards/名稱.guard.test.ts`。
 - 「為什麼」只在有人寫了才顯示：為什麼只能有一個、什麼時候用。
 
-## 介面零件（66）
+## 介面零件（67）
 
 ### 要讓使用者從一串選項裡選一個換成它，並在原位看到結果再決定存不存（換版型、換區塊樣式）
 
@@ -375,6 +375,17 @@ outline-offset: var(--ac-focus-offset);`
 - 取代：自己寫的 outline、outline-offset，以及在 :focus 規則裡用非焦點 token 的 box-shadow
 - 守門：`fe-css-focus-ring`、`fe-ts-focus-ring`
 - 為什麼：焦點框只有一種：2px 實線、焦點色、外距 2px（會被裁切的列用 --ac-focus-inset）。每個畫面長得一樣，鍵盤使用者才找得到焦點。
+
+### 要畫「目前選中的那一個」或「滑鼠滑過」的樣子
+
+- 入口：`frontend/src/styles/tokens.css`　項目 `css-state-look-token`
+- 寫法：`/* 清單、選單、側欄的一列 */ .row.active { background: var(--ac-selected); color: var(--ac-ink); }
+/* 分段選擇、篩選膠囊、切換按鈕 */ .choice[aria-pressed="true"] { background: var(--ac-accent); color: var(--ac-accent-ink); }
+/* 分頁 */ .tab--active { color: var(--ac-ink); box-shadow: var(--ac-bar-bottom); }
+/* 滑過 */ .row:hover { background: var(--ac-overlay-hover); }`
+- 取代：自己配的選取底色（accent-soft、overlay-selected、color-mix 淡色）、選取用滑過的底色、滑過用別的底色
+- 守門：`fe-css-state-look`、`fe-ts-state-look`
+- 為什麼：選取、按下、目前這一頁、滑過各只有一種樣子：清單列 --ac-selected、分段選擇 --ac-accent、分頁底線 --ac-bar-bottom、滑過 --ac-overlay-hover。選取不能和滑過同一個樣子；已選取的項目被滑過仍維持選取樣子。強制色彩模式的記號統一寫在 components/ui/ui.css。
 
 ### 要設圖示尺寸（lucide 圖示的 size）
 
@@ -1525,7 +1536,7 @@ export const isServerNode = (value: unknown): value is ServerNode => ServerNode.
 
 ### 元件或程式要讀 appStore 裡的狀態（筆記、標籤、上線狀態、選取中的筆記…）
 
-- 入口：`frontend/src/lib/appStore.ts`（`useNode`、`getNode`）　項目 `store-read-named-hook`
+- 入口：`frontend/src/lib/appStore.ts`（`useNode`、`getNode`、`useSelectedId`、`useMembershipGated`、`useOverviewNodes`、`useDraftOf`、`useModulesSwitchedOn`、`watchOpenNote`）　項目 `store-read-named-hook`
 - 寫法：`import { getNode, useNode } from "./lib/appStore";
 export const useTitle = (id: string) => useNode(id)?.title; // 元件內用具名 hook
 export const titleOf = (id: string) => getNode(id)?.title; // 事件處理、非 React 程式用具名讀取

@@ -1,6 +1,6 @@
 import { Suspense, type ComponentProps, type ReactNode } from "react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
-import { useAppSelector, useOnline } from "../../lib/appStore";
+import { useOnline, useAllNodes, useTagRows, useTaskRows, useHomeNodeId } from "../../lib/appStore";
 import { useCapabilities } from "../../lib/capabilities";
 import { nodeActions } from "../../lib/data";
 import type { ModuleTarget } from "../../modules";
@@ -53,7 +53,10 @@ export default function NotesCenter({
 }: Props) {
   const { selectedNode, selectedTag, openNote, openTag } = focus;
   const { overviewSelectedNode, nodeVersions } = overview;
-  const data = useAppSelector((s) => s.data);
+  const nodes = useAllNodes();
+  const tags = useTagRows();
+  const tasks = useTaskRows();
+  const homeNodeId = useHomeNodeId();
   const online = useOnline();
   // A tag's structure is the owner's (lib/capabilities canEdit of a class_tag).
   const { canEdit } = useCapabilities(online);
@@ -81,7 +84,7 @@ export default function NotesCenter({
   if (selectedTag && notesView !== "canvas") {
     return (
       <Suspense fallback={loading}>
-        <SchemaLens tag={selectedTag} online={online} onSaved={refresh} nodes={data.nodes} onOpenNode={openNote} allTags={data.tags ?? []} onDeleteNode={nodeActions.delete}
+        <SchemaLens tag={selectedTag} online={online} onSaved={refresh} nodes={nodes} onOpenNode={openNote} allTags={tags ?? []} onDeleteNode={nodeActions.delete}
           canManage={canEdit({ node_type: TAG_NODE_TYPE, space_id: null })} onOpenTagsOverview={openTagsOverview} />
       </Suspense>
     );
@@ -91,13 +94,13 @@ export default function NotesCenter({
       <Suspense fallback={loading}>
         {/* D5 — on the home node, orientation comes for free: the auto
             strip sits above the node's own (optional) MOC markdown. */}
-        {overviewSelectedNode && overviewSelectedNode.id === data.workspace.home_node_id && (
+        {overviewSelectedNode && overviewSelectedNode.id === homeNodeId && (
           <HomeStart
-            allTags={data.tags ?? []}
+            allTags={tags ?? []}
             homeNodeId={overviewSelectedNode.id}
-            nodes={data.nodes}
-            tasks={data.tasks}
-            pinnedTags={(data.tags ?? []).filter((tag) => pinnedTagViewIds.includes(tag.id))}
+            nodes={nodes}
+            tasks={tasks}
+            pinnedTags={(tags ?? []).filter((tag) => pinnedTagViewIds.includes(tag.id))}
             onOpenNode={openNote}
             onOpenToday={() => void openDailyNote()}
             onSetTodayMood={(mood) => void setTodayMood(mood)}

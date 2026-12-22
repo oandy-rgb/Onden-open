@@ -28,7 +28,9 @@
  *    格子（`cells`）不丟：提案沒有把它們列在可以丟的裡面（它們是內容，已結束的早被 `norm` 去掉）。作者與時間不在模型裡。
  * 7. **性質 5 的第二句**：提案寫 `¬ superseded S c → c ∈ rescue S`，沒寫 `c` 要在哪裡。在 `S.cells`（已正規化）裡時這句幾乎是定義；
  *    測試用較強的版本：`c` 是這台**收到過**的任何一格（含之後被去掉的）。
- * 8. **`drop` 的「`S` 裡沒有的元素」**：照集合的元素相等（整筆記錄相同），不是只比 `Dot`。
+ * 8. **`drop` 的「`S` 裡沒有的元素」**：生命事件與按掉照集合的元素相等（整筆記錄相同）；格子按**身分**認（`writeKey`：號碼、欄位、代、`saw`，不看值），
+ *    `S` 裡有同一筆寫入的任何一份副本（含沒有值的）就算有。與實作認元素的方式（`unit.ts` 的 `cellKey`）和 Lean 的 `drop`（`HasCopy`）一致；
+ *    不比含值的內容，不然只握有沒有值的副本的一台會把後到的有值那份丟掉。
  *
  * ## 三個反例與它們的修正（都只在送達不照因果順序或只送一部分時發生；提案已照修正改，第 2.8、2.11、2.12 節）
  *
@@ -565,9 +567,11 @@ export function meetFrontiers(all: readonly Frontier[]): Frontier {
 export function drop(F: Frontier, S: State, T: State): State {
   const keep = <X extends { dot: Dot }>(mine: ReadonlyMap<string, X>, theirs: ReadonlyMap<string, X>): Map<string, X> =>
     new Map([...theirs].filter(([k, x]) => !(dotLeq(x.dot, F) && !mine.has(k))));
+  // 格子：這一台有沒有它，按身分（同一筆寫入的任何一份副本），不看值。
+  const mineWrites = new Set([...S.cells.values()].map(writeKey));
   return {
     lives: keep(S.lives, T.lives),
-    cells: keep(S.cells, T.cells),
+    cells: new Map([...T.cells].filter(([, c]) => !(dotLeq(c.dot, F) && !mineWrites.has(writeKey(c))))),
     dismissals: keep(S.dismissals, T.dismissals),
     keptLife: T.keptLife,
   };

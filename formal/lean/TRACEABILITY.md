@@ -19,7 +19,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 「合併核心一帶的隨機或窮舉測試」由守門自己找（規則寫在守門檔頭）：`src/test` 底下檔名有 `stamp`、在 `permanentDeleteRef/` 裡、或用到合併核心或它的模擬器（`spine/stampedMerge/`、`helpers/stampedSim/`、`helpers/permanentDeleteRef/`、`helpers/syncSim/`、`helpers/leanDifferential`、`helpers/stampedDbVsModel`）的測試檔，
 其中用了 fast-check、種子亂數（`distSim/rng`）、窮舉器（`stampedSim/exhaustive`、`permanentDeleteRef/explore`）或模擬器的產生器的。新加這樣的測試檔而沒列在第二張表，守門會紅。
 
-統計（守門核對）：定理 50 條：實作端有測試 32 條、未涵蓋 18 條。性質測試 37 個：對應到定理 21 個、模型沒有 16 個。
+統計（守門核對）：定理 65 條：實作端有測試 32 條、未涵蓋 33 條。性質測試 37 個：對應到定理 23 個、模型沒有 14 個。
 
 ## 定理 → 實作端的測試
 
@@ -31,8 +31,8 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 | `Onden.merge_assoc` | `stampedMergeAlgebra.test.ts › every order and grouping of three nodes`、`stampedLifeAlgebra.test.ts › associative` | |
 | `Onden.merge_assoc_reachable` | `stampedLifeAlgebra.test.ts › associative`、`stampedMergeFindings.test.ts › merge(merge(a, b), c) is merge(a, merge(b, c))` | |
 | `Onden.step_inflates` | `stampedLifeAlgebra.test.ts › every local change only grows the state`、`stampedPartialTheorems.test.ts › 兩個欄位、整份送達` | 後者也檢查收件那一步 |
-| `Onden.convergence` | `stampedMergeSim.test.ts › uniform mix of every kind of change`、`stampedMergeSim.test.ts › heavy loss and duplication`、`stampedPartialTheorems.test.ts › 兩個欄位、整份送達`、`stampedBundle.integration.test.ts › a third node that only exchanges with the first (star)` | 模擬器的網路會丟包、重送、延遲、重排；資料庫上三台星狀交換 |
-| `Onden.convergence_after_exchange` | `stampedBundle.integration.test.ts › after both wrote without exchanging: the same rows, stamps and heads`、`stampedSawThreeNodes.integration.test.ts › the same stamps and heads with the same saw on all three` | 資料庫上兩台互送一次之後相同 |
+| `Onden.convergence` | `stampedMergeSim.test.ts › uniform mix of every kind of change`、`stampedMergeSim.test.ts › heavy loss and duplication`、`stampedPartialTheorems.test.ts › 兩個欄位、整份送達`、`stampedBundle.integration.test.ts › a third node that only exchanges with the first (star)`、`stampedSawExactness.test.ts › 每一步核對`、`stampedDbVsModel.integration.test.ts`、`stampedOtherGenerationsOrder.integration.test.ts › a note made again here` | 模擬器的網路會丟包、重送、延遲、重排；資料庫上三台星狀交換；存法（#2767）：收到同一批的兩台，存的樣子也相同：純函式存的一列（頭與順序）逐字相同；資料庫上兩台模型相同的列，標記列與頭逐欄相同（每一步）；每台 `storeUnit(readUnit(u))` 不改資料庫 |
+| `Onden.convergence_after_exchange` | `stampedBundle.integration.test.ts › after both wrote without exchanging: the same rows, stamps and heads`、`stampedSawThreeNodes.integration.test.ts › the same stamps and heads with the same saw on all three` | 資料庫上兩台互送一次之後相同；存法（#2767）：收到同一批的兩台，存的樣子也相同：交換之後每台的標記列與頭逐欄相同（含 `kept_value`、`valueless`、`parts`、代數），每台存的樣子是讀到的狀態的函數 |
 | `Onden.inv_reachable` | 未涵蓋：證明用的不變條件，講的是模型裡才有的「宇宙」與「每台收到過的」（號碼沒出現過、看過是遞移的、`closed`、`together`）；實作沒有這兩樣東西。其中「每台的狀態＝它收到過的合起來」由 `partial_inv_reachable` 那一列的測試檢查 | |
 | `Onden.old_gen_not_head` | `stampedRowsVsStore.test.ts › a write of generation 1 the deleter had not seen: neither shows it, both keep it`、`stampedPartialTheorems.test.ts › 兩個欄位、整份送達` | |
 | `Onden.seen_is_gone` | `stampedRowsVsStore.test.ts › control: a delete that had seen the write ends it, in both`、`stampedPartialTheorems.test.ts › 兩個欄位、整份送達` | |
@@ -51,13 +51,28 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 | `Onden.compact_then_receive` | 未涵蓋：同上，產品還沒有壓實 | |
 | `Onden.creceive_comm` | 未涵蓋：同上，產品還沒有壓實 | |
 | `Onden.creceive_assoc` | 未涵蓋：同上，產品還沒有壓實 | |
+| `Onden.acked_mono` | 未涵蓋：確認單調；產品還沒有確認（`acked`）與壓實（第 7 批）。參考模型的 `ackedOf`、`drop` 在 `permanentDeleteRef/` 的測試（模型對模型） | |
+| `Onden.acked_pstep` | 未涵蓋：確認單調（一步）；產品還沒有確認（`acked`）與壓實（第 7 批）。參考模型的 `ackedOf`、`drop` 在 `permanentDeleteRef/` 的測試（模型對模型） | |
+| `Onden.acked_pfuture` | 未涵蓋：確認單調（多步）；產品還沒有確認（`acked`）與壓實（第 7 批）。參考模型的 `ackedOf`、`drop` 在 `permanentDeleteRef/` 的測試（模型對模型） | |
+| `Onden.acked_max` | 未涵蓋：確認是最大的收齊號碼；產品還沒有確認（`acked`）與壓實（第 7 批）。參考模型的 `ackedOf`、`drop` 在 `permanentDeleteRef/` 的測試（模型對模型） | |
+| `Onden.acked_received` | 未涵蓋：確認不超過真的收齊的；產品還沒有確認（`acked`）與壓實（第 7 批）。參考模型的 `ackedOf`、`drop` 在 `permanentDeleteRef/` 的測試（模型對模型） | |
+| `Onden.acked_lt_next` | 未涵蓋：確認只涵蓋已發出的號碼；產品還沒有確認（`acked`）與壓實（第 7 批）。參考模型的 `ackedOf`、`drop` 在 `permanentDeleteRef/` 的測試（模型對模型） | |
+| `Onden.acked_stableFor` | 未涵蓋：一台自己的確認對它自己穩定；產品還沒有確認（`acked`）與壓實（第 7 批）。參考模型的 `ackedOf`、`drop` 在 `permanentDeleteRef/` 的測試（模型對模型） | |
+| `Onden.stableFor_of_acked` | 未涵蓋：確認推出對這一台穩定（格子按身分認）；產品還沒有確認（`acked`）與壓實（第 7 批）。參考模型的 `ackedOf`、`drop` 在 `permanentDeleteRef/` 的測試（模型對模型） | |
+| `Onden.ackFrontier_good` | 未涵蓋：報告取最小值是好邊界；產品還沒有確認（`acked`）與壓實（第 7 批）。參考模型的 `ackedOf`、`drop` 在 `permanentDeleteRef/` 的測試（模型對模型） | |
+| `Onden.acks_compact_then_receive` | 未涵蓋：確認接上 7b；產品還沒有確認（`acked`）與壓實（第 7 批）。參考模型的 `ackedOf`、`drop` 在 `permanentDeleteRef/` 的測試（模型對模型） | |
+| `Onden.acks_creceive_comm` | 未涵蓋：確認接上 7c 交換；產品還沒有確認（`acked`）與壓實（第 7 批）。參考模型的 `ackedOf`、`drop` 在 `permanentDeleteRef/` 的測試（模型對模型） | |
+| `Onden.goodFrontier_join` | 未涵蓋：已知裝置加入；產品還沒有確認（`acked`）與壓實（第 7 批）。參考模型的 `ackedOf`、`drop` 在 `permanentDeleteRef/` 的測試（模型對模型） | |
+| `Onden.goodFrontier_sub` | 未涵蓋：已知裝置移除；產品還沒有確認（`acked`）與壓實（第 7 批）。參考模型的 `ackedOf`、`drop` 在 `permanentDeleteRef/` 的測試（模型對模型） | |
+| `Onden.unsafe_ack_breaks_compaction` | 未涵蓋：收到任一份就算的確認的反例；產品還沒有確認（`acked`）與壓實（第 7 批）。參考模型的 `ackedOf`、`drop` 在 `permanentDeleteRef/` 的測試（模型對模型） | |
+| `Onden.drop_by_bare_keeps_value` | 未涵蓋：`drop` 按身分認的反例；產品還沒有確認（`acked`）與壓實（第 7 批）。參考模型的 `ackedOf`、`drop` 在 `permanentDeleteRef/` 的測試（模型對模型） | |
 | `Onden.Counterexample.original_dismiss_not_assoc` | `stampedLife.test.ts › first case (PR #2335)`、`stampedExhaustivePlanted.test.ts › first case, with a set-aside that records only the chosen cell` | 實作照修正版：同一情境每一種分組都一樣；植入初稿的按掉就紅 |
 | `Onden.partial_inv_reachable` | `stampedPartialTheorems.test.ts › 兩個欄位、改名、亂序與只送一部分` | 每組結尾：每一台收到過的元素換一種先後、一個一個重新合起來，等於它的狀態（`Core.st`） |
 | `Onden.reachable_preachable` | 未涵蓋：講兩個模型之間的關係（整份送達是部分送達的特例），實作沒有對應的東西 | |
 | `Onden.partial_merge_assoc` | `stampedPartialTheorems.test.ts › 兩個欄位、改名、亂序與只送一部分` | |
 | `Onden.partial_merge_idem` | `stampedPartialTheorems.test.ts › 兩個欄位、改名、亂序與只送一部分` | |
 | `Onden.partial_step_inflates` | `stampedPartialTheorems.test.ts › 兩個欄位、改名、亂序與只送一部分` | |
-| `Onden.partial_convergence` | `stampedPartialTheorems.test.ts › 兩個欄位、改名、亂序與只送一部分`、`stampedExhaustive.test.ts › no step of any interleaving fails` | 後者窮舉「一個改動的每一格各自送」 |
+| `Onden.partial_convergence` | `stampedPartialTheorems.test.ts › 兩個欄位、改名、亂序與只送一部分`、`stampedExhaustive.test.ts › no step of any interleaving fails`、`leanModel.lean.test.ts › 兩個欄位、亂序與只送一部分`、`stampedSawExactness.test.ts › 每一步核對` | `stampedExhaustive.test.ts` 窮舉「一個改動的每一格各自送」；存法（#2767）：收到同一批的兩台，存的樣子也相同：部分送達下收到同一組元素的兩台，純函式存的一列逐字相同（Lean 對拍的第 4 條） |
 | `Onden.seen2_is_gone` | 未涵蓋：單列產生器沒有模擬另一端的代數與刪除 | |
 | `Onden.valued_wins` | `leanModel.lean.test.ts › 有值勝過無值` | 比對兩種到達順序 |
 | `Onden.cleared_is_ordinary` | `leanModel.lean.test.ts › 清空的格照原樣送` | 清空也參與欄位衝突 |
@@ -80,9 +95,9 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 
 | 測試 | 斷言的性質 | 對應的定理 |
 | --- | --- | --- |
-| `leanModel.lean.test.ts` | Lean 執行檔、參考模型、實作三方每一台的檢視相同（整份送達、亂序與只送一部分、改名） | `Onden.pick_is_part`、`Onden.dedup_same`、`Onden.partial_inv_reachable`、`Onden.Counterexample.DotSeen.dot_seen_loses_unseen`；三方檢視相同，所以部分送達版定理 1–6 對執行檔走過的狀態成立，也對實作的檢視成立 |
+| `leanModel.lean.test.ts` | Lean 執行檔、參考模型、實作三方每一台的檢視相同（整份送達、亂序與只送一部分、改名）；收到同一組元素的兩台，實作存的一列（頭與順序）逐字相同 | `Onden.pick_is_part`、`Onden.dedup_same`、`Onden.partial_inv_reachable`、`Onden.Counterexample.DotSeen.dot_seen_loses_unseen`；三方檢視相同，所以部分送達版定理 1–6 對執行檔走過的狀態成立，也對實作的檢視成立 |
 | `stampedPartialTheorems.test.ts` | Partial.lean 定理 1–6 的結論直接在實作上（每一步、每組結尾），含負向對照 | `Onden.partial_merge_assoc`、`Onden.partial_merge_idem`、`Onden.partial_step_inflates`、`Onden.partial_convergence`、`Onden.partial_inv_reachable`、`Onden.partial_seen_stays_gone`、`Onden.partial_received_unseen_is_rescued`、`Onden.partial_received_newer_is_pending`、`Onden.partial_no_resurrection`、`Onden.no_resurrection_here_fails`、`Onden.old_gen_not_head`、`Onden.merge_comm` |
-| `stampedSawExactness.test.ts` | 實作「每個來源一個最大序號」的 `saw`、刪除的 `seen`、按掉的 `items` 展開後＝模型的點集合；每一步檢視相同 | `Onden.partial_received_newer_is_pending`、`Onden.pending_reachable`、`Onden.partial_received_unseen_is_rescued`；模型沒有：`saw` 的存法（模型用集合，等價靠這個測試） |
+| `stampedSawExactness.test.ts` | 實作「每個來源一個最大序號」的 `saw`、刪除的 `seen`、按掉的 `items` 展開後＝模型的點集合；每一步檢視相同；收到同一組元素的兩台，存的一列逐字相同 | `Onden.partial_convergence`、`Onden.convergence`、`Onden.partial_received_newer_is_pending`、`Onden.pending_reachable`、`Onden.partial_received_unseen_is_rescued`；模型沒有：`saw` 的存法（模型用集合，等價靠這個測試） |
 | `stampedLifeAlgebra.test.ts` | 窮舉走到的每個狀態上：冪等、交換、結合、本機操作只長不縮 | `Onden.merge_idem_reachable`、`Onden.merge_comm`、`Onden.merge_assoc_reachable`、`Onden.step_inflates` |
 | `stampedMergeAlgebra.test.ts` | 一個 unit 的寫入任何順序、重複、分組都一樣；資料庫的列合併（`rows.ts`）也一樣 | `Onden.merge_comm`、`Onden.merge_assoc`、`Onden.merge_idem` |
 | `stampedMergeFindings.test.ts` | 重建之後沒建立的欄位的寫入進救回；三份狀態的結合律 | `Onden.merge_assoc_reachable`、`Onden.received_unseen_is_rescued` |
@@ -101,8 +116,8 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 | `stampedSawThreeNodes.integration.test.ts` | 三個資料庫隨機寫、隨機兩兩交換，結尾每台的標記與 `saw` 相同 | `Onden.convergence_after_exchange`；模型沒有：外鍵清空的欄位、資料庫落地 |
 | `stampedHangingRescueUnheld.integration.test.ts` | 掛在筆記上的列（值、卡片位置），刪的人沒握有的進救回（資料庫逐步對模型） | `Onden.received_unseen_is_rescued`；模型沒有：子列放在別的表（模型把子列當成父列的欄位） |
 | `stampedTouchRescueUnheld.integration.test.ts` | 「碰過」（後寫贏）刪的人沒握有的進救回 | `Onden.received_unseen_is_rescued`；模型沒有：後寫贏的欄位在資料庫只存一個 |
-| `stampedDbVsModel.integration.test.ts` | 三台資料庫隨機寫與交換，每一步資料庫＝純函式 | 模型沒有：資料庫落地（比的是資料庫與實作的純函式；純函式與 Lean 的對照是 `leanModel.lean.test.ts`） |
-| `stampedDbVsModelExhaustive.integration.test.ts` | 同上，兩台、一則筆記的每一段短歷史 | 模型沒有：資料庫落地（同上） |
+| `stampedDbVsModel.integration.test.ts` | 三台資料庫隨機寫與交換，每一步資料庫＝純函式；兩台模型相同的列，資料庫存的標記列與頭逐欄相同；結尾每台 `storeUnit(readUnit(u))` 不改資料庫 | `Onden.convergence`（在存法上：同一狀態同一存法）；模型沒有：資料庫落地（比的是資料庫與實作的純函式；純函式與 Lean 的對照是 `leanModel.lean.test.ts`） |
+| `stampedDbVsModelExhaustive.integration.test.ts` | 同上，兩台、一則筆記的每一段短歷史 | `Onden.convergence`（在存法上，同上）；模型沒有：資料庫落地（同上） |
 | `snapshotBrought.integration.test.ts` | 從快照加入之後握有的和來源完全相同、之後的交換收斂 | `Onden.convergence_after_exchange`；模型沒有：快照與加入（傳輸） |
 | `syncSimulator.integration.test.ts` | 三台經 HTTP 同步，離線線上交錯，打的字不丟、最後相同 | 模型沒有：HTTP 同步協定、內文的文字合併、離線佇列（模型的值是不透明的） |
 | `syncSimulatorMembers.integration.test.ts` | 同上，加上成員與權限 | 模型沒有：權限與成員 |

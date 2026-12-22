@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ContentNode } from "../lib/api";
 import { drafts, noteActionsFor, useShownStatus, useTasksRead, type ReadStatus } from "../lib/data";
-import { useAppSelector, useOnline, useTagRows, useAllNodes } from "../lib/appStore";
+import { useOnline, useTagRows, useAllNodes, useCanvasMemberships, useEdges } from "../lib/appStore";
 import { useCapabilities } from "../lib/capabilities";
 import { t } from "../lib/i18n";
 import { pendingItems } from "../lib/aiSuggestions";
@@ -70,14 +70,14 @@ export function useNoteFunctions(node: ContentNode | null, nav: NoteFunctionNav,
   const isImported = useModuleFilter();
   const online = useOnline();
   const nodes = useAllNodes();
-  const edges = useAppSelector((s) => s.data.edges);
+  const edges = useEdges();
   const tasksRead = useTasksRead({ noteId: node?.id ?? null });
   const tasks = tasksRead.value;
   const tasksLoading = tasksRead.status === "loading";
   const tasksUnreadable = tasksRead.status === "unreadable";
   const tasksStatus = useShownStatus(tasksRead);
   const tags = useTagRows();
-  const memberships = useAppSelector((s) => s.data.canvas_memberships);
+  const memberships = useCanvasMemberships();
   const caps = useCapabilities(online);
   const canEdit = !!node && caps.canEdit(node);
   const body = node ? drafts.read(node.id)?.markdown ?? node.markdown ?? "" : "";

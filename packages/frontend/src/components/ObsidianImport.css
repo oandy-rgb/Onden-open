@@ -157,8 +157,8 @@
   color: var(--ac-muted);
   cursor: pointer;
 }
-.sidebar-search-toggle:hover,
-.sidebar-search-toggle[aria-expanded="true"] { color: var(--ac-ink); background: var(--ac-raised); }
+.sidebar-search-toggle:hover { color: var(--ac-ink); background: var(--ac-overlay-hover); }
+.sidebar-search-toggle[aria-expanded="true"] { color: var(--ac-ink); background: var(--ac-selected); }
 .sidebar-search-toggle:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 @media (max-width: 900px), (pointer: coarse) {
   .sidebar-search-toggle { width: 44px; height: var(--ac-tap); }
@@ -269,8 +269,7 @@
   border-radius: var(--ac-radius-md) 0 0 var(--ac-radius-md);
 }
 .obsidian-group-toggle:hover {
-  background: color-mix(in srgb, var(--ac-accent) 8%, transparent);
-  color: var(--ac-accent);
+  background: var(--ac-overlay-hover);
 }
 .obsidian-group-title {
   font-weight: var(--ac-fw-semibold);
@@ -318,14 +317,7 @@
 }
 .obsidian-page-row:has(.obsidian-page-button.active),
 .obsidian-group-header:has(.obsidian-page-button.active) {
-  border-color: color-mix(in srgb, var(--ac-accent) 24%, var(--ac-line));
-  /* A flat surface-strong tint was indistinguishable from hover in dark mode:
-     the dedicated selected overlay plus a short accent bar inside the left edge
-     keeps the selected row >=3:1 against the rail. A bar, not a 2px left border:
-     the border bent round the corners like a bracket hugging the ▸ (2026-11-02). */
-  background:
-    linear-gradient(var(--ac-accent), var(--ac-accent)) left 2px center / 3px 55% no-repeat,
-    var(--ac-overlay-selected);
+  background: var(--ac-selected);
 }
 .obsidian-page-button:hover { color: var(--ac-ink); }
 .obsidian-page-button.active { color: var(--ac-ink); }
@@ -347,7 +339,7 @@
 /* Keyboard focus must reveal the button it landed on. */
 .obsidian-delete-btn:focus-visible { opacity: 1; }
 .obsidian-delete-btn:hover {
-  background: var(--ac-danger-soft);
+  background: var(--ac-overlay-hover);
   color: var(--ac-danger);
 }
 .obsidian-main {
@@ -393,7 +385,7 @@
   transition: background var(--onden-motion-fast) var(--onden-motion-ease), border-color var(--onden-motion-fast) var(--onden-motion-ease);
 }
 .obsidian-prop-strip .prop-tag:hover {
-  background: var(--ac-accent-tint-7);
+  background: var(--ac-overlay-hover);
   border-color: var(--ac-accent-tint-38);
 }
 .obsidian-title-input {
@@ -447,7 +439,7 @@
   cursor: pointer;
 }
 .obsidian-save-button.unsaved:hover {
-  background: var(--ac-accent-hover);
+  /* appearance-ok css-state-look: 實心按鈕滑過是加深自己的底色，不是加一層淡色 */ background: var(--ac-accent-hover);
 }
 /* The server refused the write (4xx). Loud, clickable retry — never reads as
    "saved". Uses the oxblood accent as a danger cue. */
@@ -458,7 +450,7 @@
   cursor: pointer;
 }
 .obsidian-save-button.rejected:hover {
-  background: var(--ac-accent);
+  /* appearance-ok css-state-look: 實心按鈕滑過是加深自己的底色，不是加一層淡色 */ background: var(--ac-accent);
   color: var(--ac-accent-ink);
 }
 .obsidian-transition-btn {
@@ -634,7 +626,7 @@
   display: inline-flex; color: inherit; background: none; border: 0; border-radius: var(--ac-radius-full);
   padding: var(--ac-space-1); cursor: pointer; opacity: var(--ac-opacity-disabled);
 }
-.prop-tag--applied .prop-tag-remove:hover { opacity: 1; background: var(--ac-accent-soft); }
+.prop-tag--applied .prop-tag-remove:hover { opacity: 1; background: var(--ac-overlay-hover); }
 .obsidian-prop-strip .prop-tag--add {
   display: inline-flex; align-items: center; gap: var(--ac-space-2); color: var(--ac-ink);
   background: transparent; border: var(--ac-border-thin) dashed var(--ac-line);
@@ -649,7 +641,8 @@
 .ui-popover.title-tag-popover { min-width: 200px; max-height: 240px; padding: var(--ac-space-2); font-size: var(--ac-fs-small); }
 .title-tag-options { margin: 0; padding: 0; list-style: none; }
 .title-tag-options li { padding: var(--ac-space-4) var(--ac-space-4); border-radius: var(--ac-radius-md); cursor: pointer; }
-.title-tag-options li.active, .title-tag-options li:hover { background: var(--ac-accent-tint-7); }
+.title-tag-options li:hover { background: var(--ac-overlay-hover); }
+.title-tag-options li.active, .title-tag-options li.active:hover { background: var(--ac-selected); }
 .title-tag-options .title-tag-create { color: var(--ac-accent); }
 .title-tag-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); font-size: var(--ac-fs-caption); }
 .title-tag-confirm button {

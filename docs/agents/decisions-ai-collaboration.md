@@ -370,3 +370,14 @@ AI 工作階段的整組復原，或在 `mutate` 附近加「某種操作者只�
 擁有者在設定 › AI 把某個 AI 切成「直接改」，以及建議功能出現之前就存在的舊 AI。`aiDirectWriteDoors.integration.test.ts` 用真正的 app 把每一條寫入路由都以擁有者身分試一遍，
 找到的入口集合必須和清單完全相同：多一個入口要先寫進清單（審查看得到），少一個要先從清單拿掉。清單由 `npm run ratchet:check`（`// ratchet:list`）保證只減不增。
 測試裡的「對照」案例確認探測本身看得到新出現的直接寫入者，且送出的請求都被接受（被拒絕的請求同樣看不到新入口，不能當成「沒有入口」）。
+
+## 設定 › AI 一行說明誰在回答（業主 2026-12-10，`feat/ai-answerer-trust-label`）
+
+業主用兩個回答者：筆電上的回答程式（看管模式），和一個 Onden 啟動不了、也看管不到的外部 AI 服務（回答程式的外部模式）。業主決定**只在設定 › AI 放一行**，不做每則回答的標記、不做第一次使用的同意對話框。
+
+- **一行字**（`settings/ai/Answerer.tsx` 的 `AnswererLine`，AI 卡片與「編輯 AI」的連線區都用它）：看管＝「已看管：只能用 Onden 的工具（哪台、哪個工具）」；外部＝「外部 AI：Onden 管不到它的其他能力，問題與相關筆記會送到〈服務名〉」；最近一次輪詢或領取沒帶回報（換成別的程式、自己寫的腳本）就清掉、不顯示；角色改用 API 跑時也不顯示（回報留著，改回連線碼後要等下一次輪詢才更新或清掉）。
+- **來源**：回答程式在 `pending` 與 `claim` 帶可選的 `answerer_mode`、`answerer_tool`、`answerer_host`（看管）或 `answerer_name`（外部，`--name`）查詢參數（`ai-answerer` 的 `protocol.mjs` `AnswererReport`）。伺服器（`routes/mcpSessions.ts` 的 `AnswererReportQuery`、`services/aiRoles.ts` 的 `touchRunnerSeen`）存每個角色最後一次輪詢或領取時的回報（`agent_runners.answerer_*`，migration 319；那次沒帶就清空）；格式不對就當作沒回報，不讓輪詢失敗。`GET /api/ai/roles` 回 `answerer`。
+- **服務名稱可由擁有者改**：`PATCH /api/ai/roles/:actor_id` 的 `external_service_name`（`setExternalServiceName`，事件 `AI_ROLE_SERVICE_NAMED`，只有擁有者）；有設就蓋過回報的名稱，留空回到回報的名稱。連線碼的 AI 在「編輯 AI」才有這個欄位。
+- **每個工作階段記下回答方式**：`claim` 時寫 `agent_sessions.answered_by_mode`，只存資料、不逐則顯示。
+- **這一行只是資訊，不是安全控制**：拿到連線碼的程式想報什麼都可以，沒有任何允許或拒絕依它判斷。看管模式的保證在回答程式本身（[ai-client-on-a-machine.md](../self-host/ai-client-on-a-machine.md)），不在這一行。
+- 兩種設計比較過：A＝回報另開一個端點，B＝附在既有的 `pending`／`claim`。選 B：每次輪詢都是最新的，不多一個要保護的入口，舊的回答程式與自己寫的腳本不帶參數也照常運作。

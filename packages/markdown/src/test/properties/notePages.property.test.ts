@@ -5,11 +5,12 @@
 //   (b) the same for three or more heads in any order: heads folded in a fixed order (sorted by value) give the same list whatever
 //       order they arrived in; folded pairwise in ANY order they give the same pages (the set), and every device's own order is kept.
 //       Exact bytes for any pairwise order do NOT hold where a base page that one device deleted stood between pages other devices
-//       added, nor with no base (pinned with it.fails below): the distributed core folds heads in a fixed order, as the first test says.
+//       added, nor with no base (pinned with itFailsBecause below): the distributed core folds heads in a fixed order, as the first test says.
 //   (c) with no base: the pages of both sides are kept, none removed, `clean: false`
 //   (d) never overlapping ranges, never a duplicate id (the result is a list the codec accepts)
 
 import { describe, it, expect } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig.js";
 import { parsePdfPageKey, decodeNotePages, encodeNotePages, expandNotePages, insertBlankPage, mergeNotePages, removeNotePage, type NotePages, type PageRun } from "../../notePages.js";
@@ -104,7 +105,7 @@ describe("mergeNotePages (properties)", () => {
   // at the same place can differ by the order the merges were made in):
   // A literal case (the shrunk counterexample of the property at seed 20261023): a random property under `it.fails` "passes" on a seed that
   // happens not to reach the limit, so with a fresh seed every run it would go red at random.
-  it.fails("(b) KNOWN LIMIT: pairwise in any order gives the same bytes — not when a base page one device deleted stood between pages two other devices added (the merge of the two loses where they stood)", () => {
+  itFailsBecause(/expected '\{"version":\d+(?:\.\d+)?,"runs":\[\{"id":"b\d+(?:\.\d+)?","kind…' to be '\{"version":\d+(?:\.\d+)?,"r/)("(b) KNOWN LIMIT: pairwise in any order gives the same bytes — not when a base page one device deleted stood between pages two other devices added (the merge of the two loses where they stood)", () => {
     const blank = (id: string): PageRun => ({ id, kind: "blank" });
     const pages = (...ids: string[]): NotePages => ({ version: 1, runs: ids.map(blank) });
     const base = pages("b0", "b1");
@@ -113,7 +114,7 @@ describe("mergeNotePages (properties)", () => {
     for (const r of results) expect(r).toBe(results[0]);
   });
 
-  it.fails("(b) KNOWN LIMIT: with no base, three heads merged pairwise in a different order can differ in bytes (the first merge turns an order picked by key into a constraint of the next)", () => {
+  itFailsBecause(/expected '\{"version":\d+(?:\.\d+)?,"runs":\[\{"id":"z","kind"…' to be '\{"version":\d+(?:\.\d+)?,"r/)("(b) KNOWN LIMIT: with no base, three heads merged pairwise in a different order can differ in bytes (the first merge turns an order picked by key into a constraint of the next)", () => {
     const blank = (id: string): PageRun => ({ id, kind: "blank" });
     const list = (...ids: string[]): string => enc({ version: 1, runs: ids.map(blank) });
     const a = list("q", "a"), b = list("p"), c = list("z", "p");

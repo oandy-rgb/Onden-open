@@ -70,3 +70,19 @@ proved Onden.kept_is_step
 # #2357 的形狀：修正後三台一致；舊做法（收到時把外鍵清空）三台永遠不同
 proved Onden.Counterexample.Parent2357.parent_gen_converges
 proved Onden.Counterexample.Parent2357.fk_empty_diverges
+# 確認與邊界（Onden/Acks.lean）：確認單調、不超過收齊的；過時的報告取最小值是好邊界；接上 7b、7c；已知裝置的加入與移除；反例
+proved Onden.acked_mono
+proved Onden.acked_pstep
+proved Onden.acked_pfuture
+proved Onden.acked_max
+proved Onden.acked_received
+proved Onden.acked_lt_next
+proved Onden.acked_stableFor
+proved Onden.stableFor_of_acked
+proved Onden.ackFrontier_good
+proved Onden.acks_compact_then_receive
+proved Onden.acks_creceive_comm
+proved Onden.goodFrontier_join
+proved Onden.goodFrontier_sub
+proved Onden.unsafe_ack_breaks_compaction
+proved Onden.drop_by_bare_keeps_value

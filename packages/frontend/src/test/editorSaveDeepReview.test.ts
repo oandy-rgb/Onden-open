@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Deep review 2026-11-11 (docs/archive/deep-review-editor-2026-11-11.md): the smallest hand-built interleavings
-// for the findings that reproduced. `it.fails` pins the CORRECT behaviour: the suite stays green while the bug
+// for the findings that reproduced. `itFailsBecause` pins the CORRECT behaviour: the suite stays green while the bug
 // exists, and turns red (so the marker must go) the day it is fixed.
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: vi.fn() }));
 vi.mock("../lib/localDb", () => ({

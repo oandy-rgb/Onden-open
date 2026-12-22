@@ -150,6 +150,8 @@ const RolePatchBody = z.object({
   review_rule: z.enum(["suggest", "apply"]).optional(),
   default_runtime: z.string().refine(isRuntimeKind).optional(),
   enabled: z.boolean().optional(),
+  /** The owner's own name for the external service that answers for it; null or "" = use the reported one. */
+  external_service_name: z.string().max(AI_NAME_MAX).nullable().optional(),
 }).strict().refine((b) => Object.keys(b).length > 0, "nothing to change");
 router.patch("/roles/:actor_id", async (c) => {
   const actor = requireActor(c.get("actor"));
@@ -158,6 +160,7 @@ router.patch("/roles/:actor_id", async (c) => {
   const body = await parseBody(c, RolePatchBody);
   await patchRole(await getWorkspaceId(), agentActorId, {
     reviewRule: body.review_rule, defaultRuntime: body.default_runtime as never, enabled: body.enabled,
+    externalServiceName: body.external_service_name,
   }, { actor });
   const role = (await roleRuntimes(await getWorkspaceId(), { actor })).find((r) => r.actor_id === agentActorId);
   return c.json({ role });

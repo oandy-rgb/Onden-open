@@ -53,6 +53,7 @@
 // SAFETY: only runs against a *_test database; skips otherwise. Own workspace, own actor, own notes.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { randomUUID } from "node:crypto";
 import { CLIENT_PROTOCOL, CLIENT_PROTOCOL_HEADER } from "@onden/markdown";
@@ -628,7 +629,7 @@ describe.skipIf(!isTestDb)("review progress of one person on two devices (random
   // reports is the invariant that breaks. `it.fails`: when the defect is fixed the case turns red,
   // delete `.fails`. Found by the random run with PROPS_INCLUDE_KNOWN=1 (seed in each comment).
 
-  /** `REVIEW_PROPS_SHOW=1` prints what each named case breaks (an it.fails hides it). */
+  /** `REVIEW_PROPS_SHOW=1` prints what each named case breaks (an itFailsBecause hides it). */
   const clean = (problem: string | null) => {
     if (process.env.REVIEW_PROPS_SHOW) process.stderr.write(`[review props] ${expect.getState().currentTestName}\n  ${problem?.split("\n")[0] ?? "no problem (the defect is fixed?)"}\n`);
     expect(problem).toBeNull();
@@ -677,7 +678,7 @@ describe.skipIf(!isTestDb)("review progress of one person on two devices (random
     const problem = await play(flat, [{ t: "hold", kind: "suspend", dev: 0, pick: 0, again: false }, { t: "hold", kind: "tomorrow", dev: 1, pick: 0, again: false }], all);
     clean(problem);
   });
-  it.fails("FINDING status-day: a card due this afternoon is counted by the status page but not by the queue", async () => {
+  itFailsBecause(/expected 'numbers-agree: status \(by day\) = queu…' to be null/)("FINDING status-day: a card due this afternoon is counted by the status page but not by the queue", async () => {
     // Graded 02:00 UTC, due 4 days later at 02:00 UTC; at 01:00 UTC that day it is the same day but not yet due.
     const problem = await play(flat, [grade(), later(4 * 24 - 1)], all);
     clean(problem);
@@ -702,7 +703,7 @@ describe.skipIf(!isTestDb)("review progress of one person on two devices (random
       await run.cleanup();
     }
   });
-  it.fails("FINDING deck-subtree: a deck counts only its direct children, its study session covers the subtree", async () => {
+  itFailsBecause(/expected 'numbers-agree: deck \d+(?:\.\d+)? count \(subtree\)…' to be null/)("FINDING deck-subtree: a deck counts only its direct children, its study session covers the subtree", async () => {
     // Card 2 (note index) moves under card 3, which sits in deck 0: the session for deck 0 offers both.
     const problem = await play([0, 0, 0, 0], [{ t: "move", pick: 3, to: 4 }], all);
     clean(problem);

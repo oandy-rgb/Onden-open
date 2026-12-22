@@ -40,7 +40,7 @@
   background: transparent;
   touch-action: none;
 }
-.split-divider:hover, .split-divider:focus-visible { background: var(--ac-accent-soft); }
+.split-divider:hover, .split-divider:focus-visible { background: var(--ac-overlay-hover); }
 
 .split-pane {
   flex: 1 1 0;

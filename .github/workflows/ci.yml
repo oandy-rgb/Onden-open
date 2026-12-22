@@ -357,18 +357,25 @@ jobs:
       - name: Mutate the changed lines
         run: npm run mutation:gate
 
-  # The DB-gated files against a real Postgres, in four shards side by side: the files run one at a time (they share
-  # one test database), so a single job took 52 minutes on a hosted 2-core runner (2026-11-15). Each shard has its own
-  # Postgres; a skipped test fails its shard (src/test/helpers/pgliteSkipList.ts names the few that are PGlite-only).
+  # The DB-gated files against a real Postgres, in twelve shards side by side: the files run one at a time (they share
+  # one test database), so a single job took 52 minutes on a hosted 2-core runner (2026-11-15), and four shards dealt out by
+  # `vitest --shard` (a hash of the path) still took 56 to 109 minutes (2026-12-21). Each shard has its own Postgres; a skipped
+  # test fails its shard (src/test/helpers/pgliteSkipList.ts names the few that are PGlite-only). Setting up a shard costs about
+  # 1.5 minutes. The files are dealt out by how long each takes (scripts/ci/pgShardLib.mjs, the durations in
+  # scripts/ci/pg-shard-durations.json), each shard working out its own list from the same commit: every file the suite selects
+  # runs in exactly one shard, a file without a recorded duration included, and old durations only make a shard slower. The number
+  # twelve is written in this job's name, its suite step, the plan command's second argument and the matrix;
+  # scripts/ci/knownRedLib.mjs (POSTGRES_SHARDS) and scripts/ci/greenRunLib.sh (GREEN_RUN_WANT) count the same twelve, and
+  # postgresShardProblems fails the guard lane when one of them differs.
   backend-postgres:
-    name: Backend — real Postgres (${{ matrix.shard }}/4)
+    name: Backend — real Postgres (${{ matrix.shard }}/12)
     runs-on: ubuntu-24.04
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v7
 
@@ -429,12 +436,15 @@ jobs:
       # not a glob: `src/test/*.integration.test.ts` missed ~35 gated files.
       # A skipped test fails this step (src/test/helpers/pgliteSkipList.ts names
       # the few that are PGlite-only).
-      - name: Suite on real Postgres (shard ${{ matrix.shard }} of 4)
+      - name: Suite on real Postgres (shard ${{ matrix.shard }} of 12)
         working-directory: packages/backend
         env:
           ONDEN_TEST_RESULTS: ${{ github.workspace }}/test-results/backend-postgres.json
           DATABASE_URL: postgres://onden:onden@localhost:5432/onden_test
-        run: npx vitest run --shard=${{ matrix.shard }}/4
+        run: |
+          files=$(node ../../scripts/ci/pgShardPlan.mjs ${{ matrix.shard }} 12)
+          [ -n "$files" ] || { echo "shard ${{ matrix.shard }} has no test file"; exit 1; }
+          npx vitest run $files
 
       # Real client stack (frontend) against the real backend on this database:
       # the multi-device sync fault simulation (a network that drops, duplicates
@@ -442,6 +452,8 @@ jobs:
       # Found by the same rule the frontend's skip gate uses (the file reads
       # process.env.DATABASE_URL), not listed: a new database-gated file runs
       # here without touching this step. It reads the schema the run above built.
+      # It runs in shard 1 only and takes about 22 minutes (2026-12-21): when the shards are re-cut, check that shard 1
+      # plus this step is not the slowest.
       - name: Frontend tests that need a database
         if: (success() || failure()) && matrix.shard == 1
         working-directory: packages/frontend

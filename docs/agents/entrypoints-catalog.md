@@ -576,7 +576,7 @@ export const style = themeStyle("paper", null, "light");`
 
 ### 要知道現在有沒有網路、何時恢復連線
 
-- 入口：`frontend/src/lib/data/connectivity.ts`（`attachConnectivity`、`RECONNECT_RETRY_MS`）；`frontend/src/lib/browserNetwork.ts`（`isBrowserOnline`、`prefersSavedData`）　項目 `connectivity`
+- 入口：`frontend/src/lib/data/connectivity.ts`（`attachConnectivity`、`RECONNECT_RETRY_MS`）；`frontend/src/lib/browserNetwork.ts`（`isBrowserOnline`、`connectionForRead`、`prefersSavedData`）　項目 `connectivity`
 - 寫法：`import { attachConnectivity } from "./lib/data/connectivity";
 // 只問瀏覽器現在有沒有網路／是否開省流量：
 import { isBrowserOnline } from "./lib/browserNetwork";`

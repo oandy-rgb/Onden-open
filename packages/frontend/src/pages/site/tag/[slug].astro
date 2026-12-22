@@ -35,6 +35,7 @@ const brand = siteName(data?.site.brand, data?.title);
     pageTitle={`${found.page.name} — ${brand}`}
     canonical={publicUrl(Astro.url, Astro.url.pathname)}
     variant="index"
+    space={data.design.reading.space}
   >
     <TagFrame data={data} tagId={found.id} page={found.page} />
   </SiteLayout>

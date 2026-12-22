@@ -103,7 +103,7 @@ export async function collectExtras(workspaceId: string, actorId: string, owner:
     const row = await db.selectFrom("workspaces").select(["modules", "modules_off", "modules_confirmed"]).where("id", "=", workspaceId).executeTakeFirst();
     if (row) modules = { modules: strings(row.modules), modules_off: strings(row.modules_off) ?? [], modules_confirmed: strings(row.modules_confirmed) };
     const snap = await db.selectFrom("publish_snapshots").select(["title", "home_node_id", "payload", "artifact_ref", "created_at"])
-      .where("workspace_id", "=", workspaceId).orderBy("created_at", "desc").limit(1).executeTakeFirst();
+      .where("workspace_id", "=", workspaceId).orderBy("created_at", "desc").orderBy("id", "desc").limit(1).executeTakeFirst();
     if (snap) site = { title: snap.title, home_node_id: snap.home_node_id, payload: snap.payload, artifact_ref: snap.artifact_ref, created_at: iso(snap.created_at as Date) };
   }
   return { version: EXTRAS_VERSION, review, focus, rss, prefs, moduleSettings, stickers, functionRefs, modules, site };

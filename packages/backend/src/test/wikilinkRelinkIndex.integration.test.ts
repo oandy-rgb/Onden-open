@@ -347,17 +347,19 @@ describe.skipIf(!isTestDb)("relinkTarget through the link index equals reading t
     expect(await linksOut(toTwo)).toEqual([two]);
   });
 
-  // The alias index's key function never raises (migration 310 alias_index_keys), so the index itself refuses no row. What reads an alias whole still does:
-  // relinkTarget reads a target's aliases as JSON (nodeAliasesSql), so an `aliases` value that starts with `[` and is no JSON array fails a relink of its note,
-  // as before the index, and with it an attribute write (nodeCommits.ts nodeAttributeCommitted relinks on an `aliases` change). Pinned as it is.
-  it("an `aliases` value that starts with `[` and is no JSON array: the row is stored, a save with links goes on, and a relink of its note fails as before", async () => {
+  // The alias index's key function never raises (migration 310 alias_index_keys), and neither does the one definition of how an `aliases` value is read as a
+  // list (wikilinkEdges.ts aliasListSql, aliasListNeverThrows.integration.test.ts): an `aliases` value that starts with `[` and is no JSON array holds no
+  // alias. The row is stored, a save with links goes on, and a relink of its note goes on (it failed with a JSON error before, and with it an attribute write:
+  // nodeCommits.ts nodeAttributeCommitted relinks on an `aliases` change).
+  it("an `aliases` value that starts with `[` and is no JSON array: the row is stored, a save with links goes on, and a relink of its note goes on", async () => {
     const s = stamp();
     const [odd] = await rawNotes([{ title: `Odd alias ${s}`, slug: `odd-alias-${s}` }]);
     await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, source) VALUES ($1,$2,'aliases',$3,'text','ui')`,
       [workspaceId, odd, `[draft ${s}`]);
     const linker = await note(`Odd linker ${s}`, `see [[[draft ${s}]] and [[nothing ${s}]]`);
     expect(await linksOut(linker), "the malformed value is no alias").toEqual([]);
-    await expect(withTransaction(() => relinkTarget(workspaceId, [odd!]))).rejects.toThrow(/json/i);
+    await withTransaction(() => relinkTarget(workspaceId, [odd!]));
+    expect(await linksOut(linker)).toEqual([]);
   });
 
   // The `aliases` rule of linkCandidatesSql finds its candidates through the alias index (migration 310 node_attributes_alias_key_idx), keyed by each alias
@@ -369,6 +371,7 @@ describe.skipIf(!isTestDb)("relinkTarget through the link index equals reading t
       const ids = await rawNotes(Array.from({ length: count }, (_, k) => ({ title: `Aliased ${from + k} ${s}`, slug: `aliased-${from + k}-${s}` })));
       await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, source) SELECT $1, x, 'aliases', $3, 'text', 'ui' FROM unnest($2::uuid[]) x`,
         [workspaceId, ids, JSON.stringify([`other name ${s}`])]);
+      await seedQ(`ANALYZE node_attributes`);
     };
     const body = `see [[nothing named ${s}]]`;
     const linker = await note(`Alias linker ${s}`, body);

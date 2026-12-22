@@ -5,6 +5,7 @@ import SiteLayout from "../../components/SiteLayout.astro";
 import SiteHead from "../../components/SiteHead.astro";
 import { HomeBody, siteDescription } from "../../components/siteFrame";
 import { loadAllEnhancers, type SiteHeadSite } from "@onden/markdown";
+import { usesLegacyHome } from "@onden/site";
 import { loadSite } from "./_siteLoad";
 import { siteName } from "../../lib/siteName";
 import { publicUrl } from "../../lib/siteOrigin";
@@ -27,6 +28,7 @@ const t = makeT();
     description={siteDescription(loaded.data)}
     canonical={publicUrl(Astro.url, "/site/")}
     variant="index"
+    space={loaded.data.design.reading.space && !usesLegacyHome(loaded.data.design)}
   >
     <HomeBody data={loaded.data} />
   </SiteLayout>

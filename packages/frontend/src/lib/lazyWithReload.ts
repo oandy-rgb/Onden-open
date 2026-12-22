@@ -20,7 +20,7 @@
 
 import { pageHref, reloadPage } from "./api";
 import { dictionariesReady } from "./i18n";
-import { isBrowserOnline } from "./browserNetwork";
+import { connectionForRead } from "./browserNetwork";
 import { setNewVersionAvailable } from "./newVersion";
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import type { ReloadGate } from "./data";
@@ -38,8 +38,9 @@ const FLUSH_TIMEOUT_MS = 3_000;
 /** The page reload, behind a seam tests can observe (jsdom can't stub location). */
 export const chunkReloadPage = { reload: () => reloadPage() };
 
-/** What the app says about reloading now. `unknown`: it could not tell. */
-export type ReloadVerdict = ReloadGate | { kind: "unknown" };
+/** What the app says about reloading now. `unknown`: it could not tell. `offline`: a reload for a newer build
+ *  was asked for while the browser has no network (see `reloadForNewVersion`). */
+export type ReloadVerdict = ReloadGate | { kind: "unknown" } | { kind: "offline" };
 const SAFE: ReloadVerdict = { kind: "safe", recovered: [] };
 
 type BeforeReload = () => Promise<ReloadVerdict>;
@@ -79,7 +80,7 @@ function readMark(): Mark | null | undefined {
 /** The browser says it has no network: a file that did not load was never
  *  fetched, not replaced by a deploy (components/AppErrorBoundary says so). */
 export function browserOffline(): boolean {
-  return !isBrowserOnline();
+  return connectionForRead() === "offline";
 }
 
 /** Whether an automatic reload is allowed now (synchronous: the preload event
@@ -202,14 +203,21 @@ function reloadOnceIf(isDeploy: () => Promise<boolean>): Promise<boolean> {
  *  is already the evidence of a deploy, so there is no file probe. Resolves true when the page is reloading. */
 export function reloadOnceForNewVersion(): Promise<boolean> { return reloadOnceIf(async () => true); }
 
-/** Reload now because the person asked (the server runs a newer build): the
- *  same draft-saving step as a stale chunk, but no once-per-build guard, since
- *  a click is not a loop. Anything but `safe` means text would be lost: the
- *  page stays, and the verdict says why. */
-export async function reloadForNewVersion(): Promise<ReloadVerdict> {
+/** Reload now because the person asked: the same draft-saving step as a stale chunk, but no once-per-build
+ *  guard, since a click is not a loop. Anything but `safe` means the page stays, and the verdict says why.
+ *  `newBuild`: the reload is for a newer build (the 「有新版」 notice). Without network it would only reopen
+ *  the cached old page, so it answers `offline` instead, checked again after the save because the network
+ *  can drop during it; `serverBuild`, when known, is remembered only once the reload really happens.
+ *  Without `newBuild` (the boot watchdog, the offline copy that stopped answering) the reload itself is the
+ *  remedy and goes ahead offline too. */
+export async function reloadForNewVersion(newBuild?: { serverBuild?: string }): Promise<ReloadVerdict> {
+  const offline = () => newBuild !== undefined && browserOffline();
+  if (offline()) return { kind: "offline" };
   let verdict: ReloadVerdict;
   try { verdict = await withTimeout(beforeReload(), FLUSH_TIMEOUT_MS); } catch { verdict = { kind: "unknown" }; }
   if (verdict.kind !== "safe") return verdict;
+  if (offline()) return { kind: "offline" };
+  if (newBuild?.serverBuild) writeSession(SESSION_KEYS.buildNotice, newBuild.serverBuild);
   rememberReloadNotice(verdict.recovered.length);
   chunkReloadPage.reload();
   return verdict;

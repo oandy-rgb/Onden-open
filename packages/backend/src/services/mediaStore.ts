@@ -25,6 +25,14 @@ export function opaqueMediaName(ext: string): string {
   return `${randomBytes(16).toString("hex")}${ext}`;
 }
 
+/** Every file the server draws itself (a published handwriting page,
+ *  modules/website/publishing/handwritingPages.ts) is named with this; an
+ *  upload's name is opaque hex (opaqueMediaName), which never starts with it.
+ *  Such a file is never handed to a note and never claimed
+ *  (services/mediaOwners.ts, services/purgedContent.ts). */
+export const GENERATED_MEDIA_PREFIX = "ink-";
+export const isGeneratedMedia = (filename: string): boolean => filename.startsWith(GENERATED_MEDIA_PREFIX);
+
 // The upload allowlist, Content-Type and size caps are the one media table,
 // @onden/markdown mediaTypes.ts (the renderers and the app's file pickers read
 // the same table). Anything not keyed there is rejected at POST time. Beyond

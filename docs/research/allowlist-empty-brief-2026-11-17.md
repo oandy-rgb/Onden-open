@@ -52,7 +52,7 @@
    `pg_typeof(col)`、`jsonb_typeof(col)` 與值本身。
 3. **熱門讀取看查詢計畫。** 改到啟動資料、同步增量、搜尋、標籤樹、檢視查詢這類每個畫面都會打的讀取時，在真 Postgres 上對改寫前後各跑一次
    `EXPLAIN`，把兩份貼進 PR 說明；計畫變了就不要合，回報。
-4. **兩種引擎都跑。** PGlite 整套（`npm run test:pglite`）與真 Postgres（公開庫 CI 的四個 shard；本機有的話 `npm run test:real-pg`）。
+4. **兩種引擎都跑。** PGlite 整套（`npm run test:pglite`）與真 Postgres（公開庫 CI 的真 Postgres 各分片；本機有的話 `npm run test:real-pg`）。
 5. **只改寫，不順手改進。** 同一句 SQL 在同一個 PR 裡不能既換寫法又改邏輯（多選一欄、少一個 JOIN、換排序）。看到值得改的，列在 PR 說明。
    參數的順序、`ORDER BY`、`FOR UPDATE` 的鎖定順序、`LIMIT` 都要原樣保留——`FOR UPDATE` 的順序是避免死結的規則。
 6. **不要動的語句**（留著，列在 PR 說明的「沒搬」）：由表格描述產生的 SQL（表名、欄名是資料）；`set_config`／`SET LOCAL`、advisory lock、

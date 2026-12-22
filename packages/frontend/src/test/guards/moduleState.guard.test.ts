@@ -99,7 +99,6 @@ const UNREGISTERED: readonly string[] = [
   "lib/sessionPrefs.ts",
   "lib/settingsRequest.ts",
   "lib/settingsTab.ts",
-  "lib/share/shareInbox.ts",
   "lib/share/shareSources.ts",
   "lib/shellFeatures.ts",
   "lib/shortcuts.ts",

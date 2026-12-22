@@ -49,3 +49,9 @@ describe("finding a note's picture", () => {
     expect(offenders.filter((file) => !(file in EXCEPTIONS))).toEqual([]);
   });
 });
+
+it("the space navigation renderer only draws the supplied public labels and links", () => {
+  const file = join(SRC, "components/siteFrame/SpaceNavigation.tsx");
+  const source = code(readFileSync(file, "utf8"));
+  expect(source).not.toMatch(/lib\/(?:appStore|data|spaces)\b|\b(?:ContentNode|PublishedNode|SiteData)\b/);
+});

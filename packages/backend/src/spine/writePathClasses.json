@@ -1,0 +1,1705 @@
+{
+ "routes": {
+  "DELETE /api/actors/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "DELETE /api/actors/:id/tokens/:tokenId": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "agent_tokens is not carried (class undecided in syncClasses.json): a token belongs to the node that minted it"
+  },
+  "DELETE /api/ai/credentials/:id": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "ai_credentials is node-local (syncClasses.json): an API key never leaves the node that holds it"
+  },
+  "DELETE /api/ai/panel-chat/:nodeId": {
+   "class": "none",
+   "seen": "derived",
+   "note": "marks the caller's own panel conversations cleared: agent_sessions is node-local (syncClasses.json), no event (services/panelChat.ts clearPanelChat)"
+  },
+  "DELETE /api/backup/restore/:id": {
+   "class": "none",
+   "seen": "derived",
+   "note": "stages or drops a restore file of the caller; backup_restore_jobs is node-local (syncClasses.json)"
+  },
+  "DELETE /api/canvases/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "DELETE /api/edges/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "DELETE /api/external-calendars/:id": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's calendar subscription (external_calendars). RECEIVED_EVENTS[external_calendars]: its readers use their own routes, not /api/sync"
+  },
+  "DELETE /api/nodes/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "DELETE /api/nodes/:id/attributes/:key": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "DELETE /api/nodes/:id/tags/:tagId": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "DELETE /api/nodes/:id/views/:viewId": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "DELETE /api/peer/devices/:id": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the list of this node's devices and their pairing (sync_peers, sync_peer_requests: node-local in syncClasses.json); no event"
+  },
+  "DELETE /api/pointers/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "DELETE /api/push/subscriptions": {
+   "class": "none",
+   "seen": "derived",
+   "note": "push_subscriptions (class undecided in syncClasses.json): this device's push address, no event"
+  },
+  "DELETE /api/review/cards/:nodeId": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "DELETE /api/review/settings/:tagId": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's review settings for a tag (actor_module_settings). RECEIVED_EVENTS[actor_module_settings]: its readers use their own routes, not /api/sync"
+  },
+  "DELETE /api/rss/mutes/:id": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a feed's muted words (rss_mutes). RECEIVED_EVENTS[rss_mutes]: its readers use their own routes, not /api/sync"
+  },
+  "DELETE /api/spaces/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "DELETE /api/spaces/:id/members/:actorId": {
+   "class": "event+stamp",
+   "seen": "partial",
+   "notSeen": "the sweep's request changes nothing in its world: the member it names is not in the space (no tombstone is filed); removing one files a space_members tombstone"
+  },
+  "DELETE /api/spaces/sessions/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "DELETE /api/stickers/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "DELETE /api/tags/:id/functions/:functionId": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "DELETE /api/tags/:tagId/views/:viewId": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/actors/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/actors/:id/tokens/:tokenId": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "agent_tokens is not carried (class undecided in syncClasses.json): a token belongs to the node that minted it"
+  },
+  "PATCH /api/ai/roles/:actor_id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/boards/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/canvases/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/external-calendars/:id": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's calendar subscription (external_calendars). RECEIVED_EVENTS[external_calendars]: its readers use their own routes, not /api/sync"
+  },
+  "PATCH /api/nodes/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/nodes/:id/views/:viewId": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/peer/devices/:id": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the list of this node's devices and their pairing (sync_peers, sync_peer_requests: node-local in syncClasses.json); no event"
+  },
+  "PATCH /api/review/settings/:tagId": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's review settings for a tag (actor_module_settings). RECEIVED_EVENTS[actor_module_settings]: its readers use their own routes, not /api/sync"
+  },
+  "PATCH /api/rss/sources/:id": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a feed subscription (rss_subscriptions). RECEIVED_EVENTS[rss_subscriptions]: its readers use their own routes, not /api/sync"
+  },
+  "PATCH /api/spaces/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/stickers/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/tags/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/tags/:id/functions/:functionId": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/tags/:id/modules": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/tags/:id/schema": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/tags/:tagId/views/:viewId": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/tasks/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/tasks/focus/:id": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/workspace": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/workspace/config": {
+   "class": "event+stamp",
+   "seen": "partial",
+   "notSeen": "the sweep's request changes nothing in its world: config: {} is no change; the site config is the #workspace-config note's attributes (stamped)"
+  },
+  "PATCH /api/workspace/modules": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PATCH /api/workspace/time": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/actors": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/actors/:id/invite": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "an invite link's token is not among the stamped columns of actors (name and write_mode only: migration 237)"
+  },
+  "POST /api/actors/:id/tokens": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "agent_tokens is not carried (class undecided in syncClasses.json): a token belongs to the node that minted it"
+  },
+  "POST /api/actors/:id/tokens/:tokenId/revoke": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "agent_tokens is not carried (class undecided in syncClasses.json): a token belongs to the node that minted it"
+  },
+  "POST /api/agent-sessions": {
+   "class": "event+stamp",
+   "seen": "derived",
+   "note": "the session row (agent_sessions) is node-local, but the send is one AGENT_SESSION_STARTED event and it anchors the mentioned paragraph (block_anchors, note_anchor_places: stamped); the work the agent then writes is its own paths' events and stamps. Only when the mentioned paragraph has no anchor yet (services/agentSessions.ts: ensureBlockAnchor); a paragraph that already has one gets the event only. Seen by the run: the registry said event-only until this round, from reading the code"
+  },
+  "POST /api/agent-sessions/:id/cancel": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "agent_sessions is node-local (syncClasses.json): each node keeps its own AI conversations; the work the agent then writes is its own paths' events and stamps"
+  },
+  "POST /api/agent-sessions/:id/insert-reply": {
+   "class": "event+stamp",
+   "seen": "partial",
+   "notSeen": "the sweep's request changes nothing in its world: its session has no finished reply to put into the note; read from services/agentSessions.ts (AI_SUGGESTION_CREATED, ai_edit_suggestions)"
+  },
+  "POST /api/agent-sessions/:id/revert": {
+   "class": "event+stamp",
+   "seen": "partial",
+   "notSeen": "the sweep's request changes nothing in its world: its session wrote no chain; reverting goes through reviewEvents (restoreEvent) and rejectSuggestionItems"
+  },
+  "POST /api/agent-sessions/runners/:actor_id/enabled": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "the runner and runtime settings of an AI role (agent_runners: class undecided in syncClasses.json) are not stamped: each node runs its own"
+  },
+  "POST /api/ai-suggestions/:id/accept": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/ai-suggestions/:id/reject": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/ai/credentials": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "ai_credentials is node-local (syncClasses.json): an API key never leaves the node that holds it"
+  },
+  "POST /api/ai/credentials/:id/test": {
+   "class": "none",
+   "seen": "derived",
+   "note": "asks the key's own service whether it works; saves nothing"
+  },
+  "POST /api/ai/credentials/test": {
+   "class": "none",
+   "seen": "derived",
+   "note": "asks the key's own service whether it works; saves nothing"
+  },
+  "POST /api/ai/panel-chat": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "agent_sessions is node-local (syncClasses.json): each node keeps its own AI conversations; the work the agent then writes is its own paths' events and stamps"
+  },
+  "POST /api/ai/roles": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/ai/selection-actions": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "agent_sessions is node-local (syncClasses.json): each node keeps its own AI conversations; the work the agent then writes is its own paths' events and stamps"
+  },
+  "POST /api/backup/restore/:id/apply": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/backup/restore/upload": {
+   "class": "none",
+   "seen": "derived",
+   "note": "stages or drops a restore file of the caller; backup_restore_jobs is node-local (syncClasses.json)"
+  },
+  "POST /api/bookmark": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/bookmark/preview": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a read (POST because it takes a body); writes nothing"
+  },
+  "POST /api/canvases": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/capture/inbox": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/edges": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/events/:event_id/restore": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/events/:event_id/revert-conflict": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/external-calendars": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's calendar subscription (external_calendars). RECEIVED_EVENTS[external_calendars]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/external-calendars/:id/refresh": {
+   "class": "none",
+   "seen": "derived",
+   "note": "refetches into external_calendar_events, which is derived (syncClasses.json); the calendar row's stamped columns (name, colour, enabled) do not change"
+  },
+  "POST /api/fresh-proof": {
+   "class": "event-only",
+   "seen": "partial",
+   "note": "the proof ticket is fresh_proofs and the count of wrong passwords fresh_proof_attempts (both node-local); the only event is FRESH_PROOF_LOCKED, after repeated wrong passwords. A right password writes neither event nor stamp (seen)",
+   "notSeen": "the lock: after five wrong passwords in a row the next attempt writes FRESH_PROOF_LOCKED (services/freshProof.ts); the run sends a right password, which shows nothing in the event log or the stamps"
+  },
+  "POST /api/history/agent-runs/:runId/redo": {
+   "class": "event+stamp",
+   "seen": "partial",
+   "notSeen": "the sweep's request changes nothing in its world: nothing was undone, so nothing is redone; the undo of the same run is observed"
+  },
+  "POST /api/history/agent-runs/:runId/undo": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/history/deleted/purge": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/history/rescues/:id/dismiss": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/history/rescues/:id/put-back-into-day": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/history/rescues/:id/save": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/history/rewind": {
+   "class": "event+stamp",
+   "seen": "partial",
+   "notSeen": "the sweep's request changes nothing in its world: it rewinds to now; a rewind writes restore events"
+  },
+  "POST /api/history/rewinds/:rewindId/undo": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/import/obsidian": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/inbox/:event_id/:decision{approve|reject}": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/inbox/approvals/:id/:decision{approve|reject}": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/inbox/batch": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "a review decision (event_reviews: class undecided in syncClasses.json); the changes an approval or a rejection then restores are the restore paths' own events and stamps"
+  },
+  "POST /api/inbox/failed-effects/:id/retry": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "outbox is node-local (syncClasses.json): a failed delivery is this node's"
+  },
+  "POST /api/inbox/failed-effects/kinds/:kind/:action{retry|dismiss}": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "outbox is node-local (syncClasses.json): a failed delivery is this node's"
+  },
+  "POST /api/inbox/groups/:root_event_id/:decision{approve|reject}": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "a review decision (event_reviews: class undecided in syncClasses.json); the changes an approval or a rejection then restores are the restore paths' own events and stamps"
+  },
+  "POST /api/invites/claim": {
+   "class": "event+stamp",
+   "seen": "derived",
+   "note": "the claim happens in the sign-in middleware while it resolves the caller (app.ts -> actorForSession), not in the route handler: one ACTOR_CLAIMED event, and the invited member's row (actors: its name is a stamped column) is stamped. Seen by the run with a new login holding the owner's link; the registry said event-only until this round, from reading the code"
+  },
+  "POST /api/mcp/sessions/:id/claim": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a runner takes a queued session of this node: agent_sessions is node-local and the claim writes no event"
+  },
+  "POST /api/mcp/sessions/:id/events": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the runner's progress log of a session (agent_session_events: class undecided in syncClasses.json), no event, no stamp"
+  },
+  "POST /api/mcp/sessions/:id/finish": {
+   "class": "event+stamp",
+   "seen": "derived",
+   "note": "the runner's final answer: the session ends (AGENT_SESSION_ENDED; agent_sessions is node-local) and, for a completed answer, the server writes the reply into the note (NODE_UPDATED, and an anchor for the mentioned paragraph when it has none: stamped). Seen by the run; the registry said event-only until this round, from reading the code"
+  },
+  "POST /api/media": {
+   "class": "none",
+   "seen": "derived",
+   "note": "stores a file: blobs and media_uploads are class `separate` (syncClasses.json), carried by the chunk exchange, not by stamps; the note that then uses it records its own event"
+  },
+  "POST /api/nodes": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/nodes/:id/block-anchors/:anchorId/confirm": {
+   "class": "event+stamp",
+   "seen": "partial",
+   "notSeen": "the sweep's request changes nothing in its world: the anchor it names does not exist (answers confirmed: false); read from services/blockAnchors confirmAnchorCandidate (BLOCK_ANCHOR_CONFIRMED, block_anchors)"
+  },
+  "POST /api/nodes/:id/block-links": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/nodes/:id/block-to-child": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/nodes/:id/duplicate": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/nodes/:id/expand-child": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/nodes/:id/export-preview": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a read (POST because it takes a body); writes nothing"
+  },
+  "POST /api/nodes/:id/ink-versions/:eventId/restore": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "writes the drawing's attribute (ink_data / note_ink / board_ink), which the stamp trigger leaves out on purpose (migration 194: a drawing is saved every second); drawings are class `separate` (ink_chunks, ink_manifests) and not carried by the exchange yet (own-node-transport-2026-11-22.md item 7)"
+  },
+  "POST /api/nodes/:id/paragraphs/:blockId/reassign": {
+   "class": "event+stamp",
+   "seen": "partial",
+   "notSeen": "the sweep's request changes nothing in its world: it re-points the paragraph where its anchor already is, so no row changes; the event is written all the same (services/blockAnchors/blockNodeLink.ts reassignBlockNodeAnchor stamps the transaction and rehomes the anchor)"
+  },
+  "POST /api/nodes/:id/promote": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/nodes/:id/purge": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/nodes/:id/split": {
+   "class": "event+stamp",
+   "seen": "partial",
+   "notSeen": "the sweep's request changes nothing in its world: the sweep sends dry_run: true; a real split writes the notes (NODE_UPDATED, NODE_CREATED)"
+  },
+  "POST /api/nodes/:id/suggested-links": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a read (POST because it takes a body); writes nothing"
+  },
+  "POST /api/nodes/:id/tasks": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/nodes/:id/undelete": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/nodes/:id/versions/:versionId/restore": {
+   "class": "event+stamp",
+   "seen": "partial",
+   "notSeen": "the sweep's request changes nothing in its world: the version it names is the note's current text; a restore writes the note (NODE_UPDATED)"
+  },
+  "POST /api/nodes/:id/views": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/peer/chunks": {
+   "class": "none",
+   "seen": "derived",
+   "note": "one turn of the exchange as the sender: it reads what the device lacks and keeps the turn codes (node-local); nothing of the workspace changes here (the receiving side is POST /api/peer/push)"
+  },
+  "POST /api/peer/chunks/give": {
+   "class": "none",
+   "seen": "derived",
+   "note": "one turn of the exchange as the sender: it reads what the device lacks and keeps the turn codes (node-local); nothing of the workspace changes here (the receiving side is POST /api/peer/push)"
+  },
+  "POST /api/peer/devices/:id/duty-back": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the list of this node's devices and their pairing (sync_peers, sync_peer_requests: node-local in syncClasses.json); no event"
+  },
+  "POST /api/peer/have": {
+   "class": "none",
+   "seen": "derived",
+   "note": "one turn of the exchange as the sender: it reads what the device lacks and keeps the turn codes (node-local); nothing of the workspace changes here (the receiving side is POST /api/peer/push)"
+  },
+  "POST /api/peer/joined": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the list of this node's devices and their pairing (sync_peers, sync_peer_requests: node-local in syncClasses.json); no event"
+  },
+  "POST /api/peer/owner-devices": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the list of this node's devices and their pairing (sync_peers, sync_peer_requests: node-local in syncClasses.json); no event"
+  },
+  "POST /api/peer/owner-devices/:id/remove": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the list of this node's devices and their pairing (sync_peers, sync_peer_requests: node-local in syncClasses.json); no event"
+  },
+  "POST /api/peer/pair/:requestId/confirm": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the list of this node's devices and their pairing (sync_peers, sync_peer_requests: node-local in syncClasses.json); no event"
+  },
+  "POST /api/peer/pair/collect": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the list of this node's devices and their pairing (sync_peers, sync_peer_requests: node-local in syncClasses.json); no event"
+  },
+  "POST /api/peer/pair/request": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the list of this node's devices and their pairing (sync_peers, sync_peer_requests: node-local in syncClasses.json); no event"
+  },
+  "POST /api/peer/pull": {
+   "class": "none",
+   "seen": "derived",
+   "note": "one turn of the exchange as the sender: it reads what the device lacks and keeps the turn codes (node-local); nothing of the workspace changes here (the receiving side is POST /api/peer/push)"
+  },
+  "POST /api/peer/push": {
+   "class": "received",
+   "seen": "static",
+   "note": "applyChangeBundle (spine/stampedImport.ts): the events a received unit records are services/receivedEvents.ts RECEIVED_EVENTS, label by label",
+   "notRun": "needs a change bundle from a second node with its device credential; the test world has one node; class read from services/receivedEvents.ts"
+  },
+  "POST /api/pointers": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/preview": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "a preview of the site: no table, the event only records that it was made"
+  },
+  "POST /api/publish": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "publish_snapshots is node-local (syncClasses.json): each node publishes its own site"
+  },
+  "POST /api/publish/include": {
+   "class": "event+stamp",
+   "seen": "partial",
+   "notSeen": "the sweep's request changes nothing in its world: the note is already marked; the write is the note's attribute (ATTRIBUTE_SET, node_attributes)"
+  },
+  "POST /api/publish/keep-off-subtree": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/publish/preview": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a read (POST because it takes a body); writes nothing"
+  },
+  "POST /api/push/subscriptions": {
+   "class": "none",
+   "seen": "derived",
+   "note": "push_subscriptions (class undecided in syncClasses.json): this device's push address, no event"
+  },
+  "POST /api/query": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a read (POST because it takes a body); writes nothing"
+  },
+  "POST /api/review/:nodeId/grade": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's review schedule (review_states): a grade or a hold records no event, as services/receivedEvents.ts says of it. RECEIVED_EVENTS[review_states]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/review/:nodeId/resume": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's review schedule (review_states): a grade or a hold records no event, as services/receivedEvents.ts says of it. RECEIVED_EVENTS[review_states]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/review/:nodeId/suspend": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's review schedule (review_states): a grade or a hold records no event, as services/receivedEvents.ts says of it. RECEIVED_EVENTS[review_states]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/review/:nodeId/tomorrow": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's review schedule (review_states): a grade or a hold records no event, as services/receivedEvents.ts says of it. RECEIVED_EVENTS[review_states]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/review/:nodeId/undo-grade": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's review schedule (review_states). RECEIVED_EVENTS[review_states]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/review/blocks/:blockId/grade": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's review schedule (review_states): a grade or a hold records no event, as services/receivedEvents.ts says of it. RECEIVED_EVENTS[review_states]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/review/blocks/:blockId/resume": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's review schedule (review_states): a grade or a hold records no event, as services/receivedEvents.ts says of it. RECEIVED_EVENTS[review_states]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/review/blocks/:blockId/suspend": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's review schedule (review_states): a grade or a hold records no event, as services/receivedEvents.ts says of it. RECEIVED_EVENTS[review_states]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/review/blocks/:blockId/tomorrow": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's review schedule (review_states): a grade or a hold records no event, as services/receivedEvents.ts says of it. RECEIVED_EVENTS[review_states]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/review/blocks/:blockId/undo-grade": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's review schedule (review_states): a grade or a hold records no event, as services/receivedEvents.ts says of it. RECEIVED_EVENTS[review_states]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/rss/items/:id/fulltext": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a fetch into rss_staging (derived); the subscription's fetch state is not a stamped column (migration 198 lists title, url, space, interval, auto tag, embed, dismiss, default tags and parent, fulltext, voice, display)"
+  },
+  "POST /api/rss/items/:id/save": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/rss/items/:id/seen": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's seen mark (rss_seen). RECEIVED_EVENTS[rss_seen]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/rss/mutes": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a feed's muted words (rss_mutes). RECEIVED_EVENTS[rss_mutes]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/rss/opml": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a feed subscription (rss_subscriptions). RECEIVED_EVENTS[rss_subscriptions]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/rss/sources/:id/refresh": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a fetch into rss_staging (derived); the subscription's fetch state is not a stamped column (migration 198 lists title, url, space, interval, auto tag, embed, dismiss, default tags and parent, fulltext, voice, display)"
+  },
+  "POST /api/rss/sources/:id/unsubscribe": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a feed subscription (rss_subscriptions). RECEIVED_EVENTS[rss_subscriptions]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/rss/subscribe": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a feed subscription (rss_subscriptions). RECEIVED_EVENTS[rss_subscriptions]: its readers use their own routes, not /api/sync"
+  },
+  "POST /api/snapshot": {
+   "class": "stamp-only",
+   "seen": "static",
+   "note": "joins an EMPTY workspace to a source's snapshot: the rows come with their own stamps as they were (stamps.ts standAsideForImport) and no event is written; the node's clients bootstrap afresh after a join, so none needs an event",
+   "notRun": "not run: the sweep's workspaces are not empty (409 join_not_empty); the positive case is stampedSnapshotTwoProcess.integration.test.ts"
+  },
+  "POST /api/snapshot/history/stop": {
+   "class": "none",
+   "seen": "derived",
+   "note": "drops the earlier versions of a snapshot that are still arriving (note_versions is class `separate`, not stamped); the notes stay. The sweep's world has nothing arriving (removed 0): what it removes is read from spine/stampedImport.ts giveUpHistory, not run"
+  },
+  "POST /api/snapshots/:snapshotId/remove": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "deletes an edition of this node's own site: publish_snapshots is node-local (syncClasses.json), each node publishes its own site"
+  },
+  "POST /api/spaces": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/spaces/move": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/spaces/sessions": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/stickers": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/stickers/:id/delete": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/stickers/:id/put-back": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/sync": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a read (POST because it takes a body); writes nothing"
+  },
+  "POST /api/sync/bodies": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a read (POST because it takes a body); writes nothing"
+  },
+  "POST /api/sync/conflicts/:id/keep-shown": {
+   "class": "event+stamp",
+   "seen": "partial",
+   "notSeen": "the sweep's request changes nothing in its world: the note has no conflict (answers kept: 0); keeping writes NODE_VERSION_CHOSEN and stamps (services/noteConflicts.ts)"
+  },
+  "POST /api/sync/drawings": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a read (POST because it takes a body); writes nothing"
+  },
+  "POST /api/sync/nodes": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a read (POST because it takes a body); writes nothing"
+  },
+  "POST /api/tags": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/tags/:sourceId/merge": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/tags/:tagId/views": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/tags/import": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/tags/resolve-path": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/tasks": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/tasks/:id/place": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/tasks/:id/unplace": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/tasks/focus": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/tasks/focus/:id/end": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "POST /api/workspace/owner-transfer": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "the owner is each node's own, not carried (services/ownerTransfer.ts: workspaces.owner_actor_id is not stamped)"
+  },
+  "PUT /api/agent-sessions/runners/:actor_id": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "the runner and runtime settings of an AI role (agent_runners: class undecided in syncClasses.json) are not stamped: each node runs its own"
+  },
+  "PUT /api/ai/roles/:actor_id/runtime": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "the runner and runtime settings of an AI role (agent_runners: class undecided in syncClasses.json) are not stamped: each node runs its own"
+  },
+  "PUT /api/me/prefs/:key": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's preference (actor_prefs), read by /api/me/prefs. RECEIVED_EVENTS[actor_prefs]: its readers use their own routes, not /api/sync"
+  },
+  "PUT /api/nodes/:id/attributes/:key": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PUT /api/nodes/:id/position": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PUT /api/nodes/:id/tags/:tagId": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PUT /api/review/cards/:nodeId": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PUT /api/review/settings/:tagId": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "a person's review settings for a tag (actor_module_settings). RECEIVED_EVENTS[actor_module_settings]: its readers use their own routes, not /api/sync"
+  },
+  "PUT /api/rss/source-space": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PUT /api/spaces/:id/members/:actorId": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PUT /api/tags/:id/extends": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "PUT /api/tags/:id/functions/:functionId": {
+   "class": "event+stamp",
+   "seen": "derived"
+  }
+ },
+ "tools": {
+  "applyTag": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "commentOnNote": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "createNode": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "proposeTagPack": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "the pack is not installed: it is filed as a pending approval in the outbox (node-local, syncClasses.json); the install is POST /api/inbox/approvals/:id/:decision"
+  },
+  "removeTag": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "setSlideLayout": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "suggestEdit": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
+  "updateNode": {
+   "class": "event+stamp",
+   "seen": "derived"
+  }
+ },
+ "systemJobs": {
+  "task-scheduler": {
+   "class": "event+stamp",
+   "seen": "derived",
+   "note": "declared events in spine/systemJobs.ts SYSTEM_JOBS (non-empty); each write goes through mutate(), so its rows are stamped; not run here (a job's pass needs its schedule)"
+  },
+  "block-marker-repair": {
+   "class": "event+stamp",
+   "seen": "derived",
+   "note": "declared events in spine/systemJobs.ts SYSTEM_JOBS (non-empty); its writes are ordinary note writes through updateNode (stamped); not run here"
+  },
+  "anchor-recovery": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "writes the places of anchors (note_anchor_places) with a system stamp and no event, as its declaration says; RECEIVED_EVENTS[note_anchor_places] says the note's own NODE_UPDATED re-ships them, which a background find does not write, so a /api/sync client of this node hears of the new places only when the note is next re-sent"
+  },
+  "change-bundle-inbox": {
+   "class": "received",
+   "seen": "static",
+   "note": "takes a change bundle in segments through the node-local inbox; the events are services/receivedEvents.ts RECEIVED_EVENTS (the merge itself writes stamped rows and no event of its own)",
+   "notRun": "needs a change bundle half-taken from another node (the test world has one node; a bundle cannot be taken without a node's id); class read from services/receivedEvents.ts"
+  },
+  "pdf-page-conversion": {
+   "class": "event+stamp",
+   "seen": "static",
+   "note": "declared events in spine/systemJobs.ts SYSTEM_JOBS (non-empty); a script run by hand (scripts/convertPdfNotes.ts), its writes go through mutate() (stamped); not run here",
+   "notRun": "a script run by hand (scripts/convertPdfNotes.ts): no start file and no route calls it, and the test world holds no PDF files to point it at"
+  }
+ },
+ "jobs": {
+  "rss": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the feed fetch writes rss_staging (derived) and outbox intents; a subscription's fetch state is not a stamped column (migration 198)"
+  },
+  "external-calendars": {
+   "class": "none",
+   "seen": "derived",
+   "note": "refetches into external_calendar_events (derived); the calendar row's stamped columns do not change"
+  },
+  "push-reminders": {
+   "class": "none",
+   "seen": "static",
+   "note": "delivery bookkeeping of lock-screen reminders (push_reminder_sent): no event (spineGate.test.ts names it)",
+   "notRun": "needs a push service: the test deployment has no VAPID keys (its routes answer 404 push_not_configured)"
+  },
+  "task-scheduler": {
+   "class": "event+stamp",
+   "seen": "derived",
+   "note": "the system job task-scheduler (spine/systemJobs.ts): cancels the missed occurrence and inserts the next, each in a mutate(); its events are the ones the job declares"
+  },
+  "prune-events": {
+   "class": "none",
+   "seen": "static",
+   "note": "retention of domain_events itself (node-local, syncClasses.json)",
+   "notRun": "off unless EVENT_PRUNE_EXPERIMENTAL=on, and it deletes domain_events of the whole database, the log every other run measures from"
+  },
+  "prune-idempotency-keys": {
+   "class": "none",
+   "seen": "static",
+   "note": "idempotency_keys is node-local (syncClasses.json)",
+   "notRun": "an inline closure in server.ts, not callable from a test; its one statement deletes idempotency_keys older than 30 days (node-local)"
+  },
+  "sweep-agent-sessions": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "ends sessions that timed out: AGENT_SESSION_ENDED by the system actor; agent_sessions is node-local (syncClasses.json); read from the job's code, not run"
+  },
+  "block-marker-repair": {
+   "class": "event+stamp",
+   "seen": "derived",
+   "note": "the system job block-marker-repair: an ordinary NODE_UPDATED written through updateNode"
+  },
+  "dispatcher-catchup": {
+   "class": "event+stamp",
+   "seen": "static",
+   "note": "replays the cascades of committed events the live queue lost (services/dispatcherQueue.ts): the same mutate() writes the live dispatcher makes; read from the job's code, not run",
+   "notRun": "replays cascades the live queue lost; the test world has none lost (it would take a cascade killed between its commit and its settle)"
+  },
+  "outbox-drain": {
+   "class": "none",
+   "seen": "static",
+   "note": "依它執行的效果而定，見 outbox 區塊（本身只把到期的意圖交給各效果去做，並把結果寫回 outbox 表；outbox 是本機專屬）；沒有單獨執行",
+   "notRun": "it only hands due intents to their effects; the effects are the outbox section, each run there where it can be"
+  },
+  "outbox-reap": {
+   "class": "none",
+   "seen": "static",
+   "note": "only frees outbox rows (node-local, syncClasses.json) whose drain died, and runs no effect; read from reapOutbox, not run",
+   "notRun": "frees rows of a drain that died; it would take a drain killed mid-run, and it writes only the node-local outbox table"
+  },
+  "peer-exchange": {
+   "class": "received",
+   "seen": "static",
+   "note": "a device's exchange with its peer: the pull side takes bundles through applyChangeBundle; the events are services/receivedEvents.ts RECEIVED_EVENTS",
+   "notRun": "needs a second node to exchange with; the test world has one"
+  },
+  "resume-change-bundles": {
+   "class": "received",
+   "seen": "static",
+   "note": "finishes a change bundle that was being taken when the process died (resumeChangeBundles): the events are services/receivedEvents.ts RECEIVED_EVENTS",
+   "notRun": "needs a change bundle a dead process left half-taken, from a second node; the test world has one node"
+  },
+  "workspace-time": {
+   "class": "none",
+   "seen": "static",
+   "note": "reloads the workspace's calendar clock into memory; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  }
+ },
+ "outbox": {
+  "agent_session_run": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "claims a queued api session and starts its run (startApiRun); the run asks the model service and ends the session (AGENT_SESSION_ENDED; agent_sessions is node-local). Seen by the run with a scripted one-answer model: event-only. A run whose model calls write tools also writes through those tools (section tools), which this run does not do"
+  },
+  "block_anchor_recover": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "looks up the anchors a save left pending and writes their places (note_anchor_places, stamped) as the system actor anchor-recovery with no event (systemJobs anchor-recovery; RECEIVED_EVENTS[note_anchor_places] says the note's own NODE_UPDATED carried the news)"
+  },
+  "embed": {
+   "class": "none",
+   "seen": "derived",
+   "note": "computes the note's embedding (node_embeddings, derived) and refreshes its suggested links (node_edges origin semantic, not stamped: syncClasses.json says only manual edges are); no event. Not run here (loads a model); read from modules/semantic/index.ts and services/embeddings.ts writeSuggestedLinks"
+  },
+  "embed_backfill": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the same writes as embed, in batches over the workspace (node_embeddings, derived; suggested links, derived); files its next batch as another embed_backfill intent (outbox, node-local). Not run here (loads a model); read from modules/semantic/indexing.ts"
+  },
+  "git_commit": {
+   "class": "none",
+   "seen": "static",
+   "note": "writes the note's markdown to the backup git repository on this node's disk and commits it; no database row changes. Not run here (git on disk); read from services/outbox.ts",
+   "notRun": "writes into a git repository under the working directory (content/) and commits there: the test would create a repository inside the checkout"
+  },
+  "github_backup": {
+   "class": "none",
+   "seen": "static",
+   "note": "pushes the note's markdown to the GitHub backup repository (onDutyOnly); no database row changes. Not run here (network); read from services/outbox.ts",
+   "notRun": "pushes to GitHub: network"
+  },
+  "pages_push": {
+   "class": "none",
+   "seen": "static",
+   "note": "deploys this node's own published snapshot to the static host; writes no database row (publish_snapshots is node-local). Not run here (network); read from modules/website/effects.ts",
+   "notRun": "deploys to the static host: network"
+  },
+  "rss_fetch": {
+   "class": "none",
+   "seen": "derived",
+   "note": "fetches a feed and writes rss_staging (derived) and the subscription's fetch state, which is not a stamped column (migration 198); no event. Not run here (network); read from modules/rss/fetch.ts performRssFetch"
+  },
+  "site_bundle": {
+   "class": "none",
+   "seen": "static",
+   "note": "crawls and stores the static copy of the published site (a stored bundle of this node, not a stamped row); no event. Not run here (needs the frontend to crawl); read from modules/website/effects.ts",
+   "notRun": "crawls the published site through the frontend, which is not running in the test"
+  },
+  "site_rebuild": {
+   "class": "none",
+   "seen": "derived",
+   "note": "republishes the latest snapshot minus takedowns by filing a pages_push and a site_bundle intent (outbox, node-local); no new snapshot, no event. Not run here; read from modules/website/publishing/snapshot.ts republishSite"
+  },
+  "tag_pack": {
+   "class": "event+stamp",
+   "seen": "derived"
+  }
+ },
+ "boot": {
+  "PgRateLimiter": {
+   "class": "none",
+   "seen": "static",
+   "note": "the rate limiter that keeps its counts in the database (RATE_LIMIT_BACKEND=pg), built at start; not run (opt-in); it counts requests, which is node-local state",
+   "notRun": "opt-in (RATE_LIMIT_BACKEND=pg), off in the test deployment; the table it counts in is node-local"
+  },
+  "backfillModuleImports": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "first library run: sets workspaces.modules_confirmed (stamped, spine/stampedMerge/dbUnits.ts) for a workspace that has none, with no event. Called once at start (server.ts). The test runs the real function on a fresh workspace with a confirm-once module counted as in use (the test world has none, and an empty list has no unit to stamp)",
+   "finding": "RECEIVED_EVENTS says workspaces.modules_confirmed travels with WORKSPACE_UPDATED, and this write appends none; it is also a write outside mutate() (its stamp is the trigger's own, marked bypass and counted in sync_clock.writes_without_mutate). Other nodes get the stamp; a /api/sync client already connected is not told. It runs once before the server takes requests, so a client rarely holds the old value. Not fixed here"
+  },
+  "countBodyEditMisses": {
+   "class": "none",
+   "seen": "static",
+   "note": "a count read for a log line; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "countVersionMisses": {
+   "class": "none",
+   "seen": "static",
+   "note": "a count read for a log line; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "expireOverdue": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "called by the periodic job sweep-agent-sessions (server.ts), not at start: ends agent sessions past their deadline (AGENT_SESSION_ENDED); agent_sessions is node-local. Not run here; read from services/agentSessions.ts"
+  },
+  "failInterruptedApiSessions": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "called by the periodic job sweep-agent-sessions (server.ts): ends an api session this process is not running (AGENT_SESSION_ENDED, node-local agent_sessions). Not run here; read from services/agentRuntime/api/run.ts"
+  },
+  "failInterruptedRestoreJobs": {
+   "class": "event+stamp",
+   "seen": "static",
+   "note": "the class is that of its background rollback: rollBackInterrupted -> undoInSteps undoes what an interrupted restore had committed, with restore events and writes to stamped rows. Its direct writes are backup_restore_jobs (node-local), leftover upload and scratch files, and media temp files. The rollback runs in the background after the call returns, for the jobs that were running at the restart. Not run here; read from services/backupRestoreJobs.ts",
+   "notRun": "needs a restore job a dead process left running with committed events (undoInSteps); a restore cannot be stopped midway from a test"
+  },
+  "getWorkspaceId": {
+   "class": "none",
+   "seen": "static",
+   "note": "reads the workspace id; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "indexMissingNoteLinks": {
+   "class": "none",
+   "seen": "derived",
+   "note": "fills note_link_index (derived, syncClasses.json) for notes that lack it; no event, no stamp. Not run here; read from services/wikilinkEdges.ts"
+  },
+  "initGit": {
+   "class": "none",
+   "seen": "static",
+   "note": "prepares the backup git repository on this node's disk; no database row. Not run here; read from git.ts",
+   "notRun": "creates the backup git repository on disk under the working directory; no database row"
+  },
+  "isDesktopBackend": {
+   "class": "none",
+   "seen": "static",
+   "note": "a check; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "isTest": {
+   "class": "none",
+   "seen": "static",
+   "note": "a check; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "lateTestLabelOn": {
+   "class": "none",
+   "seen": "static",
+   "note": "a check of an environment variable; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "loadWorkspaceClock": {
+   "class": "none",
+   "seen": "static",
+   "note": "reads the workspace's time settings into memory; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "migrate": {
+   "class": "none",
+   "seen": "static",
+   "note": "runs the schema migrations (migrations/): their own, not classed here (an existing migration is never edited; a new one is reviewed on its own)",
+   "notRun": "the schema migrations are not write paths of this registry (an existing migration is never edited, a new one is reviewed); the test database is migrated by its own setup"
+  },
+  "peerTransportOn": {
+   "class": "none",
+   "seen": "static",
+   "note": "a check of an environment variable; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "repairBlockMarkers": {
+   "class": "event+stamp",
+   "seen": "derived",
+   "note": "called by the periodic job block-marker-repair (server.ts), not at start: ordinary note writes (systemJobs block-marker-repair). Not run here; read from services/blockMarkerRepair.ts"
+  },
+  "setRateLimiter": {
+   "class": "none",
+   "seen": "static",
+   "note": "swaps the in-memory rate limiter for another; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "startDispatcherCatchup": {
+   "class": "none",
+   "seen": "static",
+   "note": "starts the periodic job dispatcher-catchup (jobs); starting it writes nothing",
+   "notRun": "only starts a loop or listener and writes nothing itself; what the loops write is the jobs section, run there where it can be"
+  },
+  "startModuleBackground": {
+   "class": "none",
+   "seen": "static",
+   "note": "starts the modules' own loops (jobs rss, external-calendars, push-reminders, task-scheduler); starting them writes nothing",
+   "notRun": "only starts a loop or listener and writes nothing itself; what the loops write is the jobs section, run there where it can be"
+  },
+  "startOutboxReconciler": {
+   "class": "none",
+   "seen": "static",
+   "note": "starts the periodic jobs outbox-drain and outbox-reap (jobs); starting them writes nothing",
+   "notRun": "only starts a loop or listener and writes nothing itself; what the loops write is the jobs section, run there where it can be"
+  },
+  "startPeerSchedule": {
+   "class": "none",
+   "seen": "static",
+   "note": "starts the periodic job peer-exchange on a desktop (jobs); starting it writes nothing",
+   "notRun": "only starts a loop or listener and writes nothing itself; what the loops write is the jobs section, run there where it can be"
+  },
+  "startResumingReceivedChangeBundles": {
+   "class": "none",
+   "seen": "static",
+   "note": "starts the periodic job resume-change-bundles (jobs); starting it writes nothing",
+   "notRun": "only starts a loop or listener and writes nothing itself; what the loops write is the jobs section, run there where it can be"
+  },
+  "startRowChangeListener": {
+   "class": "none",
+   "seen": "static",
+   "note": "listens to the database's change notices; writes nothing",
+   "notRun": "listens to database change notices; writes nothing"
+  },
+  "startWorkspaceClockReload": {
+   "class": "none",
+   "seen": "static",
+   "note": "starts the periodic job workspace-time (jobs); starting it writes nothing",
+   "notRun": "only starts a loop or listener and writes nothing itself; what the loops write is the jobs section, run there where it can be"
+  },
+  "takeUpLateTestLabel": {
+   "class": "none",
+   "seen": "static",
+   "note": "tests only (lateTestLabelOn: an exact environment variable): what a later version's migration would do; not a path of a running node",
+   "notRun": "tests only (an exact environment variable): what a later version's migration would do"
+  },
+  "transportStartProblem": {
+   "class": "none",
+   "seen": "static",
+   "note": "a check that stops the start; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "DatabaseNewerThanCodeError": {
+   "class": "none",
+   "seen": "static",
+   "note": "an error class server.ts tests a failed migrate() against; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "PERMANENT_DELETE_BATCHES_1_TO_6_MERGED": {
+   "class": "none",
+   "seen": "static",
+   "note": "a constant read by transportStartProblem; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "UNFINISHED_TRANSPORT_TEST": {
+   "class": "none",
+   "seen": "static",
+   "note": "a constant (an exact environment variable); writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "app": {
+   "class": "none",
+   "seen": "static",
+   "note": "the assembled Hono app, served after boot; its write routes are the routes section",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "auth": {
+   "class": "none",
+   "seen": "static",
+   "note": "better-auth's object: `(await auth.$context).runMigrations()` creates better-auth's own tables at start (its own schema, not classed here; listed as not in scope in the file header)",
+   "notRun": "better-auth creates its own tables through an object method of its own (`(await auth.$context).runMigrations()`): it cannot be listed or run by name here"
+  },
+  "config": {
+   "class": "none",
+   "seen": "static",
+   "note": "reads environment variables; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "hubScheduleDeps": {
+   "class": "none",
+   "seen": "static",
+   "note": "the dependencies handed to startPeerSchedule; writes nothing by itself",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "log": {
+   "class": "none",
+   "seen": "static",
+   "note": "logging; writes nothing to the database",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "pool": {
+   "class": "none",
+   "seen": "static",
+   "note": "the connection pool: server.ts runs one inline statement on it, DELETE FROM idempotency_keys in pruneIdempotencyKeys, which is the periodic job prune-idempotency-keys (jobs; idempotency_keys is node-local); also closed on shutdown",
+   "notRun": "the one inline statement it runs is the job prune-idempotency-keys (a closure, not callable)"
+  },
+  "pruneEvents": {
+   "class": "none",
+   "seen": "static",
+   "note": "handed to the periodic job prune-events (jobs), started only with EVENT_PRUNE_EXPERIMENTAL=on: deletes old domain_events rows (node-local, syncClasses.json); not run",
+   "notRun": "off unless EVENT_PRUNE_EXPERIMENTAL=on, and it deletes domain_events of the whole database, the log every other run measures from"
+  },
+  "import \"./services/receivedDerivation.js\"": {
+   "class": "received",
+   "seen": "static",
+   "note": "puts the finishing step of applyChangeBundle (spine/stampedImport.ts) in its slot when it loads: it writes nothing itself; the derived rows it works out are written when a change bundle is taken (routes POST /api/peer/push, jobs peer-exchange), whose events are services/receivedEvents.ts RECEIVED_EVENTS",
+   "notRun": "a load-time install with no write of its own; its work happens inside applyChangeBundle, which needs a bundle from a second node"
+  }
+ },
+ "browserBoot": {
+  "openDatabaseFiles": {
+   "class": "none",
+   "seen": "static",
+   "note": "a host adapter of the browser app (copy storage, files, save loop): holds the database's files or the app's pages in the browser's storage; writes no row of the workspace",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "copyForDownload": {
+   "class": "none",
+   "seen": "static",
+   "note": "a host adapter of the browser app (copy storage, files, save loop): holds the database's files or the app's pages in the browser's storage; writes no row of the workspace",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "useDatabaseFilesystem": {
+   "class": "none",
+   "seen": "static",
+   "note": "a host adapter of the browser app (copy storage, files, save loop): holds the database's files or the app's pages in the browser's storage; writes no row of the workspace",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "useDatabaseSnapshot": {
+   "class": "none",
+   "seen": "static",
+   "note": "a host adapter of the browser app (copy storage, files, save loop): holds the database's files or the app's pages in the browser's storage; writes no row of the workspace",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "openSnapshotStore": {
+   "class": "none",
+   "seen": "static",
+   "note": "a host adapter of the browser app (copy storage, files, save loop): holds the database's files or the app's pages in the browser's storage; writes no row of the workspace",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "memoryIsStored": {
+   "class": "none",
+   "seen": "static",
+   "note": "a host adapter of the browser app (copy storage, files, save loop): holds the database's files or the app's pages in the browser's storage; writes no row of the workspace",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "createSaveLoop": {
+   "class": "none",
+   "seen": "static",
+   "note": "a host adapter of the browser app (copy storage, files, save loop): holds the database's files or the app's pages in the browser's storage; writes no row of the workspace",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "savingJobRunner": {
+   "class": "none",
+   "seen": "static",
+   "note": "a host adapter of the browser app (copy storage, files, save loop): holds the database's files or the app's pages in the browser's storage; writes no row of the workspace",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "createRestoreRelay": {
+   "class": "none",
+   "seen": "static",
+   "note": "a host adapter of the browser app (copy storage, files, save loop): holds the database's files or the app's pages in the browser's storage; writes no row of the workspace",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "queue": {
+   "class": "none",
+   "seen": "static",
+   "note": "a host adapter of the browser app (copy storage, files, save loop): holds the database's files or the app's pages in the browser's storage; writes no row of the workspace",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "openJournal": {
+   "class": "none",
+   "seen": "static",
+   "note": "opens the request journal in the browser's storage; boot() replays its entries, each a whole request to a route that is already under routes (a replayed write is that route's class); the replay itself is not run here",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "isJournaled": {
+   "class": "none",
+   "seen": "static",
+   "note": "decides which requests are logged; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "withCallerId": {
+   "class": "none",
+   "seen": "static",
+   "note": "wraps a request with the caller's id; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "memoryMediaFiles": {
+   "class": "none",
+   "seen": "static",
+   "note": "uploaded files and the image codec of the browser app: files in the browser's storage, no row of the workspace",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "openMediaFiles": {
+   "class": "none",
+   "seen": "static",
+   "note": "uploaded files and the image codec of the browser app: files in the browser's storage, no row of the workspace",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "useMediaFiles": {
+   "class": "none",
+   "seen": "static",
+   "note": "uploaded files and the image codec of the browser app: files in the browser's storage, no row of the workspace",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "useImageCodec": {
+   "class": "none",
+   "seen": "static",
+   "note": "uploaded files and the image codec of the browser app: files in the browser's storage, no row of the workspace",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "canvasImageCodec": {
+   "class": "none",
+   "seen": "static",
+   "note": "uploaded files and the image codec of the browser app: files in the browser's storage, no row of the workspace",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "MAX_BODY_BYTES": {
+   "class": "none",
+   "seen": "static",
+   "note": "a constant",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "MODULES": {
+   "class": "none",
+   "seen": "static",
+   "note": "the list of module definitions; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "app": {
+   "class": "none",
+   "seen": "static",
+   "note": "the assembled Hono app; its write routes are the routes section",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "auth": {
+   "class": "none",
+   "seen": "static",
+   "note": "better-auth's object: the worker runs `(await auth.$context).runMigrations()` at start (its own tables, not classed; see the file header)",
+   "notRun": "better-auth creates its own tables through an object method of its own (`(await auth.$context).runMigrations()`): it cannot be listed or run by name here"
+  },
+  "awaitAllDispatchers": {
+   "class": "none",
+   "seen": "static",
+   "note": "waits for queued cascades; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "awaitOutboxDrains": {
+   "class": "none",
+   "seen": "static",
+   "note": "waits for outbox drains; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "bootFailure": {
+   "class": "none",
+   "seen": "static",
+   "note": "builds the boot error; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "bootFailureKind": {
+   "class": "none",
+   "seen": "static",
+   "note": "reads the boot error's kind; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "judgeSchema": {
+   "class": "none",
+   "seen": "static",
+   "note": "compares applied and bundled migrations; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "listMigrations": {
+   "class": "none",
+   "seen": "static",
+   "note": "reads the bundled migrations; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "getWorkspaceId": {
+   "class": "none",
+   "seen": "static",
+   "note": "reads the workspace id",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "loadWorkspaceClock": {
+   "class": "none",
+   "seen": "static",
+   "note": "reads the workspace's time settings into memory",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "startWorkspaceClockReload": {
+   "class": "none",
+   "seen": "static",
+   "note": "starts the periodic job workspace-time (jobs)",
+   "notRun": "only starts a loop or listener and writes nothing itself; what the loops write is the jobs section, run there where it can be"
+  },
+  "log": {
+   "class": "none",
+   "seen": "static",
+   "note": "logging",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "pglite": {
+   "class": "none",
+   "seen": "static",
+   "note": "the PGlite handle; the worker reads its database object and runs CHECKPOINT and a read of the transaction mark through it",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
+  "pool": {
+   "class": "none",
+   "seen": "static",
+   "note": "the connection pool (closed on prepareSnapshot's end)",
+   "notRun": "the one inline statement it runs is the job prune-idempotency-keys (a closure, not callable)"
+  },
+  "setEnvironment": {
+   "class": "none",
+   "seen": "static",
+   "note": "sets environment values before anything loads",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "settlePeerSwitch": {
+   "class": "none",
+   "seen": "static",
+   "note": "decides whether this worker is one of the owner's devices; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "unavailableInBrowserApp": {
+   "class": "none",
+   "seen": "static",
+   "note": "the list of what the browser app does not offer; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "joinOfferedHere": {
+   "class": "none",
+   "seen": "static",
+   "note": "reads an in-memory flag",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "offerJoinHere": {
+   "class": "none",
+   "seen": "static",
+   "note": "sets an in-memory flag",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "ownNodeFingerprint": {
+   "class": "none",
+   "seen": "static",
+   "note": "reads this node's fingerprint",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "sampleNoteCount": {
+   "class": "none",
+   "seen": "static",
+   "note": "counts sample notes; a read",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "personalNoteCount": {
+   "class": "none",
+   "seen": "static",
+   "note": "counts the person's own notes; a read",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "sampleNotesState": {
+   "class": "none",
+   "seen": "static",
+   "note": "reads the marker of whether samples were made",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "welcomeNoteId": {
+   "class": "none",
+   "seen": "static",
+   "note": "reads the welcome note's id",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "startDispatcherCatchup": {
+   "class": "none",
+   "seen": "static",
+   "note": "starts the periodic job dispatcher-catchup (jobs); starting it writes nothing",
+   "notRun": "only starts a loop or listener and writes nothing itself; what the loops write is the jobs section, run there where it can be"
+  },
+  "startModuleBackground": {
+   "class": "none",
+   "seen": "static",
+   "note": "starts the modules' loops (jobs); starting them writes nothing",
+   "notRun": "only starts a loop or listener and writes nothing itself; what the loops write is the jobs section, run there where it can be"
+  },
+  "startRowChangeListener": {
+   "class": "none",
+   "seen": "static",
+   "note": "listens to database change notices; writes nothing",
+   "notRun": "listens to database change notices; writes nothing"
+  },
+  "startPeerNode": {
+   "class": "none",
+   "seen": "static",
+   "note": "starts the browser worker's peer exchange (the same exchange as the periodic job peer-exchange, jobs; what it takes in is `received`)",
+   "notRun": "starts the worker's peer exchange; it needs a second node to exchange with, and the test world has one"
+  },
+  "indexMissingNoteLinks": {
+   "class": "none",
+   "seen": "derived",
+   "note": "fills note_link_index (derived, syncClasses.json); no event, no stamp"
+  },
+  "useJobRunner": {
+   "class": "none",
+   "seen": "static",
+   "note": "hands the save loop the way background jobs run; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "answerOutsideQueue": {
+   "class": "none",
+   "seen": "static",
+   "note": "answers an incoming peer request outside the queue; the requests it answers are the peer routes under routes",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "migrate": {
+   "class": "none",
+   "seen": "static",
+   "note": "runs the schema migrations (migrations/): their own, not classed here",
+   "notRun": "the schema migrations are not write paths of this registry (an existing migration is never edited, a new one is reviewed); the test database is migrated by its own setup"
+  },
+  "createLocalSession": {
+   "class": "event+stamp",
+   "seen": "static",
+   "note": "signs the one local account in (a better-auth session) and makes its actor on the first sign-in: services/actors.ts actorForSession inserts the actor row and its mutate writes ACTOR_CREATED; read from the code, not run",
+   "notRun": "its writes are ordinary requests to routes (each of those is run under routes); running the whole step needs the browser app's first-open state, which the test world does not have"
+  },
+  "seedSampleNotes": {
+   "class": "event+stamp",
+   "seen": "static",
+   "note": "a first open makes the sample notes by sending ordinary requests as the local user (POST /api/nodes and the like): each is the route's class; not run (needs the browser app)",
+   "notRun": "its writes are ordinary requests to routes (each of those is run under routes); running the whole step needs the browser app's first-open state, which the test world does not have"
+  },
+  "clearSampleNotes": {
+   "class": "event+stamp",
+   "seen": "static",
+   "note": "removes the sample notes by ordinary requests to the routes (their class); not run",
+   "notRun": "its writes are ordinary requests to routes (each of those is run under routes); running the whole step needs the browser app's first-open state, which the test world does not have"
+  },
+  "hideRetiredSeedTags": {
+   "class": "event+stamp",
+   "seen": "static",
+   "note": "hides the retired seed tags by ordinary requests to the routes; not run",
+   "notRun": "its writes are ordinary requests to routes (each of those is run under routes); running the whole step needs the browser app's first-open state, which the test world does not have"
+  },
+  "startTemporarySession": {
+   "class": "event+stamp",
+   "seen": "static",
+   "note": "a temporary session makes its sample content by ordinary requests as the local user; nothing of it is kept; not run",
+   "notRun": "its writes are ordinary requests to routes (each of those is run under routes); running the whole step needs the browser app's first-open state, which the test world does not have"
+  },
+  "ensureOwnNodeId": {
+   "class": "none",
+   "seen": "static",
+   "note": "gives a copy its own node id (migration 213 sync_take_node_id): swaps the id in sync_node and rewrites the origin and saw of the stamps the packaged database held to it (browser/nodeIdentity.ts); those stamps never left this copy. No event, no new stamp, no content row changed; not run",
+   "notRun": "a build or first-open step on a packaged database copy: run in the test world it would replace this node's id and stamps, which every other run measures against"
+  },
+  "backfillModuleImports": {
+   "class": "stamp-only",
+   "seen": "derived",
+   "note": "the same function as boot.backfillModuleImports, called here at the worker's start and at build time by prepareSnapshot; the test runs it once under both names (the finding below is boot's)",
+   "finding": "RECEIVED_EVENTS says workspaces.modules_confirmed travels with WORKSPACE_UPDATED, and this write appends none; it is also a write outside mutate() (its stamp is the trigger's own, marked bypass and counted in sync_clock.writes_without_mutate). Other nodes get the stamp; a /api/sync client already connected is not told. It runs once before the server takes requests, so a client rarely holds the old value. Not fixed here"
+  },
+  "forgetNodeId": {
+   "class": "none",
+   "seen": "static",
+   "note": "build time only (prepareSnapshot): removes the node id and its app-state marker from the packaged database; no workspace row",
+   "notRun": "a build or first-open step on a packaged database copy: run in the test world it would replace this node's id and stamps, which every other run measures against"
+  },
+  "stampPackagedRowsAsGenesis": {
+   "class": "none",
+   "seen": "static",
+   "note": "build time only (prepareSnapshot): turns the stamps the build wrote into genesis stamps and restarts the clock, so the packaged database ships no node's stamps; rewrites stamp rows, writes no event",
+   "notRun": "a build or first-open step on a packaged database copy: run in the test world it would replace this node's id and stamps, which every other run measures against"
+  },
+  "q": {
+   "class": "stamp-only",
+   "seen": "static",
+   "note": "build time only (prepareSnapshot): `UPDATE workspaces SET modules_off` for the modules a browser cannot run: a stamped column, no event; the stamp it makes is turned into a genesis stamp by stampPackagedRowsAsGenesis straight after, so a copy starts from it",
+   "notRun": "a build-time script (prepareSnapshot.ts, run by scripts/build-browser.mjs), not part of a running node"
+  },
+  "LOCAL_ACCOUNT": {
+   "class": "event+stamp",
+   "seen": "static",
+   "note": "the credentials of the one local account, which prepareSnapshot signs up at build time (`auth.api.signUpEmail`: better-auth's user and account rows, and the actor row made on that first sign-in, ACTOR_CREATED); build time only, read from the code, not run",
+   "notRun": "a value: the credentials the build signs up through better-auth's own tables"
+  },
+  "import \"./env.js\"": {
+   "class": "none",
+   "seen": "static",
+   "note": "the browser worker's first import: sets the environment values config.ts and db.ts read at import time and a UUID polyfill; no database row",
+   "notRun": "nothing to run: sets environment values and a polyfill when it loads; it writes nothing"
+  }
+ },
+ "desktopBoot": {
+  "clearForRejoinIfAsked": {
+   "class": "none",
+   "seen": "static",
+   "note": "before the database opens: moves the whole database folder into backups/before-rejoin-… and makes an empty one when the owner asked to rejoin; files only, no row is written (the empty database takes a node id on its first write)",
+   "notRun": "moves a real desktop data folder aside (files, no row); the test world has no data folder"
+  },
+  "dataLayout": {
+   "class": "none",
+   "seen": "static",
+   "note": "computes the data folder's paths; writes nothing",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "recordNodeState": {
+   "class": "none",
+   "seen": "static",
+   "note": "on clean shutdown: reads sync_node and sync_clock and writes them to a file outside the database; no row",
+   "notRun": "on shutdown, writes the node's id and clock to a file outside the database; no row"
+  },
+  "renewBeforeBoot": {
+   "class": "none",
+   "seen": "static",
+   "note": "before server.js loads: when the data was restored or put back, runs scripts/lib/renewNodeId.sql through the backend's own pool: it swaps the id in sync_node, resets sync_clock and adds a self-restore row to sync_origins. It rewrites no stamp (the file says the old stamps stay under the old id: others may hold them); no event, no new stamp. Not run here (needs the desktop shell's data folder)",
+   "notRun": "it replaces this node's id and resets its clock: run in the test world it would change the node id every other run measures against"
+  }
+ }
+}

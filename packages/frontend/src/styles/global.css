@@ -839,9 +839,37 @@ body.onden-zen .tiptap-slash-hint {
 /* Short typing layout (lib/editorKeyboard, set by hooks/useEditorKeyboard): while writing with the keyboard up and little height
    left, only the top bar and the page's tab strip step aside (zen's other retractions are not wanted: the sidebar and
    the editor's own bar stay). Their rows give the height back to the text; Back and the bar's own buttons are unchanged. */
-html[data-typing-short] .app-topbar,
-html[data-typing-short] .center-lens-bar { display: none; }
 html[data-typing-short] .workspace-grid { padding-top: var(--onden-safe-top); }
+/* The page's layout switches at once (padding above, and the strip leaves the flow below): the text takes the height back in the
+   first frame, so the caret's line is scrolled back into place once (lib/editorKeyboard keepCaretLineStill) and nothing reflows
+   per frame while the system keyboard is still rising. Only the two bars' drawing is animated, as the sheet dock's is
+   (ui.css .ui-sheet-dock: --ac-duration-panel, --onden-motion-ease, transform): they slide up and fade out with the leaving curve,
+   and slide down and fade in with the entering one. `visibility` rides the same duration, so a bar that is gone cannot be focused
+   or read out and one that returns is there from the first frame; `pointer-events` keeps a leaving bar from catching a tap meant
+   for the text. Reduced motion is theme-tokens.css's one rule (0.01 ms for every transition): the bars are simply gone. */
+.app-topbar,
+.center-lens-bar {
+  transition: transform var(--ac-duration-panel) var(--onden-motion-ease), opacity var(--ac-duration-panel) var(--onden-motion-ease),
+    visibility var(--ac-duration-panel) var(--onden-motion-ease);
+}
+html[data-typing-short] .app-topbar,
+html[data-typing-short] .center-lens-bar {
+  transform: translateY(-100%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform var(--ac-duration-panel) var(--onden-ease-leave), opacity var(--ac-duration-panel) var(--onden-ease-leave),
+    visibility var(--ac-duration-panel) var(--onden-ease-leave);
+}
+/* The strip is a row of the page's column; out of the flow it stays where it was (the column's top) and is clipped by it as it slides. */
+html[data-typing-short] .notes-center-wrap { position: relative; }
+html[data-typing-short] .notes-center-wrap > .center-lens-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: auto;
+}
 /* The notes workspace itself owns the columns; hiding the left rail must
    also release its column. The app shell reserves room for desktop/mobile nav. */
 body.onden-zen .app-shell { padding: 0 !important; }

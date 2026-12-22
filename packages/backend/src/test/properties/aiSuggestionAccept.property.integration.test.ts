@@ -16,6 +16,7 @@ import { checkAsync, knownClassSeed } from "../helpers/propsConfig.js";
 import { pair } from "../helpers/markdownDocPairs.js";
 import { splitParagraphs } from "@onden/markdown";
 import { updateNode } from "../../services/nodeUpdate.js";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 afterAll(async () => { await pool.end(); });
@@ -76,7 +77,7 @@ describe.skipIf(!isTestDb)("accepting a suggestion one place at a time", () => {
 
   // #3034. At once, the merge sees the agent's move and carries the person's words along; in order, the agent's copy goes in first
   // and the person's words stay at the old place (public run 51047135447, seed 1756351150). Neither loses the person's words.
-  it.fails("FINDING rewritten-paragraph-was-moved: accept all and in order end the same", async () => {
+  itFailsBecause(/expected 'my own words\\n {2}- 「幻覺」\\n- a\\n {2}- a 改\\n' to be '- 一\\n/)("FINDING rewritten-paragraph-was-moved: accept all and in order end the same", async () => {
     const both = await endsOfBothWays("accept-moved");
     const [atOnce, inOrder] = await both("# 一\n- a\n  - a\n- 一\n  - 「幻覺」\n", "- 一\n  - 「幻覺」\n- a\n  - a 改\n", 3);
     expect(atOnce).toBe(inOrder);

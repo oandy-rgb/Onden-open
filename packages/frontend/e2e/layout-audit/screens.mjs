@@ -284,6 +284,11 @@ export const CENSUS_SCREENS = [
   { id: "note-missing", name: "錯誤：筆記不存在", go: (h) => open(h, note("00000000-0000-4000-8000-0000000009ff")) },
   { id: "offline", name: "離線狀態", async go(h) {
     await open(h, note(IDS.long));
+    // This static browser app loads the local save notice after the editor. Let its styles finish before disconnecting.
+    // Network idle can precede the worker's ready signal and the lazy import it starts.
+    await h.page.waitForFunction(() => Array.from(document.styleSheets).some((sheet) =>
+      sheet.href?.startsWith(location.origin + "/") && Array.from(sheet.cssRules).some((rule) => rule.selectorText === ".trial-dialog")
+    ), undefined, { timeout: 60_000 });
     await h.page.context().setOffline(true);
     await h.page.evaluate(() => window.dispatchEvent(new Event("offline")));
     await settle(h, 1500);

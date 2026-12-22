@@ -295,7 +295,7 @@ describe.skipIf(!isTestDb)("an AI's sessions on one note, with the person decidi
 });
 
 // ── Regressions: the pinned defect, reduced ──────────────────────────────────
-// Each is a minimal NAMED case. `it.fails`: it goes red when the fix lands; then delete `.fails` and the skip in `run`.
+// Each is a minimal NAMED case. `itFailsBecause`: it goes red when the fix lands; then change it back to `it` and delete the skip in `run`.
 
 const doc = (...paragraphs: string[]) => paragraphs.join("\n\n") + "\n";
 

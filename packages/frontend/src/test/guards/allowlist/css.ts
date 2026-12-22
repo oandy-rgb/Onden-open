@@ -9,7 +9,7 @@ import { basicRule, CSS_LOOK_RULES, declarationContext, declarationLooks, exempt
 export const CSS_RULES = [
   "css-color", "css-radius", "css-shadow", "css-z-index", "css-font-size", "css-media-width", "css-container-width", "css-position-fixed",
   "css-spacing", "css-line-height", "css-font-weight", "css-letter-spacing", "css-font-family", "css-border-width", "css-opacity",
-  "css-duration", "css-easing", "css-control-height", "css-max-width", "css-focus-ring",
+  "css-duration", "css-easing", "css-control-height", "css-max-width", "css-focus-ring", "css-state-look",
 ] as const;
 export type CssRule = (typeof CSS_RULES)[number];
 /** Look rules of the shared detector that must all be listed in CSS_RULES (checked by allowlistRules.guard.test.ts). */

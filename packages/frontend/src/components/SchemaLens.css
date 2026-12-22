@@ -141,7 +141,7 @@ button.tag-extends-open:hover { color: var(--ac-accent); }
 }
 .schema-lens-instances td { padding: var(--ac-space-4) var(--ac-space-5); border-bottom: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-line) 55%, transparent); }
 .schema-lens-instances tbody tr { cursor: pointer; }
-.schema-lens-instances tbody tr:hover { background: color-mix(in srgb, var(--ac-accent) 6%, transparent); }
+.schema-lens-instances tbody tr:hover { background: var(--ac-overlay-hover); }
 .schema-lens-instance-title { font-weight: var(--ac-fw-semibold); }
 
 /* P2 tag merge — same look-before-you-leap family as safe-delete below;
@@ -204,7 +204,7 @@ button.tag-extends-open:hover { color: var(--ac-accent); }
 /* 「已隱藏」 (D104): a hidden tag's page says so, with 取消隱藏. */
 .tag-page-hidden-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4) var(--ac-space-5); margin: var(--ac-space-2) 0 var(--ac-space-4); padding: var(--ac-space-4) var(--ac-space-5); border-radius: var(--ac-radius-md); background: var(--ac-overlay-subtle); color: var(--ac-muted); font-size: var(--ac-fs-small); }
 .tag-page-hidden-note button { margin-left: auto; padding: var(--ac-space-2) var(--ac-space-5); border: var(--ac-border-thin) solid transparent; border-radius: var(--ac-radius-md); background: var(--ac-overlay-hover); color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-caption); cursor: pointer; }
-.tag-page-hidden-note button:hover { background: var(--ac-overlay-selected); }
+.tag-page-hidden-note button:hover { background: var(--ac-overlay-hover); }
 .tag-page-module-action { margin: 0 0 var(--ac-space-5); }
 .tag-page-module-action .ui-btn { gap: var(--ac-space-4); }
 .tag-page-meta-item { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); min-width: 0; }
@@ -222,3 +222,13 @@ button.tag-description:not(.is-empty):hover { background: var(--ac-overlay-hover
 .tag-members-section .cv-root { padding-inline: 0; }
 textarea.tag-description { resize: vertical; padding-inline: var(--ac-space-5); border-style: solid; border-color: var(--ac-accent); background: var(--ac-surface); white-space: pre-wrap; }
 p.tag-description { padding-inline: 0; }
+
+/* Touch: pin and ⋯ are 44px squares. */
+@media (pointer: coarse) {
+  .schema-lens-icon-btn { width: var(--ac-tap); height: var(--ac-tap); }
+}
+
+/* Touch: the description's whole box is a 44px-tall button. */
+@media (pointer: coarse) {
+  button.tag-description { min-height: var(--ac-tap); }
+}

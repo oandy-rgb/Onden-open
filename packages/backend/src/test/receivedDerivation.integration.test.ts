@@ -1,3 +1,4 @@
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 // What a node derives from the rows it took by change bundle (batch 4a: services/receivedDerivation.ts, the finishing step of spine/stampedImport.ts applyChangeBundle;
 // docs/architecture/proposals/own-node-transport-2026-11-22.md §2.12). Two nodes of this process (helpers/distSim/realNode.ts: PGlite databases, or databases of the real
 // server of DATABASE_URL; the same test bodies run on both).
@@ -832,7 +833,7 @@ describe.skipIf(!isTestDb)("what a node records of a bundle it took (batch 4b)",
 
   // Found by "a mirror client is told the same by the node that wrote and by the node that took the writes" (a deterministic difference, not a seed's): a snapshot carries the hand-made edges only (snapshotTables.json node_edges `origin =
   // 'manual'`), and joining derives none, so a node that joined holds no [[link]] edge of a note it took until that note is saved again. README 「接上傳輸前必須完成」.
-  it.fails("a node that joined by snapshot holds the [[link]] edges of the notes it took, as its source does", async () => {
+  itFailsBecause(/expected \[\] to deeply equal \[ Array\(\d+\) \]/)("a node that joined by snapshot holds the [[link]] edges of the notes it took, as its source does", async () => {
     const { a, b } = await pair(44);
     await exchange(a, b); // and a bundle taken since changes nothing of it (P1 watches it)
     expect(await linksOf(b)).toEqual(await linksOf(a));

@@ -11,7 +11,7 @@ import { getSplit, setRight } from "../lib/splitViewStore";
 import { anchorsOf, replaceAllAnchors } from "../lib/blockAnchorStore";
 import { caretOf, publishCaret } from "../lib/editorCaretStore";
 import { getAppState, setAppState } from "../lib/appStore";
-import { forgetWorkspace } from "../lib/data/syncEngine";
+import { forgetWorkspace, holdWorkspaceBack } from "../lib/data/syncEngine";
 
 const anchor = { note_id: "n1", anchor_id: "a1", status: "valid", from: 0, to: 5, quote: "hello" } as unknown as NoteAnchor;
 
@@ -90,10 +90,17 @@ describe("losing access to the workspace (forgetWorkspace)", () => {
 
     // the workspace's part is empty at once (the call is synchronous for it)
     expect(anchorsOf("n1")).toEqual([]);
-    expect(getAppState()).toMatchObject({ selectedId: null, overviewDraft: "", toasts: [], accessRevoked: true });
+    expect(getAppState()).toMatchObject({ selectedId: null, overviewDraft: "", toasts: [], accessRevoked: "removed" });
     // the account's preference and the screen's own state stay
     expect(hintsSeenStore.get().value).toEqual(["h1"]);
     expect(getSplit().right).toEqual({ kind: "note", id: "n2", tab: "content" });
     expect(caretOf("n1")).toEqual({ from: 1, head: 1 });
+  });
+
+  it("an invited email that came without the link closes the workspace but forgets nothing: it never held any", () => {
+    replaceAllAnchors([anchor]);
+    holdWorkspaceBack("invite_required");
+    expect(getAppState()).toMatchObject({ accessRevoked: "invite_required", membershipGated: false });
+    expect(anchorsOf("n1")).toHaveLength(1);
   });
 });

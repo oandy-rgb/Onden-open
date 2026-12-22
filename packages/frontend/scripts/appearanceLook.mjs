@@ -25,6 +25,7 @@ export const LOOK_RULES = {
   "control-height": ["css-control-height"],
   "max-width": ["css-max-width"],
   "focus-ring": ["css-focus-ring"],
+  "state-look": ["css-state-look"],
   "icon-size": ["icon-size"],
   "icon-stroke": ["icon-stroke"],
 };
@@ -108,6 +109,54 @@ export function isControlSelector(selector) {
   return false;
 }
 
+// ── 「選取」與「滑過」：每種角色只有一種樣子 ───────────────────────────────────────────────
+// 角色與允許的值見 docs/agents/appearance-rules.md §4.19。偵測看規則的「元素本身」（選擇器最後一段、去掉 :not()／:has()
+// 與偽元素），底色與陰影只准下面的 token；滑過與選取不准共用同一個樣子。
+const STATE_SELECTOR = /\[aria-selected=["']?true|\[aria-current(?!=["']?false)|\[aria-pressed=["']?true|\[aria-checked=["']?true|\[data-state=["']?(active|on|checked)|\.is-(active|selected|current)(?![\w-])|\.[\w-]+--(active|selected|current)(?![\w-])|\.(active|selected|current)(?![\w-])/;
+const STATE_KEYWORDS = new Set(["transparent", "none", "inherit", "initial", "unset", "revert", "currentcolor"]);
+/** The ONE look a hover may have; a selected thing is never allowed this one (so the two cannot be told apart). */
+export const HOVER_TOKENS = ["--ac-overlay-hover"];
+/** Fills and marks a selected / pressed / current thing may have: list row, segmented choice, tab underline, content selection (card, swatch). */
+export const STATE_TOKENS = ["--ac-selected", "--ac-accent", "--ac-bar-bottom", "--ac-shadow-card-selected", "--ac-shadow-swatch-chosen", "--ac-shadow-swatch-chosen-panel"];
+
+/** "hover" | "state" | null for ONE selector (no comma): which role the element itself plays. */
+export function stateRole(selector) {
+  if (selector.includes("::")) return null;
+  // What :not(), :is() … hold goes first: it may have spaces of its own, which are not between two elements.
+  const outside = selector.replace(/:(not|has|is|where)\((?:[^()]|\([^()]*\))*\)/g, "");
+  const bare = outside.trim().split(/\s*[>+~]\s*|\s+/).pop() ?? "";
+  if (STATE_SELECTOR.test(bare)) return "state";
+  return /:hover\b/.test(bare) ? "hover" : null;
+}
+
+/** The selectors of a list, cut at the commas between them: the ones inside `:not(a, b)` belong to one selector. */
+const selectorsOf = (list) => {
+  const parts = [""];
+  let depth = 0;
+  for (const c of list) {
+    if (c === "(") depth++;
+    else if (c === ")") depth--;
+    if (c === "," && depth === 0) parts.push("");
+    else parts[parts.length - 1] += c;
+  }
+  return parts;
+};
+
+/** What is wrong with this background / box-shadow on a hover or selected rule, or "" when it is allowed. */
+export function stateLookViolation(selector, prop, value) {
+  const roles = new Set(selectorsOf(selector).map(stateRole).filter(Boolean));
+  if (!roles.size) return "";
+  const v = value.replace(/!important/i, "").trim();
+  const names = [...v.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1]);
+  const rest = withoutVars(v).replace(/[,\s/]+/g, " ").trim();
+  const keywordsOnly = rest.split(" ").filter(Boolean).every((w) => STATE_KEYWORDS.has(w.toLowerCase()));
+  for (const role of roles) {
+    const allowed = role === "hover" ? HOVER_TOKENS : STATE_TOKENS;
+    if (!keywordsOnly || names.some((n) => !allowed.includes(n))) return `${role === "hover" ? "hover" : "selected"}: ${prop}: ${v.replace(/\s+/g, " ").slice(0, 40)}`;
+  }
+  return "";
+}
+
 /**
  * The looks one declaration has, for every kind its property belongs to (an empty `raw` means "belongs to the kind,
  * and is written with tokens or allowed keywords"; the census counts those as token uses).
@@ -156,6 +205,10 @@ export function declarationLooks(prop, value, where = {}) {
   if (MAX_WIDTH.test(prop)) add("max-width", "css-max-width", lengths(v).filter((l) => !/(%|vw|vh|dvw|dvh|svw|svh|lvw|lvh|vmin|vmax|cqw|cqh)$/i.test(l)));
   if (OUTLINE.test(prop)) {
     add("focus-ring", "css-focus-ring", [...lengths(v), ...(v.match(/\b(solid|dashed|dotted|double|groove|ridge|inset|outset)\b/gi) ?? [])]);
+  }
+  if ((prop === "background" || prop === "background-color" || prop === "box-shadow") && where.selector !== undefined) {
+    const bad = stateLookViolation(where.selector, prop, value);
+    if (bad) add("state-look", "css-state-look", [bad]);
   }
   // A shadow used as the focus indicator must be the focus token, not a ring of its own.
   if (prop === "box-shadow" && where.selector !== undefined && FOCUS_SELECTOR.test(where.selector)) {
@@ -220,7 +273,7 @@ export function declarationContext(decl) {
 export function exemptedRules(decl) {
   const out = new Set();
   for (let prev = decl.prev(); prev?.type === "comment"; prev = prev.prev()) {
-    const m = prev.text.match(/^\s*appearance-ok\s+(css-[\w-]+)\s*:\s*(\S[\s\S]{5,})$/);
+    const m = prev.text.match(/^\s*appearance-ok\s+(?:fe-)?(css-[\w-]+)\s*:\s*(\S[\s\S]{5,})$/);
     if (m) out.add(m[1]);
   }
   return out;

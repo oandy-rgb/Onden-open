@@ -21,6 +21,7 @@ import {
   getAppState, setAppState,
   setData, setOnline, setBootstrapped, setMembershipGated, setAccessRevoked, getNode } from "../appStore";
 import { forgetVerifiedAccount } from "../accountStorage";
+import type { AccessRefusal } from "../accessRevoked";
 import { canvasList } from "../canvasList";
 import { targetIds, targetsEntity, withoutPendingCreates, type TargetedWrite } from "../pendingWriteTargets";
 import { noteMembershipEpoch, restoreSpaces } from "./spaceList";
@@ -1485,18 +1486,23 @@ export function wentOffline(): void {
   setMembershipGated(false);
 }
 
-/** Removed from the workspace (401 membership_removed): not offline. Drop the
- *  in-memory and on-device copy so the shell can show the notice instead, and with
+/** The server closed the workspace to this account on purpose (lib/accessRevoked.ts): not offline. The shell shows
+ *  the notice instead; nothing of the workspace stays on screen, and no sync or retry follows. */
+export function holdWorkspaceBack(why: AccessRefusal): void {
+  wholeBootstrapGeneration++; // a whole copy still being read must not put the workspace back
+  setAccessRevoked(why);
+  setMembershipGated(false);
+  setAppState({ data: noWorkspaceData, cachedRelationsPending: false, cachedRelationsUnreadable: false });
+}
+
+/** Removed from the workspace (401 membership_removed). Drop the in-memory and on-device copy, and with
  *  it what each module made from the workspace's content (lib/moduleState, scope
  *  "workspace"): emptied first, so what the lines below set is what stays. */
 export function forgetWorkspace(): void {
   void clearModuleState("workspace").then((failed) => {
     for (const { name, error } of failed) console.warn("[onden] could not forget what a module held of the workspace", name, error);
   });
-  wholeBootstrapGeneration++;
-  setAccessRevoked(true);
-  setMembershipGated(false);
-  setAppState({ data: noWorkspaceData, cachedRelationsPending: false, cachedRelationsUnreadable: false });
+  holdWorkspaceBack("removed");
   forgetVerifiedAccount();
   void wipeWorkspaceMirror().catch(() => null);
 }

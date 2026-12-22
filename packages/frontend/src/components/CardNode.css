@@ -26,7 +26,7 @@
 .card-node-subcanvas-btn:hover {
   color: var(--ac-accent);
   border-color: color-mix(in srgb, var(--ac-accent) 50%, var(--ac-line));
-  background: color-mix(in srgb, var(--ac-accent) 8%, transparent);
+  background: var(--ac-overlay-hover);
 }
 .card-node-subcanvas-btn--open {
   color: var(--ac-accent);
@@ -75,6 +75,7 @@
    and scrolls inside. A media/embed card stays its own size. */
 .card-node:hover {
   border-color: color-mix(in srgb, var(--ac-accent) 45%, var(--ac-line));
+  /* appearance-ok css-state-look: 白板卡片是內容，滑過抬起的陰影屬於卡片 */
   box-shadow: var(--ac-shadow-card-hover);
 }
 .card-node--selected,
@@ -262,6 +263,7 @@
 }
 .card-handle:hover {
   transform: scale(1.15);
+  /* appearance-ok css-state-look: 連線把手的光圈屬於白板內容 */
   box-shadow: var(--ac-ring-halo-wide);
 }
 .card-node-editor .cm-editor { background: transparent; }
@@ -291,7 +293,7 @@
   transition: background var(--onden-motion-fast);
 }
 .card-bubble-menu button:hover { background: var(--ac-overlay-hover); }
-.card-bubble-menu button.active { background: color-mix(in srgb, var(--ac-accent) 15%, transparent); color: var(--ac-accent); }
+.card-bubble-menu button.active { background: var(--ac-accent); color: var(--ac-accent-ink); }
 .card-node--section-hidden {
   width: 0;
   height: 0;
@@ -424,7 +426,7 @@
   color: var(--ac-muted);
   cursor: pointer;
 }
-.card-node-fold-btn:hover { color: var(--ac-accent); background: color-mix(in srgb, var(--ac-accent) 8%, transparent); }
+.card-node-fold-btn:hover { background: var(--ac-overlay-hover); }
 .card-node-fold-btn:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 /* Touch: the press area is 44px at 100% zoom whatever the button looks like, and the button keeps 10px from
    its left neighbour (title, sub-board button) so that area never lands on it. A mouse needs neither. */

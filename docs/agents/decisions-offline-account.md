@@ -138,7 +138,7 @@ GAP-22 的手機入口與狀態可見性已修；320／390px、1440px、503 及�
   sync 即使收到相同後端 epoch 也重新核對，並在開始時捕捉 revision；晚到的拒絕要求下一次核對。
   recovery 的筆數／刪除不是這個版本，重新載入仍沿用冷啟動完整檢查；不新增授權來源。
 - **核對失敗要有可用的出口。** 未確認副本保持既有 gate／inert；`MembershipGate` 只呼叫既有 sync，
-  不自行解除 gate。空 queue 仍能手動重試，失敗沿用 `reportWriteFailure`。同步列、收合復原與通知
+  不自行解除 gate。頁面比伺服器舊（`page_old`）時核對一定被擋，卡片改給「重新載入頁面」（2026-11-23）。空 queue 仍能手動重試，失敗沿用 `reportWriteFailure`。同步列、收合復原與通知
   共用手機底部預留；通知換行並有獨立關閉按鈕，不讓保存失敗遮住恢復操作。
 - **指定的筆記不存在，不代表選了另一篇。** 比較清掉 selected ID 與 selector 回傳 null 後，選後者，
   讓延遲載入的深層連結仍可恢復。`selectOverviewSelectedNode` 只在沒有指定 ID 時保留既有首篇回退；
@@ -215,6 +215,6 @@ GAP-22 的手機入口與狀態可見性已修；320／390px、1440px、503 及�
   回應落在舊副本上會讓游標越過中間的變更。之後的下一個請求一律從那份副本的游標開始，重播一次無害
   （`localDbSharedStorage.test.ts`）。只有送出同步請求的那一次讀取（`getLastEventId({ startingSync: true })`）用掉這個下限；
   其他讀游標的地方（開機時「同步過沒有」、bootstrap 的前後比較、membership 檢查）看得到它但不用掉，所以誰先讀都一樣。這是既有「接手時取兩個游標中較早的」規則的另一半，也是 multiTab 的已知
-  `it.fails`（重新載入可能畫出比分頁更舊的字）同一族；那一個仍開著（快照存檔失敗時丟掉的是分頁自己套用過的資料，不是游標）。
+  `itFailsBecause`（重新載入可能畫出比分頁更舊的字）同一族；那一個仍開著（快照存檔失敗時丟掉的是分頁自己套用過的資料，不是游標）。
 - **測試**：`src/test/saveSurvivesKill.test.ts`、`multiTab.property.test.ts`（第 5 條：打開時本機副本沒有無人負責的內文）。
 

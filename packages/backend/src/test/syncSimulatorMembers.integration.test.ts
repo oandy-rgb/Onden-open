@@ -8,6 +8,7 @@
 // otherwise grow with every earlier run. Devices send who they are in `x-sim-user`, which the mocked
 // session lookup turns into the person's login.
 import { describe, it, expect, vi } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { assertAllRuns } from "./helpers/syncSim/assertAllRuns.js";
 import { randomUUID } from "node:crypto";
@@ -123,7 +124,7 @@ describe.skipIf(!isTestDatabase())("members sync simulator (DB)", () => {
 
   describe("fixed regression cases (members)", () => {
     for (const [name, c] of Object.entries(MEMBER_REGRESSIONS)) {
-      (c.knownFailure && !process.env.SYNC_SIM_REPRO ? it.fails : it)(name, async () => { await play(c.ops, { strictRetry: c.strictRetry, strictOccurrences: c.strictOccurrences, strictUndo: c.strictUndo, strictGradeOnce: c.strictGradeOnce }, c.membershipFaults); }, 60_000);
+      (c.knownFailure && !process.env.SYNC_SIM_REPRO ? itFailsBecause(/sync invariants broken:[\s\S]*device B's property "sim_a" is undefined/) : it)(name, async () => { await play(c.ops, { strictRetry: c.strictRetry, strictOccurrences: c.strictOccurrences, strictUndo: c.strictUndo, strictGradeOnce: c.strictGradeOnce }, c.membershipFaults); }, 60_000);
     }
   });
 });

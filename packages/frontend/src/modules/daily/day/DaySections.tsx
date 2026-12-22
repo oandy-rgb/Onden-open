@@ -12,7 +12,7 @@ import { BacklinkSnippetView } from "../../../components/BacklinkSnippetView";
 import EmptyState from "../../../components/EmptyState";
 import { Button } from "../../../components/ui";
 import type { ContentNode } from "../../../lib/api";
-import { useAppSelector } from "../../../lib/appStore";
+import { useEdges } from "../../../lib/appStore";
 import { findBacklinkSnippet } from "../../../lib/backlinks";
 import { setPendingCursor } from "../../../lib/cursorHandoff";
 import { tn, useT } from "../../../lib/i18n";
@@ -42,7 +42,7 @@ type Props = {
 
 export default function DayBelow({ date, today, day, captures, nodes, tasksOn, onOpenNode, onOpenView }: Props) {
   const t = useT();
-  const edges = useAppSelector((s) => s.data.edges);
+  const edges = useEdges();
   const { items, lens, lensLoading, tasksRead } = useDayItems(date, today);
 
   const taskRows = tasksRead.value;

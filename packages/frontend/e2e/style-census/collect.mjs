@@ -278,7 +278,7 @@ export const CENSUS_SOURCE = String.raw`
 
       // touch target: the size that can actually be pressed (the drawn box plus any invisible extension), judged on a touch screen only.
       // Measured with elementFromPoint walking outwards from each edge, so an enlarged hit area (a ::before, padding on a wrapper) counts.
-      if (coarse && el.matches(A.CLICKABLE) && !(tag === 'A' && cs.display === 'inline') && !(tag === 'INPUT' && /^(checkbox|radio|range|file|color)$/.test(el.type)) && rect.height <= 80
+      if (coarse && el.matches(A.CLICKABLE) && !(tag === 'A' && cs.display === 'inline') && !(tag === 'INPUT' && /^(checkbox|radio|range|file|color)$/.test(el.type)) && rect.height <= 80 && cs.pointerEvents !== 'none' && !el.closest('[inert]')
           && rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight) {
         const hit = (x, y) => { const t = document.elementFromPoint(x, y); return !!t && (t === el || el.contains(t) || (el.labels && [...el.labels].some((l) => l === t || l.contains(t)))); };
         const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;

@@ -1003,6 +1003,24 @@
       "useLang": "css"
     },
     {
+      "id": "css-state-look-token",
+      "need": "要畫「目前選中的那一個」或「滑鼠滑過」的樣子",
+      "area": "介面零件",
+      "entry": [
+        {
+          "file": "packages/frontend/src/styles/tokens.css"
+        }
+      ],
+      "use": "/* 清單、選單、側欄的一列 */ .row.active { background: var(--ac-selected); color: var(--ac-ink); }\n/* 分段選擇、篩選膠囊、切換按鈕 */ .choice[aria-pressed=\"true\"] { background: var(--ac-accent); color: var(--ac-accent-ink); }\n/* 分頁 */ .tab--active { color: var(--ac-ink); box-shadow: var(--ac-bar-bottom); }\n/* 滑過 */ .row:hover { background: var(--ac-overlay-hover); }",
+      "replaces": "自己配的選取底色（accent-soft、overlay-selected、color-mix 淡色）、選取用滑過的底色、滑過用別的底色",
+      "rules": [
+        "fe-css-state-look",
+        "fe-ts-state-look"
+      ],
+      "why": "選取、按下、目前這一頁、滑過各只有一種樣子：清單列 --ac-selected、分段選擇 --ac-accent、分頁底線 --ac-bar-bottom、滑過 --ac-overlay-hover。選取不能和滑過同一個樣子；已選取的項目被滑過仍維持選取樣子。強制色彩模式的記號統一寫在 components/ui/ui.css。",
+      "useLang": "css"
+    },
+    {
       "id": "icon-size-scale",
       "need": "要設圖示尺寸（lucide 圖示的 size）",
       "area": "介面零件",
@@ -5649,7 +5667,13 @@
           "file": "packages/frontend/src/lib/appStore.ts",
           "exports": [
             "useNode",
-            "getNode"
+            "getNode",
+            "useSelectedId",
+            "useMembershipGated",
+            "useOverviewNodes",
+            "useDraftOf",
+            "useModulesSwitchedOn",
+            "watchOpenNote"
           ]
         }
       ],

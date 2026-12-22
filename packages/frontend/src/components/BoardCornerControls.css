@@ -37,3 +37,8 @@
   gap: var(--ac-space-4);
 }
 .board-history .ui-btn { background: var(--ac-surface); }
+
+/* Touch: the zoom and undo buttons are 44px wide (the icon buttons elsewhere stay 40 wide so a selection bar does not start to scroll). */
+@media (pointer: coarse) {
+  .board-corner .ui-btn--icon.ui-btn--sm { width: var(--ac-tap); }
+}

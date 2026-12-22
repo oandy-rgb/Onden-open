@@ -1,3 +1,4 @@
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 // The chunker of a big drawing value (services/inkChunks.ts chunkInk): chunks join back to the value exactly, none is
 // over the limit, a lone surrogate never ends up at a cut, and a stroke appended to the text changes only the chunks
 // around the change — which is what keeps a save's storage proportional to what it changed.
@@ -58,14 +59,14 @@ describe("chunkInk", () => {
   // FINDING (issue #2128), found by a fresh seed (PROPS_SEED=1162341918, at 23 runs; reproduces on the code before the seed change too): the drawing of
   // generator seed 126381 with 227 strokes, one stroke more, changes 9 chunks, over the 8 this property allows. Whether the
   // chunker or the bound is wrong is not decided here. Turns red when the chunker (or the bound) is settled: then make it an `it`.
-  it.fails("FINDING ink-chunks-nine: one stroke on drawing 126381 (227 strokes) changes 9 chunks", () => {
+  itFailsBecause(/expected 9 to be less than or equal to 8/)("FINDING ink-chunks-nine: one stroke on drawing 126381 (227 strokes) changes 9 chunks", () => {
     strokeChangesFew(126381, 227);
   });
 
   // FINDING nightly 2026-12-08, PROPS_SEED=20261208 (the default seed of that day): seed 787787 with 256 strokes —
   // one added stroke changes 9 chunks, the property allows 8 (the stroke lands in four places of the value, so
   // each place may straddle a chunk cut). Either the bound is one too tight or a cut moves more than it should.
-  it.fails("FINDING nightly: a stroke added to a 256-stroke drawing changes at most 8 chunks", () => {
+  itFailsBecause(/expected 9 to be less than or equal to 8/)("FINDING nightly: a stroke added to a 256-stroke drawing changes at most 8 chunks", () => {
     const drawingSeed = fixedCase(787787, "recorded stroke regression");
     const sim = pdfInkSim({ seed: drawingSeed });
     sim.drawStrokes(256);
@@ -76,7 +77,7 @@ describe("chunkInk", () => {
 
   // Nightly 2026-12-16, PROPS_SEED=20261216 (counterexample [999993,241]). `it.fails`: goes red when the fix lands;
   // then delete `.fails`. One stroke on a 241-stroke drawing rewrites 9 chunks; the property above allows 8.
-  it.fails("FINDING ink-chunks-nine-changed: one stroke on a 241-stroke drawing changes 9 chunks, not at most 8", () => {
+  itFailsBecause(/expected 9 to be less than or equal to 8/)("FINDING ink-chunks-nine-changed: one stroke on a 241-stroke drawing changes 9 chunks, not at most 8", () => {
     const drawingSeed = fixedCase(999993, "recorded stroke regression");
     const sim = pdfInkSim({ seed: drawingSeed });
     sim.drawStrokes(241);

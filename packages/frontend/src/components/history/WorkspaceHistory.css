@@ -8,7 +8,7 @@
 .wh-detail-pane { display: flex; flex-direction: column; background: var(--ac-surface); }
 .wh-detail-pane .wh-detail-empty { margin: auto; padding: var(--ac-space-8); text-align: center; }
 /* The picked row: an accent bar and tint, from the same variables as the chart's picked day. */
-.wh-note-link.selected, .wh-deleted-row.selected, .wh-blank-row.selected { background: color-mix(in srgb, var(--ac-accent) 12%, transparent); box-shadow: var(--ac-bar-start); }
+.wh-note-link.selected, .wh-deleted-row.selected, .wh-blank-row.selected { background: var(--ac-selected); }
 .wh-list-pane .wh-note-link, .wh-list-pane .wh-deleted-row, .wh-list-pane .wh-blank-row { padding-left: var(--ac-space-5); }
 .wh-deleted-pick { background: transparent; border: 0; padding: 0; color: inherit; cursor: pointer; font: inherit; text-align: left; }
 .wh-deleted-pick:focus-visible, .wh-note-link:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
@@ -39,7 +39,7 @@
 .wh-bars { display: grid; grid-template-columns: repeat(14, 1fr); gap: var(--ac-space-2); align-items: end; }
 .wh-col { display: flex; flex-direction: column; align-items: center; gap: var(--ac-space-2); min-width: 0; }
 .wh-bar-btn { width: 100%; min-width: 0; height: 120px; min-height: 44px; display: flex; align-items: flex-end; padding: var(--ac-space-1); background: transparent; border: var(--ac-border-medium) solid transparent; border-radius: var(--ac-radius-md); cursor: pointer; box-sizing: border-box; }
-.wh-bar-btn.selected { background: color-mix(in srgb, var(--ac-accent) 12%, transparent); border-color: var(--ac-accent); }
+.wh-bar-btn.selected { background: var(--ac-accent); color: var(--ac-accent-ink); border-color: var(--ac-accent); }
 .wh-col:has(.selected) .wh-day-num { color: var(--ac-ink); font-weight: var(--ac-fw-semibold); }
 .wh-bar-btn:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 .wh-stack { height: var(--wh-h); display: flex; flex-direction: column; width: 100%; min-height: 4px; border-radius: var(--ac-radius-sm); overflow: hidden; }

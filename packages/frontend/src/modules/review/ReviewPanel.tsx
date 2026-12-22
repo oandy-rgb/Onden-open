@@ -8,8 +8,8 @@ import { useReviewStats } from "./useReviewStats";
 import { inkThumbnailSvg } from "../../lib/ink/thumbnail";
 import { decodeInk } from "@onden/markdown/ink";
 import { randomUUID } from "../../lib/uuid";
-import { reads, sendWrite, writeErrors } from "../../lib/data";
-import { getAppState, subscribeApp, useAppSelector } from "../../lib/appStore";
+import { reads, sendWrite, writeErrors, watchMembershipGate } from "../../lib/data";
+import { isMembershipGated, useMembershipGated } from "../../lib/appStore";
 import { register } from "../../lib/liveInvalidation";
 import "./ReviewPanel.css";
 import { Button, Pressable } from "../../components/ui";
@@ -84,7 +84,7 @@ function ReviewSession({ online, onClose, onOpenNode, onGraded, scope = ALL, sco
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(0);
-  const membershipGated = useAppSelector(s => s.membershipGated);
+  const membershipGated = useMembershipGated();
   const [queueChecked, setQueueChecked] = useState(false);
   const [checking, setChecking] = useState(true);
   const [queueError, setQueueError] = useState<string | null>(null);
@@ -121,7 +121,7 @@ function ReviewSession({ online, onClose, onOpenNode, onGraded, scope = ALL, sco
     let revision = 0;
     let inFlight = false;
     let dirty = true;
-    let gated = getAppState().membershipGated;
+    let gated = isMembershipGated();
     let controller: AbortController | null = null;
     let remainingIds: string[] | null = null;
     const completed = new Set<string>();
@@ -188,10 +188,7 @@ function ReviewSession({ online, onClose, onOpenNode, onGraded, scope = ALL, sco
     };
     // Subscribe directly as well as selecting the display gate: a true→false
     // pair batched into one React render must still retire the pending read.
-    const unsubscribeStore = subscribeApp(() => {
-      const next = getAppState().membershipGated;
-      if (next !== gated) { gated = next; invalidate(); }
-    });
+    const unsubscribeStore = watchMembershipGate((next) => { gated = next; invalidate(); });
     // A change or a permission change re-reads the queue; so does a reopened
     // stream, and a 60s poll while it is down (lib/liveInvalidation.ts).
     const unregisterChanged = register("changed", invalidate, { pollMs: 60_000 });
@@ -227,7 +224,7 @@ function ReviewSession({ online, onClose, onOpenNode, onGraded, scope = ALL, sco
   useEffect(() => { if (revealed) { setNotice(null); setPutAsideKey(null); } }, [revealed]);
 
   const grade = useCallback(async (rating: Rating) => {
-    if (gradeBusy.current || !online || getAppState().membershipGated) return;
+    if (gradeBusy.current || !online || isMembershipGated()) return;
     const pending = attempt.current;
     if (pending && pending.rating !== rating) return;
     if (!pending && (!current || !queueReadable.current || !revealed)) return;
@@ -374,7 +371,7 @@ function ReviewSession({ online, onClose, onOpenNode, onGraded, scope = ALL, sco
   // answer is showing (ignores keystrokes aimed at inputs).
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (!current || !queueReadable.current || getAppState().membershipGated) return;
+      if (!current || !queueReadable.current || isMembershipGated()) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       if (!revealed) {

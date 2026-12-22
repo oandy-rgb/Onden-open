@@ -1,20 +1,20 @@
 import { useMemo } from "react";
-import { useAppSelector } from "../lib/appStore";
+import { useModulesToConfirm, useModulesSwitchedOn } from "../lib/appStore";
 import { linkSuggestionsShown, moduleFilterFor, moduleStatusFor, type ModuleFilter, type ModuleStatusOf } from "../modules";
 import { useShellFeature } from "./useShellFeature";
 
 /** The workspace's modules that are on, as a filter (module library). Surfaces
  *  that list modules pass it to the registry so modules that are off stay out. */
 export function useModuleFilter(): ModuleFilter {
-  const modules = useAppSelector((s) => s.data.workspace?.modules);
+  const modules = useModulesSwitchedOn();
   return useMemo(() => moduleFilterFor(modules), [modules]);
 }
 
 /** Where each module stands: on, off, or waiting for the owner's one-time yes
  *  (modules/index moduleStatusFor). */
 export function useModuleStatus(): ModuleStatusOf {
-  const modules = useAppSelector((s) => s.data.workspace?.modules);
-  const toConfirm = useAppSelector((s) => s.data.workspace?.modules_to_confirm);
+  const modules = useModulesSwitchedOn();
+  const toConfirm = useModulesToConfirm();
   return useMemo(() => moduleStatusFor(modules, toConfirm), [modules, toConfirm]);
 }
 

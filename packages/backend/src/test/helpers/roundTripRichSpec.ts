@@ -195,7 +195,7 @@ export function minimalWorld(rich: Partial<RichSpec>, paragraphTag: string | nul
 }
 
 /** One loss a backup and restore has today, as the smallest world that shows it. `where` is where the cause is. The
- *  tests pin each as `it.fails`; when a fix lands the case turns red and the marker is deleted. */
+ *  tests pin each as `itFailsBecause`; when a fix lands the case turns red and the marker is deleted. */
 export type RichLoss = { id: string; part: AppPart; scenario: string; expected: string; actual: string; where: string; world: WorldSpec };
 
 export const RICH_LOSSES: RichLoss[] = [

@@ -118,7 +118,7 @@ export default function MapScreen({ online, onOpenNode }: ModuleScreenProps) {
         <ul className="map-list-items">
           {shown.map((p) => (
             <li key={p.id}>
-              <Pressable type="button" className={classNames("map-list-item", (p.id === selectedId || p.id === hotId) && "is-lit")} data-map-row={p.id}
+              <Pressable type="button" className={classNames("map-list-item", p.id === hotId && "is-lit")} aria-current={p.id === selectedId ? "true" : undefined} data-map-row={p.id}
                 onClick={() => pick(p.id)} onPointerEnter={() => setHotId(p.id)} onPointerLeave={() => setHotId(null)}>
                 <span className="map-list-day">{shortDay(p.day)}</span>
                 <span className="map-list-title">{displayTitle(p.title)}</span>

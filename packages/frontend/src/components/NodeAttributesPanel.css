@@ -263,7 +263,7 @@
   display: inline-flex;
   align-items: center;
 }
-.attr-add-btn:hover { background: var(--ac-accent-hover); }
+.attr-add-btn:hover { /* appearance-ok css-state-look: 實心按鈕滑過是加深自己的底色，不是加一層淡色 */ background: var(--ac-accent-hover); }
 .attr-add-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: not-allowed; }
 
 

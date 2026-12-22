@@ -6,7 +6,7 @@ import { SKILL_OUTPUTS } from "@onden/markdown";
 import ShellDialog from "../../components/ShellDialog";
 import { Button, FieldError, Radio, TextArea, TextField } from "../../components/ui";
 import { useT } from "../../lib/i18n";
-import { useAppSelector } from "../../lib/appStore";
+import { useTagRows } from "../../lib/appStore";
 import { useCreateSkillNote } from "../../lib/createSkillNote";
 import type { Tag } from "../../lib/api";
 import { tagName } from "../../lib/hashtags";
@@ -30,7 +30,7 @@ export default function NewSkillDialog({ onClose, onOpenNode, parentId }: { onCl
   const t = useT();
   const skills = useCreateSkillNote(onOpenNode, parentId);
   const listId = useId();
-  const tags = useAppSelector((s) => s.data.tags ?? EMPTY_TAGS);
+  const tags = useTagRows() ?? EMPTY_TAGS;
   const [title, setTitle] = useState("");
   const [instructions, setInstructions] = useState("");
   const [output, setOutput] = useState<Output>("note");

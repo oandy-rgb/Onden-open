@@ -216,8 +216,17 @@ describe("look kinds: spacing, type, border, opacity, motion, control height, wi
     ["fe-css-focus-ring", `a:focus-visible { outline: 2px solid var(--ac-focus); }`],
     ["fe-css-focus-ring", `a { outline-offset: 3px; }`],
     ["fe-css-focus-ring", `a:focus { box-shadow: 0 0 0 3px var(--ac-ring); }`],
+    // 選取與滑過：各角色只有一種樣子；選取不能長得和滑過一樣
+    ["fe-css-state-look", `.row.active { background: var(--ac-overlay-hover); }`],
+    ["fe-css-state-look", `.row[aria-selected="true"] { background: color-mix(in srgb, var(--ac-accent) 14%, transparent); }`],
+    ["fe-css-state-look", `.chip[aria-pressed="true"] { background: var(--ac-accent-soft); }`],
+    ["fe-css-state-look", `.seg[aria-checked="true"] { background: var(--ac-overlay-selected); }`],
+    ["fe-css-state-look", `.row:hover { background: var(--ac-accent-soft); }`],
+    ["fe-css-state-look", `.row.active, .row:hover { background: var(--ac-overlay-hover); }`],
+    ["fe-css-state-look", `.row:hover:not(:disabled, .active), .row.active { background: var(--ac-overlay-hover); }`],
   ];
   const PASS: string[] = [
+    `.btn:hover:not(:disabled, [aria-pressed="true"], :is(.active, .current)) { background: var(--ac-overlay-hover); }`,
     `a { padding: var(--ac-space-4) var(--ac-space-5); margin: 0 auto; gap: 0; margin-top: auto; }`,
     `a { line-height: var(--ac-lh-ui); } b { line-height: normal; } c { line-height: inherit; }`,
     `a { font-weight: var(--ac-fw-bold); } @font-face { font-family: "X"; font-weight: 100 900; }`,
@@ -228,6 +237,9 @@ describe("look kinds: spacing, type, border, opacity, motion, control height, wi
     `a { transition: opacity var(--onden-motion-fast) var(--onden-motion-ease); } b { animation: spin 1s linear infinite; } c { transition: none; }`,
     `.ui-btn { height: var(--ac-control-md); min-height: var(--ac-tap); } .card { height: 36px; } .ui-btn::after { height: 3px; } .toolbar-row { height: 30px; }`,
     `a { max-width: var(--ac-prose-max); } b { max-width: 100%; } c { max-width: 90vw; } d { max-width: none; }`,
+    `.row.active { background: var(--ac-selected); } .row.active:hover { background: var(--ac-selected); } .row:hover { background: var(--ac-overlay-hover); } .row:hover:not(.active) { background: var(--ac-overlay-hover); }`,
+    `.chip[aria-pressed="true"] { background: var(--ac-accent); color: var(--ac-accent-ink); } .tab--active { box-shadow: var(--ac-bar-bottom); } .card--selected { box-shadow: var(--ac-shadow-card-selected); }`,
+    `.row:hover .icon { background: var(--ac-accent-soft); } .row.active .bar { background: var(--ac-accent); } .row.active::before { background: var(--ac-accent); } .row.active { border-color: var(--ac-accent); }`,
     `a:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); } b:focus { box-shadow: var(--ac-focus-ring); } c:focus { outline: none; } d { box-shadow: var(--ac-ring); }`,
   ];
   it.each(FAIL)("%s catches a raw literal: %s", (rule, code) => {
@@ -252,6 +264,10 @@ describe("look kinds: spacing, type, border, opacity, motion, control height, wi
     expect(css(`.chip-cloud {\n  /* appearance-ok css-control-height */\n  height: 120px;\n}`)).toEqual(["fe-css-control-height"]);
     expect(css(`.chip-cloud {\n  /* appearance-ok css-control-height: a cloud of chips, not a control */\n  height: 120px;\n  min-height: 100px;\n}`)).toEqual(["fe-css-control-height"]);
     expect(css(`a {\n  /* appearance-ok css-opacity: dimmed by design */\n  padding: 6px;\n}`)).toEqual(["fe-css-spacing"]);
+  });
+  it("a selected look excused with a reason passes; without one it does not", () => {
+    expect(css(`.mic.active {\n  /* appearance-ok fe-css-state-look: 錄音中是危險色的狀態 */\n  background: var(--ac-danger-soft);\n}`)).toEqual([]);
+    expect(css(`.mic.active {\n  /* appearance-ok css-state-look */\n  background: var(--ac-danger-soft);\n}`)).toEqual(["fe-css-state-look"]);
   });
   it("icons: a size that is not 12/16/20/24 and a stroke that is not 1.5 fail, the levels do not", () => {
     const import_ = `import { Plus } from "lucide-react";\n`;

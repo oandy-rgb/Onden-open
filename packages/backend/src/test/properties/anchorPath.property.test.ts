@@ -3,10 +3,11 @@
 //
 // Documents are paragraphs of four sentences, every sentence made of random characters (so paragraphs never look alike
 // and no lookup is ever ambiguous: a difference below comes from the PATH, not from look-alike text).
-// An edit rewrites one sentence. `it.fails` = a counterexample exists today (the rule that causes it is on the line);
+// An edit rewrites one sentence. `itFailsBecause` = a counterexample exists today (the rule that causes it is on the line);
 // plain `it` = no counterexample in PROPS_RUNS runs. Run count and seed: helpers/propsConfig.ts.
 
 import { describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { dice } from "../../services/blockAnchors/similarity.js";
 import { FIND_BUDGET, moveAnchors, type AnchorState } from "../../services/blockAnchors/mapping.js";
@@ -45,14 +46,14 @@ function pathOf(s: { paras: string[][]; edits: Edit[] }) {
 const agree = (a: Stored[], b: Stored[]) => { expect(diffStates(a, b)).toEqual([]); expect(a).toEqual(b); };
 
 describe("anchor path: properties", () => {
-  it.fails("anchor path: N saves (one edit each) vs the same N edits in one save — mapping.ts KEEP_MOVED against the quote refreshed by each save", () => {
+  itFailsBecause(/expected \[ 'a\d+(?:\.\d+)?: valid \[\d+(?:\.\d+)?,\d+(?:\.\d+)?\) vs lost \[\d+(?:\.\d+)?,\d+(?:\.\d+)?\)' \] to deeply equal \[\]/)("anchor path: N saves (one edit each) vs the same N edits in one save — mapping.ts KEEP_MOVED against the quote refreshed by each save", () => {
     check(fc.property(scenario, (s) => {
       const { versions, start } = pathOf(s);
       agree(walk(start, versions), walk(start, [versions[0]!, versions.at(-1)!]));
     }));
   });
 
-  it.fails("anchor path: the same edits split into two saves at any point vs one save — same rule", () => {
+  itFailsBecause(/expected \[ 'a\d+(?:\.\d+)?: valid \[\d+(?:\.\d+)?,\d+(?:\.\d+)?\) vs lost \[\d+(?:\.\d+)?,\d+(?:\.\d+)?\)' \] to deeply equal \[\]/)("anchor path: the same edits split into two saves at any point vs one save — same rule", () => {
     check(fc.property(scenario, fc.nat(), (s, k) => {
       const { versions, start } = pathOf(s);
       const cut = 1 + (k % (versions.length - 1));
@@ -60,7 +61,7 @@ describe("anchor path: properties", () => {
     }));
   });
 
-  it.fails("anchor path: edits to different sentences of one paragraph, applied in two different orders — each save compares with the quote the previous save refreshed", () => {
+  itFailsBecause(/expected \[ 'a\d+(?:\.\d+)?: lost \[\d+(?:\.\d+)?,\d+(?:\.\d+)?\) vs lost \[\d+(?:\.\d+)?,\d+(?:\.\d+)?\)' \] to deeply equal \[\]/)("anchor path: edits to different sentences of one paragraph, applied in two different orders — each save compares with the quote the previous save refreshed", () => {
     const sentences = fc.shuffledSubarray([0, 1, 2, 3], { minLength: 2, maxLength: 4 });
     check(fc.property(scenario, sentences, paragraph, fc.nat(), (s, picked, texts, k) => {
       const para = k % s.paras.length;
@@ -178,7 +179,7 @@ describe("anchor path: properties", () => {
     // Steps 2-3 (migration 215) do not flip it, and by design: the quote and the position are part of the note's anchors unit (note_anchor_places) written by the writer, so every NODE holds the same guess
     // (anchorsReplicated.integration.test.ts), but two WRITERS that save the same edit in one save and in two still write different guesses. Design A keeps the writer's path
     // because it is the precision of today (proposal §3.5); making the guess independent of the writer's saves is design B (place is a function of the text), not chosen.
-    it.fails("anchor path: an anchor that ends maybe by one save and by two saves holds the same candidate — the intermediate save refreshes the quote the guess is made from", () => {
+    itFailsBecause(/expected \{ from: \d+(?:\.\d+)?, to: \d+(?:\.\d+)? \} to deeply equal \{ from: \d+(?:\.\d+)?, to: \d+(?:\.\d+)? \}/)("anchor path: an anchor that ends maybe by one save and by two saves holds the same candidate — the intermediate save refreshes the quote the guess is made from", () => {
       check(fc.property(jumbled, (s) => { for (const [a, b] of maybeOnBothPaths(s)) expect(a.candidate).toEqual(b.candidate); }), 100);
     });
 

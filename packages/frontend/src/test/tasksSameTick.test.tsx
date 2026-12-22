@@ -449,7 +449,7 @@ describe("tasks: every screen agrees as soon as the save is committed", () => {
       return { id: note.id, saved_tasks: { head: "10", rows: [task("saved")] } };
     });
     await act(async () => { await flushPendingWrites(); });
-    expect(getAppState().accessRevoked).toBe(true);
+    expect(getAppState().accessRevoked).toBe("removed");
     expect(await getPendingWrites()).toEqual([]);
     expect(applySync).not.toHaveBeenCalled();
     expect(renders.some(view => view.ids.includes("saved"))).toBe(false);

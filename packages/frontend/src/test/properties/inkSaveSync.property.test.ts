@@ -234,7 +234,7 @@ describe.each(KINDS)("兩台裝置、被拒絕的存檔與還原版本之後，�
   // unerase (undo) is refused, then the retry is accepted. It lost the stroke because the retry was made against the
   // surface's old base, so the server's accepted erase read as the other side's (fixed in lib/ink/surfaceSaver.ts: a refused
   // save's change is applied again from the drawing it was made from).
-  // The steps before the last one behave as the contract says (an ordinary test, so a failure of the it.fails case below
+  // The steps before the last one behave as the contract says (an ordinary test, so a failure of the itFailsBecause case below
   // can only be the final invariant): the refused saves leave the server as it was, the accepted erase is stored.
   it("nightly 2026-11-18 (steps before the failing one): refused saves change nothing on the server, the accepted erase is stored", async () => {
     const server = new FakeServer();

@@ -2,6 +2,7 @@
 // B takes the bundle, and "restore together" on B gives what it gives on A — though B holds none of A's events, which main's judgement read.
 // A descendant deleted on its own earlier stays in the trash on both. The one-node proofs are trashGroups.integration.test.ts.
 // SAFETY: databases made from the migrated template (PGlite, or new databases on a `_test` server); nothing shared is touched.
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import { describe, expect, it } from "vitest";
 import { q, withTransaction } from "../db.js";
 import { trashNode } from "../services/nodeTrash.js";
@@ -111,7 +112,7 @@ describe.skipIf(!isTestDb)("deleted together on a node that took the bundle", ()
     expect(r.a).toEqual({ root: ["child", "grandchild", "sibling"], child: [], grandchild: [], sibling: [] });
     expect(r.b).toEqual({ root: [], child: [], grandchild: [], sibling: [] });
   }, 120_000);
-  it.fails("desired, deleted before this change: B judges as A", async () => {
+  itFailsBecause(/to deeply equal \{ root: \[ 'child', …\(\d+\) \], …\(\d+\) \}/)("desired, deleted before this change: B judges as A", async () => {
     const r = await judged("before", beforeChange);
     expect(r.b).toEqual(r.a);
   }, 120_000);
@@ -121,7 +122,7 @@ describe.skipIf(!isTestDb)("deleted together on a node that took the bundle", ()
     expect(r.a).toEqual({ root: ["sibling"], child: ["grandchild"], grandchild: [], sibling: [] });
     expect(r.b).toEqual({ root: ["child", "grandchild", "sibling"], child: [], grandchild: [], sibling: [] });
   }, 120_000);
-  it.fails("desired, a child and then its parent deleted in one transaction: B judges as A", async () => {
+  itFailsBecause(/to deeply equal \{ child: \[ 'grandchild' \], …\(\d+\) \}/)("desired, a child and then its parent deleted in one transaction: B judges as A", async () => {
     const r = await judged("nested", nestedInOneTransaction);
     expect(r.b).toEqual(r.a);
   }, 120_000);
@@ -131,7 +132,7 @@ describe.skipIf(!isTestDb)("deleted together on a node that took the bundle", ()
     expect(r.a).toEqual({ child: [], grandchild: [] });
     expect(r.b).toEqual({ child: ["grandchild"], grandchild: [] });
   }, 120_000);
-  it.fails("desired, after one note came back on its own: B judges as A", async () => {
+  itFailsBecause(/to deeply equal \{ child: \[\], grandchild: \[\] \}/)("desired, after one note came back on its own: B judges as A", async () => {
     const r = await judged("left", oneBroughtBackAlone);
     expect(r.b).toEqual(r.a);
   }, 120_000);

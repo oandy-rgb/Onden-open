@@ -35,7 +35,7 @@
 //   PROPS_SEED=<seed> PROPS_RUNS=<runs> npx vitest run src/test/properties/mirror.property.test.ts
 //
 // Problems found by this test are pinned at the bottom, each with the shortest
-// sequence and a comment (see Findings); the open one is an `it.fails`.
+// sequence and a comment (see Findings); the open one is an `itFailsBecause`.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
@@ -583,7 +583,7 @@ describeDb("mirror harness", () => {
 // ── Findings ─────────────────────────────────────────────────────────────────
 //
 // Each is a shortest failing sequence found by the property above, replayed
-// here as a fixed scenario. `it.fails` passes while the problem exists and
+// here as a fixed scenario. `itFailsBecause` passes while the problem exists and
 // FAILS once it is fixed - then change it to `it`, and drop the `taskAttributes` option (finding 2).
 //
 //  1. A bootstrap that lands late undid a permission change the mirror had already

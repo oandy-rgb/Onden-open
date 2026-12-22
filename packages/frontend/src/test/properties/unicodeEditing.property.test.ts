@@ -19,6 +19,7 @@ import { countWords } from "@onden/markdown";
 import { detectPopupTrigger } from "../../lib/editorCompletion";
 import { PROPS_RUNS, PROPS_SEED, knownClassSeed } from "../../../../markdown/src/test/helpers/propsConfig";
 import { unicodeText, unicodeMultiline, markdownText, graphemesOf, plainWord } from "../../../../markdown/src/test/helpers/unicodeText";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 
 const fcOpts = { seed: PROPS_SEED, numRuns: PROPS_RUNS };
 // A long run (PROPS_RUNS=5000) takes longer than the default 5 s a test gets.
@@ -112,7 +113,7 @@ describe("cursor movement and deletion step by grapheme cluster", () => {
   // FINDING (issue #2144), found by a fresh seed (PROPS_SEED=152575854): in a line of two spaces with the cursor after them, Backspace
   // removes both (a whole indent unit), where the property above wants one cluster at most. Whether that is the editor's indent rule
   // working as meant (then the property's model is wrong) is not decided here. Turns red when the two agree: then make it an `it`.
-  it.fails("FINDING backspace-after-two-spaces: Backspace after two spaces removes only one", () => {
+  itFailsBecause(/expected '' to be ' '/)("FINDING backspace-after-two-spaces: Backspace after two spaces removes only one", () => {
     const v = view("  ", 2);
     deleteCharBackward(v);
     expect(v.state.doc.toString()).toBe(" ");

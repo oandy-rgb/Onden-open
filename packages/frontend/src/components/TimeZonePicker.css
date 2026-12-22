@@ -15,7 +15,7 @@
   display: flex; align-items: center; gap: var(--ac-space-4); padding: var(--ac-space-4) var(--ac-space-4); border-radius: var(--ac-radius-md); cursor: pointer;
   font-size: var(--ac-fs-small);
 }
-.time-zone-option.active { background: var(--ac-overlay-hover); }
+.time-zone-option.active { background: var(--ac-selected); color: var(--ac-ink); }
 .time-zone-option.in-use .time-zone-option-label { font-weight: var(--ac-fw-semibold); }
 .time-zone-option-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .time-zone-option-label, .time-zone-option-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

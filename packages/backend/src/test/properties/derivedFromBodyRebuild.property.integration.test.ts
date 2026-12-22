@@ -38,6 +38,7 @@ import { ChangeSet, Text } from "@codemirror/state";
 import { CLIENT_PROTOCOL_HEADER, CLIENT_PROTOCOL, parseBlocks, wikilinkBodies } from "@onden/markdown";
 import { withoutLineTrailers } from "@onden/markdown/block-id";
 import { checkAsync } from "../helpers/propsConfig.js";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 
 let WS = "";
 vi.mock("../../db.js", async (original) => ({ ...await original<typeof import("../../db.js")>(), getWorkspaceId: async () => WS }));
@@ -538,7 +539,7 @@ describe.skipIf(!isTestDb)("正文是唯一來源：衍生資料和「只拿正�
     expect([...new Set(bad.map((v) => v.rule))].sort()).toEqual(["blocks", "tasks"]);
   }, 120_000);
 
-  it.fails("F1 該一致（待擁有者決定）：整篇存檔把有標籤的段落改成任務行，段落列與任務和重新算的一樣", async () => {
+  itFailsBecause(/F1 whole-body save/)("F1 該一致（待擁有者決定）：整篇存檔把有標籤的段落改成任務行，段落列與任務和重新算的一樣", async () => {
     const run = await newRun();
     await f1Body(run);
     const bad = await verify(run.noteId, "F1 whole-body save", "compare");
@@ -599,7 +600,7 @@ describe.skipIf(!isTestDb)("正文是唯一來源：衍生資料和「只拿正�
   // 「以後段落要帶屬性也放這裡」），所以不當標籤、渲染時留在文字裡；但顯示文字（摘要、片段、反向連結預覽、匯出）靠 `isTagList` 把它當標籤剝掉，
   // 而且找不到任何決定紀錄說該不該剝。這個不變條件（「顯示文字剝掉的 ⇒ 解析器認得」）是這張盤點自己訂的，不是已記錄的決定：
   // 擁有者決定 `{key: value}` 該是什麼之後，哪一邊改掉，這個案例都會變綠、`it.fails` 就失敗來提醒。上面的現況表已釘住它的現在樣子。
-  it.fails("F2 該一致（待擁有者決定）：顯示文字拿掉的行尾 {…}，就該是段落解析器認得的標籤", () => {
+  itFailsBecause(/expected \{ line: '段落 \{status: draft\}', …\(\d+\) \} to deeply equal \{ line: '段落 \{status: draft\}'/)("F2 該一致（待擁有者決定）：顯示文字拿掉的行尾 {…}，就該是段落解析器認得的標籤", () => {
     for (const c of BRACE_CASES) {
       const block = parseBlocks(c.line).some((b) => b.tagSource === "braces" && b.tags.length > 0);
       const shown = withoutLineTrailers(c.line) !== c.line;

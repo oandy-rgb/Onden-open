@@ -11,7 +11,7 @@ import { deviceId } from "./deviceId";
 import { currentProtocolBlock, noteRefusedAsTooOld, noteServerProtocol, setProtocolProbe } from "./protocolGate";
 import type { Bootstrap, Tag as WireTag } from "@onden/contract";
 import type { TagModuleBehaviour } from "./tagModules";
-import { isAccessRevokedCode, notifyAccessRevoked } from "./accessRevoked";
+import { accessRefusalOf, notifyAccessRevoked } from "./accessRevoked";
 
 // The wire shapes the server sends are declared once, in @onden/contract; the ~250 importers still reach them here.
 export type {
@@ -400,7 +400,8 @@ export async function api<T>(path: string, init?: RequestInit & { onHeaders?: (h
   const response = await apiFetch(path, { ...init, headers });
   if (!response.ok) {
     const error = new ApiError(response.status, await readErrorBody(response));
-    if (isAccessRevokedCode(error.status, error.code)) notifyAccessRevoked();
+    const refusal = accessRefusalOf(error.status, error.code);
+    if (refusal) notifyAccessRevoked(refusal);
     throw error;
   }
   init?.onHeaders?.(response.headers);

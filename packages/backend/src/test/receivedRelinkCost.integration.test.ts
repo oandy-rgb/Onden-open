@@ -3,6 +3,7 @@
 // counts them (rows read: sequential and index fetches, by table), never as time.
 // SAFETY: databases made from the migrated template (PGlite, or new databases on a `_test` server); nothing shared is touched.
 // realPostgresAlso: a server's planner and its statistics, not PGlite's
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { dbDriver, q, withTransaction } from "../db.js";
@@ -197,7 +198,7 @@ describe.skipIf(!isTestDb)("the links into the notes of a bundle, on the node th
   // call of relinkTarget) are one look-up with every key of the 200 notes (their titles, references, slugs: about 600). While the index holds a few thousand rows
   // the planner reads it whole instead of its GIN indexes, rightly by its costs, so the rows read grow with the workspace up to the size where the indexes win:
   // 936 → 2,436 (PGlite, and Postgres 18 in public CI run 46127420639). Recorded in docs/agents/mistakes.md (2026-11-23, issue #2001 point 4 list, item 1).
-  it.fails("FINDING: the same bundle of 200 notes taken by a workspace of 500 and of 2,000 other notes: the derivation reads fewer than half a read of the 1,500 more notes' link index rows more (fails today: the look-up of the index rows naming the bundle's ~600 keys reads the whole link index while it holds a few thousand rows)", async () => {
+  itFailsBecause(/note_link_index read \d+ rows more than in the smaller workspace; the bound is half of 1 × \d+ \(one read of it whole\), \d+: expected \d+ to be less than \d+/)("FINDING: the same bundle of 200 notes taken by a workspace of 500 and of 2,000 other notes: the derivation reads fewer than half a read of the 1,500 more notes' link index rows more (fails today: the look-up of the index rows naming the bundle's ~600 keys reads the whole link index while it holds a few thousand rows)", async () => {
     const [small, large] = await measureByWorkspace();
     const m = { rows: large.derived, whole: large.whole, units: 1, tables: ["note_link_index"], baseline: { rows: small.derived, whole: small.whole } };
     if (!linkReadsCanTell("the link index", m)) return; // a measurement that counts nothing passes this test, so the it.fails is red

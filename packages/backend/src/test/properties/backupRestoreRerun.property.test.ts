@@ -1,3 +1,4 @@
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 // A restore that failed part way, then run again from the same backup in the
 // same mode, ends where a restore that went through at once ends.
 //
@@ -168,7 +169,7 @@ describe.skipIf(!enabled)("a restore that failed part way, run again", () => {
   // then runs again. Expected: the rerun ends where a restore that went through at once ends. Actual: the rerun leaves the notes of the
   // failed attempt beside its own (more notes than the oracle). The spec is the shrunk counterexample with its 240 KB drawing left out.
   // Turns red when the rerun cleans up after the failed attempt: then make it an `it`.
-  it.fails("FINDING rerun-after-board-write-duplicates: an empty-mode restore that failed at the first board write, run again, has extra notes", async () => {
+  itFailsBecause(/empty, applyBoardChanges #1 threw \(first attempt: failed restore_failed, 1 calls\): which notes, where, trash: expected \[ \[ 'a', null, true \], …\(2\) \] to deeply equal \[ \[ 'a', null, true \], …\(1\) \]/)("FINDING rerun-after-board-write-duplicates: an empty-mode restore that failed at the first board write, run again, has extra notes", async () => {
     const spec = {
       tags: [],
       notes: [{ title: "a", parent: null, blocks: [{ kind: "paragraph", text: "a.", ref: null, tag: "idea" }], tags: [], attrs: [{ key: "status", value: "a\na", valueType: "text" }], trashed: true, media: false }],
@@ -187,7 +188,7 @@ describe.skipIf(!enabled)("a restore that failed part way, run again (named regr
   // where a restore that went through at once ends. Seen: notes the first attempt made stay, and the rerun makes them again
   // (two more notes than the oracle). Likely cause: the cleanup of a failed restore (#1460) does not cover a failure at the board write.
   // `it.fails` passes while the defect is there; it turns red when it is fixed (then make it a plain `it`).
-  it.fails("merge: a failure at the first board write, then a rerun, leaves no extra copies of the notes (PROPS_SEED=398999 path 6)", async () => {
+  itFailsBecause(/rerun left two duplicate notes: expected 8 to be 6/)("merge: a failure at the first board write, then a rerun, leaves no extra copies of the notes (PROPS_SEED=398999 path 6)", async () => {
     const mode = "merge" as const;
     // Replay just the one recorded world; the randomized suite above still uses the nightly settings.
     const worlds = fc.tuple(
@@ -211,6 +212,7 @@ describe.skipIf(!enabled)("a restore that failed part way, run again (named regr
     const second = first.job.status === "failed" ? await restoreOnce(target, zip, mode, first.job) : first;
     expect(second.job.status, `rerun ${second.job.error ?? ""}`).toBe("done");
     const got = await snapshotWorkspace(target.ws);
+    expect(got.notes.length, "rerun left two duplicate notes").toBe(want.notes.length);
     expect(got.notes.map((n) => [n.title, n.parent, n.deleted])).toEqual(want.notes.map((n) => [n.title, n.parent, n.deleted]));
   }, 900_000);
 });

@@ -57,7 +57,7 @@
 //          SIM_STRICT_RETRY=1 also demands that a retry of an applied write is answered as success
 //          (three cases the backend still refuses are listed in the PR / backend syncSim/regressions.ts).
 
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi, type TestContext } from "vitest";
 import fc from "fast-check";
 import { randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";
@@ -82,6 +82,7 @@ import { nodeNeedsBody } from "../../lib/api";
 import { PROPS_RUNS, PROPS_SEED, INCLUDE_KNOWN } from "../helpers/propsConfig";
 import { RealBackendWorld, type Fate, type Handled } from "../helpers/realBackendWorld";
 import { dataCtx, tabContext, type Tab } from "../helpers/tabWorld";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const enabled = /^postgres(ql)?:\/\/[^/]*\/[^/?]*_test(\?.*)?$/.test(DATABASE_URL ?? "") && /localhost|127\.0\.0\.1/.test(DATABASE_URL ?? "");
@@ -883,7 +884,7 @@ describe("devices on the real backend over a faulty network", () => {
   // server has no such note, yet the reopened device A still shows it. Invariant #1: a settled device shows no note the server never kept.
   // Likely cause: the create refused (or cascaded away) because its parent was deleted is not taken off the device's local copy
   // after the reload (lib/data/serverTruth.ts reads back refused moves/deletes, maybe not a refused create).
-  it.fails("FINDING nightly: a note made under a parent another device then deleted does not stay on the reopened device", async (ctx) => {
+  itFailsBecause(/expected \[ Array\(\d+\) \] to deeply equal \[\]/)("FINDING nightly: a note made under a parent another device then deleted does not stay on the reopened device", async (ctx: TestContext) => {
     if (!enabled || !app) ctx.skip();
     expect(await runCommands([Advance(16000), Create("A", 0, 5, 247590), Reboot("A", 0, 663079, true), Delete("B", 0, 14, 369342)], false)).toEqual([]);
   });

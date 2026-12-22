@@ -53,6 +53,24 @@ describe("AI suggestion items", () => {
     }));
   });
 
+  // Nightly 2026-12-04 and issue #3048: the note repeats an id, and one of its blocks moves. The other one still standing is not the moved block's old place.
+  it.each([
+    ["| a | a |\n| --- | --- |\n| 1 | 2 |\n\n「幻覺」\n\na ^length\n\n一\n\n- a\n一 ^length\n\n- 一\n  - 一\n", "a ^length\n\n- 一\n  - 一 改\n一 ^length\n"],
+    ["a ^caller\n\n- 一\n- a\n「幻覺」 ^caller\n\n- 「幻覺」\n", "a ^caller\n\n「幻覺」 ^caller\n\n- a 改\n"],
+    ["```ts\na\n\na\n```\n一 ^length\n\na ^length\n", "一 ^length\n```ts\na\n\na\n```\na ^length\n"],
+    ["a\n\nb ^x\n\nc ^x\n\n「幻覺」 ^y\n", "c ^x\n\na\n\nb ^x\n\nc ^x\n\n「幻覺」 ^y\n"],
+  ])("a moved block keeps an id the note repeats: %j", (base, proposed) => {
+    expect(apply(base, proposeItems(base, proposed))).toBe(proposed);
+  });
+
+  it("in a note that repeats an id, the new place alone leaves the id with the moved block's own old place", () => {
+    const base = "a ^x\n\nb ^x\n\nc\n\nd\n";
+    const items = proposeItems(base, "a ^x\n\nc\n\nd\n\nb ^x\n");
+    expect(items.map((i) => i.kind).sort()).toEqual(["delete", "insert"]);
+    expect(apply(base, items.filter((i) => i.kind === "insert"))).toBe("a ^x\n\nb ^x\n\nc\n\nd\n\nb\n");
+    expect(apply(base, items.filter((i) => i.kind === "delete"))).toBe("a ^x\n\nc\n\nd\n");
+  });
+
   it("a partly accepted suggestion is made of the two versions' blocks and separators only", () => {
     check(fc.property(pair, fc.array(fc.boolean(), { minLength: 200, maxLength: 200 }), ({ base, proposed }, picks) => {
       const items = proposeItems(base, proposed);
@@ -118,16 +136,5 @@ describe("AI suggestion items: the AI's own example", () => {
 
   it("one blank line versus two changes nothing the reader sees", () => {
     expect(proposeItems("a\n\nb\n", "a\n\n\n\nb\n")).toEqual([]);
-  });
-});
-
-// Nightly 2026-12-04, PROPS_SEED=20261204 (run 124 of 5000). `it.fails`: goes red when the fix lands;
-// then delete `.fails`. The proposal repeats `^length` on two blocks; accepting every item drops the
-// second one ("一 ^length" comes back as "一").
-describe("nightly findings", () => {
-  it.fails("FINDING duplicate-block-id: accepting every item returns the proposal verbatim even when it repeats a `^id`", () => {
-    const base = "| a | a |\n| --- | --- |\n| 1 | 2 |\n\n「幻覺」\n\na ^length\n\n一\n\n- a\n一 ^length\n\n- 一\n  - 一\n";
-    const proposed = "a ^length\n\n- 一\n  - 一 改\n一 ^length\n";
-    expect(apply(base, proposeItems(base, proposed))).toBe(proposed);
   });
 });

@@ -20,6 +20,7 @@ vi.mock("../lib/localDb", () => ({
 vi.mock("../lib/lazyWithReload", async (orig) => ({ ...(await orig<typeof import("../lib/lazyWithReload")>()), BUILD_ID: "build-a" }));
 
 import BootScreen from "../components/BootScreen";
+import BootWatchdog from "../components/BootWatchdog";
 import { lazyWithReload, chunkReloadPage, resetChunkReloadForTests } from "../lib/lazyWithReload";
 import { noteServerProtocol, resetProtocolGate } from "../lib/protocolGate";
 import { resetAppState } from "../lib/appStore";
@@ -70,11 +71,33 @@ describe("boot watchdog", () => {
     cleanup();
     resetChunkReloadForTests();
     resetAppState();
-  setNewVersionAvailable(false);
+    setNewVersionAvailable(false);
     render(<BootScreen />);
     await act(async () => { noteServerBuild("build-b"); await vi.advanceTimersByTimeAsync(0); });
     expect(reload).toHaveBeenCalledTimes(1);
     expect(reloadButton()).toBeTruthy();
+  });
+
+  it("after the button reloaded for a server build, the next boot on that same build does not ask again", async () => {
+    const reload = vi.spyOn(chunkReloadPage, "reload").mockImplementation(() => {});
+    // The one automatic reload for this build already happened (mark from the page before).
+    sessionStorage.setItem("onden.chunkReload", JSON.stringify({ build: "build-a", at: Date.now() }));
+    render(<BootScreen />);
+    await act(async () => { noteServerBuild("build-b"); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText("A new version is out")).toBeTruthy();
+    await act(async () => { reloadButton()!.click(); await vi.advanceTimersByTimeAsync(0); });
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    // The reloaded page is still on build-a while the server says build-b (the two sides were given different ids).
+    cleanup();
+    resetChunkReloadForTests();
+    resetAppState();
+    setNewVersionAvailable(false);
+    render(<BootScreen />);
+    await act(async () => { noteServerBuild("build-b"); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.queryByText("A new version is out")).toBeNull();
+    expect(reloadButton()).toBeNull();
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it("a newer protocol heard during boot reloads once by itself; the second time only offers the button", async () => {
@@ -103,6 +126,24 @@ describe("boot watchdog", () => {
     await advance(BOOT_STALL_MS);
     await act(async () => { reloadButton()!.click(); await vi.advanceTimersByTimeAsync(0); });
     expect(reload).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Couldn't confirm your text is saved, so the page can't reload. Try again in a moment.")).toBeNull();
+  });
+
+  it("a failed boot also reloads offline, and a newer build's button offline says there is no network", async () => {
+    const reload = vi.spyOn(chunkReloadPage, "reload").mockImplementation(() => {});
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const { unmount } = render(<BootWatchdog failed>{null}</BootWatchdog>);
+    await act(async () => { reloadButton()!.click(); await vi.advanceTimersByTimeAsync(0); });
+    expect(reload).toHaveBeenCalledTimes(1);
+    unmount();
+
+    // The one automatic reload for this build already happened: the newer build's card offers the button.
+    sessionStorage.setItem("onden.chunkReload", JSON.stringify({ build: "build-a", at: Date.now() }));
+    render(<BootScreen />);
+    await act(async () => { noteServerBuild("build-b"); await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { reloadButton()!.click(); await vi.advanceTimersByTimeAsync(0); });
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("No network right now, so the new version can't load. Reload once you're back online.")).toBeTruthy();
     expect(screen.queryByText("Couldn't confirm your text is saved, so the page can't reload. Try again in a moment.")).toBeNull();
   });
 });

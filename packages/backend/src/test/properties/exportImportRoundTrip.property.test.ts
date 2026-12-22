@@ -1,3 +1,4 @@
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 // Round trip 1: Markdown export → import into an empty workspace, then export
 // again (docs/architecture/… none; contract: services/exportZip.ts and
 // modules/importers/markdown/note.ts).
@@ -90,7 +91,7 @@ describe.skipIf(!enabled)("Markdown export → import into an empty workspace", 
   // label, so the body comes back as `![[file|t]]`; roundTripCompare.ts importedBody turns the file back into the title but
   // keeps the label, and reads `![[t|t]]` where `![[t]]` was. The quote is only one such character. Open choice: the
   // import drops a label that equals the linked note's title, or the comparison accepts the label the export adds.
-  it.fails("FINDING nightly-20261216: an unlabelled link or embed to a note whose title has a character no file name may hold comes back without an added label", async () => {
+  itFailsBecause(/body of embeds it: expected .*a"b c\|a"b c/)("FINDING nightly-20261216: an unlabelled link or embed to a note whose title has a character no file name may hold comes back without an added label", async () => {
     const spec: WorldSpec = {
       tags: [],
       notes: [
@@ -107,7 +108,7 @@ describe.skipIf(!enabled)("Markdown export → import into an empty workspace", 
   // FINDING (issue #2143), found by a fresh seed (PROPS_SEED=3187341, at 3 runs; the shrinker ran out of time, this is the case written
   // by hand from its message): a note titled with a colon, linked by a wikilink. Expected: the link comes back as `[[xJ案:x]]`.
   // Actual: `[[xJ案:x|xJ案:x]]` (the file name differs from the title, and the import writes the title as an alias). Turns red when fixed.
-  it.fails("FINDING colon-title-wikilink-gains-alias: a wikilink to a title with a colon comes back with an alias", async () => {
+  itFailsBecause(/body of from: expected 'See \[\[xJ案:x\|xJ案:x\]\]\\n' to be 'See \[\[xJ案:x\]\]\\n'/)("FINDING colon-title-wikilink-gains-alias: a wikilink to a title with a colon comes back with an alias", async () => {
     const spec: WorldSpec = {
       tags: [],
       notes: [

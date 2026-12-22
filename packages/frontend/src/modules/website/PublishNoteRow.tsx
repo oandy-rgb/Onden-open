@@ -5,9 +5,9 @@ import { useTransientFlag } from "../../hooks/useTransientFlag";
 import { Globe } from "lucide-react";
 import { useMemo } from "react";
 import { useT } from "../../lib/i18n";
-import { getAppState, hasChildNote, useOnline, useAllNodes } from "../../lib/appStore";
+import { hasChildNote, useOnline, useAllNodes } from "../../lib/appStore";
 import { putOnSite } from "./putOnSite";
-import { reads, propertyWriter, runBackgroundWrite } from "../../lib/data";
+import { reads, propertyWriter, runBackgroundWrite, getStoredSiteConfig } from "../../lib/data";
 import { useIsOwner } from "../../lib/capabilities";
 import { siteSettingsFromConfig } from "../../lib/siteSettings";
 import { useSpaces } from "../../lib/spaces";
@@ -112,7 +112,7 @@ export default function PublishNoteRow({ node, readOnly }: NoteHeaderActionProps
     setWorking(true);
     try { await writer.keepSubtreeOff(node.id); setAsking(false); } catch { /* reported by the online write */ } finally { setWorking(false); }
   };
-  const publishSite = () => void review.start(async () => homePublishBody(siteSettingsFromConfig(getAppState().data.site_config)));
+  const publishSite = () => void review.start(async () => homePublishBody(siteSettingsFromConfig(getStoredSiteConfig())));
   const copyLink = () => {
     if (!publishUrl) return;
     void copyText(publishUrl, { what: "url", successToast: false }).then((ok) => { if (ok) flashCopied(); });

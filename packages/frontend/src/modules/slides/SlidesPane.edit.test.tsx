@@ -108,7 +108,7 @@ describe("page operations", () => {
     pane();
     fireEvent.click(screen.getByRole("button", { name: "Add a slide" }));
     await waitFor(() => expect(h.text).toBe(`${MD}\n\n---\n\n## New slide`));
-    expect(on()).toBe(3);
+    await waitFor(() => expect(on()).toBe(3));
   });
 
   it("an undo does not overwrite text written since", async () => {

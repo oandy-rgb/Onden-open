@@ -51,6 +51,14 @@ describe("LoginGate — OAuth provider gating", () => {
     expect(screen.getByRole("separator")).toBeTruthy();
   });
 
+  it.each(["github", "google"] as const)("offers and starts the %s sign-in when that provider is configured", async provider => {
+    providers.value = [provider];
+    render(<LoginGate>app</LoginGate>);
+    const button = await screen.findByRole("button", { name: `Continue with ${provider === "github" ? "GitHub" : "Google"}` });
+    fireEvent.click(button);
+    await waitFor(() => expect(signInSocial).toHaveBeenCalledWith(expect.objectContaining({ provider })));
+  });
+
   it("invokes authClient.signIn.social with the provider and a callbackURL on click", async () => {
     signInSocial.mockResolvedValue({});
     providers.value = ["github"];

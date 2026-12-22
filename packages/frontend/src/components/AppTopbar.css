@@ -57,7 +57,7 @@
 }
 .app-topbar .topbar-mode-btn { white-space: nowrap; flex-shrink: 0; }
 .topbar-more-btn > svg:last-child { opacity: var(--ac-opacity-dim); }
-.topbar-more-item[aria-current="page"] { font-weight: var(--ac-fw-semibold); background: var(--ac-overlay-selected); }
+.topbar-more-item[aria-current="page"] { font-weight: var(--ac-fw-semibold); background: var(--ac-selected); }
 .topbar-mode-btn {
   display: inline-flex;
   align-items: center;
@@ -75,11 +75,8 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.topbar-mode-btn:hover,
-.topbar-mode-btn.active {
-  color: var(--ac-ink);
-  background: var(--topbar-tint);
-}
+.topbar-mode-btn:hover { color: var(--ac-ink); background: var(--ac-overlay-hover); }
+.topbar-mode-btn.active { color: var(--ac-ink); background: var(--ac-selected); }
 .app-topbar .user-name { max-width: 96px; font-size: var(--ac-fs-small); }
 /* One control height across the bar: destinations, search, avatar and the
    switch cells are all 34px on desktop widths (the phone bar is unchanged); the
@@ -88,21 +85,21 @@
    drawn button. None has a frame at rest: hover and "in use" share the tint. */
 @media (width > 900px) {
   .app-topbar .palette-trigger { height: 34px; box-sizing: border-box; padding-block: 0; margin-left: auto; border-color: transparent; background: transparent; }
-  .app-topbar .palette-trigger:hover { border-color: transparent; background: var(--topbar-tint); }
+  .app-topbar .palette-trigger:hover { border-color: transparent; background: var(--ac-overlay-hover); }
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm { width: 28px; height: var(--ac-control-md); border-radius: 0; border-color: transparent; background: transparent; color: var(--ac-muted); }
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:first-child { border-radius: var(--ac-radius-md) 0 0 var(--ac-radius-md); }
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:last-child { border-radius: 0 var(--ac-radius-md) var(--ac-radius-md) 0; }
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:first-child { border-inline-end: var(--ac-border-thin) solid var(--ac-line); }
-  .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:hover:not(:disabled),
-  .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm[aria-pressed="true"] { color: var(--ac-ink); background: var(--topbar-tint); border-color: transparent; }
+  .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:hover:not(:disabled, [aria-pressed="true"]) { color: var(--ac-ink); background: var(--ac-overlay-hover); border-color: transparent; }
+  .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm[aria-pressed="true"] { color: var(--ac-ink); background: var(--ac-selected); border-color: transparent; }
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:first-child { border-inline-end-color: var(--ac-line); }
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:disabled { opacity: var(--ac-opacity-disabled); }
   .app-topbar .topbar-settings.ui-btn--icon.ui-btn--sm { width: 34px; height: var(--ac-control-md); border-color: transparent; background: transparent; color: var(--ac-muted); }
-  .app-topbar .topbar-settings.ui-btn--icon.ui-btn--sm:hover { color: var(--ac-ink); background: var(--topbar-tint); }
+  .app-topbar .topbar-settings.ui-btn--icon.ui-btn--sm:hover { color: var(--ac-ink); background: var(--ac-overlay-hover); }
   .app-topbar .ui-btn--icon.ui-btn--sm svg { width: 16px; height: 16px; }
   .app-topbar .user-chip { height: var(--ac-control-md); box-sizing: border-box; position: relative; border-color: transparent; background: transparent; }
   .app-topbar .user-chip:hover,
-  .app-topbar .user-chip[aria-expanded="true"] { background: var(--topbar-tint); }
+  .app-topbar .user-chip[aria-expanded="true"] { background: var(--ac-overlay-hover); }
 }
 
 /* Compact row below 1280px: English labels ("Create new note") with the four

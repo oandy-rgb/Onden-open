@@ -1,0 +1,5 @@
+{
+  "packages/backend/src/test/stampedBundlePlanted.integration.test.ts": 2,
+  "packages/backend/src/test/stampedEndingAlive.integration.test.ts": 3,
+  "packages/backend/src/test/stampedEndingControl.integration.test.ts": 3
+}

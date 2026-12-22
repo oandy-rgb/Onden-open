@@ -22,7 +22,7 @@
 }
 .board-toolbar > * { flex: 0 0 auto; }
 .board-toolbar .board-tool { width: 40px; height: 40px; color: var(--ac-muted); }
-.board-toolbar .board-tool.board-tool--lit, .board-toolbar .board-tool.board-tool--lit:hover { border-color: var(--ac-accent); background: var(--ac-accent); color: var(--ac-accent-ink); }
+.board-toolbar .board-tool.board-tool--lit, .board-toolbar .board-tool.board-tool--lit:hover { border-color: var(--ac-accent); /* appearance-ok css-state-look: 亮著的工具滑過仍是選中的樣子（實心 accent） */ background: var(--ac-accent); color: var(--ac-accent-ink); }
 .board-tool[aria-disabled="true"] { opacity: var(--ac-opacity-disabled); cursor: default; }
 .board-toolbar-sep { flex: 0 0 1px; width: 1px; height: 24px; margin: 0 var(--ac-space-2); background: var(--ac-line); }
 

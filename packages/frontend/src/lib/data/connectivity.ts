@@ -31,7 +31,7 @@ import { onAccessRevoked } from "../accessRevoked";
 import { currentProtocolBlock, onProtocolBlockChange } from "../protocolGate";
 import { installUnloadFlush } from "../localDb";
 import { hostCan } from "../hostCapabilities";
-import { boot, forgetWorkspace, reconnect, refreshIfStale, sync, wentOffline } from "./syncEngine";
+import { boot, forgetWorkspace, holdWorkspaceBack, reconnect, refreshIfStale, sync, wentOffline } from "./syncEngine";
 
 /** Wait before retrying a reconnect that failed while the browser was online. */
 export const RECONNECT_RETRY_MS = 5000;
@@ -107,7 +107,7 @@ function start(host: ConnectivityHost): () => void {
 
   // Removed from the workspace (401 membership_removed): not offline. Drop the
   // in-memory and on-device copy and let the shell show the notice instead.
-  const stopAccessRevoked = onAccessRevoked(forgetWorkspace);
+  const stopAccessRevoked = onAccessRevoked((why) => (why === "removed" ? forgetWorkspace() : holdWorkspaceBack(why)));
 
   void boot().then(({ endedOffline }) => {
     if (endedOffline) {

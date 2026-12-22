@@ -1,3 +1,4 @@
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 // Model test of the offline write queue (lib/data/writeQueue: submitWrite,
 // flushPendingWrites) against an in-memory fake server, with up to three
 // clients (devices) writing to it. Only the public entry points are used, so
@@ -360,7 +361,7 @@ describe("write queue model: nightly findings (fixed)", () => {
 // first attempt is given up at a deadline and refused, the retry of write 0 is sent after write 1 has been
 // delivered (writeQueue.ts, settleAbandonedAttempts).
 describe("write queue model: nightly findings (open)", () => {
-  it.fails("nightly 2026-12-17 seed 7530572: two deadlines and a refused answer let the second write arrive before the first", async () => {
+  itFailsBecause(/client 0 writes arrived out of order: expected \[ 1, 0 \]/)("nightly 2026-12-17 seed 7530572: two deadlines and a refused answer let the second write arrive before the first", async () => {
     w.reset();
     for (let i = 0; i < CLIENTS; i++) await w.load(i);
     await run([

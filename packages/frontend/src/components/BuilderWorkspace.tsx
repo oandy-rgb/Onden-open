@@ -10,7 +10,7 @@ import { fontsPref } from "../lib/fontPrefs";
 import "./ObsidianImport.css";
 import "../styles/sidebar.css";
 import { nodeNeedsBody } from "../lib/api";
-import { useAppSelector, setSelectedId, useSelectedId, useNode } from "../lib/appStore";
+import { setSelectedId, useSelectedId, useNode, useAccessRevoked, useMembershipGated } from "../lib/appStore";
 import { canvasWriter, dayNoteParentPref, nodeActions, taskWriter } from "../lib/data";
 import { inkAutoShapePref } from "../lib/inkPrefs";
 import { useAppData } from "../lib/useAppData";
@@ -110,8 +110,8 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   // the workspace so possibly-restricted local content isn't shown until the
   // reconcile converges. This is the real fail-closed lever — the `online` flag
   // does not hide local content.
-  const membershipGated = useAppSelector((s) => s.membershipGated);
-  const accessRevoked = useAppSelector((s) => s.accessRevoked);
+  const membershipGated = useMembershipGated();
+  const accessRevoked = useAccessRevoked();
   // The whiteboard (白板) is core code with a library switch: when it is not
   // imported, no board opens and no whiteboard entry shows; boards are kept.
   const canvasImported = useCanvasImported();
@@ -440,7 +440,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
       {/* Until the launch has moved to where it lands, the screen stays the boot splash: nothing is drawn that
           the landing would cover a moment later (the membership gate, when up, is drawn over it). */}
       {!landed && <BootCover />}
-      {accessRevoked ? <Suspense fallback={null}><AccessRevokedNotice /></Suspense> : membershipGated && <MembershipGate onRetry={recheckWorkspace} />}
+      {accessRevoked ? <Suspense fallback={null}><AccessRevokedNotice why={accessRevoked} /></Suspense> : membershipGated && <MembershipGate onRetry={recheckWorkspace} />}
       {!accessRevoked && <GateTypingBuffer active={membershipGated} />}
       <DeviceNotices />
       <FocusTopMark />
@@ -456,8 +456,8 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
         // is inert + hidden from assistive tech — keyboard focus and screen
         // readers can't reach possibly-restricted content (the opaque scrim only
         // hides it visually).
-        inert={membershipGated || accessRevoked || undefined}
-        aria-hidden={membershipGated || accessRevoked || undefined}
+        inert={membershipGated || accessRevoked !== null || undefined}
+        aria-hidden={membershipGated || accessRevoked !== null || undefined}
         className={classNames(
         "workspace-grid",
         inspectorShown && "inspector-open",

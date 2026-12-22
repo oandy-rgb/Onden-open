@@ -110,6 +110,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   invalid_email: "That doesn't look like an email address.",
   invite_email_taken: "This email is already invited.",
   already_member: "Someone with this email is already a member.",
+  invite_required: "Use the invitation link to finish joining this workspace.",
   invite_expired: "This invite link expired — ask the owner for a new one.",
   invite_used: "This invite link was already used — ask the owner for a new one.",
   invite_invalid: "This invite link is no longer valid — ask the owner for a new one.",

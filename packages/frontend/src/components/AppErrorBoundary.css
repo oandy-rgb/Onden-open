@@ -64,6 +64,6 @@
 }
 
 .app-error-boundary button:hover {
-  background: var(--ac-accent-hover);
+  /* appearance-ok css-state-look: 實心按鈕滑過是加深自己的底色，不是加一層淡色 */ background: var(--ac-accent-hover);
   color: var(--ac-accent-ink);
 }

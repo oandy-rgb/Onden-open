@@ -268,7 +268,7 @@ button:disabled {
   cursor: pointer;
 }
 .membership-gate-card button:hover:not(:disabled) {
-  background: var(--ac-accent-hover);
+  /* appearance-ok css-state-look: 實心按鈕滑過是加深自己的底色，不是加一層淡色 */ background: var(--ac-accent-hover);
 }
 .membership-gate-card button:focus-visible {
   outline: var(--ac-focus-outline);
@@ -350,7 +350,7 @@ button:disabled {
   border-radius: var(--ac-radius-md); cursor: pointer; text-align: left;
 }
 .settings-nav-item:hover { background: var(--ac-overlay-hover); color: var(--ac-ink); }
-.settings-nav-item.active { background: var(--ac-surface); color: var(--ac-ink); font-weight: var(--ac-fw-semibold); }
+.settings-nav-item.active { background: var(--ac-selected); color: var(--ac-ink); font-weight: var(--ac-fw-semibold); }
 .settings-content { flex: 1; overflow-y: auto; padding: var(--ac-space-8) var(--ac-space-8); display: flex; flex-direction: column; gap: var(--ac-space-8); }
 .settings-section { display: flex; flex-direction: column; gap: var(--ac-space-5); }
 .settings-setting { display: contents; } /* SettingRow's named wrapper (no box) */
@@ -579,7 +579,7 @@ h3 {
   opacity: 0;
   transition: opacity var(--onden-motion-fast), background var(--onden-motion-fast);
 }
-.inbox-promote-btn:hover { background: var(--ac-accent); color: var(--ac-accent-ink); }
+.inbox-promote-btn:hover { /* appearance-ok css-state-look: 實心按鈕滑過是加深自己的底色，不是加一層淡色 */ background: var(--ac-accent); color: var(--ac-accent-ink); }
 
 /* ── Schema-driven attribute widgets ────────────────────────────────────── */
 
@@ -654,8 +654,8 @@ h3 {
   line-height: var(--ac-lh-tight);
   white-space: nowrap;
 }
-.tiptap-bubble-menu button:hover { background: color-mix(in srgb, var(--ac-bg) 15%, transparent); }
-.tiptap-bubble-menu button.active { background: color-mix(in srgb, var(--ac-bg) 20%, transparent); color: var(--ac-accent-ink); }
+.tiptap-bubble-menu button:hover { background: var(--ac-overlay-hover); }
+.tiptap-bubble-menu button.active { background: var(--ac-accent); color: var(--ac-accent-ink); }
 .tiptap-bubble-sep { width: 1px; height: 14px; background: color-mix(in srgb, var(--ac-bg) 20%, transparent); margin: 0 var(--ac-space-1); }
 .bubble-link-input {
   background: color-mix(in srgb, var(--ac-bg) 12%, transparent);
@@ -717,8 +717,8 @@ h3 {
   cursor: pointer;
   text-align: left;
 }
-.slash-menu-item:hover,
-.slash-menu-item.active { background: var(--ac-raised); }
+.slash-menu-item:hover { background: var(--ac-overlay-hover); }
+.slash-menu-item.active, .slash-menu-item.active:hover { background: var(--ac-selected); }
 .slash-menu-icon {
   display: inline-flex;
   align-items: center;
@@ -787,9 +787,9 @@ h3 {
   background: var(--ac-overlay-hover); color: var(--ac-ink);
   font: inherit; cursor: pointer;
 }
-.cm-mention-card-btn:hover:not(:disabled) { background: var(--ac-overlay-selected); }
+.cm-mention-card-btn:hover:not(:disabled) { background: var(--ac-overlay-hover); }
 .cm-mention-card-btn--send { background: var(--ac-accent-soft); color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
-.cm-mention-card-btn--send:hover:not(:disabled) { background: color-mix(in srgb, var(--ac-accent) 14%, var(--ac-accent-soft)); color: var(--ac-accent-hover); }
+.cm-mention-card-btn--send:hover:not(:disabled) { background: var(--ac-overlay-hover); color: var(--ac-accent-hover); }
 .cm-mention-card-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 @media (pointer: coarse) {
   .cm-mention-card-btn { min-height: var(--ac-tap); min-width: 44px; }
@@ -819,7 +819,7 @@ h3 {
   transition: background var(--onden-motion-fast), color var(--onden-motion-fast);
 }
 .editor-zen-toggle:hover { background: var(--ac-overlay-hover); color: var(--ac-ink); }
-.editor-zen-toggle.active { background: var(--ac-accent-soft); color: var(--ac-accent); }
+.editor-zen-toggle.active { background: var(--ac-accent); color: var(--ac-accent-ink); }
 
 /* ── Zen / focus mode ──────────────────────────────────────────────────────
  * Toggled by the editor's zen button (adds `onden-zen` to <body>). True
@@ -940,7 +940,8 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
   .quick-capture-save,
   .welcome-banner-action,
   .welcome-banner-dismiss,
-  .topbar-next-up { position: relative; }
+  .topbar-next-up,
+  .card-node-subcanvas-btn { position: relative; }
   .tap-target::after,
   .ui-btn--sm::after,
   .sb-bar-btn::after,
@@ -958,7 +959,8 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
   .quick-capture-save::after,
   .welcome-banner-action::after,
   .welcome-banner-dismiss::after,
-  .topbar-next-up::after {
+  .topbar-next-up::after,
+  .card-node-subcanvas-btn::after {
     content: "";
     position: absolute;
     left: 50%;
@@ -1009,8 +1011,8 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
 .md-mobile-tool:active { background: var(--ac-overlay-selected); }
 /* Selection mode: the selection toolbar's actions fill the row (SelectionToolbar variant="bar"). */
 .md-mobile-tool[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--ac-accent) 16%, transparent);
-  color: var(--ac-accent);
+  background: var(--ac-accent);
+  color: var(--ac-accent-ink);
 }
 /* An Onden action on a bar: its icon and its words (ToolbarRow). */
 .md-mobile-tool--labeled { width: auto; padding: 0 var(--ac-space-5); gap: var(--ac-space-4); font: inherit; font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-semibold); white-space: nowrap; }
@@ -1120,10 +1122,10 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
   transition: background var(--onden-motion-fast);
 }
 
-.slash-menu button:hover,
-.slash-menu button.active {
-  background: color-mix(in srgb, var(--ac-accent) 10%, transparent);
-  color: var(--ac-accent);
+.slash-menu button:hover { background: var(--ac-overlay-hover); }
+.slash-menu button.active, .slash-menu button.active:hover {
+  background: var(--ac-selected);
+  color: var(--ac-ink);
 }
 
 .slash-menu-icon {
@@ -2138,7 +2140,7 @@ pre {
   color: var(--ac-warning);
   cursor: pointer;
 }
-.conflict-item-revert:hover:not(:disabled) { background: color-mix(in srgb, var(--ac-warning) 18%, transparent); }
+.conflict-item-revert:hover:not(:disabled) { background: var(--ac-overlay-hover); }
 .conflict-item-revert:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .conflict-item-dismiss {
   display: inline-flex;
@@ -2203,7 +2205,7 @@ pre {
 /* OAuth social login — rendered only when the backend reports configured providers. */
 .login-social { display: flex; flex-direction: column; gap: var(--ac-space-4); }
 .login-social-btn { display: flex; align-items: center; justify-content: center; padding: var(--ac-space-4) var(--ac-space-5); background: var(--ac-overlay-hover); color: var(--ac-ink); border: var(--ac-border-thin) solid transparent; border-radius: var(--ac-radius-md); font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); cursor: pointer; transition: background var(--onden-motion-fast); }
-.login-social-btn:hover:not(:disabled) { background: var(--ac-overlay-selected); }
+.login-social-btn:hover:not(:disabled) { background: var(--ac-overlay-hover); }
 .login-social-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .login-divider { display: flex; align-items: center; gap: var(--ac-space-5); color: var(--ac-muted); font-size: var(--ac-fs-xs); text-transform: uppercase; letter-spacing: var(--onden-tracking-wide); }
 .login-divider::before, .login-divider::after { content: ""; flex: 1; height: 1px; background: var(--ac-line); }
@@ -2338,7 +2340,7 @@ pre {
   font-weight: var(--ac-fw-semibold);
   cursor: pointer;
 }
-.toast-action:hover { background: color-mix(in srgb, currentColor 20%, transparent); }
+.toast-action:hover { /* appearance-ok css-state-look: 提示在深色底上，滑過要跟著文字顏色 */ background: color-mix(in srgb, currentColor 20%, transparent); }
 .toast-action ~ .toast-dismiss { grid-column: 4; }
 
 @media (max-width: 900px), (hover: none) {
@@ -2408,6 +2410,11 @@ pre {
 .sb-space-members { min-width: 0; flex: 0 3 auto; overflow: hidden; }
 .sb-space-members__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 900px) { .sb-space-members { min-height: 32px; } }
+/* Touch: the link is a 44px line; its heading's own padding gives way so the heading grows by the rest only. */
+@media (pointer: coarse) {
+  .sb-space-heading { padding-block: 0; }
+  .sb-space-members { min-height: var(--ac-tap); }
+}
 
 /* A module's mark on its navigation entries (FrontendModule.NavIndicator):
    a dot for "something new", or a small number when the module shows one. */
@@ -2488,3 +2495,10 @@ pre {
 .settings-sign-out { align-self: flex-start; color: var(--ac-danger); }
 .settings-owner-lock { flex-shrink: 0; color: var(--ac-muted); }
 .settings-segmented-block { display: flex; flex-direction: column; gap: var(--ac-space-4); }
+
+/* Touch screens (a phone or a tablet): the toast's close and the settings fields are as tall as a finger. */
+@media (pointer: coarse) {
+  .toast-dismiss { width: var(--ac-tap); height: var(--ac-tap); }
+  .toast-action { min-height: var(--ac-tap); }
+  .settings-input { min-height: var(--ac-tap); }
+}

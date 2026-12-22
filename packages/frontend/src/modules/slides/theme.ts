@@ -8,7 +8,7 @@ import { useMemo } from "react";
 import { isHexColor, type SlidesTheme } from "@onden/markdown";
 import { DEFAULT_ACCENT, STYLE_PRESET_NAMES, deckVars, type DeckStyle, type SchemeMode, type StylePresetName } from "@onden/site/look";
 import { useAppSchemeMode } from "../../hooks/useAppSchemeMode";
-import { useAppSelector } from "../../lib/appStore";
+import { useSiteChrome } from "../../lib/data";
 
 /** The website's style as the design stores it (chrome.style), or null when
  *  there is no design or its style is damaged. */
@@ -38,7 +38,7 @@ export const THEME_LABELS: Record<SlidesTheme, string> = { site: "Like my websit
 
 /** The CSS variables a deck of this theme is drawn with, and the style behind them. */
 export function useDeckLook(theme: SlidesTheme): { style: DeckStyle; vars: Record<string, string> } {
-  const chrome = useAppSelector((s) => s.data.chrome);
+  const chrome = useSiteChrome();
   const appMode = useAppSchemeMode();
   return useMemo(() => {
     const style = themeStyle(theme, siteLookOf(chrome), appMode);

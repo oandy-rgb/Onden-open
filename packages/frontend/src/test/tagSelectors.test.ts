@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { renderHook } from "@testing-library/react";
 import {
-  getAppState, selectOverviewNodes, selectOverviewSelectedNode,
+  getAppState, resetAppState, useOverviewNodes, useOverviewSelectedNode,
 } from "../lib/appStore";
 import type { ContentNode, Tag } from "../lib/api";
 import { addNodeTag } from "../lib/data/storeOps";
@@ -13,6 +14,14 @@ function node(id: string, props: Partial<ContentNode> = {}): ContentNode {
 // reserved key in the catalog (a title alone proves nothing — T5).
 const configTags: Tag[] = ["system-tag", "hidden-system-tag"].map((id) =>
   ({ id, name: "workspace-config", reserved_key: "workspace-config", color: "", schema_id: null }));
+// The list and the open note as the app's hooks give them for a given state.
+type Shown = ReturnType<typeof getAppState>;
+function shown<T>(s: Shown, read: () => T): T {
+  resetAppState({ data: s.data, selectedId: s.selectedId });
+  return renderHook(read).result.current;
+}
+const selectOverviewNodes = (s: Shown) => shown(s, useOverviewNodes);
+const selectOverviewSelectedNode = (s: Shown) => shown(s, useOverviewSelectedNode);
 function state(nodes: ContentNode[]) {
   const current = getAppState();
   return { ...current, data: { ...current.data, nodes, tags: [tag, ...configTags] } };

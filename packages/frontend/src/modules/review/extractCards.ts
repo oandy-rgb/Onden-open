@@ -1,7 +1,7 @@
 import type { ContentNode } from "../../lib/api";
 import { t } from "../../lib/i18n";
-import { getAppState, addToast } from "../../lib/appStore";
-import { reads, taskWriter, canvasWriter, drafts, noteStructure } from "../../lib/data";
+import { addToast, getNodes, getBoardMembershipRows, getWorkspaceModules } from "../../lib/appStore";
+import { reads, taskWriter, canvasWriter, drafts, noteStructure, getTasks } from "../../lib/data";
 import { extractReviewCards, cardBody, planCardPlacements } from "./reviewExtract";
 import { makeReviewCards } from "./reviewCard";
 import { todayId } from "../../lib/localDate";
@@ -25,7 +25,7 @@ export async function extractCardsFromNote(node: ContentNode): Promise<number> {
     addToast(t("No Q:/A: blocks found — write questions as `Q:` lines with `A:` answers"), "info");
     return 0;
   }
-  const existingChildren = getAppState().data.nodes.filter((n) => n.parent_id === node.id);
+  const existingChildren = getNodes().filter((n) => n.parent_id === node.id);
   const existing = new Set(existingChildren.map((n) => (n.title ?? "").trim()));
   const fresh = all.filter((c2) => !existing.has(c2.question));
   // A card from an earlier run is matched by title and would be skipped forever; every card of this lecture, new or old, is made a
@@ -48,8 +48,10 @@ export async function extractCardsFromNote(node: ContentNode): Promise<number> {
   // agenda. Idempotent: skip if the lecture already carries an open study
   // task. Best-effort — a task failure must not undo the extraction.
   const studyTitle = t("Study: {title}", { title: node.title ?? "" });
-  const state = getAppState();
-  const hasOpenStudyTask = (state.data.tasks ?? []).some(
+  // Read once, before the study task is written below: the board lookup further down uses the same moment.
+  const modules = getWorkspaceModules();
+  const memberships = getBoardMembershipRows() ?? [];
+  const hasOpenStudyTask = getTasks().some(
     (tk) => tk.node_id === node.id && tk.title === studyTitle
       && tk.status !== "done" && tk.status !== "cancelled",
   );
@@ -63,8 +65,8 @@ export async function extractCardsFromNote(node: ContentNode): Promise<number> {
   // failure must not undo the extraction; the cards still live in the tree.
   // Only while the whiteboard is imported (module library): its boards are
   // hidden otherwise, and a board nobody can see is no place to point to.
-  const boardsShown = shellFeatureOnIn(state.data.workspace?.modules, "whiteboard");
-  const membership = boardsShown ? (state.data.canvas_memberships ?? []).find((m) => m.node_id === node.id) : undefined;
+  const boardsShown = shellFeatureOnIn(modules, "whiteboard");
+  const membership = boardsShown ? memberships.find((m) => m.node_id === node.id) : undefined;
   if (membership) {
     try {
       const canvas = await reads.modules.review.canvas<{ data?: { nodes?: Array<{ nodeId: string; x: number; y: number; width?: number }> } }>(

@@ -3,7 +3,7 @@ import fc from "fast-check";
 import { decodeInk, isInkReadOnly, encodeInk, mergeInk, type InkDocument, type InkStroke } from "./ink.js";
 
 // 深入審查 2026-11-11（手寫）：docs/archive/deep-review-ink-2026-11-11.md。
-// `it.fails` 釘住已重現而尚未修的問題：測試名稱寫「應該怎樣」，修好後把 `.fails` 拿掉。
+// `itFailsBecause` 釘住已重現而尚未修的問題：測試名稱寫「應該怎樣」，修好後把 `.fails` 拿掉。
 
 const stroke = (id: string, n = 3): InkStroke => ({
   id, points: Array.from({ length: n }, (_, i) => [i * 10, i * 5] as [number, number]), color: "#000", size: 2, toolId: "pen",
@@ -17,7 +17,7 @@ const idsOf = (raw: string): string[] => {
 };
 
 describe("ink-1：合併只信 base —— 所以存檔的 base 必須是伺服器收下的內容", () => {
-  // 2026-11-19 連線存檔已結案（離線佇列那條路還沒：見下面「離線佇列送出時第一筆被拒絕」的 it.fails）：畫面不再把「上一次送出的」當 base。三個入口（手寫頁、「手寫」分頁、白板筆層）都經 `InkSaver`
+  // 2026-11-19 連線存檔已結案（離線佇列那條路還沒：見下面「離線佇列送出時第一筆被拒絕」的 itFailsBecause）：畫面不再把「上一次送出的」當 base。三個入口（手寫頁、「手寫」分頁、白板筆層）都經 `InkSaver`
   // （frontend lib/ink/surfaceSaver.ts），base 是伺服器最後收下的內容，被拒絕的存檔之後會用伺服器現值重存；
   // 走真的存檔路徑的測試在 frontend/src/test/inkBaseIsWhatServerTook.test.tsx。
   // 這裡釘的是不能在 mergeInk 修的那一半：伺服器無法知道 V1 曾經存在，所以 base=V1 而現存沒有 V1 時，

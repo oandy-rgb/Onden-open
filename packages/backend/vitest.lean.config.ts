@@ -1,3 +1,4 @@
+import { BareItFailsReporter } from "../../scripts/lib/bareItFailsReporter.mjs";
 import { defineConfig } from "vitest/config";
 import base from "./vitest.config.js";
 
@@ -7,6 +8,7 @@ import base from "./vitest.config.js";
 export default defineConfig({
   resolve: base.resolve,
   test: {
+    reporters: ["default", new BareItFailsReporter()],
     include: ["src/**/*.lean.test.ts"],
     maxWorkers: 1,
     testTimeout: 60_000,

@@ -1,5 +1,5 @@
 {
-  "about": "Known classes: a random property whose known, still-open defect keeps going red on fresh seeds. In a PR run (the normal vitest run, CI on push and PR) it runs on the seed listed here, which passes today; every other randomized test takes the run's fresh seed. The daily scheduled run (PROPS_ALL_FRESH=1) gives these a fresh seed too. Only shrinks (npm run ratchet:check). An entry goes when its class is fixed: each names the it.fails pins of its file, and the seed guard (packages/markdown/src/test/guards/knownClassSeeds.guard.test.ts) is red once a pin is no longer an it.fails, or when a test asks for an entry that is not here. Rules in docs/agents/testing.md, section 種子.",
+  "about": "Known classes: a random property whose known, still-open defect keeps going red on fresh seeds. In a PR run (the normal vitest run, CI on push and PR) it runs on the seed listed here, which passes today; every other randomized test takes the run's fresh seed. The daily scheduled run (PROPS_ALL_FRESH=1) gives these a fresh seed too. Only shrinks (npm run ratchet:check). An entry goes when its class is fixed: each names the itFailsBecause pins of its file, and the seed guard (packages/markdown/src/test/guards/knownClassSeeds.guard.test.ts) is red once a pin is no longer an itFailsBecause, or when a test asks for an entry that is not here. Rules in docs/agents/testing.md, section 種子.",
   "classes": {
     "inkChunks: one stroke changes few chunks": {
       "file": "packages/backend/src/test/properties/inkChunks.property.test.ts",
@@ -10,16 +10,6 @@
         "FINDING ink-chunks-nine"
       ],
       "seed": "20261023"
-    },
-    "stampedBundleTwoProcess: three processes, two rounds": {
-      "file": "packages/backend/src/test/stampedBundleTwoProcess.integration.test.ts",
-      "issues": [
-        2296
-      ],
-      "pins": [
-        "FINDING two-process-parent-differs"
-      ],
-      "seed": "0"
     },
     "exportImportRoundTrip: keeps titles, bodies, links": {
       "file": "packages/backend/src/test/properties/exportImportRoundTrip.property.test.ts",

@@ -1,4 +1,4 @@
-import { useAppSelector } from "../lib/appStore";
+import { useNoteTaskCount } from "../lib/appStore";
 import { getLocale, tn, useT } from "../lib/i18n";
 import { noteMenuStats } from "../lib/noteMenuStats";
 import { dateLabel } from "../lib/timeLabels";
@@ -10,7 +10,7 @@ import "./infoFunctions";
 export default function NoteStatsBlock({ nodeId, body, createdAt }: { nodeId: string; body: () => string; createdAt?: string | null }) {
   const t = useT();
   const stats = noteMenuStats(body());
-  const tasks = useAppSelector((s) => s.data.tasks.filter((task) => task.node_id === nodeId).length);
+  const tasks = useNoteTaskCount(nodeId);
   const words = stats.words.toLocaleString(getLocale());
   return (
     <div className="note-actions-stats" role="group" aria-label={t("About this note")}>

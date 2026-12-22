@@ -195,7 +195,7 @@
 }
 .rss-item:hover { background: var(--ac-overlay-hover); }
 /* The open article: a tinted row with an accent bar, distinct from "seen". */
-.rss-item.active { background: var(--ac-raised); box-shadow: var(--ac-bar-start); }
+.rss-item.active { background: var(--ac-selected); }
 .rss-item-text { display: grid; gap: var(--ac-space-2); min-width: 0; }
 .rss-item-excerpt {
   font-size: var(--ac-fs-xs);

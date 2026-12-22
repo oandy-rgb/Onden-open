@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from "react";
 import { lazyWithReload } from "../lib/lazyWithReload";
-import { addToast, selectOverviewSelectedNode, useAppSelector, useOnline, useTagRows, useAllNodes } from "../lib/appStore";
+import { addToast, useOnline, useTagRows, useAllNodes, useEdges, useOverviewSelectedNode } from "../lib/appStore";
 import type { AppView } from "../hooks/useUrlLocation";
 import type { useDueSoonNotifications } from "../hooks/useDueSoonNotifications";
 import { useModuleFilter, useTasksEnabled } from "../hooks/useModuleFilter";
@@ -34,9 +34,9 @@ export default function SecondaryLensOutlet({
 }: Props) {
   const online = useOnline();
   const nodes = useAllNodes();
-  const edges = useAppSelector((s) => s.data.edges);
+  const edges = useEdges();
   const tags = useTagRows();
-  const overviewSelectedNode = useAppSelector(selectOverviewSelectedNode);
+  const overviewSelectedNode = useOverviewSelectedNode();
   const isModuleImported = useModuleFilter();
   const tasksOn = useTasksEnabled();
   const tasksModuleId = shellFeatureModule("tasks");

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { TopLayerPortal, Button, layerClass } from "./ui";
-import { useAppSelector, useOnline } from "../lib/appStore";
+import { useOnline, useBootstrapped, useChosenTimeZone, useServerTimeZone } from "../lib/appStore";
 import { onAppResume } from "../lib/appResume";
 import { useIsOwner } from "../lib/capabilities";
 import { useT } from "../lib/i18n";
@@ -17,9 +17,9 @@ export default function TimeZoneAsk() {
   const t = useT();
   const isOwner = useIsOwner();
   const online = useOnline();
-  const bootstrapped = useAppSelector((s) => s.bootstrapped);
-  const chosenZone = useAppSelector((s) => s.data.workspace.time_zone ?? null);
-  const defaultZone = useAppSelector((s) => s.data.timezone);
+  const bootstrapped = useBootstrapped();
+  const chosenZone = useChosenTimeZone();
+  const defaultZone = useServerTimeZone();
   const ask = timeZoneAskPref.useValue();
   const answered = timeZoneAnsweredPref.useValue();
   const [deviceZone, setDeviceZone] = useState(deviceTimeZone);

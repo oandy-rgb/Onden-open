@@ -103,7 +103,7 @@ const positive = (raw, fallback) => {
 /** Runs per property (PROPS_RUNS, default 200). */
 export const PROPS_RUNS = positive(process.env.PROPS_RUNS, 200);
 
-/** PROPS_INCLUDE_KNOWN=1: random runs stop leaving out the known defects their file pins with an it.fails. */
+/** PROPS_INCLUDE_KNOWN=1: random runs stop leaving out the known defects their file pins with an itFailsBecause. */
 export const INCLUDE_KNOWN = process.env.PROPS_INCLUDE_KNOWN === "1";
 
 /** Makes fast-check's own default seed this run's seed, so an `fc.assert` that names no seed replays with PROPS_SEED too. Call from a setup file. */

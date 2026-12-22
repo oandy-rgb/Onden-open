@@ -17,7 +17,7 @@
   font-size: var(--ac-fs-caption); white-space: nowrap; cursor: pointer;
 }
 .ui-filter-chip__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ui-filter-chip[aria-pressed="true"] { background: var(--ac-ink); border-color: var(--ac-ink); color: var(--ac-surface); }
+.ui-filter-chip[aria-pressed="true"] { background: var(--ac-accent); border-color: var(--ac-accent); color: var(--ac-accent-ink); }
 .ui-filter-chip__count { font-size: var(--ac-fs-xs); font-variant-numeric: tabular-nums; opacity: var(--ac-opacity-dim); }
 @media (max-width: 900px) {
   .ui-filter-chip { min-height: var(--ac-tap); }

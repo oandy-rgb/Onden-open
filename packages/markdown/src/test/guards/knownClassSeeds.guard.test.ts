@@ -4,8 +4,9 @@
 //   - every entry is asked for: its file calls knownClassSeed("<name>") (or passes it as knownClass), so no entry is dead;
 //   - every name a test asks for is on the list: removing an entry whose class is still open turns this red (and the test
 //     itself throws), instead of the property quietly going back to fresh seeds and red for everyone;
-//   - every pin an entry names is still an `it.fails` in its file. The pin is how "the issue is closed" reaches a test without
-//     gh: the fix makes the pinned case pass, vitest turns the `it.fails` red, the fix PR changes it to `it`, and then this
+//   - every pin an entry names is still an `itFailsBecause(/reason/)` in its file (a bare `it.fails` is not a pin: it passes for any
+//     failure, scripts/lib/expectedFailure.mjs). The pin is how "the issue is closed" reaches a test without
+//     gh: the fix makes the pinned case pass, `itFailsBecause` turns red, the fix PR changes it to `it`, and then this
 //     guard asks that the entry go in the same PR. (An issue closed without a fix leaves the pin failing: the entry stays,
 //     which is right, since the class still makes the property red.)
 // Rules in docs/agents/testing.md, section 種子.
@@ -39,14 +40,14 @@ export function listProblems(list: List, files: string[], read: (file: string) =
   for (const [name, entry] of Object.entries(list)) {
     if (!/^\d+$/.test(entry.seed)) problems.push(`"${name}": seed ${JSON.stringify(entry.seed)} is not a whole number written as a string`);
     if (!entry.issues?.length) problems.push(`"${name}": names no issue`);
-    if (!entry.pins?.length) problems.push(`"${name}": names no it.fails pin`);
+    if (!entry.pins?.length) problems.push(`"${name}": names no itFailsBecause pin`);
     if (!asked.get(name)?.includes(entry.file)) problems.push(`"${name}": ${entry.file} does not ask for it (knownClassSeed("${name}")): a dead entry, remove it`);
     let text = "";
     try { text = read(entry.file); } catch { problems.push(`"${name}": ${entry.file} does not exist`); continue; }
     for (const issue of entry.issues ?? []) if (!text.includes(`#${issue}`)) problems.push(`"${name}": ${entry.file} never mentions issue #${issue} (its FINDING comment names it)`);
     for (const pin of entry.pins ?? []) {
-      const pinned = text.split("\n").some((line) => /\bit\.fails\b/.test(line) && line.includes(pin));
-      if (!pinned) problems.push(`"${name}": "${pin}" is no longer an it.fails in ${entry.file}. Its class is fixed: remove this entry and its knownClassSeed call, so the property takes fresh seeds again.`);
+      const pinned = text.split("\n").some((line) => /\bitFailsBecause\(/.test(line) && line.includes(pin));
+      if (!pinned) problems.push(`"${name}": "${pin}" is no longer an itFailsBecause in ${entry.file}. Its class is fixed: remove this entry and its knownClassSeed call, so the property takes fresh seeds again.`);
     }
   }
   return problems;
@@ -57,7 +58,7 @@ const repoFile = (f: string) => `packages/${f}`;
 const ASKING = TEST_FILES.filter((f) => !f.endsWith("guards/knownClassSeeds.guard.test.ts")).map(repoFile);
 
 describe("the known-class list", () => {
-  it("every entry is asked for, every name asked for is listed, and every pin is still an it.fails", () => {
+  it("every entry is asked for, every name asked for is listed, and every pin is still an itFailsBecause", () => {
     expect(listProblems(readList(), ASKING, source)).toEqual([]);
   });
 
@@ -72,8 +73,8 @@ describe("the known-class list", () => {
   it("control: a pin turned into a plain `it` (its class fixed) is red until the entry goes", () => {
     const list = readList();
     const [name, entry] = Object.entries(list)[0]!;
-    const fixed = (file: string) => file === entry.file ? source(file).replace(/it\.fails(?=[^\n]*FINDING)/g, "it") : source(file);
-    expect(listProblems(list, ASKING, fixed).join("\n")).toContain(`"${name}": "${entry.pins[0]}" is no longer an it.fails`);
+    const fixed = (file: string) => file === entry.file ? source(file).replace(/itFailsBecause\(\/(?:[^/\\\n]|\\.)*\/\)(?=\([^\n]*FINDING)/g, "it") : source(file);
+    expect(listProblems(list, ASKING, fixed).join("\n")).toContain(`"${name}": "${entry.pins[0]}" is no longer an itFailsBecause`);
   });
 
   it("control: an entry no test asks for is red", () => {

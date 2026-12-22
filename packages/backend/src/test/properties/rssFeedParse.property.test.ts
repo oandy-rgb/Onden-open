@@ -19,7 +19,7 @@
 //   6. the reading list's cursor loses no item at a page boundary, dated or not
 //
 // Known defects on main are KNOWN cases: the property runs over the part of the domain where
-// the defect lives and is `it.fails` (it goes red the day the defect is fixed, which is the cue
+// the defect lives and is `itFailsBecause` (it goes red the day the defect is fixed, which is the cue
 // to drop `.fails`), and a minimal named case sits next to it. Every other property runs over
 // the rest of the domain and must stay green. Nothing is weakened: the invariants above are
 // asserted as written, the domains only split which test owns a failure.
@@ -28,6 +28,7 @@
 // The cursor property needs a `*_test` database (it skips otherwise); the rest is database-free.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -291,13 +292,13 @@ describe("1b. one entry with a date that is no date does not stop the feed", () 
   // an entry whose date is not a date throws RangeError "Invalid time value" and the WHOLE feed
   // is refused (subscribe answers 422, every later poll fails). The same text in an RSS
   // <pubDate> is kept as text and fetch.ts later reads it as no date.
-  it.fails("KNOWN: an Atom feed whose entries carry an unparseable <updated>", async () => {
+  itFailsBecause(/Invalid time value/)("KNOWN: an Atom feed whose entries carry an unparseable <updated>", async () => {
     await checkAsync(fc.asyncProperty(
       feedSpec({ kind: "atom", collisions: false, charset: fc.constant("utf-8"), unparseableDates: true, forceUnparseable: true }),
       async (spec) => { expect(await parse(spec)).toHaveLength(spec.items.length); }));
   }, 120_000);
 
-  it.fails("KNOWN (minimal): <updated>yesterday</updated> on one entry of two: both entries are listed", async () => {
+  itFailsBecause(/Invalid time value/)("KNOWN (minimal): <updated>yesterday</updated> on one entry of two: both entries are listed", async () => {
     const xml = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>F</title>
       <entry><id>a</id><title>A</title><updated>2026-11-10T09:00:00Z</updated><content type="html">one</content></entry>
       <entry><id>b</id><title>B</title><updated>yesterday</updated><content type="html">two</content></entry></feed>`;
@@ -333,14 +334,14 @@ describe("2. an item with text comes back with a non-empty body", () => {
   // KNOWN: modules/rss/fetch.ts:131 reads content:encoded ?? content ?? contentSnippet. rss-parser
   // puts an Atom <summary> in `summary`, and `contentSnippet` only exists when <content> does, so a
   // summary-only entry (very common: blog and release feeds) is stored with an empty body.
-  it.fails("KNOWN: an Atom entry with only a <summary> has a non-empty body", async () => {
+  itFailsBecause(/item \d+(?:\.\d+)?: expected '' not to be '' \/\/ Object\.is equality/)("KNOWN: an Atom entry with only a <summary> has a non-empty body", async () => {
     await checkAsync(fc.asyncProperty(feedSpec({ kind: "atom", collisions: false, charset: fc.constant("utf-8"), bodies: ["first"] }), async (spec) => {
       const items = await parse(spec);
       spec.items.forEach((item, i) => expect(items[i]!.contentHtml, `item ${i}`).not.toBe(""));
     }));
   }, 120_000);
 
-  it.fails("KNOWN (minimal): <entry><id>a</id><title>A</title><summary>text</summary></entry> has body \"text\"", async () => {
+  itFailsBecause(/expected '' to be 'text' \/\/ Object\.is equality/)("KNOWN (minimal): <entry><id>a</id><title>A</title><summary>text</summary></entry> has body \"text\"", async () => {
     const xml = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>F</title><entry><id>a</id><title>A</title><link href="https://example.com/a"/><summary>text</summary></entry></feed>`;
     const [item] = await fetchServed(Buffer.from(xml), "application/atom+xml");
     expect(item!.contentHtml).toBe("text");
@@ -359,13 +360,13 @@ describe("3. an item keeps its identity when only its link changes", () => {
   // KNOWN: modules/rss/fetch.ts:86 (itemGuid) never looks at the Atom <id> rss-parser returns as
   // `it.id`: the guid is the link, or a hash of title and date. A publisher who moves a post
   // (new slug, new host, http→https) re-ingests it as a new unseen article and its saved link is lost.
-  it.fails("KNOWN: Atom entries with an <id>", async () => {
+  itFailsBecause(/expected \[ 'https:\/\/example\.com\/moved\/\d+' \] to deeply equal \[/)("KNOWN: Atom entries with an <id>", async () => {
     await checkAsync(fc.asyncProperty(feedSpec({ kind: "atom", collisions: false, allIds: true, charset: fc.constant("utf-8"), bodies: ["second"] }), async (spec) => {
       expect(guidOf(await parse(withOtherLinks(spec)))).toEqual(guidOf(await parse(spec)));
     }));
   }, 120_000);
 
-  it.fails("KNOWN (minimal): the same Atom <id> with a new <link href> is the same guid", async () => {
+  itFailsBecause(/expected 'https:\/\/example\.com\/new-slug' to be 'https:\/\/example\.com\/old-s/)("KNOWN (minimal): the same Atom <id> with a new <link href> is the same guid", async () => {
     const atom = (href: string) => Buffer.from(`<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>F</title><entry><id>tag:example.org,2026:1</id><title>A</title><link href="${href}"/><content type="html">x</content></entry></feed>`);
     const [before] = await fetchServed(atom("https://example.com/old-slug"), "application/atom+xml");
     const [after] = await fetchServed(atom("https://example.com/new-slug"), "application/atom+xml");
@@ -384,21 +385,21 @@ describe("4. two items with different ids are both kept", () => {
 
   // KNOWN: same root as 3 (fetch.ts:86). Entries that share a link, or have no link and the same
   // title and date, get one guid and the second is dropped by the duplicate-guid filter (fetch.ts:124).
-  it.fails("KNOWN: Atom entries with different <id> and the same link", async () => {
+  itFailsBecause(/expected \[ 'https:\/\/example\.com\/post\/\d+(?:\.\d+)?' \] to have a length of \d+(?:\.\d+)? but got /)("KNOWN: Atom entries with different <id> and the same link", async () => {
     await checkAsync(fc.asyncProperty(feedSpec({ kind: "atom", collisions: true, sameLink: true, allIds: true, charset: fc.constant("utf-8"), minItems: 2 }), async (spec) => {
       const guids = guidOf(await parse(spec));
       expect(guids).toHaveLength(spec.items.length);
     }));
   }, 120_000);
 
-  it.fails("KNOWN (minimal): two Atom entries, ids a and b, one shared link: both kept", async () => {
+  itFailsBecause(/expected \[ \{ …\(\d+(?:\.\d+)?\) \} \] to have a length of \d+(?:\.\d+)? but got \d+(?:\.\d+)?/)("KNOWN (minimal): two Atom entries, ids a and b, one shared link: both kept", async () => {
     const xml = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>F</title>
       <entry><id>a</id><title>A</title><link href="https://example.com/same"/><content type="html">one</content></entry>
       <entry><id>b</id><title>B</title><link href="https://example.com/same"/><content type="html">two</content></entry></feed>`;
     expect(await fetchServed(Buffer.from(xml), "application/atom+xml")).toHaveLength(2);
   });
 
-  it.fails("KNOWN (minimal): two Atom entries without a link, same title, no date, ids a and b: both kept", async () => {
+  itFailsBecause(/expected \[ \{ …\(\d+(?:\.\d+)?\) \} \] to have a length of \d+(?:\.\d+)? but got \d+(?:\.\d+)?/)("KNOWN (minimal): two Atom entries without a link, same title, no date, ids a and b: both kept", async () => {
     const xml = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>F</title>
       <entry><id>a</id><title>Weekly notes</title><content type="html">one</content></entry>
       <entry><id>b</id><title>Weekly notes</title><content type="html">two</content></entry></feed>`;
@@ -435,7 +436,7 @@ describe("5. titles and bodies round-trip without mojibake", () => {
   // read. A Big5, GBK or Shift_JIS feed (still common among Taiwanese, Chinese and Japanese
   // sites) reaches the reader as U+FFFD, titles and bodies both.
   for (const charset of LEGACY_CHARSETS) {
-    it.fails(`KNOWN: ${charset} bytes, declared in the prolog and / or the Content-Type header`, async () => {
+    itFailsBecause(/title of item \d+ \([^)]*\): expected/)(`KNOWN: ${charset} bytes, declared in the prolog and / or the Content-Type header`, async () => {
       await checkAsync(fc.asyncProperty(feedSpec({ collisions: false, charset: fc.constant(charset), wide: true, bodies: ["none", "second", "both"] }), expectRoundTrip));
     }, 120_000);
   }
@@ -446,13 +447,13 @@ describe("5. titles and bodies round-trip without mojibake", () => {
     ["shift_jis", "日本語のタイトル", "application/rss+xml; charset=Shift_JIS"],
   ];
   for (const [charset, title, contentType] of minimal) {
-    it.fails(`KNOWN (minimal): ${charset} title ${title} declared by Content-Type only`, async () => {
+    itFailsBecause(/expected '\\ufffd\\ufffd\\ufffd/)(`KNOWN (minimal): ${charset} title ${title} declared by Content-Type only`, async () => {
       const xml = `<?xml version="1.0"?><rss version="2.0"><channel><title>F</title><item><title>${title}</title><description>${title}</description></item></channel></rss>`;
       const [item] = await fetchServed(encodeLegacy(xml, charset), contentType);
       expect(item!.title).toBe(title);
       expect(item!.contentHtml).toBe(title);
     });
-    it.fails(`KNOWN (minimal): ${charset} title ${title} declared by the prolog only`, async () => {
+    itFailsBecause(/expected '\\ufffd\\ufffd\\ufffd/)(`KNOWN (minimal): ${charset} title ${title} declared by the prolog only`, async () => {
       const xml = `<?xml version="1.0" encoding="${CHARSET_LABELS[charset][0]}"?><rss version="2.0"><channel><title>F</title><item><title>${title}</title><description>${title}</description></item></channel></rss>`;
       const [item] = await fetchServed(encodeLegacy(xml, charset), null);
       expect(item!.title).toBe(title);
@@ -539,17 +540,17 @@ describe.skipIf(!enabled)("6. items without a date are not lost at a page bounda
   // strictly below the truncated time, so an undated row in the same millisecond as the last row of
   // a page, but later in the microsecond, is never listed. A feed fetch inserts its undated items
   // within milliseconds of each other, so this lands on any page boundary inside one fetch.
-  it.fails("KNOWN: undated items inserted within one millisecond, page size 1", async () => {
+  itFailsBecause(/items never listed/)("KNOWN: undated items inserted within one millisecond, page size 1", async () => {
     await checkAsync(fc.asyncProperty(
       fc.uniqueArray(fc.integer({ min: 1, max: 999 }), { minLength: 2, maxLength: 6 }),
       async (micros) => { expectAllOnce(await paged(micros.map((micro) => ({ dated: false, ms: 0, micro })), 1)); }), 20);
   }, 300_000);
 
-  it.fails("KNOWN (minimal): undated items at .123900, .123400 and .123100 seconds, page size 1: all three are listed", async () => {
+  itFailsBecause(/items never listed \(their timestamps\): expected \[ '\d+(?:\.\d+)?-\d+(?:\.\d+)?-\d+(?:\.\d+)?T\d+(?:\.\d+)?:\d+(?:\.\d+)?:\d+(?:\.\d+)?Z', …\(\d+(?:\.\d+)?\) \]/)("KNOWN (minimal): undated items at .123900, .123400 and .123100 seconds, page size 1: all three are listed", async () => {
     expectAllOnce(await paged([900, 400, 100].map((micro) => ({ dated: false, ms: 123, micro })), 1));
   }, 120_000);
 
-  it.fails("KNOWN (minimal): a dated item and an undated item in one millisecond, page size 1", async () => {
+  itFailsBecause(/items never listed \(their timestamps\): expected \[ '\d+(?:\.\d+)?-\d+(?:\.\d+)?-\d+(?:\.\d+)?T\d+(?:\.\d+)?:\d+(?:\.\d+)?:\d+(?:\.\d+)?Z' \] to de/)("KNOWN (minimal): a dated item and an undated item in one millisecond, page size 1", async () => {
     // The undated row (.123500) is listed first; its cursor is .123, the dated row's own time, and the
     // dated row stays in only when its id sorts below the undated one's. Here it does not.
     const result = await paged([

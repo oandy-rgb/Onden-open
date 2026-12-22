@@ -54,14 +54,13 @@
   cursor: pointer;
 }
 
-.ink-tool-btn:hover:not(:disabled) {
+.ink-tool-btn:hover:not(:disabled, .active) {
   background: var(--ac-overlay-hover);
   color: var(--ac-ink);
 }
 
 .ink-tool-btn.active {
-  background: var(--ac-accent-soft);
-  color: var(--ac-link);
+  background: var(--ac-accent); color: var(--ac-accent-ink);
 }
 
 .ink-tool-btn:disabled {
@@ -97,7 +96,7 @@
 }
 
 .ink-size-btn:hover { background: var(--ac-overlay-hover); }
-.ink-size-btn.active { background: var(--ac-accent-soft); }
+.ink-size-btn.active { background: var(--ac-accent); color: var(--ac-accent-ink); }
 
 .ink-size-dot {
   border-radius: var(--ac-radius-full);
@@ -162,7 +161,7 @@
   user-select: none;
 }
 .ink-preset-use:hover { background: var(--ac-overlay-hover); }
-.ink-preset-use.active { background: var(--ac-accent-soft); color: var(--ac-link); }
+.ink-preset-use.active { background: var(--ac-accent); color: var(--ac-accent-ink); }
 .ink-preset-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ink-preset-swatch { flex: none; width: 18px; height: 18px; border-radius: var(--ac-radius-full); background: var(--ink-swatch-color); box-shadow: var(--ac-shadow-swatch-rim); }
 .ink-preset-row--editing { padding-inline-start: var(--ac-space-4); gap: var(--ac-space-4); }
@@ -221,7 +220,7 @@
   cursor: pointer;
 }
 .ink-shape-fill-btn:hover { background: var(--ac-overlay-hover); color: var(--ac-ink); }
-.ink-shape-fill-btn.active { background: var(--ac-accent-soft); color: var(--ac-link); }
+.ink-shape-fill-btn.active { background: var(--ac-accent); color: var(--ac-accent-ink); }
 
 /* 「更多」: the full colour panel, in its own popover from the toolbar or
    unfolded inside the collapsed colour-and-size panel. */

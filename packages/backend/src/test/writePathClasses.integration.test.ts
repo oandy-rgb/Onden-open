@@ -178,7 +178,7 @@ const keyOf = (r: MountedRoute) => `${r.method} ${r.path}`;
 const isWrite = (m: string) => ["POST", "PUT", "PATCH", "DELETE"].includes(m);
 const asList = <T,>(x: T | T[]): T[] => (Array.isArray(x) ? x : [x]);
 /** As the write sweep: accepted only where the owner is the only person. */
-const ONE_PERSON = ["POST /api/peer/pull", "POST /api/peer/push", "POST /api/peer/chunks", "POST /api/peer/chunks/give"];
+const ONE_PERSON = ["POST /api/peer/pull", "POST /api/peer/push", "POST /api/peer/chunks", "POST /api/peer/chunks/give", "PUT /api/peer/media/:filename", "POST /api/peer/media/manifest"];
 /** The route that carries every agent tool: its operations are the tools, listed under `tools`, so the route itself has no entry. */
 const TOOL_GATEWAY = "POST /api/mcp/tools/:toolName";
 

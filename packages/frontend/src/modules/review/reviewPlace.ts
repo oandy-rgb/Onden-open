@@ -4,6 +4,7 @@
 // A 範圍 (scope: what the page's queue, count and status cover) is a ReviewPlace other than `status`; `all` is the default.
 
 import { UUID_SOURCE } from "@onden/markdown";
+import type { ModuleTarget } from "../types";
 
 export type ReviewPlace =
   | { kind: "all" }
@@ -22,6 +23,12 @@ export const isScope = (place: ReviewPlace | null): place is ReviewScope => plac
 export function formatPlace(place: ReviewPlace | null): string | null {
   if (!place) return null;
   return "id" in place ? `${place.kind}.${place.id}` : place.kind;
+}
+
+/** A home link or note command names the same destination in either pane. */
+export function reviewTargetAddress(target: ModuleTarget): string {
+  return formatPlace(target.rootId ? { kind: "root", id: target.rootId }
+    : { kind: target.page === "status" ? "status" : "all" })!;
 }
 
 /** The query string the review reads (queue, stats, status) take for a scope: the ONE place a scope becomes a request. */

@@ -1,7 +1,8 @@
 import type { CtxMenu } from "../lib/ctxMenu";
 import ColorSwatchRow from "./ColorSwatchRow";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { addToast, useOnline, useTagRows, useAllNodes, useActiveCanvasId, useEdges, useOverviewNodes } from "../lib/appStore";
+import { useBoardPane } from "../hooks/useBoardPane";
+import { addToast, useOnline, useTagRows, useAllNodes, useEdges, useOverviewNodes } from "../lib/appStore";
 import { nodeActions, noteActionsFor, noteMarkActions, relationWriter, runBackgroundWrite, tagWriter, writeErrors } from "../lib/data";
 import { useCapabilities } from "../lib/capabilities";
 import { t } from "../lib/i18n";
@@ -123,7 +124,7 @@ function MenuContents({
 }: Props & { onMoveTo: (nodeId: string) => void; onPinUnder: (nodeId: string) => void; onPickInside: (nodeId: string) => void }) {
   const nodes = useAllNodes();
   const edges = useEdges();
-  const activeCanvasId = useActiveCanvasId();
+  const activeCanvasId = useBoardPane().canvas?.id;
   const online = useOnline();
   const caps = useCapabilities(online);
   const tags = useTagRows();

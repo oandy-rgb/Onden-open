@@ -44,11 +44,15 @@ export async function startIme(page: Page): Promise<Ime> {
       }, true);
     }
   });
-  const setComposition = (text: string) =>
-    cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
-  const key = (name: "Enter" | "Escape", code: number) => cdp.send("Input.dispatchKeyEvent", {
-    type: "rawKeyDown", key: name, code: name, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code,
-  }).then(() => cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name, windowsVirtualKeyCode: code }));
+  const setComposition = async (text: string) => {
+    await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+  };
+  const key = async (name: "Enter" | "Escape", code: number) => {
+    await cdp.send("Input.dispatchKeyEvent", {
+      type: "rawKeyDown", key: name, code: name, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code,
+    });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name, windowsVirtualKeyCode: code });
+  };
   return {
     compose: setComposition,
     async composeSteps(steps) { for (const step of steps) await setComposition(step); },
@@ -60,7 +64,7 @@ export async function startIme(page: Page): Promise<Ime> {
       await key("Enter", 13);
       await cdp.send("Input.insertText", { text });
     },
-    commit: (text) => cdp.send("Input.insertText", { text }),
+    async commit(text) { await cdp.send("Input.insertText", { text }); },
     cancel: () => setComposition(""),
     composing: () => page.evaluate(() => {
       const w = window as unknown as { __imeLog?: string[] };

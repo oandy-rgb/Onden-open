@@ -5,7 +5,7 @@ import "./HistoryLens.css";
 import { useT } from "../lib/i18n";
 import { useIsMobile } from "../hooks/useIsMobile";
 
-const WorkspaceHistory = lazyWithReload(() => import("./history").then((m) => ({ default: m.WorkspaceHistory })));
+const WorkspaceHistory = lazyWithReload(() => import("./history").then((m) => ({ default: m?.WorkspaceHistory })));
 
 // The History screen: what changed across the whole workspace. One note's own history is the
 // time slider (NoteHistory), reached from the note's "modified N days ago", its ⋯ menu, or a

@@ -4,6 +4,7 @@ import SchemaLens, { promotableProperties } from "../components/tagPage";
 import { api, type ContentNode, type Tag } from "../lib/api";
 import { tagSchemaWriter } from "../lib/data/domainWriters";
 import { resetAppState } from "../lib/appStore";
+import { PaneCommandsActive } from "../lib/paneCommands";
 import { requestTagFields } from "../lib/tagPageRequest";
 
 // A note fills values; a tag's structure lives on its page (user decision
@@ -85,6 +86,21 @@ describe("tag page fields: 升級成欄位", () => {
     // A page already showing the tag hears the request.
     act(() => requestTagFields(book.id));
     expect(screen.getByRole("group", { name: "Fields" }).contains(document.activeElement)).toBe(true);
+  });
+
+  it("only focuses the active copy of the same tag, including a request before it mounts", () => {
+    const page = (active: boolean) => <PaneCommandsActive.Provider value={active}>
+      <SchemaLens tag={book} online canManage allTags={[book]} nodes={[]} />
+    </PaneCommandsActive.Provider>;
+    const { rerender } = render(<>{page(false)}</>);
+    act(() => requestTagFields(book.id));
+    expect(document.activeElement).toBe(document.body);
+    rerender(<>{page(false)}{page(true)}</>);
+    const fields = screen.getAllByRole("group", { name: "Fields" });
+    expect(fields[1]!.contains(document.activeElement)).toBe(true);
+    rerender(<>{page(true)}{page(false)}</>);
+    act(() => requestTagFields(book.id));
+    expect(fields[0]!.contains(document.activeElement)).toBe(true);
   });
 
   it("a non-owner's request focuses nothing: the structure is the owner's", () => {

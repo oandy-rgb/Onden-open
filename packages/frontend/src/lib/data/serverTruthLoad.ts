@@ -3,6 +3,7 @@
 // then this page's own (the multi-tab test world gives each tab its own modules, and an import started later resolves
 // in the newest tab's), and it is there before the first note opens. A failed load is tried again on use.
 import { addToast } from "../appStore";
+import { pageNeedsUpdate } from "../newVersion";
 import { isBrowserOnline } from "../browserNetwork";
 import { t } from "../i18n";
 
@@ -37,7 +38,8 @@ export async function serverTruthOrTell(): Promise<ServerTruth | null> {
   try { return await serverTruth().catch(() => serverTruth()); } catch {
     if (isBrowserOnline() && !toldToReload) {
       toldToReload = true;
-      addToast(t("This version of the app is out of date. Reload the page."), "warning");
+      addToast(pageNeedsUpdate() ? t("This version of the app is out of date. Reload the page.")
+        : t("Check your connection and try reloading the page."), "warning");
     }
     return null;
   }

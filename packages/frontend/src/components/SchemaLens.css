@@ -28,6 +28,9 @@
   border: 0; border-radius: var(--ac-radius-md);
   background: none; color: var(--ac-muted); cursor: pointer;
 }
+@media (pointer: coarse) {
+  .schema-lens-icon-btn { min-width: var(--ac-tap); min-height: var(--ac-tap); }
+}
 .schema-lens-icon-btn:hover { color: var(--ac-ink); background: var(--ac-overlay-hover); }
 
 .tag-function-chip, .tag-function-quick {
@@ -83,13 +86,15 @@ button.tag-extends-open:hover { color: var(--ac-accent); }
 .schema-lens-title { overflow-wrap: anywhere; min-width: 0; }
 .schema-lens-merge-select { max-width: 100%; min-width: 0; }
 .schema-lens-merge-pick, .schema-lens-delete-actions { flex-wrap: wrap; }
-@media (max-width: 600px) {
+@container pane (max-width: 600px) {
   .schema-lens { padding: var(--ac-space-8) var(--ac-space-6) 80px; }
   /* Title on the left; the pin and ⋯ stay on its row. */
-  .schema-lens-head { flex-wrap: nowrap; align-items: center; }
+  .schema-lens-head { align-items: center; }
+  .schema-lens-head-actions { flex: none; }
+  .schema-lens-meta { overflow-wrap: anywhere; }
   .schema-lens-title { flex: 1 1 auto; font-size: var(--ac-fs-title-sm); }
   .schema-lens button, .function-settings input { min-height: var(--ac-tap); }
-    .tag-module-review { padding: var(--ac-space-4); }
+  .tag-module-review { padding: var(--ac-space-4); }
 }
 .schema-lens-action {
   display: inline-flex;
@@ -196,10 +201,11 @@ button.tag-extends-open:hover { color: var(--ac-accent); }
 .schema-lens.tag-page { padding: var(--ac-space-8) var(--onden-note-gutter, 32px) 64px; }
 /* font-size gives the em measure its basis: the same column as a note at the same window size. */
 .schema-lens.tag-page > .tag-page-main { font-size: var(--onden-note-font); max-width: var(--onden-note-measure, 41.18em); }
-@media (max-width: 600px) { .schema-lens.tag-page { padding: var(--ac-space-8) var(--ac-space-6) 80px; } }
+@container pane (max-width: 600px) { .schema-lens.tag-page { padding: var(--ac-space-8) var(--ac-space-6) 80px; } }
 .tag-page-crumbs { margin-bottom: var(--ac-space-2); color: var(--ac-muted); font-size: var(--ac-fs-caption); overflow-wrap: anywhere; }
 .tag-page-crumbs button { padding: 0; border: 0; background: none; color: var(--ac-accent); font: inherit; cursor: pointer; }
 .tag-page-crumbs button:hover { text-decoration: underline; }
+.ui-popover.tag-page-picker { width: 300px; }
 .tag-page-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4) var(--ac-space-6); margin: var(--ac-space-2) 0 var(--ac-space-5); color: var(--ac-muted); font-size: var(--ac-fs-small); }
 /* 「已隱藏」 (D104): a hidden tag's page says so, with 取消隱藏. */
 .tag-page-hidden-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4) var(--ac-space-5); margin: var(--ac-space-2) 0 var(--ac-space-4); padding: var(--ac-space-4) var(--ac-space-5); border-radius: var(--ac-radius-md); background: var(--ac-overlay-subtle); color: var(--ac-muted); font-size: var(--ac-fs-small); }

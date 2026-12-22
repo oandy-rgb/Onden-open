@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { createElement, type ReactNode } from "react";
+import { PaneCommandsActive } from "../lib/paneCommands";
 import { act, renderHook } from "@testing-library/react";
 import type { PageImage } from "@onden/markdown/page-images";
 import type { PageTextBox } from "@onden/markdown/page-text";
@@ -77,7 +79,7 @@ describe("page clip: pure parts", () => {
 
 describe("usePageClipboard", () => {
   /** A page engine stand-in: records what the paste asked of it. */
-  function setup() {
+  function setup(active = true) {
     const added: string[][] = [];
     const undone: number[] = [];
     const source = { strokes: [stroke("a", 100, 100)], erased: {}, shapes: [] };
@@ -104,9 +106,20 @@ describe("usePageClipboard", () => {
     const hook = renderHook(() => usePageClipboard({
       session: { engineOf: () => engine as never }, texts, pics, mainVisiblePage: book.current.mainVisiblePage, panel: { current: null },
       pageSize: () => ({ width: 1000, height: 1400 }), readOnly: false, onPasted: () => {},
-    }));
+    }), { wrapper: ({ children }: { children: ReactNode }) => createElement(PaneCommandsActive.Provider, { value: active }, children) });
     return { hook, added, undone, texts, pics };
   }
+
+  it("pastes a document-level clipboard event only on the active paper", () => {
+    const left = setup(false), right = setup();
+    const text = holdBoardClip({ cards: [], links: [], ink: { strokes: [stroke("b1", 30, 30)], shapes: [] } });
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: { getData: () => text } });
+    act(() => { document.body.dispatchEvent(event); });
+    expect(event.defaultPrevented).toBe(true);
+    expect(left.added).toHaveLength(0);
+    expect(right.added).toHaveLength(1);
+  });
 
   it("copies what the frame holds, pastes it as new items, and one undo takes the whole paste away", () => {
     const { hook, added, undone, texts, pics } = setup();

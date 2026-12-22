@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ready, H } from "./helpers";
+import { ready, H, closeSideBySide, expectOfflineReady, expectOffline, seedNodes } from "./helpers";
 
 // JOURNEY [note-view-tabs] — the row of view tabs above a note's title.
 //
@@ -81,4 +81,33 @@ test("phone: the tab row is one scrolling line with 44px targets", async ({ page
   expect(targets.length).toBeGreaterThanOrEqual(2); // 內容 and ＋
   for (const target of targets) expect(target.reach, `${target.name}: a 44px touch target (drawn ${target.drawn}px)`).toBeGreaterThanOrEqual(44);
   await page.screenshot({ path: `${SHOTS}/note-view-tabs-phone.png` });
+});
+
+test("offline first use of the keyboard tab menu offers the opposite page and restores focus", async ({ page, context }, info) => {
+  const [first, second] = await seedNodes(page, 2);
+  try {
+    await ready(page, `/?view=notes&node=${first}&right=note:${second}:content`);
+    await expectOfflineReady(page);
+    await context.setOffline(true);
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await expectOffline(page);
+    for (const [pane, direction] of [["B", "left"], ["A", "right"]]) {
+      const tab = page.locator(`[data-pane-id=${pane}]`).getByRole("tab", { name: "Content", exact: true });
+      await tab.focus();
+      await tab.press("Shift+F10");
+      const menu = page.getByRole("menu", { name: "Tab options" });
+      await expect(menu).toBeFocused();
+      const open = menu.getByRole("menuitem", { name: `Open on the ${direction}` });
+      await expect(open).toBeVisible();
+      await page.keyboard.press("ArrowDown");
+      await expect(open).toBeFocused();
+      await page.screenshot({ path: info.outputPath(`offline-menu-${pane}.png`) });
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      await expect(tab).toBeFocused();
+    }
+  } finally {
+    await context.setOffline(false);
+    await closeSideBySide(page.request, context);
+  }
 });

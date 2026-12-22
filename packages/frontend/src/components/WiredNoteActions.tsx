@@ -75,13 +75,14 @@ export function WiredNoteActions({ node, wiring, onVersionHistory, editor }: Pro
 
 /** The note's ⋯ over a tab that has no editor header (whiteboard, table, calendar…), in the same place as on the
  *  content tab: the right end of the page's title strip, or on a phone the top bar's right corner. */
-export function NoteTabActions({ node, wiring, nodeVersions }: {
+export function NoteTabActions({ node, wiring, nodeVersions, onSelectNode = setSelectedId }: {
+  onSelectNode?: (id: string) => void;
   node: ContentNode;
   wiring: NoteActionsWiring;
   nodeVersions: NodeVersion[];
 }) {
   const phone = useIsMobile();
-  const history = useVersionHistoryDialog({ node, nodeVersions, onSelectNode: setSelectedId });
+  const history = useVersionHistoryDialog({ node, nodeVersions, onSelectNode });
   const actions = (
     <WiredNoteActions node={node} wiring={wiring}
       onVersionHistory={nodeVersions.length > 0 ? () => history.openHistory() : undefined} />

@@ -2,11 +2,12 @@ import { useSyncExternalStore } from "react";
 import { navigate } from "./historyIntent";
 import { createAccountPref } from "./accountPrefStore";
 import { registerModuleState } from "./moduleState";
+import { isNoteGone } from "./appStore";
 import { isMobileLayout } from "./mediaQuery";
 import { PREFS, usePersistedFlag } from "./prefs";
 import { viewOfRetiredToday } from "./retiredViews";
 import {
-  SPLIT_RATIO_DEFAULT, clampRatio, decodePane, dropSideAt, encodePane, samePane,
+  SPLIT_RATIO_DEFAULT, clampRatio, decodePane, encodePane, samePane,
   type PaneTarget, type Side,
 } from "./splitView";
 
@@ -113,7 +114,10 @@ export function commitRatio(): void { remember(); }
 export function applyUrlRight(value: string | PaneTarget | null, initial = false): void {
   // A phone shows only the left note: `right=` is ignored there, and never written.
   if (!canSplit()) return;
-  const right = typeof value === "string" ? decodeRight(value) : value;
+  const named = typeof value === "string" ? decodeRight(value) : value;
+  // The same rule as the left side's address (useUrlSync): a note that is gone is not shown for ever as "no longer
+  // available"; the pane is closed instead.
+  const right = named?.kind === "note" && isNoteGone(named.id) ? null : named;
   if (initial) restore = right ? "ratio" : "both";
   if (!samePane(right, state.right) || state.swappedRight) set({ right, swappedRight: undefined });
 }
@@ -148,26 +152,20 @@ export function rightSearch(right: PaneTarget | null): string {
 }
 
 // ── Dragging into a side ────────────────────────────────────────────────────
-// Three sources — a view tab, a note in the sidebar, a function in the top
-// bar — plus the right pane's own header. Each has its own gesture (HTML5
-// drag, the sidebar's pointer drag), but all report the same four things here
-// and the drop is decided once: the right half of the window opens the
-// destination on the right; the left half (only while dragging the right
-// pane's header) brings it back to the left. Esc cancels (SplitDropHint, through hooks/useEscapeKey).
+// Sidebar notes and navigation open on the right. A tab opens opposite its
+// page. Dragging a page name there swaps both panes. Esc cancels the gesture.
 
-type DropSource = "tab" | "note" | "function" | "right-header" | "menu";
-type Drag = { target: PaneTarget; from: Exclude<DropSource, "menu">; side: Side | null };
+type DropSource = "tab" | "note" | "function" | "left-header" | "right-header" | "menu";
+type Drag = { destination: Side; target: PaneTarget; from: Exclude<DropSource, "menu">; side: Side | null };
 let drag: Drag | null = null;
 let dropHandler: ((target: PaneTarget, side: Side, from: DropSource) => void) | null = null;
 const dragListeners = new Set<() => void>();
 const tell = () => dragListeners.forEach((fn) => fn());
-export const useSplitDrag = (): { target: PaneTarget; side: Side | null; from: Drag["from"] } | null =>
+export const useSplitDrag = (): { destination: Side; target: PaneTarget; side: Side | null; from: Drag["from"] } | null =>
   useSyncExternalStore((fn) => { dragListeners.add(fn); return () => { dragListeners.delete(fn); }; }, () => drag, () => drag);
 
 /** A menu entry (「開在右邊」) asks for the same thing a drop does. */
 export function requestSplitOpen(target: PaneTarget, side: Side): void { if (canSplit()) dropHandler?.(target, side, "menu"); }
-/** Close the right side from anywhere (a menu, the note's 編輯｜並排｜預覽): requestSplitOpen's pair. */
-export function requestSplitClose(): void { setRight(null); }
 
 /** The workspace says what a drop does (it knows the left pane). */
 export function onSplitDrop(handler: typeof dropHandler): () => void {
@@ -175,18 +173,20 @@ export function onSplitDrop(handler: typeof dropHandler): () => void {
   return () => { if (dropHandler === handler) dropHandler = null; };
 }
 
+let landingElement: HTMLDivElement | null = null;
 export const splitDrag = {
-  begin(target: PaneTarget, from: Drag["from"]): void {
+  landing(element: HTMLDivElement | null): void { landingElement = element; },
+  begin(target: PaneTarget, from: Drag["from"], destination: Side = from === "right-header" ? "left" : "right"): void {
     if (!canSplit()) return;
-    drag = { target, from, side: null };
+    drag = { target, from, destination, side: null };
     tell();
   },
-  /** The pointer is at `x`. Only the right half is a landing for a new
-   *  destination; the left half only for the right pane's own header. */
+  /** The pointer is at `x`. Only the opposite side accepts a page or tab. */
   move(x: number): void {
     if (!drag) return;
-    const side = dropSideAt(x, window.innerWidth);
-    const landing = side === "right" || (side === "left" && drag.from === "right-header") ? side : null;
+    // Measure again on release: the divider may have moved since dragover.
+    const box = landingElement?.getBoundingClientRect();
+    const landing = box && x >= box.left && x < box.right ? drag.destination : null;
     if (landing !== drag.side) { drag = { ...drag, side: landing }; tell(); }
   },
   /** Released at `x`: true when it was a drop on a landing (the source then

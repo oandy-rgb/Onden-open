@@ -34,6 +34,7 @@ vi.mock("../../hooks/useIsMobile", async (importOriginal) => {
   return { ...mod, isMobileLayout: () => true };
 });
 
+import { rememberPosition } from "./readingPosition";
 import { forgetRssPrefs } from "./rssPrefs";
 import { addPendingWrite, getPendingWrites, clearPendingWrite } from "../../lib/localDb";
 import { memoryQueue } from "../../test/helpers/memoryQueue";
@@ -92,6 +93,24 @@ async function open(title: RegExp) {
 // Keeping the whole article is the secondary action at the end (after
 // 寫點什麼); nothing sits beside the title.
 const endSave = () => document.querySelector<HTMLElement>(".rss-article-end .rss-save-ctl")!;
+
+it("resumes the same saved list row in each reader without scrolling its neighbour", async () => {
+  const proto = HTMLElement.prototype as { scrollIntoView?: () => void };
+  const old = proto.scrollIntoView;
+  const scrolled: HTMLElement[] = [];
+  proto.scrollIntoView = function (this: HTMLElement) { scrolled.push(this); };
+  try {
+    rememberPosition("all", { id: "i2", open: false });
+    const readers = [1, 2].map(() => render(<RssReaderPanel online onOpenNode={() => {}} />));
+    await waitFor(() => expect(scrolled).toHaveLength(2));
+    for (const reader of readers) {
+      expect(scrolled).toContain(within(reader.container).getByRole("button", { name: /Second story/ }));
+    }
+  } finally {
+    if (old) proto.scrollIntoView = old;
+    else delete proto.scrollIntoView;
+  }
+});
 
 describe("RSS reader: saving the whole article", () => {
   it("only at the end: one tap saves at the default, then reads Saved", async () => {

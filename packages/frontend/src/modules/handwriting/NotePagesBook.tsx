@@ -1,15 +1,16 @@
 // The 「手寫」 tab of a note whose pages are listed in `note_pages` (modules/handwriting/notePagesBook.ts): the same notebook surface
 // (components/InkNodeView over the page book) with a page's file as its background, one PDF open per file. Loaded only for such a
 // note, so pdf.js stays off the path of an ordinary 「手寫」 tab.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { decodeNotePages, insertBlankPage, notePagesFiles, encodeNotePages, mergeNotePages, removeNotePage, type NotePages } from "@onden/markdown/note-pages";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { decodeNotePages, insertBlankPage, notePagesFiles, encodeNotePages, mergeNotePages, removeNotePage } from "@onden/markdown/note-pages";
 import { noteDoc, type InkPages } from "@onden/markdown/ink";
 import InkNodeView, { type NotePagesSurface, type PageBookApi } from "../../components/InkNodeView";
 import type { PageImagesSource } from "../../lib/pageImages";
 import type { PageTextSource } from "../../lib/pageText";
 import { MARK_TOOL, PdfMarkLayer, PdfPageBackground, usePdfDocument, usePdfPageShapes, type LoadedPdf } from "../../components/pdf";
 import { confirmDialog } from "../../components/ConfirmDialog";
-import { saveNotePages, writeErrors, type InkSaveOptions } from "../../lib/data";
+import type { OpenBook, PageList } from "./openBook";
+import { writeErrors, type InkSaveOptions } from "../../lib/data";
 import { addToast } from "../../lib/appStore";
 import { t as translate, useT } from "../../lib/i18n";
 import { buildNoteBook, pagesToStore, type FileState } from "./notePagesBook";
@@ -21,20 +22,15 @@ import { takePendingPdfSpot } from "../../lib/findInNote";
 
 type Props = {
   nodeId: string;
-  list: NotePages;
-  /** note_pages as stored (the base of a write that changes the list). */
-  listValue: string;
-  stored: InkPages;
+  book: OpenBook;
+  pageList: PageList;
   readOnly: boolean;
   readOnlyNotice?: string;
-  save: (doc: NonNullable<ReturnType<typeof noteDoc>>, options?: InkSaveOptions) => void;
-  /** At pen-up: the note's drawing holding only the strokes just drawn, stored the way `save` stores (lib/ink/surfaceSaver keepAdded). */
-  keepAdded?: (doc: NonNullable<ReturnType<typeof noteDoc>>) => void;
   /** Online: a page can be deleted (its layers are read from the server first). */
   online: boolean;
   /** 「＋ 新增一頁」: the host opens its sheet. `after`: the page the new ones go after ("end": the last), `number` that page's
-   *  number as the person sees it; `blank` adds a blank page there; `list`/`listValue` the list as this book has it now. */
-  onAddPages: (place: { after: string | "end"; number: number | null; blank: () => void; list: NotePages; listValue: string }) => void;
+   *  number as the person sees it; `blank` adds a blank page there. */
+  onAddPages: (place: { after: string | "end"; number: number | null; blank: () => void }) => void;
   /** The note's text boxes and pictures, as the host read them (hooks/usePageLayerSources): drawn over the PDF page, under the strokes,
    *  as on every page surface. */
   pageText?: PageTextSource;
@@ -59,43 +55,52 @@ function PdfFile({ file, onOpened }: { file: string; onOpened: (file: string, op
   return null;
 }
 
-export default function NotePagesBook({ nodeId, list: initialList, listValue, stored, readOnly, readOnlyNotice, save, keepAdded, online, onAddPages, pageText, pageImages, onSurfaceReady: hostSurfaceReady }: Props) {
+export default function NotePagesBook({ nodeId, book: shared, pageList, readOnly, readOnlyNotice, online, onAddPages, pageText, pageImages, onSurfaceReady: hostSurfaceReady }: Props) {
   const t = useT();
-  const [list, setList] = useState(initialList);
-  const listValueRef = useRef(listValue);
+  const stored = shared.pages;
+  const { list, shapes } = useSyncExternalStore(pageList.subscribe, pageList.snapshot);
   const [opened, setOpened] = useState<Record<string, Opened>>({});
-  const onOpened = useCallback((file: string, next: Opened) => setOpened((cur) => (cur[file]?.state.status === next.state.status && cur[file]?.pdf === next.pdf && cur[file]?.state === next.state ? cur : { ...cur, [file]: next })), []);
+  const onOpened = useCallback((file: string, next: Opened) => {
+    pageList.measured(file, next.state);
+    setOpened(cur => ({ ...cur, [file]: next }));
+  }, [pageList]);
   const files = useMemo(() => notePagesFiles(list), [list]);
-  const states = useMemo(() => Object.fromEntries(Object.entries(opened).map(([file, o]) => [file, o.state])), [opened]);
+  const states = useMemo(() => Object.fromEntries(files.map(file => {
+    const local = opened[file]?.state;
+    return [file, local?.status === "ready" ? local : shapes[file] ?? local];
+  })), [files, opened, shapes]);
+  const missing = files.some(file => opened[file]?.state.status === "missing");
   const book = useMemo(() => buildNoteBook(list, stored, states), [list, stored, states]);
-  // The surface lays its pages out once, when the files are open (or known to be missing); a page's shape that is read later only changes its size.
-  const laidOut = useRef<{ pages: InkPages } | null>(null);
-  if (book.settled && !laidOut.current) laidOut.current = { pages: book.pages };
+  // A PDF unavailable to the first pane may open in the second. Fill just the newly
+  // resolved PDF pages, keeping live strokes and never reviving deleted, unlisted pages.
+  const notebook = book.settled ? shared.layOut(book.pages) : undefined;
+  useEffect(() => {
+    if (!notebook || pageList.snapshot().list !== list) return;
+    notebook.edit(current => {
+      const added = Object.keys(book.sizes).filter(key => !current.pages[key]);
+      if (!added.length) return current;
+      const pages = { ...current.pages };
+      for (const key of added) pages[key] = book.pages.pages[key]!;
+      const order = [...book.entries.keys()].filter(key => pages[key]);
+      for (const key of current.order ?? []) if (!book.entries.has(key)) order.push(key);
+      return { ...current, pages, order };
+    });
+  }, [notebook, book, list, pageList]);
   const bookApi = useRef<PageBookApi | null>(null);
   const bookRef = useRef(book);
   bookRef.current = book;
 
   const persist = (edited: InkPages, options?: InkSaveOptions) => {
     const doc = noteDoc(pagesToStore(edited, bookRef.current));
-    if (doc && !readOnly) save(doc, options);
+    if (!doc || readOnly) return;
+    shared.save(doc, options);
   };
   const keep = (added: InkPages) => {
     const doc = noteDoc(pagesToStore(added, bookRef.current));
-    if (doc && !readOnly) keepAdded?.(doc);
+    if (doc && !readOnly && !pageList.replacedPdf()) shared.saver.keepAdded(nodeId, doc);
   };
   const surface = useRef<NotePagesSurface | null>(null);
   const onSurfaceReady = useCallback((ready: NotePagesSurface) => { surface.current = ready; hostSurfaceReady?.(ready); }, [hostSurfaceReady]);
-  const listRef = useRef(list);
-  listRef.current = list;
-  /** Every change of the list: written first (from the base this book has, so the server merges another device's change in), then
-   *  shown; the pages on screen change after, through the surface. */
-  const writeList = (next: NotePages) => {
-    const value = encodeNotePages(next);
-    void saveNotePages(nodeId, value, listValueRef.current);
-    listValueRef.current = value;
-    listRef.current = next;
-    setList(next);
-  };
   /** The number of a listed page as the person sees it; null for a page the list does not name. */
   const numberOf = (key: string): number | null => {
     const index = [...bookRef.current.entries.keys()].indexOf(key);
@@ -107,11 +112,12 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
     const number = page === null ? null : numberOf(page);
     const after = page !== null && number !== null ? page : "end";
     onAddPages({
-      after, number: after === "end" ? null : number, list: listRef.current, listValue: listValueRef.current,
+      after, number: after === "end" ? null : number,
       blank: () => {
-        const added = insertBlankPage(listRef.current, after, Object.keys(stored.pages));
+        if (pageList.replacedPdf()) return;
+        const added = insertBlankPage(pageList.snapshot().list, after, Object.keys(stored.pages));
         if (!added) return;
-        writeList(added.pages);
+        pageList.write(added.pages);
         surface.current?.insertBlankPage(added.key, after === "end" ? null : after);
       },
     });
@@ -129,15 +135,9 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
         number === null ? translate("Delete this page? Its handwriting goes with it.") : translate("Delete page {n}? Its handwriting goes with it.", { n: number }),
         { title: translate("Delete page"), confirmLabel: translate("Delete page"), danger: true },
       );
-      if (!ok || !surface.current) return;
+      if (!ok || !surface.current || pageList.replacedPdf()) return;
       const pdf = bookRef.current.entries.get(key)?.pdf;
-      const shape = pdf ? opened[pdf.file]?.state : undefined;
-      const before = listRef.current;
-      const next = listed ? removeNotePage(before, key, Object.keys(stored.pages), shape?.status === "ready" ? shape.shape.count : null) : before;
-      if (!next) return;
-      // The page before it, where an undo puts it back.
-      const order = [...bookRef.current.entries.keys()];
-      const previous = order[order.indexOf(key) - 1] ?? null;
+      const shape = pdf ? states[pdf.file] : undefined;
       let restoreLayers: (() => void) | null;
       try {
         restoreLayers = await removePageFromLayers(nodeId, key);
@@ -145,17 +145,25 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
         addToast(writeErrors.message(error), "error");
         return;
       }
-      if (listed) writeList(next);
-      const deleted = listValueRef.current;
+      if (pageList.replacedPdf()) { restoreLayers?.(); return; }
+      // The other side may have inserted a page while the layers were being read.
+      const before = pageList.snapshot().list;
+      const next = listed ? removeNotePage(before, key, Object.keys(stored.pages), shape?.status === "ready" ? shape.shape.count : null) : before;
+      if (!next) { restoreLayers?.(); return; }
+      const order = [...bookRef.current.entries.keys()];
+      const previous = order[order.indexOf(key) - 1] ?? null;
+      if (listed) pageList.write(next);
+      const deleted = pageList.value;
       const record = surface.current.removePage(key);
       addToast(translate("Page deleted."), "success", {
         label: translate("Undo"),
         onClick: () => {
+          if (pageList.replacedPdf()) return;
           if (listed) {
             // The list as it was before, merged into the list as it is now (as the server merges it too): the page comes back,
             // pages added since stay.
-            const back = decodeNotePages(mergeNotePages(deleted, encodeNotePages(before), listValueRef.current).merged);
-            if (back.ok) writeList(back.pages);
+            const back = decodeNotePages(mergeNotePages(deleted, encodeNotePages(before), pageList.value).merged);
+            if (back.ok) pageList.write(back.pages);
           }
           if (record) surface.current?.restorePage(record, previous);
           restoreLayers?.();
@@ -187,11 +195,12 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
     <>
       {files.map((file) => <PdfFile key={file} file={file} onOpened={onOpened} />)}
       <ScanReadingBar reading={scans.reading} onStop={scans.stop} onMore={() => void scans.more()} onDismiss={scans.dismiss} />
-      {book.missing.length > 0 && <p className="handwriting-pane-notice" role="status">{t("A PDF of this note is not on this device yet. It appears when you are online.")}</p>}
-      {laidOut.current && (
+      {missing && <p className="handwriting-pane-notice" role="status">{t("A PDF of this note is not on this device yet. It appears when you are online.")}</p>}
+      {notebook && (
         <InkNodeView
           key={nodeId}
-          initialPages={laidOut.current.pages}
+          notebook={notebook}
+          initialPages={book.pages}
           onPagesChange={persist}
           onAdded={keep}
           readOnly={readOnly}
@@ -224,7 +233,7 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
           }}
         />
       )}
-      {!laidOut.current && <div className="handwriting-pane" aria-busy="true" />}
+      {!notebook && <div className="handwriting-pane" aria-busy="true" />}
     </>
   );
 }

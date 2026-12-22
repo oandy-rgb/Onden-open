@@ -100,6 +100,18 @@ describe("boot watchdog", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it("a different build on an older server does not reload this page", async () => {
+    const reload = vi.spyOn(chunkReloadPage, "reload").mockImplementation(() => {});
+    render(<BootScreen />);
+    await act(async () => {
+      noteServerBuild("build-b");
+      noteServerProtocol(String(CLIENT_PROTOCOL - 1));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.queryByText("A new version is out. Reloading…")).toBeNull();
+  });
+
   it("a newer protocol heard during boot reloads once by itself; the second time only offers the button", async () => {
     const reload = vi.spyOn(chunkReloadPage, "reload").mockImplementation(() => {});
     render(<BootScreen />);

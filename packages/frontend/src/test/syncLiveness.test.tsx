@@ -91,7 +91,8 @@ beforeEach(async () => {
   getLastEventId.mockReset().mockResolvedValue(100);
   getPendingWrites.mockReset().mockResolvedValue([]);
   initLocalDb.mockReset().mockResolvedValue(null);
-  vi.mocked(setMembershipEpoch).mockReset();
+  // The copy keeps the version a check saved: a delta read under another one is not taken before the copy holds it.
+  vi.mocked(setMembershipEpoch).mockReset().mockImplementation(async (epoch) => { vi.mocked(getMembershipEpoch).mockResolvedValue(epoch); });
   wentMemoryOnly.mockClear();
 });
 

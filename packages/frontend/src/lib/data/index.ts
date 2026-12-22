@@ -29,7 +29,7 @@ export { retryLocalCopySave } from "./deviceStatus";
 export { drafts } from "./drafts";
 export type { ReloadGate } from "./draftActions";
 export { mergeDropsSent } from "./inkMergeLoss";
-export { saveInk, keepUnsentInk, type InkSaveBase, type InkSaveDoc, type InkSaveOptions, type InkSaveResult } from "./inkWriter";
+export { saveInk, keepUnsentInk, keepReplacedPdfInk, type InkSaveBase, type InkSaveDoc, type InkSaveOptions, type InkSaveResult } from "./inkWriter";
 export type { KeptWrite } from "./keptWrites";
 export { saveNotePages } from "./notePagesWriter";
 // Live editing (experiment): the room's transport and the draft's hand-over (holdNoteForRoom), fetched when a room is joined, never at boot.

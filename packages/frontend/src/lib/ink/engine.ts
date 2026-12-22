@@ -158,7 +158,8 @@ export interface InkEngineOptions {
 }
 
 export class InkEngine {
-  private readonly model = new InkModel();
+  private model = new InkModel();
+  private mirrors?: Set<InkEngine>;
   private readonly committed: ICommittedRenderer;
   private readonly committedCanvas: HTMLCanvasElement | null;
   private readonly wetCanvas: HTMLCanvasElement;
@@ -216,7 +217,7 @@ export class InkEngine {
       new Canvas2dCommittedRenderer(options.committedCanvas!, { tiled: options.tiledCommitted });
     this.wetCanvas = options.wetCanvas;
     this.opts = options;
-    this.model.onRecord = (op) => options.onRecord?.(op);
+    this.model.onRecord = options.onRecord;
     this.pageHeight = options.minPageHeight ?? DEFAULT_MIN_PAGE_HEIGHT;
     this.input = new InkInputPolicy({
       gestures: options.gestures !== undefined,
@@ -227,6 +228,30 @@ export class InkEngine {
   }
 
   // ── Document ──────────────────────────────────────────────────────────────
+
+  /** A second viewport on the same notebook page. Only committed ink and history
+   *  belong to the page. The pen, wet stroke and camera stay with the viewport. */
+  joinPage(source: InkEngine): Set<InkEngine> {
+    this.model = source.model;
+    this.mirrors = source.mirrors ??= new Set([source]);
+    this.mirrors.add(this);
+    this.input.configure({ readOnly: this.model.readOnly });
+    this.syncTouchAction();
+    this.repaintCommitted();
+    return this.mirrors;
+  }
+
+  /** Strokes another device drew (InkModel.takeStrokes): the change to make, which repaints this viewport and the page's other ones
+   *  and records no edit, so nothing is saved because of it; null when this page cannot take them now. */
+  takeStrokes(after: InkDocument): (() => void) | null {
+    const take = this.model.takeStrokes(after);
+    if (!take) return null;
+    return () => {
+      take();
+      this.repaintCommitted();
+      this.mirrors?.forEach((view) => { if (view !== this) view.repaintCommitted(); });
+    };
+  }
 
   serialize(): InkDocument {
     return this.model.serialize();
@@ -489,6 +514,7 @@ export class InkEngine {
   }
 
   private scheduleChange(): void {
+    this.mirrors?.forEach(view => { if (view !== this) view.repaintCommitted(); });
     if (!this.opts.onChange) return;
     if (this.changeTimer) clearTimeout(this.changeTimer);
     this.changeTimer = setTimeout(() => {
@@ -945,6 +971,7 @@ export class InkEngine {
   }
 
   destroy(): void {
+    this.mirrors?.delete(this);
     this.destroyed = true;
     this.cancelHold();
     if (this.rafId !== null && typeof cancelAnimationFrame === "function") {

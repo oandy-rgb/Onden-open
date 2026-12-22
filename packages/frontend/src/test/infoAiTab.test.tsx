@@ -212,8 +212,8 @@ describe("the AI's reach: chips", () => {
 describe("the answer goes into the note on the person's say-so", () => {
   it("at the editor's caret (or the end when it never had one) like typing: not a suggestion", async () => {
     turns = [turn({ reply: "可以放進去的答案", sources: [] })];
-    const insert = vi.fn();
-    const off = registerNoteEditor("open", insert);
+    const insert = vi.fn(() => true);
+    const off = registerNoteEditor("open", insert, true);
     try {
       mount();
       fireEvent.click(await screen.findByRole("button", { name: "Put into the note" }));
@@ -229,8 +229,8 @@ describe("the answer goes into the note on the person's say-so", () => {
   const TIDIED_REPLY = "推導如下：\n\n$$\n\\begin{aligned}\nL(f) &= \\int_0^2 f \\\\\n&= 3\n\\end{aligned}\n$$\n\n所以 **x**";
   it("a formula answer is put into the note with its fences on lines of their own, at the caret and at the end, and undone exactly", async () => {
     turns = [turn({ reply: FORMULA_REPLY, sources: [] })];
-    const insert = vi.fn();
-    const off = registerNoteEditor("open", insert);
+    const insert = vi.fn(() => true);
+    const off = registerNoteEditor("open", insert, true);
     try {
       mount();
       fireEvent.click(await screen.findByRole("button", { name: "Put into the note" }));

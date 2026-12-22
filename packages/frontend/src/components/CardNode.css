@@ -10,6 +10,9 @@
  */
 
 .card-node-subcanvas-btn {
+  box-sizing: border-box;
+  flex: 0 0 18px;
+  padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -23,6 +26,7 @@
   cursor: pointer;
   transition: background var(--onden-motion-fast), color var(--onden-motion-fast), border-color var(--onden-motion-fast);
 }
+.card-node-subcanvas-btn[aria-hidden] { visibility: hidden; }
 .card-node-subcanvas-btn:hover {
   color: var(--ac-accent);
   border-color: color-mix(in srgb, var(--ac-accent) 50%, var(--ac-line));

@@ -1,6 +1,9 @@
+import { showLanding } from "../test/helpers/splitLanding";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applySavedSplit, applyUrlRight, canSplit, getSplit, onSplitDrop, requestSplitOpen, rightSearch, setRatio, setRight, setSwappedRight, splitDrag } from "./splitViewStore";
 import type { PaneTarget } from "./splitView";
+import { noWorkspaceData } from "./api";
+import { resetAppState } from "./appStore";
 
 // The phone layout is one media query (lib/mediaQuery); the tests flip it here.
 const layout = vi.hoisted(() => ({ phone: false }));
@@ -12,6 +15,19 @@ const page = (mode: string): PaneTarget => ({ kind: "page", mode });
 afterEach(() => { layout.phone = false; splitDrag.cancel(); setRight(null); setRatio(0.5); applyUrlRight(null, true); vi.unstubAllGlobals(); });
 
 describe("the right side in the address bar", () => {
+  it("closes the pane when its note is gone, as the left side does, and keeps it while the note exists or cannot be told", () => {
+    const workspace = { ...noWorkspaceData, workspace: { ...noWorkspaceData.workspace, id: "w" }, nodes: [{ id: "kept", title: "K", slug: "k", markdown: "", node_type: "content", source_type: "manual" }] };
+    resetAppState({ data: workspace as never, bootstrapped: false });
+    applyUrlRight("note:gone:content");
+    expect(getSplit().right).toEqual(note("gone"));
+    resetAppState({ data: workspace as never, bootstrapped: true });
+    applyUrlRight("note:kept:content");
+    expect(getSplit().right).toEqual(note("kept"));
+    applyUrlRight("note:gone:content");
+    expect(getSplit().right).toBeNull();
+    resetAppState();
+  });
+
   it("is written after the location and read back; nothing when closed", () => {
     expect(rightSearch(null)).toBe("");
     expect(rightSearch(page("tasks"))).toBe("&right=page%3Atasks");
@@ -79,10 +95,13 @@ describe("the right side in the address bar", () => {
 describe("dragging into a side", () => {
   const drops: Array<[PaneTarget, string, string]> = [];
   const listen = () => onSplitDrop((target, side, from) => { drops.push([target, side, from]); });
-  const width = (px: number) => vi.stubGlobal("innerWidth", px);
+  it("does not guess a side before the landing appears", () => {
+    splitDrag.begin(note("n"), "tab");
+    expect(splitDrag.drop(1000)).toBe(false);
+  });
 
   it("a drop on the right half opens the destination on the right — from a tab, a note or a function alike", () => {
-    width(1280);
+    showLanding("right");
     const stop = listen();
     for (const [target, from] of [[note("n", "canvas"), "tab"], [note("n"), "note"], [page("tasks"), "function"]] as const) {
       splitDrag.begin(target, from);
@@ -95,7 +114,7 @@ describe("dragging into a side", () => {
   });
 
   it("a drop on the left half does nothing for a new destination (the click already loads the left)", () => {
-    width(1280);
+    showLanding("right");
     const stop = listen();
     splitDrag.begin(note("n"), "tab");
     expect(splitDrag.drop(100)).toBe(false);
@@ -103,8 +122,19 @@ describe("dragging into a side", () => {
     stop();
   });
 
+  it("a tab dragged from the right only lands on the left", () => {
+    showLanding("left");
+    const stop = listen();
+    splitDrag.begin(note("n"), "tab", "left");
+    expect(splitDrag.drop(1100)).toBe(false);
+    splitDrag.begin(note("n"), "tab", "left");
+    expect(splitDrag.drop(100)).toBe(true);
+    expect(drops.pop()).toEqual([note("n"), "left", "tab"]);
+    stop();
+  });
+
   it("the right pane's own header can be dropped on the left to read it there", () => {
-    width(1280);
+    showLanding("left");
     const stop = listen();
     splitDrag.begin(note("n"), "right-header");
     expect(splitDrag.drop(100)).toBe(true);
@@ -113,7 +143,7 @@ describe("dragging into a side", () => {
   });
 
   it("giving the drag up (Esc, through SplitDropHint) opens nothing", () => {
-    width(1280);
+    showLanding("right");
     const stop = listen();
     splitDrag.begin(page("tasks"), "function");
     splitDrag.move(1000);

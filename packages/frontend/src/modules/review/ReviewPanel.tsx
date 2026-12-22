@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { GraduationCap, ExternalLink } from "lucide-react";
 import type { ReviewCard as WireCard, ReviewGradeRequest, ReviewGradeResult, ReviewRating, ReviewUndoRequest } from "@onden/contract";
 import { ApiError } from "../../lib/api";
@@ -16,6 +16,8 @@ import { Button, Pressable } from "../../components/ui";
 import PanelHeader from "../../components/PanelHeader";
 import { displayTitle } from "../../lib/noteLabel";
 import EmptyState from "../../components/EmptyState";
+import { isImeComposing } from "../../lib/keys";
+import { PaneCommandsActive } from "../../lib/paneCommands";
 import { onWindow } from "../../lib/globalEvents";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { revealBlockInNote } from "../../lib/noteReveal";
@@ -367,10 +369,12 @@ function ReviewSession({ online, onClose, onOpenNode, onGraded, scope = ALL, sco
     onClose?.();
   }, [onOpenNode, onClose]);
 
-  // Keyboard: Space/Enter reveals the back; 1–4 grades — but only once the
-  // answer is showing (ignores keystrokes aimed at inputs).
+  // Both sides can show a card, but only the active side owns the window's shortcuts.
+  const commandsActive = useContext(PaneCommandsActive);
   useEffect(() => {
+    if (!commandsActive) return;
     const handler = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || isImeComposing(e)) return;
       if (!current || !queueReadable.current || isMembershipGated()) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
@@ -387,7 +391,7 @@ function ReviewSession({ online, onClose, onOpenNode, onGraded, scope = ALL, sco
       }
     };
     return onWindow("keydown", handler);
-  }, [current, revealed, grade]);
+  }, [commandsActive, current, revealed, grade]);
 
   const remaining = queueChecked && !membershipGated ? cards?.length ?? 0 : 0;
   return (

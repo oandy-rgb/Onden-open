@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { noteMode, otherView, previewAvailable, sourceOffsetFromPreviewText } from "./viewSwitch";
+import { NOTE_MODES, otherView, previewAvailable, sourceOffsetFromPreviewText } from "./viewSwitch";
 
 describe("view switch", () => {
   it("flips between editing and preview", () => {
@@ -7,11 +7,8 @@ describe("view switch", () => {
     expect(otherView("preview")).toBe("edit");
   });
 
-  it("is in one of three modes: the preview wins, side by side is editing with the split on", () => {
-    expect(noteMode("edit", false)).toBe("edit");
-    expect(noteMode("edit", true)).toBe("split");
-    expect(noteMode("preview", true)).toBe("preview");
-    expect(noteMode("preview", false)).toBe("preview");
+  it("places the split action between editing and preview", () => {
+    expect(NOTE_MODES.map(item => item.mode)).toEqual(["edit", "split", "preview"]);
   });
 
   it("a PDF or handwriting note has no preview", () => {

@@ -3,9 +3,12 @@
 // file as each PDF page's background; strokes drawn on a PDF page and on a blank page come back after a reload; a PDF file that
 // is not on this device is said in a sentence; a note made before (note_ink alone, a PDF note) is shown as it was.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import HandwritingPane from "../modules/handwriting/HandwritingPane";
 import { apiFetch, type ContentNode } from "../lib/api";
+import { announceDrawingChangesOf } from "../lib/drawingChanges";
+import { reads } from "../lib/data";
+import * as recovery from "../lib/data/writeRecovery";
 import { saveInk } from "../lib/data/inkWriter";
 import { saveNotePages } from "../lib/data/notePagesWriter";
 import { encodeInk, type InkDocument } from "@onden/markdown/ink";
@@ -52,7 +55,8 @@ async function open(attrs: Array<{ key: string; value: string }>, canEdit = true
 }
 
 let clock = 0;
-function drag(key: string, points: Array<[number, number]>) {
+/** A stroke on page `key`; the pen is down until the returned function lifts it. */
+function startStroke(key: string, points: Array<[number, number]>) {
   const surface = document.querySelector(`[data-page-key="${key}"] .page-ink-surface`) as HTMLElement;
   Object.assign(surface, { setPointerCapture: () => {}, releasePointerCapture: () => {} });
   const event = (type: string, [x, y]: [number, number], t: number) => {
@@ -65,8 +69,11 @@ function drag(key: string, points: Array<[number, number]>) {
   act(() => {
     surface.dispatchEvent(event("pointerdown", points[0]!, clock));
     points.slice(1).forEach((p, i) => surface.dispatchEvent(event("pointermove", p, clock + 20 * (i + 1))));
-    surface.dispatchEvent(event("pointerup", points[points.length - 1]!, clock + 20 * points.length));
   });
+  return () => act(() => { surface.dispatchEvent(event("pointerup", points[points.length - 1]!, clock + 20 * points.length)); });
+}
+function drag(key: string, points: Array<[number, number]>) {
+  startStroke(key, points)();
 }
 
 beforeEach(() => {
@@ -100,6 +107,124 @@ async function chooseInMenu(label: string) {
 }
 
 describe("a note whose pages are listed in note_pages", () => {
+  it("another device's page order reaches both panes at once, with the strokes drawn since", async () => {
+    const attrs = [{ key: "note_pages", value: encodeNotePages(list) }];
+    const left = await open(attrs), right = await open(attrs);
+    const order = (view: { container: HTMLElement }) => [...view.container.querySelectorAll<HTMLElement>("[data-page-key]")].map((el) => el.dataset.pageKey);
+    const before = order(left);
+    expect(order(right)).toEqual(before);
+    const moved: NotePages = { version: 1, runs: [list.runs[2]!, list.runs[1]!, list.runs[0]!] };
+    const value = encodeNotePages(moved);
+    vi.spyOn(reads.notes, "listedInk").mockResolvedValue({ pages: value, ink: null });
+    await act(async () => { announceDrawingChangesOf({ attributes: { upsert: [{ node_id: node.id, key: "note_pages", value }] } }); });
+    await settle();
+    expect(order(left)).toEqual(["b2", "r1:1", "r1:2", "r1:3", "b1"]);
+    expect(order(right)).toEqual(order(left));
+    expect(saveNotePages).not.toHaveBeenCalled();
+    expect(saveInk).not.toHaveBeenCalled();
+    // The next page added goes after the list as the server holds it now.
+    fireEvent.click(within(left.container).getByText("+ Add page"));
+    fireEvent.click(await screen.findByText("Blank page"));
+    await settle();
+    const written = writtenList().runs.map((run) => run.id);
+    expect(written).toHaveLength(4);
+    expect(["b2", "r1", "b1"].map((id) => written.indexOf(id))).toEqual([...["b2", "r1", "b1"].map((id) => written.indexOf(id))].sort((x, y) => x - y));
+    expect(vi.mocked(saveNotePages).mock.calls[0]![2]).toBe(value);
+  });
+
+  it("a page another device added is not taken, and the screen says to reopen the note", async () => {
+    const attrs = [{ key: "note_pages", value: encodeNotePages(list) }];
+    const view = await open(attrs);
+    const more: NotePages = { ...list, runs: [...list.runs, { id: "extra", kind: "blank" }] };
+    const value = encodeNotePages(more);
+    vi.spyOn(reads.notes, "listedInk").mockResolvedValue({ pages: value, ink: null });
+    await act(async () => { announceDrawingChangesOf({ attributes: { upsert: [{ node_id: node.id, key: "note_pages", value }] } }); });
+    await settle();
+    expect(within(view.container).getByRole("status")).toHaveTextContent(/changed on another device.*Reopen/);
+    expect(view.container.querySelectorAll(".page-ink-surface")).toHaveLength(5);
+  });
+
+  it.each(["clean", "dirty", "pen down", "split run", "unconfirmed", "reordered", "new prefix"])(
+    "keeps the old PDF but stops drawing on a confirmed replacement (%s)", async (scenario) => {
+      const attrs = [{ key: "note_pages", value: encodeNotePages(list) }];
+      const left = await open(attrs), right = await open(attrs);
+      const file = "/api/media/b.pdf";
+      const changed: NotePages = { version: 1, runs: scenario === "reordered" ? [...list.runs].reverse()
+        : [{ id: scenario === "split run" ? "tail" : "r1", kind: "pdf", file, from: 2, to: 3, keyPrefix: scenario === "new prefix" ? "new" : "r1" }] };
+      const value = encodeNotePages(changed);
+      vi.spyOn(reads.notes, "listedInk").mockResolvedValue(scenario === "unconfirmed" ? null : { pages: value, ink: null });
+      const keep = vi.spyOn(recovery, "preserveDirectRejection").mockResolvedValue();
+      const inked = scenario === "dirty" || scenario === "pen down";
+      const lift = inked ? startStroke("r1:2", [[100, 100], [200, 150], [300, 200]]) : null;
+      if (scenario === "dirty") lift!();
+      await act(async () => { announceDrawingChangesOf({ attributes: { upsert: [{ node_id: node.id, key: "note_pages", value }] } }); });
+      await settle();
+      if (scenario === "pen down") {
+        expect(document.querySelectorAll(".page-ink-surface").length, "the stroke in hand is not cut off").toBeGreaterThan(0);
+        lift!();
+        await settle();
+      }
+      const locked = !["unconfirmed", "reordered", "new prefix"].includes(scenario);
+      for (const view of [left, right]) {
+        expect(view.container.querySelectorAll(".page-ink-surface")).toHaveLength(locked ? 0 : 5);
+        if (locked) {
+          expect(within(view.container).getByRole("status")).toHaveTextContent(/PDF.*replaced.*Reopen/);
+          expect(within(view.container).queryByText("+ Add page")).toBeNull();
+          expect(view.container.querySelector('[data-page-key="r1:1"]')).not.toBeNull();
+        }
+        if (inked) expect(view.container.querySelector('[data-page-key="r1:2"] .page-ink-svg')).not.toBeNull();
+      }
+      if (inked) {
+        expect(keep).toHaveBeenCalledTimes(1);
+        const request = keep.mock.calls[0]![0];
+        expect(request.path).toBe("/api/nodes/n1/attributes/note_ink");
+        expect(JSON.parse(JSON.parse(request.body!).value).morePages.pages["r1:2"].doc.strokes).toHaveLength(1);
+      } else expect(keep).not.toHaveBeenCalled();
+      expect(saveInk).not.toHaveBeenCalled();
+      expect(saveNotePages).not.toHaveBeenCalled();
+    });
+
+  it("both panes insert from the latest list, even when a late reader loads the old version", async () => {
+    const attrs = [{ key: "note_pages", value: encodeNotePages(list) }];
+    const left = await open(attrs);
+    const add = async (container: HTMLElement) => {
+      fireEvent.click(within(container).getByText("+ Add page"));
+      fireEvent.click(await screen.findByText("Blank page"));
+      await settle();
+    };
+    onScreen("b2");
+    await add(left.container);
+    const first = writtenList();
+    const right = await open(attrs);
+    const order = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>("[data-page-key]")].map(el => el.dataset.pageKey);
+    expect(order(right.container)).toEqual(order(left.container));
+    await add(right.container);
+    expect(vi.mocked(saveNotePages).mock.calls[1]![2]).toBe(encodeNotePages(first));
+    expect(order(left.container)).toEqual(order(right.container));
+    expect(order(left.container)).toHaveLength(7);
+    const second = writtenList();
+    left.unmount();
+    await add(right.container);
+    expect(vi.mocked(saveNotePages).mock.calls[2]![2]).toBe(encodeNotePages(second));
+    expect(sheets()).toHaveLength(8);
+  });
+
+  it("deleting and restoring a PDF page updates both sides", async () => {
+    const attrs = [{ key: "note_pages", value: encodeNotePages(list) }];
+    const left = await open(attrs);
+    await open(attrs);
+    onScreen("r1:2");
+    fireEvent.click(within(left.container).getByRole("button", { name: "More" }));
+    fireEvent.click(await screen.findByText("Delete this page…"));
+    await settle();
+    const remaining = ["b1", "r1:1", "r1:3", "b2"];
+    expect(sheets()).toEqual([...remaining, ...remaining]);
+    act(() => app.toasts.find(toast => toast.message === "Page deleted.")!.action!.onClick());
+    await settle();
+    const restored = ["b1", "r1:1", "r1:2", "r1:3", "b2"];
+    expect(sheets()).toEqual([...restored, ...restored]);
+  });
+
   it("shows blank, the PDF's three pages, blank — in order, each PDF page drawn from the file", async () => {
     await open([{ key: "note_pages", value: encodeNotePages(list) }]);
     expect(sheets()).toEqual(["b1", "r1:1", "r1:2", "r1:3", "b2"]);
@@ -126,6 +251,22 @@ describe("a note whose pages are listed in note_pages", () => {
     expect(sheets()).toEqual(["b1", "r1:1", "r1:2", "r1:3", "b2"]);
     const inked = (key: string) => document.querySelector(`[data-page-key="${key}"] .page-ink-svg`) !== null;
     expect(["b1", "r1:1", "r1:2", "r1:3", "b2"].map(inked)).toEqual([true, false, true, false, false]);
+  });
+
+  it("a second pane that can open a missing PDF fills the gaps without losing edits", async () => {
+    const attrs = [{ key: "note_pages", value: encodeNotePages(list) }];
+    fakePdf.failOpen = true;
+    await open(attrs);
+    expect(sheets()).toEqual(["b1", "b2"]);
+    onScreen("b2");
+    fireEvent.click(screen.getByText("+ Add page"));
+    fireEvent.click(await screen.findByText("Blank page"));
+    await settle();
+    const added = writtenList().runs.at(-1)!.id;
+    fakePdf.failOpen = false;
+    await open(attrs);
+    const order = ["b1", "r1:1", "r1:2", "r1:3", "b2", added];
+    expect(sheets()).toEqual([...order, ...order]);
   });
 
   it("a PDF file that is not on this device is said in a sentence, not shown as a blank notebook; strokes already on its pages stay", async () => {

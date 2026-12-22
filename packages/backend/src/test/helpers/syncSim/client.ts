@@ -84,8 +84,7 @@ export class SimClient {
   /** Members runs: this device runs the membership reconcile (syncEngine.maybeReconcileMembership). Off in the single-account runs,
    *  where the whole shared workspace of earlier runs would be fetched for nothing. */
   membershipAware = false;
-  /** Members runs: network faults may also hit the membership check. Off in the property run: a lost check followed by a
-   *  re-add of the member leaves the device stale (REGRESSIONS names the case); the pinned case turns it on. */
+  /** Members runs: network faults may also hit the membership check. Off in the property run; the pinned cases turn it on. */
   membershipFaults = false;
   /** The membership epoch the device last reconciled to (null = never: the first sync always reconciles). */
   epoch: number | null = null;
@@ -535,6 +534,12 @@ export class SimClient {
       if (reply === "lost") return false;
       if (reply.status !== 200) throw new Error(`sync answered ${reply.status}: ${JSON.stringify(reply.body)}`);
       const delta = reply.body as { last_event_id: string | number; membership_epoch?: number; nodes: { upsert: Row[]; delete: string[] }; attributes?: { upsert: Array<{ node_id: string; key: string; value: string }>; delete: Array<{ node_id: string; key: string }> }; tasks?: { upsert: TaskRow[]; delete: string[] } };
+      // syncEngine.sync (#3098): a delta read under another membership version than the device holds is not taken. The device
+      // goes to that version first (the check), then asks the same cursor again, so its cursor was always read under its version.
+      if (this.membershipAware && delta.membership_epoch !== undefined && delta.membership_epoch !== this.epoch) {
+        if (!await this.reconcileMembership(delta.membership_epoch, fate)) return false;
+        continue;
+      }
       const empty = delta.nodes.upsert.length === 0 && delta.nodes.delete.length === 0 && !delta.attributes?.upsert.length && !delta.attributes?.delete.length && !delta.tasks?.upsert.length && !delta.tasks?.delete.length;
       const moved = BigInt(delta.last_event_id) > BigInt(this.cursor);
       this.land(delta.nodes);

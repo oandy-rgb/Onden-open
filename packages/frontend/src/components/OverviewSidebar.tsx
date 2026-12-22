@@ -16,7 +16,7 @@ import SpaceEmptyRow from "./SpaceEmptyRow";
 import { writableSpaces } from "../lib/newNoteTarget";
 import { t, useT, tn } from "../lib/i18n";
 import { useOverviewSearch } from "../hooks/useOverviewSearch";
-import { setOverviewPane, setOverviewSearch, openOverviewSearch, closeOverviewSearch, consumeOverviewSearchFocus, useOnline, useTagRows, useAllNodes, useOverviewNodes, useOverviewPane, useOverviewSearchFocusPending, useOverviewSearchOpen, useOverviewSelectedNode, usePointers } from "../lib/appStore";
+import { setOverviewPane, setOverviewSearch, openOverviewSearch, closeOverviewSearch, consumeOverviewSearchFocus, useOnline, useTagRows, useAllNodes, useOverviewNodes, useOverviewPane, useOverviewSearchFocusPending, useOverviewSearchOpen, usePointers, useSelectedId, useNode } from "../lib/appStore";
 import EmptyState from "./EmptyState";
 import { classNames, groupNodes } from "../lib/utils";
 import { noteActionsFor, useNoteTreeRead } from "../lib/data";
@@ -54,6 +54,8 @@ const CreateSheet = lazyWithReload(() => import("./CreateSheet"));
 // are the groups WorkspaceSidebar builds once with stable identities
 // (sidebarGroups.ts); each part takes the groups it uses.
 type Props = {
+  /** Omitted outside the shell. A pane without a note explicitly supplies null. */
+  activeId?: string | null;
   nav: SidebarNav;
   actions: SidebarNodeActions;
   rename: SidebarRename;
@@ -66,7 +68,7 @@ type Props = {
 /** The row buttons the arrow keys walk: note rows, the tag section's header and tag rows. */
 const NAV_ROWS = ".obsidian-page-button, .sb-tagtree-section-toggle, .sb-tagtree-name";
 
-function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Props) {
+function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreateTag }: Props) {
   const { openNote } = nav;
   const { expandedGroups } = tree;
   useT(); // re-render this chrome on a language switch (labels via t())
@@ -99,7 +101,9 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
   const overviewNodes = useOverviewNodes();
   // The Open/Close-all toggle: computed once per node list, not per render.
   const groupIdsOfList = useMemo(() => groupNodes(overviewNodes).map((n) => n.id), [overviewNodes]);
-  const overviewSelectedNode = useOverviewSelectedNode();
+  const selectedId = useSelectedId();
+  const currentId = activeId === undefined ? selectedId : activeId;
+  const overviewSelectedNode = useNode(currentId);
   const pointers = usePointers();
   const tags = useTagRows();
   const allNodes = useAllNodes();
@@ -609,7 +613,7 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
             <InboxPage online={online} target={null} onOpenNode={openNote} onRefresh={noop} onImmersiveChange={noop} inTab />
           </Suspense>
         ) : overviewPane === "tags" ? (
-          <SidebarTagTree nav={nav} rename={rename} onCreateTag={onCreateTag} onCreateInside={(tagId) => setSheet({ kind: "tag", tagParentId: tagId })} dropTagId={tree.tagDropId} tools={tagTools} />
+          <SidebarTagTree activeId={currentId} nav={nav} rename={rename} onCreateTag={onCreateTag} onCreateInside={(tagId) => setSheet({ kind: "tag", tagParentId: tagId })} dropTagId={tree.tagDropId} tools={tagTools} />
         ) : overviewSearch.trim() ? (
           <>
             <p className="obsidian-search-count">
@@ -686,7 +690,7 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
       </div>
 
       {overviewPane === "nodes" && !mobileLayout && (
-        <SidebarTagTree placement="section" nav={nav} rename={rename} onCreateTag={onCreateTag} onCreateInside={(tagId) => setSheet({ kind: "tag", tagParentId: tagId })} dropTagId={tree.tagDropId} springHint={tree.springHint} springOpen={tree.springOpened} springKept={tree.springKept} />
+        <SidebarTagTree activeId={currentId} placement="section" nav={nav} rename={rename} onCreateTag={onCreateTag} onCreateInside={(tagId) => setSheet({ kind: "tag", tagParentId: tagId })} dropTagId={tree.tagDropId} springHint={tree.springHint} springOpen={tree.springOpened} springKept={tree.springKept} />
       )}
       {tree.dragOverlay && (
         <div

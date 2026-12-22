@@ -1,5 +1,5 @@
 // The text boxes of one note, as the page surfaces edit them (@onden/markdown/
-// page-text is the stored format). One controller per open note; every page —
+// page-text is the stored format). One controller per view; every page —
 // a PDF page, a handwriting page, later a slide — reads and edits its boxes by
 // pageKey, so a surface only supplies "which page" and "where is the page".
 //
@@ -17,7 +17,7 @@
 // A note whose value a newer version wrote (isPageTextReadOnly) shows its boxes
 // and refuses every edit, so nothing it does not understand is rewritten.
 
-import { PageLayerStore } from "../pageLayer";
+import { PageLayerStore, type PageLayer } from "../pageLayer";
 import {
   PAGE_TEXT_DEFAULT_SIZE, PAGE_TEXT_DEFAULT_WIDTH, PAGE_TEXT_MIN_WIDTH, decodePageText, encodePageText, isPageTextReadOnly,
   type PageTextBox, type PageTextDoc,
@@ -31,14 +31,15 @@ export type PageTextControllerOptions = {
   initial: string | null;
   /** Write a settled value; `base` is what it was made from (lib/data savePageText). */
   save: (value: string, base: string | null) => void;
+  layer?: PageLayer<PageTextDoc>;
   readOnly?: boolean;
   /** Test seams. */
   now?: () => Date;
   newId?: () => string;
 };
 
-/** The box being worked on, and whether its text is being typed. One for the
- *  whole note: starting on another page's box ends this one. */
+/** The box being worked on, and whether its text is being typed. One per
+ *  view: starting on another page's box ends this one. */
 export type BoxSelection = { pageKey: string; id: string; editing: boolean };
 
 export type NewBox = Partial<Pick<PageTextBox, "x" | "y" | "w" | "text" | "size" | "color" | "align">>;
@@ -62,7 +63,7 @@ export class PageTextController extends PageLayerStore<PageTextDoc, BoxSelection
   private readonly opts: PageTextControllerOptions;
 
   constructor(opts: PageTextControllerOptions) {
-    super(decodePageText(opts.initial), opts.initial, opts.readOnly === true || isPageTextReadOnly(opts.initial), settledValue, opts.save);
+    super(decodePageText(opts.initial), opts.initial, opts.readOnly === true, isPageTextReadOnly(opts.initial), settledValue, opts.save, opts.layer);
     this.opts = opts;
   }
 
@@ -138,8 +139,7 @@ export class PageTextController extends PageLayerStore<PageTextDoc, BoxSelection
     const box = this.box(now.pageKey, now.id);
     if (!box || box.text.trim() !== "") { this.emit(); return; }
     // A box added and left empty was never an edit: it leaves no undo step.
-    const before = this.openStep === `add:${now.id}` ? this.past.pop() : undefined;
-    if (before) { this.doc = before; this.openStep = null; this.emit(); }
+    if (this.ownsStep && this.openStep === `add:${now.id}`) { this.openStep = null; this.cancelStep(); }
     else this.removeBox(now.pageKey, now.id);
   }
 
@@ -172,11 +172,10 @@ export class PageTextController extends PageLayerStore<PageTextDoc, BoxSelection
 
   private change(step: string, apply: (boxes: readonly PageTextBox[]) => PageTextBox[], pageKey: string, save: "pause" | "now" | "none"): void {
     if (this.readOnlyValue) return;
-    if (this.openStep !== step) {
+    if (!this.ownsStep || this.openStep !== step) {
       this.stack();
       this.openStep = step;
     }
-    this.future = [];
     const page = this.doc.pages[pageKey];
     this.doc = { ...this.doc, pages: { ...this.doc.pages, [pageKey]: { ...page, boxes: apply(page?.boxes ?? []) } } };
     this.emit();

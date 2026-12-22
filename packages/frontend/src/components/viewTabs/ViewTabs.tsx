@@ -3,26 +3,27 @@ import { FileText, LayoutDashboard, Plus, Table2, type LucideIcon } from "lucide
 import type { FieldDef } from "../../lib/api";
 import { useT } from "../../lib/i18n";
 import { classNames } from "../../lib/utils";
-import { CANVAS_TAB, defaultTabKey, keepsFirstPlace, type ViewTab } from "../../lib/viewTabs";
+import { requestTagFields } from "../../lib/tagPageRequest";
+import { CANVAS_TAB, CONTENT_TAB, defaultTabKey, keepsFirstPlace, type ViewTab } from "../../lib/viewTabs";
 import { NOTE_VIEW_MODULES, VIEW_MODULES } from "../../modules";
 import type { ViewOwner } from "../../lib/data";
-import { Menu, MenuItem, MenuSeparator, Pressable, Tab, TabList, usePopover } from "../ui";
+import { Menu, Pressable, Tab, TabList, usePopover } from "../ui";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { useViewTabActions } from "./useViewTabActions";
-import { useAddView, useOwnerTabs } from "./useAddView";
-import { loadAddViewPanel } from "../collections";
+import { loadAddViewMenu } from "../collections";
+import { useOwnerTabs } from "./useOwnerTabs";
 import "./ViewTabs.css";
 import { isEnterKey, isEscapeKey } from "../../lib/keys";
-import { requestViewSettings } from "../../lib/viewSettingsRequest";
 import { holdSurface, beginTouchHold, createEdgeAutoScroll, createTouchPressGuard } from "../../lib/touchHold";
 import { VIEW_NAME_MAX } from "@onden/markdown";
 import { TextField } from "../ui";
 import { elementAtPoint } from "../../lib/documentAccess";
 import { useIsMobile } from "../../hooks/useIsMobile";
-import { requestSplitOpen, splitDrag } from "../../lib/splitViewStore";
+import { splitDrag } from "../../lib/splitViewStore";
 
 // The 「＋」 panel and its layout chooser load when it is first opened, not with the tab row (scripts/check-boot-bundle.mjs).
-const AddViewPanel = lazyWithReload(loadAddViewPanel);
+const AddViewMenu = lazyWithReload(loadAddViewMenu);
+const TabCommands = lazyWithReload(() => import("./TabCommands"));
 
 // The row of tabs at the left of a page's title strip (ViewStrip): 「內容」 first, then the
 // ways of seeing it that this page uses — whiteboard, table, calendar, board,
@@ -33,6 +34,7 @@ const AddViewPanel = lazyWithReload(loadAddViewPanel);
 // shows is the page's.
 
 type Props = {
+  opposite?: "left" | "right";
   owner: ViewOwner & { name: string };
   /** The open tab: "content", "canvas" or a saved view's id. */
   activeKey: string;
@@ -46,8 +48,6 @@ type Props = {
   /** The fields a calendar, board or cards view could be placed by. */
   fields: FieldDef[];
   onSelect: (key: string) => void;
-  /** A tag's page can open its field settings from a board's hint. */
-  onEditFields?: () => void;
 };
 
 function iconOf(tab: ViewTab): LucideIcon {
@@ -57,12 +57,12 @@ function iconOf(tab: ViewTab): LucideIcon {
 }
 
 // 「＋」 and the panel it opens.
-function AddViewButton({ ownerId, tabs, actions, fields, ownerKind, onSelect, onEditFields }: Pick<Props, "fields" | "onSelect" | "onEditFields"> & {
+function AddViewButton({ ownerId, tabs, actions, fields, ownerKind, onSelect, onEditFields }: Pick<Props, "fields" | "onSelect"> & {
+  onEditFields?: () => void;
   ownerId: string; tabs: readonly ViewTab[]; actions: ReturnType<typeof useViewTabActions>; ownerKind: ViewOwner["kind"];
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const addView = useAddView({ ownerId, open, tabs, actions, fields, ownerKind, onSelect });
   const close = () => setOpen(false);
   const pop = usePopover<HTMLButtonElement>({ open, onClose: close, placement: "bottom-start" });
   return (
@@ -72,21 +72,32 @@ function AddViewButton({ ownerId, tabs, actions, fields, ownerKind, onSelect, on
         <Plus size={16} aria-hidden="true" />
         <span className="view-tab-add-label">{t("Add a view")}</span>
       </Pressable>
-      {open && <Suspense fallback={null}><AddViewPanel popover={pop} source={addView} onEditFields={onEditFields} onClose={close} /></Suspense>}
+      {open && <Suspense fallback={null}>
+        <AddViewMenu key={ownerId} popover={pop} ownerId={ownerId} ownerKind={ownerKind} tabs={tabs}
+          actions={actions} fields={fields} onSelect={onSelect} onEditFields={onEditFields} onClose={close} />
+      </Suspense>}
     </>
   );
 }
 
-export default function ViewTabs({ owner, activeKey, earnsWhiteboard, canManage, retiredBoard, fields, onSelect, onEditFields }: Props) {
+export default function ViewTabs({ opposite = "right", owner, activeKey, earnsWhiteboard, canManage, retiredBoard, fields, onSelect }: Props) {
   const t = useT();
   const canSplitHere = !useIsMobile();
+  const onEditFields = owner.kind === "tag" && canManage ? () => {
+    requestTagFields(owner.id);
+    if (activeKey !== CONTENT_TAB) onSelect(CONTENT_TAB);
+  } : undefined;
   // The owner as the views are addressed: kind and id, not the name shown.
   const ownerRef = useMemo<ViewOwner>(() => ({ kind: owner.kind, id: owner.id }), [owner.kind, owner.id]);
   const { views, status, tabs } = useOwnerTabs(ownerRef, { earnsWhiteboard, canManage, activeKey, retiredBoard });
   const actions = useViewTabActions(ownerRef, tabs, views);
 
-  const [menu, setMenu] = useState<{ tab: ViewTab; x: number; y: number } | null>(null);
-  const tabMenu = usePopover<HTMLButtonElement>({ open: !!menu, onClose: () => setMenu(null), at: menu ? { x: menu.x, y: menu.y } : undefined });
+  // Keep only the address. A refresh can change a tab's name or available commands while the menu is open.
+  const [menu, setMenu] = useState<{ owner: ViewOwner; key: string; x: number; y: number } | null>(null);
+  const selected = menu?.owner === ownerRef ? tabs.find(tab => tab.key === menu.key) : undefined;
+  const menuTab = selected && (selected.editable || selected.hideable || canSplitHere) ? selected : null;
+  if (menu && !menuTab) setMenu(null);
+  const tabMenu = usePopover<HTMLButtonElement>({ open: !!menuTab, onClose: () => setMenu(null), at: menu ?? undefined });
   const [renaming, setRenaming] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [dragKey, setDragKey] = useState<string | null>(null);
@@ -119,8 +130,7 @@ export default function ViewTabs({ owner, activeKey, earnsWhiteboard, canManage,
   // (its list) has nothing but 「開在右邊」, which a phone does not offer: then there is no menu to open.
   // A tag's list (an unstored first tab that cannot move) keeps its place: nothing is moved or dropped in front of it.
   const firstMovable = keepsFirstPlace(tabs) ? 1 : 0;
-  const canRemove = (tab: ViewTab) => (tab.kind === "content" ? tab.hideable : tab.editable);
-  const openMenu = (tab: ViewTab, x: number, y: number) => { if (tab.editable || canRemove(tab) || canSplitHere) setMenu({ tab, x, y }); };
+  const openMenu = (tab: ViewTab, x: number, y: number) => setMenu({ owner: ownerRef, key: tab.key, x, y });
   const startRename = (tab: ViewTab) => { setDraft(tab.name); setRenaming(tab.key); };
   const finishRename = (tab: ViewTab, commit: boolean) => {
     setRenaming(null);
@@ -168,7 +178,6 @@ export default function ViewTabs({ owner, activeKey, earnsWhiteboard, canManage,
     void actions.move(source, tabs.findIndex((tab) => tab.key === target.key));
   };
 
-  const menuIndex = menu ? tabs.findIndex((tab) => tab.key === menu.tab.key) : -1;
   return (
     <div ref={rowEl} className="view-tabs">
       <TabList className="view-tabs-list" label={t("Views of {name}", { name: owner.name })}>
@@ -199,8 +208,8 @@ export default function ViewTabs({ owner, activeKey, earnsWhiteboard, canManage,
             onKeyDown={(event) => onKeyDown(event, tab)}
             onPointerDown={(event) => onPointerDown(event, tab)}
             onDragStart={(event) => { if (touchPress) { event.preventDefault(); return; } setDragKey(tab.key); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", tab.key);
-              // Dragged out of the row to the right half it opens beside (lib/splitViewStore); inside the row it only reorders.
-              splitDrag.begin({ kind: "note", id: owner.id, tab: tab.key }, "tab"); }}
+              // Dragged out of the row to the opposite side it opens beside (lib/splitViewStore); inside the row it only reorders.
+              splitDrag.begin({ kind: "note", id: owner.id, tab: tab.key }, "tab", opposite); }}
             onDragOver={(event) => { if (dragKey && index >= firstMovable) { event.preventDefault(); setOverKey(tab.key); } }}
             onDrop={(event) => { event.preventDefault(); dropOn(tabs.find((candidate) => candidate.key === dragKey), tab); }}
             onDragEnd={() => { setDragKey(null); setOverKey(null); splitDrag.cancel(); }}
@@ -215,36 +224,12 @@ export default function ViewTabs({ owner, activeKey, earnsWhiteboard, canManage,
       {canManage && (
         <AddViewButton ownerId={owner.id} tabs={tabs} actions={actions} fields={fields} ownerKind={owner.kind} onSelect={onSelect} onEditFields={onEditFields} />
       )}
-      {menu && (
+      {menuTab && (
         <Menu popover={tabMenu} label={t("Tab options")}>
-          {canSplitHere && <MenuItem onSelect={() => requestSplitOpen({ kind: "note", id: owner.id, tab: menu.tab.key }, "right")}>{t("Open on the right")}</MenuItem>}
-          {menu.tab.editable && (
-            <>
-          {/* 「內容」 keeps its name: 「＋」, the question and the removal all call it that. */}
-          {menu.tab.kind !== "content" && <MenuItem onSelect={() => startRename(menu.tab)}>{t("Rename")}</MenuItem>}
-          <MenuItem disabled={menuIndex <= firstMovable} onSelect={() => void actions.move(menu.tab, menuIndex - 1)}>{t("Move left")}</MenuItem>
-          <MenuItem disabled={menuIndex < 0 || menuIndex >= tabs.length - 1} onSelect={() => void actions.move(menu.tab, menuIndex + 1)}>{t("Move right")}</MenuItem>
-          {menu.tab.kind === "view" && (
-            <MenuItem onSelect={() => {
-              const { tab } = menu;
-              void actions.duplicate(tab).then((id) => { if (id) { requestViewSettings(id); onSelect(id); } });
-            }}>{t("Make a variation…")}</MenuItem>
-          )}
-            </>
-          )}
-          {canRemove(menu.tab) && (
-            <>
-          {(menu.tab.editable || canSplitHere) && <MenuSeparator />}
-          <MenuItem danger onSelect={() => {
-            const { tab } = menu;
-            // The open tab is left once the removal is confirmed, before it is written, for the tab the page then opens on. The last
-            // other tab is the exception: what shows then is known only after the write (the server shows 「內容」 again), and the
-            // row falls back to it when this tab is gone.
-            const others = tabs.filter((other) => other.key !== tab.key);
-            void actions.remove(tab, () => { if (tab.key === activeKey && others.length > 0) onSelect(defaultTabKey(others)); });
-          }}>{menu.tab.kind === "view" ? t("Delete view") : t("Remove tab")}</MenuItem>
-            </>
-          )}
+          <Suspense fallback={<span role="status">{t("Loading…")}</span>}>
+            <TabCommands tab={menuTab} tabs={tabs} ownerId={owner.id} activeKey={activeKey} actions={actions}
+              opposite={canSplitHere ? opposite : undefined} onRename={startRename} onSelect={onSelect} />
+          </Suspense>
         </Menu>
       )}
     </div>

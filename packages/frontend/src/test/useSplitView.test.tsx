@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { showLanding } from "./helpers/splitLanding";
 import { act, renderHook } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -46,7 +47,7 @@ beforeEach(() => {
   toasts.length = 0;
   dayNotes.openToday.mockClear();
 });
-afterEach(() => { setRight(null); applyUrlRight(null); splitDrag.cancel(); });
+afterEach(() => { act(() => { setRight(null); applyUrlRight(null); splitDrag.cancel(); }); });
 
 describe("useSplitView", () => {
   it("exchanges both trails and the active side, including its forward branch", () => {
@@ -78,6 +79,20 @@ describe("useSplitView", () => {
     act(() => p().history.goBack());
     expect(p().split.right).toBeNull();
     expect(p().where.selectedId).toBe("a");
+  });
+
+  it("opens Tasks in the active pane after swapping and returns to its note", () => {
+    const { result } = setup({ selectedId: "a" });
+    const second = { kind: "note", id: "b", tab: "content" } as const;
+    act(() => { result.current.openRight(second); });
+    act(() => result.current.activate("right"));
+    act(() => result.current.swap());
+    expect(result.current.swapped).toBe(true);
+    act(() => result.current.openActivePage("tasks"));
+    expect(result.current.activeRight).toEqual({ kind: "page", mode: "tasks" });
+    expect(result.current.where).toMatchObject({ mode: "notes", selectedId: "a" });
+    act(() => result.current.history.goBack());
+    expect(result.current.activeRight).toEqual(second);
   });
 
   it("browser Back and Forward follow the active pane even when the last move was on the other side", async () => {
@@ -112,6 +127,17 @@ describe("useSplitView", () => {
     await traverse(p().history.goBack);
     expect(p().left).toMatchObject({ id: "a" });
     expect(p().split.right).toMatchObject({ id: "c" });
+
+    // The other side navigates after a detail opened here. Its address
+    // must survive even though closing the detail changes neither page.
+    const detail = vi.fn(() => true);
+    p().placeA.stepDetail = detail;
+    act(() => { p().openRight({ kind: "note", id: "b", tab: "content" }); });
+    const shown = location.search;
+    await traverse(p().history.goBack);
+    expect(detail).toHaveBeenCalledWith("back");
+    expect(p().split.right).toMatchObject({ id: "b" });
+    expect(location.search).toBe(shown);
   });
 
   it("opening the right pane before width is measured still pushes a history entry so Back closes it", async () => {
@@ -286,6 +312,46 @@ describe("useSplitView", () => {
     goSpy.mockRestore();
   });
 
+  it("opens the graph on the active note and restores its selection on Back", () => {
+    const { result } = setup({ selectedId: "a" });
+    act(() => { result.current.openRight({ kind: "note", id: "b", tab: "content" }); });
+    act(() => result.current.activate("right"));
+    act(() => result.current.openActivePage("graph"));
+    const graph = { kind: "page", mode: "graph", nodeId: "b" };
+    expect(result.current.activeRight).toEqual(graph);
+    act(() => result.current.swap());
+    act(() => result.current.openActiveNote("c"));
+    act(() => result.current.history.goBack());
+    expect(result.current.activeRight).toEqual(graph);
+    expect(result.current.left).toMatchObject({ id: "a" });
+  });
+  it("each visit keeps its own reading place: Back and Forward return the same one, the other pane's is untouched", () => {
+    const { result } = setup({ selectedId: "a" });
+    const p = () => result.current;
+    act(() => { p().openRight({ kind: "note", id: "b", tab: "content" }); });
+    const placeA = p().placeA;
+    const placeOfB = p().placeB;
+    placeOfB.scroll = { view: "edit", y: 300 };
+    act(() => p().activate("right"));
+    act(() => p().openActiveNote("c"));
+    const placeOfC = p().placeB;
+    expect(placeOfC).not.toBe(placeOfB);
+    expect(placeOfC.scroll).toBeUndefined();
+    act(() => p().history.goBack());
+    expect(p().split.right).toMatchObject({ id: "b" });
+    expect(p().placeB).toBe(placeOfB);
+    expect(p().placeB.scroll).toEqual({ view: "edit", y: 300 });
+    act(() => p().history.goForward());
+    expect(p().split.right).toMatchObject({ id: "c" });
+    expect(p().placeB).toBe(placeOfC);
+    // The workspace pane did not move: its place is the one it had.
+    expect(p().placeA).toBe(placeA);
+    // A swap only reverses the order: each pane keeps its own place.
+    act(() => p().swap());
+    expect(p().placeA).toBe(placeA);
+    expect(p().placeB).toBe(placeOfC);
+  });
+
   it("swaps the graph centre and review group along with their pages", () => {
     const view = setup({ mode: "graph" });
     setGraphFocus("a");
@@ -367,6 +433,15 @@ describe("useSplitView", () => {
     expect(view.result.current.where.notesView).toBe("editor");
   });
 
+  it("the installed shortcut reads the current pair on every press", async () => {
+    const view = setup({ selectedId: "b" });
+    const press = view.result.current.toggleCurrent;
+    await act(async () => { await press(); });
+    expect(getSplit().right).toEqual({ kind: "note", id: "c", tab: "content" });
+    await act(async () => { await press(); });
+    expect(getSplit().right).toBeNull();
+  });
+
   it("the shortcut with a right side open closes it", async () => {
     const view = setup({ selectedId: "a" });
     act(() => { view.result.current.openRight({ kind: "note", id: "c", tab: "content" }); });
@@ -425,7 +500,7 @@ describe("useSplitView", () => {
   });
 
   it("a drop of the right pane's header on the left brings it back to the left", () => {
-    vi.stubGlobal("innerWidth", 1280);
+    showLanding("left");
     const view = setup({ selectedId: "a" });
     act(() => { view.result.current.openRight({ kind: "note", id: "c", tab: "content" }); });
     act(() => { splitDrag.begin({ kind: "note", id: "c", tab: "content" }, "right-header"); splitDrag.drop(100); });
@@ -435,20 +510,22 @@ describe("useSplitView", () => {
     vi.unstubAllGlobals();
   });
 
-  it("opening beside: from the left it lands on the right, from the right on the left", () => {
+  it("remembers the chosen destination even after another press during creation", () => {
     const view = setup({ selectedId: "a" });
-    act(() => view.result.current.openBeside("c", "left"));
-    expect(getSplit().right).toEqual({ kind: "note", id: "c", tab: "content" });
-    act(() => view.result.current.openBeside("b", "right"));
-    expect(calls.openNote).toHaveBeenCalledWith("b");
-  });
-
-  it("Ctrl/⌘ + click is known for a moment", () => {
-    const view = setup({ selectedId: "a" });
+    const here = vi.fn();
     notePress({ ctrlKey: true, metaKey: false }, performance.now());
-    expect(view.result.current.modClick()).toBe(true);
+    const fromLeft = view.result.current.linkDestination("left", here);
+    notePress({ ctrlKey: false, metaKey: true }, performance.now());
+    const fromRight = view.result.current.linkDestination("right");
     notePress({ ctrlKey: false, metaKey: false }, performance.now());
-    expect(view.result.current.modClick()).toBe(false);
+    act(() => fromLeft("c"));
+    expect(getSplit().right).toEqual({ kind: "note", id: "c", tab: "content" });
+    expect(here).not.toHaveBeenCalled();
+    act(() => fromRight("b"));
+    expect(calls.openNote).toHaveBeenCalledWith("b");
+    expect(view.result.current.linkDestination("left", here)).toBe(here);
+    act(() => view.result.current.linkDestination("right")("a"));
+    expect(getSplit().right).toEqual({ kind: "note", id: "a", tab: "content" });
   });
 
   it("when the left catches up to the right both stay open", () => {
@@ -525,9 +602,21 @@ describe("useSplitView on a phone (no side by side, owner 2026-11-08)", () => {
     expect(view.result.current.split.right).toBeNull();
     act(() => { expect(view.result.current.openRight({ kind: "note", id: "c", tab: "content" })).toBe(false); });
     act(() => requestSplitOpen({ kind: "note", id: "c", tab: "content" }, "right"));
-    act(() => { view.result.current.openBeside("b", "left"); });
+    notePress({ ctrlKey: true, metaKey: false }, performance.now());
+    act(() => { view.result.current.linkDestination("left", calls.openNote)("b"); });
+    notePress({ ctrlKey: false, metaKey: false }, performance.now());
     expect(calls.openNote).toHaveBeenCalledWith("b");
-    expect(view.result.current.modClick()).toBe(false);
+  });
+
+  it("opens a pending second-pane link on the visible page when the window narrows", () => {
+    setPhoneLayout(false);
+    const view = setup({ selectedId: "a" });
+    notePress({ ctrlKey: false, metaKey: false }, performance.now());
+    const open = view.result.current.linkDestination("right");
+    setPhoneLayout(true);
+    act(() => open("c"));
+    expect(calls.openNote).toHaveBeenCalledWith("c");
+    expect(getSplit().right).toBeNull();
   });
 
   it("the shortcut does nothing", async () => {

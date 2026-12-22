@@ -67,6 +67,20 @@ export class Browser {
     try { json = JSON.parse(text); } catch { /* not JSON */ }
     return { status: res.status, json, text };
   }
+  async upload(path: string, name: string, bytes: Uint8Array) {
+    const form = new FormData();
+    form.append("file", new File([Uint8Array.from(bytes)], name));
+    const res = await fetch(`${this.base}${path}`, {
+      method: "POST",
+      headers: { ...(this.cookies.size ? { cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ") } : {}), origin: this.base },
+      body: form,
+    });
+    for (const c of res.headers.getSetCookie()) { const [pair] = c.split(";"); const at = pair!.indexOf("="); this.cookies.set(pair!.slice(0, at), pair!.slice(at + 1)); }
+    const text = await res.text();
+    let json: any = null; // eslint-disable-line @typescript-eslint/no-explicit-any
+    try { json = JSON.parse(text); } catch { /* not JSON */ }
+    return { status: res.status, json, text };
+  }
   async signUp(email: string) {
     const res = await this.call("/api/auth/sign-up/email", { method: "POST", body: { email, password: PASSWORD, name: "Owner" } });
     expect(res.status, res.text).toBe(200);

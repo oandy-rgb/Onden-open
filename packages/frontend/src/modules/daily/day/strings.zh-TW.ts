@@ -19,6 +19,7 @@ export const DAY_BLOCK_DRAG_ZH_TW: Record<string, string> = {
 
 // 任務頁的行事曆（DayPane、TimeGrid、MonthBoard）。
 export const TASK_CALENDAR_ZH_TW: Record<string, string> = {
+  "Calendar and filters": "月曆與篩選",
   "Task calendar": "任務行事曆",
   "One day": "一天",
   "Calendar view": "行事曆",

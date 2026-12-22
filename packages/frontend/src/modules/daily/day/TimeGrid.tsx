@@ -27,6 +27,7 @@ import { useT } from "../../../lib/i18n";
 import { clockLabel, dayWindow } from "../../../lib/dayWindow";
 import { holdSurface } from "../../../lib/touchHold";
 import { closestAtPoint } from "../../../lib/pointerDragSession";
+import { observeSize } from "../../../lib/observeSize";
 import { registerTaskDropZone, taskDragSource, taskDropHandlers, type TaskDropZone } from "../../../lib/taskDrag";
 import { taskRefById, useTaskRefs } from "../../../lib/taskRefs";
 import { classNames } from "../../../lib/utils";
@@ -81,6 +82,19 @@ type Props = {
 };
 
 /** Presses and taps on these are a thing's own, not an empty stretch's. */
+/** A day's lanes are as wide as the pane lets them be: `data-lane` is "tight" when a block has no room for its time
+ *  and "tiny" when it has none for its check box either (day.css). Measured on the lanes themselves, like a pane. */
+const TIGHT_LANE_PX = 112;
+const TINY_LANE_PX = 64;
+function measureLane(el: HTMLElement | null): (() => void) | undefined {
+  if (!el) return;
+  return observeSize(el, ([entry]) => {
+    const width = entry?.contentRect.width ?? 0;
+    if (width > 0 && width < TIGHT_LANE_PX) el.dataset.lane = width < TINY_LANE_PX ? "tiny" : "tight";
+    else delete el.dataset.lane;
+  });
+}
+
 const BLOCK_SELECTOR = ".day-block, .day-block-focus, .day-block-check, .day-block-grip, .ext-block, .tg-stack, .tg-underlay > *";
 /** The hour label hides when "now" is this close to it (now's time, in the same gutter, would cover it). */
 const HOUR_LABEL_CLEARANCE_MINUTES = 20;
@@ -286,7 +300,7 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
             <div key={date} data-grid-day={date} ref={(el) => registerTaskDropZone(el, zone)}
               className={classNames("tg-col", date === today && "is-today", overDay === date && "is-over")}>
               {underlay && <div className="tg-underlay">{underlay(date, yOf)}</div>}
-              <div className={classNames("day-lanes", !narrow && timedExternal.length > 0 && "has-ext")}>
+              <div ref={measureLane} className={classNames("day-lanes", !narrow && timedExternal.length > 0 && "has-ext")}>
                 {!narrow && timedExternal.length > 0 && <ExternalBlocks events={timedExternal} window={window} hourPx={HOUR_PX} onOpen={onOpenExternal ?? (() => {})} />}
                 {narrow ? stackOverlaps(placed).map((stack) => {
                   const item = stack.first.item;
@@ -411,7 +425,7 @@ function GridBlock({ item, date, today, top, height, lane, lanes, live, focusBut
         type="button"
         className={classNames("day-block", `day-block--${item.kind}`, item.past ? "is-past" : "is-coming", item.live && "is-live", compact && "is-compact",
           hasFocus && "has-focus", check && "has-check", item.done && "is-done", movable && "is-movable", live && "is-dragging", movable && blocks!.selectedId === id && "is-selected")}
-        title={compact ? `${timeText} ${title}`.trim() : undefined}
+        title={`${timeText} ${title}`.trim()}
         style={{ "--top": topPx, "--h": heightPx, "--lane": lane, "--lanes": lanes } as CSSProperties}
         disabled={!item.ref} onClick={() => onOpen(item)}
         {...(movable && id ? {

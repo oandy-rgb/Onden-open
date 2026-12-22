@@ -1,8 +1,13 @@
-/* The review drawer — quiet card-at-a-time flow, the old Ask panel's tone. */
+/* Study and status use one centered column, whether the page is alone,
+   a workspace grid item, or inside the second pane. */
 .review-panel {
   /* Same as .rss-reader: a direct .workspace-grid child must claim the
      center column or it auto-places into the 0-width col-1. */
   grid-column: 2;
+  width: min(760px, 100%);
+  margin-inline: auto;
+  padding: var(--ac-space-8) var(--ac-space-8) 0;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -53,15 +58,6 @@
   cursor: pointer;
 }
 .review-setup:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
-
-/* As a full page (?view=review) the session reads as a column, not a strip
-   pinned to the left edge. */
-.full-page > .review-panel {
-  width: min(760px, 100%);
-  margin-inline: auto;
-  padding: var(--ac-space-8) var(--ac-space-8) 0;
-  box-sizing: border-box;
-}
 
 .review-card {
   display: flex;

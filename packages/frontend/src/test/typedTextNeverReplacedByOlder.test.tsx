@@ -36,7 +36,7 @@ vi.mock("../lib/localDb", async () => {
 import MarkdownEditor from "../components/MarkdownEditor";
 import { ApiError, nodeNeedsBody, type ContentNode } from "../lib/api";
 import { ownerData } from "./ownerData";
-import { getAppState, getNode, resetAppState, selectOverviewSelectedNode, setData, subscribeApp } from "../lib/appStore";
+import { getAppState, getNode, resetAppState, selectSelectedNode, setData, subscribeApp } from "../lib/appStore";
 import {
   __resetDraftStateForTests, applyRemoteNode, resetDraftForNode, setEditorComposing, typeIntoDraft,
 } from "../lib/data/draftActions";
@@ -66,7 +66,7 @@ const START = "以日曆為軸來串起";
  *  changed row to applyRemoteNode. */
 function Host() {
   const state = useSyncExternalStore(subscribeApp, getAppState);
-  const node = selectOverviewSelectedNode(state);
+  const node = selectSelectedNode(state);
   const needsBody = nodeNeedsBody(node);
   useEffect(() => { resetDraftForNode(needsBody ? null : node); }, [node?.id, needsBody]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { applyRemoteNode(node); }, [node?.id, node?.markdown, node?.title]); // eslint-disable-line react-hooks/exhaustive-deps

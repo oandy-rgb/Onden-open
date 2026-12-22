@@ -67,6 +67,8 @@ import { editorFind, openFind, revealFirstMatch, revealRange } from "../lib/edit
 import { isCoarsePointer } from "../lib/mediaQuery";
 import { takePendingFind } from "../lib/findInNote";
 import { scrollClaimedFor } from "../lib/pageScrollRestore";
+import { useContext } from "react";
+import { PaneReading } from "../hooks/usePageScrollRestore";
 import "../lib/editorFind.css";
 import "../lib/editorTools.css";
 import { applyFoldMarks, foldAllHeadings, revealFolded, headingFolding, unfoldAllHeadings } from "../lib/editorFold";
@@ -369,6 +371,14 @@ function MarkdownEditor({
   /** The note whose last caret has been put back for this visit (the restore effect below), or that the person has
    *  typed in since it was shown: either way the caret is where it should be, and the restore must not run again. */
   const restoredForRef = useRef<string | null>(null);
+  const place = useContext(PaneReading);
+  useLayoutEffect(() => {
+    if (!place || !nodeKey) return;
+    return () => {
+      const range = viewRef.current?.state.selection.main;
+      if (range) place.selection = { anchor: range.anchor, head: range.head };
+    };
+  }, [place, nodeKey]);
   const carriedTextTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [carriedSettled, setCarriedSettled] = useState(0);
   useEffect(() => () => { if (carriedTextTimer.current) clearTimeout(carriedTextTimer.current); }, []);
@@ -1261,7 +1271,7 @@ function MarkdownEditor({
     if (!pendingRaw && restoredForRef.current === nodeKey) return;
     restoredForRef.current = nodeKey;
     try {
-      const raw = pendingRaw ?? readSession(SESSION_KEYS.cursor(nodeKey));
+      const raw = pendingRaw ?? (place ? JSON.stringify(place.selection ?? { anchor: 0, head: 0 }) : readSession(SESSION_KEYS.cursor(nodeKey)));
       if (!raw) return;
       const sel = JSON.parse(raw) as { anchor: number; head: number };
       // Clamp to current doc length in case the body changed since the stash.
@@ -1286,12 +1296,12 @@ function MarkdownEditor({
         // was but does not scroll the page again: the entry's own position is the one to see.
         view.dispatch({
           selection: { anchor, head },
-          ...(scrollClaimedFor(nodeKey) ? {} : { effects: EditorView.scrollIntoView(head, { y: "center" }) }),
+          ...(place || scrollClaimedFor(nodeKey) ? {} : { effects: EditorView.scrollIntoView(head, { y: "center" }) }),
           annotations: ExternalSync.of(true),
         });
       }
     } catch { /* a stash that is not JSON: no caret to restore */ }
-  }, [nodeKey, value, carriedSettled]);
+  }, [nodeKey, value, carriedSettled, place]);
 
   // Reconfigure typewriter-scroll when zen toggles live (the editor never
   // remounts — only this compartment swaps, so the caret is preserved). On

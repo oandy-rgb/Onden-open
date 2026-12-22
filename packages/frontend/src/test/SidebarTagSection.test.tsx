@@ -138,6 +138,19 @@ describe("the section header", () => {
 });
 
 describe("rows and clicks", () => {
+  it("marks only the active pane's tag, including when the other pane has no note", () => {
+    const props = sidebarGroups();
+    resetAppState({ data: getAppState().data, online: true, selectedId: "t-proj" });
+    const { rerender } = render(<OverviewSidebar {...props} activeId="t-solo" />);
+    const current = () => within(section()).queryByRole("button", { current: "page" });
+    expect(current()).toHaveAccessibleName("Open #solo");
+    rerender(<OverviewSidebar {...props} activeId={null} />);
+    expect(current()).toBeNull();
+    rerender(<OverviewSidebar {...props} />);
+    expect(current()).toHaveAccessibleName("Open #proj");
+    expect(getAppState().selectedId).toBe("t-proj");
+  });
+
   it("clicking a name opens the tag's page and highlights its row; ▸ only opens sub-tags; the notes tree is not filtered", () => {
     const props = sidebarGroups();
     const { rerender } = render(<OverviewSidebar {...props} />);

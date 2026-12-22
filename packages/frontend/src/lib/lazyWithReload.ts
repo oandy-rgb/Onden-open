@@ -19,9 +19,10 @@
 // forbidden elsewhere: src/test/lazyWithReload.test.tsx).
 
 import { pageHref, reloadPage } from "./api";
-import { dictionariesReady } from "./i18n";
+import { dictionariesReady, t } from "./i18n";
 import { connectionForRead } from "./browserNetwork";
-import { setNewVersionAvailable } from "./newVersion";
+import { isChunkLoadError, pageNeedsUpdate, setNewVersionAvailable } from "./newVersion";
+export { isChunkLoadError };
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import type { ReloadGate } from "./data";
 import { SESSION_KEYS, readSession, removeSession, sessionAvailable, writeSession } from "./sessionPrefs";
@@ -53,16 +54,6 @@ export function setBeforeChunkReload(fn: BeforeReload): void {
   beforeReload = fn;
 }
 
-const CHUNK_ERROR = /dynamically imported module|Importing a module script failed|Failed to fetch|Unable to preload CSS|is not a valid JavaScript MIME type|module script.*MIME type|ChunkLoadError|Loading (CSS )?chunk .* failed/i;
-
-/** A failed dynamic import / chunk preload (Chrome, Firefox, Safari wording). */
-export function isChunkLoadError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const { name, message } = error as { name?: unknown; message?: unknown };
-  if (name === "ChunkLoadError") return true;
-  return typeof message === "string" && CHUNK_ERROR.test(message);
-}
-
 type Mark = { build: string; at: number };
 
 function readMark(): Mark | null | undefined {
@@ -79,8 +70,21 @@ function readMark(): Mark | null | undefined {
 
 /** The browser says it has no network: a file that did not load was never
  *  fetched, not replaced by a deploy (components/AppErrorBoundary says so). */
-export function browserOffline(): boolean {
+function browserOffline(): boolean {
   return connectionForRead() === "offline";
+}
+
+/** Only describe a deployment when the API or the named file confirmed it. */
+export function chunkFailureNotice() {
+  if (browserOffline()) return {
+    title: t("Not available offline yet"),
+    body: t("This part of Onden is not on this device yet. Reconnect, then reload. Your notes are safe."),
+  };
+  if (pageNeedsUpdate()) return {
+    title: t("Onden was updated"),
+    body: t("This page is running an older version of Onden. Reload to load the new one. Your notes are safe."),
+  };
+  return { title: t("Couldn't load this part of Onden"), body: t("Check your connection and try reloading the page.") };
 }
 
 /** Whether an automatic reload is allowed now (synchronous: the preload event
@@ -167,13 +171,20 @@ let reloading: Promise<boolean> | null = null;
  *  (callers should then wait, not show an error), false when the guard or an
  *  unsaved draft stopped it. Concurrent failures share one attempt. */
 function reloadForStaleChunk(failure: unknown): Promise<boolean> {
+  // A reload already started (its once-per-build mark is written, so canAutoReload() is false): a later
+  // failure joins it and the page keeps waiting, instead of taking the probe path below to an error screen.
+  if (reloading) return reloading;
   // Only a deploy justifies a reload; a failed request must leave the page as it is.
-  return reloadOnceIf(async () => {
+  if (browserOffline()) return Promise.resolve(false);
+  const probe = async () => {
     const gone = await fileIsGoneFromServer(failure);
     // A blocked draft flush leaves the current page open. Keep the same update notice as an API mismatch.
     if (gone && failedFileUrl(failure)) setNewVersionAvailable(true);
     return gone;
-  });
+  };
+  // The guard prevents loops. After a reload we still need evidence before saying the file is gone.
+  if (!canAutoReload()) return probe().then(() => false);
+  return reloadOnceIf(probe);
 }
 
 /** The one automatic reload: the once-per-build guard, then `isDeploy` (the evidence that a newer build is out),
@@ -266,20 +277,21 @@ export function lazyWithReload<T extends ComponentType<any>>(
 ): LazyExoticComponent<T> {
   if (warm) unwarmed.add(factory);
   return lazy(async () => {
-    let failure: unknown;
     try {
       // The screen's wording is registered before it first renders (lib/i18n dictionariesReady).
       const [mod] = await Promise.all([factory(), dictionariesReady()]);
       // Vite resolves the import to undefined when a vite:preloadError
       // listener (below) took the failure over.
       if (mod && mod.default) return mod;
-      failure = new Error("Failed to fetch dynamically imported module (resolved empty)");
     } catch (error) {
       if (!isChunkLoadError(error)) throw error;
-      failure = error;
+      if (await reloadForStaleChunk(error)) return NEVER;
+      throw error;
     }
-    if (await reloadForStaleChunk(failure)) return NEVER;
-    throw failure;
+    // Vite already probed the named file. A second, nameless probe of /
+    // could turn a transient failure into a spurious reload.
+    if (await reloading) return NEVER;
+    throw new Error("Failed to fetch dynamically imported module (resolved empty)");
   });
 }
 

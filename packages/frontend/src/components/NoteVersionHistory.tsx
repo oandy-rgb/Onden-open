@@ -4,7 +4,7 @@ import type { ContentNode } from "../lib/api";
 import { useOnline, useAllNodes, useDraftOf } from "../lib/appStore";
 import { subscribeNoteHistoryRequests, takeNoteHistoryRequest, type NoteHistoryVersion } from "../lib/history";
 
-const NoteHistory = lazyWithReload(() => import("./history").then((m) => ({ default: m.NoteHistory })));
+const NoteHistory = lazyWithReload(() => import("./history").then((m) => ({ default: m?.NoteHistory })));
 export type NodeVersion = NoteHistoryVersion;
 
 /**

@@ -9,19 +9,26 @@ npm run build:browser                      # 根目錄
 cd packages/frontend
 npm run layout:audit                       # 全部寬度 × 全部畫面 × 全部規則，約 10 分鐘
 npm run layout:audit -- --widths 1280,pixel5 --screens note-long,daily --rules R1,R4   # 只跑一部分
+npm run layout:audit -- --screens split-note-equal --rules R11 --jobs 1 --json /tmp/onden-pair.json
+node e2e/layout-audit/pane-task-widths.mjs            # 手機 320–359 與桌面雙側 360–1920px，固定邊界加隨機取樣
 npm run layout:audit -- --shots /tmp/shots # 違規的裁切截圖（紅框），每條規則每個畫面最多 3 張
 npm run layout:audit -- --update-baseline  # 把目前的結果寫進 baseline.json（只在審核過、確定要記下時用）
 npm run layout:audit:selftest              # 規則自己的測試（假頁面，不用建置）
+SHOTS=/tmp/pane-owner node e2e/layout-audit/pane-owner.mjs # 同標籤雙開、已存表格、交換與各側選單。驗欄位焦點只回原側，交換前後兩側列表與表格普通點擊留原側、Control 或 Meta 點擊開另一側。
 ```
 
 結束碼：0 通過；1 有基準外的新違規，或審核本身出問題（畫面打不開、規則丟例外、頁面有腳本錯誤）。
 基準裡已經修好的違規只提示（請從 `baseline.json` 刪掉那筆），不讓檢查失敗；**基準只准變少**。
 
+並排偏好會跨頁保留。需要第二頁的場景標記 `split: true`，讓驗收在獨立環境量測，避免開過並排後，單頁驗收到一半又恢復第二頁。兩組沿用相同的初始資料與規則。
+
+日常稽核也會跑等寬筆記 `split-note-equal` 和任務週曆 `split-tasks-equal`。兩個畫面用 `pair-450`、`pair-600`、`pair-900` 三個獨立環境，關閉資訊欄並預留 6px 分隔線。兩側都要載入筆記內文或週曆，逐側量到指定寬度才能執行規則。JSON 的 `status[].paneWidths` 依序記錄 A、B 的實測寬度。這三個環境只測這兩個畫面。
+
 ## 檔案
 
 | 檔案 | 責任 |
 | --- | --- |
-| `run.mjs` | 進入點：每個寬度開一個新的瀏覽器環境（自己的資料庫），逐畫面跑規則，與基準比對 |
+| `run.mjs` | 進入點：每個寬度分別為單頁與並排開新的瀏覽器環境（各自的資料庫），逐畫面跑規則，與基準比對 |
 | `env.mjs` | 寬度清單、開 app、等「已保存」、載入頁內輔助 |
 | `seed.mjs` | 固定資料（固定 id 與字串；長內文、標籤、子筆記、長標題、任務） |
 | `screens.mjs` | 畫面清單；`go(h)` 把 app 帶到該畫面，這個寬度沒有就丟 `Skip` |
@@ -47,6 +54,7 @@ npm run layout:audit:selftest              # 規則自己的測試（假頁面�
 | R8 同層項目沒有對齊（3） | role=tree／list／listbox／menu 與 ul／ol：同一層級（`aria-level` 或 DOM 深度）項目的文字起點 x 與多數相差 > 1px；role=grid：同一欄的格子左緣、同一列的格子上緣相差 > 1px | 少於 3 個項目、或「不一致的」超過一半（沒有「多數」）不報；編輯器與內文裡的清單不算 |
 | R9 手機點過之後殘留 hover 色（2） | 只在手機：點列表項、等 450ms、再點空白處；兩個時間點的背景色都要和點之前一樣 | 用 `aria-selected`／`aria-current`／`.active` 等判斷「真的被選取」不算；點下去就離開畫面（元素不在了）略過；名稱含刪除／移除／登出／新增等的按鈕不點（審核不能改動資料） |
 | R10 打開的清單與頁面文字疊在一起（1） | 每個可見的 listbox（連同包著它的 `.ui-popover`）與筆記標題、灰字那一行、內文第一行比外框；重疊處最上面的必須是浮層、且浮層底色不透明 | 浮層不透明地蓋住文字不算（只有直接畫在頁面裡、或透明的浮層才報）；清單與那段文字是祖孫關係不算 |
+| R11 並排筆記的內文不超出窗格、窗格不用橫向捲動，尺寸等級符合實際寬度。等寬筆記頁首的可用操作按鈕中心要能點到該按鈕或其子元素。並排週曆兩側都要顯示七天、四種檢視和新增按鈕，標頭控制項不可被裁掉 | 排除程式碼、表格、編輯器行號及網址等可自行捲動的區域 |
 | R14 同一行的字不在同一條基準線上（3） | `align-items`（或子項 `align-self`）是 baseline 的橫向 flex 列：同一行、同字級同字型的子項，各自第一段字的下緣相差 > 0.5px。抓圖示開頭的 inline-flex 按鈕放進這種列（flex 盒子以第一個子項為基準線，圖示沒有就用它的下緣，整顆按鈕被抬高；筆記灰字行的「＋ 標籤」） | 只有圖示、沒有字的子項不比；編輯器與白板畫布不算 |
 
 規則的好壞靠 `selftest.mjs`：每條規則至少有一個重現業主回報過那類問題的壞例子（箭頭被直條蓋住、⋯ 面板最後一項被壓縮、hover 時標題下一行換行把內文推下去、

@@ -22,6 +22,13 @@ export const VIEWPORTS = [
   { id: "1440-dark", label: "桌面 1440×900 深色", width: 1440, height: 900, dark: true },
 ];
 
+// A fresh workspace splits evenly. Keep the inspector closed to leave just
+// the two pages and the 6px divider. The screen checks both actual widths.
+export const PANE_PROFILES = [450, 600, 900].map(paneWidth => ({
+  id: `pair-${paneWidth}`, label: `並排各 ${paneWidth}px`, paneWidth,
+  width: 2 * paneWidth + 6, height: 900, storage: { "onden.inspectorOpen": "0" },
+}));
+
 /** The tablet set (`run.mjs --set tablet`): the owner's Galaxy Tab S9, held sideways, measured 2026-11-17 — about 1204×714 CSS pixels, touch.
  *  Kept apart from VIEWPORTS: the main audit's baseline only ever shrinks (scripts/ratchetLib.mjs), so a new width cannot join it.
  *  `panes`: both side panes opened wide (the app's own saved widths, lib/paneWidths.ts), which leaves the note column about 435 px — the

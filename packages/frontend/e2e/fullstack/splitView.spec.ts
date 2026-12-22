@@ -1,11 +1,14 @@
 // Side by side (desktop): a view tab, a note from the sidebar and a function from the top
 // bar each open on the right when dragged to the right half; the tab row still reorders;
 // the right pane's header drags back to the left; Ctrl+\ opens/closes; a reload keeps it.
-// Not run in the authoring session (needs the full stack and a browser): run with the other
-// fullstack specs. The drag steps use the mouse (sidebar rows use pointer drag, tabs and the
+// The drag steps use the mouse (sidebar rows use pointer drag, tabs and the
 // top bar use HTML5 drag, which Playwright's mouse drives too).
+import { randomUUID } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
-import { ready, H, closeSideBySide, scrollToSidebarRow } from "./helpers";
+import { ready, dragDividerTo, H, closeSideBySide, scrollToSidebarRow } from "./helpers";
+import { rng } from "./faults/randomSyncKit";
+import { runSeed } from "../runSeed";
+import { keysSeen, startIme } from "./imeHelpers";
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -47,37 +50,50 @@ async function dragToRight(page: Page, from: ReturnType<Page["locator"]>) {
 }
 
 test("a view tab dragged to the right half opens that view on the right", async ({ page }) => {
+  await closeSideBySide(page.request, page);
   const id = await note(page, `Split tab ${Date.now()}`);
   const res = await page.request.post(`/api/nodes/${id}/views`, { ...H, data: { name: "Shelf", layout: "table" } });
   test.skip(!res.ok(), "creating a view needs the views module");
   await ready(page, `/?view=notes&node=${id}`);
   const tab = page.getByRole("tab", { name: "Shelf" });
   await expect(tab).toBeVisible();
+  await expect(page.locator(".split-pane")).toHaveCount(0);
   const { landing, drop } = await dragToRight(page, tab);
   // React writes the boolean as data-active="true"; only its presence matters.
   await expect(landing).toHaveAttribute("data-active");
   await drop();
   await expect(page.locator(".split-pane")).toBeVisible();
-  await expect(page.locator(".split-pane-name")).toContainText(/Split tab/);
+  await expect(page.locator(".split-pane .split-pane-name")).toContainText(/Split tab/);
   await expect(page).toHaveURL(/right=note/);
   // The left still shows the note's text.
-  await expect(page.getByRole("tab", { name: /Content|內容/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".split-left").getByRole("tab", { name: /Content|內容/ })).toHaveAttribute("aria-selected", "true");
   await page.screenshot({ path: "/tmp/pw-output/shots/split-content-and-view.png" });
-  // One pane again for the next case (the reorder case asserts there is none).
-  await page.locator(".split-pane-head").getByRole("button", { name: "Close the right side" }).click();
+  // Closing the pane updates the UI before the account preference has synced.
+  await page.locator(".app-topbar").getByRole("button", { name: "Close the right side" }).click();
   await expect(page.locator(".split-pane")).toHaveCount(0);
 });
 
-test("dragging a tab within the row only reorders", async ({ page }) => {
+test("dragging a tab within the row only reorders", async ({ page }, testInfo) => {
+  await closeSideBySide(page.request, page);
   const id = await note(page, `Split reorder ${Date.now()}`);
-  for (const name of ["First", "Second"]) await page.request.post(`/api/nodes/${id}/views`, { ...H, data: { name, layout: "table" } });
+  for (const name of ["First", "Second"]) {
+    const view = await page.request.post(`/api/nodes/${id}/views`, { ...H, data: { name, layout: "table" } });
+    expect(view.ok(), await view.text()).toBe(true);
+  }
   await ready(page, `/?view=notes&node=${id}`);
-  const second = page.getByRole("tab", { name: "Second" });
-  await second.dragTo(page.getByRole("tab", { name: "First" }));
+  const first = page.getByRole("tab", { name: "First", exact: true });
+  const second = page.getByRole("tab", { name: "Second", exact: true });
+  const tabs = first.or(second);
+  await expect(tabs).toHaveText(["First", "Second"]);
   await expect(page.locator(".split-pane")).toHaveCount(0);
+  await second.dragTo(first);
+  await expect(tabs).toHaveText(["Second", "First"]);
+  await expect(page.locator(".split-pane")).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("tabs-reordered.png") });
 });
 
 test("a note dragged from the sidebar opens on the right; the sidebar's other drags are unchanged", async ({ page }) => {
+  await closeSideBySide(page.request, page);
   const stamp = Date.now();
   const a = await note(page, `Split left ${stamp}`);
   const side = await note(page, `Split side ${stamp}`);
@@ -89,14 +105,28 @@ test("a note dragged from the sidebar opens on the right; the sidebar's other dr
   const { landing, drop } = await dragToRight(page, row);
   await expect(landing).toBeVisible();
   await drop();
-  await expect(page.locator(".split-pane-name")).toContainText(`Split side ${stamp}`);
+  await expect(page.locator(".split-pane .split-pane-name")).toContainText(`Split side ${stamp}`);
   // Released over the sidebar, nothing opens.
-  await page.locator(".split-pane-head").getByRole("button", { name: "Close the right side" }).click();
+  await page.locator(".app-topbar").getByRole("button", { name: "Close the right side" }).click();
   await expect(page.locator(".split-pane")).toHaveCount(0);
 });
 
 test("a function dragged from the top bar opens on the right; a click still loads the left; Esc cancels", async ({ page }) => {
-  const id = await note(page, `Split nav ${Date.now()}`);
+  await closeSideBySide(page.request, page);
+  const id = await note(page, "Weekly review", "Prepare next week’s schedule.");
+  const today = await page.evaluate(() => new Date().toLocaleDateString("sv-SE"));
+  const taskId = randomUUID();
+  const task = await page.request.post("/api/tasks", { ...H, data: { id: taskId, title: "Review", when_date: today, time: "16:00" } });
+  expect(task.ok()).toBe(true);
+  try {
+    await dragTasksBesideNote(page, id);
+  } finally {
+    // A second task at the same time would share the width under test.
+    expect((await page.request.delete(`/api/nodes/${taskId}`, H)).ok()).toBe(true);
+  }
+});
+
+async function dragTasksBesideNote(page: Page, id: string) {
   await ready(page, `/?view=notes&node=${id}`);
   const tasks = page.locator(".app-primary-nav").getByRole("button", { name: "Tasks", exact: true });
   const first = await dragToRight(page, tasks);
@@ -105,9 +135,84 @@ test("a function dragged from the top bar opens on the right; a click still load
   await expect(page.locator(".split-pane")).toHaveCount(0);
   const second = await dragToRight(page, tasks);
   await second.drop();
-  await expect(page.locator(".split-pane-name")).toContainText(/Tasks/);
+  await expect(page.locator(".split-pane .split-pane-name")).toContainText(/Tasks/);
   await expect(page.locator(".editor-wrap, .md-editor-wrap").first()).toBeVisible(); // the note is still being written on the left
+  const calendar = page.locator(".split-pane .cal-wide");
+  await expect(calendar.locator(".cal-head")).toBeVisible();
+  await expect(page.locator(".split-inspector")).toHaveCount(0);
+  await calendar.getByRole("radio", { name: "3 days" }).click();
+  await expect(calendar.locator(".tg-day")).toHaveCount(3);
+  await calendar.getByRole("radio", { name: "Week" }).click();
+  await expect(calendar.locator(".tg-day")).toHaveCount(7);
+  await expect(calendar.locator(".day-block-title").filter({ hasText: "Review" }).first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: "/tmp/pw-output/shots/split-note-and-tasks.png" });
+  const weekFits = async () => {
+    await expect.poll(() => calendar.locator(".tg").evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    await expect.poll(() => calendar.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    await expect(page.locator(".split-inspector")).toHaveCount(0);
+    await expect(calendar.getByRole("button", { name: "Add task" })).toBeVisible();
+    await expect.poll(() => calendar.locator(".day-block-title").filter({ hasText: "Review" }).first().evaluate(el => el.clientWidth)).toBeGreaterThan(24);
+    await expect(calendar.getByRole("radio", { name: "Week" })).toHaveAttribute("aria-checked", "true");
+  };
+  await weekFits();
+  await calendar.getByRole("button", { name: "Calendar and filters" }).click();
+  await expect(page.locator(".cal-picker .cal-mini")).toBeVisible();
+  await expect(page.locator(".cal-picker .cal-sources")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await calendar.getByRole("button", { name: "Side panel" }).click();
+  await expect(calendar.locator(".cal-aside")).toBeVisible();
+  await weekFits();
+  await calendar.getByRole("button", { name: "Hide the side panel" }).click();
+  await dragDividerTo(page, 1240);
+  await expect.poll(() => page.locator(".split-pane").evaluate(el => el.clientWidth)).toBe(360);
+  await weekFits();
+  await page.screenshot({ path: "/tmp/pw-output/shots/split-tasks-min.png" });
+  await page.locator("[data-pane-swap]").click();
+  await weekFits();
+  await page.locator("[data-pane-id=A] .cm-content").first().click();
+  await page.locator(".notes-inspector-toggle").click();
+  const info = page.locator(`.split-inspector [data-note-id="${id}"]`).first();
+  await expect(info).toBeVisible();
+  await calendar.locator(".cal-title").click();
+  await weekFits();
+  await page.locator("[data-pane-id=A] .cm-content").first().click();
+  await expect(info).toBeVisible();
+}
+
+test("the drop landing follows the divider before and after swapping unequal panes", async ({ page, context }, info) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const a = await note(page, `Wide ${Date.now()}`);
+  const b = await note(page, `Narrow ${Date.now()}`);
+  try {
+    await ready(page, `/?view=notes&node=${a}&right=note:${b}:content`);
+    await dragDividerTo(page, 1500);
+    const narrow = page.locator("[data-pane-id=B]");
+    await expect.poll(() => narrow.evaluate(el => el.clientWidth)).toBe(360);
+    const header = page.locator("[data-pane-id=A] .split-pane-name");
+    for (const side of ["right", "left"]) {
+      const from = (await header.boundingBox())!;
+      const to = (await narrow.boundingBox())!;
+      const near = side === "right" ? to.x - 45 : to.x + to.width + 45;
+      await page.mouse.move(from.x + 8, from.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(near, 310, { steps: 12 });
+      const hint = page.locator(`.split-drop--${side}`);
+      await expect(hint).toBeVisible();
+      await expect(hint).not.toHaveAttribute("data-active", "true");
+      const box = (await hint.boundingBox())!;
+      expect(Math.abs(box.x - to.x)).toBeLessThan(1);
+      expect(Math.abs(box.width - to.width)).toBeLessThan(1);
+      await page.mouse.move(to.x + to.width / 2, 310, { steps: 6 });
+      await expect(hint).toHaveAttribute("data-active", "true");
+      await page.screenshot({ path: info.outputPath(`landing-${side}.png`) });
+      await page.mouse.up();
+      await expect.poll(async () => (await narrow.boundingBox())!.x < (await header.boundingBox())!.x).toBe(side === "right");
+    }
+  } finally {
+    await page.mouse.up();
+    await closeSideBySide(page.request, context);
+  }
 });
 
 test("the right pane's header dragged to the left half reads it on the left", async ({ page }) => {
@@ -115,7 +220,7 @@ test("the right pane's header dragged to the left half reads it on the left", as
   const a = await note(page, `Split a ${stamp}`);
   const b = await note(page, `Split b ${stamp}`);
   await ready(page, `/?view=notes&node=${a}&right=${encodeURIComponent(`note:${b}:content`)}`);
-  const header = page.locator(".split-pane-name");
+  const header = page.locator(".split-pane .split-pane-name");
   const box = (await header.boundingBox())!;
   await page.mouse.move(box.x + 10, box.y + 10);
   await page.mouse.down();
@@ -128,6 +233,7 @@ test("the right pane's header dragged to the left half reads it on the left", as
 
 test("Ctrl+\\ opens the note last written beside, again closes it, and a reload keeps it", async ({ page }) => {
   const stamp = Date.now();
+  await closeSideBySide(page.request, page);
   await note(page, `Split recent ${stamp}`);
   const a = await note(page, `Split cur ${stamp}`);
   await ready(page, `/?view=notes&node=${a}`);
@@ -139,12 +245,41 @@ test("Ctrl+\\ opens the note last written beside, again closes it, and a reload 
   await expect(page.locator(".split-pane")).toHaveCount(0);
 });
 
+test("opening side by side from preview leaves each page in control of its own view", async ({ page }, info) => {
+  await closeSideBySide(page.request, page);
+  const id = await note(page, "Study notes", "Read chapter three");
+  try {
+    await ready(page, `/?view=notes&node=${id}`);
+    const split = page.getByRole("radio", { name: "Side by side", exact: true });
+    const mode = (side: "A" | "B", name: "Edit" | "Preview") =>
+      page.locator(`[data-pane-id=${side}] .note-mode-switch`).getByRole("radio", { name, exact: true });
+    await page.locator(".note-mode-switch").getByRole("radio", { name: "Preview" }).click();
+    await split.click();
+    await expect(split).toHaveCount(0);
+    await expect(mode("A", "Edit")).toBeChecked();
+    await expect(mode("B", "Preview")).toBeChecked();
+    await mode("B", "Edit").click();
+    await mode("A", "Preview").click();
+    await expect(mode("B", "Edit")).toBeChecked();
+    await expect(page.locator("[data-pane-id=A] .obsidian-preview")).toContainText("Read chapter three");
+    await expect(page.locator("[data-pane-id=B] .cm-content")).toContainText("Read chapter three");
+    await page.screenshot({ path: info.outputPath("separate-views.png") });
+    await page.locator(".app-topbar").getByRole("button", { name: "Close the right side" }).click();
+    await expect(page.locator("[data-pane-id=B]")).toHaveCount(0);
+    await expect(split).toBeVisible();
+    await expect(page.locator(".obsidian-preview")).toContainText("Read chapter three");
+  } finally {
+    await closeSideBySide(page.request, page);
+    await page.request.delete(`/api/nodes/${id}`, H);
+  }
+});
+
 test("the same text on both sides stays open after reload", async ({ page }) => {
   const a = await note(page, `Split same ${Date.now()}`);
   await ready(page, `/?view=notes&node=${a}`);
   await page.evaluate((id) => window.history.replaceState(null, "", `/?view=notes&node=${id}&right=${encodeURIComponent(`note:${id}:content`)}`), a);
   await page.reload();
-  await expect(page.locator(".split-pane-name")).toContainText("Split same");
+  await expect(page.locator(".split-pane .split-pane-name")).toContainText("Split same");
 });
 
 test("text selected on one side can be added to the note on the other", async ({ page }) => {
@@ -152,7 +287,10 @@ test("text selected on one side can be added to the note on the other", async ({
   const a = await note(page, `Split quote src ${stamp}`, "A passage worth keeping.");
   const b = await note(page, `Split quote dst ${stamp}`, "mine");
   await ready(page, `/?view=notes&node=${b}&right=${encodeURIComponent(`note:${a}:content`)}`);
-  await page.locator(".split-pane-text").getByText("A passage worth keeping.").selectText();
+  const editor = page.locator(".split-pane-text .cm-content[contenteditable=true]");
+  await editor.click();
+  await page.keyboard.press("Control+a");
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe("A passage worth keeping.");
   await page.locator(".split-quote").click();
   await expect.poll(async () => (await (await page.request.get(`/api/nodes/${b}`, H)).json()).markdown as string).toContain("A passage worth keeping.");
 });
@@ -179,15 +317,15 @@ test("Ctrl+\\ opens a second side; after notes are opened there, Back and Forwar
   await ready(page, `/?view=notes&node=${a}`);
   await page.keyboard.press("Control+Backslash");
   await expect(page.locator(".split-pane")).toBeVisible();
-  await page.locator(".split-pane-name").click();
+  await page.locator(".split-pane .split-pane-name").click();
   for (const [id, name] of [[b, "b"], [c, "c"]]) {
     await (await sidebarRow(page, id)).click();
     await expect(page).toHaveURL(addressed(a, id));
-    await expect(page.locator(".split-pane-name")).toContainText(`Trail ${name} ${stamp}`);
+    await expect(page.locator(".split-pane .split-pane-name")).toContainText(`Trail ${name} ${stamp}`);
   }
   await page.goBack();
   await expect(page).toHaveURL(addressed(a, b));
-  await expect(page.locator(".split-pane-name")).toContainText(`Trail b ${stamp}`);
+  await expect(page.locator(".split-pane .split-pane-name")).toContainText(`Trail b ${stamp}`);
   await expect(page.locator(".split-left .cm-content")).toContainText("left body");
   await page.goForward();
   await expect(page).toHaveURL(addressed(a, c));
@@ -216,7 +354,7 @@ test("swapped sides and their widths come back after a reload; deleting the note
   await page.reload();
   await expect(page).toHaveURL(addressed(b, a));
   await expect(page.locator(".split-left .cm-content")).toContainText("body of b");
-  await expect(page.locator(".split-pane-name")).toContainText(`Order a ${stamp}`);
+  await expect(page.locator(".split-pane .split-pane-name")).toContainText(`Order a ${stamp}`);
   await expect(divider).toHaveAttribute("aria-valuenow", share!);
   expect(Math.abs((await divider.boundingBox())!.x - edge)).toBeLessThanOrEqual(1);
   expect((await page.locator(".split-pane").boundingBox())!.x).toBeGreaterThan(edge);
@@ -225,7 +363,7 @@ test("swapped sides and their widths come back after a reload; deleting the note
   await row.hover();
   await row.locator(".obsidian-delete-btn").click();
   await expect(page).toHaveURL(addressed(b, next));
-  await expect(page.locator(".split-pane-name")).toContainText(`Order next ${stamp}`);
+  await expect(page.locator(".split-pane .split-pane-name")).toContainText(`Order next ${stamp}`);
   await expect(page.locator(".split-left .cm-content")).toContainText("body of b");
 });
 
@@ -241,7 +379,410 @@ test("deleting the note on the right of swapped sides, before any reload, leaves
   await row.hover();
   await row.locator(".obsidian-delete-btn").click();
   await expect(row).toHaveCount(0);
-  await expect(page.locator(".split-pane-name")).toContainText(`Gone b ${stamp}`);
+  await expect(page.locator(".split-pane .split-pane-name")).toContainText(`Gone b ${stamp}`);
   await expect(page.locator(".split-left .cm-content")).not.toContainText("body of a");
   await expect(page).toHaveURL((url) => url.searchParams.get("node") === b && url.searchParams.get("right") !== `note:${a}:content`);
+});
+
+// Chromium CDP drives the pending composition. A swap moves the editor under
+// the keyboard, so the next candidate must replace that same pending text.
+for (const same of [false, true]) {
+  test(`swapping sides keeps pending IME input and the other selection (${same ? "one note" : "two notes"})`, async ({ page }) => {
+    const text = "first line\nlast line";
+    const a = await note(page, "Swap A", text);
+    const b = same ? a : await note(page, "Swap B", text);
+    await ready(page, `/?view=notes&lens=editor&node=${a}&right=note:${b}:content`);
+    if (same) await page.locator(".split-pane .note-mode-switch button").first().click();
+    const editor = (pane: string) => page.locator(`[data-pane-id=${pane}] .note-document .cm-content[contenteditable=true]`);
+    const ime = await startIme(page);
+    const swap = page.locator("[data-pane-swap]");
+    const saved = new Map([[a, text], [b, text]]);
+    const lastLine = (id: string) => saved.get(id)!.split("\n")[1]!;
+    for (const [active, other, id, peerId] of [["A", "B", a, b], ["B", "A", b, a]] as const) {
+      const writing = editor(active), reading = editor(other);
+      await reading.click();
+      await page.keyboard.press("Control+Home");
+      await page.keyboard.press("Shift+End");
+      const selection = () => reading.evaluate(el => {
+        // The DOM only exposes the focused selection. Read the other editor's own state.
+        type SelectionState = { selection: { main: { anchor: number; head: number } } };
+        type Content = HTMLElement & { cmTile: { root: { view: { state: SelectionState } } } };
+        const { anchor, head } = (el as Content).cmTile.root.view.state.selection.main;
+        return [anchor, head];
+      });
+      await expect.poll(selection).toEqual([0, "first line".length]);
+      await writing.click();
+      await page.keyboard.press("Control+End");
+      const x = (await writing.boundingBox())!.x;
+      await ime.composeSteps(["ㄋ", "ㄋㄧ"]);
+      expect(await ime.composing()).toBe(true);
+      await swap.click();
+      await expect.poll(async () => (await writing.boundingBox())!.x).toBeGreaterThan(x);
+      await expect(writing).toBeFocused();
+      expect(await ime.composing()).toBe(true);
+      await expect.poll(selection).toEqual([0, "first line".length]);
+      await ime.compose("你");
+      await ime.pickWithEnter("你");
+      await page.keyboard.type(active);
+      const expected = saved.get(id)! + "你" + active;
+      saved.set(id, expected);
+      await expect.poll(async () => (await (await page.request.get(`/api/nodes/${id}`, H)).json()).markdown).toBe(expected);
+      await expect.poll(selection).toEqual([0, "first line".length]);
+      await expect(reading.locator(".cm-line").last()).toHaveText(lastLine(peerId));
+    }
+    const events = await keysSeen(page);
+    expect(events.filter(event => event.startsWith("composition") || event === "keydown:Enter:true")).toEqual([
+      "compositionstart", "keydown:Enter:true", "compositionend",
+      "compositionstart", "keydown:Enter:true", "compositionend",
+    ]);
+    await page.reload();
+    await expect(editor("A").locator(".cm-line").last()).toHaveText(lastLine(a));
+    if (!same) await expect(editor("B").locator(".cm-line").last()).toHaveText(lastLine(b));
+  });
+}
+
+// Both mounted pages start below their own strip, including with a coarse pointer.
+for (const touch of [false, true]) {
+  test.describe(touch ? "tablet" : "desktop", () => {
+    const viewport = touch ? { width: 1204, height: 714 } : { width: 1280, height: 800 };
+    test.use({ viewport, hasTouch: touch });
+    test("both Tasks headers line up and travel with the page", async ({ page }) => {
+      await ready(page, "/?view=tasks&right=page:tasks");
+      const tasks = page.locator(".tasks-page");
+      await expect(tasks).toHaveCount(2);
+      const a = page.locator("[data-pane-id=A] .split-pane-name");
+      const b = page.locator("[data-pane-id=B] .split-pane-name");
+      await expect(a).toHaveText("Tasks");
+      await expect(b).toHaveText("Tasks");
+      await page.evaluate(() => document.fonts.ready);
+      const check = async (swapped: boolean) => {
+        await expect.poll(async () => (await a.boundingBox())!.x > (await b.boundingBox())!.x).toBe(swapped);
+        expect((await a.boundingBox())!.y).toBe((await b.boundingBox())!.y);
+        const [left, right] = await tasks.evaluateAll(pages => pages.map(el => {
+          const box = el.getBoundingClientRect();
+          return { top: box.top, bottom: box.bottom, overflow: el.scrollWidth - el.clientWidth };
+        }));
+        expect(left).toEqual(right);
+        expect(left).toMatchObject({ bottom: viewport.height, overflow: 0 });
+        await page.screenshot({ path: `/tmp/pw-output/shots/paired-tasks-${viewport.width}-${swapped ? "swapped" : "open"}.png` });
+      };
+      await check(false);
+      if (touch) await page.locator("[data-pane-swap]").tap();
+      else await a.dragTo(b);
+      await check(true);
+      if (!touch) {
+        await a.dragTo(b);
+        await check(false);
+      }
+    });
+  });
+}
+
+test.describe("single page before offline warm-up", () => {
+  test.use({ serviceWorkers: "block" });
+  test("the workspace has its layout before the second page ever loads", async ({ page, request }) => {
+    await closeSideBySide(request, page);
+    await ready(page);
+    const root = page.locator(".split-root:not(.split-root--on)");
+    await expect(root).toBeVisible();
+    expect(await root.locator(":scope > .split-left").evaluate(el => getComputedStyle(el).display)).toBe("contents");
+    const grid = root.locator(".workspace-grid");
+    expect((await grid.boundingBox())!.width).toBe((await root.boundingBox())!.width);
+  });
+});
+
+test("tag pages fit both panes, including the long title, field and tag actions", async ({ page }, testInfo) => {
+  const stamp = Date.now();
+  const create = async (side: string) => {
+    const response = await page.request.post("/api/tags/import", {
+      ...H, data: { name: `${side}ResearchNotebook${stamp}`,
+        fields: [{ key: "status", type: "text", label: "PublicationAndEditorialReviewWorkflowStatus" }] },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    return (await response.json()).id as string;
+  };
+  const a = await create("A");
+  const b = await create("B");
+  const tag = page.locator(".schema-lens.tag-page");
+  const fit = async (singleWidth?: number) => {
+    // Playwright can resize the window before ResizeObserver has laid out both panes.
+    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    const sizes = await tag.evaluateAll(pages => pages.map(el => {
+      const box = el.getBoundingClientRect();
+      const controls = [...el.querySelectorAll(".schema-lens-icon-btn, .tag-field-add, .tag-field-item")];
+      const label = el.querySelector(".tag-page-row-label")!.getBoundingClientRect();
+      const field = el.querySelector(".tag-field-item")!.getBoundingClientRect();
+      const type = document.createRange();
+      type.selectNodeContents(el.querySelector(".tag-field-type")!);
+      const title = el.querySelector(".schema-lens-title")!.getBoundingClientRect();
+      return {
+        width: box.width,
+        overflow: el.scrollWidth - el.clientWidth,
+        stacked: field.top >= label.bottom,
+        titleTop: title.top,
+        typeFits: type.getClientRects().length === 1,
+        fits: controls.length >= 4 && controls.every(c => {
+          const r = c.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && r.left >= box.left - 1 && r.right <= box.right + 1;
+        }),
+      };
+    }));
+    expect(sizes).toHaveLength(singleWidth ? 1 : 2);
+    if (!singleWidth && sizes[0]!.width === sizes[1]!.width) {
+      expect(Math.abs(sizes[0]!.titleTop - sizes[1]!.titleTop)).toBeLessThan(1);
+    }
+    for (const size of sizes) {
+      expect(size, JSON.stringify(sizes)).toMatchObject({ overflow: 0, fits: true, typeFits: true, stacked: (singleWidth ?? size.width) <= 600 });
+    }
+  };
+  await closeSideBySide(page.request, page);
+  await page.setViewportSize({ width: 390, height: 850 });
+  await ready(page, `/?view=notes&node=${a}`);
+  await expect(tag.locator(".tag-field-item")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 390, 1000, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 850 });
+    await expect(tag).toBeVisible();
+    await fit(width);
+    await page.screenshot({ path: testInfo.outputPath(`tags-single-${width}.png`) });
+  }
+  await ready(page, `/?view=notes&node=${a}&right=note:${b}:content`);
+  await expect(tag.locator(".tag-field-item")).toHaveCount(2);
+  await page.evaluate(() => document.fonts.ready);
+  const info = page.locator(".app-topbar .notes-inspector-toggle");
+  if (await info.getAttribute("aria-pressed") === "true") await info.click();
+  const random = rng(runSeed());
+  for (const width of [1204, 1000, 1280, 1920, ...Array.from({ length: 8 }, () => 902 + Math.floor(random() * 2939))]) {
+    await page.setViewportSize({ width, height: 850 });
+    await expect(tag).toHaveCount(2);
+    await expect(page.locator(".mobile-bottom-nav")).toBeHidden();
+    if (width === 1204) await page.screenshot({ path: testInfo.outputPath("tags-split.png") });
+    await fit();
+  }
+  await page.setViewportSize({ width: 1280, height: 850 });
+  for (const x of [1260, 20]) {
+    await dragDividerTo(page, x);
+    const narrow = tag.nth(x > 640 ? 1 : 0);
+    await expect.poll(() => narrow.evaluate(el => el.clientWidth)).toBe(360);
+    await fit();
+    await page.screenshot({ path: testInfo.outputPath(`tags-min-${x}.png`) });
+    await narrow.getByRole("button", { name: "Tag actions" }).click();
+    await expect(page.getByRole("menu", { name: "Tag actions" })).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("tag breadcrumb opens the shared or temporary tree and keeps navigation on B", async ({ page }, testInfo) => {
+  const parent = `Notebook${Date.now()}`;
+  const response = await page.request.post("/api/tags/resolve-path", { ...H, data: { path: `${parent}/Child` } });
+  expect(response.ok(), await response.text()).toBe(true);
+  const right = `right=note:${(await response.json()).leaf_id}:content`;
+  const id = await note(page, parent);
+  const b = page.locator("[data-pane-id=B]");
+  const all = b.getByRole("button", { name: "All tags" });
+  const choice = { name: `Open #${parent}`, exact: true };
+  await page.setViewportSize({ width: 1920, height: 850 });
+  await ready(page, `/?view=notes&node=${id}&${right}`);
+  await all.click();
+  const row = page.locator(".obsidian-sidebar").getByRole("button", choice);
+  await expect(row).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("tag-breadcrumb-sidebar.png") });
+  await row.click();
+  await expect(b.locator(".schema-lens-title")).toHaveText(`#${parent}`);
+  await expect(page).toHaveURL(new RegExp(`node=${id}`));
+
+  await ready(page, `/?view=tasks&${right}`);
+  await page.locator("[data-pane-swap]").click();
+  await all.click();
+  const tree = page.getByRole("dialog", { name: "All tags" });
+  await expect(tree).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("tag-breadcrumb-tasks.png") });
+  await tree.getByRole("button", choice).click();
+  await expect(tree).toBeHidden();
+  await expect(b.locator(".schema-lens-title")).toHaveText(`#${parent}`);
+  await expect(page.locator("[data-pane-id=A] .tasks-page")).toBeVisible();
+});
+
+test("a note beside a full page owns the inspector even after a swap or resize", async ({ page }, testInfo) => {
+  const id = await note(page, `Inspector ${Date.now()}`);
+  await ready(page, `/?view=tasks&right=note:${id}:content`);
+  const tasks = page.locator("[data-pane-id=A] .cal-title");
+  const editor = page.locator("[data-pane-id=B] .cm-content").first();
+  const toggle = page.locator(".app-topbar .notes-inspector-toggle");
+  const info = page.locator(`.split-inspector .info-panel[data-note-id="${id}"]`);
+  await editor.click();
+  await expect(toggle).toBeEnabled();
+  await toggle.click();
+  await expect(info).toBeVisible();
+  await expect(page.locator(".info-panel")).toHaveCount(1);
+  await page.locator("[data-pane-swap]").click();
+  await expect(info).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("tasks-and-note-info.png") });
+  await tasks.click();
+  await expect(toggle).toBeDisabled();
+  await expect(page.locator(".split-inspector")).toHaveCount(0);
+  await editor.click();
+  await expect(info).toBeVisible();
+  await page.setViewportSize({ width: 950, height: 800 });
+  await expect(toggle).toBeDisabled();
+  await expect(page.locator(".split-inspector")).toHaveCount(0);
+  for (const side of ["A", "B"]) {
+    await expect.poll(() => page.locator(`[data-pane-id=${side}]`).evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(360);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(info).toBeVisible();
+  await toggle.click();
+  await expect(page.locator(".split-inspector")).toHaveCount(0);
+  await expect(tasks).toBeVisible();
+});
+
+test("each graph keeps its own unlinked note across swapping and reload", async ({ page, context }, info) => {
+  await closeSideBySide(page.request, context);
+  const suffix = randomUUID().slice(0, 6);
+  const first = "Algebra " + suffix;
+  const second = "Botany " + suffix;
+  const a = await note(page, first);
+  const b = await note(page, second);
+  try {
+    await ready(page, `/?view=graph&node=${a}&right=${encodeURIComponent("view=graph&node=" + b)}`);
+    const highlights = page.locator(".all-cards-graph-wrap > ul [aria-current=true]");
+    await expect(highlights).toHaveCount(2);
+    await expect(highlights.first()).toContainText(first);
+    await page.screenshot({ path: info.outputPath("both-graphs.png") });
+    await expect(highlights.last()).toContainText(second);
+    await page.locator("[data-pane-swap]").click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("node")).toBe(b);
+    await expect.poll(() => new URLSearchParams(new URL(page.url()).searchParams.get("right") ?? "").get("node")).toBe(a);
+    await page.reload();
+    await expect(highlights.first()).toContainText(second);
+    await expect(highlights.last()).toContainText(first);
+    await page.screenshot({ path: info.outputPath("swapped-graphs.png") });
+  } finally {
+    await closeSideBySide(page.request, context);
+    for (const id of [a, b]) await page.request.delete(`/api/nodes/${id}`, H);
+  }
+});
+
+test("the shared list and both toolbars stay clickable after swapping notes", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem("onden.inspectorOpen", "0"));
+  const a = await note(page, "Morning");
+  const b = await note(page, "Evening");
+  const c = await note(page, "Midday");
+  await ready(page, `/?view=notes&node=${a}&right=note:${b}:content`);
+  const first = page.locator("[data-pane-id=A]");
+  const second = page.locator("[data-pane-id=B]");
+  const swap = page.locator("[data-pane-swap]");
+  await page.locator(".app-topbar .notes-sidebar-toggle").click();
+  await swap.click();
+  await expect(page.locator(".split-root[data-swapped]")).toBeVisible();
+  const row = await scrollToSidebarRow(page, c);
+  const preview = second.getByRole("radio", { name: "Preview", exact: true });
+  const checkMarker = async (side: "left" | "right") => {
+    await expect(first).toHaveAttribute("data-active-pane", side);
+    const host = side === "left" ? first : second;
+    const marker = await host.evaluate(el => {
+      const style = getComputedStyle(el, "::before");
+      return [el.getBoundingClientRect().left + parseFloat(style.marginLeft), parseFloat(style.width)];
+    });
+    const strip = await host.locator(".center-lens-bar").boundingBox();
+    expect.soft(marker).toEqual([strip!.x, strip!.width]);
+  };
+  await checkMarker("left");
+  await page.screenshot({ path: info.outputPath("swapped-list.png") });
+  await preview.click({ timeout: 4000 });
+  await expect(second.locator(".obsidian-preview")).toContainText("body");
+  await settledSidebarRow(row);
+  await row.click();
+  await expect(second.locator(".split-pane-name")).toHaveText("Midday");
+  await expect(first.locator(".split-pane-name")).toHaveText("Morning");
+  await checkMarker("right");
+  await page.screenshot({ path: info.outputPath("swapped-selection.png") });
+  await first.getByRole("radio", { name: "Preview", exact: true }).click();
+  await checkMarker("left");
+  await swap.click();
+  await expect(page.locator(".split-root[data-swapped]")).toHaveCount(0);
+  await checkMarker("left");
+  await second.getByRole("radio", { name: "Edit", exact: true }).click();
+  await checkMarker("right");
+});
+
+test("the same note keeps its chosen font when either pane previews it", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem("note.font", "kai"));
+  const id = await note(page, "四季", "春有百花，秋有月。\n\n程式碼 `let x = 2` 和公式 $x^2$ 各自排版。");
+  await ready(page, `/?view=notes&node=${id}&right=note:${id}:content`);
+  const a = page.locator("[data-pane-id=A]");
+  const b = page.locator("[data-pane-id=B]");
+  const editor = a.locator(".note-document .cm-line").first();
+  const preview = ".note-document .obsidian-preview";
+  await expect(editor).toContainText("春有百花");
+  await expect(editor).toHaveCSS("font-family", /LXGW WenKai TC/);
+  const chosen = await editor.evaluate(el => getComputedStyle(el).fontFamily);
+  const checkPreview = async (side: typeof a) => {
+    const article = side.locator(preview);
+    await expect(article.locator("p").first()).toHaveCSS("font-family", chosen);
+    // Inline math is a plain code element until KaTeX renders it: wait for that before looking at the code.
+    await expect(article.locator(".katex")).toHaveCSS("font-family", /KaTeX/);
+    await expect(article.locator("code")).toHaveCSS("font-family", /monospace/);
+    await page.evaluate(() => document.fonts.ready);
+  };
+  await checkPreview(b);
+  await page.screenshot({ path: info.outputPath("edit-preview.png") });
+  await a.getByRole("radio", { name: "Preview", exact: true }).click();
+  await checkPreview(a);
+  await checkPreview(b);
+  await b.getByRole("radio", { name: "Edit", exact: true }).click();
+  await expect(b.locator(".note-document .cm-line").first()).toHaveCSS("font-family", chosen);
+  await checkPreview(a);
+  await page.screenshot({ path: info.outputPath("preview-edit.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(b).toHaveCount(0);
+  await checkPreview(a);
+  await page.screenshot({ path: info.outputPath("preview-phone.png") });
+});
+
+test("note typography follows the same settings on both sides before and after swap", async ({ page }, info) => {
+  const a = await note(page, "Reading A", "A line of text\n第二行筆記");
+  const b = await note(page, "Reading B", "A line of text\n第二行筆記");
+  await ready(page, `/?view=notes&node=${a}&lens=editor&right=note:${b}:content`);
+  const measure = async (side: string) => {
+    const doc = page.locator(`[data-pane-id=${side}] .note-document`);
+    await expect(doc.locator(".cm-content")).toContainText("第二行筆記");
+    return doc.evaluate(el => {
+      const type = (selector: string) => {
+        const style = getComputedStyle(el.querySelector(selector)!);
+        return [style.fontSize, style.lineHeight, style.fontFamily];
+      };
+      const style = getComputedStyle(el);
+      return {
+        title: type(".obsidian-title-input"), body: type(".cm-content"), line: type(".cm-line"), size: style.fontSize,
+        gutter: style.paddingInlineStart, firstLine: el.querySelector(".cm-line")!.getBoundingClientRect().top,
+      };
+    });
+  };
+  const check = async (width: number, swapped: boolean, column?: number) => {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.locator(".split-root[data-swapped]")).toHaveCount(swapped ? 1 : 0);
+    if (column) {
+      await expect.poll(() => page.locator(".notes-center-wrap, .split-pane").evaluateAll(
+        nodes => nodes.map(el => el.getBoundingClientRect().width),
+      )).toEqual([column, column]);
+    }
+    await page.evaluate(() => document.fonts.ready);
+    const left = await measure("A"), right = await measure("B");
+    await page.screenshot({ path: info.outputPath(`prose-${width}.png`) });
+    expect.soft(right, `window ${width}px`).toEqual(left);
+    expect.soft(left.body[0]).toBe(left.size);
+    await page.locator("[data-pane-swap]").click();
+  };
+  await check(1600, false);
+  await check(1100, true);
+
+  // Open the shared list and compare equally wide notes either side of
+  // the 560px gutter and 900px title breakpoints. Swap after every check.
+  const infoToggle = page.locator(".app-topbar .notes-inspector-toggle");
+  if (await infoToggle.getAttribute("aria-pressed") === "true") await infoToggle.click();
+  await page.locator(".app-topbar .notes-sidebar-toggle").click();
+  for (const [i, column] of [450, 800, 560, 561, 900, 901].entries()) {
+    await check(240 + 2 * column + 6, i % 2 === 1, column);
+  }
 });

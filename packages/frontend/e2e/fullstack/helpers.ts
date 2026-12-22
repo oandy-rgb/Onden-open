@@ -433,6 +433,15 @@ export async function openJournalPanel(page: Page, tasks = "Tasks"): Promise<Loc
   return journal;
 }
 
+/** Resize can move the divider between a bounding-box read and mouse-down.
+ * Hover waits for a stable, hittable divider before starting the pointer drag. */
+export async function dragDividerTo(page: Page, x: number) {
+  await page.locator(".split-divider").hover();
+  await page.mouse.down();
+  await page.mouse.move(x, 300, { steps: 10 });
+  await page.mouse.up();
+}
+
 /** Start on one pane. Side by side (`splitPane`, lib/splitViewStore) is remembered per account on the
  *  server and copied on the device, so a right pane one spec opens is there when the next starts: it
  *  folds the notes sidebar away and adds a second .note-document. Clears both; the device copy once per

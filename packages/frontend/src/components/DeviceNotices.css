@@ -7,7 +7,7 @@
   right: max(var(--ac-space-6), var(--onden-safe-right));
   width: fit-content;
   margin-inline: auto;
-  bottom: calc(var(--onden-safe-bottom) + 76px);
+  bottom: calc(var(--onden-safe-bottom) + var(--mobile-bottom-clearance, 68px) + var(--ac-space-4));
   z-index: var(--z-pane-top);
   display: flex;
   flex-direction: column;

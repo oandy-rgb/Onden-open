@@ -1,7 +1,8 @@
 // The 「貼紙」 button of a handwriting page's and a board's toolbar (not in ⋯), and the panel it opens. Only the button, its open state and the palette's way in
 // are here (they are in the boot bundle); the panel and everything it needs (placement, popover, sheet, data) load on the first press (StickerPanel.tsx).
 // `onPlace` is the host's own paste (usePageClipboard.placeClip, useBoardClipboard.placeClip): the panel hands it the clip to put on the page.
-import { Suspense, useEffect, useState } from "react";
+import { PaneCommandsActive } from "../../lib/paneCommands";
+import { useContext, Suspense, useEffect, useState } from "react";
 import { Sticker } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import { lazyWithReload } from "../../lib/lazyWithReload";
@@ -18,7 +19,12 @@ export default function StickerPanelButton({ surface, onPlace, className = "ink-
   const t = useT();
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  useEffect(() => registerStickerPanelOpener(() => setOpen(true)), []);
+  const active = useContext(PaneCommandsActive);
+  if (!active && open) setOpen(false);
+  useEffect(() => {
+    if (!active) return;
+    return registerStickerPanelOpener(() => setOpen(true));
+  }, [active]);
   const label = t("Stickers");
   return (
     <>

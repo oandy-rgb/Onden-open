@@ -1,5 +1,5 @@
 import { nodeHasClassTag } from "../lib/nodeTags";
-import { propertyWriter, taskWriter, usePendingWrites, drafts, dataSync, nodeMutations } from "../lib/data";
+import { propertyWriter, taskWriter, usePendingWrites, drafts, dataSync, nodeMutations, nodeActions } from "../lib/data";
 // The store-bound wrapper around OverviewEditor (H4 keystroke isolation).
 //
 // This is the ONLY component that subscribes to the draft slice — a keystroke
@@ -9,7 +9,8 @@ import { propertyWriter, taskWriter, usePendingWrites, drafts, dataSync, nodeMut
 // pulled here, everything that needs BuilderApp context (mode switching,
 // node creation) stays a prop.
 
-import { useEffect, useMemo, useRef } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { PaneCommandsActive, TOGGLE_PANE_VIEW } from "../lib/paneCommands";
 import { authorKindOf } from "../lib/history";
 import { OPEN_NOTE_HISTORY_EVENT } from "../hooks/usePaletteState";
 import OverviewEditor from "./OverviewEditor";
@@ -20,9 +21,9 @@ import { WiredNoteActions, type NoteActionsWiring } from "./WiredNoteActions";
 import NoteRelations from "./NoteRelations";
 import type { OpenNoteHistory } from "./NoteEditedLine";
 import { useVersionHistoryDialog, type NodeVersion } from "./NoteVersionHistory";
-import { addToast, setSelectedId, setOverviewView, useWorkspaceChecked, useOnline, useTagRows, useSelectedId, useAllNodes, useOverviewDraft, useOverviewSelectedNode, useOverviewTitleDraft, useOverviewView, useSaveStatus } from "../lib/appStore";
+import { addToast, setSelectedId, setOverviewView, useWorkspaceChecked, useOnline, useTagRows, useSelectedId, useAllNodes, useOverviewSelectedNode, useOverviewView } from "../lib/appStore";
 import { nodeNeedsBody } from "../lib/api";
-import type { Tag } from "../lib/api";
+import type { ContentNode, Tag } from "../lib/api";
 import { t } from "../lib/i18n";
 import { onWindow } from "../lib/globalEvents";
 import { useAiEnabled } from "../hooks/useModuleFilter";
@@ -33,13 +34,13 @@ const NO_TAGS: Tag[] = [];
 const NO_VERSIONS: NodeVersion[] = [];
 
 type Props = {
+  paneNode?: ContentNode;
   onOpenWikilink: (label: string, targetId?: string | null, blockId?: string) => void;
   onCreateFirst: () => void;
   /** Open a related note from the relations under the body (a link follow:
    *  it goes on the back stack). Stable (BuilderApp's focus handlers), so the
    *  memoized NoteRelations skips keystroke renders. */
   onFollowLink?: (id: string) => void;
-  onAssignGroup?: (nodeId: string, parentId: string | null) => unknown;
   onOpenCanvas?: (canvasId: string) => void;
   /** The open note's saved versions (useOverviewMode): the header's "Version
    *  history" and the ⋯ menu open the compare/restore dialog on them. */
@@ -50,23 +51,32 @@ type Props = {
   noteActions?: NoteActionsWiring;
 };
 
-export default function OverviewEditorHost({ onOpenWikilink, onCreateFirst, onFollowLink, onAssignGroup, onOpenCanvas, nodeVersions = NO_VERSIONS, noteActions }: Props) {
-  const node = useOverviewSelectedNode();
-  const selectedId = useSelectedId();
-  const draft = useOverviewDraft();
-  const titleDraft = useOverviewTitleDraft();
-  const draftStatus = useSaveStatus();
+export default function OverviewEditorHost({ paneNode, onOpenWikilink, onCreateFirst, onFollowLink, onOpenCanvas, nodeVersions = NO_VERSIONS, noteActions }: Props) {
+  const storedNode = useOverviewSelectedNode();
+  const node = paneNode ?? storedNode;
+  const leftId = useSelectedId();
+  const selectedId = paneNode?.id ?? leftId;
+  const [paneView, setPaneView] = useState<"preview" | "edit">(() => paneNode?.id === leftId ? "preview" : "edit");
+  const loaded = paneNode && !nodeNeedsBody(paneNode) ? paneNode : null;
+  // Replacing a row is not leaving the page: it must not flush a pending edit.
+  useEffect(() => loaded ? drafts.join(loaded) : undefined, [loaded?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (loaded) drafts.applyRemote(loaded); }, [loaded]);
+  const snapshot = drafts.useSnapshot(node?.id);
+  const draft = snapshot?.markdown ?? node?.markdown ?? "";
+  const titleDraft = snapshot?.title ?? node?.title ?? "";
+  const draftStatus = snapshot?.status ?? "saved";
   // A queued save stops waiting once the offline queue has drained: saved, or
   // rejected when its replay was refused (a drained queue alone is not saved).
   const pendingWrites = usePendingWrites();
   const saveStatus = draftStatus === "queued" && pendingWrites === 0 && node ? drafts.queuedOutcome(node.id) : draftStatus;
-  const view = useOverviewView();
+  const storedView = useOverviewView();
+  const view = paneNode ? paneView : storedView;
   const online = useOnline();
   const nodes = useAllNodes();
   const workspaceChecked = useWorkspaceChecked();
   const allTags = useTagRows();
   // The same compare/restore dialog as the timeline's recent saves.
-  const history = useVersionHistoryDialog({ node: node ?? null, nodeVersions, onSelectNode: onFollowLink ?? setSelectedId, acceptRequests: true });
+  const history = useVersionHistoryDialog({ node: node ?? null, nodeVersions, onSelectNode: onFollowLink ?? setSelectedId, acceptRequests: !paneNode });
   // `since` (NoteEditedLine's 「AI 改過」): land on the first version saved
   // after the reader last saw the note; without it, on the newest.
   const openHistory: OpenNoteHistory | undefined = nodeVersions.length > 0
@@ -77,11 +87,15 @@ export default function OverviewEditorHost({ onOpenWikilink, onCreateFirst, onFo
   const aiOn = useAiEnabled();
   const aiEdits = useMemo(() => !aiOn ? 0 : nodeVersions.filter((v) => authorKindOf(v) === "agent" && !v.markers?.includes("restored")).length, [aiOn, nodeVersions]);
   // The command palette's 「這篇筆記的歷史」 opens the same dialog.
+  const commandsActive = useContext(PaneCommandsActive);
+  useEffect(() => {
+    if (commandsActive && paneNode) return onWindow(TOGGLE_PANE_VIEW, () => setPaneView(v => v === "edit" ? "preview" : "edit"));
+  }, [commandsActive, paneNode]);
   const openHistoryRef = useRef(openHistory); openHistoryRef.current = openHistory;
   useEffect(() => {
     const open = () => openHistoryRef.current?.();
-    return onWindow(OPEN_NOTE_HISTORY_EVENT, open);
-  }, []);
+    if (commandsActive) return onWindow(OPEN_NOTE_HISTORY_EVENT, open);
+  }, [commandsActive]);
 
   const attrClassTags = useMemo(
     () => node
@@ -132,7 +146,7 @@ export default function OverviewEditorHost({ onOpenWikilink, onCreateFirst, onFo
       onOpenHistory={openHistory}
       aiEdits={aiEdits}
       onOpenVersion={nodeVersions.length > 0 ? (versionId) => history.openHistory(versionId ?? undefined) : undefined}
-      onAssignGroup={onAssignGroup}
+      onAssignGroup={nodeActions.assignToGroup}
       noteActions={actionsEl}
       relations={node && onFollowLink ? (
         <NoteRelations node={node} onOpenNote={onFollowLink}
@@ -143,14 +157,15 @@ export default function OverviewEditorHost({ onOpenWikilink, onCreateFirst, onFo
       draft={draft}
       onDraftChange={(markdown) => { if (node) drafts.type(node.id, { markdown }); }}
       view={view}
-      setView={setOverviewView}
+      secondary={!!paneNode}
+      setView={paneNode ? setPaneView : setOverviewView}
       saveStatus={saveStatus}
       onSave={() => { if (node) void drafts.save(node.id); }}
       online={online}
       nodes={nodes}
       onOpenWikilink={onOpenWikilink}
       onCreateFirst={onCreateFirst}
-      onSelectNode={setSelectedId}
+      onSelectNode={paneNode && onFollowLink ? onFollowLink : setSelectedId}
       extractTags={allTags ?? NO_TAGS}
       onExtract={nodeMutations.extractToEntity}
       onRefresh={() => void dataSync.refresh()}

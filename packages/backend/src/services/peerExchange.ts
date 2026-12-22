@@ -339,6 +339,26 @@ const onlyChanges = (layer: string | undefined): void => {
   if ((layer ?? "changes") !== "changes") throw peerRefused("peer_layer_not_done", "only the change bundle is exchanged for now (history and attachments are not)", 422);
 };
 
+/** A2 alone (see assertOwnNodeTransport): the one query, shared with the attachment rail. */
+async function assertOnlyPerson(workspaceId: string, owner: ActorCtx): Promise<void> {
+  const another = await db.selectFrom("actors").select("id").where("workspace_id", "=", workspaceId).where("type", "=", "human").where("id", "<>", owner.id).limit(1).executeTakeFirst();
+  if (another) throw peerRefused("peer_assumption_members", "another person (or an invitation to one) is in this workspace");
+}
+
+/**
+ * The attachments (routes/peer.ts /media) travel under the conditions the notes do: the device's record (the switch, standing, joined, the whole workspace: deviceRecordOf and
+ * assertRecordAllows) and the workspace (A2, A1, A6: assertOwnNodeTransport), refused with the same codes. A sync asks for many files, and the scope query (A1) reads every table, so
+ * the manifest, which opens a sync, asks all of it (`full`); each file asked for after it asks the record and A2 only (a person who comes in between is still seen at once).
+ *   await assertMediaMayTravel(peer, peerCentre, { full: true });
+ */
+export async function assertMediaMayTravel(peer: ExchangePeer, centre: Centre, opts: { full: boolean }): Promise<void> {
+  await deviceRecordOf(peer, centre);
+  await assertRecordAllows(peer, centre, null);
+  const owner = await ownerOf(peer.workspaceId);
+  if (opts.full) await assertOwnNodeTransport(peer.workspaceId, owner, centre);
+  else await assertOnlyPerson(peer.workspaceId, owner);
+}
+
 /**
  * What must hold of the workspace before the centre reads a bundle for a device or takes one from it (§4.1), checked INSIDE the read snapshot or the taking transaction,
  * so nothing (a new member, a note moved into a space the owner is not in) commits between the check and the read or the take. `owner` is the owner as read in that
@@ -351,8 +371,7 @@ const onlyChanges = (layer: string | undefined): void => {
  */
 async function assertOwnNodeTransport(workspaceId: string, owner: ActorCtx, centre: Centre): Promise<void> {
   // A2 before A1: another person's personal space is also a row the owner does not read, and "another person" is the reason the owner can act on
-  const another = await db.selectFrom("actors").select("id").where("workspace_id", "=", workspaceId).where("type", "=", "human").where("id", "<>", owner.id).limit(1).executeTakeFirst();
-  if (another) throw peerRefused("peer_assumption_members", "another person (or an invitation to one) is in this workspace");
+  await assertOnlyPerson(workspaceId, owner);
   const left = await rowsOutsideScope([...new Set(UNIT_SOURCES.map((s) => s.table))], workspaceId, await bundleScopeFor(owner));
   if (Object.keys(left).length) throw peerRefused("peer_assumption_scope", `rows of the workspace are outside what its owner reads (${Object.entries(left).map(([t, n]) => `${t}: ${n}`).join(", ")})`);
   await centre.assertTablesCarried();

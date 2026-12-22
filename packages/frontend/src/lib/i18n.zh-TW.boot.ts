@@ -4,6 +4,7 @@
 // 新字串加在哪一半，建置時由 scripts/bootReportPlugin.mjs 檢查：late 裡的字串若出現在開機 JS 就失敗。
 
 export const ZH_TW_BOOT: Record<string, string> = {
+  "No network right now, so the new version can't load. Reload once you're back online.": "目前沒有網路，新版本載入不了。連上網路後再重新載入。",
   "Map": "地圖",
   "Go to Map": "前往地圖",
   "All the places your notes keep, on one map.": "把筆記記下的地點都放在一張地圖上。",
@@ -132,7 +133,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Sync now": "立即同步",
   "{n} note(s) had changes that weren't saved. They are in the recovery panel.": "有 {n} 篇筆記的修改沒存進去，已放在復原面板，可以在那裡找回。",
   "Couldn't confirm your text is saved, so the page can't reload. Try again in a moment.": "無法確認文字都已儲存，所以先不重新載入。請稍後再試。",
-  "No network right now, so the new version can't load. Reload once you're back online.": "目前沒有網路，新版本載入不了。連上網路後再重新載入。",
+  "No network right now. Reload once you're back online.": "目前沒有網路。連上網路後再重新載入。",
   "This note also changed somewhere else while you were typing. Both changes are kept; please check the result.": "你輸入的同時，這則筆記在別處（另一個分頁、裝置或 AI）也有更動。兩邊的修改都保留了，請看一下結果。",
   "Someone changed the same text at the same time. Your version is saved in the note's history.": "另一邊同時改了同一段文字，你的版本已存到這篇筆記的歷史。",
 
@@ -254,17 +255,8 @@ export const ZH_TW_BOOT: Record<string, string> = {
   // ── Note and tag view tabs (components/viewTabs) ──
   "Views of {name}": "{name} 的視角",
   "Tab options": "分頁選項",
-  "Move left": "往左移",
-  "Move right": "往右移",
-  "Make a variation…": "再做一個不同的…",
-  "Remove tab": "移除分頁",
   "Remove the “{name}” tab? The board and its cards stay; only the tab goes.": "移除「{name}」分頁？白板和上面的卡片都會保留，只是不再顯示這個分頁。",
-  "To do": "待辦",
-  "In progress": "進行中",
-  "Done": "完成",
   "field": "欄位",
-  "There is no date field yet. Use Created date or Last edited date, or add a Date field first.": "還沒有日期欄位。可以用「建立時間」或「最後編輯日期」，或先新增一個日期欄位。",
-  "A board needs a field to split into columns. Give the sub-notes a tag that has a Select field (for example “Status”), then come back.": "看板需要一個欄位來分欄。請先替子筆記加上有「選項」欄位的標籤（例如「狀態」），再回來新增看板。",
 
   // ── Lens strip / nav labels (LensStrip, HomeStart) ──
   "Editor": "編輯器",
@@ -320,6 +312,9 @@ export const ZH_TW_BOOT: Record<string, string> = {
   // ── Error boundary ──
   "The app hit an unexpected error. Your notes are safe — changes are persisted as you work. Reloading usually fixes it.":
     "應用發生未預期的錯誤。你的筆記是安全的——所有變更都會即時儲存。重新載入通常就能解決。",
+  "Couldn't load this part of Onden": "暫時無法載入這部分的 Onden",
+  "Check your connection and try reloading the page.": "請檢查網路連線，再試著重新載入頁面。",
+  "The server needs an update": "伺服器需要更新",
   "Onden was updated": "Onden 已更新",
   "This page is running an older version of Onden. Reload to load the new one. Your notes are safe.":
     "這個頁面還在執行舊版的 Onden。重新載入即可使用新版，你的筆記是安全的。",
@@ -394,16 +389,11 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Home": "首頁",
   "Meta": "附加資訊",
   "View name": "檢視名稱",
-  "Delete view": "刪除檢視",
   "Delete the view “{name}”? The notes stay; only this way of showing them goes.": "刪除檢視「{name}」？筆記都會保留，只移除這種顯示方式。",
   "Deleting a view needs a connection.": "刪除檢視需要連線。",
-  "Updated at": "更新時間",
-  "Created at": "建立時間",
-  "Manual order": "手動排序",
   "is": "是",
   "contains": "包含",
   "card": "卡片",
-  "Slug": "網址代稱",
   "required": "必填",
   "default": "預設值",
   "true": "是",
@@ -521,17 +511,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Semantic search": "語意搜尋",
   "Let an AI help with your notes: ask it from a note, hand it selected text, and decide on its suggestions. Roles, keys and history are kept when you turn it off. Asks once before it starts.": "讓 AI 幫你處理筆記：在筆記裡問它、把選取的文字交給它、再決定要不要採用它的建議。關掉時角色、金鑰和歷史都會保留。開之前會先問一次。",
   "Find notes by meaning when you search, not just matching words, and suggest links between related notes on a board. Needs the local embedding model on the server, which is heavy to run. Asks once before it starts.": "搜尋時也能用意思找筆記，不只比對字，並在白板上建議相關筆記之間的連結。需要伺服器上的本機嵌入模型，運算很吃資源。啟動前會先問你一次。",
-  "Ends at": "結束時間",
-  "Someday": "某天",
-  "Evening": "晚上",
-  "Deadline": "截止",
-  "Reminder": "提醒",
-  "Repeat": "重複",
-  "Status": "狀態",
   "(Copy)": "副本",
-  "Planned day": "預計的日子",
-  "How it repeats": "重複方式",
-  "Finished at": "完成於",
   ", ": "、",
   "review": "複習",
   "Open the module library": "打開 設定 › 功能",
@@ -715,7 +695,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Connected": "已連線",
   "Unpin": "取消釘選",
   "{n} approved, {m} skipped": "已核准 {n} 項，略過 {m} 項",
-  "A board needs a field to split into columns. Add a Select field (for example “Status”) to this tag, then come back.": "看板需要一個欄位來分欄。請先替這個標籤新增「選項」欄位（例如「狀態」），再回來新增看板。",
   "Unpin from top": "取消釘選",
   "Syncing…": "同步中…",
   "Show in sidebar": "在側欄顯示",

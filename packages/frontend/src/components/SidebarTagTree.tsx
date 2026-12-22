@@ -82,7 +82,8 @@ export type TagTabTools = {
   open: ReadonlySet<string>; setOpen: Dispatch<SetStateAction<ReadonlySet<string>>>;
 };
 
-export default function SidebarTagTree({ nav, rename, onCreateTag, onCreateInside, placement = "tab", dropTagId = null, springHint = null, springOpen, springKept, tools }: {
+export default function SidebarTagTree({ activeId, nav, rename, onCreateTag, onCreateInside, placement = "tab", dropTagId = null, springHint = null, springOpen, springKept, tools }: {
+  activeId?: string | null;
   nav: Pick<SidebarNav, "openTag">;
   /** The sidebar's rename-in-place state (a tag is a node). */
   rename: SidebarRename;
@@ -104,7 +105,8 @@ export default function SidebarTagTree({ nav, rename, onCreateTag, onCreateInsid
 }) {
   const tags = useTagRows() ?? EMPTY_TAGS;
   const nodes = useAllNodes();
-  const openTagId = useSelectedId();
+  const selectedId = useSelectedId();
+  const openTagId = activeId === undefined ? selectedId : activeId;
   // Tag definitions (rename, delete, moving under another tag) are the workspace owner's.
   const canManage = useIsOwner();
   const section = placement === "section";

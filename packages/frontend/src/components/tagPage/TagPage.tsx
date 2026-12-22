@@ -1,10 +1,11 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useContext, useEffect, useRef, useState } from "react";
 import { useDismiss } from "../../hooks/useEscapeKey";
 import type { ContentNode, Tag } from "../../lib/api";
 import { useFieldUsage } from "../../hooks/useFieldUsage";
 import { useModuleFilter } from "../../hooks/useModuleFilter";
 import { useT } from "../../lib/i18n";
-import { onTagFieldsRequest, takeTagFieldsRequest } from "../../lib/tagPageRequest";
+import { PaneCommandsActive } from "../../lib/paneCommands";
+import { onTagFieldsRequest } from "../../lib/tagPageRequest";
 import { dialogEntryOf, tagPageSectionsOf, isViewModuleTag } from "../../modules";
 import { Button } from "../ui";
 import TagDeleteConfirm from "../TagDeleteConfirm";
@@ -124,13 +125,15 @@ function TagPage({ tag, online, onSaved, nodes = [], onOpenNode, allTags = [], o
   const canEditStructure = canManage && !isViewModuleTag(tag);
   // A note's 「編輯 #X 的欄位 →」 opens the page with the fields row in focus (lib/tagPageRequest).
   const fieldsRow = useRef<HTMLDivElement>(null);
-  const [wantsFields] = useState(() => takeTagFieldsRequest(tag.id) && canEditStructure);
-  const focusFields = () => {
-    fieldsRow.current?.scrollIntoView?.({ block: "nearest" });
-    fieldsRow.current?.querySelector<HTMLElement>("button")?.focus();
-  };
-  useEffect(() => { if (wantsFields) focusFields(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, as the page opens
-  useEffect(() => onTagFieldsRequest(tag.id, () => { if (canEditStructure) focusFields(); }), [tag.id, canEditStructure]);
+  const active = useContext(PaneCommandsActive);
+  useEffect(() => {
+    if (!active) return;
+    return onTagFieldsRequest(tag.id, () => {
+      if (!canEditStructure) return;
+      fieldsRow.current?.scrollIntoView?.({ block: "nearest" });
+      fieldsRow.current?.querySelector<HTMLElement>("button")?.focus();
+    });
+  }, [active, tag.id, canEditStructure]);
 
   const tree = tagTreeModel(tag, allTags);
   const fns = tagFunctionModel(tag, isImported);

@@ -1,6 +1,6 @@
 import { test, type MakeSiteNote } from "./siteFixture";
 import { expect, type Page } from "@playwright/test";
-import { ready, defaultSpaceId, publishSite, BASE, FEED_ORIGIN, H } from "./helpers";
+import { ready, dragDividerTo, defaultSpaceId, publishSite, BASE, FEED_ORIGIN, H } from "./helpers";
 
 // RSS module (modules/rss), end to end through the real stack — articles are
 // STAGING rows, not nodes, until saved: subscribe → the outbox fetch effect
@@ -263,4 +263,71 @@ test.describe("mobile reading immersion", () => {
     await expect(page.locator(".app-topbar")).toBeVisible();
     await expect(page.locator(".mobile-bottom-nav")).toBeVisible();
   });
+});
+
+test("narrow reading panes switch independently between list and article, wide ones keep both", async ({ page, makeSiteNote }, testInfo) => {
+  await page.setViewportSize({ width: 1204, height: 800 });
+  await ready(page, "/?view=notes");
+  const stamp = Date.now();
+  await seedSubscription(page, makeSiteNote, stamp);
+  await ready(page, "/?view=rss&right=view%3Drss");
+  const titles = [1, 2].map(n => `E2E article ${n} (${stamp})`);
+  const a = page.locator("[data-pane-id=A]");
+  const b = page.locator("[data-pane-id=B]");
+  for (const side of [a, b]) {
+    // The previous test may have left an article open in this shared account.
+    await expect(async () => {
+      const back = side.getByRole("button", { name: "Back to list" });
+      if (await back.isVisible()) await back.click();
+      await expect(side.locator(".rss-item", { hasText: titles[0]! }).first()).toBeVisible({ timeout: 1500 });
+    }).toPass({ timeout: 15000 });
+    await expect(side.locator(".reading-hub-title")).toBeHidden();
+    await expect(side.locator(".rss-right")).toBeHidden();
+    await expect(side.locator(".pane-resizer--column")).toBeHidden();
+  }
+  await a.locator(".rss-item", { hasText: titles[0]! }).first().click();
+  await expect(a.locator(".rss-article-title")).toHaveText(titles[0]!);
+  await expect(a.locator(".rss-left")).toBeHidden();
+  await expect(b.locator(".rss-left")).toBeVisible();
+  await b.locator(".rss-item", { hasText: titles[1]! }).first().click();
+  await expect(b.locator(".rss-article-title")).toHaveText(titles[1]!);
+  // Return on the older of the two articles, independently of opening order.
+  await a.locator(".rss-article-title").click();
+  await page.goBack();
+  await expect(a.locator(".rss-left")).toBeVisible();
+  await expect(b.locator(".rss-article-title")).toHaveText(titles[1]!);
+  await page.goForward();
+  await expect(a.locator(".rss-article-title")).toHaveText(titles[0]!);
+  await expect(b.locator(".rss-article-title")).toHaveText(titles[1]!);
+  await page.goBack();
+  await expect(a.locator(".rss-left")).toBeVisible();
+  await a.locator(".rss-item", { hasText: titles[0]! }).first().click();
+  await expect(a.locator(".rss-article-title")).toHaveText(titles[0]!);
+  await b.locator(".rss-article-title").click();
+  await page.goBack();
+  await expect(b.locator(".rss-left")).toBeVisible();
+  await expect(a.locator(".rss-article-title")).toHaveText(titles[0]!);
+  await b.locator(".rss-item", { hasText: titles[1]! }).first().click();
+  await expect(b.locator(".rss-article-title")).toHaveText(titles[1]!);
+  await page.locator("[data-pane-swap]").click();
+  await a.getByRole("button", { name: "Back to list" }).click();
+  await expect(a.locator(".rss-left")).toBeVisible();
+  await expect(b.locator(".rss-article-title")).toHaveText(titles[1]!);
+  await expect(b.locator(".rss-left")).toBeHidden();
+  await expect(page.locator(".app-topbar")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("narrow.png") });
+  await page.setViewportSize({ width: 2100, height: 900 });
+  await expect(b.locator(".rss-left")).toBeVisible();
+  await expect(b.locator(".rss-article-title")).toHaveText(titles[1]!);
+  await expect(b.getByRole("button", { name: "Back to list" })).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath("wide.png") });
+  await dragDividerTo(page, 12);
+  await expect.poll(() => b.evaluate(el => el.clientWidth)).toBe(360);
+  await expect(a.locator(".rss-right")).toBeVisible();
+  await expect(b.locator(".rss-left")).toBeHidden();
+  await expect(b.getByRole("button", { name: "Back to list" })).toBeVisible();
+  expect(await b.locator(".rss-article-scroll").evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.screenshot({ path: testInfo.outputPath("minimum.png") });
+  await b.getByRole("button", { name: "Back to list" }).click();
+  await expect(b.locator(".rss-left")).toBeVisible();
 });

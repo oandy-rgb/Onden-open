@@ -14,6 +14,7 @@ import { Suspense } from "react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { GraduationCap, Sparkles, Layers } from "lucide-react";
 import type { FrontendModule, NoteHeaderActionProps } from "../types";
+import { reviewTargetAddress } from "./reviewPlace";
 import { extractReviewCards } from "./reviewExtract";
 import { noteHasReviewCards, noteIsReviewCard } from "./noteCardStatus";
 import { t } from "../../lib/i18n";
@@ -37,7 +38,7 @@ export const reviewModule: FrontendModule = {
     // Not translated on purpose: the word `{review}` in a paragraph makes it a card.
     paragraphAction: { id: "review_block", label: "Make this block a review card", Icon: GraduationCap },
   },
-  screen: { label: "Review", Icon: Sparkles, Component: lazyWithReload(() => import("./ReviewScreen")) },
+  screen: { label: "Review", addressOf: reviewTargetAddress, Icon: Sparkles, Component: lazyWithReload(() => import("./ReviewScreen")) },
   openCommand: { id: "a-review", label: "Go to Review", keywords: ["study", "flashcards", "spaced", "srs", "due", "複習", "到期", "卡片", "閃卡", "記憶"], group: "Navigate", hint: "place" },
   HomeSection: ({ open }) => (
     <Suspense fallback={null}><ReviewHomeSection // The line counts every card, so it opens on all of them, not on the scope the person last chose.

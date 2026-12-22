@@ -18,6 +18,8 @@
 判斷：能力是否讓筆記多出資料或行為、或使用者合理想關掉它？是→功能。只是一條永遠要有的入口、
 邊界清楚但沒有理由關閉→內建模組。其他系統依賴它才能成立→核心，不要放進模組（核心不得依賴模組）。
 
+功能頁的內部位址由模組自己定義。需要在並排第二頁保留指定位置時，在 `ModuleScreen.addressOf` 登記轉換，殼層只負責把位址放進該頁的導覽紀錄。
+
 ## 內建模組的規則
 
 - 後端：`modules/<id>/index.ts` 匯出沒有 `library` 的 `ModuleDefinition`，加進 `MODULES`。`mountModules`
@@ -50,6 +52,7 @@
 
 - 純前端：圖由前端已有的筆記與關聯畫出，沒有後端程式，所以沒有後端模組；`graphModule` 帶 `frontendOnly: true`，
   前後端對齊測試與 `moduleBoundary.test.ts` 的「同 id 後端模組」只對沒有這個旗標的內建模組要求。
+- 全域圖以所在頁的 `node` 標示選取。畫布上的強調色與輔助清單的 `aria-current` 使用同一筆選取，第二頁沒有選取時不沿用第一頁。
 - 前端 `modules/graph/`：`AllCardsGraph`（力導向圖與其樣式）、`LocalGraphLens`（Graph 頁與 `?view=graph&focus=` 的「完整關係」）、
   `graphCap`、`graphRoleForce`，測試放在旁邊。`index.tsx` 匯出 `graphModule` 與懶載入的 `GraphScreen`
   （經 `modules/index.ts` 重新匯出），`SecondaryLensOutlet` 只用 `GraphScreen`；力導向圖仍在獨立 chunk，不進主套件。

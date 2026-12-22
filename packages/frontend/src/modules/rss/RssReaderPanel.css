@@ -75,7 +75,9 @@
   border-top: var(--ac-border-thin) solid var(--ac-line);
 }
 
-/* Desktop two-pane only; the back affordance is mobile-only. */
+/* A single desktop page stays two-column. In a split, use the space each
+   reader actually gets, without giving a narrow pane the phone shell. */
+.split-root--on .rss-reader { container: rss-reader / inline-size; }
 .rss-article-back { display: none; }
 
 /* Phone: single pane that drills — the article list, then the article (with a
@@ -85,23 +87,9 @@
      fixed drawer), so height:100% collapses — fill the viewport between the
      topbar (48px) and the bottom nav (56px), growing + page-scrolling beyond. */
   .rss-reader {
+    container: rss-reader / inline-size;
     height: auto;
     min-height: calc(100dvh - 48px - var(--onden-safe-top) - 56px - var(--onden-safe-bottom));
-  }
-  .rss-reader-body { grid-template-columns: minmax(0, 1fr); }
-  .rss-reader-body[data-has-article="0"] .rss-right { display: none; }
-  .rss-reader-body[data-has-article="1"] .rss-left { display: none; }
-  .rss-article-back {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ac-space-1);
-    margin: var(--ac-space-4) 0 var(--ac-space-2);
-    padding: var(--ac-space-4) var(--ac-space-4);
-    border: none;
-    background: transparent;
-    color: var(--ac-accent);
-    font-weight: var(--ac-fw-semibold);
-    cursor: pointer;
   }
 }
 
@@ -505,9 +493,25 @@
 }
 
 
-@media (max-width: 900px) {
-  .rss-article-toolbar { display: flex; padding: 0 var(--ac-space-4); }
-  .rss-article-toolbar { align-items: center; }
+@container rss-reader (max-width: 900px) {
+  .rss-reader-body { grid-template-columns: minmax(0, 1fr); }
+  .rss-reader-body[data-has-article="0"] .rss-right { display: none; }
+  .rss-reader-body[data-has-article="1"] .rss-left { display: none; }
+  .rss-article-back {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ac-space-1);
+    margin: var(--ac-space-4) 0 var(--ac-space-2);
+    padding: var(--ac-space-4) var(--ac-space-4);
+    border: none;
+    background: transparent;
+    color: var(--ac-accent);
+    font-weight: var(--ac-fw-semibold);
+    cursor: pointer;
+  }
+  .rss-left { border-right: none; }
+  .rss-left .pane-resizer--column { display: none; }
+  .rss-article-toolbar { display: flex; align-items: center; padding: 0 var(--ac-space-4); }
   .rss-article-scroll { padding: 0 var(--ac-space-6); }
   .rss-article-head { padding: var(--ac-space-4) 0 var(--ac-space-6); }
   .rss-article-title { font-size: var(--ac-fs-title-sm); }

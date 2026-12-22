@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { nodeNeedsBody, type CanvasData, type NodeEdge } from "../lib/api";
-import { addToast, getActiveCanvas, getNode, setSelectedId, useOnline, useSelectedId, getEdges, getNodes, useActiveCanvas, useCanvases, useAllNodes, useTagRows, useEdges, usePointers, hasTag } from "../lib/appStore";
+import { addToast, getActiveCanvas, getNode, setSelectedId, useOnline, getEdges, getNodes, useCanvases, useAllNodes, useTagRows, useEdges, usePointers, hasTag } from "../lib/appStore";
+import { useBoardPane } from "./useBoardPane";
 import { canDelete, DERIVED_ARROW_HINT, edgeRole, existingRelation } from "../lib/edgeKinds";
 import { dataSync, runBackgroundWrite, backgroundWrite, canvasWriter, relationWriter, tagWriter, drafts, nodeActions, nodeMutations, noteWriter, placementRefusal } from "../lib/data";
 import { clampNoteTitle, NODE_TITLE_MAX } from "@onden/markdown";
@@ -63,8 +64,8 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
   const online = useOnline();
   const { canEdit } = useCapabilities(online);
   const canvases = useCanvases();
-  const activeCanvas = useActiveCanvas();
-  const selectedId = useSelectedId();
+  const { pane, canvas: activeCanvas, selectedId } = useBoardPane();
+  const currentBoard = pane?.current ?? getActiveCanvas;
   // Related-note suggestions show only with semantic search imported.
   const linkSuggestions = useLinkSuggestionsShown();
 
@@ -110,7 +111,7 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
   // the tree's. Only the cards the person changed are stored (see useBoardTree).
   const saveBoardData = useStableCallback((boardId: string, layout: CanvasData) => {
     if (tree.recentered) return refuseWhileRecentered();
-    const board = getActiveCanvas();
+    const board = currentBoard();
     const before = new Set((board?.id === boardId ? board.data.nodes : []).map((card) => card.nodeId));
     const stored = tree.auto ? { ...layout, nodes: layout.nodes.filter((card) => before.has(card.nodeId) || !tree.untouched(card)) } : layout;
     tagNewMembers(boardId, stored.nodes.map((card) => card.nodeId).filter((id) => !before.has(id)));
@@ -128,8 +129,8 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
     && isTagBoard({ tags }, activeCanvas.id);
   const tagBoardMembers = tagBoardOpen && activeCanvas ? tagBoardMemberIds(allNodes, activeCanvas.id).join(",") : "";
   useEffect(() => {
-    if (tagBoardMembers) canvasWriter.reconcileTagBoard();
-  }, [tagBoardMembers]);
+    if (tagBoardOpen) canvasWriter.reconcileTagBoard(currentBoard());
+  }, [tagBoardMembers, tagBoardOpen, currentBoard]);
 
   const laidOut = useGraphLayout({
     display: tree.display,
@@ -194,7 +195,7 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
     saveCanvasData: saveBoardData,
     placeCanvasNode: placeBoardNode,
     placeExistingNote,
-    selectCanvas: canvasWriter.select,
+    selectCanvas: pane?.open ?? canvasWriter.select,
     createCanvas: canvasWriter.create,
     setCanvasNavStack,
     display: tree.display,
@@ -211,7 +212,7 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
     }
     // A card the sub-note tree draws is not stored on the board: removing it would save nothing and the tree
     // would draw it again, so say how it goes away instead.
-    const board = getActiveCanvas();
+    const board = currentBoard();
     if (tree.auto && board && board.id === canvasId && splitStoredCards(board.data.nodes, [nodeId]).fromTree.length) {
       explainTreeCards();
       return;
@@ -225,7 +226,7 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
    *  removal: its cards are the tag's members (KnowledgeWorkspace says so).
    *  Resolves to an undo that puts the cards back where they were. */
   const removeCanvasCards = useStableCallback(async (nodeIds: string[]) => {
-    const canvas = getActiveCanvas();
+    const canvas = currentBoard();
     if (!canvas || isTagBoardId(canvas.id)) return null;
     const ids = new Set(nodeIds);
     const removed = canvas.data.nodes.filter((card) => ids.has(card.nodeId));
@@ -234,7 +235,7 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
     await saveBoardData(canvas.id, { ...canvas.data, nodes: canvas.data.nodes.filter((card) => !ids.has(card.nodeId)) });
     for (const card of removed) settleCardRemoval(canvas.id, card.nodeId);
     return () => {
-      const now = getActiveCanvas();
+      const now = currentBoard();
       if (now?.id !== canvas.id) {
         return Promise.all(removed.map((card) => canvasWriter.place(canvas.id, card.nodeId, { x: card.x, y: card.y, width: card.width })));
       }
@@ -246,7 +247,7 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
   /** Delete on a group frame: the frame goes, the cards inside stay. One layout save; resolves to an undo
    *  that puts the frames back as they were (a frame another device already re-added is left alone). */
   const removeSections = useStableCallback(async (sectionIds: string[]) => {
-    const canvas = getActiveCanvas();
+    const canvas = currentBoard();
     if (!canvas) return null;
     const ids = new Set(sectionIds);
     const all = canvas.data.sections ?? [];
@@ -254,7 +255,7 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
     if (!removed.length) return null;
     await saveBoardData(canvas.id, { ...canvas.data, sections: all.filter((section) => !ids.has(section.id)) });
     return async () => {
-      const now = getActiveCanvas();
+      const now = currentBoard();
       if (now?.id !== canvas.id) return;
       const present = new Set((now.data.sections ?? []).map((section) => section.id));
       await saveBoardData(canvas.id, { ...now.data, sections: [...(now.data.sections ?? []), ...removed.filter((section) => !present.has(section.id))] });
@@ -344,7 +345,7 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
   // as a card added there; a tag's board takes no pasted cards (its cards are the tag's members).
   const moveUnder = useStableCallback((nodeId: string, parentId: string) => assignToGroup(nodeId, parentId));
   const clipboardOps = useMemo((): BoardClipboardOps => {
-    const parentOf = () => { const id = getActiveCanvas()?.id; return id && !isTagBoardId(id) ? id : null; };
+    const parentOf = () => { const id = currentBoard()?.id; return id && !isTagBoardId(id) ? id : null; };
     return {
       duplicateNote: async (nodeId) => {
         const source = getNode(nodeId);
@@ -358,16 +359,16 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
         const result = await noteWriter.create({ title: clampNoteTitle(title, NODE_TITLE_MAX), markdown, ...(parent ? { parent_id: parent } : {}) }).catch(() => null);
         return result?.node ?? null;
       },
-      placeCard: (nodeId, at) => { const id = getActiveCanvas()?.id; return id ? placeBoardNode(id, nodeId, at) : Promise.resolve(); },
+      placeCard: (nodeId, at) => { const id = currentBoard()?.id; return id ? placeBoardNode(id, nodeId, at) : Promise.resolve(); },
       connect: (source, target) => onConnect(source, target),
       removeCards: (nodeIds) => removeCanvasCards(nodeIds),
       trashNote: (nodeId) => nodeActions.delete(nodeId),
       untrashNote: (nodeId) => nodeMutations.undeleteNode(nodeId),
       insertImages: (files, at) => onInsertImages(files, at),
     };
-  }, [moveUnder, placeBoardNode, onConnect, removeCanvasCards, onInsertImages]);
+  }, [moveUnder, placeBoardNode, onConnect, removeCanvasCards, onInsertImages, currentBoard]);
   const onNodeContextMenu = useStableCallback((nodeId: string, x: number, y: number) => {
-    setSelectedId(nodeId);
+    if (pane) selectInWorkspace(nodeId); else setSelectedId(nodeId);
     setCtxMenu({ kind: "graph-node", nodeId, x, y });
   });
   const onPaneContextMenu = useStableCallback((x: number, y: number, flowX: number, flowY: number) => {
@@ -382,7 +383,7 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
     // canvas-as-node: the new board's NODE row isn't in the store until a
     // bootstrap refresh — navigate after it, or selection falls back to the
     // day note.
-    if (id) { await refresh(); setSelectedId(id); setNotesView("editor"); }
+    if (id) { await refresh(); if (pane) pane.open(id); else { setSelectedId(id); setNotesView("editor"); } }
     return id;
   });
   const hasParentCanvas = canvasNavStack.length > 0;

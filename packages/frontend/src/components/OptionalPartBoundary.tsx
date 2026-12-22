@@ -1,7 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { t } from "../lib/i18n";
 import { reportRenderError } from "../lib/reportRenderError";
-import { browserOffline, isChunkLoadError } from "../lib/lazyWithReload";
+import { chunkFailureNotice, isChunkLoadError } from "../lib/lazyWithReload";
 
 // A small part of the always-on shell that loads on use (the device notices' wording, the open ⋯ of a note) and that
 // the app can do without. When its file is not on this device (offline before lib/offlineWarmup fetched it, or an
@@ -43,10 +42,6 @@ export default class OptionalPartBoundary extends Component<Props, State> {
   }
 }
 
-/** One sentence for a part that could not be opened because its file is missing: offline, it is not on this device
- *  yet; online, this page is older than the server's files. Same wording as AppErrorBoundary. */
 export function missingPartMessage(): string {
-  return browserOffline()
-    ? t("This part of Onden is not on this device yet. Reconnect, then reload. Your notes are safe.")
-    : t("This page is running an older version of Onden. Reload to load the new one. Your notes are safe.");
+  return chunkFailureNotice().body;
 }

@@ -9,6 +9,7 @@
 //     the 404s stop at the navigation (the "new deploy" is now being served).
 // 8b: the reload guard already spent (as after a recent reload) so the error
 //     screen with its Reload button shows; the draft is kept and Reload works.
+// 8c: a temporary error leaves the page in place, including an offline manual retry.
 import { test, expect } from "@playwright/test";
 import {
   FAULTS_TAG, editor, expectColdConvergence, expectServerHas, openNote, seedNote, skipUnlessRequested, typeInNote, uniqueToken,
@@ -74,8 +75,31 @@ test("8b: with the reload guard spent, the error screen offers Reload and keeps 
   // The draft was flushed before the error screen, not left in the dead page.
   await expectServerHas(page, id, [text]);
 
+  const manualReload = page.waitForEvent("load");
   await errorScreen.getByRole("button", { name: /reload|重新載入/i }).click(); // navigation ends the 404s
+  await manualReload;
   await openNote(page, id);
   await expect.poll(() => editor(page).innerText()).toContain(text);
   await expectColdConvergence(page.context(), id, [text]);
+});
+
+test("8c: a temporary outage does not announce an update or reload, even on an offline click", { tag: FAULTS_TAG }, async ({ page }) => {
+  const id = await seedNote(page);
+  await openNote(page, id);
+  const methods = new Set<string>();
+  let navigations = 0;
+  page.on("request", request => { if (request.isNavigationRequest()) navigations++; });
+  await page.route("**/_astro/**/*.js", route => {
+    methods.add(route.request().method());
+    return route.fulfill({ status: 503, body: "" });
+  });
+  await page.locator(".note-history-link").click();
+  const errorScreen = page.locator(".app-error-boundary");
+  await expect(errorScreen.getByText("Check your connection and try reloading the page.")).toBeVisible();
+  expect(methods.has("GET")).toBe(true);
+  expect(methods.has("HEAD")).toBe(true);
+  await page.context().setOffline(true);
+  await errorScreen.getByRole("button", { name: "Reload" }).click();
+  await expect(errorScreen.getByText("No network right now. Reload once you're back online.")).toBeVisible();
+  expect(navigations).toBe(0);
 });

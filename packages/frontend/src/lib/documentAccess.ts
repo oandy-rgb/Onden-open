@@ -76,6 +76,20 @@ export function elementAtPoint(x: number, y: number): Element | null {
   return document.elementFromPoint?.(x, y) ?? null;
 }
 
+/** The note a pane shows (`data-pane-note`, set by the workspace on each side): the one `el` is in, or the one under a
+ *  viewport point. A field belongs to the note its pane showed, not only to the element: a pane's editor is reused
+ *  when its note changes. */
+export function paneNoteOf(el: Element | null): string | null {
+  return el?.closest<HTMLElement>("[data-pane-note]")?.dataset.paneNote ?? null;
+}
+export function paneNoteAt(x: number, y: number): string | null {
+  for (const pane of document.querySelectorAll<HTMLElement>("[data-pane-note]")) {
+    const box = pane.getBoundingClientRect();
+    if (x >= box.left && x < box.right && y >= box.top && y < box.bottom) return pane.dataset.paneNote ?? null;
+  }
+  return null;
+}
+
 export function activeElement(): Element | null {
   return document.activeElement;
 }

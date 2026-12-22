@@ -1,3 +1,4 @@
+import { showLanding } from "./helpers/splitLanding";
 import { evenOrderKey } from "@onden/markdown/contract";
 import { bindAccountStorage } from "../lib/accountStorage";
 // Mobile sidebar long-press drag → reparent ("into").
@@ -476,7 +477,7 @@ describe("side by side: a note dragged from the sidebar", () => {
   });
 
   it("released over the right half it opens beside, and the sidebar does not also move it", () => {
-    vi.stubGlobal("innerWidth", 1280);
+    showLanding("right");
     const drops: unknown[] = [];
     const stop = onSplitDrop((target, side) => { drops.push([target, side]); });
     const result = setup([makeNode("a"), makeNode("b")]);
@@ -493,7 +494,7 @@ describe("side by side: a note dragged from the sidebar", () => {
   });
 
   it("released over the sidebar it is the sidebar's own drop: nothing opens on the right", () => {
-    vi.stubGlobal("innerWidth", 1280);
+    showLanding("right");
     const drops: unknown[] = [];
     const stop = onSplitDrop((target, side) => { drops.push([target, side]); });
     const result = setup([makeNode("a"), makeNode("b")]);

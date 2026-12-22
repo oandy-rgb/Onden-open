@@ -14,7 +14,6 @@ import { ViewTabs, ViewStripBar, ViewStripProvider, useViewOwner, useViewStripHo
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { usePaneSize } from "../../hooks/usePaneSize";
 import { activeTabKey } from "../../lib/viewTabs";
-import { requestTagFields } from "../../lib/tagPageRequest";
 import { useCapabilities } from "../../lib/capabilities";
 import { useNoteTitleScrolledPast } from "../../lib/noteTitleVisibility";
 import RegionErrorBoundary from "../RegionErrorBoundary";
@@ -34,6 +33,7 @@ const WelcomeBanner = lazyWithReload(() => import("../WelcomeBanner"));
 
 type Props = {
   /** The note list (left), the focused node's lens (center), the inspector (right). */
+  splitPage?: { target: import("../../lib/splitView").PaneTarget; atLeft: boolean };
   sidebar: ReactNode;
   center: ReactNode;
   inspector: ReactNode;
@@ -77,7 +77,7 @@ function usePhoneBack({ mobileTab, ui, nav, onCloseInfo }: Pick<Props, "mobileTa
 }
 
 /** The notes home: the three-pane workspace around the focused note. */
-export default function NotesWorkspace({ sidebar, center, inspector, mobileTab, ui, onCloseInfo, nav, panes, welcomeActions, noteActions, nodeVersions, onAssignGroup }: Props) {
+export default function NotesWorkspace({ splitPage, sidebar, center, inspector, mobileTab, ui, onCloseInfo, nav, panes, welcomeActions, noteActions, nodeVersions, onAssignGroup }: Props) {
   const { setMode, notesView, setNotesView, viewTab } = ui;
   const viewOwner = useViewOwner(nav.pageNode, nav.pageTag);
   const online = useOnline();
@@ -117,8 +117,7 @@ export default function NotesWorkspace({ sidebar, center, inspector, mobileTab, 
         <div className="board-note-sheet__tabs">
           <ViewTabs owner={viewOwner.owner} activeKey={activeKey}
             earnsWhiteboard={viewOwner.hasBoard} retiredBoard={viewOwner.retiredBoard} canManage={viewOwner.canManage}
-            fields={viewOwner.fields} onSelect={(key) => { close(); nav.selectTab(key); }}
-            onEditFields={nav.pageTag && viewOwner.canManage ? () => { close(); requestTagFields(nav.pageTag!.id); } : undefined} />
+            fields={viewOwner.fields} onSelect={(key) => { close(); nav.selectTab(key); }} />
         </div>
         {boardNote && (
           <div className="board-note-sheet__actions">
@@ -131,7 +130,7 @@ export default function NotesWorkspace({ sidebar, center, inspector, mobileTab, 
   return (
     <BoardPhoneNavProvider value={boardNav}>
     <ViewStripProvider value={strip.slots}>
-    <section ref={pane.ref} data-pane-size={pane.size} className={classNames("overview-workspace", "obsidian-workspace", !panes.inspectorOpen && "inspector-hidden", panes.focusMode && "focus-mode", panes.sidebarCollapsed && "sidebar-collapsed")} data-mobile-tab={mobileTab}>
+    <section ref={pane.ref} data-pane-size={pane.size} className={classNames("overview-workspace", "obsidian-workspace", (splitPage || !panes.inspectorOpen) && "inspector-hidden", panes.focusMode && "focus-mode", panes.sidebarCollapsed && "sidebar-collapsed")} data-mobile-tab={mobileTab}>
       <NotesMobileTabs mobileTab={mobileTab} ui={ui} nav={nav} onAssignGroup={onAssignGroup} onCloseInfo={onCloseInfo} />
       {/* The editor's header carries ⊟ ⋯ on the content tab; every other tab of a
           note gets the same two buttons in the same place. The Info screen has none. */}
@@ -144,12 +143,11 @@ export default function NotesWorkspace({ sidebar, center, inspector, mobileTab, 
             own buttons and the note's ⋯ at the right. Always there, so switching tabs or selecting a card never
             moves anything (docs/agents/decisions-ui.md, 筆記與標籤頁的視角分頁). */}
         {stripShown && (
-          <ViewStripBar toolsRef={strip.toolsRef} moreRef={strip.moreRef}>
+          <ViewStripBar toolsRef={strip.toolsRef} moreRef={strip.moreRef} page={splitPage && viewOwner ? { ...splitPage, name: viewOwner.owner.name } : undefined}>
             {viewOwner && (
-              <ViewTabs owner={viewOwner.owner} activeKey={activeKey}
+              <ViewTabs opposite={splitPage?.atLeft === false ? "left" : "right"} owner={viewOwner.owner} activeKey={activeKey}
                 earnsWhiteboard={viewOwner.hasBoard} retiredBoard={viewOwner.retiredBoard} canManage={viewOwner.canManage}
-                fields={viewOwner.fields} onSelect={nav.selectTab}
-                onEditFields={nav.pageTag && viewOwner.canManage ? () => requestTagFields(nav.pageTag!.id) : undefined} />
+                fields={viewOwner.fields} onSelect={nav.selectTab} />
             )}
           </ViewStripBar>
         )}
@@ -158,8 +156,7 @@ export default function NotesWorkspace({ sidebar, center, inspector, mobileTab, 
           <div className="phone-view-tabs">
             <ViewTabs owner={viewOwner.owner} activeKey={activeKey}
               earnsWhiteboard={viewOwner.hasBoard} retiredBoard={viewOwner.retiredBoard} canManage={viewOwner.canManage}
-              fields={viewOwner.fields} onSelect={nav.selectTab}
-              onEditFields={nav.pageTag && viewOwner.canManage ? () => requestTagFields(nav.pageTag!.id) : undefined} />
+              fields={viewOwner.fields} onSelect={nav.selectTab} />
           </div>
         )}
         {(welcome.visible || welcome.languageOnly) && notesView === "editor" && !nav.selectedTag && (

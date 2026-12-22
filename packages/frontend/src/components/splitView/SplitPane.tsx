@@ -1,160 +1,117 @@
-import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowLeftRight, X } from "lucide-react";
-import { lazyWithReload } from "../../lib/lazyWithReload";
-import { useOnline, useTagRows, useAllNodes, useDraftOf } from "../../lib/appStore";
-import { dataSync, nodeActions } from "../../lib/data";
+import { useEffect, type ComponentProps, type ReactNode } from "react";
+import { usePageVersions } from "../../hooks/usePageVersions";
+import { useOnline, useTagRows, useAllNodes } from "../../lib/appStore";
+import { dataSync } from "../../lib/data";
 import { nodeNeedsBody } from "../../lib/api";
-import { useCapabilities } from "../../lib/capabilities";
 import { useT } from "../../lib/i18n";
 import { displayTitle } from "../../lib/noteLabel";
-import { CANVAS_TAB, CONTENT_TAB, defaultTabKey } from "../../lib/viewTabs";
-import { isModClick, type PaneTarget } from "../../lib/splitView";
-import { splitDrag } from "../../lib/splitViewStore";
-import { PanePageContext } from "../../lib/moduleAddress";
+import { nodeIndexOf } from "../../lib/nodeIndex";
+import { CANVAS_TAB, CONTENT_TAB } from "../../lib/viewTabs";
+import type { PaneTarget } from "../../lib/splitView";
 import { viewLabel } from "../../hooks/shellNavigation";
 import { usePaneSize } from "../../hooks/usePaneSize";
-import { Button, Menu, MenuItem, keepFocus, usePopover } from "../ui";
-import { OwnerViewPane, useOwnerTabs, useViewOwner } from "../viewTabs";
+import { NoteTabActions, type NoteActionsWiring } from "../WiredNoteActions";
+import { ViewTabs, ViewStripBar, ViewStripProvider, useViewStripHost, useViewOwner } from "../viewTabs";
 import EmptyState from "../EmptyState";
-import SecondaryLensOutlet from "../SecondaryLensOutlet";
-import QuickNote from "./QuickNote";
+import { PaneEditor, PaneView, type FunctionPageProps } from "../workspace";
+import type { useOverviewMode } from "../../hooks/useOverviewMode";
 
-const OverviewPreview = lazyWithReload(() => import("../OverviewPreview"));
-import "./SplitView.css";
-import { TAG_NODE_TYPE } from "@onden/markdown/contract";
-import { nodeIndexOf } from "../../lib/nodeIndex";
-
-const SchemaLens = lazyWithReload(() => import("../tagPage"));
-
-type OutletProps = Omit<Parameters<typeof SecondaryLensOutlet>[0], "mode" | "onOpenNote" | "onOpenNoteFromAgenda" | "moduleTarget" | "onImmersiveChange">;
+type OutletProps = Pick<FunctionPageProps, "refresh" | "dueSoon" | "openModule">;
 
 type Props = {
+  board?: ReactNode;
+  home: Pick<ComponentProps<typeof PaneEditor>["home"], "onOpenToday" | "onSetTodayMood">;
   target: PaneTarget;
   swapped?: boolean;
   outlet: OutletProps;
-  /** Open a note on the LEFT (a function page here never replaces itself). */
-  onOpenNoteLeft: (id: string) => void;
+  openWikilink: ReturnType<typeof useOverviewMode>["openWikilink"];
+  openTagsOverview?: () => void;
+  destination: () => (id: string) => void;
   /** The note's view in this pane changed. */
   onChangeTarget: (target: PaneTarget) => void;
-  onSwap: () => void;
-  onClose: () => void;
+  noteActions?: NoteActionsWiring;
   refresh: () => Promise<void>;
 };
 
-/** The right pane: a header (name · view ▾ for a note or tag, the function's
- *  name for a page; ⇄ swap; ✕ close) over the same components the left side
- *  uses — a function page is the one SecondaryLensOutlet, a saved view is
- *  OwnerViewPane, a tag's page is the tag page. A note's TEXT is read here
- *  and written through 「記一下」 (QuickNote): only the left side has an
- *  editor, so two editors never hold one note (docs/agents/decisions-ui.md). */
-export default function SplitPane({ target, swapped, outlet, onOpenNoteLeft, onChangeTarget, onSwap, onClose, refresh }: Props) {
+function PaneFrame({ name, swapped, noteId, children }: { name: string; swapped?: boolean; noteId?: string; children: ReactNode }) {
   const t = useT();
-  const pane = usePaneSize(false); // the right side exists only on a computer (canSplit), never in the phone layout
+  const pane = usePaneSize(false);
+  return (
+    <aside ref={pane.ref} data-pane-size={pane.size} className="split-pane" data-pane-note={noteId} aria-label={swapped ? name : t("Right side: {name}", { name })} data-split-side="right" data-pane-id="B">
+      {children}
+    </aside>
+  );
+}
+
+export default function SplitPane({ target, outlet, ...props }: Props) {
+  const t = useT();
+  if (target.kind === "note") return <PaneNote {...props} openModule={outlet.openModule} target={target} />;
+  const follow = (id: string) => props.destination()(id);
+  return (
+    <PaneFrame name={t(viewLabel(target.mode))} swapped={props.swapped}>
+      <PaneView {...outlet} page={target} change={props.onChangeTarget} atLeft={!!props.swapped}
+        moduleTarget={null} onImmersiveChange={() => {}} onOpenNote={follow} onOpenNoteFromAgenda={follow} />
+    </PaneFrame>
+  );
+}
+
+type NoteProps = Omit<Props, "target" | "outlet"> & Pick<OutletProps, "openModule"> & { target: Extract<PaneTarget, { kind: "note" }> };
+
+function PaneNote({ target, home, openModule, board, swapped, openWikilink, openTagsOverview, destination, onChangeTarget, noteActions, refresh }: NoteProps) {
+  const t = useT();
   const nodes = useAllNodes();
   const tags = useTagRows();
   const online = useOnline();
-  const { canEdit } = useCapabilities(online);
-  const node = target.kind === "note" ? nodeIndexOf(nodes).get(target.id) ?? null : null;
+  const node = nodeIndexOf(nodes).get(target.id) ?? null;
   // A large workspace keeps bodies out of memory (lib/slimMode.ts) and hydrates only the left's note:
-  // the right one is fetched here, or it would read as a title over nothing.
-  const needsBody = !!node && nodeNeedsBody(node);
-  // Offline there is nothing to fetch from: it is fetched when the connection comes back.
-  useEffect(() => { if (needsBody && node && online) void dataSync.hydrateNode(node.id); }, [needsBody, node?.id, online]); // eslint-disable-line react-hooks/exhaustive-deps -- keyed on the note, whether its body is missing, and the connection
-  // 並排: the note open in the left editor shows here as it is typed (the draft), not as last saved.
-  const draft = useDraftOf(node?.id);
-  const tag = target.kind === "note" && !node ? tags?.find((g) => g.id === target.id) ?? null : null;
+  // the right one is fetched here, or it would read as a title over nothing. Like the first pane, the device's
+  // copy is read even offline; the fetch is tried again when the connection comes back.
+  const missingId = node && nodeNeedsBody(node) ? node.id : null;
+  useEffect(() => { if (missingId) void dataSync.hydrateNode(missingId); }, [missingId, online]);
+  // A tag can also have a readable body. As in useWorkspaceFocus, the catalog
+  // decides which page and view tabs to show, independently of that body.
+  const tag = tags?.find((g) => g.id === target.id) ?? null;
   const info = useViewOwner(node, tag);
-  const ownerRef = useMemo(() => (info ? { kind: info.owner.kind, id: info.owner.id } : null), [info?.owner.kind, info?.owner.id]); // eslint-disable-line react-hooks/exhaustive-deps -- keyed by the owner's identity
-  const activeKey = target.kind === "note" ? target.tab : CONTENT_TAB;
-  const { tabs, status } = useOwnerTabs(ownerRef, { earnsWhiteboard: info?.hasBoard ?? false, canManage: info?.canManage ?? false, activeKey, retiredBoard: info?.retiredBoard });
-  // 「內容」 was removed from the note's tab row (here or on the left, which read the same views): this side shows the
-  // note's default tab instead of a tab no row names. Once the views are known; a saved view's id stays valid until they say otherwise.
-  const tabGone = target.kind === "note" && !!info && status === "ready" && !tabs.some((tab) => tab.key === activeKey);
-  useEffect(() => {
-    if (tabGone && target.kind === "note" && target.tab === CONTENT_TAB) onChangeTarget({ ...target, tab: defaultTabKey(tabs) });
-  }, [tabGone, target, tabs, onChangeTarget]);
-  const [viewMenu, setViewMenu] = useState(false);
-  const pop = usePopover<HTMLButtonElement>({ open: viewMenu, onClose: () => setViewMenu(false), placement: "bottom-start" });
-
-  const name = target.kind === "page" ? t(viewLabel(target.mode)) : info?.owner.name ?? displayTitle(node?.title);
-  const tabName = tabs.find((tab) => tab.key === activeKey)?.name ?? t("Content");
-
-  const follow = (id: string) => {
-    if (isModClick(performance.now())) onOpenNoteLeft(id);
-    else onChangeTarget({ kind: "note", id, tab: CONTENT_TAB });
-  };
-  // One value per destination: the page's effects depend on it, so a new object each render would rerun them.
-  const pageContext = useMemo(() => target.kind === "page" ? { page: target, change: onChangeTarget } : null, [target, onChangeTarget]);
-
+  const activeKey = target.tab;
+  const selectTab = (tab: string) => onChangeTarget({ ...target, tab });
+  const strip = useViewStripHost(true);
+  const versions = usePageVersions(node);
+  const name = info?.owner.name ?? displayTitle(node?.title);
+  const follow = (id: string) => destination()(id);
   let body: ReactNode;
-  if (target.kind === "page") {
-    body = <PanePageContext.Provider value={pageContext ?? { page: target, change: onChangeTarget }}>
-      <SecondaryLensOutlet {...outlet} mode={target.mode} moduleTarget={null} onImmersiveChange={() => {}}
-        onOpenNote={follow} onOpenNoteFromAgenda={follow} />
-    </PanePageContext.Provider>;
-  } else if (!node && !tag) {
+  if (!node && !tag) {
     body = <EmptyState variant="notFound" size="inline" title={t("This note is no longer available.")} />;
   } else if (target.tab === CANVAS_TAB) {
-    body = <EmptyState size="inline" title={t("The whiteboard opens on the left. Use ⇄ to bring it there.")} />;
-  } else if (target.tab !== CONTENT_TAB && info) {
-    body = <OwnerViewPane info={info} viewId={target.tab} onOpenNote={follow} onOpenView={(key) => onChangeTarget({ ...target, tab: key })} onSaved={refresh} />;
-  } else if (tag) {
-    body = (
-      <Suspense fallback={<div className="lazy-loading-pane" />}>
-          <SchemaLens tag={tag} online={online} onSaved={refresh} nodes={nodes} onOpenNode={follow} allTags={tags ?? []}
-          onDeleteNode={nodeActions.delete} canManage={canEdit({ node_type: TAG_NODE_TYPE, space_id: null })} onOpenTagsOverview={() => {}} />
-      </Suspense>
-    );
+    body = <div className="split-board">{board}</div>;
   } else if (node) {
     body = (
-      <>
-        {/* The note page's own preview (OverviewPreview, in the note's type and measure): the right
-            reads exactly like 預覽 on the left. */}
-        <div className="obsidian-main note-document split-pane-text" data-split-text>
-          <h1 className="view-pane-title">{displayTitle(node.title)}</h1>
-          <Suspense fallback={<div className="obsidian-preview obsidian-preview--md" />}>
-            <OverviewPreview draft={draft ?? node.markdown ?? ""} nodes={nodes} from={node} onOpenWikilink={(_slug, nodeId) => {
-              // A plain click opens where it was clicked (the right stays the right); Ctrl/⌘ sends it to the other side.
-              if (!nodeId) return;
-              follow(nodeId);
-            }} />
-          </Suspense>
-        </div>
-        {/* 並排 (this note is in the left editor): written there, so no second writer here. */}
-        {draft === null && <QuickNote noteId={node.id} />}
-      </>
+      <div className="split-pane-text" data-split-text>
+        <PaneEditor key={node.id} paneNode={node}
+          home={{ ...home, onOpenNode: follow, onOpenTagView: follow, onOpenModule: openModule }}
+          noteActions={noteActions} nodeVersions={versions} onCreateFirst={() => {}} onFollowLink={follow}
+          onOpenCanvas={id => onChangeTarget({ kind: "note", id, tab: CANVAS_TAB })}
+          onOpenWikilink={(label, targetId, blockId) => void openWikilink(label, targetId, node.id, blockId, destination())} />
+      </div>
     );
   }
 
   return (
-    <aside ref={pane.ref} data-pane-size={pane.size} className="split-pane" aria-label={swapped ? name : t("Right side: {name}", { name })} data-split-side="right" data-pane-id="B">
-      <header className="split-pane-head">
-        <span className="split-pane-name"
-          draggable onDragStart={(event) => { event.dataTransfer.setData("text/plain", name); event.dataTransfer.effectAllowed = "move"; splitDrag.begin(target, "right-header"); }}
-          onDragEnd={() => { splitDrag.cancel(); }}
-          title={swapped ? t("Swap sides") : t("Drag to the left to read it there")}>{name}</span>
-        {target.kind === "note" && tabs.length > 1 && (
-          <>
-            <Button ref={pop.anchor} variant="ghost" size="sm" aria-haspopup="menu" aria-expanded={viewMenu}
-              onClick={() => setViewMenu((open) => !open)}>· {tabName} ▾</Button>
-            {viewMenu && (
-              <Menu popover={pop} label={t("Views of {name}", { name })}>
-                {tabs.map((tab) => (
-                  <MenuItem key={tab.key} onSelect={() => onChangeTarget({ ...target, tab: tab.key })}>{tab.name}</MenuItem>
-                ))}
-              </Menu>
-            )}
-          </>
+    <PaneFrame name={name} swapped={swapped} noteId={target.kind === "note" ? target.id : undefined}>
+      <ViewStripProvider value={strip.slots}>
+        <ViewStripBar toolsRef={strip.toolsRef} moreRef={strip.moreRef} page={{ target, name, atLeft: swapped === true }}>
+          {info && (
+            <ViewTabs opposite={swapped ? "right" : "left"} owner={info.owner} activeKey={activeKey} earnsWhiteboard={info.hasBoard} retiredBoard={info.retiredBoard}
+              canManage={info.canManage} fields={info.fields} onSelect={selectTab} />
+          )}
+        </ViewStripBar>
+        {node && !tag && activeKey !== CONTENT_TAB && noteActions && (
+          <NoteTabActions node={node} wiring={noteActions} nodeVersions={versions} onSelectNode={follow} />
         )}
-        <span className="split-pane-spacer" />
-        <Button data-pane-swap variant="icon" size="sm" aria-label={t("Swap sides")} title={t("Swap sides")} onMouseDown={keepFocus} onClick={onSwap}>
-          <ArrowLeftRight size={16} aria-hidden="true" />
-        </Button>
-        <Button variant="icon" size="sm" aria-label={swapped ? t("Close the left side") : t("Close the right side")} title={swapped ? t("Close the left side") : t("Close the right side")} onClick={onClose}>
-          <X size={16} aria-hidden="true" />
-        </Button>
-      </header>
-      <div className="split-pane-body">{body}</div>
-    </aside>
+        <div className="split-pane-body">
+          <PaneView owner={info} tag={tag} activeKey={activeKey} onOpenNote={follow} onOpenView={selectTab}
+            refresh={refresh} openTagsOverview={openTagsOverview}>{body}</PaneView>
+        </div>
+      </ViewStripProvider>
+    </PaneFrame>
   );
 }

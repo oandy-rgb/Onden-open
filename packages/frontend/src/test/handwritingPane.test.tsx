@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { announceDrawingRestored } from "../lib/drawingChanges";
 import HandwritingPane from "../modules/handwriting/HandwritingPane";
 import { apiFetch, type ContentNode } from "../lib/api";
 import { saveInk } from "../lib/data/inkWriter";
@@ -12,13 +13,14 @@ import { noteDoc, notePages, type InkDocument, type InkPages } from "@onden/mark
 
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), apiFetch: vi.fn() }));
 vi.mock("../lib/data/inkWriter", async (original) => ({ ...await original<typeof import("../lib/data/inkWriter")>(), saveInk: vi.fn((await import("./helpers/inkSaveFake")).savedAsSent) }));
-const seen = vi.hoisted(() => ({ pages: undefined as unknown, readOnly: undefined as unknown, notice: undefined as unknown }));
+const seen = vi.hoisted(() => ({ notebook: undefined as unknown, pages: undefined as unknown, readOnly: undefined as unknown, notice: undefined as unknown }));
 vi.mock("../components/InkNodeView", () => ({
-  default: ({ initialPages, onPagesChange, readOnly, readOnlyNotice }: { initialPages: InkPages; onPagesChange: (pages: InkPages, options?: { keepalive?: boolean }) => void; readOnly?: boolean; readOnlyNotice?: string }) => {
+  default: ({ notebook, initialPages, onPagesChange, readOnly, readOnlyNotice }: { notebook?: { snapshot: () => InkPages }; initialPages: InkPages; onPagesChange: (pages: InkPages, options?: { keepalive?: boolean }) => void; readOnly?: boolean; readOnlyNotice?: string }) => {
+    seen.notebook = notebook;
     seen.pages = initialPages;
     seen.readOnly = readOnly;
     seen.notice = readOnlyNotice;
-    return <button onClick={() => onPagesChange(notePages({ ...(noteDoc(initialPages) as InkDocument), erased: { s1: [[0, 0]] } }), { keepalive: true })}>pages</button>;
+    return <button onClick={() => onPagesChange(notePages({ ...(noteDoc(notebook?.snapshot() ?? initialPages) as InkDocument), erased: { s1: [[0, 0]] } }), { keepalive: true })}>pages</button>;
   },
 }));
 
@@ -50,6 +52,31 @@ describe("the 手寫 tab", () => {
     expect(doc).toMatchObject({ erased: { s1: [[0, 0]] } });
     expect(base).toMatchObject({ strokes: [{ id: "s1" }], erased: {} });
     expect(options).toMatchObject({ attr: "note_ink", keepalive: true });
+  });
+
+  it("shares the open book until the last view closes, starting afresh on restore", async () => {
+    const a = pane([{ key: "note_ink", value: JSON.stringify(page) }]);
+    await screen.findByRole("button", { name: "pages" });
+    const first = seen.notebook;
+    expect(first).toBeDefined();
+    const b = pane([]);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "pages" })).toHaveLength(2));
+    expect(seen.notebook).toBe(first);
+    fireEvent.click(screen.getAllByRole("button", { name: "pages" })[1]!);
+    expect(vi.mocked(saveInk).mock.calls[0]?.[2]).toMatchObject({ strokes: [{ id: "s1" }] });
+    a.unmount();
+    const c = pane([]);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "pages" })).toHaveLength(2));
+    expect(seen.notebook).toBe(first);
+    act(() => announceDrawingRestored(node.id));
+    await waitFor(() => expect(seen.notebook).not.toBe(first));
+    const restored = seen.notebook;
+    expect(restored).toBeDefined();
+    b.unmount();
+    c.unmount();
+    pane([]);
+    await screen.findByRole("button", { name: "pages" });
+    expect(seen.notebook).not.toBe(restored);
   });
 
   it("starts empty when the note has no strokes yet", async () => {

@@ -19,7 +19,7 @@ import { bindAccountStorage } from "../lib/accountStorage";
 import { resetProtocolGate } from "../lib/protocolGate";
 import { SERVER_PROTOCOL_HEADER, CLIENT_PROTOCOL } from "@onden/markdown";
 import DeviceNotices from "../components/DeviceNotices";
-import QuickNote from "../components/splitView/QuickNote";
+import CanvasNotePicker from "../components/CanvasNotePicker";
 import { setLocalCopy, _resetLocalCopyForTests } from "../lib/localCopyState";
 import { loadDeviceNoticesShown } from "./helpers/lazyShellParts";
 
@@ -82,12 +82,12 @@ describe("watching the server's build on API responses", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  // The workspace never reloads by itself (lib/buildVersion.ts): text typed into a box that is not a note draft (「記一下」,
+  // The workspace never reloads by itself (lib/buildVersion.ts): text typed into a box that is not a note draft (a search box,
   // the AI chat, a rename) lives only in that component, and no draft check can see it. The loading screens do
   // (bootFlowWatchdog.test.tsx): nothing is typed there yet.
-  it("text typed into 「記一下」 stays when the server says another build: no reload, only the notice", async () => {
-    render(<QuickNote noteId="n" />);
-    const box = screen.getByRole("textbox", { name: "Jot down" }) as HTMLInputElement;
+  it("text typed into a search box stays when the server says another build: no reload, only the notice", async () => {
+    render(<CanvasNotePicker canvasId="board" onAdd={vi.fn()} onAdded={vi.fn()} onClose={vi.fn()} />);
+    const box = screen.getByLabelText("Search notes to add…") as HTMLInputElement;
     box.focus();
     fireEvent.change(box, { target: { value: "half a thought" } });
     respondWith("build-b");

@@ -227,3 +227,50 @@ describe("undoTarget", () => {
     expect(pick({ tool: "hand", images: null, imageSelected: true })).toBe("drawing");
   });
 });
+
+it("a peer sees images without inheriting handles and cancelling a drag never removes its edit", () => {
+  const layer = {};
+  const save = vi.fn();
+  const a = new PageImagesController({ layer, initial: null, save });
+  const b = new PageImagesController({ layer, initial: null, save });
+  const photo = a.addImage("page", NEW)!;
+  expect(b.images("page")).toEqual([photo]);
+  expect(b.getSelection()).toBeNull();
+  a.preview("page", photo.id, { x: 250 });
+  const other = b.addImage("page", NEW)!;
+  a.cancelPreview();
+  expect(a.image("page", other.id)).toEqual(other);
+  a.undo();
+  expect(b.getSelection()).toBeNull();
+  expect(b.images("page")).toHaveLength(1);
+  expect(save.mock.calls[1]![1]).toBe(save.mock.calls[0]![0]);
+});
+
+it("a late reader cannot overwrite a newer image format in the open notebook", () => {
+  const layer = {};
+  const save = vi.fn();
+  const current = new PageImagesController({ layer, initial: null, save });
+  const newer = new PageImagesController({ layer, initial: JSON.stringify({ v: 2, pages: {} }), save });
+  expect(newer.readOnly).toBe(true);
+  expect(current.addImage("page", NEW)).toBeUndefined();
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("closing the second view neither commits a drag preview nor restores an old selection on undo", () => {
+  const layer = {};
+  const save = vi.fn();
+  const a = new PageImagesController({ layer, initial: null, save });
+  const b = new PageImagesController({ layer, initial: null, save });
+  const stop = b.subscribe(vi.fn());
+  const photo = a.addImage("page", NEW)!;
+  b.select("page", photo.id);
+  a.removeImage("page", photo.id);
+  a.undo();
+  expect(b.getSelection()).toBeNull();
+  a.preview("page", photo.id, { x: 240 });
+  stop();
+  b.dispose();
+  a.cancelPreview();
+  expect(a.image("page", photo.id)).toEqual(photo);
+  expect(save).toHaveBeenCalledTimes(3);
+});

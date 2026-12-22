@@ -15,7 +15,8 @@ import {
   type Bootstrap, type ContentNode, type InboxEvent, type InboxFacets, type InboxGroup,
   type NodeAttribute, type PendingApproval,
 } from "../api";
-import { hasPendingWrite } from "./writeQueue";
+import { isWritingNode } from "./writeLifecycle";
+import { getWriteEpoch, hasPendingWrite } from "./writeQueue";
 import { isInkPageAttr } from "@onden/markdown";
 import { dedupedGet } from "./queryCache";
 import { writeTargets, type TargetedWrite } from "../pendingWriteTargets";
@@ -138,6 +139,28 @@ const notes = {
   },
   /** One attribute row of one note as this device last saw it (type and "shares to children" flag included). */
   attributeRecord: (id: string, key: string) => localCopy.attributeRecord(id, key),
+  /** A handwriting tab's page list and strokes as the server holds them together, from one read: what a book that lists PDF pages
+   *  needs to tell a page order or a replaced file from a stroke, since the sparse strokes do not name their file. Null — and
+   *  never the on-device copy — when the server cannot answer, a write of this note is queued, being made, or begins during the
+   *  read: this device's own change is not another device's. */
+  async listedInk(id: string): Promise<{ pages: string | null; ink: string | null } | null> {
+    const epoch = getWriteEpoch();
+    const busy = () => isWritingNode(id) || getWriteEpoch() !== epoch;
+    const queued = () => hasPendingWrite((write: TargetedWrite) => writeTargets(write)
+      .some((target) => target.kind === "node" && target.id === id && target.part?.split("/")[0] === "attributes"));
+    try {
+      if (busy() || await queued()) return null;
+      const rows = await readWithDeadline(async (signal) => {
+        const res = await apiFetch(`/api/nodes/${id}/attributes?keys=note_pages,note_ink`, { signal, cache: "no-store" });
+        return res.ok ? await res.json() as Array<{ key: string; value: string }> : null;
+      });
+      if (!rows || busy() || await queued()) return null;
+      const value = (key: string) => rows.find((row) => row.key === key)?.value ?? null;
+      return { pages: value("note_pages"), ink: value("note_ink") };
+    } catch {
+      return null;
+    }
+  },
   /** Some attribute values of one note. While a write to its attributes is
    *  queued, or (with `fallback: true`, the default) when the server cannot answer, the on-device copy answers. */
   async attributeValues<K extends string>(id: string, keys: readonly K[], { fallback = true }: { fallback?: boolean } = {}): Promise<Record<K, string | null>> {

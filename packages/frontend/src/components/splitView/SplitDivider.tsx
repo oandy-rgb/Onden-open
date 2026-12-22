@@ -13,7 +13,7 @@ export default function SplitDivider({ fit, swapped }: { fit: SplitFit; swapped?
   const move = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.parentElement?.getBoundingClientRect();
     if (!dragging.current || !box || box.width <= 0) return;
-    setRatio(fit.at(swapped ? box.right - event.clientX + fit.sidebar : event.clientX - box.left));
+    setRatio(fit.at(event.clientX - box.left, swapped));
   };
   const end = () => { if (dragging.current) { dragging.current = false; commitRatio(); } };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {

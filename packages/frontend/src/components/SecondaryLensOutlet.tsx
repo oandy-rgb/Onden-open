@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from "react";
 import { lazyWithReload } from "../lib/lazyWithReload";
-import { addToast, useOnline, useTagRows, useAllNodes, useEdges, useOverviewSelectedNode } from "../lib/appStore";
+import { addToast, useOnline, useTagRows, useAllNodes, useEdges } from "../lib/appStore";
 import type { AppView } from "../hooks/useUrlLocation";
 import type { useDueSoonNotifications } from "../hooks/useDueSoonNotifications";
 import { useModuleFilter, useTasksEnabled } from "../hooks/useModuleFilter";
@@ -14,6 +14,7 @@ const ReadingScreen = lazyWithReload(() => import("./ReadingScreen"));
 
 type Props = {
   mode: AppView;
+  selectedNodeId: string | null;
   refresh: () => Promise<void>;
   /** Open a note in place (the mobile-safe chokepoint). */
   onOpenNote: (id: string) => void;
@@ -29,14 +30,13 @@ type Props = {
  *  three-column layout in BuilderApp): tasks, graph, timeline, module
  *  screens and the reading hub. Renders nothing for a view it does not own. */
 export default function SecondaryLensOutlet({
-  mode, refresh, onOpenNote, onOpenNoteFromAgenda,
+  mode, selectedNodeId, refresh, onOpenNote, onOpenNoteFromAgenda,
   dueSoon, openModule, moduleTarget, onImmersiveChange,
 }: Props) {
   const online = useOnline();
   const nodes = useAllNodes();
   const edges = useEdges();
   const tags = useTagRows();
-  const overviewSelectedNode = useOverviewSelectedNode();
   const isModuleImported = useModuleFilter();
   const tasksOn = useTasksEnabled();
   const tasksModuleId = shellFeatureModule("tasks");
@@ -65,7 +65,7 @@ export default function SecondaryLensOutlet({
     graph: () => (
       <Suspense fallback={<div className="lazy-loading-pane u-fill" />}>
         <GraphScreen
-          selectedNodeId={overviewSelectedNode?.id ?? null}
+          selectedNodeId={selectedNodeId}
           nodes={nodes}
           edges={edges}
           tags={tags ?? []}

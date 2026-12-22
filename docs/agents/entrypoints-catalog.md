@@ -544,7 +544,44 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（144）
+## 共用邏輯（148）
+
+### 取得目前窗格的白板與選取
+
+- 入口：`frontend/src/hooks/useBoardPane.ts`（`useBoardPane`）　項目 `board-pane`
+- 寫法：`import { useBoardPane } from "./hooks/useBoardPane";
+const { canvas, selectedId } = useBoardPane();`
+- 取代：白板工具一律讀取工作空間的主白板
+- 為什麼：白板可同時開兩個視野，共用布局但各自選卡。
+
+### 讓共用編輯指令只作用於目前窗格
+
+- 入口：`frontend/src/lib/paneCommands.ts`（`PaneCommandsActive`）　項目 `pane-commands`
+- 寫法：`import { useContext } from "react";
+import { PaneCommandsActive } from "./lib/paneCommands";
+const commandsActive = useContext(PaneCommandsActive);`
+- 取代：兩個編輯器都處理同一個全域指令
+- 為什麼：焦點移到面板或兩邊讀同一篇時，仍由工作空間記得指令所屬的窗格。
+
+### 並排筆記在上一頁與下一頁放回各自的閱讀位置
+
+- 入口：`frontend/src/hooks/usePageScrollRestore.ts`（`usePaneReading`、`PaneReading`）　項目 `pane-reading`
+- 寫法：`import { useRef } from "react";
+import { usePaneReading } from "./hooks/usePageScrollRestore";
+const mainRef = useRef<HTMLElement>(null);
+const scrollMemory = usePaneReading(mainRef, "note-id", "editor");`
+- 取代：依筆記編號或畫面左右共用捲動位置
+- 為什麼：每次造訪各自保留位置，交換時跟著窗格移動。
+
+### 在另一個窗格編輯筆記或讀同篇即時草稿
+
+- 入口：`frontend/src/lib/data/drafts.ts`（`drafts`）　項目 `note-drafts`
+- 寫法：`import { drafts } from "./lib/data";
+import type { ContentNode } from "./lib/api";
+declare const node: ContentNode;
+const snapshot = drafts.useSnapshot(node.id); // 在 effect 中 return drafts.join(node)`
+- 取代：各窗格另存草稿或讀取另一側的選取狀態
+- 為什麼：筆記擁有文字、保存期限與重試，檢視各自持有游標與選取。
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -605,7 +642,7 @@ export const fit = fitSplit(1280, 0.5, 240, 0);`
 
 ### 要把筆記、視角或功能頁開在右邊（並排），或關掉右邊
 
-- 入口：`frontend/src/lib/splitViewStore.ts`（`requestSplitOpen`、`requestSplitClose`）　項目 `split-open`
+- 入口：`frontend/src/lib/splitViewStore.ts`（`requestSplitOpen`）　項目 `split-open`
 - 寫法：`import { requestSplitOpen } from "./lib/splitViewStore";`
 - 取代：直接呼叫 setRight、自己做一份並排預覽
 - 守門：`guard:interactionOwners`
@@ -1024,13 +1061,14 @@ export const Book = PageBook;`
 
 ### 要在一本多頁的畫面裡管各頁引擎的編輯（誰改了哪一頁、復原到哪一頁、離開時寫回）
 
-- 入口：`frontend/src/lib/ink/index.ts`（`InkPageSession`）　項目 `ink-page-session`
-- 寫法：`import { InkPageSession } from "./lib/ink";
+- 入口：`frontend/src/lib/ink/index.ts`（`InkPageSession`、`InkNotebook`）　項目 `ink-page-session`
+- 寫法：`import { InkNotebook, InkPageSession } from "./lib/ink";
 import { withPageDoc, type InkPages } from "@onden/markdown/ink";
+export const notebook = new InkNotebook();
 export const session = new InkPageSession<InkPages>((pages, key, doc) => withPageDoc(pages, key, doc));
 export const edited = (pages: InkPages) => session.apply(pages);`
 - 取代：每個畫面自己記哪些頁面的引擎有未存的修改、復原要找哪一頁
-- 為什麼：每頁一個引擎，頁面捲遠了引擎會被收掉：session 記著每個引擎的修改，被收掉時先交回信封，復原作用在最後畫的那一頁。PDF 與手寫筆記共用；怎麼把一頁寫進自己的信封由外殼提供。
+- 為什麼：同一本手寫筆記的畫面共用 InkNotebook。每個可見頁面各有引擎，同頁共用筆跡和復原紀錄。頁面捲遠了引擎會被收掉：session 記著每個引擎的修改，被收掉時先交回信封，復原作用在最後畫的那一頁。PDF 與手寫筆記共用；怎麼把一頁寫進自己的信封由外殼提供。
 
 ### 要用墨水顏色與筆的預設
 

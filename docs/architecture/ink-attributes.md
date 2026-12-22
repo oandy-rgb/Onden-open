@@ -35,6 +35,14 @@
 被拒的值後來又被伺服器收下時（例如被拒的 a+b，之後畫 c 再復原 c），它就是伺服器有的版本：以它為 base 的擦除不換 base
 （`writeRecovery.settleAcceptedSave`），否則擦掉的筆畫會被合併回來。
 
+「手寫」分頁開著時，另一台裝置的筆跡與頁序（只有新增的筆跡和同一批頁面的另一種排列）由共用的 `InkNotebook.adopt` 收進來，來源是本分頁存檔的回答或同步送來的 `note_ink`／`note_pages`，列有 PDF 的書一律先讀一次伺服器的清單與筆跡才採納（讀不到就欠著，下次再讀）；
+規則與例外見 [decisions-canvas.md](../agents/decisions-canvas.md)「另一台的筆跡出現在開著的手寫分頁」。收下後 `InkSaver` 的基底才換成伺服器的原文；沒收下就維持原樣，下一次存檔照三方合併；整頁增刪等收不下的差異，窗格頂端會提示重新開啟。
+
+## 已確認換檔時的未送筆跡
+
+`note_ink` 不含 PDF 的檔案身分。讀回的清單證實同一個頁鍵前綴換了 PDF 時，舊書停止寫入。若仍有未送的筆畫，`keepReplacedPdfInk(nodeId, doc, reason)`
+把原書的完整筆跡交給 `preserveDirectRejection`，使用者能從復原區取回。這份副本不送出、不進離線佇列、不更新鏡像；已經送出或在佇列裡的寫入仍由原本的保存流程處理。
+
 ## 每一處 `ink_data` 是改還是不用改
 
 | 位置 | 判定 | 理由 |

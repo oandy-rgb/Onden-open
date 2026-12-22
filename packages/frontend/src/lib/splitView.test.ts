@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  clampRatio, decodePane, defaultRightNote, dropSideAt, encodePane, isModClick, notePress, samePane,
+  clampRatio, decodePane, defaultRightNote, encodePane, isModClick, notePress, samePane,
   type PaneTarget,
 } from "./splitView";
 
@@ -24,14 +24,7 @@ describe("a pane's destination in text", () => {
   });
 });
 
-describe("where a drag lands", () => {
-  it("the right half of the window is the right side", () => {
-    expect(dropSideAt(900, 1280)).toBe("right");
-    expect(dropSideAt(640, 1280)).toBe("right");
-    expect(dropSideAt(639, 1280)).toBe("left");
-    expect(dropSideAt(-1, 1280)).toBeNull();
-    expect(dropSideAt(10, 0)).toBeNull();
-  });
+describe("the split ratio", () => {
   it("preserves wide-screen preferences independently of the current screen", () => {
     expect(clampRatio(0.1)).toBe(0.1);
     expect(clampRatio(0.9)).toBe(0.9);

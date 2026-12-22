@@ -405,7 +405,6 @@
     "components/tagPage/useTagBlocks.ts": 1,
     "components/ui/Sheet.tsx": 1,
     "components/useEditorLinkFollow.tsx": 1,
-    "components/viewTabs/useAddView.ts": 1,
     "hooks/useAgentMentions.ts": 1,
     "hooks/useAiSuggestions.ts": 1,
     "hooks/useBlockCitations.ts": 1,

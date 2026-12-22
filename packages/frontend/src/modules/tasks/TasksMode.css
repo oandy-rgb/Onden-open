@@ -94,3 +94,7 @@ button.tasks-reminder--cta:focus-visible {
 .tasks-section-head { display: flex; align-items: center; gap: var(--ac-space-2); }
 .tasks-section-head .tasks-section-title { margin: 0 0 var(--ac-space-2); }
 .tasks-section-note { color: var(--ac-muted); font-size: var(--ac-fs-caption); }
+
+@container tasks-page (width <= 900px) {
+  .tasks-mode-body:has(> .day-pane.is-wide) { padding-inline: var(--ac-space-4); }
+}

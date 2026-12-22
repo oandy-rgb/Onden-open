@@ -38,7 +38,7 @@ const measure = (page) => page.evaluate(() => {
   const pane = document.querySelector(".handwriting-pane");
   const nav = document.querySelector(".mobile-bottom-nav");
   const splitBody = pane?.closest(".split-pane-body");
-  const tabs = [...document.querySelectorAll(".center-lens-bar, .phone-view-tabs, .split-pane-head")].find(shown);
+  const tabs = [...document.querySelectorAll(".center-lens-bar, .phone-view-tabs")].find(shown);
   return {
     vh: innerHeight, docHeight: document.scrollingElement.scrollHeight,
     // The area's bottom: the screen, or the bottom navigation / the side pane's body when those are what ends it.

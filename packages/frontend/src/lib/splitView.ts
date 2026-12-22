@@ -36,13 +36,6 @@ export const samePane = (a: PaneTarget | null, b: PaneTarget | null): boolean =>
   !!a && !!b && encodePane(a) === encodePane(b) && (a.kind !== "page" || b.kind !== "page" ||
     (a.focusId === b.focusId && a.moduleAddress === b.moduleAddress && a.nodeId === b.nodeId));
 
-/** Which side of a window `width` wide a pointer at `x` is over, or null when
- *  it is outside. Used by every drag source, so there is one drop rule. */
-export function dropSideAt(x: number, width: number): Side | null {
-  if (!(width > 0) || x < 0 || x > width) return null;
-  return x >= width / 2 ? "right" : "left";
-}
-
 /** What the right pane starts with when nothing was dragged over: the note
  *  last written (not the one open on the left), else today's day note, else
  *  null. `notes` are live content notes. */

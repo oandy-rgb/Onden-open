@@ -1,6 +1,8 @@
 /* The 「手寫」 tab of a note: the notebook fills the note area like a handwriting note's content tab.
    Its height is the section's (.view-pane-fill in ViewTabs.css), not a number taken off the viewport. */
 .handwriting-pane { position: relative; min-width: 0; min-height: 0; }
+/* The keyboard can leave less than a full sheet above the pen toolbar. */
+.handwriting-pane .pagebook { min-height: 0; }
 /* A PDF of the note that is not on this device: said in a line above the pages, not shown as a blank notebook. */
 .handwriting-pane-notice { margin: 0; padding: var(--ac-space-4) var(--ac-space-5); font-size: 0.88em; line-height: var(--ac-lh-ui); color: var(--ac-muted); }
 /* A page with strokes that the note's page list does not name: said at the top of the page, over the paper and under the strokes. */

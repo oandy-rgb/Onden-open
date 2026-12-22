@@ -2,7 +2,7 @@
 // Loaded with live editing (lib/data index loadDraftRoomHold), never at boot; the draft's own side (no autosave of a held body,
 // no adopting a synced row, waiting at sign-out and reload) stays in draftActions.ts, which owns the state through `roomSeam`.
 
-import { getAppState, getNode, setAppState, type SaveStatus } from "../appStore";
+import { getNode, type SaveStatus } from "../appStore";
 import { nodeNeedsBody } from "../api";
 import { readOverviewDraft, roomSeam, saveNoteBody, typeIntoDraft } from "./draftActions";
 
@@ -19,7 +19,7 @@ roomSeam.install({
     if (!held) return false;
     held.text = markdown;
     if (held.leaving !== undefined) held.status = "unsaved";
-    setAppState({ overviewDraft: markdown });
+    roomSeam.show(nodeId, markdown);
     if (held.leaving !== undefined) roomSeam.refresh(nodeId);
     return true;
   },
@@ -55,7 +55,7 @@ export type RoomHold = {
 /** Hand the note's body to a room. Null when the editor does not show the note or a room already holds it. */
 export function holdNoteForRoom(nodeId: string): RoomHold | null {
   if (!shows(nodeId) || holds.has(nodeId)) return null;
-  const mine: RoomHeld = { nodeId, status: "saved", text: getAppState().overviewDraft };
+  const mine: RoomHeld = { nodeId, status: "saved", text: readOverviewDraft(nodeId)?.markdown ?? "" };
   holds.set(nodeId, mine);
   return {
     handoff() { mine.leaving = mine.text; mine.edit = undefined; },
@@ -81,7 +81,8 @@ export function holdNoteForRoom(nodeId: string): RoomHold | null {
       }
       roomSeam.bases.set(nodeId, { markdown: base, title: roomSeam.bases.get(nodeId)?.title ?? row?.title ?? "" });
       // The room no longer holds it: the text goes back to ordinary saving like a keystroke.
-      if (getAppState().overviewDraft !== base) typeIntoDraft(nodeId, { markdown: getAppState().overviewDraft });
+      const shown = readOverviewDraft(nodeId)?.markdown ?? "";
+      if (shown !== base) typeIntoDraft(nodeId, { markdown: shown });
       else roomSeam.refresh(nodeId);
     },
   };

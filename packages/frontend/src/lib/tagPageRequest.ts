@@ -11,24 +11,18 @@ let pendingTagId: string | null = null;
  *  before opening the tag. */
 export function requestTagFields(tagId: string): void {
   pendingTagId = tagId;
-  window.dispatchEvent(new CustomEvent<string>(EVENT, { detail: tagId }));
+  window.dispatchEvent(new Event(EVENT));
 }
 
-/** Whether a request for `tagId` is waiting; takes it (once). */
-export function takeTagFieldsRequest(tagId: string): boolean {
-  if (pendingTagId !== tagId) return false;
-  pendingTagId = null;
-  return true;
-}
-
-/** Calls `open` when the fields of `tagId` are asked for while its page is
- *  showing; returns the unsubscribe. */
+/** Only the active page listens. A request may precede mounting the tag
+ * (switching away from a saved view), or arrive with the page already open. */
 export function onTagFieldsRequest(tagId: string, open: () => void): () => void {
-  const handler = (event: Event) => {
-    if ((event as CustomEvent<string>).detail !== tagId) return;
+  const handler = () => {
+    if (pendingTagId !== tagId) return;
     pendingTagId = null;
     open();
   };
   window.addEventListener(EVENT, handler);
+  handler();
   return () => window.removeEventListener(EVENT, handler);
 }

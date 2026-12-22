@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef } from "react";
+import { PaneCommandsActive } from "../paneCommands";
+import { useContext, useCallback, useEffect, useRef } from "react";
 import { onPenShortcutEvent } from "../penShortcutBridge";
 import { penShortcutTool } from "./penShortcut";
 import type { InkActiveTool } from "./types";
@@ -14,13 +15,14 @@ export function usePenShortcutTool(
   setTool: (tool: InkActiveTool) => void,
   enabled = true,
 ): () => void {
+  const active = useContext(PaneCommandsActive);
   const toolRef = useRef(tool);
   const setToolRef = useRef(setTool);
   const enabledRef = useRef(enabled);
   const lastNonEraser = useRef<InkActiveTool | null>(null);
   toolRef.current = tool;
   setToolRef.current = setTool;
-  enabledRef.current = enabled;
+  enabledRef.current = enabled && active;
   useEffect(() => {
     if (tool !== "eraser") lastNonEraser.current = tool;
   }, [tool]);

@@ -7,7 +7,7 @@ import { resetOwnerViews } from "../lib/ownerViews";
 import { resetAppState } from "../lib/appStore";
 import { nameAfterViewChange } from "../lib/viewTabs";
 import { requestViewSettings } from "../lib/viewSettingsRequest";
-import { viewNameParts } from "../components/collections";
+import { viewNameParts } from "../components/collections/viewNames";
 import type { FieldDef } from "../lib/api";
 
 const updated = vi.hoisted(() => [] as unknown[][]);

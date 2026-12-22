@@ -17,7 +17,7 @@ export const MIN_CENTER_WIDTH = 360;
 const DIVIDER = 6;
 
 /** fitSplit(rootWidth, preferredRatio, sidebarPx, inspectorPx). The supporting columns
- * live inside the left grid but aren't part of the person's chosen content ratio.
+ * sit outside the two pages but aren't part of the person's chosen content ratio.
  * Fold the inspector first; null means even two bare pages won't fit. */
 export function fitSplit(width: number, preferred: number, sidebar: number, inspector: number) {
   const spare = width - DIVIDER - 2 * MIN_CENTER_WIDTH;
@@ -30,8 +30,11 @@ export function fitSplit(width: number, preferred: number, sidebar: number, insp
   const max = 1 - min;
   const clamp = (ratio: number) => Math.max(min, Math.min(max, ratio));
   const ratio = clamp(preferred);
-  return { sidebar, inspector, spare, min, max, ratio, clamp, divider: DIVIDER, left: inset + room * ratio,
-    at: (x: number) => clamp((x - inset - DIVIDER / 2) / room) };
+  return { sidebar, inspector, spare, min, max, ratio, clamp, divider: DIVIDER, left: sidebar + room * ratio,
+    at: (x: number, swapped = false) => {
+      const share = (x - sidebar - DIVIDER / 2) / room;
+      return clamp(swapped ? 1 - share : share);
+    } };
 }
 export type SplitFit = NonNullable<ReturnType<typeof fitSplit>>;
 /** The grids only have side columns above this width (global.css's 900px query). */

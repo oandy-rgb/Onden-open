@@ -490,7 +490,7 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
    *  board rather than opening the (still existing) note. Never navigates back
    *  once the user has left the board or selected another card. */
   const settleCardRemoval = useStableCallback((canvasId: string, nodeId: string) => {
-    if (mode === "notes" && notesView === "editor" && openBoardId === canvasId && getActiveCanvas()?.id === canvasId) {
+    if (mode === "notes" && (notesView === "canvas" || openBoardId === canvasId) && getActiveCanvas()?.id === canvasId) {
       setSelectedId(current => current === nodeId ? canvasId : current);
     }
   });

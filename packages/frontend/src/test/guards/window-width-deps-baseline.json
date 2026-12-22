@@ -56,7 +56,7 @@
       "fixedLayer": 0
     },
     "reading": {
-      "mediaWidth": 14,
+      "mediaWidth": 13,
       "viewportUnit": 7,
       "widthCheck": 1,
       "fixedLayer": 0
@@ -82,12 +82,12 @@
     "split-view": {
       "mediaWidth": 0,
       "viewportUnit": 1,
-      "widthCheck": 3,
+      "widthCheck": 2,
       "fixedLayer": 0
     },
     "tag-page": {
-      "mediaWidth": 8,
-      "viewportUnit": 3,
+      "mediaWidth": 5,
+      "viewportUnit": 1,
       "widthCheck": 0,
       "fixedLayer": 0
     },

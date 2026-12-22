@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { Suspense } from "react";
-import { render, renderHook, screen, waitFor, act } from "@testing-library/react";
+import { fireEvent, render, renderHook, screen, waitFor, act } from "@testing-library/react";
 import { setNewVersionAvailable, useNewVersionAvailable } from "../lib/newVersion";
 import AppErrorBoundary from "../components/AppErrorBoundary";
 import {
@@ -59,6 +59,8 @@ describe("lazyWithReload", () => {
     const Lazy = lazyWithReload(() => Promise.reject(chunkError()));
     mount(Lazy);
     expect(await screen.findByRole("alert")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await screen.findByText("No network right now. Reload once you're back online.");
     expect(reload).not.toHaveBeenCalled();
   });
 
@@ -95,12 +97,35 @@ describe("lazyWithReload", () => {
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
   });
 
+  it("a transient failure while online does not claim the page was updated", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 503 })));
+    mount(lazyWithReload(() => Promise.reject(chunkError())));
+    await screen.findByRole("alert");
+    expect(screen.queryByText("Onden was updated")).toBeNull();
+    expect(renderHook(useNewVersionAvailable).result.current).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it("concurrent failures share one reload", async () => {
     const A = lazyWithReload(() => Promise.reject(chunkError()));
     const B = lazyWithReload(() => Promise.reject(chunkError()));
     render(<Suspense fallback={null}><A /><B /></Suspense>);
     await waitFor(() => expect(reload).toHaveBeenCalled());
     await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("a second screen file failing after the reload has started keeps the fallback up", async () => {
+    const First = lazyWithReload(() => Promise.reject(chunkError()));
+    render(<Suspense fallback={<div>loading…</div>}><First /></Suspense>);
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    // The reload mark is written now, but the page has not left yet: another screen file fails in between.
+    expect(canAutoReload()).toBe(false);
+    const Second = lazyWithReload(() => Promise.reject(chunkError()));
+    mount(Second);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getAllByText("loading…").length).toBeGreaterThan(0);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
@@ -140,6 +165,29 @@ describe("lazyWithReload", () => {
     await waitFor(() => expect(order).toEqual(["flush", "reload"]));
   });
 
+  it("keeps the update notice and the automatic retry if the network drops while saving the draft", async () => {
+    const notice = renderHook(useNewVersionAvailable);
+    const network = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    const save = vi.fn(async () => ({ kind: "safe" as const, recovered: [] })).mockImplementationOnce(async () => {
+      network.mockReturnValue(false);
+      return { kind: "safe", recovered: [] };
+    });
+    setBeforeChunkReload(save);
+    const first = mount(lazyWithReload(() => Promise.reject(chunkError())));
+    await screen.findByText("Not available offline yet");
+    expect(save).toHaveBeenCalledOnce();
+    expect(reload).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+    expect(notice.result.current).toBe(true);
+
+    first.unmount();
+    network.mockReturnValue(true);
+    mount(lazyWithReload(() => Promise.reject(chunkError())));
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(sessionStorage.getItem(KEY)!).build).toBe(BUILD_ID);
+  });
+
   it("text only in memory blocks the automatic reload", async () => {
     const notice = renderHook(useNewVersionAvailable);
     setBeforeChunkReload(async () => ({ kind: "memory-only", notes: [{ title: "A", text: "x" }] }));
@@ -148,6 +196,33 @@ describe("lazyWithReload", () => {
     expect(reload).not.toHaveBeenCalled();
     expect(sessionStorage.getItem(KEY)).toBeNull();
     expect(notice.result.current).toBe(true);
+  });
+
+  it("the error screen still respects unsaved text when the person presses Reload", async () => {
+    const flush = vi.fn(async () => ({ kind: "memory-only" as const, notes: [{ title: "A", text: "x" }] }));
+    setBeforeChunkReload(flush);
+    mount(lazyWithReload(() => Promise.reject(chunkError())));
+    fireEvent.click(await screen.findByRole("button", { name: "Reload" }));
+    await screen.findByText(/Couldn't confirm your text is saved/);
+    expect(flush).toHaveBeenCalledTimes(2);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("a healthy file after a Vite error does not trigger a second probe of the homepage", async () => {
+    const probe = vi.fn(async () => new Response("", { status: 200 }));
+    vi.stubGlobal("fetch", probe);
+    const uninstall = installChunkReloadHandler(window);
+    try {
+      mount(lazyWithReload(async () => {
+        window.dispatchEvent(Object.assign(new Event("vite:preloadError", { cancelable: true }), { payload: chunkError() }));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        return undefined as unknown as { default: React.ComponentType };
+      }));
+      await screen.findByRole("alert");
+      expect(probe).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Onden was updated")).toBeNull();
+      expect(reload).not.toHaveBeenCalled();
+    } finally { uninstall(); }
   });
 
   it("a server error without a file name is not evidence of a deploy", async () => {

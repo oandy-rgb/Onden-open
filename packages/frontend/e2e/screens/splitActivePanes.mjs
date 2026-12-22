@@ -12,8 +12,8 @@ export default {
         return;
       }
       await page.getByRole("radio", { name: "並排" }).click();
-      await page.locator(".split-pane-name").waitFor();
-      await page.locator(".split-pane-name").click();
+      await page.locator(".split-pane .split-pane-name").waitFor();
+      await page.locator(".split-pane .split-pane-name").click();
     }],
     ["右欄啟用時開任務頁", async (page, { phone }) => {
       if (phone) {

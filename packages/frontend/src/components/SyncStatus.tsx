@@ -1,5 +1,6 @@
 import { useRef, useState, useSyncExternalStore } from "react";
-import { addToast, useNode, useOnline } from "../lib/appStore";
+import { useProtocolBlock } from "../lib/protocolGate";
+import { addToast, useConnection, useNode } from "../lib/appStore";
 import { displayTitle } from "../lib/noteLabel";
 import { usePendingWrites, usePendingStuck, usePendingRetry, useIncomingProblem, moveStuckWritesToRecovery, dataSync, WriteActionError, writeErrors, recovery } from "../lib/data";
 import type { SendFailureReason } from "../lib/data";
@@ -22,7 +23,7 @@ export type SyncTrouble = { kind: "offline" | "pending" | "error"; label: string
 export function useSyncTrouble(): SyncTrouble | null {
   const t = useT();
   const pending = usePendingWrites();
-  const online = useOnline();
+  const condition = useSyncCondition();
   const refused = useSyncExternalStore(recovery.subscribe, recovery.list, recovery.list).length;
   const stuck = usePendingStuck();
   const retry = usePendingRetry();
@@ -32,12 +33,24 @@ export function useSyncTrouble(): SyncTrouble | null {
   if (localOnly) return localOnly.trouble ? { kind: "error", label: localOnly.trouble } : null;
   if (stuck) return { kind: "error", label: stuckSummary(t, stuck) };
   if (copyUnavailable) return { kind: "error", label: t("This device's local copy cannot be saved") };
-  if (!online) return { kind: "offline", label: pending > 0 ? tn("Offline — 1 change will sync on reconnect", "Offline — {n} changes will sync on reconnect", pending) : t("Offline — changes save locally") };
+  if (condition === "offline") return { kind: "offline", label: pending > 0 ? tn("Offline — 1 change will sync on reconnect", "Offline — {n} changes will sync on reconnect", pending) : t("Offline — changes save locally") };
   if (refused > 0) return { kind: "error", label: t("Recovery inputs ({n})", { n: refused }) };
+  if (condition) return { kind: "pending", label: updateLabel(t, condition) };
   if (pending > 0 && retry?.reason === "signin") return { kind: "error", label: tn("1 change can't sync until you sign in again", "{n} changes can't sync until you sign in again", pending) };
   if (pending > 0) return { kind: "pending", label: tn("1 change waiting to sync", "{n} changes waiting to sync", pending) };
   if (incoming) return { kind: "error", label: t(INCOMING_SENTENCES[incoming]) };
   return null;
+}
+
+function useSyncCondition() {
+  const connection = useConnection();
+  const block = useProtocolBlock();
+  if (connection === "offline") return "offline";
+  return block ?? (connection === "update" ? "page_old" : null);
+}
+
+function updateLabel(t: ReturnType<typeof useT>, condition: "page_old" | "server_old") {
+  return condition === "page_old" ? t("Reload to continue with the new version.") : t("The server needs an update");
 }
 
 const STUCK_REASONS: Record<SendFailureReason, string> = {
@@ -79,7 +92,9 @@ export default function SyncStatus({ onSyncNow, onOpenNote, expanded = false, di
   const waitingNote = useNode(stuck?.noteId);
   const copyUnavailable = useLocalCopyUnavailable();
   const localOnly = useLocalOnlyStatus();
-  const online = useOnline();
+  const condition = useSyncCondition();
+  const online = condition === null;
+  const update = condition && condition !== "offline" ? updateLabel(t, condition) : null;
   const busy = useRef(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -118,7 +133,10 @@ export default function SyncStatus({ onSyncNow, onOpenNote, expanded = false, di
     </div>;
   }
   return <div className={classNames("sync-control", expanded && "sync-control--expanded")}>
-    {pending > 0 ? <Pressable type="button"
+    {update ? <span className="sync-status has-pending" role="status">
+      <span className="status-dot" />
+      <span className={expanded ? "sync-status-label" : "u-sr-only"}>{update}{pending > 0 && <> · {waiting}</>}</span>
+    </span> : pending > 0 ? <Pressable type="button"
       className={classNames("sync-status", "sync-status--btn", online ? "online" : "offline", "has-pending")}
       onClick={() => void syncNow()} disabled={!online || !onSyncNow || disabled}
       aria-disabled={working || undefined}
@@ -146,7 +164,7 @@ export default function SyncStatus({ onSyncNow, onOpenNote, expanded = false, di
           : <strong>{displayTitle(waitingNote?.title)}</strong>}</p>}
       <Pressable type="button" className="sync-trouble-action" onClick={() => void moveToRecovery()} disabled={working}>{t("Move to recovery")}</Pressable>
     </div>}
-    {!stuck && expanded && pending > 0 && retry && RETRY_SENTENCES[retry.reason] && <div className="sync-trouble" role="status">
+    {!update && !stuck && expanded && pending > 0 && retry && RETRY_SENTENCES[retry.reason] && <div className="sync-trouble" role="status">
       <p>{t(RETRY_SENTENCES[retry.reason]!)}</p>
     </div>}
     {!expanded && (stuck || copyUnavailable) && <span className="sync-status offline has-pending" role="status">

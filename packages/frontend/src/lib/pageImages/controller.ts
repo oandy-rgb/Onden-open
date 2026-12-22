@@ -1,5 +1,5 @@
 // The pictures of one note, as the page surfaces edit them (@onden/markdown/
-// page-images is the stored format). One controller per open note; a page reads
+// page-images is the stored format). One controller per view; a page reads
 // and edits its pictures by pageKey. The sibling of lib/pageText, smaller:
 // there is nothing to type, so every finished edit is one undo step and one
 // save (SAVE is immediate), and a drag previews until the pointer is released.
@@ -15,7 +15,7 @@
 // A note whose value a newer version wrote (isPageImagesReadOnly) shows its
 // pictures and refuses every edit, so nothing it does not understand is rewritten.
 
-import { PageLayerStore, type LayerSelection } from "../pageLayer";
+import { PageLayerStore, type PageLayer, type LayerSelection } from "../pageLayer";
 import {
   PAGE_IMAGE_MIN_SIDE, decodePageImages, encodePageImages, isPageImagesReadOnly,
   type PageImage, type PageImagesDoc,
@@ -27,6 +27,7 @@ export type PageImagesControllerOptions = {
   initial: string | null;
   /** Write a settled value; `base` is what it was made from (lib/data savePageImages). */
   save: (value: string, base: string | null) => void;
+  layer?: PageLayer<PageImagesDoc>;
   readOnly?: boolean;
   /** Test seams. */
   now?: () => Date;
@@ -46,7 +47,7 @@ export class PageImagesController extends PageLayerStore<PageImagesDoc, ImageSel
   private readonly opts: PageImagesControllerOptions;
 
   constructor(opts: PageImagesControllerOptions) {
-    super(decodePageImages(opts.initial), opts.initial, opts.readOnly === true || isPageImagesReadOnly(opts.initial), encodePageImages, opts.save);
+    super(decodePageImages(opts.initial), opts.initial, opts.readOnly === true, isPageImagesReadOnly(opts.initial), encodePageImages, opts.save, opts.layer);
     this.opts = opts;
   }
 
@@ -73,14 +74,14 @@ export class PageImagesController extends PageLayerStore<PageImagesDoc, ImageSel
    *  step yet (the release, setRect, is the one step). */
   preview(pageKey: string, id: string, rect: ImageRect): void {
     if (this.readOnlyValue || !this.image(pageKey, id)) return;
-    if (this.dragging !== id) { this.stack(); this.dragging = id; }
+    if (!this.ownsStep || this.dragging !== id) { this.stack(); this.dragging = id; }
     this.replace(pageKey, id, rect);
   }
 
   /** A finished move / resize: one undo step, saved now. */
   setRect(pageKey: string, id: string, rect: ImageRect): void {
     if (this.readOnlyValue || !this.image(pageKey, id)) return;
-    if (this.dragging === id) this.dragging = null; // its step was stacked by the first preview
+    if (this.ownsStep && this.dragging === id) this.dragging = null; // its step was stacked by the first preview
     else if (!this.changes(pageKey, id, rect)) return;
     else this.stack();
     this.replace(pageKey, id, rect);
@@ -100,8 +101,7 @@ export class PageImagesController extends PageLayerStore<PageImagesDoc, ImageSel
   cancelPreview(): void {
     if (this.dragging === null) return;
     this.dragging = null;
-    const before = this.past.pop();
-    if (before) { this.doc = before; this.emit(); }
+    this.cancelStep();
   }
 
   removeImage(pageKey: string, id: string): void {
@@ -126,7 +126,7 @@ export class PageImagesController extends PageLayerStore<PageImagesDoc, ImageSel
   /** Save what is pending now (a release that was not delivered, leaving the note). */
   commit(): void {
     this.dragging = null;
-    this.persist();
+    if (this.ownsStep) this.persist();
   }
 
   /** The surface goes away: save the rest. (Effects may run twice in

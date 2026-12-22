@@ -326,20 +326,37 @@ export const MEMBER_REGRESSIONS: Record<string, Case> = {
       { kind: "online", client: 1, fates: [] },
     ],
   },
-  // KNOWN FAILURE — found by the members run. Changes made while a person is not a member are not in their delta
-  // (events they may not read are left out) but their sync cursor moves past them. If the device never reconciled
-  // the removal (its membership request failed) and the person is added back, the membership check compares id
-  // sets, finds nothing new to fetch, and the device keeps the old copy of every note for good.
-  // Fixing it means the epoch change must refetch (or re-diff) what a device held across a window without read access
-  // — a membership-protocol decision (docs/architecture/membership-and-permission-epoch.md), so not a quick fix.
-  "a member removed and added back before the device reconciled the removal keeps stale notes": {
-    knownFailure: true, membershipFaults: true,
-    note: "Device B syncs while removed but its membership check is lost; the owner changes a property meanwhile and adds B back; B never gets the property.",
+  // Found by the members run (#3098). Changes made while a person is not a member are not in their delta (events they may not
+  // read are left out) but their sync cursor moved past them. If the device never reconciled the removal (its membership request
+  // failed) and the person is added back, the membership check compared id sets, found nothing new to fetch, and the device kept
+  // the old copy of every note for good. Fixed by the rule that a delta read under another membership version than the device
+  // holds is not taken: the check goes first, then the same cursor is asked again (SimClient.pull; the app: syncEngine.sync).
+  "a member removed and added back before the device reconciled the removal gets the changes of that time": {
+    membershipFaults: true,
+    note: "Device B syncs while removed but its membership check is lost; the owner changes a property meanwhile and adds B back; B's delta under no access is not taken, the check is lost, and once B is added back it asks the same cursor again and gets the property.",
     ops: [
       { kind: "setMember", client: 0, member: 1, permission: "none" },
       { kind: "setAttr", client: 0, note: 1, key: 0, fate: "deliver" },
       { kind: "online", client: 1, fates: ["deliver", "lose_request"] },
       { kind: "setMember", client: 0, member: 1, permission: "edit" },
+    ],
+  },
+  // The shrunk counterexample of seed 1969485238 (acc-wave-29 PG shard 12), 9 steps: B's queued edit is refused while removed,
+  // the owner changes a property and makes a review card, B comes online and its sync is read under no access, the owner
+  // adds B back, and a delayed request arrives late. B must still end with the property.
+  "a device that synced without access, with delayed and refused writes around it, gets the changes of that time once access returns": {
+    membershipFaults: true,
+    note: "Seed 1969485238: B saves a view (delayed) and an edit while removed (refused, reply lost); A sets a property and a card; B's pull runs under no access; A adds B back; the delayed request lands; A deletes a note. B ends with the property.",
+    ops: [
+      { kind: "view", client: 1, owner: "tag", of: 0, how: "create", pick: 0, n: 0, fate: "delay" },
+      { kind: "setMember", client: 0, member: 1, permission: "none" },
+      { kind: "edit", client: 1, note: 0, how: "insert", at: 0, fate: "lose_response" },
+      { kind: "setAttr", client: 0, note: 0, key: 0, fate: "deliver" },
+      { kind: "setCard", client: 0, note: 0, on: true, fate: "deliver" },
+      { kind: "online", client: 1, fates: ["deliver", "deliver", "deliver", "delay"] },
+      { kind: "setMember", client: 0, member: 1, permission: "edit" },
+      { kind: "deliverLate", client: 0, pick: 0 },
+      { kind: "delete", client: 0, note: 1, fate: "deliver" },
     ],
   },
   // The merge read an emptied server body as "ends with a newline", so the other device's insertion came back as

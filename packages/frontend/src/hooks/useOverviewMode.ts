@@ -12,9 +12,10 @@
 // modules/review). The mini-graph neighbours moved to NoteRelations (under the note body).
 
 import { randomUUID } from "../lib/uuid";
-import { useEffect, useState } from "react";
+import { usePageVersions } from "./usePageVersions";
+import { useEffect } from "react";
 import { nodeNeedsBody } from "../lib/api";
-import { drafts, noteWriter, reads } from "../lib/data";
+import { drafts, noteWriter } from "../lib/data";
 import { t } from "../lib/i18n";
 import { resolveWikilink } from "../lib/wikilinks";
 import { blockLinkOutcome } from "../lib/blockHome";
@@ -43,8 +44,7 @@ export function useOverviewMode({ setMode, setNotesView, onBeforeNavigate }: Use
   const overviewNodes = useOverviewNodes();
   const overviewSelectedNode = useOverviewSelectedNode();
 
-  const [versionHistory, setVersionHistory] = useState<{ nodeId: string; versions: Array<{ id: string; title: string; markdown: string; changed_at: string; actor_name: string | null; actor_type: string | null }> } | null>(null);
-  const nodeVersions = versionHistory?.nodeId === overviewSelectedNode?.id ? versionHistory?.versions ?? [] : [];
+  const nodeVersions = usePageVersions(overviewSelectedNode);
 
   // Reset draft when selected node changes — flushing the PREVIOUS node's
   // pending edit first (it used to be dropped on the floor with the timer).
@@ -75,27 +75,19 @@ export function useOverviewMode({ setMode, setNotesView, onBeforeNavigate }: Use
     return onPageHide(() => { void drafts.flush({ keepalive: true }); });
   }, []);
 
-  useEffect(() => {
-    if (!overviewSelectedNode || !online) { setVersionHistory(null); return; }
-    // Stale-response guard (M13): a fast node switch leaves the previous node's
-    // /versions fetch in flight; ignore its resolution so it can't overwrite the
-    // current node's history.
-    let cancelled = false;
-    void reads.notes.versions(overviewSelectedNode.id)
-      .then((v) => { if (!cancelled) setVersionHistory({ nodeId: overviewSelectedNode.id, versions: v }); })
-      .catch(() => { if (!cancelled) setVersionHistory(null); });
-    return () => { cancelled = true; };
-  }, [overviewSelectedNode?.id, overviewSelectedNode?.updated_at, online]); // eslint-disable-line react-hooks/exhaustive-deps
+  function openHere(id: string) {
+    onBeforeNavigate?.();
+    setSelectedId(id);
+    setMode("notes");
+    setNotesView("editor");
+  }
 
-  function openTask(task: TaskRef) {
+  function openTask(task: TaskRef, openNote: (id: string) => void) {
     const host = task.task.hostId ? dataNodes.find((node) => node.id === task.task.hostId) : undefined;
     if (host) {
       const line = taskLineRange(host.markdown ?? "", task.title);
       if (line) setPendingCursor(host.id, line.start, line.end);
-      onBeforeNavigate?.();
-      setSelectedId(host.id);
-      setMode("notes");
-      setNotesView("editor");
+      openNote(host.id);
       return;
     }
     openTaskSheet(task.id);
@@ -112,7 +104,7 @@ export function useOverviewMode({ setMode, setNotesView, onBeforeNavigate }: Use
   // (a card on a whiteboard).
   // `blockId`: the link was `[[label#^blockId]]`; when its note no longer holds
   // that block, the note that does opens instead (lib/blockHome).
-  async function openWikilink(label: string, targetId?: string | null, fromId?: string, blockId?: string) {
+  async function openWikilink(label: string, targetId?: string | null, fromId?: string, blockId?: string, openNote = openHere) {
     // [[title]] resolves within the linking note's space (a tag is global):
     // a same-titled note in another space is a different note (lib/wikilinks).
     const from = (fromId ? dataNodes.find((node) => node.id === fromId) : undefined) ?? overviewSelectedNode;
@@ -123,15 +115,12 @@ export function useOverviewMode({ setMode, setNotesView, onBeforeNavigate }: Use
       // A task is no note: a line's task opens its note on that line, a
       // standalone one opens on its own screen. Never created from a link.
       const task = (targetId ? taskRefById(targetId) : null) ?? resolveTaskRef(label);
-      if (task) return openTask(task);
+      if (task) return openTask(task, openNote);
     }
     if (target) {
       const outcome = blockId ? await blockLinkOutcome(target, blockId, dataNodes) : null;
       const opened = outcome?.target ?? target;
-      onBeforeNavigate?.(); // record where we came from for the Back stack
-      setSelectedId(opened.id);
-      setMode("notes");
-      setNotesView("editor"); // land in the note body, not the source's lens
+      openNote(opened.id);
       // The paragraph was deleted: the note opens anyway; say so, and offer to bring it back.
       if (outcome?.deleted && blockId) {
         const canEdit = capabilities.canEdit(outcome.target);
@@ -144,10 +133,7 @@ export function useOverviewMode({ setMode, setNotesView, onBeforeNavigate }: Use
     // reported once by the writer.
     try {
       const { node: created } = await noteWriter.create({ id: randomUUID(), title: label.trim(), markdown: "", space_id: fromSpace });
-      onBeforeNavigate?.(); // back-stack symmetry: created-from-link returns too
-      setSelectedId(created.id);
-      setMode("notes");
-      setNotesView("editor"); // the just-created note opens ready to write
+      openNote(created.id);
       addToast(t("Created “{title}” from a link", { title: created.title }), "success");
     } catch {
       // Reported by the writer.
@@ -158,6 +144,7 @@ export function useOverviewMode({ setMode, setNotesView, onBeforeNavigate }: Use
     nodeVersions,
     overviewNodes,
     overviewSelectedNode,
+    openHere,
     openWikilink,
   };
 }

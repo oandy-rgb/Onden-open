@@ -11,7 +11,7 @@
 // What scrolls, found by measuring the layout (not guessed): on a desktop the note page's scroller is the
 // one element `.obsidian-main.note-document` (the editor's own `.cm-scroller` and the preview's
 // `.obsidian-preview` do not scroll in the page), marked `data-scroll-memory`; on a phone the window
-// scrolls. The side-by-side pane has no history of its own and is not covered. Anything else that scrolls
+// scrolls. Split visits restore directly against their own element. Anything else that scrolls
 // inside a page (lists, panels) is not remembered.
 //
 // A step through history reads the page's live position first, because the scroll events of what the person did last
@@ -176,7 +176,11 @@ function findScroller(name: string): Scroller | null {
  * for too. Gives up when the person scrolls, presses a key or touches the page, or after `timeoutMs`: it
  * never fights them. Returns the stop.
  */
-function restoreWhenTall(targets: readonly (readonly [name: string, y: number])[], timeoutMs: number): () => void {
+export function restorePaneScroll(el: Element, y: number): () => void {
+  return restoreWhenTall([["pane", y]], RESTORE_TIMEOUT_MS, () => elementScroller(el));
+}
+
+function restoreWhenTall(targets: readonly (readonly [name: string, y: number])[], timeoutMs: number, find = findScroller): () => void {
   if (typeof window === "undefined") return () => {};
   const pending = new Map<string, { y: number; lastSet: number }>(targets.map(([name, y]) => [name, { y, lastSet: -1 }]));
   let frame = 0;
@@ -191,7 +195,7 @@ function restoreWhenTall(targets: readonly (readonly [name: string, y: number])[
   const tick = () => {
     frame = 0;
     for (const [name, want] of pending) {
-      const scroller = findScroller(name);
+      const scroller = find(name);
       if (!scroller) continue;
       const max = scroller.max();
       if (max >= want.y) {

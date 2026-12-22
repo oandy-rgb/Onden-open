@@ -342,7 +342,7 @@ const OpenSplit = cmd((i: number) => `open note #${i} on the right`, async (run,
 });
 const CloseSplit = cmd(() => "close the right side", async (run) => {
   if (run.phone || !free(run)) return;
-  await act(async () => { run.m.split.requestSplitClose(); });
+  await act(async () => { run.m.split.setRight(null); });
   const before = top(run);
   checkAfterMove(run, "close the right side", { view: before.view, node: before.node, info: false, sheet: false });
 });

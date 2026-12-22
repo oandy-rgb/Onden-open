@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { PageImagesDoc } from "@onden/markdown/page-images";
 import type { PageTextDoc } from "@onden/markdown/page-text";
-import { INK_PAGE_UNITS, INK_NOTE_MIN_HEIGHT, blankPageRecord, emptyInkPages, inkPageOrder, withPageAppended, withPageDoc, type InkPageRecord, type InkPages, type InkPageSize } from "@onden/markdown/ink";
+import { blankPageRecord, inkPageOrder, withPageAppended, type InkPageRecord, type InkPages, type InkPageSize } from "@onden/markdown/ink";
 import { mintPageId } from "@onden/markdown/note-pages";
-import { emptyInkDocument, InkPageSession, notebookWithOnly, usePenShortcutTool, type InkActiveTool } from "../lib/ink";
+import { InkNotebook, usePenShortcutTool, type InkActiveTool } from "../lib/ink";
 import type { InkSaveOptions } from "../lib/data";
 import InkToolbar, { INK_COLORS } from "./InkToolbar";
 import { INK_SIZES } from "../lib/inkSizes";
@@ -80,6 +80,7 @@ function withPageAfter(pages: InkPages, record: InkPageRecord, after: string | n
 
 type Props = {
   initialPages?: InkPages | null;
+  notebook?: InkNotebook;
   /** Already debounced inside the session (~1s after the pen lifts, saved at once on unmount and
    *  when the page goes away) — the parent can persist immediately on every call. `keepalive` when
    *  the page is going away: the save must outlive it. */
@@ -130,14 +131,6 @@ type Props = {
 type NoteTool = InkActiveTool | "text" | "quote" | "mark" | "select";
 const engineToolOf = (tool: NoteTool): InkActiveTool => (tool === "text" || tool === "quote" || tool === "mark" || tool === "select" ? "hand" : tool);
 
-/** A notebook always has its first page, `page`, even before anything is drawn. */
-function withFirstPage(pages: InkPages | null | undefined): InkPages {
-  const base = pages ?? emptyInkPages();
-  if (base.pages.page) return base;
-  const first: InkPageRecord = { key: "page", background: { kind: "blank" }, size: { width: INK_PAGE_UNITS, height: INK_NOTE_MIN_HEIGHT }, doc: emptyInkDocument() };
-  return { ...base, pages: { page: first, ...base.pages } };
-}
-
 /** The pages as shown: each at least as tall as the text boxes and pictures on it reach. A page is as
  *  tall as its ink was when the note was opened, and a note made when pages grew with what was put
  *  on them has pictures lower than that; they stay on their page. (A text box stores no height:
@@ -167,23 +160,19 @@ function withSizes(pages: InkPages, sizes: Readonly<Record<string, InkPageSize>>
   return next;
 }
 
-export default function InkNodeView({ initialPages, onPagesChange, onAdded, readOnly = false, readOnlyNotice, pageText, pageImages, nodeId, quoteAs, background, pageSizes, pageActions, onSurfaceReady, onBookReady, pageTool, quoteInto }: Props) {
+export default function InkNodeView({ notebook, initialPages, onPagesChange, onAdded, readOnly = false, readOnlyNotice, pageText, pageImages, nodeId, quoteAs, background, pageSizes, pageActions, onSurfaceReady, onBookReady, pageTool, quoteInto }: Props) {
   const t = useT();
   const pane = useExpandedPane(nodeId);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const bookRef = useRef<PageBookApi | null>(null);
   const onPagesChangeRef = useRef(onPagesChange);
   useEffect(() => { onPagesChangeRef.current = onPagesChange; }, [onPagesChange]);
-  // The pages as edited: read once on mount (the parent remounts via key on node change). A ref as
-  // well as state: an engine leaving the screen hands its edits over and may come back before
-  // React has rendered the state.
-  const [pages, setPages] = useState(() => withFirstPage(initialPages));
-  const pagesRef = useRef(pages);
-  const [session] = useState(() => new InkPageSession<InkPages>((current, key, doc) => withPageDoc(current, key, doc)));
-
+  const [book] = useState(() => notebook ?? new InkNotebook(initialPages));
+  const pages = useSyncExternalStore(book.subscribe, book.snapshot, book.snapshot);
+  const session = book.session;
   const [tool, setToolState] = useState<NoteTool>("pen");
-  const { controller: texts, doc: textDoc } = usePageTextController(pageText, readOnly);
-  const { controller: pics, doc: picDoc, selection: picSelection } = usePageImagesController(pageImages, readOnly);
+  const { controller: texts, doc: textDoc } = usePageTextController(pageText, readOnly, book.textLayer);
+  const { controller: pics, doc: picDoc, selection: picSelection } = usePageImagesController(pageImages, readOnly, book.imageLayer);
   const { upload, busy: uploading } = useImageUpload();
   const pen = useInkPen({ color: INK_COLORS[0].value, sizeId: INK_SIZES[1].id });
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
@@ -197,10 +186,10 @@ export default function InkNodeView({ initialPages, onPagesChange, onAdded, read
   const clip = usePageClipboard({
     session, texts, pics, panel: wrapRef, readOnly,
     mainVisiblePage: () => bookRef.current?.mainVisiblePage() ?? null,
-    pageSize: (key) => pagesRef.current.pages[key]?.size ?? null,
+    pageSize: (key) => book.snapshot().pages[key]?.size ?? null,
     pageAtPoint: (x, y) => {
       const hit = bookRef.current?.pageAt(x, y);
-      const size = hit && pagesRef.current.pages[hit.key]?.size;
+      const size = hit && book.snapshot().pages[hit.key]?.size;
       if (!hit || !size) return null;
       const rect = hit.element.getBoundingClientRect();
       return rect.width > 0 && rect.height > 0 ? { key: hit.key, x: ((x - rect.left) / rect.width) * size.width, y: ((y - rect.top) / rect.height) * size.height } : null;
@@ -264,13 +253,11 @@ export default function InkNodeView({ initialPages, onPagesChange, onAdded, read
    *  StrictMode runs twice). */
   const commit = useCallback((change: (current: InkPages) => InkPages, options?: InkSaveOptions) => {
     if (readOnly) return;
-    const next = change(pagesRef.current);
-    if (next === pagesRef.current) return;
-    pagesRef.current = next;
-    setPages(next);
+    const next = book.edit(change);
+    if (!next) return;
     if (options) onPagesChangeRef.current?.(next, options);
     else onPagesChangeRef.current?.(next);
-  }, [readOnly]);
+  }, [readOnly, book]);
   /** Write what the pages' engines changed — strokes drawn, spans erased, an erase undone — as ONE
    *  edit. Nothing changed = no save. */
   const commitDrawSession = useStableCallback((options?: InkSaveOptions) => commit((current) => session.apply(current), options));
@@ -278,23 +265,15 @@ export default function InkNodeView({ initialPages, onPagesChange, onAdded, read
   // Strokes are saved about a second after the pen lifts, once more when the view goes away
   // (layout cleanup, so the editor's flush-on-unmount still sees the save it schedules), and
   // when an engine leaves the screen (the session asks).
-  useEffect(() => {
-    session.onSettled = () => commitDrawSession();
-    session.onHistoryChange = (canUndo, canRedo) => setHistory({ canUndo, canRedo });
-    return () => { session.onSettled = null; session.onHistoryChange = null; };
-  }, [session, commitDrawSession]);
-  useLayoutEffect(() => () => commitDrawSession(), [commitDrawSession]);
   // At pen-up: only the new strokes, kept on the device now; the whole drawing follows at the settle.
   const onAddedRef = useRef(onAdded);
   useEffect(() => { onAddedRef.current = onAdded; }, [onAdded]);
-  useEffect(() => {
-    session.onAdded = (key, added) => {
-      if (readOnly) return;
-      const only = notebookWithOnly(pagesRef.current, key, added);
-      if (only) onAddedRef.current?.(only);
-    };
-    return () => { session.onAdded = null; };
-  }, [session, readOnly]);
+  useEffect(() => book.listen(
+    readOnly ? null : commitDrawSession,
+    (canUndo, canRedo) => setHistory({ canUndo, canRedo }),
+    readOnly ? undefined : (only) => onAddedRef.current?.(only),
+  ), [book, commitDrawSession, readOnly]);
+  useLayoutEffect(() => () => commitDrawSession(), [commitDrawSession]);
   // The page going away (close, navigate, a phone switching apps) must not take strokes still
   // waiting for the debounce: save them now, as a save that outlives the page. visibilitychange
   // covers the app switch where pagehide may never fire.
@@ -326,7 +305,7 @@ export default function InkNodeView({ initialPages, onPagesChange, onAdded, read
     const uploaded = await upload(files);
     const main = bookRef.current?.mainVisiblePage();
     if (!main || uploaded.length === 0) return;
-    const record = pagesRef.current.pages[main.key];
+    const record = book.snapshot().pages[main.key];
     if (!record) return;
     const { width: pageUnits, height: pageHeight } = record.size;
     const band = visiblePageBand(main.view, main.page, pageUnits);
@@ -342,7 +321,7 @@ export default function InkNodeView({ initialPages, onPagesChange, onAdded, read
   const currentPage = () => bookRef.current?.mainVisiblePage()?.key ?? null;
   const addPage = () => {
     if (pageActions) { pageActions.add(currentPage()); return; }
-    const key = mintPageId(Object.keys(pagesRef.current.pages));
+    const key = mintPageId(Object.keys(book.snapshot().pages));
     commit((current) => withPageAppended(current, key));
     bookRef.current?.scrollToPage(key);
   };
@@ -355,13 +334,13 @@ export default function InkNodeView({ initialPages, onPagesChange, onAdded, read
       insertBlankPage: (key, after) => {
         // Strokes still waiting for the debounce go out first, as their own save.
         commitDrawSession();
-        const order = inkPageOrder(pagesRef.current);
+        const order = inkPageOrder(book.snapshot());
         commit((current) => withPageAfter(current, blankPageRecord(key), after ?? order[order.length - 1] ?? null));
         bookRef.current?.scrollToPage(key);
       },
       removePage: (key) => {
         commitDrawSession();
-        const record = pagesRef.current.pages[key] ?? null;
+        const record = book.snapshot().pages[key] ?? null;
         if (!record) return null;
         commit((current) => {
           const rest = { ...current.pages };
@@ -377,7 +356,7 @@ export default function InkNodeView({ initialPages, onPagesChange, onAdded, read
       },
       insertImages: (files) => { if (!readOnly) void insertImages(files); },
     });
-  }, [onSurfaceReady, commit, commitDrawSession, insertImages, readOnly]);
+  }, [onSurfaceReady, commit, commitDrawSession, insertImages, readOnly, book]);
 
   // ⌘Z / ⌘⇧Z while the handwriting surface is focused — in-session,
   // engine-stack undo (cross-session undo stays the app's event restore).
@@ -392,12 +371,12 @@ export default function InkNodeView({ initialPages, onPagesChange, onAdded, read
       if (!e.repeat) { session.setSpaceHeld(true); setSpaceHeld(true); }
       return;
     }
-    if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
+    if (readOnly || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
     e.preventDefault();
     e.stopPropagation();
     if (e.shiftKey) redoRef.current();
     else undoRef.current();
-  }, [session]);
+  }, [session, readOnly]);
   const releaseSpace = useCallback(() => {
     session.setSpaceHeld(false);
     setSpaceHeld(false);

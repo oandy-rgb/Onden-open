@@ -43,6 +43,41 @@ beforeEach(() => {
 });
 
 describe("canvas selection owns the editable board", () => {
+  it("refreshes a different pane independently and ignores a late read after closing it", async () => {
+    const { ctx, writer } = fixture();
+    const other = { ...server, id: "other" };
+    const show = vi.fn();
+    mocks.api.mockResolvedValueOnce(other);
+    const leave = writer.observeBoard(other.id, show);
+    await vi.waitFor(() => expect(show).toHaveBeenLastCalledWith(other));
+    expect(writer.boardSnapshot(other.id)).toBe(show.mock.lastCall?.[0]);
+    expect(ctx.activeCanvas).toEqual(stale);
+    const read = deferred<Canvas>();
+    mocks.api.mockImplementation((path: string) => path.endsWith("/other") ? read.promise : Promise.resolve(server));
+    const refresh = writer.refreshOpenCanvas();
+    await vi.waitFor(() => expect(ctx.activeCanvas).toEqual(server));
+    leave();
+    read.resolve({ ...other, title: "late" });
+    await refresh;
+    expect(show).toHaveBeenLastCalledWith(other);
+    expect(ctx.activeCanvas).toEqual(server);
+  });
+
+  it("shares an optimistic move and its rejection across readers of one board", async () => {
+    const { ctx, writer } = fixture();
+    const show = vi.fn();
+    const leave = writer.observeBoard(stale.id, show);
+    const moved = { ...stale.data, nodes: stale.data.nodes.map(card => ({ ...card, x: card.x + 20 })) };
+    mocks.api.mockRejectedValueOnce(new ApiError(403, "denied"));
+    const save = writer.save(stale.id, moved);
+    expect(show).toHaveBeenLastCalledWith({ ...stale, data: moved });
+    expect(writer.boardSnapshot(stale.id)?.data).toEqual(moved);
+    await expect(save).rejects.toBeDefined();
+    expect(show).toHaveBeenLastCalledWith(stale);
+    expect(writer.boardSnapshot(stale.id)).toEqual(stale);
+    expect(ctx.activeCanvas).toEqual(stale);
+    leave();
+  });
   it("hides the previous board immediately while the selected board is loading", async () => {
     const { ctx, writer } = fixture();
     const other = { ...server, id: "other", title: "Other board" };

@@ -1,12 +1,14 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
+import { isMediaId, MAX_MEDIA_REQUEST_BYTES } from "@onden/markdown";
+import { extname } from "node:path";
 import { requirePerson } from "../spine/authority.js";
 import { requireActor } from "../spine/mutate.js";
 import { FRESH_PROOF_HEADER } from "../services/freshProof.js";
 import { centreNode, collectCredential, confirmPairing, listMyDevices, listMyDevicesForDevice, peerSnapshot, peerTransportOn, PEER_KINDS, readPairingRequest, recordJoined, removeMyDevice, removeMyDeviceForDevice, renameMyDevice, requestPairing, requirePeer } from "../services/peerAdmission.js";
-import { answerChunks, answerHave, answerPull, peerCentre, PEER_PUSH_MAX_BYTES, pushTooLarge, takeGivenChunks, takePush } from "../services/peerExchange.js";
+import { answerChunks, answerHave, assertMediaMayTravel, answerPull, peerCentre, PEER_PUSH_MAX_BYTES, pushTooLarge, takeGivenChunks, takePush } from "../services/peerExchange.js";
 import type { HistoryItem } from "../spine/historyLayer.js";
 import { cancelPairing, collectOnce, deviceKind, exchangeNow, hubDevices, joinHub, joinScreenState, removeHubDevice, requireDeviceOwner, startPairing } from "../services/peerJoin.js";
 import { offerJoinHere } from "../services/joinOffers.js";
@@ -14,7 +16,12 @@ import { dutyState, takeDuty, takeDutyBack } from "../services/dutyNode.js";
 import { differenceOf, finishDifferences, leaveForRejoin, listDifferences, putBack } from "../services/peerRejoin.js";
 import type { ChangeBundlePage } from "../spine/snapshotSql.js";
 import type { ActorCtx, PeerCtx } from "../types.js";
-import { parseBody, uuidParam } from "./params.js";
+import { mediaIdParam, parseBody, uuidParam } from "./params.js";
+import { keepIfAbsent, manifestFor, referencedAmong } from "../services/workspaceMedia.js";
+import { mediaFiles } from "../services/mediaFiles.js";
+import { MIME, capFor } from "../services/mediaStore.js";
+import { sha256Hex } from "../utils.js";
+import { CodedStatusError } from "../statusError.js";
 
 // /api/peer: the owner's own devices joining each other (docs/architecture/proposals/own-node-transport-2026-11-22.md §3.8). Every route is one service call.
 // The transport is on unless ONDEN_PEER_TRANSPORT is explicitly "0" or "off" (services/peerTransportSwitch.ts; the owner decided on 2026-12-19 that it is on by default
@@ -151,6 +158,51 @@ router.post("/chunks/give", async (c) => {
   const peer = requirePeer(c.get("peer"), c.get("actor"));
   const body = await parseBody(c, giveBody);
   return c.json(await takeGivenChunks(peer, peerCentre, { ...body, items: body.items as unknown as HistoryItem[] }));
+});
+
+// Media is a separate, best-effort rail after the stamped bundle. It is scoped
+// to ids this workspace refers to (services/workspaceMedia.ts) and authenticated with
+// the same device credential as the exchange, and under the exchange's own conditions (assertMediaMayTravel: the manifest asks all of them, each file the device's record and that the owner is the only person). Bytes are checksum-verified by the receiving
+// side, and a file that is already stored is never replaced: a PUT of other bytes is a 409.
+const mediaManifestBody = z.object({ names: z.array(z.string()).refine((names) => names.length <= 4_000, "too many media names") }).strict();
+const mediaMissing = () => { throw new CodedStatusError(404, "not_found", "media file not found"); };
+/** The file a GET or PUT names, when the device may be given it (assertMediaMayTravel, without the whole-workspace scope: a sync asks for many) and this workspace refers to it. */
+async function referencedFile(c: Context): Promise<string> {
+  const peer = requirePeer(c.get("peer"), c.get("actor"));
+  await assertMediaMayTravel(peer, peerCentre, { full: false });
+  const filename = mediaIdParam(c, "filename");
+  if (!(await referencedAmong(peer.workspaceId, [filename])).has(filename)) return mediaMissing();
+  return filename;
+}
+router.post("/media/manifest", async (c) => {
+  const peer = requirePeer(c.get("peer"), c.get("actor"));
+  await assertMediaMayTravel(peer, peerCentre, { full: true });
+  const { names } = await parseBody(c, mediaManifestBody);
+  return c.json(await manifestFor(peer.workspaceId, names));
+});
+
+router.get("/media/:filename", async (c) => {
+  const filename = await referencedFile(c);
+  const bytes = await mediaFiles().read(filename);
+  if (!bytes) return mediaMissing();
+  return new Response(new Uint8Array(bytes), { headers: { "content-type": "application/octet-stream", "content-length": String(bytes.byteLength), "cache-control": "no-store" } });
+});
+
+router.put("/media/:filename", bodyLimit({ maxSize: MAX_MEDIA_REQUEST_BYTES, onError: () => { throw new CodedStatusError(413, "file_too_large", "media too large"); } }), async (c) => {
+  const filename = await referencedFile(c);
+  const ext = extname(filename).toLowerCase();
+  const cap = capFor(ext);
+  if (!MIME[ext] || cap <= 0) throw new CodedStatusError(422, "unsupported_type", "unsupported media type");
+  const bytes = new Uint8Array(await c.req.raw.arrayBuffer());
+  if (bytes.byteLength > cap) throw new CodedStatusError(413, "file_too_large", "media too large");
+  const expectedSize = Number(c.req.header("x-onden-media-size"));
+  const expectedHash = c.req.header("x-onden-media-sha256");
+  if (!Number.isSafeInteger(expectedSize) || expectedSize !== bytes.byteLength || !expectedHash || sha256Hex(bytes) !== expectedHash) {
+    throw new CodedStatusError(422, "media_checksum_mismatch", "media checksum mismatch");
+  }
+  const kept = await keepIfAbsent(filename, bytes);
+  if (kept === "differs") throw new CodedStatusError(409, "media_differs", "a different file of this name is already stored");
+  return c.json({ stored: kept === "stored" });
 });
 // Settings › My devices on the server's page (services/peerAdmission.ts): the owner's sign-in only (the services ask requireOwnerPerson).
 router.get("/devices", async (c) => c.json({ devices: await listMyDevices(requireActor(c.get("actor"))) }));

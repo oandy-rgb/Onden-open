@@ -15,6 +15,7 @@ import type {
 import { displayTitle } from "../../lib/noteLabel";
 
 type Props = {
+  activeId?: string | null;
   /** Drag state and group expansion. Owned by the shell, not this component:
    *  the sidebar remounts when the mode changes, and its auto-expand would
    *  reopen groups the user collapsed. */
@@ -44,7 +45,7 @@ type Props = {
 const MoveToSpaceConfirm = lazyWithReload(loadMoveToSpaceConfirm);
 const SidebarDropChoice = lazyWithReload(loadSidebarDropChoice);
 
-export default function WorkspaceSidebar({ drag, rename, lifecycle, creation, nav, onCreateTag }: Props) {
+export default function WorkspaceSidebar({ activeId, drag, rename, lifecycle, creation, nav, onCreateTag }: Props) {
   const t = useT();
   const h = useStableHandlers({
     openNote: nav.openNote,
@@ -89,6 +90,7 @@ export default function WorkspaceSidebar({ drag, rename, lifecycle, creation, na
     <>
       <OverviewSidebar
         {...groups}
+        activeId={activeId}
         tree={tree}
         rename={renameGroup}
         onCreateTag={h.onCreateTag}

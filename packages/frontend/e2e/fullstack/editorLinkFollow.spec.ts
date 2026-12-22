@@ -6,7 +6,7 @@
 // Runs on chromium (desktop) and, via CROSS_ENGINE in playwright.config.ts,
 // the mobile projects; each test skips on the other kind of project.
 import { test, expect, type Page } from "@playwright/test";
-import { ready, BASE, H } from "./helpers";
+import { ready, BASE, H, closeSideBySide, seedNodes } from "./helpers";
 
 
 async function seed(page: Page) {
@@ -31,7 +31,31 @@ async function linkCentre(page: Page, title: string) {
 }
 
 test.describe("desktop: Ctrl/Cmd+click", () => {
-  test.beforeEach(({}, testInfo) => test.skip(!!testInfo.project.use.hasTouch, "desktop pointer only"));
+  test.beforeEach(({ hasTouch }) => test.skip(hasTouch, "desktop pointer only"));
+  test("a new link opens across from the clicked pane, even after a swap and a slow create", async ({ page, context }, testInfo) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    const names = ["North", "South"].map(name => name + Date.now());
+    const [a, b] = await seedNodes(page, 2, { markdown: i => `Follow [[${names[i]}]]` });
+    const left = page.locator("[data-pane-id=A]");
+    const right = page.locator("[data-pane-id=B]");
+    try {
+      await ready(page, `/?view=notes&node=${a}&right=note:${b}:content`);
+      await page.locator("[data-pane-swap]").click();
+      await expect.poll(async () => (await right.boundingBox())!.x < (await left.boundingBox())!.x).toBe(true);
+      const source = right.locator(".cm-md-link", { hasText: names[1] });
+      await page.route("**/api/nodes", async route => {
+        if (route.request().method() === "POST") await new Promise(resolve => setTimeout(resolve, 800));
+        await route.continue();
+      });
+      await source.click({ modifiers: ["ControlOrMeta"] });
+      await expect(left.locator(".split-pane-name")).toHaveText(names[1]);
+      await expect(source).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath("created-across.png") });
+    } finally {
+      await closeSideBySide(page.request, context);
+    }
+  });
+
 
   test("a plain click places the caret and stays; Ctrl/Cmd+click opens the note", async ({ page }) => {
     const { source, targetTitle, targetMarker } = await seed(page);
@@ -42,15 +66,14 @@ test.describe("desktop: Ctrl/Cmd+click", () => {
     await expect(page.locator(".cm-content")).not.toContainText(targetMarker);
     await expect(page.locator(".cm-content")).toContainText("Second paragraph.");
 
-    // Ctrl/Cmd+click opens the note beside, on the right (views side by side,
-    // #1073 useSplitView openBeside); the source stays on the left.
+    // Ctrl/Cmd+click opens the note beside the source and leaves the source in place.
     await link.click({ modifiers: ["ControlOrMeta"] });
     const right = page.locator('.split-pane[data-split-side="right"]');
     await expect(right).toContainText(targetMarker, { timeout: 10_000 });
     await expect(page.locator(".cm-content").first()).toContainText("Second paragraph.");
     // The open right side is kept for the account (a server pref): close it so
     // later specs start on one pane.
-    await right.getByRole("button", { name: "Close the right side" }).click();
+    await page.locator(".app-topbar").getByRole("button", { name: "Close the right side" }).click();
     await expect(right).toHaveCount(0);
   });
 
@@ -86,7 +109,7 @@ test.describe("desktop: Ctrl/Cmd+click", () => {
 });
 
 test.describe("phone: tap and chip", () => {
-  test.beforeEach(({}, testInfo) => test.skip(!testInfo.project.use.hasTouch, "touch projects only"));
+  test.beforeEach(({ hasTouch }) => test.skip(!hasTouch, "touch projects only"));
 
   test("a tap while the editor is not focused follows the link", async ({ page }) => {
     const { source, targetTitle, targetMarker } = await seed(page);

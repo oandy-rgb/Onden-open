@@ -72,3 +72,42 @@ describe("the info column in 並排 (the note's text also open on the right)", (
     expect(stored()).toBe("1");
   });
 });
+
+describe("a note beside a full page", () => {
+  const initialProps: { width: number; activeRight?: "note" | "empty" } = { width: 1280 };
+  const setupSplit = () => renderHook((props: typeof initialProps) =>
+    useWorkspacePanes("tasks", { split: { ...props, ratio: 0.5 } }), { initialProps });
+
+  it("follows B without a selection on A and preserves the single-page preference", () => {
+    localStorage.setItem(PREFS.inspectorOpen.key, "0");
+    const { result, rerender } = setupSplit();
+    expect(result.current.canShowInfo).toBe(false);
+    rerender({ width: 1280, activeRight: "note" });
+    expect(result.current.canShowInfo).toBe(true);
+    act(() => result.current.toggleInspector());
+    expect(result.current.fit).toMatchObject({ sidebar: 0, inspector: 300 });
+    expect(result.current.inspectorVisible).toBe(true);
+    expect(stored()).toBe("0");
+    for (const activeRight of [undefined, "empty"] as const) {
+      rerender({ width: 1280, activeRight });
+      expect(result.current.canShowInfo).toBe(false);
+      expect(result.current.fit?.inspector).toBe(0);
+    }
+    rerender({ width: 1280, activeRight: "note" });
+    expect(result.current.inspectorVisible).toBe(true);
+    act(() => result.current.toggleInspector());
+    expect(result.current.inspectorVisible).toBe(false);
+  });
+
+  it("folds below two 360px panes plus the divider and inspector, then restores", () => {
+    const { result, rerender } = setupSplit();
+    rerender({ width: 1026, activeRight: "note" });
+    act(() => result.current.toggleInspector());
+    expect(result.current.fit).toMatchObject({ left: 360, inspector: 300 });
+    rerender({ width: 1025, activeRight: "note" });
+    expect(result.current.canShowInfo).toBe(false);
+    expect(result.current.fit?.inspector).toBe(0);
+    rerender({ width: 1026, activeRight: "note" });
+    expect(result.current.inspectorVisible).toBe(true);
+  });
+});

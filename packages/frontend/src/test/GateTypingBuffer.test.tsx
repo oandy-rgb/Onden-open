@@ -11,12 +11,18 @@ function Harness({ gated, onSubmit = () => {} }: { gated: boolean; onSubmit?: (v
     <>
       <div className="membership-gate" data-testid="scrim" />
       <GateTypingBuffer active={gated} />
-      <section className="workspace-grid">
-        <form onSubmit={(e) => { e.preventDefault(); onSubmit(value); }}>
-          <input aria-label="quick add" value={value} onChange={(e) => setValue(e.target.value)} />
-        </form>
-        <p>not editable</p>
-      </section>
+      <div className="split-root">
+        <div className="split-left">
+          <section className="workspace-grid">
+            <form onSubmit={(e) => { e.preventDefault(); onSubmit(value); }}>
+              <input aria-label="quick add" value={value} onChange={(e) => setValue(e.target.value)} />
+            </form>
+            <p>not editable</p>
+          </section>
+        </div>
+        <aside className="split-pane"><textarea aria-label="right note" /></aside>
+      </div>
+      <textarea aria-label="outside the panes" />
     </>
   );
 }
@@ -37,6 +43,26 @@ describe("GateTypingBuffer", () => {
     view.rerender(<Harness gated={false} />);
     expect(input.value).toBe("Call the dentist");
     expect(document.activeElement).toBe(input);
+  });
+
+  it("keeps typing for a field in the second pane, which sits beside the workspace grid", () => {
+    const view = render(<Harness gated={false} />);
+    const right = screen.getByLabelText("right note") as HTMLTextAreaElement;
+    right.focus();
+    view.rerender(<Harness gated />);
+    typeIntoBuffer("beside it");
+    view.rerender(<Harness gated={false} />);
+    expect(right.value).toBe("beside it");
+  });
+
+  it("does not take a field outside the panes as a target", () => {
+    const view = render(<Harness gated={false} />);
+    const outside = screen.getByLabelText("outside the panes") as HTMLTextAreaElement;
+    outside.focus();
+    view.rerender(<Harness gated />);
+    typeIntoBuffer("stray");
+    view.rerender(<Harness gated={false} />);
+    expect(outside.value).toBe("");
   });
 
   it("a click on the scrim targets the field under it", () => {

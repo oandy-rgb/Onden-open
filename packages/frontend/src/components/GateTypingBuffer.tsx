@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { isEnterKey } from "../lib/keys";
 import { TextArea, layerClass } from "./ui";
-import { activeElement, elementAtPoint, insertTextAtCaret } from "../lib/documentAccess";
+import { activeElement, elementAtPoint, insertTextAtCaret, paneNoteAt, paneNoteOf } from "../lib/documentAccess";
 import { onDocument } from "../lib/globalEvents";
 
-// While the membership gate is up the workspace is inert (Step D, fail-closed):
+// While the membership gate is up both panes are inert (Step D, fail-closed):
 // nothing in it can take focus, so typing there used to vanish. Every page
 // load raises the gate briefly for the cold-start check, which is exactly when
 // people start typing. This keeps that typing without opening the workspace:
@@ -13,14 +13,15 @@ import { onDocument } from "../lib/globalEvents";
 //   • keystrokes go to a hidden box outside the workspace (so an IME such as
 //     Zhuyin still composes normally);
 //   • when the gate lifts, the target gets focus and the text, and an Enter
-//     typed in a one-line field submits its form.
+//     typed in a one-line field submits its form — unless its pane shows another note by then (Back, a
+//     landing): the text was for the note it was typed in.
 // Typing with no target is still dropped: there is no field it was meant for.
 
 const EDITABLE = "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea, [contenteditable=''], [contenteditable='true']";
 
 function editableAt(el: Element | null): HTMLElement | null {
   const hit = el?.closest(EDITABLE) as HTMLElement | null;
-  return hit && hit.closest(".workspace-grid") ? hit : null;
+  return hit && hit.closest(".split-root") ? hit : null;
 }
 
 /** Put text where the caret is, the way typing would (input events included). */
@@ -42,6 +43,7 @@ export default function GateTypingBuffer({ active }: { active: boolean }) {
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const target = useRef<HTMLElement | null>(null);
   const point = useRef<{ x: number; y: number } | null>(null);
+  const note = useRef<string | null>(null);
   const submit = useRef(false);
   const composing = useRef(false);
   const releaseAfterComposition = useRef<(() => void) | null>(null);
@@ -51,6 +53,7 @@ export default function GateTypingBuffer({ active }: { active: boolean }) {
   useLayoutEffect(() => {
     if (!active) return;
     target.current = editableAt(activeElement());
+    note.current = paneNoteOf(target.current);
     point.current = null;
     submit.current = false;
     if (target.current) boxRef.current?.focus({ preventScroll: true });
@@ -66,6 +69,7 @@ export default function GateTypingBuffer({ active }: { active: boolean }) {
       e.preventDefault();
       target.current = null;
       point.current = { x: e.clientX, y: e.clientY };
+      note.current = paneNoteAt(e.clientX, e.clientY);
       boxRef.current?.focus({ preventScroll: true });
     };
     return onDocument("mousedown", onMouseDown, true);
@@ -82,7 +86,8 @@ export default function GateTypingBuffer({ active }: { active: boolean }) {
       const hadIntent = !!target.current || !!point.current;
       target.current = null; point.current = null; submit.current = false;
       if (box) box.value = "";
-      if (!resolved) { if (hadIntent && box && box === activeElement()) box.blur(); return; }
+      const sameNote = !resolved || paneNoteOf(resolved) === note.current;
+      if (!resolved || !sameNote) { if (hadIntent && box && box === activeElement()) box.blur(); return; }
       resolved.focus({ preventScroll: true });
       insertTyped(resolved, text);
       // Submit on the next task, once the field's own state has the text.

@@ -10,6 +10,12 @@ const skip = (why) => { throw new Skip(why); };
 async function dragDivider(page, x) {
   const divider = page.locator(".split-divider");
   await divider.waitFor();
+  await page.locator(".split-pane .note-relations-children").getByText("子筆記甲", { exact: true }).waitFor();
+  // Children come from the first paint. The parent's outgoing link and
+  // the long note's two open tasks arrive with the rest of the local copy.
+  await page.locator(".split-pane .note-relations-extra").waitFor({ state: "visible" });
+  const info = page.locator(`.info-panel[data-note-id="${IDS.long}"] .info-fn`);
+  if (await info.isVisible()) await info.locator(".info-fn-count").filter({ hasText: /^2$/ }).first().waitFor();
   const box = await divider.boundingBox();
   await page.mouse.move(box.x + box.width / 2, 160);
   await page.mouse.down();
@@ -21,6 +27,10 @@ async function dragDivider(page, x) {
 async function open(h, query, ready = (page) => page.getByRole("button", { name: /^(筆記|任務)$/ })) {
   await h.page.goto(h.site.base + query);
   await ready(h.page).first().waitFor({ timeout: 60_000 });
+  // The shell can render from the local copy before the session restores
+  // the account button and layout preferences. Measure the signed-in page.
+  if (!h.phone) await h.page.locator(".app-topbar .user-chip").first().waitFor({ state: "attached" });
+  await h.page.evaluate(() => document.fonts.ready.then(() => undefined));
   await h.page.waitForTimeout(1100);
   await installHelpers(h.page);
   await quietToasts(h);
@@ -36,24 +46,56 @@ async function click(loc, what) {
   await first.click();
 }
 async function settle(h, ms = 700) { await h.page.waitForTimeout(ms); await installHelpers(h.page); await quietToasts(h); }
-/** On a phone the sidebar tree is a page of its own; a note is opened from it. */
-/** On a phone: the notes list page, on its 「筆記」 tab. */
+// On narrow desktops the inspector and the notes list take turns. Use the
+// visible switch, so the audit also exercises the user's way into the tree.
 async function goList(h) {
+  if (!h.phone) {
+    const toggle = h.page.locator(".app-topbar .notes-sidebar-toggle");
+    if (await toggle.getAttribute("aria-pressed") === "false") {
+      await toggle.click();
+      await settle(h);
+    }
+    await h.page.locator(".obsidian-sidebar [data-sb-id]").first().waitFor({ state: "visible" });
+    return;
+  }
   await click(h.page.getByRole("button", { name: "筆記列表" }), "筆記列表"); await settle(h);
   const tab = h.page.getByRole("button", { name: "筆記", exact: true });
   if (await tab.count()) await tab.first().click().catch(() => {});
   await settle(h, 400);
 }
 
+// These profiles belong to the layout audit only. The style census has its own widths.
+function equalPanes(id, name, query, ready, container) {
+  return { id, name, split: true, async go(h) {
+    await open(h, query, page => page.locator(`[data-pane-id=B] ${ready}`));
+    const widths = [];
+    for (const side of ["A", "B"]) {
+      const content = h.page.locator(`[data-pane-id=${side}] ${ready}`).first();
+      await content.waitFor({ state: "visible" });
+      const width = await content.evaluate((el, selector) => el.closest(selector).getBoundingClientRect().width, container);
+      if (width !== h.vp.paneWidth) throw new Error(`窗格 ${side} 預期 ${h.vp.paneWidth}px，實測 ${width}px`);
+      widths.push(width);
+    }
+    return { paneWidths: widths };
+  } };
+}
+
+export const EQUAL_PANES = [
+  equalPanes("split-note-equal", "並排：兩則等寬筆記", `${note(IDS.long)}&right=note:${IDS.parent}:content`,
+    ".note-document .cm-line", "[data-pane-size]"),
+  equalPanes("split-tasks-equal", "並排：兩側等寬週曆", "?view=tasks&right=page:tasks",
+    ".tasks-page .tg-day-name", ".tasks-page"),
+];
+
 export const SCREENS = [
   { id: "note-long", tablet: true, name: "筆記：長內文、有標籤", go: (h) => open(h, note(IDS.long), page => page.locator(".note-document .cm-content .cm-line")) },
-  { id: "split-note-note", name: "並排：兩則筆記，左側最窄", async go(h) {
+  { id: "split-note-note", split: true, name: "並排：兩則筆記，左側最窄", async go(h) {
     if (h.phone) skip("手機沒有並排");
     await open(h, `${note(IDS.long)}&right=note:${IDS.parent}:content`);
     await dragDivider(h.page, 1);
     await settle(h, 500);
   } },
-  { id: "split-note-note-full", name: "並排：兩則筆記，滿版，右側最窄", async go(h) {
+  { id: "split-note-note-full", split: true, name: "並排：兩則筆記，滿版，右側最窄", async go(h) {
     if (h.phone) skip("手機沒有並排");
     await open(h, `${note(IDS.long)}&right=note:${IDS.parent}:content`);
     // What Settings › Appearance › Width › Edge to edge sets (settings/appearance.ts note.measure): the column is the pane's width, not the window's.
@@ -95,13 +137,13 @@ export const SCREENS = [
   { id: "info-relations", name: "資訊欄：關係分頁", async go(h) { await open(h, note(IDS.long)); await infoTab(h, "關係"); } },
   { id: "tree-expanded", name: "側欄筆記樹：展開、選取、長標題", async go(h) {
     await open(h, note(IDS.childB));
-    if (h.phone) await goList(h);
+    await goList(h);
     const expand = h.page.getByRole("button", { name: "展開", exact: true });
     if (await expand.count()) { await expand.first().click().catch(() => {}); await settle(h); }
   } },
   { id: "tree-selected-parent", name: "側欄筆記樹：選取有子筆記的那一列（展開箭頭）", async go(h) {
     await open(h, note(IDS.parent));
-    if (h.phone) await goList(h);
+    await goList(h);
   } },
   { id: "tags-list", name: "標籤頁（列表）", async go(h) { await openTag(h); } },
   { id: "tags-table", name: "標籤頁（表格檢視）", async go(h) { await openTag(h); await click(h.page.getByRole("button", { name: "新增檢視" }), "新增檢視"); await settle(h);
@@ -113,6 +155,25 @@ export const SCREENS = [
     await h.page.addStyleTag({ content: ".device-notices--whats-new { display: flex !important; }" });
     try { await h.page.locator(".device-notices--whats-new").first().waitFor({ state: "visible", timeout: 12_000 }); }
     catch { skip("這個建置不會對新帳號顯示卡片（要用 ONDEN_BUILT_AT_MS 建一個「未來」的建置）"); }
+    // A short-lived startup indicator can hide the button. Keep the same
+    // status strip on screen with a real offline transition and check both.
+    if (h.phone) {
+      const context = h.page.context();
+      await context.setOffline(true);
+      try {
+        await h.page.evaluate(() => window.dispatchEvent(new Event("offline")));
+        const strip = h.page.locator(".mobile-sync-strip");
+        await strip.waitFor({ state: "visible" });
+        const action = h.page.locator(".device-notices--whats-new button").first();
+        const button = await action.boundingBox();
+        const bar = await strip.boundingBox();
+        if (!button || !bar || button.y + button.height > bar.y) throw new Error("同步列遮住更新通知");
+        await action.click({ trial: true });
+      } finally {
+        await context.setOffline(false);
+        await h.page.evaluate(() => window.dispatchEvent(new Event("online")));
+      }
+    }
   } },
   // 日記 is the 任務 page's 日記 panel (a phone: its 日記 tab) while 任務 is on: ?view=daily opens it there. The month to
   // pick a day is the 任務 page's left column (a phone: ‹ › above the journal), drawn in 「任務」 below.
@@ -120,12 +181,12 @@ export const SCREENS = [
   { id: "tasks", tablet: true, name: "任務", go: (h) => open(h, "?view=tasks") },
   { id: "inbox", name: "收件匣", async go(h) {
     await open(h, note(IDS.long));
-    if (h.phone) await goList(h);
+    await goList(h);
     await click(h.page.getByRole("button", { name: "收件匣" }).or(h.page.getByRole("tab", { name: "收件匣" })), "收件匣"); await settle(h);
   } },
   { id: "search-sidebar", name: "搜尋（側欄）", async go(h) {
     await open(h, note(IDS.long));
-    if (h.phone) await goList(h);
+    await goList(h);
     await click(h.page.getByRole("button", { name: "搜尋筆記" }), "搜尋筆記");
     await h.page.keyboard.type("版面"); await settle(h, 1200);
   } },
@@ -139,6 +200,10 @@ export const SCREENS = [
   { id: "settings-more", name: "設定（其他分頁）", async go(h) { await openSettings(h, 2); } },
   // On a phone (900 wide and below) the board fills the screen and has no 筆記／任務 button: wait for its cards.
   { id: "canvas", name: "白板", go: (h) => open(h, note(IDS.parent, "canvas"), (page) => page.locator(".react-flow__node")) },
+  { id: "split-board", split: true, name: "並排：同張白板", async go(h) {
+    if (h.phone) skip("手機沒有並排");
+    await open(h, `${note(IDS.parent, "canvas")}&right=note:${IDS.parent}:canvas`, page => page.locator(".split-pane .react-flow__node"));
+  } },
   { id: "slides", tablet: true, name: "簡報檢視", async go(h) {
     await open(h, note(IDS.long));
     if (h.phone) { await click(h.page.getByRole("button", { name: "資訊" }), "資訊"); await settle(h); }
@@ -153,7 +218,7 @@ export const SCREENS = [
   { id: "create-panel", tablet: true, name: "建立面板（＋）", async go(h) {
     await open(h, note(IDS.long));
     if (h.phone) { await click(h.page.getByRole("button", { name: "捕捉" }), "捕捉"); }
-    else await click(h.page.getByRole("button", { name: "建立", exact: true }), "建立");
+    else await openCreate(h);
     await settle(h);
   } },
 ];
@@ -184,12 +249,12 @@ SCREENS.push(
   } },
   { id: "note-pdf", tabletOnly: true, name: "筆記：上傳的 PDF", async go(h) {
     await open(h, note(IDS.long));
-    await click(h.page.getByRole("button", { name: "建立", exact: true }), "建立");
+    await openCreate(h);
     const panel = h.page.locator(".create-sheet-popover");
     await click(panel.getByRole("radio", { name: "上傳檔案", exact: true }), "上傳檔案");
     const [chooser] = await Promise.all([h.page.waitForEvent("filechooser", { timeout: 12_000 }).catch(() => skip("沒有出現檔案選擇器")), panel.getByRole("button", { name: "建立", exact: true }).click()]);
     await chooser.setFiles({ name: "layout-audit.pdf", mimeType: "application/pdf", buffer: makePdf() });
-    await h.page.waitForFunction(() => document.querySelector(".obsidian-title-input")?.value === "layout-audit", null, { timeout: 15_000 }).catch(() => skip("PDF 沒有開成筆記"));
+    await h.page.locator(".center-lens-bar").getByRole("tab", { name: "PDF", exact: true, selected: true }).waitFor({ state: "visible", timeout: 60_000 });
     // Drawn (a canvas with dark pixels) or the viewer's own failure text: either one ends the wait.
     await h.page.waitForFunction(() => document.body.innerText.includes("無法載入這份 PDF") || [...document.querySelectorAll("canvas")].some((c) => !c.closest(".page-ink-surface") && c.width > 200 && c.height > 200), null, { timeout: 20_000 }).catch(() => {});
     await settle(h, 800);
@@ -201,10 +266,15 @@ SCREENS.push(
   } },
   { id: "create-place-picker", tabletOnly: true, name: "建立面板：選位置", async go(h) {
     await open(h, note(IDS.long));
-    await click(h.page.getByRole("button", { name: "建立", exact: true }), "建立"); await settle(h, 600);
+    await openCreate(h); await settle(h, 600);
     await click(h.page.locator(".create-sheet-popover").getByRole("button", { name: /^放在/ }), "放在"); await settle(h, 800);
   } },
 );
+
+async function openCreate(h) {
+  await goList(h);
+  await click(h.page.getByRole("button", { name: "建立", exact: true }), "建立");
+}
 
 async function infoTab(h, name) {
   const toggle = h.page.getByRole("button", { name: "資訊", exact: true }).first();
@@ -216,6 +286,7 @@ async function infoTab(h, name) {
 async function openTag(h) {
   await open(h, note(IDS.long));
   if (h.phone) { await click(h.page.getByRole("button", { name: "筆記列表" }), "筆記列表"); await settle(h); await click(h.page.getByRole("button", { name: "標籤", exact: true }), "標籤"); await settle(h); }
+  else await goList(h);
   // The sidebar's 標籤 section stays folded once something folded it (the 「展開」 button of the tree does).
   if (!(await h.page.getByRole("button", { name: /打開 #專案/ }).count())) { await h.page.getByRole("button", { name: "標籤", exact: true }).first().click().catch(() => {}); await settle(h, 500); }
   await click(h.page.getByRole("button", { name: /打開 #專案/ }).or(h.page.getByRole("link", { name: /打開 #專案/ })), "標籤 #專案"); await settle(h, 1200);

@@ -8,7 +8,7 @@ import { WriteStorageError, markRecoveryEntryShown } from "./writeErrors";
 import { targetIds, targetsEntity, type WriteTarget } from "../pendingWriteTargets";
 import { noteSizeProblem } from "@onden/markdown";
 import { hostCan } from "../hostCapabilities";
-import { parseFields } from "./patchedBody";
+import { parseFields, routeOf } from "./patchedBody";
 import { rememberAnsweredBodyVersion, withBaseVersion } from "./bodyVersions";
 
 const pendingExitProtection = new Set<OfflineQueueFailedDetail>();
@@ -136,12 +136,52 @@ function textLines(body: string | null): Set<string> {
   return new Set(previewOf(body).split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
 }
 
+// Each item of a snapshot value (stroke, shape, text box, picture, PDF record: an object with an `id`, wherever it nests) as
+// its own content, and each container that holds items (a page, the drawing itself with its `erased` table) as the rest of it
+// by its path; a holder is read without the items it holds, so adding a stroke to a page does not change the page.
+function itemsOf(node: unknown, items: Map<string, string>, path: string): boolean {
+  if (Array.isArray(node)) return node.map((child, i) => itemsOf(child, items, `${path}/${i}`)).includes(true);
+  if (!node || typeof node !== "object") return false;
+  const own: Record<string, unknown> = {};
+  let holdsItems = false;
+  for (const [key, child] of Object.entries(node)) {
+    const nested = child && typeof child === "object" && itemsOf(child, items, `${path}/${key}`);
+    holdsItems ||= !!nested;
+    if (!nested) own[key] = child;
+  }
+  const id = (node as { id?: unknown }).id;
+  if (typeof id === "string") items.set(id, JSON.stringify(own));
+  else if (holdsItems) items.set(`\0${path}`, JSON.stringify(own));
+  return holdsItems || typeof id === "string";
+}
+
+function snapshotItems(body: string | null): Map<string, string> | null {
+  const value = parseFields(body)?.value;
+  if (typeof value !== "string") return null;
+  try { const items = new Map<string, string>(); itemsOf(JSON.parse(value), items, ""); return items; } catch { return null; }
+}
+
+// The newer snapshot holds every item of the older one as the older one had it: an item changed since (a text box edited, a
+// stroke moved or erased a little further) is the only copy of its older state, so that older copy stays its own entry.
+function snapshotCovers(newer: string | null, older: string | null): boolean {
+  if (newer === older) return true;
+  const kept = snapshotItems(newer);
+  const held = snapshotItems(older);
+  // A value this build cannot read item by item is only the same copy when it is identical.
+  return !!kept && !!held && [...held].every(([id, content]) => kept.get(id) === content);
+}
+
 function newerCoversOlder(newer: RejectedWrite, older: RejectedWrite): boolean {
   if (newer.method !== older.method || newer.path !== older.path || newer.rejection !== older.rejection) return false;
   // A tick moved to recovery after a rename has no title. Removing its card must not discard the rename.
   if (targetIds(newer, "task").length) return previewOf(newer.body) === previewOf(older.body);
   if (newer.method === "POST") return previewOf(newer.body) === previewOf(older.body);
-  // A field or a cell is replaced by its latest value; only a note save is text that accumulates.
+  // A drawing or page layer is a whole snapshot that grows as the user keeps working, so a later
+  // refusal of it replaces an older one only when it still holds every stroke, text box and picture
+  // the older one did. A later copy that omits one the first still holds is its own entry:
+  // dismissing one must not also dismiss the other.
+  if (routeOf(newer.method, newer.path)?.value === "value") return snapshotCovers(newer.body, older.body);
+  // An ordinary field or cell is replaced by its latest value.
   if (!NOTE_SAVE_PATH.test(newer.path)) return true;
   const kept = textLines(newer.body);
   return [...textLines(older.body)].every((line) => kept.has(line));

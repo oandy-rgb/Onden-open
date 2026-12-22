@@ -114,6 +114,9 @@ export class InkSaver {
     private readonly attr?: InkSaveOptions["attr"],
     private readonly send: InkSend = saveInk,
     private readonly keepWrite: InkKeep = keepUnsentInk,
+    /** The server's answer to a save holds strokes the surface does not show (another device's): its text. The surface
+     *  puts them on screen through `takeRemote`, or asks the server again first. */
+    private readonly remote?: (nodeId: string, stored: string) => void,
   ) {}
 
   /** Strokes or shapes just finished (pen-up), as a drawing that holds only them (`added`, in the surface's own format:
@@ -214,6 +217,25 @@ export class InkSaver {
     state.refused.clear();
     state.latest = 0;
     state.damaged = false;
+  }
+
+  /** What the surface has shown and saved, when nothing of it is in flight, queued, refused or unsent: the text the server last
+   *  agreed with (null: no drawing). Undefined while anything is unsettled. */
+  settledInk(nodeId: string): string | null | undefined {
+    const state = this.nodes.get(nodeId);
+    if (!state || state.own === undefined || state.pending.size || state.queued.size || state.unsent.length || state.damaged || state.refused.size) return undefined;
+    return state.own === null ? null : inkText(state.own);
+  }
+
+  /** The server holds `stored` (null: no drawing), another device's strokes among it (a sync delta, or the answer to a save).
+   *  `show` puts it on screen and says whether it did; only then is it the base of the next save, so a save never reads
+   *  strokes the surface has not shown as deleted. Nothing happens while anything is unsettled: the next save merges as it
+   *  always did. */
+  takeRemote(nodeId: string, stored: string | null, show: (stored: string | null) => boolean): boolean {
+    if (this.settledInk(nodeId) === undefined || !show(stored)) return false;
+    const state = this.nodes.get(nodeId)!;
+    state.server = state.own = stored;
+    return true;
   }
 
   /** Save the surface's drawing (it arrives settled: the surface waited for its pause), made under the note's kept row
@@ -336,6 +358,8 @@ export class InkSaver {
     this.settle(state);
     // Made from what the server holds now (nothing is pending, so `server` is the base).
     if (again) this.sendAgain(nodeId, state, again.doc);
+    // The answer holds strokes the surface does not show (another device's): show them now, not at the next reopen.
+    else if (end.status === "synced" && typeof state.server === "string" && state.server !== inkText(state.own)) this.remote?.(nodeId, state.server);
   }
 
   /** The surface's drawing once more after a save made from a refused one was accepted — unless the server's answer

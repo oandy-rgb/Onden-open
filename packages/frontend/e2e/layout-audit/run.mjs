@@ -5,8 +5,8 @@
 // 結果與 baseline.json 比對：基準外的新違規 → exit 1；基準裡已修好的 → 提示刪掉那筆（不失敗）。
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { here, launch, startSite, openApp, VIEWPORTS, TABLET_PROFILES } from "./env.mjs";
-import { SCREENS, Skip } from "./screens.mjs";
+import { here, launch, startSite, openApp, VIEWPORTS, PANE_PROFILES, TABLET_PROFILES } from "./env.mjs";
+import { SCREENS, EQUAL_PANES, Skip } from "./screens.mjs";
 import { RULES } from "./rules/index.mjs";
 import { baselineReason } from "./reasons.mjs";
 
@@ -16,9 +16,12 @@ const list = (name) => arg(name)?.split(",").filter(Boolean) ?? null;
 // `--set tablet`: the tablet widths and the screens that carry `tablet` / `tabletOnly` (screens.mjs), against their own baseline file.
 // The main audit never sees `tabletOnly` screens or the tablet widths, so its baseline and numbers stay what they were.
 const tabletSet = arg("--set") === "tablet";
-const widths = (tabletSet ? TABLET_PROFILES : VIEWPORTS).filter((v) => !list("--widths") || list("--widths").includes(v.id));
-const screens = SCREENS.filter((s) => !s.census).filter((s) => (tabletSet ? s.tablet || s.tabletOnly : !s.tabletOnly)).filter((s) => !list("--screens") || list("--screens").includes(s.id));
+const screens = [...SCREENS, ...EQUAL_PANES].filter((s) => !s.census).filter((s) => (tabletSet ? s.tablet || s.tabletOnly : !s.tabletOnly)).filter((s) => !list("--screens") || list("--screens").includes(s.id));
 const rules = RULES.filter((r) => !list("--rules") || list("--rules").includes(r.id));
+// The three extra widths measure the equal pair only. Every original screen still runs at every original width.
+const screensFor = vp => screens.filter(screen => EQUAL_PANES.includes(screen) === !!vp.paneWidth);
+const widths = (tabletSet ? TABLET_PROFILES : [...VIEWPORTS, ...PANE_PROFILES]).filter((v) => !list("--widths") || list("--widths").includes(v.id)).filter(vp => screensFor(vp).length);
+if (!widths.length || !rules.length) throw new Error("沒有符合指定寬度、畫面與規則的檢查");
 const jobs = Number(arg("--jobs") ?? 3);
 const shotsDir = arg("--shots");
 // The tablet set's baseline is a file of its own (a new group for scripts/ratchetLib.mjs; it only shrinks from the day it is merged).
@@ -52,15 +55,24 @@ async function shoot(page, v, n) {
   await page.evaluate(() => document.getElementById("__audit_box")?.remove());
 }
 
+// Opening a second page persists that choice across navigations. Keep it
+// out of single-page measurements, even if a split screen fails to open.
 async function auditWidth(vp) {
+  for (const group of Map.groupBy(screensFor(vp), screen => !!screen.split).values()) {
+    await auditGroup(vp, group);
+  }
+}
+
+async function auditGroup(vp, group) {
   const { context, page, errors } = await openApp(browser, site, vp);
   // phone = the app's phone layout (bottom bar, pages instead of side panels); it starts at 900 wide and below.
   const h = { page, site, vp, phone: !!vp.mobile || (vp.width ?? 9999) <= 900 };
-  for (const screen of screens) {
+  for (const screen of group) {
     const row = { screen: screen.id, viewport: vp.id, state: "ok", counts: {} };
     status.push(row);
     try {
-      await screen.go(h);
+      const measured = await screen.go(h);
+      if (measured?.paneWidths) row.paneWidths = measured.paneWidths;
     } catch (e) {
       if (e instanceof Skip) { row.state = "skip"; row.why = e.message; continue; }
       row.state = "error"; row.why = String(e.message).split("\n")[0]; failures.push(`${screen.id} @ ${vp.id}：畫面打不開（${row.why}）`); continue;
@@ -117,7 +129,7 @@ if (arg("--json")) writeFileSync(arg("--json"), JSON.stringify({ widths: widths.
 
 const fresh = [...current.values()].filter((v) => !known.has(keyOf(v)));
 const fixed = baseline.violations.filter((e) => inScope(e) && !current.has(entryKey(e)));
-console.log(`\n版面檢查：${widths.length} 個寬度 × ${screens.length} 個畫面 × ${rules.length} 條規則，${current.size} 筆違規（基準內 ${current.size - fresh.length}，基準外 ${fresh.length}），耗時 ${Math.round((Date.now() - t0) / 1000)} 秒`);
+console.log(`\n版面檢查：${status.length} 組畫面與寬度 × ${rules.length} 條規則，${current.size} 筆違規（基準內 ${current.size - fresh.length}，基準外 ${fresh.length}），耗時 ${Math.round((Date.now() - t0) / 1000)} 秒`);
 const skipped = status.filter((r) => r.state === "skip");
 if (skipped.length) console.log(`略過 ${skipped.length} 個畫面×寬度（這個寬度沒有該畫面）：` + [...new Set(skipped.map((r) => `${r.screen}(${r.why})`))].join("、"));
 for (const f of failures) console.log("審核本身的問題：" + f);

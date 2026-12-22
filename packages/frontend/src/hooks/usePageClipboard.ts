@@ -13,7 +13,8 @@
 // lib/ink/frameTransform）。各部分一樣各走自己的寫入（筆跡 `transformItems`、文字框 `placeBoxes`、圖片 `placeImages`，
 // 各一個復原步驟），再記成同一個「整次」步驟，所以復原一次退回一次搬移；規則同貼上。
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { PaneCommandsActive } from "../lib/paneCommands";
+import { useContext, useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { InkRegion } from "@onden/markdown/ink";
 import { addToast } from "../lib/appStore";
 import { heldBoardClip, holdBoardClip, peekBoardClip, type BoardClip } from "../lib/boardClipboard";
@@ -195,7 +196,8 @@ export function usePageClipboard(options: PageClipboardOptions) {
   const canUndoPaste = () => stillLast(step.current);
   const canRedoPaste = () => stillLast(undone.current);
 
-  const enabled = !options.readOnly;
+  const active = useContext(PaneCommandsActive);
+  const enabled = active && !options.readOnly;
   useEffect(() => {
     if (!enabled) return;
     const panel = () => o.current.panel.current;

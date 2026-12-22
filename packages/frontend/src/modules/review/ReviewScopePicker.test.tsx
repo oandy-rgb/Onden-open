@@ -5,6 +5,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReviewGroups, ReviewStatus } from "@onden/contract";
 import ReviewScreen from "./ReviewScreen";
+import { reviewModule } from "./index";
 import ReviewPanel from "./ReviewPanel";
 import { formatPlace, parsePlace, scopeQuery } from "./reviewPlace";
 import { reviewScopePref } from "./reviewScopePref";
@@ -52,6 +53,13 @@ const screenOpen = () => render(<ReviewScreen online target={null} onOpenNode={(
 const queueUrls = () => calls.filter((call) => call.url.includes("/queue")).map((call) => call.url);
 
 describe("the review 範圍 picker", () => {
+  it("preserves explicit destinations when opening review in a pane", () => {
+    const address = reviewModule.screen?.addressOf;
+    expect(address?.({ page: "status" })).toBe("status");
+    expect(address?.({ page: "all" })).toBe("all");
+    expect(address?.({ rootId: NOTE_A })).toBe(`root.${NOTE_A}`);
+  });
+
   it("changes the second pane's scope without navigating the main page", async () => {
     setModuleAddress("status");
     const change = vi.fn();

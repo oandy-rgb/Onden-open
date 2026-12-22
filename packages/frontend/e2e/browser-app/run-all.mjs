@@ -77,10 +77,10 @@ for (const engine of ["chromium", "mobile-chrome"]) {
   summary.push([`refused save ${engine}`, run.status === 0 ? "passed" : run.status === 2 ? "SKIPPED (browser not available)" : "FAILED"]);
 }
 // The map page (mapPage.mjs): two notes get a place → two pins → a pin's card → 「打開」 → the place taken off → one pin; and WebGL
-// taken away draws again. A desktop window and a tablet window in one run (emulation, not a tablet).
+// taken away draws again. A desktop, a tablet and a phone window in one run (emulation, not devices).
 {
   const run = spawnSync(process.execPath, [join(dirname(smoke), "mapPage.mjs"), ...lostArgs], { stdio: "inherit" });
-  summary.push(["map page desktop + tablet", run.status === 0 ? "passed" : "FAILED"]);
+  summary.push(["map page desktop + tablet + phone", run.status === 0 ? "passed" : "FAILED"]);
 }
 // Back closes the newest surface and leaves the page (backClosesSurfaces.mjs; Chromium and its phone window).
 const back = join(dirname(smoke), "backClosesSurfaces.mjs");

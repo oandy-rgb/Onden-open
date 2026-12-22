@@ -7,7 +7,7 @@
 // flooded the global tree and every concurrently-running spec that clicks a
 // sidebar row by text lost its target to the scroll window.
 import { test, expect } from "@playwright/test";
-import { ready, openSidebarSearch, H } from "./helpers";
+import { ready, openSidebarSearch, createSpace, phoneNotesHome, seedNodes, H } from "./helpers";
 
 
 test("350 notes: windowed DOM, tail reachable and clickable", async ({ page }) => {
@@ -78,4 +78,37 @@ test("350 notes: windowed DOM, tail reachable and clickable", async ({ page }) =
   await expect(openRow).toBeInViewport({ ratio: 0.9 }); // 0.9: the list box ends on a fraction of a pixel
   await page.waitForTimeout(1500); // a stability check: the late content below the list has loaded by now
   await expect(openRow).toBeInViewport({ ratio: 0.9 }); // 0.9: the list box ends on a fraction of a pixel
+});
+
+test.describe("phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  // The page is the scroller on a phone, and a space heading is taller than a row: a row pitch that depended on the
+  // headings among the rendered rows moved the window back and forth for ever, with nobody touching the screen.
+  test("a windowed list stands still wherever it is scrolled, across a space heading", async ({ page }) => {
+    test.setTimeout(180_000);
+    const stamp = Date.now();
+    await seedNodes(page, 350, { title: (i) => `vsm ${stamp}-${String(i).padStart(3, "0")}` });
+    const space = await createSpace(page.request, `vsm ${stamp}`);
+    for (let i = 0; i < 40; i++) {
+      await page.request.post("/api/nodes", { ...H, data: { title: `vsm2 ${stamp}-${i}`, markdown: "b", space_id: space } });
+    }
+    await phoneNotesHome(page);
+    await expect(page.locator(".sb-virt-spacer").first()).toBeAttached();
+
+    const moving = await page.evaluate(async () => {
+      const frames = async (n: number) => { for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r)); };
+      const height = () => document.scrollingElement!.scrollHeight;
+      const found: string[] = [];
+      for (let y = 0; y < height() - innerHeight; y += 400) {
+        scrollTo(0, y);
+        await frames(12); // the window and the pitch follow the scroll
+        const seen = new Set<number>();
+        for (let i = 0; i < 8; i++) { seen.add(height()); await frames(1); }
+        if (seen.size > 1) found.push(`at ${y}: ${[...seen].join(" / ")}`);
+      }
+      return found;
+    });
+    expect(moving, "scroll positions where the list kept changing height").toEqual([]);
+  });
 });

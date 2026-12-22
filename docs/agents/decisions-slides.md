@@ -44,7 +44,7 @@
 - **表格（2026-11-11）**：有表格的頁，表格吃滿內容區寬度（不套段落的 30em 行寬、不分兩欄），短儲存格（≤16 em）不換行、只有長句換行；放不下時整張表（字與內距同用 em）
   比一般頁多縮一級（`.sv-shrunk-2`＝28px，投影片內文下限），仍放不下提示「這張表格一頁放不下，建議在筆記裡拆成兩頁」（`TABLE_TOO_MUCH_HINT`）。對齊只照 Markdown 的 `:--`／`--:` 標記，沒標記靠左。
   28px 仍**橫向**放不下時才放寬（只太高時不放寬，因為沒有幫助）：`relax` 1＝短儲存格也允許換行（4 欄各 14 字、12 欄各 6 字這類），再不行 `relax` 2＝`overflow-wrap: anywhere`（長網址可斷）；平時只用 `break-word`，英文單字不會被從中間斷開。畫面上是 `data-relax`。圖＋表格的頁（media 版型）溢出時提議「段落」（表格全寬）；
-  media 的 grid 列固定為區域高、內文 `max-height: 100%`，否則內容撐高列而量不到溢出。兩欄（compare）：兩欄一樣重（拿掉第二欄固定強調 `sv-col-strong`）；`.sv-cols` 的 grid 列固定為區域高、`.sv-col` `box-sizing: border-box; min-height: 0`，否則欄比區域高 1px 時（量測容差 1px 放行）下邊框被裁掉。PPTX：表頭的強調色下緣（與其他邊不同的下邊框）另輸出一條線。已知：約 15 列以上仍會被切底並提示；表格不是 PowerPoint 原生表格。
+  media 的 grid 列固定為區域高、內文 `max-height: 100%`，否則內容撐高列而量不到溢出。兩欄（compare）：兩欄一樣重（拿掉第二欄固定強調 `sv-col-strong`）；`.sv-cols` 的 grid 列固定為區域高、`.sv-col` `box-sizing: border-box; min-height: 0`，否則欄比區域高 1px 時（量測容差 1px 放行）下邊框被裁掉。PPTX：表頭的強調色下緣（與其他邊不同的下邊框）另輸出一條線。表頭加 15 列在最小字放得下（`.sv-shrunk-2` 的格子上下留白 0.06em）；超過約 15 列仍會被切底並提示；表格不是 PowerPoint 原生表格。
   `SlideView` 在投影片從「還沒畫出」（播放模式的 `<dialog>` 開啟前）變成有尺寸時重量，否則播放模式從不縮小。真瀏覽器檢查：`npm run e2e:slides`（`slideTables.mjs`、`slideTablesPptx.mjs`、`slideColumns.mjs`）。已知：投影片第一次量測時字型還沒載完會讓縮放／放寬步數與載完後不同（只會更保守，不會切掉）。
 - **主題**：跟網站一樣（即時跟著網站的風格、主色、亮暗；沒有網站設計就用安靜＋預設主色＋跟隨 Onden）／深色（同網站、一律深色）／紙本（紙本風格、網站主色、一律淺色）。
   對應在 `theme.ts` 的 `themeStyle`，是暫定值，看過畫面後可調。

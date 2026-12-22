@@ -63,7 +63,7 @@
     },
     "review": {
       "mediaWidth": 3,
-      "viewportUnit": 2,
+      "viewportUnit": 1,
       "widthCheck": 1,
       "fixedLayer": 0
     },
@@ -92,14 +92,14 @@
       "fixedLayer": 0
     },
     "tasks": {
-      "mediaWidth": 5,
-      "viewportUnit": 7,
+      "mediaWidth": 4,
+      "viewportUnit": 6,
       "widthCheck": 3,
       "fixedLayer": 0
     },
     "website-slides": {
       "mediaWidth": 2,
-      "viewportUnit": 23,
+      "viewportUnit": 21,
       "widthCheck": 3,
       "fixedLayer": 1
     }

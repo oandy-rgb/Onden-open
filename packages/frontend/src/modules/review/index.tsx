@@ -25,6 +25,7 @@ export { useReviewStats, type ReviewStats } from "./useReviewStats";
 // The home line is drawn only on the home page, which loads on use itself; it says nothing until the counts arrive anyway.
 const ReviewHomeSection = lazyWithReload(() => import("./ReviewHomeSection"));
 const NoteCardPrefetch = lazyWithReload(() => import("./NoteCardPrefetch"));
+const ReviewSettingsNote = lazyWithReload(() => import("./ReviewSettingsNote"));
 const NoteCardPrefetchAction = (props: NoteHeaderActionProps) => <Suspense fallback={null}><NoteCardPrefetch {...props} /></Suspense>;
 
 export const reviewModule: FrontendModule = {
@@ -44,6 +45,15 @@ export const reviewModule: FrontendModule = {
     <Suspense fallback={null}><ReviewHomeSection // The line counts every card, so it opens on all of them, not on the scope the person last chose.
     onOpenReview={() => open({ page: "all" })} onStudyDeck={(rootId, rootTitle) => open({ rootId, rootTitle })} onOpenStatus={() => open({ page: "status" })} /></Suspense>
   ),
+  // On the module's page: which tag's review settings count.
+  settings: [{
+    id: "review.tag_settings",
+    tab: "modules",
+    label: "Review settings on tags",
+    keywords: ["retention", "interval", "tag", "記憶率", "間隔", "標籤"],
+    type: "custom",
+    component: ReviewSettingsNote,
+  }],
   noteHeaderAction: NoteCardPrefetchAction,
   noteCommands: [
     {

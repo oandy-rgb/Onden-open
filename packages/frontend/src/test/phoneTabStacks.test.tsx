@@ -9,14 +9,15 @@ import {
 } from "../hooks/useUrlLocation";
 import { CORE_PAGES } from "../hooks/shellNavigation";
 import { useHistoryEntry } from "../hooks/useHistoryEntry";
+import type { PaneTarget } from "../lib/splitView";
 import type { NodeLens } from "../lib/nodeLens";
 
-function useShell(startView: AppView = "notes", startNode: string | null = null) {
+function useShell(startView: AppView = "notes", startNode: string | null = null, right: PaneTarget | null = null, swapped = false) {
   const [view, setView] = useState<AppView>(startView);
   const [node, setNode] = useState<string | null>(startNode);
   const [lens, setLens] = useState<NodeLens>("editor");
   const [tab, setTab] = useState<string | null>(null);
-  useUrlSync(view, node, lens, setView, setNode, setLens, tab, setTab, () => false, null, true);
+  useUrlSync(view, node, lens, setView, setNode, setLens, tab, setTab, () => false, right, !right, undefined, swapped);
   const [open, setOpen] = useState(false);
   const entry = useHistoryEntry(open, () => setOpen(false), "ondenArticle");
   return { view, node, setView, setNode, open, setOpen, entry };
@@ -36,6 +37,29 @@ describe("the phone's tabs are stacks", () => {
     forgetLastLocations();
     window.history.replaceState(null, "", "/?view=notes");
   });
+
+  it.each<PaneTarget>([{ kind: "note", id: "reading", tab: "content" }, { kind: "page", mode: "timeline" }])(
+    "returns to Tasks after swapping with $kind, closing and narrowing the window", other => {
+      const { result } = renderHook(() => {
+        const [right, setRight] = useState<PaneTarget | null>(other);
+        const [swapped, swap] = useState(false);
+        return { ...useShell("tasks", null, right, swapped), swap, setRight };
+      });
+      act(() => result.current.swap(true));
+      const kept = other.kind === "note" ? "notes" : "timeline";
+      expect(new URLSearchParams(location.search).get("view")).toBe(kept);
+      act(() => {
+        result.current.setView(kept);
+        if (other.kind === "note") result.current.setNode(other.id);
+        result.current.setRight(null);
+        result.current.swap(false);
+      });
+      openTab(result, "review");
+      openTab(result, "tasks");
+      expect(result.current.view).toBe("tasks");
+      expect(new URLSearchParams(location.search).get("view")).toBe("tasks");
+    },
+  );
 
   it("More → Review → Back is the notes list, Back again leaves the app", async () => {
     const { result } = renderHook(() => useShell("notes", null));

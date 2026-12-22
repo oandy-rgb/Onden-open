@@ -1,7 +1,7 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import { useAppSelector, addToast, useNode } from "../lib/appStore";
 import { displayTitle } from "../lib/noteLabel";
-import { usePendingWrites, usePendingStuck, usePendingRetry, useIncomingProblem, moveStuckWritesToRecovery, flushPendingWrites, WriteActionError, writeErrors, recovery } from "../lib/data";
+import { usePendingWrites, usePendingStuck, usePendingRetry, useIncomingProblem, moveStuckWritesToRecovery, dataSync, WriteActionError, writeErrors, recovery } from "../lib/data";
 import type { SendFailureReason } from "../lib/data";
 import { useLocalCopyUnavailable } from "../lib/localCopyStatus";
 import { useLocalOnlyStatus } from "../lib/localOnlyStatus";
@@ -98,7 +98,9 @@ export default function SyncStatus({ onSyncNow, onOpenNote, expanded = false, di
     try {
       const moved = await moveStuckWritesToRecovery();
       if (moved > 0) addToast(tn("Moved 1 change to recovery.", "Moved {n} changes to recovery.", moved), "info");
-      await flushPendingWrites();
+      // A sync drains unrelated writes and reads back the tasks just moved, even if another pass was in flight.
+      if (moved && online) dataSync.syncForChange();
+      else await dataSync.flushQueue();
     } catch (cause) { writeErrors.report(cause, inlineFeedback ? message => setError(message) : addToast); }
     finally { busy.current = false; setWorking(false); }
   }

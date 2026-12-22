@@ -1,3 +1,4 @@
+import { PROPS_SEED } from "../../test/helpers/propsConfig";
 import { describe, expect, it } from "vitest";
 import { fitView, FIT_MAX_ZOOM } from "./graphFit";
 
@@ -7,7 +8,7 @@ type Viewport = { width: number; height: number };
 const toScreen = (view: { zoom: number; centerX: number; centerY: number }, viewport: Viewport, x: number, y: number) =>
   ({ x: (x - view.centerX) * view.zoom + viewport.width / 2, y: (y - view.centerY) * view.zoom + viewport.height / 2 });
 
-const seed = Math.floor(Math.random() * 2 ** 31);
+const seed = PROPS_SEED;
 const rng = (() => { let s = seed || 1; return () => (s = (s * 48271) % 2147483647) / 2147483647; })();
 const randomPoints = (n: number, spread: number): FitPoint[] =>
   Array.from({ length: n }, () => ({ x: (rng() - 0.5) * spread, y: (rng() - 0.5) * spread * rng(), r: 4 + rng() * 9 }));

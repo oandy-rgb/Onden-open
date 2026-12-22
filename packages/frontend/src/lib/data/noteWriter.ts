@@ -13,6 +13,7 @@ import { clampNoteTitle, NODE_TITLE_MAX, KEPT_OFF_BY_PARENT_ATTR_KEY, newNoteSit
 import { SERVER_ERROR_MESSAGES } from "../serverErrors";
 import { nodeOf } from "../nodeIndex";
 import { isNote } from "@onden/markdown/contract";
+import type { SavedTasks } from "@onden/contract";
 import { serverTruth } from "./serverTruthLoad";
 import { nodeIndexOf } from "../nodeIndex";
 
@@ -101,7 +102,8 @@ export function makeNoteWriter(ctx: DataCtx) {
     const { deleted = false, created = false, settle, changedFields = [], mirrorAttributes = [] } = options;
     let serverNode: ContentNode | null = null;
     let deduped = false;
-    const result = await submit<ContentNode>(`node:${id}`, request, {
+    const before = ctx.data;
+    const result = await submit<ContentNode & { saved_tasks?: SavedTasks }>(`node:${id}`, request, {
       destructive: deleted,
       mirror: async () => {
         const current = nodeOf(ctx.data, id);
@@ -110,12 +112,15 @@ export function makeNoteWriter(ctx: DataCtx) {
           for (const a of mirrorAttributes) await upsertAttribute(id, a.key, a.value, a.value_type ?? "text", a.is_inheritable ?? false, "ui");
         } else if (deleted || created) await removeNode(id);
       },
-      accepted: (saved) => {
+      accepted: async (saved) => {
+        let tasks: SavedTasks | undefined;
         deduped = saved.status === "accepted" && (saved.value as { deduped?: boolean } | null)?.deduped === true;
         if (saved.status === "accepted" && saved.value?.id === id) {
           // `noop`: the server found nothing to change and wrote nothing (no
           // history point); the row it returns is the note as it is.
-          serverNode = saved.value;
+          const { saved_tasks, ...row } = saved.value;
+          tasks = saved_tasks;
+          serverNode = row;
           delete (serverNode as { noop?: true }).noop;
           // A create answers with the note's place on the site as stored: settle the drawing on it (the parent
           // this device drew from may have changed since). Local copy too.
@@ -134,6 +139,7 @@ export function makeNoteWriter(ctx: DataCtx) {
           const { expected, replacement } = settle(true, serverNode ?? {});
           reconcile(id, expected as ContentNode, replacement);
         }
+        if (tasks) await (await serverTruth()).takeSavedTasks(ctx, id, before, tasks);
       },
       rejected: async () => {
         if (settle) {
@@ -200,6 +206,7 @@ export function makeNoteWriter(ctx: DataCtx) {
       method: "POST", path: "/api/nodes",
       body: JSON.stringify({
         id: node.id, title: node.title, markdown: node.markdown, source_type: node.source_type, node_type: node.node_type,
+        ...(node.markdown ? { return_tasks: true } : {}),
         ...(input.parent_id !== undefined ? { parent_id: input.parent_id } : {}),
         ...(input.space_id ? { space_id: input.space_id } : {}),
         ...(tagIds.length ? { tag_ids: tagIds } : {}),
@@ -236,7 +243,7 @@ export function makeNoteWriter(ctx: DataCtx) {
   async function change(id: string, changes: NotePatch, options: NoteWriteOptions = {}, promote = false): Promise<NoteResult> {
     const request: WriteRequest = {
       method: promote ? "POST" : "PATCH", path: `/api/nodes/${id}${promote ? "/promote" : ""}`,
-      body: promote ? null : JSON.stringify({ ...changes, cursor_state: options.cursorState, base_markdown: options.baseMarkdown, ...(options.basedOnVersion && options.baseMarkdown !== undefined ? { based_on_version: options.basedOnVersion } : {}), ...(options.bodyChange ? { body_change: options.bodyChange } : {}) }),
+      body: promote ? null : JSON.stringify({ ...changes, ...(changes.markdown !== undefined ? { return_tasks: true } : {}), cursor_state: options.cursorState, base_markdown: options.baseMarkdown, ...(options.basedOnVersion && options.baseMarkdown !== undefined ? { based_on_version: options.basedOnVersion } : {}), ...(options.bodyChange ? { body_change: options.bodyChange } : {}) }),
       init: { keepalive: options.keepalive },
     };
     const previous = nodeOf(ctx.data, id);

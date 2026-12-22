@@ -177,6 +177,12 @@ export const PREFS = {
   focusRun: { key: "onden.focusRun", scope: "account" },
   storagePref: { key: "onden-storage-pref", scope: "account" },
   lostWrites: { key: "onden.lostWrites", scope: "account" },
+  /** Strokes kept at pen-up whose queue row is not written yet (keptWrites.keepUnsentWrite): a keyed family
+   *  (keyedPrefs.ts), one entry per row key, a synchronous copy the next page takes into the queue, removed once the row
+   *  is durable or its save has an answer. */
+  keptWrites: { key: "onden.keptWrites", scope: "account" },
+  /** A copy (keptWrites above) was ever made here: only then does a boot load keptWrites.ts to look for one. */
+  keptMade: { key: "onden.keptMade", scope: "account" },
   frecency: { key: "onden.frecency", scope: "account", migrateUnscoped: true },
   /** Retired: pinned tags are now the synced sidebarTags; read once by
    *  hooks/useSidebarTagPrefs, then removed. */
@@ -260,7 +266,7 @@ export function settingPref(storageKey: string): Pref {
   return { key: storageKey, scope: "device" };
 }
 
-function storage(): Storage | null {
+export function storage(): Storage | null {
   try { return globalThis.localStorage ?? null; } catch { return null; }
 }
 

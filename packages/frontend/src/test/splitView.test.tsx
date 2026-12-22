@@ -76,6 +76,49 @@ describe("記一下", () => {
     expect(toasts[0]).toMatch(/device/);
   });
 
+  const box = () => screen.getByLabelText("Jot down") as HTMLInputElement;
+  const type = (value: string) => fireEvent.change(box(), { target: { value } });
+
+  it("leaves a line with the note it was typed for when the pane shows another note, and when it closes", () => {
+    const pane = render(<QuickNote noteId="n1" />);
+    type("for the first");
+    pane.rerender(<QuickNote noteId="n2" />);
+    expect(box().value).toBe("");
+    type("for the second");
+    pane.unmount();
+    const reopened = render(<QuickNote noteId="n1" />);
+    expect(box().value).toBe("for the first");
+    reopened.rerender(<QuickNote noteId="n2" />);
+    expect(box().value).toBe("for the second");
+  });
+
+  it("empties only its own note's line when a write ends after the pane moved on", async () => {
+    let accept = (_: unknown) => {};
+    appendToNote.mockReturnValue(new Promise((resolve) => { accept = resolve; }));
+    const pane = render(<QuickNote noteId="n1" />);
+    type("for the first");
+    fireEvent.submit(box().closest("form")!);
+    pane.rerender(<QuickNote noteId="n2" />);
+    expect(box().disabled).toBe(false);
+    type("for the second");
+    await act(async () => { accept({ status: "accepted", undo: vi.fn() }); });
+    expect(box().value).toBe("for the second");
+    pane.rerender(<QuickNote noteId="n1" />);
+    expect(box().value).toBe("");
+    expect(appendToNote.mock.calls).toEqual([["n1", "for the first"]]);
+  });
+
+  it("does not send a line twice while its write is on the way", () => {
+    appendToNote.mockReturnValue(new Promise(() => {}));
+    const pane = render(<QuickNote noteId="n1" />);
+    type("once");
+    fireEvent.submit(box().closest("form")!);
+    pane.rerender(<QuickNote noteId="n2" />);
+    pane.rerender(<QuickNote noteId="n1" />);
+    fireEvent.submit(box().closest("form")!);
+    expect(appendToNote).toHaveBeenCalledTimes(1);
+  });
+
   it("does not send an empty line", () => {
     render(<QuickNote noteId="n1" />);
     fireEvent.submit(screen.getByLabelText("Jot down").closest("form")!);

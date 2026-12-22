@@ -1,4 +1,5 @@
 import { withQuietStamps } from "../spine/stamps.js";
+import { savedTasksForNote } from "./savedTasks.js";
 import { db } from "../dbKysely.js";
 import { withViews } from "./functionRefs.js";
 import { anchorsForSaveOver, shownBodiesOf } from "./shownBody.js";
@@ -9,7 +10,7 @@ import type { z } from "zod";
 import { q, event } from "../db.js";
 import { sqlIdentifier } from "../sqlText.js";
 import type { ActorCtx } from "../types.js";
-import type { DraftNode, ServerNodeRow } from "@onden/contract";
+import type { DraftNode, SavedTasks, ServerNodeRow } from "@onden/contract";
 import { NODE_MARKDOWN_MAX, sha256Hex } from "../utils.js";
 import { normalizeText, cutToUnits } from "@onden/markdown";
 import { mutate } from "../spine/mutate.js";
@@ -90,8 +91,9 @@ export async function updateNode(
   workspaceId: string,
   id: string,
   input: NodeChanges,
-  { actor, baseMarkdown, basedOnVersion, markdownPatch, keepOnConflict, onConflict, cursorState, bodyChange, adoptAnchors, retireAnchors, source = "ui", dryRun = false, event, keepUpdatedAt, within, deriveInTransaction }: {
+  { actor, returnTasks, baseMarkdown, basedOnVersion, markdownPatch, keepOnConflict, onConflict, cursorState, bodyChange, adoptAnchors, retireAnchors, source = "ui", dryRun = false, event, keepUpdatedAt, within, deriveInTransaction }: {
     actor: ActorCtx;
+    returnTasks?: boolean;
     baseMarkdown?: string;
     /** The body as a patch against the text it was made from (@onden/markdown
      *  textPatch), instead of `input.markdown` + `baseMarkdown`: that text is
@@ -128,7 +130,7 @@ export async function updateNode(
   // A note named as its own parent goes to the top level (as createNote does with a client-minted id). Resolved here, once, so the
   // check, the place, the stored row and the event all say the same parent: the event is what other nodes replay.
   if (input.parent_id === id) input = { ...input, parent_id: null };
-  return saveNodeChange(workspaceId, id, { actor, dryRun }, async (current) => {
+  return saveNodeChange(workspaceId, id, { actor, dryRun, returnTasks }, async (current) => {
     // The plan may run again if the transaction is retried: resolve into locals.
     let planned = { input, baseMarkdown };
     if (markdownPatch !== undefined) {
@@ -235,7 +237,7 @@ export async function restoreNodeVersion(
  *  `bodyVersion`: which version of the note's text the row's `markdown` is (null: none, e.g. two heads shown merged; absent: a dry run), so the writer's
  *  next save can name the version it is based on (services/bodyEdits.ts). */
 export type NodeSaveResult =
-  | { node: Record<string, unknown>; eventId: string; bodyConflicts: BodyConflict[]; bodyVersion?: string | null; noop?: undefined }
+  | { node: Record<string, unknown>; eventId: string; bodyConflicts: BodyConflict[]; bodyVersion?: string | null; savedTasks?: SavedTasks; noop?: undefined }
   /** Every supplied field already held its value: nothing was written, no event
    *  exists for it, and `node` is the row as it is. */
   | { node: Record<string, unknown>; eventId: null; bodyConflicts: []; bodyVersion?: string | null; noop: true };
@@ -393,7 +395,7 @@ export async function applyNodeColumns(
 async function saveNodeChange(
   workspaceId: string,
   id: string,
-  { actor: authenticated, dryRun }: { actor: ActorCtx; dryRun: boolean },
+  { actor: authenticated, dryRun, returnTasks }: { actor: ActorCtx; dryRun: boolean; returnTasks?: boolean },
   plan: (current: StoredNode) => Promise<NodeChangePlan>,
 ): Promise<NodeSaveResult> {
   return withIdempotencyClaim(workspaceId, (claim) => withEventTransaction(workspaceId, async () => {
@@ -642,7 +644,14 @@ async function saveNodeChange(
         return { node: { ...updated, markdown: shown }, eventId, bodyVersion };
       },
     });
-    if (tagRename === null) return { ...result!, bodyConflicts };
+    if (tagRename === null) {
+      // Line tasks have settled and the same event lock still covers the rows and their position.
+      if (returnTasks && "markdown" in nodeInput) {
+        const savedTasks = await savedTasksForNote(actor, workspaceId, id);
+        return { ...result!, bodyConflicts, savedTasks };
+      }
+      return { ...result!, bodyConflicts };
+    }
     // After the edit, so a move in the same request is already in place when
     // the rename checks the name under the tag's (new) parent. Still one
     // write: both run in this withEventTransaction (one savepoint, the

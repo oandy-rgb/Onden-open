@@ -51,6 +51,13 @@ button.tasks-reminder--cta:focus-visible {
   color: var(--ac-muted); font: inherit; cursor: pointer; white-space: nowrap;
 }
 .tasks-tab--on { color: var(--ac-ink); font-weight: var(--ac-fw-semibold); border-bottom-color: var(--ac-accent); }
+.tasks-waiting {
+  flex: none;
+  margin: 0;
+  padding: var(--ac-space-2) var(--ac-space-6);
+  color: var(--ac-muted);
+  font-size: var(--ac-fs-small);
+}
 .tasks-section { margin-bottom: var(--ac-space-8); }
 .tasks-section-title { display: flex; align-items: center; gap: var(--ac-space-4); margin: 0 0 var(--ac-space-2); font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .tasks-section-title--soon { color: var(--task-orange); }

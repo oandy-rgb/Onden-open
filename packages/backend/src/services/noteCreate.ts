@@ -25,7 +25,7 @@ import { recordVersion } from "../spine/noteVersions.js";
 import { withViews } from "./functionRefs.js";
 import { giveNewNoteViews } from "./noteViews.js";
 import type { ViewCreate } from "./tagViews.js";
-import type { ServerNodeRow } from "@onden/contract";
+import type { SavedTasks, ServerNodeRow } from "@onden/contract";
 import { assertParentKind } from "./parentKind.js";
 import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
@@ -37,6 +37,7 @@ import { assertAuthority, type Authority } from "../spine/authority.js";
 import type { ActorCtx } from "../types.js";
 import { putBlob } from "./blobs.js";
 import { uniqueSlug, retryOnSlugConflict, syncAttributesAndDispatch, syncFrontmatterAttributes } from "./nodes.js";
+import { savedTasksForNote } from "./savedTasks.js";
 import { finishNewNote } from "./newNoteDerived.js";
 import type { AdoptAnchor } from "./blockAnchors/index.js";
 import { applyChildPrefixAttributes } from "./childAttributes.js";
@@ -76,6 +77,8 @@ export type NewNote = {
   id?: string;
   title: string;
   markdown?: string;
+  /** Return visible task lines for a nonempty initial body, like a body PATCH. */
+  returnTasks?: boolean;
   nodeType?: "content" | "canvas";
   /** Provenance column: "manual" (default), "ai", "rss". */
   sourceType?: string;
@@ -135,7 +138,7 @@ export type NewNote = {
   dryRun?: boolean;
 };
 
-export type CreatedNote = { node: ServerNodeRow; eventId: string };
+export type CreatedNote = { node: ServerNodeRow; eventId: string; savedTasks?: SavedTasks };
 /** What a dry run reports: where the note would land, nothing was written. */
 export type DryRunNote = { node: Pick<ServerNodeRow, "id" | "slug" | "title">; eventId: "(dry-run)" };
 
@@ -243,6 +246,7 @@ export async function createNote(input: NewNote): Promise<CreatedNote | DryRunNo
       await applyTagToNode({ workspaceId, actor, nodeId: id, tagId, causeEventId: result.eventId });
     }
     for (const attribute of input.attributes ?? []) await setNodeAttribute({ workspaceId, actor, nodeId: id, attribute });
+    if (input.returnTasks && markdown) return { ...result, savedTasks: await savedTasksForNote(current, workspaceId, id) };
     return result;
   }));
   return created;

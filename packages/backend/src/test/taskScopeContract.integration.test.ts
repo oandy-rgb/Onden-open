@@ -12,6 +12,7 @@ import tasksRouter, { addTaskUnderNote } from "../modules/tasks/routes.js";
 import syncRouter from "../routes/sync.js";
 import nodesRouter from "../routes/nodes.js";
 import { withActorReadSnapshot } from "../services/actorReadSnapshot.js";
+import { savedTasksForNote } from "../services/savedTasks.js";
 import { taskRowsForBootstrap } from "../services/tasksStore.js";
 import { createToken, resolveBearerActor } from "../services/agentTokens.js";
 import { canReadNode, canReadRetainedNode, readableNodeIdSet, readableScopeSql } from "../services/readPolicy.js";
@@ -95,15 +96,17 @@ describe.skipIf(!isTestDatabase())("TASK-07 task access follows the host's space
   }
   const ids = (rows: Array<{ id: string }>) => rows.map(row => row.id);
 
-  async function visibleEverywhere(visible: boolean) {
+  async function visibleEverywhere(visible: boolean, currentHost = host) {
     const agenda = await read("/api/tasks/agenda");
     expect(ids(Object.values(agenda.buckets).flat() as Array<{ id: string }>).includes(task), "agenda").toBe(visible);
+    const receipt = await withActorReadSnapshot(actor, ws, current => savedTasksForNote(current, ws, currentHost));
+    expect(ids(receipt.rows).includes(task), "saved note tasks").toBe(visible);
     const bootstrap = await read("/api/bootstrap");
     expect(ids(bootstrap.tasks).includes(task), "bootstrap").toBe(visible);
     expect(ids(bootstrap.nodes)).not.toContain(task);
     const delta = await read("/api/sync?since=0");
     expect(ids(delta.tasks.upsert).includes(task), "sync delta").toBe(visible);
-    const byIds = await read("/api/sync/nodes", { ids: [host, task] });
+    const byIds = await read("/api/sync/nodes", { ids: [currentHost, task] });
     expect(ids(byIds.tasks).includes(task), "sync by ids").toBe(visible);
     const membership = await read("/api/sync/membership");
     expect(membership.ids.includes(task), "membership").toBe(visible);
@@ -234,9 +237,9 @@ describe.skipIf(!isTestDatabase())("TASK-07 task access follows the host's space
       VALUES($1,'manual','content','Other host',$2) RETURNING id`, [ws, randomUUID()])).rows[0].id;
     await putInSpace(otherHost, otherScope);
     await seedQ("UPDATE content_nodes SET parent_id=$2, space_id=$3 WHERE id=$1", [task, otherHost, otherScope]);
-    await visibleEverywhere(false);
+    await visibleEverywhere(false, otherHost);
     await credentials([otherScope], undefined);
-    await visibleEverywhere(true);
+    await visibleEverywhere(true, otherHost);
   });
 
   it("only the workspace owner gets example-seed eligibility for a truly empty projection", async () => {

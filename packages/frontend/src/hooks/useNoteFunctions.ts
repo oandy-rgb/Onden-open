@@ -73,6 +73,8 @@ export function useNoteFunctions(node: ContentNode | null, nav: NoteFunctionNav,
   const edges = useAppSelector((s) => s.data.edges);
   const tasksRead = useTasksRead({ noteId: node?.id ?? null });
   const tasks = tasksRead.value;
+  const tasksLoading = tasksRead.status === "loading";
+  const tasksUnreadable = tasksRead.status === "unreadable";
   const tasksStatus = useShownStatus(tasksRead);
   const tags = useTagRows();
   const memberships = useAppSelector((s) => s.data.canvas_memberships);
@@ -100,7 +102,7 @@ export function useNoteFunctions(node: ContentNode | null, nav: NoteFunctionNav,
   const rows = useMemo(() => {
     if (!node) return NONE;
     const env: NoteFunctionEnv = {
-      node, body, canEdit, online, nodes, edges, tasks, canvasMemberships: memberships ?? [], suggestions: summary, nav,
+      node, body, canEdit, online, nodes, edges, tasks, tasksLoading, tasksUnreadable, canvasMemberships: memberships ?? [], suggestions: summary, nav,
     };
     const moduleRows = importedModules(isImported).flatMap((m) => providers.get(m.id)?.(env) ?? []);
     const commands = noteCommandsOf(isImported);
@@ -121,6 +123,6 @@ export function useNoteFunctions(node: ContentNode | null, nav: NoteFunctionNav,
     ]);
     const catalog = canEdit && isNote(node) && catalogOf ? catalogOf(node, tags ?? [], isImported, withRows) : NONE;
     return [...moduleRows, ...commandRows, ...catalog];
-  }, [node, body, canEdit, online, nodes, edges, tasks, tags, memberships, summary, nav, run, isImported, caps, providers, catalogOf]);
+  }, [node, body, canEdit, online, nodes, edges, tasks, tasksLoading, tasksUnreadable, tags, memberships, summary, nav, run, isImported, caps, providers, catalogOf]);
   return useMemo(() => ({ rows, tasksStatus }), [rows, tasksStatus]);
 }

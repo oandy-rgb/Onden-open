@@ -12,7 +12,7 @@ vi.mock("../../lib/api", async (importOriginal) => ({ ...(await importOriginal<t
 import { noWorkspaceData, type NodeTask } from "../../lib/api";
 import { resetAppState } from "../../lib/appStore";
 import { declareHost } from "../../lib/hostCapabilities";
-import { noteDeviceWrite } from "../../lib/data/deviceSendState";
+import { noteDeviceWrite, useDeviceSendState } from "../../lib/data/deviceSendState";
 import { useTasksRead, useWorkspaceTasksRead } from "../../lib/data/tasksRead";
 import type { HubSync } from "../../lib/data";
 
@@ -26,11 +26,11 @@ beforeEach(() => {
     if (path === "/api/peer/hub") return { state: "joined", hubUrl: "https://onden.example.ts.net", sync: hub };
     throw new Error(`not asked in this test: ${path}`);
   });
-  resetAppState({ bootstrapped: true, online: true, data: { ...noWorkspaceData, tasks: [task("t1", "mine")] } });
+  resetAppState({ bootstrapped: true, online: true, data: { ...noWorkspaceData, workspace: { ...noWorkspaceData.workspace, id: "ws" }, tasks: [task("t1", "mine")] } });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-const reads = () => renderHook(() => ({ note: useTasksRead({ noteId: "mine" }), all: useWorkspaceTasksRead() }));
+const reads = () => renderHook(() => ({ note: useTasksRead({ noteId: "mine" }), all: useWorkspaceTasksRead(), device: useDeviceSendState() }));
 
 describe("a device's changes not sent to the server hold every read back", () => {
   it("not current while the backend counts changes not sent; current once they are sent", async () => {
@@ -56,6 +56,55 @@ describe("a device's changes not sent to the server hold every read back", () =>
     hub = sync({ standing: "retrying", refusal: "peer_unreachable", unsent: 1 });
     const { result } = reads();
     await waitFor(() => expect(result.current.all.status).toBe("offline"));
+  });
+
+  it.each(["peer_centre_older", "bundle_derivation_failed", "peer_copy_not_kept"])(
+    "keeps unsent tasks pending when the device retries for %s",
+    async refusal => {
+      declareHost("localNode", "https://onden.example.ts.net");
+      hub = sync({ standing: "retrying", refusal, unsent: 1 });
+      const { result } = reads();
+      // Before the hub answers the status is already pending. Wait for that answer.
+      await waitFor(() => expect(result.current.device?.sync?.refusal).toBe(refusal));
+      expect(result.current.note.status).toBe("pending");
+      expect(result.current.all.status).toBe("pending");
+    },
+  );
+
+  it("keeps tasks visible when the server no longer accepts this device's changes, until sent", async () => {
+    declareHost("localNode", "https://onden.example.ts.net");
+    hub = sync({ standing: "stopped", refusal: "peer_revoked", unsent: 1 });
+    const { result } = reads();
+    await waitFor(() => expect(result.current.device?.sync?.refusal).toBe("peer_revoked"));
+    for (const read of [result.current.note, result.current.all]) {
+      expect(read.status).toBe("failed");
+      expect(read.value).toEqual([task("t1", "mine")]);
+      expect(read.unconfirmedSince).not.toBeNull();
+    }
+
+    hub = sync({ unsent: 0 });
+    act(() => { noteDeviceWrite(); });
+    await waitFor(() => expect(result.current.all.status).toBe("current"), { timeout: 3_000 });
+    expect(result.current.note.status).toBe("current");
+    expect(result.current.all.unconfirmedSince).toBeNull();
+  });
+
+  it.each([
+    ["stopped", "peer_unknown", 1, "failed"],
+    ["stopped", "unauthorized", 1, "failed"],
+    ["stopped", "bundle_unknown_sender", 1, "failed"],
+    ["stopped", "peer_revoked", 0, "current"],
+    ["stopped", "peer_hub_changed", 1, "pending"],
+    ["stopped", "bundle_gap", 1, "pending"],
+    ["stopped", "bundle_data_shape", 1, "pending"],
+    ["waiting", "peer_busy", 1, "pending"],
+  ] as const)("reads %s / %s with %i unsent as %s", async (standing, refusal, unsent, status) => {
+    declareHost("localNode", "https://onden.example.ts.net");
+    hub = sync({ standing, refusal, unsent });
+    const { result } = reads();
+    await waitFor(() => expect(result.current.device?.sync?.refusal).toBe(refusal));
+    expect(result.current.note.status).toBe(status);
+    expect(result.current.all.status).toBe(status);
   });
 
   it("before any answer nothing is known to be sent: not current", async () => {

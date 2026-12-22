@@ -30,11 +30,13 @@ import { persistBootstrapInto, persistBootstrapMetaInto, fillAttributesInto, pla
 import { installUuidPolyfill, randomUUID } from "./uuid";
 import { webCryptoSha256 } from "./hex";
 import { projectPendingNoteText, missingPendingNoteCreations } from "./pendingNoteProjection";
-import { writeTargets, targetIds, parseStoredTargets, type WriteTarget } from "./pendingWriteTargets";
-import type { AppliedSyncDelta, LocalDbEvent, LocalDbPing, LocalDbPong, SyncDelta } from "./localDb";
+import { queuedTaskIds, writeTargets, targetIds, parseStoredTargets, type WriteTarget } from "./pendingWriteTargets";
+import type { QueuedTaskEdits } from "./pendingTaskProjection";
+import type { AppliedSyncDelta, CopyWatermark, LocalDbEvent, LocalDbPing, LocalDbPong, SyncDelta } from "./localDb";
 import { upsertNodeInto, upsertEdgeInto, upsertPointerInto, upsertAttributeInto, reindexNodeText } from "./localMirror";
 import { higherPosition, isCurrentAnswer } from "./answerPositions";
-import { LocalDbError, type LocalDbErrorCode } from "./localDbErrors";
+import { LocalDbError, copyTooNewError, type LocalDbErrorCode } from "./localDbErrors";
+import { IN_JSON_LIST, PUT_SYNC_STATE, putSyncState } from "./mirrorSql";
 // The subpath, not the package root: the root pulls in the markdown pipeline,
 // which needs a DOM a worker lacks (test/workerImports.test.ts).
 import { snippetAround, queryTerms, type Snippet } from "@onden/markdown/snippet";
@@ -127,6 +129,28 @@ const idbSave = (buffer: ArrayBuffer, scope: string | null, options: { replace?:
 const idbStaleCheck = (scope: string | null): Promise<boolean> => (memoryOnly ? Promise.resolve(false) : idbIsStale(scope));
 let journalRecordsSinceSnapshot = 0;
 const COMPACT_AFTER_RECORDS = 200;
+/** Characters of queued request bodies journaled since the snapshot (journalChars), and the largest single record's. */
+let journalCharsSinceSnapshot = 0;
+let largestRecordSinceSnapshot = 0;
+/** Past either bound the snapshot is taken at once instead of after a quiet moment. Counting records alone is not enough:
+ *  a record of a large drawing's save is megabytes, and while a person writes (pen-ups, the drawing's saves at each short
+ *  pause) the debounced saves keep being re-armed, so a few hundred records could fill the device's quota.
+ *  The size bound is several times the largest record, never less than COMPACT_NOW_CHARS: one save of a
+ *  2,000-stroke PDF is 16 MB, and a bound that one save reaches would export the whole database at every pause, with the
+ *  next pen-ups' records waiting behind it. One forced save at a time (`snapshotForced`); the
+ *  journal stays within these bounds plus what arrives while that save is written. */
+const COMPACT_NOW_RECORDS = 1_000;
+const COMPACT_NOW_CHARS = 16_000_000;
+const COMPACT_NOW_LARGEST_RECORDS = 4;
+let snapshotForced = false;
+function journalOverBound(): boolean {
+  return journalRecordsSinceSnapshot >= COMPACT_NOW_RECORDS
+    || journalCharsSinceSnapshot >= Math.max(COMPACT_NOW_CHARS, COMPACT_NOW_LARGEST_RECORDS * largestRecordSinceSnapshot);
+}
+/** What a record weighs against COMPACT_NOW_CHARS: a queue row's body (a drawing's save is the large one); other records are small. */
+function journalChars(op: JournalOp): number {
+  return op.t === "pw.put" ? (op.row.body?.length ?? 0) : 0;
+}
 
 function journalKey(): string {
   return journalScopeKey(storageScope!);
@@ -142,7 +166,7 @@ function readJournalApplied(d: Database): JournalApplied {
 }
 
 function stampJournalApplied(d: Database, applied: JournalApplied): void {
-  d.run("INSERT INTO sync_state(key,value) VALUES('journal_applied',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [JSON.stringify(applied)]);
+  putSyncState(d, "journal_applied", JSON.stringify(applied));
 }
 
 // This session's entry counts only once it wrote a record.
@@ -196,6 +220,8 @@ function startSnapshotWrite(replace: boolean): Promise<void> | null {
     await idbSave(buf, storageScope!, { replace });
     journalApplied = applied;
     journalRecordsSinceSnapshot = 0;
+    journalCharsSinceSnapshot = 0;
+    largestRecordSinceSnapshot = 0;
     if (saveFailures || !toldSaveWorks) {
       saveFailures = 0;
       clearTimeout(backoffTimer);
@@ -249,6 +275,12 @@ async function adoptStoredSnapshot(): Promise<void> {
       replayJournalInto(fresh, mine.map((op, i) => ({ session: journalSession, seq: i, op })));
     }
     await replayJournal(fresh);
+    // A peer can finish a queued task edit and its corrective read before we wake.
+    // The page still shows our edit, and a refusal produced no event to replay.
+    // Carry only our outstanding task ids that still exist in the adopted copy.
+    if (db) {
+      retainTaskReads(fresh, [...heldTaskIds(), ...queuedTaskIds(await getPendingWrites())]);
+    }
     // The page shows what this database held (the deltas it applied), not what the stored one holds: continue
     // the sync from the earlier of the two cursors, so the next sync hands the page the changes between.
     const shown = db ? eventCursorIn(db) : null;
@@ -317,16 +349,25 @@ async function saveSnapshot(replace = false, stale = false): Promise<void> {
   catch (error) { noteSaveFailed(); throw error; }
 }
 
-function queueSnapshot(): void {
-  if (backoffTimer !== undefined) return;
-  void enqueueDatabaseWork(async () => {
+/** Resolves once the snapshot write it started has ended (saved or not); never rejects. */
+function queueSnapshot(): Promise<void> {
+  if (backoffTimer !== undefined) return Promise.resolve();
+  return enqueueDatabaseWork(async () => {
     try {
-      startSnapshotWrite(false)?.catch((error) => {
+      const written = startSnapshotWrite(false)?.catch((error) => {
         if (isStale(error)) void enqueueDatabaseWork(() => saveSnapshot(false, true)).catch(() => {});
         else noteSaveFailed();
       });
-    } catch { noteSaveFailed(); }
-  }).catch(() => {});
+      return { written };
+    } catch { noteSaveFailed(); return { written: undefined }; }
+  }).then(({ written }) => written, () => {});
+}
+
+/** The snapshot now, once at a time (COMPACT_NOW_RECORDS / COMPACT_NOW_CHARS). */
+function forceSnapshot(): void {
+  if (snapshotForced) return;
+  snapshotForced = true;
+  void queueSnapshot().finally(() => { snapshotForced = false; });
 }
 
 const persist = createPersistScheduler({ doExport: queueSnapshot });
@@ -350,7 +391,12 @@ async function makeDurable(op: JournalOp, { critical = true, refuseWhileBackingO
     try {
       // A critical record can be the only copy of what a person typed (a save on its way, a queued edit): on the disk.
       await journalAppend(journalKey(), { session: journalSession, seq, op }, critical ? "strict" : undefined);
-      if (++journalRecordsSinceSnapshot >= COMPACT_AFTER_RECORDS) scheduleSave();
+      const chars = journalChars(op);
+      journalCharsSinceSnapshot += chars;
+      largestRecordSinceSnapshot = Math.max(largestRecordSinceSnapshot, chars);
+      ++journalRecordsSinceSnapshot;
+      if (journalOverBound()) forceSnapshot();
+      else if (journalRecordsSinceSnapshot >= COMPACT_AFTER_RECORDS) scheduleSave();
       else compact.schedule();
       return;
     } catch (error) {
@@ -367,7 +413,9 @@ async function makeDurable(op: JournalOp, { critical = true, refuseWhileBackingO
   } else scheduleSave();
 }
 
-const PENDING_ROW = "SELECT id, method, path, body, idem_key, attempts, rejection, created_at, targets, made_at FROM pending_writes";
+// The columns a queued write is read by; the rows differ in which of the others they add.
+const WRITE_COLUMNS = "id, method, path, body, idem_key, attempts";
+const PENDING_ROW = `SELECT ${WRITE_COLUMNS}, rejection, created_at, targets, made_at FROM pending_writes`;
 function pendingRow(id: number): JournalRow | undefined {
   return qry<JournalRow>(`${PENDING_ROW} WHERE id = ?`, [id])[0];
 }
@@ -400,6 +448,11 @@ function qry<T extends object>(sql: string, params: unknown[] = []): T[] {
   while (stmt.step()) rows.push(stmt.getAsObject() as unknown as T);
   stmt.free();
   return rows;
+}
+
+/** What the copy keeps under `key` in sync_state, undefined when nothing. */
+function syncValue(key: string): string | undefined {
+  return qry<{ value: string }>("SELECT value FROM sync_state WHERE key = ?", [key])[0]?.value;
 }
 
 function run(sql: string, params: unknown[] = []): void {
@@ -475,7 +528,12 @@ async function adoptLegacyStore(S: SqlJsStatic): Promise<Database | null> {
  *  arrive through loadBootstrapRelations / loadAttributePage, which the caller
  *  reads when idle and merges. Everything else is the same, including the queue
  *  projection, so a pending edit is in the first paint either way. */
-async function loadBootstrapCore(listOnly: boolean): Promise<Bootstrap | null> {
+/** A JSON column as read from the copy (the row type still says the object it becomes); `fallback` when it is empty. */
+function storedJson<R>(column: unknown, fallback: R): R {
+  return column ? JSON.parse(column as string) as R : fallback;
+}
+
+async function loadBootstrapCore(listOnly: boolean): Promise<(Bootstrap & { queued?: QueuedTaskEdits }) | null> {
   const ws = qry<Omit<Workspace, "modules" | "modules_to_confirm" | "line_words"> & { line_words?: string | null; actor_role: string | null; actor_is_owner?: number | null; can_review?: number | null; site_config: string | null; chrome: string | null; modules?: string | null; modules_to_confirm?: string | null }>("SELECT * FROM workspace LIMIT 1");
   if (ws.length === 0) return null;
   const pending = await getPendingWrites();
@@ -491,7 +549,7 @@ async function loadBootstrapCore(listOnly: boolean): Promise<Bootstrap | null> {
   // In sibling order (lib/childOrder: order_key, order_stamp, id) like the server's bootstrap, by byte (SQLite's
   // default collation); a row with no key (written locally and not yet answered by the server) goes last.
   const stored = qry<ContentNode & { body_len: number | null; created_at: string | null; md_len: number }>(
-    `SELECT id, source_type, node_type, title, slug, ${slimPaint ? "CASE WHEN id IN (SELECT value FROM json_each(?)) THEN markdown ELSE '' END" : "markdown"} AS markdown, parent_id, CAST(hidden AS INTEGER) as hidden, order_key, order_stamp, presentation, tag_schema, class_tag_ids, label_tag_ids, updated_at, body_len, space_id, created_at, collection_views, LENGTH(markdown) AS md_len FROM nodes`
+    `SELECT id, source_type, node_type, title, slug, ${slimPaint ? `CASE WHEN id ${IN_JSON_LIST} THEN markdown ELSE '' END` : "markdown"} AS markdown, parent_id, CAST(hidden AS INTEGER) as hidden, order_key, order_stamp, presentation, tag_schema, class_tag_ids, label_tag_ids, updated_at, body_len, space_id, created_at, collection_views, LENGTH(markdown) AS md_len FROM nodes`
     + " ORDER BY order_key IS NULL, order_key ASC, order_stamp ASC, id ASC",
     slimPaint ? [JSON.stringify([...queuedIds])] : [],
   );
@@ -500,9 +558,10 @@ async function loadBootstrapCore(listOnly: boolean): Promise<Bootstrap | null> {
     const length = body_len ?? (md_len > 0 ? md_len : null);
     return length === null ? n : { ...n, body_len: length };
   });
-  const { edges, pointers, tasks, suggestions, graph_positions: graphPositions } = listOnly
+  // A list-only paint leaves `queued` out: it hands out no task rows.
+  const { edges, pointers, tasks, queued, suggestions, graph_positions: graphPositions } = (listOnly
     ? { edges: [], pointers: [], tasks: [], suggestions: [], graph_positions: [] }
-    : readBootstrapRelations();
+    : readBootstrapRelations(pending)) as ReturnType<typeof readBootstrapRelations>;
   const canvasMemberships = qry<CanvasMembership>("SELECT canvas_id, canvas_title, node_id FROM canvas_memberships");
   const noteAnchors = qry<NoteAnchor>(NOTE_ANCHORS_SELECT);
   const noteLinkBindings = qry<LinkBinding>(NOTE_LINK_BINDINGS_SELECT);
@@ -522,13 +581,13 @@ async function loadBootstrapCore(listOnly: boolean): Promise<Bootstrap | null> {
   const restoredNodes = [...projectPendingNoteText(nodes.map((n) => ({
       ...n,
       hidden: Boolean(n.hidden),
-      presentation: n.presentation ? JSON.parse(n.presentation as unknown as string) : null,
+      presentation: storedJson(n.presentation, null),
       // Tag identity round-trips as JSON so offline cold start keeps class-tag
       // schema + the class/label membership arrays (mirrors the bootstrap shape).
-      tag_schema: n.tag_schema ? JSON.parse(n.tag_schema as unknown as string) : null,
-      class_tag_ids: n.class_tag_ids ? JSON.parse(n.class_tag_ids as unknown as string) : [],
-      label_tag_ids: n.label_tag_ids ? JSON.parse(n.label_tag_ids as unknown as string) : [],
-      collection_views: n.collection_views ? JSON.parse(n.collection_views as unknown as string) : null,
+      tag_schema: storedJson(n.tag_schema, null),
+      class_tag_ids: storedJson(n.class_tag_ids, []),
+      label_tag_ids: storedJson(n.label_tag_ids, []),
+      collection_views: storedJson(n.collection_views, null),
       attrs: attrsByNode.get(n.id) ?? {},
     })), pending), ...missingPendingNoteCreations(nodes, pending)];
   // Projected queued text is what this row now holds. A queued change that
@@ -545,13 +604,14 @@ async function loadBootstrapCore(listOnly: boolean): Promise<Bootstrap | null> {
     edges,
     pointers,
     tasks,
+    queued,
     suggestions,
     events: [],
     actor_role: ws[0].actor_role ?? null,
     actor_is_owner: ws[0].actor_is_owner === 1,
     can_review: ws[0].can_review === 1,
-    tags: restoreTagCatalog(qry<{ value: string }>("SELECT value FROM sync_state WHERE key='tags_json'")[0]?.value, paintedNodes),
-    timezone: qry<{ value: string }>("SELECT value FROM sync_state WHERE key='timezone'")[0]?.value,
+    tags: restoreTagCatalog(syncValue("tags_json"), paintedNodes),
+    timezone: syncValue("timezone"),
     canvas_memberships: canvasMemberships,
     graph_positions: graphPositions,
     note_anchors: noteAnchors,
@@ -561,11 +621,14 @@ async function loadBootstrapCore(listOnly: boolean): Promise<Bootstrap | null> {
 
 /** The workspace's edges, pointers, tasks, suggestions and graph positions, as
  *  the bootstrap carries them. */
-function readBootstrapRelations() {
+/** Task rows go out as stored, with this device's queued task edits beside them: the queue may hold changes that have
+ *  not reached the snapshot (lib/localDb lays them on). */
+function readBootstrapRelations(pending: PendingWrite[]) {
   return {
     edges: qry<NodeEdge>("SELECT * FROM edges"),
     pointers: qry<NotePointer>("SELECT id, parent_id, target_id, order_key, order_stamp, display_prefix FROM pointers ORDER BY order_key IS NULL, order_key ASC, order_stamp ASC, id ASC"),
     tasks: qry<Record<string, unknown>>("SELECT * FROM tasks").map(decodeTaskRow),
+    queued: { writes: pending, dayStartHour: qry<{ h: number | null }>("SELECT day_start_hour h FROM workspace")[0]?.h },
     suggestions: qry<AiSuggestion>("SELECT id, target_id, suggestion_type, payload, status, reasoning FROM suggestions")
       .map((s) => ({ ...s, payload: JSON.parse(s.payload as unknown as string) })),
     graph_positions: qry<{ node_id: string; x: number; y: number }>("SELECT node_id, x, y FROM graph_positions")
@@ -575,7 +638,7 @@ function readBootstrapRelations() {
 
 const loadBootstrap = () => loadBootstrapCore(false);
 const loadBootstrapList = () => loadBootstrapCore(true);
-const loadBootstrapRelations = async () => readBootstrapRelations();
+const loadBootstrapRelations = async () => readBootstrapRelations(await getPendingWrites());
 
 /** One page of the attrs maps loadBootstrapList left empty: rows after the
  *  previous page's `next` (0 to start), in storage order; `next` is null on the
@@ -591,7 +654,7 @@ async function loadAttributePage(after: number, limit: number): Promise<{ rows: 
 // The sync cursor only moves forward: a late or repeated write cannot lower it.
 const CURSOR_MAX_SQL = "INSERT INTO sync_state (key, value) VALUES ('last_event_id', ?) ON CONFLICT(key) DO UPDATE SET value=CAST(MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)";
 
-async function persistBootstrap(data: Bootstrap): Promise<Bootstrap & { answer_stale?: true; answer_watermark?: string | null; answer_server?: string | null }> {
+async function persistBootstrap(data: Bootstrap): Promise<Bootstrap & { queued?: QueuedTaskEdits; answer_stale?: true; answer_watermark?: string | null; answer_server?: string | null }> {
   // ?nodes=none: the workspace parts only; every node row stays as it is.
   // The same rule as a delta (lib/answerPositions.ts): a bootstrap's head is the event cursor it was read at. A bootstrap
   // from another server identity is that server's whole state: it is taken, and the watermark starts over.
@@ -619,11 +682,7 @@ async function persistBootstrap(data: Bootstrap): Promise<Bootstrap & { answer_s
   // The rebuild owed since the server went back (forgetCopyWatermark) is this whole snapshot.
   getDb().run("DELETE FROM sync_state WHERE key='rebuild_owed'");
   // When the mirror last took a whole snapshot (syncEngine: the daily refresh).
-  getDb().run(
-    "INSERT INTO sync_state (key, value) VALUES ('full_refresh_at', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    [String(Date.now())] as any,
-  );
+  putSyncState(getDb(), "full_refresh_at", String(Date.now()));
   // GAP-249: a mirror with no sync cursor yet now holds this payload, so its
   // event sync may start where the payload is current instead of since=0. An
   // existing cursor is never moved: the mirror may still lack changes between
@@ -639,8 +698,11 @@ async function persistBootstrap(data: Bootstrap): Promise<Bootstrap & { answer_s
     );
     await raiseWatermark(String(data.last_event_id));
   }
+  // Replay can acknowledge a write already included in this snapshot without
+  // another event. Re-read the rows once their local edits leave the queue.
+  retainTaskReads(getDb(), queuedTaskIds(pending));
   scheduleSave();
-  return data;
+  return { ...data, queued: { writes: pending, dayStartHour: data.workspace.day_start_hour } };
 }
 
 /** The page refused an answer this copy had already applied (its own watermark rose while the copy worked): the cursor
@@ -651,12 +713,31 @@ async function rewindCursor(to: string): Promise<void> {
   scheduleSave();
 }
 
-/** What the page starts from on load, and learns at each sync pass's start: the watermark and identity this copy holds,
- *  and whether a rebuild is owed (the server went back and no whole bootstrap was stored since). */
-async function getWatermark(): Promise<{ position: string | null; server: string | null; rebuildOwed: boolean }> {
+// A rejected PATCH creates no event. Keep the need to reread its task with
+// the copy, before clearing the queued write, even across an interrupted reconnect.
+async function holdRejectedTask(id: string): Promise<void> {
+  const sql = "INSERT OR IGNORE INTO sync_state (key, value) VALUES ('task_read:' || ?, ?)";
+  run(sql, [id, id]);
+  await makeDurable({ t: "sql", stmts: [[sql, [id, id]]] });
+}
+
+function retainTaskReads(copy: Database, ids: string[]): void {
+  if (ids.length) copy.run(
+    `INSERT OR IGNORE INTO sync_state (key, value) SELECT 'task_read:' || id, id FROM tasks WHERE id ${IN_JSON_LIST}`,
+    [JSON.stringify(ids)],
+  );
+}
+
+function heldTaskIds(): string[] {
+  return qry<{ value: string }>("SELECT value FROM sync_state WHERE key GLOB 'task_read:*'").map(row => row.value);
+}
+
+/** What the page learns on load and before a sync, including unfinished repairs. */
+async function getWatermark(): Promise<CopyWatermark> {
   // Another tab's raises and owed rebuild first (best effort, as judgeAnswer).
   await catchUpWithOtherTabs().catch((error: unknown) => console.warn("[onden] could not read other tabs' changes before the watermark", error));
-  return { position: watermark(), server: knownServerId(), rebuildOwed: qry("SELECT 1 FROM sync_state WHERE key='rebuild_owed'").length > 0 };
+  const tasksToRead = heldTaskIds();
+  return { position: watermark(), server: knownServerId(), ...(tasksToRead.length ? { tasksToRead } : {}), rebuildOwed: qry("SELECT 1 FROM sync_state WHERE key='rebuild_owed'").length > 0 };
 }
 
 /** A single note read from the server. `head`: where it was read (READ_HEAD_HEADER): judged like any answer
@@ -685,11 +766,11 @@ async function persistRemoteNode(node: ContentNode, head?: string, serverId?: st
 // to other tabs: the write is often sent by another page than the one that took the server row.
 const HELD_TEXT = "held_text";
 function heldNoteIds(): Set<string> {
-  try { return new Set(JSON.parse(qry<{ value: string }>("SELECT value FROM sync_state WHERE key=?", [HELD_TEXT])[0]?.value ?? "[]") as string[]); }
+  try { return new Set(JSON.parse(syncValue(HELD_TEXT) ?? "[]") as string[]); }
   catch { return new Set(); }
 }
 function writeHeldText(held: Set<string>): void {
-  run("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [HELD_TEXT, JSON.stringify([...held])]);
+  putSyncState(getDb(), HELD_TEXT, JSON.stringify([...held]));
   scheduleSave();
 }
 /** `stored[i]` is what the copy now holds for the server's `served[i]`. */
@@ -724,8 +805,8 @@ function replaceTouchingEdges(edges: SyncDelta["edges"], pending: PendingWrite[]
   if (!scope?.length) return { ...explicit, upsert };
   const shipped = new Set(explicit.upsert.map(edge => edge.id));
   const stale = qry<{ id: string }>(
-    `SELECT id FROM edges WHERE source_node_id IN (SELECT value FROM json_each(?))
-       OR target_node_id IN (SELECT value FROM json_each(?))`,
+    `SELECT id FROM edges WHERE source_node_id ${IN_JSON_LIST}
+       OR target_node_id ${IN_JSON_LIST}`,
     [JSON.stringify(scope), JSON.stringify(scope)],
   ).map(row => row.id).filter(id => !shipped.has(id) && !queued.created.has(id));
   return { upsert, delete: [...new Set([...explicit.delete, ...stale])] };
@@ -756,8 +837,8 @@ function replaceTouchingPointers(pointers: NonNullable<SyncDelta["pointers"]>): 
   if (!scope?.length) return explicit;
   const shipped = new Set(explicit.upsert.map(pointer => pointer.id));
   const stale = qry<{ id: string }>(
-    `SELECT id FROM pointers WHERE parent_id IN (SELECT value FROM json_each(?))
-       OR target_id IN (SELECT value FROM json_each(?))`,
+    `SELECT id FROM pointers WHERE parent_id ${IN_JSON_LIST}
+       OR target_id ${IN_JSON_LIST}`,
     [JSON.stringify(scope), JSON.stringify(scope)],
   ).map(row => row.id).filter(id => !shipped.has(id));
   return { upsert: explicit.upsert, delete: [...new Set([...explicit.delete, ...stale])] };
@@ -773,8 +854,8 @@ function replaceTouchingMemberships(memberships: NonNullable<SyncDelta["canvas_m
   if (!scope?.length) return { upsert, delete: explicit };
   const shipped = new Set(upsert.map(m => `${m.canvas_id}\u0000${m.node_id}`));
   const stale = qry<{ canvas_id: string; node_id: string }>(
-    `SELECT canvas_id, node_id FROM canvas_memberships WHERE node_id IN (SELECT value FROM json_each(?))
-       OR canvas_id IN (SELECT value FROM json_each(?))`,
+    `SELECT canvas_id, node_id FROM canvas_memberships WHERE node_id ${IN_JSON_LIST}
+       OR canvas_id ${IN_JSON_LIST}`,
     [JSON.stringify(scope), JSON.stringify(scope)],
   ).filter(m => !shipped.has(`${m.canvas_id}\u0000${m.node_id}`));
   return { upsert, delete: [...explicit, ...stale] };
@@ -782,14 +863,15 @@ function replaceTouchingMemberships(memberships: NonNullable<SyncDelta["canvas_m
 
 /** The server identity this copy's cursor and watermark count in (lib/answerPositions.ts), null before any answer said. */
 function knownServerId(): string | null {
-  return qry<{ value: string }>("SELECT value FROM sync_state WHERE key='server_id'")[0]?.value ?? null;
+  return syncValue("server_id") ?? null;
 }
 
 /** The highest position this copy knows of for its server (lib/answerPositions.ts), null for none. */
 function watermark(): string | null {
-  return qry<{ value: string }>("SELECT value FROM sync_state WHERE key='answer_watermark'")[0]?.value ?? null;
+  return syncValue("answer_watermark") ?? null;
 }
 
+const FORGET_WATERMARK = "DELETE FROM sync_state WHERE key='answer_watermark'";
 const RAISE_WATERMARK_SQL = `INSERT INTO sync_state (key, value) VALUES ('answer_watermark', ?) ON CONFLICT(key) DO UPDATE SET
   value = CASE WHEN CAST(excluded.value AS INTEGER) > CAST(value AS INTEGER) THEN excluded.value ELSE value END`;
 
@@ -808,7 +890,7 @@ async function raiseWatermark(position: string): Promise<void> {
 async function forgetCopyWatermark(): Promise<{ alreadyOwed: boolean }> {
   const alreadyOwed = qry("SELECT 1 FROM sync_state WHERE key='rebuild_owed'").length > 0;
   const stmts: Array<[string, unknown[]]> = [
-    ["DELETE FROM sync_state WHERE key='answer_watermark'", []],
+    [FORGET_WATERMARK, []],
     ["INSERT INTO sync_state (key, value) VALUES ('rebuild_owed', '1') ON CONFLICT(key) DO NOTHING", []],
   ];
   for (const [sql, params] of stmts) run(sql, params);
@@ -823,8 +905,8 @@ async function adoptServerIdentity(id: string | undefined): Promise<boolean> {
   const known = knownServerId();
   if (known === id) return false;
   const stmts: Array<[string, unknown[]]> = [
-    ["INSERT INTO sync_state (key, value) VALUES ('server_id', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [id]],
-    ...(known === null ? [] : [["DELETE FROM sync_state WHERE key='answer_watermark'", []] as [string, unknown[]]]),
+    [PUT_SYNC_STATE, ["server_id", id]],
+    ...(known === null ? [] : [[FORGET_WATERMARK, []] as [string, unknown[]]]),
   ];
   for (const [sql, params] of stmts) run(sql, params);
   await makeDurable({ t: "sql", stmts }, { critical: false });
@@ -854,7 +936,7 @@ async function applySync(delta: SyncDelta): Promise<AppliedSyncDelta> {
   // old readable-node fallback exactly once before the new cache is written.
   let previousTags: Tag[] | undefined;
   if (catalogTouched && delta.tags === undefined) {
-    const stored = qry<{ value: string }>("SELECT value FROM sync_state WHERE key='tags_json'")[0]?.value;
+    const stored = syncValue("tags_json");
     previousTags = stored === undefined ? (await loadBootstrap())?.tags : restoreTagCatalog(stored, []);
   }
   const projected = projectPendingNoteText(delta.nodes.upsert, pending);
@@ -881,6 +963,13 @@ async function applySync(delta: SyncDelta): Promise<AppliedSyncDelta> {
     for (const id of delta.edges.delete) {
       d.run("DELETE FROM edges WHERE id = ?", [id] as any); // eslint-disable-line @typescript-eslint/no-explicit-any
     }
+    // A correction or an ordinary event can carry a task whose edit is still queued.
+    // Keep its local row on both surfaces and reread it once the queue settles.
+    const queued = new Set(queuedTaskIds(pending));
+    retainTaskReads(d, delta.tasks.upsert.map(row => row.id).filter(id => queued.has(id)));
+    const heldTasks = new Set(heldTaskIds());
+    const upsert = delta.tasks.upsert.filter(task => !heldTasks.has(task.id) || !queued.has(task.id));
+    delta = { ...delta, tasks: { ...delta.tasks, upsert } };
     for (const t of delta.tasks.upsert) {
       upsertTaskInto(d, t);
     }
@@ -910,6 +999,13 @@ async function applySync(delta: SyncDelta): Promise<AppliedSyncDelta> {
     // Delete after every remote channel so a same-batch edge/task/attribute
     // cannot revive revoked data. Recreate only the user's own queued input.
     for (const id of delta.nodes.delete) dropNodeFromMirror(d, id);
+    // Remove the marker in the same transaction as the confirmed row, never on a failed or stale read.
+    if (heldTasks.size) {
+      for (const task of delta.tasks.upsert) if (heldTasks.has(task.id)) {
+        d.run("DELETE FROM sync_state WHERE key=?", ["task_read:" + task.id]);
+      }
+      d.run("DELETE FROM sync_state WHERE key GLOB 'task_read:*' AND value NOT IN (SELECT id FROM tasks)");
+    }
     pendingCreations = missingPendingNoteCreations([], pending)
       .filter(note => qry<{ id: string }>("SELECT id FROM nodes WHERE id = ?", [note.id]).length === 0);
     for (const note of pendingCreations) await upsertNode(note);
@@ -960,11 +1056,7 @@ async function removeAttribute(nodeId: string, key: string): Promise<void> {
  *  without this read the network GET fails and the strokes look lost. Returns
  *  null when the node/key isn't mirrored. */
 async function getNodeAttribute(nodeId: string, key: string): Promise<string | null> {
-  const rows = qry<{ value: string }>(
-    "SELECT value FROM node_attributes WHERE node_id = ? AND key = ? LIMIT 1",
-    [nodeId, key],
-  );
-  return rows[0]?.value ?? null;
+  return (await getNodeAttributeRecord(nodeId, key))?.value ?? null;
 }
 
 async function getNodeAttributeRecord(nodeId: string, key: string): Promise<NodeAttribute | null> {
@@ -1019,13 +1111,16 @@ async function getLastEventId({ startingSync = false }: { startingSync?: boolean
 // epoch only on permission changes — the client reconciles membership ONLY when
 // this lags the server's epoch. Persisted so a cold start doesn't re-reconcile.
 async function setMembershipEpoch(epoch: number): Promise<void> {
-  const d = getDb();
-  d.run(
-    "INSERT INTO sync_state (key, value) VALUES ('membership_epoch', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    [String(epoch)] as any,
-  );
+  putSyncState(getDb(), "membership_epoch", String(epoch));
   scheduleSave();
+}
+
+/** Of these ids (a JSON array), the notes and tasks this device holds. */
+function heldAmong(idsJson: string): Set<string> {
+  return new Set(qry<{ id: string }>(
+    `SELECT id FROM nodes WHERE id ${IN_JSON_LIST} UNION SELECT id FROM tasks WHERE id ${IN_JSON_LIST}`,
+    [idsJson, idsJson],
+  ).map((r) => r.id));
 }
 
 /** Keep a copy of server attribute values this device lacks (localDbPersist.fillAttributesInto). */
@@ -1037,10 +1132,7 @@ async function fillNodeAttributes(nodeId: string, rows: Array<{ key: string; val
  *  of notes this device does not hold are skipped. A mirror change: the
  *  coalesced snapshot saves it (scheduleSave), never a save of its own. */
 async function fillAttributeRows(rows: Array<{ node_id: string; key: string; value: string; value_type?: string; is_inheritable?: boolean; source?: string }>): Promise<number> {
-  const held = new Set(qry<{ id: string }>(
-    "SELECT id FROM nodes WHERE id IN (SELECT value FROM json_each(?)) UNION SELECT id FROM tasks WHERE id IN (SELECT value FROM json_each(?))",
-    [JSON.stringify(rows.map((r) => r.node_id)), JSON.stringify(rows.map((r) => r.node_id))],
-  ).map((r) => r.id));
+  const held = heldAmong(JSON.stringify(rows.map((r) => r.node_id)));
   const kept = rows.filter((r) => held.has(r.node_id));
   if (kept.length === 0) return 0;
   fillAttributesInto(getDb(), kept);
@@ -1071,13 +1163,11 @@ async function notesWithQueuedAttributes(): Promise<Set<string>> {
 /** The offline drawing download's to-do list (localDbPersist.planDrawingDownload). */
 async function planDrawings(index: DrawingIndexEntry[]): Promise<ReturnType<typeof planDrawingDownload>> {
   const ids = JSON.stringify([...new Set(index.map((e) => e.node_id))]);
-  const held = new Set(qry<{ id: string }>(
-    "SELECT id FROM nodes WHERE id IN (SELECT value FROM json_each(?)) UNION SELECT id FROM tasks WHERE id IN (SELECT value FROM json_each(?))", [ids, ids],
-  ).map((r) => r.id));
+  const held = heldAmong(ids);
   const keys = JSON.stringify([...new Set(index.map((e) => e.key))]);
   const local = new Map<string, LocalDrawingCopy>();
   for (const row of qry<{ node_id: string; key: string; value: string; updated_at: string | null }>(
-    "SELECT node_id, key, value, updated_at FROM node_attributes WHERE node_id IN (SELECT value FROM json_each(?)) AND key IN (SELECT value FROM json_each(?))", [ids, keys],
+    `SELECT node_id, key, value, updated_at FROM node_attributes WHERE node_id ${IN_JSON_LIST} AND key ${IN_JSON_LIST}`, [ids, keys],
   )) local.set(drawingCopyKey(row.node_id, row.key), { hash: await sha256HexOrNull(row.value), updated_at: row.updated_at });
   return planDrawingDownload(index, held, local, await notesWithQueuedAttributes(), Date.now());
 }
@@ -1101,13 +1191,13 @@ async function getLastFullRefresh(): Promise<number> {
 /** A list the server last answered, kept with the copy's sync state under `key` ("spaces", "views:<kind>:<id>" for
  *  lib/ownerViews.ts): it goes with the snapshot and a wipe drops it. Null: none kept, or what is kept is not a list. */
 async function loadKeptList(key: string): Promise<unknown[] | null> {
-  const raw = qry<{ value: string }>("SELECT value FROM sync_state WHERE key = ?", [key])[0]?.value;
+  const raw = syncValue(key);
   if (!raw) return null;
   try { const list: unknown = JSON.parse(raw); return Array.isArray(list) ? list : null; } catch { return null; }
 }
 
 async function storeKeptList(key: string, list: unknown[]): Promise<void> {
-  run("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [key, JSON.stringify(list)]);
+  putSyncState(getDb(), key, JSON.stringify(list));
   scheduleSave();
 }
 
@@ -1216,7 +1306,7 @@ async function forgetBody(id: string): Promise<boolean> {
 
 async function removeNode(id: string): Promise<void> {
   const d = recordingRun(getDb());
-  const storedTags = qry<{ value: string }>("SELECT value FROM sync_state WHERE key='tags_json'")[0]?.value;
+  const storedTags = syncValue("tags_json");
   if (storedTags !== undefined) {
     persistTagCatalogInto(d, restoreTagCatalog(storedTags, []).filter(tag => tag.id !== id));
   }
@@ -1377,15 +1467,36 @@ async function addPendingWrite(method: string, path: string, body: string | null
   }
 }
 
+/** The body of a queued write that has not been sent yet, replaced in place (its key, place in the queue and attempts
+ *  stay): a drawing kept on the device from pen-up holds the newest strokes until its save goes out under the same key
+ *  (lib/data/keptWrites keepUnsentWrite). One journal record, like the row's own (journal replay folds by key). Queued
+ *  under the key when no row holds it (its first record failed, or it was cleared). */
+async function replacePendingWrite(method: string, path: string, body: string | null, idemKey: string): Promise<void> {
+  const row = queuedRowOf(idemKey);
+  if (!row) return addPendingWrite(method, path, body, idemKey);
+  if (row.method === method && row.path === path && row.body === body) return;
+  const targets = JSON.stringify(writeTargets({ method, path, body }));
+  run("UPDATE pending_writes SET method = ?, path = ?, body = ?, targets = ? WHERE id = ?", [method, path, body ?? null, targets, row.id]);
+  const updated = qry<JournalRow>(`${PENDING_ROW} WHERE id = ?`, [row.id])[0]!;
+  try { await makeDurable({ t: "pw.put", row: updated }, { refuseWhileBackingOff: true }); }
+  catch (error) {
+    // Not kept: the row goes back to what was durable, and the caller is told.
+    run("UPDATE pending_writes SET method = ?, path = ?, body = ?, targets = ? WHERE id = ?", [row.method, row.path, row.body, row.targets, row.id]);
+    throw error;
+  }
+}
+
 /** When the oldest queued write was queued (SQLite UTC, no zone), or null. */
 async function getOldestPendingWriteAt(): Promise<string | null> {
   return qry<{ at: string | null }>("SELECT MIN(created_at) AS at FROM pending_writes WHERE rejection IS NULL")[0]?.at ?? null;
 }
 
 async function getPendingWrites(): Promise<PendingWrite[]> {
-  return withTargets(qry<StoredWrite>("SELECT id, method, path, body, idem_key, attempts, targets FROM pending_writes WHERE rejection IS NULL ORDER BY COALESCE(made_at, 0) ASC, id ASC"));
+  return withTargets(qry<StoredWrite>(`SELECT ${WRITE_COLUMNS}, targets FROM pending_writes WHERE rejection IS NULL ORDER BY COALESCE(made_at, 0) ASC, id ASC`));
 }
 
+/** A queued or refused write as the page reads it (not the journal's whole row: PENDING_ROW). */
+const WRITE_ROW = `SELECT ${WRITE_COLUMNS}, rejection, targets FROM pending_writes`;
 type StoredWrite = Omit<PendingWrite, "targets"> & { targets: string | null };
 /** A row queued before targets were recorded has none: writeTargets decodes it. */
 function withTargets<T extends StoredWrite>(rows: T[]): Array<Omit<T, "targets"> & { targets?: WriteTarget[] }> {
@@ -1414,12 +1525,12 @@ async function clearPendingWrite(id: number, idemKey?: string | null): Promise<v
 }
 
 async function getRejectedWrites(): Promise<RejectedWrite[]> {
-  return withTargets(qry<StoredWrite & { rejection: string }>("SELECT id, method, path, body, idem_key, attempts, rejection, targets FROM pending_writes WHERE rejection IS NOT NULL ORDER BY id ASC"));
+  return withTargets(qry<StoredWrite & { rejection: string }>(`${WRITE_ROW} WHERE rejection IS NOT NULL ORDER BY id ASC`));
 }
 
 async function storeRejectedWrite(request: Pick<PendingWrite, "method" | "path" | "body"> & { idem_key: string }, reason: string): Promise<RejectedWrite> {
   if (!request.idem_key?.trim() || !reason.trim()) throw new Error("A rejected request needs its original key and reason");
-  const byKey = "SELECT id, method, path, body, idem_key, attempts FROM pending_writes WHERE idem_key=?";
+  const byKey = `SELECT ${WRITE_COLUMNS} FROM pending_writes WHERE idem_key=?`;
   // The server refused the key: the write it names (its one queued row) goes to recovery with its text.
   const queued = qry<PendingWrite>(`${byKey} AND rejection IS NULL`, [request.idem_key])[0];
   if (queued) {
@@ -1440,7 +1551,7 @@ async function storeRejectedWrite(request: Pick<PendingWrite, "method" | "path" 
   }
   run("INSERT INTO pending_writes(method,path,body,idem_key,rejection,targets) VALUES(?,?,?,?,?,?)",
     [request.method, request.path, request.body, request.idem_key, reason, JSON.stringify(writeTargets(request))]);
-  const row = withTargets(qry<StoredWrite & { rejection: string }>("SELECT id, method, path, body, idem_key, attempts, rejection, targets FROM pending_writes WHERE id=last_insert_rowid()"))[0];
+  const row = withTargets(qry<StoredWrite & { rejection: string }>(`${WRITE_ROW} WHERE id=last_insert_rowid()`))[0];
   try { await makeDurable({ t: "pw.put", row: pendingRow(row.id)! }); }
   catch (error) { run("DELETE FROM pending_writes WHERE id=?", [row.id]); throw error; }
   return row;
@@ -1453,7 +1564,7 @@ function sameQueuedRequest(row: QueuedRequest, expected: QueuedRequest): boolean
 
 async function rejectPendingWrite(expected: PendingWrite, reason: string): Promise<RejectedWrite> {
   const id = expected.id;
-  const row = qry<StoredWrite & { rejection: string | null }>("SELECT id, method, path, body, idem_key, attempts, rejection, targets FROM pending_writes WHERE id=?", [id])[0];
+  const row = qry<StoredWrite & { rejection: string | null }>(`${WRITE_ROW} WHERE id=?`, [id])[0];
   if (!row || !sameQueuedRequest(row, expected) || !reason.trim()) throw new Error("The queued request changed before rejection could be preserved");
   run("UPDATE pending_writes SET rejection=? WHERE id=?", [reason, id]);
   // RPCs and exports share databaseWork, so no intervening operation can
@@ -1626,6 +1737,8 @@ async function importDatabase(data: ArrayBuffer): Promise<void> {
   compact.cancel();
   journalApplied = applied;
   journalRecordsSinceSnapshot = 0;
+  journalCharsSinceSnapshot = 0;
+  largestRecordSinceSnapshot = 0;
   await dropJournalUpTo(applied);
 }
 
@@ -1669,6 +1782,7 @@ const ops = {
   forgetBody,
   heldNotesNowSent,
   applySync,
+  holdRejectedTask,
   raiseWatermark,
   rewindCursor,
   getWatermark,
@@ -1706,6 +1820,7 @@ const ops = {
   putCanvasMemberships,
   putGraphPosition,
   addPendingWrite,
+  replacePendingWrite,
   getPendingWrites,
   getOldestPendingWriteAt,
   clearPendingWrite,
@@ -1751,7 +1866,7 @@ port.onmessage = (ev: MessageEvent<LocalDbRequest | LocalDbPing>) => {
       }
       if (storageScope !== incoming) throw new Error("Local storage account changed; reload the page");
       await ensureReady();
-      if (newerCopySeen) throw new LocalDbError("local_copy_too_new", "The local copy was written by a newer version");
+      if (newerCopySeen) throw copyTooNewError();
       const result = await fn(...args);
       const res: LocalDbResponse = { id, ok: true, result };
       port.postMessage(res);

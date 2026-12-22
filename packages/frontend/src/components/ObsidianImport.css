@@ -595,8 +595,19 @@
 .obsidian-preview--md li { margin: 0 0 var(--ac-space-2); }
 .obsidian-preview--md li > ul,
 .obsidian-preview--md li > ol { margin: var(--ac-space-2) 0 0; }
-.obsidian-preview--md ul.contains-task-list { list-style: none; padding-left: 0.25em; }
-.obsidian-preview--md .task-list-item { display: flex; align-items: baseline; gap: var(--ac-space-4); }
+/* Keep native list markers on ordered tasks and inline content in text
+   flow. On unordered tasks the checkbox takes the place of the bullet. */
+.obsidian-preview--md ol > .task-list-item .md-checkbox { margin-inline-end: var(--ac-space-2); }
+.obsidian-preview--md ul > .task-list-item {
+  --task-indent: calc(14px + var(--ac-space-4));
+  list-style: none;
+  margin-inline-start: -1.25em;
+  padding-inline-start: var(--task-indent);
+  & > .md-checkbox:first-child,
+  & > p:first-child > .md-checkbox:first-child {
+    margin-inline: calc(-1 * var(--task-indent)) var(--ac-space-4);
+  }
+}
 .obsidian-preview--md hr { border: none; border-top: var(--ac-border-thin) solid var(--ac-line); margin: var(--ac-space-8) 0; }
 .wikilink-token.known {
   border-color: color-mix(in srgb, var(--ac-accent) 28%, transparent);

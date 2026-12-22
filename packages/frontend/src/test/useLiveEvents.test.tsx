@@ -64,6 +64,20 @@ describe("liveInvalidation", () => {
     expect(membership).toHaveBeenCalledWith({ kind: "membership_changed", epoch: 14 });
   });
 
+  it("delivers every row notice to synchronous task filters even in one burst", async () => {
+    const rows = vi.fn();
+    register("rows", rows);
+    const es = FakeEventSource.last();
+    const notices = [
+      { kind: "rows", table: "block_nodes", op: "update", ids: ["unrelated"] },
+      { kind: "rows", table: "function_refs", op: "insert", ids: ["new-task", "host"] },
+      { kind: "rows", table: "node_attributes", op: "update", ids: ["other"] },
+    ];
+    act(() => { for (const notice of notices) es.emit(notice); });
+    await flush();
+    expect(rows.mock.calls.map(([tick]) => tick)).toEqual(notices);
+  });
+
   it("drops anything that isn't exactly a blind tick", async () => {
     const changed = vi.fn(), membership = vi.fn();
     register("changed", changed); register("membership", membership);

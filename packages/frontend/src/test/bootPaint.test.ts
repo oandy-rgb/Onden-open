@@ -10,7 +10,7 @@ import { missingPendingNoteCreations, projectPendingNoteText } from "../lib/pend
 const note = (id: string, title: string, markdown: string): ContentNode => ({
   id, title, slug: id, markdown, body_len: markdown.length, node_type: "content", source_type: "manual", parent_id: null, hidden: false, order_key: "a0",
 } as ContentNode);
-const boot = (nodes: ContentNode[]): Bootstrap => ({ bodies: "none", nodes, edges: [], tasks: [], suggestions: [], events: [], tags: [] } as unknown as Bootstrap);
+const boot = (nodes: ContentNode[]): Bootstrap => ({ bodies: "none", nodes, edges: [], tasks: [], suggestions: [], events: [], tags: [], workspace: { id: "ws", day_start_hour: 0 } } as unknown as Bootstrap);
 const patch = (id: string, body: object, n = 1): PendingWrite =>
   ({ id: n, method: "PATCH", path: `/api/nodes/${id}`, body: JSON.stringify(body), idem_key: `k${n}`, attempts: 0 });
 const create = (id: string, body: object, n = 1): PendingWrite =>
@@ -27,6 +27,14 @@ describe("projectBootstrapForPaint", () => {
     const shown = projectBootstrapForPaint(next, [patch("a", { title: "Mine", markdown: "typed offline" })]);
     expect(shown.nodes.find(n => n.id === "a")).toMatchObject({ title: "Mine", markdown: "typed offline", body_len: 13 });
     expect(shown.nodes.find(n => n.id === "b")?.title).toBe("B");
+  });
+
+  // A reopen paints before the local database answers: an unsent tick or rename must not show reverted even then.
+  it("shows a queued task edit in the first paint", () => {
+    const next = { ...boot([]), tasks: [{ id: "read", node_id: "a", title: "Read", status: "todo" }] } as unknown as Bootstrap;
+    const write = { id: 1, method: "PATCH", path: "/api/tasks/read", body: JSON.stringify({ status: "done", title: "Read tonight" }),
+      idem_key: "k1", attempts: 0, target_id: "read" } as PendingWrite;
+    expect(projectBootstrapForPaint(next, [write]).tasks).toMatchObject([{ id: "read", status: "done", title: "Read tonight" }]);
   });
 
   it("keeps a note that exists only as a pending create, and drops it once a delete is queued", () => {
@@ -46,6 +54,42 @@ describe("projectBootstrapForPaint", () => {
 });
 
 describe("reconcilePersistedBootstrap", () => {
+  const read = { id: "read", node_id: "a", title: "Read", status: "todo" } as const;
+  const write = { ...read, id: "write", title: "Write" };
+  const painted = { ...boot([note("a", "A", "")]), tasks: [read, write] };
+
+  it("takes a changed task projection even with no note changes, preserving a later local rename", () => {
+    const typed = { ...read, title: "My new title" };
+    const current = { ...painted, tasks: [typed, write] };
+    const incoming = { ...read, title: "Previous name", deadline: "2028-02-15" };
+    const applied = { ...painted, tasks: [incoming, { ...write, status: "done" as const }] };
+    const merged = reconcilePersistedBootstrap(current, painted, applied);
+    expect(merged.tasks).toEqual([{ ...typed, deadline: incoming.deadline }, applied.tasks[1]]);
+    expect(merged.nodes).toBe(current.nodes);
+    expect(typed).not.toHaveProperty("deadline");
+  });
+
+  it("keeps local additions and deletions while taking task additions and removals from a newer download", () => {
+    const mine = { ...read, id: "mine" };
+    const theirs = { ...read, id: "theirs" };
+    const current = { ...painted, tasks: [read, mine] };
+    const applied = { ...painted, tasks: [write, theirs] };
+    const merged = reconcilePersistedBootstrap(current, painted, applied);
+    expect(merged.tasks.map(task => task.id).sort()).toEqual(["mine", "theirs"]);
+  });
+
+  it("drops a removed task and a cleared deadline without losing the local tick", () => {
+    const previous = { ...read, deadline: "2028-02-15" };
+    const original = { ...painted, tasks: [previous, write] };
+    const current = { ...original, tasks: [{ ...previous, status: "done" as const }, { ...write, title: "Mine" }] };
+    const merged = reconcilePersistedBootstrap(current, original, { ...painted, tasks: [read] });
+    expect(merged.tasks).toEqual([{ ...read, status: "done" }]);
+  });
+
+  it("keeps the store when the worker returns a copy of the same tasks", () => {
+    expect(reconcilePersistedBootstrap(painted, painted, structuredClone(painted))).toBe(painted);
+  });
+
   it("leaves the store alone when the worker's projection matches the paint", () => {
     const painted = boot([note("a", "Mine", "typed")]);
     const store = { ...painted };

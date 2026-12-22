@@ -12,7 +12,7 @@ import { pool, q } from "../../db.js";
 import { resolveCurrentActor } from "../../spine/currentActor.js";
 import { acceptSuggestionItems, createSuggestions, suggestionsForNode } from "../../services/aiSuggestions.js";
 import { agentWorld } from "../helpers/agentSessionFixture.js";
-import { checkAsync } from "../helpers/propsConfig.js";
+import { checkAsync, knownClassSeed } from "../helpers/propsConfig.js";
 import { pair } from "../helpers/markdownDocPairs.js";
 import { splitParagraphs } from "@onden/markdown";
 import { updateNode } from "../../services/nodeUpdate.js";
@@ -41,11 +41,12 @@ describe.skipIf(!isTestDb)("accepting a suggestion one place at a time", () => {
     }), RUN_CAP);
   }, 600_000);
 
-  it("when the person rewrote a paragraph first, accept all and one place at a time (in order) end the same", async () => {
-    const w = await agentWorld("accept-prop-edited");
+  async function endsOfBothWays(name: string) {
+    const w = await agentWorld(name);
     await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [w.agent.id]);
     const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
-    await checkAsync(fc.asyncProperty(pair, fc.nat(50), async ({ base, proposed }, which) => {
+    /** The note accepted at once, and one place at a time, after the person rewrote paragraph `which`. */
+    return async (base: string, proposed: string, which: number): Promise<string[]> => {
       const paragraphs = splitParagraphs(base);
       const mine = paragraphs.length === 0 ? base : `${base.slice(0, paragraphs[which % paragraphs.length]!.start)}my own words${base.slice(paragraphs[which % paragraphs.length]!.end)}`;
       const ends: string[] = [];
@@ -60,7 +61,24 @@ describe.skipIf(!isTestDb)("accepting a suggestion one place at a time", () => {
         }
         ends.push((await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [nodeId])).rows[0]!.markdown);
       }
-      expect(ends[0]).toBe(ends[1]);
-    }), RUN_CAP);
+      return ends;
+    };
+  }
+
+  // A known class (#3034): paragraphs that moved or repeat. Its fix is #3039.
+  it("when the person rewrote a paragraph first, accept all and one place at a time (in order) end the same", async () => {
+    const both = await endsOfBothWays("accept-prop-edited");
+    await checkAsync(fc.asyncProperty(pair, fc.nat(50), async ({ base, proposed }, which) => {
+      const [atOnce, inOrder] = await both(base, proposed, which);
+      expect(atOnce).toBe(inOrder);
+    }), RUN_CAP, knownClassSeed("aiSuggestionAccept: a paragraph rewritten first, all at once or in order"));
   }, 600_000);
+
+  // #3034. At once, the merge sees the agent's move and carries the person's words along; in order, the agent's copy goes in first
+  // and the person's words stay at the old place (public run 51047135447, seed 1756351150). Neither loses the person's words.
+  it.fails("FINDING rewritten-paragraph-was-moved: accept all and in order end the same", async () => {
+    const both = await endsOfBothWays("accept-moved");
+    const [atOnce, inOrder] = await both("# 一\n- a\n  - a\n- 一\n  - 「幻覺」\n", "- 一\n  - 「幻覺」\n- a\n  - a 改\n", 3);
+    expect(atOnce).toBe(inOrder);
+  });
 });

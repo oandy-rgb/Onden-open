@@ -219,7 +219,6 @@
     "hooks/useShellFeature.ts": 1,
     "hooks/useShellNavigation.ts": 2,
     "hooks/useSidebarDrag.ts": 1,
-    "hooks/useSplitView.ts": 1,
     "hooks/useToasts.ts": 1,
     "hooks/useWorkspaceCommands.ts": 2,
     "hooks/useWorkspaceFocus.ts": 9,

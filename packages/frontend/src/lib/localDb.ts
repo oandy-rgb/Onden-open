@@ -20,6 +20,7 @@ import { noteClientTooOld } from "./buildVersion";
 import { getLocalCopyState, runsWithoutLocalCopy, setLocalCopy } from "./localCopyState";
 import type { Snippet } from "@onden/markdown/snippet";
 import type { WriteTarget } from "./pendingWriteTargets";
+import { withQueuedTaskEdits, type QueuedTaskEdits } from "./pendingTaskProjection";
 import { onPageHide } from "./pageHide";
 import { isTemporarySession } from "./temporarySession";
 import type { AttributeDelta, CanvasMembership, SyncDelta as WireSyncDelta } from "@onden/contract";
@@ -240,7 +241,8 @@ export async function wipeWorkspaceMirror(): Promise<void> {
 }
 
 export async function loadBootstrap(): Promise<Bootstrap | null> {
-  return call<Bootstrap | null>("loadBootstrap");
+  const stored = await call<(Bootstrap & { queued?: QueuedTaskEdits }) | null>("loadBootstrap");
+  return stored && withQueuedTaskEdits<Bootstrap>(stored);
 }
 
 /** The cached workspace for the first paint: loadBootstrap without edges,
@@ -254,7 +256,7 @@ export async function loadBootstrapList(): Promise<Bootstrap | null> {
 /** What loadBootstrapList left out besides attrs: the workspace's edges,
  *  pointers, tasks, suggestions and graph positions, in one request. */
 export async function loadBootstrapRelations(): Promise<Pick<Bootstrap, "edges" | "pointers" | "tasks" | "suggestions" | "graph_positions">> {
-  return call<Pick<Bootstrap, "edges" | "pointers" | "tasks" | "suggestions" | "graph_positions">>("loadBootstrapRelations");
+  return withQueuedTaskEdits(await call<Pick<Bootstrap, "edges" | "pointers" | "tasks" | "suggestions" | "graph_positions">>("loadBootstrapRelations"));
 }
 
 /** One page of attribute rows (drawings excluded) for the notes' attrs maps:
@@ -273,7 +275,7 @@ export async function loadAttributePage(after: number, limit: number): Promise<{
 export async function persistBootstrap(data: Bootstrap): Promise<Bootstrap & AnswerRefusal> {
   // No copy: nothing is queued locally, so the server's data is the projection (the page alone judges it).
   if (runsWithoutLocalCopy()) return data;
-  return call<Bootstrap & AnswerRefusal>("persistBootstrap", [data]);
+  return withQueuedTaskEdits<Bootstrap & AnswerRefusal>(await call("persistBootstrap", [data]));
 }
 
 /** Offline copy for large workspaces (bodies stay out of the in-memory store).
@@ -307,6 +309,11 @@ export async function applySync(delta: SyncDelta): Promise<AppliedSyncDelta> {
   return call<AppliedSyncDelta>("applySync", [delta]);
 }
 
+/** Remember an optimistic task edit the server refused until its confirmed row is stored. */
+export async function holdRejectedTask(id: string): Promise<void> {
+  await call<void>("holdRejectedTask", [id]);
+}
+
 /** A write was acknowledged at `position`: the copy's watermark rises (lib/answerPositions.ts). */
 export async function raiseWatermark(position: string): Promise<void> {
   await call<void>("raiseWatermark", [position]);
@@ -326,9 +333,11 @@ export async function forgetCopyWatermark(): Promise<{ alreadyOwed: boolean }> {
 /** An answer the copy refused as read before its watermark (lib/answerPositions.ts), with that watermark. */
 export type AnswerRefusal = { answer_stale?: true; answer_watermark?: string | null; answer_server?: string | null };
 
-/** The watermark and server identity the copy holds (the page starts from them), and whether a rebuild is owed. */
-export async function getWatermark(): Promise<{ position: string | null; server: string | null; rebuildOwed?: boolean }> {
-  return call<{ position: string | null; server: string | null; rebuildOwed?: boolean }>("getWatermark", []);
+/** What the copy knows, including a rebuild or individual task reads still owed. */
+export type CopyWatermark = { position: string | null; server: string | null; rebuildOwed?: boolean; tasksToRead?: string[] };
+
+export async function getWatermark(): Promise<CopyWatermark> {
+  return call<CopyWatermark>("getWatermark", []);
 }
 
 /** Receive a freshly authorized single-node read, using the same pending-text
@@ -522,6 +531,11 @@ export async function storeRejectedWrite(request: RejectedRequest, reason: strin
 
 export async function addPendingWrite(method: string, path: string, body: string | null, idemKey?: string | null): Promise<void> {
   await call<void>("addPendingWrite", [method, path, body, idemKey]);
+}
+
+/** Replace the request of the queued, unsent write `idemKey` (or queue it): see the worker's replacePendingWrite. */
+export async function replacePendingWrite(method: string, path: string, body: string | null, idemKey: string): Promise<void> {
+  await call<void>("replacePendingWrite", [method, path, body, idemKey]);
 }
 
 export async function getPendingWrites(): Promise<PendingWrite[]> {

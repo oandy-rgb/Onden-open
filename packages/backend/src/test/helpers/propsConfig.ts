@@ -1,43 +1,37 @@
-// Run count and seed for the randomized property tests (src/test/properties).
-//
-//   PROPS_RUNS  runs per property (default 200)
-//   PROPS_SEED  fast-check seed (default fixed, so CI is deterministic; `npm run test:props:long` uses today's date and prints it)
-//
-// A failure reports the seed and fast-check's shrunk counterexample; replay it
-// with the same two variables, e.g.
+// Run count, seed and known-case switch of the randomized tests: one source for every package
+// (scripts/lib/testSeed.mjs, where the variables are listed), re-exported here so a test imports it from its own package;
+// plus `check`/`checkAsync`, fc.assert with that seed whose failure names the seed to replay, e.g.
 //   PROPS_SEED=123 PROPS_RUNS=5000 npm -w packages/backend exec vitest -- run src/test/properties/bodyMerge.property.test.ts
 
 import fc from "fast-check";
 
-const positive = (raw: string | undefined, fallback: number): number => {
-  const n = Number(raw);
-  return Number.isInteger(n) && n > 0 ? n : fallback;
-};
+import { PROPS_RUNS, PROPS_SEED } from "../../../../../scripts/lib/testSeed.mjs";
 
-export const PROPS_SEED = positive(process.env.PROPS_SEED, 20261023);
-export const PROPS_RUNS = positive(process.env.PROPS_RUNS, 200);
+export { INCLUDE_KNOWN, PROPS_RUNS, PROPS_SEED, fixedCase, knownClassSeed, seedFrom } from "../../../../../scripts/lib/testSeed.mjs";
 
-function withReplay(error: unknown, runs: number): Error {
+/** A listed known-class seed is not PROPS_SEED: PROPS_ALL_FRESH=1 makes the listed test take PROPS_SEED, so the replay works for both. */
+function withReplay(error: unknown, runs: number, seed: number): Error {
   const detail = error instanceof Error ? error.message : String(error);
-  return new Error(`${detail}\n\nreplay: PROPS_SEED=${PROPS_SEED} PROPS_RUNS=${runs}`, { cause: error });
+  const how = seed === PROPS_SEED ? `PROPS_SEED=${seed}` : `PROPS_ALL_FRESH=1 PROPS_SEED=${seed}`;
+  return new Error(`${detail}\n\nreplay: ${how} PROPS_RUNS=${runs}`, { cause: error });
 }
 
-/** fc.assert with the env seed and run count; failures name the seed to replay. */
-export function check<T>(property: fc.IProperty<T>, maxRuns = Infinity): void {
+/** fc.assert with the run's seed (or a listed known-class seed, `knownClassSeed(…)`) and run count; failures name the seed to replay. */
+export function check<T>(property: fc.IProperty<T>, maxRuns = Infinity, seed = PROPS_SEED): void {
   const runs = Math.min(PROPS_RUNS, maxRuns);
   try {
-    fc.assert(property, { seed: PROPS_SEED, numRuns: runs });
+    fc.assert(property, { seed, numRuns: runs });
   } catch (error) {
-    throw withReplay(error, runs);
+    throw withReplay(error, runs, seed);
   }
 }
 
 /** `check` for async properties; `maxRuns` caps slow (database) properties. */
-export async function checkAsync<T>(property: fc.IAsyncProperty<T>, maxRuns = Infinity): Promise<void> {
+export async function checkAsync<T>(property: fc.IAsyncProperty<T>, maxRuns = Infinity, seed = PROPS_SEED): Promise<void> {
   const runs = Math.min(PROPS_RUNS, maxRuns);
   try {
-    await fc.assert(property, { seed: PROPS_SEED, numRuns: runs });
+    await fc.assert(property, { seed, numRuns: runs });
   } catch (error) {
-    throw withReplay(error, runs);
+    throw withReplay(error, runs, seed);
   }
 }

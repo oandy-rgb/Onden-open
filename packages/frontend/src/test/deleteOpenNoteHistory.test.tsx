@@ -8,7 +8,7 @@ import OverviewEditorHost from "../components/OverviewEditorHost";
 import { nodeActions } from "../lib/data";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { bindAccountStorage } from "../lib/accountStorage";
-import { getAppState, resetAppState, setSelectedId, useAppSelector } from "../lib/appStore";
+import { getAppState, resetAppState, setAppState, setSelectedId, useAppSelector } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
 
 vi.mock("../lib/localDb", async (original) => ({
@@ -21,6 +21,7 @@ vi.mock("../lib/api", async (orig) => {
   return { ...real, api: vi.fn(async () => ({})) };
 });
 
+const workspace = { ...noWorkspaceData.workspace, id: "ws" };
 const node = (id: string, order: number): ContentNode =>
   ({ id, title: id, node_type: "content", parent_id: null, hidden: false, markdown: "", source_type: "manual", slug: id, sort_order: order }) as ContentNode;
 
@@ -39,7 +40,7 @@ beforeEach(async () => {
   setLocalePref("en");
   await flush();
   window.history.replaceState(null, "", "/?view=notes");
-  resetAppState({ online: true, bootstrapped: true, data: { ...noWorkspaceData, nodes: [node("a", 1), node("b", 2), node("c", 3)], tags: [] } });
+  resetAppState({ online: true, bootstrapped: true, data: { ...noWorkspaceData, workspace, nodes: [node("a", 1), node("b", 2), node("c", 3)], tags: [] } });
 });
 
 describe("deleting the open note", () => {
@@ -67,8 +68,33 @@ describe("deleting the open note", () => {
 describe("a note that is not in the workspace", () => {
   const host = () => render(<OverviewEditorHost onOpenWikilink={() => {}} onCreateFirst={() => {}} />);
 
+  it("keeps the note in a history entry after a failed first read with no local copy", () => {
+    resetAppState({ online: false, bootstrapped: true, data: noWorkspaceData });
+    renderHook(useShell);
+    act(() => {
+      window.history.replaceState(null, "", "/?view=notes&node=a");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(urlNode()).toBe("a");
+    expect(getAppState().selectedId).toBe("a");
+    act(() => setAppState({ online: true, data: { ...noWorkspaceData, workspace, nodes: [node("a", 1)] } }));
+    expect(urlNode()).toBe("a");
+    expect(getAppState().selectedId).toBe("a");
+  });
+
+  it("only reports a missing note once an actual workspace has been read and checked", () => {
+    resetAppState({ online: false, bootstrapped: true, selectedId: "a", data: noWorkspaceData });
+    host();
+    const missing = () => screen.queryByText("It no longer exists, or you can't see it.");
+    expect(missing()).toBeNull();
+    act(() => setAppState({ membershipGated: true, data: { ...noWorkspaceData, workspace } }));
+    expect(missing()).toBeNull();
+    act(() => setAppState({ membershipGated: false }));
+    expect(missing()).toBeTruthy();
+  });
+
   it("says it no longer exists and the button leaves the address", async () => {
-    resetAppState({ online: true, bootstrapped: true, selectedId: "gone", data: { ...noWorkspaceData, nodes: [node("a", 1)], tags: [] } });
+    resetAppState({ online: true, bootstrapped: true, selectedId: "gone", data: { ...noWorkspaceData, workspace, nodes: [node("a", 1)], tags: [] } });
     host();
     expect(screen.getByText("It no longer exists, or you can't see it.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Back to notes list" }));

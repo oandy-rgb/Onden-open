@@ -25,7 +25,8 @@ if REPEAT_FILES="$bad" bash scripts/repeat-changed-tests.sh 5 > "$out" 2>&1; the
 grep -q "AssertionError\|expected" "$out" && grep -q "FAILED: $bad on run [0-9]* of 5, seed [0-9]*" "$out" || fail "the failure message must name the file, the run and the seed"
 
 REPEAT_FILES="$good" bash scripts/repeat-changed-tests.sh 3 > "$out" 2>&1 || fail "an order-independent file went red"
-[ "$(grep -o 'seed [0-9]*$' "$out" | sort -u | wc -l)" -eq 3 ] || fail "three runs must use three different seeds"
+# only the run headers (`== <file>  run k/3  seed S`): the seed source also prints the known-class tests' listed seeds, the same on every run
+[ "$(grep -E '^== .* run [0-9]+/3 +seed [0-9]+$' "$out" | grep -oE '[0-9]+$' | sort -u | wc -l)" -eq 3 ] || fail "three runs must use three different seeds"
 
 REPEAT_FILES="$bad $good" MAX_FILES=1 bash scripts/repeat-changed-tests.sh 1 > "$out" 2>&1
 grep -q "NOT repeated" "$out" && grep -q "$good\|$bad" "$out" || fail "files over MAX_FILES must be listed, not dropped silently"

@@ -3,10 +3,10 @@
 // and merged. An offline warm boot gets them too. A whole server bootstrap that
 // lands first makes the cached rest stale, so it is not merged.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { getAppState, resetAppState } from "../lib/appStore";
 import { loadBootstrapRelations, loadAttributePage, getLastFullRefresh } from "../lib/localDb";
-import { hydrateFullBootstrap } from "../lib/data/syncEngine";
+import { __resetSyncEngineForTests, forgetWorkspace, hydrateFullBootstrap, retryLocalRest } from "../lib/data/syncEngine";
 
 const cachedNodes = [
   { id: "n1", title: "Cached", slug: "cached", markdown: "", node_type: "content", source_type: "manual", parent_id: null, hidden: false, order_key: "a0" },
@@ -21,6 +21,7 @@ const cached = {
 
 vi.mock("../lib/localDb", () => ({
   getWatermark: async () => ({ position: null, server: null }), raiseWatermark: async () => {}, rewindCursor: async () => {}, forgetCopyWatermark: async () => ({ alreadyOwed: false }),
+  wipeWorkspaceMirror: vi.fn(async () => {}),
   initLocalDb: vi.fn(async () => null),
   openLocalCopy: vi.fn(async () => {}), reopenStalledLocalCopy: vi.fn(async () => true),
   loadBootstrapList: vi.fn(async () => structuredClone(cached)),
@@ -54,7 +55,7 @@ vi.mock("../lib/fileSystemStorage", () => ({
   readDbFromDir: vi.fn(async () => null),
   writeDbToDir: vi.fn(async () => {}),
 }));
-vi.mock("../lib/data/syncStatus", () => ({ refreshPendingCount: vi.fn(), bumpPending: vi.fn() }));
+vi.mock("../lib/data/syncStatus", () => ({ refreshPendingCount: vi.fn(), bumpPending: vi.fn(), usePendingWriteList: () => [] }));
 
 const apiMock = vi.fn();
 vi.mock("../lib/api", async (orig) => {
@@ -62,19 +63,22 @@ vi.mock("../lib/api", async (orig) => {
   return { ...real, api: (...a: unknown[]) => apiMock(...a) };
 });
 
+import { useTasksRead, useWorkspaceTasksRead } from "../lib/data/tasksRead";
 import { useAppData } from "../lib/useAppData";
 
 
 let idleQueue: Array<() => void> = [];
 const flushIdle = () => { for (const cb of idleQueue.splice(0)) cb(); };
 const emptyDelta = { last_event_id: 7, nodes: { upsert: [], delete: [] }, edges: { upsert: [], delete: [] }, tasks: { upsert: [], delete: [] }, attributes: { upsert: [], delete: [] }, workspace: null };
+const row = { id: "cached-task", node_id: "n1", title: "From cache", status: "todo" } as const;
+const relations = { edges: [], tasks: [row], pointers: [], suggestions: [], graph_positions: [] };
 const edge = { id: "e1", source_node_id: "n1", target_node_id: "n2", edge_type: "link", status: "active" };
 
 beforeEach(() => {
   resetAppState();
   apiMock.mockReset();
   vi.mocked(getLastFullRefresh).mockResolvedValue(Date.now()); // the daily refresh is not due
-  vi.mocked(loadBootstrapRelations).mockReset().mockResolvedValue({ edges: [edge], pointers: [], tasks: [], suggestions: [], graph_positions: [] } as never);
+  vi.mocked(loadBootstrapRelations).mockReset().mockResolvedValue({ edges: [edge], pointers: [], tasks: [], suggestions: [], graph_positions: [] });
   vi.mocked(loadAttributePage).mockReset().mockResolvedValue({ rows: [{ node_id: "n1", key: "status", value: "open" }], next: null });
   idleQueue = [];
   (globalThis as Record<string, unknown>).requestIdleCallback = (cb: () => void) => { idleQueue.push(cb); return idleQueue.length; };
@@ -101,6 +105,39 @@ describe("warm boot, two phases", () => {
     await waitFor(() => expect(getAppState().data.nodes[0]!.attrs).toEqual({ status: "open" }));
   });
 
+  it("does not confirm an empty task list until the cached relations arrive, even if no rows change", async () => {
+    vi.mocked(loadBootstrapRelations).mockResolvedValueOnce({ edges: [], tasks: [], pointers: [], suggestions: [], graph_positions: [] });
+    renderHook(() => useAppData());
+    const { result } = renderHook(() => [useTasksRead({ noteId: "n1" }).status, useWorkspaceTasksRead().status]);
+    await waitFor(() => expect(getAppState()).toMatchObject({ bootstrapped: true, membershipGated: false }));
+    expect(result.current).toEqual(["loading", "loading"]);
+    flushIdle();
+    await waitFor(() => expect(result.current).toEqual(["current", "current"]));
+  });
+
+  it("a local read that keeps failing leaves loading for an unreadable status, and a retry reads it again", async () => {
+    vi.mocked(loadBootstrapRelations).mockReset().mockRejectedValue(new Error("idb gone"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    renderHook(() => useAppData());
+    const { result } = renderHook(() => useWorkspaceTasksRead());
+    await waitFor(() => expect(idleQueue.length).toBeGreaterThan(0));
+    expect(result.current.status).toBe("loading");
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      flushIdle();
+      await vi.advanceTimersByTimeAsync(5000); // the two waits between the three attempts
+    } finally { vi.useRealTimers(); }
+    expect(loadBootstrapRelations).toHaveBeenCalledTimes(3);
+    expect(getAppState()).toMatchObject({ cachedRelationsPending: false, cachedRelationsUnreadable: true });
+    expect(result.current.status).toBe("unreadable");
+
+    vi.mocked(loadBootstrapRelations).mockResolvedValue(relations);
+    act(() => retryLocalRest());
+    expect(result.current.status).toBe("loading");
+    await waitFor(() => expect(result.current).toMatchObject({ value: [row], status: "current" }));
+    expect(getAppState().cachedRelationsUnreadable).toBe(false);
+  });
+
   it("reads the attributes page by page, each page its own request", async () => {
     vi.mocked(loadAttributePage)
       .mockResolvedValueOnce({ rows: [{ node_id: "n1", key: "a", value: "1" }], next: 11 })
@@ -114,13 +151,38 @@ describe("warm boot, two phases", () => {
   });
 
   it("offline warm boot gets the rest too", async () => {
+    vi.mocked(loadBootstrapRelations).mockResolvedValueOnce({ ...relations, edges: [edge] });
     apiMock.mockImplementation(async () => { throw new TypeError("Failed to fetch"); });
     renderHook(() => useAppData());
+    const { result } = renderHook(() => useWorkspaceTasksRead());
     await waitFor(() => expect(getAppState().online).toBe(false));
     await waitFor(() => expect(idleQueue.length).toBeGreaterThan(0));
+    expect(result.current.status).toBe("loading");
     flushIdle();
-    await waitFor(() => expect(getAppState().data.edges).toHaveLength(1));
-    expect(getAppState().data.nodes[0]!.attrs).toEqual({ status: "open" });
+    await waitFor(() => expect(result.current).toMatchObject({ value: [row], status: "current" }));
+    expect(getAppState().data.edges).toHaveLength(1);
+    await waitFor(() => expect(getAppState().data.nodes[0]!.attrs).toEqual({ status: "open" }));
+  });
+
+  it.each(["whole bootstrap", "revocation", "reset"])("ignores a late cached task after %s", async (replacement) => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    vi.mocked(loadBootstrapRelations).mockImplementationOnce(async () => { await pending; return relations; });
+    renderHook(() => useAppData());
+    const { result } = renderHook(() => useWorkspaceTasksRead());
+    await waitFor(() => expect(idleQueue.length).toBeGreaterThan(0));
+    flushIdle();
+    await waitFor(() => expect(loadBootstrapRelations).toHaveBeenCalled());
+    expect(result.current.status).toBe("loading");
+    await act(async () => {
+      if (replacement === "whole bootstrap") await hydrateFullBootstrap();
+      else if (replacement === "revocation") forgetWorkspace();
+      else { await __resetSyncEngineForTests(); resetAppState(); }
+    });
+    expect(result.current.status).toBe(replacement === "whole bootstrap" ? "current" : "loading");
+    await act(async () => { release(); await pending; });
+    expect(getAppState().data.tasks).toEqual([]);
+    expect(getAppState().cachedRelationsPending).toBe(false);
   });
 
   it("a whole server bootstrap that lands first is not overwritten by the older cached rest", async () => {

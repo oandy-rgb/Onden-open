@@ -165,8 +165,7 @@ const Type = cmd((s: Slot, n: NoteId, keepalive: boolean, k: number, sd: number)
 const GoOffline = cmd((s: Slot) => `offline(${s})`, async (run, s) => {
   const tab = alive(run, s);
   if (!tab) return;
-  tab.online = false;
-  tab.mods.syncEngine.wentOffline();
+  tab.goOffline();
   await w.pump(2);
 });
 const GoOnline = cmd((s: Slot, k: number, sd: number) => `online(${s}) pump(${k},${sd})`, async (run, s, k, sd) => {
@@ -285,10 +284,7 @@ const liveOps = (run: Run) => Promise.allSettled(run.ops.filter((op) => !op.tab.
 async function settle(run: Run): Promise<void> {
   if (w.live().length === 0) await openTab(run, "A", false);
   for (let round = 0; round < 12; round++) {
-    for (const tab of w.live()) {
-      tab.online = true;
-      tab.mods.appStore.setOnline(true);
-    }
+    for (const tab of w.live()) tab.goOnline();
     await w.drive(liveOps(run), "deliver");
     for (const tab of w.live()) {
       await w.drive(w.start(tab, () => reconnectLikeTheApp(tab)), "deliver");
@@ -407,8 +403,7 @@ describe("two tabs over one local database", () => {
     try {
       const b = await bare("B"); // created first: its session id sorts first
       const a = await bare("A");
-      a.online = false;
-      a.mods.syncEngine.wentOffline();
+      a.goOffline();
       const typed = startTyping(null, a, "n0", false);
       await w.drive(typed.done as Promise<unknown>);
       expect(typed.status).toBe("queued");

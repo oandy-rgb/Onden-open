@@ -67,7 +67,7 @@ describe("the queued-save sentence is one key", () => {
       "lib/data/writeErrors.ts",
       "modules/rss/RssReaderPanel.tsx", // a queued subscription (the server has not fetched the feed) and a queued add that names its note: not the same meaning
       "modules/rss/RssSourcesSheet.tsx", // a queued subscription: the server has not fetched the feed yet
-      "components/FailedWriteRecovery.tsx", // the recovery copy: input that will not be sent again, not a queued save
+      "components/FailedWriteRecoveryCards.tsx", // the recovery copy: input that will not be sent again, not a queued save
     ])).toEqual([]);
   });
 

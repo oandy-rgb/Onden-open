@@ -9,7 +9,7 @@ export const INFO_FUNCTIONS_ZH_TW: Record<string, string> = {
   "Add a task to this note": "在這則新增一個任務",
   "Still saving…": "還在儲存…",
   "Offline: this note's tasks will update once you are back online.": "目前離線，連上網路後這則的任務才會更新。",
-  "Some changes to this note were not accepted, so the task list may be out of date. Your text is kept.": "這則有些修改沒有被接受，任務清單可能不是最新的。你的文字還留著。",
+  "Some changes were not accepted. Your text is still on this device. The task list may be out of date.": "有些修改未被接受。你的文字仍保留在這台裝置上，任務清單可能不是最新的。",
   "1 task": "1 個任務",
   "{n} tasks": "{n} 個任務",
   "{count}, nearest {due}": "{count}，最近的{due}",

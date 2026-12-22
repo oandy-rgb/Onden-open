@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  clampRatio, decodePane, defaultRightNote, dropSideAt, encodePane, isModClick, notePress, panesConflict, samePane,
+  clampRatio, decodePane, defaultRightNote, dropSideAt, encodePane, isModClick, notePress, samePane,
   type PaneTarget,
 } from "./splitView";
 
@@ -21,26 +21,6 @@ describe("a pane's destination in text", () => {
     expect(samePane(note("a"), note("a"))).toBe(true);
     expect(samePane(note("a"), note("a", "canvas"))).toBe(false);
     expect(samePane(null, null)).toBe(false);
-  });
-});
-
-describe("which two destinations may share the screen", () => {
-  it("never the same saved view twice, never the same page twice", () => {
-    expect(panesConflict(note("a", "v1"), note("a", "v1"))).toBe(true);
-    expect(panesConflict(page("tasks"), page("tasks"))).toBe(true);
-  });
-  it("a note's text on both sides is 並排: the editor on the left, rendered on the right", () => {
-    expect(panesConflict(note("a"), note("a"))).toBe(false);
-  });
-  it("the same note in two different views is the point", () => {
-    expect(panesConflict(note("a"), note("a", "canvas"))).toBe(false);
-    expect(panesConflict(note("a"), note("a", "slides-view"))).toBe(false); // 內容｜簡報
-    expect(panesConflict(note("a", "v1"), note("a", "v2"))).toBe(false);
-  });
-  it("different notes, or a note beside a page, never conflict", () => {
-    expect(panesConflict(note("a"), note("b"))).toBe(false);
-    expect(panesConflict(note("a"), page("tasks"))).toBe(false);
-    expect(panesConflict(page("tasks"), page("graph"))).toBe(false);
   });
 });
 

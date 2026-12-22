@@ -11,6 +11,11 @@ export class LocalDbError extends Error {
   }
 }
 
+/** The refusal of a copy that a newer build wrote (localDbSchema opens it; the worker keeps refusing after). */
+export function copyTooNewError(): LocalDbError {
+  return new LocalDbError("local_copy_too_new", "The local copy was written by a newer version");
+}
+
 export function localDbErrorCode(error: unknown): LocalDbErrorCode | null {
   return error instanceof LocalDbError ? error.code : null;
 }

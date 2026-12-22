@@ -13,6 +13,9 @@ import { q } from "../db.js";
 import { apiOnError } from "../httpError.js";
 import nodesRouter from "../routes/nodes.js";
 import tasksRouter, { addTaskUnderNote } from "../modules/tasks/routes.js";
+import { tasksForSavedNote } from "../services/tasksStore.js";
+import { withIdempotencyKey } from "../spine/mutate.js";
+import type { SavedTasks } from "@onden/contract";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { seedQ } from "./helpers/seedQ.js";
@@ -24,13 +27,18 @@ let actor: ActorCtx = { id: "block-tasks-admin", name: "Tasks", role: "admin", t
 vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => workspaceId }));
 const app = new Hono<{ Variables: { actor: ActorCtx | null } }>();
 app.onError(apiOnError);
-app.use("*", async (c, next) => { c.set("actor", actor); await next(); });
+app.use("*", async (c, next) => {
+  c.set("actor", actor);
+  const key = c.req.header("Idempotency-Key");
+  if (key) await withIdempotencyKey(key, next);
+  else await next();
+});
 app.route("/nodes", nodesRouter);
 app.route("/tasks", tasksRouter);
 app.post("/nodes/:id/tasks", addTaskUnderNote);
 registerShippedModules();
-const send = (url: string, method: string, body: unknown = {}) =>
-  app.request(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const send = (url: string, method: string, body: unknown = {}, headers: Record<string, string> = {}) =>
+  app.request(url, { method, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
 const bodyOf = async (id: string) => (await q<{ markdown: string }>("SELECT markdown FROM content_nodes WHERE id = $1", [id])).rows[0]!.markdown;
 type Task = { id: string; title: string; status: string; due: string | null; deleted: boolean; parent_id: string };
 const tasksOf = async (noteId: string): Promise<Task[]> => (await q<Task>(
@@ -52,7 +60,94 @@ describe.skipIf(!isTestDb)("task lines (B4)", () => {
   beforeEach(async () => {
     const res = await send("/nodes", "POST", { title: `習慣 ${randomUUID().slice(0, 6)}`, markdown: "- [ ] 寫下三個想培養的習慣 {task}\n- [ ] 只是勾選框\n" });
     expect(res.status).toBe(201);
-    noteId = ((await res.json()) as { id: string }).id;
+    const created = await res.json() as { id: string };
+    expect(created).not.toHaveProperty("saved_tasks");
+    noteId = created.id;
+  });
+
+  it("returns visible tasks on request when rescued text is kept as a new note", async () => {
+    const id = randomUUID();
+    const response = await send("/nodes", "POST", {
+      id, title: "Recovered", markdown: "Reading\n- [ ] Read chapter nine {task}", return_tasks: true,
+    });
+    expect(response.status).toBe(201);
+    const saved = await response.json() as { id: string; saved_tasks?: SavedTasks };
+    expect(saved.id).toBe(id);
+    const tasks = await tasksOf(id);
+    expect(tasks).toEqual([expect.objectContaining({ title: "Read chapter nine", deleted: false })]);
+    expect(saved.saved_tasks?.rows).toEqual([expect.objectContaining({ id: tasks[0]!.id, node_id: id, title: "Read chapter nine" })]);
+    expect(saved.saved_tasks?.head).toMatch(/^[1-9]\d*$/);
+  });
+
+  it("keeps the ordinary create response when there is no initial body", async () => {
+    const response = await send("/nodes", "POST", { title: "Blank", return_tasks: true });
+    expect(response.status).toBe(201);
+    expect(await response.json()).not.toHaveProperty("saved_tasks");
+  });
+
+  it("a text save can return the note’s visible tasks at the commit, including the last removal", async () => {
+    const change = async (markdown: string) => {
+      const response = await send(`/nodes/${noteId}`, "PATCH", { markdown, return_tasks: true });
+      expect(response.status).toBe(200);
+      return await response.json() as { saved_tasks: SavedTasks };
+    };
+    const added = await change("- [ ] 練琴 {task}\n- [ ] 游泳 {task}\n");
+    expect(added.saved_tasks.head).toMatch(/^[1-9]\d*$/);
+    expect(added.saved_tasks.rows.map(row => row.node_id)).toEqual([noteId, noteId]);
+    expect(added.saved_tasks.rows.map(row => row.title).sort()).toEqual(["游泳", "練琴"]);
+    const removed = await change("今天休息");
+    expect(removed.saved_tasks.rows).toEqual([]);
+    expect(BigInt(removed.saved_tasks.head)).toBeGreaterThan(BigInt(added.saved_tasks.head));
+    const ordinary = await save(noteId, "沒有要求回傳任務");
+    expect(await ordinary.json()).not.toHaveProperty("saved_tasks");
+  });
+
+  it("merged saves return the merged tasks alongside body_version; noop and title-only saves omit saved_tasks", async () => {
+    const base = "- [ ] 甲 {task}\n- [ ] 乙 {task}\n";
+    const first = await send(`/nodes/${noteId}`, "PATCH", { markdown: base, return_tasks: true });
+    expect(first.status).toBe(200);
+    expect(await first.json()).toHaveProperty("body_version");
+    expect((await save(noteId, `${base}- [ ] 丙 {task}\n`)).status).toBe(200);
+    // Second writer starts from the older base and adds a task on another line: three-way merge keeps both.
+    const merged = await send(`/nodes/${noteId}`, "PATCH", {
+      markdown: `- [ ] 丁 {task}\n${base}`,
+      base_markdown: base,
+      return_tasks: true,
+    });
+    expect(merged.status).toBe(200);
+    const mergedBody = await merged.json() as { body_version?: string; saved_tasks?: { rows: Task[] } };
+    expect(mergedBody.body_version).toBeTruthy();
+    expect(mergedBody.saved_tasks?.rows.map(row => row.title).sort()).toEqual(["丁", "丙", "乙", "甲"]);
+    // Re-saving the stored text is a noop: body_version is returned, saved_tasks is omitted.
+    const current = await bodyOf(noteId);
+    const noop = await send(`/nodes/${noteId}`, "PATCH", { markdown: current, return_tasks: true });
+    expect(noop.status).toBe(200);
+    const noopBody = await noop.json() as Record<string, unknown>;
+    expect(noopBody.noop).toBe(true);
+    expect(noopBody).toHaveProperty("body_version");
+    expect(noopBody).not.toHaveProperty("saved_tasks");
+    // Title-only save does not touch markdown, so saved_tasks is omitted even when requested.
+    const renamed = await send(`/nodes/${noteId}`, "PATCH", { title: `改名 ${randomUUID().slice(0, 6)}`, return_tasks: true });
+    expect(renamed.status).toBe(200);
+    expect(await renamed.json()).not.toHaveProperty("saved_tasks");
+  });
+
+  it("an Idempotency-Key retry short-circuits with deduped without overwriting saved tasks", async () => {
+    const key = randomUUID();
+    const first = await send(`/nodes/${noteId}`, "PATCH", { markdown: "- [ ] 練琴 {task}\n- [ ] 游泳 {task}\n", return_tasks: true }, { "Idempotency-Key": key });
+    expect(first.status).toBe(200);
+    expect(((await first.json()) as { saved_tasks: { rows: Task[] } }).saved_tasks.rows.map(row => row.title).sort()).toEqual(["游泳", "練琴"]);
+    const replay = await send(`/nodes/${noteId}`, "PATCH", { markdown: "重送不該蓋掉", return_tasks: true }, { "Idempotency-Key": key });
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual({ deduped: true });
+    expect((await tasksOf(noteId)).filter(row => !row.deleted).map(row => row.title).sort()).toEqual(["游泳", "練琴"]);
+  });
+
+  it("tasksForSavedNote returns nothing to an actor who cannot read the note’s space", async () => {
+    expect((await save(noteId, "- [ ] 練琴 {task}\n- [ ] 游泳 {task}\n")).status).toBe(200);
+    const outsider: ActorCtx = { id: randomUUID(), name: "Outsider", role: "member", type: "human" };
+    expect(await tasksForSavedNote(outsider, workspaceId, noteId)).toEqual([]);
+    expect((await tasksForSavedNote(actor, workspaceId, noteId)).map(row => row.title).sort()).toEqual(["游泳", "練琴"]);
   });
 
   it("a `- [ ] … {task}` line makes its task (referencing the tasks function, and no tag); a plain box does not", async () => {

@@ -11,7 +11,7 @@ import { useNowMs } from "./useNowMs";
  *  put on today's day, so it follows whatever they know about the day. */
 export function useNextUp(): NextUp | null {
   const nodes = useAllNodes();
-  const tasks = useWorkspaceTasksRead().value;
+  const { value: tasks, status } = useWorkspaceTasksRead();
   const tags = useTagRows();
   const isImported = useModuleFilter();
   const nowMs = useNowMs();
@@ -20,5 +20,6 @@ export function useNextUp(): NextUp | null {
     const today = todayId(new Date(minute));
     return collectDayItems({ date: today, today, nowMs: minute, nodes, tasks, tags: tags ?? [] }, isImported);
   }, [minute, nodes, tasks, tags, isImported]);
-  return useMemo(() => nextUp(items, nowMs), [items, nowMs]);
+  // A partial list can still be missing an earlier task.
+  return useMemo(() => status === "loading" || status === "unreadable" ? null : nextUp(items, nowMs), [items, nowMs, status]);
 }

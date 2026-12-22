@@ -10,9 +10,11 @@
 // Callers: the note writer when a write is refused (noteWriter.ts) and the
 // queue when a replayed write is refused or answered differently (writeQueue.ts).
 
+import type { SavedTasks } from "@onden/contract";
+import { noteSizeProblem } from "@onden/markdown";
 import { READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
 import { api, ApiError, readWithDeadline, type Bootstrap, type ContentNode } from "../api";
-import { forgetBody, forgetCopyWatermark, persistRemoteNode, removeNode, type AnswerRefusal } from "../localDb";
+import { applySync, getPendingWrites, type AppliedSyncDelta, forgetBody, forgetCopyWatermark, persistRemoteNode, removeNode, type AnswerRefusal } from "../localDb";
 import { addToast, getNode } from "../appStore";
 import { dictionariesReady, t } from "../i18n";
 import { askedNow, forgetWatermark, holdWrites, takeAnswer, type AnswerOutcome } from "./writePositions";
@@ -20,7 +22,64 @@ import type { AdoptBody } from "./syncEngine";
 import { later, readAgain } from "./serverTruthLoad";
 import { ASK_AGAIN_AT_MOST } from "../answerPositions";
 import { runsWithoutLocalCopy } from "../localCopyState";
-import { dropNode, patchNode, serverCopyOver } from "./storeOps";
+import { applySyncDelta, dropNode, patchNode, serverCopyOver } from "./storeOps";
+
+import { writeTargets, type TargetedWrite } from "../pendingWriteTargets";
+import { parseFields } from "./patchedBody";
+import { actsOnNoteTasks } from "./taskWriteTargets";
+import { nodeOf } from "../nodeIndex";
+import type { DataCtx } from "./types";
+import { pendingFields } from "./optimisticFields";
+import { getRecoveryWrites } from "./writeRecovery";
+
+/** A host rename leaves the saved task lines unchanged (backend modules/tasks/blockTasks.ts).
+ *  Only the full queued request can prove that. A summary without the body still counts as pending. */
+function onlyRenamesHost(write: TargetedWrite, id: string): boolean {
+  if (write.method !== "PATCH" || !write.body?.startsWith('{"title":')) return false;
+  const targets = writeTargets(write);
+  const [target] = targets;
+  if (targets.length !== 1 || target?.kind !== "node" || target.id !== id || target.part !== undefined) return false;
+  const title = parseFields(write.body)?.title;
+  // Match the exact request written by noteWriter.patch. Extra or duplicate fields stay guarded.
+  return typeof title === "string" && title.trim() !== "" && !noteSizeProblem({ title }) && write.body === JSON.stringify({ title });
+}
+
+/** A body's confirmed tasks are a projection for this note alone. The ordinary
+ * delta still follows: the copy takes max(cursor, 0), never the answer's head.
+ * If another edit or a new session got here first, leave reconciliation to sync. */
+export async function takeSavedTasks(ctx: Pick<DataCtx, "data" | "setData">, id: string, before: Bootstrap, saved: SavedTasks): Promise<void> {
+  if (!/^\d+$/.test(saved.head) || saved.rows.some(row => row.node_id !== id)) return;
+  const previous = before.tasks.filter(row => row.node_id === id);
+  if (!previous.length && !saved.rows.length) return;
+  const present = new Set(saved.rows.map(row => row.id));
+  const affected = new Set([...present, ...previous.map(row => row.id)]);
+  // Two notes can start saving together. Only a change to this note's rows
+  // or an id now owned elsewhere makes this particular answer unsafe.
+  const current = (state: Bootstrap) => {
+    if (state.workspace.id !== before.workspace.id || state.actor_id !== before.actor_id
+      || !nodeOf(state, id) || pendingFields(`node:${id}`).has("markdown")) return false;
+    const rows = state.tasks.filter(row => row.node_id === id || affected.has(row.id));
+    return rows.length === previous.length && rows.every((row, index) => row === previous[index]);
+  };
+  if (!current(ctx.data)) return;
+  const waiting = [...await getPendingWrites(), ...getRecoveryWrites().filter(write => !write.rejection)];
+  const affects = actsOnNoteTasks(id, affected);
+  if (!current(ctx.data) || waiting.some(write => affects(write) && !onlyRenamesHost(write, id))) return;
+  const delta: AppliedSyncDelta = {
+    last_event_id: 0, head_event_id: saved.head, server_id: saved.server_id,
+    tasks: { upsert: saved.rows, delete: previous.filter(row => !present.has(row.id)).map(row => row.id) },
+    nodes: { upsert: [], delete: [] }, attributes: { upsert: [], delete: [] }, edges: { upsert: [], delete: [] }, workspace: null,
+  };
+  const outcome = await takeAnswer({
+    head: saved.head, serverId: saved.server_id,
+    toCopy: async () => {
+      const applied = runsWithoutLocalCopy() ? delta : await applySync(delta);
+      return { value: applied, stale: applied.stale, changed: applied.serverChanged, copy: applied };
+    },
+    toStore: applied => ctx.setData(state => current(state) ? applySyncDelta(state, applied) : state),
+  });
+  if (outcome === "changed") later.again();
+}
 
 type SetData = (update: (state: Bootstrap) => Bootstrap) => void;
 

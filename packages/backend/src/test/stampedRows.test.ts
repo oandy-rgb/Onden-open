@@ -8,6 +8,7 @@ import { type ConflictRules, type Store, createRow, deleteRow, effectiveUnit, fi
 import { type Cell, type ConflictRule, type Stamp, type Unit, canonical, conflictsOf, rejectReason, stampKey } from "../spine/stampedMerge/unit.js";
 import { heldOnlyByCreation, mergeRow, type RowState } from "../spine/stampedMerge/rows.js";
 import { makeRng } from "./helpers/distSim/rng.js";
+import { PROPS_SEED, fixedCase } from "./helpers/propsConfig.js";
 
 const T0 = 1_700_000_000_000;
 const row = { table: "note", row: "n" };
@@ -99,10 +100,11 @@ describe("a row's merge on a database equals the pure store's", () => {
     sameAs(base, byB, "a creation value alone, against a write");
   });
   it("the histories fresh seeds found (issue #2129): a row made again whose creation value wins beside a write", () => {
-    for (const seed of [1162341960, 897591849, 1769478350]) twoNodeHistoryAgrees(seed);
+    for (const seed of [1162341960, 897591849, 1769478350]) twoNodeHistoryAgrees(fixedCase(seed, "the histories fresh seeds found for issue #2129"));
   });
   it("random histories of two nodes agree with the store", () => {
-    for (let seed = 1; seed <= 60; seed++) twoNodeHistoryAgrees(seed);
+    const first = PROPS_SEED;
+    for (let seed = first; seed < first + 60; seed++) twoNodeHistoryAgrees(seed);
   });
   // a table that keeps only the later write (dbUnits.ts RowSource `conflicts`, unit.ts settleHeads): the database's merge and the store's settle alike
   it("later-wins: the cases above and random histories agree with the store, each field one head", () => {
@@ -112,7 +114,7 @@ describe("a row's merge on a database equals the pure store's", () => {
     sameAs(...twice("one", "other"), "the row made on two nodes", "later-wins");
     const [p, q] = twice("one", "other");
     sameAs(writeField(p, title, st("p", 2, T0 + 9), { value: "p later" }, "person", () => "later-wins"), q, "a write over one creation against the other creation", "later-wins");
-    for (let seed = 1; seed <= 60; seed++) twoNodeHistoryAgrees(seed, "later-wins");
+    for (let seed = PROPS_SEED; seed < PROPS_SEED + 60; seed++) twoNodeHistoryAgrees(seed, "later-wins");
   });
 });
 

@@ -20,6 +20,7 @@ import mediaRouter from "../routes/media.js";
 import nodesRouter from "../routes/nodes.js";
 import { MEDIA_DIR } from "../services/mediaStore.js";
 import { canReadMedia } from "../services/mediaAccess.js";
+import { anonymousMediaOwners } from "../services/mediaOwners.js";
 import { buildAndEnqueueSnapshot } from "../modules/website/publishing/snapshot.js";
 import { loadServedSite } from "../modules/website/publishing/servedSite.js";
 import { purgeDeleted, trashNode } from "../services/nodeTrash.js";
@@ -279,6 +280,7 @@ describe.skipIf(!isTestDatabase())("a permanent delete hands an owned file over 
     await note(spaceB, "Names a forgotten page", `![](/api/media/${file})`, { published: true });
     await buildAndEnqueueSnapshot(ws, { id: author.id, type: "human" }, { title: "Site" });
     expect(await ownerOf(file)).toEqual([]);
+    expect(await anonymousMediaOwners(ws, file)).toEqual([]); // the site rule agrees: no note decides
     for (const who of [author, outsider, reader, stranger, null]) expect(await reads(who, file), who?.name ?? "visitor").toBe(404);
   });
 

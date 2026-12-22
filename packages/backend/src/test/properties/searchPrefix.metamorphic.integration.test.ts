@@ -35,6 +35,7 @@ import { searchNodes } from "../../services/nodeSearch.js";
 import { resetTextSearchEngineChoice } from "../../services/textSearch.js";
 import { awaitAllDispatchers } from "../../services/dispatcherQueue.js";
 import { freshWorkspace } from "../helpers/roundTripWorld.js";
+import { asPgroongaReads, NOT_WORD, typable } from "../helpers/pgroongaWords.js";
 
 // A small table is read by the planner with a plain scan, which matches like a substring search; the pgroonga
 // engine is asked through its index (the pool's sessions start with enable_seqscan off; see searchUnicode).
@@ -65,15 +66,6 @@ async function openWorld(engine: Engine, notes: SearchNote[]): Promise<SearchWor
 
 afterEach(() => { delete process.env.ONDEN_SEARCH_ENGINE; resetTextSearchEngineChoice(); });
 
-// ── pgroonga's tokenizer: what the index reliably finds (copied from searchUnicode.integration.property.test.ts) ──
-const WORD_CHAR = /^(?!\p{Script=Han})[\p{L}\p{N}\p{M}]$/u;
-function typable(piece: string, source = ""): boolean {
-  if (/^\p{Script=Han}+$/u.test(piece)) return true;
-  if (!/^[A-Za-z0-9]+$/.test(piece)) return false;
-  const at = source.indexOf(piece);
-  const before = [...source.slice(0, Math.max(0, at))].at(-1) ?? "", after = [...source.slice(at + piece.length)][0] ?? "";
-  return at < 0 || !(WORD_CHAR.test(before) || WORD_CHAR.test(after));
-}
 const NOT_TYPABLE = "not typable for pgroonga";
 /** The query is read in NFC (parseSearchQuery, D58) and the portable engine does not fold Unicode forms (portable-backend.md §4),
  *  so text stored decomposed cannot be found by anything typed: a known, documented difference with its own fixed example below. */
@@ -158,7 +150,7 @@ describe.skipIf(!enabled)("a shorter query finds at least what the longer one fo
     id: "latin-inside-a-longer-word",
     reason: "pgroonga matches whole tokens, the portable engine any substring: a Latin query inside a longer word is found by the portable engine only.",
     explains: ({ query, notes, pgroonga, portable }) => pgroonga.every((at) => portable.includes(at))
-      && portable.filter((at) => !pgroonga.includes(at)).every((at) => /^[A-Za-z0-9]+$/.test(query) && (notes[at]!.title + "\n" + notes[at]!.body).split(/[^\p{L}\p{N}\p{M}]+/u).every((word) => word !== query)),
+      && portable.filter((at) => !pgroonga.includes(at)).every((at) => /^[A-Za-z0-9]+$/.test(query) && asPgroongaReads(notes[at]!.title + "\n" + notes[at]!.body).split(NOT_WORD).every((word) => word !== query)),
   }];
   it.skipIf(needsPgroonga)("pgroonga and the portable engine answer the same exact set for a typable query, except for DIFFERENCES", async () => {
     let compared = 0, differing = 0;

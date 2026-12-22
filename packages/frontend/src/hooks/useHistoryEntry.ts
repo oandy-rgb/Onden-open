@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { dropStaleOverlayMarker, onHistoryPop, overlayEntryShown, popOverlayEntry, pushOverlayEntry } from "./useUrlLocation";
 
 /** While `active`, one history entry (same address) lets Back return from a detail screen (a reader's
@@ -53,7 +53,8 @@ export function useHistoryEntry(active: boolean, onBack: () => void, marker: str
       }, 0);
     };
   }, []);
-  return {
+  // Everything they read is a ref: the same three functions for the screen's whole life.
+  return useMemo(() => ({
     leave: () => {
       if (!pushed.current) return;
       pushed.current = false;
@@ -66,5 +67,11 @@ export function useHistoryEntry(active: boolean, onBack: () => void, marker: str
       pushOverlayEntry(markerRef.current);
       pushed.current = true;
     },
-  };
+    /** Back or Forward arrived at the screen's entry, but what the screen was about is gone: the entry shows the page
+     *  from now on, and the screen gets an entry of its own when it opens again. */
+    disown: () => {
+      pushed.current = false;
+      dropStaleOverlayMarker(markerRef.current);
+    },
+  }), []);
 }

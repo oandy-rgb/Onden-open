@@ -376,6 +376,24 @@ describe("reconcileMembership — digest first", () => {
     expect(d.saveEpoch).toHaveBeenCalledWith(4);
   });
 
+  it("rereads only suspect rows on equal membership, without counting them as grants", async () => {
+    const ids = ["01-kept", "02-edited"];
+    const srv = digestServer({ epoch: 4, ids });
+    const d = deps({ ...srv, startEpoch: 4, sha256, getLocalKnown: async () => ids, reread: new Set(["02-edited"]) });
+    expect(await reconcileMembership(d)).toMatchObject({ status: "done", revoked: 0, granted: 0 });
+    expect(d.fetchProjection).toHaveBeenCalledExactlyOnceWith(["02-edited"], 4);
+    expect(srv.fetchPage).toHaveBeenCalledTimes(1); // version confirmation
+  });
+
+  it("rereads an unchanged bucket but never the lost note in the changed bucket", async () => {
+    const srv = digestServer({ epoch: 4, ids: ["01-kept", "02-new"] });
+    const d = deps({ ...srv, startEpoch: 4, sha256, getLocalKnown: async () => ["01-kept", "02-gone"],
+      reread: new Set(["01-kept", "02-gone"]) });
+    expect(await reconcileMembership(d)).toMatchObject({ status: "done", revoked: 1, granted: 1 });
+    expect(d.fetchProjection).toHaveBeenCalledExactlyOnceWith(["02-new", "01-kept"], 4);
+    expect(d.isolateRevoked).toHaveBeenCalledWith(["02-gone"], expect.anything());
+  });
+
   it("onSetDiffers: not called for an equal set, called before anything is revoked for a differing one", async () => {
     const ids = idsIn(300);
     const same = digestServer({ epoch: 4, ids });

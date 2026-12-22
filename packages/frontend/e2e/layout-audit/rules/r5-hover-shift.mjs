@@ -7,6 +7,25 @@ export default {
   id: "R5", name: "滑鼠移過去版面位移", severity: 2,
   when: (vp) => WIDTHS.has(vp.id),
   async run(page, ctx) {
+    // Start at the same neutral pointer position used between hovers. A late
+    // font or lazy panel must settle before we record the reference boxes.
+    await page.mouse.move(1, 1);
+    await page.evaluate(async () => { await document.fonts.ready; });
+    await page.waitForFunction(() => {
+      const A = window.__audit;
+      const boxes = [...document.body.querySelectorAll("*")].filter(el => A.isShown(el)).map(el => {
+        const r = el.getBoundingClientRect();
+        return [r.x, r.y, r.width, r.height];
+      });
+      const signature = JSON.stringify(boxes);
+      if (A.lastLayout !== signature) {
+        A.lastLayout = signature;
+        A.stableSince = performance.now();
+        return false;
+      }
+      return performance.now() - A.stableSince >= 400;
+    }, undefined, { polling: 100, timeout: 5000 })
+      .catch(() => {}); // a screen that never stands still (a spinner) is measured as it is
     const targets = await page.evaluate((max) => {
       const A = window.__audit;
       const items = A.clickables().filter((el) => { const r = A.visibleRect(el); return r.width >= 4 && r.height >= 4 && r.top >= 0 && r.bottom <= innerHeight; });

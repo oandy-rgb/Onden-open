@@ -57,8 +57,6 @@ export function touchesAnyTask(change: TasksChange, tasks: Iterable<{ id: string
 type Interest = (change: TasksChange) => boolean;
 const interests = new Set<Interest>();
 let unregister: (() => void) | null = null;
-// The mounted screens own their interests and drop them on unmount; a test starts from none, with the stream closed.
-registerModuleState({ name: "taskChanges", scope: "page", clear: () => { interests.clear(); unregister?.(); unregister = null; } });
 
 function hear(tick?: LiveTick): undefined {
   // Synchronous on purpose: liveInvalidation runs a registration single-flight, and a slow one would fold the next tick's ids away.
@@ -77,7 +75,11 @@ function hear(tick?: LiveTick): undefined {
  *  subscriber). Returns the unsubscribe. */
 export function subscribeTasksChanged(interest: Interest): () => void {
   interests.add(interest);
-  unregister ??= register("rows", hear, { onReconnect: false });
+  if (!unregister) {
+    // Register cleanup with the stream, so importing the data barrel does not pull task subscriptions into boot.
+    registerModuleState({ name: "taskChanges", scope: "page", clear: () => { interests.clear(); unregister?.(); unregister = null; } });
+    unregister = register("rows", hear, { onReconnect: false });
+  }
   return () => {
     interests.delete(interest);
     if (interests.size === 0 && unregister) { unregister(); unregister = null; }

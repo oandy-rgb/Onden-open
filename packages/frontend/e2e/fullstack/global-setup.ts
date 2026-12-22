@@ -58,8 +58,10 @@ export default async function globalSetup() {
   // cache, so it must not start with the mark (lib/offlineWarmup.ts).
   await page.evaluate(() => localStorage.removeItem("onden.offlineWarmBuild"));
   // Every spec starts on one pane: side by side is an account pref with a device copy (helpers closeSideBySide).
-  const onePane = await page.request.put("/api/me/prefs/splitPane", { headers: { origin: new URL(page.url()).origin, "content-type": "application/json" }, data: { value: null } });
-  if (!onePane.ok()) throw new Error(`clearing side by side failed: ${onePane.status()} ${await onePane.text()}`);
+  for (const key of ["splitPane.desktop", "splitPane"]) {
+    const onePane = await page.request.put(`/api/me/prefs/${key}`, { headers: { origin: new URL(page.url()).origin, "content-type": "application/json" }, data: { value: null } });
+    if (!onePane.ok()) throw new Error(`clearing side by side failed: ${onePane.status()} ${await onePane.text()}`);
+  }
   await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith("onden.splitPane")) localStorage.removeItem(key); });
 
   await ctx.storageState({ path: process.env.E2E_STORAGE || "/tmp/pw-auth.json" });

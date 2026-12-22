@@ -8,7 +8,7 @@
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within, waitFor } from "@testing-library/react";
+import { act, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const sendOrQueue = vi.fn();
@@ -48,7 +48,7 @@ import { dayChildren, dayNotesByDate, parentsWithCaptures } from "../modules/dai
 import type { ContentNode, NodeTask } from "../lib/api";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
 import { bindAccountStorage } from "../lib/accountStorage";
-import { resetAppState, setData } from "../lib/appStore";
+import { resetAppState, setAppState, setData } from "../lib/appStore";
 import { addDays, todayId } from "../lib/localDate";
 import { dateLabel, monthLabel } from "../lib/timeLabels";
 import { clockLabel } from "../lib/dayWindow";
@@ -67,7 +67,7 @@ const dateLabelFor = (date: string) => dateLabel(`${date}T12:00:00Z`, "long", "U
 const props = { online: true, target: null, onOpenNode: vi.fn(), onOpenView: vi.fn(), onRefresh: vi.fn(), onImmersiveChange: vi.fn() };
 
 beforeEach(() => {
-  resetAppState();
+  resetAppState({ bootstrapped: true });
   sendOrQueue.mockReset().mockResolvedValue(undefined);
   props.onOpenNode.mockReset();
   props.onOpenView.mockReset();
@@ -75,7 +75,7 @@ beforeEach(() => {
   rememberPickedDay(today, today); // forget a day picked by an earlier test
   localStorage.clear();
   Element.prototype.scrollIntoView = vi.fn();
-  setData((s) => ({ ...s, workspace: { ...s.workspace, modules: ["daily", "tasks"] } }));
+  setData((s) => ({ ...s, workspace: { ...s.workspace, id: "ws", modules: ["daily", "tasks"] } }));
   bindAccountStorage("journal-tasks-test", "");
 });
 
@@ -295,10 +295,60 @@ describe("the Journal page: what is under the words", () => {
   const taskRow = (id: string, when: string | null, extra: Partial<NodeTask> & { time?: string } = {}): NodeTask => ({ id, node_id: null, title: id, status: "todo", when_date: when, due_date: when, ...extra });
   const section = (name: string) => screen.queryByRole("region", { name });
 
-  it("shows the empty line when there is nothing to show", () => {
+  const empty = "No tasks or records on this day, and no note mentions it yet.";
+
+  it("does not call the day empty while the cached tasks are still being read", async () => {
+    setAppState({ cachedRelationsPending: true });
+    await act(async () => { render(<JournalScreen {...props} />); });
+    expect(screen.queryByText(empty)).toBeNull();
+    expect(within(page()).getByText("Loading…")).toHaveAttribute("role", "status");
+    act(() => setAppState((s) => ({ cachedRelationsPending: false, data: { ...s.data, tasks: [taskRow("walk", today)] } })));
+    expect(screen.getByRole("button", { name: /1 thing left to do/ })).toBeVisible();
+    expect(screen.queryByText(empty)).toBeNull();
+  });
+
+  it("keeps a local task accessible without announcing a partial total", () => {
+    setAppState({ cachedRelationsPending: true });
+    setData((s) => ({ ...s, tasks: [taskRow("local", today)] }));
+    render(<JournalScreen {...props} />);
+    expect(screen.getByRole("button", { name: "Go to Tasks ›" })).toBeVisible();
+    expect(screen.queryByText(/thing left to do/)).toBeNull();
+    expect(screen.queryByText(empty)).toBeNull();
+  });
+
+  it("uses the local day once the first server read fails offline", async () => {
+    lens.mockRejectedValue(new Error("offline"));
+    render(<JournalScreen {...props} />);
+    expect(screen.queryByText(empty)).toBeNull();
+    expect(await screen.findByText(empty)).toBeVisible();
+  });
+
+  it("a lens request that never answers ends as a failed read after the read deadline, not as Loading for ever", async () => {
+    lens.mockImplementation(() => new Promise<DayLens>(() => {}));
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      await act(async () => { render(<JournalScreen {...props} />); });
+      expect(within(page()).getByText("Loading…")).toBeVisible();
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    } finally { vi.useRealTimers(); }
+    expect(screen.queryByText("Loading…")).toBeNull();
+    expect(screen.getByText(empty)).toBeVisible();
+  });
+
+  it("saved tasks that cannot be read say so with a retry, not an empty day", async () => {
+    setAppState({ cachedRelationsUnreadable: true });
+    await act(async () => { render(<JournalScreen {...props} />); });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't read the tasks kept on this device");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+    expect(screen.queryByText(empty)).toBeNull();
+    expect(screen.queryByText("Loading…")).toBeNull();
+  });
+
+  it("shows the empty line when there is nothing to show", async () => {
     setData((s) => ({ ...s, nodes: [note(today)] }));
     render(<JournalScreen {...props} />);
-    expect(screen.getByText("No tasks or records on this day, and no note mentions it yet.")).toBeTruthy();
+    expect(screen.queryByText(empty)).toBeNull();
+    expect(await screen.findByText(empty)).toBeVisible();
     expect(section("Happened this day")).toBeNull();
     expect(section("Mentions this day")).toBeNull();
   });

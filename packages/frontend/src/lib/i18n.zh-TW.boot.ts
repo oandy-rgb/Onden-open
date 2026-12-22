@@ -719,4 +719,5 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "In this browser, which has not promised to keep it, and not yet sent to your server and other devices.": "修改在這個瀏覽器裡，但瀏覽器沒答應保留（可能被清掉），還沒送到伺服器與其他裝置。",
   "Not split: the note was edited before the split could be sent. Split it again if you still want to.": "沒有拆分：送出之前這則筆記又改過了。還想拆的話請再拆一次。",
   "Recovery inputs ({n})": "復原輸入（{n}）",
+  "Review settings on tags": "標籤上的複習設定",
 };

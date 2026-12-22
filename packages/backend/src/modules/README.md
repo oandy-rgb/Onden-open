@@ -66,7 +66,7 @@ Register it in `modules/index.ts` (`MODULES` array). `index.ts` calls
   [`module-library.md`](../../../../docs/architecture/module-library.md).
 - **Review settings**: `behaviour.review` on the review module tag (while the
   workspace still has one) and a person's own override (`actor_module_settings`)
-  steer only the FSRS scheduler. Values are clamped server-side:
+  steer only the FSRS scheduler; the same settings on any other tag are not read. Values are clamped server-side:
   `request_retention` 0.7–0.97 (default 0.9), `maximum_interval_days` 1–36500
   (default 36500). FSRS weights are not configurable. `new_per_day` is **no
   longer read** and the personal-settings routes refuse it; how much a person

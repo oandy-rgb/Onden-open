@@ -19,6 +19,7 @@ import { ROOM_LIMITS } from "../modules/collab/limits.js";
 
 const { accessTo, admitStream, attach: attachStream, closeAll: closeAllRooms, entryOf, member: memberRoom, dropped: streamDropped, join: joinRoom, listen: listenForBodyCommits, recheck: recheckMembers, roomOf, stopListening: stopListeningForBodyCommits, submit: submitTyping, timing: collabTiming } = collabRooms;
 import { persistActor } from "./helpers/persistActor.js";
+import { createToken, revokeToken } from "../services/agentTokens.js";
 import { trashNode } from "../services/nodeTrash.js";
 import { registerModuleEffects } from "../modules/index.js";
 import { collabModule } from "../modules/collab/index.js";
@@ -232,6 +233,42 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
     expect(frames.some((f) => f.kind === "closed" && f.reason === "removed")).toBe(true);
     await submitTyping(ann, ws, id, a.client_id, a.version, [insert(5, 5, "!")], undefined);
     expect(frames.filter((f) => f.kind === "updates")).toEqual([]);
+  });
+
+  // One actor with two tokens in one room: a revoked token is judged on its own, whichever of the two the check meets first.
+  it.each([["the revoked token joined first", true], ["the revoked token joined second", false]])("two tokens of one actor: revoking one closes only its stream (%s)", async (_label, revokedFirst) => {
+    const id = await newNote("hello");
+    const actor = await persistActor(ws, { id: "", name: "two tokens", role: "editor", type: "agent" });
+    const [revoked, kept] = [await createToken(actor.id), await createToken(actor.id)];
+    const as = (token: { id: string }): ActorCtx => ({ ...actor, tokenScope: { tokenId: token.id } } as ActorCtx);
+    const revokedFrames: CollabFrame[] = [], keptFrames: CollabFrame[] = [];
+    const joins = [() => joinRoom(as(revoked), ws, id, (f) => revokedFrames.push(f)), () => joinRoom(as(kept), ws, id, (f) => keptFrames.push(f))];
+    for (const join of revokedFirst ? joins : [...joins].reverse()) await join();
+    await revokeToken(actor.id, revoked.id);
+    const saved = collabTiming.recheckMs;
+    collabTiming.recheckMs = 0;
+    try { await recheckMembers(entryOf(ws, id)!, id); } finally { collabTiming.recheckMs = saved; }
+    expect(revokedFrames.some((f) => f.kind === "closed" && f.reason === "removed")).toBe(true);
+    expect(keptFrames.some((f) => f.kind === "closed")).toBe(false);
+  });
+
+  it("a text taken from another node is read with the actor's valid token when the other one is revoked", async () => {
+    const id = await newNote("hello");
+    const actor = await persistActor(ws, { id: "", name: "two tokens, one gone", role: "editor", type: "agent" });
+    const [revoked, kept] = [await createToken(actor.id), await createToken(actor.id)];
+    const frames: CollabFrame[] = [];
+    await joinRoom({ ...actor, tokenScope: { tokenId: revoked.id } } as ActorCtx, ws, id, () => {});
+    await joinRoom({ ...actor, tokenScope: { tokenId: kept.id } } as ActorCtx, ws, id, (f) => frames.push(f));
+    const saved = collabTiming.recheckMs;
+    collabTiming.recheckMs = 60_000;
+    try {
+      await recheckMembers(entryOf(ws, id)!, id); // looked at just now: the next look is not due, so the revoked member is still listed
+      await revokeToken(actor.id, revoked.id);
+      await seedQ(`UPDATE content_nodes SET markdown = 'from another node' WHERE id = $1`, [id]);
+      collabRooms.rereadNote(ws, id);
+      await collabRooms.reactionsSettled();
+      expect(roomOf(ws, id)!.text).toBe("from another node");
+    } finally { collabTiming.recheckMs = saved; }
   });
 
   it("a permission change is acted on when it commits, not at the next periodic check: the person removed gets no more text", async () => {

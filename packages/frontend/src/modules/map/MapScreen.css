@@ -2,8 +2,11 @@
  * query) the map fills the page and the list is a sheet at the bottom that pulls up. Colours are the app's tokens; the
  * pins are one colour (owner, 2026-12-08). */
 /* A direct .workspace-grid child: it claims the middle column, or .full-page gives it 0 width (RssReaderPanel.css). */
-.map-screen { grid-column: 2; width: 100%; container: map-screen / size; height: 100%; min-height: 0; }
+.map-screen { grid-column: 2; width: 100%; container: map-screen / size; height: var(--ac-page-height); min-height: 0; }
 .map-screen-body { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--ac-space-5); height: 100%; min-height: 0; padding: var(--ac-space-5); box-sizing: border-box; }
+/* The page is the screen between the bars, on a computer and on a phone (as the tasks page), so the workspace adds no room of its own.
+   Not `height: 100%`: a phone's workspace is a plain block, 100% of it is nothing, and this size container was 0 tall. */
+.workspace-grid:has(> .map-screen) { padding-bottom: 0; min-height: 0; }
 .map-screen--empty { display: flex; align-items: center; justify-content: center; }
 .map-screen-quiet { color: var(--ac-muted); }
 .map-list { display: flex; flex-direction: column; min-height: 0; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-bg); overflow: hidden; }

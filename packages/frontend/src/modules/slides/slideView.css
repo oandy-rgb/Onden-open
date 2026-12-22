@@ -37,7 +37,7 @@
 .sv-canvas th { background: var(--s-surface); font-weight: var(--s-weight-h); border-bottom: var(--ac-border-medium) solid var(--s-accent); }
 /* The cell padding steps down with the font, so a long table gives its rows back to its words. */
 .sv-canvas.sv-shrunk { --sv-cell-pad: 0.18em; }
-.sv-canvas.sv-shrunk-2 { --sv-cell-pad: 0.12em; }
+.sv-canvas.sv-shrunk-2 { --sv-cell-pad: 0.06em; }
 .sv-canvas .sv-nowrap { white-space: nowrap; }
 .sv-canvas th, .sv-canvas td { overflow-wrap: break-word; }
 /* A word with no break point (an address) sets its column's minimum width; only when the table is still too wide at the smallest size (SlideView, relax 2) may it break anywhere. */

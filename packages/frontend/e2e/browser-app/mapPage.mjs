@@ -1,5 +1,5 @@
 // npm run build:browser (repo root), then: node e2e/browser-app/mapPage.mjs [--dir dist-browser] [--shots <dir>]
-// The map page (issue #2511), one walk on a desktop window (1280×800) and one on a tablet window (1204×714, touch):
+// The map page (issue #2511), one walk on a desktop window (1280×800), one on a tablet window (1204×714, touch) and one on a phone's (Pixel 5):
 // two notes get a place (the place line under the title, a pasted Google Maps link) → the map page shows two pins →
 // a pin opens its card → 「打開」 opens that note → the place is taken off → back on the map, that pin is gone.
 // Then the browser takes WebGL away (CDP Browser.crashGpuProcess, as pdfContextLost.mjs) and the map draws again.
@@ -7,7 +7,7 @@
 // tiny PMTiles archive is given to the page (the places answer says `basemap: true`, the file comes from this script),
 // and the map is walked: pins, a card, dragging does not close the card, a click on the map does, a new filter does,
 // and a view the person moved to is kept on this device (and an automatic fit is not).
-// Emulation, not a tablet. Exit code 1 when a check fails.
+// Emulation, not a tablet or a phone. Exit code 1 when a check fails.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tinyPmtiles } from "./lib/tinyPmtiles.mjs";
@@ -19,11 +19,11 @@ if (shots) mkdirSync(shots, { recursive: true });
 const failures = [];
 const check = (ok, what, detail = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${what}${detail ? ` — ${detail}` : ""}`); if (!ok) failures.push(what); };
 
-const browser = await launch();
 const site = await startSite(flag("--dir") ?? "dist-browser");
 const RUNS = [
   { name: "desktop", vp: VIEWPORTS.find((v) => v.id === "1280") },
   { name: "tablet", vp: TABLET_PROFILES.find((v) => v.id === "tablet-1204") },
+  { name: "phone", vp: { ...VIEWPORTS.find((v) => v.id === "pixel5"), touch: true } },
 ];
 const NOTES = [
   { id: "00000000-0000-4000-8000-00000000a001", title: "九份（測試）", link: "https://www.google.com/maps/place/%E4%B9%9D%E4%BB%BD%E8%80%81%E8%A1%97/@25.1097,121.8445,17z/data=!8m2!3d25.1097!4d121.8445", place: "九份老街" },
@@ -57,6 +57,8 @@ const FAKE_BASEMAP = (b64) => {
 
 for (const { name, vp } of RUNS) {
   console.log(`\n== ${name}`);
+  // A browser of its own for each window: Chromium stops giving WebGL after its GPU process has crashed a few times, and each walk crashes it once.
+  const browser = await launch();
   const { page, errors } = await openApp(browser, site, vp, { seed: false });
   const mapErrors = [];
   page.on("console", (message) => {
@@ -72,6 +74,18 @@ for (const { name, vp } of RUNS) {
 
   // The owner turns the map on (it is off in a new workspace: decisions-modules.md).
   await call("PATCH", "/api/workspace/modules", { module: "map", imported: true });
+  // No place yet: the page is the screen between the bars, and says so in its middle (a phone's page was 0 tall, and the title sat under the top bar).
+  const between = () => page.evaluate(() => {
+    const box = (s) => { const r = [...document.querySelectorAll(s)].map((el) => el.getBoundingClientRect()).find((b) => b.height > 0); return r ? { top: r.top, bottom: r.bottom } : null; };
+    return { screen: box(".map-screen"), bar: box(".app-topbar"), nav: box(".mobile-bottom-nav"), text: box(".map-screen .onden-empty-state-title"), height: innerHeight, scrolls: document.documentElement.scrollHeight - innerHeight };
+  });
+  const fills = (at) => !!at.screen && Math.abs(at.screen.top - at.bar.bottom) <= 1 && Math.abs(at.screen.bottom - (at.nav?.top ?? at.height)) <= 2 && at.scrolls <= 1;
+  await page.goto(`${site.base}?view=map`);
+  await page.locator(".map-screen .onden-empty-state-title").waitFor({ timeout: 60_000 });
+  const none = await between();
+  check(fills(none), "no place yet: the page is the screen between the bars", JSON.stringify(none));
+  check(none.text.top > none.screen.top + 40 && none.text.bottom < none.screen.bottom - 40, "no place yet: its words are in the middle, clear of the bars");
+  await shot("0-empty");
   for (const n of NOTES) await call("POST", "/api/nodes", { id: n.id, title: n.title, markdown: `${n.title}\n\n那天去了${n.place}。` });
   await waitSaved(page);
 
@@ -145,6 +159,8 @@ for (const { name, vp } of RUNS) {
   check(await page.locator("[data-map-row]").count() === 2, "the list beside it has the two notes");
   check(await page.getByText("地圖需要連上伺服器").count() === 0, "with a base map the page does not say the map is missing");
   check(await page.evaluate(() => localStorage.getItem("onden.map.view")) === null, "the automatic fit is not remembered as a view");
+  const full = await between();
+  check(fills(full), "the map page is the screen between the bars", JSON.stringify(full));
   await shot("2-map");
   const missingBefore = await missingNow();
 
@@ -156,17 +172,20 @@ for (const { name, vp } of RUNS) {
   const text = await card.innerText();
   check(!/[0-9a-f]{8}-[0-9a-f]{4}|json|_place/i.test(text), "the card shows no id or technical words", text);
   await shot("3-card");
-  // Dragging the map (the mouse goes down on it, moves, and is let go) does not close the card; a click on it does.
+  // Dragging the map (the mouse goes down on it, moves a little down, so a narrow window keeps both pins, and is let go) does not close the card; a click on it does.
   const box = await page.locator(".map-canvas-gl canvas").first().boundingBox();
   const at = { x: box.x + box.width * 0.5, y: box.y + box.height * 0.25 };
   check(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.matches(".map-canvas-gl canvas"), at), "the drag starts on the map, clear of the update notice");
-  await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.mouse.move(at.x + 60, at.y - 10, { steps: 8 }); await page.mouse.up();
+  await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.mouse.move(at.x + 10, at.y + 40, { steps: 8 }); await page.mouse.up();
   // The map persists a user move on moveend, after any inertial motion.
   await page.waitForFunction(() => localStorage.getItem("onden.map.view") !== null, undefined, { timeout: 10_000 });
   check(await card.count() === 1, "dragging the map keeps the card open");
   const kept = await page.evaluate(() => localStorage.getItem("onden.map.view"));
   check(!!kept && Number.isFinite(JSON.parse(kept).zoom), "a view the person moved to is kept on this device", String(kept));
-  await page.mouse.click(box.x + box.width * 0.9, box.y + box.height * 0.9);
+  // High on the map: a phone's card lies over the bottom of it.
+  const bare = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.06 };
+  check(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.matches(".map-canvas-gl canvas"), bare), "the click is on the bare map");
+  await page.mouse.click(bare.x, bare.y);
   check(await card.waitFor({ state: "detached", timeout: 3_000 }).then(() => true, () => false), "a click on the map itself closes the card");
   // A new filter closes the card too.
   await tap(page.locator(`[data-map-pin="${NOTES[0].id}"]`));
@@ -219,9 +238,8 @@ for (const { name, vp } of RUNS) {
   await shot("4-after-context-lost");
   check(mapErrors.length === 0, "the worker and base map loaded without errors", mapErrors.join(", "));
   check(errors.length === 0, "no page errors", errors.join(" | "));
-  await page.context().close();
+  await browser.close();
 }
 
-await browser.close();
 await site.close?.();
 process.exit(failures.length ? 1 : 0);

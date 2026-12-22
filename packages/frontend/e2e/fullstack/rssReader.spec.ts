@@ -1,6 +1,6 @@
 import { test, type MakeSiteNote } from "./siteFixture";
 import { expect, type Page } from "@playwright/test";
-import { ready, dragDividerTo, defaultSpaceId, publishSite, BASE, FEED_ORIGIN, H } from "./helpers";
+import { ready, closeSideBySide, dragDividerTo, defaultSpaceId, publishSite, BASE, FEED_ORIGIN, H } from "./helpers";
 
 // RSS module (modules/rss), end to end through the real stack — articles are
 // STAGING rows, not nodes, until saved: subscribe → the outbox fetch effect
@@ -264,6 +264,9 @@ test.describe("mobile reading immersion", () => {
     await expect(page.locator(".mobile-bottom-nav")).toBeVisible();
   });
 });
+
+// Side by side is remembered by the account: leave one pane for the spec that runs next.
+test.afterEach(({ page }) => closeSideBySide(page.request, page));
 
 test("narrow reading panes switch independently between list and article, wide ones keep both", async ({ page, makeSiteNote }, testInfo) => {
   await page.setViewportSize({ width: 1204, height: 800 });

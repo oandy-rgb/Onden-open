@@ -14,7 +14,9 @@
 // their own, whose save then claimed it for that note's whole space.
 
 import { mediaRefs, mediaUrl } from "@onden/markdown";
+import { sql } from "kysely";
 import { q } from "../db.js";
+import { db } from "../dbKysely.js";
 import { GENERATED_MEDIA_PREFIX, isGeneratedMedia } from "./mediaStore.js";
 
 /** Claim the not-yet-owned uploads that `text` references for note `nodeId`.
@@ -123,4 +125,29 @@ export async function mediaOwnerSpace(workspaceId: string, filename: string): Pr
   const r = await q<{ space_id: string | null }>(
     `SELECT space_id::text FROM content_nodes WHERE workspace_id = $1 AND id = $2`, [workspaceId, ownerId]);
   return r.rows[0]?.space_id ?? null;
+}
+
+const MEDIA_MARK = "%/api/media/%";
+
+/** Every media name the bodies, page designs and attributes of `workspaceId` refer to, live or trashed, with the number of
+ *  notes it has now. Only rows that carry the address prefix leave the database (a note's handwriting is megabytes of JSON
+ *  that never does). One full pass over the workspace: services/workspaceMedia.ts keeps its answer and asks again only
+ *  when the workspace changed. */
+export async function scanMediaNames(workspaceId: string): Promise<string[]> {
+  const found = new Set<string>();
+  const nodes = await db.selectFrom("content_nodes").select(["markdown", sql<string | null>`presentation::text`.as("presentation")])
+    .where("workspace_id", "=", workspaceId)
+    .where((eb) => eb.or([eb("markdown", "like", MEDIA_MARK), eb(sql`presentation::text`, "like", MEDIA_MARK)])).execute();
+  for (const row of nodes) for (const text of [row.markdown, row.presentation]) if (text) for (const name of mediaRefs(text)) found.add(name);
+  const attributes = await db.selectFrom("node_attributes").select("value")
+    .where("workspace_id", "=", workspaceId).where("value", "like", MEDIA_MARK).execute();
+  for (const row of attributes) for (const name of mediaRefs(row.value)) found.add(name);
+  return [...found];
+}
+
+/** How many notes (live or trashed) `workspaceId` has: a snapshot import adds notes without an event, so the count joins
+ *  the event head in the key of services/workspaceMedia.ts's kept answer. */
+export async function countNotes(workspaceId: string): Promise<string> {
+  const row = await db.selectFrom("content_nodes").select(sql<string>`count(*)::text`.as("n")).where("workspace_id", "=", workspaceId).executeTakeFirst();
+  return row?.n ?? "0";
 }

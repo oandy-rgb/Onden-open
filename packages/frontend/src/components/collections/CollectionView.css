@@ -587,7 +587,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.cv-cal-chip:hover:not(:disabled) { background: var(--ac-accent-hover); }
+.cv-cal-chip:hover:not(:disabled) { /* appearance-ok css-state-look: 實心按鈕滑過是加深自己的底色，不是加一層淡色 */ background: var(--ac-accent-hover); }
 .cv-cal-chip:disabled { cursor: default; }
 .cv-cal-more {
   align-self: flex-start;
@@ -735,6 +735,11 @@
   font-size: var(--ac-fs-small);
   color: var(--ac-ink);
 }
+/* Touch: the field itself is 44px tall (the box's padding is not part of what the input answers to). */
+@media (pointer: coarse) {
+  .cv-quickadd-input-wrap { padding-block: 0; }
+  .cv-quickadd-input { min-height: var(--ac-tap); }
+}
 .cv-quickadd-input::placeholder { color: var(--ac-muted); }
 .cv-quickadd-input:disabled { opacity: var(--ac-opacity-disabled); }
 .cv-quickadd-hint {
@@ -795,7 +800,8 @@
   cursor: pointer;
   min-width: 0;
 }
-.cv-bar-btn:hover, .cv-bar-btn[aria-expanded="true"] { background: var(--ac-raised); }
+.cv-bar-btn:hover { background: var(--ac-overlay-hover); }
+.cv-bar-btn[aria-expanded="true"] { background: var(--ac-overlay-hover); }
 .cv-bar-btn::after {
   content: "";
   position: absolute;

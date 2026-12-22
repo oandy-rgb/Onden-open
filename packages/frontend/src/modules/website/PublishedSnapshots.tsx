@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Send } from "lucide-react";
 import { confirmDialog } from "../../components/ConfirmDialog";
-import { reads } from "../../lib/data";
+import { reads, getStoredSiteConfig } from "../../lib/data";
 import { isEditionMissing, makeWebsiteWriter } from "./websiteWriter";
 import { useT } from "../../lib/i18n";
 import { dateLabel } from "../../lib/timeLabels";
-import { getAppState } from "../../lib/appStore";
 import PublishPreviewDialog from "./PublishPreviewDialog";
 import { siteSettingsFromConfig } from "../../lib/siteSettings";
 import "./PublishedSnapshots.css";
@@ -70,7 +69,7 @@ export default function PublishedSnapshots({ online, onRefresh }: PublishedSnaps
         )}
         <Pressable
           className="timeline-snapshot-btn"
-          onClick={() => void review.start(async () => homePublishBody(siteSettingsFromConfig(getAppState().data.site_config)))}
+          onClick={() => void review.start(async () => homePublishBody(siteSettingsFromConfig(getStoredSiteConfig())))}
           disabled={!online || review.loading || review.publishing}
           title={t("Publish the site as it is saved — you see what will go out first")}
         >

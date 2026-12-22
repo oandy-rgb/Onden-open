@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
+import { isMediaId, MAX_MEDIA_REQUEST_BYTES } from "@onden/markdown";
+import { extname } from "node:path";
 import { requirePerson } from "../spine/authority.js";
 import { requireActor } from "../spine/mutate.js";
 import { FRESH_PROOF_HEADER } from "../services/freshProof.js";
@@ -14,7 +16,12 @@ import { dutyState, takeDuty, takeDutyBack } from "../services/dutyNode.js";
 import { differenceOf, finishDifferences, leaveForRejoin, listDifferences, putBack } from "../services/peerRejoin.js";
 import type { ChangeBundlePage } from "../spine/snapshotSql.js";
 import type { ActorCtx, PeerCtx } from "../types.js";
-import { parseBody, uuidParam } from "./params.js";
+import { mediaIdParam, parseBody, uuidParam } from "./params.js";
+import { keepIfAbsent, manifestFor, referencedAmong } from "../services/workspaceMedia.js";
+import { mediaFiles } from "../services/mediaFiles.js";
+import { MIME, capFor } from "../services/mediaStore.js";
+import { sha256Hex } from "../utils.js";
+import { CodedStatusError } from "../statusError.js";
 
 // /api/peer: the owner's own devices joining each other (docs/architecture/proposals/own-node-transport-2026-11-22.md §3.8). Every route is one service call.
 // The transport is on unless ONDEN_PEER_TRANSPORT is explicitly "0" or "off" (services/peerTransportSwitch.ts; the owner decided on 2026-12-19 that it is on by default
@@ -151,6 +158,45 @@ router.post("/chunks/give", async (c) => {
   const peer = requirePeer(c.get("peer"), c.get("actor"));
   const body = await parseBody(c, giveBody);
   return c.json(await takeGivenChunks(peer, peerCentre, { ...body, items: body.items as unknown as HistoryItem[] }));
+});
+
+// Media is a separate, best-effort rail after the stamped bundle. It is scoped
+// to ids this workspace refers to (services/workspaceMedia.ts) and authenticated with
+// the same device credential as the exchange. Bytes are checksum-verified by the receiving
+// side, and a file that is already stored is never replaced: a PUT of other bytes is a 409.
+const mediaManifestBody = z.object({ names: z.array(z.string()).refine((names) => names.length <= 4_000, "too many media names") }).strict();
+const mediaMissing = () => { throw new CodedStatusError(404, "not_found", "media file not found"); };
+router.post("/media/manifest", async (c) => {
+  const peer = requirePeer(c.get("peer"), c.get("actor"));
+  const { names } = await parseBody(c, mediaManifestBody);
+  return c.json(await manifestFor(peer.workspaceId, names));
+});
+
+router.get("/media/:filename", async (c) => {
+  const peer = requirePeer(c.get("peer"), c.get("actor"));
+  const filename = mediaIdParam(c, "filename");
+  if (!(await referencedAmong(peer.workspaceId, [filename])).has(filename)) return mediaMissing();
+  const bytes = await mediaFiles().read(filename);
+  if (!bytes) return mediaMissing();
+  return new Response(new Uint8Array(bytes), { headers: { "content-type": "application/octet-stream", "content-length": String(bytes.byteLength), "cache-control": "no-store" } });
+});
+
+router.put("/media/:filename", bodyLimit({ maxSize: MAX_MEDIA_REQUEST_BYTES, onError: () => { throw new CodedStatusError(413, "file_too_large", "media too large"); } }), async (c) => {
+  const peer = requirePeer(c.get("peer"), c.get("actor"));
+  const filename = mediaIdParam(c, "filename");
+  if (!(await referencedAmong(peer.workspaceId, [filename])).has(filename)) return mediaMissing();
+  const ext = extname(filename).toLowerCase();
+  const cap = capFor(ext);
+  if (!MIME[ext] || cap <= 0) throw new CodedStatusError(422, "unsupported_type", "unsupported media type");
+  const bytes = new Uint8Array(await c.req.raw.arrayBuffer());
+  const expectedSize = Number(c.req.header("x-onden-media-size"));
+  const expectedHash = c.req.header("x-onden-media-sha256");
+  if (!Number.isSafeInteger(expectedSize) || expectedSize !== bytes.byteLength || bytes.byteLength > cap || !expectedHash || sha256Hex(bytes) !== expectedHash) {
+    throw new CodedStatusError(422, "media_checksum_mismatch", "media checksum mismatch");
+  }
+  const kept = await keepIfAbsent(filename, bytes);
+  if (kept === "differs") throw new CodedStatusError(409, "media_differs", "a different file of this name is already stored");
+  return c.json({ stored: kept === "stored" });
 });
 // Settings › My devices on the server's page (services/peerAdmission.ts): the owner's sign-in only (the services ask requireOwnerPerson).
 router.get("/devices", async (c) => c.json({ devices: await listMyDevices(requireActor(c.get("actor"))) }));

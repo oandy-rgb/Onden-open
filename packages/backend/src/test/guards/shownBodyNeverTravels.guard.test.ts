@@ -109,6 +109,7 @@ const READS_THE_UNIT: Record<string, string> = {
   "services/standaloneTasks.ts": "a task's own body (a task note)",
   "services/tasksStore.ts": "a task's own body (a task note)",
   "services/blockNodes.ts": "whether a tag's own row has no text (an auto-made tag)",
+  "services/mediaOwners.ts": "the paired-device attachment rail (services/workspaceMedia.ts) finds the attachment ids a stored body names, before it copies bytes; it never carries the text",
 };
 
 describe("the stored body is read only where listed; every other reader reads what the note shows", () => {

@@ -182,6 +182,12 @@ export type PeerHubSync = {
    *  latest write here the server has not taken, counted once however often it changed (a note edited ten times is one; a note and its tag are two). Counted
    *  against what the server said it took in the last exchange that went through; before the first, every change made here counts. 0: everything is sent. */
   unsent: number;
+  /** Referenced attachments that failed to copy in the last round and are tried again at the next exchange (backend services/mediaReplication.ts). */
+  mediaPending?: number;
+  /** Referenced attachments both sides hold with different bytes: neither was changed, and trying again changes nothing. */
+  mediaDiffering?: number;
+  /** Why the whole last attachment round failed (the notes exchange itself succeeded); null when it ran to its end. Only whether it is set is read. */
+  mediaError?: string | null;
 };
 /** One of the owner's devices on the server's list (backend services/peerAdmission.ts listMyDevices; frontend settings/MyDevicesSetting.tsx). `id` is only the
  *  handle of its buttons, never shown; `refusal` only picks a sentence. */

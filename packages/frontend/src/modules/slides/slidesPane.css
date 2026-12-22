@@ -64,3 +64,9 @@
   .sp-replace .ui-replace-item { flex: none; width: 128px; grid-template-columns: minmax(0, 1fr); text-align: center; }
 }
 @media (pointer: coarse) { .sp-bar .ui-btn, .sp-replace .ui-replace-actions .ui-btn { min-height: var(--ac-tap); } }
+
+/* Touch: a thumbnail and the add-slide button are 44px tall. */
+@media (pointer: coarse) {
+  .sp-thumb { min-height: var(--ac-tap); }
+  .sp-end .ui-btn { min-height: var(--ac-tap); }
+}

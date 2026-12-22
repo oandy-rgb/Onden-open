@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import { z } from "zod";
 import { parseUnambiguousJson } from "../services/requestJson.js";
+import { isMediaId } from "@onden/markdown";
 
 /** Largest value of a Postgres bigint (domain_events.id, outbox.id). */
 const INT8_MAX = 9223372036854775807n;
@@ -42,6 +43,12 @@ export function parseQuery<S extends z.ZodType>(c: Context, schema: S, opts: { r
  *  silent success or a Postgres "invalid input syntax for type uuid" 500. */
 export function uuidParam(c: Context, name: string): string {
   return z.string().uuid().parse(c.req.param(name));
+}
+
+/** A media id path segment. Peer media routes use this instead of reading a raw
+ * path parameter, so traversal and temporary-file names are rejected uniformly. */
+export function mediaIdParam(c: Context, name: string): string {
+  return z.string().refine(isMediaId, "invalid media id").parse(c.req.param(name));
 }
 
 /** A uuid query parameter (`?space=`); absent is `undefined` when `optional`, a

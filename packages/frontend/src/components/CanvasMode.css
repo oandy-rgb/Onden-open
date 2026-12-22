@@ -32,7 +32,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.canvas-back-pill:hover { background: color-mix(in srgb, var(--ac-accent) 18%, var(--ac-surface)); }
+.canvas-back-pill:hover { background: var(--ac-overlay-hover); }
 .canvas-search-bar {
   position: absolute;
   top: 52px;
@@ -129,14 +129,14 @@
   border: none; background: transparent; color: var(--ac-muted);
   border-radius: var(--ac-radius-sm); cursor: pointer;
 }
-.canvas-cap-dismiss:hover { background: color-mix(in srgb, var(--ac-ink) 8%, transparent); color: var(--ac-ink); }
+.canvas-cap-dismiss:hover { background: var(--ac-overlay-hover); color: var(--ac-ink); }
 .canvas-toolbar-btn {
   display: flex; align-items: center; justify-content: center;
   width: 26px; height: var(--ac-control-sm); border-radius: var(--ac-radius-md); border: var(--ac-border-thin) solid var(--ac-line);
   background: var(--ac-surface); cursor: pointer; color: var(--ac-ink); transition: background var(--onden-motion-fast);
 }
 .canvas-toolbar-btn:hover { background: var(--ac-overlay-hover); }
-.canvas-toolbar-btn--danger:hover { background: var(--ac-danger-soft); color: var(--ac-danger); border-color: var(--ac-danger); }
+.canvas-toolbar-btn--danger:hover { background: var(--ac-overlay-hover); color: var(--ac-danger); border-color: var(--ac-danger); }
 
 /* ⑦ add-existing-note picker — a ui/Modal card, centred (bottom-docked on a phone) */
 .canvas-add-popover {
@@ -229,7 +229,7 @@
   border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-pure-black) 18%, transparent);
   box-shadow: var(--ac-shadow-swatch-gloss);
 }
-.canvas-align-bar button.canvas-color-swatch:hover { transform: scale(1.15); background: var(--swatch-bg, var(--ac-surface)); }
+.canvas-align-bar button.canvas-color-swatch:hover { transform: scale(1.15); /* appearance-ok css-state-look: 色票滑過仍要看到它自己的顏色 */ background: var(--swatch-bg, var(--ac-surface)); }
 .canvas-align-bar button.canvas-color-swatch--clear {
   background: var(--ac-surface);
   background-image: linear-gradient(45deg, transparent 45%, var(--ac-danger) 45%, var(--ac-danger) 55%, transparent 55%);

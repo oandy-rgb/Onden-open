@@ -149,7 +149,10 @@ if (!isTest()) {
   startPeriodicJob({ name: "block-marker-repair", everyMs: 6 * 60 * 60 * 1000, runFirstAfterMs: 5_000, exclusive: true }, async () => { await repairBlockMarkers(); });
   // A desktop exchanges with the centre it joined by itself (services/peerSchedule.ts): at start, after its writes, every two minutes, with a backoff when the
   // server does not answer. One small read every few seconds while ONDEN_PEER_TRANSPORT is on and this computer joined, nothing otherwise; a server never does.
-  if (isDesktopBackend()) startPeerSchedule(hubScheduleDeps);
+  // The two-process transport harness drives exchanges explicitly. Keeping its
+  // periodic scheduler off removes a second caller that could consume the
+  // harness's one-shot proxy ticket while a fault is being injected.
+  if (isDesktopBackend() && !config.is("ONDEN_TEST_DISABLE_PEER_SCHEDULE", "1")) startPeerSchedule(hubScheduleDeps);
   const hostname = config.listenHost();
   serve({ fetch: app.fetch, port, hostname });
   log.info("boot", `Onden backend listening on ${hostname ?? "all interfaces"}:${port}`);

@@ -92,7 +92,7 @@
 .home-start-mood-btn.is-active {
   filter: grayscale(0);
   opacity: 1;
-  background: color-mix(in srgb, var(--ac-accent) 14%, transparent);
+  background: var(--ac-accent);
 }
 .home-start-section { margin-bottom: var(--ac-space-5); }
 .home-start-label {

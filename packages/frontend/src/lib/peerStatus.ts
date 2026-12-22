@@ -61,9 +61,16 @@ function stuckSentence(titles: readonly string[], lead: string): string {
 /** The desktop's own line: synced (and when), not reachable (and when last), or why it stopped.
  *    hubSyncSentence({ standing: "synced", lastSyncAt: "…", refusal: null, nextTryAt: "…" })   // "Synced · 3 minutes ago" */
 export function hubSyncSentence(sync: HubSync, now: number = Date.now()): string {
+  // Attachments are a second step after the notes. The three sentences say only what holds for a copy that failed in either direction: nothing says where the file is kept.
+  const media = [
+    sync.mediaPending && sync.mediaPending > 0 ? t("Attachments not copied yet: {n}. They are tried again at the next sync.", { n: sync.mediaPending }) : null,
+    sync.mediaDiffering && sync.mediaDiffering > 0 ? t("Attachments that differ between this device and the server: {n}. Neither copy was changed.", { n: sync.mediaDiffering }) : null,
+    sync.mediaError ? t("Attachments could not be checked this time. They are tried again at the next sync.") : null,
+  ].filter((line): line is string => line !== null).join(" ");
+  const withMedia = (line: string) => media ? `${line} ${media}` : line;
   switch (sync.standing) {
     case "never": return t("Not synced yet. It starts by itself in a moment.");
-    case "synced": return t("Synced · {when}", { when: agoLabel(sync.lastSyncAt, now) });
+    case "synced": return withMedia(t("Synced · {when}", { when: agoLabel(sync.lastSyncAt, now) }));
     case "retrying":
       // the same backoff as no answer, for two refusals that are not about the connection: say which
       if (sync.refusal === "bundle_derivation_failed") {

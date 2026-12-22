@@ -180,11 +180,11 @@ function JoinedDevice({ hubUrl, sync, onSynced }: { hubUrl: string; sync: Extrac
         {!(sync.unsent > 0 && sync.standing === "synced") && <> {hubSyncSentence(sync)}</>}
       </>}</span><br />{tr("Your server: {address}", { address: hubUrl })}</>}
       note={desktop
-        ? tr("Onden syncs once more before it closes; while it is closed, it does not sync. To remove a device, use My devices on your phone or on the server's page. Version history, pictures and files do not go along yet.")
+        ? tr("Onden syncs once more before it closes; while it is closed, it does not sync. To remove a device, use My devices on your phone or on the server's page. Notes and attachments sync when this computer reconnects.")
         // one of the owner's devices lists the server's devices right below this row, and removes one there (settings/MyDevicesSetting.tsx)
         : hostCan("deviceSync")
-          ? tr("This browser syncs while Onden is open in it; what is written after it closes is sent the next time it opens. Your server's list of devices is below; a device can be removed there. Version history, pictures and files do not go along yet.")
-          : tr("This browser syncs while Onden is open in it; what is written after it closes is sent the next time it opens. To remove a device, use My devices on your phone or on the server's page. Version history, pictures and files do not go along yet.")}
+          ? tr("This browser syncs while Onden is open in it; what is written after it closes is sent the next time it opens. Your server's list of devices is below; a device can be removed there. Notes and attachments sync when this browser reconnects.")
+          : tr("This browser syncs while Onden is open in it; what is written after it closes is sent the next time it opens. To remove a device, use My devices on your phone or on the server's page. Notes and attachments sync when this browser reconnects.")}
       action={<Button type="button" variant="secondary" onClick={() => void syncNow()} disabled={busy}>{tr("Sync now")}</Button>}
     >
       {problem && <FieldError>{problem}</FieldError>}

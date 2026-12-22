@@ -11,7 +11,8 @@
 .map-list-count { font-weight: var(--ac-fw-semibold); }
 .map-list-items { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 0; }
 .map-list-item { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: var(--ac-space-1) var(--ac-space-5); width: 100%; padding: var(--ac-space-5); border: 0; border-bottom: var(--ac-border-thin) solid var(--ac-line); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-.map-list-item:hover, .map-list-item.is-lit { background: var(--ac-accent-tint-7); }
+.map-list-item:hover, .map-list-item.is-lit { background: var(--ac-overlay-hover); }
+.map-list-item[aria-current="true"], .map-list-item[aria-current="true"]:hover { background: var(--ac-selected); }
 .map-list-day { grid-row: span 2; color: var(--ac-muted); font-size: var(--ac-fs-caption); font-variant-numeric: tabular-nums; }
 .map-list-title { font-weight: var(--ac-fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .map-list-excerpt { color: var(--ac-muted); font-size: var(--ac-fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

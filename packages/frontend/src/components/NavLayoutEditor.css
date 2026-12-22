@@ -156,3 +156,8 @@ button.nav-reorder-handle:hover { background: var(--ac-overlay-hover); }
 }
 .app-primary-nav--preview { display: flex; align-items: center; gap: var(--ac-space-4); margin: 0; position: relative; pointer-events: none; }
 .app-primary-nav--preview .topbar-mode-btn { white-space: nowrap; flex-shrink: 0; }
+
+/* Touch: the drag handle is a 44px square (after both of the rules above). */
+@media (pointer: coarse) {
+  .nav-reorder-handle { width: var(--ac-tap); height: var(--ac-tap); }
+}

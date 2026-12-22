@@ -92,7 +92,7 @@
 .inbox-bulk-reject:hover:not(:disabled) { border-color: var(--ac-accent); color: var(--ac-accent); }
 .inbox-bulk-btn.inbox-bulk-reject.armed,
 .inbox-bulk-btn.inbox-bulk-reject.armed:hover:not(:disabled) {
-  border-color: var(--ac-danger); background: var(--ac-danger); color: var(--ac-bg); font-weight: var(--ac-fw-semibold);
+  border-color: var(--ac-danger); /* appearance-ok css-state-look: 實心按鈕滑過是加深自己的底色，不是加一層淡色 */ background: var(--ac-danger); color: var(--ac-bg); font-weight: var(--ac-fw-semibold);
 }
 
 /* actor + relative time — the "who / when" context the approval card needs */
@@ -149,8 +149,8 @@
   cursor: pointer;
 }
 .inbox-review-approve { border-color: color-mix(in srgb, var(--ac-accent) 40%, var(--ac-line)); }
-.inbox-review-approve:hover:not(:disabled) { background: color-mix(in srgb, var(--ac-accent) 12%, var(--ac-surface)); }
-.inbox-review-reject:hover:not(:disabled) { background: color-mix(in srgb, var(--ac-danger) 10%, var(--ac-surface)); }
+.inbox-review-approve:hover:not(:disabled) { background: var(--ac-overlay-hover); }
+.inbox-review-reject:hover:not(:disabled) { background: var(--ac-overlay-hover); }
 .inbox-review-approve:disabled,
 .inbox-review-reject:disabled { opacity: var(--ac-opacity-disabled); cursor: not-allowed; }
 
@@ -181,9 +181,9 @@
   cursor: pointer;
 }
 .inbox-filter-chip.active {
-  background: var(--ac-ink);
-  color: var(--ac-surface);
-  border-color: var(--ac-ink);
+  background: var(--ac-accent);
+  color: var(--ac-accent-ink);
+  border-color: var(--ac-accent);
 }
 .inbox-filter-count {
   font-variant-numeric: tabular-nums;

@@ -2,11 +2,11 @@
 // function — mutations in lib/data/, hooks, and components import it directly
 // instead of threading an onError/addToast prop through BuilderApp.
 
-import { addToast, useAppSelector, type Toast, type ToastAction } from "../lib/appStore";
+import { addToast, type Toast, type ToastAction, useToastList } from "../lib/appStore";
 
 export type { Toast, ToastAction };
 
 export function useToasts() {
-  const toasts = useAppSelector((s) => s.toasts);
+  const toasts = useToastList();
   return { toasts, addToast };
 }

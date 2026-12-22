@@ -1,5 +1,5 @@
 import { Suspense, useEffect } from "react";
-import { addToast, useAppSelector } from "../lib/appStore";
+import { addToast, useLocalCopy } from "../lib/appStore";
 import type { LocalCopyState } from "../lib/localCopyState";
 import { useToasts } from "../hooks/useToasts";
 import { useProtocolBlock } from "../lib/protocolGate";
@@ -32,7 +32,7 @@ export type DeviceNoticeState = {
  *  line each, no ids or details. Saving is never blocked by these. */
 export default function DeviceNotices() {
   const t = useT();
-  const localCopy = useAppSelector((s) => s.localCopy);
+  const localCopy = useLocalCopy();
   const newVersion = useNewVersionAvailable();
   const serverOld = useProtocolBlock() === "server_old";
   const copyUnsaved = useLocalCopyUnavailable();

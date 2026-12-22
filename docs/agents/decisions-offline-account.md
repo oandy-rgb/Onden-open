@@ -138,7 +138,7 @@ GAP-22 的手機入口與狀態可見性已修；320／390px、1440px、503 及�
   sync 即使收到相同後端 epoch 也重新核對，並在開始時捕捉 revision；晚到的拒絕要求下一次核對。
   recovery 的筆數／刪除不是這個版本，重新載入仍沿用冷啟動完整檢查；不新增授權來源。
 - **核對失敗要有可用的出口。** 未確認副本保持既有 gate／inert；`MembershipGate` 只呼叫既有 sync，
-  不自行解除 gate。空 queue 仍能手動重試，失敗沿用 `reportWriteFailure`。同步列、收合復原與通知
+  不自行解除 gate。頁面比伺服器舊（`page_old`）時核對一定被擋，卡片改給「重新載入頁面」（2026-11-23）。空 queue 仍能手動重試，失敗沿用 `reportWriteFailure`。同步列、收合復原與通知
   共用手機底部預留；通知換行並有獨立關閉按鈕，不讓保存失敗遮住恢復操作。
 - **指定的筆記不存在，不代表選了另一篇。** 比較清掉 selected ID 與 selector 回傳 null 後，選後者，
   讓延遲載入的深層連結仍可恢復。`selectOverviewSelectedNode` 只在沒有指定 ID 時保留既有首篇回退；

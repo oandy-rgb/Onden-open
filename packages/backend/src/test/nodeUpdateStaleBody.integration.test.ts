@@ -6,7 +6,7 @@
 // rename arrives as { title, markdown: <the body it loaded> } with that same
 // body as `baseMarkdown`. The decision skips the merge when incoming ===
 // base, then writes `incoming` over the server's newer body, which another
-// writer saved in between. The fix is PR fix/a1-save-path; the `it.fails`
+// writer saved in between. The fix is PR fix/a1-save-path; the `itFailsBecause`
 // below flips to a plain pass (and vitest then reports it) once that merges.
 // The nodeUpdate decision is inline in updateNode, not a function that can be
 // called without a database, so this runs against the test database.

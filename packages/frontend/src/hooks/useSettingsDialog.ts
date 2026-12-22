@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { addToast, getAppState } from "../lib/appStore";
+import { addToast, getNodes } from "../lib/appStore";
 import { t } from "../lib/i18n";
 import { mergeLocalNodesToServer } from "../lib/serverMerge";
 import { onSettingsRequest } from "../lib/settingsRequest";
@@ -23,7 +23,7 @@ export function useSettingsDialog({ sync, refresh }: { sync: () => Promise<unkno
   // pull the authoritative bootstrap. Per-node failures surface as one
   // summary toast.
   const connected = useStableCallback(() => {
-    const localNodes = getAppState().data.nodes;
+    const localNodes = getNodes();
     void (async () => {
       await sync();
       try {

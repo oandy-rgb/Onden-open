@@ -1,3 +1,4 @@
+import { BareItFailsReporter } from "../../scripts/lib/bareItFailsReporter.mjs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { SkipGateReporter } from "../../scripts/lib/skipGateReporter.mjs";
@@ -65,7 +66,7 @@ export default defineConfig({
     // ONDEN_TEST_DB_KEEP=1) and prints the shuffle seed.
     globalSetup: ["src/test/globalSetup.ts"],
     // ONDEN_TEST_RESULTS=<file> also writes the per-test results (scripts/lib/testResultsReporter.mjs; CI uploads them).
-    reporters: ["default", SKIP_GATE, ...testResultsReporters(SKIP_GATE)],
+    reporters: ["default", new BareItFailsReporter(), SKIP_GATE, ...testResultsReporters(SKIP_GATE)],
     // Report-only: ONDEN_REPORT_CORE_WRITES=<file> lists core writes outside mutate()/withEventTransaction().
     // stampedEndingSetup.ts: every bundle, join and unit merge a test makes is recorded for the ending every such test has (src/test/helpers/stampedEnding.ts).
     setupFiles: ["src/test/reportCoreWrites.ts", "src/test/stampedEndingSetup.ts", GUARD_TIMEOUT_SETUP, "src/test/dbDefinitionsGuard.ts", "src/test/seedFastCheck.ts"],

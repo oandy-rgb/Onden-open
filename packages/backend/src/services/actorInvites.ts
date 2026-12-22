@@ -43,7 +43,7 @@ export function mintInviteToken(): { token: string; hash: string; expiresAt: Dat
 export type InviteRefusal = "invite_invalid" | "invite_used" | "invite_expired" | "invite_email_mismatch";
 
 export class InviteError extends Error {
-  constructor(readonly code: InviteRefusal | "already_member", readonly status: 403 | 404 | 409 | 410) {
+  constructor(readonly code: InviteRefusal | "already_member" | "invite_required", readonly status: 403 | 404 | 409 | 410) {
     super(code);
     this.name = "InviteError";
   }

@@ -6,11 +6,12 @@
 //
 // What exists today, and is pinned by the first tests: the one switch with which the stamp triggers of a workspace stand aside
 // (spine/stamps.ts standAsideForImport, reason "merge"). What does not exist: the withdrawal itself (`withdrawSpaces`), which is
-// proposal §4's one path. Its test is an it.fails that imports the module the proposal names; when the step lands the import
+// proposal §4's one path. Its test is an itFailsBecause that imports the module the proposal names; when the step lands the import
 // succeeds, the assertions become the real test, vitest reports the unexpected pass, and the step flips it to `it`.
 // Not testable yet, and not faked here: that the per-scope `have` of sync_origins (PR #1758, not on main) forgets the space.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import { getWorkspaceId, pool, q } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import { createNote } from "../services/noteCreate.js";
@@ -88,10 +89,10 @@ describe.skipIf(!isTestDb)("dropping a space's rows locally (scoped sync, propos
     expect(await stampsOf(ids)).toBeGreaterThan(0);
   });
 
-  it.fails("withdrawSpaces drops a space's rows and their stamps, writes no stamp and no tombstone, and does not move the clock (proposal §4; not built)", async () => {
+  itFailsBecause(/Cannot find module .*scopedWithdrawal/)("withdrawSpaces drops a space's rows and their stamps, writes no stamp and no tombstone, and does not move the clock (proposal §4; not built)", async () => {
     const kept = await newSpaceWithNotes("kept");
     const dropped = await newSpaceWithNotes("dropped");
-    // The module the proposal names. Until it exists this import throws and the test "fails", which is what it.fails expects.
+    // The module the proposal names. Until it exists this import throws and the test "fails", which is what itFailsBecause expects.
     const modulePath = "../spine/scopedWithdrawal.js";
     const { withdrawSpaces } = (await import(/* @vite-ignore */ modulePath)) as {
       withdrawSpaces(workspaceId: string, spaceIds: string[]): Promise<{ droppedRows: number }>;

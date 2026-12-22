@@ -15,10 +15,11 @@
 // snapshot (keyed by title) is what is compared. Replay a failing world with
 // ROUNDTRIP_SEED=<seed>.
 //
-// A loss that exists today is pinned as `it.fails` with its fix named. One is left: a text attribute whose value is empty
+// A loss that exists today is pinned as `itFailsBecause` with its fix named. One is left: a text attribute whose value is empty
 // (`empty-attribute`), which is the owner's call to keep or not (see its entry in helpers/roundTripRichSpec.ts).
 
 import { describe, expect, it, vi } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 
 import { isTestDatabase } from "../helpers/testDatabase.js";
@@ -217,10 +218,10 @@ describe.skipIf(!enabled)("backup → restore into an empty workspace", () => {
 
   // One minimal, named case per loss (helpers/roundTripRichSpec.ts RICH_LOSSES: scenario, expected, actual, where).
   // Each is a fixed world, so any seed (the default 20261024) shows it.
-  // Every loss but `empty-attribute` is fixed and an ordinary test now; that one is the owner's call and stays `it.fails`.
+  // Every loss but `empty-attribute` is fixed and an ordinary test now; that one is the owner's call and stays `itFailsBecause`.
   const RESTORED_NOW = new Set(["tag-views", "note-views", "note-tab-settings", "view-ids-tag", "view-ids-note-tab", "tag-functions", "tag-extends", "tag-functions-inherited", "pointers", "graph-positions"]);
   describe.each(RICH_LOSSES.map((loss: RichLoss) => [loss.id, loss] as const))("loss %s", (_id, loss) => {
-    (RESTORED_NOW.has(loss.id) ? it : it.fails)(`FINDING ${loss.id}: ${loss.scenario} ${loss.expected}`, async () => {
+    (RESTORED_NOW.has(loss.id) ? it : itFailsBecause(/expected \{ Object \(attributes\) \} to deeply equal \{\}/))(`FINDING ${loss.id}: ${loss.scenario} ${loss.expected}`, async () => {
       const { before, after } = await appTrip(loss.world);
       expect(appDifferences(before, after, [loss.part])).toEqual({});
     }, 120_000);

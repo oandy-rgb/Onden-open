@@ -37,6 +37,7 @@
 // SAFETY: only runs against a *_test database; skips otherwise. Each run's workspace is dropped after it.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { randomUUID } from "node:crypto";
 import {
@@ -636,7 +637,7 @@ describe.skipIf(!isTestDb)("known view defects (fix/views-severe-2026-11-14)", (
     });
   }, 60_000);
 
-  it.fails("K4b: a visible sort_order has no value in the rows", async () => {
+  itFailsBecause(/sort_order of "a" in \{\} group_by=null visible=\["sort_order"\]: expected \+/)("K4b: a visible sort_order has no value in the rows", async () => {
     const world: World = { fields: [], notes: [note({ sortOrder: 2 })] };
     await withWorld(world, (b) => checkFieldValues(world, b, view({ visible_fields: ["sort_order"] })));
   }, 60_000);

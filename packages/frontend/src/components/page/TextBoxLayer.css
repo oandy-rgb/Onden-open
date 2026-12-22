@@ -48,6 +48,7 @@
 .page-text-box--selected,
 .page-text-box--live:focus-visible {
   border-color: var(--ac-focus);
+  /* appearance-ok css-state-look: 頁面文字框是內容，選取時底色讓文字清楚 */
   background: color-mix(in srgb, var(--ac-surface) 55%, transparent);
 }
 .page-text-box--editing { cursor: text; -webkit-user-select: text; user-select: text; }
@@ -149,5 +150,5 @@
 .page-text-size--small { font-size: var(--ac-fs-caption); }
 .page-text-size--medium { font-size: var(--ac-fs-prose); }
 .page-text-size--large { font-size: var(--ac-fs-h3); }
-.page-text-size.active { background: var(--ac-accent-soft); color: var(--ac-link); }
-.page-text-delete:hover { background: var(--ac-accent-soft); }
+.page-text-size.active { background: var(--ac-accent); color: var(--ac-accent-ink); }
+.page-text-delete:hover { background: var(--ac-overlay-hover); }

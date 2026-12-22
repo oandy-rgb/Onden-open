@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Lock, Users } from "lucide-react";
-import { addToast, useAppSelector, useAllNodes, useOnline } from "../lib/appStore";
+import { addToast, useAllNodes, useOnline, useActiveCanvas } from "../lib/appStore";
 import { boardSpaceId } from "../lib/boardLayout";
 import { spaceLabel, useSpaces } from "../lib/spaces";
 import { writeErrors } from "../lib/data";
@@ -24,7 +24,7 @@ export default function CanvasNotePicker({ canvasId, onAdd, onAdded, onClose }: 
   onClose: () => void;
 }) {
   const nodes = useAllNodes();
-  const canvas = useAppSelector((s) => s.activeCanvas);
+  const canvas = useActiveCanvas();
   const { spaces } = useSpaces(useOnline());
   // A tag's board has no space: its cards come from every space, so none is marked.
   const boardSpace = boardSpaceId(nodes, canvasId);

@@ -29,7 +29,7 @@
 .review-scope-options { list-style: none; margin: 0; padding: 0; }
 .review-scope-heading { margin: var(--ac-space-5) var(--ac-space-4) var(--ac-space-1); color: var(--ac-muted); font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-semibold); }
 .review-scope-row-button { display: flex; align-items: center; gap: var(--ac-space-4); width: 100%; min-height: var(--ac-tap); justify-content: flex-start; text-align: start; }
-.review-scope-row-button[aria-pressed="true"] { background: var(--ac-overlay-subtle); }
+.review-scope-row-button[aria-pressed="true"] { background: var(--ac-selected); }
 .review-scope-row-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .review-scope-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-scope-row-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ac-muted); font-size: var(--ac-fs-caption); }

@@ -121,11 +121,11 @@
   background: var(--ac-bg); color: inherit; font: inherit; font-size: var(--ac-fs-caption);
   text-decoration: none; cursor: pointer; white-space: nowrap;
 }
-.hs-button:hover:not(:disabled) { background: var(--ac-overlay-hover); }
+.hs-button:hover:not(:disabled, [aria-pressed="true"]) { background: var(--ac-overlay-hover); }
 .hs-button:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .hs-button[aria-pressed="true"] { background: var(--ac-accent); border-color: var(--ac-accent); color: var(--ac-accent-ink); }
 .hs-button--primary { background: var(--ac-accent); border-color: var(--ac-accent); color: var(--ac-accent-ink); }
-.hs-button--primary:hover:not(:disabled) { background: var(--ac-accent); filter: brightness(1.08); }
+.hs-button--primary:hover:not(:disabled) { /* appearance-ok css-state-look: 實心按鈕滑過是加深自己的底色，不是加一層淡色 */ background: var(--ac-accent); filter: brightness(1.08); }
 .hs-link { background: none; border: 0; padding: 0; color: var(--ac-accent); font: inherit; text-decoration: underline; cursor: pointer; }
 
 /* ── Three columns ── */

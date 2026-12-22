@@ -931,6 +931,10 @@
       "tier": "must-fix",
       "reason": "Markdown 文字規則只准主人：重複程式"
     },
+    "packages/markdown/src/test/guards/expectedFailure.guard.test.ts": {
+      "tier": "block",
+      "reason": "預期失敗必須符合已知原因，避免掩蓋其他行為錯誤"
+    },
     "packages/markdown/src/test/guards/guardTiers.guard.test.ts": {
       "tier": "block",
       "reason": "守門分級與 MUST-FIX 帳本本身（合併閘門的一部分）"

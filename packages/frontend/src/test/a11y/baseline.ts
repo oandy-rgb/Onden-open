@@ -3,13 +3,14 @@
 // Each guard in this folder finds violations as stable string ids and passes
 // them to `guardAgainstNewViolations`, which does two things:
 //   - a test that fails when a violation appears that is not listed here, and
-//   - one `it.fails` per listed violation. It passes while the violation is
+//   - one `itFailsBecause` per listed violation. It passes while the violation is
 //     still there and turns red the moment it is fixed, so the fix removes
 //     its line here. The list can only shrink.
 //
 // Entry: id → why it is accepted for now. A reason that names a PR means that
 // PR fixes it; when the PR merges the entry flips and is deleted.
 import { beforeAll, describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 
 export type Baseline = Readonly<Record<string, string>>;
 
@@ -28,7 +29,7 @@ export function guardAgainstNewViolations(title: string, found: () => string[] |
       expect(violations.filter((id) => !(id in baseline))).toEqual([]);
     });
     for (const [id, reason] of Object.entries(baseline)) {
-      it.fails(`${id} (${reason})`, () => {
+      itFailsBecause(new RegExp(`not to include '${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}'`))(`${id} (${reason})`, () => {
         expect(violations).not.toContain(id);
       });
     }

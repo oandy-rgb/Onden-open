@@ -85,6 +85,7 @@
 .quick-capture-mic.active {
   border-color: var(--ac-danger);
   color: var(--ac-danger);
+  /* appearance-ok css-state-look: 錄音中是危險色的狀態，不是一般的選中 */
   background: var(--ac-danger-soft);
 }
 

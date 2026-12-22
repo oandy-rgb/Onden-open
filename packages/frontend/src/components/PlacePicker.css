@@ -39,7 +39,7 @@
   color: var(--ac-ink);
   font-size: var(--ac-fs-ui);
 }
-.place-picker-row.active { background: var(--ac-overlay-hover); }
+.place-picker-row.active { background: var(--ac-selected); color: var(--ac-ink); }
 .place-picker-row.is-here { cursor: default; color: var(--ac-muted); }
 .place-picker-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .place-picker-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

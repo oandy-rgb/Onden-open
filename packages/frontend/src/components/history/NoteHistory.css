@@ -109,7 +109,7 @@
 .nh-tick--passed { border-color: var(--ac-accent); background: var(--ac-accent); }
 .nh-tick--agent { border-color: var(--ac-info); background: var(--ac-info); }
 .nh-tick--now { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-color: var(--ac-accent); }
-.nh-tick--current { width: 12px; height: 12px; margin: -6px 0 0 -6px; box-shadow: var(--ac-ring-wide); }
+.nh-tick--current { width: 12px; height: 12px; margin: -6px 0 0 -6px; /* appearance-ok css-state-look: 時間軸上目前版本的記號，屬於內容 */ box-shadow: var(--ac-ring-wide); }
 .nh-tick--thin:not(.nh-tick--current):not(.nh-tick--now) { width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; border-width: 0; background: var(--ac-muted); opacity: var(--ac-opacity-disabled); }
 .nh-tick--thin.nh-tick--passed:not(.nh-tick--current):not(.nh-tick--now) { background: var(--ac-surface); opacity: var(--ac-opacity-dim); }
 .nh-tick--thin.nh-tick--agent:not(.nh-tick--current):not(.nh-tick--now) { background: var(--ac-info); opacity: var(--ac-opacity-dim); }

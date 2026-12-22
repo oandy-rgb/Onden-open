@@ -1,6 +1,7 @@
 // The merge core (spine/stampedMerge): one unit, a store of units, bodies, and the cross-row rules of
 // docs/architecture/proposals/distributed-ready-2026-11-12.md §4, each with the cases the proposal names. DB-free.
 import { describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import { mergeBody } from "../services/eventLog/bodyMergeMoves.js";
 import { resolveBody } from "../spine/stampedMerge/body.js";
 import { type Cell, type Json, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, conflictsOf, mergeUnit, writeUnit } from "../spine/stampedMerge/unit.js";
@@ -504,8 +505,8 @@ describe("4.1 a revocation holds from then on; 4.13 and 4.14", () => {
     expect(verdictOfWrite([...timeline].reverse(), w)).toBe(verdictOfWrite(timeline, w));
     expect(permissionAt(timeline, "u1", st("main", 0, T0 + 1000))).toBe("none"); // a write stamped just before the change was not allowed by it
   });
-  // Expected to fail until the open question is decided (PR, "需要決定"): `it.fails` turns green the day it starts to pass, which is the signal to look at it again.
-  it.fails("PINNED, not solved: a write judged on arrival by the changes held then gives the same state whichever of the write and a late revocation arrives first", () => {
+  // Expected to fail until the open question is decided (PR, "需要決定"): `itFailsBecause` turns green the day it starts to pass, which is the signal to look at it again.
+  itFailsBecause(/expected \[ 'edit while offline' \] to deeply equal \[\]/)("PINNED, not solved: a write judged on arrival by the changes held then gives the same state whichever of the write and a late revocation arrives first", () => {
     const write = { author: "u1", stamp: st("p", 2, T0 + 6000), value: "edit while offline" };
     const arrive = (order: ("write" | "revocation")[]): string[] => {
       const known: PermissionChange[] = [ch("u1", "edit", 1)];

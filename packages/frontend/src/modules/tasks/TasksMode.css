@@ -19,7 +19,7 @@ button.tasks-reminder--cta {
 }
 button.tasks-reminder--cta:hover,
 button.tasks-reminder--cta:focus-visible {
-  background: var(--ac-overlay-selected);
+  background: var(--ac-overlay-hover);
   color: var(--ac-accent);
 }
 .tasks-reminder-problem {

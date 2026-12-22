@@ -132,6 +132,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Sync now": "立即同步",
   "{n} note(s) had changes that weren't saved. They are in the recovery panel.": "有 {n} 篇筆記的修改沒存進去，已放在復原面板，可以在那裡找回。",
   "Couldn't confirm your text is saved, so the page can't reload. Try again in a moment.": "無法確認文字都已儲存，所以先不重新載入。請稍後再試。",
+  "No network right now, so the new version can't load. Reload once you're back online.": "目前沒有網路，新版本載入不了。連上網路後再重新載入。",
   "This note also changed somewhere else while you were typing. Both changes are kept; please check the result.": "你輸入的同時，這則筆記在別處（另一個分頁、裝置或 AI）也有更動。兩邊的修改都保留了，請看一下結果。",
   "Someone changed the same text at the same time. Your version is saved in the note's history.": "另一邊同時改了同一段文字，你的版本已存到這篇筆記的歷史。",
 

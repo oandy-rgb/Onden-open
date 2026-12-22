@@ -75,7 +75,7 @@
 | 效能 | `bench-budgets.json`、`scripts/bench/`、`vitest.perf.config.ts`、`packages/frontend/scripts/check-boot-bundle.mjs`；大白板的格時間 `packages/frontend/e2e/browser-app/bigBoardPerf.mjs`（只印數字，`run-all.mjs` 會跑它，所以建不出白板或操作不了會紅） | `npm run bench`、`npm run bench:check`；前端 `npm run build` | 開機 JS 大小、查詢耗時退步 | 真機的體感 |
 | 探針（probes） | `packages/frontend/e2e/probes/`、`fullstack/zz*.spec.ts` | `npm run e2e:probes` | 只印數值、找問題；不是驗收 | 保護（綠燈不代表受保護） |
 
-**預期失敗怎麼寫**（已知缺陷、修正在別的分支）：不 skip、不讓 CI 紅，各種測試用自己既有的寫法——vitest 用 `it.fails`（缺陷修好時反而變紅，提醒刪掉）、Playwright 用 `test.fail`、
+**預期失敗怎麼寫**（已知缺陷、修正在別的分支）：不 skip、不讓 CI 紅，各種測試用自己既有的寫法——vitest 用 `itFailsBecause(/失敗訊息/)`（缺陷修好、或換了別的原因失敗都變紅；不寫裸的 `it.fails`）、Playwright 用 `test.fail`、
 版面稽核用基準檔（修好的只提示請刪；新違規才失敗）、瀏覽器版連續腳本用 `report.expectFail`（印 XFAIL；轉綠時失敗，提醒刪掉）。每一條要在註解寫明實測日期與對應的修正，並證明它在缺陷存在時是因為缺陷而紅，不是寫錯。
 
 **尚未存在**：外觀普查（分支 `test/style-census`）還沒合併，這裡沒有它的一列；合併後補上。
@@ -311,7 +311,8 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
 
 - 在 repo 根目錄 `npm run test:fuzz`（約 30 秒）或 `npm run test:fuzz:long`（每項次數乘 20）；也可在單一套件目錄執行同名指令。
 - 每次執行會在開頭印出 `[fuzz] seed=…`（沒設 `FUZZ_SEED` 時就是這一輪的 `PROPS_SEED`，見下方「種子」）；重現失敗：`FUZZ_SEED=<seed> npm run test:fuzz`，fast-check 會印出縮小後的反例。
-- 已確認、尚未修的缺陷寫成具名的 `it.fails("FINDING …")`，註解寫輸入與影響；修好後該案例會變紅，刪掉 `.fails` 即可。
+- 已確認、尚未修的缺陷寫成具名的 `itFailsBecause(/失敗訊息/)("FINDING …", …)`（`scripts/lib/expectedFailure.mjs`；不寫裸的 `it.fails`，它對任何失敗都通過，`bareItFailsReporter` 會讓整輪失敗；每份 `packages/*/vitest*.config.*` 都接上它，由 `expectedFailure.guard.test.ts` 守門），註解寫輸入與影響；修好後該案例會變紅，改回 `it` 即可。
+  交換測試的失敗若來自測試結尾（全域的收尾檢查，不是測試本文的斷言），`itFailsBecause` 接不到它：這類維持裸的 `it.fails`，並列在 `scripts/bare-it-fails-baseline.json`（只准減少）。
   一般性質測試只略過屬於這些缺陷的輸入，其餘仍照常檢查。
 - 新增惡意種子：加到對應的 `fuzz-corpus/*.json`（名稱 → 輸入字串）；種子只放無害的標記字串。
 - 需要資料庫的匯入寫入路徑不在其中；它們的純函式層與請求驗證在內。
@@ -336,7 +337,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   開著的 IndexedDB 交易保留或捨棄時死掉，用同一份本機儲存重新開機（走 `attachConnectivity`，和 App 一樣）；檢查「告知已保存的內文行、標題、建立不消失」、
   「同一冪等鍵只套用一次」、「裝置認為自己在線時，佇列在安靜時間內自己動」、以及原有的收斂與佇列排空。沒有真 Postgres 時用
   `ONDEN_DB_DRIVER=pglite DATABASE_URL=postgres://x@localhost/onden_cloud_test`（測試自己跑 migration）。
-  已知問題以 `it.fails("KNOWN: …")` 留在檔尾，隨機測試預設繞開；`PROPS_INCLUDE_KNOWN=1` 不繞、`SIM_STRICT_RETRY=1` 也要求「已生效寫入的重送要回成功」，`SIM_STATS=1` 印出實際打到哪些故障。
+  已知問題以 `itFailsBecause(/…/)("KNOWN: …", …)` 留在檔尾，隨機測試預設繞開；`PROPS_INCLUDE_KNOWN=1` 不繞、`SIM_STRICT_RETRY=1` 也要求「已生效寫入的重送要回成功」，`SIM_STATS=1` 印出實際打到哪些故障。
 - **種子**（業主 2026-11-18「種子都隨機」）：每次執行都是新的種子，所有套件與 e2e 腳本只有一個來源 `scripts/lib/testSeed.mjs`
   （各套件的 `src/test/helpers/propsConfig.ts` 轉出 `PROPS_SEED`、`seedFrom`、`fixedCase`、`PROPS_RUNS`、`INCLUDE_KNOWN`）。
   vitest 設定檔呼叫 `pinRunSeed()`：一輪取一個、開頭印一行 `[seed] PROPS_SEED=…`，worker 繼承，所以同一輪每個測試檔的種子相同；
@@ -344,13 +345,13 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   容器只掛 `e2e/`，其他載入方式（`check:specs`、`playwright test --list`、沒經過 `run.sh`）由 `e2e/playwright.config.ts` 呼叫 `e2e/runSeed.ts` 取一個新的、同樣印出。
   新種子找到的紅燈是發現，不重試、不改回固定種子（處理方式見下面「找到反例怎麼處理」）。
 - **已知類別清單**（業主 2026-11-30）：已知、還沒修的缺陷一直讓某個隨機屬性在新種子上紅（別人的 PR 也跟著紅），就把那個屬性列進
-  `scripts/known-class-seeds-baseline.json`：一筆＝測試名稱、所在檔、issue、同檔釘住它的 `it.fails` 標題（`pins`）、一個今天會過的種子（字串）。
+  `scripts/known-class-seeds-baseline.json`：一筆＝測試名稱、所在檔、issue、同檔釘住它的 `itFailsBecause` 標題（`pins`；裸的 `it.fails` 不算釘住）、一個今天會過的種子（字串）。
   測試用 `knownClassSeed("<名稱>")`（或 `seedFrom("<變數>", "<名稱>")`、後端 `check(…, 次數, knownClassSeed(…))`、`roundTripRuns({ knownClass })`）取種子：
   - **PR 的執行**（一般 `vitest run`、CI 的 push／PR）：列出的屬性用列出的種子，其他隨機測試照舊每次新的。開頭在 `[seed]` 那一行下面逐筆印出哪些測試用了列出的種子，不探索。
   - **每天的排程**（`ci.yml` 的 `extended=daily`，整個 workflow 帶 `PROPS_ALL_FRESH=1`）：清單不生效，每個隨機測試都用這一輪的新種子；紅了照舊開 issue，不重跑。
     本機重放：`PROPS_ALL_FRESH=1 PROPS_SEED=<種子>`（失敗訊息印的就是這行）。
   - **只准減少**：`npm run ratchet:check` 比對 `origin/main`，多一筆或多一個 pin／issue 要擁有者的 `ratchet-override`。
-  - **修好就刪**：守門 `packages/markdown/src/test/guards/knownClassSeeds.guard.test.ts`。修好時被釘住的 `it.fails` 會轉紅、必須改成 `it`，守門就紅到這一筆被刪掉
+  - **修好就刪**：守門 `packages/markdown/src/test/guards/knownClassSeeds.guard.test.ts`。修好時被釘住的 `itFailsBecause` 會轉紅、必須改成 `it`，守門就紅到這一筆被刪掉
     （連同 `knownClassSeed` 呼叫）；測試還在要一筆清單上沒有的名稱（例如問題沒修就刪掉那一筆）也紅，測試本身也會丟錯。
     不在測試裡查 issue 狀態（守門環境沒有 `gh`）：pin 是修好的那張 PR 自己一定會動的東西，所以在同一張 PR 擋；沒修就關掉的 issue 不會被抓到，那時屬性照樣會紅，留著是對的。
   - 沒列的：用 `INCLUDE_KNOWN` 繞開觸發情境的（例如 `stampedMergeSim`「4.10 move cycles」，#2137）不會因那個類別紅，不需要列。
@@ -376,14 +377,14 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   寫成 `fixedCase(種子, "一句理由")`。守門 `packages/markdown/src/test/guards/seedRandom.guard.test.ts` 掃每個測試檔與 e2e 腳本：
   寫死的預設種子（`?? 數字`、`let seed = 7`、`for (let seed = 1; …)`、`seed: 數字`、`makeRng(數字)`）、自己用 `Math.random`／`Date.now` 取種子、
   沒寫理由的 `fixedCase` 都會紅；例外清單 `FIXED_SEED_STILL_OPEN` 是空的（只准減少，每項要寫理由）。
-- **已知問題**：隨機回合排除已知問題的觸發情境時，一律用共用開關 `INCLUDE_KNOWN`（`PROPS_INCLUDE_KNOWN=1` 放回），並在同檔用 `it.fails("FINDING …")` 釘住字面反例。
+- **已知問題**：隨機回合排除已知問題的觸發情境時，一律用共用開關 `INCLUDE_KNOWN`（`PROPS_INCLUDE_KNOWN=1` 放回），並在同檔用 `itFailsBecause(/…/)("FINDING …", …)` 釘住字面反例。
 - **種子要能重播**：用種子的產生器，一個種子只能寫出一串東西。從資料庫讀回來再挑對象時，挑選要依種子自己決定的順序：
   `packages/backend/src/test/helpers/distSim/rng.ts` 的 `inSeedOrder`（依這一輪自己取的名字排，例如筆記或標籤的標題、指標的前綴、訂閱的標題，
   或產生器用 rng 做出的 id；逐字元比較，所以 Postgres 與 PGlite 一樣；同名的兩列直接報錯），或測試自己依建立順序記的清單。
   不依伺服器或 `randomUUID` 給的 id 排（`ORDER BY id`），也不用沒有 `ORDER BY` 的查詢、`Math.random`、真的時鐘。否則紅的種子重播不出來，也釘不成固定案例。
   守門：`packages/backend/src/test/seedReplay.integration.test.ts`（同一個種子在兩組新資料庫上各跑一次 `stampedBundleWorld` 的 `writeFor`，
   以名字寫出的寫入序列與結果必須相同；改回依 id 挑就紅）。
-- **找到反例怎麼處理**：小錯同一個 PR 修掉，並把種子與最小反例寫成同檔案的 `describe("regressions …")` 固定案例；會改變行為的，用 `it.fails("FINDING …")`
+- **找到反例怎麼處理**：小錯同一個 PR 修掉，並把種子與最小反例寫成同檔案的 `describe("regressions …")` 固定案例；會改變行為的，用 `itFailsBecause(/…/)("FINDING …", …)`
   寫下最小反例，另在 PR 列出讓擁有者決定。目前行為尚待決定的（全形／半形、零寬字元、排序語系）寫成「current behaviour」案例，改行為時它會變紅。
 - **截斷使用者文字一律走 `@onden/markdown` 的 `graphemes.ts`**（`cutToUnits`、`cutToGraphemes`、`cutToCodePoints`、`cutToBytes`、`ellipsize`）。
   `String#slice(0, N)` 會切在字素中間（半個家庭 emoji、孤立代理字元「�」、少了重音的字母）。守門測試統計各檔的原始 `.slice(0, N)`，新增的必須是 id、日期、

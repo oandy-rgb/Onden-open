@@ -70,6 +70,8 @@ const { markSyncDirty, membershipChanged, liveStreamReconnected, hydrateFullBoot
 import { getAppState, setMembershipGated, resetAppState, subscribeApp } from "../lib/appStore";
 import { loadBootstrapList, importDatabase, persistBootstrap, persistRemoteNode, getAllMembershipIds, getMembershipEpoch, setMembershipEpoch, upsertCanvas } from "../lib/localDb";
 import { ApiError } from "../lib/api";
+import { noteRefusedAsTooOld, resetProtocolGate } from "../lib/protocolGate";
+import { connectionForRead } from "../lib/browserNetwork";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { getStoragePref, getStoredDirHandle, requestDirPermission, readDbFromDir } from "../lib/fileSystemStorage";
 import type { Bootstrap, Canvas, ContentNode } from "../lib/api";
@@ -585,6 +587,30 @@ describe("membership display gate (Step D fail-closed)", () => {
 });
 
 describe("reconnect retry (no stuck-offline after a failed sync)", () => {
+  it("a reconnect refused for version keeps writes queued; losing the network then overrides that reason", async () => {
+    const network = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === "/api/me") return {};
+      if (path.startsWith("/api/canvases")) return [];
+      if (path === "/api/sync") {
+        noteRefusedAsTooOld();
+        throw new ApiError(426, "client_too_old");
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+    try {
+      renderHook(() => useAppData());
+      await vi.waitFor(() => expect(getAppState().bootstrapped).toBe(true));
+      await act(async () => { window.dispatchEvent(new Event("online")); });
+      await vi.waitFor(() => expect(apiMock.mock.calls.map(([path]) => path)).toContain("/api/sync"));
+      await act(async () => { await __idleSyncEngineForTests(); });
+      expect(connectionForRead(getAppState())).toBe("update");
+      expect(getAppState().online).toBe(false);
+      act(() => { network.mockReturnValue(false); window.dispatchEvent(new Event("offline")); });
+      expect(connectionForRead(getAppState())).toBe("offline");
+      expect(getAppState().heldForUpdate).toBe(false);
+    } finally { network.mockRestore(); resetProtocolGate(); }
+  });
   it("a failed reconnect schedules a retry that recovers online when the server returns", async () => {
     vi.useFakeTimers();
     try {

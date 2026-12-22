@@ -32,4 +32,4 @@ export const lazyNoteRescues = loadedOnFirstUse<NoteRescues>(() => import("./not
 
 /** Fetches the code of all of them (lib/offlineWarmup), so a first call also works offline. */
 export const loadOnlineWriters = () =>
-  Promise.all([import("./noteHistoryWriter"), import("./blockChildWriter"), import("./blockLinkWriter"), import("./noteRescues")]);
+  Promise.all([import("./noteHistoryWriter"), import("./blockChildWriter"), import("./blockLinkWriter"), import("./noteRescues"), import("./workspaceSettings")]);

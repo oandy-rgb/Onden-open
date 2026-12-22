@@ -615,7 +615,7 @@ export async function forgetPurgedNotes(workspaceId: string, ids: readonly strin
   await eraseEventsAbout(workspaceId, ids);
   await dropQueuedWorkAbout(workspaceId, ids);
   const goneHashes = await deleteUnreferencedBlobs(content.hashes);
-  const mediaRemoved = await forgetUnreferencedMedia(workspaceId, content.mediaFiles, ids, goneHashes);
+  const mediaRemoved = await forgetUnreferencedMedia(workspaceId, content, ids, goneHashes);
   await forgetNodesInSnapshots(workspaceId, ids);
   return mediaRemoved;
 }

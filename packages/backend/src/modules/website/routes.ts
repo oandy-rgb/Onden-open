@@ -3,11 +3,10 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { DIAGRAM_LIMITS } from "@onden/markdown";
 import { Readable } from "node:stream";
-import { getWorkspaceId, withTransaction } from "../../db.js";
+import { getWorkspaceId } from "../../db.js";
 import { getDiff } from "../../git.js";
 import type { ActorCtx } from "../../types.js";
 import { requireActor, mutate } from "../../spine/mutate.js";
-import { withIdempotencyClaim } from "../../spine/idempotency.js";
 
 // Routes only — the publishing machinery lives behind modules/website/publishing/'s
 // one entry (index.ts).
@@ -20,6 +19,7 @@ import {
   buildAndEnqueueSnapshot,
   warmHandwritingPages,
   listSnapshots,
+  removeEdition,
   buildPublishPreview,
   leftOutNotes,
   blockedFromSite,
@@ -34,7 +34,7 @@ import { AttributeWriteError } from "../../services/attributeChange.js";
 import { keepSubtreeOffSite } from "../../services/siteDefault.js";
 import { PUBLISHED_KEY } from "../../services/systemAttributes.js";
 import { resolveCurrentActor } from "../../spine/currentActor.js";
-import { parseBody, uuidParam } from "../../routes/params.js";
+import { parseBody, uuidParam, uuidQuery } from "../../routes/params.js";
 
 const router = new Hono<{ Variables: { actor: ActorCtx | null } }>();
 
@@ -164,10 +164,7 @@ router.post("/publish", async (c) => {
   // Handwriting pages are drawn here, before the transaction, not inside it
   // (a preview before this publish has drawn them already).
   await warmHandwritingPages(workspaceId, actor, snapshotOpts);
-  const created = await withIdempotencyClaim(workspaceId, (claim) => withTransaction(async () => {
-    await claim();
-    return buildAndEnqueueSnapshot(workspaceId, actor, { ...snapshotOpts, expectedHash: input.preview_hash });
-  }));
+  const created = await buildAndEnqueueSnapshot(workspaceId, actor, { ...snapshotOpts, expectedHash: input.preview_hash });
   // Marked notes this snapshot leaves out: a publish that is "successful" but
   // empty must say why (same list as the preview).
   return c.json({ snapshot: created, url: created.artifact_ref, queued: true, left_out: await leftOutNotes(workspaceId, actor) }, 201);
@@ -186,6 +183,13 @@ router.get("/git/diff/:hash", async (c) => {
   return c.text(diff);
 });
 
+router.post("/snapshots/:snapshotId/remove", async (c) => {
+  const workspaceId = await getWorkspaceId();
+  const actor = await siteAdmin(c.get("actor"), workspaceId);
+  await removeEdition(actor, workspaceId, uuidParam(c, "snapshotId"));
+  return c.json({ removed: true });
+});
+
 router.get("/snapshots", async (c) => {
   // Publish back-office metadata (titles, node counts, artifact refs) — admin-only,
   // matching the other manage surfaces on this router.
@@ -198,7 +202,7 @@ router.get("/site", async (c) => {
   const workspaceId = await getWorkspaceId();
   // The latest snapshot minus takedowns (loadServedSite) — the SINGLE source
   // shared with the zip export and the static host push.
-  const site = await loadServedSite(workspaceId);
+  const site = await loadServedSite(workspaceId, uuidQuery(c, "edition", { optional: true }));
   // The ETag is the served content's own version, so a takedown changes it and
   // no stale copy is ever confirmed. The SSR renderer sends it back and, on
   // 304, keeps its already-shaped copy instead of downloading and parsing the

@@ -27,7 +27,9 @@ export default function SiteRender({ data, page, mode, viewport, className, empt
   const editing = useMemo(() => (emptyLabel === undefined ? undefined : { emptyLabel, addLabel, word }), [emptyLabel, addLabel, word]);
   const node = page.kind === "note" ? nodeOf(data, page.noteId) : undefined;
   const tag = page.kind === "tag" ? data.design.tag_pages[page.tagId] : undefined;
-  const style = { style: data.design.style, css: data.design.css, home: usesLegacyHome(data.design) ? data.design.legacy_home : null };
+  const home = usesLegacyHome(data.design) ? data.design.legacy_home : null;
+  const space = data.design.reading.space && (!!node || !!tag || (page.kind === "home" && !home));
+  const style = { space, style: data.design.style, css: data.design.css, home };
   return (
     <SiteScope design={style} mode={mode} viewport={viewport} className={className}>
       <SiteHeader data={data} editing={editing} />

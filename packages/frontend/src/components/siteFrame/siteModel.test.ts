@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defaultFrames, type SiteRow } from "@onden/site";
-import { adjacentNotes, backlinksOf, coverImage, noteDate, noteTree, readSiteData, showsDate, usesDiagrams } from "./siteModel";
+import { adjacentNotes, backlinksOf, coverImage, noteDate, notePath, noteTree, readSiteData, showsDate, usesDiagrams } from "./siteModel";
 import { sortChildren } from "../../lib/childOrder";
 import type { PublishedNode } from "../templates/publishedCore";
 
@@ -22,6 +22,16 @@ describe("readSiteData", () => {
 
 describe("page helpers", () => {
   const design = readSiteData({ payload: { nodes: [], presentation: {} } }).design;
+
+  it("indexes a long list once and keeps addresses local to the served snapshot", () => {
+    let reads = 0;
+    const notes = Array.from({ length: 2000 }, (_, i) => ({
+      ...n(String(i)), get slug() { reads++; return "page-" + i; },
+    }));
+    for (let i = 0; i < notes.length; i++) expect(notePath(notes, "page-" + i)).toBe("/site/page-" + i);
+    expect(reads).toBeLessThanOrEqual(3 * notes.length);
+    expect(notePath([n("0", { slug: "renamed" })], "renamed")).toBe("/site/renamed");
+  });
 
   it("a date shows only for notes with a date tag", () => {
     expect(showsDate({ tags: ["文章"] }, ["文章"])).toBe(true);

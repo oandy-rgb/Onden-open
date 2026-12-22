@@ -258,8 +258,10 @@
   確認還原沒問題後 `sudo docker compose -p onden-vps … exec postgres psql -U onden -d postgres -c 'DROP DATABASE "onden_before_restore_<時間>";'`。下一次還原開始時會列出還在的複本與大小。
   `deploy-vps.sh` 在 90% 拒絕部署時只列 `before-*` 映像標籤，這些複本也要看。
 - 每次部署約多 2.7 GB 建置快取；`deploy-vps.sh switch` 做完會自動清掉（業主 2026-11-14 同意；只清建置快取，不動映像、回滾點與 release 目錄），
-  下一次建置因此從頭來、會慢一些。`docker builder prune` 可能刪掉執行中映像的內容，所以腳本清完會逐一確認執行中映像與回滾映像都還建得出容器，
-  壞了會印 `IMAGE DAMAGED AFTER PRUNE`。
+  下一次建置因此從頭來、會慢一些。`deploy-vps.sh build` 在 90% 磁碟門檻檢查之前也先清一次建置快取，免得可回收的快取把部署擋下
+  （清的範圍與上面同一項同意相同，只是提早；正常情況快取在上次切換後已清過，這次多半沒東西可清）。
+  `docker builder prune` 可能刪掉執行中映像的內容，所以兩次清理之後腳本都會逐一確認執行中映像與回滾映像都還建得出容器，
+  壞了會印 `IMAGE DAMAGED AFTER PRUNE`：建置前那次發現就停下、不建置；切換後那次只印出來，不復原這次部署。
   磁碟逼近 85% 時先清再部署（最近一次紀錄：87%，剩 7.4 GB，未清理）。
 
 ## 連線與登入診斷（原 AGENTS.md「驗證與完成條件」）

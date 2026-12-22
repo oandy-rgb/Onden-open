@@ -7,7 +7,7 @@ import { q } from "../db.js";
 import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
 import { publicSite } from "./publicSite.js";
-import { mediaReferences, mediaUpload } from "./mediaOwners.js";
+import { drawnFileBeingRemoved, mediaReferences, mediaUpload } from "./mediaOwners.js";
 import { canReadNode, canReadRetainedNode } from "./readPolicy.js";
 
 // Read gate for a media asset served by GET /api/media/:filename. Media files
@@ -36,7 +36,11 @@ export async function canReadMedia(
   workspaceId: string,
   /** Judge the public-site rule against this site payload instead of the
    *  served snapshot (the publish preview asks "public after this publish?"). */
-  opts: { site?: Record<string, unknown> } = {},
+  opts: {
+    site?: Record<string, unknown>;
+    /** The bytes are not on this disk: a restore asks who may put them there. */
+    missing?: boolean;
+  } = {},
 ): Promise<boolean> {
   // A claimed upload belongs to the first note saved with it
   // (services/mediaOwners.ts): that note decides, whoever has referenced the
@@ -53,10 +57,13 @@ export async function canReadMedia(
   // a file claims it — body, attribute or presentation (D56) — and migrations
   // 095 and 107 claimed the files referenced before that, so what is left is
   // a fresh upload not saved into a note yet, or one whose owning note was
-  // deleted for good. Its uploader alone may read it. Deliberately not the
+  // deleted for good and left no note of its own space that references it
+  // (services/purgedContent.ts forgetUnreferencedMedia, which marks it released: no later save claims it,
+  // mediaOwners.claimUploadedMedia). Its uploader alone may read it. Deliberately not the
   // oldest-reference rule below: a reference anyone adds to an older note of
   // their own would hand them, and that note's whole space, the file.
   if (upload) return actor !== null && upload.uploader === actor.id;
+  if (!opts.missing && drawnFileBeingRemoved(filename, upload)) return false;
   // Files with no upload record — imported ones (imported_media: one copy per
   // content, shared by every note that imported it) and files from before
   // media_uploads (migration 090) — have no owner row: the rules below.

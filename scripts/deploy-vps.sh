@@ -46,6 +46,20 @@ keep_rollback() {
 FN
 )
 
+# Runs on the VPS after each `docker builder prune`. A prune has been suspected of taking image content with it
+# (docs/agents/deploy.md): prove each image that runs or can be rolled back to still makes a container. Prints
+# IMAGE DAMAGED AFTER PRUNE for each one that does not and returns 1; the caller decides whether to stop.
+CHECK_IMAGES_FN=$(cat <<'FN'
+images_still_run() {
+  local img c bad=0
+  for img in $(docker images 'onden-vps-*' --format '{{.Repository}}:{{.Tag}}' | grep -E ':(latest|before-[0-9a-f]+)$'); do
+    c=$(docker create "$img" true 2> /dev/null) && docker rm "$c" > /dev/null || { echo "IMAGE DAMAGED AFTER PRUNE: $img (rebuild it from its release directory)"; bad=1; }
+  done
+  return $bad
+}
+FN
+)
+
 cmd=${1:-}; shift || true
 target=""; svcs="frontend"
 for a in "$@"; do
@@ -80,7 +94,7 @@ build() {
   fi
   upload
   echo "== build $svcs at tree $tree"
-  { printf '%s\n' "$KEEP_ROLLBACK_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}" "${ONDEN_STOP_NIGHTLY:-0}"
+  { printf '%s\n' "$KEEP_ROLLBACK_FN" "$CHECK_IMAGES_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}" "${ONDEN_STOP_NIGHTLY:-0}"
 {
 set -euo pipefail
 ROOT=/srv/onden; sha=$1; tree=$2; svcs=${3//,/ }
@@ -108,6 +122,12 @@ case "$owner" in
 esac
 keep_rollback 1
 echo "rollback sets kept for this build: $(docker images 'onden-vps-backend' --format '{{.Tag}}' | grep '^before-' | tr '\n' ' ')"
+# Reclaim build cache before the disk guard. A build can temporarily need several GB, and
+# the post-switch prune is too late when the host is already near the limit. Prod is still running here, so a
+# damaged running or rollback image stops the build before anything else changes.
+echo "-- prune build cache before disk check"
+docker builder prune -f 2>&1 | tail -1 || true
+images_still_run || { echo "an image that runs or can be rolled back to was damaged by the prune: not building"; exit 1; }
 used=$(df --output=pcent / | tail -1 | tr -dc 0-9)
 if [ "$used" -ge 90 ]; then
   echo "disk $used% used: drop the oldest before-* tags first (docs/agents/deploy.md)"; docker images 'onden-vps-*' --format '{{.Repository}}:{{.Tag}} {{.CreatedSince}}' | grep before-; exit 1
@@ -131,7 +151,7 @@ REMOTE
 switch() {
   upload
   echo "== switch to $sha ($svcs)"
-  out=$({ printf '%s\n' "$KEEP_ROLLBACK_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}" "${USER:-?}@$(hostname -s)" | tee /dev/stderr
+  out=$({ printf '%s\n' "$KEEP_ROLLBACK_FN" "$CHECK_IMAGES_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}" "${USER:-?}@$(hostname -s)" | tee /dev/stderr
 {
 set -euo pipefail
 ROOT=/srv/onden; sha=$1; tree=$2; svcs=${3//,/ }; who=$4
@@ -186,11 +206,8 @@ keep_rollback 2
 # Build cache only (owner, 2026-11-14: after every deploy): two builds regrow it by ~18% of the disk. Images, the
 # before-* rollback tags and the release directories are not touched; the next build is slower by the cold cache.
 docker builder prune -f 2>&1 | tail -1 || true
-# A prune has been suspected of taking image content with it (docs/agents/deploy.md): prove each image that runs or
-# can be rolled back to still makes a container. A loss does not undo this deploy; it has to be seen.
-for img in $(docker images 'onden-vps-*' --format '{{.Repository}}:{{.Tag}}' | grep -E ':(latest|before-[0-9a-f]+)$'); do
-  c=$(docker create "$img" true 2> /dev/null) && docker rm "$c" > /dev/null || echo "IMAGE DAMAGED AFTER PRUNE: $img (rebuild it from its release directory)"
-done
+# A loss does not undo this deploy; it has to be seen.
+images_still_run || true
 echo "PREV=$prev"
 echo "BUILD_ID=$build_id"
 echo "BACKUP=$backup"

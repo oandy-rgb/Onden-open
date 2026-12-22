@@ -1,7 +1,7 @@
 # 日子時間線：資料與任務
 
 > 狀態：現行
-> 涵蓋：packages/markdown/src/taskTime.ts, packages/markdown/src/dayItems.ts, packages/markdown/src/taskReminder.ts, packages/backend/src/modules/tasks/focus.ts, packages/backend/src/modules/tasks/pushReminders.ts, packages/backend/src/modules/tasks/blockTasks.ts, packages/backend/db/migrations/147_tasks_into_notes.sql, packages/backend/db/migrations/148_focus_sessions.sql, packages/frontend/src/modules/daily/day/**, packages/frontend/src/modules/daily/JournalScreen.tsx, packages/frontend/src/lib/dueSoonNotify.ts, packages/frontend/src/lib/webPush.ts
+> 涵蓋：packages/markdown/src/taskTime.ts, packages/markdown/src/dayItems.ts, packages/markdown/src/taskReminder.ts, packages/backend/src/modules/tasks/focus.ts, packages/backend/src/modules/tasks/pushReminders.ts, packages/backend/src/modules/tasks/blockTasks.ts, packages/backend/db/migrations/147_tasks_into_notes.sql, packages/backend/db/migrations/148_focus_sessions.sql, packages/frontend/src/modules/daily/day/**, packages/frontend/src/modules/daily/JournalScreen.tsx, packages/frontend/src/lib/dueSoonNotify.ts, packages/frontend/src/lib/webPush.ts, packages/frontend/src/lib/pushStatus.ts, packages/frontend/src/lib/dueSoonRunner.ts
 
 被取代的設計（日記頁曾有時間軸與右欄、收工、2026-10-31 改版前後的畫面分工、當時的參考與待辦）在 [day-timeline-history.md](day-timeline-history.md)。
 業主 2026-10-30：「時間線直接開始好了，反正之後還會改。」
@@ -148,7 +148,7 @@ API（都在 tasks 模組的 `/api/tasks/focus` 之下，模組關閉時寫入�
 
 兩條路送同一個提醒：
 
-1. **App 開著**（`useDueSoonNotifications`）：每 15 秒用手上的待辦清單核對，到了就用服務工作者顯示通知。已響的記在這台裝置。需要先在任務頁開啟通知。
+1. **App 開著**（`useDueSoonNotifications`）：每 15 秒用手上的待辦清單核對，到了就用服務工作者顯示通知。已響的記在這台裝置。需要先在任務頁開啟通知；開啟後才載入輪詢的程式（`lib/dueSoonRunner.ts`），離線預熱會先抓好。
 2. **App 沒開、手機鎖屏、分頁被凍結**：伺服器每分鐘（`modules/tasks/pushReminders.ts`）找「時刻已到、還沒送過」的任務，用 Web Push 送到
    （開了自己節點傳輸、有多台自己的節點時，這一輪只在值班那台跑：`services/dutyNode.ts` 的 `onlyOnDuty`；只有一台時照舊。）
    有權讀這個任務的人、所有已開啟鎖屏提醒的裝置。Onden 的任務沒有「擁有者」或「指派對象」，所以對象就是**能讀到這個任務的成員**（與待辦清單給誰看相同，
@@ -248,6 +248,7 @@ daily 模組關掉時任務頁照常（只是看不到快速記錄那類項目�
 
 擁有者 2026-12-08 看完行事曆模型：「直接做吧」；又補「我覺得要渲染成新版，舊的時間軸不好用」。原本的「今天／接下來／隨時／某天」四個分頁拿掉。
 
+- **平板日期導覽**。寬版行事曆上方的前後箭頭各占至少一個觸控目標的寬度（`--onden-tap`），讓兩邊的可按範圍不重疊。
 - **一個時間格**（`day/TimeGrid.tsx`）：一天、3 天、週共用。左邊每小時一行的刻度，每天一欄，東西依開始與結束放在對應高度（`HOUR_PX` 每小時一樣高，`timeGridLayout.ts`），
   今天的欄有紅色的現在線；最上面一條「這天要做 N」（那天有日期、沒時段的任務，點開列出、可以拖進時段），最下面一排「到期」（截止日是那天的任務，`useGridDays` 的 `dueItemsOn`）。
   **不折疊空的時段**（舊的 `foldEmptyHours` 已刪），打開時捲到現在附近。排了時段的任務是白底、加框、有勾選框；專注紀錄是淡色實底；外部行事曆照舊是虛線、唯讀。

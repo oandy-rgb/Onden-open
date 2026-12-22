@@ -1,7 +1,7 @@
-// #2361: the sign-in check at start-up (better-auth GET /get-session) has a deadline. On a Wi-Fi with no way out a
+// #2361: the sign-in check at start-up (lib/sessionStore, GET /get-session) has a deadline. On a Wi-Fi with no way out a
 // request is neither answered nor failed until the connection times out; the check waited for that, and LoginGate
 // stayed on 「Loading…」. Failed instead, it is "cannot reach the server" and LoginGate opens the account this device
-// last verified, offline (LoginGateSessionFailure.test.tsx). Runs the real auth client over a fetch that never answers.
+// last verified, offline (LoginGateSessionFailure.test.tsx). Runs the real client (lib/auth-client) over a fetch that never answers.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const asked: Array<{ url: string; method: string; signal: AbortSignal | null }> = [];
@@ -9,7 +9,7 @@ const asked: Array<{ url: string; method: string; signal: AbortSignal | null }> 
 beforeEach(() => {
   asked.length = 0;
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-  // The client keeps the fetch it was created with: stub it before importing the module.
+  // better-auth's client (signing in) keeps the fetch it was created with: stub it before importing.
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const signal = init?.signal ?? null;
     asked.push({ url: String(input), method: init?.method ?? "GET", signal });
@@ -39,6 +39,7 @@ describe("the sign-in check on a network that never answers", () => {
 
   it("leaves signing in alone: a sign-in keeps waiting for its answer", async () => {
     const { authClient } = await import("../lib/auth-client");
+    await import("../lib/authActions"); // loaded on use: have it, so the clock below only times the request
     let outcome: unknown = "waiting";
     void authClient.signIn.email({ email: "a@example.test", password: "test input" }).then(() => { outcome = "settled"; }, () => { outcome = "settled"; });
     await vi.advanceTimersByTimeAsync(5 * SESSION_CHECK_DEADLINE_MS);

@@ -26,6 +26,7 @@ interface Props {
   description?: string;
   canonical: string;
   variant: SiteHeadVariant;
+  space?: boolean;
   /** The shared-link picture of this page (absolute address); without one the site's logo, when it has one. */
   image?: { url: string; alt?: string };
 }
@@ -42,7 +43,7 @@ const hasHeader = data.design.boxes.header !== null;
   <head>
     <SiteHead site={{ ...site, accent: data.design.style.accent } as SiteHeadSite} pageTitle={pageTitle} description={description} canonical={canonical} variant={variant} image={image} />
     {hasHeader && <link rel="x-site-search" href="/site/search.idx/" />}
-    <style is:inline set:html={styleCss(data.design.style, "html.onden-site, .site-scope")} />
+    <style is:inline set:html={styleCss(data.design.style, "html.onden-site, .site-scope", { space: Astro.props.space ?? (variant === "article" && data.design.reading.space) })} />
   </head>
   <body>
     <div class="site-scope">

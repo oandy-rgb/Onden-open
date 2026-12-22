@@ -446,12 +446,16 @@ describe.skipIf(!isTestDb)("a snapshot carries the earlier versions", () => {
       await seedQ(`UPDATE ink_chunks SET created_at = now() - interval '30 days'`);
       await collectOrphanBlobs();
     });
-    // Page order varies with note ids. Exercise a chunked drawing first even when a text version sorts before it.
-    const manifest = pages.flatMap((p) => p.items).find((i) => i.kind === "ink_manifest")!;
-    const drawing = pages.flatMap((p) => p.items).find((i) => i.kind === "version" && i.version.contentHash === manifest.hash)!;
-    const drawingPage = { ...pages[firstHistory]!, items: [drawing] };
-    expect(await codeOf(onNode(b, () => applyJoinPage(drawingPage)))).toBe("join_history_content_gone");
-    expect(await codeOf(onNode(b, () => applyJoinPage(pages[firstHistory]!)))).toBe("join_history_content_gone");
+    // Page order varies with note ids, so the versions tried are picked by what the cleanup took, not by their page: a drawing (chunked) and a text. The first
+    // history page may name only content that is still here (a text a note shows now), and is then taken as it is
+    const versions = pages.flatMap((p) => p.items).filter((i): i is Extract<HistoryItem, { kind: "version" }> => i.kind === "version");
+    const held = new Set((await onNode(b, () => q<{ h: string }>(`SELECT hash AS h FROM blobs UNION SELECT hash FROM ink_manifests`))).rows.map((r) => r.h));
+    const taken = (of: (v: { unit: string }) => boolean) => versions.find((i) => of(i.version) && i.version.contentHash !== null && !held.has(i.version.contentHash));
+    const drawing = taken((v) => v.unit !== "body"), text = taken((v) => v.unit === "body");
+    expect([!!drawing, !!text], "control: the cleanup took the content of a drawing and of a text").toEqual([true, true]);
+    for (const item of [drawing!, text!]) {
+      expect(await codeOf(onNode(b, () => applyJoinPage({ ...pages[firstHistory]!, items: [item] })))).toBe("join_history_content_gone");
+    }
     await onNode(b, async () => { for (const page of pages) await applyJoinPage(page); });
     await finish(b);
     await receivedEqualsSource(b);

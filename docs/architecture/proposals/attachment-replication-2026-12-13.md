@@ -35,7 +35,7 @@
 | 大手寫的舊版本（`ink_manifests`、`ink_chunks`） | 資料庫；主鍵（筆記, 雜湊），對筆記 `ON DELETE CASCADE`（`packages/backend/db/migrations/203_ink_chunks.sql:13-36`） | 超過 192 × 1024 個 UTF-16 字元的手寫值切塊存（`packages/backend/src/services/inkChunks.ts:19-20`） | 手寫的歷史 | `separate`，「as blobs, decided after launch」（`:293-300`） | 不帶 | 不帶 |
 | 手寫**目前**的值 | `node_attributes`（有標記的表） | 一般寫入 | 畫面 | `stamped`，已經跟著修改包走 | 帶 | 帶 |
 | 媒體檔的位元組 | 伺服器：`<STORE>/media/<名字>`（`packages/backend/src/services/mediaStore.ts:11`）；瀏覽器版與手機節點：OPFS 或 IndexedDB（`packages/backend/src/browser/mediaStorage.ts:1-6`）。兩者都經同一個介面 `MediaFiles`（`packages/backend/src/services/mediaFiles.ts:38-59`） | `storeMedia`（`packages/backend/src/services/media.ts:78-126`）；伺服器自己產生的網站手寫頁 `storeGeneratedMedia`（`:139-148`）；備份還原 `restoreMediaFile`（`media.ts:241`，由 `packages/backend/src/services/backupRestore.ts:726` 呼叫） | `GET /api/media/:filename`（`packages/backend/src/routes/media.ts:69-142`）、備份、匯出 | 不在資料庫，沒有分類 | 不帶 | 備份檔的 `attachments/`（`packages/backend/src/services/backupArchive.ts:483`） |
-| 上傳紀錄 `media_uploads`：名字、上傳者、屬於哪則筆記 | 資料庫（`packages/backend/db/migrations/090_media_uploads.sql:9-14`、`095_media_owner.sql:9`） | 上傳時寫（`media.ts:96-100`）、網站手寫頁（`media.ts:143-147`）、備份還原（`backupRestore.ts:831`）；筆記第一次存檔引用它時填 `node_id`（`packages/backend/src/services/mediaOwners.ts:22-27`）；所屬筆記被刪時清成空（`packages/backend/db/migrations/095_media_owner.sql:9` 的 `ON DELETE SET NULL`），永久刪除時改歸最舊的引用者（`packages/backend/src/services/purgedContent.ts:227-235`） | 讀檔的權限 `canReadMedia`（`packages/backend/src/services/mediaAccess.ts:33-59`） | `separate`，「attachments, after launch」（`:313-316`） | 不帶；加入的那台必須沒有任何列（`snapshotTables.json:9` 的 `files`） | — |
+| 上傳紀錄 `media_uploads`：名字、上傳者、屬於哪則筆記 | 資料庫（`packages/backend/db/migrations/090_media_uploads.sql:9-14`、`095_media_owner.sql:9`） | 上傳時寫（`media.ts:96-100`）、網站手寫頁（`media.ts:143-147`）、備份還原（`backupRestore.ts:831`）；筆記第一次存檔引用它時填 `node_id`（`packages/backend/src/services/mediaOwners.ts:22-27`）；所屬筆記被刪時清成空（`packages/backend/db/migrations/095_media_owner.sql:9` 的 `ON DELETE SET NULL`），永久刪除時改歸「和被刪筆記同一個空間」中最舊的引用者，沒有就留空（`packages/backend/src/services/purgedContent.ts` 的 `forgetUnreferencedMedia`） | 讀檔的權限 `canReadMedia`（`packages/backend/src/services/mediaAccess.ts:33-59`） | `separate`，「attachments, after launch」（`:313-316`） | 不帶；加入的那台必須沒有任何列（`snapshotTables.json:9` 的 `files`） | — |
 | 匯入去重索引 `imported_media`：（工作區, 人, 雜湊, 副檔名）→ 名字 | 資料庫（`packages/backend/db/migrations/082_imported_media.sql:5-12`） | 匯入時（`media.ts:104-125`） | 同一份檔再匯入一次時沿用舊名字 | `separate`，同上（`:317-320`） | 不帶（`snapshotTables.json:15`） | — |
 | 網站快照引用了哪些檔 `snapshot_media` | 資料庫（`packages/backend/db/migrations/132_snapshot_media.sql:20-27`） | 發布 | 匿名讀檔的判斷 | `undecided`（`:399-402`） | 不帶（`snapshotTables.json:16`） | — |
 
@@ -88,7 +88,7 @@
 | `held` | **這台**有沒有完整的位元組（驗過雜湊）、什麼時候拿到、最後一次被讀的時間（快取清理用） | 這台的紀錄：放在另一張 `node-local` 表 `media_held`，不跟著走 |
 
 - **類別**：`media_files` 與 `media_claims` 都是 `separate`、「寫一次、聯集」的表，和 `note_versions` 同一類（`syncClasses.json` 的 `note_versions`：「minted once by the node that wrote it and never changed, so copies cannot conflict」）；**沒有**有標記的單位，合併只有聯集。由**寫檔的那一台**寫：`storeMedia`（上傳與匯入）與 `restoreMediaFile`（備份還原）在同一筆交易寫目錄列與 `media_uploads`；位元組在交易前就已經持久化（`media.ts:55-57`），所以目錄列提交時檔一定在這台。
-- **`media_uploads` 的去向**：它的三欄（名字、上傳者、所屬筆記）併進 `media_files`；`canReadMedia` 改讀目錄表。這樣收的那台和寫的那台用同一份資料判斷讀檔權限，消除第 1.3 節第三列的分歧。`media_uploads` 在第 1 批改成由目錄表衍生的檢視或直接取代讀它的地方：`mediaOwners.ts:50-56`、`mediaAccess.ts:47`、`purgedContent.ts:119`、`backupRestore.ts:967`、`handwritingPages.ts:86`；寫它的地方：`media.ts:96-100`、`:143-147`、`backupRestore.ts:831`、`mediaOwners.ts:25-28`、`purgedContent.ts:227-235`。
+- **`media_uploads` 的去向**：它的三欄（名字、上傳者、所屬筆記）併進 `media_files`；`canReadMedia` 改讀目錄表。這樣收的那台和寫的那台用同一份資料判斷讀檔權限，消除第 1.3 節第三列的分歧。`media_uploads` 在第 1 批改成由目錄表衍生的檢視或直接取代讀它的地方：`mediaOwners.ts:50-56`、`mediaAccess.ts:47`、`purgedContent.ts:119`、`backupRestore.ts:967`、`handwritingPages.ts:86`；寫它的地方：`media.ts:96-100`、`:143-147`、`backupRestore.ts:831`、`mediaOwners.ts:25-28`、`purgedContent.ts` 的 `forgetUnreferencedMedia`。
 - **網站手寫頁（`ink-<sha256>.svg`）不進目錄、不複製**：它是值班節點發布時由畫算出的衍生檔（`storeGeneratedMedia`，`media.ts:128-148`），和 `publish_snapshots`（`node-local`，`syncClasses.json:217-220`）一樣屬於值班那台；換一台值班就重新發布產生。這樣兩版程式渲染結果不同、`INK_PAGE_RENDER_VERSION` 卻沒變時，也不會觸發 `media_clash` 讓交換卡住。
 - **`imported_media`**：只是「這個人再匯入同一份檔時沿用舊名字」的索引，標成 `node-local`。另一台再匯入同一份檔會得到新名字，多存一份，不會錯【推論】。
 - **`snapshot_media`**：發布只在值班的節點做（傳輸提案第 2.13 節），它是那台發布快照的衍生，標成和 `publish_snapshots` 相同的分類：`node-local`（`syncClasses.json:217-220`）。
@@ -96,12 +96,12 @@
 
 ### 2.3 所屬筆記：只同步第一次認領，「現在歸誰」是檢視
 
-今天「屬於第一則存檔時引用它的筆記」是本機判斷（`mediaOwners.ts:22-27`），而且之後會變：所屬筆記被刪時清成空（`095_media_owner.sql:9` 的 `ON DELETE SET NULL`），永久刪除時還有人指到的檔改歸最舊的引用者（`purgedContent.ts:227-235`）。這兩個改法若照搬到會複製的目錄，就是合併時寫回（[同步的合併只能是 join](../../decisions/sync-merge-is-join.md) 第 2 點）。所以：
+今天「屬於第一則存檔時引用它的筆記」是本機判斷（`mediaOwners.ts:22-27`），而且之後會變：所屬筆記被刪時清成空（`095_media_owner.sql:9` 的 `ON DELETE SET NULL`），永久刪除時還有人指到的檔改歸被刪筆記同一個空間中最舊的引用者（`purgedContent.ts` 的 `forgetUnreferencedMedia`；別的空間的引用者不接手，網站產生的手寫頁檔不轉手，兩者都留成沒有擁有者、只有上傳者讀得到；留成沒有擁有者的檔在 `media_uploads.released_at` 記下，之後存檔的認領 `claimUploadedMedia` 跳過它）。這兩個改法若照搬到會複製的目錄，就是合併時寫回（[同步的合併只能是 join](../../decisions/sync-merge-is-join.md) 第 2 點）。所以：
 
 - **同步的只有認領**：筆記存檔時第一次引用一個名字，寫一列 `media_claims`（名字、筆記、這筆交易的（來源、序號））。只增、寫一次、聯集。兩台離線各自認領同一個名字【推論：只有目錄列已到、還沒有人引用時才可能；上傳和第一次存檔幾乎都在同一台】，兩列都留著。
 - **「現在歸誰」是檢視**，每台由同一份狀態算出同一個答案：
   1. 認領裡（來源、序號）照 HLC 最早的那一筆，它的筆記那一代還活著 → 歸它；
-  2. 否則：最舊、還活著、還指到它的筆記（今天 `purgedContent.ts:227-235` 的規則，改成算出來、不寫回）；
+  2. 否則：和被刪筆記同一個空間中最舊、還活著、還指到它的筆記（今天 `purgedContent.ts` 的 `forgetUnreferencedMedia` 的規則，改成算出來、不寫回；別的空間的引用者與手寫頁檔不算，否則貼了網址的人與他整個空間會得到這個檔；沒人接手的檔要在目錄表上有「已釋出」的記號，第 3 點才不會被之後的認領推翻）；
   3. 都沒有 → 只有上傳者讀得到（今天 `mediaAccess.ts:59`）。
 - `canReadMedia` 讀這個檢視；永久刪除不改 `media_claims`，只讓第 1 點的「那一代還活著」變成假。
 - 理由：所屬筆記決定的是誰讀得到，讓人逐筆決定這種事沒有意義；第一階段只有業主一人，兩個答案讀的人相同。共用空間打開時要重看【推論】。

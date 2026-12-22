@@ -37,7 +37,6 @@ const RULES: Record<string, OwnerRule> = {
     exceptions: {
       "frontend/src/lib/api.ts": "the API base setting, not a note's link; api.ts is imported by the local-DB worker, which must not load the markdown pipeline",
       "frontend/src/lib/invite.ts": "the API base setting (see api.ts)",
-      "frontend/src/lib/auth-client.ts": "the API base setting (see api.ts)",
       "markdown/src/sharedContract.ts": "cleanCustomDomain strips a typed `https://` before the hostname check (the one place, for Settings and the CNAME file); not a link test",
       "backend/src/modules/website/publishing/siteRows.ts": "TEMPORARY: safeImageUrl should be isSafeImageSrc; the file is in refactor/dates-unify's change list, so it moves after that merges",
     },

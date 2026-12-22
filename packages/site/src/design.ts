@@ -78,8 +78,8 @@ export type SiteDesign = {
   css: string;
   /** Names of the tags whose notes show a date (default `文章`). */
   date_tags: string[];
-  /** Two reading behaviours that fill no box: the article's cover picture, and link preview cards. */
-  reading: { cover: boolean; preview: boolean };
+  /** Article reading preferences. Space layout leaves the saved side boxes intact. */
+  reading: { cover: boolean; preview: boolean; space?: boolean };
   /** The v2 Puck home page, kept until the owner picks a home page style. */
   legacy_home: PuckData | null;
 };

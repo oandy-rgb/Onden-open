@@ -27,6 +27,7 @@ import { writeFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { apiOnError } from "../httpError.js";
 import { q, getWorkspaceId } from "../db.js";
+import { setWorkspaceOwner } from "./helpers/setOwner.js";
 import { adminOnlySpace, joinDefaultSpace, makeSpace, putInSpace } from "./helpers/spaceFixtures.js";
 import mediaRouter from "../routes/media.js";
 import { MEDIA_DIR } from "../services/mediaStore.js";
@@ -67,6 +68,7 @@ describe.skipIf(!isTestDb)("media authorization — GET /api/media/* obeys node 
   const orphanFile = `${stamp}-orphan.webp`;
   const created: string[] = [];
 
+  let previousOwner: string | null | undefined;
   beforeAll(async () => {
     await q(`INSERT INTO workspaces (name, slug) VALUES ('Test','default') ON CONFLICT (slug) DO UPDATE SET name=EXCLUDED.name`);
     const WS = await getWorkspaceId();
@@ -87,6 +89,9 @@ describe.skipIf(!isTestDb)("media authorization — GET /api/media/* obeys node 
         [a.id, WS, a.name, a.type]);
       await joinDefaultSpace(WS, a.id, a.role);
     }
+    // Space edit access alone never grants permission to publish the whole site.
+    previousOwner = (await q<{ owner_actor_id: string | null }>("SELECT owner_actor_id FROM workspaces WHERE id=$1", [WS])).rows[0]!.owner_actor_id;
+    await setWorkspaceOwner(WS, admin.id);
     secretSpace = await adminOnlySpace(WS, `ma-secret-${stamp}`, [admin.id]);
     publishingSpace = await makeSpace(WS, `ma-publishing-${stamp}`, [{ id: admin.id, role: "manager" }], { publish: true, external_ai: true, backup: true });
 
@@ -104,7 +109,8 @@ describe.skipIf(!isTestDb)("media authorization — GET /api/media/* obeys node 
     await restrict(restricted.rows[0]!.id);
   });
 
-  afterAll(() => {
+  afterAll(async () => {
+    if (previousOwner !== undefined) await setWorkspaceOwner(await getWorkspaceId(), previousOwner);
     for (const p of created) if (existsSync(p)) rmSync(p, { force: true });
   });
 

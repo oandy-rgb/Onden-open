@@ -290,6 +290,38 @@ describe("reviewScope", () => {
   });
 });
 
+describe("aiAnswerer", () => {
+  const space = "5a1f0c2e-0000-4000-8000-0000000000a1";
+  const role = "7e000000-0000-4000-8000-000000000001";
+  it("is a map of space id → the AI chosen there, the way it runs and when; null clears it", () => {
+    expect(isPrefKey("aiAnswerer")).toBe(true);
+    for (const good of [
+      { [space]: { roleId: role, at: 1 } }, { [space]: { roleId: role, runtime: "mcp", at: 1_700_000_000_000 } },
+      { [space]: { roleId: null, at: 5 } }, // forgotten, kept as a dated mark
+      { "-": { roleId: role, at: 1 } }, {}, null,
+    ]) expect(parsePref("aiAnswerer", good), JSON.stringify(good)).toEqual({ ok: true, value: good });
+    for (const bad of [
+      { [space]: "r1" }, { [space]: {} }, { [space]: { roleId: role } }, { [space]: { roleId: "", at: 1 } },
+      { [space]: { roleId: "r1", at: 1 } }, // not an AI's id
+      { sp1: { roleId: role, at: 1 } }, // not a space id
+      { [space]: { roleId: role, runtime: "ssh", at: 1 } }, { [space]: { roleId: role, at: 0 } }, { [space]: { roleId: role, at: 1.5 } },
+      { [space]: { roleId: role, at: 1, extra: 1 } }, [role], "x", 1,
+    ]) expect(parsePref("aiAnswerer", bad), JSON.stringify(bad)).toEqual({ ok: false });
+  });
+
+  it("refuses a time more than a day ahead (a clock that is badly wrong would win every merge), and keeps one a little ahead", () => {
+    expect(parsePref("aiAnswerer", { [space]: { roleId: role, at: Date.now() + 3600_000 } }).ok).toBe(true);
+    expect(parsePref("aiAnswerer", { [space]: { roleId: role, at: Date.now() + 2 * 24 * 3600_000 } })).toEqual({ ok: false });
+    expect(parsePref("aiAnswerer", { [space]: { roleId: role, at: 8.64e15 } })).toEqual({ ok: false });
+  });
+
+  it("holds at most 200 entries", () => {
+    const entries = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`5a1f0c2e-0000-4000-8000-${String(i).padStart(12, "0")}`, { roleId: role, at: 1 }]));
+    expect(parsePref("aiAnswerer", entries(200)).ok).toBe(true);
+    expect(parsePref("aiAnswerer", entries(201))).toEqual({ ok: false });
+  });
+});
+
 describe("recentStickers", () => {
   const id = "3f1c2b6e-1d4a-4c59-9a43-0a6f6d2f7b10";
   it("is a known key holding at most 24 sticker ids", () => {

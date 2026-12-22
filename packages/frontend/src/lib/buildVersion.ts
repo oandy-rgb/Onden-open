@@ -5,7 +5,6 @@
 // saved first.
 
 import { setClientTooOldListener, setServerBuildListener } from "./api";
-import { SESSION_KEYS, writeSession } from "./sessionPrefs";
 import { setNewVersionAvailable } from "./newVersion";
 import { BUILD_ID, reloadForNewVersion, isNewerServerBuild, type ReloadVerdict } from "./lazyWithReload";
 
@@ -37,6 +36,5 @@ export function noteServerBuild(serverBuild: string | null): void {
 /** 「有新版，重新載入」: reload once no text lives only in memory. Anything but
  *  `safe`: the page stays, and the verdict says why. */
 export async function reloadForNewBuild(): Promise<ReloadVerdict> {
-  if (latestServerBuild) writeSession(SESSION_KEYS.buildNotice, latestServerBuild); // unwritten: at worst we ask again
-  return reloadForNewVersion();
+  return reloadForNewVersion({ serverBuild: latestServerBuild ?? undefined });
 }

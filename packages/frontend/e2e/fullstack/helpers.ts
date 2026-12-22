@@ -438,8 +438,11 @@ export async function openJournalPanel(page: Page, tasks = "Tasks"): Promise<Loc
  *  folds the notes sidebar away and adds a second .note-document. Clears both; the device copy once per
  *  tab session, so a test that opens side by side and reloads still sees what it chose. */
 export async function closeSideBySide(request: APIRequestContext, target: Page | BrowserContext): Promise<void> {
-  const closed = await request.put("/api/me/prefs/splitPane", { ...H, data: { value: null } });
-  expect(closed.ok(), "close any side-by-side pane left by another spec").toBe(true);
+  // The desktop's own value, and the one from before each kind of screen had its own (read when the former is empty).
+  for (const key of ["splitPane.desktop", "splitPane"]) {
+    const closed = await request.put(`/api/me/prefs/${key}`, { ...H, data: { value: null } });
+    expect(closed.ok(), "close any side-by-side pane left by another spec").toBe(true);
+  }
   await target.addInitScript(() => {
     if (sessionStorage.getItem("onden-e2e-one-pane")) return;
     sessionStorage.setItem("onden-e2e-one-pane", "1");

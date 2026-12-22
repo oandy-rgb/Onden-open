@@ -7,8 +7,11 @@ import { resetAppState } from "../lib/appStore";
 import { applyUrlRight, getSplit, requestSplitOpen, setRight, splitDrag } from "../lib/splitViewStore";
 import { notePress } from "../lib/splitView";
 import { useSplitView } from "../hooks/useSplitView";
-import { getModuleAddress, setModuleAddress } from "../lib/moduleAddress";
-import { getGraphFocus, setGraphFocus } from "../hooks/useUrlLocation";
+import { useWorkspacePanes } from "../hooks/useWorkspacePanes";
+import { useNodeCreation } from "../hooks/useNodeCreation";
+import type { Canvas } from "../lib/api";
+import { setModuleAddress } from "../lib/moduleAddress";
+import { dropStaleOverlayMarker, navigate, setGraphFocus, useGraphFocus, useUrlSync } from "../hooks/useUrlLocation";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
 
 const toasts = vi.hoisted(() => [] as string[]);
@@ -16,6 +19,7 @@ vi.mock("../lib/appStore", async (original) => ({ ...(await original<typeof impo
 const dayNotes = vi.hoisted(() => ({ openToday: vi.fn(async () => null as { node: { id: string } } | null) }));
 vi.mock("../lib/data", async (original) => ({ ...(await original<typeof import("../lib/data")>()), dayNotes }));
 
+const workspace = { ...noWorkspaceData.workspace, id: "ws" };
 const node = (id: string, over: Partial<ContentNode> = {}): ContentNode =>
   ({ id, title: id, slug: id, markdown: "", node_type: "content", source_type: "manual", parent_id: null, updated_at: "2026-10-01T00:00:00Z", ...over }) as ContentNode;
 
@@ -37,7 +41,7 @@ function setup(initial: Partial<Where>) {
 }
 
 beforeEach(() => {
-  resetAppState({ data: { ...noWorkspaceData, nodes: [node("a"), node("b", { updated_at: "2026-10-30T00:00:00Z" }), node("c", { updated_at: "2026-10-20T00:00:00Z" })] }, online: true });
+  resetAppState({ data: { ...noWorkspaceData, workspace, nodes: [node("a"), node("b", { updated_at: "2026-10-30T00:00:00Z" }), node("c", { updated_at: "2026-10-20T00:00:00Z" })] }, online: true });
   Object.values(calls).forEach((fn) => fn.mockClear());
   toasts.length = 0;
   dayNotes.openToday.mockClear();
@@ -45,16 +49,259 @@ beforeEach(() => {
 afterEach(() => { setRight(null); applyUrlRight(null); splitDrag.cancel(); });
 
 describe("useSplitView", () => {
+  it("exchanges both trails and the active side, including its forward branch", () => {
+    const { result } = setup({ selectedId: "a" });
+    const p = () => result.current;
+    act(() => { p().openRight({ kind: "page", mode: "tasks" }); });
+    act(() => p().openActiveNote("b"));
+    const right = document.createElement("aside");
+    right.dataset.splitSide = "right";
+    act(() => p().capture({ target: right }));
+    const list = document.createElement("div");
+    list.className = "obsidian-sidebar";
+    list.dataset.splitSide = "left";
+    act(() => p().capture({ target: list }));
+    act(() => p().openActiveNote("c"));
+    expect(p().where.selectedId).toBe("b");
+    act(() => p().history.goBack());
+    expect(p().activeRight).toEqual({ kind: "page", mode: "tasks" });
+    act(() => p().swap());
+    expect(p().swapped).toBe(true);
+    expect(p().active).toBe("right");
+    act(() => p().history.goForward());
+    expect(p().activeRight).toMatchObject({ id: "c" });
+    act(() => p().activate("left"));
+    act(() => p().history.goBack());
+    expect(p().where.selectedId).toBe("a");
+    expect(p().split.right).toMatchObject({ id: "c" });
+    // Back past the start of the workspace pane's trail closes the second pane; the workspace keeps its note.
+    act(() => p().history.goBack());
+    expect(p().split.right).toBeNull();
+    expect(p().where.selectedId).toBe("a");
+  });
+
+  it("browser Back and Forward follow the active pane even when the last move was on the other side", async () => {
+    window.history.replaceState(null, "", "?view=notes&node=a");
+    const { result } = renderHook(() => {
+      const [id, select] = useState<string | null>("a");
+      const noop = () => {};
+      const panes = useSplitView({ mode: "notes", selectedId: id, notesView: "editor", viewTab: null,
+        openNote: select, selectTab: noop, setMode: noop, openModuleScreen: noop });
+      useUrlSync("notes", id, "editor", noop, select, noop, null, noop, undefined, panes.split.right, false, panes.paneStep);
+      return panes;
+    });
+    const p = () => result.current;
+    const traverse = async (go: () => void) => act(async () => {
+      const popped = new Promise<void>((resolve) => window.addEventListener("popstate", () => resolve(), { once: true }));
+      go();
+      await popped;
+    });
+    act(() => { p().openRight({ kind: "note", id: "b", tab: "content" }); });
+    act(() => p().activate("right"));
+    act(() => p().openActiveNote("c"));
+    act(() => p().activate("left"));
+    act(() => p().openActiveNote("b"));
+    act(() => p().activate("right"));
+    await traverse(() => window.history.back());
+    expect(p().left).toMatchObject({ id: "b" });
+    expect(p().activeRight).toMatchObject({ id: "b" });
+    expect(new URLSearchParams(location.search).get("node")).toBe("b");
+    await traverse(p().history.goForward);
+    expect(p().activeRight).toMatchObject({ id: "c" });
+    act(() => p().activate("left"));
+    await traverse(p().history.goBack);
+    expect(p().left).toMatchObject({ id: "a" });
+    expect(p().split.right).toMatchObject({ id: "c" });
+  });
+
+  it("opening the right pane before width is measured still pushes a history entry so Back closes it", async () => {
+    window.history.replaceState({ ondenDepth: 0 }, "", "?view=notes&node=a");
+    const pushSpy = vi.spyOn(window.history, "pushState");
+    const { result } = renderHook(() => {
+      const [id, select] = useState<string | null>("a");
+      const noop = () => {};
+      const panes = useSplitView({ mode: "notes", selectedId: id, notesView: "editor", viewTab: null,
+        openNote: select, selectTab: noop, setMode: noop, openModuleScreen: noop });
+      const wsPanes = useWorkspacePanes("notes", { split: panes.split.right ? { width: 0, ratio: panes.split.ratio } : undefined });
+      useUrlSync("notes", id, "editor", noop, select, noop, null, noop, undefined, panes.split.right, false, panes.paneStep);
+      return { panes, fit: wsPanes.fit };
+    });
+    act(() => { result.current.panes.openRight({ kind: "page", mode: "tasks" }); });
+    expect(result.current.fit).toBeNull();
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(1);
+    const popped = new Promise<void>((resolve) => window.addEventListener("popstate", () => resolve(), { once: true }));
+    await act(async () => {
+      window.history.back();
+      await popped;
+    });
+    expect(result.current.panes.split.right).toBeNull();
+    pushSpy.mockRestore();
+  });
+
+  it("after reload with a stale overlay marker cleared on mount, the first Back still steps the active pane", async () => {
+    window.history.replaceState({ ondenDepth: 0 }, "", "?view=notes&node=a&right=note:b:content");
+    window.history.pushState({ ondenDepth: 1, ondenOverlay: true, ondenOverlays: ["ondenSheet"], ondenSheet: 2 }, "", "?view=notes&node=a&right=note:c:content");
+    applyUrlRight({ kind: "note", id: "c", tab: "content" });
+    const { result } = renderHook(() => {
+      const [id, select] = useState<string | null>("a");
+      const noop = () => {};
+      const panes = useSplitView({ mode: "notes", selectedId: id, notesView: "editor", viewTab: null,
+        openNote: select, selectTab: noop, setMode: noop, openModuleScreen: noop });
+      useUrlSync("notes", id, "editor", noop, select, noop, null, noop, undefined, panes.split.right, false, panes.paneStep);
+      return panes;
+    });
+    // Simulate an unmounted overlay cleaning its stale marker after reload (useHistoryEntry / usePhoneInfoScreen).
+    act(() => { dropStaleOverlayMarker("ondenSheet"); });
+    act(() => { result.current.activate("right"); });
+    const popped = new Promise<void>((resolve) => window.addEventListener("popstate", () => resolve(), { once: true }));
+    await act(async () => {
+      window.history.back();
+      await popped;
+    });
+    // Active right pane had no back entries left on this fresh load, so panePop closes the right pane instead of skipping.
+    expect(result.current.split.right).toBeNull();
+  });
+
+  it("closing the right pane pops its right-only history entries so one Back leaves the current note", async () => {
+    const flush = () => new Promise((r) => setTimeout(r, 30));
+    window.history.replaceState({ ondenDepth: 0 }, "", "?view=notes&node=a");
+    const { result } = renderHook(() => {
+      const [id, select] = useState<string | null>("a");
+      const [lens, setLens] = useState<"editor" | "canvas">("editor");
+      const noop = () => {};
+      const panes = useSplitView({ mode: "notes", selectedId: id, notesView: lens, viewTab: null,
+        openNote: select, selectTab: (k) => setLens(k === "canvas" ? "canvas" : "editor"), setMode: noop, openModuleScreen: noop });
+      useUrlSync("notes", id, lens, noop, select, (l) => setLens(l === "canvas" ? "canvas" : "editor"), null, noop, undefined, panes.split.right, false, panes.paneStep);
+      return { panes, id, lens, select, setLens };
+    });
+    // Navigate a -> b (depth 1), open right c (depth 2), then close right: should return to depth 1 so one Back goes to a.
+    act(() => { result.current.select("b"); });
+    expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(1);
+    act(() => { result.current.panes.openRight({ kind: "note", id: "c", tab: "content" }); });
+    expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(2);
+    act(() => { result.current.panes.closeRight(); });
+    await act(async () => { await flush(); });
+    expect(window.location.search).toBe("?view=notes&node=b&lens=editor");
+    expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(1);
+    const popped = new Promise<void>((resolve) => window.addEventListener("popstate", () => resolve(), { once: true }));
+    await act(async () => { window.history.back(); await popped; });
+    expect(result.current.id).toBe("a");
+    expect(window.location.search).toBe("?view=notes&node=a&lens=editor");
+  });
+
+  it("closing the right pane after multiple right-pane moves pops all of them and preserves a left tab change", async () => {
+    const flush = () => new Promise((r) => setTimeout(r, 30));
+    window.history.replaceState({ ondenDepth: 0 }, "", "?view=notes&node=a");
+    const { result } = renderHook(() => {
+      const [id, select] = useState<string | null>("a");
+      const [lens, setLens] = useState<"editor" | "canvas">("editor");
+      const noop = () => {};
+      const panes = useSplitView({ mode: "notes", selectedId: id, notesView: lens, viewTab: null,
+        openNote: select, selectTab: (k) => setLens(k === "canvas" ? "canvas" : "editor"), setMode: noop, openModuleScreen: noop });
+      useUrlSync("notes", id, lens, noop, select, (l) => setLens(l === "canvas" ? "canvas" : "editor"), null, noop, undefined, panes.split.right, false, panes.paneStep);
+      return { panes, id, lens, setLens };
+    });
+    act(() => { result.current.panes.openRight({ kind: "note", id: "b", tab: "content" }); });
+    act(() => { result.current.panes.openRight({ kind: "note", id: "c", tab: "content" }); });
+    act(() => { result.current.setLens("canvas"); });
+    expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(2);
+    act(() => { result.current.panes.closeRight(); });
+    await act(async () => { await flush(); });
+    expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(0);
+    expect(window.location.search).toBe("?view=notes&node=a&lens=canvas");
+    expect(result.current.lens).toBe("canvas");
+  });
+
+  it("closing the right pane replaces in place when entered via URL or after the left pane moved", async () => {
+    const flush = () => new Promise((r) => setTimeout(r, 30));
+    // Case 1: entered directly with ?right= (depth 0) -> must replace, never call history.go.
+    window.history.replaceState({ ondenDepth: 0 }, "", "?view=notes&node=a&lens=editor&right=note:b:content");
+    applyUrlRight({ kind: "note", id: "b", tab: "content" });
+    const goSpy = vi.spyOn(window.history, "go");
+    const { result, unmount } = renderHook(() => {
+      const [id, select] = useState<string | null>("a");
+      const noop = () => {};
+      const panes = useSplitView({ mode: "notes", selectedId: id, notesView: "editor", viewTab: null,
+        openNote: select, selectTab: noop, setMode: noop, openModuleScreen: noop });
+      useUrlSync("notes", id, "editor", noop, select, noop, null, noop, undefined, panes.split.right, false, panes.paneStep);
+      return { panes, id, select };
+    });
+    act(() => { result.current.panes.closeRight(); });
+    await act(async () => { await flush(); });
+    expect(goSpy).not.toHaveBeenCalled();
+    expect(window.location.search).toBe("?view=notes&node=a&lens=editor");
+    expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(0);
+    unmount();
+
+    // Case 2: open right -> move left a -> c -> close right: must stay on c (replace), never jump back to a.
+    window.history.replaceState({ ondenDepth: 0 }, "", "?view=notes&node=a&lens=editor");
+    const h2 = renderHook(() => {
+      const [id, select] = useState<string | null>("a");
+      const noop = () => {};
+      const panes = useSplitView({ mode: "notes", selectedId: id, notesView: "editor", viewTab: null,
+        openNote: select, selectTab: noop, setMode: noop, openModuleScreen: noop });
+      useUrlSync("notes", id, "editor", noop, select, noop, null, noop, undefined, panes.split.right, false, panes.paneStep);
+      return { panes, id, select };
+    });
+    act(() => { h2.result.current.panes.openRight({ kind: "note", id: "b", tab: "content" }); });
+    act(() => { h2.result.current.select("c"); });
+    expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(2);
+    act(() => { h2.result.current.panes.closeRight(); });
+    await act(async () => { await flush(); });
+    expect(goSpy).not.toHaveBeenCalled();
+    expect(h2.result.current.id).toBe("c");
+    expect(window.location.search).toBe("?view=notes&node=c&lens=editor");
+    expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(2);
+    goSpy.mockRestore();
+  });
+
+  it("closing the right pane after the left note was replaced in place keeps the entry beneath intact", async () => {
+    const flush = () => new Promise((r) => setTimeout(r, 30));
+    window.history.replaceState({ ondenDepth: 0 }, "", "?view=notes&node=a&lens=editor");
+    const goSpy = vi.spyOn(window.history, "go");
+    const { result } = renderHook(() => {
+      const [id, select] = useState<string | null>("a");
+      const noop = () => {};
+      const panes = useSplitView({ mode: "notes", selectedId: id, notesView: "editor", viewTab: null,
+        openNote: select, selectTab: noop, setMode: noop, openModuleScreen: noop });
+      useUrlSync("notes", id, "editor", noop, select, noop, null, noop, undefined, panes.split.right, false, panes.paneStep);
+      return { panes, id, select };
+    });
+    act(() => { result.current.panes.openRight({ kind: "note", id: "b", tab: "content" }); });
+    expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(1);
+    // The left note moves by replacing the entry (no push runs), so the right-only count must still restart.
+    act(() => { navigate(() => result.current.select("c"), { history: "replace" }); });
+    expect(result.current.id).toBe("c");
+    expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(1);
+    act(() => { result.current.panes.closeRight(); });
+    await act(async () => { await flush(); });
+    expect(goSpy).not.toHaveBeenCalled();
+    expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(1);
+    expect(window.location.search).toBe("?view=notes&node=c&lens=editor");
+    const popped = new Promise<void>((resolve) => window.addEventListener("popstate", () => resolve(), { once: true }));
+    await act(async () => { window.history.back(); await popped; });
+    expect(result.current.id).toBe("a");
+    expect(window.location.search).toBe("?view=notes&node=a&lens=editor");
+    goSpy.mockRestore();
+  });
+
   it("swaps the graph centre and review group along with their pages", () => {
     const view = setup({ mode: "graph" });
     setGraphFocus("a");
     act(() => setRight({ kind: "page", mode: "review", moduleAddress: "tag.x" }));
     act(() => view.result.current.swap());
-    expect(getModuleAddress()).toBe("tag.x");
-    expect(getSplit().right).toEqual({ kind: "page", mode: "graph", focusId: "a" });
+    expect(view.result.current.swapped).toBe(true);
+    expect(getSplit().right).toMatchObject({ moduleAddress: "tag.x" });
     act(() => view.result.current.swap());
-    expect(getGraphFocus()).toBe("a");
+    expect(renderHook(() => useGraphFocus()).result.current).toBe("a");
     expect(getSplit().right).toEqual({ kind: "page", mode: "review", moduleAddress: "tag.x" });
+    act(() => view.result.current.activate("right"));
+    act(() => view.result.current.openActiveNote("b"));
+    act(() => view.result.current.swap());
+    act(() => view.result.current.history.goBack());
+    expect(view.result.current.activeRight).toEqual({ kind: "page", mode: "review", moduleAddress: "tag.x" });
+    expect(view.result.current.left).toEqual({ kind: "page", mode: "graph", focusId: "a" });
     setGraphFocus(null);
     setModuleAddress(null);
   });
@@ -66,12 +313,14 @@ describe("useSplitView", () => {
     expect(getSplit().right).toEqual({ kind: "note", id: "c", tab: "content" });
   });
 
-  it("refuses the same view on both sides with a sentence, and leaves the right as it was", () => {
+  it("allows matching views without dropping the right trail", () => {
     const view = setup({ selectedId: "a", notesView: "canvas" });
     act(() => { view.result.current.openRight({ kind: "note", id: "c", tab: "content" }); });
-    act(() => { expect(view.result.current.openRight({ kind: "note", id: "a", tab: "canvas" })).toBe(false); });
+    act(() => { expect(view.result.current.openRight({ kind: "note", id: "a", tab: "canvas" })).toBe(true); });
+    act(() => view.result.current.activate("right"));
+    act(() => view.result.current.history.goBack());
     expect(getSplit().right).toEqual({ kind: "note", id: "c", tab: "content" });
-    expect(toasts).toHaveLength(1);
+    expect(toasts).toHaveLength(0);
     // The same note's text is another view: allowed.
     act(() => { expect(view.result.current.openRight({ kind: "note", id: "a", tab: "content" })).toBe(true); });
   });
@@ -83,10 +332,10 @@ describe("useSplitView", () => {
     expect(toasts).toHaveLength(0);
   });
 
-  it("refuses one page on both sides", () => {
+  it("allows one page on both sides", () => {
     const view = setup({ mode: "tasks" });
-    act(() => { expect(view.result.current.openRight({ kind: "page", mode: "tasks" })).toBe(false); });
-    expect(getSplit().right).toBeNull();
+    act(() => { expect(view.result.current.openRight({ kind: "page", mode: "tasks" })).toBe(true); });
+    expect(getSplit().right).toEqual(view.result.current.left);
   });
 
   it("the shortcut with nothing on the right opens the note last written, not the one on the left", async () => {
@@ -102,7 +351,7 @@ describe("useSplitView", () => {
   });
 
   it("with no note to show it is today's day note", async () => {
-    resetAppState({ data: { ...noWorkspaceData, nodes: [] }, online: true });
+    resetAppState({ data: { ...noWorkspaceData, workspace, nodes: [] }, online: true });
     dayNotes.openToday.mockResolvedValueOnce({ node: { id: "today" } });
     const view = setup({ mode: "rss" });
     await act(async () => { await view.result.current.toggleCurrent(); });
@@ -129,8 +378,50 @@ describe("useSplitView", () => {
     const view = setup({ selectedId: "a" });
     act(() => { view.result.current.openRight({ kind: "page", mode: "tasks" }); });
     act(() => view.result.current.swap());
-    expect(view.result.current.where.mode).toBe("tasks");
-    expect(getSplit().right).toEqual({ kind: "note", id: "a", tab: "content" });
+    expect(view.result.current.swapped).toBe(true);
+    expect(view.result.current.where.selectedId).toBe("a");
+    expect(getSplit().right).toEqual({ kind: "page", mode: "tasks" });
+  });
+
+  it("after a swap the second pane's ✕ closes that pane, wherever it is shown, and the other keeps its note", () => {
+    const view = setup({ selectedId: "a" });
+    act(() => { view.result.current.openRight({ kind: "note", id: "c", tab: "content" }); });
+    act(() => view.result.current.swap());
+    calls.openNote.mockClear();
+    act(() => view.result.current.closeRight());
+    expect(getSplit().right).toBeNull();
+    expect(view.result.current.swapped).toBe(false);
+    expect(view.result.current.where.selectedId).toBe("a");
+    expect(calls.openNote).not.toHaveBeenCalled();
+  });
+
+  it("Back past the pane trail while swapped shows the entry's base on the screen's left", async () => {
+    window.history.replaceState(null, "", "?view=notes&node=a");
+    const { result } = renderHook(() => {
+      const [id, select] = useState<string | null>("a");
+      const noop = () => {};
+      const panes = useSplitView({ mode: "notes", selectedId: id, notesView: "editor", viewTab: null,
+        openNote: select, selectTab: noop, setMode: noop, openModuleScreen: noop });
+      // No pane trail takes the step: the address is applied as a whole.
+      useUrlSync("notes", id, "editor", noop, select, noop, null, noop, undefined, panes.split.right, false, undefined, panes.swapped);
+      return panes;
+    });
+    const p = () => result.current;
+    act(() => { p().openRight({ kind: "note", id: "b", tab: "content" }); });
+    act(() => p().openActiveNote("c"));
+    act(() => p().swap());
+    expect(p().swapped).toBe(true);
+    // The address follows the screen: the second pane's note is the base.
+    expect(new URLSearchParams(location.search).get("node")).toBe("b");
+    await act(async () => {
+      const popped = new Promise<void>((resolve) => window.addEventListener("popstate", () => resolve(), { once: true }));
+      window.history.back();
+      await popped;
+    });
+    // The entry written before the swap: a on the left, b on the right — on screen too.
+    expect(p().left).toMatchObject({ id: "a" });
+    expect(p().split.right).toMatchObject({ id: "b" });
+    expect(p().swapped).toBe(false);
   });
 
   it("a drop of the right pane's header on the left brings it back to the left", () => {
@@ -138,8 +429,9 @@ describe("useSplitView", () => {
     const view = setup({ selectedId: "a" });
     act(() => { view.result.current.openRight({ kind: "note", id: "c", tab: "content" }); });
     act(() => { splitDrag.begin({ kind: "note", id: "c", tab: "content" }, "right-header"); splitDrag.drop(100); });
-    expect(calls.openNote).toHaveBeenCalledWith("c");
-    expect(getSplit().right).toEqual({ kind: "note", id: "a", tab: "content" });
+    expect(calls.openNote).not.toHaveBeenCalled();
+    expect(view.result.current.swapped).toBe(true);
+    expect(getSplit().right).toEqual({ kind: "note", id: "c", tab: "content" });
     vi.unstubAllGlobals();
   });
 
@@ -159,12 +451,12 @@ describe("useSplitView", () => {
     expect(view.result.current.modClick()).toBe(false);
   });
 
-  it("when the left comes to show the view the right shows, the right gives way", () => {
+  it("when the left catches up to the right both stay open", () => {
     const view = setup({ selectedId: "a" });
     act(() => { view.result.current.openRight({ kind: "note", id: "c", tab: "canvas" }); });
     act(() => view.result.current.setWhere({ mode: "notes", selectedId: "c", notesView: "canvas" }));
-    expect(getSplit().right).toBeNull();
-    expect(toasts.length).toBeGreaterThan(0);
+    expect(getSplit().right).toEqual(view.result.current.left);
+    expect(toasts).toHaveLength(0);
   });
 
   it("when the left opens the note the right shows as text, both stay: that is 並排", () => {
@@ -174,11 +466,46 @@ describe("useSplitView", () => {
     expect(getSplit().right).toEqual({ kind: "note", id: "c", tab: "content" });
   });
 
-  it("a right note that was deleted closes the right", () => {
+  it("a deletion from sync picks the surviving neighbour even after a swap", () => {
     const view = setup({ selectedId: "a" });
     act(() => { view.result.current.openRight({ kind: "note", id: "c", tab: "content" }); });
-    act(() => { resetAppState({ data: { ...noWorkspaceData, nodes: [node("a")] }, online: true }); });
+    act(() => view.result.current.swap());
+    act(() => { resetAppState({ data: { ...noWorkspaceData, workspace, nodes: [node("a")] }, bootstrapped: true, online: true }); });
+    expect(getSplit().right).toEqual({ kind: "note", id: "a", tab: "content" });
+    expect(view.result.current.swapped).toBe(true);
+    expect(calls.openNote).not.toHaveBeenCalled();
+  });
+
+  it("waits for the workspace check and closes only when no neighbour survives", () => {
+    const view = setup({ selectedId: "a" });
+    act(() => { view.result.current.openRight({ kind: "note", id: "c", tab: "content" }); });
+    act(() => { resetAppState({ data: { ...noWorkspaceData, workspace, nodes: [node("a")] }, bootstrapped: false, online: true }); });
+    expect(getSplit().right).toMatchObject({ id: "c" });
+    act(() => { resetAppState({ data: { ...noWorkspaceData, workspace }, bootstrapped: true, online: true }); });
     expect(getSplit().right).toBeNull();
+  });
+
+  it("waits for a checked workspace even when only a tag row disappears", () => {
+    const nodes = [node("a")];
+    const tag = { id: "t", name: "Lecture", color: "", schema_id: null, schema_extends: [], effective_modules: [] };
+    resetAppState({ data: { ...noWorkspaceData, workspace, nodes, tags: [tag] }, bootstrapped: true });
+    const view = setup({ selectedId: "a" });
+    act(() => { view.result.current.openRight({ kind: "note", id: tag.id, tab: "content" }); });
+    expect(getSplit().right).toMatchObject({ id: tag.id });
+    const data = { ...noWorkspaceData, workspace, nodes, tags: [] };
+    act(() => { resetAppState({ data, bootstrapped: true, membershipGated: true }); });
+    expect(getSplit().right).toMatchObject({ id: tag.id });
+    act(() => { resetAppState({ data, bootstrapped: true, membershipGated: false }); });
+    expect(getSplit().right).toBeNull();
+  });
+
+  it("a neighbour that survives is picked even when the workspace check finishes after the note vanished", () => {
+    const view = setup({ selectedId: "a" });
+    act(() => { view.result.current.openRight({ kind: "note", id: "c", tab: "content" }); });
+    act(() => { resetAppState({ data: { ...noWorkspaceData, workspace, nodes: [node("a"), node("b")] }, bootstrapped: true, membershipGated: true, online: true }); });
+    expect(getSplit().right).toMatchObject({ id: "c" });
+    act(() => { resetAppState({ data: { ...noWorkspaceData, workspace, nodes: [node("a"), node("b")] }, bootstrapped: true, membershipGated: false, online: true }); });
+    expect(["a", "b"]).toContain((getSplit().right as { id: string } | null)?.id);
   });
 
   it("a reload comes back from the address (right=…)", () => {
@@ -212,3 +539,36 @@ describe("useSplitView on a phone (no side by side, owner 2026-11-08)", () => {
   });
 });
 
+describe("creating while the right pane is active", () => {
+  const board = { id: "board", title: "Board", created_at: "", updated_at: "", data: { nodes: [] } } as Canvas;
+  // Named `use*` so the hooks lint rule accepts the call; the factory holds no React state.
+  const useCreation = (activeCanvas: Canvas | null, addToActiveCanvas: (id: string) => Promise<void>, openNote: (id: string) => void) => useNodeCreation({
+    data: { ...noWorkspaceData, nodes: [] }, createNodeRaw: vi.fn(async () => node("fresh")), refresh: vi.fn(), draftTitle: "", setCreateOpen: vi.fn(),
+    activeCanvas, addToActiveCanvas, setSelectedId: (id) => { if (id) openNote(id); }, setMode: vi.fn(), openNote, openNewTag: vi.fn(),
+  });
+
+  // The created note is already in the workspace (an unknown right-hand note would be closed as gone).
+  beforeEach(() => { resetAppState({ data: { ...noWorkspaceData, nodes: [node("a"), node("b"), node("fresh")] }, online: true }); });
+
+  it("does not put the new note on the board open on the left; it opens on the right", async () => {
+    const { result } = setup({ selectedId: "a", notesView: "canvas" });
+    const p = () => result.current;
+    act(() => { p().openRight({ kind: "note", id: "b", tab: "content" }); });
+    act(() => p().activate("right"));
+    const addToActiveCanvas = vi.fn(async () => {});
+    await act(async () => { await useCreation(p().boardOnActiveSide(board), addToActiveCanvas, p().openActiveNote).create("note"); });
+    expect(addToActiveCanvas).not.toHaveBeenCalled();
+    expect(p().activeRight).toMatchObject({ kind: "note", id: "fresh" });
+    expect(p().where.selectedId).toBe("a");
+  });
+
+  it("still puts it on the left's board while the left is active", async () => {
+    const { result } = setup({ selectedId: "a", notesView: "canvas" });
+    const p = () => result.current;
+    act(() => { p().openRight({ kind: "note", id: "b", tab: "content" }); });
+    act(() => p().activate("left"));
+    const addToActiveCanvas = vi.fn(async () => {});
+    await act(async () => { await useCreation(p().boardOnActiveSide(board), addToActiveCanvas, p().openActiveNote).create("note"); });
+    expect(addToActiveCanvas).toHaveBeenCalledExactlyOnceWith("fresh");
+  });
+});

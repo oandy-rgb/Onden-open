@@ -37,3 +37,13 @@ export function takeHistoryArrival(nodeId: string | null): boolean {
   arrivedAt = null;
   return arrived;
 }
+
+/** Only a mounted workspace knows about a second pane, and the data layer must not import its account preferences (they
+ *  depend on the writers being initialised). The returned undo restores the previous tab after a refusal. */
+type PaneHandoff = (id: string, neighbor: () => string | null) => (() => void) | undefined;
+let onDelete: PaneHandoff | undefined;
+export function onPaneDelete(handler: PaneHandoff): () => void {
+  onDelete = handler;
+  return () => { if (onDelete === handler) onDelete = undefined; };
+}
+export const requestPaneHandoff: PaneHandoff = (id, neighbor) => onDelete?.(id, neighbor);

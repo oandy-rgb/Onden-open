@@ -19,6 +19,8 @@ type Props = {
   part: string;
   /** Called once the part is known to be missing, e.g. to close the menu that asked for it and say why. */
   onMissing?: () => void;
+  /** Drawn in place of the missing part, for a part whose absence the person must hear about. Default: nothing. */
+  fallback?: ReactNode;
 };
 type State = { missing: boolean; error: Error | null };
 
@@ -37,7 +39,7 @@ export default class OptionalPartBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.error) throw this.state.error;
-    return this.state.missing ? null : this.props.children;
+    return this.state.missing ? this.props.fallback ?? null : this.props.children;
   }
 }
 

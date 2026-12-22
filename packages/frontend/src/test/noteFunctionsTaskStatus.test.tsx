@@ -2,7 +2,7 @@
 // for a keystroke. The tasks come from useTasksRead (which may include a task this device just added), the line from its status.
 import "./helpers/offlineNetwork";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { noWorkspaceData, type ContentNode, type NodeTask } from "../lib/api";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
@@ -22,9 +22,10 @@ const task = (id: string, node_id: string): NodeTask => ({ id, node_id, title: i
 const noRow = [] as never[];
 
 function open(tasks: NodeTask[]) {
-  resetAppState({ bootstrapped: true, online: true, data: { ...noWorkspaceData, actor_role: "admin", actor_is_owner: true, nodes: [note], tasks, workspace: { ...noWorkspaceData.workspace, modules: ["tasks"] } } });
+  resetAppState({ bootstrapped: true, online: true, data: { ...noWorkspaceData, actor_role: "admin", actor_is_owner: true, nodes: [note], tasks, workspace: { ...noWorkspaceData.workspace, id: "ws", modules: ["tasks"] } } });
   let renders = 0;
-  const hook = renderHook(() => { renders += 1; return useNoteFunctions(note, nav, vi.fn()); });
+  const run = vi.fn();
+  const hook = renderHook(() => { renders += 1; return useNoteFunctions(note, nav, run); });
   return { ...hook, renders: () => renders };
 }
 const savingNote = { idemKey: "k-save", method: "PATCH", path: "/api/nodes/n1", body: "{}" };
@@ -39,6 +40,38 @@ describe("the panel's task list and its status", () => {
     expect(result.current.tasksStatus).toBe("current");
     render(<InfoFunctions node={note} rows={result.current.rows} tasksStatus={result.current.tasksStatus} />);
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("keeps a local task usable but waits for cached rows before naming a total and nearest date", async () => {
+    const local = { ...task("write", "n1"), deadline: "2001-01-05" };
+    const earlier = { ...task("read", "n1"), deadline: "2001-01-03" };
+    const { result } = open([local]);
+    act(() => setAppState({ cachedRelationsPending: true }));
+    await waitFor(() => expect(result.current.rows.find(row => row.id === "tasks")?.details).toContain("write"));
+    const panel = () => <InfoFunctions node={note} {...result.current} />;
+    const { rerender } = render(panel());
+    const card = screen.getByRole("button", { name: /^Tasks/ });
+    expect(card).toHaveTextContent("Loading…");
+    expect(card).not.toHaveTextContent(/1 task|nearest/);
+    expect(screen.queryByLabelText("1 waiting")).toBeNull();
+    fireEvent.click(card);
+    expect(screen.getByText("write")).toBeVisible();
+    expect(screen.getByRole("button", { name: "＋ Task" })).toBeVisible();
+
+    act(() => setAppState((s) => ({ cachedRelationsPending: false, data: { ...s.data, tasks: [local, earlier] } })));
+    rerender(panel());
+    expect(card).toHaveTextContent("2 tasks, nearest Due 1/3");
+    expect(screen.getByLabelText("2 waiting")).toBeVisible();
+    expect(screen.getByText("read")).toBeVisible();
+  });
+
+  it("confirms the count when reading finishes even if no extra rows arrived", async () => {
+    const { result } = open([task("write", "n1")]);
+    act(() => setAppState({ cachedRelationsPending: true }));
+    await waitFor(() => expect(result.current.rows.find(row => row.id === "tasks")?.details).toContain("write"));
+    expect(result.current.rows.find(row => row.id === "tasks")?.badge).toBeUndefined();
+    act(() => setAppState({ cachedRelationsPending: false }));
+    expect(result.current.rows.find(row => row.id === "tasks")?.badge?.n).toBe(1);
   });
 
   it("says once that it is still saving, and the count stays the server's", async () => {
@@ -67,7 +100,9 @@ describe("the panel's task list and its status", () => {
       return text;
     };
     expect(line("offline")).toMatch(/Offline/);
-    expect(line("failed")).toMatch(/not accepted/);
+    expect(line("failed")).toMatch(/Some changes were not accepted/);
+    act(() => setLocalePref("zh-TW"));
+    expect(line("failed")).toMatch(/有些修改未被接受/);
     expect(line("loading")).toBeNull();
   });
 

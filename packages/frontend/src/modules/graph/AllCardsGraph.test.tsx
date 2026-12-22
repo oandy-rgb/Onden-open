@@ -1,3 +1,4 @@
+import { PROPS_SEED } from "../../test/helpers/propsConfig";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render, cleanup } from "@testing-library/react";
 const capture = vi.hoisted(() => ({ props: {} as Record<string, unknown>, ref: { current: null as unknown }, view: { calls: [] as unknown[][] } }));
@@ -290,8 +291,8 @@ describe("the open note and the tap area", () => {
 });
 
 describe("every note is on the picture, framed, and named without overlap", () => {
-  const seed = Math.floor(Math.random() * 2 ** 31) || 1;
-  const rng = (() => { let x = seed; return () => (x = (x * 48271) % 2147483647) / 2147483647; })();
+  const seed = PROPS_SEED;
+  const rng = (() => { let x = Math.max(1, seed % 2147483647); return () => (x = (x * 48271) % 2147483647) / 2147483647; })();
   type Fg = { nodes: { id: string; label: string; x?: number; y?: number; lines?: number; rank?: number }[] };
   const randomWorkspace = () => {
     const count = 20 + Math.floor(rng() * 60);

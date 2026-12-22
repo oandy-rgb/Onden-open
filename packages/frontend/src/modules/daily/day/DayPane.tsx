@@ -71,8 +71,8 @@ type Props = {
   onOpenNode: (id: string) => void;
   /** 「待辦」: the tasks module's rows (could go on today, anytime, someday). */
   todo: ReactNode;
-  /** How many open tasks 「待辦」 holds (its heading). */
-  todoCount: number;
+  /** Open tasks in 「待辦」; null until its first count is known. */
+  todoCount: number | null;
   /** A wide screen: the page's own buttons, at the end of the top bar (a space filter, reminders). */
   actions?: ReactNode;
   /** A wide screen: 「新增任務」 at the top of the left column. Absent: no button. */
@@ -143,11 +143,12 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
   );
 
   // 「待辦」: on a phone a block at the bottom that folds away; on a wide screen a page of the right panel.
+  const countBadge = todoCount !== null && <span className="tasks-mode-count">{todoCount}</span>;
   const todoBlock = (
     <section className={classNames("cal-todo", phone && "is-drawer", phone && !todoOpen && "is-folded")} aria-label={t("To do")} ref={holdSurface}>
       {phone && (
         <Pressable type="button" className="cal-todo-head" aria-expanded={todoOpen} onClick={() => setTodoOpen((v) => !v)}>
-          <span className="cal-todo-title">{t("To do")}<span className="tasks-mode-count">{todoCount}</span></span>
+          <span className="cal-todo-title">{t("To do")}{countBadge}</span>
           {todoOpen ? <ChevronDown size={20} aria-hidden="true" /> : <ChevronUp size={20} aria-hidden="true" />}
         </Pressable>
       )}
@@ -162,7 +163,7 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
       <div className="cal-aside-head">
         <TabList label={t("Side panel")} className="tasks-tabs cal-aside-tabs">
           <Tab id="cal-aside-todo" selected={panelTab === "todo"} controls="cal-aside-panel" className={classNames("tasks-tab", panelTab === "todo" && "tasks-tab--on")} onClick={() => setPanelTab("todo")}>
-            {t("To do")}<span className="tasks-mode-count">{todoCount}</span>
+            {t("To do")}{countBadge}
           </Tab>
           {journalOn && (
             <Tab id="cal-aside-journal" selected={panelTab === "journal"} controls="cal-aside-panel" className={classNames("tasks-tab", panelTab === "journal" && "tasks-tab--on")} onClick={() => setPanelTab("journal")}>

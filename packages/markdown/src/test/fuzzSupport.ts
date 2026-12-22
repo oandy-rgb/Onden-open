@@ -2,16 +2,17 @@
 // docs/agents/testing.md). One copy per package (markdown, backend, frontend):
 // the packages do not import each other's test helpers.
 //
-// Replay a failure: `FUZZ_SEED=<seed> npm run test:fuzz`. The seed is printed
+// Replay a failure: `FUZZ_SEED=<seed> npm run test:fuzz` (unset: the run's seed, scripts/lib/testSeed.mjs). The seed is printed
 // at the top of every run and fast-check prints the shrunk counterexample.
 // `FUZZ_LONG=1` (npm run test:fuzz:long) multiplies every run count.
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import fc from "fast-check";
+import { seedFrom } from "../../../../scripts/lib/testSeed.mjs";
 
 export const FUZZ_LONG = process.env.FUZZ_LONG === "1";
-export const FUZZ_SEED = process.env.FUZZ_SEED ? Number(process.env.FUZZ_SEED) | 0 : Math.floor(Math.random() * 2 ** 31);
+export const FUZZ_SEED = seedFrom("FUZZ_SEED");
 const LONG_FACTOR = 20;
 
 // stderr: vitest hides nothing written there, and the seed is the one thing

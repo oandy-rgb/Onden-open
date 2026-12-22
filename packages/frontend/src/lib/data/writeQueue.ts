@@ -1,12 +1,13 @@
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { noteLocalWrite } from "../liveInvalidation";
-import { addPendingWrite, catchUpWithOtherTabs, getPendingWrites, clearPendingWrite, bumpPendingWriteAttempt, type PendingWrite } from "../localDb";
-import { writeTargets, targetIds, type WriteTarget } from "../pendingWriteTargets";
+import { holdRejectedTask, addPendingWrite, catchUpWithOtherTabs, getPendingWrites, clearPendingWrite, bumpPendingWriteAttempt, type PendingWrite } from "../localDb";
+import { writeTargets, targetIds, targetsEntity, type WriteTarget } from "../pendingWriteTargets";
 import { addToast, getAppState, setData } from "../appStore";
 import { t } from "../i18n";
 import { randomUUID } from "../uuid";
 import { withTabLock } from "../webLock";
 import { isBrowserOnline } from "../browserNetwork";
+import { registerModuleState } from "../moduleState";
 import { bumpPending, noteUnconfirmed, refreshPendingCount, settleUnconfirmed, STUCK_AFTER_ATTEMPTS, type SendFailureReason } from "./syncStatus";
 import { isSendingHere, sendingElsewhere, startSendingHere, stopSendingHere, whenSentElsewhere } from "./sendingHere";
 import { classifyWriteFailure, sendFailureReason, WriteStorageError, writeFailureMessage, reportWriteFailure, isHandledNoteExists, notKeptWriteMessage } from "./writeErrors";
@@ -16,6 +17,7 @@ import { patchedBody, wholeBody, wholeFitsRequest, isPatchBaseUnknown } from "./
 import { rememberUnconfirmedWrite, confirmRecoveredWrite, preserveRejectedWrite, preserveDirectRejection, hasUserText, getRecoveryWrites, removeRecoveryWrite, adoptable, withoutRefusedBase, settleAcceptedSave } from "./writeRecovery";
 import { PREFS, prefsAvailable } from "../prefs";
 import { onAppResume } from "../appResume";
+import type { SavedTasks } from "@onden/contract";
 import { serverTruth } from "./serverTruthLoad";
 import { splitEditedSinceQueued } from "./queuedSplit";
 import { accountStorageKey } from "../accountStorage";
@@ -363,7 +365,11 @@ export const loadDeviceCode = () => Promise.all([import("./deviceWrite"), import
  *  sends them, and nothing else waits for them (as before saves on their way had rows). */
 async function waitingIn(queue: PendingWrite[]): Promise<PendingWrite[]> {
   const elsewhere = await sendingElsewhere();
-  return queue.filter((write) => !isSendingHere(write.idem_key) && !refusedHere(write) && !(write.idem_key && elsewhere.has(write.idem_key)));
+  return queue.filter((write) => isWaiting(write, elsewhere));
+}
+
+function isWaiting(write: PendingWrite, elsewhere: Set<string>): boolean {
+  return !isSendingHere(write.idem_key) && !refusedHere(write) && !(write.idem_key && elsewhere.has(write.idem_key));
 }
 
 /** The server refused this row and taking it out of the queue failed (sendRecorded): it is not work waiting, and it is
@@ -501,29 +507,36 @@ export function getReplayRejectionRevision(): number { return replayRejectionRev
  *  connection). Without it a queued write sat until the person edited again,
  *  came back to the tab or the connection flipped. The last wait repeats. */
 export const WRITE_RETRY_DELAYS_MS: readonly number[] = [2_000, 5_000, 15_000, 60_000];
-let retryTimer: ReturnType<typeof setTimeout> | null = null;
+// Eight quick 500 responses with another note held up: 2 + 5 + 5 × 8 seconds until manual recovery.
+// Once recovery is available, continued failure costs only the usual one retry per minute.
+const BLOCKED_NOTE_RETRY_CAP_MS = 8_000;
+let retryTimer: { handle: ReturnType<typeof setTimeout>; due: number } | null = null;
 let retryStep = 0;
 let stopWaitingForVisible: (() => void) | null = null;
 
 /** One retry pending at a time. A background tab does not wake on a timer: it
  *  waits until the tab is shown (that also covers a phone that was locked). */
-function scheduleRetry(): void {
-  if (retryTimer || stopWaitingForVisible) return;
-  const delay = WRITE_RETRY_DELAYS_MS[Math.min(retryStep, WRITE_RETRY_DELAYS_MS.length - 1)]!;
-  retryStep += 1;
-  retryTimer = setTimeout(() => {
+function scheduleRetry(maxDelayMs = Infinity): void {
+  if (stopWaitingForVisible) return;
+  // Another note may have joined during a long wait. Shorten it without adding a second timer or delaying an earlier retry.
+  if (retryTimer && retryTimer.due <= Date.now() + maxDelayMs) return;
+  if (retryTimer) clearTimeout(retryTimer.handle);
+  else retryStep += 1;
+  const delay = Math.min(maxDelayMs, WRITE_RETRY_DELAYS_MS[Math.min(retryStep - 1, WRITE_RETRY_DELAYS_MS.length - 1)]!);
+  const handle = setTimeout(() => {
     retryTimer = null;
     if (typeof document === "undefined" || document.visibilityState !== "hidden") { void flushPendingWrites(); return; }
     // appResume is the one listener for "the person is back in the tab".
     const stopListening = onAppResume(() => { stopWaitingForVisible?.(); void flushPendingWrites(); }, ["visible"]);
     stopWaitingForVisible = () => { stopListening(); stopWaitingForVisible = null; };
   }, delay);
+  retryTimer = { handle, due: Date.now() + delay };
 }
 
 /** The queue is not failing any more (sent, empty, refused for good, or the
  *  device is offline): forget the wait so the next failure starts at the first. */
 function stopRetry(): void {
-  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  if (retryTimer) { clearTimeout(retryTimer.handle); retryTimer = null; }
   stopWaitingForVisible?.();
   retryStep = 0;
 }
@@ -550,7 +563,7 @@ const answeredElsewhere = (write: PendingWrite, answer: unknown): boolean => {
 };
 
 async function drain(): Promise<void> {
-  let retryable = false;
+  let retryDelayCap: number | null = null;
   // Why this pass could not send (the sync status says it); null when it did, or the device is offline.
   let failure: SendFailureReason | null = null;
   const settleAfter = new Set<string>();
@@ -566,11 +579,13 @@ async function drain(): Promise<void> {
       if (isSendingHere(write.idem_key)) continue;
       if (refusedHere(write)) { await storageStep(refusedWriteStep(write.idem_key!), () => clearPendingWrite(write.id, write.idem_key)); continue; }
       if (write.idem_key && elsewhere.has(write.idem_key)) { drainWhenSentElsewhere(write.idem_key); continue; }
+      const before = getAppState().data;
+      let answer: unknown;
       try {
         const refusal = splitEditedSinceQueued(write, writes.slice(writes.indexOf(write) + 1));
         if (refusal) throw refusal;
         noteLocalWrite();
-        const answer = await sendWithDeadline(write.path, {
+        answer = await sendWithDeadline(write.path, {
           method: write.method, body: withoutRefusedBase(write).body ?? undefined,
           headers: write.idem_key ? { "Idempotency-Key": write.idem_key } : undefined,
         });
@@ -584,6 +599,7 @@ async function drain(): Promise<void> {
           // Preserve the exact input durably outside replay. Never delete it
           // just because the server has refused permission or validation.
           if (refusedPlace(write)) for (const id of targetIds(write, "node")) settleAfter.add(id);
+          await holdTaskEdits([write]);
           if (hasUserText(write.body)) {
             await preserveRejectedWrite(write, writeFailureMessage(error));
             replayRejectionRevision++;
@@ -603,9 +619,16 @@ async function drain(): Promise<void> {
         // head that never gets through is eventually shown as stuck (the sync
         // status). A device that knows it is offline is not failing the write.
         if (kind === "retryable" && isBrowserOnline()) {
-          retryable = true;
+          retryDelayCap = Infinity;
           failure = sendFailureReason(error);
           const attempts = await bumpPendingWriteAttempt(write.id, write.idem_key);
+          if (error instanceof ApiError && error.status === 500 && attempts < STUCK_AFTER_ATTEMPTS) {
+            const notes = targetIds(write, "node");
+            if (notes.length && writes.slice(writes.indexOf(write) + 1).some((later) =>
+              isWaiting(later, elsewhere) && targetIds(later, "node").some(id => !notes.includes(id)))) {
+              retryDelayCap = BLOCKED_NOTE_RETRY_CAP_MS;
+            }
+          }
           if (attempts === WARN_AFTER_ATTEMPTS) {
             addToast(t("Sync keeps failing. Your changes remain queued; retry when the server is available."), "error");
           }
@@ -617,13 +640,25 @@ async function drain(): Promise<void> {
       // Storage failure is not a server rejection. Keep the same replay key
       // rather than misclassifying a failed local acknowledgement as HTTP.
       await clearPendingWrite(write.id, write.idem_key);
+      // The acknowledged row must be gone before takeSavedTasks checks for a
+      // newer queued edit. A failed local update cannot undo or retry the save.
+      const saved = answer as { id?: string; saved_tasks?: SavedTasks } | null;
+      const noteSave = write.method === "PATCH" || (write.method === "POST" && write.path === "/api/nodes");
+      if (noteSave && saved?.id && saved.saved_tasks && targetsEntity(write, "node", saved.id)) {
+        try {
+          const store = { get data() { return getAppState().data; }, setData };
+          await (await serverTruth()).takeSavedTasks(store, saved.id, before, saved.saved_tasks);
+        } catch {
+          addToast(t("The change is saved, but its local copy could not be updated."), "error");
+        }
+      }
     }
     await settleReplayedPlaces(settleAfter);
   } catch (error) {
     console.error("Local write queue could not be read or acknowledged", error);
     addToast(t("Could not read or update the local sync queue. Keep this page open and retry syncing."), "error");
   } finally {
-    if (retryable) scheduleRetry(); else stopRetry();
+    if (retryDelayCap !== null) scheduleRetry(retryDelayCap); else stopRetry();
     await refreshPendingCount(failure);
   }
 }
@@ -649,6 +684,13 @@ export function flushPendingWrites(): Promise<void> {
   return drainInFlight;
 }
 
+// A refused or manually retired edit need not produce an event. Record the reread before removing it from replay.
+async function holdTaskEdits(writes: PendingWrite[]): Promise<void> {
+  const ids = new Set(writes.flatMap(write => write.method === "PATCH" ? targetIds(write, "task") : []));
+  try { for (const id of ids) await holdRejectedTask(id); }
+  catch (cause) { throw new WriteStorageError(cause); }
+}
+
 const targetKey = (target: WriteTarget) => `${target.kind}:${target.id}`;
 
 /** The stuck head of the queue and the later writes to the same things, moved
@@ -663,6 +705,7 @@ export function moveStuckWritesToRecovery(): Promise<number> {
     const stuckTargets = new Set(writeTargets(head).map(targetKey));
     const moving = writes.filter((write, index) => index === 0 || writeTargets(write).some((target) => stuckTargets.has(targetKey(target))));
     try {
+      await holdTaskEdits(moving);
       for (const write of moving) await preserveRejectedWrite(write, t("This change could not be sent for a long time. It was moved to recovery."));
     } finally { await refreshPendingCount(); }
     return moving.length;
@@ -674,3 +717,15 @@ export function moveStuckWritesToRecovery(): Promise<number> {
 export async function hasPendingWrite(matches: (write: PendingWrite) => boolean): Promise<boolean> {
   return (await getPendingWrites()).some(matches);
 }
+
+// Each page starts with its own queue lanes and refusal counter. In tests a
+// previous page's refusal must not gate the next page's unrelated task reads.
+registerModuleState({ name: "writeQueue", scope: "page", clear: () => {
+  stopRetry();
+  forgetAbandonedAttempts();
+  replayWaiters.clear();
+  awaitingElsewhere.clear();
+  replayRejectionRevision = writeEpoch = 0;
+  drainInFlight = null;
+  writeTail = adopting = recording = Promise.resolve();
+} });

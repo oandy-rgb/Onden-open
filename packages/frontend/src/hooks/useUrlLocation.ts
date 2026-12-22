@@ -116,6 +116,16 @@ let trailFresh = false;
 let trailAhead = false;
 // How deep the entry the app is on is (DEPTH_STATE below), to tell Back from Forward in a popstate.
 let hereDepth = 0;
+let hereOverlay = false;
+let paneAhead = 0;
+let rightOnlyPushes = 0;
+/** Keep keyboard and browser traversal on the same entries. With no carrier
+ * (e.g. a fresh deep link) the caller steps the pane in place. */
+export function stepPaneEntry(direction: "back" | "forward"): boolean {
+  if (!urlSyncs || (direction === "back" ? !hereDepth : !paneAhead)) return false;
+  window.history.go(direction === "back" ? -1 : 1);
+  return true;
+}
 // ...and whether that entry is one a bottom-tab tap made.
 let hereTab = false;
 // A bottom tab was just tapped: the next push is the start of its stack. Lapses like a navigate intent.
@@ -229,8 +239,17 @@ function leaveOverlayEntry(marker: string): void {
   }, 0);
 }
 
+function syncEntryState(s = window.history.state): void {
+  hereDepth = depthOf(s) ?? 0;
+  hereTab = TAB_STATE in (s ?? {});
+  hereOverlay = overlayEntryShown(OVERLAY_STATE);
+  paneAhead = 0;
+  rightOnlyPushes = 0;
+  trailHere = serialOf(s);
+}
+
 /** The only pushState of the app: a new page on top of this one. */
-function pushEntry(url: string, extra: Record<string, unknown> | (() => Record<string, unknown>) = {}): void {
+function pushEntry(url: string, extra: Record<string, unknown> | (() => Record<string, unknown>) = {}, rightOnly = false): void {
   writeHistory(() => {
     const state = window.history.state as Record<string, unknown> | null;
     const fields = typeof extra === "function" ? extra() : extra;
@@ -241,6 +260,9 @@ function pushEntry(url: string, extra: Record<string, unknown> | (() => Record<s
     const shown = shownTabOf(state);
     hereDepth = (depthOf(state) ?? 0) + (replacing ? 0 : 1);
     hereTab = TAB_STATE in fields;
+    hereOverlay = OVERLAY_STATE in fields;
+    paneAhead = 0;
+    rightOnlyPushes = rightOnly && !replacing ? rightOnlyPushes + 1 : 0;
     const next = {
       ...(typeof trail === "number" ? { [TRAIL_STATE]: trail } : {}),
       // The same address in a new entry (an overlay, a link follow) shows the same tab until the next location write says otherwise.
@@ -320,6 +342,7 @@ export function dropStaleOverlayMarker(marker: string): void {
   if (!overlayEntryShown(marker)) return;
   const { [marker]: _gone, [OVERLAY_STATE]: _overlay, [OVERLAYS_STATE]: _open, ...rest } = window.history.state as Record<string, unknown>;
   const stillOpen = overlaysOf(window.history.state).filter((m) => m !== marker);
+  hereOverlay = stillOpen.length > 0;
   window.history.replaceState(stillOpen.length > 0 ? { ...rest, [OVERLAY_STATE]: true, [OVERLAYS_STATE]: stillOpen } : rest, "", window.location.href);
 }
 
@@ -541,7 +564,7 @@ function focusFromSearch(search: string): string | null {
 
 let graphFocus: string | null = typeof window === "undefined" ? null : focusFromSearch(window.location.search);
 
-export const getGraphFocus = () => graphFocus;
+const getGraphFocus = () => graphFocus;
 
 // The module page's own place (lib/moduleAddress) as the app was opened.
 if (typeof window !== "undefined") setModuleAddress(new URLSearchParams(window.location.search).get("m"));
@@ -555,11 +578,9 @@ export function setGraphFocus(id: string | null): void {
 
 /** Re-centre while already on the graph page: a new history entry, so Back returns to the previous centre. */
 export function recenterGraph(id: string): void {
-  const p = new URLSearchParams(window.location.search);
-  p.set("view", "graph");
-  p.set("focus", id);
-  pushEntry(`?${p.toString()}${window.location.hash}`);
-  setGraphFocus(id);
+  if (id === getGraphFocus()) return;
+  // Only useUrlSync knows whether the graph is the outer page or inside right=.
+  navigate(() => setGraphFocus(id), { history: "push" });
 }
 
 export function useGraphFocus(): string | null {
@@ -592,8 +613,17 @@ export function useUrlSync(
   right: PaneTarget | null = null,
   /** A phone: with no in-app page behind the first one, put the default screen (the notes list) under it. */
   seedDefaultScreen = false,
+  onPanePop?: (direction: "back" | "forward") => boolean,
+  swapped = false,
 ): void {
+  const lastOrder = useRef(swapped);
+  const panePop = useRef(onPanePop);
+  panePop.current = onPanePop;
+  const lastRight = useRef(right);
   const moduleAddress = useModuleAddress();
+  // An inspector may set the next centre before switching to the graph.
+  const center = useGraphFocus();
+  const focus = view === "graph" ? center : null;
   const trailPop = useRef(onTrailPop);
   trailPop.current = onTrailPop;
   const lastView = useRef<AppView>(view);
@@ -626,7 +656,24 @@ export function useUrlSync(
       setViewTab(gone ? null : loc.viewTab ?? null);
     }
     function onPop() {
-      const arrivedDepth = depthOf(window.history.state) ?? 0;
+      const s = window.history.state;
+      const arrivedDepth = depthOf(s) ?? 0;
+      const previousOverlay = hereOverlay;
+      hereOverlay = overlayEntryShown(OVERLAY_STATE);
+      if (panePop.current && arrivedDepth !== hereDepth && !previousOverlay && !hereOverlay) {
+        const direction = arrivedDepth < hereDepth ? "back" : "forward";
+        if (panePop.current(direction)) {
+          const delta = hereDepth - arrivedDepth;
+          paneAhead = Math.max(0, paneAhead + delta);
+          rightOnlyPushes = delta > 0 ? Math.max(0, rightOnlyPushes - delta) : 0;
+          hereDepth = arrivedDepth;
+          trailHere = serialOf(s);
+          trailFresh = trailAhead = false;
+          // The carrier may have been written by the other pane. Never replay it over that pane.
+          navigate(() => {}, { history: "replace" });
+          return;
+        }
+      }
       const arrived = parseLocation(window.location.search, { view, nodeId, lens, viewTab });
       // Back onto a page whose note is gone: the page before that one, when there is one (a Forward cannot tell where the
       // entries end, and the first entry has nothing behind it: those show the list in its place, in showSearch).
@@ -646,11 +693,9 @@ export function useUrlSync(
       }
       const landedOnDefault = toDefault;
       toDefault = false;
-      hereDepth = arrivedDepth;
-      hereTab = TAB_STATE in (window.history.state ?? {});
+      const step = trailDirection(s);
+      syncEntryState(s);
       markHistoryStep("entry");
-      const step = trailDirection(window.history.state);
-      trailHere = serialOf(window.history.state);
       trailFresh = false;
       if (landedOnDefault) trailPop.current("left", arrived);
       if (!landedOnDefault && step && trailPop.current(step, arrived)) {
@@ -671,8 +716,7 @@ export function useUrlSync(
     urlSyncs += 1;
     applyLocation = showSearch;
     seedFirstEntry(seedDefaultScreen, view === "notes" && !nodeId && right === null);
-    hereDepth = depthOf(window.history.state) ?? 0;
-    trailHere = serialOf(window.history.state);
+    syncEntryState();
     trailSerial = Math.max(trailSerial, trailHere);
     return () => {
       urlSyncs -= 1;
@@ -692,45 +736,70 @@ export function useUrlSync(
     if (typeof window === "undefined") return;
     if (view !== "graph") setGraphFocus(null);
     if (!isModuleScreen(view)) setModuleAddress(null);
-    const base = locationToSearch({ view, nodeId, lens, viewTab }, getGraphFocus(), isModuleScreen(view) ? getModuleAddress() : null);
-    const search = base + paneSearch(right);
+    const reordered = lastOrder.current !== swapped;
+    lastOrder.current = swapped;
+    const first = swapped && right ? right : null;
+    const second: PaneTarget | null = !first ? right : view === "notes" && nodeId
+      ? { kind: "note", id: nodeId, tab: activeTabKey({ lens, viewTab }) }
+      : { kind: "page", mode: view, focusId: getGraphFocus() ?? undefined, moduleAddress: getModuleAddress() ?? undefined };
+    const base = first?.kind === "note" ? locationToSearch({ view: "notes", nodeId: first.id, ...locationOfTab(first.tab) })
+      : first?.kind === "page" ? locationToSearch({ view: first.mode, nodeId: first.nodeId ?? null, lens: "editor", focusId: first.focusId, moduleAddress: first.moduleAddress })
+      : locationToSearch({ view, nodeId, lens, viewTab }, focus, isModuleScreen(view) ? getModuleAddress() : null);
+    const search = base + paneSearch(second);
     // D5 "where I left off": every location is also the last location. A
     // per-account mirror of the canonical search string — the resume
     // landing parses it with the same parseLocation as a deep link.
     setPref(PREFS.lastLocation, base);
-    lastLocations.set(destinationOfView(view), base);
+    // After a swap the address belongs to the other host. A later phone
+    // layout must not reopen that address under this host's bottom tab.
+    const primaryView = first ? first.kind === "note" ? "notes" : first.mode : view;
+    lastLocations.set(destinationOfView(primaryView), base);
     const fresh = trailFresh;
     trailFresh = false;
     const intent = takeHistoryIntent();
     const tabTap = pendingTab;
     pendingTab = false;
+    const before = lastRight.current;
+    lastRight.current = right;
+    const viewChanged = view !== lastView.current;
+    const nodeChanged = nodeId !== lastNode.current;
+    const leftChanged = viewChanged || nodeChanged;
+    if (leftChanged) rightOnlyPushes = 0;
+    const rightMove = !!panePop.current && !!right && before !== right && !(before?.kind === "note" && right.kind === "note" && before.id === right.id);
     const kind = historyKindFor({
-      fresh, intent,
-      viewChanged: view !== lastView.current,
-      nodeChanged: nodeId !== lastNode.current,
+      fresh, intent: reordered ? "replace" : intent,
+      viewChanged: viewChanged || rightMove,
+      nodeChanged,
       hasNode: nodeId !== null,
     });
     lastNode.current = nodeId;
     // The tab this page shows, kept in the entry itself (SHOWN_TAB_STATE); a page that is no note's has none.
-    const shownTab = view === "notes" && nodeId !== null ? activeTabKey({ lens, viewTab }) : null;
+    const shownTab = first ? first.kind === "note" ? first.tab : null : view === "notes" && nodeId !== null ? activeTabKey({ lens, viewTab }) : null;
     const entry = (): Record<string, unknown> => {
       const { [SHOWN_TAB_STATE]: _was, ...rest } = (window.history.state ?? {}) as Record<string, unknown>;
       return shownTab === null ? rest : { ...rest, [SHOWN_TAB_STATE]: shownTab };
     };
+    const url = search + window.location.hash;
+    const replaceHere = () => window.history.replaceState(entry(), "", url);
     if (search === window.location.search) {
-      if (shownTab !== shownTabOf(window.history.state)) writeHistory(() => window.history.replaceState(entry(), "", window.location.href));
+      if (shownTab !== shownTabOf(window.history.state)) writeHistory(replaceHere);
       lastView.current = view;
       return;
     }
-    const url = search + window.location.hash;
     if (kind === "push") {
-      pushEntry(url, { ...(tabTap ? { [TAB_STATE]: true } : {}), ...(shownTab !== null ? { [SHOWN_TAB_STATE]: shownTab } : {}) });
+      pushEntry(url, { ...(tabTap ? { [TAB_STATE]: true } : {}), ...(shownTab !== null ? { [SHOWN_TAB_STATE]: shownTab } : {}) }, !leftChanged && rightMove);
+    } else if (before && !right && !leftChanged && rightOnlyPushes > 0 && !stepBackUnderWay) {
+      const drop = rightOnlyPushes;
+      rightOnlyPushes = 0;
+      stepBackUnderWay = true;
+      afterStepBack.push(() => { syncEntryState(); replaceHere(); });
+      window.history.go(-drop);
     } else {
-      writeHistory(() => window.history.replaceState(entry(), "", url)); // keeps a trail entry's mark
+      writeHistory(replaceHere); // keeps a trail entry's mark
     }
     trailAhead = false;
     lastView.current = view;
-  }, [view, nodeId, lens, viewTab, right, moduleAddress]);
+  }, [view, nodeId, lens, viewTab, right, moduleAddress, focus, swapped]);
 }
 
 /** The first entry of this session of the app. A phone with nothing in-app behind the page it was

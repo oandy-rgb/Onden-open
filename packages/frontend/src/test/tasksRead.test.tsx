@@ -24,7 +24,7 @@ import { addPendingWrite, clearPendingWrite, getPendingWrites } from "../lib/loc
 import { memoryQueue } from "./helpers/memoryQueue";
 import { submitWrite } from "../lib/data/writeQueue";
 import { refreshPendingCount } from "../lib/data/syncStatus";
-import { useTasksRead } from "../lib/data/tasksRead";
+import { useTasksRead, useWorkspaceTasksRead } from "../lib/data/tasksRead";
 import { getRecoveryWrites, removeRecoveryWrite } from "../lib/data/writeRecovery";
 import { createQuickTask, type QuickTaskFields } from "../modules/tasks/createQuickTask";
 
@@ -46,7 +46,7 @@ async function held(start: () => Promise<unknown>): Promise<{ answer: (value: un
 }
 
 function start() {
-  resetAppState({ bootstrapped: true, online: true, data: { ...noWorkspaceData, tasks: [task("t1", "mine"), task("t2", "other")] } });
+  resetAppState({ bootstrapped: true, online: true, data: { ...noWorkspaceData, workspace: { ...noWorkspaceData.workspace, id: "ws" }, tasks: [task("t1", "mine"), task("t2", "other")] } });
   return renderHook(({ noteId }) => useTasksRead({ noteId }), { initialProps: { noteId: "mine" as string | null } });
 }
 
@@ -88,6 +88,25 @@ describe("useTasksRead", () => {
     const { result } = start();
     act(() => setAppState({ bootstrapped: false }));
     expect(result.current.status).toBe("loading");
+  });
+
+  it("distinguishes a failed first read from a real empty workspace, even offline", () => {
+    resetAppState({ bootstrapped: true, online: false });
+    const { result } = renderHook(() => [useTasksRead({ noteId: "mine" }), useWorkspaceTasksRead()]);
+    expect(result.current.map(read => read.status)).toEqual(["loading", "loading"]);
+    act(() => setAppState({ data: { ...noWorkspaceData, workspace: { ...noWorkspaceData.workspace, id: "ws" } } }));
+    expect(result.current.map(read => read.status)).toEqual(["current", "current"]);
+  });
+
+  it("holds back cached rows while membership is checked or access is revoked", () => {
+    const data = { ...noWorkspaceData, workspace: { ...noWorkspaceData.workspace, id: "ws" }, tasks: [task("t1", "mine")] };
+    resetAppState({ bootstrapped: true, membershipGated: true, data });
+    const { result } = renderHook(() => [useTasksRead({ noteId: "mine" }), useWorkspaceTasksRead()]);
+    for (const read of result.current) expect(read).toMatchObject({ status: "loading", value: [] });
+    act(() => setAppState({ membershipGated: false }));
+    for (const read of result.current) expect(read).toMatchObject({ status: "current", value: data.tasks });
+    act(() => setAppState({ accessRevoked: true }));
+    for (const read of result.current) expect(read).toMatchObject({ status: "loading", value: [] });
   });
 
   it("is pending while the note's save is on its way and current once the server answers, with the same tasks", async () => {

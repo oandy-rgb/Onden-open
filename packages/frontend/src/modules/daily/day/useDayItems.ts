@@ -12,7 +12,7 @@ import { focusDayItems } from "../../../lib/focus";
 import { useFocusOfDay } from "./useFocusOfDay";
 import { useNowMs } from "../../../hooks/useNowMs";
 import { collectDayItems } from "../../index";
-import { useDayLens, type DayLens } from "./useDayLens";
+import { useDayLens } from "./useDayLens";
 import { nodeIndexOf } from "../../../lib/nodeIndex";
 
 /** The server's items minus the ones a module already handed over for the same note. */
@@ -22,9 +22,10 @@ export function joinDayItems(local: readonly DayItem[], remote: readonly DayItem
   return sortDayItems([...local, ...extra]).map((item) => ({ ...item, past: isDayItemPast(item, nowMs) }));
 }
 
-export function useDayItems(date: string, today: string): { items: DayItem[]; nowMs: number; serverMissing: boolean; lens: DayLens | null } {
+export function useDayItems(date: string, today: string) {
   const nodes = useAllNodes();
-  const tasks = useWorkspaceTasksRead().value;
+  const tasksRead = useWorkspaceTasksRead();
+  const tasks = tasksRead.value;
   const tags = useTagRows();
   const isImported = useModuleFilter();
   const nowMs = useNowMs();
@@ -45,5 +46,5 @@ export function useDayItems(date: string, today: string): { items: DayItem[]; no
     return focusDayItems(date, focus.sessions, focus.running, titleOf, nowMs);
   }, [tasksOn, focus, date, tasks, nodes, nowMs]);
   const items = useMemo(() => joinDayItems(local, [...(lens?.items ?? []), ...focusItems], nowMs), [local, lens, focusItems, nowMs]);
-  return { items, nowMs, serverMissing: failed, lens };
+  return { items, nowMs, tasksRead, lens, lensLoading: !lens && !failed };
 }

@@ -13,12 +13,14 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "./serve.mjs";
+import { seedFrom } from "../../../../scripts/lib/testSeed.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const playwright = (() => { try { return require("playwright"); } catch { return require(join(process.env.PLAYWRIGHT_LIB ?? "/opt/node-tools/node_modules", "playwright")); } })();
 const flag = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback; };
-const SEED = Number(process.env.SEED ?? 20261115);
+// The run's fresh seed (scripts/lib/testSeed.mjs prints it); SEED=<n> or PROPS_SEED=<n> replays one.
+const SEED = seedFrom("SEED");
 const RUNS = Number(process.env.RUNS ?? 24);
 const KEYBOARD = 320;
 const site = await serve(resolve(here, "../..", flag("--dir", "dist-browser")));

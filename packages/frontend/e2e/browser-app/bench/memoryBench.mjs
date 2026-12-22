@@ -13,6 +13,7 @@
 //           idle before the restore, sampled every 250 ms during it (peak), idle after it, and idle after a reload;
 //         • the saved copy in OPFS by part (pg_wal, base/<db>, the rest), read from the tar the pointer names;
 //         • note save (PATCH) and search latency, p50 / p95.
+import { fixedCase } from "../../../../../scripts/lib/testSeed.mjs";
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -114,7 +115,7 @@ async function makeBackup() {
   const t0 = Date.now();
   const made = await page.evaluate(async () => {
     // Deterministic text: the same run makes the same notes.
-    let seed = 20261208;
+    let seed = fixedCase(20261208, "same workload for comparing memory measurements");
     const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
     const pick = (list) => list[Math.floor(rand() * list.length)];
     const ZH = ["今天整理了這週的進度，", "需要再確認一次資料來源，", "讀完這章之後留下幾個問題，", "資料結構的選擇會影響後面的實作，", "和同學討論之後方向更清楚了，", "作業的截止日期是下週三，", "實驗結果和預期有一點落差，", "先寫一個最小的版本再慢慢補，", "演算法的時間複雜度要先算過，", "這篇論文的方法值得再讀一次，", "記得備份資料並檢查是否能還原，", "單元測試與整合測試各有用處，"];

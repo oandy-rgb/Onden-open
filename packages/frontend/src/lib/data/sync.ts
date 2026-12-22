@@ -43,6 +43,8 @@ export const dataSync = {
   get sync() { return engine.sync; },
   /** The workspace check's retry: reopen a copy that stopped answering, then sync. */
   get recheckWorkspace() { return engine.recheckWorkspace; },
+  /** The lists' retry after the on-device tasks and links could not be read. */
+  get retryCachedRelations() { return engine.retryLocalRest; },
   /** Load one note's full body (slim sessions) into the store. */
   get hydrateNode() { return engine.hydrateNode; },
   get hydrateFullBootstrap() { return engine.hydrateFullBootstrap; },

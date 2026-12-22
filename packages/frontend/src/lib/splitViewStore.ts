@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from "react";
+import { navigate } from "./historyIntent";
 import { createAccountPref } from "./accountPrefStore";
 import { registerModuleState } from "./moduleState";
 import { isMobileLayout } from "./mediaQuery";
 import { PREFS, usePersistedFlag } from "./prefs";
 import { viewOfRetiredToday } from "./retiredViews";
 import {
-  SPLIT_RATIO_DEFAULT, clampRatio, decodePane, dropSideAt, encodePane, panesConflict, samePane,
+  SPLIT_RATIO_DEFAULT, clampRatio, decodePane, dropSideAt, encodePane, samePane,
   type PaneTarget, type Side,
 } from "./splitView";
 
@@ -39,20 +40,30 @@ const splitPanePref = createAccountPref<Saved>({
 });
 export const useKeepSplitPaneSynced = splitPanePref.useKeepInSync;
 
-type State = { right: PaneTarget | null; ratio: number };
+/** `right` is the second pane (B); the workspace is the first (A). `swappedRight` is set while the two are shown in
+ *  reverse screen order: it names the workspace's page, which is then the one on the right. Only the layout changes, so
+ *  each pane keeps what it has mounted. `ratio` is A's share of the width in either order. */
+type State = { right: PaneTarget | null; ratio: number; swappedRight?: string };
 let state: State = { right: null, ratio: SPLIT_RATIO_DEFAULT };
 
 /** Whether this device can show two sides: not in the phone layout (same test as `useIsMobile`). */
 export const canSplit = (): boolean => !isMobileLayout();
 const listeners = new Set<() => void>();
 const set = (next: Partial<State>) => {
+  const wasSwapped = Boolean(state.swappedRight);
   state = { ...state, ...next };
+  // Closing a swapped second pane leaves the divider where it was on screen: A's share becomes the other side's.
+  // Only a pane that really was swapped: Back/forward re-applies a closed right side on every step.
+  if (wasSwapped && next.right === null) state = { right: null, ratio: 1 - state.ratio };
   listeners.forEach((fn) => fn());
 };
 const remember = () => {
   // A phone never writes the account's pane: it must not change what the desktop shows.
   if (!canSplit() || !splitPanePref.bound()) return;
-  splitPanePref.store.save({ right: state.right ? encodePane(state.right) : null, ratio: state.ratio });
+  // The saved pane is what is on the screen's right and the left's share, so a new session comes back in the same order.
+  const { swappedRight, right, ratio } = state;
+  splitPanePref.store.save(swappedRight ? { right: swappedRight, ratio: 1 - ratio }
+    : { right: right ? encodePane(right) : null, ratio });
 };
 
 /** 「跟著游標」: the slides tab beside the note's own text shows the page the caret is in. On unless turned off; a habit of
@@ -63,51 +74,67 @@ export const getSplit = (): State => state;
 export const subscribeSplit = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 export const useSplit = (): State => useSyncExternalStore(subscribeSplit, getSplit, getSplit);
 
-/** Why a destination cannot go to the right pane, or null. `left` is what the
- *  left pane shows now: one page twice, or one saved view twice. */
-export function refuseRight(left: PaneTarget | null, target: PaneTarget): "same-view" | "same-page" | null {
-  if (!left || !panesConflict(left, target)) return null;
-  return target.kind === "page" ? "same-page" : "same-view";
-}
-
 export function setRight(target: PaneTarget | null): void {
   if (target && !canSplit()) return;
   if (samePane(target, state.right)) return;
-  set({ right: target });
+  restore = "none";
+  // With one pane there is no order left to reverse.
+  set(target ? { right: target } : { right: null, ...(state.swappedRight && { swappedRight: undefined }) });
   remember();
 }
-export function setRatio(ratio: number): void { set({ ratio: clampRatio(ratio) }); }
+/** Show the two panes in reverse screen order: `left` is the workspace's page. Without it, back in order. */
+export function setSwappedRight(left?: PaneTarget): void {
+  if (!state.right || !canSplit()) return;
+  const swappedRight = left && encodePane(left);
+  if (swappedRight === state.swappedRight) return;
+  restore = "none";
+  set({ swappedRight });
+  remember();
+}
+/** A note shown in the second pane is being deleted: move to its neighbour before the optimistic drop. The returned
+ *  undo puts the tab back after a refusal, but only while this exact handoff is still showing. */
+export function handOffDeletedPane(id: string, neighbor: () => string | null): (() => void) | undefined {
+  const original = state.right;
+  if (!canSplit() || original?.kind !== "note" || original.id !== id) return;
+  const next = neighbor();
+  const target: PaneTarget | null = next ? { kind: "note", id: next, tab: "content" } : null;
+  navigate(() => setRight(target), { history: "replace" });
+  return () => {
+    if (state.right === target && canSplit()) navigate(() => setRight(original), { history: "replace" });
+  };
+}
+export function setRatio(ratio: number): void { restore = "none"; set({ ratio: clampRatio(ratio) }); }
 export function commitRatio(): void { remember(); }
 
 /** The URL (`right=`) says what the right pane shows — on load and on
- *  Back/forward. Absent: closed. Not saved: the address bar is only following. */
-let urlNamedRight = false;
-/** Whether the address named the right pane when the app opened (it wins over the saved one). */
-export const addressNamedRight = (): boolean => urlNamedRight;
+ *  Back/forward. Absent: closed. Not saved: the address bar is only following.
+ *  The address names the panes in screen order (base = left, `right=` = right) and the
+ *  caller puts the base into the workspace pane, so applying it also ends a swap. */
 export function applyUrlRight(value: string | PaneTarget | null, initial = false): void {
   // A phone shows only the left note: `right=` is ignored there, and never written.
   if (!canSplit()) return;
   const right = typeof value === "string" ? decodeRight(value) : value;
-  if (initial) urlNamedRight = right !== null;
-  if (!samePane(right, state.right)) set({ right });
+  if (initial) restore = right ? "ratio" : "both";
+  if (!samePane(right, state.right) || state.swappedRight) set({ right, swappedRight: undefined });
 }
-/** The account's saved pane, once, when the URL named none. */
+/** What the account's saved pane may still set: an address that names a pane wins over the saved destination (not the
+ *  saved width), and anything done on this page wins over both. */
+let restore: "both" | "ratio" | "none" = "both";
+/** The account's saved pane, once, when it has loaded. */
 export function applySavedSplit(saved: Saved | null): void {
-  if (!saved || !canSplit()) return;
+  if (!saved || !canSplit() || restore === "none") return;
+  if (restore === "ratio") { set({ ratio: clampRatio(saved.ratio) }); return; }
   set({ right: decodeRight(saved.right), ratio: clampRatio(saved.ratio) });
   // The retired 今天 pane is saved over with where it opened, so that it is not read (and resolved) again at every start.
   if (saved.right === "page:today") remember();
 }
-export function useSavedSplit(): { value: Saved | null; settled: boolean } {
-  const { value, settled } = splitPanePref.useValue();
-  return { value, settled };
-}
+export const useSavedSplit = splitPanePref.useValue;
 
 registerModuleState({
   name: "splitView", scope: "ui",
   clear: () => {
     state = { right: null, ratio: SPLIT_RATIO_DEFAULT };
-    urlNamedRight = false;
+    restore = "both";
     drag = null;
     dropHandler = null;
     listeners.forEach((fn) => fn());
@@ -129,7 +156,7 @@ export function rightSearch(right: PaneTarget | null): string {
 // pane's header) brings it back to the left. Esc cancels (SplitDropHint, through hooks/useEscapeKey).
 
 type DropSource = "tab" | "note" | "function" | "right-header" | "menu";
-type Drag = { target: PaneTarget; from: Exclude<DropSource, "menu">; side: Side | null; cancelled: boolean };
+type Drag = { target: PaneTarget; from: Exclude<DropSource, "menu">; side: Side | null };
 let drag: Drag | null = null;
 let dropHandler: ((target: PaneTarget, side: Side, from: DropSource) => void) | null = null;
 const dragListeners = new Set<() => void>();
@@ -151,7 +178,7 @@ export function onSplitDrop(handler: typeof dropHandler): () => void {
 export const splitDrag = {
   begin(target: PaneTarget, from: Drag["from"]): void {
     if (!canSplit()) return;
-    drag = { target, from, side: null, cancelled: false };
+    drag = { target, from, side: null };
     tell();
   },
   /** The pointer is at `x`. Only the right half is a landing for a new
@@ -169,18 +196,16 @@ export const splitDrag = {
     splitDrag.move(x);
     const done = drag;
     splitDrag.cancel();
-    if (done.cancelled || !done.side) return false;
+    if (!done.side) return false;
     dropHandler?.(done.target, done.side, done.from);
     return true;
   },
   /** Esc, or the source gave up. Returns whether anything was being dragged. */
   cancel(): boolean {
     if (!drag) return false;
-    drag = { ...drag, cancelled: true };
-    const was = drag;
     drag = null;
     tell();
-    return !!was;
+    return true;
   },
   active: () => drag !== null,
 };

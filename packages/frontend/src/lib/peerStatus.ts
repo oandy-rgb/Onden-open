@@ -10,9 +10,8 @@ import type { HubSync, MyDevice } from "./data";
 import { t } from "./i18n";
 import { displayTitle } from "./noteLabel";
 import { agoLabel, compactWhenLabel } from "./timeLabels";
+import { isRemovalRefusal } from "./peerRemoval";
 
-/** Refusals that say "this computer was removed" (§5.1 已移除). */
-const REMOVED: readonly string[] = ["peer_revoked", "peer_unknown", "unauthorized", "bundle_unknown_sender"];
 /** Refusals that say "your server was restored from a backup" (§5.1 伺服器還原過). */
 const RESTORED: readonly string[] = ["peer_hub_changed", "peer_hub_restored"];
 /** Refusals that say "this computer has to join again" (§5.1 需要重新加入). */
@@ -24,7 +23,7 @@ const TWO_COPIES: readonly string[] = ["peer_clone_suspected", "bundle_stamp_cla
 
 /** The sentence for a refusal (stopped, or waiting to go on by itself). */
 function refusalSentence(code: string | null): string {
-  if (code && REMOVED.includes(code)) return t("This computer was removed from your devices and no longer syncs. What is on it stays.");
+  if (isRemovalRefusal(code)) return t("This computer was removed from your devices and no longer syncs. What is on it stays.");
   if (code && RESTORED.includes(code)) return t("Your server was restored from a backup, so syncing stopped.");
   if (code && JOIN_AGAIN.includes(code)) return t("This computer was away too long and has to join again to go on syncing.");
   if (code === DEVICE_ID_KEPT) return t("This computer's data was put back from a backup in a way that stops syncing. Join again to go on syncing.");
@@ -44,7 +43,7 @@ function refusalSentence(code: string | null): string {
 export function hubTrouble(sync: HubSync): "restored" | "removed" | "joinAgain" | "twoCopies" | null {
   if (sync.standing !== "stopped" || !sync.refusal) return null;
   if (RESTORED.includes(sync.refusal)) return "restored";
-  if (REMOVED.includes(sync.refusal)) return "removed";
+  if (isRemovalRefusal(sync.refusal)) return "removed";
   if (JOIN_AGAIN.includes(sync.refusal) || sync.refusal === DEVICE_ID_KEPT) return "joinAgain";
   if (TWO_COPIES.includes(sync.refusal)) return "twoCopies";
   return null;

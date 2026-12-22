@@ -1,4 +1,3 @@
-import { reminderAfterMove } from "@onden/markdown/contract";
 import type { NodeTask } from "../api";
 import { upsertTask, removeTask } from "../localDb";
 import { randomUUID } from "../uuid";
@@ -6,17 +5,12 @@ import { workspaceDayStartHour } from "../localDate";
 import { t } from "../i18n";
 import { makeWriteLifecycle, reconcileFields } from "./writeLifecycle";
 import { makeOnlineOperation } from "./onlineWrite";
+import { taskRowChanges, type TaskFieldEdits } from "../pendingTaskProjection";
 import { optimisticFields } from "./optimisticFields";
 import type { DataCtx } from "./types";
 
-/** The fields of a task a write may carry, under the names the server takes
- *  (docs/architecture/tasks-module.md). `null` clears one; a cleared flag is
- *  off. `due_date` is the older name of `when_date`. */
-export type TaskPatch = Partial<Pick<NodeTask, "title" | "status" | "due_date" | "when_date" | "deadline" | "recur" | "remind_at" | "time" | "until">> & {
-  evening?: boolean | null;
-  someday?: boolean | null;
-  recur_mode?: NodeTask["recur_mode"] | null;
-};
+/** What a caller may change on a task (lib/pendingTaskProjection lays the same fields over a copy while they wait). */
+export type TaskPatch = TaskFieldEdits;
 
 /** What to send to create a task. `when` is the day to do it. */
 export type NewTaskFields = {
@@ -56,26 +50,9 @@ function rowFields(fields: NewTaskFields): Partial<NodeTask> {
   };
 }
 
-/** A patch as the task row holds it: the day under both its column names
- *  (the mirror keeps `due_date` beside `when_date`), "later" as someday,
- *  a cleared flag as off. What the server will answer for these changes. */
+/** A patch as the task row holds it, on this workspace's clock (lib/pendingTaskProjection, which also lays queued edits over every copy). */
 export function rowChanges(changes: TaskPatch, previous?: Pick<NodeTask, "when_date" | "due_date" | "time" | "remind_at">): Partial<NodeTask> {
-  const { when_date: when, status, evening, someday, recur_mode: mode, ...rest } = changes;
-  const next: Partial<NodeTask> = { ...rest };
-  if (mode !== undefined) next.recur_mode = mode === "after" ? "after" : "fixed";
-  if (when !== undefined) { next.when_date = when; next.due_date = when; }
-  if (status !== undefined) next.status = status === "later" ? "todo" : status;
-  if (evening !== undefined) next.evening = evening === true;
-  if (someday !== undefined || status === "later") next.someday = someday === true || status === "later";
-  // A wall-clock reminder goes with its task's day and time (the server applies the same rule, @onden/markdown reminderAfterMove).
-  if (previous && changes.remind_at === undefined && (when !== undefined || changes.time !== undefined)) {
-    const before = { when: previous.when_date ?? previous.due_date ?? null, time: previous.time ?? null };
-    const moved = reminderAfterMove(previous.remind_at ?? null, before, {
-      when: when !== undefined ? when : before.when, time: changes.time !== undefined ? changes.time : before.time,
-    }, workspaceDayStartHour());
-    if (moved !== (previous.remind_at ?? null)) next.remind_at = moved;
-  }
-  return next;
+  return taskRowChanges(changes, previous, workspaceDayStartHour());
 }
 
 export function makeTaskWriter(ctx: DataCtx) {

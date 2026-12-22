@@ -421,7 +421,8 @@ await data.writers.task.complete(task.id);
 - 後端：`PeerHubSync.unsent` 是**數字**（不是設計第 5.2 節的 `number | null`）：交換成功時，裝置把「中心現在握有這台自己的寫入到哪裡」（`have` 步中心說的，加上中心收下推送後說前進到哪，`services/peerExchange.ts` `centreHoldsOf`）存進 `hub` 列原本沒人用的 `last_peer_have`；`services/peerSchedule.ts` `unsentOf` 用和修改包「哪些列有對方沒有的寫入」同一條規則，數這台自己的寫入裡中心還沒有的**列**。還沒交換過時從 0 算（加入時資料庫是空的，所以只數加入後在這台寫的）。
 - 單位（第 10 節第 3 題業主還沒答）：數「幾項」＝幾列（一則筆記、筆記上的一個標籤、一個空間、一項設定…），同一列改十次算一項；不是設計建議的「幾則筆記」——把每張表的列對回筆記要逐表解析主鍵，這張不做。狀態列說「已存在這台，還有 N 項修改沒送到伺服器與其他裝置」。
 - 前端：`lib/data/deviceSendState.ts` 一個 store（問 `/api/peer/hub`，有沒送的每 5 秒、否則每 30 秒；這頁寫完 0.5 秒再問），狀態列（`browserApp/NodeNotice.tsx`）和讀取狀態共用它，不會兩邊說法不同。上一張「頁面自己記最後一次修改時間」的推測拿掉，改用後端的數，只保留「最後一次回答之後又寫了」這一條。
-- 讀取狀態：`lib/data/waitingFacts.ts` 是讀取狀態事實的唯一來源；節點頁有任何沒送的就**整頁** `pending`（第 9 節的「粗」做法），交換一直連不上時 `offline`。守門 `src/test/guards/nodeUnsentReadStatus.guard.test.ts`：有沒送的修改時不是 `current`，歸零後是。
+- 讀取狀態：`lib/data/waitingFacts.ts` 是讀取狀態事實的唯一來源；節點頁有未送修改時，整頁預設為 `pending`（第 9 節的「粗」做法），只有交換回報 `retrying` 且原因是 `peer_unreachable` 才判定為 `offline`。伺服器版本較舊、處理變更失敗、瀏覽器存不下本機副本也會自動重試，這三種情況保留 `pending`，裝置的同步提示會說明原因。守門 `src/test/guards/nodeUnsentReadStatus.guard.test.ts`：有沒送的修改時不是 `current`，歸零後是。
+- 裝置有未送修改，且中心已停止接受這台裝置的同步（`stopped` 且「我的裝置」判定為已移除）時，單篇和整個工作區的任務讀取都回報 `failed`，保留原有任務。未送筆數無法指出是哪篇筆記，功能面板只說有些修改未被接受。單純暫停、還原伺服器或需要重新加入不代表拒絕這台裝置的修改。沒有未送修改時，已移除本身不讓讀取失敗。
 - 審查建議的守門：`localNodeNoSqlJs.guard.test.ts` 加一段，副本 worker 的每個 op 必須在 `KEPT_BY_NODE_ANSWERS`（算做完或空）或測試裡的「刻意拒絕」清單之一，不能兩邊都在或都不在。
 - 頁首的安靜規則（第 10 節第 6 題）沒做：狀態列照上一張一樣一直有那一句，只在連不上、被拒時變成要處理的狀態。
 

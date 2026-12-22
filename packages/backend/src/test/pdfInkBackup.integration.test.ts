@@ -24,6 +24,7 @@ import { applyAndWait } from "./helpers/restoreJob.js";
 import { setWorkspaceOwner } from "./helpers/setOwner.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { pdfInkSim } from "./helpers/pdfInkEnvelope.js";
+import { fixedCase } from "./helpers/propsConfig.js";
 
 registerShippedModules();
 
@@ -47,7 +48,7 @@ describe.skipIf(!isTestDatabase())("a PDF note with many strokes through a backu
     const note = (await createNote({ actor: solo, workspaceId: ws, title, markdown: "slides\n", spaceId: spaceA, event: { uiContext: "test.pdfInkBackup" } })).node.id as string;
 
     // Draw until the value is chunk-stored, then keep drawing: the history holds many chunked versions.
-    const sim = pdfInkSim({ seed: 21 });
+    const sim = pdfInkSim({ seed: fixedCase(21, "one fixed drawing envelope") });
     let previous: string | null = null;
     for (let i = 0; i < 400 && (previous === null || previous.length < INK_CHUNK_THRESHOLD * 2); i++) {
       const next = sim.drawStroke();

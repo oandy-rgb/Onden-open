@@ -7,6 +7,7 @@
 //   2. a new rule is a new data shape: it is in the table, at a shape above every earlier rule's, that the shape version has
 //      reached, and whose own numbered line in syncDataShape.ts names it. The other way does not hold: a shape changes without the rule.
 // docs/architecture/proposals/eg-walker-step1-2026-12-13.md §1.3, §4 batch 0.
+import { fixedCase } from "../helpers/propsConfig.js";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -35,7 +36,7 @@ const DRAWN: Triple[] = fc.sample(
   fc.tuple(baseDoc, writerEdits, writerEdits).map(([doc, a, b]) => ({
     base: renderParagraphs(doc), incoming: renderParagraphs(write(doc, a, "甲")), current: renderParagraphs(write(doc, b, "乙")),
   })),
-  { seed: 20261213, numRuns: 400 },
+  { seed: fixedCase(20261213, "merge rule gate reference corpus"), numRuns: 400 },
 );
 
 const CORPUS: Triple[] = [...KNOWN, ...DRAWN];

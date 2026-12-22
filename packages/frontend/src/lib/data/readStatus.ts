@@ -8,6 +8,7 @@ export type ReadStatus =
   | "current"  // no unconfirmed write points at it, even if the network is down
   | "pending"  // a write that points at it is not confirmed yet (in the write queue; on one of the owner's devices, not sent to the server)
   | "offline"  // the same, and it cannot be sent now (the connection is down; a new deployment is not "offline")
+  | "unreadable" // the device's own copy could not be read, so the value is empty without meaning anything (a retry reads it again)
   | "failed";  // the server refused a write that points at it; the input is kept for the person, nothing rolls back
 
 /** A value and how far to trust it. `value` may include changes this device made that the server has not confirmed yet
@@ -25,6 +26,8 @@ export type Read<T> = {
  *  being read (judged by its targets, lib/pendingWriteTargets, never by parsing its path). */
 type ReadFacts = {
   loaded: boolean;
+  /** The first read failed for good (appStore cachedRelationsUnreadable): an error to show, with a retry, instead of "loading". */
+  unreadable?: boolean;
   /** Reachability from useWaitingFacts, not permission to send: a version hold is still pending. */
   online: boolean;
   waiting: readonly TargetedWrite[];
@@ -33,14 +36,16 @@ type ReadFacts = {
   /** Something not confirmed whose targets are not known (one of the owner's devices: changes kept here and not sent to the server yet,
    *  waitingFacts.ts): it may touch any value, so no value is `current` while it holds. */
   waitingEverywhere?: boolean;
+  deviceRemoved?: boolean;
 };
 
 /** The single place a read's status is decided. A refusal outranks waiting (it needs the person); waiting is
  *  "offline" when the connection is down, else "pending". Where the facts come from (the write queue, or on one of the
  *  owner's devices also the changes not sent to the server) is waitingFacts.ts's business, not the screen's. */
 export function readStatusOf(facts: ReadFacts): ReadStatus {
+  if (facts.unreadable) return "unreadable";
   if (!facts.loaded) return "loading";
-  if (facts.refused.some(facts.affects)) return "failed";
+  if ((facts.waitingEverywhere && facts.deviceRemoved) || facts.refused.some(facts.affects)) return "failed";
   if (facts.waitingEverywhere || facts.waiting.some(facts.affects)) return facts.online ? "pending" : "offline";
   return "current";
 }

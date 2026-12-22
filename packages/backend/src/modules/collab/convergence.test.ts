@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { threeWayMergeBody } from "../../services/eventLog/bodyMerge.js";
 import { Room, type RoomStore } from "./room.js";
 import { CollabEditorSim } from "../../test/helpers/collabEditor.js";
+import { PROPS_SEED } from "../../test/helpers/propsConfig.js";
 
 function prng(seed: number) {
   let a = seed >>> 0;
@@ -118,7 +119,8 @@ async function simulate(seed: number, knobs: Knobs = { external: true, flush: tr
 
 describe("convergence", () => {
   it("random typing, late and repeated sends, lost answers and outside saves end in one text, equal to the note's", async () => {
-    for (let seed = 1; seed <= Number(process.env.SEEDS ?? 150); seed++) await simulate(seed);
+    const count = Number(process.env.SEEDS ?? 150);
+    for (let i = 0; i < count; i++) await simulate(PROPS_SEED + i);
   }, 120_000);
 
   it.each([
@@ -126,6 +128,6 @@ describe("convergence", () => {
     ["typing with stores", { external: false, flush: true, resend: true }],
     ["typing with saves from elsewhere", { external: true, flush: false, resend: true }],
   ])("each part alone holds too: %s", async (_name, knobs) => {
-    for (let seed = 1; seed <= 60; seed++) await simulate(seed, knobs);
+    for (let i = 0; i < 60; i++) await simulate(PROPS_SEED + i, knobs);
   }, 60_000);
 });

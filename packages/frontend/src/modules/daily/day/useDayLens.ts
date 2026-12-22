@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from "react";
 import type { DayLens } from "@onden/markdown";
+import { readWithDeadline } from "../../../lib/api";
 import { reads } from "../../../lib/data";
 
 const REFRESH_MS = 120_000;
@@ -26,10 +27,12 @@ export function useDayLens(date: string): { lens: DayLens | null; failed: boolea
 
   useEffect(() => {
     let cancelled = false;
-    reads.workspace.dayLens<DayLens>(date)
+    const retired = new AbortController();
+    // A request that never answers is a failed one after the read deadline: the page stops waiting and the next refresh asks again.
+    readWithDeadline((signal) => reads.workspace.dayLens<DayLens>(date, signal), retired.signal)
       .then((lens) => { if (!cancelled) { setRemote({ date, lens }); setFailed(null); } })
       .catch(() => { if (!cancelled) setFailed(date); });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; retired.abort(); };
   }, [date, tick]);
 
   const lens = remote?.date === date ? remote.lens : null;

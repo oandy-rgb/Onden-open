@@ -1,11 +1,12 @@
 import { bindAccountStorage } from "../lib/accountStorage";
 import { PREFS, setPref } from "../lib/prefs";
-import { setPending } from "../lib/data/syncStatus";
+import { SLOW_UNCONFIRMED_MS } from "../lib/data";
+import { noteUnconfirmed, setPending, settleUnconfirmed } from "../lib/data/syncStatus";
 import { getAppState, setAppState } from "../lib/appStore";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { readFileSync } from "node:fs";
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
 vi.mock("../lib/api", async (importOriginal) => {
@@ -46,7 +47,7 @@ const TASKS: TaskRow[] = [
 ];
 
 async function setup(tasks: TaskRow[] = TASKS) {
-  setAppState({ data: { ...noWorkspaceData, nodes: NODES, tasks: tasks as never } });
+  setAppState({ bootstrapped: true, data: { ...noWorkspaceData, workspace: { ...noWorkspaceData.workspace, id: "ws" }, nodes: NODES, tasks: tasks as never } });
   const onError = vi.fn();
   const onSelectNode = vi.fn();
   render(<TasksMode online onSelectNode={onSelectNode} onRefresh={() => {}} onError={onError} reminderPermission="unsupported" onEnableReminders={() => {}} />);
@@ -131,7 +132,54 @@ describe("TaskRow, three sources", () => {
   });
 });
 
+describe("unconfirmed task changes", () => {
+  it("shows one quiet line only for a slow save, never for an unrelated write or an offline queue", async () => {
+    await setup();
+    act(() => setAppState({ bootstrapped: true, online: true }));
+    vi.useFakeTimers();
+    const pending = (id: string, path = `/api/tasks/${id}`) => noteUnconfirmed({ idemKey: id, path, method: "PATCH", body: "{}" });
+    const line = () => screen.queryByText("Waiting for changes to be confirmed…");
+    try {
+      act(() => { pending("tag", "/api/tags/one"); pending("a"); });
+      act(() => { vi.advanceTimersByTime(SLOW_UNCONFIRMED_MS - 1); });
+      expect(line()).toBeNull();
+      act(() => settleUnconfirmed("a"));
+      act(() => { vi.advanceTimersByTime(SLOW_UNCONFIRMED_MS); });
+      expect(line()).toBeNull();
+
+      act(() => { pending("b"); pending("c"); });
+      act(() => { vi.advanceTimersByTime(SLOW_UNCONFIRMED_MS); });
+      expect(line()).toHaveAttribute("role", "status");
+      expect(line()?.parentElement).toHaveClass("tasks-page");
+      act(() => setAppState({ online: false }));
+      expect(line()).toBeNull();
+      act(() => setAppState({ online: true }));
+      expect(line()).toBeVisible();
+      act(() => settleUnconfirmed("b"));
+      expect(line()).toBeVisible();
+      act(() => settleUnconfirmed("c"));
+      expect(line()).toBeNull();
+    } finally {
+      act(() => { for (const key of ["tag", "a", "b", "c"]) settleUnconfirmed(key); });
+    }
+  });
+});
+
 describe("completing", () => {
+  it("a retained row reflects a reopened task and the next tick completes it", async () => {
+    await setup();
+    fireEvent.click(screen.getByLabelText("Mark 買電池 done"));
+    await waitFor(() => expect(screen.getByLabelText("Reopen 買電池")).toBeChecked());
+    await waitFor(() => expect(getAppState().toasts.length).toBe(1));
+    act(() => setAppState({ data: { ...getAppState().data, tasks: TASKS as never } }));
+    const checkbox = screen.getByLabelText("Mark 買電池 done");
+    expect(checkbox).not.toBeChecked();
+    fireEvent.click(checkbox);
+    await waitFor(() => expect(patches()).toEqual([
+      ["/api/tasks/b", { status: "done" }], ["/api/tasks/b", { status: "done" }],
+    ]));
+  });
+
   it("strikes the row through, says the note line is ticked too, and undo reopens it", async () => {
     await setup();
     fireEvent.click(screen.getByLabelText("Mark 買電池 done"));

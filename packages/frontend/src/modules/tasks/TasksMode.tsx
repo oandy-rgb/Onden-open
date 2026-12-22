@@ -9,9 +9,12 @@
 
 import { Suspense, useMemo } from "react";
 import { Plus } from "lucide-react";
+import { useShownStatus } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { useToday } from "../../hooks/useToday";
 import { useTasksEnabled } from "../../hooks/useShellFeature";
+import EmptyState from "../../components/EmptyState";
+import TasksUnreadable from "../../components/TasksUnreadable";
 import { Pressable } from "../../components/ui";
 import { SpaceFilterButton, SpaceFilterNote, usePhoneSpaceFilter } from "../../components/SpaceFilter";
 import { spaceLabel, useSpaces } from "../../lib/spaces";
@@ -58,8 +61,9 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
   const hiddenSpaces = spaces.length >= 2 ? filter.spaces : NO_SPACES;
   const shownSpaces = spaces.filter((sp) => !hiddenSpaces.includes(sp.id));
   const onlySpace = shownSpaces.length === 1 && spaces.length >= 2 ? shownSpaces[0]!.id : null;
-  const { items, justDone, sheetTask, setSheetId, notes, actions, toggle, planToday, parkSomeday } =
+  const { items, tasksRead, justDone, sheetTask, setSheetId, notes, actions, toggle, planToday, parkSomeday } =
     useTaskBoard({ online, onSelectNode, onRefresh, onError, hiddenSpaces });
+  const status = useShownStatus(tasksRead);
   const buckets = useMemo(() => bucketTasks(items, today, justDone), [items, today, justDone]);
 
   // A row of 待辦: carried to the calendar, or planned with its own buttons.
@@ -69,7 +73,6 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
       task={task}
       today={today}
       showWhen={task.whenDate !== today}
-      justDone={justDone.has(task.id)}
       onToggle={toggle}
       onOpen={(row) => setSheetId(row.id)}
       onFocus={(row) => requestFocus(row.id)}
@@ -87,11 +90,15 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
     const later = buckets.upcoming.flatMap((day) => day.items.filter((task) => !task.time));
     return { anytime: [...buckets.anytime, ...later].filter((task) => !inCard.has(task.id)), someday: buckets.someday.filter((task) => !inCard.has(task.id)) };
   }, [buckets, candidates]);
-  const todoCount = [...candidates, ...anytime, ...someday].filter((task) => isOpen(task.status)).length;
-  const todo = (
+  const loading = status === "loading" ? <EmptyState size="inline" role="status" title={t("Loading…")} /> : null;
+  const unreadable = status === "unreadable" ? <TasksUnreadable /> : null;
+  const todoItems = [...candidates, ...anytime, ...someday];
+  // A total over the tasks read so far (a task just added is already there) would be a number that then changes: none until all are read.
+  const todoCount = status === "loading" || unreadable ? null : todoItems.filter((task) => isOpen(task.status)).length;
+  const todo = unreadable ?? (status === "loading" && todoItems.length === 0 ? loading : (
     <TodoList candidates={candidates.map((task) => rowFor(task, true))}
       anytime={anytime.map((task) => rowFor(task))} someday={someday.map((task) => rowFor(task))} />
-  );
+  ));
   const todayPage = buckets.today;
 
   // A phone has no title row: the bar above names the page and holds its buttons.
@@ -122,6 +129,9 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
         </header>
       )}
 
+      {/* A slow direct save has no queue badge. Offline and refused writes
+          already have their own notices in the shell and recovery panel. */}
+      {status === "pending" && <p className="tasks-waiting" role="status">{t("Waiting for changes to be confirmed…")}</p>}
       <div className="tasks-mode-body">
         {tasksOn ? (
           <Suspense fallback={null}>
@@ -131,7 +141,7 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
           </Suspense>
         ) : (
           <>
-            {todayPage.today.length + todayPage.evening.length + todayPage.dueSoon.length === 0 && <p className="tags-mode-empty">{t("Nothing for today.")}</p>}
+            {todayPage.today.length + todayPage.evening.length + todayPage.dueSoon.length === 0 && (loading ?? unreadable ?? <p className="tags-mode-empty">{t("Nothing for today.")}</p>)}
             {todayPage.today.length > 0 && <TaskSection title={t("Today")}><ul className="tasks-list">{todayPage.today.map((task) => rowFor(task))}</ul></TaskSection>}
             {todayPage.evening.length > 0 && <TaskSection title={t("Tonight")}><ul className="tasks-list">{todayPage.evening.map((task) => rowFor(task))}</ul></TaskSection>}
             {todayPage.dueSoon.length > 0 && <TaskSection title={t("Due soon")} tone="soon"><ul className="tasks-list">{todayPage.dueSoon.map((task) => rowFor(task))}</ul></TaskSection>}

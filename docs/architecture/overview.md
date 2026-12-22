@@ -38,6 +38,11 @@
 前端把資料存在本機資料庫，寫入先進離線佇列（`writeQueue`；線上的保存也先記成一列再送，頁面當掉也不丟；被伺服器拒絕的文字不當下一次存檔的合併 base，見[筆記寫入](note-writes.md)），連上線後送出；伺服器回增量與「可讀集合」變化，
 權限改變時以 `membership_epoch` 核對。保存確認只來自「伺服器接受」或「離線佇列已持久化」，兩者在介面上分開顯示。
 
+即使裝置尚未存好第一份工作區副本，啟動時也會將日誌中待送的任務修改套用到伺服器傳回的可讀任務。
+離線修改任務遭拒或手動移到復原區時，由工作區副本記住要重讀的任務。同步核對可見項目時，只補讀仍可見且沒有待送修改的目標。
+
+新筆記的初次內文和既有筆記的修改保存成功後，直接送出和離線重送共用[任務回應的檢查](proposals/frontend-state-model-2026-11-30.md#筆記保存的任務回應)，只更新該篇筆記的任務，保留原同步游標。
+
 - 位置：前端 `lib/data/syncEngine.ts`、`lib/data/writeQueue.ts`、`lib/localDbWorker.ts`、`lib/accountStorage.ts`；後端 `routes/sync.ts`、`services/sync/`
 - 連線與更新：不能用常駐的新版提示推論現在有網路，也不能把同步暫停一律顯示為斷線。同步因版本不合而暫停時用 `setOnline(false, "update")`，照常排隊；`connectionForRead` 和分塊重載共用瀏覽器的斷線判斷。真斷線優先，裝置回傳未送出量與交換狀態仍由裝置判定。恢復連線不等於寫入已確認。
 - 專文：[同步協定](sync-protocol.md)、[成員與權限世代](membership-and-permission-epoch.md)、[錯誤與保存契約](../agents/errors-and-saves.md)

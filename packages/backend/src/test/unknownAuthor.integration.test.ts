@@ -1,6 +1,6 @@
 // What this node does when an event or a stamp names an operator id it has never heard of: the shape of a session's write that arrives from another
 // node (a session's actor row is not carried by a snapshot: spine/snapshotTables.json). FOUND: the event is refused at INSERT (migration 071's
-// domain_events_actor_ref trigger), so there is no reader to throw; what breaks is taking the event in. Pinned with it.fails below; the batch that
+// domain_events_actor_ref trigger), so there is no reader to throw; what breaks is taking the event in. Pinned with itFailsBecause below; the batch that
 // fixes it is the one that makes the change bundle carry the session's display name (the receiver then creates the actor row first).
 // A stamp's author is plain text with no such check, and every reader copes with it. So a session's write from another node reaches this node only as
 // stamps, which no reader names; when its events can be taken in, nothing here can tell it was a session's (its actors row never leaves its node),
@@ -8,6 +8,7 @@
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import { randomUUID } from "node:crypto";
 import { pool, q, event } from "../db.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
@@ -64,7 +65,7 @@ describe.skipIf(!isTestDatabase())("an operator this node does not know", () => 
   });
 
   // The wanted behaviour: the event is taken in and the readers show a fallback label. Fails today (see the test above). Fixed by: the change-bundle batch.
-  it.fails("WANTED: an event naming an unknown operator is taken in", async () => {
+  itFailsBecause(/domain_events\.actor_id = [0-9a-f-]{36} is uuid-shaped but resolves to no actor in wo/)("WANTED: an event naming an unknown operator is taken in", async () => {
     await event(w.ws, "NODE_UPDATED", "node", note, { title: "x", body_hash: "h" }, "user", stranger);
   });
 

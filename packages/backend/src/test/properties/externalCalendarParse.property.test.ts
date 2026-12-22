@@ -25,6 +25,7 @@
 // Replay: PROPS_SEED=… PROPS_RUNS=… npx vitest run src/test/properties/externalCalendarParse.property.test.ts
 
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { check } from "../helpers/propsConfig.js";
 
@@ -238,10 +239,10 @@ describe("external calendar parser (random iCalendar text)", () => {
   // (the `Number.isNaN(event.start.getTime())` guard) — a TypeError, which is not NotCalendarError and is outside
   // the per-event try/catch below it ("one broken rule must not hide the rest of the calendar"). fetchCalendar
   // then answers "not_calendar" for the whole calendar and the good events are lost.
-  // Turns red the day it is fixed: change `it.fails` to `it`.
+  // Turns red the day it is fixed: change `itFailsBecause` to `it`.
   describe("C1 one spoiled event does not take the calendar with it", () => {
-    it.fails("random junk lines inside a calendar throw only NotCalendarError", () => { spoilProperty(["junk"]); });
-    it.fails("named case: DTSTART:2 on one event, a good event beside it", () => {
+    itFailsBecause(/TypeError: event\.start\.getTime is not a function/)("random junk lines inside a calendar throw only NotCalendarError", () => { spoilProperty(["junk"]); });
+    itFailsBecause(/event\.start\.getTime is not a function/)("named case: DTSTART:2 on one event, a good event beside it", () => {
       const good = "BEGIN:VEVENT\r\nUID:good\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260110T050000Z\r\nSUMMARY:good\r\nEND:VEVENT\r\n";
       const bad = "BEGIN:VEVENT\r\nUID:bad\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:2\r\nSUMMARY:bad\r\nEND:VEVENT\r\n";
       const got = parseOn("UTC", asCalendar(good + bad), { from: new Date("2026-01-01T00:00:00Z"), to: new Date("2026-01-31T23:59:59Z") });

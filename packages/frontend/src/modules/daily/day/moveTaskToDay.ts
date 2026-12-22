@@ -1,7 +1,7 @@
 // Putting a task on a day without an hour: a narrow week column, a month cell. Apart from
 // dayTaskWrites (which the first screen imports) because only the calendar needs it.
 
-import { addToast, getAppState } from "../../../lib/appStore";
+import { addToast, getTask } from "../../../lib/appStore";
 import { t } from "../../../lib/i18n";
 import { dayIdLabel } from "../../../lib/timeLabels";
 import { planTaskOn, writeTaskFields } from "./dayTaskWrites";
@@ -9,7 +9,7 @@ import { planTaskOn, writeTaskFields } from "./dayTaskWrites";
 /** Moves a planned task to another day: the time of day stays, only the date changes. The line
  *  stays in whatever note it is in. Tells it with a 「復原」 that puts the old day back; false when the task is
  *  done, gone, already there, or the write was refused. */
-const taskRow = (id: string) => getAppState().data.tasks.find((row) => row.id === id);
+const taskRow = (id: string) => getTask(id);
 
 export async function moveTaskToDay(id: string, date: string): Promise<boolean> {
   const task = taskRow(id);

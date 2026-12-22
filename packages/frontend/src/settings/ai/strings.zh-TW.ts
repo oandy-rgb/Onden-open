@@ -159,4 +159,14 @@ export const AI_SETTINGS_ZH_TW: Record<string, string> = {
   "Change the address": "改網址",
   "Save and turn on": "儲存並打開",
   "Check the address": "確認網址",
+
+  // 誰在回答（一行，只是資訊）
+  "Watched: it can only use Onden's tools ({where})": "已看管：只能用 Onden 的工具（{where}）",
+  "Watched: it can only use Onden's tools": "已看管：只能用 Onden 的工具",
+  "{host}, {tool}": "{host}、{tool}",
+  "External AI: Onden can't control what else it can do, and questions and the notes they involve are sent to {name}": "外部 AI：Onden 管不到它的其他能力，問題與相關筆記會送到 {name}",
+  "that service": "那個服務",
+  "Name of the outside AI service": "外部 AI 服務的名稱",
+  "Shown in the line about who answers. Leave it empty to use the name it reports.": "顯示在「誰在回答」那一行。留空就用它自己回報的名稱。",
+  "Save service name": "儲存服務名稱",
 };

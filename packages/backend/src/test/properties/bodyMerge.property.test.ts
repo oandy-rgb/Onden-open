@@ -18,6 +18,7 @@
 //    so properties about which side changed what use unique bodies.
 
 import { describe, expect, it } from "vitest";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { threeWayMergeBody, splitLines, type BodyConflict } from "../../services/eventLog/bodyMerge.js";
 import { makeInversePatch, rebuildFromUnchangedBody, rebuildPreEventBody } from "../../services/eventLog/index.js";
@@ -216,7 +217,7 @@ describe("threeWayMergeBody properties", () => {
   // bodyMergeMoves.test.ts ("lines moved by one writer while the other edited
   // their old place are not held twice") and the random property 4 in
   // bodyMergeProvenance.property.test.ts.
-  it.fails("4b. KNOWN (threeWayMergeBody only): a line moved by theirs while ours edited its old spot appears twice", () => {
+  itFailsBecause(/expected \d+(?:\.\d+)? to be less than or equal to \d+(?:\.\d+)?/)("4b. KNOWN (threeWayMergeBody only): a line moved by theirs while ours edited its old spot appears twice", () => {
     const base = "one\nmoved\ntwo\nthree\nfour\nfive\n";
     const ours = "one\nmoved\nours added\ntwo\nthree\nfour\nfive\n"; // inserts between the two lines theirs vacates
     const theirs = "one\nthree\nfour\nfive\nmoved\ntwo\n";            // moves "moved" and "two" to the end

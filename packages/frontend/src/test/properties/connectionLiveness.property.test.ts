@@ -660,7 +660,7 @@ async function pass(run: Run, ms: number): Promise<void> {
 type Outcome = { online: boolean; gated: boolean; revoked: boolean; noteShown: boolean };
 const outcomeOf = (run: Run): Outcome => {
   const s = appState(run);
-  return { online: s.online, gated: s.membershipGated, revoked: s.accessRevoked, noteShown: !s.membershipGated && !s.accessRevoked && run.tab.display("n0" as never) >= 0 };
+  return { online: s.online, gated: s.membershipGated, revoked: s.accessRevoked !== null, noteShown: !s.membershipGated && !s.accessRevoked && run.tab.display("n0" as never) >= 0 };
 };
 
 describe("an unreachable server is offline, not locked", () => {

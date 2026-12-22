@@ -6,10 +6,10 @@
 // the home page and tag pages list, and the cells of a frozen onden-base table.
 // Each is a title typed into published text that the takedown must also remove.
 //
-// Tests marked `it.fails` are CONFIRMED defects (review 2026-11-11,
+// Tests marked `itFailsBecause` are CONFIRMED defects (review 2026-11-11,
 // docs/archive/deep-review-publish-2026-11-11.md): the title of a note taken
 // down is still served. They turn red the day the defect is fixed, which is the
-// cue to change `it.fails` to `it`.
+// cue to change `itFailsBecause` to `it`.
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 

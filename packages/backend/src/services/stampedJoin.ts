@@ -32,7 +32,8 @@ import { db } from "../dbKysely.js";
 import { withTransaction } from "../db.js";
 import { startPeriodicJob } from "../backgroundJobs.js";
 import { log } from "../logger.js";
-import { applyStampedPage, beginHistoryRefill, beginJoin, resumeChangeBundles, cancelJoin, decideJoin, giveUpHistory, handHistoryToBundles, joinRefused, markHistoryDone, markJoinDone, readJoinProgress, readJoinRemoval, rowsPageAlreadyApplied, type JoinInput, type JoinRemoval } from "../spine/stampedImport.js";
+import { goOnInBackground, logResumed, useInboxResume } from "./inboxGoOn.js";
+import { applyStampedPage, beginHistoryRefill, beginJoin, inboxLeftBehind, resumeChangeBundles, cancelJoin, decideJoin, giveUpHistory, handHistoryToBundles, joinRefused, markHistoryDone, markJoinDone, readJoinProgress, readJoinRemoval, rowsPageAlreadyApplied, type JoinInput, type JoinRemoval } from "../spine/stampedImport.js";
 import type { StampedPage, TableDigest } from "../spine/snapshotSql.js";
 import { basesNamedBy, type HistoryDigests, type HistoryPage } from "../spine/historyLayer.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
@@ -121,7 +122,8 @@ export async function finishJoin(input: { workspaceId: string; pages: number; di
 }
 
 /** A change bundle a previous process (or a closed tab) was taking in segments goes on from the node-local inbox by itself, never waiting for its sender
- *  (spine/stampedImport.ts resumeChangeBundles; migration 228): at start, then every five minutes (a segment that failed is tried again; after a few failures the
+ *  (spine/stampedImport.ts resumeChangeBundles; migration 228): at start, within seconds after a request that was taking one stopped on a failure that is no
+ *  refusal (services/inboxGoOn.ts goOnSoon: a database that went away for a moment), then every five minutes (a segment that failed is tried again; after a few failures the
  *  inbox is given up). The operator is this node, going on with a bundle it already checked and planned, as the inbox's system job. An empty inbox costs one
  *  SELECT. Started once by each host that takes bundles: the server and the desktop app (server.ts), and the browser version while it is one of the owner's
  *  devices (browser/peerNode.ts startPeerNode; there the pass runs through the worker's one queue, as any job without `ownSteps`, and its writes are saved after it).
@@ -133,8 +135,11 @@ export function startResumingReceivedChangeBundles(): void {
     // the first run is the start: what a process (or a tab) before this one left is this one's to go on with (one process per database)
     const startup = !resumedOnce;
     resumedOnce = true;
-    for (const d of await resumeChangeBundles({ startup })) log[d.outcome === "taken" ? "info" : "warn"]("sync", `a change bundle left in the inbox was ${d.outcome}${d.code ? ` (${d.code})` : ""}${d.error ? `: ${d.error}` : ""}`);
+    for (const d of await resumeChangeBundles({ startup })) logResumed(d);
   });
+  // a request that stopped taking a bundle on a failure that is no refusal, and an exchange that meets peer_busy, go on with it at once (services/inboxGoOn.ts)
+  useInboxResume((options) => resumeChangeBundles(options));
+  inboxLeftBehind(goOnInBackground);
 }
 
 /** Every page of the history part is in and what this database received equals what the source said it sent: the join's history is done (spine/stampedImport.ts

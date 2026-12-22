@@ -1,3 +1,4 @@
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 // Moved paragraphs in the body merge (services/eventLog/bodyMergeMoves.ts, mergeBody): a paragraph or list
 // item moved by one writer follows the other writer's edit of it; two writers moving the same one to different
 // places is a conflict that drops nothing. Two writers changing the same sentence is still a conflict.
@@ -308,7 +309,7 @@ describe("known same-line defect (kept: owner 2026-11-22, option A)", () => {
   // docs/architecture/proposals/body-merge-same-line-2026-11-13.md: the owner decided 2026-11-22 to keep both additions
   // (option A), so this stays as it is (decisions-core-sync.md, merge rule 3). Pinned so a change to it is seen: if it
   // ever passes, `it.fails` must become `it`.
-  it.fails("does not cut one writer's addition in two with the other writer's", () => {
+  itFailsBecause(/expected '下週要交報告乙\d+(?:\.\d+)?，然後\d+(?:\.\d+)?。乙甲\d+(?:\.\d+)?!\d+(?:\.\d+)?。\\n' to contain '乙\d+(?:\.\d+)?'/)("does not cut one writer's addition in two with the other writer's", () => {
     const b = "下週要交報告1。\n";
     const r = mergeBody(b, "下週要交報告甲0!1。\n", "下週要交報告乙0，然後1。乙1。\n");
     expect(r.merged).toContain("乙1");

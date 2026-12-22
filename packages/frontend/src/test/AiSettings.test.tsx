@@ -82,6 +82,11 @@ function serve() {
       roles = roles.map((r) => r.actor_id === id ? { ...r, default_runtime: "api", api: { ...(r.api as object ?? role(id).api), credential_id: (body!.api as { credential_id: string }).credential_id } } : r);
       return { default_runtime: "api" };
     }
+    if (method === "PATCH" && /^\/api\/ai\/roles\/[^/]+$/.test(path) && body && "external_service_name" in body) {
+      const id = path.split("/")[4]!;
+      roles = roles.map((r) => r.actor_id === id ? { ...r, external_service_name: body.external_service_name } : r);
+      return { role: roles.find((r) => r.actor_id === id) };
+    }
     if (method === "DELETE" && path.startsWith("/api/ai/credentials/")) {
       const id = path.split("/")[4]!;
       keys = keys.filter((k) => k.id !== id);
@@ -417,6 +422,53 @@ describe("設定 › AI: one card only when the connection is the AI's own", () 
     expect(within(card).getByText(/Use the connection code you copied/)).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: /Revoke the connection code/ }));
     await waitFor(() => expect(writes().some((c) => c.path === "/api/actors/ai/tokens/t1/revoke")).toBe(true));
+  });
+});
+
+describe("設定 › AI: who answers, in one line (informational only)", () => {
+  const viaCode = (over: Record<string, unknown>) => {
+    codes = { ai: [{ id: "t1", name: "AI", access: "write", last_used_at: null, revoked_at: null }] };
+    roles = [role("ai", { default_runtime: "mcp", api: null, ...over })];
+  };
+
+  it("a watched answerer names the computer and the tool; an outside one names its service; none says nothing", async () => {
+    viaCode({ answerer: { mode: "managed", tool: "Tool X", host: "laptop" } });
+    await openPage();
+    expect(screen.getByText("Watched: it can only use Onden's tools (laptop, Tool X)")).toBeInTheDocument();
+    cleanup();
+    viaCode({ answerer: { mode: "external", service_name: "Muse" } });
+    await openPage();
+    expect(screen.getByText("External AI: Onden can't control what else it can do, and questions and the notes they involve are sent to Muse")).toBeInTheDocument();
+    cleanup();
+    viaCode({ answerer: { mode: "external", service_name: null } });
+    await openPage();
+    expect(screen.getByText(/are sent to that service$/)).toBeInTheDocument();
+    cleanup();
+    viaCode({ answerer: null });
+    await openPage();
+    expect(document.querySelector("[data-answerer]")).toBeNull();
+  });
+
+  it("the owner names the outside service in the editor; empty goes back to the reported name", async () => {
+    viaCode({ answerer: { mode: "external", service_name: "Muse" }, external_service_name: null });
+    const user = await openPage();
+    await user.click(screen.getByRole("button", { name: "Edit AI" }));
+    const field = await screen.findByLabelText("Name of the outside AI service");
+    await user.type(field, "My helper");
+    await user.click(screen.getByRole("button", { name: "Save service name" }));
+    await waitFor(() => expect(writes()).toContainEqual(expect.objectContaining({ method: "PATCH", path: "/api/ai/roles/ai", body: { external_service_name: "My helper" } })));
+    await waitFor(() => expect(screen.getByLabelText("Name of the outside AI service")).toHaveValue("My helper"));
+    await user.clear(screen.getByLabelText("Name of the outside AI service"));
+    await user.click(screen.getByRole("button", { name: "Save service name" }));
+    await waitFor(() => expect(writes()).toContainEqual(expect.objectContaining({ method: "PATCH", path: "/api/ai/roles/ai", body: { external_service_name: null } })));
+  });
+
+  it("an AI on an API key has no service-name field", async () => {
+    keys = [key("k1")]; roles = [role("ai")];
+    const user = await openPage();
+    await user.click(screen.getByRole("button", { name: "Edit AI" }));
+    await screen.findByText("Spaces");
+    expect(screen.queryByLabelText("Name of the outside AI service")).toBeNull();
   });
 });
 

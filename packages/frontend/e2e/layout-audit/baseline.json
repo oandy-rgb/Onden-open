@@ -21,27 +21,6 @@
       "viewport": "1920",
       "element": "div[role=group].react-flow__node.react-flow__node-card.nopan > div.card-node > div.card-node-header > input.card-node-title-input.nodrag.nopan",
       "reason": "白板卡片標題輸入框：滑鼠移到卡片上時寬度由 227px 縮成 205px（hover 才出現的元素佔掉位置）。"
-    },
-    {
-      "rule": "R7",
-      "screen": "tags-list",
-      "viewport": "pixel5",
-      "element": "div.tag-page-main > div.schema-lens-head > div.schema-lens-head-actions > button.schema-lens-icon-btn.schema-lens-pin[aria-label=\"釘選標籤\"]",
-      "reason": "圖示按鈕或小按鈕的可點寬度約 33–41px，不足 44px（手機）。"
-    },
-    {
-      "rule": "R7",
-      "screen": "tags-list",
-      "viewport": "pixel5",
-      "element": "div.tag-page-main > div.schema-lens-head > div.schema-lens-head-actions > button.schema-lens-icon-btn[aria-label=\"標籤動作\"]",
-      "reason": "圖示按鈕或小按鈕的可點寬度約 33–41px，不足 44px（手機）。"
-    },
-    {
-      "rule": "R7",
-      "screen": "tags-table",
-      "viewport": "pixel5",
-      "element": "section.view-pane[aria-label=\"專案 的視角\"] > div.cv-root > div.cv-quickadd-input-wrap > input.cv-quickadd-input[aria-label=\"在 #專案 新增筆記\"]",
-      "reason": "手機上這個可點元素的可點區域小於 44×44（量到的數字見報告）。"
     }
   ]
 }

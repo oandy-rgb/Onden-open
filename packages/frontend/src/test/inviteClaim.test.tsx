@@ -30,6 +30,13 @@ describe("invite link capture", () => {
     expect(pendingInviteToken()).toBeNull();
     expect(inviteRequestHeaders()).toEqual({});
   });
+
+  it("recovers the invite from its cookie after an OAuth callback reload", () => {
+    document.cookie = "onden_invite=ondi_oauth; path=/";
+    expect(pendingInviteToken()).toBe("ondi_oauth");
+    expect(inviteRequestHeaders()).toEqual({ "X-Onden-Invite": "ondi_oauth" });
+    forgetInviteToken();
+  });
 });
 
 describe("InviteClaimGate", () => {

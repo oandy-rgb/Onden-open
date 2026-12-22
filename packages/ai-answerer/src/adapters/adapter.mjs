@@ -13,6 +13,7 @@ import { missingToolMessage, NOT_LOGGED_IN_MESSAGE, readToolVersion } from "./ru
  * @param {{
  *   id: string,
  *   label: string,
+ *   provider: string,
  *   displayName: string,
  *   env: NodeJS.ProcessEnv,
  *   find: () => Promise<string | null>,
@@ -22,12 +23,13 @@ import { missingToolMessage, NOT_LOGGED_IN_MESSAGE, readToolVersion } from "./ru
  *   answer: (exe: string, input: import("./index.mjs").AnswerInput) => Promise<import("./index.mjs").RunResult>,
  *   dispose?: () => Promise<void> | void,
  * }} spec
+ *   `provider` is the company behind the tool, reported to the server (protocol.mjs `AnswererReport`).
  *   `displayName` is how the person knows the tool (the command they configured); `requireSemver` refuses an
  *   installer shim that answers `--version` without a version; `loggedOut` is true only when the tool says so.
  *   `answer` answers `unsafe` when the tool reports using anything but Onden's MCP tools.
  * @returns {import("./index.mjs").Adapter}
  */
-export function defineAdapter({ id, label, displayName, env, find, versionArgs = () => ["--version"], requireSemver, loggedOut, answer, dispose }) {
+export function defineAdapter({ id, label, provider, displayName, env, find, versionArgs = () => ["--version"], requireSemver, loggedOut, answer, dispose }) {
   /** The executable and its version text, or null when it is not there or does not answer like the tool. */
   async function installed() {
     const exe = await find();
@@ -42,6 +44,7 @@ export function defineAdapter({ id, label, displayName, env, find, versionArgs =
   return {
     id,
     label,
+    provider,
     async detect() {
       const tool = await installed();
       if (!tool) return { ok: false, reason: "missing", message: missingToolMessage(displayName) };

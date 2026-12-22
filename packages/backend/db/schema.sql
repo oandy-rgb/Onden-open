@@ -3920,6 +3920,7 @@ INSERT INTO schema_migrations (version) VALUES ('315_panel_chat_image') ON CONFL
 INSERT INTO schema_migrations (version) VALUES ('316_note_body_edits_record_names_version') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('317_media_released') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('318_note_links_derived_again') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('319_ai_answerer_report') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -11477,3 +11478,15 @@ $$ LANGUAGE plpgsql SET enable_seqscan = off;
 
 -- 317: an upload that a permanent delete left without an owner is never claimed again (db/migrations/317_media_released.sql)
 ALTER TABLE media_uploads ADD COLUMN IF NOT EXISTS released_at timestamptz;
+
+-- 319: who answers for an AI role, for the one line in Settings › AI (db/migrations/319_ai_answerer_report.sql)
+ALTER TABLE agent_runners
+  ADD COLUMN IF NOT EXISTS answerer_mode text CHECK (answerer_mode IN ('managed', 'external')),
+  ADD COLUMN IF NOT EXISTS answerer_tool text CHECK (char_length(answerer_tool) <= 80),
+  ADD COLUMN IF NOT EXISTS answerer_host text CHECK (char_length(answerer_host) <= 80),
+  ADD COLUMN IF NOT EXISTS answerer_name text CHECK (char_length(answerer_name) <= 80),
+  ADD COLUMN IF NOT EXISTS answerer_reported_at timestamptz,
+  ADD COLUMN IF NOT EXISTS external_service_name text CHECK (char_length(external_service_name) <= 80);
+
+ALTER TABLE agent_sessions
+  ADD COLUMN IF NOT EXISTS answered_by_mode text CHECK (answered_by_mode IN ('managed', 'external'));

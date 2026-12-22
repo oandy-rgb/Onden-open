@@ -9,7 +9,7 @@
 .note-ai-answerer { align-self: flex-start; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--ac-fs-caption); color: var(--ac-muted); min-height: var(--ac-control-md); }
 .phone-ai-bar .note-ai-answerer { display: none; }
 .note-ai-commands .note-ai-pick-row { align-items: center; min-height: var(--ac-tap); }
-.note-ai-commands .note-ai-pick-row[aria-selected=true] { background: var(--ac-hover); }
+.note-ai-commands .note-ai-pick-row[aria-selected=true] { background: var(--ac-selected); }
 .note-ai-blocked { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ac-space-4); font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .note-ai-blocked p { margin: 0; }
 .note-ai-quiet { margin: 0; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
@@ -70,7 +70,7 @@
 }
 .note-ai-send { position: absolute; right: 6px; bottom: 6px; width: 32px; height: 32px; min-width: 0; border-radius: var(--ac-radius-full); }
 .note-ai-send:not(:disabled) { background: var(--ac-accent); color: var(--ac-accent-ink); }
-.note-ai-send:not(:disabled):hover { background: var(--ac-accent); filter: brightness(1.08); }
+.note-ai-send:not(:disabled):hover { /* appearance-ok css-state-look: 實心按鈕滑過是加深自己的底色，不是加一層淡色 */ background: var(--ac-accent); filter: brightness(1.08); }
 .note-ai-send:disabled { background: var(--ac-overlay-hover); color: var(--ac-faint); }
 /* A finger needs 44px: at phone widths whatever the pointer reports, and on any touch screen (a tablet is wide; the shared
    button rule already makes this button 44px there, and in a 40px box at 4px from the corner it stuck out over the top edge). */
@@ -80,7 +80,7 @@
 }
 .note-ai-pick { position: absolute; left: 0; right: 0; bottom: 100%; z-index: var(--z-local-1); max-height: 220px; overflow-y: auto; margin: 0 0 var(--ac-space-2); padding: var(--ac-space-2); list-style: none; background: var(--ac-bg); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); }
 .note-ai-pick-row { display: flex; gap: var(--ac-space-4); width: 100%; padding: var(--ac-space-4) var(--ac-space-4); text-align: left; font-size: var(--ac-fs-small); }
-.note-ai-pick-row:hover { background: var(--ac-hover); }
+.note-ai-pick-row:hover { background: var(--ac-overlay-hover); }
 .note-ai-pick-kind { flex: none; color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 .note-ai-pick-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -122,5 +122,12 @@
 .phone-ai-bar[data-pending="true"] .phone-ai-bar-icon { animation: phone-ai-pulse 1.4s ease-in-out infinite; }
 @keyframes phone-ai-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .phone-ai-bar[data-pending="true"] .phone-ai-bar-icon { animation: none; } }
+
+/* Touch: each source is a 44px line. */
+@media (pointer: coarse) {
+  .note-ai-source { display: inline-flex; align-items: center; min-height: var(--ac-tap); }
+  .note-ai-sources ul { gap: 0 var(--ac-space-5); }
+}
+
 /* The numbers of an ordered list that holds a formula keep their place (MarkdownRenderer.css): its indent is this one. */
 .note-ai-text { --list-indent: var(--ac-space-8); }

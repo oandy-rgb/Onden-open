@@ -198,7 +198,8 @@ function reloadOnceIf(isDeploy: () => Promise<boolean>): Promise<boolean> {
   return attempt;
 }
 
-/** Reload once, by itself, because this page is too old for the server (the boot watchdog, components/BootWatchdog).
+/** Reload once, by itself, because this page is too old for the server: only the loading screens
+ *  (components/BootWatchdog), where nothing can be typed yet; the workspace only shows the notice (lib/buildVersion).
  *  Same once-per-build guard and draft-saving step as a stale chunk; the server's own answer (its protocol or build)
  *  is already the evidence of a deploy, so there is no file probe. Resolves true when the page is reloading. */
 export function reloadOnceForNewVersion(): Promise<boolean> { return reloadOnceIf(async () => true); }
@@ -223,9 +224,9 @@ export async function reloadForNewVersion(newBuild?: { serverBuild?: string }): 
   return verdict;
 }
 
-/** The server build the person already reloaded for. A frontend-only deploy
- *  leaves the two builds different even after the reload; asking again for
- *  the same server build would only nag. */
+/** The server build the person already reloaded for with a button (the workspace notice, the boot watchdog). Normally
+ *  the reload ends the difference (every deploy gives the backend the frontend's build id); when it does not (the two
+ *  sides were given different ids), asking again for the same server build would only nag. */
 function reloadedFor(): string | null {
   return readSession(SESSION_KEYS.buildNotice);
 }

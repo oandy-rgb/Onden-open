@@ -244,12 +244,39 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   超過 15 秒才回答時，現在會先顯示查詢失敗，不再一直等；伺服器每次都要超過 15 秒的視角或歷史，重新打開或重試也一樣會逾時，在伺服器變快之前打不開。
   Service Worker 對 App 的頁面（`/`）也有等待期限（`public/sw.js` 的 `NETWORK_WAIT_MS`，4 秒，和靜態檔同一個），網路沒回答就用快取的外殼。
   所有開機畫面由 `BootWatchdog` 包住：12 秒沒換畫面就出現「重新載入」卡，發現頁面太舊（協定或 `X-Onden-Build`）會自動重新載入一次
-  （`reloadOnceForNewVersion`，和 stale chunk 共用每個版本一次的標記，但伺服器的回應本身就是新版證據，不做檔案探測）。
+  （`reloadOnceForNewVersion`，和 stale chunk 共用每個版本一次的標記，但伺服器的回應本身就是新版證據，不做檔案探測）。開機後的工作區不自動重新載入，只亮提示，
+  見下方「離線殼跟著部署走」。
 - **伺服器時間與頭位置。** bootstrap 帶 `server_time`（讀取交易的開始時間），白板鏡像修剪只用它；沒有就不修剪。
   delta 帶 `head_event_id`，游標超過它就重設為它並做完整 bootstrap，且重做冷啟動核對。
-- **版本提示。** 後端有 `ONDEN_BUILD_ID` 才送 `X-Onden-Build`；前端與之不同顯示「有新版，重新載入」，重用 `setBeforeChunkReload`。
+- **版本提示。** 後端有 `ONDEN_BUILD_ID` 才送 `X-Onden-Build`；前端與之不同顯示「有新版，重新載入」，工作區裡不自動重新載入（見下方「離線殼跟著部署走」），重用 `setBeforeChunkReload`。
   部署須讓 backend 與 frontend 拿到同一個 `ONDEN_BUILD_ID`（`compose.yaml` 已傳）；只部署一邊會讓兩邊不同，
-  使用者按過一次後同一個伺服器版本不再提示（`sessionStorage`）。
+  使用者按過一次「重新載入」（工作區的提示或開機畫面 `BootWatchdog` 的按鈕，都走 `reloadForNewBuild`）後，同一個伺服器版本不再提示、開機也不再停在「有新版本」（`sessionStorage`）。
+- **離線殼跟著部署走；頁面太舊時只有開機畫面自己重新載入（2026-11-23；2026-11-30 依 #2007 審查改）。** `public/sw.js` 的頁面請求一律
+  `cache: "no-cache"`：上一頁／下一頁與手機還原關掉的 PWA 原本由瀏覽器 HTTP 快取直接回部署前的頁面、不問伺服器，而且那份舊頁面會蓋掉
+  離線殼（`e2e/fullstack/offlineShell.spec.ts` 量到）。**離線殼只在「真的從伺服器打開頁面」時換**（第一次安裝時另外抓一次，那時沒有殼）：
+  離線殼一定是這台裝置跑過的版本，它的程式檔都經過 worker 存好了。不在 worker 更新或頁面要求時換：沒打開過的版本，程式檔從沒抓過，
+  斷網打開會停在載入畫面（審查找到，同一份 e2e 的「never a build this device has not run」釘住）。
+  **一條規則：頁面比伺服器舊時，只有開機畫面自己重新載入；工作區只亮「有新版，重新載入」讓人自己按。**
+  「比伺服器舊」＝ `X-Onden-Build` 不同（每次部署後端都拿前端的版本號重啟，`scripts/deploy-vps.sh`，所以不同就是頁面舊）、
+  協定閘門 `page_old`，或 426 `client_too_old`。開機畫面（`BootWatchdog`）還不能輸入，用 `reloadOnceForNewVersion`
+  自動重新載入一次（每頁一次；和 stale chunk 共用每個版本一次的標記），之後只留按鈕。工作區（`lib/buildVersion.ts` 的 `offerReload`）
+  不自動重新載入：「記一下」、AI 對話框、改名框這類輸入只存在元件 state，草稿與待同步佇列（`prepareEditorForReload`）看不到，
+  部署一次就打斷每台開著的裝置也不行（`buildVersion.test.tsx` 的「text typed into 「記一下」 stays…」釘住）。
+  下一次打開本來就是新版（頁面請求 `no-cache`），按下提示的重新載入也是一次問伺服器的打開，殼跟著換成新版。
+  這時 `MembershipGate`（工作區核對卡片）給「重新載入頁面」：核對一定被擋，「再檢查一次」結束不了它。
+  狀態列在這時仍寫「離線」：分清「網路斷了」與「部署了新版」是前端狀態模型的下一步，留給它。
+- **壞掉的 service worker 怎麼自救。** 修法永遠是「部署一份修好的 `public/sw.js`」，不靠使用者清除網站資料，也不在頁面裡另寫一條繞過 worker 的路。
+  為什麼一定換得掉：瀏覽器每次打開頁面都自己去伺服器比對 `/sw.js`，這個請求**不經過** worker 的 fetch handler；`index.astro`
+  的 `register("/sw.js")` 沒設 `updateViaCache`（預設 `imports`），所以 sw.js 本身也不走 HTTP 快取。worker 再壞（例如 fetch handler
+  一直丟錯），只要伺服器上的 sw.js 變了，下一次打開就會裝新的；新的 `skipWaiting`＋`clients.claim`，啟用時刪掉舊的 `onden-v*` 快取。
+  舊殼什麼時候被換掉（`serviceWorkerCache.test.ts` 的「after a deploy the offline shell follows the first opening that reaches the server」）：
+  不管 sw.js 有沒有變，都是部署後第一次連得上的打開（連上一頁／下一頁，以及舊頁面自己重新載入）以 `no-cache` 問伺服器並存起來；
+  新 worker 安裝、啟用時保留原本的殼（新版的程式檔還沒抓過）。部署時裝置離線 → 舊殼照常可用，連上後的下一次打開換掉。
+  伺服器回錯誤（例如 502）時不換殼，好的舊殼留著。
+  救不了的情況與注意：伺服器上的 `/sw.js` 回 404 或有語法錯誤時，瀏覽器保留舊 worker（不會更新也不會移除），所以**不要刪掉 sw.js**、
+  部署前讓 `serviceWorkerCache.test.ts` 先載過一次。worker 不存 sw.js 本身。舊快取裡的東西在新規則下不能再用時，才把 `CACHE` 加一（啟用時會刪掉舊的 `onden-v*`）；只改「之後怎麼放進去」、舊的內容仍可用時不加：例如「殼只在真的問到伺服器時才換」，舊殼是這台跑過的版本，刪掉它會讓下一次離線打開沒有頁面。
+  真的要整個拿掉 worker 時，部署一份只做「刪自己的 `onden-v*` 快取（留 `onden-share-inbox`）→ `self.registration.unregister()`
+  → 對 `clients.matchAll()` 每個分頁 `navigate(client.url)`」的 sw.js；這段時間沒有離線打開，`index.astro` 下次載入會再註冊。
 - **`fallbackData` 換成 `noWorkspaceData`**：`workspace.id` 為空、viewer、非擁有者、不能審核；`workspace.id === ""` 判斷。
 - **`blocks` 通道移除**（delta、bootstrap、`/sync/nodes`）：前端不用，`features.block_nodes` 保留給舊 shell。
 - **本機鏡像版本**：`sync_state.mirror_schema_version`（`MIRROR_SCHEMA_VERSION`）；改變時清掉 `full_refresh_at`，下次開啟做完整 bootstrap。

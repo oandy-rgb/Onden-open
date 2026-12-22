@@ -70,7 +70,7 @@
 /* Active / keyboard-selected row: stronger overlay fill + a 2px accent
  * left-bar so the selection is unmistakable in both light and dark themes. */
 .palette-item.active {
-  background: var(--ac-overlay-selected);
+  background: var(--ac-selected);
 }
 .palette-item.active::before {
   content: "";

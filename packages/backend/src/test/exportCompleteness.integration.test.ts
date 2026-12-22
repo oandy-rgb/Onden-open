@@ -1,3 +1,4 @@
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 // "Data can always be taken out" (docs/decisions/product-principles.md), kept as a test: every kind of content a note can hold is
 // created through the real API, every export the product offers is run, and each (kind, export) cell of helpers/exportKinds.ts is
 // held to its word — present (and, for the full backup, back after a restore), or a loss the list admits to, or a pinned finding.
@@ -248,7 +249,7 @@ describe.skipIf(!isTestDatabase())("every kind of content can be taken out by ev
         expect(found, `${label} is missing from ${exp}`).toBe(true);
         if (exp === "fullBackup") expect(survivesRestore(kind), `${label} does not come back after restoring the full backup`).toBe(true);
       };
-      if (typeof verdict === "object" && "broken" in verdict) it.fails(`${label}: ${verdict.broken}`, hold);
+      if (typeof verdict === "object" && "broken" in verdict) itFailsBecause(/a block id \(\^id\) does not come back after restoring the full backup/)(`${label}: ${verdict.broken}`, hold);
       else it(`${label}: ${typeof verdict === "string" ? "is in the output" : `is a known loss (${verdict.lost})`}`, hold);
     }
   });

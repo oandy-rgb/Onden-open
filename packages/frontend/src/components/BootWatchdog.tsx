@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { watchServerBuild } from "../lib/buildVersion";
+import { useReloadForNewBuild, useReloadPage, watchServerBuild } from "../lib/buildVersion";
 import { useNewVersionAvailable } from "../lib/newVersion";
 import { useProtocolBlock } from "../lib/protocolGate";
-import { reloadForNewVersion, reloadOnceForNewVersion } from "../lib/lazyWithReload";
+import { reloadOnceForNewVersion } from "../lib/lazyWithReload";
 import { useT } from "../lib/i18n";
 import { Pressable } from "./ui";
 
@@ -27,7 +27,11 @@ export default function BootWatchdog({ children, failed = false }: { children: R
   const pageIsOld = protocolSaysOld || buildSaysOld;
   // undefined: not decided yet; true: reloading by itself; false: it already did once for this build (or could not).
   const [autoReload, setAutoReload] = useState<boolean | undefined>(undefined);
-  const [reloadRefused, setReloadRefused] = useState(false);
+  // For a newer build the button remembers the server build it reloaded for (the same as the workspace notice), so a
+  // reloaded page that still differs from that build is not stopped at this screen on every opening. A stalled or failed
+  // loading screen reloads plainly, offline too: the reload is the remedy.
+  const newBuildButton = useReloadForNewBuild();
+  const pageButton = useReloadPage();
 
   useEffect(() => {
     const timer = setTimeout(() => setStalled(true), BOOT_STALL_MS);
@@ -42,13 +46,7 @@ export default function BootWatchdog({ children, failed = false }: { children: R
 
   const state: BootState = pageIsOld ? (autoReload === false ? "newVersion" : "updating") : failed ? "failed" : stalled ? "stalled" : "moving";
   if (state === "moving") return <>{children}</>;
-
-  async function reload() {
-    setReloadRefused(false);
-    let safe = false;
-    try { safe = (await reloadForNewVersion()).kind === "safe"; } catch { /* the line below says it */ }
-    if (!safe) setReloadRefused(true);
-  }
+  const [refusal, reload] = pageIsOld ? newBuildButton : pageButton;
 
   const title = state === "updating" ? t("A new version is out. Reloading…")
     : state === "newVersion" ? t("A new version is out")
@@ -62,8 +60,8 @@ export default function BootWatchdog({ children, failed = false }: { children: R
       <section className="login-card login-connection" aria-label={title} role="status">
         <div className="login-logo">Onden</div>
         <h1 className="login-connection-title">{title}</h1>
-        <p className="login-connection-note">{reloadRefused ? t("Couldn't confirm your text is saved, so the page can't reload. Try again in a moment.") : note}</p>
-        {state !== "updating" && <Pressable className="login-submit" type="button" onClick={() => void reload()}>{t("Reload page")}</Pressable>}
+        <p className="login-connection-note">{refusal ?? note}</p>
+        {state !== "updating" && <Pressable className="login-submit" type="button" onClick={reload}>{t("Reload page")}</Pressable>}
       </section>
     </div>
   );

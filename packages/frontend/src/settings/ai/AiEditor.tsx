@@ -13,6 +13,7 @@ import type { AiRoleInfo } from "./aiRoleInfo";
 import type { Standing } from "./PermissionControl";
 import { StandingCell, useAllowAiRead, useStandingWriter } from "./standing";
 import AiActivity from "./AiActivity";
+import { AnswererLine, ServiceNameForm } from "./Answerer";
 import { deleteAi } from "./actions";
 import { ConnectionLine } from "./ConnectionCards";
 import { useOffReason } from "./AiCard";
@@ -94,7 +95,9 @@ export default function AiEditor({ role, connection, state, spaces, online, onCh
       <section className="ai-block" aria-label={t("Connection of {name}", { name: role.name })}>
         <h5>{t("Connection")}</h5>
         <p className="ai-card-line"><ConnectionLine connection={connection} seenAt={role.runtimes.find((r) => r.kind === "mcp")?.last_seen_at ?? null} /></p>
+        <AnswererLine role={role} />
         <Button variant="secondary" size="sm" className="ai-touch" disabled={!online} onClick={onChangeConnection}>{t("Change connection")}</Button>
+        {connection.kind === "code" && <ServiceNameForm key={role.external_service_name ?? ""} role={role} online={online} onChanged={onChanged} />}
         <ApiRuntimeSetup actorId={role.actor_id} online={online} onChanged={() => { setVersion((n) => n + 1); void onChanged(); }} />
       </section>
 

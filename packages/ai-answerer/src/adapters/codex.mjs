@@ -239,6 +239,7 @@ export function createCodexAdapter({ command = "codex", env = process.env } = {}
   return defineAdapter({
     id: "codex",
     label: "Codex CLI",
+    provider: "OpenAI",
     displayName: command,
     env,
     find: () => resolveExecutable(command, env),

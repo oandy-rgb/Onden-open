@@ -20,6 +20,11 @@ export type AiRoleInfo = {
   usage_this_month: { input_tokens: number; output_tokens: number; cost_estimate_micro_usd: number | null };
   runner_seen_at: string | null;
   api: ApiSettings | null;
+  /** Who answers, as the answerer program last said; null = none has said. `service_name`: the owner's own name when
+   *  set, else the one it reported. Informational only (AnswererLine). Absent from an older server. */
+  answerer?: { mode: "managed"; tool: string | null; host: string | null } | { mode: "external"; service_name: string | null } | null;
+  /** The owner's own name for the external service; null = use the reported one. */
+  external_service_name?: string | null;
 };
 
 /** One role's info, loaded again whenever `refreshKey` changes. Null while loading or when the read fails. */

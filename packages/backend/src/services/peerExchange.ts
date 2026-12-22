@@ -34,6 +34,7 @@ import { assertIdRenewed, assertJoinable, peerTransportOn } from "./peerAdmissio
 import { freshTurn, isTurnCode, judgeTurn } from "./peerTurn.js";
 import { bundleScopeFor } from "./readPolicy.js";
 import { ownerOf } from "./receivedDerivation.js";
+import { goOnInBackground, inboxRunnerRunning } from "./inboxGoOn.js";
 import { historyChunksWanted, readChangeBundle, readHistoryChunks, takeHistoryChunks } from "./stampedBundle.js";
 import { keepStuck, stuckNotesOf, type StuckNote } from "./stuckBundle.js";
 import { wantedChunks, type HistoryItem } from "../spine/historyLayer.js";
@@ -378,7 +379,7 @@ export async function answerHave(peer: ExchangePeer, centre: Centre, ask: HaveAs
  *   const pages = await answerPull(peer, centre, { have: await readHave(workspaceId), turn, next });
  */
 export async function answerPull(peer: ExchangePeer, centre: Centre, ask: PullAsk): Promise<ChangeBundlePage[]> {
-  return noted(peer, centre, "pull", async () => {
+  return goingOnWhenBusy(peer.workspaceId, () => noted(peer, centre, "pull", async () => {
     await deviceRecordOf(peer, centre);
     onlyChanges(ask.layer);
     const have = normalizeHave(ask.have);
@@ -391,7 +392,20 @@ export async function answerPull(peer: ExchangePeer, centre: Centre, ask: PullAs
       // the labels the device's snapshot did not carry: read whole, until its push of them is taken (services/labelRealign.ts)
       realign: async () => labelsToRealign(joined),
     });
-  });
+  }));
+}
+
+/** A pull or a push refused `peer_busy`: this node's inbox holds a bundle, and while it does every exchange is refused. On a host that runs the inbox's runner it is
+ *  gone on with now (services/inboxGoOn.ts goOnSoon; it leaves alone a bundle a request of this process is taking), so the device's next try finds the node
+ *  free, not after the runner's five-minute pass. The refusal is answered as it was.
+ *    return goingOnWhenBusy(workspaceId, () => noted(peer, centre, "pull", read)); */
+async function goingOnWhenBusy<T>(workspaceId: string, exchangeStep: () => Promise<T>): Promise<T> {
+  try {
+    return await exchangeStep();
+  } catch (e) {
+    if (e instanceof CodedStatusError && e.code === "peer_busy" && inboxRunnerRunning()) goOnInBackground(workspaceId);
+    throw e;
+  }
 }
 
 /** The most bytes a push request may carry: the general request bound (@onden/markdown MAX_REQUEST_BYTES), which nginx also holds every /api/ path to
@@ -418,7 +432,7 @@ export const pushTooLarge = (bytes: number | null) =>
  *   const taken = await takePush(peer, centre, { pages, turn, next });
  */
 export async function takePush(peer: ExchangePeer, centre: Centre, ask: PushAsk): Promise<Taken> {
-  return noted(peer, centre, "push", async () => {
+  return goingOnWhenBusy(peer.workspaceId, () => noted(peer, centre, "push", async () => {
     await deviceRecordOf(peer, centre);
     onlyChanges(ask.layer);
     await takeTurn(peer, centre, ask);
@@ -440,7 +454,7 @@ export async function takePush(peer: ExchangePeer, centre: Centre, ask: PushAsk)
       // the chunks the centre lacks now for the drawing versions the bundle brought (and earlier ones): the device gives them next
       return { stored: report.stored, advanced: report.advanced, want: await wantedChunks(peer.workspaceId, MAX_CHUNKS_ASKED) };
     });
-  });
+  }));
 }
 
 /** `want` as the wire brings it, checked: a list of at most MAX_CHUNKS_ASKED pairs of a note id and a sha256. */

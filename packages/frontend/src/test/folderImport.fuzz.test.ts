@@ -70,11 +70,8 @@ describe("Excalidraw note decoder fuzz", () => {
     }), fuzzParams(1500));
   });
 
-  // Found by the nightly random run, FUZZ_SEED=366358231 (2026-12-19), "hostile drawings" case: the process ran out of memory.
-  // Broken invariant: a hostile drawing is converted in bounded memory. Likely cause: excalidrawElements.ts rotatedOutline
-  // makes one point per OUTLINE_STEP along every edge with no cap, so a turned rectangle with a huge height is billions of points.
-  // This case is the same shape at a size that finishes; a rotated rectangle 5e6 high must not become hundreds of thousands of points.
-  it.fails("FINDING a turned rectangle with a huge size becomes a bounded number of points (the OOM at seed 366358231)", () => {
+  // Nightly 2026-12-19, FUZZ_SEED=366358231: a turned rectangle got a point every few units along its edges, however long, and the process ran out of memory.
+  it("a turned rectangle with a huge size becomes a bounded number of points", () => {
     const points = elementsToInk([{ type: "rectangle", x: 0, y: 0, width: 100, height: 5_000_000, angle: 1 }]).strokes.reduce((n, s) => n + s.points.length, 0);
     expect(points).toBeLessThan(20_000);
   });

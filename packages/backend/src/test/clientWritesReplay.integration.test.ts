@@ -31,7 +31,7 @@
 //   • never a 5xx, never a refusal with no code, a code the release has no
 //     message for, or the generic bad_request.
 // A real incompatibility is listed in KNOWN_INCOMPATIBLE with route, old payload
-// and what to change, and runs as `it.fails`, so it turns red the moment it is
+// and what to change, and runs as `itFailsBecause`, so it turns red the moment it is
 // fixed (remove the entry then).
 //
 // transcribed.json (in the two releases that had them) holds the few requests
@@ -47,6 +47,7 @@
 import { isValidOrderKey } from "@onden/markdown/contract";
 import { holderViewsSql } from "../services/functionRefSql.js";
 import { describe, it, expect, beforeAll, vi } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -100,7 +101,7 @@ const captures: Capture[] = existsSync(FIXTURE_DIR)
 
 /**
  * Real incompatibilities found by this replay. Key: `<short commit> <scenario>`.
- * Each is an `it.fails`: the day the API accepts the old payload (or the entry
+ * Each is an `itFailsBecause`: the day the API accepts the old payload (or the entry
  * is deleted with the release), the test goes red and the entry must be removed.
  */
 const KNOWN_INCOMPATIBLE: Record<string, string> = {
@@ -317,7 +318,7 @@ describe.skipIf(!isTestDb)("old frontend writes against the current backend", ()
           continue;
         }
         const known = KNOWN_INCOMPATIBLE[`${capture.short} ${scenario.name}`];
-        const run = known ? it.fails : it;
+        const run = known ? itFailsBecause(/PUT \/api\/spaces\/[0-9a-f]+\/members\/[0-9a-f]+ → 400/) : it;
         const shown = `${scenario.name}${scenario.source ? ` (transcribed from ${scenario.source})` : ""}`;
         const designed = DESIGNED_REFUSALS[`${capture.short} ${scenario.name}`];
         run(`${shown}${designed ? ` [refused by design: ${designed}]` : ""}${known ? ` [known incompatible: ${known}]` : ""}`, async () => {

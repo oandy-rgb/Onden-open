@@ -191,3 +191,36 @@ describe("what the reader sees decides what is a place", () => {
     expect(out.replace(/\r\n/g, "")).not.toContain("\n");
   });
 });
+
+describe("a moved paragraph and its ^id", () => {
+  const only = (items: ReturnType<typeof proposeItems>, kind: "insert" | "delete") => items.filter((i) => i.kind === kind);
+  const base = "intro\n\na ^x\n\nb ^x\n\nc\n\nd\n";
+  const items = proposeItems(base, "intro\n\na ^x\n\nc\n\nd\n\nb ^x\n");
+
+  it("in a note that repeats an id, the new place alone leaves the id with the moved paragraph's own old place", () => {
+    expect(items.map((i) => i.kind).sort()).toEqual(["delete", "insert"]);
+    expect(applyItems(base, only(items, "insert")).markdown).toBe("intro\n\na ^x\n\nb ^x\n\nc\n\nd\n\nb\n");
+    expect(applyItems(base, items).markdown).toBe("intro\n\na ^x\n\nc\n\nd\n\nb ^x\n");
+  });
+
+  it("keeps its id where the note no longer has the old place", () => {
+    const changed = base.replace("b ^x\n\n", "");
+    expect(applyItems(changed, only(items, "insert")).markdown).toBe("intro\n\na ^x\n\nc\n\nd\n\nb ^x\n");
+  });
+
+  it("an insert with no text in it adds nothing readable and does not stop the others", () => {
+    const blank = { kind: "insert" as const, baseText: "c", baseOccurrence: 0, newText: "" };
+    expect(applyItems(base, [blank, ...only(items, "delete")]).markdown.split(/\n+/).filter(Boolean)).toEqual(["intro", "a ^x", "c", "d"]);
+  });
+
+  it("without an id, or with another one than it had, is stored without a mark", () => {
+    const stored = (from: string, to: string) => {
+      const added = only(proposeItems(from, to), "insert");
+      expect(added).toHaveLength(1);
+      return decodeUnit(added[0]!.kind === "delete" ? "" : added[0]!.newText).moved;
+    };
+    expect(stored("a long line of words\n\nb\n\nc\n", "b\n\nc\n\na long line of words\n")).toBe(0);
+    expect(stored("a long line of words ^x\n\nb\n\nc\n", "b\n\nc\n\na long line of words ^y\n")).toBe(0);
+    expect(stored("a long line of words ^x\n\nb\n\nc\n", "b\n\nc\n\na long line of words ^x\n")).toBe(1);
+  });
+});

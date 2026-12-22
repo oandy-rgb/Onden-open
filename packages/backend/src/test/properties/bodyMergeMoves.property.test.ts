@@ -2,7 +2,7 @@
 // deleted by two writers. DB-free; run count and seed from helpers/propsConfig.ts.
 //
 // Excluded on purpose: an edit at a paragraph's LAST characters. The line merge splices such an edit into a paragraph the
-// other writer added right after it (see "known line-merge defect" in bodyMergeMoves.test.ts, pinned with it.fails), which
+// other writer added right after it (see "known line-merge defect" in bodyMergeMoves.test.ts, pinned with itFailsBecause), which
 // would fail property 1 for a reason that is not this module's. So an edit's marker goes after the first "，", never at the end.
 //
 // Bodies are paragraphs separated by blank lines, every paragraph one unique line, every inserted paragraph a

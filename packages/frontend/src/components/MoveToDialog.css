@@ -50,7 +50,7 @@
   color: var(--ac-ink);
   font-size: var(--ac-fs-ui);
 }
-.move-to-options [role="option"].active { background: var(--ac-overlay-hover); }
+.move-to-options [role="option"].active { background: var(--ac-selected); color: var(--ac-ink); }
 .move-to-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .move-to-hint {
   flex-shrink: 1;

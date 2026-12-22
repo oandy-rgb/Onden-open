@@ -50,6 +50,8 @@ const NO_TIME = "1970-01-01T00:00:00.000Z";
 
 /** Distance between the points of a turned outline (scene units). */
 const OUTLINE_STEP = 6;
+/** Points of one turned outline at most: a huge shape is shrunk to the page, so the points come closer together again. */
+const OUTLINE_POINTS_MAX = 4000;
 
 const SKIP_ROTATED_FILL = "rotated shapes keep only their outline (the fill is dropped)";
 const SKIP_FILL_COLOR = "a filled shape is tinted with its outline colour";
@@ -131,12 +133,15 @@ function rotatedOutline(kind: InkShape["kind"], x: number, y: number, w: number,
   const cx = x + w / 2, cy = y + h / 2;
   // A pen stroke is smoothed through its points, so a sparse outline would round its corners off:
   // points every few units along each edge keep the edges straight.
-  const dense = polylines.flat().flatMap(([px, py], i, all) => {
-    const [qx, qy] = all[i + 1] ?? [px, py];
-    const steps = Math.max(1, Math.ceil(Math.hypot(qx - px, qy - py) / OUTLINE_STEP));
+  const corners = polylines.flat();
+  const edge = (i: number) => { const [ax, ay] = corners[i]!, [bx, by] = corners[i + 1] ?? corners[i]!; return Math.hypot(bx - ax, by - ay); };
+  const step = Math.max(OUTLINE_STEP, corners.reduce((sum, _, i) => sum + edge(i), 0) / OUTLINE_POINTS_MAX);
+  const dense = corners.flatMap(([px, py], i) => {
+    const [qx, qy] = corners[i + 1] ?? [px, py];
+    const steps = Math.max(1, Math.ceil(edge(i) / step));
     return Array.from({ length: steps }, (_, k): [number, number] => [px + ((qx - px) * k) / steps, py + ((qy - py) * k) / steps]);
   });
-  const last = polylines.flat().at(-1);
+  const last = corners.at(-1);
   if (last) dense.push(last);
   return dense.map(([px, py]) => rotate(px, py, cx, cy, angle));
 }

@@ -1341,9 +1341,23 @@ export async function receiveChangeBundle(workspaceId: string, pages: readonly C
   receivingHere.add(workspaceId);
   try {
     return await receiveHere(workspaceId, pages, options);
+  } catch (e) {
+    // a failure that is no refusal (a lost connection, the database going away) left the inbox behind, and every bundle offered or asked for meanwhile is
+    // `peer_busy`: the host's runner goes on with it within seconds, not at its next pass (inboxLeftBehind)
+    if (!(e instanceof CodedStatusError)) leftBehind?.(workspaceId);
+    throw e;
   } finally {
     receivingHere.delete(workspaceId);
   }
+}
+
+let leftBehind: ((workspaceId: string) => void) | null = null;
+/** Who is told when a bundle this process was taking stopped on a failure that is no refusal (the request is gone; the inbox stays, and the node answers
+ *  `peer_busy` until it is taken or given up): the host's runner of the inbox (services/stampedJoin.ts startResumingReceivedChangeBundles registers services/inboxGoOn.ts goOnSoon), which goes on with it
+ *  at once, with `feedEnded` (the pages of that request will not come). Not told on a refusal: the inbox is given up then. null: nobody (a test that runs no runner).
+ *    inboxLeftBehind((workspaceId) => goOnSoon(workspaceId)); */
+export function inboxLeftBehind(listener: ((workspaceId: string) => void) | null): void {
+  leftBehind = listener;
 }
 
 /** The workspaces this process is taking a bundle of right now, by a request (receiveChangeBundle) or the timer (resumeChangeBundles): whichever comes second leaves
@@ -1374,7 +1388,12 @@ type ResumedInbox = { workspaceId: string; outcome: "taken" | "given up" | "fail
  *  given up (nothing of it was taken, and its sender will send again), as is one planned on another node id (this database was restored); one that did arrive is
  *  planned if it was not, and taken to the end. Returns what became of each. An error that is no refusal counts as an attempt (MAX_INBOX_ATTEMPTS: countFailure) and is
  *  reported as `failed`; the other workspaces go on. */
-export async function resumeChangeBundles(options: { startup?: boolean; afterPlanStep?: SegmentOptions["afterPlanStep"] } = {}): Promise<ResumedInbox[]> {
+export async function resumeChangeBundles(options: {
+  startup?: boolean;
+  /** A workspace whose bundle this process's request stopped taking (inboxLeftBehind): a bundle of it still `receiving` is not waited for, as at start-up. */
+  feedEnded?: string;
+  afterPlanStep?: SegmentOptions["afterPlanStep"];
+} = {}): Promise<ResumedInbox[]> {
   const out: ResumedInbox[] = [];
   for (const workspaceId of await withTransaction(() => workspacesWithInbox())) {
     // a bundle this process is taking now is alive: not taken over (its plan's token, its rehearsals); nor, on the timer, one whose pages are still coming in
@@ -1383,7 +1402,8 @@ export async function resumeChangeBundles(options: { startup?: boolean; afterPla
     receivingHere.add(workspaceId);
     try {
       const held = await withTransaction(() => lockInboxHeader(workspaceId));
-      if (!options.startup && held?.state === "receiving" && Date.now() - (held.pageAt ?? 0) < PAGE_WAIT_MS) continue;
+      const waitForPages = !options.startup && options.feedEnded !== workspaceId;
+      if (waitForPages && held?.state === "receiving" && Date.now() - (held.pageAt ?? 0) < PAGE_WAIT_MS) continue;
       if (held?.node && held.node !== await localNodeId()) throw bundleRefused("inbox_node_changed", "the inbox was planned on another node id (this database was restored): it is given up", 409);
       await planInbox(workspaceId, undefined, options.afterPlanStep);
       const taken = await takeInbox(workspaceId);

@@ -11,11 +11,14 @@ import { test, expect } from "@playwright/test";
 import { H, ready, expectOfflineReady, copySaved, openTodo, taskRow } from "./helpers";
 
 test("an offline reload opens this device's copy within 20 seconds", async ({ page, context }) => {
-  const title = `Offline reload ${Date.now()}`;
-  const created = await page.request.post("/api/nodes", { ...H, data: { title, markdown: "kept on this device" } });
+  const words = `kept on this device ${Date.now()}`;
+  const created = await page.request.post("/api/nodes", { ...H, data: { title: `Offline reload ${Date.now()}`, markdown: words } });
   expect(created.ok()).toBe(true);
-  await ready(page, "/?view=notes");
-  await expect(page.getByText(title).first()).toBeVisible({ timeout: 15_000 });
+  const { id } = await created.json();
+  // The note itself, not its row: the sidebar draws only the rows in view, and earlier tests may have filled the list.
+  await ready(page, `/?view=notes&node=${id}`);
+  const body = page.locator(".cm-content").filter({ hasText: words });
+  await expect(body).toBeVisible({ timeout: 15_000 });
   // As a device that has used Onden online: the screens' code is on hand, the service worker serves this page, and the
   // copy has been saved.
   await expectOfflineReady(page);
@@ -27,7 +30,7 @@ test("an offline reload opens this device's copy within 20 seconds", async ({ pa
   await page.reload({ waitUntil: "load" });
   const shell = page.locator(".app-topbar nav, .mobile-bottom-nav").filter({ visible: true }).first();
   await expect(shell).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText(title).first()).toBeVisible({ timeout: 20_000 });
+  await expect(body).toBeVisible({ timeout: 20_000 });
   const seconds = (Date.now() - started) / 1000;
   expect(seconds).toBeLessThan(20);
   // Usable: no boot spinner, no workspace check over it.
@@ -38,7 +41,7 @@ test("an offline reload opens this device's copy within 20 seconds", async ({ pa
   await context.setOffline(false);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(page.locator(".membership-gate")).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.getByText(title).first()).toBeVisible();
+  await expect(body).toBeVisible();
 });
 
 for (const width of [1280, 390]) {

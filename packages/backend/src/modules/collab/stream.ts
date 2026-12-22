@@ -52,5 +52,5 @@ export function serveStream(c: Context, held: MemberInRoom, workspaceId: string,
     open.add(close);
     onClose(() => { open.delete(close); stopHeartbeat(); stopRecheck(); collabRooms.dropped(workspaceId, noteId, clientId, live); });
     void stream.write(": connected\n\n").catch(close);
-  });
+  }, { ownsIdentity: true }); // the room's own look (collabRooms.recheck) removes a member who is gone, with a `closed` frame
 }

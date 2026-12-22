@@ -22,6 +22,7 @@
   font: inherit;
   cursor: pointer;
 }
+.hashtag-hint-apply { white-space: nowrap; }
 .hashtag-hint button:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 @media (pointer: coarse) {
   .hashtag-hint button { min-height: var(--onden-tap, 44px); min-width: var(--onden-tap, 44px); }

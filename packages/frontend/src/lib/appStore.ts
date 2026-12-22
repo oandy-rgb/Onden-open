@@ -319,13 +319,14 @@ export function addToast(
   message: string,
   kind: ToastKind = "success",
   action?: ToastAction,
-  options?: { inDialog?: boolean },
+  /** `id`: a notice that replaces the one of the same id. `sticky`: stays until pressed or dismissed. */
+  options?: { inDialog?: boolean; id?: string; sticky?: boolean },
 ): void {
-  const id = Math.random().toString(36).slice(2);
-  const duration = toastDuration(message, kind, action);
+  const id = options?.id ?? Math.random().toString(36).slice(2);
+  const duration = options?.sticky ? 0 : toastDuration(message, kind, action);
   // The same message still on screen is one notice, not a stack of repeats.
   if (!action && getAppState().toasts.some((toast) => toast.message === message && toast.kind === kind && !toast.action)) return;
-  setAppState((s) => ({ toasts: [...s.toasts, { id, message, kind, duration, action, ...(options?.inDialog ? { inDialog: true } : {}) }] }));
+  setAppState((s) => ({ toasts: [...s.toasts.filter((toast) => toast.id !== id), { id, message, kind, duration, action, ...(options?.inDialog ? { inDialog: true } : {}) }] }));
 }
 
 /** A press whose answer takes a while (publishing, a large download): one notice that says it is working, then turns

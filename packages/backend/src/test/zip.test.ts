@@ -122,7 +122,7 @@ describe("writeZip then openZip", () => {
     writeFileSync(path, rawZip([{ name: "a.md", data: "this is not deflate", claimDeflate: true }]));
     const reader = await openZip(path);
     const stream = await reader.openEntry(reader.entries[0]!);
-    await expect((async () => { for await (const _ of stream) { /* read */ } })()).rejects.toMatchObject({ problem: "not_zip" });
+    await expect((async () => { for await (const _ of stream) { /* read */ } })()).rejects.toMatchObject({ problem: "entry_damaged" });
     reader.close();
   });
 

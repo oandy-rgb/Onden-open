@@ -1,26 +1,4 @@
 {
   "about": "版面規則檢查的已知違規；只准變少（見 e2e/layout-audit/README.md）",
-  "violations": [
-    {
-      "rule": "R5",
-      "screen": "canvas",
-      "viewport": "1100",
-      "element": "div[role=group].react-flow__node.react-flow__node-card.nopan > div.card-node > div.card-node-header > input.card-node-title-input.nodrag.nopan",
-      "reason": "白板卡片標題輸入框：滑鼠移到卡片上時寬度由 227px 縮成 205px（hover 才出現的元素佔掉位置）。"
-    },
-    {
-      "rule": "R5",
-      "screen": "canvas",
-      "viewport": "1280",
-      "element": "div[role=group].react-flow__node.react-flow__node-card.nopan > div.card-node > div.card-node-header > input.card-node-title-input.nodrag.nopan",
-      "reason": "白板卡片標題輸入框：滑鼠移到卡片上時寬度由 227px 縮成 205px（hover 才出現的元素佔掉位置）。"
-    },
-    {
-      "rule": "R5",
-      "screen": "canvas",
-      "viewport": "1920",
-      "element": "div[role=group].react-flow__node.react-flow__node-card.nopan > div.card-node > div.card-node-header > input.card-node-title-input.nodrag.nopan",
-      "reason": "白板卡片標題輸入框：滑鼠移到卡片上時寬度由 227px 縮成 205px（hover 才出現的元素佔掉位置）。"
-    }
-  ]
+  "violations": []
 }

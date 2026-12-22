@@ -37,8 +37,8 @@ describe("backup zip size budget", () => {
       .rejects.toMatchObject({ code: "entry_too_large" });
   });
 
-  it("still refuses a sidecar that claims 100 MB", async () => {
-    await expect(open([{ name: ".onden/notes/00000000-0000-4000-8000-000000000000.json", data: "{}", deflate: true, declaredSize: 100 * MB }]))
+  it("still refuses a sidecar that claims more than a sidecar may be", async () => {
+    await expect(open([{ name: ".onden/notes/00000000-0000-4000-8000-000000000000.json", data: "{}", deflate: true, declaredSize: 300 * MB }]))
       .rejects.toBeInstanceOf(BackupFileError);
   });
 

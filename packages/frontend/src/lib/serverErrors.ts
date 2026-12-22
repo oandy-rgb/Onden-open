@@ -130,6 +130,12 @@ export function serverErrorMessage(code: string | undefined, detail: string | un
   return t(SERVER_ERROR_MESSAGES.internal!);
 }
 
+/** A damaged or missing part of a backup, named (400 entry_damaged / entry_missing: the body carries `entry` and
+ *  `part`), once the late wording is loaded; null for any other refusal. */
+export function backupPartRefusal(code: string | undefined, body: { entry?: unknown; part?: unknown }): string | null {
+  return sentences?.backupPartMessage(code, body.entry, body.part) ?? null;
+}
+
 /** A same-name field refusal (409 field_name_inherited): which tag already
  *  gives which field, and which tag declares it too. */
 export function fieldClashMessage(clashes: unknown): string | null {

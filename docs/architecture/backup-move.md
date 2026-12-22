@@ -1,14 +1,34 @@
 # 備份還原與搬整個工作區
 
-> 狀態：現行（最後確認 2026-12-03；版本歷史見下節）
+> 狀態：現行（最後確認 2026-12-22；損壞檢查見下節、版本歷史見後節）
 > 涵蓋：packages/backend/src/services/backup*.ts, packages/backend/src/spine/importedHistory.ts, packages/backend/src/routes/backup.ts
 
 程式：`packages/backend/src/services/backupArchive.ts`（寫出）、`backupFile.ts`（檢查上傳）、`backupRestore.ts`（還原）、
 `backupWorkspaceMove.ts`、`backupExtras.ts`、`backupSystemAttrs.ts`、`backupLinks.ts`；介面在「設定 › 你的資料 › 從備份還原」。
 zip 本身由 `services/zip.ts` 寫與讀（fflate，伺服器與瀏覽器版同一份）：寫出時一個檔一個檔串流，超過 4 GiB 或 65,535 個檔寫 ZIP64；
 讀上傳時先檢查整個中央目錄（絕對路徑、`..`、反斜線、壞掉的標頭），再一塊一塊解壓並核對宣告的大小。
-`backupFile.ts` 只管備份格式自己的規則（哪些檔名、大小上限、壓縮比、符號連結、重複、加密、manifest）。
+`backupFile.ts` 只管備份格式自己的規則（哪些檔名、大小上限、壓縮比、符號連結、重複、加密、manifest、損壞檢查）。
 2026-11-06 用正式站完整資料（874 篇、489 篇在垃圾桶、5 個空間）走「伺服器 → 桌面 → 瀏覽器 → 新伺服器」後的修正與新模式。
+
+## 損壞檢查：寫入之前整份先驗過
+
+讀備份的程式只有一份（`backupFile.ts` 經 `zip.ts`），伺服器、瀏覽器版（同一個後端在 worker；`node:crypto` 替身的雜湊也是逐塊算）、桌面版共用它；誰也不另寫一份檢查。匯入 Obsidian 讀的是資料夾，不是備份包。「加入我的裝置」的檔案也不是 zip（逐行的快照，`services/stampedSnapshotStream.ts`），走它自己的檢查：內容部分的逐表 SHA-256 要和來源寫的一致，工作區才啟用（不一致 → `join_digest_mismatch`，資料庫維持空的）。
+
+| 層 | 檢查什麼 | 誰負責 |
+| --- | --- | --- |
+| 每個檔 | 解壓出來的大小與 CRC-32 對得上中央目錄；不是合法的 deflate 也算 | `zip.ts`：任何人讀任何一個檔，串流讀完就等於驗過 |
+| 每個檔（新備份） | manifest 的 `sha256`（每個檔名對應一個 SHA-256）：備份當下寫出時算的，manifest 最後寫；清單裡有、檔裡沒有 → `entry_missing`；對不上 → `entry_damaged` | `backupFile.ts` `verify()` |
+| 舊備份（沒有 `sha256`） | 只驗 CRC-32，照常還原 | 同上 |
+
+`stageBackupUpload` 在留下上傳之前呼叫 `verify()`：整包逐檔讀過（一次一塊，記憶體不隨檔案大小成長），有任何損壞就整份拒絕（`entry_damaged`／`entry_missing`，回應帶 `entry` 與 `part`；畫面只說是哪一種部分，Markdown 副本另說筆記名稱，不顯示路徑或 id），上傳檔不留，所以預覽與還原讀到的一定是驗過的。**不提供「只還原完好的部分」**：目前沒有這個概念（還原報告的 `skipped` 是格式或權限的略過，不是損壞），沒有為它另做介面。zip 被截斷、尾端不見是 `not_zip`（整個容器壞了）；容器完好但某個檔壞了是 `entry_damaged`。
+
+## 一個備份包寫得出來就一定要還原得回來
+
+上限跟著「寫的人能寫出什麼」，不是跟著想像中的壞人：
+
+- 附件：該副檔名的上傳上限（`capFor`，寫入時就是靠這張表收進來的）。
+- 筆記旁檔、manifest、spaces、extras、vault 的 .md：`MAX_JSON_BYTES` = 256 MB。寫的一邊沒有上限（每次請求最多 20 MB，一則筆記可以有任意多頁手寫），所以這是記憶體上限不是寫出上限：還原時讀一個旁檔會同時有文字、解析結果與一份拷貝，約三倍。
+- 整包：宣告大小總和 ≤ `BOMB_FLOOR_BYTES`（512 MB）＋ 1032 × 檔案大小，且不超過 `maxUncompressedBytes()`。1032 是 deflate 本身的最大膨脹倍數，寫出來的備份（deflate 或原樣存）不可能超過；超過的是在說謊。舊規則是 200 倍：幾個靜音或空白的大附件壓得比 200 倍還小，整包就回不來。宣告的大小讀的時候會被核對（多或少都是 `entry_damaged`），所以不能靠謊報大小讓還原多讀。真正的炸彈（誠實但極大）的代價上限是 `maxUncompressedBytes()`（預設 32 GB，ONDEN_MAX_BACKUP_MB 的兩倍；驗證時只讀不寫）。
 
 ## 一般還原（empty／merge）現在保證的
 

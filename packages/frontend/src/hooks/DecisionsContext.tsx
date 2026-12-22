@@ -6,7 +6,7 @@
 // the provider (a lone editor in a test) nothing waits.
 
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import { addToast, selectOverviewNodes, useAppSelector } from "../lib/appStore";
+import { addToast, useOverviewNodes } from "../lib/appStore";
 import { drafts, propertyWriter } from "../lib/data";
 import { resolveBodyConflict, type BodyConflictChoice, type BodyConflictRegion } from "../lib/bodyConflict";
 import { t } from "../lib/i18n";
@@ -56,7 +56,7 @@ export function DecisionsProvider({ inbox: fullInbox, children }: { inbox: Sideb
   const inbox = useMemo((): SidebarInbox => (aiOn ? fullInbox : { ...fullInbox, ...NO_AI_WAITING }), [aiOn, fullInbox]);
   const fieldConflicts = useAttributeConflicts();
   const bodyConflicts = useBodyConflicts();
-  const nodes = useAppSelector(selectOverviewNodes);
+  const nodes = useOverviewNodes();
   const [openRequest, setOpenRequest] = useState<string | null>(null);
   const requestOpenAt = useCallback((nodeId: string | null) => setOpenRequest(nodeId), []);
   const decisions = useMemo(() => {

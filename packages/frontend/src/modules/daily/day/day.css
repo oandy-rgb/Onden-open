@@ -8,11 +8,11 @@
 /* A wide screen, laid out like Google Calendar: the bar across the top; the left column (新增任務, the month);
    the calendar; 「待辦」 on the right while it is shown. Narrower than a laptop, 待辦 goes under the month. */
 .cal-wide { flex: 1 1 auto; min-height: 0; display: grid; column-gap: var(--ac-space-6); row-gap: var(--ac-space-2);
-  grid-template-columns: 256px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "head head" "side main"; }
-.cal-wide.has-todo { grid-template-columns: 256px minmax(0, 1fr) 320px; grid-template-areas: "head head head" "side main todo"; }
+  grid-template-columns: var(--cal-side-width, 256px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "head head" "side main"; }
+.cal-wide.has-todo { grid-template-columns: var(--cal-side-width, 256px) minmax(0, 1fr) 320px; grid-template-areas: "head head head" "side main todo"; }
 @container tasks-page (width < 1180px) {
   /* The left column and the panel share its height, each scrolling inside (the column's ticks would push the panel off). */
-  .cal-wide.has-todo { grid-template-columns: 256px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "head head" "side main" "todo main"; }
+  .cal-wide.has-todo { grid-template-columns: var(--cal-side-width, 256px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "head head" "side main" "todo main"; }
 }
 .cal-wide > .cal-head { grid-area: head; }
 .cal-wide > .cal-side { grid-area: side; }
@@ -273,6 +273,14 @@
 .tg-course { position: absolute; top: var(--top); height: var(--h); left: 2px; right: 2px; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; overflow: hidden;
   padding: var(--ac-space-1) var(--ac-space-2); border: 0; border-left: var(--ac-border-thick) solid var(--course); border-radius: var(--ac-radius-md);
   background: color-mix(in srgb, var(--course) 16%, var(--ac-bg)); font: inherit; font-size: var(--onden-text-sm2, 13px); line-height: var(--ac-lh-title); color: var(--ac-ink); text-align: left; cursor: pointer; }
-.tg-course:hover { background: color-mix(in srgb, var(--course) 24%, var(--ac-bg)); }
+.tg-course:hover { background: var(--ac-overlay-hover); }
 .tg-course-time { font-size: var(--ac-fs-caption); color: var(--ac-muted); font-variant-numeric: tabular-nums; }
 .tg-course-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* A seven-day row needs seven distinct finger targets. Keep the mouse layout compact. */
+@media (pointer: coarse) {
+  .cal-wide { --cal-side-width: calc(7 * var(--ac-tap)); }
+  .cal-mini .ui-month-nav .ui-btn, .cal-steps .ui-btn { min-width: var(--ac-tap); }
+  .cal-source, .tg-todo-count { min-height: var(--ac-tap); }
+  .day-page-body .wikilink-token { min-height: var(--ac-tap); }
+}

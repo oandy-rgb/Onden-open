@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { addToast, getAppState, useAppSelector } from "../lib/appStore";
+import { addToast, useMembershipGated, useWorkspaceId, getActiveCanvas, getEdges, getNodes, getOpenWorkspaceId, isMembershipGated, useActiveCanvasId } from "../lib/appStore";
 import { prepareCanvasExport } from "../lib/canvasExport";
 import { writeErrors } from "../lib/data";
 import { downloadBlob } from "../lib/download";
@@ -7,9 +7,9 @@ import { downloadBlob } from "../lib/download";
 /** One pending download per open board; late reads cannot download or report
  * errors after leaving that board, workspace, or readable-content lifetime. */
 export function useCanvasExport() {
-  const canvasId = useAppSelector(state => state.activeCanvas?.id);
-  const workspaceId = useAppSelector(state => state.data.workspace.id);
-  const membershipGated = useAppSelector(state => state.membershipGated);
+  const canvasId = useActiveCanvasId();
+  const workspaceId = useWorkspaceId();
+  const membershipGated = useMembershipGated();
   const lifetime = useRef({ active: true });
   const pending = useRef(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -22,18 +22,18 @@ export function useCanvasExport() {
   }, [canvasId, workspaceId, membershipGated]);
 
   async function exportBoard() {
-    const state = getAppState();
-    if (pending.current || state.membershipGated || !state.activeCanvas) return;
+    const canvas = getActiveCanvas();
+    if (pending.current || isMembershipGated() || !canvas) return;
+    const startWorkspaceId = getOpenWorkspaceId();
     const scope = lifetime.current;
     const current = () => {
-      const now = getAppState();
-      return scope.active && lifetime.current === scope && !now.membershipGated
-        && now.activeCanvas?.id === state.activeCanvas?.id && now.data.workspace.id === state.data.workspace.id;
+      return scope.active && lifetime.current === scope && !isMembershipGated()
+        && getActiveCanvas()?.id === canvas.id && getOpenWorkspaceId() === startWorkspaceId;
     };
     pending.current = true;
     setIsExporting(true);
     try {
-      const prepared = await prepareCanvasExport(state.activeCanvas, state.data.nodes, state.data.edges);
+      const prepared = await prepareCanvasExport(canvas, getNodes(), getEdges());
       if (!current()) return;
       if (prepared.ink) {
         const { canvasArchive } = await import("../lib/canvasArchive");

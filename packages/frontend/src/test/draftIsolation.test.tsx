@@ -4,7 +4,7 @@ import { Profiler } from "react";
 import OverviewSidebar from "../components/OverviewSidebar";
 import { sidebarGroups } from "./fixtures/sidebarGroups";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
-import { resetAppState, setOverviewPane, useAppSelector, getAppState } from "../lib/appStore";
+import { resetAppState, setOverviewPane, useOverviewDraft, getAppState } from "../lib/appStore";
 import { typeIntoDraft, resetDraftForNode, __resetDraftStateForTests } from "../lib/data/draftActions";
 
 // H4 regression: the whole point of the app store is that an editor keystroke
@@ -34,7 +34,7 @@ const sidebarProps = sidebarGroups();
 
 /** Stands in for OverviewEditorHost — the intended draft subscriber. */
 function DraftProbe() {
-  const draft = useAppSelector((s) => s.overviewDraft);
+  const draft = useOverviewDraft();
   return <div data-testid="draft-probe">{draft}</div>;
 }
 

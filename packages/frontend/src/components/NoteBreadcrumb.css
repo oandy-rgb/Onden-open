@@ -122,9 +122,14 @@
  * The row is 34px and the words sit at its centre, so the reach stops at the title's own padding. */
 @media (pointer: coarse) {
   .breadcrumb-item:not(.tap-target) {
-    padding-block: var(--ac-space-5);
-    margin-block: calc(-1 * var(--ac-space-5));
+    padding-block: calc(var(--ac-space-5) + var(--ac-space-1));
+    margin-block: calc(-1 * (var(--ac-space-5) + var(--ac-space-1)));
     padding-inline: var(--ac-space-4);
     margin-inline: calc(-1 * var(--ac-space-4));
   }
+}
+
+/* Touch: the ancestors' line has the room above the title that the word 「移到…」 reaches into (the view tabs stand 15px above it). */
+@media (pointer: coarse) {
+  .note-document .obsidian-breadcrumb { padding-top: calc(var(--ac-space-5) + var(--ac-space-1)); }
 }

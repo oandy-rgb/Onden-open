@@ -171,9 +171,8 @@ describe("#12 who may do what is lib/capabilities'", () => {
     expect(onlyOwnerAnd(files, OWNER_FLAG, [
       "lib/capabilities.ts", "lib/api.ts", "lib/spaces.ts", "lib/workspaceMirror.ts",
       "lib/data/syncEngine.ts", "lib/localDbPersist.ts", "lib/localDbWorker.ts", // the cached copy of the bootstrap flag
-    ], {
-      "settings/TimeSetting.tsx": "its file is being changed by another open PR",
-    })).toEqual(clean);
+      "lib/appStore.ts", // the store read that capabilities.ts re-exports as useIsOwner
+    ], {})).toEqual(clean);
   });
 
   it("a space's rights are read through canManageSpace / canWriteSpace", () => {

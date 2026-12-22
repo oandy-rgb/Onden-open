@@ -105,7 +105,7 @@ describe("useTasksRead", () => {
     for (const read of result.current) expect(read).toMatchObject({ status: "loading", value: [] });
     act(() => setAppState({ membershipGated: false }));
     for (const read of result.current) expect(read).toMatchObject({ status: "current", value: data.tasks });
-    act(() => setAppState({ accessRevoked: true }));
+    act(() => setAppState({ accessRevoked: "removed" }));
     for (const read of result.current) expect(read).toMatchObject({ status: "loading", value: [] });
   });
 

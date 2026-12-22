@@ -8,7 +8,7 @@ import OverviewEditorHost from "../components/OverviewEditorHost";
 import { nodeActions } from "../lib/data";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { bindAccountStorage } from "../lib/accountStorage";
-import { getAppState, resetAppState, setAppState, setSelectedId, useAppSelector } from "../lib/appStore";
+import { getAppState, resetAppState, setAppState, setSelectedId, useSelectedId } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
 
 vi.mock("../lib/localDb", async (original) => ({
@@ -29,7 +29,7 @@ const flush = () => new Promise((r) => setTimeout(r, 30));
 const urlNode = () => new URLSearchParams(window.location.search).get("node");
 
 function useShell() {
-  const nodeId = useAppSelector((s) => s.selectedId);
+  const nodeId = useSelectedId();
   useUrlSync("notes", nodeId, "editor", () => {}, (id) => setSelectedId(id), () => {});
   return nodeId;
 }

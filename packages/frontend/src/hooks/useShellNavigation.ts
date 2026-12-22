@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useAppSelector } from "../lib/appStore";
+import { useModulesSwitchedOn, useWorkspaceModulesKnown } from "../lib/appStore";
 import { shellFeatureOnIn } from "../lib/shellFeatures";
 import { useImportedFeatures } from "./useImportedFeatures";
 import { arrangeNavigation, type NavActions, type NavLocation, type ShellNavigation } from "./shellNavigation";
@@ -38,9 +38,9 @@ const NO_ACTIONS: NavActions = { setMode: () => {}, onOpenModule: () => {}, onOp
  *  ones in use (lib/moduleUse). */
 export function useShellNavigation(at: NavLocation = { mode: "notes" }, actions: NavActions = NO_ACTIONS): ShellNavigation & NavPinning {
   const features = useImportedFeatures();
-  const modulesKnown = useAppSelector((s) => Array.isArray(s.data.workspace?.modules));
+  const modulesKnown = useWorkspaceModulesKnown();
   const { value: stored, settled, save } = useNavLayout();
-  const modules = useAppSelector((s) => s.data.workspace?.modules);
+  const modules = useModulesSwitchedOn();
   const nav = arrangeNavigation(at, actions, features, stored, (feature) => shellFeatureOnIn(modules, feature));
   const { layout } = nav;
 

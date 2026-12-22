@@ -20,7 +20,7 @@ import { WiredNoteActions, type NoteActionsWiring } from "./WiredNoteActions";
 import NoteRelations from "./NoteRelations";
 import type { OpenNoteHistory } from "./NoteEditedLine";
 import { useVersionHistoryDialog, type NodeVersion } from "./NoteVersionHistory";
-import { useAppSelector, addToast, setSelectedId, setOverviewView, selectOverviewSelectedNode, useWorkspaceChecked, useOnline, useTagRows, useSelectedId, useAllNodes } from "../lib/appStore";
+import { addToast, setSelectedId, setOverviewView, useWorkspaceChecked, useOnline, useTagRows, useSelectedId, useAllNodes, useOverviewDraft, useOverviewSelectedNode, useOverviewTitleDraft, useOverviewView, useSaveStatus } from "../lib/appStore";
 import { nodeNeedsBody } from "../lib/api";
 import type { Tag } from "../lib/api";
 import { t } from "../lib/i18n";
@@ -51,16 +51,16 @@ type Props = {
 };
 
 export default function OverviewEditorHost({ onOpenWikilink, onCreateFirst, onFollowLink, onAssignGroup, onOpenCanvas, nodeVersions = NO_VERSIONS, noteActions }: Props) {
-  const node = useAppSelector(selectOverviewSelectedNode);
+  const node = useOverviewSelectedNode();
   const selectedId = useSelectedId();
-  const draft = useAppSelector((s) => s.overviewDraft);
-  const titleDraft = useAppSelector((s) => s.overviewTitleDraft);
-  const draftStatus = useAppSelector((s) => s.saveStatus);
+  const draft = useOverviewDraft();
+  const titleDraft = useOverviewTitleDraft();
+  const draftStatus = useSaveStatus();
   // A queued save stops waiting once the offline queue has drained: saved, or
   // rejected when its replay was refused (a drained queue alone is not saved).
   const pendingWrites = usePendingWrites();
   const saveStatus = draftStatus === "queued" && pendingWrites === 0 && node ? drafts.queuedOutcome(node.id) : draftStatus;
-  const view = useAppSelector((s) => s.overviewView);
+  const view = useOverviewView();
   const online = useOnline();
   const nodes = useAllNodes();
   const workspaceChecked = useWorkspaceChecked();

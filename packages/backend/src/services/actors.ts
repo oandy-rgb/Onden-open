@@ -271,9 +271,12 @@ const sessionName = (user: SessionUser): string => (user.name?.trim() || user.em
  *       making a member;
  *    3. otherwise a new member — the first human of an empty workspace as
  *       its owner (the database makes it so, actors_sync_spaces), everyone
- *       later a plain member in no shared space (ACTOR_CREATED). A login whose
- *       email matches an invite but brings no link lands here too: the email
- *       alone claims nothing.
+ *       later a plain member in no shared space (ACTOR_CREATED). The email
+ *       alone claims nothing: a login whose email matches an invite that is
+ *       still unused and unexpired, but brings no link, is refused with
+ *       InviteError(409 invite_required) and no member is made, so the
+ *       invite stays claimable by its link. Once that invite has expired the
+ *       email is free again and the login becomes a plain member here.
  *  A member the owner removed stays out (membership_removed) unless the owner
  *  invited them again and they use that link. The login's name is copied only
  *  when the actor is created or claimed: a rename in Users & Agents sticks.
@@ -342,6 +345,23 @@ export async function actorForSession(
     // not re-create the actor (GAP-237). Read under the bootstrap lock, so a
     // concurrent removal is seen either as the actor row above or as this.
     if (await isMemberRemoved(workspaceId, user.id)) throw new UnauthorizedError("membership_removed");
+    // An invited email must finish through its one-time link while that link
+    // can still be used. Without this guard, a workspace request from another
+    // tab (or a request that races the post-sign-up claim) creates an ordinary
+    // actor first; the later claim then sees that actor and returns
+    // already_member, leaving the invite pending and silently losing the
+    // invited spaces. An expired invite no longer holds the email: its link is
+    // refused (invite_expired), so holding the email too would leave the
+    // person no way in until the owner invites again.
+    const invited = normalizeInviteEmail(user.email);
+    if (invited) {
+      const pendingInvite = await db.selectFrom("actors").select(sql<number>`1`.as("one"))
+        .where("workspace_id", "=", workspaceId).where("type", "=", "human")
+        .where("external_id", "is", null).where("invite_email", "=", invited)
+        .where("invite_used_at", "is", null).where("invite_expires_at", ">", sql<Date>`now()`)
+        .executeTakeFirst();
+      if (pendingInvite) throw new InviteError("invite_required", 409);
+    }
     const isFirst = (await db.selectFrom("actors").select(sql<number>`1`.as("one"))
       .where("workspace_id", "=", workspaceId).where("type", "=", "human").limit(1).executeTakeFirst()) === undefined;
     // Default-deny for self-signup (governance): only the FIRST human to land on

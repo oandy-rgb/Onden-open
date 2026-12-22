@@ -208,3 +208,16 @@
 .info-note-switch-row { display: flex; align-items: center; gap: var(--ac-space-5); min-height: 36px; }
 .info-note-switch-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .info-note-switch-hint { color: var(--ac-muted); font-size: var(--ac-fs-caption); }
+
+/* Touch: each nearby note and each section's small button is a 44px line. */
+@media (pointer: coarse) {
+  .info-tag-near-note { align-items: center; min-height: var(--ac-tap); }
+  .info-relations-heading { display: flex; align-items: center; min-height: var(--ac-tap); margin-bottom: 0; }
+}
+
+@media (pointer: coarse) {
+  .info-tag-cards :is(.tag-card-name, .tag-card-page, .info-tag-all) {
+    min-width: var(--ac-tap);
+    min-height: var(--ac-tap);
+  }
+}

@@ -18,11 +18,11 @@
     },
     "info-tags": {
       "total": 20,
-      "off": 1
+      "off": 0
     },
     "note-long": {
-      "total": 17,
-      "off": 5
+      "total": 14,
+      "off": 0
     },
     "note-more-menu": {
       "total": 7,
@@ -56,23 +56,23 @@
     },
     "inbox": {
       "total": 42,
-      "off": 7
+      "off": 4
     },
     "info-features": {
-      "total": 59,
-      "off": 8
+      "total": 60,
+      "off": 6
     },
     "info-relations": {
-      "total": 59,
-      "off": 8
+      "total": 60,
+      "off": 5
     },
     "info-tags": {
-      "total": 55,
-      "off": 8
+      "total": 56,
+      "off": 5
     },
     "note-long": {
       "total": 59,
-      "off": 8
+      "off": 5
     },
     "note-more-menu": {
       "total": 6,
@@ -83,20 +83,20 @@
       "off": 0
     },
     "settings-more": {
-      "total": 30,
-      "off": 1
+      "total": 29,
+      "off": 0
     },
     "tasks": {
       "total": 37,
       "off": 0
     },
     "tree-expanded": {
-      "total": 51,
-      "off": 4
+      "total": 50,
+      "off": 1
     },
     "tree-selected-parent": {
       "total": 58,
-      "off": 5
+      "off": 1
     }
   }
 }

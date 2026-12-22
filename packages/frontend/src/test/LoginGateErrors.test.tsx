@@ -18,6 +18,7 @@ vi.mock("../lib/lazyWithReload", async () => {
   return { lazyWithReload: () => LoginForm };
 });
 import LoginGate from "../components/LoginGate";
+import { captureInviteFromUrl, forgetInviteToken } from "../lib/invite";
 
 function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -33,7 +34,7 @@ async function loginWith(error: object) {
 }
 
 describe("LoginGate error wording", () => {
-  beforeEach(() => { signInEmail.mockReset(); signUpEmail.mockReset(); });
+  beforeEach(() => { signInEmail.mockReset(); signUpEmail.mockReset(); forgetInviteToken(); window.history.replaceState(null, "", "/"); });
 
   it.each([
     [{ code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" }, "Wrong email or password."],
@@ -74,5 +75,22 @@ describe("LoginGate error wording", () => {
   it("shows the rule only when signing up", () => {
     render(<LoginGate>app</LoginGate>);
     expect(screen.queryByText("At least 8 characters")).toBeNull();
+  });
+
+  it("carries an invite token through email sign-up", async () => {
+    window.history.replaceState(null, "", "/?invite=ondi_email");
+    captureInviteFromUrl();
+    signUpEmail.mockResolvedValue({});
+    render(<LoginGate>app</LoginGate>);
+    expect(screen.getByText("You were invited. Create your account (or sign in) with the email the invite was sent to.")).toBeTruthy();
+    fill("Name", "Ww");
+    fill("Email", "invitee@example.com");
+    fill("Password", "password123");
+    fireEvent.submit(screen.getByLabelText("Password").closest("form")!);
+    await waitFor(() => expect(signUpEmail).toHaveBeenCalledTimes(1));
+    expect(signUpEmail.mock.calls[0]).toEqual([
+      { email: "invitee@example.com", password: "password123", name: "Ww" },
+      { headers: { "X-Onden-Invite": "ondi_email" } },
+    ]);
   });
 });

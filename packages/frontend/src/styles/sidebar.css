@@ -30,7 +30,7 @@
   transition: background var(--onden-motion-fast), color var(--onden-motion-fast);
 }
 .sidebar-tab:hover { background: var(--ac-overlay-hover); color: var(--ac-ink); }
-.sidebar-tab.active { background: var(--ac-overlay-selected); color: var(--ac-accent); }
+.sidebar-tab.active { background: var(--ac-selected); color: var(--ac-ink); }
 .sidebar-tag-heading {
   display: flex;
   align-items: center;

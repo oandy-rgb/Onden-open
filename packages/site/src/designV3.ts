@@ -95,7 +95,7 @@ export function validateDesign(input: unknown, registry: WidgetRegistry = WIDGET
       style: cleanStyle(input.style, problems),
       css: cleanSiteCss(input.css, problems),
       date_tags: cleanFrames({ date_tags: input.date_tags }).date_tags,
-      reading: { cover: reading.cover !== false, preview: reading.preview !== false },
+      reading: { cover: reading.cover !== false, preview: reading.preview !== false, ...(reading.space === true && { space: true }) },
       legacy_home: legacy,
     },
     problems,

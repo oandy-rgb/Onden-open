@@ -1,33 +1,68 @@
-/* Match the selected app/site theme, not the operating system. The default
- * GitHub light palette otherwise paints nearly black code on dark note pages. */
-:root[data-theme="dark"], .site-dark {
-  --code-text: #e6edf3;
-  --code-bg: #24201a;
-  --code-keyword: #ff8e86;
-  --code-title: #d2a8ff;
-  --code-constant: #79c0ff;
-  --code-string: #a5d6ff;
-  --code-builtin: #ffa657;
-  --code-comment: #a6afa9;
-  --code-tag: #8ddb8c;
-  --code-bullet: #e3c56b;
-  --code-addition-bg: #203728;
-  --code-deletion: #ffa198;
-  --code-deletion-bg: #442927;
+/* The app, studio preview and public site already resolve color-scheme.
+ * Read it where the code is drawn, including on pages without scripts. */
+:root {
+  --code-light-text: #24292e; --code-dark-text: #e6edf3;
+  --code-light-bg: #fff; --code-dark-bg: #24201a;
+  --code-light-keyword: #d73a49; --code-dark-keyword: #ff8e86;
+  --code-light-title: #6f42c1; --code-dark-title: #d2a8ff;
+  --code-light-constant: #005cc5; --code-dark-constant: #79c0ff;
+  --code-light-string: #032f62; --code-dark-string: #a5d6ff;
+  --code-light-builtin: #e36209; --code-dark-builtin: #ffa657;
+  --code-light-comment: #6a737d; --code-dark-comment: #a6afa9;
+  --code-light-tag: #22863a; --code-dark-tag: #8ddb8c;
+  --code-light-bullet: #735c0f; --code-dark-bullet: #e3c56b;
+  --code-light-addition-bg: #f0fff4; --code-dark-addition-bg: #203728;
+  --code-light-deletion: #b31d28; --code-dark-deletion: #ffa198;
+  --code-light-deletion-bg: #ffeef0; --code-dark-deletion-bg: #442927;
 }
 
-.hljs { color: var(--code-text, #24292e); background: var(--code-bg, #fff); }
+/* Keep the explicit dark theme on older readers without light-dark(). */
+:root[data-theme="dark"], .site-dark {
+  --code-text: var(--code-dark-text);
+  --code-bg: var(--code-dark-bg);
+  --code-keyword: var(--code-dark-keyword);
+  --code-title: var(--code-dark-title);
+  --code-constant: var(--code-dark-constant);
+  --code-string: var(--code-dark-string);
+  --code-builtin: var(--code-dark-builtin);
+  --code-comment: var(--code-dark-comment);
+  --code-tag: var(--code-dark-tag);
+  --code-bullet: var(--code-dark-bullet);
+  --code-addition-bg: var(--code-dark-addition-bg);
+  --code-deletion: var(--code-dark-deletion);
+  --code-deletion-bg: var(--code-dark-deletion-bg);
+}
+
+@supports (color: light-dark(black, white)) {
+  .site-scope {
+    --code-text: light-dark(var(--code-light-text), var(--code-dark-text));
+    --code-bg: light-dark(var(--code-light-bg), var(--code-dark-bg));
+    --code-keyword: light-dark(var(--code-light-keyword), var(--code-dark-keyword));
+    --code-title: light-dark(var(--code-light-title), var(--code-dark-title));
+    --code-constant: light-dark(var(--code-light-constant), var(--code-dark-constant));
+    --code-string: light-dark(var(--code-light-string), var(--code-dark-string));
+    --code-builtin: light-dark(var(--code-light-builtin), var(--code-dark-builtin));
+    --code-comment: light-dark(var(--code-light-comment), var(--code-dark-comment));
+    --code-tag: light-dark(var(--code-light-tag), var(--code-dark-tag));
+    --code-bullet: light-dark(var(--code-light-bullet), var(--code-dark-bullet));
+    --code-addition-bg: light-dark(var(--code-light-addition-bg), var(--code-dark-addition-bg));
+    --code-deletion: light-dark(var(--code-light-deletion), var(--code-dark-deletion));
+    --code-deletion-bg: light-dark(var(--code-light-deletion-bg), var(--code-dark-deletion-bg));
+  }
+}
+
+.hljs { color: var(--code-text, var(--code-light-text)); background: var(--code-bg, var(--code-light-bg)); }
 .hljs-doctag, .hljs-keyword, .hljs-meta .hljs-keyword, .hljs-template-tag,
-.hljs-template-variable, .hljs-type, .hljs-variable.language_ { color: var(--code-keyword, #d73a49); }
-.hljs-title, .hljs-title.class_, .hljs-title.class_.inherited__, .hljs-title.function_ { color: var(--code-title, #6f42c1); }
+.hljs-template-variable, .hljs-type, .hljs-variable.language_ { color: var(--code-keyword, var(--code-light-keyword)); }
+.hljs-title, .hljs-title.class_, .hljs-title.class_.inherited__, .hljs-title.function_ { color: var(--code-title, var(--code-light-title)); }
 .hljs-attr, .hljs-attribute, .hljs-literal, .hljs-meta, .hljs-number, .hljs-operator,
 .hljs-variable, .hljs-selector-attr, .hljs-selector-class, .hljs-selector-id,
-.hljs-section { color: var(--code-constant, #005cc5); }
-.hljs-regexp, .hljs-string, .hljs-meta .hljs-string { color: var(--code-string, #032f62); }
-.hljs-built_in, .hljs-symbol { color: var(--code-builtin, #e36209); }
-.hljs-comment, .hljs-code, .hljs-formula { color: var(--code-comment, #6a737d); }
-.hljs-name, .hljs-quote, .hljs-selector-tag, .hljs-selector-pseudo { color: var(--code-tag, #22863a); }
-.hljs-subst, .hljs-emphasis, .hljs-strong { color: var(--code-text, #24292e); }
-.hljs-bullet { color: var(--code-bullet, #735c0f); }
-.hljs-addition { color: var(--code-tag, #22863a); background: var(--code-addition-bg, #f0fff4); }
-.hljs-deletion { color: var(--code-deletion, #b31d28); background: var(--code-deletion-bg, #ffeef0); }
+.hljs-section { color: var(--code-constant, var(--code-light-constant)); }
+.hljs-regexp, .hljs-string, .hljs-meta .hljs-string { color: var(--code-string, var(--code-light-string)); }
+.hljs-built_in, .hljs-symbol { color: var(--code-builtin, var(--code-light-builtin)); }
+.hljs-comment, .hljs-code, .hljs-formula { color: var(--code-comment, var(--code-light-comment)); }
+.hljs-name, .hljs-quote, .hljs-selector-tag, .hljs-selector-pseudo { color: var(--code-tag, var(--code-light-tag)); }
+.hljs-subst, .hljs-emphasis, .hljs-strong { color: var(--code-text, var(--code-light-text)); }
+.hljs-bullet { color: var(--code-bullet, var(--code-light-bullet)); }
+.hljs-addition { color: var(--code-tag, var(--code-light-tag)); background: var(--code-addition-bg, var(--code-light-addition-bg)); }
+.hljs-deletion { color: var(--code-deletion, var(--code-light-deletion)); background: var(--code-deletion-bg, var(--code-light-deletion-bg)); }

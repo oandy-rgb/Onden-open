@@ -20,6 +20,7 @@
 
 import type { PGlite, PGliteOptions, Results } from "@electric-sql/pglite";
 import type pg from "pg";
+import { Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler, type CompiledQuery, type DatabaseConnection, type QueryResult } from "kysely";
 import { log } from "./logger.js";
 
 /** The Postgres settings every PGlite node starts with, on its command line (`-c name=value`): they hold for a new
@@ -86,16 +87,19 @@ export type PoolClientLike = {
 };
 
 export async function openPglite(settings: Pick<PgliteSettings, "dataDir" | "loadDataDir" | "fs">): Promise<PGlite> {
-  const [{ PGlite, types }, { vector }, { pgcrypto }, { pg_trgm }] = await Promise.all([
+  const [{ PGlite, types }, { vector }, { pgcrypto }, { pg_trgm }, { amcheck }] = await Promise.all([
     import("@electric-sql/pglite"),
     import("@electric-sql/pglite-pgvector"),
     import("@electric-sql/pglite/contrib/pgcrypto"),
     import("@electric-sql/pglite/contrib/pg_trgm"),
+    // Postgres's own damage checker, for the browser app's background check (browser/integrityCheck.ts). Only its files are
+    // unpacked at start (≈ 22 KB gzip); nothing runs and the database gains nothing until a check loads it in a rolled-back transaction.
+    import("@electric-sql/pglite/contrib/amcheck"),
   ]);
   const start = await settings.loadDataDir?.();
   const fs = settings.fs?.();
   const db = new PGlite(settings.dataDir, {
-    extensions: { vector, pgcrypto, pg_trgm },
+    extensions: { vector, pgcrypto, pg_trgm, amcheck },
     ...(fs ? { fs } : {}),
     startParams: pgliteStartParams(PGlite.defaultStartParams),
     ...(start ? { loadDataDir: start } : {}),
@@ -106,6 +110,35 @@ export async function openPglite(settings: Pick<PgliteSettings, "dataDir" | "loa
   // db.ts sets TimeZone=UTC for every pooled session; there is one session here.
   await db.exec("SET TimeZone = 'UTC'");
   return db;
+}
+
+/** One connection that is already held: a client from PglitePool.connect(), or a PGlite of its own. */
+type HeldConnection = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
+
+/** Untyped Kysely (only its `sql` template is meant) over one held connection, for work on the database itself that runs
+ *  outside the app's transactions and owns its own BEGIN/ROLLBACK: the browser app's damage check (browser/integrityCheck.ts). */
+export type HeldDatabase = Kysely<Record<string, never>>;
+
+export function onHeldConnection(connection: HeldConnection): HeldDatabase {
+  const held: DatabaseConnection = {
+    async executeQuery<R>(query: CompiledQuery): Promise<QueryResult<R>> {
+      return { rows: (await connection.query(query.sql, [...query.parameters])).rows as R[] };
+    },
+    // eslint-disable-next-line require-yield
+    async *streamQuery(): AsyncIterableIterator<never> { throw new Error("not supported on a held connection"); },
+  };
+  return new Kysely({
+    dialect: {
+      createAdapter: () => new PostgresAdapter(),
+      createDriver: () => ({
+        init: async () => {}, acquireConnection: async () => held, releaseConnection: async () => {}, destroy: async () => {},
+        beginTransaction: async () => { throw new Error("BEGIN and ROLLBACK are written out on a held connection"); },
+        commitTransaction: async () => {}, rollbackTransaction: async () => {},
+      }),
+      createIntrospector: (kysely) => new PostgresIntrospector(kysely),
+      createQueryCompiler: () => new PostgresQueryCompiler(),
+    },
+  });
 }
 
 /** FIFO lock whose waiters can give up, so a stuck holder surfaces as an error instead of a hang. */

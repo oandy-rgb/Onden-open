@@ -34,6 +34,7 @@ import { workspaceSwitch } from "./helpers/workspaceSwitch.js";
 import { mountedRoutes, type MountedRoute } from "./helpers/appRoutes.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
+import { fillPath } from "./helpers/sweepFillPath.js";
 import { snapshot, diffSnapshots } from "./helpers/workspaceSnapshot.js";
 import { SWEEP_SECRET_KEY, buildSweepObjects, fieldsUsed, type SweepSide } from "./helpers/sweepWriteWorld.js";
 import { startFakeMessagesService } from "./helpers/fakeMessagesService.js";
@@ -83,14 +84,6 @@ async function sideOf(label: string): Promise<SweepSide> {
   const ext = `retry-${label}-${STAMP}`;
   await q(`UPDATE actors SET external_id = $2 WHERE id = $1`, [w.actor.id, ext]);
   return { ws: w.ws, owner: w.actor, ownerExternalId: ext };
-}
-
-function fillPath(route: string, params: Record<string, string> = {}): string {
-  return route.replace(/:([A-Za-z_]+)(?:\{[^}]*\})?/g, (_m, name: string) => {
-    const v = params[name];
-    if (v === undefined) throw new Error(`no value for :${name} in ${route}`);
-    return encodeURIComponent(v);
-  });
 }
 
 type Sent = { status: number; text: string };

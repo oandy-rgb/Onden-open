@@ -98,6 +98,11 @@ export const TASK_ATTR = {
   doneAt: "_task_done_at",
 } as const;
 
+/** The reserved attribute a note keeps its place under: `{"name","lat","lng","url"?}` as JSON (place.ts reads and
+ *  writes it). The note's own, like `_pinned`: no tag or field is made for it. Never published (the website leaves it
+ *  out), never shown to an AI by default (services/harness/aiWithheld.ts); a backup and the Markdown export keep it. */
+export const PLACE_ATTR = "_place";
+
 /** The reserved attribute keys of a note's weekly time slots (noteSchedule.ts; decision
  *  docs/decisions/weekly-timetable-note-attribute.md). `schedule`: the slots, a NoteSchedule as JSON. `classNote`: on a
  *  note made by 「開今天的課堂筆記」, which course note's slot and day it is for (classNoteKey), so the button finds it again

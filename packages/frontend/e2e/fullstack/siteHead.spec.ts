@@ -1,15 +1,13 @@
-import { test, expect } from "@playwright/test";
-import { requireAdmin, createPublishingSpace, publishSite, H } from "./helpers";
+import { expect } from "@playwright/test";
+import { test } from "./siteFixture";
+import { requireAdmin, publishSite, H } from "./helpers";
 
 // SEO/chrome table-stakes: site description, favicon, the index toggle, and
 // analytics opt-in flow from workspace config into the served /site <head>.
 
-test("site head carries description, og, favicon, robots and analytics from config", async ({ page }) => {
+test("site head carries description, og, favicon, robots and analytics from config", async ({ page, makeSiteNote }) => {
   const stamp = Date.now();
-  const node = await (await page.request.post("/api/nodes", {
-    ...H, data: { space_id: await createPublishingSpace(page.request), title: `HeadProbe ${stamp}`, markdown: `# HeadProbe\n\nFirst paragraph becomes the page description ${stamp}.` },
-  })).json();
-  await page.request.put(`/api/nodes/${node.id}/attributes/_published`, { ...H, data: { value: "true", value_type: "bool" } });
+  const node = await makeSiteNote(`HeadProbe ${stamp}`, `# HeadProbe\n\nFirst paragraph becomes the page description ${stamp}.`);
 
   const cfg = await page.request.patch("/api/workspace/config", {
     ...H,
@@ -53,12 +51,9 @@ test("site head carries description, og, favicon, robots and analytics from conf
   expect(htmlAfter).not.toContain("plausible.io/js/script.js");
 });
 
-test("site chrome follows the locale setting", async ({ page }) => {
+test("site chrome follows the locale setting", async ({ page, makeSiteNote }) => {
   const stamp = Date.now();
-  const node = await (await page.request.post("/api/nodes", {
-    ...H, data: { space_id: await createPublishingSpace(page.request), title: `LocaleProbe ${stamp}`, markdown: "# LocaleProbe\n\nbody" },
-  })).json();
-  await page.request.put(`/api/nodes/${node.id}/attributes/_published`, { ...H, data: { value: "true", value_type: "bool" } });
+  const node = await makeSiteNote(`LocaleProbe ${stamp}`, "# LocaleProbe\n\nbody");
 
   const cfg = await page.request.patch("/api/workspace/config", { ...H, data: { config: { locale: "en" } } });
   requireAdmin(cfg.status() !== 403, "config needs the owner; run on a fresh stack");

@@ -10,7 +10,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { resolveBase } from "../ratchetLib.mjs";
-import { KNOWN_RED_FILE, ciResultsProblems, freshLine, freshStatus, parseList, runReplays, sameRun, stillListedButPassed, taipeiToday, testArea, testFileOf, validateList } from "./knownRedLib.mjs";
+import { KNOWN_RED_FILE, ciResultsProblems, freshLine, freshStatus, parseList, postgresShardProblems, runReplays, sameRun, stillListedButPassed, taipeiToday, testArea, testFileOf, validateList } from "./knownRedLib.mjs";
 
 const root = join(import.meta.dirname, "../..");
 const [mode, arg] = process.argv.slice(2);
@@ -29,7 +29,8 @@ if (mode === "check") {
     catch { base = []; } // not on main yet: every entry is new
   }
   errors.push(...validateList(entries, { base, today: taipeiToday(), exists: workTree.has }));
-  errors.push(...ciResultsProblems(readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")));
+  const ciYaml = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
+  errors.push(...ciResultsProblems(ciYaml), ...postgresShardProblems(ciYaml, readFileSync(join(root, "scripts/ci/greenRunLib.sh"), "utf8")));
   if (errors.length) { console.error(`main 已知紅清單（${KNOWN_RED_FILE}）有問題：`); fail(errors); }
   else console.log(`main 已知紅清單：${entries.length} 筆，格式、期限與延期都對；ci.yml 每個必跑的 vitest 工作都上傳逐則結果。`);
 } else if (mode === "fresh") {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent } from "react";
+import { useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
 import { NotePreview } from "./markdownSurfaces";
 import type { ContentNode } from "../lib/api";
 import type { WikilinkSource } from "../lib/wikilinks";
@@ -7,6 +7,7 @@ import { citationCount, groupCitations } from "../lib/blockSafety";
 import "./ObsidianImport.css";
 import { useDomLinkHover, useLinkHover } from "./LinkHoverPreview";
 import { caretFromPoint, currentSelection } from "../lib/documentAccess";
+import { pressedOnScreen } from "../lib/touchHold";
 import type { BlockCitationRow } from "@onden/contract";
 
 type Props = {
@@ -19,7 +20,7 @@ type Props = {
   onOpenWikilink: (label: string, targetId: string | null, blockId?: string) => void;
   /** Present when the viewer can edit: a task box in the preview flips its source line. */
   onToggleTask?: (checkboxIndex: number) => void;
-  /** Present when the viewer can edit: a click on blank space or a double-click on
+  /** Present when the viewer can edit: a click on blank space or a mouse double-click on
    *  text asks to go back to editing, with the source offset when it can be told. */
   onRequestEdit?: (sourceOffset: number | null) => void;
   /** Who cites the paragraphs of this note: the cited ones get a number at the right edge. */
@@ -62,8 +63,19 @@ export default function OverviewPreview({ draft, nodes, from, onOpenWikilink, on
     onOpenCitations(el.dataset.blockId ?? "", el);
     return true;
   };
+  // Going to the editor takes this text away, and any selection in it. With a finger or pen a double tap is how the system selects a
+  // word, and a tap beside a selection is how it is let go, so neither asks for the editor. The press says both: by the time of the
+  // click, the browser has already dropped the selection.
+  const press = useRef({ onScreen: false, letsGo: false });
+  const notePress = (e: PointerEvent) => {
+    const onScreen = pressedOnScreen(e);
+    press.current = { onScreen, letsGo: onScreen && currentSelection()?.isCollapsed === false };
+  };
   const requestEdit = (e: MouseEvent, onlyBlank: boolean) => {
     if (!onRequestEdit || (e.target as Element).closest(INTERACTIVE)) return;
+    const { onScreen, letsGo } = press.current;
+    press.current.letsGo = false; // for this click only: a click that no press led to (a screen reader's) still edits
+    if (onlyBlank ? letsGo : onScreen) return;
     // Selecting text to copy ends in a click too; leave that alone.
     if (!currentSelection()?.isCollapsed && onlyBlank) return;
     const hit = e.target === e.currentTarget ? null : textUnderPoint(e.clientX, e.clientY);
@@ -71,7 +83,7 @@ export default function OverviewPreview({ draft, nodes, from, onOpenWikilink, on
   };
   return (
     <>
-    <article ref={article} className="obsidian-preview obsidian-preview--md"
+    <article ref={article} className="obsidian-preview obsidian-preview--md" onPointerDown={notePress}
       onClick={(e) => { if (openCited(e)) return; if (e.target === e.currentTarget) requestEdit(e, true); }}
       onDoubleClick={(e) => requestEdit(e, false)}>
       {/* The app profile: the same pipeline as the published site

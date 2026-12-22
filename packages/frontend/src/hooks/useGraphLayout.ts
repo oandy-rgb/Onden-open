@@ -408,6 +408,7 @@ export function useGraphLayout({
             { x: parent.x + parent.width, y: parent.y + parent.height / 2 }, { x: child.x, y: child.y + child.height / 2 },
             cardRects.filter((r) => r.id !== parentId && r.id !== childId),
             (kidsOf.get(parentId) ?? []).map((id) => nodeBounds.get(id)!),
+            targetSlot,
           );
           data = { trunk: trunkAt, ...(targetSlot ? { targetSlot } : {}), ...(channel ? { channel } : {}) };
         } else {

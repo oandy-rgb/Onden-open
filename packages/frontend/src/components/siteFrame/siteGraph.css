@@ -1,0 +1,50 @@
+.s-neighbors, .s-graph-row {
+  border-block-start: 1px solid var(--f-line);
+  overflow-wrap: anywhere;
+  font: 14px/1.5 var(--s-font-b);
+}
+.s-neighbors { margin-block-start: 24px; }
+.s-neighbors summary { cursor: pointer; font-weight: 600; min-block-size: var(--onden-tap); align-content: center; }
+.s-neighbors nav { padding-block: 8px 16px; }
+.s-graph-row { display: grid; align-items: center; padding-block: 12px; }
+.s-directions { display: grid; gap: 16px; margin: 16px 0; }
+.s-directions strong { color: var(--f-muted); }
+.s-graph-row a, .s-neighbors a, .s-hub {
+  display: flex; align-items: center; gap: 8px; min-block-size: var(--onden-tap);
+  color: var(--s-link); text-decoration: underline; text-underline-offset: 0.2em;
+}
+.s-graph-row .s-hub, .s-neighbors .s-hub {
+  padding: 8px 12px; background: var(--f-surface); border-radius: var(--s-radius);
+  color: var(--f-fg); font-weight: 600;
+}
+.s-neighbors strong.s-hub { text-decoration: none; }
+.s-hub::before {
+  content: ""; flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%;
+  background: var(--s-accent);
+}
+.s-branches a::before {
+  content: ""; flex: none; inline-size: 8px; block-size: 8px;
+  border-block-start: 2px solid var(--s-accent); border-inline-end: 2px solid var(--s-accent);
+  transform: translateX(-5px) rotate(45deg);
+}
+.s-incoming .s-branches a::before { transform: rotate(-135deg); }
+.s-branches { list-style: none; margin: 0; padding-inline-start: 16px; }
+.s-branches li { position: relative; padding-inline-start: 20px; }
+.s-branches li::before {
+  content: ""; position: absolute; inset-inline-start: 0; inset-block-start: 0;
+  inline-size: 20px; block-size: 50%; border-inline-start: 1px solid var(--f-muted);
+  border-block-end: 1px solid var(--f-muted);
+}
+.s-branches li:not(:last-child)::after {
+  content: ""; position: absolute; inset-inline-start: 0; inset-block: 50% 0; border-inline-start: 1px solid var(--f-muted);
+}
+@container site (min-width: 42rem) {
+  .s-directions { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+  .s-graph-row { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .s-graph-row .s-branches { position: relative; }
+  .s-graph-row .s-branches::before {
+    content: ""; position: absolute; inset-inline-start: 0; inset-block-start: 50%;
+    inline-size: 16px; border-block-start: 1px solid var(--f-muted);
+  }
+  .s-graph-row .s-branches li:first-child::before { border-inline-start: 0; }
+}

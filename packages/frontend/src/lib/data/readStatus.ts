@@ -5,7 +5,7 @@ import type { TargetedWrite } from "../pendingWriteTargets";
  *  stored: a stored copy would be a second answer that can disagree with the queue it came from. */
 export type ReadStatus =
   | "loading"  // the first read has not come back: the value is empty, which does not mean there is nothing
-  | "current"  // no unconfirmed write points at it, and the server can be reached
+  | "current"  // no unconfirmed write points at it, even if the network is down
   | "pending"  // a write that points at it is not confirmed yet (in the write queue; on one of the owner's devices, not sent to the server)
   | "offline"  // the same, and it cannot be sent now (the connection is down; a new deployment is not "offline")
   | "failed";  // the server refused a write that points at it; the input is kept for the person, nothing rolls back
@@ -25,6 +25,7 @@ export type Read<T> = {
  *  being read (judged by its targets, lib/pendingWriteTargets, never by parsing its path). */
 type ReadFacts = {
   loaded: boolean;
+  /** Reachability from useWaitingFacts, not permission to send: a version hold is still pending. */
   online: boolean;
   waiting: readonly TargetedWrite[];
   refused: readonly TargetedWrite[];

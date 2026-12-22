@@ -12,9 +12,10 @@ import "./siteFrame/siteFrame.css";
 import { siteLang, type SiteHeadSite, type SiteHeadVariant } from "@onden/markdown";
 import SiteHead from "./SiteHead.astro";
 import SiteSearch from "./siteFrame/SiteSearch.astro";
-import SiteScheme from "./siteFrame/SiteScheme.astro";
+import SitePreferences from "./siteFrame/SitePreferences.astro";
 import { publicOrigin } from "../lib/siteOrigin";
 import { shareImageUrl } from "../lib/siteShareImage";
+import SiteContents from "./siteFrame/SiteContents.astro";
 import SiteCopyCode from "./siteFrame/SiteCopyCode.astro";
 import SiteDiagrams from "./siteFrame/SiteDiagrams.astro";
 import SiteSteps from "./siteFrame/SiteSteps.astro";
@@ -26,6 +27,7 @@ interface Props {
   description?: string;
   canonical: string;
   variant: SiteHeadVariant;
+  space?: boolean;
   /** The shared-link picture of this page (absolute address); without one the site's logo, when it has one. */
   image?: { url: string; alt?: string };
 }
@@ -36,25 +38,27 @@ const brand = site.brand ?? data.title;
 const logoUrl = shareImageUrl(typeof site.logo === "string" ? site.logo : undefined, publicOrigin(Astro.url));
 const image = Astro.props.image ?? (logoUrl ? { url: logoUrl, alt: brand } : undefined);
 const hasHeader = data.design.boxes.header !== null;
+const space = Astro.props.space ?? (variant === "article" && data.design.reading.space);
 ---
 
 <html class="onden-site" lang={siteLang(typeof site.locale === "string" ? site.locale : undefined)}>
   <head>
     <SiteHead site={{ ...site, accent: data.design.style.accent } as SiteHeadSite} pageTitle={pageTitle} description={description} canonical={canonical} variant={variant} image={image} />
     {hasHeader && <link rel="x-site-search" href="/site/search.idx/" />}
-    <style is:inline set:html={styleCss(data.design.style, "html.onden-site, .site-scope")} />
+    <style is:inline set:html={styleCss(data.design.style, "html.onden-site, .site-scope", { space })} />
   </head>
   <body>
     <div class="site-scope">
       <style is:inline set:html={scopedCss(data.design.css, usesLegacyHome(data.design) ? data.design.legacy_home : null)} />
       <SiteHeader data={data} />
-      <main class="s-frame-main"><slot /></main>
+      <main class="s-frame-main" data-current-space={space && !Astro.params.edition ? "" : undefined}><slot /></main>
       <SiteFoot data={data} />
     </div>
     <SiteSearch />
-    <SiteScheme />
+    <SitePreferences />
     {usesDiagrams(data.nodes, data.diagrams) && <SiteDiagrams />}
     {usesStepsBlocks(data.nodes) && <SiteSteps />}
+    {variant === "article" && (Astro.props.space ?? data.design.reading.space) && <SiteContents />}
     <SiteCopyCode />
   </body>
 </html>

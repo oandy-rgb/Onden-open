@@ -64,7 +64,7 @@ export default defineConfig({
   base: "./",
   // The same aliases as astro.config.mjs: the packages are read from source. Subpath entries first (matched by prefix).
   resolve: { alias: [
-    ...["slug", "ink", "page-text", "page-images", "note-schedule", "note-pages", "note-split", "cite", "snippet", "media-enhance", "steps-enhance", "block-id", "task-parse", "contract"].map((sub) => ({
+    ...["slug", "ink", "page-text", "page-images", "note-schedule", "note-pages", "place", "note-split", "cite", "snippet", "media-enhance", "steps-enhance", "block-id", "task-parse", "contract"].map((sub) => ({
       find: `@onden/markdown/${sub}`,
       replacement: fileURLToPath(new URL(`../markdown/src/${{ "page-text": "pageText", "page-images": "pageImages", "note-schedule": "noteSchedule", "note-pages": "notePages", "note-split": "noteSplit", "media-enhance": "mediaEnhance", "steps-enhance": "stepsEnhance", "block-id": "blockId", "task-parse": "taskParse", contract: "sharedContract" }[sub] ?? sub}.ts`, import.meta.url)),
     })),

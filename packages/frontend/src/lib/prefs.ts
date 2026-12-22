@@ -43,6 +43,8 @@ export const PREFS = {
   inspectorCollapsed: { key: "onden.inspectorCollapsed", scope: "device" },
   /** The info panel's tab the person last picked by hand (tags | headings). */
   infoPanelTab: { key: "onden.infoPanelTab", scope: "device" },
+  /** The map page's view this browser last had (modules/map/MapCanvas): { lng, lat, zoom }. Only a convenience, never synced. */
+  mapView: { key: "onden.map.view", scope: "device" },
   canvasMinimap: { key: "onden.canvasMinimap", scope: "device" },
   /** Desktop side-pane widths in px (lib/paneWidths); absent = the stylesheet's width. */
   sidebarWidth: { key: "onden.sidebarWidth", scope: "device" },
@@ -228,6 +230,9 @@ export const PREFS = {
   /** This device's copy of the built-in skills the person turned off for the
    *  AI's own picking (modules/skills/aiSkillsOffPref): the server keeps the account's. */
   aiSkillsOff: { key: "onden.aiSkillsOff", scope: "account" },
+  /** This device's copy of who the AI panel's 「誰來回答」 picker was last set to, per space
+   *  (components/infoAi/answererPref): the server keeps the account's. */
+  aiAnswererCopy: { key: "onden.aiAnswererCopy", scope: "account" },
   /** This device's copy of the daily review cap (modules/review/reviewCapPref): the server keeps the account's. */
   reviewsPerDay: { key: "onden.reviewsPerDay", scope: "account" },
   /** This device's copy of how the review status page groups cards (modules/review/reviewGroupPref): the server keeps the account's. */

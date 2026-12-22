@@ -702,9 +702,13 @@ export async function createSpace(request: APIRequestContext, name: string): Pro
  *  makes it here; its other notes stay in the default space and stay private. */
 export async function createPublishingSpace(request: APIRequestContext, name = `Site ${Date.now()}`): Promise<string> {
   const id = await createSpace(request, name);
-  const res = await request.patch(`/api/spaces/${id}`, { ...H, data: { capabilities: { publish: true } } });
-  expect(res.ok(), `PATCH /api/spaces/${id}: ${await res.text()}`).toBe(true);
+  await setSpacePublishing(request, id, true);
   return id;
+}
+
+export async function setSpacePublishing(request: APIRequestContext, id: string, publish: boolean): Promise<void> {
+  const res = await request.patch(`/api/spaces/${id}`, { ...H, data: { capabilities: { publish } } });
+  expect(res.ok(), `PATCH /api/spaces/${id}: ${await res.text()}`).toBe(true);
 }
 
 /** 「不發布」: the note's own exception to a space that publishes. */

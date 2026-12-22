@@ -152,6 +152,15 @@
 - **刪掉後又擷取過的（兩個收件匣並存）**：一次性修復 `services/strandedInboxRepair.ts`，由操作者手動跑 `packages/backend/scripts/repairStrandedInbox.ts`（預設只回報各工作區的數量；`--apply` 才執行），**不在開機時跑**。它把留在垃圾桶舊收件匣上的最上層擷取，用一般的 `TAG_APPLIED` 事件（擁有者身分、逐筆可復原）貼到現在的收件匣；放在筆記底下的擷取不動；舊標籤留在垃圾桶；跑第二次不會再動。執行前須由擁有者同意。
 
 
+## 地圖是功能，預設關（2026-12-08，業主；#2511）
+
+- **種類**：功能（後端 `modules/map` 有 `library`、前端 `modules/map` 有 `library`），列在 設定 › 功能 的「搜尋」組。它收集散在全工作區的地點，不是看一個資料夾的檢視。
+- **預設關**：新工作區、既有工作區都關，業主要用時自己打開。函式庫只有 `confirmOnce` 是「說好之前都關著」，所以用它；確認視窗寫明底圖來自這台伺服器、地點不發布；AI 看不到座標（`services/harness/aiWithheld.ts` 在 harness 擋，不是各工具各擋）。
+- **只讀**：地點是核心的筆記屬性 `_place`（PR A），地圖模組不寫任何東西；關掉只是收起頁面，地點都留著。`routePrefixes: ["/api/map"]` 下沒有寫入路由。地點連結的解析 `POST /api/nodes/:id/place-link` 屬於核心（標題下那一行在模組關著時也能用；要能改那則筆記才會讀或抓），不在模組前綴下。
+- **資料**：`GET /api/map/places`（`places.ts`；查詢在 `services/nodeSearch.ts` 的 `notesWithPlace`／`notesWithoutPlaceByMonth`），讀取政策 `readableScopeSql` 下推到查詢；形狀在 `@onden/contract` 的 `MapPlacesResponse`。底圖 `GET /api/map/basemap.pmtiles`（`basemap.ts`）只給登入的人，分段（Range）下載，檔案不進 git，**沒有預設區域**（業主 2026-12-08：不預設地圖位置、台灣也不當預設）：`scripts/maps/build-basemap.sh` 要求自己給範圍與最大縮放，各級大小用 `--dry-run` 量；路徑 `ONDEN_MAP_TILES`（見 [deploy.md](deploy.md)）。
+- **打開地圖的位置**（`mapModel.openingView`）：這台裝置上次看的位置（`PREFS.mapView`，不同步）→ 有地點就縮放到看得到全部 → 沒地點用底圖檔標頭的範圍 → 沒有底圖（瀏覽器版、沒放檔）就不畫地圖，只有清單與「怎麼加第一個地點」。不用定位、不寫死任何地區。回應 `placesCutOff` 是超過上限（`MAP_PLACES_MAX`）被截掉的則數，清單底下會寫。
+- **前端**：`index.ts` 只有登記資料；`MapScreen`、`MapCanvas`、MapLibre 與 PMTiles 都在用到時才載入。
+
 ## 一個模組的畫面可以住在另一個模組的頁裡（2026-12-13，業主「把日記拔掉」）
 
 - 任務模組開著時，日記不再是導覽列的一頁，是任務頁右邊面板的「日記」分頁。做法是畫面宣告 `ModuleScreen.hostedBy`（主頁的 id）與 `openInHost`（主頁打開前要先切到它的設定），

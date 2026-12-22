@@ -1,53 +1,33 @@
-import { createAuthClient } from "better-auth/react";
-import { getApiBase, pageOrigin } from "./api";
+// The sign-in client. The session and signing out are lib/sessionStore (plain
+// fetch, at boot); signing in and up load better-auth's client when first used
+// (lib/authActions), so callers see one client and need not know which is which.
+import { useSyncExternalStore } from "react";
+import type { actionsClient } from "./authActions";
+import { authBaseUrl } from "./authUrl";
+import { getSession, refetchSession, sessionSnapshot, signOut, subscribeSession } from "./sessionStore";
 
-// better-auth client appends `/api/auth/*` to baseURL itself, so the
-// baseURL must be the SITE ORIGIN, NOT the api prefix. Passing "/api"
-// here yields URLs like `/api/sign-in/email` (missing the auth segment)
-// → 401. The library also requires an absolute URL during hydration
-// (URL constructor throws on relative paths), so resolve at runtime
-// against the page origin (pageOrigin in api.ts).
-//
-// If getApiBase() returns an absolute URL that already contains /api
-// (e.g. a pre-shim localStorage value pointing at backend:8787/api),
-// strip the trailing /api before passing it through. Otherwise default
-// to the current page's origin — same-origin via nginx is the intended
-// setup.
-function authBaseUrl(): string {
-  if (typeof window === "undefined") return "";
-  const raw = getApiBase();
-  if (!raw) return pageOrigin();
-  let abs = raw;
-  if (!/^https?:\/\//i.test(raw)) {
-    abs = new URL(raw, pageOrigin()).toString();
-  }
-  return abs.replace(/\/+$/, "").replace(/\/api$/, "");
+type Actions = typeof actionsClient;
+
+/** A sign-in or sign-up through better-auth; a success is read back into the session. */
+async function signingIn<T extends { error: unknown }>(run: (client: Actions) => Promise<T>): Promise<T> {
+  const { actionsClient: client } = await import("./authActions");
+  const result = await run(client);
+  if (!result.error) void refetchSession();
+  return result;
 }
 
-/** The sign-in check (GET get-session, LoginGate) gives up after this long, like the boot's other reads
- *  (lib/api readWithDeadline). On a Wi-Fi with no way out a request is neither answered nor failed until the
- *  connection times out (minutes on a tablet, #2361), and the page waited on 「Loading…」 for all of it; a check that
- *  fails is "cannot reach the server", and LoginGate opens the account this device last verified, offline. Only that
- *  read: signing in, out or up keeps waiting for its answer. */
-const SESSION_CHECK_DEADLINE_MS = 15_000;
-
-/** better-fetch request hook: a deadline on the session check (see SESSION_CHECK_DEADLINE_MS); other requests as they are. */
-function boundSessionCheck<T extends { url: string | URL; method?: string; signal?: AbortSignal | null }>(request: T): T {
-  if ((request.method ?? "GET").toUpperCase() !== "GET" || !new URL(String(request.url), "http://x").pathname.endsWith("/get-session")) return request;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new DOMException("Session check timed out", "TimeoutError")), SESSION_CHECK_DEADLINE_MS);
-  const caller = request.signal;
-  caller?.addEventListener("abort", () => { clearTimeout(timer); controller.abort(caller.reason); }, { once: true });
-  request.signal = controller.signal;
-  return request;
-}
-
-export const authClient = createAuthClient({
-  baseURL: authBaseUrl(),
-  fetchOptions: { onRequest: boundSessionCheck },
-});
-
-export const { signIn, signOut, signUp, useSession } = authClient;
+export const authClient = {
+  useSession: () => useSyncExternalStore(subscribeSession, sessionSnapshot, sessionSnapshot),
+  getSession: () => getSession(),
+  signOut,
+  signIn: {
+    email: (...args: Parameters<Actions["signIn"]["email"]>) => signingIn((c) => c.signIn.email(...args)),
+    social: (...args: Parameters<Actions["signIn"]["social"]>) => signingIn((c) => c.signIn.social(...args)),
+  },
+  signUp: {
+    email: (...args: Parameters<Actions["signUp"]["email"]>) => signingIn((c) => c.signUp.email(...args)),
+  },
+};
 
 // ── OAuth social providers ────────────────────────────────────────────────
 // The set the UI knows how to render a branded button for. A provider id the

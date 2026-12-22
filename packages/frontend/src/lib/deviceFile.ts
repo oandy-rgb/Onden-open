@@ -13,9 +13,11 @@ import { reads } from "./data";
 
 /** The codes a refused or interrupted import carries (`{ error: code, detail }`), so a screen can say what happened: the codes of backend
  *  `spine/stampedImport.ts` and `services/stampedSnapshotStream.ts`, `workspace_joining` (ordinary writes wait while a join runs), `snapshot_*`
- *  (the making side) and `join_not_kept` (the browser worker: the notes were taken in but the browser would not store them). Here and not in
+ *  (the making side) `join_not_kept` (the browser worker: the notes were taken in but the browser would not store them) and `browser_copy_damaged`／`browser_copy_damaged_reload` (the browser worker refuses before taking anything in: damage was found and nothing can be stored; the second when reloading is the way back). Here and not in
  *  the shared contract: only these two screens need it, and the boot JS should not carry a list of sentences' codes. */
 const DEVICE_FILE_REFUSALS = [
+  "browser_copy_damaged",
+  "browser_copy_damaged_reload",
   "join_stamp_saw",
   "join_origin_is_this_node",
   "join_bad_brought",

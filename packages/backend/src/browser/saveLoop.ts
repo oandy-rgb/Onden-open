@@ -61,8 +61,11 @@ export type SaveLoop = {
   /** Never write a copy again, and wait for the one being written to finish; a save already waiting for its turn in the queue writes nothing either.
    *  "Start over" calls this before it erases the store: a copy that finished after the erase would put the old notes back (or leave a pointer to a file that
    *  is gone). A file the screen said was not kept calls it too (worker.ts joinFile): what is in memory then must never reach the store, not even by the
-   *  flush of a page being hidden, or the next load would have what the screen said is not there. */
-  stop(): Promise<void>;
+   *  flush of a page being hidden, or the next load would have what the screen said is not there.
+   *  `"damaged"` (integrityWatch.ts: the database in use is damaged, the stored copy must not be replaced): the page keeps
+   *  working, so the state goes on telling the truth: `failed` from now on, and every later change is `unsaved`. Nothing that
+   *  waits for a copy (a restore, a file taken in) can then read "kept" (`memoryIsStored`) for something that is in memory only. */
+  stop(why?: "erase" | "damaged"): Promise<void>;
 };
 
 /** The database in memory is what the next load of this page has: the browser keeps a copy (not a private window), the last write did not fail, and nothing changed
@@ -95,6 +98,8 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
   /** The whole image being written, if one is (inside a queue job). */
   let imageWriting: Promise<void> = Promise.resolve();
   let stopped = false;
+  /** Stopped because the database is damaged: changes are still counted (unsaved) but never saved. */
+  let refusing = false;
   /** `changes` as of the last save the store holds. */
   let savedChanges = 0;
   /** `changes` as of the last save that was tried, written or not: a store that refuses (it is full) is asked again a moment after
@@ -145,7 +150,7 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
     state.lastSavedAt = Date.now();
     state.lastCopyMs = Math.round(performance.now() - startedAt);
     state.lastCopyBytes = bytes;
-    state.failed = false;
+    state.failed = refusing;
     // "Saved" only once the store has it, and only if nothing changed while it was being written.
     savedChanges = Math.max(savedChanges, covers);
     // Changes made after this save was taken wait at most MAX_UNSAVED_MS more: counted from this save, not from the old first change.
@@ -176,6 +181,9 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
         return hold(async () => {
           if (whole) {
             await deps.beforeImage?.();
+            // stop() may have come during the awaits above (the damage check stops the loop from outside the queue). Nothing is awaited
+            // between here and `imageWriting` being set, so a later stop() waits for this image instead.
+            if (stopped) throw new Error("stopped");
             const parts = deps.files.image();
             const written = deps.store.writeImage(parts, meta);
             imageWriting = written.catch(() => {});
@@ -214,6 +222,12 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
   }
 
   function markUnsaved(): void {
+    if (refusing) {
+      changes++;
+      state.changes = changes;
+      if (!state.unsaved) { state.unsaved = true; publish(); }
+      return;
+    }
     if (stopped) return;
     changes++;
     state.changes = changes;
@@ -238,7 +252,18 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
     },
     flush: () => save({ front: true }),
     flushInJob: () => save({ front: true, inJob: true }),
-    async stop() { stopped = true; disarm(); clearTimeout(compactTimer); await imageWriting; await writing; },
+    async stop(why = "erase") {
+      stopped = true;
+      disarm();
+      clearTimeout(compactTimer);
+      await imageWriting;
+      await writing;
+      if (why === "damaged" && !refusing) {
+        refusing = true;
+        state.failed = true;
+        publish();
+      }
+    },
     state: () => ({ ...state }),
     setJournal(update) { Object.assign(state, update); publish(); },
   };

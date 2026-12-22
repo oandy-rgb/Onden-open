@@ -50,14 +50,6 @@ export const dailyModule: FrontendModule = {
     Icon: CalendarDays,
     group: { id: "time", order: 1 },
     blurb: "One note a day, with a timeline",
-    manifest: {
-      adds: [
-        { kind: "page", text: "The Journal panel on the Tasks page (a page of its own while Tasks is off): a note for each day." },
-        { kind: "command", text: "Quick captures and agenda tasks with no other place land on the day's note." },
-      ],
-      notes: "Makes one note per day, when you open or write to that day.",
-      network: null,
-    },
   },
   SettingsPreview: WeekPreview,
   // On the module's page: where new day notes go. (When a day starts is Settings › Date and time.)

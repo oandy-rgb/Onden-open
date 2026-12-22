@@ -227,14 +227,20 @@ describe.skipIf(!isTestDb)("tag merge guards", () => {
     const source = await mkTag(`guardModSrc${stamp}`);
     const moduleTag = await mkTag(`guardModTgt${stamp}`);
     await seedQ(`UPDATE content_nodes SET tag_schema = COALESCE(tag_schema, '{}'::jsonb) || '{"module":"review"}'::jsonb WHERE id = $1`, [moduleTag]);
-    for (const res of [
-      await req(`/api/tags/${source}/merge-preview?target=${moduleTag}`),
-      await req(`/api/tags/${source}/merge`, { method: "POST", json: { target_id: moduleTag } }),
-    ]) {
-      expect(res.status).toBe(409);
-      expect(((await res.json()) as { error: string }).error).toBe("merge_into_module_tag");
+    // The marker is taken off again at the end, pass or fail: the workspace's review module tag is its earliest live tag marked so (moduleTagInfo), so a
+    // marked tag left in this shared workspace is read as the settings of review by every file run after this one (reviewModule.integration.test.ts).
+    try {
+      for (const res of [
+        await req(`/api/tags/${source}/merge-preview?target=${moduleTag}`),
+        await req(`/api/tags/${source}/merge`, { method: "POST", json: { target_id: moduleTag } }),
+      ]) {
+        expect(res.status).toBe(409);
+        expect(((await res.json()) as { error: string }).error).toBe("merge_into_module_tag");
+      }
+      expect((await q<{ deleted_at: string | null }>(`SELECT deleted_at FROM content_nodes WHERE id = $1`, [source])).rows[0]!.deleted_at).toBeNull();
+    } finally {
+      await seedQ(`UPDATE content_nodes SET tag_schema = tag_schema - 'module' WHERE id = $1`, [moduleTag]);
     }
-    expect((await q<{ deleted_at: string | null }>(`SELECT deleted_at FROM content_nodes WHERE id = $1`, [source])).rows[0]!.deleted_at).toBeNull();
   });
 
   it("the preview counts the functions and views of the source that the merge does not carry over (merge-preview-functions-views)", async () => {

@@ -9,7 +9,7 @@ import { dbDriver, q, withTransaction } from "../db.js";
 import { withRequestDevice } from "../requestContext.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { stampTransaction } from "../spine/stamps.js";
-import { indexMissingNoteLinks } from "../services/wikilinkEdges.js";
+import { deriveStaleNoteLinks } from "../services/wikilinkEdges.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode, type SourceWorld } from "./helpers/stampedWorld.js";
 import { admit, bundleFor, peerOf, take } from "./helpers/stampedBundleWorld.js";
@@ -80,7 +80,7 @@ async function twoNodes(beforeJoin: (world: SourceWorld) => Promise<void>) {
   const world = await buildSourceWorld(na);
   await onNode(na, () => beforeJoin(world));
   await fillFrom(nb, world, await capture(na, world, 1_000_000));
-  await onNode(nb, () => indexMissingNoteLinks({ workspaceId: world.ws }));
+  await onNode(nb, () => deriveStaleNoteLinks({ workspaceId: world.ws }));
   const a = peerOf("A", na, world), b = peerOf("B", nb, world);
   await admit(a, b);
   return { na, nb, world, a, b };

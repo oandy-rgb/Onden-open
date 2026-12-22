@@ -1,0 +1,13 @@
+import type { ModuleDeclaration } from "../types";
+
+const declaration: ModuleDeclaration = {
+  manifest: {
+    adds: [
+      { kind: "view", text: "A Calendar layout for the views of a tag, and of a note with sub-notes, by a date field." },
+    ],
+    notes: "Only the notes of tags, and the sub-notes of notes, you show on a calendar.",
+    network: null,
+  },
+};
+
+export default declaration;

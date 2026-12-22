@@ -130,6 +130,9 @@ describe.skipIf(!isTestDb)("review module (DB)", () => {
 
     // Explicit module identity permits an isolated tag for every test run.
     // The workspace's review module tag: where the daily limits (behaviour.review) are read from; it does not make cards.
+    // The module tag is the workspace's EARLIEST live tag marked so (moduleTagInfo), and this workspace is shared with every other file: a marked tag an
+    // earlier file left would be read as the settings below instead of this one. Taken off first, so the settings read are this test's own.
+    await seedQ(`UPDATE content_nodes SET tag_schema = tag_schema - 'module' WHERE workspace_id = $1 AND tag_schema->>'module' = 'review' AND deleted_at IS NULL`, [WS]);
     reviewTagId = (await seedClassTag(WS, { name: `review-fixture-${stamp}` })).tagId;
     await seedQ(`UPDATE content_nodes SET tag_schema = tag_schema || '{"module":"review"}'::jsonb WHERE id = $1`, [reviewTagId]);
 

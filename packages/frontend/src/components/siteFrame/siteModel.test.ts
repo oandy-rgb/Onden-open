@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defaultFrames, type SiteRow } from "@onden/site";
-import { adjacentNotes, backlinksOf, coverImage, noteDate, noteTree, readSiteData, showsDate, usesDiagrams } from "./siteModel";
+import { adjacentNotes, articleLinks, backlinksOf, coverImage, noteDate, notePath, noteTree, readSiteData, showsDate, usesDiagrams } from "./siteModel";
 import { sortChildren } from "../../lib/childOrder";
 import type { PublishedNode } from "../templates/publishedCore";
 
@@ -20,8 +20,71 @@ describe("readSiteData", () => {
   });
 });
 
+describe("articleLinks", () => {
+  const edge = (source_node_id: string, target_node_id: string) =>
+    ({ source_node_id, target_node_id, edge_type: "knowledge_link" as const });
+
+  it("keeps stored order and adds rendered links once in page and reading order", () => {
+    const a = n("a", { markdown: "[[c]] [[b]] [[d]] [[c]] [[a]] `[[code]]`" });
+    const b = n("b", { markdown: "[[a]]" });
+    const c = n("c", { markdown: "[[a]] [[a]]" });
+    const d = n("d");
+    const e = n("e", { markdown: "[[a]]" });
+    const nodes = [a, b, c, d, e, n("code")];
+    const edges = [edge("d", "a"), edge("a", "b"), edge("a", "e"), edge("b", "a"),
+      edge("d", "a"), edge("a", "a"), edge("a", "gone"), edge("gone", "a")];
+    const data = readSiteData({ payload: { nodes, edges } });
+    const links = articleLinks(data, a);
+    expect(links.incoming).toEqual([d, b, c, e]);
+    // A link in a code span counts too, as in the app's backlinks and the stored edges (scanWikilinks).
+    expect(links.outgoing).toEqual([b, e, c, d, nodes[5]]);
+    expect(backlinksOf(a, data.nodes, edges).map(link => link.node)).toEqual(links.incoming);
+    expect(articleLinks(data, n("gone"))).toEqual({ incoming: [], outgoing: [] });
+  });
+
+  it("isolates versions even when one of the two arrays is shared", () => {
+    const a = n("a", { markdown: "[[b]]" });
+    const b = n("b");
+    const edges = [edge("b", "a")];
+    const data = readSiteData({ payload: { nodes: [a, b], edges } });
+    expect(articleLinks(data, a)).toEqual({ incoming: [b], outgoing: [b] });
+    expect(articleLinks({ ...data, edges: [] }, a)).toEqual({ incoming: [], outgoing: [b] });
+    expect(articleLinks({ ...data, nodes: [a] }, a)).toEqual({ incoming: [], outgoing: [] });
+    const newer = n("b", { title: "Updated" });
+    expect(articleLinks({ ...data, nodes: [a, newer] }, a).incoming[0]).toBe(newer);
+    expect(articleLinks(data, a).incoming[0]).toBe(b);
+  });
+
+  it("indexes the served text and edges once for both directions and backlinks", () => {
+    let edgeReads = 0, textReads = 0;
+    const nodes = Array.from({ length: 200 }, (_, i) => ({
+      ...n(`p${i}`), get markdown() { textReads++; return ""; },
+    }));
+    const edges = nodes.map((node, i) => ({
+      ...edge(node.id, ""), get target_node_id() { edgeReads++; return nodes[(i + 1) % nodes.length]!.id; },
+    }));
+    const data = readSiteData({ payload: { nodes, edges } });
+    for (const node of nodes) {
+      expect(articleLinks(data, node).outgoing).toHaveLength(1);
+      expect(backlinksOf(node, data.nodes, edges)).toHaveLength(1);
+    }
+    expect(edgeReads).toBeLessThanOrEqual(2 * edges.length);
+    expect(textReads).toBeLessThanOrEqual(3 * nodes.length);
+  });
+});
+
 describe("page helpers", () => {
   const design = readSiteData({ payload: { nodes: [], presentation: {} } }).design;
+
+  it("indexes a long list once and keeps addresses local to the served snapshot", () => {
+    let reads = 0;
+    const notes = Array.from({ length: 2000 }, (_, i) => ({
+      ...n(String(i)), get slug() { reads++; return "page-" + i; },
+    }));
+    for (let i = 0; i < notes.length; i++) expect(notePath(notes, "page-" + i)).toBe("/site/page-" + i);
+    expect(reads).toBeLessThanOrEqual(3 * notes.length);
+    expect(notePath([n("0", { slug: "renamed" })], "renamed")).toBe("/site/renamed");
+  });
 
   it("a date shows only for notes with a date tag", () => {
     expect(showsDate({ tags: ["文章"] }, ["文章"])).toBe(true);
@@ -81,6 +144,17 @@ describe("page helpers", () => {
     const tree = noteTree([n("r"), n("k", { parent_id: "r" }), n("orphan", { parent_id: "missing" })]);
     expect(tree.map((t) => t.node.id).sort()).toEqual(["orphan", "r"]);
     expect(tree.find((t) => t.node.id === "r")!.children.map((c) => c.node.id)).toEqual(["k"]);
+  });
+
+  it("keeps each overflow branch together in sibling order", () => {
+    const chain = Array.from({ length: 8 }, (_, i) => n(String(i), { parent_id: i ? String(i - 1) : null }));
+    let rows = noteTree([...chain, n("b", { parent_id: "7", order_key: "a2" }), n("a", { parent_id: "7", order_key: "a1" }),
+      n("child", { parent_id: "a" }), n("last", { parent_id: "b" })]);
+    for (const ancestor of chain) {
+      expect(rows[0]!.node.id).toBe(ancestor.id);
+      rows = rows[0]!.children;
+    }
+    expect(rows.map(row => row.node.id)).toEqual(["a", "child", "b", "last"]);
   });
 
   it("cover image is the first image as written", () => {

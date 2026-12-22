@@ -11,22 +11,38 @@ import type { PayloadEdge, PayloadNode } from "./siteDiff.js";
 /** The latest snapshot of `workspaceId` as a one-row source (`id`, `payload`; no row when never published):
  *  `FROM ${latestSnapshotRow(ws)} p`. */
 export function latestSnapshotRow(workspaceId: string): RawBuilder<unknown> {
-  return sql`(SELECT id, payload, created_at FROM publish_snapshots WHERE workspace_id = ${workspaceId} ORDER BY created_at DESC LIMIT 1)`;
+  return sql`(SELECT id, payload, created_at FROM publish_snapshots WHERE workspace_id = ${workspaceId} ORDER BY created_at DESC, id DESC LIMIT 1)`;
 }
 
-/** Carry only public release dates, never earlier text. A gap in publication or a
+/** Carry only snapshot references, never earlier text. A gap in publication or a
  * takedown ends the chain, even if the note is eligible again at the next publish. */
-export async function carryReleaseDates(workspaceId: string, nodes: PayloadNode[]): Promise<void> {
-  const previous = await sql<{ id: string; dates: string[] }>`
-    SELECT n->>'id' AS id, ARRAY[l.created_at::text] || ARRAY(
-      SELECT jsonb_array_elements_text(coalesce(n->'previous_releases', '[]'::jsonb)) LIMIT 18
-    ) AS dates
+export async function carryReleaseIds(workspaceId: string, nodes: PayloadNode[]): Promise<void> {
+  const previous = await sql<{ id: string; refs: string[] }>`
+    SELECT n->>'id' AS id, ARRAY[l.id::text] || ARRAY(
+      SELECT jsonb_array_elements_text(coalesce(n->'release_ids', '[]'::jsonb)) LIMIT 18
+    ) AS refs
     FROM ${latestSnapshotRow(workspaceId)} l, jsonb_array_elements(l.payload->'nodes') n
     WHERE NOT (coalesce(l.payload->'taken_down', '[]'::jsonb) @> to_jsonb(n->>'id'))`.execute(db);
-  const byNote = new Map(previous.rows.map(row => [row.id, row.dates]));
+  const byNote = new Map(previous.rows.map(row => [row.id, row.refs]));
   for (const node of nodes) {
-    const dates = byNote.get(node.id);
-    if (dates) node.previous_releases = dates.map(date => new Date(date).toISOString());
+    node.release_ids = byNote.get(node.id);
+  }
+}
+
+/** One metadata read regardless of history depth. Deleted snapshots have no row. */
+export async function attachEditions(workspaceId: string, nodes: PayloadNode[], current: string) {
+  const ids = [...new Set(nodes.flatMap(n => n.release_ids ?? []))];
+  const rows = ids.length ? await db.selectFrom("publish_snapshots").select(["id", "created_at"])
+    .where("workspace_id", "=", workspaceId).where("id", "in", ids).execute() : [];
+  const dates = new Map(rows.map(r => [r.id, new Date(r.created_at).toISOString()]));
+  for (const node of nodes) {
+    node.releases = [{ at: current }];
+    for (const id of node.release_ids ?? []) {
+      const at = dates.get(id);
+      if (at) node.releases.push({ at, id });
+    }
+    delete node.release_ids;
+    delete node.previous_releases;
   }
 }
 

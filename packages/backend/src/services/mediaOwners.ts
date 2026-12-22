@@ -15,17 +15,26 @@
 
 import { mediaRefs, mediaUrl } from "@onden/markdown";
 import { q } from "../db.js";
+import { GENERATED_MEDIA_PREFIX, isGeneratedMedia } from "./mediaStore.js";
 
 /** Claim the not-yet-owned uploads that `text` references for note `nodeId`.
  *  Call inside the transaction that saved the text (the note's title and
- *  body, an attribute value, or presentationText of its presentation). */
+ *  body, an attribute value, or presentationText of its presentation).
+ *
+ *  Only a file nobody has claimed yet is claimed. Two kinds of file have no
+ *  owner and must stay that way: one a permanent delete released
+ *  (media_uploads.released_at: services/purgedContent.ts), and a file the
+ *  server drew itself (isGeneratedMedia). Naming their address in a note,
+ *  whatever the note's space, whatever the event (a save, a copy, an undo, a
+ *  restored version), gives that note and its readers nothing. */
 export async function claimUploadedMedia(workspaceId: string, nodeId: string, text: string): Promise<void> {
   const files = mediaRefs(text);
   if (files.length === 0) return;
   await q(
     `UPDATE media_uploads SET node_id = $3
-      WHERE workspace_id = $1 AND node_id IS NULL AND filename = ANY($2::text[])`,
-    [workspaceId, files, nodeId],
+      WHERE workspace_id = $1 AND node_id IS NULL AND released_at IS NULL
+        AND filename = ANY($2::text[]) AND NOT starts_with(filename, $4)`,
+    [workspaceId, files, nodeId, GENERATED_MEDIA_PREFIX],
   );
 }
 
@@ -55,6 +64,12 @@ export async function mediaUpload(workspaceId: string, filename: string): Promis
   );
   return r.rows[0] ? { nodeId: r.rows[0].node_id, uploader: r.rows[0].uploader } : null;
 }
+
+/** Whether a file with this upload record (mediaUpload) is one the server drew and is now removing. A drawn file
+ *  always gets a record; a publish forgets it in its transaction, and the bytes go only after the commit (media.ts
+ *  removeMediaFiles). Until they are gone the file is nobody's: judged as "never uploaded" it would go to whoever
+ *  names its address. */
+export const drawnFileBeingRemoved = (filename: string, upload: unknown): boolean => !upload && isGeneratedMedia(filename);
 
 /** Every note that references `filename` — body, attribute or page design —
  *  live or trashed, oldest first (the oldest decides who may read an
@@ -87,12 +102,13 @@ export async function mediaReferences(workspaceId: string, filename: string): Pr
 
 /** The notes a site visitor's access to `filename` depends on, by the rule
  *  canReadMedia applies (services/mediaAccess.ts): an upload's claimed owner;
- *  none for an upload no note claimed (its uploader's alone); for a file with
+ *  none for an upload no note claimed (its uploader's alone) or a drawn file being removed; for a file with
  *  no upload record (imported, or from before 090), every live note that
  *  references it ([] when none does). */
 export async function anonymousMediaOwners(workspaceId: string, filename: string): Promise<string[]> {
   const upload = await mediaUpload(workspaceId, filename);
   if (upload) return upload.nodeId ? [upload.nodeId] : [];
+  if (drawnFileBeingRemoved(filename, upload)) return [];
   return (await mediaReferences(workspaceId, filename)).filter((r) => !r.deleted).map((r) => r.id);
 }
 

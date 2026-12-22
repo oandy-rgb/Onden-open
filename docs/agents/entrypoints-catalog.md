@@ -533,7 +533,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（142）
+## 共用邏輯（143）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -576,7 +576,7 @@ export const style = themeStyle("paper", null, "light");`
 
 ### 要知道現在有沒有網路、何時恢復連線
 
-- 入口：`frontend/src/lib/data/connectivity.ts`（`attachConnectivity`、`RECONNECT_RETRY_MS`）；`frontend/src/lib/browserNetwork.ts`（`isBrowserOnline`、`prefersSavedData`）　項目 `connectivity`
+- 入口：`frontend/src/lib/data/connectivity.ts`（`attachConnectivity`、`RECONNECT_RETRY_MS`）；`frontend/src/lib/browserNetwork.ts`（`isBrowserOnline`、`connectionForRead`、`prefersSavedData`）　項目 `connectivity`
 - 寫法：`import { attachConnectivity } from "./lib/data/connectivity";
 // 只問瀏覽器現在有沒有網路／是否開省流量：
 import { isBrowserOnline } from "./lib/browserNetwork";`
@@ -1702,6 +1702,14 @@ export const ready = parsedState(state, state.doc.length, 50);`
 - 取代：呼叫 ensureSyntaxTree 後再讀 syntaxTree(state)（讀到的是 state 建立時那棵沒解析完的樹）
 - 為什麼：ensureSyntaxTree 只回傳較長的樹，不會更新 state；讀樹一律經過這兩個函式，守門擋其他地方直接呼叫。
 
+### 要讀或寫一則筆記的地點、解析使用者貼的 Google 地圖連結
+
+- 入口：`markdown/src/place.ts`（`decodePlace`、`encodePlace`、`readPlaceLink`、`placeMapsUrl`）　項目 `note-place`
+- 寫法：`import { readPlaceLink } from "@onden/markdown/place";
+export const where = readPlaceLink("https://maps.google.com/?q=25.0136,121.5415");`
+- 取代：另存一個標籤欄位或自己寫一套座標解析、地點驗證
+- 為什麼：地點是筆記自己的保留屬性 `_place`（sharedContract `PLACE_ATTR`），值的規則前後端共用 place.ts；寫入走 `noteMarkActions.setPlace`（一般屬性寫入，有事件、可復原）；發布與 AI 由各自的唯一關卡拿掉。
+
 ### 頁面畫面（手寫、PDF、「手寫」分頁）要顯示並編輯文字框和圖片
 
 - 入口：`frontend/src/hooks/usePageLayerSources.ts`（`usePageLayerSources`、`PAGE_LAYER_ATTRS`）　項目 `page-layer-sources`
@@ -1717,7 +1725,7 @@ export const wire = { useDomLinkHover, useLinkHover };`
 - 取代：在各畫面自己寫停留計時、移進預覽窗不收、筆懸停收起與預覽窗的位置和內容
 - 為什麼：編輯器（lib/editorLinkHover）和閱讀畫面共用同一份「何時開、何時關」的規則和同一個預覽窗；目標沿用 editorLinkFollow 的解析，手指永遠不觸發。
 
-## 功能模組接口（26）
+## 功能模組接口（27）
 
 ### 要在筆記的分頁列加一個「只畫這篇筆記本身」的視角（簡報）
 
@@ -1902,6 +1910,14 @@ export const noteView: NoteViewSpec = { Pane: lazyWithReload(() => import("./mod
 - 取代：殼層 import 具體模組目錄
 - 守門：`fe-import-boundaries`
 - 為什麼：殼層只透過這裡讀模組貢獻的東西，不 import 任何模組目錄；這樣模組才能被關掉或刪掉而殼層不壞。
+
+### 要在畫面上畫一張有圖釘的地圖（地圖頁，之後資料夾的小地圖）
+
+- 入口：`frontend/src/modules/map/MapCanvas.tsx`（`default`）；`frontend/src/modules/map/mapModel.ts`（`clusterPins`、`cameraFor`、`filterPlaces`）　項目 `map-canvas`
+- 寫法：`import { clusterPins } from "./modules/map/mapModel";
+export const groups = clusterPins([{ id: "a", x: 0, y: 0 }, { id: "b", x: 10, y: 0 }], 34);`
+- 取代：另寫一套地圖元件、圖釘合併或縮放計算
+- 為什麼：MapLibre、PMTiles 底圖、圖釘合併、自動縮放、WebGL 失去後重畫、深色模式都在 MapCanvas 一處；它只認地點不認筆記，所以資料夾小地圖之後直接重用。
 
 ## 後端（67）
 

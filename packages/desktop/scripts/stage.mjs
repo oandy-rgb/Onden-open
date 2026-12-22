@@ -53,12 +53,14 @@ cpSync(join(root, "packages/ai-answerer/package.json"), join(stage, "ai-answerer
 
 // ── server ───────────────────────────────────────────────────────────────────
 const server = join(stage, "server");
-const lockHash = createHash("sha256")
-  .update(readFileSync(join(root, "package-lock.json")))
-  .update(readFileSync(join(root, "packages/backend/package.json")))
-  .digest("hex");
+// 前端專用的（astro）除外：patch-package 遇到沒安裝的套件會失敗。漏排除會在這裡失敗，不會默默少套一個。
+const patches = readdirSync(join(root, "patches")).filter((f) => !f.startsWith("astro+")).sort();
+const installFrom = ["package-lock.json", "packages/backend/package.json", ...patches.map((f) => `patches/${f}`)];
+const lockHash = createHash("sha256");
+for (const file of installFrom) lockHash.update(readFileSync(join(root, file)));
+const depsWanted = lockHash.digest("hex");
 const stamp = join(server, ".deps-stamp");
-const depsFresh = existsSync(stamp) && readFileSync(stamp, "utf8") === lockHash;
+const depsFresh = existsSync(stamp) && readFileSync(stamp, "utf8") === depsWanted;
 
 if (!depsFresh) {
   rmSync(server, { recursive: true, force: true });
@@ -66,9 +68,7 @@ if (!depsFresh) {
   cpSync(join(root, "package-lock.json"), join(server, "package-lock.json"));
   // 根 package.json 的 workspaces 含 "!packages/desktop"：不要讓桌面套件進這份安裝。
   cpSync(join(root, "package.json"), join(server, "package.json"));
-  for (const patch of readdirSync(join(root, "patches")).filter((f) => f.startsWith("micromark+"))) {
-    cpSync(join(root, "patches", patch), join(server, "patches", patch));
-  }
+  for (const patch of patches) cpSync(join(root, "patches", patch), join(server, "patches", patch));
   for (const pkg of ["backend", "frontend", ...RUNTIME_PACKAGES]) {
     mkdirSync(join(server, "packages", pkg), { recursive: true });
     cpSync(join(root, "packages", pkg, "package.json"), join(server, "packages", pkg, "package.json"));
@@ -83,7 +83,7 @@ if (!depsFresh) {
       cpSync(join(server, "packages", name, "package.json"), join(link, "package.json"));
     }
   }
-  writeFileSync(stamp, lockHash);
+  writeFileSync(stamp, depsWanted);
 }
 
 // PGlite 在後端的 package.json 是 devDependency（伺服器版用真 Postgres），所以 `--omit=dev` 不會裝；

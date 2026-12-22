@@ -122,6 +122,8 @@ function fillPath(path: string, g: Group, w: World): string {
       case "decision": return "approve";
       case "action": return "retry";
       case "functionId": return "skills";
+      // An edition no one has. That only the site admin may delete one is publishBackOfficeAdmin.integration.test.ts; another workspace's edition, crossWorkspaceWriteSweep.
+      case "snapshotId": return ZERO_UUID;
       case "requestId": return ZERO_UUID; // a device's request to be added: none has this id
       default:
         throw new Error(
@@ -278,6 +280,7 @@ const BODY_FILL: Record<string, BodyFill> = {
   "POST /api/publish/include": json((g) => ({ noteIds: [g.note] })),
   "POST /api/publish/keep-off-subtree": json((g) => ({ noteId: g.note })),
   "POST /api/publish/preview": json(() => ({})),
+  "POST /api/snapshots/:snapshotId/remove": none,
   "POST /api/query": json(() => ({})),
   "POST /api/review/:nodeId/grade": json(() => ({ rating: 3 })),
   "POST /api/review/:nodeId/undo-grade": json(() => ({})),
@@ -335,6 +338,7 @@ const BODY_FILL: Record<string, BodyFill> = {
   "POST /api/peer/owner-devices/:id/remove": json(() => ({ password: "not the password" })),
   "PUT /api/me/prefs/:key": json(() => ({ value: "x" })),
   "PUT /api/nodes/:id/attributes/:key": json(() => ({ value: "wpm", value_type: "text" })),
+  "POST /api/nodes/:id/place-link": json(() => ({ text: "https://www.google.com/maps/@25.0478,121.5170,15z" })),
   "PUT /api/nodes/:id/position": json(() => ({ x: 1, y: 1 })),
   "PUT /api/nodes/:id/tags/:tagId": none,
   "PUT /api/review/settings/:tagId": json(() => ({})),

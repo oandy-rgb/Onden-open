@@ -8,16 +8,16 @@
 import "./env.js";
 import { workerQueue as queue } from "./hostSetup.js";
 import { useJobRunner } from "../backgroundJobs.js";
-import type { BridgeRequest, FromWorker, ToWorker } from "@onden/markdown";
+import type { BridgeRequest, BridgeSaveState, FromWorker, ToWorker } from "@onden/markdown";
 import { DEVICE_FILE_EMPTY_PARAM, DEVICE_FILE_PATH } from "@onden/markdown/contract";
 import { BROWSER_APP_CLEAR_SAMPLES_PATH, BROWSER_APP_STATE_PATH, BROWSER_APP_TEMP_PARAM, BROWSER_APP_LANG_PARAM, TEMP_SESSION_MEDIA_LIMIT_BYTES } from "@onden/markdown";
 import { app } from "../app.js";
 import { auth } from "../auth.js";
-import { getWorkspaceId, migrate, pglite, pool, useDatabaseFilesystem, useDatabaseSnapshot } from "../db.js";
+import { getWorkspaceId, migrate, onHeldConnection, pglite, pool, useDatabaseFilesystem, useDatabaseSnapshot } from "../db.js";
 import { listMigrations } from "../dbMigrations.js";
 import { loadWorkspaceClock, startWorkspaceClockReload } from "../services/workspaceTime.js";
 import { MODULES, backfillModuleImports, startModuleBackground } from "../modules/index.js";
-import { indexMissingNoteLinks } from "../services/wikilinkEdges.js";
+import { deriveStaleNoteLinks } from "../services/wikilinkEdges.js";
 import { startDispatcherCatchup } from "../services/dispatcherQueue.js";
 import { startRowChangeListener } from "../services/rowsChanged.js";
 import { log } from "../logger.js";
@@ -28,7 +28,9 @@ import { copyForDownload, openDatabaseFiles } from "./databaseFiles.js";
 import { isJournaled, MAX_BODY_BYTES, openJournal, withCallerId, type Journal } from "./journal.js";
 import { bootFailure, bootFailureKind, judgeSchema } from "./schemaCheck.js";
 import { createSaveLoop, memoryIsStored, savingJobRunner, type SaveLoop } from "./saveLoop.js";
-import { createRestoreRelay, type RestoreRelay } from "./restoreKept.js";
+import { createRestoreRelay, isRestoreApply, type RestoreRelay } from "./restoreKept.js";
+import { checkDatabase, checkSavedDatabase, type RunSlice } from "./integrityCheck.js";
+import { createIntegrityWatch, damageRefusal, memoryIntegrityMarks, nextTurn, NO_MARK, openIntegrityMarks, type IntegrityWatch } from "./integrityWatch.js";
 import { useMediaFiles, type MediaFiles } from "../services/mediaFiles.js";
 import { useImageCodec } from "../services/imageCodec.js";
 import { joinOfferedHere, offerJoinHere } from "../services/joinOffers.js";
@@ -51,6 +53,8 @@ type Running = {
   progress: { executed: number; skipped: number };
   /** `?temp=1`: nothing of this session is kept (see the top of the file). */
   temporary: boolean;
+  /** The background damage check (integrityWatch.ts); none in a temporary session. */
+  watch: IntegrityWatch | undefined;
 };
 
 // Opened once and kept outside boot(): "download the old data" and "start over" must work when boot() failed.
@@ -73,6 +77,16 @@ const mediaReady = temporary
   : storeReady.then((store) => openMediaFiles(store.kind));
 let journalReady: Promise<Journal | undefined> | undefined;
 const journalOnce = () => (journalReady ??= temporary ? Promise.resolve(undefined) : openJournal().catch(() => undefined));
+// When the last damage check was and whether it found damage (integrityWatch.ts); kept beside the journal.
+const marksReady = temporary ? Promise.resolve(memoryIntegrityMarks()) : openIntegrityMarks();
+/** What a damage check found in this page; the page reads it with the save state. */
+let damageFound: BridgeSaveState["damage"];
+const withDamage = (state: BridgeSaveState): BridgeSaveState => (damageFound ? { ...state, damage: damageFound } : state);
+/** Set the moment a check finds damage (before the stored copy is checked): from then on nothing can be kept in this browser,
+ *  so a restore or a file taken in is refused up front instead of running in memory and then saying "done". */
+let savingRefused = false;
+/** When the page last sent a request: the background check waits for a quiet moment. */
+let lastRequestAt = performance.now();
 
 const PACKAGED_SNAPSHOT_TIMEOUT_MS = 90_000;
 
@@ -164,13 +178,32 @@ async function boot() {
     // image holds little log and opening it replays little.
     beforeImage: async () => { await database.exec("CHECKPOINT"); },
     writeMark: async () => (await pglite!.query("SELECT txid_snapshot_xmax(txid_current_snapshot())::text AS mark")).rows[0].mark as string,
-    report: (state) => post({ t: "save-state", state }),
+    report: (state) => post({ t: "save-state", state: withDamage(state) }),
     meta: () => ({ journalSeq: progress.executed, schema }),
     onDurable: (meta) => journal?.trimThrough(meta.journalSeq),
   });
   saveLoop.setJournal({ journal: journal !== undefined });
+  // The damage check (integrityWatch.ts). A slice holds the queue and the pool's connection, as a copy does.
+  const liveSlice: RunSlice = (work) => queue.run(async () => {
+    const held = await pglite!.connect();
+    try { return await work(onHeldConnection(held)); } finally { held.release(); }
+  });
+  const marks = await marksReady;
+  const watch = temporary ? undefined : createIntegrityWatch({
+    check: () => checkDatabase(liveSlice, nextTurn),
+    marks,
+    stopSaving: async () => { savingRefused = true; await saveLoop.stop("damaged"); },
+    checkStoredCopy: async () => { const saved = await store.read(); return saved ? checkSavedDatabase(saved, nextTurn) : "none"; },
+    report: (damage) => { damageFound = damage; post({ t: "save-state", state: withDamage(saveLoop.state()) }); },
+    quietForMs: () => performance.now() - lastRequestAt,
+    log: (line) => log.warn("browser", `damage check: ${line}`),
+  });
+  // An earlier check found damage: this start (from the stored copy, plus the log replayed on top) is checked before anything
+  // is saved. The replay below therefore does not let the save loop see its writes; they are saved after the check.
+  let suspect = !firstOpen && watch !== undefined && (await marks.read().catch(() => NO_MARK)).suspect;
+  const noteWrites = async () => { if (!suspect) await saveLoop.afterJob(); };
   // a background job's writes are saved like a request's (saveLoop.ts savingJobRunner)
-  useJobRunner(savingJobRunner(queue, saveLoop));
+  useJobRunner(savingJobRunner(queue, { afterJob: noteWrites }));
 
   let seeded = await sampleNotesState();
   let welcome: string | null = null;
@@ -209,7 +242,7 @@ async function boot() {
         report.recoveryFailed++;
       }
       progress.executed = entry.seq;
-      await saveLoop.afterJob();
+      await noteWrites();
     });
     replayed++;
     if (performance.now() - saidAt > 250 || replayed === logged.length) { say(); saidAt = performance.now(); }
@@ -221,9 +254,11 @@ async function boot() {
   startDispatcherCatchup();
   // The page hears which rows changed the moment a write commits, through the same event stream a server sends (services/rowsChanged.ts).
   startRowChangeListener().catch((err) => log.warn("row-changes", `could not listen for row changes: ${String(err)}`));
+  // Damage found again stops saving (the watch does it) before anything below could save.
+  if (suspect) { await watch!.checkNow(); suspect = false; }
   // The tasks module's own loop (recurring tasks roll forward); the RSS and reminder loops need a server and are not started.
   startModuleBackground(MODULES.filter((module) => module.id === "tasks"));
-  void queue.run(() => indexMissingNoteLinks()).catch((err) => log.warn("wikilink", `note link index backfill failed: ${String(err)}`));
+  void queue.run(() => deriveStaleNoteLinks()).catch((err) => log.warn("wikilink", `note link backfill failed: ${String(err)}`));
   // One of the owner's devices, when the build switched the transport on (browser/peerNode.ts): its schedule, and what a closed tab left
   startPeerNode({ saveLoop });
 
@@ -234,8 +269,9 @@ async function boot() {
     saveLoop.markUnsaved();
     if (upgraded > 0 || report.recovered > 0 || startEmpty) await saveLoop.flush();
   }
+  watch?.start();
   log.info("browser", `ready in ${Math.round(performance.now() - t0)} ms (${firstOpen ? "first open" : "saved copy"})`);
-  return { session, saveLoop, store, media, journal, progress, firstOpen, seeded, welcome, report, temporary };
+  return { session, saveLoop, store, media, journal, progress, firstOpen, seeded, welcome, report, temporary, watch };
 }
 
 /** The migrations the saved copy has (empty for a new database or one without the table). */
@@ -252,7 +288,7 @@ const ready = boot();
 ready.then(
   (running) => {
     post({ t: "ready", firstOpen: running.firstOpen, bootMs: Math.round(performance.now() - bootMs0), store: running.store.kind, seeded: running.seeded, temporary: running.temporary, welcomeNoteId: running.welcome, ...running.report });
-    post({ t: "save-state", state: running.saveLoop.state() });
+    post({ t: "save-state", state: withDamage(running.saveLoop.state()) });
   },
   (error) => post({ t: "boot-failed", kind: bootFailureKind(error), message: error instanceof Error ? error.message : String(error) }),
 );
@@ -304,7 +340,7 @@ async function answer(running: Running, message: BridgeRequest): Promise<void> {
     // `?node=1`: also say a one-way name of this copy's node id (hashed on each ask, so only the tests that compare two copies ask).
     const withNode = new URL(message.path, "http://localhost").searchParams.get("node") === "1";
     const usage = await running.media.files.usage().catch(() => ({ files: 0, bytes: 0 }));
-    return respond(id, 200, { ...running.saveLoop.state(), sampleNotes: await queue.run(() => sampleNoteCount()), ownNotes: await queue.run(() => personalNoteCount()), ownNode: withNode ? await queue.run(() => ownNodeFingerprint()) : null, media: { ...usage, store: running.media.kind }, temporary: running.temporary });
+    return respond(id, 200, { ...withDamage(running.saveLoop.state()), sampleNotes: await queue.run(() => sampleNoteCount()), ownNotes: await queue.run(() => personalNoteCount()), ownNode: withNode ? await queue.run(() => ownNodeFingerprint()) : null, media: { ...usage, store: running.media.kind }, temporary: running.temporary });
   }
   if (path === BROWSER_APP_CLEAR_SAMPLES_PATH) {
     const cleared = await queue.run(async () => {
@@ -314,6 +350,8 @@ async function answer(running: Running, message: BridgeRequest): Promise<void> {
     });
     return respond(id, 200, { cleared });
   }
+
+  if (savingRefused && isRestoreApply(message.method, path)) return respond(id, 409, damageRefusal(damageFound));
 
   const refused = unavailableInBrowserApp(message.method, path);
   if (refused) return respond(id, 501, { error: "browser_app_unavailable", detail: `${refused.feature} is not in the browser app` });
@@ -431,6 +469,10 @@ async function joinFile(running: Running, id: number, file: Blob): Promise<void>
     flush() { post({ t: "join-progress", id, readBytes: file.size, totalBytes: file.size }); },
   }));
   let result: FromWorker = { t: "join-result", id, ok: false, status: 0, error: null, detail: null, kept: false };
+  if (savingRefused) {
+    post({ ...result, status: 409, ...damageRefusal(damageFound) });
+    return;
+  }
   let stored = false;
   await queue.run(async () => {
     try {
@@ -485,9 +527,12 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
   if (message.t === "reset") {
     // No copy may land after the erase below: stop the save loop first (a save in flight finishes before it).
     // A start that failed has no loop: nothing is writing.
-    await (await ready.catch(() => undefined))?.saveLoop.stop();
+    const started = await ready.catch(() => undefined);
+    started?.watch?.stop();
+    await started?.saveLoop.stop();
     await (await storeReady).clear();
     await (await journalOnce())?.clear().catch(() => {});
+    await (await marksReady).clear().catch(() => {});
     await (await mediaReady).files.clear().catch(() => {});
     post({ t: "done", id: message.id });
     return;
@@ -495,6 +540,7 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
   let running: Awaited<typeof ready>;
   try { running = await ready; } catch { return; }
   if (message.t === "request") {
+    lastRequestAt = performance.now();
     answer(running, message).catch((error) => post({ t: "failed", id: message.id, message: error instanceof Error ? error.message : String(error) }));
   } else if (message.t === "join-file") {
     void joinFile(running, message.id, message.file);

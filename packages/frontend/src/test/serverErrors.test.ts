@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { requestFailureMessage, writeFailureMessage } from "../lib/data/writeErrors";
 import { setLocalePref } from "../lib/i18n";
-import { SERVER_ERROR_MESSAGES, ensureSentenceWording, serverErrorMessage } from "../lib/serverErrors";
+import { SERVER_ERROR_MESSAGES, ensureSentenceWording, ensureWordingFor, serverErrorMessage } from "../lib/serverErrors";
 import { lateCodeMessage } from "../lib/serverSentences";
 import { ApiError } from "../lib/api";
 import { ZH_TW as zh } from "../lib/i18n.zh-TW";
@@ -220,5 +220,18 @@ describe("server error messages", () => {
       setLocalePref(locale);
       for (const code of codes) expect(serverErrorMessage(code, undefined), `${locale} ${code}`).not.toBe(generic);
     }
+  });
+
+  // The browser app after a damage check (backend browser/integrityWatch.ts damageRefusal): "Start over" deletes the copy kept in the
+  // browser, so only the refusal for "that copy is damaged too" may send someone there; the other one says to reload.
+  it("a refused restore after damage says start over only when the kept copy is damaged too", async () => {
+    await ensureWordingFor("browser_copy_damaged_reload");
+    setLocalePref("zh-TW");
+    const reload = serverErrorMessage("browser_copy_damaged_reload", undefined);
+    expect(reload).toContain("重新載入");
+    expect(reload).not.toContain("重新開始");
+    expect(serverErrorMessage("browser_copy_damaged", undefined)).toContain("重新開始");
+    setLocalePref("en");
+    expect(serverErrorMessage("browser_copy_damaged_reload", undefined)).not.toMatch(/start over/i);
   });
 });

@@ -23,6 +23,10 @@
       "types": "./src/ink.ts",
       "default": "./dist/ink.js"
     },
+    "./place": {
+      "types": "./src/place.ts",
+      "default": "./dist/place.js"
+    },
     "./note-split": {
       "types": "./src/noteSplit.ts",
       "default": "./dist/noteSplit.js"

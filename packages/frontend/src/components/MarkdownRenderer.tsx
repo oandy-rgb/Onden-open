@@ -407,6 +407,12 @@ function WhenLoaded({ needs, loaded, onMissing, render }: {
   return render(enhancersFor(needs, onMissing).enhancers);
 }
 
+// Keep native column sizing and alignment. The frame can scroll independently
+// when a published table is wider than the reading column.
+function PublishedTable({ node: _node, ...props }: ComponentProps<"table"> & { node?: unknown }) {
+  return <div className="md-table-frame"><table {...props} /></div>;
+}
+
 // <audio>/<video> keep playing only while React keeps the same element. The
 // `components` map below is rebuilt whenever `nodes`, `tasks` or a callback
 // changes (every sync and autosave), and react-markdown uses each entry as an
@@ -437,6 +443,8 @@ function MdImage({ src, alt }: ComponentProps<"img">) {
   }
   const raw = src ?? "";
   const resolved = resolveImage ? resolveImage(raw) : raw;
+  // A missing source (including a withdrawn picture) has only its text alternative.
+  if (!resolved) return alt || null;
   const kind = classifyMedia(raw);
   if (kind === "video") return <MdVideo src={resolved} />;
   if (kind === "audio") return <MdAudio src={resolved} />;
@@ -558,6 +566,7 @@ export default function MarkdownRenderer({
   }), [profile, math, blockAnchors, nodes, tasks, fromId, fromSpace, linksOn, locale, partLinks]); // eslint-disable-line react-hooks/exhaustive-deps -- t() reads the current locale
 
   const components = useMemo<Parameters<typeof ReactMarkdown>[0]["components"]>(() => ({
+    ...(profile === "published" ? { table: PublishedTable } : {}),
     a: ({ href, id, className: cls, children: ch }) => {
       // Wikilinks are tagged by a `#wl:` href sentinel (pageResolver), NOT by
       // className — rehype-sanitize strips the plugin's class in the raw

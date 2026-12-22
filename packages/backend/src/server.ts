@@ -13,7 +13,7 @@ import { startPeerSchedule } from "./services/peerSchedule.js";
 import { startOutboxReconciler } from "./services/outbox.js";
 import { startRowChangeListener } from "./services/rowsChanged.js";
 import { repairBlockMarkers } from "./services/blockMarkerRepair.js";
-import { indexMissingNoteLinks } from "./services/wikilinkEdges.js";
+import { deriveStaleNoteLinks } from "./services/wikilinkEdges.js";
 import { setRateLimiter, PgRateLimiter } from "./services/agentTools/index.js";
 import { startDispatcherCatchup } from "./services/dispatcherQueue.js";
 import { initGit } from "./git.js";
@@ -76,8 +76,8 @@ if (!isTest()) {
   await (await auth.$context).runMigrations();
   // First library run: pre-library workspaces import what they already use.
   await backfillModuleImports();
-  // Not awaited: until a note is indexed, relinking reads its text instead.
-  void indexMissingNoteLinks().catch((err) => log.warn("wikilink", `note link index backfill failed: ${err instanceof Error ? err.message : String(err)}`));
+  // Not awaited: until a note is indexed, relinking reads its text instead; a note whose links no write derived gets them here.
+  void deriveStaleNoteLinks().catch((err) => log.warn("wikilink", `note link backfill failed: ${err instanceof Error ? err.message : String(err)}`));
   await initGit();
   // Restore jobs live in this process only: a running one is from a process
   // that is gone (services/backupRestoreJobs.ts). Before serving.

@@ -1,5 +1,56 @@
 /* MarkdownRenderer — colocated CSS for inline-style migration. */
 
+/* Let long display equations scroll from the first term to the last. */
+:is(.obsidian-preview--md, .s-article__body) .katex-display { overflow-x: auto; }
+:is(.obsidian-preview--md, .s-article__body) .katex-display > .katex { inline-size: max-content; min-inline-size: 100%; }
+
+/* An inline formula is plain inline text: it never becomes a box of its own (a box with overflow sits on the line by its
+   bottom edge, so the formula rides above the text, and grows a scrollbar where the system draws one). What can outgrow
+   a phone is the text that holds it, and the outermost block of the body that holds a formula scrolls sideways: a
+   paragraph, a list with its nested lists and bold or linked words, a quote, a callout. One rule for every shape of
+   block, none per tag; a short formula never makes it scroll. The vertical padding keeps the formula's own overhang (a
+   fraction bar, a brace) inside the box, which clips vertically once it scrolls sideways; `:where` keeps the rule weak, so
+   a block with padding of its own (a quote, a callout) keeps that, which is more room. The same rule serves the note
+   preview, the AI replies and every published article; the stylesheet of the renderer's katex is
+   packages/markdown/src/katex.css. A table has its own scrolling frame; a display formula, its own rule above. */
+:is(.obsidian-preview, .obsidian-preview--md, .s-article__body) > :where(:has(.katex:not(.katex-display .katex))) {
+  --math-overhang: .1em;
+  overflow-x: auto; overflow-y: hidden; padding-block: var(--math-overhang);
+}
+/* Text starts at the edge of that box: a link's focus ring and the first letter's side bearing would be cut there.
+   Room on the inside at the start and the same outside, so the text stays where it was (not at the end: a margin
+   there would widen what the body scrolls). */
+:is(.obsidian-preview, .obsidian-preview--md, .s-article__body) > :is(p, h1, h2, h3, h4, h5, h6):has(.katex:not(.katex-display .katex)) {
+  --math-bleed: .3em;
+  margin-inline-start: calc(-1 * var(--math-bleed)); padding-inline-start: var(--math-bleed);
+}
+/* An ordered list draws its numbers in its own left padding, which the box would cut (three digits do not fit): more
+   room on the inside, the same amount taken from the margin, so the numbers stay where they were. */
+:is(.obsidian-preview, .obsidian-preview--md, .s-article__body) > ol:has(.katex:not(.katex-display .katex)) {
+  --math-numbers: 3em;
+  margin-inline-start: calc(-1 * var(--math-numbers)); padding-inline-start: calc(var(--math-numbers) + var(--list-indent, 1.5em));
+}
+
+/* The reading space and the note use the same chapter scale. Keep the two
+   palettes, typefaces and line-height tokens local to their own surfaces. */
+:is(.note-document .obsidian-preview, .site-scope [data-space-reader] .s-article__body) {
+  /* Keep both ends of wide equations reachable. Center the display on its
+     own intrinsic width so it never starts left of the scrollable area. */
+  & .katex-display { overflow-x: auto; padding-block: .25em; }
+  & .katex-display > .katex { inline-size: max-content; min-inline-size: 100%; }
+  & h1 { font-size: 1.65em; }
+  & h2 { font-size: 1.3em; }
+  & h3 { font-size: 1.15em; }
+  & :is(h1, h2, h3) { margin: 1.3em 0 .6em; }
+  & > :is(h1, h2, h3):first-child { margin-top: 0; }
+}
+.obsidian-preview--md h4,
+.site-scope [data-space-reader] .s-article__body h4 { font-size: 1em; }
+.obsidian-preview--md h5,
+.site-scope [data-space-reader] .s-article__body h5 { font-size: .9em; }
+.obsidian-preview--md h6,
+.site-scope [data-space-reader] .s-article__body h6 { font-size: .85em; }
+
 .md-mermaid-error {
   color: var(--ac-danger);
   font-size: var(--onden-text-sm, 12px);
@@ -168,7 +219,7 @@
   border-left: 3px solid;
   border-radius: 0 var(--ac-radius-md) var(--ac-radius-md) 0;
   padding: 10px 14px;
-  margin: 12px 0;
+  margin: var(--ac-space-5) 0;
   color: inherit;
 }
 .callout .callout-title {
@@ -188,7 +239,7 @@ details.callout > summary.callout-title { cursor: pointer; }
 
 /* D113: an onden-query / onden-base block on the published site — its result
    frozen at publish time (FrozenQueryResult). */
-.onden-query-frozen { margin: 12px 0; overflow-x: auto; }
+.onden-query-frozen { margin: var(--ac-space-5) 0; overflow-x: auto; }
 .onden-query-frozen-list { margin: 0; }
 .onden-query-frozen-in { margin-left: 0.5em; opacity: 0.7; font-size: 0.9em; }
 .onden-query-frozen-table { border-collapse: collapse; }

@@ -880,4 +880,14 @@ describe("devices on the real backend over a faulty network", () => {
     if (!enabled || !app) ctx.skip();
     expect(await runCommands([Advance(500), Delete("A", 0, 0, 0), Respond(0, "deliver", 0, 0), Sync("A", 5, 0), Delete("A", 0, 0, 0)], true)).toEqual([]);
   });
+
+  // FINDING nightly 2026-12-21, PROPS_SEED=381883 PROPS_RUNS=2000 (replay: SIM_INCLUDE_KNOWN unset; shrunk by hand from the property's counterexample).
+  // Device A makes a note under note#0 and the page reloads (pagehide first); device B deletes note#0. After everything settles the
+  // server has no such note, yet the reopened device A still shows it. Invariant #1: a settled device shows no note the server never kept.
+  // Likely cause: the create refused (or cascaded away) because its parent was deleted is not taken off the device's local copy
+  // after the reload (lib/data/serverTruth.ts reads back refused moves/deletes, maybe not a refused create).
+  it.fails("FINDING nightly: a note made under a parent another device then deleted does not stay on the reopened device", async (ctx) => {
+    if (!enabled || !app) ctx.skip();
+    expect(await runCommands([Advance(16000), Create("A", 0, 5, 247590), Reboot("A", 0, 663079, true), Delete("B", 0, 14, 369342)], false)).toEqual([]);
+  });
 });

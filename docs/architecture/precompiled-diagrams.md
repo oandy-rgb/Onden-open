@@ -1,6 +1,6 @@
 # 發布時預先排好的圖表
 
-> 狀態：現行（最後確認 2026-11-02）。範圍：mermaid 流程圖（`flowchart`／`graph`）與狀態圖（`stateDiagram`／`-v2`）。
+> 狀態：現行（最後確認 2026-12-20）。範圍：mermaid 流程圖（`flowchart`／`graph`）與狀態圖（`stateDiagram`／`-v2`）。
 > 序列圖、甘特圖、圓餅圖等其他類型這版不支援，照舊由讀者的瀏覽器畫。
 > 涵蓋：packages/markdown/src/diagramLayout.ts, packages/markdown/src/diagramSvg.ts, packages/frontend/src/lib/diagramPrecompile.ts, packages/backend/src/modules/website/publishing/diagrams.ts
 
@@ -48,6 +48,7 @@ type PrecompiledDiagram = { source: string; layout: DiagramLayout };   // source
   上一個快照的清單就是快取：原文沒變的區塊，下次發布不必重新排版；有新排版就用新的。每次發布只保留還在頁面上的區塊。
 - 節點／線的 `id` 取自 mermaid 自己的名稱（`A`、`L_A_B_0`、`state-Still-1`），同一個圖在不同次發布穩定。
 - 前端 `lib/diagramPrecompile.ts`：`precompileDiagrams(sources, budgetMs = 8000)` 以 `htmlLabels: false` 讓 mermaid 排版，
+  mermaid 完成前會移除暫存圖，必須先把回傳的 SVG 放回隱藏容器才能量測。每張圖量完就清空容器。
   只讀回幾何與文字（用 SVG 的矩陣換算，不依賴 mermaid 的內部結構），**畫出來的 SVG 丟棄不送**。mermaid 用到才載入，不進開機 JS。
   有時間上限；逾時的區塊不帶資料。
 

@@ -42,13 +42,6 @@ export const skillsModule: FrontendModule = {
     group: { id: "ai", order: 2 },
     blurb: "Hand a note to AI as a way to do things",
     moduleTag: { name: "skill" },
-    manifest: {
-      adds: [
-        { kind: "command", text: "Import a SKILL.md as a skill note." },
-      ],
-      notes: "Notes with “Use as a skill” on become skills that your AI can use through MCP.",
-      network: null,
-    },
   },
   tagFunction: skillsTagFunction,
   noteSwitch: {

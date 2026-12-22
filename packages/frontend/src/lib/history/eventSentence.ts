@@ -2,7 +2,7 @@
 // event's type and payload. The event log's compact rows and their grouped
 // form use it; the raw type name stays in the row's expanded details.
 import { KEPT_OFF_BY_PARENT_ATTR_KEY, PUBLISHED_ATTR_KEY, SLIDES_DATA_ATTR } from "@onden/markdown";
-import { PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
+import { PDF_LINES_ATTR, PDF_TEXT_ATTR, PLACE_ATTR } from "@onden/markdown/contract";
 import { t } from "../i18n";
 import { eventTypeLabel } from "../eventKinds";
 import type { LiveEvent } from "../liveEvent";
@@ -80,6 +80,9 @@ function changeSentence(e: LiveEvent, ctx: SentenceContext): string {
     if ((e.event_type === "ATTRIBUTE_SET" || e.event_type === "ATTRIBUTE_DELETED") && p.key === SLIDES_DATA_ATTR) {
       return t("Changed the slides of {title}", { title: quoted });
     }
+    // Where the note was written (_place): the same.
+    if (e.event_type === "ATTRIBUTE_SET" && p.key === PLACE_ATTR) return t("Set where {title} was written", { title: quoted });
+    if (e.event_type === "ATTRIBUTE_DELETED" && p.key === PLACE_ATTR) return t("Removed the place of {title}", { title: quoted });
     // The pictures on a page (page_images): the same.
     if ((e.event_type === "ATTRIBUTE_SET" || e.event_type === "ATTRIBUTE_DELETED") && p.key === "page_images") {
       return t("Changed the pictures on the pages of {title}", { title: quoted });

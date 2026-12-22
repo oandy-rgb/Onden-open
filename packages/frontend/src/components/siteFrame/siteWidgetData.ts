@@ -5,7 +5,7 @@ import { FEATURED_TAGS, MATURITY_TAGS, NO_FACTS, type WidgetFacts } from "@onden
 import { firstParagraph } from "@onden/site/react";
 import { byUpdatedDesc } from "../../lib/noteOrder";
 import { extractTOC, type PublishedNode } from "../templates";
-import { adjacentNotes, backlinksOf, isoDay, noteDate, noteTree, showsDate, type SiteData } from "./siteModel";
+import { adjacentNotes, backlinksOf, coverOf, isoDay, noteDate, noteTree, showsDate, type SiteData } from "./siteModel";
 import { nodeOf } from "../../lib/nodeIndex";
 
 /** The most notes one list widget writes out. */
@@ -116,12 +116,37 @@ export function siteFacts(data: SiteData): WidgetFacts {
   };
 }
 
-/** …plus the facts about one article. */
-export function articleFacts(data: SiteData, node: PublishedNode): WidgetFacts {
+/** A standalone first-image paragraph is the cover; it leaves the body so the
+ *  picture is not shown twice. An image inside text stays where it is. */
+function splitCover(body: string, image: string | undefined): string {
+  if (!image) return body;
+  for (const block of parseGfmTree(body).children) {
+    if (block.type !== "paragraph" || block.children.length !== 1 || !block.position) continue;
+    const picture = block.children[0];
+    if (picture?.type !== "image" || picture.url !== image) continue;
+    const { start, end } = block.position;
+    if (start.offset === undefined || end.offset === undefined) continue;
+    return (body.slice(0, start.offset) + body.slice(end.offset)).replace(/^\s*\n/, "");
+  }
+  return body;
+}
+
+/** Removing the title can change duplicate heading ids. Read the space outline
+ * from the very text that the published renderer will turn into headings. */
+export function articleContent(data: SiteData, node: PublishedNode) {
+  const { cover, space } = data.design.reading;
+  const image = cover ? coverOf(node.markdown) : undefined;
+  const body = splitCover(bodyAfterTitle(node.markdown, node.title), image);
+  const toc = space ? extractTOC(body, "space") : extractTOC(node.markdown);
+  return { body, image, toc };
+}
+
+/** The facts about one article. */
+export function articleFacts(data: SiteData, node: PublishedNode, article = articleContent(data, node)): WidgetFacts {
   const { prev, next } = adjacentNotes(node, data.nodes, data.design);
   return {
     ...siteFacts(data),
-    headings: extractTOC(node.markdown).length,
+    headings: article.toc.length,
     footnotes: footnotesOf(node.markdown).length,
     backlinks: backlinksOf(node, data.nodes, data.edges).length,
     hasPrev: prev !== null,

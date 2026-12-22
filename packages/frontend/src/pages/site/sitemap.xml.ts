@@ -9,6 +9,7 @@ import type { APIRoute } from "astro";
 import { escapeHtml } from "@onden/markdown";
 import { dateIdAt } from "../../lib/localDate";
 import { fetchSiteSnapshot } from "../../lib/siteFeed";
+import { graphPath, recentPath } from "../../lib/siteStatic";
 import { publicOrigin } from "../../lib/siteOrigin";
 
 export const GET: APIRoute = async ({ request }) => {
@@ -19,6 +20,8 @@ export const GET: APIRoute = async ({ request }) => {
 
   const urls = [
     `  <url>\n    <loc>${escapeHtml(`${origin}/site/`)}</loc>\n  </url>`,
+    `  <url>\n    <loc>${escapeHtml(origin + recentPath)}</loc>\n  </url>`,
+    ...(snapshot.space ? [`  <url>\n    <loc>${escapeHtml(origin + graphPath)}</loc>\n  </url>`] : []),
     ...snapshot.tagSlugs.map((slug) => `  <url>\n    <loc>${escapeHtml(`${origin}/site/tag/${slug}/`)}</loc>\n  </url>`),
     ...snapshot.nodes.map((n) => {
       const lastmod = n.updated_at ? dateIdAt(new Date(n.updated_at), snapshot.timeZone, snapshot.dayStartHour) : "";

@@ -37,9 +37,12 @@ import { captureModule, loadQuickCapture } from "./capture";
 import { handwritingModule } from "./handwriting";
 import { collabModule } from "./collab";
 import { aiModule } from "./ai";
+import { mapModule } from "./map";
 import { isNote } from "@onden/markdown/contract";
 
 export type * from "./types";
+/** Every library module's confirmation text (manifests.ts), fetched when first asked for: only the confirm dialog shows it. */
+export const loadModuleDeclarations = () => import("./manifests");
 // The Graph place's screen (core reaches it here, not in modules/graph).
 export { GraphScreen } from "./graph";
 // The Tasks page and quick-add sheet are shell parts (core mode, palette, overlays)
@@ -68,7 +71,7 @@ export const INBOX_PAGE = captureModule.screen
  *  backup › Import, 快速記錄, 手寫). They are always on, so none sits on a feature's page. */
 export const BUILT_IN_SETTINGS: readonly SettingDef[] = BUILT_IN_MODULES.flatMap((m) => m.settings ?? []);
 
-export const MODULES: readonly FrontendModule[] = [reviewModule, rssModule, websiteModule, canvasModule, skillsModule, slidesModule, tableViewModule, calendarViewModule, kanbanViewModule, galleryViewModule, semanticModule, dailyModule, tasksModule, aiModule, externalCalendarsModule];
+export const MODULES: readonly FrontendModule[] = [reviewModule, rssModule, websiteModule, canvasModule, skillsModule, slidesModule, tableViewModule, calendarViewModule, kanbanViewModule, galleryViewModule, semanticModule, dailyModule, tasksModule, aiModule, externalCalendarsModule, mapModule];
 
 // Core screens that cannot be one module screen ask for a shell feature
 // (lib/shellFeatures) the module supplies, not for the module by id.

@@ -84,7 +84,12 @@ describe("MobileNav (wave-2 mobile shell)", () => {
     expect(names.filter((name) => name === "Reading")).toHaveLength(1);
   });
 
-  it("More is navigation only: core destinations, then the imported features", () => {
+  it.each(["all", "off", "on"])("More is navigation only: core destinations, then the imported features (map: %s)", (map) => {
+    if (map !== "all") {
+      const modules = ["tasks", "review", "rss", "website", "canvas", "daily"];
+      if (map === "on") modules.push("map");
+      resetAppState({ data: { ...noWorkspaceData, ...usedFixture(modules), workspace: { ...noWorkspaceData.workspace, modules }, actor_is_owner: false } });
+    }
     renderNav();
     // Sheet closed initially.
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -93,7 +98,7 @@ describe("MobileNav (wave-2 mobile shell)", () => {
     const groups = within(menu).getAllByRole("group");
     expect(groups.map(group => group.getAttribute("aria-label"))).toEqual(["Time", "Organize", "Features"]);
     expect(groups.map(group => within(group).getAllByRole("button").map(button => button.textContent)))
-      .toEqual([["Workspace changes"], ["Graph"], ["Review", "Reading", "Website"]]);
+      .toEqual([["Workspace changes"], ["Graph"], ["Review", "Reading", "Website", ...(map === "off" ? [] : ["Map"])]]);
     // Tasks is in the bar, not repeated here; Tags is Notes home's 標籤 tab on the phone.
     expect(within(menu).queryByRole("button", { name: "Tasks" })).toBeNull();
   });

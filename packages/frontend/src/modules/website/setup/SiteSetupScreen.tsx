@@ -65,6 +65,7 @@ export default function SiteSetupScreen({ site, onOpenLegacy }: Props) {
         page={pageKind} onPage={setPageKind} width={width} onWidth={setWidth}
         preset={design.preset} onPreset={setPreset} legacyDrawn={usesLegacyHome(design)}
         look={design.style} onLook={setStyle}
+        space={!!design.reading.space} onSpace={(space) => site.change(d => ({ ...d, reading: { ...d.reading, space } }))}
         readerOnly={readerOnly} onReaderOnly={setReaderOnly}
         saveText={saveKey ? t(saveKey) : undefined} saveStatus={site.save.status} onRetry={() => { void site.save.retry(); }}
         online={online} publishing={site.publish.status === "publishing"} publishLoading={site.publish.loading}

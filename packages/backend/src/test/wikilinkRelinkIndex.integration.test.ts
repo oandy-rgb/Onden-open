@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { q, withTransaction } from "../db.js";
 import { createNote } from "../services/noteCreate.js";
 import { trashNode } from "../services/nodeTrash.js";
-import { indexMissingNoteLinks, relinkTarget, syncWikilinkEdges } from "../services/wikilinkEdges.js";
+import { deriveStaleNoteLinks, relinkTarget, syncWikilinkEdges } from "../services/wikilinkEdges.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { makeSpace } from "./helpers/spaceFixtures.js";
@@ -153,7 +153,7 @@ describe.skipIf(!isTestDb)("relinkTarget through the link index equals reading t
     expect((await edges()).some((e) => e.source_node_id === src && e.target_node_id === target)).toBe(true);
   });
 
-  it("indexMissingNoteLinks writes the rows syncWikilinkEdges writes", async () => {
+  it("deriveStaleNoteLinks writes the rows syncWikilinkEdges writes", async () => {
     const s = stamp();
     const src = await note(`Indexed ${s}`, `see [[Some Name ${s}#Part|shown]] and [[other-${s}]]`);
     const row = async () => (await q<{ link_lc: string[]; link_slug: string[]; stale: boolean }>(`SELECT link_lc, link_slug, stale FROM note_link_index WHERE note_id = $1`, [src])).rows[0]!;
@@ -161,12 +161,12 @@ describe.skipIf(!isTestDb)("relinkTarget through the link index equals reading t
     expect(written.stale).toBe(false);
     expect(written.link_lc).toContain(`some name ${s}`);
     await q(`UPDATE note_link_index SET link_lc = '{}', link_slug = '{}', stale = true WHERE note_id = $1`, [src]);
-    expect(await indexMissingNoteLinks({ workspaceId })).toBeGreaterThan(0);
+    expect(await deriveStaleNoteLinks({ workspaceId })).toBeGreaterThan(0);
     expect(await row()).toEqual(written);
     // A note whose text has no link is indexed too (a stale row would mean "read me"); a note without a row gets one.
     const plain = await note(`Plain ${s}`, "no links");
     await q(`DELETE FROM note_link_index WHERE note_id = $1`, [plain]);
-    await indexMissingNoteLinks({ workspaceId });
+    await deriveStaleNoteLinks({ workspaceId });
     expect((await q(`SELECT link_lc, stale FROM note_link_index WHERE note_id = $1`, [plain])).rows[0]).toEqual({ link_lc: [], stale: false });
     // Syncing again keeps one row per note.
     const { markdown } = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [src])).rows[0]!;
@@ -347,17 +347,19 @@ describe.skipIf(!isTestDb)("relinkTarget through the link index equals reading t
     expect(await linksOut(toTwo)).toEqual([two]);
   });
 
-  // The alias index's key function never raises (migration 310 alias_index_keys), so the index itself refuses no row. What reads an alias whole still does:
-  // relinkTarget reads a target's aliases as JSON (nodeAliasesSql), so an `aliases` value that starts with `[` and is no JSON array fails a relink of its note,
-  // as before the index, and with it an attribute write (nodeCommits.ts nodeAttributeCommitted relinks on an `aliases` change). Pinned as it is.
-  it("an `aliases` value that starts with `[` and is no JSON array: the row is stored, a save with links goes on, and a relink of its note fails as before", async () => {
+  // The alias index's key function never raises (migration 310 alias_index_keys), and neither does the one definition of how an `aliases` value is read as a
+  // list (wikilinkEdges.ts aliasListSql, aliasListNeverThrows.integration.test.ts): an `aliases` value that starts with `[` and is no JSON array holds no
+  // alias. The row is stored, a save with links goes on, and a relink of its note goes on (it failed with a JSON error before, and with it an attribute write:
+  // nodeCommits.ts nodeAttributeCommitted relinks on an `aliases` change).
+  it("an `aliases` value that starts with `[` and is no JSON array: the row is stored, a save with links goes on, and a relink of its note goes on", async () => {
     const s = stamp();
     const [odd] = await rawNotes([{ title: `Odd alias ${s}`, slug: `odd-alias-${s}` }]);
     await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, source) VALUES ($1,$2,'aliases',$3,'text','ui')`,
       [workspaceId, odd, `[draft ${s}`]);
     const linker = await note(`Odd linker ${s}`, `see [[[draft ${s}]] and [[nothing ${s}]]`);
     expect(await linksOut(linker), "the malformed value is no alias").toEqual([]);
-    await expect(withTransaction(() => relinkTarget(workspaceId, [odd!]))).rejects.toThrow(/json/i);
+    await withTransaction(() => relinkTarget(workspaceId, [odd!]));
+    expect(await linksOut(linker)).toEqual([]);
   });
 
   // The `aliases` rule of linkCandidatesSql finds its candidates through the alias index (migration 310 node_attributes_alias_key_idx), keyed by each alias
@@ -369,6 +371,9 @@ describe.skipIf(!isTestDb)("relinkTarget through the link index equals reading t
       const ids = await rawNotes(Array.from({ length: count }, (_, k) => ({ title: `Aliased ${from + k} ${s}`, slug: `aliased-${from + k}-${s}` })));
       await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, source) SELECT $1, x, 'aliases', $3, 'text', 'ui' FROM unnest($2::uuid[]) x`,
         [workspaceId, ids, JSON.stringify([`other name ${s}`])]);
+      // Statistics as autovacuum leaves them in a workspace that size. Left to chance, the plan depends on the state the file run before this one left in the
+      // shared database: after a file that left one `node_attributes` row of another key (no statistics yet), this save read all 300 `aliases` rows (CI shard 7).
+      await seedQ(`ANALYZE node_attributes`);
     };
     const body = `see [[nothing named ${s}]]`;
     const linker = await note(`Alias linker ${s}`, body);

@@ -23,6 +23,7 @@ import { chromeRevision, validateDesign } from "@onden/site";
 import { CodedStatusError } from "../statusError.js";
 import type { SiteConfig } from "@onden/contract";
 import { liveNodeSql, tagNodeSql } from "../spine/nodeSql.js";
+import { deriveNewNodeLinks } from "./wikilinkEdges.js";
 
 
 // ── Locate / create the config node ─────────────────────────────────────────
@@ -147,6 +148,7 @@ export async function ensureConfigNodeId(workspaceId: string, actor: ActorCtx): 
           slug: "_workspace_config", markdown: "", hidden: true, space_id: spaceId,
         }).execute();
         await db.insertInto("node_tags").values({ node_id: nodeId, tag_id: tagId }).execute();
+        await deriveNewNodeLinks(workspaceId, nodeId, "");
       },
     });
     return nodeId;

@@ -19,6 +19,9 @@ import { memoryIsStored, type SaveLoop } from "./saveLoop.js";
 const RESTORE_APPLY = /^\/api\/backup\/restore\/[^/]+\/apply$/;
 const RESTORE_JOB_POLL = /^\/api\/backup\/restore\/jobs\/([^/]+)$/;
 
+/** Whether this request starts a restore. */
+export const isRestoreApply = (method: string, path: string): boolean => method.toUpperCase() === "POST" && RESTORE_APPLY.test(path);
+
 export type RelayedAnswer = {
   status: number;
   headers: [string, string][];
@@ -75,7 +78,7 @@ export function createRestoreRelay(deps: {
         return { status: response.status, headers: headers.filter(([name]) => name.toLowerCase() !== "content-length"), body: pollAnswer(decodeURIComponent(polled), response.status, body) };
       }
       // Read before the answer's bytes are handed to the page: a transferred buffer is empty here afterwards (2026-11-02).
-      if (verb === "POST" && response.status === 202 && RESTORE_APPLY.test(path)) {
+      if (response.status === 202 && isRestoreApply(method, path)) {
         const restoreJob = jobOf(body);
         if (!restoreJob) deps.onNoJob?.();
         return { status: response.status, headers, body, ...(restoreJob ? { restoreJob } : {}) };

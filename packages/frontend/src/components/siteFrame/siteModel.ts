@@ -4,7 +4,7 @@
 // rule) are what the article frame switches use. No React here.
 import { validateDesign, type FrozenDesign, type SiteDesign, type SiteRow, type SiteTagPage } from "@onden/site";
 import {
-  bodyAfterTitle, compareChildren, diagramsBySource, mermaidSources, usesSteps, fenceInfoWord, fenceScanner, openingFenceInfo, extractBlock, extractSection, firstImage, linkPlaces, parseFrontmatter, noteSummary, plainExcerpt, plainText, readingMinutes, drawnWikilinks,
+  bodyAfterTitle, drawnWikilinks, compareChildren, diagramsBySource, mermaidSources, usesSteps, fenceInfoWord, fenceScanner, openingFenceInfo, extractBlock, extractSection, firstImage, mediaSrc, linkPlaces, parseFrontmatter, noteSummary, plainExcerpt, plainText, readingMinutes, scanWikilinks,
   servedBlockPage, servedLinkTarget, sitePathFor, type ContextPiece, type DiagramLayout,
 } from "@onden/markdown";
 import { dateIdAt } from "../../lib/localDate";
@@ -123,10 +123,17 @@ export function pathIfAmbiguous(node: PublishedNode, nodes: readonly PublishedNo
 /** Whether the note says anything itself (a folder may only hold other notes). */
 export const hasBody = (node: PublishedNode): boolean => bodyAfterTitle(node.markdown ?? "", node.title).trim() !== "";
 
+// The full recent list visits every article. Index its served slugs once per
+// immutable snapshot instead of searching the site twice for each link.
+const sitePaths = new WeakMap<readonly PublishedNode[], ReadonlyMap<string, string>>();
 /** The address of a published note, read off the served pages (sitePathFor). */
 export function notePath(nodes: readonly PublishedNode[], slug: string): string {
-  const node = nodes.find((n) => n.slug === slug);
-  return (node && sitePathFor(node.id, nodes)) ?? `/site/${slug}`;
+  let paths = sitePaths.get(nodes);
+  if (!paths) {
+    paths = new Map(nodes.map(n => [n.slug, sitePathFor(n.id, [n])!]));
+    sitePaths.set(nodes, paths);
+  }
+  return paths.get(slug) ?? `/site/${slug}`;
 }
 
 export const tagPath = (slug: string): string => `/site/tag/${slug}/`;
@@ -204,17 +211,69 @@ function embedQuote(target: PublishedNode, embed: { blockId: string | null; head
   return text ? plainExcerpt(text, EMBED_QUOTE_LENGTH) : null;
 }
 
-/** The notes that link to this one (active links only: the snapshot's edges),
- *  each with up to three places it does so. Only published notes: the edges
- *  and nodes are the served site's. */
+/** The notes a page links to by the app's own rule: every `[[…]]` in the raw text (scanWikilinks, which also makes
+ *  the stored edges and the app's backlinks), so a link written in a code block counts here as it does there. A
+ *  linear scan, not a Markdown parse: opening another edition of a large site costs nothing worth caching. */
+function linkedNotes(
+  node: PublishedNode, nodes: readonly PublishedNode[], linksOf: (markdown: string) => Array<{ body: string }> = scanWikilinks,
+): Map<string, PublishedNode> {
+  const found = new Map<string, PublishedNode>();
+  for (const link of linksOf(node.markdown ?? "")) {
+    const target = servedLinkTarget(link.body, nodes, node.id);
+    if (target && target.id !== node.id) found.set(target.id, target);
+  }
+  return found;
+}
+
+type ArticleLinks = { incoming: readonly PublishedNode[]; outgoing: readonly PublishedNode[] };
+
+// Both arrays belong to the served version. A preview can reuse one array
+// while replacing the other, so neither alone identifies the link index.
+const linkIndexes = new WeakMap<readonly PublishedNode[], WeakMap<readonly PublishedEdge[], ReadonlyMap<string, ArticleLinks>>>();
+
+function linksById(nodes: readonly PublishedNode[], edges: readonly PublishedEdge[]): ReadonlyMap<string, ArticleLinks> {
+  let versions = linkIndexes.get(nodes);
+  if (!versions) {
+    versions = new WeakMap();
+    linkIndexes.set(nodes, versions);
+  }
+  const cached = versions.get(edges);
+  if (cached) return cached;
+
+  const byId = nodeIndexOf(nodes);
+  const index = new Map<string, { incoming: PublishedNode[]; outgoing: PublishedNode[] }>();
+  for (const node of nodes) index.set(node.id, { incoming: [], outgoing: [] });
+  const seen = new Map<string, Set<string>>();
+  const add = (from: string, to: string) => {
+    const source = byId.get(from);
+    const target = byId.get(to);
+    if (!source || !target || from === to) return;
+    const targets = seen.get(from) ?? new Set<string>();
+    if (targets.has(to)) return;
+    targets.add(to);
+    seen.set(from, targets);
+    index.get(from)!.outgoing.push(target);
+    index.get(to)!.incoming.push(source);
+  };
+  // Keep stored order first. Imports may have working links only in the
+  // served text, in page order for incoming and reading order for outgoing.
+  for (const edge of edges) add(edge.source_node_id, edge.target_node_id);
+  for (const source of nodes) {
+    for (const id of linkedNotes(source, nodes).keys()) add(source.id, id);
+  }
+  versions.set(edges, index);
+  return index;
+}
+
+/** Direct neighbors in this served snapshot, without previews or excerpts. */
+export function articleLinks(data: SiteData, node: PublishedNode): ArticleLinks {
+  return linksById(data.nodes, data.edges).get(node.id) ?? { incoming: [], outgoing: [] };
+}
+
+/** The same incoming links, with up to three places for each source. */
 export function backlinksOf(node: PublishedNode, nodes: readonly PublishedNode[], edges: readonly PublishedEdge[]): Backlink[] {
-  const seen = new Set<string>([node.id]);
   const out: Backlink[] = [];
-  for (const e of edges) {
-    if (e.target_node_id !== node.id || seen.has(e.source_node_id)) continue;
-    const source = nodeIndexOf(nodes).get(e.source_node_id);
-    if (!source) continue;
-    seen.add(source.id);
+  for (const source of linksById(nodes, edges).get(node.id)?.incoming ?? []) {
     const embedded = new Set(source.embeds ?? []);
     const places = linkPlaces(source.markdown, {
       isTarget: (body) => servedLinkTarget(body, nodes, source.id)?.id === node.id,
@@ -227,13 +286,13 @@ export function backlinksOf(node: PublishedNode, nodes: readonly PublishedNode[]
 
 // ── Link previews ───────────────────────────────────────────────────────
 
-/** What the hover / tap card of a link to a note shows, already worded for the
+/** What the preview card of a link to a note shows, already worded for the
  *  site's language (the script that draws it has no strings of its own). */
 export type NotePreview = { title: string; meta: string; summary: string; tags: string[] };
 
 /** The `<script type="application/json">` of an article page: the cards of the
  *  notes this page links to, by note id (the `data-note` of each such link). */
-export type PagePreviews = { labels: { open: string; close: string; preview: string }; notes: Record<string, NotePreview> };
+export type PagePreviews = { labels: { open: string }; notes: Record<string, NotePreview> };
 
 const PREVIEW_SUMMARY_LENGTH = 60;
 /** A page that links to more notes than this previews the first ones. */
@@ -242,11 +301,9 @@ const PREVIEW_MAX_NOTES = 50;
 /** The published notes this article links to — in its text, and the ones that
  *  link here — each once, never the article itself. */
 export function previewTargetsOf(node: PublishedNode, nodes: readonly PublishedNode[], backlinks: readonly Backlink[]): PublishedNode[] {
-  const found = new Map<string, PublishedNode>();
-  for (const link of drawnWikilinks(node.markdown)) {
-    const target = servedLinkTarget(link.body, nodes, node.id);
-    if (target && target.id !== node.id) found.set(target.id, target);
-  }
+  // The page's own text, parsed once: a preview is for a link the page draws, so a `[[…]]` in a code block takes no
+  // one of the 50 places (the relation lists count it, as the app does; they do not parse the whole site).
+  const found = linkedNotes(node, nodes, drawnWikilinks);
   for (const { node: source } of backlinks) found.set(source.id, source);
   return [...found.values()].slice(0, PREVIEW_MAX_NOTES);
 }
@@ -272,7 +329,7 @@ export function pagePreviews(targets: readonly PublishedNode[], locale: string |
       tags: n.tags ?? [],
     };
   }
-  return { labels: { open: t("openNote"), close: t("closePreview"), preview: t("preview") }, notes };
+  return { labels: { open: t("openNote") }, notes };
 }
 
 export type TreeItem = { node: PublishedNode; children: TreeItem[] };
@@ -281,9 +338,24 @@ export type TreeItem = { node: PublishedNode; children: TreeItem[] };
  *  that is not itself published, so every note reaches a root). */
 export function noteTree(nodes: readonly PublishedNode[]): TreeItem[] {
   const { roots, childrenByParent } = orderedNoteTree(nodes);
-  const build = (rows: PublishedNode[], depth: number): TreeItem[] =>
-    rows.map((node) => ({ node, children: depth < 8 ? build(childrenByParent.get(node.id) ?? [], depth + 1) : [] }));
-  return build(roots, 0);
+  // Limit indentation, not reachability. Beyond the last visible level keep
+  // descendants immediately after their parent in the same list.
+  const tree: TreeItem[] = [];
+  const pending = [...roots].reverse().map((node) => ({ node, list: tree, depth: 0 }));
+  const seen = new Set<string>();
+  while (pending.length) {
+    const { node, list, depth } = pending.pop()!;
+    if (seen.has(node.id)) continue;
+    seen.add(node.id);
+    const children: TreeItem[] = [];
+    list.push({ node, children });
+    const rows = childrenByParent.get(node.id);
+    if (!rows) continue;
+    for (const child of [...rows].reverse()) {
+      pending.push({ node: child, list: depth < 8 ? children : list, depth: depth + 1 });
+    }
+  }
+  return tree;
 }
 
 /** The first image of a note's Markdown, as written (what a shared link shows). */
@@ -297,7 +369,8 @@ export function coverImage(markdown: string): string | undefined {
 export function coverOf(markdown: string): string | undefined {
   const value = (parseFrontmatter(markdown).cover ?? "").trim();
   if (!value || /^(false|no|0)$/i.test(value)) return undefined;
-  return /^(true|yes|1)$/i.test(value) ? firstImage(markdown) : value;
+  if (/^(true|yes|1)$/i.test(value)) return firstImage(markdown, (url) => !!mediaSrc(url));
+  return mediaSrc(value) ? value : undefined;
 }
 
 /** Whether any published note still has a diagram the reader's browser must draw: a

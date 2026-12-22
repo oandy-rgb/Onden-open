@@ -16,6 +16,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { q, pool } from "../db.js";
+import { db } from "../dbKysely.js";
 
 let WS = "";
 vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => WS }));
@@ -28,6 +29,7 @@ import { loadServedSite } from "../modules/website/publishing/servedSite.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { seedView } from "./helpers/seedView.js";
 import { makeSpace, putInSpace } from "./helpers/spaceFixtures.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
@@ -74,6 +76,24 @@ describe.skipIf(!isTestDb)("what a snapshot freezes beside note text, after a ta
     expect(await servedJson()).toContain(`Control target ${stamp}`);
     await unpublish(target);
     expect(await servedJson()).not.toContain(`Control target ${stamp}`);
+  });
+
+  it("a copied upload follows its owner's published body in both current and earlier articles", async () => {
+    const filename = `${randomUUID()}.wav`;
+    const url = `/api/media/${filename}`;
+    const source = await note("Lecture", `![Lecture](${url})`, { published: true });
+    await db.insertInto("media_uploads").values({ filename, workspace_id: WS, node_id: source, uploader_actor_id: owner.id }).execute();
+    await note("Replay", `Replay\n${url}\n\n![Listen](${url})`, { published: true });
+    const first = await publish();
+    await seedQ("UPDATE content_nodes SET markdown = 'Notes only' WHERE id = $1", [source]);
+    expect(await servedJson()).toContain(filename); // still in the published body
+    await publish();
+    for (const edition of [undefined, first.id]) {
+      const { payload } = await loadServedSite(WS, edition);
+      const text = JSON.stringify(payload);
+      expect(text).toContain("Replay");
+      expect(text).not.toContain(filename);
+    }
   });
 
   it("the excerpt a tag page / home listing froze for a note does not keep the title of a note taken down since", async () => {
@@ -177,6 +197,32 @@ describe.skipIf(!isTestDb)("what a snapshot freezes beside note text, after a ta
     expect(await servedJson()).toContain(`hide${stamp}`);
     await seedQ(`UPDATE content_nodes SET hidden = true WHERE id = $1`, [hidden]);
     expect(await servedJson()).not.toContain(`hide${stamp}`);
+  });
+
+  it("serves the public parent tree without a board's manual cards, sections or pen layer", async () => {
+    const board = await note("Public outline", "Read this outline", { published: true, attrs: {
+      _canvas_sections: JSON.stringify([{ id: "section", title: "Board section only", x: 0, y: 0, width: 400, height: 400 }]),
+      board_ink: JSON.stringify({ version: 1, page: { width: 1000 }, erased: {}, strokes: [
+        { id: "board-pen-only", points: [[10, 10], [30, 30]], color: "#000", size: 2 },
+      ] }),
+    } });
+    const tab = await seedView(board, { name: "Local board tab", layout: "canvas" });
+    const child = await note("Public subnote", "Visible until withdrawn", { published: true });
+    const card = await note("Unpublished manual card", "Card body only", { published: false });
+    await seedQ(`UPDATE content_nodes SET parent_id = $1 WHERE id = $2`, [board, child]);
+    await seedQ(`INSERT INTO node_positions (workspace_id, node_id, surface, x, y) VALUES ($1, $2, $3, 120, 340)`, [WS, card, board]);
+    await publish();
+    const payload = (await loadServedSite(WS)).payload;
+    expect(payload.nodes).toContainEqual(expect.objectContaining({ id: child, parent_id: board }));
+    expect(payload.nodes).toContainEqual(expect.objectContaining({ id: board, markdown: "Read this outline" }));
+    const served = JSON.stringify(payload);
+    for (const marker of [tab, "Local board tab", card, "Unpublished manual card", "Card body only", "Board section only", "board-pen-only"]) {
+      expect(served).not.toContain(marker);
+    }
+    await unpublish(board);
+    const after = (await loadServedSite(WS)).payload;
+    expect(after.nodes).toContainEqual(expect.objectContaining({ id: child, parent_id: null }));
+    expect(JSON.stringify(after)).not.toContain(board);
   });
 
   it("two published notes never end up at one address, even when a clash suffix equals another note's slug", async () => {

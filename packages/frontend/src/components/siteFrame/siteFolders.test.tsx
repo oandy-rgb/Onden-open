@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { loadAllEnhancers } from "@onden/markdown";
 import { ArticleFrame, HomeBody, SiteHeader } from "./SiteFrames";
 import { coverOf, readSiteData, siteDescription, type SiteData } from "./siteModel";
+import { articleContent } from "./siteWidgetData";
 import type { PublishedNode } from "../templates/publishedCore";
 
 beforeAll(async () => { await loadAllEnhancers(); });
@@ -140,6 +141,37 @@ describe("the cover picture", () => {
     expect(coverOf(`---\ncover: true\n---\n\n${withPicture}`)).toBe("/api/media/slide.png");
     expect(coverOf(`---\ncover: /api/media/other.png\n---\n\n${withPicture}`)).toBe("/api/media/other.png");
     expect(coverOf(`---\ncover: false\n---\n\n${withPicture}`)).toBeUndefined();
+  });
+
+  it("keeps a different picture whose address starts with the cover address", () => {
+    const markdown = '---\ncover: /api/media/slide.png\n---\n\n![大圖](/api/media/slide.png?large)\n\n![封面](</api/media/slide.png> "課程")';
+    const data = siteOf({ nodes: [note("slide", "投影片", markdown)] });
+    data.design.reading.cover = true;
+    const out = page(data, "slide");
+    expect(out).toContain('alt="大圖"');
+    expect(out).toContain("s-article__cover");
+    expect(out).not.toContain('alt="封面"');
+  });
+
+  it("removes only the first matching image paragraph, leaving prose and code intact", () => {
+    const image = "![圖](/api/media/slide.png)";
+    const before = [
+      "正文 " + image, "同一段\n" + image, image + image, "> " + image, "- " + image,
+      "`" + image + "`", "範例", "    " + image, "~~~md\n" + image + "\n~~~",
+    ].join("\n\n");
+    const markdown = `---\ncover: /api/media/slide.png\n---\n# 投影片\n${before}\n\n${image}\n\n後文\n\n${image}`;
+    const data = siteOf();
+    data.design.reading.cover = true;
+    expect(articleContent(data, note("slide", "投影片", markdown)).body).toBe(`${before}\n\n\n\n後文\n\n${image}`);
+  });
+
+  it("keeps the caption without a broken image when a published picture is withdrawn", () => {
+    const body = "![實驗記錄](#)";
+    const out = page(siteOf({ nodes: [note("lab", "實驗", body)] }), "lab");
+    expect(out).toContain("實驗記錄");
+    expect(out).not.toContain('alt="實驗記錄"');
+    expect(coverOf(`---\ncover: true\n---\n\n${body}\n\n${withPicture}`)).toBe("/api/media/slide.png");
+    expect(coverOf("---\ncover: #\n---\n")).toBeUndefined();
   });
 
   it("a broken embed is left as the text it is", () => {

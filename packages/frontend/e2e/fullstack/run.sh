@@ -144,8 +144,8 @@ done
 [ "$code" = "200" ] || [ "$code" = "401" ] && code="200" # normalize for the check below
 [ "$code" = "200" ] || { echo "backend never became ready (last: $code)"; docker compose -f "$COMPOSE" -p "$PROJECT" logs --tail 60; exit 1; }
 
-if [ ! -d "$E2E/node_modules/@playwright/test" ]; then
-  echo "▸ installing pinned playwright + @playwright/test from lockfile (browsers come from the image)…"
+if [ ! -d "$E2E/node_modules/@playwright/test" ] || [ ! -d "$E2E/node_modules/fflate" ]; then
+  echo "▸ installing pinned e2e dependencies from lockfile (browsers come from the image)…"
   ( cd "$E2E" && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund )
 fi
 

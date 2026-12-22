@@ -1,0 +1,68 @@
+<script>
+  import { activeHeadingIndex } from "../../lib/activeHeadingIndex";
+
+  // Keep the article and any fragment jump still. Only the column may scroll.
+  function reveal(panel: HTMLElement, row: HTMLElement) {
+    const box = row.getBoundingClientRect();
+    const bounds = panel.getBoundingClientRect();
+    const bottom = Math.min(bounds.bottom, window.innerHeight);
+    if (box.top < bounds.top) panel.scrollTop += box.top - bounds.top;
+    else if (box.bottom > bottom) panel.scrollTop += box.bottom - bottom;
+  }
+
+  const notes = document.querySelector<HTMLElement>(".s-space-notes .s-space-panel");
+  const current = notes?.querySelector<HTMLElement>('.s-tree a[aria-current="page"]');
+  if (notes && current) {
+    // Wait for restored branches and the first opening of a folded phone tree.
+    // Once visible, the reader owns the list, even after closing and reopening it.
+    const firstOpen = new ResizeObserver(() => {
+      if (!notes.clientHeight) return;
+      firstOpen.disconnect();
+      // The sticky column starts below the header. Leave room to bring even
+      // the very last row above the fold without scrolling the document.
+      const clipped = notes.getBoundingClientRect().bottom - window.innerHeight;
+      if (clipped > 0) notes.style.paddingBlockEnd = Math.ceil(clipped) + "px";
+      reveal(notes, current);
+    });
+    firstOpen.observe(notes);
+  }
+
+  const contentsPanel = () => document.querySelector<HTMLElement>(".s-space-contents .s-space-panel");
+  const articleBody = () => document.querySelector<HTMLElement>(".s-article__body");
+  if (contentsPanel() && articleBody()) {
+    let frame = 0;
+    // Everything is looked up again on each measurement, and the current link is read from its attribute. The server
+    // streams the article in React boundaries: when one completes after this script has run, React moves its nodes
+    // (the heading is removed and inserted again), so headings and links kept from the first look would be detached
+    // and the contents would silently stop following the reader.
+    const measure = () => {
+      frame = 0;
+      const panel = contentsPanel();
+      const body = articleBody();
+      if (!panel || !body) return;
+      // Use the rendered fragments, including numbered duplicate headings.
+      const links = Array.from(panel.querySelectorAll<HTMLAnchorElement>('.s-toc a[href^="#"]'));
+      const headings = links.map(link => document.getElementById(link.getAttribute("href")!.slice(1)));
+      const tops = headings.map(h => h && body.contains(h) && h.getClientRects().length ? h.getBoundingClientRect().top : Infinity);
+      let index = activeHeadingIndex(tops, 0);
+      // A link near the end can reach the bottom before its heading reaches the top.
+      const end = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1;
+      if (end) {
+        const target = headings.findIndex(h => h?.matches(":target"));
+        if (target >= 0 && tops[target]! >= 0 && tops[target]! < window.innerHeight) index = target;
+      }
+      const next = links[index];
+      const active = panel.querySelector<HTMLAnchorElement>('.s-toc a[aria-current="location"]');
+      if (active === next || (!active && !next)) return;
+      active?.removeAttribute("aria-current");
+      next?.setAttribute("aria-current", "location");
+      if (next && panel.clientHeight) reveal(panel, next);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    window.addEventListener("hashchange", schedule);
+    new ResizeObserver(schedule).observe(articleBody()!);
+    schedule();
+  }
+</script>

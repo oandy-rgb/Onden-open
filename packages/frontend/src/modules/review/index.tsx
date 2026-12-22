@@ -36,14 +36,6 @@ export const reviewModule: FrontendModule = {
     blurb: "Turn notes into cards and review them on schedule",
     // Not translated on purpose: the word `{review}` in a paragraph makes it a card.
     paragraphAction: { id: "review_block", label: "Make this block a review card", Icon: GraduationCap },
-    manifest: {
-      adds: [
-        { kind: "page", text: "A Review page with the cards due today." },
-        { kind: "schedule", text: "Each card gets a review schedule (FSRS), kept on the note." },
-      ],
-      notes: "Only notes and paragraphs you make cards.",
-      network: null,
-    },
   },
   screen: { label: "Review", Icon: Sparkles, Component: lazyWithReload(() => import("./ReviewScreen")) },
   openCommand: { id: "a-review", label: "Go to Review", keywords: ["study", "flashcards", "spaced", "srs", "due", "複習", "到期", "卡片", "閃卡", "記憶"], group: "Navigate", hint: "place" },

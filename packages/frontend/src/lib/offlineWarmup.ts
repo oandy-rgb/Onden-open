@@ -93,6 +93,9 @@ export const OFFLINE_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   () => loadNoteBodyEdits(),
   // A new tag (lib/data tagWriter.create: its derived id and the answer's reconciliation), so a first tag made offline still queues.
   () => loadTagCreate(),
+  // What takes a share from the phone, and what shows due-soon reminders once notifications are allowed.
+  () => import("./share").then((m) => m.loadShareArrivals()),
+  () => import("./dueSoonRunner"),
   // The shell's dialogs and cards that load when first shown (components/lateShell.ts).
   () => import("../components/lateShell").then((m) => m.loadLateShellScreens()),
   // The Chinese wording of every screen above (lib/i18n.app.ts loads it after boot).

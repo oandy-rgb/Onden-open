@@ -25,7 +25,7 @@ describe("NoteEdgeOutline", () => {
     render(<NoteEdgeOutline nodeId="n" markdown={three} />);
     const lines = screen.getAllByRole("button");
     expect(lines.map((line) => line.getAttribute("aria-label"))).toEqual(["One", "Two", "Three"]);
-    expect(lines.map((line) => line.className.match(/note-edge-line--h\d/)![0])).toEqual(["note-edge-line--h1", "note-edge-line--h2", "note-edge-line--h3"]);
+    expect(lines.map(line => line.querySelector('.note-edge-bar[aria-hidden="true"]')?.getAttribute("data-level"))).toEqual(["1", "2", "3"]);
     lines.forEach((line) => expect(line).not.toHaveAttribute("tabindex", "-1"));
   });
 

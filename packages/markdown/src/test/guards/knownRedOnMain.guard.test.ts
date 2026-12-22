@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  KNOWN_RED_FILE, ciResultsProblems, entryArea, expiredEntries, freshStatus, judgeRedRun, normalizeSeeds, parseList, replayCwd, runReplays, sameRun,
+  KNOWN_RED_FILE, POSTGRES_SHARDS, ciResultsProblems, entryArea, expiredEntries, freshStatus, judgeRedRun, normalizeSeeds, parseList, postgresShardProblems, replayCwd, runReplays, sameRun,
   stillListedButPassed, taipeiToday, testArea, touched, validateList,
 } from "../../../../../scripts/ci/knownRedLib.mjs";
 import { RESULTS_ENV, TestResultsReporter, testResultsReporters } from "../../../../../scripts/lib/testResultsReporter.mjs";
@@ -50,7 +50,10 @@ describe("the list's entries (guard lane: node scripts/ci/knownRed.mjs check)", 
     expect(validateList([good], { today: "2026-12-03", exists: () => false }).join()).toMatch(/測試檔 .* 不存在/);
     expect(check([{ ...good, jobs: ["Guard lane"] }]).join()).toMatch(/不是有逐則結果的必跑工作/);
     expect(check([{ ...good, jobs: [] }]).join()).toMatch(/jobs 要列出/);
-    expect(check([{ ...good, jobs: ["Backend — real Postgres (4/4)"] }])).toEqual([]);
+    expect(check([{ ...good, jobs: ["Backend — real Postgres (4/12)"] }])).toEqual([]);
+    // The job names of the four-shard days, and a shard that does not exist, name no required job.
+    expect(check([{ ...good, jobs: ["Backend — real Postgres (4/4)"] }]).join()).toMatch(/不是有逐則結果的必跑工作/);
+    expect(check([{ ...good, jobs: ["Backend — real Postgres (13/12)"] }]).join()).toMatch(/不是有逐則結果的必跑工作/);
     expect(check([good, good]).join()).toMatch(/列了兩次/);
   });
 
@@ -166,13 +169,53 @@ describe("ci.yml writes and uploads the per-test results of every required vites
 
   it("is refused without a results file, with a later step that a red test step skips, or without the upload", () => {
     expect(ciResultsProblems(yaml.replace("          ONDEN_TEST_RESULTS: ${{ github.workspace }}/test-results/backend-postgres.json\n", "")).join())
-      .toMatch(/Suite on real Postgres \(shard 1 of 4\)」沒有設 ONDEN_TEST_RESULTS/);
+      .toMatch(/Suite on real Postgres \(shard 1 of 12\)」沒有設 ONDEN_TEST_RESULTS/);
     expect(ciResultsProblems(yaml.replace("      - name: Build\n        if: success() || failure()\n", "      - name: Build\n")).join())
       .toMatch(/「Build」測試紅了就不會跑/);
     expect(ciResultsProblems(yaml.replace("name: test-results-frontend\n", "name: results\n")).join()).toMatch(/artifact 要叫 test-results-frontend/);
     const noAlways = yaml.replace(/(- name: Keep the per-test results\n)( {8}if: always\(\)\n)(( {8}.*\n){6}\n {2}backend:)/, "$1$3");
     expect(noAlways).not.toBe(yaml);
     expect(ciResultsProblems(noAlways).join()).toMatch(/Pairing and relay.*if: always\(\)/);
+  });
+});
+
+describe("the real-Postgres shards: ci.yml, the shard count and the required-job count agree (postgresShardProblems)", () => {
+  const yaml = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
+  const green = readFileSync(join(root, "scripts/ci/greenRunLib.sh"), "utf8");
+  const swap = (text: string, from: string | RegExp, to: string) => { const out = text.replace(from, to); expect(out).not.toBe(text); return out; };
+
+  it("does today: twelve shards, each asking for its own list out of twelve, and GREEN_RUN_WANT counts the jobs the workflow starts", () => {
+    expect(POSTGRES_SHARDS).toBe(12);
+    expect(postgresShardProblems(yaml, green)).toEqual([]);
+  });
+
+  it("is refused with a shard missing from the matrix (its files would run nowhere, and the run would count one job less)", () => {
+    const problems = postgresShardProblems(swap(yaml, "shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]", "shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]"), green).join();
+    expect(problems).toMatch(/matrix\.shard 要列出 1 到 12/);
+    expect(problems).toMatch(/啟動的必跑工作有 19 個，greenRunLib\.sh 的 GREEN_RUN_WANT 是 20/);
+  });
+
+  it("is refused when the suite step does not hand the shard's own plan to vitest: another count, a `--shard` or filter left in, a skipped step", () => {
+    const plan = "files=$(node ../../scripts/ci/pgShardPlan.mjs ${{ matrix.shard }} 12)";
+    expect(postgresShardProblems(swap(yaml, plan, plan.replace(" 12)", " 4)")), green).join()).toMatch(/pgShardPlan\.mjs .*12.*現在是 \/4/);
+    expect(postgresShardProblems(swap(yaml, "          npx vitest run $files\n", "          npx vitest run --shard=${{ matrix.shard }}/12\n"), green).join()).toMatch(/剛好跑一次「npx vitest run \$files」/);
+    expect(postgresShardProblems(swap(yaml, "          npx vitest run $files\n", "          npx vitest run $files src/test/guards\n"), green).join()).toMatch(/剛好跑一次「npx vitest run \$files」/);
+    expect(postgresShardProblems(swap(yaml, plan, "files=$(echo src/test/a.test.ts)"), green).join()).toMatch(/要用 pgShardPlan\.mjs/);
+    expect(postgresShardProblems(swap(yaml, "        run: |\n          files=$(node", "        if: matrix.shard != 5\n        run: |\n          files=$(node"), green).join()).toMatch(/不能有 if:/);
+  });
+
+  it("is refused with the frontend database step on another shard", () => {
+    expect(postgresShardProblems(swap(yaml, "failure()) && matrix.shard == 1", "failure()) && matrix.shard == 2"), green).join()).toMatch(/matrix\.shard == 1.*現在是 2/);
+  });
+
+  it("is refused with a GREEN_RUN_WANT that is not the count of required jobs (smaller would let a missing shard pass; larger would never find a green run)", () => {
+    expect(postgresShardProblems(yaml, swap(green, "GREEN_RUN_WANT=20", "GREEN_RUN_WANT=12")).join()).toMatch(/有 20 個，greenRunLib\.sh 的 GREEN_RUN_WANT 是 12/);
+    expect(postgresShardProblems(yaml, swap(green, "GREEN_RUN_WANT=20", "GREEN_RUN_WANT=21")).join()).toMatch(/有 20 個，greenRunLib\.sh 的 GREEN_RUN_WANT 是 21/);
+  });
+
+  it("is refused with a ci.yml that no longer names its shards the way the gate counts them", () => {
+    expect(postgresShardProblems(swap(yaml, "name: Backend — real Postgres (${{ matrix.shard }}/12)", "name: Postgres (${{ matrix.shard }}/12)"), green).join()).toMatch(/啟動的必跑工作有 8 個/);
+    expect(ciResultsProblems(swap(yaml, "name: Backend — real Postgres (${{ matrix.shard }}/12)", "name: Backend — real Postgres (${{ matrix.shard }}/4)")).join()).toMatch(/沒有「Backend — real Postgres \(1\/12\)」這個工作/);
   });
 });
 
@@ -202,9 +245,9 @@ describe("the results reporter (scripts/lib/testResultsReporter.mjs)", () => {
 });
 
 describe("the merge gate's judgement of a red run (judgeRedRun; the whole gate: scripts/merge-gate-selftest.sh)", () => {
-  const SHARD = "Backend — real Postgres (4/4)";
+  const SHARD = "Backend — real Postgres (4/12)";
   const MSG = "AssertionError: expected { sqlDay: '2027-03-14' } to deeply equal { sqlDay: '2027-03-13' }";
-  const jobs = (conclusion = "failure", step = "Suite on real Postgres (shard 4 of 4)") => [
+  const jobs = (conclusion = "failure", step = "Suite on real Postgres (shard 4 of 12)") => [
     { name: "Guard lane", conclusion: "success", steps: [] },
     { name: SHARD, conclusion, steps: [{ name: step, conclusion: "failure" }] },
   ];
@@ -241,6 +284,12 @@ describe("the merge gate's judgement of a red run (judgeRedRun; the whole gate: 
     expect(judge({ jobs: [{ name: SHARD, conclusion: "success", steps: [] }] }).refusals.join()).toMatch(/前後讀到的不一致/);
   });
 
+  it("a red shard under a name ci.yml no longer has (the four-shard days) has no results to judge by and is refused, even with a listed red", () => {
+    const old = judge({ jobs: jobs().map((j) => (j.name === SHARD ? { ...j, name: "Backend — real Postgres (4/4)" } : j)) });
+    expect(old.released).toEqual([]);
+    expect(old.refusals.join()).toMatch(/Backend — real Postgres \(4\/4\)」紅了，它沒有逐則測試結果/);
+  });
+
   it("an expired entry refuses every run, and released reds are only reported when nothing is refused", () => {
     expect(expiredEntries([{ ...good, until: "2026-12-02" }], "2026-12-03").join()).toMatch(/到期/);
     expect(expiredEntries([{ ...good, until: "2026-12-03" }], "2026-12-03")).toEqual([]);
@@ -251,7 +300,7 @@ describe("the merge gate's judgement of a red run (judgeRedRun; the whole gate: 
 });
 
 describe("a test whose name carries its random seed (normalizeSeeds: only the seed numbers are ignored)", () => {
-  const SHARD = "Backend — real Postgres (1/4)";
+  const SHARD = "Backend — real Postgres (1/12)";
   const FILE = "packages/backend/src/test/stampedSawThreeNodes.integration.test.ts";
   const name = (seed: number, round = "round 3/11") => `${FILE} > saw on three nodes > seed ${seed} (replay: ONDEN_SAW_SEED=${seed - 1}): ${round}`;
   const MSG = "AssertionError: B 10 的 parent 兩台不同";
@@ -263,7 +312,7 @@ describe("a test whose name carries its random seed (normalizeSeeds: only the se
       onden: { reason: "failed", unhandledErrors: 0, unexpectedSkips: 0 } };
   };
   const judge = (id: string, messages?: string[]) => judgeRedRun({
-    entries: [listed], jobs: [{ name: SHARD, conclusion: "failure", steps: [{ name: "Suite on real Postgres (shard 1 of 4)", conclusion: "failure" }] }],
+    entries: [listed], jobs: [{ name: SHARD, conclusion: "failure", steps: [{ name: "Suite on real Postgres (shard 1 of 12)", conclusion: "failure" }] }],
     results: (a: string, f: string) => (a === "test-results-backend-postgres-1" && f === "backend-postgres.json" ? red(id, messages) : null),
     changed: ["docs/deploy-log.md"], tree: { has: () => false, read: () => null }, today: "2026-12-03" });
 

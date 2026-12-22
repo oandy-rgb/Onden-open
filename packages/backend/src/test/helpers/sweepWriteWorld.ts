@@ -54,6 +54,7 @@ import { adminOnlySpace } from "./spaceFixtures.js";
 import { seedView, seedViewElements } from "./seedView.js";
 import { seedQ } from "./seedQ.js";
 import { workspaceSwitch } from "./workspaceSwitch.js";
+import { buildAndEnqueueSnapshot } from "../../modules/website/publishing/snapshot.js";
 
 export type SweepSide = { ws: string; owner: ActorCtx; ownerExternalId: string };
 
@@ -126,6 +127,8 @@ export type SweepObjects = {
   /** an editor of the owner's open in `note`'s live-editing room (modules/collab: the client id join gave), and one batch of typing made against
    *  the room's first version (JSON of the `updates` list: a word added at the end of the note) */
   collabEditor: string; collabTyping: string;
+  /** an edition of the workspace's site that is no longer the live one (only such an edition can be deleted) */
+  edition: string;
 };
 
 /** The day of `dayRescue`. */
@@ -141,7 +144,7 @@ export const SWEEP_SECRET_KEY = "cd".repeat(32);
 /** Every id and name this world minted that must never show up in another workspace. */
 export function needlesOf(o: SweepObjects): string[] {
   return [o.canary, o.note, o.child, o.otherNote, o.trashed, o.tag, o.otherTag, o.task, o.edge, o.canvas, o.event,
-    o.noteView, o.tagView, o.space, o.moduleTag, o.fnTag, o.agent, o.aiNote, o.credential, o.reviewNote, o.placedTask, o.pointer, o.deleteEvent, o.focus, o.sticker, o.trashedSticker, o.member, o.memberToken, o.feed, o.article, o.media].concat([o.temporarySession, o.session, o.endedSession, o.suggestion, o.agentNote, o.agentEvent, o.agentRun, o.approval, o.deadEffect, o.deadKind, o.conflictEvent, o.calendar, o.upload, o.rewindNote, o.rewindId, o.block, o.mute, o.peerRequest, o.peerAdded, o.peerCredential, o.peerJoined, o.peerDevice, o.dayRescue, o.rescue])
+    o.noteView, o.tagView, o.space, o.moduleTag, o.fnTag, o.agent, o.aiNote, o.credential, o.reviewNote, o.placedTask, o.pointer, o.deleteEvent, o.focus, o.sticker, o.trashedSticker, o.edition, o.member, o.memberToken, o.feed, o.article, o.media].concat([o.temporarySession, o.session, o.endedSession, o.suggestion, o.agentNote, o.agentEvent, o.agentRun, o.approval, o.deadEffect, o.deadKind, o.conflictEvent, o.calendar, o.upload, o.rewindNote, o.rewindId, o.block, o.mute, o.peerRequest, o.peerAdded, o.peerCredential, o.peerJoined, o.peerDevice, o.dayRescue, o.rescue])
     .filter((n) => n.length >= 12);
 }
 
@@ -194,7 +197,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
   for (const k of wanted ?? (["note", "child", "otherNote", "trashed", "tag", "otherTag", "task", "edge", "canvas", "event", "noteView", "tagView", "space", "member",
     "memberToken", "feed", "article", "media", "moduleTag", "fnTag", "agent", "aiNote", "credential", "reviewNote", "placedTask", "pointer", "deleteEvent", "focus", "sticker", "trashedSticker",
     "temporarySession", "openSessionTicket", "session", "endedSession", "suggestion", "agentRun", "approval", "deadEffect", "conflictEvent", "calendar", "upload", "rewindId", "inkEvent", "block", "mute",
-    "peerRequest", "admitTicket", "peerAdded", "peerCredential", "peerJoined", "peerDevice", "dayRescue", "rescue", "collabEditor", "collabTyping"] as const)) add(k);
+    "peerRequest", "admitTicket", "peerAdded", "peerCredential", "peerJoined", "peerDevice", "dayRescue", "rescue", "collabEditor", "collabTyping", "edition"] as const)) add(k);
   if (need.has("memberToken")) add("member");
   const canary = `SWW${label}${randomUUID().slice(0, 8)}`;
   const c = (what: string) => `${canary}${what}`;
@@ -208,7 +211,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     conflictEvent: "", calendar: "", upload: "", backupZipBase64: "", rewindNote: id("rewindNote"), rewindId: "", inkEvent: "", block: "", blockNote: "", blockNoteHash: "", blockAt: "", mute: "", historyArriving: "",
     peerRequest: "", peerCode: "", admitTicket: "", peerAdded: "", peerSecret: "", peerCredential: "", peerCut: "",
     peerJoined: "", peerHave: "", peerPages: "", peerDevice: "", dayRescue: "", rescue: id("rescue"),
-    collabEditor: "", collabTyping: "",
+    collabEditor: "", collabTyping: "", edition: "",
   };
   // an earlier build's stand-in join (historyArriving, below) would make this workspace a device for every write that follows: only the build that asks for it has it
   await q(`DELETE FROM sync_join WHERE workspace_id = $1 AND source_node = $2`, [ws, HISTORY_STAND_IN_SOURCE]);
@@ -463,6 +466,10 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
       `INSERT INTO focus_sessions (id, workspace_id, actor_id, task_id, started_at, ended_at)
        VALUES (gen_random_uuid(), $1, $2, $3, now() - interval '2 hours', now() - interval '1 hour') RETURNING id::text`,
       [ws, actor.id, o.task])).rows[0]!.id;
+  }
+  if (need.has("edition")) {
+    o.edition = (await buildAndEnqueueSnapshot(ws, actor, { title: c("Site") })).id;
+    await buildAndEnqueueSnapshot(ws, actor, { title: c("Site") });
   }
   if (need.has("historyArriving")) {
     // what a join leaves when the notes are in and the earlier versions are still on the way (spine/stampedImport.ts markJoinDone, migration 312): written as

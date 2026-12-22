@@ -1,6 +1,8 @@
 import { createContextSlot, currentDeviceId } from "./requestContext.js";
 import pg from "pg";
-import { PglitePool, asPgPool, type PgliteSettings, type PoolClientLike } from "./dbPglite.js";
+import { PglitePool, asPgPool, openPglite, type PgliteSettings, type PoolClientLike } from "./dbPglite.js";
+export { onHeldConnection, type HeldDatabase } from "./dbPglite.js";
+import type { PGlite } from "@electric-sql/pglite";
 import { nodeBuiltin } from "./nodeBuiltins.js";
 import { listMigrations, portableMigrationSql, trigramStandInSql } from "./dbMigrations.js";
 import { afterCommit, withTxHookScope } from "./spine/txHooks.js";
@@ -72,6 +74,12 @@ let filesystem: PgliteSettings["fs"];
  *  undefined starts an empty database. Call before the first query. */
 export function useDatabaseSnapshot(next: () => Promise<Blob | undefined>): void {
   snapshotSource = next;
+}
+
+/** A second PGlite database in memory, on the files of `fs`, apart from the app's own: the browser app checks
+ *  its saved copy in one without touching the database it is using (browser/integrityWatch.ts). The caller closes it. */
+export function openPgliteCopy(fs: NonNullable<PgliteSettings["fs"]>): Promise<PGlite> {
+  return openPglite({ dataDir: "memory://", fs });
 }
 
 /** The browser worker keeps the database directory in a file system of its own (browser/databaseFiles.ts), which already

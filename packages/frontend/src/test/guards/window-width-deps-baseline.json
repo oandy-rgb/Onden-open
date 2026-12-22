@@ -99,7 +99,7 @@
     },
     "website-slides": {
       "mediaWidth": 2,
-      "viewportUnit": 24,
+      "viewportUnit": 23,
       "widthCheck": 3,
       "fixedLayer": 1
     }

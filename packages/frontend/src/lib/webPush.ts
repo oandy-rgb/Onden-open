@@ -4,47 +4,17 @@
 // the same `tag` the open app uses, so one moment is one notification.
 //
 // This file owns: whether this device can get them, subscribing / unsubscribing
-// the browser, telling the server (POST/DELETE /api/push/subscriptions), and the
-// one status every surface reads (the Tasks page hint, Settings). Nothing shows
+// the browser, telling the server (POST/DELETE /api/push/subscriptions), and
+// keeping the status (lib/pushStatus) the Tasks page hint and Settings read. Nothing shows
 // an endpoint or a key: the person sees "on", "off" and, when it fails, a reason.
 //
 // Absent unless the server has VAPID keys (GET /api/push/key answers 404): then
 // `available` stays false and no surface shows anything.
 
-import { useSyncExternalStore } from "react";
 import { pushWriter, reads } from "./data";
 import { isBrave, isIos } from "./pushBrowser";
+import { getPushStatus, resetPushStatusForTests, setPushStatus as set } from "./pushStatus";
 import { serviceWorkerContainer } from "./storagePersist";
-
-/** Why turning it on did not work, in terms the person can act on. */
-export type PushProblem =
-  | "blocked"   // notifications are blocked for this site
-  | "brave"     // Brave ships with Google's push service off
-  | "install"   // iPhone / iPad: only an app added to the Home Screen can get push
-  | "failed";   // anything else: try again
-
-export type PushStatus = {
-  /** The server offers it and this browser can do it (or could, once installed). */
-  available: boolean;
-  /** This browser holds a subscription the server was told about. */
-  subscribed: boolean;
-  busy: boolean;
-  problem: PushProblem | null;
-};
-
-let status: PushStatus = { available: false, subscribed: false, busy: false, problem: null };
-const listeners = new Set<() => void>();
-function set(next: Partial<PushStatus>): void {
-  status = { ...status, ...next };
-  for (const l of listeners) l();
-}
-
-export const getPushStatus = (): PushStatus => status;
-export function subscribePushStatus(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-export const usePushStatus = (): PushStatus => useSyncExternalStore(subscribePushStatus, getPushStatus, getPushStatus);
 
 function browserCanPush(): boolean {
   return typeof window !== "undefined" && "PushManager" in window && "Notification" in window && !!serviceWorkerContainer();
@@ -98,7 +68,7 @@ export async function refreshPushStatus(): Promise<void> {
 /** Turn lock-screen reminders on for this device: ask for notifications if not yet
  *  allowed, subscribe the browser, tell the server. Resolves true when it is on. */
 export async function enablePush(): Promise<boolean> {
-  if (status.busy) return status.subscribed;
+  if (getPushStatus().busy) return getPushStatus().subscribed;
   set({ busy: true, problem: null });
   try {
     const key = await serverKey();
@@ -128,7 +98,7 @@ export async function enablePush(): Promise<boolean> {
  *  If the server cannot be reached the browser still drops it, so the push service stops
  *  delivering and the server prunes the dead address on its next send. */
 export async function disablePush(): Promise<void> {
-  if (status.busy) return;
+  if (getPushStatus().busy) return;
   set({ busy: true, problem: null });
   try {
     const subscription = await currentSubscription();
@@ -144,12 +114,12 @@ export async function disablePush(): Promise<void> {
 
 /** Signing out: this device must not keep getting this account's reminders. Best effort. */
 export async function forgetPushDevice(): Promise<void> {
-  if (status.subscribed) await disablePush();
+  if (getPushStatus().subscribed) await disablePush();
 }
 
 /** Tests: back to the start. */
 export function _resetPushForTests(): void {
-  status = { available: false, subscribed: false, busy: false, problem: null };
+  resetPushStatusForTests();
   refreshed = false;
-  listeners.clear();
 }
+export { getPushStatus, subscribePushStatus, usePushStatus, type PushProblem } from "./pushStatus";

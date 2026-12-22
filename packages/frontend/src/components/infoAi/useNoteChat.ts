@@ -11,6 +11,7 @@ import { announceSuggestionsChanged } from "../../lib/aiSuggestionsBus";
 import { useSpaces } from "../../lib/spaces";
 import { aiAnswerForNote } from "../../lib/aiAnswerForNote";
 import type { HandOptions, HandPick } from "../../lib/handToAi";
+import { answererPref, isGone, pickIn, spaceKeyOf, wishFor, withPick } from "./answererPref";
 import {
   addChip, additionAtEnd, chatEntry, chipsToScope, insertion, removeChip, turnIsOpen, withoutAddition,
   type ScopeChip,
@@ -25,13 +26,21 @@ export type LiveAnswer = { sessionId: string; text: string; step: { what: "read"
  *  server, so another device or the next visit sees it), the scope chips, and the one question in flight.
  *  Asking goes through the online write path with a request id that stays the same until the server took
  *  the question, so a lost reply never asks twice. Nothing says "answered" before the server did. */
-export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
-  nodeId: string; online: boolean; canEdit: boolean; reasonText: (code: string | null) => string;
+export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
+  nodeId: string; spaceId: string | null | undefined; online: boolean; canEdit: boolean; reasonText: (code: string | null) => string;
 }) {
   const [options, setOptions] = useState<HandOptions | null>(null);
+  const [optionsOf, setOptionsOf] = useState<string | null>(null); // the note `options` was read for
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [pick, setPick] = useState<HandPick>({});
+  // Who answers: the person's choice in this note's space, kept for the account (answererPref), so another note,
+  // a closed panel or a reload does not put the first AI back. Only a wish: the note's own list decides who can.
+  const space = spaceKeyOf(spaceId);
+  const { value: picks, settled: pickSettled } = answererPref.useValue();
+  const pick = useMemo(() => pickIn(picks, space), [picks, space]);
+  const setPick = useCallback((next: HandPick) => {
+    answererPref.store.save(withPick(answererPref.store.get().value, space, next));
+  }, [space]);
   const [chips, setChips] = useState<ScopeChip[]>([]);
   // Only the composer subscribes. Its two phone placements share a draft,
   // without re-rendering every answer and link target for each keystroke.
@@ -132,7 +141,7 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
   // A different note: nothing of the last one is kept.
   useEffect(() => {
     stopRef.current(); stopRef.current = () => {};
-    setOptions(null); setTurns([]); setLoaded(false); setPick({}); setChips([]); setLive(null); setSending(false);
+    setOptions(null); setOptionsOf(null); setTurns([]); setLoaded(false); setChips([]); setLive(null); setSending(false);
     imageRequest.current++; setPicture(null); setPreparing(false);
     requestRef.current = null;
     if (!online) return;
@@ -152,10 +161,28 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
     if (!online) return;
     let cancelled = false;
     reads.panelChat.roles<{ roles: HandOptions["roles"] }>(nodeId)
-      .then((body) => { if (!cancelled) setOptions({ can_hand_off: true, roles: Array.isArray(body.roles) ? body.roles : [] }); })
+      .then((body) => {
+        if (cancelled) return;
+        setOptions({ can_hand_off: true, roles: Array.isArray(body.roles) ? body.roles : [] });
+        setOptionsOf(nodeId);
+      })
       .catch(() => { /* a failed reload keeps the last answer; a new note already cleared it above */ });
     return () => { cancelled = true; };
   }, [nodeId, online, spaces]);
+
+  // A remembered AI the note's list no longer has at all is forgotten, not kept in the way of the default. Never from a
+  // list that is empty or still loading, never for one that is only unable to answer now (isGone), and never before the
+  // account's own saved choice has been read: an older copy on this device must not overwrite a newer one from another.
+  // Forgetting is a write made without a click, so it also waits while the database waits for another device's notes.
+  useEffect(() => {
+    if (!options || optionsOf !== nodeId || !pickSettled || !isGone(options, pickIn(picks, space))) return;
+    let cancelled = false;
+    void reads.workspace.waitingForJoin().then((waits) => {
+      const current = answererPref.store.get().value; // read again: the person may have chosen since
+      if (!cancelled && !waits && isGone(options, pickIn(current, space))) answererPref.store.save(withPick(current, space, {}));
+    });
+    return () => { cancelled = true; };
+  }, [options, optionsOf, nodeId, pickSettled, picks, space]);
 
   // Subscription / MCP answers do not stream: look at the thread again while one is open.
   const waiting = turns.some(turnIsOpen) && live === null;
@@ -164,7 +191,7 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
     return pollWhileVisible(() => { void reloadThread(); }, POLL_MS);
   }, [waiting, reloadThread]);
 
-  const entry = useMemo(() => chatEntry({ online, options, pick, reasonText }), [online, options, pick, reasonText]);
+  const entry = useMemo(() => chatEntry({ online, options, pick: wishFor(options, pick), reasonText }), [online, options, pick, reasonText]);
   const busy = sending || preparing || live !== null || turns.some(turnIsOpen);
 
   const addScope = useCallback((chip: ScopeChip) => setChips((all) => addChip(all, chip, nodeRef.current)), []);

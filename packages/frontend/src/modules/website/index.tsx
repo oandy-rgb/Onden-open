@@ -31,19 +31,10 @@ export const websiteModule: FrontendModule = {
     // A note is marked for publishing.
     inUse: ({ nodes }) => nodes.some((n) => n.attrs?.[PUBLISHED_ATTR] === "true"),
     title: "Website",
-    confirm: "The website publishes the notes in the spaces you choose to the public web, where anyone with the link can read them.",
     description: "Publish the notes of chosen spaces as a website, with pages, layout and design. Asks once before it starts.",
     Icon: Globe,
     group: { id: "publish", order: 2 },
     blurb: "Publish a space's notes as a website",
-    manifest: {
-      adds: [
-        { kind: "page", text: "The Website page: pages, layout and design." },
-        { kind: "command", text: "Publish a note from the note menu." },
-      ],
-      notes: "Only the notes in spaces you turn publishing on for; nothing is published by itself.",
-      network: "Publishes the notes in the spaces you choose to the public web, where anyone with the link can read them.",
-    },
   },
   screen: {
     label: "Site", Icon: Globe, Component: lazyWithReload(() => import("./WebsiteScreen")),

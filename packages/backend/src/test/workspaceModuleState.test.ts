@@ -1,6 +1,6 @@
 // The owner's decisions about the built-in functions (services/workspaceModules.ts):
 // every shipped module is on unless turned off, and a confirm-once module (semantic
-// search, RSS, website) is on only after the owner's one yes. DB-free: the state
+// search, AI, map, RSS, website) is on only after the owner's one yes. DB-free: the state
 // rules and the wire row clients get. The stored behaviour is in
 // workspaceModules.integration.test.ts.
 import { describe, expect, it } from "vitest";
@@ -9,7 +9,7 @@ import { isConfirmOnceModule, isModuleImported, libraryModuleIds, modulesOn, mod
 
 for (const mod of MODULES) registerModuleEffects(mod);
 // ai too: a new workspace has AI off until the owner agrees once; skills need it, so they wait with it.
-const CONFIRM_ONCE = ["ai", "rss", "semantic", "website"];
+const CONFIRM_ONCE = ["ai", "map", "rss", "semantic", "website"];
 const NEEDS_AI = ["skills"];
 
 describe("module state", () => {
@@ -60,7 +60,7 @@ describe("module state", () => {
     expect(wire.modules).not.toContain("review");
     expect(wire.modules).toContain("website");
     expect(wire.modules).not.toContain("rss");
-    expect(wire.modules_to_confirm.sort()).toEqual(["ai", "rss", "semantic"]);
+    expect(wire.modules_to_confirm.sort()).toEqual(["ai", "map", "rss", "semantic"]);
     expect(wire).not.toHaveProperty("modules_off");
     expect(wire).not.toHaveProperty("modules_confirmed");
     expect(wire).toMatchObject({ id: "w", name: "W", slug: "w", home_node_id: null });

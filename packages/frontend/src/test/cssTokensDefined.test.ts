@@ -50,6 +50,8 @@ const SITE_TOKEN_FILE = "styles/site-tokens.css";
 const PUBLISHED_CSS = [
   "styles/published-site.css",
   "components/MarkdownRenderer.css",
+  "components/HeadingBar.css",
+  "components/siteFrame/siteReading.css",
   "components/StepsFigure.css", // the steps figure is drawn on the site too
 ];
 

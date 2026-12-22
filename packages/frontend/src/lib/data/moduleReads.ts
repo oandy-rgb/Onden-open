@@ -12,7 +12,7 @@
 // Download links (`links`) are addresses the browser fetches itself, so no
 // api() is involved — they are here because the API base is the data layer's.
 
-import { api, getApiBase, postRead } from "../api";
+import { api, apiFetch, getApiBase, postRead } from "../api";
 
 const enc = encodeURIComponent;
 
@@ -61,10 +61,20 @@ const website = {
     postRead<T>("/api/publish/preview", body, { headers: { "Content-Type": "application/json" } }),
 };
 
+const map = {
+  /** The reader's notes with a place, the count of those without one, and whether the server has a base map
+   *  (backend modules/map/places.ts). */
+  places: <T>() => api<T>("/api/map/places"),
+  /** `length` bytes of the base map from `offset` (HTTP Range; backend modules/map/basemap.ts). What the answer means
+   *  is the map's PMTiles reader's to say (modules/map/basemapSource.ts, loaded with the map page). */
+  basemapPart: (offset: number, length: number, signal?: AbortSignal, etag?: string) =>
+    apiFetch("/api/map/basemap.pmtiles", { signal, headers: { Range: `bytes=${offset}-${offset + length - 1}`, ...(etag ? { "If-Range": etag } : {}) } }),
+};
+
 /** Addresses the browser opens by itself (an <a href download>). */
 const links = {
   rssOpml: () => `${getApiBase()}/api/rss/opml`,
   staticExport: () => `${getApiBase()}/api/export-static`,
 };
 
-export const moduleReads = { review, rss, semantic, website, links, importers };
+export const moduleReads = { review, rss, semantic, website, links, importers, map };

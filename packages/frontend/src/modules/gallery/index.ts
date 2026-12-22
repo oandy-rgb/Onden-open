@@ -15,13 +15,6 @@ export const galleryViewModule: FrontendModule = {
     title: "Cards",
     description: "Show a tag's notes, or a note's sub-notes, as a grid of cards with a cover image.",
     Icon: GalleryHorizontalEnd,
-    manifest: {
-      adds: [
-        { kind: "view", text: "A Cards layout for the views of a tag, and of a note with sub-notes, with a cover image." },
-      ],
-      notes: "Only the notes of tags, and the sub-notes of notes, you show as cards.",
-      network: null,
-    },
   },
   view: { Layout: GalleryLayout, param: { key: "cover_field", label: "Cover", types: ["media"], optional: true } },
 };

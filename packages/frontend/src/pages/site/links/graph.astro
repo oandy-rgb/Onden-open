@@ -1,0 +1,24 @@
+---
+export const prerender = false;
+
+import SiteLayout from "../../../components/SiteLayout.astro";
+import SiteMissing from "../../../components/SiteMissing.astro";
+import { GraphFrame } from "../../../components/siteFrame";
+import { makeT } from "../../../components/templates";
+import { publicUrl } from "../../../lib/siteOrigin";
+import { graphPath } from "../../../lib/siteStatic";
+import { siteName } from "../../../lib/siteName";
+import { loadSite } from "../_siteLoad";
+
+const loaded = await loadSite();
+if (loaded.kind === "error") Astro.response.status = 503;
+const data = loaded.kind === "ok" ? loaded.data : null;
+if (data && !data.design.reading.space) Astro.response.status = 404;
+const canonical = publicUrl(Astro.url, graphPath);
+const t = makeT(typeof data?.site.locale === "string" ? data.site.locale : undefined);
+---
+{data?.design.reading.space ? (
+  <SiteLayout data={data} pageTitle={`${t("siteGraph")} — ${siteName(data.site.brand, data.title)}`} canonical={canonical} variant="index" space={data.design.reading.space}>
+    <GraphFrame data={data} />
+  </SiteLayout>
+) : <SiteMissing data={data} canonical={canonical} />}

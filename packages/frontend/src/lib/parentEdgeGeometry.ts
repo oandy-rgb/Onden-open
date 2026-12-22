@@ -38,7 +38,7 @@ export type CardRect = { x: number; y: number; width: number; height: number };
  * For a comb (`parentLinePlan`) `xa` is the parent's main trunk, `y` the row the columns' spines hang from, `xb` the column's spine.
  */
 export type LineChannel = { xa: number; y: number; xb: number };
-/** Where a parent line turns: its trunk's x, and the detour when the trunk's straight run is blocked or the parent has a comb. */
+/** Where a parent line turns, as drawn: its trunk's x, and the detour when the trunk's straight run is blocked or the parent has a comb. */
 type LinePlan = { trunk: number; channel: LineChannel | null };
 
 const crosses = (pts: readonly Point[], cards: readonly CardRect[]) => pts.slice(1).some((b, i) => {
@@ -64,12 +64,30 @@ function gapMiddle(columnLeft: number, floor: number, cards: readonly CardRect[]
 }
 
 /**
+ * The middle of every gap from `left` to `right` that no card in `cards` reaches into, left to
+ * right. Cards placed by hand overlap sideways in any way, so a gap is not simply the space
+ * before a card's left edge. Cards that only touch leave a gap of no width: a line along
+ * their edges crosses neither.
+ */
+function gapMiddles(left: number, right: number, cards: readonly CardRect[]): number[] {
+  const middles: number[] = [];
+  let edge = left;
+  for (const r of [...cards].sort((a, b) => a.x - b.x)) {
+    if (r.x >= right) break;
+    if (r.x >= edge) middles.push((edge + r.x) / 2);
+    edge = Math.max(edge, r.x + r.width);
+  }
+  if (edge < right) middles.push((edge + right) / 2);
+  return middles;
+}
+
+/**
  * A parent with many sub-notes in several columns (a wrapped block, lib/boardLayered): every
  * column but the first hangs from one row above all the sub-notes, so no line runs along a
  * row between cards across other columns. Null for the first column, a child alone in its
  * column and parents with few sub-notes, which keep the plain trunk or a detour.
  */
-function combChannel(from: Point, to: Point, trunk: number, others: readonly CardRect[], siblings: readonly CardRect[]): LineChannel | null {
+function combChannel(from: Point, to: Point, trunkPast: (y: number) => number, others: readonly CardRect[], siblings: readonly CardRect[]): LineChannel | null {
   const kids = siblings.filter((r) => hasTrunk(from.x, r.x));
   if (kids.length < COMB_MIN_CHILDREN) return null;
   const first = Math.min(...kids.map((r) => r.x));
@@ -79,60 +97,94 @@ function combChannel(from: Point, to: Point, trunk: number, others: readonly Car
   const xa = gapMiddle(first, from.x, inRows(others, { top, bottom }));
   const inRun = others.filter((r) => r.x < to.x && r.x + r.width > from.x);
   for (const y of [top - PASS_CLEARANCE, bottom + PASS_CLEARANCE]) {
-    if (!crosses([from, { x: xa, y: from.y }, { x: xa, y }, { x: trunk, y }, { x: trunk, y: to.y }, to], inRun)) return { xa, y, xb: trunk };
+    const xb = trunkPast(y);
+    if (!crosses([from, { x: xa, y: from.y }, { x: xa, y }, { x: xb, y }, { x: xb, y: to.y }, to], inRun)) return { xa, y, xb };
   }
   return null;
 }
 
 /**
- * How a parent line (parent's right edge at `from`, child's left edge at `to`) is drawn past
- * the other cards. The trunk is always the middle of the gap before the child's column.
- * `channel` is null when the plain trunk shape crosses none of them (or when no detour
- * helps). Otherwise the line leaves the parent, turns down a trunk just before the first
- * card in its way, crosses at the free row nearest to its two ends, and comes down the
- * child's trunk — the way past a column the link skips (lib/boardLayered). A parent with
- * many sub-notes in several columns (`siblings`: all its sub-notes' cards) gets a comb
- * instead: see `combChannel`.
+ * One try of `parentLinePlan`: the line into `end`, its upright runs moved `spread` from the
+ * middle of their gaps. `clear` is false when no way past the cards was found.
  */
-export function parentLinePlan(from: Point, to: Point, others: readonly CardRect[], siblings: readonly CardRect[] = []): LinePlan {
+function routeLine(from: Point, end: Point, others: readonly CardRect[], siblings: readonly CardRect[], spread: number): LinePlan & { clear: boolean } {
   // The trunk is shared by the parent's sub-notes, so the rows it must clear are all of theirs.
   const kids = siblings.filter((r) => hasTrunk(from.x, r.x));
   const span = {
-    top: Math.min(from.y, to.y, ...kids.map((r) => r.y)),
-    bottom: Math.max(from.y, to.y, ...kids.map((r) => r.y + r.height)),
+    top: Math.min(from.y, end.y, ...kids.map((r) => r.y)),
+    bottom: Math.max(from.y, end.y, ...kids.map((r) => r.y + r.height)),
   };
-  const trunk = gapMiddle(to.x, from.x, inRows(others, span));
-  if (!hasTrunk(from.x, to.x)) return { trunk, channel: null };
-  const comb = combChannel(from, to, trunk, others, siblings);
-  if (comb) return { trunk, channel: comb };
-  const inRun = others.filter((r) => r.x < to.x && r.x + r.width > from.x);
+  // A line with its own entry point has its own trunk, moved as far as the point, so the lines stay apart,
+  // but never out of the gap: `middle` is equally far from both sides of the gap before `columnLeft`, so a
+  // move larger than that distance would put the trunk inside the card next to the gap.
+  const spreadIn = (middle: number, columnLeft: number) => middle + Math.sign(spread) * Math.min(Math.abs(spread), Math.max(0, columnLeft - middle - 1));
+  // A detour's trunk also runs through the row `y` it crosses on, which may lie outside `span`.
+  const trunkPast = (y: number) => spreadIn(gapMiddle(end.x, from.x, inRows(others, { top: Math.min(span.top, y), bottom: Math.max(span.bottom, y) })), end.x);
+  const trunk = trunkPast(end.y);
+  if (!hasTrunk(from.x, end.x)) return { trunk, channel: null, clear: true };
+  const comb = combChannel(from, end, trunkPast, others, siblings);
+  if (comb) return { trunk, channel: comb, clear: true };
+  const inRun = others.filter((r) => r.x < end.x && r.x + r.width > from.x);
   // Keep hand-dragged first-column siblings on the parent's leftmost trunk whenever no card sits
   // completely to this child's left (still in the first column, not behind another column) and the
   // arm from the shared trunk clears every other card.
-  if (kids.length > 1 && !inRun.some((r) => r.x + r.width <= to.x)) {
+  if (kids.length > 1 && !inRun.some((r) => r.x + r.width <= end.x)) {
     const firstLeft = Math.min(...kids.map((r) => r.x));
-    const sharedTrunk = gapMiddle(firstLeft, from.x, inRows(others, span));
-    if (!crosses([from, { x: sharedTrunk, y: from.y }, { x: sharedTrunk, y: to.y }, to], inRun)) {
-      return { trunk: sharedTrunk, channel: null };
+    const sharedTrunk = spreadIn(gapMiddle(firstLeft, from.x, inRows(others, span)), firstLeft);
+    if (!crosses([from, { x: sharedTrunk, y: from.y }, { x: sharedTrunk, y: end.y }, end], inRun)) {
+      return { trunk: sharedTrunk, channel: null, clear: true };
     }
   }
-  if (!crosses([from, { x: trunk, y: from.y }, { x: trunk, y: to.y }, to], inRun)) return { trunk, channel: null };
-  const byX = [...inRun].sort((a, b) => a.x - b.x);
-  const rows = new Set([from.y, to.y]);
+  if (!crosses([from, { x: trunk, y: from.y }, { x: trunk, y: end.y }, end], inRun)) return { trunk, channel: null, clear: true };
+  const rows = new Set([from.y, end.y]);
   for (const r of inRun) { rows.add(r.y - PASS_CLEARANCE); rows.add(r.y + r.height + PASS_CLEARANCE); }
-  const cost = (y: number) => Math.abs(from.y - y) + Math.abs(y - to.y);
+  const cost = (y: number) => Math.abs(from.y - y) + Math.abs(y - end.y);
   const ordered = [...rows].sort((a, b) => cost(a) - cost(b) || a - b);
+  // The first run is level with the parent, so it goes no further than the first card in that row.
+  const reach = Math.min(...inRows(inRun, { top: from.y, bottom: from.y }).map((r) => r.x));
   for (const y of ordered) {
-    // The first trunk runs in the first free gap: past the cards beside the parent that
-    // reach beyond its right edge between its row and `y`, before the next card to the right.
-    const low = Math.min(from.y, y); const high = Math.max(from.y, y);
-    let edge = from.x;
-    for (const r of byX) if (r.x < edge && r.y < high && r.y + r.height > low) edge = Math.max(edge, r.x + r.width);
-    if (edge >= trunk) continue;
-    const firstLeft = Math.min(...byX.filter((r) => r.x >= edge).map((r) => r.x), trunk);
-    const xa = firstLeft >= trunk ? trunk : gapMiddle(firstLeft, edge, inRows(byX, { top: low, bottom: high }));
-    const pts = [from, { x: xa, y: from.y }, { x: xa, y }, { x: trunk, y }, { x: trunk, y: to.y }, to];
-    if (!crosses(pts, inRun)) return { trunk, channel: { xa, y, xb: trunk } };
+    // The child's trunk is in the middle of the gap over the rows it passes, or where it is
+    // without this detour: with ragged columns, a card met in one of the two is missed by the other.
+    const xb = [trunkPast(y), trunk].find((x) => !crosses([{ x, y }, { x, y: end.y }, end], inRun));
+    if (xb === undefined) continue;
+    // The first trunk runs in the leftmost gap that works: the one before any column up to the
+    // child's trunk. It is not always the one next to the parent: a wider card further right,
+    // above a wrapped block, leaves only the gap just before that block's column.
+    const passed = inRows(inRun, { top: Math.min(from.y, y), bottom: Math.max(from.y, y) });
+    // The arm along `y` comes no nearer the parent than the last card in that row.
+    const floor = Math.max(from.x, ...inRows(inRun, { top: y, bottom: y }).filter((r) => r.x < xb).map((r) => r.x + r.width));
+    for (const xa of [...gapMiddles(from.x, xb, passed), xb]) {
+      if (xa < floor || xa > reach) continue;
+      if (!crosses([from, { x: xa, y: from.y }, { x: xa, y }, { x: xb, y }], inRun)) return { trunk, channel: { xa, y, xb }, clear: true };
+    }
   }
-  return { trunk, channel: null };
+  return { trunk, channel: null, clear: false };
+}
+
+/**
+ * How a parent line is drawn past the other cards, from the parent's right edge at `from` to the
+ * child's left edge: at `to`, or beside it when several lines enter there (`entry`, this line's slot).
+ * Each upright run is in the middle of a gap between cards, measured over the rows that run passes.
+ * `channel` is null when the plain trunk shape crosses no card (or when no detour helps).
+ * Otherwise the line leaves the parent, turns down a trunk in a gap before a card in its way,
+ * crosses at the free row nearest to its two ends, and comes down the child's trunk — the way past
+ * a column the link skips (lib/boardLayered). A parent with many sub-notes in several columns
+ * (`siblings`: all its sub-notes' cards) gets a comb instead: see `combChannel`.
+ *
+ * A detour always exists on a tidied board, because lib/boardLayered leaves a gap left of every
+ * column and, above every group of linked cards and every wrapped block, a free row more than
+ * PASS_CLEARANCE high.
+ */
+export function parentLinePlan(from: Point, to: Point, others: readonly CardRect[], siblings: readonly CardRect[] = [], entry?: EdgeSlot): LinePlan {
+  const spread = entry ? slotOffset(entry.index, entry.count) : 0;
+  const end = { x: to.x, y: to.y + spread };
+  // A line with its own entry point has its own upright runs, moved as far as the point, so
+  // that lines into one card stay apart. Between cards placed by hand a column is ragged and
+  // the moved run may hit a card the middle of the gap misses: passing cards comes first.
+  let route = routeLine(from, end, others, siblings, spread);
+  if (!route.clear && spread) {
+    const middle = routeLine(from, end, others, siblings, 0);
+    if (middle.clear) route = middle;
+  }
+  return { trunk: route.trunk, channel: route.channel };
 }

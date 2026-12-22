@@ -22,18 +22,18 @@ export type SiteChrome = {
   nav?: Array<string | { label: string; nodeId: string }>;
 };
 
-/** One line of a page's table of contents: a level-2 or -3 heading, its
+/** One line of a page's table of contents: a heading, its
  *  anchor id and the link to it — the id the renderer puts on the heading,
  *  as the sanitizer prefixes it. */
-type TocEntry = { id: string; href: string; text: string; level: 2 | 3 };
+type TocEntry = { id: string; href: string; text: string; level: 1 | 2 | 3 };
 
-/** The page's ## and ### headings (@onden/markdown headingAnchors: none in
+/** Boxes list h2–h3. The space reader follows the note outline, h1–h3 (@onden/markdown headingAnchors: none in
  *  code, Unicode ids, duplicates numbered). Empty for a note over
  *  BLOCK_PARSE_MAX, where the headings are not read: no TOC is shown. */
-export function extractTOC(markdown: string): TocEntry[] {
+export function extractTOC(markdown: string, layout: "boxes" | "space" = "boxes"): TocEntry[] {
   return headingAnchors(markdown)
-    .filter((a) => a.depth === 2 || a.depth === 3)
-    .map((a) => ({ id: a.id, href: anchorHref(a.id), text: a.text, level: a.depth as 2 | 3 }));
+    .filter((a) => layout === "space" ? a.depth <= 3 && !!a.text : a.depth === 2 || a.depth === 3)
+    .map((a) => ({ id: a.id, href: anchorHref(a.id), text: a.text, level: a.depth as 1 | 2 | 3 }));
 }
 
 export function resolveNavItem(

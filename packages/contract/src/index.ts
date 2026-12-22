@@ -20,3 +20,4 @@ export type * from "./tags.js";
 export type * from "./tasks.js";
 export type * from "./trash.js";
 export type * from "./views.js";
+export type * from "./map.js";

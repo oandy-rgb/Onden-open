@@ -1,5 +1,6 @@
-import { test, expect, type Page } from "@playwright/test";
-import { ready, defaultSpaceId, createPublishingSpace, publishSite, BASE, FEED_ORIGIN, H } from "./helpers";
+import { test, type MakeSiteNote } from "./siteFixture";
+import { expect, type Page } from "@playwright/test";
+import { ready, defaultSpaceId, publishSite, BASE, FEED_ORIGIN, H } from "./helpers";
 
 // RSS module (modules/rss), end to end through the real stack — articles are
 // STAGING rows, not nodes, until saved: subscribe → the outbox fetch effect
@@ -11,8 +12,8 @@ import { ready, defaultSpaceId, createPublishingSpace, publishSite, BASE, FEED_O
 // (topbar + bottom nav) and the list-layer chrome (panel header + subscribe
 // row) leave the screen; the actions row becomes a fixed bottom toolbar.
 //
-// THE FEED: the stack's OWN published site. Publishing is opt-in per node
-// (`_published` attr) and /site/feed.xml is public — so the spec publishes
+// THE FEED: the stack's OWN published site. Each test publishes its own space
+// and /site/feed.xml is public — so the spec publishes
 // two stamped probe notes and subscribes to the site's feed, which is the
 // real dogfood loop (an Onden reading an Onden). A per-stamp query param
 // keeps each test's subscription a distinct source (the backend keys sources
@@ -23,24 +24,16 @@ import { ready, defaultSpaceId, createPublishingSpace, publishSite, BASE, FEED_O
 // unauthenticated, and exercises real surface.)
 //
 // Desktop sidebar surface → chromium only (like inboxReview.spec.ts).
+test.use({ singlePublishingSpace: true });
 
 
 /** Publish two stamped probe notes — they become the site feed's items.
  *  The body's summary is what the feed carries as the description
  *  (siteFeed.feedSummary), i.e. the article body the reader renders. */
-async function publishProbeNotes(page: Page, stamp: number): Promise<void> {
-  // The default space does not publish: the probe notes go in a space whose switch is on (on the site at the next publish).
-  const space_id = await createPublishingSpace(page.request);
+async function publishProbeNotes(page: Page, makeSiteNote: MakeSiteNote, stamp: number): Promise<void> {
   for (const n of [1, 2]) {
-    const node = await (await page.request.post("/api/nodes", {
-      ...H, data: {
-        space_id,
-        title: `E2E article ${n} (${stamp})`,
-        markdown: `Highlightable sentence ${n} of run ${stamp}.\n\nSecond paragraph.`,
-      },
-    })).json() as { id: string };
+    await makeSiteNote(`E2E article ${n} (${stamp})`, `Highlightable sentence ${n} of run ${stamp}.\n\nSecond paragraph.`);
   }
-  // Marking only opts a note in; the feed serves the last published snapshot.
   await publishSite(page.request);
 }
 
@@ -65,8 +58,8 @@ async function pollItems(page: Page, titleMark: string, want: number): Promise<I
 
 /** Publish + subscribe + first fetch via API (the UI path is covered in the
  *  main loop). */
-async function seedSubscription(page: Page, stamp: number): Promise<{ sourceId: string; items: ItemRow[] }> {
-  await publishProbeNotes(page, stamp);
+async function seedSubscription(page: Page, makeSiteNote: MakeSiteNote, stamp: number): Promise<{ sourceId: string; items: ItemRow[] }> {
+  await publishProbeNotes(page, makeSiteNote, stamp);
   const sub = await page.request.post("/api/rss/subscribe", { ...H, data: { url: feedUrlFor(stamp) } });
   expect(sub.ok(), `subscribe → ${sub.status()}`).toBeTruthy();
   const { id } = (await sub.json()) as { id: string };
@@ -75,12 +68,12 @@ async function seedSubscription(page: Page, stamp: number): Promise<{ sourceId: 
   return { sourceId: id, items };
 }
 
-test("rss loop: subscribe → fetch lands in staging → read → highlight becomes an excerpt in a note → same passage is recognised → next", async ({ page }) => {
+test("rss loop: subscribe → fetch lands in staging → read → highlight becomes an excerpt in a note → same passage is recognised → next", async ({ page, makeSiteNote }) => {
   const stamp = Date.now();
   const feedUrl = feedUrlFor(stamp);
 
   await ready(page, "/?view=notes");
-  await publishProbeNotes(page, stamp);
+  await publishProbeNotes(page, makeSiteNote, stamp);
   // The note the quote goes into.
   const target = await (await page.request.post("/api/nodes", {
     headers: H.headers,
@@ -191,10 +184,10 @@ test("rss loop: subscribe → fetch lands in staging → read → highlight beco
   expect((await pollItems(page, `(${stamp})`, 2)).every((it) => !it.saved_node_id)).toBeTruthy();
 });
 
-test("home start shows the skim line when unseen articles are waiting", async ({ page }) => {
+test("home start shows the skim line when unseen articles are waiting", async ({ page, makeSiteNote }) => {
   const stamp = Date.now();
   await ready(page, "/?view=notes");
-  await seedSubscription(page, stamp);
+  await seedSubscription(page, makeSiteNote, stamp);
 
   // A home node so the HomeStart strip has a stage (reviewLoop.spec.ts shape).
   const home = await (await page.request.post("/api/nodes", {
@@ -217,10 +210,10 @@ test("home start shows the skim line when unseen articles are waiting", async ({
 test.describe("mobile reading immersion", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("article view = content + one bottom toolbar; back restores the chrome", async ({ page }, testInfo) => {
+  test("article view = content + one bottom toolbar; back restores the chrome", async ({ page, makeSiteNote }, testInfo) => {
     const stamp = Date.now();
     await ready(page, "/?view=notes");
-    await seedSubscription(page, stamp);
+    await seedSubscription(page, makeSiteNote, stamp);
 
     await ready(page, "/?view=rss");
     const reader = page.locator(".rss-reader");

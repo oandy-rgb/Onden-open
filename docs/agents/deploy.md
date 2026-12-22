@@ -1,7 +1,7 @@
 # 部署、回滾與備份（VPS）
 
 > 狀態：現行（最後確認 2026-11-01）
-> 涵蓋：scripts/deploy-vps.sh, scripts/backup-vps.sh, scripts/restore-vps.sh, scripts/restore-drill.sh, scripts/join-dry-run.sh, packages/frontend/e2e/probe/prod-probe.mjs, packages/frontend/e2e/probe/probeLib.mjs
+> 涵蓋：scripts/maps/build-basemap.sh, scripts/deploy-vps.sh, scripts/backup-vps.sh, scripts/restore-vps.sh, scripts/restore-drill.sh, scripts/join-dry-run.sh, packages/frontend/e2e/probe/prod-probe.mjs, packages/frontend/e2e/probe/probeLib.mjs
 
 何時讀：要部署到正式 VPS、回滾、做或還原備份，或正式站／localhost 連不上、登入出現 `INVALID_ORIGIN` 時。
 每次部署在 docs/deploy-log.md（未隨公開庫附上） 加一列。以下流程整理自 2026-09-28～10-22 的實際部署紀錄
@@ -251,6 +251,16 @@
 腳本本身的測試：`scripts/restore-drill-selftest.sh <本機 PostgreSQL 管理網址>`（合成資料，驗證「該過的會過、該擋的會擋」；
 用 `--no-docker` 模式，合成 schema 去掉 pgroonga／vector，所以 Docker 容器本身與這些 extension 的還原不在它的涵蓋內）。
 
+## 地圖的底圖（可選；功能「地圖」開了才用得到）
+
+- 底圖是一個 PMTiles 檔（OpenStreetMap 資料，ODbL），**不進 git、沒有預設區域**：由擁有者決定要涵蓋哪裡。在伺服器上跑
+  `scripts/maps/build-basemap.sh --bbox 西,南,東,北 --maxzoom N`；沒給範圍它就停下來並說明怎麼給。
+  **各級縮放的大小取決於範圍，先用 `--dry-run` 量**（每多一級約四倍），不要抄別人的數字。
+- 檔案放在內容 volume 的 `maps/basemap.pmtiles`（換映像也在），放別處就把完整路徑寫進 `shared/.env` 的 **`ONDEN_MAP_TILES`**
+  （後端 `modules/map/basemap.ts` 讀；範例在 `.env.example`）。沒有檔案不是錯誤：地圖頁只顯示清單與「怎麼加第一個地點」；
+  有檔案時，頁面第一次開的位置取自檔案標頭的範圍。換檔後使用者重新整理就拿到新的（ETag 變了）。
+- 部署這個設定只有擁有者或 note-8e 做；代理人不放檔、不改正式機的 `.env`。
+
 ## 清理與磁碟
 
 - 回滾映像保留最近 2 次（建置當下 1 次）、release 保留最近 3 次；nginx 仍掛載的 release 與有 `KEEP.txt` 的備份不刪。
@@ -258,8 +268,10 @@
   確認還原沒問題後 `sudo docker compose -p onden-vps … exec postgres psql -U onden -d postgres -c 'DROP DATABASE "onden_before_restore_<時間>";'`。下一次還原開始時會列出還在的複本與大小。
   `deploy-vps.sh` 在 90% 拒絕部署時只列 `before-*` 映像標籤，這些複本也要看。
 - 每次部署約多 2.7 GB 建置快取；`deploy-vps.sh switch` 做完會自動清掉（業主 2026-11-14 同意；只清建置快取，不動映像、回滾點與 release 目錄），
-  下一次建置因此從頭來、會慢一些。`docker builder prune` 可能刪掉執行中映像的內容，所以腳本清完會逐一確認執行中映像與回滾映像都還建得出容器，
-  壞了會印 `IMAGE DAMAGED AFTER PRUNE`。
+  下一次建置因此從頭來、會慢一些。`deploy-vps.sh build` 在 90% 磁碟門檻檢查之前也先清一次建置快取，免得可回收的快取把部署擋下
+  （清的範圍與上面同一項同意相同，只是提早；正常情況快取在上次切換後已清過，這次多半沒東西可清）。
+  `docker builder prune` 可能刪掉執行中映像的內容，所以兩次清理之後腳本都會逐一確認執行中映像與回滾映像都還建得出容器，
+  壞了會印 `IMAGE DAMAGED AFTER PRUNE`：建置前那次發現就停下、不建置；切換後那次只印出來，不復原這次部署。
   磁碟逼近 85% 時先清再部署（最近一次紀錄：87%，剩 7.4 GB，未清理）。
 
 ## 連線與登入診斷（原 AGENTS.md「驗證與完成條件」）

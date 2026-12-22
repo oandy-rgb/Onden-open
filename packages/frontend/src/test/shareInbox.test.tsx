@@ -10,10 +10,11 @@ vi.mock("../lib/data/reads", async (original) => {
   return { ...actual, reads: { ...actual.reads, workspace: { ...actual.reads.workspace, linkTitle: (url: string) => linkTitle(url) } } };
 });
 
-import { resetShareInboxForTests, useIncomingShare } from "../lib/share/shareInbox";
+// The hook loads this on use; a test has it ready, so waitFor times the share and not the first compile.
+import "../lib/share/shareArrivals";
+import { useIncomingShare } from "../lib/share/shareInbox";
 
 beforeEach(() => {
-  resetShareInboxForTests();
   linkTitle.mockReset().mockResolvedValue("Fetched title");
 });
 

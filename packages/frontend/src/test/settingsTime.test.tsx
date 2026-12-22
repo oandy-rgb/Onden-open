@@ -44,6 +44,8 @@ async function openTime() {
 /** The Date and time page, opened directly (the hour a day starts at is on it). */
 const renderDaily = (opts: { owner?: boolean; online?: boolean } = {}) => { renderTime({ ...opts, page: "time" }); return userEvent.setup(); };
 const puts = () => apiCall.mock.calls.filter(([path, init]) => path === "/api/workspace/time" && init?.method === "PATCH").map(([, init]) => JSON.parse(init.body as string));
+/** The change is over: the server's answer is in the store. A test that ends before it leaves the write to land in whichever test runs next. */
+const changeLands = (clock: { time_zone?: string; day_start_hour?: number }) => waitFor(() => expect(getAppState().data.workspace).toMatchObject(clock));
 const toastActions = () => getAppState().toasts.flatMap((toast) => (toast.action ? [toast] : []));
 
 beforeEach(() => {
@@ -135,8 +137,8 @@ describe("changing the zone", () => {
     expect(getAppState().data.workspace.time_zone ?? null).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /use this device/i }));
-    await waitFor(() => expect(puts()).toEqual([{ time_zone: "Asia/Taipei" }]));
-    expect(getAppState().data.workspace.time_zone).toBe("Asia/Taipei");
+    await changeLands({ time_zone: "Asia/Taipei" });
+    expect(puts()).toEqual([{ time_zone: "Asia/Taipei" }]);
     expect(todayId(NOW)).toBe("2026-10-27");
   });
 
@@ -147,6 +149,7 @@ describe("changing the zone", () => {
     await userEvent.setup().click(document.querySelector<HTMLElement>('.settings-sidebar [data-tab="time"]')!);
     await userEvent.setup().click(screen.getByRole("button", { name: "用這台裝置的時區（台北（UTC+8））" }));
     expect(confirmDialog.mock.calls[0]![0]).toBe("改成台北時間後，今天會是 10/27（原本是 10/26）。筆記與任務都不會被改動，只是日期從什麼時候切換。");
+    await changeLands({ time_zone: "Asia/Taipei" });
   });
 
   it("does not ask when today stays the same day", async () => {
@@ -155,7 +158,8 @@ describe("changing the zone", () => {
     await user.click(screen.getByRole("combobox", { name: "Time zone" }));
     await user.type(screen.getByRole("combobox", { name: "Time zone" }), "london");
     await user.click(await screen.findByRole("option", { name: /^London/ }));
-    await waitFor(() => expect(puts()).toEqual([{ time_zone: "Europe/London" }]));
+    await changeLands({ time_zone: "Europe/London" });
+    expect(puts()).toEqual([{ time_zone: "Europe/London" }]);
     expect(confirmDialog).not.toHaveBeenCalled();
   });
 
@@ -190,14 +194,16 @@ describe("the hour a day starts at", () => {
     expect(confirmDialog.mock.calls[0]![0]).toBe(
       "After the day starts at 04:00, today will be 10/25 (it was 10/26). Your notes and tasks are not changed; only when the date switches.",
     );
-    await waitFor(() => expect(puts()).toEqual([{ day_start_hour: 4 }]));
+    await changeLands({ day_start_hour: 4 });
+    expect(puts()).toEqual([{ day_start_hour: 4 }]);
     expect(todayId(new Date())).toBe("2026-10-25");
   });
 
   it("does not ask when it is already past the start hour", async () => {
     const user = renderDaily();
     await user.selectOptions(await screen.findByRole("combobox", { name: "When the day starts" }), "04:00");
-    await waitFor(() => expect(puts()).toEqual([{ day_start_hour: 4 }]));
+    await changeLands({ day_start_hour: 4 });
+    expect(puts()).toEqual([{ day_start_hour: 4 }]);
     expect(confirmDialog).not.toHaveBeenCalled();
   });
 });

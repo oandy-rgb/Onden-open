@@ -46,9 +46,7 @@ function trunkPolyline(ends: EdgeEnds, slots: { source?: EdgeSlot; target?: Edge
   if (!(ends.sourcePosition === "right" && ends.targetPosition === "left" && hasTrunk(s.x, t.x))) return null;
   const { channel } = slots;
   if (channel) return [s, { x: channel.xa, y: s.y }, { x: channel.xa, y: channel.y }, { x: channel.xb, y: channel.y }, { x: channel.xb, y: t.y }, t];
-  // A spread entry point gets its own trunk, moved as far as its point, so the lines stay apart.
-  const spread = slots.target ? slotOffset(slots.target.index, slots.target.count) : 0;
-  const x = (slots.trunk ?? trunkX(s.x, t.x)) + spread;
+  const x = slots.trunk ?? trunkX(s.x, t.x);
   return [s, { x, y: s.y }, { x, y: t.y }, t];
 }
 
@@ -71,7 +69,9 @@ function roundedPath(pts: readonly Pt[], radius: number): string {
 }
 
 /** SVG path of a parent line. `source` and `target` spread several lines on one side;
- *  `trunk` is the trunk's x (lib/parentEdgeGeometry parentLinePlan; the child's side when absent);
+ *  `trunk` is the trunk's x as drawn (lib/parentEdgeGeometry parentLinePlan; the child's side when absent).
+ *  `trunk` and `channel` already include the move for the `target` entry point; without `trunk`, lines
+ *  entering one card share the trunk and only their last runs are apart;
  *  `channel` is the detour past cards in the trunk's way. */
 export function parentEdgePath(ends: EdgeEnds, slots: { source?: EdgeSlot; target?: EdgeSlot; channel?: LineChannel; trunk?: number } = {}): string {
   const trunked = trunkPolyline(ends, slots);

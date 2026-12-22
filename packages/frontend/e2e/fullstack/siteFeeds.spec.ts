@@ -1,11 +1,12 @@
-import { test, expect } from "@playwright/test";
-import { requireAdmin, createPublishingSpace, publishSite, H } from "./helpers";
+import { expect } from "@playwright/test";
+import { test } from "./siteFixture";
+import { requireAdmin, publishSite, H } from "./helpers";
 
 // Machine-readable endpoints of the published site: /site/feed.xml (RSS 2.0)
 // and /site/sitemap.xml. One probe title carries `<&>` to pin XML escaping —
 // the chaos suite publishes <script> titles, so escaping is load-bearing.
 
-test("feed.xml and sitemap.xml list published notes with XML escaping", async ({ page }) => {
+test("feed.xml and sitemap.xml list published notes with XML escaping", async ({ page, makeSiteNote }) => {
   const stamp = Date.now();
 
   // Same owner probe as siteHead.spec.ts: skip when config is locked down.
@@ -15,17 +16,9 @@ test("feed.xml and sitemap.xml list published notes with XML escaping", async ({
   });
   requireAdmin(cfg.status() !== 403, "config needs the owner; run on a fresh stack");
 
-  const plain = await (await page.request.post("/api/nodes", {
-    ...H, data: { space_id: await createPublishingSpace(page.request), title: `FeedProbe ${stamp}`, markdown: `# FeedProbe\n\nFirst paragraph for the feed ${stamp}.` },
-  })).json();
-  const spicy = await (await page.request.post("/api/nodes", {
-    ...H, data: { space_id: await createPublishingSpace(page.request), title: `Feed <&> Probe ${stamp}`, markdown: `# Spicy\n\nEscaping pinned ${stamp}.` },
-  })).json();
-  for (const n of [plain, spicy]) {
-    await page.request.put(`/api/nodes/${n.id}/attributes/_published`, {
-      ...H, data: { value: "true", value_type: "bool" },
-    });
-  }
+  // Made through the fixture, so the notes leave the site when the test ends and no later spec finds them in its editions or its ZIP.
+  const plain = await makeSiteNote(`FeedProbe ${stamp}`, `# FeedProbe\n\nFirst paragraph for the feed ${stamp}.`);
+  const spicy = await makeSiteNote(`Feed <&> Probe ${stamp}`, `# Spicy\n\nEscaping pinned ${stamp}.`);
   await publishSite(page.request); // snapshot model B: feeds list the last snapshot
 
   const feedRes = await page.request.get("/site/feed.xml");

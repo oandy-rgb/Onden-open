@@ -500,6 +500,7 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 
 規則（`rules/place.ts` `placedSort`）：顯示的排序鍵＝`sort` 的頭裡，**就是**勝出的父層那筆寫入、或**看過**它的那一個（取較大者）；沒看過它的排序（在舊父層底下的重排）留成頭（衝突，作者看得到），不會顯示在新父層底下。
 它是兩個單位的頭的函式，所以每台相同；`order_stamp` 跟著顯示的那個頭（`storeUnit`，以及 209 的 `order_stamp_follow_parent`）。209 之前「搬動但鍵沒變」的寫入沒有蓋 `sort`：找不到相連的頭時顯示 `sort` 最大的頭，跟以前一樣（那時沒有交換過）。
+已永久刪除的筆記沒有顯示的排序鍵，這條規則不適用：留下的 `sort` 寫入和其他欄位一樣照標記的先後存（`stampedOtherGenerationsOrder.integration.test.ts`，issue #2781）。
 `note_pointers` 不需要：指標的父層是 id 的一部分（migration 194），換父層就是另一列。
 
 **兩列最後拿到同一個鍵**：每台都以（鍵、設定這個鍵那筆寫入的標記 `order_stamp`、id）排序，相同；之後要插在它們中間，由下一個重排這一組的人在他那一台用 `planSiblingOrder` 把其中一列換新鍵（一筆有標記的寫入，只在動手的那一台寫一次）。

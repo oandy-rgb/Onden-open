@@ -50,15 +50,9 @@ function bodyFields(fields: NewTaskFields): Record<string, unknown> {
 /** The fields of a new task row, as the row holds them (both names of its day). */
 function rowFields(fields: NewTaskFields): Partial<NodeTask> {
   return {
-    ...(fields.when ? { when_date: fields.when, due_date: fields.when } : {}),
-    ...(fields.evening ? { evening: true } : {}),
-    ...(fields.someday ? { someday: true } : {}),
-    ...(fields.deadline ? { deadline: fields.deadline } : {}),
-    ...(fields.recur ? { recur: fields.recur } : {}),
-    ...(fields.recurMode ? { recur_mode: fields.recurMode } : {}),
-    ...(fields.remindAt ? { remind_at: fields.remindAt } : {}),
-    ...(fields.time ? { time: fields.time } : {}),
-    ...(fields.until ? { until: fields.until } : {}),
+    ...(bodyFields(fields) as Partial<NodeTask>),
+    ...(fields.when ? { due_date: fields.when } : {}),
+    ...(fields.recurMode === "fixed" ? { recur_mode: "fixed" } : {}),
   };
 }
 

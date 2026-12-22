@@ -25,6 +25,16 @@ is open, so it self-provisions a throwaway user and dismisses the first-run
 storage picker (browser OPFS — the folder option opens a native dialog), then
 saves storageState so every spec starts authenticated and inside the workspace.
 
+All contexts in a run share one published site. Use `test` from
+[`siteFixture.ts`](fullstack/siteFixture.ts) and request `makeSiteNote`
+for article and feed journeys. Each public root gets a fresh publishing space.
+Children inherit the parent's space. Use `test.use({ singlePublishingSpace: true })`
+when several roots need to share a space, as in the RSS tests. Private notes
+stay in the default space. Teardown switches off publication for this test's
+spaces even after a failed assertion and checks that its notes have left
+`/api/site`. This keeps their editions out of later downloads without deleting
+snapshots. Other tests' public notes and workspace settings are still shared.
+
 The Chromium project runs the full suite except the fault-injection group;
 that group has its own `faults` project (Chromium, serial, 240 s timeout; see
 [faults/README.md](fullstack/faults/README.md)) and **is part of a plain

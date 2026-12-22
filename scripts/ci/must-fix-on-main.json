@@ -1,4 +1,47 @@
 {
   "說明": "MUST-FIX 帳本（只有合併閘門 scripts/ci/mergeGate.sh 會加）。每筆：check（守門通道步驟「guard lane › <步驟>」、測試檔路徑，或「<CI 工作> › <步驟>」）、prs（帶著它合進來的 PR）、detail、issue、added、due（added 加 3 天）。任何一筆過了 due，閘門停掉所有合併，只收在它的 run 裡讓那個檢查通過的 PR。檢查在 main 通過時由閘門刪掉；修的 PR 也可以自己刪（守門通道會確認那個檢查在這棵樹上真的過了）。分級：scripts/ci/guardTiers.json。",
-  "entries": []
+  "entries": [
+    {
+      "check": "packages/markdown/src/test/guards/mistakes.guard.test.ts",
+      "prs": [
+        3065,
+        3063,
+        3067,
+        3033,
+        3052,
+        3030,
+        3041,
+        3058,
+        3042,
+        3062,
+        3028,
+        3022,
+        3007,
+        2918,
+        3021,
+        2814,
+        3071,
+        3050,
+        3064,
+        3075,
+        3073,
+        3045,
+        3047,
+        3049,
+        3053,
+        2519,
+        2523,
+        2244,
+        2240,
+        3077,
+        3080,
+        3076,
+        3082
+      ],
+      "detail": "1 則紅：mistakes: one file per entry > the real docs follow the rule（AssertionError: expected [ Array(1) ] to deeply equal []）",
+      "issue": "https://github.com/oandy-rgb/Onden/issues/3084",
+      "added": "2026-12-22",
+      "due": "2026-12-25"
+    }
+  ]
 }

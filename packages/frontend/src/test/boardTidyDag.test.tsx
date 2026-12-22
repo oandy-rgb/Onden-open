@@ -13,7 +13,7 @@ import { useGraphLayout } from "../hooks/useGraphLayout";
 import { tidyPositions } from "../lib/boardTidy";
 import { boardLinks } from "../lib/boardLinks";
 import { parentEdgePath, type EdgeSide } from "../lib/parentEdgePath";
-import type { EdgeSlot, LineChannel } from "../lib/parentEdgeGeometry";
+import { hasTrunk, parentLinePlan, slotOffset, type CardRect, type EdgeSlot, type LineChannel } from "../lib/parentEdgeGeometry";
 import type { Canvas, CanvasNodeEntry, ContentNode, NotePointer } from "../lib/api";
 
 const note = (id: string, parent: string | null = null, order = ""): ContentNode =>
@@ -42,16 +42,20 @@ const hits = (a: Pt, b: Pt, r: Rect) => {
 };
 const overlap = (a: Rect, b: Rect) => !(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y);
 
-/** Tidy the board, then draw it as the board does: every parent line with its path. */
+/** Tidy the board, then draw it. */
 function tidyAndDraw(notes: ContentNode[], cards: CanvasNodeEntry[], pointers: NotePointer[] = []) {
   const at = tidyPositions({ cards, notes, pointers, display: {} });
-  const tidied = cards.map((c) => ({ ...c, ...at.get(c.nodeId)! }));
-  const board: Canvas = { id: "board", title: "board", created_at: "", updated_at: "", data: { nodes: tidied } };
+  return { at, ...draw(notes, cards.map((c) => ({ ...c, ...at.get(c.nodeId)! })), pointers) };
+}
+
+/** The cards where they are, drawn as the board does: every parent line with its path. */
+function draw(notes: ContentNode[], placed: CanvasNodeEntry[], pointers: NotePointer[] = []) {
+  const board: Canvas = { id: "board", title: "board", created_at: "", updated_at: "", data: { nodes: placed } };
   const edges = renderHook(() => useGraphLayout({
     nodes: notes, edges: [], pointers, activeCanvas: board, mode: "notes", notesView: "canvas",
     selectedNode: null, selectedId: null, graphLocalMode: false, canvasSearch: "", showTagEdges: false,
   })).result.current.displayGraphEdges;
-  const rects = new Map<string, Rect>(tidied.map((c) => [c.nodeId, { id: c.nodeId, x: c.x, y: c.y, w: c.width!, h: c.height! }]));
+  const rects = new Map<string, Rect>(placed.map((c) => [c.nodeId, { id: c.nodeId, x: c.x, y: c.y, w: c.width!, h: c.height! }]));
   const lines = edges.filter((e: Edge) => e.type === "parentEdge").map((e: Edge) => {
     const s = rects.get(e.source)!; const t = rects.get(e.target)!;
     const side = (h: string | null | undefined, r: Rect): [number, number, EdgeSide] =>
@@ -63,7 +67,7 @@ function tidyAndDraw(notes: ContentNode[], cards: CanvasNodeEntry[], pointers: N
     const slots = { source: data.sourceSlot, target: data.targetSlot, channel: data.channel, trunk: data.trunk };
     return { edge: e, pts: points(parentEdgePath(ends, slots)) };
   });
-  return { at, rects, lines };
+  return { rects, lines };
 }
 
 function expectRightAngledAndClear(lines: ReturnType<typeof tidyAndDraw>["lines"], rects: Map<string, Rect>) {
@@ -157,25 +161,28 @@ const boardOf = ({ parents, shortcuts, sizes }: { parents: number[]; shortcuts: 
   return { notes, pointers, cards };
 };
 
+/** The board drawn and checked: every card placed, linked cards apart, lines right-angled and past the other cards. */
+function expectTidyBoard(spec: Parameters<typeof boardOf>[0]) {
+  const { notes, pointers, cards } = boardOf(spec);
+  const { at, rects, lines } = tidyAndDraw(notes, cards, pointers);
+  expect(at.size).toBe(cards.length);
+  // Cards without links go to the old grid, unchanged, which fits cards up to one grid cell
+  // (boardTidy.test); two of those may touch when wider. Every other pair must not overlap.
+  const linked = new Set(boardLinks({ cardIds: rects.keys(), notes, pointers }).flatMap((l) => [l.parentId, l.childId]));
+  const all = [...rects.values()];
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    if (!linked.has(all[i]!.id) && !linked.has(all[j]!.id)) continue;
+    expect(overlap(all[i]!, all[j]!), `${all[i]!.id}/${all[j]!.id}`).toBe(false);
+  }
+  expectRightAngledAndClear(lines, rects);
+}
+
 /** Boards per property; BOARD_TIDY_RUNS=<n> for a longer search. */
 const RUNS = Number(process.env.BOARD_TIDY_RUNS) || 100;
 
 describe("tidy up with shortcuts: random boards", () => {
   it("no two cards overlap, every line is horizontal and vertical segments only and crosses no other card", () => {
-    fc.assert(fc.property(boardArb, (spec) => {
-      const { notes, pointers, cards } = boardOf(spec);
-      const { at, rects, lines } = tidyAndDraw(notes, cards, pointers);
-      expect(at.size).toBe(cards.length);
-      // Cards without links go to the old grid, unchanged, which fits cards up to one grid cell
-      // (boardTidy.test); two of those may touch when wider. Every other pair must not overlap.
-      const linked = new Set(boardLinks({ cardIds: rects.keys(), notes, pointers }).flatMap((l) => [l.parentId, l.childId]));
-      const all = [...rects.values()];
-      for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
-        if (!linked.has(all[i]!.id) && !linked.has(all[j]!.id)) continue;
-        expect(overlap(all[i]!, all[j]!), `${all[i]!.id}/${all[j]!.id}`).toBe(false);
-      }
-      expectRightAngledAndClear(lines, rects);
-    }), { seed: seedFor("overlap and lines"), numRuns: RUNS });
+    fc.assert(fc.property(boardArb, expectTidyBoard), { seed: seedFor("overlap and lines"), numRuns: RUNS });
   }, 60_000);
 
   it("the same board gives the same positions, whatever order the rows come in", () => {
@@ -186,6 +193,76 @@ describe("tidy up with shortcuts: random boards", () => {
       expect([...shuffled].sort()).toEqual([...once].sort());
     }), { seed: seedFor("same input same output"), numRuns: RUNS });
   }, 60_000);
+});
+
+// Cards put anywhere by hand, never on top of each other: each one that would be is moved down
+// until it is free. Columns come out ragged and many gaps narrower than the spread of entries.
+const handArb = boardArb.chain((spec) => fc.record({
+  spec: fc.constant(spec),
+  spots: fc.array(fc.record({ x: fc.integer({ min: 0, max: 2000 }), y: fc.integer({ min: 0, max: 1200 }) }), { minLength: spec.sizes.length, maxLength: spec.sizes.length }),
+}));
+function placedByHand({ spec, spots }: { spec: Parameters<typeof boardOf>[0]; spots: Pt[] }) {
+  const { notes, pointers, cards } = boardOf(spec);
+  const rects: Rect[] = [];
+  const placed = cards.map((c, i) => {
+    const r: Rect = { id: c.nodeId, ...spots[i]!, w: c.width!, h: c.height! };
+    for (let on = rects.find((o) => overlap(o, r)); on; on = rects.find((o) => overlap(o, r))) r.y = on.y + on.h;
+    rects.push(r);
+    return { ...c, x: r.x, y: r.y };
+  });
+  return { notes, pointers, placed };
+}
+
+/** How many of `lines` run through a card that is not one of their two ends. */
+const throughCards = (lines: ReturnType<typeof draw>["lines"], rects: Map<string, Rect>) => lines.filter(({ edge, pts }) =>
+  [...rects.values()].some((r) => r.id !== edge.source && r.id !== edge.target && pts.slice(1).some((pt, i) => hits(pts[i]!, pt, r)))).length;
+
+/** The same lines into the same entry points, their upright runs left in the middle of the gaps. */
+function middleRuns(lines: ReturnType<typeof draw>["lines"], rects: Map<string, Rect>) {
+  const asCard = (r: Rect): CardRect => ({ x: r.x, y: r.y, width: r.w, height: r.h });
+  return lines.map(({ edge }) => {
+    const s = rects.get(edge.source)!; const t = rects.get(edge.target)!;
+    const slot = (edge.data as { targetSlot?: EdgeSlot }).targetSlot;
+    const from = { x: s.x + s.w, y: s.y + s.h / 2 };
+    const to = { x: t.x, y: t.y + t.h / 2 + (slot ? slotOffset(slot.index, slot.count) : 0) };
+    const others = [...rects.values()].filter((r) => r !== s && r !== t).map(asCard);
+    const siblings = lines.filter((l) => l.edge.source === edge.source).map((l) => asCard(rects.get(l.edge.target)!));
+    const { trunk, channel } = parentLinePlan(from, to, others, siblings);
+    const ends = { sourceX: from.x, sourceY: from.y, sourcePosition: "right" as const, targetX: to.x, targetY: to.y, targetPosition: "left" as const };
+    return { edge, pts: points(parentEdgePath(ends, { trunk, channel: channel ?? undefined })) };
+  });
+}
+
+describe("parent lines between cards placed by hand", () => {
+  it("moving the upright runs apart puts no more lines through cards than leaving them in the middle of the gaps", () => {
+    fc.assert(fc.property(handArb, (board) => {
+      const { notes, pointers, placed } = placedByHand(board);
+      const { rects, lines } = draw(notes, placed, pointers);
+      // Lines back to the left take the plain polyline, which never looks for other cards.
+      const trunks = lines.filter(({ edge }) => hasTrunk(rects.get(edge.source)!.x + rects.get(edge.source)!.w, rects.get(edge.target)!.x));
+      expect(throughCards(trunks, rects)).toBeLessThanOrEqual(throughCards(middleRuns(trunks, rects), rects));
+    }), { seed: seedFor("hand-placed"), numRuns: RUNS });
+  }, 60_000);
+});
+
+// Boards the random search found, kept so they are checked on every run.
+const size = ([width, height]: number[]) => ({ width: width!, height: height! });
+describe("tidy up with shortcuts: lines past a card wider than the ones around it", () => {
+  it("the detour's trunk goes past a wide card in a row the straight line does not reach", () => {
+    expectTidyBoard({
+      parents: [-1, 0, 0, 0, 2, 0, 4, 0, 4, 0, 5, 1, 0, 11, 0, 9, 0, 1, 0, 0, 17, 0, 2, 2, 6],
+      shortcuts: [[1, 12], [2, 1], [16, 13], [20, 3]],
+      sizes: [[120,44],[120,44],[120,44],[120,44],[120,44],[120,44],[202,44],[120,44],[120,83],[120,44],[120,73],[120,44],[202,44],[120,44],[120,44],[120,44],[120,44],[120,44],[120,44],[120,44],[120,44],[120,44],[120,139],[120,49],[120,44]].map(size),
+    });
+  });
+
+  it("the first turn is made past a wide card above a wrapped block, not beside the parent", () => {
+    expectTidyBoard({
+      parents: [-1, -1, 1, 2, 1, 2, 2, 2, 1, 2, 1, 2, 2, 1, 2, 1, 2, 1, 1, 14, 0, 0, 0, 0, 0, 1, 2, 0, 1, 1, 1, 1, 2],
+      shortcuts: [[32, 20], [27, 10], [20, 31]],
+      sizes: [[120,44],[120,44],[120,44],[120,44],[120,44],[120,44],[120,44],[120,260],[120,44],[120,44],[420,260],[120,44],[120,44],[120,44],[120,44],[120,44],[120,44],[120,44],[120,260],[120,44],[120,44],[120,44],[120,44],[120,44],[120,44],[120,44],[120,44],[120,44],[120,260],[420,44],[420,44],[120,44],[420,44]].map(size),
+    });
+  });
 });
 
 describe("tidy up a wide tree (a parent with 60 sub-notes, three levels)", () => {

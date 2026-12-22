@@ -213,3 +213,63 @@ describe("hand-dragged siblings share one parent trunk", () => {
     pts.slice(1).forEach((b, i) => expect(segmentHitsRect(pts[i]!, b, { x: front.x, y: front.y, w: front.width, h: front.height })).toBe(false));
   });
 });
+
+describe("several parents entering one card past a narrow gap (hand-placed board)", () => {
+  // The child's left gap (40) is narrower than the spread of five entry points (±28): every
+  // trunk must stay inside that gap, or the line runs through the card just left of the child.
+  const child: CardRect = { x: 1000, y: 600, width: 200, height: 120 };
+  const others: CardRect[] = [
+    { x: 500, y: 0, width: 200, height: 120 },
+    { x: 760, y: 600, width: 200, height: 120 },
+  ];
+  const froms = [{ x: 200, y: 60 }, { x: 200, y: 200 }, { x: 200, y: 360 }, { x: 200, y: 900 }, { x: 200, y: 1040 }];
+
+  it("every line stays right-angled and crosses no other card", () => {
+    const to = { x: child.x, y: child.y + child.height / 2 };
+    froms.forEach((from, index) => {
+      const entry = { index, count: froms.length };
+      const plan = parentLinePlan(from, to, others, [], entry);
+      const pts = points(parentEdgePath(
+        { sourceX: from.x, sourceY: from.y, sourcePosition: "right", targetX: to.x, targetY: to.y, targetPosition: "left" },
+        { target: entry, channel: plan.channel ?? undefined, trunk: plan.trunk },
+      ));
+      pts.slice(1).forEach((b, i) => expect(b.x === pts[i]!.x || b.y === pts[i]!.y, `line ${index} is right-angled`).toBe(true));
+      for (const other of others) {
+        pts.slice(1).forEach((b, i) => expect(segmentHitsRect(pts[i]!, b, { x: other.x, y: other.y, w: other.width, h: other.height }), `line ${index} crosses the card at x=${other.x}`).toBe(false));
+      }
+    });
+  });
+});
+
+// Cards placed by hand that a random search found a line through, one board for each way it did.
+describe("parent lines between ragged columns", () => {
+  const card = ([x, y, width, height]: number[]): CardRect => ({ x: x!, y: y!, width: width!, height: height! });
+  it.each([
+    {
+      name: "a card starts left of the child and reaches past it, under the moved run",
+      from: { x: 1862, y: 1263 }, child: [1996, 409, 388, 45], entry: { index: 2, count: 3 },
+      others: [[1678, 714, 297, 49], [1953, 1150, 147, 194], [1992, 478, 399, 212]], siblings: [],
+    },
+    {
+      name: "the gap over the detour's rows is one the child's trunk cannot use",
+      from: { x: 130, y: 385.5 }, child: [1848, 47, 201, 256], entry: { index: 2, count: 5 },
+      others: [[1117, 29, 261, 87], [333, 2, 413, 45], [1630, 303, 303, 201], [5, 47, 416, 50], [431, 128, 412, 233], [1087, 513, 370, 78], [716, 361, 120, 189]],
+      siblings: [[1848, 47, 201, 256]],
+    },
+    {
+      name: "the only way down is between cards that touch",
+      from: { x: 323, y: 403.5 }, child: [851, 1002, 290, 124], entry: undefined,
+      others: [[0, 1196, 357, 130], [7, 465, 341, 253], [269, 1326, 128, 204], [357, 1089, 307, 189], [386, 1002, 253, 86], [483, 777, 335, 83], [633, 953, 259, 49]],
+      siblings: [],
+    },
+  ])("goes past every card: $name", ({ from, child, entry, others, siblings }) => {
+    const target = card(child);
+    const to = { x: target.x, y: target.y + target.height / 2 };
+    const plan = parentLinePlan(from, to, others.map(card), siblings.map(card), entry);
+    const pts = points(parentEdgePath(
+      { sourceX: from.x, sourceY: from.y, sourcePosition: "right", targetX: to.x, targetY: to.y, targetPosition: "left" },
+      { target: entry, trunk: plan.trunk, channel: plan.channel ?? undefined },
+    ));
+    for (const k of others.map(card)) pts.slice(1).forEach((b, i) => expect(segmentHitsRect(pts[i]!, b, { x: k.x, y: k.y, w: k.width, h: k.height }), `crosses the card at ${k.x},${k.y}`).toBe(false));
+  });
+});

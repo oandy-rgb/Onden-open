@@ -88,6 +88,27 @@ describe("a note kept off the site (「不發布」) in the frontmatter", () => 
   });
 });
 
+describe("a note's place in the frontmatter", () => {
+  const PLACE = { key: "_place", value: JSON.stringify({ name: "台北101", lat: 25.033964, lng: 121.564472 }), source: "ui" };
+
+  it("travels as `location: [lat, lng]` (the form map plugins read); a note without one writes no location", () => {
+    expect(exportedNoteFile(NODE, [PLACE], "body")).toContain("\nlocation: [25.033964, 121.564472]\n");
+    expect(exportedNoteFile(NODE, [], "body")).not.toContain("location:");
+    // The stored key itself never appears: `_` keys are not frontmatter.
+    expect(exportedNoteFile(NODE, [PLACE], "body")).not.toContain("_place");
+  });
+
+  it("an author's own `location` stays as written: no second line", () => {
+    const file = exportedNoteFile(NODE, [PLACE, { key: "location", value: "Home", source: "ui" }], "body");
+    expect(file.match(/^location:/gm)).toHaveLength(1);
+    expect(file).toContain("location: Home");
+  });
+
+  it("a stored value that is not a place writes nothing", () => {
+    expect(exportedNoteFile(NODE, [{ ...PLACE, value: "台北" }], "body")).not.toContain("location:");
+  });
+});
+
 describe("markdown.zip round trip", () => {
   it("export → import → export gives the same file (CJK tags, quoted titles, aliases, attributes)", () => {
     const attributes = [{ key: "aliases", value: '["MN","Plan: Q3"]', source: "frontmatter" }, { key: "rating", value: "5", source: "ui" }];

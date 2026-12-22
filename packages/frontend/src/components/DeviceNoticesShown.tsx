@@ -42,6 +42,8 @@ export default function DeviceNoticesShown({ state: { localCopy, newVersion, ser
       addToast(tn("1 change is still waiting on this device's local storage, so the page can't reload yet. Try again in a moment.", "{n} changes are still waiting on this device's local storage, so the page can't reload yet. Try again in a moment.", verdict.waiting), "error");
     } else if (verdict.kind === "typing") {
       addToast(t("The note changed just now, so the page didn't reload. Press reload again once it's saved."), "info");
+    } else if (verdict.kind === "offline") {
+      addToast(t("No network right now, so the new version can't load. Reload once you're back online."), "info");
     } else {
       addToast(t("Couldn't confirm your text is saved, so the page can't reload. Try again in a moment."), "error");
     }

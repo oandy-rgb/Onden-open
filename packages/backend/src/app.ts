@@ -41,6 +41,7 @@ import tagsRouter from "./routes/tags.js";
 import exportRouter from "./routes/export.js";
 import backupRouter from "./routes/backup.js";
 import bookmarkRouter from "./routes/bookmark.js";
+import placesRouter from "./routes/places.js";
 import pointerRouter from "./routes/pointers.js";
 import queryRouter from "./routes/query.js";
 import { mountModules } from "./modules/index.js";
@@ -465,6 +466,7 @@ app.route("/api/tags", tagsRouter);
 app.route("/api/export", exportRouter);
 app.route("/api/backup", backupRouter);
 app.route("/api/bookmark", bookmarkRouter);
+app.route("/api/nodes", placesRouter);
 app.route("/api/pointers", pointerRouter);
 app.route("/api/query", queryRouter);
 

@@ -39,13 +39,14 @@ describe("the _published attribute name", () => {
 
 describe("finding a note's picture", () => {
   const IMAGE_SYNTAX = /!\\\[|<img\\b/;
-  // ratchet:list EXCEPTIONS
-  const EXCEPTIONS: Record<string, string> = {
-    "components/siteFrame/SiteFrames.tsx": "splitCover() finds the cover's own line to remove it from the body; which image is the cover comes from firstImage",
-  };
-
   it("the website module and the site frames have no Markdown-image regex of their own", () => {
     const offenders = [...scan("modules/website", IMAGE_SYNTAX), ...scan("components/siteFrame", IMAGE_SYNTAX)];
-    expect(offenders.filter((file) => !(file in EXCEPTIONS))).toEqual([]);
+    expect(offenders).toEqual([]);
   });
+});
+
+it("the space navigation renderer only draws the supplied public labels and links", () => {
+  const file = join(SRC, "components/siteFrame/SpaceNavigation.tsx");
+  const source = code(readFileSync(file, "utf8"));
+  expect(source).not.toMatch(/lib\/(?:appStore|data|spaces)\b|\b(?:ContentNode|PublishedNode|SiteData)\b/);
 });

@@ -14,6 +14,12 @@
 很少用到的 writer 在第一次呼叫時才載入程式碼（`loadedOnFirstUse`），例如「拆成幾則」的 `noteSplitWriter`
 （[split-large-note-2026-12-05.md](proposals/split-large-note-2026-12-05.md)：它可以離線排隊，`lib/offlineWarmup` 先抓好它的程式碼）。
 
+工作區設定若整組延後載入，連續修改網站版面時第二次保存會讀到第一筆之前的版次。
+所以首頁與版面仍立即套用，只有需等伺服器的功能、訂閱空間、日界設定延後載入。
+例如 `workspaceWriter.setTime({ dayStartHour: 4 }, online)` 先進入同一工作區的日界寫入順序，
+確認連線與待送狀態再載入，伺服器收下後才更新畫面及本機副本。連續修改的「改回」取上一筆確認的值。
+離線暖機沿用 `loadOnlineWriters`，未能載入時也走原來的錯誤通知。
+
 ## 公開介面與隱藏的責任
 
 | 模組 | 畫面表達的意圖 | 模組負責 |

@@ -1,6 +1,6 @@
 # 任務的連結與嵌入（T6）
 
-> 狀態：現行（最後確認 2026-11-20）
+> 狀態：現行（最後確認 2026-12-01）
 > 涵蓋：packages/markdown/src/nodeRef.ts, packages/frontend/src/lib/taskRefs.ts, packages/frontend/src/lib/taskRefs.app.ts, packages/frontend/src/lib/embedDom.ts, packages/backend/src/services/wikilinkEdges.ts, packages/backend/src/modules/website/publishing/redaction.ts
 
 任務是隱藏節點（掛 `#task`），不在筆記樹，也不在前端的 `nodes`（在 `data.tasks`）。本文記錄筆記怎麼連到任務、
@@ -34,6 +34,8 @@
 
 - `wikilinkEdges.linkMatchesNodeSql` 多一個條件：`onden://node/<id>` 等於該節點 id。`syncWikilinkEdges`（一則，或搬空間時多則一起，同一條規則）、`relinkTarget`（目標端還原／改名後重算）共用，
   所以隱藏的任務節點也有邊與反向連結。讀取仍走各讀取入口的既有政策。
+- 任務建立時（有沒有內文都一樣）跑目標端的 `relinkTarget`：先寫好的 `onden://node/<id>`（離線時由客戶端先產生 id）在任務建立當下就有邊；
+  沒有內文的任務走 `wikilinkEdges.deriveNewNodeLinks`，有內文的走 `finishNewNote`。
 - `nodeSearch.searchNodes(…, { tasks: true })`（`GET /api/nodes/search?tasks=1`）才回傳任務，結果帶 `is_task`；預設仍不含任務，
   範圍限制照舊推進 SQL（`readableScopeSql`）。筆記樹（bootstrap `nodes`）仍排除任務（`notATaskNodeSql`）。
 - 發布：用 id 指到的連結沒有標題／slug／別名可比對，所以在 `redaction.ts` 一律變成無害文字（作者的別名文字或網站語言的佔位字，中文網站「（未公開）」），

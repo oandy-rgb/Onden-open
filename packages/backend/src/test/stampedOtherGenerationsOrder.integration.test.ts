@@ -4,7 +4,11 @@
 // new generation, held the same heads under different stamp rows and never converged (found by stampedBundleTwoProcess on seeds 100-601). The order is
 // dbUnits.ts latestGenerationFirst. Real databases: a PGlite each, or a database of the test server on a real Postgres; dropped after each test.
 import { afterEach, describe, expect, it } from "vitest";
+import { keyBetween } from "@onden/markdown/contract";
 import { q, withTransaction } from "../db.js";
+import { loadLocal } from "../spine/stampedMerge/dbRows.js";
+import { sourceOf, storeUnit } from "../spine/stampedMerge/dbUnits.js";
+import { inWinnerOrder } from "../spine/stampedMerge/unit.js";
 import { standAsideForImport } from "../spine/stamps.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
@@ -78,5 +82,50 @@ describe.skipIf(!isTestDatabase())("the heads of generations a row is not in", (
       return caught;
     }));
     expect(planted, "the planted stored form is caught").toMatch(/changed the database[\s\S]*"field": "deleted"/);
+  }, 600_000);
+});
+
+describe.skipIf(!isTestDatabase())("the order key of a note deleted for good", () => {
+  /** The note's `sort` heads on a node, its stamp row first. */
+  const sortHeads = (p: Peer, id: string) => onNode(p.node, async () => {
+    const of = async (table: string) => (await q<{ k: string }>(`SELECT origin || ':' || seq AS k FROM ${table} WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'sort'`, [p.ws, id])).rows.map((r) => r.k);
+    return { stampRow: await of("sync_stamps"), others: await of("sync_stamp_heads") };
+  });
+
+  // issue #2781. A note that is here shows the key written with its parent, whatever its time (rules/place.ts placedSort). One deleted for good shows none: the
+  // two writes its delete had not held are kept in winner order, on the node that held the note and on the one that takes them when it is gone already
+  it("a move and a later reorder made apart are kept in one order on every node, however each came to hold them", async () => {
+    const [a, b, c] = await threePeers(open);
+    const parent = crypto.randomUUID(), id = crypto.randomUUID();
+    await make(a!, parent, "parent"); await make(a!, id, "moved");
+    await exchange(a!, b!); await exchange(a!, c!);
+    await onNode(b!.node, () => b!.call("PATCH", `/api/nodes/${id}`, { parent_id: parent }));
+    await withClockAhead(5 * 60_000, () => onNode(c!.node, async () => {
+      const key = (await q<{ order_key: string }>(`SELECT order_key FROM content_nodes WHERE id = $1`, [id])).rows[0]!.order_key;
+      await c!.call("PATCH", `/api/nodes/${id}`, { order_key: keyBetween(key, null) });
+    }));
+    await exchange(c!, b!);
+    const here = await sortHeads(b!, id);
+    expect([here.stampRow.length, here.others.length], "control: B, where the note is, holds both keys").toEqual([1, 1]);
+    const move = here.stampRow[0]!, reorder = here.others[0]!;
+    await assertCanonicalStore(b!, { label: "B while the note is here" });
+    // A deletes the note for good having seen neither write, then takes both
+    await trash(a!, id); await purge(a!, id);
+    await exchange(b!, a!); await exchange(c!, a!);
+    for (let round = 0; round < 2; round++) for (const [x, y] of [[a, b], [a, c], [b, a], [c, a]] as const) await exchange(x!, y!);
+    for (const p of [a!, b!, c!]) expect(await sortHeads(p, id), `${p.name}: the later write is the stamp row`).toEqual({ stampRow: [reorder], others: [move] });
+    await assertCanonicalStores([a!, b!, c!]);
+    await expectSameStoredForm(a!, b!, "A and B"); await expectSameStoredForm(a!, c!, "A and C");
+    // negative control of the check: the same heads stored the other way round on A are caught on A alone (in a transaction that is rolled back)
+    const planted = await onNode(a!.node, () => withTransaction(async () => {
+      await q(`SAVEPOINT planted`);
+      await standAsideForImport(a!.ws, "merge");
+      const unit = (await loadLocal(a!.ws, sourceOf("content_nodes"), [id])).get(id)!.state!.own.get("sort")!;
+      await storeUnit(a!.ws, { table: "content_nodes", row: id, field: "sort" }, inWinnerOrder(unit).reverse(), undefined, false, true);
+      const caught = await assertCanonicalStore(a!, { label: "planted" }).then(() => null, (e: unknown) => (e as Error).message);
+      await q(`ROLLBACK TO SAVEPOINT planted`);
+      return caught;
+    }));
+    expect(planted, "the planted order is caught").toMatch(/changed the database[\s\S]*"field": "sort"/);
   }, 600_000);
 });

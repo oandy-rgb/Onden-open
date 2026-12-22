@@ -4,6 +4,7 @@
   "description": "Real-browser e2e for the surface build. The playwright LIB + test runner are pinned here; the matching browsers + system libs come from the playwright docker image (the host lacks them and there is no sudo).",
   "devDependencies": {
     "@playwright/test": "1.60.0",
+    "fflate": "0.8.3",
     "jszip": "3.10.1",
     "playwright": "1.60.0"
   }

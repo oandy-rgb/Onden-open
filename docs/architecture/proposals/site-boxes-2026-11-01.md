@@ -80,7 +80,7 @@ createWidgetRegistry(extra: WidgetDef[]): WidgetRegistry   // 內建 + 模組提
 | 精選 | `featured` | section | 清單／卡片 | 至少一篇標了「精選」的文章 |
 | 訂閱 | `subscribe` | hero, section | RSS | 一定有（電子報這次不做） |
 | 資訊行 | `meta` | meta | 日期・閱讀時間／日期・標籤／全部／成熟度・日期 | 一定有 |
-| 目錄 | `toc` | side | 清單 | 文章有 **3 個以上**標題（`TOC_MIN_HEADINGS`）；窄螢幕不畫 |
+| 目錄 | `toc` | side | 清單 | 一般盒子只列第二、三級標題，滿 3 個才顯示（`TOC_MIN_HEADINGS`），窄螢幕不畫。唯讀空間另列第一級及各級橫線，窄螢幕可展開 |
 | 側註 | `sidenotes` | side | 放在旁邊 | 文章有註腳；窄螢幕不畫 |
 | 檔案樹 | `tree` | side | 階層 | 有筆記放在另一篇之下 |
 | 反向連結 | `backlinks` | noteEnd | **附引用的那一句**／只有標題 | 有其他已發布筆記連到這篇 |
@@ -95,6 +95,7 @@ createWidgetRegistry(extra: WidgetDef[]): WidgetRegistry   // 內建 + 模組提
 幾個要說清楚的定義：
 
 - **文章** = 網站上已發布的筆記，扣掉首頁筆記和「標籤自己的筆記」（`tag_pages` 的 id）。「最近更新」「全部文章」「最新一篇」都從這組取。
+- 一般頁首的「最近更新」通往完整文章清單（`/site/updates/recent/`）。獨立頁與首頁零件共用 `NoteRows` 和內容更新日排序。首頁仍限十篇，極簡頁首仍不顯示導覽。
 - **成熟度**目前**沒有儲存的屬性**。第一版用標籤名稱判斷：幼苗（`幼苗`／`seedling`）、生長中（`生長中`／`budding`）、常青（`常青`／`evergreen`），取最高的一個；沒有就不標。要改成正式屬性時只換 `maturityOf`。
 - **精選** = 標了 `精選`／`Featured` 的文章，同樣先用標籤，之後可換成屬性。
 - **日期**沿用 `date_tags`（預設 `文章`）：筆記帶其中一個標籤才顯示建立日；沒有就顯示「更新於 …」。

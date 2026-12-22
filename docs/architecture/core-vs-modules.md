@@ -22,7 +22,7 @@
 
 ## 已經是模組
 
-可關閉：`review`、`rss`、`website`、`skills`、`semantic`、`daily`、`tasks`、`external_calendars`（外部行事曆；日記或任務任一個開著才能開）、
+可關閉：`review`、`rss`、`website`、`skills`、`semantic`、`daily`、`tasks`、`external_calendars`（外部行事曆；日記或任務任一個開著才能開）、`map`（地圖，預設關）、
 `ai`（預設關著，同意一次才開；`skills` 依賴它）。
 永遠開著（這是明確決定，測試鎖住清單）：視圖版面 `table`／`kanban`／`calendar`／`gallery`、白板 `canvas` 與簡報 `slides`（業主 2026-11-15）。
 內建、沒有開關：`capture`（收件匣）、`graph`（關係圖）、`importers`（匯入）、`handwriting`（手寫）。

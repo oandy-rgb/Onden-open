@@ -155,6 +155,8 @@ type World = {
   reviewTag: string; day: string; block: string;
   /** a device's request to be added to A (waiting), and the device A admitted (transport batch 8) */
   peerRequest: string;
+  /** the edition of A's site */
+  edition: string;
   /** every needle A holds: canaries, slugs, media file, uuids of every object */
   allNeedles: string[];
   restrictedNeedles: string[];
@@ -372,6 +374,7 @@ function fillParam(path: string, name: string, g: Group, w: World): string {
     case "action": return "retry";
     case "functionId": return "skills";
     case "requestId": return w.peerRequest;
+    case "snapshotId": return w.edition;
     default:
       throw new Error(
         `crossWorkspaceReadSweep: no value for :${name} in ${path} — extend fillParam() so the sweep can aim this route at A's objects`,
@@ -672,7 +675,7 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
     const attrKey = "sweepattr";
     const restrictedIds = [...await harvestRestricted(A.ws, restrictedSpace), ...await harvestRestricted(A.ws, restoredSpace)];
     W = {
-      A, B, C, open, restricted, restoredSpace, peerRequest, agent: agent.id, invite: invited.id, calendar: calendarId, upload, job: job.id, reviewTag, day, block, member: member.id, memberExternalId, memberToken, media: stored.filename, feed, article, space, restrictedSpace, attrKey,
+      A, B, C, open, restricted, restoredSpace, peerRequest, edition: snapshotId, agent: agent.id, invite: invited.id, calendar: calendarId, upload, job: job.id, reviewTag, day, block, member: member.id, memberExternalId, memberToken, media: stored.filename, feed, article, space, restrictedSpace, attrKey,
       allNeedles: [...new Set([...canaries, ...harvested, stored.filename, temporary.sessionId, temporary.credential, temporaryActor])],
       // Tags are workspace-wide (not in a space), so their names are not secret from a member.
       restrictedNeedles: ["Title", "Body", "Para", "Item", "AttrValue", "Child", "ChildBody", "Task", "TaskBody", "Canvas", "NoteView",

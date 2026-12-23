@@ -72,6 +72,7 @@
     border-radius: var(--ac-radius-full);
     background: var(--ac-accent);
     color: var(--ac-accent-ink);
+    /* appearance-ok css-surface-frame: a round button raised above the bar, not a surface */
     box-shadow: var(--ac-shadow-modal);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
@@ -108,7 +109,7 @@
     top: -8px;
     z-index: var(--z-local-1);
     padding: var(--ac-space-4) var(--ac-space-2) var(--ac-space-5);
-    background: var(--ac-surface);
+    background: var(--ac-elevated);
   }
   .mobile-more-header .ui-sheet-header__title {
     font-family: var(--ac-font-display);

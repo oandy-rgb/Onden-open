@@ -345,6 +345,7 @@
       "rules": [
         "fe-native-element:dialog",
         "fe-css-position-fixed",
+        "fe-css-surface-frame",
         "fe-ts-position-fixed",
         "guard:interactionOwners"
       ],
@@ -366,6 +367,7 @@
       "replaces": "自己貼在畫面底邊的卡片",
       "rules": [
         "fe-css-position-fixed",
+        "fe-css-surface-frame",
         "guard:sheet"
       ],
       "why": "手機從底部升起的面板用它。它處理鍵盤彈出時的高度、拖曳收起與安全區；自己貼底的卡片會被鍵盤蓋住。"
@@ -386,6 +388,7 @@
       "replaces": "自己做的非 modal 底部面板",
       "rules": [
         "fe-css-position-fixed",
+        "fe-css-surface-frame",
         "guard:sheet"
       ],
       "why": "它是 Sheet 的非 modal 版本：頁面照樣可以捲動與打字，面板自己會貼在底部導覽或鍵盤上方，三種高度的拖曳也在裡面。Esc 與返回由呼叫者走 useDismiss。"
@@ -431,6 +434,7 @@
       "replaces": "手寫的下拉選單、右鍵選單、position: fixed 的浮層，以及自己算「不超出視窗」（innerWidth - width）",
       "rules": [
         "fe-css-position-fixed",
+        "fe-css-surface-frame",
         "guard:ui-owners",
         "fe-floating-clamp"
       ],

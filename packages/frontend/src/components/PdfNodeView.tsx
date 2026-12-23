@@ -506,7 +506,7 @@ export default function PdfNodeView({
         )}
         {tip?.page === pageNumber && (
           <div
-            className="pdf-node-selection-tips"
+            className="pdf-node-selection-tips ui-surface--float"
             style={{ "--pdf-tip-x": tip.fx, "--pdf-tip-y": tip.fy } as CSSProperties}
             // preventDefault keeps the browser selection alive through the
             // click — otherwise mousedown collapses it and the tip unmounts

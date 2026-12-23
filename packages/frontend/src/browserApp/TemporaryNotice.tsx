@@ -56,7 +56,7 @@ export default function TemporaryNotice({ client, media }: { client: WorkerClien
   if (!open) return null;
   return (
     <Modal label={t("Temporary session")} onClose={() => setOpen(false)} busy={busy}>
-      <div className="trial-dialog">
+      <div className="trial-dialog ui-surface--modal">
         <h3 className="trial-dialog-title">{t("Temporary session: nothing stays on this computer")}</h3>
         <p>{t("What you write and the files you add here are not saved on this computer. Closing or reloading this tab removes them. Download them before you leave.")}</p>
         <p className={`trial-dialog-status${unsent ? " trial-dialog-status--attention" : ""}`} role="status">

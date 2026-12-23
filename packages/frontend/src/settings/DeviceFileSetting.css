@@ -7,10 +7,7 @@
   width: 460px;
   max-width: 100%;
   padding: var(--ac-space-8);
-  border-radius: var(--ac-radius-lg);
-  background: var(--ac-surface);
   color: var(--ac-ink);
-  box-shadow: var(--ac-shadow-float);
 }
 .device-file-dialog p { margin: 0; line-height: var(--ac-lh-ui); }
 .device-file-title { margin: 0; font-size: var(--ac-fs-lg); }

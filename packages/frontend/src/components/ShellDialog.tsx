@@ -19,7 +19,7 @@ export default function ShellDialog({ label, className, busy = false, sheet, onC
   }
   return (
     <Modal label={label} className="shell-dialog-layer" busy={busy} onClose={onClose}>
-      <div className={`shell-dialog ${className}`}>
+      <div className={`shell-dialog ui-surface--modal ${className}`}>
         <div className="shell-dialog-content">{children}</div>
       </div>
     </Modal>

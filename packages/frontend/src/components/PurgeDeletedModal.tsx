@@ -78,7 +78,7 @@ export default function PurgeDeletedModal({ nodeId, onClose, onPurged }: Props) 
 
   return (
     <Modal label={t("Delete for good")} role="alertdialog" className="confirm-dialog-backdrop" busy={busy} onClose={onClose}>
-      <div className="confirm-dialog purge-dialog" data-testid="purge-dialog">
+      <div className="confirm-dialog ui-surface--modal purge-dialog" data-testid="purge-dialog">
         <h3 className="confirm-dialog-title">
           {preview ? t("Delete “{title}” for good?", { title: displayTitle(title) }) : t("Delete for good")}
         </h3>

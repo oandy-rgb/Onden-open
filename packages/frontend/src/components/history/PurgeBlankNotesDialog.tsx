@@ -19,7 +19,7 @@ export default function PurgeBlankNotesDialog({ count, skipped, busy, error, onC
   const t = useT();
   return (
     <Modal label={t("Delete blank notes for good")} role="alertdialog" className="confirm-dialog-backdrop" busy={busy} onClose={onClose}>
-      <div className="confirm-dialog" data-testid="purge-blank-dialog">
+      <div className="confirm-dialog ui-surface--modal" data-testid="purge-blank-dialog">
         <h3 className="confirm-dialog-title">{t("Delete {n} blank notes for good?", { n: count })}</h3>
         <p className="confirm-dialog-message">{t("They have no title and no text. This cannot be undone from History.")}</p>
         {skipped > 0 && <p className="confirm-dialog-message">{t("{n} more you can't delete for good stay in the list.", { n: skipped })}</p>}

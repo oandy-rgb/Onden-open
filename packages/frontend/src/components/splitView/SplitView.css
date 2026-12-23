@@ -131,6 +131,7 @@
   z-index: var(--z-local-6);
   left: var(--split-quote-x);
   top: var(--split-quote-y);
+  /* appearance-ok css-surface-frame: a button floating over the selected text, not a surface */
   box-shadow: var(--ac-shadow-float);
 }
 

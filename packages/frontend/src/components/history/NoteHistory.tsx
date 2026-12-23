@@ -248,7 +248,7 @@ export function NoteHistory({ node, versions: initialVersions = NO_VERSIONS, ini
   const restoredFrom = point.restoredFrom ? versions.find((v) => v.id === point.restoredFrom) : null;
 
   const screen = (
-      <div className={inline ? "nh nh--inline" : "nh"} ref={root} tabIndex={-1} {...(inline ? { role: "region", "aria-label": t("Version history") } : {})}>
+      <div className={inline ? "nh nh--inline" : "nh ui-surface--modal"} ref={root} tabIndex={-1} {...(inline ? { role: "region", "aria-label": t("Version history") } : {})}>
         <header className="nh-top">
           {!inline && <Pressable className="nh-icon" onClick={close} aria-label={t("Back")} disabled={working}><ArrowLeft size={20} /></Pressable>}
           <div className="nh-top-title">

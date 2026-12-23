@@ -122,7 +122,7 @@
   .view-pane-fill { padding-bottom: 0; }
 }
 /* Held by a finger: raised, like a lifted sidebar row. */
-.view-tab--lifted { opacity: 1; transform: scale(1.05); box-shadow: var(--ac-shadow-float); -webkit-touch-callout: none; }
+.view-tab--lifted { opacity: 1; transform: scale(1.05); /* appearance-ok css-surface-frame: a tab lifted while it is dragged, not a surface */ box-shadow: var(--ac-shadow-float); -webkit-touch-callout: none; }
 
 /* A phone's row of tabs: inside the page above its title (NotesWorkspace), so it scrolls away with it. Tabs are drawn
    40px tall; the invisible ::before grows each hit area to 44px, so the row (2px padding above and below) is 44px. Sideways

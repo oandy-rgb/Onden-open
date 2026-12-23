@@ -884,7 +884,7 @@ function KnowledgeWorkspace({
         )}
 
         {multiSel.length >= 2 && (
-          <div className="canvas-align-bar">
+          <div className="canvas-align-bar ui-surface--float">
             <span className="canvas-align-count">{t("{n} cards selected", { n: multiSel.length })}</span>
             <Button variant="ghost" size="sm" onClick={() => setCardsFolded(multiSel, !allFolded(multiSel))}>
               {allFolded(multiSel) ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
@@ -922,7 +922,7 @@ function KnowledgeWorkspace({
         )}
 
         {canvasSearch !== "" && (
-          <div className="canvas-search-bar">
+          <div className="canvas-search-bar ui-surface--float">
             <SearchField ref={canvasSearchRef} label={t("Search cards…")} value={canvasSearch} onValueChange={setCanvasSearch} autoFocus
               onKeyDown={(e) => e.stopPropagation()} onEscape={() => setCanvasSearch("")} />
           </div>

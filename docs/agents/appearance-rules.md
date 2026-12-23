@@ -71,6 +71,7 @@
 | 斷點 `breakpoint` | 600、900、1280 | `fe-css-media-width`（只擋**寬度**條件） | 3 個；`height`、`orientation` 等沒人管 |
 | 容器寬度 `container-width`（`@container` 的寬度條件） | 暫沿用 600、900、1280；**容器刻度待擁有者決定** | `fe-css-container-width`：**5 條／5 檔**（凍住現況，只准減；偵測與 `@media` 是同一個函式，只是規則 id 分開，因為 `@media` 那條是嚴格模式，而容器量的是面板、卡片、對話框，不是視窗；目前 13 處 `@container`，8 處已在三個刻度上，5 處不在：1180、719、480、560、440） | 寬度條件 8 種（440、480、560、600、719、900、1180、1280） |
 | 固定位置 `position-fixed` | 只准 `components/ui` | `fe-css-position-fixed` | — |
+| 打開的東西的外框 `surface-frame`（第三十三批） | 彈出選單、下拉、提示泡泡、日期選擇、提示訊息卡＝一種 `float`；對話框＝一種 `modal`；底部面板＝一種 `sheet`。陰影、底、框、圓角只在 `components/ui/ui.css` 寫一次 | `fe-css-surface-frame`：**0 處**（`--ac-shadow-float`／`-modal`／`-sheet` 只准出現在 `components/ui/`；不是「打開的東西」的用法逐條用 `appearance-ok` 寫理由，見 §4.10） | 每個彈出、對話框、面板檔各寫一份，圓角 md／lg 與底色 surface／elevated 混用 |
 
 **寫在程式裡的樣式（2026-12-06，外觀守門一）**：同一批種類也管 `.ts`／`.tsx` 裡的樣式物件，規則 id 是 `fe-ts-*`（把 `fe-css-*` 的 `css` 換成 `ts`：`fe-ts-spacing`、`fe-ts-color`…，含顏色、圓角、陰影、字級、層級、`position: fixed`）。**今天凍結 109 處／24 檔**（間距 21、圓角 13、字重 12、透明度 12、邊框粗細 10、行高 10、字體 6、字級 4、陰影 4、焦點框 2、動畫時間 1、緩動 1、顏色字面值 13），逐檔計數、只准減；其中 `fe-ts-control-height`、`fe-ts-letter-spacing`、`fe-ts-max-width`、`fe-ts-z-index`、`fe-ts-position-fixed` 今天是 0，維持嚴格模式（任何一處就失敗）。下一批「搬到統一數值」的清單就是 `scripts/allowlist-baseline.json` 裡的 `fe-ts-*`。
 
@@ -210,6 +211,18 @@ A 幾乎沒有陰影：層次靠留白與細線。
 | `modal` | 對話框 | `--ac-shadow-modal` |
 | `sheet` | 手機底部面板 | `--ac-shadow-sheet` |
 | 狀態標記 | `--ac-ring`（選取）、`--ac-focus-ring`、`--ac-bar-start`（提示框左線 3px）、`--ac-bar-bottom`（分頁底線 2px）、`--ac-edge-up` | 其餘 `--ac-ring-*`、`--ac-inset-ring*`、`--ac-bar-top`、`--ac-shadow-swatch-*`、`--ac-shadow-picker-thumb`（取色器專用，不算介面陰影，歸「使用者內容」）取消或併入 |
+
+**打開的東西的外框（第三十三批）**：每一種只留一種，寫在 `components/ui/ui.css`，各處不再自己畫底、框、圓角、陰影：
+
+| 種類 | 外框 | 怎麼用 |
+| --- | --- | --- |
+| 浮動（選單、下拉、提示泡泡、日期選擇、提示訊息卡） | `--ac-elevated` 底、細框、`--ac-radius-md`、`float` | `Popover`／`Menu` 自己帶；不是 `Popover` 的浮動物件加 `ui-surface--float` |
+| 對話框 | `--ac-surface` 底、細框、`--ac-radius-lg`、`modal` | `Modal` 裡的卡片加 `ui-surface--modal`；`Sheet` 在寬螢幕的置中卡片自己帶 |
+| 底部面板 | `--ac-elevated` 底、只有上框、上方 16px 圓角、`sheet` | `Sheet`（手機）、`DockedSheet`、選單改成面板時自己帶 |
+
+選色的理由：浮動的選 `--ac-elevated`，因為所有選單（`Popover`）本來就是它，也是 `tokens.css` 註解寫的「選單、浮層」；對話框選 `--ac-surface`（現在最多的寫法）；底部面板也選 `--ac-elevated`：面板裡的格子與列用 `--ac-raised`，面板若用 `--ac-surface`，淺色只差 2、深色格子反而比面板亮，按鈕邊界就看不見（審查截圖）。內距不統一：對話框內容的內距各不相同（6 或 8），由內容自己決定；浮動的 `Popover` 本來就是 `--ac-space-2`。
+提示訊息（toast）的底色跟著種類變，所以只有它保留自己的陰影宣告（`appearance-ok`）；其他提示卡（寫入失敗、新裝置、時區詢問）用浮動的一種。
+`appearance-ok css-surface-frame` 只給「不是打開的東西」：畫布上的卡片與章節、小地圖、被拖起來的分頁、投影片本體、圓形按鈕、跟著文字顏色反轉的泡泡。
 
 **只能由普查看到**：`filter: drop-shadow()`、疊出來的 `outline` 假陰影、編輯器注入的陰影。
 
@@ -352,6 +365,7 @@ A 幾乎沒有陰影：層次靠留白與細線。
 | `fe-css-control-height` | **選擇器像控制項**的 `height`／`min-height`／`block-size` 的 px／rem 字面值（定義與看不到的見 §4.11） | `var()`、`auto`、`%`、`em`、0 | `--ac-control-sm`／`md`（28／32）、`--ac-tap`（44） |
 | `fe-css-max-width` | `max-width`／`max-inline-size` 的 px／rem／em／ch 字面值（分不出是不是文字欄） | `%`、`vw`、`none`、`var()` | `--ac-prose-max`（640）、`--ac-list-max`（720）、`--ac-width-sm`／`md`／`lg`（320／400／560） |
 | `fe-css-focus-ring` | `outline`、`outline-offset`、`outline-width`、`outline-style` 的長度或線型字面值；`:focus`／`:focus-visible`／`:focus-within` 規則裡沒有引用「名字含 focus 的 token」的 `box-shadow` | `none`、0、`var()`；`box-shadow: none` | `outline: var(--ac-focus-outline)` 加 `--ac-focus-offset`／`--ac-focus-inset` |
+| `fe-css-surface-frame` | `box-shadow` 引用 `--ac-shadow-float`、`--ac-shadow-modal`、`--ac-shadow-sheet`（偵測 `surfaceFrameShadows`，寫在 `appearanceLook.mjs`） | `components/ui/`（與 `fe-css-position-fixed` 同一份主人表）；宣告正上方的 `appearance-ok css-surface-frame: <理由>` | `ui-surface--float`／`--modal`，或 `Popover`、`Modal`、`Sheet` 本身 |
 | `fe-css-state-look` | 選取規則或 `:hover` 規則（看元素本身）的 `background`／`background-color`／`box-shadow`：滑過用了 `--ac-overlay-hover` 以外的值，或選取用了 `--ac-selected`／`--ac-accent`／`--ac-bar-bottom`／卡片與色票選取 token 以外的值（含 `--ac-overlay-hover`、字面顏色、`color-mix()`） | `transparent`、`none`、繼承類關鍵字；`appearance-ok` 附理由 | 角色表見 §4.19 |
 | `fe-icon-size` | 圖示元素（lucide 匯入、`...Icon` 元件、指到圖示的區域名字）的 `size={n}`（或 `size="n"`、`x ? 18 : 15` 的每個數字）字面值，**不是 12、16、20、24** | 變數；不是圖示的元件（`<Background size={1}>`） | 12／16／20／24（常數 `lib/iconSize.ts` 之後建立） |
 | `fe-icon-stroke` | 同上的圖示元素的 `strokeWidth` 字面值，**不是 1.5** | 變數 | 1.5 |

@@ -336,6 +336,7 @@
     "styles/embeds.css": 4,
     "styles/global.css": 9
   },
+  "fe-css-surface-frame": {},
   "fe-css-state-look": {},
   "fe-css-z-index": {},
   "fe-editor-scroll-margin": {},

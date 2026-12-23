@@ -73,7 +73,7 @@ export default function TagDeleteConfirm({ tag, onDeleteNode, onDone, onCancel }
   if (!preview) return null;
   return (
     <Modal label={t("Delete #{name}?", { name: tag.name })} role="alertdialog" className="confirm-dialog-backdrop" busy={deleting} onClose={onCancel}>
-      <div className="confirm-dialog">
+      <div className="confirm-dialog ui-surface--modal">
       <p className="schema-lens-delete-headline">
         {preview.unknown
           ? t("Delete #{name}?", { name: tag.name })

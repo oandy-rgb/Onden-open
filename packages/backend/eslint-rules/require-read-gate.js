@@ -175,6 +175,7 @@ const INTERNAL = {
   "services/reservedTags.ts": "reserved-tag id lookup/adoption by role key (task, subscription, workspace-config, page); returns ids only, serves no node content",
   "services/siteConfig.ts": "site-config node lookup (publish settings), not node content",
   // Files that read only the note data tables (node_attributes, blobs, note_versions, node_edges), see NOTE_DATA_TABLES below.
+  "db.ts": "giving up an unfinished join deletes every stored text once no workspace is left (discardUnfinishedJoins); serves nothing",
   "modules/importers/markdown/note.ts": "import write path: reads the drawing attributes and the `_published` flag of the note being imported or updated, to decide what to write; serves nothing",
   "services/attributeWrites.ts": "write path: the attribute is read FOR UPDATE under the event lock to decide the write; the conflict revert runs only for a note the actor can read (EVENT_READS: canReadNode); serves nothing",
   "services/backupSystemAttrs.ts": "backup restore write path: reads a restored task's `_task_*` fields to write the difference; serves nothing",

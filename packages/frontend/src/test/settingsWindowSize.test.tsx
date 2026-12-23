@@ -29,6 +29,6 @@ describe("settings window size", () => {
       expect(modal.getAttribute("style")).toBeNull();
       expect(document.querySelector<HTMLElement>(".settings-content")!.getAttribute("style")).toBeNull();
     }
-    expect(classes).toBe("settings-modal");
+    expect(classes).toBe("settings-modal ui-surface--modal");
   });
 });

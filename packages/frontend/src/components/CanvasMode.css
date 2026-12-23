@@ -42,9 +42,6 @@
   display: flex;
   align-items: center;
   gap: var(--ac-space-4);
-  background: var(--ac-surface);
-  border-radius: var(--ac-radius-md);
-  box-shadow: var(--ac-shadow-float);
   min-width: 260px;
 }
 .canvas-empty-hint {
@@ -120,6 +117,7 @@
   background: color-mix(in srgb, var(--ac-accent) 10%, var(--ac-surface));
   border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-accent) 35%, var(--ac-line));
   border-radius: var(--ac-radius-sm);
+  /* appearance-ok css-surface-frame: a canvas banner tinted with the accent, always shown, not something opened */
   box-shadow: var(--ac-shadow-float);
 }
 .canvas-cap-dismiss {
@@ -142,10 +140,6 @@
 .canvas-add-popover {
   width: min(320px, calc(100vw - 24px));
   max-height: min(480px, calc(100dvh - var(--ac-topbar-height)));
-  background: var(--ac-surface);
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-lg);
-  box-shadow: var(--ac-shadow-float);
   padding: var(--ac-space-4);
   display: flex;
   flex-direction: column;
@@ -198,10 +192,6 @@
   display: flex;
   align-items: center;
   gap: var(--ac-space-1);
-  background: var(--ac-surface);
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-md);
-  box-shadow: var(--ac-shadow-float);
   padding: var(--ac-space-2);
 }
 .canvas-align-bar button {

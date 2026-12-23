@@ -35,7 +35,7 @@ export default function TransferOwnershipDialog({ candidates, onClose }: { candi
 
   return (
     <Modal label={t("Transfer ownership")} className="confirm-dialog-backdrop" busy={busy} onClose={onClose}>
-      <form className="confirm-dialog" onSubmit={(e) => { e.preventDefault(); void transfer(); }}>
+      <form className="confirm-dialog ui-surface--modal" onSubmit={(e) => { e.preventDefault(); void transfer(); }}>
         <h2 className="confirm-dialog-title">{t("Transfer ownership")}</h2>
         {candidates.length === 0 ? (
           <p className="confirm-dialog-message">{t("Only someone who has already signed in can become the owner. Invite a person first.")}</p>

@@ -24,6 +24,7 @@ const CSS_META: Record<CssRule, RuleMeta> = {
   "css-media-width": { what: "a @media width other than 600 / 900 / 1280px", owner: "one of the three breakpoints (600, 900, 1280px)" },
   "css-container-width": { what: "a @container width other than 600 / 900 / 1280px (the container scale is not decided yet; the count may only go down)", owner: "one of the three breakpoints (600, 900, 1280px)" },
   "css-position-fixed": { what: "position: fixed", owner: "an overlay from components/ui (Modal, Sheet, Popover, Toast)" },
+  "css-surface-frame": { what: "the frame shadow of a floating surface, dialog or sheet (--ac-shadow-float / -modal / -sheet)", owner: "the surface from components/ui (Popover, Modal, Sheet, or the ui-surface--* class); a shadow on something that is not a surface takes /* appearance-ok css-surface-frame: <reason> */" },
   "css-spacing": { what: "a literal padding / margin / gap", owner: "a --ac-space-* token, or 0 / auto" },
   "css-line-height": { what: "a literal line-height", owner: "an --ac-lh-* token, or normal / inherit" },
   "css-font-weight": { what: "a literal font-weight", owner: "an --ac-fw-* token (outside @font-face)" },
@@ -83,7 +84,7 @@ export function frontendViolations(rel: string, source: string): Violation[] {
   if (rel.endsWith(".css")) {
     if (inOwners(rel, Object.keys(CSS_EXEMPT))) return [];
     return cssViolations(source, rel)
-      .filter(({ rule }) => !(rule === "css-position-fixed" && inOwners(rel, FIXED_POSITION_OWNERS)) && !(rule === "css-color" && inOwners(rel, Object.keys(COLOR_DATA_OWNERS))))
+      .filter(({ rule }) => !(rule === "css-position-fixed" && inOwners(rel, FIXED_POSITION_OWNERS)) && !(rule === "css-surface-frame" && inOwners(rel, FIXED_POSITION_OWNERS)) && !(rule === "css-color" && inOwners(rel, Object.keys(COLOR_DATA_OWNERS))))
       .map(({ rule, line }) => make(`fe-${rule}`, line));
   }
   const out = rel.endsWith(".tsx") && !inOwners(rel, Object.keys(CSS_EXEMPT))

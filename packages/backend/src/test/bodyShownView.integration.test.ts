@@ -22,7 +22,8 @@
 // `save` writes it on the writer's node right after the write, as that batch's trigger does.
 // SAFETY: databases made from the migrated template; nothing shared is touched.
 import { afterEach, describe, expect, it } from "vitest";
-import { q } from "../db.js";
+import { migrate, q } from "../db.js";
+import { abandonJoin, applyJoinPage, databaseJoinReadiness, finishJoin, startJoin } from "../services/stampedJoin.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
 import { exchange, peerStateOf, resendAll, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
@@ -84,6 +85,33 @@ async function world(): Promise<{ peers: Peer[]; id: string }> {
 }
 
 describe.skipIf(!isTestDb)("a note changed on two devices shows its heads merged, as a view", () => {
+  // #3072. "Done" is preceded by working out what a note with two versions shows, which stores that text in `blobs`. A blob hangs on no workspace, so removing
+  // the half-filled one has to take it too, or the database is never taken for empty again (join_not_empty, rows_of_blobs).
+  it.each([
+    ["a restart", (node: RealNode, _ws: string) => onNode(node, () => migrate({ seedNativeActor: true }))],
+    ["a cancel", (node: RealNode, ws: string) => onNode(node, () => abandonJoin(ws))],
+  ])("10: a join given up by %s just before done leaves a database that can join, the stored merged text gone with it", async (_how, giveUp) => {
+    const { peers, id } = await world();
+    const [a, b] = peers as [Peer, Peer];
+    await save(a, id, edit("First", "First, by A."), BASE);
+    await save(b, id, edit("Third", "Third, by B."), BASE);
+    await exchange(b, a);
+    const cap = await capture(a.node, a);
+    const d = await openNode("d");
+    open.push(d);
+    await onNode(d, () => startJoin({ workspaceId: a.ws, sourceNode: cap.summary.source, cutSeq: cap.summary.cut, personActorId: a.owner.id, former: cap.summary.former, brought: cap.summary.brought }));
+    for (const page of cap.pages) await onNode(d, () => applyJoinPage(page));
+    // one page more than arrived: everything before the "done" transaction has committed, "done" has not (a process that dies there leaves the same)
+    await expect(onNode(d, () => finishJoin({ workspaceId: a.ws, pages: cap.pages.length + 1, digest: cap.summary.digest, localLogin: null }))).rejects.toThrow(/did not arrive/);
+    const blobs = () => onNode(d, async () => (await q(`SELECT 1 FROM blobs`)).rows.length);
+    expect(await blobs(), "the text the note shows was stored").toBeGreaterThan(0);
+    await giveUp(d, a.ws);
+    expect(await onNode(d, () => databaseJoinReadiness())).toMatchObject({ ready: true });
+    expect(await blobs()).toBe(0);
+    await fillFrom(d, a, cap);
+    expect((await projection({ ...a, name: "D", node: d })).map((r) => r.markdown)).toEqual((await projection(a)).map((r) => r.markdown));
+  }, 90_000);
+
   it("1, 4, 5: different paragraphs: the same merged text on both, read by the editor, search and links; nothing written; pure; never sent", async () => {
     const { peers, id } = await world();
     const [a, b, c] = peers as [Peer, Peer, Peer];

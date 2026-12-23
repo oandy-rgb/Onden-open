@@ -61,7 +61,7 @@ export default function TimeZoneAsk() {
 
   return (
     <TopLayerPortal>
-      <aside className={`${layerClass.fixed} time-zone-ask`} role="status" aria-label={t("Time zone")}>
+      <aside className={`${layerClass.fixed} time-zone-ask ui-surface--float`} role="status" aria-label={t("Time zone")}>
         <p className="time-zone-ask-text">
           {question.kind === "set"
             ? t("Set Onden's time zone to {place}?", { place })

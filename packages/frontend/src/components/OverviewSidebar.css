@@ -18,9 +18,6 @@
   min-height: var(--sb-overlay-h, 34px);
   width: var(--sb-overlay-w, auto);
   border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-accent) 35%, var(--ac-line));
-  border-radius: var(--ac-radius-md);
-  background: var(--ac-surface);
-  box-shadow: var(--ac-shadow-float);
   opacity: var(--ac-opacity-dim);
   pointer-events: none;
   padding: var(--ac-space-4) var(--ac-space-4);

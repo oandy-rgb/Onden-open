@@ -36,7 +36,7 @@
 .map-pin:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 .map-canvas-note { position: absolute; inset: auto var(--ac-space-5) var(--ac-space-5); margin: 0; color: var(--ac-muted); }
 .map-canvas-card { position: absolute; left: clamp(130px, var(--card-x), calc(100% - 130px)); top: var(--card-y); transform: translate(-50%, calc(-100% - 18px)); width: 240px; }
-.map-card { display: flex; flex-direction: column; gap: var(--ac-space-2); padding: var(--ac-space-5); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-bg); box-shadow: var(--ac-shadow-float); }
+.map-card { display: flex; flex-direction: column; gap: var(--ac-space-2); padding: var(--ac-space-5); }
 .map-card-day, .map-card-place { color: var(--ac-muted); font-size: var(--ac-fs-caption); display: inline-flex; align-items: center; gap: var(--ac-space-1); }
 .map-card-title { font-size: var(--ac-fs-lg); }
 .map-card-excerpt { color: var(--ac-muted); line-height: var(--ac-lh-ui); }

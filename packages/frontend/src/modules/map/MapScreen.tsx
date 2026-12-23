@@ -86,7 +86,7 @@ export default function MapScreen({ online, onOpenNode }: ModuleScreenProps) {
   const basemapNote = hostKind() === "server" ? t("The server has no base map yet.") : t("The map needs a connection to the server.");
 
   const card = selected && (
-    <div className="map-card" role="group" aria-label={displayTitle(selected.title)} data-testid="map-card">
+    <div className="map-card ui-surface--float" role="group" aria-label={displayTitle(selected.title)} data-testid="map-card">
       <span className="map-card-day">{selected.day.replaceAll("-", "/")}</span>
       <strong className="map-card-title">{displayTitle(selected.title)}</strong>
       <span className="map-card-place"><MapPin size={12} aria-hidden="true" /> {selected.name}</span>

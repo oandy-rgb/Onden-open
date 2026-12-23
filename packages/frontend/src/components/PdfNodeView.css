@@ -82,10 +82,6 @@
   display: inline-flex;
   gap: var(--ac-space-2);
   padding: var(--ac-space-2);
-  background: var(--ac-surface);
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-md);
-  box-shadow: var(--ac-shadow-float);
 }
 .pdf-node-selection-tips button {
   padding: var(--ac-space-2) var(--ac-space-5);

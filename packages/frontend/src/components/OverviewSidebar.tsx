@@ -692,7 +692,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
       )}
       {tree.dragOverlay && (
         <div
-          className={classNames(layerClass.fixed, "sb-pointer-overlay", tree.dragOverlay.isGroup && "sb-pointer-overlay--group")}
+          className={classNames(layerClass.fixed, "sb-pointer-overlay", "ui-surface--float", tree.dragOverlay.isGroup && "sb-pointer-overlay--group")}
           style={{
             "--sb-overlay-x": `${tree.dragOverlay.x}px`,
             "--sb-overlay-y": `${tree.dragOverlay.y}px`,

@@ -10,9 +10,6 @@
   gap: var(--ac-space-5);
 }
 
-@media (width > 600px) {
-  .quick-capture-sheet { background: var(--ac-bg); border-radius: var(--ac-radius-lg); box-shadow: var(--ac-shadow-sheet); }
-}
 
 /* Where this capture goes: one quiet line, tappable. */
 .quick-capture-place {

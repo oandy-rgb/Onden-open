@@ -92,7 +92,7 @@ export default function PairConfirmDialog({ requestId }: { requestId: string }) 
 
   return (
     <Modal label={tr("Add a device")} onClose={close}>
-      <div className="pair-confirm pair-confirm--box">
+      <div className="pair-confirm pair-confirm--box ui-surface--modal">
         <h3 className="pair-confirm-title">{tr("Add a device")}</h3>
         {step.kind === "added"
           ? <p role="status">{step.rebuilt

@@ -60,7 +60,7 @@ export default function SpaceDeleteDialog({ space, onClose }: Props) {
 
   return (
     <Modal label={t("Delete space")} role="alertdialog" className="confirm-dialog-backdrop" busy={busy} onClose={onClose}>
-      <div className="confirm-dialog purge-dialog" data-testid="space-delete-dialog">
+      <div className="confirm-dialog ui-surface--modal purge-dialog" data-testid="space-delete-dialog">
         <h3 className="confirm-dialog-title">{t("Delete the space “{name}”?", { name })}</h3>
         {loadError && <p className="confirm-dialog-message" role="alert">{loadError}</p>}
         {!preview && !loadError && <p className="confirm-dialog-message">{t("Loading…")}</p>}

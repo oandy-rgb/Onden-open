@@ -263,6 +263,16 @@ describe("look kinds: spacing, type, border, opacity, motion, control height, wi
     // the excuse is for one rule on the declaration after it; without a reason, or for another rule, it excuses nothing
     expect(css(`.chip-cloud {\n  /* appearance-ok css-control-height */\n  height: 120px;\n}`)).toEqual(["fe-css-control-height"]);
     expect(css(`.chip-cloud {\n  /* appearance-ok css-control-height: a cloud of chips, not a control */\n  height: 120px;\n  min-height: 100px;\n}`)).toEqual(["fe-css-control-height"]);
+    // The frame shadows of an opened surface: a stylesheet outside components/ui may not paint them.
+    expect(css(`a { box-shadow: var(--ac-shadow-float); }`)).toEqual(["fe-css-surface-frame"]);
+    expect(css(`a { box-shadow: var(--ac-shadow-modal) !important; }`)).toEqual(["fe-css-surface-frame"]);
+    expect(css(`a { box-shadow: var(--ac-shadow-sheet); }`)).toEqual(["fe-css-surface-frame"]);
+    expect(css(`a { box-shadow: var(--shadow); }`)).toEqual(["fe-css-surface-frame"]); // the alias of -modal
+    expect(css(`a { box-shadow: var(--ac-shadow-sm); }`)).toEqual([]);
+    expect(frontendViolations("components/ui/X.css", `a { box-shadow: var(--ac-shadow-float); }`)).toEqual([]);
+    expect(css(`a { --lift: var(--ac-shadow-float); }`)).toEqual([]);
+    expect(css(`a {\n  /* appearance-ok css-surface-frame: a round button, not a surface */\n  box-shadow: var(--ac-shadow-float);\n}`)).toEqual([]);
+    expect(css(`a {\n  /* appearance-ok css-surface-frame */\n  box-shadow: var(--ac-shadow-float);\n}`)).toEqual(["fe-css-surface-frame"]);
     expect(css(`a {\n  /* appearance-ok css-opacity: dimmed by design */\n  padding: 6px;\n}`)).toEqual(["fe-css-spacing"]);
   });
   it("a selected look excused with a reason passes; without one it does not", () => {

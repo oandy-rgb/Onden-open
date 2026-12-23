@@ -569,7 +569,7 @@ export async function migrate({ seedNativeActor = nativeBypassEnabled() }: { see
 type ShellClient = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 /** A workspace that was being filled from a snapshot and never finished (the process died, or the import was abandoned half way) is
- *  removed with its stamps and clock: the foreign keys take what it owns. Nothing to do before migration 204 is applied. */
+ *  removed with everything the join wrote: its stamps, clock and stored texts; the foreign keys take what it owns. Nothing to do before migration 204 is applied. */
 export async function discardUnfinishedJoins(client: ShellClient, onlyWorkspaceId?: string): Promise<ShellPerson | null> {
   if (!(await client.query(`SELECT to_regclass('sync_join') AS t`)).rows[0]?.t) return null;
   let person: ShellPerson | null = null;
@@ -580,6 +580,10 @@ export async function discardUnfinishedJoins(client: ShellClient, onlyWorkspaceI
     if ((await client.query(`SELECT to_regclass('sync_stamp_heads') AS t`)).rows[0]?.t) await client.query(`DELETE FROM sync_stamp_heads WHERE workspace_id = $1`, [workspace_id]);
     await client.query(`DELETE FROM sync_clock WHERE workspace_id = $1`, [workspace_id]);
     await client.query(`DELETE FROM sync_join WHERE workspace_id = $1`, [workspace_id]);
+    // Texts are stored by their hash and hang on no workspace, so nothing above takes them, and a join stores some before it is done (what a note with two
+    // versions shows: services/stampedJoin.ts finishJoin). Left behind, the database is never taken for empty again (#3072). With no workspace left nothing
+    // names any of them, and there was none when the join began (it is refused otherwise: stampedImport.ts shellIsEmpty).
+    await client.query(`DELETE FROM blobs WHERE NOT EXISTS (SELECT 1 FROM workspaces)`);
     person = (shell_person as ShellPerson | null) ?? person;
   }
   return person;

@@ -37,6 +37,8 @@ export type BlockRefList = {
   /** The plain `[[` list's 「最近存的段落」. */
   recentForWikilink: BlockRefRow[];
   searching: boolean;
+  /** The search behind the rows came from this device and may be missing notes whose text is not downloaded yet. */
+  incomplete: boolean;
 };
 
 export function useBlockRefs(popup: { type: string; query: string } | null, { nodes, currentId, currentText }: Options): BlockRefList {
@@ -87,14 +89,19 @@ export function useBlockRefs(popup: { type: string; query: string } | null, { no
   }, [wanted, recentList, loaded, query, currentId, caps, nodes]);
 
   // What was typed after `((`.
-  const [found, setFound] = useState<{ query: string; rows: BlockRefRow[] } | null>(null);
+  const [found, setFound] = useState<{ query: string; rows: BlockRefRow[]; incomplete: boolean } | null>(null);
+  const incompleteRef = useRef(false);
   const typed = popup?.type === "blockref" ? query.trim() : "";
   useEffect(() => {
     if (!typed) return;
     const abort = new AbortController();
     const timer = setTimeout(() => {
       void findBlockRefs(typed, {
-        search: async (q, signal) => (await reads.notes.search(q, { signal })).rows,
+        search: async (q, signal) => {
+          const outcome = await reads.notes.search(q, { signal });
+          incompleteRef.current = outcome.bodiesMayBeMissing;
+          return outcome.rows;
+        },
         note: (id) => noteRef.current(id),
         body: async (id) => {
           const node = nodesRef.current.find((n) => n.id === id);
@@ -103,8 +110,8 @@ export function useBlockRefs(popup: { type: string; query: string } | null, { no
         targets: cache.current,
         current: currentId ? { id: currentId, text: currentText } : null,
       }, abort.signal).then(
-        (rows) => { if (!abort.signal.aborted) setFound({ query: typed, rows }); },
-        () => { if (!abort.signal.aborted) setFound({ query: typed, rows: [] }); },
+        (rows) => { if (!abort.signal.aborted) setFound({ query: typed, rows, incomplete: incompleteRef.current }); },
+        () => { if (!abort.signal.aborted) setFound({ query: typed, rows: [], incomplete: false }); },
       );
     }, BLOCK_REF_PAUSE_MS);
     return () => { clearTimeout(timer); abort.abort(); };
@@ -116,6 +123,6 @@ export function useBlockRefs(popup: { type: string; query: string } | null, { no
     const rows = popup?.type === "blockref"
       ? [...recent, ...withoutListed(done ? found!.rows : [], recent)].slice(0, BLOCK_REF_ROWS)
       : [];
-    return { rows, recentForWikilink: popup?.type === "wikilink" ? recent : [], searching: !!typed && !done };
+    return { rows, recentForWikilink: popup?.type === "wikilink" ? recent : [], searching: !!typed && !done, incomplete: done && found!.incomplete };
   }, [popup?.type, recent, found, typed]);
 }

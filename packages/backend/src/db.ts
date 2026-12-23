@@ -29,7 +29,7 @@ const { Pool } = pg;
 export type DbDriver = "postgres" | "pglite";
 export const dbDriver: DbDriver = config.is("ONDEN_DB_DRIVER", "pglite") ? "pglite" : "postgres";
 
-function createPostgresPool(): pg.Pool {
+function createPostgresPool(max: number): pg.Pool {
   return new Pool({
     connectionString:
       config.str("DATABASE_URL") ??
@@ -53,8 +53,7 @@ function createPostgresPool(): pg.Pool {
     //     itself (localDay.ts sql* helpers), so nothing depends on this beyond
     //     being fixed.
     options: ["-c jit=off", `-c statement_timeout=${config.int("PG_STATEMENT_TIMEOUT_MS", 15_000)}`, "-c TimeZone=UTC"].join(" "),
-    // Throughput headroom for concurrent writes (pg's default is 10).
-    max: config.int("PG_POOL_MAX", 20, { min: 1 }),
+    max,
     // Fail fast instead of hanging forever when the pool is genuinely saturated.
     // Without this, a request that can't get a connection waits indefinitely —
     // turning transient back-pressure into a wedge. 10s lets a real burst drain
@@ -112,14 +111,19 @@ function createPglitePool(): PglitePool {
   });
 }
 
-export const pool: pg.Pool = pglite ? asPgPool(pglite) : createPostgresPool();
+// The default is above pg's 10: throughput headroom for concurrent writes.
+export const pool: pg.Pool = pglite ? asPgPool(pglite) : createPostgresPool(config.int("PG_POOL_MAX", 20, { min: 1 }));
+/** One connection of its own for qUntilAborted's cancel requests (opened on the first one): a cancel that had to wait for
+ *  a connection of `pool` would wait exactly when the statements it is meant to stop hold them all. Cancels queue on it;
+ *  each takes about a millisecond. */
+const cancelPool = pglite ? undefined : createPostgresPool(1);
 
 const endPool = pool.end.bind(pool) as () => Promise<void>;
 let ending: Promise<void> | null = null;
 /** The stops of the listeners listenToChannel opened: a listening Postgres connection is outside the pool, and ending the pool ends it too. */
 const listening = new Set<() => Promise<void>>();
 pool.end = (() => {
-  ending ??= Promise.all([...listening].map((stop) => stop())).then(() => closeDatabase(endPool));
+  ending ??= Promise.all([...[...listening].map((stop) => stop()), cancelPool?.end()]).then(() => closeDatabase(endPool));
   return ending;
 }) as typeof pool.end;
 
@@ -129,9 +133,11 @@ pool.end = (() => {
 // exits (GAP-253). The pool has already discarded the broken client and the
 // next query opens a fresh connection, so logging is all that is needed;
 // queries issued during the outage still fail and surface as request errors.
-pool.on("error", (err) => {
-  log.error("db", "idle connection lost; the pool will reconnect", { err });
-});
+for (const each of [pool, cancelPool]) {
+  each?.on("error", (err) => {
+    log.error("db", "idle connection lost; the pool will reconnect", { err });
+  });
+}
 
 // The listener above covers IDLE clients only: pg-pool removes its own listener
 // from a client while it is checked out (a transaction, the leader lock,
@@ -245,6 +251,39 @@ export async function q<T extends pg.QueryResultRow = Record<string, unknown>>(
     ? await tx.query<T>(text, params)
     : await pool.query<T>(text, params);
   return { rows: result.rows, rowCount: result.rowCount };
+}
+
+/** A read that STOPS when `signal` aborts: the request that asked it went away (the person typed another letter, a tab closed),
+ *  so the server stops the statement instead of finishing a scan nobody will read. A request abandoned before it got a
+ *  connection never runs its statement. On a real Postgres server a running statement is cancelled from cancelPool, and the
+ *  connection of an abandoned request is closed rather than returned to the pool: a cancel that arrives late has no later
+ *  statement to hit, and nobody waits for it. PGlite has one connection and no second one to cancel from, and inside a
+ *  transaction the connection is the caller's, so those run to the end (an abort before the start still throws).
+ *  Throws the signal's reason. */
+export async function qUntilAborted<T extends pg.QueryResultRow = Record<string, unknown>>(
+  text: string,
+  params: unknown[] | undefined,
+  signal: AbortSignal | undefined,
+): Promise<QueryResult<T>> {
+  signal?.throwIfAborted();
+  if (!signal || !cancelPool || txStorage.getStore()) return q<T>(text, params);
+  const client = await pool.connect();
+  const pid = (client as unknown as { processID: number }).processID;
+  const cancel = () => {
+    cancelPool.query("SELECT pg_cancel_backend($1)", [pid]).catch((err) => log.warn("db", "could not cancel an abandoned statement", { err }));
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    signal.throwIfAborted(); // abandoned while waiting for the connection
+    const result = await client.query<T>(text, params);
+    return { rows: result.rows, rowCount: result.rowCount };
+  } catch (error) {
+    if (signal.aborted) throw signal.reason;
+    throw error;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    client.release(signal.aborted);
+  }
 }
 
 export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> {

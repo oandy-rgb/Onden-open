@@ -6,8 +6,9 @@ import { resetAppState } from "../lib/appStore";
 
 const apiMock = vi.fn();
 const localMock = vi.fn();
+const downloadedMock = vi.fn(async () => true);
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: (...args: unknown[]) => apiMock(...args) }));
-vi.mock("../lib/localDb", () => ({ searchNodes: (...args: unknown[]) => localMock(...args) }));
+vi.mock("../lib/localDb", () => ({ searchNodes: (...args: unknown[]) => localMock(...args), bodiesDownloaded: () => downloadedMock() }));
 const { reads } = await import("../lib/data");
 const searchNotes = reads.notes.search;
 
@@ -27,7 +28,7 @@ function setOnline(online: boolean) { vi.spyOn(navigator, "onLine", "get").mockR
 
 describe("searchNotes", () => {
   beforeEach(() => {
-    apiMock.mockReset(); localMock.mockReset(); vi.restoreAllMocks();
+    apiMock.mockReset(); localMock.mockReset(); downloadedMock.mockClear(); vi.restoreAllMocks();
     resetAppState({ data: { ...noWorkspaceData, nodes, tags } });
   });
 
@@ -50,12 +51,38 @@ describe("searchNotes", () => {
     ]);
   });
 
-  it("a one-character query (one Chinese character) is answered by this device's index: the server takes two or more", async () => {
-    localMock.mockResolvedValue([{ id: "k", snippet: null }]);
-    const out = await searchNotes("書");
-    expect(apiMock).not.toHaveBeenCalled();
-    expect(localMock).toHaveBeenCalledWith("書");
-    expect(out).toMatchObject({ offline: false, rows: [{ id: "k", title: "Kafka streams" }] });
+  it("a one-character query is the server's too, whatever its length in UTF-16 units: this device's index is not asked while online", async () => {
+    for (const query of ["書", "a", "7", "😀", "\u{20000}"]) {
+      apiMock.mockReset(); localMock.mockReset();
+      apiMock.mockResolvedValue([{ id: "k", title: "Kafka streams", node_type: "content", snippet: null }]);
+      const out = await searchNotes(query);
+      expect(apiMock, query).toHaveBeenCalledTimes(1);
+      expect(String(apiMock.mock.calls[0]![0]), query).toBe(`/api/nodes/search?q=${encodeURIComponent(query)}`);
+      expect(localMock, query).not.toHaveBeenCalled();
+      expect(out, query).toMatchObject({ offline: false, bodiesMayBeMissing: false, rows: [{ id: "k" }] });
+    }
+  });
+
+  it("a pasted text is searched by its first 200 characters, never cut inside a character", async () => {
+    apiMock.mockResolvedValue([]);
+    await searchNotes("筆".repeat(199) + "😀" + "x".repeat(50));
+    const asked = decodeURIComponent(String(apiMock.mock.calls[0]![0]).replace("/api/nodes/search?q=", ""));
+    expect(asked).toBe("筆".repeat(199));
+  });
+
+  it("offline, one character: this device's index answers, and says the list may be incomplete while bodies are missing", async () => {
+    setOnline(false);
+    localMock.mockResolvedValue([]);
+    downloadedMock.mockResolvedValue(false);
+    expect(await searchNotes("書")).toMatchObject({ offline: true, bodiesMayBeMissing: true, rows: [] });
+    downloadedMock.mockResolvedValue(true);
+    expect(await searchNotes("書")).toMatchObject({ offline: true, bodiesMayBeMissing: false });
+  });
+
+  it("offline, a filters-only query never reads bodies, so it never claims they may be missing", async () => {
+    setOnline(false);
+    downloadedMock.mockResolvedValue(false);
+    expect(await searchNotes("#book")).toMatchObject({ offline: true, bodiesMayBeMissing: false });
   });
 
   it("does not turn a permanent refusal into a local answer", async () => {

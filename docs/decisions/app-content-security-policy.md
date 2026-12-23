@@ -40,7 +40,7 @@ App 本身的頁面（不是已發布的網站）帶一條內容安全政策。�
 | 指令 | 值 | 原因 |
 | --- | --- | --- |
 | `default-src` | `'self'` | 沒列到的種類（manifest 等）只准自己的伺服器 |
-| `script-src` | `'self'`、`'wasm-unsafe-eval'`、四個 `sha256-…` | App 的程式都在 `/_astro/`。四個雜湊是建置後頁面裡的內嵌程式：`index.astro` 開頁前套主題、Astro 的兩段 island 載入程式、`404.astro` 的主題。**沒有** `'unsafe-inline'`、`'unsafe-eval'`。`'wasm-unsafe-eval'` 給 WebAssembly（本機副本的 sql.js、pdf.js 的解碼器在 worker 裡跑；有些瀏覽器的 worker 沿用頁面的政策）|
+| `script-src` | `'self'`、`'wasm-unsafe-eval'`、五個 `sha256-…` | App 的程式都在 `/_astro/`。五個雜湊是建置後頁面裡的內嵌程式：`appShell/statusBarBoot.js` 的狀態列判斷（第一次繪製前）、`index.astro` 開頁前套主題、Astro 的兩段 island 載入程式、`404.astro` 的主題。**沒有** `'unsafe-inline'`、`'unsafe-eval'`。`'wasm-unsafe-eval'` 給 WebAssembly（本機副本的 sql.js、pdf.js 的解碼器在 worker 裡跑；有些瀏覽器的 worker 沿用頁面的政策）|
 | `style-src` | `'self'`、`'unsafe-inline'` | 無法用雜湊：使用者自選的配色（`theme.colors`）與字型清單是執行時才放進 `<style>`；KaTeX 的輸出帶 `style=""`；mermaid 的 SVG 內有 `<style>`；CodeMirror 自己插 `<style>`。樣式不能執行程式，風險比腳本小 |
 | `img-src` | `'self'`、`data:`、`blob:`、`https:` | 筆記可以引用任何 https 圖片；貼上的圖、匯出簡報時把 SVG 畫成圖用 `data:`／`blob:` |
 | `media-src` | `'self'`、`data:`、`blob:`、`https:` | 同上（影片、錄音） |

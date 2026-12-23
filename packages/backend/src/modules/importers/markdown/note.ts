@@ -8,6 +8,7 @@ import { assertAuthority, AuthorityError } from "../../../spine/authority.js";
 import { ScopeError } from "../../../spine/toolScope.js";
 import { withEventTransaction } from "../../../spine/eventTransaction.js";
 import { canReadNode } from "../../../services/readPolicy.js";
+import { hasPlaceAt, setImportedPlace, takePlaceEntries, withFrontmatter, type ImportedPlace } from "../shared/place.js";
 import { findImportedNotes, importedStateHashes, stampImportedNote, stampKeptOffApplied, keptOffAppliedFor, importSourceMeta } from "../shared/identity.js";
 import { KEPT_OFF_SITE, PUBLISHED_KEY } from "../../../services/systemAttributes.js";
 import { setNodeAttribute } from "../../../services/attributeWrites.js";
@@ -17,7 +18,7 @@ import type { ActorCtx } from "../../../types.js";
 import { canPlaceUnder } from "../../../services/nodePlacement.js";
 import { updateNode, NodeUpdateError } from "../../../services/nodeUpdate.js";
 import { createNote, NoteCreateError } from "../../../services/noteCreate.js";
-import { clampNoteTitle, fieldList, fieldValue, noteSizeProblem, normalizeText, readFrontmatter, writeFrontmatter, type FrontmatterEntry, isUuid, keepsOffSite, PUBLISH_OFF_FALLBACK_KEY, stripLegacyIds } from "@onden/markdown";
+import { clampNoteTitle, fieldList, fieldValue, noteSizeProblem, normalizeText, readFrontmatter, type FrontmatterEntry, isUuid, keepsOffSite, PUBLISH_OFF_FALLBACK_KEY, stripLegacyIds } from "@onden/markdown";
 import type { AdoptAnchor } from "../../../services/blockAnchors/index.js";
 import type { ImportSource } from "@onden/contract";
 
@@ -88,7 +89,7 @@ export async function importMarkdownNote(options: {
   const { actor, workspaceId, source, file, parentId, reuse } = options;
   const { drawing } = file;
   // `keptOff`: `publish: false` (what the export writes for a note kept off the site) is that note's own 「不發布」 again.
-  const { title: fmTitle, tags, markdown: asWritten, keptOff } = importedNoteContent(file.content);
+  const { title: fmTitle, tags, markdown: asWritten, keptOff, place } = importedNoteContent(file.content);
   // A vault's own `^id` marks (Obsidian block ids) are not kept in the text: each becomes an anchor of the same id
   // (stripLegacyIds). What is stored — and compared with the next import of the same file — is the text without them;
   // a body that cannot be shown to read the same without its marks keeps them as written.
@@ -117,7 +118,11 @@ export async function importMarkdownNote(options: {
       const existing = matches[0];
       if (existing) {
         if (existing.deleted_at || !(await canReadNode(actor,existing.id))) return { status: "refused", reason: "unavailable" };
-        if (existing.title === title && existing.markdown === markdown
+        // A place the file names and the note lacks is a change too, but only to a note still as imported: one a person
+        // has since taken the place off stays as they left it.
+        const placeDue = !!place && !(await hasPlaceAt(existing.id, place))
+          && !!existing.baseline && (await importedStateHashes(workspaceId, existing.id)).accepted.includes(existing.baseline);
+        if (existing.title === title && existing.markdown === markdown && !placeDue
           && (!drawing || (await drawingMatches(workspaceId, existing.id, drawing)))) {
           // A file imported before the mark was read, unchanged since: the note still lacks it (public in a space that
           // publishes). Only a note with no answer yet is marked, and only if this file version was never marked:
@@ -153,6 +158,7 @@ export async function importMarkdownNote(options: {
           // first: a re-import of the unchanged file must find the state it recorded.
           afterDerived: async ({ nodeId, eventId, newNote }) => {
             if (drawing) await setDrawingAttributes({ workspaceId, actor, nodeId, drawing, eventId, existing: false });
+            if (place) await setImportedPlace({ workspaceId, actor, nodeId, place, triggeredBy: eventId });
             // the note createNote just made (its proof): the file's 「不發布」 is what the new note takes, written for anyone
             if (keptOff) await setNodeAttribute({ workspaceId, actor, nodeId, attribute: KEPT_OFF_SITE, triggeredBy: eventId, newNote });
             await stampImportedNote(workspaceId, nodeId, source, file.path, keptOff ? file.content : null);
@@ -179,6 +185,7 @@ export async function importMarkdownNote(options: {
           // An earlier import of the same drawing as Markdown becomes the
           // handwriting note (same note: identity is the source path).
           if (drawing) await setDrawingAttributes({ workspaceId, actor, nodeId: id, drawing, eventId, existing: true });
+          if (place) await setImportedPlace({ workspaceId, actor, nodeId: id, place, triggeredBy: eventId });
           // An existing note: its 「不發布」 is a choice of the mark (a person's), not something a new note takes (PR #1856 round 6). A token or
           // a session is refused (publish_mark): this file is answered `site_mark` below and nothing of it is written; the other files go on.
           if (keptOff) await setNodeAttribute({ workspaceId, actor, nodeId: id, attribute: KEPT_OFF_SITE, triggeredBy: eventId });
@@ -203,8 +210,9 @@ export async function importMarkdownNote(options: {
  *  dropped (in other notes they are the author's own and stay). Every
  *  other frontmatter line stays in the stored body byte for byte (nested maps,
  *  multi-line strings and empty keys included), where it keeps feeding the
- *  note's attributes. Export → import → export is stable. */
-export function importedNoteContent(content: string): { title?: string; tags: string[]; markdown: string; keptOff?: boolean } {
+ *  note's attributes. A `location` holding coordinates is the exception: it is
+ *  the note's place (shared/place.ts). Export → import → export is stable. */
+export function importedNoteContent(content: string): { title?: string; tags: string[]; markdown: string; keptOff?: boolean; place?: ImportedPlace } {
   const fm = readFrontmatter(content);
   if (!fm) return { tags: [], markdown: content };
   // id, slug and updated_at describe an Onden export (a UUID id and an
@@ -212,14 +220,16 @@ export function importedNoteContent(content: string): { title?: string; tags: st
   // are the author's own fields and stay, as attributes.
   const fromOnden = isOndenExport(fm.entries);
   const consumed = fromOnden ? ONDEN_EXPORT_KEYS : NOTE_KEYS;
-  const kept = fm.entries.filter((e) => !e.key || !consumed.has(e.key));
+  const { entries: others, place } = takePlaceEntries(fm.entries);
+  const kept = others.filter((e) => !e.key || !consumed.has(e.key));
   const removed = kept.length !== fm.entries.length;
   return {
     title: fieldValue(fm.entries, "title"),
     tags: fieldList(fm.entries, "tags"),
     ...(keepsOffSite(fm.entries) ? { keptOff: true } : {}),
+    ...(place ? { place } : {}),
     // Untouched when nothing was consumed; otherwise the kept lines, verbatim.
-    markdown: !removed ? content : writeFrontmatter(kept) + (kept.length ? fm.body : fm.body.replace(/^(\r?\n)+/, "")),
+    markdown: !removed ? content : withFrontmatter(kept, fm.body),
   };
 }
 

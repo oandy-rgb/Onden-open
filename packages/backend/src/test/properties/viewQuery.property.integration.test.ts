@@ -637,6 +637,15 @@ describe.skipIf(!isTestDb)("known view defects (fix/views-severe-2026-11-14)", (
     });
   }, 60_000);
 
+  it("a view sorted by manual order, then by date made: notes that share an order key follow the date", async () => {
+    const days = ["2026-03-02", "2026-01-15", "2026-02-10", "2026-01-20"];
+    const world: World = { fields: [], notes: days.map((day) => note({ sortOrder: 0, createdAt: `${day}T00:00:00.000Z` })) };
+    await withWorld(world, async (b) => {
+      const exec = await run(b, await saveView(b, view({ sorts: [{ field: "sort_order", dir: "asc" }, { field: "created_at", dir: "asc" }] })));
+      expect(exec.rows.map((r) => days[b.ids.indexOf(r.id)])).toEqual([...days].sort());
+    });
+  }, 60_000);
+
   itFailsBecause(/sort_order of "a" in \{\} group_by=null visible=\["sort_order"\]: expected 0 to be/)("K4b: a visible sort_order has no value in the rows", async () => {
     const world: World = { fields: [], notes: [note({ sortOrder: 2 })] };
     await withWorld(world, (b) => checkFieldValues(world, b, view({ visible_fields: ["sort_order"] })));

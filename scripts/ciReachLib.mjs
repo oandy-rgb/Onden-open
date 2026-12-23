@@ -284,13 +284,19 @@ export function playwrightFiles(root, config) {
 }
 
 /** What no reached runner runs: test files, check scripts; and baseline entries that no longer name a gap. */
-export function gaps(root, { baseline = readBaseline(root), runs = workflowRuns(root), listVitest = vitestFiles } = {}) {
+/** Which runner owns each test file, and did a reached CI line run that runner: `{ r, owned }` (owned: file → [{ kind, id, ran }]). */
+export function ownership(root, { runs = workflowRuns(root), listVitest = vitestFiles } = {}) {
   const r = reached(root, runs);
   const owned = new Map(); // file → [runner]
   const own = (f, by) => owned.set(f, [...(owned.get(f) ?? []), by]);
   for (const c of vitestConfigs(root)) for (const f of listVitest(root, c)) own(f, { kind: "vitest", id: c, ran: vitestRan(r, c, f) });
   for (const c of trackedFiles(root).filter((f) => /(^|\/)playwright(\.[\w-]+)?\.config\.ts$/.test(f) && !f.includes("node_modules")))
     for (const f of playwrightFiles(root, c)) own(f, { kind: "playwright", id: c, ran: r.playwright.has(c) });
+  return { r, owned };
+}
+
+export function gaps(root, { baseline = readBaseline(root), runs = workflowRuns(root), listVitest = vitestFiles } = {}) {
+  const { r, owned } = ownership(root, { runs, listVitest });
   const tests = trackedFiles(root).filter((f) => !f.includes("node_modules/") && isTestFile(f));
   const files = [];
   for (const f of tests) {

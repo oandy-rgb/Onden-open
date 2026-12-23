@@ -1,6 +1,6 @@
 # 導覽列、「更多」與建立選單
 
-> 狀態：現行（最後確認 2026-11-30）
+> 狀態：現行（最後確認 2026-12-23）
 > 涵蓋：packages/frontend/src/settings/NavigationSetting.tsx, packages/frontend/src/lib/navLayout.ts, packages/frontend/src/lib/createKinds.ts, packages/frontend/src/lib/sidebarFlatten.ts, packages/frontend/src/components/PlacePicker.tsx
 > 驗證：packages/frontend/src/test/createSheet.test.tsx#lists the 白板 kind whatever the stored module list says；packages/frontend/src/test/navLayout.test.ts#desktop: every core page then every module page; phone: only 任務 (標籤 is no destination: the sidebar lists tags)
 
@@ -31,6 +31,6 @@
 
 ## 相關檔案與狀態備註
 
-- packages/frontend/src/settings/NavigationSetting.tsx：設定 › 導覽列，唯一的導覽編輯畫面（手機「更多」裡的「編輯」開同一個），版面規則在 `lib/navLayout.ts`。
+- packages/frontend/src/settings/NavigationSetting.tsx：設定 › 外觀 › 導覽列，唯一的導覽編輯畫面（手機「更多」裡的「編輯」開同一個），版面規則在 `lib/navLayout.ts`。
 - 白板在建立選單：`lib/createKinds.ts` 有 `canvas` 這一種（標籤「Canvas」，依白板模組是否開啟）；2026-11-17 核對 `lib/navLayout.ts` 的預設釘選（`DEFAULT_PHONE_PINS`＝任務）沒有白板。
 - changes/2026-10-31-one-nav-editor-inbox-tab.md

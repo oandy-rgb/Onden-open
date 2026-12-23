@@ -4,11 +4,12 @@ import { useT } from "../lib/i18n";
 import { cleanFontName, FONT_NAME_MAX } from "../lib/fontPrefs";
 import { isMissingHere } from "../lib/fontApply";
 import { canListInstalledFonts, installedFonts } from "../lib/localFonts";
+import { DataRow } from "./DataRow";
 import { useNoteFont } from "./useNoteFont";
 import "./LocalFont.css";
 
-// Settings › Notes › 更多 › 電腦裡的其他字型…: a family installed on this computer, typed or
-// picked where the browser lists them. Once chosen it is a fifth card of 字體 (not a second
+// Settings › Notes › 電腦裡的其他字型: a family installed on this computer, typed or
+// picked where the browser lists them. Once chosen it is a fifth choice of 字體 (not a second
 // setting that covers it); another device without the family shows the built-in face and says so.
 
 const SAVE_AFTER_TYPING_MS = 400;
@@ -41,10 +42,9 @@ export default function LocalFontSetting() {
     if (names) setInstalled(names); else setDeclined(true);
   }
 
-  if (!open) {
-    return <Button variant="secondary" onClick={() => setOpen(true)}>{t("Other fonts on this computer…")}</Button>;
-  }
+  if (!open) return <DataRow title={t("Other fonts on this computer")} onOpen={() => setOpen(true)} />;
   return (
+    <DataRow title={t("Other fonts on this computer")}>
     <div className="fonts-setting">
       <div className="fonts-setting__custom">
         <TextField value={typed} maxLength={FONT_NAME_MAX} placeholder={t("Font name")} aria-label={t("Font name")}
@@ -68,5 +68,6 @@ export default function LocalFontSetting() {
         {t("Fonts differ between devices. If a device doesn't have your font, it uses the default one, and your choice stays for the devices that do.")}
       </p>
     </div>
+    </DataRow>
   );
 }

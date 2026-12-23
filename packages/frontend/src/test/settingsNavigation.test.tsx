@@ -5,7 +5,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // The widgets that load from the server are stand-ins: this file is about the
-// settings shell (the list, search, advanced settings, titles).
+// settings shell (the list, search, titles).
 // The account row reads the session; the real better-auth store cleans up a
 // second after its last subscriber leaves, after this file and its window are gone.
 vi.mock("../lib/auth-client", () => ({ authClient: { useSession: () => ({ data: null }) } }));
@@ -26,6 +26,12 @@ beforeEach(() => { localStorage.clear(); resetShortcuts(); resetAppState(); });
 
 function withModules(modules: string[]) {
   setAppState((s) => ({ data: { ...s.data, actor_role: "admin", actor_is_owner: true, workspace: { ...s.data.workspace, modules } } }));
+}
+
+/** 書寫, then its 「鍵盤快捷鍵」 row. */
+async function openShortcuts(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(row("notes"));
+  await user.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
 }
 
 /** The list's rows by tab id, in the blocks the list draws. */
@@ -50,13 +56,12 @@ describe("settings shell", () => {
     err.mockRestore();
   });
 
-  it("lists the pages in five unnamed blocks, with no danger zone and no group names", () => {
+  it("lists nine pages in four unnamed blocks, with no danger zone and no group names", () => {
     open();
     expect(blocks()).toEqual([
       ["account"],
-      ["appearance", "notes", "capture", "handwriting", "navigation", "notifications", "shortcuts"],
+      ["appearance", "notes", "language"],
       ["spaces", "modules"],
-      ["language", "time"],
       ["data", "about"],
     ]);
     for (const old of ["This device", "Your account", "Workspace", "Features", "Data & system", "Danger zone"]) {
@@ -69,32 +74,7 @@ describe("settings shell", () => {
     expect(document.querySelector(".settings-nav-group [aria-expanded]")).toBeNull();
   });
 
-  it("marks only the pages kept on this device with the small phone icon", () => {
-    open();
-    const marked = Array.from(document.querySelectorAll<HTMLElement>(".settings-sidebar [data-tab]"))
-      .filter((r) => within(r).queryByRole("img", { name: "Only on this device" }))
-      .map((r) => r.dataset.tab);
-    expect(marked).toEqual(["appearance", "notes", "notifications", "language"]);
-  });
-
-  it("shows each page's current value at the right of its row, and follows a change made on the page", async () => {
-    withModules(["rss", "daily"]);
-    setAppState((s) => ({ data: { ...s.data, workspace: { ...s.data.workspace, time_zone: "Asia/Taipei", day_start_hour: 4 } } }));
-    const user = open();
-    expect(within(row("language")).getByText("System")).toBeInTheDocument();
-    expect(within(row("appearance")).getByText(/^System · /)).toBeInTheDocument();
-    expect(within(row("notes")).getByText("Serif · Standard")).toBeInTheDocument();
-    expect(within(row("time")).getByText(/4/)).toBeInTheDocument();
-    expect(within(row("modules")).getByText(/^\d+ of \d+ on$/)).toBeInTheDocument();
-    await user.click(row("language"));
-    await user.selectOptions(screen.getByRole("combobox", { name: "Language" }), "en");
-    expect(within(row("language")).getByText("English")).toBeInTheDocument();
-    await user.click(row("notes"));
-    await user.click(await screen.findByRole("radio", { name: "Kai (brush)" }));
-    expect(within(row("notes")).getByText("Kai (brush) · Standard")).toBeInTheDocument();
-  });
-
-  it("search finds settings across pages by label, keyword and option, advanced ones included", async () => {
+  it("search finds settings across pages by label, keyword and option, every one of them", async () => {
     const user = open();
     const search = screen.getByRole("searchbox", { name: "Search settings…" });
     await user.type(search, "dark");
@@ -162,22 +142,19 @@ describe("settings shell", () => {
     const user = open();
     await user.type(screen.getByRole("searchbox", { name: "Search settings…" }), "text size");
     const results = document.querySelector<HTMLElement>(".settings-content")!;
-    await user.click(within(results).getByRole("button", { name: "Notes" }));
+    await user.click(within(results).getByRole("button", { name: "Writing" }));
     expect(screen.getByRole("searchbox", { name: "Search settings…" })).toHaveValue("");
     expect(screen.getByRole("slider", { name: "Text size" })).toBeInTheDocument();
   });
 
-  it("folds the backend URL under advanced settings while connected, and shows it when not", async () => {
-    let user = open(true);
-    await user.click(row("account"));
-    expect(screen.queryByRole("textbox", { name: "Server address" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Show advanced settings" }));
-    expect(screen.getByRole("textbox", { name: "Server address" })).toBeInTheDocument();
-    cleanup();
-    user = open(false);
-    await user.click(row("account"));
-    expect(screen.getByRole("textbox", { name: "Server address" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Show advanced settings" })).toBeNull();
+  it("shows the backend URL on the Account page, connected or not: nothing is folded away", async () => {
+    for (const online of [true, false]) {
+      const user = open(online);
+      await user.click(row("account"));
+      expect(screen.getByRole("textbox", { name: "Server address" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /advanced settings/i })).toBeNull();
+      cleanup();
+    }
   });
 
   it("offline, the Account page says the device can't reach the server, and the empty URL field shows this site", async () => {
@@ -201,19 +178,18 @@ describe("settings shell", () => {
     expect(screen.getByText("modules widget")).toBeInTheDocument();
   });
 
-  it("the old Writing page is gone: its toolbar is under Notes, the pen under Features and the shortcuts have their own page", async () => {
+  it("the toolbar and the shortcuts are steps of 書寫, one row each; the pen is a section of it", async () => {
     const user = open();
-    expect(screen.queryByRole("button", { name: "Writing" })).toBeNull();
     await user.click(row("notes"));
-    expect(screen.getByRole("heading", { name: "Toolbar" })).toBeInTheDocument();
-    expect(screen.queryByText("Turn a held stroke into a shape")).toBeNull();
-    await user.click(row("shortcuts"));
+    expect(screen.getByRole("switch", { name: "Turn a held stroke into a shape" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Editor toolbar" })).toBeInTheDocument();
+    await openShortcuts(user);
     expect(screen.getByRole("button", { name: "Change “Focus search”" })).toBeInTheDocument();
   });
 
   it("changes a shortcut on this device, refuses one that is taken, and resets it", async () => {
     const user = open();
-    await user.click(row("shortcuts"));
+    await openShortcuts(user);
     await user.click(screen.getByRole("button", { name: "Change “Focus search”" }));
     expect(screen.getByText("Press keys…")).toBeInTheDocument();
     // ⌘K is the command palette's: refused, and the shortcut stays as it was.
@@ -239,7 +215,7 @@ describe("settings shell", () => {
 
   it("Escape cancels recording without closing settings or changing the shortcut", async () => {
     const user = open();
-    await user.click(row("shortcuts"));
+    await openShortcuts(user);
     await user.click(screen.getByRole("button", { name: "Change “Save draft”" }));
     await user.keyboard("{Escape}");
     expect(screen.queryByText("Press keys…")).toBeNull();
@@ -250,7 +226,6 @@ describe("settings shell", () => {
   it("there is no danger zone page: replacing this device's copy closes the Data page, in red", async () => {
     const user = open();
     await user.click(row("data"));
-    await user.click(screen.getByRole("button", { name: "Show advanced settings" }));
     // No trash to empty: deleted notes stay, and come back from History.
     expect(screen.queryByText("Empty the trash")).toBeNull();
     const rows = Array.from(document.querySelectorAll<HTMLElement>(".settings-content [data-setting-id]"));

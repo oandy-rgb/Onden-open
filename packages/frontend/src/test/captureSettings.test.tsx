@@ -15,7 +15,6 @@ import "../modules";
 import CaptureDestinationSetting from "../modules/capture/CaptureDestinationSetting";
 import { captureDestinationPref } from "../modules/capture/captureDestination";
 import { BUILT_IN_SETTINGS, MODULE_SETTINGS } from "../modules";
-import { TABS } from "../settings/registry";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { resetAppState, setData } from "../lib/appStore";
@@ -36,12 +35,11 @@ beforeEach(() => {
 });
 
 describe("where captures go (setting)", () => {
-  it("is listed once, on the Settings page 快速記錄 (it cannot be turned off, so it is not a feature page)", () => {
+  it("is listed once, on the Settings page 書寫 (it cannot be turned off, so it is not a feature page)", () => {
     expect(MODULE_SETTINGS.filter((s) => s.id === "capture.destination")).toHaveLength(0);
     const rows = BUILT_IN_SETTINGS.filter((s) => s.id === "capture.destination");
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ tab: "capture", type: "custom" });
-    expect(TABS.find((tab) => tab.id === "capture")?.label).toBe("Quick capture");
+    expect(rows[0]).toMatchObject({ tab: "notes", type: "custom" });
   });
 
   it("starts at the inbox", async () => {

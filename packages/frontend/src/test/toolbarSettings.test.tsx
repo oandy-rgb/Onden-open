@@ -121,39 +121,24 @@ describe("Settings › 工具列", () => {
     expect(moreNames("toolbar-bar")).toContain("copyLink");
   });
 
-  it("the toolbars' 「編輯工具列…」 opens Settings › Notes with the editor already unfolded", async () => {
-    const { openToolbarEditor, takeToolbarEditorRequest } = await import("../lib/toolbarEditorRequest");
-    openToolbarEditor();
-    expect(takeToolbarEditorRequest()).toBe(true);
-    expect(takeToolbarEditorRequest()).toBe(false);
-    openToolbarEditor();
-    render(<SettingsModal online onClose={vi.fn()} onImportDone={vi.fn()} onConnect={vi.fn()} initialTab="notes" />);
-    expect(await screen.findByTestId("toolbar-settings")).toBeTruthy();
-  });
 });
 
 describe("finding it in Settings", () => {
   it("the search finds it by 工具列 or toolbar, and it is an account setting next to the navigation bar", async () => {
     const user = userEvent.setup();
     render(<SettingsModal online onClose={vi.fn()} onImportDone={vi.fn()} onConnect={vi.fn()} />);
-    expect(screen.getByRole("button", { name: /^Notes/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Writing/ })).toBeTruthy();
     for (const query of ["toolbar", "工具列", "format bar"]) {
       await user.clear(screen.getByRole("searchbox", { name: "Search settings…" }));
       await user.type(screen.getByRole("searchbox", { name: "Search settings…" }), query);
-      // The result is the setting itself: folded until asked for, then both toolbars' editors.
-      expect(screen.getByRole("button", { name: "Edit the toolbar…" })).toBeTruthy();
+      // The result is the setting itself: both toolbars' editors.
+      expect(screen.getByTestId("toolbar-settings")).toBeTruthy();
     }
-    await user.click(screen.getByRole("button", { name: "Edit the toolbar…" }));
-    expect(screen.getByTestId("toolbar-settings")).toBeTruthy();
   });
 
-  it("the toolbars' 「編輯工具列…」 opens Settings › Notes with the editor already unfolded", async () => {
-    const { openToolbarEditor, takeToolbarEditorRequest } = await import("../lib/toolbarEditorRequest");
-    openToolbarEditor();
-    expect(takeToolbarEditorRequest()).toBe(true);
-    expect(takeToolbarEditorRequest()).toBe(false);
-    openToolbarEditor();
-    render(<SettingsModal online onClose={vi.fn()} onImportDone={vi.fn()} onConnect={vi.fn()} initialTab="notes" />);
+  it("「編輯工具列…」 opens the editor's own step, with the way back to 書寫", async () => {
+    render(<SettingsModal online onClose={vi.fn()} onImportDone={vi.fn()} onConnect={vi.fn()} initialTab="toolbar" />);
     expect(await screen.findByTestId("toolbar-settings")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Back to Writing" })).toBeTruthy();
   });
 });

@@ -19,7 +19,7 @@ import type { BlockChildEntries } from "../hooks/useBlockChildNote";
 import EmptyState from "./EmptyState";
 import { exampleOf } from "./functionCatalog";
 import "./paragraphTools";
-import { openToolbarEditor } from "../lib/toolbarEditorRequest";
+import { openSettings } from "../lib/settingsRequest";
 import { Button, keepFocus, Menu, MenuItem, MenuSeparator, Popover, SearchField, Pressable, usePopover, type PopoverPlacement, type PopoverState } from "./ui";
 import type { ToolSpecs } from "./ToolbarRow";
 import { TOOL_ICONS } from "./toolbarIcons";
@@ -240,7 +240,7 @@ export function useParagraphPanels({ getView, noteTitle, tags, functions, extras
             );
           })}
           <MenuSeparator />
-          <MenuItem onSelect={() => { close(); openToolbarEditor(); }}>{t("Edit the toolbar…")}</MenuItem>
+          <MenuItem onSelect={() => { close(); openSettings("toolbar"); }}>{t("Edit the toolbar…")}</MenuItem>
         </Menu>
       )}
       {writesNow && session?.panel === "tag" && <TagPicker popover={pop} tags={tags} functions={functions} onPick={applyTag} onImportModuleTag={onImportModuleTag} />}

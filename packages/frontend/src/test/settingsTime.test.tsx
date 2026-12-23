@@ -30,7 +30,7 @@ import { timeZoneAskPref } from "../lib/timeZonePrefs";
 
 const NOW = new Date("2026-10-26T17:00:00Z"); // 10/26 in UTC, already 10/27 in Taipei
 
-function renderTime(opts: { owner?: boolean; online?: boolean; page?: "time" } = {}) {
+function renderTime(opts: { owner?: boolean; online?: boolean; page?: "language" } = {}) {
   resetAppState({ data: { ...noWorkspaceData, timezone: "UTC", workspace: { ...noWorkspaceData.workspace, id: "ws1" }, actor_is_owner: opts.owner !== false } });
   setOnline(opts.online !== false);
   const view = render(<SettingsModal online={opts.online !== false} onClose={vi.fn()} onImportDone={vi.fn()} onConnect={vi.fn()} initialTab={opts.page} />);
@@ -38,11 +38,11 @@ function renderTime(opts: { owner?: boolean; online?: boolean; page?: "time" } =
 }
 async function openTime() {
   const user = userEvent.setup();
-  await user.click(document.querySelector<HTMLElement>('.settings-sidebar [data-tab="time"]')!);
+  await user.click(document.querySelector<HTMLElement>('.settings-sidebar [data-tab="language"]')!);
   return user;
 }
 /** The Date and time page, opened directly (the hour a day starts at is on it). */
-const renderDaily = (opts: { owner?: boolean; online?: boolean } = {}) => { renderTime({ ...opts, page: "time" }); return userEvent.setup(); };
+const renderDaily = (opts: { owner?: boolean; online?: boolean } = {}) => { renderTime({ ...opts, page: "language" }); return userEvent.setup(); };
 const puts = () => apiCall.mock.calls.filter(([path, init]) => path === "/api/workspace/time" && init?.method === "PATCH").map(([, init]) => JSON.parse(init.body as string));
 /** The change is over: the server's answer is in the store. A test that ends before it leaves the write to land in whichever test runs next. */
 const changeLands = (clock: { time_zone?: string; day_start_hour?: number }) => waitFor(() => expect(getAppState().data.workspace).toMatchObject(clock));
@@ -146,7 +146,7 @@ describe("changing the zone", () => {
     registerDictionary("zh-TW", ZH_TW);
     setLocalePref("zh-TW");
     renderTime();
-    await userEvent.setup().click(document.querySelector<HTMLElement>('.settings-sidebar [data-tab="time"]')!);
+    await userEvent.setup().click(document.querySelector<HTMLElement>('.settings-sidebar [data-tab="language"]')!);
     await userEvent.setup().click(screen.getByRole("button", { name: "用這台裝置的時區（台北（UTC+8））" }));
     expect(confirmDialog.mock.calls[0]![0]).toBe("改成台北時間後，今天會是 10/27（原本是 10/26）。筆記與任務都不會被改動，只是日期從什麼時候切換。");
     await changeLands({ time_zone: "Asia/Taipei" });

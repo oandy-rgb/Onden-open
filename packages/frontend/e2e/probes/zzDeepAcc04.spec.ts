@@ -4,7 +4,7 @@
 // through the UI (empty + Save, which the hint suggests), a pending offline
 // edit across the switch, and data isolation when pointing back.
 import { test, type Page } from "@playwright/test";
-import { ready, showAdvancedSettings, H, pendingCount } from "../fullstack/helpers";
+import { ready, H, pendingCount } from "../fullstack/helpers";
 
 
 async function openServerSettings(p: Page) {
@@ -12,7 +12,6 @@ async function openServerSettings(p: Page) {
   await p.waitForTimeout(800);
   await p.getByRole("button", { name: /^Server$/ }).or(p.getByRole("tab", { name: /^Server$/ })).first().click().catch(() => {});
   await p.waitForTimeout(600);
-  await showAdvancedSettings(p);
 }
 const urlField = (p: Page) => p.locator("input[placeholder='http://localhost:8787']").filter({ visible: true }).first();
 const urlSave = (p: Page) => urlField(p).locator("xpath=following::button[normalize-space()='Save'][1]");

@@ -1,27 +1,44 @@
-/* Settings › Your Data rows (DataRow.tsx). Text left, one button right; under
- * 600px the button drops below the text. */
-.settings-data-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--ac-space-4) var(--ac-space-6);
-  padding-top: var(--ac-space-5);
-  border-top: var(--ac-border-thin) solid var(--ac-line);
+/* The one kind of settings row (DataRow.tsx) and the card that holds the rows of
+ * one subject (SettingRenderer's TabBody). The spacing of every settings page
+ * comes from here. */
+.settings-card {
+  display: flex; flex-direction: column; flex: none;
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-bg);
 }
-.settings-section-title + .settings-setting > .settings-data-row { padding-top: 0; border-top: 0; }
-.settings-data-row-text { display: flex; flex-direction: column; gap: var(--ac-space-1); min-width: 0; }
-.settings-data-row-title { margin: 0; font-size: var(--ac-fs-ui); font-weight: var(--ac-fw-regular); color: var(--ac-ink); }
-.settings-data-row-hint {
-  margin: 0; font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui);
-  color: var(--ac-muted); overflow-wrap: anywhere;
+/* A setting's wrapper is one block of the card; a hairline sets it off from the one above. A setting that draws nothing takes no room. */
+.settings-card > * {
+  display: flex; flex-direction: column; gap: var(--ac-space-4); padding: var(--ac-space-4) var(--ac-space-6);
 }
-.settings-data-row-hint--faint { color: var(--ac-muted); }
-.settings-data-row-action { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ac-space-4); }
-.settings-data-row-extra { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--ac-space-4); }
+.settings-card > :empty { display: none; }
+.settings-card > :not(:empty) ~ :not(:empty),
+.settings-data-row ~ .settings-data-row { border-top: var(--ac-border-thin) solid var(--ac-line); }
+.settings-data-row ~ .settings-data-row { padding-top: var(--ac-space-4); }
+/* Two rows of one widget are divided edge to edge, like two settings. */
+.settings-card > * > .settings-data-row ~ .settings-data-row { margin-inline: calc(-1 * var(--ac-space-6)); padding-inline: var(--ac-space-6); }
+.settings-section:not(:has(.settings-card > :not(:empty), > :not(.settings-card, .settings-section-title))) { display: none; }
+
+.settings-data-row { display: flex; flex-direction: column; gap: var(--ac-space-4); }
+.settings-data-row-head, .settings-data-row-open {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4) var(--ac-space-6); min-height: var(--ac-row);
+}
+.settings-data-row-open {
+  flex-wrap: nowrap; width: 100%; padding: 0; border: 0; background: none; color: var(--ac-ink); font: inherit; text-align: start; cursor: pointer;
+}
+.settings-data-row-open:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
+.settings-data-row-icon { display: inline-flex; color: var(--ac-muted); }
+.settings-data-row-text { display: flex; flex-direction: column; flex: 1 1 8em; gap: var(--ac-space-1); min-width: 0; }
+/* A long explanation gets room to read: the control then drops below it, on the right. */
+.settings-data-row-text:has(.settings-data-row-hint) { flex-basis: 14em; }
+.settings-data-row-title { font-size: var(--ac-fs-ui); color: var(--ac-ink); overflow-wrap: anywhere; }
+.settings-data-row-hint { font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); color: var(--ac-muted); overflow-wrap: anywhere; }
+.settings-data-row-action { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--ac-space-4); max-width: 100%; margin-inline-start: auto; }
+.settings-data-row-action :is(.ui-segmented, .ui-segment) { flex: none; white-space: nowrap; }
+.settings-data-row-value { font-size: var(--ac-fs-small); color: var(--ac-muted); overflow-wrap: anywhere; }
+.settings-data-row-chevron { flex-shrink: 0; color: var(--ac-muted); }
+.settings-data-row-extra { display: flex; flex-direction: column; align-items: stretch; gap: var(--ac-space-4); min-width: 0; }
 .settings-data-lede { margin: 0; font-size: var(--ac-fs-ui); line-height: var(--ac-lh-ui); color: var(--ac-ink); }
 
-@media (max-width: 600px) {
-  .settings-data-row { grid-template-columns: minmax(0, 1fr); }
-  .settings-data-row-action { justify-content: flex-start; }
+@media (pointer: coarse) {
+  .settings-data-row-head, .settings-data-row-open { min-height: var(--ac-tap); }
   .settings-data-row-action .ui-btn { min-height: var(--ac-tap); }
 }

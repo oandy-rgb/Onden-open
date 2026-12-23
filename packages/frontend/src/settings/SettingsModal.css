@@ -16,8 +16,16 @@
 .settings-nav-item .settings-list-icon { flex: 0 0 18px; }
 .settings-nav-item .settings-list-icon svg { width: 16px; height: 16px; }
 .settings-nav-item .settings-avatar { width: 22px; height: 22px; font-size: var(--ac-fs-xs); }
-.settings-row-title { margin: 0; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); }
-.settings-advanced-toggle { align-self: flex-start; }
+/* The page's picture stays in view while the rows below it are changed: the page behind it is the colour it scrolls over. */
+.settings-preview { position: sticky; top: calc(-1 * var(--ac-space-6) - var(--ac-space-1)); z-index: var(--z-sticky); flex: none; margin-block: calc(-1 * var(--ac-space-4)); padding-block: var(--ac-space-4); background: var(--ac-surface); }
+.settings-preview .ui-preview-block { padding-block: var(--ac-space-4); }
+.settings-preview .note-preview { max-height: 10rem; overflow: hidden; }
+.settings-modal:not(.settings-modal--phone) .settings-preview { top: calc(-1 * var(--ac-space-8) - var(--ac-space-1)); }
+.settings-slider-line { display: flex; align-items: center; gap: var(--ac-space-4); width: 13em; max-width: 100%; }
+.settings-module-page > .ui-btn { align-self: flex-start; }
+.settings-row-title { margin: 0; font-size: var(--ac-fs-ui); font-weight: var(--ac-fw-regular); color: var(--ac-ink); }
+/* A widget that draws its own row is named there: no second title above it. */
+.settings-row-title:has(~ .settings-data-row) { display: none; }
 .settings-search-group { display: flex; flex-direction: column; gap: var(--ac-space-5); }
 .settings-search-tab {
   display: inline-flex; align-items: center; gap: var(--ac-space-4); align-self: flex-start; padding: 0;
@@ -106,22 +114,19 @@
 .settings-list-label, .settings-list-detail { overflow-wrap: anywhere; }
 .settings-list-detail { font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .settings-list-chevron { flex-shrink: 0; color: var(--ac-muted); }
-/* The right-hand column of a list row: the page's current value, the phone mark of a
-   device-only page, the 「新」 of unread updates. */
-.settings-list-value { flex: 0 1 auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
-.settings-device-mark { flex-shrink: 0; color: var(--ac-muted); }
-.settings-device-legend { display: flex; gap: var(--ac-space-2); align-items: flex-start; margin: 0; padding: var(--ac-space-4) var(--ac-space-4); font-size: var(--ac-fs-caption); color: var(--ac-muted); }
-.settings-device-legend svg { flex-shrink: 0; margin-top: var(--ac-space-1); }
 .settings-new { flex-shrink: 0; }
+.settings-step-back { align-self: flex-start; }
 .settings-list-row--account { min-height: 64px; }
 .settings-list-row--account .settings-list-label { font-weight: var(--ac-fw-semibold); }
 .settings-list-label { flex: 1; min-width: 0; }
 .settings-nav-item .settings-list-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.settings-nav-item .settings-list-value { max-width: 62%; }
 .settings-modal--phone .settings-content { padding: var(--ac-space-6) var(--ac-space-6) var(--ac-space-8); overflow-x: hidden; }
 .settings-modal--phone .settings-hint { overflow-wrap: anywhere; }
 
 @media (max-width: 600px) {
+  /* A window this narrow is narrower than every note width, so the choice (and a search result for it) would change nothing. */
+  [data-setting-id="note.measure"], [data-result="note.measure"],
+  .settings-section:has(> .settings-card > [data-setting-id="note.measure"]:only-child) { display: none; }
   .settings-input { min-height: var(--ac-tap); }
   .settings-modal .ui-btn { min-height: var(--ac-tap); white-space: normal; }
   .settings-row { flex-wrap: wrap; }

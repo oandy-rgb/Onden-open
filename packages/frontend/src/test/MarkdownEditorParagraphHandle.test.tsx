@@ -164,15 +164,10 @@ describe("the handle's menu", { timeout: 30_000 }, () => {
     phone();
     const p = setup(doc, extra);
     p.caret(doc.indexOf("call"));
-    // The phone bar draws two of them in words; the rest wait in 更多.
-    const bar = within(p.container.querySelector<HTMLElement>(".md-mobile-toolbar")!);
+    // The phone bar draws all of them, as icons. It re-draws once the caret has rested (setCaretOffers).
+    await waitFor(() => expect(p.container.querySelector(".md-mobile-toolbar [data-tool='convertTask']")).toBeTruthy());
     const drawn = Array.from(p.container.querySelectorAll<HTMLElement>(".md-mobile-toolbar [data-tool]")).map((b) => b.getAttribute("aria-label")!);
-    await act(async () => { fireEvent.pointerDown(bar.getByLabelText("More")); fireEvent.click(bar.getByLabelText("More")); });
-    const inMore = within(screen.getByRole("menu", { name: "More" })).getAllByRole("menuitem").map((i) => i.textContent!.replace(/Needs a connection.*$/, ""));
-    const onPhone = new Set([
-      ...drawn,
-      ...inMore.filter((label) => !["Bold", "Heading 1", "Heading 2", "Italic", "Inline code", "Bullet list", "Numbered list", "Checklist", "Quote", "Link to a note", "Insert file"].includes(label)),
-    ]);
+    const onPhone = new Set(drawn);
     p.unmount();
     document.body.innerHTML = "";
 

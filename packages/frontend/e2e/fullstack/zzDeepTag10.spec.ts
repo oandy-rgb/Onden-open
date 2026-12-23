@@ -13,9 +13,6 @@ import { ready, tagMenuAction, openSettingsFromAvatar, createAgent, BASE, H } fr
 async function openYourData(page: Page, phone: boolean) {
   await openSettingsFromAvatar(page); // the gear on a computer, the avatar's account sheet on a phone
   await page.locator(phone ? ".settings-list-row" : ".settings-nav-item", { hasText: "Data and backup" }).click();
-  // Importing a tag pack is an advanced setting: folded until 「Show advanced settings」.
-  const advanced = page.locator(".settings-advanced-toggle");
-  if (await advanced.count() && (await advanced.getAttribute("aria-expanded")) === "false") await advanced.click();
   await expect(page.locator(".settings-tagpack-import")).toBeVisible();
 }
 

@@ -92,17 +92,14 @@ describe("the phone bar, no selection", { timeout: 30_000 }, () => {
     } finally { click.mockRestore(); }
   });
 
-  it("starts with 加標籤 and 複製段落連結 in words, then the other tools; there is no 「這段」 button", () => {
+  it("starts with 加標籤, 複製段落連結 and AI as icons, then the other tools; there is no 「這段」 button", () => {
     phone();
     const s = setup("hello", { handToAi: handToAi() });
     const buttons = Array.from(s.bar().querySelectorAll<HTMLElement>(".md-mobile-toolbar-scroll > button"));
     const labels = buttons.map((b) => b.getAttribute("aria-label"));
     expect(labels.slice(0, 3)).toEqual(["Add tag", "Copy block link", "AI"]);
     expect(labels).not.toContain("This paragraph");
-    // Only two Onden actions carry words on a touch bar; the rest (and 「變成子筆記」) wait in 更多.
-    expect(buttons[0]!.textContent).toBe("Add tag");
-    expect(buttons[1]!.textContent).toBe("Copy block link");
-    expect(buttons[2]!.textContent).toBe("");
+    for (const button of buttons) expect(button.textContent, button.getAttribute("aria-label")!).toBe("");
     expect(s.bar().querySelector("svg.lucide-grip-vertical")).toBeNull();
     // 「複製段落連結」 and 「連結到筆記」 are not the same icon.
     expect(buttons[1]!.querySelector("svg")!.getAttribute("class")).not.toBe(within(s.bar()).getByLabelText("Link to a note").querySelector("svg")!.getAttribute("class"));
@@ -435,14 +432,12 @@ describe("複製段落連結", { timeout: 30_000 }, () => {
 describe("the selection bar", { timeout: 30_000 }, () => {
   const moreItems = () => within(screen.getByRole("menu", { name: "More" })).getAllByRole("menuitem").map((i) => i.textContent);
 
-  it("has formatting, then 變成子筆記 and 加標籤 in words; the rest waits in 更多", () => {
+  it("has formatting, 變成子筆記 and 加標籤 as icons; the rest waits in 更多", () => {
     phone();
     const s = setup("- [ ] call Sam", { onCreateTask: vi.fn(async () => true), handToAi: handToAi() });
     s.caret(6, 10);
     const bar = within(s.bar());
-    for (const label of ["Bold", "Link", "Quote", "Heading 1", "AI"]) expect(bar.getByLabelText(label).textContent).toBe("");
-    expect(bar.getByLabelText("Turn into a child note").textContent).toBe("Turn into a child note");
-    expect(bar.getByLabelText("Add tag").textContent).toBe("Add tag");
+    for (const label of ["Bold", "Link", "Quote", "Heading 1", "AI", "Turn into a child note", "Add tag"]) expect(bar.getByLabelText(label).textContent).toBe("");
     // No 「這段」 button, and no module action group: a function is chosen in the tag panel.
     for (const label of ["This paragraph", "Convert this checkbox into an agenda task", "Make this block a review card", "Extract selection to a new entity (typed)"]) {
       expect(bar.queryByLabelText(label)).toBeNull();
@@ -542,6 +537,7 @@ describe("the phone bar follows the layout", { timeout: 30_000 }, () => {
 
   it("offers Convert checkbox only on a checkbox line, and 展開 only on a child's embed line", () => {
     phone();
+    toolbarLayoutStore.stage(["convertTask", "expand", "bold"].reduce((layout, id) => setToolShown(layout, "bar", id, false), DEFAULT_TOOLBAR_LAYOUT as ReturnType<typeof setToolShown>));
     const s = setup("- [ ] call Sam\n\nplain", { onCreateTask: vi.fn(async () => true) });
     const moreItems = () => {
       s.tap(within(s.bar()).getByLabelText("More"));
@@ -556,15 +552,14 @@ describe("the phone bar follows the layout", { timeout: 30_000 }, () => {
     expect(moreItems()).not.toContain("Expand back into the text");
   });
 
-  it("on a touch bar only the first two Onden buttons carry words; 變成子筆記 and 這段的歷史 wait in 更多", () => {
+  it("a touch bar draws every button the person kept, so there is no 更多 until one is turned off", () => {
     phone();
     const s = setup("hello");
     s.caret(1);
-    s.tap(within(s.bar()).getByLabelText("More"));
-    const items = within(screen.getByRole("menu", { name: "More" })).getAllByRole("menuitem").map((i) => i.textContent);
-    expect(items.join("|")).toContain("Turn into a child note");
-    expect(items.join("|")).toContain("History of this part…");
-    expect(within(s.bar()).queryByLabelText("This paragraph")).toBeNull();
+    const bar = within(s.bar());
+    for (const label of ["Turn into a child note", "History of this part…"]) expect(bar.getByLabelText(label)).toBeTruthy();
+    expect(bar.queryByLabelText("More")).toBeNull();
+    expect(bar.queryByLabelText("This paragraph")).toBeNull();
   });
 });
 

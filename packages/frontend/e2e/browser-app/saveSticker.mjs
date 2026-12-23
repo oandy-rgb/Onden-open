@@ -75,9 +75,9 @@ for (const { name, vp } of RUNS) {
 
   if (name === "desktop") {
     await page.locator(".app-topbar .topbar-settings").click();
-    await page.getByText("手寫", { exact: true }).first().click();
+    await page.locator('[data-tab="notes"]').first().click(); // 「書寫」, whose 手寫 part holds the stickers
     const list = page.getByTestId("stickers-setting");
-    check(await list.waitFor({ timeout: 15_000 }).then(() => true, () => false), "Settings › 手寫 shows 「我的貼紙」");
+    check(await list.waitFor({ timeout: 15_000 }).then(() => true, () => false), "Settings › 書寫 › 手寫 shows 「我的貼紙」");
     check(/小貓（測試）/.test(await list.innerText()) && /動物/.test(await list.innerText()), "the list shows the name and the set");
     await shot("3-settings");
     await list.locator("[data-sticker-row]").first().getByRole("button", { name: "重新命名" }).click();

@@ -971,6 +971,14 @@
       "tier": "must-fix",
       "reason": "錯誤紀錄的格式：文件"
     },
+    "packages/markdown/src/test/guards/mistakesRed.guard.test.ts": {
+      "tier": "block",
+      "reason": "「修之前要紅」的判斷：用真的 git 倉庫與 vitest 跑的行為測試"
+    },
+    "packages/markdown/src/test/guards/nodeModulesIgnored.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "指向本機的 node_modules 連結不進版本庫：倉庫衛生"
+    },
     "packages/markdown/src/test/guards/nodeKind.guard.test.ts": {
       "tier": "must-fix",
       "reason": "節點種類字串數量基準：重複程式"

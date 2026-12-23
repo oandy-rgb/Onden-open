@@ -22,8 +22,9 @@ import {
 import { SHOW_COUNTS_SETTING, setFeedCountChoice } from "../modules/rss/rssCounts";
 import { readingPosition, rememberPosition } from "../modules/rss/readingPosition";
 import { markRssVisited, refreshRssUnread, useRssUnread } from "../modules/rss/useRssUnread";
-import { useOption } from "../settings/useOption";
-import { SETTINGS, TABS } from "../settings/registry";
+import { readValue, useOption, writeValue, type ValueSettingDef } from "../settings/useOption";
+import { isOnThisDevice } from "../settings/SettingRenderer";
+import { SETTINGS } from "../settings/registry";
 import { MODULE_SETTINGS } from "../modules";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { getPref, PREFS, setPref } from "../lib/prefs";
@@ -237,16 +238,22 @@ describe("reading positions", () => {
   });
 });
 
-describe("settings that say they are the account's or the workspace's", () => {
-  it("every value setting in an account or workspace tab keeps its value itself, not in this browser", () => {
-    const shared = new Set(TABS.filter((tab) => !tab.deviceOnly).map((tab) => tab.id));
-    const kept = [...SETTINGS, ...MODULE_SETTINGS].filter((def) => shared.has(def.tab) && ["boolean", "number", "text", "enum"].includes(def.type));
+describe("what a setting says about where it is kept", () => {
+  it("is what a change really does: a device setting sends nothing to the server, an account setting does", async () => {
+    // The server address is committed by its own button (a checked setApiBase), not by writing the value.
+    const values = [...SETTINGS, ...MODULE_SETTINGS].filter((def): def is ValueSettingDef =>
+      ["boolean", "number", "text", "enum"].includes(def.type) && def.id !== "server.url");
     // The Features tab holds the RSS setting, so the guard is not looking at nothing.
-    expect(kept.map((def) => def.id)).toContain(SHOW_COUNTS_SETTING.id);
-    for (const def of kept) {
-      const own = def as { get?: unknown; set?: unknown };
-      expect(typeof own.get, `${def.id} needs its own get`).toBe("function");
-      expect(typeof own.set, `${def.id} needs its own set`).toBe("function");
+    expect(values.map((def) => def.id)).toContain(SHOW_COUNTS_SETTING.id);
+    for (const def of values) {
+      const now = readValue(def);
+      const other = def.type === "boolean" ? !now : def.type === "enum" ? def.options.find((o) => o.value !== now)!.value : now;
+      sendWrite.mockClear();
+      writeValue(def, other);
+      if (isOnThisDevice(def)) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(sendWrite, `${def.id} says it stays on this device`).not.toHaveBeenCalled();
+      } else await waitFor(() => expect(sendWrite, `${def.id} says it goes with the account`).toHaveBeenCalled());
     }
   });
 });

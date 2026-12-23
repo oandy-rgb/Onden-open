@@ -7,14 +7,13 @@
 //    reconnect: does X still reach the server exactly once, does tab 1 keep the
 //    restored snapshot, any page errors?
 import { test, type Page, type BrowserContext } from "@playwright/test";
-import { ready, showAdvancedSettings, BASE, H, pendingCount } from "../fullstack/helpers";
+import { ready, BASE, H, pendingCount } from "../fullstack/helpers";
 
 async function off(c: BrowserContext, ps: Page[], v: boolean) { await c.setOffline(v); for (const p of ps) await p.evaluate((x) => window.dispatchEvent(new Event(x ? "offline" : "online")), v).catch(() => {}); }
 async function append(p: Page, text: string) { await p.locator(".cm-content").first().click({ force: true }); await p.keyboard.press("Control+End"); await p.keyboard.type(text); }
 async function openData(p: Page) {
   await p.locator("button[title*=Settings i], button[aria-label*=Settings i]").filter({ visible: true }).first().click(); await p.waitForTimeout(600);
   await p.getByRole("button", { name: /^Your Data$/ }).first().click(); await p.waitForTimeout(600);
-  await showAdvancedSettings(p);
 }
 async function closeSettings(p: Page) {
   await p.locator(".settings-overlay").click({ position: { x: 5, y: 5 } }).catch(() => {});

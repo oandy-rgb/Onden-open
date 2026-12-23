@@ -11,10 +11,8 @@
 // one off never loses it. A button added by a later version is not in a stored
 // list and so starts in 「更多」, as a module imported later does in the nav.
 //
-// Labels: a general format (bold, a heading…) is an icon with a tooltip; an
-// Onden action (「變成子筆記」, 「加標籤」, 「複製段落連結」) is an icon with its words.
-// A touch bar has room for TOUCH_LABELED_LIMIT of those; further ones wait in
-// 「更多」 there, as the nav's phone bar shows only its first few.
+// Every button is an icon; its name is the accessible name, the tooltip and
+// what 「更多」 and Settings › 工具列 list it as.
 
 import { blockAnchorsEnabled } from "./blockAnchorStore";
 
@@ -24,38 +22,35 @@ export type ToolDef = {
   id: string;
   /** i18n key: the button's name, tooltip and the settings row's. */
   label: string;
-  /** An Onden action (icon and words) rather than a general format (icon). */
-  onden: boolean;
 };
 
-const format = (id: string, label: string): ToolDef => ({ id, label, onden: false });
-const onden = (id: string, label: string): ToolDef => ({ id, label, onden: true });
+const tool = (id: string, label: string): ToolDef => ({ id, label });
 
 /** With paragraph anchors on, 「變成子筆記」「展開回內文」 are 「獨立出去」「收回原文」: the same paragraph, one identity
  *  (its task, schedule and links stay). The ids and the stored layout do not change, only the words. */
 const STANDING_LABELS: Readonly<Record<string, string>> = { toChild: "Stand alone as its own note", expand: "Take back into the text" };
-export const toolLabel = (tool: Pick<ToolDef, "id" | "label">): string => (blockAnchorsEnabled() ? STANDING_LABELS[tool.id] : undefined) ?? tool.label;
+export const toolLabel = (def: Pick<ToolDef, "id" | "label">): string => (blockAnchorsEnabled() ? STANDING_LABELS[def.id] : undefined) ?? def.label;
 
 /** The phone and tablet bar's buttons, in the default order. */
 export const BAR_TOOLS: readonly ToolDef[] = [
-  onden("tag", "Add tag"),
-  onden("copyLink", "Copy block link"),
-  format("ai", "AI"),
-  onden("toChild", "Turn into a child note"),
-  onden("history", "History of this part…"),
-  onden("convertTask", "Convert this checkbox into an agenda task"),
-  onden("expand", "Expand back into the text"),
-  format("wikilink", "Link to a note"),
-  format("insertFile", "Insert file"),
-  format("h1", "Heading 1"),
-  format("h2", "Heading 2"),
-  format("bold", "Bold"),
-  format("italic", "Italic"),
-  format("code", "Inline code"),
-  format("bullet", "Bullet list"),
-  format("number", "Numbered list"),
-  format("task", "Checklist"),
-  format("quote", "Quote"),
+  tool("tag", "Add tag"),
+  tool("copyLink", "Copy block link"),
+  tool("ai", "AI"),
+  tool("toChild", "Turn into a child note"),
+  tool("history", "History of this part…"),
+  tool("convertTask", "Convert this checkbox into an agenda task"),
+  tool("expand", "Expand back into the text"),
+  tool("wikilink", "Link to a note"),
+  tool("insertFile", "Insert file"),
+  tool("h1", "Heading 1"),
+  tool("h2", "Heading 2"),
+  tool("bold", "Bold"),
+  tool("italic", "Italic"),
+  tool("code", "Inline code"),
+  tool("bullet", "Bullet list"),
+  tool("number", "Numbered list"),
+  tool("task", "Checklist"),
+  tool("quote", "Quote"),
 ];
 
 /** The selection bar's buttons, in the default order: the Onden actions first,
@@ -63,41 +58,37 @@ export const BAR_TOOLS: readonly ToolDef[] = [
  *  「更多」 by default; the last two appear only where they apply (a checkbox
  *  line, a `![[child]]` line). */
 export const SELECTION_TOOLS: readonly ToolDef[] = [
-  onden("toChild", "Turn into a child note"),
-  onden("tag", "Add tag"),
-  // Icon only, so the phone's row (which labels only two Onden buttons) keeps it in view.
-  format("ai", "AI"),
-  format("bold", "Bold"),
-  format("italic", "Italic"),
-  format("strike", "Strikethrough"),
-  format("underline", "Underline"),
-  format("highlight", "Highlight"),
-  format("code", "Inline code"),
-  format("link", "Link"),
-  format("quote", "Quote"),
-  format("h1", "Heading 1"),
-  format("h2", "Heading 2"),
-  format("h3", "Heading 3"),
-  onden("copyLink", "Copy block link"),
-  onden("history", "History of this part…"),
-  onden("convertTask", "Convert this checkbox into an agenda task"),
-  onden("expand", "Expand back into the text"),
+  tool("toChild", "Turn into a child note"),
+  tool("tag", "Add tag"),
+  tool("ai", "AI"),
+  tool("bold", "Bold"),
+  tool("italic", "Italic"),
+  tool("strike", "Strikethrough"),
+  tool("underline", "Underline"),
+  tool("highlight", "Highlight"),
+  tool("code", "Inline code"),
+  tool("link", "Link"),
+  tool("quote", "Quote"),
+  tool("h1", "Heading 1"),
+  tool("h2", "Heading 2"),
+  tool("h3", "Heading 3"),
+  tool("copyLink", "Copy block link"),
+  tool("history", "History of this part…"),
+  tool("convertTask", "Convert this checkbox into an agenda task"),
+  tool("expand", "Expand back into the text"),
 ];
 
 /** The buttons that act on a paragraph, in the order every surface lists them (the phone bar,
  *  the selection bar and the desktop handle's menu draw this one list). Labels: the tools' own. */
 export const PARAGRAPH_TOOLS = ["tag", "ai", "copyLink", "history", "toChild", "convertTask", "expand"] as const;
 
-/** How many Onden buttons (icon and words) a touch bar shows before the rest wait in 「更多」. */
-export const TOUCH_LABELED_LIMIT = 2;
-
 /** The selection bar's buttons that wait in 「更多」 until the person brings them out. */
 const SELECTION_IN_MORE: ReadonlySet<string> = new Set(["copyLink", "history", "convertTask", "expand"]);
 
 /** What each surface shows until it is edited. */
 const DEFAULT_SHOWN: Record<ToolbarSurface, readonly string[]> = {
-  bar: BAR_TOOLS.map((tool) => tool.id),
-  selection: SELECTION_TOOLS.filter((tool) => !SELECTION_IN_MORE.has(tool.id)).map((tool) => tool.id),
+  bar: BAR_TOOLS.map((def) => def.id),
+  selection: SELECTION_TOOLS.filter((def) => !SELECTION_IN_MORE.has(def.id)).map((def) => def.id),
 };
 
 export const toolsOf = (surface: ToolbarSurface): readonly ToolDef[] => (surface === "bar" ? BAR_TOOLS : SELECTION_TOOLS);
@@ -116,30 +107,23 @@ export const DEFAULT_TOOLBAR_LAYOUT: ToolbarLayout = { bar: null, selection: nul
  *  `more`, in registry order. */
 export function resolveToolbar(stored: ToolbarLayout | null, surface: ToolbarSurface): { shown: ToolDef[]; more: ToolDef[] } {
   const tools = toolsOf(surface);
-  const byId = new Map(tools.map((tool) => [tool.id, tool]));
+  const byId = new Map(tools.map((def) => [def.id, def]));
   const ids = stored?.[surface] ?? DEFAULT_SHOWN[surface];
   const shown: ToolDef[] = [];
   for (const id of ids) {
-    const tool = byId.get(id);
-    if (tool && !shown.includes(tool)) shown.push(tool);
+    const def = byId.get(id);
+    if (def && !shown.includes(def)) shown.push(def);
   }
-  return { shown, more: tools.filter((tool) => !shown.includes(tool)) };
+  return { shown, more: tools.filter((def) => !shown.includes(def)) };
 }
 
-/** What a bar draws of `resolveToolbar`'s answer: only the tools that apply
- *  now (`available`), and on a touch screen no more than TOUCH_LABELED_LIMIT
- *  Onden buttons (the rest join 「更多」, which then lists them). */
+/** What a bar draws of `resolveToolbar`'s answer: only the tools that apply now (`available`). */
 export function toolbarRows(
-  stored: ToolbarLayout | null, surface: ToolbarSurface, available: ReadonlySet<string>, touch: boolean,
+  stored: ToolbarLayout | null, surface: ToolbarSurface, available: ReadonlySet<string>,
 ): { shown: ToolDef[]; more: ToolDef[] } {
   const { shown, more } = resolveToolbar(stored, surface);
-  let labeled = 0;
-  const kept: ToolDef[] = [], pushed: ToolDef[] = [];
-  for (const tool of shown.filter((candidate) => available.has(candidate.id))) {
-    if (touch && tool.onden && ++labeled > TOUCH_LABELED_LIMIT) pushed.push(tool);
-    else kept.push(tool);
-  }
-  return { shown: kept, more: [...pushed, ...more.filter((tool) => available.has(tool.id))] };
+  const applies = (candidate: ToolDef) => available.has(candidate.id);
+  return { shown: shown.filter(applies), more: more.filter(applies) };
 }
 
 /** How many of the buttons waiting in 「更多」 a bar has room to draw as well.
@@ -168,11 +152,11 @@ const withSurface = (stored: ToolbarLayout | null, surface: ToolbarSurface, ids:
   return next.bar === null && next.selection === null ? null : next;
 };
 
-const shownIds = (stored: ToolbarLayout | null, surface: ToolbarSurface) => resolveToolbar(stored, surface).shown.map((tool) => tool.id);
+const shownIds = (stored: ToolbarLayout | null, surface: ToolbarSurface) => resolveToolbar(stored, surface).shown.map((def) => def.id);
 
 /** Show or hide `id`; a button turned on joins the end. */
 export function setToolShown(stored: ToolbarLayout | null, surface: ToolbarSurface, id: string, on: boolean): ToolbarLayout | null {
-  if (!toolsOf(surface).some((tool) => tool.id === id)) return stored;
+  if (!toolsOf(surface).some((def) => def.id === id)) return stored;
   const ids = shownIds(stored, surface).filter((other) => other !== id);
   return withSurface(stored, surface, on ? [...ids, id] : ids);
 }

@@ -1,4 +1,4 @@
-// Settings › 手寫 › 「我的貼紙」: a plain list of the person's stickers (name and set) with rename, move to another set and delete, and the ones in
+// Settings › 書寫 › 手寫 › 「我的貼紙」: a plain list of the person's stickers (name and set) with rename, move to another set and delete, and the ones in
 // 「最近刪除的貼紙」 with put back and delete for good. The panel that browses and places stickers is a later batch; this list is how a saved sticker can
 // be seen until then. Needs the server: the list is read when the row is drawn.
 import { useState } from "react";

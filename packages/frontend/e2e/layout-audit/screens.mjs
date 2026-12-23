@@ -310,13 +310,15 @@ async function openSettings(h, which = 1) {
 // workspace with the sample notes cleared; `after(h)` undoes what the screen changed in the browser.
 import { CENSUS_IDS } from "./seed.mjs";
 
-const SETTINGS_PAGES = ["筆記", "記一筆", "手寫", "導覽列", "通知", "功能", "語言", "日期與時間", "資料與備份", "關於 Onden"];
-async function settingsPage(h, name) {
+// A row of the list, or 「row › step」: a long tool opens from one row of its page.
+const SETTINGS_PAGES = ["書寫", "書寫 › 編輯器工具列", "語言與時間", "外觀 › 導覽列", "功能", "資料與備份", "關於 Onden", "關於 Onden › 更新紀錄"];
+async function settingsPage(h, path) {
   await openSettings(h);
   const dialog = h.page.getByRole("dialog");
-  // (The first page, 「我」, is what the plain `settings` screen shows.) The rows carry their current value after the name ("語言跟隨系統"), so the name is matched at the start.
-  const row = new RegExp(`^${name}`);
-  await click(dialog.getByRole("button", { name: row }).or(dialog.getByRole("tab", { name: row })), `設定的「${name}」`); await settle(h, 800);
+  // (The first page, 「我」, is what the plain `settings` screen shows.) The 「新」 mark is part of a row's name, so the name is matched at the start.
+  for (const name of path.split(" › ")) {
+    await click(dialog.getByRole("button", { name: new RegExp(`^${name}`) }).first(), `設定的「${name}」`); await settle(h, 800);
+  }
 }
 
 export const CENSUS_SCREENS = [

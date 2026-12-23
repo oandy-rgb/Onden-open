@@ -3,7 +3,7 @@ import { useState, type KeyboardEvent } from "react";
 import { useT } from "../lib/i18n";
 import { isImeComposing } from "../lib/keys";
 import {
-  isDefaultToolbar, moveTool, placeTool, resetToolbar, resolveToolbar, setToolShown, toolLabel, TOUCH_LABELED_LIMIT,
+  isDefaultToolbar, moveTool, placeTool, resetToolbar, resolveToolbar, setToolShown, toolLabel,
   type ToolbarSurface,
 } from "../lib/toolbarLayout";
 import { useToolbarLayout } from "../lib/toolbarLayoutStore";
@@ -23,7 +23,7 @@ const SURFACES: Array<{ surface: ToolbarSurface; title: string; hint: string }> 
   {
     surface: "bar",
     title: "Phone and tablet format bar",
-    hint: "The bar above the keyboard while you write. The first {n} buttons with words are shown; the others wait in More.",
+    hint: "The bar above the keyboard while you write. Buttons turned off stay in More.",
   },
   {
     surface: "selection",
@@ -53,7 +53,7 @@ function ToolbarSurfaceEditor({ surface, title, hint }: { surface: ToolbarSurfac
   return (
     <section className="toolbar-editor" data-testid={`toolbar-${surface}`}>
       <h4 className="nav-settings-heading">{t(title)}</h4>
-      <p className="nav-editor-hint">{t(hint, { n: TOUCH_LABELED_LIMIT })}</p>
+      <p className="nav-editor-hint">{t(hint)}</p>
       <ul className="nav-reorder-list" aria-label={t(title)}>
         {shown.map((tool, index) => {
           const Icon = TOOL_ICONS[tool.id]!;
@@ -67,7 +67,6 @@ function ToolbarSurfaceEditor({ surface, title, hint }: { surface: ToolbarSurfac
               </Pressable>
               <Icon size={20} aria-hidden="true" className="nav-reorder-icon" />
               <span className="nav-reorder-label">{name}</span>
-              {tool.onden && <span className="nav-reorder-note">{t("With words")}</span>}
               <span className="nav-reorder-actions">
                 {selected === tool.id && <>
                   <Button variant="icon" size="sm" aria-label={t("Move “{name}” up", { name })}
@@ -93,7 +92,6 @@ function ToolbarSurfaceEditor({ surface, title, hint }: { surface: ToolbarSurfac
                 <span className="nav-reorder-handle" aria-hidden="true" />
                 <Icon size={20} aria-hidden="true" className="nav-reorder-icon" />
                 <span className="nav-reorder-label">{name}</span>
-                {tool.onden && <span className="nav-reorder-note">{t("With words")}</span>}
                 <span className="nav-reorder-actions">
                   <Switch on={false} label={t("Show “{name}” in the toolbar", { name })} onChange={() => change(setToolShown(stored, surface, tool.id, true))} />
                 </span>

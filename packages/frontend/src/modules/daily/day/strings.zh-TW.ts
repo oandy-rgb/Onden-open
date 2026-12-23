@@ -39,6 +39,7 @@ export const TASK_CALENDAR_ZH_TW: Record<string, string> = {
   "At this time": "這個時段",
   "{title} and {n} more": "{title}，還有 {n} 件",
   "Due: {titles}": "到期：{titles}",
+  "Half screen": "半版",
   "Side panel": "側邊面板",
   "Show the side panel": "顯示待辦與日記",
   "Hide the side panel": "收起待辦與日記",

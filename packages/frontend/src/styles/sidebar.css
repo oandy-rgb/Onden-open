@@ -157,5 +157,6 @@ span.sb-tagtree-toggle { display: inline-flex; align-items: center; justify-cont
   text-align: left; font-size: var(--onden-text-sm, 12px); color: var(--ac-muted); opacity: var(--ac-opacity-dim);
 }
 .sb-tagtree-hidden-line:hover { opacity: 1; color: var(--ac-ink); }
+@media (pointer: coarse) { .sb-tagtree-hidden-line { min-height: var(--ac-tap); } }
 .sb-tagtree-name:focus-visible, .sb-tagtree-toggle:focus-visible, .sb-tagtree-section-toggle:focus-visible,
 .sb-tagtree-hidden-line:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }

@@ -93,7 +93,7 @@ export default function AiCard({ role, data, aiOn, online, onEdit, onChangeConne
           <Button variant="primary" size="sm" className="ai-touch" disabled={!online} onClick={onEdit}>{t("Add {name} to a space", { name: role.name })}</Button>
         </div>
       )}
-      <AbilityLines abilities={abilities} />
+      <AbilityLines name={role.name} abilities={abilities} />
       {role.default_runtime === "api" && role.api?.model && <p className="ai-card-line">{t("Model: {model}", { model: role.api.model })}</p>}
       <AnswererLine role={role} />
       {needsProgram && (

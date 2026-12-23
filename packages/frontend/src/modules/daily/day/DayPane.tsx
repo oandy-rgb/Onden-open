@@ -5,14 +5,14 @@
 //
 // A phone: tabs 「一天」, 「行事曆」 and 「日記」 (the old 今天／接下來／隨時／某天 are gone).
 //   一天: 「‹ 12/8（週二）· 今天 ›」 (the date opens ui/DatePicker: today or another day), that day's time grid
-//     (one column), and 「待辦」 as one line at the bottom, folded until tapped (remembered on the device). A row
-//     of the unfolded 待辦 is held and carried onto an hour. A swipe goes to the next or the previous day, week
+//     (one column), and 「待辦」 in a bottom panel over it (PhoneTodoDock): one line, half the screen or all of
+//     it. A row of 待辦 is held and carried onto an hour. A swipe goes to the next or the previous day, week
 //     or month (hooks/useSwipe).
 //   行事曆: 週｜月, in the same row as the date. The week is the same time grid with 7 columns. Held upright it is narrow: each column
 //     only says how many, overlapping things are one block with 「+N」, and a task carried onto a
 //     column is planned for that day (no hour). Turned sideways it is the wide grid, hours and all.
 //     The month (MonthBoard) says what is due; a task carried onto a day is planned for it. A day's
-//     heading or cell opens that day in 一天. 「待辦」 is under both, to carry from.
+//     heading or cell opens that day in 一天. The 「待辦」 panel is over both, to carry from.
 //   日記: the day's ‹ › and its journal (DayJournal): the Journal page lives here now (業主 2026-12-13).
 // A wide screen (a computer, a tablet), laid out like Google Calendar (業主 2026-12-13): one bar across the
 //   top (今天, ‹ ›, what is shown, the page's own buttons, 一天｜3 天｜週｜月, 待辦 on or off); on the left
@@ -27,7 +27,7 @@
 // never moved. The data and the writes are the timeline's (useGridDays, dayTaskWrites, moveTaskToDay).
 
 import { useState, type ReactNode } from "react";
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ListTodo, Plus, X } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, ListTodo, Plus, X } from "lucide-react";
 import { addMonths } from "@onden/markdown";
 import { Button, DatePicker, DragTag, MonthGrid, Popover, usePopover, Pressable, Segmented, Tab, TabList, TabPanel } from "../../../components/ui";
 import { MOBILE_QUERY, useMediaQuery } from "../../../hooks/useIsMobile";
@@ -44,6 +44,7 @@ import { classNames } from "../../../lib/utils";
 import { PREFS, getPref, usePersistedChoice, usePersistedFlag } from "../../../lib/prefs";
 import { weekDays, weekdayText, weekRangeLabel } from "./DayStrip";
 import MonthBoard from "./MonthBoard";
+import PhoneTodoDock from "./PhoneTodoDock";
 import TimelinePlanner from "./TimelinePlanner";
 import { useDayItemActions } from "./dayTaskWrites";
 import { putTaskOnDay } from "./moveTaskToDay";
@@ -104,7 +105,6 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
   const [view, setView] = usePersistedChoice<CalendarView>(PREFS.tasksCalendarView, CALENDAR_VIEWS, "week");
   const [tab, setPhoneTab] = useState<PhoneTab>(() => (getPref(PREFS.tasksPanelTab) === "journal" ? "journal" : "day"));
   const [span, setSpan] = useState<PhoneSpan>("week");
-  const [todoOpen, setTodoOpen] = usePersistedFlag(PREFS.tasksTodoUnfolded, false);
   const pane = usePaneSize(phone);
   const compact = pane.size === "narrow";
   // The narrow pane owns its temporary drawer. Resizing never writes the desktop preference.
@@ -167,19 +167,9 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
       onOpen={open} onToggle={toggle} onPickDay={openDay} onOpenExternal={setOpenEvent} />
   );
 
-  // 「待辦」: on a phone a block at the bottom that folds away; on a wide screen a page of the right panel.
+  // 「待辦」: on a phone a panel docked at the bottom (PhoneTodoDock); on a wide screen a page of the right panel.
   const countBadge = todoCount !== null && <span className="tasks-mode-count">{todoCount}</span>;
-  const todoBlock = (
-    <section className={classNames("cal-todo", phone && "is-drawer", phone && !todoOpen && "is-folded")} aria-label={t("To do")} ref={holdSurface}>
-      {phone && (
-        <Pressable type="button" className="cal-todo-head" aria-expanded={todoOpen} onClick={() => setTodoOpen((v) => !v)}>
-          <span className="cal-todo-title">{t("To do")}{countBadge}</span>
-          {todoOpen ? <ChevronDown size={20} aria-hidden="true" /> : <ChevronUp size={20} aria-hidden="true" />}
-        </Pressable>
-      )}
-      {(!phone || todoOpen) && <div className="cal-todo-body">{todo}</div>}
-    </section>
-  );
+  const todoBlock = <section className="cal-todo" aria-label={t("To do")} ref={holdSurface}>{todo}</section>;
   const journal = <DayJournal date={date} today={today} tasksOn={tasksOn} onOpenNode={onOpenNode} />;
 
   // The right panel on a wide screen: 「待辦」｜「日記」. In a narrow pane it has a × (the calendar bar's button opens
@@ -228,7 +218,7 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
             {tab === "journal" && journalOn ? <div className="cal-journal-scroll"><DayJournal date={date} today={today} tasksOn={tasksOn} onOpenNode={onOpenNode} dateHeading={false} /></div> : (
               <>
                 <div className="cal-main" {...swipe}>{body}</div>
-                {tasksOn && todoBlock}
+                {tasksOn && <PhoneTodoDock todo={todo} count={countBadge} />}
               </>
             )}
           </TabPanel>

@@ -101,7 +101,7 @@
 
 ### 要放一個不擋住頁面的手機底部面板（一列、半版、全版三種高度）
 
-- 入口：`frontend/src/components/ui/index.ts`（`DockedSheet`）　項目 `ui-docked-sheet`
+- 入口：`frontend/src/components/ui/index.ts`（`DockedSheet`、`SheetDockSizeButton`）　項目 `ui-docked-sheet`
 - 寫法：`import { DockedSheet } from "./components/ui";`
 - 取代：自己做的非 modal 底部面板
 - 守門：`fe-css-position-fixed`、`fe-css-surface-frame`、`guard:sheet`

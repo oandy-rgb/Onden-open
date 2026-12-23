@@ -10,7 +10,7 @@ export { TimeField, type TimeFieldProps } from "./TimeField";
 export { MonthGrid, MonthDayCell, MONDAY_FIRST_WEEKDAYS, type DayContent, type MonthGridProps } from "./MonthGrid";
 export { Modal } from "./Modal";
 export { Sheet } from "./Sheet";
-export { DockedSheet, type SheetDockHeight } from "./SheetDock";
+export { DockedSheet, SheetDockSizeButton, type SheetDockHeight } from "./SheetDock";
 export { SheetHeader } from "./SheetHeader";
 export { default as PaneResizer } from "./PaneResizer";
 export { default as ColumnResizer } from "./ColumnResizer";

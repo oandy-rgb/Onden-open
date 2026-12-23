@@ -94,7 +94,7 @@ export default function AiEditor({ role, state, abilities, hasCode, spaces, onli
 
       <section className="ai-block" aria-label={t("Connection of {name}", { name: role.name })}>
         <h5>{t("Connection")}</h5>
-        <AbilityLines abilities={abilities} />
+        <AbilityLines name={role.name} abilities={abilities} />
         <AnswererLine role={role} />
         <Button variant="secondary" size="sm" className="ai-touch" disabled={!online} onClick={onChangeConnection}>{t("Change connection")}</Button>
         {role.default_runtime === "mcp" && hasCode && <ServiceNameForm key={role.external_service_name ?? ""} role={role} online={online} onChanged={onChanged} />}

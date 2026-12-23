@@ -18,6 +18,9 @@ const week = (side, days = 7, width = 350, wide = false) => `
     </div>
   </div></section></div>`;
 const wideWeek = week("B", 7, 350, true);
+// A list of rows (R18): `rows` of `row` px each.
+const list = (rows, row = 60) => `<ul style="margin:0;padding:0;list-style:none">${`<li style="height:${row}px">一件事</li>`.repeat(rows)}</ul>`;
+const scroller = (height, inner, style = "") => `<div style="height:${height}px;overflow-y:auto;${style}">${inner}</div>`;
 const CASES = [
   { rule: "R16", name: "工具列比視窗窄，被切掉的按鈕位置上有固定層（面外）", bad: false, vp: "mobile",
     html: `<div style="height:700px"><div style="height:640px;overflow:auto"><div style="height:1400px">內容</div></div><div style="width:160px;overflow-x:auto"><button style="height:44px;margin-left:200px">插入</button></div></div><div style="position:fixed;left:180px;top:640px;width:200px;height:60px;background:#ccc;z-index:5">side</div>` },
@@ -163,6 +166,27 @@ const CASES = [
     html: `<div style="margin:20px;display:flex;align-items:baseline;gap:16px;font:13px/1.4 sans-serif"><button style="display:inline-block;white-space:nowrap;font:inherit;line-height:inherit;padding:0;border:0;background:none"><svg width=12 height=12 viewBox='0 0 24 24' style='display:block'><path d='M5 12h14M12 5v14' stroke='#000'/></svg> 只有我</button><span>剛剛修改</span></div>` },
   { rule: "R14", name: "同一顆按鈕改成行內：字回到同一條基準線", bad: false, vp: "mobile",
     html: `<div style="margin:20px;display:flex;align-items:baseline;gap:16px;font:13px/1.4 sans-serif"><span>只有我</span><span>剛剛修改</span><div style="display:inline-flex;align-items:baseline"><button style="display:inline-block;font:inherit;line-height:inherit;padding:0;border:0;background:none"><svg width=12 height=12 viewBox='0 0 24 24'><path d='M5 12h14M12 5v14' stroke='#000'/></svg> 標籤</button></div></div>` },
+  { rule: "R18", name: "收合抽屜打開後只露出一列多", bad: true, vp: "mobile",
+    html: `<section style="max-height:140px;display:flex;flex-direction:column;overflow:hidden"><div style="height:44px">待辦</div><div style="min-height:0;overflow-y:auto">${list(8)}</div></section>` },
+  { rule: "R18", name: "清單露出三列以上", bad: false, vp: "mobile", html: scroller(200, list(8)) },
+  { rule: "R18", name: "框夠高，但被裁切它的父層切到剩一列", bad: true, vp: "mobile", html: `<div style="height:80px;overflow:hidden">${scroller(300, list(8))}</div>` },
+  { rule: "R18", name: "下半被固定底列蓋住，只剩一列", bad: true, vp: "mobile",
+    html: `${scroller(300, list(8))}<nav style="position:fixed;left:0;right:0;top:70px;bottom:0;background:#ccc"></nav>` },
+  { rule: "R18", name: "整塊在全版面板後面：不是正在看的東西", bad: false, vp: "mobile",
+    html: `${scroller(80, list(8))}<section style="position:fixed;inset:0;background:#fff">全版面板</section>` },
+  { rule: "R18", name: "停在底部的固定面板不被外層的短頁面裁掉：面板裡只露出一列要報", bad: true, vp: "mobile",
+    html: `<div style="height:100px;overflow:auto"><section style="position:fixed;left:0;right:0;bottom:0;height:90px;background:#fff">${scroller(90, list(8))}</section></div>` },
+  { rule: "R18", name: "固定面板夠高，外層頁面再短也不算", bad: false, vp: "mobile",
+    html: `<div style="height:100px;overflow:auto"><section style="position:fixed;left:0;right:0;bottom:0;height:260px;background:#fff">${scroller(260, list(8))}</section></div>` },
+  { rule: "R18", name: "只有橫向捲動的分頁列", bad: false, vp: "mobile",
+    html: `<div style="overflow-x:auto;white-space:nowrap;height:36px">${'<button style="height:36px">分頁</button>'.repeat(20)}</div>` },
+  { rule: "R18", name: "多行輸入框的高度是它自己的行數", bad: false, vp: "mobile", html: `<textarea rows="2">一\n二\n三\n四\n五\n六</textarea>` },
+  { rule: "R18", name: "程式碼區塊看得到三行以上", bad: false, vp: "mobile",
+    html: `<pre style="max-height:80px;overflow:auto;line-height:20px;margin:0">${"const a = 1;\n".repeat(10)}</pre>` },
+  { rule: "R18", name: "程式碼區塊只看得到一行半", bad: true, vp: "mobile",
+    html: `<pre style="max-height:30px;overflow:auto;line-height:20px;margin:0">${"const a = 1;\n".repeat(10)}</pre>` },
+  { rule: "R18", name: "提示訊息多出幾 px：藏起來的不到半列", bad: false, vp: "mobile", html: scroller(48, `<div style="height:56px">已經存好了</div>`) },
+  { rule: "R18", name: "量不到重複子項：用固定下限 44px 三列", bad: true, vp: "mobile", html: scroller(90, `<div style="height:400px">一大塊</div>`) },
 ];
 
 const browser = await playwright.chromium.launch();

@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { Maximize2, Minimize2, Sparkles, X } from "lucide-react";
+import { Sparkles, X } from "lucide-react";
 import type { ContentNode } from "../../lib/api";
 import { aiLabel } from "../../lib/actorLabel";
 import { activeElement } from "../../lib/documentAccess";
@@ -8,7 +8,7 @@ import { barLine, turnIsOpen } from "../../lib/noteChat";
 import { dismissNoteAi, setNoteAiHeight, useNoteAiPanel } from "../../lib/notePhoneAi";
 import { useDismiss } from "../../hooks/useEscapeKey";
 import { useNowMs } from "../../hooks/useNowMs";
-import { Button, DockedSheet, Pressable, SheetHeader, type SheetDockHeight } from "../ui";
+import { Button, DockedSheet, Pressable, SheetDockSizeButton, SheetHeader, type SheetDockHeight } from "../ui";
 import { NoteAiConversation, QuestionBox } from "./NoteAiConversation";
 import { useNoteAi } from "./useNoteAi";
 import "./NoteAiConversation.css";
@@ -52,12 +52,6 @@ export default function PhoneAiPanel({ node, onSelectNode }: { node: ContentNode
   useDismiss(lower("bar"), shown && height === "half");
 
   if (!shown) return null;
-  const sizeLabel = height === "full" ? t("Half screen") : t("Full screen");
-  const sizeToggle = (
-    <Button variant="ghost" aria-label={sizeLabel} title={sizeLabel} onClick={() => change(height === "full" ? "half" : "full")}>
-      {height === "full" ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
-    </Button>
-  );
   const line = barLine(chat.turns, chat.live?.text ?? "", now);
   const quiet = !pending && !chat.turns.some((x) => x.status === "completed" && x.reply);
   return (
@@ -79,7 +73,7 @@ export default function PhoneAiPanel({ node, onSelectNode }: { node: ContentNode
           </div>
         ),
       }}>
-      <SheetHeader title={aiLabel()} onClose={() => change("bar")} actions={sizeToggle} />
+      <SheetHeader title={aiLabel()} onClose={() => change("bar")} actions={<SheetDockSizeButton height={height} onHeightChange={change} />} />
       <div className="phone-ai-body">
         <NoteAiConversation node={node} ai={ai} collapsed={height === "bar"} onSelectNode={onSelectNode} onRevealNote={() => change("bar")} />
       </div>

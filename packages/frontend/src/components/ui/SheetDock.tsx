@@ -1,4 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { Maximize2, Minimize2 } from "lucide-react";
+import { useT } from "../../lib/i18n";
+import { Button } from "./Button";
 import { capturePointer } from "../../lib/pointerDrag";
 import { classNames } from "../../lib/utils";
 import { observeSize } from "../../lib/observeSize";
@@ -66,6 +69,17 @@ export type SheetDock = {
   /** The row shown at the bar height. */
   bar: ReactNode;
 };
+
+/** The header button between half and full, for a docked panel's SheetHeader (the caller's dictionary has the words). */
+export function SheetDockSizeButton({ height, onHeightChange }: { height: SheetDockHeight; onHeightChange: (height: SheetDockHeight) => void }) {
+  const t = useT();
+  const label = height === "full" ? t("Half screen") : t("Full screen");
+  return (
+    <Button variant="ghost" aria-label={label} title={label} onClick={() => onHeightChange(height === "full" ? "half" : "full")}>
+      {height === "full" ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
+    </Button>
+  );
+}
 
 export function DockedSheet({ label, className, cardClassName, dock, children }: {
   label: string; className?: string; cardClassName?: string; dock: SheetDock; children: ReactNode;

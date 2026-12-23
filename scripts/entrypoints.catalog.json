@@ -380,7 +380,8 @@
         {
           "file": "packages/frontend/src/components/ui/index.ts",
           "exports": [
-            "DockedSheet"
+            "DockedSheet",
+            "SheetDockSizeButton"
           ]
         }
       ],

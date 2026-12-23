@@ -5,14 +5,16 @@
 //   - "browser":   browser.html, the local edition (vite.browser.config.ts)
 // The Vite shells put `APP_HEAD_PLACEHOLDER` where the head goes and `appHeadPlugin` (./vitePlugin.ts) fills it.
 // Anything that differs per shell is an option below with its reason; shell-specific scripts and boot paint stay in the shell.
-// This file must stay free of imports: the Vite configs load it.
+// The Vite configs load this file: it imports nothing but the head's own dependency-free boot script.
+import { assumedStatusBar, watchStatusBar } from "./statusBarBoot.js";
 
 export type AppShell = "web" | "capacitor" | "browser";
 
 export type HeadEntry =
   | { tag: "meta"; attrs: Record<string, string> }
   | { tag: "link"; attrs: Record<string, string> }
-  | { tag: "title"; text: string };
+  | { tag: "title"; text: string }
+  | { tag: "script"; text: string };
 
 interface ShellOptions {
   title: string;
@@ -34,6 +36,11 @@ interface ShellOptions {
 export const SHARED_VIEWPORT = ["width=device-width", "initial-scale=1.0", "viewport-fit=cover"] as const;
 /** The keyboard rule is in the viewport of every shell, not an option: lib/editorKeyboard relies on it (decisions-ui). */
 export const KEYBOARD_RULE = "interactive-widget=resizes-content";
+
+/** The head script of every shell (statusBarBoot.js; in a shell that is never `standalone` it sets 0 and nothing changes). */
+function statusBarScript(): string {
+  return `(${watchStatusBar.toString()})(${assumedStatusBar.toString()})`;
+}
 
 export const APP_SHELLS: Record<AppShell, ShellOptions> = {
   web: {
@@ -89,6 +96,8 @@ export function appHeadEntries(shell: AppShell, themeColorLight?: string): HeadE
     { tag: "meta", attrs: { name: "apple-mobile-web-app-status-bar-style", content: "default" } },
   );
   if (o.appleTitle) entries.push({ tag: "meta", attrs: { name: "apple-mobile-web-app-title", content: o.appleTitle } });
+  // After the viewport meta: the window's size is read at once.
+  entries.push({ tag: "script", text: statusBarScript() });
   return entries;
 }
 
@@ -99,6 +108,7 @@ export function renderAppHead(shell: AppShell, themeColorLight?: string): string
   return appHeadEntries(shell, themeColorLight)
     .map((e) => {
       if (e.tag === "title") return `<title>${escapeHtml(e.text)}</title>`;
+      if (e.tag === "script") return `<script>${e.text}</script>`;
       const attrs = Object.entries(e.attrs).map(([k, v]) => `${k}="${escapeHtml(v)}"`).join(" ");
       return `<${e.tag} ${attrs} />`;
     })

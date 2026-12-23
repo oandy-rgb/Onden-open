@@ -4,10 +4,13 @@
 //
 // Order of answers:
 //   1. the server (pgroonga; #tag and key:value filters; only what the reader
-//      may see; title equal to / starting with the text first);
-//   2. when the network is down or the request fails for a retryable reason,
+//      may see; title equal to / starting with the text first). It answers any
+//      text of one grapheme or more: there is no "too short to ask" here;
+//   2. only when the network is down or the request fails for a retryable reason,
 //      this device's own index (localCopy.search, same title-first order), with
-//      #tag filtered from the store; key:value cannot be, which the outcome says.
+//      #tag filtered from the store; key:value cannot be, which the outcome says,
+//      and note bodies this device has not downloaded yet cannot be searched,
+//      which the outcome says too (`bodiesMayBeMissing`).
 //      A page whose backend is in this browser (lib/hostCapabilities.ts
 //      "deviceSync") asks it with no network (backendReachable), and has no
 //      index of its own: the loaded notes stand in for it (localRows);
@@ -23,8 +26,9 @@ import { backendReachable } from "../browserNetwork";
 import { hostCan } from "../hostCapabilities";
 import { containsTitle } from "../noteSearch";
 import { loadFuse } from "../lazyFuse";
-import { parseSearchQuery, type Snippet } from "@onden/markdown";
-import { api, type ContentNode } from "../api";
+import { cutToUnits, graphemeCount, parseSearchQuery, type Snippet } from "@onden/markdown";
+import { SEARCH_QUERY_MAX_CHARS, SEMANTIC_QUERY_MIN_GRAPHEMES } from "@onden/markdown/contract";
+import { api, nodeNeedsBody, type ContentNode } from "../api";
 import { shellFeatureOnIn } from "../shellFeatures";
 import { moduleReads } from "./moduleReads";
 import { getAppState, selectSearchableNodes } from "../appStore";
@@ -50,21 +54,19 @@ export type NoteSearchOutcome = {
   offline: boolean;
   /** The query holds key:value filters this device could not apply (offline). */
   fieldFilterSkipped: boolean;
+  /** The rows come from this device's copy and some note bodies are not on it yet, so a note
+   *  matching only in its body may be missing: the list may be incomplete, never "nothing matches". */
+  bodiesMayBeMissing: boolean;
 };
 
 /** As many rows as the server returns by default (services/nodeSearch.ts). */
 const RESULT_LIMIT = 30;
 
-export async function searchNotes(query: string, { signal }: { signal?: AbortSignal } = {}): Promise<NoteSearchOutcome> {
+export async function searchNotes(typed: string, { signal }: { signal?: AbortSignal } = {}): Promise<NoteSearchOutcome> {
+  // A pasted text is searched by its first words: the server answers at most this many characters (never in the middle of a character).
+  const query = cutToUnits(typed, SEARCH_QUERY_MAX_CHARS);
   const parsed = parseSearchQuery(query);
   const online = backendReachable();
-  // The server answers no text shorter than two characters (routes/nodes.ts);
-  // one Chinese character is a real search, so this device's index takes it
-  // (a page with none: the loaded notes, localRows).
-  const tooShortForServer = query.trim().length < 2;
-  if (tooShortForServer && parsed.text) {
-    return { rows: await localRows(parsed), offline: false, fieldFilterSkipped: false };
-  }
   if (online) {
     try {
       // Asked together: the meaning search waits on a model, the exact one must not wait behind it.
@@ -72,14 +74,17 @@ export async function searchNotes(query: string, { signal }: { signal?: AbortSig
         api<NoteSearchRow[]>(`/api/nodes/search?q=${encodeURIComponent(query)}`, { signal }),
         meaningRows(parsed, signal),
       ]);
-      return { rows: withMeaning(rows.length > 0 ? rows : await fuzzyRows(parsed), byMeaning), offline: false, fieldFilterSkipped: false };
+      return { rows: withMeaning(rows.length > 0 ? rows : await fuzzyRows(parsed), byMeaning), offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false };
     } catch (error) {
       if (signal?.aborted || classifyWriteFailure(error) !== "retryable") throw error;
     }
   }
   const fieldFilterSkipped = parsed.attrs.length > 0;
   const local = await localRows(parsed);
-  return { rows: local.length > 0 ? local : await fuzzyRows(parsed), offline: true, fieldFilterSkipped };
+  // Only text is read from bodies; a filters-only query never needs them.
+  // A page with no index of its own searches the loaded notes: a note whose body is not loaded yet cannot be found by it.
+  const bodiesMayBeMissing = !!parsed.text && (hostCan("deviceSync") ? selectSearchableNodes(getAppState()).some(nodeNeedsBody) : await localCopy.hasBodiesMissing());
+  return { rows: local.length > 0 ? local : await fuzzyRows(parsed), offline: true, fieldFilterSkipped, bodiesMayBeMissing };
 }
 
 type Parsed = ReturnType<typeof parseSearchQuery>;
@@ -93,7 +98,8 @@ function meaningSearchOn(): boolean {
 /** Notes near the query's meaning. The filters (#tag, key:value) cannot be applied to them, so a query with
  *  one asks for none. A failure here costs only the extra rows, never the exact answer. */
 async function meaningRows(parsed: Parsed, signal?: AbortSignal): Promise<NoteSearchRow[]> {
-  if (!parsed.text || parsed.tags.length > 0 || parsed.attrs.length > 0 || !meaningSearchOn()) return [];
+  // One character is not a meaning (and each key would cost a model call): only the meaning search has this floor, the exact answer never does.
+  if (graphemeCount(parsed.text) < SEMANTIC_QUERY_MIN_GRAPHEMES || parsed.tags.length > 0 || parsed.attrs.length > 0 || !meaningSearchOn()) return [];
   try {
     const hits = await moduleReads.semantic.search(parsed.text, signal);
     const byId = new Map(selectSearchableNodes(getAppState()).map((node) => [node.id, node]));

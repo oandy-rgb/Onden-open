@@ -89,6 +89,8 @@ describe.skipIf(!isTestDb)("text search reads a PDF's text (DB)", () => {
       "r1:1": `Chapter one\n${w("photosynthesis")} happens in the ${w("chloroplast")} of a leaf.`,
       "r1:2": `${w("respiration")} is the other half.`,
     });
+    // One letter inside a longer word of its pages (`qq`), next to a word no other test writes: a 1–2 letter Latin term is a substring in both engines.
+    await pdfNote("shortLetter", { "r1:1": `${w("shortword")} ends in qq` });
     // A word of the stored JSON that is not text a person reads: the page key, and a word right after a line break (`\n…` in JSON).
     await pdfNote("keys", { [`${w("pagekey")}:1`]: `first line\n${w("startsline")} second line` });
     // The same word in the body of a note: it comes before the note that has it only in its PDF text.
@@ -145,6 +147,13 @@ describe.skipIf(!isTestDb)("text search reads a PDF's text (DB)", () => {
         return found(w("respiration"));
       });
       expect(ranked).toEqual([ids.bodyHit, ids.lecture]);
+    }));
+
+    it("one or two Latin letters are a substring of the PDF text too (the same answer whichever plan the engine's index gives)", run(async () => {
+      expect(await found(`${w("shortword")} q`)).toEqual([ids.shortLetter]);
+      expect(await found(`${w("shortword")} qq`)).toEqual([ids.shortLetter]);
+      expect(await found("qq")).toContain(ids.shortLetter); // a short word alone, which a text index could answer
+      expect(await found(`${w("shortword")} z`)).toEqual([]);
     }));
 
     it("reads the text a person reads: a word that starts a line is found, the page keys are not", run(async () => {

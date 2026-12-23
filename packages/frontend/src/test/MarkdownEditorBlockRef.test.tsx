@@ -48,7 +48,7 @@ beforeEach(async () => {
   h.body.mockImplementation(async (n: { id: string }) => BODIES[n.id] ?? null);
   h.search.mockImplementation(async (q: string) => ({
     rows: NODES.filter((n) => (BODIES[n.id] ?? "").toLowerCase().includes(q.toLowerCase())).map((n) => ({ id: n.id })),
-    offline: false, fieldFilterSkipped: false,
+    offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false,
   }));
 });
 

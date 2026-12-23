@@ -6,8 +6,8 @@
 //   MR-S1  a shorter query finds at least what the longer one found — every prefix of a fragment, down to ONE grapheme
 //   MR-S2  a one-grapheme query's answer depends on what the text holds, not on which class the grapheme is in
 //
-// Here the engine is `searchNodes` (the service the route calls), so the route's own "no text under 2 characters"
-// rule is NOT in the path: it belongs to the assembly, which the frontend test covers (engine (d) there).
+// Here the engine is `searchNodes` (the service the route calls); the whole path from a client is covered by the
+// frontend test (engine (d) there).
 //
 // pgroonga reliably finds runs of Han characters and WHOLE Latin / digit words only (searchUnicode.integration.property.test.ts).
 // A prefix that cuts a Latin word in half may legitimately not match, so this file asks `typable()` of EVERY prefix of the
@@ -36,6 +36,8 @@ import { resetTextSearchEngineChoice } from "../../services/textSearch.js";
 import { awaitAllDispatchers } from "../../services/dispatcherQueue.js";
 import { freshWorkspace } from "../helpers/roundTripWorld.js";
 import { asPgroongaReads, NOT_WORD, typable } from "../helpers/pgroongaWords.js";
+import { SEARCH_SYNTAX_PREFIXES } from "../helpers/searchSyntaxPrefixes.js";
+import { q, withTransaction } from "../../db.js";
 
 // A small table is read by the planner with a plain scan, which matches like a substring search; the pgroonga
 // engine is asked through its index (the pool's sessions start with enable_seqscan off; see searchUnicode).
@@ -66,11 +68,10 @@ async function openWorld(engine: Engine, notes: SearchNote[]): Promise<SearchWor
 
 afterEach(() => { delete process.env.ONDEN_SEARCH_ENGINE; resetTextSearchEngineChoice(); });
 
+/** The portable engine reads a query as all-precomposed or all-decomposed; text that mixes both spellings inside one word (ñ decomposed next to ô precomposed) is found by neither. */
+const MIXED = "text that mixes precomposed and decomposed spellings inside one word (documented)";
+const mixedSpelling = (text: string): boolean => text !== text.normalize("NFC") && text !== text.normalize("NFD");
 const NOT_TYPABLE = "not typable for pgroonga";
-/** The query is read in NFC (parseSearchQuery, D58) and the portable engine does not fold Unicode forms (portable-backend.md §4),
- *  so text stored decomposed cannot be found by anything typed: a known, documented difference with its own fixed example below. */
-const DECOMPOSED = "decomposed text: the portable engine does not fold NFC/NFD (documented)";
-const isDecomposed = (text: string): boolean => text !== text.normalize("NFC");
 
 describe.skipIf(!enabled)("a shorter query finds at least what the longer one found (server engines)", () => {
   it("MR-S1 portable engine (ILIKE): every prefix of a fragment, down to one grapheme", async () => {
@@ -78,8 +79,8 @@ describe.skipIf(!enabled)("a shorter query finds at least what the longer one fo
     await metamorphic({
       name: "MR-S1 portable", source: prefixCases(),
       setup: (input: PrefixCase) => openWorld("portable", input.notes),
-      relation: (world, input) => shorterFindsAtLeastWhatLongerFound(world, input, { coverage, whyNothing: (fragment) => (isDecomposed(fragment) ? DECOMPOSED : null) }),
-      minCompared: 0.7, skipShare: { [DECOMPOSED]: 0.3, "the whole fragment found nothing": 0.03 },
+      relation: (world, input) => shorterFindsAtLeastWhatLongerFound(world, input, { coverage, whyNothing: (fragment) => (mixedSpelling(fragment) ? MIXED : null) }),
+      minCompared: 0.9, skipShare: { [MIXED]: 0.06, "the whole fragment found nothing": 0.03 },
     });
     process.stdout.write(`${describeCoverage(coverage)}\n`);
     expect(coverage.bodyOnlyExpected, "the runs must have asked one-grapheme queries that only a body match can answer").toBeGreaterThan(0);
@@ -89,8 +90,8 @@ describe.skipIf(!enabled)("a shorter query finds at least what the longer one fo
     await metamorphic({
       name: "MR-S2 portable", source: prefixCases({ swapFrom: GRAPHEME_CLASSES.filter((name) => name !== "nfd") }),
       setup: (input: PrefixCase) => openWorld("portable", [...input.notes, ...withSwap(input.notes, input.fragment[0]!, input.swap)]),
-      relation: (world, input) => oneGraphemeIgnoresItsClass(world, input, { untypable: (g) => (isDecomposed(g) ? DECOMPOSED : null) }),
-      minCompared: 0.7, skipShare: { [DECOMPOSED]: 0.3, "the swap grapheme is already in the corpus": 0.02, "neither grapheme was found": 0.1 },
+      relation: (world, input) => oneGraphemeIgnoresItsClass(world, input),
+      minCompared: 0.85, skipShare: { "the swap grapheme is already in the corpus": 0.02, "neither grapheme was found": 0.1 },
     });
   }, TIMEOUT);
 
@@ -104,6 +105,8 @@ describe.skipIf(!enabled)("a shorter query finds at least what the longer one fo
       minCompared: 0.25, skipShare: { [NOT_TYPABLE]: 0.7, "the whole fragment found nothing": 0.05 },
     });
     process.stdout.write(`${describeCoverage(coverage)}\n`);
+    // The one-grapheme step must really have been compared on pgroonga for Han (BMP: 1 UTF-16 unit; Extension B: 2), not skipped by typable().
+    expect((coverage.byClass["han/1u"] ?? 0) + (coverage.byClass["hanExtB/2u"] ?? 0), "one-grapheme Han queries compared on pgroonga").toBeGreaterThan(0);
   }, TIMEOUT);
 
   // Only Han on both sides: what a single Latin letter or digit finds depends on the query plan (the fixed example below), so the
@@ -119,25 +122,32 @@ describe.skipIf(!enabled)("a shorter query finds at least what the longer one fo
     });
   }, TIMEOUT);
 
-  // What pgroonga answers for a single Latin letter depends on HOW Postgres runs the query, which the caller does not choose:
-  // through the pgroonga index the letter is a whole token (q is found next to a Han character, not inside qq); when the planner
-  // reaches the rows another way (say the workspace index) and applies the operator row by row, it matches like a substring
-  // (q is found inside qq too). Seen on real Postgres for this same corpus: {3} in public runs 43914649094 and 43932814646,
-  // {2, 3} in run 43938225708. So this pins only what holds either way; that the answer changes with the plan is an open
-  // defect of the engine's contract (services/textSearch.ts), not something this file can make deterministic.
-  it.skipIf(needsPgroonga)("pgroonga today: a Han character is found wherever it is; a single Latin letter is found at least as a whole token", async () => {
-    const world = await openWorld("pgroonga", [{ title: "筆筆", body: "" }, { title: "筆\u{20000}\u{20000}筆", body: "" }, { title: "qq", body: "" }, { title: "q\u{20000}\u{20000}q", body: "" }]);
-    expect(exactIndices(await world.search("筆"))).toEqual(new Set([0, 1]));
-    const q = exactIndices(await world.search("q"));
-    expect(q.has(3), "q as a whole token").toBe(true);
-    expect([...q].every((index) => index === 2 || index === 3), "nothing that does not hold a q").toBe(true);
+  // Fixed examples of "one grapheme is answered": a Han character as a whole title and inside longer text; one or two Latin
+  // letters or digits inside a longer word, the same as the portable engine under both query plans; and every typed prefix of
+  // query syntax answers instead of being a syntax error. (Measured for Han only; emoji, kana and Hangul are not yet.)
+  it.skipIf(needsPgroonga)("pgroonga: one grapheme, short Latin terms under both plans, and typed query syntax are all answered", async () => {
+    const corpus = [{ title: "筆", body: "" }, { title: "筆筆", body: "" }, { title: "筆\u{20000}\u{20000}筆", body: "" }, { title: "qq", body: "" }, { title: "q\u{20000}\u{20000}q", body: "" }, { title: "x", body: "quick brown" }, { title: "y", body: "a7b 77" }];
+    const world = await openWorld("pgroonga", corpus);
+    const portable = await openWorld("portable", corpus);
+    expect(exactIndices(await world.search("筆"))).toEqual(new Set([0, 1, 2]));
+    const underPlan = (seqscan: boolean, query: string) => withTransaction(async () => {
+      await q(`SET LOCAL enable_seqscan = ${seqscan ? "on" : "off"}`);
+      return exactIndices(await world.search(query));
+    });
+    for (const query of ["q", "u", "7", "qu", "77", "ic"]) {
+      const expected = exactIndices(await portable.search(query));
+      expect(expected.size, query).toBeGreaterThan(0);
+      expect(await underPlan(false, query), `${query}, index plan`).toEqual(expected);
+      expect(await underPlan(true, query), `${query}, scan plan`).toEqual(expected);
+    }
+    for (const query of SEARCH_SYNTAX_PREFIXES) await expect(world.search(query), JSON.stringify(query)).resolves.toBeDefined();
   }, TIMEOUT);
 
-  // ── fixed examples: what the portable engine does today with Unicode spellings (portable-backend.md §4: no normalisation) ──
-  it("portable engine today: text stored decomposed (NFD) is not found by either spelling; the same text stored precomposed is", async () => {
+  // ── fixed example: the portable engine reads NFD and NFC as the same text (the device's own index always did) ──
+  it("portable engine: text stored decomposed (NFD) and precomposed (NFC) is found by either spelling", async () => {
     const world = await openWorld("portable", [{ title: "decomposed", body: "e\u0301e\u0301筆" }, { title: "precomposed", body: "\u00E9\u00E9筆" }]);
-    expect(exactIndices(await world.search("e\u0301")), "typed decomposed: the query is read in NFC").toEqual(new Set([1]));
-    expect(exactIndices(await world.search("\u00E9")), "typed precomposed").toEqual(new Set([1]));
+    expect(exactIndices(await world.search("e\u0301")), "typed decomposed").toEqual(new Set([0, 1]));
+    expect(exactIndices(await world.search("\u00E9")), "typed precomposed").toEqual(new Set([0, 1]));
   }, TIMEOUT);
 
   // ── differential: pgroonga and the portable engine ──

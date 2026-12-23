@@ -6,7 +6,7 @@
 // listed in docs/architecture/portable-backend.md and is NOT asserted here.
 import { describe, it, expect, beforeAll } from "vitest";
 import { searchNodes } from "../services/nodeSearch.js";
-import { pgroongaEngine, portableEngine, parsePortableQuery, resetTextSearchEngineChoice, textSearchEngine, type TextSearchEngine } from "../services/textSearch.js";
+import { pgroongaEngine, portableEngine, parseTextQuery, resetTextSearchEngineChoice, textSearchEngine, type TextSearchEngine } from "../services/textSearch.js";
 import { pool, q, getWorkspaceId } from "../db.js";
 import { persistActor } from "./helpers/persistActor.js";
 import type { ActorCtx } from "../types.js";
@@ -17,13 +17,13 @@ const isTestDb = /_test\b/.test(DB);
 
 describe("portable query reading", () => {
   it("words are AND, OR joins neighbours, -x excludes, quotes keep a phrase whole", () => {
-    expect(parsePortableQuery("死結")).toEqual({ groups: [["死結"]], excluded: [] });
-    expect(parsePortableQuery("死結 排程")).toEqual({ groups: [["死結"], ["排程"]], excluded: [] });
-    expect(parsePortableQuery("死結 OR 排程 記憶體")).toEqual({ groups: [["死結", "排程"], ["記憶體"]], excluded: [] });
-    expect(parsePortableQuery('"memory leak" -java')).toEqual({ groups: [["memory leak"]], excluded: ["java"] });
-    expect(parsePortableQuery("-java")).toEqual({ groups: [], excluded: ["java"] });
-    expect(parsePortableQuery("OR a")).toEqual({ groups: [["a"]], excluded: [] });
-    expect(parsePortableQuery("a -")).toEqual({ groups: [["a"], ["-"]], excluded: [] });
+    expect(parseTextQuery("死結")).toEqual({ groups: [["死結"]], excluded: [] });
+    expect(parseTextQuery("死結 排程")).toEqual({ groups: [["死結"], ["排程"]], excluded: [] });
+    expect(parseTextQuery("死結 OR 排程 記憶體")).toEqual({ groups: [["死結", "排程"], ["記憶體"]], excluded: [] });
+    expect(parseTextQuery('"memory leak" -java')).toEqual({ groups: [["memory leak"]], excluded: ["java"] });
+    expect(parseTextQuery("-java")).toEqual({ groups: [], excluded: ["java"] });
+    expect(parseTextQuery("OR a")).toEqual({ groups: [["a"]], excluded: [] });
+    expect(parseTextQuery("a -")).toEqual({ groups: [["a"], ["-"]], excluded: [] });
   });
 
   it("builds parameters the SQL refers to, and escapes LIKE wildcards in the user's text", () => {
@@ -34,8 +34,12 @@ describe("portable query reading", () => {
     expect(sql.match).not.toContain("100%");
   });
 
-  it("a query of only exclusions matches nothing, as pgroonga does", () => {
-    expect(portableEngine.build("n", "-java", []).match).toBe("(false OR false OR false)");
+  it("a query of only exclusions matches nothing, in both engines, and pushes no parameter that nothing refers to", () => {
+    for (const engine of [portableEngine, pgroongaEngine]) {
+      const params: unknown[] = ["ws"];
+      expect(engine.build("n", "-java", params).match, engine.name).toBe("false");
+      expect(params, engine.name).toEqual(["ws"]);
+    }
   });
 });
 
@@ -64,6 +68,9 @@ describe.skipIf(!isTestDb)("text engines on one corpus (DB)", () => {
     await add("mem", `記憶體${stamp}`, "分頁與分段");
     await add("java", `Java${stamp}`, `${word("leak")} memory leak in Java`);
     await add("cpp", `Cpp${stamp}`, `${word("leak")} memory leak in C++`);
+    // Punctuation that is part of a word, beside a note that holds only what is left when it is dropped.
+    await add("symbols", `Symbols${stamp}`, "build with g++ then i++ : Dijkstra's algorithm, don't skip Newton's law");
+    await add("stripped", `Stripped${stamp}`, "c g i Dijkstras dont Newtons law");
   });
 
   const titles = async (query: string) => (await searchNodes(WS, query, admin, 50)).map((r) => r.title).filter((t) => t.endsWith(stamp));
@@ -120,6 +127,11 @@ describe.skipIf(!isTestDb)("text engines on one corpus (DB)", () => {
 
     it("OR matches either side", run(async () => {
       expect(new Set(await titles(`${title.deadlock} OR ${title.mem}`.replace(/ /g, " ")))).toEqual(new Set([title.deadlock, title.mem]));
+    }));
+
+    it("looks for punctuation inside a word as it was typed", run(async () => {
+      for (const query of ["g++", "i++", "Dijkstra's", "don't", "Newton's law"]) expect(await titles(query), query).toEqual([title.symbols]);
+      expect(await titles("C++")).toEqual([title.cpp]);
     }));
 
     it("-word excludes, a quoted phrase must appear together", run(async () => {

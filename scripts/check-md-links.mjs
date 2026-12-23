@@ -31,6 +31,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isTestPath } from "./changesLib.mjs";
+import { hasPhrase, phraseReasons } from "./prLines.mjs";
 import { repoRoot } from "./lib/paths.mjs";
 import { isRemovedPath, loadRemovedRules } from "./public-mirror/removedPaths.mjs";
 
@@ -42,7 +43,6 @@ const CONFIRMED = /最後確認 (\d{4}-\d{2}-\d{2})/;
 const HEAD_LINES = 10;
 const PROPOSAL_MAX_DAYS = 60;
 export const SKIP_DOCS_PHRASE = "文件不需要更新";
-const SKIP_DOCS_LINE = new RegExp(`^\\s*${SKIP_DOCS_PHRASE}：\\s*\\S`, "m");
 export const BASELINE_FILE = "scripts/docs-freshness-baseline.json";
 export const SUPERSEDED_FILE = "scripts/docs-superseded.json";
 
@@ -494,15 +494,14 @@ export function uncoveredChanges(docs, entries) {
 }
 
 /** PR 說明與 commit 訊息裡每一行「文件不需要更新：<原因>」的原因。 */
-export const docsSkipReasons = (env, messages = []) =>
-  [env.PR_BODY ?? "", ...messages].flatMap((m) => [...m.matchAll(new RegExp(`^\\s*${SKIP_DOCS_PHRASE}：\\s*(\\S.*)$`, "gm"))].map((x) => x[1].trim()));
+export const docsSkipReasons = (env, messages = []) => phraseReasons([env.PR_BODY, ...messages], SKIP_DOCS_PHRASE);
 /** 「實作提案：<路徑>」指名的提案。 */
 export const implementedProposals = (env, messages = []) =>
   [env.PR_BODY ?? "", ...messages].flatMap((m) => [...m.matchAll(/^\s*實作提案：\s*`?([^\s`]+)`?/gm)].map((x) => x[1]));
 
 /** 說明文字（PR 說明、commit 訊息）裡有沒有一行「文件不需要更新：<原因>」。 */
 export const docsSkipRequested = (argv, env, messages = []) =>
-  argv.includes("--skip") || env.DOCS_SKIP === "1" || [env.PR_BODY ?? "", ...messages].some((m) => SKIP_DOCS_LINE.test(m));
+  argv.includes("--skip") || env.DOCS_SKIP === "1" || hasPhrase([env.PR_BODY, ...messages], SKIP_DOCS_PHRASE);
 
 // ---- 6 數字 ----
 function resolveJsonPath(value, path) {

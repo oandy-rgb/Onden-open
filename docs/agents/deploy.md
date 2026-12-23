@@ -38,7 +38,7 @@
   - 瀏覽器版：開關在**建置時**決定（`scripts/build-browser.mjs`），不設就是開；`ONDEN_PEER_TRANSPORT=0 npm run build:browser`（或 `off`）建出關著的。**臨時使用（`?temp=1`）一律不是裝置**（`browser/peerNode.ts` `settlePeerSwitch` 把它關掉）。`--peer-test` 那份建置帶測試專用變數，**不要發布**。
   - 開著時，**第一次打開的桌面版與瀏覽器版（非臨時）在擁有者寫下第一筆東西之前不做任何自己的內容**：沒有範例筆記、沒有今天的日記、沒有歡迎筆記（`services/stampedJoin.ts` 檔頭：資料庫在「等另一台裝置的筆記」，`joinOfferedHere()`）；這是為了讓它之後還能整份接下另一台的筆記（加入要求資料庫裡沒有自己的寫入）。伺服器版不受影響。
 - 同一台主機上另有**裝置同步測試中心**（compose project `onden-peertest`、`/srv/onden-peertest`、`127.0.0.1:5190`、tailnet `:8443`），見 [peer-test-centre.md](peer-test-centre.md)。兩邊的映像建置互相擋（主機沒有 swap）：`deploy-vps.sh build` 在測試中心建置中或跑每夜演練時（`/srv/onden-peertest/lock/owner` 以 `build` 或 `nightly` 開頭）拒絕，測試中心的建置也會等正式站的部署與建置；`deploy-vps.sh` 只動 `onden-vps-*`，不會動到它。
-- nginx 容器掛載某個舊 release 內的 `docker/nginx/nginx.conf`；只有 nginx 設定改變才重建 nginx（先在拋棄式 `nginx:1.31-alpine` 跑 `nginx -t`，再 `up -d --no-deps --force-recreate nginx`）。
+- nginx 容器掛載某個 release 內的 `docker/nginx/nginx.conf`。`deploy-vps.sh` 的 switch 與 rollback 自己比對：設定沒變且 nginx 在跑就重新載入；變了、掛載的那份 release 已經不在、或 nginx 沒在跑，就先在拋棄式容器跑 `nginx -t` 再重建 nginx，重建後確認它在跑（`nginx_follows`）。測試不過時 nginx 維持舊的設定但仍重新載入一次（才連得到剛重建的 backend、frontend），腳本以失敗結束；重新載入或重建失敗也以失敗結束。
 
 ## 部署指令：`scripts/deploy-vps.sh`
 
@@ -263,7 +263,7 @@
 
 ## 清理與磁碟
 
-- 回滾映像保留最近 2 次（建置當下 1 次）、release 保留最近 3 次；nginx 仍掛載的 release 與有 `KEEP.txt` 的備份不刪。
+- 回滾映像保留最近 2 次（建置當下 1 次）、release 保留資料夾時間最新的 3 個（只建置、沒 switch 過的也算；中斷上傳留下的 `<sha>.part` 不算），switch 後由腳本自己清（`keep_releases`；目前這份、本專案任何容器掛載檔案的〔nginx 設定、postgres 的 schema.sql、backup 的 run.sh〕、`before-*` 回滾映像對應的都留著；其中任何一項查不到就整個不刪）。有 `KEEP.txt` 的備份不刪。
 - **還原留下的資料庫複本**（`onden_before_restore_<時間>`，`restore.sh`／`restore-vps.sh` 每還原一次多一份，大小約一整個資料庫）也佔這顆磁碟，而且不會被自動清：
   確認還原沒問題後 `sudo docker compose -p onden-vps … exec postgres psql -U onden -d postgres -c 'DROP DATABASE "onden_before_restore_<時間>";'`。下一次還原開始時會列出還在的複本與大小。
   `deploy-vps.sh` 在 90% 拒絕部署時只列 `before-*` 映像標籤，這些複本也要看。

@@ -544,7 +544,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（151）
+## 共用邏輯（152）
 
 ### 改名後讓別篇的 [[舊名]] 可以繼續連得到（提議加成別名）
 
@@ -1457,7 +1457,14 @@ const zip: Blob | null = due ? await makeBackupBlob() : null; // 就是設定裡
 
 - 入口：`frontend/e2e/style-census/run.mjs`；`frontend/e2e/style-census/scale.mjs`；`docs/agents/appearance-rules.md`　項目 `style-census`
 - 取代：自己在各個測試或腳本裡 getComputedStyle 量某一種值，或各自維護一份畫面清單（畫面清單只有 e2e/layout-audit/screens.mjs 一份，普查專用的畫面標 census: true）
-- 為什麼：跑法：根目錄 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`，再在 packages/frontend 跑 `npm run style:census`（手動，不在測試或 CI；全部約 20 分鐘）。刻度（scale.mjs）與規則文件（appearance-rules.md）是同一份，selftest 檢查兩邊每一種都有。只讀，不改產品程式。
+- 為什麼：跑法：根目錄 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`，再在 packages/frontend 跑 `npm run style:census`（手動；全部約 20 分鐘。CI 只在畫面前後對照遇到全域樣式時跑它的聯絡表：390／1440 × 淺色／深色，見 screens-gate）。刻度（scale.mjs）與規則文件（appearance-rules.md）是同一份，selftest 檢查兩邊每一種都有。只讀，不改產品程式。
+
+### 改了畫面，要附改前改後的證據（PR 的「## 畫面」）、判斷一個改動算不算改畫面，或要在合併前檢查有人看過改前改後的圖
+
+- 入口：`scripts/uiChangeLib.mjs`（`uiChange`、`uiKindOf`、`screensProblems`、`seenProblems`、`unchangedReason`）；`frontend/e2e/screens/tool/run.mjs`（`runScripts`、`WIDTHS`）；`frontend/e2e/screens/tool/compare.mjs`（`pixelDiff`、`compareSteps`、`compareSheets`）；`scripts/ci/screensGate.sh`　項目 `screens-gate`
+- 取代：PR 說明手貼截圖、各自判斷哪些檔算畫面、在各個腳本裡自己比對兩張圖，或合併時只憑「審查結論」不看畫面
+- 守門：`guard:uiChange`
+- 為什麼：作者在 packages/frontend/e2e/screens/ 寫一支約 10 行的操作腳本（README 有例子），PR 說明「## 畫面」列它；CI「Screens — before/after」用 main 的分叉點與分支的建置各跑一次（390、1440），出並排圖與摘要。沒腳本、某步做不到、某步沒反應、console 錯誤、每張都和 main 一樣（除非「畫面不變：<原因>」）就紅；改全域樣式改比聯絡表。合併閘門第 4b 項要那一輪綠、審查留言「畫面已看：」逐點通過。擋不住實機手感。
 
 ### 要寫一段「一個人用 App 一整段」的端到端走查（某一天、另一種使用者），在真 Chromium 裡連續操作、每步斷言人眼會看的東西
 

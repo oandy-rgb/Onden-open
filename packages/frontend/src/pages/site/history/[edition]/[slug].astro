@@ -23,7 +23,7 @@ Astro.response.headers.set("X-Robots-Tag", "noindex");
 const canonical = publicUrl(Astro.url, current && data ? sitePathFor(current.id, data.nodes) ?? "/site/" : "/site/");
 ---
 {edition && node && release && current && data ? (
-  <SiteLayout data={data} pageTitle={node.title} canonical={canonical} variant="article" space={!!edition.design.reading.space}>
+  <SiteLayout data={data} pageTitle={node.title} canonical={canonical} variant="article">
     <div data-pagefind-ignore="">
       <p class="s-edition-back"><a href={sitePathFor(current.id, data.nodes)}>← {current.title}</a> · <time datetime={release.at}>{release.at.slice(0, 10)}</time></p>
       <ArticleFrame data={edition} node={node} liveDesign={data.design} />

@@ -1,0 +1,2 @@
+/** Typed prefixes of query syntax: every keystroke is a query, so each must answer (or match nothing), never error. */
+export const SEARCH_SYNTAX_PREFIXES: readonly string[] = ["~a", "+a", "<a", ">a", "*a", "a*", "a~", "a:", ":a", "--a", "- a", "()", "(a OR)", "(OR a)", "-(a", "a -", "\"\"", "(", ")", "((", "\"", "\"a", "a\"", "'", "*", "~", "<", ">", "+", "-", "- -", ":", "\\", "OR", "a OR", "OR a", "a AND", "(a", "a)", "-a", "\"筆", "筆 OR", "(筆"];

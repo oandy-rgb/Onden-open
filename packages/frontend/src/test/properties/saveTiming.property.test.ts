@@ -1104,6 +1104,14 @@ describe("save path under random timing", () => {
     expect(keptInRecovery(open, "typed while it was deleted")).toEqual({ held: 1, durable: 1 });
   });
 
+  refusedBeforeSending("typing goes on after the note was deleted on another device", async (open) => {
+    setData((data) => ({ ...data, nodes: data.nodes.filter((n) => n.id !== open) }));
+    typeIntoDraft(open, { markdown: "typed after it was deleted" });
+    await editor.tick();
+    await flush();
+    expect(keptInRecovery(open, "typed after it was deleted")).toEqual({ held: 1, durable: 1 });
+  });
+
   // The four refusals are one code path (noteWriter.change): each is also still in the recovery panel after a
   // reload, goes away when the person discards it, and (the typed text being what the person fixed) clears once
   // the same text is saved.

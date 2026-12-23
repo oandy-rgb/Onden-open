@@ -7,14 +7,17 @@ import type { Page } from "../pages";
 import type { MasterLook } from "./deckSpec";
 import type { FontKind } from "./measured";
 
+/** The face a PPTX names for the deck's note font; it has no monospace set, so that reads as sans. */
+const faceOf = (style: DeckStyle, own: FontKind): FontKind => (style.font === null ? own : style.font === "mono" ? "sans" : style.font);
+
 /** The master's colours, sizes and faces, from the same variables the slides are drawn with (deckVars). */
 export function masterLookOf(style: DeckStyle, vars: Readonly<Record<string, string>>): MasterLook {
   const preset = STYLE_PRESETS[style.preset];
   return {
     background: vars["--s-bg"]!,
     text: vars["--s-text"]!,
-    headingFont: preset.head,
-    bodyFont: preset.body,
+    headingFont: faceOf(style, preset.head),
+    bodyFont: faceOf(style, preset.body),
     titleSizePx: parseFloat(vars["--s-step2"]!),
     bodySizePx: parseFloat(vars["--s-base"]!),
     titleBold: Number(vars["--s-weight-h"]) >= 600,

@@ -10,6 +10,7 @@
       "types": "./src/index.ts",
       "default": "./dist/index.js"
     },
+    "./appLook": "./src/appLook.ts",
     "./palette": "./src/palette.ts",
     "./look": "./src/look.ts",
     "./react": {

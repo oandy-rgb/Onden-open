@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SiteSnapshot } from "../../lib/siteFeed";
 
-const snapshot = (space: boolean): SiteSnapshot => ({
+const snapshot: SiteSnapshot = ({
   nodes: [{ id: "a", node_type: "content", title: "A", slug: "a", markdown: "a" }],
-  site: {}, space, tagSlugs: [], tagPages: {}, redirects: [],
+  site: {}, tagSlugs: [], tagPages: {}, redirects: [],
 } as unknown as SiteSnapshot);
 
-async function sitemap(space: boolean): Promise<string> {
+async function sitemap(): Promise<string> {
   vi.resetModules();
-  vi.doMock("../../lib/siteFeed", () => ({ fetchSiteSnapshot: async () => snapshot(space) }));
+  vi.doMock("../../lib/siteFeed", () => ({ fetchSiteSnapshot: async () => snapshot }));
   const { GET } = await import("./sitemap.xml");
   return (await (GET as unknown as (c: { request: Request }) => Promise<Response>)({ request: new Request("https://x.example/site/sitemap.xml") })).text();
 }
@@ -16,13 +16,9 @@ async function sitemap(space: boolean): Promise<string> {
 describe("the sitemap", () => {
   afterEach(() => vi.doUnmock("../../lib/siteFeed"));
 
-  it("lists the graph page only for a site with the space layout", async () => {
-    expect(await sitemap(true)).toContain("/site/links/graph/");
-    expect(await sitemap(false)).not.toContain("/site/links/graph/");
-  });
-
-  it("always lists the recent updates page and the articles", async () => {
-    const xml = await sitemap(false);
+  it("always lists the graph page, the recent updates page and the articles", async () => {
+    const xml = await sitemap();
+    expect(xml).toContain("/site/links/graph/");
     expect(xml).toContain("/site/updates/recent/");
     expect(xml).toContain("/site/a</loc>");
   });

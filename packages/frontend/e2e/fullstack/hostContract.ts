@@ -4,7 +4,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-type HostContract = { clientProtocol: number; clientProtocolHeader: string; defaultDesign: Record<string, unknown> & { boxes: Record<string, unknown> } };
+type Colours = Record<"bg" | "selected", string>;
+type SiteLook = { look: { accent: string; paper: string; font: string }; fallback: { accent: string; paper: string; font: string }; light: Colours; dark: Colours };
+type HostContract = { siteLook: SiteLook; clientProtocol: number; clientProtocolHeader: string; defaultDesign: Record<string, unknown> & { boxes: Record<string, unknown> } };
 
 const file = join(__dirname, "generated", "hostContract.json");
 let parsed: HostContract;
@@ -19,3 +21,5 @@ export const E2E_CLIENT_PROTOCOL = parsed.clientProtocol;
 export const E2E_CLIENT_PROTOCOL_HEADER = parsed.clientProtocolHeader;
 /** @onden/site's `defaultDesign()` as of this run's source. */
 export const hostDefaultDesign = (): HostContract["defaultDesign"] => structuredClone(parsed.defaultDesign);
+/** A non-default app look, the site colours computed from it, and the default look (@onden/site). */
+export const hostSiteLook = (): SiteLook => structuredClone(parsed.siteLook);

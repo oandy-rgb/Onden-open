@@ -10,6 +10,11 @@
 //   - A shard with no file is a mistake (a count larger than the files, or a plan that broke), not a green shard that tested nothing.
 // Used by scripts/ci/pgShardPlan.mjs (the CLI) and scripts/ci/pgShardDurations.mjs (writes the durations file).
 
+/** The same for the backend's no-database shards (ci.yml `backend-unit`). */
+export const UNIT_DURATIONS_FILE = "scripts/ci/unit-shard-durations.json";
+/** A hosted runner against the machine the unit durations were measured on (39 minutes of CI for a 26-minute run, 2026-12-23). */
+export const UNIT_WALL_FACTOR = 1.5;
+export const UNIT_SLOW_SHARD_WARN_MINUTES = 15;
 /** { "<path under packages/backend>": seconds a file took in a measured run (the test results' end − start of the file) }; scripts/ci/pgShardDurations.mjs writes it. */
 export const DURATIONS_FILE = "scripts/ci/pg-shard-durations.json";
 /** Wall time of a shard ≈ the sum of its files × this + the setup below (measured: 1.047 to 1.060 over four shards, public run 50728896796; the durations are whole seconds, at least 1). */
@@ -25,13 +30,13 @@ export const UNLISTED_SHARE_WARN = 0.1;
 const byCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The durations file's text → `{ "<path under packages/backend>": seconds }`; throws with a readable reason when it is anything else. */
-export function parseDurations(text) {
+export function parseDurations(text, file = DURATIONS_FILE) {
   let root;
-  try { root = JSON.parse(text); } catch (e) { throw new Error(`${DURATIONS_FILE} 不是有效的 JSON：${e.message}`); }
-  if (!root || typeof root !== "object" || Array.isArray(root)) throw new Error(`${DURATIONS_FILE} 要是 { "檔案路徑": 秒數 } 的物件`);
+  try { root = JSON.parse(text); } catch (e) { throw new Error(`${file} 不是有效的 JSON：${e.message}`); }
+  if (!root || typeof root !== "object" || Array.isArray(root)) throw new Error(`${file} 要是 { "檔案路徑": 秒數 } 的物件`);
   for (const [path, seconds] of Object.entries(root)) {
-    if (!/^src\/.+\.test\.ts$/.test(path)) throw new Error(`${DURATIONS_FILE}：「${path}」不是 packages/backend 底下的測試檔路徑（src/…test.ts）`);
-    if (!Number.isFinite(seconds) || seconds <= 0) throw new Error(`${DURATIONS_FILE}：「${path}」的秒數要是正數，現在是 ${JSON.stringify(seconds)}`);
+    if (!/^src\/.+\.test\.ts$/.test(path)) throw new Error(`${file}：「${path}」不是 packages/backend 底下的測試檔路徑（src/…test.ts）`);
+    if (!Number.isFinite(seconds) || seconds <= 0) throw new Error(`${file}：「${path}」的秒數要是正數，現在是 ${JSON.stringify(seconds)}`);
   }
   return root;
 }
@@ -96,14 +101,14 @@ export function planProblems(files, shards) {
 }
 
 /** Predicted minutes of a shard whose plan sums to `seconds`. */
-export const predictedMinutes = (seconds) => (seconds * WALL_FACTOR + SHARD_SETUP_SECONDS) / 60;
+export const predictedMinutes = (seconds, factor = WALL_FACTOR) => (seconds * factor + SHARD_SETUP_SECONDS) / 60;
 
 /** Non-blocking remarks on a plan: the durations are old when a shard is predicted slow or many files are not listed. */
-export function planWarnings({ shards, seconds, unlisted, stale }, fileCount) {
+export function planWarnings({ shards, seconds, unlisted, stale }, fileCount, { file = DURATIONS_FILE, factor = WALL_FACTOR, slowMinutes = SLOW_SHARD_WARN_MINUTES } = {}) {
   const warnings = [];
-  const slowest = Math.max(...seconds.map(predictedMinutes));
-  if (slowest > SLOW_SHARD_WARN_MINUTES) warnings.push(`最慢的分片預估 ${slowest.toFixed(0)} 分鐘（超過 ${SLOW_SHARD_WARN_MINUTES}）：耗時資料可能過時，照 docs/agents/testing.md 更新 ${DURATIONS_FILE}`);
-  if (unlisted.length > UNLISTED_SHARE_WARN * fileCount) warnings.push(`${unlisted.length} 個測試檔（${Math.round((100 * unlisted.length) / fileCount)}%）不在 ${DURATIONS_FILE} 裡，用平均耗時估：照 docs/agents/testing.md 更新`);
-  if (stale.length > UNLISTED_SHARE_WARN * fileCount) warnings.push(`${DURATIONS_FILE} 有 ${stale.length} 筆對應的測試檔已不存在（會被忽略）：照 docs/agents/testing.md 更新`);
+  const slowest = Math.max(...seconds.map((x) => predictedMinutes(x, factor)));
+  if (slowest > slowMinutes) warnings.push(`最慢的分片預估 ${slowest.toFixed(0)} 分鐘（超過 ${slowMinutes}）：耗時資料可能過時，照 docs/agents/testing.md 更新 ${file}`);
+  if (unlisted.length > UNLISTED_SHARE_WARN * fileCount) warnings.push(`${unlisted.length} 個測試檔（${Math.round((100 * unlisted.length) / fileCount)}%）不在 ${file} 裡，用平均耗時估：照 docs/agents/testing.md 更新`);
+  if (stale.length > UNLISTED_SHARE_WARN * fileCount) warnings.push(`${file} 有 ${stale.length} 筆對應的測試檔已不存在（會被忽略）：照 docs/agents/testing.md 更新`);
   return warnings;
 }

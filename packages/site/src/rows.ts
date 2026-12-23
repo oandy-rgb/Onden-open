@@ -33,6 +33,8 @@ export type FrozenDesign = {
   css: string;
   date_tags: unknown;
   reading: unknown;
+  /** Where note lists show their dates; absent (and on older editions) = beside the title. */
+  list_date?: unknown;
   /** The old Puck home page; null unless it is the one drawn. */
   legacy_home: unknown;
   resolved: Record<string, SiteRow[]>;

@@ -20,7 +20,7 @@ afterEach(cleanup);
 describe("the export panel", () => {
   it("shows the fonts, what is replaced and what becomes a picture, before anything is made", () => {
     render(<ExportPptxDialog node={node} onClose={() => {}} />);
-    expect(screen.getByText(/Fonts replaced: Noto Sans TC → Microsoft JhengHei/)).toBeTruthy();
+    expect(screen.getByText(/Fonts replaced: Noto Serif TC → PMingLiU/)).toBeTruthy();
     expect(screen.getByText(/Formulas on slide 3 become pictures/)).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: "Keep Onden fonts" }));
     expect(screen.getByText(/Fonts stay as they are/)).toBeTruthy();

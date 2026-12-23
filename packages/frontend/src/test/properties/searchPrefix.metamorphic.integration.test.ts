@@ -9,11 +9,11 @@
 //   MR-S2  a one-grapheme query's answer depends on what the text holds, not on the grapheme's class
 //   MR-S3  typo-tolerant rows appear only when there is no exact row
 //
-// Each engine can be right while the assembly is wrong: `searchNotes` sends a query to this device's copy when
-// `query.trim().length < 2` (UTF-16 units) and to the server otherwise; the backend route answers `[]` when the raw
-// query is shorter than 2; and the local mirror holds bodies only once they have been fetched. A prefix walk crosses
-// that boundary, and so does a one-grapheme query that is two UTF-16 units long (a Han character of Extension B, an
-// emoji, a letter with a combining accent).
+// Each engine can be right while the assembly is wrong. Before the one-mechanism fix `searchNotes` sent a query under 2
+// UTF-16 units to this device's copy (which holds bodies only once they have been fetched) and the backend route answered
+// `[]` below 2; a prefix walk crossed that boundary, and so did a one-grapheme query that is two units long (a Han
+// character of Extension B, an emoji). Now the server answers any text of one grapheme or more, and this device's index
+// is only the offline fallback (which says its list may be incomplete while bodies are missing).
 //
 // Rows are tagged by where they came from, so only exact rows are compared: "fuzzy" is a row with `titleRanges` (only
 // the typo-tolerant path sets it); a row is "server" when the wire carried a /api/nodes/search for the query and the
@@ -24,15 +24,16 @@
 // local copy — and the world refuses to go on if a body is still missing (that would be a flaky test, not a finding).
 // The "first paint" device is the same boot stopped right after the slim bootstrap, bodies not yet downloaded.
 //
-// Differential (ordinary properties, next to the metamorphic ones): the server's engine and this device's index
-// answer the same exact set for the same query, except for the differences listed in DIFFERENCES, and the table is
-// exactly what differs (each row's example really differs; nothing else does).
+// Differential (an ordinary property, next to the metamorphic ones): the server's engine and this device's index
+// answer the same exact set for the same query.
 //
 // Needs a database whose name ends in _test (PGlite or Postgres), as syncFaultSimulation.integration.property.test.ts;
 // without it the file skips. The on-device engine on its own (no backend) is searchPrefixLocal.metamorphic.test.ts.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
+import { render } from "@testing-library/react";
+import { createElement } from "react";
+import { SearchOfflineNotice } from "../../components/SearchOfflineNotice";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
@@ -64,6 +65,8 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const enabled = /^postgres(ql)?:\/\/[^/]*\/[^/?]*_test(\?.*)?$/.test(DATABASE_URL ?? "") && /localhost|127\.0\.0\.1/.test(DATABASE_URL ?? "");
 /** One case boots a whole device (about half a second alone, two under load): the runs are capped at this, whatever PROPS_RUNS says; the report prints "capped by maxRuns". */
 const MAX_RUNS = 150;
+/** The first-paint device is the same boot without the idle wait: fewer runs are enough for the same relation. */
+const FIRST_PAINT_RUNS = 60;
 const TIMEOUT = 60 * 60_000;
 const realSetTimeout = globalThis.setTimeout;
 
@@ -144,10 +147,12 @@ async function drive<T>(w: RealBackendWorld, promise: Promise<T>): Promise<T> {
 
 type Device = SearchWorld & {
   w: RealBackendWorld;
-  /** The server's engine behind the route, asked as the route's service (no 2-character rule). */
+  /** The server's engine behind the route, asked as the route's service. */
   serverEngine(query: string): Promise<number[]>;
   /** This device's own index (localCopy.search) over the mirror the boot filled. */
   localEngine(query: string): Promise<number[]>;
+  /** The whole outcome of `searchNotes` (the offline flags included). */
+  outcome(query: string): Promise<{ rows: Array<{ index: number }>; offline: boolean; bodiesMayBeMissing: boolean }>;
   /** Whether the query went to the wire. */
   asked(query: string): Promise<boolean>;
   bodiesInMirror(): Promise<number>;
@@ -207,6 +212,10 @@ async function openDevice(notes: SearchNote[], { settled }: { settled: boolean }
         return [{ index, source: "titleRanges" in row ? "fuzzy" : fromServer.has(row.id) ? "server" : "local" }];
       });
     },
+    async outcome(query) {
+      const outcome = await run(() => searchNotes(query));
+      return { rows: outcome.rows.map((row) => ({ index: ids.indexOf(row.id) })), offline: outcome.offline, bodiesMayBeMissing: outcome.bodiesMayBeMissing };
+    },
     async asked(query) {
       const before = w.backend.handled.length;
       await run(() => searchNotes(query));
@@ -220,11 +229,9 @@ async function openDevice(notes: SearchNote[], { settled }: { settled: boolean }
 }
 const closeDevice = (device: Device): void => { device.w.uninstall(); };
 
-const NFC_DECOMPOSED = "decomposed text: the portable engine does not fold NFC/NFD (documented)";
-const isDecomposed = (text: string): boolean => text !== text.normalize("NFC");
-/** The device's own index finds both spellings of a grapheme that has two (NFC / NFD), the server's does not (the differential below). */
-const FOLDS = "the grapheme has an NFC and an NFD spelling, and the device's index finds both (documented)";
-const hasOtherSpelling = (grapheme: string): boolean => grapheme.normalize("NFC") !== grapheme.normalize("NFD");
+/** Both the server's engine and the device's index read a query as all-precomposed or all-decomposed; text that mixes both spellings inside one word is found by neither. */
+const MIXED = "text that mixes precomposed and decomposed spellings inside one word (documented)";
+const mixedSpelling = (text: string): boolean => text !== text.normalize("NFC") && text !== text.normalize("NFD");
 
 describe.skipIf(!enabled)("the app's one search on a browser-version device", () => {
   it("MR-S1 routing (searchNotes, settled device): a shorter query finds at least what the longer one found", async () => {
@@ -232,19 +239,34 @@ describe.skipIf(!enabled)("the app's one search on a browser-version device", ()
     await metamorphic({
       name: "MR-S1 routing (d)", source: prefixCases(),
       setup: (input: PrefixCase) => openDevice(input.notes, { settled: true }), teardown: closeDevice,
-      relation: (world, input) => shorterFindsAtLeastWhatLongerFound(world, input, { coverage, whyNothing: (fragment) => (isDecomposed(fragment) ? NFC_DECOMPOSED : null) }),
-      minCompared: 0.6, skipShare: { [NFC_DECOMPOSED]: 0.3, "the whole fragment found nothing": 0.03 }, maxRuns: MAX_RUNS,
+      relation: (world, input) => shorterFindsAtLeastWhatLongerFound(world, input, { coverage, whyNothing: (fragment) => (mixedSpelling(fragment) ? MIXED : null) }),
+      minCompared: 0.85, skipShare: { [MIXED]: 0.1, "the whole fragment found nothing": 0.03 }, maxRuns: MAX_RUNS,
     });
     process.stdout.write(`${describeCoverage(coverage)}\n`);
     expect(coverage.bodyOnlyExpected, "the runs must have asked one-grapheme queries that only a body match can answer").toBeGreaterThan(0);
+  }, TIMEOUT);
+
+  // The device the owner found the defect on: painted, bodies not downloaded. Online, every query (one grapheme included) is the
+  // server's, so the relation holds with RANDOM corpora, not only the fixed case below.
+  it("MR-S1 routing (searchNotes, first-paint device, bodies absent): a shorter query finds at least what the longer one found", async () => {
+    const coverage = newCoverage();
+    await metamorphic({
+      name: "MR-S1 routing (d, first paint)", source: prefixCases(),
+      setup: (input: PrefixCase) => openDevice(input.notes, { settled: false }), teardown: closeDevice,
+      relation: (world, input) => shorterFindsAtLeastWhatLongerFound(world, input, { coverage, whyNothing: (fragment) => (mixedSpelling(fragment) ? MIXED : null) }),
+      minCompared: 0.85, skipShare: { [MIXED]: 0.1, "the whole fragment found nothing": 0.03 }, maxRuns: FIRST_PAINT_RUNS,
+    });
+    process.stdout.write(`${describeCoverage(coverage)}\n`);
+    expect(coverage.bodyOnlyExpected, "the runs must have asked one-grapheme queries that only a body match can answer").toBeGreaterThan(0);
+    expect(coverage.bodyOnlyFound, "…and the server found those notes although this device holds no body").toBe(coverage.bodyOnlyExpected);
   }, TIMEOUT);
 
   it("MR-S2 routing (settled device): a one-grapheme query does not depend on the grapheme's class", async () => {
     await metamorphic({
       name: "MR-S2 routing (d)", source: prefixCases(MOSTLY_ONE_SPELLING),
       setup: (input: PrefixCase) => openDevice([...input.notes, ...withSwap(input.notes, input.fragment[0]!, input.swap)], { settled: true }), teardown: closeDevice,
-      relation: (world, input) => oneGraphemeIgnoresItsClass(world, input, { untypable: (g) => (hasOtherSpelling(g) ? FOLDS : null) }),
-      minCompared: 0.6, skipShare: { [FOLDS]: 0.4, "the swap grapheme is already in the corpus": 0.02, "neither grapheme was found": 0.1 }, maxRuns: MAX_RUNS,
+      relation: (world, input) => oneGraphemeIgnoresItsClass(world, input),
+      minCompared: 0.85, skipShare: { "the swap grapheme is already in the corpus": 0.02, "neither grapheme was found": 0.1 }, maxRuns: MAX_RUNS,
     });
   }, TIMEOUT);
 
@@ -272,28 +294,43 @@ describe.skipIf(!enabled)("the app's one search on a browser-version device", ()
     await walk([{ title: "筆記", body: "日本書館" }, { title: "咖啡", body: "x" }], "日本書館", true);
   }, TIMEOUT);
 
-  // KNOWN OPEN — the broken relation: on a device that has painted but not yet downloaded the bodies, a one-character query
-  // (this device's copy, titles only) finds fewer notes than the two-character query the server answers.
-  // Shrunk from the random walk (PROPS_SEED=20261023): notes [{title:"筆",body:"ㄅㄅㄅ"},{title:"筆",body:""}], fragment ㄅㄅㄅ.
-  // Cause (verified by reading): noteSearch.ts `tooShortForServer` sends text under 2 UTF-16 units to localRows → localCopy.search,
-  // whose LIKE fallback reads nodes.markdown (localDbWorker searchTitlesAndBodies), and the slim bootstrap stores no bodies until the
-  // idle slot (syncEngine.ts boot: onIdle(hydrateFullBootstrap)) or downloadBodiesForOffline has run. The fix is one mechanism, after this.
-  itFailsBecause(/the query .* lacks note #\d+ that the longer query/)("KNOWN OPEN first paint: a one-character query finds a body-only note that the two-character query finds", async () => {
+  // The case the owner found on a device: painted, bodies not downloaded. Shrunk from the random walk (PROPS_SEED=20261023):
+  // notes [{title:"筆",body:"ㄅㄅㄅ"},{title:"筆",body:""}], fragment ㄅㄅㄅ. It failed while a one-character query was answered by this
+  // device's copy (titles only, no body yet); the server answers every length now, so the relation holds as stated.
+  it("first paint: a one-character query finds a body-only note that the two-character query finds", async () => {
     await walk([{ title: "筆", body: "ㄅㄅㄅ" }, { title: "筆", body: "" }], "ㄅㄅㄅ", false);
   }, TIMEOUT);
 
-  it("the same corpus, first paint: a query of two or more characters is the server's and finds the body-only note", async () => {
+  // Offline, the same device cannot find that note by its body: it says so instead of presenting an empty list as "nothing matches".
+  it("first paint, offline: the device's copy may miss a body-only note, and the person is told the list may be incomplete", async () => {
+    const device = await openDevice([{ title: "筆", body: "ㄅㄅㄅ" }, { title: "ㄅ記", body: "x" }], { settled: false });
+    try {
+      expect(await device.bodiesInMirror(), "a first-paint device holds no body yet").toBe(0);
+      const online = await device.outcome("ㄅ");
+      expect(online.offline).toBe(false);
+      expect(online.rows.map((row) => row.index).sort()).toEqual([0, 1]);
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+      const offline = await device.outcome("ㄅ");
+      expect(offline.offline).toBe(true);
+      expect(offline.rows.map((row) => row.index), "only the title is on this device").toEqual([1]);
+      expect(offline.bodiesMayBeMissing).toBe(true);
+      const { container } = render(createElement(SearchOfflineNotice, { outcome: { offline: offline.offline, fieldFilterSkipped: false, bodiesMayBeMissing: offline.bodiesMayBeMissing } }));
+      expect(container.textContent).toContain("may be incomplete");
+    } finally { vi.restoreAllMocks(); closeDevice(device); }
+  }, TIMEOUT);
+
+  it("the same corpus, first paint: a query of one grapheme and one of two both go to the server and find the body-only note", async () => {
     const notes = [{ title: "筆", body: "ㄅㄅㄅ" }];
     const device = await openDevice(notes, { settled: false });
     try {
       expect(await device.bodiesInMirror(), "a first-paint device holds no body yet").toBe(0);
       expect(await device.search("ㄅㄅ")).toEqual([{ index: 0, source: "server" }]);
-      expect(await device.search("ㄅ"), "one character: this device's copy, no body").toEqual([]);
+      expect(await device.search("ㄅ"), "one character: the server too").toEqual([{ index: 0, source: "server" }]);
     } finally { closeDevice(device); }
   }, TIMEOUT);
 
   // The result limit is its own behaviour (the random corpora stay under it so it cannot truncate them): both doors cut at 30.
-  it("more matches than the limit: this device's index (one character) and the server (two) both answer 30", async () => {
+  it("more matches than the limit: one character and two both answer 30 (the server's cut)", async () => {
     const notes = Array.from({ length: 35 }, (_, at) => ({ title: `n${at}`, body: "筆記" }));
     const device = await openDevice(notes, { settled: true });
     try {
@@ -304,45 +341,25 @@ describe.skipIf(!enabled)("the app's one search on a browser-version device", ()
 
   // ── differential: the server's engine and this device's index ──
 
-  type Seen = { query: string; notes: SearchNote[]; server: number[]; local: number[] };
-  type Difference = { id: string; reason: string; explains: (seen: Seen) => boolean; example: { notes: SearchNote[]; query: string } };
-  const holds = (note: SearchNote, text: string): boolean => note.title.includes(text) || note.body.includes(text);
-  /** Every difference the two engines have on a typable query, with the reason. The test below asserts the list is exactly what differs:
-   *  nothing else differs, and each example really differs. (docs/architecture/portable-backend.md §4 lists the server side.) */
-  const DIFFERENCES: Difference[] = [{
-    id: "unicode-spellings",
-    reason: "This device's index tries the query as typed, in NFC and in NFD (localDbWorker searchNodes); the server reads the query in NFC (parseSearchQuery) and ILIKE does not fold Unicode forms. A note spelled the other way is found here only.",
-    explains: ({ query, notes, server, local }) => server.every((at) => local.includes(at))
-      && local.filter((at) => !server.includes(at)).every((at) => !holds(notes[at]!, query.normalize("NFC")) && (holds(notes[at]!, query) || holds(notes[at]!, query.normalize("NFD")))),
-    example: { notes: [{ title: "x", body: "e\u0301" }], query: "e\u0301" },
-  }];
-
-  it("the server's engine and this device's index answer the same exact set, except for DIFFERENCES", async () => {
-    let compared = 0, differing = 0;
+  // The device's index and the server's (portable) engine now answer the SAME exact set for every query: both read NFC and NFD as
+  // one text, both find a term of any length as a substring. (Left out: a query that mixes both spellings, below.)
+  it("the server's engine and this device's index answer the same exact set", async () => {
+    let compared = 0;
     await fc.assert(fc.asyncProperty(prefixCases(), async (input) => {
       const device = await openDevice(input.notes, { settled: true });
       try {
         for (let length = 1; length <= input.fragment.length; length++) {
           const query = input.fragment.slice(0, length).join("");
-          const seen: Seen = { query, notes: input.notes, server: await device.serverEngine(query), local: await device.localEngine(query) };
+          // The one difference left: this device's index also tries the query exactly as typed, so a query that itself mixes both
+          // spellings (é decomposed next to ô precomposed) finds text written the same mixed way; the server reads the query in NFC and NFD only.
+          if (mixedSpelling(query)) continue;
+          const server = await device.serverEngine(query), local = await device.localEngine(query);
           compared++;
-          if (seen.server.join() === seen.local.join()) continue;
-          differing++;
-          const why = DIFFERENCES.find((difference) => difference.explains(seen));
-          expect(why, `unlisted difference for ${spelled(query)}: server [${seen.server}] device [${seen.local}] over ${JSON.stringify(input.notes.map((n) => [spelled(n.title), spelled(n.body)]))}`).toBeDefined();
+          expect(local, `differs for ${spelled(query)}: server [${server}] device [${local}] over ${JSON.stringify(input.notes.map((n) => [spelled(n.title), spelled(n.body)]))}`).toEqual(server);
         }
       } finally { closeDevice(device); }
     }), { seed: PROPS_SEED, numRuns: Math.min(PROPS_RUNS, MAX_RUNS) });
-    process.stdout.write(`[differential] server vs device: ${compared} queries compared, ${differing} differed (all explained by DIFFERENCES)\n`);
+    process.stdout.write(`[differential] server vs device: ${compared} queries compared, none differed\n`);
     expect(compared).toBeGreaterThan(0);
-  }, TIMEOUT);
-
-  it.each(DIFFERENCES.map((difference) => [difference.id, difference] as const))("difference %s: its example really differs", async (_id, difference) => {
-    const device = await openDevice(difference.example.notes, { settled: true });
-    try {
-      const seen: Seen = { query: difference.example.query, notes: difference.example.notes, server: await device.serverEngine(difference.example.query), local: await device.localEngine(difference.example.query) };
-      expect(seen.server).not.toEqual(seen.local);
-      expect(difference.explains(seen)).toBe(true);
-    } finally { closeDevice(device); }
   }, TIMEOUT);
 });

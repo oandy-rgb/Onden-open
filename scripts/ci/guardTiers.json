@@ -113,7 +113,11 @@
     },
     ".github/workflows/ci.yml#backend": {
       "tier": "block",
-      "reason": "後端 lint、型別、單元測試；守門檔依 guardTests 逐檔分級"
+      "reason": "後端 lint、型別、只在 PGlite 跑的測試"
+    },
+    ".github/workflows/ci.yml#backend-unit": {
+      "tier": "block",
+      "reason": "後端單元測試（分片）；守門檔依 guardTests 逐檔分級"
     },
     ".github/workflows/ci.yml#mutation-gate": {
       "tier": "must-fix",
@@ -362,6 +366,10 @@
     "packages/backend/src/test/guards/nightlyReportFilter.guard.test.ts": {
       "tier": "block",
       "reason": "每夜演練輸出只放行白名單模板，防止正式資料外洩"
+    },
+    "packages/backend/src/test/guards/oneGraphemeSearch.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "搜尋沒有長度下限：重複的規則；不保護資料或權限"
     },
     "packages/backend/src/test/guards/nodeStoreOwnership.guard.test.ts": {
       "tier": "must-fix",
@@ -802,6 +810,10 @@
     "packages/frontend/src/test/guards/safeArea.guard.test.ts": {
       "tier": "must-fix",
       "reason": "系統內縮只在 chrome-heights.css 讀一次：版面樣式規則（不保護資料或權限）"
+    },
+    "packages/frontend/src/test/guards/saveWorldLocalDb.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "存檔隨機測試的假本機資料庫少了函式時，會在真裝置沒有的狀態下誤報或漏報"
     },
     "packages/frontend/src/test/guards/settingsPageSize.guard.test.ts": {
       "tier": "must-fix",

@@ -7,9 +7,9 @@ const boxes = defaultBoxes();
 
 describe("replacing what sits in a slot", () => {
   it("a single box takes one widget, or none (留空)", () => {
-    expect(putInSlot(boxes, { box: "note.left", index: 0 }, pick("tree", "tree"))["note.left"]).toEqual(pick("tree", "tree"));
-    expect(putInSlot(boxes, { box: "note.left", index: 0 }, null)["note.left"]).toBeNull();
-    expect(putInSlot({ ...boxes, "note.left": null }, { box: "note.left", index: 0 }, pick("toc", "list"))["note.left"]).toEqual(pick("toc", "list"));
+    expect(putInSlot(boxes, { box: "home.hero", index: 0 }, pick("subscribe", "rss"))["home.hero"]).toEqual(pick("subscribe", "rss"));
+    expect(putInSlot(boxes, { box: "home.hero", index: 0 }, null)["home.hero"]).toBeNull();
+    expect(putInSlot({ ...boxes, "home.hero": null }, { box: "home.hero", index: 0 }, pick("intro", "sentence"))["home.hero"]).toEqual(pick("intro", "sentence"));
   });
   it("a box takes only its class: anything else changes nothing", () => {
     expect(putInSlot(boxes, { box: "home.hero", index: 0 }, pick("rss", "link"))).toBe(boxes);
@@ -31,7 +31,7 @@ describe("list boxes: add, move, remove, and their limits", () => {
     expect(picksOf(b, "home.list")).toHaveLength(BOX_SPECS["home.list"].max);
     expect(canAddSlot(b, "home.list")).toBe(false);
     expect(canAddSlot(boxes, "home.list")).toBe(true);
-    expect(canAddSlot(boxes, "note.left")).toBe(false); // a single box has no 「加一格」
+    expect(canAddSlot(boxes, "home.hero")).toBe(false); // a single box has no 「加一格」
   });
   it.each([["note.end", 4], ["tag.end", 3], ["foot", 4]] as const)("%s holds at most %i", (box, max) => {
     let b = boxes;
@@ -64,7 +64,7 @@ describe("list boxes: add, move, remove, and their limits", () => {
 describe("the picker's options", () => {
   it("lists only what the box takes, in registry order, each marked ready or not", () => {
     expect(optionsFor("header", NO_FACTS).map((o) => o.widget.id)).toEqual(["nav"]);
-    expect(optionsFor("note.left", NO_FACTS).map((o) => o.widget.id)).toEqual(["toc", "sidenotes", "tree"]);
+    expect(optionsFor("note.meta", NO_FACTS).map((o) => o.widget.id)).toEqual(["meta"]);
     const section = optionsFor("home.list", NO_FACTS);
     expect(section.map((o) => o.widget.id)).toEqual(["intro", "latest", "recent", "all", "topics", "featured", "subscribe"]);
     expect(section.find((o) => o.widget.id === "subscribe")?.ready).toBe(true);

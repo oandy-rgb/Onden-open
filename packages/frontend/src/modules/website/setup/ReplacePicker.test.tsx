@@ -20,9 +20,9 @@ const option = (widget: string) => document.querySelector<HTMLElement>(`[data-wi
 
 describe("換成…", () => {
   it("lists only the widgets this box takes, with 留空 for a single box", () => {
-    setup({ box: "note.left", index: 0 });
+    setup({ box: "home.hero", index: 0 });
     const names = [...document.querySelectorAll(".ss-option__name")].map((e) => e.textContent);
-    expect(names).toEqual(["留空", "目錄", "側註", "檔案樹"]);
+    expect(names).toEqual(["留空", "自我介紹", "最新一篇", "訂閱"]);
   });
 
   it("a list slot has no 留空 but moves and removes", () => {
@@ -69,7 +69,7 @@ describe("換成…", () => {
   });
 
   it("留空 empties a single box, only on 套用", () => {
-    const { onApply } = setup({ box: "note.left", index: 0 });
+    const { onApply } = setup({ box: "home.hero", index: 0 });
     fireEvent.click(screen.getByText("留空"));
     expect(onApply).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "套用" }));

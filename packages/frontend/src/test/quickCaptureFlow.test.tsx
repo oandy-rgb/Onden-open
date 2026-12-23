@@ -151,7 +151,7 @@ describe("what the words say", () => {
 
   it("[[note files the capture under that note, without the token", async () => {
     vi.spyOn(reads.notes, "search").mockResolvedValue({
-      rows: [{ id: "n-ds", title: "Data structures", node_type: "content", snippet: null }], offline: false, fieldFilterSkipped: false,
+      rows: [{ id: "n-ds", title: "Data structures", node_type: "content", snippet: null }], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false,
     });
     renderClosed();
     await typeAndSend("AVL trees rotate [[Data structures");
@@ -162,7 +162,7 @@ describe("what the words say", () => {
   });
 
   it("a [[note that is not found stays text and the capture goes where it would", async () => {
-    vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [], offline: false, fieldFilterSkipped: false });
+    vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false });
     renderClosed();
     await typeAndSend("see [[Nothing like it]] later");
     await waitFor(() => expect(posts()).toHaveLength(1));

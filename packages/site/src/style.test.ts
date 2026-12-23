@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_APP_SEED, appTokens } from "./palette.js";
 import type { SiteStyle } from "./design.js";
-import { ACCENT_SWATCHES, FONT_STACKS, SPACE_LINES, STYLE_PRESETS, colorVars, stepRange, styleCss, styleVars } from "./style.js";
+import { ACCENT_SWATCHES, FONT_STACKS, SPACE_LINES, STYLE_PRESETS, colorVars, stepRange, styleCss, pageVars, styleVars } from "./style.js";
 
 const quiet: SiteStyle = { preset: "quiet", accent: "#3f7d6e", scheme: "system" };
 
@@ -49,18 +49,19 @@ describe("type scale", () => {
 });
 
 describe("styleVars", () => {
-  it("the space reader and the studio use the app palette in both schemes", () => {
-    const css = styleCss(quiet, ".site-scope", { space: true });
+  it("a page of the site uses the app palette in both schemes, whatever temperament and accent are stored", () => {
+    const css = styleCss({ ...quiet, preset: "hand", accent: "#2a5bd7" }, ".site-scope");
+    expect(css).toBe(styleCss(quiet, ".site-scope"));
     for (const mode of ["light", "dark"] as const) {
-      const vars = styleVars(quiet, { mode, space: true });
+      const vars = pageVars("system", { mode });
       const colors = appTokens(DEFAULT_APP_SEED.accent, DEFAULT_APP_SEED.paper, mode);
       expect(vars["--s-bg"]).toBe(colors.bg);
       expect(vars["--s-accent"]).toBe(colors.accent);
       expect(vars["--s-warning"]).toBe(colors.warning);
       expect(vars["--s-code-bg"]).toBe(colors["code-bg"]);
-      expect(vars["--s-font-h"]).toBe(FONT_STACKS.serif);
+      expect(vars["--s-font-h"]).toBe("var(--ac-font-serif)");
       expect(css).toContain("--s-bg:" + colors.bg);
-      expect(styleVars(quiet, { mode })["--s-bg"]).not.toBe(colors.bg);
+      expect(styleCss(quiet, ".site-scope", { oldHomePage: true })).not.toContain("--s-bg:" + colors.bg);
     }
   });
   it("spaces by lines of text: ¼, ½, 1, 1.5, 2, 3 of body size × line height", () => {
@@ -93,26 +94,26 @@ describe("styleVars", () => {
   });
 });
 
-describe("styleCss", () => {
+describe("styleCss of the old free-form home page", () => {
   it("system: light by default, dark under prefers-color-scheme", () => {
-    const css = styleCss(quiet, ".site-scope");
+    const css = styleCss(quiet, ".site-scope", { oldHomePage: true });
     expect(css).toContain(`.site-scope{`);
     expect(css).toContain("color-scheme:light dark");
     expect(css).toContain('@media (prefers-color-scheme: dark){html:not([data-theme="light"]) .site-scope{--s-bg:' + colorVars(quiet, "dark")["--s-bg"]);
     expect(css.indexOf("--s-bg:" + colorVars(quiet, "light")["--s-bg"])).toBeGreaterThan(-1);
   });
   it("system: the reader's own choice (data-theme on <html>) beats the system's, in both directions", () => {
-    const css = styleCss(quiet, "html.onden-site, .site-scope");
+    const css = styleCss(quiet, "html.onden-site, .site-scope", { oldHomePage: true });
     expect(css).toContain('html.onden-site:not([data-theme="light"]), html:not([data-theme="light"]) .site-scope{');
     expect(css).toContain('html.onden-site[data-theme="dark"], html[data-theme="dark"] .site-scope{');
     expect(css).toContain('html.onden-site[data-theme="light"], html[data-theme="light"] .site-scope{');
   });
   it("light or dark: only that scheme, with color-scheme set", () => {
-    const light = styleCss({ ...quiet, scheme: "light" }, ".site-scope");
+    const light = styleCss({ ...quiet, scheme: "light" }, ".site-scope", { oldHomePage: true });
     expect(light).not.toContain("@media");
     expect(light).toContain("color-scheme:light");
     expect(light).toContain(colorVars(quiet, "light")["--s-bg"]);
-    const dark = styleCss({ ...quiet, scheme: "dark" }, ".site-scope");
+    const dark = styleCss({ ...quiet, scheme: "dark" }, ".site-scope", { oldHomePage: true });
     expect(dark).not.toContain("@media");
     expect(dark).toContain("color-scheme:dark");
     expect(dark).toContain(colorVars(quiet, "dark")["--s-bg"]);

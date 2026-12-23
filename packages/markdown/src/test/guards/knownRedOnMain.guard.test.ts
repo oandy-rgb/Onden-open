@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  KNOWN_RED_FILE, POSTGRES_SHARDS, ciResultsProblems, entryArea, expiredEntries, freshStatus, judgeRedRun, normalizeSeeds, parseList, postgresShardProblems, replayCwd, runReplays, sameRun,
+  KNOWN_RED_FILE, POSTGRES_SHARDS, ciResultsProblems, entryArea, expiredEntries, freshStatus, judgeRedRun, normalizeSeeds, parseList, postgresShardProblems, unitShardProblems, replayCwd, runReplays, sameRun,
   stillListedButPassed, taipeiToday, testArea, touched, validateList,
 } from "../../../../../scripts/ci/knownRedLib.mjs";
 import { RESULTS_ENV, TestResultsReporter, testResultsReporters } from "../../../../../scripts/lib/testResultsReporter.mjs";
@@ -192,7 +192,7 @@ describe("the real-Postgres shards: ci.yml, the shard count and the required-job
   it("is refused with a shard missing from the matrix (its files would run nowhere, and the run would count one job less)", () => {
     const problems = postgresShardProblems(swap(yaml, "shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]", "shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]"), green).join();
     expect(problems).toMatch(/matrix\.shard 要列出 1 到 12/);
-    expect(problems).toMatch(/啟動的必跑工作有 19 個，greenRunLib\.sh 的 GREEN_RUN_WANT 是 20/);
+    expect(problems).toMatch(/啟動的必跑工作有 23 個，greenRunLib\.sh 的 GREEN_RUN_WANT 是 24/);
   });
 
   it("is refused when the suite step does not hand the shard's own plan to vitest: another count, a `--shard` or filter left in, a skipped step", () => {
@@ -201,7 +201,7 @@ describe("the real-Postgres shards: ci.yml, the shard count and the required-job
     expect(postgresShardProblems(swap(yaml, "          npx vitest run $files\n", "          npx vitest run --shard=${{ matrix.shard }}/12\n"), green).join()).toMatch(/剛好跑一次「npx vitest run \$files」/);
     expect(postgresShardProblems(swap(yaml, "          npx vitest run $files\n", "          npx vitest run $files src/test/guards\n"), green).join()).toMatch(/剛好跑一次「npx vitest run \$files」/);
     expect(postgresShardProblems(swap(yaml, plan, "files=$(echo src/test/a.test.ts)"), green).join()).toMatch(/要用 pgShardPlan\.mjs/);
-    expect(postgresShardProblems(swap(yaml, "        run: |\n          files=$(node", "        if: matrix.shard != 5\n        run: |\n          files=$(node"), green).join()).toMatch(/不能有 if:/);
+    expect(postgresShardProblems(swap(yaml, "        run: |\n          files=$(node ../../scripts/ci/pgShardPlan.mjs ${{", "        if: matrix.shard != 5\n        run: |\n          files=$(node ../../scripts/ci/pgShardPlan.mjs ${{"), green).join()).toMatch(/不能有 if:/);
   });
 
   it("is refused with the frontend database step on another shard", () => {
@@ -209,12 +209,12 @@ describe("the real-Postgres shards: ci.yml, the shard count and the required-job
   });
 
   it("is refused with a GREEN_RUN_WANT that is not the count of required jobs (smaller would let a missing shard pass; larger would never find a green run)", () => {
-    expect(postgresShardProblems(yaml, swap(green, "GREEN_RUN_WANT=20", "GREEN_RUN_WANT=12")).join()).toMatch(/有 20 個，greenRunLib\.sh 的 GREEN_RUN_WANT 是 12/);
-    expect(postgresShardProblems(yaml, swap(green, "GREEN_RUN_WANT=20", "GREEN_RUN_WANT=21")).join()).toMatch(/有 20 個，greenRunLib\.sh 的 GREEN_RUN_WANT 是 21/);
+    expect(postgresShardProblems(yaml, swap(green, "GREEN_RUN_WANT=24", "GREEN_RUN_WANT=20")).join()).toMatch(/有 24 個，greenRunLib\.sh 的 GREEN_RUN_WANT 是 20/);
+    expect(postgresShardProblems(yaml, swap(green, "GREEN_RUN_WANT=24", "GREEN_RUN_WANT=25")).join()).toMatch(/有 24 個，greenRunLib\.sh 的 GREEN_RUN_WANT 是 25/);
   });
 
   it("is refused with a ci.yml that no longer names its shards the way the gate counts them", () => {
-    expect(postgresShardProblems(swap(yaml, "name: Backend — real Postgres (${{ matrix.shard }}/12)", "name: Postgres (${{ matrix.shard }}/12)"), green).join()).toMatch(/啟動的必跑工作有 8 個/);
+    expect(postgresShardProblems(swap(yaml, "name: Backend — real Postgres (${{ matrix.shard }}/12)", "name: Postgres (${{ matrix.shard }}/12)"), green).join()).toMatch(/啟動的必跑工作有 12 個/);
     expect(ciResultsProblems(swap(yaml, "name: Backend — real Postgres (${{ matrix.shard }}/12)", "name: Backend — real Postgres (${{ matrix.shard }}/4)")).join()).toMatch(/沒有「Backend — real Postgres \(1\/12\)」這個工作/);
   });
 });
@@ -393,5 +393,26 @@ describe("a seed-wildcard entry is not fixed by one green seed (freshStatus, rep
     expect(sameRun(of({ runId: "47000000000", sha: "abc" }), mine)).toBe(false);
     expect(sameRun(of({ runId: "47535319476", sha: "def" }), mine)).toBe(false);
     expect(sameRun(of(undefined), mine)).toBe(false);
+  });
+});
+
+describe("the backend unit shards: ci.yml and the shard count agree (unitShardProblems)", () => {
+  const yaml = readFileSync(join(import.meta.dirname, "../../../../../.github/workflows/ci.yml"), "utf8");
+  const green = readFileSync(join(import.meta.dirname, "../../../../../scripts/ci/greenRunLib.sh"), "utf8");
+  const changed = (from: string, to: string) => { expect(yaml).toContain(from); return yaml.replace(from, to); };
+
+  it("does today, and the five backend jobs are all required ones", () => {
+    expect(unitShardProblems(yaml)).toEqual([]);
+    const pattern = new RegExp(/^GREEN_RUN_REQUIRED='([^']*)'/m.exec(green)![1]);
+    for (const n of [1, 2, 3, 4]) expect(pattern.test(`Backend — lint · typecheck · unit (${n}/4)`)).toBe(true);
+    expect(pattern.test("Backend — lint · typecheck · PGlite")).toBe(true);
+  });
+
+  it("refuses a shard taken out of the matrix, another denominator, a hand-picked file list, or a step that may be skipped", () => {
+    expect(unitShardProblems(changed("        shard: [1, 2, 3, 4]\n", "        shard: [1, 2, 3]\n")).join()).toMatch(/要列出 1 到 4/);
+    expect(unitShardProblems(changed("pgShardPlan.mjs unit ${{ matrix.shard }} 4)", "pgShardPlan.mjs unit ${{ matrix.shard }} 5)")).join()).toMatch(/現在是 \/5/);
+    expect(unitShardProblems(changed("npm run test:no-db -- $files", "npm run test:no-db -- src/test/a.test.ts")).join()).toMatch(/剛好跑一次/);
+    expect(unitShardProblems(changed("        run: |\n          files=$(node ../../scripts/ci/pgShardPlan.mjs unit", "        if: matrix.shard != 2\n        run: |\n          files=$(node ../../scripts/ci/pgShardPlan.mjs unit")).join()).toMatch(/不能有 if:/);
+    expect(unitShardProblems(changed("  backend-unit:\n", "  backend-units:\n"))).toEqual(["ci.yml 沒有 backend-unit 這個工作"]);
   });
 });

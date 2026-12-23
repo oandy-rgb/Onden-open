@@ -122,6 +122,10 @@ try {
         const back = page.locator(".overview-mobile-tabs .omt-back").first();
         if (await back.waitFor({ timeout: 4000 }).then(() => true, () => false)) await back.click();
       }
+      if (vp.mobile && screen === "focus") { // a phone's 「待辦」 starts folded: its rows carry the focus button
+        const todo = page.getByRole("button", { name: /^待辦/, expanded: false });
+        if (await todo.waitFor({ timeout: 60_000 }).then(() => true, () => false)) await todo.click();
+      }
       // The screen is the one the check is about, not the app still starting up, restoring, or showing the module-off notice.
       const SCREEN_IS = {
         notes: [`the notes screen's bars (and, from a tablet up, its note) are on the page`, () => !document.body.innerText.includes("正在恢復") && !!document.querySelector(".app-topbar") && getComputedStyle(document.querySelector(".app-topbar")).display !== "none" && (innerWidth < 900 || !!document.querySelector(".obsidian-title-input, .note-document, .obsidian-main"))],

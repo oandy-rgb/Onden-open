@@ -1,0 +1,87 @@
+/* How a note's text reads: headings, paragraphs, lists, quotes, code. One sheet for the note
+   preview in the app (ObsidianImport.css imports it) and for the pages of a published site
+   (SiteFrames.tsx), so the two cannot drift apart. Only --ac-* tokens: the site sets them to
+   the publisher's colours. */
+:is(.obsidian-preview, .obsidian-preview--md) :is(h1, h2, h3) {
+  margin: 0 0 var(--ac-space-5);
+  line-height: var(--ac-lh-title);
+}
+/* A note's own page, in the app and on a site: headings a little looser and bold. */
+:is(:is(.note-document, .note-reading) .obsidian-preview, .s-article__body) :is(h1, h2, h3) { line-height: var(--ac-lh-ui); font-weight: var(--ac-fw-bold); }
+:is(.obsidian-preview, .obsidian-preview--md) :is(p, li) {
+  margin: 0 0 var(--ac-space-5);
+  line-height: var(--ac-lh-quote);
+}
+.obsidian-preview--md h4 { font-weight: var(--ac-fw-bold); margin: 0 0 var(--ac-space-4); }
+.obsidian-preview--md h5 { font-weight: var(--ac-fw-bold); margin: 0 0 var(--ac-space-4); }
+.obsidian-preview--md h6 { font-weight: var(--ac-fw-semibold); color: var(--ac-muted); margin: 0 0 var(--ac-space-4); }
+.obsidian-preview--md strong { font-weight: var(--ac-fw-bold); }
+.obsidian-preview--md em { font-style: italic; }
+.obsidian-preview--md del { text-decoration: line-through; color: var(--ac-muted); }
+.obsidian-preview--md u { text-decoration: underline; }
+.obsidian-preview--md mark { background: var(--ac-warning-soft); color: var(--ac-ink); border-radius: var(--ac-radius-sm); padding: 0 var(--ac-space-1); }
+.obsidian-preview--md code {
+  font-family: var(--ac-font-mono);
+  font-size: 0.85em;
+  background: var(--ac-raised);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-sm);
+  padding: var(--ac-space-1) var(--ac-space-2);
+}
+.obsidian-preview--md pre {
+  font-size: var(--ac-fs-ui);
+  line-height: var(--ac-lh-quote);
+  background: var(--ac-raised);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-md);
+  padding: var(--ac-space-6) var(--ac-space-6);
+  overflow-x: auto;
+  margin: 0 0 var(--ac-space-6);
+}
+.obsidian-preview--md pre code {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: inherit;
+  line-height: var(--ac-lh-ui);
+}
+.obsidian-preview--md blockquote {
+  border-left: var(--ac-border-thick) solid var(--ac-accent);
+  margin: 0 0 var(--ac-space-6);
+  padding: var(--ac-space-4) var(--ac-space-6);
+  color: var(--ac-muted);
+  background: var(--ac-raised);
+  border-radius: 0 var(--ac-radius-md) var(--ac-radius-md) 0;
+}
+.obsidian-preview--md blockquote p { margin: 0; }
+.obsidian-preview--md ul,
+.obsidian-preview--md ol {
+  margin: 0 0 var(--ac-space-5);
+  --list-indent: 1.5em; /* room for the marker, in the text's own size */
+  padding-left: var(--list-indent);
+}
+.obsidian-preview--md ul { list-style: disc; }
+.obsidian-preview--md ol { list-style: decimal; }
+.obsidian-preview--md li { margin: 0 0 var(--ac-space-2); }
+.obsidian-preview--md li > ul,
+.obsidian-preview--md li > ol { margin: var(--ac-space-2) 0 0; }
+/* Keep native list markers on ordered tasks and inline content in text
+   flow. On unordered tasks the checkbox takes the place of the bullet. */
+.obsidian-preview--md ol > .task-list-item .md-checkbox { margin-inline-end: var(--ac-space-2); }
+.obsidian-preview--md ul > .task-list-item {
+  --task-indent: calc(14px + var(--ac-space-4));
+  list-style: none;
+  --task-outdent: -1.25em; /* the checkbox takes the bullet's place */
+  margin-inline-start: var(--task-outdent);
+  padding-inline-start: var(--task-indent);
+  & > .md-checkbox:first-child,
+  & > p:first-child > .md-checkbox:first-child {
+    margin-inline: calc(-1 * var(--task-indent)) var(--ac-space-4);
+  }
+}
+.obsidian-preview--md hr { border: none; border-top: var(--ac-border-thin) solid var(--ac-line); margin: var(--ac-space-8) 0; }
+/* A link to another note on a published page reads as the app's [[link]] does. */
+.obsidian-preview--md a.published-inline-link {
+  color: var(--ac-accent-hover); text-decoration: none; padding: var(--ac-space-1) var(--ac-space-2);
+  border-radius: var(--ac-radius-sm); background: var(--ac-accent-soft);
+}

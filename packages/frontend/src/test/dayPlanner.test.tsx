@@ -42,6 +42,8 @@ import { clearPhoneLayout } from "./phoneMedia";
 import { loadTaskCalendarChunk } from "./helpers/taskCalendarChunk";
 import { HOUR_PX } from "../modules/daily/day/timeGridLayout";
 import { SCHEDULE_ATTR } from "@onden/markdown/note-schedule";
+import { useShownPageColumns } from "../lib/pageColumns";
+import { PaneCommandsActive } from "../lib/paneCommands";
 import { dayIdLabel } from "../lib/timeLabels";
 
 beforeAll(loadTaskCalendarChunk);
@@ -53,7 +55,13 @@ const taskRow = (id: string, when: string | null, extra: Partial<NodeTask> & { t
 const patches = () => sendOrQueue.mock.calls.filter(([m]) => m === "PATCH").map(([, p, b]) => [p, JSON.parse(b as string)]);
 const seed = (tasks: NodeTask[], modules = ["daily", "tasks"]) =>
   setData((s) => ({ ...s, workspace: { ...s.workspace, id: "ws", modules }, nodes: tasks.map((t) => note(`n-${t.id}`, { title: `note of ${t.title}` })), tasks }));
-const renderTasks = () => render(<TasksMode online onSelectNode={vi.fn()} onRefresh={() => {}} onError={vi.fn()} reminderPermission="unsupported" onEnableReminders={() => {}} />);
+const renderTasks = () => render(<><TopCells /><TasksMode online onSelectNode={vi.fn()} onRefresh={() => {}} onError={vi.fn()} reminderPermission="unsupported" onEnableReminders={() => {}} /></>);
+/** What the shell's top bar would draw: a button for each column the page handed it. */
+function TopCells() {
+  const page = useShownPageColumns();
+  return <nav aria-label="Top bar">{[page?.left, page?.right].map((column) => column && <button key={column.label} aria-pressed={column.open} onClick={column.toggle}>{column.label}</button>)}</nav>;
+}
+const topCells = () => within(screen.getByRole("navigation", { name: "Top bar" }));
 // The calendar is a lazy chunk: wait for it.
 const planner = () => screen.findByRole("region", { name: "Task calendar" });
 /** A phone: held upright (≤600 and portrait) or turned sideways (only the ≤900 layout). */
@@ -113,18 +121,51 @@ describe("the Tasks page as a calendar, wide screen", () => {
     expect(screen.getAllByRole("button", { name: "Start focus on call" })).toHaveLength(1);
   });
 
-  it("the right panel (待辦｜日記) closes and opens again from the top bar, and stays as it was left", async () => {
+  it("the top bar's two buttons fold the left column and the right panel (待辦｜日記), and they stay as they were left", async () => {
     seed([taskRow("loose", null, { due_date: null })]);
     const first = renderTasks();
     const pane = await planner();
-    await userEvent.click(within(within(pane).getByRole("complementary", { name: "Side panel" })).getByRole("button", { name: "Hide the side panel" }));
+    // The page has no buttons of its own for these: the top bar's do the job.
+    expect(within(pane).queryByRole("button", { name: /side panel/i })).toBeNull();
+    await userEvent.click(topCells().getByRole("button", { name: "Side panel" }));
+    await userEvent.click(topCells().getByRole("button", { name: "Calendar and filters" }));
     expect(within(pane).queryByRole("region", { name: "To do" })).toBeNull();
+    expect(within(pane).queryByRole("complementary", { name: "Month and to do" })).toBeNull();
+    // 「新增任務」 stays in reach, on the calendar's bar.
+    expect(within(pane).getByRole("button", { name: "Add task" })).toBeTruthy();
     first.unmount();
     renderTasks();
     const again = await planner();
-    expect(within(again).queryByRole("complementary", { name: "Side panel" })).toBeNull();
-    await userEvent.click(within(again).getByRole("button", { name: "Side panel" }));
+    expect(within(again).queryByRole("complementary")).toBeNull();
+    expect(topCells().getByRole("button", { name: "Calendar and filters" }).getAttribute("aria-pressed")).toBe("false");
+    await userEvent.click(topCells().getByRole("button", { name: "Side panel" }));
     expect(within(within(again).getByRole("region", { name: "To do" })).getByText("loose")).toBeTruthy();
+    await userEvent.click(topCells().getByRole("button", { name: "Calendar and filters" }));
+    expect(within(again).getByRole("complementary", { name: "Month and to do" })).toBeTruthy();
+    // The notes page's own two preferences are not touched.
+    expect([getPref(PREFS.sidebarCollapsed), getPref(PREFS.inspectorOpen)]).toEqual([null, null]);
+  });
+
+  it("the pane not in use, and a narrow pane, hand the top bar nothing", async () => {
+    seed([]);
+    const page = (active: boolean) => <><TopCells /><PaneCommandsActive.Provider value={active}>
+      <TasksMode online onSelectNode={vi.fn()} onRefresh={() => {}} onError={vi.fn()} reminderPermission="unsupported" onEnableReminders={() => {}} />
+    </PaneCommandsActive.Provider></>;
+    const view = render(page(false));
+    await planner();
+    expect(topCells().queryAllByRole("button")).toHaveLength(0);
+    view.rerender(page(true));
+    expect(topCells().getAllByRole("button")).toHaveLength(2);
+    const size = vi.spyOn(paneSize, "usePaneSize").mockReturnValue({ size: "narrow", ref: () => {} });
+    try {
+      // A fresh mount: the stand-in for usePaneSize does not call the hooks the real one does.
+      view.unmount();
+      render(page(true));
+      expect(topCells().queryAllByRole("button")).toHaveLength(0);
+      expect(screen.getByRole("button", { name: "Side panel" })).toBeTruthy();
+    } finally {
+      size.mockRestore();
+    }
   });
 
   it("「日記」 shows the day being looked at: its note in full (a tap opens it), and follows the day chosen on the month", async () => {
@@ -281,7 +322,7 @@ describe("the Tasks page as a calendar, on a phone", () => {
     expect(screen.getByRole("region", { name: `Journal of ${dayIdLabel(addDays(today, 1), "long")}` })).toBeTruthy();
   });
 
-  it("has three tabs, 一天, 行事曆 and 日記 (the old four are gone); 一天 is one day with 待辦 at the bottom, which folds", async () => {
+  it("has three tabs, 一天, 行事曆 and 日記 (the old four are gone); 一天 is one day with 待辦 at the bottom, folded until tapped", async () => {
     setPhone(true);
     seed([taskRow("walk", today), taskRow("loose", null, { due_date: null })]);
     const { container } = renderTasks();
@@ -291,10 +332,11 @@ describe("the Tasks page as a calendar, on a phone", () => {
     expect(container.querySelectorAll("[data-grid-day]")).toHaveLength(1);
     expect(screen.queryByRole("radiogroup", { name: "How many days" })).toBeNull();
     const fold = within(screen.getByRole("region", { name: "To do" })).getByRole("button", { name: /^To do/ });
-    expect(fold.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText("loose")).toBeTruthy();
-    await userEvent.click(fold);
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByText("loose")).toBeNull();
+    await userEvent.click(fold);
+    expect(screen.getByText("loose")).toBeTruthy();
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
     // ‹ › step a day.
     await userEvent.click(screen.getByRole("button", { name: "Next day" }));
     expect(container.querySelector("[data-grid-day]")!.getAttribute("data-grid-day")).toBe(addDays(today, 1));
@@ -370,6 +412,32 @@ describe("the Tasks page as a calendar, on a phone", () => {
     await userEvent.click(container.querySelector<HTMLElement>(`.month-board [data-day="${day}"]`)!);
     expect(screen.getByRole("tab", { name: "One day" }).getAttribute("aria-selected")).toBe("true");
     expect(container.querySelector("[data-grid-day]")!.getAttribute("data-grid-day")).toBe(day);
+  });
+
+  it("the month has one ‹ month › row: its arrows and PageDown move the title and the grid together", async () => {
+    setPhone(true);
+    seed([]);
+    const { container } = renderTasks();
+    await planner();
+    await userEvent.click(screen.getByRole("tab", { name: "Calendar view" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Month" }));
+    expect(screen.getAllByRole("button", { name: "Next month" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Previous month" })).toHaveLength(1);
+    const title = () => container.querySelector(".cal-nav-label")!.textContent;
+    const grid = () => screen.getByRole("grid").getAttribute("aria-label");
+    expect(title()).toBe(grid());
+    const first = title();
+    await userEvent.click(screen.getByRole("button", { name: "Next month" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next month" }));
+    expect(title()).not.toBe(first);
+    expect(title()).toBe(grid());
+    // The keyboard's month step (PageDown on a day) moves the title too.
+    const before = title();
+    const cell = container.querySelector<HTMLElement>(".month-board [tabindex='0']")!;
+    cell.focus();
+    await userEvent.keyboard("{PageDown}");
+    expect(title()).not.toBe(before);
+    expect(title()).toBe(grid());
   });
 });
 
@@ -490,6 +558,8 @@ describe("before the cached tasks arrive", () => {
     const todo = within(pane).getByRole("region", { name: "To do" });
     const heading = () => device === "phone" ? within(todo).getByRole("button", { name: /^To do/ }) : within(pane).getByRole("tab", { name: /^To do/ });
     expect(heading().textContent).toBe("To do");
+    // A phone's 待辦 is one line until it is opened.
+    if (device === "phone") await userEvent.click(heading());
     expect(within(todo).getByRole("status")).toHaveTextContent("Loading…");
     expect(within(todo).queryByText("Everything has a day.")).toBeNull();
 

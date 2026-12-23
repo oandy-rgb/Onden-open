@@ -49,7 +49,8 @@ export default function AccountSetting({ ctx }: { ctx: SettingContext }) {
           <Avatar name={name} />
           <div className="settings-account-text">
             <strong>{name}</strong>
-            {session.user.name && <span>{session.user.email}</span>}
+            {/* The local edition has no sign-in; its stand-in address is not something to show. */}
+            {session.user.name && hostCan("accounts") && <span>{session.user.email}</span>}
           </div>
         </div>
       )}

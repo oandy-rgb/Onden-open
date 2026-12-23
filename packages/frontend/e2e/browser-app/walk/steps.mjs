@@ -92,7 +92,7 @@ export const opensOnSampleNote = step("1 打開網站（空的瀏覽器）", asy
   const ms = Date.now() - t0;
   w.marks.openedInMs = ms;
   report.check(ms <= USABLE_WITHIN_MS, `筆記列表和編輯器在 ${USABLE_WITHIN_MS / 1000} 秒內都在（從開始載入量起）`, `${ms} ms`);
-  report.check(await page.locator(".obsidian-title-input").inputValue() === READY_TEXT, "開在範例筆記「歡迎來到 Onden 試用版」");
+  report.check(await page.locator(".obsidian-title-input").inputValue() === READY_TEXT, "開在範例筆記「歡迎來到 Onden 本機版」");
   report.check(await sidebar(w).locator(".sb-item-title").count() >= 4, "側欄列出範例筆記");
   const banner = page.locator(".welcome-banner").first();
   w.marks.bannerHeightOnSample = await banner.evaluate((el) => Math.round(el.getBoundingClientRect().height)).catch(() => 0);
@@ -192,7 +192,7 @@ export const looksAtTasksPage = step("5 任務頁（只記錄，不判斷）", a
   const { page, report } = w;
   report.observe("側欄的標籤列有沒有 #編譯器", (await sidebar(w).getByRole("button", { name: "打開 #編譯器" }).count()) > 0);
   await w.press(topbar(w).getByRole("button", { name: "任務", exact: true }));
-  await page.getByText("把試用版逛一圈").first().waitFor({ state: "visible" });
+  await page.getByText("把本機版逛一圈").first().waitFor({ state: "visible" });
   const text = await page.locator("main, .workspace-grid").first().innerText();
   report.observe("任務頁有「做歷屆 BA2_A」", text.includes("做歷屆 BA2_A"));
   report.observe("任務頁有「讀完第 4 章」", text.includes("讀完第 4 章"));

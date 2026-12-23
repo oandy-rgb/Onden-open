@@ -15,17 +15,17 @@ import { StandingCell, useAllowAiRead, useStandingWriter } from "./standing";
 import AiActivity from "./AiActivity";
 import { AnswererLine, ServiceNameForm } from "./Answerer";
 import { deleteAi } from "./actions";
-import { ConnectionLine } from "./ConnectionCards";
+import AbilityLines from "./AbilityLines";
 import { useOffReason } from "./AiCard";
-import type { RoleConnection, RoleState } from "./model";
+import type { Abilities, RoleState } from "./model";
 import { AI_NAME_MAX } from "./model";
 import "./strings";
 
 /** 編輯 AI: its name and @name, what it runs on (model and monthly limit), where it stands in each space, its review
  *  rule, what it did lately, pause and remove. The space rows are the shared standing writer (standing/standing.tsx):
  *  the same one 「空間與成員」 uses to show the spaces from the other side. */
-export default function AiEditor({ role, connection, state, spaces, online, onChangeConnection, onChanged, onClose }: {
-  role: AiRoleInfo; connection: RoleConnection; state: RoleState;
+export default function AiEditor({ role, state, abilities, hasCode, spaces, online, onChangeConnection, onChanged, onClose }: {
+  role: AiRoleInfo; state: RoleState; abilities: Abilities; hasCode: boolean;
   /** Shared spaces. */
   spaces: readonly Space[]; online: boolean;
   onChangeConnection: () => void; onChanged: () => void | Promise<void>; onClose: () => void;
@@ -94,10 +94,10 @@ export default function AiEditor({ role, connection, state, spaces, online, onCh
 
       <section className="ai-block" aria-label={t("Connection of {name}", { name: role.name })}>
         <h5>{t("Connection")}</h5>
-        <p className="ai-card-line"><ConnectionLine connection={connection} seenAt={role.runtimes.find((r) => r.kind === "mcp")?.last_seen_at ?? null} /></p>
+        <AbilityLines abilities={abilities} />
         <AnswererLine role={role} />
         <Button variant="secondary" size="sm" className="ai-touch" disabled={!online} onClick={onChangeConnection}>{t("Change connection")}</Button>
-        {connection.kind === "code" && <ServiceNameForm key={role.external_service_name ?? ""} role={role} online={online} onChanged={onChanged} />}
+        {role.default_runtime === "mcp" && hasCode && <ServiceNameForm key={role.external_service_name ?? ""} role={role} online={online} onChanged={onChanged} />}
         <ApiRuntimeSetup actorId={role.actor_id} online={online} onChanged={() => { setVersion((n) => n + 1); void onChanged(); }} />
       </section>
 

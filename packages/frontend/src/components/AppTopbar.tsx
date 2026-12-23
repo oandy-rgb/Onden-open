@@ -8,6 +8,7 @@ import type { AppMode as Mode } from "../hooks/useUiMode";
 import "./CommandPalette.css";
 import "./AppTopbar.css";
 import { classNames } from "../lib/utils";
+import { hostCan } from "../lib/hostCapabilities";
 import { useShellNavigation } from "../hooks/useShellNavigation";
 import { fittingModuleCount, viewLabel, type NavDestination } from "../hooks/shellNavigation";
 import { usePhoneTopbarActionList } from "../lib/phoneTopbarActions";
@@ -204,7 +205,8 @@ function NavigationBar(props: Partial<NavigationProps> & { preview?: boolean; on
 // longer props.
 // Memoized: with BuilderApp's callbacks identity-stable, the topbar skips
 // renders for unrelated state (palette typing, dialogs, context menus).
-type PaneToggle = { pressed: boolean; onToggle: () => void };
+/** `label`: a page's own name for its column (lib/pageColumns); absent, the shell's. */
+type PaneToggle = { label?: string; pressed: boolean; onToggle: () => void };
 
 type Props = {
   mode: Mode;
@@ -216,8 +218,9 @@ type Props = {
   onOpenFeature: (id: string) => void;
   onOpenPalette: () => void;
   /** The two-cell switch at the right end of the bar: the left cell opens and
-   *  folds the notes list, the right cell the info panel. A cell with no
-   *  toggle is greyed (a full page has neither column) and the whole switch
+   *  folds the notes list, the right cell the info panel — or, on a page with
+   *  columns of its own, that page's left and right one. A cell with no toggle
+   *  is greyed (a full page without columns) and the whole switch
    *  is absent on a phone, where the note header holds the info button. */
   sidebarToggle?: PaneToggle;
   inspectorToggle?: PaneToggle;
@@ -237,17 +240,20 @@ function PaneSwitch({ sidebarToggle, inspectorToggle }: Pick<Props, "sidebarTogg
   const t = useT();
   const sidebarKeys = useKbdHint("toggle-sidebar");
   const inspectorKeys = useKbdHint("toggle-inspector");
+  const left = sidebarToggle?.label ?? t("Notes list");
+  const right = inspectorToggle?.label ?? t("Info");
+  const titled = (name: string, keys: string) => (keys ? t("{name} ({keys})", { name, keys }) : name);
   return (
     <div className="topbar-pane-switch topbar-desktop-only" role="group" aria-label={t("Panels")}>
       <Button type="button" variant="icon" size="sm" className="notes-sidebar-toggle"
         disabled={!sidebarToggle} onClick={sidebarToggle?.onToggle}
-        title={sidebarKeys ? t("Notes list ({keys})", { keys: sidebarKeys }) : t("Notes list")} aria-label={t("Notes list")}
+        title={titled(left, sidebarKeys)} aria-label={left}
         aria-pressed={sidebarToggle?.pressed ?? false}>
         <PanelLeft size={16} aria-hidden="true" />
       </Button>
       <Button type="button" variant="icon" size="sm" className="notes-inspector-toggle"
         disabled={!inspectorToggle} onClick={inspectorToggle?.onToggle}
-        title={inspectorKeys ? t("Info ({keys})", { keys: inspectorKeys }) : t("Info")} aria-label={t("Info")}
+        title={titled(right, inspectorKeys)} aria-label={right}
         aria-pressed={inspectorToggle?.pressed ?? false}>
         <PanelRight size={16} aria-hidden="true" />
       </Button>
@@ -279,7 +285,7 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
       <Pressable
         className="user-chip"
         onClick={() => setUserMenuOpen((v) => !v)}
-        title={session.user.email}
+        title={hostCan("accounts") ? session.user.email : undefined}
         aria-haspopup="dialog" aria-expanded={userMenuOpen}
       >
         <span className="user-avatar">

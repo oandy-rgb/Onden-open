@@ -14,6 +14,8 @@ export type ApiSettings = AiRoleApiSettings;
 export type AiRoleInfo = {
   actor_id: string; handle: string; name: string; enabled: boolean; default_runtime: RuntimeKind;
   runtimes: RuntimeEntry[];
+  /** When an AI program last used Onden with one of its connection codes (absent from an older server). */
+  program_used_at?: string | null;
   review_rule: ReviewRule; review_rule_locked: boolean;
   /** Where it stands in each shared space it is in; a space it is not in is absent. */
   spaces: Record<string, "view" | "edit">;

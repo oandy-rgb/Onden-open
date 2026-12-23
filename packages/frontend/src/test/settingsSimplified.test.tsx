@@ -1,8 +1,9 @@
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { setOnline } from "../lib/appStore";
 
 // Settings, simplified (2026-10-30): the pages say things with the screen —
 // values at the right, previews, switches — not with sentences. These tests
@@ -93,12 +94,24 @@ describe("every setting keeps a home and stays findable", () => {
 });
 
 describe("the list", () => {
-  it("has the account first with a status dot, and a small 「新」 on About while updates are unread", () => {
+  it("has the account first, a dot with its words only when something needs attention, and a small 「新」 on About while updates are unread", () => {
     asOwner();
     unseen.list = [{ id: "2026-10-30-a", date: "2026-10-30" }];
+    act(() => setOnline(true));
     open();
     const account = row("account");
-    expect(within(account).getByRole("img", { name: /Synced|Offline/ })).toBeInTheDocument();
+    // Calm: no dot at all (a dot nobody can read is only a worry).
+    expect(account.querySelector(".settings-status-dot")).toBeNull();
+    cleanup();
+    act(() => setOnline(false));
+    open();
+    // Trouble: the dot and, beside it, what it means.
+    const troubled = row("account");
+    expect(troubled.querySelector(".settings-status-dot")).not.toBeNull();
+    expect(within(troubled).getByText(/Offline/)).toBeInTheDocument();
+    act(() => setOnline(true));
+    cleanup();
+    open();
     expect(within(row("about")).getByText("New")).toBeInTheDocument();
     cleanup();
     unseen.list = [];

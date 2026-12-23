@@ -1,4 +1,4 @@
-import { answererConnected } from "../lib/aiRuntimeText";
+import { answererConnected } from "@onden/markdown/contract";
 import { beforeEach, describe, expect, it } from "vitest";
 import { setLocalePref } from "../lib/i18n";
 import type { HandOptions } from "../lib/handToAi";

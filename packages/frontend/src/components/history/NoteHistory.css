@@ -46,8 +46,9 @@
 .nh-p > article { margin: 0; }
 /* The note preview brings the full page's box (min-height ~520px, 26–70px padding,
    its own scroll). Here it shows one paragraph, so it is just text. */
-.nh .obsidian-preview { flex: none; min-height: 0; padding: 0; overflow: visible; }
-.nh .obsidian-preview > :last-child { margin-bottom: 0; }
+.nh .obsidian-preview, .nh .nh-paper .obsidian-preview { flex: none; min-height: 0; padding: 0; overflow: visible; }
+/* In the take-back boxes the text ends the box; on the paper the paragraphs keep the note's spacing. */
+.nh .nh-take .obsidian-preview > :last-child { margin-bottom: 0; }
 .nh-p--pick { cursor: pointer; }
 .nh-p--pick:hover, .nh-p--pick:focus-visible { outline: 1px solid var(--ac-line); }
 .nh-p--open { outline: 2px solid var(--ac-accent); }

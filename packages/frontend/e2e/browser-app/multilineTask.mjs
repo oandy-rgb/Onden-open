@@ -47,7 +47,7 @@ const until = async (fn, tries = 40) => { let v; for (let i = 0; i < tries; i++)
 
 try {
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   check("the note is made", (await call("POST", "/api/nodes", { id: NOTE, title: "作業系統 W9 待辦", markdown: `# 作業系統 W9\n\n${LINES.join("\n")}\n` })).status === 201);
   check("no task yet", (await myTasks()).length === 0);
   await until(async () => { const st = (await call("GET", "/api/browser-app/state")).body; return !st.unsaved && st.lastSavedAt !== null; }, 60);

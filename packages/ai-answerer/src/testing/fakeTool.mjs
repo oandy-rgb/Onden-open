@@ -33,6 +33,33 @@ process.stdin.on("end", () => {
   else send({ type: "system", subtype: "init", tools: [server + "__getNode"] });
   if (mode === "error") { send({ type: "result", is_error: true, result: "Not logged in" }); return; }
   if (mode === "garbage-after-init") console.log("not json");
+  // Text as it is written, the way Claude Code does it: stream_event lines only with --include-partial-messages, then a
+  // wait before the answer is finished. "stream-refused" shows text first and then uses a tool that is not Onden's.
+  if (mode === "stream" || mode === "stream-refused") {
+    const partial = args.includes("--include-partial-messages");
+    const stream = (event) => { if (partial) send({ type: "stream_event", event, parent_tool_use_id: null }); };
+    const say = (text) => stream({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } });
+    const start = () => { stream({ type: "message_start", message: {} }); stream({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }); };
+    const use = (name) => {
+      const block = { type: "tool_use", id: "t1", name, input: {} };
+      stream({ type: "content_block_start", index: 1, content_block: block });
+      send({ type: "assistant", message: { content: [block] } });
+    };
+    start(); say("Let me read the note.");
+    setTimeout(() => {
+      if (mode === "stream-refused") { use("Bash"); return; }
+      use(server + "__getNode");
+      setTimeout(() => {
+        start(); say("Friday: ");
+        setTimeout(() => {
+          say("the report.");
+          send({ type: "assistant", message: { content: [{ type: "text", text: "Friday: the report." }] } });
+          send({ type: "result", is_error: false, result: "Friday: the report." });
+        }, 1500);
+      }, 500);
+    }, 600);
+    return;
+  }
   // A tool result as large as a 5 MB attachment in base64: read and dropped, not part of the answer.
   if (mode === "big-tool-result") {
     send({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: server + "__getAttachment", input: {} }] } });

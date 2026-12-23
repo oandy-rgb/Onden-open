@@ -224,7 +224,7 @@ try {
   check(JSON.stringify(after) === JSON.stringify(before), "B shows the same notes (titles, text, tags) as A", JSON.stringify(after).slice(0, 120));
   const stateB2 = await stateOf(pageB);
   check(stateB2.sampleNotes === 0, "B has no sample notes");
-  const welcomes = (page) => call(page, "GET", "/api/bootstrap").then((b) => b.nodes.filter((n) => n.title === "歡迎來到 Onden 試用版").length);
+  const welcomes = (page) => call(page, "GET", "/api/bootstrap").then((b) => b.nodes.filter((n) => n.title === "歡迎來到 Onden 本機版").length);
   check((await welcomes(pageB)) === (await welcomes(pageA)), "B's own sample notes were erased: it holds A's sample notes once, not two sets", String(await welcomes(pageB)));
   const inkB = (await call(pageB, "GET", `/api/nodes/${INK}/attributes?keys=ink_data`)).find((a) => a.key === "ink_data")?.value;
   check(inkB === inkA, "the handwriting page is the same");

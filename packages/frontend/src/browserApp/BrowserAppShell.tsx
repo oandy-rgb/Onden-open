@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from "react";
 import { BROWSER_APP_LANG_PARAM, BROWSER_APP_LOCK, BROWSER_APP_TEMP_PARAM } from "@onden/markdown";
-import { DEVICE_FILE_EMPTY_PARAM } from "@onden/markdown/contract";
+import { BROWSER_APP_PLACE_PARAM, DEVICE_FILE_EMPTY_PARAM } from "@onden/markdown/contract";
 import { systemLanguageTag } from "../lib/i18n";
 import { Button, Link, buttonClass } from "../components/ui";
 import { lazyWithReload } from "../lib/lazyWithReload";
@@ -16,7 +16,7 @@ import { deviceSignedOut, forgetDeviceSignedOut, verifiedAccountFor } from "../l
 import { canHoldTabLock, holdTabLock } from "../lib/webLock";
 import { beginFirstRunLanding, finishFirstRunLanding, markSampleNotesMade } from "../lib/firstRunLanding";
 import { installFetchBridge, onEditAttemptWhileOpening } from "../lib/browserAppBridge";
-import { setLocalHostOpening } from "../lib/localOnlyStatus";
+import { localPlace, thisPlaceFor, setLocalHostOpening } from "../lib/localOnlyStatus";
 import { declareHost, declareStorageKept } from "../lib/hostCapabilities";
 import { browserHostKind, pageFor } from "./hostKind";
 import { answerMediaRequests, registerMediaServiceWorker, waitForMediaServing, type MediaServing } from "../lib/browserAppMedia";
@@ -67,6 +67,7 @@ type Phase =
   | { kind: "online-only"; hubUrl: string };
 
 export default function BrowserAppShell() {
+  const place = thisPlaceFor(true);
   const [phase, setPhase] = useState<Phase>({ kind: "starting", replay: null });
   const appShown = phase.kind === "ready" || (phase.kind === "starting" && phase.early === true);
 
@@ -114,6 +115,7 @@ export default function BrowserAppShell() {
       const bringState = temporary ? null : readBringState();
       const workerUrl = new URL("worker.js", documentBaseUrl());
       if (bringState) workerUrl.searchParams.set(DEVICE_FILE_EMPTY_PARAM, "1");
+      workerUrl.searchParams.set(BROWSER_APP_PLACE_PARAM, localPlace());
       const store = readUrlParams().get("store");
       if (temporary) { workerUrl.searchParams.set(BROWSER_APP_TEMP_PARAM, "1"); workerUrl.searchParams.set(BROWSER_APP_LANG_PARAM, systemLanguageTag()); }
       else if (store) workerUrl.searchParams.set("store", store); // ?store=indexeddb: take the Safari path on any browser (e2e)
@@ -174,7 +176,7 @@ export default function BrowserAppShell() {
       if (temporary) bridge();
       const media = await waitForMediaServing(mediaWorker);
       if (media === "reloading") return; // one ordinary reload hands the page to the Service Worker
-      // Ask the browser to keep this site's data under storage pressure (the answer is shown in the trial dialog).
+      // Ask the browser to keep this site's data under storage pressure (the answer is shown in the local edition dialog).
       // Nothing is kept in a temporary session: no request to keep it, no reload for a newer build (it would lose the writing).
       // A build that may be a device waits for the answer: without the promise a joined browser is no device (browserApp/hostKind.ts pageFor), and on a
       // device a commit counts as kept only with it (lib/hostCapabilities.ts "keepsSavesHere"); both are known before the app mounts.
@@ -233,8 +235,8 @@ export default function BrowserAppShell() {
       {phase.kind === "online-only" && (
         <>
           <h1>這裡只能連線使用</h1>
-          <p>這個瀏覽器沒有答應保留 Onden 的資料，可能在空間不夠時清掉，所以這裡不當成你的裝置：只能連線使用，斷網時不能編輯。這個瀏覽器裡已有的資料沒有動。</p>
-          <p>怎麼改：把這個網頁安裝成 App（加到主畫面），或在瀏覽器的網站設定裡允許保留資料，然後重新整理。</p>
+          <p>{place}沒有答應保留 Onden 的資料，可能在空間不夠時清掉，所以這裡不當成你的裝置：只能連線使用，斷網時不能編輯。{place}裡已有的資料沒有動。</p>
+          <p>怎麼改：把這個網頁安裝成 App（加到主畫面），或在網站設定裡允許保留資料，然後重新整理。</p>
           <div className="browser-app-status-actions">
             <Link className={buttonClass("primary")} href={phase.hubUrl}>到伺服器的網頁繼續</Link>
             <Button type="button" onClick={() => reloadPage()}>重新整理</Button>
@@ -244,8 +246,8 @@ export default function BrowserAppShell() {
       {phase.kind === "signed-out" && (
         <>
           <h1>你已登出</h1>
-          <p>這台的筆記還留在這個瀏覽器裡，沒有刪掉；這一頁開著時也照常和你的伺服器同步。</p>
-          <p>登出不是上鎖：用這個瀏覽器的任何人按下面的按鈕，都能再打開這些筆記，不用密碼。在別人也會用的電腦上，目前還沒有辦法把筆記從這台拿掉。</p>
+          <p>這台的筆記還留在{place}裡，沒有刪掉；這一頁開著時也照常和你的伺服器同步。</p>
+          <p>登出不是上鎖：用{place}的任何人按下面的按鈕，都能再打開這些筆記，不用密碼。在別人也會用的電腦上，目前還沒有辦法把筆記從這台拿掉。</p>
           <div className="browser-app-status-actions">
             <Button type="button" onClick={phase.signIn}>回到筆記</Button>
           </div>
@@ -256,13 +258,13 @@ export default function BrowserAppShell() {
       {phase.kind === "other-tab" && (
         <>
           <h1>已在另一個分頁開啟</h1>
-          <p>試用版的資料只存在這個瀏覽器，同一時間只能在一個分頁使用，否則兩邊的修改會互相蓋掉。請回到那個分頁；關掉它之後，這一頁會自己打開。</p>
+          <p>資料存在{place}，同一時間只能在一個分頁使用，否則兩邊的修改會互相蓋掉。請回到那個分頁；關掉它之後，這一頁會自己打開。</p>
         </>
       )}
       {phase.kind === "no-tab-lock" && (
         <>
-          <h1>這個瀏覽器太舊</h1>
-          <p>試用版的資料存在這個瀏覽器裡，需要瀏覽器確保同一時間只有一個分頁在寫，這個瀏覽器做不到，所以不打開存的資料（也沒有動到它）。請更新瀏覽器再開；也可以先暫時試用，關掉後什麼都不留。</p>
+          <h1>無法保護同時開啟的資料</h1>
+          <p>{place}無法確保同一時間只有一個分頁在寫，所以沒有開啟或更動資料。請更新後再開；也可以先暫時試用，關掉後什麼都不留。</p>
           <div className="browser-app-status-actions">
             <Button type="button" onClick={() => reopenWithQuery(`?${BROWSER_APP_TEMP_PARAM}=1`)}>暫時試用</Button>
           </div>
@@ -279,6 +281,7 @@ const toast = (text: () => string) => () => { void import("../lib/appStore").the
 
 /** The start failed: say which it is, and offer the way out that loses nothing. */
 function StartFailure({ reason, client }: { reason: BootFailureKind; client: WorkerClient }) {
+  const place = thisPlaceFor(true);
   const [download, setDownload] = useState<"none" | "missing" | "unreadable" | "incomplete" | "saved">("none");
   const [confirmingReset, setConfirmingReset] = useState(false);
   async function saveOldCopy() {
@@ -296,25 +299,25 @@ function StartFailure({ reason, client }: { reason: BootFailureKind; client: Wor
       {reason === "newer-copy" && (
         <>
           <h1>這份資料比這個版本新</h1>
-          <p>這個瀏覽器裡的資料是用比目前更新的版本存的。為了不弄壞它，這個版本不會打開它，也沒有動過任何資料。請重新整理載入最新版；如果還是這樣，請用原本存資料的那一版網址開啟。</p>
+          <p>{place}的資料是用比目前更新的版本存的。為了不弄壞它，這個版本不會打開它，也沒有動過任何資料。{localPlace() === "app" ? "請把 App 更新到最新版。" : "請重新整理載入最新版；如果還是這樣，請用原本存資料的那一版網址開啟。"}</p>
         </>
       )}
       {reason === "upgrade-failed" && (
         <>
           <h1>資料升級沒有成功</h1>
-          <p>新版需要先把你的資料升級，但這次沒有成功。你的舊資料原封不動地留在這個瀏覽器裡，可以先下載一份留著，再重新整理試一次。</p>
+          <p>新版需要先把你的資料升級，但這次沒有成功。你的舊資料原封不動地留在{place}，可以先下載一份留著，再重新整理試一次。</p>
         </>
       )}
       {reason === "damaged-copy" && (
         <>
           <h1>存的資料讀不出來</h1>
-          <p>這個瀏覽器裡存的資料有一部分壞掉了，試用版沒辦法打開它，也沒有動過它。請先下載一份留著；之後可以重新開始，從新的試用資料開始用。</p>
+          <p>{place}裡存的資料有一部分壞掉了，本機版沒辦法打開它，也沒有動過它。請先下載一份留著；之後可以重新開始，從新的試用資料開始用。</p>
         </>
       )}
       {reason === "other" && (
         <>
-          <h1>試用版打不開</h1>
-          <p>這個瀏覽器沒辦法開啟試用版（可能是無痕視窗、儲存空間已滿，或瀏覽器太舊）。你的資料沒有被動到。</p>
+          <h1>本機版打不開</h1>
+          <p>{place}沒辦法開啟本機版（可能是無痕視窗、儲存空間已滿，或系統太舊）。你的資料沒有被動到。</p>
         </>
       )}
       <div className="browser-app-status-actions">
@@ -323,11 +326,11 @@ function StartFailure({ reason, client }: { reason: BootFailureKind; client: Wor
         {reason === "damaged-copy" && !confirmingReset && <Button type="button" variant="secondary" onClick={() => setConfirmingReset(true)}>重新開始</Button>}
       </div>
       {download === "missing" && <p>找不到可以下載的舊資料。</p>}
-      {download === "unreadable" && <p>存的資料讀不出來，沒辦法下載。請先別清除這個瀏覽器的資料。</p>}
-      {download === "incomplete" && <p>下載不完整：最近的修改讀不出來，這份是較早存的。請先別清除這個瀏覽器的資料。</p>}
+      {download === "unreadable" && <p>存的資料讀不出來，沒辦法下載。請先別清除{place}的資料。</p>}
+      {download === "incomplete" && <p>下載不完整：最近的修改讀不出來，這份是較早存的。請先別清除{place}的資料。</p>}
       {confirmingReset && (
         <>
-          <p>重新開始會清掉這個瀏覽器裡存的資料，清掉就找不回來。{download === "saved" || download === "incomplete" ? "" : "還沒下載的話，請先按「下載舊資料」。"}</p>
+          <p>重新開始會清掉{place}裡存的資料，清掉就找不回來。{download === "saved" || download === "incomplete" ? "" : "還沒下載的話，請先按「下載舊資料」。"}</p>
           <div className="browser-app-status-actions">
             <Button type="button" variant="secondary" onClick={() => setConfirmingReset(false)}>取消</Button>
             <Button type="button" variant="danger" onClick={() => void startOver()}>清掉並重新開始</Button>

@@ -7,6 +7,7 @@
 
 import { AI_MENTION_ALIAS, findMentions, type Mention } from "@onden/markdown";
 import type { AnchorSpan } from "./blockAnchorStore";
+import { notAnsweringShort, notAnsweringText } from "./aiRuntimeText";
 import { t } from "./i18n";
 import { containsTitle } from "./noteSearch";
 import type { SessionStatus } from "@onden/contract";
@@ -34,6 +35,8 @@ export type MentionableAgent = {
   handle: string;
   name: string;
   available: boolean;
+  /** Something is there to answer it now (the server's rule; absent from an older server). */
+  answering?: boolean;
   reason: "disabled" | "agent_cannot_write" | "not_agents_owner" | null;
 };
 
@@ -64,6 +67,10 @@ const unavailableText = (reason: MentionableAgent["reason"]): string => {
   }
 };
 
+/** What a pickable AI's row says: its name, and, when nothing is there to answer, that too. */
+const rowDetail = (agent: MentionableAgent, name: string): string =>
+  agent.answering === false ? `${name} · ${notAnsweringShort()}` : name;
+
 /** Rows for what follows the typed `@`. `@ai` is first and stands for the
  *  default AI of this space; each AI with its own handle follows. */
 export function mentionRows(query: string, known: MentionAgents | null): MentionRow[] {
@@ -77,12 +84,12 @@ export function mentionRows(query: string, known: MentionAgents | null): Mention
   if (AI_MENTION_ALIAS.startsWith(q)) {
     rows.push({
       kind: "agent", handle: AI_MENTION_ALIAS, available: standIn?.available ?? false,
-      detail: standIn ? (standIn.available ? t("Default: {name}", { name: standIn.name }) : unavailableText(standIn.reason)) : "",
+      detail: standIn ? (standIn.available ? rowDetail(standIn, t("Default: {name}", { name: standIn.name })) : unavailableText(standIn.reason)) : "",
     });
   }
   for (const agent of known.agents) {
     if (agent.handle === AI_MENTION_ALIAS || !agent.handle.startsWith(q)) continue;
-    rows.push({ kind: "agent", handle: agent.handle, available: agent.available, detail: agent.available ? agent.name : `${agent.name} · ${unavailableText(agent.reason)}` });
+    rows.push({ kind: "agent", handle: agent.handle, available: agent.available, detail: agent.available ? rowDetail(agent, agent.name) : `${agent.name} · ${unavailableText(agent.reason)}` });
   }
   return rows;
 }
@@ -161,16 +168,17 @@ export const NO_REPLY_AFTER_MS = 10_000;
 const SEND: MentionCard["actions"][number] = { action: "send", label: "" };
 
 /** The card for a mention that has a request, in the wording of proposal §1.4.
- *  No runner is connected on the live server yet, so a request that nobody
- *  picked up says exactly that instead of looking like work in progress. */
+ *  A request nobody has picked up says so instead of looking like work in progress;
+ *  `answering: false` = nothing is there to pick it up. */
 export function sessionCard(
-  session: AgentSessionBrief, now: number, busy: MentionAction | null, reply: { inNote: boolean; waiting: boolean } = { inNote: false, waiting: false },
+  session: AgentSessionBrief, now: number, busy: MentionAction | null,
+  { inNote = false, waiting = false, answering }: { inNote?: boolean; waiting?: boolean; answering?: boolean } = {},
 ): Pick<MentionCard, "tone" | "text" | "detail" | "actions"> {
   const name = session.agent_name ?? t("The AI");
   const cancel = { action: "cancel" as const, label: t("Cancel"), busy: busy === "cancel" };
   const retry = (label: string) => ({ action: "retry" as const, label, busy: busy === "retry" });
   switch (session.status) {
-    case "queued": return { tone: "waiting", text: t("Sent. The AI isn't connected yet."), actions: [cancel] };
+    case "queued": return { tone: "waiting", text: answering === false ? notAnsweringText() : t("Sent. Nothing has picked it up yet."), actions: [cancel] };
     case "delivered": {
       const silent = session.delivered_at && now - Date.parse(session.delivered_at) > NO_REPLY_AFTER_MS;
       return { tone: "waiting", text: silent ? t("{name} received it but hasn't answered yet.", { name }) : t("{name} received it.", { name }), actions: [cancel] };
@@ -178,8 +186,8 @@ export function sessionCard(
     case "running": return { tone: "working", text: t("{name} is working on it…", { name }), actions: [cancel] };
     case "completed": {
       // An AI that only suggests keeps its reply off the note: the person puts it in, as one suggestion to accept.
-      if (!session.reply_markdown || reply.inNote) return { tone: "done", text: t("{name} replied below.", { name }), actions: [] };
-      if (reply.waiting) return { tone: "done", text: t("{name}'s reply is waiting for you to accept it in the note.", { name }), actions: [] };
+      if (!session.reply_markdown || inNote) return { tone: "done", text: t("{name} replied below.", { name }), actions: [] };
+      if (waiting) return { tone: "done", text: t("{name}'s reply is waiting for you to accept it in the note.", { name }), actions: [] };
       return {
         tone: "done", text: t("{name} replied. Put the reply into the note?", { name }), detail: session.reply_markdown,
         actions: [{ action: "insert", label: t("Insert into note"), busy: busy === "insert" }],
@@ -190,14 +198,16 @@ export function sessionCard(
   }
 }
 
+/** The AI a mention means: `@ai` is this space's default one. */
+const mentionedAgent = (handle: string, known: MentionAgents | null): MentionableAgent | null =>
+  known?.agents.find((a) => (handle === AI_MENTION_ALIAS ? a.actor_id === known.defaultActorId : a.handle === handle)) ?? null;
+
 /** Why a mention can't be sent yet, or null when it can. */
 function sendBlocker(mention: Mention, known: MentionAgents | null, online: boolean): string | null {
   if (!online) return t("Sending needs a connection.");
   if (!mention.prompt && !mention.leadIn && !mention.skill) return t("Write what you want after the @mention.");
   if (!known) return null; // unknown: the server decides and says why
-  const agent = mention.handle === AI_MENTION_ALIAS
-    ? known.agents.find((a) => a.actor_id === known.defaultActorId) ?? null
-    : known.agents.find((a) => a.handle === mention.handle) ?? null;
+  const agent = mentionedAgent(mention.handle, known);
   if (!agent) return mention.handle === AI_MENTION_ALIAS ? t("No AI is set up yet. Add one in Settings › AI, then turn on its @ mention.") : null;
   switch (agent.reason) {
     case null: return null;
@@ -247,7 +257,7 @@ export function mentionCards(input: CardInputs): MentionCard[] {
     const base = { at: mention.blockEnd, key };
     if (session) {
       const reply = { inNote: anchors.some((a) => a.id === replyBlockId(session.anchor_block_id, session.revision)), waiting: waitingReplies?.has(session.id) ?? false };
-      const card = sessionCard(session, now, working, reply);
+      const card = sessionCard(session, now, working, { ...reply, answering: known?.agents.find((a) => a.actor_id === session.agent_actor_id)?.answering });
       // Nobody but an editor changes a note's requests; everyone who reads sees where they stand.
       cards.push({ ...base, ...card, actions: canEdit ? card.actions.map((a) => (a.action === "retry" || a.action === "insert" ? { ...a, disabled: !online } : a)) : [] });
       continue;
@@ -256,7 +266,7 @@ export function mentionCards(input: CardInputs): MentionCard[] {
     const blocker = sendBlocker(mention, known, online);
     cards.push({
       ...base, tone: "idle",
-      text: blocker ?? t("Not sent yet. Nothing goes to the AI until you send it."),
+      text: blocker ?? (mentionedAgent(mention.handle, known)?.answering === false ? notAnsweringText() : t("Not sent yet. Nothing goes to the AI until you send it.")),
       actions: [{ ...SEND, label: t("Send to AI"), busy: working === "send", disabled: blocker !== null }],
     });
   }

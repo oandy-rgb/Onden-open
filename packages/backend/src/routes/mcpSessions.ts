@@ -103,6 +103,7 @@ const EventBody = z.object({
   text: z.string().max(20_000).optional(),
   tool: z.string().max(200).optional(),
   target_id: z.string().max(200).optional(),
+  replaces: z.boolean().optional(), // a `message` that starts over: the text sent before it is not part of the answer
 });
 
 // POST /api/mcp/sessions/:id/events — progress line; kind "ack" starts the run.
@@ -111,7 +112,7 @@ router.post("/:id/events", async (c) => {
   await checkRateLimit(`agent:events:${actor.id}`, EVENTS_PER_MINUTE);
   await touchRunnerSeen(actor.id);
   const body = await parseBody(c, EventBody);
-  return c.json(await appendEvent(c.req.param("id"), { actor, seq: body.seq, kind: body.kind, text: body.text, tool: body.tool, targetId: body.target_id }));
+  return c.json(await appendEvent(c.req.param("id"), { actor, seq: body.seq, kind: body.kind, text: body.text, tool: body.tool, targetId: body.target_id, replaces: body.replaces }));
 });
 
 const FinishBody = z.discriminatedUnion("status", [

@@ -94,7 +94,7 @@ describe("vaultPaths (D109)", () => {
 
   it("names a file by the title; a title a file name cannot hold is cleaned, not dropped", () => {
     const paths = vaultPaths([
-      { id: "a", title: "歡迎來到 Onden 試用版", slug: "huan-ying", parent_id: null },
+      { id: "a", title: "歡迎來到 Onden 本機版", slug: "huan-ying", parent_id: null },
       { id: "b", title: "讀書筆記：作業系統", slug: "du-shu", parent_id: null },
       { id: "g", title: "Chapter 1: Intro", slug: "chapter-1", parent_id: null },
       { id: "c", title: "What is *this*? <a|b> \"q\"", slug: "what", parent_id: null },
@@ -102,7 +102,7 @@ describe("vaultPaths (D109)", () => {
       { id: "e", title: "   ", slug: "fallback slug", parent_id: null },
       { id: "f", title: "a [[b]] #c ^d", slug: null, parent_id: null },
     ]);
-    expect(paths.get("a")).toBe("歡迎來到 Onden 試用版");
+    expect(paths.get("a")).toBe("歡迎來到 Onden 本機版");
     expect(paths.get("b")).toBe("讀書筆記：作業系統"); // a full-width colon is a legal name
     expect(paths.get("g")).toBe("Chapter 1 Intro");
     expect(paths.get("c")).toBe("What is this a b q");

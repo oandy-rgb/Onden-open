@@ -92,6 +92,8 @@ button.tasks-reminder--cta:focus-visible {
 .tasks-section-head .tasks-section-title { margin: 0 0 var(--ac-space-2); }
 .tasks-section-note { color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 
+/* A phone's calendar takes the page to its edges: no space above the tabs, a little at the sides. */
+.tasks-mode-body:has(> .day-pane.is-phone) { padding: 0 var(--ac-space-4); }
 @container tasks-page (width <= 900px) {
   .tasks-mode-body:has(> .day-pane.is-wide) { padding-inline: var(--ac-space-4); }
 }

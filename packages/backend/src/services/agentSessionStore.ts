@@ -48,7 +48,7 @@ export type AgentRunner = {
   api_credential_id: string | null; api_model: string | null; api_model_retired_at: string | null;
   api_small_actions_only: boolean; api_web_search: boolean;
   api_cap_choice: "capped" | "unlimited" | null; monthly_cap_tokens: number | null;
-  /** The last time a client polled for queued sessions (routes/mcpSessions.ts); null = never. Folded into the mcp runtime's last_seen_at. */
+  /** The last time a client polled for queued sessions (routes/mcpSessions.ts); null = never. The mcp runtime's answerer_seen_at. */
   runner_seen_at: Date | null;
 };
 export const RUNNER_COLS = `actor_id::text, workspace_id::text, handle, enabled, paused_until, max_concurrent, max_per_hour, timeout_seconds,

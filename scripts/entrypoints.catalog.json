@@ -1618,6 +1618,31 @@
       "why": "元素進出畫面要通知時用它；各開各的 IntersectionObserver 很難保證都有拿掉。"
     },
     {
+      "id": "swipe",
+      "need": "要讓手指左右一滑換到上一個或下一個（週、月、天、文章）",
+      "area": "共用邏輯",
+      "entry": [
+        { "file": "packages/frontend/src/hooks/useSwipe.ts", "exports": ["useSwipe"] },
+        { "file": "packages/frontend/src/lib/swipe.ts", "exports": ["swipeIntent"] }
+      ],
+      "use": "import { useSwipe } from \"./hooks/useSwipe\";",
+      "replaces": "各自量 touchstart／touchend 的位移與門檻",
+      "rules": [],
+      "why": "useSwipe 擋掉不是翻頁的手勢：螢幕邊緣的系統返回、先按住的長按與拖曳、面板裡的觸控、能左右捲的區塊。只要判斷一次觸控算不算滑動用 swipeIntent。"
+    },
+    {
+      "id": "page-columns",
+      "need": "要讓自己有左右欄的全頁功能用頂欄的兩格開關收合",
+      "area": "共用邏輯",
+      "entry": [
+        { "file": "packages/frontend/src/lib/pageColumns.ts", "exports": ["usePageColumns", "useShownPageColumns"] }
+      ],
+      "use": "import { usePageColumns } from \"./lib/pageColumns\";",
+      "replaces": "頁面自己再放一套收合鈕，或讓頂欄、useWorkspacePanes 認得某個頁面",
+      "rules": [],
+      "why": "頁面交出兩欄的名稱、開關狀態與切換；頂欄按鈕、快捷鍵與指令面板自動跟著，並排時只聽作用中的窗格。開關由頁面自己記住。"
+    },
+    {
       "id": "pointer-drag",
       "need": "要在拖曳時鎖住指標（pointer capture）與判斷拖曳門檻",
       "area": "共用邏輯",

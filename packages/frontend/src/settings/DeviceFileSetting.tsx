@@ -115,9 +115,9 @@ export function DeviceFileSetting() {
               <>
                 <p role="status">{step.written.how === "chosen-place"
                   ? tr("The file is saved ({size}) where you chose.", { size: sizeLabel(step.written.bytes) })
-                  : tr("The file ({size}) was handed to your browser to download. Check that the download finished before you rely on it.", { size: sizeLabel(step.written.bytes) })}</p>
+                  : tr("The file ({size}) was sent to your downloads. Check that the download finished before you rely on it.", { size: sizeLabel(step.written.bytes) })}</p>
                 <p>{tr("From now on, what you write on either device stays only on that device, until the two can exchange changes.")}</p>
-                <p>{tr("Carry it to the new device by any way you like. There, open Onden's browser version and choose “Bring notes from another device”.")}</p>
+                <p>{tr("Carry it to the new device by any way you like. There, open the local edition of Onden and choose “Bring notes from another device”.")}</p>
                 <div className="device-file-actions"><Button type="button" onClick={close}>{tr("Done")}</Button></div>
               </>
             )}

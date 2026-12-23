@@ -13,7 +13,8 @@ import { createGeminiAdapter } from "./gemini.mjs";
  * @typedef {{ ok: true, text: string } | { ok: false, reason: "empty" | "not_json" | "tool_error" | "timeout" | "cancelled" | "not_started" | "too_long" | "unsafe" }} RunResult
  * `not_verified`: installed and logged in, but the self-check (selfCheck.mjs) refused it or could not finish.
  * @typedef {{ ok: true, command: string } | { ok: false, reason: "missing" | "not_logged_in" | "not_verified", message: string }} DetectResult
- * @typedef {{ kind: "action" | "message", tool?: string, text?: string }} ProgressEvent
+ * `replaces`: this text starts over (what was sent before it is not part of the answer).
+ * @typedef {{ kind: "action" | "message", tool?: string, text?: string, replaces?: boolean }} ProgressEvent
  * `onOutput` sees the tool's raw output as it arrives (used by the self-check; nothing else needs it).
  * @typedef {{
  *   system: string, prompt: string, mcpUrl: string, sessionKey: string, deadline: number, signal?: AbortSignal,

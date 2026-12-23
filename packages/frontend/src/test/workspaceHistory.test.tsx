@@ -56,7 +56,11 @@ async function openSheet() {
 describe("WorkspaceHistory: the list of changes", () => {
   it("shows only the newest day with changes, under a heading with its count", async () => {
     renderScreen();
-    expect(await screen.findByRole("heading", { name: /^今天 \d+\/\d+ · 6 次修改$/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^今天 \d+\/\d+ · 2 則筆記・6 次修改$/ })).toBeInTheDocument();
+    // The count says how many notes the rows below are, next to how many edits they came from.
+    const heading = screen.getByRole("heading", { name: /^今天/ });
+    const rows = document.querySelectorAll("[data-day] .wh-notes > li:not(.wh-more-item)").length;
+    expect(heading.textContent).toContain(`${rows} 則筆記・6 次修改`);
     expect(screen.queryByRole("heading", { name: /^昨天/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /讀書計畫/ })).toBeNull();
     const groups = document.querySelectorAll("[data-day]");
@@ -155,7 +159,7 @@ describe("WorkspaceHistory: the chart picks the day", () => {
     fireEvent.click(bars[12]!);
     expect(bars[12]).toHaveAttribute("aria-pressed", "true");
     expect(bars[13]).toHaveAttribute("aria-pressed", "false");
-    expect(await screen.findByRole("heading", { name: /^昨天 \d+\/\d+ · 2 次修改$/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^昨天 \d+\/\d+ · 1 則筆記・2 次修改$/ })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /^今天/ })).toBeNull();
     expect([...document.querySelectorAll("[data-day]")].map((g) => g.getAttribute("data-day"))).toEqual([yesterday]);
     expect(screen.getByRole("button", { name: /讀書計畫/ })).toBeInTheDocument();
@@ -267,7 +271,7 @@ describe("WorkspaceHistory: the chart picks the day", () => {
       await waitFor(() => expect(api.fetchFeed).toHaveBeenCalledTimes(3));
       expect(api.fetchFeed).toHaveBeenLastCalledWith(target, 14, null);
       release();
-      expect(await screen.findByRole("heading", { name: new RegExp(`^${md(target)} · 6 次修改$`) })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: new RegExp(`^${md(target)} · 2 則筆記・6 次修改$`) })).toBeInTheDocument();
       expect([...document.querySelectorAll("[data-day]")].map((g) => g.getAttribute("data-day"))).toEqual([target]);
       expect(screen.queryByText("載入中…")).toBeNull();
     });
@@ -294,7 +298,7 @@ describe("WorkspaceHistory: the chart picks the day", () => {
       const alert = await screen.findByRole("alert");
       expect(alert).toHaveTextContent("暫時無法載入歷史");
       fireEvent.click(within(alert).getByRole("button", { name: "重試" }));
-      expect(await screen.findByRole("heading", { name: new RegExp(`^${md(target)} · 6 次修改$`) })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: new RegExp(`^${md(target)} · 2 則筆記・6 次修改$`) })).toBeInTheDocument();
     });
   });
 });

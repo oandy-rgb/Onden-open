@@ -41,7 +41,7 @@ const LIMIT_MS = 2_600;
 const times = [];
 try {
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   for (let run = 1; run <= runs; run++) {
     const note = await call("POST", "/api/nodes", { title: `任務面板量測 ${run} ${Date.now()}`, markdown: "# 第九章\n\n今天要做的事\n" });
     for (let i = 0; i < 60; i++) { const st = await call("GET", "/api/browser-app/state"); if (!st.body.unsaved && st.body.lastSavedAt !== null) break; await page.waitForTimeout(400); }

@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { addToast } from "../../lib/appStore";
 import { desktopAi, useAnswerStatus, type AnswerPhase, type AnswerRefusal, type AnswerResult, type DesktopAi } from "../../lib/desktopBridge";
 import { useT } from "../../lib/i18n";
+import { confirmDialog } from "../../components/ConfirmDialog";
 import { randomUUID } from "../../lib/uuid";
 import { Button, TextField } from "../../components/ui";
 import { reads } from "../../lib/data";
@@ -34,7 +35,7 @@ function useRefusalText() {
     not_logged_in: t("The AI tool on this computer is not signed in. Sign in to it in a terminal, then come back and turn this on."),
     no_secure_storage: t("This computer cannot keep the connection code safely (no system key store is available), so this stays off."),
     bad_address: t("That address cannot be used. It must start with https:// (http:// only works for this computer or your home network)."),
-    code_refused: t("That server does not accept this connection code. Check that it is complete and has not been revoked."),
+    code_refused: t("That server does not accept this connection code. Check that it is complete and has not been disconnected."),
     unreachable: t("Could not reach that server. Check the address and your connection."),
     not_ready: t("The app is still starting. Try again in a moment."),
     bad_code: t("That connection code looks incomplete. Copy the whole code and try again."),
@@ -48,11 +49,70 @@ function usePhaseText() {
     switch (phase) {
       case "waiting": return t("On. Questions are answered as they come in.");
       case "answering": return t("Answering a question now.");
-      case "refused": return t("The server does not accept the connection code (it may have been revoked). Turn this off and on again.");
+      case "refused": return t("The server does not accept the connection code (it may have been disconnected). Turn this off and on again.");
       case "unreachable": return t("Cannot reach the server. It will keep trying.");
       default: return t("Starting…");
     }
   };
+}
+
+/** The ids of an AI's live connection codes: before and after making one, the difference is the code that was just made. */
+const codeIds = async (actorId: string) => (await reads.people.actorTokens<{ id: string; revoked_at: string | null }>(actorId).catch(() => [])).filter((k) => !k.revoked_at).map((k) => k.id);
+
+/** Hand this computer's app a code just made for `actorId` (`before`: the AI's codes until then). */
+async function connectThisComputer(bridge: DesktopAi, actorId: string, token: string, before: string[]) {
+  const codeId = (await codeIds(actorId)).find((id) => !before.includes(id));
+  return { codeId, result: await bridge.enableOwn({ actorId, code: token, ...(codeId ? { codeId } : {}) }) };
+}
+
+/** On an AI's own card, in the desktop app: have this computer answer for THAT AI. The app answers for one AI at a
+ *  time, so another one is asked about first and its code here is taken away, as 「關閉」 does. A new code is made for
+ *  this computer; the AI's other codes and what they may do stay as they are. */
+export function AnswerHereButton({ bridge, role, data, aiOn, online, onChanged }: {
+  bridge: DesktopAi; role: AiRoleInfo; data: AiPageData; aiOn: boolean; online: boolean; onChanged: () => void;
+}) {
+  const t = useT();
+  const refusal = useRefusalText();
+  const { status } = useAnswerStatus(bridge);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const attempt = useRef(randomUUID());
+  if (!status || (status.own.enabled && status.own.actorId === role.actor_id)) return null;
+
+  async function turnOn() {
+    setBusy(true); setNotice(null);
+    try {
+      const tool = await bridge.detect();
+      if (!tool.ok) { setNotice(refusal(tool.reason)); return; }
+      if (!status!.canStoreSecurely) { setNotice(refusal("no_secure_storage")); return; }
+      const other = status!.own.enabled ? data.roles.find((r) => r.actor_id === status!.own.actorId) : undefined;
+      if (status!.own.enabled) {
+        const yes = await confirmDialog(t("This computer answers for one AI at a time. Stop answering for {name}?", { name: other?.name ?? t("the other AI") }), { confirmLabel: t("Switch") });
+        if (!yes) return;
+        const old = data.codes.find((c) => c.id === status!.own.codeId);
+        await bridge.disableOwn();
+        if (old) await revokeCodeNow(old);
+      }
+      await ensureAiModuleOn(aiOn, online);
+      const before = await codeIds(role.actor_id);
+      const token = await giveCode(role.actor_id, t("This computer"), true, attempt.current);
+      attempt.current = randomUUID();
+      if (!token) return; // already reported
+      const { codeId, result } = await connectThisComputer(bridge, role.actor_id, token, before);
+      if (!result.ok) {
+        setNotice(refusal(result.reason));
+        if (codeId) await revokeCodeNow({ id: codeId, actorId: role.actor_id });
+      }
+    } catch { setNotice(t("Something went wrong. Try again.")); }
+    finally { setBusy(false); onChanged(); }
+  }
+
+  return (
+    <>
+      <Button variant="primary" size="sm" className="ai-touch" disabled={!online || busy} onClick={() => void turnOn()}>{busy ? t("Turning on…") : t("Answer on this computer")}</Button>
+      {notice && <p className="ai-card-reason" role="alert">{notice}</p>}
+    </>
+  );
 }
 
 function DesktopSection({ bridge, data, aiOn, online, onChanged, onAddToSpace }: {
@@ -71,9 +131,6 @@ function DesktopSection({ bridge, data, aiOn, online, onChanged, onAddToSpace }:
 
   if (!status) return <section className="ai-area" aria-label={t("Answer with the AI on this computer")}><h3>{t("Answer with the AI on this computer")}</h3><p className="setting-note">{t("Loading…")}</p></section>;
   const say = (target: "own" | "remote", result: AnswerResult) => { if (!result.ok) setNotice({ target, text: refusal(result.reason) }); return result.ok; };
-
-  /** The ids of an AI's live connection codes: before and after making one, the difference is the code this button made. */
-  const codeIds = async (actorId: string) => (await reads.people.actorTokens<{ id: string; revoked_at: string | null }>(actorId).catch(() => [])).filter((k) => !k.revoked_at).map((k) => k.id);
 
   /** The AI this button made before: the one the shell remembers, or one by its name (a reply that was lost on the first try). */
   async function findMyAi(): Promise<AiRoleInfo | undefined> {
@@ -106,10 +163,9 @@ function DesktopSection({ bridge, data, aiOn, online, onChanged, onAddToSpace }:
       }
       if (!actorId || !token) { onChanged(); return; } // a failed write was already reported
       writeKeys.current = { role: randomUUID(), code: randomUUID() };
-      const codeId = (await codeIds(actorId)).find((id) => !before.includes(id));
-      const result = await bridge.enableOwn({ actorId, code: token, ...(codeId ? { codeId } : {}) });
+      const { result } = await connectThisComputer(bridge, actorId, token, before);
       onChanged();
-      if (!say("own", result)) setNotice({ target: "own", text: t("The AI was made but could not start. Its connection code is listed above; revoke it, then try again.") });
+      if (!say("own", result)) setNotice({ target: "own", text: t("The AI was made but could not start. Disconnect it on the AI's card above, then try again.") });
     } catch { setNotice({ target: "own", text: t("Something went wrong. Try again.") }); }
     finally { setBusy(null); }
   }
@@ -122,7 +178,7 @@ function DesktopSection({ bridge, data, aiOn, online, onChanged, onAddToSpace }:
       // Then take away only the code this button made (another one the owner made for a second computer stays), with the same operation the card's 「Revoke」 uses.
       const mine = data.codes.find((c) => c.id === codeId);
       const revoked = mine ? await revokeCodeNow(mine) : false;
-      if (!revoked) setNotice({ target: "own", text: t("It stopped here, but its connection code could not be revoked. Revoke it from the AI's card.") });
+      if (!revoked) setNotice({ target: "own", text: t("It stopped here, but its connection code could not be disconnected. Disconnect it on the AI's card.") });
       onChanged();
     } catch { setNotice({ target: "own", text: t("Something went wrong. Try again.") }); }
     finally { setBusy(null); }
@@ -163,7 +219,7 @@ function DesktopSection({ bridge, data, aiOn, online, onChanged, onAddToSpace }:
       <p className="setting-note">{t("Lets an AI tool that is already signed in on this computer answer questions in your notes. It uses your own AI subscription, so no API key is needed. It answers only while this app is open.")}</p>
 
       <div className="ai-card" data-target="own">
-        <strong>{t("Notes in this app")}</strong>
+        <strong>{ownRole ? t("Notes in this app, as {name}", { name: ownRole.name }) : t("Notes in this app")}</strong>
         {own.enabled ? <p className="ai-card-line" role="status">{phaseText(own.phase)}</p> : <p className="ai-card-line">{t("Off")}</p>}
         {ownInNoSpace && (
           <div className="ai-card-next">
@@ -185,7 +241,7 @@ function DesktopSection({ bridge, data, aiOn, online, onChanged, onAddToSpace }:
           <>
             <p className="ai-card-line">{t("Answering for {address}", { address: remote.address ?? "" })}</p>
             <p className="ai-card-line" role="status">{phaseText(remote.phase)}</p>
-            <p className="member-hint">{t("The connection code cannot be shown again. To stop it working altogether, revoke it on that server.")}</p>
+            <p className="member-hint">{t("The connection code cannot be shown again. To stop it working altogether, disconnect it on that server.")}</p>
             <div className="ai-card-actions">
               <Button variant="secondary" size="sm" className="ai-touch" disabled={busy !== null} onClick={() => void turnOffRemote()}>{t("Turn off")}</Button>
             </div>

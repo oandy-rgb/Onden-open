@@ -2,7 +2,8 @@
 
 /* Ordinary prose owns its measure; media, collection and canvas surfaces keep
  * their workspace width. The font follows the existing user text-size setting. */
-.obsidian-main.note-document {
+/* `.note-reading`: a surface outside the note page that shows a note's text as the page does (the history preview). */
+:is(.obsidian-main.note-document, .note-reading) {
   /* --onden-note-measure (em) / -gutter / -title-scale and the note font come from
      Settings › Appearance (settings/appearance.ts, styles/theme-tokens.css). The page's
      own font-size is the note font, so the em measure follows it; the --ac-fs-* sizes
@@ -24,6 +25,8 @@
   --ac-fs-h3: calc(var(--onden-note-font) * 22 / 17);
   --ac-fs-title-sm: calc(var(--onden-note-font) * 28 / 17);
   --ac-fs-title: calc(var(--onden-note-font) * 36 / 17);
+}
+.obsidian-main.note-document {
   max-width: calc(var(--onden-note-measure, 41.18em) + 2 * var(--onden-note-gutter, 32px));
   padding: var(--ac-space-2) var(--onden-note-gutter, 32px) 64px;
 }
@@ -201,7 +204,7 @@
   box-shadow: none;
   overflow: visible;
 }
-.note-document .obsidian-preview {
+:is(.note-document, .note-reading) .obsidian-preview {
   font-family: var(--onden-ui-font-family-editor);
   padding: var(--ac-space-6) 0 var(--ac-space-10);
   min-height: 0;
@@ -209,9 +212,9 @@
   line-height: var(--ac-lh-quote);
   overflow-wrap: anywhere;
 }
-.note-document .obsidian-preview > p { margin: 0 0 1em; }
-.note-document .obsidian-preview :is(h1, h2, h3) { line-height: var(--ac-lh-ui); font-weight: var(--ac-fw-bold); }
-.note-document .obsidian-preview > :first-child { margin-top: 0; }
+:is(.note-document, .note-reading) .obsidian-preview > p { margin: 0 0 1em; }
+:is(.note-document, .note-reading) .obsidian-preview :is(h1, h2, h3) { line-height: var(--ac-lh-ui); font-weight: var(--ac-fw-bold); }
+:is(.note-document, .note-reading) .obsidian-preview > :first-child { margin-top: 0; }
 .note-document .md-editor-cm .cm-editor { min-height: 260px; }
 .obsidian-main.note-document .md-editor-cm .cm-scroller,
 .obsidian-main.note-document .md-editor-cm .cm-content {

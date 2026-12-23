@@ -42,7 +42,7 @@ const urlNode = () => page.evaluate(() => new URLSearchParams(location.search).g
 
 try {
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   // 340 rows plus the sample notes: past the 300-row threshold where the list renders through a window.
   await page.evaluate(async () => {
     for (let i = 0; i < 340; i++) {

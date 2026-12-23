@@ -1,7 +1,8 @@
 import { replaceWikilinks, splitWikilink, wikilinkTarget } from "@onden/markdown";
 import { t } from "./i18n";
 import type { ChatTurn } from "@onden/contract";
-import { answererConnected } from "./aiRuntimeText";
+import { answererConnected } from "@onden/markdown/contract";
+import { notAnsweringShort, notAnsweringText } from "./aiRuntimeText";
 import { chooseTarget, handFailureText, noRoleFix, noRoleText, type HandOptions, type HandPick, type HandTarget } from "./handToAi";
 import { displayTitle } from "./noteLabel";
 
@@ -72,7 +73,7 @@ export function waitingLine(turn: Pick<ChatTurn, "status" | "runtime" | "created
   if (turn.status === "delivered") return { text: t("Your AI has it and is getting started…"), short: t("The AI is answering…"), stuck: false };
   // Nobody has polled for this AI lately: say that, which is true whether the program is off or its key stopped working.
   if (!answererConnected(turn.answerer_seen_at, now)) {
-    return { text: t("The program that answers for this AI has not connected lately. It may be off, or its key may no longer work."), short: t("Waiting — the answering program is not connected"), stuck: true };
+    return { text: notAnsweringText(), short: notAnsweringShort(), stuck: true };
   }
   const waited = now - Date.parse(turn.created_at);
   if (Number.isFinite(waited) && waited > NO_PICKUP_AFTER_MS) {

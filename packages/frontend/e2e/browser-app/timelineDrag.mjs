@@ -32,7 +32,7 @@ const shot = (name) => shots ? page.screenshot({ path: join(shots, `${engineName
 
 try {
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   const today = await page.evaluate(() => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" }).format(new Date()));
   // A note with one task line, then the task planned 10:00–11:00 today (what planning a time does).
   const taskId = await page.evaluate(async (day) => {
@@ -49,7 +49,7 @@ try {
     await page.waitForTimeout(400);
   }
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   // The timeline is the 任務 page's (JournalScreen has none: the journal looks back). A phone reaches it from the bottom tab, a desktop from the sidebar.
   const tasksEntry = page.getByRole("button", { name: "任務", exact: true }).or(page.getByRole("link", { name: "任務", exact: true }));
   await (phone ? tasksEntry.last() : tasksEntry.first()).click({ timeout: 20_000 });

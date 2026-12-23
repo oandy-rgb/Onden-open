@@ -21,7 +21,8 @@ vi.mock("../../lib/data/onlineWrite", async (importOriginal) => ({ ...(await imp
 import { forgetRssPrefs } from "./rssPrefs";
 import RssReaderPanel from "./RssReaderPanel";
 import RssNavIndicator from "./RssNavIndicator";
-import { swipeIntent, SWIPE_MIN_DX, readingPosition } from "./readingPosition";
+import { readingPosition } from "./readingPosition";
+import { swipeIntent } from "../../lib/swipe";
 import { hasNewSince } from "./useRssUnread";
 import { bindAccountStorage } from "../../lib/accountStorage";
 import { resetAppState } from "../../lib/appStore";
@@ -155,10 +156,10 @@ describe("swipe between articles", () => {
   const at = (x: number, y: number, t = 0) => ({ x, y, t });
 
   it("only a clearly horizontal flick past the threshold counts", () => {
-    expect(swipeIntent(at(300, 400), at(300 - SWIPE_MIN_DX - 1, 405, 200))).toBe("next");
-    expect(swipeIntent(at(100, 400), at(100 + SWIPE_MIN_DX + 1, 395, 200))).toBe("prev");
+    expect(swipeIntent(at(300, 400), at(300 - 60 - 1, 405, 200))).toBe("next");
+    expect(swipeIntent(at(100, 400), at(100 + 60 + 1, 395, 200))).toBe("prev");
     // Short of the threshold.
-    expect(swipeIntent(at(300, 400), at(300 - SWIPE_MIN_DX + 5, 400, 200))).toBeNull();
+    expect(swipeIntent(at(300, 400), at(300 - 60 + 5, 400, 200))).toBeNull();
     // Vertical scrolling with some sideways drift.
     expect(swipeIntent(at(300, 600), at(200, 300, 200))).toBeNull();
     // Diagonal: not more than twice as far across as down.

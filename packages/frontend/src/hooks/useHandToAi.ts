@@ -7,7 +7,7 @@ import { randomUUID } from "../lib/uuid";
 import { isOpenSession, type AgentSessionBrief } from "../lib/agentMentions";
 import {
   chooseTarget, entryState, offeredActions, targetLine, usableRoles,
-  type HandOptions, type HandPick, type HandRun, type HandTarget,
+  type HandOptions, type HandPick, type HandRun, type HandTarget, wouldOnlyWait,
 } from "../lib/handToAi";
 import { useNoteSkills } from "./useNoteSkills";
 
@@ -126,7 +126,7 @@ export function useHandToAi({ nodeId, canEdit, online, onDone }: {
     lastRef.current = input;
     const token = ++tokenRef.current;
     const line = targetLine(target);
-    setRun({ token, skillName: input.skillName, line, runtime: target.runtime, phase: "starting", text: "", sessionId: null, failCode: null, session: null, at: input.at });
+    setRun({ token, skillName: input.skillName, line, runtime: target.runtime, answering: !wouldOnlyWait(target), phase: "starting", text: "", sessionId: null, failCode: null, session: null, at: input.at });
     try {
       // The server finds the selected words in the saved note.
       if (!(await drafts.flush())) {

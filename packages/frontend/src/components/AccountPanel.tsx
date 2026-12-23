@@ -46,7 +46,7 @@ export default function AccountPanel({ onOpenMembers, onBusyChange, children }: 
     <div className="account-identity">
       {send
         ? <Suspense fallback={null}><DeviceIdentity /></Suspense>
-        : <><strong>{session.user.name || session.user.email}</strong><span>{session.user.email}</span></>}
+        : <><strong>{session.user.name || session.user.email}</strong>{hostCan("accounts") && <span>{session.user.email}</span>}</>}
     </div>
     {children}
     <div className="account-actions">

@@ -37,6 +37,7 @@ export function claudeArgs({ configFile, system, serverName = ONDEN_MCP_SERVER_N
     ...SAFETY_FLAGS.onlyOurMcpServers, "--mcp-config", configFile,
     ...SAFETY_FLAGS.onlyOurMcpTools(serverName),
     ...SAFETY_FLAGS.noPersonalSettings,
+    "--include-partial-messages", // the text while it is written, as `stream_event` lines (claudeStreamReader)
     "--system-prompt", system,
   ];
 }
@@ -58,15 +59,38 @@ const CLAUDE_HARMLESS_PARTS = new Set(["text", "thinking", "redacted_thinking"])
  * every line is a JSON object. Anything else is `unsafe`, whatever the model writes: a format that changes refuses
  * the tool instead of hiding what it did. Tool results (`user` events, which can hold an attachment's base64) are read
  * and dropped; only the `result` text counts toward the answer limit.
+ * With `--include-partial-messages` the text also arrives while it is written, in `stream_event` lines, and goes to
+ * `onProgress`. The answer is only the last message's text, so the first text of a later message says it `replaces` what
+ * was shown (a sentence before a tool call, a message sent again). A part that starts is checked like a finished one, so
+ * a tool that is not ours stops the run before its message is complete. What was shown of a refused run is dropped by
+ * the server when the run fails.
  * @param {string} serverName
+ * @param {import("./index.mjs").AnswerInput["onProgress"]} [onProgress]
  * @returns {import("./runtime.mjs").LineReader}
  */
-export function claudeStreamReader(serverName) {
+export function claudeStreamReader(serverName, onProgress) {
   const prefix = `mcp__${serverName}__`;
   const ours = (/** @type {unknown} */ name) => typeof name === "string" && name.startsWith(prefix) && isOndenMcpTool(name.slice(prefix.length));
   const harmless = (/** @type {any} */ part) => CLAUDE_HARMLESS_PARTS.has(part?.type) || (part?.type === "tool_use" && ours(part.name));
   let sawAny = false;
   let sawInit = false;
+  /** Whether the next text starts over: a message began after one whose text was shown. */
+  let shown = false;
+  let startsOver = false;
+  /** @param {any} event @returns {"unsafe" | null} */
+  const partial = (event) => {
+    if (typeof event?.type !== "string") return "unsafe";
+    if (event.type === "message_start") startsOver = shown;
+    if (event.type === "content_block_start" && !harmless(event.content_block)) return "unsafe";
+    if (event.type !== "content_block_delta" || event.delta?.type !== "text_delta") return null;
+    const { text } = event.delta;
+    if (typeof text !== "string") return "unsafe";
+    if (!text) return null;
+    onProgress?.({ kind: "message", text, ...(startsOver ? { replaces: true } : {}) });
+    shown = true;
+    startsOver = false;
+    return null;
+  };
   /** @type {{ isError: boolean, text: string } | null} */
   let result = null;
   return {
@@ -84,7 +108,8 @@ export function claudeStreamReader(serverName) {
         return null;
       }
       // A message or an answer before the tool said what it has cannot be checked.
-      if (!sawInit && (ev.type === "assistant" || ev.type === "result")) return "unsafe";
+      if (!sawInit && (ev.type === "assistant" || ev.type === "result" || ev.type === "stream_event")) return "unsafe";
+      if (ev.type === "stream_event") return partial(ev.event);
       if (ev.type === "assistant") return Array.isArray(ev.message?.content) && ev.message.content.every(harmless) ? null : "unsafe";
       if (ev.type === "result") {
         result = { isError: ev.is_error === true, text: typeof ev.result === "string" ? ev.result.trim() : "" };
@@ -120,7 +145,7 @@ export function createClaudeCodeAdapter({ command = "claude", env = process.env 
       const auth = await runToEnd(exe, ["auth", "status"], { env });
       try { return JSON.parse(auth.out).loggedIn === false; } catch { return false; } // not JSON: the first question will show it
     },
-    answer: (exe, { system, prompt, jpeg, mcpUrl, sessionKey, deadline, signal, onOutput }) =>
+    answer: (exe, { system, prompt, jpeg, mcpUrl, sessionKey, deadline, signal, onOutput, onProgress }) =>
       withIsolatedRunDir(({ work, configDir }) => withMcpAuthProxy(mcpUrl, sessionKey, async (proxyUrl) => {
         const configFile = join(configDir, "mcp.json"); // outside the tool's (empty) working directory
         const serverName = newOndenServerName();
@@ -137,7 +162,7 @@ export function createClaudeCodeAdapter({ command = "claude", env = process.env 
           deadline,
           signal,
           onOutput,
-          read: claudeStreamReader(serverName),
+          read: claudeStreamReader(serverName, onProgress),
         });
       })),
   });

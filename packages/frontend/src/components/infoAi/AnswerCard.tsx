@@ -7,10 +7,9 @@ import { selectedTextWithin } from "../../lib/noteChatDom";
 import { displayTitle } from "../../lib/noteLabel";
 import { chatFailureText, stepLine, suggestionLine, turnIsOpen, waitingLine } from "../../lib/noteChat";
 import type { ChatTurn } from "@onden/contract";
-import type { ContentNode } from "../../lib/api";
 import { openSettings } from "../../lib/settingsRequest";
 import { useNowMs } from "../../hooks/useNowMs";
-import { useAllNodes } from "../../lib/appStore";
+import { useLinkNodes } from "../../hooks/useLinkNodes";
 import { AiAnswer } from "../markdownSurfaces";
 import type { LiveAnswer } from "./useNoteChat";
 import { Button, Chip, Pressable } from "../ui";
@@ -28,7 +27,7 @@ export default function AnswerCard({ turn, live, canEdit, online, onOpenSource, 
   onStop: () => void;
 }) {
   const body = useRef<HTMLDivElement>(null);
-  const nodes = useLinkTargets();
+  const nodes = useLinkNodes();
   const open = turnIsOpen(turn);
   const shown = live ? live.text : turn.reply ?? "";
   const scopeNames = [...turn.scope.notes.map((n) => displayTitle(n.title)), ...turn.scope.tags.map((tag) => `#${tag.name}`)];
@@ -117,15 +116,4 @@ function WaitingLine({ turn }: { turn: ChatTurn }) {
       {waiting.stuck && <div className="note-ai-actions"><Button size="sm" variant="secondary" onClick={() => openSettings("ai")}>{t("Check Settings › AI")}</Button></div>}
     </>
   );
-}
-
-/** The notes a [[link]] in an answer can name, as the same array until one of them is added, removed, renamed or moved to another
- *  space. The store hands out a new array for every save of any note; given that, the Markdown reader would rebuild the answer
- *  (and drop the selection) each time the note beside the panel is saved. */
-function useLinkTargets(): ContentNode[] {
-  const nodes = useAllNodes();
-  const held = useRef<{ nodes: ContentNode[]; names: string }>({ nodes, names: "" });
-  const names = nodes.map((n) => `${n.id}\u0000${n.title}\u0000${n.slug}\u0000${n.space_id ?? ""}\u0000${n.deleted_at ? 1 : 0}`).join("\u0001");
-  if (held.current.names !== names) held.current = { nodes, names };
-  return held.current.nodes;
 }

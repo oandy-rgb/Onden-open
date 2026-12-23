@@ -91,14 +91,14 @@ describe.skipIf(!isTestDb)("AI role review rule and settings", () => {
     const w = await agentWorld("rr-seen");
     const mcp = async () => (await roleOf(w)).runtimes.find((r) => r.kind === "mcp")!;
     expect((await roleOf(w)).runtimes.map((r) => r.kind)).not.toContain("subscription");
-    expect(await mcp()).toMatchObject({ available: true, unavailable_reason: null, last_seen_at: null });
+    expect(await mcp()).toMatchObject({ available: true, unavailable_reason: null, answerer_seen_at: null });
     await touchRunnerSeen(w.agent.id);
     expect(await mcp()).toMatchObject({ available: true, unavailable_reason: null });
-    expect((await mcp()).last_seen_at).not.toBeNull();
+    expect((await mcp()).answerer_seen_at).not.toBeNull();
     // A poll long ago is still just a time: nothing turns "offline" into a reason the role cannot be used.
     await q(`UPDATE agent_runners SET runner_seen_at = now() - interval '10 minutes' WHERE actor_id = $1`, [w.agent.id]);
     expect(await mcp()).toMatchObject({ available: true, unavailable_reason: null });
-    expect(new Date((await mcp()).last_seen_at!).getTime()).toBeLessThan(Date.now() - 9 * 60_000);
+    expect(new Date((await mcp()).answerer_seen_at!).getTime()).toBeLessThan(Date.now() - 9 * 60_000);
     // A poll within 10 seconds of the last write does not write again.
     await touchRunnerSeen(w.agent.id);
     await touchRunnerSeen(w.agent.id);
@@ -111,9 +111,9 @@ describe.skipIf(!isTestDb)("AI role review rule and settings", () => {
     await q(`UPDATE agent_tokens SET revoked_at = now() WHERE actor_id = $1`, [w.agent.id]); // the fixture agent has one
     expect(await mcp()).toMatchObject({ available: false, unavailable_reason: "no_token" });
     const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id });
-    expect(await mcp()).toMatchObject({ available: true, last_seen_at: null });
+    expect(await mcp()).toMatchObject({ available: true, answerer_seen_at: null });
     await q(`UPDATE agent_tokens SET last_used_at = now() WHERE id = $1`, [token.id]);
-    expect((await mcp()).last_seen_at).toBeNull();
+    expect((await mcp()).answerer_seen_at).toBeNull();
   });
 
   it("this month's tokens are summed; money only when every API session was priced", async () => {

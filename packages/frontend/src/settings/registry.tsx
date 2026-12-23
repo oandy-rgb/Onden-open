@@ -10,7 +10,7 @@ import {
 import { chooseLocalBackupFolder, switchToBrowserStorage } from "../lib/localBackup";
 import { getLaunchPreference } from "../lib/launchPreference";
 import { PREFS, setPref } from "../lib/prefs";
-import { useLocalOnlyStatus } from "../lib/localOnlyStatus";
+import { localPlace, thisPlace, useLocalOnlyStatus } from "../lib/localOnlyStatus";
 import { useStorageStepOwed, writeErrors } from "../lib/data";
 import { devicesRow, joinRow } from "./deviceRows";
 import { installTagPack } from "../lib/moduleLibrary";
@@ -146,7 +146,7 @@ function StorageLocationWidget({ ctx }: { ctx: SettingContext }) {
   // Seeing *where* the data lives is the strongest ownership cue (Standard
   // Notes / Obsidian show the on-disk location); surface it plainly. Online,
   // the notes live on the server and this device holds a copy for offline use.
-  const where = storagePref === "fs-access" && dirName ? `📁 ${dirName}` : tr("This browser");
+  const where = storagePref === "fs-access" && dirName ? `📁 ${dirName}` : localPlace() === "app" ? tr("This app") : tr("This browser");
   return (
     <DataRow
       title={tr("Where your notes are kept")}
@@ -157,7 +157,7 @@ function StorageLocationWidget({ ctx }: { ctx: SettingContext }) {
           ? null
           : storagePref === "fs-access"
           ? tr("A local database copy is saved to this folder. Keep a separate backup before clearing browser data.")
-          : tr("Data is stored in this browser. Clearing site data erases it. Download a backup or choose a folder for a local copy.")}
+          : tr("Data is stored in {place}. Clearing its stored data erases it. Download a backup or choose a folder for a local copy.", { place: thisPlace() })}
       action={isFileSystemAccessSupported() && (storagePref !== "fs-access" ? (
         <Button variant="secondary" onClick={switchToFolder} disabled={switching}>
           {switching ? tr("Saving…") : tr("Keep a copy in a folder…")}

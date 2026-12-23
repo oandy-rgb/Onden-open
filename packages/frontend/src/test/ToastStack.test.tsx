@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import ToastStack from "../components/ToastStack";
 import { addToast, getAppState, resetAppState } from "../lib/appStore";
@@ -35,6 +35,25 @@ describe("ToastStack (a11y live region)", () => {
     expect(getAppState().toasts[0].duration).toBeGreaterThan(0);
     addToast("Server rejected", "error", { label: "Retry", onClick: () => {} });
     expect(getAppState().toasts[1].duration).toBe(0); // an action keeps it until dismissed
+  });
+});
+
+describe("pausing a notice", () => {
+  // A tap on a phone sends "enter" then a click, and never "leave": pausing on it kept a plain 「done」 on screen for good.
+  it.each([["a tap", true, 0], ["a mouse resting", false, 1]] as const)("after %s on it, the time still ends as it should", (_, clicked, left) => {
+    vi.useFakeTimers();
+    try {
+      resetAppState({ toasts: [] });
+      addToast("Saved", "success");
+      render(<ToastStack />);
+      const toast = document.body.querySelector(".toast")!;
+      fireEvent.mouseOver(toast);
+      if (clicked) fireEvent.click(toast);
+      act(() => { vi.advanceTimersByTime(10_000); });
+      expect(getAppState().toasts).toHaveLength(left);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

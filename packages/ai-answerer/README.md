@@ -40,6 +40,8 @@ the first tool that is not this run's Onden tool:
 
 A run that ends `unsafe` also marks the tool, executable and version as leaked for the rest of the process.
 
+Claude Code also prints the text while it writes it (`--include-partial-messages`, `stream_event` lines): the reader passes each piece to the progress events, marks the first piece of a new message `replaces`, and refuses a tool that is not ours as soon as its part starts. Codex's `--json` gives a message only when it is finished, so nothing of it is shown early.
+
 Claude Code and Codex print one event per line, tool results included (an attachment can be megabytes of base64): each line is read and dropped (`spawnBounded`'s `read`), and only the answer counts toward the 5 MB limit.
 
 ## Self-check before a tool is trusted

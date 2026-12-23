@@ -28,7 +28,7 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
 try {
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   const made = await page.evaluate(async () => (await (await fetch("/api/nodes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "文字樣式測試", markdown: "# 文字樣式測試\n\n內文 Ag 永" }) })).json()).id);
   for (let i = 0; i < 60; i++) { const st = await page.evaluate(async () => (await fetch("/api/browser-app/state")).json()); if (!st.unsaved && st.lastSavedAt !== null) break; await page.waitForTimeout(400); }
   await page.goto(`${site.base}?view=notes&node=${made}`);

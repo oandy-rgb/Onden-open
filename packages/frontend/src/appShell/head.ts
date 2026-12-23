@@ -2,7 +2,7 @@
 // (#1400 added `interactive-widget=resizes-content` to index.html only, so the phone never got it until #1412):
 //   - "web":       src/pages/index.astro, what production serves (Astro build and dev), via AppHead.astro
 //   - "capacitor": index.html, the Android app (vite.capacitor.config.ts)
-//   - "browser":   browser.html, the browser trial (vite.browser.config.ts)
+//   - "browser":   browser.html, the local edition (vite.browser.config.ts)
 // The Vite shells put `APP_HEAD_PLACEHOLDER` where the head goes and `appHeadPlugin` (./vitePlugin.ts) fills it.
 // Anything that differs per shell is an option below with its reason; shell-specific scripts and boot paint stay in the shell.
 // This file must stay free of imports: the Vite configs load it.
@@ -53,8 +53,8 @@ export const APP_SHELLS: Record<AppShell, ShellOptions> = {
     appleTitle: null,
   },
   browser: {
-    title: "Onden 試用版",
-    description: "Onden 試用版：打開就能寫，資料只存在這個瀏覽器。",
+    title: "Onden 本機版",
+    description: "Onden 本機版：打開就能寫，不用伺服器，資料只存在你自己的裝置上。",
     // Relative: the browser app can be served from any folder (vite.browser.config.ts `base: "./"`).
     icon: "./favicon.svg",
     manifest: null,

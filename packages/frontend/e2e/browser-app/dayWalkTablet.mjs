@@ -28,7 +28,7 @@ const walk = await startWalk({ profile, dir, allowedProblems: ALLOWED_PROBLEMS }
 const { report, page } = walk;
 report.log(`走一趟：${profile.label}，${dir}`);
 await page.goto(walk.site.base);
-await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "visible", timeout: 60_000 });
+await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "visible", timeout: 60_000 });
 const timings = [];
 for (const [i, step] of TODAY.entries()) {
   report.step(step.name);

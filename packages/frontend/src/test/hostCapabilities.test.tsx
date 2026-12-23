@@ -12,7 +12,7 @@ import { declareHost, declareStorageKept, hostCan, hostKind } from "../lib/hostC
 import { browserHostKind, pageFor } from "../browserApp/hostKind";
 import { getAppState, resetAppState, setMembershipGated } from "../lib/appStore";
 import AccountPanel from "../components/AccountPanel";
-import { SignOutSetting } from "../settings/AccountSetting";
+import AccountSetting, { SignOutSetting } from "../settings/AccountSetting";
 import { SETTINGS } from "../settings/registry";
 
 afterEach(() => { cleanup(); resetAppState(); });
@@ -166,6 +166,20 @@ describe("signing out", () => {
     expect(row.show?.(ctx) ?? true).toBe(true);
     declareHost("localTrial");
     expect(row.show?.(ctx) ?? true).toBe(false);
+  });
+});
+
+describe("the stand-in address", () => {
+  it("is shown on a server and never in the local edition", () => {
+    const panel = render(<AccountPanel onBusyChange={() => {}} onOpenMembers={() => {}} />);
+    expect(panel.container.textContent).toContain("me@this-browser.onden");
+    panel.unmount();
+    declareHost("localTrial");
+    const local = render(<AccountPanel onBusyChange={() => {}} onOpenMembers={() => {}} />);
+    expect(local.container.textContent).not.toContain("this-browser");
+    local.unmount();
+    const setting = render(<AccountSetting ctx={{ online: true } as never} />);
+    expect(setting.container.textContent).not.toContain("this-browser");
   });
 });
 

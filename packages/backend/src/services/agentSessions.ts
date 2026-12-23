@@ -65,7 +65,7 @@ import { AgentSessionError } from "./agentSessionError.js";
 import { createSuggestions, rejectSuggestionItems } from "./aiSuggestions.js";
 import { undoAgentRun } from "./history/index.js";
 import { CodedStatusError } from "../statusError.js";
-import { abortLive, chooseRuntime, endLive, ensureLive, pushPreview, pushStep, runtimeFor } from "./agentRuntime/index.js";
+import { abortLive, chooseRuntime, endLive, ensureLive, pushPreview, pushStep, restartPreview, runtimeFor, runtimeAvailability } from "./agentRuntime/index.js";
 import { deliverSelectionResult } from "./selectionDelivery.js";
 
 export { AgentSessionError };
@@ -414,7 +414,7 @@ export async function markDelivered(sessionId: string, runnerTokenId: string): P
  *  moves delivered → running. Texts are cut at LOG_TEXT_MAX. */
 export async function appendEvent(
   sessionId: string,
-  entry: { actor: ActorCtx; seq: number; kind: LogKind; text?: string; tool?: string; targetId?: string },
+  entry: { actor: ActorCtx; seq: number; kind: LogKind; text?: string; tool?: string; targetId?: string; replaces?: boolean },
 ): Promise<{ status: SessionStatus; deduped: boolean }> {
   const session = await mustLoad(sessionId);
   assertSessionActor(entry.actor, session);
@@ -445,6 +445,7 @@ export async function appendEvent(
       pushStep(sessionId, { what: access === "write" ? "write" : /^(search|query)/i.test(tool) ? "search" : "read", title });
     } else if (entry.kind === "message" && entry.text) {
       ensureLive(sessionId);
+      if (entry.replaces) restartPreview(sessionId);
       pushPreview(sessionId, cutToUnits(entry.text, LOG_TEXT_MAX));
     }
   }
@@ -805,7 +806,8 @@ export async function sessionsForNode(workspaceId: string, nodeId: string, { act
   return rows.rows;
 }
 
-export type Mentionable = { actor_id: string; handle: string; name: string; available: boolean; reason: "disabled" | "agent_cannot_write" | "not_agents_owner" | null };
+/** `available`: a request can be sent. `answering`: something is there now to answer it on the AI's default way. */
+export type Mentionable = { actor_id: string; handle: string; name: string; available: boolean; answering: boolean; reason: "disabled" | "agent_cannot_write" | "not_agents_owner" | null };
 
 /** Every agent with a handle, oldest agent first, each with why sending to it
  *  would not work now (the three checks startSession makes), null when it would. */
@@ -845,7 +847,12 @@ export async function mentionablesFor(workspaceId: string, nodeId: string, { act
   const rows = await runnersFor(workspaceId, actor, note.space_id);
   const named = rows.find((r) => r.runner.handle === AI_MENTION_ALIAS);
   return {
-    agents: rows.map((r) => ({ actor_id: r.runner.actor_id, handle: r.runner.handle, name: r.name, available: r.reason === null, reason: r.reason })),
+    agents: await Promise.all(rows.map(async (r) => ({
+      actor_id: r.runner.actor_id, handle: r.runner.handle, name: r.name, available: r.reason === null, reason: r.reason,
+      // 「Nothing is there to answer」 is a fact about an answering program, so only an AI run through one (mcp) can be
+      // not answering. An api AI has no such program: when its API cannot run, sending is refused with that reason.
+      answering: r.runner.default_runtime !== "mcp" || (await runtimeAvailability(r.runner)).some((w) => w.kind === "mcp" && w.answering),
+    }))),
     defaultActorId: (named ?? defaultAgentOf(rows))?.runner.actor_id ?? null,
   };
 }

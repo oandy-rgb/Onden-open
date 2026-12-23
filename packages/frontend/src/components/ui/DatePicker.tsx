@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { CalendarDays } from "lucide-react";
 import { addDays, weekdayOf } from "@onden/markdown";
 import { useIsMobile } from "../../hooks/useIsMobile";
@@ -48,6 +48,9 @@ export type DatePickerProps = {
   clearable?: boolean;
   /** Render the panel in place instead of behind a button. */
   inline?: boolean;
+  /** What the closed button says in place of the chosen day (a calendar's title, 「12月21日 – 27日」); it is
+   *  then drawn as a title rather than a field. */
+  text?: ReactNode;
   className?: string;
 };
 
@@ -60,10 +63,13 @@ export function DatePicker(props: DatePickerProps) {
   const choose = (date: string | null) => { props.onChange(date); setOpen(false); };
   return (
     <>
-      <button ref={pop.anchor} type="button" className={buttonClass("secondary", "sm", classNames("ui-datepicker-trigger", props.className))}
-        aria-haspopup="dialog" aria-expanded={open} aria-label={props.label} onClick={() => { void loadDateReader(); setOpen((o) => !o); }}>
-        <CalendarDays size={16} aria-hidden="true" />
-        <span>{props.value ? dayIdLabel(props.value) : t("Pick a date…")}</span>
+      <button ref={pop.anchor} type="button" className={buttonClass(props.text ? "ghost" : "secondary", "sm", classNames("ui-datepicker-trigger", props.className))}
+        aria-haspopup="dialog" aria-expanded={open} aria-label={props.text ? undefined : props.label} title={props.text ? props.label : undefined}
+        onClick={() => { void loadDateReader(); setOpen((o) => !o); }}>
+        {props.text ?? <>
+          <CalendarDays size={16} aria-hidden="true" />
+          <span>{props.value ? dayIdLabel(props.value) : t("Pick a date…")}</span>
+        </>}
       </button>
       {open && (
         <Popover popover={pop} label={props.label} className="ui-datepicker-pop" sheet={mobile}>

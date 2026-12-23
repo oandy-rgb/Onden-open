@@ -1,7 +1,10 @@
 /* The edge outline (NoteEdgeOutline): thin lines down the right edge of the note's text. The anchor is
    zero-height and sticky, so the lines stay in view while the note scrolls inside its pane. */
+/* The lines have room of their own beside the text: while they are shown, the page's right margin is at least their
+   width (a narrow side by side page has a 20px margin), so they never cover words. */
+.obsidian-main.note-document:has(.note-edge-outline) { --note-edge-room: calc(18px + 2 * var(--ac-space-4)); padding-right: max(var(--onden-note-gutter, 32px), var(--note-edge-room)); }
 .note-edge-outline-anchor { position: sticky; top: calc(var(--ac-topbar-height) + 48px); height: 0; z-index: var(--z-local-2); }
-.note-edge-outline { position: absolute; top: 0; right: 4px; display: flex; flex-direction: column; align-items: flex-end; gap: var(--ac-space-1); }
+.note-edge-outline { position: absolute; top: 0; right: calc(-1 * var(--note-edge-room)); display: flex; flex-direction: column; align-items: flex-end; gap: var(--ac-space-1); }
 .note-edge-line {
   position: relative; display: flex; align-items: center; justify-content: flex-end; min-height: 20px; padding: 0 var(--ac-space-4);
   border: 0; background: transparent; cursor: pointer;

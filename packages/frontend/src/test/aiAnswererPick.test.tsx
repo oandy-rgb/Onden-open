@@ -288,3 +288,25 @@ describe("each space is merged on its own", () => {
     view.unmount();
   });
 });
+
+// An AI on the owner's own AI can be asked while no answering program is there: the question would only wait, so the
+// box says why BEFORE it is sent.
+describe("an AI that nothing answers for", () => {
+  const own = (answering: boolean) => role(R1, "claude", { default_runtime: "mcp", runtimes: [{ kind: "mcp", available: true, unavailable_reason: null, answering }] });
+  const why = /The program that answers for this AI has not connected lately/;
+
+  it("says so above the box, where the AI is picked, and still lets the question be asked", async () => {
+    rolesOf = { a: [own(false)] };
+    render(tab(noteA));
+    expect(await screen.findByText(why)).toBeInTheDocument();
+    expect(await answererText()).toContain("claude");
+    expect(asked()).toEqual([]);
+  });
+
+  it("says nothing when an answering program is there", async () => {
+    rolesOf = { a: [own(true)] };
+    render(tab(noteA));
+    await answerer();
+    expect(screen.queryByText(why)).toBeNull();
+  });
+});

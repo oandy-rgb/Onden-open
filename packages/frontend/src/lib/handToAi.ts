@@ -24,7 +24,7 @@ export const HAND_ACTIONS = [
 export type HandRole = {
   actor_id: string; handle: string; name: string;
   default_runtime: HandRuntime;
-  runtimes: Array<{ kind: HandRuntime; available: boolean; unavailable_reason?: string | null }>;
+  runtimes: Array<{ kind: HandRuntime; available: boolean; unavailable_reason?: string | null; answering?: boolean }>;
   /** Why the role can't take it now; null: it can. */
   reason: "disabled" | "agent_cannot_write" | "not_agents_owner" | null;
   model_name: string | null;
@@ -64,6 +64,9 @@ export function chooseTarget(options: HandOptions | null, pick: HandPick = {}): 
 /** How an AI answers, in the words Settings › AI uses (never the protocol's name). */
 export const runtimeName = (kind: HandRuntime): string =>
   kind === "api" ? t("API key") : t("Your own AI");
+
+/** Whether a request to `target` would now only wait: nothing is there to answer it. Said before it is sent. */
+export const wouldOnlyWait = (target: HandTarget): boolean => wayOf(target.role, target.runtime)?.answering === false;
 
 /** The small line that says who answers: the AI's name, plus the way only where the person really has a choice
  *  (a role with more than one way that works): 「小助手 · API 金鑰」. */
@@ -125,6 +128,8 @@ export type HandRun = {
   skillName: string;
   line: string;
   runtime: HandRuntime;
+  /** Whether something was there to answer when it was asked (wouldOnlyWait). */
+  answering: boolean;
   phase: "starting" | "streaming" | "waiting" | "done" | "failed" | "cancelled";
   /** The answer so far (API only): a preview, the suggestion is made from the finished text. */
   text: string;
@@ -137,6 +142,6 @@ export type HandRun = {
 /** The status sentence for a request that does not stream: the @ai card's wording. */
 export function waitingCard(run: HandRun, now: number): Pick<MentionCard, "tone" | "text"> | null {
   if (!run.session) return null;
-  const { tone, text } = sessionCard(run.session, now, null);
+  const { tone, text } = sessionCard(run.session, now, null, { answering: run.answering });
   return { tone, text };
 }

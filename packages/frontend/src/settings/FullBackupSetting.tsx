@@ -80,7 +80,7 @@ export function FullBackupDownload({ ctx }: { ctx: SettingContext }) {
     if (!hostCan("browserDownloads")) return;
     if (preparing) { event.preventDefault(); return; }
     flashPreparing();
-    announceDownloadPreparing(tr("Preparing your backup. Your browser starts the download when it is ready, which can take a minute; look in its downloads list."));
+    announceDownloadPreparing(tr("Preparing your backup. The download starts when it is ready, which can take a minute; look in the downloads list."));
   };
   return (
     <DataRow

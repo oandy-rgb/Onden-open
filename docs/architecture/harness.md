@@ -83,6 +83,8 @@ type Scope =
 
 - **開關**：每個技能一個「給 AI 用」。技能筆記存在自己的 frontmatter（`ai: auto|manual`，沒有這個鍵＝開，舊技能不用遷移）；
   內建技能存在帳戶設定 `aiSkillsOff`（`services/harness/aiSkills.ts` 的 `builtinSkillsOffForAi`）。
+- **開著的筆記**：`nodes` scope 的 `focus`（@ 提及、面板提問）在區塊標題帶 `id`（`[1] "標題" (note, id …)`），`mention` 與 `panelChat`
+  的系統提示叫它不要為了讀這則而再呼叫 `getNode`。其他筆記的區塊不帶 id。
 - **提示**：沒有點名技能的 mention session，`renderSessionPrompt` 在 `<request>` 前多一個 `<available_skills>` 區塊
   （`agentSessionPrompt.ts` 的 `skillsListBlock`，由 `availableSkills` 供料）。只列：開著「給 AI 用」、session actor 讀得到、
   所在空間的「外部 AI」開著的技能；每個只有 id、名稱、什麼時候用；套用在本筆記標籤（`applies_to`）的標成「適合這則筆記」並排前面。

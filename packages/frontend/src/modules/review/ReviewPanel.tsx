@@ -10,6 +10,7 @@ import { decodeInk } from "@onden/markdown/ink";
 import { randomUUID } from "../../lib/uuid";
 import { reads, sendWrite, writeErrors, watchMembershipGate } from "../../lib/data";
 import { isMembershipGated, useMembershipGated } from "../../lib/appStore";
+import { useLinkNodes } from "../../hooks/useLinkNodes";
 import { register } from "../../lib/liveInvalidation";
 import "./ReviewPanel.css";
 import { Button, Pressable } from "../../components/ui";
@@ -363,11 +364,17 @@ function ReviewSession({ online, onClose, onOpenNode, onGraded, scope = ALL, sco
     }
   }, [putAsideKey, online, onGraded]);
 
-  const openSource = useCallback((card: Card) => {
-    if (card.block) revealBlockInNote(card.node_id, card.block.ref);
-    onOpenNode(card.node_id);
+  // Opens a note from the card (its source) or from a [[link]] in the answer (its source line).
+  const openNote = useCallback((nodeId: string, blockId?: string) => {
+    if (blockId) revealBlockInNote(nodeId, blockId);
+    onOpenNode(nodeId);
     onClose?.();
   }, [onOpenNode, onClose]);
+  const openSource = useCallback((card: Card) => openNote(card.node_id, card.block?.ref), [openNote]);
+  const linkNodes = useLinkNodes();
+  const openLinked = useCallback((_slug: string, nodeId: string | null, blockId?: string) => {
+    if (nodeId) openNote(nodeId, blockId);
+  }, [openNote]);
 
   // Both sides can show a card, but only the active side owns the window's shortcuts.
   const commandsActive = useContext(PaneCommandsActive);
@@ -460,7 +467,7 @@ function ReviewSession({ online, onClose, onOpenNode, onGraded, scope = ALL, sco
                     otherwise a #review ink note would render a blank card. */}
                 {(() => {
                   if (current.markdown && current.markdown.trim()) {
-                    return <ReviewCard>{current.markdown}</ReviewCard>;
+                    return <ReviewCard nodes={linkNodes} onNavigate={openLinked}>{current.markdown}</ReviewCard>;
                   }
                   const ink = decodeInk(current.ink_data);
                   const svg = inkThumbnailSvg(ink.kind === "page" ? ink.doc : null);

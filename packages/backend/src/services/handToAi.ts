@@ -15,7 +15,7 @@ import { runtimeAvailability, type RuntimeKind } from "./agentRuntime/index.js";
 export type HandToAiRole = {
   actor_id: string; handle: string; name: string;
   default_runtime: RuntimeKind;
-  runtimes: Array<{ kind: RuntimeKind; available: boolean; unavailable_reason: string | null }>;
+  runtimes: Array<{ kind: RuntimeKind; available: boolean; unavailable_reason: string | null; answering: boolean }>;
   /** Why this role cannot be used now (null: it can). */
   reason: "disabled" | "agent_cannot_write" | "not_agents_owner" | null;
   /** The role's way of running for this once, unless the person picks another. */
@@ -40,7 +40,7 @@ export async function handToAiRoles(
   const roles: HandToAiRole[] = [];
   for (const agent of agents) {
     const role = (await loadRunner(workspaceId, { actorId: agent.actor_id }))!;
-    const runtimes = (await runtimeAvailability(role)).map((r) => ({ kind: r.kind, available: r.ok, unavailable_reason: r.ok ? null : r.reason }));
+    const runtimes = (await runtimeAvailability(role)).map((r) => ({ kind: r.kind, available: r.ok, unavailable_reason: r.ok ? null : r.reason, answering: r.answering }));
     roles.push({
       actor_id: agent.actor_id, handle: agent.handle, name: agent.name, default_runtime: role.default_runtime, runtimes,
       reason: agent.reason, model_name: role.api_model,

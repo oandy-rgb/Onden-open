@@ -544,7 +544,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（149）
+## 共用邏輯（151）
 
 ### 改名後讓別篇的 [[舊名]] 可以繼續連得到（提議加成別名）
 
@@ -770,6 +770,20 @@ export const makeNote = (file: File, upload: () => Promise<string>, notify: (mes
 - 取代：new IntersectionObserver
 - 守門：`fe-platform-global:IntersectionObserver`
 - 為什麼：元素進出畫面要通知時用它；各開各的 IntersectionObserver 很難保證都有拿掉。
+
+### 要讓手指左右一滑換到上一個或下一個（週、月、天、文章）
+
+- 入口：`frontend/src/hooks/useSwipe.ts`（`useSwipe`）；`frontend/src/lib/swipe.ts`（`swipeIntent`）　項目 `swipe`
+- 寫法：`import { useSwipe } from "./hooks/useSwipe";`
+- 取代：各自量 touchstart／touchend 的位移與門檻
+- 為什麼：useSwipe 擋掉不是翻頁的手勢：螢幕邊緣的系統返回、先按住的長按與拖曳、面板裡的觸控、能左右捲的區塊。只要判斷一次觸控算不算滑動用 swipeIntent。
+
+### 要讓自己有左右欄的全頁功能用頂欄的兩格開關收合
+
+- 入口：`frontend/src/lib/pageColumns.ts`（`usePageColumns`、`useShownPageColumns`）　項目 `page-columns`
+- 寫法：`import { usePageColumns } from "./lib/pageColumns";`
+- 取代：頁面自己再放一套收合鈕，或讓頂欄、useWorkspacePanes 認得某個頁面
+- 為什麼：頁面交出兩欄的名稱、開關狀態與切換；頂欄按鈕、快捷鍵與指令面板自動跟著，並排時只聽作用中的窗格。開關由頁面自己記住。
 
 ### 要在拖曳時鎖住指標（pointer capture）與判斷拖曳門檻
 

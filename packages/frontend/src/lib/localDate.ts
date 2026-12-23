@@ -37,12 +37,22 @@ export function workspaceDayStartHour(): number {
   } catch { return 0; }
 }
 
-function parts(at: Date, timeZone: string | undefined): Record<string, string> {
+// Building a formatter costs far more than using one, and a week of tasks asks thousands of times: one per
+// named zone. Without a zone it is the device's own, which can change while the app is open, so none is kept.
+const zoneFormats = new Map<string, Intl.DateTimeFormat>();
+function zoneFormat(timeZone: string | undefined): Intl.DateTimeFormat {
+  const kept = timeZone === undefined ? undefined : zoneFormats.get(timeZone);
+  if (kept) return kept;
   const format = new Intl.DateTimeFormat("en-CA", {
     timeZone, year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
   });
-  return Object.fromEntries(format.formatToParts(at).map((p) => [p.type, p.value]));
+  if (timeZone !== undefined) zoneFormats.set(timeZone, format);
+  return format;
+}
+
+function parts(at: Date, timeZone: string | undefined): Record<string, string> {
+  return Object.fromEntries(zoneFormat(timeZone).formatToParts(at).map((p) => [p.type, p.value]));
 }
 
 /** The YYYY-MM-DD of an instant on the workspace clock (a timestamp's day): its

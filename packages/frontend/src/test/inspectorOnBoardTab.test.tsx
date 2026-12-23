@@ -1,9 +1,10 @@
 // On a note's whiteboard tab and in 並排 the info column folds by itself (the card's own info is one tap away),
 // and the content tab comes back exactly as the person had it: the stored choice is never touched.
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetAppState } from "../lib/appStore";
 import { useWorkspacePanes } from "../hooks/useWorkspacePanes";
+import { usePageColumns } from "../lib/pageColumns";
 import { PREFS } from "../lib/prefs";
 
 const stored = () => localStorage.getItem(PREFS.inspectorOpen.key);
@@ -109,5 +110,21 @@ describe("a note beside a full page", () => {
     expect(result.current.fit?.inspector).toBe(0);
     rerender({ width: 1026, activeRight: "note" });
     expect(result.current.inspectorVisible).toBe(true);
+  });
+});
+
+describe("a page with columns of its own", () => {
+  it("takes the two toggles (buttons and shortcuts) while it is in use; the stored choices stay", () => {
+    localStorage.setItem(PREFS.inspectorOpen.key, "1");
+    const left = vi.fn(), right = vi.fn();
+    const columns = renderHook(() => usePageColumns({ left: { label: "L", open: true, toggle: left }, right: { label: "R", open: true, toggle: right } }));
+    const hook = renderHook(() => useWorkspacePanes("tasks"));
+    act(() => hook.result.current.toggleSidebar());
+    act(() => hook.result.current.toggleInspector());
+    expect([left.mock.calls.length, right.mock.calls.length]).toEqual([1, 1]);
+    expect(stored()).toBe("1");
+    expect(localStorage.getItem(PREFS.sidebarCollapsed.key)).toBe("0");
+    columns.unmount();
+    expect(hook.result.current.page).toBeNull();
   });
 });

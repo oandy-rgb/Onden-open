@@ -42,9 +42,12 @@ export function AiAnswer({ children, nodes, onNavigate }: { children: string; no
 }
 
 /** A review card's back: the whole note drawn as text, math, diagrams and
- *  callouts included. It has no notes to resolve against, so a [[link]] shows
- *  its note name without the brackets (not clickable) and an ![[embed]] is not drawn. */
-export function ReviewCard({ children }: { children: string }) {
+ *  callouts included. Given `nodes` and `onNavigate`, a [[link]] (such as the
+ *  source line at the end of an answer) resolves among them and opens the note;
+ *  without them it shows its note name without the brackets, not clickable, and
+ *  an ![[embed]] is not drawn. */
+export function ReviewCard({ children, nodes, onNavigate }: { children: string; nodes?: WikilinkNode[]; onNavigate?: OpenLink }) {
+  if (nodes && onNavigate) return <MarkdownRenderer nodes={nodes} onNavigate={onNavigate}>{children}</MarkdownRenderer>;
   return <MarkdownRenderer>{linksAsNames(children)}</MarkdownRenderer>;
 }
 

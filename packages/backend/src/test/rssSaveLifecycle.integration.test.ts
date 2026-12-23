@@ -189,7 +189,7 @@ describe.skipIf(!isTestDb)("an RSS save follows its note's life (DB)", () => {
     const refused = await post(`/api/rss/items/${tooBig!.id}/save`);
     expect(refused.status).toBe(413);
     expect(await refused.json()).toMatchObject({ error: "too_large" });
-    expect((await q(`SELECT saved_node_id FROM rss_staging WHERE id = $1`, [tooBig!.id])).rows[0]).toMatchObject({ saved_node_id: null });
+    expect((await q(`SELECT 1 FROM node_attributes WHERE key = '_rss_guid' AND value = (SELECT guid FROM rss_staging WHERE id = $1)`, [tooBig!.id])).rows).toHaveLength(0);
 
     const title = `T${stamp}`.padEnd(600, "t");
     await q(`UPDATE rss_staging SET title = $2 WHERE id = $1`, [longTitled!.id, title]);

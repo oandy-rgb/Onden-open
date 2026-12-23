@@ -127,7 +127,10 @@ export async function runScript(api) {
   await get("搜尋中文片語 段落", `/api/nodes/search?q=${encodeURIComponent("段落")}`, { project: api.projectSearch });
   await get("搜尋 AND 兩個詞", `/api/nodes/search?q=${encodeURIComponent("plan overview")}`, { project: api.projectSearch });
   await get("搜尋找不到", `/api/nodes/search?q=${encodeURIComponent("nonexistentwordxyz")}`, { project: api.projectSearch });
-  await get("搜尋過短（1 個字）", `/api/nodes/search?q=${encodeURIComponent("a")}`);
+  // One character is a search like any other. The letter must not be 0-9 or a-f: note bodies hold media addresses with
+  // random ids, and a letter an id can contain matches and ranks differently on every run.
+  await get("搜尋一個字：中文", `/api/nodes/search?q=${encodeURIComponent("段")}`, { project: api.projectSearch });
+  await get("搜尋一個字：字母", `/api/nodes/search?q=${encodeURIComponent("z")}`, { project: api.projectSearch });
 
   // ── 歷史版本 ────────────────────────────────────────────────────────────
   const versions = await get("A 的版本列表", `/api/nodes/${A}/versions`, { project: api.projectVersions });

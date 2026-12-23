@@ -1,7 +1,6 @@
 // Shared plumbing for the published site's machine-readable endpoints
 // (/site/feed.xml + /site/sitemap.xml): snapshot fetch, XML escaping, and
 // the item summary. Mirrors the /api/site fetch the .astro pages do.
-import { validateDesign } from "@onden/site";
 import { noteSummary } from "@onden/markdown";
 import { byUpdatedDesc } from "./noteOrder";
 import { siteRedirectsOf } from "./siteRedirects";
@@ -21,7 +20,6 @@ export type SiteMeta = {
 export type SiteSnapshot = {
   nodes: PublishedNode[];
   site: SiteMeta;
-  space?: boolean;
   /** Slugs of the tag pages (`/site/tag/<slug>/`) the design shows. */
   tagSlugs: string[];
   /** Each tag page by slug: its name and the ids of the notes on it (a tag's own feed lists those). */
@@ -49,7 +47,6 @@ export async function fetchSiteSnapshot(): Promise<SiteSnapshot | null> {
       typeof page.slug === "string" ? [[page.slug, { name: page.name ?? page.slug, ids: (page.rows ?? []).flatMap((r) => (typeof r.id === "string" ? [r.id] : [])) }] as const] : []);
     return {
       nodes: (payload.nodes ?? []) as PublishedNode[],
-      space: validateDesign(presentation.design ?? {}).design.reading.space,
       site: (presentation.site ?? {}) as SiteMeta,
       timeZone: typeof presentation.time_zone === "string" ? presentation.time_zone : undefined,
       dayStartHour: typeof presentation.day_start_hour === "number" ? presentation.day_start_hour : undefined,

@@ -50,7 +50,7 @@ test("space articles preserve highlights, corrections and inline code from note 
   expect.soft((await check(page, "app", 390, "light")).styles).toEqual(preview.styles);
   await page.setViewportSize({ width: 1280, height: 844 });
   await switchNoteView(page, "edit");
-  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } });
+  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
   await publishSite(page.request);
   const read = async (tab: Page, surface: "live" | "zip") => {
     await tab.goto(surface === "live" ? new URL(`/site/${note.slug}`, BASE).href
@@ -75,7 +75,7 @@ test("space articles preserve highlights, corrections and inline code from note 
 
 test("author colors still override space emphasis in public and offline articles", async ({ page, browser, makeSiteNote }, info) => {
   const note = await makeSiteNote(`Custom${Date.now()}`, "自訂 <mark>重點</mark>、~~舊用法~~ 與 `format()`。");
-  const design = { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } };
+  const design = { ...hostDefaultDesign(), reading: { cover: false, preview: false } };
   const css = "mark { background: #345678; color: #fff; } del { color: #123456; } .s-article__body p code { background: #defabc; }";
   await saveSiteDesign(page.request, { ...design, css });
   const reader = await browser.newContext({ javaScriptEnabled: false, storageState: { cookies: [], origins: [] } });

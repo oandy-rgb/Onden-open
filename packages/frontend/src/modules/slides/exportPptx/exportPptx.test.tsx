@@ -39,7 +39,7 @@ const SAMPLE = `# 期末專題：課堂即時問答系統
 > 「最好的問題，常常是沒人敢問的那一個。」`;
 
 const look = (scheme: "light" | "dark" = "light"): MasterLook => {
-  const style = { preset: "quiet", accent: "#3f7d6e", scheme } as const;
+  const style = { preset: "quiet", accent: "#3f7d6e", scheme, paper: "#f8f4ec", font: null } as const;
   return masterLookOf(style, deckVars(style));
 };
 
@@ -133,12 +133,14 @@ describe("fonts", () => {
 
 describe("the three themes", () => {
   it("make three masters: the website's, dark, and paper", () => {
-    const site = { preset: "quiet", accent: "#3f7d6e", scheme: "light" } as const;
+    const site = { preset: "quiet", scheme: "light", look: { accent: "#9c3a48", paper: "#f8f4ec", font: "sans" } } as const;
     const masters = (["site", "dark", "paper"] as const).map((theme) => {
       const style = themeStyle(theme, site, "light");
       return buildDeckSpec({ look: masterLookOf(style, deckVars(style)), font: "common", slides: [] }).master;
     });
-    expect(new Set(masters.map((m) => m.background)).size).toBe(3);
+    // 紙本 is a light page on the website's paper, so it differs from a light website deck by its serif faces.
+    expect(masters[1]!.background).not.toBe(masters[0]!.background);
+    expect(masters[2]!.background).toBe(masters[0]!.background);
     expect(masters[2]!.title.fontFace).toBe("PMingLiU"); // paper is set in serif
     expect(masters[0]!.title.fontFace).toBe("Microsoft JhengHei");
   });
@@ -173,7 +175,7 @@ describe("reading", () => {
     const seen = new Set<string>();
     for (const layout of LAYOUT_IDS) {
       for (const page of [...pages, ...deck]) {
-        const { container, unmount } = render(<SlideView page={page} layout={layout} vars={deckVars({ preset: "quiet", accent: "#3f7d6e", scheme: "light" })} render={slideRenderer([], null)} />);
+        const { container, unmount } = render(<SlideView page={page} layout={layout} vars={deckVars({ preset: "quiet", accent: "#3f7d6e", scheme: "light", paper: "#f8f4ec", font: null })} render={slideRenderer([], null)} />);
         const measured = readSlideCanvas(container.querySelector<HTMLElement>(".sv-canvas")!);
         const spec = buildDeckSpec({ look: look(), font: "common", slides: [{ measured, notes: "" }] });
         // A layout may have nothing to show of a page (a cover has no place for a quote): then there is nothing to read.
@@ -275,7 +277,7 @@ describe("reading", () => {
   it("reads a bulleted page: the title, a real list with its nesting, and bold/links on their runs", () => {
     placeElements();
     const [page] = pagesOf("## Plan\n- **now** do [it](https://example.com)\n- later\n  - child");
-    const { container } = render(<SlideView page={page!} layout={layoutOfPage(page!, {})} vars={deckVars({ preset: "quiet", accent: "#3f7d6e", scheme: "light" })} render={slideRenderer([], null)} />);
+    const { container } = render(<SlideView page={page!} layout={layoutOfPage(page!, {})} vars={deckVars({ preset: "quiet", accent: "#3f7d6e", scheme: "light", paper: "#f8f4ec", font: null })} render={slideRenderer([], null)} />);
     const items = readSlideCanvas(container.querySelector<HTMLElement>(".sv-canvas")!).items.filter((i): i is TextItem => i.kind === "text");
     expect(items[0]).toMatchObject({ role: "title" });
     expect(items[0]!.paragraphs[0]!.runs[0]!.text).toBe("Plan");
@@ -300,7 +302,7 @@ describe("the file", () => {
   it("is a real .pptx: slides, title and bullets as text, notes, and the font names in it", async () => {
     placeElements();
     const pages = pagesOf(SAMPLE);
-    const vars = deckVars({ preset: "quiet", accent: "#3f7d6e", scheme: "light" });
+    const vars = deckVars({ preset: "quiet", accent: "#3f7d6e", scheme: "light", paper: "#f8f4ec", font: null });
     const slides = pages.map((page) => {
       const { container, unmount } = render(<SlideView page={page} layout={layoutOfPage(page, {})} vars={vars} render={slideRenderer([], null)} />);
       const measured = readSlideCanvas(container.querySelector<HTMLElement>(".sv-canvas")!);

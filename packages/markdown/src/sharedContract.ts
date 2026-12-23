@@ -50,6 +50,9 @@ export const derivedIdName = {
   taskSuccessor: (previousOccurrenceId: string): string => `task-successor/${previousOccurrenceId}`,
   /** An article of a feed, by the feed's subscription and the article's own identity (its guid). */
   rssArticle: (subscriptionId: string, guid: string): string => `rss-article/${subscriptionId}/${guid}`,
+  /** The note a saved RSS article becomes, by the space it is made in (a private space is one person's, so one per person;
+   *  a shared space has one for all its members). Not a migration's: only notes saved after it carry this id. */
+  rssSavedNote: (spaceId: string, subscriptionId: string, guid: string): string => `rss-saved-note/${spaceId}/${subscriptionId}/${guid}`,
   /** The paragraph row (block_nodes) of an anchor: two nodes that each make the row for the same anchor make the same row (anchors proposal 2026-11-16, step 3). */
   blockNode: (workspaceId: string, anchorId: string): string => `block-node/${workspaceId}/${anchorId}`,
   /** A tag a person makes, by its place, its name and who makes it (the owner's decision of 2026-12-09, issue #2553): ONE person who makes 「期中考」 under one
@@ -146,6 +149,15 @@ export const REWIND_MAX_NOTES = 2000;
 
 /** Rows a published tag page lists (the studio preview cuts at the same number). */
 export const TAG_PAGE_ROWS_MAX = 100;
+
+/** The longest search text the server answers (UTF-16 units; the AI tool's `searchNodes` has the same bound). The client cuts what a person pastes
+ *  to this before asking, so the search still works on its first words; the server refuses longer with `search_query_too_long`. */
+export const SEARCH_QUERY_MAX_CHARS = 200;
+
+/** The MEANING (embedding) search is asked for text of at least this many graphemes: one character is not a meaning, and every
+ *  key typed would cost a model call. Only the meaning search: the exact search answers any text of one grapheme or more
+ *  (backend TextSearchEngine.build), and the same constant decides on the server (semantic route) and in the client (which skips the request). */
+export const SEMANTIC_QUERY_MIN_GRAPHEMES = 2;
 
 /** Password length the sign-up form states and the auth config enforces. */
 export const PASSWORD_MIN_LENGTH = 8;

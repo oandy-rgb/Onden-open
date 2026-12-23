@@ -20,23 +20,17 @@ export type WidgetFacts = {
   /** Articles tagged 精選／Featured. */
   featured: number;
   scheme: SiteScheme;
-  /** Headings of the article. */
-  headings: number;
-  /** Footnote definitions of the article. */
-  footnotes: number;
   /** Published notes that link to the article. */
   backlinks: number;
   hasPrev: boolean;
   hasNext: boolean;
-  /** Some published note sits under another. */
-  hasTree: boolean;
   /** The tag's own note has a body. */
   tagDescription: boolean;
 };
 
 export const NO_FACTS: WidgetFacts = {
   introNote: false, articles: 0, topics: 0, featured: 0, scheme: "system",
-  headings: 0, footnotes: 0, backlinks: 0, hasPrev: false, hasNext: false, hasTree: false, tagDescription: false,
+  backlinks: 0, hasPrev: false, hasNext: false, tagDescription: false,
 };
 
 export type WidgetDef = {
@@ -51,8 +45,6 @@ export type WidgetDef = {
   /** What it needs, worded for the owner ("需要一篇「關於」筆記"); with `ready`, it draws nothing until the site has it. */
   needs?: string;
   ready?: (facts: WidgetFacts) => boolean;
-  /** Overrides the box's narrow-screen fold for this widget. */
-  narrow?: "hide";
   /** The feature module that provides it; absent for the built-in ones. */
   module?: string;
 };
@@ -64,7 +56,7 @@ export const MATURITY_TAGS = [
   { level: 2, names: ["生長中", "budding", "Budding"] },
   { level: 3, names: ["常青", "evergreen", "Evergreen"] },
 ] as const;
-/** Headings an article needs before 目錄 shows. */
+/** Headings an article needs before its contents column shows. */
 export const TOC_MIN_HEADINGS = 3;
 
 const v = (id: string, label: string): WidgetVariant => ({ id, label });
@@ -105,18 +97,6 @@ export const BUILTIN_WIDGETS: readonly WidgetDef[] = [
   {
     id: "meta", label: "資訊行", blurb: "標題下的一行小字", classes: ["meta"],
     variants: [v("date-reading", "日期・閱讀時間"), v("date-tags", "日期・標籤"), v("all", "全部"), v("maturity-date", "成熟度・日期"), v("reading", "閱讀時間"), v("tags", "標籤"), v("reading-tags", "閱讀時間・標籤")],
-  },
-  {
-    id: "toc", label: "目錄", blurb: "這篇的標題，三個以上才出現", classes: ["side"], variants: [v("list", "清單")],
-    needs: `需要有 ${TOC_MIN_HEADINGS} 個以上標題的文章`, ready: (f) => f.headings >= TOC_MIN_HEADINGS, narrow: "hide",
-  },
-  {
-    id: "sidenotes", label: "側註", blurb: "寬螢幕把註腳放在內文旁邊", classes: ["side"], variants: [v("margin", "放在旁邊")],
-    needs: "需要有註腳的文章", ready: (f) => f.footnotes > 0, narrow: "hide",
-  },
-  {
-    id: "tree", label: "檔案樹", blurb: "全部筆記依階層排開", classes: ["side"], variants: [v("tree", "階層")],
-    needs: "需要有上下層的已發布筆記", ready: (f) => f.hasTree,
   },
   {
     id: "backlinks", label: "反向連結", blurb: "哪些筆記連到這一篇", classes: ["noteEnd"],

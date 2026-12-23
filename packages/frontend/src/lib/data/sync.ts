@@ -83,6 +83,8 @@ export const localCopy = {
   get fillAttributes() { return local.fillNodeAttributes; },
   /** Full-text search over the on-device copy. */
   get search() { return local.searchNodes; },
+  /** Whether this device has NOT finished downloading the note bodies (so a match that is only in a body may be missing here). */
+  async hasBodiesMissing(): Promise<boolean> { return !(await local.bodiesDownloaded()); },
   /** The local database as a file (backup), and restoring one. */
   get exportFile() { return local.exportDatabase; },
   get importFile() { return local.importDatabase; },

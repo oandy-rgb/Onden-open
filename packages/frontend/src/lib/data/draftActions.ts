@@ -46,6 +46,8 @@ type PendingSave = { roomTitle?: boolean; node: ContentNode; title: string; draf
 type Draft = {
   snapshot?: Readonly<{ markdown: string; title: string; status: SaveStatus }>;
   id: string; views: number; revision: number;
+  /** The note's row as this draft last saw it, for text typed after a sync took the note out of the store. */
+  node: ContentNode;
   overviewDraft: string; overviewTitleDraft: string; saveStatus: SaveStatus;
   pending: PendingSave | null; rejected: PendingSave | null;
   composing: Set<symbol>; autosave: ReturnType<typeof createSaveDebounce>;
@@ -167,8 +169,10 @@ function snapshot(d: Draft, node: ContentNode): void {
  *  after a switch) never reaches the note now open. */
 export function typeIntoDraft(nodeId: string, change: { markdown?: string; title?: string }): void {
   const d = open.get(nodeId);
-  const node = getNode(nodeId);
-  if (!d || !node) return;
+  if (!d) return;
+  // Deleted on another device while its editor still shows it: the typed text is kept, and its save, which the writer
+  // cannot make any more, puts it in recovery.
+  const node = d.node = getNode(nodeId) ?? d.node;
   // A live-editing room keeps the body: the text is the room's, shown and never sent as a save of its own (draftRoomHold.ts).
   if (change.markdown !== undefined && rooms?.type(nodeId, change.markdown)) {
     if (change.title === undefined) return;
@@ -247,7 +251,7 @@ function startDraft(node: ContentNode): Draft {
   }
   // An older save finishing must not touch this draft (it checks the revision).
   const d: Draft = {
-    id: node.id, views: 0, revision: ++draftRevision, pending: null, rejected: null,
+    id: node.id, node, views: 0, revision: ++draftRevision, pending: null, rejected: null,
     composing: new Set(), autosave: createSaveDebounce(SAVE_DEBOUNCE_MS.overview),
     saveStatus: inFlight ? "saving" : draftStatusFor(node?.id),
     overviewDraft: (node && rooms?.get(node.id)?.text) ?? newest?.markdown ?? node?.markdown ?? "",

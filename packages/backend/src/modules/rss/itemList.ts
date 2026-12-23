@@ -9,7 +9,8 @@ import { sql } from "kysely";
 import { db, numberedSql } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
 import { notMutedSql } from "./mutes.js";
-import { hideUnreadableSaves, stagingCols, toStagingRow, type StagingRow } from "./items.js";
+import { stagingCols, toStagingRow, type StagingRow } from "./items.js";
+import { withSavedNotes } from "./savedNotes.js";
 import type { SourceVoice } from "./sources.js";
 import { readableSourceIds } from "./subscriptions.js";
 
@@ -37,7 +38,7 @@ export async function listStagedItems(actor: ActorCtx | null, workspaceId: strin
   const fetched = (await query
     .orderBy(sql`COALESCE(published_at, fetched_at)`, "desc").orderBy("id", "desc")
     .limit(req.limit + 1).execute()).map(toStagingRow);
-  const rows = actor ? await hideUnreadableSaves(actor, workspaceId, fetched.slice(0, req.limit)) : fetched.slice(0, req.limit);
+  const rows = await withSavedNotes(actor, workspaceId, fetched.slice(0, req.limit));
   const last = rows[rows.length - 1];
   const nextCursor = fetched.length > req.limit && last
     ? `${new Date(last.published_at ?? last.fetched_at).toISOString()}~${last.id}`

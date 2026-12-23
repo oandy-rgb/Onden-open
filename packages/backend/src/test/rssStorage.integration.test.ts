@@ -21,7 +21,7 @@ import type { ActorCtx } from "../types.js";
 import {
   createSource, writeSourceSettings, removeSource, moveSources, recordFetch, findSource, hasSources, listSources, getSource,
 } from "../modules/rss/sources.js";
-import { markSeen, linkSavedNote, replaceStagingBody } from "../modules/rss/staging.js";
+import { markSeen, replaceStagingBody } from "../modules/rss/staging.js";
 import { performRssFetch, sweepRssStaging, enqueueDueRssFetches, __setFeedFetchForTests, type ParsedFeed } from "../modules/rss/fetch.js";
 import { moduleDefault } from "../modules/rss/destination.js";
 import {
@@ -226,15 +226,12 @@ describe.skipIf(!isTestDb)("rss and external calendars: stored values and transa
       expect((await personal(priv)).map((r) => r.seen)).toEqual([true]);
     });
 
-    it("linkSavedNote and replaceStagingBody write one row, keyed by id and workspace", async () => {
+    it("replaceStagingBody writes one row, keyed by id and workspace", async () => {
       const a = await article(await source());
-      const note = randomUUID();
-      await tx(async () => { await linkSavedNote(a, randomUUID(), note); await replaceStagingBody(a, randomUUID(), "x"); });
-      expect(await one(`SELECT saved_node_id IS NULL AS n, body FROM rss_staging WHERE id = $1`, [a])).toEqual({ n: true, body: "" });
-      // saved_node_id has a foreign key to content_nodes: use a real note.
-      const node = (await seedQ<{ id: string }>(`INSERT INTO content_nodes (workspace_id, title, space_id, source_type, node_type, slug) VALUES ($1, 'Saved', $2, 'manual', 'content', 'rss-storage-saved-' || gen_random_uuid()::text) RETURNING id::text`, [WS, mine])).rows[0]!.id;
-      await tx(async () => { await linkSavedNote(a, WS, node); await replaceStagingBody(a, WS, "Full text — ünïcode ✓"); });
-      expect(await one(`SELECT saved_node_id::text AS n, body FROM rss_staging WHERE id = $1`, [a])).toEqual({ n: node, body: "Full text — ünïcode ✓" });
+      await tx(async () => { await replaceStagingBody(a, randomUUID(), "x"); });
+      expect(await one(`SELECT body FROM rss_staging WHERE id = $1`, [a])).toEqual({ body: "" });
+      await tx(async () => { await replaceStagingBody(a, WS, "Full text — ünïcode ✓"); });
+      expect(await one(`SELECT body FROM rss_staging WHERE id = $1`, [a])).toEqual({ body: "Full text — ünïcode ✓" });
     });
 
     it("performRssFetch stores each item once: typed published_at, seen_at only for an old item, relative links resolved, a repeat creates nothing", async () => {
@@ -455,12 +452,10 @@ describe.skipIf(!isTestDb)("rss and external calendars: stored values and transa
       await rollsBack(() => recordFetch(WS, id, { ok: false, error: "x" }));
       await rollsBack(() => removeSource(WS, id));
     });
-    it("markSeen (private and shared), linkSavedNote, replaceStagingBody", async () => {
+    it("markSeen (private and shared), replaceStagingBody", async () => {
       const priv = await article(await source(mine)); const shared = await article(await source(lab));
-      const node = (await seedQ<{ id: string }>(`INSERT INTO content_nodes (workspace_id, title, space_id, source_type, node_type, slug) VALUES ($1, 'RB note', $2, 'manual', 'content', 'rss-storage-rb-' || gen_random_uuid()::text) RETURNING id::text`, [WS, mine])).rows[0]!.id;
       await rollsBack(() => markSeen([priv], owner.id, true));
       await rollsBack(() => markSeen([shared], owner.id, true));
-      await rollsBack(() => linkSavedNote(priv, WS, node));
       await rollsBack(() => replaceStagingBody(priv, WS, "other body"));
     });
     it("performRssFetch and sweepRssStaging", async () => {

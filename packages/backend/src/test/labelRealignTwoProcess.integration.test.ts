@@ -20,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { buildDatabase } from "./helpers/databaseBuild.js";
-import { Browser, centreEnvOf, freePort, QUIET_CHILD, TRANSPORT_ON_IN_TEST, waitForHealth } from "./helpers/peerProcesses.js";
+import { Browser, centreEnvOf, ExchangeGate, freePort, GATE_CLOSED, QUIET_CHILD, TRANSPORT_ON_IN_TEST, waitForHealth } from "./helpers/peerProcesses.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { LATE_TEST_LABEL } from "../spine/lateTestLabel.js";
 
@@ -48,22 +48,16 @@ async function readStopped<T>(where: { database: string } | { folder: string }, 
   try { return await fn(async (text, params) => (await db.query(text, params)).rows as never); } finally { await db.close(); }
 }
 
-/** Between the device and the centre: the exchange steps pass only for the test's own 「現在同步」 (`allowOne` just before it), so the device's schedule
- *  (services/peerSchedule.ts) exchanges nothing in between (the gate answers it with a code it does not know, which stops it until an exchange by hand). */
+/** Between the device and the centre: exchanges pass only while the test asks for one (ExchangeGate). */
 class Proxy {
   server!: Server;
   port = 0;
-  private tickets = 0;
-  private admitted = false;
-  allowOne() { this.tickets = 1; }
-  closeGate() { this.tickets = 0; }
+  readonly gate = new ExchangeGate();
   constructor(private readonly target: number) {}
   async start() {
     this.server = createServer((req, res) => {
       const path = req.url ?? "";
-      const step = ["/api/peer/have", "/api/peer/pull", "/api/peer/push"].includes(path);
-      if (path === "/api/peer/have") { this.admitted = this.tickets > 0; this.tickets = 0; }
-      if (step && !this.admitted) { res.writeHead(409, { "content-type": "application/json" }); res.end(JSON.stringify({ error: "test_gate_closed" })); req.resume(); return; }
+      if (!this.gate.lets(path)) { res.writeHead(409, { "content-type": "application/json" }); res.end(JSON.stringify({ error: GATE_CLOSED })); req.resume(); return; }
       const out = httpRequest({ host: "127.0.0.1", port: this.target, path, method: req.method, headers: req.headers }, (answer) => {
         res.writeHead(answer.statusCode ?? 502, answer.headers);
         answer.pipe(res);
@@ -116,8 +110,7 @@ describe.skipIf(!isTestDatabase())("a label carried after the device joined, rea
     await waitForHealth(`http://127.0.0.1:${devicePort}`, proc, log);
   };
   const exchange = async () => {
-    proxy.allowOne();
-    const res = await device.call("/api/peer/hub/exchange", { method: "POST" }).finally(() => proxy.closeGate());
+    const res = await proxy.gate.during(() => device.call("/api/peer/hub/exchange", { method: "POST" }));
     expect(res.status, res.text).toBe(200);
     return res.json as { done: boolean; step?: string; code?: string; detail?: string; pulled?: { stored: number }; pushed?: { stored: number } };
   };

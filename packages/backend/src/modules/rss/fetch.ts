@@ -48,7 +48,7 @@ import { absolutizeUrls, sanitizeFeedHtml } from "./sanitize.js";
 import { RSS_FETCH_KIND, findSource, enqueueRssFetch, recordFetch, type RssFetchPayload } from "./sources.js";
 import { itemUrl } from "./feedUrl.js";
 import { isTest } from "../../config.js";
-import { liveNodeSql } from "../../spine/nodeSql.js";
+import { SAVED_BY_ANYONE_SQL } from "./savedNotes.js";
 
 export const BACKFILL_WINDOW_DAYS = 30;
 export const UNSEEN_AGE_DAYS = 30;
@@ -305,7 +305,7 @@ export async function sweepRssStaging(): Promise<RssSweepResult> {
     .updateTable("rss_staging as s").from("ranked as r").set({ body: "", tombstoned_at: sql`now()` })
     .whereRef("r.id", "=", "s.id").where("r.rn", ">", KEEP_FLOOR_PER_SOURCE)
     // A save whose note is in the trash no longer keeps the article.
-    .where(sql<boolean>`NOT EXISTS (SELECT 1 FROM content_nodes sn WHERE sn.id = s.saved_node_id AND ${sql.raw(liveNodeSql("sn"))})`)
+    .where(sql<boolean>`NOT ${sql.raw(SAVED_BY_ANYONE_SQL)}`)
     .where("s.seen_at", "is not", null)
     .where(sql<boolean>`s.seen_at <= now() - make_interval(days => ${TOMBSTONE_AFTER_SEEN_DAYS}::int)`)
     .executeTakeFirst();

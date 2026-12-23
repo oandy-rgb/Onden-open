@@ -174,11 +174,9 @@ export function schemeColors(accent: string, mode: SchemeMode, tint: number): Sc
 // colour on the page ≥ 4.5 (palette.test.ts checks them for the presets and
 // random seeds).
 
-export type AppSeed = { accent: string; paper: string };
+import { DEFAULT_APP_SEED, type AppSeed } from "./appLook.js";
 
-/** The app's own look (「赭紅墨」). styles/tokens.css holds this seed's colours;
- *  frontend's appColors.test.ts checks the two agree. */
-export const DEFAULT_APP_SEED: AppSeed = { accent: "#9c3a48", paper: "#f8f4ec" };
+export { DEFAULT_APP_SEED, type AppSeed };
 
 /** The presets Settings › Appearance › Colours offers, in order. */
 export const APP_COLOR_PRESETS: ReadonlyArray<{ id: string } & AppSeed> = [

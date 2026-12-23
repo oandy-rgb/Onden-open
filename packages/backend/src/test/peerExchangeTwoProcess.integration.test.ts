@@ -28,7 +28,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { buildDatabase } from "./helpers/databaseBuild.js";
-import { Browser, centreEnvOf, freePort, QUIET_CHILD, TRANSPORT_ON_IN_TEST, waitForHealth } from "./helpers/peerProcesses.js";
+import { Browser, centreEnvOf, EXCHANGE_STEPS, ExchangeGate, freePort, GATE_CLOSED, QUIET_CHILD, TRANSPORT_ON_IN_TEST, waitForHealth } from "./helpers/peerProcesses.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -59,23 +59,15 @@ type Fault =
   | { kind: "rewriteRequest"; fn: Rewrite }
   | { kind: "rewriteAnswer"; fn: Rewrite };
 
-const EXCHANGE_STEPS = new Set(["/api/peer/have", "/api/peer/pull", "/api/peer/push"]);
-
 /** Between the device and the centre. Every request is read whole and passed on; the next request of a path can have one fault done to it.
- *  ONE EXCHANGE AT A TIME, THE TEST'S: the device also exchanges by itself (services/peerSchedule.ts: at start, after its writes, every two minutes, before it
- *  closes), which would take a fault meant for the test's exchange or bring what a refusal kept out. An exchange's steps pass only after a `have` that came
- *  with a ticket (`allowOne`, given just before the test asks the device to exchange); any other is answered with a code the schedule does not know, which
- *  stops it until an exchange by hand goes through (§2.5). Exchanges run one at a time on the device, so the pull and push after an admitted `have` are its. */
+ *  Exchanges pass only while the test asks for one (ExchangeGate). */
 class Proxy {
   server!: Server;
   port = 0;
   private faults = new Map<string, Fault>();
-  private tickets = 0;
-  private admitted = false;
+  readonly gate = new ExchangeGate();
   /** Every exchange step that reached this proxy, in order (gated or not). */
   readonly asked: string[] = [];
-  allowOne() { this.tickets = 1; }
-  closeGate() { this.tickets = 0; }
   /** The faults that did happen, in order ("<kind> <path>"): a step that failed for another reason did not prove what it meant to. */
   readonly fired: string[] = [];
   /** What the centre answered a request sent the second time (sendTwice). */
@@ -104,10 +96,9 @@ class Proxy {
       req.on("end", () => void (async () => {
         const path = req.url ?? "";
         if (EXCHANGE_STEPS.has(path)) this.asked.push(path);
-        if (path === "/api/peer/have") { this.admitted = this.tickets > 0; this.tickets = 0; }
-        if (EXCHANGE_STEPS.has(path) && !this.admitted) {
+        if (!this.gate.lets(path)) {
           res.writeHead(409, { "content-type": "application/json" });
-          res.end(JSON.stringify({ error: "test_gate_closed" }));
+          res.end(JSON.stringify({ error: GATE_CLOSED }));
           return;
         }
         const fault = this.faults.get(path);
@@ -211,8 +202,7 @@ describe.skipIf(!isTestDatabase())("the faults of an exchange between two proces
 
   /** One 「現在同步」 on the device: its report (`done`, or the step and the code where it stopped). */
   const exchange = async () => {
-    proxy.allowOne();
-    const res = await device.call("/api/peer/hub/exchange", { method: "POST" }).finally(() => proxy.closeGate());
+    const res = await proxy.gate.during(() => device.call("/api/peer/hub/exchange", { method: "POST" }));
     expect(res.status, res.text).toBe(200);
     if (process.env.DEBUG_PEER && !res.json.done) console.log("EXCHANGE", JSON.stringify(res.json), "\nDEVICE LOG", deviceProc?.log.join("").slice(-3000));
     return res.json as { done: boolean; step?: string; code?: string; pulled?: { stored: number }; pushed?: { stored: number } };

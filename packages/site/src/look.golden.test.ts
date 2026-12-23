@@ -12,12 +12,12 @@ const SCHEME_CHOICES: SiteScheme[] = ["system", "light", "dark"];
 describe("styleCss golden", () => {
   const out: Record<string, string> = {};
   for (const preset of STYLE_PRESET_NAMES) for (const accent of ACCENT_SWATCHES) for (const scheme of SCHEME_CHOICES) {
-    out[`${preset} ${accent} ${scheme}`] = styleCss({ preset, accent, scheme }, ".site-scope");
+    out[`${preset} ${accent} ${scheme}`] = styleCss({ preset, accent, scheme }, ".site-scope", { oldHomePage: true });
   }
   it("covers 4 presets × 6 swatches × 3 schemes", () => {
     expect(Object.keys(out)).toHaveLength(72);
   });
-  it("is byte for byte what the published site has always got", () => {
+  it("is byte for byte what the old free-form home page has always got", () => {
     expect(out).toMatchSnapshot();
   });
 });

@@ -14,10 +14,10 @@ import { HeadingBar } from "../HeadingBar";
 import { Link, Pressable } from "../ui";
 import { formatSiteDay, makeT, type PublishedNode } from "../templates";
 import {
-  type articleContent, articlesOf, byUpdated, featuredOf, firstOf, firstSentence, footnotesOf, groupByYear, introNoteOf, maturityOf, metaPieces, recentOf, topicsOf, WIDGET_LIST_MAX, yearOfDay,
+  type articleContent, articlesOf, byUpdated, featuredOf, firstOf, firstSentence, groupByYear, introNoteOf, maturityOf, metaPieces, recentOf, topicsOf, WIDGET_LIST_MAX, yearOfDay, listDay,
 } from "./siteWidgetData";
 import {
-  adjacentNotes, backlinksOf, hasBody, noteTree, notePath, pathIfAmbiguous, tagPageByName, tagPath, isoDay, type Backlink, type SiteData, type TreeItem,
+  adjacentNotes, backlinksOf, hasBody, noteTree, notePath, pathIfAmbiguous, tagPageByName, tagPath, type Backlink, type SiteData, type TreeItem,
 } from "./siteModel";
 import { TreeList, type NoteLink } from "./SpaceNavigation";
 import { nodeOf } from "../../lib/nodeIndex";
@@ -51,8 +51,6 @@ const cx = (...names: (string | false | undefined | null)[]) => names.filter(Boo
 const href = (ctx: BoxContext, note: PublishedNode) => notePath(ctx.data.nodes, note.slug);
 const localeOf = (ctx: BoxContext): string | undefined => (typeof ctx.data.site.locale === "string" ? ctx.data.site.locale : undefined);
 const dayText = (ctx: BoxContext, day: string, monthDay = false) => formatSiteDay(day, localeOf(ctx), monthDay);
-const updatedText = (ctx: BoxContext, note: PublishedNode) =>
-  note.updated_at ? ctx.t("updated").replace("{date}", dayText(ctx, isoDay(note.updated_at, ctx.data.timeZone, ctx.data.dayStartHour))) : "";
 const Title = ({ children }: { children: ReactNode }) => <h2 className="s-w__title">{children}</h2>;
 
 /** The folders a note sits in, next to its title, when another note has the same title: six 「講義」 are told apart by their course. */
@@ -66,8 +64,8 @@ export function NoteRows({ notes, ctx, summary }: { notes: readonly PublishedNod
     <ul className="s-list s-list--notes">
       {notes.map((n) => (
         <li key={n.id}>
-          <Link href={href(ctx, n)}>{n.title}</Link><PathHint note={n} ctx={ctx} />
-          <time className="s-date">{updatedText(ctx, n)}</time>
+          <span className="s-row__name"><Link href={href(ctx, n)}>{n.title}</Link><PathHint note={n} ctx={ctx} /></span>
+          <time className="s-date">{n.updated_at ? listDay(ctx.data, n.updated_at) : ""}</time>
           {summary ? <p className="s-row__summary">{noteSummary(n.markdown, { title: n.title, maxLen: 80 })}</p> : null}
         </li>
       ))}
@@ -120,7 +118,7 @@ function MetaLine({ variant, ctx }: { variant: string; ctx: BoxContext }) {
   const { design } = ctx.data;
   const directory = ctx.liveDesign ?? design;
   const explicit = ["date-tags", "all", "tags", "reading-tags"].includes(variant);
-  const automatic = design.reading.space && variant === "date-reading" && directory.boxes["tag.list"] !== null;
+  const automatic = variant === "date-reading" && directory.boxes["tag.list"] !== null;
   const tags = explicit || automatic ? p.tags.map(name => {
     const tag = tagPageByName(design, name);
     const page = tag && directory.tag_pages[tag.id];
@@ -153,12 +151,53 @@ function YearGroups({ notes, ctx }: { notes: readonly PublishedNode[]; ctx: BoxC
           {year ? <h3 className="s-year__label">{year}</h3> : null}
           <ul className="s-list s-list--notes">
             {inYear.map(({ node, day }) => (
-              <li key={node.id}><Link href={href(ctx, node)}>{node.title}</Link><PathHint note={node} ctx={ctx} /><time className="s-date" dateTime={day}>{dayText(ctx, day, true)}</time></li>
+              <li key={node.id}><span className="s-row__name"><Link href={href(ctx, node)}>{node.title}</Link><PathHint note={node} ctx={ctx} /></span><time className="s-date" dateTime={day}>{dayText(ctx, day, true)}</time></li>
             ))}
           </ul>
         </div>
       ))}
     </>
+  );
+}
+
+/** The article's contents, the right column of its page. */
+export function Contents({ ctx }: { ctx: BoxContext }) {
+  return (
+    <nav className="s-toc" aria-label={ctx.t("onThisPage")}>
+      <ul>{(ctx.article?.toc ?? []).map((e) => (
+        <li key={e.id} className={e.level === 3 ? "s-toc__sub" : e.level === 1 ? "s-toc__chapter" : undefined}>
+          <Link href={e.href}><HeadingBar level={e.level} />{e.text}</Link>
+        </li>
+      ))}</ul>
+    </nav>
+  );
+}
+
+/** Every published note, the left column of each page. */
+export function NoteTreeList({ ctx }: { ctx: BoxContext }) {
+  return (
+    <nav className="s-tree" aria-label={ctx.t("allNotes")}>
+      <TreeList items={treeLinks(noteTree(ctx.data.nodes), ctx.data.nodes, ctx.node?.id)} />
+    </nav>
+  );
+}
+
+/** The site's tags under the note tree, as the app's sidebar lists a person's: only tags that
+ *  have a page on the site, counting the notes on that page. */
+export function SiteTagList({ ctx, titled }: { ctx: BoxContext; /** Under the note tree the list needs its own label; alone it has the column's. */ titled: boolean }) {
+  const topics = topicsOf(ctx.data);
+  if (!topics.length) return null;
+  return (
+    <nav className="s-space-tags" aria-label={ctx.t("topics")}>
+      {titled && <h3>{ctx.t("topics")}</h3>}
+      <ul>{topics.map((topic) => (
+        <li key={topic.id}>
+          <Link href={tagPath(topic.slug)} aria-current={ctx.tag?.id === topic.id ? "page" : undefined}>
+            <span aria-hidden="true">#</span>{topic.name}<span className="s-count">{topic.count}</span>
+          </Link>
+        </li>
+      ))}</ul>
+    </nav>
   );
 }
 
@@ -171,8 +210,8 @@ export const WIDGET_RENDERERS: Record<string, WidgetRenderer> = {
     const paragraph = firstParagraph(note);
     return (
       <>
-        {ctx.data.design.reading.space && <h1 className="s-intro__title"><Link href={href(ctx, note)}>{note.title}</Link></h1>}
-        <div className="s-prose s-intro" data-note={note.id} data-user-content={ctx.editing ? true : undefined}>
+        <h1 className="s-intro__title"><Link href={href(ctx, note)}>{note.title}</Link></h1>
+        <div className="s-prose s-intro obsidian-preview--md" data-note={note.id} data-user-content={ctx.editing ? true : undefined}>
           {ctx.meta.renderMarkdown(variant === "sentence" ? firstSentence(paragraph) : paragraph)}
         </div>
       </>
@@ -224,7 +263,7 @@ export const WIDGET_RENDERERS: Record<string, WidgetRenderer> = {
           <Title>{ctx.t("allArticles")}</Title>
           <ul className="s-list s-list--notes">
             {firstOf(notes, WIDGET_LIST_MAX).map((n) => (
-              <li key={n.id}><Link href={href(ctx, n)}>{n.title}</Link><PathHint note={n} ctx={ctx} /><Maturity node={n} t={ctx.t} /><time className="s-date">{updatedText(ctx, n)}</time></li>
+              <li key={n.id}><span className="s-row__name"><Link href={href(ctx, n)}>{n.title}</Link><PathHint note={n} ctx={ctx} /><Maturity node={n} t={ctx.t} /></span><time className="s-date">{n.updated_at ? listDay(ctx.data, n.updated_at) : ""}</time></li>
             ))}
           </ul>
         </>
@@ -269,39 +308,6 @@ export const WIDGET_RENDERERS: Record<string, WidgetRenderer> = {
     );
   },
   meta: (variant, ctx) => <MetaLine variant={variant} ctx={ctx} />,
-  toc(_variant, ctx) {
-    const toc = ctx.article?.toc ?? [];
-    const { space } = ctx.data.design.reading;
-    return (
-      <nav className="s-toc" aria-label={ctx.t("onThisPage")}>
-        {!space && <h2 className="s-frame-label">{ctx.t("onThisPage")}</h2>}
-        <ul>{toc.map((e) => (
-          <li key={e.id} className={e.level === 3 ? "s-toc__sub" : e.level === 1 ? "s-toc__chapter" : undefined}>
-            <Link href={e.href}>{space && <HeadingBar level={e.level} />}{e.text}</Link>
-          </li>
-        ))}</ul>
-      </nav>
-    );
-  },
-  sidenotes(_variant, ctx) {
-    const notes = ctx.node ? footnotesOf(ctx.node.markdown) : [];
-    return (
-      <div className="s-sidenotes" data-pagefind-ignore="">
-        <h2 className="s-frame-label">{ctx.t("sideNotes")}</h2>
-        <ol>{notes.map((n) => <li key={n.label}>{ctx.meta.renderMarkdown(n.text)}</li>)}</ol>
-      </div>
-    );
-  },
-  tree(_variant, ctx) {
-    return (
-      <nav className="s-tree" aria-label={ctx.t("allNotes")}>
-        <TreeList
-          items={treeLinks(noteTree(ctx.data.nodes), ctx.data.nodes, ctx.node?.id)}
-          foldable={!!ctx.data.design.reading.space}
-        />
-      </nav>
-    );
-  },
   backlinks(variant, ctx) {
     const entries = ctx.node ? backlinksOf(ctx.node, ctx.data.nodes, ctx.data.edges) : [];
     return (
@@ -324,7 +330,7 @@ export const WIDGET_RENDERERS: Record<string, WidgetRenderer> = {
   tagdesc(_variant, ctx) {
     const note = ctx.tag ? nodeOf(ctx.data, ctx.tag!.id) : undefined;
     const body = note ? bodyAfterTitle(note.markdown, note.title) : "";
-    return body.trim() === "" ? null : <div className="s-tag__description s-prose">{ctx.meta.renderMarkdown(body)}</div>;
+    return body.trim() === "" ? null : <div className="s-tag__description s-prose obsidian-preview--md">{ctx.meta.renderMarkdown(body)}</div>;
   },
   tagnotes(variant, ctx) {
     const page = ctx.tag?.page;
@@ -341,8 +347,8 @@ export const WIDGET_RENDERERS: Record<string, WidgetRenderer> = {
             <ul className="s-list s-list--notes">
               {[...rows].sort((a, b) => compareText(b.date, a.date)).map((r) => (
                 <li key={r.id}>
-                  <Link href={ctx.meta.hrefFor(r.slug)}>{r.title}</Link>
-                  {r.date ? <time className="s-date" dateTime={r.date}>{dayText(ctx, r.date)}</time> : null}
+                  <span className="s-row__name"><Link href={ctx.meta.hrefFor(r.slug)}>{r.title}</Link></span>
+                  {r.date ? <time className="s-date" dateTime={r.date}>{dayText(ctx, r.date, true)}</time> : null}
                   {variant === "summary" && r.excerpt ? <p className="s-row__summary">{r.excerpt}</p> : null}
                 </li>
               ))}
@@ -392,7 +398,7 @@ export function Box({ id, ctx, as: Tag = "div", className, boxes }: { id: BoxId;
     return [(
       <Wrapper
         key={index}
-        className={cx("s-w", `s-w--${widget.id}`, `s-w--${pick.variant}`, widget.narrow === "hide" && "s-w--narrow-hide")}
+        className={cx("s-w", `s-w--${widget.id}`, `s-w--${pick.variant}`)}
         data-widget={widget.id} data-variant={pick.variant} data-box={id} data-index={index}
       >
         {body}
@@ -402,7 +408,7 @@ export function Box({ id, ctx, as: Tag = "div", className, boxes }: { id: BoxId;
   if (drawn.length === 0 && !ctx.editing) return null;
   const canAdd = ctx.editing?.addLabel !== undefined && isListBox(id) && picks.length < spec.max;
   return (
-    <Tag className={cx("s-box", `s-box--${id.replace(".", "-")}`, className, drawn.length === 0 && "s-box--empty")} data-box={id} data-fold={spec.narrow}>
+    <Tag className={cx("s-box", `s-box--${id.replace(".", "-")}`, className, drawn.length === 0 && "s-box--empty")} data-box={id}>
       {drawn.length > 0 || isListBox(id) ? drawn : <div className="s-w s-w--empty" data-box={id} data-index={0}>{ctx.editing?.emptyLabel}</div>}
       {canAdd ? <Pressable className="s-w s-w--add" data-box={id} data-index={picks.length} data-add="">{ctx.editing?.addLabel}</Pressable> : null}
     </Tag>

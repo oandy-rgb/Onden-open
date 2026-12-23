@@ -16,17 +16,14 @@ async function visitTreeCopies(browser: Browser, page: Page, info: TestInfo, vis
   } finally { await reader.close(); }
 }
 
-for (const nested of [false, true]) test(nested
-  ? "space trees match sidebar title indents through depth eight and keep deeper notes reachable"
-  : "flat space trees keep the same sidebar title column without any branch arrows", async ({ page, browser, makeSiteNote }, info) => {
+test("space trees match sidebar title indents through depth eight and keep deeper notes reachable", async ({ page, browser, makeSiteNote }, info) => {
   const notes: { id: string; slug: string; title: string }[] = [];
   let parentId: string | undefined;
-  const count = nested ? 11 : 2;
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < 11; i++) {
     const title = `第${i}節`;
     const note = await makeSiteNote(title, `內容 ${i}`, { parentId });
     notes.push({ ...note, title });
-    if (nested) parentId = note.id;
+    parentId = note.id;
   }
   const leaf = notes.at(-1)!;
   // Measure the first glyph's origin. Links and buttons have different hit areas.
@@ -60,8 +57,8 @@ for (const nested of [false, true]) test(nested
   const desktop = await app(1280);
   const phone = await app(390);
   expect(phone).toEqual(desktop);
-  expect(desktop.indent).toEqual(notes.map((_, i) => nested ? i * 16 : 0));
-  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } });
+  expect(desktop.indent).toEqual(notes.map((_, i) => i * 16));
+  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
   await publishSite(page.request);
   const visit = async (tab: Page, source: "live" | "zip") => {
     await tab.goto(source === "live" ? new URL(`/site/${leaf.slug}`, BASE).href
@@ -70,8 +67,7 @@ for (const nested of [false, true]) test(nested
     for (const width of [1280, 390, 320]) {
       await tab.setViewportSize({ width, height: 920 });
       if (width === 390) await tab.locator(".s-space-notes .s-space-fold summary").click();
-      await expect(tree.locator("details[open]")).toHaveCount(nested ? 8 : 0);
-      if (!nested) await expect(tree.locator("summary")).toHaveCount(0);
+      await expect(tree.locator("details[open]")).toHaveCount(8);
       const xs = [];
       for (const note of notes) {
         const link = tree.getByRole("link", { name: note.title, exact: true });
@@ -95,14 +91,7 @@ for (const nested of [false, true]) test(nested
     }
     const previous = notes.at(-2)!;
     const link = tree.getByRole("link", { name: previous.title, exact: true });
-    if (nested) await link.click();
-    else {
-      // The space left of a flat title must still open the article.
-      const box = await link.boundingBox();
-      expect(box!.x).toBe(12);
-      expect(box!.height).toBeGreaterThanOrEqual(44);
-      await link.tap({ position: { x: 6, y: 22 } });
-    }
+    await link.click();
     await expect(tab.locator("article h1")).toHaveText(previous.title);
   };
   await visitTreeCopies(browser, page, info, visit);
@@ -141,7 +130,7 @@ test("space tree type distinguishes branches from leaves even on the current art
     { size: 13, weight: "600", current: false },
     { size: 13, weight: "400", current: false },
   ]);
-  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } });
+  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
   await publishSite(page.request);
   const visit = async (tab: Page, source: "live" | "zip") => {
     await tab.goto(source === "live" ? new URL(`/site/${leaf.slug}`, BASE).href

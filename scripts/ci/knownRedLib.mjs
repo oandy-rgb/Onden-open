@@ -35,14 +35,18 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const POSTGRES_SHARDS = 12;
 /** The one shard that also runs the frontend files that need a database (ci.yml: `matrix.shard == 1`). */
 export const FRONTEND_DATABASE_SHARD = 1;
+/** How many shards `backend-unit` in ci.yml deals the backend's no-database run out to (unitShardProblems checks ci.yml against it). */
+export const UNIT_SHARDS = 4;
+
 /**
  * The required jobs that run vitest, the artifact each uploads, and its test steps with the results file each writes
  * (ONDEN_TEST_RESULTS, scripts/lib/testResultsReporter.mjs). A red required job outside this table, or a failed step
  * that is not one of its test steps, has no per-test results: the merge gate never lets it through.
  */
 export const RESULT_JOBS = [
-  { job: "Backend — lint · typecheck · unit", artifact: "test-results-backend",
-    steps: { "Unit tests (no database)": "backend-unit.json", "Tests that only run on PGlite": "backend-pglite.json" } },
+  { job: "Backend — lint · typecheck · PGlite", artifact: "test-results-backend", steps: { "Tests that only run on PGlite": "backend-pglite.json" } },
+  ...Array.from({ length: UNIT_SHARDS }, (_, i) => i + 1).map((n) => ({ job: `Backend — lint · typecheck · unit (${n}/${UNIT_SHARDS})`,
+    artifact: `test-results-backend-unit-${n}`, steps: { "Unit tests (no database)": "backend-unit.json" } })),
   ...Array.from({ length: POSTGRES_SHARDS }, (_, i) => i + 1).map((n) => ({ job: `Backend — real Postgres (${n}/${POSTGRES_SHARDS})`, artifact: `test-results-backend-postgres-${n}`,
     steps: { [`Suite on real Postgres (shard ${n} of ${POSTGRES_SHARDS})`]: "backend-postgres.json",
       ...(n === FRONTEND_DATABASE_SHARD ? { "Frontend tests that need a database": "frontend-database.json" } : {}) } })),
@@ -339,6 +343,40 @@ export function ciResultsProblems(yaml) {
   return problems;
 }
 
+/** The lines of one job of ci.yml, or null when there is no such job. */
+function jobBlock(yaml, key) {
+  const lines = yaml.split("\n");
+  const start = lines.findIndex((l) => l === `  ${key}:`);
+  if (start < 0) return null;
+  const next = lines.findIndex((l, i) => i > start && /^ {2}[\w-]+:\s*$/.test(l));
+  return lines.slice(start, next < 0 ? lines.length : next).join("\n");
+}
+/** The shard numbers a job's `matrix.shard` lists, as written. */
+function matrixShards(yaml, key) {
+  const listed = /^ {8}shard: \[([^\]]*)\]\s*$/m.exec(jobBlock(yaml, key) ?? "")?.[1];
+  return listed === undefined ? [] : listed.split(",").map((x) => x.trim());
+}
+
+/**
+ * The backend unit shards of ci.yml (`backend-unit`) against UNIT_SHARDS: the matrix lists shards 1..N, the test step asks
+ * scripts/ci/pgShardPlan.mjs for its own list out of N and hands exactly that to `npm run test:no-db`, and nothing lets a shard
+ * skip it. That the jobs are all counted by the merge gate is postgresShardProblems' GREEN_RUN_WANT check. One message per problem.
+ */
+export function unitShardProblems(yaml) {
+  const block = jobBlock(yaml, "backend-unit");
+  if (block === null) return ["ci.yml 沒有 backend-unit 這個工作"];
+  const problems = [];
+  const shards = matrixShards(yaml, "backend-unit");
+  if (shards.join() !== Array.from({ length: UNIT_SHARDS }, (_, i) => String(i + 1)).join()) problems.push(`backend-unit 的 matrix.shard 要列出 1 到 ${UNIT_SHARDS}（UNIT_SHARDS），現在是 [${shards.join(", ")}]：少一個分片，那一片的測試就沒人跑`);
+  const suite = /- name: Unit tests \(no database\)\n(?:(?! {6}- ).*\n?)*/.exec(block)?.[0] ?? "";
+  const dealt = /files=\$\(node \.\.\/\.\.\/scripts\/ci\/pgShardPlan\.mjs unit \$\{\{ matrix\.shard \}\} (\d+)\)/.exec(suite)?.[1];
+  if (dealt !== String(UNIT_SHARDS)) problems.push(`backend-unit 的測試步驟要用 pgShardPlan.mjs unit \${{ matrix.shard }} ${UNIT_SHARDS} 算出這一片的檔案，現在是 ${dealt === undefined ? "找不到" : `/${dealt}`}`);
+  const runs = suite.split("\n").filter((l) => /npm run test|vitest run/.test(l)).map((l) => l.trim());
+  if (runs.length !== 1 || runs[0] !== "npm run test:no-db -- $files") problems.push(`backend-unit 的測試步驟要剛好跑一次「npm run test:no-db -- $files」，現在是 ${runs.length ? runs.join("；") : "找不到"}`);
+  if (/\n\s+if:/.test(suite)) problems.push("backend-unit 的測試步驟不能有 if:（一片不跑就等於那片的檔案沒人跑）");
+  return problems;
+}
+
 /**
  * The real-Postgres shards of ci.yml against POSTGRES_SHARDS and the required-job count (scripts/ci/greenRunLib.sh, `greenRun` is its text):
  * the matrix lists shards 1..N, the suite step asks scripts/ci/pgShardPlan.mjs for shard `matrix.shard` of N and hands exactly that list to
@@ -371,7 +409,7 @@ export function postgresShardProblems(yaml, greenRun) {
   const want = Number(/^GREEN_RUN_WANT=(\d+)/m.exec(greenRun)?.[1]);
   if (!required || !Number.isInteger(want)) return [...problems, "scripts/ci/greenRunLib.sh 讀不到 GREEN_RUN_REQUIRED 或 GREEN_RUN_WANT"];
   const pattern = new RegExp(required);
-  const started = jobsIn(yaml).flatMap((j) => (j.name.includes("${{ matrix.shard }}") ? shards.map((n) => j.name.replaceAll("${{ matrix.shard }}", n)) : [j.name])).filter((n) => pattern.test(n));
+  const started = jobsIn(yaml).flatMap((j) => (j.name.includes("${{ matrix.shard }}") ? matrixShards(yaml, j.key).map((n) => j.name.replaceAll("${{ matrix.shard }}", n)) : [j.name])).filter((n) => pattern.test(n));
   if (started.length !== want) problems.push(`ci.yml 啟動的必跑工作有 ${started.length} 個，greenRunLib.sh 的 GREEN_RUN_WANT 是 ${want}：兩邊要一樣（分片數改了就一起改）`);
   return problems;
 }

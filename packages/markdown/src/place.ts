@@ -207,6 +207,19 @@ export function readResolvedPlaceLink(pasted: string, target: string): PlaceLink
  *  plugins read. The name is the note's to say in its text; only the coordinates go. */
 export const PLACE_EXPORT_KEY = "location";
 
+/** The coordinates a `location` field of an imported file holds, or null when it is not a pair of coordinates (「台北」,
+ *  three numbers), which stays the author's own field. A file cannot say who wrote a pair, and a doubtful one is private:
+ *  any two numbers that name a point are read as a place, in Onden's order or, when only that one fits (GeoJSON's
+ *  `[lng, lat]`), the other. A list of two, or one text 「lat, lng」 with or without brackets. */
+export function readImportedPlace(value: string | string[] | undefined): Pick<Place, "lat" | "lng"> | null {
+  const text = Array.isArray(value)
+    ? (value.length === 2 ? value.join(",") : value.length === 1 ? value[0]! : "")
+    : (value ?? "");
+  // Runs of spaces first become one: PAIR backtracks over them, and a file's field has no length limit.
+  const m = PAIR.exec(text.replace(/\s+/g, " ").trim().replace(/^\[(.*)\]$/, "$1").trim());
+  return m ? pairOf(m[1]!, m[2]!) ?? pairOf(m[2]!, m[1]!) : null;
+}
+
 /** The export's line for a place (a flow list of two numbers, not the quoted strings entryFor would write). */
 export const placeExportEntry = (place: Pick<Place, "lat" | "lng">): { key: string; lines: string[] } =>
   ({ key: PLACE_EXPORT_KEY, lines: [`${PLACE_EXPORT_KEY}: [${round6(place.lat)}, ${round6(place.lng)}]`] });

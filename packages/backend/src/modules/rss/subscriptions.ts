@@ -26,6 +26,7 @@ import { seenSql } from "./items.js";
 import { notMutedSql } from "./mutes.js";
 import { articlePrefixes } from "./sourcePrefix.js";
 import { liveNodeSql, liveTagNodeSql, tagNodeSql } from "../../spine/nodeSql.js";
+import { SAVED_BY_ANYONE_SQL } from "./savedNotes.js";
 
 
 export type SubscribeInput = {
@@ -197,7 +198,7 @@ function defaultJson(d: { tagIds: string[]; parentId: string | null; origin: str
 export async function unsubscribe(actor: ActorCtx, workspaceId: string, sourceId: string): Promise<Answer> {
   return changeSource(actor, workspaceId, sourceId, async (source) => {
     const staged = db.selectFrom("rss_staging as s")
-      .select(["s.tombstoned_at", sql<boolean>`EXISTS (SELECT 1 FROM content_nodes sn WHERE sn.id = s.saved_node_id AND ${sql.raw(liveNodeSql("sn"))})`.as("live")])
+      .select(["s.tombstoned_at", sql<boolean>`${sql.raw(SAVED_BY_ANYONE_SQL)}`.as("live")])
       .where("s.workspace_id", "=", workspaceId).where("s.subscription_id", "=", sourceId).as("x");
     const counts = await db.selectFrom(staged)
       .select([sql<string>`count(*) FILTER (WHERE live)`.as("kept"), sql<string>`count(*) FILTER (WHERE NOT live AND tombstoned_at IS NULL)`.as("cleared")])

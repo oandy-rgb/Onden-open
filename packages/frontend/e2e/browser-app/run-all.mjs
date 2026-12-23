@@ -134,6 +134,8 @@ const FEATURES = [
   // A window whose edges the system covers (status bar of an installed web app, a notch, the gesture bar): the top bar, the page, the bottom bar and
   // the modes without a bar keep clear of them, and with no insets the layout is the old one (--onden-safe-* set by the test; safeArea.mjs).
   ["safeArea.mjs"],
+  // An installed web app on Android whose window lies under the status bar while the browser reports no inset (issue #3051): 24px is assumed.
+  ["statusBar.mjs"],
   // The local edition has no sign-out and no membership gate, even with a check that never finishes (2026-11-23 owner report).
   ["localEditionNoGate.mjs"], ["localEditionNoGate.mjs", "mobile-chrome"],
   // The app opened again in the same tab, or brought back with back/forward, opens; a second tab really open at once is still kept out (issue #2165).
@@ -162,6 +164,8 @@ const FEATURES = [
   // sample's, the page gets a text layer, a word is selected, 「劃線」 marks it and the mark stays after a reload, search finds it.
   // Here (daily), not on every pull request: the recogniser and its language data are megabytes to load.
   ["scanOcr.mjs"], ["scanOcr.mjs", "tablet"],
+  // A new note's `# 標題⏎⏎內文` typed at once on fresh pages in WebKit: the first character after the newlines stays where it was typed; in Pixel 5 emulation a typed list keeps its order.
+  ["typeAfterNewlines.mjs", "webkit"], ["typeAfterNewlines.mjs", "pixel"],
   // Text boxes and pictures on a 「手寫」 tab with PDF pages: put in, moved, sized, kept across a reload, gone with a deleted page and
   // back with its undo (desktop and the tablet size; emulation, not the device).
   ["handwritingLayers.mjs", "chromium"], ["handwritingLayers.mjs", "tablet"],

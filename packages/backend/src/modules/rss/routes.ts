@@ -79,6 +79,8 @@ function itemJson(row: StagingRow) {
     id: row.id,
     title: row.title,
     source_id: row.subscription_id,
+    /** The article's own identity in its feed: the client derives the id of its offline save from it (derivedIdName.rssSavedNote). */
+    guid: row.guid,
     url: row.url,
     published_at: row.published_at,
     fetched_at: row.fetched_at,

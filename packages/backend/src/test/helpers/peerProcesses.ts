@@ -1,4 +1,4 @@
-// What the multi-process tests of the owner's own devices share (peerJoinTwoProcess, peerHubRestoreThreeProcess): a free port, waiting for a process to answer,
+// What the multi-process tests of the owner's own devices share (peerJoinTwoProcess, peerHubRestoreThreeProcess, …): a free port, waiting for a process to answer,
 // a person's browser on one server (it keeps the sign-in cookie), and the environment a centre runs with. Each test starts its own processes.
 import type { ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -91,5 +91,30 @@ export class Browser {
     const res = await this.call("/api/fresh-proof", { method: "POST", body: { purpose, evidence: { kind: "password", password: PASSWORD } } });
     expect(res.status, res.text).toBe(200);
     return res.json.ticket as string;
+  }
+}
+
+/** What the gate answers a step it does not let through: a code the device's schedule does not know, so it stops until an exchange by hand goes through. */
+export const GATE_CLOSED = "test_gate_closed";
+/** The three requests of one exchange, in order. */
+export const EXCHANGE_STEPS: ReadonlySet<string> = new Set(["/api/peer/have", "/api/peer/pull", "/api/peer/push"]);
+/** For a proxy between a device and its centre: exchanges go through only while the test asks for one. The device also exchanges by itself
+ *  (services/peerSchedule.ts), which would take a fault meant for the test's exchange or bring what a refusal kept out.
+ *  An exchange is let through whole or not at all, by whether the gate was open at its first step. One of the schedule's that starts while the gate is open
+ *  goes through as well: the device runs one at a time, so the test's then follows it. (The gate once let through only the first to come; that was now and
+ *  then the schedule's, and the test's own was refused.)
+ *    const res = await gate.during(() => device.call("/api/peer/hub/exchange", { method: "POST" })); */
+export class ExchangeGate {
+  private open = false;
+  private through = false;
+  async during<T>(press: () => Promise<T>): Promise<T> {
+    this.open = true;
+    try { return await press(); } finally { this.open = this.through = false; }
+  }
+  /** Whether a request the proxy got may go on to the centre (a request that is no step of an exchange always may). */
+  lets(path: string): boolean {
+    if (!EXCHANGE_STEPS.has(path)) return true;
+    if (path === "/api/peer/have") this.through = this.open;
+    return this.through;
   }
 }

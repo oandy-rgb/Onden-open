@@ -1,5 +1,5 @@
 // The published pages' data and bodies. Pages and loaders import from here.
-export { ArticleFrame, GraphFrame, HomeBody, RecentFrame, SiteFoot, SiteHeader, TagFrame, boxContext, siteRenderMeta } from "./SiteFrames";
+export { ArticleFrame, GraphFrame, HomeBody, NotFoundFrame, RecentFrame, SiteFoot, SiteHeader, TagFrame, boxContext, siteRenderMeta } from "./SiteFrames";
 export { articleFacts, siteFacts, tagFacts } from "./siteWidgetData";
 export { Box, WIDGET_RENDERERS, type BoxContext, type WidgetRenderer } from "./SiteWidgets";
 export { makeSiteMarkdown } from "./siteMarkdown";

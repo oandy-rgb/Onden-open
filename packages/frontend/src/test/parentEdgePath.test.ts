@@ -53,11 +53,11 @@ describe("parent lines of a tidied tree", () => {
           });
           expect(path).not.toMatch(/C/);
           const pts = points(path);
-          pts.slice(1).forEach((pt, i) => expect(pt.x === pts[i]!.x || pt.y === pts[i]!.y).toBe(true));
-          for (const other of all) {
-            if (other.id === parent || other.id === kid) continue;
-            pts.slice(1).forEach((pt, i) => expect(segmentHitsRect(pts[i]!, pt, other), `line ${parent}→${kid} crosses ${other.id}`).toBe(false));
-          }
+          const segments = pts.slice(1).map((pt, i) => [pts[i]!, pt] as const);
+          expect(segments.filter(([a, b]) => a.x !== b.x && a.y !== b.y), `slanted parts of ${parent}→${kid}`).toEqual([]);
+          // One assertion per line, not one per card and part: those were most of this test's time.
+          const crossed = all.filter((other) => other.id !== parent && other.id !== kid && segments.some(([a, b]) => segmentHitsRect(a, b, other)));
+          expect(crossed.map((other) => other.id), `cards the line ${parent}→${kid} crosses`).toEqual([]);
           // A child level with its parent has a straight line and no trunk to see.
           const trunk = pts.find((pt, i) => i + 1 < pts.length && pt.x === pts[i + 1]!.x && pt.y !== pts[i + 1]!.y);
           if (trunk) trunks.add(trunk.x);

@@ -1,6 +1,6 @@
 # 側欄與指令面板共用同一套搜尋
 
-> 狀態：現行（最後確認 2026-11-01）
+> 狀態：現行（最後確認 2026-11-18）
 > 涵蓋：packages/frontend/src/lib/data/noteSearch.ts
 > 驗證：packages/frontend/src/test/guards/noteSearch.guard.test.ts#only noteSearch.ts asks the server's search or the local index for notes；packages/frontend/src/test/noteSearch.test.tsx#asks the server first
 
@@ -11,7 +11,7 @@
 
 ## 決定
 
-搜尋筆記只有一個入口：伺服器優先、離線退回本機、最後錯字容忍。
+搜尋筆記只有一個入口：伺服器優先、離線退回本機、最後錯字容忍。**沒有「太短就不問」**：伺服器回答任何一個字以上的文字，本機索引只在離線備援；離線且內文還沒全部下載完時，結果旁說「可能不完整」（`NoteSearchOutcome.bodiesMayBeMissing`，看 `sync_state.bodies_downloaded`），`@`、`((` 選擇器用同一個結果。模糊與語意結果在精確結果之後；語意搜尋（要花一次模型）自己有「至少 2 個字」的門檻（`SEMANTIC_QUERY_MIN_GRAPHEMES`，伺服器與客戶端共用）。
 
 ## 為什麼
 

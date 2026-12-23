@@ -502,9 +502,9 @@ const ALLOW: Record<string, Allow> = {
 const KNOWN_GAPS: Record<string, { legs: ("viewer" | "editor")[]; comment: string }> = {
   "POST /api/rss/items/:id/save": {
     legs: ["viewer"],
-    comment: "A member who may only VIEW the feed's space saves an article: the note lands in their own space (fine), but the "
-      + "shared staging row is stamped saved_node_id = their note, for every reader. A per-reader saved state "
-      + "(like rss_seen) is a schema change, not a local check.",
+    comment: "A member who may only VIEW the feed's space saves an article: the note lands in their own space (fine: it is theirs, "
+      + "one per person). The shared staging row is no longer stamped (2026-11-18: the saved note is found from the notes), so "
+      + "what the sweep still sees is the new note of theirs, which is the intended result of saving.",
   },
 };
 

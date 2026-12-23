@@ -82,6 +82,7 @@ const GATED = {
   "services/blockRefLookup.ts": /readableScopeSql/,       // [[A#^id]] fallback: the named note and every candidate are cut by the caller's read scope in SQL
   "services/blockLinks.ts": /canReadNode[\s\S]*readableScopeSql/, // 段落連結: the target is read only after canReadNode (a hidden note answers like a missing one); the link count is cut by the reader's scope in SQL
   "services/blockCitations.ts": /readableScopeSql/,        // 被引用 N 次: the asked note and every citing note are cut by the caller's read scope in SQL
+  "modules/rss/savedNotes.ts": /readableAmong/,           // the reader's saved note of an article: candidates are the notes carrying the article's identity, and only those readableAmong / canReadRetainedNode lets the reader see are named; savedByAnyoneSql is a count/exists for the sweep and unsubscribe, not served
   "modules/rss/items.ts": /canReadSource/,                // gateItem: one staging item, gated through its source
   "modules/rss/sources.ts": /readableSpaceScopeSql/,      // listSources / getSource: the served source list scoped in SQL by the space rule; findSource is the internal by-id / per-space lookup (D53)
   "modules/rss/subscriptions.ts": /listSources\(/,          // subscription list, OPML export and unseen counts bounded by listSources' read scope (D53)
@@ -139,7 +140,7 @@ const INTERNAL = {
   "services/spaces.ts": "space read rule + shadow comparison: returns id sets and counts for the owner-only shadow report (sample ids only), serves no node content",
   "services/dispatcherQueue.ts": "fetches a node body to dispatch automation; internal queue worker",
   "modules/rss/fetch.ts": "background feed-fetch/retention worker; reads sources + staging to poll/age them, not served",
-  "modules/rss/save.ts": "write path: saving an article after gateItem's read gate; reads the source's tags and the article's existing note under the event lock, serves only the saved note's id",
+  "modules/rss/save.ts": "write path: saving an article after gateItem's read gate; reads the source's tags and the requested note id's existence under the event lock (the reader's own save is found by savedNotes.ts, which reads through the read policy), serves only the saved note's id",
   "modules/rss/sourcePrefix.ts": "reads the article URLs of source ids the caller already gated (subscriptionList's listSources, links.ts after gateItem) to work out each source's prefix; serves only that prefix",
   "modules/rss/staging.ts": "write path: marks staging items seen (a shared-seen space check joins the source note) and links saves; the routes gate each item first, nothing is served",
   "services/eventRestore/tags.ts": "inverse state and preview lookup; restoreEvent/previewRestore assert the tag operation admin gate before invoking",
@@ -294,7 +295,7 @@ const NOTE_DATA_COVERED = {
   "modules/importers/shared/identity.ts": "import write path: the hash of the note being imported (its attributes and `_import_*` stamps), read in the import's transaction; serves nothing",
   "modules/review/service.ts": "the drawing join sits in the review list's statement, over notes the same statement scopes",
   "modules/rss/destination.ts": "the workspace config note's two default keys (tag and parent ids) place a new saved article; ids for a write, never served as data",
-  "modules/rss/save.ts": "write path of a saved article: reads the guid and source of the note an id names, to refuse re-linking any other note; serves nothing",
+  "modules/rss/savedNotes.ts": "the guid and source attributes of the candidate notes only pick which note is this article's save; a candidate is named only after readableAmong / canReadRetainedNode lets the reader see it",
   "modules/rss/sourceSpace.ts": "the workspace config note's source-space id; the caller then checks that the actor can write there",
   "modules/tasks/scheduler.ts": "system job: re-reads a task's status under its row lock before minting the next occurrence; serves nothing",
   "modules/website/index.ts": "answers whether any note is marked for publishing (a boolean), and which notes a lifecycle change touches (ids)",

@@ -194,8 +194,8 @@ describe.skipIf(!isTestDatabase())("rss save destination (DB)", () => {
     expect((await save(items[0]!.id, { destination: { tag_ids: [randomUUID()], parent_id: null } })).body.error).toBe("unknown_tag");
     expect((await save(items[0]!.id, { destination: { tag_ids: [], parent_id: randomUUID() } })).body.error).toBe("parent_not_found");
     // Nothing was saved by the refusals.
-    const staged = await q<{ saved_node_id: string | null }>(`SELECT saved_node_id FROM rss_staging WHERE id = $1`, [items[0]!.id]);
-    expect(staged.rows[0]!.saved_node_id).toBeNull();
+    const made = await q(`SELECT 1 FROM node_attributes WHERE key = '_rss_guid' AND value = (SELECT guid FROM rss_staging WHERE id = $1)`, [items[0]!.id]);
+    expect(made.rows).toHaveLength(0);
 
     const patched = await send("PATCH", `/api/rss/sources/${source}`, { save_default: { tag_ids: [], parent_id: news } });
     expect(patched.status).toBe(422);

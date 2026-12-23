@@ -57,7 +57,7 @@ describe("Node-only modules stay behind their entries", () => {
 
 describe("search SQL lives in services/textSearch.ts", () => {
   it("no other source uses pgroonga's operator or functions", () => {
-    const offenders = sources().filter((f) => rel(f) !== "services/textSearch.ts").filter((f) => /&@~|pgroonga_(score|query_extract_keywords|snippet_html)/.test(readFileSync(f, "utf8"))).map(rel);
+    const offenders = sources().filter((f) => rel(f) !== "services/textSearch.ts").filter((f) => /&@|pgroonga_(score|query_extract_keywords|snippet_html)/.test(readFileSync(f, "utf8"))).map(rel);
     expect(offenders).toEqual([]);
   });
 });

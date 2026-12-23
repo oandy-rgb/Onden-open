@@ -612,8 +612,9 @@ export const moved = movePage("## A\n\n---\n\n## B", 0, 1)?.text;`
 ### 要用網站的式樣公式畫網站頁面以外的東西（簡報）
 
 - 入口：`frontend/src/modules/slides/theme.ts`（`useDeckLook`、`themeStyle`）；`site/src/look.ts`（`deckVars`、`DECK_CANVAS`、`DeckStyle`）　項目 `slides-look`
-- 寫法：`import { themeStyle } from "./modules/slides/theme";
-export const style = themeStyle("paper", null, "light");`
+- 寫法：`import { DEFAULT_APP_LOOK } from "@onden/site/look";
+import { siteLookOf, themeStyle } from "./modules/slides/theme";
+export const style = themeStyle("paper", siteLookOf(null, DEFAULT_APP_LOOK), "light");`
 - 取代：自己寫一套字級、間距與配色公式，或 import @onden/site 的其他部分
 - 為什麼：外觀只有一套公式：簡報與網站共用 @onden/site 的風格與配色，所以長得一家人，網站輸出也不會因此改變（金色測試）。簡報只准從 @onden/site/look 取用。
 
@@ -2316,11 +2317,11 @@ const row = await db.selectFrom("workspaces").select(["time_zone", "day_start_ho
 
 ### 要比對筆記文字、排序並取摘要關鍵字（搜尋）
 
-- 入口：`backend/src/services/textSearch.ts`（`textSearchEngine`、`pgroongaEngine`、`portableEngine`、`parsePortableQuery`）　項目 `be-text-search`
+- 入口：`backend/src/services/textSearch.ts`（`textSearchEngine`、`pgroongaEngine`、`portableEngine`、`parseTextQuery`）　項目 `be-text-search`
 - 寫法：`import { textSearchEngine } from "./services/textSearch.js";
 const params: unknown[] = ["workspace-id"];
 const { match, order, keywords } = (await textSearchEngine()).build("n", "死結 OR 排程", params);`
-- 取代：在 SQL 裡直接寫 &@~、pgroonga_score、pgroonga_query_extract_keywords
+- 取代：在 SQL 裡直接寫 &@、&@~、pgroonga_score、pgroonga_query_extract_keywords
 - 守門：`guard:portableBackend`
 - 為什麼：只有 nodeSearch 用的文字比對一處決定怎麼寫：資料庫裝了 pgroonga 就用它（正式伺服器，行為不變），沒有就用可攜版（ILIKE＋pg_trgm，桌面／瀏覽器／PGlite 測試）。權限範圍 readableScopeSql 仍在同一條 SQL。
 

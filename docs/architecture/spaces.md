@@ -398,7 +398,7 @@ outbox 效果在執行時：若節點已移到關閉該能力的空間、或開�
 | agent 建立頂層筆記 | 必須明確指定 `write_space_ids` 中的一個 |
 | 原生 App 的 System 身分 | 預設空間（它沒有個人空間） |
 
-以上由 `newNoteSpace`（services/spaces.ts）一處決定。新成員不會自動加入任何共享空間（含「共用」）；
+以上由 `newNoteSpace`（services/spaces.ts）一處決定；要在建立前就知道落點（例如 RSS 存檔的派生 id）用同檔的 `whereNewNoteLands`，同一條規則、不檢查寫入權限。新成員不會自動加入任何共享空間（含「共用」）；
 由擁有者或空間管理者在「設定 › 空間」加入（migration 097）。
 
 ### 離線撤權

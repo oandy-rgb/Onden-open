@@ -6,7 +6,7 @@ import { resetAppState } from "../lib/appStore";
 
 const apiMock = vi.fn();
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: (...args: unknown[]) => apiMock(...args) }));
-vi.mock("../lib/localDb", () => ({ searchNodes: vi.fn(async () => []) }));
+vi.mock("../lib/localDb", () => ({ searchNodes: vi.fn(async () => []), bodiesDownloaded: vi.fn(async () => true) }));
 await import("../modules"); // registers the modules' shell features
 const { reads } = await import("../lib/data");
 
@@ -50,6 +50,22 @@ describe("search by meaning in the one note search", () => {
       await reads.notes.search(query);
       expect(apiMock.mock.calls.some(([path]) => String(path).startsWith("/api/semantic/search"))).toBe(false);
     }
+  });
+
+  // The exact answer has no floor; only the model-costing meaning search does (SEMANTIC_QUERY_MIN_GRAPHEMES, shared with the server route).
+  it("one grapheme (an emoji, an Extension B character, a letter with an accent) asks the exact search and not the meaning search; two do both", async () => {
+    workspace(["semantic"]);
+    server([exactRow], [{ id: "near", title: "Felines", distance: 0.1 }]);
+    for (const query of ["筆", "😀", "\u{20000}", "e\u0301"]) {
+      apiMock.mockClear();
+      await reads.notes.search(query);
+      const paths = apiMock.mock.calls.map(([path]) => String(path));
+      expect(paths.some((path) => path.startsWith("/api/nodes/search")), query).toBe(true);
+      expect(paths.some((path) => path.startsWith("/api/semantic/search")), query).toBe(false);
+    }
+    apiMock.mockClear();
+    await reads.notes.search("筆記");
+    expect(apiMock.mock.calls.some(([path]) => String(path).startsWith("/api/semantic/search"))).toBe(true);
   });
 
   it("a note this device does not have is not listed, and a failing meaning search costs only its own rows", async () => {

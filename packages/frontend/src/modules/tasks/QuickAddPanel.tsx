@@ -32,6 +32,7 @@ import { noteNamed } from "../../lib/noteNamed";
 import { createQuickTask, type QuickTaskSaved } from "./createQuickTask";
 import type { QuickAddTarget } from "./openQuickAddTask";
 import { placementLabel, quickTaskFromReading, quickTaskInSlot, readMention, readingChips, slotWithReading, doubtfulRanges, dayLabel, type SlotStart } from "./quickAddTask";
+import { SearchIncompleteNotice } from "../../components/SearchOfflineNotice";
 import { applySuggestion, mentionWord, suggestToken, SuggestList, useSuggestItems, type SuggestItem } from "./quickAddSuggest";
 import { SlotTaskList, SlotTimeFields, type SlotTimes } from "./QuickAddSlot";
 import { tasksForSlot, type SlotTaskChoice } from "./slotTasks";
@@ -113,7 +114,7 @@ export default function QuickAddPanel({ into = null, slot, onSchedule, onDone, o
 
   // ── the # / @ list ──
   const token = useMemo(() => suggestToken(text, caret), [text, caret]);
-  const items = useSuggestItems(token);
+  const { items, mayBeIncomplete } = useSuggestItems(token);
   const listOpen = !!token && items.length > 0 && !composing && !dismissed;
   const list = useInlinePopover<HTMLInputElement>({ open: listOpen, onClose: () => setDismissed(true), placement: "bottom-start" });
   const inputRef = list.anchor;
@@ -256,6 +257,7 @@ export default function QuickAddPanel({ into = null, slot, onSchedule, onDone, o
         />
         <Button variant="primary" className="quick-add-submit" disabled={!parsed.title || parsed.doubtful.length > 0 || busy} onClick={() => void submit()}>{t("Add it")}</Button>
       </div>
+      {token?.trigger === "@" && mayBeIncomplete && <SearchIncompleteNotice className="quick-add-hint" />}
       {listOpen && <SuggestList anchorState={list} items={items} active={Math.min(active, items.length - 1)} onChoose={choose} />}
 
       {slot && slotTimes && <SlotTimeFields times={slotTimes} disabled={slotTyped || busy} onChange={setSlotTimes} />}

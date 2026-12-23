@@ -46,6 +46,8 @@
 
 ## 指令面板
 
+- **一個字就搜尋**（2026-11-18）：面板的筆記搜尋從第一個字開始（沒有長度下限），與側欄同一個 `reads.notes.search`；離線且內文未下載完時，結果上方說「可能不完整」。
+
 - **查詢有自己的結果與失敗**：每次開啟／query／重試有獨立身分，晚到或取消的回應不採用；失敗保留查詢並提供重試，不當成「沒有結果」、也不當成建立同名筆記的依據。
 - **動作完成後才清空輸入**：`PaletteAction` 可回 `Promise`，`false` 表示領域已拒絕並回饋、面板保留查詢（錯誤由 `reportWriteFailure` 去重）；同步導覽或開表單不延後，避免焦點交接錯亂。
   未接 callback 的指令不能視為已實作。
@@ -366,6 +368,15 @@
 - **左右**：`.app-shell` 的左右內距吃側邊內縮（橫向拿 iPhone 時的缺口），裡面的東西（例如手機筆記頁的頂條）**不要再加一次**；放在 `.app-shell` 外面、自己 `position: fixed` 的（頂端列、底部導覽、同步條、底部面板、通知、手機輸入工具列、登入頁）各自吃一次。
 - **浮在上面的東西**（通知堆、手機輸入工具列、裝置通知、旅行時詢問）離邊緣的距離寫成 `max(原本距離, 內縮)` 或 `原本距離 + 內縮`，沒有內縮時與原來相同。彈出選單（`ui-popover`）由 `usePopover` 算位置，不在 CSS 讓位，頂端列在它上方，一般碰不到邊。
 - **覆蓋整個視窗的東西**（放大的 PDF／手寫頁、對話框 `.ui-modal`、歷史、錯誤頁、設定）把內縮算進自己的內距，背景仍鋪滿到螢幕邊。
+- **瀏覽器回報 0、視窗卻在狀態列底下**（issue #3051：擁有者的 Galaxy Tab S9 橫向，系統更新後）。`appShell/statusBarBoot.js` 的 `assumedStatusBar` 在下面**全部**成立時假定頂端內縮 24px（Android 狀態列至少 24）：
+  `display-mode: standalone`、Chromium on Android、沒有元素在全螢幕、視窗寬＝螢幕的某一邊（±1）、螢幕另一邊減去視窗高 < 24。其他情況一律 0。
+  - Android 用 `"onorientationchange" in window`（Chromium 只在 Android 版開 `OrientationEvent`，「電腦版網站」改了 user agent 也不影響）加 `navigator.vendor === "Google Inc."`（排除 iOS WebKit）判斷，所以桌面的已安裝 App（含工作列隱藏的最大化視窗）、iPhone 主畫面 App 是 0；Android App（Capacitor）與瀏覽器分頁不是 standalone。
+  - 視窗高：輸入欄位有焦點時取這個寬度看過最高的值（鍵盤縮小視窗不改答案），沒有焦點時取現在的值（進分割畫面會發現）。
+  - head 裡的行內 script（第一次繪製前就有答案，不進開機 JS；`appCsp.ts` 列它的雜湊，改了函式要更新）寫 `--onden-assumed-safe-top`；`chrome-heights.css` 只在 `env()` 是 0 時採用它，瀏覽器一回報真的內縮就以它為準，兩者不相加。
+  - 不處理（維持原狀）：三鍵導覽列（沒用到的高度是 48）、分割／浮動視窗、頁面縮放不是 100%、Firefox。實際狀態列高於 24 時仍會蓋住超出的部分。
+  - **這是從截圖算出來的，還沒在實機確認**：截圖推得螢幕高 752.5、頁面結束在 737.5；Chrome 回報的 `screen.height`、`innerHeight`、`env()` 沒有在那台讀過。
+- **同一台上鍵盤升起時頁面大小不變（尚未修）**：`navigator.virtualKeyboard.overlaysContent = true` 時，Chromium 的 `geometrychange` 高度直接取 Android 的 IME 內縮（`CompositorViewHolder` → `KeyboardUtils.calculateKeyboardHeightFromWindowInsets`），不靠視窗有沒有縮小，但這台會不會收到沒辦法從原始碼判斷。
+  代價是確定的：這個設定蓋過 `interactive-widget=resizes-content`，今天會縮版面的瀏覽器就不再縮，`lib/editorKeyboard` 讀到的鍵盤高度變 0。所以在實機讀到數值之前不加。
 - **2026-12-23：Android App 的系統列圖示跟著 App 的深淺色**（擁有者的手機截圖：三鍵導覽、深色 App，下方系統列是白的）。原生的 `SystemBars` 沒被告知時跟著**系統**的深淺色；套用主題的同一處（`settings/themeColor.ts`）在開機與執行中切換時也告訴它 App 的深淺色（狀態列與導覽列一起）。
   **只在頁面畫到系統列底下時才改**（`lib/documentAccess.ts` 的 `pageUnderSystemBars`：四個內縮變數有一個大於 0）。沒有內縮時（WebView 140 之前、Android 14 以下）原生層自己替系統列留白，底色是系統主題的 `windowBackground`，而且每次 `setStyle` 都會重設成它；這時改成 App 的圖示深淺可能淺底配淺圖示看不見，所以保留原生預設、不呼叫。開機時主題在第一次畫面出來前就套用，那時原生層還沒把系統列交給頁面（內縮是 0），所以視窗改變大小、頁面變成畫到系統列底下時，再用最後要的深淺色套一次（`onPageUnderSystemBarsChange`）。腳本跑起來之前（啟動畫面）仍跟系統。測試：`test/systemBars.test.ts`。
 - **安裝到主畫面的網頁 App 的導覽列**：網頁沒有設定導覽列顏色的 API。依公開回報（不是官方文件），新版 Chrome 用安裝當下 manifest 的 `theme_color` 畫導覽列（[Chromium 40759522](https://issues.chromium.org/issues/40759522)），只有一個固定值；Onden 的是淺色紙色，深色主題下看起來就是白的。改成深色會換淺色主題的人遇到反過來的情況，所以沒改，留給擁有者決定。

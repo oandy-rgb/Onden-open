@@ -4722,12 +4722,12 @@
             "textSearchEngine",
             "pgroongaEngine",
             "portableEngine",
-            "parsePortableQuery"
+            "parseTextQuery"
           ]
         }
       ],
       "use": "import { textSearchEngine } from \"./services/textSearch.js\";\nconst params: unknown[] = [\"workspace-id\"];\nconst { match, order, keywords } = (await textSearchEngine()).build(\"n\", \"死結 OR 排程\", params);",
-      "replaces": "在 SQL 裡直接寫 &@~、pgroonga_score、pgroonga_query_extract_keywords",
+      "replaces": "在 SQL 裡直接寫 &@、&@~、pgroonga_score、pgroonga_query_extract_keywords",
       "rules": [
         "guard:portableBackend"
       ],

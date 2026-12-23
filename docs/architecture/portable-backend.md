@@ -1,6 +1,6 @@
 # 可攜後端：同一套 Hono 後端放進別的環境
 
-> 狀態：現行（最後確認 2026-11-01）。第 1 批（地基）已實作並測試。承接實驗 PR #1140（`docs/research/browser-trial/`）。
+> 狀態：現行（最後確認 2026-12-22）。第 1 批（地基）已實作並測試。承接實驗 PR #1140（`docs/research/browser-trial/`）。
 > 第 2 批（瀏覽器 App 本體）已實作：見 [browser-app.md](browser-app.md) 與本文 §8。第 3 批（PR 預覽網址＋WebKit／iOS 測試）與桌面 App（PR #1133）共用這一批。
 > 正式伺服器行為不變：預設仍是真 Postgres（`pg` Pool）＋pgroonga＋`AsyncLocalStorage`＋`node:*`。
 > 涵蓋：packages/backend/src/app.ts, packages/backend/src/server.ts, packages/backend/src/db.ts, packages/backend/src/dbPglite.ts, packages/backend/src/requestContext.ts, packages/backend/src/services/textSearch.ts, packages/backend/src/dbKysely.ts
@@ -97,16 +97,20 @@ PGlite 開機時另外 `CREATE EXTENSION vector, pgcrypto, pg_trgm`。每支遷�
 
 `nodeSearch.ts` 只負責「工作區、標籤、屬性、`readableScopeSql`、LIMIT」，文字比對、排序、摘要關鍵字向 `TextSearchEngine.build(alias, queryText, params)` 要四段 SQL：`match`、`order`、`keywords`、`pdfText`（摘要的第二個來源）。**`readableScopeSql` 仍在同一條 SQL 的 WHERE 裡**，LIMIT 落在已授權的列上；沒有應用程式複過濾。結果形狀（`id,title,slug,node_type,snippet,is_task`）不變。資料庫有 pgroonga 就用它，否則可攜版（`ONDEN_SEARCH_ENGINE` 可強制）。
 
-| | pgroonga（正式伺服器，行為不變） | 可攜版（PGlite、沒有 pgroonga 的 Postgres） |
+| | pgroonga（正式伺服器） | 可攜版（PGlite、沒有 pgroonga 的 Postgres） |
 | --- | --- | --- |
-| 比對 | `title &@~ q OR markdown &@~ q OR id = ANY(PDF 文字命中的筆記)` | 每個詞 `ILIKE '%詞%'`（跳脫 `%`、`_`），整句查詢要在標題成立、在內文成立、或在 PDF 文字成立（與 pgroonga 同樣的語意）。PDF 文字是 `pdf_text` 的頁文字（`pdf_text_plain`，一頁一行，不是 JSON），內文沒有命中時摘要取自它；只靠它命中的筆記排在標題、內文命中之後 |
-| 查詢語法 | Groonga 語法 | 詞（AND）、`"片語"`、`a OR b`、`-排除`；其餘 Groonga 語法（欄位限定、括號、萬用字元）當一般文字。**OR 與空白的優先序**：可攜版是 OR 結合較緊（`a b OR c`＝a 且 (b 或 c)）；pgroonga 的優先序**未查證**，兩者可能不同 |
+| 比對 | 每個詞 `欄位 &@ '詞'`（純文字比對，不經查詢語法，`C++`、`don't`、括號都是原字），整句查詢要在標題、內文或 PDF 文字其中一處成立 | 每個詞 `ILIKE '%詞%'`（只跳脫 `%`、`_`、`\`），成立的規則相同。PDF 文字是 `pdf_text` 的頁文字（`pdf_text_plain`，一頁一行，不是 JSON），內文沒有命中時摘要取自它；只靠它命中的筆記排在標題、內文命中之後 |
+| 查詢語法 | 兩邊同一套（`parseTextQuery`）：詞（AND）、`"片語"`、`a OR b`、`-排除`，OR 結合較緊（`a b OR c`＝a 且 (b 或 c)）。其他字元都是詞的一部分；Groonga 的括號分組、`*` 萬用字元、欄位限定**不再是語法**（2026-12-22） | 同左 |
 | 只有排除（`-x`） | 不命中 | 不命中（一致） |
 | 排序 | 標題相同 → 標題開頭相同 → `pgroonga_score` | 標題相同 → 標題開頭相同 → 自訂分數（詞在標題 1000＋內文出現次數，上限 999，各詞相加）。**第三層以後的相關性不同**，`pgroonga_score` 無法重現 |
-| 摘要關鍵字 | `pgroonga_query_extract_keywords`（片語整個、OR 與排除不算） | 同語意，由應用程式從解析結果組成 `ARRAY[...]` |
-| 索引 | pgroonga 索引（PDF 文字：`node_attributes_pdf_text_pgroonga_idx`） | 1 字、2 字詞＝循序掃描；3 字以上用 `pg_trgm` GIN（實驗：1 萬篇約 3 ms，無索引 2 字詞約 160 ms，10 萬篇會到秒級）。**2026-12-02 查到**：標題、內文的式子包在 `coalesce` 裡，對不上 `content_nodes_trgm_idx`，真 Postgres 的查詢計畫是循序掃描（[錯誤紀錄](../archive/mistakes/2026-12-02-af7c4192.md)）；PDF 文字的式子沒有包，用得到它的索引 |
+| 摘要關鍵字 | 解析出的詞組成 `ARRAY[...]`（片語整個、排除的詞不算） | 同左 |
+| 索引 | pgroonga 索引（PDF 文字：`node_attributes_pdf_text_pgroonga_idx`） | 1 字、2 字詞＝循序掃描（pgroonga 引擎對 1–2 個字的拉丁字母／數字詞也用這組條件，再加上自己的比對）；3 字以上用 `pg_trgm` GIN（實驗：1 萬篇約 3 ms，無索引 2 字詞約 160 ms，10 萬篇會到秒級）。**2026-12-02 查到**：標題、內文的式子包在 `coalesce` 裡，對不上 `content_nodes_trgm_idx`，真 Postgres 的查詢計畫是循序掃描（[錯誤紀錄](../archive/mistakes/2026-12-02-af7c4192.md)）；PDF 文字的式子沒有包，用得到它的索引 |
 | 標題前綴的召回 | `&@~` 比對整個 token：`Note 6` 找得到 `Note 6 draft`，找不到黏在一起的 `Note 60`（不是排序問題，是召回） | `ILIKE` 子字串：兩者都找到。排序四級（相同 → 開頭 → 整句包含 → 其餘）兩邊一樣，`textSearchEngines.integration.test.ts` 的黏字案例只在可攜版斷言 |
-| 大小寫、全形半形 | pgroonga 正規化 | `ILIKE` 只處理大小寫；全形半形、Unicode 正規化**不做**（與前端離線 LIKE 搜尋一致） |
+| 大小寫、全形半形 | pgroonga 正規化 | `ILIKE` 只處理大小寫；全形半形**不做**；Unicode 的 NFC／NFD 兩種拼法**都比對**（與前端離線搜尋一致）。pgroonga 引擎對 1–2 個字的拉丁字母／數字詞是兩者聯集，所以全形仍找得到 |
+
+**一個字的契約（2026-11-18）**：`TextSearchEngine.build` 對任何查詢文字都有定義（一個字以上回答；任何標點都不會出錯，詞裡的字元不會被刪改），詞在標題或內文是子字串（漢字，以及 1–2 個字的拉丁字母／數字，兩個引擎一致）。3 個字元以上的拉丁字母／數字詞兩邊仍不同（pgroonga 整字，可攜任意子字串）；要一致需要 trigram 索引，是擁有者的決定。路由、AI 工具、語意搜尋都沒有長度規則（守門 `oneGraphemeSearch.guard.test.ts`）；請求中止時 `db.qUntilAborted` 取消查詢：取消指令走連線池外的一條專用連線，被放棄的請求用過的連線直接關掉（晚到的取消打不到下一個查詢），排隊中就被放棄的不執行。
+
+**1–2 字詞的循序掃描（2026-12-22，本機 Postgres 16＋pgroonga 3.2.0、每篇約 600 字元、查不到任何結果的 `zz`）**：2 萬篇 p50 約 550 ms、p95 約 740 ms；有命中時（含排序）5 千篇約 150–210 ms、2 萬篇約 440–690 ms，同一批資料查整個詞 `quick` 約 130／360 ms。個人工作區的規模可接受；要到數萬篇再考慮 ngram 索引。這類詞的 `ILIKE` 一律包 `coalesce`：讓 pgroonga 索引回答 `ILIKE` 會漏掉詞中間的字。
 
 契約測試（`test/textSearchEngines.integration.test.ts`）：同一份語料、兩個引擎都要通過「命中集合相同、標題兩層排序相同、排除與片語、摘要標亮」；不要求相關性順序。pgroonga 那一組只在有擴充的資料庫跑——**雲端沒有 pgroonga，這一組在本批沒有實跑**，正式伺服器／業主筆電的 CI 才會跑它。
 

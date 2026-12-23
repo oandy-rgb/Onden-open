@@ -147,6 +147,15 @@ export const REWIND_MAX_NOTES = 2000;
 /** Rows a published tag page lists (the studio preview cuts at the same number). */
 export const TAG_PAGE_ROWS_MAX = 100;
 
+/** The longest search text the server answers (UTF-16 units; the AI tool's `searchNodes` has the same bound). The client cuts what a person pastes
+ *  to this before asking, so the search still works on its first words; the server refuses longer with `search_query_too_long`. */
+export const SEARCH_QUERY_MAX_CHARS = 200;
+
+/** The MEANING (embedding) search is asked for text of at least this many graphemes: one character is not a meaning, and every
+ *  key typed would cost a model call. Only the meaning search: the exact search answers any text of one grapheme or more
+ *  (backend TextSearchEngine.build), and the same constant decides on the server (semantic route) and in the client (which skips the request). */
+export const SEMANTIC_QUERY_MIN_GRAPHEMES = 2;
+
 /** Password length the sign-up form states and the auth config enforces. */
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;

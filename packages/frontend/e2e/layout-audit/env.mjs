@@ -51,7 +51,7 @@ export function contextOptions(vp) {
   const base = { locale: "zh-TW", timezoneId: "UTC", colorScheme: vp.dark ? "dark" : "light", reducedMotion: vp.motion ?? "reduce" };
   if (vp.mobile) return { ...playwright.devices[vp.device], ...base };
   // `touch`: a touch screen of any width (a tablet): the page sees (pointer: coarse), as on the real device.
-  return { ...base, viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.deviceScaleFactor ?? 1, ...(vp.touch ? { isMobile: true, hasTouch: true } : {}) };
+  return { ...base, viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.deviceScaleFactor ?? 1, ...(vp.touch ? { isMobile: true, hasTouch: true } : {}), ...(vp.screen ? { screen: vp.screen } : {}) };
 }
 
 export function startSite(dir = "dist-browser", options = {}) {

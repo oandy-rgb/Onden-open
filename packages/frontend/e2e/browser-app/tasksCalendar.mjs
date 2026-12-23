@@ -35,7 +35,7 @@ const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (error) => errors.push(String(error).slice(0, 200)));
 const shot = (name) => (shots ? page.screenshot({ path: join(shots, `${mode}-${name}.png`) }) : Promise.resolve());
-const welcome = () => page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+const welcome = () => page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
 
 try {
   await page.goto(site.base);

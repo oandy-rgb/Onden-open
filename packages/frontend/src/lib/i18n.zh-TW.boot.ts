@@ -10,7 +10,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "All the places your notes keep, on one map.": "把筆記記下的地點都放在一張地圖上。",
   "Your notes on a map": "把筆記放在地圖上",
   "Starting…": "啟動中…",
-  "Publishing a website is not available in this browser version.": "這個瀏覽器版沒有發布網站的功能。",
+  "Publishing a website is not available in the local edition.": "本機版沒有發布網站的功能。",
   "Today's diary is started once this device has connected to the internet.": "連上網路後才會建今天的日記。",
   "Tasks without a note can be saved once this device has connected to the internet.": "連上網路後才能存沒有指定筆記的任務。",
   "Connect to change modules.": "連線後才能變更功能。",
@@ -719,4 +719,5 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "In this browser, which has not promised to keep it, and not yet sent to your server and other devices.": "修改在這個瀏覽器裡，但瀏覽器沒答應保留（可能被清掉），還沒送到伺服器與其他裝置。",
   "Not split: the note was edited before the split could be sent. Split it again if you still want to.": "沒有拆分：送出之前這則筆記又改過了。還想拆的話請再拆一次。",
   "Recovery inputs ({n})": "復原輸入（{n}）",
+  "Review settings on tags": "標籤上的複習設定",
 };

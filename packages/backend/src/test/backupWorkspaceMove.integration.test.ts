@@ -268,7 +268,7 @@ describe.skipIf(!enabled)("moving a whole workspace", () => {
 
   it("the sample notes of the new workspace are cleared, not mixed in", async () => {
     const trial = await newWorkspace("trial");
-    const sample = ((await (await send(trial.owner, "/api/nodes", "POST", { title: "歡迎來到 Onden 試用版", markdown: "範例\n- [ ] 把試用版逛一圈 {task}\n" })).json()) as { id: string }).id;
+    const sample = ((await (await send(trial.owner, "/api/nodes", "POST", { title: "歡迎來到 Onden 本機版", markdown: "範例\n- [ ] 把本機版逛一圈 {task}\n" })).json()) as { id: string }).id;
     const sampleTag = (await createTag({ actor: trial.owner, workspaceId: trial.ws, name: "範例" })).id;
     await seedQ(`CREATE TABLE IF NOT EXISTS browser_app_state (key text PRIMARY KEY, value jsonb NOT NULL)`);
     await seedQ(`INSERT INTO browser_app_state (key, value) VALUES ('sample-notes', $1::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify({ notes: [sample], tags: [sampleTag] })]);
@@ -277,7 +277,7 @@ describe.skipIf(!enabled)("moving a whole workspace", () => {
       expect(done.status, JSON.stringify(done)).toBe(200);
       expect(done.job!.result!.moved!.cleared).toEqual({ notes: 1, tags: 1 });
       const live = (await q<{ title: string }>(`SELECT title FROM content_nodes WHERE workspace_id = $1 AND deleted_at IS NULL AND node_type <> 'class_tag' AND NOT hidden`, [trial.ws])).rows.map((r) => r.title);
-      expect(live).not.toContain("歡迎來到 Onden 試用版");
+      expect(live).not.toContain("歡迎來到 Onden 本機版");
       expect(live).toContain("Marked");
     } finally {
       await seedQ(`DELETE FROM browser_app_state WHERE key = 'sample-notes'`);

@@ -25,7 +25,7 @@ async function open(label) {
   page.on("console", (m) => { if (m.text().startsWith("[browser-app]")) worker = m.text(); });
   const t0 = Date.now();
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ timeout: 120_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ timeout: 120_000 });
   const ms = Date.now() - t0;
   const ready = await page.evaluate(() => performance.getEntriesByType("navigation")[0].toJSON());
   let raw = 0, gzip = 0;
@@ -83,7 +83,7 @@ async function reopen() {
   });
   const page = await phone.newPage();
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 120_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 120_000 });
   const ids = await page.evaluate(async () => {
     const made = [];
     for (let i = 0; i < 400; i++) {

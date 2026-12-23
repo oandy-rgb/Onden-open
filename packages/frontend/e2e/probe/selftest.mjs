@@ -21,7 +21,7 @@ const check = (name, ok) => { console.log(`${ok ? "PASS" : "FAIL"}  ${name}`); i
 // English detection
 check("an English sentence is caught", englishUiStrings(["Checking your workspace…"]).length === 1);
 check("an English button label is caught", englishUiStrings(["Sign out"]).length === 1);
-check("Chinese is not", englishUiStrings(["正在確認工作區資料…", "歡迎來到 Onden 試用版"]).length === 0);
+check("Chinese is not", englishUiStrings(["正在確認工作區資料…", "歡迎來到 Onden 本機版"]).length === 0);
 check("product and format names are allowed", englishUiStrings(["匯出 PDF 與 Markdown", "Onden"]).length === 0);
 check("an address is not a word", englishUiStrings(["https://onden.o-andy.com/app"]).length === 0);
 
@@ -42,7 +42,7 @@ check("secrets are masked in kept text", scrub("mail me@x.org pw hunter22", ["me
 // the flash: a page that shows English for 500 ms, then Chinese. Sampling while it boots must see the English.
 const server = createServer((req, res) => {
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-  res.end(`<!doctype html><meta charset=utf-8><body><div id=a>Loading your workspace</div><script>setTimeout(()=>{document.getElementById('a').textContent='歡迎來到 Onden 試用版';document.title='ready'},${req.url.includes("clean") ? 0 : 500})</script>`);
+  res.end(`<!doctype html><meta charset=utf-8><body><div id=a>Loading your workspace</div><script>setTimeout(()=>{document.getElementById('a').textContent='歡迎來到 Onden 本機版';document.title='ready'},${req.url.includes("clean") ? 0 : 500})</script>`);
 });
 await new Promise((ok) => server.listen(0, ok));
 const base = `http://localhost:${server.address().port}`;
@@ -55,7 +55,7 @@ try { browser = await playwright.chromium.launch(); } catch (e) { console.log(`F
     ["no open note", '<div class="obsidian-empty"><h2>沒有開啟的筆記</h2><button class="onden-empty-state-cta">新筆記</button></div>', true],
     ["disabled create action", '<div class="obsidian-empty"><h2>還沒有筆記</h2><button disabled class="onden-empty-state-cta">新增筆記</button></div>', false],
     ["sidebar alone", "<div>還沒有筆記</div>", false],
-    ["welcome", "<div>歡迎來到 Onden 試用版</div>", true],
+    ["welcome", "<div>歡迎來到 Onden 本機版</div>", true],
     ["existing note", '<div class="cm-content">筆記</div>', true],
   ]) {
     await page.setContent(html);

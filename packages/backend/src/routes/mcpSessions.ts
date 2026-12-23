@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { AI_NAME_MAX } from "@onden/markdown";
 import type { ActorCtx } from "../types.js";
-import { requireActor } from "../spine/actor.js";
+import { ActorGoneError, requireActor } from "../spine/actor.js";
+import { actorStillCurrent } from "../spine/currentActor.js";
 import { toolOnError } from "../httpError.js";
 import { checkRateLimit } from "../services/agentTools/index.js";
 import { subscribeRealtime } from "../services/realtime.js";
@@ -53,7 +54,8 @@ const AnswererReportQuery = z.object({
 // GET /api/mcp/sessions/pending?wait=25 — the sessions this runner can take.
 // Long poll: with none and wait > 0 it holds until a domain event commits (a
 // new session's AGENT_SESSION_STARTED is one) and looks again, up to `wait`
-// seconds, so a mention reaches the runner in about a second.
+// seconds, so a mention reaches the runner in about a second. A token revoked or run out while it waited is a 401 like at its
+// start: the identity is asked again once, before the answer (waking on a tick only reads the queue, never the token).
 router.get("/pending", async (c) => {
   const actor = requireActor(c.get("actor"));
   await checkRateLimit(`agent:pull:${actor.id}`, PULL_PER_MINUTE);
@@ -66,6 +68,8 @@ router.get("/pending", async (c) => {
     await nextTick(until - Date.now(), c.req.raw.signal);
     sessions = await pendingSessions(actor);
   }
+  // A client that already left gets no answer to ask about.
+  if (!c.req.raw.signal.aborted && !(await actorStillCurrent(actor))) throw new ActorGoneError();
   return c.json({ sessions });
 });
 

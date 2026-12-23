@@ -48,7 +48,7 @@ const noteShown = () => visible(".obsidian-title-input");
 
 try {
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   check("the browser has CloseWatcher (else Back is not tested here)", await page.evaluate(() => typeof CloseWatcher === "function"));
   await page.waitForTimeout(1500);
 
@@ -108,7 +108,7 @@ try {
     const here = () => p.evaluate(() => location.search);
     const fresh = async () => {
       await p.goto(site.base);
-      await p.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+      await p.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
       await p.waitForTimeout(1500);
     };
     await fresh();

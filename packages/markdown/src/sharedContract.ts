@@ -460,6 +460,32 @@ export function isTagNameShape(name: string): boolean {
   return name.length > 0 && name.trim() === name && !TAG_NAME_FORBIDDEN.test(name.replace(CLASH_NUMBER, ""));
 }
 
+// Where the local edition keeps the notes, said in the person's words. The same edition runs in a web page ("this
+// browser") and inside the installed Android app ("this app on this device"); a sentence that says where the notes are
+// asks here instead of writing 「瀏覽器」 itself, so it cannot be wrong in the other one.
+// The page decides the place (frontend lib/localOnlyStatus.ts `localPlace`) and hands it to the worker as a URL parameter.
+
+export type LocalPlace = "browser" | "app";
+
+/** Query parameter that carries the place to the worker (the worker cannot see the page's native bridge). */
+export const BROWSER_APP_PLACE_PARAM = "place";
+
+const PLACE_WORDS: Record<LocalPlace, { zh: string; en: string }> = {
+  browser: { zh: "這個瀏覽器", en: "this browser" },
+  app: { zh: "這台裝置上的這個 App", en: "this app on this device" },
+};
+
+/** "這個瀏覽器" or "這台裝置上的這個 App" (zh), "this browser" or "this app on this device" (en). */
+export function localPlaceWords(place: LocalPlace, zh: boolean): string {
+  return PLACE_WORDS[place][zh ? "zh" : "en"];
+}
+
+/** Reads a `place` parameter back; anything else is the web page. */
+export function parseLocalPlace(value: string | null | undefined): LocalPlace {
+  return value === "app" ? "app" : "browser";
+}
+
+
 // What a task line's box shows (docs/architecture/proposals/own-node-transport-2026-11-22.md §2.14, 甲): the status of the
 // task it is linked to, not the character written in the note — a note's text is one unit, so two nodes merging it may
 // keep an old box while the task (its own unit) holds the newer status. Done is ticked; every other open status is not;

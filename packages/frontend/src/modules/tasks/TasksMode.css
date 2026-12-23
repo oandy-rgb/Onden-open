@@ -73,12 +73,9 @@ button.tasks-reminder--cta:focus-visible {
    scroll itself: the calendar's own parts scroll (the time grid, 待辦). One rule for a phone and a
    computer; only the page's height differs. */
 .workspace-grid:has(> .tasks-page) { padding-bottom: 0; min-height: 0; }
-.tasks-page { height: var(--ac-workspace-height); min-height: 0; }
+.tasks-page { height: var(--ac-page-height); min-height: 0; }
 .tasks-mode-body:has(> .day-pane) { display: flex; flex-direction: column; min-height: 0; }
 .tasks-mode-body > .day-pane { flex: 1 1 0; min-height: 0; }
-@media (max-width: 900px) {
-  .tasks-page { height: calc(100dvh - var(--ac-topbar-height) - var(--ac-mobile-dock-base)); }
-}
 .tasks-mode { container: tasks-page / inline-size; }
 /* With the tasks module off the page is a list: it keeps the reading column it always had. */
 .tasks-mode:not(:has(.day-pane)) > * { width: 100%; max-width: var(--ac-list-max); margin-inline: auto; box-sizing: border-box; }

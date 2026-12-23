@@ -41,6 +41,14 @@
   （token id、路徑、401；不記 token、actor id、參數；沒有 token 的人或臨時工作階段只記路徑）。
   每個 HTTP 入口對「身分在請求執行中不見了」只有一個判斷：`currentActor.ts` 的 `actorGoneDuring`（`apiOnError` 在答 500 之前、
   MCP 協定端點在回呼失敗時問它；看身分現在還解不解得開，不看錯誤的形狀）。新路由、新工具不要自己捕捉這種失敗。
+  活得比請求開頭的驗證久的回應，用同一個問題 `actorStillCurrent`（`resolveCurrentActor` 再問一次）：長輪詢
+  （`/api/mcp/sessions/pending?wait=`）在**回答之前**問一次、不是每次被叫醒都問，撤銷或過期就是 401、不帶任何問題預覽；
+  `holdOpenStream`（帳號事件通道、AI 答案的即時預覽）由 `services/heldActor.ts` 問同一個問題：每個憑證（同一個人的多個分頁共用）
+  一個守望、上一次問完才排下一次（資料庫慢也不會疊）、第一次落在 5 秒內的隨機時刻不擠在同一拍；身分不在了就**直接關線，不送任何原因的訊框**，
+  客戶端會自己重連、重連時在請求開頭拿到 401。協作串流不用它：房間自己每 5 秒複查成員，移除時送 `closed`（`removed`）訊框，
+  所以 `holdOpenStream(..., { ownsIdentity: true })`——一個問題只有一個擁有者；有 `ownsIdentity` 的串流，憑證層級的檢查（同一個 actor 的不同 token 各自判斷，撤銷其中一個只關它的串流）由擁有者自己做，
+  並與守望共用同一個鍵 `credentialKey`（`spine/currentActor.ts`）。新的長連線不要自己計時查身分。
+  登出（Better Auth 的 cookie 工作階段被撤）不在這個問題裡：它只看 actor、token、臨時工作階段。
   背景工作（outbox 執行、派生工作）以「排進佇列時」抓到的 actor id 寫事件，不拒絕：在同一個事件鎖的交易裡先用
   `signatureForCapturedActor` 決定簽名——actor 還在就照舊，被移除了就簽系統（`REMOVED_ACTOR_REF`），原 id 放 payload 的
   `removed_actor_id`。工作照樣完成，不讓 outbox 重試一天後埋掉、不讓補跑每次重來、不讓派生佇列的 promise 被拒。

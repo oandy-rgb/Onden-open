@@ -8,6 +8,7 @@ import type { AppMode as Mode } from "../hooks/useUiMode";
 import "./CommandPalette.css";
 import "./AppTopbar.css";
 import { classNames } from "../lib/utils";
+import { hostCan } from "../lib/hostCapabilities";
 import { useShellNavigation } from "../hooks/useShellNavigation";
 import { fittingModuleCount, viewLabel, type NavDestination } from "../hooks/shellNavigation";
 import { usePhoneTopbarActionList } from "../lib/phoneTopbarActions";
@@ -279,7 +280,7 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
       <Pressable
         className="user-chip"
         onClick={() => setUserMenuOpen((v) => !v)}
-        title={session.user.email}
+        title={hostCan("accounts") ? session.user.email : undefined}
         aria-haspopup="dialog" aria-expanded={userMenuOpen}
       >
         <span className="user-avatar">

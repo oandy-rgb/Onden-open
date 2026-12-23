@@ -440,8 +440,10 @@ test("a refused stroke on reconnect survives the other pane's next save beside a
       return route.fulfill({ status: 403, json: { error: "forbidden" } });
     });
     await goOnline(page, context);
+    // First that the replay met the injected refusal, then what the app did with it: a red on the second line is
+    // a refused stroke with no recovery copy, a red on the first only says the refusal never happened.
+    await expect.poll(() => rejected, "the replay reached the injected refusal").toBe(1);
     await expect(page.locator(".failed-write-recovery .fwr-card")).toHaveCount(1);
-    expect(rejected).toBe(1);
     for (const side of ["A", "B"]) expect(await local.painted(side, 0.2)).toBe(true);
     expect(await clearRecoveryCopies(page)).toBe(1);
     await local.draw("B", 0.4);

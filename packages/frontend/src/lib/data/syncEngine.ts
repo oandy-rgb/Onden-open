@@ -29,6 +29,7 @@ import { bindDomainLifecycle, canvasWriter } from "./domainWriters";
 import { isBodyInUse } from "./draftActions";
 import { sendWrite } from "./onlineWrite";
 import { flushPendingWrites, getReplayRejectionRevision, hasPendingWrite, takeInLeftWrites } from "./writeQueue";
+import { withoutTypedRows } from "../typingMarks";
 import { refreshPendingCount } from "./syncStatus";
 import { setIncomingProblem } from "./incomingStatus";
 import { isEmptyDelta, noteJournals, sharedRowsOver, syncDeltaOver, wholeBootstrapOver, type Held } from "./storeOps";
@@ -280,7 +281,7 @@ async function takeBootstrap(next: Bootstrap, toStore: (applied: Bootstrap) => v
  *  one request at a time, so a read posted behind the write waited for the
  *  whole write (seconds at 20k notes on a phone) and the paint with it. */
 async function paintThenPersist(next: Bootstrap, onPaint: () => void): Promise<Bootstrap> {
-  const pending = next.nodes_omitted === true ? [] : await getPendingWrites().catch(() => null);
+  const pending = next.nodes_omitted === true ? [] : await getPendingWrites().then(withoutTypedRows).catch(() => null);
   // Unreadable queue: wait for the worker's own projection rather than show
   // text without the user's pending edits.
   // One the page would not take is not painted: it is downloaded again first.
@@ -1350,12 +1351,10 @@ async function runBoot(): Promise<{ endedOffline: boolean }> {
     // and show the cached mirror. This is the accepted offline-first limit —
     // membership is re-checked (and revoked rows deleted) on reconnect.
     stayOffline(stoppedForUpdate && since === offlineEvents ? "update" : undefined);
-    // LRU test caught this: the slim paint must survive a full-fetch
-    // failure (connection dropping mid-boot) — only fall back to the
-    // empty shell when NOTHING painted at all.
-    // Nothing was ever loaded and the server cannot be reached: no workspace,
-    // at the least privilege (noWorkspaceData), not an owner's empty one.
-    if (!local && !slimLanded) setData(noWorkspaceData);
+    // The store is left as it is: whatever landed (the copy, the slim paint, or a
+    // whole bootstrap a refresh() brought while this download hung) stays, and
+    // with nothing landed it still holds "no workspace" (noWorkspaceData, the
+    // store's initial state).
     // The canvas list survives an offline cold start with the cached nodes:
     // a canvas is one of them (lib/canvasList).
     // Boot finished WITHOUT going online (offline cold start): init never

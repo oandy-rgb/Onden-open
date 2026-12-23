@@ -92,6 +92,8 @@ export type { StickerDraft } from "./stickerWriter";
 export { WriteActionError } from "./writeErrors";
 export { noteStructure, pins, writeErrors } from "./groups";
 export { sendOrQueue, moveStuckWritesToRecovery, flushPendingWrites, savedFor, writeAckMessage, loadDeviceCode } from "./writeQueue";
+/** The code that keeps typed text and pen strokes on this device before their save (draftJournal.ts, inkWriter), for lib/offlineWarmup. */
+export const loadKeptWrites = () => import("./keptWrites");
 export { stopAllSendingHere } from "./sendingHere";
 export { dataSync, localCopy, recovery } from "./sync";
 export type { OfflineQueueFailedDetail } from "./writeQueue";

@@ -18,7 +18,7 @@
 // modules, which costs a phone noticeable main-thread time).
 
 import { serviceWorkerContainer } from "./storagePersist";
-import { isBrowserOnline, loadDeviceCode, loadNoteBodyEdits, loadNoteSplitWriter, loadOnlineWriters, loadTagCreate, prefersSavedData } from "./data";
+import { isBrowserOnline, loadDeviceCode, loadKeptWrites, loadNoteBodyEdits, loadNoteSplitWriter, loadOnlineWriters, loadTagCreate, prefersSavedData } from "./data";
 import { BUILD_ID, takeUnwarmedScreens } from "./lazyWithReload";
 import { PREFS, getPref, setPref } from "./prefs";
 
@@ -89,6 +89,8 @@ export const OFFLINE_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   () => loadOnlineWriters(),
   // What only a page that is one of the owner's devices runs (lib/data/writeQueue.ts loadDeviceCode).
   () => loadDeviceCode(),
+  // What keeps typed text and pen strokes on this device before their save (lib/data/draftJournal.ts, inkWriter).
+  () => loadKeptWrites(),
   // An excerpt or a quoted area appended to a note offline (lib/data noteBodyEdits).
   () => loadNoteBodyEdits(),
   // A new tag (lib/data tagWriter.create: its derived id and the answer's reconciliation), so a first tag made offline still queues.

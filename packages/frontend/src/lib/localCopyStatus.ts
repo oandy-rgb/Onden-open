@@ -22,3 +22,9 @@ function subscribe(listener: () => void): () => void {
 export function useLocalCopyUnavailable(): boolean {
   return useSyncExternalStore(subscribe, () => unavailable, () => false);
 }
+
+// Text typed in the editor that this device does not hold yet (data/draftJournal.ts tells it): no database has it, so the
+// browser app's save state counts it as unsaved (lib/browserAppBridge.ts).
+let unkeptTyping = () => false;
+export function tellUnkeptTypingBy(source: () => boolean): void { unkeptTyping = source; }
+export function hasUnkeptTyping(): boolean { return unkeptTyping(); }

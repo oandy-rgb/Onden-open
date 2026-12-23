@@ -259,16 +259,19 @@ export function makeNoteWriter(ctx: DataCtx) {
   async function change(id: string, changes: NotePatch, options: NoteWriteOptions = {}, promote = false): Promise<NoteResult> {
     const request = writeRequest(id, changes, options, promote);
     const { kept } = options;
+    // The text is refused before anything is sent: its row would only be refused again on every sync. It goes once the
+    // refusal's copy is in recovery, not before.
+    const refused = <T>(refusal: Promise<T>) => refusal.finally(() => { void kept?.drop(); });
     const previous = nodeOf(ctx.data, id);
     if (!previous) {
-      void kept?.drop();
-      return refuseUnsent(new WriteActionError(t("This note is no longer available. Keep your draft and reopen the note.")), request);
+      return refused(refuseUnsent(new WriteActionError(t("This note is no longer available. Keep your draft and reopen the note.")), request));
     }
     const tooBig = sizeRefusal(changes);
-    if (tooBig) { void kept?.drop(); return refuseUnsent(tooBig, request); }
+    if (tooBig) return refused(refuseUnsent(tooBig, request));
     if (changes.parent_id === id) {
       // A note under itself is nothing the server keeps (it reads it as "top level"): not drawn, not sent.
       const error = new WriteActionError(t(SERVER_ERROR_MESSAGES.parent_cycle!));
+      void kept?.drop();
       reportWriteFailure(error, ctx.addToast);
       throw error;
     }

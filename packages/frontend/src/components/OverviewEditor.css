@@ -40,6 +40,7 @@
   align-items: flex-start;
   gap: var(--ac-space-5);
   min-height: 34px;
+  flex-shrink: 0;
 }
 .note-document .obsidian-actions { margin-left: auto; flex-wrap: nowrap; gap: var(--ac-space-4); min-height: 34px; }
 /* 「離開寫作模式」 stays in the top row while writing mode hides the rest. */
@@ -178,14 +179,15 @@
  * 5px, and 4px beside a 33px tag left it 40px wide). The words stay close under the title, 6px further than a mouse's (owner
  * 2026-11-22: tight, then 「稍微多空一點點」): the line is 44px tall with its words on one baseline at the top, and each word's reach starts 2px above the word and runs
  * 44px down inside the line, so nothing reaches into the title. The tags stand 12px apart, so each one's 6px side reach
- * meets the next one's, and a wrapped row starts 24px lower, where the 44px reach of the row above ends; the ＋ is
+ * meets the next one's, and a wrapped row starts 26px lower, where the 44px reach of the row above ends; the ＋ is
  * drawn 32px wide. The title gets 6px above and below, 45px for one line
  * (OverviewEditor sizes it from scrollHeight, padding included). The body moves about 22px. */
 @media (pointer: coarse) {
   .note-document .obsidian-title-input { padding-block: var(--ac-space-4); }
   .note-document .note-meta { margin: var(--ac-space-4) 0 var(--ac-space-2); }
-  .note-document .note-meta-line { min-height: var(--onden-tap); align-items: baseline; row-gap: var(--ac-space-8); }
-  .note-document .note-meta-line > .title-tag-row { --meta-inner-gap: var(--ac-space-5); align-items: baseline; row-gap: var(--ac-space-8); }
+  /* A reach starts 2px above its 18px word, so a wrapped row is 24px + 2px lower: any less and the next row's reach lies over this one's. */
+  .note-document .note-meta-line { min-height: var(--onden-tap); align-items: baseline; row-gap: calc(var(--ac-space-8) + var(--ac-space-1)); }
+  .note-document .note-meta-line > .title-tag-row { --meta-inner-gap: var(--ac-space-5); align-items: baseline; row-gap: calc(var(--ac-space-8) + var(--ac-space-1)); }
   .note-document .note-meta-line .prop-tag--add { min-width: var(--ac-control-md); text-align: center; }
   .note-document .note-meta-line :is(.space-chip, .note-history-link, .prop-tag-name, .prop-tag--add, button.course-slot-line)::after {
     inset: auto -6px;
@@ -247,12 +249,9 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
 .note-document .obsidian-tiptap-wrap:has(> .obsidian-tiptap-wrap--media) { flex: 1 1 auto; min-height: 0; }
 .obsidian-tiptap-wrap.obsidian-tiptap-wrap--media {
   flex: 1 1 auto;
-  min-height: 480px;
+  /* The least a sheet can be drawn on. A higher floor put the toolbar at the foot below a 714px-high tablet screen. */
+  min-height: 380px;
 }
-
-/* A handwriting note opens with its pen toolbar (docked under the sheets) on screen: the book may shrink to the least a sheet
-   can be drawn on (the 600px floor above put the toolbar below a 714px-high tablet screen). */
-.obsidian-tiptap-wrap.obsidian-tiptap-wrap--ink { min-height: 380px; }
 
 /* Inspector pane collapse (added 2026-06-05 with ER7 follow-up). The
  * grid-template-columns switch sits in global.css next to the

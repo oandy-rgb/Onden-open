@@ -33,7 +33,7 @@ function keeper() {
     const written = new Promise<boolean>((resolve) => { record = resolve; });
     let row = options.into as Row | undefined;
     if (!row) {
-      const made: Row = { idemKey: `k${++keys}`, recorded: written, dropped: false, rewrite: async () => true, hold: () => {}, answered: () => {}, release: () => {}, follow: () => {}, drop: async () => { made.dropped = true; } };
+      const made: Row = { idemKey: `k${++keys}`, recorded: written, dropped: false, rewrite: async () => true, hold: () => {}, answered: () => {}, release: () => {}, saving: () => {}, follow: () => {}, drop: async () => { made.dropped = true; } };
       rows.push(made);
       row = made;
     }

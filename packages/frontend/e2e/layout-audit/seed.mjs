@@ -5,7 +5,7 @@ const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 export const IDS = {
   long: id(101), parent: id(102), childA: id(103), childB: id(104), childC: id(105), longTitle: id(106),
   taggedTag: id(201), projectTag: id(202), tableNote: id(107), taskNote: id(108), canvasNote: id(109), slidesNote: id(110),
-  deepChild: id(111),
+  deepChild: id(111), pdfNote: id(112), inkNote: id(113),
 };
 
 const LONG_BODY = [
@@ -119,4 +119,40 @@ export async function seedCensusData(page) {
     { title: "下週的任務", when_date: day(5) }, { title: "有期限的任務", deadline: day(9) }, { title: "隨時可做的任務", someday: true },
   ]) await post(page, "/api/tasks", t);
   await page.evaluate(async () => { await fetch("/api/workspace/modules", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ module: "ai", imported: true }) }); });
+}
+
+/** A small valid PDF with `pageCount` A4 pages that each say what page they are (so the page book has something to draw and scroll). */
+export function makePdfPages(pageCount = 4) {
+  const objects = ["<</Type/Catalog/Pages 2 0 R>>", `<</Type/Pages/Kids[${Array.from({ length: pageCount }, (_, i) => `${4 + i * 2} 0 R`).join(" ")}]/Count ${pageCount}>>`, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"];
+  for (let i = 0; i < pageCount; i++) {
+    const text = `BT /F1 36 Tf 72 700 Td (Layout audit page ${i + 1}) Tj ET`;
+    objects.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + i * 2} 0 R>>`, `<</Length ${text.length}>>\nstream\n${text}\nendstream`);
+  }
+  let out = "%PDF-1.4\n";
+  const offsets = objects.map((body, i) => { const at = out.length; out += `${i + 1} 0 obj\n${body}\nendobj\n`; return at; });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, "latin1");
+}
+
+async function send(page, method, path, body) {
+  const result = await page.evaluate(async ({ method, path, body }) => {
+    const r = await fetch(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.status, text: await r.text() };
+  }, { method, path, body });
+  if (result.status >= 300 && result.status !== 409) throw new Error(`seed ${method} ${path} → ${result.status} ${result.text.slice(0, 200)}`);
+  return result.text ? JSON.parse(result.text) : null;
+}
+
+/** The two notes the PDF and handwriting screens need. Made when a screen asks (not in the shared seed), so the other screens' lists stay as they were. */
+export async function seedPdfNote(page) {
+  await send(page, "POST", "/api/nodes", { id: IDS.pdfNote, title: "版面檢查用的 PDF 筆記", markdown: "" });
+  await send(page, "PUT", `/api/nodes/${IDS.pdfNote}/attributes/pdf_url`, { value: `data:application/pdf;base64,${makePdfPages().toString("base64")}`, value_type: "text" });
+}
+export async function seedInkNote(page) {
+  await send(page, "POST", "/api/nodes", { id: IDS.inkNote, title: "版面檢查用的手寫筆記", markdown: "一些文字" });
+  const views = await send(page, "GET", `/api/nodes/${IDS.inkNote}/views`);
+  if (views?.views?.some((v) => v.layout === "handwriting")) return views.views.find((v) => v.layout === "handwriting").id;
+  const added = await send(page, "POST", `/api/nodes/${IDS.inkNote}/views`, { layout: "handwriting", name: "手寫" });
+  return added?.view?.id ?? added?.id;
 }

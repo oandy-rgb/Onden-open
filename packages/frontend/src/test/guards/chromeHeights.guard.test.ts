@@ -67,12 +67,12 @@ describe("chrome heights are written once", () => {
 
   it("the chrome properties are defined in the one place (chrome-heights.css); MobileNav.css only sets the strip's height and the bar's room", () => {
     const css = readSource(`${SRC}/${DEFINES_CHROME}`);
-    for (const name of ["--ac-topbar-height", "--ac-workspace-height", "--ac-page-height", "--ac-mobile-bar-room", "--ac-mobile-nav-height", "--ac-mobile-sync-strip-height", "--ac-mobile-dock-base"]) expect(css, name).toMatch(new RegExp(`${name}:`));
-    const NAMES = /--ac-(?:topbar-height|workspace-height|page-height|mobile-bar-room|mobile-nav-height|mobile-sync-strip-height|mobile-dock-base)\s*:/;
+    for (const name of ["--ac-topbar-height", "--ac-workspace-height", "--ac-page-height", "--ac-mobile-bar-room", "--ac-mobile-nav-height", "--ac-mobile-sync-strip-height", "--ac-mobile-dock-base", "--ac-mobile-nav-capture-reach", "--ac-mobile-note-topbar-height"]) expect(css, name).toMatch(new RegExp(`${name}:`));
+    const NAMES = /--ac-(?:topbar-height|workspace-height|page-height|mobile-bar-room|mobile-nav-height|mobile-sync-strip-height|mobile-dock-base|mobile-nav-capture-reach|mobile-note-topbar-height)\s*:/;
     const elsewhere = cssFiles(".").filter((file) => !file.endsWith(DEFINES_CHROME) && !file.endsWith("components/MobileNav.css")).filter((file) => NAMES.test(readSource(file)));
     expect(elsewhere).toEqual([]);
     const nav = readSource(`${SRC}/components/MobileNav.css`).replace(/\/\*[\s\S]*?\*\//g, "");
-    expect([...nav.matchAll(/(--ac-(?:topbar-height|workspace-height|page-height|mobile-bar-room|mobile-nav-height|mobile-sync-strip-height|mobile-dock-base))\s*:/g)].map((m) => m[1])).toEqual(["--ac-mobile-sync-strip-height", "--ac-mobile-bar-room"]);
+    expect([...nav.matchAll(/(--ac-(?:topbar-height|workspace-height|page-height|mobile-bar-room|mobile-nav-height|mobile-sync-strip-height|mobile-dock-base|mobile-nav-capture-reach|mobile-note-topbar-height))\s*:/g)].map((m) => m[1])).toEqual(["--ac-mobile-sync-strip-height", "--ac-mobile-bar-room"]);
   });
 
   it("a note's PDF / handwriting host takes what the column has left: no height taken off the viewport", () => {

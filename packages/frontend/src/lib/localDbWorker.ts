@@ -30,6 +30,7 @@ import { persistBootstrapInto, persistBootstrapMetaInto, fillAttributesInto, pla
 import { installUuidPolyfill, randomUUID } from "./uuid";
 import { webCryptoSha256 } from "./hex";
 import { projectPendingNoteText, missingPendingNoteCreations } from "./pendingNoteProjection";
+import { withoutTypedRows } from "./typingMarks";
 import { queuedTaskIds, writeTargets, targetIds, parseStoredTargets, type WriteTarget } from "./pendingWriteTargets";
 import type { QueuedTaskEdits } from "./pendingTaskProjection";
 import type { AppliedSyncDelta, CopyWatermark, LocalDbEvent, LocalDbPing, LocalDbPong, SyncDelta } from "./localDb";
@@ -578,6 +579,7 @@ async function loadBootstrapCore(listOnly: boolean): Promise<(Bootstrap & { queu
       attrsByNode.set(row.node_id, map);
     }
   }
+  const shown = await withoutTypedRows(pending);
   const restoredNodes = [...projectPendingNoteText(nodes.map((n) => ({
       ...n,
       hidden: Boolean(n.hidden),
@@ -589,7 +591,7 @@ async function loadBootstrapCore(listOnly: boolean): Promise<(Bootstrap & { queu
       label_tag_ids: storedJson(n.label_tag_ids, []),
       collection_views: storedJson(n.collection_views, null),
       attrs: attrsByNode.get(n.id) ?? {},
-    })), pending), ...missingPendingNoteCreations(nodes, pending)];
+    })), shown), ...missingPendingNoteCreations(nodes, shown)];
   // Projected queued text is what this row now holds. A queued change that
   // carries no text (title only) on a never-downloaded note keeps its body_len,
   // so the note still reads as "not here yet" instead of opening empty.
@@ -670,11 +672,12 @@ async function persistBootstrap(data: Bootstrap): Promise<Bootstrap & { queued?:
     return data;
   }
   const pending = await getPendingWrites();
+  const shown = await withoutTypedRows(pending);
   const drops = data.bodies === "none" ? slimBootstrapNodeDrops(
     new Set(data.nodes.map(n => n.id)), qry<{ id: string }>("SELECT id FROM nodes").map(row => row.id),
   ) : [];
   const served = data.nodes;
-  data = { ...data, nodes: [...projectPendingNoteText(data.nodes, pending), ...missingPendingNoteCreations(data.nodes, pending)] };
+  data = { ...data, nodes: [...projectPendingNoteText(data.nodes, shown), ...missingPendingNoteCreations(data.nodes, shown)] };
   noteHeldText(served, data.nodes);
   // The remote readable set decides which old mirrors to clear. Only durable
   // creation input supplies missing local notes; never retain the old metadata.
@@ -758,7 +761,7 @@ async function persistRemoteNode(node: ContentNode, head?: string, serverId?: st
     if (!held.has(node.id)) { held.add(node.id); writeHeldText(held); }
     return { ...node, answer_stale: true, answer_watermark: watermark(), answer_server: knownServerId() };
   }
-  const [projected] = projectPendingNoteText([node], await getPendingWrites());
+  const [projected] = projectPendingNoteText([node], await withoutTypedRows(await getPendingWrites()));
   await upsertNode(projected);
   if (head !== undefined) await raiseWatermark(head);
   noteHeldText([node], [projected]);
@@ -945,7 +948,7 @@ async function applySync(delta: SyncDelta): Promise<AppliedSyncDelta> {
     const stored = syncValue("tags_json");
     previousTags = stored === undefined ? (await loadBootstrap())?.tags : restoreTagCatalog(stored, []);
   }
-  const projected = projectPendingNoteText(delta.nodes.upsert, pending);
+  const projected = projectPendingNoteText(delta.nodes.upsert, await withoutTypedRows(pending));
   noteHeldText(delta.nodes.upsert, projected);
   const heldText = projected.filter((node, i) => node.title !== delta.nodes.upsert[i]!.title || node.markdown !== delta.nodes.upsert[i]!.markdown).map((node) => node.id);
   delta = { ...delta, nodes: { ...delta.nodes, upsert: projected },

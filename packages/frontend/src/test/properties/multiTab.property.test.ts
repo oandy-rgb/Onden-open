@@ -485,6 +485,14 @@ describe("two tabs over one local database", () => {
     expect(problems.filter((x) => x.startsWith("#1"))).toEqual([]);
   });
 
+  // Found by the property (seed 5555). B reloads with its storage rolled back, so it has no copy; its first download
+  // never answers while a refresh() lands a whole bootstrap. When the first download ran out of time, boot's offline
+  // path put "no workspace" into the store over what had landed, and nothing asks for it again: the copy and its cursor
+  // hold the notes, so later syncs bring no rows. The page stayed empty until a reload.
+  it("a first load that runs out of time keeps the workspace a refresh landed meanwhile", async () => {
+    expect(await runCommands([Reload("B", 0, 0, false, false), Refresh("B", 0, 0), Respond(9, "deliver", 0, 0), Advance(16_000)])).toEqual([]);
+  });
+
   // Was a finding (noteWriter puts the text into the local copy before the save is queued or acknowledged, and a
   // save sent straight to the server was in no queue). Fixed: every save is queued (writeQueue.recordWrite) before
   // the local copy changes and before it is sent, so the reopened tab finds the row and sends it under its own key.

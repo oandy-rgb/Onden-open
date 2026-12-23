@@ -131,3 +131,7 @@
 
 /* The numbers of an ordered list that holds a formula keep their place (MarkdownRenderer.css): its indent is this one. */
 .note-ai-text { --list-indent: var(--ac-space-8); }
+
+@media (pointer: coarse) {
+  .note-ai-starters .ui-btn, .note-ai-answerer { min-height: var(--ac-row-touch); }
+}

@@ -59,6 +59,11 @@ vi.mock("../../lib/localDb", async (importOriginal) => ({
     db.queued.push({ method, path, body, idemKey });
     return null;
   }),
+  // The row typed text is kept in, rewritten in place (lib/data/draftJournal.ts).
+  replacePendingWrite: vi.fn(async (method: string, path: string, body: string | null, idemKey: string) => {
+    if (db.addQueueFails) throw new Error("queue commit failed");
+    db.queued = [...db.queued.filter((w) => w.idemKey !== idemKey), { method, path, body, idemKey }];
+  }),
   // Every save is recorded in the queue before it is sent and leaves it once answered (writeQueue.recordWrite).
   clearPendingWrite: vi.fn(async (_id: number, idemKey?: string | null) => { db.queued = db.queued.filter((w) => w.idemKey !== idemKey); }),
   catchUpWithOtherTabs: vi.fn(async () => {}),

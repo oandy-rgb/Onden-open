@@ -133,3 +133,16 @@
 @media (pointer: coarse) {
   .note-document .obsidian-breadcrumb { padding-top: calc(var(--ac-space-5) + var(--ac-space-1)); }
 }
+
+/* A touch screen whose note column is wider than a phone's (a tablet held sideways): the line is as tall as the words' 44px reach, more of it above than
+ * below, so the reach ends where the line does and never lies over the title (layout audit R2 at 1204x714: it covered the title's top 13px). */
+@media (pointer: coarse) {
+  /* The pane's own width, not the window's: a phone's note column is narrower than this. */
+  @container pane (width > 600px) {
+    .note-document .obsidian-breadcrumb { padding-block: calc(var(--ac-space-6) + var(--ac-space-1)) var(--ac-space-4); }
+    .breadcrumb-item:not(.tap-target) {
+      padding-block: calc(var(--ac-space-6) + var(--ac-space-1)) var(--ac-space-4);
+      margin-block: calc(-1 * (var(--ac-space-6) + var(--ac-space-1))) calc(-1 * var(--ac-space-4));
+    }
+  }
+}

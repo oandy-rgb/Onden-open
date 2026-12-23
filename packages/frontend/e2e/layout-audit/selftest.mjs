@@ -19,6 +19,53 @@ const week = (side, days = 7, width = 350, wide = false) => `
   </div></section></div>`;
 const wideWeek = week("B", 7, 350, true);
 const CASES = [
+  { rule: "R16", name: "工具列比視窗窄，被切掉的按鈕位置上有固定層（面外）", bad: false, vp: "mobile",
+    html: `<div style="height:700px"><div style="height:640px;overflow:auto"><div style="height:1400px">內容</div></div><div style="width:160px;overflow-x:auto"><button style="height:44px;margin-left:200px">插入</button></div></div><div style="position:fixed;left:180px;top:640px;width:200px;height:60px;background:#ccc;z-index:5">side</div>` },
+  { rule: "R16", name: "按鈕在工具列可見範圍內，被面以外的固定層蓋住", bad: true, vp: "mobile",
+    html: `<div style="height:700px"><div style="height:640px;overflow:auto"><div style="height:1400px">內容</div></div><div style="width:300px;overflow-x:auto"><button style="height:44px">插入</button></div></div><div style="position:fixed;left:0;top:640px;width:200px;height:60px;background:#ccc;z-index:5">side</div>` },
+  { rule: "R16", name: "工具列比視窗窄，右側按鈕可橫向捲到", bad: false, vp: "mobile",
+    html: `<div style="height:700px"><div style="height:640px;overflow:auto"><div style="height:1400px">內容</div></div><div style="width:160px;overflow-x:auto"><button style="height:44px;margin-left:200px">插入</button></div></div>` },
+  { rule: "R1", name: "兩個固定層：停靠面板蓋住底部導覽列上突出 5px 的圓形 ＋", bad: true, vp: "mobile",
+    html: `<nav style="position:fixed;left:0;right:0;bottom:0;height:56px;z-index:1;background:#ddd"><button style="position:absolute;left:50%;top:-5px;width:52px;height:52px;margin-left:-26px;border-radius:50%;padding:0">+</button></nav><div style="position:fixed;left:0;right:0;bottom:56px;height:100px;z-index:2;background:#eee">AI</div>` },
+  { rule: "R1", name: "導覽列在停靠面板上面：＋ 完整", bad: false, vp: "mobile",
+    html: `<nav style="position:fixed;left:0;right:0;bottom:0;height:56px;z-index:3;background:#ddd"><button style="position:absolute;left:50%;top:-5px;width:52px;height:52px;margin-left:-26px;border-radius:50%;padding:0">+</button></nav><div style="position:fixed;left:0;right:0;bottom:56px;height:100px;z-index:2;background:#eee">AI</div>` },
+  { rule: "R15", name: "白板（.react-flow）邊緣的卡片按鈕：拖一下就看得到，不算", bad: false, vp: "desktop",
+    html: `<div class="react-flow" style="margin:20px;width:100px;height:100px;overflow:hidden"><button style="margin-left:80px;width:40px;height:30px">摺</button></div>` },
+  { rule: "R15", name: "工具列下緣被宿主（overflow:hidden）切掉 20px", bad: true, vp: "mobile",
+    html: `<div style="margin:20px;height:40px;overflow:hidden"><div style="padding-top:30px"><button style="height:30px">工具</button></div></div>` },
+  { rule: "R15", name: "宿主可捲（overflow:auto）：捲得到，不算", bad: false, vp: "mobile",
+    html: `<div style="margin:20px;height:40px;overflow:auto"><div style="padding-top:30px"><button style="height:30px">工具</button></div></div>` },
+  { rule: "R15", name: "fixed 的按鈕不被 overflow:hidden 的父層切", bad: false, vp: "mobile",
+    html: `<div style="margin:20px;height:40px;overflow:hidden"><button style="position:fixed;left:10px;top:200px;height:30px">浮動</button></div>` },
+  { rule: "R16", name: "自己會捲的面比視窗高：底部工具列剛打開在視窗外", bad: true, vp: "mobile",
+    html: `<div style="display:flex;flex-direction:column;height:1200px"><div style="flex:1;overflow:auto"><div style="height:3000px">頁面</div></div><div><button style="height:40px">工具</button></div></div>` },
+  { rule: "R16", name: "面剛好排進視窗：底部工具列看得到", bad: false, vp: "mobile",
+    html: `<div style="display:flex;flex-direction:column;height:700px"><div style="flex:1;overflow:auto"><div style="height:3000px">頁面</div></div><div><button style="height:40px">工具</button></div></div>` },
+  { rule: "R16", name: "面被底部固定導覽列蓋住下緣", bad: true, vp: "mobile",
+    html: `<div style="display:flex;flex-direction:column;height:820px"><div style="flex:1;overflow:auto"><div style="height:3000px">頁面</div></div><div><button style="height:40px">工具</button></div></div><nav style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#ddd">導覽列</nav>` },
+  { rule: "R15", name: "會捲的區域裡、比外層裁切框低的控制項：捲得到，不算", bad: false, vp: "mobile",
+    html: `<div style="margin:20px;height:100px;overflow:hidden"><div style="height:60px;overflow:auto"><div style="height:200px;padding-top:90px"><button style="height:30px">列</button></div></div></div>` },
+  { rule: "R15", name: "overflow:clip 的外殼裡的 fixed 導覽列：不被外殼切", bad: false, vp: "mobile",
+    html: `<div style="height:300px;overflow:clip"><nav style="position:fixed;left:0;right:0;bottom:0;height:56px"><button style="height:44px">首頁</button></nav></div>` },
+  { rule: "R16", name: "橫向會捲的工具列：被釘住的一組蓋住的工具，滑一下就到", bad: false, vp: "mobile",
+    html: `<div style="display:flex;flex-direction:column;height:700px"><div style="flex:1;overflow:auto"><div style="height:3000px">頁面</div></div><div style="overflow-x:auto;width:200px"><div style="display:flex;width:600px"><button style="height:40px;width:150px">筆</button><button style="height:40px;width:150px;position:sticky;left:0;z-index:2;background:#fff">橡皮擦</button><button style="height:40px;width:150px">形狀</button><button style="height:40px;width:150px">更多</button></div></div></div>` },
+  { rule: "R16", name: "橫向會捲的工具列在視窗下方：橫向捲動救不了", bad: true, vp: "mobile",
+    html: `<div style="display:flex;flex-direction:column;height:1200px"><div style="flex:1;overflow:auto"><div style="height:3000px">頁面</div></div><div style="overflow-x:auto;width:200px"><div style="display:flex;width:600px"><button style="height:40px;width:150px">筆</button><button style="height:40px;width:150px">橡皮擦</button></div></div></div>` },
+  { rule: "R2", name: "整列大按鈕被圓形浮動鈕壓到下緣 5px：浮動鈕整個點得到、列剩下 ≥44 高，不報", bad: false, vp: "mobile",
+    html: `<div style="position:relative;margin:20px;height:120px"><button style="position:absolute;left:0;top:0;width:300px;height:60px">整列</button><button style="position:absolute;left:100px;top:55px;width:52px;height:52px;border-radius:50%;padding:0;z-index:2">+</button></div>` },
+  { rule: "R2", name: "同樣的浮動鈕壓在只有 44 高的列上：列剩下不到 44，照報", bad: true, vp: "mobile",
+    html: `<div style="position:relative;margin:20px;height:120px"><button style="position:absolute;left:0;top:0;width:300px;height:44px">窄列</button><button style="position:absolute;left:100px;top:39px;width:52px;height:52px;border-radius:50%;padding:0;z-index:2">+</button></div>` },
+  { rule: "R9", name: "選擇清單（listbox）裡的列是「選了就生效」，審核不點它（點了會把筆記搬走）", bad: false, vp: "mobile",
+    after: (page) => page.evaluate(() => document.title !== "moved"),
+    html: `<style>li button{display:block;width:100%;height:44px;background:#fff;border:0}li button:hover{background:#333;color:#fff}</style><ul role="listbox" style="margin:0;padding:0;list-style:none"><li role="option"><button onclick="document.title='moved'">放到甲底下</button></li><li role="option"><button onclick="document.title='moved'">放到乙底下</button></li></ul>` },
+  { rule: "R7", name: "整個被全螢幕面板蓋住的小按鈕：不是大小的問題（R1 的事），不報", bad: false, vp: "mobile",
+    html: `<button style="position:absolute;left:20px;top:100px;width:24px;height:24px;padding:0">x</button><div style="position:fixed;inset:60px 0 0;background:#eee;z-index:5">面板</div>` },
+  { rule: "R7", name: "筆記預覽文字裡的 wikilink 按鈕：行內，不算", bad: false, vp: "mobile",
+    html: `<article class="obsidian-preview" style="margin:20px">這是一段文字，裡面有一個連到 <button style="display:inline;font:inherit;border:0;background:none;padding:0">快速上手</button> 的連結，後面還有字。</article>` },
+  { rule: "R17", name: "底部導覽列被算成 0 高（變數沒定義時的樣子）", bad: true, vp: "mobile",
+    html: `<nav class="mobile-bottom-nav" style="position:fixed;left:0;right:0;bottom:0;height:0;overflow:hidden"><button style="height:56px">筆記</button></nav><p>內容</p>` },
+  { rule: "R17", name: "底部導覽列 56 高、在視窗內；沉浸模式 display:none 不算", bad: false, vp: "mobile",
+    html: `<nav class="mobile-bottom-nav" style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#ddd"><button style="height:56px">筆記</button></nav><nav class="mobile-bottom-nav" style="display:none"></nav><p>內容</p>` },
   { rule: "R11", screen: "split-tasks-equal", name: "寬版週曆在側欄新增任務", bad: false, vp: "desktop",
     html: week("A") + wideWeek },
   { rule: "R11", screen: "split-tasks-equal", name: "寬版側欄的新增按鈕看不到", bad: true, vp: "desktop",
@@ -127,7 +174,8 @@ for (const c of CASES) {
   await page.setContent(STYLE + c.html);
   await installHelpers(page);
   const hits = await byId[c.rule].run(page, { vp, screen: { id: c.screen } });
-  const ok = c.bad ? hits.length > 0 : hits.length === 0;
+  let ok = c.bad ? hits.length > 0 : hits.length === 0;
+  if (c.after && !(await c.after(page))) ok = false; // a rule must not change what the page holds
   if (!ok) failed++;
   console.log(`${ok ? "PASS" : "FAIL"}  ${c.rule} ${c.name}（${c.bad ? "應該報" : "不該報"}，報了 ${hits.length} 筆${hits[0] ? `：${JSON.stringify(hits[0].detail).slice(0, 120)}` : ""}）`);
   await context.close();

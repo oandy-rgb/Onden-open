@@ -5,7 +5,7 @@
 // 結果與 baseline.json 比對：基準外的新違規 → exit 1；基準裡已修好的 → 提示刪掉那筆（不失敗）。
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { here, launch, startSite, openApp, VIEWPORTS, PANE_PROFILES, TABLET_PROFILES } from "./env.mjs";
+import { here, launch, startSite, openApp, dataFingerprint, VIEWPORTS, PANE_PROFILES, TABLET_PROFILES } from "./env.mjs";
 import { SCREENS, EQUAL_PANES, Skip } from "./screens.mjs";
 import { RULES } from "./rules/index.mjs";
 import { baselineReason } from "./reasons.mjs";
@@ -67,6 +67,7 @@ async function auditGroup(vp, group) {
   const { context, page, errors } = await openApp(browser, site, vp);
   // phone = the app's phone layout (bottom bar, pages instead of side panels); it starts at 900 wide and below.
   const h = { page, site, vp, phone: !!vp.mobile || (vp.width ?? 9999) <= 900 };
+  let held = await dataFingerprint(page);
   for (const screen of group) {
     const row = { screen: screen.id, viewport: vp.id, state: "ok", counts: {} };
     status.push(row);
@@ -77,6 +78,7 @@ async function auditGroup(vp, group) {
       if (e instanceof Skip) { row.state = "skip"; row.why = e.message; continue; }
       row.state = "error"; row.why = String(e.message).split("\n")[0]; failures.push(`${screen.id} @ ${vp.id}：畫面打不開（${row.why}）`); continue;
     }
+    row.layers = await page.evaluate(() => window.__audit.fixedLayers()).catch(() => []);
     for (const rule of rules) {
       if (rule.when && !rule.when(vp)) { row.counts[rule.id] = null; continue; }
       let hits;
@@ -90,6 +92,8 @@ async function auditGroup(vp, group) {
       let n = 0;
       for (const v of merged.values()) { found.push(v); await shoot(page, v, n++); }
       row.counts[rule.id] = merged.size;
+      const now = await dataFingerprint(page).catch(() => held);
+      if (now !== held) { failures.push(`${rule.id} 在 ${screen.id} @ ${vp.id} 改到了種子資料（一個畫面的檢查不得改到下一個畫面看的資料）`); held = now; }
     }
   }
   if (errors.length) failures.push(`頁面有腳本錯誤 @ ${vp.id}：${errors[0]}`);
@@ -132,6 +136,10 @@ const fixed = baseline.violations.filter((e) => inScope(e) && !current.has(entry
 console.log(`\n版面檢查：${status.length} 組畫面與寬度 × ${rules.length} 條規則，${current.size} 筆違規（基準內 ${current.size - fresh.length}，基準外 ${fresh.length}），耗時 ${Math.round((Date.now() - t0) / 1000)} 秒`);
 const skipped = status.filter((r) => r.state === "skip");
 if (skipped.length) console.log(`略過 ${skipped.length} 個畫面×寬度（這個寬度沒有該畫面）：` + [...new Set(skipped.map((r) => `${r.screen}(${r.why})`))].join("、"));
+if (flag("--layers")) { // which fixed layers each screen has: what can cover what is read off this
+  console.log("\n每個畫面上的固定層（selector、z-index、位置 x,y,寬×高）：");
+  for (const r of status.filter((x) => x.state === "ok" && x.layers?.length)) console.log(`  ${r.screen} @ ${r.viewport}\n` + r.layers.map((l) => `    ${l.selector}  z=${l.z}  ${l.box.x},${l.box.y} ${l.box.w}×${l.box.h}`).join("\n"));
+}
 for (const f of failures) console.log("審核本身的問題：" + f);
 for (const v of fresh.sort((a, b) => a.severity - b.severity)) {
   console.log(`\n新違規 ${v.rule} ${v.screen} @ ${v.viewport}\n  元素：${v.element}${v.text ? ` 「${v.text}」` : ""}${v.count > 1 ? ` ×${v.count}` : ""}\n  量到：${JSON.stringify(v.detail)}`);

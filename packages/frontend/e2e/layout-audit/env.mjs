@@ -1,9 +1,10 @@
 // Playwright loader, the viewports, and "open the browser app with fixed data" — shared by run.mjs and selftest.mjs.
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "../browser-app/serve.mjs";
-import { seedFixedData } from "./seed.mjs";
+import { seedFixedData, IDS } from "./seed.mjs";
 import { INPAGE_SOURCE } from "./inpage.mjs";
 
 export const here = dirname(fileURLToPath(import.meta.url));
@@ -18,6 +19,8 @@ export const VIEWPORTS = [
   { id: "1100", label: "窄桌面 1100×800", width: 1100, height: 800 },
   { id: "1000", label: "桌面 1000×800", width: 1000, height: 800 },
   { id: "900", label: "平板 900×1200", width: 900, height: 1200 },
+  // The owner's tablet, landscape (Galaxy Tab S9, measured on the device 2026-11-17): wide enough for the desktop layout, only 714 tall, touch.
+  { id: "1204", label: "寬但矮的平板 1204×714", width: 1204, height: 714, touch: true },
   { id: "pixel5", label: "手機 Pixel 5", device: "Pixel 5", mobile: true },
   { id: "1440-dark", label: "桌面 1440×900 深色", width: 1440, height: 900, dark: true },
 ];
@@ -64,6 +67,9 @@ export async function openApp(browser, site, vp, { seed = true, extraSeed = null
   // Device preferences the profile starts with (the app reads them when it loads, so they go in before the first page does).
   if (vp.storage) await context.addInitScript((entries) => { for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value); }, vp.storage);
   if (beforeLoad) await beforeLoad(context);
+  // dist-browser has no pdf.worker.min.mjs (the real app serves it from public/): hand it over, so a PDF note draws its pages.
+  const worker = readFileSync(join(here, "../../public/pdf.worker.min.mjs"));
+  await context.route("**/pdf.worker.min.mjs", (route) => route.fulfill({ status: 200, contentType: "text/javascript", body: worker }));
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
@@ -98,4 +104,15 @@ export async function waitSaved(page, ms = 30_000) {
     await page.waitForTimeout(300);
   }
   throw new Error("the browser app did not save in time");
+}
+
+/** What the shared seed holds (each note's parent, title and text), as one string. A screen's checks must leave it as it was: the next
+ *  screen is judged on the same notes (R9 once tapped a 「放到…」 row and moved the long note under another one). */
+export async function dataFingerprint(page) {
+  const ids = [IDS.long, IDS.parent, IDS.childA, IDS.childB, IDS.childC, IDS.deepChild, IDS.longTitle, IDS.taskNote, IDS.slidesNote];
+  return page.evaluate(async (ids) => {
+    const rows = [];
+    for (const id of ids) { const j = await (await fetch("/api/nodes/" + id)).json(); const n = j.node ?? j; rows.push([id, n.parent_id ?? null, n.title, n.markdown ?? null]); }
+    return JSON.stringify(rows);
+  }, ids);
 }

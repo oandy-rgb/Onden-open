@@ -69,8 +69,24 @@ function markAt(text: string, mark: string, from: number): number {
   return -1;
 }
 
+/** How many `before`/`after` pairs stand around [from, to), one right outside the other. */
+function pairsAround(doc: Text, from: number, to: number, before: string, after: string): number {
+  let pairs = 0;
+  let left = from - before.length;
+  let right = to + after.length;
+  while (left >= 0 && right <= doc.length && doc.sliceString(left, left + before.length) === before && doc.sliceString(right - after.length, right) === after) {
+    pairs++;
+    left -= before.length;
+    right += after.length;
+  }
+  return pairs;
+}
+
 function wrapState(doc: Text, from: number, to: number, before: string, after: string): "inside" | "outside" | null {
   const sel = doc.sliceString(from, to);
+  // Nothing selected, or only the mark's own characters ("```" out of "``````"): no text says which marks belong together,
+  // so the pairs outside are counted. Odd is on and even is off, and the second press always undoes the first.
+  if (sel === before[0].repeat(sel.length)) return pairsAround(doc, from, to, before, after) % 2 === 1 ? "outside" : null;
   if (sel.startsWith(before) && sel.endsWith(after) && sel.length >= before.length + after.length) {
     // "**a** and **b**" starts and ends with the marks but is two spans, not one.
     const inner = sel.slice(before.length, sel.length - after.length);

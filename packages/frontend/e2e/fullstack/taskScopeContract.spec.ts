@@ -87,7 +87,7 @@ for (const width of [1280, 390, 320]) {
       // the loaded calendar and 「待辦」's confirmed empty count before checking absence.
       await expect(page.locator(".tasks-mode")).toBeVisible();
       await expect(todo).toBeVisible();
-      const todoHeader = width === 1280 ? page.getByRole("tab", { name: /^To do\b/, selected: true }) : todo.locator(".cal-todo-title");
+      const todoHeader = width === 1280 ? page.getByRole("tab", { name: /^To do\b/, selected: true }) : todo.locator(".cal-todo-bar");
       await expect(todoHeader.locator(".tasks-mode-count")).toHaveText("0");
       await expect(page.locator(".membership-gate")).toHaveCount(0);
       await expect(row).toHaveCount(0);

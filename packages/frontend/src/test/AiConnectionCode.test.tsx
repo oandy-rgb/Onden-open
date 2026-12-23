@@ -132,8 +132,8 @@ describe("設定 › AI 卡片上的兩件事", () => {
   it("says when an answering program was last there, and never calls the AI disconnected", async () => {
     role = mcpRole(false, new Date(Date.now() - 3 * 3600_000).toISOString(), new Date(Date.now() - 1000).toISOString());
     render(<AiSettings ctx={ctx} />);
-    await screen.findByText(/Using your notes from its own program: yes, last/);
-    expect(answering()).toBe("Answering you inside Onden: not yet, it needs a computer running the answering program (one was last there 3 hours ago)");
+    await screen.findByText(/own app: yes, last connected/);
+    expect(answering()).toBe("Asking inside Onden: not yet, its answering program is not connected (last connected 3 hours ago)");
     expect(document.body.textContent).not.toMatch(/Not connected|Waiting for it to connect/);
     expect(document.querySelector(".ai-state")).toBeNull();
   });
@@ -141,11 +141,11 @@ describe("設定 › AI 卡片上的兩件事", () => {
   it("an open page notices the answering program without a reload: on a timer, and when the person comes back", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<AiSettings ctx={ctx} />);
-    await screen.findByText(/needs a computer running/);
+    await screen.findByText(/no answering program has connected/);
     const before = rolesCalls();
     role = mcpRole(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_MS + 100); });
-    await waitFor(() => expect(answering()).toBe("Answering you inside Onden: yes"));
+    await waitFor(() => expect(answering()).toBe("Asking inside Onden: yes"));
     expect(rolesCalls()).toBeGreaterThan(before);
     // Coming back to the tab reads again at once.
     const mid = rolesCalls();

@@ -239,4 +239,4 @@ const bad = status.filter((r) => r.state === "error").length, skipped = status.f
 console.log(`\n普查完成：${combos.length} 個寬度×主題 × ${screens.length} 個畫面；量到 ${status.filter((r) => r.state === "ok").length} 個，略過 ${skipped}，出錯 ${bad}；耗時 ${elapsedSec} 秒`);
 for (const f of failures.slice(0, 40)) console.log("  " + f);
 const compared = compareWith ? finishCompare(report) : 0;
-process.exit(compared || (failures.length && !arg("--allow-failures") ? 1 : 0));
+process.exit(compared || (tapFailed ? 1 : 0) || (failures.length && !arg("--allow-failures") ? 1 : 0));

@@ -4,8 +4,9 @@
 // desktop: Chromium 1440×900 with a mouse — carry a 待辦 row onto tomorrow 14:00 of the week (the task is drawn
 //   where it would land, no card beside the pointer), move a planned block to another day and hour, drop a row on a day of the month.
 // tablet: Chromium emulating a Galaxy Tab S4 held sideways (touch) — hold a 待辦 row, then carry it onto an hour.
-// phone: Chromium emulating a Pixel 5 (touch) — 一天｜行事曆, 待辦 folded until tapped, a swipe to the next week,
-//   the narrow week (counts, a drop plans the day only), turned sideways (wide week). Emulation, not a device: real fingers, inertia and Samsung Internet are not covered.
+// phone: Chromium emulating a Pixel 5 at 390×844 (touch) — 一天｜行事曆, the 待辦 panel (one line, half, full; Esc down
+//   a height at a time; a row dropped onto 18:00; picking one up at full), a swipe to the next week, the narrow week
+//   (counts, a drop plans the day only), turned sideways (wide week). Emulation, not a device: real fingers, inertia and Samsung Internet are not covered.
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +24,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 const device = {
   desktop: { ...playwright.devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
   tablet: playwright.devices["Galaxy Tab S4 landscape"],
-  phone: playwright.devices["Pixel 5"],
+  phone: { ...playwright.devices["Pixel 5"], viewport: { width: 390, height: 844 } },
 }[mode];
 const site = await serve(root);
 const results = [];
@@ -79,6 +80,8 @@ try {
   const yAt = async (date, hour) => (await column(date).boundingBox()).y + hour * hourPx;
 
   // Common: the grid opens on now, with no folded stretch, and the red line.
+  // The grid is drawn before the tasks are read: wait for the planned one.
+  await page.locator(".day-block", { hasText: "讀第 8 章" }).waitFor({ timeout: 30_000 }).catch(() => {});
   check("no folded empty stretch: every hour has its line", (await page.locator(".day-hour").count()) === 25);
   check("the red line at now", (await page.getByRole("separator", { name: "現在" }).count()) === 1);
   check("a planned task is a block on the grid", (await page.locator(".day-block", { hasText: "讀第 8 章" }).count()) === 1);
@@ -195,10 +198,113 @@ try {
       await touch("touchEnd", s.x + 40, s.y + s.height / 2 - 90);
       await page.waitForTimeout(800);
       check("a swipe over a 待辦 row plans nothing", !(await taskOf(ids.hw)).when_date);
+
+      // The box to tick is 18px: on the grid a finger's larger area would lie over the block, the grip and the next
+      // half hour's box, so it is only the list rows that answer 44px around it.
+      const [first, second] = await page.evaluate(async (date) => {
+        await fetch("/api/nodes", { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title: "相鄰任務", markdown: "- [ ] 早上第一件 {task}\n- [ ] 早上第二件 {task}\n- [ ] 今天另一件 {task}" }) });
+        const boot = await (await fetch("/api/bootstrap")).json();
+        const ids = ["早上第一件", "早上第二件"].map((title) => boot.tasks.find((row) => row.title.includes(title)).id);
+        for (const [i, [time, until]] of [["08:00", "08:30"], ["08:30", "09:00"]].entries())
+          await fetch(`/api/tasks/${ids[i]}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ when_date: date, time, until }) });
+        // A second row in 「這天要做」: neighbouring rows must not reach into each other.
+        const other = boot.tasks.find((row) => row.title.includes("今天另一件")).id;
+        await fetch(`/api/tasks/${other}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ when_date: date }) });
+        return ids;
+      }, today);
+      await grid.evaluate((el) => el.scrollTo({ top: 7 * 48 }));
+      // Both boxes must be on the grid before the tap, or the second one cannot be hit by mistake.
+      const box = page.locator(".day-lanes .day-block-check[aria-label*=早上第一件]");
+      await box.waitFor({ timeout: 30_000 });
+      await page.locator(".day-lanes .day-block-check[aria-label*=早上第二件]").waitFor({ timeout: 30_000 });
+      await page.waitForTimeout(500);
+      const at = await box.boundingBox();
+      await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2 + 5);
+      await page.waitForTimeout(1500);
+      const [a, b2] = [await taskOf(first), await taskOf(second)];
+      check("a tap just under the 08:00 box does not tick the 08:30 task", !b2.completed_at && b2.status !== "done", `08:00 ${a.status} 08:30 ${b2.status}`);
+
+      // 「這天要做」: the list row's box answers 44px around it, and the title beside it still answers as the title.
+      const count = page.locator(".tg-todo-count[aria-expanded=false]");
+      if (await count.count()) await count.first().click();
+      await grid.evaluate((el) => el.scrollTo({ top: 0 }));
+      await page.locator(".tg-todo").nth(1).waitFor({ timeout: 30_000 });
+      await grid.evaluate((el) => el.scrollTo({ top: 0 }));
+      const reach = await page.locator(".tg-todo .day-block-check").evaluateAll((els) => els.map((el) => {
+        const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+        const open = el.parentElement.querySelector(".tg-todo-open").getBoundingClientRect();
+        const is = (px, py) => document.elementFromPoint(px, py) === el;
+        return { missed: [[-21, 0], [21, 0], [0, -21], [0, 21]].filter(([dx, dy]) => !is(x + dx, y + dy)), onTitle: is(open.x + 1, y) };
+      }));
+      check("「這天要做」: each box is 44px to a finger and leaves the title alone", reach.length === 2 && reach.every((row) => row.missed.length === 0 && !row.onTitle), JSON.stringify(reach));
+      await shot("2-list-and-grid");
     } else {
       check("a phone has the tabs 一天 and 行事曆", (await page.getByRole("tab", { name: "一天" }).count()) === 1 && (await page.getByRole("tab", { name: "行事曆" }).count()) === 1);
       check("the old tabs are gone", (await page.getByRole("tab", { name: /接下來|隨時|某天/ }).count()) === 0);
-      check("待辦 sits at the bottom of 一天, folded", (await page.locator(".cal-todo.is-drawer.is-folded").count()) === 1);
+      const dock = page.locator(".cal-todo-dock");
+      const height = () => dock.getAttribute("data-height");
+      const box = (locator) => locator.boundingBox();
+      // Heights change with a short transition: measure once it has settled.
+      const settle = () => page.waitForTimeout(500);
+      await settle();
+      const bar = { dock: await box(dock), grid: await box(grid), plus: await box(page.locator(".mobile-nav-capture")) };
+      check("待辦 is one line above the bottom bar", (await height()) === "bar" && bar.dock.height < 80, `${await height()} ${bar.dock.height}`);
+      check("the time grid has the rest of the page, ending where the line starts", bar.grid.height > 540 && bar.grid.y + bar.grid.height <= bar.dock.y + 1, `grid ${bar.grid.height}`);
+      const line = await box(page.locator(".cal-todo-bar"));
+      check("＋ does not cover the line", line.y + line.height <= bar.plus.y + 1, `${line.y + line.height} ${bar.plus.y}`);
+      await page.locator(".cal-todo-bar").click();
+      await settle();
+      const half = await box(dock);
+      check("tapped: about half the screen", (await height()) === "half" && half.height > 380 && half.height < 440, `${half.height}`);
+      // A finger scrolling the list leaves the height alone.
+      const list = dock.locator(".cal-todo");
+      await seeAll();
+      const l = await box(list);
+      for (const [from, to] of [[l.y + l.height - 20, l.y + 20], [l.y + 20, l.y + l.height - 20]]) {
+        await touch("touchStart", l.x + 200, from);
+        for (let i = 1; i <= 6; i++) await touch("touchMove", l.x + 200, from + ((to - from) * i) / 6);
+        await touch("touchEnd", l.x + 200, to);
+        await page.waitForTimeout(400);
+      }
+      check("scrolling the list does not change the height", (await height()) === "half", await height());
+      // Carry 練習題 onto 18:00 of the grid behind.
+      await page.waitForTimeout(700);
+      const drillRow = page.locator(".cal-todo .tk-row", { hasText: "練習題" });
+      await drillRow.scrollIntoViewIfNeeded();
+      await grid.evaluate((el) => el.scrollTo({ top: 16.5 * 48 }));
+      const col = await box(column(today));
+      await holdCarry(drillRow, col.x + col.width / 2, await yAt(today, 18) + 6);
+      const planned = await becomes(ids.drill, (t) => t.time === "18:00");
+      check("at half, a row carried onto 18:00 is planned there", planned.when_date?.slice(0, 10) === today && planned.time === "18:00", `${planned.when_date} ${planned.time}`);
+      await page.waitForTimeout(700);
+      await dock.getByRole("button", { name: "全螢幕" }).click();
+      await settle();
+      check("the header button opens it full", (await height()) === "full", await height());
+      await seeAll();
+      // Nothing in the list is drawn below its own box: the box ends above the ＋.
+      const end = await box(list);
+      const plus = await box(page.locator(".mobile-nav-capture"));
+      check("＋ does not cover the list, down to its last row", end.y + end.height <= plus.y + 1, `${end.y + end.height} ${plus.y}`);
+      await page.keyboard.press("Escape");
+      await settle();
+      const afterOne = await height();
+      await page.keyboard.press("Escape");
+      await settle();
+      check("Esc goes down one height at a time", afterOne === "half" && (await height()) === "bar", `${afterOne} → ${await height()}`);
+      await page.locator(".cal-todo-bar").click();
+      await dock.getByRole("button", { name: "全螢幕" }).click();
+      await settle();
+      // Picking a row up at full lowers the panel, so there is a calendar to drop on.
+      const picked = dock.locator(".tk-row").first();
+      await list.evaluate((el) => el.scrollTo({ top: 0 }));
+      const pb = await box(picked);
+      await touch("touchStart", pb.x + 100, pb.y + 16);
+      await page.waitForTimeout(450);
+      await settle();
+      check("a row picked up at full lowers it to half", (await height()) === "half", await height());
+      await touch("touchEnd", pb.x + 100, pb.y + 16);
+      await page.waitForTimeout(700);
       await page.getByRole("tab", { name: "行事曆" }).click();
       await page.waitForTimeout(300);
       // A flick across the week: the next one, and back.
@@ -216,20 +322,19 @@ try {
       const nextWeek = await title();
       await flick(80, 300);
       check("a swipe on the week goes to the next one and back", nextWeek !== thisWeek && (await title()) === thisWeek, `${thisWeek} → ${nextWeek}`);
-      await page.locator(".cal-todo-head").click();
       check("held upright, the week is narrow: counts only", (await page.locator(".tg.is-narrow").count()) === 1 && /要做/.test(await page.locator(".tg-head").innerText()));
       await shot("1-week-upright");
       const nextDay = (await column(tomorrow).count()) > 0 ? tomorrow : today;
       await seeAll();
-      const row = page.locator(".cal-todo .tk-row", { hasText: "練習題" });
+      const row = page.locator(".cal-todo .tk-row", { hasText: "作業 3" });
       await row.scrollIntoViewIfNeeded();
       const c = await column(nextDay).boundingBox();
       const g = await grid.boundingBox();
       let tag = "";
       await holdCarry(row, c.x + c.width / 2, g.y + g.height * 0.6, async () => { tag = await page.getByTestId("drag-tag").innerText().catch(() => ""); await shot("1b-carry-upright"); });
-      check("on a narrow column the card says the day only", /練習題 · \d+\/\d+$/.test(tag.trim()), tag);
-      const drill = await becomes(ids.drill, (t) => !!t.when_date);
-      check("let go on a narrow column: planned for that day, no time", drill.when_date?.slice(0, 10) === nextDay && !drill.time, `${drill.when_date} ${drill.time}`);
+      check("on a narrow column the card says the day only", /作業 3 · \d+\/\d+$/.test(tag.trim()), tag);
+      const hw = await becomes(ids.hw, (t) => !!t.when_date);
+      check("let go on a narrow column: planned for that day, no time", hw.when_date?.slice(0, 10) === nextDay && !hw.time, `${hw.when_date} ${hw.time}`);
       // The click that trails a lifted finger is swallowed for a moment (lib/touchHold): a person's next tap comes later.
       await page.waitForTimeout(700);
       await page.getByRole("radio", { name: "月", exact: true }).click();

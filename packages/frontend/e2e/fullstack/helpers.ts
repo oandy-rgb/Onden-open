@@ -948,8 +948,8 @@ export async function expectNoPending(page: Page, { timeout }: { timeout?: numbe
 export async function openTodo(page: Page): Promise<Locator> {
   const todo = page.getByRole("region", { name: "To do", exact: true });
   await expect(todo).toBeVisible();
-  const fold = todo.locator(".cal-todo-head[aria-expanded=false]");
-  if (await fold.count()) await fold.click();
+  const fold = todo.locator(".cal-todo-bar");
+  if (await fold.isVisible()) await fold.click();
   for (const more of await todo.locator(".tk-group-all[aria-expanded=false]").all()) await more.click();
   return todo;
 }

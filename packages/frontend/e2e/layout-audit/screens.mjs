@@ -185,7 +185,7 @@ export const SCREENS = [
   // 日記 is the 任務 page's 日記 panel (a phone: its 日記 tab) while 任務 is on: ?view=daily opens it there. The month to
   // pick a day is the 任務 page's left column (a phone: ‹ › above the journal), drawn in 「任務」 below.
   { id: "daily", name: "任務：日記", go: (h) => open(h, "?view=daily") },
-  { id: "tasks", tablet: true, name: "任務", go: (h) => open(h, "?view=tasks") },
+  { id: "tasks", tablet: true, name: "任務", go: openTasks },
   { id: "inbox", name: "收件匣", async go(h) {
     await open(h, note(IDS.long));
     await goList(h);
@@ -221,6 +221,13 @@ export const SCREENS = [
   { id: "history", tablet: true, name: "歷史", async go(h) {
     await open(h, note(IDS.long));
     await click(h.page.getByRole("button", { name: /打開這篇筆記的歷史/ }), "歷史"); await settle(h, 1200);
+  } },
+  // 預設收起、打開才看得到問題的面板：收起的樣子是上面的「任務」，這裡量打開到半版的清單。
+  { id: "tasks-todo-half", name: "任務：「待辦」面板半版", async go(h) {
+    phoneOnly(h);
+    await openTasks(h);
+    await click(h.page.getByRole("button", { name: /^待辦/ }), "待辦"); await settle(h);
+    await h.page.locator(".cal-todo .tk-row").first().waitFor({ state: "visible" });
   } },
   { id: "create-panel", tablet: true, name: "建立面板（＋）", async go(h) {
     await open(h, note(IDS.long));
@@ -324,6 +331,12 @@ SCREENS.push(
     await click(h.page.locator(".create-sheet-popover").getByRole("button", { name: /^放在/ }), "放在"); await settle(h, 800);
   } },
 );
+
+async function openTasks(h) {
+  await open(h, "?view=tasks");
+  // A phone remembers its last tab, and the 日記 screen before this one leaves it on 日記: go to the day's calendar.
+  if (h.phone) { await click(h.page.getByRole("tab", { name: "一天", exact: true }), "一天"); await settle(h, 500); }
+}
 
 function phoneOnly(h) { if (!h.phone) skip("只有手機版面有底部導覽列"); }
 /** The sync strip shows while the app is offline or has writes waiting. The browser is told it is offline (navigator.onLine and the

@@ -205,14 +205,14 @@ describe("設定 › AI: one card per AI", () => {
     expect(screen.queryByRole("region", { name: "API keys" })).toBeNull();
     const claude = cards().find((c) => c.textContent!.includes("@claude"))!;
     // Its program used Onden an hour ago and no answering program is there: both said, neither as "not connected".
-    expect(line(claude, "tools")).toMatch(/^Using your notes from its own program: yes, last (Today|Yesterday) \d/);
-    expect(line(claude, "answering")).toBe("Answering you inside Onden: not yet, it needs a computer running the answering program");
+    expect(line(claude, "tools")).toMatch(/^Asking in CLAUDE’s own app: yes, last connected (Today|Yesterday) \d/);
+    expect(line(claude, "answering")).toBe("Asking inside Onden: not yet, no answering program has connected");
     expect(claude.textContent).not.toMatch(/Not connected|Connected/);
     for (const name of ["How to connect this AI", "Lost the code? Make a new one", "How to let it answer", "Edit CLAUDE", "Disconnect the connection code “claude”"]) {
       expect(within(claude).getByRole("button", { name })).toBeInTheDocument();
     }
     const muse = cards().find((c) => c.textContent!.includes("@muse"))!;
-    expect(line(muse, "answering")).toBe("Answering you inside Onden: yes");
+    expect(line(muse, "answering")).toBe("Asking inside Onden: yes");
     expect(within(muse).queryByRole("button", { name: "How to let it answer" })).toBeNull();
     expect(screen.getAllByRole("button", { name: "Add an AI" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "New connection" })).toBeNull();
@@ -235,7 +235,7 @@ describe("設定 › AI: one card per AI", () => {
     expect(cards()).toHaveLength(2);
     expect(within(screen.getByRole("region", { name: "API keys" })).getByText("Used by AI, READER")).toBeInTheDocument();
     expect(line(cards()[0]!, "tools")).toBeNull();
-    expect(line(cards()[0]!, "answering")).toBe("Answering you inside Onden: yes, with the key “k1”");
+    expect(line(cards()[0]!, "answering")).toBe("Asking inside Onden: yes, with the key “k1”");
   });
 
   it("several codes are listed in the card, each with its own disconnect, and disconnecting asks first", async () => {
@@ -255,7 +255,7 @@ describe("設定 › AI: one card per AI", () => {
     const user = await openPage();
     const card = cards()[0]!;
     expect(line(card, "tools")).toMatch(/not yet, it needs a new connection code\. Last used /);
-    expect(line(card, "answering")).toBe("Answering you inside Onden: not yet");
+    expect(line(card, "answering")).toBe("Asking inside Onden: not yet");
     expect(within(card).queryByRole("button", { name: /Disconnect/ })).toBeNull();
     await user.click(within(card).getByRole("button", { name: "Make a connection code" }));
     await waitFor(() => expect(writes().map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/actors/claude/tokens"]));
@@ -264,7 +264,7 @@ describe("設定 › AI: one card per AI", () => {
   it("「Lost the code」 makes another code with no wider access than the ones there, even for an AI that runs on a key", async () => {
     keys = [key("k1")]; roles = [role("ai")]; codes = { ai: [code("t1", { access: "read" })] };
     const user = await openPage();
-    expect(line(cards()[0]!, "tools")).toBe("Using your notes from its own program: yes, not used yet");
+    expect(line(cards()[0]!, "tools")).toBe("Asking in AI’s own app: yes, not used yet");
     await user.click(screen.getByRole("button", { name: "Lost the code? Make a new one" }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toMatchObject({ method: "POST", path: "/api/actors/ai/tokens", body: { access: "read" } });

@@ -47,7 +47,6 @@
 .cal-aside-head .cal-aside-tabs .tasks-tab { flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--ac-space-2); }
 .cal-aside-head > .ui-btn { align-self: center; }
 .cal-aside-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--ac-space-4); }
-.cal-aside-body > .cal-todo { min-height: auto; }
 /* The day's journal (DayJournal) in the panel, and in a phone's 日記 tab. */
 .cal-journal { display: flex; flex-direction: column; gap: var(--ac-space-6); }
 /* In the panel the journal is its own fixed-size scroller: what loads later (這天發生的, 去年今天) grows inside it, not the box. */
@@ -63,13 +62,36 @@
 .cal-nav-label { min-width: 0; font-weight: var(--ac-fw-semibold); font-variant-numeric: tabular-nums; text-align: center; }
 .cal-nav-today { color: var(--ac-accent); }
 .cal-main { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
-/* 待辦: the left column's on a wide screen; on a phone a block at the bottom that folds to its heading. */
-.cal-todo { min-height: 0; display: flex; flex-direction: column; gap: var(--ac-space-2); }
-.cal-todo.is-drawer { flex: 0 1 auto; max-height: 34%; overflow: hidden; border-top: var(--ac-border-thin) solid var(--ac-line); }
-.cal-todo.is-drawer.is-folded { flex: none; }
-.cal-todo-body { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--ac-space-4); }
-.cal-todo-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); width: 100%; min-height: var(--ac-tap); padding: 0 var(--ac-space-2); border: 0; background: transparent; font: inherit; color: var(--ac-ink); cursor: pointer; }
-.cal-todo-title { display: flex; align-items: center; gap: var(--ac-space-4); margin: 0; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); }
+/* 待辦: a page of the right panel on a wide screen; on a phone the docked panel below. */
+.cal-todo { display: flex; flex-direction: column; gap: var(--ac-space-4); }
+.cal-todo > * { flex-shrink: 0; }
+.cal-todo-title { display: flex; align-items: center; gap: var(--ac-space-4); }
+/* A phone's 待辦 is a docked panel (PhoneTodoDock). The strip at its foot is where the bottom bar's raised ＋
+   overlaps it (MobileNav.css), so the ＋ covers nothing. */
+.cal-todo-dock { padding-bottom: var(--ac-space-4); }
+.cal-todo-bar { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--ac-space-4); min-height: var(--ac-tap); padding: 0 var(--ac-space-4) 0 0; border: 0; background: transparent; font: inherit; font-size: var(--ac-fs-ui); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); cursor: pointer; }
+.cal-todo-dock .cal-todo { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--ac-space-4) var(--ac-space-4); }
+/* A row in the panel: the title has the whole line, the row's buttons are under it. */
+.cal-todo-dock .tk-row { display: grid; grid-template-columns: 44px auto auto minmax(0, 1fr); align-items: start; }
+.cal-todo-dock .tk-box { grid-column: 1; grid-row: 1; }
+.cal-todo-dock .tk-main { grid-column: 2 / -1; grid-row: 1; padding-bottom: var(--ac-space-2); }
+.cal-todo-dock :is(.tk-plan-today, .tk-someday, .tk-focus) { grid-row: 2; min-width: 44px; min-height: 44px; margin: 0 var(--ac-space-4) var(--ac-space-2) 0; }
+.cal-todo-dock .tk-plan-today { grid-column: 2; }
+.cal-todo-dock .tk-someday { grid-column: 3; }
+.cal-todo-dock .tk-focus { grid-column: 4; justify-self: end; margin-right: 0; }
+/* The calendar ends where the panel starts, so every hour can be scrolled into view and dropped on. At full the panel
+   covers it instead, and the shell gives up no room for it. The focus bar (modules/tasks/focus) rides on the panel. */
+.tasks-page:has(.cal-todo-dock:not([data-height="full"])) { height: calc(var(--ac-page-height) - var(--ui-dock-clearance, 0px)); }
+.app-shell:has(.cal-todo-dock[data-height="full"]) { padding-bottom: var(--ac-mobile-dock-base); }
+.app-shell:has(.cal-todo-dock) .focus-bar { bottom: calc(var(--ac-mobile-dock-base) + var(--ui-dock-clearance, 0px)); }
+/* Held sideways there is no height to share: half the screen is the right half, and the calendar keeps the left.
+   (Only a phone draws this panel.) */
+@media (orientation: landscape) {
+  .cal-todo-dock[data-height="half"] { left: 50%; height: var(--ac-page-height); }
+  .tasks-page:has(.cal-todo-dock[data-height="half"]) { height: var(--ac-page-height); }
+  .app-shell:has(.cal-todo-dock[data-height="half"]) { padding-bottom: var(--ac-mobile-dock-base); }
+  .day-pane:has(.cal-todo-dock[data-height="half"]) { width: 50%; }
+}
 .cal-mini { width: 100%; }
 
 /* The week row or the month (DayStrip): one ‹ range › row over either; the day cells are ui/MonthDayCell. */
@@ -164,6 +186,13 @@
 /* The box to tick: on a block, at its top left (the block leaves it room); in 這天要做, at the row's start. */
 .day-block-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: var(--ac-border-medium) solid var(--ac-muted); border-radius: var(--ac-radius-sm); background: var(--ac-bg); color: var(--ac-accent-ink); cursor: pointer; }
 .day-block-check[aria-checked="true"] { background: var(--ac-accent); border-color: var(--ac-accent); }
+/* The box stays 18px. In a 這天要做 row a finger gets 44px around it, and the row keeps its title clear of that. On the grid it
+   does not: the larger area would lie over the block, its grip, 開始專注 and the next half hour's box. */
+@media (pointer: coarse) {
+  .tg-todo { min-height: var(--ac-tap); }
+  .tg-todo .day-block-check { position: relative; margin-inline-end: var(--ac-space-5); }
+  .tg-todo .day-block-check::after { content: ""; position: absolute; left: 50%; top: 50%; width: var(--ac-tap); height: var(--ac-tap); transform: translate(-50%, -50%); }
+}
 .day-block.has-check { padding-left: calc(var(--ac-space-8) + var(--ac-space-1)); }
 .day-lanes .day-block-check { position: absolute; z-index: var(--z-local-2); top: calc(var(--top) + 4px); left: calc(var(--lane) / var(--lanes) * (100% - var(--ext-w)) + 5px); }
 /* Narrow week (a phone held upright): one block per run of overlapping things, the title only, 「+N」 for the rest. */

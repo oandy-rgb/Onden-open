@@ -21,8 +21,8 @@ const shots = flag("--shots", null);
 const openTodo = async () => {
   const todo = page.getByRole("region", { name: "待辦", exact: true });
   await todo.waitFor({ timeout: 30_000 });
-  const fold = todo.locator(".cal-todo-head[aria-expanded=false]");
-  if (await fold.count()) await fold.click();
+  const fold = todo.locator(".cal-todo-bar");
+  if (await fold.isVisible()) await fold.click();
   for (const more of await todo.locator(".tk-group-all[aria-expanded=false]").all()) await more.click();
 };
 if (shots) mkdirSync(shots, { recursive: true });

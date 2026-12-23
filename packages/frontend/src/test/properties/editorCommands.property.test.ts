@@ -91,8 +91,21 @@ function within<T>(label: string, input: string, ms: number, fn: () => T): T {
 describe("editorFormat inline wraps", () => {
   const wrap = fc.constantFrom(...INLINE_WRAPS);
 
+  /** Text with the same mark around it more than once ("``a``", "<u><u>a</u></u>"): each press takes one pair off, so two presses are not
+   *  "off and on again". The example below states it. Italic is not one of these: "**" and "***" are marks of their own. */
+  const stacked = (doc: string, from: number, to: number, before: string, after: string): boolean => {
+    const sel = doc.slice(from, to);
+    if (before === "*" || sel === before[0].repeat(sel.length)) return false;
+    let pairs = 0;
+    let [a, b] = [from, to];
+    while (b - a >= before.length + after.length && doc.startsWith(before, a) && doc.slice(a, b).endsWith(after)) { a += before.length; b -= after.length; }
+    while (a - before.length >= 0 && doc.slice(a - before.length, a) === before && doc.startsWith(after, b)) { pairs++; a -= before.length; b += after.length; }
+    return pairs > 1;
+  };
+
   it("toggling a mark twice leaves the document and the selected text as they were", () => {
     fc.assert(fc.property(wellFormedDoc, wrap, ({ doc, from, to }, w) => {
+      fc.pre(!stacked(doc, from, to, w.before, w.after));
       const v = viewOf(doc, from, to);
       try {
         toggleWrap(v, from, to, w.before, w.after);
@@ -103,14 +116,21 @@ describe("editorFormat inline wraps", () => {
     }), params);
   }, TIMEOUT);
 
-  // nightly 2026-11-17, PROPS_SEED=20261117 PROPS_RUNS=5000: Inline code over a document that is all backticks (the selection is made only of marker characters; a narrow case, known limit).
-  itFailsBecause(/expected '``' to be '``````'/)("FINDING toggling Inline code twice over a selection of six backticks leaves the document as it was (nightly 2026-11-17)", () => {
-    const v = viewOf("``````", 0, 6, true);
-    const w = INLINE_WRAPS.find((x) => x.label === "Inline code")!;
-    toggleWrap(v, 0, 6, w.before, w.after);
+  // Selections made only of marker characters: nightly 2026-11-17 (all six), public CI 2026-12-23 seed 313161071 (three out of six),
+  // and the two of six and the bare caret found while fixing it.
+  it.each([["``````", 0, 6], ["``````", 1, 4], ["``````", 2, 4], ["````", 2, 2], ["``", 1, 1]])("Inline code pressed twice on %j [%i, %i) gives it back", (doc, from, to) => {
+    const v = viewOf(doc, from, to);
+    toggleWrap(v, from, to, "`", "`");
     const r = v.state.selection.main;
-    toggleWrap(v, r.from, r.to, w.before, w.after);
-    expect(textOf(v)).toBe("``````");
+    toggleWrap(v, r.from, r.to, "`", "`");
+    expect(textOf(v)).toBe(doc);
+    v.destroy();
+  });
+
+  it("text with the mark around it twice loses one pair per press", () => {
+    const v = viewOf("``a``", 2, 3);
+    toggleWrap(v, 2, 3, "`", "`");
+    expect(textOf(v)).toBe("`a`");
     v.destroy();
   });
 

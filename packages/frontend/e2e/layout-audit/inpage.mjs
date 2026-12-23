@@ -14,14 +14,10 @@ export const INPAGE_SOURCE = String.raw`
     if (r.width <= 0 || r.height <= 0) return null;
     let { left, top, right, bottom } = r;
     right = Math.min(right, innerWidth); bottom = Math.min(bottom, innerHeight); left = Math.max(left, 0); top = Math.max(top, 0);
-    for (let p = el.parentElement; p; p = p.parentElement) {
-      const s = style(p);
-      if (s.display === 'contents') continue;
-      if (s.overflowX !== 'visible' || s.overflowY !== 'visible') {
-        const pr = p.getBoundingClientRect();
-        if (s.overflowX !== 'visible') { left = Math.max(left, pr.left); right = Math.min(right, pr.right); }
-        if (s.overflowY !== 'visible') { top = Math.max(top, pr.top); bottom = Math.min(bottom, pr.bottom); }
-      }
+    for (const p of clippers(el)) {
+      const s = style(p), pr = p.getBoundingClientRect();
+      if (s.overflowX !== 'visible') { left = Math.max(left, pr.left); right = Math.min(right, pr.right); }
+      if (s.overflowY !== 'visible') { top = Math.max(top, pr.top); bottom = Math.min(bottom, pr.bottom); }
     }
     if (right - left <= 0 || bottom - top <= 0) return null;
     return { left, top, right, bottom, width: right - left, height: bottom - top };

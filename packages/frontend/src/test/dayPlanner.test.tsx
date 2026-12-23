@@ -322,7 +322,7 @@ describe("the Tasks page as a calendar, on a phone", () => {
     expect(screen.getByRole("region", { name: `Journal of ${dayIdLabel(addDays(today, 1), "long")}` })).toBeTruthy();
   });
 
-  it("has three tabs, 一天, 行事曆 and 日記 (the old four are gone); 一天 is one day with 待辦 at the bottom, folded until tapped", async () => {
+  it("has three tabs, 一天, 行事曆 and 日記 (the old four are gone); 一天 is one day with 待辦 one line at the bottom until tapped", async () => {
     setPhone(true);
     seed([taskRow("walk", today), taskRow("loose", null, { due_date: null })]);
     const { container } = renderTasks();
@@ -331,15 +331,57 @@ describe("the Tasks page as a calendar, on a phone", () => {
     expect(screen.queryByRole("tab", { name: /Coming up|Anytime|Someday/ })).toBeNull();
     expect(container.querySelectorAll("[data-grid-day]")).toHaveLength(1);
     expect(screen.queryByRole("radiogroup", { name: "How many days" })).toBeNull();
-    const fold = within(screen.getByRole("region", { name: "To do" })).getByRole("button", { name: /^To do/ });
-    expect(fold.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByText("loose")).toBeNull();
-    await userEvent.click(fold);
-    expect(screen.getByText("loose")).toBeTruthy();
-    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    const todo = screen.getByRole("region", { name: "To do" });
+    expect(screen.getByText("loose")).not.toBeVisible();
+    await userEvent.click(within(todo).getByRole("button", { name: /^To do/ }));
+    expect(screen.getByText("loose")).toBeVisible();
     // ‹ › step a day.
     await userEvent.click(screen.getByRole("button", { name: "Next day" }));
     expect(container.querySelector("[data-grid-day]")!.getAttribute("data-grid-day")).toBe(addDays(today, 1));
+  });
+
+  it("待辦 has three heights; Esc goes down one at a time, then does nothing more; only open or not is remembered", async () => {
+    setPhone(true);
+    seed([taskRow("loose", null, { due_date: null })]);
+    const first = renderTasks();
+    await planner();
+    const todo = () => screen.getByRole("region", { name: "To do" });
+    const height = () => todo().getAttribute("data-height");
+    expect(height()).toBe("bar");
+    await userEvent.click(within(todo()).getByRole("button", { name: /^To do/ }));
+    expect(height()).toBe("half");
+    await userEvent.click(within(todo()).getByRole("button", { name: "Full screen" }));
+    expect(height()).toBe("full");
+    expect(getPref(PREFS.tasksTodoUnfolded)).toBe("1");
+    await userEvent.keyboard("{Escape}");
+    expect(height()).toBe("half");
+    await userEvent.keyboard("{Escape}");
+    expect(height()).toBe("bar");
+    expect(getPref(PREFS.tasksTodoUnfolded)).toBe("0");
+    await userEvent.keyboard("{Escape}");
+    expect(height()).toBe("bar");
+    await userEvent.click(within(todo()).getByRole("button", { name: /^To do/ }));
+    await userEvent.click(within(todo()).getByRole("button", { name: "Full screen" }));
+    first.unmount();
+    renderTasks();
+    await planner();
+    expect(height()).toBe("half");
+  });
+
+  it("a row picked up while 待辦 is full lowers it to half; 日記 has no 待辦 panel", async () => {
+    setPhone(true);
+    seed([taskRow("loose", null, { due_date: null })]);
+    renderTasks();
+    await planner();
+    const todo = () => screen.getByRole("region", { name: "To do" });
+    await userEvent.click(within(todo()).getByRole("button", { name: /^To do/ }));
+    await userEvent.click(within(todo()).getByRole("button", { name: "Full screen" }));
+    const row = screen.getByText("loose").closest(".tk-row")!;
+    fireEvent.dragStart(row, { dataTransfer: { setData: () => {}, setDragImage: () => {}, types: [] } });
+    await waitFor(() => expect(todo().getAttribute("data-height")).toBe("half"));
+    fireEvent.dragEnd(screen.getByText("loose").closest(".tk-row")!);
+    await userEvent.click(screen.getByRole("tab", { name: "Journal" }));
+    expect(screen.queryByRole("region", { name: "To do" })).toBeNull();
   });
 
   it("held upright, 行事曆's week is narrow: each column says how many, and a drop plans the day only", async () => {
@@ -557,18 +599,21 @@ describe("before the cached tasks arrive", () => {
     const pane = await planner();
     const todo = within(pane).getByRole("region", { name: "To do" });
     const heading = () => device === "phone" ? within(todo).getByRole("button", { name: /^To do/ }) : within(pane).getByRole("tab", { name: /^To do/ });
+    // The phone's one line turns into the panel's header once opened.
+    const title = () => device === "phone" ? within(todo).getByRole("heading", { level: 2 }) : heading();
     expect(heading().textContent).toBe("To do");
     // A phone's 待辦 is one line until it is opened.
     if (device === "phone") await userEvent.click(heading());
+    expect(title().textContent).toBe("To do");
     expect(within(todo).getByRole("status")).toHaveTextContent("Loading…");
     expect(within(todo).queryByText("Everything has a day.")).toBeNull();
 
     act(() => seed([taskRow("local task", null)]));
     expect(within(todo).getByText("local task")).toBeVisible();
     expect(within(todo).queryByText("Loading…")).toBeNull();
-    expect(heading().textContent).toBe("To do"); // a count over the tasks read so far would change when the rest arrive
+    expect(title().textContent).toBe("To do"); // a count over the tasks read so far would change when the rest arrive
     act(() => { seed([]); setAppState({ cachedRelationsPending: false }); });
-    expect(heading().textContent).toBe("To do0");
+    expect(title().textContent).toBe("To do0");
     expect(within(todo).getByText("Everything has a day.")).toBeVisible();
   });
 

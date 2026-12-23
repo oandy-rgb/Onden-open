@@ -21,6 +21,15 @@ const dragCarriesTask = (event: React.DragEvent): boolean => Array.from(event.da
 /** The id of the task dropped, or "". */
 const droppedTaskId = (event: React.DragEvent): string => event.dataTransfer.getData(TASK_DRAG_TYPE);
 
+// Told when a task is picked up, by a finger (the hold lifted it) or the mouse: a panel that covers the calendar
+// makes room for it.
+const carryListeners = new Set<() => void>();
+export function onTaskCarryStart(listener: () => void): () => void {
+  carryListeners.add(listener);
+  return () => { carryListeners.delete(listener); };
+}
+const announceCarry = () => { for (const listener of carryListeners) listener(); };
+
 // ── The card beside the pointer: lib/dragTag (kept apart so the ui DragTag does not load the drag code) ──
 
 const dragTagText = (title: string, where: string | null) => (where ? `${title} · ${where}` : title);
@@ -125,7 +134,7 @@ export function taskDragSource(id: string, title = "", { onLift, onSettle }: { o
       const end = () => { zone?.leave(); zone = null; setTag(null); onSettle?.(); };
       trackPointerDrag(event, {
         hold: true,
-        onLift: () => { onLift?.(); },
+        onLift: () => { onLift?.(); announceCarry(); },
         onDrag: (x, y) => {
           const next = zoneAt(x, y);
           if (next !== zone) zone?.leave();
@@ -156,6 +165,8 @@ export function taskDragSource(id: string, title = "", { onLift, onSettle }: { o
       }
       window.addEventListener("dragover", followOutsideZones);
       window.addEventListener("dragend", stopFollowing);
+      // A tick later: a browser can drop a drag whose source moves while it is starting.
+      setTimeout(announceCarry, 0);
     },
     onDragEnd: stopFollowing,
   };

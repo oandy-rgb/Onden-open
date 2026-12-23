@@ -46,6 +46,13 @@ export async function attachEditions(workspaceId: string, nodes: PayloadNode[], 
   }
 }
 
+/** The app look the latest snapshot was published with, as stored; undefined when it has none. */
+export async function latestAppLook(workspaceId: string): Promise<unknown> {
+  const row = (await sql<{ look: unknown }>`
+    SELECT payload#>'{presentation,design,app_look}' AS look FROM ${latestSnapshotRow(workspaceId)} l`.execute(db)).rows[0];
+  return row?.look ?? undefined;
+}
+
 /** Its payload alone, as a scalar. */
 export function latestSnapshotPayload(workspaceId: string): RawBuilder<unknown> {
   return sql`(SELECT payload FROM ${latestSnapshotRow(workspaceId)} l)`;

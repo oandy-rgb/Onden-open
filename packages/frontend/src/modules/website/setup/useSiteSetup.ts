@@ -7,6 +7,7 @@ import { validateDesign, type SiteDesign } from "@onden/site";
 import type { Bootstrap } from "../../../lib/api";
 import { nodeTagIds } from "../../../lib/nodeTags";
 import type { SiteData } from "../../../components/siteFrame";
+import { publishedAppLook } from "../../../lib/appLook";
 import { queueDesignSave } from "../studio/designAutosave";
 import { useSiteWork } from "../studio/useHomeStudio";
 import { homePublishBody } from "../usePublishReview";
@@ -57,7 +58,7 @@ export function useSiteSetup({ data, online, refresh }: Options) {
     const on = new Set(notes.filter((n) => n.published).map((n) => n.id));
     return JSON.stringify([
       data.nodes.filter((n) => on.has(n.id)).map((n) => [n.id, n.updated_at, nodeTagIds(n)]),
-      (data.tags ?? []).map((tag) => [tag.id, tag.name]), data.edges.length, settings,
+      (data.tags ?? []).map((tag) => [tag.id, tag.name]), data.edges.length, settings, publishedAppLook(),
     ]);
   }, [notes, data.nodes, data.tags, data.edges.length, settings]);
   const [candidate, setCandidate] = useState<{ site: SiteData | null; status: "loading" | "ready" | "failed" }>({ site: null, status: "loading" });

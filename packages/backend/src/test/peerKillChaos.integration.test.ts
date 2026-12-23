@@ -33,7 +33,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { buildDatabase } from "./helpers/databaseBuild.js";
-import { Browser, centreEnvOf, freePort, QUIET_CHILD, TRANSPORT_ON_IN_TEST, waitForHealth } from "./helpers/peerProcesses.js";
+import { Browser, centreEnvOf, ExchangeGate, freePort, GATE_CLOSED, QUIET_CHILD, TRANSPORT_ON_IN_TEST, waitForHealth } from "./helpers/peerProcesses.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -133,21 +133,15 @@ type Action =
   | { kind: "during"; then: () => Promise<void> } // passed on; `then` runs while the centre works on it
   | { kind: "delivered"; then: () => Promise<void> }; // the answer reaches the device whole, then `then` runs
 
-const EXCHANGE_STEPS = new Set(["/api/peer/have", "/api/peer/pull", "/api/peer/push"]);
-
-/** Between a device and the centre. The device's own schedule exchanges by itself; its steps pass only after a `have` that came with a ticket (`allowOne`), any
- *  other is answered with a code the schedule does not know (peerExchangeTwoProcess does the same). One action per path, used once. */
+/** Between a device and the centre: exchanges pass only while the test asks for one (ExchangeGate). One action per path, used once. */
 class Proxy {
   server!: Server;
   port = 0;
   private actions = new Map<string, Action>();
-  private tickets = 0;
-  private admitted = false;
+  readonly gate = new ExchangeGate();
   readonly passed: string[] = [];
   readonly fired: string[] = [];
   constructor(private readonly target: () => number, private readonly address: string) {}
-  allowOne() { this.tickets = 1; }
-  closeGate() { this.tickets = 0; this.admitted = false; }
   on(path: string, action: Action) { this.actions.set(path, action); }
   clear() { this.actions.clear(); }
   async start() {
@@ -160,10 +154,9 @@ class Proxy {
   }
   private async handle(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, body: Buffer) {
     const path = req.url ?? "";
-    if (path === "/api/peer/have") { this.admitted = this.tickets > 0; this.tickets = 0; }
-    if (EXCHANGE_STEPS.has(path) && !this.admitted) {
+    if (!this.gate.lets(path)) {
       res.writeHead(409, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: "test_gate_closed" }));
+      res.end(JSON.stringify({ error: GATE_CLOSED }));
       return;
     }
     const action = this.actions.get(path);
@@ -598,8 +591,7 @@ describe.skipIf(!isTestDatabase())(`a device or its centre killed while joining 
 
   /** One 「現在同步」 on the device: its report. */
   const exchange = async (d: Device) => {
-    d.proxy.allowOne();
-    const res = await d.browser.call("/api/peer/hub/exchange", { method: "POST" }).finally(() => d.proxy.closeGate());
+    const res = await d.proxy.gate.during(() => d.browser.call("/api/peer/hub/exchange", { method: "POST" }));
     expect(res.status, res.text).toBe(200);
     return res.json as { done: boolean; step?: string; code?: string; pulled?: { stored: number }; pushed?: { stored: number } };
   };

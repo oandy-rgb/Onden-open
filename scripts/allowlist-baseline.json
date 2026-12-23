@@ -307,7 +307,7 @@
     "components/MarkdownRenderer.css": 16,
     "components/NavLayoutEditor.css": 1,
     "components/NoteDecisions.css": 1,
-    "components/ObsidianImport.css": 8,
+    "components/ObsidianImport.css": 6,
     "components/OverviewEditor.css": 6,
     "components/SchemaLens.css": 5,
     "components/ShortcutsCheatsheet.css": 1,

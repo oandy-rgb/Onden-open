@@ -8,9 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  DURATIONS_FILE, FRONTEND_DATABASE_SECONDS, ambiguousFilters, parseDurations, planProblems, planShards, planWarnings, predictedMinutes,
+  DURATIONS_FILE, FRONTEND_DATABASE_SECONDS, UNIT_DURATIONS_FILE, ambiguousFilters, parseDurations, planProblems, planShards, planWarnings, predictedMinutes,
 } from "../../../../../scripts/ci/pgShardLib.mjs";
-import { POSTGRES_SHARDS } from "../../../../../scripts/ci/knownRedLib.mjs";
+import { POSTGRES_SHARDS, UNIT_SHARDS } from "../../../../../scripts/ci/knownRedLib.mjs";
 
 const root = join(import.meta.dirname, "../../../../..");
 const names = (n: number, prefix = "src/test/f") => Array.from({ length: n }, (_, i) => `${prefix}${String(i).padStart(3, "0")}.integration.test.ts`);
@@ -167,6 +167,17 @@ describe("the real suite: node scripts/ci/pgShardPlan.mjs", () => {
     expect(one.filter((f) => last.includes(f))).toEqual([]);
     expect([...one, ...last].every((f) => all.includes(f))).toBe(true);
   });
+
+  it("the unit shards: check covers them, and all their lists together are the suite, each file once", () => {
+    const { VITEST, VITEST_WORKER_ID, VITEST_POOL_ID, ...env } = process.env;
+    void [VITEST, VITEST_WORKER_ID, VITEST_POOL_ID];
+    const lists = Array.from({ length: UNIT_SHARDS }, (_, i) => execFileSync(process.execPath, [join(root, "scripts/ci/pgShardPlan.mjs"), "unit", String(i + 1), String(UNIT_SHARDS)], { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter(Boolean));
+    const all = execFileSync(process.execPath, [join(root, "node_modules/vitest/vitest.mjs"), "list", "--filesOnly"], { cwd: join(root, "packages/backend"), env, encoding: "utf8" })
+      .split("\n").map((l) => l.trim()).filter((l) => /\.test\.ts$/.test(l));
+    expect(planProblems(all, lists)).toEqual([]);
+    const durations = parseDurations(readFileSync(join(root, UNIT_DURATIONS_FILE), "utf8"), UNIT_DURATIONS_FILE);
+    expect(Object.keys(durations).length).toBeGreaterThan(500);
+  }, 300_000);
 
   it("a shard number outside 1..count, and a missing argument, exit non-zero without a list", () => {
     const run = (...args: string[]) => spawnSync(process.execPath, [join(root, "scripts/ci/pgShardPlan.mjs"), ...args], { encoding: "utf8" });

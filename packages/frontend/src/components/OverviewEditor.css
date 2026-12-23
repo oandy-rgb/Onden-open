@@ -213,7 +213,6 @@
   overflow-wrap: anywhere;
 }
 :is(.note-document, .note-reading) .obsidian-preview > p { margin: 0 0 1em; }
-:is(.note-document, .note-reading) .obsidian-preview :is(h1, h2, h3) { line-height: var(--ac-lh-ui); font-weight: var(--ac-fw-bold); }
 :is(.note-document, .note-reading) .obsidian-preview > :first-child { margin-top: 0; }
 .note-document .md-editor-cm .cm-editor { min-height: 260px; }
 .obsidian-main.note-document .md-editor-cm .cm-scroller,

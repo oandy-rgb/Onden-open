@@ -342,6 +342,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "No results": "沒有結果",
   "Offline results": "離線結果",
   "Fields can't be filtered offline": "離線時無法依欄位篩選",
+  "Some note text is not on this device yet, so this list may be incomplete": "這台裝置還沒存下全部筆記內容，只出現在內容裡的筆記可能沒列出來",
   "Nothing matched “{query}”.": "找不到符合「{query}」的內容",
   "New note": "新筆記",
   "This note is over the 2,000,000-character limit and can't be saved. Split it or shorten it.": "這則筆記超過 2,000,000 字元上限，無法儲存。請拆分或縮短。",

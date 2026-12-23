@@ -1,4 +1,4 @@
-import { q } from "../db.js";
+import { qUntilAborted } from "../db.js";
 import { readableScopeSql } from "./readPolicy.js";
 import { notATaskNodeSql } from "./tasksStore.js";
 import { TASK_FUNCTION_ID, hasTaskRefSql } from "../spine/taskIdentity.js";
@@ -7,7 +7,7 @@ import { NOT_SYSTEM_NODE_SQL } from "../spine/reservedNodes.js";
 import type { ActorCtx } from "../types.js";
 import { parseSearchQuery, queryTerms, snippetAround, type Snippet } from "@onden/markdown";
 import { findPdfLine } from "@onden/markdown/note-pages";
-import { parsePortableQuery, textSearchEngine } from "./textSearch.js";
+import { parseTextQuery, textSearchEngine } from "./textSearch.js";
 import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js";
 import { pdfLinesOf, pdfTextPlain } from "./pdfText.js";
 import { readableBy, regionQuotesOf } from "./regionQuotes.js";
@@ -26,8 +26,9 @@ import { LISTED_NODE_SQL } from "../spine/reservedNodes.js";
 //
 // Query syntax: q="kafka #book status:reading"
 //   → text "kafka" via pgroonga + node carries #book + attribute status="reading"
-// Filters compose with AND. A pure-filter query (e.g. "#book") is valid; a
-// pure-text query needs >= 2 chars (enforced by the caller on the raw string).
+// Filters compose with AND. A pure-filter query (e.g. "#book") is valid; text of one
+// grapheme or more is valid (textSearch.ts states what each script finds). There is no
+// length rule in any caller: this is the one place that decides a query is empty.
 //
 // `actor` is REQUIRED (read-policy iron law): the caller's COMBINED read scope
 // is pushed INTO the WHERE so the LIMIT lands on already-authorized rows. The
@@ -58,6 +59,8 @@ export type NodeSearchOptions = {
   /** Also return tasks. Off by default: a task is not a note a reader opens
    *  (the agenda lists them); the `[[` picker and the task pages ask for them. */
   tasks?: boolean;
+  /** The request went away: stop the statement (db.qUntilAborted). */
+  signal?: AbortSignal;
 };
 
 export async function searchNodes(workspaceId: string, raw: string, actor: ActorCtx | null, limit = 30, options: NodeSearchOptions = {}): Promise<NodeSearchResult[]> {
@@ -157,7 +160,7 @@ export async function searchNodes(workspaceId: string, raw: string, actor: Actor
     LIMIT $${params.length}
   `;
   type Row = Omit<NodeSearchResult, "snippet"> & { snippet_body?: string | null; snippet_terms?: string[] | null; snippet_pdf_text?: string | null };
-  const result = await q<Row>(sql, params);
+  const result = await qUntilAborted<Row>(sql, params, options.signal);
   const rows = result.rows.map(({ snippet_body, snippet_terms, snippet_pdf_text, ...row }) => {
     const inBody = snippet_terms?.length && snippet_body ? snippetAround(snippet_body, snippet_terms) : null;
     const inPdf = !inBody && snippet_terms?.length && snippet_pdf_text ? snippetAround(pdfTextPlain(snippet_pdf_text), snippet_terms) : null;
@@ -185,13 +188,13 @@ const QUOTED_AREA_LIKE = `%${escapeLike("|ink=")}%`;
 
 /** The search's other place: the notes `actor` may read whose quoted areas of PDF pages (services/regionQuotes.ts) hold the query
  *  `queryText` — the words are in the picture, not in the note's text. One quoted area must hold the whole query by the rule the text
- *  search reads it with (parsePortableQuery: every word or phrase, `a OR b`, no `-excluded` word; case and full-width forms folded),
+ *  search reads it with (parseTextQuery: every word or phrase, `a OR b`, no `-excluded` word; case and full-width forms folded),
  *  as the title or the body must. Not those in `exclude` (found already); at most `limit`; tasks left out when `notTasks`. Each with
  *  the quoted text that holds the query. The reader's scope is in the candidates' SQL (readableScopeSql), so notes the reader cannot
  *  read never take the scanned places. */
 async function notesQuotingTerms(workspaceId: string, actor: ActorCtx, queryText: string, exclude: ReadonlySet<string>, limit: number, notTasks: boolean): Promise<Array<{ id: string; title: string; slug: string; node_type: string; quoted: string }>> {
   const fold = (value: string) => value.normalize("NFKC").toLowerCase();
-  const query = parsePortableQuery(queryText);
+  const query = parseTextQuery(queryText);
   const groups = query.groups.map((group) => group.map(fold).filter(Boolean)).filter((group) => group.length > 0);
   const excluded = query.excluded.map(fold).filter(Boolean);
   if (groups.length === 0 || limit <= 0) return [];

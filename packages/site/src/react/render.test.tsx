@@ -1,3 +1,4 @@
+import { firstParagraph } from "./render.js";
 import { renderToString } from "react-dom/server";
 import { Render } from "@puckeditor/core/rsc";
 import { describe, expect, it } from "vitest";
@@ -234,5 +235,11 @@ describe("content on the top level", () => {
     const out = draw([items[0], sb, items[1]]);
     expect(out.indexOf('data-node="top-a"')).toBeLessThan(out.indexOf('data-node="sb"'));
     expect(out.indexOf('data-node="sb"')).toBeLessThan(out.indexOf('data-node="top-tv1"'));
+  });
+});
+
+describe("firstParagraph", () => {
+  it("drops footnote references, whose definitions are not shown with it", () => {
+    expect(firstParagraph({ title: "水溫", markdown: "# 水溫\n\n各沖了一次[^note]。\n\n[^note]: 同一天。" })).toBe("各沖了一次。");
   });
 });

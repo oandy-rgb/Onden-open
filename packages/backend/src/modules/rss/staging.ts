@@ -1,5 +1,5 @@
 // Writes to the RSS staging buffer (rss_staging, rss_seen): who has seen an
-// item, the note an item was saved as, and a full-text body loaded in place.
+// item and a full-text body loaded in place (the note an item was saved as is found from the notes: savedNotes.ts).
 // Buffer state — no domain event. Moved from routes.ts (depth audit D2); the
 // routes gate each item for the caller before calling.
 
@@ -37,12 +37,6 @@ export async function markSeen(stagingIds: string[], actorId: string, seen: bool
       SELECT st.subscription_id, st.guid, st.workspace_id, ${actorId}, ${seen} FROM rss_staging st WHERE st.id = ANY(${stagingIds}::uuid[])`)
     .onConflict((conflict) => conflict.columns(["subscription_id", "actor_id", "guid"]).doUpdateSet((eb) => ({ seen: eb.ref("excluded.seen"), seen_at: sql`now()` })))
     .execute();
-}
-
-/** Point a staging row at the note it was saved as (the save's tombstone-
- *  with-a-pointer; it is never cleared). */
-export async function linkSavedNote(stagingId: string, workspaceId: string, nodeId: string): Promise<void> {
-  await db.updateTable("rss_staging").set({ saved_node_id: nodeId }).where("id", "=", stagingId).where("workspace_id", "=", workspaceId).execute();
 }
 
 /** Replace an unsaved item's body with the full article (載入全文). */

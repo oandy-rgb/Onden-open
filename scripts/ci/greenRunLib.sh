@@ -3,11 +3,13 @@
 # (scripts/ci/mergeGate.sh: merge only a tree that passed). Sourced, not run.
 # A run counts when every required job finished green; a renamed job stops matching, and then nothing counts.
 GREEN_RUN_REQUIRED='^(Guard lane|Pairing and relay|Backend — lint|Repeat changed tests|Backend — real Postgres \(|Frontend — lint|Three-host parity|Critical-path E2E|Lean model \(changed)'
-GREEN_RUN_WANT=20   # guard, pairing, backend, 12 Postgres shards, frontend, parity, critical-path e2e, lean-changed (green also when
+GREEN_RUN_WANT=24   # guard, pairing, backend lint·typecheck·PGlite, 4 backend unit shards, 12 Postgres shards, frontend, parity, critical-path e2e, lean-changed (green also when
                     # nothing it covers changed: it ends after its path check), repeat-changed (a branch run only:
                     # a run on main has no such job, so it never counts; the merge gate reads the train's own run).
-                    # A run with one shard missing (11 of 12 started) counts 19 and is not green; the guard lane checks this number against
-                    # ci.yml's matrix and POSTGRES_SHARDS (scripts/ci/knownRedLib.mjs postgresShardProblems).
+                    # A run with one shard missing counts 23 and is not green. A gate from before the unit shards (WANT 20)
+                    # counts 24 on a new run, because all five backend names match `Backend — lint`, and refuses it too.
+                    # The guard lane checks this number against ci.yml's matrices and POSTGRES_SHARDS, UNIT_SHARDS
+                    # (scripts/ci/knownRedLib.mjs postgresShardProblems, unitShardProblems).
 
 # green_run_for_tree <owner/repo> <tree> [sha to leave out] → prints the id of the newest such run, or nothing.
 # Any GitHub API error means "none".

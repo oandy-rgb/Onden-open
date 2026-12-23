@@ -200,7 +200,7 @@ describe("read guard — typed reads of content_nodes / rss_staging / rss_subscr
     const leak = `${save.src}\nexport async function leakEveryNote() { return db.selectFrom("content_nodes").selectAll().execute(); }\n`;
     expect(unreviewedReads(save.rel, leak)).toEqual(["modules/rss/save.ts#leakEveryNote"]);
     // The same read inside a function that is already reviewed raises its count.
-    const inside = save.src.replace("const nodeId = requestedNodeId ?? randomUUID();", 'const nodeId = requestedNodeId ?? randomUUID();\n  await db.selectFrom("rss_staging").selectAll().execute();');
+    const inside = save.src.replace("const nodeId = requestedNodeId ?? derived ?? randomUUID();", 'const nodeId = requestedNodeId ?? derived ?? randomUUID();\n  await db.selectFrom("rss_staging").selectAll().execute();');
     expect(inside).not.toBe(save.src);
     expect(unreviewedReads(save.rel, inside)).toEqual(["modules/rss/save.ts#saveItem"]);
     // A statement that carries a scope is not flagged.

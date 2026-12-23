@@ -2,6 +2,7 @@ import { BLOCK_ID, isUuid, NODE_MARKDOWN_MAX, PART_LINK_EXPORT_MODES, type PartL
 import { READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
 import { readStandpoint } from "../services/sync/index.js";
 import { StatusError } from "../statusError.js";
+import { SEARCH_QUERY_MAX_CHARS } from "@onden/markdown/contract";
 import { parseBody, readJsonBody, uuidParam } from "./params.js";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -64,9 +65,8 @@ const router = new Hono<Env>();
 router.get("/search", async (c) => {
   const workspaceId = await getWorkspaceId();
   const raw = c.req.query("q")?.trim() ?? "";
-  // Pure-text queries need >= 2 chars; filter-bearing queries are handled in
-  // searchNodes (which rejects a query that parses to nothing).
-  if (raw.length < 2) return c.json([]);
+  // No length rule here: searchNodes answers any text of one grapheme or more (the contract of
+  // TextSearchEngine.build) and a query that parses to nothing; the AI tool asks it the same way.
   // Read-policy iron law: every list endpoint bounds its rows by the caller's
   // COMBINED read set (role/tag-policy visibility ∩ bearer-token tag scope).
   // searchNodes now PUSHES this down as a WHERE predicate (it requires the
@@ -75,8 +75,17 @@ router.get("/search", async (c) => {
   // readableScope.integration.test; the leak this closed (a viewer reading
   // restricted titles/snippets) is pinned by compositionLaws.integration.test.
   // ?tasks=1 also finds tasks (marked `is_task`); the readable-scope push-down is the same.
-  const results = await searchNodes(workspaceId, raw, c.get("actor"), undefined, { tasks: c.req.query("tasks") === "1" });
-  return c.json(results);
+  // The same bound as the AI tool's query (agentTools/searchNodes.ts): one typed line, not a document.
+  if (raw.length > SEARCH_QUERY_MAX_CHARS) throw new StatusError(400, "search_query_too_long");
+  // `c.req.raw.signal` aborts when the client goes away (a newer keystroke replaced this request): the scan stops with it.
+  const signal = c.req.raw.signal;
+  try {
+    return c.json(await searchNodes(workspaceId, raw, c.get("actor"), undefined, { tasks: c.req.query("tasks") === "1", signal }));
+  } catch (error) {
+    // The client hung up and the statement was cancelled: nobody reads an answer, and it is not a server error.
+    if (signal.aborted) return c.json([]);
+    throw error;
+  }
 });
 
 // A note can be created WITH its first tags and attributes (a sketch with its

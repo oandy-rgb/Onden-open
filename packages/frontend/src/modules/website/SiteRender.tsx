@@ -28,11 +28,11 @@ export default function SiteRender({ data, page, mode, viewport, className, empt
   const node = page.kind === "note" ? nodeOf(data, page.noteId) : undefined;
   const tag = page.kind === "tag" ? data.design.tag_pages[page.tagId] : undefined;
   const home = usesLegacyHome(data.design) ? data.design.legacy_home : null;
-  const space = data.design.reading.space && (!!node || !!tag || (page.kind === "home" && !home));
-  const style = { space, style: data.design.style, css: data.design.css, home };
+  const oldHomePage = page.kind === "home" && !!home;
+  const style = { noteLayout: !oldHomePage, look: data.design.app_look, style: data.design.style, css: data.design.css, home };
   return (
     <SiteScope design={style} mode={mode} viewport={viewport} className={className}>
-      <SiteHeader data={data} editing={editing} />
+      <SiteHeader data={data} editing={editing} oldHomePage={oldHomePage} preview />
       <main className="s-frame-main">
         {page.kind === "home" ? <HomeBody data={data} editing={editing} /> : null}
         {node ? <ArticleFrame data={data} node={node} editing={editing} /> : null}

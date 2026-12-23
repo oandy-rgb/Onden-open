@@ -134,7 +134,7 @@
           ]
         }
       ],
-      "use": "import { themeStyle } from \"./modules/slides/theme\";\nexport const style = themeStyle(\"paper\", null, \"light\");",
+      "use": "import { DEFAULT_APP_LOOK } from \"@onden/site/look\";\nimport { siteLookOf, themeStyle } from \"./modules/slides/theme\";\nexport const style = themeStyle(\"paper\", siteLookOf(null, DEFAULT_APP_LOOK), \"light\");",
       "replaces": "自己寫一套字級、間距與配色公式，或 import @onden/site 的其他部分",
       "rules": [],
       "why": "外觀只有一套公式：簡報與網站共用 @onden/site 的風格與配色，所以長得一家人，網站輸出也不會因此改變（金色測試）。簡報只准從 @onden/site/look 取用。"
@@ -4722,12 +4722,12 @@
             "textSearchEngine",
             "pgroongaEngine",
             "portableEngine",
-            "parsePortableQuery"
+            "parseTextQuery"
           ]
         }
       ],
       "use": "import { textSearchEngine } from \"./services/textSearch.js\";\nconst params: unknown[] = [\"workspace-id\"];\nconst { match, order, keywords } = (await textSearchEngine()).build(\"n\", \"死結 OR 排程\", params);",
-      "replaces": "在 SQL 裡直接寫 &@~、pgroonga_score、pgroonga_query_extract_keywords",
+      "replaces": "在 SQL 裡直接寫 &@、&@~、pgroonga_score、pgroonga_query_extract_keywords",
       "rules": [
         "guard:portableBackend"
       ],

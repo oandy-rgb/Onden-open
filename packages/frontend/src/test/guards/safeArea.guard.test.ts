@@ -51,7 +51,9 @@ describe("safe-area insets are read once", () => {
 
   it("chrome-heights.css defines the four properties from env() with a 0 fallback", () => {
     const css = strip(readSource(`${SRC}/${DEFINES}`));
-    for (const side of SIDES) {
+    // The top one has one more source, the assumed status bar, which only counts while env() is 0 (appShell/head.ts). Exactly this form.
+    expect(css).toContain("--onden-safe-top: max(env(safe-area-inset-top, 0px), calc(var(--onden-assumed-safe-top, 0px) - env(safe-area-inset-top, 0px) * 1000));");
+    for (const side of SIDES.filter((s) => s !== "top")) {
       expect(css, `--onden-safe-${side}`).toMatch(new RegExp(`--onden-safe-${side}:\\s*env\\(\\s*safe-area-inset-${side}\\s*,\\s*0px\\s*\\)`));
     }
   });

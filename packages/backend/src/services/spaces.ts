@@ -107,6 +107,19 @@ export async function newNoteSpace(
   return spaceId;
 }
 
+/** The space a new note will land in (the same rule as newNoteSpace, without its write check), or null when it
+ *  cannot be known without the caller naming one (an agent token). For a derived id that needs the space before the
+ *  note is made (derivedIdName.rssSavedNote); createNote still picks and checks the space itself. Call under the event lock. */
+export async function whereNewNoteLands(actor: ActorCtx, workspaceId: string, parentId: string | null): Promise<string | null> {
+  if (parentId) {
+    const parent = await db.selectFrom("content_nodes").select(["node_type", "space_id"])
+      .where("id", "=", parentId).where("workspace_id", "=", workspaceId).executeTakeFirst();
+    if (parent && !isTag(parent)) return parent.space_id;
+  }
+  // Only a person has a personal space to land in; a token or temporary session names its space (newNoteSpace).
+  return actor.type === "human" ? personalOrDefaultSpaceId(actor, workspaceId) : null;
+}
+
 /** The spaces `actor` belongs to, with their permission in each. */
 export async function spacesForActor(actor: ActorCtx, workspaceId: string): Promise<SpaceRow[]> {
   const r = await q<SpaceRow>(

@@ -51,7 +51,7 @@ const px = (value: string, fallback = 0) => {
 export function fontKindOf(family: string): FontKind {
   const first = (family.split(",")[0] ?? "").replace(/["']/g, "").trim().toLowerCase();
   if (first.includes("serif") && !first.includes("sans")) return "serif";
-  if (/kaiti|biaukai|dfkai/.test(first)) return "kai";
+  if (/kaiti|biaukai|dfkai|wenkai/.test(first)) return "kai";
   return "sans";
 }
 

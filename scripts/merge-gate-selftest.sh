@@ -65,7 +65,8 @@ chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH" FAKE_GH="$work/gh"
 mkdir -p "$FAKE_GH"
 green() {
-  { printf '%s\n' "Guard lane" "Pairing and relay — typecheck · unit" "Backend — lint · typecheck · unit"
+  { printf '%s\n' "Guard lane" "Pairing and relay — typecheck · unit" "Backend — lint · typecheck · PGlite"
+    for n in $(seq 1 4); do echo "Backend — lint · typecheck · unit ($n/4)"; done
     for n in $(seq 1 12); do echo "Backend — real Postgres ($n/12)"; done
     printf '%s\n' "Frontend — lint · typecheck · unit · build" "Three-host parity" "Critical-path E2E" "Lean model (changed formal/ or merge core)" "Repeat changed tests (5 runs, random seeds)"
   } | while IFS= read -r j; do printf 'success\t%s\n' "$j"; done
@@ -102,14 +103,28 @@ reset; expect pass "tested, green, head unchanged, review says merge with no gap
 reset; : > "$FAKE_GH/ptree"; expect refuse "the tested commit never reached the public CI" "沒有跑過"
 reset; sed -i '1s/^success/failure/' "$FAKE_GH/jobs"; expect refuse "a required job is red" "全綠"
 # The run lists 11 of the 12 real-Postgres shards (a shard that never started, or was dropped from the matrix): the count of required jobs is
-# 19, not 20, so the run is not green, and the known-red judgement refuses it too (it never sees the missing shard's failures).
+# 23, not 24, so the run is not green, and the known-red judgement refuses it too (it never sees the missing shard's failures).
 reset; sed -i '/Backend — real Postgres (12\/12)/d' "$FAKE_GH/jobs"; jobsjson > "$FAKE_GH/jobsjson"
-  expect refuse "one of the 12 real-Postgres shards is missing from the run: not green, not let through" "必跑工作有 19 個，應該是 20 個"
-# A run of the four-shard days (the names ci.yml had before): 12 required jobs, not 20.
+  expect refuse "one of the 12 real-Postgres shards is missing from the run: not green, not let through" "必跑工作有 23 個，應該是 24 個"
+reset; sed -i '/unit (4\/4)/d' "$FAKE_GH/jobs"; jobsjson > "$FAKE_GH/jobsjson"
+  expect refuse "one of the 4 backend unit shards is missing from the run: not green, not let through" "必跑工作有 23 個，應該是 24 個"
+reset; sed -i 's/^success\(\tBackend — lint · typecheck · unit (3\/4)\)/failure\1/' "$FAKE_GH/jobs"; jobsjson > "$FAKE_GH/jobsjson"
+  grep -q '^failure' "$FAKE_GH/jobs" || { echo "FAIL the red-shard case did not turn a shard red"; failures=$((failures + 1)); }
+  expect refuse "one of the backend unit shards is red" "全綠"
+# A run from before the unit shards: one backend job, 20 required jobs, not 24.
+reset; green | sed '/unit (/d' > "$FAKE_GH/jobs"; jobsjson > "$FAKE_GH/jobsjson"
+  expect refuse "a run of the unsplit workflow is not a green run of the split one" "必跑工作有 20 個，應該是 24 個"
+# The other way round: a gate from before the unit shards (WANT 20, the same pattern) judging a new run with one unit shard red.
+# All five backend names match its `Backend — lint`, so it counts 24 and refuses; it never passes the run by not seeing the shard.
+reset; sed -i 's/^success\(\tBackend — lint · typecheck · unit (3\/4)\)/failure\1/' "$FAKE_GH/jobs"; jobsjson > "$FAKE_GH/jobsjson"
+  cp scripts/ci/greenRunLib.sh "$work/lib.bak" && sed -i 's/^GREEN_RUN_WANT=24/GREEN_RUN_WANT=20/' scripts/ci/greenRunLib.sh
+  expect refuse "an older gate (20 required jobs) refuses a run of the split workflow with a red unit shard" "必跑工作有 24 個，應該是 20 個"
+  cp "$work/lib.bak" scripts/ci/greenRunLib.sh
+# A run of the four-shard days (the names ci.yml had before): 12 required jobs, not 24.
 reset; { printf 'success\t%s\n' "Guard lane" "Pairing and relay — typecheck · unit" "Backend — lint · typecheck · unit" "Backend — real Postgres (1/4)" "Backend — real Postgres (2/4)" \
   "Backend — real Postgres (3/4)" "Backend — real Postgres (4/4)" "Frontend — lint · typecheck · unit · build" "Three-host parity" "Critical-path E2E" \
   "Lean model (changed formal/ or merge core)" "Repeat changed tests (5 runs, random seeds)"; } > "$FAKE_GH/jobs"; jobsjson > "$FAKE_GH/jobsjson"
-  expect refuse "a run with the four-shard job names is not a green run of the twelve-shard workflow" "必跑工作有 12 個，應該是 20 個"
+  expect refuse "a run with the four-shard job names is not a green run of the twelve-shard workflow" "必跑工作有 12 個，應該是 24 個"
 reset; git checkout -q pr && echo c > c.txt && git add c.txt && git commit -qm later && git push -q origin "HEAD:refs/pull/7/head" -f
   git rev-parse HEAD > "$FAKE_GH/head"; git checkout -q main
   expect refuse "the PR got a commit after the tested push" "又推了東西"

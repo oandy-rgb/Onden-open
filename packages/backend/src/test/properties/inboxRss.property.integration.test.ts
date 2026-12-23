@@ -34,20 +34,22 @@
 // Saving an article again whose saved note is in the trash restores that note (same id) instead
 // of making a second one; a reader who cannot read that note gets a note of their own.
 //
-//   (The saved pointer is one per article; a reader who cannot read the saved note sees the article as
-//   unsaved, and saving it makes their own note. Pinned below.)
+// One note per article per person (owner decision 2026-11-18): the "saved" state of an article is the reader's own live
+// note of it (modules/rss/savedNotes.ts); a second reader saving the same article gets their own note and never sees
+// the first one's id. Two readers' saves in any order never touch each other.
 //
 // Replay: PROPS_SEED=<seed> PROPS_RUNS=<n> npx vitest run src/test/properties/inboxRss.property.integration.test.ts
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
 import { writeSync } from "node:fs";
 import { q } from "../../db.js";
+import { derivedIdName } from "@onden/markdown";
+import { derivedId } from "../../services/derivedIds.js";
 import { apiOnError } from "../../httpError.js";
 import { drainOutbox, registerOutboxEffect } from "../../services/outbox.js";
 import rssRouter from "../../modules/rss/routes.js";
@@ -146,7 +148,7 @@ async function drainFetchFor(sourceId: string): Promise<void> {
 
 // ── The model ───────────────────────────────────────────────────────────────
 
-type Art = { guid: string; title: string; seen: Record<Who, boolean>; tomb: boolean; saved: string | null; fulltext: boolean };
+type Art = { guid: string; title: string; seen: Record<Who, boolean>; tomb: boolean; fulltext: boolean };
 type Src = { id: string; feed: number; by: Who; space: Who | "S"; live: boolean; arts: Map<string, Art> };
 type NoteM = { id: string; src: Src; guid: string; live: boolean; by: Who; title: string };
 type AgentNote = { id: string; eventId: string; live: boolean; reviewed: "approved" | "rejected" | null };
@@ -158,18 +160,21 @@ class Model {
   humanNotes: string[] = [];
   constructor(readonly real: Real) {}
   readable(who: Who, s: Src): boolean { return s.space === "S" || s.space === who; }
-  /** The article's note while it is live and `who` can read it (the saved pointer as the API shows that
-   *  reader). A save lands in the saver's personal space, so only the saver reads it. */
-  savedLive(a: Art, who: Who): string | null {
-    const n = a.saved ? this.notes.find((x) => x.id === a.saved) : undefined;
-    return n && n.live && n.by === who ? n.id : null;
+  /** The article's note for `who`: their own live note of it (one per person; a save lands in the saver's personal
+   *  space, so nobody else reads it). */
+  savedLive(s: Src, a: Art, who: Who): string | null {
+    return this.notes.find((n) => n.src === s && n.guid === a.guid && n.by === who && n.live)?.id ?? null;
+  }
+  /** `who`'s trashed note of the article: saving again brings it back. */
+  savedTrashed(s: Src, a: Art, who: Who): NoteM | undefined {
+    return this.notes.find((n) => n.src === s && n.guid === a.guid && n.by === who && !n.live);
   }
   liveNotesOf(s: Src, guid: string): NoteM[] { return this.notes.filter((n) => n.src === s && n.guid === guid && n.live); }
   /** What a fetch of the feed does to the source's staging (first row for a guid wins). */
   fetch(s: Src): void {
     if (!s.live) return;
     for (const it of this.real.feeds[s.feed]!) {
-      if (!s.arts.has(it.guid)) s.arts.set(it.guid, { guid: it.guid, title: it.title, seen: { A: false, B: false }, tomb: false, saved: null, fulltext: false });
+      if (!s.arts.has(it.guid)) s.arts.set(it.guid, { guid: it.guid, title: it.title, seen: { A: false, B: false }, tomb: false, fulltext: false });
     }
   }
   visible(who: Who): Src[] { return this.srcs.filter((s) => s.live && this.readable(who, s)); }
@@ -298,28 +303,15 @@ class MarkSeen implements Cmd {
   toString = () => `MarkSeen(${this.who}, src#${this.srcPick}, art#${this.artPick}, ${this.seen})`;
 }
 
-/** True only while the random property runs: the named cases at the end write the situation out on purpose. */
-let leaveOutKnown = false;
-
-/** The saver already has a note (live or in the trash) of the article, but the article's one pointer names another
- *  person's note, so the save cannot see it and makes a second one. */
-function pointerLostToAnotherSaver(m: Model, s: Src, a: Art, who: Who): boolean {
-  const pointed = a.saved ? m.notes.find((n) => n.id === a.saved) : undefined;
-  return m.notes.some((n) => n.src === s && n.guid === a.guid && n.by === who) && pointed?.by !== who;
-}
-
 class Save implements Cmd {
   constructor(readonly who: Who, readonly srcPick: number, readonly artPick: number) {}
-  check = (m: Model) => {
-    const picked = pickArt(m, this.srcPick, this.artPick);
-    return picked !== undefined && (!leaveOutKnown || !pointerLostToAnotherSaver(m, picked.s, picked.a, this.who));
-  };
+  check = (m: Model) => pickArt(m, this.srcPick, this.artPick) !== undefined;
   async run(m: Model, real: Real) {
     const { s, a } = pickArt(m, this.srcPick, this.artPick)!;
     const label = `${this.who} saves ${a.guid} of ${s.id}`;
     const status = itemStatus(m, this.who, s, a);
     const res = await real.call(this.who, "POST", `/api/rss/items/${await stagingId(s, a.guid)}/save`, {});
-    const savedBefore = m.savedLive(a, this.who);
+    const savedBefore = m.savedLive(s, a, this.who);
     if (status !== 200) { expectStatus(res, [status], label); hit("save.refused"); return; }
     if (savedBefore) {
       expectStatus(res, [200], label);
@@ -329,7 +321,7 @@ class Save implements Cmd {
       return;
     }
     // One note per article per person: the saver's own trashed note comes back (same id).
-    const trashed = a.saved ? m.notes.find((x) => x.id === a.saved && !x.live && x.by === this.who) : undefined;
+    const trashed = m.savedTrashed(s, a, this.who);
     if (trashed) {
       expectStatus(res, [200], label);
       expect(res.body.node_id, `${label}: saving again restores the trashed note`).toBe(trashed.id);
@@ -342,7 +334,6 @@ class Save implements Cmd {
     expectStatus(res, [201], label);
     const note: NoteM = { id: res.body.node_id, src: s, guid: a.guid, live: true, by: this.who, title: a.title };
     m.notes.push(note);
-    a.saved = note.id;
     a.seen[this.who] = true;
     hit("save");
   }
@@ -358,7 +349,7 @@ class FullText implements Cmd {
     const status = itemStatus(m, this.who, s, a);
     const res = await real.call(this.who, "POST", `/api/rss/items/${await stagingId(s, a.guid)}/fulltext`);
     if (status !== 200) { expectStatus(res, [status], label); hit("fulltext.refused"); return; }
-    if (m.savedLive(a, this.who)) { expectStatus(res, [409], label); hit("fulltext.saved"); return; }
+    if (m.savedLive(s, a, this.who)) { expectStatus(res, [409], label); hit("fulltext.saved"); return; }
     expectStatus(res, [200], label);
     a.fulltext = true;
     hit("fulltext");
@@ -552,7 +543,7 @@ async function verify(m: Model, real: Real, step: string): Promise<void> {
       if (it.source_id !== s.id) fail("item names the wrong source", { id: it.id });
       if (it.title !== a.title) fail("item title differs", { id: it.id });
       if (it.seen !== a.seen[who]) fail(`${who}'s seen flag differs`, { guid: a.guid, src: s.id, api: it.seen, model: a.seen[who] });
-      const wantSaved = m.savedLive(a, who);
+      const wantSaved = m.savedLive(s, a, who);
       if (it.saved_node_id !== wantSaved) fail("saved pointer differs", { guid: a.guid, api: it.saved_node_id, model: wantSaved });
     }
     // The unseen filter, the per-source unseen counts and the total agree with the list.
@@ -653,13 +644,10 @@ describe.skipIf(!isTestDb)("inbox and RSS reader: model-based random test", () =
   it(`random command sequences keep every invariant `, async () => {
     const runs = process.env.PROPS_RUNS ? PROPS_RUNS : DEFAULT_RUNS;
     writeSync(2, `[inboxRss.property] PROPS_SEED=${process.env.PROPS_SEED ?? "(default)"} PROPS_RUNS=${runs} (replay with both set)\n`);
-    leaveOutKnown = !INCLUDE_KNOWN;
-    try {
-      await checkAsync(fc.asyncProperty(
+    await checkAsync(fc.asyncProperty(
         fc.commands(commandArbs, { maxCommands: MAX_COMMANDS, size: "large" }),
         async (commands) => { await runCommands(commands as Iterable<Cmd>); },
-      ), process.env.PROPS_RUNS ? Infinity : DEFAULT_RUNS);
-    } finally { leaveOutKnown = false; }
+    ), process.env.PROPS_RUNS ? Infinity : DEFAULT_RUNS);
     writeSync(2, `[inboxRss.property] reach: ${[...reach].sort().map(([k, n]) => `${k}=${n}`).join(", ")}\n`);
   }, process.env.PROPS_RUNS ? 6 * 3600_000 : 600_000);
 
@@ -671,57 +659,155 @@ describe.skipIf(!isTestDb)("inbox and RSS reader: model-based random test", () =
     ]);
   }, 120_000);
 
-  // rss_staging.saved_node_id is one column per article, not per reader: items.ts hideUnreadableSaves
-  // keeps it from handing a private note's id to a reader who cannot read it.
-  it("A saves a shared article into A's private space: B's list and B's save show A's note id", async () => {
+  // One note per person: A's private save is not B's, and B never learns its id.
+  it("A saves a shared article into A's private space: B's list and B's save never show A's note id", async () => {
     const real = await newReal();
     const model = new Model(real);
     const commands: Cmd[] = [new SetFeed(0, [[0, 0]]), new Subscribe("A", 0, true), new Save("A", 0, 0)];
     for (const command of commands) await command.run(model, real);
-    const article = [...model.srcs[0]!.arts.values()][0]!;
-    const noteId = article.saved!;
+    const noteId = model.notes[0]!.id;
     const readable = (await real.call("B", "GET", `/api/nodes/${noteId}`)).status;
     expect(readable, "B cannot read A's private note").toBe(404);
     const list = await real.call("B", "GET", "/api/rss/items?limit=100");
     expect((list.body.items as Item[])[0]!.saved_node_id, "B's list must not name a note B cannot read").toBeNull();
-    const again = await real.call("B", "POST", `/api/rss/items/${(list.body.items as Item[])[0]!.id}/save`);
+    const itemId = (list.body.items as Item[])[0]!.id;
+    expect((await real.call("B", "GET", `/api/rss/items/${itemId}`)).body.saved_node_id, "B's single read must not name it either").toBeNull();
+    const again = await real.call("B", "POST", `/api/rss/items/${itemId}/save`);
+    expect(again.status).toBe(201);
     expect(again.body.node_id, "B's save must not answer A's private note id").not.toBe(noteId);
+    expect(JSON.stringify(again.body)).not.toContain(noteId);
   }, 120_000);
 
-  // F1. Nightly 2026-11-05, seed 555824178 (replay: PROPS_SEED=555824178 PROPS_RUNS=300, this suite); met again by the
-  // first run with a fresh seed per run, 2026-11-18, PROPS_SEED=104376501 PROPS_RUNS=40, shrunk to exactly the same
-  // sequence (the literal case below). Broken
-  // invariant: one live note per article per person. rss_staging.saved_node_id is one column per article, so
-  // after A's save overwrites B's pointer, B's next save cannot see B's own note and creates a second one.
-  itFailsBecause(/\[#\d+(?:\.\d+)? Save\(B, src#\d+(?:\.\d+)?, art#\d+(?:\.\d+)?\)\] a person has more than one live note of an ar/)("B saves, A saves, B saves again: B ends with two live notes of the same article (nightly 2026-11-05)", async () => {
+  // F1 (was `it.fails`, nightly 2026-11-05 and the fresh seed 104376501 of 2026-11-18): B saves, A saves, B saves again.
+  // Fixed 2026-11-18: each person's saved state is their own note, so B's second save opens B's first note.
+  it("B saves, A saves, B saves again: B keeps one live note, A has one of their own (was nightly 2026-11-05)", async () => {
     await runCommands([
       new SetFeed(1, [[0, 0]]), new Subscribe("A", 1, true),
       new Save("B", 0, 0), new Save("A", 0, 0), new Save("B", 0, 0),
     ]);
   }, 120_000);
 
-  // F1, the literal sequence of PROPS_SEED=104376501 (replayPath "CBCBBHD/O:qG"): two people save the same article of a
-  // shared feed, the second person twice. Pinned as the same defect, with what each person ends up holding
-  // (asserted below the failing line so the case shows the whole picture when it is fixed): nothing a person wrote is lost.
-  itFailsBecause(/\[#\d+(?:\.\d+)? Save\(B, src#\d+(?:\.\d+)?, art#\d+(?:\.\d+)?\)\] a person has more than one live note of an ar/)("F1 literal: Subscribe(A, shared), Refresh, Save(B), Save(A), Save(B): B holds two live notes of the article (seed 104376501)", async () => {
+  // F1, the literal sequence of PROPS_SEED=104376501 (replayPath "CBCBBHD/O:qG").
+  it("F1 literal: Subscribe(A, shared), Refresh, Save(B), Save(A), Save(B): two notes, each reader sees their own as saved (seed 104376501)", async () => {
     await runCommands([
       new Subscribe("A", 0, true), new SetFeed(0, [[0, 0]]), new Refresh("A", 0, false),
       new Save("B", 0, 0), new Save("A", 0, 0), new Save("B", 0, 0),
     ]);
   }, 120_000);
 
-  // Only what must hold whichever way F1 is decided: nothing a person saved is lost (the defect itself is the `itFailsBecause` above).
-  it("F1: after B, A, B save the same article, B's first note and A's note are both still live", async () => {
+  it("A private then B private: two notes, each list shows its own as saved, and repeat saves make nothing", async () => {
     const real = await newReal();
     const model = new Model(real);
     for (const command of [new Subscribe("A", 0, true), new SetFeed(0, [[0, 0]]), new Refresh("A", 0, false)]) await command.run(model, real);
     const stagingRow = (await q<{ id: string }>(`SELECT id::text FROM rss_staging WHERE subscription_id = $1`, [model.srcs[0]!.id])).rows[0]!.id;
-    const save = async (who: Who) => (await real.call(who, "POST", `/api/rss/items/${stagingRow}/save`, {})).body as { node_id: string };
-    const b1 = (await save("B")).node_id;
+    const save = async (who: Who) => (await real.call(who, "POST", `/api/rss/items/${stagingRow}/save`, {})).body as { node_id: string; already_saved?: boolean };
     const a1 = (await save("A")).node_id;
-    await save("B");
-    const live = (await q<{ id: string }>(
-      `SELECT n.id::text FROM content_nodes n JOIN node_attributes g ON g.node_id = n.id AND g.key = '_rss_guid' WHERE n.workspace_id = $1 AND n.deleted_at IS NULL`, [real.ws])).rows.map((r) => r.id);
-    expect(live).toEqual(expect.arrayContaining([a1, b1]));
+    const b1 = (await save("B")).node_id;
+    expect(b1).not.toBe(a1);
+    for (const [who, own, other] of [["A", a1, b1], ["B", b1, a1]] as const) {
+      const items = (await real.call(who, "GET", "/api/rss/items?limit=100")).body.items as Item[];
+      expect(items[0]!.saved_node_id, `${who} sees their own note as saved`).toBe(own);
+      expect(JSON.stringify(items)).not.toContain(other);
+      const again = await save(who);
+      expect(again, `${who}'s repeat save opens the same note`).toMatchObject({ node_id: own, already_saved: true });
+    }
+    const live = (await q<{ n: string }>(
+      `SELECT count(*)::text AS n FROM content_nodes n JOIN node_attributes g ON g.node_id = n.id AND g.key = '_rss_guid' WHERE n.workspace_id = $1 AND n.deleted_at IS NULL`, [real.ws])).rows[0]!.n;
+    expect(live).toBe("2");
+  }, 120_000);
+
+  // The named cases below share one setup: a feed shared into S with one article.
+  async function sharedArticle() {
+    const real = await newReal();
+    const model = new Model(real);
+    for (const command of [new Subscribe("A", 0, true), new SetFeed(0, [[0, 0]]), new Refresh("A", 0, false)]) await command.run(model, real);
+    const src = model.srcs[0]!;
+    const itemId = (await q<{ id: string }>(`SELECT id::text FROM rss_staging WHERE subscription_id = $1`, [src.id])).rows[0]!.id;
+    const guid = [...src.arts.keys()][0]!;
+    const save = async (who: Who, body: unknown = {}) => await real.call(who, "POST", `/api/rss/items/${itemId}/save`, body);
+    const savedFor = async (who: Who) => ((await real.call(who, "GET", "/api/rss/items?limit=100")).body.items as Item[])[0]!.saved_node_id;
+    const liveNotes = async () => (await q<{ id: string }>(
+      `SELECT n.id::text FROM content_nodes n JOIN node_attributes g ON g.node_id = n.id AND g.key = '_rss_guid' AND g.value = $2
+        WHERE n.workspace_id = $1 AND n.deleted_at IS NULL ORDER BY n.id`, [real.ws, guid])).rows.map((r) => r.id);
+    const personalSpace = async (who: Who) => (await q<{ id: string }>(
+      `SELECT id::text FROM spaces WHERE workspace_id = $1 AND kind = 'personal' AND owner_actor_id = $2::uuid`, [real.ws, real.actors[who].id])).rows[0]!.id;
+    const folderInShared = (await seedQ<{ id: string }>(
+      `INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown, space_id)
+       VALUES ($1, 'manual', 'content', 'Shared reading folder', 'shared-reading-folder', '', $2) RETURNING id::text`, [real.ws, real.space])).rows[0]!.id;
+    return { real, src, itemId, guid, save, savedFor, liveNotes, personalSpace, folderInShared };
+  }
+
+  it("a save into a shared space is one note for everyone who can read it: both see it as saved, saving again opens it, nothing is made", async () => {
+    const { save, savedFor, liveNotes, folderInShared } = await sharedArticle();
+    const made = await save("A", { destination: { tag_ids: [], parent_id: folderInShared } });
+    expect(made.status).toBe(201);
+    const noteId = made.body.node_id as string;
+    expect(await savedFor("A")).toBe(noteId);
+    expect(await savedFor("B"), "B can read the shared note, so for B it is the article's save").toBe(noteId);
+    const again = await save("B");
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({ node_id: noteId, already_saved: true });
+    expect(await liveNotes()).toEqual([noteId]);
+  }, 120_000);
+
+  it("a reader who has their own private save and can also read a shared one sees their own", async () => {
+    const { save, savedFor, liveNotes, folderInShared } = await sharedArticle();
+    const own = (await save("B")).body.node_id as string;
+    const shared = (await save("A", { destination: { tag_ids: [], parent_id: folderInShared } })).body.node_id as string;
+    expect(shared).not.toBe(own);
+    expect(await savedFor("B"), "own personal note first").toBe(own);
+    expect(await savedFor("A"), "A cannot read B's private note").toBe(shared);
+    expect((await save("B")).body).toMatchObject({ node_id: own, already_saved: true });
+    expect(await liveNotes()).toHaveLength(2);
+  }, 120_000);
+
+  it("a note saved before this change (pointer set, attributes present) is still found, with no backfill", async () => {
+    const { real, src, itemId, guid, save, savedFor, personalSpace } = await sharedArticle();
+    const old = (await seedQ<{ id: string }>(
+      `INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown, space_id)
+       VALUES ($1, 'rss', 'content', 'Old save', 'old-save', '', $2) RETURNING id::text`, [real.ws, await personalSpace("B")])).rows[0]!.id;
+    for (const [key, value] of [["_rss_guid", guid], ["_rss_source", src.id]]) {
+      await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value) VALUES ($1, $2, $3, $4)`, [real.ws, old, key, value]);
+    }
+    await seedQ(`UPDATE rss_staging SET saved_node_id = $2 WHERE id = $1`, [itemId, old]);
+    expect(await savedFor("B")).toBe(old);
+    expect(await savedFor("A"), "the pointer never hands B's note to A").toBeNull();
+    expect((await save("B")).body).toMatchObject({ node_id: old, already_saved: true });
+  }, 120_000);
+
+  it("two offline saves of one person end as one note: the derived id, a random id of an older client, and a replay", async () => {
+    const { src, guid, save, liveNotes, personalSpace } = await sharedArticle();
+    const derived = derivedId(derivedIdName.rssSavedNote(await personalSpace("A"), src.id, guid));
+    const device1 = await save("A", { node_id: derived });
+    expect(device1.status).toBe(201);
+    expect(device1.body.node_id, "the client computes the same id the server would").toBe(derived);
+    // Another device with an older client: a random id for the same article.
+    const device2 = await save("A", { node_id: randomUUID() });
+    expect(device2.body).toMatchObject({ node_id: derived, already_saved: true });
+    // The same id replayed.
+    expect((await save("A", { node_id: derived })).body).toMatchObject({ node_id: derived, already_saved: true });
+    expect(await liveNotes()).toEqual([derived]);
+    // No id at all: a new save by someone else gets its own derived id, in their space.
+    const other = await save("B");
+    expect(other.body.node_id).toBe(derivedId(derivedIdName.rssSavedNote(await personalSpace("B"), src.id, guid)));
+  }, 120_000);
+
+  it("B names A's private note id as the id of B's save: refused as taken, and A's note is not named or touched", async () => {
+    const { save, liveNotes } = await sharedArticle();
+    const a = (await save("A")).body.node_id as string;
+    const probe = await save("B", { node_id: a });
+    expect(probe.status).toBe(409);
+    expect(JSON.stringify(probe.body)).not.toContain(a);
+    expect(await liveNotes()).toEqual([a]);
+  }, 120_000);
+
+  it("trash then save again: the reader's trashed save comes back instead of a second note, also in a shared space", async () => {
+    const { real, save, savedFor, liveNotes, folderInShared } = await sharedArticle();
+    const noteId = (await save("A", { destination: { tag_ids: [], parent_id: folderInShared } })).body.node_id as string;
+    expect((await real.call("A", "DELETE", `/api/nodes/${noteId}`)).status).toBe(200);
+    expect(await savedFor("A"), "a trashed save reads as unsaved").toBeNull();
+    const back = await save("B");
+    expect(back.body).toMatchObject({ node_id: noteId, restored: true });
+    expect(await liveNotes()).toEqual([noteId]);
   }, 120_000);
 });

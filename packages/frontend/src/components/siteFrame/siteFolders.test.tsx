@@ -39,7 +39,7 @@ describe("the site's language", () => {
   it("a site with no language of its own speaks Traditional Chinese: words and dates", () => {
     const d = siteOf();
     const out = page(d, "subspaces") + renderToString(<HomeBody data={d} />);
-    expect(out).toContain("2026年11月20日");
+    expect(out).toContain("11月20日");
     expect(out).toMatch(/約 \d+ 分鐘讀完/);
     expect(out).toContain("最近更新");
     expect(out).not.toMatch(/Updated|min read|Latest|All articles|Previous/);
@@ -65,7 +65,7 @@ describe("a note that is a folder", () => {
     const out = page(siteOf(), "la");
     expect(out).toContain('href="/site/subspaces"');
     expect(out).toContain("四大子空間");
-    expect(out).toContain("2026年11月20日");
+    expect(out).toContain("11月20日");
     expect(out).toContain("列空間與零空間會互相正交");
     expect(out).not.toContain("s-article__empty");
     expect(out).not.toContain('class="s-article__body"');
@@ -87,7 +87,7 @@ describe("a note that is a folder", () => {
   it("is not what 「Latest」 points at", () => {
     const d = siteOf({ nodes: [...NODES, note("newest-folder", "最新的資料夾", "", { created_at: "2026-11-19T04:00:00Z" })], site: {} });
     const latest = renderToString(<HomeBody data={{ ...d, design: { ...d.design, boxes: { ...d.design.boxes, "home.hero": null, "home.list": [{ widget: "latest", variant: "card" }] } } }} />);
-    expect(latest).not.toContain("最新的資料夾");
+    expect(latest.slice(latest.indexOf('data-frame="home"'))).not.toContain("最新的資料夾");
     expect(latest).toContain("s-latest__title");
   });
 });

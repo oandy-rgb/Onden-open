@@ -1,8 +1,10 @@
 // The v3 design: the default, the validator and the move from v2
 // (docs/architecture/proposals/site-boxes-2026-11-01.md §4, §6). All pure.
 import { isObj } from "./isObj.js";
+import { cleanAppLook } from "./appLook.js";
+import { cleanColorChoice, cleanListDate } from "./choices.js";
 import { BOX_IDS, BOX_SPECS, isListBox, type BoxId } from "./boxes.js";
-import type { BoxPick, HomePresetId, PuckData, SiteBoxes, SiteDesign, SiteDesignV2 } from "./design.js";
+import type { BoxPick, HomePresetId, PuckData, RetiredBoxId, SiteBoxes, SiteDesign, SiteDesignV2 } from "./design.js";
 import { defaultBoxes, applyHomePreset, DEFAULT_HOME_PRESET, HOME_PRESET_IDS } from "./presets.js";
 import { cleanFrames, cleanSiteCss, cleanStyle, validateDesignV2 } from "./validate.js";
 import { defaultDesignV2, defaultFrames } from "./defaults.js";
@@ -39,6 +41,13 @@ export function cleanPick(raw: unknown, box: BoxId, registry: WidgetRegistry = W
   return { widget: widget.id, variant };
 }
 
+const RETIRED_BOXES: readonly RetiredBoxId[] = ["note.left", "note.right"];
+
+/** A retired box as it was stored, so that saving the design loses nothing. */
+function retiredPick(raw: unknown): BoxPick | null {
+  return isObj(raw) && typeof raw.widget === "string" && typeof raw.variant === "string" ? { widget: raw.widget, variant: raw.variant } : null;
+}
+
 function cleanBoxes(raw: unknown, base: SiteBoxes, problems: string[], registry: WidgetRegistry): SiteBoxes {
   const source = isObj(raw) ? raw : {};
   const out: Record<string, BoxPick | BoxPick[] | null> = {};
@@ -62,6 +71,7 @@ function cleanBoxes(raw: unknown, base: SiteBoxes, problems: string[], registry:
       out[id] = pick ?? base[id];
     }
   }
+  for (const id of RETIRED_BOXES) if (id in source) out[id] = retiredPick(source[id]);
   return out as unknown as SiteBoxes;
 }
 
@@ -85,6 +95,9 @@ export function validateDesign(input: unknown, registry: WidgetRegistry = WIDGET
   const base = defaultBoxes(preset ?? DEFAULT_HOME_PRESET);
   const legacy = cleanHome(input.legacy_home, problems);
   const reading = isObj(input.reading) ? input.reading : {};
+  const look = cleanAppLook(input.app_look);
+  const slides = cleanColorChoice(input.slides_colors);
+  const listDate = cleanListDate(input.list_date);
   return {
     design: {
       v: 3,
@@ -95,7 +108,12 @@ export function validateDesign(input: unknown, registry: WidgetRegistry = WIDGET
       style: cleanStyle(input.style, problems),
       css: cleanSiteCss(input.css, problems),
       date_tags: cleanFrames({ date_tags: input.date_tags }).date_tags,
-      reading: { cover: reading.cover !== false, preview: reading.preview !== false, ...(reading.space === true && { space: true }) },
+      // `space` chose between two layouts while there were two. It is carried along so that
+      // opening and saving a stored design drops no field; nothing reads it.
+      reading: { cover: reading.cover !== false, preview: reading.preview !== false, ...(typeof reading.space === "boolean" && { space: reading.space }) },
+      ...(look && { app_look: look }),
+      ...(slides && { slides_colors: slides }),
+      ...(listDate && { list_date: listDate }),
       legacy_home: legacy,
     },
     problems,

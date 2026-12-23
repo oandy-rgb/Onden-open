@@ -1,3 +1,6 @@
+import type { AppLook, AppSeed } from "./appLook.js";
+import type { ListDate } from "./choices.js";
+
 // The shape of a website design. v2 (publish-redesign-2026-10-24.md §5.2): the home page is Puck
 // data that stores ids only. v3 (site-boxes-2026-11-01.md): the pages are boxes that hold widgets
 // (boxes.ts, widgets.ts); the Puck home survives as `legacy_home`.
@@ -49,14 +52,16 @@ export type BoxPick = { widget: string; variant: string };
 /** The four ready-made home pages (presets.ts). */
 export type HomePresetId = "simple" | "garden" | "newsletter" | "index";
 
+/** Boxes of the old article side columns. Stored designs and published editions may
+ *  still hold them: they are kept as they are and drawn nowhere. */
+export type RetiredBoxId = "note.left" | "note.right";
+
 /** Box id → what it holds: a list box an array (at most its `max`), a single box one pick or `null`. */
-export type SiteBoxes = {
+export type SiteBoxes = Partial<Record<RetiredBoxId, BoxPick | null>> & {
   header: BoxPick | null;
   "home.hero": BoxPick | null;
   "home.list": BoxPick[];
   "note.meta": BoxPick | null;
-  "note.left": BoxPick | null;
-  "note.right": BoxPick | null;
   "note.end": BoxPick[];
   "tag.desc": BoxPick | null;
   "tag.list": BoxPick | null;
@@ -78,8 +83,16 @@ export type SiteDesign = {
   css: string;
   /** Names of the tags whose notes show a date (default `文章`). */
   date_tags: string[];
-  /** Article reading preferences. Space layout leaves the saved side boxes intact. */
-  reading: { cover: boolean; preview: boolean; space?: boolean };
+  /** Article reading preferences. */
+  reading: { cover: boolean; preview: boolean };
+  /** The site's colours and note font, frozen with each edition. On the saved design: the owner's
+   *  choice in the website settings; absent until they make one, and the site then keeps what its
+   *  first publish brought from the publisher's app. Absent on older editions: the app's default. */
+  app_look?: AppLook;
+  /** The slides' own colours; an absent one is the site's. Used inside the app only, so never published. */
+  slides_colors?: Partial<AppSeed>;
+  /** Where note lists show their dates; absent = beside the title. */
+  list_date?: Exclude<ListDate, "same">;
   /** The v2 Puck home page, kept until the owner picks a home page style. */
   legacy_home: PuckData | null;
 };

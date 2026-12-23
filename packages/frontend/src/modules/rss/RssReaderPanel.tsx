@@ -1,4 +1,5 @@
-import { randomUUID } from "../../lib/uuid";
+import { nameBasedUUID, randomUUID } from "../../lib/uuid";
+import { personalSpaceId } from "../../lib/spaces";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ExternalLink, PenLine, Quote, Rss } from "lucide-react";
 import { dayNotes, latestOnly, noteBodyEdits, reads, rssWriter, savedFor, writeAckMessage, sendOrQueue, writeErrors } from "../../lib/data";
@@ -28,7 +29,7 @@ import { useColumnWidth, type PaneColumn } from "../../lib/paneWidths";
 import { PREFS } from "../../lib/prefs";
 import PanelHeader from "../../components/PanelHeader";
 
-import { ellipsize, excerptContext, withinPrefix } from "@onden/markdown";
+import { DERIVED_ID_NAMESPACE, derivedIdName, ellipsize, excerptContext, withinPrefix } from "@onden/markdown";
 import { findDayNode } from "../../lib/dayNode";
 import { useToday } from "../../hooks/useToday";
 import { displayTitle } from "../../lib/noteLabel";
@@ -72,6 +73,8 @@ type ItemRow = {
   id: string;
   title: string;
   source_id: string;
+  /** The article's identity in its feed (the offline save's id is derived from it). Absent from an older server. */
+  guid?: string;
   url: string | null;
   published_at: string | null;
   fetched_at: string;
@@ -423,9 +426,12 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
    *  client-minted id keeps offline replays converging on one node. Returns
    *  the note's id (existing one if the article was already saved) and whether
    *  the save is only queued — not whether the browser happens to be online. */
-  const saveArticle = useCallback(async (a: Article, destination?: RssDestination): Promise<{ nodeId: string; queued: boolean }> => {
+  const saveArticle = useCallback(async (a: Article, destination: RssDestination | undefined, landsInOwnSpace: boolean): Promise<{ nodeId: string; queued: boolean }> => {
     if (a.saved_node_id) return { nodeId: a.saved_node_id, queued: false };
-    const minted = randomUUID();
+    // One note per person: the id the server would give this save in the reader's own space, so two devices that save
+    // offline make the same note (the server also finds an earlier one by the article's identity, whatever id was sent).
+    const own = landsInOwnSpace && a.guid ? personalSpaceId() : null;
+    const minted = own ? nameBasedUUID(DERIVED_ID_NAMESPACE, derivedIdName.rssSavedNote(own, a.source_id, a.guid!)) : randomUUID();
     // No destination: the server files it at the feed's save default.
     const body = destination
       ? { node_id: minted, destination: { tag_ids: destination.tagIds, parent_id: destination.parentId } }
@@ -443,7 +449,7 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
     if (busy) return;
     setBusy(true);
     try {
-      const { queued } = await saveArticle(a, destination);
+      const { queued } = await saveArticle(a, destination, (destination ?? defaultFor(a.source_id)).parentId === null);
       // A toast, not the notice line: that line pushes the whole list down.
       addToast(queued ? writeErrors.queuedMessage() : t("Saved — it's a regular note now."), "success");
       setSaving(null);

@@ -52,6 +52,7 @@ import { LinkTargetRow } from "./LinkTargetRow";
 import { BlockRefRow } from "./BlockRefRow";
 import { isBlockRefRow } from "../lib/blockRefSearch";
 import { useBlockRefs } from "../hooks/useBlockRefs";
+import { SearchIncompleteNotice } from "./SearchOfflineNotice";
 import { useLinkedParagraphs } from "../hooks/useLinkedParagraphs";
 import type { LinkTargetRow as LinkTargetItem } from "../lib/wikilinkTargets";
 import { blockLinkWriter } from "../lib/data";
@@ -1649,12 +1650,15 @@ function MarkdownEditor({
                     : t("Type a note title…"))
                   : popup.type === "blockref" ? (
                     blockRefs.searching ? t("Searching…")
-                    : popup.query.trim() ? t("No matching paragraphs")
+                    : popup.query.trim() ? <>{t("No matching paragraphs")}{blockRefs.incomplete && <SearchIncompleteNotice />}</>
                     : t("Type words to search the paragraphs of all your notes"))
                   : popup.type === "blocktag" ? t("A new tag: close with } and it is made when the note saves")
                   : t("Type a tag name…")}
               </div>
-            : <div className="slash-menu">{popupItems.map((item, i) => renderPopupItem(item, i))}</div>
+            : <>
+                <div className="slash-menu">{popupItems.map((item, i) => renderPopupItem(item, i))}</div>
+                {popup.type === "blockref" && blockRefs.incomplete && <SearchIncompleteNotice />}
+              </>
           }
         </Popover>
       )}

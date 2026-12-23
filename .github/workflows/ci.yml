@@ -263,7 +263,7 @@ jobs:
           retention-days: 30
 
   backend:
-    name: Backend — lint · typecheck · unit
+    name: Backend — lint · typecheck · PGlite
     runs-on: ubuntu-24.04
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
@@ -286,19 +286,10 @@ jobs:
         working-directory: packages/backend
         run: npx tsc --noEmit
 
-      # An explicit no-database run (ONDEN_TESTS_WITHOUT_DATABASE=1): the
-      # integration files skip themselves and the run says so at the end. Any
-      # other run without a database fails (scripts/lib/skipGateReporter.mjs).
-      - name: Unit tests (no database)
-        working-directory: packages/backend
-        env:
-          ONDEN_TEST_RESULTS: ${{ github.workspace }}/test-results/backend-unit.json
-        run: npm run test:no-db
-
       # The files that mean something only on PGlite (POSTGRES_SKIPS in src/test/helpers/pgliteSkipList.ts: the
       # real-Postgres shards skip them by name). Without this step no job ran them at all: on 2026-11-17 a tag-name
       # rule broke one of them on main and every job was green. Read from the list, so a new entry runs here too.
-      # Runs when the step above was red too: a red that the known-red list lets through must not leave these unrun.
+      # Runs when lint or typecheck was red too, so one red does not leave these unrun.
       - name: Tests that only run on PGlite
         if: success() || failure()
         working-directory: packages/backend
@@ -324,6 +315,52 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: test-results-backend
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # The backend's no-database run, in four shards side by side: in one job it took 39 minutes and held up every other result
+  # (2026-12-23). The files are dealt out by recorded duration, like the real-Postgres shards (scripts/ci/pgShardPlan.mjs,
+  # scripts/ci/unit-shard-durations.json): every file the suite selects runs in exactly one shard. The names start with
+  # 「Backend — lint」 on purpose: a merge gate from before the split then counts too many required jobs and refuses the run,
+  # instead of not counting these at all.
+  backend-unit:
+    name: Backend — lint · typecheck · unit (${{ matrix.shard }}/4)
+    runs-on: ubuntu-24.04
+    needs: receipt
+    if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # An explicit no-database run (ONDEN_TESTS_WITHOUT_DATABASE=1): the
+      # integration files skip themselves and the run says so at the end. Any
+      # other run without a database fails (scripts/lib/skipGateReporter.mjs).
+      - name: Unit tests (no database)
+        working-directory: packages/backend
+        env:
+          ONDEN_TEST_RESULTS: ${{ github.workspace }}/test-results/backend-unit.json
+        run: |
+          files=$(node ../../scripts/ci/pgShardPlan.mjs unit ${{ matrix.shard }} 4)
+          [ -n "$files" ] || { echo "shard ${{ matrix.shard }} has no test file"; exit 1; }
+          npm run test:no-db -- $files
+
+      - name: Keep the per-test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-backend-unit-${{ matrix.shard }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 30
@@ -617,7 +654,7 @@ jobs:
   known-red-fresh:
     name: Known-red list — still red on main?
     runs-on: ubuntu-24.04
-    needs: [receipt, backend, backend-postgres, frontend, pairing-relay]
+    needs: [receipt, backend, backend-unit, backend-postgres, frontend, pairing-relay]
     if: always() && github.repository_id == '1458528879' && github.ref == 'refs/heads/main' && inputs.extended != 'bench'
     permissions:
       actions: read
@@ -1320,7 +1357,7 @@ jobs:
   scheduled-report:
     name: Scheduled — report
     runs-on: ubuntu-24.04
-    needs: [receipt, guard, repeat-changed, pairing-relay, backend, mutation-gate, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-db-faults, scheduled-weekly, scheduled-bench, scheduled-lean, lean-changed]
+    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-unit, mutation-gate, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-db-faults, scheduled-weekly, scheduled-bench, scheduled-lean, lean-changed]
     # extended=bench is a hand-started measurement for the budgets, not the scheduled record: its result is the bench job itself.
     if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && inputs.extended != 'bench' && github.repository_id == '1458528879'
     permissions:

@@ -16,6 +16,7 @@ const INVALID = "The request wasn't valid.";
  *  contract as SERVER_ERROR_MESSAGES; test/serverErrors.test.ts checks that every code
  *  the backend sends is in one of the two tables, and in neither twice. */
 const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
+  search_query_too_long: "Search for a shorter text: 200 characters at most.",
   // Live editing (experiment, modules/collab): the editor branches on these codes and shows its own sentences; if one is ever shown,
   // it is one of these plain words.
   room_closed: "It no longer exists, or you can't see it.",

@@ -569,11 +569,13 @@ describe.skipIf(!isTestDb)("rss module (DB)", () => {
     expect(map[K.source]).toBe(mainSourceId);
     expect(map[K.itemUrl]).toBe(target.url);
 
-    // The staging row points at its note; it reads as seen for the saver only
-    // (seen is per person, migration 092).
-    const staged = await q<{ saved_node_id: string }>(
-      `SELECT saved_node_id FROM rss_staging WHERE id = $1`, [target.id]);
-    expect(staged.rows[0]!.saved_node_id).toBe(savedNodeId);
+    // The list shows the saver's note as the article's save (found from the note's own attributes: the staging
+    // column is not read or written any more) and the id is the derived one; the article reads as seen for the saver
+    // only (seen is per person, migration 092).
+    const staged = await q<{ saved_node_id: string | null }>(`SELECT saved_node_id FROM rss_staging WHERE id = $1`, [target.id]);
+    expect(staged.rows[0]!.saved_node_id, "the pointer column is unused").toBeNull();
+    const listed = (await (await get(`/api/rss/items?source=${mainSourceId}`)).json()) as ItemList;
+    expect(listed.items.find((i) => i.id === target.id)!.saved_node_id).toBe(savedNodeId);
     const mine = await q<{ seen: boolean }>(
       `SELECT seen FROM rss_seen WHERE (subscription_id, guid) = (SELECT x.subscription_id, x.guid FROM rss_staging x WHERE x.id = $1) AND actor_id = $2`, [target.id, admin.id]);
     expect(mine.rows[0]?.seen).toBe(true);
@@ -895,7 +897,10 @@ describe.skipIf(!isTestDb)("rss module (DB)", () => {
     const keptNote = (await seedQ<{ id: string }>(
       `INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown)
        VALUES ($1, 'rss', 'content', 'TTL saved', $2, '') RETURNING id`, [WS, `ttl-saved-${stamp}`])).rows[0]!.id;
-    await q(`UPDATE rss_staging SET saved_node_id = $2 WHERE id = $1`, [oldest.rows[0]!.id, keptNote]);
+    // A saved note is found by the article's identity it carries (savedNotes.ts), not by a pointer.
+    for (const [key, value] of [[K.guid, `ttl-${stamp}-${total - 1}`], [K.source, sub.id]] as const) {
+      await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value) VALUES ($1, $2, $3, $4)`, [WS, keptNote, key, value]);
+    }
 
     // The sweep is global (a shared test DB may age other runs' leftovers too)
     // — assert the exact carve on THIS source below, not the global count.

@@ -66,3 +66,9 @@ describe("the screen has one reader projection: the server's", () => {
     expect(FORBIDDEN.test(allowed), `${file} must not build the reader's view`).toBe(false);
   });
 });
+
+it("the preview draws with the look the publish would freeze, not the saved design's", () => {
+  const look = { accent: "#2f6b4f", paper: "#f3f2ea", font: "kai" } as const;
+  const candidate = siteDataOfPreview({ site: { title: "S", home_node_id: null, payload: { nodes: [], presentation: { design: { ...defaultDesign(), app_look: look } } } } } as unknown as PublishPreview);
+  expect(withDesign(candidate, defaultDesign()).design.app_look).toEqual(look);
+});

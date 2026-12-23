@@ -6,51 +6,87 @@
 .s-backlinks__context mark { background: color-mix(in srgb, var(--s-accent) 22%, transparent); color: var(--f-fg); border-radius: 2px; padding: 0 0.1em; }
 
 
-/* Read-only space. Its preview is a container inside the studio, often much
-   narrower than the browser. Keep the saved garden layout entirely separate.
-   Reader chrome follows the browser root size. Article text keeps the
-   published theme scale, independent of the author's app preferences. */
-.site-scope:has([data-space-reader]) { padding: 0; font: 0.875rem/1.5 var(--s-font-b); }
-.site-scope:has([data-space-reader]) .s-frame-header { background: var(--f-surface); }
+/* The pages of a site, laid out like the app's note page. Its preview is a container inside the
+   studio, often much narrower than the browser. Sizes, radii and colours are the app's own tokens
+   (styles/tokens.css; the colours are the publisher's, @onden/site pageVars); how note text reads
+   is components/noteText.css, the app preview's own sheet. The interface is in the interface face,
+   the note's words in the note font, as in the app. */
+.site-scope:has([data-space-reader]) { padding: 0; font: var(--ac-fs-ui)/var(--ac-lh-ui) var(--ac-font-ui); }
+/* One row, as tall as the app's top bar, with search at its right. */
+.site-scope:has([data-space-reader]) .s-frame-header { background: var(--ac-surface); }
 .site-scope:has([data-space-reader]) .s-frame-header__inner {
-  max-inline-size: none; min-block-size: 48px; padding: 2px 16px; gap: 0 20px;
+  max-inline-size: none; min-block-size: var(--ac-topbar-height); padding: var(--ac-space-1) var(--ac-space-6); gap: 0 var(--ac-space-5); flex-wrap: nowrap;
 }
-.site-scope:has([data-space-reader]) .s-frame-brand { font-size: 1.0625rem; }
-.site-scope:has([data-space-reader]) .s-frame-nav { margin-inline-start: 0; }
-.site-scope:has([data-space-reader]) .s-search__open { margin-inline-start: auto; }
+.site-scope:has([data-space-reader]) .s-frame-brand { font-family: var(--ac-font-display); font-size: var(--ac-fs-ui-touch); font-weight: var(--ac-fw-semibold); }
+.site-scope:has([data-space-reader]) .s-frame-tagline {
+  flex: 0 1 auto; order: 0; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--ac-fs-caption); text-align: start;
+}
+.site-scope:has([data-space-reader]) .s-frame-brand { flex: 0 1 auto; min-inline-size: var(--onden-tap); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.site-scope:has([data-space-reader]) .s-frame-nav { margin-inline-start: 0; gap: var(--ac-space-2); flex-wrap: nowrap; min-inline-size: 0; overflow-x: auto; }
+.site-scope:has([data-space-reader]) .s-frame-nav a { flex: none; white-space: nowrap; }
+.site-scope:has([data-space-reader]) .s-frame-nav a {
+  padding-inline: var(--ac-space-4); border-radius: var(--ac-radius-md); color: var(--ac-muted);
+  font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); text-decoration: none;
+}
+.site-scope:has([data-space-reader]) .s-frame-nav a:hover { background: var(--ac-hover); color: var(--ac-ink); }
+.site-scope:has([data-space-reader]) .s-search__open { flex: none; margin-inline-start: auto; background: none; border-color: transparent; border-radius: var(--ac-radius-md); }
+.site-scope:has([data-space-reader]) .s-search__open:hover { background: var(--ac-hover); color: var(--ac-ink); }
+@container site (width < 40rem) { .site-scope:has([data-space-reader]) .s-frame-tagline { display: none; } }
+/* A phone keeps the bar one row: search is its icon, still named for a screen reader. */
+@container site (width < 30rem) {
+  .site-scope:has([data-space-reader]) .s-frame-header__inner { gap: 0 var(--ac-space-2); padding-inline: var(--ac-space-4); }
+  .site-scope:has([data-space-reader]) .s-search__open-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .site-scope:has([data-space-reader]) .s-search__open { min-inline-size: var(--onden-tap); justify-content: center; }
+}
 .site-scope:has([data-space-reader]) .s-frame-main { max-inline-size: none; padding: 0; }
-.site-scope:has([data-space-reader]) .s-frame-footer { max-inline-size: none; padding: 12px 20px; }
+.site-scope:has([data-space-reader]) .s-frame-footer { max-inline-size: none; padding: var(--ac-space-5) 20px; }
 .s-article-layout[data-space-reader] {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; justify-items: stretch;
-  align-items: start; align-content: start; min-block-size: calc(var(--f-height) - 48px);
+  align-items: start; align-content: start; min-block-size: calc(var(--f-height) - var(--ac-topbar-height));
 }
 [data-space-reader] :is(.s-article, .s-tag, .s-home--boxes, .s-recent) {
   min-inline-size: 0; inline-size: 100%; max-inline-size: calc(var(--s-measure) + 48px);
-  justify-self: center; padding: 26px 24px 48px;
+  justify-self: center; padding: 26px 24px 48px; font-size: var(--s-base);
 }
-[data-space-reader] :is(.s-article__title, .s-tag__title, .s-intro__title, .s-recent__title) { font-size: 1.5rem; line-height: 1.3; }
+[data-space-reader] :is(.s-article__body, .s-intro, .s-tag__description) { font-family: var(--s-font-b); line-height: var(--ac-lh-quote); }
+[data-space-reader] :is(.s-article__title, .s-tag__title, .s-intro__title, .s-recent__title) {
+  font-family: var(--s-font-h); font-size: var(--ac-fs-title-sm); font-weight: var(--ac-fw-semibold); line-height: var(--ac-lh-title);
+}
+[data-space-reader] .s-intro__title { margin: 0 0 0.4em; }
 [data-space-reader] .s-article__head { margin-block-end: 32px; }
-[data-space-reader] .s-article__meta { font: 0.78125rem/1.5 var(--s-font-b); color: var(--f-muted); }
+/* The quiet line around a title, as the app's: trail above, facts and tags below. */
+[data-space-reader] :is(.s-breadcrumb, .s-article__meta, .s-article__tags) { font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); }
+[data-space-reader] .s-article__meta { font-family: var(--ac-font-ui); color: var(--ac-muted); }
 [data-space-reader] .s-article__tags li { display: flex; align-items: center; min-inline-size: 0; }
 [data-space-reader] .s-article__tags li::before { content: none; }
-[data-space-reader] .s-article__tags :is(a, span)::before { content: "#"; color: var(--f-muted); margin-inline-end: 0.15em; }
+[data-space-reader] .s-article__tags :is(a, span) { color: var(--ac-link); text-decoration: none; }
+[data-space-reader] .s-article__tags :is(a, span)::before { content: "#"; margin-inline-end: 0.15em; }
+[data-space-reader] .s-article__tags a { display: block; align-content: center; min-block-size: var(--onden-tap); }
+[data-space-reader] .s-article__tags a:hover { text-decoration: underline; }
 [data-space-reader] .s-tag__title { text-wrap: balance; }
 [data-space-reader] .s-w--tagfeed a { display: inline-flex; align-items: center; min-block-size: var(--onden-tap); }
-@container site (width < 30rem) {
-  [data-space-reader] :is(.s-w--tagnotes, .s-home--boxes) .s-list li { justify-content: start; }
-  [data-space-reader] :is(.s-w--tagnotes, .s-home--boxes) .s-list .s-date { flex-basis: 100%; margin-inline-start: 0; }
+/* A note in a list is a row, as in the app: ink, with a fill under the pointer and while pressed.
+   (Links inside a note's text stay links.) */
+[data-space-reader] .s-article__body a:not(.published-inline-link) { color: var(--ac-link); }
+[data-space-reader] :is(.s-list, .s-topics, .s-table, .s-children__list, .s-branches) a,
+[data-space-reader] .s-graph-row a.s-hub {
+  color: var(--ac-ink); text-decoration: none; border-radius: var(--ac-radius-md);
 }
-[data-space-reader] .s-article__tags a,
 [data-space-reader] .s-home--boxes :is(.s-list, .s-topics) a,
-[data-space-reader] .s-w--tagnotes :is(.s-list, .s-table) a {
-  display: block; align-content: center; min-block-size: var(--onden-tap);
-  min-inline-size: 0; color: var(--s-link); text-decoration: underline;
+[data-space-reader] .s-w--tagnotes :is(.s-list, .s-table) a,
+[data-space-reader] .s-recent .s-row__name > a {
+  display: block; align-content: center; min-block-size: var(--onden-tap); min-inline-size: 0;
 }
+[data-space-reader] :is(.s-list, .s-topics, .s-table, .s-children__list, .s-branches) a:hover,
+[data-space-reader] .s-graph-row a.s-hub:hover { background: var(--ac-hover); color: var(--ac-ink); }
+[data-space-reader] :is(.s-list, .s-topics, .s-table, .s-children__list, .s-branches) a:active,
+[data-space-reader] .s-graph-row a.s-hub:active { background: var(--ac-selected); }
 @media (any-pointer: coarse) {
   /* App sub-note rows and breadcrumb buttons occupy the full phone row. Keep
      the reader's equivalent links just as easy to hit at either edge. */
   [data-space-reader] .s-children__list li { display: flex; min-block-size: var(--onden-tap); }
-  [data-space-reader] .s-children__list li > a { display: flex; align-items: center; flex: 1 1 auto; min-block-size: var(--onden-tap); }
+  [data-space-reader] .s-children__list .s-row__name > a { display: flex; align-items: center; flex: 1 1 auto; min-block-size: var(--onden-tap); }
   /* The breadcrumb is a wrapping row of short links, so each link is its own
      44px target. Keep the item a normal box: the "›" separator is its ::after. */
   [data-space-reader] .s-breadcrumb ol li > a {
@@ -58,151 +94,92 @@
   }
   [data-space-reader] .s-article__tags a,
   [data-space-reader] .s-w--tagnotes :is(.s-list, .s-table) a { min-inline-size: var(--onden-tap); }
-  /* The date has its own line here, so the title can use the whole row. */
-  @container site (width < 30rem) {
-    [data-space-reader] .s-w--tagnotes .s-list li > a,
-    [data-space-reader] .s-children__list li > a { flex-basis: 100%; }
-  }
 }
 [data-space-reader] .s-w--tagnotes { overflow-x: auto; }
-[data-space-reader] :is(.s-tag, .s-home--boxes, .s-recent) { font-size: var(--s-base); }
-[data-space-reader] .s-intro__title { margin: 0 0 0.4em; font-family: var(--s-font-h); }
 [data-space-reader] .s-home--boxes .s-more summary { min-block-size: var(--onden-tap); }
 [data-space-reader] .s-intro__title a {
-  display: block; align-content: center; min-block-size: var(--onden-tap);
+  display: block; align-content: center; min-block-size: var(--onden-tap); text-decoration: none;
 }
-[data-space-reader] .s-home--boxes .s-w__title {
-  color: var(--f-fg); font-size: 1.15em; letter-spacing: normal; padding-block-end: 0.4em; border-block-end: 1px solid var(--f-line);
+/* Section labels are small and grey, in the interface face, as the app's are. */
+[data-space-reader] :is(.s-w__title, .s-year__label, .s-frame-label) {
+  font-family: var(--ac-font-ui); color: var(--ac-muted); font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-semibold); letter-spacing: normal;
 }
-.site-scope [data-space-reader] .s-article__body {
-  & :is(h2, h3, h4, h5, h6) { font-family: var(--s-font-b); }
-  & :is(h1, h2, h3) { line-height: 1.5; }
-  & :is(h4, h5, h6) { margin: 0 0 8px; line-height: 1.8; }
-  & h5 { font-weight: var(--s-weight-h, 700); }
-  & h6 { font-weight: var(--onden-weight-semibold); color: var(--f-muted); }
-}
-.site-scope [data-space-reader] .s-article__body blockquote {
-  background: var(--f-surface); border-radius: 0 6px 6px 0; padding: 0.5em 1em;
-}
-.site-scope [data-space-reader] .s-article__body blockquote > :last-child { margin-block-end: 0; }
-/* Keep column alignment from Markdown and scroll just the wide table. */
-[data-space-reader] .s-article__body .md-table-frame { overflow-x: auto; margin-block-end: 1em; }
-.site-scope [data-space-reader] .s-article__body .md-table-frame > table {
-  display: table; inline-size: 100%; margin: 0; font-size: 0.9em;
-}
-.site-scope [data-space-reader] .s-article__body .md-table-frame :is(th, td) {
-  padding: 0.5em 0.8em; text-align: start; overflow-wrap: break-word;
-}
-[data-space-reader] .md-table-frame :is(th, tbody tr:nth-child(even) td) { background: var(--f-surface); }
-/* The gap after a list belongs to the whole outline, not each sublist.
-   Keep footnotes and other generated lists outside the article outline. */
-.site-scope [data-space-reader] .s-article__body > :is(ul, ol) {
-  margin-block-end: var(--ac-space-5);
-  & li { margin-block-end: var(--ac-space-2); }
-  & li > :is(ul, ol) { margin-block: var(--ac-space-2) 0; }
-}
-/* As in the app preview, the checkbox is the marker. Keep the normal
-   indentation and bullets on other rows of a mixed list. */
-[data-space-reader] .s-article__body .md-checkbox { margin-inline-end: 0.25em; }
-[data-space-reader] .s-article__body ul > .task-list-item {
-  /* Reserve the shared 14px checkbox and the preview gap on every line.
-     Keep inline markup and nested lists in normal text flow. */
-  --s-task-indent: calc(14px + var(--ac-space-4));
-  list-style: none; margin-inline-start: -1.25em; padding-inline-start: var(--s-task-indent);
-  & > .md-checkbox:first-child,
-  & > p:first-child > .md-checkbox:first-child {
-    margin-inline: calc(-1 * var(--s-task-indent)) var(--ac-space-4);
-  }
-}
-/* Inline emphasis uses the reading space's palette, including in scriptless copies. */
-:where(.site-scope [data-space-reader] .s-article__body) mark {
-  background: color-mix(in srgb, var(--s-warning) 16%, var(--f-bg)); color: var(--f-fg);
-  border-radius: var(--onden-radius-sm); padding: 0 2px;
-}
-:where(.site-scope [data-space-reader] .s-article__body) del { color: var(--f-muted); }
-/* Match the ordinary inline-code selector's specificity so authors' scoped
-   paragraph styles still take precedence. */
-[data-space-reader] .s-article__body :not(pre) > code {
-  font-size: .85em; padding: 2px 4px; background: var(--s-code-bg);
-  border: 1px solid var(--f-line); border-radius: var(--onden-radius-sm);
-}
-/* Apply the smaller size once. Highlight.js already pads its scrollable
-   code and pairs its own foreground and background, even without script. */
-.site-scope [data-space-reader] .s-article__body pre code { font-size: inherit; }
-.site-scope [data-space-reader] .s-article__body pre:has(> code.hljs) { padding: 0; }
-[data-space-reader] > aside { inline-size: 100%; min-inline-size: 0; border-block-end: 1px solid var(--f-line); }
-.s-space-notes { background: var(--f-surface); }
-.s-space-fold summary { cursor: pointer; padding: 11px 20px; min-block-size: 44px; font-weight: 600; }
+/* A wide table scrolls by itself; publish wraps each one (column alignment from Markdown stays). */
+[data-space-reader] .s-article__body .md-table-frame { overflow-x: auto; margin-block-end: var(--ac-space-6); }
+[data-space-reader] .s-article__body .md-table-frame > table { margin: 0; }
+[data-space-reader] .s-article__body .md-table-frame :is(th, td) { overflow-wrap: break-word; }
+/* The preview's quote paragraphs carry no margin of their own. */
+[data-space-reader] .s-article__body blockquote > :last-child { margin-block-end: 0; }
+[data-space-reader] > aside { inline-size: 100%; min-inline-size: 0; border-block-end: 1px solid var(--ac-line); }
+/* The note tree, its tags and the contents, drawn as the app's sidebar: small rows, a soft fill
+   on the current one, small grey section labels. */
+.s-space-notes { background: var(--ac-surface); }
+.s-space-fold summary { cursor: pointer; padding: 11px 20px; min-block-size: 44px; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); }
 .s-space-panel { --panel-hit: var(--onden-tap); padding: 0 var(--ac-space-5) 12px; max-block-size: calc(var(--f-height) / 2); overflow: auto; overflow-wrap: anywhere; }
 .s-space-panel h2, .s-space-fold:not([open]) + .s-space-panel { display: none; }
 .s-space-panel li { margin: 0; }
 .s-space-panel a {
-  display: flex; align-items: center; min-block-size: var(--panel-hit); padding: 6px 10px;
-  text-decoration: none; border-radius: 7px;
+  display: flex; align-items: center; min-block-size: var(--panel-hit); padding: var(--ac-space-4) 10px;
+  text-decoration: none; border-radius: var(--ac-radius-md); color: var(--ac-ink);
+  font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui);
 }
-.s-space-panel a:hover { background: var(--s-soft); }
-/* Weight shows hierarchy. The stripe and background mark the current page. */
-.s-space-panel .s-tree li > a { font-size: 0.8125rem; font-weight: normal; }
-.s-space-panel .s-tree li:has(> details) > a { font-weight: var(--onden-weight-semibold); }
+.s-space-panel a:hover { background: var(--ac-hover); color: var(--ac-ink); }
+.s-space-panel .s-tree li > a { font-weight: var(--ac-fw-regular); }
+.s-space-panel .s-tree li:has(> details) > a { font-weight: var(--ac-fw-semibold); }
+.s-space-panel a[aria-current="page"], .s-space-panel a[aria-current="page"]:hover { background: var(--ac-selected); }
 /* The note is its own destination. Only the adjacent arrow toggles children. */
 .s-space-panel .s-tree li:has(> details) { position: relative; }
 /* The arrow uses the panel gutter too. The title starts just past its
    touch area, leaving room for text even at the eighth indent. */
-.s-space-panel .s-tree:has(details) { margin-inline-start: calc(-1 * var(--ac-space-5)); --tree-stripe: -6px; }
+.s-space-panel .s-tree:has(details) { margin-inline-start: calc(-1 * var(--ac-space-5)); }
 .s-space-panel .s-tree:has(details) a {
   margin-inline-start: var(--panel-hit); padding-inline-start: var(--ac-border-thin);
 }
-/* Keep touch titles in the same column before the first branch is
-   published. Without arrows the gutter still belongs to the link. */
-@media (any-pointer: coarse) {
-  .s-space-panel .s-tree:not(:has(details)) a {
-    padding-inline-start: calc(var(--panel-hit) - var(--ac-space-5) + var(--ac-border-thin));
-  }
-}
+/* The app's own ▸ ▾ arrows. */
 .s-space-panel .s-tree summary {
   position: absolute; inset-block-start: 0; inset-inline-start: 0; cursor: pointer;
   inline-size: var(--panel-hit); line-height: var(--panel-hit); text-align: center;
-  list-style-position: inside; color: var(--f-muted); border-radius: 7px;
+  list-style: none; color: var(--ac-muted); font-size: var(--ac-fs-xs); border-radius: var(--ac-radius-md);
+  &::-webkit-details-marker { display: none; }
+  &::before { content: "▸"; content: "▸" / ""; }
 }
-.s-space-panel .s-tree summary:hover { background: var(--s-soft); }
-.s-space-panel .s-tree a[aria-current="page"] {
-  color: var(--f-fg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--s-accent) 24%, var(--f-line));
-  position: relative; background: color-mix(in srgb, var(--f-fg) 8%, var(--f-surface));
-  /* Keep the stripe clear of the first letter without taking any of the arrow's hit area. */
-  &::before {
-    content: ""; position: absolute; inset-inline-start: var(--tree-stripe, 3px); inline-size: 3px;
-    block-size: 55%; background: var(--s-accent); pointer-events: none;
-  }
-}
+.s-space-panel .s-tree details[open] > summary::before { content: "▾"; content: "▾" / ""; }
+.s-space-panel .s-tree summary:hover { background: var(--ac-hover); }
 .s-space-panel .s-tree ul ul {
   margin-inline-start: var(--ac-space-6); padding-inline-start: 0; position: relative;
   &::before {
     content: ""; position: absolute; inset-block: 0;
     inset-inline-start: calc(var(--panel-hit) / 2 - var(--ac-space-6));
-    border-inline-start: 1px solid var(--f-line); pointer-events: none;
+    border-inline-start: 1px solid var(--ac-line); pointer-events: none;
   }
 }
-.s-space-panel .s-toc__chapter { font-weight: var(--onden-weight-semibold); }
+/* The tags under the notes. */
+.s-tree + .s-space-tags { border-block-start: 1px solid var(--ac-line); margin-block-start: var(--ac-space-5); padding-block-start: var(--ac-space-4); }
+.s-space-tags h3 { margin: 0; padding: var(--ac-space-4) 10px; font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
+.s-space-tags ul { list-style: none; margin: 0; padding: 0; }
+.s-space-panel .s-space-tags a { font-size: var(--ac-fs-ui); color: var(--ac-muted); gap: var(--ac-space-1); }
+.s-space-panel .s-space-tags a[aria-current="page"] { color: var(--ac-ink); }
+.s-space-tags .s-count { margin-inline-start: auto; font-size: var(--ac-fs-xs); }
+.s-space-panel .s-toc__chapter { font-weight: var(--ac-fw-semibold); }
 .s-space-panel .s-toc a {
   display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: var(--ac-space-4);
-  align-content: center; color: var(--f-fg);
+  align-content: center;
 }
 .s-space-panel .note-edge-bar {
   /* Keep the marker beside the first line even when the heading wraps. */
   place-self: start end; margin-block-start: .5lh; translate: 0 -50%;
-  border-radius: var(--ac-radius-md); background: var(--f-muted);
+  border-radius: var(--ac-radius-md); background: var(--ac-muted);
 }
-.s-space-panel .s-toc a:is(:hover, :focus-visible, [aria-current="location"]) .note-edge-bar { background: var(--s-accent); }
-.s-space-panel .s-toc a[aria-current="location"] {
-  background: linear-gradient(var(--s-accent), var(--s-accent)) left 3px center / 3px 55% no-repeat, var(--s-soft);
-}
-[data-space-reader] .s-article__body :target { scroll-margin-block-start: 20px; text-decoration: underline var(--s-accent); text-underline-offset: 0.2em; }
+.s-space-panel .s-toc a:is(:hover, :focus-visible, [aria-current="location"]) .note-edge-bar { background: var(--ac-accent); }
+.s-space-panel .s-toc a[aria-current="location"] { background: var(--ac-selected); }
+[data-space-reader] .s-article__body :target { scroll-margin-block-start: 20px; text-decoration: underline var(--ac-accent); text-underline-offset: 0.2em; }
 
 @container site (width < 60rem) {
   .s-article-layout[data-space-reader]:has(.s-space-contents) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   [data-space-reader] > aside { display: contents; }
-  .s-space-fold { grid-row: 1; background: var(--f-surface); border-block-end: 1px solid var(--f-line); }
-  .s-space-contents .s-space-fold { grid-column: 2; border-inline-start: 1px solid var(--f-line); }
+  .s-space-fold { grid-row: 1; background: var(--f-surface); border-block-end: 1px solid var(--ac-line); }
+  .s-space-contents .s-space-fold { grid-column: 2; border-inline-start: 1px solid var(--ac-line); }
+  .s-article-layout[data-space-reader]:not(:has(> .s-space-notes)) .s-space-contents .s-space-fold { grid-column: 1 / -1; border-inline-start: 0; }
   .s-space-panel { grid-column: 1 / -1; padding-block-start: 8px; background: var(--f-surface); }
   [data-space-reader] :is(.s-article, .s-tag, .s-home--boxes, .s-recent) { grid-column: 1 / -1; padding-block-start: 14px; }
 }
@@ -210,24 +187,26 @@
 @container site (min-width: 60rem) {
   .s-article-layout[data-space-reader]:has(> .s-space-notes) { grid-template-columns: 240px minmax(0, 1fr); align-content: stretch; }
   .s-article-layout[data-space-reader]:has(.s-space-contents) { grid-template-columns: 240px minmax(0, 1fr) min(21%, 300px); }
-  [data-space-reader] :is(.s-article, .s-tag, .s-home--boxes, .s-recent) { grid-row: 1; padding-block-start: 88px; }
-  [data-space-reader] :is(.s-tag__title, .s-intro__title, .s-recent__title) { font-size: 2rem; }
-  [data-space-reader] .s-article__title { font-size: calc(var(--s-base) * 38 / 17); }
+  [data-space-reader] :is(.s-article, .s-tag, .s-home--boxes, .s-recent) { grid-row: 1; padding-block-start: var(--ac-space-9); }
+  [data-space-reader] :is(.s-tag__title, .s-intro__title, .s-recent__title) { font-size: var(--ac-fs-title); }
+  [data-space-reader] .s-article__title { font-size: calc(var(--s-base) * var(--onden-note-title-scale) / 17); }
   [data-space-reader] > .s-space-notes ~ :is(.s-article, .s-tag, .s-home--boxes, .s-recent) { grid-column: 2; }
   [data-space-reader] > aside { grid-row: 1; align-self: stretch; border-block-end: 0; }
-  .s-space-notes { grid-column: 1; border-inline-end: 1px solid var(--f-line); }
-  .s-space-contents { grid-column: 3; border-inline-start: 1px solid var(--f-line); }
+  .s-space-notes { grid-column: 1; border-inline-end: 1px solid var(--ac-line); }
+  .s-space-contents { grid-column: 3; border-inline-start: 1px solid var(--ac-line); }
+  .s-article-layout[data-space-reader]:not(:has(> .s-space-notes)):has(.s-space-contents) {
+    grid-template-columns: minmax(0, 1fr) min(21%, 300px);
+    > .s-space-contents { grid-column: 2; }
+  }
   .s-space-fold { display: none; }
   .s-space-fold:not([open]) + .s-space-panel, .s-space-panel {
     display: block; position: sticky; inset-block-start: 0; max-block-size: var(--f-height); padding-block-start: 0;
   }
   .s-space-panel h2 {
-    display: block; min-block-size: 44px; padding: 12px 8px; margin-block-end: 8px;
-    font: 600 0.875rem/1.5 var(--s-font-b); border-block-end: 1px solid var(--f-line);
+    display: block; margin: 0; padding: var(--ac-space-5) 10px var(--ac-space-4);
+    font: var(--ac-fw-semibold) var(--ac-fs-caption)/var(--ac-lh-ui) var(--ac-font-ui); color: var(--ac-muted);
   }
-  .s-space-notes h2 { color: var(--s-accent); }
-  .s-space-contents h2 { border-block-end: 2px solid var(--s-accent); inline-size: fit-content; }
   @media (pointer: fine) and (not (any-pointer: coarse)) {
-    .s-space-panel { --panel-hit: 38px; }
+    .s-space-panel { --panel-hit: calc(var(--ac-row) + var(--ac-space-2)); }
   }
 }

@@ -321,13 +321,22 @@ export class SaveWorld {
   /** The local copy's watermark (lib/answerPositions.ts), as the worker keeps it. */
   copyWatermark: string | null = null;
   readonly localDb = {
+    // The row typed text is kept in, rewritten in place (lib/data/keptWrites.ts); as the worker does, a row that is
+    // not there is added.
+    replacePendingWrite: async (method: string, path: string, body: string | null, idemKey: string) => {
+      const row = this.pending.find((w) => w.idem_key === idemKey);
+      if (row) Object.assign(row, { method, path, body });
+      else this.pending.push({ id: ++this.rowSeq, method, path, body, idem_key: idemKey, attempts: 0 });
+    },
+    // As the worker: a key names one queued write, so a second record of it changes nothing.
     addPendingWrite: async (method: string, path: string, body: string | null, idemKey?: string | null) => {
+      if (idemKey && this.pending.some((w) => w.idem_key === idemKey)) return;
       this.pending.push({ id: ++this.rowSeq, method, path, body, idem_key: idemKey ?? null, attempts: 0 });
     },
     getPendingWrites: async () => this.pending.map((w) => ({ ...w })),
-    clearPendingWrite: async (id: number) => { this.pending = this.pending.filter((w) => w.id !== id); },
-    bumpPendingWriteAttempt: async (id: number) => {
-      const row = this.pending.find((w) => w.id === id);
+    clearPendingWrite: async (id: number, idemKey?: string | null) => { this.pending = this.pending.filter((w) => idemKey ? w.idem_key !== idemKey : w.id !== id); },
+    bumpPendingWriteAttempt: async (id: number, idemKey?: string | null) => {
+      const row = this.pending.find((w) => idemKey ? w.idem_key === idemKey : w.id === id);
       return row ? ++row.attempts : 0;
     },
     rejectPendingWrite: async (write: { id: number; method: string; path: string; body: string | null; idem_key: string | null; attempts: number }, rejection: string) => {
@@ -379,6 +388,10 @@ export class SaveWorld {
     },
     removeNode: async () => {},
     upsertAttribute: async () => {},
+    removeAttribute: async () => {},
+    // One tab, and no tasks: nothing of another tab to take in, no refused task edit to remember.
+    catchUpWithOtherTabs: async () => {},
+    holdRejectedTask: async () => {},
     flushLocalDbSync: async () => {},
     // The local copy's watermark (localDbWorker raiseWatermark / getWatermark).
     raiseWatermark: async (position: string) => { this.copyWatermark = higherPosition(this.copyWatermark, position); },

@@ -55,11 +55,10 @@ describe("SelectionToolbar", () => {
     expect(screen.queryByPlaceholderText("https://...")).toBeNull();
   });
 
-  it("draws a general format as an icon only, and an Onden action as an icon with its words", () => {
+  it("draws every button as an icon: its name is the accessible name and the tooltip, never words on the bar", () => {
     render(<SelectionToolbar {...props()} paragraphTools={{ toChild: tool(), tag: tool({ opensPanel: true }) }} />);
-    expect(screen.getByTitle("Bold").textContent).toBe("");
-    expect(screen.getByTitle("Turn into a child note").textContent).toBe("Turn into a child note");
-    expect(screen.getByTitle("Add tag").textContent).toBe("Add tag");
+    for (const name of ["Bold", "Turn into a child note", "Add tag"]) expect(screen.getByRole("button", { name }).textContent).toBe("");
+    expect(screen.getByTitle("Add tag")).toBeTruthy();
   });
 
   it("turns the selection into a child note in one press", () => {
@@ -104,21 +103,6 @@ describe("SelectionToolbar", () => {
     fireEvent.click(screen.getByTitle("More"));
     fireEvent.click(within(screen.getByRole("menu", { name: "More" })).getByRole("menuitem", { name: "Bold" }));
     expect(p.onWrap).toHaveBeenCalledWith("**", "**");
-  });
-
-  it("on a touch bar only the first two Onden buttons carry words; the rest wait in 更多", () => {
-    let layout = setToolShown(DEFAULT_TOOLBAR_LAYOUT, "selection", "copyLink", true);
-    layout = setToolShown(layout, "selection", "history", true);
-    toolbarLayoutStore.stage(layout);
-    render(<SelectionToolbar {...props()} variant="bar"
-      paragraphTools={{ toChild: tool(), tag: tool({ opensPanel: true }), copyLink: tool(), history: tool() }} />);
-    expect(screen.getByRole("button", { name: "Turn into a child note" }).textContent).toBe("Turn into a child note");
-    expect(screen.getByRole("button", { name: "Add tag" }).textContent).toBe("Add tag");
-    expect(screen.queryByRole("button", { name: "Copy block link" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    const menu = screen.getByRole("menu", { name: "More" });
-    expect(within(menu).getByRole("menuitem", { name: /Copy block link/ })).toBeTruthy();
-    expect(within(menu).getByRole("menuitem", { name: /History of this part/ })).toBeTruthy();
   });
 
   it("shows the task button only when offered", () => {

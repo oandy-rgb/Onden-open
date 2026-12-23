@@ -11,7 +11,7 @@
 //     note carrying the module's tag, kept out of the note tree (isPendingCapture,
 //     lib/sidebarTidy);
 //   • one setting, where a capture goes when no place is named, under
-//     Settings › 快速記錄 (the account's, captureDestination).
+//     Settings › 書寫 (the account's, captureDestination).
 // The words of a capture may name a tag, a note or a day (captureText.ts); the
 // module also answers "what was jotted down that day" for the timeline
 // (capturesOnDay).
@@ -35,8 +35,8 @@ export const captureModule: BuiltInModule = {
   NavIndicator: CaptureNavIndicator,
   settings: [{
     id: "capture.destination",
-    // On its own page of Settings (快速記錄, with the other ways of writing); it is always on.
-    tab: "capture",
+    // With the other ways of writing; it is always on.
+    tab: "notes",
     label: "Where captures go",
     keywords: ["capture", "inbox", "jot", "quick", "收件匣", "捕捉", "記一筆", "日記"],
     type: "custom",

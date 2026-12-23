@@ -24,6 +24,7 @@ import { authClient } from "../lib/auth-client";
 import { useUnseenChanges } from "../hooks/useUnseenChanges";
 import WhatsNewCard from "../components/WhatsNewCard";
 import WhatsNewSetting from "../settings/WhatsNewSetting";
+import AboutVersion from "../settings/AboutVersion";
 import { reads } from "../lib/data/reads";
 import { changesSeenStore, parseChangesSeen } from "../lib/changesSeenStore";
 import { bindAccountStorage } from "../lib/accountStorage";
@@ -209,15 +210,20 @@ describe("useUnseenChanges", () => {
   });
 });
 
-// 設定 › 關於 Onden shows the whole list, and opening it counts as having read it (settings/WhatsNewSetting.tsx). On a new desktop offering 「加入我的裝置」
+// 設定 › 關於 Onden shows the newest update, and opening it counts as having read them (settings/AboutVersion.tsx). On a new desktop offering 「加入我的裝置」
 // that mark was the person's first write, so the join was refused (owner report 2026-12-14: join_not_empty, kind person_writes, after opening 關於 Onden).
-describe("WhatsNewSetting (設定 › 關於 Onden)", () => {
-  it("opened while the database waits for another device's notes: the list is shown and nothing is saved", async () => {
+describe("the updates (設定 › 關於 Onden)", () => {
+  it("更新紀錄, one step further, lists every change", () => {
+    render(<WhatsNewSetting />);
+    expect(screen.getAllByRole("listitem").length).toBe(CHANGES.length);
+  });
+
+  it("opened while the database waits for another device's notes: the update is shown and nothing is saved", async () => {
     waitingForJoin = true;
     createdAt = new Date().toISOString();
     sendWrite.mockClear();
-    render(<WhatsNewSetting />);
-    expect(screen.getAllByRole("listitem").length).toBe(CHANGES.length);
+    render(<AboutVersion />);
+    expect(screen.getByText(changeText(CHANGES[0]!, "en"))).toBeInTheDocument();
     await waitFor(() => expect(reads.workspace.waitingForJoin).toHaveBeenCalled());
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(sendWrite).not.toHaveBeenCalled();
@@ -226,7 +232,7 @@ describe("WhatsNewSetting (設定 › 關於 Onden)", () => {
 
   it("opened on a database that does not wait: the newest change is marked read", async () => {
     createdAt = "2026-09-01T08:00:00.000Z";
-    render(<WhatsNewSetting />);
+    render(<AboutVersion />);
     await waitFor(() => expect(serverPrefs.changesSeen).toBe(CHANGES[0]!.id));
   });
 
@@ -258,7 +264,7 @@ describe("WhatsNewCard", () => {
     expect(onSeen).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "See all" }));
     expect(onSeen).toHaveBeenCalledTimes(2);
-    expect(opened).toEqual(["about"]);
+    expect(opened).toEqual(["whatsnew"]);
     off();
   });
 

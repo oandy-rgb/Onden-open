@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { ready, openSettingsFromAvatar, requireAdmin, openSidebarSearch, tagMenuAction, showAdvancedSettings, tagFieldLine, tagFunctionLine, H } from "./helpers";
+import { ready, openSettingsFromAvatar, requireAdmin, openSidebarSearch, tagMenuAction, tagFieldLine, tagFunctionLine, H } from "./helpers";
 
 // D6 — no JSON, no form-style data-modeling in the everyday path. TagsMode is
 // retired; the contracts live on its rehomed surfaces:
@@ -69,7 +69,6 @@ test("the escape hatch: Settings imports TagPack files; export lives on the tag 
   // round-tripping through the same POST /api/tags/import.
   await ready(page, "/?view=notes");
   await openSettingsFromAvatar(page, "Data and backup");
-  await showAdvancedSettings(page);
   const widget = page.locator(".settings-tagpacks");
   await expect(widget).toBeVisible();
   await expect(widget.locator(".settings-tagpack-import")).toBeVisible();

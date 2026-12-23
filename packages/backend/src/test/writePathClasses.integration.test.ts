@@ -92,7 +92,7 @@ import { isTestDatabase } from "./helpers/testDatabase.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { SWEEP_SECRET_KEY, buildSweepObjects, fieldsUsed, type SweepObjects, type SweepSide } from "./helpers/sweepWriteWorld.js";
 import { startFakeMessagesService, textMessage } from "./helpers/fakeMessagesService.js";
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { createToken } from "../services/agentTokens.js";
 import { addCredential } from "../services/aiCredentials.js";
 import { WRITE_CONTENT, NO_POSITIVE, SWEEP_OWNER_PASSWORD, type SweepRequest } from "./helpers/sweepWriteBodies.js";

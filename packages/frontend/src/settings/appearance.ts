@@ -63,7 +63,7 @@ export function applyThemeMode(mode: "system" | "light" | "dark"): void {
 export function applyPersistedSettings(): void {
   for (const def of APPEARANCE_SETTINGS) {
     if (def.type === "custom") { def.apply?.(); continue; }
-    if (def.type === "action" || !def.apply) continue;
+    if (def.type === "action" || def.type === "page" || !def.apply) continue;
     (def.apply as (v: unknown) => void)(readValue(def));
   }
 }
@@ -100,6 +100,7 @@ export async function chooseColors(seed: ColorSeed | null): Promise<boolean> {
  *  replaces (settings/legacyPrefs.ts): reading never rewrites the old keys, so nothing is lost. */
 function migrated<T extends string>(key: string, allowed: readonly T[], fromLegacy: () => T) {
   return {
+    onThisDevice: true,
     get: (): string => {
       const raw = getPref(settingPref(key));
       return (allowed as readonly string[]).includes(raw ?? "") ? raw! : fromLegacy();
@@ -139,6 +140,7 @@ export const APPEARANCE_SETTINGS: SettingDef[] = [
     // Two seeds (accent, paper) compute every colour of both themes
     // (@onden/site palette.ts). Stored on this device like the theme mode.
     id: "theme.colors",
+    onThisDevice: true,
     tab: "appearance",
     label: "Colours",
     keywords: ["color", "palette", "accent", "paper", "配色", "顏色", "主色", "紙色", "色彩"],
@@ -174,7 +176,6 @@ export const APPEARANCE_SETTINGS: SettingDef[] = [
     tab: "appearance",
     label: "Reduce motion",
     keywords: ["animation", "transition", "動畫", "動態", "減少"],
-    control: { segmented: true },
     type: "enum",
     default: "system" satisfies MotionMode,
     options: [
@@ -189,13 +190,16 @@ export const APPEARANCE_SETTINGS: SettingDef[] = [
     },
   },
 
-  // ── 筆記: how note text looks. Also reachable from a note's 「文字樣式」. ──
+  // ── 書寫: how note text looks. Also reachable from a note's 「文字樣式」. ──
   {
     // 黑體 / 明體 / 楷體 / 等寬, each drawn in its own face, plus a font from this computer when
-    // one is picked under 「更多」. The built-in choice is `note.font`; a computer font is the
+    // one is picked in 「電腦裡的其他字型」. The built-in choice is `note.font`; a computer font is the
     // account's (lib/fontPrefs); choosing a card clears the other, so only one is ever in force.
     id: "note.font",
+    // The built-in face. A font from this computer is the account's (note.local_font).
+    onThisDevice: true,
     tab: "notes",
+    section: "Text",
     label: "Font",
     keywords: ["font", "typeface", "serif", "sans", "kai", "mono", "字型", "字體", "黑體", "明體", "楷體", "等寬", "襯線"],
     type: "custom",
@@ -206,6 +210,7 @@ export const APPEARANCE_SETTINGS: SettingDef[] = [
     // The note font = clamp(...) × this ratio (styles/theme-tokens.css); titles scale with it.
     id: "note.text_size",
     tab: "notes",
+    section: "Text",
     label: "Text size",
     keywords: ["font size", "scale", "bigger", "smaller", "title", "文字大小", "字級", "內文大小", "標題", "放大", "縮小"],
     control: { slider: [Type, Type] },
@@ -229,6 +234,7 @@ export const APPEARANCE_SETTINGS: SettingDef[] = [
     // "full" fills the column (100cqw: the width of the pane the note is in, not of the window); the gutter then grows to 48px so text keeps air.
     id: "note.measure",
     tab: "notes",
+    section: "Page layout",
     label: "Width",
     keywords: ["wide", "narrow", "column", "寬度", "內文寬度", "欄寬"],
     control: { slider: [Minimize2, Maximize2] },
@@ -251,16 +257,17 @@ export const APPEARANCE_SETTINGS: SettingDef[] = [
     // 0.9375%, 28px) × this ratio; the toggle pins it to today's size.
     id: "note.fluid_text",
     tab: "notes",
-    section: "More",
+    section: "Page layout",
     label: "Grow with the window",
     keywords: ["window", "scale", "fluid", "視窗", "跟著", "縮放"],
-    advanced: true,
+    // The phone layout pins the note font to one size (styles/theme-tokens.css).
+    show: (ctx) => !ctx.phone,
     type: "boolean",
     default: true,
     apply: (v) => {
       setRootStyle("--onden-note-fluid", v ? "1" : "0");
     },
-    hint: "Note text grows with the window so the page looks the same on every screen.",
+    hint: "In a very wide window, note text grows so the page looks the same.",
   },
 ];
 

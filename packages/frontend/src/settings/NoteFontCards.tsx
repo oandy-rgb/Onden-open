@@ -4,8 +4,8 @@ import { NOTE_FONT_STACKS, NOTE_FONTS, type NoteFont } from "../lib/fontStacks";
 import { isMissingHere } from "../lib/fontApply";
 import { useNoteFont, type NoteFontChoice } from "./useNoteFont";
 
-// The font choice, drawn: a square per face with 「永 Ag」 written in it. Shared by
-// Settings › Notes and the note's 「文字樣式」 sheet, so both read and write the same preference.
+// The font choice. The note's 「文字樣式」 sheet draws it as a square per face with 「永 Ag」 written
+// in it; Settings › Notes offers the same options as one short list, so both read and write the same preference.
 
 /** The names of the built-in faces (i18n keys). */
 export const NOTE_FONT_LABELS: Record<NoteFont, string> = { sans: "Sans", serif: "Serif", kai: "Kai (brush)", mono: "Mono" };
@@ -16,10 +16,9 @@ export function noteFontName(font: NoteFontChoice, t: (key: string) => string): 
   return t(font.value === "system" ? "Same as the system" : NOTE_FONT_LABELS[font.value]);
 }
 
-export default function NoteFontCards() {
-  const t = useT();
-  const font = useNoteFont();
-  const options: ChoiceOption<NoteFont | "custom" | "system">[] = NOTE_FONTS.map((f) => ({
+/** The faces that can be chosen or are in force (the built-ins, the old "system", a font from this computer). */
+export function noteFontOptions(font: NoteFontChoice, t: (key: string, vars?: Record<string, string>) => string): ChoiceOption<NoteFontChoice["value"]>[] {
+  const options: ChoiceOption<NoteFontChoice["value"]>[] = NOTE_FONTS.map((f) => ({
     value: f,
     label: t(NOTE_FONT_LABELS[f]),
     sample: "永 Ag",
@@ -36,8 +35,14 @@ export default function NoteFontCards() {
       sampleFont: `"${font.customName}", var(--ac-font-serif)`,
     });
   }
+  return options;
+}
+
+export default function NoteFontCards() {
+  const t = useT();
+  const font = useNoteFont();
   return (
-    <ChoiceCards label={t("Font")} value={font.value} options={options}
+    <ChoiceCards label={t("Font")} value={font.value} options={noteFontOptions(font, t)}
       onChange={(v) => { if (v !== "custom" && v !== "system") font.pick(v); }} />
   );
 }

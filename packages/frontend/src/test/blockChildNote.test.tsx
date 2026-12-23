@@ -52,18 +52,12 @@ function setup(doc: string) {
   const view = EditorView.findFromDOM(utils.container.querySelector(".cm-editor") as HTMLElement)!;
   act(() => { view.contentDOM.focus(); });
   const caretAt = (needle: string) => act(() => { view.dispatch({ selection: { anchor: doc.indexOf(needle) + 1 } }); });
-  // On a touch bar only two Onden buttons carry words: 「變成子筆記」 and 「展開回內文」 wait in 更多.
-  const openMenu = () => {
-    const button = within(utils.container.querySelector<HTMLElement>(".md-mobile-toolbar")!).getByLabelText("More");
-    act(() => { fireEvent.pointerDown(button); fireEvent.click(button); });
-    return () => within(document.body);
-  };
   const select = (from: string, to = from) => act(() => {
     view.dispatch({ selection: { anchor: doc.indexOf(from), head: doc.indexOf(to) + to.length } });
   });
   const bar = () => within(utils.container.querySelector<HTMLElement>(".md-mobile-toolbar")!);
   const tap = (el: HTMLElement) => act(() => { fireEvent.pointerDown(el); fireEvent.click(el); });
-  return { ...utils, view, caretAt, openMenu, select, bar, tap };
+  return { ...utils, view, caretAt, select, bar, tap };
 }
 
 beforeEach(() => {
@@ -77,42 +71,40 @@ const done = (extra: Record<string, unknown> = {}) => ({
   note: { id: "n1", markdown: "Before\n\n![[Kid]]\n" }, child_id: "kid", event_id: "42", rewritten: [], left: [], ...extra,
 });
 
-describe("the paragraph tools (更多 on the phone bar)", { timeout: 30_000 }, () => {
+describe("the paragraph tools (the phone bar)", { timeout: 30_000 }, () => {
   it("offers 「變成子筆記」 on a paragraph, and 「展開回內文」 only on a child's embed line", () => {
     const s = setup("A paragraph\n\n![[Kid]]\n\n> a quote\n");
     s.caretAt("A paragraph");
-    let menu = s.openMenu()();
-    expect(menu.getByText("Turn into a child note")).toBeTruthy();
-    expect(menu.queryByText("Expand back into the text")).toBeNull();
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    const menu = s.bar();
+    expect(menu.getByLabelText("Turn into a child note")).toBeTruthy();
+    expect(menu.queryByLabelText("Expand back into the text")).toBeNull();
   });
 
-  it("shows the expand entry on the embed line", () => {
+  it("shows the expand entry on the embed line", async () => {
     const s = setup("A paragraph\n\n![[Kid]]\n");
     s.caretAt("![[Kid]]");
-    const menu = s.openMenu()();
-    expect(menu.getByText("Expand back into the text")).toBeTruthy();
-    expect(menu.queryByText("Turn into a child note")).toBeNull();
+    const menu = s.bar();
+    // The bar re-draws once the caret has rested (setCaretOffers).
+    expect(await menu.findByLabelText("Expand back into the text")).toBeTruthy();
+    expect(menu.queryByLabelText("Turn into a child note")).toBeNull();
   });
 
   it("can't make a quote a child note: the button says so, and nothing expands", () => {
     const s = setup("> a quote\n");
     s.caretAt("a quote");
-    const menu = s.openMenu()();
-    const item = menu.getByText("Turn into a child note").closest("[role=menuitem]") as HTMLButtonElement;
-    expect(item.hasAttribute("disabled") || item.getAttribute("aria-disabled") === "true").toBe(true);
-    expect(menu.getByText("This part can't be moved into a child note.")).toBeTruthy();
-    expect(menu.queryByText("Expand back into the text")).toBeNull();
+    const menu = s.bar();
+    expect(menu.getByLabelText("Turn into a child note").getAttribute("aria-disabled")).toBe("true");
+    expect(menu.getByTitle("This part can't be moved into a child note.")).toBeTruthy();
+    expect(menu.queryByLabelText("Expand back into the text")).toBeNull();
   });
 
   it("is disabled offline, with the reason", () => {
     setOnline(false);
     const s = setup("A paragraph\n");
     s.caretAt("A paragraph");
-    const menu = s.openMenu()();
-    const item = menu.getByText("Turn into a child note").closest("[role=menuitem]") as HTMLButtonElement;
-    expect(item.hasAttribute("disabled") || item.getAttribute("aria-disabled") === "true").toBe(true);
-    expect(menu.getByText("Needs a connection: this creates a note.")).toBeTruthy();
+    const menu = s.bar();
+    expect(menu.getByLabelText("Turn into a child note").getAttribute("aria-disabled")).toBe("true");
+    expect(menu.getByTitle("Needs a connection: this creates a note.")).toBeTruthy();
   });
 
   it("moves a paragraph with no anchor by its text and place: nothing is written into the note first", async () => {
@@ -120,8 +112,8 @@ describe("the paragraph tools (更多 on the phone bar)", { timeout: 30_000 }, (
     const s = setup(doc);
     s.caretAt("A paragraph");
     answers = [done()];
-    const menu = s.openMenu()();
-    act(() => { fireEvent.click(menu.getByText("Turn into a child note")); });
+    const menu = s.bar();
+    act(() => { fireEvent.click(menu.getByLabelText("Turn into a child note")); });
     // The paragraph flashes where it was, so it is clear which one moved.
     expect(s.view.dom.querySelectorAll(".cm-paragraph-frame--flash").length).toBeGreaterThan(0);
     await waitFor(() => expect(calls.some((c) => c.path === "/api/nodes/n1/block-to-child")).toBe(true));
@@ -140,8 +132,8 @@ describe("the paragraph tools (更多 on the phone bar)", { timeout: 30_000 }, (
     const s = setup(doc);
     s.caretAt("A paragraph");
     answers = [done()];
-    const menu = s.openMenu()();
-    act(() => { fireEvent.click(menu.getByText("Turn into a child note")); });
+    const menu = s.bar();
+    act(() => { fireEvent.click(menu.getByLabelText("Turn into a child note")); });
     await waitFor(() => expect(calls.some((c) => c.path === "/api/nodes/n1/block-to-child")).toBe(true));
     expect(calls.find((c) => c.path === "/api/nodes/n1/block-to-child")!.body).toMatchObject({ block_ref: "k7" });
     expect(s.view.state.doc.toString()).toBe(doc);
@@ -154,8 +146,8 @@ describe("the paragraph tools (更多 on the phone bar)", { timeout: 30_000 }, (
       new ApiError(409, JSON.stringify({ error: "references_unwritable", notes: [{ id: "x", title: "Locked" }], hidden_count: 2 })),
       done({ left: [{ id: "x", title: "Locked" }] }),
     ];
-    const menu = s.openMenu()();
-    act(() => { fireEvent.click(menu.getByText("Turn into a child note")); });
+    const menu = s.bar();
+    act(() => { fireEvent.click(menu.getByLabelText("Turn into a child note")); });
     await waitFor(() => expect(confirm).toHaveBeenCalled());
     expect(String((confirm.mock.calls[0] as unknown[])[0])).toContain("“Locked”");
     await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/block-to-child"))).toHaveLength(2));
@@ -169,8 +161,8 @@ describe("the paragraph tools (更多 on the phone bar)", { timeout: 30_000 }, (
     const s = setup("A paragraph\n");
     s.caretAt("A paragraph");
     answers = [new ApiError(409, JSON.stringify({ error: "references_unwritable", notes: [{ id: "x", title: "Locked" }], hidden_count: 0 }))];
-    const menu = s.openMenu()();
-    act(() => { fireEvent.click(menu.getByText("Turn into a child note")); });
+    const menu = s.bar();
+    act(() => { fireEvent.click(menu.getByLabelText("Turn into a child note")); });
     await waitFor(() => expect(confirm).toHaveBeenCalled());
     await act(async () => { await Promise.resolve(); });
     expect(calls.filter((c) => c.path.endsWith("/block-to-child"))).toHaveLength(1);
@@ -180,8 +172,9 @@ describe("the paragraph tools (更多 on the phone bar)", { timeout: 30_000 }, (
     const s = setup("A paragraph\n\n![[Kid]]\n");
     s.caretAt("![[Kid]]");
     answers = [new ApiError(422, JSON.stringify({ error: "child_not_one_block" }))];
-    const menu = s.openMenu()();
-    act(() => { fireEvent.click(menu.getByText("Expand back into the text")); });
+    const menu = s.bar();
+    const expand = await menu.findByLabelText("Expand back into the text");
+    act(() => { fireEvent.click(expand); });
     await waitFor(() => expect(calls.some((c) => c.path === "/api/nodes/n1/expand-child")).toBe(true));
     expect(calls.find((c) => c.path === "/api/nodes/n1/expand-child")?.body).toEqual({ child_id: "kid" });
     await waitFor(() => expect(getAppState().toasts.some((t) => t.kind === "error")).toBe(true));

@@ -21,6 +21,33 @@ export function setRootStyle(name: string, value: string | null): void {
   else root()?.style.setProperty(name, value);
 }
 
+/** A length variable on `<html>` as the browser computed it, in px; 0 when unset or not in px. */
+function rootLengthPx(name: string): number {
+  const el = root();
+  if (!el) return 0;
+  return parseFloat(getComputedStyle(el).getPropertyValue(name)) || 0;
+}
+
+/** Whether the system draws the window edge to edge, so the page itself lies under the status or navigation bar:
+ *  any of the system insets (`styles/chrome-heights.css`) is above 0. */
+export function pageUnderSystemBars(): boolean {
+  return ["--onden-safe-top", "--onden-safe-right", "--onden-safe-bottom", "--onden-safe-left"].some((name) => rootLengthPx(name) > 0);
+}
+
+/** Call `onChange` with the new answer each time `pageUnderSystemBars()` flips; returns the stop. The insets are
+ *  read at each window resize: an Android app hands the bars' area to the page only after its first paint, and the
+ *  page then grows into it (a resize). */
+export function onPageUnderSystemBarsChange(onChange: (under: boolean) => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  let last = pageUnderSystemBars();
+  const check = () => {
+    const now = pageUnderSystemBars();
+    if (now !== last) { last = now; onChange(now); }
+  };
+  window.addEventListener("resize", check);
+  return () => window.removeEventListener("resize", check);
+}
+
 /** Whether the app resolved to its dark theme. */
 export function isDarkTheme(): boolean {
   return rootAttribute("data-theme") === "dark";

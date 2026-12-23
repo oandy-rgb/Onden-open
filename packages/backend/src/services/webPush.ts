@@ -7,7 +7,7 @@
 // The private key lives only in the environment: it is read when a message is
 // signed, handed to web-push, and never logged or returned.
 
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { config } from "../config.js";
 import { log } from "../logger.js";
 

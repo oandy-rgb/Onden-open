@@ -64,8 +64,7 @@ describe("Settings → Your Data tab", () => {
 
   it("has exactly one primary button: downloading the full backup", async () => {
     const { baseElement } = renderModal();
-    const user = await openYourData();
-    await user.click(screen.getByRole("button", { name: /show advanced settings/i }));
+    await openYourData();
     const primary = [...baseElement.querySelectorAll(".settings-content .ui-btn--primary")];
     expect(primary).toHaveLength(1);
     expect(primary[0]).toHaveTextContent("Download");
@@ -74,11 +73,10 @@ describe("Settings → Your Data tab", () => {
 
   it("never repeats a section heading or row title, and the two folder buttons say different things", async () => {
     const { baseElement } = renderModal();
-    const user = await openYourData();
-    await user.click(screen.getByRole("button", { name: /show advanced settings/i }));
+    await openYourData();
     const content = baseElement.querySelector(".settings-content")!;
     const sections = [...content.querySelectorAll(".settings-section-title")].map((el) => el.textContent);
-    expect(sections).toEqual(["Backup and export", "Import", "On this device"]);
+    expect(sections).toEqual(["Backup and export", "Import", "This device"]);
     // The folder-import row is a lazy chunk (modules/importers): wait for it, or this
     // sees 7 rows whenever it is the first test in the file to need the chunk.
     await waitFor(() => expect(content.querySelectorAll(".settings-data-row-title")).toHaveLength(8));
@@ -89,12 +87,9 @@ describe("Settings → Your Data tab", () => {
     expect(folderButtons).toEqual(expect.arrayContaining(["Choose folder…", "Keep a copy in a folder…"]));
   });
 
-  it("keeps the device copy and the tag pack file under advanced settings, with no starter-pack install rows", async () => {
+  it("shows the device copy and the tag pack file on the page, with no starter-pack install rows", async () => {
     renderModal();
-    const user = await openYourData();
-    expect(screen.queryByRole("group", { name: "Download this device's copy" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: "Import a tag pack" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /show advanced settings/i }));
+    await openYourData();
     expect(within(screen.getByRole("group", { name: "Download this device's copy" })).getByRole("button", { name: "Download" })).toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "Restore this device's copy" })).getByRole("button", { name: "Choose file…" })).toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "Import a tag pack" })).getByRole("button", { name: "Choose file…" })).toBeInTheDocument();

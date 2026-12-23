@@ -5,7 +5,7 @@ import { observeSize } from "../lib/observeSize";
 import { fittingMoreCount, toolbarRows, toolLabel, type ToolDef, type ToolbarSurface } from "../lib/toolbarLayout";
 import { useToolbarLayout } from "../lib/toolbarLayoutStore";
 import { Menu, MenuItem, MenuSeparator, keepFocus, usePopover, Pressable } from "./ui";
-import { openToolbarEditor } from "../lib/toolbarEditorRequest";
+import { openSettings } from "../lib/settingsRequest";
 import { TOOL_ICONS } from "./toolbarIcons";
 
 // The buttons of one editor toolbar, drawn from the person's layout
@@ -26,8 +26,7 @@ import { TOOL_ICONS } from "./toolbarIcons";
 // is then reached from Settings › Notes). A phone's bar is already full, so it
 // is unchanged. Widths come from a hidden copy of every button, as the top bar's do.
 //
-// A general format is an icon (its name is the tooltip); an Onden action is the
-// icon and its words.
+// Every button is an icon; its name is the accessible name and the tooltip.
 
 /** What one button does (its icon is toolbarIcons'). */
 export type ToolSpec = {
@@ -57,7 +56,7 @@ export default function ToolbarRow({ surface, variant, tools, onMoreOpenChange }
   const layout = useToolbarLayout().value;
   const bar = variant === "bar";
   const available = new Set(Object.keys(tools).filter((id) => tools[id]));
-  const base = toolbarRows(layout, surface, available, bar);
+  const base = toolbarRows(layout, surface, available);
   const scrollRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const [roomFor, setRoomFor] = useState(0);
@@ -96,19 +95,18 @@ export default function ToolbarRow({ surface, variant, tools, onMoreOpenChange }
   });
   const iconSize = bar ? 18 : 13;
 
-  const button = (key: string, label: string, Icon: LucideIcon, labeled: boolean, spec: Pick<ToolSpec, "pressed" | "disabled" | "opensPanel">, run: (anchor: HTMLElement | null) => void) => {
+  const button = (key: string, label: string, Icon: LucideIcon, spec: Pick<ToolSpec, "pressed" | "disabled" | "opensPanel">, run: (anchor: HTMLElement | null) => void) => {
     const reason = typeof spec.disabled === "string" ? spec.disabled : undefined;
     const onClick = (event: MouseEvent<HTMLButtonElement>) => run(event.currentTarget);
     return (
       <Pressable key={key} type="button" title={reason ?? label} aria-label={label} disabled={!!spec.disabled} aria-disabled={spec.disabled ? true : undefined}
         data-tool={key}
         {...(spec.pressed === undefined ? {} : { "aria-pressed": spec.pressed })}
-        className={bar ? `md-mobile-tool${labeled ? " md-mobile-tool--labeled" : ""}` : labeled ? "tiptap-bubble-labeled" : undefined}
+        className={bar ? "md-mobile-tool" : undefined}
         {...(bar
           ? { onMouseDown: keepFocus, onClick }
           : spec.opensPanel ? { onClick } : { onMouseDown: (event: MouseEvent<HTMLButtonElement>) => { keepFocus(event); run(event.currentTarget); } })}>
         <Icon size={iconSize} aria-hidden="true" />
-        {labeled && <span className="tool-label">{label}</span>}
       </Pressable>
     );
   };
@@ -116,7 +114,7 @@ export default function ToolbarRow({ surface, variant, tools, onMoreOpenChange }
   const draw = (def: ToolDef): ReactNode => {
     const spec = tools[def.id];
     if (!spec) return null;
-    return button(def.id, labelOf(def), TOOL_ICONS[def.id]!, def.onden, spec, spec.run);
+    return button(def.id, labelOf(def), TOOL_ICONS[def.id]!, spec, spec.run);
   };
 
   const row = shown.map(draw);
@@ -144,7 +142,7 @@ export default function ToolbarRow({ surface, variant, tools, onMoreOpenChange }
         );
       })}
       <MenuSeparator />
-      <MenuItem onSelect={openToolbarEditor}>{t("Edit the toolbar…")}</MenuItem>
+      <MenuItem onSelect={() => openSettings("toolbar")}>{t("Edit the toolbar…")}</MenuItem>
     </Menu>
   );
 
@@ -153,9 +151,7 @@ export default function ToolbarRow({ surface, variant, tools, onMoreOpenChange }
     <div ref={measureRef} className="md-toolbar-measure" aria-hidden="true"><div className="md-toolbar-measure-row">
       {[...base.shown, ...base.more].map((def) => {
         const Icon = TOOL_ICONS[def.id]!;
-        return <span key={def.id} data-measure={def.id} className={`md-mobile-tool${def.onden ? " md-mobile-tool--labeled" : ""}`}>
-          <Icon size={iconSize} />{def.onden && <span className="tool-label">{labelOf(def)}</span>}
-        </span>;
+        return <span key={def.id} data-measure={def.id} className="md-mobile-tool"><Icon size={iconSize} /></span>;
       })}
       <span data-measure="more" className="md-mobile-tool md-mobile-tool--more"><MoreHorizontal size={iconSize} /></span>
     </div></div>

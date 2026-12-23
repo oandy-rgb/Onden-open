@@ -1,16 +1,12 @@
-import { useEffect } from "react";
-import { useUnseenChanges } from "../hooks/useUnseenChanges";
 import { getLocale, useT } from "../lib/i18n";
 import { dateLabel } from "../lib/timeLabels";
 import { CHANGES, changeText } from "../lib/whatsNew";
 import "./WhatsNewSetting.css";
 
-/** Every change, newest first, grouped by day. Opening the page counts as having read them. */
+/** Every change, newest first, grouped by day. */
 export default function WhatsNewSetting() {
   const t = useT();
   const locale = getLocale();
-  const { markAllSeen } = useUnseenChanges(CHANGES);
-  useEffect(() => { markAllSeen(); }, [markAllSeen]);
   if (CHANGES.length === 0) return <p className="settings-hint">{t("Nothing to show yet.")}</p>;
   const days = [...new Set(CHANGES.map((change) => change.date))];
   return <div className="settings-whatsnew">

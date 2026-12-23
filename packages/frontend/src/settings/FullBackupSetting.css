@@ -24,12 +24,4 @@
 .settings-backup-progress progress {
   width: 100%;
 }
-.settings-backup-history {
-  display: flex;
-  gap: var(--ac-space-5);
-  align-items: flex-start;
-}
-.settings-backup-history > span {
-  display: grid;
-  gap: var(--ac-space-1);
-}
+

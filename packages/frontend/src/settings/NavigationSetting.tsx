@@ -1,3 +1,4 @@
+import { DataRow } from "./DataRow";
 import { useState } from "react";
 import { useT } from "../lib/i18n";
 import { useIsMobile } from "../hooks/useIsMobile";
@@ -57,9 +58,8 @@ export function NavPinSwitch({ moduleId }: { moduleId: string }) {
   const pin = useNavPin(moduleId);
   if (!pin) return null;
   return (
-    <div className="settings-row" data-setting-id={`nav-pin:${moduleId}`}>
-      <span className="settings-label">{t("In the navigation bar")}</span>
-      <Switch on={pin.on} label={t("In the navigation bar")} onChange={pin.setPinned} />
+    <div className="settings-setting" data-setting-id={`nav-pin:${moduleId}`}>
+      <DataRow title={t("In the navigation bar")} action={<Switch on={pin.on} label={t("In the navigation bar")} onChange={pin.setPinned} />} />
       {pin.dialog}
     </div>
   );

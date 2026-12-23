@@ -1,7 +1,7 @@
 // Handwriting (手寫) — a built-in module (docs/agents/decisions-modules.md): the
 // pen's settings on the whiteboard and in notes, and any note's 「手寫」 tab (noteView; backend twin: modules/handwriting).
 // Always on; it has no switch and no screen, only
-// its page, Settings › 手寫 (the ink toolbar's ⋯ opens the same page). The
+// the 手寫 section of Settings › 書寫 (the ink toolbar's ⋯ opens it). The
 // engine is lib/ink; the device's two input settings are lib/inkInputPrefs (rules in lib/ink/inputPolicy.ts).
 
 import { PenLine } from "lucide-react";
@@ -15,7 +15,7 @@ import type { BuiltInModule } from "../types";
 
 // The note's 「手寫」 tab (layout "handwriting"): its screen and the pen's code load when the tab opens.
 const HandwritingPane = lazyWithReload(() => import("./HandwritingPane"));
-// Settings › 手寫 › 「我的貼紙」: the person's stickers (loads when the page opens).
+// Settings › 書寫 › 手寫 › 「我的貼紙」: the person's stickers (loads when the page opens).
 const StickersSetting = lazyWithReload(() => import("./StickersSetting"));
 
 export const handwritingModule: BuiltInModule = {
@@ -24,7 +24,8 @@ export const handwritingModule: BuiltInModule = {
   settings: [
     {
       id: "handwriting.auto_shape",
-      tab: "handwriting",
+      tab: "notes",
+      section: "Handwriting",
       label: "Turn a held stroke into a shape",
       description: "Hold the pen still for half a second and the stroke becomes a clean shape.",
       keywords: ["shape", "snap", "auto", "straighten", "line", "circle", "rectangle", "handwriting", "pen", "形狀", "修成", "自動", "手寫", "直線", "圓形"],
@@ -36,9 +37,10 @@ export const handwritingModule: BuiltInModule = {
     },
     {
       id: "handwriting.pen",
-      tab: "handwriting",
+      tab: "notes",
+      section: "Handwriting",
       label: "Stylus pen",
-      description: "On this device only.",
+      onThisDevice: true,
       keywords: ["pen", "stylus", "s pen", "pencil", "draw", "觸控筆", "手寫筆", "一碰就畫"],
       type: "enum",
       default: "draws" satisfies PenSetting,
@@ -52,9 +54,11 @@ export const handwritingModule: BuiltInModule = {
     },
     {
       id: "handwriting.finger",
-      tab: "handwriting",
+      tab: "notes",
+      section: "Handwriting",
       label: "Finger input",
-      description: "On this device only. The More menu on a page has the same switch.",
+      description: "The More menu on a page has the same switch.",
+      onThisDevice: true,
       keywords: ["finger", "touch", "scroll", "draw", "手指", "捲動", "觸控"],
       type: "enum",
       default: "toolbar" satisfies FingerSetting,
@@ -68,7 +72,9 @@ export const handwritingModule: BuiltInModule = {
     },
     {
       id: "handwriting.stickers",
-      tab: "handwriting",
+      // A list that grows with use, managed rarely: last on the card.
+      tab: "notes",
+      section: "Handwriting",
       label: "",
       keywords: ["sticker", "stickers", "貼紙", "我的貼紙", "最近刪除的貼紙"],
       type: "custom",

@@ -169,7 +169,7 @@ test("UX-04: language, dates/time zones, interpolation, mixed language", async (
     await ready(pe, `/?view=notes&node=${note.id}`);
     const langBefore = await pe.evaluate(() => document.documentElement.lang);
     await pe.locator('button[title="Settings"]').first().click();
-    await pe.locator(".settings-row", { hasText: "Language" }).locator("select").selectOption("zh-TW");
+    await pe.locator(".settings-data-row", { hasText: "Language" }).locator("select").selectOption("zh-TW");
     await pe.waitForTimeout(800);
     out.liveSwitch = { langBefore, langAfterZh: await pe.evaluate(() => document.documentElement.lang), title: await pe.locator(".settings-title").innerText().catch(() => "") };
     await en.close();

@@ -247,7 +247,7 @@
 
 - 筆跡存在這則筆記自己的 `note_ink`（`NOTE_INK_ATTR`），格式就是手寫筆記的頁面信封；不用 `ink_data`，因為 `OverviewEditor` 看到 `ink_data` 會把「內容」分頁換成手寫頁。
 - 分頁是 `function_refs` 的一列，layout `"handwriting"`（`HANDWRITING_LAYOUT`），不需要 migration。後端 `modules/handwriting`（`noteViewLayout: true`），前端 `modules/handwriting` 的 `noteView`；
-  handwriting 仍是內建模組（筆的設定頁在設定›功能›手寫），`NOTE_VIEW_MODULES` 把內建模組與 library 模組合成同一個清單。每則筆記最多一個，已有就開啟它（`useAddView` 的 `firstTabOf`）。
+  handwriting 仍是內建模組（筆的設定頁在設定 › 書寫 的「手寫」段），`NOTE_VIEW_MODULES` 把內建模組與 library 模組合成同一個清單。每則筆記最多一個，已有就開啟它（`useAddView` 的 `firstTabOf`）。
 - **刪分頁不刪筆畫**：`deleteNoteView` 只移除那一列，筆畫是另一個屬性，再加回分頁就看得到。內容已是手寫頁（`ink_data`）或 PDF（`pdf_url`）的筆記，「＋」不列「手寫」（`useHasPageSurface`）。
 - 畫面與 `OverviewEditor` 共用 `InkNodeView` 與 `useInkSurfaceSaver(attr)`；沒有編輯權限的成員看得到分頁，顯示唯讀提示。`getNode` 的屬性不含筆跡屬性（`isInkPageAttr`），也不含 `note_pages`／`pdf_text` 的原值（`pdf_text` 只給有文字的頁數）；PDF 的文字另在結果的 `pdf_text` 欄（每頁一行），給 AI 讀全文。
 - **頁面清單（`note_pages`，2026-11-17，[提案](../architecture/proposals/pdf-pages-in-note-2026-11-16.md) 第 1 步）**：筆記有 `note_pages`（空白頁與 PDF 檔的頁段，`@onden/markdown/note-pages`）時，

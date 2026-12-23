@@ -104,7 +104,7 @@ PGlite 開機時另外 `CREATE EXTENSION vector, pgcrypto, pg_trgm`。每支遷�
 | 只有排除（`-x`） | 不命中 | 不命中（一致） |
 | 排序 | 標題相同 → 標題開頭相同 → `pgroonga_score` | 標題相同 → 標題開頭相同 → 自訂分數（詞在標題 1000＋內文出現次數，上限 999，各詞相加）。**第三層以後的相關性不同**，`pgroonga_score` 無法重現 |
 | 摘要關鍵字 | `pgroonga_query_extract_keywords`（片語整個、OR 與排除不算） | 同語意，由應用程式從解析結果組成 `ARRAY[...]` |
-| 索引 | pgroonga 索引（PDF 文字：`node_attributes_pdf_text_pgroonga_idx`） | 1 字、2 字詞＝循序掃描；3 字以上用 `pg_trgm` GIN（實驗：1 萬篇約 3 ms，無索引 2 字詞約 160 ms，10 萬篇會到秒級）。**2026-12-02 查到**：標題、內文的式子包在 `coalesce` 裡，對不上 `content_nodes_trgm_idx`，真 Postgres 的查詢計畫是循序掃描（[錯誤紀錄](../agents/mistakes/2026-12-02-af7c4192.md)）；PDF 文字的式子沒有包，用得到它的索引 |
+| 索引 | pgroonga 索引（PDF 文字：`node_attributes_pdf_text_pgroonga_idx`） | 1 字、2 字詞＝循序掃描；3 字以上用 `pg_trgm` GIN（實驗：1 萬篇約 3 ms，無索引 2 字詞約 160 ms，10 萬篇會到秒級）。**2026-12-02 查到**：標題、內文的式子包在 `coalesce` 裡，對不上 `content_nodes_trgm_idx`，真 Postgres 的查詢計畫是循序掃描（[錯誤紀錄](../archive/mistakes/2026-12-02-af7c4192.md)）；PDF 文字的式子沒有包，用得到它的索引 |
 | 標題前綴的召回 | `&@~` 比對整個 token：`Note 6` 找得到 `Note 6 draft`，找不到黏在一起的 `Note 60`（不是排序問題，是召回） | `ILIKE` 子字串：兩者都找到。排序四級（相同 → 開頭 → 整句包含 → 其餘）兩邊一樣，`textSearchEngines.integration.test.ts` 的黏字案例只在可攜版斷言 |
 | 大小寫、全形半形 | pgroonga 正規化 | `ILIKE` 只處理大小寫；全形半形、Unicode 正規化**不做**（與前端離線 LIKE 搜尋一致） |
 

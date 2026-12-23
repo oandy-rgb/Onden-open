@@ -1,15 +1,15 @@
 import { useDismiss } from "../hooks/useEscapeKey";
-import { ChevronLeft, ChevronRight, Smartphone, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SETTINGS, settingsSections, TABS } from "./registry";
-import { isAdvanced, settingMatches, TabBody } from "./SettingRenderer";
-import { useAboutIsNew, useListValues } from "./listValues";
+import { settingMatches, TabBody } from "./SettingRenderer";
+import { useUnseenChanges } from "../hooks/useUnseenChanges";
 import { Avatar, useAccountName, useAccountStatus } from "./AccountSetting";
 import { useT } from "../lib/i18n";
 import { useIsOwner } from "../lib/capabilities";
 import { useDevicesListHere, useJoinScreenHere } from "../lib/data";
 import type { SettingContext, SettingDef, TabSpec } from "../lib/settingsTypes";
-import { resolveSettingsTab, type SettingsTab } from "../lib/settingsTab";
+import { resolveSettingsTab, settingsAnchor, type MovedTabId, type SettingsTab } from "../lib/settingsTab";
 import { MODULE_SETTINGS } from "../modules";
 import ModuleSettingsPage, { featureTitleOf, useSettingsModules } from "./ModuleSettingsPage";
 import "./SettingsModal.css";
@@ -26,8 +26,8 @@ interface Props {
   onOpenNote?: (id: string) => void;
   /** Make a note at the top level of a space and open it (the workspace owns note creation). */
   onNewNoteInSpace?: (spaceId: string) => void;
-  /** The tab to open on (default: the list), or a feature's page. */
-  initialTab?: SettingsTab;
+  /** The tab to open on (default: the list), a feature's page, or the id of a page that moved. */
+  initialTab?: SettingsTab | MovedTabId;
 }
 
 // SettingsModal is a thin shell: it owns tab state, threads context to the
@@ -35,12 +35,11 @@ interface Props {
 // `settings/registry.tsx`. Adding a new setting = +1 array element.
 //
 // Both layouts list the same rows (settingsSections): your account first, then
-// the TABS in the blocks of LIST_SECTIONS, which have no names. Each row says
-// what it holds by its current value at the right, not by a sentence. A
+// the TABS in the blocks of LIST_SECTIONS, which have no names. A long tool is
+// a step under one of those pages (TabSpec.parent), with a way back to it. A
 // feature's own settings are not rows: they are on its page, reached from the
 // Features row (`module:<id>`). A search lists the matching settings from every
-// page, advanced ones included. Advanced settings are otherwise folded under a
-// toggle.
+// page. Nothing is folded away: a page's order says what is used often.
 //
 // On the phone (useIsMobile) it is a full-screen, two-level screen: level 1 is
 // the list (and the search results), level 2 is one page with a back button.
@@ -54,7 +53,6 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
   // An old id (a link to 「寫作」) opens the page its settings moved to.
   const [requestedTab, setTab] = useState<SettingsTab>(() => (initialTab && resolveSettingsTab(initialTab)) || TABS[0].id);
   const [query, setQuery] = useState("");
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const t = useT();
   const isOwner = useIsOwner();
   const settingsModules = useSettingsModules();
@@ -64,21 +62,22 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
   const listedTabs = TABS.filter((spec) => (!spec.desktopOnly || !phone) && (!spec.ownerOnly || isOwner));
   const tab: SettingsTab = requestedTab.startsWith("module:") || TABS.some((s) => s.id === requestedTab && (!s.ownerOnly || isOwner)) ? requestedTab : TABS[0].id;
   const sections = settingsSections(listedTabs);
-  const values = useListValues();
-  const aboutIsNew = useAboutIsNew();
+  // 「關於」 carries a small 「新」 while there are updates not yet read.
+  const aboutIsNew = useUnseenChanges().unseen.length > 0;
   const accountName = useAccountName();
   const accountStatus = useAccountStatus();
   // Phone only: the list (level 1) or one page (level 2). A deep link
   // (openSettings("modules")) opens on level 2.
   const [level, setLevel] = useState<1 | 2>(initialTab ? 2 : 1);
-  const [scrollTarget, setScrollTarget] = useState<string | null>(null);
+  const [scrollTarget, setScrollTarget] = useState<string | null>(() => (initialTab ? settingsAnchor(initialTab) : null));
   const contentRef = useRef<HTMLDivElement>(null);
-  // Phone: the page that opened this one from a row of its own (外觀's 「筆記字體」, a feature in
-  // 功能). Back returns there first, then to the list.
+  // The page a row of another page led here from (外觀's 「筆記字體」, a feature in 功能). Back
+  // returns there first; a step opened by a link goes back to the page it belongs to.
   const [returnTab, setReturnTab] = useState<SettingsTab | null>(null);
+  const up: SettingsTab | null = returnTab ?? TABS.find((s) => s.id === tab)?.parent ?? null;
   const backToReturnTab = (): boolean => {
-    if (!returnTab) return false;
-    setTab(returnTab);
+    if (!up) return false;
+    setTab(up);
     setReturnTab(null);
     return true;
   };
@@ -86,22 +85,21 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
   // are surfaces of their own over the dialog, so one Back steps to the page before, the next to the list, the
   // third closes Settings (a history entry here would never be the one Back reaches).
   useDismiss(() => { setLevel(1); }, phone && level === 2);
-  useDismiss(() => { backToReturnTab(); }, phone && level === 2 && returnTab !== null);
+  useDismiss(() => { backToReturnTab(); }, phone && level === 2 && up !== null);
 
-  const openTab = (next: SettingsTab, opts?: { advanced?: boolean }) => {
+  const openTab = (next: SettingsTab) => {
     setTab(next);
     setQuery("");
-    if (opts?.advanced) setShowAdvanced(true);
   };
   /** A page's own row opening another page (ctx.openTab). */
-  const openFromPage = (next: SettingsTab, opts?: { advanced?: boolean }) => {
+  const openFromPage = (next: SettingsTab) => {
     if (phone && level === 2 && next !== tab && !tab.startsWith("module:")) setReturnTab(tab);
-    openTab(next, opts);
+    openTab(next);
   };
-  const openCategory = (next: SettingsTab, opts?: { advanced?: boolean; setting?: string }) => {
+  const openCategory = (next: SettingsTab, setting?: string) => {
     setReturnTab(null);
-    openTab(next, opts);
-    setScrollTarget(opts?.setting ?? null);
+    openTab(next);
+    setScrollTarget(setting ?? null);
     setLevel(2);
   };
   const backToList = () => {
@@ -114,9 +112,18 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
     if (!scrollTarget || level !== 2) return;
     const wrapper = Array.from(contentRef.current?.querySelectorAll<HTMLElement>("[data-setting-id]") ?? [])
       .find((el) => el.dataset.settingId === scrollTarget);
-    // The wrapper draws no box (display: contents); scroll to its first child.
+    // A wrapper outside a card draws no box (display: contents); scroll to its first child.
     const target = (wrapper?.firstElementChild as HTMLElement | null) ?? wrapper;
-    if (target && typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "start" });
+    if (target && typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ block: "start" });
+      // The page's picture stays at the top as the page scrolls (.settings-preview is sticky): move the row out from under it.
+      const scroller = contentRef.current;
+      const preview = scroller?.querySelector<HTMLElement>(".settings-preview");
+      if (scroller && preview && !preview.contains(target)) {
+        const covered = preview.getBoundingClientRect().bottom - target.getBoundingClientRect().top;
+        if (covered > 0) scroller.scrollTop -= covered;
+      }
+    }
     setScrollTarget(null);
   }, [scrollTarget, level, tab]);
   // Desktop: the open page's row stays in view.
@@ -131,18 +138,17 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
   // the join-devices rows' `show` reads the server's answer; the owner (the rows are theirs) asks it once and renders again when it comes
   useJoinScreenHere(isOwner);
   useDevicesListHere(isOwner);
-  const ctx: SettingContext = { online, onClose, onImportDone, onConnect, openTab: openFromPage, openTag, openNote, newNoteInSpace };
+  const ctx: SettingContext = { online, onClose, onImportDone, onConnect, openTab: openFromPage, openTag, openNote, newNoteInSpace, phone };
   const listed = (s: SettingDef) => (!s.show || s.show(ctx)) && (!s.desktopOnly || !phone) && (!s.ownerOnly || isOwner);
   const visible = SETTINGS.filter((s) => listed(s) && listedTabs.some((spec) => spec.id === s.tab));
   const searching = query.trim() !== "";
   const moduleId = tab.startsWith("module:") ? tab.slice("module:".length) : null;
   const spec = TABS.find((s) => s.id === (moduleId ? "modules" : tab)) ?? TABS[0];
   const settingsForTab = visible.filter((s) => s.tab === tab);
-  const hasAdvanced = settingsForTab.some((s) => isAdvanced(s, ctx));
   // Matches in list order; a feature's own settings are searchable too,
   // listed under its page (right after the Features row).
   const targets: Array<{ key: SettingsTab; icon: ReactNode; label: string }> = sections.flatMap((section) => section.rows).flatMap((row) => [
-    { key: row.id, icon: row.icon, label: row.label },
+    ...[row, ...listedTabs.filter((step) => step.parent === row.id)].map((page) => ({ key: page.id, icon: page.icon, label: page.label })),
     ...(row.id === "modules" ? settingsModules.map(({ id, title, Icon }) => ({ key: `module:${id}` as const, icon: <Icon size={16} aria-hidden="true" />, label: title })) : []),
   ]);
   const results = searching
@@ -164,21 +170,13 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
           <Pressable className="settings-search-tab" onClick={() => openTab(key)}>
             {icon}{t(label)}
           </Pressable>
-          <TabBody settings={defs} ctx={ctx} showAdvanced />
+          <TabBody settings={defs} ctx={ctx} />
         </div>
       ))
     ) : moduleId ? (
       <ModuleSettingsPage id={moduleId} ctx={ctx} />
     ) : (
-      <>
-        <TabBody settings={settingsForTab} ctx={ctx} showAdvanced={showAdvanced} />
-        {hasAdvanced && (
-          <Button variant="ghost" size="sm" className="settings-advanced-toggle" aria-expanded={showAdvanced}
-            onClick={() => setShowAdvanced((v) => !v)}>
-            {showAdvanced ? t("Hide advanced settings") : t("Show advanced settings")}
-          </Button>
-        )}
-      </>
+      <TabBody settings={settingsForTab} ctx={ctx} />
     )
   );
 
@@ -187,8 +185,7 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
   );
 
   /** One row of the list, drawn the same on both layouts: icon (the account's
-   *  avatar), name, its current value, a phone mark for a device-only page, a
-   *  「新」 for unread updates. */
+   *  avatar), name, a 「新」 for unread updates. */
   const listRow = (row: TabSpec, { active, onOpen, chevron }: { active: boolean; onOpen: () => void; chevron: boolean }) => {
     const isAccount = row.id === "account";
     const label = isAccount && accountName ? accountName : t(row.label);
@@ -201,30 +198,20 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
         onClick={onOpen}>
         <span className="settings-list-icon" aria-hidden="true">{isAccount ? <Avatar name={accountName} /> : row.icon}</span>
         <span className="settings-list-label">{label}</span>
-        {/* A dot appears only when something needs attention, and then says what in words beside it. */}
-        {isAccount && !accountStatus.ok && <span className="settings-status-dot offline" aria-hidden="true" />}
-        {isAccount && !accountStatus.ok ? <span className="settings-list-value">{accountStatus.label}</span>
-          : values[row.id] && <span className="settings-list-value">{values[row.id]}</span>}
-        {row.deviceOnly && <Smartphone size={16} role="img" aria-label={t("Only on this device")} className="settings-device-mark" />}
+        {/* A dot appears only when something needs attention; its name says what. */}
+        {isAccount && !accountStatus.ok && <span className="settings-status-dot offline" role="img" aria-label={accountStatus.label} />}
         {row.id === "about" && aboutIsNew && <Chip tone="accent" className="settings-new">{t("New")}</Chip>}
         {chevron && <ChevronRight size={20} className="settings-list-chevron" aria-hidden="true" />}
       </Pressable>
     );
   };
 
-  // What the little phone on a row means: said once under the list, not only to a screen reader.
-  const deviceLegend = sections.some((section) => section.rows.some((row) => row.deviceOnly)) ? (
-    <p className="settings-device-legend">
-      <Smartphone size={16} aria-hidden="true" /> {t("Pages marked like this keep their settings on this device only. Other devices keep their own.")}
-    </p>
-  ) : null;
-
   if (phone) {
     const closeButton = (
       <Pressable type="button" className="settings-header-icon" aria-label={t("Close")} onClick={onClose} {...DISMISS_PROPS}><X size={20} aria-hidden="true" /></Pressable>
     );
     const moduleTitle = moduleId ? featureTitleOf(moduleId) : null;
-    const returnSpec = returnTab ? TABS.find((s) => s.id === returnTab) ?? null : null;
+    const returnSpec = up ? TABS.find((s) => s.id === up) ?? null : null;
     return (
       <Modal label={t("Settings")} className="settings-overlay settings-overlay--phone" onClose={onClose}>
         <div className="settings-modal settings-modal--phone" data-level={level}>
@@ -242,8 +229,8 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
                   ) : (
                     <ul className="settings-list" aria-label={t("Search results")}>
                       {results.flatMap(({ key, icon, label, defs }) => defs.map((def) => (
-                        <li key={def.id}>
-                          <Pressable type="button" className="settings-list-row" onClick={() => openCategory(key, { advanced: isAdvanced(def, ctx), setting: def.id })}>
+                        <li key={def.id} data-result={def.id}>
+                          <Pressable type="button" className="settings-list-row" onClick={() => openCategory(key, def.id)}>
                             <span className="settings-list-icon" aria-hidden="true">{icon}</span>
                             <span className="settings-list-text">
                               <span className="settings-list-label">{def.label ? t(def.label) : t(label)}</span>
@@ -262,7 +249,6 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
                     ))}
                   </ul>
                 ))}
-                {!searching && deviceLegend}
               </div>
             </>
           ) : (
@@ -298,16 +284,21 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
             {sections.map((section) => (
               <div key={section.id} className="settings-nav-group" data-block={section.id}>
                 {section.rows.map((row) => listRow(row, {
-                  active: !searching && (tab === row.id || (moduleId !== null && row.id === "modules")),
+                  active: !searching && (tab === row.id || spec.parent === row.id || (moduleId !== null && row.id === "modules")),
                   onOpen: () => openTab(row.id),
                   chevron: false,
                 }))}
               </div>
             ))}
-            {!searching && deviceLegend}
           </nav>
 
-          <div className="settings-content">
+          <div className="settings-content" ref={contentRef}>
+            {!searching && spec.parent && (
+              <Button variant="ghost" size="sm" className="settings-step-back" onClick={backToList}
+                aria-label={t("Back to {title}", { title: t(TABS.find((s) => s.id === spec.parent)!.label) })}>
+                <ChevronLeft size={16} aria-hidden="true" />{t(TABS.find((s) => s.id === spec.parent)!.label)}
+              </Button>
+            )}
             {categoryBody}
           </div>
         </div>

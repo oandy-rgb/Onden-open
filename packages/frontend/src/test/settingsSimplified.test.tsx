@@ -19,6 +19,7 @@ import { resetAppState, setAppState } from "../lib/appStore";
 import { resetShortcuts } from "../lib/shortcuts";
 import { MODULES, MODULE_SETTINGS } from "../modules";
 import { SETTINGS, TABS, settingsSections } from "../settings/registry";
+import { isOnThisDevice } from "../settings/SettingRenderer";
 import { settingMatches } from "../settings/SettingRenderer";
 import { t } from "../lib/i18n";
 import { ZH_TW } from "../lib/i18n.zh-TW";
@@ -33,12 +34,99 @@ const row = (tab: string) => document.querySelector<HTMLElement>(`.settings-side
 beforeEach(() => { localStorage.clear(); resetShortcuts(); resetAppState(); unseen.list = []; document.documentElement.removeAttribute("data-theme"); });
 afterEach(() => cleanup());
 
-describe("the phone mark on a settings row", () => {
-  it("is explained once under the list, in words", () => {
-    open();
-    expect(screen.getByText("Pages marked like this keep their settings on this device only. Other devices keep their own.")).toBeTruthy();
+const headings = () => Array.from(document.querySelectorAll(".settings-content .settings-section-title")).map((el) => el.textContent);
+const idsUnder = (part: string) => Array.from(document.querySelectorAll(".settings-content .settings-section"))
+  .filter((section) => section.querySelector(".settings-section-title")?.textContent?.includes(part))
+  .flatMap((section) => Array.from(section.querySelectorAll("[data-setting-id]")).map((el) => el.getAttribute("data-setting-id")));
+
+describe("what stays on this device", () => {
+  it("is said on the heading of each card that stays here, and no heading repeats", () => {
+    open(true, "notes");
+    expect(new Set(headings()).size).toBe(headings().length);
+    expect(headings()).toEqual(expect.arrayContaining(["Text · This device", "Page layout · This device", "Handwriting · This device", "Handwriting"]));
+    expect(idsUnder("This device")).toEqual(expect.arrayContaining(["note.text_size", "note.measure", "handwriting.pen", "handwriting.finger", "notes.shortcuts"]));
+    for (const account of ["capture.destination", "handwriting.auto_shape", "notes.toolbar"]) expect(idsUnder("This device")).not.toContain(account);
+    expect(screen.queryByText(/this device only/i)).toBeNull();
+    expect(document.querySelector(".settings-sidebar svg.lucide-smartphone")).toBeNull();
+  });
+
+  it("is said once on a page where everything is kept here", () => {
+    open(true, "shortcuts");
+    expect(document.querySelector('.settings-content [data-setting-id="shortcuts.keys"]')).not.toBeNull();
+    expect(headings()).toEqual([]);
+  });
+
+  it("is these settings and no others", () => {
+    expect([...SETTINGS, ...MODULE_SETTINGS].filter(isOnThisDevice).map((def) => def.id).sort()).toEqual([
+      "appearance.note_font", "appearance.preview", "appearance.side_panels", "data.backup", "data.backup_restore", "data.location",
+      "handwriting.finger", "handwriting.pen", "home.landing", "language.app", "note.fluid_text", "note.font", "note.measure",
+      "note.text_size", "notes.preview", "notes.shortcuts", "notifications.push", "server.url", "shortcuts.keys", "theme.colors",
+      "theme.mode", "theme.motion", "theme.ui_size",
+    ]);
   });
 });
+
+// id|type|stored key|default, as of the list before the grouping.
+const SETTINGS_BEFORE = [
+  "about.version|custom||",
+  "account.identity|custom||",
+  "account.sign_out|custom||",
+  "ai.manage|custom||",
+  "appearance.note_font|custom||",
+  "appearance.preview|custom||",
+  "appearance.side_panels|enum||auto",
+  "capture.destination|custom||",
+  "daily.day_start|custom||",
+  "daily.parent_note|custom||",
+  "data.backup_restore|custom||",
+  "data.backup|custom||",
+  "data.bring_notes|custom||",
+  "data.device_file|custom||",
+  "data.export|custom||",
+  "data.full_backup_restore|custom||",
+  "data.full_backup|custom||",
+  "data.import_markdown_folder|custom||",
+  "data.import_rss_opml|custom||",
+  "data.import_tag_packs|custom||",
+  "data.join_devices|custom||",
+  "data.location|custom||",
+  "data.my_devices|custom||",
+  "data.note_conflicts|custom||",
+  "handwriting.auto_shape|boolean||true",
+  "handwriting.finger|enum||toolbar",
+  "handwriting.pen|enum||draws",
+  "handwriting.stickers|custom||",
+  "home.landing|enum||today",
+  "language.app|enum||system",
+  "modules.calendars|custom||",
+  "modules.library|custom||",
+  "modules.rss_save_default|custom||",
+  "modules.rss_show_counts|boolean||false",
+  "modules.rss_source_space|custom||",
+  "modules.semantic_index|custom||",
+  "modules.skills_list|custom||",
+  "navigation.layout|custom||",
+  "note.fluid_text|boolean||true",
+  "note.font|custom||",
+  "note.local_font|custom||",
+  "note.measure|enum||standard",
+  "note.text_size|enum||m",
+  "notes.preview|custom||",
+  "notifications.push|custom||",
+  "review.tag_settings|custom||",
+  "server.url|text||",
+  "shortcuts.keys|custom||",
+  "spaces.manage|custom||",
+  "system.failed_jobs|custom||",
+  "theme.colors|custom||",
+  "theme.mode|enum|theme|system",
+  "theme.motion|enum||system",
+  "theme.ui_size|enum||normal",
+  "time.clock|custom||",
+  "toolbar.layout|custom||",
+  "website.basics|custom||",
+  "whatsnew.list|custom||",
+];
 
 describe("every setting keeps a home and stays findable", () => {
   const all = [...SETTINGS, ...MODULE_SETTINGS];
@@ -46,9 +134,24 @@ describe("every setting keeps a home and stays findable", () => {
     ? MODULES.find((m) => m.id === def.moduleId)!.library.title
     : TABS.find((tab) => tab.id === def.tab)!.label);
 
+  it("is the same list as before the pages were grouped: no setting gone, none with another stored key or default", () => {
+    // `page` rows are not settings: they open a step of the page they are on.
+    const now = all.filter((def) => def.type !== "page")
+      .map((def) => [def.id, def.type, "storageKey" in def ? def.storageKey ?? "" : "", "default" in def ? String(def.default) : ""].join("|")).sort();
+    expect(now).toEqual(SETTINGS_BEFORE);
+  });
+
+  it("every step is opened from exactly one row of the page it belongs to", () => {
+    for (const step of TABS.filter((tab) => tab.parent)) {
+      const rows = SETTINGS.filter((def) => def.type === "page" && def.page === step.id);
+      expect(rows.map((def) => def.tab), step.id).toEqual([step.parent]);
+      expect(step.listSection, step.id).toBeUndefined();
+    }
+  });
+
   it("no setting names a page that is gone (the danger zone and the old general, time, server… tabs)", () => {
     const ids = new Set<string>(TABS.map((tab) => tab.id));
-    expect([...ids].sort()).toEqual(["about", "account", "ai", "appearance", "capture", "data", "handwriting", "language", "modules", "navigation", "notes", "notifications", "shortcuts", "spaces", "time"]);
+    expect([...ids].sort()).toEqual(["about", "account", "ai", "appearance", "data", "language", "modules", "navigation", "notes", "shortcuts", "spaces", "toolbar", "whatsnew"]);
     for (const def of SETTINGS) expect(ids.has(def.tab), `${def.id} → ${def.tab}`).toBe(true);
     // Everything a feature owns sits on a feature's page.
     for (const def of MODULE_SETTINGS) {
@@ -94,7 +197,7 @@ describe("every setting keeps a home and stays findable", () => {
 });
 
 describe("the list", () => {
-  it("has the account first, a dot with its words only when something needs attention, and a small 「新」 on About while updates are unread", () => {
+  it("has the account first, a dot named by what is wrong only when something needs attention, and a small 「新」 on About while updates are unread", () => {
     asOwner();
     unseen.list = [{ id: "2026-10-30-a", date: "2026-10-30" }];
     act(() => setOnline(true));
@@ -105,10 +208,9 @@ describe("the list", () => {
     cleanup();
     act(() => setOnline(false));
     open();
-    // Trouble: the dot and, beside it, what it means.
+    // Trouble: the dot, whose name says what it means.
     const troubled = row("account");
-    expect(troubled.querySelector(".settings-status-dot")).not.toBeNull();
-    expect(within(troubled).getByText(/Offline/)).toBeInTheDocument();
+    expect(within(troubled).getByRole("img", { name: /Offline/ })).toHaveClass("settings-status-dot");
     act(() => setOnline(true));
     cleanup();
     open();
@@ -135,9 +237,8 @@ describe("the list", () => {
 
   it("every page and row is translated for the owner: no English left in the list", () => {
     for (const tab of TABS) expect(ZH_TW[tab.label], tab.label).toBeTruthy();
-    expect(ZH_TW["Notes"]).toBe("筆記");
-    expect(ZH_TW["Notifications"]).toBe("通知");
-    expect(ZH_TW["Date and time"]).toBe("日期與時間");
+    expect(ZH_TW["Writing"]).toBe("書寫");
+    expect(ZH_TW["Language and time"]).toBe("語言與時間");
     expect(ZH_TW["Data and backup"]).toBe("資料與備份");
     expect(ZH_TW["About Onden"]).toBe("關於 Onden");
   });
@@ -156,37 +257,44 @@ describe("Features", () => {
     expect(await screen.findByText("Where new day notes go")).toBeInTheDocument();
     expect(row("modules")).toHaveAttribute("aria-current", "page");
     // The list has no second 「功能」 group and no row for the feature.
-    expect(document.querySelectorAll(".settings-sidebar [data-tab]")).toHaveLength(TABS.length);
+    expect(document.querySelectorAll(".settings-sidebar [data-tab]")).toHaveLength(TABS.filter((tab) => !tab.parent).length);
   });
 });
 
 describe("writing and input settings", () => {
-  it("快速記錄 and 手寫 are rows of the settings list, not of the feature list, and their pages are unchanged", async () => {
+  it("快速記錄 and 手寫 are sections of 書寫, not of the feature list", async () => {
     asOwner();
     const user = open();
-    expect(row("capture")).not.toBeNull();
-    expect(row("handwriting")).not.toBeNull();
-    await user.click(row("handwriting"));
+    await user.click(row("notes"));
     expect(await screen.findByRole("switch", { name: "Turn a held stroke into a shape" })).toBeInTheDocument();
-    await user.click(row("capture"));
     expect(await screen.findByText(/Captures go to:/)).toBeInTheDocument();
     await user.click(row("modules"));
     await screen.findByRole("switch", { name: "Daily notes" });
     expect(document.querySelector('.module-library [data-module="capture"], .module-library [data-module="handwriting"]')).toBeNull();
   });
 
-  it("the old deep links open those pages", () => {
-    for (const [id, tab] of [["module:capture", "capture"], ["module:handwriting", "handwriting"]] as const) {
+  it("the old deep links open the page their settings moved to", () => {
+    for (const [id, tab] of [["module:capture", "notes"], ["handwriting", "notes"], ["time", "language"], ["notifications", "language"], ["shortcuts", "notes"], ["navigation", "appearance"]] as const) {
       const view = render(<SettingsModal online onClose={vi.fn()} onImportDone={vi.fn()} onConnect={vi.fn()} initialTab={id} />);
-      expect(document.querySelector(`.settings-sidebar [data-tab="${tab}"]`)).toHaveAttribute("aria-current", "page");
+      expect(document.querySelector(`.settings-sidebar [data-tab="${tab}"]`), id).toHaveAttribute("aria-current", "page");
       view.unmount();
     }
   });
 
-  it("the 功能 row says how many are on out of how many", () => {
+  it("a long tool is its own step: one row opens it, and the way back is on it", async () => {
+    const user = open(true, "notes");
+    await user.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    expect(document.querySelector('[data-setting-id="shortcuts.keys"]')).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Back to Writing" }));
+    expect(document.querySelector('[data-setting-id="shortcuts.keys"]')).toBeNull();
+    expect(document.querySelector('[data-setting-id="notes.shortcuts"]')).not.toBeNull();
+  });
+
+  it("a row of the list is its icon and name, with no value beside it", () => {
     asOwner(["daily", "rss"]);
     open();
-    expect(within(row("modules")).getByText(/^2 of \d+ on$/)).toBeInTheDocument();
+    expect(row("modules").textContent).toBe("Features");
+    expect(document.querySelector(".settings-sidebar .settings-list-value")).toBeNull();
   });
 });
 
@@ -212,8 +320,7 @@ describe("Appearance", () => {
     expect(document.documentElement.getAttribute("data-density")).toBe("spacious");
     expect(within(size).getByRole("radio", { name: "Large" })).toHaveAttribute("aria-checked", "true");
     // Reduce motion: system / reduce / don't reduce. The page has the one preview.
-    const motion = screen.getByRole("radiogroup", { name: "Reduce motion" });
-    await user.click(within(motion).getByRole("radio", { name: "Reduce" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Reduce motion" }), "reduce");
     expect(document.documentElement.getAttribute("data-reduce-motion")).toBe("true");
     expect(document.querySelectorAll(".ui-preview-block")).toHaveLength(1);
     // The font and base size are not here any more.
@@ -223,24 +330,45 @@ describe("Appearance", () => {
 });
 
 describe("Notes", () => {
-  it("has the one preview first, then the font cards, the text size and width sliders; the rare ones are folded", async () => {
+  it("has the one preview first, then 文字 and 版面, the steps, and every setting in sight", async () => {
     const user = open(true, "notes");
-    const blocks = document.querySelectorAll(".ui-preview-block");
-    expect(blocks).toHaveLength(1);
-    expect(await screen.findByRole("radiogroup", { name: "Font" })).toBeInTheDocument();
+    expect(document.querySelectorAll(".ui-preview-block")).toHaveLength(1);
+    expect(headings().slice(0, 2)).toEqual(["Text · This device", "Page layout · This device"]);
+    const font = await screen.findByRole("combobox", { name: "Font" });
+    expect(within(font).getAllByRole("option").map((o) => o.textContent)).toEqual(["Sans", "Serif", "Kai (brush)", "Mono"]);
     const text = screen.getByRole("slider", { name: "Text size" });
     expect(text.parentElement!.querySelectorAll("svg")).toHaveLength(2);
+    await user.selectOptions(font, "serif");
     fireEvent.change(text, { target: { value: "4" } });
     expect(document.documentElement.style.getPropertyValue("--onden-note-text-scale")).toBe("1.3");
-    expect(screen.getByText("Very large")).toBeInTheDocument(); // the row shows the value in words
+    expect(text).toHaveAttribute("aria-valuetext", "Very large");
     const width = screen.getByRole("slider", { name: "Width" });
     expect(width).toHaveAttribute("max", "3");
     fireEvent.change(width, { target: { value: "3" } });
     expect(document.documentElement.style.getPropertyValue("--onden-note-measure")).toBe("100cqw");
-    expect(screen.queryByText("Grow with the window")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Show advanced settings" }));
-    expect(screen.getByText("Grow with the window")).toBeInTheDocument();
-    expect(await screen.findByText("Other fonts on this computer…")).toBeInTheDocument();
+    // Nothing is folded away; this browser cannot list installed fonts (jsdom), so that row is left out.
+    expect(screen.getByRole("switch", { name: "Grow with the window" })).toBeInTheDocument();
+    expect(screen.queryByText("Other fonts on this computer")).toBeNull();
+    expect(screen.queryByRole("button", { name: /advanced/i })).toBeNull();
+  });
+
+  it("leaves grow-with-the-window out of the phone layout, where the note font is pinned", () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: query.includes("max-width: 900px"), media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    afterEachRestore = () => { window.matchMedia = original; };
+    open(true, "notes");
+    expect(document.querySelector('[data-setting-id="note.fluid_text"]')).toBeNull();
+    expect(document.querySelector('[data-setting-id="note.measure"]')).not.toBeNull();
+  });
+
+  it("offers the installed fonts last, only where the browser can list them", async () => {
+    Object.assign(window, { queryLocalFonts: async () => [] });
+    afterEachRestore = () => { delete (window as { queryLocalFonts?: unknown }).queryLocalFonts; };
+    const user = open(true, "notes");
+    const ids = Array.from(document.querySelectorAll(".settings-content [data-setting-id]")).map((el) => el.getAttribute("data-setting-id"));
+    expect(ids.at(-1)).toBe("note.local_font");
+    await user.click(await screen.findByRole("button", { name: "Other fonts on this computer" }));
+    expect(screen.getByRole("textbox", { name: "Font name" })).toBeInTheDocument();
   });
 });
 
@@ -273,17 +401,17 @@ describe("Account", () => {
 });
 
 describe("About", () => {
-  it("has the version, the update history, and the owner's failed jobs only for the owner", () => {
+  it("has the version with the newest update, a row to the history, and the owner's failed jobs only for the owner", () => {
     asOwner();
     open(true, "about");
     const ids = Array.from(document.querySelectorAll(".settings-content [data-setting-id]")).map((el) => el.getAttribute("data-setting-id"));
-    expect(ids).toEqual(["about.version", "whatsnew.list", "system.failed_jobs"]);
+    expect(ids).toEqual(["about.version", "about.history", "system.failed_jobs"]);
     cleanup();
     resetAppState();
     setAppState((s) => ({ data: { ...s.data, actor_role: "editor", actor_is_owner: false } }));
     open(true, "about");
     const memberIds = Array.from(document.querySelectorAll(".settings-content [data-setting-id]")).map((el) => el.getAttribute("data-setting-id"));
-    expect(memberIds).toEqual(["about.version", "whatsnew.list"]);
+    expect(memberIds).toEqual(["about.version", "about.history"]);
   });
 });
 

@@ -15,7 +15,7 @@
 //   or no answer) is no device: the page says it is only for use online and links to the server's own page, and offers nothing to edit, online or not.
 //   The line says how many changes are not
 //   sent (the backend's count, GET /api/peer/hub `sync.unsent`), and the count is 0 once they reached the server.
-//   Step 5b (save confirmation): with the network off a setting (Settings › 日期與時間 › 一天從幾點開始, an online-only write) still
+//   Step 5b (save confirmation): with the network off a setting (Settings › 語言與時間 › 一天從幾點開始, an online-only write) still
 //   changes on this device; a save this device's backend refuses keeps what was typed in this browser (the recovery list), with no
 //   「無法儲存到此裝置」 notice; and the save line says 「已存在這台」 only when the browser promised to keep this site's data.
 // Exit code 1 when a check fails; 2 when the browser cannot start or the build is not the --local-node one.
@@ -317,7 +317,7 @@ try {
   await openPage(TASKS());
   await chip().click();
   await page.locator(".account-dialog").getByRole("button", { name: "設定", exact: true }).first().click();
-  await page.getByText("日期與時間", { exact: true }).first().click();
+  await page.locator('[data-tab="language"]').first().click(); // 「語言與時間」: the day's start is under 日期與時間 there
   const dayStart = page.locator('select[aria-label="一天從幾點開始"]').first();
   await dayStart.waitFor({ timeout: 15_000 });
   await context.setOffline(true);

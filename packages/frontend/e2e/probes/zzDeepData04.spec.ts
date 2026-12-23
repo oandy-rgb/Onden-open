@@ -5,7 +5,7 @@
 // B. Empty profile: a fresh browser profile of the same account restores the
 //    backup → app loads; does the backup's already-sent queue replay twice?
 import { test, type Page, type BrowserContext } from "@playwright/test";
-import { ready, showAdvancedSettings, BASE, H, pendingCount } from "../fullstack/helpers";
+import { ready, BASE, H, pendingCount } from "../fullstack/helpers";
 
 async function off(c: BrowserContext, p: Page, v: boolean) { await c.setOffline(v); await p.evaluate((x) => window.dispatchEvent(new Event(x ? "offline" : "online")), v); }
 async function append(p: Page, text: string) { await p.locator(".cm-content").first().click({ force: true }); await p.keyboard.press("Control+End"); await p.keyboard.type(text); }
@@ -14,7 +14,6 @@ async function openBackup(p: Page) {
   await p.waitForTimeout(600);
   await p.getByRole("button", { name: /^Your Data$/ }).or(p.getByRole("tab", { name: /^Your Data$/ })).first().click();
   await p.waitForTimeout(600);
-  await showAdvancedSettings(p);
 }
 const pending = (p: Page) => pendingCount(p).then(String);
 

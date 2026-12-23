@@ -27,8 +27,6 @@ async function importFile(contents: string) {
   const { baseElement: container } = render(<SettingsModal online onClose={vi.fn()} onImportDone={vi.fn()} onConnect={vi.fn()} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: /data and backup/i }));
-  // Importing a tag pack is an advanced setting (settings/registry.tsx).
-  await user.click(screen.getByRole("button", { name: "Show advanced settings" }));
   const input = container.querySelector<HTMLInputElement>("input[type=file][accept*='tagpack']")!;
   await user.upload(input, new File([contents], "review.tagpack.json", { type: "application/json" }));
 }

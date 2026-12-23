@@ -298,6 +298,9 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Website": "網站",
   "Today": "今天",
   "Capture": "捕捉",
+  "Page layout": "版面",
+  "In a very wide window, note text grows so the page looks the same.": "視窗很寬時，筆記文字會跟著變大。",
+  "Text": "文字",
   "More": "更多",
   "Organize": "整理",
   "Pinned": "已釘選",
@@ -685,8 +688,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Turn a held stroke into a shape": "畫完停住，自動修成形狀",
   "Stylus pen": "觸控筆",
   "Finger input": "手指",
-  "On this device only.": "只影響這台裝置。",
-  "On this device only. The More menu on a page has the same switch.": "只影響這台裝置。頁面上的「更多」選單有同一個開關。",
+  "The More menu on a page has the same switch.": "頁面上的「更多」選單有同一個開關。",
   "Draws as soon as it touches": "一碰就畫",
   "Follows the toolbar": "照工具列",
   "Only scrolls": "只捲動",
@@ -719,4 +721,5 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Not split: the note was edited before the split could be sent. Split it again if you still want to.": "沒有拆分：送出之前這則筆記又改過了。還想拆的話請再拆一次。",
   "Recovery inputs ({n})": "復原輸入（{n}）",
   "Review settings on tags": "標籤上的複習設定",
+  // ── Settings › 書寫: a section name the boot-time setting list carries (settings/appearance.ts) ──
 };

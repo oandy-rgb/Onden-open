@@ -5,7 +5,7 @@
 // SAFETY: only runs against a *_test database; skips otherwise.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { apiOnError } from "../httpError.js";
 import { q, getWorkspaceId } from "../db.js";
 import pushRouter from "../routes/push.js";

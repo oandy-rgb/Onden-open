@@ -5,24 +5,23 @@ import type { ReactNode } from "react";
 // Joplin-style registry: every setting is a data object. Renderer derives UI
 // from `type`. Custom flows (folder picker, multi-state import) use `custom`
 // type with an inline component. New settings = 1 array entry; for free you
-// get search / advanced folding / restart flag / show-if conditional /
-// plugin extensibility (eventual `registerSettings(...)`).
+// get search / restart flag / show-if conditional / plugin extensibility (eventual `registerSettings(...)`).
 //
 // Reference: joplin-dev/packages/lib/models/settings/builtInMetadata.ts
 //            Trilium-main/apps/client/src/widgets/react/hooks.tsx (useTriliumOption)
 
 /** The settings list's blocks, in order. They carry no name on screen: a thin
  *  gap separates them, as iPhone Settings does. */
-export type ListSectionId = "profile" | "look" | "workspace" | "locale" | "data";
+export type ListSectionId = "profile" | "look" | "workspace" | "data";
 
 export type TabSpec = {
   id: TabId;
   label: string;
   icon: ReactNode;
-  /** Where the settings list shows the tab (LIST_SECTIONS), on both layouts. */
-  listSection: ListSectionId;
-  /** Kept only in this browser, so the row carries a small phone mark. */
-  deviceOnly?: boolean;
+  /** Where the settings list shows the tab (LIST_SECTIONS), on both layouts. None for a step. */
+  listSection?: ListSectionId;
+  /** A step opened from a `page` row of this tab; Back returns there. */
+  parent?: TabId;
   /** Only where there is a keyboard (not listed on the phone). */
   desktopOnly?: boolean;
   /** Only the workspace owner sees this page in the list (the server refuses everyone else as well). */
@@ -37,7 +36,9 @@ export type SettingContext = {
   onImportDone: () => void;
   onConnect: () => void;
   /** Switch the settings screen to another tab (a widget's "Go to …"). */
-  openTab?: (tab: SettingsTab, opts?: { advanced?: boolean }) => void;
+  openTab?: (tab: SettingsTab) => void;
+  /** The phone layout (900px and narrower), for a setting that has no effect there. */
+  phone?: boolean;
   /** Close settings and open a tag's page. */
   openTag?: (id: string) => void;
   /** Close settings and open a note. */
@@ -60,10 +61,6 @@ interface BaseSettingDef {
   /** Conditional visibility. Receives the full context + current values. */
   show?: (ctx: SettingContext) => boolean;
   needsRestart?: boolean;
-  /** Hidden until "Show advanced settings" (search still finds it). A
-   *  function decides from the context, e.g. the backend URL is advanced only
-   *  while connected. */
-  advanced?: boolean | ((ctx: SettingContext) => boolean);
   /** Extra words settings search matches, for a widget whose label says
    *  little about what is inside it (both languages). */
   keywords?: readonly string[];
@@ -76,6 +73,10 @@ interface BaseSettingDef {
   ownerOnly?: boolean;
   /** Deletes or replaces something: drawn last on its page, in red. */
   danger?: boolean;
+  /** Kept only in this browser, so its page draws it under 「這台裝置」 (isOnThisDevice).
+   *  Not needed for a value setting with no get/set of its own: the default storage is
+   *  this browser's. A custom widget, or a setting with its own get/set, says it here. */
+  onThisDevice?: boolean;
 }
 
 /** How a number or enum setting is drawn instead of the plain field: a
@@ -151,11 +152,20 @@ export interface ActionSettingDef extends BaseSettingDef {
   }>;
 }
 
+/** A row that opens a long tool as its own step (a TabSpec with a `parent`). */
+interface PageSettingDef extends BaseSettingDef {
+  type: "page";
+  page: TabId;
+}
+
 /** Escape hatch for multi-state flows (folder import progress, OPFS↔FS
  *  switcher). Component owns its own state; receives the setting context. */
 export interface CustomSettingDef extends BaseSettingDef {
   type: "custom";
   component: React.ComponentType<{ ctx: SettingContext }>;
+  /** Not a row of a card: "preview" is the page's picture, which stays in view while the
+   *  page scrolls; "own" is a long tool that draws its own boxes. */
+  frame?: "preview" | "own";
   /** For a widget whose choice is a page-level DOM change: replays it at boot
    *  from the widget's own storage (APPEARANCE_SETTINGS only). */
   apply?: () => void;
@@ -167,4 +177,5 @@ export type SettingDef =
   | TextSettingDef
   | EnumSettingDef
   | ActionSettingDef
+  | PageSettingDef
   | CustomSettingDef;

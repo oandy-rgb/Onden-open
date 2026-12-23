@@ -6,6 +6,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ZH_TW as BOOT_ZH_TW } from "../lib/i18n.zh-TW";
+import { SETTINGS, TABS } from "../settings/registry";
+import { MODULE_SETTINGS } from "../modules";
 
 // A part loaded later (the info panel's 「AI」 tab) keeps its strings in its own
 // strings.zh-TW.ts and registers them when it loads; they count here too.
@@ -48,5 +50,21 @@ describe("zh-TW dictionary", () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+
+  // The settings registry holds its wording as data and translates it with t(def.…),
+  // which the literal scan above cannot see.
+  it("has an entry for every name, explanation and choice of the settings registry", () => {
+    const defs = [...SETTINGS, ...MODULE_SETTINGS];
+    const wording = [
+      ...TABS.map((tab) => tab.label),
+      ...defs.flatMap((def) => [
+        def.label, def.hint, def.description, def.section,
+        ...(def.type === "enum" ? def.options.map((o) => o.label) : []),
+        ...(def.type === "action" ? def.buttons.map((b) => b.label) : []),
+        ...(def.type === "text" ? [def.action?.label] : []),
+      ]),
+    ].filter((key): key is string => !!key);
+    expect(wording.filter((key) => !(key in ZH_TW) && !(key in MODULE_WORDING))).toEqual([]);
   });
 });

@@ -154,7 +154,7 @@ const linkedText = (id: string, markdown: string): LinkedText => {
  *  function, which also indexes it) and then the edges into it (relinkTarget, as its creation would). A row is stale when the note's text changed or it
  *  was made and no syncWikilinkEdges followed in the same transaction (migration 146's triggers mark it, whatever wrote the row), and when migration
  *  318 marked it (notes stored before every write derived their links: an import, a restore). So a write path that forgets the derivation leaves
- *  wrong links only until the next start, never for good (docs/agents/mistakes/ says which writer forgot). A trashed note is not looked at: it keeps
+ *  wrong links only until the next start, never for good (docs/archive/mistakes/ says which writer forgot). A trashed note is not looked at: it keeps
  *  the edges it has and gains none (backupLinks.ts's rule), its own sync runs when it comes back.
  *
  *  Run once at start-up, server and browser, outside any transaction and not awaited: a workspace's notes of a batch are worked out in one transaction

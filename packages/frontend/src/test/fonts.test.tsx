@@ -151,7 +151,7 @@ describe("Settings › Notes › 字體", () => {
 
   it("without Local Font Access the other-fonts button shows only the text box", async () => {
     render(<LocalFontSetting />);
-    fireEvent.click(screen.getByText("Other fonts on this computer…"));
+    fireEvent.click(screen.getByText("Other fonts on this computer"));
     expect(await screen.findByLabelText("Font name")).toBeTruthy();
     expect(screen.queryByText("Pick from installed fonts")).toBeNull();
   });
@@ -159,7 +159,7 @@ describe("Settings › Notes › 字體", () => {
   it("with Local Font Access it offers the list, and picking saves the family to the account", async () => {
     (window as { queryLocalFonts?: unknown }).queryLocalFonts = vi.fn(async () => [{ family: "Alpha" }, { family: "Beta" }]);
     render(<LocalFontSetting />);
-    fireEvent.click(screen.getByText("Other fonts on this computer…"));
+    fireEvent.click(screen.getByText("Other fonts on this computer"));
     fireEvent.click(await screen.findByText("Pick from installed fonts"));
     const list = await screen.findByLabelText("Installed fonts");
     fireEvent.change(list, { target: { value: "Beta" } });

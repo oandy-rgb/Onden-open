@@ -70,9 +70,11 @@ export function ModuleSettingsBody({ id, ctx }: { id: string; ctx: SettingContex
     <>
       {rows.map((def) => <SettingRow key={def.id} def={def} ctx={ctx} titled />)}
       {fnSettings && (
-        <Suspense fallback={<p className="module-card-hint">{t("Loading…")}</p>}>
-          <fnSettings.Settings tag={fnSettings.tag} online={ctx.online} canManage={isOwner} onSaved={() => ctx.onImportDone()} />
-        </Suspense>
+        <div className="settings-setting">
+          <Suspense fallback={<p className="module-card-hint">{t("Loading…")}</p>}>
+            <fnSettings.Settings tag={fnSettings.tag} online={ctx.online} canManage={isOwner} onSaved={() => ctx.onImportDone()} />
+          </Suspense>
+        </div>
       )}
     </>
   );
@@ -103,8 +105,10 @@ export default function ModuleSettingsPage({ id, ctx }: { id: string; ctx: Setti
       {on && (
         <>
           {SettingsPreview && <Suspense fallback={null}><SettingsPreview /></Suspense>}
-          <NavPinSwitch moduleId={id} />
-          <ModuleSettingsBody id={id} ctx={ctx} />
+          <div className="settings-card">
+            <NavPinSwitch moduleId={id} />
+            <ModuleSettingsBody id={id} ctx={ctx} />
+          </div>
           {moduleEntry(id) !== null && (
             <Button type="button" variant="primary"
               onClick={() => { ctx.onClose(); requestOpenFeature(id); }}>

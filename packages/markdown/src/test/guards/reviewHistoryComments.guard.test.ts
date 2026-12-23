@@ -1,8 +1,8 @@
 // Guard: a comment in product code says what the code is and why, not how it was reviewed
 // (docs/agents/design-principles.md, 「契約、註解、命名與一致性」). "PR #1853, round 9, point 2" is true of a
 // conversation, not of the code: it goes stale, a reader cannot act on it, and a function name quoted in it was
-// once counted as a use by the unused-code check. History belongs in commit messages, PR comments and
-// docs/agents/mistakes.md. Migration headers (packages/backend/db/migrations) are not product source and are not read.
+// once counted as a use by the unused-code check. History belongs in commit messages and PR
+// comments. Migration headers (packages/backend/db/migrations) are not product source and are not read.
 //
 // Each file is held to exactly its count in reviewHistoryComments.baseline.json: more fails, and fewer fails too
 // until the baseline is lowered, so a removed comment cannot be traded for a new one later. The baseline only
@@ -207,7 +207,7 @@ describe("comments in product code do not tell review history", () => {
   it("no file has more review-history comment lines than its baseline", () => {
     expect(
       overBaseline(found, baseline),
-      "say what the code is and why; the PR number, the round and the point go in the commit message, the PR comment or docs/agents/mistakes.md",
+      "say what the code is and why; the PR number, the round and the point go in the commit message, or the PR comment",
     ).toEqual([]);
   });
 

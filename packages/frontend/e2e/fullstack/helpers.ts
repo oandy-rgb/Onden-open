@@ -778,13 +778,6 @@ export function seedLayout(request: APIRequestContext, boardId: string, opts: Le
   });
 }
 
-/** In the open Settings tab, unfold its advanced settings (the backend URL,
- *  the .sqlite3 backup, tag packs). A no-op when the tab has none. */
-export async function showAdvancedSettings(page: Page): Promise<void> {
-  const toggle = page.getByRole("button", { name: /^Show advanced settings$|^顯示進階設定$/ });
-  if (await toggle.isVisible().catch(() => false)) await toggle.click();
-}
-
 /** Publish the site: store a new snapshot of the notes currently marked
  *  `_published` (POST /api/publish). Snapshot model B (docs/architecture/
  *  site-render-model.md): marking a note only opts it in; /api/site and /site/*

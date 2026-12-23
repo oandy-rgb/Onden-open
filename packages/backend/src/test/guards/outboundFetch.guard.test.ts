@@ -102,7 +102,10 @@ function analyse(files: Array<{ file: string; text: string }>) {
       if (ts.isImportDeclaration(st) && ts.isStringLiteral(st.moduleSpecifier)) {
         const spec = st.moduleSpecifier.text;
         const clause = st.importClause;
-        if (spec === "web-push" && clause?.name) roots.add(clause.name.text);
+        if (spec === "web-push") {
+          if (clause?.name) roots.add(clause.name.text);
+          if (clause?.namedBindings && ts.isNamespaceImport(clause.namedBindings)) roots.add(clause.namedBindings.name.text);
+        }
         const target = resolveModule(file, spec, known);
         if (clause?.namedBindings && ts.isNamedImports(clause.namedBindings)) {
           for (const el of clause.namedBindings.elements) {
@@ -318,6 +321,8 @@ describe("outbound fetches: every route that can make this server reach out asks
     expect(one(`const e = { kind: "far", perform: async () => { await fetch("u"); } };\nconst near = { kind: "near", perform: async () => {} };\nrouter.post("/x", async () => { await enqueueEffect({ kind: "far" }); });\nrouter.post("/y", async () => { await enqueueEffect({ kind: "near" }); });`).reaching)
       .toEqual(["POST /x (routes/fixture.ts)"]);
     expect(one(`router.post("/x", async () => { new Octokit({}); });`).reaching).toEqual(["POST /x (routes/fixture.ts)"]);
+    expect(one(`import * as push from "web-push"; router.post("/x", async () => { await push.sendNotification(target, payload); });`).unguarded)
+      .toEqual(["POST /x (routes/fixture.ts)"]);
     // a route whose path is not a string, or a handler as obj.prop: unread
     expect(one(`router.post(PATH, async () => {});\nrouter.get("/y", handlers.y);`).unread).toEqual(["GET /y (routes/fixture.ts): handler handlers.y", "POST PATH (routes/fixture.ts)"]);
     // requirePerson / mutatePersonal before the reach count as asking (they refuse a session)

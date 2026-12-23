@@ -678,9 +678,15 @@ async function persistBootstrap(data: Bootstrap): Promise<Bootstrap & { queued?:
   noteHeldText(served, data.nodes);
   // The remote readable set decides which old mirrors to clear. Only durable
   // creation input supplies missing local notes; never retain the old metadata.
+  const withoutText = missingTextCount();
   persistBootstrapInto(getDb(), data, drops);
   // The rebuild owed since the server went back (forgetCopyWatermark) is this whole snapshot.
   getDb().run("DELETE FROM sync_state WHERE key='rebuild_owed'");
+  // The mark "every body is on this device" (search says so offline: reads.notes.search, bodiesMayBeMissing). A full bootstrap brings every
+  // body: set. A slim one takes the mark back ONLY when it left more rows without text than before (new notes, notes whose text changed);
+  // the daily idle refresh of a workspace whose bodies are all here changes nothing and keeps it.
+  if (data.bodies !== "none") getDb().run("INSERT INTO sync_state (key, value) VALUES ('bodies_downloaded', '1') ON CONFLICT(key) DO UPDATE SET value='1'");
+  else if (missingTextCount() > withoutText) getDb().run("DELETE FROM sync_state WHERE key='bodies_downloaded'");
   // When the mirror last took a whole snapshot (syncEngine: the daily refresh).
   putSyncState(getDb(), "full_refresh_at", String(Date.now()));
   // GAP-249: a mirror with no sync cursor yet now holds this payload, so its
@@ -1181,6 +1187,19 @@ async function replaceStaleAttributeRows(rows: Array<{ node_id: string; key: str
   return replaced;
 }
 
+/** A note with a body to read that this device does not hold (one test for missingBodyIds, storeDownloadedBodies and the mark). */
+const NO_BODY_YET_SQL = "markdown = '' AND (body_len IS NULL OR body_len > 0) AND node_type <> 'class_tag'";
+function missingTextCount(): number {
+  return Number(qry<{ n: number }>(`SELECT count(*) AS n FROM nodes WHERE ${NO_BODY_YET_SQL}`)[0]?.n ?? 0);
+}
+async function bodiesDownloaded(): Promise<boolean> {
+  return qry<{ value: string }>("SELECT value FROM sync_state WHERE key='bodies_downloaded'")[0]?.value === "1";
+}
+async function markBodiesDownloaded(done: boolean): Promise<void> {
+  if (done) getDb().run("INSERT INTO sync_state (key, value) VALUES ('bodies_downloaded', '1') ON CONFLICT(key) DO UPDATE SET value='1'");
+  else getDb().run("DELETE FROM sync_state WHERE key='bodies_downloaded'");
+  scheduleSave();
+}
 /** When persistBootstrap last stored a whole snapshot (ms since epoch), 0 if never. */
 async function getLastFullRefresh(): Promise<number> {
   const rows = qry<{ value: string }>("SELECT value FROM sync_state WHERE key = 'full_refresh_at'");
@@ -1246,7 +1265,7 @@ async function missingBodyIds(cursor: string, limit: number): Promise<{ ids: str
   const [afterUpdated, afterId] = cursor ? (JSON.parse(cursor) as [string, string]) : [null, null];
   const rows = qry<{ id: string; updated: string }>(
     `SELECT id, COALESCE(updated_at, '') AS updated FROM nodes
-      WHERE markdown = '' AND (body_len IS NULL OR body_len > 0) AND node_type <> 'class_tag'
+      WHERE ${NO_BODY_YET_SQL}
         AND (? IS NULL OR (COALESCE(updated_at, ''), id) < (?, ?))
       ORDER BY COALESCE(updated_at, '') DESC, id DESC LIMIT ?`,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1656,23 +1675,19 @@ async function searchTitlesAndBodies(query: string): Promise<SearchHit[]> {
   // the FTS rank: typing a note's exact name finds it first however often
   // other notes repeat the word. (substr, not LIKE: the text may hold % or _.)
   const titleFirst = `(lower(title) = lower(?)) DESC, (substr(lower(title), 1, length(?)) = lower(?)) DESC`;
-  // P0 instant-as-you-type: PREFIX-match each token (append * to a quoted token)
-  // and lower the threshold to 2 chars, so "comp" ranks "computer" via the FTS
-  // index instead of waiting for the slow LIKE %substring% fallback. Quoting
-  // (with "" escaping) neutralises FTS5 operator chars so arbitrary input never
-  // throws a syntax error. The LIKE fallback below still covers 1-char and any
-  // FTS miss.
-  if (q.length >= 2) {
-    const ftsQuery = q.split(/\s+/).filter(Boolean)
-      .map((tok) => `"${tok.replace(/"/g, '""')}"*`).join(" ");
-    try {
-      const results = qry<{ id: string; markdown: string | null }>(
-        `SELECT id, markdown FROM nodes_fts WHERE nodes_fts MATCH ? ORDER BY ${titleFirst}, rank LIMIT 50`,
-        [ftsQuery, q, q, q]
-      );
-      if (results.length > 0) return withSnippet(results);
-    } catch { /* FTS is best-effort; ignore when the virtual table is unavailable */ }
-  }
+  // The contract of the server's search (backend TextSearchEngine.build) holds here too: ANY text of one grapheme or more finds the
+  // notes that contain it as a substring, whatever its length. The FTS prefix match (each token with a trailing *, "comp" ranks
+  // "computer" from the index) is the fast, well-ranked part and comes first; the substring scan adds what a prefix cannot see
+  // ("ab" inside "cab"). Quoting (with "" escaping) neutralises FTS5 operator chars so arbitrary input never throws a syntax error.
+  const ftsQuery = q.split(/\s+/).filter(Boolean)
+    .map((tok) => `"${tok.replace(/"/g, '""')}"*`).join(" ");
+  let ranked: Array<{ id: string; markdown: string | null }> = [];
+  try {
+    ranked = qry<{ id: string; markdown: string | null }>(
+      `SELECT id, markdown FROM nodes_fts WHERE nodes_fts MATCH ? ORDER BY ${titleFirst}, rank LIMIT 50`,
+      [ftsQuery, q, q, q]
+    );
+  } catch { /* FTS is best-effort; ignore when the virtual table is unavailable */ }
   // Every term must occur (title or body), as on the server: "kafka streams"
   // finds a note with both words apart, not only the exact phrase.
   const words = (terms.length ? terms : [q]).slice(0, 16);
@@ -1681,7 +1696,10 @@ async function searchTitlesAndBodies(query: string): Promise<SearchHit[]> {
     `SELECT id, markdown FROM nodes WHERE ${likes.map(() => "(title LIKE ? ESCAPE '\\' OR markdown LIKE ? ESCAPE '\\')").join(" AND ")} ORDER BY ${titleFirst} LIMIT 50`,
     [...likes.flatMap((like) => [like, like]), q, q, q]
   );
-  return withSnippet(rows);
+  const merged = [...ranked];
+  const seen = new Set(ranked.map((row) => row.id));
+  for (const row of rows) if (merged.length < 50 && !seen.has(row.id)) merged.push(row);
+  return withSnippet(merged);
 }
 
 // The export returns the raw bytes; the main-thread shim wraps them in a File
@@ -1800,6 +1818,8 @@ const ops = {
   loadKeptList,
   storeKeptList,
   getLastFullRefresh,
+  bodiesDownloaded,
+  markBodiesDownloaded,
   fillNodeAttributes,
   fillAttributeRows,
   planDrawings,

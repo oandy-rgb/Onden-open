@@ -1,12 +1,13 @@
 import { expect, type Page } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { test } from "./siteFixture";
+import { publishSomeHierarchy, test } from "./siteFixture";
 import { hostDefaultDesign } from "./hostContract";
 import { publishSite, ready, saveSiteDesign, switchNoteView } from "./helpers";
 import { readOfflineSite } from "./siteArchive";
 
 test("space headings follow note preview on screen and in the scriptless offline copy", async ({ page, browser, makeSiteNote }, info) => {
+  await publishSomeHierarchy(makeSiteNote);
   const note = await makeSiteNote(`Outline${Date.now()}`, [
     "## 重點", "# 第一章", "## 重點", "### 章節" + "Description".repeat(8), "#### 細節", "##### 摘錄", "###### 出處",
   ].map(title => title + "\n\n閱讀內容").concat("> [!note]\n> 複習摘要", "下一段").join("\n\n"));
@@ -65,7 +66,7 @@ test("space headings follow note preview on screen and in the scriptless offline
   for (const width of [820, 390]) expect.soft(await check(page, "app", width)).toEqual(preview);
   await page.setViewportSize({ width: 1280, height: 844 });
   await switchNoteView(page, "edit");
-  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } });
+  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
   await publishSite(page.request);
   const read = async (tab: Page, surface: "live" | "zip") => {
     await tab.goto(surface === "live" ? new URL(`/site/${note.slug}`, page.url()).href

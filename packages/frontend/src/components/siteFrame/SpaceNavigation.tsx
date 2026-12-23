@@ -5,20 +5,20 @@ import { Link } from "../ui";
 
 export type NoteLink = { id: string; title: string; href: string; current: boolean; onPath: boolean; children: NoteLink[] };
 
-export function TreeList({ items, foldable }: { items: NoteLink[]; foldable: boolean }) {
+export function TreeList({ items }: { items: NoteLink[] }) {
   return (
     <ul>
       {items.map(({ id, title, href, current, onPath, children }) => {
-        const subtree = children.length > 0 && <TreeList items={children} foldable={foldable} />;
+        const subtree = children.length > 0 && <TreeList items={children} />;
         return (
           <li key={id}>
             <Link href={href} aria-current={current ? "page" : undefined}>{title}</Link>
-            {foldable && subtree ? (
+            {subtree ? (
               <details open={onPath} data-branch={id}>
                 <summary aria-label={title} />
                 {subtree}
               </details>
-            ) : subtree}
+            ) : null}
           </li>
         );
       })}

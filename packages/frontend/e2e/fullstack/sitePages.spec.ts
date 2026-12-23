@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { downloadSite, readOfflineSite } from "./siteArchive";
-import { test } from "./siteFixture";
+import { publishSomeHierarchy, test } from "./siteFixture";
 import { expect, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import JSZip from "jszip";
 import { hostDefaultDesign } from "./hostContract";
@@ -132,12 +132,6 @@ test("space graph and article neighbors follow public links and withdrawals with
   const design = hostDefaultDesign();
   await saveSiteDesign(request, design);
   await publishSite(request);
-  expect((await request.get(graphPath)).status()).toBe(404);
-  expect(await html(request, "/site/")).not.toContain(graphPath);
-  expect(await html(request, "/site/static-pages.json")).not.toContain(graphPath);
-  expect(await html(request, "/site/sitemap.xml")).not.toContain(graphPath);
-  await saveSiteDesign(request, { ...design, reading: { cover: true, preview: true, space: true } });
-  await publishSite(request);
   expect(await html(request, "/site/sitemap.xml")).toContain(graphPath);
   const edition = await (await request.get("/api/site")).json();
   const exercise = edition.payload.nodes.find((n: { title: string }) => n.title === c);
@@ -198,12 +192,9 @@ test("space graph and article neighbors follow public links and withdrawals with
       } finally { await reader.close(); }
     }
   }
-  await saveSiteDesign(request, design);
   await publishSite(request);
-  expect((await request.get(graphPath)).status()).toBe(404);
   const past = await html(request, `/site/history/${edition.id}/${exercise.slug}/`);
   expect(past).toContain("Exercises");
-  expect(past).not.toContain(graphPath);
   expect(past).not.toContain("s-neighbors");
 });
 
@@ -233,7 +224,7 @@ test("long public topics and article titles wrap in the garden, code scrolls loc
     await page.goto("/site/");
     const links = page.locator(".s-topics a", { hasText: topic });
     await expect(links).toHaveCount(2);
-    await expect(page.locator("[data-space-reader]")).toHaveCount(0);
+    await expect(page.locator("[data-space-reader]")).toHaveCount(1);
     await checkWidth("topics");
     const counts = page.locator(".s-topics li").filter({ hasText: topic }).locator(".s-count");
     await expect(counts).toHaveCount(2);
@@ -241,7 +232,8 @@ test("long public topics and article titles wrap in the garden, code scrolls loc
     await links.last().click();
     await expect(page.locator(".s-tag__title")).toHaveText(topic);
     await checkWidth("tag");
-    await page.getByRole("link", { name: title, exact: true }).click();
+    // The note tree beside the list links to it too.
+    await page.locator('[data-frame="tag"]').getByRole("link", { name: title, exact: true }).click();
     await expect(page.locator("article h1")).toHaveText(title);
     await expect(page.locator(".s-article__tags a", { hasText: topic })).toBeVisible();
     await expect(page.locator("article a", { hasText: url })).toHaveAttribute("href", url);
@@ -260,7 +252,7 @@ test("long public topics and article titles wrap in the garden, code scrolls loc
   }
 });
 
-test("Onden space layout: the studio, the public note and the scriptless download share a tree and working headings", async ({ page, browser, makeSiteNote }, info) => {
+test("the studio, the public note and the scriptless download share a tree and working headings", async ({ page, browser, makeSiteNote }, info) => {
   const stamp = Date.now();
   const request = page.request;
   const title = `Lecture${stamp}`;
@@ -275,29 +267,15 @@ test("Onden space layout: the studio, the public note and the scriptless downloa
   const design = hostDefaultDesign();
   await saveSiteDesign(request, design);
   await publishSite(request, { home_node_id: home.id });
-  // The same public list before the owner opts in. This is also the layout
-  // of sites saved before the reading switch existed.
-  await page.goto("/site/");
-  await expect(page.locator('[data-frame="home"]')).toContainText(title);
-  await expect(page.locator("[data-space-reader]")).toHaveCount(0);
-  for (const width of [1440, 768, 390, 320]) {
-    await page.setViewportSize({ width, height: 844 });
-    await page.screenshot({ path: info.outputPath(`garden-home-${width}.png`) });
-  }
   await page.setViewportSize({ width: 1440, height: 900 });
   await ready(page, "/?view=website");
   await page.locator('.ss-bar [data-value="note"]').click();
   await page.getByRole("combobox", { name: "Note to preview" }).selectOption(chapter.id);
-  const toggle = page.getByRole("switch", { name: /Onden space layout|Onden 空間版面/ });
-  await expect(toggle).not.toBeChecked();
+  // There is one layout, so there is no switch for it.
+  await expect(page.getByRole("switch", { name: /Onden space layout|Onden 空間版面/ })).toHaveCount(0);
   const preview = page.locator(".ss-frame [data-space-reader]");
-  await toggle.click();
   await expect(preview.locator(".s-tree [aria-current=page]")).toHaveText(title);
   await expect(preview.locator(".s-toc")).toContainText("Paging");
-  const stored = async () => (await (await request.get("/api/workspace/config")).json()).chrome;
-  await expect.poll(async () => (await stored()).reading.space).toBe(true);
-  expect((await stored()).boxes).toEqual(design.boxes);
-  await publishSite(request, { home_node_id: home.id });
   const tag = await tagPageOf(request, topic);
   expect(tag?.rows.map(row => row.title).sort()).toEqual([title, other].sort());
   const live = await request.get(`/site/${chapter.slug}`);
@@ -328,18 +306,17 @@ test("Onden space layout: the studio, the public note and the scriptless downloa
       expect((await topicLink.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await tab.screenshot({ path: info.outputPath(`space-home-${width}.png`) });
-      // Larger browser default text must resize the navigation and headings
-      // without changing the published theme's own prose scale.
+      // Larger browser default text enlarges the whole page, the note's text with it.
       const heading = index.locator(".s-intro__title");
       const brand = tab.locator(".s-frame-brand");
       const headingPx = width < 960 ? 24 : 32;
       await expect(heading).toHaveCSS("font-size", headingPx + "px");
-      await expect(brand).toHaveCSS("font-size", "17px");
-      const base = await index.evaluate(el => getComputedStyle(el).fontSize);
+      await expect(brand).toHaveCSS("font-size", "15px");
+      await expect(index).toHaveCSS("font-size", "17px");
       await tab.evaluate(() => { document.documentElement.style.fontSize = "20px"; });
-      await expect(index).toHaveCSS("font-size", base);
+      await expect(index).toHaveCSS("font-size", "21.25px");
       await expect(heading).toHaveCSS("font-size", headingPx * 1.25 + "px");
-      await expect(brand).toHaveCSS("font-size", "21.25px");
+      await expect(brand).toHaveCSS("font-size", "18.75px");
       expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await tab.screenshot({ path: info.outputPath(`space-larger-${width}.png`) });
       await tab.evaluate(() => document.documentElement.style.removeProperty("font-size"));
@@ -356,7 +333,7 @@ test("Onden space layout: the studio, the public note and the scriptless downloa
       await expect(child).toBeVisible();
       await expect(child).toHaveAttribute("aria-current", "page");
       const hit = await branch.boundingBox();
-      expect(Math.min(hit!.height, hit!.width)).toBe(width < 960 ? 44 : 38);
+      expect(Math.min(hit!.height, hit!.width)).toBe(width < 960 ? 44 : 36);
       const titleSize = await tab.locator("article h1").evaluate(el => parseFloat(getComputedStyle(el).fontSize));
       expect(titleSize).toBe(width < 960 ? 24 : 38);
       expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -490,10 +467,6 @@ test("Onden space layout: the studio, the public note and the scriptless downloa
     await visitor.locator(".s-search__hit", { hasText: other }).click();
     await expect(visitor.locator("article h1")).toHaveText(other);
   } finally { await visitor.close(); }
-  await toggle.click();
-  await expect(preview).toHaveCount(0);
-  await expect.poll(async () => !!(await stored()).reading.space).toBe(false);
-  expect((await stored()).boxes).toEqual(design.boxes);
 });
 
 // Compare the rendered palette, including a highlighted token, without
@@ -506,6 +479,7 @@ async function codePalette(page: Page) {
 }
 
 test("scriptless space articles keep the app preview's tasks, quote, table and code", async ({ page, browser, makeSiteNote }, info) => {
+  await publishSomeHierarchy(makeSiteNote);
   const title = `Lab${Date.now()}`;
   const code = "if (index < length) {\n  read(index);\n}";
   const columns = Array.from({ length: 16 }, (_, i) => String(i + 1));
@@ -553,7 +527,7 @@ test("scriptless space articles keep the app preview's tasks, quote, table and c
     }
     await tab.screenshot({ path: info.outputPath(`body-${surface}-${tab.viewportSize()!.width}.png`) });
     expect.soft(await body.locator("li").evaluateAll(items => items.map(item => getComputedStyle(item).listStyleType))).toEqual(["none", "none", "disc"]);
-    if (surface !== "app") await expect(body.locator("pre:has(> code.hljs)")).toHaveCSS("padding-left", "0px");
+    await expect(body.locator("pre:has(> code.hljs)")).toHaveCSS("padding-left", "16px");
     // One measurement of both elements: the app preview may swap the block's nodes while it settles, and a size read from a
     // node that has since left the page is an empty string.
     await expect.poll(() => body.evaluate(root => {
@@ -565,7 +539,7 @@ test("scriptless space articles keep the app preview's tasks, quote, table and c
   };
   await check(page, "app");
   await switchNoteView(page, "edit");
-  const design = { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } };
+  const design = { ...hostDefaultDesign(), reading: { cover: false, preview: false } };
   await saveSiteDesign(page.request, design);
   await publishSite(page.request);
   const download = await page.request.get("/api/export-static");
@@ -618,11 +592,12 @@ test("scriptless space articles keep the app preview's tasks, quote, table and c
 });
 
 test("space contents follow the visible section and keep native links in the public page and ZIP", async ({ page, browser, makeSiteNote }, info) => {
+  await publishSomeHierarchy(makeSiteNote);
   const title = `Segments${Date.now()}`;
   const text = "A paragraph of lecture notes.\n\n".repeat(32);
   const sections = Array.from({ length: 24 }, (_, i) => `### 例題 ${i + 1}\n\nExample.\n\n`).join("");
   const chapter = await makeSiteNote(title, `## 記憶體\n\n${text}### 分頁\n\n${text}${sections}## 記憶體\n\nEnd.`);
-  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } });
+  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
   await publishSite(page.request);
   const live = await page.request.get(`/site/${chapter.slug}`);
   expect(live.ok()).toBe(true);
@@ -677,7 +652,7 @@ test("article links follow one tap while mouse and keyboard still preview on the
   const target = `ChapterOnVirtualMemory${stamp}`;
   const chapter = await makeSiteNote(target, "Virtual memory and paging.");
   const course = await makeSiteNote(source, `Read [[${target}]] for details.`);
-  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: true, preview: true, space: true } });
+  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: true, preview: true } });
   await publishSite(page.request);
   const live = await page.request.get(`/site/${course.slug}`);
   expect(live.status()).toBe(200);
@@ -722,9 +697,10 @@ test("article links follow one tap while mouse and keyboard still preview on the
 });
 
 test("space layout: the way back from an old edition and the tree and contents links are touch-sized", async ({ page, browser, makeSiteNote }) => {
+  await publishSomeHierarchy(makeSiteNote);
   const title = `Chapter${Date.now()}`;
   const chapter = await makeSiteNote(title, "## One\n\nA\n\n## Two\n\nB\n\n## Three\n\nC");
-  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } });
+  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
   await publishSite(page.request);
   const first = await (await page.request.get("/api/site")).json() as { id: string };
   await publishSite(page.request);
@@ -754,7 +730,7 @@ test("space layout: the way back from an old edition and the tree and contents l
     await tab.setViewportSize({ width: 1204, height: 714 });
     await tab.goto(live.url());
     for (const panel of [".s-space-notes .s-tree a", ".s-space-contents .s-toc a"]) {
-      expect((await tab.locator(panel).first().boundingBox())!.height, `${panel} with a mouse`).toBeCloseTo(38, 0);
+      expect((await tab.locator(panel).first().boundingBox())!.height, `${panel} with a mouse`).toBeCloseTo(36, 0);
     }
   } finally { await reader.close(); }
   const touch = await browser.newContext({ viewport: { width: 1204, height: 714 }, hasTouch: true, isMobile: true, ...guest });
@@ -1148,7 +1124,7 @@ test("long space trees reveal the current article once without moving the reader
   const paragraphs = "Field notes.\n\n".repeat(25);
   const body = `## Start\n\n${paragraphs}## Middle\n\n${paragraphs}## End`;
   for (let i = 1; i <= 40; i++) await makeSiteNote(`Chapter ${i}`, body, { parentId: parent.id });
-  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } });
+  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
   await publishSite(page.request);
   // Pick a row well below the fold in the actual published order.
   await page.goto(`/site/${parent.slug}`);
@@ -1226,7 +1202,7 @@ test("space readers remember manual branches only within one public site", async
   const parent = await makeSiteNote(a, "Linear algebra");
   await makeSiteNote(child, "Vector spaces", { parentId: parent.id });
   const other = await makeSiteNote(b, "Logic");
-  const design = { ...hostDefaultDesign(), reading: { cover: true, preview: true, space: true } };
+  const design = { ...hostDefaultDesign(), reading: { cover: true, preview: true } };
   await saveSiteDesign(page.request, design);
   await publishSite(page.request);
   await makeSiteNote(`Proofs${stamp}`, "Proofs", { parentId: other.id });
@@ -1281,6 +1257,7 @@ test("space readers remember manual branches only within one public site", async
 });
 
 test("space lecture notes keep equations and the published flowchart without scripts", async ({ page, browser, makeSiteNote }, info) => {
+  await publishSomeHierarchy(makeSiteNote);
   const title = `Recurrence${Date.now()}`;
   const equation = "S_n = " + Array.from({ length: 14 }, (_, i) => "x_{" + (i + 1) + "}").join(" + ");
   const note = await makeSiteNote(title, [
@@ -1289,7 +1266,7 @@ test("space lecture notes keep equations and the published flowchart without scr
     "```mermaid\nstateDiagram-v2\n  Idle --> Running\n```",
     "```mermaid\nsequenceDiagram\n  Sender->>Reader: result\n```",
   ].join("\n\n"));
-  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } });
+  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
   await ready(page, `/?view=notes&node=${note.id}`);
   await switchNoteView(page, "preview");
   const check = async (tab: Page, surface: "app" | "live" | "zip") => {

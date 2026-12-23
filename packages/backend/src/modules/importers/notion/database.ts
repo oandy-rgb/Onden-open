@@ -16,6 +16,7 @@ import { putBlob } from "../../../services/blobs.js";
 import { applyBodyChange } from "../../../services/bodySideEffects.js";
 import { makeInversePatch } from "../../../services/eventLog/index.js";
 import { createNote } from "../../../services/noteCreate.js";
+import { setImportedPlace, takeImportedPlace, type ImportedPlace } from "../shared/place.js";
 import { assertAuthority } from "../../../spine/authority.js";
 import { recordAttributeChange } from "../../../services/attributeChange.js";
 import { PERSON_SOURCE } from "../../../spine/attributeSource.js";
@@ -323,7 +324,7 @@ export async function importNotionDatabases(
         }
         if (body && usedBodies.has(body.path)) body = undefined;
         if (body) {
-          const cleaned = rewriteBody(cleanPageBody(body.content, item.title), body.path);
+          const { markdown: cleaned, place } = takeImportedPlace(rewriteBody(cleanPageBody(body.content, item.title), body.path));
           const problem = noteSizeProblem({ markdown: cleaned });
           if (problem === "too_large") {
             result.bodiesSkipped.push({ path: body.path, reason: "too_large" });
@@ -332,11 +333,11 @@ export async function importNotionDatabases(
           } else if (problem === "contains_nul" || problem === "invalid_text") {
             // Not stored; the file stays unconsumed and is reported when it is
             // imported as a note of its own.
-          } else if (cleaned.trim() !== "") {
+          } else if (cleaned.trim() !== "" || place) {
             // The row is already in: a refused body leaves the file unconsumed (it
             // then lands as its own note) and the row is not also counted skipped.
             try {
-              await attachBody(workspaceId, created.id, cleaned, actor);
+              await attachBody(workspaceId, created.id, cleaned, actor, place);
               result.bodiesAttached++;
               usedBodies.add(body.path);
               result.consumedMdPaths.add(body.path);
@@ -411,6 +412,7 @@ async function attachBody(
   nodeId: string,
   body: string,
   actor: ActorCtx,
+  place: ImportedPlace | null,
 ): Promise<void> {
   const bodyHash = await putBlob(body);
   const current = (await q<{ title: string; markdown: string | null }>(
@@ -441,6 +443,7 @@ async function attachBody(
         workspaceId, nodeId, title: current.title, markdown: body, previousMarkdown: current.markdown ?? "", eventId, actor,
         cascadeLabel: "import.notion.cascade", backupPrefix: "IMPORT (notion)",
       });
+      if (place) await setImportedPlace({ workspaceId, actor, nodeId, place, triggeredBy: eventId });
     },
   });
 }

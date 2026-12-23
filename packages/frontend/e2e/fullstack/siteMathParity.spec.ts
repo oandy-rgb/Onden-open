@@ -77,7 +77,7 @@ test("wide equations scroll to both ends in preview, scriptless space and offlin
   await check(page, "app");
   await page.setViewportSize({ width: 1280, height: 844 });
   await switchNoteView(page, "edit");
-  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } });
+  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
   await publishSite(page.request);
   const reader = await browser.newContext({ javaScriptEnabled: false, storageState: { cookies: [], origins: [] } });
   try {

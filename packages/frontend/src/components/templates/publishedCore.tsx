@@ -27,12 +27,12 @@ export type SiteChrome = {
  *  as the sanitizer prefixes it. */
 type TocEntry = { id: string; href: string; text: string; level: 1 | 2 | 3 };
 
-/** Boxes list h2–h3. The space reader follows the note outline, h1–h3 (@onden/markdown headingAnchors: none in
+/** The note outline, h1–h3 (@onden/markdown headingAnchors: none in
  *  code, Unicode ids, duplicates numbered). Empty for a note over
  *  BLOCK_PARSE_MAX, where the headings are not read: no TOC is shown. */
-export function extractTOC(markdown: string, layout: "boxes" | "space" = "boxes"): TocEntry[] {
+export function extractTOC(markdown: string): TocEntry[] {
   return headingAnchors(markdown)
-    .filter((a) => layout === "space" ? a.depth <= 3 && !!a.text : a.depth === 2 || a.depth === 3)
+    .filter((a) => a.depth <= 3 && !!a.text)
     .map((a) => ({ id: a.id, href: anchorHref(a.id), text: a.text, level: a.depth as 1 | 2 | 3 }));
 }
 

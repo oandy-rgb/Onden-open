@@ -1,12 +1,15 @@
 // The bar above the site: which page, how wide, which home page style, the look, the publish
 // button and what it says about saving. Every choice is one of the site's own (@onden/site): a
-// page style is a set of picks for the two home boxes, the look is 氣質·重點色·配色.
+// page style is a set of picks for the two home boxes, the look is 配色.
 import { useState } from "react";
-import { HOME_PRESETS, HOME_PRESET_IDS, STYLE_PRESETS, type HomePresetId, type SiteStyle } from "@onden/site";
+import { HOME_PRESETS, HOME_PRESET_IDS, SCHEME_LABELS, STYLE_PRESETS, type HomePresetId, type SiteStyle } from "@onden/site";
 import { Button, Link, Popover, Segmented, Select, Switch, usePopover } from "../../../components/ui";
 import { useT } from "../../../lib/i18n";
 import { displayTitle } from "../../../lib/noteLabel";
 import StyleChoices from "../studio/StyleChoices";
+import SiteLookChoices from "./SiteLookChoices";
+import SiteViewChoices, { type ViewChoices } from "./SiteViewChoices";
+import type { AppLook } from "@onden/site/appLook";
 import { copyUrl } from "../copyUrl";
 import type { SitePage } from "../SiteRender";
 import { presetWord } from "./siteWords";
@@ -25,8 +28,11 @@ type Props = {
   onPreset: (preset: HomePresetId) => void;
   look: SiteStyle;
   onLook: (look: SiteStyle) => void;
-  space: boolean;
-  onSpace: (on: boolean) => void;
+  /** The colours and note font the site wears. */
+  appLook: AppLook;
+  onAppLook: (look: AppLook) => void;
+  views: ViewChoices;
+  onViews: (views: ViewChoices) => void;
   readerOnly: boolean;
   onReaderOnly: (on: boolean) => void;
   saveText: string | undefined;
@@ -43,16 +49,26 @@ type Props = {
   sample?: { label: string; value: string; options: Array<{ id: string; title: string }>; onChange: (id: string) => void };
 };
 
-function LookButton({ look, onLook }: { look: SiteStyle; onLook: (look: SiteStyle) => void }) {
+/** The site is drawn like the app, so its light or dark is all there is to choose; a site that
+ *  still shows the old free-form home page also chooses that page's temperament and accent. */
+type LookProps = { look: SiteStyle; onLook: (look: SiteStyle) => void; appLook: AppLook; onAppLook: (look: AppLook) => void; views: ViewChoices; onViews: (views: ViewChoices) => void };
+
+function LookButton({ look, onLook, appLook, onAppLook, views, onViews, oldHomePage }: LookProps & { oldHomePage: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const pop = usePopover<HTMLButtonElement>({ open, onClose: () => setOpen(false), placement: "bottom-start" });
   return (
     <>
       <Button ref={pop.anchor} size="sm" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        {t("Look")}: {STYLE_PRESETS[look.preset].label}
+        {t("Look")}: {oldHomePage ? STYLE_PRESETS[look.preset].label : SCHEME_LABELS[look.scheme]}
       </Button>
-      {open && <Popover popover={pop} label={t("Look")} className="ss-style-pop"><StyleChoices value={look} onChange={onLook} /></Popover>}
+      {open && (
+        <Popover popover={pop} label={t("Look")} className="ss-style-pop">
+          <SiteLookChoices value={appLook} onChange={onAppLook} />
+          <StyleChoices value={look} onChange={onLook} schemeOnly={!oldHomePage} />
+          <SiteViewChoices site={appLook} value={views} onChange={onViews} />
+        </Popover>
+      )}
     </>
   );
 }
@@ -80,13 +96,7 @@ export default function SetupBar(p: Props) {
           {HOME_PRESET_IDS.map((id) => <option key={id} value={id}>{presetWord(HOME_PRESETS[id].label)}</option>)}
         </Select>
       </label>
-      {p.page === "note" && (
-        <div className="ss-bar__group">
-          <Switch on={p.space} label={t("Onden space layout")} onChange={p.onSpace} />
-          <span className="ss-bar__label">{t("Onden space layout")}</span>
-        </div>
-      )}
-      <LookButton look={p.look} onLook={p.onLook} />
+      <LookButton look={p.look} onLook={p.onLook} appLook={p.appLook} onAppLook={p.onAppLook} views={p.views} onViews={p.onViews} oldHomePage={p.legacyDrawn} />
       <div className="ss-bar__group">
         <Switch on={p.readerOnly} label={t("Show only what readers see")} onChange={p.onReaderOnly} />
         <span className="ss-bar__label">{t("Show only what readers see")}</span>

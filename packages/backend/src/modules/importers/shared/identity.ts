@@ -80,8 +80,11 @@ export async function stampKeptOffApplied(workspaceId: string, nodeId: string, f
   await stamp(workspaceId, nodeId, KEPT_OFF_STAMP_KEY, sha256Hex(fileText));
 }
 export async function keptOffAppliedFor(nodeId: string, fileText: string): Promise<boolean> {
-  const row = await db.selectFrom("node_attributes").select("value").where("node_id", "=", nodeId).where("key", "=", KEPT_OFF_STAMP_KEY).executeTakeFirst();
-  return row?.value === sha256Hex(fileText);
+  return (await storedAttribute(nodeId, KEPT_OFF_STAMP_KEY))?.value === sha256Hex(fileText);
+}
+/** What a note the import is writing already holds under `key`. */
+export async function storedAttribute(nodeId: string, key: string) {
+  return db.selectFrom("node_attributes").select(["value", "source"]).where("node_id", "=", nodeId).where("key", "=", key).executeTakeFirst();
 }
 
 export async function stampImportedFolder(workspaceId: string, nodeId: string, source: ImportSource, path: string) {

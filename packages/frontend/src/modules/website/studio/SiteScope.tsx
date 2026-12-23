@@ -3,11 +3,12 @@
 // of a suggestion and the publish dialog's "see the site" all use it, so what
 // the owner sees in each is what the published page does.
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { scopedCss, styleVars, type PuckData, type SchemeMode, type SiteScheme, type SiteStyle } from "@onden/site";
+import { pageVars, scopedCss, styleVars, type PuckData, type SchemeMode, type SiteScheme, type SiteStyle } from "@onden/site";
 import "@onden/site/react/siteParts.css";
 import "./SiteScope.css";
 // The 「class 名稱」 vocabulary a part may carry; the app itself never loads it.
 import "../../../styles/site-utilities.css";
+import type { AppLook } from "@onden/site/appLook";
 import { useAppSchemeMode } from "../../../hooks/useAppSchemeMode";
 
 /** The scheme a site shows by default: its own when it fixes one, else Onden's. */
@@ -21,7 +22,7 @@ export function useDefaultSchemeMode(scheme: SiteScheme): SchemeMode {
  *  that width (the phone preview inside a wider window). */
 export function SiteScope({ design, mode, viewport, className, children }: {
   /** The style and CSS to draw with; `home` is the Puck home page whose per-part CSS applies (the old studio's, or the design's `legacy_home` while it is drawn). */
-  design: { space?: boolean; style: SiteStyle; css: string; home?: PuckData | null };
+  design: { /** A page of the site, drawn like the app; without it, the free-form home page with its own style. */ noteLayout?: boolean; look?: AppLook; style: SiteStyle; css: string; home?: PuckData | null };
   mode?: SchemeMode;
   viewport?: number;
   className?: string;
@@ -35,9 +36,10 @@ export function SiteScope({ design, mode, viewport, className, children }: {
   useLayoutEffect(() => {
     const frame = ref.current;
     if (!frame) return;
-    for (const [name, value] of Object.entries(styleVars(design.style, { mode: shown, viewport, space: design.space }))) frame.style.setProperty(name, value);
+    const vars = design.noteLayout ? pageVars(design.style.scheme, { mode: shown, look: design.look }) : styleVars(design.style, { mode: shown, viewport });
+    for (const [name, value] of Object.entries(vars)) frame.style.setProperty(name, value);
     frame.style.colorScheme = shown;
-  }, [design.style, design.space, shown, viewport]);
+  }, [design.style, design.noteLayout, design.look, shown, viewport]);
   return (
     <div ref={ref} className={["site-scope", "hs-paper", className].filter(Boolean).join(" ")} data-scheme={shown}>
       <style>{css}</style>

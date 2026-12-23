@@ -297,6 +297,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "The invite could not be used": "無法使用這個邀請",
   "Continue without the invite": "不使用邀請，繼續",
   "Connecting…": "連接中…",
+  "Search for a shorter text: 200 characters at most.": "請搜尋短一點的文字，最多 200 個字元。",
   "The server's copy is older than this device's last save: check your recent notes.": "伺服器上的資料比這台裝置最後存的還舊，請看一下最近改過的筆記。",
   "Connect to see how many notes are ready.": "連上網路才看得到有多少筆記準備好了。",
   "You have no notes to prepare yet.": "你還沒有需要準備的筆記。",

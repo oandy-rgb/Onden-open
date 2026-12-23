@@ -21,7 +21,9 @@ const cx = (...names: (string | false | undefined | null)[]) => names.filter(Boo
 /** The first paragraph of a note's body (under its title): the first block that is prose. */
 export function firstParagraph(note: Pick<SiteNote, "markdown" | "title">): string {
   const blocks = bodyAfterTitle(note.markdown, note.title).split(/\n[ \t]*\n/);
-  return blocks.map((b) => b.trim()).find((b) => b !== "" && !/^(#{1,6}\s|!\[|---|\|)/.test(b)) ?? "";
+  const first = blocks.map((b) => b.trim()).find((b) => b !== "" && !/^(#{1,6}\s|!\[|---|\|)/.test(b)) ?? "";
+  // The paragraph is shown without the footnote definitions, so a reference to one would print as `[^a]`.
+  return first.replace(/\[\^[^\]\s]+\](?!:)/g, "");
 }
 
 export function renderPart(type: PartType, props: RenderProps): ReactNode {

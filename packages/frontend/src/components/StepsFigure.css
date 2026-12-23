@@ -62,7 +62,7 @@
 .md-line-removed { background: color-mix(in srgb, var(--ac-danger) 18%, transparent); }
 .md-steps .md-step pre { position: relative; }
 
-/* On a published site the app's --ac-* tokens are the fixed light ones (site-tokens.css);
+/* On the old free-form home page the app's --ac-* tokens are the fixed light ones (site-tokens.css);
    the site's own colours (--f-*) follow its light and dark schemes. */
 .site-scope .md-steps { background: var(--s-surface); border-color: var(--s-border); color: var(--s-text); }
 .site-scope .md-steps-intro, .site-scope .md-steps-status { color: var(--s-muted); }

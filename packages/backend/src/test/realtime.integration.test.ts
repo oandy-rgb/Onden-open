@@ -63,7 +63,9 @@ async function oneMutation(n: number): Promise<void> {
   });
 }
 
-// Read the next `data:` frame off an open SSE response, with a deadline.
+// Read the next `data:` frame off an open SSE response, with a deadline. The tests of this file run in any order, so the
+// blind effects tick of one before may still arrive first: exactly that frame is passed over, any other is the answer.
+const EFFECTS_FRAME = JSON.stringify({ kind: "effects" });
 async function nextDataFrame(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   timeoutMs = 4_000,
@@ -78,8 +80,8 @@ async function nextDataFrame(
     ]);
     if (chunk === null || chunk.done) break;
     buf += decoder.decode(chunk.value, { stream: true });
-    const m = /^data: (.*)$/m.exec(buf);
-    if (m) return m[1]!;
+    const frame = [...buf.matchAll(/^data: (.*)\n/gm)].map((m) => m[1]!).find((data) => data !== EFFECTS_FRAME);
+    if (frame) return frame;
   }
   throw new Error(`no SSE data frame before timeout; raw buffer: ${JSON.stringify(buf)}`);
 }

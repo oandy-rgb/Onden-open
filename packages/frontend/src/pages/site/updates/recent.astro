@@ -17,7 +17,7 @@ const canonical = publicUrl(Astro.url, recentPath);
 const t = makeT(typeof data?.site.locale === "string" ? data.site.locale : undefined);
 ---
 {data ? (
-  <SiteLayout data={data} pageTitle={`${t("recentlyUpdated")} — ${siteName(data.site.brand, data.title)}`} canonical={canonical} variant="index" space={data.design.reading.space}>
+  <SiteLayout data={data} pageTitle={`${t("recentlyUpdated")} — ${siteName(data.site.brand, data.title)}`} canonical={canonical} variant="index">
     <RecentFrame data={data} />
   </SiteLayout>
 ) : <SiteMissing data={data} canonical={canonical} />}

@@ -33,7 +33,8 @@ test("mobile article details use the full caption size just as in the note previ
       expect(captionSize).toBe((app ? 12 : 12.5 * scale) + "px");
       for (const size of sizes) expect.soft(size, label).toBe(captionSize);
       await expect(title).toHaveCSS("font-size", (app ? 26 : 24 * scale) + "px");
-      await expect(prose).toHaveCSS("font-size", proseSize);
+      // A published article follows the reader's browser text size; the app keeps its own.
+      await expect(prose).toHaveCSS("font-size", app ? proseSize : 17 * scale + "px");
       expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     }
     await tab.evaluate(() => document.documentElement.style.removeProperty("font-size"));
@@ -43,7 +44,7 @@ test("mobile article details use the full caption size just as in the note previ
   for (const width of [390, 320]) await measure(page, "app", width);
   await page.setViewportSize({ width: 1280, height: 844 });
   await switchNoteView(page, "edit");
-  const design = { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } };
+  const design = { ...hostDefaultDesign(), reading: { cover: false, preview: false } };
   await saveSiteDesign(page.request, design);
   await publishSite(page.request);
   const visit = async (tab: Page, source: "live" | "zip", custom: boolean) => {

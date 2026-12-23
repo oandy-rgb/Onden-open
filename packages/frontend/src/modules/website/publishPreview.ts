@@ -5,11 +5,14 @@
 import type { PrecompiledDiagram } from "@onden/markdown";
 import { hasApiErrorCode } from "../../lib/api";
 import type { PublishPreview } from "@onden/contract";
+import type { AppLook } from "@onden/site/appLook";
 
 /** home_node_id: an explicit home override only; omitted, the server decides
  *  (the workspace's home, backend publishing/siteHome.ts). */
 export type PublishBody = {
   title: string; home_node_id?: string | null; presentation: Record<string, unknown>;
+  /** The publisher's app colours and note font (appLook.ts), frozen with the edition. */
+  app_look?: AppLook;
   /** Flowcharts and state diagrams laid out in this browser (lib/diagramPrecompile.ts); the server checks each before keeping it. */
   diagrams?: PrecompiledDiagram[];
 };

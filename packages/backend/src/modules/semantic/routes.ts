@@ -4,6 +4,8 @@ import { requireActor } from "../../spine/mutate.js";
 import { assertAuthority } from "../../spine/authority.js";
 import { refreshSuggestedLinks, semanticSearchNodes } from "../../services/embeddings.js";
 import { z } from "zod";
+import { graphemeCount } from "@onden/markdown";
+import { SEMANTIC_QUERY_MIN_GRAPHEMES } from "@onden/markdown/contract";
 import { parseQuery } from "../../routes/params.js";
 import { workspaceHasModule } from "../../services/workspaceModules.js";
 import { SEMANTIC_MODULE, indexProgress } from "./indexing.js";
@@ -40,7 +42,7 @@ export function registerSemanticRoutes(app: ModuleApp): void {
     const actor = requireActor(c.get("actor"));
     const text = parseQuery(c, z.object({ q: z.string().default("") })).q.trim();
     // Off: no meaning matches (reads of a module's own data stay open, but there is nothing to offer).
-    if (text.length < 2 || !(await workspaceHasModule(workspaceId, SEMANTIC_MODULE))) return c.json([]);
+    if (graphemeCount(text) < SEMANTIC_QUERY_MIN_GRAPHEMES || !(await workspaceHasModule(workspaceId, SEMANTIC_MODULE))) return c.json([]);
     const hits = await semanticSearchNodes(workspaceId, text, { actor, limit: MEANING_LIMIT });
     return c.json(hits.filter((hit) => hit.distance <= MEANING_MAX_DISTANCE));
   });

@@ -35,6 +35,7 @@ const NOTES: Array<[id: string, title: string, markdown: string]> = [
   ["percent", "100% done", "kafka"],
   ["percent-prefix", "100% done and more", "kafka"],
   ["other", "Unrelated", "nothing to see"],
+  ["midword", "Taxi", "a cab ride"],
 ];
 
 async function snapshot(): Promise<ArrayBuffer> {
@@ -86,6 +87,22 @@ describe("local search ranking (on-device index)", () => {
   it("ranks the same way on the LIKE fallback (a one-character query is not sent to FTS)", async () => {
     const found = await ids("K");
     expect(new Set(found.slice(0, 3))).toEqual(new Set(["exact", "exact-other-case", "prefix"]));
+  });
+
+  // The server's contract (TextSearchEngine.build): a term of one or two characters is a substring of the text, not only a prefix of a word.
+  it("finds a text that is only inside a longer word, for one and for two characters (offline gives the server's answer)", async () => {
+    expect(await ids("b")).toContain("midword");
+    expect(new Set(await ids("ab")), "\"About Kafka streams\" and \"a cab ride\": inside, not at the start of a word").toEqual(new Set(["contains", "midword"]));
+    expect(await ids("粒")).toEqual(["typed"]);
+  });
+
+  // The mark the offline search notice reads (reads.notes.search: bodiesMayBeMissing): set when a download of every body ran to the end.
+  it("remembers that the bodies were downloaded, and a fresh device has not", async () => {
+    expect(await rpc<boolean>("bodiesDownloaded")).toBe(false);
+    await rpc("markBodiesDownloaded", true);
+    expect(await rpc<boolean>("bodiesDownloaded")).toBe(true);
+    await rpc("markBodiesDownloaded", false);
+    expect(await rpc<boolean>("bodiesDownloaded")).toBe(false);
   });
 
   it("finds a word that is only in a text box on a page, with a snippet, and not the format's own key names", async () => {

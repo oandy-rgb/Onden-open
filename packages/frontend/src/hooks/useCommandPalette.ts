@@ -138,7 +138,7 @@ export function useCommandPalette({
   const searchRequest = useMemo(() => {
     const raw = paletteQuery.trim();
     const query = raw.startsWith("?") ? raw.slice(1).trimStart() : raw;
-    return { query, attempt: searchAttempt, enabled: paletteOpen && !raw.startsWith(">") && !raw.startsWith("#") && query.length >= 2 };
+    return { query, attempt: searchAttempt, enabled: paletteOpen && !raw.startsWith(">") && !raw.startsWith("#") && query.length > 0 };
   }, [paletteQuery, paletteOpen, searchAttempt]);
   const [searchState, setSearchState] = useState<{ request: typeof searchRequest; rows: SearchRow[]; failed: boolean; outcome: NoteSearchOutcome | null } | null>(null);
   const currentSearch = searchState?.request === searchRequest ? searchState : null;
@@ -386,7 +386,7 @@ export function useCommandPalette({
         .map((n) => ({ kind: "node" as const, id: n.id, title: n.title, hint: n.node_type, group: "Search", snippet: n.snippet, pdfHit: n.pdf_hit }));
     }
 
-    if (q.length >= 2) {
+    if (q.length > 0) {
       const nodeItems: PaletteItem[] = searchResults
         .slice(0, 8)
         .map((n) => ({ kind: "node" as const, id: n.id, title: n.title, hint: n.node_type, group: "Notes", snippet: n.snippet, pdfHit: n.pdf_hit }));

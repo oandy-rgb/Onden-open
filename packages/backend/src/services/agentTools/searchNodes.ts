@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SEARCH_QUERY_MAX_CHARS } from "@onden/markdown/contract";
 import { searchNodes as runSearch, type NodeSearchResult } from "../nodeSearch.js";
 import type { AgentTool } from "./types.js";
 
@@ -15,7 +16,7 @@ import type { AgentTool } from "./types.js";
 // at the query.
 
 const Args = z.object({
-  query: z.string().min(1).max(200),
+  query: z.string().min(1).max(SEARCH_QUERY_MAX_CHARS),
   limit: z.number().int().min(1).max(50).default(20),
 });
 

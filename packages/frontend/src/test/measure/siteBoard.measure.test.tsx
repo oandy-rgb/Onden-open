@@ -24,12 +24,13 @@ function notes(count: number, fanout: number): PublishedNode[] {
 
 function navigation(nodes: PublishedNode[]) {
   const design = defaultDesign();
-  design.reading.space = true;
   const data = readSiteData({ payload: { nodes, presentation: { design, site: { locale: "zh-TW" } } } });
   const article = renderToString(<ArticleFrame data={data} node={data.nodes[0]!} />);
   const tree = article.match(/<nav class="s-tree".*?<\/nav>/s)?.[0] ?? "";
   const paths = Array.from(tree.matchAll(/href="([^"]+)"/g), match => match[1]);
-  expect(paths.sort()).toEqual(nodes.map(node => sitePathFor(node.id, [node])).sort());
+  // A site with no hierarchy draws no tree: it would repeat the home page's list.
+  const drawn = nodes.some(node => node.parent_id) ? nodes : [];
+  expect(paths.sort()).toEqual(drawn.map(node => sitePathFor(node.id, [node])).sort());
   return tree;
 }
 

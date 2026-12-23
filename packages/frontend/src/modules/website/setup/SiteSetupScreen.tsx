@@ -3,7 +3,7 @@
 // 「換成…」 for that slot (SetupCanvas, ReplacePicker). The publish flow and its dialog are the
 // ones the old home studio had.
 import { Suspense, useCallback, useMemo, useState } from "react";
-import { applyHomePreset, usesLegacyHome, type HomePresetId, type SiteDesign, type SiteStyle } from "@onden/site";
+import { applyHomePreset, DEFAULT_APP_LOOK, usesLegacyHome, type AppLook, type HomePresetId, type SiteDesign, type SiteStyle } from "@onden/site";
 import { articleFacts, siteFacts, tagFacts } from "../../../components/siteFrame";
 import { useT } from "../../../lib/i18n";
 import SitePublishDialog from "../SitePublishDialog";
@@ -12,6 +12,7 @@ import type { SitePage } from "../SiteRender";
 import AdvancedSection from "./AdvancedSection";
 import SetupBar, { WIDTHS, type PageKind, type WidthId } from "./SetupBar";
 import SetupCanvas from "./SetupCanvas";
+import type { ViewChoices } from "./SiteViewChoices";
 import { withDesign } from "./previewSite";
 import type { SiteSetupState } from "./useSiteSetup";
 import { nodeOf } from "../../../lib/nodeIndex";
@@ -45,6 +46,9 @@ export default function SiteSetupScreen({ site, onOpenLegacy }: Props) {
   }, [data, page]);
 
   const setStyle = useCallback((style: SiteStyle) => site.change((d) => ({ ...d, style })), [site]);
+  const setAppLook = useCallback((app_look: AppLook) => site.change((d) => ({ ...d, app_look })), [site]);
+  // A choice taken back is `undefined`, which the saved design does not carry.
+  const setViews = useCallback((views: ViewChoices) => site.change((d) => ({ ...d, ...views })), [site]);
   const setPreset = useCallback((id: HomePresetId) => site.change((d) => ({ ...d, preset: id, boxes: applyHomePreset(d.boxes, id) })), [site]);
   const setCss = useCallback((css: string) => site.change((d) => ({ ...d, css })), [site]);
   const setBoxes = useCallback((boxes: SiteDesign["boxes"]) => site.change((d) => ({ ...d, boxes })), [site]);
@@ -65,7 +69,8 @@ export default function SiteSetupScreen({ site, onOpenLegacy }: Props) {
         page={pageKind} onPage={setPageKind} width={width} onWidth={setWidth}
         preset={design.preset} onPreset={setPreset} legacyDrawn={usesLegacyHome(design)}
         look={design.style} onLook={setStyle}
-        space={!!design.reading.space} onSpace={(space) => site.change(d => ({ ...d, reading: { ...d.reading, space } }))}
+        appLook={design.app_look ?? base?.design.app_look ?? DEFAULT_APP_LOOK} onAppLook={setAppLook}
+        views={{ slides_colors: design.slides_colors, list_date: design.list_date }} onViews={setViews}
         readerOnly={readerOnly} onReaderOnly={setReaderOnly}
         saveText={saveKey ? t(saveKey) : undefined} saveStatus={site.save.status} onRetry={() => { void site.save.retry(); }}
         online={online} publishing={site.publish.status === "publishing"} publishLoading={site.publish.loading}

@@ -11,6 +11,7 @@ import { t } from "../../lib/i18n";
 import { precompileDiagrams } from "../../lib/diagramPrecompile";
 import { siteSettingsToManifestSite, type SiteSettings } from "../../lib/siteSettings";
 import type { makeWebsiteWriter } from "./websiteWriter";
+import { publishedAppLook } from "../../lib/appLook";
 import { isPreviewStale, type PendingPublish, type PublishBody } from "./publishPreview";
 
 /** What the Studio and the timeline publish: the site's name and settings.
@@ -23,6 +24,7 @@ export function homePublishBody(settings: SiteSettings, homeOverride?: string | 
     title: settings.brand || "Onden Site",
     ...(homeOverride ? { home_node_id: homeOverride } : {}),
     presentation: { site: siteSettingsToManifestSite(settings) },
+    app_look: publishedAppLook(),
   };
 }
 

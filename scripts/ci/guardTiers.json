@@ -363,6 +363,10 @@
       "tier": "block",
       "reason": "每夜演練輸出只放行白名單模板，防止正式資料外洩"
     },
+    "packages/backend/src/test/guards/oneGraphemeSearch.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "搜尋沒有長度下限：重複的規則；不保護資料或權限"
+    },
     "packages/backend/src/test/guards/nodeStoreOwnership.guard.test.ts": {
       "tier": "must-fix",
       "reason": "節點資料表讀寫的主人計數：只減不增的主人規則"

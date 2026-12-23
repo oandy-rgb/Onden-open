@@ -17,6 +17,7 @@ import { resetSpacesForTest } from "../lib/spaces";
 // localDb-backed search needs mocking (sql.js never loads in jsdom).
 vi.mock("../lib/localDb", () => ({
   searchNodes: vi.fn(async () => []),
+  bodiesDownloaded: vi.fn(async () => true), // offline, the search also asks whether every note's text is on this device
 }));
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

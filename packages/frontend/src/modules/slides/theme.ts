@@ -1,39 +1,37 @@
 // The deck's theme as the style the slides are drawn in (docs/architecture/
-// proposals/slides-2026-10-31.md §5.1a). 跟網站一樣 follows the website's own
-// style as it is now (nothing of it is copied into the note); 深色 and 紙本
-// fix the part the word names. The site's formulas turn the style into
-// colours and sizes (@onden/site/look).
+// proposals/slides-2026-10-31.md §5.1a). The colours and note font are the
+// website's as it is now, under the colours chosen for slides there (nothing of
+// either is copied into the note); 深色 and 紙本 fix the part the word names.
+// The site's formulas turn the style into colours and sizes (@onden/site/look).
 
 import { useMemo } from "react";
-import { isHexColor, type SlidesTheme } from "@onden/markdown";
-import { DEFAULT_ACCENT, STYLE_PRESET_NAMES, deckVars, type DeckStyle, type SchemeMode, type StylePresetName } from "@onden/site/look";
+import type { SlidesTheme } from "@onden/markdown";
+import { STYLE_PRESET_NAMES, cleanAppLook, cleanColorChoice, deckVars, inherit, type AppLook, type DeckStyle, type SchemeMode, type StylePresetName } from "@onden/site/look";
 import { useAppSchemeMode } from "../../hooks/useAppSchemeMode";
+import { publishedAppLook } from "../../lib/appLook";
 import { useSiteChrome } from "../../lib/data";
 
-/** The website's style as the design stores it (chrome.style), or null when
- *  there is no design or its style is damaged. */
-export type SiteLook = { preset: StylePresetName; accent: string; scheme: SchemeMode | "system" };
+/** What slides take from the website: its temperament (sizes only), light or dark, colours and note font. */
+export type SiteLook = { preset: StylePresetName; scheme: SchemeMode | "system"; look: AppLook };
 
-export function siteLookOf(chrome: Record<string, unknown> | null | undefined): SiteLook | null {
-  const style = chrome?.style as { preset?: unknown; accent?: unknown; scheme?: unknown } | undefined;
-  if (!style || typeof style !== "object") return null;
-  const { preset, accent, scheme } = style;
-  if (!STYLE_PRESET_NAMES.includes(preset as StylePresetName) || typeof accent !== "string" || !isHexColor(accent)) return null;
-  return { preset: preset as StylePresetName, accent, scheme: scheme === "light" || scheme === "dark" ? scheme : "system" };
+/** The slides' view of the stored design (the workspace chrome). `device`: this
+ *  device's app look, which is what a site that never chose its own is published with. */
+export function siteLookOf(chrome: Record<string, unknown> | null | undefined, device: AppLook): SiteLook {
+  const style = chrome?.style as { preset?: unknown; scheme?: unknown } | undefined;
+  const preset = STYLE_PRESET_NAMES.find((name) => name === style?.preset) ?? "quiet";
+  const scheme = style?.scheme === "light" || style?.scheme === "dark" ? style.scheme : "system";
+  const site = cleanAppLook(chrome?.app_look) ?? device;
+  return { preset, scheme, look: inherit(site, cleanColorChoice(chrome?.slides_colors)) };
 }
-
-const QUIET: SiteLook = { preset: "quiet", accent: DEFAULT_ACCENT, scheme: "system" };
 
 /** The style a theme draws the slides in. `appMode` is Onden's own light or dark,
  *  used where the website follows its visitor. */
-export function themeStyle(theme: SlidesTheme, site: SiteLook | null, appMode: SchemeMode): DeckStyle {
-  const look = site ?? QUIET;
-  const own: SchemeMode = look.scheme === "system" ? appMode : look.scheme;
-  if (theme === "dark") return { preset: look.preset, accent: look.accent, scheme: "dark" };
-  if (theme === "paper") return { preset: "paper", accent: look.accent, scheme: "light" };
-  return { preset: look.preset, accent: look.accent, scheme: own };
+export function themeStyle(theme: SlidesTheme, { preset, scheme, look }: SiteLook, appMode: SchemeMode): DeckStyle {
+  if (theme === "dark") return { preset, scheme: "dark", ...look };
+  // 紙本 keeps its own serif faces: that is what the word names.
+  if (theme === "paper") return { preset: "paper", scheme: "light", ...look, font: null };
+  return { preset, scheme: scheme === "system" ? appMode : scheme, ...look };
 }
-
 export const THEME_LABELS: Record<SlidesTheme, string> = { site: "Like my website", dark: "Dark", paper: "Paper style" };
 
 /** The CSS variables a deck of this theme is drawn with, and the style behind them. */
@@ -41,7 +39,7 @@ export function useDeckLook(theme: SlidesTheme): { style: DeckStyle; vars: Recor
   const chrome = useSiteChrome();
   const appMode = useAppSchemeMode();
   return useMemo(() => {
-    const style = themeStyle(theme, siteLookOf(chrome), appMode);
+    const style = themeStyle(theme, siteLookOf(chrome, publishedAppLook()), appMode);
     return { style, vars: deckVars(style) };
   }, [theme, chrome, appMode]);
 }

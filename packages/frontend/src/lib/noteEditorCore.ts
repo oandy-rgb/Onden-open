@@ -52,6 +52,7 @@ import { gapBeforeNewParagraph, leaveMarkupStep } from "./editorAfterBlock";
 import { detectPopupTrigger, inFencedCode, popupBlockedAt, type CompletionType } from "./editorCompletion";
 import { pastedMediaFiles } from "./mediaInsert";
 import { pasteBlockLink } from "./blockSafety";
+import { caretInText } from "./editorCaretInText";
 
 /** A link just copied from a paragraph, pasted here: which note this text is and whether the editor still holds it
  *  (lib/blockSafety pasteBlockLink). Read at the moment of the paste. */
@@ -327,5 +328,5 @@ export function noteEditorCore(options: NoteEditorCoreOptions): Extension {
     }),
   ];
 
-  return [drawing, options.host ?? [], keys];
+  return [drawing, caretInText, options.host ?? [], keys];
 }

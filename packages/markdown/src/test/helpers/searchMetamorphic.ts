@@ -80,7 +80,7 @@ export type PrefixCase = {
 
 /** Query syntax in the fragment is never generated (the palette holds none, and the checks below say so):
  *  `#tag`, `key:value`, `"phrase"`, a leading `-`, the `OR` word, whitespace between words, and pgroonga's
- *  own `( ) * ~ < > + \`. See @onden/markdown parseSearchQuery and the portable engine's parsePortableQuery. */
+ *  own `( ) * ~ < > + \`. See @onden/markdown parseSearchQuery and the portable engine's parseTextQuery. */
 export const QUERY_SYNTAX = /["#:\-\s()*~<>+\\]/;
 export const isPlainText = (fragment: string[]): boolean => {
   const text = fragment.join("");
@@ -230,8 +230,12 @@ export async function shorterFindsAtLeastWhatLongerFound(world: SearchWorld, inp
 }
 
 /** The corpus with the fragment's first grapheme replaced by `swap` in every text (what MR-S2 compares against). */
-export const withSwap = (notes: SearchNote[], from: string, to: string): SearchNote[] =>
-  notes.map((note) => ({ title: normalizeText(note.title.replaceAll(from, to)), body: note.body.replaceAll(from, to) }));
+/** Every spelling of `from` is replaced: a text stored precomposed and one stored decomposed are the same text to a search that folds them. */
+export const withSwap = (notes: SearchNote[], from: string, to: string): SearchNote[] => {
+  const forms = [...new Set([from, from.normalize("NFC"), from.normalize("NFD")])];
+  const swap = (text: string): string => forms.reduce((out, form) => out.replaceAll(form, to), text);
+  return notes.map((note) => ({ title: normalizeText(swap(note.title)), body: swap(note.body) }));
+};
 
 /** MR-S2: the world holds the corpus TWICE — the original (indices 0..n-1) and the one with the grapheme swapped
  *  (indices n..2n-1). Asking for the grapheme in the first and its replacement in the second must find the same notes. */

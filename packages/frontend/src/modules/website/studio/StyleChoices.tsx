@@ -1,6 +1,6 @@
-// The site's three style choices: 氣質 (the temperament), 重點色, 配色. The
-// desktop settings panel and the phone studio both draw this; everything else
-// about the look is computed from these three (@onden/site style.ts).
+// The look choices: 配色 for the whole site, and for the old free-form home page its
+// 氣質 (the temperament) and 重點色 as well. Everything else about that page's look is
+// computed from these three (@onden/site style.ts); the rest of the site looks like the app.
 import { useId, type CSSProperties } from "react";
 import { ACCENT_SWATCHES, FONT_STACKS, SCHEMES, SCHEME_LABELS, STYLE_PRESETS, STYLE_PRESET_NAMES, type SiteStyle } from "@onden/site";
 import "./StyleChoices.css";
@@ -11,11 +11,12 @@ const SWATCH_NAMES: Record<(typeof ACCENT_SWATCHES)[number], string> = {
 };
 const isSwatch = (color: string) => (ACCENT_SWATCHES as readonly string[]).includes(color);
 
-export default function StyleChoices({ value, onChange }: { value: SiteStyle; onChange: (value: SiteStyle) => void }) {
+export default function StyleChoices({ value, onChange, schemeOnly }: { value: SiteStyle; onChange: (value: SiteStyle) => void; schemeOnly?: boolean }) {
   const customId = useId();
   const customAccent = !isSwatch(value.accent);
   return (
     <div className="sc">
+      {!schemeOnly && <>
       <section className="sc-group">
         <h3 className="sc-title">氣質</h3>
         <div className="sc-presets" role="group" aria-label="氣質">
@@ -54,6 +55,8 @@ export default function StyleChoices({ value, onChange }: { value: SiteStyle; on
           </label>
         </div>
       </section>
+
+      </>}
 
       <section className="sc-group">
         <h3 className="sc-title">配色</h3>

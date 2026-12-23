@@ -10,6 +10,7 @@ import { clampNoteTitle, noteSizeProblem, normalizeText } from "@onden/markdown"
 import { AuthorityError } from "../../../spine/authority.js";
 import type { ActorCtx } from "../../../types.js";
 import { importSourceMeta } from "../shared/identity.js";
+import { setImportedPlace, takeImportedPlace } from "../shared/place.js";
 import { NoteCreateError } from "../../../services/noteCreate.js";
 import { ScopeError } from "../../../spine/toolScope.js";
 import { createStandaloneTask, readableStandaloneTaskIds } from "../../../services/standaloneTasks.js";
@@ -74,7 +75,7 @@ export async function importTaskLists(options: {
         seenRefs.add(line.ref);
       }
       const fullTitle = normalizeText(noteFile ? line.title : line.titleWithLink);
-      const markdown = noteFile ? options.rewrite(noteFile.content, noteFile.path) : "";
+      const { markdown, place } = takeImportedPlace(noteFile ? options.rewrite(noteFile.content, noteFile.path) : "");
       const problem = noteSizeProblem({ markdown, title: fullTitle });
       if (problem) { result.conflicts.push({ path: list.path, reason: problem === "too_large" ? "too_large" : "invalid_text" }); continue; }
       const title = clampNoteTitle(fullTitle);
@@ -86,12 +87,13 @@ export async function importTaskLists(options: {
       if (fields[STATUS_KEY] === "done" && !fields[DONE_AT_KEY]) fields[DONE_AT_KEY] = new Date().toISOString();
       if (invalid.length) result.fieldsDropped.push({ path: list.path, fields: invalid.map((key) => key.replace(/^_task_/, "")) });
       try {
-        await createStandaloneTask({
+        const nodeId = await createStandaloneTask({
           actor, workspaceId, title, markdown, fields,
           uiContext: "import.obsidian.tasks",
           payload: { import_path: list.path },
           txMeta: importSourceMeta(source),
         });
+        if (place) await setImportedPlace({ workspaceId, actor, nodeId, place });
         result.imported++;
       } catch (error) {
         if (error instanceof AuthorityError || error instanceof ScopeError || error instanceof NoteCreateError) {

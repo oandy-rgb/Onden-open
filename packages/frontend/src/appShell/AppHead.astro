@@ -4,4 +4,6 @@ import { appHeadEntries } from "./head";
 import { THEME_COLORS } from "../settings/themeColor";
 const entries = appHeadEntries("web", THEME_COLORS.light);
 ---
-{entries.map((e) => (e.tag === "title" ? <title>{e.text}</title> : e.tag === "meta" ? <meta {...e.attrs} /> : <link {...e.attrs} />))}
+{entries.map((e) =>
+  e.tag === "title" ? <title>{e.text}</title> : e.tag === "script" ? <script is:inline set:html={e.text} /> : e.tag === "meta" ? <meta {...e.attrs} /> : <link {...e.attrs} />,
+)}

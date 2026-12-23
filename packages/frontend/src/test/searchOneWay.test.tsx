@@ -9,7 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 const apiMock = vi.hoisted(() => vi.fn());
 const localMock = vi.hoisted(() => vi.fn());
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: (...args: unknown[]) => apiMock(...args) }));
-vi.mock("../lib/localDb", () => ({ searchNodes: (...args: unknown[]) => localMock(...args) }));
+vi.mock("../lib/localDb", () => ({ searchNodes: (...args: unknown[]) => localMock(...args), bodiesDownloaded: async () => true }));
 import { useOverviewSearch } from "../hooks/useOverviewSearch";
 import { useCommandPalette } from "../hooks/useCommandPalette";
 import { usePaletteState } from "../hooks/usePaletteState";
@@ -84,6 +84,30 @@ describe("one search for both doors", () => {
     apiMock.mockResolvedValue([row("remote", "Only on the server")]);
     const sidebar = await sidebarIds("server");
     expect(sidebar.overviewSearchResults).toMatchObject([{ id: "remote", title: "Only on the server", node: null, path: [] }]);
+  });
+
+  it("one character reaches the server through both doors, and the answer is shown", async () => {
+    apiMock.mockResolvedValue([row("k", "Kafka streams")]);
+    const sidebar = await sidebarIds("書");
+    const palette = await paletteIds("書");
+    expect(apiMock.mock.calls.map((call) => call[0])).toEqual([`/api/nodes/search?q=${encodeURIComponent("書")}`, `/api/nodes/search?q=${encodeURIComponent("書")}`]);
+    expect(sidebar.overviewSearchResults.map((r) => r.id)).toEqual(["k"]);
+    expect(palette.paletteItems.filter((i) => i.kind === "node").map((i) => i.id)).toEqual(["k"]);
+    expect(localMock).not.toHaveBeenCalled();
+  });
+
+  it("typing a word asks the server once per pause, not once per key", async () => {
+    apiMock.mockResolvedValue([row("k", "Kafka streams")]);
+    act(() => setAppState({ overviewSearch: "k" }));
+    const { result } = renderHook(() => useOverviewSearch());
+    for (const typed of ["ka", "kaf", "kafk", "kafka"]) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(40); });
+      act(() => setAppState({ overviewSearch: typed }));
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(130); });
+    expect(apiMock).toHaveBeenCalledTimes(1);
+    expect(apiMock.mock.calls[0]![0]).toBe("/api/nodes/search?q=kafka");
+    expect(result.current.overviewSearchResults.map((r) => r.id)).toEqual(["k"]);
   });
 
   it("never lets a slow older answer replace the newer one", async () => {

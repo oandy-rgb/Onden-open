@@ -17,12 +17,22 @@ import { PDF_TEXT_PLAIN_SQL as PDF_PLAIN, noteWithPdfTextSql, pdfTextValueSql } 
 // `build` appends its own positional parameters to `params`; the read policy
 // stays in the same SQL statement, after them.
 //
-// Two engines, same result shape:
+// Two engines, same result shape and the same query language (parseTextQuery):
 //   pgroonga — the production server: Groonga's index and relevance score.
 //   portable — PGlite (desktop, browser, tests) or any Postgres without pgroonga:
 //              ILIKE substring matching (pg_trgm GIN index on the column, so 3+ character
 //              terms do not scan), own ranking. Differences are listed in
 //              docs/architecture/portable-backend.md.
+//
+// CONTRACT of `build`: any query text - every keystroke, one grapheme or more, any punctuation - is DEFINED: it answers,
+// or matches nothing; it never errors, and no character of a term is dropped or rewritten on the way to the database.
+// There is no "too short" anywhere (route, AI tool, client), and an engine that cannot do it natively solves it inside its
+// own `build`. Title tiers (titleTiersFirst) come before the engine's own relevance. A query term matches as a SUBSTRING of
+// the title, the shown body or the PDF text, in both engines, for Han and for Latin letters / digits of one or two
+// characters (`q` finds `qq`). Only for a Latin / digit term of THREE or more characters do the engines still differ:
+// pgroonga finds whole tokens (through its index), the portable engine any substring (portable-backend.md section 4);
+// making those agree needs a trigram index, which is a decision for the owner. The portable engine also reads text stored
+// decomposed (NFD) and precomposed (NFC) as the same text. A query with only excluded words matches nothing.
 //
 // A note's PDF text (`pdf_text`, services/pdfText.ts) is a third place the whole query may hold in, beside the title and the
 // body. It is matched in its plain form (`pdf_text_plain`, migration 245: the page texts, a page per line, not the JSON) through
@@ -53,8 +63,8 @@ export interface TextSearchEngine {
  *  its words apart, a body match). Typing a note's exact name must put it first, however often
  *  other notes repeat the word; `Note 6` must put `Note 6`, `Note 60` and `My Note 6` before
  *  `Note 166`. The frontend's title pickers keep the same four tiers (lib/noteSearch.ts rankByTitle). */
-function titleTiersFirst(alias: string, rawIdx: number): string {
-  const title = `lower(${alias}.title)`, typed = `lower($${rawIdx})`;
+function titleTiersFirst(alias: string, typedParam: string): string {
+  const title = `lower(${alias}.title)`, typed = `lower(${typedParam})`;
   return `(${title} = ${typed}) DESC, starts_with(${title}, ${typed}) DESC, (strpos(${title}, ${typed}) > 0) DESC`;
 }
 
@@ -92,32 +102,16 @@ function shownTextMatchSql(alias: string, title: string, bodyHolds: (text: strin
     + ` AND (${alias}.id <> ALL(ARRAY(SELECT sb.node_id FROM note_shown_bodies sb WHERE NOT ${bodyHolds("sb.markdown")})) OR ${title}))`;
 }
 
-export const pgroongaEngine: TextSearchEngine = {
-  name: "pgroonga",
-  build(alias, queryText, params) {
-    params.push(queryText);
-    const i = params.length;
-    return {
-      match: shownTextMatchSql(alias, `(${alias}.title &@~ $${i} OR ${noteWithPdfTextSql(alias, `${PDF_PLAIN} &@~ $${i}`)})`, (text) => `${text} &@~ $${i}`),
-      order: `${titleTiersFirst(alias, i)}, ${bodyBeforePdfOnly(shownTextMatchSql(alias, `${alias}.title &@~ $${i}`, (text) => `${text} &@~ $${i}`))},`
-        + ` pgroonga_score(${alias}.tableoid, ${alias}.ctid) DESC, ${lastBy(alias)}`,
-      // Phrases whole; OR and -excluded words dropped (D76).
-      keywords: `pgroonga_query_extract_keywords($${i})`,
-      pdfText: pdfTextValueSql(alias),
-    };
-  },
-};
-
-export type PortableQuery = {
+type TextQuery = {
   /** Every group must match; a group matches when any of its terms does (`a OR b`). */
   groups: string[][];
   /** None of these may appear. */
   excluded: string[];
 };
 
-/** The query text as the portable engine reads it: words (AND), "phrases", `a OR b`, `-excluded`.
- *  OR binds tighter than the space between words: `a b OR c` is a AND (b OR c). */
-export function parsePortableQuery(text: string): PortableQuery {
+/** The query language of both engines: words (AND), "phrases", `a OR b`, `-excluded`; every other character is part of its
+ *  word. OR binds tighter than the space between words: `a b OR c` is a AND (b OR c). */
+export function parseTextQuery(text: string): TextQuery {
   const groups: string[][] = [];
   const excluded: string[] = [];
   let joinNext = false;
@@ -134,54 +128,76 @@ export function parsePortableQuery(text: string): PortableQuery {
   return { groups, excluded };
 }
 
-export const portableEngine: TextSearchEngine = {
-  name: "portable",
-  build(alias, queryText, params) {
-    const { groups, excluded } = parsePortableQuery(queryText);
-    const patternIdx = new Map<string, number>();
-    const rawIdx = new Map<string, number>();
-    const pattern = (term: string) => {
-      if (!patternIdx.has(term)) { params.push(containsPattern(term)); patternIdx.set(term, params.length); }
-      return `$${patternIdx.get(term)}`;
-    };
-    /** The title holds `term` (escaped by containsPattern above): the relevance's title weight. */
-    const titleHas = (term: string) => `${alias}.title ILIKE ${pattern(term)}`;
-    const raw = (term: string) => {
-      if (!rawIdx.has(term)) { params.push(term); rawIdx.set(term, params.length); }
-      return `$${rawIdx.get(term)}`;
-    };
-    // Like the pgroonga engine: the whole query must hold in the title, in the text the note shows, or in the PDF text.
-    const holdsIn = (expression: string, nullable = true): string => { // never NULL: bare, as its trigram index (db.ts) is on it
-      const col = nullable ? `coalesce(${expression}, '')` : expression;
-      const parts = [
-        ...groups.map((g) => `(${g.map((t) => `${col} ILIKE ${pattern(t)}`).join(" OR ")})`),
-        ...excluded.map((t) => `${col} NOT ILIKE ${pattern(t)}`),
-      ];
-      return parts.length > 0 && groups.length > 0 ? `(${parts.join(" AND ")})` : "false";
-    };
+/** Latin letters / digits (with combining marks) of one or two characters: the terms pgroonga's index does not find inside a word. */
+const SHORT_WORD = /^[\p{Script=Latin}\p{N}\p{M}]{1,2}$/u;
+/** `term` as a quoted phrase of pgroonga's query syntax: inside the quotes only `"` and `\` are special. */
+const phrase = (term: string): string => `"${term.replace(/["\\]/g, "\\$&")}"`;
+/** Nothing can match (no word to look for): no parameter is pushed, so none is left unused (Postgres cannot type an unused one). */
+const NOTHING: TextSearchSql = { match: "false", order: "0::int", keywords: "ARRAY[]::text[]", pdfText: "NULL::text" };
+
+/** `build` of both engines. They differ in how one term is looked for in one column, and in the relevance score.
+ *
+ *  pgroonga is asked for a quoted phrase (`&@~ '"C++"'`), in which every character means itself (`C++`, `don't`, `(`). Not its
+ *  plain-text `&@`: tested row by row (a small table, the merged views), that one misses a term after a repeat of its own
+ *  start (`哈哈好` in `哈哈哈好`), which the index finds; the phrase answers the same both ways. For a SHORT_WORD term its index finds whole tokens only, and the plan decides whether the answer is the index's or
+ *  a row-by-row one; so it is read with the portable engine's condition (the substring answer every time, by a sequential
+ *  scan) OR pgroonga's own (what its normaliser folds: full-width `２０` for `20`), and ranked like the portable engine. */
+function textSearchSql(name: TextSearchEngine["name"], alias: string, queryText: string, params: unknown[]): TextSearchSql {
+  const { groups, excluded } = parseTextQuery(queryText);
+  // Only excluded words (`-a`) or nothing: nothing can match (a lone exclusion is not "every note")
+  if (groups.length === 0) return NOTHING;
+  const bound = new Map<string, string>();
+  const bind = (value: string): string => {
+    if (!bound.has(value)) { params.push(value); bound.set(value, `$${params.length}`); }
+    return bound.get(value)!;
+  };
+  /** The placeholder of "holds `text`" for ILIKE (`%` and `_` escaped). */
+  const like = (text: string): string => bind(containsPattern(text));
+  /** The title holds `term`: the relevance's title weight. */
+  const titleHas = (term: string): string => `${alias}.title ILIKE ${like(term)}`;
+  // Text stored decomposed (NFD: imported, a macOS file name) and precomposed (NFC) is the same text: a term is looked for in both spellings.
+  const spellings = (term: string): string[] => [...new Set([term.normalize("NFC"), term.normalize("NFD")])];
+  /** `column` holds `term`. For ILIKE a nullable column is wrapped; the PDF one is bare, as its trigram index (db.ts) is on it,
+   *  except for a SHORT_WORD term: no trigram index helps with one or two characters, and pgroonga's index, which would answer
+   *  ILIKE there, misses them inside a word (`ILIKE '%ends%' AND ILIKE '%q%'` finds nothing in "ends in qq"). */
+  const holds = (column: string, nullable: boolean, term: string): string => {
+    const col = nullable || SHORT_WORD.test(term) ? `coalesce(${column}, '')` : column;
+    const substring = () => spellings(term).map((form) => `${col} ILIKE ${like(form)}`).join(" OR ");
+    if (name === "portable") return substring();
+    const own = `${column} &@~ ${bind(phrase(term))}`; // bare: pgroonga's index is on the column itself
+    return SHORT_WORD.test(term) ? `${substring()} OR ${own}` : own;
+  };
+  // The whole query must hold in the title, in the text the note shows, or in the PDF text.
+  const holdsIn = (column: string, nullable = true): string => `(${[
+    ...groups.map((group) => `(${group.map((term) => holds(column, nullable, term)).join(" OR ")})`),
+    ...excluded.map((term) => `NOT coalesce(${holds(column, nullable, term)}, false)`),
+  ].join(" AND ")})`;
+  const titleHolds = holdsIn(`${alias}.title`);
+  const match = shownTextMatchSql(alias, `(${titleHolds} OR ${noteWithPdfTextSql(alias, holdsIn(PDF_PLAIN, false))})`, holdsIn);
+  const terms = groups.flat();
+  const tiers = `${titleTiersFirst(alias, bind(queryText))}, ${bodyBeforePdfOnly(shownTextMatchSql(alias, titleHolds, holdsIn))}`;
+  let score = `pgroonga_score(${alias}.tableoid, ${alias}.ctid)`;
+  if (name === "portable" || terms.some((term) => SHORT_WORD.test(term))) {
+    // A term in the title weighs 1000, each body occurrence 1 (capped), summed over the terms.
     const body = shownMarkdownSql(alias); // the text the note shows (shownBody.ts), for the score of the rows found
-    // no word to look for (only exclusions): this match is false, but such a query does not answer "nothing" today: this engine's query fails on its
-    // ORDER BY, and pgroonga's returns every note (issue #2371, a bug main had before merged views)
-    const match = groups.length === 0 ? "(false OR false OR false)"
-      : shownTextMatchSql(alias, `(${holdsIn(`${alias}.title`)} OR ${noteWithPdfTextSql(alias, holdsIn(PDF_PLAIN, false))})`, holdsIn);
-    const terms = groups.flat();
-    params.push(queryText);
-    const whole = params.length;
-    // Relevance: a term in the title weighs 1000, each body occurrence 1 (capped), summed over the terms.
-    const score = terms.length === 0 ? "0" : terms.map((t) => {
-      const r = raw(t);
-      return `(CASE WHEN ${titleHas(t)} THEN 1000 ELSE 0 END`
-        + ` + least(999, (length(coalesce(${body}, '')) - length(replace(lower(coalesce(${body}, '')), lower(${r}), ''))) / greatest(length(${r}), 1)))`;
-    }).join(" + ");
-    return {
-      match,
-      order: `${titleTiersFirst(alias, whole)}, ${bodyBeforePdfOnly(groups.length === 0 ? "false" : shownTextMatchSql(alias, holdsIn(`${alias}.title`), holdsIn))},`
-        + ` (${score}) DESC, ${lastBy(alias)}`,
-      keywords: terms.length === 0 ? "ARRAY[]::text[]" : `ARRAY[${terms.map((t) => `${raw(t)}::text`).join(", ")}]`,
-      pdfText: pdfTextValueSql(alias),
-    };
-  },
-};
+    score = `(${terms.map((term) => {
+      const raw = bind(term);
+      return `(CASE WHEN ${titleHas(term)} THEN 1000 ELSE 0 END`
+        + ` + least(999, (length(coalesce(${body}, '')) - length(replace(lower(coalesce(${body}, '')), lower(${raw}), ''))) / greatest(length(${raw}), 1)))`;
+    }).join(" + ")})`;
+  }
+  return {
+    match,
+    order: `${tiers}, ${score} DESC, ${lastBy(alias)}`,
+    // Phrases whole; OR and -excluded words dropped (D76).
+    keywords: `ARRAY[${[...new Set(terms.flatMap(spellings))].map((term) => `${bind(term)}::text`).join(", ")}]`,
+    pdfText: pdfTextValueSql(alias),
+  };
+}
+
+const engine = (name: TextSearchEngine["name"]): TextSearchEngine => ({ name, build: (alias, queryText, params) => textSearchSql(name, alias, queryText, params) });
+export const pgroongaEngine = engine("pgroonga");
+export const portableEngine = engine("portable");
 
 let chosen: Promise<TextSearchEngine> | null = null;
 

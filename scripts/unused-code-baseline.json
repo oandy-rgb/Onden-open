@@ -215,7 +215,7 @@
       "packages/backend/src/services/taskListFile.ts": ["TASK_LIST_KIND", "TASK_LIST_MARKER", "WHEN_KEYS", "WRITTEN_WHEN_KEY", "recurAsWords", "recurFromWords", "taskRef"],
       "packages/backend/src/services/taskSeam.ts": ["TaskSeam"],
       "packages/backend/src/services/tasksStore.ts": ["setTaskFieldsTx"],
-      "packages/backend/src/services/textSearch.ts": ["PortableQuery", "TextSearchEngine", "TextSearchSql", "pgroongaEngine", "portableEngine", "resetTextSearchEngineChoice"],
+      "packages/backend/src/services/textSearch.ts": ["TextSearchEngine", "TextSearchSql", "pgroongaEngine", "portableEngine", "resetTextSearchEngineChoice"],
       "packages/backend/src/services/vaultPath.ts": ["VaultPlacement"],
       "packages/backend/src/services/viewLayouts.ts": ["ViewLayout", "noteViewLayouts"],
       "packages/backend/src/services/webPush.ts": ["PushSubscriptionTarget"],

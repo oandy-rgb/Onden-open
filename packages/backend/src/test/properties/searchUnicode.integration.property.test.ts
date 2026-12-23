@@ -12,7 +12,7 @@ import { describe, expect, it, beforeAll, vi } from "vitest";
 import fc from "fast-check";
 import { isTestDatabase } from "../helpers/testDatabase.js";
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig.js";
-import { searchCorpus, searchFold, pieceOf, toFullwidth, hasLoneSurrogate } from "../../../../markdown/src/test/helpers/unicodeText.js";
+import { graphemesOf, searchCorpus, searchFold, pieceOf, toFullwidth, hasLoneSurrogate } from "../../../../markdown/src/test/helpers/unicodeText.js";
 import { dbDriver, pool } from "../../db.js";
 import { searchNodes } from "../../services/nodeSearch.js";
 import { freshWorkspace } from "../helpers/roundTripWorld.js";
@@ -71,8 +71,13 @@ describe.skipIf(!enabled)("server search finds Chinese and Unicode text (PGroong
       expect(hasLoneSurrogate(snippet.text)).toBe(false);
       expect(snippet.ranges.length, `snippet ${JSON.stringify(snippet)}`).toBeGreaterThan(0);
       for (const [s, e] of snippet.ranges) {
-        expect(hasLoneSurrogate(snippet.text.slice(s, e))).toBe(false);
-        expect(searchFold(snippet.text.slice(s, e)), `range ${s}-${e} of ${JSON.stringify(snippet.text)}`).toBe(searchFold(piece));
+        // The typed text, widened to whole characters and no further (snippet.ts clusterRange): `一` before a joiner lights both.
+        const shown = graphemesOf(snippet.text.slice(s, e));
+        const where = `range ${s}-${e} of ${JSON.stringify(snippet.text)} for ${JSON.stringify(piece)}`;
+        const holds = (part: string[]) => searchFold(part.join("")).includes(searchFold(piece));
+        expect(hasLoneSurrogate(shown.join(""))).toBe(false);
+        expect(holds(shown), where).toBe(true);
+        expect(holds(shown.slice(1)) || holds(shown.slice(0, -1)), `${where} is wider than it`).toBe(false);
       }
     }), { seed: PROPS_SEED, numRuns: PROPS_RUNS });
   }, TIMEOUT);
@@ -157,7 +162,7 @@ describe.skipIf(!enabled)("server search finds Chinese and Unicode text (PGroong
 // The search reads the text a note SHOWS (services/textSearch.ts shownTextMatchSql: the stored body, or a merged view in note_shown_bodies, migration 255).
 // Spelled so the text index still answers it: this asks the real query `pgroongaEngine.build` gives, on a workspace of a few thousand notes, with the
 // projection empty and with rows. With sequential scans off (as the examples above) it refuses a plan that reads content_nodes any other way than through
-// the text index and its primary key, or tests `&@~` on content_nodes rows as a filter (the correlated spelling it replaced did: every note of the workspace
+// the text index and its primary key, or tests `&@` on content_nodes rows as a filter (the correlated spelling it replaced did: every note of the workspace
 // was tested); with them on, a plan that reads content_nodes worse than the spelling before merged views. Runs where pgroonga is.
 // Registered only on a real Postgres (as restoreScript.postgres and historyReadersMatchEvents do), not skipped: a plan of pgroonga's
 // index has nothing to say on PGlite, which has neither the extension nor its index, so it is not a PGlite test that skips.
@@ -181,7 +186,11 @@ if (dbDriver === "postgres") describe.skipIf(!enabled)("a search over notes with
   async function searched(text: string, seqscan: "on" | "off", plain = false): Promise<{ nodes: PlanNode[]; plan: string; ids: string[] }> {
     const params: unknown[] = [big];
     const { match: shown } = pgroongaEngine.build("n", text, params);
-    const match = plain ? `(n.title &@~ $2 OR n.markdown &@~ $2)` : shown;
+    // only the match is run: the values `order` and `keywords` added have no placeholder in it
+    params.length = Math.max(...[...shown.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));
+    // every word in the title, or every word in the stored body
+    const inColumn = (column: string) => `(${params.slice(1).map((_, at) => `${column} &@~ $${at + 2}`).join(" AND ")})`;
+    const match = plain ? `(${inColumn("n.title")} OR ${inColumn("n.markdown")})` : shown;
     const sql = `SELECT n.id::text FROM content_nodes n WHERE n.workspace_id = $1 AND ${match}`;
     const client = await pool.connect();
     try {
@@ -194,19 +203,19 @@ if (dbDriver === "postgres") describe.skipIf(!enabled)("a search over notes with
     } finally { client.release(); }
   }
 
-  /** content_nodes is read only through the text index (where `&@~` is an Index Cond) and its primary key (the views' ids); a filter on its rows tests
-   *  `&@~` only behind `<> ALL` (the title of a note whose view does not match), never for every row. */
+  /** content_nodes is read only through the text index (where `&@` is an Index Cond) and its primary key (the views' ids); a filter on its rows tests
+   *  `&@` only behind `<> ALL` (the title of a note whose view does not match), never for every row. */
   function assertThroughTheIndex(r: { nodes: PlanNode[]; plan: string }): void {
     const onNotes = r.nodes.filter((n) => n["Relation Name"] === "content_nodes");
     expect(onNotes.length, r.plan).toBeGreaterThan(0);
     for (const n of onNotes) {
       expect(n["Node Type"], r.plan).not.toBe("Seq Scan");
       if (n["Index Name"]) expect(["content_nodes_pgroonga_idx", "content_nodes_pkey"], r.plan).toContain(n["Index Name"]);
-      if (n.Filter?.includes("&@~")) expect(n.Filter, r.plan).toContain("<> ALL");
+      if (n.Filter?.includes("&@")) expect(n.Filter, r.plan).toContain("<> ALL");
     }
     const indexNodes = r.nodes.filter((n) => n["Index Name"]?.startsWith("content_nodes"));
     for (const n of indexNodes) expect(["content_nodes_pgroonga_idx", "content_nodes_pkey"], r.plan).toContain(n["Index Name"]);
-    expect(indexNodes.some((n) => n["Index Name"] === "content_nodes_pgroonga_idx" && n["Index Cond"]?.includes("&@~")), r.plan).toBe(true);
+    expect(indexNodes.some((n) => n["Index Name"] === "content_nodes_pgroonga_idx" && n["Index Cond"]?.includes("&@")), r.plan).toBe(true);
   }
 
   /** With sequential scans allowed the planner weighs the text index against reading the workspace's rows, a choice of its estimates that the spelling
@@ -222,7 +231,7 @@ if (dbDriver === "postgres") describe.skipIf(!enabled)("a search over notes with
     if (!seq(before)) expect(seq(r), `${r.plan}\n-- before merged views:\n${before.plan}`).toBe(false);
   }
 
-  it("the projection empty: only the text index and the primary key, `&@~` an index condition", async () => {
+  it("the projection empty: only the text index and the primary key, `&@` an index condition", async () => {
     const r = await searched("number 1234", "off");
     assertThroughTheIndex(r);
     expect(r.ids.length).toBeGreaterThan(0);

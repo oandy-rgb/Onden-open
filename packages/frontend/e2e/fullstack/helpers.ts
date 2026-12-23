@@ -128,10 +128,14 @@ export async function renderSettled(page: Page): Promise<void> {
 /** The info panel's 「網站」 row (the 功能 tab: the website module's noteFunctionRows). A note in a space that does
  *  not publish, or a hidden one, has no row. `mark` matches nothing now (marking is gone: the space decides). */
 export async function openInfoFunctions(page: Page): Promise<void> {
-  const inspector = page.locator(".notes-inspector-toggle");
-  if ((await inspector.count()) && (await inspector.getAttribute("aria-pressed")) === "false") await inspector.click();
+  const inspector = page.locator(".notes-inspector-toggle").filter({ visible: true });
   const tab = page.locator("#info-tab-functions");
-  if ((await tab.count()) && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+  // Wait for one of the two: a phone's Info screen covers the note's header, so once the panel is up there is no
+  // toggle to press (and right after `ready` the header may not be drawn yet).
+  await expect(tab.filter({ visible: true }).or(inspector).first()).toBeVisible();
+  if (!(await tab.isVisible()) && (await inspector.getAttribute("aria-pressed")) === "false") await inspector.click();
+  await expect(tab).toBeVisible();
+  if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
 }
 
 /** The info panel's 標籤 tab: the fields of the note's tags (`.attr-panel`, InfoTagsTab). The panel opens on 功能

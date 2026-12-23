@@ -14,7 +14,7 @@ import { log } from "../../logger.js";
 import { StatusError } from "../../statusError.js";
 import { NODE_MARKDOWN_MAX } from "../../utils.js";
 import { assertAuthority, AuthorityError, isPerson } from "../../spine/authority.js";
-import { resolveCurrentActor } from "../../spine/currentActor.js";
+import { credentialKey, resolveCurrentActor } from "../../spine/currentActor.js";
 import { canReadNode } from "../../services/readPolicy.js";
 import { updateNode } from "../../services/nodeUpdate.js";
 import { workspaceHead } from "../../services/sync/index.js";
@@ -317,10 +317,10 @@ async function checkMembers(entry: Entry, noteId: string): Promise<void> {
   for (const clientId of entry.room.memberIds()) {
     const who = entry.room.memberOf(clientId);
     if (!who) continue;
-    if (!seen.has(who.person.actorId)) {
-      seen.set(who.person.actorId, await accessOfMember(who.person, entry.workspaceId, noteId));
-    }
-    const access = seen.get(who.person.actorId);
+    // One look per credential: two tokens of one actor may differ (one revoked), so the actor alone is not the key.
+    const key = credentialKey(who.person.actorId, who.person.tokenId);
+    if (!seen.has(key)) seen.set(key, await accessOfMember(who.person, entry.workspaceId, noteId));
+    const access = seen.get(key);
     if (!access || (who.canEdit && access !== "edit")) entry.room.remove(clientId, "removed");
   }
 }
@@ -433,8 +433,9 @@ function rereadRoomOfNote(workspaceId: string, noteId: string): void {
       const tried = new Set<string>();
       for (const clientId of entry.room.memberIds()) {
         const who = entry.room.memberOf(clientId)?.person;
-        if (!who || tried.has(who.actorId)) continue;
-        tried.add(who.actorId);
+        const key = who ? credentialKey(who.actorId, who.tokenId) : "";
+        if (!who || tried.has(key)) continue;
+        tried.add(key);
         const reader = await resolveCurrentActor({ id: who.actorId, ...(who.tokenId ? { tokenScope: { tokenId: who.tokenId } } : {}) }, workspaceId).catch(() => null);
         const source = reader ? await loadSource(reader, workspaceId, noteId) : null;
         if (source) { await entry.room.reread(source.markdown, source.latestEventId); return; }

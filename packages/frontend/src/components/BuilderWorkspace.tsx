@@ -308,7 +308,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   const { palette, openPalette, noteActions } = useWorkspaceCommands({
     ui: activeRight ? { ...uiMode, mode: activeMode, setMode: (page) => { if (typeof page === "string") openActivePage(page); },
       notesView: rightBoardId ? "canvas" : "editor", setNotesView: (lens) => { if (activeRight.kind === "note") splitView.openRight({ ...activeRight, tab: lens === "canvas" ? "canvas" : "content" }); } } : uiMode,
-    focus: { ...focus, ...(splitOn ? splitView.history : {}), openNote: openActiveNote,
+    focus: { ...focus, ...(splitOn || splitView.kept ? splitView.history : {}), openNote: openActiveNote,
       ...(activeRight ? { selectedNode: activeNode ?? null, openBoardId: rightBoardId } : {}) },
     rightActive: !!activeRight, createDialog: { createOpen, setCreateOpen }, creation, board,
     modules, panes,
@@ -478,7 +478,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
         <AppTopbar
           {...shellNav}
           onOpenPalette={openPalette}
-          splitControls={splitOn && <Suspense fallback={null}><SplitControls swapped={splitView.swapped} onSwap={splitView.swap} onClose={splitView.closeRight} /></Suspense>}
+          splitControls={splitOn && <Suspense fallback={null}><SplitControls page={splitView.activePage} onSwap={splitView.swap} onClose={splitView.closeActive} /></Suspense>}
           sidebarToggle={sidebarToggle}
           inspectorToggle={inspectorToggle}
         />
@@ -497,7 +497,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
             nodeVersions={overview.nodeVersions}
             onAssignGroup={nodeActions.assignToGroup}
             center={
-              <PaneCommandsActive.Provider value={!activeRight}><PaneReading.Provider value={splitOn ? splitView.placeA : null}><NotesCenter
+              <PaneCommandsActive.Provider value={!activeRight}><PaneReading.Provider key={splitView.placeKey} value={splitView.placeA}><NotesCenter
                 notesView={notesView}
                 viewTab={viewTab}
                 board={boardEl}
@@ -518,11 +518,12 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
           // doc 01 P1 — every other lens gets the same left sidebar (col-1) so a
           // node can be navigated/focused in place without ejecting to notes.
           <PaneCommandsActive.Provider value={!activeRight}>
-          <PaneReading.Provider value={splitOn ? splitView.placeA : null}>
+          <PaneReading.Provider value={splitView.placeA}>
             {/* Module screens (site studio, reader, review) and History are
                 full-width pages — no note-list sidebar beside them. */}
             {!fullPage && sidebarEl}
             {splitView.left?.kind === "page" && <PaneView
+              key={splitView.placeKey}
               page={splitView.left}
               atLeft={splitPage?.atLeft}
               refresh={refresh}

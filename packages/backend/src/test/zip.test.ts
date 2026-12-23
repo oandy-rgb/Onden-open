@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { isZipClosed, openZip, writeZip, ZipReadError } from "../services/zip.js";
 import { openBackup } from "../services/backupFile.js";
+import { collectGarbage } from "./helpers/collectGarbage.js";
 import { zipEntries } from "./helpers/zipEntries.js";
 import { rawZip } from "./helpers/rawZip.js";
 
@@ -122,7 +123,7 @@ describe("writeZip then openZip", () => {
     writeFileSync(path, rawZip([{ name: "a.md", data: "this is not deflate", claimDeflate: true }]));
     const reader = await openZip(path);
     const stream = await reader.openEntry(reader.entries[0]!);
-    await expect((async () => { for await (const _ of stream) { /* read */ } })()).rejects.toMatchObject({ problem: "not_zip" });
+    await expect((async () => { for await (const _ of stream) { /* read */ } })()).rejects.toMatchObject({ problem: "entry_damaged" });
     reader.close();
   });
 
@@ -153,21 +154,25 @@ describe("writeZip waits for its reader", () => {
 });
 
 describe("memory stays bounded whatever the size", () => {
-  /** Peak growth of the heap and of buffers while writing then reading one entry of `size` bytes (incompressible). */
+  /** Peak growth of the heap and of buffers while writing then reading one entry of `size` bytes (incompressible).
+   *  Every sample follows a full collection: it counts what the code still holds, not garbage waiting for its turn. */
   async function peakGrowth(size: number): Promise<{ write: number; read: number }> {
-    global.gc?.();
-    const base = () => { const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };
+    collectGarbage();
+    const base = () => { collectGarbage(); const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };
     const start = base();
     let peak = 0;
-    const sample = setInterval(() => { peak = Math.max(peak, base() - start); }, 5);
+    const sample = setInterval(() => { peak = Math.max(peak, base() - start); }, 50);
     try {
       const path = await written([["big.bin", chunks(size / MB, MB)]]);
       const write = peak;
       peak = 0;
-      global.gc?.();
       const reader = await openZip(path);
       let total = 0;
-      for await (const chunk of await reader.openEntry(reader.entries[0]!)) { total += (chunk as Buffer).length; peak = Math.max(peak, base() - start); }
+      let sampledAt = 0;
+      for await (const chunk of await reader.openEntry(reader.entries[0]!)) {
+        total += (chunk as Buffer).length;
+        if (total - sampledAt >= 2 * MB) { sampledAt = total; peak = Math.max(peak, base() - start); }
+      }
       reader.close();
       expect(total).toBe(size);
       rmSync(path);
@@ -181,10 +186,10 @@ describe("memory stays bounded whatever the size", () => {
     const small = await peakGrowth(20 * MB);
     const large = await peakGrowth(200 * MB);
     // Ten times the data: if memory grew with it, the large run would be ~180 MB above the small one.
-    expect(large.write).toBeLessThan(small.write + 48 * MB);
-    expect(large.read).toBeLessThan(small.read + 48 * MB);
-    expect(large.write).toBeLessThan(96 * MB);
-    expect(large.read).toBeLessThan(96 * MB);
+    expect(large.write).toBeLessThan(small.write + 24 * MB);
+    expect(large.read).toBeLessThan(small.read + 24 * MB);
+    expect(large.write).toBeLessThan(48 * MB);
+    expect(large.read).toBeLessThan(48 * MB);
   }, 180_000);
 });
 

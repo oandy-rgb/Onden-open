@@ -15,6 +15,7 @@ import { authorKindOf } from "../lib/history";
 import { OPEN_NOTE_HISTORY_EVENT } from "../hooks/usePaletteState";
 import OverviewEditor from "./OverviewEditor";
 import EmptyState from "./EmptyState";
+import { PaneReading } from "../hooks/usePageScrollRestore";
 import { navigate } from "../lib/historyIntent";
 import type { NoteDisplayRow } from "./NoteActions";
 import { WiredNoteActions, type NoteActionsWiring } from "./WiredNoteActions";
@@ -58,6 +59,8 @@ export default function OverviewEditorHost({ paneNode, onOpenWikilink, onCreateF
   const selectedId = paneNode?.id ?? leftId;
   const [paneView, setPaneView] = useState<"preview" | "edit">(() => paneNode?.id === leftId ? "preview" : "edit");
   const loaded = paneNode && !nodeNeedsBody(paneNode) ? paneNode : null;
+  const place = useContext(PaneReading);
+  useEffect(() => { if (place && paneNode) place.mode = paneView; }, [place, paneNode, paneView]);
   // Replacing a row is not leaving the page: it must not flush a pending edit.
   useEffect(() => loaded ? drafts.join(loaded) : undefined, [loaded?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (loaded) drafts.applyRemote(loaded); }, [loaded]);

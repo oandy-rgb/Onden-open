@@ -40,7 +40,8 @@ import { isAppliedByAppTag, isTagShown, tagKind } from "../lib/nodeTags";
 import { applyCompletion, getCompletions, popupBlockedAt, writeBlockTagName, type CompletionItem, type CompletionType, type InsertPageKind, type SlashItem, type TagItem, type TaskLinkItem } from "../lib/editorCompletion";
 export type { InsertPageKind } from "../lib/editorCompletion";
 import { storageType } from "@onden/markdown";
-import HashtagScopeHint from "./HashtagScopeHint";
+import HashtagScopeHint, { TagGroupsHint } from "./HashtagScopeHint";
+import { useTagGroupsHint } from "../hooks/useTagGroupsHint";
 import { caretPoint, type CaretPoint } from "../lib/popoverPoint";
 import { Popover, keepFocus, useInlinePopover, type PopoverPoint, Pressable, TextField, layerClass } from "./ui";
 import { hashtagScopeHintAt, hashtagToScope, type HashtagScopeHint as HashtagScopeHintRange } from "../lib/hashtagScopeHint";
@@ -74,7 +75,7 @@ import "../lib/editorTools.css";
 import { applyFoldMarks, foldAllHeadings, revealFolded, headingFolding, unfoldAllHeadings } from "../lib/editorFold";
 import { loadFoldMarks, saveFoldMarks } from "../lib/editorFoldStore";
 import { typewriterScroll } from "../lib/editorKeyboard";
-import { completionTriggerAt, noteEditorCore, restartNoteEditorHistory, setNoteEditorReadOnly, setNoteEditorTaskWords } from "../lib/noteEditorCore";
+import { completionTriggerAt, noteEditorCore, noteEditorHistory, restartNoteEditorHistory, setNoteEditorReadOnly, setNoteEditorTaskWords } from "../lib/noteEditorCore";
 import { useEditorKeyboard } from "../hooks/useEditorKeyboard";
 import { editorSelectionTools } from "../lib/editorSelectionTools";
 import { closeSearchPanel, searchPanelOpen, setSearchQuery, SearchQuery } from "@codemirror/search";
@@ -375,8 +376,11 @@ function MarkdownEditor({
   useLayoutEffect(() => {
     if (!place || !nodeKey) return;
     return () => {
-      const range = viewRef.current?.state.selection.main;
-      if (range) place.selection = { anchor: range.anchor, head: range.head };
+      const state = viewRef.current?.state;
+      if (!state) return;
+      const { anchor, head } = state.selection.main;
+      place.selection = { anchor, head };
+      place.undo = { doc: state.doc.toString(), history: noteEditorHistory(state) };
     };
   }, [place, nodeKey]);
   const carriedTextTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -559,6 +563,8 @@ function MarkdownEditor({
   const hashtagHintOnce = useHintOnce("hashtag-to-scope");
   const hashtagHintRef = useRef({ once: hashtagHintOnce, hint: hashtagHint, readOnly });
   hashtagHintRef.current = { once: hashtagHintOnce, hint: hashtagHint, readOnly };
+  // A line ending in several `{…}`, of which only the last counts (lib/tagGroupsHint).
+  const tagGroups = useTagGroupsHint(viewRef, readOnly);
   const [selIdx,   setSelIdx]   = useState(0);
   const [toolbar,  setToolbar]  = useState<ToolbarState | null>(null);
   // Mobile above-keyboard formatting toolbar (pillar 2 of the two-axis mobile
@@ -928,6 +934,7 @@ function MarkdownEditor({
       state: EditorState.create({
         doc: value,
         extensions: [noteEditorCore({
+          history: place?.undo?.doc === value ? place.undo.history : undefined,
           embeds: embedContext,
           readOnly,
           taskWords,
@@ -1024,6 +1031,7 @@ function MarkdownEditor({
                 // completing, and Enter would replace everything up to wherever the caret now is.
                 setPopup(null);
               }
+              tagGroups.track(update, !external && !remote);
               // G5: live cursor stash. Writes the current selection main range
               // to sessionStorage so BuilderApp's save handler can pull it
               // into the PATCH cursor_state field. Cheap (sync write to ~32
@@ -1624,6 +1632,9 @@ function MarkdownEditor({
       {hashtagHint && (
         <HashtagScopeHint name={hashtagHint.name} at={hashtagHint.at}
           onApply={applyHashtagHint} onClose={() => setHashtagHint(null)} />
+      )}
+      {tagGroups.hint && (
+        <TagGroupsHint merged={tagGroups.hint.merged} at={tagGroups.hint.at} onApply={tagGroups.apply} onClose={tagGroups.close} />
       )}
 
       {popup && ((popup.type !== "mention" && popup.type !== "skill") || popupItems.length > 0) && (

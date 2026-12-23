@@ -412,6 +412,10 @@ export function isCanvas(node: { readonly node_type?: unknown } | null | undefin
 // the same fallback. Offered here, not from the root entry, which only gets narrower.
 export { randomUUID, installUuidPolyfill } from "./uuid.js";
 
+// JSON that reads the same whatever order its keys came in (jsonb does not keep it): the app compares a view row the
+// server gives back with what it sent. Offered here, not from the root entry, which only gets narrower.
+export { canonicalJson } from "./canonicalJson.js";
+
 // A rule both sides apply to the same change: where a task's reminder goes when its day or time moves (the server on the
 // write, the client on its optimistic copy). Offered here, not from the root entry, which only gets narrower.
 export { reminderAfterMove, type ReminderPlacement } from "./taskReminder.js";

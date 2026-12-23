@@ -1,9 +1,6 @@
 /* A note's weekly time slots: words in the grey line under the title (CourseSlotLine), and their editor (CourseSlotEditor). */
 .note-document .course-slot-line,
 .note-document .course-slot-today {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ac-space-1);
   padding: 0;
   border: 0;
   background: none;

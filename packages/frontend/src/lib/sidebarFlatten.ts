@@ -61,6 +61,15 @@ export function flattenSidebarTree(
   return out;
 }
 
+/** One row's height plus gap, from the tops of the rendered rows in order; null with too few rows. It is the
+ *  middle of the gaps, not their average: a space heading between two rows is taller, so an average depends on
+ *  the headings in view. That moved the window, which changed the headings in view again, without end. */
+export function sidebarRowPitch(rowTops: readonly number[]): number | null {
+  if (rowTops.length < 2) return null;
+  const gaps = rowTops.slice(1).map((top, i) => top - rowTops[i]).sort((a, b) => a - b);
+  return gaps[Math.floor((gaps.length - 1) / 2)];
+}
+
 /** The slice of `rowCount` flat rows to render, with `overscan` extra rows on
  *  each side. `offsetTop` is how far the list's top edge has scrolled past the
  *  top of the visible area (0 while the list starts below it) and `viewport`

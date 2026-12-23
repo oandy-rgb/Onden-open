@@ -45,3 +45,17 @@ it("a read answered after the rename was saved does not bring the old name back"
   await act(async () => { answerRead?.([{ ...row, schema_fields: old }]); await vi.advanceTimersByTimeAsync(0); }); // the older answer
   expect(result.current.fields.map((f) => f.name)).toEqual(["New name"]);
 });
+
+it("an older answer does not say saved while a newer save is still on its way", async () => {
+  const answers: Array<() => void> = [];
+  mocks.api.mockImplementation(() => new Promise((resolve) => { answers.push(() => resolve({})); }));
+  const { result } = renderHook(() => useSchemaDraft({ tag: row }));
+  act(() => { result.current.save({ fields: [{ name: "A", type: "text" }] }); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+  act(() => { result.current.save({ fields: [{ name: "B", type: "text" }] }); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+  await act(async () => { answers[0]!(); await vi.advanceTimersByTimeAsync(0); });
+  expect(result.current.status).toBe("saving");
+  await act(async () => { answers[1]!(); await vi.advanceTimersByTimeAsync(0); });
+  expect(result.current.status).toBe("saved");
+});

@@ -68,10 +68,11 @@
     "react-dom": "19.2.7",
     "use-sync-external-store": "1.6.0",
     "clsx": "2.1.1",
-    "hono": "^4.13.11",
+    "hono": "^4.13.28",
     "sharp": "^0.35.5",
     "zod": "^4.6.6",
     "css-what": "^8.1.0",
+    "css-select": "^7.0.0",
     "ws": "^8.23.1"
   },
   "devDependencies": {

@@ -73,7 +73,7 @@ function ToastItem({ toast }: { toast: Toast }) {
         type="button"
         className="toast-dismiss"
         aria-label={t("Dismiss {kind} notification", { kind: t(KIND_LABEL[toast.kind]).toLowerCase() })}
-        onClick={() => dismissToast(toast.id)}
+        onClick={() => { toast.onDismiss?.(); dismissToast(toast.id); }}
       >
         ✕
       </Pressable>

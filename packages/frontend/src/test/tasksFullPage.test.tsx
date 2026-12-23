@@ -50,9 +50,9 @@ describe("function pages", () => {
     const url = new URLSearchParams(location.search);
     expect(url.get("node")).toBe("b");
     expect(new URLSearchParams(url.get("right")!).get("node")).toBe("a");
-    // Closing closes the second page (b), which the swap put on the left.
-    fireEvent.click(await findByLabelText("Close the left side"));
-    await waitFor(() => expect(graphs()).toEqual(["a"]));
+    // ✕ closes the page in use: still the first one (a), which the swap put on the right.
+    fireEvent.click(await findByLabelText("Close Graph"));
+    await waitFor(() => expect(graphs()).toEqual(["b"]));
   });
 
   it("keeps the current page mounted and offers the same draggable name on either side only while split", async () => {

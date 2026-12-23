@@ -88,6 +88,7 @@ const mutations = makeNodeMutations(context);
  *  hide, …) are `nodeActions`. */
 export const nodeMutations = {
   createNode: mutations.createNode,
+  typedRenameStarts: mutations.typedRenameStarts,
   setHomeNode: mutations.setHomeNode,
   restoreVersion: mutations.restoreVersion,
   restoreInkVersion: mutations.restoreInkVersion,

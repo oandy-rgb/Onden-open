@@ -599,7 +599,7 @@ interface MediaFiles {
 
 | 時間點 | 保證 |
 | --- | --- |
-| 按鍵的當下 | 還在編輯器的記憶體；**瀏覽器行程在這之後、`pagehide` 之前被殺（當機、被系統回收、沒有 `pagehide` 的離開）會丟最後約 1.5 秒內打的字**（編輯器防抖 `SAVE_DEBOUNCE_MS.overview`）。這一批沒有改成每個按鍵都寫 localStorage（大筆記會變慢），這個空窗還在 |
+| 按鍵的當下 | 還在編輯器的記憶體；**瀏覽器行程在這之後、`pagehide` 之前被殺（當機、被系統回收、沒有 `pagehide` 的離開）會丟最後約 1.5 秒內打的字；連續打字不停時最多丟 5 秒（上一次存檔還在路上時，新的一次等它回來才送，但在停頓或 5 秒上限到時已寫進佇列：`draftActions.keepWaiting`）**（編輯器防抖 `SAVE_DEBOUNCE_MS.overview`，上限 `SAVE_MAX_WAIT_MS`）。這一批沒有改成每個按鍵都寫 localStorage（大筆記會變慢），這個空窗還在 |
 | 頁面收到 `pagehide`／`visibilitychange: hidden` 的那一刻 | 同步寫進 localStorage 的待確認紀錄；下次開啟自動補回（本機儲存本身失敗或超過容量時沒有保證，面板會說） |
 | 頁面的請求到達 worker、日誌寫好 | 日誌（IndexedDB）；下次開機重放 |
 | 回應「完成」 | 試用版：日誌或副本有它；還原：副本已寫好（§4） |

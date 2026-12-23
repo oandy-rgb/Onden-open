@@ -108,7 +108,7 @@ describe("a backup upload is refused for", () => {
       return rawZip([{ ...ok, data: whole.subarray(0, whole.length - 3), claimDeflate: true, declaredSize: manifest.length }]);
     }],
   ];
-  for (const [what, zip] of reading) it(`reading an entry: ${what}`, async () => { expect(await outcome(zip())).toEqual({ code: "not_zip", entry: MANIFEST }); });
+  for (const [what, zip] of reading) it(`reading an entry: ${what}`, async () => { expect(await outcome(zip())).toEqual({ code: "entry_damaged", entry: MANIFEST }); });
 
   // ── What the names, kinds and sizes mean for a backup (backupFile.ts) ──
   const layout: Array<[string, () => Buffer, { code: string; entry?: string }]> = [
@@ -123,7 +123,7 @@ describe("a backup upload is refused for", () => {
       { code: "entry_too_large", entry: "big.md" }],
     // Read while opening (spaces.json), and refused as a broken zip rather than read as empty text.
     ["a deflated entry of no bytes at all", () => rawZip([ok, { name: ".onden/spaces.json", data: Buffer.alloc(0), claimDeflate: true, declaredSize: 0 }]),
-      { code: "not_zip", entry: ".onden/spaces.json" }],
+      { code: "entry_damaged", entry: ".onden/spaces.json" }],
     ["a small archive that inflates past the zip-bomb budget", () => rawZip([ok, ...Array.from({ length: 10 }, () => ({
       name: `.onden/notes/${randomUUID()}.json`, data: "{}", deflate: true, declaredSize: MAX_JSON_BYTES - 1 }))]), { code: "backup_too_large" }],
     ["more bytes in all than a backup holds", () => rawZip([ok, ...Array.from({ length: Math.floor(maxUncompressedBytes() / MAX_HISTORY_BYTES) + 1 }, () => ({
@@ -171,7 +171,7 @@ describe("an attachment found broken while it is restored", () => {
     writeFileSync(path, rawZip([ok, { name: media, data: "%PDF-1.4", central: (h) => { h.writeUInt32LE(1 << 20, 20); h.writeUInt32LE(1 << 20, 24); } }]));
     const reader = await openBackup(path);
     try {
-      await expect(reader.openAttachment(media.slice("attachments/".length))).rejects.toMatchObject({ code: "not_zip", entry: media });
+      await expect(reader.openAttachment(media.slice("attachments/".length))).rejects.toMatchObject({ code: "entry_damaged", entry: media });
     } finally {
       reader.close();
     }

@@ -125,15 +125,8 @@ export function saveInk(nodeId: string, doc: InkSaveBase, base?: InkSaveBase | n
     },
   });
   runBackgroundWrite(write);
-  // The write took its own share of the key's lock: the kept one goes once it has an outcome.
-  // Its answer (accepted, or queued: its row is durable; or refused) leaves nothing for the copy taken at pen-up to keep.
-  if (options.kept) {
-    const kept = options.kept;
-    void write.then(() => { kept.answered(); kept.release(); }, (error: unknown) => {
-      if (classifyWriteFailure(error) === "rejected") kept.answered();
-      kept.release();
-    });
-  }
+  // The write took its own share of the key's lock: the kept one, and the copy taken at pen-up, go once it has an outcome.
+  options.kept?.follow(write);
   // Once, when the save has settled (the server has it, or it is queued and the local copy answers): pictures of this
   // drawing elsewhere read it again.
   const settled = () => { if (attr === INK_DATA_ATTR) announceDrawingChange(nodeId); };

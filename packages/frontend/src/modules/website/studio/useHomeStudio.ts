@@ -155,7 +155,7 @@ export function useHomeStudio(options: Options) {
 
   const sentDesign = useRef<SiteDesignV2 | null>(null);
   const scheduleSave = useCallback((next: SiteDesignV2) => {
-    queueDesignSave(autosave, { dirty, sent: sentDesign }, next, (options) => writer.saveHomeDesign(next, options), () => { void reloadAfterConflict(); });
+    queueDesignSave(autosave, { dirty, sent: sentDesign }, next, (options) => writer.saveHomeDesign(next, options), reloadAfterConflict);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reloadAfterConflict only reads refs and stable setters
   }, [autosave, writer]);
 
@@ -167,7 +167,6 @@ export function useHomeStudio(options: Options) {
       dirty.current = false; sentDesign.current = null;
       replaceDesign(designFromChrome(chrome, fallbackRef.current).design);
     } catch { /* not reached: the tab keeps its copy, and its next save is refused again and reloads */ }
-    finally { autosave.discard("design"); }
   }
 
   const changeDesign = useCallback((change: (current: SiteDesignV2) => SiteDesignV2) => {

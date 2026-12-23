@@ -9,7 +9,7 @@
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 
-import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
+import { afterAll, describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { apiOnError } from "../httpError.js";
@@ -68,6 +68,9 @@ describe.skipIf(!isTestDb)("module import authority at the route (DB)", () => {
       tokenScope: { tokenId: "", allowedTools: null, access: "write", writeMode: "apply", expiresAt: null } });
     await setWorkspaceOwner(WS, owner.id);
   });
+
+  // The other files share this workspace and expect everything on.
+  afterAll(async () => { await setModulesOn(WS, null); });
 
   // Each test starts with no module imported (the owner's import test leaves
   // review in the list).

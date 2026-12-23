@@ -14,7 +14,7 @@ import initSqlJs from "sql.js";
 import { prepareLocalDatabase } from "../../lib/localDbSchema";
 import { metamorphic } from "../../../../markdown/src/test/helpers/metamorphic.js";
 import {
-  prefixCases, shorterFindsAtLeastWhatLongerFound, oneGraphemeIgnoresItsClass, withSwap, newCoverage, describeCoverage, GRAPHEME_CLASSES, SPELLED_TWO_WAYS,
+  prefixCases, shorterFindsAtLeastWhatLongerFound, oneGraphemeIgnoresItsClass, withSwap, newCoverage, describeCoverage, MOSTLY_ONE_SPELLING,
   type SearchNote, type SearchWorld, type PrefixCase,
 } from "../../../../markdown/src/test/helpers/searchMetamorphic.js";
 
@@ -40,7 +40,6 @@ function rpc<T>(op: string, ...args: unknown[]): Promise<T> {
 /** This engine tries the query in NFC and NFD (localDbWorker searchNodes), so a grapheme that has two spellings finds the text in either:
  *  what it finds depends on the spelling, by design (the worker's own tests: "a query typed in NFD finds a title stored in NFC"). */
 const FOLDS = "the grapheme has an NFC and an NFD spelling, and this engine finds both (documented)";
-const GRAPHEMES_WITH_ONE_SPELLING = GRAPHEME_CLASSES.filter((name) => !SPELLED_TWO_WAYS.includes(name));
 const hasOtherSpelling = (grapheme: string): boolean => grapheme.normalize("NFC") !== grapheme.normalize("NFD");
 
 /** The device with these notes in its copy (bodies included: the world a settled device is in). */
@@ -81,7 +80,7 @@ describe("this device's offline index (localCopy.search)", () => {
 
   it("MR-S2 on-device engine: a one-grapheme query does not depend on the grapheme's class", async () => {
     await metamorphic({
-      name: "MR-S2 on-device (c)", source: prefixCases({ swapFrom: GRAPHEMES_WITH_ONE_SPELLING }),
+      name: "MR-S2 on-device (c)", source: prefixCases(MOSTLY_ONE_SPELLING),
       setup: (input: PrefixCase) => openLocal([...input.notes, ...withSwap(input.notes, input.fragment[0]!, input.swap)]), teardown: closeLocal,
       relation: (world, input) => oneGraphemeIgnoresItsClass(world, input, { untypable: (g) => (hasOtherSpelling(g) ? FOLDS : null) }),
       minCompared: 0.55, skipShare: { [FOLDS]: 0.4, "the swap grapheme is already in the corpus": 0.02, "neither grapheme was found": 0.1 },

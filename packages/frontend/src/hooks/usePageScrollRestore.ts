@@ -15,6 +15,10 @@ export type ReadingPlace = {
   stepDetail?: (direction: "back" | "forward") => boolean;
   scroll?: { view: string; y: number };
   selection?: { anchor: number; head: number };
+  /** A second pane's note: whether it is being read or edited. */
+  mode?: "edit" | "preview";
+  /** The editor's undo history, valid for exactly this text (lib/noteEditorCore). */
+  undo?: { doc: string; history: unknown };
 };
 export const PaneReading = createContext<ReadingPlace | null>(null);
 /** Which of the two side-by-side pages this is (`data-pane-id`). What a page writes into a history entry is its own. */

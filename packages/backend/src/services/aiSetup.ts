@@ -31,6 +31,18 @@ async function freeHandle(workspaceId: string, wanted: string | undefined): Prom
   throw new AgentSessionError("invalid_runner", "no free @name was found", 409);
 }
 
+/** The AI itself and its @handle: in no space, suggest-only, not yet switched on. Call inside the caller's event
+ *  transaction. Also how signing a program in makes a new AI (aiSignInConsent.ts). */
+export async function addAi(owner: ActorCtx, workspaceId: string, rawName: string, wantedHandle?: string): Promise<{ actorId: string; handle: string }> {
+  const name = String(rawName ?? "").trim();
+  if (!name || name.length > 80) throw new AgentSessionError("invalid_runner", "the name must be 1–80 characters", 422);
+  const created = await createActor(owner, async () => ({ name, type: "agent" }));
+  const actorId = created.id as string;
+  const handle = await freeHandle(workspaceId, wantedHandle?.trim().toLowerCase() || undefined);
+  await configureRunner(workspaceId, actorId, { handle }, { actor: owner });
+  return { actorId, handle };
+}
+
 export async function setUpAi(workspaceId: string, input: SetUpAiRequest, { actor }: { actor: ActorCtx }): Promise<SetUpAiResult> {
   await assertOwner(actor);
   const name = input.name.trim();
@@ -69,10 +81,7 @@ export async function setUpAi(workspaceId: string, input: SetUpAiRequest, { acto
       }, { actor: owner })).id;
     }
 
-    const created = await createActor(owner, async () => ({ name, type: "agent" }));
-    const actorId = created.id as string;
-    const handle = await freeHandle(workspaceId, input.handle?.trim().toLowerCase() || undefined);
-    await configureRunner(workspaceId, actorId, { handle }, { actor: owner });
+    const { actorId, handle } = await addAi(owner, workspaceId, name, input.handle);
     if (connection.kind !== "mcp") {
       await setRoleRuntime(workspaceId, actorId, {
         defaultRuntime: "api", api: { credentialId: credentialId!, model: connection.model, cap: connection.cap, knownModels: models },

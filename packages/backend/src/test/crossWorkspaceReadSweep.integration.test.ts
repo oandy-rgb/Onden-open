@@ -123,6 +123,8 @@ const PUBLIC: Array<{ test: (p: string) => boolean; reason: string }> = [
   { test: (p) => p.startsWith("/api/media/"), reason: "assets embedded in published pages; canReadMedia decides per file (checked for B below)" },
   { test: (p) => p.startsWith("/api/site/search.idx/"), reason: "the live site's search index, built from published pages only" },
   { test: (p) => p === "/api/peer/node", reason: "while the own-node transport is on (app.ts PEER_PUBLIC_PATHS): this server's node id, which opens nothing; a device asks it after its credential stopped working" },
+  { test: (p) => p.startsWith("/.well-known/oauth-"), reason: "the documents an AI program reads to find out how to sign in (routes/wellKnown.ts): this server's own addresses, no workspace data" },
+  { test: (p) => p === "/api/oauth/authorize", reason: "an AI program's browser arrives before anyone is signed in (app.ts SIGN_IN_PATHS); anything but a known program is refused in OAuth's own shape, and a known one is only sent to the consent page" },
 ];
 const isPublic = (p: string) => PUBLIC.some((r) => r.test(p));
 
@@ -164,6 +166,9 @@ type World = {
 let W: World;
 /** The workspace whose kept-node-id mark this file seeded (beforeAll), removed again in afterAll even when beforeAll stopped after seeding it. */
 let keptMarkOf: string | null = null;
+/** The workspace this file seeded a join record for, removed again the same way: the record speaks for the whole database (GET /api/snapshot/readiness answers
+ *  "earlier versions still arriving" while it is there), so a file that runs after this one in the shared test database would read it as its own. */
+let joinRecordOf: string | null = null;
 
 async function collect(stream: NodeJS.ReadableStream): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -564,6 +569,7 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
     const invited = await createActor(A.owner, async () => ({ type: "human", name: canary("InviteeName"), email: inviteEmail }) as never) as { id: string; invite_url?: string };
     // the join record of a database that was filled from a snapshot (migration 204; no route reads it). After the invitation: a node that joined from another
     // makes no person (migration 237 actors_written_on_the_centre)
+    joinRecordOf = A.ws;
     await seedQ(`INSERT INTO sync_join (workspace_id, source_node, cut_seq, state) VALUES ($1, 'sweep-probe-node', 0, 'done')`, [A.ws]);
     await saveSubscription(A.owner, A.ws, {
       endpoint: `https://fcm.googleapis.com/fcm/send/${canary("PushEndpoint")}`, p256dh: canary("P256dh"), auth: canary("PushAuth"),
@@ -658,6 +664,12 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
     // the own-node transport (switched on for this sweep, so its routes answer): a device that asks to be added to A, and one A admitted (its row holds
     // the hash of a credential, never the credential)
     process.env.ONDEN_PEER_TRANSPORT = "1";
+    // A registered AI program, a request of its waiting for the owner, and the secrets of a signed-in connection (services/aiSignIn.ts).
+    await q(`INSERT INTO oauth_clients (client_id, workspace_id, client_name, redirect_uris) VALUES ($1, $2, $3, '{http://127.0.0.1:1/cb}')`, [`ondc_${STAMP}`, a.ws, canary("Program")]);
+    await q(`INSERT INTO oauth_requests (workspace_id, kind, client_id, client_name, asked_access, requester_address, expires_at)
+      VALUES ($1, 'device', $2, $3, 'read', 'sweep', now() + interval '10 minutes')`, [a.ws, `ondc_${STAMP}`, canary("Asking")]);
+    await q(`INSERT INTO agent_token_sign_ins (token_id, client_id, access_expires_at) SELECT t.id, $1, now() + interval '1 hour' FROM agent_tokens t
+      JOIN actors ac ON ac.id = t.actor_id WHERE ac.workspace_id = $2 LIMIT 1`, [`ondc_${STAMP}`, a.ws]);
     const peerRequest = (await seedQ<{ id: string }>(
       `INSERT INTO sync_peer_requests (workspace_id, node, kind, name, secret_hash, expires_at) VALUES ($1, gen_random_uuid()::text, 'desktop', $2, $3, now() + interval '1 hour') RETURNING id::text`,
       [A.ws, canary("PeerAsking"), randomBytes(32).toString("hex")])).rows[0]!.id;
@@ -690,6 +702,7 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
 
   afterAll(async () => {
     if (keptMarkOf) await seedQ(`DELETE FROM sync_restore_kept_node_id WHERE workspace_id = $1`, [keptMarkOf]);
+    if (joinRecordOf) await seedQ(`DELETE FROM sync_join WHERE workspace_id = $1`, [joinRecordOf]);
     workspaceSwitch.ws = ""; await renderer?.close();
     delete process.env.ONDEN_PEER_TRANSPORT;
   });

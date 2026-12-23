@@ -54,7 +54,7 @@ Onden 的 AI 只有兩條路，共用同一組工具、權限、寫入與紀錄�
 
 #### 代理可用的工具與讀附件
 
-工具以 `services/agentTools/registry.ts` 的 registry 為準（模組的工具由模組登記）。讀取類：`searchNodes`、`getNode`、`getAttachment`、`queryView`、`listChildren`、`listSpaces`、`listSuggestions`（建議每一處的結果）、`loadSkill`、`listMySessions`／`getSessionLog`（自己過去的工作階段）、`getSlides`（簡報模組）、`semanticSearch`／`suggestLinks`（語意模組）；寫入類：`updateNode`、`createNode`、`applyTag`、`removeTag`、`suggestEdit`、`commentOnNote`、`setSlideLayout`、`proposeTagPack`。
+工具以 `services/agentTools/registry.ts` 的 registry 為準（模組的工具由模組登記）。讀取類：`searchNodes`、`getNode`、`getAttachment`、`getNotePage`（筆記的一頁畫成圖）、`queryView`、`listChildren`、`listSpaces`、`listSuggestions`（建議每一處的結果）、`loadSkill`、`listMySessions`／`getSessionLog`（自己過去的工作階段）、`getSlides`（簡報模組）、`semanticSearch`／`suggestLinks`（語意模組）；寫入類：`updateNode`、`createNode`、`applyTag`、`removeTag`、`suggestEdit`、`commentOnNote`、`setSlideLayout`、`proposeTagPack`。
 `queryView` 一次回一頁：帶 `offset` 翻頁，回應的 `total` 是全部符合的列數、`next` 是下一頁的 offset（最後一頁是 `null`），`count` 只是這一頁的列數（[workspace-query.md](workspace-query.md)）。
 `read` 等級的 token 含所有讀取工具，包括 `getAttachment`；已發出的 token 帶的是當時展開的清單，不會自動增加，要讀附件須重發或編輯 token 的工具清單。
 
@@ -64,6 +64,8 @@ Onden 的 AI 只有兩條路，共用同一組工具、權限、寫入與紀錄�
 - 檔案須被**這則筆記的正文**引用（`/api/media/<id>`、`![[<id>]]` 或裸 id），且媒體擁有者規則（`canReadMedia`）也允許；不能憑媒體 id 任意取檔，也不能把別處私有圖的網址貼進可讀筆記來取得。
 - 圖片經 MCP 回 `image` 內容區塊（加一段文字說明），REST 回 `data_base64`；非圖片只回中繼資料。超過 5 MB 的圖片縮到長邊 1600px 的 WebP，仍過大或無法解碼回 `error: "too_large"`。
 - 不增加 token 在 `/api/mcp/*` 以外的權限；呼叫與其他工具一樣寫入 `AGENT_TOOL_CALLED`／`AGENT_TOOL_FAILED`。
+
+`getNotePage({ nodeId, page })` 讓代理看 PDF 筆記（或有頁面清單的筆記）的某一頁：伺服器把那一頁畫成圖，手寫、文字框、圖片都疊上去（`services/agentTools/notePagePicture.ts`；PDF 由 `services/pdfRaster.ts` 的 PDFium 畫，含標註與表單欄位）。`page` 從 1 起算，是筆記自己的頁面順序；回傳一行說明（第幾頁、共幾頁、來自 PDF 第幾頁或是空白頁、上面有什麼）、那一頁 PDF 文字層的文字（有才附）和一張圖；圖上的字和文字不同時以文字為準。權限：筆記同 `getNode`（`readableNote`），PDF 檔與頁上的圖片同 `getAttachment`（`canReadMedia`），讀不到回 `null`。失敗回 `error`：`no_pages`、`page_out_of_range`（附 `page_count`）、`pdf_missing`、`pdf_unreadable`、`render_timeout`（15 秒）、`render_unavailable`（瀏覽器裡的本機版）、`too_large`。`getNode` 的 `pdf_note` 與 harness 的筆記區塊都會提示可以用它。API 跑法（AI 面板）把工具回傳的圖交給模型的方式見 [decisions-ai-collaboration.md](../agents/decisions-ai-collaboration.md) 的「AI 看 PDF 的頁面」。
 
 每個工具的結果在回給 MCP、API 跑法或 `/api/mcp` 之前，都經 `services/harness/aiWithheld.ts` 的 `withoutAiWithheld`
 拿掉預設不給 AI 的屬性（目前只有筆記的地點 `_place`）；規則只在那一處，工具不各寫一份（[harness.md](harness.md)）。

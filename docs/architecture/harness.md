@@ -50,6 +50,7 @@ type Scope =
   截在 `FOCUS_NOTE_BLOCK_UNITS`（24,000）；截掉時尾端寫還有多少字、用 `getNode` 拿全文。`getNode` 讀 PDF 也走同一個 `notePdfForAi`。
   PDF 文字只對已通過 `aiReadable` 的筆記讀取。搜尋（內文 ILIKE）還不搜 `pdf_text`，手寫頁的文字框（`page_text`）也還沒帶。
 - **筆記區塊裡的「引用一塊」**：AI 拿到的筆記內文，在每個引用 PDF 頁一塊的嵌入後面附一行「引用內容：…」（框裡的字，`services/regionQuotes.ts`）；只附「也能送給 AI」（`aiReadable` 的 allowed）的被引用筆記，讀不到或不能送出的就不附。
+- **有頁面的筆記**（PDF 筆記、有 `note_pages` 的筆記）的區塊最後多一行：共幾頁、用 `getNotePage({ nodeId, page })` 看某一頁的圖（`services/notePageHint.ts` 的 `notePageLines`，接在截斷之後，所以不會被切掉）。只對已通過 `aiReadable` 的筆記讀。
 - **harness 不寫入任何東西**；筆記內容一律當資料，只有技能正文是指示。
 - 內建技能（`builtinSkills.ts`）：`ask`、`outline`、`expand`、`summarize`、`fix`——現在都只是 MCP prompt 的範本。
 - `backend/src/test/harnessBoundary.test.ts` 守住：後端只有 `services/agentRuntime/api/protocols/` 可以 import 模型 SDK，避免伺服器端 API AI 悄悄回來。

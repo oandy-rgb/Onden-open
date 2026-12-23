@@ -6574,6 +6574,61 @@
       "why": "ensureSyntaxTree 只回傳較長的樹，不會更新 state；讀樹一律經過這兩個函式，守門擋其他地方直接呼叫。"
     },
     {
+      "id": "note-page-picture",
+      "need": "要把筆記的某一頁（PDF 頁或空白頁）畫成一張圖，手寫、文字框、圖片都疊上去",
+      "area": "後端",
+      "entry": [
+        {
+          "file": "packages/backend/src/services/agentTools/notePagePicture.ts",
+          "exports": [
+            "notePagePicture"
+          ]
+        }
+      ],
+      "use": "import { notePagePicture } from \"./services/agentTools/notePagePicture.js\"; import type { ActorCtx } from \"./types.js\"; declare const actor: ActorCtx; const picture = await notePagePicture(actor, \"<workspace id>\", \"<note id>\", 2); if (picture?.ok) void picture.bytes; // null＝讀不到",
+      "replaces": "各處自己算第幾頁對到 PDF 哪一頁、自己畫筆跡或文字框、自己開 PDF",
+      "rules": [],
+      "why": "頁的對應走 @onden/markdown/note-pages，筆跡與文字框走 inkOverlayToSvg（和匯出、內嵌同一份圖），PDF 由 pdfRaster 畫；權限同 getNode（readableNote）與 getAttachment（canReadMedia）。畫好的圖依內容雜湊存在 pagePictureCache，有容量上限。AI 工具 getNotePage 就是它。"
+    },
+    {
+      "id": "pdf-raster",
+      "need": "伺服器要把 PDF 的某一頁畫成圖、或知道 PDF 有幾頁",
+      "area": "後端",
+      "entry": [
+        {
+          "file": "packages/backend/src/services/pdfRaster.ts",
+          "exports": [
+            "rasterizePdfPage",
+            "pdfPageCount",
+            "pdfPageTextLayer",
+            "PdfRasterError"
+          ]
+        }
+      ],
+      "use": "import { rasterizePdfPage } from \"./services/pdfRaster.js\"; const page = await rasterizePdfPage(Buffer.from(\"%PDF-1.4\"), 1, 1600); void page.png; // 失敗丟 PdfRasterError（pdf_unreadable、page_out_of_range、render_timeout、render_unavailable）",
+      "replaces": "在別處 import @embedpdf/pdfium、pdf.js 或呼叫系統的 pdftoppm",
+      "rules": [],
+      "why": "PDFium（WebAssembly，免原生編譯，桌面版與自架都只要 npm ci）在獨立的 worker thread 裡畫，超過時間就終止，同時最多畫兩頁，不會卡住伺服器；沒內嵌字型的文字要給備用字型才畫得出來，這件事只在裡面處理。"
+    },
+    {
+      "id": "note-page-hint",
+      "need": "要告訴讀筆記文字的模型「這則筆記有頁面，可以用 getNotePage 看圖」",
+      "area": "後端",
+      "entry": [
+        {
+          "file": "packages/backend/src/services/notePageHint.ts",
+          "exports": [
+            "notePageHint",
+            "notePageLines"
+          ]
+        }
+      ],
+      "use": "import { notePageLines } from \"./services/notePageHint.js\"; const lines = await notePageLines(\"<workspace id>\", [\"<note id>\"]); // 有頁面的筆記才有一行",
+      "replaces": "在 getNode、harness 的筆記區塊各寫一句提示",
+      "rules": [],
+      "why": "getNode 的 pdf_note 與 harness（AI 面板、@提及）的筆記區塊說同一句話；放在 agentTools 之外，harness 才不必載入工具 registry（避免循環 import）。"
+    },
+    {
       "id": "note-place",
       "need": "要讀或寫一則筆記的地點、解析使用者貼的 Google 地圖連結",
       "area": "共用邏輯",

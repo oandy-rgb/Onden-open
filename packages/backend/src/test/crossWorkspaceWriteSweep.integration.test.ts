@@ -135,6 +135,7 @@ const OK_2XX: Array<{ route: string; reason: string }> = [
   { route: "PATCH /api/workspace/time", reason: "the caller's own calendar clock; names nothing of A" },
   { route: "POST /api/actors", reason: "creates an agent in the caller's own workspace; the request names nothing of A" },
   { route: "DELETE /api/actors/:id", reason: "removing a person who is not in the caller's workspace is a no-op (services/actors.removeActor: absent -> ok); A's member is untouched (snapshot unchanged)" },
+  { route: "POST /api/oauth/register", reason: "a program registers in the caller's own workspace, before anyone allowed it anything; the request names nothing of A" },
   { route: "POST /api/invites/claim", reason: "answers the caller's own identity; reads and writes nothing" },
   { route: "POST /api/media", reason: "stores a file in the caller's own workspace; the request names nothing of A" },
   { route: "POST /api/history/deleted/purge", reason: "answers 200 with one result per item; the item naming A's note is a refusal inside it (purgeDeletedEach), and A's rows are unchanged (snapshot)" },

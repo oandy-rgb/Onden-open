@@ -10,6 +10,7 @@ import {
 } from "../services/agentTools/rateLimit.js";
 
 beforeEach(() => _resetRateLimits());
+afterEach(() => { vi.useRealTimers(); });
 
 describe("checkRateLimit", () => {
   it("allows up to the limit, then throws RateLimitError", async () => {
@@ -101,3 +102,26 @@ describe("pluggable limiter", () => {
 });
 
 afterEach(() => _resetRateLimits());
+
+describe("InMemoryRateLimiter forgets callers who have gone quiet", () => {
+  it("does not keep one entry per address for ever", async () => {
+    vi.useFakeTimers();
+    const limiter = new InMemoryRateLimiter(60_000);
+    for (let i = 0; i < 1000; i++) await limiter.check(`address-${i}`, 5);
+    expect(limiter.size).toBe(1000);
+    vi.advanceTimersByTime(61_000);
+    await limiter.check("later", 5);
+    expect(limiter.size).toBe(1);
+  });
+
+  it("keeps a caller still inside its window", async () => {
+    vi.useFakeTimers();
+    const limiter = new InMemoryRateLimiter(60_000);
+    await limiter.check("a", 1);
+    vi.advanceTimersByTime(30_000);
+    await limiter.check("b", 1);
+    vi.advanceTimersByTime(31_000);
+    await limiter.check("c", 1);
+    await expect(limiter.check("b", 1)).rejects.toThrow(RateLimitError);
+  });
+});

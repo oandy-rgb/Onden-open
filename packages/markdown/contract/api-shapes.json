@@ -7,6 +7,63 @@
         "deleted": "boolean"
       }
     },
+    "GET /.well-known/oauth-authorization-server": {
+      "status": 200,
+      "shape": {
+        "authorization_endpoint": "string",
+        "authorization_response_iss_parameter_supported": "boolean",
+        "client_id_metadata_document_supported": "boolean",
+        "code_challenge_methods_supported": [
+          "string"
+        ],
+        "device_authorization_endpoint": "string",
+        "grant_types_supported": [
+          "string"
+        ],
+        "issuer": "string",
+        "registration_endpoint": "string",
+        "response_types_supported": [
+          "string"
+        ],
+        "scopes_supported": [
+          "string"
+        ],
+        "token_endpoint": "string",
+        "token_endpoint_auth_methods_supported": [
+          "string"
+        ]
+      }
+    },
+    "GET /.well-known/oauth-protected-resource": {
+      "status": 200,
+      "shape": {
+        "authorization_servers": [
+          "string"
+        ],
+        "bearer_methods_supported": [
+          "string"
+        ],
+        "resource": "string",
+        "scopes_supported": [
+          "string"
+        ]
+      }
+    },
+    "GET /.well-known/oauth-protected-resource/api/mcp/protocol": {
+      "status": 200,
+      "shape": {
+        "authorization_servers": [
+          "string"
+        ],
+        "bearer_methods_supported": [
+          "string"
+        ],
+        "resource": "string",
+        "scopes_supported": [
+          "string"
+        ]
+      }
+    },
     "GET /api/actors": {
       "status": 200,
       "shape": [
@@ -4344,6 +4401,7 @@
     "GET /api/nodes/:id/export.html": "html download",
     "GET /api/nodes/:id/ink-change": "answered 404 for the seeded ids; no success shape recorded",
     "GET /api/nodes/search": "pgroonga full-text search",
+    "GET /api/oauth/authorize": "answered 400 for the seeded ids; no success shape recorded",
     "GET /api/peer/media/:filename": "binary file (a device's credential only; routes/peer.ts, the attachment rail)",
     "GET /api/peer/snapshot": "lines of JSON, one message a line, as GET /api/snapshot (a device's credential only; services/peerAdmission.ts peerSnapshot)",
     "GET /api/push/key": "answered 404 for the seeded ids; no success shape recorded",

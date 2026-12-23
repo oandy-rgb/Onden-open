@@ -1,0 +1,73 @@
+/* The consent page (ConnectScreen.tsx): one column on the page itself, rows like a settings card. */
+/* A full-window page like the sign-in gate (.login-gate: height, ground, safe areas), but one column from the top. */
+.login-gate.connect-page { flex-direction: column; justify-content: flex-start; padding-bottom: 0; container-type: inline-size; }
+.connect-column, .connect-form { display: flex; flex-direction: column; gap: var(--ac-space-8); width: 100%; min-width: 0; }
+.connect-column { max-width: var(--ac-width-md); margin-block: auto; }
+.connect-body { display: flex; flex-direction: column; gap: var(--ac-space-6); min-width: 0; }
+
+.connect-marks { display: flex; justify-content: center; align-items: center; gap: var(--ac-space-5); }
+.connect-mark { display: flex; justify-content: center; align-items: center; width: var(--ac-space-10); height: var(--ac-space-10); border-radius: var(--ac-radius-lg); }
+span.connect-mark { border: var(--ac-border-thin) solid var(--ac-line); background: var(--ac-surface); color: var(--ac-ink); }
+.connect-dots { display: flex; gap: var(--ac-space-2); }
+.connect-dots i { width: var(--ac-space-2); height: var(--ac-space-2); border-radius: var(--ac-radius-full); background: var(--ac-faint); }
+
+.connect-heading { display: flex; flex-direction: column; gap: var(--ac-space-4); text-align: center; }
+.connect-title { margin: 0; text-align: center; font-size: var(--ac-fs-h3); font-weight: var(--ac-fw-semibold); line-height: var(--ac-lh-ui); color: var(--ac-ink); text-wrap: balance; overflow-wrap: anywhere; }
+.connect-sub { margin: 0; font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); color: var(--ac-muted); text-align: center; overflow-wrap: anywhere; }
+/* The answer leaves this computer for a website: the one line that must not be missed. */
+.connect-website {
+  display: flex; justify-content: center; align-items: center; gap: var(--ac-space-4); margin: 0; padding: var(--ac-space-4) var(--ac-space-5);
+  border: var(--ac-border-thin) solid var(--ac-danger); border-radius: var(--ac-radius-md);
+  font-size: var(--ac-fs-ui); font-weight: var(--ac-fw-semibold); line-height: var(--ac-lh-ui); color: var(--ac-danger); overflow-wrap: anywhere;
+}
+.connect-website svg { flex: none; }
+.connect-website span { min-width: 0; }
+
+.connect-card { border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-bg); }
+.connect-row {
+  position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--ac-space-5);
+  min-height: var(--ac-tap); padding: var(--ac-space-2) var(--ac-space-6); font-size: var(--ac-fs-ui); color: var(--ac-ink);
+}
+.connect-row ~ .connect-row { border-top: var(--ac-border-thin) solid var(--ac-line); }
+.connect-row-icon { display: inline-flex; color: var(--ac-muted); }
+.connect-row-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.connect-row-value { flex: 0 1 auto; min-width: 0; font-size: var(--ac-fs-small); color: var(--ac-muted); text-align: end; overflow-wrap: anywhere; }
+.connect-row-chevron { flex: none; color: var(--ac-muted); }
+/* The native list lies over its row, unseen: a press anywhere on the row opens it, and the keyboard reaches it. */
+.connect-row-pick { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.connect-row:has(.connect-row-pick:focus-visible) { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
+/* A line of its own under the row's name, clear of the list laid over the row. */
+.connect-row-hint { flex-basis: 100%; margin: 0; padding-block-end: var(--ac-space-4); padding-inline-start: var(--ac-space-9); font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); color: var(--ac-muted); }
+.connect-row:has(.connect-row-hint) { padding-block-start: var(--ac-space-5); }
+.connect-row-name {
+  flex: 2; min-width: 0; align-self: stretch; padding: 0; border: 0; border-radius: var(--ac-radius-sm); background: transparent;
+  color: var(--ac-muted); font: inherit; font-size: var(--ac-fs-small); text-align: end; text-overflow: ellipsis;
+}
+.connect-row-name:focus { color: var(--ac-ink); }
+.connect-row--closed .connect-row-text, .connect-row--closed .connect-row-value { color: var(--ac-faint); }
+/* The shared switch's off track is too faint to find on this page. */
+.connect-row .ui-switch[aria-checked="false"] { background: var(--ac-field-line); }
+
+.connect-spaces { display: flex; flex-direction: column; gap: var(--ac-space-4); }
+.connect-section { margin: 0; padding-inline: var(--ac-space-6); font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
+.connect-warning { margin: 0; padding-inline: var(--ac-space-6); font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); color: var(--ac-danger); scroll-margin-bottom: calc(var(--ac-tap) * 2); }
+
+.connect-code {
+  width: 100%; min-height: var(--ac-tap); padding: var(--ac-space-4); border: var(--ac-border-thin) solid var(--ac-field-line); border-radius: var(--ac-radius-md);
+  background: var(--ac-bg); color: var(--ac-ink); text-align: center; text-transform: uppercase; letter-spacing: var(--onden-tracking-wide);
+}
+
+.connect-actions { display: grid; grid-template-columns: 2fr 3fr; gap: var(--ac-space-5); padding-bottom: max(var(--ac-space-8), var(--onden-safe-bottom)); }
+.connect-actions--one { grid-template-columns: 1fr; }
+.connect-actions .ui-btn { min-height: var(--ac-tap); }
+.connect-actions .ui-btn--secondary { border-color: var(--ac-field-line); background: transparent; }
+.connect-actions .ui-btn--secondary:hover { background: var(--ac-overlay-hover); }
+.connect-actions .ui-btn[aria-disabled="true"] { opacity: var(--ac-opacity-disabled); cursor: default; }
+
+/* A phone: full width, and the two buttons stay at the bottom of the screen under the thumb. */
+@container (max-width: 600px) {
+  .connect-column { flex: 1; margin-block: 0; }
+  .connect-form { flex: 1; }
+  .connect-body { margin-block: auto; }
+  .connect-actions { position: sticky; bottom: 0; padding-block: var(--ac-space-4) max(var(--ac-space-6), var(--onden-safe-bottom)); background: var(--ac-bg); }
+}

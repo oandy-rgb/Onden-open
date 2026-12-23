@@ -8,6 +8,10 @@ import type { AiRole, Availability } from "../types.js";
 export const MAX_TURNS = 12;
 /** Cap on one model reply, in tokens. */
 export const MAX_OUTPUT_TOKENS = 16_000;
+/** Pictures one session may send the model (tool results: getNotePage, getAttachment), and their bytes in all. Every
+ *  later turn sends them again, so these keep a conversation's requests well under a service's request size. */
+export const MAX_IMAGES_PER_SESSION = 8;
+export const MAX_IMAGE_BYTES_PER_SESSION = 12 * 1024 * 1024;
 
 /** Tokens (in + out) used by this role's api sessions since the start of the current UTC month. The monthly limit is counted in tokens. */
 export async function monthTokensUsed(agentActorId: string): Promise<number> {

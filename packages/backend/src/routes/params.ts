@@ -25,6 +25,14 @@ export async function readJsonBody(c: Context, opts: { optional?: boolean } = {}
   return parseUnambiguousJson(text);
 }
 
+/** A small body as text (a form, or JSON from a caller nobody has signed in): null when it is longer than `maxChars`,
+ *  and not read at all when it says so itself. */
+export async function readShortBody(c: Context, maxChars: number): Promise<string | null> {
+  if (Number(c.req.header("content-length") ?? 0) > maxChars) return null;
+  const text = await c.req.text();
+  return text.length > maxChars ? null : text;
+}
+
 /** `schema.parse` of the request body: bad JSON or a body the schema refuses is a 400. */
 export async function parseBody<S extends z.ZodType>(c: Context, schema: S, opts: { optional?: boolean } = {}): Promise<z.output<S>> {
   return schema.parse(await readJsonBody(c, opts));

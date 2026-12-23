@@ -1,17 +1,15 @@
 import sharp from "sharp";
 import { z } from "zod";
 import { MEDIA_TYPES, mediaTypeOf, cutToUnits } from "@onden/markdown";
-import { pool } from "../../db.js";
-import { readableScopeSql } from "../readPolicy.js";
 import { canReadMedia } from "../mediaAccess.js";
 import { mediaFiles } from "../mediaFiles.js";
 import { bodyMediaIds, mediaSize, refToMediaId, type NoteAttachment } from "./attachmentRefs.js";
 import type { AgentTool } from "./types.js";
-import { SHOWN_MARKDOWN_OF_N } from "../shownBodySql.js"; // the text a note shows (services/shownBody.ts)
+import { readableNote } from "./readableNote.js";
 
 // Fetch one file a note's body references (a phone screenshot pasted into a
 // bug note, say). Two gates, both must pass:
-//   1. the caller reads the note — the same readableScopeSql as getNode, so a
+//   1. the caller reads the note — the same readableNote lookup as getNode, so a
 //      note it cannot read resolves to null, indistinguishable from not-found;
 //   2. the note's own body references the file (attachmentRefs.bodyMediaIds),
 //      and canReadMedia agrees — a file owned by another, unreadable note does
@@ -53,13 +51,8 @@ export const getAttachment: AgentTool<z.infer<typeof Args>, GetAttachmentResult>
     "Use getNode to see a note's attachments.",
   inputSchema: Args,
   async handler({ nodeId, ref }, { workspaceId, actor }) {
-    const params: unknown[] = [workspaceId, nodeId];
-    const scope = readableScopeSql(actor, "n", params);
-    const node = (await pool.query<{ markdown: string | null }>(
-      `SELECT ${SHOWN_MARKDOWN_OF_N} AS markdown FROM content_nodes n
-        WHERE n.workspace_id = $1 AND n.id = $2 AND ${scope}`,
-      params,
-    )).rows[0];
+    // The one lookup getNode uses (readableNote): it reads through q(), so it also works inside an api session's transaction.
+    const node = await readableNote(actor, workspaceId, { id: nodeId });
     if (!node) return null;
 
     const id = refToMediaId(ref);

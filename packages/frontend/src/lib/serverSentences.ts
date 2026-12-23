@@ -16,6 +16,22 @@ const INVALID = "The request wasn't valid.";
  *  contract as SERVER_ERROR_MESSAGES; test/serverErrors.test.ts checks that every code
  *  the backend sends is in one of the two tables, and in neither twice. */
 const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
+  // Signing an AI program in. The OAuth codes are answered to programs; the consent page words its own refusals, and if one
+  // of these is ever shown it is one of these plain words.
+  slow_down: "Too many requests. Try again in a moment.",
+  temporarily_unavailable: "Too many requests. Try again in a moment.",
+  invalid_request: "The request wasn't valid.",
+  invalid_client_metadata: "The request wasn't valid.",
+  invalid_client: "The request wasn't valid.",
+  invalid_redirect_uri: "The request wasn't valid.",
+  invalid_target: "The request wasn't valid.",
+  unsupported_grant_type: "The request wasn't valid.",
+  invalid_ai: "The request wasn't valid.",
+  invalid_duration: "The request wasn't valid.",
+  invalid_spaces: "The request wasn't valid.",
+  access_denied: "You don't have permission to do that.",
+  connect_request_gone: "It no longer exists, or you can't see it.",
+  agent_not_found: "It no longer exists, or you can't see it.",
   search_query_too_long: "Search for a shorter text: 200 characters at most.",
   // Live editing (experiment, modules/collab): the editor branches on these codes and shows its own sentences; if one is ever shown,
   // it is one of these plain words.
@@ -269,6 +285,8 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   session_not_removable: "A temporary session can't be removed from the members. End it instead.",
   session_irreversible: "A temporary session can't do what can't be undone. Do it on your own device.",
   body_too_large: "That request is too large.",
+  // A PDF page drawn for an AI (services/pdfRaster.ts): the AI's tool answers it in its own words; if it is ever shown, it is this one.
+  render_timeout: "Drawing this page took too long. Try again.",
   ambiguous_json: "That request couldn't be read: a field was given twice.",
   // Syncing between a person's own devices (refusals between servers and devices; a person sees them only when a sync or a join fails).
   too_long: "That text is too long.",

@@ -101,6 +101,33 @@ describe.each(FORMATS)("$protocol adapter", (f) => {
     expect(JSON.stringify(bodies[0])).toContain("getNode");
   });
 
+  it("a tool result's picture reaches the service in the format's own shape (v1Messages: in the tool result; v1ChatCompletions: a user message after the tool messages)", async () => {
+    let sent: any;
+    const url = await serve((_req, body, res) => { sent = body; json(res, f.text("I see a square")); });
+    const picture = { mime: "image/png", dataBase64: "iVBORw0KGgoPAGE2" };
+    await protocolClient(f.protocol, { baseUrl: url, apiKey: "k-secret-1" }).turn(request({
+      turns: [
+        { role: "user", text: "what is on page 2?" },
+        { role: "assistant", text: "", toolCalls: [{ id: "call_1", name: "getNotePage", input: { page: 2 } }, { id: "call_2", name: "getNode", input: {} }] },
+        { role: "tool", results: [{ callId: "call_1", text: "Page 2 of 5", isError: false, images: [picture] }, { callId: "call_2", text: "note text", isError: false }] },
+      ],
+    }));
+    if (f.protocol === "v1_messages") {
+      const results = sent.messages.at(-1).content;
+      expect(results[0]).toEqual({ type: "tool_result", tool_use_id: "call_1", content: [
+        { type: "text", text: "Page 2 of 5" },
+        { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgoPAGE2" } },
+      ] });
+      expect(results[1]).toEqual({ type: "tool_result", tool_use_id: "call_2", content: "note text" }); // no picture: plain text as before
+    } else {
+      const roles = sent.messages.map((m: any) => m.role);
+      expect(roles.slice(-3)).toEqual(["tool", "tool", "user"]); // both tool messages first, then the pictures
+      expect(sent.messages.at(-3)).toEqual({ role: "tool", tool_call_id: "call_1", content: expect.stringContaining("the next message") });
+      expect(sent.messages.at(-2)).toEqual({ role: "tool", tool_call_id: "call_2", content: "note text" });
+      expect(sent.messages.at(-1).content).toContainEqual({ type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0KGgoPAGE2" } });
+    }
+  });
+
   it("a streamed reply gives the text piece by piece, then the same result shape", async () => {
     let sentBody: any;
     const url = await serve((_req, body, res) => { sentBody = body; sse(res, f.stream("streamed text")); });

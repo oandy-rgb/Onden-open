@@ -32,7 +32,7 @@ export function isForbiddenAddress(ip: string): boolean {
 
 /** Expand an IPv6 literal to its 8 16-bit groups (numbers), or null if it
  *  can't be parsed. Handles `::` compression and an embedded IPv4 tail. */
-function v6Groups(ip: string): number[] | null {
+export function v6Groups(ip: string): number[] | null {
   let s = ip.toLowerCase().split("%")[0]; // drop any zone id
   // Fold a dotted-decimal IPv4 tail (::ffff:127.0.0.1) into two hex groups so a
   // single parser covers every textual form of an embedded v4.

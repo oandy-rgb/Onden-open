@@ -1,5 +1,9 @@
 import { NOTE_PAGES_ATTR, PDF_LINES_ATTR } from "@onden/markdown/contract";
 import { decodeNotePages, decodePdfLines, pdfPageText } from "@onden/markdown/note-pages";
+import { notePageHint } from "./notePageHint.js";
+
+/** getNode's pdf_note says it without the id (the result has it). */
+const PAGES = notePageHint();
 
 /** Whether a note's pages (`note_pages`) include a PDF's. */
 const hasPdfPages = (notePages: string | undefined): boolean => {
@@ -30,14 +34,14 @@ export function pdfNoteSummary(attributes: ReadonlyArray<{ key: string; value?: 
   if (attributes.some((a) => a.key === "pdf_url")) {
     const chars = (markdown ?? "").trim().length;
     return chars > 0
-      ? `This note is a PDF file. Its body holds ${chars} characters of text extracted from it (page pictures and handwriting on it are not available).`
-      : "This note is a PDF file, but no text could be extracted from it (a scan or pictures only), and the file itself cannot be opened by this tool.";
+      ? `This note is a PDF file. Its body holds ${chars} characters of text extracted from it. ${PAGES}`
+      : `This note is a PDF file, but no text could be extracted from it (a scan or pictures only). ${PAGES}`;
   }
   if (!hasPdfPages(attributes.find((a) => a.key === NOTE_PAGES_ATTR)?.value)) return null;
   const chars = pdfText.trim().length;
   const recognised = recognisedTextNote(attributes);
   const ocr = recognised ? ` ${recognised}` : "";
   return chars > 0
-    ? `This note's pages are a PDF file. The ${chars} characters of text extracted from it are in pdf_text; the body is the person's own writing (page pictures and handwriting are not available).${ocr}`
-    : "This note's pages are a PDF file, but no text could be extracted from it (a scan or pictures only), and the file itself cannot be opened by this tool.";
+    ? `This note's pages are a PDF file. The ${chars} characters of text extracted from it are in pdf_text; the body is the person's own writing. ${PAGES}${ocr}`
+    : `This note's pages are a PDF file, but no text could be extracted from it (a scan or pictures only). ${PAGES}`;
 }

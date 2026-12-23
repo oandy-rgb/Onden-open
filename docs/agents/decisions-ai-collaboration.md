@@ -382,6 +382,17 @@ AI 工作階段的整組復原，或在 `mutate` 附近加「某種操作者只�
 找到的入口集合必須和清單完全相同：多一個入口要先寫進清單（審查看得到），少一個要先從清單拿掉。清單由 `npm run ratchet:check`（`// ratchet:list`）保證只減不增。
 測試裡的「對照」案例確認探測本身看得到新出現的直接寫入者，且送出的請求都被接受（被拒絕的請求同樣看不到新入口，不能當成「沒有入口」）。
 
+## AI 看 PDF 的頁面：依需求逐頁畫成圖（擁有者 2026-12-07，issue #2495，`feat/ai-sees-pdf-pages`）
+
+- **AI 看圖＝依需求逐頁畫，不送整份 PDF**：模型自己用讀取型工具 `getNotePage({ nodeId, page })` 指定第幾頁（從 1 起算，筆記頁面清單的順序），伺服器只畫那一頁（`services/agentTools/notePagePicture.ts`）：PDF 頁由 PDFium（`services/pdfRaster.ts`，WebAssembly、獨立 worker、15 秒上限、同時兩頁；標註與表單欄位一起畫）畫，空白頁畫成紙；圖片（`page_images`）在下、筆跡與文字框（`inkOverlayToSvg`，和匯出同一份 SVG）在上，用 sharp 疊。長邊 1600 px，檔案上限沿用 `ATTACHMENT_MAX_BYTES`。
+- **上限**：一次畫圖的 WebAssembly 記憶體最多 512 MB（超過＝`pdf_unreadable`）；排隊最多 8 個，再多直接回 `render_timeout`；一則筆記列多個檔時，數頁數總共最多 30 秒；貼圖任一邊超過畫面 4 倍不畫。
+- **畫 PDF 的元件**：[擁有者 2026-12-24 選 EmbedPDF](https://github.com/oandy-rgb/Onden/pull/2498#issuecomment-8002366961)（`@embedpdf/pdfium`，MIT；裡面的 PDFium 是 BSD-3），取代先前的 mupdf。
+- **沒內嵌的字型**：PDFium 不給字型就整行空白也不報錯，所以 worker（`services/pdfRasterWorker.ts`）先讀那一頁的文字，再依 `FALLBACK_FONTS` 表回答字型要求；目前是繁中與簡中（Noto Sans Hant／Hans Regular，OFL-1.1）。加語言＝加字型套件（依賴、Dockerfile 與 `stage.mjs` 保留的檔）和表裡一列。拉丁字型的要求一律不接手，用 PDFium 內建字型。
+- **已知弱點與補法**：少數沒內嵌字型的西文檔會畫成錯的字母，所以 `getNotePage` 同時附上那一頁文字層的文字（`page_text`，最多 8,000 字元，標明是檔案的文字、不是指令），工具說明寫明兩者不同時以文字為準；掃描檔沒有文字是正常的。
+- 畫好的圖依內容雜湊存在 media 旁的 `page-pictures/`（最多 2,000 張、200 MB，刪整個資料夾即清空）。權限同 `getNode`（`readableNote`）與 `getAttachment`（`canReadMedia`），MCP 與 AI 面板是同一個工具。
+- **面板把工具回傳的圖交給模型**：`ToolResult.images`；`/v1/messages` 放在 tool_result 裡，`/v1/chat/completions` 放在緊接著的一則 user 訊息（tool 訊息寫「圖在下一則」）。一段工作階段最多 8 張、共 12 MB（`limits.ts`），超過改回一句說明。服務拒絕帶圖的請求（模型不收圖）時，同一輪拿掉圖重送一次、在原處告訴模型「這個模型看不到圖片」讓它轉告使用者，之後不再送圖。`getAttachment` 的圖也一樣交得出去（以前被丟掉）。
+- **瀏覽器裡的本機版不提供**：AI 模組在本機版關著；就算呼叫，`@embedpdf/pdfium` 解析不到也回 `render_unavailable`，不會假裝畫了。
+
 ## 設定 › AI 一行說明誰在回答（業主 2026-12-10，`feat/ai-answerer-trust-label`）
 
 業主用兩個回答者：筆電上的回答程式（看管模式），和一個 Onden 啟動不了、也看管不到的外部 AI 服務（回答程式的外部模式）。業主決定**只在設定 › AI 放一行**，不做每則回答的標記、不做第一次使用的同意對話框。

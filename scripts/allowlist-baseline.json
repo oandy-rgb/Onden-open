@@ -58,7 +58,6 @@
     "services/agentSessionMemory.ts": 5,
     "services/agentSessionStore.ts": 7,
     "services/agentTokens.ts": 6,
-    "services/agentTools/getAttachment.ts": 1,
     "services/agentTools/getNode.ts": 2,
     "services/agentTools/queryView.ts": 1,
     "services/agentTools/rateLimit.ts": 8,

@@ -18,6 +18,7 @@ import type { ActorCtx } from "../../types.js";
 import { liveNodeSql } from "../../spine/nodeSql.js";
 import { SHOWN_MARKDOWN_OF_CONTENT_NODES, SHOWN_MARKDOWN_OF_C } from "../shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 import { taskLinesShown } from "../taskLineDisplay.js";
+import { notePageLines } from "../notePageHint.js";
 import { FOCUS_NOTE_BLOCK_UNITS, NOTE_BLOCK_UNITS, notePdfsForAi, noteTextForAi } from "../noteTextForAi.js";
 import { regionQuotesOf, withRegionQuoteText } from "../regionQuotes.js";
 
@@ -163,6 +164,7 @@ export async function gatherSearch(
       )
     : { rows: [] as Array<{ id: string; title: string; slug: string; markdown: string }> };
   const bodyById = new Map(bodies.rows.map((r) => [r.id, r]));
+  const pageLines = await notePageLines(workspaceId, bodies.rows.map((r) => r.id)); // a note with pages says how to look at one
   const pdfs = await notePdfsForAi(workspaceId, bodies.rows);
 
   // Any URL the user put in the question is explicit context.
@@ -178,7 +180,7 @@ export async function gatherSearch(
     const n = sources.length + 1;
     sources.push({ n, kind: "node", id: h.id, slug: h.slug, title: h.title });
     // A task line shows its task's status, as every reader does (services/taskLineDisplay.ts); a PDF note adds its PDF's text.
-    blocks.push(`[${n}] "${body.title}" (note)\n${noteTextForAi(await noteBlockBody(workspaceId, h.id, body.markdown, readable), pdfs.get(h.id) ?? null, NOTE_BLOCK_UNITS)}`);
+    blocks.push(`[${n}] "${body.title}" (note)\n${noteTextForAi(await noteBlockBody(workspaceId, h.id, body.markdown, readable), pdfs.get(h.id) ?? null, NOTE_BLOCK_UNITS)}${pageLine(pageLines, h.id)}`);
   }
   for (const w of pages) {
     const n = sources.length + 1;
@@ -187,6 +189,9 @@ export async function gatherSearch(
   }
   return { sources, blocks, ...(blockedSpaceIds.length ? { blockedSpaceIds } : {}) };
 }
+
+/** The line a note with pages ends its block with (notePageHint.ts), after the cut so it is never cut off. */
+const pageLine = (lines: Map<string, string>, id: string): string => (lines.has(id) ? `\n${lines.get(id)}` : "");
 
 /** The notes the actor may read AND send out (external_ai), as numbered
  *  sources in the given order. A PDF note's block carries its PDF's text
@@ -204,6 +209,7 @@ async function numberedNotes(workspaceId: string, actor: ActorCtx | null, ids: s
       )).rows
     : [];
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const pageLines = await notePageLines(workspaceId, rows.map((r) => r.id)); // only notes already allowed out (aiReadable above)
   const pdfs = await notePdfsForAi(workspaceId, rows);
   const sources: Source[] = [];
   const blocks: string[] = [];
@@ -216,7 +222,8 @@ async function numberedNotes(workspaceId: string, actor: ActorCtx | null, ids: s
     // The open note carries the id the note tools take: editing or commenting on it needs no search for it first.
     const kind = row.id === focus ? `note, id ${row.id}` : "note";
     // A task line shows its task (taskLineDisplay.ts).
-    blocks.push(`[${n}] "${row.title}" (${kind})\n${noteTextForAi(await noteBlockBody(workspaceId, row.id, row.markdown, readable), pdfs.get(row.id) ?? null, limit)}`);
+    blocks.push(`[${n}] "${row.title}" (${kind})
+${noteTextForAi(await noteBlockBody(workspaceId, row.id, row.markdown, readable), pdfs.get(row.id) ?? null, limit)}${pageLine(pageLines, row.id)}`);
   }
   return { sources, blocks, ...(blockedSpaceIds.length ? { blockedSpaceIds } : {}) };
 }

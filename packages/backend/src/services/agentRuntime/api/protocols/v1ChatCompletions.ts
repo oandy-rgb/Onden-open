@@ -7,13 +7,31 @@ import {
 
 const headers = (apiKey: string) => ({ authorization: `Bearer ${apiKey}` });
 
+/** Told in a tool message whose picture goes in the next message, and at the head of that message. */
+const PICTURE_NEXT = "(The picture this tool returned is in the next message.)";
+const PICTURES_HEADING = "The pictures returned by the tool calls above, in order:";
+
 function toMessages(system: string, turns: Turn[]): unknown[] {
   const out: unknown[] = [{ role: "system", content: system }];
   for (const turn of turns) {
     if (turn.role === "user") out.push({ role: "user", content: turn.jpeg ? [
       { type: "text", text: turn.text }, { type: "image_url", image_url: { url: `data:image/jpeg;base64,${turn.jpeg}` } },
     ] : turn.text });
-    else if (turn.role === "tool") for (const r of turn.results) out.push({ role: "tool", tool_call_id: r.callId, content: r.isError ? `Error: ${r.text}` : r.text });
+    else if (turn.role === "tool") {
+      // A tool message carries text only on most services: the pictures follow in one user message, right after the
+      // tool messages (a user message between them would break the assistant's tool calls apart).
+      const images = turn.results.flatMap((r) => r.images ?? []);
+      for (const r of turn.results) {
+        const text = r.isError ? `Error: ${r.text}` : r.text;
+        out.push({ role: "tool", tool_call_id: r.callId, content: r.images?.length ? `${text}\n${PICTURE_NEXT}` : text });
+      }
+      if (images.length > 0) {
+        out.push({
+          role: "user",
+          content: [{ type: "text", text: PICTURES_HEADING }, ...images.map((image) => ({ type: "image_url", image_url: { url: `data:${image.mime};base64,${image.dataBase64}` } }))],
+        });
+      }
+    }
     else {
       out.push({
         role: "assistant", content: turn.text || null,

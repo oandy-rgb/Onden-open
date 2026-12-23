@@ -150,6 +150,16 @@ export interface AgentTokens {
   token_hash: string;
 }
 
+export interface AgentTokenSignIns {
+  access_expires_at: Timestamp;
+  client_id: string;
+  previous_refresh_hash: string | null;
+  refresh_family_hash: string | null;
+  refresh_hash: string | null;
+  rotated_at: Generated<Timestamp>;
+  token_id: string;
+}
+
 export interface AiCredentials {
   base_url: string;
   created_at: Generated<Timestamp>;
@@ -743,6 +753,37 @@ export interface NoteVersionsWaiting {
   workspace_id: string;
 }
 
+export interface OauthClients {
+  client_id: string;
+  client_name: string;
+  created_at: Generated<Timestamp>;
+  redirect_uris: string[];
+  registered_address: Generated<string>;
+  workspace_id: string;
+}
+
+export interface OauthRequests {
+  asked_access: string;
+  client_id: string;
+  client_name: string;
+  client_site: string | null;
+  code_challenge: string | null;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  kind: string;
+  last_polled_at: Timestamp | null;
+  owner_opened_at: Timestamp | null;
+  redirect_uri: string | null;
+  requester_address: string;
+  secret_hash: string | null;
+  state: string | null;
+  status: Generated<string>;
+  token_id: string | null;
+  user_code_hash: string | null;
+  workspace_id: string;
+}
+
 export interface Outbox {
   attempts: Generated<number>;
   created_at: Generated<Timestamp>;
@@ -1174,6 +1215,7 @@ export interface DB {
   agent_runners: AgentRunners;
   agent_session_events: AgentSessionEvents;
   agent_sessions: AgentSessions;
+  agent_token_sign_ins: AgentTokenSignIns;
   agent_tokens: AgentTokens;
   ai_credentials: AiCredentials;
   ai_edit_suggestion_items: AiEditSuggestionItems;
@@ -1224,6 +1266,8 @@ export interface DB {
   note_version_positions: NoteVersionPositions;
   note_versions: NoteVersions;
   note_versions_waiting: NoteVersionsWaiting;
+  oauth_clients: OauthClients;
+  oauth_requests: OauthRequests;
   outbox: Outbox;
   owner_member_migration_log: OwnerMemberMigrationLog;
   participant_sessions: ParticipantSessions;

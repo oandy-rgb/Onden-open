@@ -253,6 +253,11 @@ const BODY_FILL: Record<string, BodyFill> = {
   "POST /api/inbox/failed-effects/kinds/:kind/:action{retry|dismiss}": none,
   "POST /api/inbox/groups/:root_event_id/:decision{approve|reject}": none,
   "POST /api/invites/claim": json(() => ({ token: "nosuchtoken" })),
+  "POST /api/oauth/register": json(() => ({ client_name: `wpm program ${STAMP}`, redirect_uris: ["http://127.0.0.1:1/callback"] })),
+  "POST /api/oauth/device_authorization": json(() => ({ client_id: "ondc_nosuch" })),
+  "POST /api/oauth/token": json(() => ({ grant_type: "refresh_token" })),
+  "POST /api/oauth/requests/read": json(() => ({ id: randomUUID() })),
+  "POST /api/oauth/requests/answer": json(() => ({ id: randomUUID(), choice: { allow: false } })),
   "POST /api/mcp/sessions/:id/claim": none,
   "POST /api/mcp/sessions/:id/events": json(() => ({ seq: 1, kind: "ack" })),
   "POST /api/mcp/sessions/:id/finish": json(() => ({ status: "failed" })),
@@ -376,6 +381,19 @@ const ALLOW: Record<string, Allow> = {
   },
   "POST /api/peer/pair/collect": {
     reason: "public while the own-node transport is on (app.ts PEER_PUBLIC_PATHS): the device that holds a request's secret takes its credential; without that secret every caller is told the request is unknown (404)",
+    skip: ["anonymous"],
+  },
+  "POST /api/oauth/register": {
+    reason: "public (app.ts SIGN_IN_PATHS): an AI program registers before anyone has signed it in; rate limited and capped, and a registration can do nothing until the owner allows it (aiSignIn.integration.test.ts)",
+    skip: ["anonymous"],
+    may2xx: [...MEMBERS],
+  },
+  "POST /api/oauth/device_authorization": {
+    reason: "public (app.ts SIGN_IN_PATHS): a registered program asks for a code for the owner to type; it writes one request that runs out in 10 minutes",
+    skip: ["anonymous"],
+  },
+  "POST /api/oauth/token": {
+    reason: "public (app.ts SIGN_IN_PATHS): the program collects or renews with a secret only it holds; without one every caller is refused",
     skip: ["anonymous"],
   },
   "POST /api/csp-report": {
@@ -513,6 +531,8 @@ const KNOWN_GAPS: Record<string, { legs: ("viewer" | "editor")[]; comment: strin
 // each is named; the sweep fails on any other route that is not refused by a
 // 403 / 404.
 const UNREACHED: Record<string, string> = {
+  "POST /api/oauth/device_authorization": "a public OAuth endpoint: who is signed in plays no part; an unknown program is refused in OAuth's own shape (400 invalid_client)",
+  "POST /api/oauth/token": "a public OAuth endpoint: who is signed in plays no part; a request without the program's secret is refused in OAuth's own shape (400)",
   "POST /api/agent-sessions/:id/cancel": "needs a live agent session (a configured runner and a claimed token)",
   "POST /api/agent-sessions/:id/revert": "needs a finished agent session",
   "POST /api/backup/restore/:id/apply": "needs the caller's own uploaded backup zip",

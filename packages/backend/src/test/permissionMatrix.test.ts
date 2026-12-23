@@ -88,9 +88,11 @@ const SKIP_ALL = (p: string) => p.startsWith("/api/auth") || p.startsWith("/api/
 
 // Mirrors index.ts isPublicRead: /health, GET /api/site, GET /api/media/* and the
 // live site's search index GET /api/site/search.idx/*; and, while the own-node transport is on (this test switches it on),
-// GET /api/peer/node (app.ts PEER_PUBLIC_PATHS: the centre's node id, which a device asks after its credential stopped working).
+// GET /api/peer/node (app.ts PEER_PUBLIC_PATHS: the centre's node id, which a device asks after its credential stopped working);
+// and, for an AI program signing in, the discovery documents (routes/wellKnown.ts: addresses only, no workspace data) and
+// /api/oauth/authorize (app.ts SIGN_IN_PATHS: refuses in OAuth's own shape anything that is not a known program).
 const PUBLIC = (p: string) =>
-  p === "/health" || p === "/api/site" || p.startsWith("/api/media/") || p.startsWith("/api/site/search.idx/") || p === "/api/peer/node";
+  p === "/health" || p === "/api/site" || p.startsWith("/api/media/") || p.startsWith("/api/site/search.idx/") || p === "/api/peer/node" || p.startsWith("/.well-known/oauth-") || p === "/api/oauth/authorize";
 
 describe.skipIf(!isTestDb)("permission matrix (real app, DB)", () => {
   let WS = "";

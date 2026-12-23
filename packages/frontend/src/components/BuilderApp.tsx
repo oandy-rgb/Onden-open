@@ -4,6 +4,8 @@ import { shouldSkipServerSetup, getApiBase } from "../lib/api";
 import { verifiedAccountFor } from "../lib/accountStorage";
 import { captureInviteFromUrl } from "../lib/invite";
 import { capturePairLinkFromUrl } from "../lib/pairLink";
+import { captureConnectLinkFromUrl } from "../lib/connectLink";
+import { hostCan } from "../lib/hostCapabilities";
 import { rememberLoadedFiles } from "../lib/rememberLoadedFiles";
 import LoginGate from "./LoginGate";
 import { consumeCaptureArrival } from "../lib/captureArrival";
@@ -24,6 +26,8 @@ const BuilderWorkspace = lazyWithReload(loadWorkspace);
 const ServerSetup = lazyWithReload(() => import("./ServerSetup"));
 // The owner's answer to a scanned QR code of a computer asking to be added (lib/pairLink.ts): loaded only when such a link opened the page.
 const PairConfirmDialog = lazyWithReload(() => import("./PairConfirmDialog"));
+// The consent page for an AI program that is signing in (lib/connectLink.ts): in place of the workspace until answered.
+const ConnectScreen = lazyWithReload(() => import("./ConnectScreen"));
 
 /** Start downloading the workspace chunk without waiting for the session
  *  check. Only a device that was signed in here before does it (the verified
@@ -51,6 +55,7 @@ export default function BuilderApp() {
   useState(captureInviteFromUrl);
   // A scanned QR code of a computer asking to be added (`?pair=…`): answered once the workspace is open.
   const [pairRequest] = useState(capturePairLinkFromUrl);
+  const [connectRequest, setConnectRequest] = useState(captureConnectLinkFromUrl);
 
   const isNative = import.meta.env.VITE_NATIVE === "true";
 
@@ -77,8 +82,12 @@ export default function BuilderApp() {
   return (
     <LoginGate>
       <Suspense fallback={<BootScreen />}>
-        <BuilderWorkspace sharedDraft={sharedDraft} openCapture={openCapture} />
-        {pairRequest && <PairConfirmDialog requestId={pairRequest} />}
+        {connectRequest && hostCan("accounts") ? <ConnectScreen requestId={connectRequest} onDone={() => setConnectRequest(null)} /> : (
+          <>
+            <BuilderWorkspace sharedDraft={sharedDraft} openCapture={openCapture} />
+            {pairRequest && <PairConfirmDialog requestId={pairRequest} />}
+          </>
+        )}
       </Suspense>
     </LoginGate>
   );

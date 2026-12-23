@@ -10,6 +10,7 @@ import { runCascade } from "../../spine/mutate.js";
 import { searchNodes } from "./searchNodes.js";
 import { getNodeTool } from "./getNode.js";
 import { getAttachment } from "./getAttachment.js";
+import { getNotePage } from "./getNotePage.js";
 import { createNode } from "./createNode.js";
 import { updateNode } from "./updateNode.js";
 import { suggestEdit } from "./suggestEdit.js";
@@ -67,6 +68,8 @@ function registerCore(tool: AgentTool): void {
 registerCore(searchNodes as AgentTool);
 registerCore(getNodeTool as AgentTool);
 registerCore(getAttachment as AgentTool);
+// A page of a PDF note as a picture, handwriting included (notePagePicture.ts; read-only).
+registerCore(getNotePage as AgentTool);
 registerCore(createNode as AgentTool);
 registerCore(updateNode as AgentTool);
 registerCore(suggestEdit as AgentTool);

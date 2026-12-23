@@ -24,6 +24,13 @@ export function createHash(alg) {
 }
 export const createCipheriv = () => { throw new Error("crypto.createCipheriv is not available in the browser app"); };
 export const createDecipheriv = createCipheriv;
+/** An integer in [0, max), unbiased (draws again past the last whole multiple of max). */
+export const randomInt = (max) => {
+  const limit = Math.floor(0x100000000 / max) * max;
+  const drawn = new Uint32Array(1);
+  do crypto.getRandomValues(drawn); while (drawn[0] >= limit);
+  return drawn[0] % max;
+};
 export const timingSafeEqual = (a, b) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i]; return d === 0; };
 export const webcrypto = globalThis.crypto;
-export default { randomUUID, randomBytes, createHash, createCipheriv, createDecipheriv, timingSafeEqual, webcrypto };
+export default { randomUUID, randomBytes, createHash, createCipheriv, createDecipheriv, randomInt, timingSafeEqual, webcrypto };

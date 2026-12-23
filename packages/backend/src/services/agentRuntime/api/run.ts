@@ -23,7 +23,7 @@ import { actorForRuntimeSession } from "./actor.js";
 import { MAX_OUTPUT_TOKENS, MAX_TURNS, monthTokensUsed } from "./limits.js";
 import { markModelRetired } from "./models.js";
 import { forgetLog, logLine, recordUsage } from "./usage.js";
-import { runToolCall, toolSpecs } from "./tools.js";
+import { imageAllowance, runToolCall, toolSpecs, turnsHaveImages, turnsWithoutImages } from "./tools.js";
 import { ProtocolError, type Turn } from "./protocols/index.js";
 import { finalText, promptTurns } from "./turns.js";
 import { prepareApiRun, Stop } from "./prepare.js";
@@ -135,12 +135,26 @@ async function runToolLoop(session: AgentSession): Promise<string> {
   const tools = await toolSpecs(session.workspace_id);
   const turns: Turn[] = promptTurns(prompt.messages);
   const abort = panel ? beginLive(session.id) : new AbortController();
+  // Pictures tool results may still send the model this session (limits.ts), and whether its model refused them.
+  const allowance = imageAllowance();
+  const callModel = () => client.turn(
+    { model, system: prompt.system, turns, tools, maxOutputTokens: MAX_OUTPUT_TOKENS, webSearch },
+    { signal: abort.signal, onText: panel ? (delta) => pushPreview(session.id, delta) : undefined });
 
   try {
     for (let turnNumber = 1; ; turnNumber++) {
-      const result = await client.turn(
-        { model, system: prompt.system, turns, tools, maxOutputTokens: MAX_OUTPUT_TOKENS, webSearch },
-        { signal: abort.signal, onText: panel ? (delta) => pushPreview(session.id, delta) : undefined });
+      let result;
+      try {
+        result = await callModel();
+      } catch (error) {
+        // A service that takes no pictures refuses the whole request. Once: the pictures are taken out, the model is told
+        // why in their place (so it can tell the person), and the same turn is asked again without them.
+        if (!(error instanceof ProtocolError && error.code === "bad_request" && turnsHaveImages(turns))) throw error;
+        allowance.refused = true;
+        turns.splice(0, turns.length, ...turnsWithoutImages(turns));
+        if (panel) restartPreview(session.id);
+        result = await callModel();
+      }
       await recordUsage(session, prices, result.usage);
       for (const length of result.searchQueryLengths) {
         // The query is not logged: its length only (it can carry note text).
@@ -162,7 +176,7 @@ async function runToolLoop(session: AgentSession): Promise<string> {
       }
       await assertMayContinue(session);
       const results = [];
-      for (const call of result.toolCalls) results.push(await runToolCall(call, actor, session.workspace_id));
+      for (const call of result.toolCalls) results.push(await runToolCall(call, actor, session.workspace_id, allowance));
       if (results.length > 0) turns.push({ role: "tool", results });
     }
   } catch (error) {

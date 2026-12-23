@@ -1,11 +1,13 @@
 // A change kept on this device before its write is made (docs/architecture/note-writes.md「筆跡：抬筆就記下」), and what an
-// earlier page left of one. Only the handwriting surfaces make one, and a boot takes in what is left (writeQueue's
-// adoption, only where one was made), so this is not in the boot JS.
+// earlier page left of one. The handwriting surfaces make one, and so does a note's draft while it is typed
+// (draftJournal.ts); a boot takes in the copies left (writeQueue's adoption, only where one was made), so this is not in
+// the boot JS.
 import { replacePendingWrite, clearPendingWrite, getPendingWrites, getRejectedWrites } from "../localDb";
 import { setLocalCopyUnavailable } from "../localCopyStatus";
 import { keyedPref, keyedPrefIds } from "../keyedPrefs";
 import { PREFS, getPrefJson, removePref, setPrefJson } from "../prefs";
 import { randomUUID } from "../uuid";
+import { markTyping } from "../typingMarks";
 import { sendingElsewhere, stopSendingHere } from "./sendingHere";
 import { settleUnconfirmed } from "./syncStatus";
 import { thisPageLife } from "./writeRecovery";
@@ -99,14 +101,21 @@ export type KeptWrite = {
   /** The write made under this key has its answer (the server took or refused it) or its own durable row: the copy goes. */
   answered(): void;
   release(): void;
+  /** The row is no longer text being typed: it is (or waits as) the note's save, and shows like any queued text. */
+  saving(): void;
   /** `write` is the change's save, made under `idemKey`: the copy and the kept share of the lock go once it has an
    *  outcome (accepted, or queued: its row is durable; or refused). */
   follow(write: Promise<unknown>): void;
   drop(): Promise<void>;
 };
-/** `copy: false`: no synchronous copy (a note's waiting save: its page's exit sends it, and a body can be megabytes). */
-export function keepUnsentWrite(request: WriteRequest, { copy = true } = {}): KeptWrite {
+/** `copy: false`: no synchronous copy (a note's typed text: a body can be 1 MB and is rewritten as often as every 300 ms), the
+ *  queue row alone; the synchronous copy is for strokes of at most one row's size. `typing`: the row holds text still being
+ *  typed, not shown from the queue while this page lives (lib/typingMarks.ts), until `saving`. */
+export function keepUnsentWrite(request: WriteRequest, { copy = true, typing = false } = {}): KeptWrite {
   const idemKey = randomUUID();
+  // Before the row is written, so no read finds the row unmarked.
+  let unmark = typing ? markTyping(idemKey) : null;
+  const saving = () => { unmark?.(); unmark = null; };
   // Storage could not take it: until the queue row is written only this page holds the change. The person is told the
   // way any copy this device could not save is told (the device notice, with its retry); the change still goes with its
   // save as before. Told at once when the copy is refused: the queue row may be stuck rather than refused, and then
@@ -120,7 +129,7 @@ export function keepUnsentWrite(request: WriteRequest, { copy = true } = {}): Ke
   if (copy && !heldAt) told(false);
   // A refused copy keeps the version of the last copy taken: the row write that follows holds that copy's strokes and
   // more, so once it is durable the older copy goes too, and never outlives a row that holds more than it.
-  const hold = (next: WriteRequest) => { heldAt = holdKept(idemKey, next, ++version) || (told(false), heldAt); };
+  const hold = (next: WriteRequest) => { if (copy) heldAt = holdKept(idemKey, next, ++version) || (told(false), heldAt); };
   const durable = (v: number) => (ok: boolean) => { if (ok) letGoKept(idemKey, v); return ok; };
   // recordWrite takes this key's kept share of its write lock; release (or drop) gives it back.
   const recorded = recordWrite({ ...request, idemKey }, { keptRow: true }).then(durable(heldAt));
@@ -128,13 +137,19 @@ export function keepUnsentWrite(request: WriteRequest, { copy = true } = {}): Ke
   let latest: Promise<boolean> = recorded;
   keptRows.set(idemKey, latest);
   let released = false;
-  const release = () => { if (!released) { released = true; keptRows.delete(idemKey); stopSendingHere(idemKey); } };
+  const release = () => { if (!released) { released = true; saving(); keptRows.delete(idemKey); stopSendingHere(idemKey); } };
   const rewrite = (next: WriteRequest, { asSave = false } = {}): Promise<boolean> => {
     if (!asSave) hold(next);
     const v = asSave ? Infinity : heldAt;
     // On the same chain as every row (recordWrite's order): the write's own record, made after this, finds it current.
     const done = inRowOrder(async () => {
-      await replacePendingWrite(next.method, next.path, next.body, idemKey);
+      try { await replacePendingWrite(next.method, next.path, next.body, idemKey); }
+      catch (error) {
+        // A row with a whole earlier form (a typed note) must not stay under the key of the save: the queue takes one
+        // row per key, so the save's own row would be dropped for it. Strokes (`copy`) stay: they are only additions.
+        if (asSave && !copy) await clearPendingWrite(0, idemKey);
+        throw error;
+      }
       return true;
     }).catch(() => false).then(durable(v)).then(told);
     latest = done;
@@ -154,5 +169,5 @@ export function keepUnsentWrite(request: WriteRequest, { copy = true } = {}): Ke
       release();
     });
   };
-  return { idemKey, recorded, rewrite, hold, answered, release, follow, drop };
+  return { idemKey, recorded, rewrite, hold, answered, release, saving, follow, drop };
 }

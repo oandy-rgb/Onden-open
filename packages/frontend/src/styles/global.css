@@ -1688,7 +1688,7 @@ pre {
   body.onden-note-detail .app-topbar { display: none; }
   body.onden-note-detail .workspace-grid { padding-top: 0; }
   /* The strip is the top of the screen here, so it grows by the status bar's strip itself (its own background fills it). */
-  body.onden-note-detail .overview-mobile-tabs { top: 0; padding-top: var(--onden-safe-top); }
+  body.onden-note-detail .overview-mobile-tabs { top: 0; padding-top: var(--onden-safe-top); min-height: calc(var(--ac-mobile-note-topbar-height) + var(--onden-safe-top)); box-sizing: border-box; }
 
   .overview-mobile-tabs button {
     flex: 1;

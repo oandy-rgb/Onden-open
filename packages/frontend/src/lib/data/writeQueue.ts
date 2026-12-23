@@ -1,6 +1,6 @@
 import { api, ApiError } from "../api";
 import { noteLocalWrite } from "../liveInvalidation";
-import { holdRejectedTask, addPendingWrite, catchUpWithOtherTabs, getPendingWrites, clearPendingWrite, bumpPendingWriteAttempt, type PendingWrite } from "../localDb";
+import { holdRejectedTask, addPendingWrite, replacePendingWrite, catchUpWithOtherTabs, getPendingWrites, clearPendingWrite, bumpPendingWriteAttempt, type PendingWrite } from "../localDb";
 import { writeTargets, targetIds, targetsEntity, type WriteTarget } from "../pendingWriteTargets";
 import { addToast, getAppState, setData } from "../appStore";
 import { t } from "../i18n";
@@ -195,9 +195,16 @@ async function adoptUnconfirmedWrites(): Promise<void> {
   if (!queued) return;
   for (const write of left) {
     const key = write.idemKey!;
-    if (!queued.some((row) => row.idem_key === key)) {
+    const row = queued.find((one) => one.idem_key === key);
+    if (!row) {
       try { await enqueue({ method: write.method, path: write.path, body: write.body, idemKey: key }); }
       catch { return; /* enqueue has put it back in recovery for this page life */ }
+    } else if (write.method !== "POST" && row.body !== write.body) {
+      // The entry is the write as it left the page; a differing row under its key is an earlier form of it, kept while
+      // it was still being made (keptWrites.ts: typed text, pen strokes) whose rewrite the page did not live to finish.
+      // (Two creations under one key, like the day's note, are both meant: the first stays.)
+      try { await replacePendingWrite(write.method, write.path, write.body, key); }
+      catch { return; /* stays in recovery for the next page */ }
     }
     await removeRecoveryWrite(write.id);
   }

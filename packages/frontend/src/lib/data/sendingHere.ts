@@ -6,6 +6,7 @@
 // each such write holds a Web Lock named by its key. The lock is let go when the page has sent it, given it to the
 // queue (a failure: then any tab's drain sends it), or died (the browser releases a dead page's locks). A drain that
 // stopped at another tab's row drains again once that lock is free.
+import { endTypingMarks } from "../typingMarks";
 import { heldLockNames, holdLockUntilReleased, whenLockFree } from "../webLock";
 
 const WRITE_LOCK = "onden-write:";
@@ -43,6 +44,7 @@ export function startSendingHere(idemKey: string): Promise<void> {
  *  (whenSentElsewhere), or get it thrown out of the cache. */
 export function stopAllSendingHere(): void {
   sendsNoMore = true;
+  endTypingMarks();
   for (const sending of sendingHere.values()) {
     if (sending.release) sending.release();
     else sending.calledOff.abort();

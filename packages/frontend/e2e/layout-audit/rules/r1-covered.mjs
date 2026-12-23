@@ -25,6 +25,20 @@ export default {
           covers.set(hit, (covers.get(hit) || 0) + 1);
           if (i === 0) centreCover = hit;
         });
+        // Two fixed layers: a control of one layer that another layer paints over, even by a few pixels at its edge (the raised + of the
+        // bottom bar under a docked panel: only its top 5px). The edge midpoints decide; one point is enough because no scroll can move it out.
+        // Only a part that sticks out of its own layer counts: a sheet laid over a bar on purpose (the full-height AI panel over the top
+        // bar) covers controls that are inside their layer; the + is outside its bar's box, and that is the part the neighbour covers.
+        const myLayer = A.pinned(el), lr = myLayer && myLayer.getBoundingClientRect();
+        const outside = (x, y) => x < lr.left - 0.5 || x > lr.right + 0.5 || y < lr.top - 0.5 || y > lr.bottom + 0.5;
+        if (!centreCover && myLayer) {
+          for (const [x, y] of [[r.left + r.width / 2, r.top + 1.5], [r.left + r.width / 2, r.bottom - 1.5], [r.left + 1.5, r.top + r.height / 2], [r.right - 1.5, r.top + r.height / 2]]) {
+            const hit = document.elementFromPoint(x, y), layer = hit && A.pinned(hit);
+            if (!outside(x, y) || !hit || A.hits(el, hit) || hit.contains(el) || !layer || layer === myLayer || layer.contains(el)) continue;
+            out.push({ ...A.describe(el), severity: 1, box: A.box(r), detail: { fixedLayerOver: A.selector(layer), at: [A.num(x), A.num(y)], coveredBy: A.selector(hit) } });
+            break;
+          }
+        }
         const worst = centreCover ?? [...covers.entries()].find(([, n]) => n >= 2)?.[0];
         if (!worst && !centreCover) continue;
         // A text field with its own clear button inside it; and content that is only under a fixed bar because the

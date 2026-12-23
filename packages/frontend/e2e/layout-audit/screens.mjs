@@ -1,7 +1,8 @@
 // The screens that are audited. Each `go(h)` brings the app to that screen from anywhere and leaves it open
 // (dialogs and menus stay open: the rules look at the topmost one). Screens a width does not have throw `Skip`.
-import { IDS } from "./seed.mjs";
-import { installHelpers } from "./env.mjs";
+import { IDS, seedPdfNote, seedInkNote } from "./seed.mjs";
+import { installHelpers, waitSaved } from "./env.mjs";
+import { AI_STAND_IN } from "../browser-app/helpers/aiStandIn.mjs";
 import { makePdf } from "../browser-app/walk/pdf.mjs";
 
 export class Skip extends Error {}
@@ -24,14 +25,20 @@ async function dragDivider(page, x) {
 }
 
 /** Open an address inside the app and wait until it has drawn something: the 筆記／任務 button, or what `ready` names. */
-async function open(h, query, ready = (page) => page.getByRole("button", { name: /^(筆記|任務)$/ })) {
+async function open(h, query, ready = null) {
   await h.page.goto(h.site.base + query);
-  await ready(h.page).first().waitFor({ timeout: 60_000 });
+  if (ready) await ready(h.page).first().waitFor({ timeout: 60_000 });
+  // "attached", not "visible": a phone's full-screen board hides the bar these buttons are in, and the screen is still up.
+  else await h.page.getByRole("button", { name: /^(筆記|任務)$/, includeHidden: true }).first().waitFor({ state: "attached", timeout: 60_000 });
   // The shell can render from the local copy before the session restores
   // the account button and layout preferences. Measure the signed-in page.
   if (!h.phone) await h.page.locator(".app-topbar .user-chip").first().waitFor({ state: "attached" });
   await h.page.evaluate(() => document.fonts.ready.then(() => undefined));
   await h.page.waitForTimeout(1100);
+  // 「上次離開前…已經存好了」 is the audit's own doing (a screen seeds a note, then opens another address): wait for it to go.
+  await h.page.locator(".toast--success", { hasText: "上次離開前" }).waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
+  // 「正在開啟…現在先只能看」 shows while a slow machine is still opening the note: measure once it has opened.
+  await h.page.locator(".toast--info", { hasText: "正在開啟" }).waitFor({ state: "detached", timeout: 60_000 }).catch(() => {});
   await installHelpers(h.page);
   await quietToasts(h);
 }
@@ -221,6 +228,53 @@ export const SCREENS = [
     else await openCreate(h);
     await settle(h);
   } },
+
+  // ── The phone's fixed layers: the bottom bar (with the raised +), the sync strip, a docked panel, and notes that fill the screen ──
+  // Fixed layers on screen are printed with `--layers` (and kept in the --json file): the audit lists them, this file does not repeat them.
+  { id: "pdf-note-top", name: "PDF 筆記：剛打開，沒有捲動", go: (h) => openPdf(h) },
+  { id: "pdf-note-scrolled", name: "PDF 筆記：捲到工具列", async go(h) {
+    await openPdf(h);
+    await h.page.evaluate(() => { const s = document.scrollingElement; s.scrollTop = s.scrollHeight; }); // as far down as the page goes: the bottom bar's room is the page's own
+    await settle(h, 500);
+  } },
+  { id: "ink-note", name: "手寫筆記：手寫分頁", async go(h) {
+    const viewId = await seedInkNote(h.page); await waitSaved(h.page);
+    await open(h, note(IDS.inkNote));
+    await click(h.page.getByRole("tab", { name: "手寫" }), `手寫分頁（${viewId}）`);
+    await h.page.waitForSelector(".ink-note-toolbar", { timeout: 30_000 });
+    await settle(h, 800);
+  } },
+  { id: "phone-sync-strip", name: "手機：底部導覽列上方的同步列（離線）", async go(h) {
+    phoneOnly(h);
+    await open(h, note(IDS.long));
+    await goOffline(h);
+  } },
+  { id: "create-panel-sync-strip", name: "手機：同步列顯示時打開建立面板", async go(h) {
+    phoneOnly(h);
+    await open(h, note(IDS.long));
+    await goOffline(h);
+    await click(h.page.getByRole("button", { name: "捕捉" }), "捕捉"); await settle(h);
+  } },
+
+  // The reading (RSS) page opened straight from its address: the shell's top bar and bottom bar must come out with a real box there (R17).
+  { id: "rss-direct", name: "閱讀（RSS）頁：直接用網址打開", async go(h) {
+    await h.page.evaluate(() => fetch("/api/workspace/modules", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ module: "rss", imported: true }) }));
+    await waitSaved(h.page);
+    await open(h, "?view=rss");
+    await h.page.waitForSelector(".rss-reader", { timeout: 30_000 });
+    await settle(h, 600);
+  } },
+
+  // ── The note's AI bar docked on the bottom bar. Last on purpose: it installs the AI stand-in for the rest of the run. ──
+  { id: "ai-bar-bar", name: "手機：AI 面板收成一條（停在底部導覽列上）", go: (h) => openAiBar(h, "bar") },
+  { id: "ai-bar-half", name: "手機：AI 面板半高", go: (h) => openAiBar(h, "half") },
+  { id: "ai-bar-full", name: "手機：AI 面板全高", go: (h) => openAiBar(h, "full") },
+  { id: "ai-bar-sync-strip", name: "手機：AI 面板半高＋同步列", async go(h) { await openAiBar(h, "half"); await goOffline(h); } },
+  { id: "ai-bar-create-panel", name: "手機：AI 面板收成一條時打開建立面板", async go(h) {
+    await openAiBar(h, "bar");
+    await click(h.page.getByRole("button", { name: "捕捉" }), "捕捉"); await settle(h);
+  } },
+  { id: "ai-bar-pdf-note", name: "手機：PDF 筆記底下停著 AI 面板", async go(h) { await openAiBar(h, "bar", "pdf"); } },
 ];
 
 // ── Tablet-only screens (run.mjs --set tablet): the owner's tablet, 2026-11-17. Each leaves its surface open for the rules. ──
@@ -271,6 +325,46 @@ SCREENS.push(
   } },
 );
 
+function phoneOnly(h) { if (!h.phone) skip("只有手機版面有底部導覽列"); }
+/** The sync strip shows while the app is offline or has writes waiting. The browser is told it is offline (navigator.onLine and the
+ *  event the app listens to) but the network stays up: a real offline switch would also stop the lazy chunks the screens still load.
+ *  The next page load (every screen starts with one) is online again. */
+async function goOffline(h) {
+  await h.page.evaluate(() => { Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false }); window.dispatchEvent(new Event("offline")); });
+  try { await h.page.waitForSelector(".mobile-sync-strip", { timeout: 10_000 }); } catch { skip("離線後同步列沒有出現"); }
+  await settle(h, 500);
+}
+/** A PDF note, opened with nothing scrolled. The pages need pdf.js and its worker, so wait for the first page to be drawn. */
+async function openPdf(h) {
+  await seedPdfNote(h.page); await waitSaved(h.page);
+  await open(h, note(IDS.pdfNote));
+  await h.page.waitForSelector(".pdf-node-bar", { timeout: 30_000 });
+  await h.page.waitForSelector(".pdf-node-content canvas", { timeout: 30_000 });
+  await settle(h, 800);
+}
+/** The note's AI conversation as the docked panel at one of its three heights; `on` is the long note (default) or the PDF note. */
+async function openAiBar(h, height, on = "long") {
+  phoneOnly(h);
+  const context = h.page.context();
+  if (!h.aiReady) {
+    await context.addInitScript(AI_STAND_IN); // answers /api/ai/panel-chat*; takes effect on the next load
+    await h.page.evaluate(() => fetch("/api/workspace/modules", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ module: "ai", imported: true }) }));
+    await waitSaved(h.page);
+    h.aiReady = true;
+  }
+  if (on === "pdf") { await seedPdfNote(h.page); await waitSaved(h.page); }
+  await open(h, note(on === "pdf" ? IDS.pdfNote : IDS.long));
+  await click(h.page.getByRole("button", { name: "問 AI 這則筆記" }), "問 AI 這則筆記");
+  await h.page.waitForSelector(".ui-sheet-dock", { timeout: 30_000 });
+  await h.page.locator(".toast--info", { hasText: "正在開啟" }).waitFor({ state: "detached", timeout: 60_000 }).catch(() => {});
+  const dock = h.page.locator(".ui-sheet-dock");
+  if (height === "bar") await dock.locator(".ui-sheet-header__actions button").last().click();
+  if (height === "full") await dock.getByRole("button", { name: "全螢幕" }).click();
+  await h.page.waitForFunction((want) => document.querySelector(".ui-sheet-dock")?.getAttribute("data-height") === want, height, { timeout: 10_000 });
+  await settle(h, 700);
+}
+
+/** 建立 面板。 */
 async function openCreate(h) {
   await goList(h);
   await click(h.page.getByRole("button", { name: "建立", exact: true }), "建立");

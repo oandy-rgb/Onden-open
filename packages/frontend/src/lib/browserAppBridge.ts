@@ -19,6 +19,7 @@ import { forgetNotesMark } from "./browserAppDataMark";
 import { forgetVerifiedAccount } from "./accountStorage";
 import type { WorkerClient } from "./browserAppWorker";
 import { registerModuleState } from "./moduleState";
+import { hasUnkeptTyping } from "./localCopyStatus";
 
 const BRIDGED_PATH = /^\/(api\/|health$)/;
 
@@ -32,12 +33,21 @@ export function installFetchBridge(client: WorkerClient): void {
     const request = new Request(input, init);
     const url = new URL(request.url);
     if (!isBridged(url)) return network(input, init);
-    const answered = client.request(request);
+    const answered = url.pathname === BROWSER_APP_STATE_PATH ? withTypedText(client.request(request)) : client.request(request);
     if (isPageWrite(request.method, url.pathname)) void answered.then((response) => { if (response.ok) for (const listener of [...writeListeners]) listener(); }, () => {});
     return answered;
   };
   window.EventSource = createEventSource(client) as unknown as typeof EventSource;
   document.addEventListener("click", downloadThroughBridge, true);
+}
+
+/** The worker's save state says what its copy of the notes lacks; text typed in the editor that no queue row holds yet is
+ *  not in the worker at all, and is as unsaved as a change its copy has not caught up with (lib/data/draftJournal.ts). */
+async function withTypedText(answered: Promise<Response>): Promise<Response> {
+  const response = await answered;
+  if (!response.ok || !hasUnkeptTyping()) return response;
+  const state = await response.clone().json() as BrowserAppState;
+  return new Response(JSON.stringify({ ...state, unsaved: true }), { status: response.status, headers: response.headers });
 }
 
 // A write this page asked its backend for and the backend took (an ok answer to anything but a read). The exchange with the owner's

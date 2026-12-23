@@ -11,7 +11,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/ja
  *  `buildId`: what /build.json says (the published folder's build; the page compares it with its own).
  *  `handle(request, response, path)`: answered first; return true when it took the request (parity/hosts/browser.mjs
  *  hands big files in and out of the page this way, so no byte array goes through page.evaluate). */
-export async function serve(root, { prefix = "/", buildId = null, handle = null } = {}) {
+export async function serve(root, { prefix = "/", buildId = null, handle = null, port = 0 } = {}) {
   const server = createServer(async (request, response) => {
     const path = decodeURIComponent(request.url.split("?")[0]);
     if (handle && (await handle(request, response, path))) return;
@@ -30,6 +30,6 @@ export async function serve(root, { prefix = "/", buildId = null, handle = null 
       response.end(body);
     } catch { response.writeHead(404); response.end(); }
   });
-  await new Promise((resolve) => server.listen(0, resolve));
+  await new Promise((resolve) => server.listen(port, resolve));
   return { base: `http://localhost:${server.address().port}${prefix}`, close: () => server.close() };
 }

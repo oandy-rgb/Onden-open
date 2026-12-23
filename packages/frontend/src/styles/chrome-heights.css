@@ -21,6 +21,10 @@
    --ac-mobile-nav-height   the bottom bar's row of buttons (its 1px top border and the raised + sit on top of this)
    --ac-mobile-dock-base    everything the bottom bar side takes from the screen: the bar, the sync strip while it shows, the bottom inset.
                          A bottom panel sits on it (ui/SheetDock), a screen ends above it.
+   --ac-mobile-nav-capture-reach  how far the raised + reaches above the bar (it rises 5px; 1px spare): a panel docked on the bar keeps that
+                         strip free of controls (ui.css .ui-sheet-dock)
+   --ac-mobile-note-topbar-height  a phone note's top row (back, location, buttons; the top bar itself is hidden there), without the top
+                         inset. A full-height panel docked on the bar ends under it (ui.css .ui-sheet-dock)
    --ac-mobile-sync-strip-height  0 here; MobileNav.css sets it to the strip's height while the strip shows
    --mobile-bottom-clearance  the same for floating notices (toasts, the recovery panel; MobileNav.css). */
 /* Declared as a length: without it a script reading the variable (lib/documentAccess.ts pageUnderSystemBars) gets the max(…) text, not the px. */
@@ -34,6 +38,8 @@
   --ac-topbar-height: calc(48px + var(--onden-safe-top));
   --ac-workspace-height: calc(100dvh - var(--ac-topbar-height) - var(--onden-safe-bottom));
   --ac-mobile-nav-height: 56px;
+  --ac-mobile-nav-capture-reach: 6px;
+  --ac-mobile-note-topbar-height: 46px;
   --ac-mobile-sync-strip-height: 0px;
   --ac-mobile-dock-base: calc(var(--ac-mobile-nav-height) + var(--ac-mobile-sync-strip-height) + var(--onden-safe-bottom));
   --ac-mobile-bar-room: 0px;

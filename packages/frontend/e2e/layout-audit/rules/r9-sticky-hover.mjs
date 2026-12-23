@@ -8,7 +8,8 @@ export default {
       const A = window.__audit;
       // Rows that only open or select something: a tap here must not delete, close or sign out anything.
       const DANGER = /刪除|移除|清除|登出|重設|重新開始|取消|關閉|封存|垃圾|還原|復原|匯入|匯出|下載|新增|建立|儲存|確認/;
-      const rows = A.clickables().filter((el) => el.closest('[role=tree], [role=list], [role=listbox], ul, ol') && !el.closest('.cm-editor') && !DANGER.test((el.getAttribute('aria-label') || el.textContent || '').trim()) && el.tagName !== 'INPUT');
+      // A chooser (listbox, menu: 「放到…」、選單) applies the choice on tap — it would move a note under the next screen's feet — so it is not tapped.
+      const rows = A.clickables().filter((el) => el.closest('[role=tree], [role=list], [role=listbox], ul, ol') && !el.closest('[role=listbox], [role=menu]') && !el.closest('.cm-editor') && !DANGER.test((el.getAttribute('aria-label') || el.textContent || '').trim()) && el.tagName !== 'INPUT');
       const bgOf = (el) => { for (let p = el; p; p = p.parentElement) { const c = getComputedStyle(p).backgroundColor; if (c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') return c; if (p === el.closest('li, [role=treeitem], [role=option], [role=menuitem]')) break; } return 'transparent'; };
       window.__auditRows = rows.slice(0, 5);
       return window.__auditRows.map((el, i) => { const r = A.visibleRect(el); return { i, x: r.left + r.width / 2, y: r.top + r.height / 2, ...A.describe(el), bg: bgOf(el) }; });

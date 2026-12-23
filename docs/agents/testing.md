@@ -107,6 +107,10 @@
 
 **完整全端 e2e 沒跑要看得出來**：手動開的 CI run 不帶 `fullstack=true`、或公開庫的 push（每個分支與每次合併後的 main）commit 訊息沒有 `ci-fullstack: true`（`public-push.sh --fullstack` 才會寫）時，六個 `Full-stack E2E (…)` 工作是 skipped，只有 `@critical` 子集跑過。這種 run 另有一個名字以「NOT RUN —」開頭的工作（GitHub 沒有中性結論，它是綠勾，所以靠名字和 summary 第一行說明）；填了 `grep` 卻沒帶 `fullstack=true` 時它會多一則警告。**驗收或合併前列出每個工作的名字與結論**，不只看整體是不是綠的；有 `NOT RUN` 或 skipped 的 Full-stack 工作，就不能寫成「完整 e2e 通過」。每個 Full-stack 工作的 summary 會分專案列出通過、失敗、略過的數量；`grep` 只跑標題符合的測試，summary 會註明不是完整套件。失敗時上傳的只有 Playwright 輸出資料夾（`out/`）裡的文字快照與失敗截圖，不含各 spec 自己存到 `shots/` 的截圖（公開庫的 artifact 任何人可下載，不上傳 trace 或登入狀態）。
 
+**動到固定層、停靠面板或宿主高度，就在版面檢查加或更新一個畫面**（`packages/frontend/e2e/layout-audit/screens.mjs`，說明在該資料夾的 README）：固定層＝手機底部導覽列（含凸出的 ＋）、同步列、頂欄、停靠面板（`ui/SheetDock`）；宿主高度＝筆記的 PDF／手寫頁、各模組「排滿一屏」的畫面。
+這類問題（下緣被切、被別的層蓋住、手機上工具列在底部導覽列後面）舊的規則看不到，是因為沒有畫面把那個狀態打開；規則 R1（兩個固定層）、R15（被裁切的控制項）、R16（排滿一屏的面，底部工具列剛打開就要在視窗內）會在畫面存在時抓到。
+各個畫面的固定層用 `npm run layout:audit -- --layers` 印出。頂欄與底部導覽列的高度只在 `styles/chrome-heights.css`（`global.css` 引入、開機就載入）寫一次，守門 `chromeHeights.guard.test.ts` 擋新的 `100dvh - <數字>px`。
+
 **新增或修改測試後、合併前**：跑 `npm run test:repeat-changed`（`scripts/repeat-changed-tests.sh [次數]`，預設 5）。它找出相對 `git merge-base HEAD origin/main`
 新增或修改的 `*.test.ts(x)`（backend、frontend、markdown、site、contract），逐檔單獨連跑，任何一次失敗就停下並印出是哪個檔第幾次；沒有改到測試就印一句話、結束碼 0。套件的 vitest 設定排除的檔（`*.fuzz.test.ts`、`*.lean.test.ts`，各有自己的設定）不連跑、逐一印出略過；哪些被排除由 vitest 讀設定回答（`scripts/lib/vitestCollects.mjs`），不在腳本裡另列副檔名。
 後端沿用 PGlite（`ONDEN_DB_DRIVER` 與 `DATABASE_URL` 未設時用 `pglite` 與 `onden_cloud_test`）。不穩定的測試要找出原因，不是重跑到過。

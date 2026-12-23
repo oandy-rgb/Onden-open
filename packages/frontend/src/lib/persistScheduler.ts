@@ -49,6 +49,17 @@ export const SAVE_DEBOUNCE_MS = {
  *  room stores with the same 1.5 s / 5 s pair (backend `modules/collab/room.ts` ROOM_TIMING). */
 const SAVE_MAX_WAIT_MS = 5000;
 
+/** How soon typed text is on this device (ms): a row in the offline queue, written by lib/data/draftJournal.ts, however
+ *  it is typed and whether or not any page event follows. Shorter than the save's waits because it is not a save: no
+ *  request, no event, no history point; the row is only where a page that died leaves the text for the next page to
+ *  send. It is the floor: the bigger the text, the longer between rows (draftKeepDelayMs). */
+const DRAFT_KEEP_MS = 300;
+/** Every row holds the whole text and the save's base, so the wait grows with the text: at most this many characters of
+ *  typed text are written per millisecond (a 60,000-character note: a row every 600 ms)... */
+const DRAFT_KEEP_CHARS_PER_MS = 100;
+/** The wait before the row of a text of `size` characters. ...but never longer than the save's own longest wait. */
+export const draftKeepDelayMs = (size: number) => Math.max(DRAFT_KEEP_MS, Math.min(SAVE_MAX_WAIT_MS, size / DRAFT_KEEP_CHARS_PER_MS));
+
 /** Runs the newest `fn` `ms` after the last `run()`, but never later than SAVE_MAX_WAIT_MS after the first `run()` since
  *  the last time it ran (or was cancelled), SAVE_MAX_WAIT_MS. This is the one timer every autosave uses (`createAutosave` too);
  *  callers flush by calling their own save. */

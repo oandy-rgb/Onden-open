@@ -12,6 +12,7 @@ npm run layout:audit -- --widths 1280,pixel5 --screens note-long,daily --rules R
 npm run layout:audit -- --screens split-note-equal --rules R11 --jobs 1 --json /tmp/onden-pair.json
 node e2e/layout-audit/pane-task-widths.mjs            # 手機 320–359 與桌面雙側 360–1920px，固定邊界加隨機取樣
 npm run layout:audit -- --shots /tmp/shots # 違規的裁切截圖（紅框），每條規則每個畫面最多 3 張
+npm run layout:audit -- --layers           # 每個畫面上有哪些固定層（selector、z-index、位置）：誰能蓋住誰，從這裡讀
 npm run layout:audit -- --update-baseline  # 把目前的結果寫進 baseline.json（只在審核過、確定要記下時用）
 npm run layout:audit:selftest              # 規則自己的測試（假頁面，不用建置）
 SHOTS=/tmp/pane-owner node e2e/layout-audit/pane-owner.mjs # 同標籤雙開、已存表格、交換與各側選單。驗欄位焦點只回原側，交換前後兩側列表與表格普通點擊留原側、Control 或 Meta 點擊開另一側。
@@ -38,13 +39,15 @@ SHOTS=/tmp/pane-owner node e2e/layout-audit/pane-owner.mjs # 同標籤雙開、�
 | `baseline.json` | 已知違規：規則、畫面、寬度、元素、原因 |
 | `reasons.mjs` | 新違規寫進基準時預設的原因 |
 
+`../browser-app/helpers/aiStandIn.mjs`：AI 面板的畫面用它代替 AI 服務（瀏覽器版沒有 AI 角色），與 `phoneAiPanel.mjs` 共用。
+
 ## 規則
 
 每筆輸出：哪個畫面、哪個寬度、哪個元素（可讀的選擇器＋文字）、量到的數字。嚴重度 1＝使用者看得到的壞掉、2＝不好點／會跳動、3＝差 1–2px。
 
 | 規則 | 定義 | 誤報處理 |
 | --- | --- | --- |
-| R1 可點的東西被蓋住（1） | 每個可見的 button／a／role=button 等，取中心與四角內縮 2px 的點做 `elementFromPoint`，回傳的必須是它自己、子孫或它的 label | 圓角按鈕的角落可以點到父層：只有「中心被蓋」或「至少兩個點被同一個非祖先元素蓋」才報；圓形／膠囊形改測內縮 30% 的點；折行的行內連結只看第一行 |
+| R1 可點的東西被蓋住（1） | 每個可見的 button／a／role=button 等，取中心與四角內縮 2px 的點做 `elementFromPoint`，回傳的必須是它自己、子孫或它的 label。**兩個固定層**：固定層裡的控制項，凸出自己那一層外的部分（底部導覽列凸出 5px 的 ＋）被另一個固定層蓋到，一個點就報（`detail.fixedLayerOver`） | 圓角按鈕的角落可以點到父層：只有「中心被蓋」或「至少兩個點被同一個非祖先元素蓋」才報；圓形／膠囊形改測內縮 30% 的點；折行的行內連結只看第一行；固定層刻意蓋住「在自己那一層裡面」的控制項（全高的 AI 面板蓋頂欄）不算 |
 | R2 可點的東西互相重疊（2） | 兩個互不包含的可點元素，可見外框重疊面積 > 0（兩邊都 > 0.5px，避免小數誤差） | label 與它的 input、輸入框內的清除鈕、完全透明的元素不算 |
 | R3 文字被截斷（1） | overflow 是 hidden／clip，內容比框大超過 1px，且有文字 | 刻意的 `text-overflow: ellipsis`、`line-clamp`、可捲（auto／scroll）、尺寸為 0（收合）、CodeMirror 與白板畫布（react-flow）不算 |
 | R4 捲動容器最後一項到不了／子項被壓縮（1） | 每個可捲的容器與 `.ui-menu--sheet`、對話框、選單：捲到底後最後一個子項要完整在框內；子項的內容比自己的框高（被 flex 壓縮）也報 | 絕對／固定定位的子項不算最後一項；子項自己可捲不算 |
@@ -65,12 +68,18 @@ SHOTS=/tmp/pane-owner node e2e/layout-audit/pane-owner.mjs # 同標籤雙開、�
 - 只看「點得到」與「量得到」的盒子：用邊框、陰影、偽元素（`::before`）畫出來、不吃點擊的裝飾若蓋住一個可點元素，R1 看不到
   （#1179 的「選取直條蓋住展開箭頭」就是這種：在修正前的版本上 R1 沒有報；R4 與 R5 在修正前的版本上抓得到 #1178 與 #1182，見報告）。
 - 內容的對錯、顏色對比、字級、視覺好不好看不在範圍；只量位置。
-- 只有 Chromium（桌面與 Pixel 5 模擬）；WebKit 與真機沒跑。
+- 只有 Chromium（桌面與 Pixel 5 模擬）；WebKit 與真機沒跑。看不到的：手機瀏覽器網址列收合造成的視窗高度變化、安全區（刮海／手勢條）、螢幕鍵盤、真實觸控。
+- 容器裡沒有中文字型時，每個字都退成空白字形，量出來的框和真機不同（基準外多出幾十筆）。要裝 `fonts-noto-cjk`（CI 的工作會裝）。
 
 ## 畫面與寬度
 
+「閱讀（RSS）頁直接用網址打開」（`rss-direct`，所有寬度）檢查外框有框（R17）。
+R15 檢查控制項被祖先裁切，R16 檢查剛開啟的底部工具列是否被切掉或遮住。
+手機的固定層畫面（`screens.mjs` 後半，只在手機版面有）：PDF 筆記（剛打開／捲到底）、手寫筆記、同步列（讓瀏覽器自認離線，網路仍通）、建立面板（有／沒有同步列）、AI 面板停在底部（收成一條／半高／全高，另有同步列、建立面板、PDF 筆記各一）。
+AI 面板的畫面排在最後：它為這一輪的其餘畫面裝上 AI 服務替身並匯入 AI 模組。PDF 要 pdf.js 的 worker，`dist-browser` 沒有它，`env.mjs` 用 `context.route` 從 `public/` 送。
+
 - 畫面見 `screens.mjs`；每個寬度各開一個全新的資料庫，放同一份固定資料。畫面是「打開網址／點幾下」到達的，對話框與選單開著，規則只看最上層那一個。
-- 寬度：桌面 1280×800、1440×900、1920×1080，窄桌面 1100×800（資訊欄預設收起），平板 900×1200（這個寬度 app 用手機版面），手機 Pixel 5（觸控、DPR 2.75），1440 深色（`colorScheme: dark`）。
+- 寬度：桌面 1280×800、1440×900、1920×1080，窄桌面 1100×800（資訊欄預設收起），寬但矮的平板 1204×714（業主的 Galaxy Tab S9 橫向實測：寬度走桌面版面、只有 714 高、觸控），平板 900×1200（這個寬度 app 用手機版面），手機 Pixel 5（觸控、DPR 2.75），1440 深色（`colorScheme: dark`）。
 - 時區固定 UTC、`reducedMotion: reduce`。app 的時間來自 Worker 的系統時鐘，無法從外面凍結；日期相關畫面的內容會隨執行日變，所以基準的比對鍵只用「規則｜畫面｜寬度｜元素選擇器」，不含文字。
 
 ## 為了讓結果穩定，測試掛鉤與刻意排除

@@ -20,11 +20,11 @@ import { bodyVersionOf } from "./bodyVersions";
 import { t } from "../i18n";
 import { flushLocalDbSync } from "../localDb";
 import { runsWithoutLocalCopy } from "../localCopyState";
-import { hostCan } from "../hostCapabilities";
 import { setBeforeChunkReload } from "../lazyWithReload";
 import { WriteActionError, WriteStorageError, classifyWriteFailure } from "./writeErrors";
-import { getReplayRejectionRevision } from "./writeQueue";
-import type { KeptWrite } from "./keptWrites";
+import { getReplayRejectionRevision, type WriteRequest } from "./writeQueue";
+import { draftJournal } from "./draftJournal";
+import { noteSizeProblem } from "@onden/markdown";
 import { getRecoveryWrites, recoveryHolding, settleRefusedNoteText } from "./writeRecovery";
 import { getPendingCount, onPendingWritesChange } from "./syncStatus";
 import { targetsEntity } from "../pendingWriteTargets";
@@ -51,8 +51,6 @@ type Draft = {
   overviewDraft: string; overviewTitleDraft: string; saveStatus: SaveStatus;
   pending: PendingSave | null; rejected: PendingSave | null;
   composing: Set<symbol>; autosave: ReturnType<typeof createSaveDebounce>;
-  /** The queue row of `pending` while it waits for the note's save in flight (keepWaiting). */
-  kept?: KeptWrite;
 };
 const open = new Map<string, Draft>();
 const subscribers = new Map<string, Set<() => void>>();
@@ -181,6 +179,7 @@ export function typeIntoDraft(nodeId: string, change: { markdown?: string; title
   d.overviewDraft = change.markdown ?? d.overviewDraft;
   d.overviewTitleDraft = change.title ?? d.overviewTitleDraft;
   snapshot(d, node);
+  if (!d.pending!.roomTitle) keepTyped(d, draftJournal.typed, typedBack(d));
   d.autosave.run(() => { void flushOne(d); });
   publish(d, "unsaved");
 }
@@ -361,43 +360,53 @@ function patchOf(pending: PendingSave, base: MergeBase | undefined) {
   };
 }
 
-/** The draft waits for the note's save in flight, which can take as long as a request may: its newest text goes into
- *  the queue now, as one row written again each time (keptWrites.ts). The save that follows is made under that row's
- *  key; a page that dies first leaves the row for the next page to send. */
-function keepWaiting(d: Draft): void {
-  // A page whose writes count on this device has no queue (writeQueue.recordWrite); its saves do not wait on a network.
-  if (hostCan("deviceSync")) return;
-  const receipts = queuedDrafts;
-  void import("./keptWrites").then(({ keepUnsentWrite }) => {
-    const pending = d.pending;
-    // Handed over meanwhile (or the page was reset): that save has its own row.
-    if (receipts !== queuedDrafts || !pending || pending === d.rejected || !activeSaves.has(d.id)) return;
-    const { sendsTitle, baseMarkdown, changes, options } = patchOf(pending, sentText.get(d.id) ?? bases.get(d.id));
-    if (!d.kept && !sendsTitle && (pending.roomTitle || pending.draft === baseMarkdown)) return; // nothing to send
-    const request = noteWriter.patchRequest(d.id, changes, options);
-    if (!request) return; // the save itself will say why
-    if (d.kept) void d.kept.rewrite(request, { asSave: true });
-    else d.kept = keepUnsentWrite(request, { copy: false });
-  }, () => { /* the code did not load: the text waits in the editor alone */ });
+/** What the draft's unsent text builds on: the text of the save in flight, else the server text it derives from. */
+function draftBase(d: Draft): MergeBase | undefined {
+  return (activeSaves.has(d.id) ? sentText.get(d.id) : undefined) ?? bases.get(d.id);
 }
 
-/** No write follows the waiting row: take it out. */
-function dropKept(d: Draft): void {
-  void d.kept?.drop();
-  d.kept = undefined;
+/** The draft is back to what its row builds on (or to a refused text): a row already made holds text the person
+ *  removed, so it is rewritten or taken out at once (the page may be killed before the next row is due). */
+function typedBack(d: Draft): boolean {
+  const pending = d.pending!;
+  const { sendsTitle, baseMarkdown } = patchOf(pending, draftBase(d));
+  return (!sendsTitle && pending.draft === baseMarkdown) || wasRefused(d.id, pending.title, pending.draft);
+}
+
+/** The save the draft's unsent text will become, for its journal row (draftJournal.ts); null when there is nothing to
+ *  keep, false when it must not or cannot be queued. While an earlier save of the note is unsettled it is built on the
+ *  text that save carries (the note's write lane sends that one first), as a page-exit save is. */
+function journalRequest(d: Draft, hasRow: boolean): WriteRequest | null | false {
+  const pending = d.pending;
+  // Text the server refused is in recovery and is not sent again, by a row either.
+  if (!pending || pending === d.rejected || wasRefused(d.id, pending.title, pending.draft)) return null;
+  const { sendsTitle, baseMarkdown, changes, options } = patchOf(pending, draftBase(d));
+  // Typed back to the text the save in flight carries: a row already made takes that too, so it never keeps older text.
+  if (!sendsTitle && (pending.roomTitle || pending.draft === baseMarkdown) && !(hasRow && activeSaves.has(d.id))) return null;
+  // Text the app itself refuses must not sit in the queue, where the next page would send it: it cannot be kept until
+  // its save puts it in recovery.
+  if (noteSizeProblem(changes)) return false;
+  return noteWriter.patchRequest(d.id, changes, options) ?? false;
+}
+
+/** The draft's newest text goes into its one row of the queue (draftJournal.ts): `typed` soon after a key, `keep` at once
+ *  (the draft waits for the note's save in flight, which can take as long as a request may). The save that follows is made
+ *  under that row's key; a page that dies first leaves the row for the next page to send. */
+function keepTyped(d: Draft, how: typeof draftJournal.typed, now?: boolean): void {
+  how(d.id, d.overviewDraft.length + d.overviewTitleDraft.length, (hasRow) => journalRequest(d, hasRow), now);
 }
 
 function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
   const unsent = d.pending;
   if (!unsent) return activeSaves.get(d.id) ?? Promise.resolve(true);
-  if (unsent === d.rejected && !opts.retryRejected) return Promise.resolve(false);
+  if (unsent === d.rejected && !opts.retryRejected) { draftJournal.drop(d.id); return Promise.resolve(false); }
   const pending = unsent;
   if (opts.retryRejected) refusedText.delete(pending.node.id);
   else if (wasRefused(pending.node.id, pending.title, pending.draft)) {
     // Same input the server already refused (it is in recovery): not sent again. The refusal of an earlier save can
     // arrive after this input was typed, while it waited.
     d.autosave.cancel();
-    dropKept(d);
+    draftJournal.drop(d.id);
     keepAsRejected(d, pending, d.revision);
     closeIfSent(d);
     return Promise.resolve(false);
@@ -414,13 +423,13 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
   const previous = activeSaves.get(nodeId);
   const receipts = queuedDrafts;
   if (previous && !opts.keepalive && !opts.now) {
-    keepWaiting(d);
+    keepTyped(d, draftJournal.keep);
     const next = () => receipts === queuedDrafts ? flushOne(d, opts) : false;
     return previous.then(next, next);
   }
   d.rejected = d.pending = null;
-  const kept = d.kept;
-  d.kept = undefined;
+  // The row its text was kept in while typed (or while it waited) is this save, in its last form.
+  const kept = draftJournal.take(nodeId) ?? undefined;
   closeIfSent(d);
   const earlier = sentText.get(nodeId);
   sentText.set(nodeId, { markdown: pending.draft, title: pending.title });
@@ -813,7 +822,7 @@ export async function saveDraft(nodeId: string): Promise<void> {
 function applyRestoredDraft(d: Draft, markdown: string, title: string): void {
   d.revision = ++draftRevision;
   d.autosave.cancel();
-  dropKept(d);
+  draftJournal.drop(d.id);
   d.pending = d.rejected = null;
   bases.set(d.id, baseOf(d.id, markdown, title));
   d.overviewDraft = markdown;

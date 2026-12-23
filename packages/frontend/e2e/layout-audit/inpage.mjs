@@ -100,6 +100,33 @@ export const INPAGE_SOURCE = String.raw`
   // A page can legitimately scroll its content under a fixed bar; "reachable once scrolled" is what R4 checks.
   const scrollsUnder = (el, cover) => !!pinned(cover) && !pinned(el);
 
-  window.__audit = { pinned, scrollsUnder, CLICKABLE, OVERLAYS, num, style, visibleRect, isShown, visible, scopeRoot, inScope, clickables, selector, label, describe, box, hits };
+  // The layers drawn over the page at this moment: every shown position:fixed element that is not inside another fixed one,
+  // with its stacking number and box. The audit prints them per screen (--layers), so "which layers can cover what" is read off the run.
+  function fixedLayers() {
+    return [...document.body.querySelectorAll('*')]
+      .filter((e) => style(e).position === 'fixed' && isShown(e) && !(e.parentElement && pinned(e.parentElement)))
+      .map((e) => ({ el: e, r: e.getBoundingClientRect() })).filter(({ r }) => r.width > 0 && r.height > 0)
+      .map(({ el, r }) => ({ selector: selector(el), z: style(el).zIndex, box: box(r) }));
+  }
+
+  // The ancestors that really clip el: those with overflow other than visible that sit in el's containing-block chain.
+  // (A position:absolute box is cut only by the clipping ancestors from its containing block up; a fixed one by none unless a
+  // transform / filter / contain makes an ancestor its containing block.)
+  const makesFixedBlock = (s) => s.transform !== 'none' || s.filter !== 'none' || /paint|layout|strict|content/.test(s.contain);
+  function clippers(el) {
+    const out = []; let pos = style(el).position;
+    for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      const s = style(p);
+      if (s.display === 'contents') continue;
+      const isBlock = pos === 'fixed' ? makesFixedBlock(s) : pos === 'absolute' ? (s.position !== 'static' || makesFixedBlock(s)) : true;
+      if (!isBlock) continue;
+      if (s.overflowX !== 'visible' || s.overflowY !== 'visible') out.push(p);
+      // From a containing block upward the chain is that block's own: a fixed bar inside a clipping shell is not cut by the shell.
+      pos = s.position === 'fixed' || s.position === 'absolute' ? s.position : 'relative';
+    }
+    return out;
+  }
+
+  window.__audit = { clippers, fixedLayers, pinned, scrollsUnder, CLICKABLE, OVERLAYS, num, style, visibleRect, isShown, visible, scopeRoot, inScope, clickables, selector, label, describe, box, hits };
 })();
 `;

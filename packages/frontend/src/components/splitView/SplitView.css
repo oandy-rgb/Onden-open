@@ -68,7 +68,8 @@
    --z-pane-expand) only competed with its neighbours and stayed under the fixed top bar. While one is enlarged the
    whole side takes the enlarged pane's level instead; the left side has no such context and needs nothing. */
 .split-pane:has(.pane--expanded) { z-index: var(--z-pane-expand); }
-.split-pane-name { flex: 0 1 auto; max-width: 28%; font-weight: var(--ac-fw-semibold); cursor: grab; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A narrow side shortens the name before it squeezes the view tabs: the open tab stays whole. */
+.split-pane-name { flex: 0 100 auto; max-width: 28%; font-weight: var(--ac-fw-semibold); cursor: grab; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .split-root--on .center-lens-bar { padding-inline: var(--ac-space-5); gap: var(--ac-space-4); }
 .split-pane-body { flex: 1; min-height: 0; overflow: auto; padding: var(--ac-space-4) var(--ac-space-6) var(--ac-space-5); }
 /* Both function pages use the space below their own strip. Let the strip set

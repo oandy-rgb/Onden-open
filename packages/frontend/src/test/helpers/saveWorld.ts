@@ -321,7 +321,7 @@ export class SaveWorld {
   /** The local copy's watermark (lib/answerPositions.ts), as the worker keeps it. */
   copyWatermark: string | null = null;
   readonly localDb = {
-    // The row typed text is kept in, rewritten in place (lib/data/keptWrites.ts); as the worker does, a row that is
+    // The row typed text is kept in, rewritten in place (lib/data/draftJournal.ts); as the worker does, a row that is
     // not there is added.
     replacePendingWrite: async (method: string, path: string, body: string | null, idemKey: string) => {
       const row = this.pending.find((w) => w.idem_key === idemKey);

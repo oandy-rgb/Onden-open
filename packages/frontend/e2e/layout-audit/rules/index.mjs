@@ -13,5 +13,8 @@ import r12 from "./r12-overlay-outside-window.mjs";
 import r13 from "./r13-overlay-narrower-than-content.mjs";
 import r14 from "./r14-baseline.mjs";
 
+import r15 from "./r15-clipped-control.mjs";
+import r16 from "./r16-docked-at-rest.mjs";
+import r17 from "./r17-shell-chrome.mjs";
 /** Every rule: { id, name, severity (1 broken · 2 hard to use · 3 off by a pixel or two), when?(viewport), run(page, ctx) }. */
-export const RULES = [r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14];
+export const RULES = [r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17];

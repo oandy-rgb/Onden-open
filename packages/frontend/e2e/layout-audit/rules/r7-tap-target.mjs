@@ -1,5 +1,6 @@
 // R7 手機點擊目標 ≥ 44×44：量實際可點的區域（用 elementFromPoint 沿中線掃描，::after 擴大的點擊範圍也算），列出不足的。
-// 文字段落裡的行內連結（編輯器、Markdown 內文）按 WCAG 的「行內」例外不算；白板畫布裡的卡片大小隨縮放變，也不算。
+// 完全被別的東西蓋住的（中心點打到別人）不在這裡報：那是 R1 的事，不是大小。
+// 文字段落裡的行內連結（編輯器、Markdown 內文、筆記預覽裡的 wikilink）按 WCAG 的「行內」例外不算；白板畫布裡的卡片大小隨縮放變，也不算。
 const MIN = 44;
 export default {
   id: "R7", name: "手機點擊目標小於 44×44", severity: 2,
@@ -8,7 +9,7 @@ export default {
     return page.evaluate((MIN) => {
       const A = window.__audit, out = [];
       for (const el of A.clickables()) {
-        if (el.closest('.cm-editor, .markdown, .prose, .obsidian-preview--md, .react-flow__viewport, [data-audit-ignore]')) continue; // .obsidian-preview--md: a note's rendered Markdown (history preview, reading view)
+        if (el.closest('.cm-editor, .markdown, .prose, .obsidian-preview, .obsidian-preview--md, .react-flow__viewport, [data-audit-ignore]')) continue; // .obsidian-preview--md: a note's rendered Markdown (history preview, reading view)
         if (el.tagName === 'INPUT' && ['checkbox', 'radio'].includes(el.type) && el.labels && el.labels.length) continue; // the label is the target
         const r = A.visibleRect(el);
         if (r.width < 2 || r.height < 2) continue;
@@ -43,6 +44,8 @@ export default {
         const s = A.style(el);
         if (el.tagName === 'A' && s.display === 'inline' && el.parentElement && /^(P|LI|SPAN|DIV|TD)$/.test(el.parentElement.tagName) && [...el.parentElement.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim().length > 3)) continue;
         const w = extent(1, 0), h = extent(0, 1);
+        // Nothing of it answers at its centre: something else is over it (a sheet, a scrim). That is R1's finding, not a size.
+        if (w === 0 && h === 0) continue;
         if (w < MIN - 0.5 || h < MIN - 0.5) out.push({ ...A.describe(el), box: A.box(r), detail: { clickable: w + '×' + h, drawn: A.num(r.width) + '×' + A.num(r.height) } });
       }
       return out;

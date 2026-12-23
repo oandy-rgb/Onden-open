@@ -132,6 +132,8 @@ export type SweepObjects = {
   collabEditor: string; collabTyping: string;
   /** an edition of the workspace's site that is no longer the live one (only such an edition can be deleted) */
   edition: string;
+  /** signing an AI program in (services/aiSignIn.ts): a registered program, a request of its waiting for the owner, and the refresh secret of a connection */
+  oauthClient: string; connectRequest: string; oauthRefresh: string;
 };
 
 /** The day of `dayRescue`. */
@@ -157,7 +159,7 @@ const NEEDS: Partial<Record<keyof SweepObjects, Array<keyof SweepObjects>>> = {
   pointer: ["child", "otherNote"], reviewNote: [], fnTag: ["moduleTag"], handle: ["agent"], agent: ["note"], aiNote: ["space", "agent"], deleteEvent: ["trashed"], placedTask: ["note"], focus: ["task"], article: ["feed"],
   temporarySession: ["space"], openSessionTicket: ["space"], session: ["aiNote"], endedSession: ["aiNote"], suggestion: ["session"], agentNote: ["aiNote"], agentEvent: ["agentNote"], agentRun: ["agentEvent"],
   approval: ["agent"], deadEffect: ["deadKind"], conflictEvent: ["note"], upload: ["backupZipBase64"], rewindId: ["rewindNote"], inkEvent: ["note"], block: ["moduleTag"], blockNote: ["block"], blockNoteHash: ["block"], blockAt: ["block"],
-  collabEditor: ["note"], collabTyping: ["note"], peerCode: ["peerRequest"], peerSecret: ["peerAdded"], peerCut: ["peerCredential"], peerHave: ["peerJoined"], peerPages: ["peerJoined"], mediaBytes: ["media"],
+  collabEditor: ["note"], collabTyping: ["note"], connectRequest: ["oauthClient"], oauthRefresh: ["oauthClient", "agent"], peerCode: ["peerRequest"], peerSecret: ["peerAdded"], peerCut: ["peerCredential"], peerHave: ["peerJoined"], peerPages: ["peerJoined"], mediaBytes: ["media"],
 };
 
 const collect = async (stream: NodeJS.ReadableStream): Promise<Buffer> => {
@@ -200,7 +202,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
   for (const k of wanted ?? (["note", "child", "otherNote", "trashed", "tag", "otherTag", "task", "edge", "canvas", "event", "noteView", "tagView", "space", "member",
     "memberToken", "feed", "article", "media", "moduleTag", "fnTag", "agent", "aiNote", "credential", "reviewNote", "placedTask", "pointer", "deleteEvent", "focus", "sticker", "trashedSticker",
     "temporarySession", "openSessionTicket", "session", "endedSession", "suggestion", "agentRun", "approval", "deadEffect", "conflictEvent", "calendar", "upload", "rewindId", "inkEvent", "block", "mute",
-    "peerRequest", "admitTicket", "peerAdded", "peerCredential", "peerJoined", "peerDevice", "dayRescue", "rescue", "collabEditor", "collabTyping", "edition"] as const)) add(k);
+    "peerRequest", "admitTicket", "peerAdded", "peerCredential", "peerJoined", "peerDevice", "dayRescue", "rescue", "collabEditor", "collabTyping", "edition", "connectRequest", "oauthRefresh"] as const)) add(k);
   if (need.has("memberToken")) add("member");
   const canary = `SWW${label}${randomUUID().slice(0, 8)}`;
   const c = (what: string) => `${canary}${what}`;
@@ -212,6 +214,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     pointer: "", deleteEvent: "", focus: "", sticker: "", trashedSticker: "", reviewNote: id("reviewNote"), fnTag: "", agent: "", handle: "", aiNote: id("aiNote"), credential: "", member: "", memberToken: "", feed: "", article: "", media: "", mediaBytes: "",
     temporarySession: "", openSessionTicket: "", session: "", endedSession: "", suggestion: "", agentNote: id("agentNote"), agentEvent: "", agentRun: "", approval: "", deadEffect: "", deadKind: need.has("deadKind") ? `sweepdead${canary.toLowerCase()}` : "",
     conflictEvent: "", calendar: "", upload: "", backupZipBase64: "", rewindNote: id("rewindNote"), rewindId: "", inkEvent: "", block: "", blockNote: "", blockNoteHash: "", blockAt: "", mute: "", historyArriving: "",
+    oauthClient: "", connectRequest: "", oauthRefresh: "",
     peerRequest: "", peerCode: "", admitTicket: "", peerAdded: "", peerSecret: "", peerCredential: "", peerCut: "",
     peerJoined: "", peerHave: "", peerPages: "", peerDevice: "", dayRescue: "", rescue: id("rescue"),
     collabEditor: "", collabTyping: "", edition: "",
@@ -400,6 +403,23 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     await confirmPairing(actor, asked.requestId, asked.code, await ticketWithoutEvidence(actor, "admit_node"));
     return asked;
   };
+  if (need.has("oauthClient")) {
+    o.oauthClient = `ondc_${randomUUID()}`;
+    await seedQ(`INSERT INTO oauth_clients (client_id, workspace_id, client_name, redirect_uris) VALUES ($1, $2, $3, $4)`, [o.oauthClient, ws, c("Program"), ["http://127.0.0.1:1/callback"]]);
+  }
+  if (need.has("connectRequest")) {
+    o.connectRequest = randomUUID();
+    await seedQ(`INSERT INTO oauth_requests (id, workspace_id, kind, client_id, client_name, redirect_uri, code_challenge, asked_access, requester_address, expires_at)
+      VALUES ($1, $2, 'code', $3, $4, 'http://127.0.0.1:1/callback', 'x', 'read', 'sweep', now() + interval '10 minutes')`, [o.connectRequest, ws, o.oauthClient, c("Program")]);
+  }
+  if (need.has("oauthRefresh")) {
+    const family = randomBytes(32).toString("base64url");
+    o.oauthRefresh = `ondr_${family}.${randomBytes(32).toString("base64url")}`;
+    const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+    const token = await createToken(o.agent, { name: c("Sign-in"), access: "read" });
+    await seedQ(`INSERT INTO agent_token_sign_ins (token_id, client_id, access_expires_at, refresh_family_hash, refresh_hash) VALUES ($1, $2, now(), $3, $4)`,
+      [token.id, o.oauthClient, hash(family), hash(o.oauthRefresh)]);
+  }
   if (need.has("peerRequest")) { const asked = await askToBeAdded(); o.peerRequest = asked.requestId; o.peerCode = asked.code; }
   if (need.has("admitTicket")) o.admitTicket = await ticketWithoutEvidence(actor, "admit_node");
   if (need.has("peerAdded")) { const asked = await added(); o.peerAdded = asked.requestId; o.peerSecret = asked.secret; }

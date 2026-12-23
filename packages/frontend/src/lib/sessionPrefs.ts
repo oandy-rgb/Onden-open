@@ -20,6 +20,8 @@ export const SESSION_KEYS = {
   inviteToken: "onden.inviteToken",
   /** The request to add a device that a scanned QR code opened (`?pair=`, lib/pairLink.ts), until the owner answers it. */
   pairRequest: "onden.pairRequest",
+  /** The AI program waiting on the consent page (`?connect=`, lib/connectLink.ts), until the owner answers it. */
+  connectRequest: "onden.connectRequest",
   /** The one write a tab of the build before 2026-11-19 had on the wire, per account (that build sent saves without a
    *  queue row). Read once and removed after the upgrade (writeQueue.adoptUnconfirmedWrites); no build writes it now. */
   legacyWriteInFlight: "onden-write-in-flight",

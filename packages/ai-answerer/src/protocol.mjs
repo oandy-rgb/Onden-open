@@ -75,10 +75,12 @@ function reportQuery(report) {
 }
 
 /**
- * @param {{ baseUrl: string, connectionCode: string, report?: AnswererReport, fetch?: typeof fetch, sleep?: (ms: number) => Promise<unknown> }} options
+ * `connectionCode` may be a function, asked before each use: a signed-in secret renews (signIn.mjs).
+ * @param {{ baseUrl: string, connectionCode: string | (() => Promise<string>), report?: AnswererReport, fetch?: typeof fetch, sleep?: (ms: number) => Promise<unknown> }} options
  */
 export function createClient({ baseUrl, connectionCode, report, fetch: doFetch = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const reported = reportQuery(report);
+  const code = async () => (typeof connectionCode === "function" ? connectionCode() : connectionCode);
 
   /** @param {string} path @param {string} bearer @param {{ method?: string, json?: unknown, signal?: AbortSignal }} [init] */
   async function call(path, bearer, init = {}) {
@@ -105,13 +107,13 @@ export function createClient({ baseUrl, connectionCode, report, fetch: doFetch =
   return {
     /** Long poll: the ids of queued sessions, or [] after `wait` seconds. @param {number} wait @param {AbortSignal} [signal] */
     async pending(wait, signal) {
-      const body = await call(`/api/mcp/sessions/pending?wait=${wait}${reported}`, connectionCode, { signal });
+      const body = await call(`/api/mcp/sessions/pending?wait=${wait}${reported}`, await code(), { signal });
       return /** @type {string[]} */ ((body?.sessions ?? []).map((/** @type {{ id: string }} */ s) => s.id));
     },
     /** Take one. 409 = someone else holds it or it is closed. @param {string} id @param {boolean} [image] ask for the note's picture as a JPEG @returns {Promise<Claim>} */
-    claim: (id, image) => {
+    claim: async (id, image) => {
       const query = [image ? "image=jpeg" : "", reported.slice(1)].filter(Boolean).join("&");
-      return call(`/api/mcp/sessions/${encodeURIComponent(id)}/claim${query && `?${query}`}`, connectionCode, { method: "POST", json: {} });
+      return call(`/api/mcp/sessions/${encodeURIComponent(id)}/claim${query && `?${query}`}`, await code(), { method: "POST", json: {} });
     },
     /** @param {string} id @param {string} sessionKey @param {{ seq: number, kind: "ack" | "thought" | "action" | "message", text?: string, tool?: string, replaces?: boolean }} event */
     event: (id, sessionKey, event) => call(`/api/mcp/sessions/${encodeURIComponent(id)}/events`, sessionKey, { json: event }),

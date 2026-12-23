@@ -11,6 +11,7 @@
 // Completeness is enforced by the test: a mounted write route without an entry fails it, and so does an entry
 // that matches no mounted route.
 
+import { signInAddress } from "../../services/aiSignIn.js";
 import { createHash, randomUUID } from "node:crypto";
 import { SWEEP_API_KEY, type SweepObjects } from "./sweepWriteWorld.js";
 
@@ -26,6 +27,7 @@ export type SweepRequest = {
 export type SweepContent = (own: SweepObjects, ref: SweepObjects) => SweepRequest | SweepRequest[];
 
 const HASH = "a".repeat(64);
+const form = (fields: Record<string, string>) => ({ bytes: Buffer.from(new URLSearchParams(fields).toString()), contentType: "application/x-www-form-urlencoded" });
 /** A turn code of the own-node exchange (43 characters of base64url). */
 const SWEEP_TURN = "t".repeat(43);
 /** A world field that holds JSON, parsed; as it is when it is not JSON (fieldsUsed reads each request once with placeholders). */
@@ -177,6 +179,13 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   "POST /api/actors/:id/tokens/:tokenId/revoke": (o) => ({ params: { id: o.member, tokenId: o.memberToken } }),
   "DELETE /api/actors/:id/tokens/:tokenId": (o) => ({ params: { id: o.member, tokenId: o.memberToken } }),
   "POST /api/invites/claim": () => ({ json: {} }),
+
+  // ── an AI program signing in: the program's calls (public), and the owner's consent page ──
+  "POST /api/oauth/register": () => ({ json: { client_name: "Sweep program", redirect_uris: ["http://127.0.0.1:1/callback"] } }),
+  "POST /api/oauth/device_authorization": (o) => ({ raw: form({ client_id: o.oauthClient, resource: `${signInAddress()}/api/mcp/protocol` }) }),
+  "POST /api/oauth/token": (o) => ({ raw: form({ grant_type: "refresh_token", client_id: o.oauthClient, refresh_token: o.oauthRefresh }) }),
+  "POST /api/oauth/requests/read": (o) => ({ json: { id: o.connectRequest } }),
+  "POST /api/oauth/requests/answer": (o) => ({ json: { id: o.connectRequest, choice: { allow: false } } }),
 
   // ── tag functions, history, feeds, uploads ────────────────────
   "PUT /api/tags/:id/functions/:functionId": (o) => ({ params: { id: o.tag, functionId: "skills" }, json: {} }),

@@ -66,7 +66,10 @@ COPY packages/markdown/package.json ./packages/markdown/package.json
 COPY packages/site/package.json ./packages/site/package.json
 COPY packages/contract/package.json ./packages/contract/package.json
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --workspace=packages/backend --omit=dev
+    npm ci --workspace=packages/backend --omit=dev \
+    # The font packages carry seven weights each; drawing a PDF page uses Regular only (services/pdfRasterWorker.ts). In the
+    # same layer as the install, or the image keeps them.
+    && find node_modules/@embedpdf/fonts-*/fonts -type f ! -name '*-Regular.otf' -delete
 # MB8: local embeddings (EMBEDDING_MODE defaults to `local` outside tests).
 # The package is deliberately NOT a declared dependency (it drags a native
 # ONNX runtime through every lean install/CI), so the deployable image
@@ -87,6 +90,8 @@ COPY --from=build /app/packages/markdown/dist ./packages/markdown/dist
 COPY --from=build /app/packages/site/dist ./packages/site/dist
 COPY --from=build /app/packages/contract/dist ./packages/contract/dist
 COPY packages/backend/db ./packages/backend/db
+# Licence notices of the libraries inside pdfium.wasm: they must travel with the binary.
+COPY packages/backend/notices ./packages/backend/notices
 RUN mkdir -p /app/packages/backend/content
 WORKDIR /app/packages/backend
 EXPOSE 8787

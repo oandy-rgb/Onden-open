@@ -569,6 +569,31 @@
    "seen": "derived",
    "note": "the list of this node's devices and their pairing (sync_peers, sync_peer_requests: node-local in syncClasses.json); no event"
   },
+  "POST /api/oauth/device_authorization": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a program asks for a code for the owner to type: oauth_requests is node-local (syncClasses.json); no event"
+  },
+  "POST /api/oauth/register": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a program registers itself: oauth_clients is node-local (syncClasses.json); no event, and a registration can do nothing until the owner allows it"
+  },
+  "POST /api/oauth/requests/answer": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the sweep sends a refusal, which marks the node-local request only. Allowing makes the AI, its spaces and its token through createActor, setMember and mintToken, each with its own event (and stamps where theirs have them)"
+  },
+  "POST /api/oauth/requests/read": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a read sent as POST, so the request's id or code is not in an address. Marks the node-local request as opened by the owner (owner_opened_at: a full waiting list keeps it); no event"
+  },
+  "POST /api/oauth/token": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a program collects or renews its secret (agent_tokens is not carried; agent_token_sign_ins is node-local). Only a secret used twice records TOKEN_REVOKED"
+  },
   "POST /api/peer/pair/request": {
    "class": "none",
    "seen": "derived",

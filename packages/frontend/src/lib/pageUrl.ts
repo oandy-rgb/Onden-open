@@ -12,6 +12,11 @@ export function reopenWithQuery(search: string): void {
   window.location.assign(window.location.pathname + search);
 }
 
+/** Leave the app for another address: the consent page sending the browser back to the program that asked (the server checked it). */
+export function leaveFor(url: string): void {
+  window.location.assign(url);
+}
+
 /** Remove these query parameters from the address bar without adding a history entry or reloading
  *  (a reload or a shared screenshot must not carry them on). */
 export function stripUrlParams(names: readonly string[]): void {

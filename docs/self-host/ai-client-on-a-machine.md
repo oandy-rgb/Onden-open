@@ -22,6 +22,19 @@ MCP 角色有兩種用法，角色設定完全一樣：
 3. 一個命令列 AI 工具，已安裝並**已登入**（目前內建支援哪些，見 [`packages/ai-answerer/README.md`](../../packages/ai-answerer/README.md)）。怎麼登入、用哪個帳號與模型，都由你自己決定。
 4. Node.js 20 以上，與這個 repository 的檔案（`packages/ai-answerer/`，不需要 `npm install`）。
 
+## 不想貼連線碼：用登入（草稿）
+
+伺服器網址是 `https://`（或就在同一台電腦）時，可以跳過上面第 2 步：
+
+```bash
+node packages/ai-answerer/bin/onden-ai-answerer.mjs login --server https://你的網址 --key-file ~/.config/onden/ai.key
+```
+
+它印出一個網址和一組代碼；你打開網址、輸入代碼、選它是哪個 AI 與加入哪些空間，按同意。`--key-file` 裡改放登入資料（權限一樣是 600），`run`、`install` 照下面用。
+連線被撤銷或到期時和連線碼被拒絕一樣處理，重新執行 `login` 即可。
+續用憑證時回應在網路上掉了，也可能要重新登入：伺服器已經換過憑證，程式晚了超過 30 秒才拿舊的重送，會被當成有人重用而撤銷連線。支援 MCP 登入的 AI 用戶端直接加 `https://你的網址/api/mcp/protocol` 就會打開同一個同意頁。
+設計與限制見[提案](../architecture/proposals/ai-sign-in-2026-12-23.md)。
+
 ## 執行
 
 ```bash

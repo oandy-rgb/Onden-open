@@ -3921,6 +3921,7 @@ INSERT INTO schema_migrations (version) VALUES ('316_note_body_edits_record_name
 INSERT INTO schema_migrations (version) VALUES ('317_media_released') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('318_note_links_derived_again') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('319_ai_answerer_report') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('320_ai_sign_in') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -11490,3 +11491,45 @@ ALTER TABLE agent_runners
 
 ALTER TABLE agent_sessions
   ADD COLUMN IF NOT EXISTS answered_by_mode text CHECK (answered_by_mode IN ('managed', 'external'));
+
+-- 320: an AI program connects by signing in (db/migrations/320_ai_sign_in.sql)
+CREATE TABLE IF NOT EXISTS oauth_clients (
+  client_id text PRIMARY KEY,
+  workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  client_name text NOT NULL CHECK (char_length(client_name) BETWEEN 1 AND 80),
+  redirect_uris text[] NOT NULL,
+  registered_address text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS oauth_requests (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('code', 'device')),
+  client_id text NOT NULL,
+  client_name text NOT NULL,
+  client_site text,
+  redirect_uri text,
+  state text,
+  code_challenge text,
+  asked_access text NOT NULL CHECK (asked_access IN ('read', 'write')),
+  requester_address text NOT NULL,
+  user_code_hash text UNIQUE,
+  secret_hash text UNIQUE,
+  status text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'allowed', 'refused', 'used')),
+  token_id uuid REFERENCES agent_tokens(id) ON DELETE CASCADE,
+  last_polled_at timestamptz,
+  owner_opened_at timestamptz,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS agent_token_sign_ins (
+  token_id uuid PRIMARY KEY REFERENCES agent_tokens(id) ON DELETE CASCADE,
+  client_id text NOT NULL,
+  access_expires_at timestamptz NOT NULL,
+  refresh_family_hash text UNIQUE,
+  refresh_hash text,
+  previous_refresh_hash text,
+  rotated_at timestamptz NOT NULL DEFAULT now()
+);

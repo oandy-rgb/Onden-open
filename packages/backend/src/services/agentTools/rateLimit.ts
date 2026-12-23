@@ -36,13 +36,20 @@ export interface RateLimiter {
 }
 
 /**
- * Default in-memory limiter. Buckets are pruned lazily on each check; a token
- * that goes silent is cleaned up naturally as its window expires (no sweeper).
+ * Default in-memory limiter. A check prunes its own bucket, and once per window
+ * drops the buckets whose hits have all aged out: keys include caller addresses
+ * on public endpoints, which must not pile up (no timer).
  *
  * Per-process only — see the deployment note at the top of this file.
  */
 export class InMemoryRateLimiter implements RateLimiter {
   private readonly buckets = new Map<string, number[]>();
+  private sweptAt = Date.now();
+
+  /** How many keys are being remembered. */
+  get size(): number {
+    return this.buckets.size;
+  }
 
   constructor(
     private readonly windowMs = WINDOW_MS,
@@ -52,6 +59,10 @@ export class InMemoryRateLimiter implements RateLimiter {
   async check(key: string, limit = this.defaultLimit): Promise<void> {
     const now = Date.now();
     const cutoff = now - this.windowMs;
+    if (now - this.sweptAt >= this.windowMs) {
+      this.sweptAt = now;
+      for (const [k, hits] of this.buckets) if (hits[hits.length - 1]! <= cutoff) this.buckets.delete(k);
+    }
     const bucket = (this.buckets.get(key) ?? []).filter((t) => t > cutoff);
     if (bucket.length >= limit) {
       // Retry-after = how long until the oldest hit ages out.

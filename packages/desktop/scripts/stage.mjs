@@ -102,6 +102,8 @@ for (const pkg of ["backend", ...RUNTIME_PACKAGES]) {
 }
 rmSync(join(server, "packages/backend/db"), { recursive: true, force: true });
 cpSync(join(root, "packages/backend/db"), join(server, "packages/backend/db"), { recursive: true });
+// pdfium.wasm 裡各函式庫的授權聲明：要跟著執行檔一起散布。
+cpSync(join(root, "packages/backend/notices"), join(server, "packages/backend/notices"), { recursive: true });
 // @onden/markdown、@onden/contract 與 @onden/site 是被 node_modules/@onden/* 解析的：把 dist 也放進去。
 for (const name of RUNTIME_PACKAGES) {
   const target = join(server, "node_modules/@onden", name);
@@ -132,6 +134,7 @@ function bareImports(dir) {
   visit(dir);
   return found;
 }
+const PDF_PACKAGES = ["@embedpdf/pdfium", "@embedpdf/fonts-tc", "@embedpdf/fonts-sc"];
 function pruneServerModules() {
   const nm = join(server, "node_modules");
   const reachable = new Set();
@@ -153,7 +156,9 @@ function pruneServerModules() {
       if (!builtins.has(name)) enqueue(name, join(server, "packages", pkg, "dist"));
     }
   }
-  for (const name of ["@electric-sql/pglite", "@electric-sql/pglite-pgvector"]) enqueue(name, server);
+  // Loaded without an import statement: PGlite's extensions by name; PDFium and its fonts by a worker thread from their resolved paths
+  // (backend services/pdfRasterWorker.ts).
+  for (const name of ["@electric-sql/pglite", "@electric-sql/pglite-pgvector", ...PDF_PACKAGES]) enqueue(name, server);
   while (queue.length) {
     const dir = /** @type {string} */ (queue.pop());
     const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
@@ -183,14 +188,25 @@ function pruneServerModules() {
   console.log(`pruned ${removed} unreachable packages; kept ${reachable.size}`);
 }
 pruneServerModules();
+// 字型套件各帶七種粗細（共約 80 MB）；畫 PDF 頁只用 Regular（backend services/pdfRasterWorker.ts），授權檔留著。
+for (const name of PDF_PACKAGES.filter((n) => n.includes("/fonts-"))) {
+  const fonts = join(server, "node_modules", name, "fonts");
+  for (const file of readdirSync(fonts)) if (!file.endsWith("-Regular.otf")) rmSync(join(fonts, file));
+}
 
 // 後端在 stage 裡必須只靠 stage 自己的 node_modules：Node 會一路往上層資料夾找套件，
 // 在 repo 裡開發時會悄悄用到根目錄的 node_modules，打包後才缺東西。逐一檢查解析到哪裡。
 const resolveFromBackend = createRequire(join(server, "packages/backend/dist/server.js"));
-for (const name of ["@electric-sql/pglite", "@electric-sql/pglite/contrib/pg_trgm", "@electric-sql/pglite-pgvector", "sharp", "better-auth", "hono", "kysely", ...RUNTIME_PACKAGES.map((pkg) => `@onden/${pkg}`), "simple-git"]) {
+for (const name of ["@electric-sql/pglite", "@electric-sql/pglite/contrib/pg_trgm", "@electric-sql/pglite-pgvector", "sharp", ...PDF_PACKAGES, "better-auth", "hono", "kysely", ...RUNTIME_PACKAGES.map((pkg) => `@onden/${pkg}`), "simple-git"]) {
   let where;
   try { where = resolveFromBackend.resolve(name); } catch (error) { throw new Error(`stage 裡解析不到 ${name}：${error.message.split("\n")[0]}`); }
   if (!where.startsWith(server)) throw new Error(`${name} 解析到 stage 之外：${where}`);
+}
+// 套件在、檔案不在時，畫 PDF 要等到有人用才會失敗：在這裡就查。
+const pdfium = join(server, "node_modules/@embedpdf");
+if (!existsSync(join(pdfium, "pdfium/dist/pdfium.wasm"))) throw new Error("stage 裡沒有 pdfium.wasm");
+for (const fonts of ["fonts-tc", "fonts-sc"]) {
+  if (!readdirSync(join(pdfium, fonts, "fonts")).some((file) => file.endsWith("-Regular.otf"))) throw new Error(`stage 裡沒有 ${fonts} 的 Regular 字型`);
 }
 // ── 後端用的 Node：官方版，不是 Electron 內建的 ─────────────────────────────────────────────────
 // Electron 在 Linux 的執行檔會把系統的 glib 符號帶進程序，sharp（libvips）讀圖片時因此當掉

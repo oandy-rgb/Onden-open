@@ -15,6 +15,7 @@ export type * from "./reviewCards.js";
 export type * from "./review.js";
 export type * from "./site.js";
 export type * from "./spaces.js";
+export type * from "./connect.js";
 export type * from "./stickers.js";
 export type * from "./tags.js";
 export type * from "./tasks.js";

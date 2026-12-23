@@ -1,7 +1,7 @@
 import { clientProtocolGate, serverProtocolHeader } from "./clientGate.js";
 import { DEVICE_ID_HEADER, isUuid, SERVER_PROTOCOL_HEADER } from "@onden/markdown";
 import { APP_CSP_REPORT_PATH, EVENT_POSITION_HEADER, READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { buildHeader } from "./buildHeader.js";
 import { eventPositionHeader } from "./eventPositionHeader.js";
@@ -9,7 +9,7 @@ import { noteReplayedPosition } from "./spine/eventPosition.js";
 import { getWorkspaceId, pool } from "./db.js";
 import { mutate, requireActor, withIdempotencyKey, committedIdempotencyKey, UnauthorizedError } from "./spine/mutate.js";
 import { IdempotentReplay, spendIdempotencyKey } from "./spine/idempotency.js";
-import { apiOnError } from "./httpError.js";
+import { apiOnError, offerSignIn } from "./httpError.js";
 import { readJsonBody } from "./routes/params.js";
 import { log } from "./logger.js";
 import { config, isProduction, isTest } from "./config.js";
@@ -45,6 +45,7 @@ import placesRouter from "./routes/places.js";
 import pointerRouter from "./routes/pointers.js";
 import queryRouter from "./routes/query.js";
 import { mountModules } from "./modules/index.js";
+import wellKnownRouter from "./routes/wellKnown.js";
 import pushRouter from "./routes/push.js";
 import peerRouter from "./routes/peer.js";
 import cspReportRouter from "./routes/cspReport.js";
@@ -178,6 +179,10 @@ if (!isTest()) {
 // otherwise turn into the person's cookie session with the origin guard below already skipped. Other schemes
 // (a proxy's `Basic`) are not ours and are left alone.
 const BEARER_SCHEME = /^\s*bearer(?:\s|$)/i;
+function refuseUnauthorized(c: Context): Response {
+  offerSignIn(c);
+  return c.json({ error: "unauthorized" }, 401);
+}
 // The actor each bearer request resolved to, read by the origin guard and the actor middleware of the same request.
 const bearerActors = new WeakMap<Request, ActorCtx>();
 // A third kind of bearer, while the own-node transport is on: an added device's credential (services/peerAdmission.ts). It is NOT an actor: it goes in the
@@ -197,7 +202,7 @@ app.use("*", async (c, next) => {
   const actor = bearer
     ? (await resolveBearerActor(bearer)) ?? (await resolveTemporarySessionActor(bearer, await getWorkspaceId()))
     : null;
-  if (!actor) return c.json({ error: "unauthorized" }, 401);
+  if (!actor) return refuseUnauthorized(c);
   bearerActors.set(c.req.raw, actor);
   return next();
 });
@@ -233,6 +238,9 @@ app.use("*", async (c, next) => {
 app.get("/api/auth/providers", (c) => c.json({ providers: configuredSocialProviders }));
 app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 
+// The two documents a program reads to find out how to sign in (RFC 9728, RFC 8414): public, and absent where sign-in is off.
+app.route("/.well-known", wellKnownRouter);
+
 // Browsers post the app page's Content-Security-Policy reports here on their own, from the sign-in page as well:
 // before the guard below, so no session is needed (routes/cspReport.ts).
 app.route(APP_CSP_REPORT_PATH, cspReportRouter);
@@ -256,7 +264,9 @@ const PUBLIC_PATHS = new Set(["/health", "/api/site"]);
 // (services/peerAdmission.ts centreNode, §3.6): public only while the own-node transport is on (the default; off only with an explicit off value,
 // services/peerTransportSwitch.ts). What an operator should know about them: docs/agents/deploy.md 「環境」.
 const PEER_PUBLIC_PATHS = new Set(["/api/peer/pair/request", "/api/peer/pair/collect", "/api/peer/node"]);
-const isPublicPath = (path: string) => PUBLIC_PATHS.has(path) || (PEER_PUBLIC_PATHS.has(path) && peerTransportOn());
+// Signing an AI program in (routes/oauth.ts): the program holds nothing yet. What a signed-in owner does (/api/oauth/requests) is not here.
+const SIGN_IN_PATHS = new Set(["/api/oauth/authorize", "/api/oauth/token", "/api/oauth/register", "/api/oauth/device_authorization"]);
+const isPublicPath = (path: string) => PUBLIC_PATHS.has(path) || SIGN_IN_PATHS.has(path) || (PEER_PUBLIC_PATHS.has(path) && peerTransportOn());
 // While a join runs, the person a session signs in as is not in the database (the empty database's person went with its shell; the snapshot's is linked to
 // the sign-in only when the join is done), so resolving the session fails. The readiness answer is the one thing a page must still get then, and it is the
 // same for anyone (services/stampedSnapshotStream.ts snapshotReadiness): given here, before the session is looked at. Any other time the route answers.
@@ -300,7 +310,7 @@ app.use("*", async (c, next) => {
       // The live site's search index.
       c.req.path.startsWith("/api/site/search.idx/"));
   if (!actor && !isPublicPath(c.req.path) && !isPublicRead) {
-    return c.json({ error: "unauthorized" }, 401);
+    return refuseUnauthorized(c);
   }
   // Agent capability boundary: a bearer token is an MCP agent credential, NOT a
   // general API key. It is confined to the MCP surface, so the agent's entire
@@ -322,8 +332,8 @@ app.use("*", async (c, next) => {
     if (body) c.req.raw = new Request(c.req.url, { method: c.req.method, headers: withoutLength(c.req.raw.headers), body });
   }
   // The MCP surface is for an AI's token: a temporary session is a participant of the app itself and never starts or drives an AI
-  // (aiSessionStart refuses it too; this keeps it off the tool list altogether).
-  if (actor && isTemporarySessionActor(actor) && c.req.path.startsWith("/api/mcp")) {
+  // (aiSessionStart refuses it too; this keeps it off the tool list altogether). Nor does it sign an AI program in.
+  if (actor && isTemporarySessionActor(actor) && (c.req.path.startsWith("/api/mcp") || c.req.path.startsWith("/api/oauth"))) {
     return c.json({ error: "session_scope", detail: "a temporary session does not use the AI tool surface" }, 403);
   }
   // The session rides the request (requestContext.ts) so a fresh-proof ticket is bound to the session it was handed to.

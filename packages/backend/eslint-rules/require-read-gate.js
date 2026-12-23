@@ -96,7 +96,6 @@ const GATED = {
   "services/tasksStore.ts": /visibleNodeIds/, // a store, not an entry point: the served read (taskRowsForBootstrap) takes the caller's already-scoped visibleNodeIds as a mandatory parameter and filters in SQL; the id lookups serve nothing. (Was /readableNodeIdSet|visibleNodeIdsForActor/, which only a comment satisfied.)
   "services/collectionViewQuery.ts": /readableScopeSql\(/, // runWorkspaceQuery: the actor's read scope in the statement (LIMIT/OFFSET/total count only readable rows)
   "services/agentTools/getNode.ts": /readableNote/,   // agent single-node read: through the one gated lookup below (its tag join only follows a note already read)
-  "services/agentTools/getAttachment.ts": /readableScopeSql/, // agent attachment read: note scope in the query, then the media owner rule
   "services/history/noteVersions.ts": /canReadNode/, // one note's versions: canReadNode before any query (unreadable = null); reads note_versions and the stored texts (blobs) of that note
   "modules/slides/deckTools.ts": /readableNote/, // both agent tools take the note through readableNote before slidesDataOf reads its `slides_data` attribute
   "services/agentTools/queryView.ts": /executeTagView\(/, // agent view query: finds the holder tag id only, then the app's own view function (rows bounded by the read scope there)

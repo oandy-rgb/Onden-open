@@ -113,8 +113,11 @@ export async function revokeTokensIssuedBy(workspaceId: string, issuerId: string
  *  re-checks. Updates last_used_at on hit. */
 export async function resolveBearerActor(rawToken: string, workspaceId?: string): Promise<ActorCtx | null> {
   if (!rawToken.startsWith(TOKEN_PREFIX)) return null;
+  // A token made by signing in (aiSignIn.ts) also has a short-lived secret: past its time it authenticates nothing,
+  // while the connection itself (this row) goes on until it expires or is revoked.
   const token = (await pool.query<{ id: string; actor_id: string }>(
-    `SELECT id, actor_id FROM agent_tokens WHERE token_hash = $1`,
+    `SELECT t.id, t.actor_id FROM agent_tokens t LEFT JOIN agent_token_sign_ins s ON s.token_id = t.id
+      WHERE t.token_hash = $1 AND (s.token_id IS NULL OR s.access_expires_at > statement_timestamp())`,
     [sha256Hex(rawToken)],
   )).rows[0];
   if (!token) return null;

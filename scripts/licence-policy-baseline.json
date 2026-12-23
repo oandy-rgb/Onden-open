@@ -10,8 +10,8 @@
       "packages": ["lightningcss", "lightningcss-*", "web-push", "dompurify"]
     },
     "OFL-1.1": {
-      "how": "字型（思源黑體、思源宋體、霞鶩文楷、Fraunces、IBM Plex）。可以隨軟體散布，不得單獨販售字型本身；授權條款要跟著字型檔。",
-      "packages": ["@fontsource-variable/noto-sans-tc", "@fontsource-variable/noto-serif-tc", "@fontsource/lxgw-wenkai-tc", "packages/frontend/public/fonts"]
+      "how": "字型（思源黑體、思源宋體、霞鶩文楷、Fraunces、IBM Plex；伺服器畫 PDF 頁用的備用字型 Noto Sans Hant／Hans，來自 @embedpdf/fonts-tc、fonts-sc，全文在套件的 LICENSE）。可以隨軟體散布，不得單獨販售字型本身；授權條款要跟著字型檔。",
+      "packages": ["@fontsource-variable/noto-sans-tc", "@fontsource-variable/noto-serif-tc", "@fontsource/lxgw-wenkai-tc", "@embedpdf/fonts-tc", "@embedpdf/fonts-sc", "packages/frontend/public/fonts"]
     },
     "CC-BY-4.0": {
       "how": "瀏覽器支援資料（不是程式碼）。要求標示出處：這份清單就是標示。",

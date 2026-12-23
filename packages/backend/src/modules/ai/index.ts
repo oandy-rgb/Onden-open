@@ -3,6 +3,7 @@ import agentSessionsRouter from "../../routes/agentSessions.js";
 import aiSuggestionsRouter from "../../routes/aiSuggestions.js";
 import mcpSessionsRouter from "../../routes/mcpSessions.js";
 import aiRuntimeRouter from "../../routes/aiRuntime.js";
+import oauthRouter from "../../routes/oauth.js";
 import aiPanelChatRouter from "../../routes/aiPanelChat.js";
 import mcpRouter from "../../routes/mcp.js";
 import mcpProtocolRouter from "../../routes/mcpProtocol.js";
@@ -45,7 +46,7 @@ async function aiInUse(workspaceId: string): Promise<boolean> {
 export const aiModule: ModuleDefinition = {
   id: AI_MODULE,
   gatesCoreAgentTools: true,
-  routePrefixes: ["/api/agent-sessions", "/api/ai-suggestions", "/api/ai", "/api/mcp"],
+  routePrefixes: ["/api/agent-sessions", "/api/ai-suggestions", "/api/ai", "/api/mcp", "/api/oauth"],
   // Settings › AI is where the module is turned on: testing a key writes nothing, so it works first.
   readOnlyPosts: /^\/api\/ai\/credentials\/(test|[^/]+\/test)$/,
   registerRoutes: (app) => {
@@ -59,6 +60,7 @@ export const aiModule: ModuleDefinition = {
     app.route("/api/mcp/sessions", mcpSessionsRouter);
     app.route("/api/ai", aiRuntimeRouter);
     app.route("/api/ai/panel-chat", aiPanelChatRouter);
+    app.route("/api/oauth", oauthRouter);
     app.route("/api/mcp", mcpRouter);
     app.route("/api/mcp/protocol", mcpProtocolRouter);
   },

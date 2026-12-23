@@ -19,10 +19,9 @@ vi.mock("../services/mediaStore.js", async () => {
   h.dir = mkdtempSync(join(tmpdir(), "onden-att-"));
   return { MEDIA_DIR: h.dir };
 });
-vi.mock("../db.js", () => ({
-  pool: { query: async () => ({ rows: h.found ? [{ markdown: h.markdown }] : [] }) },
+vi.mock("../services/agentTools/readableNote.js", () => ({
+  readableNote: async () => (h.found ? { markdown: h.markdown ?? "" } : null),
 }));
-vi.mock("../services/readPolicy.js", () => ({ readableScopeSql: () => "TRUE" }));
 vi.mock("../services/mediaAccess.js", () => ({ canReadMedia: async () => h.mediaReadable }));
 
 import { getAttachment, ATTACHMENT_MAX_BYTES } from "../services/agentTools/getAttachment.js";

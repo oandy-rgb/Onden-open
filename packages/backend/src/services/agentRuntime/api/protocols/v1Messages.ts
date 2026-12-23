@@ -1,7 +1,7 @@
 // The "/v1/messages" format: content blocks, tool_use / tool_result, usage in input/output tokens.
 import { apiRoot, isJsonObject, readJson, send, sseData } from "./http.js";
 import {
-  ProtocolError, type ProtocolClient, type ProviderModel, type ServiceTarget, type ToolCall, type TurnOptions, type TurnRequest, type TurnResult, type Turn,
+  ProtocolError, type ProtocolClient, type ProviderModel, type ServiceTarget, type ToolCall, type ToolResult, type TurnOptions, type TurnRequest, type TurnResult, type Turn,
 } from "./types.js";
 
 const VERSION_HEADER = "2023-06-01";
@@ -11,13 +11,22 @@ type Block = Record<string, unknown>;
 
 const headers = (apiKey: string) => ({ "x-api-key": apiKey, "anthropic-version": VERSION_HEADER });
 
+/** A tool result's content: its text, and its pictures as image blocks after it. */
+function toolResultContent(result: ToolResult): unknown {
+  if (!result.images?.length) return result.text;
+  return [
+    { type: "text", text: result.text },
+    ...result.images.map((image) => ({ type: "image", source: { type: "base64", media_type: image.mime, data: image.dataBase64 } })),
+  ];
+}
+
 function toMessages(turns: Turn[]): Array<{ role: "user" | "assistant"; content: unknown }> {
   return turns.map((turn) => {
     if (turn.role === "user") return { role: "user" as const, content: turn.jpeg ? [
       { type: "image", source: { type: "base64", media_type: "image/jpeg", data: turn.jpeg } }, { type: "text", text: turn.text },
     ] : turn.text };
     if (turn.role === "tool") {
-      return { role: "user" as const, content: turn.results.map((r) => ({ type: "tool_result", tool_use_id: r.callId, content: r.text, ...(r.isError ? { is_error: true } : {}) })) };
+      return { role: "user" as const, content: turn.results.map((r) => ({ type: "tool_result", tool_use_id: r.callId, content: toolResultContent(r), ...(r.isError ? { is_error: true } : {}) })) };
     }
     if (isJsonObject(turn.raw) && Array.isArray(turn.raw.content)) return { role: "assistant" as const, content: turn.raw.content };
     return {

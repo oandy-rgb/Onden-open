@@ -27,6 +27,7 @@ Onden 附一個選用的 Caddy：向 Let's Encrypt 免費申請憑證、到期�
    APP_PORT=127.0.0.1:8080
    ```
    `APP_URL` 一定要是 `https://` 加同一個網域：登入的允許來源（`CORS_ORIGIN`、better-auth 的 trusted origins）預設跟著它走，不用另外設。
+   AI 程式「用登入連進來」（草稿，[提案](../architecture/proposals/ai-sign-in-2026-12-23.md)）也看 `APP_URL`：它要是 https（或本機）才開啟，換網域後已登入的程式要重新登入。
    `APP_PORT` 要換掉，因為 80 被 Caddy 佔了；`127.0.0.1:` 讓 nginx 的 http 只有主機自己看得到。
 2. 啟動：`docker compose --profile https up -d`
    （以前用 `docker compose up -d` 啟動的，之後每次都要帶 `--profile https`；backend 會因 `APP_URL` 改變而重建。）
@@ -59,7 +60,7 @@ Onden 附一個選用的 Caddy：向 Let's Encrypt 免費申請憑證、到期�
 **怎麼確認成功**：手機連上 Tailscale，開 `https://主機名.tailnet名.ts.net`，有鎖頭、可「安裝應用程式」。
 
 **注意（真實 IP）**：這條路上 nginx 看到的連線來自 Tailscale 本機，所有人的登入速率限制會算在同一個 IP。
-只有你自己用沒影響；要區分來源，在 `docker/nginx/nginx.conf` 的 `http {` 內加（把位址換成 nginx 實際看到的來源，`docker compose logs nginx` 的第一欄）：
+只有你自己用沒影響（「AI 程式用登入連進來」的限制也一樣會共用，見[下面](#共用同一個位址時ai-程式登入)）；要區分來源，在 `docker/nginx/nginx.conf` 的 `http {` 內加（把位址換成 nginx 實際看到的來源，`docker compose logs nginx` 的第一欄）：
 ```
 set_real_ip_from 172.16.0.0/12;   # tailscale serve 在 Docker 內看到的來源
 real_ip_header X-Forwarded-For;
@@ -104,6 +105,19 @@ set_real_ip_from 172.17.0.1;       # 你的代理位址，可寫多行；不要�
 real_ip_header X-Forwarded-For;    # Cloudflare 可改 CF-Connecting-IP
 ```
 改完 `docker compose up -d --force-recreate nginx`。代理必須**覆寫**（不是附加）客戶端送來的 `X-Forwarded-For`。
+
+### 共用同一個位址時：AI 程式登入
+
+AI 程式用登入連進來的公開入口（不用先登入就能呼叫）也是按位址限制（IPv6 算整個 `/64`）：每分鐘註冊 10 次、要求連線 20 次、
+換憑證 60 次，同時最多 10 筆連線在等你按同意。代理或 `tailscale serve` 讓所有人變成同一個位址時，這些是**全部人共用**的。
+
+- 等待中的請求滿 10 筆時，新的照收，丟掉這個位址最舊、你還沒打開過同意頁的那一筆。
+- 程式拿伺服器認得的憑證或代碼來換（已經連上的程式每小時續用、同意後來領、等你按同意時的輪詢），按那一份憑證自己計次，
+  別人把「換憑證」用滿了不影響它。
+- **還會互相影響的**是每分鐘的註冊與要求連線次數：有人持續送滿時，其他人（包括你）開始不了新的登入，停了之後一分鐘恢復。
+  持續有人送要求時，你還沒打開同意頁（或還沒輸入代碼）的那一筆也可能被擠掉，重新開始一次即可。
+
+貼連線碼的不受影響。伺服器對網際網路公開時，請照上一節讓 nginx 看到真實位址。
 
 ## 真實 IP 是怎麼保證的（給想確認的人）
 

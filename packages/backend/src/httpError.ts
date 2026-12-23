@@ -26,6 +26,7 @@ import { log } from "./logger.js";
 import { spineErrorStatus, IdempotentReplay, AuthorityError } from "./spine/mutate.js";
 import { ScopeError } from "./spine/toolScope.js";
 import { ActorGoneError } from "./spine/actor.js";
+import { resourceMetadataUrl, signInAddress } from "./services/aiSignIn.js";
 import { actorGoneDuring } from "./spine/currentActor.js";
 import type { ActorCtx } from "./types.js";
 import { WorkspaceBusyError } from "./spine/eventLock.js";
@@ -78,6 +79,7 @@ export async function apiOnError(err: Error, c: Context): Promise<Response> {
   if (err instanceof ActorGoneError) logActorGone(c);
   const s = spineErrorStatus(err);
   if (s) {
+    if (s === 401) offerSignIn(c);
     return c.json({ error: err.message || (s === 401 ? "unauthorized" : "forbidden") }, s);
   }
   if (err instanceof AgentSessionError) return c.json({ error: err.code, detail: err.message }, err.status);
@@ -150,6 +152,13 @@ export function toolOnError(err: Error, c: Context): Response | Promise<Response
   if (err instanceof AuthorityError) return c.json({ error: err.reason, detail: err.message }, 403);
   if (err instanceof z.ZodError) return c.json({ error: "invalid_args", detail: err.issues }, 400);
   return apiOnError(err, c);
+}
+
+/** A 401 of the MCP endpoint names the way to sign in (RFC 9728 §5.1), so a program that can sign in starts to. Every
+ *  401 there carries it, so a credential that stopped working answers exactly like one that never existed. */
+export function offerSignIn(c: Context): void {
+  const base = c.req.path === "/api/mcp/protocol" ? signInAddress() : null;
+  if (base) c.header("WWW-Authenticate", `Bearer resource_metadata="${resourceMetadataUrl(base)}"`);
 }
 
 /** One line for the owner when a request that signed in is refused 401 because its actor, token or temporary session is gone since it

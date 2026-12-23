@@ -26,7 +26,11 @@ export class ProtocolError extends CodedStatusError {
 
 export type ToolSpec = { name: string; description: string; inputSchema: Record<string, unknown> };
 export type ToolCall = { id: string; name: string; input: unknown; /** The service sent arguments that were not valid JSON. */ badArguments?: boolean };
-export type ToolResult = { callId: string; text: string; isError: boolean };
+/** A picture a tool returned (getAttachment, getNotePage), for a model that can look at images. */
+export type ToolImage = { mime: string; dataBase64: string };
+/** `images`: pictures that go with the text; each format sends them its own way (v1Messages: in the tool result,
+ *  v1ChatCompletions: in a user message right after the tool messages). */
+export type ToolResult = { callId: string; text: string; isError: boolean; images?: ToolImage[] };
 
 /** One step of the conversation. `raw` is what the adapter itself returned for an
  *  assistant turn, handed back untouched so a service that needs its own blocks

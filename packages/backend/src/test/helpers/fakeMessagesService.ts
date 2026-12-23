@@ -40,6 +40,8 @@ export async function startFakeMessagesService() {
       requests.push({ path: url, body });
       const reply = await (state.script.shift() ?? state.fallback)?.(body);
       if (!reply) { res.statusCode = 500; res.end(JSON.stringify({ type: "error", error: { type: "api_error", message: "no scripted reply" } })); return; }
+      // A scripted refusal: `{ status: 400 }` answers that HTTP status with an error body.
+      if (typeof reply.status === "number") { res.statusCode = reply.status; res.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "scripted refusal" } })); return; }
       if (body.stream) {
         res.setHeader("content-type", "text/event-stream");
         const send = (type: string, data: unknown) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...(data as object) })}\n\n`);

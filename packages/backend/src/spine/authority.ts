@@ -179,8 +179,9 @@ export function assertUndoableBy(actor: ActorCtx): void {
  *  and what it asks for would be fetched from the server's own address, its answer written into notes that travel. Called by every request that
  *  reaches out, BEFORE the fetch (each one also checks its ordinary authority before fetching); the list and the test are
  *  sessionNoOutboundFetch.integration.test.ts. Background work (the outbox) fetches only what a person set up. */
-export function assertMayReachOut(actor: ActorCtx): void {
-  if (isTemporarySessionActor(actor)) throw new AuthorityError("session", "a temporary session does not make this server fetch from the network");
+export function assertMayReachOut(actor: ActorCtx | null): void {
+  // null: a public entry nobody is signed in to (an AI program signing in), which is not a session.
+  if (actor && isTemporarySessionActor(actor)) throw new AuthorityError("session", "a temporary session does not make this server fetch from the network");
 }
 
 /** A temporary session never changes who can read a note or whether it can reach the website: moving an existing note to another space (it then

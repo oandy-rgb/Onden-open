@@ -133,7 +133,7 @@ npm run desktop:build    # 建前後端 → 整理 stage/ → electron-builder �
 2. 後端執行環境到 `stage/server`：後端 `dist`、`db/migrations`、markdown／site 的 `dist`，以及 `npm ci --omit=dev` 裝出來的 `node_modules`（與 `backend/docker/Dockerfile` 同一個作法）；
 3. **PGlite 是後端的 devDependency**（伺服器版用真 Postgres），`--omit=dev` 不會裝，所以從根目錄已裝好的那份原樣帶進來（版本與 lockfile 一致）；
 4. **瘦身**：從 dist 的所有 import 出發，順著 `dependencies` 走過每個套件，走不到的刪掉（連 vitest、tsx、esbuild、happy-dom 這些建置／測試工具）；
-5. **檢查**：關鍵套件必須解析到 stage 裡面。Node 會一路往上層資料夾找套件，不檢查的話在 repo 裡會悄悄用到根目錄的 `node_modules`，打包後才缺東西（這個問題真的發生過一次）。
+5. **檢查**：關鍵套件（含畫 PDF 頁的 `@embedpdf/pdfium` 與備用字型套件，WebAssembly、沒有原生檔；字型只留 Regular）必須解析到 stage 裡面。Node 會一路往上層資料夾找套件，不檢查的話在 repo 裡會悄悄用到根目錄的 `node_modules`，打包後才缺東西（這個問題真的發生過一次）。
 6. **後端用的 Node**：下載官方 Node 22（版本與 SHA-256 固定在 `stage.mjs`）放到 `stage/server/runtime/node`，後端用它跑，不用 Electron 內建的 Node。Electron 在 Linux 會把系統的 glib 符號帶進程序，sharp 讀圖片時因此 SIGSEGV（electron#46323；在 Fedora 44 上實際發生，上傳圖片讓後端當掉）。AppImage 因此多約 30 MB。下載的壓縮檔快取在 `packages/desktop/.cache/`。
 
 `asar: false`：後端要從磁碟讀遷移 SQL、`sharp` 有原生檔，後端又在子程序裡跑；全部攤開最單純。electron-builder 的 `extraResources` 會略過名為 `node_modules` 的資料夾，所以後端由 `packages/desktop/scripts/afterPack.cjs` 在打包後複製進 `resources/server`。

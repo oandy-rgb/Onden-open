@@ -2002,7 +2002,7 @@ export const groups = clusterPins([{ id: "a", x: 0, y: 0 }, { id: "b", x: 10, y:
 - 取代：另寫一套地圖元件、圖釘合併或縮放計算
 - 為什麼：MapLibre、PMTiles 底圖、圖釘合併、自動縮放、WebGL 失去後重畫、深色模式都在 MapCanvas 一處；它只認地點不認筆記，所以資料夾小地圖之後直接重用。
 
-## 後端（67）
+## 後端（70）
 
 ### 要寫日誌
 
@@ -2593,6 +2593,27 @@ const unsubscribe = subscribeRealtime((tick) => {
 unsubscribe();`
 - 取代：在各個寫入服務、收包或快照程式裡各自發通知或另開一條通道
 - 為什麼：通知由資料表觸發器（migration 257）在每個陳述句發一次，交易提交才送、回滾不送；所有寫入路徑都經過同一組觸發器，所以只有一個機制。送到瀏覽器的 SSE 只帶這個人讀得到的 id（routes/events.ts）。
+
+### 要把筆記的某一頁（PDF 頁或空白頁）畫成一張圖，手寫、文字框、圖片都疊上去
+
+- 入口：`backend/src/services/agentTools/notePagePicture.ts`（`notePagePicture`）　項目 `note-page-picture`
+- 寫法：`import { notePagePicture } from "./services/agentTools/notePagePicture.js"; import type { ActorCtx } from "./types.js"; declare const actor: ActorCtx; const picture = await notePagePicture(actor, "<workspace id>", "<note id>", 2); if (picture?.ok) void picture.bytes; // null＝讀不到`
+- 取代：各處自己算第幾頁對到 PDF 哪一頁、自己畫筆跡或文字框、自己開 PDF
+- 為什麼：頁的對應走 @onden/markdown/note-pages，筆跡與文字框走 inkOverlayToSvg（和匯出、內嵌同一份圖），PDF 由 pdfRaster 畫；權限同 getNode（readableNote）與 getAttachment（canReadMedia）。畫好的圖依內容雜湊存在 pagePictureCache，有容量上限。AI 工具 getNotePage 就是它。
+
+### 伺服器要把 PDF 的某一頁畫成圖、或知道 PDF 有幾頁
+
+- 入口：`backend/src/services/pdfRaster.ts`（`rasterizePdfPage`、`pdfPageCount`、`pdfPageTextLayer`、`PdfRasterError`）　項目 `pdf-raster`
+- 寫法：`import { rasterizePdfPage } from "./services/pdfRaster.js"; const page = await rasterizePdfPage(Buffer.from("%PDF-1.4"), 1, 1600); void page.png; // 失敗丟 PdfRasterError（pdf_unreadable、page_out_of_range、render_timeout、render_unavailable）`
+- 取代：在別處 import @embedpdf/pdfium、pdf.js 或呼叫系統的 pdftoppm
+- 為什麼：PDFium（WebAssembly，免原生編譯，桌面版與自架都只要 npm ci）在獨立的 worker thread 裡畫，超過時間就終止，同時最多畫兩頁，不會卡住伺服器；沒內嵌字型的文字要給備用字型才畫得出來，這件事只在裡面處理。
+
+### 要告訴讀筆記文字的模型「這則筆記有頁面，可以用 getNotePage 看圖」
+
+- 入口：`backend/src/services/notePageHint.ts`（`notePageHint`、`notePageLines`）　項目 `note-page-hint`
+- 寫法：`import { notePageLines } from "./services/notePageHint.js"; const lines = await notePageLines("<workspace id>", ["<note id>"]); // 有頁面的筆記才有一行`
+- 取代：在 getNode、harness 的筆記區塊各寫一句提示
+- 為什麼：getNode 的 pdf_note 與 harness（AI 面板、@提及）的筆記區塊說同一句話；放在 agentTools 之外，harness 才不必載入工具 registry（避免循環 import）。
 
 ### 後端要把一則筆記交給語言模型看（AI 面板、@提及、技能、agent 工具），PDF 筆記要帶上抽出的文字
 

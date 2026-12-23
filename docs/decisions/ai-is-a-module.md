@@ -19,7 +19,7 @@ AI 是模組 `ai`（前後端各一個），屬於「第一次要同意」的類
 
 - 介面全部消失：資訊欄 AI 分頁、`@` 提及與「交給 AI」、選取文字與段落選單的 AI 項、「等你決定」裡 AI 的修改與待核可請求、
   設定裡的 AI 角色與 API 金鑰、筆記上的「AI 改過」。
-- 後端：`/api/agent-sessions`、`/api/ai-suggestions`、`/api/ai`、`/api/mcp`（含 `/api/mcp/protocol`、角色金鑰）的寫入回 409 `module_not_imported`；
+- 後端：`/api/agent-sessions`、`/api/ai-suggestions`、`/api/ai`、`/api/mcp`（含 `/api/mcp/protocol`、角色金鑰）、`/api/oauth`（AI 程式用登入連進來，草稿）的寫入回 409 `module_not_imported`；
   內建的筆記工具（`getNode`、`updateNode` 等）不列出、呼叫被拒；跑腿用戶端查詢排隊工作得到空清單，所以排隊中的 AI 工作不會被領取。
 - 資料不刪：角色、金鑰、歷史、建議、工作階段重新打開後照舊。
 

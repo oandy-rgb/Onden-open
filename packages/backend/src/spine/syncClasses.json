@@ -346,6 +346,18 @@
   "class": "undecided",
   "note": "the proposal does not name this table"
  },
+ "oauth_clients": {
+  "class": "node-local",
+  "note": "a program registers with the server it talks to (services/aiSignIn.ts)"
+ },
+ "oauth_requests": {
+  "class": "node-local",
+  "note": "a sign-in waiting a few minutes on one server"
+ },
+ "agent_token_sign_ins": {
+  "class": "node-local",
+  "note": "the secrets of an agent_tokens row, which stays on the node that minted it"
+ },
  "agent_tokens": {
   "class": "undecided",
   "note": "the proposal does not name this table"

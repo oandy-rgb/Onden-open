@@ -91,7 +91,7 @@ describe("on the browser version (no password: a press of the button confirms)",
     render(<DeviceFileSetting />);
     await open(user);
     await user.click(screen.getByRole("button", { name: "Make the file" }));
-    expect(await screen.findByText(/handed to your browser to download/)).toBeTruthy();
+    expect(await screen.findByText(/was sent to your downloads/)).toBeTruthy();
     expect(screen.getByText(/stays only on that device, until the two can exchange changes/)).toBeTruthy();
   });
 });

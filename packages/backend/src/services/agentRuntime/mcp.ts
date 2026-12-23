@@ -3,7 +3,7 @@
 // `queued` until that AI client comes for it. The client may be opened by hand, or be one
 // kept on a machine that long-polls /api/mcp/sessions/pending and claims what it finds
 // (routes/mcpSessions.ts, agentSessions.claimSession): the same role key, the same queue.
-// How long since either came is the role's `last_seen_at` (services/aiRoles.ts), not a state.
+// Whether such a program is there now is `answering` (./index.ts runtimeAvailability), apart from `available`.
 import { q } from "../../db.js";
 import type { AgentRuntime } from "./types.js";
 

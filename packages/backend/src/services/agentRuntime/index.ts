@@ -3,6 +3,7 @@
 //   const runtime = runtimeFor(role.default_runtime);
 //   const ok = await runtime.availability(role);   // { ok: false, reason } → say why
 //   await runtime.dispatch(session);               // inside the transaction that made the session
+import { answererConnected } from "@onden/markdown/contract";
 import { AgentSessionError } from "../agentSessionError.js";
 import { apiRuntime } from "./api/index.js";
 import { mcpRuntime } from "./mcp.js";
@@ -15,11 +16,20 @@ const RUNTIMES: Record<RuntimeKind, AgentRuntime> = { api: apiRuntime, mcp: mcpR
 
 export const runtimeFor = (kind: RuntimeKind): AgentRuntime => RUNTIMES[kind];
 
+/** A way of running as the person sees it. `available`: a request may be made this way. `answering`: something is there to
+ *  answer it now: the server itself for `api`; for `mcp` only while an answering program has been heard from lately (a
+ *  code alone lets the owner's AI program use Onden's tools, and a request then waits). */
+type RuntimeState = { kind: RuntimeKind; answering: boolean } & Availability;
+
 /** Every runtime's availability for a role. `api` is left OUT of the result unless
  *  the server holds ONDEN_SECRET_KEY and the role has a live key: with no way to
  *  run it, the choice does not exist (it is not shown greyed out). */
-export async function runtimeAvailability(role: AiRole): Promise<Array<{ kind: RuntimeKind } & Availability>> {
-  const rows = await Promise.all(RUNTIME_KINDS.map(async (kind) => ({ kind, ...(await RUNTIMES[kind].availability(role)) })));
+export async function runtimeAvailability(role: AiRole): Promise<RuntimeState[]> {
+  const seenAt = role.runner_seen_at ? new Date(role.runner_seen_at).toISOString() : null;
+  const rows = await Promise.all(RUNTIME_KINDS.map(async (kind) => {
+    const availability = await RUNTIMES[kind].availability(role);
+    return { kind, answering: availability.ok && (kind === "api" || answererConnected(seenAt, Date.now())), ...availability };
+  }));
   return rows.filter((row) => row.kind !== "api" || row.ok || !API_HIDDEN.has(row.reason));
 }
 
@@ -52,7 +62,7 @@ export async function chooseRuntime(
   return { runtime: "api", model: role.api_model };
 }
 
-export { abortLive, endLive, ensureLive, followPreview, pushPreview, pushStep } from "./api/liveRun.js";
+export { abortLive, endLive, ensureLive, followPreview, pushPreview, pushStep, restartPreview } from "./api/liveRun.js";
 export type { LiveEvent, LiveStep } from "./api/liveRun.js";
 export { listModels, listModelsWithFormat, failInterruptedApiSessions } from "./api/index.js";
 export type { ApiModel } from "./api/index.js";

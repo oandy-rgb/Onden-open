@@ -60,12 +60,12 @@ export async function setAiKey(actorId: string, credentialId: string, settings: 
 }
 
 /** Let an AI be reached by the owner's own AI with a connection code: the code (shown once) or null (reported). */
-export async function giveCode(actorId: string, name: string, alreadyViaCode: boolean, idemKey: string): Promise<string | null> {
+export async function giveCode(actorId: string, name: string, alreadyViaCode: boolean, idemKey: string, access: "read" | "write" = "write"): Promise<string | null> {
   try {
     if (!alreadyViaCode) await aiRoleWriter.useConnectionCode(actorId);
-    const minted = await aiRoleWriter.mintCode(actorId, { name, access: "write" }, idemKey);
+    const minted = await aiRoleWriter.mintCode(actorId, { name, access }, idemKey);
     if ("token" in minted && minted.token) return minted.token;
-    addToast(t("The connection code was already made, but its reply was lost, so it can't be shown again. Revoke it and make a new one."), "error");
+    addToast(t("The connection code was already made, but its reply was lost, so it can't be shown again. Make a new one on the AI's card."), "error");
     return null;
   } catch (error) { writeErrors.report(error, addToast); return null; }
 }
@@ -83,10 +83,14 @@ export async function revokeCodeNow(code: Pick<CodeConnection, "id" | "actorId">
   catch (error) { writeErrors.report(error, addToast); return false; }
 }
 
-/** Stop a connection code, after asking: the AI stays, only that code stops working. */
-export async function revokeCode(code: Pick<CodeConnection, "id" | "actorId" | "name">): Promise<boolean> {
-  const name = code.name || t("Code without a name");
-  if (!(await confirmDialog(t("Revoke the connection code “{name}”? The AI stays, but whatever uses this code loses access until you make another.", { name }), { confirmLabel: t("Revoke code"), danger: true }))) return false;
+/** Stop a connection code, after asking: the AI stays, only that code stops working. The question uses
+ *  the words of the page that asks: an AI's card disconnects a code, 空間與成員 revokes a key (the same
+ *  thing there is called a key, and its button says 作廢). */
+export async function revokeCode(code: Pick<CodeConnection, "id" | "actorId" | "name">, words: "code" | "key" = "code"): Promise<boolean> {
+  const asked = words === "key"
+    ? confirmDialog(t("Revoke the key “{name}”? Whatever uses this key loses access until you make another.", { name: code.name || t("Unnamed key") }), { confirmLabel: t("Revoke"), danger: true })
+    : confirmDialog(t("Disconnect the connection code “{name}”? The AI stays, but whatever uses this code loses access until you make another.", { name: code.name || t("Code without a name") }), { confirmLabel: t("Disconnect"), danger: true });
+  if (!(await asked)) return false;
   return revokeCodeNow(code);
 }
 

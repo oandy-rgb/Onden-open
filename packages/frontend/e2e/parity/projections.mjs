@@ -1,9 +1,23 @@
 // 每一步回應「只留該比較的部分」。bootstrap 與議程這類回應含整個工作區（內建標籤、系統筆記），
 // 只取劇本自己建立的東西，才不會把與劇本無關的內建資料當成差異。
+import { createHash } from "node:crypto";
 import { unzipSync, strFromU8 } from "fflate";
 import { scrubText, scrubPath } from "./areas/util.mjs";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+
+const MANIFEST = ".onden/manifest.json";
+
+/** 備份清單上的指紋對不對：內容含隨機 id 與時間，指紋的值各宿主不同，不能比；比的是「拿檔案重算，哪些不符、沒列到、列了卻不在」。
+ *  正確的備份三個清單都是空的。 */
+const wrongFingerprints = (listed, files) => {
+  const names = Object.keys(files).filter((path) => path !== MANIFEST && !path.endsWith("/"));
+  return {
+    different: names.filter((path) => path in listed && listed[path] !== createHash("sha256").update(files[path]).digest("hex")),
+    unlisted: names.filter((path) => !(path in listed)),
+    absent: Object.keys(listed).filter((path) => !(path in files)),
+  };
+};
 
 /** 劇本命名過的 id 集合（即「劇本自己建立的東西」）。 */
 export const projections = (names) => {
@@ -59,7 +73,10 @@ export const projections = (names) => {
         }
         if (path.endsWith(".json")) {
           const parsed = JSON.parse(text);
-          if (path === ".onden/manifest.json") delete parsed.counts; // 全工作區的計數，含範例筆記
+          if (path === MANIFEST) {
+            delete parsed.counts; // 全工作區的計數，含範例筆記
+            if (parsed.sha256) parsed.sha256 = wrongFingerprints(parsed.sha256, files);
+          }
           // 桌面版視窗自己寫的偏好（更新紀錄看到哪一筆）不是劇本做的。
           if (path === ".onden/extras.json" && Array.isArray(parsed.prefs)) parsed.prefs = parsed.prefs.filter((p) => p.key !== "changesSeen");
           out.entries[path] = parsed;

@@ -113,7 +113,7 @@ export function createClient({ baseUrl, connectionCode, report, fetch: doFetch =
       const query = [image ? "image=jpeg" : "", reported.slice(1)].filter(Boolean).join("&");
       return call(`/api/mcp/sessions/${encodeURIComponent(id)}/claim${query && `?${query}`}`, connectionCode, { method: "POST", json: {} });
     },
-    /** @param {string} id @param {string} sessionKey @param {{ seq: number, kind: "ack" | "thought" | "action" | "message", text?: string, tool?: string }} event */
+    /** @param {string} id @param {string} sessionKey @param {{ seq: number, kind: "ack" | "thought" | "action" | "message", text?: string, tool?: string, replaces?: boolean }} event */
     event: (id, sessionKey, event) => call(`/api/mcp/sessions/${encodeURIComponent(id)}/events`, sessionKey, { json: event }),
     /** @param {string} id @param {string} sessionKey @param {AbortSignal} [signal] @returns {Promise<{ status: string }>} */
     status: (id, sessionKey, signal) => call(`/api/mcp/sessions/${encodeURIComponent(id)}`, sessionKey, { signal }),

@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 
 import { pool, q } from "../db.js";
 import { addCredential } from "../services/aiCredentials.js";
-import { finish, loadSession, markDelivered, type AgentSession } from "../services/agentSessions.js";
+import { finish, loadSession, markDelivered, mentionablesFor, type AgentSession } from "../services/agentSessions.js";
 import { followPreview } from "../services/agentRuntime/index.js";
 import { drainOutbox } from "../services/outbox.js";
 import { IdempotentReplay, committedIdempotencyKey, withIdempotencyKey } from "../spine/idempotency.js";
@@ -72,6 +72,14 @@ async function run(sessionId: string): Promise<AgentSession> {
 }
 
 describe.skipIf(!isTestDb)("a question in the panel", () => {
+  it("an AI run through its API, while the API cannot run: the @ list does not call it 「no answering program」", async () => {
+    const w = await apiWorld("chat-api-down");
+    const nodeId = await w.note("講義");
+    await q(`UPDATE agent_runners SET api_model_retired_at = now() WHERE actor_id = $1`, [w.agent.id]);
+    const mentionable = (await mentionablesFor(w.ws, nodeId, { actor: w.owner })).agents.find((a) => a.actor_id === w.agent.id)!;
+    expect(mentionable).toMatchObject({ available: true, answering: true, reason: null });
+  });
+
   it("sends the attachment only on this turn, then discards its bytes", async () => {
     const w = await apiWorld("chat-picture");
     const nodeId = await w.note("講義");

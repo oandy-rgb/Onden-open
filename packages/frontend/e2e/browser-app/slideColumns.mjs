@@ -21,7 +21,7 @@ const browser = await playwright.chromium.launch();
 const page = await (await browser.newContext({ ...playwright.devices["Desktop Chrome"], viewport: { width: 1280, height: 800 }, locale: "zh-TW", acceptDownloads: true })).newPage();
 try {
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   const title = `兩欄 ${Date.now()}`;
   const md = "## 兩欄比較\n\n### 左邊\n- 第 1 項：說明文字\n- 第 2 項：說明文字\n- 第 3 項：說明文字\n\n### 右邊\n- 第 1 項：說明文字\n- 第 2 項：說明文字\n- 第 3 項：說明文字\n";
   await page.evaluate(async ([t, m]) => { await fetch("/api/nodes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: t, markdown: m }) }); }, [title, md]);

@@ -7,8 +7,6 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
-import { setFlagsFromString } from "node:v8";
-import { runInNewContext } from "node:vm";
 import { q, withTransaction } from "../db.js";
 
 let current = "";
@@ -21,6 +19,7 @@ import { NO_INVERSE_PATCH } from "../services/eventLog/bodyPatch.js";
 import type { RestoreJob } from "@onden/contract";
 import type { ActorCtx } from "../types.js";
 import { sha256Hex } from "../utils.js";
+import { collectGarbage } from "./helpers/collectGarbage.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { waitForJob } from "./helpers/restoreJob.js";
@@ -60,15 +59,6 @@ async function newWorkspace(name: string) {
   await setWorkspaceOwner(ws, owner.id);
   const personal = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE owner_actor_id = $1 AND kind = 'personal'`, [owner.id])).rows[0]!.id;
   return { ws, owner, personal };
-}
-
-/** A full collection before a baseline. Test workers are not started with --expose-gc, so `global.gc` is undefined there and the baseline used to
- *  include whatever garbage the earlier steps left (the bound failed once at +92.9 MB in a full run while the same file alone gave +23–27). */
-function collectGarbage(): void {
-  const exposed = (globalThis as { gc?: () => void }).gc;
-  if (exposed) return exposed();
-  setFlagsFromString("--expose-gc");
-  (runInNewContext("gc") as () => void)();
 }
 
 /** Peak memory (MB) above the start while `run` goes: what the APPLICATION holds (V8 heap and array buffers: the text, rows, zip pieces), measured

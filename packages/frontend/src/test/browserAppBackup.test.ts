@@ -32,16 +32,16 @@ describe("backup reminder", () => {
 
 describe("report text", () => {
   const save: BridgeSaveState = { store: "indexeddb", lastSavedAt: NOW - 1000, lastCopyMs: 900, lastCopyBytes: 6_000_000, unsaved: false, changes: 0, failed: false, journal: true, journalSkipped: 0 };
-  const report = diagnosticsReport({ version: "2026-11-01 建置", browser: "Safari 17 on iOS", save, storage: { persistent: false, usedBytes: 7 * 1048576, quotaBytes: 900 * 1048576 }, files: { files: 3, bytes: 2048, store: "indexeddb" }, filesShown: true, lastBackupAt: null, now: NOW });
+  const report = diagnosticsReport({ version: "2026-11-01 建置", browser: "Safari 17 on iOS", save, storage: { keeper: "browser", persistent: false, usedBytes: 7 * 1048576, quotaBytes: 900 * 1048576 }, files: { files: 3, bytes: 2048, store: "indexeddb" }, filesShown: true, lastBackupAt: null, now: NOW });
 
   it("says what is needed to understand a storage problem", () => {
     expect(report).toContain("不含任何筆記內容");
-    expect(report).toContain("瀏覽器：Safari 17 on iOS");
-    expect(report).toContain("儲存方式：瀏覽器的資料庫空間");
-    expect(report).toContain("瀏覽器答應長期保留：否");
+    expect(report).toContain("系統：Safari 17 on iOS");
+    expect(report).toContain("儲存方式：資料庫空間");
+    expect(report).toContain("系統答應長期保留：否");
     expect(report).toContain("已用 7 MB，上限 900 MB");
     expect(report).toContain("修改紀錄（防止立刻關頁掉資料）：開");
-    expect(report).toContain("上傳的檔案：3 個，佔 2 KB，存在瀏覽器的資料庫空間；顯示功能：正常");
+    expect(report).toContain("上傳的檔案：3 個，佔 2 KB，存在資料庫空間；顯示功能：正常");
     expect(report).toContain("上次備份：沒有");
   });
   it("holds no id, address or technical code", () => {

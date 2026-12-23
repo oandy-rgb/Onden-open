@@ -1,18 +1,24 @@
 /* The Tasks page as a calendar (DayPane): quiet like the journal, tokens only. Things with a time are
    boxes on the time grid (TimeGrid): a task a white card with an outline and a box to tick, a focus record a soft solid. */
 .day-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ac-space-4); }
-.cal-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--ac-space-4); padding-top: var(--ac-space-4); }
-/* On a phone only the grid gives up height: the tabs, the switch, the day line keep theirs; 待辦 takes at most its share and scrolls. */
-.day-pane.is-phone > .cal-tabs, .cal-panel > .cal-spans, .cal-panel > .cal-nav { flex: none; }
-.day-pane.is-phone .cal-main { flex: 1 1 0; min-height: 180px; }
-/* A wide screen, laid out like Google Calendar: the bar across the top; the left column (新增任務, the month);
-   the calendar; 「待辦」 on the right while it is shown. Narrower than a laptop, 待辦 goes under the month. */
+.cal-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--ac-space-2); padding-top: var(--ac-space-2); }
+/* On a phone only the grid gives up height: the tabs and the date row keep theirs; unfolded, 待辦 takes at most its share and scrolls. */
+.day-pane.is-phone > .cal-tabs, .cal-panel > .cal-nav { flex: none; }
+.day-pane.is-phone { gap: 0; }
+.day-pane.is-phone > .cal-tabs { padding-top: 0; }
+.day-pane.is-phone .cal-main { flex: 1 1 0; min-height: 120px; }
+/* A wide screen, laid out like Google Calendar: the bar across the top; the left column (新增任務, the month)
+   while it is shown; the calendar; 「待辦」 on the right while it is shown. Narrower than a laptop, 待辦 goes under
+   the month (or takes the left column's place). */
 .cal-wide { flex: 1 1 auto; min-height: 0; display: grid; column-gap: var(--ac-space-6); row-gap: var(--ac-space-2);
-  grid-template-columns: var(--cal-side-width, 256px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "head head" "side main"; }
-.cal-wide.has-todo { grid-template-columns: var(--cal-side-width, 256px) minmax(0, 1fr) 320px; grid-template-areas: "head head head" "side main todo"; }
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "head" "main"; }
+.cal-wide.has-side { grid-template-columns: var(--cal-side-width, 256px) minmax(0, 1fr); grid-template-areas: "head head" "side main"; }
+.cal-wide.has-todo { grid-template-columns: minmax(0, 1fr) 320px; grid-template-areas: "head head" "main todo"; }
+.cal-wide.has-side.has-todo { grid-template-columns: var(--cal-side-width, 256px) minmax(0, 1fr) 320px; grid-template-areas: "head head head" "side main todo"; }
 @container tasks-page (width < 1180px) {
+  .cal-wide.has-todo { grid-template-columns: var(--cal-side-width, 256px) minmax(0, 1fr); grid-template-areas: "head head" "todo main"; }
   /* The left column and the panel share its height, each scrolling inside (the column's ticks would push the panel off). */
-  .cal-wide.has-todo { grid-template-columns: var(--cal-side-width, 256px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "head head" "side main" "todo main"; }
+  .cal-wide.has-side.has-todo { grid-template-columns: var(--cal-side-width, 256px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "head head" "side main" "todo main"; }
 }
 .cal-wide > .cal-head { grid-area: head; }
 .cal-wide > .cal-side { grid-area: side; }
@@ -50,12 +56,12 @@
 .cal-journal-date { margin: 0; font-family: var(--ac-font-display); font-size: var(--ac-fs-lg); font-weight: var(--ac-fw-semibold); }
 .cal-journal-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 0 var(--ac-space-2) var(--ac-space-6); }
 .cal-views .ui-segment, .cal-spans .ui-segment { white-space: nowrap; }
-.cal-spans { align-self: center; }
+.cal-spans { flex: none; margin-left: auto; }
 .cal-nav { display: flex; align-items: center; gap: var(--ac-space-2); min-width: 0; }
 .day-pane.is-phone .cal-nav { justify-content: center; }
+.cal-date { min-width: 0; min-height: var(--ac-tap); padding-inline: var(--ac-space-2); white-space: nowrap; }
 .cal-nav-label { min-width: 0; font-weight: var(--ac-fw-semibold); font-variant-numeric: tabular-nums; text-align: center; }
 .cal-nav-today { color: var(--ac-accent); }
-.ui-btn.cal-back { color: var(--ac-accent); }
 .cal-main { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 /* 待辦: the left column's on a wide screen; on a phone a block at the bottom that folds to its heading. */
 .cal-todo { min-height: 0; display: flex; flex-direction: column; gap: var(--ac-space-2); }
@@ -112,6 +118,26 @@
 .tg-body { position: relative; height: var(--h); margin-block: var(--ac-space-4); }
 .tg-hours { position: relative; }
 .tg-hour-label { position: absolute; top: calc(var(--top) - 8px); right: var(--ac-space-2); font-size: var(--onden-text-xs, 11px); color: var(--ac-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* A narrow week keeps its head short and gives a column to the title: a class's time is where its block is. */
+.tg.is-narrow .tg-day { gap: 0; padding-inline: 0; }
+.tg.is-narrow .tg-counts { font-size: var(--onden-text-xs, 11px); white-space: nowrap; }
+.tg.is-narrow .tg-body { margin-block: var(--ac-space-2); }
+.tg.is-narrow .tg-course { padding-inline: var(--ac-space-1); }
+.tg.is-narrow .tg-course-time { display: none; }
+/* A phone's three tasks side by side leave a lane too thin for time, timer and title: the title stays (its time
+   is where the block is, the timer is in the task's own sheet). */
+.day-pane.is-phone .day-block.is-crowded:not(.is-dragging) .day-block-time { position: absolute; clip-path: inset(50%); }
+.day-pane.is-phone .day-block.is-crowded.has-focus { padding-right: var(--ac-space-1); }
+.day-pane.is-phone .day-lanes .ui-btn.day-block-focus.is-crowded { display: none; }
+.day-pane.is-phone .day-block.is-crowded .day-block-title { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
+/* Many deadlines on one day scroll in their own row instead of covering the hours. */
+.day-pane.is-phone .tg-due-cell { max-height: calc(var(--ac-tap) * 2); overflow-y: auto; }
+/* Sideways the week is short: a day's name is one line, and the deadlines wait at the end of the hours. */
+.day-pane.is-phone .tg:not(.is-narrow):not(.is-one) .tg-day-name { flex-direction: row; justify-content: center; align-items: center; gap: var(--ac-space-2); }
+.day-pane.is-phone .tg:not(.is-narrow):not(.is-one) .tg-day-num { min-width: 28px; height: 28px; font-size: var(--ac-fs-ui); }
+.day-pane.is-phone .tg:not(.is-narrow):not(.is-one) .tg-due { position: static; }
+/* Sideways is the calendar's own (a swipe pages), up and down the grid's. */
+.day-pane.is-phone :is(.tg.is-narrow, .tg.is-one, .month-board) { touch-action: pan-y pinch-zoom; }
 .tg.is-narrow .tg-hour-label { right: var(--ac-space-1); font-size: var(--ac-fs-caption); }
 .day-hour { position: absolute; top: var(--top); left: var(--tg-gutter); right: 0; height: 0; border-top: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-muted) 22%, transparent); pointer-events: none; }
 .tg-col { position: relative; min-width: 0; border-left: var(--ac-border-thin) solid var(--ac-line); }
@@ -187,14 +213,14 @@
 .day-page-loading { margin: 0; font-size: var(--ac-fs-small); color: var(--ac-muted); }
 .day-section { display: flex; flex-direction: column; gap: var(--ac-space-2); }
 /* 「還有 N 篇」 under the list: clear of the last row, whose tap its finger-sized reach would otherwise take. */
-.day-section > .ui-btn--sm { align-self: flex-start; margin-top: var(--ac-space-4); }
+.day-section > .ui-btn--sm { align-self: flex-start; margin-top: var(--ac-space-4); padding-inline: 0; }
 .day-section-title { margin: 0; font-family: var(--ac-font-ui); font-size: var(--ac-fs-small); font-weight: var(--ac-fw-bold); color: var(--ac-muted); }
 /* 還有 N 件要做 / 排了 N 件: one framed row, the text on the left and the way to Tasks on the right (44px+ tall). */
 .ui-btn.day-todo-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); width: 100%; min-height: var(--ac-tap); padding: var(--ac-space-2) var(--ac-space-4); border-radius: var(--ac-radius-lg); font-size: var(--ac-fs-small); text-align: left; }
 .day-todo-text { min-width: 0; color: var(--ac-ink); }
 .day-todo-go { flex: none; color: var(--ac-accent); }
 .day-happened { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.day-happened-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--ac-space-4); width: 100%; min-height: var(--ac-row-touch); padding: 0; border: 0; background: none; font: inherit; color: var(--ac-ink); text-align: left; cursor: pointer; }
+.day-happened-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--ac-space-4); width: 100%; min-height: var(--ac-row-touch); padding: calc((var(--ac-row-touch) - 1lh) / 2) 0; border: 0; background: none; font: inherit; color: var(--ac-ink); text-align: left; cursor: pointer; }
 .day-happened-row:hover .day-happened-title { text-decoration: underline; }
 .day-happened-title { min-width: 0; overflow-wrap: anywhere; }
 .day-happened-kind { flex: none; font-size: var(--ac-fs-caption); color: var(--ac-faint); }
@@ -286,7 +312,7 @@
 .cal-compact .cal-head-end { order: 1; width: 100%; justify-content: space-between; gap: var(--ac-space-1); }
 .cal-compact .cal-views { flex: 1; min-width: 0; }
 .cal-compact .cal-views .ui-segment { flex: 1; padding-inline: var(--ac-space-2); }
-.cal-compact .ui-btn.cal-add { padding: 0; width: var(--ac-tap); height: var(--ac-tap); border-radius: var(--ac-radius-full); }
+.cal-head .ui-btn.cal-add { padding: 0; width: var(--ac-tap); height: var(--ac-tap); border-radius: var(--ac-radius-full); }
 .cal-compact .tg { --tg-gutter: 40px; }
 .cal-compact .tg-day { padding-inline: 0; }
 .cal-compact .tg-day-num { min-width: 30px; height: 30px; font-size: var(--ac-fs-ui); }

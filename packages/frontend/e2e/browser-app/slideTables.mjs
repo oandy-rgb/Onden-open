@@ -85,7 +85,7 @@ const inside = (m) => {
 
 try {
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   const api = (path, method = "GET", body) => page.evaluate(async ([p, m, b]) => {
     const r = await fetch(p, { method: m, headers: { "content-type": "application/json" }, ...(b ? { body: JSON.stringify(b) } : {}) });
     return { status: r.status, json: await r.json().catch(() => null) };
@@ -116,7 +116,9 @@ try {
       await page.waitForTimeout(1200);
       const tag = `${name}/${theme}`;
       const pageNo = c.page ?? 1;
-      if (pageNo > 1) { await page.locator(`.sp-thumbs li:nth-child(${pageNo}) .sp-hit`).click(); await page.waitForTimeout(800); }
+      // By the page it shows: the list also holds 「＋」 rows between the thumbnails, and a slide has items of its own.
+      const thumb = `.sp-thumbs li[data-reorder-index="${pageNo - 1}"]`;
+      if (pageNo > 1) { await page.locator(`${thumb} .sp-hit`).click(); await page.waitForTimeout(800); }
       if (c.noTable) {
         const own = await page.evaluate(() => { const cv = document.querySelector(".sp-big .sv-canvas"); return { cls: cv.className, hint: !!document.querySelector(".sp-hint") }; });
         check(`${name}/${theme}: an ordinary picture-and-text page is left alone (not shrunk, no hint)`, !own.cls.includes("sv-shrunk") && !own.hint, own.cls);
@@ -133,7 +135,7 @@ try {
       if (!c.wraps) check(`${tag}: short cells stay on one line`, wrapped.length === 0, wrapped.join(","));
       else check(`${tag}: relaxing is what made it fit`, inside(big), "");
       themeBg[theme] = big.bg;
-      const first = await measure(`.sp-thumbs li:nth-child(${pageNo}) .sv-canvas`);
+      const first = await measure(`${thumb} .sv-canvas`);
       check(`${tag}: the thumbnail matches the big picture`, first && !first.noTable && Math.abs(first.table.right - big.table.right) < 3 && Math.abs(first.table.bottom - big.table.bottom) < 3 && first.min === big.min && first.shrunk === big.shrunk);
       const hint = await page.locator(".sp-hint").allInnerTexts();
       if (c.expectHint) check(`${tag}: offers ${c.expectHint}`, hint.join().includes(c.expectHint), hint.join("|"));

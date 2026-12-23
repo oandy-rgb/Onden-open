@@ -28,7 +28,7 @@ test("the shared list follows the pane receiving the note and preserves the othe
     await expect(selected).toHaveAttribute("data-sb-id", a);
     await right.click();
     await expect(selected).toHaveAttribute("data-sb-id", c);
-    await page.getByRole("button", { name: "Close the right side" }).click();
+    await page.locator("[data-pane-close]").click();
     await expect(right).toHaveCount(0);
     if (await toggle.getAttribute("aria-pressed") === "false") await toggle.click();
     await expect(selected).toHaveAttribute("data-sb-id", a);

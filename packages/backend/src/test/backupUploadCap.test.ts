@@ -7,6 +7,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
+import { crc32 } from "node:zlib";
 import { DEFAULT_MAX_BACKUP_REQUEST_BYTES } from "@onden/markdown";
 import { discardUpload, maxBackupUploadBytes, maxUncompressedBytes, stageBackupUpload } from "../services/backupFile.js";
 import { FREE_SPACE_MARGIN_BYTES } from "../services/mediaFiles.js";
@@ -19,8 +20,8 @@ const uploadFolder = join(process.cwd(), "content", "backup-uploads");
 const leftovers = () => (existsSync(uploadFolder) ? readdirSync(uploadFolder).filter((n) => n.endsWith(".part")) : []);
 
 /** A valid backup zip of `videos` stored attachments, each `padBytes` long, read out as a stream of zero chunks: the
- *  file is large, the test's own memory is not. (An attachment's bytes are never read while staging; only the
- *  central directory and the manifest are.) */
+ *  file is large, the test's own memory is not. Staging reads every entry whole to check it, so each states the CRC-32
+ *  of its zeros. */
 function paddedBackup(videos: number, padBytes: number, onChunk: () => void): { body: Readable; bytes: number } {
   const names = Array.from({ length: videos }, () => `attachments/${randomUUID().replaceAll("-", "")}.mp4`);
   const base = rawZip([{ name: ".onden/manifest.json", data: manifest }, ...names.map((name) => ({ name, data: Buffer.alloc(1) }))]);
@@ -29,16 +30,19 @@ function paddedBackup(videos: number, padBytes: number, onChunk: () => void): { 
   const localSizes = names.map((name) => 30 + Buffer.byteLength(name) + 1);
   const centralStart = manifestLocal + localSizes.reduce((a, b) => a + b, 0);
   const patched = Buffer.from(base);
+  // The CRC-32 of 1 + padBytes zero bytes.
+  const zeros = Buffer.alloc(8 * MB);
+  let zerosCrc = 0;
+  for (let left = 1 + padBytes; left > 0; left -= zeros.length) zerosCrc = crc32(left >= zeros.length ? zeros : zeros.subarray(0, left), zerosCrc);
   let at = manifestLocal;
-  for (const size of localSizes) { patched.writeUInt32LE(1 + padBytes, at + 18); patched.writeUInt32LE(1 + padBytes, at + 22); at += size; }
+  for (const size of localSizes) { patched.writeUInt32LE(zerosCrc, at + 14); patched.writeUInt32LE(1 + padBytes, at + 18); patched.writeUInt32LE(1 + padBytes, at + 22); at += size; }
   let central = centralStart + 46 + ".onden/manifest.json".length;
   names.forEach((name, i) => {
-    patched.writeUInt32LE(1 + padBytes, central + 20); patched.writeUInt32LE(1 + padBytes, central + 24);
+    patched.writeUInt32LE(zerosCrc, central + 16); patched.writeUInt32LE(1 + padBytes, central + 20); patched.writeUInt32LE(1 + padBytes, central + 24);
     patched.writeUInt32LE(manifestLocal + localSizes.slice(0, i).reduce((a, b) => a + b, 0) + padBytes * i, central + 42);
     central += 46 + Buffer.byteLength(name);
   });
   patched.writeUInt32LE(centralStart + padBytes * videos, patched.length - 22 + 16);
-  const zeros = Buffer.alloc(8 * MB);
   async function* parts() {
     let from = 0;
     at = manifestLocal;

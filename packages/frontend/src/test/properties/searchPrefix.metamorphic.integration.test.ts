@@ -55,7 +55,7 @@ import { metamorphic } from "../../../../markdown/src/test/helpers/metamorphic.j
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
 import {
   prefixCases, shorterFindsAtLeastWhatLongerFound, oneGraphemeIgnoresItsClass, fuzzyOnlyWithoutExact, withSwap, newCoverage, describeCoverage,
-  graphemesOf, spelled, GRAPHEME_CLASSES, SPELLED_TWO_WAYS, type SearchNote, type SearchWorld, type PrefixCase, type FoundRow,
+  graphemesOf, spelled, MOSTLY_ONE_SPELLING, type SearchNote, type SearchWorld, type PrefixCase, type FoundRow,
 } from "../../../../markdown/src/test/helpers/searchMetamorphic.js";
 import { RealBackendWorld } from "../helpers/realBackendWorld";
 import { tabContext, type Tab } from "../helpers/tabWorld";
@@ -224,7 +224,6 @@ const NFC_DECOMPOSED = "decomposed text: the portable engine does not fold NFC/N
 const isDecomposed = (text: string): boolean => text !== text.normalize("NFC");
 /** The device's own index finds both spellings of a grapheme that has two (NFC / NFD), the server's does not (the differential below). */
 const FOLDS = "the grapheme has an NFC and an NFD spelling, and the device's index finds both (documented)";
-const GRAPHEMES_WITH_ONE_SPELLING = GRAPHEME_CLASSES.filter((name) => !SPELLED_TWO_WAYS.includes(name));
 const hasOtherSpelling = (grapheme: string): boolean => grapheme.normalize("NFC") !== grapheme.normalize("NFD");
 
 describe.skipIf(!enabled)("the app's one search on a browser-version device", () => {
@@ -242,7 +241,7 @@ describe.skipIf(!enabled)("the app's one search on a browser-version device", ()
 
   it("MR-S2 routing (settled device): a one-grapheme query does not depend on the grapheme's class", async () => {
     await metamorphic({
-      name: "MR-S2 routing (d)", source: prefixCases({ swapFrom: GRAPHEMES_WITH_ONE_SPELLING }),
+      name: "MR-S2 routing (d)", source: prefixCases(MOSTLY_ONE_SPELLING),
       setup: (input: PrefixCase) => openDevice([...input.notes, ...withSwap(input.notes, input.fragment[0]!, input.swap)], { settled: true }), teardown: closeDevice,
       relation: (world, input) => oneGraphemeIgnoresItsClass(world, input, { untypable: (g) => (hasOtherSpelling(g) ? FOLDS : null) }),
       minCompared: 0.6, skipShare: { [FOLDS]: 0.4, "the swap grapheme is already in the corpus": 0.02, "neither grapheme was found": 0.1 }, maxRuns: MAX_RUNS,

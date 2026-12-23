@@ -183,6 +183,33 @@ describe("saving", () => {
     await act(async () => { await result.current.save.retry(); });
     expect(configPatches()).toHaveLength(1);
   });
+  it("after a stale refusal nothing made from the old design is sent: not the waiting edit, not one made during the reload, not on a later retry or page leave", async () => {
+    const newer = { ...defaultDesignV2({}), rev: "r2", css: "from-other-device{}" };
+    const later = <T,>(ms: number, run: () => T) => new Promise<T>((done, fail) => setTimeout(() => { try { done(run()); } catch (e) { fail(e); } }, ms));
+    apiMock.mockImplementation(async (path, init) => {
+      if (path === "/api/workspace/config" && init?.method === "PATCH") return later(3000, () => { throw new ApiError(409, JSON.stringify({ error: "design_stale" })); });
+      if (path === "/api/workspace/config") return later(3000, () => ({ config: {}, chrome: newer }));
+      return [];
+    });
+    const { result } = mountStudio(makeData({ ...defaultDesignV2({}), rev: "r1" }));
+    const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    act(() => result.current.changeDesign((d) => ({ ...d, css: "first{}" })));
+    await pass(1000); // in flight
+    act(() => result.current.changeDesign((d) => ({ ...d, css: "waiting{}" })));
+    await pass(3000); // refused; the reload is on its way
+    act(() => result.current.changeDesign((d) => ({ ...d, css: "during-reload{}" })));
+    await pass(1000);
+    await act(async () => { window.dispatchEvent(new Event("pagehide")); });
+    await pass(5000);
+    await act(async () => { void result.current.save.retry(); });
+    await pass(5000);
+    expect(configPatches()).toHaveLength(1);
+    expect(result.current.design.css).toBe("from-other-device{}");
+    expect(result.current.save.status).not.toBe("error");
+    act(() => result.current.changeDesign((d) => ({ ...d, css: "after{}" })));
+    await pass(1000);
+    expect(sentChrome(1).chrome_base).toBe("r2"); // edits made on the current design save again
+  });
   it("follows a design saved elsewhere while nothing here is unsaved", async () => {
     const { result, rerender } = mountStudio(makeData({ ...defaultDesignV2({}), rev: "r1" }));
     rerender({ data: makeData({ ...defaultDesignV2({}), rev: "r2", css: "later{}" }) });

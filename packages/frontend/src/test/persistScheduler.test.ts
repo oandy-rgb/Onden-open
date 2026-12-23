@@ -4,7 +4,9 @@
 // on unload. These tests drive the pure scheduler with fake timers + a spy so
 // no sql.js / IndexedDB is needed.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createPersistScheduler } from "../lib/persistScheduler";
+import { createPersistScheduler, createSaveDebounce, SAVE_DEBOUNCE_MS } from "../lib/persistScheduler";
+/** The longest wait lib/persistScheduler promises (its SAVE_MAX_WAIT_MS, not exported: nothing else in the app reads it). */
+const SAVE_MAX_WAIT_MS = 5000;
 
 describe("createPersistScheduler", () => {
   beforeEach(() => {
@@ -115,5 +117,72 @@ describe("createPersistScheduler", () => {
     document.dispatchEvent(new Event("visibilitychange"));
     state.mockRestore();
     expect(doExport).toHaveBeenCalledTimes(2);
+  });
+});
+
+// #3104: typing that never pauses long enough used to re-arm the timer forever, so nothing was saved.
+describe("createSaveDebounce", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("runs once after a pause, as before", () => {
+    const fn = vi.fn();
+    const d = createSaveDebounce(1500);
+    d.run(fn);
+    vi.advanceTimersByTime(1499);
+    expect(fn).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("typing once a second for 40 s still lands at least every SAVE_MAX_WAIT_MS", () => {
+    const d = createSaveDebounce(SAVE_DEBOUNCE_MS.overview);
+    const landed: number[] = [];
+    for (let s = 1; s <= 40; s++) {
+      vi.advanceTimersByTime(1000);
+      d.run(() => landed.push(s));
+    }
+    vi.advanceTimersByTime(SAVE_DEBOUNCE_MS.overview);
+    // The first typed second is 1; nothing may stay unlanded longer than the longest wait.
+    let unlandedSince = 1;
+    for (const at of landed) {
+      expect((at - unlandedSince) * 1000).toBeLessThanOrEqual(SAVE_MAX_WAIT_MS);
+      unlandedSince = at + 1;
+    }
+    expect(landed.length).toBeGreaterThanOrEqual(Math.floor(40_000 / SAVE_MAX_WAIT_MS));
+    expect(landed.at(-1)).toBe(40); // the last words are saved by the pause after them
+  });
+
+  it("the longest wait counts from the first edit after the last run, and a new burst starts a new count", () => {
+    const fn = vi.fn();
+    const d = createSaveDebounce(1500);
+    d.run(fn);
+    vi.advanceTimersByTime(1000);
+    d.run(fn);
+    vi.advanceTimersByTime(1000);
+    d.run(fn);
+    vi.advanceTimersByTime(SAVE_MAX_WAIT_MS); // would never have fired by pause alone
+    expect(fn).toHaveBeenCalledTimes(1);
+    fn.mockClear();
+    d.run(fn); // a new burst: the old first-edit time must not shorten this wait
+    vi.advanceTimersByTime(1499);
+    expect(fn).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not run again when nothing was typed since, and cancel forgets the count", () => {
+    const fn = vi.fn();
+    const d = createSaveDebounce(1500);
+    d.run(fn);
+    vi.advanceTimersByTime(60_000);
+    expect(fn).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 4; i++) { d.run(fn); vi.advanceTimersByTime(1000); } // 4 s into a burst
+    d.cancel();
+    d.run(fn); // a stale count would fire this one after 1 s instead of after the pause
+    vi.advanceTimersByTime(1499);
+    expect(fn).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(fn).toHaveBeenCalledTimes(2);
   });
 });

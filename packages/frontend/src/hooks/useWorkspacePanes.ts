@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSelectedId } from "../lib/appStore";
 import { PREFS, usePersistedChoice, usePersistedFlag } from "../lib/prefs";
+import { useShownPageColumns } from "../lib/pageColumns";
 import { fitSplit, onPaneCollapseRequest, PANE_LIMITS, usePaneWidthState, type PaneSide } from "../lib/paneWidths";
 import { pageLayout } from "./shellNavigation";
 import { useStableCallback } from "./useStableCallback";
@@ -20,10 +21,12 @@ const openInspectorByDefault = () =>
  * a function or the same note's text on the right) the inspector starts folded and only that
  * place's own choice opens it again; the stored choice
  * is not touched, so the content tab comes back as the person left it. The top bar's two-cell switch drives sidebar and
- * inspector separately; focus mode stays on its chord and the palette.
+ * inspector separately; focus mode stays on its chord and the palette. While the page in use has columns of
+ * its own (lib/pageColumns), the two toggles work on those and neither stored choice is touched.
  */
 export function useWorkspacePanes(mode: AppMode, { boardTab = false, sideBySide = false, split }: { boardTab?: boolean; sideBySide?: boolean; split?: { width: number; ratio: number; activeRight?: "note" | "empty" } } = {}) {
   const selectedId = useSelectedId();
+  const page = useShownPageColumns();
   const [storedCollapsed, setInspectorCollapsed] = usePersistedFlag(PREFS.inspectorCollapsed, false);
   // S1: presence is USER-controlled (persisted), not mode-gated — the supporting
   // pane no longer vanishes when you're in notes/overview. Default OPEN: the
@@ -94,6 +97,7 @@ export function useWorkspacePanes(mode: AppMode, { boardTab = false, sideBySide 
     if (side === "inspector" || competing) setInspectorOpen(false);
   });
   const toggleInspector = useStableCallback(() => {
+    if (page) { page.right?.toggle(); return; }
     if (inspectorVisible) { closeSide("inspector"); return; }
     setLast("inspector");
     if (mode === "notes") setFocusMode(false);
@@ -101,6 +105,7 @@ export function useWorkspacePanes(mode: AppMode, { boardTab = false, sideBySide 
     setInspectorOpen(true);
   });
   const toggleSidebar = useStableCallback(() => {
+    if (page) { page.left?.toggle(); return; }
     if (sidebarVisible) { closeSide("sidebar"); return; }
     setLast("sidebar");
     if (mode === "notes") setFocusMode(false);
@@ -115,6 +120,7 @@ export function useWorkspacePanes(mode: AppMode, { boardTab = false, sideBySide 
   const showInspector = useStableCallback(() => { setLast("inspector"); setInspectorOpen(true); setInspectorCollapsed(false); });
 
   return {
+    page,
     fit, canShowInfo: fit ? hasInspectorTarget && fit.spare >= (single ? 0 : fit.sidebar) + inspectorWidth : !fullPage,
     canShowList: !fit || fit.spare >= sidebarWidth,
     inspectorOpen, inspectorCollapsed, inspectorVisible, focusMode, showsSelection,

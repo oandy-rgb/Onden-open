@@ -1,6 +1,7 @@
 // How a design edit is saved, for both website screens: scheduled on the autosave under one key, and
 // "dirty" until a save of exactly that edit has been accepted — only then does the screen follow the
-// stored design again. A save refused as stale hands over to `onStale`, which reloads the server's.
+// stored design again. A save refused as stale hands over to `onStale`, which reads the server's; nothing made from
+// the old design is sent after that refusal (autosave.supersede).
 import { savedFor, type AutosaveStatus, type createAutosave } from "../../../lib/data";
 import { hostCan } from "../../../lib/hostCapabilities";
 import { isDesignStale } from "../websiteWriter";
@@ -22,7 +23,7 @@ export function saveStatusKey(status: AutosaveStatus): string | undefined {
 
 export function queueDesignSave<D>(
   autosave: ReturnType<typeof createAutosave>, refs: Refs<D>, next: D,
-  save: AutosaveSave, onStale: () => void,
+  save: AutosaveSave, onStale: () => Promise<void>,
 ): void {
   refs.dirty.current = true; refs.sent.current = next;
   autosave.schedule("design", (options) => {
@@ -30,7 +31,7 @@ export function queueDesignSave<D>(
     void saving.then((result) => {
       // Saved and not edited since: follow the stored design again.
       if (result.status === "accepted" && refs.sent.current === next) { refs.dirty.current = false; refs.sent.current = null; }
-    }, (error: unknown) => { if (isDesignStale(error)) onStale(); });
+    }, (error: unknown) => { if (isDesignStale(error)) autosave.supersede("design", onStale()); });
     return saving;
   });
 }

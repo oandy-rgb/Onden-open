@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { createHash as nodeHash } from "node:crypto";
 // @ts-expect-error — a plain .mjs shim the browser build swaps in for node:crypto (scripts/build-browser.mjs)
-import { withBase64url } from "../../browser-shims/crypto.mjs";
+import { createHash, withBase64url } from "../../browser-shims/crypto.mjs";
 // The npm `buffer` package, the stand-in for Node's Buffer inside the browser app's worker.
 import { Buffer as BrowserBuffer } from "../../../../node_modules/buffer/index.js";
 
@@ -19,5 +20,18 @@ describe("browser shim: crypto base64url", () => {
   it("other encodings are untouched", () => {
     expect(withBase64url(BrowserBuffer.from("onden")).toString("hex")).toBe(Buffer.from("onden").toString("hex"));
     expect(withBase64url(BrowserBuffer.from("onden")).toString()).toBe("onden");
+  });
+});
+
+// A backup hashes every file as it is written and again when it is uploaded (services/zip.ts, backupFile.ts verify), a
+// chunk at a time: a stand-in that kept the chunks until digest() would hold a whole video in the worker's memory.
+describe("browser shim: createHash is incremental", () => {
+  it("has taken a chunk's bytes when update() returns, and keeps no reference to it", () => {
+    for (const alg of ["sha256", "sha1"]) {
+      const chunk = new Uint8Array(200_000).fill(7);
+      const hash = createHash(alg).update(chunk).update("筆記").update("6869", "hex");
+      chunk.fill(0); // the reader's buffer is reused
+      expect(hash.digest("hex"), alg).toBe(nodeHash(alg).update(new Uint8Array(200_000).fill(7)).update("筆記").update("6869", "hex").digest("hex"));
+    }
   });
 });

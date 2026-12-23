@@ -69,7 +69,7 @@ export function useWelcomeBanner({ refresh, setMode, setNotesView }: {
   const buildIntroSite = useStableCallback(async (): Promise<string | null> => {
     if (!SITE_MODULE || !SITE_PUBLISHER) return null;
     if (!hostCan("publishing")) {
-      addToast(t("Publishing a website is not available in this browser version."), "info");
+      addToast(t("Publishing a website is not available in the local edition."), "info");
       return null;
     }
     if (!isModuleImported(SITE_MODULE)) {

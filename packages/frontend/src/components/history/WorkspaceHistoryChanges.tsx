@@ -3,7 +3,7 @@
 // move the 14 days it draws.
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { useT } from "../../lib/i18n";
+import { tn, useT } from "../../lib/i18n";
 import { addDays, dateIdAt, todayId } from "../../lib/localDate";
 import { HISTORY_DAYS, fetchActivity, openNoteHistory } from "../../lib/history";
 import WorkspaceHistoryChart, { monthDay } from "./WorkspaceHistoryChart";
@@ -201,7 +201,7 @@ export default function WorkspaceHistoryChanges({ online, onOpenNote, onOpenNote
           <div className="wh-day-head">
             <h3 className="wh-day-title">
               {dayHeading(day.date)}{" "}
-              <span className="wh-day-count">· {t("{n} edits", { n: day.edits_total })}</span>
+              <span className="wh-day-count">· {day.notes_total > 0 ? tn("{n} note · {edits} edits", "{n} notes · {edits} edits", day.notes_total, { edits: day.edits_total }) : t("{n} edits", { n: day.edits_total })}</span>
             </h3>
             {day.date !== today && (
               <Pressable type="button" className="wh-link wh-day-look" onClick={() => setCut(cutForDayEnd(day.date, day.end_at))}>{t("How it looked that day")}</Pressable>

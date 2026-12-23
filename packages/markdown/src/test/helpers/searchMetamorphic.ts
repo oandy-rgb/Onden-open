@@ -45,7 +45,7 @@ const PALETTE = {
 } as const;
 export type GraphemeClass = keyof typeof PALETTE;
 /** The classes whose graphemes have both an NFC and an NFD spelling (a Hangul syllable decomposes into jamo). */
-export const SPELLED_TWO_WAYS: readonly GraphemeClass[] = ["nfd", "nfc", "hangul"];
+const SPELLED_TWO_WAYS: readonly GraphemeClass[] = ["nfd", "nfc", "hangul"];
 export const GRAPHEME_CLASSES = Object.keys(PALETTE) as GraphemeClass[];
 
 /** Graphemes the corpus never contains, so a swap (MR-S2) cannot collide with the text. One per class. */
@@ -95,6 +95,15 @@ export type CorpusOptions = {
   classWeights?: Partial<Record<GraphemeClass, number>>;
   /** The classes the swap grapheme (MR-S2) may come from; the default is all of them. */
   swapFrom?: readonly GraphemeClass[];
+};
+
+const ONE_SPELLING = GRAPHEME_CLASSES.filter((name) => !SPELLED_TWO_WAYS.includes(name));
+/** For MR-S2 on an engine that finds both spellings of a grapheme that has two (its test skips those): the swap has one spelling, and the
+ *  fragment starts with a two-spelling grapheme in a fifth of the runs, enough to see the skip and rare enough that chance does not
+ *  take it over the share a test allows (drawn evenly it is a third, and one run in twenty-five was over 40%). */
+export const MOSTLY_ONE_SPELLING: CorpusOptions = {
+  swapFrom: ONE_SPELLING,
+  classWeights: Object.fromEntries(ONE_SPELLING.map((name) => [name, 2])),
 };
 
 /** Tokens that make up a text: graphemes, with spaces (and in a body, line breaks) between. */

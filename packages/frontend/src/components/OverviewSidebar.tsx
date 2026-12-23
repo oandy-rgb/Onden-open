@@ -7,7 +7,7 @@ import { holdSurface } from "../lib/touchHold";
 import "./OverviewSidebar.css";
 import "../styles/sidebar.css";
 import type { ContentNode, NotePointer } from "../lib/api";
-import { flattenSidebarTree, groupRootsBySpace, sidebarWindow, type FlatRow } from "../lib/sidebarFlatten";
+import { flattenSidebarTree, groupRootsBySpace, sidebarRowPitch, sidebarWindow, type FlatRow } from "../lib/sidebarFlatten";
 import { tidySidebarRoots, withoutTasksNote } from "../lib/sidebarTidy";
 import { displayTitle, noteLabel, untitledTitle } from "../lib/noteLabel";
 import { spaceLabel, useSpaces } from "../lib/spaces";
@@ -227,10 +227,8 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
   const virtualized = flatRows.length > VIRT_THRESHOLD;
   // Re-measure the real row pitch from the contiguous rendered slice.
   function measureRowPitch(list: HTMLElement) {
-    const rows = list.querySelectorAll<HTMLElement>("[data-sb-id]");
-    if (rows.length < 2) return;
-    const pitch = (rows[rows.length - 1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top) / (rows.length - 1);
-    if (pitch > 8 && Math.abs(pitch - virtRow) > 0.5) setVirtRow(pitch);
+    const pitch = sidebarRowPitch(Array.from(list.querySelectorAll<HTMLElement>("[data-sb-id]"), (row) => row.getBoundingClientRect().top));
+    if (pitch !== null && pitch > 8 && Math.abs(pitch - virtRow) > 0.5) setVirtRow(pitch);
   }
   const measureRowPitchRef = useRef(measureRowPitch);
   measureRowPitchRef.current = measureRowPitch;

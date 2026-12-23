@@ -2,7 +2,8 @@
 
 /* Ordinary prose owns its measure; media, collection and canvas surfaces keep
  * their workspace width. The font follows the existing user text-size setting. */
-.obsidian-main.note-document {
+/* `.note-reading`: a surface outside the note page that shows a note's text as the page does (the history preview). */
+:is(.obsidian-main.note-document, .note-reading) {
   /* --onden-note-measure (em) / -gutter / -title-scale and the note font come from
      Settings › Appearance (settings/appearance.ts, styles/theme-tokens.css). The page's
      own font-size is the note font, so the em measure follows it; the --ac-fs-* sizes
@@ -24,6 +25,8 @@
   --ac-fs-h3: calc(var(--onden-note-font) * 22 / 17);
   --ac-fs-title-sm: calc(var(--onden-note-font) * 28 / 17);
   --ac-fs-title: calc(var(--onden-note-font) * 36 / 17);
+}
+.obsidian-main.note-document {
   max-width: calc(var(--onden-note-measure, 41.18em) + 2 * var(--onden-note-gutter, 32px));
   padding: var(--ac-space-2) var(--onden-note-gutter, 32px) 64px;
 }
@@ -125,13 +128,14 @@
 /* nowrap: folded to max-width 0 (below), 「標籤」 would break a character per line and make
  * the line taller, so the note jumped each time the pointer came near the title. */
 .note-document .obsidian-prop-strip .prop-tag--add { color: var(--ac-muted); border: 0; white-space: nowrap; font-family: inherit; }
-/* The words of the line that start with an icon (🔒 只有我, ＋ 標籤) are inline text, not their usual inline-flex:
+/* The words of the line that start with an icon (🔒 只有我, ＋ 標籤, 上課時間) are inline text, not their usual inline-flex:
  * a flex box takes its baseline from its first item, the icon, which has none, so on a touch screen (the line
  * aligns its words by baseline, below) they stood a pixel or two off 「剛剛修改」. Layout audit R14 checks it. */
-.note-document .note-meta-line :is(.space-chip, .prop-tag--add) { display: inline-block; line-height: inherit; white-space: nowrap; }
-.note-document .note-meta-line :is(.space-chip, .prop-tag--add) > svg { display: inline-block; vertical-align: -0.1em; }
+.note-document .note-meta-line :is(.space-chip, .prop-tag--add, .course-slot-line, .course-slot-today) { display: inline-block; line-height: inherit; }
+.note-document .note-meta-line :is(.space-chip, .prop-tag--add) { white-space: nowrap; }
+.note-document .note-meta-line :is(.space-chip, .prop-tag--add, .course-slot-line, .course-slot-today) > svg { display: inline-block; vertical-align: -0.1em; }
 /* The space between icon and words is the flex gap they had (an inline box has no gap); a lone ＋ (the note has tags) has no words after it. */
-.note-document .note-meta-line :is(.space-chip, .title-tag-row--empty .prop-tag--add) > svg { margin-inline-end: var(--ac-space-2); }
+.note-document .note-meta-line :is(.space-chip, .title-tag-row--empty .prop-tag--add, .course-slot-line, .course-slot-today) > svg { margin-inline-end: var(--ac-space-2); }
 @media (hover: hover) {
   .note-document .prop-tag--applied:not(:hover, :focus-within, :has(.prop-tag-name[aria-expanded="true"])) .prop-tag-remove { opacity: 0; }
 }
@@ -182,11 +186,7 @@
   .note-document .note-meta { margin: var(--ac-space-4) 0 var(--ac-space-2); }
   .note-document .note-meta-line { min-height: var(--onden-tap); align-items: baseline; row-gap: var(--ac-space-8); }
   .note-document .note-meta-line > .title-tag-row { --meta-inner-gap: var(--ac-space-5); align-items: baseline; row-gap: var(--ac-space-8); }
-  .note-document .note-meta-line .prop-tag--add { min-width: var(--ac-control-md); justify-content: center; }
-  /* The word and the ＋ stand as tall as the other words of the line, so each one's reach starts at the same place. */
-  .note-document .note-meta-line :is(.space-chip, .prop-tag--add) {
-    min-height: 1lh; display: inline-flex; align-items: center;
-  }
+  .note-document .note-meta-line .prop-tag--add { min-width: var(--ac-control-md); text-align: center; }
   .note-document .note-meta-line :is(.space-chip, .note-history-link, .prop-tag-name, .prop-tag--add, button.course-slot-line)::after {
     inset: auto -6px;
     top: -2px;
@@ -204,7 +204,7 @@
   box-shadow: none;
   overflow: visible;
 }
-.note-document .obsidian-preview {
+:is(.note-document, .note-reading) .obsidian-preview {
   font-family: var(--onden-ui-font-family-editor);
   padding: var(--ac-space-6) 0 var(--ac-space-10);
   min-height: 0;
@@ -212,9 +212,9 @@
   line-height: var(--ac-lh-quote);
   overflow-wrap: anywhere;
 }
-.note-document .obsidian-preview > p { margin: 0 0 1em; }
-.note-document .obsidian-preview :is(h1, h2, h3) { line-height: var(--ac-lh-ui); font-weight: var(--ac-fw-bold); }
-.note-document .obsidian-preview > :first-child { margin-top: 0; }
+:is(.note-document, .note-reading) .obsidian-preview > p { margin: 0 0 1em; }
+:is(.note-document, .note-reading) .obsidian-preview :is(h1, h2, h3) { line-height: var(--ac-lh-ui); font-weight: var(--ac-fw-bold); }
+:is(.note-document, .note-reading) .obsidian-preview > :first-child { margin-top: 0; }
 .note-document .md-editor-cm .cm-editor { min-height: 260px; }
 .obsidian-main.note-document .md-editor-cm .cm-scroller,
 .obsidian-main.note-document .md-editor-cm .cm-content {

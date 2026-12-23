@@ -9,6 +9,7 @@ import { randomUUID } from "../uuid";
 import { sendingElsewhere, stopSendingHere } from "./sendingHere";
 import { settleUnconfirmed } from "./syncStatus";
 import { thisPageLife } from "./writeRecovery";
+import { classifyWriteFailure } from "./writeErrors";
 import { enqueue, inRowOrder, keptRows, recordWrite, type WriteMethod, type WriteRequest } from "./writeQueue";
 
 /** Kept rows an earlier page life copied at pen-up (keepUnsentWrite's `hold`) whose queue row it never wrote, queued under
@@ -98,9 +99,13 @@ export type KeptWrite = {
   /** The write made under this key has its answer (the server took or refused it) or its own durable row: the copy goes. */
   answered(): void;
   release(): void;
+  /** `write` is the change's save, made under `idemKey`: the copy and the kept share of the lock go once it has an
+   *  outcome (accepted, or queued: its row is durable; or refused). */
+  follow(write: Promise<unknown>): void;
   drop(): Promise<void>;
 };
-export function keepUnsentWrite(request: WriteRequest): KeptWrite {
+/** `copy: false`: no synchronous copy (a note's waiting save: its page's exit sends it, and a body can be megabytes). */
+export function keepUnsentWrite(request: WriteRequest, { copy = true } = {}): KeptWrite {
   const idemKey = randomUUID();
   // Storage could not take it: until the queue row is written only this page holds the change. The person is told the
   // way any copy this device could not save is told (the device notice, with its retry); the change still goes with its
@@ -111,8 +116,8 @@ export function keepUnsentWrite(request: WriteRequest): KeptWrite {
   // for the worker), and a page that ends meanwhile would take the strokes with it.
   // Each copy of this row has a higher version than the one before (one key, one owner).
   let version = 1;
-  let heldAt = holdKept(idemKey, request, version);
-  if (!heldAt) told(false);
+  let heldAt = copy ? holdKept(idemKey, request, version) : 0;
+  if (copy && !heldAt) told(false);
   // A refused copy keeps the version of the last copy taken: the row write that follows holds that copy's strokes and
   // more, so once it is durable the older copy goes too, and never outlives a row that holds more than it.
   const hold = (next: WriteRequest) => { heldAt = holdKept(idemKey, next, ++version) || (told(false), heldAt); };
@@ -143,5 +148,11 @@ export function keepUnsentWrite(request: WriteRequest): KeptWrite {
     finally { release(); }
   });
   const answered = () => letGoKept(idemKey, Infinity);
-  return { idemKey, recorded, rewrite, hold, answered, release, drop };
+  const follow = (write: Promise<unknown>) => {
+    void write.then(() => { answered(); release(); }, (error: unknown) => {
+      if (classifyWriteFailure(error) === "rejected") answered();
+      release();
+    });
+  };
+  return { idemKey, recorded, rewrite, hold, answered, release, follow, drop };
 }

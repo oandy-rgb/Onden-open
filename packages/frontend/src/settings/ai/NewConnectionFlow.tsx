@@ -14,7 +14,7 @@ import type { AiPageData } from "./model";
 import { AI_NAME_MAX } from "./model";
 import "./strings";
 
-// 新增連線, one flow for every place a connection is made: first use, the 「＋ 新增連線」 button, and 「換連線」
+// 新增連線, one flow for every place a connection is made: first use, a new key from 「新增 AI」, and 「換連線」
 // (an AI is given, `forRole`). It asks: the kind (an API key, or a connection code for your own AI) → for a key its
 // address and key and 「測試」 (only a passed test may be saved) → who uses it: an AI that exists, a new AI, or nobody
 // yet (a key only) → for an AI on a key, its model (from the list that key reports) and monthly limit.
@@ -23,13 +23,14 @@ import "./strings";
 type Kind = "key" | "code";
 type Target = "existing" | "new" | "none";
 
-export default function NewConnectionFlow({ data, online, aiOn, forRole, firstUse = false, initialKind, onDone, onFresh, onCancel }: {
+export default function NewConnectionFlow({ data, online, aiOn, forRole, firstUse = false, initialKind, initialTarget, onDone, onFresh, onCancel }: {
   data: AiPageData; online: boolean; aiOn: boolean;
   /** The AI that is being given this connection (「換連線」). */
   forRole?: AiRoleInfo;
   /** Nothing exists yet: the AI that is made is called “AI” and answers to @ai. */
   firstUse?: boolean;
   initialKind?: Kind;
+  initialTarget?: Target;
   onDone: () => void; onCancel: () => void;
   /** A connection code was made: the page shows it once (it must outlive this flow, which closes). */
   onFresh: (code: { aiName: string; plaintext: string }) => void;
@@ -39,7 +40,7 @@ export default function NewConnectionFlow({ data, online, aiOn, forRole, firstUs
   const [kind, setKind] = useState<Kind | null>(initialKind ?? null);
   const [draft, setDraft] = useState<ConnectionDraft>(EMPTY_CONNECTION);
   const [tested, setTested] = useState<TestedConnection | null>(null);
-  const [target, setTarget] = useState<Target>(forRole ? "existing" : firstUse || data.roles.length === 0 ? "new" : "existing");
+  const [target, setTarget] = useState<Target>(initialTarget ?? (forRole ? "existing" : firstUse || data.roles.length === 0 ? "new" : "existing"));
   const [existingId, setExistingId] = useState(forRole?.actor_id ?? data.roles[0]?.actor_id ?? "");
   const [newName, setNewName] = useState(firstUse ? "AI" : "");
   const [codeName, setCodeName] = useState("");
@@ -101,7 +102,7 @@ export default function NewConnectionFlow({ data, online, aiOn, forRole, firstUs
         writeKeys.current.role = randomUUID();
         done = true;
         if (made.token) onFresh({ aiName: newName.trim(), plaintext: made.token });
-        else addToast(t("The connection code was already made, but its reply was lost, so it can't be shown again. Revoke it and make a new one."), "error");
+        else addToast(t("The connection code was already made, but its reply was lost, so it can't be shown again. Make a new one on the AI's card."), "error");
       }
     } else {
       const token = await giveCode(roleTarget!.actor_id, codeName.trim() || roleTarget!.name, roleTarget!.default_runtime === "mcp", writeKeys.current.code);

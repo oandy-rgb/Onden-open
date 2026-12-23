@@ -94,10 +94,11 @@ export async function runLoop({ client, adapter, baseUrl, log = () => {}, signal
       // Stream tool steps and throttled text deltas back to Onden's progress log (best-effort: never fails a turn).
       let seq = 1;
       let pendingText = "";
+      let pendingReplaces = false;
       let progressChain = Promise.resolve();
       /** @type {ReturnType<typeof setTimeout> | null} */
       let flushTimer = null;
-      const pushEvent = (/** @type {{ kind: "action" | "message", tool?: string, text?: string }} */ ev) => {
+      const pushEvent = (/** @type {import("./adapters/index.mjs").ProgressEvent} */ ev) => {
         if (cancel.signal.aborted || seq > MAX_PROGRESS_SEQ) return;
         const mySeq = seq++;
         progressChain = progressChain
@@ -109,14 +110,16 @@ export async function runLoop({ client, adapter, baseUrl, log = () => {}, signal
         if (!pendingText) return;
         const chunk = pendingText;
         pendingText = "";
-        pushEvent({ kind: "message", text: chunk });
+        pushEvent({ kind: "message", text: chunk, ...(pendingReplaces ? { replaces: true } : {}) });
+        pendingReplaces = false;
       };
-      /** @param {{ kind: "action" | "message", tool?: string, text?: string }} ev */
+      /** @param {import("./adapters/index.mjs").ProgressEvent} ev */
       const onProgress = (ev) => {
         if (ev.kind === "action" && ev.tool) {
           flushText();
           pushEvent({ kind: "action", tool: ev.tool });
         } else if (ev.kind === "message" && ev.text) {
+          if (ev.replaces) { pendingText = ""; pendingReplaces = true; } // what was not sent yet is replaced too
           pendingText += ev.text;
           if (!flushTimer) flushTimer = setTimeout(flushText, PROGRESS_FLUSH_MS);
         }
@@ -136,6 +139,7 @@ export async function runLoop({ client, adapter, baseUrl, log = () => {}, signal
           jpeg: claim.rendered.messages.at(-1)?.jpeg,
           onProgress,
         });
+        if (!result.ok) pendingText = ""; // no more of an answer that will not be given
       } finally {
         flushText();
         await progressChain;

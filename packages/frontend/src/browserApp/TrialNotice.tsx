@@ -16,11 +16,11 @@ import { recordIssue } from "../lib/browserAppDiagnostics";
 import { downloadBlob } from "../lib/download";
 import { markNotesKeptWhenPersonal } from "../lib/browserAppDataMark";
 import { openSettings } from "../lib/settingsRequest";
-import { requestPersistentStorage, storageStatus, type StorageStatus } from "../lib/storagePersist";
+import { requestPersistentStorage, storageNotYetKnown, storageStatus, type StorageStatus } from "../lib/storagePersist";
 import type { WorkerClient } from "../lib/browserAppWorker";
 import type { MediaServing } from "../lib/browserAppMedia";
 import { lazyWithReload } from "../lib/lazyWithReload";
-import { setLocalOnlyStatus } from "../lib/localOnlyStatus";
+import { setLocalOnlyStatus, thisPlace } from "../lib/localOnlyStatus";
 import "./TrialNotice.css";
 
 const TrialHelp = lazyWithReload(() => import("./TrialHelp"));
@@ -29,28 +29,29 @@ const BringEntry = lazyWithReload(() => import("./BringEntry"));
 /** "Saved a moment ago" in the person's words; the exact seconds do not matter to them. */
 function savedLine(state: BridgeSaveState | null): string {
   if (!state) return t("Starting…");
-  if (state.damage) return t("The notes in this browser may be damaged. Nothing more is saved over the last copy kept here.");
-  if (state.store === "none") return t("This browser gave no place to keep your notes. Nothing is saved once you close the page: download a backup.");
-  if (state.failed) return t("Your latest changes could not be saved in this browser (it may be full). Download a backup now.");
-  if (state.unsaved) return t("Saving your latest changes in this browser…");
-  return t("Everything is saved in this browser.");
+  if (state.damage) return t("The notes in {place} may be damaged. Nothing more is saved over the last copy kept here.", { place: thisPlace() });
+  if (state.store === "none") return t("There is no place here to keep your notes. Nothing is kept once you close it: download a backup.");
+  if (state.failed) return t("Your latest changes could not be saved in {place} (it may be full). Download a backup now.", { place: thisPlace() });
+  if (state.unsaved) return t("Saving your latest changes in {place}…", { place: thisPlace() });
+  return t("Everything is saved in {place}.", { place: thisPlace() });
 }
 
 /** The short line where the app shows its save status (account menu, phone menu): calm, or what to act on. */
 function statusLine(state: BridgeSaveState | null): string {
-  if (state?.damage) return t("Only in this browser · may be damaged");
-  if (state?.unsaved) return t("Only in this browser · saving…");
-  return t("Only in this browser · saved");
+  if (state?.damage) return t("Only in {place} · may be damaged", { place: thisPlace() });
+  if (state?.unsaved) return t("Only in {place} · saving…", { place: thisPlace() });
+  return t("Only in {place} · saved", { place: thisPlace() });
 }
 function troubleLine(state: BridgeSaveState | null, due: ReturnType<typeof backupDue>): string | null {
   if (state?.damage) return t("The notes here may be damaged · see what to do");
-  if (state?.store === "none") return t("This browser keeps nothing · download a backup");
-  if (state?.failed) return t("Not saved in this browser · download a backup");
+  if (state?.store === "none") return t("Nothing can be kept here · download a backup");
+  if (state?.failed) return t("Not saved in {place} · download a backup", { place: thisPlace() });
   if (due.due) return t("Time to download a backup");
   return null;
 }
 
 function storageLine(storage: StorageStatus): string {
+  if (storage.keeper === "android-webview") return t("When this device runs low on space, the system may clear the notes kept in this app. Back up to be safe.");
   if (storage.persistent === true) return t("The browser agreed to keep this site's data, even when space runs low.");
   if (storage.persistent === false) return t("The browser has not agreed to keep this site's data when space runs low. Back up to be safe.");
   return t("This browser does not say whether it will keep this site's data. Back up to be safe.");
@@ -70,7 +71,7 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
   const [help, setHelp] = useState(false);
   const [bringOpen, setBringOpen] = useState(false);
   const [habit, setHabit] = useState<BackupHabit>(readBackupHabit);
-  const [storage, setStorage] = useState<StorageStatus>({ persistent: null, usedBytes: null, quotaBytes: null });
+  const [storage, setStorage] = useState<StorageStatus>(storageNotYetKnown);
   const [folder, setFolder] = useState<string | null>(null);
   const [folderNeedsTap, setFolderNeedsTap] = useState(false);
   /** A damage check found something (worker integrityWatch.ts): said once per page, in its own dialog. */
@@ -80,7 +81,7 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
   // Once at start: say what the start did to the saved copy, and start the "never backed up" clock. The very first
   // visit also says, once, where the notes live and where to find this (owner, 2026-11-02: no standing badge).
   useEffect(() => {
-    if (readBackupHabit().firstSeenAt === null) addToast(t("This trial keeps your notes only in this browser. Your avatar at the top has backup and help."), "info");
+    if (readBackupHabit().firstSeenAt === null) addToast(t("The local edition keeps your notes only in {place}. Your avatar at the top has backup and help.", { place: thisPlace() }), "info");
     noteFirstSeen(Date.now());
     refreshHabit();
     if (upgraded > 0) addToast(t("Your notes were brought up to date for this new version."), "success");
@@ -92,7 +93,7 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
   useEffect(() => client.onSaveState((state) => {
     setSave((previous) => {
       if (state.lastSavedAt !== null && state.lastSavedAt !== previous?.lastSavedAt) { noteSave(); refreshHabit(); void markNotesKeptWhenPersonal(async () => (await readBrowserAppState()).ownNotes); }
-      if (state.failed && !previous?.failed) recordIssue("存檔失敗（瀏覽器拒絕寫入）");
+      if (state.failed && !previous?.failed) recordIssue("存檔失敗（儲存空間拒絕寫入）");
       if (state.damage && !previous?.damage) { recordIssue("資料檢查發現損壞"); setDamageNotice(true); }
       return state;
     });
@@ -150,7 +151,7 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
         addToast(t("Backup saved in the folder."), "success");
       } else {
         setFolderNeedsTap(true);
-        addToast(t("The browser needs your permission to write in that folder again. Press the folder button once more."), "info");
+        addToast(t("Permission to write in that folder is needed again. Press the folder button once more."), "info");
       }
     } catch {
       recordIssue("備份到資料夾失敗");
@@ -173,7 +174,7 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
   async function keepStorage() {
     const granted = await requestPersistentStorage();
     setStorage(await storageStatus());
-    if (granted !== true) addToast(t("The browser did not agree. Keep downloading backups."), "info");
+    if (granted !== true) addToast(t("That was not allowed. Keep downloading backups."), "info");
   }
 
   async function clearSamples() {
@@ -193,7 +194,7 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
   }
 
   async function startOver() {
-    const ok = await confirmDialog(t("Erase all notes in this browser and start again with the sample notes? This cannot be undone."), { confirmLabel: t("Erase and start over"), danger: true });
+    const ok = await confirmDialog(t("Erase all notes in {place} and start again with the sample notes? This cannot be undone.", { place: thisPlace() }), { confirmLabel: t("Erase and start over"), danger: true });
     if (!ok) return;
     setBusy(true);
     await eraseBrowserCopy(client);
@@ -213,10 +214,10 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
   return (
     <>
       {lostNotice && (
-        <Modal label={t("Your notes are gone from this browser")} onClose={() => setLostNotice(false)}>
+        <Modal label={t("Your notes are gone from {place}", { place: thisPlace() })} onClose={() => setLostNotice(false)}>
           <div className="trial-dialog">
-            <h3 className="trial-dialog-title">{t("Your notes are gone from this browser")}</h3>
-            <p>{t("This browser kept your notes before, but they are not here now. Clearing this site's data, or the browser cleaning up, does that. What you see now is the sample notes.")}</p>
+            <h3 className="trial-dialog-title">{t("Your notes are gone from {place}", { place: thisPlace() })}</h3>
+            <p>{t("Your notes were kept here before, but they are not here now. Clearing the stored data, or the system cleaning up space, does that. What you see now is the sample notes.")}</p>
             <p>{t("If you downloaded a backup, you can put your notes back from it.")}</p>
             <div className="trial-dialog-actions">
               <Button type="button" onClick={() => { setLostNotice(false); openSettings("data"); }}>{t("Restore from a backup")}</Button>
@@ -231,12 +232,12 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
             <h3 className="trial-dialog-title">{t("The notes on this device may be damaged")}</h3>
             {save.damage === "saved-copy-intact" ? (
               <>
-                <p>{t("A routine check found damage in the notes this page is using. The last copy kept in this browser was checked and is fine, and nothing will be saved over it. Your changes since then are remembered too.")}</p>
+                <p>{t("A routine check found damage in the notes this page is using. The last copy kept in {place} was checked and is fine, and nothing will be saved over it. Your changes since then are remembered too.", { place: thisPlace() })}</p>
                 <p>{t("Reload the page to go back to that copy; your changes are put back on top.")}</p>
               </>
             ) : (
               <>
-                <p>{t("A routine check found damage in the notes this page is using, and the copy kept in this browser has a problem too. To keep it from getting worse, nothing more is saved in this browser.")}</p>
+                <p>{t("A routine check found damage in the notes this page is using, and the copy kept in {place} has a problem too. To keep it from getting worse, nothing more is saved in {place}.", { place: thisPlace() })}</p>
                 <p>{t("Download a backup now. If it cannot be made, choose Start over first, then restore from a backup you downloaded earlier.")}</p>
               </>
             )}
@@ -250,13 +251,13 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
         </Modal>
       )}
       {open && (
-        <Modal label={t("Trial version")} onClose={() => setOpen(false)} busy={busy}>
+        <Modal label={t("Local edition")} onClose={() => setOpen(false)} busy={busy}>
           <div className="trial-dialog">
-            <h3 className="trial-dialog-title">{t("Trial: your notes are kept only in this browser")}</h3>
-            <p>{t("There is no server and no account. Switching device or browser, or clearing this site's data, makes the notes disappear. Download a backup of anything you want to keep.")}</p>
+            <h3 className="trial-dialog-title">{t("Local edition: your notes are kept only in {place}", { place: thisPlace() })}</h3>
+            <p>{t("There is no server and no account. Your notes exist only in {place}: switching device, or clearing its stored data, makes them disappear. Download a backup of anything you want to keep.", { place: thisPlace() })}</p>
             <p className={`trial-dialog-status${attention ? " trial-dialog-status--attention" : ""}`} role="status">{savedLine(save)}</p>
             <p className="trial-dialog-line">{storageLine(storage)}</p>
-            {storage.persistent !== true && storage.persistent !== null && (
+            {storage.keeper === "browser" && storage.persistent === false && (
               <Button type="button" variant="secondary" onClick={() => void keepStorage()}>{t("Ask the browser to keep my notes")}</Button>
             )}
             {homeScreen && (
@@ -276,8 +277,8 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
               <Button type="button" variant="secondary" onClick={() => void startOver()} disabled={busy}>{t("Start over")}</Button>
               <Button type="button" variant="secondary" onClick={() => setOpen(false)}>{t("Close")}</Button>
             </div>
-            <p className="trial-dialog-note">{t("Not in the trial: RSS, outside calendars, AI, push reminders, publishing a website.")}</p>
-            {media !== "serving" && <p className="trial-dialog-note">{t("This browser could not set up the helper that shows uploaded pictures and files, so they will not appear here. Your notes are not affected.")}</p>}
+            <p className="trial-dialog-note">{t("Not in the local edition: RSS, outside calendars, AI, push reminders, publishing a website.")}</p>
+            {media !== "serving" && <p className="trial-dialog-note">{t("The helper that shows uploaded pictures and files could not be set up here, so they will not appear. Your notes are not affected.")}</p>}
           </div>
         </Modal>
       )}

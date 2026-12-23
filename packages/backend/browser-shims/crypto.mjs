@@ -14,10 +14,11 @@ export const randomBytes = (n) => withBase64url(Buffer.from(crypto.getRandomValu
 export function createHash(alg) {
   const f = { sha256, sha1 }[alg];
   if (!f) throw new Error(`createHash(${alg}) is not available in the browser app`);
-  const chunks = [];
+  // Incremental, as Node's: a backup hashes whole videos a chunk at a time, so no chunk is kept.
+  const state = f.create();
   const h = {
-    update(d, enc) { chunks.push(typeof d === "string" ? Buffer.from(d, enc) : d); return h; },
-    digest(enc) { const out = withBase64url(Buffer.from(f(Buffer.concat(chunks)))); return enc ? out.toString(enc) : out; },
+    update(d, enc) { state.update(typeof d === "string" ? Buffer.from(d, enc) : d); return h; },
+    digest(enc) { const out = withBase64url(Buffer.from(state.digest())); return enc ? out.toString(enc) : out; },
   };
   return h;
 }

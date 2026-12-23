@@ -14,15 +14,27 @@
 //     disk except an attachment's, which is a media id (one safe segment);
 //   * no entry is encrypted or named twice;
 //   * sizes: at most MAX_ENTRIES entries, maxUncompressedBytes() in all, a
-//     sidecar at most MAX_JSON_BYTES, an attachment at most its type's cap.
-//     A zip bomb is bounded as a whole archive, not per entry (a highly
-//     compressible attachment the app itself wrote, such as a blank image,
-//     must restore): the entries' declared sizes may sum to at most
-//     max(BOMB_FLOOR_BYTES, MAX_ARCHIVE_RATIO x the file's size), and never
-//     more than maxUncompressedBytes(). A small file can thus inflate to
-//     the floor and no further. The zip reader (zip.ts) checks while reading
-//     that an entry really is the size it declares, and refuses unsafe names
-//     and broken containers itself.
+//     sidecar at most MAX_JSON_BYTES (and MAX_JSON_PARSE_BYTES of memory once it is
+//     parsed), an attachment at most its type's cap. A zip bomb is bounded as
+//     a whole archive, not per entry (a highly compressible attachment the app
+//     itself wrote, such as a blank image, must restore): the entries' declared
+//     sizes may sum to at most max(BOMB_FLOOR_BYTES, MAX_ARCHIVE_RATIO x the
+//     file's size), and never more than maxUncompressedBytes(). A small file
+//     can thus inflate to the floor and no further, so attachments that add up
+//     to more than that and compress past the ratio (long silence) do not
+//     restore. The zip reader (zip.ts) checks while reading that an entry
+//     really is the size it declares and has the CRC-32 it states, and refuses
+//     unsafe names and broken containers itself.
+//   * nothing is damaged (verify, before the upload is kept, so before any
+//     restore writes): every entry is read whole, which checks its size and
+//     CRC-32; and when the manifest lists a SHA-256 for each entry (written
+//     with the backup; older backups have none and keep the CRC-32 alone),
+//     each entry must match it and none may be gone. A damaged package is
+//     refused whole, naming the part (entry_damaged, entry_missing): a
+//     restore of only its sound parts is not offered. At most MAX_VERIFIES
+//     uploads are checked at once (backup_busy, asked before the body is read
+//     too), and a check not done within VERIFY_TIMEOUT_MS refuses the upload
+//     (backup_check_timeout).
 // The manifest must name the backup format at a version this code reads.
 //
 // An upload belongs to the person who sent it: a different person asking for
@@ -30,7 +42,7 @@
 // person uploads another (unless a restore job is reading it), after
 // UPLOAD_TTL_MS, and — half-written bodies — at boot.
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -64,9 +76,20 @@ export function maxBackupUploadBytes(): number {
 export function maxUncompressedBytes(): number {
   return Math.max(8 * 1024 * MB, 2 * maxBackupUploadBytes());
 }
-/** One sidecar (a note's JSON, the manifest, spaces.json) at most; a note's
- *  Markdown file and README.txt too. */
+/** One sidecar (a note's JSON, the manifest, spaces.json, extras.json) at most; a note's Markdown file and README.txt too.
+ *  A memory bound: the text is held whole while it is parsed. */
 export const MAX_JSON_BYTES = 64 * MB;
+/** What parsing one JSON sidecar may take in memory, estimated before it is parsed (jsonParseCost). The parsed form of many
+ *  tiny values takes many times the text's size, so MAX_JSON_BYTES alone does not bound a parse: `[{},{},…]` of that length
+ *  takes about 1.4 GB and ends the process. A count of values alone cannot tell that from real content: extras.json carries
+ *  every sticker a person has (no limit on how many), and a sticker's strokes are arrays of points. Measured on V8:
+ *  MAX_JSON_BYTES of points like `[123.4,456.7,0.52]` takes about 330 MB and the same length of numbers alone about 320 MB,
+ *  both within this; even points of the shortest form, `[1,2]`, pass up to about 28 MB of text. A flood of empty objects
+ *  stops at about 17 MB of text (≈ 360 MB parsed). Two checks run at once at most (MAX_VERIFIES). */
+const MAX_JSON_PARSE_BYTES = 400 * MB;
+/** The estimate's prices (bytes each, measured on V8): an object or array, and any other value (counted by its comma). */
+const PARSED_CONTAINER_BYTES = 64;
+const PARSED_VALUE_BYTES = 10;
 /** One note's history file at most (a long note saved thousands of times). */
 export const MAX_HISTORY_BYTES = 1024 * MB;
 /** One line of a history file (a version: its whole text, JSON-escaped) at most. The server sets no limit on a note's text;
@@ -78,21 +101,29 @@ export const MAX_HISTORY_LINE_CHARS = 16 * MB;
 const BOMB_FLOOR_BYTES = 512 * MB;
 /** Past the floor, an archive may inflate at most this many times its own size. */
 const MAX_ARCHIVE_RATIO = 200;
+/** Uploads checked at once, at most: each inflates and hashes a whole package. */
+const MAX_VERIFIES = 2;
+/** How long one upload's check may take: under nginx's 600 s for this route
+ *  (docker/nginx/nginx.conf), so the person is told why instead of getting a gateway timeout. */
+const VERIFY_TIMEOUT_MS = 8 * 60 * 1000;
 /** How long an upload waits for its restore. */
 const UPLOAD_TTL_MS = 6 * 60 * 60 * 1000;
 
 /** Why an uploaded file is not a backup this server restores. */
 export type BackupFileProblem =
   | "backup_too_large" | "backup_no_room" | "not_zip" | "unsafe_entry" | "unexpected_entry" | "duplicate_entry"
-  | "encrypted_entry" | "entry_too_large" | "too_many_entries" | "no_manifest"
-  | "bad_manifest" | "newer_version" | "bad_note" | "sealed_space_unsupported";
+  | "encrypted_entry" | "entry_too_large" | "entry_damaged" | "entry_missing" | "too_many_entries" | "no_manifest"
+  | "bad_manifest" | "newer_version" | "bad_note" | "sealed_space_unsupported" | "backup_busy" | "backup_check_timeout";
 
 export class BackupFileError extends Error {
-  readonly status: 400 | 413 | 507;
+  readonly status: 400 | 413 | 503 | 507;
+  /** What the named entry is in a backup (a note, an attachment, a note's history…), for wording the refusal in plain words. */
+  readonly part: EntryKind | null;
   constructor(readonly code: BackupFileProblem, readonly entry?: string) {
     super(entry ? `${code}: ${entry}` : code);
     this.name = "BackupFileError";
-    this.status = code === "backup_too_large" ? 413 : code === "backup_no_room" ? 507 : 400;
+    this.part = entry === undefined ? null : backupEntryKind(entry);
+    this.status = code === "backup_too_large" ? 413 : code === "backup_no_room" ? 507 : code === "backup_busy" || code === "backup_check_timeout" ? 503 : 400;
   }
 }
 
@@ -167,6 +198,10 @@ export type BackupReader = {
   readNote(id: string): Promise<BackupNote>;
   /** The lines of note `id`'s history file (backupHistory.ts), or null when it has none. Opens the entry anew on every call. */
   openHistory(id: string): AsyncIterable<string> | null;
+  /** Read every entry whole and check it (the zip's CRC-32 and, when the manifest lists them, the SHA-256s): resolves when
+   *  the package is sound, else throws BackupFileError entry_damaged naming the first damaged part. Holds one chunk at a time.
+   *  Throws backup_busy while MAX_VERIFIES others are being checked, and backup_check_timeout past `timeoutMs`. */
+  verify(timeoutMs?: number): Promise<void>;
   /** What the history files hold, counted by reading them (the manifest's own figures are not trusted). */
   countHistory(): Promise<{ notes: number; versions: number; bytes: number }>;
   /** A stream of attachment `mediaId` and its size. */
@@ -188,30 +223,38 @@ async function openBackupZip(path: string): Promise<ZipReader> {
   }
 }
 
-/** An entry's bytes as they are inflated. A failure while reading (a corrupt entry, one longer than its header says)
- *  waits for the reader: nothing is read before the caller asks (restoreMediaFile stats the target first). */
+/** An entry's bytes as they are inflated. A failure while reading (a corrupt entry, one longer than its header says, bytes
+ *  that do not match its CRC-32) waits for the reader: nothing is read before the caller asks (restoreMediaFile stats the
+ *  target first). chunksOf turns it into entry_damaged naming the entry; a caller that takes the stream itself
+ *  (openAttachment) gets zip.ts's ZipReadError entry_damaged, which the restore job reports under the same code. */
 async function entryStream(zip: ZipReader, entry: ZipEntry): Promise<Readable> {
   try {
     return await zip.openEntry(entry);
   } catch {
-    throw new BackupFileError("not_zip", entry.name);
+    throw damaged(entry);
+  }
+}
+
+const damaged = (entry: ZipEntry | string) => new BackupFileError("entry_damaged", typeof entry === "string" ? entry : entry.name);
+
+/** Every chunk of an entry, its failures as a BackupFileError (entry_damaged). */
+async function* chunksOf(zip: ZipReader, entry: ZipEntry): AsyncGenerator<Buffer> {
+  try {
+    for await (const chunk of await entryStream(zip, entry)) yield chunk as Buffer;
+  } catch (error) {
+    if (error instanceof BackupFileError) throw error;
+    throw damaged(entry);
   }
 }
 
 async function readEntryText(zip: ZipReader, entry: ZipEntry): Promise<string> {
   const chunks: Buffer[] = [];
-  try {
-    for await (const chunk of await entryStream(zip, entry)) chunks.push(chunk as Buffer);
-  } catch (error) {
-    if (error instanceof BackupFileError) throw error;
-    // A size mismatch or a corrupt deflate stream.
-    throw new BackupFileError("not_zip", entry.name);
-  }
+  for await (const chunk of chunksOf(zip, entry)) chunks.push(chunk);
   return Buffer.concat(chunks).toString("utf8");
 }
 
 /** An entry's lines, a stream read a chunk at a time (no `node:readline`: the browser app has none); a damaged entry is
- *  `not_zip`, as for any other entry. */
+ *  `entry_damaged`, as for any other entry. */
 async function* historyLines(zip: ZipReader, entry: ZipEntry): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   // The pieces of the line being read: a newline is looked for in each new chunk only (never again in what came before),
@@ -220,7 +263,7 @@ async function* historyLines(zip: ZipReader, entry: ZipEntry): AsyncGenerator<st
   let length = 0;
   const tooLong = () => new BackupFileError("entry_too_large", entry.name);
   try {
-    for await (const chunk of await entryStream(zip, entry)) {
+    for await (const chunk of chunksOf(zip, entry)) {
       const text = decoder.decode(chunk as Uint8Array, { stream: true });
       let from = 0;
       for (;;) {
@@ -238,13 +281,33 @@ async function* historyLines(zip: ZipReader, entry: ZipEntry): AsyncGenerator<st
     if (tail) { parts.push(tail); length += tail.length; }
   } catch (error) {
     if (error instanceof BackupFileError) throw error;
-    throw new BackupFileError("not_zip", entry.name);
+    throw damaged(entry);
   }
   if (length > MAX_HISTORY_LINE_CHARS) throw tooLong();
   if (length > 0) yield parts.join("");
 }
 
+/** Whether parsing `text` would take more than `max` bytes, estimated without parsing it: each `{` and `[` outside a string
+ *  costs PARSED_CONTAINER_BYTES, each `,` (one more member) PARSED_VALUE_BYTES. */
+function parseCostsMore(text: string, max: number): boolean {
+  const mark = /["{[,]/g;
+  let cost = 0;
+  for (let found = mark.exec(text); found; found = mark.exec(text)) {
+    if (found[0] !== '"') { if ((cost += found[0] === "," ? PARSED_VALUE_BYTES : PARSED_CONTAINER_BYTES) > max) return true; continue; }
+    // Past the string: its closing quote is the first one with an even number of backslashes before it.
+    let at = found.index, escapes = 1;
+    while (escapes % 2 === 1) {
+      at = text.indexOf('"', at + 1);
+      if (at < 0) return false;
+      for (escapes = 0; text[at - 1 - escapes] === "\\";) escapes++;
+    }
+    mark.lastIndex = at + 1;
+  }
+  return false;
+}
+
 function parseJson<T>(text: string, code: BackupFileProblem, entry: string): T {
+  if (parseCostsMore(text, MAX_JSON_PARSE_BYTES)) throw new BackupFileError("entry_too_large", entry);
   try { return JSON.parse(text) as T; } catch { throw new BackupFileError(code, entry); }
 }
 
@@ -265,6 +328,18 @@ function checkedNote(raw: unknown, id: string, entry: string): BackupNote {
   if (!ok) throw new BackupFileError("bad_note", entry);
   return { ...n, media: n.media ?? [] } as BackupNote;
 }
+
+/** What the manifest says each entry's SHA-256 is, by name: empty for a backup made before it was written. */
+function checkedHashes(raw: unknown): Map<string, string> {
+  if (raw === undefined) return new Map();
+  const ok = !!raw && typeof raw === "object" && !Array.isArray(raw) && Object.values(raw).every((h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h));
+  if (!ok) throw new BackupFileError("bad_manifest", MANIFEST_PATH);
+  return new Map(Object.entries(raw as Record<string, string>));
+}
+
+/** Uploads being checked now (verify). */
+let verifying = 0;
+const refuseWhenBusy = () => { if (verifying >= MAX_VERIFIES) throw new BackupFileError("backup_busy"); };
 
 /** Open and check the backup at `path` (see the module comment). Throws
  *  BackupFileError for anything that is not a restorable backup. */
@@ -291,13 +366,17 @@ export async function openBackup(path: string): Promise<BackupReader> {
     }
     const manifestEntry = byName.get(MANIFEST_PATH);
     if (!manifestEntry) throw new BackupFileError("no_manifest");
-    const manifest = parseJson<BackupManifest>(await readEntryText(zip, manifestEntry), "bad_manifest", MANIFEST_PATH);
-    if (manifest?.format !== BACKUP_FORMAT || typeof manifest.version !== "number") throw new BackupFileError("bad_manifest", MANIFEST_PATH);
+    // The hashes are for this reader alone: a manifest is shown to the person (upload answer, preview), and 200,000 of them are megabytes.
+    const { sha256: listed, ...manifest } = parseJson<BackupManifest>(await readEntryText(zip, manifestEntry), "bad_manifest", MANIFEST_PATH) ?? {} as BackupManifest;
+    if (manifest.format !== BACKUP_FORMAT || typeof manifest.version !== "number") throw new BackupFileError("bad_manifest", MANIFEST_PATH);
     if (manifest.version > BACKUP_VERSION_WITH_HISTORY) throw new BackupFileError("newer_version", MANIFEST_PATH);
+    const hashes = checkedHashes(listed);
     // the sealed spaces it holds (spine/spaceSealing.ts): a backup made before the key existed has none; one that names a sealed space is not restored
     const sealing = outerSealingProblem(manifest);
     if (sealing === "malformed") throw new BackupFileError("bad_manifest", MANIFEST_PATH);
     if (sealing === "sealed") throw new BackupFileError("sealed_space_unsupported", MANIFEST_PATH);
+    // Everything the manifest lists is in the file: a missing part is told apart from a changed one, and before anything is read.
+    for (const name of hashes.keys()) if (!byName.has(name)) throw new BackupFileError("entry_missing", name);
     // History is a format-3 section: a file that claims an older format and carries it is not one this code wrote.
     if (manifest.version < BACKUP_VERSION_WITH_HISTORY && [...byName.keys()].some((n) => HISTORY_RE.test(n))) throw new BackupFileError("unexpected_entry", HISTORY_DIR);
     const spacesEntry = byName.get(SPACES_PATH);
@@ -317,7 +396,7 @@ export async function openBackup(path: string): Promise<BackupReader> {
       else if (name.startsWith("attachments/") && !name.endsWith("/")) attachments.add(name.slice("attachments/".length));
     }
     return {
-      manifest,
+      manifest: manifest as BackupManifest,
       spaces: Array.isArray(spaces) ? spaces : [],
       extras,
       noteIds,
@@ -326,6 +405,24 @@ export async function openBackup(path: string): Promise<BackupReader> {
       openHistory(id) {
         const entry = byName.get(`${HISTORY_DIR}/${id}.jsonl`);
         return entry ? historyLines(zip, entry) : null;
+      },
+      async verify(timeoutMs = VERIFY_TIMEOUT_MS) {
+        refuseWhenBusy();
+        const deadline = Date.now() + timeoutMs;
+        const checkTime = () => { if (Date.now() >= deadline) throw new BackupFileError("backup_check_timeout"); };
+        verifying++;
+        try {
+          for (const [name, entry] of byName) {
+            if (name.endsWith("/")) continue; // a directory entry has no bytes
+            const hash = hashes.has(name) ? createHash("sha256") : null;
+            checkTime();
+            for await (const chunk of chunksOf(zip, entry)) {
+              checkTime();
+              hash?.update(chunk);
+            }
+            if (hash && hash.digest("hex") !== hashes.get(name)) throw damaged(name);
+          }
+        } finally { verifying--; }
       },
       async countHistory() {
         let versions = 0, bytes = 0, notes = 0;
@@ -410,9 +507,11 @@ const freeBytesOf = async (dir: string): Promise<number> => { const s = await st
  *  maxBackupUploadBytes()); `freeBytes` reads the free space of the upload folder's disk (tests). */
 export async function stageBackupUpload(
   actorId: string, body: Readable, declaredBytes: number | null,
-  { maxBytes = maxBackupUploadBytes(), freeBytes = freeBytesOf }: { maxBytes?: number; freeBytes?: (dir: string) => Promise<number> } = {},
+  { maxBytes = maxBackupUploadBytes(), freeBytes = freeBytesOf, verifyTimeoutMs }:
+    { maxBytes?: number; freeBytes?: (dir: string) => Promise<number>; verifyTimeoutMs?: number } = {},
 ): Promise<{ uploadId: string; manifest: BackupManifest; bytes: number }> {
   if (declaredBytes !== null && declaredBytes > maxBytes) throw new BackupFileError("backup_too_large");
+  refuseWhenBusy(); // before the body is received; verify() asks again
   await mkdir(UPLOAD_DIR, { recursive: true });
   await sweepUploads(actorId);
   // The file is written whole before it is read, so its length (when the request states it) plus the margin the
@@ -436,8 +535,12 @@ export async function stageBackupUpload(
       throw error;
     }
     const reader = await openBackup(partial);
-    const manifest = reader.manifest;
-    reader.close();
+    let manifest: BackupManifest;
+    try {
+      // The one place a package is read whole before it is kept: the preview and the restore after it read what was checked.
+      await reader.verify(verifyTimeoutMs);
+      manifest = reader.manifest;
+    } finally { reader.close(); }
     await writeFile(metaPath(uploadId), JSON.stringify({ actor_id: actorId, created_at: Date.now() } satisfies UploadMeta), { flag: "wx" });
     await rename(partial, zipPath(uploadId));
     return { uploadId, manifest, bytes };

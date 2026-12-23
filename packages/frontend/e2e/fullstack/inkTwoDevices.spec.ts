@@ -87,8 +87,7 @@ test("a stroke drawn on one device is on the server, and the other device draws 
 });
 
 test("a stroke drawn on one device appears on the other device's open page without reopening it", async ({ browser }) => {
-  // 2026-11-17, measured by hand: 30 s and more without the stroke; it came only after leaving the note and coming back.
-  test.fail(true, "手寫頁開著時，別台畫的一筆不會出現（2026-11-17 實測 30 秒以上）；修好後這個測試會通過，到時刪掉這一行");
+  // 2026-11-17, measured by hand: 30 s and more without the stroke, until the note was left and opened again (fixed in #3103).
   const { b, close } = await openOnBothThenDrawOnA(browser);
   try {
     // Bounded by 20 s: the typed-text path on the same pair of devices takes about 2 s.

@@ -1,4 +1,4 @@
-// The text a person copies into a bug report from the trial version: what is needed to understand a storage or
+// The text a person copies into a bug report from the local edition: what is needed to understand a storage or
 // update problem, and nothing from the notes (no titles, no text, no tags, no names). Pure, so it is tested as text.
 
 import type { BridgeSaveState, BrowserAppMedia } from "@onden/markdown";
@@ -19,7 +19,7 @@ export function recentIssues(): ReadonlyArray<{ at: number; what: string }> {
   return issues;
 }
 
-const STORE_WORDS: Record<BridgeSaveState["store"], string> = { opfs: "瀏覽器的檔案空間", indexeddb: "瀏覽器的資料庫空間", none: "沒有可用的儲存空間" };
+const STORE_WORDS: Record<BridgeSaveState["store"], string> = { opfs: "檔案空間", indexeddb: "資料庫空間", none: "沒有可用的儲存空間" };
 const mib = (bytes: number | null) => (bytes === null ? "不明" : `${Math.round(bytes / 1048576)} MB`);
 /** Uploaded files are often small: a megabyte count would say "0 MB" for a few pictures. */
 const fileSize = (bytes: number) => (bytes < 1048576 ? `${Math.round(bytes / 1024)} KB` : mib(bytes));
@@ -48,11 +48,11 @@ export type DiagnosticsInput = {
 export function diagnosticsReport({ version, browser, save, storage, files, filesShown, lastBackupAt, now }: DiagnosticsInput): string {
   const when = (at: number | null) => (at === null ? "沒有" : dateTimeId(new Date(at)));
   const lines = [
-    "Onden 試用版診斷資訊（不含任何筆記內容）",
+    "Onden 本機版診斷資訊（不含任何筆記內容）",
     `版本：${version}`,
-    `瀏覽器：${browser}`,
+    `系統：${browser}`,
     `儲存方式：${save ? STORE_WORDS[save.store] : "尚未開始"}`,
-    `瀏覽器答應長期保留：${yesNo(storage.persistent)}`,
+    storage.keeper === "android-webview" ? "長期保留：否（Android App 無法要求保留，裝置空間不夠時可能被清掉）" : `系統答應長期保留：${yesNo(storage.persistent)}`,
     `空間：已用 ${mib(storage.usedBytes)}，上限 ${mib(storage.quotaBytes)}`,
     `上傳的檔案：${files ? `${files.files} 個，佔 ${fileSize(files.bytes)}，存在${STORE_WORDS[files.store]}` : "不明"}；顯示功能：${filesShown ? "正常" : "沒有啟用"}`,
     `修改紀錄（防止立刻關頁掉資料）：${save ? (save.journal ? "開" : "關") : "不明"}${save && save.journalSkipped > 0 ? `，${save.journalSkipped} 次太大沒記錄` : ""}`,

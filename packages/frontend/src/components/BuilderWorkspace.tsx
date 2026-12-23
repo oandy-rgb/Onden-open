@@ -55,6 +55,7 @@ import DeviceNotices from "./DeviceNotices";
 import MobileNav from "./MobileNav";
 import { PaneReading, usePageScrollRestore } from "../hooks/usePageScrollRestore";
 import { PaneCommandsActive } from "../lib/paneCommands";
+import type { PageColumn } from "../lib/pageColumns";
 import { useIsMobile } from "../hooks/useIsMobile";
 import SideDrawers from "./SideDrawers";
 import { openSpacesAndMembers } from "../lib/settingsRequest";
@@ -308,7 +309,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   const { palette, openPalette, noteActions } = useWorkspaceCommands({
     ui: activeRight ? { ...uiMode, mode: activeMode, setMode: (page) => { if (typeof page === "string") openActivePage(page); },
       notesView: rightBoardId ? "canvas" : "editor", setNotesView: (lens) => { if (activeRight.kind === "note") splitView.openRight({ ...activeRight, tab: lens === "canvas" ? "canvas" : "content" }); } } : uiMode,
-    focus: { ...focus, ...(splitOn ? splitView.history : {}), openNote: openActiveNote,
+    focus: { ...focus, ...(splitOn || splitView.kept ? splitView.history : {}), openNote: openActiveNote,
       ...(activeRight ? { selectedNode: activeNode ?? null, openBoardId: rightBoardId } : {}) },
     rightActive: !!activeRight, createDialog: { createOpen, setCreateOpen }, creation, board,
     modules, panes,
@@ -413,9 +414,14 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   const showInfo = () => { setOverviewMobileTab("info"); panes.showInspector(); };
   const phoneInfoButton = phoneLayout ? { pressed: false, onToggle: showInfo } : undefined;
   const noteActionsWired = { ...noteActions, inspectorToggle: phoneInfoButton };
-  const inspectorToggle = phoneLayout || !panes.canShowInfo ? undefined : { pressed: panes.inspectorVisible, onToggle: panes.toggleInspector };
-  const sidebarToggle = phoneLayout || fullPage || !panes.canShowList ? undefined : { pressed: panes.sidebarVisible, onToggle: panes.toggleSidebar };
-  const openTagsOverview = !splitOn ? uiMode.showTags : !sidebarToggle ? undefined : () => {
+  // The top bar's two cells: the columns of the page in use when it has its own (lib/pageColumns), else the
+  // shell's notes list and info panel.
+  const pageCell = (column?: PageColumn) => column && { label: column.label, pressed: column.open, onToggle: column.toggle };
+  const inspectorToggle = phoneLayout ? undefined : panes.page ? pageCell(panes.page.right)
+    : !panes.canShowInfo ? undefined : { pressed: panes.inspectorVisible, onToggle: panes.toggleInspector };
+  const sidebarToggle = phoneLayout ? undefined : panes.page ? pageCell(panes.page.left)
+    : fullPage || !panes.canShowList ? undefined : { pressed: panes.sidebarVisible, onToggle: panes.toggleSidebar };
+  const openTagsOverview = !splitOn ? uiMode.showTags : panes.page || !sidebarToggle ? undefined : () => {
     if (!panes.sidebarVisible) panes.toggleSidebar();
     focusSidebarTags();
   };
@@ -478,7 +484,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
         <AppTopbar
           {...shellNav}
           onOpenPalette={openPalette}
-          splitControls={splitOn && <Suspense fallback={null}><SplitControls swapped={splitView.swapped} onSwap={splitView.swap} onClose={splitView.closeRight} /></Suspense>}
+          splitControls={splitOn && <Suspense fallback={null}><SplitControls page={splitView.activePage} onSwap={splitView.swap} onClose={splitView.closeActive} /></Suspense>}
           sidebarToggle={sidebarToggle}
           inspectorToggle={inspectorToggle}
         />
@@ -497,7 +503,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
             nodeVersions={overview.nodeVersions}
             onAssignGroup={nodeActions.assignToGroup}
             center={
-              <PaneCommandsActive.Provider value={!activeRight}><PaneReading.Provider value={splitOn ? splitView.placeA : null}><NotesCenter
+              <PaneCommandsActive.Provider value={!activeRight}><PaneReading.Provider key={splitView.placeKey} value={splitView.placeA}><NotesCenter
                 notesView={notesView}
                 viewTab={viewTab}
                 board={boardEl}
@@ -518,11 +524,12 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
           // doc 01 P1 — every other lens gets the same left sidebar (col-1) so a
           // node can be navigated/focused in place without ejecting to notes.
           <PaneCommandsActive.Provider value={!activeRight}>
-          <PaneReading.Provider value={splitOn ? splitView.placeA : null}>
+          <PaneReading.Provider value={splitView.placeA}>
             {/* Module screens (site studio, reader, review) and History are
                 full-width pages — no note-list sidebar beside them. */}
             {!fullPage && sidebarEl}
             {splitView.left?.kind === "page" && <PaneView
+              key={splitView.placeKey}
               page={splitView.left}
               atLeft={splitPage?.atLeft}
               refresh={refresh}

@@ -78,7 +78,7 @@ function watch(page, label = "") {
     console.log(`ERROR  console error${where}:\n${indent(message.text())}${at.url ? `\n${indent(`at ${at.url}:${at.lineNumber}:${at.columnNumber}`)}` : ""}`);
   });
 }
-const SAMPLE_TEXT = "歡迎來到 Onden 試用版";
+const SAMPLE_TEXT = "歡迎來到 Onden 本機版";
 
 /** A fresh browser profile (empty storage) with the page; `dropFlush` lets a test stop the page's "save now" message,
  *  which is what a killed or suspended tab never gets to send. */
@@ -225,13 +225,13 @@ try {
   if (!engineName.startsWith("mobile")) {
     await page.waitForTimeout(2_000); // the app's first landing (on the welcome note) has settled, as it has for a person who reads before typing
     await (await newNoteEditor(page)).click();
-    await page.keyboard.type(`# ${title}\n\n這是一則試用版的測試筆記。`);
+    await page.keyboard.type(`# ${title}\n\n這是一則本機版的測試筆記。`);
   } else {
     await page.getByRole("button", { name: "捕捉", exact: true }).click();
-    await page.getByPlaceholder("在想什麼？").fill(`${title}。這是一則試用版的測試筆記。`);
+    await page.getByPlaceholder("在想什麼？").fill(`${title}。這是一則本機版的測試筆記。`);
     await page.getByRole("button", { name: "儲存", exact: true }).click();
   }
-  const needle = "試用版的測試筆記";
+  const needle = "本機版的測試筆記";
   const inDatabase = await until(page, async () => (await search(page, needle)) > 0);
   check("the new note is in the database", inDatabase);
   if (!inDatabase) {
@@ -241,7 +241,7 @@ try {
       const describe = (el) => el ? `${el.tagName.toLowerCase()}${el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\s+/).slice(0, 3).join(".") : ""}` : null;
       return {
         address: location.search,
-        welcomeStillOpen: [...document.querySelectorAll("h1, h2")].some((h) => h.textContent.includes("歡迎來到 Onden 試用版")),
+        welcomeStillOpen: [...document.querySelectorAll("h1, h2")].some((h) => h.textContent.includes("歡迎來到 Onden 本機版")),
         focus: describe(document.activeElement),
         dialogs: [...document.querySelectorAll("[role=dialog], [role=alertdialog]")].map((d) => d.getAttribute("aria-label")),
         editors: [...document.querySelectorAll(".cm-content")].map((e) => e.textContent.slice(0, 60)),
@@ -369,7 +369,7 @@ try {
   const copied = await page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
   if (copied === null) info("the copied report was read back (this engine would not allow reading the clipboard)", false);
   else {
-    check("the report says it holds no notes and names the browser and the storage", copied.includes("不含任何筆記內容") && copied.includes("瀏覽器：") && copied.includes("儲存方式："));
+    check("the report says it holds no notes and names the browser and the storage", copied.includes("不含任何筆記內容") && copied.includes("系統：") && copied.includes("儲存方式："));
     check("the report holds none of the notes' text", !copied.includes("冒煙測試") && !copied.includes("歡迎來到") && !/[0-9a-f]{8}-[0-9a-f]{4}-/.test(copied));
   }
   await page.keyboard.press("Escape");
@@ -380,7 +380,7 @@ try {
   const before = await titles();
   const cleared = await page.evaluate(async () => (await (await fetch("/api/browser-app/clear-samples", { method: "POST" })).json()).cleared);
   const after = await titles();
-  const samples = ["歡迎來到 Onden 試用版", "快速上手", "今天要做的事", "讀書筆記：作業系統", "資料存在哪裡", "範例", "讀書"];
+  const samples = ["歡迎來到 Onden 本機版", "快速上手", "今天要做的事", "讀書筆記：作業系統", "資料存在哪裡", "範例", "讀書"];
   check("clearing the sample notes removes them (notes for good, tags to the trash)", cleared === samples.length && samples.every((t) => before.includes(t) && !after.includes(t)), `${cleared} removed`);
   check("clearing leaves the notes the person made", (await search(page, needle)) >= 1 && (await search(page, soon.slice(0, 5))) >= 1, `${await search(page, needle)} / ${await search(page, soon.slice(0, 5))}`);
   check("the worker no longer counts any sample notes", (await saveState(page)).sampleNotes === 0);
@@ -822,7 +822,7 @@ try {
       await o.page.getByText("資料與備份", { exact: true }).first().click();
       await o.page.getByText("筆記存在哪", { exact: true }).first().waitFor({ timeout: 15_000 });
       const body = await o.page.locator("body").innerText();
-      check("settings say the notes are in this browser and clearing the data erases them", /這台裝置上：這個瀏覽器/.test(body) && /清除網站資料會將它刪除/.test(body));
+      check("settings say the notes are in this browser and clearing the data erases them", /這台裝置上：這個瀏覽器/.test(body) && /清除它儲存的資料就會刪除/.test(body));
       check("settings do not say the notes are on a server, nor \"Synced\" / \"Connected\"", !/伺服器上|還在伺服器|已同步|已連線/.test(body), body.match(/.{0,20}(伺服器上|已同步|已連線).{0,20}/)?.[0] ?? "");
       const [download] = await Promise.all([o.page.waitForEvent("download", { timeout: 20_000 }).catch(() => null), o.page.getByRole("link", { name: "下載" }).first().click()]);
       check("the settings download makes a backup file", !!download && /^onden-backup-.*\.zip$/.test(download.suggestedFilename()));
@@ -1034,7 +1034,18 @@ try {
     await workerUp(ordinary.page);
     await makeNote(ordinary.page, `平常的筆記 ${Date.now()}`);
     check("(temporary) the ordinary session has saved its own notes first", await savedAll(ordinary.page));
-    const before = await inventory(ordinary.page);
+    // On first open the ordinary tab writes the update receipt and warms the offline cache
+    // after the first note is saved. Establish a quiet baseline before opening the other tab.
+    let previous = await inventory(ordinary.page);
+    let stableSince = Date.now();
+    const settled = await until(ordinary.page, async () => {
+      const current = await inventory(ordinary.page);
+      if (JSON.stringify(previous) !== JSON.stringify(current)) stableSince = Date.now();
+      previous = current;
+      return Date.now() - stableSince >= 5000;
+    });
+    check("(temporary) the ordinary session finished its own startup writes", settled);
+    const before = previous;
     check("(temporary) the ordinary session keeps a copy, a journal and a media folder to compare", before.files.length > 0 && before.databases.length > 0, JSON.stringify({ files: before.files.length, databases: before.databases }));
 
     // A temporary session in the same browser (the ordinary tab stays open: it holds the tab lock, which this one does not need).

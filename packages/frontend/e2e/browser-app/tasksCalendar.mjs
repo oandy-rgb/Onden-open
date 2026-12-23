@@ -4,8 +4,8 @@
 // desktop: Chromium 1440×900 with a mouse — carry a 待辦 row onto tomorrow 14:00 of the week (the task is drawn
 //   where it would land, no card beside the pointer), move a planned block to another day and hour, drop a row on a day of the month.
 // tablet: Chromium emulating a Galaxy Tab S4 held sideways (touch) — hold a 待辦 row, then carry it onto an hour.
-// phone: Chromium emulating a Pixel 5 (touch) — 一天｜行事曆, the narrow week (counts, a drop plans the day only),
-//   turned sideways (wide week). Emulation, not a device: real fingers, inertia and Samsung Internet are not covered.
+// phone: Chromium emulating a Pixel 5 (touch) — 一天｜行事曆, 待辦 folded until tapped, a swipe to the next week,
+//   the narrow week (counts, a drop plans the day only), turned sideways (wide week). Emulation, not a device: real fingers, inertia and Samsung Internet are not covered.
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,7 +35,7 @@ const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (error) => errors.push(String(error).slice(0, 200)));
 const shot = (name) => (shots ? page.screenshot({ path: join(shots, `${mode}-${name}.png`) }) : Promise.resolve());
-const welcome = () => page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+const welcome = () => page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
 
 try {
   await page.goto(site.base);
@@ -136,6 +136,21 @@ try {
     const cell = page.locator(`.month-board [data-day="${tomorrow}"]`);
     check("月: tomorrow's cell says 作業 3 is due", /作業 3/.test(await cell.innerText()));
     await shot("3-month");
+    // The top bar's two buttons fold the page's own columns; 「新增任務」 stays, and it is remembered.
+    const cell0 = await page.locator(".cal-main").boundingBox();
+    const leftCell = page.getByRole("button", { name: "月曆與篩選", exact: true });
+    const rightCell = page.getByRole("button", { name: "側邊面板", exact: true });
+    await leftCell.click();
+    await rightCell.click();
+    const folded = await page.locator(".cal-main").boundingBox();
+    check("the top bar folds both columns: the calendar takes the width, 「新增任務」 stays",
+      (await page.locator(".cal-side, .cal-aside").count()) === 0 && folded.width > cell0.width + 400 && (await page.locator(".cal-head").getByRole("button", { name: "新增任務" }).count()) === 1,
+      `${Math.round(cell0.width)} → ${Math.round(folded.width)}`);
+    await shot("4-folded");
+    await page.keyboard.press("Control+.");
+    check("the side panel's shortcut unfolds it", (await page.locator(".cal-aside").count()) === 1);
+    await leftCell.click();
+    check("the left column comes back", (await page.locator(".cal-side").count()) === 1);
     const soap = page.locator(".cal-todo .tk-row", { hasText: "作業 3" });
     const s = await soap.boundingBox();
     const m = await cell.boundingBox();
@@ -183,9 +198,25 @@ try {
     } else {
       check("a phone has the tabs 一天 and 行事曆", (await page.getByRole("tab", { name: "一天" }).count()) === 1 && (await page.getByRole("tab", { name: "行事曆" }).count()) === 1);
       check("the old tabs are gone", (await page.getByRole("tab", { name: /接下來|隨時|某天/ }).count()) === 0);
-      check("待辦 sits at the bottom of 一天", (await page.locator(".cal-todo.is-drawer").count()) === 1);
+      check("待辦 sits at the bottom of 一天, folded", (await page.locator(".cal-todo.is-drawer.is-folded").count()) === 1);
       await page.getByRole("tab", { name: "行事曆" }).click();
       await page.waitForTimeout(300);
+      // A flick across the week: the next one, and back.
+      const title = () => page.locator(".cal-nav-label").innerText();
+      const flick = async (from, to) => {
+        const b = await grid.boundingBox();
+        const y = b.y + b.height / 2;
+        await touch("touchStart", from, y);
+        for (let i = 1; i <= 6; i++) await touch("touchMove", from + ((to - from) * i) / 6, y);
+        await touch("touchEnd", to, y);
+        await page.waitForTimeout(400);
+      };
+      const thisWeek = await title();
+      await flick(300, 80);
+      const nextWeek = await title();
+      await flick(80, 300);
+      check("a swipe on the week goes to the next one and back", nextWeek !== thisWeek && (await title()) === thisWeek, `${thisWeek} → ${nextWeek}`);
+      await page.locator(".cal-todo-head").click();
       check("held upright, the week is narrow: counts only", (await page.locator(".tg.is-narrow").count()) === 1 && /要做/.test(await page.locator(".tg-head").innerText()));
       await shot("1-week-upright");
       const nextDay = (await column(tomorrow).count()) > 0 ? tomorrow : today;

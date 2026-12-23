@@ -8,6 +8,7 @@
 // backend's source.
 
 import { SERVER_ERROR_MESSAGES } from "./serverErrors";
+import { t } from "./i18n";
 
 const INVALID = "The request wasn't valid.";
 
@@ -30,13 +31,13 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   join_bad_line: "This is not a file Onden made, or it is damaged. Nothing was kept.",
   join_line_too_long: "This is not a file Onden made, or it is damaged. Nothing was kept.",
   join_no_body: "No file was sent. Nothing was kept.",
-  join_not_kept: "This browser did not let Onden store the notes, so nothing was kept. Free some space or allow this site to keep data, then try again.",
-  browser_copy_damaged: "The notes in this browser may be damaged, so nothing more can be kept here. Download a backup, then choose Start over (in the trial version's window), and try again.",
-  browser_copy_damaged_reload: "The notes this page is using may be damaged, so nothing more can be kept here. Reload the page to go back to the copy kept earlier in this browser, then try again.",
-  restore_not_kept: "This browser had no room to keep the restored notes, so the restore is not saved: reloading the page brings back your notes as they were. Free some space, reload, and restore again.",
+  join_not_kept: "Onden was not allowed to store the notes here, so nothing was kept. Free some space or allow data to be kept, then try again.",
+  browser_copy_damaged: "The notes stored on this device may be damaged, so nothing more can be kept here. Download a backup, then choose Start over (in the local edition's window), and try again.",
+  browser_copy_damaged_reload: "The notes this page is using may be damaged, so nothing more can be kept here. Reload to go back to the copy kept earlier on this device, then try again.",
+  restore_not_kept: "There was no room here to keep the restored notes, so the restore is not saved: reloading brings back your notes as they were. Free some space, reload, and restore again.",
   snapshot_failed: "The file could not be made. Nothing usable was saved.",
   task_line_not_found: "This task's line is no longer in its note, so nothing was deleted. Reopen the note and try again.",
-  browser_app_unavailable: "The trial version doesn't have this feature.",
+  browser_app_unavailable: "The local edition doesn't have this feature.",
   view_not_found: "This view no longer exists, or you can't see it.",
   view_layout_not_for_tags: "Only notes can have this view.",
   view_layout_not_changeable: "This view can't be turned into the Content tab.",
@@ -134,15 +135,20 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   // Restoring a backup (backend services/backupFile.ts, backupRestore.ts).
   backup_too_large: "The backup is larger than the upload limit.",
   backup_no_room: "This server does not have enough free space to receive the backup. Nothing was uploaded.",
-  not_zip: "This file is not a readable zip archive.",
+  not_zip: "This file is not a readable zip archive, or it was cut off before its end.",
   unsafe_entry: "The backup contains a file path that points outside it. It was not used.",
   unexpected_entry: "The backup contains a file that an Onden backup does not have. It was not used.",
   duplicate_entry: "The backup names the same file twice. It was not used.",
   encrypted_entry: "The backup contains an encrypted file. It was not used.",
   entry_too_large: "A file in the backup is larger than allowed. It was not used.",
+  // Without the part's name (a restore job's `error` carries only the code); backupPartMessage names it.
+  entry_damaged: "A file in the backup is damaged, so none of it was used. Nothing was restored.",
+  entry_missing: "A file the backup lists is missing from it, so none of it was used. Nothing was restored.",
   too_many_entries: "The backup holds too many files.",
   no_manifest: "This zip is not an Onden full backup (no .onden/manifest.json).",
   bad_manifest: "The backup's manifest can't be read.",
+  backup_busy: "The server is checking other backups right now. Nothing was restored. Try again in a few minutes.",
+  backup_check_timeout: "The server could not finish checking this backup in time. Nothing was restored. Try again later.",
   newer_version: "This backup was made by a newer Onden. Update the server first.",
   sealed_space_unsupported: "This backup includes an encrypted space, which this server can't restore yet. It was not used.",
   bad_note: "A note in the backup can't be read.",
@@ -454,6 +460,28 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
 /** The wording for a coded refusal that is not in the boot table, or null. */
 export function lateCodeMessage(code: string): string | null {
   return Object.hasOwn(LATE_SERVER_ERROR_MESSAGES, code) ? LATE_SERVER_ERROR_MESSAGES[code]! : null;
+}
+
+/** What each kind of backup entry is called when a refusal names one (backend backupEntryKind). */
+const BACKUP_PARTS: Record<string, string> = {
+  note: "a note's data",
+  markdown: "a note's Markdown copy",
+  attachment: "an attached file",
+  history: "a note's version history",
+  manifest: "the backup's list of contents",
+  spaces: "the list of spaces",
+  extras: "the saved settings",
+  readme: "the README",
+};
+
+/** The refusal of a damaged or missing part of a backup, saying which kind of part (`part` comes in the refusal's body),
+ *  or null. Never the entry's name: it is an id or an internal path, and a Markdown copy's can end in part of an id. */
+export function backupPartMessage(code: string | undefined, part: unknown): string | null {
+  if ((code !== "entry_damaged" && code !== "entry_missing") || typeof part !== "string") return null;
+  const what = t(BACKUP_PARTS[part] ?? "a file");
+  return code === "entry_damaged"
+    ? t("The backup is damaged in {part}: its contents are not what was saved. Nothing was restored.", { part: what })
+    : t("The backup is missing {part}, which it lists. Nothing was restored.", { part: what });
 }
 
 /** Refusals the backend still sends as an English sentence in `error` (a

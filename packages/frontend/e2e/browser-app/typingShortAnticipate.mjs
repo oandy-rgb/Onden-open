@@ -47,7 +47,7 @@ try {
     page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
     try {
       await page.goto(site.base);
-      await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+      await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
       const api = (path, method = "GET", body) => page.evaluate(async ([p, m, b]) => {
         const r = await fetch(p, { method: m, headers: { "content-type": "application/json" }, ...(b ? { body: JSON.stringify(b) } : {}) });
         return { status: r.status, json: await r.json().catch(() => null) };

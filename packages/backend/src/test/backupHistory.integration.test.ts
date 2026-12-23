@@ -38,7 +38,7 @@ import { publishDefaultSpace } from "./helpers/spaceFixtures.js";
 import { createSharedSpace } from "../services/spaces.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { rawZip } from "./helpers/rawZip.js";
-import { zipEntries } from "./helpers/zipEntries.js";
+import { withoutHashes, zipEntries } from "./helpers/zipEntries.js";
 
 registerShippedModules();
 const enabled = isTestDatabase();
@@ -87,7 +87,7 @@ async function move(actor: ActorCtx, personal: string, zip: Buffer): Promise<{ s
 
 /** Every entry of a zip, by name. */
 const entriesOf = async (zip: Buffer): Promise<Map<string, Buffer>> => new Map([...zipEntries(zip)].filter(([name]) => !name.endsWith("/")));
-const zipOf = (entries: Map<string, Buffer>): Buffer => rawZip([...entries].map(([name, data]) => ({ name, data, deflate: true })));
+const zipOf = (entries: Map<string, Buffer>): Buffer => rawZip([...withoutHashes(entries)].map(([name, data]) => ({ name, data, deflate: true })));
 
 /** A note's saves as the database holds them, oldest first: what the History page is built from. */
 async function savesOf(ws: string, noteId: string) {

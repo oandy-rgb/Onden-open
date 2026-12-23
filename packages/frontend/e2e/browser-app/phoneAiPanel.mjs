@@ -78,7 +78,7 @@ async function open(viewport, label, mobile) {
     return { status: r.status, json: await r.json().catch(() => null) };
   }, [path, method, body]);
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   const note = (await api("/api/nodes", "POST", { title: `AI 面板 ${label}`, markdown: "這是一則用來試問 AI 的筆記。" })).json;
   await api("/api/workspace/modules", "PATCH", { module: "ai", imported: true });
   for (let i = 0; i < 60; i++) { const st = await api("/api/browser-app/state"); if (!st.json.unsaved && st.json.lastSavedAt !== null) break; await page.waitForTimeout(400); }

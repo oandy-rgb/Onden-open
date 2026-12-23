@@ -5,6 +5,7 @@
 //   abort     cancel() stops the model call instead of letting it run on and bill.
 // A restart loses both, which is harmless: the sweep ends the session as interrupted.
 import { cutToUnits } from "@onden/markdown";
+import { afterCommit } from "../../../spine/txHooks.js";
 
 const PREVIEW_MAX = 40_000;
 const KEEP_AFTER_END_MS = 60_000;
@@ -46,7 +47,12 @@ export function pushStep(sessionId: string, step: LiveStep): void {
   live.step = step;
   for (const listener of live.listeners) listener({ kind: "step", step });
 }
+/** The run is over. Inside a transaction the channel closes when it commits (followers read how the session ended
+ *  the moment it does, and a rolled-back end keeps it open); otherwise at once. */
 export function endLive(sessionId: string): void {
+  afterCommit(() => close(sessionId));
+}
+function close(sessionId: string): void {
   const live = runs.get(sessionId);
   if (!live || live.ended) return;
   live.ended = true;

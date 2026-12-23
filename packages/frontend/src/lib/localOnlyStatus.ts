@@ -4,8 +4,10 @@
 // import browser-version code. Tiny external store, like localCopyStatus. Which kind of page this is: lib/hostCapabilities.ts.
 
 import { useSyncExternalStore } from "react";
-import { t } from "./i18n";
+import { getLocale, t } from "./i18n";
 import { hostKind } from "./hostCapabilities";
+import { localPlaceWords, type LocalPlace } from "@onden/markdown/contract";
+import { localPlatform } from "./storagePersist";
 
 export type LocalOnlyStatus = {
   /** The calm line: where the notes are and that they are saved. */
@@ -18,6 +20,23 @@ export type LocalOnlyStatus = {
   /** This copy has one local person and no password (the browser version): confirming a file of all the notes is a timed press, not a password. */
   signsInWithoutPassword?: boolean;
 };
+
+/** Where the notes of this page live: the installed Android app (its native bridge is injected before the page loads) or a
+ *  web page. The one answer every sentence that says "where are my notes" reads; it needs no declaring because it is a
+ *  fact of the page, not a choice of the shell, so even the screens before the app mounts agree. */
+export function localPlace(): LocalPlace {
+  return localPlatform() === "web" ? "browser" : "app";
+}
+
+/** "this browser" / "this app on this device" in the app's language, for filling `{place}` in a sentence. */
+export function thisPlace(): string {
+  return localPlaceWords(localPlace(), getLocale() === "zh-TW");
+}
+
+/** Same words for the screens that run before the dictionary is loaded and keep their own two languages. */
+export function thisPlaceFor(zh: boolean): string {
+  return localPlaceWords(localPlace(), zh);
+}
 
 let status: LocalOnlyStatus | null = null;
 const listeners = new Set<() => void>();

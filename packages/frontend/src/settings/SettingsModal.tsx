@@ -201,8 +201,10 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
         onClick={onOpen}>
         <span className="settings-list-icon" aria-hidden="true">{isAccount ? <Avatar name={accountName} /> : row.icon}</span>
         <span className="settings-list-label">{label}</span>
-        {isAccount && <span className={`settings-status-dot ${accountStatus.ok ? "online" : "offline"}`} role="img" aria-label={accountStatus.label} />}
-        {values[row.id] && <span className="settings-list-value">{values[row.id]}</span>}
+        {/* A dot appears only when something needs attention, and then says what in words beside it. */}
+        {isAccount && !accountStatus.ok && <span className="settings-status-dot offline" aria-hidden="true" />}
+        {isAccount && !accountStatus.ok ? <span className="settings-list-value">{accountStatus.label}</span>
+          : values[row.id] && <span className="settings-list-value">{values[row.id]}</span>}
         {row.deviceOnly && <Smartphone size={16} role="img" aria-label={t("Only on this device")} className="settings-device-mark" />}
         {row.id === "about" && aboutIsNew && <Chip tone="accent" className="settings-new">{t("New")}</Chip>}
         {chevron && <ChevronRight size={20} className="settings-list-chevron" aria-hidden="true" />}

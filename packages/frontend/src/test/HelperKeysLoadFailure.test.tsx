@@ -3,12 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import HelperKeys from "../settings/spacesAndMembers/HelperKeys";
 import type { RosterPerson } from "../settings/spacesAndMembers/roster";
 import { setLocalePref } from "../lib/i18n";
+import { confirmDialog } from "../components/ConfirmDialog";
 
 const h = vi.hoisted(() => ({ actorTokens: vi.fn(), sendWrite: vi.fn() }));
 vi.mock("../lib/data", async (original) => ({
   ...await original<typeof import("../lib/data")>(),
   reads: { people: { actorTokens: h.actorTokens } },
 }));
+vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: vi.fn(async () => true) }));
 vi.mock("../lib/data/onlineWrite", async (original) => ({ ...await original<typeof import("../lib/data/onlineWrite")>(), sendWrite: h.sendWrite }));
 
 const person = {
@@ -48,5 +50,16 @@ describe("helper keys list", () => {
     fireEvent.click(screen.getByRole("button", { name: "Issue key" }));
     expect(await screen.findByText(/Couldn't load the keys/)).toBeVisible();
     expect(screen.getByText("Desk key")).toBeVisible();
+  });
+
+  it("revoking a key asks in a key's words: 作廢 the key, not 中斷 a connection code", async () => {
+    h.actorTokens.mockResolvedValue([key]);
+    render(<HelperKeys person={person} online onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke the key “Desk key”" }));
+    await vi.waitFor(() => expect(confirmDialog).toHaveBeenCalledTimes(1));
+    const [question, options] = vi.mocked(confirmDialog).mock.calls[0]!;
+    expect(question).toBe("Revoke the key “Desk key”? Whatever uses this key loses access until you make another.");
+    expect(options).toMatchObject({ confirmLabel: "Revoke", danger: true });
+    await vi.waitFor(() => expect(h.sendWrite).toHaveBeenCalledTimes(1));
   });
 });

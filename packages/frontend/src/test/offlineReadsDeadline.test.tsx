@@ -200,9 +200,15 @@ describe("a note's tabs on a network that never answers", () => {
   });
 
   it("keeps the list the server answers, for the next start", async () => {
-    vi.mocked(api).mockImplementationOnce(async () => ({ views: [view("canvas-1", "白板", "canvas")] }) as never);
+    // Mounting starts a read; reload() asked while it runs is one more read after it, and resolves with that answer.
+    const first = [view("canvas-1", "白板", "canvas")];
+    const second = [view("canvas-1", "白板", "canvas"), view("cards-1", "卡片", "cards")];
+    vi.mocked(api)
+      .mockImplementationOnce(async () => ({ views: first }) as never)
+      .mockImplementationOnce(async () => ({ views: second }) as never);
     const { result } = renderHook(() => useOwnerViews({ kind: "node", id: NOTE }));
     await act(async () => { await result.current.reload(); });
-    await vi.waitFor(() => expect(kept.views.get(`views:node:${NOTE}`)).toEqual([view("canvas-1", "白板", "canvas")]));
+    expect(result.current.views.map((v) => v.name)).toEqual(["白板", "卡片"]);
+    await vi.waitFor(() => expect(kept.views.get(`views:node:${NOTE}`)).toEqual(second));
   });
 });

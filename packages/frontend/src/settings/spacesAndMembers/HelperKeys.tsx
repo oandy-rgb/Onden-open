@@ -56,7 +56,7 @@ export default function HelperKeys({ person, online, onChanged }: { person: Rost
 
   async function revoke(key: KeyRow) {
     setBusy(true);
-    const done = await revokeCode({ id: key.id, actorId: person.id, name: key.name });
+    const done = await revokeCode({ id: key.id, actorId: person.id, name: key.name }, "key");
     setBusy(false);
     if (!done) return;
     await load();

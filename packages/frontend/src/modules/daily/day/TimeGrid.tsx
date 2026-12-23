@@ -416,6 +416,8 @@ function GridBlock({ item, date, today, top, height, lane, lanes, live, focusBut
   const topPx = `${px(top)}px`;
   const heightPx = `${Math.max(px(height) - 2, MIN_BLOCK_PX)}px`;
   const hasFocus = focusButton && isOpenTask(item) && !!item.ref;
+  // Three or more side by side: on a phone only the title fits (day.css).
+  const crowded = lanes > 2;
   const check = !!onToggle && item.kind === "task" && !!item.ref;
   // While dragged, the card says where it would land (「12/10 14:00–15:00」).
   const timeText = live ? `${landingText(date, today, null)} ${formatLineTime(live.time, live.until)}` : itemTimeText(item);
@@ -424,7 +426,7 @@ function GridBlock({ item, date, today, top, height, lane, lanes, live, focusBut
       <Pressable
         type="button"
         className={classNames("day-block", `day-block--${item.kind}`, item.past ? "is-past" : "is-coming", item.live && "is-live", compact && "is-compact",
-          hasFocus && "has-focus", check && "has-check", item.done && "is-done", movable && "is-movable", live && "is-dragging", movable && blocks!.selectedId === id && "is-selected")}
+          hasFocus && "has-focus", crowded && "is-crowded", check && "has-check", item.done && "is-done", movable && "is-movable", live && "is-dragging", movable && blocks!.selectedId === id && "is-selected")}
         title={`${timeText} ${title}`.trim()}
         style={{ "--top": topPx, "--h": heightPx, "--lane": lane, "--lanes": lanes } as CSSProperties}
         disabled={!item.ref} onClick={() => onOpen(item)}
@@ -452,7 +454,7 @@ function GridBlock({ item, date, today, top, height, lane, lanes, live, focusBut
           style={{ "--top": topPx, "--h": heightPx, "--lane": lane, "--lanes": lanes } as CSSProperties} aria-hidden="true" {...blocks!.reveal(id)} onPointerDown={blocks!.press(id, date, movable.span, true)} />
       )}
       {hasFocus && (
-        <Button variant="icon" size="sm" className="day-block-focus" aria-label={t("Start focus on {title}", { title: item.title })}
+        <Button variant="icon" size="sm" className={classNames("day-block-focus", crowded && "is-crowded")} aria-label={t("Start focus on {title}", { title: item.title })}
           style={{ "--top": topPx, "--h": heightPx, "--lane": lane, "--lanes": lanes } as CSSProperties} onClick={() => requestFocus(item.ref!.id)}><Timer size={16} aria-hidden="true" /></Button>
       )}
     </Fragment>

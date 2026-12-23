@@ -196,11 +196,11 @@ describe("SplitPane", () => {
     drafts.reset(null);
   });
 
-  it("⇄ swaps and ✕ closes", () => {
+  it("⇄ swaps and ✕ closes the page it names", () => {
     const h = handlers();
-    render(<SplitControls onSwap={h.onSwap} onClose={h.onClose} />);
+    render(<SplitControls page={{ kind: "page", mode: "tasks" }} onSwap={h.onSwap} onClose={h.onClose} />);
     fireEvent.click(screen.getByRole("button", { name: "Swap sides" }));
-    fireEvent.click(screen.getByRole("button", { name: "Close the right side" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close Tasks" }));
     expect(h.onSwap).toHaveBeenCalledTimes(1);
     expect(h.onClose).toHaveBeenCalledTimes(1);
   });

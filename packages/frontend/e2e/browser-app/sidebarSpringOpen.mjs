@@ -62,7 +62,7 @@ const toggle = async (title) => row(title).locator(".obsidian-group-toggle").fir
 
 try {
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   await page.waitForTimeout(2500);
   if (mobile) await page.locator(".omt-back").click({ timeout: 3000 }).catch(() => {});
   await page.getByText("這次更新", { exact: true }).first().locator("xpath=following-sibling::button").first().click({ timeout: 1500 }).catch(() => {});
@@ -74,7 +74,7 @@ try {
   check("setup: both folders are folded", (await expanded("讀書筆記")) === "false" && (await expanded("今天要做的事")) === "false");
 
   // Pass over a folder without stopping: it stays folded.
-  await drag("歡迎來到 Onden 試用版", [{ over: "今天要做的事", wait: 250 }, { over: "讀書筆記", wait: 0 }], { release: false });
+  await drag("歡迎來到 Onden 本機版", [{ over: "今天要做的事", wait: 250 }, { over: "讀書筆記", wait: 0 }], { release: false });
   check("passing over a folded note does not open it", (await expanded("今天要做的事")) === "false");
 
   // Stay: a hint while waiting, then it opens (not before the delay).
@@ -99,7 +99,7 @@ try {
   await shot("dropped");
   const nested = await page.evaluate(() => {
     const own = (e) => e.querySelector(".obsidian-page-button")?.textContent ?? "";
-    const kidRow = [...document.querySelectorAll("[data-sb-id]")].find((e) => own(e).includes("歡迎來到 Onden 試用版"));
+    const kidRow = [...document.querySelectorAll("[data-sb-id]")].find((e) => own(e).includes("歡迎來到 Onden 本機版"));
     return kidRow?.parentElement?.closest("[data-sb-kind='group']") ? own(kidRow.parentElement.closest("[data-sb-kind='group']")) : null;
   });
   check("the note landed inside the folder's child", !!nested && nested.includes("資料存在哪裡"), String(nested));
@@ -107,7 +107,7 @@ try {
   check("the folder only passed over is folded", (await expanded("今天要做的事")) === "false");
 
   await page.reload();
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 60_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 60_000 });
   await page.waitForTimeout(2500);
   check("after a reload: the path is still open", (await expanded("讀書筆記")) === "true");
   check("after a reload: the other folder is still folded", (await expanded("今天要做的事")) === "false");

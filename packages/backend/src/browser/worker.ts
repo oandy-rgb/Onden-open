@@ -5,6 +5,7 @@
 //                                                    databaseFiles ◀──┘ (what changed) ──▶ saveLoop ──▶ OPFS / IndexedDB
 //
 // env.ts and hostSetup.ts first: they set what db.ts, config.ts and requestContext.ts read at import time.
+import { BROWSER_APP_PLACE_PARAM, parseLocalPlace } from "@onden/markdown/contract";
 import "./env.js";
 import { workerQueue as queue } from "./hostSetup.js";
 import { useJobRunner } from "../backgroundJobs.js";
@@ -211,7 +212,7 @@ async function boot() {
     welcome = await startTemporarySession((request) => session.fetchAsLocalUser(request), session.origin, workerParams.get(BROWSER_APP_LANG_PARAM) ?? "");
   } else if (firstOpen && !seeded && !joinOfferedHere()) {
     // a first open is the packaged database, empty by construction: offered here means waiting (services/stampedJoin.ts)
-    await seedSampleNotes((request) => session.fetchAsLocalUser(request), session.origin);
+    await seedSampleNotes((request) => session.fetchAsLocalUser(request), session.origin, parseLocalPlace(workerParams.get(BROWSER_APP_PLACE_PARAM)));
     seeded = true;
     welcome = await welcomeNoteId();
   }

@@ -1,5 +1,6 @@
 import type { ContentNode } from "./api";
-import { wikilinkSpan } from "./wikilinks";
+import { linkNameKey, scanWikilinks, wikilinkTarget } from "@onden/markdown";
+import { wikilinkReaches, wikilinkSpan } from "./wikilinks";
 
 // Backlink snippet derivation, shared by the editor's reference strip and the
 // NodeInspector's Backlinks section so both surface the *context* of a link
@@ -89,4 +90,39 @@ export function findMentionSnippet(source: ContentNode, targetTitle: string): Ba
       source: { id: source.id, space_id: source.space_id },
     };
   }
+}
+
+/** Which notes among `sources` link to `target` only by a name it no longer
+ *  has: a `[[…]]` that no longer reaches it, that no other note answers to,
+ *  and that would reach it again with `oldTitles` among its aliases. Links by
+ *  the new title, the slug, an existing alias or the id still reach, so they
+ *  are not counted. `names` are the old titles that are needed. `sources` and
+ *  `nodes` are what this person may read, so nothing else is ever counted. */
+export function linksLostByRename(
+  target: ContentNode, oldTitles: readonly string[], sources: Iterable<ContentNode>, nodes: readonly ContentNode[],
+): { count: number; names: string[] } {
+  const needed = new Map<string, string>();
+  // Whether another note has that name, per (written name, linking space): a
+  // whole-workspace scan, and hundreds of links can ask the same question.
+  const taken = new Map<string, boolean>();
+  let count = 0;
+  for (const source of sources) {
+    const md = source.markdown ?? "";
+    if (source.id === target.id || source.deleted_at || !md.includes("[[")) continue;
+    let lost = false;
+    for (const { body } of scanWikilinks(md)) {
+      if (wikilinkReaches(body, source, target)) continue;
+      const old = oldTitles.find((title) => wikilinkReaches(body, source, { ...target, title: "", slug: "", attrs: { aliases: JSON.stringify([title]) } }));
+      if (old === undefined) continue;
+      // Another note has that name: the link goes there now.
+      const asked = JSON.stringify([linkNameKey(wikilinkTarget(body)), source.space_id]);
+      let elsewhere = taken.get(asked);
+      if (elsewhere === undefined) taken.set(asked, elsewhere = nodes.some((n) => n.id !== target.id && wikilinkReaches(body, source, n)));
+      if (elsewhere) continue;
+      needed.set(linkNameKey(old), old);
+      lost = true;
+    }
+    if (lost) count++;
+  }
+  return { count, names: [...needed.values()] };
 }

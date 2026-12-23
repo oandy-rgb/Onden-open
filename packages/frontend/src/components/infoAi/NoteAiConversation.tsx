@@ -3,7 +3,8 @@ import { useT } from "../../lib/i18n";
 import { revealBlockInNote } from "../../lib/noteReveal";
 import { scrollToSuggestionBar } from "../../lib/noteChatDom";
 import { aiLabel } from "../../lib/actorLabel";
-import { waysOf } from "../../lib/handToAi";
+import { waysOf, wouldOnlyWait } from "../../lib/handToAi";
+import { notAnsweringText } from "../../lib/aiRuntimeText";
 import { confirmDialog } from "../ConfirmDialog";
 import { openSettings, openSpacesAndMembers } from "../../lib/settingsRequest";
 import type { ContentNode } from "../../lib/api";
@@ -22,12 +23,16 @@ import "./NoteAiConversation.css";
 export function QuestionBox({ node, chat, placeholder }: { node: ContentNode; chat: NoteAi['chat']; placeholder?: string }) {
   const text = useSyncExternalStore(chat.draft.subscribe, chat.draft.read, chat.draft.read);
   if (chat.entry.blocked) return null;
-  return <ScopeBox nodeId={node.id} noteTitle={node.title} chips={chat.chips} text={text} sending={chat.sending}
+  const target = chat.entry.target;
+  return <>
+    {target && wouldOnlyWait(target) && <p className="note-ai-quiet" role="status">{notAnsweringText()}</p>}
+    <ScopeBox nodeId={node.id} noteTitle={node.title} chips={chat.chips} text={text} sending={chat.sending}
     targets={chat.roles.flatMap(role => role.reason === null ? waysOf(role).map(runtime => ({ role, runtime })) : [])}
     target={chat.entry.target} onPick={chat.setPick}
     jpeg={chat.image?.jpeg} onAttach={chat.attach} preparing={chat.preparing}
     placeholder={placeholder} disabled={!chat.entry.target} canSend={(!!text.trim() || !!chat.image) && !!chat.entry.target && !chat.busy}
-    onText={chat.draft.write} onAdd={chat.addScope} onRemove={chat.removeScope} onSend={() => chat.send()} />;
+    onText={chat.draft.write} onAdd={chat.addScope} onRemove={chat.removeScope} onSend={() => chat.send()} />
+  </>;
 }
 
 export function NoteAiConversation({ node, ai, onSelectNode, onRevealNote, collapsed }: {

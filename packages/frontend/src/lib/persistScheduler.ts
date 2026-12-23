@@ -40,12 +40,29 @@ export const SAVE_DEBOUNCE_MS = {
   snapshot: 2000,
 } as const;
 
-/** Runs `fn` once, `ms` after the last `run()`. A new `run` replaces the pending one; callers flush by calling their own save. */
+/** The longest text typed in a note, a form or a draft may wait unsent however the person types (ms). A
+ *  pause timer alone is re-armed by every key, so a person who never pauses 1.5 s saved nothing and a crash lost it
+ *  all. 5 s because a save is not free: it is a request, an event and a version on the server, an `embed` effect
+ *  (folded per note) and a merge on every other device, so it is not sent per key; and it is not longer because
+ *  that is how much a crash may cost. The history list already folds one author's saves less than 5 minutes
+ *  apart into one row (docs/architecture/history-api.md), so saving every 5 s adds no rows to read. The live-editing
+ *  room stores with the same 1.5 s / 5 s pair (backend `modules/collab/room.ts` ROOM_TIMING). */
+const SAVE_MAX_WAIT_MS = 5000;
+
+/** Runs the newest `fn` `ms` after the last `run()`, but never later than SAVE_MAX_WAIT_MS after the first `run()` since
+ *  the last time it ran (or was cancelled), SAVE_MAX_WAIT_MS. This is the one timer every autosave uses (`createAutosave` too);
+ *  callers flush by calling their own save. */
 export function createSaveDebounce(ms: number) {
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let firstRunAt = 0; // performance.now(): a wall-clock change (sleep, NTP, the user's clock) neither lengthens nor cuts the wait
   const cancel = () => { if (timer) clearTimeout(timer); timer = null; };
   return {
-    run(fn: () => void) { cancel(); timer = setTimeout(() => { timer = null; fn(); }, ms); },
+    run(fn: () => void) {
+      const now = performance.now();
+      if (!timer) firstRunAt = now;
+      cancel();
+      timer = setTimeout(() => { timer = null; fn(); }, Math.max(0, Math.min(ms, firstRunAt + SAVE_MAX_WAIT_MS - now)));
+    },
     cancel,
   };
 }

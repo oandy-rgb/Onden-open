@@ -11,9 +11,10 @@ export const SLOW_SAVE_MS = 5000;
 export type SaveNotice = "none" | "queued" | "rejected" | "slow";
 
 /** Quiet save feedback: routine autosave (unsaved → saving → saved) shows
- *  nothing; only a problem or a stall does. Autosave waits for a pause in
- *  typing, so the stall clock counts from the last edit (`edit` changes on
- *  every keystroke): typing on and on is not a stall. The timer also restarts
+ *  nothing; only a problem or a stall does. Autosave sends at a pause in typing
+ *  or at the latest SAVE_MAX_WAIT_MS after the first unsent edit, so the stall
+ *  clock counts from the last edit (`edit` changes on every keystroke): a save
+ *  that is simply the next one due is not a stall. The timer also restarts
  *  when the note or the busy state changes, and is cleared on unmount. */
 export function useSaveNotice(saveStatus: SaveStatus, online: boolean, noteId: string, edit: unknown): SaveNotice {
   const busy = (saveStatus === "unsaved" || saveStatus === "saving") && online;

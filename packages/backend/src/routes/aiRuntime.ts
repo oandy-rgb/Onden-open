@@ -14,7 +14,7 @@ import { startSelectionAction } from "../services/selectionActions.js";
 import { handToAiOptions } from "../services/handToAi.js";
 import { loadSession, sessionView } from "../services/agentSessions.js";
 import { AgentSessionError } from "../services/agentSessionError.js";
-import { followPreview, isRuntimeKind, listModels, type LiveEvent, type RuntimeKind } from "../services/agentRuntime/index.js";
+import { endLive, ensureLive, followPreview, isRuntimeKind, listModels, type LiveEvent, type RuntimeKind } from "../services/agentRuntime/index.js";
 import { isProtocolId, type ProtocolId } from "../services/agentRuntime/index.js";
 import { parseBody, uuidParam, uuidQuery } from "./params.js";
 import { AI_NAME_MAX } from "@onden/markdown";
@@ -187,7 +187,7 @@ router.post("/selection-actions", async (c) => {
 router.get("/hand-to-ai", async (c) =>
   c.json(await handToAiOptions(await getWorkspaceId(), uuidQuery(c, "node_id"), { actor: requireActor(c.get("actor")) })));
 
-// GET /api/ai/selection-actions/:id/stream — the answer as it is written (api runtime), then
+// GET /api/ai/selection-actions/:id/stream — the answer as it is written (api runtime, or a runner's), then
 // one `end` frame with how the session ended. A preview only: the suggestion is made from the
 // finished text. Frames: {kind:"text", text:<delta>} … {kind:"step", what, title} (an info-panel turn: what the AI is
 // reading or searching) … {kind:"end", status, fail_code}.
@@ -212,9 +212,19 @@ router.get("/selection-actions/:id/stream", async (c) => {
     // The run starts when the outbox hands it over, a moment after the request returned: wait for it
     // (a few seconds at most) unless the session has already ended.
     let live = followPreview(sessionId, onEvent);
-    for (let waited = 0; !live && !isClosed() && waited < 20; waited++) {
+    // A runner may pick the question up long after this (its computer is busy with another one): open its channel
+    // now, so what it writes arrives here. Ending the session closes it (read again: it may have just ended).
+    const open = async () => {
       const now = await loadSession(sessionId);
-      if (!now || !["queued", "delivered", "running"].includes(now.status)) break;
+      return now && ["queued", "delivered", "running"].includes(now.status) ? now : null;
+    };
+    if (!live && (await open())?.runtime === "mcp") {
+      ensureLive(sessionId);
+      live = followPreview(sessionId, onEvent);
+      if (!(await open())) endLive(sessionId);
+    }
+    for (let waited = 0; !live && !isClosed() && waited < 20; waited++) {
+      if (!(await open())) break;
       await new Promise((resolve) => setTimeout(resolve, 500));
       live = followPreview(sessionId, onEvent);
     }
@@ -224,7 +234,7 @@ router.get("/selection-actions/:id/stream", async (c) => {
       if (live.text) send({ kind: "text", text: live.text });
       if (live.ended) void sendEnd();
     } else {
-      // Not running in this process (finished, a runner's, or not started yet): no live text, only how it stands.
+      // Not running in this process (finished, or not started yet): no live text, only how it stands.
       void sendEnd();
     }
   });

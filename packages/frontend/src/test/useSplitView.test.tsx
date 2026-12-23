@@ -131,7 +131,7 @@ describe("useSplitView", () => {
     // The other side navigates after a detail opened here. Its address
     // must survive even though closing the detail changes neither page.
     const detail = vi.fn(() => true);
-    p().placeA.stepDetail = detail;
+    p().placeA!.stepDetail = detail;
     act(() => { p().openRight({ kind: "note", id: "b", tab: "content" }); });
     const shown = location.search;
     await traverse(p().history.goBack);
@@ -206,7 +206,8 @@ describe("useSplitView", () => {
     expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(1);
     act(() => { result.current.panes.openRight({ kind: "note", id: "c", tab: "content" }); });
     expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(2);
-    act(() => { result.current.panes.closeRight(); });
+    act(() => result.current.panes.activate("right"));
+    act(() => { result.current.panes.closeActive(); });
     await act(async () => { await flush(); });
     expect(window.location.search).toBe("?view=notes&node=b&lens=editor");
     expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(1);
@@ -232,7 +233,8 @@ describe("useSplitView", () => {
     act(() => { result.current.panes.openRight({ kind: "note", id: "c", tab: "content" }); });
     act(() => { result.current.setLens("canvas"); });
     expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(2);
-    act(() => { result.current.panes.closeRight(); });
+    act(() => result.current.panes.activate("right"));
+    act(() => { result.current.panes.closeActive(); });
     await act(async () => { await flush(); });
     expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(0);
     expect(window.location.search).toBe("?view=notes&node=a&lens=canvas");
@@ -253,7 +255,8 @@ describe("useSplitView", () => {
       useUrlSync("notes", id, "editor", noop, select, noop, null, noop, undefined, panes.split.right, false, panes.paneStep);
       return { panes, id, select };
     });
-    act(() => { result.current.panes.closeRight(); });
+    act(() => result.current.panes.activate("right"));
+    act(() => { result.current.panes.closeActive(); });
     await act(async () => { await flush(); });
     expect(goSpy).not.toHaveBeenCalled();
     expect(window.location.search).toBe("?view=notes&node=a&lens=editor");
@@ -273,7 +276,8 @@ describe("useSplitView", () => {
     act(() => { h2.result.current.panes.openRight({ kind: "note", id: "b", tab: "content" }); });
     act(() => { h2.result.current.select("c"); });
     expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(2);
-    act(() => { h2.result.current.panes.closeRight(); });
+    act(() => h2.result.current.panes.activate("right"));
+    act(() => { h2.result.current.panes.closeActive(); });
     await act(async () => { await flush(); });
     expect(goSpy).not.toHaveBeenCalled();
     expect(h2.result.current.id).toBe("c");
@@ -300,7 +304,8 @@ describe("useSplitView", () => {
     act(() => { navigate(() => result.current.select("c"), { history: "replace" }); });
     expect(result.current.id).toBe("c");
     expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(1);
-    act(() => { result.current.panes.closeRight(); });
+    act(() => result.current.panes.activate("right"));
+    act(() => { result.current.panes.closeActive(); });
     await act(async () => { await flush(); });
     expect(goSpy).not.toHaveBeenCalled();
     expect((window.history.state as { ondenDepth?: number } | null)?.ondenDepth).toBe(1);
@@ -458,16 +463,66 @@ describe("useSplitView", () => {
     expect(getSplit().right).toEqual({ kind: "page", mode: "tasks" });
   });
 
-  it("after a swap the second pane's ✕ closes that pane, wherever it is shown, and the other keeps its note", () => {
+  const second = { kind: "note", id: "c", tab: "content" } as const;
+  it.each([
+    { active: "left", swaps: 0 }, { active: "right", swaps: 0 },
+    { active: "left", swaps: 1 }, { active: "right", swaps: 1 }, { active: "left", swaps: 2 },
+  ] as const)("✕ closes the page in use ($active host, swapped $swaps times) and keeps the other", ({ active, swaps }) => {
     const view = setup({ selectedId: "a" });
-    act(() => { view.result.current.openRight({ kind: "note", id: "c", tab: "content" }); });
-    act(() => view.result.current.swap());
-    calls.openNote.mockClear();
-    act(() => view.result.current.closeRight());
+    const p = () => view.result.current;
+    act(() => { p().openRight(second); });
+    for (let i = 0; i < swaps; i++) act(() => p().swap());
+    act(() => p().activate(active));
+    expect(p().activePage).toMatchObject({ id: active === "left" ? "a" : "c" });
+    act(() => p().closeActive());
     expect(getSplit().right).toBeNull();
-    expect(view.result.current.swapped).toBe(false);
-    expect(view.result.current.where.selectedId).toBe("a");
-    expect(calls.openNote).not.toHaveBeenCalled();
+    expect(p().swapped).toBe(false);
+    expect(p().where.selectedId).toBe(active === "left" ? "c" : "a");
+  });
+
+  it("✕ on the workspace's page brings the other one over with its trail and reading place", () => {
+    const view = setup({ selectedId: "a" });
+    const p = () => view.result.current;
+    act(() => { p().openRight({ kind: "note", id: "b", tab: "content" }); });
+    act(() => p().activate("right"));
+    act(() => p().openActiveNote("c"));
+    const place = p().placeB;
+    place.scroll = { view: "edit", y: 320 };
+    act(() => p().activate("left"));
+    act(() => p().closeActive());
+    expect(p().left).toEqual(second);
+    expect(p().placeA).toBe(place);
+    expect(p().history.canGoForward).toBe(false);
+    act(() => p().history.goBack());
+    expect(p().where.selectedId).toBe("b");
+    expect(p().split.right).toBeNull();
+    act(() => p().history.goForward());
+    expect(p().where.selectedId).toBe("c");
+  });
+
+  it("✕ on a note beside 任務 leaves 任務 as the page, and the other way round", () => {
+    const view = setup({ selectedId: "a" });
+    const p = () => view.result.current;
+    act(() => { p().openRight({ kind: "page", mode: "tasks" }); });
+    act(() => p().closeActive());
+    expect(p().where.mode).toBe("tasks");
+    act(() => { p().openRight({ kind: "note", id: "b", tab: "content" }); });
+    act(() => p().activate("right"));
+    act(() => p().closeActive());
+    expect(p().where.mode).toBe("tasks");
+    expect(getSplit().right).toBeNull();
+  });
+
+  it("✕ with the same note twice keeps the second page's place", () => {
+    const view = setup({ selectedId: "a" });
+    const p = () => view.result.current;
+    act(() => { p().openRight({ kind: "note", id: "a", tab: "content" }); });
+    const place = p().placeB;
+    act(() => p().closeActive());
+    expect(p().where.selectedId).toBe("a");
+    expect(getSplit().right).toBeNull();
+    expect(p().placeA).toBe(place);
+    expect(p().placeKey).toBe(1);
   });
 
   it("Back past the pane trail while swapped shows the entry's base on the screen's left", async () => {

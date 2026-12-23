@@ -32,7 +32,7 @@
 // view to the files that compose this core).
 import { EditorView, keymap } from "@codemirror/view";
 import { Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
-import { defaultKeymap, history, insertNewlineAndIndent } from "@codemirror/commands";
+import { defaultKeymap, history, historyField, insertNewlineAndIndent } from "@codemirror/commands";
 import { syntaxHighlighting } from "@codemirror/language";
 import { isHttpUrl, splitTaggedParagraph } from "@onden/markdown";
 import { editorMarkdownLanguage, mdHighlight } from "./editorMarkdownLanguage";
@@ -72,6 +72,8 @@ type NoteEditorCoreOptions = {
   /** Pictures, audio or video pasted with no text beside them, in clipboard order. Without it they are not taken
    *  specially and the paste goes on as CodeMirror's own. */
   pasteMedia?: (files: File[]) => void;
+  /** Undo history to carry on with (noteEditorHistory of a view that held exactly this text). */
+  history?: unknown;
   /** Binds a pasted paragraph link to its paragraph. Without it such a link pastes as plain text. */
   partLinkPaste?: () => PartLinkPaste;
   /** The host's own extensions (theme, its menus' keys, its listeners, its decorations), placed by the core; see the
@@ -101,6 +103,11 @@ export function setNoteEditorTaskWords(view: EditorView, words: readonly string[
 export function restartNoteEditorHistory(view: EditorView): void {
   view.dispatch({ effects: historySlot.reconfigure([]) });
   view.dispatch({ effects: historySlot.reconfigure(history()) });
+}
+
+/** The view's undo history, for a view opened later on the same text. */
+export function noteEditorHistory(state: EditorState): unknown {
+  return state.field(historyField, false);
 }
 
 /** The menu trigger being typed just before the caret — `[[` (wikilink), `/`, `#`, `{`, `((`, `@`… — with the words
@@ -222,7 +229,7 @@ export function noteEditorCore(options: NoteEditorCoreOptions): Extension {
   };
 
   const drawing: Extension = [
-    historySlot.of(history()),
+    historySlot.of(options.history ? [history(), historyField.init(() => options.history as never)] : history()),
     editorMarkdownLanguage(),
     EditorView.lineWrapping,
     syntaxHighlighting(mdHighlight),

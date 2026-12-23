@@ -1,4 +1,4 @@
-import { ensureSentenceWording, fieldClashMessage, serverErrorMessage } from "./serverErrors";
+import { backupPartRefusal, ensureSentenceWording, fieldClashMessage, serverErrorMessage } from "./serverErrors";
 import { boundAccountId, matchesAccountStorageServer } from "./accountStorage";
 import { PREFS, getPref, removePref, setPref } from "./prefs";
 import { getLocale, t } from "./i18n";
@@ -363,6 +363,7 @@ export class ApiError extends Error {
       body = parsed;
       code = typeof parsed.error === "string" ? parsed.error : undefined;
       message = (code === "field_name_inherited" ? fieldClashMessage((parsed as { clashes?: unknown }).clashes) : null)
+        ?? backupPartRefusal(code, parsed as { part?: unknown })
         ?? serverErrorMessage(code, typeof parsed.detail === "string" ? parsed.detail : undefined);
     } catch { message = serverErrorMessage(undefined, undefined); /* non-JSON body (a proxy page) — never shown */ }
     // A permission denial from the write spine answers 403 with a free sentence

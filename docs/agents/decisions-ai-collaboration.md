@@ -159,6 +159,10 @@ AI 工作階段的整組復原，或在 `mutate` 附近加「某種操作者只�
     （`services/selectionDelivery.ts`，API 與這條路共用）。MCP 沒有可用 token 時拒絕（`runtime_unavailable`）。
 - **串流預覽**：`GET /api/ai/selection-actions/:id/stream`（SSE，只有發起人或擁有者）送 `{kind:"text"}` 片段與 `{kind:"step"}` 步驟，最後一個 `{kind:"end", status, fail_code}`。
   預覽只存在這個 process 的記憶體（`agentRuntime/api/liveRun.ts`），不寫資料庫；API 跑法與 MCP runner（經 `POST /api/mcp/sessions/:id/events` 回報的 `action`／`message`）共用這條預覽通道，面板對話（`useNoteChat.ts`）兩者皆可即時串流。建議的內容仍來自結束後的完整文字，所以預覽與建議一致。
+  - **runner 的文字**：回答程式的 Claude Code 轉接器用 `--include-partial-messages`，邊寫邊送。只有最後一段訊息是答案，所以新訊息的第一段帶 `replaces: true`（工具前的那句話、被重送的訊息），伺服器送 `restart` 再送新字。Codex 的 `exec --json` 只在寫完後給整段文字，不串。
+  - **拒絕就收回**：回答被拒（用了別的工具、讀不懂的行、伺服器不收）→ session `failed` → 通道結束，面板只剩失敗說明，先前顯示的字不留在回答裡（進度紀錄表仍有，畫面不顯示它）。
+  - **晚領也收得到**：面板跟上串流時 runner 可能還沒領（電腦在忙別題）；路由先開好通道等它，session 結束（`closeSession`，提交後）關掉。
+- **開著的筆記已在提示裡**：@ 提及與面板提問的 `rendered` 本來就帶那則筆記全文（上限 `FOCUS_NOTE_BLOCK_UNITS`，和讀取工具同一套讀取政策與外部 AI 開關）。標題行帶它的 id（改它、留言不用先搜尋），系統提示寫明不必為了讀它再呼叫 `getNode`。「交給 AI」只帶選取的文字（不變）。
 - **取消**：`cancel()` 結束 session 後呼叫 `abortLive`，中止模型呼叫（不再計費）；交付前再檢查 session 還在執行，已取消就不建立建議。
   取消與完成同時發生時以先到者為準（取消回 `session_ended`＝建議已經產生，這是完成的結果，不是半則建議）。
 - **畫面**：結果浮動卡用 `ui/Popover`；訂閱／MCP 沿用 @ai 狀態卡的文字（`sessionCard`），輪詢同一個 session；失敗只顯示一句白話，不顯示代碼。
@@ -182,7 +186,7 @@ AI 工作階段的整組復原，或在 `mutate` 附近加「某種操作者只�
   存的值仍保留（角色的 MCP 金鑰照它）。從「先給我看」改成「直接改」前畫面確認一次，說明後果（修改馬上進筆記、不等接受、可從歷史復原）；反方向不用確認。
 - **只有擁有者、不收委派 token**：`GET`／`PATCH`／`PUT runtime` 先 `requirePerson`（403），再 `isWorkspaceOwner`；路徑 id 不是 uuid 回 400；
   body 不認識的欄位（含想直接傳 `write_mode`）回 400。
-- **跑法能不能用從事實算**：API 沿用 `apiAvailability`；MCP＝有沒有未撤銷的角色金鑰（`mcpRuntime.availability`），畫面另顯示「上次來」（`last_seen_at`：回答程式最後一次有動靜的時間 `agent_runners.runner_seen_at`（遷移 152）；2026-12 起不再與金鑰 `last_used_at` 取較晚者——別的用戶端用同一把金鑰做 MCP 呼叫不算回答程式有連上）。
+- **跑法能不能用從事實算**：API 沿用 `apiAvailability`；MCP＝有沒有未撤銷的角色金鑰（`mcpRuntime.availability`），「現在有沒有人回答」是另一件事（`answering`／`answerer_seen_at`：回答程式最後一次有動靜的時間 `agent_runners.runner_seen_at`（遷移 152）；2026-12 起不再與金鑰 `last_used_at` 取較晚者——別的用戶端用同一把金鑰做 MCP 呼叫不算回答程式有連上）。
   **這只影響顯示**：沒有「離線」或「從沒來過」的不可用狀態，MCP 角色的工作階段一律排隊（見〈加入 AI 角色只剩 API 與 MCP〉）。
 - **本月用量**：本月（UTC）`agent_sessions` 的輸入／輸出 token 加總（回應的 `usage_this_month`）；金額只在「本月有 API 工作階段且每一筆都有價格」時給（價格是使用者在金鑰上自己填的），
   否則為 null、畫面不顯示金額。MCP 沒有金額。
@@ -269,7 +273,7 @@ AI 工作階段的整組復原，或在 `mutate` 附近加「某種操作者只�
 
 - `RuntimeKind` 只有 `api`、`mcp`，沒有 `subscription` 的跑法檔案。遷移 `157_ai_runtime_api_or_mcp.sql` 把角色與 session 的 `subscription` 轉成 `mcp`，
   金鑰、排隊中的 session、`runner_seen_at` 都保留；領工作的 `pending`／`claim` 只看 `runtime <> 'api'`，已在跑的 runner 不用改。
-- 沒有「離線」或「從沒來過」的不可用狀態：mcp 的「上次來」是 `last_seen_at`（`runner_seen_at`：成功輪詢 `pending`、領題、回報進度、查狀態、交回結果，每 10 秒最多寫一次），設定頁與筆記面板都用 `answererConnected`（`lib/aiRuntimeText.ts`，2 分鐘）判斷有沒有回答程式連著。
+- 沒有「離線」或「從沒來過」的不可用狀態：mcp 的「上次來」是 `answerer_seen_at`（`runner_seen_at`：成功輪詢 `pending`、領題、回報進度、查狀態、交回結果，每 10 秒最多寫一次），設定頁與筆記面板都用 `answererConnected`（`@onden/markdown`，2 分鐘）判斷有沒有回答程式連著。
   `chooseRuntime` 沒指定 `wanted` 時，mcp 一律排隊等用戶端來領；指定 `wanted`（「這次用…」）時，mcp 必須現在可用（有未撤銷的金鑰、角色未停用），否則回 `runtime_unavailable`。
 - 前端「加入 AI 角色」兩個選項：API（選金鑰、模型、token 上限；建好後直接設成 API）、MCP（發金鑰，顯示一次）。兩者都設 @名稱並啟用。
 - 自動領工作的做法：`docs/self-host/ai-client-on-a-machine.md`；程式是 `packages/ai-answerer`（2026-11-15 起取代手寫輪詢腳本）。AI 命令列工具一律被關起來執行（無內建工具、不讀個人設定、空資料夾、只用 session 金鑰連 Onden 的 MCP），旗標由 `adapters/safety.guard.test.ts` 鎖住。
@@ -312,7 +316,14 @@ AI 工作階段的整組復原，或在 `mutate` 附近加「某種操作者只�
 業主決定：AI 的金鑰、AI 角色精靈、連線碼、統計不再藏在「設定 › 空間與成員」裡，搬到獨立的「設定 › AI」頁（左欄「工作區」，排在「空間與成員」後面，只有擁有者看得到，AI 模組關閉時仍在，因為它就是打開 AI 的入口）。資料表本來就把金鑰（`ai_credentials`）和 AI 身分（角色上的 `api_credential_id`、`api_model`）分開，所以**不動資料表、不做 migration**。分兩步：第 1 步＝新頁面、舊入口先留；第 2 步＝「空間與成員」改版並拿掉舊入口。
 
 - **連線與 AI 身分分開**。連線＝一把 API 金鑰，或一組連線碼（`agent_tokens`，屬於一個 AI）；AI＝用某條連線的那個角色。連線不見了（金鑰被刪、或沒選過）的 AI 仍在，頁面顯示「停用中」＋原因＋「換連線」。目前沒有「停用金鑰」狀態，只有刪除（撤銷）；要加停用得動資料表，這次不做。
-- **一條連線＋一個 AI（最常見）畫成一張合併卡**；連線或 AI 超過一個才分「連線」「你的 AI」兩區。兩種排法用同一批卡片元件（`settings/ai/AiCard`、`ConnectionCards`），版面由 `model.ts` 的 `aiPageLayout` 只看數量決定：`first-use`／`merged`／`split`；一變多、多變一時畫面自然切換。
+- **一個 AI 一張卡（2026-12-23，`fix/one-card-per-ai`）**。擁有者在手機上看過這頁後說：「連線碼很不直覺」、「而且這應該算 bug」、「連線碼能用但 AI 角色用不了這個連線碼」。
+  **擁有者說的只有這三句；下面的版面與用詞是實作者照這三句做的，不是擁有者逐項決定的。**
+  - 原因：一組連線碼給兩種能力（自己的 AI 程式用 Onden 的工具；回答程式來領在 Onden 裡問的問題），卡片只看後者，而且舊版在兩個以上時把同一個 AI 畫兩次（「連線」一次、「你的 AI」一次），兩邊說法相反。回答那條路本身沒有壞：`aiPresence.integration.test.ts` 兩種用法都端到端問過。
+  - **伺服器是兩件事的唯一來源**：`program_used_at`（`GET /api/ai/roles`：這個角色任何連線碼最後一次被用的時間，含已撤銷的；每題的 session 金鑰不算；回答程式的輪詢也是用連線碼，所以也算）與 `runtimes[].answering`／`answerer_seen_at`（現在有沒有東西能回答：API＝跑得起來；連線碼＝回答程式 2 分鐘內來過，規則在 `@onden/markdown` 的 `answererConnected`）。提問面板的角色清單與 `@` 清單（`mentionables` 的 `answering`）用同一個判斷。
+  - 頁面只有一種排法：每個 AI 一張卡，兩行「在它自己的程式裡使用筆記」「在 Onden 裡回答你」各帶狀態（`settings/ai/AbilityLines`）；連線碼屬於唯一一個 AI，只在它的卡上管理（怎麼把這個 AI 接進來／連線碼弄丟了？做一組新的／中斷連線，中斷前仍先確認；多組碼在卡內逐組列出）。API 金鑰可能多個 AI 共用，有金鑰時才另外列一區。只有一顆「新增 AI」（新金鑰從它裡面加，「先不給誰用，只存起來」仍可選）。`aiPageLayout` 的三種版面與「已連線／目前沒連線／等它連進來」膠囊刪掉。
+  - 「做一組新的」只發碼，不改 AI 跑在什麼上面；現有的碼全是唯讀時新碼也唯讀。舊碼照舊有效，要停由擁有者按中斷。
+  - 回答那行是「還不行」時：桌面版直接是「讓這台電腦回答」（替這個 AI 發一組碼交給桌面版；一次只能替一個，換之前先確認，並中斷前一個在這台的碼），瀏覽器裡是畫面上的步驟；另一條路是「改用 API 金鑰」。
+  - 問之前就說：提問框上方、`@` 清單、尚未送出與排隊中的 `@` 卡片都用同一句「這個 AI 的回答程式最近沒有連上…」，仍然可以送出（排隊等回答程式）。這句只給跑在連線碼上的 AI：跑在 API 上的 AI 沒有回答程式，`mentionables` 對它一律給 `answering: true`；API 跑不起來時送出由 `chooseRuntime` 回 `runtime_unavailable`，原因在設定 › AI 的卡上。
 - **金鑰先「測試」才能儲存**：`POST /api/ai/credentials/test`（未儲存的金鑰）與 `POST /api/ai/credentials/:id/test`（已儲存的）回格式與該金鑰回報的模型清單；失敗分「金鑰不被接受」（`credential_rejected`）與「連不上」（`service_unreachable`）。模型只來自這份清單，沒有預設模型，整頁不出現廠商或模型品牌名（`aiSettingsPage.guard.test.ts`）。
 - **第一條連線自動建 `@ai`**：`POST /api/ai/roles`（`services/aiSetup.ts` 的 `setUpAi`）在**一個交易**裡依序呼叫既有的領域操作——存金鑰（要的話）、`createActor`、`configureRunner`、`setRoleRuntime`、`setRunnerEnabled`、`mintToken`（連線碼）——任何一步被拒就全部回滾，不會留下沒有連線的 AI 或沒人用的金鑰。查服務（偵測格式）在交易之前，不佔事件鎖。`@ai` 被用了就取第一個沒被用的 `ai2`、`ai3`…（自己指定的代號撞名則回 `handle_taken`，不默默改）。新 AI 一律「先給我審」（`createActor` 本來就讓 agent 從 `suggest` 開始）。前端在建好 AI 後用 `changeModuleImport("ai", true)` 把 AI 模組打開。
 - **新 AI 不加入任何空間（擁有者 2026-12-11：「不自動加入任何空間」；取代 2026-11-10「空間跟著讓 AI 讀」與 2026-11-11「第一次建立的 AI 要給可編輯」）**：`setUpAi` 不寫任何 `space_members`，任何流程（第一次使用、新增連線、新增 AI、換連線）都不把 AI 放進空間，也不打開「AI 可以讀」。理由：外部測試發現新 AI 自動進了每個開著「AI 可以讀」的共用空間（含擁有者不在的、別人的空間），而且是可編輯；AI 能讀哪些筆記是安全邊界，要擁有者逐一空間確認。擁有者在 AI 卡片按「把 {名稱} 加進空間」（打開「編輯 AI」的空間列，同一個 `useStandingWriter`／`setMember` 寫入路徑）並選「可看／可編輯」。在那之前 API 跑法回 `external_ai_off`（卡片顯示「還不能用」＋上面那一步，不重複說「給它可編輯」），連線碼讀不到任何筆記。`POST /api/ai/roles` 的回應不再有 `joined_space_ids`（沒有呼叫端讀它）。舊的自動加入留下的成員列不動（沒有資料遷移）。`aiSetup.integration.test.ts` 與 `AiSettings.test.tsx` 鎖住這點。

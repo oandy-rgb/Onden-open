@@ -63,6 +63,9 @@ function ToastItem({ toast }: { toast: Toast }) {
       aria-busy={toast.working || undefined}
       onMouseEnter={clear}
       onMouseLeave={() => arm(RESUME_MS)}
+      // A tap also "enters" and then never leaves, which kept the notice on a phone for good. It ends in a click:
+      // start the time again.
+      onClick={() => arm(toast.duration)}
     >
       <span className="toast-icon" aria-hidden="true">{toast.working ? "…" : KIND_ICON[toast.kind]}</span>
       <span className="toast-message">{toast.message}</span>
@@ -73,7 +76,7 @@ function ToastItem({ toast }: { toast: Toast }) {
         type="button"
         className="toast-dismiss"
         aria-label={t("Dismiss {kind} notification", { kind: t(KIND_LABEL[toast.kind]).toLowerCase() })}
-        onClick={() => dismissToast(toast.id)}
+        onClick={() => { toast.onDismiss?.(); dismissToast(toast.id); }}
       >
         ✕
       </Pressable>

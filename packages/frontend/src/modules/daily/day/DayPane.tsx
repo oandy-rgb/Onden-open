@@ -4,9 +4,11 @@
 // The day being looked at is one for the grid, the month and the 日記 panel, and is kept while a note is open (pickedDay).
 //
 // A phone: tabs 「一天」, 「行事曆」 and 「日記」 (the old 今天／接下來／隨時／某天 are gone).
-//   一天: 「‹ 12/8（週二）· 今天 ›」, that day's time grid (one column), and 「待辦」 at the bottom, folded
-//     away with a tap. A row of 待辦 is held and carried onto an hour.
-//   行事曆: 週｜月. The week is the same time grid with 7 columns. Held upright it is narrow: each column
+//   一天: 「‹ 12/8（週二）· 今天 ›」 (the date opens ui/DatePicker: today or another day), that day's time grid
+//     (one column), and 「待辦」 as one line at the bottom, folded until tapped (remembered on the device). A row
+//     of the unfolded 待辦 is held and carried onto an hour. A swipe goes to the next or the previous day, week
+//     or month (hooks/useSwipe).
+//   行事曆: 週｜月, in the same row as the date. The week is the same time grid with 7 columns. Held upright it is narrow: each column
 //     only says how many, overlapping things are one block with 「+N」, and a task carried onto a
 //     column is planned for that day (no hour). Turned sideways it is the wide grid, hours and all.
 //     The month (MonthBoard) says what is due; a task carried onto a day is planned for it. A day's
@@ -16,8 +18,9 @@
 //   top (今天, ‹ ›, what is shown, the page's own buttons, 一天｜3 天｜週｜月, 待辦 on or off); on the left
 //   「新增任務」, the month to jump to a day (dots: written, planned) and what is drawn, ticked on and off
 //   (CalendarSources: 我的, 空間, 訂閱的行事曆); in the middle the time grid or the month; on the right a panel
-//   with two pages, 「待辦」 and 「日記」 (the day's journal, DayJournal), which closes. Narrower than a laptop, the
-//   panel goes under the month instead. A row of 待辦 is carried onto the calendar; a planned task is moved to
+//   with two pages, 「待辦」 and 「日記」 (the day's journal, DayJournal). The top bar's two buttons fold these two
+//   columns (lib/pageColumns); with the left one folded 「新增任務」 moves to the calendar's bar. Narrower than a
+//   laptop, the panel goes under the month instead. A pane too narrow for columns keeps its own button and ×. A row of 待辦 is carried onto the calendar; a planned task is moved to
 //   another hour or day on it.
 //
 // Only tasks and focus are on the grid (onTimeline, 業主 2026-10-31); subscribed calendars are shown,
@@ -26,13 +29,15 @@
 import { useState, type ReactNode } from "react";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ListTodo, Plus, X } from "lucide-react";
 import { addMonths } from "@onden/markdown";
-import { Button, DragTag, MonthGrid, Popover, usePopover, Pressable, Segmented, Tab, TabList, TabPanel } from "../../../components/ui";
+import { Button, DatePicker, DragTag, MonthGrid, Popover, usePopover, Pressable, Segmented, Tab, TabList, TabPanel } from "../../../components/ui";
 import { MOBILE_QUERY, useMediaQuery } from "../../../hooks/useIsMobile";
 import { useTasksEnabled } from "../../../hooks/useShellFeature";
 import { usePaneSize } from "../../../hooks/usePaneSize";
+import { useSwipe } from "../../../hooks/useSwipe";
+import { usePageColumns } from "../../../lib/pageColumns";
 import { useToday } from "../../../hooks/useToday";
 import { useT } from "../../../lib/i18n";
-import { addDays, monthId } from "../../../lib/localDate";
+import { addDays } from "../../../lib/localDate";
 import { PORTRAIT_PHONE_QUERY } from "../../../lib/mediaQuery";
 import { holdSurface } from "../../../lib/touchHold";
 import { classNames } from "../../../lib/utils";
@@ -99,13 +104,19 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
   const [view, setView] = usePersistedChoice<CalendarView>(PREFS.tasksCalendarView, CALENDAR_VIEWS, "week");
   const [tab, setPhoneTab] = useState<PhoneTab>(() => (getPref(PREFS.tasksPanelTab) === "journal" ? "journal" : "day"));
   const [span, setSpan] = useState<PhoneSpan>("week");
-  const [todoOpen, setTodoOpen] = useState(true);
+  const [todoOpen, setTodoOpen] = usePersistedFlag(PREFS.tasksTodoUnfolded, false);
   const pane = usePaneSize(phone);
   const compact = pane.size === "narrow";
   // The narrow pane owns its temporary drawer. Resizing never writes the desktop preference.
   const widePanel = usePersistedFlag(PREFS.tasksTodoShown, true);
   const drawer = useState(journalOn && tab === "journal" && widePanel[0]);
   const [todoShown, showTodo] = compact ? drawer : widePanel;
+  const [sideShown, showSide] = usePersistedFlag(PREFS.tasksSideShown, true);
+  usePageColumns(phone || compact ? null : {
+    left: { label: t("Calendar and filters"), open: sideShown, toggle: () => showSide((v) => !v) },
+    right: tasksOn ? { label: t("Side panel"), open: todoShown, toggle: () => showTodo((v) => !v) } : undefined,
+  });
+  const side = !compact && sideShown;
   const [picking, setPicking] = useState(false);
   const picker = usePopover<HTMLButtonElement>({ open: compact && picking, onClose: () => setPicking(false) });
   const [storedPanelTab, setPanelTab] = usePersistedChoice<PanelTab>(PREFS.tasksPanelTab, PANEL_TABS, "todo");
@@ -129,21 +140,27 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
   const openDay = (next: string) => { pick(next); if (phone) setTab("day"); else setView("day"); };
   const step = (direction: -1 | 1) => pick(shown === "week" ? addDays(date, 7 * direction) : shown === "3days" ? addDays(date, 3 * direction) : month ? addMonths(date, direction) : addDays(date, direction));
   const dayText = `${landingText(date, today, null)}（${weekdayText(date)}）`;
+  const swipe = useSwipe(step);
   const [year, monthNumber] = date.split("-").map(Number) as [number, number];
   const rangeText = month ? monthLabel(year, monthNumber - 1)
     : shown === "week" ? weekRangeLabel(date) : shown === "3days" ? `${landingText(dates[0]!, today, null)} – ${landingText(dates[2]!, today, null)}` : dayText;
 
+  // A phone's one row: ‹ date › (the date opens today or another day) and, on 行事曆, 週｜月.
   const nav = (
     <div className="cal-nav">
-      <Button variant="icon" size="sm" onClick={() => step(-1)} aria-label={shown === "day" ? t("Previous day") : shown === "week" ? t("Previous week") : t("Previous days")}><ChevronLeft size={20} aria-hidden="true" /></Button>
-      <span className="cal-nav-label" aria-live="polite">{rangeText}{shown === "day" && date === today && <span className="cal-nav-today"> · {t("Today")}</span>}</span>
-      <Button variant="icon" size="sm" onClick={() => step(1)} aria-label={shown === "day" ? t("Next day") : shown === "week" ? t("Next week") : t("Next days")}><ChevronRight size={20} aria-hidden="true" /></Button>
-      {date !== today && <Button size="sm" variant="ghost" className="cal-back" onClick={backToToday}>{t("Back to today")}</Button>}
+      <Button variant="icon" size="sm" onClick={() => step(-1)} aria-label={month ? t("Previous month") : shown === "day" ? t("Previous day") : t("Previous week")}><ChevronLeft size={20} aria-hidden="true" /></Button>
+      <DatePicker className="cal-date" label={t("Which day")} value={date} today={today} onChange={(next) => { if (next) pick(next); }}
+        text={<span className="cal-nav-label" aria-live="polite">{rangeText}{shown === "day" && date === today && <span className="cal-nav-today"> · {t("Today")}</span>}</span>} />
+      <Button variant="icon" size="sm" onClick={() => step(1)} aria-label={month ? t("Next month") : shown === "day" ? t("Next day") : t("Next week")}><ChevronRight size={20} aria-hidden="true" /></Button>
+      {tab === "calendar" && (
+        <Segmented className="cal-spans" label={t("Week or month")} value={span}
+          options={[{ value: "week", label: t("Week") }, { value: "month", label: t("Month") }]} onChange={setSpan} />
+      )}
     </div>
   );
 
   const body = month ? (
-    <MonthBoard key={monthId(year, monthNumber - 1)} date={date} today={today} onPickDay={openDay} onDropTask={tasksOn ? (id, day) => { void putTaskOnDay(id, day); } : undefined} />
+    <MonthBoard date={date} today={today} onPickDay={openDay} onShowMonth={pick} onDropTask={tasksOn ? (id, day) => { void putTaskOnDay(id, day); } : undefined} />
   ) : (
     <TimelinePlanner enabled={tasksOn} phone={phone} days={days} today={today} nowMs={nowMs} narrow={phone && upright && shown !== "day"}
       underlay={courses.any && !filter.kinds.includes("course") ? courses.underlay : undefined}
@@ -165,7 +182,8 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
   );
   const journal = <DayJournal date={date} today={today} tasksOn={tasksOn} onOpenNode={onOpenNode} />;
 
-  // The right panel on a wide screen: 「待辦」｜「日記」, and × to close it (the bar's button opens it again).
+  // The right panel on a wide screen: 「待辦」｜「日記」. In a narrow pane it has a × (the calendar bar's button opens
+  // it again); wider, the top bar's button does both.
   const sidePanel = (
     <aside className="cal-aside" aria-label={t("Side panel")}>
       <div className="cal-aside-head">
@@ -179,7 +197,7 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
             </Tab>
           )}
         </TabList>
-        <Button variant="icon" size="sm" onClick={() => showTodo(false)} aria-label={t("Hide the side panel")} title={t("Hide the side panel")}><X size={20} aria-hidden="true" /></Button>
+        {compact && <Button variant="icon" size="sm" onClick={() => showTodo(false)} aria-label={t("Hide the side panel")} title={t("Hide the side panel")}><X size={20} aria-hidden="true" /></Button>}
       </div>
       <TabPanel className="cal-aside-body" id="cal-aside-panel" labelledBy={`cal-aside-${panelTab}`}>
         {panelTab === "journal" ? journal : todoBlock}
@@ -206,21 +224,17 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
             ))}
           </TabList>
           <TabPanel className="cal-panel" id="cal-panel" labelledBy={`cal-tab-${tab}`}>
-            {tab === "calendar" && (
-              <Segmented className="cal-spans" label={t("Week or month")} value={span}
-                options={[{ value: "week", label: t("Week") }, { value: "month", label: t("Month") }]} onChange={setSpan} />
-            )}
-            {!month && nav}
+            {nav}
             {tab === "journal" && journalOn ? <div className="cal-journal-scroll"><DayJournal date={date} today={today} tasksOn={tasksOn} onOpenNode={onOpenNode} dateHeading={false} /></div> : (
               <>
-                <div className="cal-main">{body}</div>
+                <div className="cal-main" {...swipe}>{body}</div>
                 {tasksOn && todoBlock}
               </>
             )}
           </TabPanel>
         </>
       ) : (
-        <div className={classNames("cal-wide", compact && "cal-compact", tasksOn && todoShown && "has-todo")}>
+        <div className={classNames("cal-wide", compact && "cal-compact", side && "has-side", tasksOn && todoShown && "has-todo")}>
           <header className="cal-head">
             <Button size="sm" variant="secondary" className="cal-today" onClick={() => { backToToday(); if (month) setView("day"); }}>{t("Today")}</Button>
             <div className="cal-steps">
@@ -236,16 +250,16 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
               </> : actions}
               <Segmented className="cal-views" label={t("How many days")} value={view}
                 options={WIDE_VIEWS.map(([id, label]) => ({ value: id, label: t(label) }))} onChange={setView} />
-              {tasksOn && (
+              {compact && tasksOn && (
                 <Button variant="icon" size="sm" className={classNames("cal-todo-toggle", todoShown && "is-on")} aria-pressed={todoShown}
                   onClick={() => showTodo(!todoShown)} aria-label={t("Side panel")} title={todoShown ? t("Hide the side panel") : t("Show the side panel")}>
                   <ListTodo size={20} aria-hidden="true" />
                 </Button>
               )}
             </div>
-            {compact && onCreate && <Button variant="primary" className="cal-add" aria-label={t("Add task")} title={t("Add task")} onClick={onCreate}><Plus size={20} aria-hidden="true" /></Button>}
+            {!side && onCreate && <Button variant="primary" className="cal-add" aria-label={t("Add task")} title={t("Add task")} onClick={onCreate}><Plus size={20} aria-hidden="true" /></Button>}
           </header>
-          {!compact && <aside className="cal-side" aria-label={t("Month and to do")}>
+          {side && <aside className="cal-side" aria-label={t("Month and to do")}>
             {onCreate && (
               <Pressable type="button" className="cal-create" onClick={onCreate}>
                 <Plus size={24} aria-hidden="true" /><span>{t("Add task")}</span>

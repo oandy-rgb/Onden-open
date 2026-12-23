@@ -14,9 +14,11 @@
 .ai-card-next { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ac-space-4); }
 .ai-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); }
 .ai-state { flex: none; font-size: var(--ac-fs-caption); padding: var(--ac-space-1) var(--ac-space-4); border-radius: var(--ac-radius-full); border: var(--ac-border-thin) solid var(--ac-line); color: var(--ac-muted); }
-.ai-state--ready { color: var(--ac-accent); background: var(--ac-accent-soft); border-color: transparent; }
-.ai-state--waiting, .ai-state--away { color: var(--ac-muted); }
 .ai-state--off { color: var(--ac-warning); background: var(--ac-warning-soft); border-color: transparent; }
+.ai-codes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ac-space-4); font-size: var(--ac-fs-small); }
+.ai-codes li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); }
+.ai-codes span { display: grid; flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; color: var(--ac-ink); }
+.ai-codes small { font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .ai-add { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
 .ai-touch { min-height: 40px; }
 

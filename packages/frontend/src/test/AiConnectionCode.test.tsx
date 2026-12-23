@@ -1,5 +1,5 @@
 // 設定 › AI, an AI that connects with a connection code: the one-time steps (order, what each copy button copies, leaving
-// before copying), the card's status from facts (never / lately / before), and that an open page notices a connection.
+// before copying), the card's two lines from the server's facts, and that an open page notices a change.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -13,15 +13,13 @@ import { resetAppState, setAppState } from "../lib/appStore";
 import { resetSpacesForTest } from "../lib/spaces";
 import AiSettings from "../settings/ai";
 import ConnectionCodeSteps from "../settings/ai/ConnectionCodeSteps";
-import { roleState } from "../settings/ai/model";
 import { pageOrigin } from "../lib/pageUrl";
 import { REFRESH_MS } from "../settings/ai/useAiPage";
 import type { AiRoleInfo } from "../settings/ai/aiRoleInfo";
 import type { SettingContext } from "../lib/settingsTypes";
 
-/** The address the page tells an AI to connect to (ConnectionCodeSteps), and how long a connection counts as recent (settings/ai/model.ts). */
+/** The address the page tells an AI to connect to (ConnectionCodeSteps). */
 const connectAddress = (): string => `${pageOrigin()}/api/mcp/protocol`;
-const CONNECTED_RECENTLY_MS = 2 * 60_000;
 
 const apiMock = vi.mocked(api);
 const confirmMock = vi.mocked(confirmDialog);
@@ -74,9 +72,9 @@ describe("連線碼的步驟", () => {
     expect(screen.getByText(connectAddress()).tagName).toBe("CODE");
   });
 
-  it("tells that questions from inside Onden need a program that fetches them, and names no product", () => {
+  it("tells that questions from inside Onden also need the answering program, and names no product", () => {
     renderFresh();
-    expect(screen.getByText(/keeps fetching them/)).toBeInTheDocument();
+    expect(screen.getByText(/also has to run the answering program/)).toBeInTheDocument();
   });
 
   it("leaving before the code was copied asks first; no leaves it open, yes leaves", async () => {
@@ -84,7 +82,7 @@ describe("連線碼的步驟", () => {
     confirmMock.mockResolvedValueOnce(false);
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(confirmMock).toHaveBeenCalledTimes(1);
-    expect(String(confirmMock.mock.calls[0]![0])).toMatch(/revoke it on the AI's card and make another/);
+    expect(String(confirmMock.mock.calls[0]![0])).toMatch(/make a new one on the AI's card/);
     expect(onDone).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
@@ -106,34 +104,19 @@ describe("連線碼的步驟", () => {
   });
 });
 
-const NOW = Date.parse("2026-11-14T12:00:00Z");
-const mcpRole = (seenAt: string | null, over: Partial<AiRoleInfo> = {}): AiRoleInfo => ({
+const mcpRole = (answering: boolean, seenAt: string | null = null, usedAt: string | null = null): AiRoleInfo => ({
   actor_id: "ai", handle: "ai", name: "Helper", enabled: true, default_runtime: "mcp",
-  runtimes: [{ kind: "mcp", available: true, unavailable_reason: null, last_seen_at: seenAt }],
+  runtimes: [{ kind: "mcp", available: true, unavailable_reason: null, answering, answerer_seen_at: seenAt }], program_used_at: usedAt,
   review_rule: "suggest", review_rule_locked: false, spaces: {},
-  usage_this_month: { input_tokens: 0, output_tokens: 0, cost_estimate_micro_usd: null }, runner_seen_at: null, api: null, ...over,
-});
-const code = { kind: "code" as const, code: { kind: "code" as const, id: "t1", actorId: "ai", name: "x", lastUsedAt: null, access: "write" as const } };
-
-describe("狀態來自事實", () => {
-  it("never connected is waiting, not ready; lately is ready; before is away with the time", () => {
-    expect(roleState(mcpRole(null), code, NOW)).toEqual({ state: "waiting" });
-    expect(roleState(mcpRole(new Date(NOW - 30_000).toISOString()), code, NOW)).toEqual({ state: "ready" });
-    const old = new Date(NOW - CONNECTED_RECENTLY_MS - 1000).toISOString();
-    expect(roleState(mcpRole(old), code, NOW)).toEqual({ state: "away", seenAt: old });
-  });
-  it("a code AI whose connection code is missing or paused is not 'waiting'", () => {
-    expect(roleState(mcpRole(null, { enabled: false }), code, NOW)).toEqual({ state: "paused" });
-    expect(roleState(mcpRole(null), { kind: "none" }, NOW)).toMatchObject({ state: "off" });
-  });
+  usage_this_month: { input_tokens: 0, output_tokens: 0, cost_estimate_micro_usd: null }, runner_seen_at: null, api: null,
 });
 
-describe("設定 › AI 卡片上的連線狀態", () => {
+describe("設定 › AI 卡片上的兩件事", () => {
   let role: AiRoleInfo;
   beforeEach(() => {
     resetAppState(); resetSpacesForTest();
     setAppState((s) => ({ data: { ...s.data, actor_role: "admin", actor_is_owner: true, workspace: { ...s.data.workspace, modules: ["ai"] } } }));
-    role = mcpRole(null);
+    role = mcpRole(false);
     apiMock.mockImplementation((async (path: string) => {
       if (path === "/api/spaces") return { spaces: [], is_owner: true };
       if (path === "/api/ai/status") return { api_runtime_offered: false };
@@ -143,35 +126,26 @@ describe("設定 › AI 卡片上的連線狀態", () => {
     }) as never);
   });
 
-  const pill = () => document.querySelector(".ai-state")!.textContent;
+  const answering = () => document.querySelector('[data-ability="answering"]')!.textContent;
   const rolesCalls = () => apiMock.mock.calls.filter(([path]) => path === "/api/ai/roles").length;
 
-  it("never connected says it is waiting, with no full stop in the pill", async () => {
+  it("says when an answering program was last there, and never calls the AI disconnected", async () => {
+    role = mcpRole(false, new Date(Date.now() - 3 * 3600_000).toISOString(), new Date(Date.now() - 1000).toISOString());
     render(<AiSettings ctx={ctx} />);
-    await screen.findByText(/Nothing has connected yet/);
-    expect(pill()).toBe("Waiting for it to connect");
+    await screen.findByText(/Using your notes from its own program: yes, last/);
+    expect(answering()).toBe("Answering you inside Onden: not yet, it needs a computer running the answering program (one was last there 3 hours ago)");
+    expect(document.body.textContent).not.toMatch(/Not connected|Waiting for it to connect/);
+    expect(document.querySelector(".ai-state")).toBeNull();
   });
 
-  it("connected lately says connected; connected before says when it last came", async () => {
-    role = mcpRole(new Date(Date.now() - 20_000).toISOString());
-    const view = render(<AiSettings ctx={ctx} />);
-    await screen.findByText(/Last connected/);
-    expect(pill()).toBe("Connected");
-    view.unmount();
-    role = mcpRole(new Date(Date.now() - 3 * 3600_000).toISOString());
-    render(<AiSettings ctx={ctx} />);
-    await screen.findByText(/Last connected/);
-    expect(pill()).toBe("Not connected now");
-  });
-
-  it("an open page notices the connection without a reload: on a timer, and when the person comes back", async () => {
+  it("an open page notices the answering program without a reload: on a timer, and when the person comes back", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<AiSettings ctx={ctx} />);
-    await screen.findByText(/Nothing has connected yet/);
+    await screen.findByText(/needs a computer running/);
     const before = rolesCalls();
-    role = mcpRole(new Date().toISOString());
+    role = mcpRole(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_MS + 100); });
-    await waitFor(() => expect(pill()).toBe("Connected"));
+    await waitFor(() => expect(answering()).toBe("Answering you inside Onden: yes"));
     expect(rolesCalls()).toBeGreaterThan(before);
     // Coming back to the tab reads again at once.
     const mid = rolesCalls();

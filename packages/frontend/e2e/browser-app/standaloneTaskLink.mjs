@@ -32,7 +32,7 @@ const TASK = "00000000-0000-4000-8000-0000000c0a02";
 
 try {
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   // A task with no note, and a note that links to it by title and to one that does not exist.
   await page.evaluate(async ({ NOTE, TASK }) => {
     const call = async (path, body) => {

@@ -60,7 +60,7 @@ async function looksLikeAFileFromAnotherDevice(file: Blob): Promise<boolean> {
 }
 
 const noRoomWords = (need: number, free: number): string =>
-  t("This browser does not have room for it: about {need} are needed and about {free} are free. Free some space, or use a device with more room.", { need: sizeLabel(need), free: sizeLabel(free) });
+  t("There is not enough room for it: about {need} are needed and about {free} are free. Free some space, or use a device with more room.", { need: sizeLabel(need), free: sizeLabel(free) });
 
 /** Why the earlier versions did not all come, once the notes are in: a refusal of the history part in its own words; any other code's sentence speaks of a copy
  *  that is empty again, which this one is not, so it is said in general words. One rule for the answer and the refusal. */
@@ -75,8 +75,8 @@ async function historyReason(code: string): Promise<string> {
 /** The browser did not keep what the database now holds (the worker's `kept`): said without a cause the page does not know. `no-storage`: this browser keeps
  *  nothing for the site at all; otherwise it refused the write (full, or site data blocked: it does not say which). */
 const notKeptWords = (detail: string | null): string => detail === "no-storage"
-  ? t("This browser keeps nothing for this site (a private window, or site data turned off), so what the file brought could not be kept. Open Onden in an ordinary window and try again.")
-  : t("This browser did not let Onden store what the file brought, so it was not kept. Free some space or allow this site to keep data, then try again.");
+  ? t("Nothing can be stored here (a private window, or stored data turned off), so what the file brought could not be kept. Open Onden in an ordinary window and try again.")
+  : t("Onden was not allowed to store what the file brought, so it was not kept. Free some space or allow data to be kept, then try again.");
 
 async function refusalMessage(result: Extract<JoinFileResult, { ok: false }>): Promise<string> {
   await ensureWordingFor(result.error);
@@ -248,7 +248,8 @@ export default function BringNotes({ client, interrupted, onLeave }: { client: W
             <p>{t("On your other device open Settings › Your data › Take your notes to another device, make the file, carry it here and choose it below. This device will then have the same notes.")}</p>
             <p>{t("It is a copy: afterwards the two devices do not update each other. Nothing is uploaded anywhere; the file is read on this device.")}</p>
             <p className="bring-notes-fine">{t("Pictures and files added to notes are not in the file yet.")}</p>
-            {storage?.persistent === false && <p className="bring-notes-fine">{t("This browser has not promised to keep this site's data when space runs low. Once the notes are here, download a backup.")}</p>}
+            {storage?.keeper === "android-webview" && <p className="bring-notes-fine">{t("When this device runs low on space, the system may clear the notes kept in this app. Once the notes are here, download a backup.")}</p>}
+            {storage?.keeper === "browser" && storage.persistent === false && <p className="bring-notes-fine">{t("It is not promised that the notes stay when space runs low. Once the notes are here, download a backup.")}</p>}
             <FileInput ref={fileInput} hidden aria-label={t("The file from your other device")} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void take(file); }} />
             <Button type="button" onClick={() => fileInput.current?.click()}>{t("Choose the file from your other device…")}</Button>
             <Button type="button" variant="secondary" onClick={() => void leave()}>{t("Use this device on its own")}</Button>
@@ -308,7 +309,7 @@ export default function BringNotes({ client, interrupted, onLeave }: { client: W
             <p role="status">{phase.refill
               ? t("The earlier versions of your notes are here now. Your notes themselves were not changed.")
               : t("This device now has everything up to the moment the file was made, with the notes' earlier versions. The two devices do not update each other yet.")}</p>
-            {phase.textOnly && <p>{t("The earlier versions of handwriting were left out: this browser keeps only the earlier versions of text when the handwriting's take too much room, and a device that kept only those passes on only those. The earlier versions of your text are here.")}</p>}
+            {phase.textOnly && <p>{t("The earlier versions of handwriting were left out: this device keeps only the earlier versions of text when the handwriting's take too much room, and a device that kept only those passes on only those. The earlier versions of your text are here.")}</p>}
             {phase.leftOut > 0 && <p>{t("{count} earlier versions were not complete on your other device, so they were not brought.", { count: phase.leftOut })}</p>}
             {!phase.refill && <p>{t("From now on, what you write on either device stays only on that device, until the two can exchange changes.")}</p>}
             <Button type="button" onClick={reloadPage}>{t("Open my notes")}</Button>

@@ -20,6 +20,8 @@ type PacedArchive = {
   archive: Readable;
   /** Settles once the zip is done with: finished, failed, or its reader went away. */
   closed: Promise<void>;
+  /** The SHA-256 of every entry written so far, by name (only for `pacedArchive({ sha256: true })`; else empty). */
+  digests: ReadonlyMap<string, string>;
   /** Write a text file. Resolves when it is in the zip and the reader has room for more; rejects (isZipClosed)
    *  once the reader went away or the archive failed, so the producer stops reading the database. */
   addText(name: string, text: string): Promise<void>;
@@ -35,11 +37,12 @@ type PacedArchive = {
   fail(error: Error): void;
 };
 
-export function pacedArchive(): PacedArchive {
-  const zip = writeZip();
+export function pacedArchive({ sha256 = false }: { sha256?: boolean } = {}): PacedArchive {
+  const zip = writeZip({ sha256 });
   return {
     archive: zip.stream,
     closed: zip.closed,
+    digests: zip.digests,
     addText: (name, text) => zip.add(name, text),
     addFile: (name, path) => zip.add(name, createReadStream(path)),
     async addMedia(mediaName, name) {

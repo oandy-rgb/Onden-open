@@ -87,6 +87,10 @@ export type BackupManifest = {
   };
   /** Format 3 only: the version history section (`.onden/history/<note id>.jsonl`). Absent = none, and the version is 2. */
   history?: BackupHistoryInfo;
+  /** The SHA-256 (hex) of every other entry of the zip, by entry name, as written. A restore checks each entry against it
+   *  before anything is written (backend services/backupFile.ts verify); absent in backups made before it existed, which are
+   *  checked by the zip's own CRC-32 alone. The server's reader keeps it out of the manifest it passes on. */
+  sha256?: Record<string, string>;
   /** The sealed (end-to-end encrypted) spaces the backup holds, each with its scheme: written as `{}` today. A restore refuses a backup that names one
    *  (`sealed_space_unsupported`); absent in backups made before the key existed, which read as `{}` (backend spine/spaceSealing.ts). */
   sealing?: Record<string, { scheme: string }>;

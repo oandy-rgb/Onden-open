@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { phoneNotesHome, seedNodes } from "./helpers";
+import { phoneNotesHome, scrollToSidebarRow, seedNodes } from "./helpers";
 
 // Owner report (2026-10-23): after opening a note from the list, the top-left
 // Back must return to the list at the scroll position it was left at (with the
@@ -8,7 +8,7 @@ test.use({ viewport: { width: 390, height: 844 } });
 
 test("mobile: Back from a note returns the list to its scroll position", { tag: "@critical" }, async ({ page }) => {
   const stamp = Date.now();
-  await seedNodes(page, 80, { title: (i) => `BackScroll ${String(i).padStart(3, "0")}`, token: `backscroll-${stamp}` });
+  const ids = await seedNodes(page, 80, { title: (i) => `BackScroll ${String(i).padStart(3, "0")}`, token: `backscroll-${stamp}` });
   // /?view=notes opens the landing note (today's) full screen; the list is one step back.
   await phoneNotesHome(page);
 
@@ -16,8 +16,9 @@ test("mobile: Back from a note returns the list to its scroll position", { tag: 
     .poll(async () => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight))
     .toBeGreaterThan(1200);
   // Scroll to the seeded rows themselves, not to a fixed offset: earlier specs leave any number of other notes
-  // above them, and at a fixed offset the screen can show only those (no row of ours to open).
-  await page.locator("[data-sb-id]").filter({ hasText: /BackScroll/ }).nth(40).evaluate((el) => el.scrollIntoView({ block: "center" }));
+  // above them, and past a few hundred rows only the ones near the screen are drawn.
+  const middle = await scrollToSidebarRow(page, ids[40]);
+  await middle.evaluate((el) => el.scrollIntoView({ block: "center" }));
   const before = await page.evaluate(() => Math.round(window.scrollY));
   expect(before).toBeGreaterThan(1000);
 

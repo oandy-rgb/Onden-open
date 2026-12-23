@@ -70,6 +70,7 @@
    **筆記被丟進垃圾桶**（這台的刪除、白板或標籤合併、或收到別台的修改包）：模組的 `lifecycleCommitted` 節點 hook 在交易提交後關房間，`closed(gone)`，提示「這則筆記被移到垃圾桶，一起編輯結束了」；
    還沒存的字**不寫進**垃圾桶裡的筆記，留在各編輯器（之後的一般儲存會被拒，走既有的拒絕輸入保留）。永久刪除只收已在垃圾桶的筆記，所以碰不到開著的房間；房間也不會在垃圾桶裡的筆記上開（`loadSource` 只讀 live 列）。
 5. 計時：`modules/collab/rooms.ts` 的 `collabTiming`（`closeGraceMs 15 s`、`reconnectGraceMs 20 s`、`recheckMs 2 s`），存檔計時 `ROOM_TIMING`（沒有新修改 **1.5 秒**存一次，持續打字最久 **5 秒**）。
+6. 身分：串流不用通用的身分守望（`holdOpenStream` 的 `ownsIdentity`），成員身分由房間每 5 秒自己複查，被移除的人收到 `closed`（`removed`）訊框。
 
 ## 5. 存進筆記：按作者分段，走 `updateNode`
 

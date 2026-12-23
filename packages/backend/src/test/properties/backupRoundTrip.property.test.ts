@@ -27,7 +27,7 @@ import { roundTripRuns, worldSpec, type WorldSpec } from "../helpers/roundTripAr
 import { buildWorld, freshWorkspace, snapshotWorkspace, type WorldSnapshot } from "../helpers/roundTripWorld.js";
 import { fullBackup, restoreBackup } from "../helpers/roundTripApi.js";
 import { makeSpace } from "../helpers/spaceFixtures.js";
-import { zipEntries } from "../helpers/zipEntries.js";
+import { withoutHashes, zipEntries } from "../helpers/zipEntries.js";
 import { rawZip } from "../helpers/rawZip.js";
 import { seedQ } from "../helpers/seedQ.js";
 import { q } from "../../db.js";
@@ -230,7 +230,7 @@ describe.skipIf(!enabled)("backup → restore into an empty workspace", () => {
   // Compatibility of the sidebar shortcuts (note_pointers), carried in each note's sidecar as `pointers` (the archive version stays 2).
   const shortcutsWorld = () => minimalWorld({ pointers: [{ target: 0, under: 1 }, { target: 1, under: null }] });
   /** The sidecars of `zip` with `change` applied to each note's JSON, the rest of the archive as it was. */
-  const withSidecars = (zip: Buffer, change: (note: Record<string, unknown>) => void) => rawZip([...zipEntries(zip)].map(([name, data]) => {
+  const withSidecars = (zip: Buffer, change: (note: Record<string, unknown>) => void) => rawZip([...withoutHashes(zipEntries(zip))].map(([name, data]) => {
     if (!name.startsWith(".onden/notes/")) return { name, data };
     const note = JSON.parse(data.toString("utf8")) as Record<string, unknown>;
     change(note);

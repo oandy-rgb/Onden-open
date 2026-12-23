@@ -70,7 +70,7 @@ describe("sending an @ai mention", () => {
     expect(JSON.parse(init!.body as string)).toEqual({ node_id: "n1", block_text: "@ai 幫我整理這段" });
     expect(keyOf(posts()[0]!)).toBeTruthy();
     // the card follows the anchor the server made, before the sync has brought it
-    expect(result.current.cards[0]).toMatchObject({ tone: "waiting", text: "已送出，AI 還沒接上。" });
+    expect(result.current.cards[0]).toMatchObject({ tone: "waiting", text: "已送出，還沒有人領走。" });
   });
 
   it("sends the anchor id when the mention's block has one", async () => {

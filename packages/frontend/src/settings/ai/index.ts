@@ -9,7 +9,7 @@ export type { ConnectionDraft, TestedConnection } from "./ApiConnectionForm";
 export { default as ApiRuntimeSetup } from "./ApiRuntimeSetup";
 export { default as ApiSettingsFields, apiSettingsBody, apiSettingsReady, EMPTY_API_SETTINGS, useApiKeys } from "./ApiSettingsFields";
 export type { ApiSettings } from "./ApiSettingsFields";
-export { KeyCard } from "./ConnectionCards";
+export { KeyCard } from "./KeyCard";
 export { default as FreshKey } from "./FreshKey";
 export { MentionSetup, toggleMention, useMentionRunner } from "./HelperMention";
 export { default as PermissionControl, useStandingLabel } from "./PermissionControl";

@@ -43,6 +43,8 @@ const LOADING: OwnerViewsState = { views: [], status: "loading", contentRemovabl
 const states = new Map<string, OwnerViewsState>();
 const listeners = new Set<() => void>();
 const inFlight = new Map<string, Promise<void>>();
+/** The one read queued behind a running read of the owner: every request made while that read runs waits for it. */
+const queued = new Map<string, Promise<void>>();
 
 const keyOf = (owner: ViewOwner) => `${owner.kind}:${owner.id}`;
 const emit = () => listeners.forEach((listener) => listener());
@@ -53,13 +55,29 @@ function put(key: string, next: OwnerViewsState) {
 }
 
 /** Read the owner's views again. One read at a time per owner; a request made
- *  while one is running waits for that one (its answer is at least as new as
- *  the request). A failed read keeps the views already shown. Nothing shown
- *  yet: the list kept with the local copy is shown while the server is asked. */
+ *  while one is running gets one more read after it (the running read may have
+ *  reached the server before the change that asked, e.g. a save that landed
+ *  during it), shared by every request made meanwhile, so the answer is at
+ *  least as new as the request. The returned promise settles when the read that
+ *  answers this request has ended: with nothing running, that read; with one
+ *  running, the queued read after it (so an awaiting caller, e.g. a page opening
+ *  the view it just made, waits for up to two reads, each ended by the read
+ *  deadline at worst). It never rejects. A failed read keeps the views already shown.
+ *  Nothing shown yet: the list kept with the local copy is shown while the
+ *  server is asked. */
 export function reloadOwnerViews(owner: ViewOwner): Promise<void> {
   const key = keyOf(owner);
   const running = inFlight.get(key);
-  if (running) return running;
+  if (running) {
+    const next = queued.get(key);
+    if (next) return next;
+    const after = running.then(() => {
+      queued.delete(key);
+      return reloadOwnerViews(owner);
+    });
+    queued.set(key, after);
+    return after;
+  }
   let answered = false;
   if (!states.get(key)?.views.length) {
     void localCopy.keptList(`views:${key}`).then((kept) => {
@@ -77,7 +95,12 @@ export function reloadOwnerViews(owner: ViewOwner): Promise<void> {
       // one restored from an older event still shows as a table.
       const views = (Array.isArray(reply?.views) ? reply.views : [])
         .map((view) => (view.layout as string) === "list" ? { ...view, layout: "table" as const } : view);
-      put(key, { views, status: "ready", contentRemovable: reply?.content_tab_removable === true });
+      // A read is queued behind this one because something changed after it was asked for: this answer may be
+      // older than that change, so a page already showing a list waits for the queued read instead of
+      // stepping back to it for a moment.
+      if (!(queued.has(key) && states.get(key)?.status === "ready")) {
+        put(key, { views, status: "ready", contentRemovable: reply?.content_tab_removable === true });
+      }
       // No local copy (memory-only device) or a failed save: the next start asks the server again.
       void localCopy.keepList(`views:${key}`, views).catch(() => {});
     } catch {
@@ -100,6 +123,7 @@ export function peekOwnerViews(owner: ViewOwner): readonly SavedView[] {
 export function resetOwnerViews(): void {
   states.clear();
   inFlight.clear();
+  queued.clear();
   emit();
 }
 

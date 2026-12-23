@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { WriteActionError, reportWriteFailure, writeFailureMessage } from "./writeErrors";
 import { addNode, addNodeTag, dropNode, dropNodeAttr, patchNode, setNodeAttr } from "./storeOps";
 import { type WriteRequest, type WriteResult } from "./writeQueue";
+import type { KeptWrite } from "./keptWrites";
 import { preserveDirectRejection } from "./writeRecovery";
 import { optimisticFields } from "./optimisticFields";
 import { makeWriteLifecycle } from "./writeLifecycle";
@@ -23,7 +24,9 @@ type NoteWriteOptions = { cursorState?: CursorState; baseMarkdown?: string; keep
   /** The version of the note's text `baseMarkdown` is, when the caller knows it (the editor's base: lib/data/bodyVersions.ts); sent as `based_on_version`. */
   basedOnVersion?: string;
   /** The editor's own edits since the base (lib/editorChangeLog.ts); the server uses them to move block anchors. */
-  bodyChange?: { changes: unknown; device: string } };
+  bodyChange?: { changes: unknown; device: string };
+  /** The patch's queue row, written while it waited (keptWrites.ts): it is sent under that row's key. */
+  kept?: KeptWrite };
 /** A note's first value for one attribute, written with the note itself. */
 export type InitialAttribute = { key: string; value: string; value_type?: "text" | "number" | "date" | "bool" | "node_ref"; is_inheritable?: boolean };
 /** A tab a note is made with (POST /api/nodes `views`; backend noteViews.ts newNoteViewsSchema): a saved view of the note. */
@@ -240,18 +243,29 @@ export function makeNoteWriter(ctx: DataCtx) {
     }, () => ctx.setData(state => dropNode(state, node.id)), { created: true });
   }
 
-  async function change(id: string, changes: NotePatch, options: NoteWriteOptions = {}, promote = false): Promise<NoteResult> {
-    const request: WriteRequest = {
+  function writeRequest(id: string, changes: NotePatch, options: NoteWriteOptions, promote: boolean): WriteRequest {
+    return {
       method: promote ? "POST" : "PATCH", path: `/api/nodes/${id}${promote ? "/promote" : ""}`,
       body: promote ? null : JSON.stringify({ ...changes, ...(changes.markdown !== undefined ? { return_tasks: true } : {}), cursor_state: options.cursorState, base_markdown: options.baseMarkdown, ...(options.basedOnVersion && options.baseMarkdown !== undefined ? { based_on_version: options.basedOnVersion } : {}), ...(options.bodyChange ? { body_change: options.bodyChange } : {}) }),
       init: { keepalive: options.keepalive },
     };
+  }
+
+  /** The request `patch` would send now, for a row kept before it is made; null when `patch` would refuse it here. */
+  function patchRequest(id: string, changes: NotePatch, options: NoteWriteOptions = {}): WriteRequest | null {
+    return nodeOf(ctx.data, id) && !sizeRefusal(changes) ? writeRequest(id, changes, options, false) : null;
+  }
+
+  async function change(id: string, changes: NotePatch, options: NoteWriteOptions = {}, promote = false): Promise<NoteResult> {
+    const request = writeRequest(id, changes, options, promote);
+    const { kept } = options;
     const previous = nodeOf(ctx.data, id);
     if (!previous) {
+      void kept?.drop();
       return refuseUnsent(new WriteActionError(t("This note is no longer available. Keep your draft and reopen the note.")), request);
     }
     const tooBig = sizeRefusal(changes);
-    if (tooBig) return refuseUnsent(tooBig, request);
+    if (tooBig) { void kept?.drop(); return refuseUnsent(tooBig, request); }
     if (changes.parent_id === id) {
       // A note under itself is nothing the server keeps (it reads it as "top level"): not drawn, not sent.
       const error = new WriteActionError(t(SERVER_ERROR_MESSAGES.parent_cycle!));
@@ -262,7 +276,14 @@ export function makeNoteWriter(ctx: DataCtx) {
     const optimistic = { ...previous, ...changes };
     ctx.setData((state) => patchNode(state, id, changes));
     const before = Object.fromEntries(Object.keys(changes).map((key) => [key, previous[key as keyof ContentNode]]));
-    return commit(id, optimistic, request, () => reconcile(id, optimistic, before), { settle, changedFields: Object.keys(changes) });
+    if (kept) {
+      // Before this write's own record (same chain): the kept row becomes this request, under the key it is sent with.
+      request.idemKey = kept.idemKey;
+      void kept.rewrite(request, { asSave: true });
+    }
+    const write = commit(id, optimistic, request, () => reconcile(id, optimistic, before), { settle, changedFields: Object.keys(changes) });
+    kept?.follow(write);
+    return write;
   }
 
   async function remove(id: string): Promise<NoteResult | null> {
@@ -287,7 +308,7 @@ export function makeNoteWriter(ctx: DataCtx) {
   }
 
   return {
-    create, duplicate, remove,
+    create, duplicate, remove, patchRequest,
     patch: (id: string, changes: NotePatch, options?: NoteWriteOptions) => change(id, changes, options),
     promote: (id: string) => change(id, { hidden: false }, undefined, true),
   };

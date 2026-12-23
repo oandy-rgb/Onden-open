@@ -544,7 +544,17 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（148）
+## 共用邏輯（151）
+
+### 改名後讓別篇的 [[舊名]] 可以繼續連得到（提議加成別名）
+
+- 入口：`frontend/src/lib/data/renameStart.ts`（`renameStarts`）　項目 `rename-old-name`
+- 寫法：`import { domainContext } from "./lib/data/domainWriters";
+import { renameStarts } from "./lib/data/renameStart";
+const settled = renameStarts(domainContext, "note-id"); // 改標題之前
+void settled(); // 寫入新標題、改名穩定之後`
+- 取代：各個改名入口各自找反向連結、各自寫 aliases
+- 為什麼：[[名稱]] 依名稱解析，改名會讓舊名連結斷掉；只有使用者按下才寫別名。
 
 ### 取得目前窗格的白板與選取
 
@@ -761,6 +771,20 @@ export const makeNote = (file: File, upload: () => Promise<string>, notify: (mes
 - 守門：`fe-platform-global:IntersectionObserver`
 - 為什麼：元素進出畫面要通知時用它；各開各的 IntersectionObserver 很難保證都有拿掉。
 
+### 要讓手指左右一滑換到上一個或下一個（週、月、天、文章）
+
+- 入口：`frontend/src/hooks/useSwipe.ts`（`useSwipe`）；`frontend/src/lib/swipe.ts`（`swipeIntent`）　項目 `swipe`
+- 寫法：`import { useSwipe } from "./hooks/useSwipe";`
+- 取代：各自量 touchstart／touchend 的位移與門檻
+- 為什麼：useSwipe 擋掉不是翻頁的手勢：螢幕邊緣的系統返回、先按住的長按與拖曳、面板裡的觸控、能左右捲的區塊。只要判斷一次觸控算不算滑動用 swipeIntent。
+
+### 要讓自己有左右欄的全頁功能用頂欄的兩格開關收合
+
+- 入口：`frontend/src/lib/pageColumns.ts`（`usePageColumns`、`useShownPageColumns`）　項目 `page-columns`
+- 寫法：`import { usePageColumns } from "./lib/pageColumns";`
+- 取代：頁面自己再放一套收合鈕，或讓頂欄、useWorkspacePanes 認得某個頁面
+- 為什麼：頁面交出兩欄的名稱、開關狀態與切換；頂欄按鈕、快捷鍵與指令面板自動跟著，並排時只聽作用中的窗格。開關由頁面自己記住。
+
 ### 要在拖曳時鎖住指標（pointer capture）與判斷拖曳門檻
 
 - 入口：`frontend/src/lib/pointerDrag.ts`（`capturePointer`、`DRAG_SLOP_PX`）；`frontend/src/lib/pointerDragSession.ts`（`trackPointerDrag`、`closestAtPoint`）　項目 `pointer-drag`
@@ -848,7 +872,7 @@ if (isTemporarySession()) { /* 不寫任何持久儲存 */ }`
 - 守門：`guard:dup-b2-interaction-b`
 - 為什麼：輸入框配清單用方向鍵選時用它（搜尋、指令面板、`((`），上下到底的行為才一致。
 
-### 要在輸入停下來後自動存檔
+### 要在輸入停下來後自動存檔（連續打字最晚 5 秒也會存）
 
 - 入口：`frontend/src/lib/persistScheduler.ts`（`createSaveDebounce`、`SAVE_DEBOUNCE_MS`）　項目 `autosave-debounce`
 - 寫法：`import { createSaveDebounce } from "./lib/persistScheduler";`
@@ -2441,7 +2465,7 @@ for (const entry of zip.entries) for await (const chunk of await zip.openEntry(e
 zip.close();`
 - 取代：各自 import archiver／yauzl／fflate、瀏覽器版另寫一份替身（拒絕規則分岔）、用 unzipSync 把整包讀進記憶體
 - 守門：`be-zip`
-- 為什麼：伺服器與瀏覽器版共用同一份 zip 程式（fflate 壓縮、解壓）：寫的時候一個檔一個檔串流、讀者跟不上就等，超過 4 GiB 或 65,535 個檔自動寫 ZIP64；讀的時候先檢查整個中央目錄（絕對路徑、..、反斜線、壞掉的標頭、ZIP64 欄位），再一塊一塊解壓並核對宣告的大小。備份格式本身的規則（哪些檔名、大小上限、壓縮比、符號連結、重複）在 backupFile.ts。
+- 為什麼：伺服器與瀏覽器版共用同一份 zip 程式（fflate 壓縮、解壓）：寫的時候一個檔一個檔串流、讀者跟不上就等，超過 4 GiB 或 65,535 個檔自動寫 ZIP64；讀的時候先檢查整個中央目錄（絕對路徑、..、反斜線、壞掉的標頭、ZIP64 欄位），再一塊一塊解壓並核對宣告的大小。讀的每個檔串流讀完就核對過 CRC-32（`ZipEntry.crc32`），寫的時候 `writeZip({ sha256: true })` 另外算每個檔的 SHA-256（`digests`，備份的 manifest 用）。備份格式本身的規則（哪些檔名、大小上限、壓縮比、符號連結、重複、整包損壞檢查 `verify()`）在 backupFile.ts。
 
 ### 要把筆記的版本歷史寫進備份、算出它有多大，或把備份裡的版本歷史帶進新工作區
 

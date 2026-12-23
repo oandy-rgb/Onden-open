@@ -33,7 +33,7 @@
 
 ## 1. 每次存檔送出什麼
 
-- 編輯器停手 1.5 秒存一次（`packages/frontend/src/lib/persistScheduler.ts:39`，`SAVE_DEBOUNCE_MS.overview`，每打一個字重新計時，沒有最長等待）。
+- 編輯器停手 1.5 秒存一次（`packages/frontend/src/lib/persistScheduler.ts:39`，`SAVE_DEBOUNCE_MS.overview`，每打一個字重新計時；2026-12-22 起連續打字不停時最晚 5 秒存一次，`SAVE_MAX_WAIT_MS`）。
   一次停手送一次。
 - 寫入者組的請求是**整份本文＋整份基準**（`packages/frontend/src/lib/data/noteWriter.ts:236`，基準來自 `packages/frontend/src/lib/data/draftActions.ts:316-320`）：2,130 KB。
 - 真正送出去前，寫入佇列把它換成差異（`packages/frontend/src/lib/data/writeQueue.ts:54`、`:122` → `packages/frontend/src/lib/data/patchedBody.ts:55`）：

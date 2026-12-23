@@ -73,7 +73,7 @@ test.describe("desktop: Ctrl/Cmd+click", () => {
     await expect(page.locator(".cm-content").first()).toContainText("Second paragraph.");
     // The open right side is kept for the account (a server pref): close it so
     // later specs start on one pane.
-    await page.locator(".app-topbar").getByRole("button", { name: "Close the right side" }).click();
+    await page.locator(".app-topbar [data-pane-close]").click();
     await expect(right).toHaveCount(0);
   });
 

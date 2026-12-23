@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Copy } from "lucide-react";
 
 import { confirmDialog } from "../../components/ConfirmDialog";
@@ -36,16 +36,19 @@ export default function ConnectionCodeSteps({ fresh, onDone }: {
 }) {
   const t = useT();
   const [copied, setCopied] = useState(false);
+  const shown = useRef<HTMLElement>(null);
+  // A code made from a card further down the page is drawn at its top: bring it into view.
+  useEffect(() => { if (fresh?.plaintext) shown.current?.scrollIntoView?.({ block: "nearest" }); }, [fresh?.plaintext]);
 
   async function leave() {
     if (!copied && !(await confirmDialog(
-      t("You haven't copied the connection code yet, and it can't be shown again. If you lose it, revoke it on the AI's card and make another. Leave anyway?"),
+      t("You haven't copied the connection code yet, and it can't be shown again. If you lose it, make a new one on the AI's card. Leave anyway?"),
       { confirmLabel: t("Leave without copying"), danger: true }))) return;
     onDone?.();
   }
 
   return (
-    <section className="ai-steps" role={fresh ? "status" : "group"} aria-label={fresh ? t("Connection code of {name}", { name: fresh.aiName }) : t("How to connect")}>
+    <section ref={shown} className="ai-steps" role={fresh ? "status" : "group"} aria-label={fresh ? t("Connection code of {name}", { name: fresh.aiName }) : t("How to connect this AI")}>
       {fresh && (
         <header className="ai-steps-head">
           <strong>{t("Connection code of {name}", { name: fresh.aiName })}</strong>
@@ -54,7 +57,7 @@ export default function ConnectionCodeSteps({ fresh, onDone }: {
       )}
       <ol>
         <li>
-          {fresh ? t("Copy the connection code.") : t("Use the connection code you copied when it was made. Lost it? Choose “Revoke code”, then “Change connection”, to make another.")}
+          {fresh ? t("Copy the connection code.") : t("Use the connection code you copied when it was made. Lost it? Choose “Lost the code? Make a new one”.")}
           {fresh && <CopyBlock value={fresh.plaintext} label={t("Copy connection code")} what="key" primary={!copied} onCopied={() => setCopied(true)} />}
         </li>
         <li>
@@ -63,8 +66,31 @@ export default function ConnectionCodeSteps({ fresh, onDone }: {
         </li>
         <li>{t("When it asks for a key or token, paste the connection code.")}</li>
       </ol>
-      <p className="ai-steps-note">{t("Using Onden's tools from your AI software works right away. Questions you ask inside Onden (in a note's AI tab, or with @) are answered only when a program on one of your computers keeps fetching them; a connection with just the address and code never does that by itself, so those questions wait and then fail. The self-hosting guide “Let an AI pick up work on its own machine” shows how.")}</p>
+      <p className="ai-steps-note">{t("This is enough for your AI software to use your notes. For questions you ask inside Onden, a computer also has to run the answering program: the AI’s card says how.")}</p>
       {fresh && onDone && <div className="ai-steps-actions"><Button variant="secondary" size="sm" className="ai-touch" onClick={() => void leave()}>{t("Done")}</Button></div>}
+    </section>
+  );
+}
+
+/** How to have a question asked inside Onden answered by the owner's own AI: a computer keeps fetching the questions.
+ *  Two ways, both with the AI's connection code: the desktop app's own switch, or the program on a server. */
+export function AnsweringSteps() {
+  const t = useT();
+  const command = `node packages/ai-answerer/bin/onden-ai-answerer.mjs run --server ${pageOrigin()} --key-file ai.key`;
+  return (
+    <section className="ai-steps" role="group" aria-label={t("How to let it answer")}>
+      <p className="ai-steps-note">{t("On a computer that stays on, with an AI tool installed and signed in:")}</p>
+      <ol>
+        <li>{t("Open the Onden desktop app there, then Settings › AI.")}</li>
+        <li>
+          {t("Under “Another Onden server”, enter this address and this AI's connection code (lost it? make a new one).")}
+          <CopyBlock value={pageOrigin()} label={t("Copy address")} what="link" primary={false} />
+        </li>
+        <li>{t("Keep the app open. It answers while it is running.")}</li>
+      </ol>
+      <p className="ai-steps-note">{t("No desktop app, such as on a server: get Onden's program files (Node.js 20 or newer), save the connection code in a file named ai.key that only you can read, and run:")}</p>
+      <CopyBlock value={command} label={t("Copy command")} what="link" primary={false} />
+      <p className="ai-steps-note">{t("The self-hosting guide “Let an AI pick up work on its own machine” has the details.")}</p>
     </section>
   );
 }

@@ -7,6 +7,16 @@
   ],
   "entries": [
     {
+      "id": "rename-old-name",
+      "need": "改名後讓別篇的 [[舊名]] 可以繼續連得到（提議加成別名）",
+      "area": "共用邏輯",
+      "entry": [{ "file": "packages/frontend/src/lib/data/renameStart.ts", "exports": ["renameStarts"] }],
+      "use": "import { domainContext } from \"./lib/data/domainWriters\";\nimport { renameStarts } from \"./lib/data/renameStart\";\nconst settled = renameStarts(domainContext, \"note-id\"); // 改標題之前\nvoid settled(); // 寫入新標題、改名穩定之後",
+      "replaces": "各個改名入口各自找反向連結、各自寫 aliases",
+      "rules": [],
+      "why": "[[名稱]] 依名稱解析，改名會讓舊名連結斷掉；只有使用者按下才寫別名。"
+    },
+    {
       "id": "board-pane",
       "need": "取得目前窗格的白板與選取",
       "area": "共用邏輯",
@@ -1608,6 +1618,31 @@
       "why": "元素進出畫面要通知時用它；各開各的 IntersectionObserver 很難保證都有拿掉。"
     },
     {
+      "id": "swipe",
+      "need": "要讓手指左右一滑換到上一個或下一個（週、月、天、文章）",
+      "area": "共用邏輯",
+      "entry": [
+        { "file": "packages/frontend/src/hooks/useSwipe.ts", "exports": ["useSwipe"] },
+        { "file": "packages/frontend/src/lib/swipe.ts", "exports": ["swipeIntent"] }
+      ],
+      "use": "import { useSwipe } from \"./hooks/useSwipe\";",
+      "replaces": "各自量 touchstart／touchend 的位移與門檻",
+      "rules": [],
+      "why": "useSwipe 擋掉不是翻頁的手勢：螢幕邊緣的系統返回、先按住的長按與拖曳、面板裡的觸控、能左右捲的區塊。只要判斷一次觸控算不算滑動用 swipeIntent。"
+    },
+    {
+      "id": "page-columns",
+      "need": "要讓自己有左右欄的全頁功能用頂欄的兩格開關收合",
+      "area": "共用邏輯",
+      "entry": [
+        { "file": "packages/frontend/src/lib/pageColumns.ts", "exports": ["usePageColumns", "useShownPageColumns"] }
+      ],
+      "use": "import { usePageColumns } from \"./lib/pageColumns\";",
+      "replaces": "頁面自己再放一套收合鈕，或讓頂欄、useWorkspacePanes 認得某個頁面",
+      "rules": [],
+      "why": "頁面交出兩欄的名稱、開關狀態與切換；頂欄按鈕、快捷鍵與指令面板自動跟著，並排時只聽作用中的窗格。開關由頁面自己記住。"
+    },
+    {
       "id": "pointer-drag",
       "need": "要在拖曳時鎖住指標（pointer capture）與判斷拖曳門檻",
       "area": "共用邏輯",
@@ -1863,7 +1898,7 @@
     },
     {
       "id": "autosave-debounce",
-      "need": "要在輸入停下來後自動存檔",
+      "need": "要在輸入停下來後自動存檔（連續打字最晚 5 秒也會存）",
       "area": "共用邏輯",
       "entry": [
         {
@@ -5915,7 +5950,7 @@
       "rules": [
         "be-zip"
       ],
-      "why": "伺服器與瀏覽器版共用同一份 zip 程式（fflate 壓縮、解壓）：寫的時候一個檔一個檔串流、讀者跟不上就等，超過 4 GiB 或 65,535 個檔自動寫 ZIP64；讀的時候先檢查整個中央目錄（絕對路徑、..、反斜線、壞掉的標頭、ZIP64 欄位），再一塊一塊解壓並核對宣告的大小。備份格式本身的規則（哪些檔名、大小上限、壓縮比、符號連結、重複）在 backupFile.ts。"
+      "why": "伺服器與瀏覽器版共用同一份 zip 程式（fflate 壓縮、解壓）：寫的時候一個檔一個檔串流、讀者跟不上就等，超過 4 GiB 或 65,535 個檔自動寫 ZIP64；讀的時候先檢查整個中央目錄（絕對路徑、..、反斜線、壞掉的標頭、ZIP64 欄位），再一塊一塊解壓並核對宣告的大小。讀的每個檔串流讀完就核對過 CRC-32（`ZipEntry.crc32`），寫的時候 `writeZip({ sha256: true })` 另外算每個檔的 SHA-256（`digests`，備份的 manifest 用）。備份格式本身的規則（哪些檔名、大小上限、壓縮比、符號連結、重複、整包損壞檢查 `verify()`）在 backupFile.ts。"
     },
     {
       "id": "be-backup-history",

@@ -116,7 +116,7 @@ export async function apiOnError(err: Error, c: Context): Promise<Response> {
   if (err instanceof TagCreateRefusal) return c.json({ error: err.code, detail: err.message }, 409);
   if (err instanceof TagNameShapeError) return c.json({ error: "tag_name_invalid", detail: err.message }, 400);
   if (err instanceof InviteError) return c.json({ error: err.code }, err.status);
-  if (err instanceof BackupFileError) return c.json({ error: err.code, entry: err.entry }, err.status);
+  if (err instanceof BackupFileError) return c.json({ error: err.code, entry: err.entry, part: err.part ?? undefined }, err.status);
   if (err instanceof BackupUploadNotFound) return c.json({ error: "upload_not_found" }, 404);
   if (err instanceof BackupRestoreRefusal) return c.json({ error: err.code }, err.status);
   if (isTagNameConflict(err)) {

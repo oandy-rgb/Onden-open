@@ -41,7 +41,7 @@ export type ToastKind = "success" | "error" | "info" | "warning";
 // computes the intended lifetime here, severity-scaled.
 /** `inDialog`: the answer to something the person just did inside the open dialog (a file that was downloaded from
  *  Settings), so it shows there instead of waiting for the dialog to close (ToastStack). */
-export type Toast = { id: string; message: string; kind: ToastKind; duration: number; action?: ToastAction; inDialog?: boolean; working?: boolean };
+export type Toast = { id: string; message: string; kind: ToastKind; duration: number; action?: ToastAction; inDialog?: boolean; working?: boolean; onDismiss?: () => void };
 // "rejected" = saving failed (server rejection or local queue persistence).
 // Keep Retry enabled and the draft intact; the error/recovery surface explains
 // the cause. "saved" requires server or durable queue acknowledgement.
@@ -319,13 +319,15 @@ export function addToast(
   message: string,
   kind: ToastKind = "success",
   action?: ToastAction,
-  options?: { inDialog?: boolean },
+  /** `id`: a notice that replaces the one of the same id. `sticky`: stays until pressed or dismissed.
+   *  `onDismiss`: the person closed it with ✕ (not when it expires or is replaced). */
+  options?: { inDialog?: boolean; id?: string; sticky?: boolean; onDismiss?: () => void },
 ): void {
-  const id = Math.random().toString(36).slice(2);
-  const duration = toastDuration(message, kind, action);
+  const id = options?.id ?? Math.random().toString(36).slice(2);
+  const duration = options?.sticky ? 0 : toastDuration(message, kind, action);
   // The same message still on screen is one notice, not a stack of repeats.
   if (!action && getAppState().toasts.some((toast) => toast.message === message && toast.kind === kind && !toast.action)) return;
-  setAppState((s) => ({ toasts: [...s.toasts, { id, message, kind, duration, action, ...(options?.inDialog ? { inDialog: true } : {}) }] }));
+  setAppState((s) => ({ toasts: [...s.toasts.filter((toast) => toast.id !== id), { id, message, kind, duration, action, onDismiss: options?.onDismiss, ...(options?.inDialog ? { inDialog: true } : {}) }] }));
 }
 
 /** A press whose answer takes a while (publishing, a large download): one notice that says it is working, then turns

@@ -1969,6 +1969,8 @@ pre {
      instead of stretching the row (touch keeps its larger ::after hit area). */
   margin-block: -6px;
   padding: 0;
+  display: grid;
+  place-items: center;
   border: none;
   border-radius: var(--ac-radius-sm);
   color: inherit;
@@ -2015,7 +2017,8 @@ pre {
   :root:has(.failed-write-recovery:not(.fwr-collapsed)) .toast-stack {
     bottom: calc(var(--mobile-bottom-clearance, 70px) + 40dvh + 16px + var(--onden-safe-bottom));
   }
-  .toast-dismiss { width: 44px; height: 44px; }
+  /* At the notice's right edge, over its padding. */
+  .toast-dismiss { width: 44px; height: 44px; margin-inline-end: calc(-1 * var(--ac-space-5)); }
   .toast-action { min-height: 44px; }
 }
 

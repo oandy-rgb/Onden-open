@@ -3,7 +3,7 @@ import { useStableCallback } from "./useStableCallback";
 import { functionPageTarget, navigate, setGraphFocus, stepPaneEntry, useGraphFocus } from "./useUrlLocation";
 import { onPaneDelete } from "../lib/historyIntent";
 import { neighborAfterDelete } from "../lib/childOrder";
-import { addToast, isNoteGone, setSelectedId, useAllNodes, useNoteGone } from "../lib/appStore";
+import { addToast, isNoteGone, setOverviewView, setSelectedId, useAllNodes, useNoteGone } from "../lib/appStore";
 import { dayNotes } from "../lib/data";
 import { t } from "../lib/i18n";
 import { CONTENT_TAB, activeTabKey } from "../lib/viewTabs";
@@ -42,7 +42,7 @@ type Args = {
 };
 
 /** Side by side, for the workspace: what the left pane shows, and the
- *  operations that open, swap and close the right one. Every entry — a drop,
+ *  operations that open, swap and close pages. Every entry — a drop,
  *  a tab's menu, the shortcut, a Ctrl-click — ends in these, so the rules
  *  (two sides, no pair that would overwrite or repeat) live once. */
 export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, openNote, selectTab, openModuleScreen, openTab }: Args) {
@@ -104,8 +104,7 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
   // The existing left/right trails belong to the two mounted hosts A/B. Only
   // screen coordinates, explicit destinations and the address use visual order.
   // The order is the store's, so applying an address (which names the panes in
-  // screen order) ends a swap too. Closing always closes the second pane B,
-  // wherever it is shown: the other keeps its editor.
+  // screen order) ends a swap too.
   const swapped = !!stored.swappedRight && !!split.right;
   // The saved order names the workspace's page, so it follows the workspace while swapped. Every render: `left` is
   // rebuilt each time and the store ignores one it already has.
@@ -114,12 +113,15 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
 
   // Observe the committed pages, including moves from local links. The shell only
   // chooses a destination (openActiveNote(id)); explicit drops still name a side.
-  const [pair, setPair] = useState(() => ({ left: start(left), right: start(split.right), active: "left" as Side }));
-  const together = !!split.right && !!pair.right.location;
+  // `moved` counts the pages that moved from B into the workspace (closeActive). Such a page stays a page of its own
+  // afterwards: its trail and reading place keep working without a second pane.
+  const [pair, setPair] = useState(() => ({ left: start(left), right: start(split.right), active: "left" as Side, moved: 0 }));
+  const kept = !phone && pair.moved > 0;
+  const together = pair.moved > 0 || (!!split.right && !!pair.right.location);
   const l = together ? visit(pair.left, left) : pair.left;
   const r = visit(pair.right, split.right);
   if (l !== pair.left || r !== pair.right) setPair(together ? { ...pair, left: l, right: r }
-    : { left: start(left), right: start(split.right), active: "left" });
+    : { left: start(left), right: start(split.right), active: "left", moved: 0 });
   const active = pair.active;
   const activate = useStableCallback((side: Side) => {
     if (split.right && side !== active) setPair({ ...pair, active: side });
@@ -150,7 +152,8 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
     let destination = remaining.pop();
     while (destination?.location.kind === "note" && isNoteGone(destination.location.id)) destination = remaining.pop();
     if (!destination || !trail.location) {
-      if (direction === "forward") return false;
+      // With no second pane left to close, the address has the step.
+      if (direction === "forward" || !split.right) return false;
       closeRight();
       return true;
     }
@@ -163,6 +166,19 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
   });
   const goBack = useStableCallback(() => { if (!stepPaneEntry("back")) navigate(() => step("back"), { history: "replace" }); });
   const goForward = useStableCallback(() => { if (!stepPaneEntry("forward")) navigate(() => step("forward"), { history: "replace" }); });
+  /** ✕: close the page in use; the other one stays as it was, wherever either is shown. */
+  const closeActive = useStableCallback(() => {
+    const target = split.right;
+    if (!target || active === "right") { closeRight(); return; }
+    // The page to keep is the second pane's. The workspace takes it over, with its trail and reading place (which
+    // the second pane fills in as it unmounts, before the workspace's page mounts from them).
+    navigate(() => {
+      setPair({ left: { ...pair.right, location: target }, right: start(null), active: "left", moved: pair.moved + 1 });
+      if (pair.right.place.mode) setOverviewView(pair.right.place.mode);
+      openLeft(target);
+      setRight(null);
+    }, { history: "replace" });
+  });
   const history = { goBack, canGoBack: true, goForward, canGoForward: pair[active].forward.length > 0 };
   const swap = useStableCallback(() => {
     if (!split.right || !leftRef.current) return;
@@ -224,14 +240,19 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
   }), [openOn, swapped, swap, split.right]);
 
   return {
-    placeA: pair.left.place, placeB: pair.right.place,
+    /** The workspace page's reading place; null while it is an ordinary single page. A new `placeKey` mounts that page
+     *  afresh from the place. */
+    placeA: split.right || kept ? pair.left.place : null, placeKey: pair.moved, kept,
+    placeB: pair.right.place,
+    /** The page ✕ closes. */
+    activePage: activeRight ?? left,
     active, activate, activeRight, capture, openActiveNote, openActivePage, history, swapped,
     /** Passed to useUrlSync: follows the pane whenever desktop has a right pane, even before width is measured. */
-    paneStep: !phone && split.right !== null ? step : undefined,
+    paneStep: !phone && (split.right !== null || kept) ? step : undefined,
     /** The board an action in the active pane may write to: the left's open board only while the left is active
      *  (a note made on the right must not become a card on the left's board). */
     boardOnActiveSide: <T,>(leftBoard: T | null): T | null => activeRight ? null : leftBoard,
-    split, phone, left, openOn, openRight, closeRight, swap, linkDestination, toggleCurrent, openLeft,
+    split, phone, left, openOn, openRight, closeActive, swap, linkDestination, toggleCurrent, openLeft,
     /** A tab's menu 「在這裡看／開在右邊」 for the note on the left. */
     openTabOnRight: (noteId: string, tab: string) => openRight({ kind: "note", id: noteId, tab }),
   };

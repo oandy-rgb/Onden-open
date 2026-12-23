@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { flattenSidebarTree, groupRootsBySpace, sidebarWindow } from "../lib/sidebarFlatten";
+import { flattenSidebarTree, groupRootsBySpace, sidebarRowPitch, sidebarWindow } from "../lib/sidebarFlatten";
 import type { ContentNode, NotePointer } from "../lib/api";
 
 const n = (id: string, parent: string | null = null) =>
@@ -59,5 +59,20 @@ describe("sidebarWindow", () => {
 
   it("treats an unmeasured pitch as 1 px instead of dividing by zero", () => {
     expect(sidebarWindow(10, 0, 5, 0, 0)).toEqual({ start: 0, end: 5 });
+  });
+});
+
+describe("sidebarRowPitch", () => {
+  const tops = (...gaps: number[]) => gaps.reduce((out, gap) => [...out, out[out.length - 1] + gap], [100]);
+
+  it("is the same whether or not a taller space heading is among the rendered rows", () => {
+    // A changing answer re-windows the list, which changes what is rendered, which changes the answer.
+    expect(sidebarRowPitch(tops(46, 46, 46, 46))).toBe(46);
+    expect(sidebarRowPitch(tops(46, 90, 46, 90, 46))).toBe(46);
+  });
+
+  it("has no answer for fewer than two rows", () => {
+    expect(sidebarRowPitch([100])).toBeNull();
+    expect(sidebarRowPitch([])).toBeNull();
   });
 });

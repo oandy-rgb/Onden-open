@@ -45,10 +45,10 @@ it("each pane retraces its own surviving visits after swaps, shared notes and de
       act(() => view().activate(side));
       act(() => view().openActiveNote(id));
       if (log[side].at(-1)!.id !== id) log[side].push({ id, visit: ++serial });
-      place(side).scroll = { view: "editor", y: log[side].at(-1)!.visit };
+      place(side)!.scroll = { view: "editor", y: log[side].at(-1)!.visit };
     };
     try {
-      for (const side of sides) place(side).scroll = { view: "editor", y: log[side][0]!.visit };
+      for (const side of sides) place(side)!.scroll = { view: "editor", y: log[side][0]!.visit };
       for (const move of moves) {
         if (move.swap) swap();
         open(move.side, move.id);
@@ -69,7 +69,7 @@ it("each pane retraces its own surviving visits after swaps, shared notes and de
           const expected = log[side][index[side]]!;
           const actual = side === "left" ? view().left : view().split.right;
           expect(actual?.kind === "note" && actual.id).toBe(expected.id);
-          expect(place(side).scroll?.y).toBe(expected.visit);
+          expect(place(side)!.scroll?.y).toBe(expected.visit);
         }
       };
       const walk = (side: Side, direction: "back" | "forward") => {

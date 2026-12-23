@@ -14,14 +14,14 @@
 // Field choices = the supertag's schema field keys + the built-in columns the
 // executor whitelists for sort (title / updated_at / created_at / sort_order).
 
-import type { FilterOpName } from "@onden/markdown";
-import { BUILT_IN_SORT_FIELDS } from "@onden/markdown/contract";
+import { type FilterOpName } from "@onden/markdown";
+import { BUILT_IN_SORT_FIELDS, canonicalJson } from "@onden/markdown/contract";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createSaveDebounce, SAVE_DEBOUNCE_MS } from "../../lib/persistScheduler";
+import { SAVE_DEBOUNCE_MS } from "../../lib/persistScheduler";
 import { onPageHide } from "../../lib/pageHide";
 import { fieldDisplayName } from "../viewLayoutKit";
 import { Plus, Trash2, Filter, ArrowUpDown, Rows3 } from "lucide-react";
-import { viewWriter, writeErrors, type ViewOwner } from "../../lib/data";
+import { createAutosave, viewWriter, writeErrors, type ViewOwner } from "../../lib/data";
 import type { SavedView } from "./CollectionView";
 import { useT } from "../../lib/i18n";
 import EmptyState from "../EmptyState";
@@ -73,57 +73,89 @@ export default function ViewBuilder({ owner, view, fieldKeys, onSaved, nameAfter
   const [sorts, setSorts] = useState<SortClause[]>(() => (view.sorts as SortClause[]) ?? []);
   const [groupBy, setGroupBy] = useState<string | null>(view.group_by ?? null);
   const [totals, setTotals] = useState(view.layout_config?.aggregates === true);
-  const [status, setStatus] = useState<"idle" | "saving" | "queued" | "error">("idle");
-  const debounce = useRef(createSaveDebounce(SAVE_DEBOUNCE_MS.view)).current;
-  // Every change inside one debounce window is sent together: a filter
-  // removal followed by a sort change within 400ms used to send only the sorts
-  // and lose the filter change (GAP-123).
-  const pending = useRef<{ viewId: string; changes: ViewChanges } | null>(null);
-
-  // Re-seed when the active view changes (chip switch) — otherwise the builder
-  // keeps showing the previous view's clauses.
-  useEffect(() => {
-    setFilters((view.filters as FilterClause[]) ?? []);
-    setSorts((view.sorts as SortClause[]) ?? []);
-    setGroupBy(view.group_by ?? null);
-    setTotals(view.layout_config?.aggregates === true);
-    setStatus("idle");
-  }, [view.id, view.filters, view.sorts, view.group_by, view.layout_config]);
-
+  // The shared autosave (lib/data/autosave): one save of a view at a time, the newest draft after it, and a status per
+  // view. Edits within one window go out together (a filter removal followed by a sort change inside it used to send
+  // only the sorts and lose the filter change, GAP-123).
+  const [reports, setReports] = useState(0);
+  const [autosave] = useState(() => createAutosave(() => setReports((n) => n + 1)));
+  const status = autosave.statusOf(view.id);
+  // Everything edited in each view since it was last quiet, sent or not: what the controls show over its stored row.
+  const edits = useRef(new Map<string, ViewChanges>());
+  // Every value each view's saves sent since it was last quiet, per field (canonicalJson: jsonb gives the keys back in its own order): a row that comes back holding one
+  // of them answers one of these saves, not a change made elsewhere.
+  const sent = useRef(new Map<string, Map<string, Set<string>>>());
+  const quiet = (viewId: string) => { edits.current.delete(viewId); sent.current.delete(viewId); };
   const nameAfterRef = useRef(nameAfter);
   nameAfterRef.current = nameAfter;
-  const flush = useCallback(async () => {
-    debounce.cancel();
-    const batch = pending.current;
-    pending.current = null;
-    if (!batch) return;
-    try {
-      // The view writer queues it offline / on a transient failure and
-      // replays it; a refusal is reported once by the writer.
-      const name = nameAfterRef.current?.(batch.changes);
-      const result = await viewWriter.update(owner, batch.viewId, name ? { ...batch.changes, name } : batch.changes);
-      setStatus(result.status === "queued" ? "queued" : "idle");
-      onSaved();
-    } catch {
-      setStatus("error");
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+
+  // Re-seed when the active view changes (chip switch) — otherwise the builder keeps showing the previous
+  // view's clauses. The same view's row coming back (the answer of a save, a sync) never replaces a draft that
+  // has edits not sent yet, a save in flight, or a refusal the person has not fixed (asked of THIS view: another
+  // view's edits do not hold it back): letters typed during a round trip would vanish. The row that had to wait is
+  // shown the moment the draft is quiet, except where it holds what one of this builder's own saves sent: that is the
+  // answer to an older save (its reload can come while a newer save is in flight), and the newest edit stands there.
+  const seeded = useRef(view.id);
+  const skipped = useRef<SavedView | null>(null);
+  const seed = (from: SavedView) => {
+    skipped.current = null;
+    setFilters((from.filters as FilterClause[]) ?? []);
+    setSorts((from.sorts as SortClause[]) ?? []);
+    setGroupBy(from.group_by ?? null);
+    setTotals(from.layout_config?.aggregates === true);
+  };
+  useEffect(() => {
+    if (!autosave.isOpen(view.id)) { quiet(view.id); seed(view); }
+    else {
+      // Still open: keep the controls while on this view; coming back to it, show its edits over the stored row.
+      if (seeded.current !== view.id) seed({ ...view, ...edits.current.get(view.id) } as SavedView);
+      skipped.current = view;
     }
-  }, [owner, onSaved, debounce]);
+    seeded.current = view.id;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seed only sets state
+  }, [view.id, view.filters, view.sorts, view.group_by, view.layout_config]);
+  useEffect(() => {
+    const waiting = skipped.current;
+    if (waiting && waiting.id === view.id && !autosave.isOpen(view.id)) {
+      const mine = sent.current.get(view.id);
+      const shown = { ...waiting };
+      for (const [field, value] of Object.entries(edits.current.get(view.id) ?? {})) {
+        if (mine?.get(field)?.has(canonicalJson(shown[field as keyof SavedView]))) Object.assign(shown, { [field]: value });
+      }
+      quiet(view.id);
+      seed(shown);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on every autosave report; the skipped row is a ref
+  }, [reports]);
 
   const persist = useCallback((patch: ViewChanges) => {
-    setStatus("saving");
-    if (pending.current && pending.current.viewId !== view.id) void flush();
-    pending.current = { viewId: view.id, changes: { ...pending.current?.changes, ...patch } };
-    debounce.run(() => { void flush(); });
-  }, [view.id, flush, debounce]);
+    const viewId = view.id;
+    if (!autosave.isOpen(viewId)) quiet(viewId);
+    edits.current.set(viewId, { ...edits.current.get(viewId), ...patch });
+    // The automatic name is computed here, with the view it belongs to, not when the save is sent with whatever view is
+    // active by then.
+    autosave.amend<ViewChanges & { name?: string }>(viewId, (waiting) => {
+      const { name: _renamed, ...changes } = { ...waiting, ...patch };
+      const name = nameAfterRef.current?.(changes);
+      return name ? { ...changes, name } : changes;
+    }, async (changes) => {
+      const fields = sent.current.get(viewId) ?? new Map<string, Set<string>>();
+      sent.current.set(viewId, fields);
+      for (const [field, value] of Object.entries(changes)) fields.set(field, (fields.get(field) ?? new Set()).add(canonicalJson(value)));
+      // The view writer queues it offline / on a transient failure and replays it; a refusal is reported once by the writer.
+      const result = await viewWriter.update(owner, viewId, changes);
+      onSavedRef.current();
+      return result;
+    }, SAVE_DEBOUNCE_MS.view);
+  }, [view.id, owner, autosave]);
 
   // Leaving the builder (closing the panel) or the page (closed, hidden) sends what is pending instead of
-  // dropping it with the timer. The latest flush via a ref.
-  const flushRef = useRef(flush);
-  flushRef.current = flush;
+  // dropping it with the timer.
   useEffect(() => {
-    const stop = onPageHide(() => { void flushRef.current(); });
-    return () => { stop(); void flushRef.current(); };
-  }, []);
+    const stop = onPageHide(() => { void autosave.flush(true); });
+    return () => { stop(); void autosave.flush(true); };
+  }, [autosave]);
 
   // ── Filters ──────────────────────────────────────────────────────────────
   const allFilterFields = [...BUILT_IN_SORTS.filter((f) => f !== "sort_order"), ...fieldKeys];
@@ -177,7 +209,7 @@ export default function ViewBuilder({ owner, view, fieldKeys, onSaved, nameAfter
   return (
     <div className="cv-builder">
       <div className="cv-builder-status" aria-live="polite">
-        {status === "saving" ? t("Saving…") : status === "queued" ? writeErrors.queuedMessage() : status === "error" ? t("Save failed") : ""}
+        {status === "saving" || status === "unsaved" ? t("Saving…") : status === "queued" ? writeErrors.queuedMessage() : status === "error" ? t("Save failed") : ""}
       </div>
 
       {/* Filters */}

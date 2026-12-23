@@ -10,11 +10,11 @@ export function startingText(replay: { done: number; total: number } | null, tag
       : `Restoring changes you made before the last close (${replay.done} of ${replay.total})…`;
   }
   switch (phase) {
-    case "reading-copy": return zh ? "正在讀取這個瀏覽器裡存的資料…" : "Reading the notes saved in this browser…";
+    case "reading-copy": return zh ? "正在讀取本機儲存的資料…" : "Reading the notes stored on this device…";
     case "starting-database": return zh ? "正在啟動資料庫…" : "Starting the database…";
     case "upgrading": return zh ? "正在檢查資料是否要升級…" : "Checking whether the data needs an upgrade…";
     case "finishing": return zh ? "快好了，正在準備畫面…" : "Almost there, getting the screen ready…";
-    case null: return zh ? "正在開啟 Onden 試用版…" : "Opening Onden…";
+    case null: return zh ? "正在開啟 Onden 本機版…" : "Opening Onden…";
   }
 }
 

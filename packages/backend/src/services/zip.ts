@@ -12,14 +12,17 @@
 //   not_zip — no end-of-central-directory record, a comment length that disagrees with the file's end, more than one
 //     disk, a bad central or local header signature, strong encryption, an extra field longer than its room, a ZIP64
 //     field the entry needs but does not carry, a stored entry whose two sizes differ, data past the end of the file,
-//     a compression method other than stored or deflate, and (while reading) an entry that inflates to more or fewer
-//     bytes than it declares or is not valid deflate;
+//     a compression method other than stored or deflate: the container is not a zip;
+//   entry_damaged — an entry that cannot be read from a container that is one: it inflates to more or fewer bytes
+//     than it declares, is not valid deflate, or its bytes do not match the CRC-32 the directory states for it
+//     (checked here, for every entry any caller reads: no caller checks it again);
 //   unsafe_entry — a name with a backslash, an absolute name (`/x`, `C:x`), a name with a `..` segment;
 //   too_many_entries — more entries than the caller allows (checked before any entry is read).
 // What a name, a size or a file type means for one kind of archive (a backup's layout, a symlink) is the caller's.
 
 import { open, type FileHandle } from "node:fs/promises";
 import { Readable } from "node:stream";
+import { createHash } from "node:crypto";
 import { Inflate, ZipDeflate } from "fflate";
 import { onBeforePoolEnd } from "../dbClose.js";
 import { StatusError } from "../statusError.js";
@@ -48,6 +51,10 @@ type ZipWriter = {
   fail(error: Error): void;
   /** Settles once the zip is done with: finished, failed, or its reader went away. Never rejects. */
   closed: Promise<void>;
+  /** The SHA-256 (lower-case hex) of each entry's bytes, by name, filled as entries are written (empty unless writeZip
+   *  was asked for `sha256`). An entry's CRC-32 is in the zip itself; a package that states a stronger hash of its
+   *  entries (a backup's manifest) needs these. */
+  digests: ReadonlyMap<string, string>;
 };
 
 /** What add() and finish() reject with when the reader closed the zip (a cancelled download) or the zip failed: the
@@ -100,7 +107,7 @@ async function* chunksOf(content: ZipContent): AsyncGenerator<Uint8Array> {
   for await (const chunk of whole) yield chunk;
 }
 
-export function writeZip(): ZipWriter {
+export function writeZip({ sha256 = false }: { sha256?: boolean } = {}): ZipWriter {
   let room: (() => void) | null = null;
   let closed = false;
   let finished = false;
@@ -114,6 +121,7 @@ export function writeZip(): ZipWriter {
 
   let offset = 0;
   const written: Written[] = [];
+  const digests = new Map<string, string>();
   /** Hand `bytes` to the reader; wait while it is behind. */
   async function emit(bytes: Uint8Array): Promise<void> {
     if (closed) throw zipClosed();
@@ -137,7 +145,9 @@ export function writeZip(): ZipWriter {
     let compressed = 0;
     deflate.ondata = (error, chunk) => { if (error) throw error; out.push(chunk); compressed += chunk.length; };
     const drain = async () => { const ready = out; out = []; for (const chunk of ready) await emit(chunk); };
+    const hash = sha256 ? createHash("sha256") : null;
     for await (const chunk of chunksOf(content)) {
+      hash?.update(chunk);
       deflate.push(chunk);
       await drain();
     }
@@ -145,6 +155,7 @@ export function writeZip(): ZipWriter {
     await drain();
     if (deflate.size >= U32_MAX || compressed >= U32_MAX) throw new Error(`zip entry over 4 GiB: ${name}`);
     await emit(new Bytes(16).u32(0x08074b50).u32(deflate.crc).u32(compressed).u32(deflate.size).bytes);
+    if (hash) digests.set(name, hash.digest("hex"));
     written.push({ name: nameBytes, offset: start, crc: deflate.crc, compressed, size: deflate.size, dosTime, dosDate });
   }
 
@@ -204,12 +215,13 @@ export function writeZip(): ZipWriter {
     }),
     fail,
     closed: closedPromise,
+    digests,
   };
 }
 
 // ── Reading ────────────────────────────────────────────────────────────────
 
-type ZipProblem = "not_zip" | "unsafe_entry" | "too_many_entries";
+type ZipProblem = "not_zip" | "entry_damaged" | "unsafe_entry" | "too_many_entries";
 
 /** Why a file is not a zip openZip reads. `message` names the entry where there is one (yauzl's wording). A caller
  *  answers with its own code (backupFile.ts); unmapped, it is a bad request. */
@@ -225,6 +237,8 @@ export type ZipEntry = {
   uncompressedSize: number;
   /** The upper 16 bits are the Unix mode when the archive was made on Unix (a symlink: S_IFLNK). */
   externalFileAttributes: number;
+  /** The CRC-32 the central directory states for the entry's bytes; the stream openEntry returns fails when they differ. */
+  crc32: number;
   /** Traditional ("ZipCrypto") encryption; openEntry refuses such an entry. */
   encrypted: boolean;
 };
@@ -234,7 +248,8 @@ export type ZipReader = {
   entries: ZipEntry[];
   /** The bytes of `entry`, read from disk and inflated as they are taken. Rejects (ZipReadError not_zip) when the
    *  entry cannot be read at all (encrypted, an unknown compression method, a bad local header, data past the end of
-   *  the file); the stream fails the same way when the bytes are not what the directory says. */
+   *  the file); the stream fails (ZipReadError entry_damaged) when the bytes are not what the directory says: another
+   *  size, not deflate, another CRC-32. The check ends the stream, so a caller that reads to the end has checked it. */
   openEntry(entry: ZipEntry): Promise<Readable>;
   /** Let the file go once no entry is being read. */
   close(): void;
@@ -243,6 +258,7 @@ export type ZipReader = {
 type Located = ZipEntry & { method: number; localHeaderAt: number };
 
 const notZip = (message: string) => new ZipReadError("not_zip", message);
+const damaged = (message: string) => new ZipReadError("entry_damaged", message);
 
 const CP437 = "\u0000☺☻♥♦♣♠•◘○◙♂♀♪♫☼►◄↕‼¶§▬↨↑↓→←∟↔▲▼ !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~⌂ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ";
 
@@ -254,7 +270,8 @@ function decodeName(bytes: Uint8Array, utf8: boolean): string {
 }
 
 let crcTable: Uint32Array | null = null;
-function crc32(bytes: Uint8Array): number {
+/** CRC-32 of `bytes`, continuing from `crc` (the result for the bytes before; 0 to start): chunks give the CRC of their whole. */
+function crc32(bytes: Uint8Array, crc = 0): number {
   if (!crcTable) {
     crcTable = new Uint32Array(256);
     for (let n = 0; n < 256; n++) {
@@ -263,9 +280,10 @@ function crc32(bytes: Uint8Array): number {
       crcTable[n] = c >>> 0;
     }
   }
-  let crc = 0xffffffff;
-  for (const b of bytes) crc = crcTable[(crc ^ b) & 0xff]! ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
+  const table = crcTable;
+  let state = ~crc;
+  for (let i = 0; i < bytes.length; i++) state = table[(state ^ bytes[i]!) & 0xff]! ^ (state >>> 8);
+  return ~state >>> 0;
 }
 
 /** The name problem of `name`, in yauzl's words, or null. */
@@ -355,6 +373,7 @@ async function readDirectory(file: FileBytes, count: number, directoryAt: number
     if (u32(fixed, 0) !== 0x02014b50) throw notZip("invalid central directory file header signature");
     const flags = u16(fixed, 8);
     const method = u16(fixed, 10);
+    const crc = u32(fixed, 16);
     let compressedSize = u32(fixed, 20);
     let uncompressedSize = u32(fixed, 24);
     const nameLength = u16(fixed, 28), extraLength = u16(fixed, 30), commentLength = u16(fixed, 32);
@@ -388,7 +407,7 @@ async function readDirectory(file: FileBytes, count: number, directoryAt: number
     if (method === 0 && compressedSize !== uncompressedSize + (encrypted ? 12 : 0)) {
       throw notZip(`compressed/uncompressed size mismatch for stored file: ${compressedSize} != ${uncompressedSize}`);
     }
-    entries.push({ name, compressedSize, uncompressedSize, externalFileAttributes, encrypted, method, localHeaderAt });
+    entries.push({ name, compressedSize, uncompressedSize, crc32: crc, externalFileAttributes, encrypted, method, localHeaderAt });
   }
   return entries;
 }
@@ -428,25 +447,28 @@ export async function openZip(path: string, { maxEntries = Infinity }: { maxEntr
       const end = start + entry.compressedSize;
       let out: Uint8Array[] = [];
       let produced = 0;
+      let crc = 0;
       const inflate = entry.method === 8 ? new Inflate((chunk) => { out.push(chunk); }) : null;
       // A deflated entry has at least its final block: one of no bytes is not valid deflate.
-      if (inflate && entry.compressedSize === 0) throw notZip(`${entry.name}: invalid deflate data`);
+      if (inflate && entry.compressedSize === 0) throw damaged(`${entry.name}: invalid deflate data`);
       while (at < end) {
         const length = Math.min(CHUNK, end - at);
         const chunk = await file.direct(at, length);
         at += length;
         if (inflate) {
-          try { inflate.push(chunk, at === end); } catch { throw notZip(`${entry.name}: invalid deflate data`); }
+          try { inflate.push(chunk, at === end); } catch { throw damaged(`${entry.name}: invalid deflate data`); }
         } else out.push(chunk);
         const ready = out;
         out = [];
         for (const piece of ready) {
           produced += piece.length;
-          if (produced > entry.uncompressedSize) throw notZip(`too many bytes in the stream. expected ${entry.uncompressedSize}`);
+          if (produced > entry.uncompressedSize) throw damaged(`${entry.name}: too many bytes in the stream. expected ${entry.uncompressedSize}`);
+          crc = crc32(piece, crc);
           yield Buffer.from(piece.buffer, piece.byteOffset, piece.length);
         }
       }
-      if (produced < entry.uncompressedSize) throw notZip(`not enough bytes in the stream. expected ${entry.uncompressedSize}, got only ${produced}`);
+      if (produced < entry.uncompressedSize) throw damaged(`${entry.name}: not enough bytes in the stream. expected ${entry.uncompressedSize}, got only ${produced}`);
+      if (crc !== entry.crc32) throw damaged(`${entry.name}: checksum mismatch. expected ${entry.crc32.toString(16)}, got ${crc.toString(16)}`);
     }
 
     const own = new Set<ZipEntry>(entries);

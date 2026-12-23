@@ -1158,8 +1158,8 @@ jobs:
           FAULT_STEPS: "40"
           FAULT_DEVICES: "2"
           FAULT_PG_CONTAINER: onden-pg
-          # a new seed every night; without it the test runs its fixed default seed
-          FAULT_SEED: ${{ github.run_id }}
+          # a new seed every night; without it the test runs its fixed default seed. The run's number, not its id: a seed goes up to 2147483647 and ids are past it
+          FAULT_SEED: ${{ github.run_number }}
         run: npm run test:db-faults
       - name: Postgres logs (on failure)
         if: failure()

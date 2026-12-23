@@ -1,4 +1,4 @@
-// 並排雙欄啟用與獨立導覽：桌面點「並排」開右欄並點右欄標題切換啟用側，點頂欄「任務」確認開在右欄（左欄留原筆記），最後關掉右邊回到單欄。
+// 並排雙欄啟用與獨立導覽：桌面點「並排」開右欄並點右欄標題切換啟用側，點頂欄「任務」確認開在右欄（左欄留原筆記），最後關掉使用中的任務頁回到單欄。
 // 手機版面依業主決議不提供並排，改走單欄列表切筆記與返回。
 import { IDS } from "../layout-audit/seed.mjs";
 
@@ -22,12 +22,12 @@ export default {
       }
       await page.getByRole("button", { name: "任務" }).click();
     }],
-    ["關掉右邊", async (page, { phone }) => {
+    ["關掉使用中的那一頁（任務）", async (page, { phone }) => {
       if (phone) {
         await page.goBack();
         return;
       }
-      await page.getByRole("button", { name: "關掉右邊" }).click();
+      await page.getByRole("button", { name: "關掉「任務」" }).click();
     }],
   ],
 };

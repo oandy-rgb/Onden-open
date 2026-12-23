@@ -739,6 +739,10 @@
       "tier": "must-fix",
       "reason": "任務行用字只一處：重複程式"
     },
+    "packages/frontend/src/test/guards/localEditionWording.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "本機版畫面不手寫「瀏覽器」「試用版」：用字規則"
+    },
     "packages/frontend/src/test/guards/localNodeNoSqlJs.guard.test.ts": {
       "tier": "block",
       "reason": "本機節點頁面不得載入或啟動 sql.js worker（防止本機版與節點版雙資料庫錯亂）"

@@ -412,6 +412,10 @@ export function isCanvas(node: { readonly node_type?: unknown } | null | undefin
 // the same fallback. Offered here, not from the root entry, which only gets narrower.
 export { randomUUID, installUuidPolyfill } from "./uuid.js";
 
+// JSON that reads the same whatever order its keys came in (jsonb does not keep it): the app compares a view row the
+// server gives back with what it sent. Offered here, not from the root entry, which only gets narrower.
+export { canonicalJson } from "./canonicalJson.js";
+
 // A rule both sides apply to the same change: where a task's reminder goes when its day or time moves (the server on the
 // write, the client on its optimistic copy). Offered here, not from the root entry, which only gets narrower.
 export { reminderAfterMove, type ReminderPlacement } from "./taskReminder.js";
@@ -459,6 +463,32 @@ export function tagClashName(name: string, n: number): string {
 export function isTagNameShape(name: string): boolean {
   return name.length > 0 && name.trim() === name && !TAG_NAME_FORBIDDEN.test(name.replace(CLASH_NUMBER, ""));
 }
+
+// Where the local edition keeps the notes, said in the person's words. The same edition runs in a web page ("this
+// browser") and inside the installed Android app ("this app on this device"); a sentence that says where the notes are
+// asks here instead of writing 「瀏覽器」 itself, so it cannot be wrong in the other one.
+// The page decides the place (frontend lib/localOnlyStatus.ts `localPlace`) and hands it to the worker as a URL parameter.
+
+export type LocalPlace = "browser" | "app";
+
+/** Query parameter that carries the place to the worker (the worker cannot see the page's native bridge). */
+export const BROWSER_APP_PLACE_PARAM = "place";
+
+const PLACE_WORDS: Record<LocalPlace, { zh: string; en: string }> = {
+  browser: { zh: "這個瀏覽器", en: "this browser" },
+  app: { zh: "這台裝置上的這個 App", en: "this app on this device" },
+};
+
+/** "這個瀏覽器" or "這台裝置上的這個 App" (zh), "this browser" or "this app on this device" (en). */
+export function localPlaceWords(place: LocalPlace, zh: boolean): string {
+  return PLACE_WORDS[place][zh ? "zh" : "en"];
+}
+
+/** Reads a `place` parameter back; anything else is the web page. */
+export function parseLocalPlace(value: string | null | undefined): LocalPlace {
+  return value === "app" ? "app" : "browser";
+}
+
 
 // What a task line's box shows (docs/architecture/proposals/own-node-transport-2026-11-22.md §2.14, 甲): the status of the
 // task it is linked to, not the character written in the note — a note's text is one unit, so two nodes merging it may
@@ -519,3 +549,14 @@ export const NOTE_SPLIT_SUGGEST_CHARS = 200_000;
 
 /** The note attribute that turns the hint off for that note (on every device: it rides with the note). */
 export const SPLIT_HINT_OFF_ATTR = "_split_hint_off";
+
+// ── an AI's answering program ───────────────────────────────────────────────
+
+/** How lately an answering program must have been heard from to count as there. It polls every ~25 s and reports every
+ *  few seconds while it works, and the server notes it at most every 10 s, so two minutes is several missed beats. */
+const ANSWERER_CONNECTED_WITHIN_MS = 2 * 60_000;
+
+/** Is a program answering for an AI right now? `seenAt` is the server's `answerer_seen_at`: the last time an answering
+ *  program polled, claimed or reported (never merely a call made with a connection code). */
+export const answererConnected = (seenAt: string | null | undefined, now: number): boolean =>
+  now - (seenAt ? Date.parse(seenAt) : NaN) <= ANSWERER_CONNECTED_WITHIN_MS;

@@ -314,13 +314,14 @@ export async function buildFullBackup(actor: ActorCtx, workspaceId: string, sele
   const scratch = join(SCRATCH_DIR, randomUUID());
   await mkdir(scratch);
   let files: ArchiveFile[];
+  let manifest: BackupManifest;
   try {
-    files = await withActorReadSnapshot(actor, workspaceId, (current) => readBackupFiles(current, workspaceId, scratch, selection, options));
+    ({ files, manifest } = await withActorReadSnapshot(actor, workspaceId, (current) => readBackupFiles(current, workspaceId, scratch, selection, options)));
   } catch (error) {
     await rm(scratch, { recursive: true, force: true });
     throw error;
   }
-  const out = pacedArchive();
+  const out = pacedArchive({ sha256: true });
   // The scratch folder goes once the zip is done with: finished, failed, or abandoned by its reader.
   void out.closed.then(() => rm(scratch, { recursive: true, force: true })).catch(() => {});
   produceArchive(out, "full backup", async () => {
@@ -329,6 +330,9 @@ export async function buildFullBackup(actor: ActorCtx, workspaceId: string, sele
       else if (file.kind === "text") await out.addText(file.name, await readFile(file.path, "utf8"));
       else await out.addMedia(file.mediaName, file.name);
     }
+    // Last, because it states the hash of every entry before it as the zip took them (a media file left out, being gone,
+    // is not listed): a restore checks the package against these (backupFile.ts verify).
+    await out.addText(MANIFEST_PATH, JSON.stringify({ ...manifest, sha256: Object.fromEntries(out.digests) }, null, 2));
   });
   return out.archive;
 }
@@ -342,7 +346,7 @@ export async function measureFullBackup(actor: ActorCtx, workspaceId: string): P
   const scratch = join(SCRATCH_DIR, randomUUID());
   await mkdir(scratch);
   try {
-    const files = await withActorReadSnapshot(actor, workspaceId, (current) => readBackupFiles(current, workspaceId, scratch));
+    const { files } = await withActorReadSnapshot(actor, workspaceId, (current) => readBackupFiles(current, workspaceId, scratch));
     let bytes = 0;
     for (const file of files) {
       bytes += file.kind === "media" ? (await mediaFiles().info(file.mediaName))?.size ?? 0 : (await stat(file.path)).size;
@@ -358,9 +362,10 @@ export async function backupHistorySize(actor: ActorCtx, workspaceId: string): P
   return withActorReadSnapshot(actor, workspaceId, async (current) => measureHistory(workspaceId, (await vaultIndex(current, workspaceId, "backup")).map((n) => n.id)));
 }
 
-/** Every entry of the backup of `actor`, in archive order. Reads the database only, and only inside a read snapshot
- *  (buildFullBackup): `q()` is the snapshot's connection. */
-async function readBackupFiles(actor: ActorCtx, workspaceId: string, scratch: string, selection?: BackupSelection, options: BackupOptions = {}): Promise<ArchiveFile[]> {
+/** Every entry of the backup of `actor` but the manifest, in archive order, and the manifest (without its file hashes,
+ *  which only the writing knows). Reads the database only, and only inside a read snapshot (buildFullBackup): `q()` is
+ *  the snapshot's connection. */
+async function readBackupFiles(actor: ActorCtx, workspaceId: string, scratch: string, selection?: BackupSelection, options: BackupOptions = {}): Promise<{ files: ArchiveFile[]; manifest: BackupManifest }> {
   const files: ArchiveFile[] = [];
   const out: ArchiveSink = {
     addText: async (name, text) => {
@@ -480,8 +485,7 @@ async function readBackupFiles(actor: ActorCtx, workspaceId: string, scratch: st
     // the sealed spaces of the workspace (always none today): a server's backup reads the domain tables, which a sealed space's values never enter
     sealing: await sealedSpacesOf(workspaceId),
   };
-  await out.addText(MANIFEST_PATH, JSON.stringify(manifest, null, 2));
-  return files;
+  return { files, manifest };
 }
 
 /** The part of `index` a partial backup holds (BackupSelection). `index` is what the caller may read, so a selection never

@@ -23,6 +23,7 @@
 // Sizes: a PDF page is 1000 wide and 1000·h/w tall; a handwriting page 1000 wide;
 // a slide 1920×1080 (not drawn by this version).
 
+import { canonicalJson } from "./canonicalJson.js";
 import { INK_PAGE_KEY, pdfPageKey } from "./pageText.js";
 import type { InkDocument } from "./inkFormat.js";
 
@@ -172,16 +173,6 @@ const CARRIER_FEATURE = "note-pages";
 // fingerprint of the older fields `units` was written with; a reader trusts
 // `units` only while it still matches (otherwise it converts the older fields).
 
-/** Stable JSON: object keys sorted, so a re-encoded value hashes the same. */
-function canonical(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
-  if (v && typeof v === "object") {
-    const o = v as Record<string, unknown>;
-    return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(",")}}`;
-  }
-  return JSON.stringify(v) ?? "null";
-}
-
 /** cyrb53: a 53-bit string hash, as two 32-bit halves. */
 function hash53(text: string): [number, number] {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
@@ -226,11 +217,11 @@ export function legacyFingerprint(env: LegacyFields): string {
     b = (b + h2) >>> 0;
   };
   for (const [n, page] of Object.entries(env.pages ?? {})) {
-    for (const s of page.strokes ?? []) add(`s${n}${canonical(strokeKey(s))}`);
-    for (const s of page.shapes ?? []) add(`h${n}${canonical(s)}`);
-    for (const [id, iv] of Object.entries(page.erased ?? {})) add(`e${n}${id}${canonical(iv)}`);
+    for (const s of page.strokes ?? []) add(`s${n}${canonicalJson(strokeKey(s))}`);
+    for (const s of page.shapes ?? []) add(`h${n}${canonicalJson(s)}`);
+    for (const [id, iv] of Object.entries(page.erased ?? {})) add(`e${n}${id}${canonicalJson(iv)}`);
   }
-  for (const r of env.annotations ?? []) if (r && (r.type === "drawing" || r.type === "shape")) add(`a${canonical(recordKey(r as Record<string, unknown>))}`);
+  for (const r of env.annotations ?? []) if (r && (r.type === "drawing" || r.type === "shape")) add(`a${canonicalJson(recordKey(r as Record<string, unknown>))}`);
   return `${count.toString(36)}.${a.toString(36)}.${b.toString(36)}`;
 }
 

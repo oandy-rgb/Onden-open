@@ -40,14 +40,13 @@ export function useSiteSetup({ data, online, refresh }: Options) {
       const next = validateDesign(chrome).design;
       designRef.current = next; setDesignState(next);
     } catch { /* not reached: the tab keeps its copy, and its next save is refused again and reloads */ }
-    finally { autosave.discard("design"); }
-  }, [writer, autosave]);
+  }, [writer]);
 
   const change = useCallback((move: (current: SiteDesign) => SiteDesign) => {
     const next = move(designRef.current);
     if (next === designRef.current) return;
     designRef.current = next; setDesignState(next);
-    queueDesignSave(autosave, { dirty, sent }, next, (options) => writer.saveSiteDesign(next, options), () => { void reloadAfterConflict(); });
+    queueDesignSave(autosave, { dirty, sent }, next, (options) => writer.saveSiteDesign(next, options), reloadAfterConflict);
   }, [autosave, writer, reloadAfterConflict]);
 
   // ── The site as the server would publish it now ──

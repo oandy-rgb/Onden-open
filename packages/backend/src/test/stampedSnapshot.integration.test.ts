@@ -619,6 +619,25 @@ describe.skipIf(!isTestDb)("the snapshot routes", () => {
     });
   }, 120_000);
 
+  // The add-device file is not a zip: its check is the SHA-256 digest of every carried row (spine/snapshotSql.ts), taken
+  // at the source and compared before the workspace is taken into use.
+  it("refuses a file with one changed character of a note's content, and leaves the empty database", async () => {
+    const empty = await openNode("route-receiver-changed");
+    try {
+      const actor = await onNode(empty, async () => {
+        const ws = (await q<{ id: string }>(`SELECT id::text FROM workspaces WHERE slug = 'default'`)).rows[0]!.id;
+        const a = await persistActor(ws, { id: "", name: "Local", role: "admin", type: "human" });
+        await seedQ(`UPDATE actors SET external_id = 'login-of-local' WHERE id = $1`, [a.id]);
+        return a;
+      });
+      const changed = text.replace('"title":"Root"', '"title":"Roor"');
+      expect(changed).not.toBe(text);
+      const res = await onNode(empty, async () => appFor(actor).request("/api/snapshot", { method: "POST", body: changed }));
+      expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([409, "join_digest_mismatch"]);
+      expect((await onNode(empty, async () => (await q<{ n: string }>(`SELECT count(*)::text AS n FROM content_nodes WHERE workspace_id = $1`, [world.ws])).rows[0]!.n))).toBe("0");
+    } finally { await empty.close(); }
+  }, 120_000);
+
   it("refuses a line that is not a message, and a page before the hello", async () => {
     const empty = await openNode("route-receiver-2");
     try {

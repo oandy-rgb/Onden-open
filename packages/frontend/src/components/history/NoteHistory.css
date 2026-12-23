@@ -2,8 +2,6 @@
    "All versions" list sits beside the note instead of over it. */
 .ui-modal.nh-backdrop { padding: 0; }
 .nh {
-  background: var(--ac-surface);
-  color: var(--ac-ink);
   width: min(1100px, 100vw);
   height: 100dvh;
   max-height: 100dvh;
@@ -14,12 +12,6 @@
   overflow: hidden;
   outline: none;
 }
-@media (min-width: 900px) {
-  /* A centred card: its margin is the clearance (at least the system's), so the card itself takes no inset. */
-  .ui-modal.nh-backdrop { --nh-gap-y: 3vh; --nh-gap-x: 3vw; padding: max(var(--nh-gap-y), var(--onden-safe-top)) max(var(--nh-gap-x), var(--onden-safe-right)) max(var(--nh-gap-y), var(--onden-safe-bottom)) max(var(--nh-gap-x), var(--onden-safe-left)); }
-  .nh { padding: 0; height: min(92vh, 960px, 100%); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); box-shadow: var(--shadow); }
-}
-
 .nh-top { display: flex; align-items: center; gap: var(--ac-space-4); padding: var(--ac-space-4) var(--ac-space-4); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
 .nh-top-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .nh-top-title small { font-size: var(--ac-fs-caption); color: var(--ac-muted); }
@@ -29,7 +21,6 @@
   border: 0; background: transparent; color: inherit; border-radius: var(--ac-radius-md); cursor: pointer;
 }
 .nh-icon:hover:not(:disabled) { background: var(--ac-overlay-hover); }
-@media (min-width: 900px) { .nh-all-btn { display: none; } }
 
 .nh-status { padding: var(--ac-space-5) var(--ac-space-6) var(--ac-space-4); }
 .nh-status-main { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ac-space-4); }
@@ -62,9 +53,10 @@
 .nh-versions {
   display: none;
   position: absolute; inset: 0 0 0 auto; width: min(360px, 100%); background: var(--ac-surface);
-  border-left: var(--ac-border-thin) solid var(--ac-line); overflow-y: auto; z-index: var(--z-local-2); box-shadow: var(--shadow);
+  border-left: var(--ac-border-thin) solid var(--ac-line); overflow-y: auto; z-index: var(--z-local-2);
+  /* appearance-ok css-surface-frame: a drawer inside the history screen, not a surface of its own */
+  box-shadow: var(--shadow);
 }
-@media (min-width: 900px) { .nh-versions { display: block; position: static; width: 320px; flex: none; box-shadow: none; } }
 .nh-versions--open { display: block; }
 .nh-versions-head { display: flex; align-items: center; justify-content: space-between; padding: var(--ac-space-2) var(--ac-space-4) var(--ac-space-2) var(--ac-space-6); }
 .nh-versions ol { list-style: none; margin: 0; padding: 0 var(--ac-space-4) var(--ac-space-4); display: grid; gap: var(--ac-space-2); }
@@ -140,13 +132,27 @@
 .nh-hold:active:not(:disabled) { background: var(--ac-overlay-subtle); border-color: var(--ac-accent); }
 .nh-hold:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .nh-now-note { margin: 0; color: var(--ac-muted); }
-@media (min-width: 900px) { .nh-versions-head .nh-icon { display: none; } }
+
+/* Full screen: the card's frame (ui-surface--modal) shows only from 900px. */
+@media (width < 900px) { .nh { border: 0; border-radius: 0; box-shadow: none; } }
+@media (min-width: 900px) {
+  /* A centred card: its margin is the clearance (at least the system's), so the card itself takes no inset. */
+  .ui-modal.nh-backdrop { --nh-gap-y: 3vh; --nh-gap-x: 3vw; padding: max(var(--nh-gap-y), var(--onden-safe-top)) max(var(--nh-gap-x), var(--onden-safe-right)) max(var(--nh-gap-y), var(--onden-safe-bottom)) max(var(--nh-gap-x), var(--onden-safe-left)); }
+  .nh { padding: 0; height: min(92vh, 960px, 100%); }
+  .nh-all-btn { display: none; }
+  .nh-versions { display: block; position: static; width: 320px; flex: none; box-shadow: none; }
+  .nh-versions-head .nh-icon { display: none; }
+}
 
 /* Inline: the screen sits in the history page's right column (the workspace around it has yielded already), so it fills that column and the
    version list is always the sheet over the note (the column is too narrow to share). */
 .nh.nh--inline { padding: 0; width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
 .nh--inline .nh-bottom { padding-bottom: var(--ac-space-5); }
-.nh--inline .nh-versions { display: none; position: absolute; inset: 0 0 0 auto; width: min(360px, 100%); box-shadow: var(--shadow); }
+.nh--inline .nh-versions {
+  display: none; position: absolute; inset: 0 0 0 auto; width: min(360px, 100%);
+  /* appearance-ok css-surface-frame: the same drawer, back over the note */
+  box-shadow: var(--shadow);
+}
 .nh--inline .nh-versions--open { display: block; }
 .nh--inline .nh-all-btn { display: inline-flex; }
 .nh--inline .nh-versions-head .nh-icon { display: inline-flex; }

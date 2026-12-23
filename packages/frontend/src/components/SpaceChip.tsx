@@ -60,7 +60,7 @@ function SpaceDialog({ node, current, spaces, online, onClose, onMoved }: {
 
   return (
     <Modal label={t("Who can see this note")} className="confirm-dialog-backdrop" onClose={onClose}>
-      <div className="confirm-dialog space-dialog">
+      <div className="confirm-dialog ui-surface--modal space-dialog">
         <h2 className="confirm-dialog-title">{t("Who can see this note")}</h2>
         <p className="confirm-dialog-message">
           {current ? t("It is in {space}.", { space: spaceLabel(current) }) : t("It is in a shared space.")}

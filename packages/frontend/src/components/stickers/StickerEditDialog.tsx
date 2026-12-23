@@ -34,7 +34,7 @@ export default function StickerEditDialog({ edit, count, onSubmit, onClose }: Pr
 
   return (
     <Modal label={title} className="confirm-dialog-backdrop" busy={busy} onClose={onClose}>
-      <form className="confirm-dialog" data-testid="sticker-edit-dialog" onSubmit={(e) => void submit(e)}>
+      <form className="confirm-dialog ui-surface--modal" data-testid="sticker-edit-dialog" onSubmit={(e) => void submit(e)}>
         <h3 className="confirm-dialog-title">{title}</h3>
         <label className="confirm-dialog-message sticker-field">
           <span>{edit.field === "name" ? t("Name") : t("Sticker set")}</span>

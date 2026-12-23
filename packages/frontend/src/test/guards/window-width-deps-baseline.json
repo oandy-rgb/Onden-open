@@ -20,7 +20,7 @@
       "fixedLayer": 0
     },
     "history": {
-      "mediaWidth": 8,
+      "mediaWidth": 6,
       "viewportUnit": 11,
       "widthCheck": 2,
       "fixedLayer": 0
@@ -62,7 +62,7 @@
       "fixedLayer": 0
     },
     "review": {
-      "mediaWidth": 3,
+      "mediaWidth": 2,
       "viewportUnit": 1,
       "widthCheck": 1,
       "fixedLayer": 0
@@ -74,7 +74,7 @@
       "fixedLayer": 0
     },
     "shared-ui": {
-      "mediaWidth": 18,
+      "mediaWidth": 17,
       "viewportUnit": 27,
       "widthCheck": 7,
       "fixedLayer": 6
@@ -92,7 +92,7 @@
       "fixedLayer": 0
     },
     "tasks": {
-      "mediaWidth": 4,
+      "mediaWidth": 2,
       "viewportUnit": 6,
       "widthCheck": 3,
       "fixedLayer": 0

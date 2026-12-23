@@ -34,7 +34,7 @@ export default function SaveStickerDialog({ content, onClose }: Props) {
 
   return (
     <Modal label={t("Save as sticker")} className="confirm-dialog-backdrop" busy={busy} onClose={onClose}>
-      <form className="confirm-dialog" data-testid="save-sticker-dialog" onSubmit={(e) => void submit(e)}>
+      <form className="confirm-dialog ui-surface--modal" data-testid="save-sticker-dialog" onSubmit={(e) => void submit(e)}>
         <h3 className="confirm-dialog-title">{t("Save as sticker")}</h3>
         <label className="confirm-dialog-message sticker-field">
           <span>{t("Name")}</span>

@@ -84,7 +84,7 @@ export default function AiSettings({ ctx }: { ctx: SettingContext }) {
 
       {dialog?.kind === "ai" && (
         <Modal label={t("Add an AI")} className="confirm-dialog-backdrop" onClose={close}>
-          <div className="confirm-dialog ai-dialog">
+          <div className="confirm-dialog ui-surface--modal ai-dialog">
             <h2 className="confirm-dialog-title">{t("Add an AI")}</h2>
             <NewAiFlow data={data} online={ctx.online} aiOn={aiOn} onDone={() => void reload()} onFresh={setFresh} onCancel={close} />
           </div>
@@ -92,7 +92,7 @@ export default function AiSettings({ ctx }: { ctx: SettingContext }) {
       )}
       {dialog?.kind === "change" && editing && (
         <Modal label={t("Change connection of {name}", { name: editing.name })} className="confirm-dialog-backdrop" onClose={close}>
-          <div className="confirm-dialog ai-dialog">
+          <div className="confirm-dialog ui-surface--modal ai-dialog">
             <h2 className="confirm-dialog-title">{t("Change connection of {name}", { name: editing.name })}</h2>
             <ChangeConnectionFlow role={editing} data={data} online={ctx.online} aiOn={aiOn} onDone={() => void reload()} onFresh={setFresh} onCancel={close} />
           </div>
@@ -100,7 +100,7 @@ export default function AiSettings({ ctx }: { ctx: SettingContext }) {
       )}
       {dialog?.kind === "edit" && editing && editingConnection && (
         <Modal label={t("Edit {name}", { name: editing.name })} className="confirm-dialog-backdrop" onClose={close}>
-          <div className="confirm-dialog ai-dialog ai-dialog--wide">
+          <div className="confirm-dialog ui-surface--modal ai-dialog ai-dialog--wide">
             <h2 className="confirm-dialog-title">{t("Edit {name}", { name: editing.name })}</h2>
             <AiEditor role={editing} state={roleState(editing, editingConnection)} abilities={abilitiesOf(editing, data)} hasCode={data.codes.some((c) => c.actorId === editing.actor_id)} spaces={sharedSpaces} online={ctx.online}
               onChangeConnection={() => setDialog({ kind: "change", id: editing.actor_id })} onChanged={reload} onClose={close} />

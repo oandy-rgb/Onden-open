@@ -34,6 +34,7 @@
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   overflow: hidden;
+  /* appearance-ok css-surface-frame: the canvas minimap is always shown, not something opened */
   box-shadow: var(--ac-shadow-float);
 }
 

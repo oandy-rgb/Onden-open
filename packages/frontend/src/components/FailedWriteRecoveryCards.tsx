@@ -90,7 +90,7 @@ export default function FailedWriteRecoveryCards({ lost, collapsed, onCollapse }
           {t("Minimize recovery panel")}
         </Button>
         {lost.map((w) => (
-          <div key={w.id} className="fwr-card">
+          <div key={w.id} className="fwr-card ui-surface--float">
             <div className="fwr-head">
               <span className="fwr-title">{t(w.rejection ? "This change was rejected" : "This change couldn't be saved")}</span>
               <Pressable

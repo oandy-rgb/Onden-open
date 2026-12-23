@@ -331,8 +331,7 @@ button:disabled {
    test/guards/settingsPageSize.guard.test.ts. */
 .settings-modal {
   width: min(1080px, 95vw); height: min(720px, 90vh);
-  background: var(--ac-surface); color: var(--ac-ink); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg);
-  box-shadow: var(--ac-shadow-modal); display: flex; flex-direction: column; overflow: hidden;
+  color: var(--ac-ink); display: flex; flex-direction: column; overflow: hidden;
 }
 .settings-header {
   display: flex; align-items: center; justify-content: space-between;
@@ -628,6 +627,7 @@ h3 {
   border: none;
   background: var(--ac-ink);
   border-radius: var(--ac-radius-md);
+  /* appearance-ok css-surface-frame: an inverted dark bubble over selected text, its own look */
   box-shadow: var(--ac-shadow-float);
   pointer-events: all;
   animation: bubble-in var(--onden-motion-fast) var(--onden-motion-ease);
@@ -672,7 +672,7 @@ h3 {
 .bubble-link-input::placeholder { color: color-mix(in srgb, var(--ac-bg) 38%, transparent); }
 
 /* Slash command menu */
-/* The surface is ui/Popover; the menu inside (.slash-menu) draws its own box. */
+/* ui/Popover only places it: the box is the menu inside (.slash-menu.ui-surface--float). */
 .ui-popover.slash-menu-popup {
   overflow: visible;
   padding: 0;
@@ -682,11 +682,10 @@ h3 {
   box-shadow: none;
 }
 .slash-menu {
-  background: var(--ac-surface);
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-md);
-  box-shadow: var(--ac-shadow-float);
+  display: flex;
+  flex-direction: column;
   padding: var(--ac-space-2);
+  width: 220px;
   min-width: 190px;
   max-width: calc(100vw - 16px);
   /* Tall enough for the block and insert lists (17 rows, 440px cut off the list
@@ -1065,10 +1064,8 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
 /* ── Editor image upload ── */
 .editor-upload-progress {
   position: absolute; bottom: 12px; right: 16px;
-  background: var(--ac-surface); border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-md); padding: var(--ac-space-2) var(--ac-space-5);
+  padding: var(--ac-space-2) var(--ac-space-5);
   font-size: var(--ac-fs-caption); color: var(--ac-muted);
-  box-shadow: var(--ac-shadow-float);
   pointer-events: none;
 }
 .editor-upload-error {
@@ -1090,18 +1087,6 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
  * button, where there's always space.  */
 
 /* Slash command menu */
-.slash-menu {
-  width: 220px;
-  background: var(--ac-surface);
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-lg);
-  box-shadow: var(--shadow);
-  /* No overflow here: the block above makes the list scroll (overflow-y: auto); an
-     `overflow: hidden` left in this older block cut long lists off with no way to scroll. */
-  display: flex;
-  flex-direction: column;
-}
-
 .slash-menu button {
   display: flex;
   align-items: center;
@@ -1285,6 +1270,7 @@ button.wikilink-token {
   min-height: 0;
   background: var(--ac-surface);
   border: var(--ac-border-thin) solid var(--ac-line);
+  /* appearance-ok css-surface-frame: a column of the workspace (side drawer, board), not an opened surface */
   box-shadow: var(--shadow);
 }
 
@@ -1477,7 +1463,6 @@ pre {
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
-  box-shadow: var(--shadow);
 }
 
 .graph-node.content {
@@ -1943,6 +1928,7 @@ pre {
   font-weight: var(--ac-fw-regular);
   line-height: var(--ac-lh-ui);
   white-space: normal;
+  /* appearance-ok css-surface-frame: the one toast look; its fill is the variant colour */
   box-shadow: var(--ac-shadow-float);
   animation: toast-in var(--onden-motion-fast) var(--onden-motion-ease);
   /* The .toast-stack container is pointer-events:none so it never blocks the

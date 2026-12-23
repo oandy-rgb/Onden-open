@@ -31,7 +31,7 @@ function ConfirmDialogView({ message, title, confirmLabel = t("OK"), cancelLabel
   // other modal it is opened from (Settings, imports).
   return (
     <Modal label={title ?? message} role="alertdialog" className="confirm-dialog-backdrop" onClose={() => onResolve(false)} initialFocus={confirmRef}>
-      <div className="confirm-dialog">
+      <div className="confirm-dialog ui-surface--modal">
         {title && <h3 className="confirm-dialog-title">{title}</h3>}
         <p className="confirm-dialog-message">{message}</p>
         <div className="confirm-dialog-actions">

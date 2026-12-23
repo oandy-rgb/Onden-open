@@ -33,7 +33,7 @@ export default function TagMoveConfirm({ tag, parent, onDone, onCancel }: {
   }
   return (
     <Modal label={t("Move #{name}", { name: tag.name })} role="alertdialog" className="confirm-dialog-backdrop" busy={moving} onClose={onCancel}>
-      <div className="confirm-dialog">
+      <div className="confirm-dialog ui-surface--modal">
       <p className="schema-lens-delete-headline">{t("Move #{name} under #{parent}?", { name: tag.name, parent: parent.name })}</p>
       <p className="schema-lens-delete-note">{t("A tag has one parent, so #{name} leaves its old place. Its notes and sub-tags stay with it.", { name: tag.name })}</p>
       <div className="schema-lens-delete-actions">

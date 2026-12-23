@@ -214,7 +214,7 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
     const returnSpec = up ? TABS.find((s) => s.id === up) ?? null : null;
     return (
       <Modal label={t("Settings")} className="settings-overlay settings-overlay--phone" onClose={onClose}>
-        <div className="settings-modal settings-modal--phone" data-level={level}>
+        <div className="settings-modal settings-modal--phone ui-surface--modal" data-level={level}>
           {level === 1 ? (
             <>
               <div className="settings-header">
@@ -272,7 +272,7 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
 
   return (
     <Modal label={t("Settings")} className="settings-overlay" onClose={onClose}>
-      <div className="settings-modal">
+      <div className="settings-modal ui-surface--modal">
         <div className="settings-header">
           <span className="settings-title">{t("Settings")}</span>
           <Button variant="icon" size="sm" aria-label={t("Close")} onClick={onClose} {...DISMISS_PROPS}><X size={16} /></Button>

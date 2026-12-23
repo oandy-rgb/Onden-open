@@ -32,7 +32,7 @@ export default function EditorLinkChip({ chip, wrap, onFollow }: Props) {
   return (
     <Pressable
       type="button"
-      className="md-link-chip"
+      className="md-link-chip ui-surface--float"
       style={{ "--chip-top": `${top}px`, "--chip-left": `${left}px` } as CSSProperties}
       onMouseDown={keepFocus}
       onClick={onFollow}

@@ -1656,7 +1656,7 @@ function MarkdownEditor({
                   : t("Type a tag name…")}
               </div>
             : <>
-                <div className="slash-menu">{popupItems.map((item, i) => renderPopupItem(item, i))}</div>
+                <div className="slash-menu ui-surface--float">{popupItems.map((item, i) => renderPopupItem(item, i))}</div>
                 {popup.type === "blockref" && blockRefs.incomplete && <SearchIncompleteNotice />}
               </>
           }
@@ -1669,7 +1669,7 @@ function MarkdownEditor({
               Reuses the slash-menu surface + settings-input control (both
               theme-tokened, globally loaded) so it reads as part of the editor,
               not a browser chrome dialog. Enter commits, Escape cancels. */}
-          <div className="slash-menu">
+          <div className="slash-menu ui-surface--float">
             <label className="slash-menu-empty">
               {t("Set {field}", { field: attrInput.field.label ?? attrInput.field.name })}
               {attrInput.field.type === "select" && attrInput.field.options

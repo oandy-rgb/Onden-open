@@ -29,7 +29,7 @@ function CardsMissing({ onRetry }: { onRetry: () => void }) {
   return (
     <TopLayerPortal>
       <div className={`${layerClass.fixed} failed-write-recovery`} role="alert">
-        <div className="fwr-card">
+        <div className="fwr-card ui-surface--float">
           <span className="fwr-title">{t("Some changes were not saved. They are kept, but the recovery panel could not load.")}</span>
           <div className="fwr-actions"><Button type="button" variant="secondary" onClick={onRetry}>{t("Load again")}</Button></div>
         </div>

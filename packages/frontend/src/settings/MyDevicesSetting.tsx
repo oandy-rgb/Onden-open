@@ -157,7 +157,7 @@ function DeviceList({ inline }: { inline: boolean }) {
       {problem && !renaming && !removing && <FieldError>{problem}</FieldError>}
       {removing && (
         <Modal label={tr("Remove this device?")} busy={busy} onClose={() => { setRemoving(null); setPassword(""); }}>
-          <div className="join-devices">
+          <div className="join-devices ui-surface--modal">
             <h3 className="join-devices-title">{tr("Remove this device?")}</h3>
             <p>{tr("Type your password of your server to remove “{name}” there.", { name: removing.name })}</p>
             <label className="join-devices-field">
@@ -174,7 +174,7 @@ function DeviceList({ inline }: { inline: boolean }) {
       )}
       {renaming && (
         <Modal label={tr("Rename this device")} busy={busy} onClose={() => setRenaming(null)}>
-          <div className="join-devices">
+          <div className="join-devices ui-surface--modal">
             <h3 className="join-devices-title">{tr("Rename this device")}</h3>
             <label className="join-devices-field">
               <span>{tr("Name")}</span>

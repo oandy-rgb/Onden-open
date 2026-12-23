@@ -215,7 +215,7 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
     <>
       {lostNotice && (
         <Modal label={t("Your notes are gone from {place}", { place: thisPlace() })} onClose={() => setLostNotice(false)}>
-          <div className="trial-dialog">
+          <div className="trial-dialog ui-surface--modal">
             <h3 className="trial-dialog-title">{t("Your notes are gone from {place}", { place: thisPlace() })}</h3>
             <p>{t("Your notes were kept here before, but they are not here now. Clearing the stored data, or the system cleaning up space, does that. What you see now is the sample notes.")}</p>
             <p>{t("If you downloaded a backup, you can put your notes back from it.")}</p>
@@ -228,7 +228,7 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
       )}
       {damageNotice && save?.damage && (
         <Modal label={t("The notes on this device may be damaged")} onClose={() => setDamageNotice(false)} busy={busy}>
-          <div className="trial-dialog">
+          <div className="trial-dialog ui-surface--modal">
             <h3 className="trial-dialog-title">{t("The notes on this device may be damaged")}</h3>
             {save.damage === "saved-copy-intact" ? (
               <>
@@ -252,7 +252,7 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
       )}
       {open && (
         <Modal label={t("Local edition")} onClose={() => setOpen(false)} busy={busy}>
-          <div className="trial-dialog">
+          <div className="trial-dialog ui-surface--modal">
             <h3 className="trial-dialog-title">{t("Local edition: your notes are kept only in {place}", { place: thisPlace() })}</h3>
             <p>{t("There is no server and no account. Your notes exist only in {place}: switching device, or clearing its stored data, makes them disappear. Download a backup of anything you want to keep.", { place: thisPlace() })}</p>
             <p className={`trial-dialog-status${attention ? " trial-dialog-status--attention" : ""}`} role="status">{savedLine(save)}</p>

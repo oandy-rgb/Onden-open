@@ -68,7 +68,7 @@ export default function CourseSlotEditor({ node, onClose }: { node: ContentNode;
 
   return (
     <Modal label={t("Class times")} className="confirm-dialog-backdrop" busy={busy} onClose={onClose}>
-      <form className="confirm-dialog course-slot-editor" data-testid="course-slot-editor" onSubmit={(e) => void submit(e)}>
+      <form className="confirm-dialog ui-surface--modal course-slot-editor" data-testid="course-slot-editor" onSubmit={(e) => void submit(e)}>
         <h3 className="confirm-dialog-title">{t("Class times")}</h3>
         <p className="confirm-dialog-message">{t("The times this repeats every week. Changes apply to every week.")}</p>
         {rows.length === 0 && <p className="confirm-dialog-message">{t("No class times yet.")}</p>}

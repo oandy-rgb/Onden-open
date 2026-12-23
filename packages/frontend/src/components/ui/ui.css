@@ -11,6 +11,36 @@
 .ui-layer--fill { inset: 0; }
 @media (max-width: 900px) { .ui-layer--narrow { position: fixed; } }
 
+/* The frame of everything that opens, one per kind (rule css-surface-frame: the float / modal / sheet shadows are only
+   painted here). A stylesheet elsewhere sets size, padding and layout, never these five. Colours: a float and a bottom sheet are the lifted
+   fill (--ac-elevated, as every menu, so the rows and cells inside a sheet stay visible against it); a dialog sits on --ac-surface.
+   - float: menus, dropdowns, hints, pickers (Popover and Menu take it themselves)
+   - modal: the card inside a ui/Modal; the centred card of a ui/Sheet above the phone breakpoint takes it too
+   - sheet: the bottom panel (ui/Sheet on a phone, ui/SheetDock, a menu shown as a sheet; no class, those three own it) */
+.ui-popover, .ui-surface--float {
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-md);
+  background: var(--ac-elevated);
+  color: var(--ac-ink);
+  box-shadow: var(--ac-shadow-float);
+}
+.ui-surface--modal {
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-lg);
+  background: var(--ac-surface);
+  color: var(--ac-ink);
+  box-shadow: var(--ac-shadow-modal);
+}
+.ui-menu--sheet, .ui-sheet-dock {
+  border-style: solid;
+  border-color: var(--ac-line);
+  border-width: var(--ac-border-thin) 0 0;
+  border-radius: var(--ui-sheet-radius);
+  background: var(--ac-elevated);
+  color: var(--ac-ink);
+  box-shadow: var(--ac-shadow-sheet);
+}
+
 /* Shared floating surfaces (ui/Popover.tsx). Position comes from usePopover
    through --popover-x / --popover-y. A surface is portalled to <body>, or into
    the top open modal (a native <dialog> in the top layer paints above <body>). */
@@ -24,11 +54,6 @@
   max-height: min(calc(100dvh - 16px), var(--popover-room, 100dvh));
   overflow-y: auto;
   padding: var(--ac-space-2);
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-md);
-  background: var(--ac-elevated);
-  color: var(--ac-ink);
-  box-shadow: var(--ac-shadow-float);
 }
 .ui-popover:focus { outline: none; }
 
@@ -136,8 +161,6 @@
   max-height: var(--ui-sheet-max-height);
   gap: var(--ac-space-4);
   padding: var(--ac-space-4) var(--ac-space-5) calc(var(--ac-space-5) + var(--onden-safe-bottom));
-  border-width: var(--ac-border-thin) 0 0;
-  border-radius: var(--ui-sheet-radius);
   animation: var(--ui-sheet-animation);
 }
 /* A tall sheet scrolls as one page: its blocks keep their own height instead of
@@ -172,7 +195,9 @@
 
 /* ui/Sheet. Above the phone breakpoint the card is the caller's (no handle). */
 .ui-sheet > .ui-sheet-handle { display: none; }
-.ui-modal.ui-sheet-layer--bottom > .ui-sheet { border-radius: var(--ui-sheet-radius); }
+/* Zero weight: a sheet's own variation (the break card's tint and dashed frame) wins over the shared frame. */
+:where(.ui-modal.ui-sheet-layer > .ui-sheet) { border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-surface); color: var(--ac-ink); box-shadow: var(--ac-shadow-modal); }
+:where(.ui-modal.ui-sheet-layer--bottom > .ui-sheet) { border-width: var(--ac-border-thin) 0 0; border-radius: var(--ui-sheet-radius); box-shadow: var(--ac-shadow-sheet); }
 @media (width > 600px) { .ui-modal.ui-sheet-layer--bottom[open] { align-items: flex-end; } }
 @media (max-width: 600px) {
   .ui-modal.ui-sheet-layer { padding: 0 var(--onden-safe-right) 0 var(--onden-safe-left); }
@@ -203,14 +228,14 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     padding-bottom: calc(var(--ac-space-6) + var(--onden-safe-bottom));
-    border: var(--ac-border-thin) solid var(--ac-line);
     border-width: var(--ac-border-thin) 0 0;
     border-radius: var(--ui-sheet-radius);
-    background: var(--ac-surface);
-    color: var(--ac-ink);
+    background: var(--ac-elevated);
     box-shadow: var(--ac-shadow-sheet);
     animation: var(--ui-sheet-animation);
   }
+  /* After the rule above, whose border-width would take the 2px back. */
+  @media (forced-colors: active) { .ui-modal.ui-sheet-layer > .ui-sheet { border-top: var(--ac-border-medium) solid CanvasText; } }
   /* With the keyboard up the sheet sits above the home indicator's area. */
   .ui-modal.ui-sheet-layer > .ui-sheet[data-keyboard] { padding-bottom: var(--ac-space-6); }
   .ui-sheet > .ui-sheet-handle { display: block; margin: 0; }  /* a sheet card has no padding of its own */
@@ -240,12 +265,6 @@
   display: flex;
   flex-direction: column;
   max-width: 100%;
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-width: var(--ac-border-thin) 0 0;
-  border-radius: var(--ui-sheet-radius);
-  background: var(--ac-surface);
-  color: var(--ac-ink);
-  box-shadow: var(--ac-shadow-sheet);
   /* The bar's raised + reaches into the panel's lower edge: that strip is padding, so no button or field of the panel sits under the +. */
   --ui-dock-pad: var(--ac-mobile-nav-capture-reach);
   padding-bottom: var(--ui-dock-pad);
@@ -525,3 +544,9 @@ body.onden-zen .pane-resizer { display: none; }
 .ui-month.is-board .ui-month-day.is-over { box-shadow: var(--ac-inset-ring-thin); background: var(--ac-accent-soft); }
 .ui-month-num { font-variant-numeric: tabular-nums; }
 .ui-month-lines { display: flex; flex-direction: column; gap: var(--ac-space-1); min-width: 0; font-size: var(--ac-fs-caption); line-height: var(--ac-lh-title); }
+
+/* Forced colours drop shadows and fills, so a bottom panel over a note of the same colour has no edge:
+   give it a plain system-colour line on its top edge. */
+@media (forced-colors: active) {
+  .ui-menu--sheet, .ui-sheet-dock { border-top: var(--ac-border-medium) solid CanvasText; }
+}

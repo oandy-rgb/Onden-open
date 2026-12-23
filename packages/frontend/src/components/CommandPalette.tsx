@@ -120,7 +120,7 @@ export default function CommandPalette({
   // stops it: one press toggles it closed, not closed-then-reopened.
   return (
     <Modal label={t("Command palette")} className="palette-backdrop" busy={busy} onClose={onClose} initialFocus={inputRef}>
-      <div className="palette-modal"
+      <div className="palette-modal ui-surface--modal"
         onKeyDown={e => {
           if (isImeComposing(e) || matchShortcut(e.nativeEvent)?.id !== "open-palette") return;
           e.preventDefault(); e.stopPropagation();

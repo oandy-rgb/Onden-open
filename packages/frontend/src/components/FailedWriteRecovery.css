@@ -26,15 +26,11 @@
   pointer-events: auto;
 }
 
-.fwr-card {
+.fwr-card.ui-surface--float {
   flex-shrink: 0;
   min-width: 0;
-  background: var(--ac-surface);
-  border: var(--ac-border-thin) solid var(--ac-line);
   border-left: var(--ac-border-thick) solid var(--ac-accent);
-  border-radius: var(--ac-radius-lg);
   padding: var(--ac-space-5) var(--ac-space-6);
-  box-shadow: var(--ac-shadow-modal);
 }
 
 .fwr-head {

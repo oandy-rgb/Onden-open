@@ -747,7 +747,7 @@ export default function OverviewEditor({
 
           <div className="obsidian-tiptap-wrap">
             {uploadError && <div className="editor-upload-error">{uploadError}</div>}
-            {uploadCount > 0 && <div className="editor-upload-progress">{uploadCount > 1 ? t("Uploading {count} files…", { count: uploadCount }) : t("Uploading file…")}</div>}
+            {uploadCount > 0 && <div className="editor-upload-progress ui-surface--float">{uploadCount > 1 ? t("Uploading {count} files…", { count: uploadCount }) : t("Uploading file…")}</div>}
 
             {pdfUrl ? (
               // PDF mode — markdown editor + preview hidden in favour of the

@@ -59,7 +59,7 @@ export default function CanvasNotePicker({ canvasId, onAdd, onAdded, onClose }: 
   }
 
   return <Modal label={t("Add existing note")} className="canvas-add-overlay" busy={working} onClose={onClose}>
-    <div className="canvas-add-popover">
+    <div className="canvas-add-popover ui-surface--float">
     <SheetHeader title={t("Add existing note")} onClose={onClose} />
     <SearchField value={query} onValueChange={setQuery} label={t("Search notes to add…")} />
     {working && <div className="canvas-add-status" role="status">{t("Adding…")}</div>}

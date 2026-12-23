@@ -32,6 +32,7 @@
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   color: var(--ac-ink);
+  /* appearance-ok css-surface-frame: a section heading on the canvas is content, its lift is part of the node */
   box-shadow: var(--ac-shadow-float);
 }
 

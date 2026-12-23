@@ -88,7 +88,7 @@
 - 入口：`frontend/src/components/ui/index.ts`（`Modal`）　項目 `ui-modal`
 - 寫法：`import { Modal } from "./components/ui";`
 - 取代：原生 &lt;dialog>、手寫 role="alertdialog"
-- 守門：`fe-native-element:dialog`、`fe-css-position-fixed`、`fe-ts-position-fixed`、`guard:interactionOwners`
+- 守門：`fe-native-element:dialog`、`fe-css-position-fixed`、`fe-css-surface-frame`、`fe-ts-position-fixed`、`guard:interactionOwners`
 - 為什麼：要使用者停下來回應的都用它（含確認）。它處理焦點鎖定、Esc、疊層與返回鍵；手寫的對話框常讓焦點跑到後面的頁面。
 
 ### 要放手機從底部升起的面板
@@ -96,7 +96,7 @@
 - 入口：`frontend/src/components/ui/index.ts`（`Sheet`）　項目 `ui-sheet`
 - 寫法：`import { Sheet } from "./components/ui";`
 - 取代：自己貼在畫面底邊的卡片
-- 守門：`fe-css-position-fixed`、`guard:sheet`
+- 守門：`fe-css-position-fixed`、`fe-css-surface-frame`、`guard:sheet`
 - 為什麼：手機從底部升起的面板用它。它處理鍵盤彈出時的高度、拖曳收起與安全區；自己貼底的卡片會被鍵盤蓋住。
 
 ### 要放一個不擋住頁面的手機底部面板（一列、半版、全版三種高度）
@@ -104,7 +104,7 @@
 - 入口：`frontend/src/components/ui/index.ts`（`DockedSheet`）　項目 `ui-docked-sheet`
 - 寫法：`import { DockedSheet } from "./components/ui";`
 - 取代：自己做的非 modal 底部面板
-- 守門：`fe-css-position-fixed`、`guard:sheet`
+- 守門：`fe-css-position-fixed`、`fe-css-surface-frame`、`guard:sheet`
 - 為什麼：它是 Sheet 的非 modal 版本：頁面照樣可以捲動與打字，面板自己會貼在底部導覽或鍵盤上方，三種高度的拖曳也在裡面。Esc 與返回由呼叫者走 useDismiss。
 
 ### 要讓使用者拖曳調整面板寬度
@@ -118,7 +118,7 @@
 - 入口：`frontend/src/components/ui/index.ts`（`Popover`、`Menu`、`MenuItem`、`MenuSeparator`、`MenuLabel`、`MenuHeading`、`usePopover`、`useInlinePopover`）　項目 `ui-popover-menu`
 - 寫法：`import { Menu, MenuItem } from "./components/ui";`
 - 取代：手寫的下拉選單、右鍵選單、position: fixed 的浮層，以及自己算「不超出視窗」（innerWidth - width）
-- 守門：`fe-css-position-fixed`、`guard:ui-owners`、`fe-floating-clamp`
+- 守門：`fe-css-position-fixed`、`fe-css-surface-frame`、`guard:ui-owners`、`fe-floating-clamp`
 - 為什麼：浮出的選單、右鍵選單、小面板都用它。它算位置（不超出畫面）、處理點外面關閉與鍵盤上下選；手寫浮層在手機上常跑出畫面。
 
 ### 要控制浮出選單開在哪、何時關

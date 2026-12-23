@@ -109,7 +109,7 @@ export default function NoteSplitDialog({ node, onClose }: { node: Pick<ContentN
 
   return (
     <Modal label={t("Split this note")} className="confirm-dialog-backdrop" busy={busy} onClose={onClose}>
-      <div className="confirm-dialog note-split-dialog">
+      <div className="confirm-dialog ui-surface--modal note-split-dialog">
         <p className="confirm-dialog-title">{t("Split “{title}” into child notes", { title: displayTitle(node.title) })}</p>
         {loadFailed ? (
           <p className="confirm-dialog-message">{t("The note's last edit was not saved, so it can't be split now.")}</p>

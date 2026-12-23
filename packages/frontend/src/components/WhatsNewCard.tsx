@@ -20,7 +20,7 @@ export default function WhatsNewCard({ unseen, onSeen, compact = false }: { unse
   if (compact) return <p className="device-notice device-notice--action" aria-label={t("What's new")}>
     <Button type="button" onClick={seeAll}>{t("New features")} ›</Button>
   </p>;
-  return <section className="device-notice-card" aria-label={t("What's new")}>
+  return <section className="device-notice-card ui-surface--float" aria-label={t("What's new")}>
     <header className="device-notice-card-head">
       <h2>{t("What's new")}</h2>
       <Button variant="icon" size="sm" aria-label={t("Dismiss")} onClick={onSeen}><X size={16} /></Button>

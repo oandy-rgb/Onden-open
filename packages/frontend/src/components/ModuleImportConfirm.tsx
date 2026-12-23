@@ -116,7 +116,7 @@ function ModuleImportDialog({ request, onDone, declaration }: DialogProps & { de
   return (
     <Modal label={t("Turn on “{name}”?", { name })} className="confirm-dialog-backdrop module-import-layer" busy={busy}
       onClose={() => onDone(false)} initialFocus={isOwner ? confirmRef : undefined}>
-      <div className="module-import-confirm" data-module={mod.id}>
+      <div className="module-import-confirm ui-surface--modal" data-module={mod.id}>
         <h2 className="module-import-title">{t("Turn on “{name}”?", { name })}</h2>
         <p className="module-import-lead">{t(confirm ?? description)}{" "}
           {request.target?.kind === "insert" && t("Then {tag} is written where you typed.", { tag: request.target.name })}

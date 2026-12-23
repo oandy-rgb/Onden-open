@@ -203,7 +203,7 @@ export function NavSwapDialog({ incoming, bar, onSwap, onCancel }: {
   const t = useT();
   return (
     <Modal label={t("The navigation bar is full. Which one should it replace?")} className="nav-swap-layer" onClose={onCancel}>
-      <div className="nav-swap-card" data-incoming={incoming.id}>
+      <div className="nav-swap-card ui-surface--modal" data-incoming={incoming.id}>
         <h2 className="nav-swap-title">{t("The navigation bar is full. Which one should it replace?")}</h2>
         <p className="nav-swap-hint">{t("“{name}” takes its place; the one you pick moves to More.", { name: t(incoming.label) })}</p>
         <ul className="nav-swap-options">

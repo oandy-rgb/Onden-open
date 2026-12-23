@@ -190,7 +190,7 @@
 .hs-preview-banner > span { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hs-preview-banner > button { flex: none; }
 .hs-canvas__scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--ac-space-6); background: var(--ac-overlay-subtle); }
-.hs-canvas__frame { position: relative; width: var(--hs-width, 100%); margin-inline: auto; max-width: 100%; box-shadow: var(--ac-shadow-float); transition: width var(--onden-motion-fast) var(--onden-motion-ease); }
+.hs-canvas__frame { position: relative; width: var(--hs-width, 100%); margin-inline: auto; max-width: 100%; /* appearance-ok css-surface-frame: the preview frame of the page being designed */ box-shadow: var(--ac-shadow-float); transition: width var(--onden-motion-fast) var(--onden-motion-ease); }
 
 /* An empty layout is one quiet line, tall enough to drop a block into. Puck's own
    empty zone is a 128px tinted, dashed box; while dragging, Puck still outlines
@@ -267,7 +267,7 @@
 .hs-insert__plus {
   display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0;
   border: var(--ac-border-medium) solid var(--ac-bg); border-radius: var(--ac-radius-full); cursor: pointer; font-size: var(--ac-fs-lg); line-height: var(--ac-lh-tight);
-  background: var(--ac-accent); color: var(--ac-accent-ink); box-shadow: var(--ac-shadow-float);
+  background: var(--ac-accent); color: var(--ac-accent-ink); /* appearance-ok css-surface-frame: a round plus button on the preview, not a surface */ box-shadow: var(--ac-shadow-float);
 }
 .hs-insert__plus:hover { filter: brightness(1.1); }
 .hs-insert__plus:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }

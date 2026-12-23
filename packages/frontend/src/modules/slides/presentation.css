@@ -14,7 +14,7 @@
 }
 .presentation-stage .sv-frame {
   width: min(100%, calc((100dvh - 150px) * 16 / 9));
-  border-radius: var(--ac-radius-md); box-shadow: var(--ac-shadow-float);
+  border-radius: var(--ac-radius-md); /* appearance-ok css-surface-frame: the slide itself drawn on the stage */ box-shadow: var(--ac-shadow-float);
 }
 .presentation-sources {
   margin: var(--ac-space-4) auto 0; width: min(1000px, 100%);

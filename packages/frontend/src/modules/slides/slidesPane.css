@@ -60,7 +60,7 @@
   .sp-replace {
     order: 3; position: sticky; bottom: var(--ac-space-2); z-index: var(--z-local-1);
     padding: var(--ac-space-2) var(--ac-space-4); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg);
-    background: var(--ac-elevated); box-shadow: var(--ac-shadow-float);
+    background: var(--ac-elevated); /* appearance-ok css-surface-frame: a bar docked in the page flow of a narrow pane, not opened */ box-shadow: var(--ac-shadow-float);
   }
   .sp-replace .ui-replace-list { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-height: none; padding-bottom: var(--ac-space-1); }
   .sp-replace .ui-replace-item { flex: none; width: 128px; grid-template-columns: minmax(0, 1fr); text-align: center; }

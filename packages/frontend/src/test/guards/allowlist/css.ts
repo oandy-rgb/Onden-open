@@ -4,10 +4,10 @@
 // ratchet, which stylelint cannot express without a second baseline mechanism.
 import postcss, { type AtRule, type Declaration } from "postcss";
 // The detector for the look kinds added 2026-11-17 (spacing … focus ring) is shared with the style census (e2e/style-census/static.mjs).
-import { basicRule, CSS_LOOK_RULES, declarationContext, declarationLooks, exemptedRules } from "../../../../scripts/appearanceLook.mjs";
+import { basicRule, CSS_LOOK_RULES, declarationContext, declarationLooks, exemptedRules, surfaceFrameShadows } from "../../../../scripts/appearanceLook.mjs";
 
 export const CSS_RULES = [
-  "css-color", "css-radius", "css-shadow", "css-z-index", "css-font-size", "css-media-width", "css-container-width", "css-position-fixed",
+  "css-color", "css-radius", "css-shadow", "css-z-index", "css-font-size", "css-media-width", "css-container-width", "css-position-fixed", "css-surface-frame",
   "css-spacing", "css-line-height", "css-font-weight", "css-letter-spacing", "css-font-family", "css-border-width", "css-opacity",
   "css-duration", "css-easing", "css-control-height", "css-max-width", "css-focus-ring", "css-state-look",
 ] as const;
@@ -43,6 +43,7 @@ export function cssViolations(source: string, from = "style.css"): { rule: CssRu
     if (rule) out.push({ rule, line: decl.source?.start?.line ?? 0 });
     // One violation per declaration and rule, however many raw values it holds (`padding: 6px 10px` is one).
     const excused = exemptedRules(decl);
+    if (surfaceFrameShadows(decl.prop, decl.value).length && !excused.has("css-surface-frame")) out.push({ rule: "css-surface-frame", line: decl.source?.start?.line ?? 0 });
     for (const look of declarationLooks(decl.prop, decl.value, declarationContext(decl))) {
       if (look.raw.length && !excused.has(look.rule)) out.push({ rule: look.rule as CssRule, line: decl.source?.start?.line ?? 0 });
     }

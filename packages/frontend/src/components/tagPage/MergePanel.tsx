@@ -30,7 +30,7 @@ export default function MergePanel({ tagName, merge, pathOf }: {
       </label>
       {mergePreview && (
         <Modal label={t("Merge #{name} into", { name: tagName })} role="alertdialog" className="confirm-dialog-backdrop" busy={merge.merging} onClose={merge.close}>
-        <div className="confirm-dialog">
+        <div className="confirm-dialog ui-surface--modal">
           <p className="schema-lens-delete-headline">
             {t("Merging #{source} into #{target}:", { source: mergePreview.source.name, target: mergePreview.target.name })}
           </p>

@@ -121,7 +121,7 @@ function RebuildServer({ hubUrl, onClose, onState }: { hubUrl: string; onClose: 
   const title = tr("Rebuild the server from this computer");
   return (
     <Modal label={title} busy={busy} onClose={() => void cancel()}>
-      <div className="join-devices">
+      <div className="join-devices ui-surface--modal">
         <h3 className="join-devices-title">{title}</h3>
         {!pairing && (
           <>
@@ -208,7 +208,7 @@ export function RejoinDifferences() {
       <div className="join-devices-actions"><Button type="button" variant="secondary" onClick={() => void finish()}>{tr("Done looking")}</Button></div>
       {open && (
         <Modal label={open.title || tr("Untitled")} busy={busy} onClose={() => setOpen(null)}>
-          <div className="join-devices hub-differences-pair">
+          <div className="join-devices ui-surface--modal hub-differences-pair">
             <h3 className="join-devices-title">{open.title || tr("Untitled")}</h3>
             <section>
               <h4>{tr("Before this computer was cleared")}</h4>

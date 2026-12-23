@@ -19,7 +19,7 @@ export default function RestoreVersionDialog({ when, titleNow, titleThen, onConf
   const [restoreTitle, setRestoreTitle] = useState(false);
   return (
     <Modal label={t("Go back to this version?")} role="alertdialog" className="confirm-dialog-backdrop" onClose={onClose}>
-      <div className="confirm-dialog" data-testid="restore-version-dialog">
+      <div className="confirm-dialog ui-surface--modal" data-testid="restore-version-dialog">
         <h3 className="confirm-dialog-title">{t("Go back to this version?")}</h3>
         <p className="confirm-dialog-message">{t("This brings back the text of {when}.", { when })}</p>
         <p className="confirm-dialog-message">

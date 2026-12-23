@@ -100,7 +100,7 @@ export function JoinDevicesSetting() {
     >
       {open && (
         <Modal label={title} busy={busy !== null} onClose={() => (state.state === "pairing" ? void cancel() : setOpen(false))}>
-          <div className="join-devices">
+          <div className="join-devices ui-surface--modal">
             <h3 className="join-devices-title">{title}</h3>
             {state.state === "none" && (
               <>

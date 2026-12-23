@@ -226,7 +226,7 @@ export default function InkToolbar<Extra extends string = never>({
       )}
       {trailing && <div className="ink-toolbar-group ink-toolbar-group--trailing">{trailing}</div>}
       {picking && !readOnly && createPortal(
-        <div className={`${layerClass.fixed} ink-eyedropper-hint`} role="status" data-ink-eyedropper-ui="" data-ink-eyedropper-missed={missed ? "" : undefined}>
+        <div className={`${layerClass.fixed} ink-eyedropper-hint ui-surface--float`} role="status" data-ink-eyedropper-ui="" data-ink-eyedropper-missed={missed ? "" : undefined}>
           <Pressable
             type="button"
             className="ink-tool-btn active"

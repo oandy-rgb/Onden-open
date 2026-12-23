@@ -43,7 +43,7 @@ export default function TrialHelp({ client, save, media, onClose }: { client: Wo
 
   return (
     <Modal label={t("Help for the local edition")} onClose={onClose}>
-      <div className="trial-dialog trial-help">
+      <div className="trial-dialog ui-surface--modal trial-help">
         <h3 className="trial-dialog-title">{t("Help for the local edition")}</h3>
         <section>
           <h4>{t("What this is")}</h4>

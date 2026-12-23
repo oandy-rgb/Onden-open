@@ -35,7 +35,7 @@ export default function BringEntry({ client, onClose }: { client: WorkerClient; 
   const found = isNotEmpty(readiness) ? holdsSummary(readiness.holds) : null;
   return (
     <Modal label={t("Bring notes from another device")} busy={busy} onClose={onClose}>
-      <div className="trial-dialog">
+      <div className="trial-dialog ui-surface--modal">
         <h3 className="trial-dialog-title">{t("Bring notes from another device")}</h3>
         {readiness === null && <p>{t("Starting…")}</p>}
         {inProgress && <p>{t("Notes are already being brought to this device.")}</p>}

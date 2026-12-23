@@ -32,6 +32,15 @@ export const LOOK_RULES = {
 export const CSS_LOOK_RULES = Object.values(LOOK_RULES).flat().filter((r) => r.startsWith("css-"));
 export const TSX_LOOK_RULES = ["icon-size", "icon-stroke"];
 
+// ── surface frames ───────────────────────────────────────────────────────────────────────
+/** The shadows that belong to a floating surface, a dialog and a bottom sheet: only components/ui may paint them. */
+export const SURFACE_FRAME_SHADOWS = ["--ac-shadow-float", "--ac-shadow-modal", "--ac-shadow-sheet", "--shadow"]; // --shadow: theme-tokens.css' alias of -modal
+/** Which of those shadows a `box-shadow` value reads (empty for other properties and values). Rule `css-surface-frame`. */
+export function surfaceFrameShadows(prop, value) {
+  if (prop.toLowerCase() !== "box-shadow") return [];
+  return [...value.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1]).filter((n) => SURFACE_FRAME_SHADOWS.includes(n));
+}
+
 // ── value helpers ─────────────────────────────────────────────────────────────────────────
 /** `value` with every `var(…)` (fallbacks included, nesting balanced) replaced by a space. */
 export function withoutVars(value) {

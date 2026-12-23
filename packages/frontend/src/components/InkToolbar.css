@@ -330,11 +330,6 @@ body[data-ink-eyedropper="on"] *:not(.ink-note-toolbar):not(.ink-note-toolbar *)
   max-width: calc(100vw - 24px);
   padding: var(--ac-space-4) var(--ac-space-4) var(--ac-space-4) var(--ac-space-4);
   transform: translateX(-50%);
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-full);
-  background: var(--ac-elevated);
-  color: var(--ac-ink);
-  box-shadow: var(--ac-shadow-float);
   font-size: var(--ac-fs-small);
 }
 .ink-eyedropper-hint[data-ink-eyedropper-missed] { border-color: var(--ac-danger); }

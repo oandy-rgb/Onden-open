@@ -48,6 +48,7 @@
   height: 100%;
   display: flex;
   flex-direction: column;
+  /* appearance-ok css-surface-frame: a card on the canvas is content, its lift is part of the card */
   box-shadow: var(--ac-shadow-float);
   transition: border-color var(--onden-motion-fast), box-shadow var(--onden-motion-fast), transform var(--onden-motion-fast), opacity var(--onden-motion-fast);
   cursor: grab;
@@ -184,6 +185,7 @@
 }
 .graph-card-node--folded .card-node {
   border-style: solid;
+  /* appearance-ok css-surface-frame: a card on the canvas is content, its lift is part of the card */
   box-shadow: var(--ac-shadow-float);
 }
 .graph-card-node--has-board .card-node {
@@ -275,11 +277,7 @@
 /* The surface is ui/Popover (position, layer, Esc); this is the card's own look. */
 .ui-popover.card-bubble-menu {
   overflow: visible;
-  background: var(--ac-surface);
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-md);
   padding: var(--ac-space-2) var(--ac-space-2);
-  box-shadow: var(--ac-shadow-float);
 }
 .card-bubble-row { display: flex; align-items: center; gap: var(--ac-space-1); }
 .card-bubble-menu button {

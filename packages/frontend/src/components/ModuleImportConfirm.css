@@ -7,11 +7,7 @@
   max-height: 100%;
   overflow: auto;
   padding: var(--ac-space-8);
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-lg);
-  background: var(--ac-surface);
   color: var(--ac-ink);
-  box-shadow: var(--ac-shadow-modal);
 }
 .module-import-title { margin: 0 0 var(--ac-space-4); font-size: var(--ac-fs-lg); font-weight: var(--ac-fw-semibold); }
 .module-import-lead { margin: 0 0 var(--ac-space-6); color: var(--ac-muted); font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); }

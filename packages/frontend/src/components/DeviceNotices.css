@@ -24,6 +24,7 @@
   text-align: center;
   color: var(--ac-accent-ink);
   background: var(--ac-accent);
+  /* appearance-ok css-surface-frame: a pill filled with the accent colour, not a surface */
   box-shadow: var(--ac-shadow-float);
   pointer-events: auto;
 }
@@ -60,13 +61,9 @@
   max-width: 100%;
   box-sizing: border-box;
   padding: var(--ac-space-5) var(--ac-space-5);
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-lg);
   font-size: var(--ac-fs-small);
   line-height: var(--ac-lh-ui);
   color: var(--ac-ink);
-  background: var(--ac-surface);
-  box-shadow: var(--ac-shadow-float);
   pointer-events: auto;
 }
 .device-notice-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); }

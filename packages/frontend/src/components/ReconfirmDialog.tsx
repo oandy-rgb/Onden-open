@@ -48,7 +48,7 @@ export function ReconfirmDialog({ purpose, title, explanation, confirmLabel, wit
 
   return (
     <Modal label={title} busy={busy} onClose={onClose}>
-      <div className="reconfirm-dialog">
+      <div className="reconfirm-dialog ui-surface--modal">
         <h3 className="reconfirm-title">{title}</h3>
         {explanation}
         {askPassword && (

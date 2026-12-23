@@ -8,10 +8,6 @@
   gap: var(--ac-space-5);
 }
 
-@media (width > 600px) {
-  .quick-add-sheet { background: var(--ac-bg); border-radius: var(--ac-radius-lg); box-shadow: var(--ac-shadow-sheet); }
-}
-
 .quick-add-row { display: flex; gap: var(--ac-space-4); align-items: stretch; }
 .quick-add-input {
   flex: 1; min-width: 0; min-height: var(--ac-tap); padding: 0 var(--ac-space-5);

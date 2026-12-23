@@ -11,17 +11,9 @@
   overflow-y: auto;
   box-sizing: border-box;
   padding: var(--ac-space-6);
-  background: var(--ac-surface);
   color: var(--ac-ink);
 }
 .create-sheet-popover { padding: 0; }
-@media (width > 600px) {
-  .ui-modal.create-sheet-layer .create-sheet {
-    border: var(--ac-border-thin) solid var(--ac-line);
-    border-radius: var(--ac-radius-lg);
-    box-shadow: var(--ac-shadow-modal);
-  }
-}
 .create-sheet-heading { font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); }
 .create-sheet-label { font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .create-sheet-kinds { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }

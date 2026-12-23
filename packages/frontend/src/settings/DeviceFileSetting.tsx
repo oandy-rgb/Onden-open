@@ -103,7 +103,7 @@ export function DeviceFileSetting() {
       )}
       {(step.kind === "making" || step.kind === "done" || step.kind === "failed") && (
         <Modal label={tr("Take your notes to another device")} busy={step.kind === "making"} onClose={close}>
-          <div className="device-file-dialog">
+          <div className="device-file-dialog ui-surface--modal">
             <h3 className="device-file-title">{tr("Take your notes to another device")}</h3>
             {step.kind === "making" && (
               <>

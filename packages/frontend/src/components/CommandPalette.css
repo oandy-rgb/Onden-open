@@ -11,10 +11,6 @@
   width: 100%;
   max-width: var(--ac-width-lg);
   margin: 0 var(--ac-space-6);
-  background: var(--ac-surface);
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-lg);
-  box-shadow: var(--ac-shadow-modal);
   overflow: hidden;
   display: flex;
   flex-direction: column;

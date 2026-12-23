@@ -29,9 +29,6 @@
 .focus-mark { position: absolute; top: var(--ac-space-2); inset-inline-end: var(--ac-space-4); font-variant-numeric: tabular-nums; }
 
 .focus-sheet { display: flex; flex-direction: column; gap: var(--ac-space-4); padding: var(--ac-space-4); width: min(440px, 100%); box-sizing: border-box; }
-/* Wider than a phone the card floats, so it carries its own surface (a phone's sheet has the shared one). */
-.focus-sheet { background: var(--ac-elevated); color: var(--ac-ink); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); }
-@media (max-width: 600px) { .focus-sheet { background: none; color: inherit; border: 0; border-radius: 0; } }
 .focus-heading { margin: 0; font-size: var(--ac-fs-h3); }
 .focus-what { margin: 0; font-weight: var(--ac-fw-bold); overflow-wrap: anywhere; }
 .focus-sub { margin: 0; color: var(--ac-muted); }

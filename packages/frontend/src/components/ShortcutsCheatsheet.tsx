@@ -66,7 +66,7 @@ export default function ShortcutsCheatsheet() {
 
   return (
     <Modal label={t("Keyboard shortcuts")} className="shortcuts-backdrop" onClose={() => setOpen(false)}>
-      <div className="shortcuts-modal">
+      <div className="shortcuts-modal ui-surface--modal">
         <SheetHeader className="shortcuts-header" title={t("Keyboard shortcuts")} onClose={() => setOpen(false)} />
         <div className="shortcuts-body">
           {groups.map(({ group, rows }) => (

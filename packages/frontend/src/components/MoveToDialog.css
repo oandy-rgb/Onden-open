@@ -8,10 +8,6 @@
   max-height: min(560px, calc(100dvh - var(--ac-space-8)));
   box-sizing: border-box;
   padding: var(--ac-space-6);
-  background: var(--ac-surface);
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-lg);
-  box-shadow: var(--ac-shadow-modal);
 }
 .move-to-heading {
   flex: none;

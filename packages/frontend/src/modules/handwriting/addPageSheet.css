@@ -9,10 +9,6 @@
   max-height: min(680px, calc(100% - var(--ac-space-8)));
   box-sizing: border-box;
   padding: var(--ac-space-5) var(--ac-space-6) var(--ac-space-6);
-  background: var(--ac-surface);
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-lg);
-  box-shadow: var(--ac-shadow-modal);
 }
 .add-page-body { display: flex; flex-direction: column; gap: var(--ac-space-4); min-height: 0; overflow-y: auto; }
 .add-page-note { margin: 0; font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); color: var(--ac-muted); }

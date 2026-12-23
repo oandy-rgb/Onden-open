@@ -20,10 +20,6 @@
   max-height: min(600px, 90%);
   box-sizing: border-box;
   padding: var(--ac-space-5);
-  background: var(--ac-surface);
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-lg);
-  box-shadow: var(--ac-shadow-modal);
 }
 .review-scope-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .review-scope-options { list-style: none; margin: 0; padding: 0; }

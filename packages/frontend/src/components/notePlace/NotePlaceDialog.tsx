@@ -101,7 +101,7 @@ export default function NotePlaceDialog({ nodeId, title, place, onClose }: Props
 
   return (
     <Modal label={t("Place")} className="confirm-dialog-backdrop" busy={busy} onClose={onClose}>
-      <form className="confirm-dialog note-place-dialog" data-testid="note-place-dialog" onSubmit={(e) => void submit(e)}>
+      <form className="confirm-dialog ui-surface--modal note-place-dialog" data-testid="note-place-dialog" onSubmit={(e) => void submit(e)}>
         <h3 className="confirm-dialog-title">{t("Place")}</h3>
         {place && <p className="confirm-dialog-message">{t("Now: {name}", { name: place.name })}</p>}
         <label className="confirm-dialog-message note-place-field">

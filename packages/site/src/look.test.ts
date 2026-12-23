@@ -5,7 +5,7 @@ const px = (value: string | undefined) => Number.parseFloat(value ?? "");
 
 describe("deckVars", () => {
   it("uses the site's variable names at fixed px for the 1920×1080 canvas", () => {
-    const v = deckVars({ preset: "quiet", accent: "#3f7d6e", scheme: "light" });
+    const v = deckVars({ preset: "quiet", accent: "#9c3a48", paper: "#f8f4ec", scheme: "light", font: null });
     expect(DECK_CANVAS).toEqual({ width: 1920, height: 1080 });
     expect(v["--s-base"]).toBe("43px"); // round(17 × 2.5)
     expect(v["--s-step2"]).toBe("67.19px"); // 43 × 1.25²
@@ -17,7 +17,7 @@ describe("deckVars", () => {
   for (const preset of STYLE_PRESET_NAMES) {
     for (const accent of ACCENT_SWATCHES) {
       for (const scheme of ["light", "dark"] as const) {
-        const style: DeckStyle = { preset, accent, scheme };
+        const style: DeckStyle = { preset, accent, scheme, paper: "#f8f4ec", font: null };
         it(`keeps the type floors and the contrast promises: ${preset} ${accent} ${scheme}`, () => {
           const v = deckVars(style);
           // Body and the one shrink level stay readable from the back of a room.

@@ -1,8 +1,13 @@
-// Site style → CSS variables. The owner chooses three things — a temperament
-// (preset), an accent colour, a scheme — and everything else is a formula:
-// the type scale, the spacing, the light and the dark colours.
+// Site style → CSS variables.
+//
+// Every page of a site is drawn like the app (`pageVars`): of the owner's style
+// only the scheme counts. The old free-form home page (`legacy_home`) is the
+// author's own content and keeps the style it was made with (`styleVars`: a
+// temperament, an accent colour and a scheme, the rest a formula); slides are
+// styled with the same formula (look.ts).
 import type { FontKind, SiteScheme, SiteStyle, StylePresetName } from "./design.js";
-import { appTokens, DEFAULT_APP_SEED, schemeColors, type SchemeColors, type SchemeMode } from "./palette.js";
+import { DEFAULT_APP_LOOK, NOTE_FONT_STACKS, type AppLook } from "./appLook.js";
+import { appTokens, schemeColors, type SchemeColors, type SchemeMode } from "./palette.js";
 
 export { contrastRatio, schemeColors, type SchemeColors, type SchemeMode } from "./palette.js";
 
@@ -87,25 +92,14 @@ export const SPACE_LINES = [0.25, 0.5, 1, 1.5, 2, 3] as const;
 const stepName = (n: number) => (n === 0 ? "--s-base" : `--s-step${n}`);
 
 export type StyleVarOptions = {
-  /** Use the read-only note space, without changing the design saved for the other pages. */
-  space?: boolean;
   /** Which scheme's colours. Default: dark for a dark site, light otherwise. */
   mode?: SchemeMode;
   /** Draw the type at this viewport width in plain px instead of `clamp()` (the studio's phone preview). */
   viewport?: number;
 };
 
-/** The colour variables of one scheme (`--s-bg` …). */
-export function colorVars(style: SiteStyle, mode: SchemeMode, space = false): Record<string, string> {
-  if (space) {
-    const c = appTokens(DEFAULT_APP_SEED.accent, DEFAULT_APP_SEED.paper, mode);
-    return {
-      "--s-bg": c.bg, "--s-surface": c.surface, "--s-border": c.line, "--s-text": c.ink, "--s-muted": c.muted,
-      "--s-warning": c.warning, "--s-code-bg": c["code-bg"],
-      "--s-link": c.link, "--s-chip-bg": c.selected, "--s-chip-text": c.ink,
-      "--s-button": c.accent, "--s-button-text": c["accent-ink"], "--s-soft": c.hover, "--s-accent": c.accent,
-    };
-  }
+/** The colour variables of one scheme (`--s-bg` …) from a style's accent and temperament. */
+export function colorVars(style: SiteStyle, mode: SchemeMode): Record<string, string> {
   const c: SchemeColors = schemeColors(style.accent, mode, STYLE_PRESETS[style.preset].tint);
   return {
     "--s-bg": c.bg, "--s-surface": c.surface, "--s-border": c.border, "--s-text": c.text, "--s-muted": c.muted,
@@ -115,10 +109,23 @@ export function colorVars(style: SiteStyle, mode: SchemeMode, space = false): Re
   };
 }
 
+/** The colour variables of a page of the site in one scheme: every one of the app's own
+ *  `--ac-*` colours for the publisher's seeds, and the site's `--s-*` names on top of them. */
+export function pageColorVars(mode: SchemeMode, look: AppLook = DEFAULT_APP_LOOK): Record<string, string> {
+  const c = appTokens(look.accent, look.paper, mode);
+  return {
+    ...Object.fromEntries(Object.entries(c).map(([name, hex]) => [`--ac-${name}`, hex])),
+    "--s-bg": c.bg, "--s-surface": c.surface, "--s-border": c.line, "--s-text": c.ink, "--s-muted": c.muted,
+    "--s-warning": c.warning, "--s-code-bg": c["code-bg"],
+    "--s-link": c.link, "--s-chip-bg": c.selected, "--s-chip-text": c.ink,
+    "--s-button": c.accent, "--s-button-text": c["accent-ink"], "--s-soft": c.hover, "--s-accent": c.accent,
+  };
+}
+
 /** The CSS variables a style produces (`--s-*`): the type scale, spacing, fonts,
  *  radius and line length, and the colours of one scheme. */
-export function styleVars(style: SiteStyle, { mode, viewport, space }: StyleVarOptions = {}): Record<string, string> {
-  const preset = space ? STYLE_PRESETS.quiet : STYLE_PRESETS[style.preset];
+export function styleVars(style: SiteStyle, { mode, viewport }: StyleVarOptions = {}): Record<string, string> {
+  const preset = STYLE_PRESETS[style.preset];
   const vars: Record<string, string> = {};
   for (const n of SCALE_STEPS) {
     const range = stepRange(preset, n);
@@ -128,13 +135,44 @@ export function styleVars(style: SiteStyle, { mode, viewport, space }: StyleVarO
     vars[`--s-space-${i + 1}`] = `calc(var(--s-base) * ${+(preset.leading * lines).toFixed(4)})`;
   });
   vars["--s-space"] = "var(--s-space-3)";
-  vars["--s-font-h"] = FONT_STACKS[space ? "serif" : preset.head];
+  vars["--s-font-h"] = FONT_STACKS[preset.head];
   vars["--s-font-b"] = FONT_STACKS[preset.body];
   vars["--s-weight-h"] = String(preset.headWeight);
   vars["--s-leading"] = String(preset.leading);
   vars["--s-radius"] = px(preset.radius);
-  vars["--s-measure"] = space ? "700px" : preset.measure;
-  return { ...vars, ...colorVars(style, mode ?? (style.scheme === "dark" ? "dark" : "light"), space) };
+  vars["--s-measure"] = preset.measure;
+  return { ...vars, ...colorVars(style, mode ?? defaultMode(style.scheme)) };
+}
+
+const defaultMode = (scheme: SiteScheme): SchemeMode => (scheme === "dark" ? "dark" : "light");
+
+/** The variables of a page of the site: the app's note page. Sizes, spacing and radius are the
+ *  app's own tokens (styles/tokens.css, theme-tokens.css, which the site pages load), so none is
+ *  written here a second time; only the colours and the note font are the publisher's. The base
+ *  size is in rem so that a reader's larger browser text enlarges the whole page. */
+export function pageVars(scheme: SiteScheme, { mode = defaultMode(scheme), look = DEFAULT_APP_LOOK }: { mode?: SchemeMode; look?: AppLook } = {}): Record<string, string> {
+  const vars: Record<string, string> = {
+    "--onden-ui-font-size-base": "0.875rem",
+    "--s-step-1": "var(--ac-fs-small)",
+    "--s-base": "var(--onden-note-font-min)",
+    "--s-step1": "var(--ac-fs-lg)",
+    "--s-step2": "var(--ac-fs-h3)",
+    "--s-step3": "var(--ac-fs-title-sm)",
+  };
+  SPACE_LINES.forEach((lines, i) => {
+    vars[`--s-space-${i + 1}`] = `calc(var(--s-base) * var(--s-leading) * ${lines})`;
+  });
+  return {
+    ...vars,
+    "--s-space": "var(--s-space-3)",
+    "--s-font-h": NOTE_FONT_STACKS[look.font],
+    "--s-font-b": NOTE_FONT_STACKS[look.font],
+    "--s-weight-h": "var(--ac-fw-bold)",
+    "--s-leading": "var(--ac-lh-quote)",
+    "--s-radius": "var(--ac-radius-md)",
+    "--s-measure": "41.18em",
+    ...pageColorVars(mode, look),
+  };
 }
 
 const declarations = (vars: Record<string, string>) => Object.entries(vars).map(([k, v]) => `${k}:${v}`).join(";");
@@ -149,16 +187,20 @@ function themed(selector: string, test: { is: SchemeMode } | { not: SchemeMode }
   }).join(", ");
 }
 
-/** The style as CSS rules for a published page, on `selector`. A site that
+/** A style as CSS rules for a published page, on `selector`. A site that
  *  follows the visitor gets the light colours and, under `prefers-color-scheme:
  *  dark`, the dark ones; a light or dark site gets only its own. A visitor who
  *  used the page's light/dark button (`data-theme` on <html>) gets the one they
- *  chose, whatever their system says. */
-export function styleCss(style: SiteStyle, selector: string, { space }: Pick<StyleVarOptions, "space"> = {}): string {
+ *  chose, whatever their system says. `oldHomePage` draws with the owner's
+ *  temperament and accent, for the free-form home page only; every other page
+ *  takes the publisher's app `look`. */
+export function styleCss(style: SiteStyle, selector: string, { oldHomePage = false, look }: { oldHomePage?: boolean; look?: AppLook } = {}): string {
+  const vars = oldHomePage ? styleVars(style) : pageVars(style.scheme, { look });
+  const colors = (mode: SchemeMode) => declarations(oldHomePage ? colorVars(style, mode) : pageColorVars(mode, look));
   const scheme = `color-scheme:${style.scheme === "system" ? "light dark" : style.scheme}`;
-  const base = `${selector}{${declarations(styleVars(style, { space }))};${scheme}}`;
+  const base = `${selector}{${declarations(vars)};${scheme}}`;
   if (style.scheme !== "system") return base;
-  const dark = declarations(colorVars(style, "dark", space));
+  const dark = colors("dark");
   return `${base}@media (prefers-color-scheme: dark){${themed(selector, { not: "light" })}{${dark}}}`
-    + `${themed(selector, { is: "dark" })}{${dark};color-scheme:dark}${themed(selector, { is: "light" })}{${declarations(colorVars(style, "light", space))};color-scheme:light}`;
+    + `${themed(selector, { is: "dark" })}{${dark};color-scheme:dark}${themed(selector, { is: "light" })}{${colors("light")};color-scheme:light}`;
 }

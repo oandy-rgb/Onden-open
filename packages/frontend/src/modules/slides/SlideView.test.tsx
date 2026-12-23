@@ -7,7 +7,7 @@ import { LAYOUT_IDS, pagesOf } from "./pages";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-const vars = deckVars({ preset: "quiet", accent: "#3f7d6e", scheme: "light" });
+const vars = deckVars({ preset: "quiet", accent: "#3f7d6e", scheme: "light", paper: "#f8f4ec", font: null });
 const renderMd = (md: string) => <div data-md="">{md}</div>;
 const RICH = "## Rich page\n\nSay this aloud.\n\n![pic](a.png)\n\n- 90% of users stay\n- 2025 grow\n- 3x faster\n\n> a quote\n\n```ts\nx\n```";
 

@@ -30,7 +30,8 @@ describe("heading anchors on screen and in the TOC (shared fixture)", () => {
       const ids = headingIds(container);
       expect(ids).toEqual(fixture.anchors.map((a) => `${DOM_ID_PREFIX}${a.id}`));
       const toc = extractTOC(note);
-      expect(toc.map((e) => e.text)).toEqual(fixture.anchors.filter((a) => a.depth === 2 || a.depth === 3).map((a) => a.text));
+      // The published contents follow the note outline, first to third level, as the app's does.
+      expect(toc.map((e) => e.text)).toEqual(fixture.anchors.filter((a) => a.depth <= 3 && a.text).map((a) => a.text));
       // (1) every TOC link has its heading on the page.
       for (const e of toc) expect(ids, e.href).toContain(e.href.slice(1));
     });

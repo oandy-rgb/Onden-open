@@ -1,6 +1,8 @@
 // The server-rendered bodies of the published pages: the home page, the article
-// frame and the tag frame, plus the header and the foot. Each page is a set of
-// boxes (@onden/site boxes.ts) filled with widgets (SiteWidgets.tsx); the old
+// frame and the tag frame, plus the header and the foot. Every page is laid out
+// like the app's note page: the note tree, the text, the article's contents.
+// What sits above and below the text is a set of boxes (@onden/site boxes.ts)
+// filled with widgets (SiteWidgets.tsx); the old
 // free-form Puck home page is drawn only while the design says so
 // (`usesLegacyHome`). Plain React with no hooks and no `client:` directive:
 // Astro renders it to HTML.
@@ -8,7 +10,7 @@ import type { ReactNode } from "react";
 import { Render } from "@puckeditor/core/rsc";
 import { noteSummary } from "@onden/markdown";
 import { createPuckConfig, type SiteNote, type SiteRenderMeta } from "@onden/site/react";
-import { TOC_MIN_HEADINGS, picksOf, usesLegacyHome, withImplicitStacks, type SiteTagPage } from "@onden/site";
+import { TOC_MIN_HEADINGS, cleanListDate, picksOf, usesLegacyHome, withImplicitStacks, type SiteTagPage } from "@onden/site";
 import { formatSiteDay, makeT, resolveMediaSrc, resolveNavItem, type PublishedNode } from "../templates";
 import { dateTimeId } from "../../lib/localDate";
 import { siteName } from "../../lib/siteName";
@@ -16,15 +18,17 @@ import { editionPath, graphPath, recentPath } from "../../lib/siteStatic";
 import { sitePathFor } from "@onden/markdown";
 import { makeSiteMarkdown } from "./siteMarkdown";
 import { Img, Link, Pressable, TextField } from "../ui";
+import "../../styles/previewTable.css";
+import "../noteText.css";
 import "./siteFrame.css";
 import "./siteReading.css";
 import {
-  folderTrail, hasBody, isoDay, notesUnder, notePath, PATH_SEPARATOR, pagePreviews, previewsScriptText, previewTargetsOf, backlinksOf, type SiteData,
+  folderTrail, hasBody, isoDay, noteTree, notesUnder, notePath, PATH_SEPARATOR, pagePreviews, previewsScriptText, previewTargetsOf, backlinksOf, type SiteData,
 } from "./siteModel";
-import { articlesOf, byUpdated, articleContent, articleFacts, siteFacts, tagFacts } from "./siteWidgetData";
+import { articlesOf, byUpdated, articleContent, articleFacts, siteFacts, tagFacts, topicsOf, listDay } from "./siteWidgetData";
 import { Connections, SiteGraph } from "./SiteGraph";
 import { SpaceNavigation } from "./SpaceNavigation";
-import { Box, NoteRows, WIDGET_RENDERERS, type BoxContext } from "./SiteWidgets";
+import { Box, Contents, NoteRows, NoteTreeList, SiteTagList, type BoxContext } from "./SiteWidgets";
 
 const puckConfig = createPuckConfig();
 
@@ -54,7 +58,7 @@ export function boxContext(data: SiteData, page: PageKind = {}, editing?: BoxCon
     data,
     t: makeT(localeOf(data)),
     meta: siteRenderMeta(data),
-    facts: page.node ? articleFacts(data, page.node, article) : page.tag ? tagFacts(data, page.tag.id) : siteFacts(data),
+    facts: page.node ? articleFacts(data, page.node) : page.tag ? tagFacts(data, page.tag.id) : siteFacts(data),
     ...page,
     ...(editing && { editing }),
   };
@@ -81,8 +85,10 @@ export function HomeBody({ data, editing }: { data: SiteData; editing?: BoxConte
 
 // ── Header and foot ─────────────────────────────────────────────────────
 
-/** The header box: the site name (or logo), the tagline, the navigation links and the search. */
-export function SiteHeader({ data, editing }: { data: SiteData; editing?: BoxContext["editing"] }): ReactNode {
+/** The header box: the site name (or logo), the tagline, the navigation links and the search.
+ *  Over the old free-form home page it is drawn as that page always had it. `preview` is the app's
+ *  own drawing of the site, where no script runs to show the search button. */
+export function SiteHeader({ data, editing, oldHomePage, preview }: { data: SiteData; editing?: BoxContext["editing"]; oldHomePage?: boolean; preview?: boolean }): ReactNode {
   const [pick] = picksOf(data.design.boxes, "header");
   if (!pick) return editing ? <header className="s-frame-header s-box--empty" data-box="header">{editing.emptyLabel}</header> : null;
   const site = data.site;
@@ -94,7 +100,7 @@ export function SiteHeader({ data, editing }: { data: SiteData; editing?: BoxCon
     return path && label ? [{ label, href: path }] : [];
   });
   links.push({ label: t("recentlyUpdated"), href: recentPath });
-  if (data.design.reading.space) links.push({ label: t("siteGraph"), href: graphPath });
+  if (!oldHomePage) links.push({ label: t("siteGraph"), href: graphPath });
   return (
     <header className={`s-frame-header s-frame-header--${pick.variant}`} data-box="header" data-widget="nav" data-variant={pick.variant} data-index={0}>
       <div className="s-frame-header__inner">
@@ -110,7 +116,7 @@ export function SiteHeader({ data, editing }: { data: SiteData; editing?: BoxCon
           </nav>
         ) : null}
         {/* Hidden until SiteSearch.astro's script runs: without script the button would do nothing. */}
-        <Pressable className="s-search__open" data-s-search-open hidden>
+        <Pressable className="s-search__open" data-s-search-open hidden={!preview || oldHomePage}>
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="m10.5 10.5 3.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
           <span className="s-search__open-label">{t("searchOpen")}</span>
           <kbd className="s-search__key" aria-hidden="true">Ctrl K</kbd>
@@ -131,6 +137,10 @@ export function SiteHeader({ data, editing }: { data: SiteData; editing?: BoxCon
 /** The foot box: its widgets side by side. Not drawn when it is empty or nothing in it has anything to show. */
 export function SiteFoot({ data, editing }: { data: SiteData; editing?: BoxContext["editing"] }): ReactNode {
   return <Box id="foot" ctx={boxContext(data, {}, editing)} as="footer" className="s-frame-footer" />;
+}
+
+export function NotFoundFrame({ data, children }: { data: SiteData; children?: ReactNode }) {
+  return <SpaceIndex ctx={boxContext(data)}>{children}</SpaceIndex>;
 }
 
 export function GraphFrame({ data }: { data: SiteData }) {
@@ -158,15 +168,14 @@ export function RecentFrame({ data }: { data: SiteData }) {
  *  hold others (a course, a folder) is a page of its own on the site, not an empty article. */
 function ChildNotes({ data, node, notes, titled }: { data: SiteData; node: PublishedNode; notes: PublishedNode[]; titled: boolean }): ReactNode {
   const t = makeT(localeOf(data));
-  const locale = localeOf(data);
   return (
     <section className="s-children" aria-label={t("childNotes")} data-pagefind-ignore="" data-folder={node.id}>
       {titled ? <h2 className="s-frame-label">{t("childNotes")}</h2> : null}
       <ul className="s-list s-list--notes s-children__list">
         {notes.map((child) => (
           <li key={child.id}>
-            <Link href={notePath(data.nodes, child.slug)}>{child.title}</Link>
-            {child.updated_at ? <time className="s-date">{formatSiteDay(isoDay(child.updated_at, data.timeZone, data.dayStartHour), locale)}</time> : null}
+            <span className="s-row__name"><Link href={notePath(data.nodes, child.slug)}>{child.title}</Link></span>
+            {child.updated_at ? <time className="s-date">{listDay(data, child.updated_at)}</time> : null}
             {hasBody(child) ? <p className="s-row__summary">{noteSummary(child.markdown, { title: child.title, maxLen: 80 })}</p> : null}
           </li>
         ))}
@@ -175,16 +184,24 @@ function ChildNotes({ data, node, notes, titled }: { data: SiteData; node: Publi
   );
 }
 
+/** The left column. Notes with no hierarchy at all would make the tree the home page's list
+ *  over again, so it is left out; a site with neither a tree nor tags has no left column. */
 function SpaceNotes({ ctx }: { ctx: BoxContext }) {
-  return <SpaceNavigation side="notes" label={ctx.t("allNotes")}>{WIDGET_RENDERERS.tree!("tree", ctx)}</SpaceNavigation>;
+  const tree = noteTree(ctx.data.nodes).some((item) => item.children.length > 0);
+  if (!tree && !topicsOf(ctx.data).length) return null;
+  return (
+    <SpaceNavigation side="notes" label={ctx.t(tree ? "allNotes" : "topics")}>
+      {tree && <NoteTreeList ctx={ctx} />}
+      <SiteTagList ctx={ctx} titled={tree} />
+    </SpaceNavigation>
+  );
 }
 
 /** The indexes have no current article or table of contents. The owner's
  *  widgets stay in order inside the same reading column as an article. */
 function SpaceIndex({ ctx, children }: { ctx: BoxContext; children: ReactNode }) {
-  if (!ctx.data.design.reading.space) return children;
   return (
-    <div className="s-article-layout" data-space-reader="">
+    <div className="s-article-layout" data-space-reader="" data-list-date={cleanListDate(ctx.data.design.list_date) ?? "same"}>
       {ctx.data.nodes.length > 0 && <SpaceNotes ctx={ctx} />}
       {children}
     </div>
@@ -197,7 +214,6 @@ export function ArticleFrame({ data, node, editing, liveDesign }: {
   const { design, nodes } = data;
   const ctx = boxContext(data, { node, liveDesign }, editing);
   const renderMarkdown = makeSiteMarkdown(nodes, { locale: localeOf(data), diagrams: data.diagrams });
-  const space = design.reading.space;
   const { image, body } = ctx.article!;
   const t = makeT(localeOf(data));
   const trail = folderTrail(node, nodes);
@@ -209,15 +225,11 @@ export function ArticleFrame({ data, node, editing, liveDesign }: {
     : null;
 
   return (
-    <div className="s-article-layout" data-frame="article" data-space-reader={space ? "" : undefined}>
-      {space ? (
-        <>
-          <SpaceNotes ctx={ctx} />
-          {ctx.facts.headings >= TOC_MIN_HEADINGS && (
-            <SpaceNavigation side="contents" label={t("onThisPage")}>{WIDGET_RENDERERS.toc!("list", ctx)}</SpaceNavigation>
-          )}
-        </>
-      ) : <Box id="note.left" ctx={ctx} as="aside" />}
+    <div className="s-article-layout" data-frame="article" data-space-reader="" data-list-date={cleanListDate(data.design.list_date) ?? "same"}>
+      <SpaceNotes ctx={ctx} />
+      {ctx.article!.toc.length >= TOC_MIN_HEADINGS && (
+        <SpaceNavigation side="contents" label={t("onThisPage")}><Contents ctx={ctx} /></SpaceNavigation>
+      )}
       <article className="s-article" data-pagefind-body="">
         {/* The path as an element's text, not as an attribute value: Pagefind splits an attribute on commas and colons, a title may hold both. */}
         {trail.length > 0 ? <span data-pagefind-meta="path" data-pagefind-ignore="" hidden>{trail.map((a) => a.title).join(PATH_SEPARATOR)}</span> : null}
@@ -231,11 +243,11 @@ export function ArticleFrame({ data, node, editing, liveDesign }: {
           <h1 className="s-article__title">{node.title}</h1>
           <Box id="note.meta" ctx={ctx} className="s-article__meta-box" />
         </header>
-        {hasText ? <div className="s-article__body">{renderMarkdown(body, node.id)}</div> : null}
+        {hasText ? <div className="s-article__body obsidian-preview--md">{renderMarkdown(body, node.id)}</div> : null}
         {children.length > 0 ? <ChildNotes data={data} node={node} notes={children} titled={hasText} /> : null}
         {!hasText && children.length === 0 ? <p className="s-article__empty">{t("noText")}</p> : null}
         <Box id="note.end" ctx={ctx} className="s-article__end" />
-        {space && !liveDesign && <Connections data={data} node={node} t={t} />}
+        {!liveDesign && <Connections data={data} node={node} t={t} />}
         {node.releases?.length ? (
           <details className="s-releases" data-pagefind-ignore="">
             <summary>{t("releases")}</summary>
@@ -249,7 +261,6 @@ export function ArticleFrame({ data, node, editing, liveDesign }: {
       {previews && Object.keys(previews.notes).length > 0 ? (
         <script type="application/json" id="s-previews" dangerouslySetInnerHTML={{ __html: previewsScriptText(previews) }} />
       ) : null}
-      {!space && <Box id="note.right" ctx={ctx} as="aside" />}
     </div>
   );
 }

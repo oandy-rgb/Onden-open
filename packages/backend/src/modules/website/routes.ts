@@ -66,6 +66,9 @@ const publishInput = z.object({
   // read from here: it is the saved one (snapshot.ts buildCandidate).
   presentation: z.record(z.string(), z.unknown()).optional(),
   side_effects: z.record(z.string(), z.unknown()).optional(),
+  // The publisher's app colours and note font. Cleaned by cleanAppLook before it is frozen
+  // (they become CSS): a bad value is the default, never a refused publish.
+  app_look: z.unknown().optional(),
   // Layouts of the notes' mermaid blocks made in the publisher's browser. Only
   // their envelope is checked here; each layout is checked against its block
   // in publishing/diagrams.ts, and one that fails is left out, never stored.
@@ -88,6 +91,7 @@ router.post("/publish/preview", async (c) => {
     presentation: input.presentation,
     sideEffects: input.side_effects,
     diagrams: input.diagrams,
+    appLook: input.app_look,
     // Query blocks are evaluated as the publisher, as the publish will (D113).
     actor,
   }));
@@ -160,6 +164,7 @@ router.post("/publish", async (c) => {
     presentation: input.presentation,
     sideEffects: input.side_effects,
     diagrams: input.diagrams,
+    appLook: input.app_look,
   };
   // Handwriting pages are drawn here, before the transaction, not inside it
   // (a preview before this publish has drawn them already).

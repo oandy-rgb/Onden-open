@@ -14,6 +14,6 @@ export const needsSecondConnection = onPglite;
 /** The test is about the Postgres server itself: its own `pg` connection, statement_timeout, pool
  *  connection counts, connection eviction; or it seeds tens of thousands of rows (scale), which PGlite runs for an hour. */
 export const needsPostgresServer = onPglite;
-/** The test pins pgroonga's tokenizer or operator (`&@~`) or its Unicode folding; the portable
+/** The test pins pgroonga's tokenizer or operators (`&@`, `&@~`) or its Unicode folding; the portable
  *  engine's differences are listed in docs/architecture/portable-backend.md. */
 export const needsPgroonga = onPglite;

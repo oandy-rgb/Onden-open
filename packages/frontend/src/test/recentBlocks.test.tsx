@@ -179,7 +179,7 @@ describe("useBlockRefs", () => {
     // Note a's paragraph "alpha para about graphs" is the anchor g1 (the text carries no id).
     bodies.a = holdAnchored("a", "alpha para about graphs ^g1\n\nmore");
     h.body.mockImplementation(async (n: { id: string }) => bodies[n.id] ?? null);
-    h.search.mockImplementation(async () => ({ rows: [{ id: "b" }, { id: "ro" }], offline: false, fieldFilterSkipped: false }));
+    h.search.mockImplementation(async () => ({ rows: [{ id: "b" }, { id: "ro" }], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false }));
   });
 
   it("with nothing typed lists only the recent paragraphs, without searching", async () => {

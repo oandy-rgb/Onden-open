@@ -109,7 +109,7 @@ describe("every op of the local copy's worker has an answer on a localNode page"
     // opening and the whole copy
     "initLocalDb", "exportDatabase", "importDatabase", "catchUpWithOtherTabs",
     // reading the notes or the copy's bookkeeping from it
-    "loadBootstrap", "loadBootstrapList", "loadBootstrapRelations", "loadAttributePage", "missingBodyIds", "getStoredBody", "getWatermark", "getNodeAttribute",
+    "loadBootstrap", "loadBootstrapList", "loadBootstrapRelations", "loadAttributePage", "missingBodyIds", "bodiesDownloaded", "markBodiesDownloaded", "getStoredBody", "getWatermark", "getNodeAttribute",
     "getNodeAttributeRecord", "getLastEventId", "getMembershipEpoch", "loadSpaces", "loadKeptList", "getLastFullRefresh", "fillNodeAttributes", "fillAttributeRows", "planDrawings",
     "getAllNodeIds", "getAllMembershipIds", "loadCanvases", "loadCanvas", "searchNodes",
     // filling or moving the copy as a whole (a bootstrap, a sync page, the cursor)

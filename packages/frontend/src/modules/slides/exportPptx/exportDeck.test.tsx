@@ -12,7 +12,7 @@ import { ExportCancelled } from "./writePptx";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-const style = { preset: "quiet", accent: "#3f7d6e", scheme: "light" } as const;
+const style = { preset: "quiet", accent: "#3f7d6e", scheme: "light", paper: "#f8f4ec", font: null } as const;
 const vars = deckVars(style);
 const pages = pagesOf("# 標題\n副標\n\n---\n\n## 第二頁\n- 一\n- 二\n\n這是講稿。\n\n---\n\n## 第三頁\n- 三");
 

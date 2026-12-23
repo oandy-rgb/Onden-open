@@ -19,7 +19,7 @@ describe("boxes and widgets", () => {
   });
   it("list box limits: home 8, note end 4, tag end 3, foot 4; the rest are single", () => {
     expect(Object.fromEntries(BOX_IDS.map((id) => [id, BOX_SPECS[id].max]))).toEqual({
-      header: 1, "home.hero": 1, "home.list": 8, "note.meta": 1, "note.left": 1, "note.right": 1, "note.end": 4,
+      header: 1, "home.hero": 1, "home.list": 8, "note.meta": 1, "note.end": 4,
       "tag.desc": 1, "tag.list": 1, "tag.end": 3, foot: 4,
     });
   });
@@ -36,9 +36,8 @@ describe("boxes and widgets", () => {
     expect(withBox(defaultBoxes(), "header", [pick("nav", "bar"), pick("nav", "center")]).header).toEqual(pick("nav", "bar"));
   });
   it("a widget is ready only when the site has what it needs", () => {
-    const toc = WIDGETS.get("toc")!;
-    expect(widgetReady(toc, { ...NO_FACTS, headings: 2 })).toBe(false);
-    expect(widgetReady(toc, { ...NO_FACTS, headings: 3 })).toBe(true);
+    expect(widgetReady(WIDGETS.get("backlinks")!, NO_FACTS)).toBe(false);
+    expect(widgetReady(WIDGETS.get("backlinks")!, { ...NO_FACTS, backlinks: 1 })).toBe(true);
     expect(widgetReady(WIDGETS.get("intro")!, NO_FACTS)).toBe(false);
     expect(widgetReady(WIDGETS.get("rss")!, NO_FACTS)).toBe(true);
     expect(widgetReady(WIDGETS.get("scheme")!, { ...NO_FACTS, scheme: "dark" })).toBe(false);
@@ -79,8 +78,8 @@ describe("validateDesign (v3)", () => {
   });
   it("an empty box stays empty (null) and a missing box takes the default", () => {
     const { header: _h, ...rest } = defaultDesign().boxes;
-    const out = validateDesign({ ...defaultDesign(), boxes: { ...rest, "note.left": null } }).design;
-    expect(out.boxes["note.left"]).toBeNull();
+    const out = validateDesign({ ...defaultDesign(), boxes: { ...rest, "home.hero": null } }).design;
+    expect(out.boxes["home.hero"]).toBeNull();
     expect(out.boxes.header).toEqual(defaultDesign().boxes.header);
   });
   it("is a total function: junk becomes the default design", () => {
@@ -100,6 +99,25 @@ describe("validateDesign (v3)", () => {
   });
 });
 
+describe("fields of the layout choice that is gone", () => {
+  it("keeps the old side boxes and the `space` flag as stored, and adds neither", () => {
+    const boxes = { ...defaultDesign().boxes, "note.left": pick("tree", "tree"), "note.right": null };
+    for (const space of [true, false]) {
+      const out = validateDesign({ ...defaultDesign(), boxes, reading: { cover: true, preview: true, space } });
+      expect(out.problems).toEqual([]);
+      expect(out.design.boxes).toEqual(boxes);
+      expect(out.design.reading).toEqual({ cover: true, preview: true, space });
+    }
+    const fresh = validateDesign(defaultDesign()).design;
+    expect(fresh.reading).toEqual({ cover: true, preview: true });
+    expect(Object.keys(fresh.boxes)).not.toContain("note.left");
+  });
+  it("a side box that is not a pick is emptied, never carried as junk", () => {
+    const out = validateDesign({ ...defaultDesign(), boxes: { ...defaultDesign().boxes, "note.left": { widget: 1, html: "<x>" } } });
+    expect(out.design.boxes["note.left"]).toBeNull();
+  });
+});
+
 describe("home page styles", () => {
   it("there are four, and each fits the home boxes", () => {
     expect(HOME_PRESET_IDS).toEqual(["simple", "garden", "newsletter", "index"]);
@@ -114,8 +132,6 @@ describe("home page styles", () => {
     expect(b["home.hero"]?.widget).toBe("intro");
     expect(b["home.list"].map((p) => `${p.widget}/${p.variant}`)).toEqual(["recent/list", "topics/list", "all/byYear"]);
     expect(b["note.meta"]).toEqual(pick("meta", "date-reading"));
-    expect(b["note.left"]?.widget).toBe("toc");
-    expect(b["note.right"]?.widget).toBe("sidenotes");
     expect(b["note.end"].map((p) => p.widget)).toEqual(["backlinks", "prevnext"]);
     expect(b["tag.end"].map((p) => p.widget)).toEqual(["tagfeed"]);
     expect(b.foot.map((p) => p.widget)).toEqual(["copyright", "rss", "scheme"]);
@@ -129,9 +145,9 @@ describe("home page styles", () => {
     expect(list("index")).toEqual(["topics/list", "all/recent10"]);
   });
   it("applying a style changes only the two home boxes", () => {
-    const custom: SiteBoxes = { ...defaultBoxes(), "note.left": null, foot: [] };
+    const custom: SiteBoxes = { ...defaultBoxes(), header: null, foot: [] };
     const out = applyHomePreset(custom, "garden");
-    expect(out["note.left"]).toBeNull();
+    expect(out.header).toBeNull();
     expect(out.foot).toEqual([]);
     expect(out["home.list"]).toHaveLength(2);
   });

@@ -25,7 +25,7 @@ test("short article and tag names keep touch targets on both legs of the trip", 
   await page.screenshot({ path: info.outputPath("app.png") });
   expect(reference.width).toBeCloseTo(reference.row, 0);
   expect(reference.height).toBeGreaterThanOrEqual(44);
-  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } });
+  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
   await publishSite(page.request);
   const visit = async (tab: Page, source: "live" | "zip") => {
     for (const width of [1280, 390, 320]) {

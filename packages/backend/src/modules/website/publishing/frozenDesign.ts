@@ -177,6 +177,8 @@ export async function freezeDesign(input: FreezeInput): Promise<{ design: Frozen
   return {
     design: {
       v: 3, preset: design.preset, boxes: design.boxes, style: design.style, css: design.css, date_tags: design.date_tags, reading: design.reading,
+      // Only when chosen, so a site that never chose publishes the same bytes as before.
+      ...(design.list_date && { list_date: design.list_date }),
       legacy_home: usesLegacyHome(design) ? scrubHomeNotes(design.legacy_home, new Set(byId.keys())) : null,
       resolved, tag_pages: tagPages, tag_names: tagNames,
     },

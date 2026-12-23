@@ -4,8 +4,8 @@ import { bodyAfterTitle, compareText, compareTitles, parseGfmTree, readingMinute
 import { FEATURED_TAGS, MATURITY_TAGS, NO_FACTS, type WidgetFacts } from "@onden/site";
 import { firstParagraph } from "@onden/site/react";
 import { byUpdatedDesc } from "../../lib/noteOrder";
-import { extractTOC, type PublishedNode } from "../templates";
-import { adjacentNotes, backlinksOf, coverOf, isoDay, noteDate, noteTree, showsDate, type SiteData } from "./siteModel";
+import { extractTOC, formatSiteDay, type PublishedNode } from "../templates";
+import { adjacentNotes, backlinksOf, coverOf, isoDay, noteDate, showsDate, type SiteData } from "./siteModel";
 import { nodeOf } from "../../lib/nodeIndex";
 
 /** The most notes one list widget writes out. */
@@ -58,6 +58,13 @@ export function maturityOf(node: PublishedNode): 0 | 1 | 2 | 3 {
 /** The `YYYY` of a `YYYY-MM-DD` day; "" for no day. */
 export const yearOfDay = (day: string): string => /^\d{4}/.exec(day)?.[0] ?? "";
 
+/** A list row's date: the day alone, and no year while it is the site's latest one, so the title keeps the row. */
+export function listDay(data: SiteData, at: string): string {
+  const day = isoDay(at, data.timeZone, data.dayStartHour);
+  const latest = data.nodes.reduce((max, n) => ((n.updated_at ?? "") > max ? n.updated_at! : max), at);
+  return formatSiteDay(day, typeof data.site.locale === "string" ? data.site.locale : undefined, yearOfDay(day) === yearOfDay(isoDay(latest, data.timeZone, data.dayStartHour)));
+}
+
 /** The first `count` of a list. */
 export const firstOf = <T,>(list: readonly T[], count: number): T[] => list.slice(0, count);
 
@@ -78,30 +85,6 @@ export function groupByYear(nodes: readonly PublishedNode[], data: SiteData): Ar
     .sort((a, b) => compareText(b.year, a.year));
 }
 
-export type Footnote = { label: string; text: string };
-type FootnoteTree = { type: string; identifier?: string; children?: FootnoteTree[]; position?: { start: { offset?: number }; end: { offset?: number } } };
-
-/** The footnote definitions (`[^a]: text`) in the order the text first refers to them. Read from the
- *  renderer's own GFM tree, so a `[^x]:` inside a code block is code, not a footnote. */
-export function footnotesOf(markdown: string): Footnote[] {
-  const defs = new Map<string, string>();
-  const order: string[] = [];
-  const visit = (node: FootnoteTree) => {
-    if (node.type === "footnoteDefinition") {
-      const from = node.children?.[0]?.position?.start.offset;
-      const to = node.position?.end.offset;
-      if (node.identifier && from !== undefined && to !== undefined && !defs.has(node.identifier)) {
-        defs.set(node.identifier, markdown.slice(from, to).replace(/\s*\n\s*/g, " ").trim());
-      }
-      return; // what a note says inside a definition is not a reference from the text
-    }
-    if (node.type === "footnoteReference" && node.identifier && !order.includes(node.identifier)) order.push(node.identifier);
-    node.children?.forEach(visit);
-  };
-  visit(parseGfmTree(markdown) as FootnoteTree);
-  return order.filter((id) => defs.has(id)).map((id) => ({ label: id, text: defs.get(id)! }));
-}
-
 /** The facts about the whole site. */
 export function siteFacts(data: SiteData): WidgetFacts {
   const articles = articlesOf(data);
@@ -112,7 +95,6 @@ export function siteFacts(data: SiteData): WidgetFacts {
     topics: topicsOf(data).length,
     featured: featuredOf(data).length,
     scheme: data.design.style.scheme,
-    hasTree: noteTree(data.nodes).some((item) => item.children.length > 0),
   };
 }
 
@@ -131,23 +113,21 @@ function splitCover(body: string, image: string | undefined): string {
   return body;
 }
 
-/** Removing the title can change duplicate heading ids. Read the space outline
+/** Removing the title can change duplicate heading ids. Read the outline
  * from the very text that the published renderer will turn into headings. */
 export function articleContent(data: SiteData, node: PublishedNode) {
-  const { cover, space } = data.design.reading;
+  const { cover } = data.design.reading;
   const image = cover ? coverOf(node.markdown) : undefined;
   const body = splitCover(bodyAfterTitle(node.markdown, node.title), image);
-  const toc = space ? extractTOC(body, "space") : extractTOC(node.markdown);
+  const toc = extractTOC(body);
   return { body, image, toc };
 }
 
 /** The facts about one article. */
-export function articleFacts(data: SiteData, node: PublishedNode, article = articleContent(data, node)): WidgetFacts {
+export function articleFacts(data: SiteData, node: PublishedNode): WidgetFacts {
   const { prev, next } = adjacentNotes(node, data.nodes, data.design);
   return {
     ...siteFacts(data),
-    headings: article.toc.length,
-    footnotes: footnotesOf(node.markdown).length,
     backlinks: backlinksOf(node, data.nodes, data.edges).length,
     hasPrev: prev !== null,
     hasNext: next !== null,

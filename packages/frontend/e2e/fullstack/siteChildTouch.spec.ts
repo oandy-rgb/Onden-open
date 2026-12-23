@@ -23,7 +23,7 @@ test("child notes fill the touch row and every breadcrumb link is a 44px target 
   const appChildSize = await size(appChild);
   await page.setViewportSize({ width: 1280, height: 844 });
   await switchNoteView(page, "edit");
-  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } });
+  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
   await publishSite(page.request);
   const visit = async (tab: Page, source: "live" | "zip") => {
     for (const width of [390, 320]) {

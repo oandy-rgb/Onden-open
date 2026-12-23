@@ -113,7 +113,11 @@
     },
     ".github/workflows/ci.yml#backend": {
       "tier": "block",
-      "reason": "後端 lint、型別、單元測試；守門檔依 guardTests 逐檔分級"
+      "reason": "後端 lint、型別、只在 PGlite 跑的測試"
+    },
+    ".github/workflows/ci.yml#backend-unit": {
+      "tier": "block",
+      "reason": "後端單元測試（分片）；守門檔依 guardTests 逐檔分級"
     },
     ".github/workflows/ci.yml#mutation-gate": {
       "tier": "must-fix",
@@ -362,6 +366,10 @@
     "packages/backend/src/test/guards/nightlyReportFilter.guard.test.ts": {
       "tier": "block",
       "reason": "每夜演練輸出只放行白名單模板，防止正式資料外洩"
+    },
+    "packages/backend/src/test/guards/oneGraphemeSearch.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "搜尋沒有長度下限：重複的規則；不保護資料或權限"
     },
     "packages/backend/src/test/guards/nodeStoreOwnership.guard.test.ts": {
       "tier": "must-fix",

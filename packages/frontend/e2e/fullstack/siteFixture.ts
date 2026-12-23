@@ -47,3 +47,10 @@ export const test = base.extend<{ makeSiteNote: MakeSiteNote; singlePublishingSp
     }
   },
 });
+
+/** The site's left column draws the note tree only when some published note has a child. A spec that
+ *  moves around by the tree adds one pair of its own, leaving the note under test as it is. */
+export async function publishSomeHierarchy(makeSiteNote: MakeSiteNote): Promise<void> {
+  const parent = await makeSiteNote(`Folder ${Date.now()}`, "。");
+  await makeSiteNote(`Inside ${Date.now()}`, "。", { parentId: parent.id });
+}

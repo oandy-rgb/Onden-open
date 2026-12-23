@@ -1,6 +1,6 @@
 // The published pages' bodies, rendered to strings without Astro: the home page
 // (Puck Render with the site's metadata) with every component type, the article
-// frame with each switch on and off, and the tag frame.
+// frame with each box filled and empty, and the tag frame.
 import { renderToString } from "react-dom/server";
 import { beforeAll, describe, expect, it } from "vitest";
 import { loadAllEnhancers } from "@onden/markdown";
@@ -98,9 +98,12 @@ const article = (d: SiteData, id = "guide") => renderToString(<ArticleFrame data
 describe("home page body", () => {
   const out = renderToString(<HomeBody data={data()} />);
 
-  it("does not wrap a custom home canvas in the space reader", () => {
-    const draw = (space: boolean) => renderToString(<HomeBody data={withBoxes({}, { reading: { cover: true, preview: true, space } })} />);
+  it("draws the free-form home page as it was: no note tree around it, whatever a stored `space` says", () => {
+    const draw = (space?: boolean) => renderToString(<HomeBody data={withBoxes({}, { reading: { cover: true, preview: true, ...(space !== undefined && { space }) } })} />);
     expect(draw(true)).toBe(draw(false));
+    expect(draw()).toBe(draw(false));
+    expect(draw()).not.toContain("data-space-reader");
+    expect(draw()).not.toContain("s-space-notes");
   });
 
   it("draws every component type from ids and the site's metadata", () => {
@@ -120,30 +123,25 @@ describe("home page body", () => {
 });
 
 describe("article contents", () => {
-  const draw = (markdown: string, space: boolean) => {
-    const d = withBoxes({}, { reading: { cover: true, preview: false, space } });
+  const draw = (markdown: string) => {
+    const d = withBoxes({}, { reading: { cover: true, preview: false } });
     const lesson = node("lesson", "課程", markdown);
     const out = renderToString(<ArticleFrame data={{ ...d, nodes: [lesson] }} node={lesson} />);
     return new DOMParser().parseFromString(out, "text/html");
   };
   const links = (doc: Document) => Array.from(doc.querySelectorAll(".s-toc a"), a => a.getAttribute("href"));
 
-  it("counts a chapter in the space reader, while ordinary boxes still list only h2 and h3", () => {
-    const md = "# 第一章\n\n## 目標\n\n### 練習\n\n#### 細節";
-    const space = draw(md, true);
-    const bars = space.querySelectorAll('.s-toc a > .note-edge-bar[aria-hidden="true"]');
+  it("lists chapters and their two levels below, with a bar for each level", () => {
+    const doc = draw("# 第一章\n\n## 目標\n\n### 練習\n\n#### 細節");
+    const bars = doc.querySelectorAll('.s-toc a > .note-edge-bar[aria-hidden="true"]');
     expect(Array.from(bars, bar => bar.getAttribute("data-level"))).toEqual(["1", "2", "3"]);
-    expect(links(space)).toEqual(["#user-content-第一章", "#user-content-目標", "#user-content-練習"]);
-    expect(links(draw(md, false))).toEqual([]);
-    const boxes = draw(md + "\n\n## 解答", false);
-    expect(boxes.querySelector(".note-edge-bar")).toBeNull();
-    expect(links(boxes)).toEqual(["#user-content-目標", "#user-content-練習", "#user-content-解答"]);
+    expect(links(doc)).toEqual(["#user-content-第一章", "#user-content-目標", "#user-content-練習"]);
   });
 
-  it("uses the space article after its title and cover are removed, including repeat numbering and the threshold", () => {
+  it("reads the article after its title and cover are removed, including repeat numbering and the threshold", () => {
     const md = "## 課程\n\n![封面](/api/media/cover.png)\n\n## 目標\n\n## 課程";
-    expect(links(draw(md, true))).toEqual([]);
-    const doc = draw(md + "\n\n### 課程", true);
+    expect(links(draw(md))).toEqual([]);
+    const doc = draw(md + "\n\n### 課程");
     const targets = Array.from(doc.querySelectorAll(".s-article__body :is(h2,h3)"), h => "#" + h.id);
     expect(targets).toHaveLength(3);
     expect(new Set(targets).size).toBe(3);
@@ -152,7 +150,7 @@ describe("article contents", () => {
 });
 
 describe("article frame", () => {
-  it("draws every part with the default switches (tree off)", () => {
+  it("draws every part with the default boxes", () => {
     const out = article(data());
     expect(out).toContain('<h1 class="s-article__title">園藝入門</h1>');
     expect(out).toContain("s-article__cover");
@@ -163,7 +161,7 @@ describe("article frame", () => {
     expect(out).toContain('rel="prev"'); // 播種 comes before in the series
     expect(out).toContain('rel="next"');
     expect(out).toContain('class="s-toc"');
-    expect(out).not.toContain('class="s-tree"');
+    expect(out).toContain('class="s-tree"');
     // [[links]] are anchors; the heading list is the table of contents
     expect(out).toContain('<a class="published-inline-link" href="/site/compost" data-note="compost">堆肥</a>');
     expect(out).toContain('href="#user-content-土壤"');
@@ -181,15 +179,12 @@ describe("article frame", () => {
     expect(article(withBoxes({ "note.end": [] }))).not.toContain("s-backlinks");
     expect(article(withBoxes({ "note.end": [{ widget: "backlinks", variant: "quote" }] }))).not.toContain("s-prevnext");
     expect(article(withBoxes({ "note.end": [{ widget: "prevnext", variant: "links" }] }))).not.toContain("s-backlinks");
-    expect(article(withBoxes({ "note.left": null }))).not.toContain("s-toc");
-    expect(article(withBoxes({ "note.left": null }))).toContain("s-article__title");
   });
 
-  it("the left note tree appears when its widget is in the box, and marks the current note", () => {
-    const out = article(withBoxes({ "note.left": { widget: "tree", variant: "tree" } }));
-    expect(out).toContain('class="s-tree"');
+  it("the note tree is beside the article and marks the current note", () => {
+    const out = article(data());
     expect(out).toContain('<a href="/site/guide" aria-current="page">');
-    expect(out).toContain("s-box--note-left");
+    expect(out).toContain("s-space-notes");
   });
 
   it("shows no date when the note has none of the date tags", () => {
@@ -250,22 +245,21 @@ describe("tag frame", () => {
 });
 
 describe("published article connections", () => {
-  const reading = { cover: true, preview: true, space: true };
-  const space = withBoxes({}, { reading });
+  const space = withBoxes({});
   const parse = (html: string) => new DOMParser().parseFromString(html, "text/html");
   const paths = (root: ParentNode, selector: string) =>
     Array.from(root.querySelectorAll(selector), link => link.getAttribute("href"));
 
-  it("offers the graph in a space header and respects hidden navigation", () => {
+  it("offers the graph in the header, not over the free-form home page, and respects hidden navigation", () => {
     const header = (d: SiteData) => renderToString(<SiteHeader data={d} />);
     const links = parse(header(space)).querySelectorAll('nav a[href="/site/links/graph/"]');
     expect(links).toHaveLength(1);
     expect(links[0]?.textContent).toBe("全站關係圖");
-    expect(header(withBoxes({}))).not.toContain("/site/links/graph/");
-    expect(header(withBoxes({ header: null }, { reading }))).toBe("");
+    expect(renderToString(<SiteHeader data={space} oldHomePage />)).not.toContain("/site/links/graph/");
+    expect(header(withBoxes({ header: null }))).toBe("");
   });
 
-  it("shows both directions separately in a native disclosure on the current space article", () => {
+  it("shows both directions separately in a native disclosure on the current article", () => {
     const detail = parse(article(space)).querySelector("details.s-neighbors")!;
     expect(detail.querySelector("summary")?.textContent).toBe("文章關係");
     expect(detail.querySelector(".s-hub")?.textContent).toBe("園藝入門");
@@ -276,10 +270,10 @@ describe("published article connections", () => {
     expect(detail.querySelector("script, button")).toBeNull();
   });
 
-  it("omits the disclosure for classic layouts, historical editions and isolated articles", () => {
+  it("omits the disclosure for historical editions and isolated articles", () => {
     const guide = space.nodes.find(n => n.id === "guide")!;
     const past = renderToString(<ArticleFrame data={space} node={guide} liveDesign={space.design} />);
-    for (const html of [article(withBoxes({})), past, article(space, "series")]) {
+    for (const html of [past, article(space, "series")]) {
       expect(html).not.toContain("s-neighbors");
       expect(html).not.toContain("/site/links/graph/");
     }
@@ -307,8 +301,8 @@ describe("published article connections", () => {
   });
 });
 
-describe("space layout navigation", () => {
-  const space = () => withBoxes({}, { reading: { cover: true, preview: true, space: true } });
+describe("the note tree beside an index", () => {
+  const space = () => withBoxes({});
 
   it("draws the note tree beside an index, kept out of the search index", () => {
     const out = renderToString(<RecentFrame data={space()} />);
@@ -323,13 +317,25 @@ describe("space layout navigation", () => {
   });
 });
 
+describe("where lists show their dates", () => {
+  const place = (list_date?: unknown) => /data-list-date="([^"]*)"/.exec(article(withBoxes({}, { list_date })))?.[1];
+
+  it("is beside the title unless the edition says otherwise, older editions included", () => {
+    expect(place()).toBe("same");
+    expect(place("sideways")).toBe("same");
+    expect(place("below")).toBe("below");
+    expect(place("hidden")).toBe("hidden");
+  });
+});
+
 describe("recent updates", () => {
   it("uses public content dates, includes articles past the first ten and omits the home and tag notes", () => {
     const d = data();
     const older = Array.from({ length: 12 }, (_, i) => node("n" + i, "Article " + i, "body"));
     const all = { ...d, nodes: [...d.nodes, ...older, node("updates", "最新文章", "", { updated_at: "2026-04-01T00:00:00Z" })] };
     expect(renderToString(<SiteHeader data={all} />)).toContain('href="/site/updates/recent/"');
-    const out = renderToString(<RecentFrame data={all} />);
+    const page = renderToString(<RecentFrame data={all} />);
+    const out = page.slice(page.indexOf('data-frame="recent"'));
     expect(out).toContain("最近更新");
     expect(out.match(/<li>/g)).toHaveLength(17);
     expect(out.indexOf("最新文章")).toBeGreaterThan(0);

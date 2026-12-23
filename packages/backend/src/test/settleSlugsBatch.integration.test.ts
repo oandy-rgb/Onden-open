@@ -35,22 +35,27 @@ const idOf = (rng: Rng): string => {
 
 class Rollback extends Error { constructor(readonly state: string) { super("rolled back on purpose"); } }
 
-/** `fn` in one stamped write of the owner, with the stamp `stamp` when given (so two runs write the same stamps), rolled back; returns what `read` saw last. */
+/** The stamp's time is the transaction's own: begin again. */
+class SameMoment extends Error {}
+
+/** `fn` in one stamped write of the owner, with the stamp `stamp` when given (so two runs write the same stamps), rolled back; returns what `read` saw last.
+ *  A new stamp is never of the millisecond the transaction began in: `updated_at` is the stamp's time or now(), and slugState tells the two apart. On a real
+ *  Postgres they met once in a thousand writes (now() on a whole millisecond), and the second run, which has the stamp but a later now(), read as different. */
 async function inRolledBackWrite(world: SourceWorld, stamp: string | null, fn: () => Promise<void>, read: () => Promise<string>): Promise<{ state: string; stamp: string }> {
   let used = "";
-  try {
+  for (;;) try {
     await withRequestDevice(DEVICE, () => withTransaction(() => withEventTransaction(world.ws, async () => {
       await stampTransaction(world.ws, world.owner.id);
       if (stamp) await q(`SELECT set_config(sync_stamp_setting($1::uuid), $2, true)`, [world.ws, stamp]);
       used = (await q<{ s: string }>(`SELECT sync_stamp_current($1::uuid)::text AS s`, [world.ws])).rows[0]!.s;
+      if (!stamp && (await q<{ same: boolean }>(`SELECT to_timestamp(($1::jsonb->>'wall')::bigint / 1000.0) = now() AS same`, [used])).rows[0]!.same) throw new SameMoment();
       await fn();
       throw new Rollback(await read());
     })));
   } catch (e) {
     if (e instanceof Rollback) return { state: e.state, stamp: used };
-    throw e;
+    if (!(e instanceof SameMoment)) throw e;
   }
-  throw new Error("unreachable");
 }
 
 /** Every note of the workspace (its slugs and what moves with them), and every stamp and head of the notes: what settleSlugs may change. */

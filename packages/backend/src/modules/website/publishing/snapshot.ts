@@ -19,7 +19,7 @@ import { staticSiteUrl } from "./cname.js";
 import { overlaySiteConfig, publishedNodeIds, uniquePublishedSlugs } from "./publishedSet.js";
 import { scrubUnpublishedParents, attachPublishedTags, linkAliasesBySlug, publishedAliases, publishedNames, redactPayloadNodes } from "./redaction.js";
 import { nodesOf, readerHash, type PayloadEdge, type PayloadNode } from "./siteDiff.js";
-import { carryReleaseIds } from "./latestSnapshot.js";
+import { carryReleaseIds, latestAppLook } from "./latestSnapshot.js";
 import { db } from "../../../dbKysely.js";
 import { mutate } from "../../../spine/mutate.js";
 import { carryEmbeddedPictures, pictureSourceList } from "./drawingEmbeds.js";
@@ -30,7 +30,7 @@ import { scrubNavLinks } from "./siteRows.js";
 import { freezeQueryBlocks } from "./queryBlocks.js";
 import { snapshotRedirects } from "./siteRedirects.js";
 import { expandPublishedExcerpts } from "./excerptEmbeds.js";
-import { defaultDesign } from "@onden/site";
+import { cleanAppLook, defaultDesign } from "@onden/site";
 import { freezeDesign, savedDesign, type UnpublishedRef } from "./frozenDesign.js";
 import type { Manifest } from "./types.js";
 import { recordSnapshotMedia } from "../../../services/snapshotMedia.js";
@@ -51,6 +51,8 @@ export type SnapshotOpts = {
   presentation?: Record<string, unknown>;
   sideEffects?: Record<string, unknown>;
   uiContext?: string;
+  /** The publisher's app colours and note font, as sent (cleanAppLook). Used only by a site that has no look yet. */
+  appLook?: unknown;
   /** Layouts the publisher's browser made of the notes' mermaid blocks
    *  (diagrams.ts): untrusted, kept only when they check out. */
   diagrams?: readonly SubmittedDiagram[];
@@ -254,7 +256,10 @@ export async function buildCandidate(workspaceId: string, opts: SnapshotOpts): P
     nodes: nodes.rows as unknown as Parameters<typeof freezeDesign>[0]["nodes"],
     names: publishedNames(nodes.rows, aliases), privateText,
   });
-  const manifest = { site, design: frozenHome.design } as Manifest;
+  // The look is the site's once it has one: the owner's choice in the website settings, else the
+  // last publish's. What the publishing device sends counts only until then.
+  const appLook = design.app_look ?? cleanAppLook(await latestAppLook(workspaceId)) ?? cleanAppLook(opts.appLook);
+  const manifest = { site, design: { ...frozenHome.design, ...(appLook && { app_look: appLook }) } } as Manifest;
   // The addresses earlier snapshots served, so a renamed note's (or tag's) old
   // address still reaches it (siteRedirects.ts, GAP-240).
   const redirects = await snapshotRedirects(

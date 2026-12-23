@@ -15,9 +15,10 @@ export function siteDataOfPreview(preview: PublishPreview): SiteData {
   return readSiteData({ title: site.title, home_node_id: site.home_node_id, payload: site.payload as Parameters<typeof readSiteData>[0]["payload"] });
 }
 
-/** `site` drawn with `design`: its boxes, style and CSS; the notes, tag pages and links stay the candidate's. */
+/** `site` drawn with `design`: its boxes, style and CSS; the notes, tag pages, links and app look stay the candidate's. */
 export function withDesign(site: SiteData, design: SiteDesign): SiteData {
-  return { ...site, design: { ...design, resolved: site.design.resolved, tag_pages: site.design.tag_pages, tag_names: site.design.tag_names } };
+  const { resolved, tag_pages, tag_names, app_look } = site.design;
+  return { ...site, design: { ...design, resolved, tag_pages, tag_names, app_look: design.app_look ?? app_look } };
 }
 
 /** The article the page preview shows by default: the published note that fills the most boxes

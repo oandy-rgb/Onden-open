@@ -28,7 +28,7 @@ const t = makeT();
     description={siteDescription(loaded.data)}
     canonical={publicUrl(Astro.url, "/site/")}
     variant="index"
-    space={loaded.data.design.reading.space && !usesLegacyHome(loaded.data.design)}
+    oldHomePage={usesLegacyHome(loaded.data.design)}
   >
     <HomeBody data={loaded.data} />
   </SiteLayout>

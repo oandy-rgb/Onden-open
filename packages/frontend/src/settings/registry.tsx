@@ -1,4 +1,4 @@
-import { Bell, Blocks, Bot, CalendarDays, Clock, Home, History, Info, Keyboard, Languages, NotebookPen, PanelBottom, PenLine, Palette, Shield, UserRound, Users, Zap } from "lucide-react";
+import { Blocks, Bot, CalendarDays, Home, History, Info, Keyboard, Languages, NotebookPen, PanelBottom, PanelTop, Palette, Shield, UserRound, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getApiBase, markdownExportUrl, setApiBase, reloadPage, pageOrigin } from "../lib/api";
 import { confirmDialog } from "../components/ConfirmDialog";
@@ -10,12 +10,13 @@ import {
 import { chooseLocalBackupFolder, switchToBrowserStorage } from "../lib/localBackup";
 import { getLaunchPreference } from "../lib/launchPreference";
 import { PREFS, setPref } from "../lib/prefs";
-import { useLocalOnlyStatus } from "../lib/localOnlyStatus";
+import { localPlace, thisPlace, useLocalOnlyStatus } from "../lib/localOnlyStatus";
 import { useStorageStepOwed, writeErrors } from "../lib/data";
 import { devicesRow, joinRow } from "./deviceRows";
 import { installTagPack } from "../lib/moduleLibrary";
 import { BUILT_IN_SETTINGS } from "../modules";
 import { getLocalePref, setLocalePref, t, useT, type LocalePref } from "../lib/i18n";
+import { isOnThisDevice } from "./SettingRenderer";
 import SpacesAndMembers from "./spacesAndMembers";
 import AiSettings from "./ai";
 import ModulesSetting from "./ModulesSetting";
@@ -26,6 +27,7 @@ import ToolbarSetting from "./ToolbarSetting";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import AccountSetting, { SignOutSetting } from "./AccountSetting";
 import { hostCan } from "../lib/hostCapabilities";
+import { canListInstalledFonts } from "../lib/localFonts";
 import AboutVersion from "./AboutVersion";
 import AppearancePreview from "./AppearancePreview";
 import NotePreview from "./NotePreview";
@@ -42,29 +44,20 @@ import { SIDE_PANELS } from "./sidePanels";
 
 // ─── Tabs ────────────────────────────────────────────────────────────────────
 
-// The settings list, the same on desktop and phone: one row per tab, in the
-// blocks of LIST_SECTIONS. A row says what it holds by the value shown at its
-// right (settings/listValues), not by a sentence. `deviceOnly` marks a tab whose
-// settings stay in this browser. A feature's own settings are not rows: they
-// sit on that feature's page, opened from the 功能 tab.
+// The settings list, the same on desktop and phone: one row per tab that has a
+// `listSection`, in the blocks of LIST_SECTIONS. A tab with a `parent` is not a
+// row: it is a long tool that opens as its own step from one row (`type: "page"`)
+// of the parent. A feature's own settings are not rows either: they sit on that
+// feature's page, opened from the 功能 tab.
 export const TABS: TabSpec[] = [
   // Who is signed in, whether saving works, which server (and signing out).
   { id: "account",    label: "Account",    icon: <UserRound size={16} />, listSection: "profile" },
-  // The app itself: theme, colours, interface size, motion.
-  { id: "appearance", label: "Appearance", icon: <Palette size={16} />, listSection: "look", deviceOnly: true },
-  // How note text looks (font, text size, width) and the editor's toolbar. A note's
-  // 「文字樣式」 changes the same preferences.
-  { id: "notes",      label: "Notes",      icon: <NotebookPen size={16} />, listSection: "look", deviceOnly: true },
-  // How things are put in: where a quick capture goes, and the pen. Both are always on, so they
-  // are not in the feature list (功能).
-  { id: "capture",    label: "Quick capture", icon: <Zap size={16} />, listSection: "look" },
-  { id: "handwriting", label: "Handwriting", icon: <PenLine size={16} />, listSection: "look" },
-  // What sits directly in the navigation bar (「釘到導覽列」, lib/navLayout), kept with the
-  // account, and what the app opens on (this device's).
-  { id: "navigation", label: "Navigation bar", icon: <PanelBottom size={16} />, listSection: "look" },
-  // Reminders sent to this device; the home for every notification kind to come.
-  { id: "notifications", label: "Notifications", icon: <Bell size={16} />, listSection: "look", deviceOnly: true },
-  { id: "shortcuts",  label: "Keyboard shortcuts", icon: <Keyboard size={16} />, listSection: "look", desktopOnly: true },
+  // The app itself: theme, colours, interface size, motion, side columns, the navigation bar.
+  { id: "appearance", label: "Appearance", icon: <Palette size={16} />, listSection: "look" },
+  // How note text looks and how things are put in: quick capture, the pen, the editor's toolbar, shortcuts.
+  { id: "notes",      label: "Writing",    icon: <NotebookPen size={16} />, listSection: "look" },
+  // Language, the workspace's days, and reminders sent to this device.
+  { id: "language",   label: "Language and time", icon: <Languages size={16} />, listSection: "look" },
   // Who can see which notes (docs/architecture/spaces.md).
   { id: "spaces",     label: "Spaces and members", icon: <Users size={16} />, listSection: "workspace" },
   // The owner's AI: connections (API keys, connection codes) and the AIs that use them. Visible even while the
@@ -73,20 +66,23 @@ export const TABS: TabSpec[] = [
   // The feature list: what this workspace has on, and each feature's own page
   // (docs/architecture/module-library.md).
   { id: "modules",    label: "Features",   icon: <Blocks size={16} />, listSection: "workspace" },
-  { id: "language",   label: "Language",   icon: <Languages size={16} />, listSection: "locale", deviceOnly: true },
-  // The zone the workspace's days are cut in and the hour a day starts at: shared by
-  // everyone in the workspace, changed by its owner.
-  { id: "time",       label: "Date and time", icon: <Clock size={16} />, listSection: "locale" },
   // Export, import and backup: the standing home for getting data in and out
   // (Standard Notes "Backups" / Capacities "Full Export" pattern).
   { id: "data",       label: "Data and backup", icon: <Shield size={16} />, listSection: "data" },
-  // Update history, the owner's failed background jobs, the version.
+  // The version with the newest update, the owner's failed background jobs.
   { id: "about",      label: "About Onden", icon: <Info size={16} />, listSection: "data" },
+
+  // What sits directly in the navigation bar (「釘到導覽列」, lib/navLayout), kept with the
+  // account, and what the app opens on (this device's).
+  { id: "navigation", label: "Navigation bar", icon: <PanelBottom size={16} />, parent: "appearance" },
+  { id: "toolbar",    label: "Editor toolbar", icon: <PanelTop size={16} />, parent: "notes" },
+  { id: "shortcuts",  label: "Keyboard shortcuts", icon: <Keyboard size={16} />, parent: "notes", desktopOnly: true },
+  { id: "whatsnew",   label: "Update history", icon: <History size={16} />, parent: "about" },
 ];
 
 /** The list's blocks in order. They have no names on screen. */
 export const LIST_SECTIONS: ReadonlyArray<{ id: ListSectionId }> = [
-  { id: "profile" }, { id: "look" }, { id: "workspace" }, { id: "locale" }, { id: "data" },
+  { id: "profile" }, { id: "look" }, { id: "workspace" }, { id: "data" },
 ];
 
 /** The list both layouts draw: `tabs` grouped into LIST_SECTIONS, empty
@@ -146,7 +142,7 @@ function StorageLocationWidget({ ctx }: { ctx: SettingContext }) {
   // Seeing *where* the data lives is the strongest ownership cue (Standard
   // Notes / Obsidian show the on-disk location); surface it plainly. Online,
   // the notes live on the server and this device holds a copy for offline use.
-  const where = storagePref === "fs-access" && dirName ? `📁 ${dirName}` : tr("This browser");
+  const where = storagePref === "fs-access" && dirName ? `📁 ${dirName}` : localPlace() === "app" ? tr("This app") : tr("This browser");
   return (
     <DataRow
       title={tr("Where your notes are kept")}
@@ -157,7 +153,7 @@ function StorageLocationWidget({ ctx }: { ctx: SettingContext }) {
           ? null
           : storagePref === "fs-access"
           ? tr("A local database copy is saved to this folder. Keep a separate backup before clearing browser data.")
-          : tr("Data is stored in this browser. Clearing site data erases it. Download a backup or choose a folder for a local copy.")}
+          : tr("Data is stored in {place}. Clearing its stored data erases it. Download a backup or choose a folder for a local copy.", { place: thisPlace() })}
       action={isFileSystemAccessSupported() && (storagePref !== "fs-access" ? (
         <Button variant="secondary" onClick={switchToFolder} disabled={switching}>
           {switching ? tr("Saving…") : tr("Keep a copy in a folder…")}
@@ -331,14 +327,11 @@ export const SETTINGS: SettingDef[] = [
   {
     id: "server.url",
     tab: "account",
-    section: "Connection",
     label: "Server address",
     description: "Leave empty to use this site's own server.",
     keywords: ["server", "URL", "backend", "self-hosted", "伺服器", "網址", "自架", "連線"],
-    // Only for self-hosting while connected; when the app can't reach its
-    // server, this is how to point it at the right one, so it shows.
-    advanced: (ctx) => ctx.online,
     type: "text",
+    onThisDevice: true,
     default: "",
     // Empty means this site's own server, so that is what the empty field shows.
     placeholder: pageOrigin(),
@@ -371,13 +364,16 @@ export const SETTINGS: SettingDef[] = [
 
   // ── Appearance, Notes ──
   // The page's one preview comes first; the controls follow (settings/appearance.ts).
-  { id: "appearance.preview", tab: "appearance", label: "", keywords: ["preview", "預覽"], type: "custom", component: AppearancePreview },
-  { id: "notes.preview", tab: "notes", label: "", keywords: ["preview", "預覽"], type: "custom", component: NotePreview },
+  { id: "appearance.preview", onThisDevice: true, tab: "appearance", label: "", keywords: ["preview", "預覽"], type: "custom", component: AppearancePreview, frame: "preview" },
+  { id: "notes.preview", onThisDevice: true, tab: "notes", label: "", keywords: ["preview", "預覽"], type: "custom", component: NotePreview, frame: "preview" },
   ...APPEARANCE_SETTINGS,
   SIDE_PANELS,
+  { id: "notes.toolbar", tab: "notes", label: "Editor toolbar", keywords: ["工具列", "格式列"], type: "page", page: "toolbar" },
+  { id: "notes.shortcuts", tab: "notes", label: "Keyboard shortcuts", keywords: ["快捷鍵", "按鍵"], desktopOnly: true, type: "page", page: "shortcuts" },
   {
-    // 外觀's last row: the note font and a way to the 筆記 page, which holds it.
+    // On 外觀: the note font and a way to the 書寫 page, which holds it.
     id: "appearance.note_font",
+    onThisDevice: true,
     tab: "appearance",
     label: "",
     keywords: ["note font", "font", "typeface", "筆記字體", "字體", "字型"],
@@ -388,31 +384,20 @@ export const SETTINGS: SettingDef[] = [
     // Which buttons the editor's toolbars show, and in what order. The paragraph toolbar's
     // 「編輯工具列…」 opens this row.
     id: "toolbar.layout",
-    tab: "notes",
-    section: "Toolbar",
+    tab: "toolbar",
     label: "",
     keywords: ["toolbar", "format bar", "selection", "button", "more", "工具列", "格式列", "選取", "按鈕", "更多", "排序", "變成子筆記", "加標籤", "這段"],
+    frame: "own",
     type: "custom",
     component: ToolbarSetting,
   },
-  {
-    // A font installed on this computer: once chosen it is a card of 字體.
-    id: "note.local_font",
-    tab: "notes",
-    section: "More",
-    label: "",
-    keywords: ["font", "installed", "local", "computer", "字型", "字體", "電腦", "本機字型", "已安裝"],
-    advanced: true,
-    type: "custom",
-    component: lazyWithReload(() => import("./LocalFontSetting")),
-  },
-
   // ── Navigation bar ──
   {
     id: "navigation.layout",
     tab: "navigation",
     label: "",
     keywords: ["navigation", "nav", "pin", "tab bar", "sidebar", "導覽列", "釘選", "釘到導覽列", "底部", "排序"],
+    frame: "own",
     type: "custom",
     component: NavigationSetting,
   },
@@ -420,10 +405,12 @@ export const SETTINGS: SettingDef[] = [
   // ── Keyboard shortcuts ──
   {
     id: "shortcuts.keys",
+    onThisDevice: true,
     tab: "shortcuts",
     label: "",
     keywords: ["hotkey", "keymap", "keyboard", "shortcut", "快捷鍵", "按鍵", "鍵盤"],
     desktopOnly: true,
+    frame: "own",
     type: "custom",
     component: ShortcutsSetting,
   },
@@ -434,6 +421,7 @@ export const SETTINGS: SettingDef[] = [
     tab: "spaces",
     label: "",
     keywords: ["members", "people", "share", "AI helper", "key", "token", "invite", "owner", "publish", "backup", "delete space", "remove", "revoke", "成員", "分享", "AI 助手", "金鑰", "邀請", "擁有者", "發布", "備份", "權限", "空間", "刪除", "移除"],
+    frame: "own",
     type: "custom",
     component: SpacesAndMembers,
   },
@@ -445,6 +433,7 @@ export const SETTINGS: SettingDef[] = [
     label: "",
     keywords: ["AI", "key", "api", "connection", "token", "model", "assistant", "mcp", "金鑰", "連線", "連線碼", "模型", "助手", "每月上限"],
     ownerOnly: true,
+    frame: "own",
     type: "custom",
     component: AiSettings,
   },
@@ -456,6 +445,7 @@ export const SETTINGS: SettingDef[] = [
     label: "",
     // Generic words only: core names no module (test/moduleBoundary.test.ts).
     keywords: ["module", "feature", "import", "turn off", "模組", "功能", "匯入", "引入", "關掉"],
+    frame: "own",
     type: "custom",
     component: ModulesSetting,
   },
@@ -466,6 +456,7 @@ export const SETTINGS: SettingDef[] = [
     tab: "language",
     label: "Language",
     type: "enum",
+    onThisDevice: true,
     default: "system",
     options: [
       { value: "system", label: "System" },
@@ -479,7 +470,8 @@ export const SETTINGS: SettingDef[] = [
   // ── Date and time ──
   {
     id: "time.clock",
-    tab: "time",
+    tab: "language",
+    section: "Date and time",
     label: "",
     keywords: ["time zone", "timezone", "travel", "today", "date", "時區", "旅行", "今天", "日期", "時間"],
     type: "custom",
@@ -488,7 +480,8 @@ export const SETTINGS: SettingDef[] = [
   {
     // The hour a day starts at (what is written before it still counts as the day before).
     id: "daily.day_start",
-    tab: "time",
+    tab: "language",
+    section: "Date and time",
     label: "",
     keywords: ["day start", "midnight", "late", "stay up", "換日", "一天從幾點開始", "熬夜", "凌晨"],
     type: "custom",
@@ -498,7 +491,9 @@ export const SETTINGS: SettingDef[] = [
   // ── Notifications ──
   {
     id: "notifications.push",
-    tab: "notifications",
+    onThisDevice: true,
+    tab: "language",
+    section: "Notifications",
     label: "",
     keywords: ["reminder", "notification", "lock screen", "push", "提醒", "通知", "鎖屏", "推播"],
     type: "custom",
@@ -514,7 +509,7 @@ export const SETTINGS: SettingDef[] = [
     tab: "navigation",
     section: "When the app opens",
     label: "On launch, open",
-    description: "On this device only.",
+    onThisDevice: true,
     keywords: ["launch", "start", "open", "landing", "home", "resume", "打開時", "啟動", "開啟", "首頁", "上次"],
     control: { cards: { today: CalendarDays, home: Home, resume: History } },
     type: "enum",
@@ -627,9 +622,6 @@ export const SETTINGS: SettingDef[] = [
     section: "Import",
     label: "",
     keywords: ["import a tag pack", "tag pack", "TagPack", "JSON", "tagpack.json", "匯入", "標籤包"],
-    // A file format for sharing tags; picking a template when creating a tag
-    // is the everyday way.
-    advanced: true,
     type: "custom",
     component: TagPacksWidget,
   },
@@ -638,8 +630,8 @@ export const SETTINGS: SettingDef[] = [
   // above so "the whole workspace" vs "what this device holds" never blur.
   {
     id: "data.location",
+    onThisDevice: true,
     tab: "data",
-    section: "On this device",
     label: "",
     keywords: ["where your notes are kept", "storage", "folder", "browser", "local", "儲存", "資料夾", "瀏覽器", "本機", "存在"],
     type: "custom",
@@ -647,20 +639,19 @@ export const SETTINGS: SettingDef[] = [
   },
   {
     id: "data.backup",
+    onThisDevice: true,
     tab: "data",
-    section: "On this device",
     label: "",
     keywords: ["device copy", "sqlite", "database", "download", "backup", "這台裝置的副本", "副本", "備份", "資料庫"],
-    advanced: true,
     type: "custom",
     component: SqliteBackupWidget,
   },
   {
     id: "data.backup_restore",
+    onThisDevice: true,
     tab: "data",
     label: "",
     keywords: ["device copy", "sqlite", "database", "restore", "replace", "reset", "overwrite", "這台裝置的副本", "副本", "還原", "資料庫", "重設", "覆蓋"],
-    advanced: true,
     danger: true,
     type: "custom",
     component: SqliteRestoreWidget,
@@ -677,23 +668,41 @@ export const SETTINGS: SettingDef[] = [
   },
   {
     id: "whatsnew.list",
-    tab: "about",
-    section: "Update history",
+    tab: "whatsnew",
     label: "",
     keywords: ["changelog", "release", "update", "new", "更新", "更新紀錄", "新功能"],
+    frame: "own",
     type: "custom",
     component: WhatsNewSetting,
   },
+  { id: "about.history", tab: "about", label: "Update history", type: "page", page: "whatsnew" },
   // Background jobs that stopped retrying (outbox deliveries): the owner's
   // alone, since the jobs carry notes from every space.
   {
     id: "system.failed_jobs",
     tab: "about",
-    section: "Failed background jobs",
     label: "Failed background jobs",
     keywords: ["failed", "error", "retry", "outbox", "backup", "index", "失敗", "錯誤", "重試", "背景工作", "系統狀態"],
     ownerOnly: true,
     type: "custom",
     component: SystemStatusSetting,
   },
+
+  // Last, so the rows that open a long tool follow the settings of their page.
+  { id: "appearance.navigation", tab: "appearance", label: "Navigation bar", keywords: ["pin", "導覽列", "釘選"], type: "page", page: "navigation" },
+  {
+    // A font installed on this computer, offered only where the browser can list them; once chosen it is a choice of 字體.
+    id: "note.local_font",
+    tab: "notes",
+    label: "",
+    keywords: ["font", "installed", "local", "computer", "字型", "字體", "電腦", "本機字型", "已安裝"],
+    show: () => canListInstalledFonts(),
+    type: "custom",
+    component: lazyWithReload(() => import("./LocalFontSetting")),
+  },
 ];
+
+// The row that opens a step stays in this browser when everything on the step does.
+for (const row of SETTINGS) {
+  if (row.type === "page") row.onThisDevice = SETTINGS.filter((s) => s.tab === row.page).every(isOnThisDevice);
+}

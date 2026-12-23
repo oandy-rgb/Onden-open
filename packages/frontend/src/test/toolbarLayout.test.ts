@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  BAR_TOOLS, DEFAULT_TOOLBAR_LAYOUT, SELECTION_TOOLS, TOUCH_LABELED_LIMIT, isDefaultToolbar, moveTool, parseToolbarLayout, placeTool,
+  BAR_TOOLS, SELECTION_TOOLS, isDefaultToolbar, moveTool, parseToolbarLayout, placeTool,
   resetToolbar, resolveToolbar, setToolShown, toolbarRows, PARAGRAPH_TOOLS, type ToolbarLayout,
 } from "../lib/toolbarLayout";
 import { TOOL_ICONS } from "../components/toolbarIcons";
@@ -23,14 +23,6 @@ describe("the default toolbars", () => {
     expect(ids(more)).toEqual(["copyLink", "history", "convertTask", "expand"]);
   });
 
-  it("only Onden actions carry words: a general format never does", () => {
-    const withWords = [...BAR_TOOLS, ...SELECTION_TOOLS].filter((tool) => tool.onden).map((tool) => tool.id);
-    expect(new Set(withWords)).toEqual(new Set(["tag", "toChild", "copyLink", "history", "convertTask", "expand"]));
-    for (const id of ["bold", "italic", "h1", "quote", "link", "wikilink", "insertFile", "bullet"]) {
-      expect([...BAR_TOOLS, ...SELECTION_TOOLS].find((tool) => tool.id === id)?.onden).toBe(false);
-    }
-  });
-
   it("the four actions that used to hide in the 「這段」 menu are buttons of both toolbars, and 「複製段落連結」 does not share the link icon", () => {
     for (const id of ["ai", "copyLink", "history", "toChild"]) {
       expect(ids([...BAR_TOOLS]), id).toContain(id);
@@ -39,6 +31,11 @@ describe("the default toolbars", () => {
     expect(TOOL_ICONS.copyLink).not.toBe(TOOL_ICONS.wikilink);
     expect(TOOL_ICONS.copyLink).not.toBe(TOOL_ICONS.link);
     expect(PARAGRAPH_TOOLS.every((id) => TOOL_ICONS[id])).toBe(true);
+  });
+
+  it("no two buttons share a picture: a button has no words to tell them apart", () => {
+    const ids = [...new Set([...BAR_TOOLS, ...SELECTION_TOOLS].map((def) => def.id))];
+    expect(new Set(ids.map((id) => TOOL_ICONS[id])).size).toBe(ids.length);
   });
 
   it("ids are unique within a surface", () => {
@@ -114,21 +111,10 @@ describe("what a bar draws", () => {
   it("leaves out buttons that don't apply now, from both lists", () => {
     const available = all("selection");
     available.delete("history"); available.delete("tag");
-    const { shown, more } = toolbarRows(null, "selection", available, false);
+    const { shown, more } = toolbarRows(null, "selection", available);
     expect(ids(shown)).not.toContain("tag");
     expect(ids(more)).not.toContain("history");
     expect(ids(more)).toContain("copyLink");
-  });
-
-  it("a touch bar keeps the first two Onden buttons in words; later ones join 更多, first", () => {
-    const layout = setToolShown(setToolShown(DEFAULT_TOOLBAR_LAYOUT, "selection", "copyLink", true), "selection", "history", true);
-    const touch = toolbarRows(layout, "selection", all("selection"), true);
-    expect(TOUCH_LABELED_LIMIT).toBe(2);
-    expect(ids(touch.shown.filter((tool) => tool.onden))).toEqual(["toChild", "tag"]);
-    expect(ids(touch.more).slice(0, 2)).toEqual(["copyLink", "history"]);
-    // A mouse has room for all of them.
-    const mouse = toolbarRows(layout, "selection", all("selection"), false);
-    expect(ids(mouse.shown.filter((tool) => tool.onden))).toEqual(["toChild", "tag", "copyLink", "history"]);
   });
 });
 

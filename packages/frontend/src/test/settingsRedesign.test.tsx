@@ -11,7 +11,8 @@ vi.mock("../lib/auth-client", () => ({ authClient: { useSession: () => ({ data: 
 import { APPEARANCE_SETTINGS, applyPersistedSettings } from "../settings/appearance";
 import { readValue } from "../settings/useOption";
 import { noteTextSizeFromLegacy, motionFromLegacy, uiSizeFromLegacy } from "../settings/legacyPrefs";
-import { resolveSettingsTab } from "../lib/settingsTab";
+import { resolveSettingsTab, settingsAnchor } from "../lib/settingsTab";
+import { BUILT_IN_SETTINGS, MODULE_SETTINGS } from "../modules";
 import { readNoteFont } from "../lib/fontStacks";
 import { SETTINGS, TABS } from "../settings/registry";
 import { settingMatches } from "../settings/SettingRenderer";
@@ -89,8 +90,13 @@ describe("old page ids", () => {
     expect(resolveSettingsTab("launch")).toBe("navigation");
     expect(resolveSettingsTab("appearance")).toBe("appearance");
     // 快速記錄 and 手寫 cannot be turned off: they left the feature list for the settings list, and old links follow.
-    expect(resolveSettingsTab("module:handwriting")).toBe("handwriting");
-    expect(resolveSettingsTab("module:capture")).toBe("capture");
+    expect(resolveSettingsTab("module:handwriting")).toBe("notes");
+    expect(resolveSettingsTab("module:capture")).toBe("notes");
+    // The pages that were grouped: a link to one opens the group, at its first setting.
+    for (const [old, tab] of [["capture", "notes"], ["handwriting", "notes"], ["time", "language"], ["notifications", "language"]] as const) {
+      expect(resolveSettingsTab(old)).toBe(tab);
+      expect([...SETTINGS, ...MODULE_SETTINGS, ...BUILT_IN_SETTINGS].find((d) => d.id === settingsAnchor(old))?.tab, old).toBe(tab);
+    }
     expect(resolveSettingsTab("module:ai")).toBe("module:ai"); // AI keeps its feature page: Settings › AI is the owner's only
     expect(resolveSettingsTab("module:review")).toBe("module:review");
     expect(resolveSettingsTab("nope")).toBeNull();
@@ -98,12 +104,46 @@ describe("old page ids", () => {
 
   it("the settings screen opens an old id on its new page", () => {
     render(<SettingsModal online onClose={vi.fn()} onImportDone={vi.fn()} onConnect={vi.fn()} initialTab={"launch" as never} />);
-    expect(document.querySelector('[data-tab="navigation"]')).toHaveAttribute("aria-current", "page");
+    // 導覽列 is a step of 外觀: its row stays the selected one.
+    expect(document.querySelector('[data-tab="appearance"]')).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("radiogroup", { name: "On launch, open" })).toBeInTheDocument();
   });
 
-  it("every page has a row in the list, and the keyboard page is for the desktop", () => {
-    expect(TABS.map((tab) => tab.id)).toHaveLength(15);
+  it("an old id's setting is scrolled to below the page's picture, which stays at the top", async () => {
+    const scrollIntoView = vi.fn();
+    const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+    Element.prototype.scrollIntoView = scrollIntoView;
+    let scrollTop = 600; // where scrollIntoView left the page: the row at the top edge, under the picture
+    const scrollTops: number[] = [];
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      // Both start at the top edge: the picture (180px tall) over the row.
+      const height = this.classList.contains("settings-preview") ? 180 : 40;
+      return { top: 0, bottom: height, left: 0, right: 0, width: 0, height, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    const content = () => document.querySelector<HTMLElement>(".settings-content")!;
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+    Object.defineProperty(Element.prototype, "scrollTop", {
+      configurable: true,
+      get() { return this === content() ? scrollTop : 0; },
+      set(v: number) { if (this === content()) { scrollTop = v; scrollTops.push(v); } },
+    });
+    try {
+      render(<SettingsModal online onClose={vi.fn()} onImportDone={vi.fn()} onConnect={vi.fn()} initialTab={"handwriting" as never} />);
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+      expect(document.querySelector(".settings-preview")).not.toBeNull();
+      // The row was at the picture's top edge; the page moves up by the picture's height so the row shows below it.
+      expect(scrollTops).toEqual([420]);
+    } finally {
+      if (original) Object.defineProperty(Element.prototype, "scrollTop", original);
+      vi.restoreAllMocks();
+      if (originalScrollIntoView) Object.defineProperty(Element.prototype, "scrollIntoView", originalScrollIntoView);
+      else delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  it("nine pages are rows of the list, the long tools are steps of them, and the keyboard one is for the desktop", () => {
+    expect(TABS.filter((tab) => tab.listSection).map((tab) => tab.id)).toHaveLength(9);
+    expect(TABS.filter((tab) => tab.parent).map((tab) => tab.id)).toEqual(["navigation", "toolbar", "shortcuts", "whatsnew"]);
     expect(TABS.filter((tab) => tab.desktopOnly).map((tab) => tab.id)).toEqual(["shortcuts"]);
   });
 });
@@ -137,7 +177,7 @@ describe("the display components", () => {
 });
 
 describe("the note's 文字樣式 sheet", () => {
-  it("changes the same preferences as Settings › Notes, and 更多設定 goes to that page", async () => {
+  it("changes the same preferences as Settings › 書寫, and 更多設定 goes to that page", async () => {
     const onClose = vi.fn();
     const asked = vi.fn();
     window.addEventListener("onden:open-settings", asked);

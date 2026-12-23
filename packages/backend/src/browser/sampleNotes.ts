@@ -5,7 +5,7 @@
 // (not a migration: it is the browser app's own bookkeeping, and a server never has it).
 
 import { sql } from "kysely";
-import { NODE_TYPE } from "@onden/markdown/contract";
+import { NODE_TYPE, localPlaceWords, type LocalPlace } from "@onden/markdown/contract";
 import { db } from "../dbKysely.js";
 import { liveNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 import { readAppState, writeAppState } from "./appState.js";
@@ -107,31 +107,27 @@ export async function hideRetiredSeedTags(fetchLocal: Fetch, origin: string, tag
   return changed;
 }
 
-/** Zh-TW sample notes: a welcome, a how-to, tasks, a reading note with a tag, and links between them. */
-export async function seedSampleNotes(fetchLocal: Fetch, origin: string): Promise<void> {
-  const post = <T>(path: string, body: unknown) => call<T>(fetchLocal, origin, "POST", path, body);
-  const sampleTag = newId();
-  const readingTag = newId();
-  await retireUnusedSeedTags(fetchLocal, origin);
-  await post("/api/tags", { id: sampleTag, name: "範例" });
-  await post("/api/tags", { id: readingTag, name: "讀書" });
+type SampleNote = { id: string; title: string; markdown: string; tags: string[] };
 
+/** The sample notes' words. `place` is where this copy keeps them, so the welcome note says it truthfully (a web page or the installed app). */
+export function sampleNoteDrafts(place: LocalPlace, sampleTag: string, readingTag: string): SampleNote[] {
+  const here = localPlaceWords(place, true);
   const welcome = newId(), howTo = newId(), todo = newId(), reading = newId(), where = newId();
-  const notes: Array<{ id: string; title: string; markdown: string; tags: string[] }> = [
+  return [
     {
       id: welcome, tags: [sampleTag],
-      title: "歡迎來到 Onden 試用版",
+      title: "歡迎來到 Onden 本機版",
       markdown: [
-        "這裡是 Onden 的**試用版**：不用伺服器、不用註冊，打開就能寫。",
+        "這裡是 Onden 的**本機版**：不用伺服器、不用註冊，打開就能寫。",
         "",
-        "> 你寫的內容只存在這個瀏覽器裡。換裝置、清除瀏覽資料、或換一個瀏覽器，都看不到它們。重要的筆記請到「設定」下載備份。",
+        `> 你寫的內容只存在${here}。換裝置，或清除它儲存的資料，都看不到它們。重要的筆記請到「設定」下載備份。`,
         "",
         "先看這幾則範例：",
         "",
         "- [[快速上手]]：怎麼新增、連結和整理筆記",
         "- [[今天要做的事]]：任務長什麼樣子",
         "- [[讀書筆記：作業系統]]：標籤與連結的用法",
-        "- [[資料存在哪裡]]：試用版的限制與搬家方式",
+        "- [[資料存在哪裡]]：本機版的限制與搬家方式",
         "",
         "看完不需要的話，可以在設定裡一鍵清掉全部範例。",
       ].join("\n"),
@@ -142,7 +138,7 @@ export async function seedSampleNotes(fetchLocal: Fetch, origin: string): Promis
       markdown: [
         "## 寫筆記",
         "",
-        "筆記就是一頁 Markdown，打字時會自動保存。用兩個中括號連到別的筆記，例如 [[歡迎來到 Onden 試用版]]。",
+        "筆記就是一頁 Markdown，打字時會自動保存。用兩個中括號連到別的筆記，例如 [[歡迎來到 Onden 本機版]]。",
         "",
         "## 整理",
         "",
@@ -161,10 +157,10 @@ export async function seedSampleNotes(fetchLocal: Fetch, origin: string): Promis
       markdown: [
         "勾選的行就是任務，會出現在「任務」頁：",
         "",
-        "- [ ] 把試用版逛一圈 {task}",
+        "- [ ] 把本機版逛一圈 {task}",
         "- [ ] 寫下第一則自己的筆記 {task}",
         "- [ ] 下載一份備份，看看裡面是什麼 {task}",
-        "- [x] 打開 Onden 試用版 {task}",
+        "- [x] 打開 Onden 本機版 {task}",
       ].join("\n"),
     },
     {
@@ -186,16 +182,28 @@ export async function seedSampleNotes(fetchLocal: Fetch, origin: string): Promis
       id: where, tags: [sampleTag],
       title: "資料存在哪裡",
       markdown: [
-        "試用版把資料放在這個瀏覽器的私有儲存空間，沒有任何伺服器副本。",
+        `本機版把資料放在${here}的私有儲存空間，沒有任何伺服器副本。`,
         "",
         "- 關掉分頁、重新整理：資料還在",
-        "- 清除網站資料、換瀏覽器、換裝置：資料不見",
+        "- 清除儲存的資料、換裝置：資料不見",
         "- 想帶走：設定 › 下載備份，之後可匯入完整版的 Onden",
         "",
-        "回到 [[歡迎來到 Onden 試用版]]。",
+        "回到 [[歡迎來到 Onden 本機版]]。",
       ].join("\n"),
     },
   ];
+}
+
+/** Zh-TW sample notes: a welcome, a how-to, tasks, a reading note with a tag, and links between them. */
+export async function seedSampleNotes(fetchLocal: Fetch, origin: string, place: LocalPlace = "browser"): Promise<void> {
+  const post = <T>(path: string, body: unknown) => call<T>(fetchLocal, origin, "POST", path, body);
+  const sampleTag = newId();
+  const readingTag = newId();
+  await retireUnusedSeedTags(fetchLocal, origin);
+  await post("/api/tags", { id: sampleTag, name: "範例" });
+  await post("/api/tags", { id: readingTag, name: "讀書" });
+
+  const notes = sampleNoteDrafts(place, sampleTag, readingTag);
   for (const note of notes) {
     await post("/api/nodes", { id: note.id, title: note.title, markdown: note.markdown, tag_ids: note.tags });
   }

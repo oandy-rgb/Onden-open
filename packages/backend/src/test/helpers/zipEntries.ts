@@ -19,3 +19,12 @@ export function zipEntries(zip: Buffer): Map<string, Buffer> {
   }
   return files;
 }
+
+/** `files` as a backup written before its manifest listed a hash of every entry: a test that changes entries to reach a
+ *  later rule (an older layout, a bad history line) needs one, or the changed entry is refused as damaged first. */
+export function withoutHashes(files: Map<string, Buffer>): Map<string, Buffer> {
+  const manifest = files.get(".onden/manifest.json");
+  if (!manifest) return files;
+  const { sha256: _hashes, ...rest } = JSON.parse(manifest.toString("utf8")) as Record<string, unknown>;
+  return new Map(files).set(".onden/manifest.json", Buffer.from(JSON.stringify(rest)));
+}

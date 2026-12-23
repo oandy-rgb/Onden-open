@@ -24,7 +24,7 @@ const site = await serve(root);
 const browser = await playwright.chromium.launch();
 const results = [];
 const check = (name, ok, detail = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`); };
-const WELCOME = "歡迎來到 Onden 試用版";
+const WELCOME = "歡迎來到 Onden 本機版";
 const OPEN_MS = 500, CLOSE_MS = 250, PEN_IDLE_MS = 400;
 const CARD = ".link-preview";
 

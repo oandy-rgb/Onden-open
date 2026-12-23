@@ -36,8 +36,6 @@ async function open() {
   const user = userEvent.setup();
   const { baseElement: container } = render(<SettingsModal online onClose={vi.fn()} onConnect={vi.fn()} onImportDone={vi.fn()} />);
   await user.click(screen.getByRole("button", { name: "Data and backup" }));
-  // The .sqlite3 backup is an advanced setting (settings/registry.tsx).
-  await user.click(screen.getByRole("button", { name: "Show advanced settings" }));
   const input = container.querySelector<HTMLInputElement>('input[accept=".sqlite3,.sqlite,.db"]')!;
   const file = new File(["audit"], "audit.sqlite3", { type: "application/x-sqlite3" });
   Object.defineProperty(file, "arrayBuffer", { value: async () => new ArrayBuffer(5) });

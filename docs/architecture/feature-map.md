@@ -39,7 +39,7 @@ flowchart TB
 
 | 功能 | 使用者操作 | 應由它負責的規則 | 主要依賴 | 現有程式入口 |
 | --- | --- | --- | --- | --- |
-| 筆記與捕捉 | 新增、編輯、改名、刪除、還原 | 草稿生命週期、保存確認、筆記歷史 | 節點、媒體、共用提交 | `modules/capture/QuickCapture.tsx`、`components/OverviewEditorHost.tsx`、`lib/data/draftActions.ts`、`lib/data/noteWriter.ts`、`lib/data/noteHistoryWriter.ts` |
+| 筆記與捕捉 | 新增、編輯、改名（有筆記用 `[[舊名]]` 連過來時，可按鈕把舊名加成別名）、刪除、還原 | 草稿生命週期、保存確認、筆記歷史 | 節點、媒體、共用提交 | `modules/capture/QuickCapture.tsx`、`components/OverviewEditorHost.tsx`、`lib/data/draftActions.ts`、`lib/data/noteWriter.ts`、`lib/data/noteHistoryWriter.ts`、`lib/data/renameStart.ts` |
 | 標籤、屬性與集合 | 套標籤、填欄位、建 schema、切表格／看板 | 欄位定義與值、成員關係、查詢／檢視設定 | 節點、屬性、標籤 | `components/NodeAttributesPanel.tsx`、`components/tagPage/`、`components/collections/`、`lib/data/propertyWriter.ts`、`lib/data/tagWriter.ts`、`lib/data/tagSchemaWriter.ts` |
 | 任務 | 新增、完成、延期、設定重複 | 任務狀態、日期清單、重複任務規則 | 筆記、任務屬性、背景排程 | `modules/tasks/TasksMode.tsx`、`lib/data/taskWriter.ts`、`lib/data/taskAgenda.ts`、後端 `modules/tasks/`（[任務模組](tasks-module.md)、[日子時間線](day-timeline.md)） |
 | RSS 閱讀 | 訂閱、略過、保存文章、把重點放進筆記 | 文章暫存、已看狀態、保存成筆記、來源關聯 | 筆記、關聯、背景抓取 | 前後端 `modules/rss/`（保存：後端 `modules/rss/save.ts`；摘錄：前端 `modules/rss/rssQuote.ts`） |
@@ -70,6 +70,15 @@ flowchart TB
 表格裡勾選任務、任務頁裡勾選任務，可以使用同一套任務操作。
 手機與桌面可以有不同布局，保存、錯誤與離線契約應一致。
 這是後續遷移的目標，不表示所有現有入口都已對齊。
+
+### 改名與 `[[舊名]]`
+
+`[[名稱]]` 依內文裡的名稱找筆記（標題、slug、別名），所以改名會讓寫舊名的連結斷掉。
+App 內改名（標題欄、側欄與標籤改名、白板卡片、版本還原帶回標題）穩定後，若有讀得到的筆記因此連不到，
+跳一則通知「N 篇筆記用 `[[舊名]]` 連到這裡」，按下才把舊名寫進該筆記的 `aliases` 屬性；
+別篇的內文不改。N 只算這個人讀得到的筆記；舊名已被另一篇使用時不提議；改回原名時，和標題相同的別名會自動移除。
+提議只留在記憶體（重新載入就沒有），API／AI／MCP 的改名不提示。規則在
+前端 `lib/backlinks.ts` 的 `linksLostByRename`，入口是 `lib/data/renameStart.ts`。
 
 ### 語意連結與座標
 

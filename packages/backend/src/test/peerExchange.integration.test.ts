@@ -13,6 +13,7 @@ import {
 } from "../services/peerExchange.js";
 import { judgeTurn } from "../services/peerTurn.js";
 import { startResumingReceivedChangeBundles } from "../services/stampedJoin.js";
+import { useInboxResume } from "../services/inboxGoOn.js";
 import { stopAllPeriodicJobs, useJobRunner } from "../backgroundJobs.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
 import { removeActor } from "../services/actors.js";
@@ -627,6 +628,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
         await onNode(d!.peer.node, async () => { startResumingReceivedChangeBundles(); await Promise.all(passes); });
       } finally {
         stopAllPeriodicJobs();
+        useInboxResume(null); // the job's other half: left registered, a later test's peer_busy starts it a second later, on whichever node the handle is at
         useJobRunner((job) => job());
       }
       expect(passes).toHaveLength(1);

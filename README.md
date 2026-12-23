@@ -18,6 +18,18 @@
 Docker 部署在重新開機後連不上時，見 [localhost 服務恢復與開機啟動](docs/archive/localhost-service-recovery-2026-09-16.md)。
 從對應套件目錄執行 `npm test`、`npx tsc --noEmit` 與 `npm run lint`；前端建置為 `npm run build`。
 
+## 寫法：段落標籤與複習卡
+
+在段落、清單項目、標題或引用的行尾寫 `{標籤}`，就替那一段加上標籤；寫 `{複習}` 讓它成為複習卡。
+多個標籤寫在**同一組**：`{子標籤, 複習}`。分開寫成 `{子標籤} {複習}` 時只有最後一組算標籤
+（複習卡照樣建立，`{子標籤}` 只是文字）。
+
+複習的記憶率與最長間隔只讀複習模組自己的標籤；寫在其他標籤上的複習設定沒有作用。
+
+*In English:* write `{tag}` at the end of a line to tag that paragraph; put several tags in one group,
+`{a, b}` (of separate groups only the last counts). Review settings are read from the review module's
+own tag only; on any other tag they do nothing.
+
 ## 資料與使用限制
 
 筆記可匯出 Markdown。瀏覽器的 SQLite 備份只涵蓋本機快取與待同步內容，並不是完整伺服器備份。

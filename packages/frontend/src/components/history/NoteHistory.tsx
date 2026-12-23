@@ -22,6 +22,7 @@ import { displayTitle } from "../../lib/noteLabel";
 import RestoreVersionDialog from "./RestoreVersionDialog";
 import InkChangeDisclosure from "./InkChangeDisclosure";
 import { useLoad } from "./useLoad";
+import "../OverviewEditor.css";
 import "./NoteHistory.css";
 import { nodeIndexOf } from "../../lib/nodeIndex";
 
@@ -277,7 +278,7 @@ export function NoteHistory({ node, versions: initialVersions = NO_VERSIONS, ini
         </section>
 
         <div className="nh-body">
-          <div className="nh-paper">
+          <div className="nh-paper note-reading">
             <Suspense fallback={<div className="nh-loading">{t("Rendering…")}</div>}>
               {((inline && !loaded) || retrying) && <p className="nh-loading">{t("Loading…")}</p>}
               {loadFailed && versions.length === 0 && (

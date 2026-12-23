@@ -11,8 +11,9 @@ test("swapping Tasks with a note keeps the phone Tasks destination", async ({ pa
     await ready(page, `/?view=tasks&right=note:${id}:content`);
     await page.locator("[data-pane-swap]").click();
     await expect(page).toHaveURL(url => url.searchParams.get("node") === id && url.searchParams.get("right") === "page:tasks");
-    // Swapping only moves the panes: tasks is still the first one, now on the right, and ✕ on the note's pane leaves it.
-    await page.locator(".split-pane").getByRole("button", { name: "Close the left side" }).click();
+    // Swapping only moves the panes: ✕ closes whichever is in use, here the note's, and leaves tasks.
+    await page.locator(".split-pane .split-pane-name").click();
+    await page.getByRole("button", { name: "Close Practice problems" }).click();
     await expect(page).toHaveURL(url => url.searchParams.get("view") === "tasks" && !url.searchParams.has("right"));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator(".mobile-bottom-nav").getByRole("button", { name: "Notes", exact: true }).click();

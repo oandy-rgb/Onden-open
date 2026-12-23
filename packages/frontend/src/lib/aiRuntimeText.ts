@@ -1,23 +1,18 @@
 // The words for an AI role's ways of running (GET /api/ai/roles, panel-chat roles): its name, why it cannot be
 // used, how it is doing. The server computes every "available" from facts; this file only words them. Used by
 // the owner's settings (settings/spacesAndMembers) and the info panel's 「AI」 tab.
-import { useT } from "./i18n";
-import { agoLabel } from "./timeLabels";
+import { t, useT } from "./i18n";
 
 // The server's runtime kinds: api and mcp.
 export type RuntimeKind = "api" | "mcp" | (string & {});
-export type RuntimeEntry = { kind: RuntimeKind; available: boolean; unavailable_reason: string | null; last_seen_at: string | null };
+/** `answering`: something is there to answer a request now (the server's answering program rule; absent from an older server). */
+export type RuntimeEntry = { kind: RuntimeKind; available: boolean; unavailable_reason: string | null; answering?: boolean; answerer_seen_at?: string | null };
 
-/** How lately an answerer must have been heard from to count as connected. It polls every ~25 s and reports every few seconds
- *  while it works, and the server notes it at most every 10 s, so two minutes is several missed beats. */
-const ANSWERER_CONNECTED_WITHIN_MS = 2 * 60_000;
-
-/** Is a program answering for this AI right now? The one rule for the settings card and the note panel. `seenAt` is the server's
- *  `last_seen_at` / `answerer_seen_at`: the last time an answerer polled, claimed or reported (never merely a call made with the key). */
-export const answererConnected = (seenAt: string | null | undefined, now: number): boolean => {
-  const seen = seenAt ? Date.parse(seenAt) : NaN;
-  return now - seen <= ANSWERER_CONNECTED_WITHIN_MS;
-};
+/** Why a request for an AI of the owner's own would not be answered now. The one sentence for it, wherever an AI is
+ *  picked, mentioned or waited for. About the answering program only: the AI's own program may well be using Onden. */
+export const notAnsweringText = (): string => t("The program that answers for this AI has not connected lately. It may be off, or its key may no longer work.");
+/** The same in a few words, for a menu row or a one-row bar. */
+export const notAnsweringShort = (): string => t("Waiting — the answering program is not connected");
 
 /** The words for a way of running: its name, why it cannot be used, and how it is doing. */
 export function useRuntimeText() {
@@ -32,12 +27,8 @@ export function useRuntimeText() {
   } as Record<string, string>)[code ?? ""] ?? t("Not available right now.");
   /** One sentence on how a way of running is doing. */
   const status = (entry: RuntimeEntry) => {
-    const seen = entry.last_seen_at ? agoLabel(entry.last_seen_at) : "";
-    if (entry.kind === "mcp") {
-      if (!entry.available) return reason(entry.unavailable_reason);
-      return seen ? t("Ready. Your AI last called it {when}.", { when: seen }) : t("Ready. Nothing has called it yet.");
-    }
-    return entry.available ? t("Ready.") : reason(entry.unavailable_reason);
+    if (!entry.available) return reason(entry.unavailable_reason);
+    return entry.answering === false ? notAnsweringText() : t("Ready.");
   };
   return { label, reason, status };
 }

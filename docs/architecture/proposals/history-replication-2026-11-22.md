@@ -584,7 +584,7 @@ ROLLBACK;
 - 復原手寫事件的版本由第 1b 批補上（已做，見下）。
 
 **第 1b 批（#1942）和本文不同的地方**：這批在第 1 批之後已合併進 main，不必再改程式。`restoreAttribute` 復原手寫事件時呼叫 `recordVersion`（`restored`；手寫被移除時 `removed`），`restored_from` 是被復原事件取代的那個版本；`noteVersions.integration.test.ts` 證明剛好多一個版本、`version_misses` 為 0，`attributeRestore.test.ts` 的模擬資料庫已認得這些查詢。
-- **成本修正已做（issue #2001）**：一筆交易建很多則筆記時，COMMIT 的延後檢查每一則都整表讀（第 4.4 節第 1 點「成本有上界」沒守住：2,000 → 5,000 則讀 4,042,000 → 25,105,000 列）。原因是連線上存起來的計畫（表還空的時候做的），不是缺索引；所以照任務文字預備的 migration 238 沒有做：沒有函式、觸發器或索引要改。大量寫入（匯入、還原、一筆交易鑄到第 100 個版本之後、合併、migration；`db.ts`）照表的現況規劃、並在倍數點分析寫過的表，一般存檔不變；從 COMMIT 起讀的列變成線性，手寫、儲存點、原始 SQL、匯入與還原的版本表、快照加入同樣是線性，由 `versionCommitCost.integration.test.ts` 斷言；同一次量到、不屬於版本機制的成長釘成 `it.fails`，清單在 `docs/agents/mistakes.md` 2026-11-23 那一筆。
+- **成本修正已做（issue #2001）**：一筆交易建很多則筆記時，COMMIT 的延後檢查每一則都整表讀（第 4.4 節第 1 點「成本有上界」沒守住：2,000 → 5,000 則讀 4,042,000 → 25,105,000 列）。原因是連線上存起來的計畫（表還空的時候做的），不是缺索引；所以照任務文字預備的 migration 238 沒有做：沒有函式、觸發器或索引要改。大量寫入（匯入、還原、一筆交易鑄到第 100 個版本之後、合併、migration；`db.ts`）照表的現況規劃、並在倍數點分析寫過的表，一般存檔不變；從 COMMIT 起讀的列變成線性，手寫、儲存點、原始 SQL、匯入與還原的版本表、快照加入同樣是線性，由 `versionCommitCost.integration.test.ts` 斷言；同一次量到、不屬於版本機制的成長釘成 `it.fails`，清單在 `docs/archive/mistakes/` 2026-11-23 那一筆。
 
 **第 2 批（#1948）和本文不同的地方**：比對測試是 `historyReadersMatchEvents.integration.test.ts`（舊讀法只留在測試的 `helpers/legacyHistoryReaders.ts`），逐列相同之外的差異都列在它的 `INTENDED`，其他差異讓測試失敗。主要幾條：
 - 沒有存檔事件指到的版本（白板、帶內文建立的任務、遷移的基準 `b:`）在清單裡多一列；內文已不在的存檔沒有版本，「那時的字」指向最後一個內文還在的版本；和前一筆相同的重複存檔不再自成一列。

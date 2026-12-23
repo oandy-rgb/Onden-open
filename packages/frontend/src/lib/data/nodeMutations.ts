@@ -17,6 +17,7 @@ import { SERVER_ERROR_MESSAGES } from "../serverErrors";
 import { nodeOf } from "../nodeIndex";
 import { drafts } from "./drafts";
 import { writeAckMessage } from "./writeQueue";
+import { renameStarts } from "./renameStart";
 
 export function makeNodeMutations(ctx: DataCtx) {
   // online (and data) are read OFF ctx at call time, not destructured at
@@ -88,9 +89,23 @@ export function makeNodeMutations(ctx: DataCtx) {
     // The same name again (the form closed without a change) is no rename:
     // nothing is written, so the note gets no history point.
     if (nodeOf(ctx.data, id)?.title === title) return true;
+    const settled = renameStarts(ctx, id);
     const result = await writer.patch(id, { title }).catch(() => null);
-    if (result) addToast(writeAckMessage(result, t("Renamed"), t('"{title}" saved locally', { title })));
+    if (result) {
+      addToast(writeAckMessage(result, t("Renamed"), t('"{title}" saved locally', { title })));
+      void settled();
+    }
     return result !== null;
+  }
+
+  /** For the title field, which saves as it is typed: call before the first
+   *  change, and what it returns once the person leaves the field. */
+  function typedRenameStarts(id: string): () => Promise<void> {
+    const settled = renameStarts(ctx, id);
+    return async () => {
+      await drafts.flush();
+      await settled();
+    };
   }
 
   async function setHomeNode(id: string | null) {
@@ -109,8 +124,12 @@ export function makeNodeMutations(ctx: DataCtx) {
 
   /** `restoreTitle: false` brings back the text only; the note keeps its title. */
   async function restoreVersion(nodeId: string, versionId: string, choice: { restoreTitle: boolean }): Promise<ContentNode | undefined> {
+    const settled = renameStarts(ctx, nodeId);
     const restored = await history.restoreVersion(nodeId, versionId, choice);
-    if (restored) addToast(t("Version restored"));
+    if (restored) {
+      addToast(t("Version restored"));
+      void settled();
+    }
     return restored;
   }
 
@@ -133,5 +152,5 @@ export function makeNodeMutations(ctx: DataCtx) {
     return nodeOf(ctx.data, created.node.id) ?? created.node;
   }
 
-  return { createNode, deleteNode, duplicateNode, renameNode, setHomeNode, assignToGroup, promoteNode, restoreVersion, restoreInkVersion, undeleteNode, extractToEntity };
+  return { createNode, deleteNode, duplicateNode, renameNode, typedRenameStarts, setHomeNode, assignToGroup, promoteNode, restoreVersion, restoreInkVersion, undeleteNode, extractToEntity };
 }

@@ -1,7 +1,7 @@
 // The proof of §2.13 (docs/architecture/proposals/own-node-transport-2026-11-22.md; services/dutyNode.ts, services/outbox.ts `onDutyOnly`): TWO REAL
 // PROCESSES over HTTP, a centre (server.ts through helpers/peerCentreEntry.ts, PGlite in memory) and a device (the desktop app's own server entry,
 // packages/desktop/src/serverEntry.mjs, PGlite on disk, with the desktop's environment), run through a day and a half of simulated time, and every outside
-// effect is counted where it lands: the lock-screen reminders at web-push's last step, the GitHub backup in one fake repository both processes push to
+// effect is counted where it lands: the lock-screen reminders at the injected sender, the GitHub backup in one fake repository both processes push to
 // (helpers/outsideEffectsCounter.ts). The duty moves to the device and back on the way.
 // What is proved:
 //   1. each reminder is pushed once, by the node on duty at its moment; the other node's pass at the same simulated hour pushes nothing
@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { gitBlobSha } from "../utils.js";
 import { Browser, centreEnvOf, freePort, QUIET_CHILD, TRANSPORT_ON_IN_TEST, waitForHealth } from "./helpers/peerProcesses.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";

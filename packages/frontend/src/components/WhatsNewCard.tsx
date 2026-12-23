@@ -16,7 +16,7 @@ export default function WhatsNewCard({ unseen, onSeen, compact = false }: { unse
   const locale = getLocale();
   if (unseen.length === 0) return null;
   const shown = unseen.slice(0, WHATS_NEW_CARD_MAX);
-  const seeAll = () => { onSeen(); openSettings("about"); };
+  const seeAll = () => { onSeen(); openSettings("whatsnew"); };
   if (compact) return <p className="device-notice device-notice--action" aria-label={t("What's new")}>
     <Button type="button" onClick={seeAll}>{t("New features")} ›</Button>
   </p>;

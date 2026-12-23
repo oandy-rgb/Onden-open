@@ -205,4 +205,28 @@ describe.skipIf(!isTestDb)("live-editing routes (DB)", () => {
     const missing = await app.request(`/api/collab/notes/${randomUUID()}/join`, { method: "POST", headers: { "x-test-actor": "ann" } });
     expect(missing.status).toBe(404);
   });
+
+  it("a member whose identity is gone is put out with a closed frame (the room answers for its own members, not the stream's watcher)", async () => {
+    await newNote("who is gone");
+    actors.set("leaver", await persistActor(WS, { id: "", name: "leaver", role: "editor", type: "human" }));
+    const joined: CollabJoin = await (await call("leaver", "POST", "/join")).json();
+    const stream = await call("leaver", "GET", `/stream?client_id=${encodeURIComponent(joined.client_id)}`);
+    const reader = stream.body!.getReader();
+    const decoder = new TextDecoder();
+    await new Promise((r) => setTimeout(r, 300)); // the stream is held
+    await seedQ(`DELETE FROM actors WHERE id = $1`, [actors.get("leaver")!.id]);
+    let text = "";
+    const deadline = Date.now() + 14_000;
+    let read = reader.read(); // one read at a time: a read that lost a race would swallow its chunk
+    while (Date.now() < deadline && !text.includes('"closed"')) {
+      const r = await Promise.race([read, new Promise<"wait">((ok) => setTimeout(() => ok("wait"), 1000))]);
+      if (r === "wait") continue;
+      if (r.done) break;
+      text += decoder.decode(r.value);
+      read = reader.read();
+    }
+    void reader.cancel().catch(() => {});
+    expect(text).toContain('"kind":"closed"');
+    expect(text).toContain('"reason":"removed"');
+  }, 20_000);
 });

@@ -1,8 +1,6 @@
-// 設定 › AI as data: the owner's connections (API keys and connection codes) and AIs, and how they relate.
-// A connection and an AI are separate things: a key is kept on its own and an AI points at it (or, for an AI
-// the owner connects themselves, it has connection codes). The page draws the same cards in three layouts that
-// follow from the counts alone (aiPageLayout). No network here.
-import { answererConnected } from "../../lib/aiRuntimeText";
+// 設定 › AI as data: the owner's API keys, connection codes and AIs, and what each AI can do now. A code belongs to
+// exactly one AI, so it is part of that AI's card; only a key, which several AIs may share, is listed on its own.
+// No network here.
 import type { AiRoleInfo } from "./aiRoleInfo";
 
 export { AI_NAME_MAX } from "@onden/markdown";
@@ -14,11 +12,8 @@ export type Connection = KeyConnection | CodeConnection;
 
 export type AiPageData = { offered: boolean; keys: KeyConnection[]; codes: CodeConnection[]; roles: AiRoleInfo[] };
 
-/** first-use: nothing yet. merged: exactly one connection and one AI, drawn as one card. split: anything else, two areas. */
-export type AiPageLayout = "first-use" | "merged" | "split";
-
 /** What an AI runs on right now. `lost`: it runs through the API but its key is gone (deleted, or never chosen). */
-export type RoleConnection =
+type RoleConnection =
   | { kind: "key"; key: KeyConnection }
   | { kind: "code"; code: CodeConnection }
   | { kind: "lost" }
@@ -37,37 +32,46 @@ export function connectionOf(role: AiRoleInfo, data: AiPageData): RoleConnection
 export const rolesUsingKey = (key: KeyConnection, data: AiPageData): AiRoleInfo[] =>
   data.roles.filter((r) => r.default_runtime === "api" && r.api?.credential_id === key.id);
 
-/** Whether the AI can run now. `off` carries the server's reason code (null = the connection itself is missing).
- *  An AI that connects by code is only "ready" while its software has come lately: `waiting` = never came, `away` = came
- *  before but not lately (`seenAt`). An API AI is ready as soon as its key and model are set. */
-export type RoleState =
-  | { state: "ready" } | { state: "paused" } | { state: "waiting" } | { state: "away"; seenAt: string }
-  | { state: "off"; reason: "key_deleted" | "no_connection" | string };
+/** An AI's live connection codes. */
+export const codesOf = (role: AiRoleInfo, data: AiPageData): CodeConnection[] => data.codes.filter((c) => c.actorId === role.actor_id);
 
-export function roleState(role: AiRoleInfo, connection: RoleConnection, now: number = Date.now()): RoleState {
+/** Whether something stands in the AI's way altogether. `off` carries the server's reason code (null = the connection
+ *  itself is missing). What it can do when nothing does is `abilitiesOf`. */
+export type RoleState = { state: "ready" } | { state: "paused" } | { state: "off"; reason: "key_deleted" | "no_connection" | string };
+
+export function roleState(role: AiRoleInfo, connection: RoleConnection): RoleState {
   if (connection.kind === "lost") return { state: "off", reason: "key_deleted" };
   if (connection.kind === "none") return { state: "off", reason: "no_connection" };
   if (!role.enabled) return { state: "paused" };
   const way = role.runtimes.find((r) => r.kind === role.default_runtime);
   if (way && !way.available) return { state: "off", reason: way.unavailable_reason ?? "unknown" };
-  if (connection.kind === "code") {
-    const seenAt = way?.last_seen_at ?? null;
-    if (!seenAt) return { state: "waiting" };
-    return answererConnected(seenAt, now) ? { state: "ready" } : { state: "away", seenAt };
-  }
   return { state: "ready" };
+}
+
+/** The two things an AI can do for its owner, each with its own state: they are separate facts from the server.
+ *  `tools`: its own program uses the notes with a connection code (`usedAt`: when it last did); null for an AI that
+ *  runs on a key and has no code. `answering`: what is asked inside Onden gets answered. */
+export type Abilities = {
+  tools: { hasCode: boolean; usedAt: string | null } | null;
+  answering:
+    | { state: "yes"; keyName: string | null } | { state: "paused" } | { state: "off" }
+    /** It runs on the owner's own AI and no answering program is there; `seenAt`: when one last was. */
+    | { state: "needs_program"; seenAt: string | null };
+};
+
+export function abilitiesOf(role: AiRoleInfo, data: AiPageData): Abilities {
+  const connection = connectionOf(role, data);
+  const hasCode = codesOf(role, data).length > 0;
+  const tools = hasCode || role.default_runtime === "mcp" ? { hasCode, usedAt: role.program_used_at ?? null } : null;
+  const way = role.runtimes.find((r) => r.kind === role.default_runtime);
+  const state = roleState(role, connection);
+  const answering: Abilities["answering"] = state.state !== "ready" ? { state: state.state }
+    : way?.answering ? { state: "yes", keyName: connection.kind === "key" ? connection.key.label : null }
+    : role.default_runtime === "mcp" ? { state: "needs_program", seenAt: way?.answerer_seen_at ?? null }
+    : { state: "off" };
+  return { tools, answering };
 }
 
 /** AIs in the order the server lists them (by @name). */
 export const sortedRoles = (roles: readonly AiRoleInfo[]): AiRoleInfo[] =>
   [...roles].sort((a, b) => a.handle.localeCompare(b.handle));
-
-/** first-use: nothing yet. merged: exactly one connection and one AI, AND that connection is the one the AI runs on
- *  (otherwise a kept key or code would vanish into a card that says "no connection"). split: anything else. */
-export function aiPageLayout(data: AiPageData): AiPageLayout {
-  const connections = data.keys.length + data.codes.length;
-  if (connections === 0 && data.roles.length === 0) return "first-use";
-  if (connections !== 1 || data.roles.length !== 1) return "split";
-  const own = connectionOf(data.roles[0]!, data);
-  return own.kind === "key" || own.kind === "code" ? "merged" : "split";
-}

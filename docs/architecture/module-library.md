@@ -85,7 +85,7 @@
   列在清單上的模組沒宣告組別或說明，`packages/frontend/src/test/moduleLibraryLayout.test.ts` 失敗；可選功能之間圖示不可重複，同一個測試擋。
 - **從屬**：附屬在同組、排在主人之後、縮排；主人關著時暗掉、開關鎖住、說明換成「要先打開…」。
 - **關著的留在自己的組裡**（較淡）；**點一列**進功能自己的頁；`library.settingsTab` 讓設定直接在設定的某一頁（AI → 設定 › AI）。
-- **記一筆、手寫不是功能**（關不掉）：它們是設定首頁的兩列，舊的 `module:capture`／`module:handwriting` 連結由 `resolveSettingsTab`（`packages/frontend/src/lib/settingsTab.ts`）轉過去。
+- **記一筆、手寫不是功能**（關不掉）：它們是設定 › 書寫 的兩段，舊的 `module:capture`／`module:handwriting` 連結由 `resolveSettingsTab`（`packages/frontend/src/lib/settingsTab.ts`）轉過去。
 - **已關閉功能留下的標籤**（`packages/frontend/src/components/RemovedModuleTags.tsx`）只在那個功能自己的頁顯示，有東西才顯示。
 
 ## 殼層怎麼問「這個功能開了嗎」

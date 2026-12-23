@@ -9,6 +9,7 @@ export const SIDE_PANELS: EnumSettingDef = {
   keywords: ["sidebar", "inspector", "側欄", "資訊欄", "筆記列表"],
   type: "enum",
   default: "auto",
+  onThisDevice: true,
   get: readPanelPolicy,
   set: setPanelPolicy,
   options: [

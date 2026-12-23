@@ -7,6 +7,11 @@ import { withEventTransaction } from "./eventTransaction.js";
 import { assertCurrentToolAllowed } from "./toolScope.js";
 import { SYSTEM_EXTERNAL_ID_SQL } from "./systemActor.js";
 
+/** One credential: an actor, plus the token it came in on (none for a person's own session). Two credentials of one actor are two
+ *  keys, so a revoked token is judged on its own and never by what its sibling's check said. The one key everything that groups
+ *  streams by credential uses (services/heldActor.ts, modules/collab/rooms.ts). */
+export const credentialKey = (actorId: string, tokenId?: string | null): string => `${actorId}\n${tokenId ?? ""}`;
+
 /** Reload authority using IDs from trusted authentication or a durable intent.
  * Earlier role/scopes are never grants. Call inside the read snapshot, or AFTER
  * acquiring the workspace event lock and BEFORE any write in that transaction.
@@ -77,12 +82,22 @@ export async function resolveCurrentActor(
 export async function actorGoneDuring(actor: ActorCtx | null | undefined, err: unknown): Promise<boolean> {
   if (err instanceof ActorGoneError) return true;
   if (!actor) return false;
+  // A check that itself fails (the database is down, a tool no longer granted) says nothing about the identity: the failure keeps its own answer.
+  return actorStillCurrent(actor).then((current) => !current, () => false);
+}
+
+/** Is the identity a request signed in as still good NOW? The check the request's start made (resolveCurrentActor: the actor exists, its token
+ *  is not revoked or expired, its temporary session has not ended), asked again. The one question for a response that outlives its start: a
+ *  long poll before it answers (routes/mcpSessions.ts → 401), a held-open stream on a timer (routes/sseStream.ts → closes). False only for
+ *  "no current row" (ActorGoneError); a database that is down or a tool no longer granted is not this case and propagates.
+ *  Example: if (!(await actorStillCurrent(actor))) throw new ActorGoneError(); */
+export async function actorStillCurrent(actor: ActorCtx): Promise<boolean> {
   try {
     await resolveCurrentActor(actor, await getWorkspaceId());
-    return false;
+    return true;
   } catch (recheck) {
-    // Anything but "no current row" (the database is down, a tool no longer granted) is not this case: the boundary keeps its own answer.
-    return recheck instanceof ActorGoneError;
+    if (recheck instanceof ActorGoneError) return false;
+    throw recheck;
   }
 }
 

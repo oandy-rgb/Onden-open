@@ -1,14 +1,18 @@
-import { Bot, Trash2, Unplug } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { Bot, Unplug } from "lucide-react";
 
+import { desktopAi } from "../../lib/desktopBridge";
 import { useT } from "../../lib/i18n";
-import { useRuntimeText } from "./aiRoleInfo";
-import { AnswererLine } from "./Answerer";
-import type { AiRoleInfo } from "./aiRoleInfo";
+import { dateLabel } from "../../lib/timeLabels";
+import { randomUUID } from "../../lib/uuid";
 import { Button } from "../../components/ui";
-import ConnectionCodeSteps from "./ConnectionCodeSteps";
-import { ConnectionLine, KeyTestResult, useKeyTest } from "./ConnectionCards";
-import type { RoleConnection, RoleState } from "./model";
+import AbilityLines from "./AbilityLines";
+import { useRuntimeText, type AiRoleInfo } from "./aiRoleInfo";
+import { AnswererLine } from "./Answerer";
+import { giveCode, revokeCode } from "./actions";
+import ConnectionCodeSteps, { AnsweringSteps } from "./ConnectionCodeSteps";
+import { abilitiesOf, codesOf, connectionOf, roleState, type AiPageData, type CodeConnection } from "./model";
+import { AnswerHereButton } from "./ThisComputerAnswering";
 import "./strings";
 
 /** Why an AI is off, in one plain sentence. */
@@ -22,41 +26,65 @@ export function useOffReason() {
     : reason(code);
 }
 
-/** One AI, the same card in both layouts. Merged (one connection, one AI): the connection line sits in the card with
- *  its own 「測試」 and 「換連線」. Split: a row of name, @name, what it runs on, model and state; an AI that lost its
- *  connection shows 「停用中」, the reason and 「換連線」 right there. 「編輯」 is always a button. */
-export default function AiCard({ role, connection, state, merged, online, onEdit, onChangeConnection, onDeleteKey, onRevokeCode }: {
-  role: AiRoleInfo; connection: RoleConnection; state: RoleState; merged: boolean; online: boolean;
+/** One AI, one card: who it is, what it can do now (two lines), and the one step that fixes a line that says no. Its
+ *  connection codes belong to it, so they are shown and managed here and nowhere else. 「編輯」 is always a button. */
+export default function AiCard({ role, data, aiOn, online, onEdit, onChangeConnection, onFresh, onChanged }: {
+  role: AiRoleInfo; data: AiPageData; aiOn: boolean; online: boolean;
   onEdit: () => void; onChangeConnection: () => void;
-  /** Merged card only: the one connection is not drawn anywhere else, so its delete / revoke is here. */
-  onDeleteKey?: () => void; onRevokeCode?: () => void;
+  onFresh: (code: { aiName: string; plaintext: string }) => void; onChanged: () => void;
 }) {
   const t = useT();
   const offReason = useOffReason();
-  const key = connection.kind === "key" ? connection.key : null;
-  const test = useKeyTest(key?.id ?? "");
-  const [how, setHow] = useState(false);
-  const model = role.api?.model;
+  const [how, setHow] = useState<"connect" | "answer" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const attempt = useRef(randomUUID());
+  const bridge = desktopAi();
+  const connection = connectionOf(role, data);
+  const state = roleState(role, connection);
+  const abilities = abilitiesOf(role, data);
+  const codes = codesOf(role, data);
   const off = state.state === "off";
-  // 「停用中」 is for an AI with no working connection; one that only needs a space to edit in is not stopped, just not ready.
-  const lostConnection = state.state === "off" && (state.reason === "key_deleted" || state.reason === "no_connection");
+  const lost = connection.kind === "lost";
+  const noCode = connection.kind === "none";
   // A new AI is in no space (the server never adds one): the next step is the owner's, so the card says it and offers
   // it, whatever the connection. It takes the place of the API's own "needs a space" reason, which says less.
   const inNoSpace = Object.keys(role.spaces).length === 0;
   const reasonShown = off && !(inNoSpace && state.reason === "external_ai_off");
-  const seenAt = role.runtimes.find((r) => r.kind === "mcp")?.last_seen_at ?? null;
-  const stateText = state.state === "ready" ? (connection.kind === "code" ? t("Connected") : t("Ready"))
-    : state.state === "waiting" ? t("Waiting for it to connect") : state.state === "away" ? t("Not connected now")
-    : state.state === "paused" ? t("Paused") : lostConnection ? t("Stopped") : t("Not ready yet");
+  const needsProgram = abilities.answering.state === "needs_program";
+
+  async function makeCode() {
+    setBusy(true);
+    // A code only, never a change of what the AI runs on; no wider than the codes it already has.
+    const access = codes.length > 0 && codes.every((c) => c.access === "read") ? "read" : "write";
+    const token = await giveCode(role.actor_id, role.name, true, attempt.current, access);
+    setBusy(false);
+    if (token === null) return;
+    attempt.current = randomUUID();
+    onFresh({ aiName: role.name, plaintext: token });
+    onChanged();
+  }
+  const disconnect = async (code: CodeConnection) => { if (await revokeCode(code)) onChanged(); };
+  const codeName = (code: CodeConnection) => code.name || t("Code without a name");
+  const disconnectButton = (code: CodeConnection) => (
+    <Button variant="ghost" size="sm" className="ai-touch settings-text-danger" disabled={!online}
+      aria-label={t("Disconnect the connection code “{name}”", { name: codeName(code) })} onClick={() => void disconnect(code)}>
+      <Unplug size={16} aria-hidden="true" /> {t("Disconnect")}
+    </Button>
+  );
+
   return (
-    <li className={off ? "ai-card ai-card--ai is-off" : "ai-card ai-card--ai"} data-ai-state={state.state} data-merged={merged ? "yes" : "no"}>
+    <li className={off ? "ai-card ai-card--ai is-off" : "ai-card ai-card--ai"} data-ai-state={state.state}>
       <div className="ai-card-head">
         <Bot size={16} aria-hidden="true" />
         <div className="ai-card-title">
           <strong>{role.name}</strong>
           <small>@{role.handle}</small>
         </div>
-        <span className={`ai-state ai-state--${state.state}`}>{stateText}</span>
+        {state.state !== "ready" && (
+          <span className={`ai-state ai-state--${state.state}`}>
+            {state.state === "paused" ? t("Paused") : lost || noCode ? t("Stopped") : t("Not ready yet")}
+          </span>
+        )}
       </div>
       {reasonShown && <p className="ai-card-reason" role="status">{offReason(state.reason)}</p>}
       {inNoSpace && (
@@ -65,19 +93,45 @@ export default function AiCard({ role, connection, state, merged, online, onEdit
           <Button variant="primary" size="sm" className="ai-touch" disabled={!online} onClick={onEdit}>{t("Add {name} to a space", { name: role.name })}</Button>
         </div>
       )}
-      <p className="ai-card-line"><ConnectionLine connection={connection} seenAt={seenAt} />{model && !merged && <> · {model}</>}</p>
-      {merged && model && <p className="ai-card-line">{t("Model: {model}", { model })}</p>}
+      <AbilityLines abilities={abilities} />
+      {role.default_runtime === "api" && role.api?.model && <p className="ai-card-line">{t("Model: {model}", { model: role.api.model })}</p>}
       <AnswererLine role={role} />
+      {needsProgram && (
+        <div className="ai-card-actions">
+          {bridge && <AnswerHereButton bridge={bridge} role={role} data={data} aiOn={aiOn} online={online} onChanged={onChanged} />}
+          {!bridge && <Button variant="primary" size="sm" className="ai-touch" aria-expanded={how === "answer"} onClick={() => setHow(how === "answer" ? null : "answer")}>{t("How to let it answer")}</Button>}
+          {data.offered && <Button variant="secondary" size="sm" className="ai-touch" disabled={!online} onClick={onChangeConnection}>{t("Use an API key instead")}</Button>}
+        </div>
+      )}
+      {needsProgram && how === "answer" && <AnsweringSteps />}
+      {codes.length > 1 && (
+        <ul className="ai-codes" aria-label={t("Connection codes of {name}", { name: role.name })}>
+          {codes.map((code) => (
+            <li key={code.id}>
+              <span>{codeName(code)}<small>{code.lastUsedAt ? t("Last used {date}", { date: dateLabel(code.lastUsedAt, "shortDateTime") }) : t("Never used")}</small></span>
+              {disconnectButton(code)}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="ai-card-actions">
-        {merged && key && <Button variant="secondary" size="sm" className="ai-touch" disabled={!online || test.result === "testing"} onClick={() => void test.run()}>{t("Test")}</Button>}
-        {(merged || off) && <Button variant={off ? "primary" : "secondary"} size="sm" className="ai-touch" disabled={!online} onClick={onChangeConnection}>{t("Change connection")}</Button>}
+        {lost && <Button variant="primary" size="sm" className="ai-touch" disabled={!online} onClick={onChangeConnection}>{t("Change connection")}</Button>}
+        {noCode && (
+          <>
+            <Button variant="primary" size="sm" className="ai-touch" disabled={!online || busy} onClick={() => void makeCode()}>{t("Make a connection code")}</Button>
+            {data.offered && <Button variant="secondary" size="sm" className="ai-touch" disabled={!online} onClick={onChangeConnection}>{t("Use an API key instead")}</Button>}
+          </>
+        )}
+        {codes.length > 0 && (
+          <>
+            <Button variant="secondary" size="sm" className="ai-touch" aria-expanded={how === "connect"} onClick={() => setHow(how === "connect" ? null : "connect")}>{t("How to connect this AI")}</Button>
+            <Button variant="secondary" size="sm" className="ai-touch" disabled={!online || busy} onClick={() => void makeCode()}>{t("Lost the code? Make a new one")}</Button>
+          </>
+        )}
         <Button variant="secondary" size="sm" className="ai-touch" aria-label={t("Edit {name}", { name: role.name })} onClick={onEdit}>{t("Edit")}</Button>
-        {merged && key && onDeleteKey && <Button variant="ghost" size="sm" className="ai-touch settings-text-danger" disabled={!online} aria-label={t("Delete the key “{name}”", { name: key.label })} onClick={onDeleteKey}><Trash2 size={16} aria-hidden="true" /> {t("Delete")}</Button>}
-        {merged && connection.kind === "code" && <Button variant="secondary" size="sm" className="ai-touch" aria-expanded={how} onClick={() => setHow(!how)}>{t("How to connect")}</Button>}
-        {merged && connection.kind === "code" && onRevokeCode && <Button variant="ghost" size="sm" className="ai-touch settings-text-danger" disabled={!online} aria-label={t("Revoke the connection code “{name}”", { name: connection.code.name || t("Code without a name") })} onClick={onRevokeCode}><Unplug size={16} aria-hidden="true" /> {t("Revoke code")}</Button>}
-        {merged && <KeyTestResult result={test.result} />}
+        {codes.length === 1 && disconnectButton(codes[0]!)}
       </div>
-      {merged && how && <ConnectionCodeSteps />}
+      {how === "connect" && <ConnectionCodeSteps />}
     </li>
   );
 }

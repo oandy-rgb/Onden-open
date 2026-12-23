@@ -2,7 +2,7 @@
 // note or a paragraph with its own review reference (migration 195), no tag gives it, and how much a person reviews in a day is ONE
 // number, their daily cap on the review status page; there is no separate new-card setting any more.
 import { test, expect, type Page } from "@playwright/test";
-import { ready, openSettingsFromAvatar, openModuleCard, showAdvancedSettings, H } from "./helpers";
+import { ready, openSettingsFromAvatar, openModuleCard, H } from "./helpers";
 import { makeReviewCard } from "./reviewFixtures";
 
 const DAY_MS = 86_400_000;
@@ -26,7 +26,6 @@ async function setDailyCap(page: Page, value: number | null) {
 
 async function openTagPacks(page: Page) {
   await openSettingsFromAvatar(page, "Data and backup");
-  await showAdvancedSettings(page);
   const widget = page.locator(".settings-tagpacks");
   await expect(widget).toBeVisible();
   return widget;

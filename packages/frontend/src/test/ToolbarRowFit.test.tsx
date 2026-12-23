@@ -4,7 +4,7 @@ import ToolbarRow, { type ToolSpecs } from "../components/ToolbarRow";
 import { BAR_TOOLS, DEFAULT_TOOLBAR_LAYOUT, fittingMoreCount, resolveToolbar, setToolShown, toolbarRows } from "../lib/toolbarLayout";
 import { toolbarLayoutStore } from "../lib/toolbarLayoutStore";
 
-const ICON = 44, LABELED = 120;
+const ICON = 44;
 
 describe("fittingMoreCount", () => {
   const input = { gap: 4, moreGap: 4, shown: [44, 44], more: [44, 44, 44], moreWidth: 44 };
@@ -23,7 +23,7 @@ describe("fittingMoreCount", () => {
 // jsdom has no layout: the bar's room and each button's width are given.
 let room = 0;
 let notify: () => void = () => {};
-const sizeOf = (el: HTMLElement) => (el.dataset.measure ? (el.classList.contains("md-mobile-tool--labeled") ? LABELED : ICON) : el.dataset.tool === "more" ? ICON : 0);
+const sizeOf = (el: HTMLElement) => (el.dataset.measure ? ICON : el.dataset.tool === "more" ? ICON : 0);
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { notify = cb; } observe() {} disconnect() {} });
@@ -45,8 +45,8 @@ const mount = (width: number) => {
 const resize = (width: number) => { room = width; act(() => notify()); };
 
 describe("ToolbarRow on a bar: what waits in 更多 is drawn when there is room", () => {
-  const { shown, more } = toolbarRows(withHidden(), "bar", new Set(Object.keys(tools)), true);
-  const width = (defs: typeof shown) => defs.reduce((sum, def) => sum + (def.onden ? LABELED : ICON), 0) + 4 * (defs.length - 1);
+  const { shown, more } = toolbarRows(withHidden(), "bar", new Set(Object.keys(tools)));
+  const width = (defs: typeof shown) => defs.length * ICON + 4 * (defs.length - 1);
 
   it("a phone: only the chosen buttons, the rest behind 更多", () => {
     mount(width(shown) - 50);
@@ -60,7 +60,7 @@ describe("ToolbarRow on a bar: what waits in 更多 is drawn when there is room"
   });
 
   it("in between: a prefix of what waits is drawn, 更多 keeps the rest", () => {
-    mount(width([...shown, ...more.slice(0, 2)]) + 4 + ICON + 1);
+    mount(width([...shown, ...more.slice(0, 2)]) + 1);
     const ids = drawn();
     expect(ids.slice(0, shown.length + 2)).toEqual([...shown, ...more.slice(0, 2)].map((d) => d.id));
     expect(ids.at(-1)).toBe("more");

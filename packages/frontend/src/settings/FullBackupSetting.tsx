@@ -80,7 +80,7 @@ export function FullBackupDownload({ ctx }: { ctx: SettingContext }) {
     if (!hostCan("browserDownloads")) return;
     if (preparing) { event.preventDefault(); return; }
     flashPreparing();
-    announceDownloadPreparing(tr("Preparing your backup. Your browser starts the download when it is ready, which can take a minute; look in its downloads list."));
+    announceDownloadPreparing(tr("Preparing your backup. The download starts when it is ready, which can take a minute; look in the downloads list."));
   };
   return (
     <DataRow
@@ -95,15 +95,11 @@ export function FullBackupDownload({ ctx }: { ctx: SettingContext }) {
         </p>
       )}
       {size && (
-        <label className="settings-backup-history">
-          <Switch on={withHistory} label={tr("Include version history")} onChange={setWithHistory} />
-          <span>
-            {tr("Include version history")}
-            <span className="settings-hint">
-              {tr("Every earlier version of your notes: {versions} versions, about {mb} MB. Moving the whole workspace brings them back; other restores leave them out.", { versions: size.versions, mb: historyMegabytes(size.bytes) })}
-            </span>
-          </span>
-        </label>
+        <DataRow
+          title={tr("Include version history")}
+          hint={tr("Every earlier version of your notes: {versions} versions, about {mb} MB. Moving the whole workspace brings them back; other restores leave them out.", { versions: size.versions, mb: historyMegabytes(size.bytes) })}
+          action={<Switch on={withHistory} label={tr("Include version history")} onChange={setWithHistory} />}
+        />
       )}
     </DataRow>
   );

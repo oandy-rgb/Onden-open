@@ -33,7 +33,7 @@
 
 /* The reading space and the note use the same chapter scale. Keep the two
    palettes, typefaces and line-height tokens local to their own surfaces. */
-:is(.note-document .obsidian-preview, .site-scope [data-space-reader] .s-article__body) {
+:is(:is(.note-document, .note-reading) .obsidian-preview, .site-scope [data-space-reader] .s-article__body) {
   /* Keep both ends of wide equations reachable. Center the display on its
      own intrinsic width so it never starts left of the scrollable area. */
   & .katex-display { overflow-x: auto; padding-block: .25em; }

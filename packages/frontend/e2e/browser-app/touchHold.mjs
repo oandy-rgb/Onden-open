@@ -29,7 +29,7 @@ const errors = [];
 page.on("pageerror", (error) => errors.push(String(error).slice(0, 200)));
 try {
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   // Enough notes that the list scrolls.
   await page.evaluate(async () => {
     for (let i = 0; i < 40; i++) await fetch("/api/nodes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: `拖動測試 ${String(i).padStart(2, "0")}`, markdown: "x" }) });
@@ -40,7 +40,7 @@ try {
     await page.waitForTimeout(400);
   }
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   const list = page.locator(".obsidian-page-list").first();
   await list.locator("[data-sb-id]").first().waitFor({ timeout: 30_000 });
 

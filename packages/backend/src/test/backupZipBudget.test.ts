@@ -42,6 +42,16 @@ describe("backup zip size budget", () => {
       .rejects.toBeInstanceOf(BackupFileError);
   });
 
+  // These are parsed at the upload: a few hundred KB on disk that inflate to 250 MB of `[{},{},…]` would end the whole server.
+  it.each([".onden/manifest.json", ".onden/spaces.json", ".onden/extras.json"])("refuses %s past 64 MB", async (name) => {
+    const dir = await mkdtemp(join(tmpdir(), "onden-zipbudget-"));
+    dirs.push(dir);
+    const path = join(dir, "full.zip");
+    const others = name === ".onden/manifest.json" ? [] : [{ name: ".onden/manifest.json", data: manifest }];
+    await writeFile(path, rawZip([...others, { name, data: "[]", deflate: true, declaredSize: 65 * MB }]));
+    await expect(openBackup(path)).rejects.toMatchObject({ code: "entry_too_large", entry: name });
+  });
+
   const sidecars = (n: number, declared: number, data: () => Buffer | string, deflate: boolean) =>
     Array.from({ length: n }, (_, i) => ({ name: `.onden/notes/00000000-0000-4000-8000-${String(i).padStart(12, "0")}.json`, data: data(), deflate, declaredSize: declared }));
 

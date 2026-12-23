@@ -5,7 +5,7 @@
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -38,7 +38,7 @@ import { makeSpace } from "./helpers/spaceFixtures.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { rawZip } from "./helpers/rawZip.js";
 import { applyAndWait } from "./helpers/restoreJob.js";
-import { zipEntries } from "./helpers/zipEntries.js";
+import { withoutHashes, zipEntries } from "./helpers/zipEntries.js";
 import { setWorkspaceOwner } from "./helpers/setOwner.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
@@ -208,6 +208,67 @@ describe.skipIf(!enabled)("restore from a backup", () => {
     expect((await notesIn(spaceA)).filter((n) => !n.deleted).length).toBe(3);
   });
 
+  describe("a damaged package is refused before anything is written", () => {
+    /** The package's entries written again as they are (every CRC-32 right), with `change` applied to the entries. */
+    const rewritten = (original: Buffer, change: (files: Map<string, Buffer>) => void): Buffer => {
+      const files = zipEntries(original);
+      change(files);
+      return rawZip([...files].map(([name, data]) => ({ name, data, deflate: true })));
+    };
+    const refusal = async (actor: ActorCtx, zipFile: Buffer) => {
+      const res = await upload(actor, zipFile);
+      const body = await res.json() as { error?: string; entry?: string; part?: string };
+      return [res.status, body.error, body.entry, body.part];
+    };
+    const manifestOf = (files: Map<string, Buffer>) => JSON.parse(files.get(".onden/manifest.json")!.toString("utf8")) as { sha256?: Record<string, string> };
+
+    it("the backup states the SHA-256 of every other entry, and an untouched one restores", async () => {
+      const { solo, zip } = await buildFixture();
+      const files = zipEntries(zip);
+      const hashes = manifestOf(files).sha256!;
+      expect(Object.keys(hashes).sort()).toEqual([...files.keys()].filter((n) => n !== ".onden/manifest.json").sort());
+      for (const [name, hash] of Object.entries(hashes)) expect(hash, name).toBe(createHash("sha256").update(files.get(name)!).digest("hex"));
+      const res = await upload(solo, rewritten(zip, () => {}));
+      expect(res.status, await res.clone().text()).toBe(200);
+      // The answer to the person has no 200,000 hashes in it.
+      expect(((await res.json()) as { manifest: object }).manifest).not.toHaveProperty("sha256");
+    });
+
+    it("a note changed after the backup (its CRC-32 is right, its hash is not) names that note and writes nothing", async () => {
+      const { solo, zip, ids } = await buildFixture();
+      const notesBefore = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM content_nodes`)).rows[0]!.n;
+      const sidecar = `.onden/notes/${ids.Child}.json`;
+      const changed = rewritten(zip, (files) => { files.set(sidecar, Buffer.from(files.get(sidecar)!.toString("utf8").replace('"title":"Child', '"title":"Chilp'))); });
+      expect(await refusal(solo, changed)).toEqual([400, "entry_damaged", sidecar, "note"]);
+      expect((await q<{ n: number }>(`SELECT count(*)::int AS n FROM content_nodes`)).rows[0]!.n).toBe(notesBefore);
+    });
+
+    it("an entry the manifest lists but the file lacks is entry_missing", async () => {
+      const { solo, zip, ids } = await buildFixture();
+      const sidecar = `.onden/notes/${ids.Child}.json`;
+      expect(await refusal(solo, rewritten(zip, (files) => { files.delete(sidecar); }))).toEqual([400, "entry_missing", sidecar, "note"]);
+    });
+
+    it("a backup written before the hashes (no sha256 in its manifest) restores on its CRC-32 alone", async () => {
+      const { solo, zip } = await buildFixture();
+      const old = rewritten(zip, (files) => { for (const [name, data] of withoutHashes(files)) files.set(name, data); });
+      expect((await upload(solo, old)).status).toBe(200);
+    });
+
+    it("a flipped byte in the stored bytes of a real backup is refused, wherever it falls", async () => {
+      const { solo, zip } = await buildFixture();
+      const files = zipEntries(zip);
+      // Entries are deflated: flip one byte inside each sidecar's data in turn and read what the person is told.
+      for (const name of [...files.keys()].filter((n) => n.startsWith(".onden/notes/"))) {
+        const at = zip.indexOf(Buffer.from(name)) + Buffer.byteLength(name) + 2;
+        const flipped = Buffer.from(zip);
+        flipped[at] = flipped[at]! ^ 0xff;
+        const [status, error, entry] = await refusal(solo, flipped);
+        expect([status, error, entry]).toEqual([400, "entry_damaged", name]);
+      }
+    });
+  });
+
   it("restores a backup written before the zip writer changed (archiver, format 3 with history)", async () => {
     const owner = await soloActor("Archiver", true);
     const space = await makeSpace(ws, `Archiver ${outerStamp}`, [{ id: owner.id, permission: "edit" }]);
@@ -256,7 +317,7 @@ describe.skipIf(!enabled)("restore from a backup", () => {
     task.parent_id = hostHere;
     entries.delete(taskPath);
     entries.set(`.onden/notes/${copyId}.json`, Buffer.from(JSON.stringify(task)));
-    const upload = await uploaded(fx.solo, rawZip([...entries].map(([name, data]) => ({ name, data }))));
+    const upload = await uploaded(fx.solo, rawZip([...withoutHashes(entries)].map(([name, data]) => ({ name, data }))));
     const res = await apply(fx.solo, upload, space, "merge");
     expect(res.status, await res.clone().text()).toBe(200);
     const restored = (await notesIn(space)).filter((n) => n.title === `Task ${fx.stamp}` && !n.deleted);
@@ -278,7 +339,7 @@ describe.skipIf(!enabled)("restore from a backup", () => {
       created_at: new Date().toISOString(), updated_at: new Date().toISOString(), deleted_at: null, markdown: "", presentation: null, attributes: [], tags: [], file: null, media: [],
       tag: { path: "task", color: null, schema: { name: "task", module: "tasks" }, views: null, reserved_key: null },
     })));
-    const older = rawZip([...entries].map(([name, data]) => ({ name, data })));
+    const older = rawZip([...withoutHashes(entries)].map(([name, data]) => ({ name, data })));
     const space = await makeSpace(ws, `Older ${fx.stamp}`, [{ id: fx.solo.id, permission: "edit" }]);
     const tagsBefore = (await q(`SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag'`, [ws])).rowCount;
     const upload = await uploaded(fx.solo, older);
@@ -305,7 +366,7 @@ describe.skipIf(!enabled)("restore from a backup", () => {
       if (sidecar.tag && typeof sidecar.tag === "object") (sidecar.tag as Record<string, unknown>).views = null;
       entries.set(name, Buffer.from(JSON.stringify(sidecar)));
     }
-    const older = rawZip([...entries].map(([name, data]) => ({ name, data })));
+    const older = rawZip([...withoutHashes(entries)].map(([name, data]) => ({ name, data })));
     const space = await makeSpace(ws, `Before views ${fx.stamp}`, [{ id: fx.solo.id, permission: "edit" }]);
     const res = await apply(fx.solo, await uploaded(fx.solo, older), space, "empty");
     expect(res.status, await res.clone().text()).toBe(200);
@@ -458,9 +519,9 @@ describe.skipIf(!enabled)("restore from a backup", () => {
     expect(await refusal(rawZip([{ name: "a.md", data: "no manifest" }]))).toEqual([400, "no_manifest"]);
     expect(await refusal(rawZip([{ name: ".onden/manifest.json", data: JSON.stringify({ format: "onden-backup", version: 99 }) }]))).toEqual([400, "newer_version"]);
     expect(await refusal(Buffer.from("not a zip at all"))).toEqual([400, "not_zip"]);
-    // A sidecar that says it inflates to 100 MB (a zip bomb, or just too big).
+    // A sidecar that says it inflates to 300 MB (a zip bomb, or just too big).
     expect(await refusal(rawZip([{ name: ".onden/manifest.json", data: manifest },
-      { name: `.onden/notes/${randomUUID()}.json`, data: "{}", deflate: true, declaredSize: 100 * 1024 * 1024 }]))).toEqual([400, "entry_too_large"]);
+      { name: `.onden/notes/${randomUUID()}.json`, data: "{}", deflate: true, declaredSize: 300 * 1024 * 1024 }]))).toEqual([400, "entry_too_large"]);
     // An attachment that says it inflates past its type's cap (a compressed blank image is fine: backupZipBudget.test.ts).
     expect(await refusal(rawZip([{ name: ".onden/manifest.json", data: manifest },
       { name: "attachments/0123456789abcdef0123456789abcdef.png", data: Buffer.alloc(1024), deflate: true, declaredSize: 3 * 1024 ** 3 }]))).toEqual([400, "entry_too_large"]);

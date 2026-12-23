@@ -63,7 +63,7 @@ export default function TemporaryNotice({ client, media }: { client: WorkerClien
           {unsent ? t("You have changes that are not downloaded yet.") : t("Everything you wrote is in your last download.")}
         </p>
         <p className="trial-dialog-note">{t("The download holds only what you wrote and its files. You can put it into your own Onden with Settings › Your data › Restore from a backup.")}</p>
-        {media !== "serving" && <p className="trial-dialog-note">{t("This browser could not set up the helper that shows uploaded pictures and files, so they will not appear here. Your notes are not affected.")}</p>}
+        {media !== "serving" && <p className="trial-dialog-note">{t("The helper that shows uploaded pictures and files could not be set up here, so they will not appear. Your notes are not affected.")}</p>}
         <div className="trial-dialog-actions">
           <Button type="button" onClick={() => void download()} disabled={busy}>{t("Download what I wrote")}</Button>
           <Button type="button" variant="secondary" onClick={() => setOpen(false)}>{t("Close")}</Button>

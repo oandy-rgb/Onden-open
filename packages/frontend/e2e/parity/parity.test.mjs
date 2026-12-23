@@ -2,8 +2,11 @@
 //   node --test packages/frontend/e2e/parity/parity.test.mjs        （npm run parity:test）
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { strToU8, zipSync } from "fflate";
 import { normalizeLog } from "./normalize.mjs";
 import { compareHosts, diffValues } from "./compare.mjs";
+import { projections } from "./projections.mjs";
 
 const U1 = "11111111-1111-4111-8111-111111111111";
 const U2 = "22222222-2222-4222-8222-222222222222";
@@ -146,4 +149,16 @@ test("各宿主的版本代號保留跨步重讀、換版和回到舊版的差�
     assert.equal(log(invalid)[0].body.body_version, invalid);
   }
   assert.equal(normalizeLog([entry("text", { text: token("a") })], new Map())[0].body.text, token("a"));
+});
+
+test("備份清單的指紋：兩個宿主內容不同但各自正確 → 相同；指紋不符、沒列到、列了卻不在 → 指出是哪個檔", () => {
+  const sha = (text) => createHash("sha256").update(strToU8(text)).digest("hex");
+  const fingerprints = (files, sha256) => {
+    const zipped = zipSync(Object.fromEntries(Object.entries({ ...files, ".onden/manifest.json": JSON.stringify({ sha256 }) }).map(([path, text]) => [path, strToU8(text)])));
+    return projections(new Map()).projectZip({ bytes: zipped, contentType: "application/zip" }).entries[".onden/manifest.json"].sha256;
+  };
+  const sound = { different: [], unlisted: [], absent: [] };
+  assert.deepEqual(fingerprints({ "a.txt": "one" }, { "a.txt": sha("one") }), sound);
+  assert.deepEqual(fingerprints({ "a.txt": "two" }, { "a.txt": sha("two") }), sound);
+  assert.deepEqual(fingerprints({ "a.txt": "one", "b.txt": "x" }, { "a.txt": sha("two"), "c.txt": sha("x") }), { different: ["a.txt"], unlisted: ["b.txt"], absent: ["c.txt"] });
 });

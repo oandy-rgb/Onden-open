@@ -1,6 +1,6 @@
 // Loaded with `--import` before a backend's own entry in the two-process proof of §2.13 (dutyTwoProcess.integration.test.ts): the same backend, with what
 // leaves the process caught at its last step.
-//   web push     web-push's sendNotification (services/webPush.ts calls it through the module's object) records the push instead of sending it
+//   web push     the reminder job's injected sender records the push instead of sending it
 //   GitHub       Octokit asks globalThis.fetch for every request: a request to api.github.com goes to the test's fake repository (ONDEN_TEST_FAKE_GITHUB),
 //                which both processes share, so a commit made from either is counted in one place
 // and it answers the test over the process's IPC channel:
@@ -8,14 +8,7 @@
 //                                          pass goes through (modules/tasks/pushReminders.ts startPushReminders); answers the pushes this pass made
 //   { type: "duty-proof:backups" }         this node's GitHub backup intents: note, status, attempts
 //   fork(entry, args, { execArgv: ["--import", tsx, "--import", pathToFileURL(thisFile).href], env: { ONDEN_TEST_FAKE_GITHUB: "http://127.0.0.1:…" } })
-import webpush from "web-push";
-
 type Pushed = { endpoint: string; tag: string };
-let pushed: Pushed[] = [];
-(webpush as unknown as { sendNotification: unknown }).sendNotification = async (target: { endpoint: string }, payload: string) => {
-  pushed.push({ endpoint: target.endpoint, tag: (JSON.parse(payload) as { tag: string }).tag });
-  return { statusCode: 201, body: "", headers: {} };
-};
 
 const fakeGithub = process.env.ONDEN_TEST_FAKE_GITHUB;
 const realFetch = globalThis.fetch;
@@ -39,8 +32,15 @@ async function answer(ask: Ask): Promise<Record<string, unknown>> {
   if (ask.type === "duty-proof:reminders") {
     const { onlyOnDuty } = await import("../../services/dutyNode.js");
     const { drainPushReminders } = await import("../../modules/tasks/pushReminders.js");
-    pushed = [];
-    await onlyOnDuty(async () => { await drainPushReminders({ at: new Date(ask.at!) }); })();
+    const pushed: Pushed[] = [];
+    await onlyOnDuty(async () => {
+      await drainPushReminders({
+        at: new Date(ask.at!),
+        send: async (target, payload) => {
+          pushed.push({ endpoint: target.endpoint, tag: (JSON.parse(payload) as { tag: string }).tag });
+        },
+      });
+    })();
     return { pushed };
   }
   if (ask.type === "duty-proof:backups") {

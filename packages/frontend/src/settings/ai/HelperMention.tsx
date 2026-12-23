@@ -65,7 +65,7 @@ export function MentionSetup({ person, runner, online, onChanged }: {
       <Button variant="secondary" disabled={!online || busy || (!runner && !handle.trim())} onClick={() => void turnOn()}>
         {runner ? t("Resume @ mentions") : t("Turn on @ mentions")}
       </Button>
-      <p className="member-hint">{t("The AI itself isn't connected to this server yet, so a request waits as “Sent. The AI isn't connected yet.” until it is.")}</p>
+      <p className="member-hint">{t("Until something is there to answer for this AI (an API key, or the answering program on one of your computers), a request waits.")}</p>
     </div>
   );
 }

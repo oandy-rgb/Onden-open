@@ -80,7 +80,7 @@ test("Settings › AI says in one line who answers for each AI, and the owner ca
   await page.getByRole("button", { name: "Save service name" }).click();
   await expect(page.locator("[data-answerer=external]", { hasText: "我的排程助手" }).first()).toBeVisible();
   await shoot(browser, "settings-ai-editor", async (shown) => {
-    await shown.locator(".ai-card--ai", { hasText: `外部助手 ${stamp}` }).getByRole("button", { name: /外部助手/ }).click();
+    await shown.locator(".ai-card--ai", { hasText: `外部助手 ${stamp}` }).getByRole("button", { name: /^編輯/ }).click();
     await shown.getByText("外部 AI 服務的名稱").scrollIntoViewIfNeeded();
   });
   const roles = (await (await page.request.get("/api/ai/roles")).json()).roles as Array<{ actor_id: string; external_service_name: string | null }>;

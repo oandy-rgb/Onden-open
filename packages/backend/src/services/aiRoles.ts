@@ -29,9 +29,14 @@ import {
 export type RoleRuntimes = {
   actor_id: string; handle: string; name: string; enabled: boolean;
   default_runtime: RuntimeKind;
-  /** `last_seen_at`: mcp = the later of the last poll for queued sessions and the last call made with
-   *  one of the role's keys, api = null. Facts for the settings page to word. */
-  runtimes: Array<{ kind: RuntimeKind; available: boolean; unavailable_reason: UnavailableReason | null; last_seen_at: string | null }>;
+  /** The two things a connection code can be used for are two facts, never one:
+   *  `program_used_at` (below): an AI program last used Onden with one of the role's codes.
+   *  `runtimes[].answering`: something is there to answer what is asked inside Onden. `answerer_seen_at`: mcp = the last
+   *  time an answering program polled, claimed or reported; api = null. Facts for the settings page to word. */
+  runtimes: Array<{ kind: RuntimeKind; available: boolean; unavailable_reason: UnavailableReason | null; answering: boolean; answerer_seen_at: string | null }>;
+  /** The latest use of any connection code of this role, revoked ones included (it did happen); a question's own session
+   *  key does not count. null = never used. An answering program polls with a code, so its polls count. */
+  program_used_at: string | null;
   /** What the role's edits do: `suggest` = shown to the owner first, `apply` = written
    *  directly (undoable from history). `review_rule_locked`: runs through the API, where
    *  edits are always suggestions whatever this says (the rule still applies to its MCP keys). */
@@ -85,19 +90,23 @@ export async function roleRuntimes(workspaceId: string, { actor }: { actor: Acto
   const reports = new Map((await db.selectFrom("agent_runners")
     .select(["actor_id", "answerer_mode", "answerer_tool", "answerer_host", "answerer_name", "external_service_name"])
     .where("workspace_id", "=", workspaceId).execute()).map((r) => [r.actor_id, r]));
+  const used = new Map((await db.selectFrom("agent_tokens")
+    .select(["actor_id", (eb) => eb.fn.max("last_used_at").as("at")])
+    .where("actor_id", "in", (eb) => eb.selectFrom("agent_runners").select("actor_id").where("workspace_id", "=", workspaceId))
+    .where("session_id", "is", null).groupBy("actor_id").execute()).map((r) => [r.actor_id, r.at]));
   const out: RoleRuntimes[] = [];
   for (const row of rows) {
     const report = reports.get(row.actor_id);
     const role = (await loadRunner(workspaceId, { actorId: row.actor_id }))!;
     const runtimes = (await runtimeAvailability(role)).map((r) => ({
-      kind: r.kind, available: r.ok, unavailable_reason: r.ok ? null : r.reason,
-      last_seen_at: r.kind === "mcp" ? iso(role.runner_seen_at) : null,
+      kind: r.kind, available: r.ok, unavailable_reason: r.ok ? null : r.reason, answering: r.answering,
+      answerer_seen_at: r.kind === "mcp" ? iso(role.runner_seen_at) : null,
     }));
     // The api section exists only where the api runtime does (a key and the server's secret).
     const apiShown = runtimes.some((r) => r.kind === "api");
     out.push({
       actor_id: role.actor_id, handle: role.handle, name: row.name, enabled: role.enabled,
-      default_runtime: role.default_runtime, runtimes,
+      default_runtime: role.default_runtime, runtimes, program_used_at: iso(used.get(row.actor_id) ?? null),
       review_rule: row.write_mode, review_rule_locked: role.default_runtime === "api",
       // Only while this role answers through a connection code: on the api runtime the server's model answers, not the program that reported.
       answerer: role.default_runtime !== "mcp" ? null
@@ -234,7 +243,7 @@ export type AnswererReport =
   | { mode: "external"; name: string | null };
 
 /** An answerer just did something only a running answerer does: polled for queued sessions, claimed one, or reported on one it holds
- *  (progress, status check, result). Its `last_seen_at` is only this: a call made with the role's key by some other client (an MCP
+ *  (progress, status check, result). Its `answerer_seen_at` is only this: a call made with the role's key by some other client (an MCP
  *  tool in an editor) is not an answerer taking questions. Diagnostic only (no event). Written at most every 10 seconds per role.
  *  It never touches the report: only a poll or a claim speaks for how the answerer runs (recordAnswererReport). */
 export async function touchRunnerSeen(agentActorId: string): Promise<void> {

@@ -291,7 +291,7 @@ describe("Settings › Your Data › full backup", () => {
     await screen.findByText("New notes: 3");
     await user.click(screen.getByRole("button", { name: /^restore$/i }));
     const alert = await screen.findByRole("alert", {}, { timeout: 3000 });
-    expect(alert).toHaveTextContent(/no room to keep the restored notes/);
+    expect(alert).toHaveTextContent(/no room here to keep the restored notes/);
     expect(alert).toHaveTextContent(/reloading.*as they were/i);
     expect(alert).not.toHaveTextContent(/undo the restore/);
     expect(screen.queryByText("Notes added: 3")).not.toBeInTheDocument();

@@ -10,7 +10,7 @@ import { insertIntoNoteEditor } from "../../lib/editorInsert";
 import { announceSuggestionsChanged } from "../../lib/aiSuggestionsBus";
 import { useSpaces } from "../../lib/spaces";
 import { aiAnswerForNote } from "../../lib/aiAnswerForNote";
-import type { HandOptions, HandPick } from "../../lib/handToAi";
+import { wouldOnlyWait, type HandOptions, type HandPick } from "../../lib/handToAi";
 import { answererPref, isGone, pickIn, spaceKeyOf, wishFor, withPick } from "./answererPref";
 import {
   addChip, additionAtEnd, chatEntry, chipsToScope, insertion, removeChip, turnIsOpen, withoutAddition,
@@ -19,6 +19,8 @@ import {
 import type { ChatTurn } from "@onden/contract";
 
 const POLL_MS = 3_000;
+/** How often to ask again whether something answers now. */
+const ANSWERER_LOOK_MS = 30_000;
 
 export type LiveAnswer = { sessionId: string; text: string; step: { what: "read" | "search" | "write"; title: string | null } | null };
 
@@ -84,6 +86,7 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
   // Who can answer depends on the spaces' AI switches and members. Every change to them (Settings here, another
   // device through the sync's membership epoch) reloads the spaces, so that reload is the signal to ask again.
   const { spaces } = useSpaces(online);
+  const [rolesAsk, setRolesAsk] = useState(0);
   const stopRef = useRef<() => void>(() => {});
   const requestRef = useRef<{ key: string; id: string } | null>(null);
 
@@ -168,7 +171,7 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
       })
       .catch(() => { /* a failed reload keeps the last answer; a new note already cleared it above */ });
     return () => { cancelled = true; };
-  }, [nodeId, online, spaces]);
+  }, [nodeId, online, spaces, rolesAsk]);
 
   // A remembered AI the note's list no longer has at all is forgotten, not kept in the way of the default. Never from a
   // list that is empty or still loading, never for one that is only unable to answer now (isGone), and never before the
@@ -193,6 +196,12 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
 
   const entry = useMemo(() => chatEntry({ online, options, pick: wishFor(options, pick), reasonText }), [online, options, pick, reasonText]);
   const busy = sending || preparing || live !== null || turns.some(turnIsOpen);
+  // An answering program may start while the panel is open: keep asking while a question would only wait.
+  const onlyWaits = !!entry.target && wouldOnlyWait(entry.target);
+  useEffect(() => {
+    if (!onlyWaits) return;
+    return pollWhileVisible(() => setRolesAsk((n) => n + 1), ANSWERER_LOOK_MS);
+  }, [onlyWaits]);
 
   const addScope = useCallback((chip: ScopeChip) => setChips((all) => addChip(all, chip, nodeRef.current)), []);
   const removeScope = useCallback((chip: ScopeChip) => setChips((all) => removeChip(all, chip)), []);

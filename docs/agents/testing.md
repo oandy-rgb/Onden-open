@@ -14,7 +14,7 @@
   權限重構涵蓋允許與拒絕、workspace／scope 邊界及撤權；交易重構涵蓋事件回滾、重試去重；
   保存與復原涵蓋輸入保留、後續編輯、衝突，以及涉及的離線重連情境。
 - 政策有逐筆與集合查詢兩種實作時，驗證兩者可見結果一致；行為不變的重構可用新舊實作對照測試。
-- 讀取端換資料來源時（例如歷史清單從事件改讀版本表），對照測試的樣本要列舉**每一種會寫那個值的節點種類**（筆記、白板、標籤、系統筆記……），不是只取「目前有清單的那幾種」；沒被比到的持有者，換來源時舊資料就會悄悄消失（[mistakes/](mistakes.md) 2026-11-23「標籤頁白板的舊手寫版本」）。
+- 讀取端換資料來源時（例如歷史清單從事件改讀版本表），對照測試的樣本要列舉**每一種會寫那個值的節點種類**（筆記、白板、標籤、系統筆記……），不是只取「目前有清單的那幾種」；沒被比到的持有者，換來源時舊資料就會悄悄消失（[舊紀錄](../archive/mistakes/) 2026-11-23「標籤頁白板的舊手寫版本」）。
 - 從對應套件目錄執行相關 `npm test -- <測試路徑>`、`npx tsc --noEmit`、`npm run lint`；
   影響前端建置或載入時執行 `npm run build`。純文件改動檢查內容與連結即可。
 - 資料庫整合測試使用隔離測試資料庫。確認哪些測試實際執行，不能把跳過的整合測試當成通過。
@@ -71,7 +71,7 @@
 | 全端 e2e | `packages/frontend/e2e/fullstack/*.spec.ts`（Playwright，兩個瀏覽器環境＝兩台裝置） | `npm run e2e:cloud-stack -- --run …`（見下節） | 真的伺服器＋真的前端、多台裝置、SSE 即時更新、真手指／筆事件 | 慢；PGlite 版抓不到真 Postgres 才有的差異 |
 | 瀏覽器版連續腳本 | `packages/frontend/e2e/browser-app/*.mjs`（`run-all.mjs`、`smoke.mjs`、`dayWalk.mjs`、`dayWalkTablet.mjs`；`run-all.mjs` 會跑它們，`npm run e2e:day-walk-tablet` 單跑）；貼紙面板 `stickerPanel.mjs`（點一下放三個、桌面拖放、改名、刪除再放回、放下後永久刪除貼紙頁面逐字不變；改 `components/stickers`、`placeSticker` 或貼紙工具列按鈕時要跑，桌面與手機視窗） | 根目錄 `ONDEN_PEER_TRANSPORT=0 npm run build:browser` 後，在 `packages/frontend` 跑 `node e2e/browser-app/<腳本>` | 同一段使用流程不重置地走完（一路上每一步下一個控制項看得到、按得到）；觸控與平板尺寸 | 兩台裝置（瀏覽器版的後端在頁面 worker 裡，一個環境一個資料庫） |
 | 版面稽核（layout-audit） | `packages/frontend/e2e/layout-audit/`；平板組基準 `e2e/layout-audit-tablet.baseline.json` | `npm run layout:audit`；平板 `npm run layout:audit:tablet`（手動跑，沒有接進 CI 或 run-all）；規則自測 `npm run layout:audit:selftest` | 可按的東西被蓋住、重疊、文字被切、浮層出視窗、橫向捲軸、手機點擊目標 | 內容對錯、顏色、好不好看；WebKit 與真機 |
-| 地圖頁 | `packages/frontend/e2e/browser-app/mapPage.mjs`（兩則筆記貼上地點→兩根圖釘→小卡→「打開」→拿掉地點後圖釘消失，再讓 WebGL 被收走後自己重畫；桌面與平板視窗，`run-all.mjs` 會跑；改 `modules/map` 或 `components/notePlace` 時要跑） | 依瀏覽器版連續腳本的方式建置後，在 `packages/frontend` 跑 `node e2e/browser-app/mapPage.mjs` | 圖釘、底圖和背景程式 | 實機手勢 |
+| 地圖頁 | `packages/frontend/e2e/browser-app/mapPage.mjs`（兩則筆記貼上地點→兩根圖釘→小卡→「打開」→拿掉地點後圖釘消失，再讓 WebGL 被收走後自己重畫；桌面、平板與手機視窗，`run-all.mjs` 會跑；改 `modules/map` 或 `components/notePlace` 時要跑） | 依瀏覽器版連續腳本的方式建置後，在 `packages/frontend` 跑 `node e2e/browser-app/mapPage.mjs` | 圖釘、底圖和背景程式 | 實機手勢 |
 | 無障礙（a11y） | `packages/frontend/src/test/a11y/`（axe、對比度、圖示按鈕名稱） | 前端 `npm test` | 缺名稱、對比不足 | 實際螢幕閱讀器 |
 | 效能 | `bench-budgets.json`、`scripts/bench/`、`vitest.perf.config.ts`、`packages/frontend/scripts/check-boot-bundle.mjs`；大白板的格時間 `packages/frontend/e2e/browser-app/bigBoardPerf.mjs`（只印數字，`run-all.mjs` 會跑它，所以建不出白板或操作不了會紅） | `npm run bench`、`npm run bench:check`；前端 `npm run build` | 開機 JS 大小、查詢耗時退步 | 真機的體感 |
 | 探針（probes） | `packages/frontend/e2e/probes/`、`fullstack/zz*.spec.ts` | `npm run e2e:probes` | 只印數值、找問題；不是驗收 | 保護（綠燈不代表受保護） |
@@ -123,6 +123,7 @@ site 套件測試、後端與前端的 `src/test/guards/`（後端另加讀寫�
 守門通道跑 `node scripts/ci/knownRed.mjs check`（`scripts/ci/knownRedLib.mjs`）：欄位齊全、`until` 最多 `added` 加 7 天、延期只能一次而且 `extended` 要附擁有者同意的連結（最多到加 14 天；和 `origin/main` 那一份比，`added` 不能改）、最多 5 筆；同時查 `ci.yml` 每個必跑的 vitest 工作都寫出並上傳逐則結果。
 逐則結果：`ONDEN_TEST_RESULTS=<檔>` 時 vitest 另外寫一份 JSON（`scripts/lib/testResultsReporter.mjs`，多一個 `onden` 欄位記測試以外的錯誤與 skip gate 的發現；skip gate 在紅的一輪也會算，只是不另外讓它失敗），CI 以 `test-results-*` artifact 上傳；測試步驟之後的步驟在測試紅了也照跑，紅燈不會讓後面的測試或建置沒跑到。
 合併閘門（`scripts/ci/mergeGate.sh` 第 1 項，判斷在 `scripts/ci/knownRedGate.mjs`／`knownRedLib.mjs` 的 `judgeRedRun`）：必跑工作紅的時候，下面全部成立才放行——那個工作的每一則失敗都在清單上、列了這個工作、失敗訊息符合那一筆的 `signature`；這班車的改動（`origin/main` 到測過的 commit）沒有碰到那些條目的範圍；每一筆都還沒到期。沒有逐則結果的紅（建置、型別檢查、lint、guard lane、只跑改到的測試、逾時或取消、測試以外的錯誤、沒列的略過、整個檔案或 hook 出錯）一律不放行；閘門輸出逐則列出「靠清單放行」的紅與 issue。到期的條目不管紅綠都擋住每一班車。收據（`sameTreeReceipt.sh`）照舊只認真的綠。閘門也拒絕 base 不是 main 的 PR（#2272：疊在別張分支上的 PR 被合進那條分支，main 沒有它）。
+**修正附「修之前會紅」的測試**（擁有者 2026-12-23，見 [mistakes.md](mistakes.md)）：每個 bug 修正都要，審查員核對。機器只核對有寫錯誤紀錄的那些：`Repeat changed tests` 工作的一個步驟（`scripts/mistakesRed.mjs`，非 main）對這次新增的紀錄引用的測試，取 merge-base 的產品程式、疊上這次 diff 的測試側檔案、只跑那個測試，要因斷言失敗而紅。紀錄的格式由 `mistakes.guard.test.ts`（MUST-FIX）查。
 **守門分級：BLOCK 與 MUST-FIX**（擁有者 2026-12-10：「改成不會擋合併 但之後一定要修」，再選「停所有合併，直到修完」、期限 3 天）。`scripts/ci/guardTiers.json` 是唯一一份清單：守門通道的每一步（`laneSteps`）、每個 workflow 的每個工作（`ciJobs`，寫成 `<檔案>#<工作鍵>`）、必跑工作裡分級和工作不同的步驟（`ciSteps`，目前只有前端的「Boot bundle budget」）、每個 `*.guard.test.ts` 加上幾個擁有者點名的非守門測試（`guardTests`：伺服器與復原的拒絕用字、i18n 鍵完整度、「AI 可以讀」用字），各一個 tier 和一行理由。
 - **block**（紅了不能合併）：所有行為測試（單元、整合、e2e、真 Postgres、重跑改過的測試）、參考模型與逐步對照、新種子、migration／schemaDrift／資料形狀、權限與安全邊界（`personalReads`、`sessionDeletes`、`neverLeaves`、`outboundFetch`、`aiRuntime`、`routeInput`、`require-read-gate`…）、公開前掃描（`publishCheck`）、critical／high 安全公告、建置與型別錯誤、合併閘門自己的檢查（已知紅清單、分級與帳本、閘門自測、`ratchet`：基準只減不增裡有安全公告與 route-input 例外，MUST-FIX 的紅不靠放寬基準過）。**沒列在清單上的一律算 block**，並讓 `guardTiers.guard.test.ts` 與守門通道的「guard tiers and must-fix ledger」紅。
 - **must-fix**（不擋合併，3 天內要修）：更新說明、文件連結／狀態行／涵蓋／新鮮度（`check-md-links`、`docs:covered`、`docsFreshness`、`agentsTables`、`entrypointsCatalog`、`reviewHistoryComments`）、重複與沒人用的程式的基準、樣式與允許清單（`allowlist`、外觀 token、點擊目標）、開機 JS 預算、拒絕用字與 i18n 完整度、moderate／low 安全公告，以及其他不保護資料或權限的掃文字主人規則。逐檔的分級與理由就在清單裡。

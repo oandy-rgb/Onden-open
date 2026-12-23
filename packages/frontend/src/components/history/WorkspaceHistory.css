@@ -113,7 +113,8 @@
 .wh-day-look { font-size: var(--ac-fs-caption); color: var(--ac-muted); text-decoration: none; }
 .wh-day-look:hover { color: var(--ac-ink); text-decoration: underline; }
 .wh-note-item { display: flex; flex-wrap: wrap; align-items: stretch; }
-.wh-note-item .wh-note-link { flex: 1 1 auto; width: auto; min-width: 0; }
+/* flex-basis 0: the row gives way before the ⋯ button wraps onto a line of its own. */
+.wh-note-item .wh-note-link { flex: 1 1 0; width: auto; min-width: 0; }
 .wh-note-more { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 0; border-bottom: var(--ac-border-thin) solid var(--ac-line); color: var(--ac-muted); cursor: pointer; }
 .wh-note-more:hover { color: var(--ac-ink); }
 .wh-note-more:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }

@@ -10,6 +10,7 @@ import { signOutOfAccount } from "../lib/signOut";
 import { hostCan } from "../lib/hostCapabilities";
 import { useOnline } from "../lib/appStore";
 import type { SettingContext } from "../lib/settingsTypes";
+import { DataRow } from "./DataRow";
 
 // Settings › Account: who is signed in, whether what they write is saved, and
 // (below, from the registry) the server address and 「登出」. The status dot is
@@ -49,17 +50,22 @@ export default function AccountSetting({ ctx }: { ctx: SettingContext }) {
           <Avatar name={name} />
           <div className="settings-account-text">
             <strong>{name}</strong>
-            {session.user.name && <span>{session.user.email}</span>}
+            {/* The local edition has no sign-in; its stand-in address is not something to show. */}
+            {session.user.name && hostCan("accounts") && <span>{session.user.email}</span>}
           </div>
         </div>
       )}
-      <div className="settings-row">
-        <span className="settings-label">{t("Saving")}</span>
-        <span className={`settings-status-dot ${status.ok ? "online" : "offline"}`} aria-hidden="true" />
-        <span className="settings-value">{status.label}</span>
-      </div>
-      {/* Most often the device's network (or its VPN) dropped, not the address below. */}
-      {!ctx.online && <p className="settings-hint">{t("This device can't reach the server. Check its network connection (a VPN, if you use one); what you write here syncs once it's back.")}</p>}
+      <DataRow
+        title={t("Saving")}
+        // Most often the device's network (or its VPN) dropped, not the server address.
+        hint={ctx.online ? undefined : t("This device can't reach the server. Check its network connection (a VPN, if you use one); what you write here syncs once it's back.")}
+        action={(
+          <>
+            <span className={`settings-status-dot ${status.ok ? "online" : "offline"}`} aria-hidden="true" />
+            <span className="settings-value">{status.label}</span>
+          </>
+        )}
+      />
     </>
   );
 }

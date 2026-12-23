@@ -9,7 +9,7 @@ export const SESSION_KEY = "ondt_SESSION_KEY_5e55";
  * @param {{ deadlineInMs?: number, noDeadline?: boolean, claimStatus?: number, pendingStatus?: number, finishFailures?: number, ids?: string[] }} [behaviour]
  */
 export async function startFakeServer(behaviour = {}) {
-  /** @type {Array<{ method: string, path: string, auth: string, body: any }>} */
+  /** @type {Array<{ method: string, path: string, auth: string, body: any, at: number }>} */
   const requests = [];
   const state = { ...behaviour, status: "running", ids: behaviour.ids ?? ["s1"] };
   const server = createServer((req, res) => {
@@ -19,7 +19,7 @@ export async function startFakeServer(behaviour = {}) {
       const url = new URL(req.url ?? "/", "http://x");
       const auth = String(req.headers.authorization ?? "");
       const body = raw ? JSON.parse(raw) : null;
-      requests.push({ method: req.method ?? "", path: url.pathname + url.search, auth, body });
+      requests.push({ method: req.method ?? "", path: url.pathname + url.search, auth, body, at: Date.now() });
       const send = (/** @type {number} */ code, /** @type {unknown} */ value) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(value)); };
       const session = auth === `Bearer ${SESSION_KEY}`, code = auth === `Bearer ${CONNECTION_CODE}`;
       const p = url.pathname;

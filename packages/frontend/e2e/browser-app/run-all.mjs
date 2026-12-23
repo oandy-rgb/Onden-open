@@ -77,10 +77,10 @@ for (const engine of ["chromium", "mobile-chrome"]) {
   summary.push([`refused save ${engine}`, run.status === 0 ? "passed" : run.status === 2 ? "SKIPPED (browser not available)" : "FAILED"]);
 }
 // The map page (mapPage.mjs): two notes get a place → two pins → a pin's card → 「打開」 → the place taken off → one pin; and WebGL
-// taken away draws again. A desktop window and a tablet window in one run (emulation, not a tablet).
+// taken away draws again. A desktop, a tablet and a phone window in one run (emulation, not devices).
 {
   const run = spawnSync(process.execPath, [join(dirname(smoke), "mapPage.mjs"), ...lostArgs], { stdio: "inherit" });
-  summary.push(["map page desktop + tablet", run.status === 0 ? "passed" : "FAILED"]);
+  summary.push(["map page desktop + tablet + phone", run.status === 0 ? "passed" : "FAILED"]);
 }
 // Back closes the newest surface and leaves the page (backClosesSurfaces.mjs; Chromium and its phone window).
 const back = join(dirname(smoke), "backClosesSurfaces.mjs");
@@ -168,6 +168,8 @@ const FEATURES = [
   // 「引用」 an area of the scanned page: a note quoting it is found by a word in the picture, and opening the PDF note from the search
   // palette scrolls to the line of the hit.
   ["regionQuoteText.mjs"], ["regionQuoteText.mjs", "tablet"],
+  // After a rename, the notes that wrote [[old name]] are counted and one press keeps the old name as an alias.
+  ["renameKeepsOldName.mjs"], ["renameKeepsOldName.mjs", "mobile-chrome"],
 ];
 const dirArgs = passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir");
 for (const [script, ...args] of chromiumRan ? FEATURES : []) {

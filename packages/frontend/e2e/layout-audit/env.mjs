@@ -41,7 +41,7 @@ export const TABLET_PROFILES = [
   { id: "tablet-1204-kbd", label: "平板 1204×372 觸控，鍵盤打開", width: 1204, height: 372, deviceScaleFactor: 2, touch: true, tablet: true, storage: TABLET_PANES },
 ];
 
-export const READY_TEXT = "歡迎來到 Onden 試用版";
+export const READY_TEXT = "歡迎來到 Onden 本機版";
 
 export async function launch() {
   return playwright.chromium.launch();
@@ -83,7 +83,7 @@ export async function openApp(browser, site, vp, { seed = true, extraSeed = null
 /** The in-page helpers survive client-side navigation but not a reload. */
 export async function installHelpers(page) {
   await page.evaluate(INPAGE_SOURCE);
-  // The browser app's own 「試用版」 pill floats over the corner of every screen; the real app has no such thing,
+  // The browser app's own 「本機版」 pill floats over the corner of every screen; the real app has no such thing,
   // so it is taken out of the picture (it would "cover" whatever list sits under it). The same for the floating
   // 「這次更新」 card, which comes and goes on its own timing and would make the result depend on when it appeared.
   await page.addStyleTag({ content: ".trial-notice, .trial-notice-button, [class*='trial-notice'], .device-notices--whats-new { display: none !important; }" }).catch(() => {});

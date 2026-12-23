@@ -1,4 +1,4 @@
-// 設定 › AI: one card or two areas from the counts, first use, a key that is tested before it is kept, an AI that
+// 設定 › AI: one card per AI whatever the counts, first use, a key that is tested before it is kept, an AI that
 // lost its key, and above all: no flow ever turns a space's 「AI 可以讀」 switch on or puts an AI in a space; a new
 // AI's card offers that step (「把 AI 加進空間」) and the owner picks the role.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,7 +39,7 @@ let dedupe: Set<string> = new Set();
 const key = (id: string, label = id) => ({ id, label, last4: "1234", created_at: "2026-11-01T00:00:00Z", revoked_at: null, base_url: "https://ai.example.com" });
 const role = (id: string, over: Record<string, unknown> = {}) => ({
   actor_id: id, handle: id, name: id.toUpperCase(), enabled: true, default_runtime: "api",
-  runtimes: [{ kind: "api", available: true, unavailable_reason: null, last_seen_at: null }, { kind: "mcp", available: false, unavailable_reason: "no_token", last_seen_at: null }],
+  runtimes: [{ kind: "api", available: true, unavailable_reason: null, answering: true, answerer_seen_at: null }, { kind: "mcp", available: false, unavailable_reason: "no_token", answerer_seen_at: null }],
   review_rule: "suggest", review_rule_locked: true, spaces: { open: "view" },
   usage_this_month: { input_tokens: 0, output_tokens: 0, cost_estimate_micro_usd: null },
   api: { model: "m-1", model_retired: false, small_actions_only: false, web_search: false, credential_id: "k1", key_label: "k1", key_last4: "1234", cap: "unlimited", monthly_cap_tokens: null, used_this_month_tokens: 0 },
@@ -121,6 +121,13 @@ async function fillKeyForm(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("API key"), SECRET);
 }
 
+/** 「Add an AI」 → 「Add a new API key」: the key form, with "a new AI" picked. */
+async function openNewKey(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Add an AI" }));
+  await user.click(within(await screen.findByRole("dialog", { name: "Add an AI" })).getByRole("button", { name: "Add a new API key" }));
+  return screen.getByRole("dialog", { name: "Add an AI" });
+}
+
 describe("設定 › AI: first use", () => {
   it("offers the two ways, and a key can be saved only after a passed test; the AI made is called AI and no space is touched", async () => {
     const user = await openPage();
@@ -138,9 +145,8 @@ describe("設定 › AI: first use", () => {
     const made = writes().find((c) => c.path === "/api/ai/roles")!;
     expect(made.body).toMatchObject({ name: "AI", connection: { kind: "api_new", base_url: "https://ai.example.com", model: "m-1", cap: { kind: "unlimited" } } });
     expect(spaceWrites()).toEqual([]);            // no space's 「AI 可以讀」 is opened by this flow
-    // One key and one AI: now one card.
+    // One card for the AI, and its key listed under it.
     expect(await screen.findByText("@ai")).toBeInTheDocument();
-    expect(document.querySelector(".ai-settings")).toHaveAttribute("data-layout", "merged");
   });
 
   it("a key the service refuses says so in plain words, cannot be saved, and creates nothing", async () => {
@@ -178,37 +184,98 @@ describe("設定 › AI: first use", () => {
   });
 });
 
-describe("設定 › AI: one card or two areas", () => {
-  it("one key and one AI is one merged card; a second AI or key makes two areas; removing it goes back to one card", async () => {
-    keys = [key("k1")]; roles = [role("ai")];
-    const user = await openPage();
-    expect(document.querySelector(".ai-settings")).toHaveAttribute("data-layout", "merged");
-    expect(screen.getAllByRole("listitem").filter((li) => li.classList.contains("ai-card"))).toHaveLength(1);
-    // The card itself carries Test, Change connection and Edit, and two visible add buttons sit under it.
-    const card = document.querySelector<HTMLElement>(".ai-card--ai")!;
-    for (const name of ["Test", "Change connection", "Edit AI"]) expect(within(card).getByRole("button", { name })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New connection" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New AI" })).toBeInTheDocument();
-    cleanup();
+const code = (id: string, over: Record<string, unknown> = {}) => ({ id, name: id, access: "write", last_used_at: null, revoked_at: null, expires_at: null, ...over });
+/** An AI on the owner's own AI: what the server says about it, `answering` = an answering program is there. */
+const ownAi = (id: string, over: Record<string, unknown> = {}, answering = false, seen: string | null = null) => role(id, {
+  default_runtime: "mcp", api: null, program_used_at: null,
+  runtimes: [{ kind: "mcp", available: true, unavailable_reason: null, answering, answerer_seen_at: seen }], ...over,
+});
+const cards = () => [...document.querySelectorAll<HTMLElement>(".ai-card--ai")];
+const line = (card: HTMLElement, ability: "tools" | "answering") => card.querySelector(`[data-ability="${ability}"]`)?.textContent ?? null;
 
-    keys = [key("k1"), key("k2")];
+describe("設定 › AI: one card per AI", () => {
+  // The owner's screen: two AIs on connection codes, each shown once. Before, each appeared twice (once as a
+  // 「連線」, once under 「你的 AI」), and the two copies said different things.
+  it("shows each AI with a code once, with the code's actions on its own card and no list of connections", async () => {
+    roles = [ownAi("muse", { program_used_at: new Date().toISOString() }, true), ownAi("claude", { program_used_at: new Date(Date.now() - 3600_000).toISOString() })];
+    codes = { muse: [code("muse")], claude: [code("claude")] };
     await openPage();
-    expect(document.querySelector(".ai-settings")).toHaveAttribute("data-layout", "split");
-    expect(screen.getByRole("region", { name: "Connections" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Your AIs" })).toBeInTheDocument();
-    expect(screen.getByText("Used by AI")).toBeInTheDocument();
-    expect(screen.getByText("No AI is using it yet.")).toBeInTheDocument();
-
-    // Delete the key nobody uses: back to one connection and one AI.
-    await user.click(screen.getByRole("button", { name: "Delete the key “k2”" }));
-    await waitFor(() => expect(document.querySelector(".ai-settings")).toHaveAttribute("data-layout", "merged"));
+    expect(cards()).toHaveLength(2);
+    expect(screen.queryByRole("region", { name: "Connections" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "API keys" })).toBeNull();
+    const claude = cards().find((c) => c.textContent!.includes("@claude"))!;
+    // Its program used Onden an hour ago and no answering program is there: both said, neither as "not connected".
+    expect(line(claude, "tools")).toMatch(/^Using your notes from its own program: yes, last (Today|Yesterday) \d/);
+    expect(line(claude, "answering")).toBe("Answering you inside Onden: not yet, it needs a computer running the answering program");
+    expect(claude.textContent).not.toMatch(/Not connected|Connected/);
+    for (const name of ["How to connect this AI", "Lost the code? Make a new one", "How to let it answer", "Edit CLAUDE", "Disconnect the connection code “claude”"]) {
+      expect(within(claude).getByRole("button", { name })).toBeInTheDocument();
+    }
+    const muse = cards().find((c) => c.textContent!.includes("@muse"))!;
+    expect(line(muse, "answering")).toBe("Answering you inside Onden: yes");
+    expect(within(muse).queryByRole("button", { name: "How to let it answer" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Add an AI" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "New connection" })).toBeNull();
   });
 
-  it("two AIs on one key is two areas, each connection saying who uses it", async () => {
+  it("「How to let it answer」 gives the steps on the screen, and the other way is an API key", async () => {
+    roles = [ownAi("claude")]; codes = { claude: [code("claude")] };
+    const user = await openPage();
+    await user.click(screen.getByRole("button", { name: "How to let it answer" }));
+    const steps = screen.getByRole("group", { name: "How to let it answer" });
+    expect(steps.textContent).toContain("Another Onden server");
+    expect(steps.textContent).toContain("onden-ai-answerer.mjs run --server");
+    await user.click(screen.getByRole("button", { name: "Use an API key instead" }));
+    expect(await screen.findByRole("dialog", { name: "Change connection of CLAUDE" })).toBeInTheDocument();
+  });
+
+  it("API keys are listed on their own, each saying who uses it, only when there is one", async () => {
     keys = [key("k1")]; roles = [role("ai"), role("reader")];
     await openPage();
-    expect(document.querySelector(".ai-settings")).toHaveAttribute("data-layout", "split");
-    expect(screen.getByText("Used by AI, READER")).toBeInTheDocument();
+    expect(cards()).toHaveLength(2);
+    expect(within(screen.getByRole("region", { name: "API keys" })).getByText("Used by AI, READER")).toBeInTheDocument();
+    expect(line(cards()[0]!, "tools")).toBeNull();
+    expect(line(cards()[0]!, "answering")).toBe("Answering you inside Onden: yes, with the key “k1”");
+  });
+
+  it("several codes are listed in the card, each with its own disconnect, and disconnecting asks first", async () => {
+    roles = [ownAi("claude")]; codes = { claude: [code("laptop", { last_used_at: "2026-11-01T00:00:00Z" }), code("server")] };
+    const user = await openPage();
+    const list = screen.getByRole("list", { name: "Connection codes of CLAUDE" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(list.textContent).toContain("Never used");
+    await user.click(within(list).getByRole("button", { name: "Disconnect the connection code “server”" }));
+    await waitFor(() => expect(writes().map((c) => c.path)).toEqual(["/api/actors/claude/tokens/server/revoke"]));
+    expect(confirmMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a revoked or expired code is not a code: the card says a new one is needed and offers to make it, without changing what the AI runs on", async () => {
+    roles = [ownAi("claude", { program_used_at: "2026-11-01T00:00:00Z", runtimes: [{ kind: "mcp", available: false, unavailable_reason: "no_token", answering: false, answerer_seen_at: null }] })];
+    codes = { claude: [code("gone", { revoked_at: "2026-11-02T00:00:00Z" }), code("old", { expires_at: "2026-11-02T00:00:00Z" })] };
+    const user = await openPage();
+    const card = cards()[0]!;
+    expect(line(card, "tools")).toMatch(/not yet, it needs a new connection code\. Last used /);
+    expect(line(card, "answering")).toBe("Answering you inside Onden: not yet");
+    expect(within(card).queryByRole("button", { name: /Disconnect/ })).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "Make a connection code" }));
+    await waitFor(() => expect(writes().map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/actors/claude/tokens"]));
+  });
+
+  it("「Lost the code」 makes another code with no wider access than the ones there, even for an AI that runs on a key", async () => {
+    keys = [key("k1")]; roles = [role("ai")]; codes = { ai: [code("t1", { access: "read" })] };
+    const user = await openPage();
+    expect(line(cards()[0]!, "tools")).toBe("Using your notes from its own program: yes, not used yet");
+    await user.click(screen.getByRole("button", { name: "Lost the code? Make a new one" }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toMatchObject({ method: "POST", path: "/api/actors/ai/tokens", body: { access: "read" } });
+  });
+
+  it("removing the last key leaves the AI's card and no key list", async () => {
+    keys = [key("k1")]; roles = [role("ai")];
+    const user = await openPage();
+    await user.click(screen.getByRole("button", { name: "Delete the key “k1”" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "API keys" })).toBeNull());
+    expect(cards()).toHaveLength(1);
   });
 });
 
@@ -237,8 +304,8 @@ describe("設定 › AI: a space that does not let AI read", () => {
     keys = [key("k1")]; roles = [role("ai")];
     const user = await openPage();
     // New AI on the saved key.
-    await user.click(screen.getByRole("button", { name: "New AI" }));
-    const dialog = await screen.findByRole("dialog", { name: "New AI" });
+    await user.click(screen.getByRole("button", { name: "Add an AI" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add an AI" });
     await user.type(within(dialog).getByLabelText("What should this AI be called?"), "Reader");
     await user.selectOptions(within(dialog).getByLabelText("API key"), "k1");
     await waitFor(() => expect(within(dialog).getByLabelText("Model")).not.toBeDisabled());
@@ -275,9 +342,7 @@ describe("設定 › AI: a space that does not let AI read", () => {
   it("a connection saved without an AI changes no space either", async () => {
     keys = [key("k1")]; roles = [role("ai")];
     const user = await openPage();
-    await user.click(screen.getByRole("button", { name: "New connection" }));
-    const dialog = await screen.findByRole("dialog", { name: "New connection" });
-    await user.click(within(dialog).getByRole("button", { name: /With an API key/ }));
+    const dialog = await openNewKey(user);
     await user.type(within(dialog).getByLabelText("Service address"), "https://two.example.com");
     await user.type(within(dialog).getByLabelText("API key"), SECRET);
     await user.click(within(dialog).getByRole("button", { name: "Test" }));
@@ -304,7 +369,7 @@ describe("設定 › AI: a new AI is in no space until the owner adds it", () =>
 
   it("「把 AI 加進空間」 opens its spaces; the owner picks 可編輯 in one space and only that is written", async () => {
     keys = [key("k1")];
-    roles = [role("ai", { spaces: {}, runtimes: [{ kind: "api", available: false, unavailable_reason: "external_ai_off", last_seen_at: null }, { kind: "mcp", available: false, unavailable_reason: "no_token", last_seen_at: null }] })];
+    roles = [role("ai", { spaces: {}, runtimes: [{ kind: "api", available: false, unavailable_reason: "external_ai_off", answerer_seen_at: null }, { kind: "mcp", available: false, unavailable_reason: "no_token", answerer_seen_at: null }] })];
     const user = await openPage();
     expect(screen.getByText(notInAnySpace)).toBeInTheDocument();
     // The next step replaces the API's own "needs a space" sentence; it is not said twice.
@@ -338,13 +403,12 @@ describe("設定 › AI: owner only", () => {
 
 describe("設定 › AI: a retry never pretends", () => {
   async function toSaveWithExistingAi(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(screen.getByRole("button", { name: "New connection" }));
-    const dialog = await screen.findByRole("dialog", { name: "New connection" });
-    await user.click(within(dialog).getByRole("button", { name: /With an API key/ }));
+    const dialog = await openNewKey(user);
     await user.type(within(dialog).getByLabelText("Service address"), "https://two.example.com");
     await user.type(within(dialog).getByLabelText("API key", { exact: true }), SECRET);
     await user.click(within(dialog).getByRole("button", { name: "Test" }));
     await within(dialog).findByText("It works. 1 model is available.");
+    await user.click(within(dialog).getByLabelText("An AI you already have"));
     await user.selectOptions(within(dialog).getByLabelText("Model"), "m-1");
     await user.selectOptions(within(dialog).getByLabelText("Monthly limit"), "unlimited");
     return dialog;
@@ -394,34 +458,6 @@ describe("設定 › AI: a retry never pretends", () => {
     await waitFor(() => expect(writes().some((c) => c.path === "/api/ai/roles")).toBe(true));
     await waitFor(() => expect(getAppState().toasts.map((x) => x.message).join(" ")).toMatch(/reply was lost/));
     expect(screen.queryByText(/onden_CODE/)).toBeNull();
-  });
-});
-
-describe("設定 › AI: one card only when the connection is the AI's own", () => {
-  it("a key kept for nobody next to an AI without a connection is two areas, so the key is visible", async () => {
-    keys = [key("k-unused")]; roles = [role("ai", { default_runtime: "mcp", api: null })];
-    await openPage();
-    expect(document.querySelector(".ai-settings")).toHaveAttribute("data-layout", "split");
-    expect(screen.getByText("No AI is using it yet.")).toBeInTheDocument();
-  });
-
-  it("the merged card itself can delete its key (the old page goes in step 2)", async () => {
-    keys = [key("k1")]; roles = [role("ai")];
-    const user = await openPage();
-    const card = document.querySelector<HTMLElement>(".ai-card--ai")!;
-    await user.click(within(card).getByRole("button", { name: "Delete the key “k1”" }));
-    await waitFor(() => expect(writes().some((c) => c.method === "DELETE")).toBe(true));
-  });
-
-  it("a merged card on a connection code has How to connect and Revoke", async () => {
-    keys = []; roles = [role("ai", { default_runtime: "mcp", api: null })];
-    codes = { ai: [{ id: "t1", name: "AI", access: "write", last_used_at: null, revoked_at: null }] };
-    const user = await openPage();
-    const card = document.querySelector<HTMLElement>(".ai-card--ai")!;
-    await user.click(within(card).getByRole("button", { name: "How to connect" }));
-    expect(within(card).getByText(/Use the connection code you copied/)).toBeInTheDocument();
-    await user.click(within(card).getByRole("button", { name: /Revoke the connection code/ }));
-    await waitFor(() => expect(writes().some((c) => c.path === "/api/actors/ai/tokens/t1/revoke")).toBe(true));
   });
 });
 

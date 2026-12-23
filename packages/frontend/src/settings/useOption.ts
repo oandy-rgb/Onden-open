@@ -44,29 +44,12 @@ export function readValue<D extends ValueSettingDef>(def: D): SettingValue<D> {
   return (decoded === undefined ? def.default : decoded) as SettingValue<D>;
 }
 
-// Surfaces that only show a value (the settings list's right-hand column)
-// hear of a write made on another surface (the page beside it) here.
-const writeListeners = new Set<() => void>();
-
 /** Persist a value (its own set(), else storage) and run its side effect. */
 export function writeValue<D extends ValueSettingDef>(def: D, value: SettingValue<D>): void {
   const anyDef = def as { set?: (v: unknown) => void; apply?: (v: unknown) => void };
   if (anyDef.set) anyDef.set(value);
   else setPref(settingPref(storageKeyOf(def)), CODECS[def.type].encode(value));
   anyDef.apply?.(value);
-  for (const listener of writeListeners) listener();
-}
-
-/** The setting's current value, read-only, following writes made anywhere in this page. */
-export function useSettingValue<D extends ValueSettingDef>(def: D): SettingValue<D> {
-  const [value, setValue] = useState<SettingValue<D>>(() => readValue(def));
-  useEffect(() => {
-    const refresh = () => setValue(readValue(def));
-    writeListeners.add(refresh);
-    refresh();
-    return () => { writeListeners.delete(refresh); };
-  }, [def]);
-  return value;
 }
 
 export function useOption<D extends ValueSettingDef>(def: D): [SettingValue<D>, (v: SettingValue<D>) => void] {

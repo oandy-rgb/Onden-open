@@ -55,8 +55,8 @@ describe("blocked storage", () => {
     expect(() => applyPersistedSettings()).not.toThrow();
     render(<SettingsModal online={false} onClose={vi.fn()} onImportDone={vi.fn()} onConnect={vi.fn()} />);
     expect(screen.getByText("Settings")).toBeInTheDocument();
-    expect(screen.getByText("Date and time")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /^Notes/ }));
+    expect(screen.getByText("Language and time")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Writing/ }));
     expect(screen.getByRole("slider", { name: "Text size" })).toBeInTheDocument();
     const { result } = renderHook(() => useOption(textSize));
     expect(result.current[0]).toBe("m");

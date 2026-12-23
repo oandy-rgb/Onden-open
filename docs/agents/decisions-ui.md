@@ -1,6 +1,6 @@
 # 邊界決定：介面（側欄與頂欄、指令面板、匯出、選位置、視角分頁、設定、編輯器）
 
-> 狀態：現行（最後確認 2026-12-21）
+> 狀態：現行（最後確認 2026-12-23）
 > 涵蓋：packages/frontend/src/components/AppTopbar.tsx, packages/frontend/src/components/NoteLocations.tsx, packages/frontend/src/components/SidebarDropChoice.tsx, packages/frontend/src/lib/notePlaces.ts, packages/frontend/src/hooks/useWorkspacePanes.ts, packages/frontend/src/hooks/useUrlLocation.ts, packages/frontend/src/lib/pageScrollRestore.ts, packages/frontend/src/hooks/usePageScrollRestore.ts, packages/frontend/src/hooks/useCommandPalette.ts, packages/frontend/src/hooks/useNoteExport.ts, packages/frontend/src/components/SidebarTagTree.tsx, packages/frontend/src/components/CreateSheet.tsx, packages/frontend/src/components/PlacePicker.tsx, packages/frontend/src/components/viewTabs/**, packages/frontend/src/components/ui/Sheet.tsx, packages/frontend/src/lib/splitViewStore.ts, packages/frontend/src/hooks/useEscapeKey.ts, packages/frontend/src/lib/editorKeyboard.ts, packages/frontend/src/lib/cardDisplay.ts, packages/frontend/src/settings/registry.tsx, packages/frontend/src/modules/review/reviewPlace.ts, packages/frontend/src/components/ui/initialFocus.ts, packages/frontend/src/components/tagPage/FieldPopover.tsx
 
 何時讀：改側欄與頂欄、寫作模式、指令面板、筆記匯出與剪貼簿、移動到…／選位置、筆記與標籤頁的視角分頁、並排、設定頁、編輯器的輸入與鍵盤行為之前。
@@ -19,7 +19,7 @@
   控制項同高 34px、平常無外框，hover 與「正在用」共用 `--topbar-tint`。手機（≤900px）左邊是頁名，右邊依序是頁面動作、搜尋、頭像；設定在頭像的面板裡。
   同步有問題用頭像上的小標記（`useSyncTrouble`）；頂欄沒有常駐的同步點。
 - **兩格開關 `PaneSwitch`**：左格＝筆記列表（`toggleSidebar`、`PREFS.sidebarCollapsed`），右格＝資訊欄（`toggleInspector`、`PREFS.inspectorOpen`）；
-  手機沒有開關。桌面單開全頁功能時停用兩格。並排時即使第一頁是全頁功能，第二頁的筆記仍可開資訊欄，前提是兩頁各能保留至少 360px。單頁筆記的資訊欄在 ≥1000px 預設開，使用者關掉就維持關，沒有「常駐」模式。
+  手機沒有開關。桌面單開全頁功能時停用兩格——**自己有左右欄的頁面除外**：它用 `lib/pageColumns` 的 `usePageColumns` 交出兩欄的名稱、開著沒有與怎麼切換，兩格（與 `toggle-sidebar`、`toggle-inspector`、指令面板）就管它的欄，開關由頁面自己按裝置記住，不動筆記頁的偏好；並排時跟著作用中的窗格。目前只有任務頁：左＝月曆與篩選（`PREFS.tasksSideShown`；收起時「新增任務」移到行事曆上方）、右＝待辦與日記（`PREFS.tasksTodoShown`），頁面自己不再放清單鈕與 ×。手機與並排的窄窗格不交（兩格不適用），那裡保留頁面自己的入口。並排時即使第一頁是全頁功能，第二頁的筆記仍可開資訊欄，前提是兩頁各能保留至少 360px。單頁筆記的資訊欄在 ≥1000px 預設開，使用者關掉就維持關，沒有「常駐」模式。
   快捷鍵：`toggle-sidebar`（`$mod+shift+b`）、`toggle-inspector`（`$mod+.`）、`split-view`（`$mod+\`）、`focus-mode`（`$mod+alt+f`，筆記首頁兩側一起收）。
   新快捷鍵登記在 `lib/shortcuts.ts`；`$mod+b` 是編輯器粗體，不要佔。
   並排的共用資訊面板和筆記指令跟著作用窗格；編輯器用 `useContext(PaneCommandsActive)` 決定是否接收共用指令、登記插入點和大綱。不能用筆記編號辨別，因為同篇可以雙開；也不能靠當下焦點，因為點進面板仍須保留原側。標題可用 Alt＋方向鍵前後導覽，Mac 保留文字移動。
@@ -169,6 +169,7 @@
   編輯器、白板卡片、功能頁、標籤成員與已存檢視由 `useSplitView.linkDestination` 在點擊時決定開啟位置。一般連結留在原頁，Ctrl／⌘ 點連結開在另一頁。等候建立或解析期間縮到單頁時，在可見頁開啟。
   放置提示框就是可放入的範圍。單頁時用容器的一半，並排時貼齊目的頁，避開側欄、資訊欄和分隔線。每次移動和放開都讀提示框當下的位置，提示框未出現時不開啟。
 - 拖入功能頁時資訊欄預設收起。使用者可在筆記側手動開啟，切換到功能頁時不為未選取的筆記保留空白欄位。切回筆記依原先偏好與可用寬度顯示。任務頁用 `usePaneSize` 量行事曆本身。窄桌面窗格用單欄、月曆和篩選選單、可展開的下方待辦與日記，收合狀態不覆寫寬版偏好。週曆保留桌面的時段操作及訂閱行程。桌面各欄寬都要看得到七天，開啟左右面板後依每個日欄的實際寬度優先保留行程標題。
+- **手機的行事曆**（≤900px）：分頁列下只有一列「‹ 日期 ›」加 週｜月；日期本身打開 `ui/DatePicker`（今天、明天、挑一天）。「待辦」收成底部一行（名稱與數量），點一下展開，這台裝置記住（`PREFS.tasksTodoUnfolded`），「一天」與「行事曆」同一個選擇；時間格拿走其餘高度、自己捲。左右一滑換上一個／下一個天、週、月（`hooks/useSwipe`：螢幕左右 24px 留給系統返回，停住超過長按時間才動的是拖曳或畫時段，能左右捲的區塊照捲）。窄週的格子只寫標題（上課時間由位置看）；一天裡三件以上並排時藏時間與計時鈕。「到期」列最多約兩列高、自己捲；手機橫拿時它排在最後一小時之後。窄週不畫訂閱的行事曆行程。
 - 並排筆記共用 `ViewStripBar` 和 `ViewTabs`。每側顯示可拖曳的頁名、分頁、新增與該頁操作。交換和關閉放在共用頂列。資訊面板在兩頁最右側，交換前後都不佔任一頁的內容寬度。
   單頁的「並排」開啟同篇的第二頁，原頁回到編輯，第二頁先預覽。開啟後各頁只切換自己的編輯與預覽，關閉由共用頂列負責。
 - 並排功能頁也用 `ViewStripBar`。兩側都能拖曳頁名交換，入口跟著畫面上的左右位置。分頁和按鈕仍由功能頁自己提供。開關並排只增減頁首，保留原本的功能頁和操作狀態。單窗格不顯示這列。第二頁和資訊面板共用扣除頂欄後的可用高度，載入期間也沿用同一規則。 單頁也使用並排根容器，樣式隨工作區載入，第二頁的程式才在需要時載入。
@@ -176,7 +177,9 @@
 - 每側的筆記路徑都能替該頁設定或更換上層。共用的 `OverviewEditorHost` 接上 `nodeActions.assignToGroup`，由 `NoteBreadcrumb` 傳入該頁的筆記編號。唯讀筆記只顯示路徑。
 - 點筆記下方列出的白板，原窗格開啟該白板的分頁。即使交換過兩側，也依點選的白板編號開啟，保留另一側的頁面。
   同一功能頁、白板或已存檢視可以同開。兩側各記目前位置與前後歷史，交換時整組移動（在畫面上只改順序）。白板的鏡頭、選取和復原屬於各窗格，布局由白板共用。
-- ⇄ 只改兩個窗格在畫面上的順序：DOM、編輯器、閱讀位置與各自的歷史都留在原窗格，只有網址、拖放落點與分隔線換算成畫面左右。✕ 關的是第二窗格，不管它現在在哪一側（標籤也跟著寫「關閉左側」或「關閉右側」）。
+- ⇄ 只改兩個窗格在畫面上的順序：DOM、編輯器、閱讀位置與各自的歷史都留在原窗格，只有網址、拖放落點與分隔線換算成畫面左右。✕ 關**使用中的那一頁**（頂端有色線的那頁），不管它在哪一側，按鈕名稱寫它會關掉誰（「關掉『任務』」；業主 2026-12-22「我建議關閉是關當前頁面，而不是固定右邊」）。
+  呼叫端只用 `useSplitView` 的 `closeActive`／`activePage`。關第二窗格時另一頁原封不動；關工作區那一頁時，第二頁要搬進工作區（兩個窗格不能互換 React 元件），會重新掛載：
+  筆記、分頁、編輯／預覽、前後歷史、捲動、選取、編輯器復原紀錄（`ReadingPlace`）帶過去，元件自己的暫時狀態（白板鏡頭與復原、功能頁的捲動與展開）不帶。`Ctrl+\` 不變：開旁邊／關第二窗格。
 - 刪除第二窗格正在顯示的筆記：依側欄順序開下一篇、上一篇或父筆記；伺服器拒絕時只還原仍停在接替頁的窗格。另一台裝置刪除時，等工作區載入並確認存取權後再選仍可讀的鄰居。
 - 狀態：帳號偏好 `splitPane`（`follows: deviceKind`，手機與桌面各存一份）＋網址 `&right=…`。網址決定兩頁內容，寬度取自帳號偏好；交換時偏好記的是畫面右側那一頁與左側比例，重開後順序不變。偏好載入前已調整分隔線、交換或關閉時，以這次操作為準。
   `right=` 有兩種寫法：簡寫（`note:<id>:<tab>`、`page:<mode>`）；頁面帶著頁內位置時寫成跟主頁一樣的整段網址再編碼（`right=view%3Dgraph%26focus%3D…`，`useUrlLocation` 的 `readRightFromUrl`／`paneSearch`）。
@@ -277,13 +280,24 @@
 
 ## 設定改版
 
-- 手機與電腦同一份清單（`settings/registry.tsx` 的 `TABS`／`LIST_SECTIONS`），每列右邊顯示目前的值（`settings/listValues.ts`，只讀這台裝置）；舊分頁 id 經 `resolveSettingsTab`。
-- 設定 › 你的資料有兩列只給擁有者（`ownerOnly`）、都延後載入：「帶到另一台裝置」（`DeviceFileSetting`，製作整個工作區的檔案；要先經 `ReconfirmDialog` 換一次性憑證）與只在瀏覽器版出現的「從另一台裝置帶過來」（`BringSetting`，經 `lib/localOnlyStatus` 的 `bringNotes` 才有）；說明與流程見 [browser-app.md §18](../architecture/browser-app.md)。
+- 手機與電腦同一份清單（`settings/registry.tsx` 的 `TABS`／`LIST_SECTIONS`）：我｜外觀、書寫、語言與時間｜空間與成員、AI、功能｜資料與備份、關於 Onden。舊分頁 id 經 `resolveSettingsTab`（`lib/settingsTab.ts`），併進別頁的 id 再經 `settingsAnchor` 帶到那一段。**分組是提案，業主尚未確認**（2026-12-23，`feat/slimmer-settings`）。
+  - 通知併在「語言與時間」：同樣是「這台裝置怎麼跟我說話、哪一天算今天」；無法送通知的伺服器上它只有一句話，不值得一列。
+- **長工具是一個步驟，不攤在頁上**：導覽列編輯（含「打開 APP 時」）屬於外觀，編輯器工具列、鍵盤快捷鍵屬於書寫，完整更新紀錄屬於關於。做法是 `TabSpec.parent` 的分頁加一列 `type: "page"` 的設定；返回回到所屬頁。不另做第二套子頁機制（功能的 `module:<id>` 頁照舊）。
+- **清單列只有圖示和名稱**（業主 2026-12-23「把設定標題旁的文字拔掉」）：列右邊不顯示目前的值，也沒有裝置圖示；只留提醒注意的記號（「我」的狀態點、「關於」的「新」）。
+- **每一頁一個形狀**（業主 2026-12-23「這個頁面我覺得也要重新設計」）：一種列（`settings/DataRow.tsx`：左名稱、名稱不夠清楚時下面一句說明；右邊開關、短選單、一顆小按鈕，或整列帶箭頭開一步；放不下的欄位、圖片選項、清單放在列的下面，整列寬），同一件事的列在一張卡片裡（`TabBody`），間距只在 `DataRow.css`。開東西不用滿版按鈕。自己畫框的長工具（空間、AI、功能清單、工具列與導覽列編輯、快捷鍵、更新紀錄）與頁面預覽用 `CustomSettingDef.frame`，不套卡片；預覽黏在頁首，改設定時一直看得到。
+  書寫頁的順序：預覽、文字（字體、大小）、版面（寬度、跟著視窗變大）、工具列、快速記錄與手寫、電腦裡的其他字型。
+- **不藏設定**（業主 2026-12-23「隱藏進階設定全部刪掉」「應該是讓不常用的設定放比較下面，不是直接藏起來」）：沒有「顯示進階設定」，順序就是 registry 的順序（功能的設定照模組清單）。取代原本「少用的收進『更多』」。
+- **沒有效果的地方才不列**（不改儲存鍵、範圍、預設值）：「跟著視窗變大」在手機版面（≤900px，字級固定）不列；「寬度」在 ≤600px（視窗比任何寬度都窄）以 CSS 不顯示；「電腦裡的其他字型」只在瀏覽器讀得到已安裝字型時列出（已選的字型仍在字體選單裡）。
+- **只存在這台裝置的設定說在卡片標題上**（業主 2026-12-23「只存本台裝置的部分應該用其他方式呈現」；**這個呈現方式是提案，尚未確認**）：整張卡片只存這台時標題寫「這台裝置」（有主題時「文字 · 這台裝置」）。判斷依設定定義（`SettingRenderer.isOnThisDevice`）：沒有自己 `get`／`set` 的值設定用預設儲存（本瀏覽器），其他寫 `SettingDef.onThisDevice`；開步驟的列在步驟裡全是這台裝置時才算。刪除類（`danger`）仍排最後。
+  工具列與導覽列跟著帳號（工具列依手機／電腦各存一份），不算這台裝置。選電腦裡安裝的字型跟著帳號（`note.local_font`）；內建字體存在這台（`note.font`）。
+- **寫字工具列的按鈕只有圖示**（業主 2026-12-23「我提議都不要帶文字」）：名稱是無障礙名稱與 tooltip，「更多」選單與工具列編輯的列仍寫名稱；沒有兩種按鈕、也沒有帶字按鈕的數量上限。圖示兩兩不同（`components/toolbarIcons.ts`，測試守著）。已存的排列照舊有效。
+- 「關於」只寫版本與最新一則更新，打開就算看過更新；其餘在「更新紀錄」步驟。「這次更新」卡片的「看全部」直接開那一步。
+- 設定 › 資料與備份有兩列只給擁有者（`ownerOnly`）、都延後載入：「帶到另一台裝置」（`DeviceFileSetting`，製作整個工作區的檔案；要先經 `ReconfirmDialog` 換一次性憑證）與只在瀏覽器版出現的「從另一台裝置帶過來」（`BringSetting`，經 `lib/localOnlyStatus` 的 `bringNotes` 才有）；說明與流程見 [browser-app.md §18](../architecture/browser-app.md)。
   **每個設定只有一個家**：功能自己的設定只在 `module:<id>` 那一頁（`ModuleSettingsPage`）；刪除與重設放在所屬頁最底、紅字（`SettingDef.danger`）；擁有者才能改的控制項對別人停用並顯示鎖頭（`OwnerLock`）。
-- 通則：好的預設優先、系統已有的不重做；在用的地方改（筆記字體、大小、寬度在筆記 ⋯ › 文字樣式 `NoteTextStyleSheet`）；一頁約 10–15 項、少用的收進「更多」（`SettingDef.advanced`）；
+- 通則：好的預設優先、系統已有的不重做；在用的地方改（筆記字體、大小、寬度在筆記 ⋯ › 文字樣式 `NoteTextStyleSheet`）；一頁約 10–15 項、少用的放下面；
   選項用看得到結果的方式呈現（`components/ui/Choice` 的 `ChoiceCards`、`Segmented`、`PreviewBlock`，每頁一個預覽，下拉只給長清單）。新設定照這份放，不另開第二套。
 - 偏好遷移：新設定先讀自己的 key，沒有就由舊 key 推出（`settings/legacyPrefs.ts`），不改寫舊 key。字體：黑體、明體、楷體（`@fontsource/lxgw-wenkai-tc`，依 unicode-range 切片，不進開機 JS）、等寬。
-- 守門測試 `settingsSimplified.test.tsx` 走過整個 registry：每個設定都有名稱或關鍵字、對得到所在頁。
+- 守門測試 `settingsSimplified.test.tsx` 走過整個 registry：每個設定都有名稱或關鍵字、對得到所在頁；存在這台裝置的是哪些（`accountPrefs.test.tsx` 另外實際寫入值設定，確認宣告與儲存一致）；分組前後的設定清單（id、類型、儲存鍵、預設值）完全相同；每個步驟恰好有一列打開它。
 
 ## 白板卡片顯示與提醒
 
@@ -352,6 +366,9 @@
 - **左右**：`.app-shell` 的左右內距吃側邊內縮（橫向拿 iPhone 時的缺口），裡面的東西（例如手機筆記頁的頂條）**不要再加一次**；放在 `.app-shell` 外面、自己 `position: fixed` 的（頂端列、底部導覽、同步條、底部面板、通知、手機輸入工具列、登入頁）各自吃一次。
 - **浮在上面的東西**（通知堆、手機輸入工具列、裝置通知、旅行時詢問）離邊緣的距離寫成 `max(原本距離, 內縮)` 或 `原本距離 + 內縮`，沒有內縮時與原來相同。彈出選單（`ui-popover`）由 `usePopover` 算位置，不在 CSS 讓位，頂端列在它上方，一般碰不到邊。
 - **覆蓋整個視窗的東西**（放大的 PDF／手寫頁、對話框 `.ui-modal`、歷史、錯誤頁、設定）把內縮算進自己的內距，背景仍鋪滿到螢幕邊。
+- **2026-12-23：Android App 的系統列圖示跟著 App 的深淺色**（擁有者的手機截圖：三鍵導覽、深色 App，下方系統列是白的）。原生的 `SystemBars` 沒被告知時跟著**系統**的深淺色；套用主題的同一處（`settings/themeColor.ts`）在開機與執行中切換時也告訴它 App 的深淺色（狀態列與導覽列一起）。
+  **只在頁面畫到系統列底下時才改**（`lib/documentAccess.ts` 的 `pageUnderSystemBars`：四個內縮變數有一個大於 0）。沒有內縮時（WebView 140 之前、Android 14 以下）原生層自己替系統列留白，底色是系統主題的 `windowBackground`，而且每次 `setStyle` 都會重設成它；這時改成 App 的圖示深淺可能淺底配淺圖示看不見，所以保留原生預設、不呼叫。開機時主題在第一次畫面出來前就套用，那時原生層還沒把系統列交給頁面（內縮是 0），所以視窗改變大小、頁面變成畫到系統列底下時，再用最後要的深淺色套一次（`onPageUnderSystemBarsChange`）。腳本跑起來之前（啟動畫面）仍跟系統。測試：`test/systemBars.test.ts`。
+- **安裝到主畫面的網頁 App 的導覽列**：網頁沒有設定導覽列顏色的 API。依公開回報（不是官方文件），新版 Chrome 用安裝當下 manifest 的 `theme_color` 畫導覽列（[Chromium 40759522](https://issues.chromium.org/issues/40759522)），只有一個固定值；Onden 的是淺色紙色，深色主題下看起來就是白的。改成深色會換淺色主題的人遇到反過來的情況，所以沒改，留給擁有者決定。
 - **沒有查證到的**：官方文件沒寫已安裝 PWA（WebAPK）從哪個 Android／Chrome 版本起強制邊到邊，也沒寫沒有 `viewport-fit=cover` 時頁面會被怎麼放；這份規則不依賴那個答案（內縮是 0 就什麼都不變）。實機沒驗過。
 
 ## 設計例外與尚未做

@@ -335,8 +335,8 @@ describe("空間與成員 (owner, two columns)", () => {
   const aiRole = (over: Record<string, unknown> = {}) => ({
     actor_id: "bot", enabled: true, default_runtime: "mcp", review_rule: "suggest", review_rule_locked: false,
     runtimes: [
-      { kind: "api", available: false, unavailable_reason: "no_model", last_seen_at: null },
-      { kind: "mcp", available: true, unavailable_reason: null, last_seen_at: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+      { kind: "api", available: false, unavailable_reason: "no_model", answerer_seen_at: null },
+      { kind: "mcp", available: true, unavailable_reason: null, answering: false, answerer_seen_at: new Date(Date.now() - 3 * 3_600_000).toISOString() },
     ],
     usage_this_month: { input_tokens: 12345, output_tokens: 678, cost_estimate_micro_usd: null },
     api: null, ...over,
@@ -352,8 +352,8 @@ describe("空間與成員 (owner, two columns)", () => {
     const bot = person("Claude");
     expect(await within(bot).findByRole("button", { name: "Review rule of Claude: Show me first (suggest)" })).toBeInTheDocument();
     expect(within(bot).getByText("Choose a model.")).toBeInTheDocument();
-    // One "mcp" way: a client that polls for work and one opened by hand both show as when it last came.
-    expect(within(bot).getByText(/Ready\. Your AI last called it/)).toBeInTheDocument();
+    // The "mcp" way with no answering program there says so, in the one sentence for it.
+    expect(within(bot).getByText(/The program that answers for this AI has not connected lately/)).toBeInTheDocument();
     expect(within(bot).getByText("Input 12,345, output 678 (the model's unit of text).")).toBeInTheDocument();
     expect(bot.textContent).not.toMatch(/About \$/); // no price known: no money is shown
     expect(bot.textContent).not.toMatch(/runner_|no_model|\bbot\b|suggest\b(?!\))/);
@@ -553,7 +553,7 @@ describe("空間與成員 (owner, narrow: two layers)", () => {
     botIn("lab", "edit");
     aiRoles = [{
       actor_id: "bot", enabled: true, default_runtime: "mcp", review_rule: "apply", review_rule_locked: false,
-      runtimes: [{ kind: "mcp", available: true, unavailable_reason: null, last_seen_at: null }],
+      runtimes: [{ kind: "mcp", available: true, unavailable_reason: null, answerer_seen_at: null }],
       usage_this_month: { input_tokens: 0, output_tokens: 0, cost_estimate_micro_usd: null }, api: null,
     }];
     serve();

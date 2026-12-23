@@ -45,6 +45,7 @@ import { activeWords } from "../lib/lineWords";
 import { Columns2, Eye, Minimize2, PenLine, type LucideIcon } from "lucide-react";
 import EmptyState from "./EmptyState";
 import { useZenMode } from "../hooks/useZenMode";
+import { useTitleRename } from "../hooks/useTitleRename";
 import { usePaneReading } from "../hooks/usePageScrollRestore";
 import { PaneCommandsActive } from "../lib/paneCommands";
 import { onWritingModeRequest } from "../lib/writingModeRequest";
@@ -358,6 +359,7 @@ export default function OverviewEditor({
   // title selected, ready to be named (lib/cardTitleFocus).
   const titleInputRef = useRef<HTMLTextAreaElement>(null);
   const phone = useIsMobile();
+  const titleRename = useTitleRename(node?.id);
   // The phone's top bar swaps in the title once it scrolls under the bar.
   const hasNode = !!node;
   useEffect(() => {
@@ -386,6 +388,7 @@ export default function OverviewEditor({
   const onTitleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key !== "Enter" || isImeComposing(e)) return;
     e.preventDefault(); // a title is one paragraph: no line break, with or without Shift
+    titleRename.settled();
     if (!e.shiftKey && view === "edit") editorRef.current?.focusAt(0);
   };
   // An upload or created page that finished after the user moved to another
@@ -695,7 +698,8 @@ export default function OverviewEditor({
             </div>
           </div>
 
-          <div className="note-heading">
+          {/* Focus leaving the heading ends a title edit. The title itself is saved as typed (drafts), not here. */}
+          <div className="note-heading" onBlur={titleRename.settled}>
             <TextArea
               ref={titleInputRef}
               className="obsidian-title-input"
@@ -704,6 +708,7 @@ export default function OverviewEditor({
               readOnly={!canEdit}
               onChange={(e) => {
                 if (node) yieldNoteAiToEdit(node.id);
+                titleRename.typed();
                 onTitleChange(e.target.value.replace(/[\r\n]+/g, " "));
               }}
               onKeyDown={onTitleKeyDown}

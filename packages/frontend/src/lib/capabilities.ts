@@ -26,7 +26,7 @@
 import { useMemo } from "react";
 import type { ContentNode } from "./api";
 import { useCanReview, useIsOwner } from "./appStore";
-import { useSpaces, type Space } from "./spaces";
+import { useSpaces, type Space, loadedSpaces } from "./spaces";
 import { isTag } from "@onden/markdown/contract";
 import { useLocalHostOpening } from "./localOnlyStatus";
 
@@ -69,6 +69,12 @@ export function capabilitiesFor(isOwner: boolean, spaces: Space[], loaded: boole
       return !!space && canManageSpace(space);
     },
   };
+}
+
+/** Whether the person may change `node`, asked outside React, of the data a writer holds. */
+export function canEditIn(data: { actor_is_owner?: boolean }, node: Parameters<Capabilities["canEdit"]>[0]): boolean {
+  const spaces = [...loadedSpaces()];
+  return capabilitiesFor(data.actor_is_owner === true, spaces, spaces.length > 0).canEdit(node);
 }
 
 export function useCapabilities(online: boolean): Capabilities {

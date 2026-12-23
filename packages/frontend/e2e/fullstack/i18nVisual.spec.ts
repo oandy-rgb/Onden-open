@@ -13,7 +13,7 @@ test("language setting switches app chrome to zh-TW live", async ({ page }) => {
   await page.screenshot({ path: "/tmp/pw-output/i18n-en.png" });
 
   // Switch Language → Traditional Chinese; chrome should flip without reload.
-  const langRow = page.locator(".settings-row", { hasText: "Language" }).first();
+  const langRow = page.locator(".settings-data-row", { hasText: "Language" }).first();
   await expect(langRow).toBeVisible();
   await langRow.locator("select").selectOption("zh-TW");
   await expect(page.locator(".settings-title")).toHaveText("設定");
@@ -21,7 +21,7 @@ test("language setting switches app chrome to zh-TW live", async ({ page }) => {
   await page.screenshot({ path: "/tmp/pw-output/i18n-zh.png" });
 
   // And back to English.
-  const langRowZh = page.locator(".settings-row", { hasText: "語言" }).first();
+  const langRowZh = page.locator(".settings-data-row", { hasText: "語言" }).first();
   await langRowZh.locator("select").selectOption("en");
   await expect(page.locator(".settings-title")).toHaveText("Settings");
 });

@@ -20,6 +20,20 @@ const inputs = (over: Partial<CardInputs> = {}): CardInputs => ({
   online: true, canEdit: true, now: Date.parse("2026-10-24T08:00:30Z"), busy: null, ...over,
 });
 
+// Asked before sending: an AI that has a connection code can be picked, but nothing is there to answer it.
+describe("an AI that nothing answers for", () => {
+  const away = () => known([agent({ answering: false })]);
+  const why = "這個 AI 的回答程式最近沒有連上（可能沒開、或它的鑰匙已失效）。";
+
+  it("says so in the @ menu, on the mention before it is sent, and on the request that waits", () => {
+    for (const row of mentionRows("", away())) expect(row).toMatchObject({ available: true, detail: expect.stringContaining("回答程式沒有連上") });
+    const [idle] = mentionCards(inputs({ known: away(), anchors: K1 }));
+    expect(idle).toMatchObject({ text: why, actions: [{ action: "send", disabled: false }] });
+    const [queued] = mentionCards(inputs({ markdown: "@ai 好", known: away(), anchors: K1, sessions: new Map([["k1", session()]]) }));
+    expect(queued).toMatchObject({ tone: "waiting", text: why });
+  });
+});
+
 describe("the @ trigger", () => {
   it("opens where a word starts, and carries what was typed", () => {
     expect(detectPopupTrigger("@")).toMatchObject({ type: "mention", query: "", markerIndex: 0 });
@@ -95,7 +109,7 @@ describe("the card under a mention", () => {
 
   it("is honest that a queued request has no AI behind it yet", () => {
     const [card] = mentionCards(inputs({ markdown: "@ai 好", anchors: K1, sessions: new Map([["k1", session()]]) }));
-    expect(card).toMatchObject({ tone: "waiting", text: "已送出，AI 還沒接上。" });
+    expect(card).toMatchObject({ tone: "waiting", text: "已送出，還沒有人領走。" });
     expect(card!.actions.map((a) => a.action)).toEqual(["cancel"]);
   });
 

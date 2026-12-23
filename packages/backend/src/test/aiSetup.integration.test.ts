@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { pool, q } from "../db.js";
+import { getWorkspaceId, pool, q } from "../db.js";
 import { addCredential, revokeCredential } from "../services/aiCredentials.js";
 import { testCredential, testStoredCredential } from "../services/aiCredentialSetup.js";
 import { setUpAi } from "../services/aiSetup.js";
@@ -268,6 +268,9 @@ const send = (app: Hono<{ Variables: { actor: ActorCtx } }>, method: string, pat
   app.request(path, { method, headers: json ? { "content-type": "application/json" } : {}, body: json ? JSON.stringify(json) : undefined });
 
 describe.skipIf(!isTestDb)("設定 › AI through the real routes", () => {
+  // The routes' gate reads the default workspace, which every other file shares and expects with everything on.
+  afterAll(async () => { await setModulesOn(await getWorkspaceId(), null); });
+
   it("a human member (not the owner) is refused by every entry the page uses, and nothing is made", async () => {
     const w = await agentWorld("route-member");
     await setModulesOn(w.ws, ["ai"]);

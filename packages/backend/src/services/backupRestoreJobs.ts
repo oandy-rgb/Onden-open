@@ -36,6 +36,7 @@ import {
   BackupFileError, BackupRestoreRefusal, BackupUploadNotFound, discardUpload, holdUpload, openBackupUpload, releaseUpload,
   sweepUploadsAtBoot, uploadAvailable, type BackupReader,
 } from "./backupFile.js";
+import { ZipReadError } from "./zip.js";
 import { sweepBackupScratchAtBoot } from "./backupArchive.js";
 import { applyRestore, checkRestoreTarget, RestoreAbandoned, undoInSteps, type RestoreProgress } from "./backupRestore.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
@@ -132,6 +133,8 @@ async function progress(jobId: string, p: RestoreProgress): Promise<void> {
 
 /** The code and HTTP status a failed job reports. */
 function failure(error: unknown): { code: string; status: number } {
+  // An attachment's stream that went bad after the upload was checked (the file on this disk changed): zip.ts's refusal.
+  if (error instanceof ZipReadError && error.problem === "entry_damaged") return { code: "entry_damaged", status: 400 };
   if (error instanceof BackupRestoreRefusal || error instanceof BackupFileError) return { code: error.code, status: error.status };
   if (error instanceof BackupUploadNotFound) return { code: "upload_not_found", status: 404 };
   if (error instanceof AuthorityError || error instanceof ScopeError) return { code: "forbidden", status: 403 };

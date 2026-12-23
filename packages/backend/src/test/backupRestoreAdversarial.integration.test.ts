@@ -4,7 +4,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { q, getWorkspaceId } from "../db.js";
 
@@ -129,9 +129,8 @@ describe.skipIf(!enabled)("restore from a crafted backup", () => {
       { name: `.onden/notes/${note.id}.json`, data: JSON.stringify(note), deflate: true, declaredSize: 1000 },
       { name: ".onden/manifest.json", data: manifest },
     ]);
-    const id = await uploaded(mallory, zip);
-    const res = await preview(mallory, id, mallorySpace, "merge");
-    expect(res.status).toBe(400);
+    const res = await upload(mallory, zip);
+    expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([400, "entry_damaged"]);
   });
 
   it("an attachment that inflates past its declared size fails the restore and leaves nothing", async () => {
@@ -161,14 +160,17 @@ describe.skipIf(!enabled)("restore from a crafted backup", () => {
     const pdf = mediaId(".pdf");
     const note = sidecar({ markdown: `[f](/api/media/${pdf})\n`, media: [pdf] });
     const target = await makeSpace(ws, `Corrupt ${stamp}`, [{ id: mallory.id, permission: "edit" }]);
-    const zip = rawZip([
+    const packed = (corrupt: boolean) => rawZip([
       { name: `.onden/notes/${note.id}.json`, data: JSON.stringify(note), deflate: true },
-      { name: `attachments/${pdf}`, data: Buffer.concat([Buffer.from("%PDF-"), Buffer.alloc(3000, 7)]), claimDeflate: true },
+      { name: `attachments/${pdf}`, data: Buffer.concat([Buffer.from("%PDF-"), Buffer.alloc(3000, 7)]), claimDeflate: corrupt },
       { name: ".onden/manifest.json", data: manifest },
     ]);
-    const id = await uploaded(mallory, zip);
+    expect((await upload(mallory, packed(true))).status).toBe(400);
+    // The upload is checked whole, so only a file that goes bad on the server's disk afterwards reaches the restore.
+    const id = await uploaded(mallory, packed(false));
+    writeFileSync(join(process.cwd(), "content", "backup-uploads", `${id}.zip`), packed(true));
     const res = await apply(mallory, id, target, "empty");
-    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([400, "entry_damaged"]);
     expect(existsSync(join(MEDIA_DIR, pdf))).toBe(false);
     expect((await q(`SELECT 1 FROM content_nodes WHERE space_id = $1`, [target])).rows).toHaveLength(0);
   });

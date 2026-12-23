@@ -155,6 +155,18 @@ jobs:
           git rev-parse --verify -q origin/main >/dev/null || { echo "origin/main is not available: cannot find the base"; exit 1; }
           bash scripts/repeat-changed-tests.sh 5
 
+      # A new entry in docs/agents/mistakes/ cites a test: that test, laid over the merge-base's product code, must fail on an
+      # assertion (scripts/mistakesRed.mjs). It lives in this job because this one already has the history, the dependencies and
+      # PGlite, and is already required by the merge gate. A branch with no new entry ends at once.
+      - name: A new mistake entry's tests were red before the fix
+        if: ${{ !cancelled() }}
+        env:
+          ONDEN_DB_DRIVER: pglite
+          DATABASE_URL: postgres://x@localhost/onden_cloud_test
+        run: |
+          git fetch origin main --depth=1000 2>/dev/null || true
+          node scripts/mistakesRed.mjs
+
   # Lean pilot on a change that touches it (owner, 2026-12-15): a branch that changes formal/ or the merge core
   # (packages/backend/src/spine/stampedMerge/) or the comparison's test side builds the proofs (formal/lean/scripts/build.sh:
   # compile, then the proved list) and runs the differential test (the model's executable against the merge core, every mode
@@ -1158,8 +1170,8 @@ jobs:
           FAULT_STEPS: "40"
           FAULT_DEVICES: "2"
           FAULT_PG_CONTAINER: onden-pg
-          # a new seed every night; without it the test runs its fixed default seed
-          FAULT_SEED: ${{ github.run_id }}
+          # a new seed every night; without it the test runs its fixed default seed. The run's number, not its id: a seed goes up to 2147483647 and ids are past it
+          FAULT_SEED: ${{ github.run_number }}
         run: npm run test:db-faults
       - name: Postgres logs (on failure)
         if: failure()

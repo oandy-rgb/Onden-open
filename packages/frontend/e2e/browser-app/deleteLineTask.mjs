@@ -39,7 +39,7 @@ const noteBody = async () => (await call("GET", `/api/nodes/${NOTE}`)).body.mark
 
 try {
   await page.goto(site.base);
-  await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+  await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   check("the note is made", (await call("POST", "/api/nodes", { id: NOTE, title: "作業系統 W9 虛擬記憶體", markdown: BODY })).status === 201);
   const task = await taskNamed("寫期中報告");
   check("its line made the task", !!task);

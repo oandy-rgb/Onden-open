@@ -69,7 +69,7 @@ test("a view tab dragged to the right half opens that view on the right", async 
   await expect(page.locator(".split-left").getByRole("tab", { name: /Content|內容/ })).toHaveAttribute("aria-selected", "true");
   await page.screenshot({ path: "/tmp/pw-output/shots/split-content-and-view.png" });
   // Closing the pane updates the UI before the account preference has synced.
-  await page.locator(".app-topbar").getByRole("button", { name: "Close the right side" }).click();
+  await page.locator(".app-topbar [data-pane-close]").click();
   await expect(page.locator(".split-pane")).toHaveCount(0);
 });
 
@@ -107,7 +107,7 @@ test("a note dragged from the sidebar opens on the right; the sidebar's other dr
   await drop();
   await expect(page.locator(".split-pane .split-pane-name")).toContainText(`Split side ${stamp}`);
   // Released over the sidebar, nothing opens.
-  await page.locator(".app-topbar").getByRole("button", { name: "Close the right side" }).click();
+  await page.locator(".app-topbar [data-pane-close]").click();
   await expect(page.locator(".split-pane")).toHaveCount(0);
 });
 
@@ -264,7 +264,9 @@ test("opening side by side from preview leaves each page in control of its own v
     await expect(page.locator("[data-pane-id=A] .obsidian-preview")).toContainText("Read chapter three");
     await expect(page.locator("[data-pane-id=B] .cm-content")).toContainText("Read chapter three");
     await page.screenshot({ path: info.outputPath("separate-views.png") });
-    await page.locator(".app-topbar").getByRole("button", { name: "Close the right side" }).click();
+    // ✕ closes the page in use: use the second one, so the first keeps its own preview.
+    await page.locator("[data-pane-id=B] .split-pane-name").click();
+    await page.locator(".app-topbar [data-pane-close]").click();
     await expect(page.locator("[data-pane-id=B]")).toHaveCount(0);
     await expect(split).toBeVisible();
     await expect(page.locator(".obsidian-preview")).toContainText("Read chapter three");
@@ -786,3 +788,44 @@ test("note typography follows the same settings on both sides before and after s
     await check(240 + 2 * column + 6, i % 2 === 1, column);
   }
 });
+
+// ✕ closes the page in use. Closing the workspace's page moves the other one into it (it mounts again there), so what
+// the reader had on it is checked here: scroll, selection, text and undo, wherever the two were shown.
+for (const { close, swapped } of [{ close: "A", swapped: false }, { close: "A", swapped: true }, { close: "B", swapped: false }, { close: "B", swapped: true }] as const) {
+  test(`✕ closes page ${close}${swapped ? " after a swap" : ""} and the other keeps its place and undo`, async ({ page }) => {
+    await closeSideBySide(page.request, page);
+    const body = "one line of the note\n\n".repeat(80);
+    const ids = { A: await note(page, `Close A ${Date.now()}`, body), B: await note(page, `Close B ${Date.now()}`, body) };
+    const keep = close === "A" ? "B" : "A";
+    const host = (side: "A" | "B") => page.locator(`[data-pane-id=${side}]`);
+    const state = (side: "A" | "B") => host(side).locator(".cm-content").evaluate((el) => {
+      const view = (el as unknown as { cmTile: { root: { view: { state: { selection: { main: { anchor: number; head: number } }; doc: { toString(): string } } } } } }).cmTile.root.view;
+      const { anchor, head } = view.state.selection.main;
+      return { anchor, head, text: view.state.doc.toString(), y: Math.round(el.closest(".note-document")!.scrollTop) };
+    });
+    try {
+      await ready(page, `/?view=notes&node=${ids.A}&right=note:${ids.B}:content`);
+      for (const side of ["A", "B"] as const) {
+        await host(side).locator(".cm-content").click({ position: { x: 8, y: 10 } });
+        await page.keyboard.press("ControlOrMeta+Home");
+        await page.keyboard.insertText(`typed in ${side} `);
+        await page.keyboard.press("Shift+ArrowLeft");
+      }
+      if (swapped) await page.locator("[data-pane-swap]").click();
+      await host(keep).locator(".note-document").evaluate((el) => { el.scrollTop = 400; });
+      await host(close).locator(".split-pane-name").click();
+      const before = await state(keep);
+      await page.getByRole("button", { name: new RegExp(`^Close Close ${close} `) }).click();
+      await expect(host("B")).toHaveCount(0);
+      await expect.poll(() => state("A")).toEqual(before);
+      await host("A").locator(".cm-content").focus();
+      await page.keyboard.press("ControlOrMeta+z");
+      await expect.poll(async () => (await state("A")).text).not.toContain(`typed in ${keep}`);
+      // The closed page's typing was saved, as on leaving a note.
+      await expect.poll(async () => (await (await page.request.get(`/api/nodes/${ids[close]}`)).json()).markdown).toContain(`typed in ${close}`);
+    } finally {
+      await closeSideBySide(page.request, page);
+      for (const id of Object.values(ids)) await page.request.delete(`/api/nodes/${id}`, H);
+    }
+  });
+}

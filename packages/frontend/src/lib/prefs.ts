@@ -99,6 +99,9 @@ export const PREFS = {
   sidebarTagsOpen: { key: "onden.sidebar.tagsOpen", scope: "device" },
   /** The Tasks calendar on a wide screen (modules/daily/day/DayPane): its right panel (待辦｜日記) shown, and 一天｜3 天｜週｜月. */
   tasksTodoShown: { key: "onden.tasks.todoShown", scope: "device" },
+  /** A phone's 待辦 at the bottom of the Tasks calendar is unfolded (default folded). */
+  tasksTodoUnfolded: { key: "onden.tasks.todoUnfolded", scope: "device" },
+  tasksSideShown: { key: "onden.tasks.sideShown", scope: "device" },
   /** Which page of that right panel is open: 「待辦」 or 「日記」. */
   tasksPanelTab: { key: "onden.tasks.panelTab", scope: "device" },
   tasksCalendarView: { key: "onden.tasks.calendarView", scope: "device" },

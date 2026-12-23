@@ -213,8 +213,10 @@ async function numberedNotes(workspaceId: string, actor: ActorCtx | null, ids: s
     const n = sources.length + 1;
     sources.push({ n, kind: "node", id: row.id, slug: row.slug, title: row.title });
     const limit = row.id === focus ? FOCUS_NOTE_BLOCK_UNITS : NOTE_BLOCK_UNITS;
+    // The open note carries the id the note tools take: editing or commenting on it needs no search for it first.
+    const kind = row.id === focus ? `note, id ${row.id}` : "note";
     // A task line shows its task (taskLineDisplay.ts).
-    blocks.push(`[${n}] "${row.title}" (note)\n${noteTextForAi(await noteBlockBody(workspaceId, row.id, row.markdown, readable), pdfs.get(row.id) ?? null, limit)}`);
+    blocks.push(`[${n}] "${row.title}" (${kind})\n${noteTextForAi(await noteBlockBody(workspaceId, row.id, row.markdown, readable), pdfs.get(row.id) ?? null, limit)}`);
   }
   return { sources, blocks, ...(blockedSpaceIds.length ? { blockedSpaceIds } : {}) };
 }

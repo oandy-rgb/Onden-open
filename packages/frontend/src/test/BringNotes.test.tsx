@@ -40,7 +40,7 @@ const taken = (over: Partial<Extract<JoinFileResult, { ok: true }>> = {}): JoinF
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.readiness.mockResolvedValue(EMPTY);
-  mocks.storage.mockResolvedValue({ persistent: true, usedBytes: 1000, quotaBytes: 10 ** 12 });
+  mocks.storage.mockResolvedValue({ keeper: "browser", persistent: true, usedBytes: 1000, quotaBytes: 10 ** 12 });
   mocks.confirm.mockResolvedValue(true);
   writeBringState(null);
 });
@@ -72,11 +72,11 @@ describe("an empty copy asking for the file", () => {
   });
 
   it("a file the browser has no room for is refused before it is read", async () => {
-    mocks.storage.mockResolvedValue({ persistent: true, usedBytes: 0, quotaBytes: 10 });
+    mocks.storage.mockResolvedValue({ keeper: "browser", persistent: true, usedBytes: 0, quotaBytes: 10 });
     const user = userEvent.setup();
     render(<BringNotes client={client} interrupted={false} onLeave={() => {}} />);
     await choose(user);
-    expect((await screen.findByRole("alert")).textContent).toMatch(/does not have room/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/not enough room/);
     expect(join).not.toHaveBeenCalled();
   });
 
@@ -111,7 +111,7 @@ describe("an empty copy asking for the file", () => {
     mocks.storage.mockResolvedValue({ persistent: true, usedBytes: 0, quotaBytes: roomNeeded(31 * MB, 195 * MB) - 1 });
     const { unmount } = render(<BringNotes client={client} interrupted={false} onLeave={() => {}} />);
     await choose(user, manifest);
-    expect((await screen.findByRole("alert")).textContent).toMatch(/does not have room/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/not enough room/);
     expect(join).not.toHaveBeenCalled();
     unmount();
     mocks.storage.mockResolvedValue({ persistent: true, usedBytes: 0, quotaBytes: roomNeeded(31 * MB, 195 * MB) });
@@ -128,15 +128,22 @@ describe("an empty copy asking for the file", () => {
     const user = userEvent.setup();
     render(<BringNotes client={client} interrupted={false} onLeave={() => {}} />);
     await choose(user);
-    expect((await screen.findByRole("alert")).textContent).toMatch(/does not have room/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/not enough room/);
     expect(screen.getByRole("heading").textContent).toBe("This device has no earlier versions");
     expect(join).not.toHaveBeenCalled();
   });
 
   it("warns when the browser has not promised to keep its data", async () => {
-    mocks.storage.mockResolvedValue({ persistent: false, usedBytes: 0, quotaBytes: 10 ** 12 });
+    mocks.storage.mockResolvedValue({ keeper: "browser", persistent: false, usedBytes: 0, quotaBytes: 10 ** 12 });
     render(<BringNotes client={client} interrupted={false} onLeave={() => {}} />);
-    expect(await screen.findByText(/has not promised to keep this site's data/)).toBeTruthy();
+    expect(await screen.findByText(/not promised that the notes stay/)).toBeTruthy();
+  });
+
+  it("in the Android app, says the system may clear them instead of blaming the browser", async () => {
+    mocks.storage.mockResolvedValue({ keeper: "android-webview", persistent: false, usedBytes: 0, quotaBytes: 10 ** 12 });
+    render(<BringNotes client={client} interrupted={false} onLeave={() => {}} />);
+    expect(await screen.findByText(/the system may clear the notes kept in this app/)).toBeTruthy();
+    expect(screen.queryByText(/not promised that the notes stay/)).toBeNull();
   });
 });
 
@@ -171,7 +178,7 @@ describe("taking the file in", () => {
     ["no sign-in here", refused("join_no_login"), /could not open the notes after they are added/],
     ["the file was made on this very device", refused("join_from_self", null, 422), /made on this very device/],
     ["a join already ran", refused("join_already_done"), /already holds notes brought from another device/],
-    ["not kept by the browser's storage", refused("join_not_kept", "write-failed", 507), /did not let Onden store what the file brought/],
+    ["not kept by the browser's storage", refused("join_not_kept", "write-failed", 507), /not allowed to store what the file brought/],
     ["the worker gave no code", refused(null, null, 0), /could not be read all the way/],
   ];
   it.each(table)("%s: a plain sentence, nothing was kept, and the way on", async (_name, result, sentence) => {
@@ -383,7 +390,7 @@ describe("the notes came, their earlier versions did not all come", () => {
     const asked = mocks.readiness.mock.calls.length;
     await choose(user);
     expect((await screen.findByRole("heading")).textContent).toBe("The notes were not brought over");
-    expect(document.body.textContent).toMatch(/did not let Onden store what the file brought/);
+    expect(document.body.textContent).toMatch(/not allowed to store what the file brought/);
     expect(document.body.textContent).not.toMatch(/Your notes are here|no room/);
     expect(mocks.readiness.mock.calls.length).toBe(asked);
     unmount();
@@ -402,7 +409,7 @@ describe("the notes came, their earlier versions did not all come", () => {
     await screen.findByRole("button", { name: "Choose the file from your other device…" });
     join.mockResolvedValueOnce(refused("join_not_kept", "no-storage", 507));
     await choose(user);
-    expect((await screen.findByRole("alert")).textContent).toMatch(/keeps nothing for this site \(a private window, or site data turned off\)/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Nothing can be stored here \(a private window, or stored data turned off\)/);
     expect(document.body.textContent).not.toMatch(/no room|space/i);
   });
 

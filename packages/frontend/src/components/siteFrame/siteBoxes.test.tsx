@@ -1,5 +1,5 @@
 // The box model on the published pages (docs/architecture/proposals/site-boxes-2026-11-01.md): what each
-// widget draws from the published notes, when it draws nothing, how boxes fold, and
+// widget draws from the published notes, when it draws nothing, and
 // golden output for the four home page styles × the four temperaments × light and dark.
 import { renderToString } from "react-dom/server";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -12,7 +12,7 @@ import { ArticleFrame, HomeBody, RecentFrame, SiteFoot, SiteHeader, TagFrame } f
 import { readSiteData, type SiteData } from "./siteModel";
 import { Box } from "./SiteWidgets";
 import { boxContext } from "./SiteFrames";
-import { articleFacts, footnotesOf, siteFacts, tagFacts } from "./siteWidgetData";
+import { articleContent, siteFacts, tagFacts } from "./siteWidgetData";
 import type { PublishedNode } from "../templates/publishedCore";
 
 beforeAll(async () => { await loadAllEnhancers(); });
@@ -61,14 +61,28 @@ function snapshot(over: { boxes?: Partial<SiteBoxes>; nodes?: PublishedNode[]; t
 }
 const data = (over?: Parameters<typeof snapshot>[0]): SiteData => readSiteData(snapshot(over));
 const article = (d: SiteData, id = "guide") => renderToString(<ArticleFrame data={d} node={d.nodes.find((n) => n.id === id)!} />);
-const home = (d: SiteData) => renderToString(<HomeBody data={d} />);
+/** The home page's own boxes: the note tree beside them lists every note, so it is left out. */
+const home = (d: SiteData) => { const out = renderToString(<HomeBody data={d} />); return out.slice(out.indexOf('<div class="s-home ')); };
 
-describe("the read-only space", () => {
+/** The article itself, without the columns beside it. */
+const body = (html: string) => html.slice(html.indexOf("<article"));
+
+describe("the pages of the site", () => {
+  it("lists under the note tree only the tags that have a page, each counting the notes on it", () => {
+    const list = (html: string) => new DOMParser().parseFromString(html, "text/html").querySelector(".s-space-tags");
+    const tags = list(article(data()))!;
+    expect(Array.from(tags.querySelectorAll("a"), (a) => [a.getAttribute("href"), a.textContent])).toEqual([["/site/tag/garden/", "#花園2"]]);
+    expect(tags.textContent).not.toContain("常青"); // a tag without a page is named nowhere in the column
+    expect(list(article(data({ tagPages: false })))).toBeNull();
+    const d = data();
+    const page = renderToString(<TagFrame data={d} tagId="tag-garden" page={d.design.tag_pages["tag-garden"]!} />);
+    expect(list(page)!.querySelector('[aria-current="page"]')?.getAttribute("href")).toBe("/site/tag/garden/");
+  });
+
   it("limits indentation without dropping a deeply nested article from the static tree", () => {
     const chain = Array.from({ length: 1000 }, (_, i) =>
       node(`lesson-${i}`, `課堂筆記第${i}篇`, "內文", { parent_id: i ? `lesson-${i - 1}` : null }));
     const input = snapshot({ nodes: chain, home: null, tagPages: false });
-    Object.assign(input.payload.presentation.design.reading, { space: true });
     const out = article(readSiteData(input), "lesson-999");
     const tree = out.match(/<nav class="s-tree".*?<\/nav>/s)?.[0] ?? "";
     expect(tree.match(/<a /g)).toHaveLength(chain.length);
@@ -77,17 +91,9 @@ describe("the read-only space", () => {
     expect(Array.from(tree.matchAll(/href="\/site\/([^"]+)"/g), m => m[1])).toEqual(chain.map(n => n.slug));
   });
 
-  it("opens only the current branch, leaving each parent independently readable and old tree boxes unchanged", () => {
-    const input = snapshot({
-      boxes: { "note.left": { widget: "tree", variant: "tree" } },
-      nodes: [...nodes, node("soil", "土壤", "分類", { parent_id: "guide" }), node("leaf", "落葉", "秋天", { parent_id: "compost" })],
-    });
+  it("opens only the current branch, leaving each parent independently readable", () => {
+    const d = data({ nodes: [...nodes, node("soil", "土壤", "分類", { parent_id: "guide" }), node("leaf", "落葉", "秋天", { parent_id: "compost" })] });
     const tree = (html: string) => html.match(/<nav class="s-tree".*?<\/nav>/s)?.[0] ?? "";
-    const classic = tree(article(readSiteData(input), "soil"));
-    expect(classic).toContain('href="/site/soil"');
-    expect(classic).not.toContain("<details");
-    Object.assign(input.payload.presentation.design.reading, { space: true });
-    const d = readSiteData(input);
     const branch = tree(article(d, "soil"));
     expect(branch.match(/<details open=""/g)).toHaveLength(2);
     expect(branch).toContain('<details data-branch="compost"><summary aria-label="堆肥"');
@@ -99,9 +105,8 @@ describe("the read-only space", () => {
 
   it("keeps home, topics and the full recent list in one public space", () => {
     const input = snapshot();
-    Object.assign(input.payload.presentation.design.reading, { space: true });
     const d = readSiteData(input);
-    const out = home(d);
+    const out = renderToString(<HomeBody data={d} />);
     const recent = renderToString(<RecentFrame data={d} />);
     for (const page of [out, recent]) {
       expect(page.match(/class="s-tree"/g)).toHaveLength(1);
@@ -121,43 +126,49 @@ describe("the read-only space", () => {
 
   it("respects the author's home boxes and a withdrawn introduction", () => {
     const input = snapshot({ boxes: { "home.hero": null, "home.list": [{ widget: "all", variant: "recent10" }] } });
-    Object.assign(input.payload.presentation.design.reading, { space: true });
     const out = home(readSiteData(input));
     expect(out).toContain("s-w--recent10");
     expect(out).not.toContain("s-intro");
     expect(out).not.toContain("s-topics");
     const withdrawn = snapshot({ nodes: nodes.filter(n => n.id !== "home"), tagPages: false });
-    Object.assign(withdrawn.payload.presentation.design.reading, { space: true });
     const page = home(readSiteData(withdrawn));
     expect(page).not.toContain('href="/site/home"');
     expect(page).not.toContain("我在這裡種花");
     expect(page).not.toContain("/site/tag/");
   });
 
-  it("uses the public tree and contents without replacing the saved side boxes", () => {
-    const input = snapshot({ boxes: { "note.left": null, "note.right": null } });
-    const reading = input.payload.presentation.design.reading;
-    const before = article(readSiteData(input));
-    Object.assign(reading, { space: true });
-    const d = readSiteData(input);
-    expect(d.design.boxes["note.left"]).toBeNull();
-    const out = article(d);
-    expect(out).toContain('data-space-reader=""');
-    expect(out).toContain('class="s-tree"');
-    expect(out).toContain('aria-current="page"');
-    expect(out).toContain('class="s-toc"');
-    expect(out).toContain('href="/site/compost"');
-    expect(out).toContain('class="s-backlinks"');
-    Object.assign(reading, { space: "true" });
-    expect(article(readSiteData(input))).toBe(before);
+  it("draws one layout whatever a stored design says about `space`, keeping what it stored", () => {
+    const stored = [undefined, false, true].map((space) => {
+      const input = snapshot({ boxes: { "note.left": { widget: "tree", variant: "tree" }, "note.right": null } });
+      Object.assign(input.payload.presentation.design.reading, space === undefined ? {} : { space });
+      return readSiteData(input);
+    });
+    const [first, ...rest] = stored.map((d) => [article(d), home(d), renderToString(<SiteHeader data={d} />)]);
+    for (const other of rest) expect(other).toEqual(first);
+    expect(first![0]).toContain('data-space-reader=""');
+    expect(first![0]).toContain('class="s-tree"');
+    expect(first![0]).toContain('class="s-toc"');
+    // Nothing a stored design holds is lost on the way through validation.
+    expect(stored[2]!.design.reading).toMatchObject({ space: true });
+    expect(stored[1]!.design.reading).toMatchObject({ space: false });
+    expect(stored[0]!.design.reading).not.toHaveProperty("space");
+    expect(stored[0]!.design.boxes["note.left"]).toEqual({ widget: "tree", variant: "tree" });
+    expect(stored[0]!.design.boxes["note.right"]).toBeNull();
+  });
+
+  it("opens an edition published before the layout choice existed, side boxes and all", () => {
+    const input = snapshot({ boxes: { "note.left": { widget: "toc", variant: "list" }, "note.right": { widget: "sidenotes", variant: "margin" } } });
+    const out = article(readSiteData(input));
+    expect(out).toContain("s-article__body");
+    expect(out).toContain("第一個註腳。");
+    expect(out).not.toContain("s-sidenotes");
   });
 
   it("links the default note header to a public tag and keeps the tree on its page", () => {
     const input = snapshot();
-    Object.assign(input.payload.presentation.design.reading, { space: true });
     const d = readSiteData(input);
     const out = article(d);
-    expect(out.match(/href="\/site\/tag\/garden\/"/g)).toHaveLength(1);
+    expect(body(out).match(/href="\/site\/tag\/garden\/"/g)).toHaveLength(1);
     expect(out).toContain("s-reading");
     expect(out).not.toContain(">常青<");
     const page = d.design.tag_pages["tag-garden"]!;
@@ -170,32 +181,28 @@ describe("the read-only space", () => {
     expect(list).toContain('href="/site/guide"');
     expect(list).toContain('href="/site/compost"');
     expect(list).not.toContain('href="/site/seed"');
-    expect(tag).not.toContain('aria-current="page"');
+    expect(tag.match(/<nav class="s-tree".*?<\/nav>/s)?.[0]).not.toContain('aria-current="page"');
   });
 
   it("only adds links to a list that includes the article, respecting hidden boxes", () => {
     for (const boxes of [{ "note.meta": null }, { "tag.list": null }]) {
       const input = snapshot({ boxes });
-      Object.assign(input.payload.presentation.design.reading, { space: true });
       expect(article(readSiteData(input))).not.toContain("s-article__tags");
     }
     const input = snapshot();
-    Object.assign(input.payload.presentation.design.reading, { space: true });
     const d = readSiteData(input);
     d.design.tag_pages["tag-garden"]!.rows = [row("compost", "2026-02-03")];
     expect(article(d)).not.toContain("s-article__tags");
     expect(article(d, "compost")).toContain('href="/site/tag/garden/"');
     const noTags = snapshot({ tagPages: false });
-    Object.assign(noTags.payload.presentation.design.reading, { space: true });
     expect(article(readSiteData(noTags))).not.toContain("s-article__tags");
   });
 
   it("uses the live tag address for old editions and omits a retired destination", () => {
     const input = snapshot();
-    Object.assign(input.payload.presentation.design.reading, { space: true });
     const edition = readSiteData(input);
     const live = data();
-    const old = () => renderToString(<ArticleFrame data={edition} node={edition.nodes[1]!} liveDesign={live.design} />);
+    const old = () => body(renderToString(<ArticleFrame data={edition} node={edition.nodes[1]!} liveDesign={live.design} />));
     live.design.tag_pages["tag-garden"]!.slug = "new-garden";
     expect(old()).toContain('href="/site/tag/new-garden/"');
     expect(old()).not.toContain('href="/site/tag/garden/"');
@@ -203,12 +210,21 @@ describe("the read-only space", () => {
     expect(old()).not.toContain("s-article__tags");
   });
 
-  it("shows flat lists too, without an empty contents column", () => {
-    const input = snapshot({ nodes: [node("guide", "今日", "今天"), node("next", "下一天", "明天")] });
-    Object.assign(input.payload.presentation.design.reading, { space: true });
-    const out = article(readSiteData(input));
-    expect(out).toContain('class="s-tree"');
+  it("leaves the tree out when no note has a child: it would repeat the home page's list", () => {
+    const flat = [node("guide", "今日", "今天"), node("next", "下一天", "明天")];
+    const out = article(readSiteData(snapshot({ nodes: flat, tagPages: false })));
+    expect(out).not.toContain('class="s-tree"');
+    expect(out).not.toContain("s-space-notes"); // nothing else to show, so no column
     expect(out).not.toContain('class="s-toc"');
+  });
+
+  it("keeps the tags in the left column of a site with no hierarchy, under one label", () => {
+    const flat = [node("guide", "今日", "今天", { tags: ["花園"] }), node("next", "下一天", "明天", { tags: ["花園"] })];
+    const column = new DOMParser().parseFromString(article(readSiteData(snapshot({ nodes: flat }))), "text/html").querySelector(".s-space-notes")!;
+    expect(column.querySelector(".s-tree")).toBeNull();
+    expect(column.querySelector("h2")?.textContent).toBe("主題");
+    expect(column.querySelector("h3")).toBeNull();
+    expect(column.querySelectorAll(".s-space-tags a")).toHaveLength(1);
   });
 });
 
@@ -222,7 +238,8 @@ describe("the default site reads like a notes garden", () => {
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(out).toContain("最近更新");
-    expect(out).toContain("更新於 2026年3月5日"); // 「更新於…」, newest first
+    expect(out).toContain(">3月5日</time>"); // newest first, the latest year left out
+    expect(out).toContain(">2025年12月20日</time>"); // an earlier year is told
     expect(out.indexOf("堆肥")).toBeLessThan(out.indexOf("園藝入門"));
     expect(out).toContain('class="s-year__label">2025</h3>'); // by year
     expect(out).toContain('href="/site/tag/garden/"'); // topics link to the tag page
@@ -235,18 +252,16 @@ describe("the default site reads like a notes garden", () => {
     expect(recent).not.toContain('href="/site/tag-garden"');
   });
 
-  it("article: meta is the date and reading time, a contents list left, side notes right, backlinks with their sentence and neighbours at the end", () => {
+  it("article: meta is the date and reading time, the tree and contents beside the text, footnotes under it, backlinks with their sentence and neighbours at the end", () => {
     const a = article(d);
-    expect(a).toContain('data-box="note.left"');
+    expect(a).toContain('class="s-tree"');
     expect(a).toContain('class="s-toc"');
-    expect(a).toContain('data-box="note.right"');
-    expect(a).toContain("s-sidenotes");
     expect(a).toContain("第一個註腳。");
     expect(a).toContain('class="s-backlinks"');
     expect(a).toContain("s-backlinks__context");
     expect(a).toContain('rel="prev"');
     expect(a).toContain("約 1 分鐘讀完");
-    expect(a).not.toContain("s-article__tags"); // the default look is 日期・閱讀時間
+    expect(body(a).match(/href="\/site\/tag\/garden\/"/g)).toHaveLength(1); // the shortcut back to the tag's list
   });
 
   it("tag page: the description, the notes by year, and a feed for only this tag", () => {
@@ -293,17 +308,15 @@ describe("a widget with nothing to show draws nothing", () => {
     expect(home(bare)).not.toContain("s-box");
   });
 
-  it("contents need three headings; side notes need footnotes; backlinks need links in", () => {
+  it("contents need three headings; backlinks need links in", () => {
     const d = data();
     const few = node("few", "短文", "# 短文\n\n## 一\n\n## 二\n\n內文");
     const three = node("three", "三節", "# 三節\n\n## 一\n\n## 二\n\n## 三\n\n內文");
     const all = { ...d, nodes: [...d.nodes, few, three] };
     expect(article(all, "few")).not.toContain("s-toc");
     expect(article(all, "three")).toContain("s-toc");
-    expect(article(all, "few")).not.toContain("s-sidenotes");
-    expect(article(all, "guide")).toContain("s-sidenotes");
     expect(article(all, "seed")).not.toContain("s-backlinks");
-    expect(articleFacts(all, all.nodes.find((n) => n.id === "three")!).headings).toBe(3);
+    expect(articleContent(all, all.nodes.find((n) => n.id === "three")!).toc).toHaveLength(3);
   });
 
   it("the light/dark button shows only when the site follows the reader's system", () => {
@@ -367,17 +380,6 @@ describe("widgets", () => {
     expect(home(data({ boxes: { "home.hero": { widget: "subscribe", variant: "rss" } } }))).toContain('href="/site/feed.xml"');
   });
 
-  it("footnotes are read in the order the text refers to them", () => {
-    expect(footnotesOf("a[^2] b[^1]\n\n[^1]: one\n[^2]: two").map((f) => f.label)).toEqual(["2", "1"]);
-    expect(footnotesOf("no notes")).toEqual([]);
-    expect(footnotesOf("a[^x]\n\n[^x]: first\n    continued").map((f) => f.text)).toEqual(["first continued"]);
-  });
-
-  it("a footnote-shaped line inside a code block is code, not a footnote", () => {
-    expect(footnotesOf("a[^x]\n\n```\n[^x]: in code\n```")).toEqual([]);
-    expect(footnotesOf("a[^x]\n\n[^x]: real\n\n```\n[^y]: in code\n```").map((f) => f.label)).toEqual(["x"]);
-  });
-
   it("the footnote section of the text speaks the site's language, not English", () => {
     const zh = article(data());
     expect(zh).toContain("註腳");
@@ -388,21 +390,9 @@ describe("widgets", () => {
 });
 
 describe("folding on a narrow screen", () => {
-  const a = article(data());
-
-  it("the side boxes sit before and after the article in the markup, marked with how they fold", () => {
-    expect(a.indexOf('data-box="note.left"')).toBeLessThan(a.indexOf("s-article__title"));
-    expect(a.indexOf('data-box="note.right"')).toBeGreaterThan(a.indexOf("s-article__body"));
-    expect(a).toContain('data-box="note.left" data-fold="hide"');
-    expect(a).toContain('data-box="note.right" data-fold="after"');
-    expect(a).toContain("s-w--narrow-hide"); // contents and side notes: not drawn narrow, in either box
-  });
-
-  it("folds with CSS only: a container query, no script", async () => {
-    const { readFileSync } = await import("node:fs");
-    const sheet = readFileSync("src/components/siteFrame/siteFrame.css", "utf8");
-    expect(sheet).toMatch(/@container site \(min-width: 1280px\)/);
-    expect(sheet).toMatch(/\.s-article-layout > \.s-box--note-left \{ display: none; \}/);
+  it("folds with CSS and native disclosures only, no script", () => {
+    const a = article(data());
+    expect(a).toContain("s-space-fold");
     expect(a.replace(/<script type="application\/json"[\s\S]*?<\/script>/g, "")).not.toContain("<script"); // only the link-preview data
   });
 });

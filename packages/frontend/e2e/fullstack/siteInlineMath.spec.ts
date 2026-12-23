@@ -151,8 +151,9 @@ test("inline formulas stay text on the line: short ones never scroll, long ones 
     `998. long-ol one $${LONG_TEXT}$\n999. two\n1000. three`,
   ];
   const note = await makeSiteNote(`InlineMath${Date.now()}`, lines.join("\n\n"));
-  const publish = async (space: boolean) => {
-    await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space } });
+  const footnoted = await makeSiteNote(`FootnoteMath${Date.now()}`, `A sentence[^long].\n\n[^long]: ${"$"}${LONG_TEXT}${"$"}`);
+  const publish = async () => {
+    await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
     await publishSite(page.request);
     const res = await page.request.get(`/site/${note.slug}`);
     expect(res.ok()).toBe(true);
@@ -160,20 +161,22 @@ test("inline formulas stay text on the line: short ones never scroll, long ones 
   };
   const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
   try {
-    for (const space of [true, false]) {
-      const url = await publish(space);
-      for (const width of [1280, 390]) {
-        const context = await browser.newContext({ viewport: { width, height: 844 }, storageState: { cookies: [], origins: [] } });
-        const tab = await context.newPage();
-        await tab.goto(url);
-        await tab.evaluate(() => document.fonts.ready.then(() => true));
-        check(await measure(tab, ".s-article__body"), `${space ? "space layout" : "plain article"} at ${width}`);
-        await context.close();
-      }
+    const url = await publish();
+    for (const width of [1280, 390]) {
+      const context = await browser.newContext({ viewport: { width, height: 844 }, storageState: { cookies: [], origins: [] } });
+      const tab = await context.newPage();
+      await tab.goto(url);
+      await tab.evaluate(() => document.fonts.ready.then(() => true));
+      check(await measure(tab, ".s-article__body"), `published article at ${width}`);
+      // The same formula in a footnote (issue 3078: it once sat in a side column and widened the page).
+      await tab.goto(new URL(`/site/${footnoted.slug}`, url).href);
+      await expect(tab.locator(".s-article__body section.footnotes .katex")).toBeVisible();
+      expect(await tab.evaluate(() => document.documentElement.scrollWidth - innerWidth), `footnote at ${width}`).toBeLessThanOrEqual(1);
+      await context.close();
     }
     // The note preview in the app: the same blocks, the same rule.
     for (const width of [1280, 390]) {
-      const context = await browser.newContext({ viewport: { width, height: 844 }, baseURL: new URL(await publish(true)).origin, storageState: await page.context().storageState() });
+      const context = await browser.newContext({ viewport: { width, height: 844 }, baseURL: new URL(url).origin, storageState: await page.context().storageState() });
       const tab = await context.newPage();
       await ready(tab, `/?view=notes&node=${note.id}`);
       await switchNoteView(tab, "preview");

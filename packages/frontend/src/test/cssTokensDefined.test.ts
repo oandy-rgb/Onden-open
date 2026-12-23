@@ -12,9 +12,10 @@ import { dirname, join, relative, resolve } from "node:path";
 // CSS, TS/TSX and Astro sources for var() references and fails on any name
 // that no stylesheet, inline style or setProperty() call defines.
 //
-// It also keeps the published site on its own tokens (styles/site-tokens.css):
-// a published stylesheet may not read a name that only the app's token files
-// define, or re-theming the app would restyle published sites again.
+// It also keeps the old free-form home page on its own tokens (styles/site-tokens.css):
+// a stylesheet it loads may not read a name that only the app's token files
+// define, or re-theming the app would restyle it. Every other page of a site is
+// meant to follow the app (siteReading.css, noteText.css).
 
 const here = dirname(fileURLToPath(import.meta.url));
 const srcDir = resolve(here, "..");
@@ -46,12 +47,11 @@ const ALLOWED_NAMES = new Set([
 /** The app's token files. The published site must not depend on them. */
 const APP_TOKEN_FILES = ["styles/theme-tokens.css", "styles/tokens.css"];
 const SITE_TOKEN_FILE = "styles/site-tokens.css";
-/** Stylesheets the published site loads besides its own frame. */
+/** Stylesheets the old free-form home page loads besides its own frame. */
 const PUBLISHED_CSS = [
   "styles/published-site.css",
   "components/MarkdownRenderer.css",
   "components/HeadingBar.css",
-  "components/siteFrame/siteReading.css",
   "components/StepsFigure.css", // the steps figure is drawn on the site too
 ];
 

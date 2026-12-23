@@ -1,13 +1,15 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   Published-site tokens — the published site's OWN token set.
+   Old home page tokens — the frozen token set of the free-form home page.
 
-   A published site must not change when the app is re-themed. Until this file
+   The pages of a published site follow the app (tokens.css, with the colours the
+   publisher had: @onden/site pageVars). The old free-form home page is the author's
+   own content and must not change when the app is re-themed. Until this file
    the site read the app's live tokens (theme-tokens.css), so any app palette,
    font or radius change silently restyled every published site. Here is a
    frozen copy of the values the site rendered on 2026-10-19 (the app's light
    theme then), written as literals so nothing resolves back to an app token.
 
-   Scope: html.onden-site, the server-rendered site pages (pages/site/*.astro).
+   Scope: html.onden-old-home, the server-rendered free-form home page only.
 
    The names are the ones published CSS already reads (published-site.css,
    MarkdownRenderer.css, siteFrame.css), so no published rule changed.
@@ -15,10 +17,10 @@
    defined here, so a published rule can never fall through to an app token
    again.
 
-   To restyle published sites on purpose, edit THIS file.
+   To restyle old home pages on purpose, edit THIS file.
    ────────────────────────────────────────────────────────────────────────── */
 
-html.onden-site {
+html.onden-old-home {
   --ac-space-2: 4px;
   --ac-space-4: 8px;
   --ac-space-5: 12px;
@@ -198,6 +200,6 @@ html.onden-site {
 
 /* Server-rendered site pages: no user settings reach them, so the base size is
    pinned to the default the site was designed at. */
-html.onden-site {
+html.onden-old-home {
   --onden-ui-font-size-base: 14px;
 }

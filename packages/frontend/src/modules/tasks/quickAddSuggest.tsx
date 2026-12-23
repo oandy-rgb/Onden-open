@@ -45,12 +45,13 @@ export function applySuggestion(text: string, token: SuggestToken, item: Suggest
 
 const limit = 6; // rows per list
 
-export function useSuggestItems(token: SuggestToken | null): SuggestItem[] {
+/** The list for the word being typed, and whether the search behind it may be missing notes (offline, text not all downloaded). */
+export function useSuggestItems(token: SuggestToken | null): { items: SuggestItem[]; mayBeIncomplete: boolean } {
   const tags = useTagRows();
   const nodes = useAllNodes();
   const trigger = token?.trigger ?? null;
   const query = token?.query ?? "";
-  const [found, setFound] = useState<{ query: string; items: SuggestItem[] } | null>(null);
+  const [found, setFound] = useState<{ query: string; items: SuggestItem[]; incomplete: boolean } | null>(null);
 
   const tagItems = useMemo<SuggestItem[]>(() => {
     if (trigger !== "#") return [];
@@ -64,17 +65,18 @@ export function useSuggestItems(token: SuggestToken | null): SuggestItem[] {
   useEffect(() => {
     if (trigger !== "@" || query === "") return;
     let current = true;
+    const controller = new AbortController(); // a newer letter replaces this request: the server stops its scan too
     const wait = setTimeout(() => {
-      reads.notes.search(query).then(({ rows }) => {
-        if (current) setFound({ query, items: rows.filter((row) => listsAsNote(row)).slice(0, limit).map(noteItem) });
-      }, () => { if (current) setFound({ query, items: [] }); });
+      reads.notes.search(query, { signal: controller.signal }).then(({ rows, bodiesMayBeMissing }) => {
+        if (current) setFound({ query, items: rows.filter((row) => listsAsNote(row)).slice(0, limit).map(noteItem), incomplete: bodiesMayBeMissing });
+      }, () => { if (current) setFound({ query, items: [], incomplete: false }); });
     }, 150);
-    return () => { current = false; clearTimeout(wait); };
+    return () => { current = false; clearTimeout(wait); controller.abort(); };
   }, [trigger, query]);
 
-  if (trigger === "#") return tagItems;
-  if (trigger === "@") return query === "" ? recent : found?.query === query ? found.items : [];
-  return [];
+  if (trigger === "#") return { items: tagItems, mayBeIncomplete: false };
+  if (trigger === "@") return query === "" ? { items: recent, mayBeIncomplete: false } : found?.query === query ? { items: found.items, mayBeIncomplete: found.incomplete } : { items: [], mayBeIncomplete: false };
+  return { items: [], mayBeIncomplete: false };
 }
 
 const noteItem = (note: { id: string; title: string }): SuggestItem =>

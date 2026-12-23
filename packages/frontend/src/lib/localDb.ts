@@ -438,6 +438,13 @@ export async function replaceStaleAttributeRows(rows: Array<{ node_id: string; k
   return call<number>("replaceStaleAttributeRows", [rows]);
 }
 
+/** Whether a download of every note body ran to the end on this device (and no slim bootstrap has brought rows without text since). */
+export async function bodiesDownloaded(): Promise<boolean> {
+  return call<boolean>("bodiesDownloaded");
+}
+export async function markBodiesDownloaded(done: boolean): Promise<void> {
+  await call<void>("markBodiesDownloaded", [done]);
+}
 /** When the mirror last stored a whole bootstrap (ms since epoch), 0 if never. */
 export async function getLastFullRefresh(): Promise<number> {
   return call<number>("getLastFullRefresh");

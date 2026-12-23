@@ -13,7 +13,7 @@ export const editionPath = (id: string, slug: string) => `/site/history/${id}/${
 
 /** Every page of the site, as paths (`/site/`, `/site/<slug>/`,
  *  `/site/tag/<slug>/`) — the notes and tag pages the pages themselves serve. */
-export function sitePagePaths(snapshot: Pick<SiteSnapshot, "nodes" | "tagSlugs" | "space">): string[] {
+export function sitePagePaths(snapshot: Pick<SiteSnapshot, "nodes" | "tagSlugs">): string[] {
   // Keep articles of one edition together. The renderer needs only one old
   // snapshot in memory, even when a note has nineteen previous releases.
   const history = new Map<string, string[]>();
@@ -26,7 +26,7 @@ export function sitePagePaths(snapshot: Pick<SiteSnapshot, "nodes" | "tagSlugs" 
     }
   }
   return [
-    "/site/", recentPath, ...(snapshot.space ? [graphPath] : []),
+    "/site/", recentPath, graphPath,
     ...snapshot.nodes.map((n) => `/site/${n.slug}/`),
     ...[...history.values()].flat(),
     ...snapshot.tagSlugs.map((slug) => `/site/tag/${slug}/`),

@@ -17,7 +17,7 @@
 
 import { q } from "../db.js";
 import { sqlIdentifier } from "../sqlText.js";
-import { MANUAL_ORDER_N_ASC, MANUAL_ORDER_N_DESC, UNSORTED_ORDER_N } from "./orderKeys.js";
+import { MANUAL_KEY_N_ASC, MANUAL_KEY_N_DESC, MANUAL_TIE_N_ASC, MANUAL_TIE_N_DESC, UNSORTED_ORDER_N } from "./orderKeys.js";
 import { memberTagIds, memberTagIdsNamed } from "./tagHierarchy.js";
 
 import { appendFilterClauses, type FilterClause } from "./filter/index.js";
@@ -144,10 +144,14 @@ export async function runWorkspaceQuery(
   // Sorts — built-in columns by name (whitelist); any other field by its typed
   // attribute value (attributeSortSql: number, then date, then text; missing last).
   const orderParts: string[] = [];
+  const ties: string[] = []; // after every sort the view sets (orderKeys.ts, the manual order's two parts)
   for (const s of query.sorts) {
     const dir = s.dir === "desc" ? "DESC" : "ASC";
-    if (SORT_WHITELIST.has(s.field)) {
-      orderParts.push(s.field === "sort_order" ? (dir === "DESC" ? MANUAL_ORDER_N_DESC : MANUAL_ORDER_N_ASC) : `n.${sqlIdentifier(s.field)} ${dir} NULLS LAST`);
+    if (s.field === "sort_order") {
+      orderParts.push(dir === "DESC" ? MANUAL_KEY_N_DESC : MANUAL_KEY_N_ASC);
+      ties.push(dir === "DESC" ? MANUAL_TIE_N_DESC : MANUAL_TIE_N_ASC);
+    } else if (SORT_WHITELIST.has(s.field)) {
+      orderParts.push(`n.${sqlIdentifier(s.field)} ${dir} NULLS LAST`);
     } else {
       orderParts.push(...attributeSortSql(s.field, dir, params, "n"));
     }
@@ -157,7 +161,7 @@ export async function runWorkspaceQuery(
   // Equal sort values would leave the order of their rows to the planner, and
   // each page is its own query: "load more" could repeat or skip them. The id
   // is the unique last key (nodeQuery.ts does the same).
-  else orderParts.push(`n.id ASC`);
+  else orderParts.push(...ties, `n.id ASC`);
 
   // Route callers parse ?limit/&offset with services/paging.parsePage; this
   // clamp keeps internal callers (agent tools) in range too.

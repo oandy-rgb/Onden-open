@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { encodePlace, isGoogleMapsLink, isPlaceShortLink, decodePlace, placeMapsUrl, readPlaceLink, readResolvedPlaceLink, PLACE_ATTR } from "./place.js";
+import { encodePlace, isGoogleMapsLink, isPlaceShortLink, decodePlace, placeMapsUrl, readPlaceLink, readResolvedPlaceLink, readImportedPlace, PLACE_ATTR } from "./place.js";
 
 // Samples are links of the shapes Google Maps hands out (web address bar, the share sheet of the Android and iOS apps,
 // the documented Maps URLs API). Coordinates are those of real places in Taiwan.
@@ -133,5 +133,23 @@ describe("the stored value", () => {
 
   it("「在地圖開啟」 is Google Maps' search link for the coordinates", () => {
     expect(placeMapsUrl({ lat: 25.0339639, lng: 121.5644722 })).toBe("https://www.google.com/maps/search/?api=1&query=25.033964,121.564472");
+  });
+});
+
+describe("readImportedPlace: a `location` of an imported file", () => {
+  it("reads any pair of coordinates, and nothing else", () => {
+    const at = { lat: 25.033964, lng: 121.564472 };
+    for (const value of [["25.033964", "121.564472"], "25.033964, 121.564472", "[25.033964, 121.564472]", ["25.033964,121.564472"], ["121.564472", "25.033964"]])
+      expect(readImportedPlace(value), String(value)).toEqual(at);
+    for (const value of [undefined, "", "台北", ["台北", "信義"], ["1", "2", "3"], "500, 900", "25.03"])
+      expect(readImportedPlace(value), String(value)).toBeNull();
+  });
+
+  it("a field of very many spaces is answered at once, and spaces between two coordinates do not hide them", () => {
+    const spaces = " ".repeat(200_000);
+    const start = performance.now();
+    expect(readImportedPlace(`1${spaces}x`)).toBeNull();
+    expect(readImportedPlace(`25${spaces}121`)).toEqual({ lat: 25, lng: 121 });
+    expect(performance.now() - start).toBeLessThan(1000); // about 40 s before the spaces were collapsed
   });
 });

@@ -104,7 +104,7 @@ test("wrapped tasks keep the note preview's text column and nested lists keep it
   for (const width of [1280, 390, 320]) reference.set(width, await measure(page, "app", width));
   await page.setViewportSize({ width: 1280, height: 844 });
   await switchNoteView(page, "edit");
-  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } });
+  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
   await publishSite(page.request);
   const reader = await browser.newContext({ javaScriptEnabled: false, storageState: { cookies: [], origins: [] } });
   try {

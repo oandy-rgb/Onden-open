@@ -6,21 +6,11 @@
 //   --onden-ui-font-family-ui      the interface; always the default (it follows the system)
 //   --onden-ui-font-family-editor  note text; the old 「編輯器字型」 setting when the body font is the default
 
+import { NOTE_FONTS, NOTE_FONT_STACKS, type NoteFont } from "@onden/site/appLook";
 import { PREFS, getPref, getPrefJson, settingPref } from "./prefs";
 import { setRootStyle } from "./documentAccess";
 
-/** The built-in note faces (Settings › Notes › 字體), in the order the cards show them. */
-export const NOTE_FONTS = ["sans", "serif", "kai", "mono"] as const;
-export type NoteFont = (typeof NOTE_FONTS)[number];
-
-/** The note faces, by token. Kai and monospace also list a Chinese face behind them, so a glyph
- *  the face lacks is never a box. */
-export const NOTE_FONT_STACKS: Record<NoteFont, string> = {
-  serif: "var(--ac-font-serif)",
-  sans: "var(--ac-font-sans)",
-  kai: "var(--ac-font-kai), var(--ac-font-serif)",
-  mono: "var(--ac-font-mono), var(--ac-font-sans)",
-};
+export { NOTE_FONTS, NOTE_FONT_STACKS, type NoteFont };
 
 /** The chosen built-in note face: `note.font`, else the older 「編輯器字體」, else serif. */
 export function readNoteFont(): NoteFont {

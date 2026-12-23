@@ -3,7 +3,7 @@
 // frame when the snapshot loaded, a plain "unavailable" when it did not.
 import SiteLayout from "./SiteLayout.astro";
 import { makeT } from "./templates";
-import type { SiteData } from "./siteFrame";
+import { NotFoundFrame, type SiteData } from "./siteFrame";
 
 interface Props { data: SiteData | null; canonical: string }
 const { data, canonical } = Astro.props;
@@ -13,10 +13,12 @@ const brand = (data?.site.brand as string | undefined) ?? data?.title ?? "Onden"
 
 {data ? (
   <SiteLayout data={data} pageTitle={`${t("pageNotFound")} — ${brand}`} canonical={canonical} variant="index">
-    <div class="s-frame-notfound">
-      <h1>{t("pageNotFound")}</h1>
-      <p><a href="/site/">{t("backHome")}</a></p>
-    </div>
+    <NotFoundFrame data={data}>
+      <div class="s-recent s-frame-notfound">
+        <h1>{t("pageNotFound")}</h1>
+        <p><a href="/site/">{t("backHome")}</a></p>
+      </div>
+    </NotFoundFrame>
   </SiteLayout>
 ) : (
   <html class="onden-site" lang="zh-TW">

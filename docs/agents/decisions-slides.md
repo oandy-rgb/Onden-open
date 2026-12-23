@@ -13,9 +13,9 @@
 
 ## 批 0：外觀共用層
 
-- 簡報的外觀走 `@onden/site/look`（`packages/site/src/look.ts`）：`deckVars(style)` 用網站同一份 `STYLE_PRESETS`／`styleVars`，
-  只把字級換成 1920×1080 畫布上的固定 px（基準＝網站基準 × 2.5，約 43px；設計文件原定 1.9，實畫後內文太小，調高）。步驟 −1（放不下時的「縮一級」）不低於 28px，標題（step 2）不低於 48px。
-- 簡報程式碼只准 import `@onden/site/look`（守門 `look.guard.test.ts`）；那個出口只 import `style.ts`、`palette.ts` 與型別，不進 registry、驗證、React、Puck。
+- 簡報的外觀走 `@onden/site/look`（`packages/site/src/look.ts`）：`deckVars(style)` 的字級、間距用氣質（`STYLE_PRESETS`／`styleVars`），
+  顏色和筆記字體和網站頁面同一套（`pageColorVars`，網站的 `design.app_look`）。字級換成 1920×1080 畫布上的固定 px（基準＝網站基準 × 2.5，約 43px；設計文件原定 1.9，實畫後內文太小，調高）。步驟 −1（放不下時的「縮一級」）不低於 28px，標題（step 2）不低於 48px。
+- 簡報程式碼只准 import `@onden/site/look`（守門 `look.guard.test.ts`）；那個出口只 import `style.ts`、`palette.ts`、`appLook.ts`、`choices.ts`、`inherit.ts` 與型別，不進 registry、設計驗證、React、Puck。
 - **網站輸出不變**由 `look.golden.test.ts` 保證：4 種風格 × 6 個色票 × 3 種亮暗的 `styleCss` 輸出是快照，差一個字元就紅。要改網站外觀，必須在同一個變更更新快照並說明。
 
 ## 批 1：簡報視角（第 0 層）
@@ -46,8 +46,13 @@
   28px 仍**橫向**放不下時才放寬（只太高時不放寬，因為沒有幫助）：`relax` 1＝短儲存格也允許換行（4 欄各 14 字、12 欄各 6 字這類），再不行 `relax` 2＝`overflow-wrap: anywhere`（長網址可斷）；平時只用 `break-word`，英文單字不會被從中間斷開。畫面上是 `data-relax`。圖＋表格的頁（media 版型）溢出時提議「段落」（表格全寬）；
   media 的 grid 列固定為區域高、內文 `max-height: 100%`，否則內容撐高列而量不到溢出。兩欄（compare）：兩欄一樣重（拿掉第二欄固定強調 `sv-col-strong`）；`.sv-cols` 的 grid 列固定為區域高、`.sv-col` `box-sizing: border-box; min-height: 0`，否則欄比區域高 1px 時（量測容差 1px 放行）下邊框被裁掉。PPTX：表頭的強調色下緣（與其他邊不同的下邊框）另輸出一條線。表頭加 15 列在最小字放得下（`.sv-shrunk-2` 的格子上下留白 0.06em）；超過約 15 列仍會被切底並提示；表格不是 PowerPoint 原生表格。
   `SlideView` 在投影片從「還沒畫出」（播放模式的 `<dialog>` 開啟前）變成有尺寸時重量，否則播放模式從不縮小。真瀏覽器檢查：`npm run e2e:slides`（`slideTables.mjs`、`slideTablesPptx.mjs`、`slideColumns.mjs`）。已知：投影片第一次量測時字型還沒載完會讓縮放／放寬步數與載完後不同（只會更保守，不會切掉）。
-- **主題**：跟網站一樣（即時跟著網站的風格、主色、亮暗；沒有網站設計就用安靜＋預設主色＋跟隨 Onden）／深色（同網站、一律深色）／紙本（紙本風格、網站主色、一律淺色）。
-  對應在 `theme.ts` 的 `themeStyle`，是暫定值，看過畫面後可調。
+- **主題**：跟網站一樣（網站的顏色、筆記字體、亮暗；網站跟隨訪客時跟隨 Onden）／深色（同網站、一律深色）／紙本（網站的顏色、紙本的襯線字與字級、一律淺色）。
+  對應在 `theme.ts` 的 `themeStyle`。筆記自己選的主題（`slides_data.theme`）不受下面的顏色設定影響：深色仍是深色、紙本仍是淺色襯線。
+  網站本身是淺色且用襯線字時，紙本和跟網站一樣看起來幾乎相同。
+- **顏色往上找**（`@onden/site` 的 `inherit`）：簡報自己的顏色（網站畫面「外觀」→「簡報顏色」，存在 `design.slides_colors`，只存改過的那幾個）→
+  網站的 `design.app_look` → 網站沒選過時用這台裝置的 App 外觀（第一次發布帶上的那一份，`lib/appLook.ts`）。
+  已知限制：網站沒在畫面上選過顏色、而上次是另一台裝置用不同顏色發布的，簡報跟的是這台裝置。在網站畫面選一次就一致。
+  `slides_colors` 只在 App 內用，不隨發布凍結。
 - 沒有編輯權的人能看、能播，版型與主題按鈕停用。手機：大圖在上、縮圖橫排在下，版型與主題用底部面板（`Popover`／`Menu` 的 `sheet`）。
 
 ## 批 0–2 第二輪審查後的決定（2026-10-31）

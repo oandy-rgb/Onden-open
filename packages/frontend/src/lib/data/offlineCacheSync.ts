@@ -7,7 +7,7 @@ import { applyPatch, isUuid, type TextPatch } from "@onden/markdown";
 import { api, readWithDeadline } from "../api";
 import { getAppState } from "../appStore";
 import { backendReachable, prefersSavedData } from "../browserNetwork";
-import { getNodeAttribute, missingBodyIds, storeDownloadedBodies, fillAttributeRows, planDrawings, replaceStaleAttributeRows } from "../localDb";
+import { getNodeAttribute, missingBodyIds, markBodiesDownloaded, storeDownloadedBodies, fillAttributeRows, planDrawings, replaceStaleAttributeRows } from "../localDb";
 
 import { onIdle } from "./syncIdle";
 import { registerModuleState } from "../moduleState";
@@ -33,16 +33,20 @@ export function downloadBodiesForOffline(): Promise<void> {
       // The server refuses a batch with a non-UUID id (400): leave such a
       // (legacy, local-only) row out rather than stall the download on it.
       const ids = page.ids.filter((id) => isUuid(id));
-      if (page.ids.length === 0) return;
-      if (ids.length === 0) { if (page.next === null) return; cursor = page.next; continue; }
+      if (page.ids.length === 0) break;
+      if (ids.length === 0) { if (page.next === null) break; cursor = page.next; continue; }
       const res = await readWithDeadline((signal) => api<{ bodies: Array<{ id: string; markdown: string }> }>("/api/sync/bodies", {
         method: "POST", body: JSON.stringify({ ids }), signal,
       }));
       await storeDownloadedBodies(res.bodies);
-      if (page.next === null) return;
+      if (page.next === null) break;
       cursor = page.next;
       await new Promise<void>((resolve) => onIdle(resolve));
     }
+    // Every page was asked for: this device now holds all the text the server has for it. (A row that is not asked for, or that the
+    // server sends no text for, stays empty for good; counting rows would call this device incomplete forever.) The search says so
+    // offline (reads.notes.search: bodiesMayBeMissing); a slim bootstrap that brings rows without text takes the mark back.
+    await markBodiesDownloaded(true);
   })().catch(() => {}).finally(() => { bodyDownload = null; });
   return bodyDownload;
 }

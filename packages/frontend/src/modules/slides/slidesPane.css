@@ -53,8 +53,10 @@
   .sp-end { align-items: center; }
   .sp-tools { justify-content: flex-start; gap: var(--ac-space-2); }
   .sp-tools .ui-btn { min-width: var(--ac-tap); min-height: var(--ac-tap); }
-  .sp-thumb { flex-direction: column; align-items: stretch; width: 112px; }
+  /* No wrapping in a column: a wrapped one sizes the picture before it has a width, so it gets no height. */
+  .sp-thumb { flex-direction: column; flex-wrap: nowrap; align-items: stretch; width: 112px; }
   .sp-thumb-n { width: auto; text-align: left; }
+  .sp-thumb-pic { flex: none; }
   .sp-replace {
     order: 3; position: sticky; bottom: var(--ac-space-2); z-index: var(--z-local-1);
     padding: var(--ac-space-2) var(--ac-space-4); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg);

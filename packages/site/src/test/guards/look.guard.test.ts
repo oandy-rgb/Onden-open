@@ -16,10 +16,10 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe("@onden/site/look", () => {
-  it("imports only style.ts, palette.ts and design.ts (types)", () => {
+  it("imports only the look's own pure files and design.ts (types)", () => {
     const text = code(readFileSync(join(PACKAGES, "site/src/look.ts"), "utf8"));
     const from = [...text.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
-    expect(from.sort()).toEqual(["./design.js", "./design.js", "./style.js", "./style.js"]);
+    expect([...new Set(from)].sort()).toEqual(["./appLook.js", "./choices.js", "./design.js", "./inherit.js", "./palette.js", "./style.js"]);
   });
   it("is the only part of @onden/site the slides module imports", () => {
     const dir = join(PACKAGES, "frontend/src/modules/slides");

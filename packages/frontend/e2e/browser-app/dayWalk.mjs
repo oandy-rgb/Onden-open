@@ -45,8 +45,7 @@ const TODAY = [
   s.uploadsPdf({ makePdf, fileName: "lecture-notes.pdf" }),
   s.looksAtTasksPage,
   s.searchFindsByBodyWord({ query: s.BODY_WORD }),
-  // One character finds less than two today (the search needs two); #1786 changes that.
-  s.searchFindsByBodyWord({ query: s.BODY_WORD[0], expectFailReason: "一個字的搜尋只列最近筆記、不搜內文（修正在 PR #1786）" }),
+  s.searchFindsByBodyWord({ query: s.BODY_WORD[0] }),
   s.drawsOneStroke,
   s.enlargesAndRestores,
   s.reloadKeepsNoteTabAndInk,

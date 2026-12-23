@@ -3,7 +3,7 @@ import { noiseRecording, recording } from "./siteRecording.mjs";
 import { downloadSite, measureSiteDownload, readOfflineSite } from "./siteArchive";
 import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { test } from "./siteFixture";
+import { publishSomeHierarchy, test } from "./siteFixture";
 import { hostDefaultDesign } from "./hostContract";
 import { PAGE, keepOffSite, publishSite, ready, saveSiteDesign, switchNoteView } from "./helpers";
 
@@ -52,6 +52,7 @@ async function upload(page: Page, name: string, mimeType: string, buffer: Buffer
 }
 
 test("a lesson with audio, an image and video works in preview, the scriptless space and the unpacked offline site", async ({ page, browser, makeSiteNote }, info) => {
+  await publishSomeHierarchy(makeSiteNote);
   test.setTimeout(90000);
   const title = `Lesson${Date.now()}`;
   const wav = recording();
@@ -105,7 +106,7 @@ test("a lesson with audio, an image and video works in preview, the scriptless s
   await check(page, "app");
   await page.setViewportSize({ width: 1280, height: 844 });
   await switchNoteView(page, "edit");
-  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } });
+  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
   await publishSite(page.request);
   const reader = await browser.newContext({ javaScriptEnabled: false, storageState: { cookies: [], origins: [] } });
   try {
@@ -141,7 +142,7 @@ test("two articles and their earlier editions share one recording until its owne
   const stamp = Date.now();
   const owner = await makeSiteNote(`Lecture${stamp}`, `Lesson\n\n![Lecture](${url})`);
   const other = await makeSiteNote(`Review${stamp}`, `Review\n\n![Replay](${url})`);
-  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } });
+  await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
   await publishSite(page.request);
   const { id } = await (await page.request.get("/api/site")).json() as { id: string };
   const paths = (slug: string) => [`site/${slug}/index.html`, `site/history/${id}/${slug}/index.html`];
@@ -213,7 +214,7 @@ test.describe("static download size", () => {
         notes.push({ slug: note.slug, source });
       }
       expect(files.size).toBe(mode === "none" ? 0 : mode === "shared" ? 1 : 4);
-      await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false, space: true } });
+      await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
       const releases: string[] = [];
       for (let edition = 1; edition <= 3; edition++) {
         await publishSite(page.request);

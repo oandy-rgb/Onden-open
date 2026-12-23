@@ -51,7 +51,7 @@ html.onden-site { background: var(--f-bg); }
 .s-frame-tagline { margin: 0; flex-basis: 100%; order: 2; font-size: 0.85em; color: var(--f-muted); }
 .s-frame-nav { display: flex; flex-wrap: wrap; gap: 0.2em var(--s-space); margin-inline-start: auto; }
 .s-frame-nav a { text-decoration: none; font-size: 0.95em; }
-.s-frame-nav a, .s-frame-brand, .s-recent .s-list--notes li > a {
+.s-frame-nav a, .s-frame-brand {
   display: inline-flex; align-items: center; min-block-size: var(--onden-tap); overflow-wrap: anywhere;
 }
 .s-frame-nav a:hover { text-decoration: underline; }
@@ -121,25 +121,26 @@ html.onden-site { background: var(--f-bg); }
 .s-search__empty { margin: 0; padding: 0.8em; color: var(--f-muted); font-size: 0.9em; }
 .s-search__mark { background: color-mix(in srgb, var(--s-accent) 28%, transparent); color: inherit; border-radius: 2px; }
 
-/* ── Prose: note text (home notes, article body, tag description) ──────── */
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) { font-size: var(--s-base); line-height: var(--s-leading, 1.8); overflow-wrap: anywhere; }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) :is(h1, h2, h3, h4) { font-family: var(--s-font-h); font-weight: var(--s-weight-h, 700); line-height: 1.3; color: var(--f-fg); }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) h1 { font-size: var(--s-step2); margin: 1.6em 0 0.6em; }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) h2 { font-size: var(--s-step2); margin: 1.6em 0 0.5em; }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) h3 { font-size: var(--s-step1); margin: 1.4em 0 0.4em; }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) h4 { font-size: 1em; margin: 1.2em 0 0.3em; }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) p { margin: 0 0 1em; }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) :is(ul, ol) { margin: 0 0 1em; padding-inline-start: 1.5em; }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) ul { list-style: disc; }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) ol { list-style: decimal; }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) blockquote { margin: 0 0 1em; padding: 0.2em 1em; border-inline-start: 3px solid var(--s-accent); color: var(--f-muted); }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) :is(code, pre) { font-family: var(--onden-font-mono, ui-monospace, monospace); font-size: 0.9em; }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) :not(pre) > code { background: var(--f-surface); padding: 0.1em 0.4em; border-radius: calc(var(--s-radius) / 2); }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) pre { background: var(--f-surface); padding: 0.9em 1.1em; border-radius: var(--s-radius); overflow-x: auto; margin: 0 0 1em; }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) img { max-inline-size: 100%; block-size: auto; border-radius: var(--s-radius); }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) hr { border: 0; border-block-start: 1px solid var(--f-line); margin: 2em 0; }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) table { border-collapse: collapse; margin: 0 0 1em; display: block; overflow-x: auto; }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) :is(th, td) { border: 1px solid var(--f-line); padding: 0.35em 0.7em; }
+/* ── Prose: note text on the old free-form home page. Every other page reads
+   note text as the app does (components/noteText.css). ───────────────── */
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) { font-size: var(--s-base); line-height: var(--s-leading, 1.8); overflow-wrap: anywhere; }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) :is(h1, h2, h3, h4) { font-family: var(--s-font-h); font-weight: var(--s-weight-h, 700); line-height: 1.3; color: var(--f-fg); }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) h1 { font-size: var(--s-step2); margin: 1.6em 0 0.6em; }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) h2 { font-size: var(--s-step2); margin: 1.6em 0 0.5em; }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) h3 { font-size: var(--s-step1); margin: 1.4em 0 0.4em; }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) h4 { font-size: 1em; margin: 1.2em 0 0.3em; }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) p { margin: 0 0 1em; }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) :is(ul, ol) { margin: 0 0 1em; padding-inline-start: 1.5em; }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) ul { list-style: disc; }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) ol { list-style: decimal; }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) blockquote { margin: 0 0 1em; padding: 0.2em 1em; border-inline-start: 3px solid var(--s-accent); color: var(--f-muted); }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) :is(code, pre) { font-family: var(--onden-font-mono, ui-monospace, monospace); font-size: 0.9em; }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) :not(pre) > code { background: var(--f-surface); padding: 0.1em 0.4em; border-radius: calc(var(--s-radius) / 2); }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) pre { background: var(--f-surface); padding: 0.9em 1.1em; border-radius: var(--s-radius); overflow-x: auto; margin: 0 0 1em; }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) img { max-inline-size: 100%; block-size: auto; border-radius: var(--s-radius); }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) hr { border: 0; border-block-start: 1px solid var(--f-line); margin: 2em 0; }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) table { border-collapse: collapse; margin: 0 0 1em; display: block; overflow-x: auto; }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) :is(th, td) { border: 1px solid var(--f-line); padding: 0.35em 0.7em; }
 /* The copy button of a code block needs script: SiteCopyCode sets .s-js. */
 .site-scope .md-codeblock-copy { display: none; }
 .s-js .site-scope .md-codeblock-copy { display: inline-block; }
@@ -158,18 +159,15 @@ html.onden-site { background: var(--f-bg); }
 .dg-label,.dg-edge-label,.dg-group-label{fill:currentColor;stroke:none}
 .dg-edge-label{paint-order:stroke;stroke:var(--f-bg);stroke-width:5;stroke-linejoin:round;font-size:.9em}
 .dg-group-label{opacity:.75;font-size:.9em}
-.site-scope a.published-inline-link { color: var(--s-link); text-decoration: underline; text-underline-offset: 0.2em; font: inherit; }
+.site-scope :where(.s-home:not(.s-home--boxes)) a.published-inline-link { color: var(--s-link); text-decoration: underline; text-underline-offset: 0.2em; font: inherit; }
 span.published-inline-link { opacity: 0.7; }
-.site-scope :is(.s-prose, .s-article__body, .s-note__body) a:not(.published-inline-link) { color: var(--s-link); }
+.site-scope :where(.s-home:not(.s-home--boxes)) :is(.s-prose, .s-note__body) a:not(.published-inline-link) { color: var(--s-link); }
 
 /* ── Article frame ─────────────────────────────────────────────────────
-   Boxes: note.left / note.right are side columns when the page is wide
-   (container query: the folds follow the page's own width, so the website screen's
-   phone and tablet previews fold like a real narrow screen); narrow, the left box is
-   not drawn and the right box follows the article. A widget marked narrow-hide
-   (contents, side notes) is not drawn narrow in either box. */
+   The columns (note tree, text, contents) are siteReading.css. The page is a
+   container, so they fold by its own width: the website screen's phone and
+   tablet previews fold like a real narrow screen. */
 .site-scope { container: site / inline-size; }
-.s-article-layout { display: grid; gap: var(--s-space); grid-template-columns: minmax(0, 1fr); justify-items: center; }
 .s-article { inline-size: min(100%, var(--s-measure, 34em)); min-inline-size: 0; font-size: var(--s-base); }
 .s-article__cover { inline-size: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border-radius: var(--s-radius); margin-block-end: var(--s-space); }
 .s-article__head { margin-block-end: var(--s-space); }
@@ -197,35 +195,10 @@ span.published-inline-link { opacity: 0.7; }
 .s-prevnext a span { font-size: 0.8em; color: var(--f-muted); }
 .s-prevnext__next { text-align: end; margin-inline-start: auto; }
 
-.s-article-layout > .s-box--note-left, .s-article-layout > .s-box--note-right { font-size: 0.85em; min-inline-size: 0; }
-.s-article-layout > .s-box--note-left { display: none; }
-.s-article-layout > .s-box--note-right { inline-size: min(100%, var(--s-measure, 34em)); }
-.s-w--narrow-hide { display: none; }
-.s-toc ul, .s-tree ul, .s-sidenotes ol { list-style: none; margin: 0; padding: 0; }
-.s-toc li { margin-block: 0.35em; }
+/* The note tree and the contents are lists without markers; siteReading.css draws their rows. */
+.s-toc ul, .s-tree ul { list-style: none; margin: 0; padding: 0; }
 .s-toc__sub { padding-inline-start: 1em; }
-.s-toc a { text-decoration: none; color: var(--f-muted); }
-.s-toc a:hover { color: var(--s-link); }
 .s-tree ul ul { padding-inline-start: 1em; }
-.s-tree li { margin-block: 0.3em; }
-.s-tree a { text-decoration: none; }
-.s-tree a[aria-current="page"] { color: var(--s-link); font-weight: 600; }
-.s-sidenotes ol { counter-reset: note; }
-.s-sidenotes li { counter-increment: note; margin-block: 0.6em; color: var(--f-muted); line-height: 1.55; }
-.s-sidenotes li::before { content: counter(note) "."; margin-inline-end: 0.4em; font-variant-numeric: tabular-nums; }
-.s-sidenotes li p { display: inline; margin: 0; }
-
-@container site (min-width: 1280px) {
-  .s-article-layout { justify-items: stretch; align-items: start; }
-  .s-article-layout:has(> .s-box--note-left) { grid-template-columns: 14em minmax(0, 1fr); }
-  .s-article-layout:has(> .s-box--note-right) { grid-template-columns: minmax(0, 1fr) 14em; }
-  .s-article-layout:has(> .s-box--note-left):has(> .s-box--note-right) { grid-template-columns: 14em minmax(0, 1fr) 14em; }
-  .s-article-layout .s-article { justify-self: center; }
-  .s-article-layout > .s-box--note-left, .s-article-layout > .s-box--note-right { display: block; inline-size: auto; position: sticky; inset-block-start: var(--s-space); }
-  .s-w--narrow-hide { display: revert; }
-  /* Side notes sit in the margin, so the list at the end of the text is not drawn twice. */
-  .s-article-layout:has(.s-w--sidenotes) .s-article__body :is(section[data-footnotes], .footnotes) { display: none; }
-}
 
 /* ── Tag frame ─────────────────────────────────────────────────────────── */
 .s-home--boxes, .s-tag, .s-recent, .s-article { overflow-wrap: anywhere; }
@@ -235,24 +208,27 @@ span.published-inline-link { opacity: 0.7; }
 .s-tag__title::before { content: "#"; color: var(--f-muted); margin-inline-end: 0.15em; }
 .s-recent__title { margin-block-end: var(--s-space); }
 .s-recent .s-list--notes li { border-block-start: 1px solid var(--f-line); }
-.s-recent .s-list--notes li > a { color: var(--s-link); text-decoration: underline; }
-@container (max-width: 32rem) {
-  .s-recent .s-list--notes li > .s-date { flex-basis: 100%; margin-inline-start: 0; }
-}
 .s-tag__description { color: var(--f-muted); }
 
 /* ── Boxes of the home and tag pages, and their widgets ───────────────── */
 .s-home--boxes { max-inline-size: calc(var(--s-base) * 40); margin-inline: auto; }
 .s-box--home-hero { margin-block-end: calc(var(--s-space) * 1.5); }
-.s-box--home-hero .s-intro { font-size: var(--s-step1); line-height: 1.6; }
 .s-box--home-list > .s-w { margin-block-end: calc(var(--s-space) * 1.5); }
 .s-box--tag-list, .s-box--tag-end { margin-block-start: var(--s-space); }
 .s-w__title { font-family: var(--s-font-b); font-size: 0.8em; font-weight: 600; letter-spacing: 0.04em; color: var(--f-muted); margin: 0 0 0.6em; }
 .s-list--notes { list-style: none; margin: 0; padding: 0; }
 .s-list--notes li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.8em; padding-block: 0.25em; }
-.s-list--notes li > a { text-decoration: none; }
-.s-list--notes li > a:hover { text-decoration: underline; }
+/* The name takes what the date leaves, so a long title wraps beside the date instead of pushing it down. */
+.s-row__name { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: baseline; gap: 0 0.8em; min-inline-size: 0; }
+.s-row__name > a { min-inline-size: 0; text-decoration: none; }
+.s-row__name > a:hover { text-decoration: underline; }
 .s-list--notes li > .s-date { margin-inline-start: auto; }
+/* On a phone the link is the whole name column, so all of it takes a tap. */
+@container site (width < 30rem) { .s-row__name > a { flex: 1 1 auto; } }
+/* Where the site's dates go (design.list_date). */
+[data-list-date="below"] .s-list--notes li > .s-row__name { flex-basis: 100%; }
+[data-list-date="below"] .s-list--notes li > .s-date { margin-inline-start: 0; }
+[data-list-date="hidden"] .s-list--notes li > .s-date { display: none; }
 .s-row__summary { flex-basis: 100%; margin: 0 0 0.3em; font-size: 0.88em; color: var(--f-muted); }
 .s-year__label { font-family: var(--s-font-b); font-size: 0.85em; font-weight: 600; color: var(--f-muted); margin: 1em 0 0.2em; font-variant-numeric: tabular-nums; }
 .s-topics { list-style: none; margin: 0; padding: 0; }

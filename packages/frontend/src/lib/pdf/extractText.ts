@@ -3,7 +3,7 @@ import { loadPdfCore } from "./pdfjs";
 import { cutToUnits } from "@onden/markdown";
 import { PDF_TEXT_CHAR_LIMIT } from "@onden/markdown/contract";
 import { INK_PAGE_UNITS } from "@onden/markdown/ink";
-import { clampPdfLines, pdfPageText, type PdfLine, type PdfPageLines } from "@onden/markdown/note-pages";
+import { clampPdfLines, pdfPageText, storablePdfText, type PdfLine, type PdfPageLines } from "@onden/markdown/note-pages";
 import { textItemsOf } from "./locateQuote";
 import { linesOfItems } from "./pageLines";
 // PDF text extraction for RAG. The PDF page background (PdfPageBackground) renders a
@@ -36,7 +36,7 @@ export function pageItemsToText(items: PdfTextItemLike[]): string {
     if (item.hasEOL) out += "\n";
   }
   // Squash the runs of spaces/blank lines pdfjs leaves between glyph clusters.
-  return out
+  return storablePdfText(out)
     .replace(/[ \t]+/g, " ")
     // Spaces around line breaks (trimLineSpaces: linear on long space runs).
     .replace(/[\s\S]*/, (s) => trimLineSpaces(s))

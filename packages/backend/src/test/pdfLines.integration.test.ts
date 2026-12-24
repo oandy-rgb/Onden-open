@@ -73,6 +73,23 @@ describe.skipIf(!isTestDb)("pdf_lines on the server", () => {
     expect((await q<{ content: string }>(`SELECT content FROM blobs WHERE hash = $1`, [event.ref])).rows[0]?.content).toBe(value);
   });
 
+  it("stores a PDF's text without the characters a database cannot hold (it failed for good, with every change queued behind it)", async () => {
+    const id = await newNote("text with nul");
+    // The JSON text the app sends: the characters are escapes in it, so nothing before the database sees them.
+    const text = JSON.stringify({ "r1:1": "pi \u0000(a|s)\u0000\u0000", "r1:2": "\ud83d half, \ud83d\ude00 whole", "r1:3": "typed \\u0000" });
+    expect((await put(id, "pdf_text", text)).status).toBe(200);
+    expect(JSON.parse((await stored(id, "pdf_text"))!)).toEqual({ "r1:1": "pi (a|s)", "r1:2": "\ufffd half, \ud83d\ude00 whole", "r1:3": "typed \\u0000" });
+    const lines = (words: string) => JSON.stringify({ "r1:1": { ...printed, lines: [{ ...printed.lines[0], text: words }] } });
+    expect((await put(id, "pdf_lines", lines("pi \u0000(a|s)"))).status).toBe(200);
+    expect(await stored(id, "pdf_lines")).toBe(lines("pi (a|s)"));
+    // A note made with such a text (a PDF added offline, sent when the device is back).
+    const made = await newNote("made with nul", [{ key: "pdf_text", value: JSON.stringify({ "r1:1": "a\u0000b" }) }]);
+    expect(await stored(made, "pdf_text")).toBe(JSON.stringify({ "r1:1": "ab" }));
+    // Nothing to take out: kept byte for byte, spacing included (negative control).
+    expect((await put(id, "pdf_text", '{ "r1:1": "plain" }')).status).toBe(200);
+    expect(await stored(id, "pdf_text")).toBe('{ "r1:1": "plain" }');
+  });
+
   it("a note made with its lines: an agent reads the text, is told which part was recognised, and never sees the lines", async () => {
     const id = await newNote("lines agent", [
       { key: "note_pages", value: pages },

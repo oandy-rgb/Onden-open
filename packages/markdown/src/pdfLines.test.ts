@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PDF_TEXT_CHAR_LIMIT } from "./sharedContract.js";
-import { clampPdfLines, decodePdfLines, encodePdfLines, findPdfLine, isPdfLinesValue, pdfAreaText, pdfNoteShape, pdfTextsFromLines, type PdfLinesByPage } from "./notePages.js";
+import { clampPdfLines, decodePdfLines, encodePdfLines, findPdfLine, isPdfLinesValue, pdfAreaText, pdfNoteShape, pdfTextsFromLines, storablePdfText, type PdfLinesByPage } from "./notePages.js";
 
 /** A stored value may be at most this long (pdfLines.ts PDF_LINES_MAX_BYTES). */
 const PDF_LINES_MAX_BYTES = 4_000_000;
@@ -95,5 +95,13 @@ describe("a page read but not stored (unstored)", () => {
     expect(decodePdfLines(value)).toEqual({ "r1:9": { source: "pdf", lines: [], unstored: true } });
     expect(isPdfLinesValue(JSON.stringify({ a: { source: "pdf", lines: [{ text: "x", box: [0, 0, 1, 1] }], unstored: true } }))).toBe(false);
     expect(isPdfLinesValue(JSON.stringify({ a: { source: "pdf", lines: [], unstored: "yes" } }))).toBe(false);
+  });
+});
+
+describe("storablePdfText", () => {
+  it("drops U+0000, replaces a lone surrogate, and leaves every other text as it is (a pair, a control character)", () => {
+    expect(storablePdfText("a\u0000\u0000b")).toBe("ab");
+    expect(storablePdfText("a\ud83d b \ude00")).toBe("a\ufffd b \ufffd");
+    for (const text of ["", "字 😀 \u0001\t\n", "\\u0000 as written"]) expect(storablePdfText(text)).toBe(text);
   });
 });

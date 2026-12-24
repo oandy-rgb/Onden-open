@@ -21,6 +21,7 @@ import { decodeInk, encodeInk, inkHasContent, isInkReadOnly, type EraseInterval,
 import { INK_PAGE_UNITS, currentUnits, legacyFingerprint, noteDoc, notePages, pdfPageOfKey, pdfPageRecord, type InkPages } from "./inkPages.js";
 import { UNIFORM_TOOL_ID } from "./inkSvg.js";
 import { INK_PAGE_KEY, pdfPageKey } from "./pageText.js";
+import { highest } from "./appendAll.js";
 
 /** One freehand polyline of a drawing record, in capture-frame-local px (`p`: pen pressure, when the pen reported it). */
 export interface PdfRecordStroke {
@@ -90,8 +91,8 @@ export function recordFrame(record: PdfInkRecord): { w: number; h: number } {
   if (stored) return stored;
   const strokes = record.content?.strokes ?? [];
   return {
-    w: Math.max(1, ...strokes.flatMap((s) => s.points.map((p) => p.x))),
-    h: Math.max(1, ...strokes.flatMap((s) => s.points.map((p) => p.y))),
+    w: highest(1, strokes.flatMap((s) => s.points.map((p) => p.x))),
+    h: highest(1, strokes.flatMap((s) => s.points.map((p) => p.y))),
   };
 }
 

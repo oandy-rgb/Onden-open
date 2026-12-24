@@ -52,7 +52,7 @@ import { appendReceivedEvents } from "../spine/receivedEvents.js";
 import { refreshTwinPairs } from "./tasksStore.js";
 
 /** What the derivation reads of a note, before the merge and after it. */
-type NoteState = { live: boolean; space: string | null; hidden: boolean; title: string; slug: string; tag: boolean; markdown: string };
+type NoteState = { live: boolean; space: string | null; hidden: boolean; title: string; slug: string; tag: boolean; markdown: string; parent: string | null; orderKey: string; orderStamp: string };
 /** `keys`: every note the bundle carries (held here or not); `notes`: those held here, as they were. */
 type Prepared = { workspaceId: string; keys: string[]; notes: Map<string, NoteState>; purging: { ids: string[]; content: PurgedContent } | null; events: EventsBefore };
 
@@ -67,9 +67,9 @@ async function notesAsTheyAre(workspaceId: string, ids: readonly string[]): Prom
   if (ids.length === 0) return new Map();
   // by the primary key, one look-up a note (wikilinkEdges.ts notesWithIdsSql): `workspace_id = … AND id IN (…)` was a read of every note of the workspace on a
   // real Postgres, twice a bundle (issue #2021)
-  const rows = await db.selectFrom(notesWithIds(ids).as("n")).select(["n.id", "n.deleted_at", "n.space_id", "n.hidden", "n.title", "n.slug", "n.node_type", "n.markdown"])
+  const rows = await db.selectFrom(notesWithIds(ids).as("n")).select(["n.id", "n.deleted_at", "n.space_id", "n.hidden", "n.title", "n.slug", "n.node_type", "n.markdown", "n.parent_id", "n.order_key", "n.order_stamp"])
     .where("n.workspace_id", "=", workspaceId).execute();
-  return new Map(rows.map((r) => [r.id, { live: r.deleted_at === null, space: r.space_id, hidden: r.hidden, title: r.title, slug: r.slug, tag: isTag(r), markdown: r.markdown ?? "" }] as const));
+  return new Map(rows.map((r) => [r.id, { live: r.deleted_at === null, space: r.space_id, hidden: r.hidden, title: r.title, slug: r.slug, tag: isTag(r), markdown: r.markdown ?? "", parent: r.parent_id, orderKey: r.order_key, orderStamp: r.order_stamp }] as const));
 }
 
 async function before(workspaceId: string, items: readonly BundleItem[]): Promise<Prepared> {

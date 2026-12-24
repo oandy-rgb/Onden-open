@@ -10,10 +10,11 @@ const REPLY = [
   "再看第二式：", "", "$$", "E = mc^{2}", "$$", "", "所以它同時 $\\alpha$ 且 **粗體** 結尾",
 ].join("\n");
 const TURN = {
-  session_id: "screens-turn", text: "寫出兩個公式", status: "completed", fail_code: null, reply: REPLY, runtime: "api", agent_name: null, answerer_seen_at: null,
+  session_id: "screens-turn", text: "寫出兩個公式", status: "completed", fail_code: null, runtime: "api", agent_name: null, answerer_seen_at: null,
   created_at: "2026-01-01T00:00:00.000Z", scope: { notes: [], tags: [] }, sources: [], suggestions: { pending: 0, accepted: 0, rejected: 0 }, pending: [],
 };
-export default {
+/** The panel walk with `reply` as the AI's finished answer. */
+export const panelScript = (reply) => ({
   name: "AI 面板",
   open: "?view=notes",
   steps: [
@@ -23,20 +24,29 @@ export default {
         const r = await fetch("/api/workspace/modules", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ module: "ai", imported: true }) });
         if (!r.ok) throw new Error(`開啟 AI 模組失敗：${r.status}`);
       });
+      // 假資料在頁面的程式跑之前就裝好（之後才裝的話，面板有時已經讀到真的「沒有 AI」）。瀏覽器版之後會換掉 window.fetch，
+      // 所以用 getter 讓假資料一直包在最外面；每次讀到的是包住「當時那一個」的新函式，不會繞圈。
+      await page.addInitScript(([roles, turn]) => {
+        let current = window.fetch.bind(window);
+        Object.defineProperty(window, "fetch", {
+          configurable: true,
+          set: (next) => { current = next; },
+          get: () => {
+            const below = current;
+            return (input, init) => {
+              const request = input instanceof Request ? input : null;
+              const url = new URL(request ? request.url : String(input), location.href);
+              const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+              if (method === "GET" && url.pathname.startsWith("/api/ai/panel-chat/")) {
+                const body = url.pathname.endsWith("/roles") ? roles : { turns: [turn] };
+                return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+              }
+              return below(input, init);
+            };
+          },
+        });
+      }, [ROLES, { ...TURN, reply }]);
       await page.reload();
-      await page.evaluate(([roles, turn]) => {
-        const real = window.fetch.bind(window);
-        window.fetch = (input, init) => {
-          const request = input instanceof Request ? input : null;
-          const url = new URL(request ? request.url : String(input), location.href);
-          const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
-          if (method === "GET" && url.pathname.startsWith("/api/ai/panel-chat/")) {
-            const body = url.pathname.endsWith("/roles") ? roles : { turns: [turn] };
-            return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
-          }
-          return real(input, init);
-        };
-      }, [ROLES, TURN]);
       await page.getByRole("button", { name: "資訊", exact: true }).or(page.getByRole("button", { name: "問 AI 這則筆記" })).first().waitFor();
     }, { still: "模組是在背景打開的，重新載入後畫面不變；下一步才會出現 AI 的入口" }],
     ["打開 AI 面板", async (page, { phone }) => {
@@ -49,4 +59,6 @@ export default {
       await page.getByRole("tab", { name: "AI" }).or(page.getByRole("button", { name: "AI", exact: true })).click();
     }],
   ],
-};
+});
+
+export default panelScript(REPLY);

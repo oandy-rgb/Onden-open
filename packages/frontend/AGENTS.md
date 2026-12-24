@@ -39,6 +39,7 @@
 | 最近更新排序 | `lib/noteOrder.ts` 的 `byUpdatedDesc` | `shared-helpers.guard.test.ts` |
 | 搬到另一個空間 | `lib/moveToSpace.ts` | `nav-ui.guard.test.ts` |
 | 分頁列、對話框、底部面板、開關、錯誤欄位、關閉鈕 | `components/ui`（見該資料夾的 AGENTS.md） | `ui-owners.guard.test.ts`、`dup-b2-ui.guard.test.ts`、`nav-ui.guard.test.ts`、`sheet.guard.test.ts` |
+| 畫 mermaid 圖（圖裡不准連外） | `lib/drawDiagram.ts` 的 `drawDiagram`（不自己 `import("mermaid")`） | `diagramOwner.guard.test.ts` |
 | 渲染 Markdown | 只由 surfaces 檔匯入 `MarkdownRenderer` | `dup-b2-text.guard.test.ts` |
 | 搜尋結果的高亮 | `SnippetText`（不自己寫 `<mark>`） | `dup-b2-text.guard.test.ts` |
 | 錯誤與提示的用字（「需要連線」「複製」「AI」） | `lib/i18n.zh-TW.ts` 既有句型 | `dup-b2-wording.guard.test.ts`、`wording.guard.test.ts` |

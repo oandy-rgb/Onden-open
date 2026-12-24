@@ -13,6 +13,8 @@ import { q, getWorkspaceId } from "../db.js";
 import nodesRouter from "../routes/nodes.js";
 import eventsRouter from "../routes/events.js";
 import { seedClassTag } from "./helpers/seedClassTag.js";
+import { withTransaction } from "../db.js";
+import { trashNode } from "../services/nodeTrash.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
 
@@ -127,6 +129,130 @@ describe.skipIf(!isTestDb)("History restore keeps the tree whole (D111)", () => 
 
     expect((await restore(undo.restore_event_id)).status).toBe(200);
     expect([await isLive(p), await isLive(c)]).toEqual([true, true]);
+  });
+
+  // Random restore test, seed 1030443853: a note's own delete, restored after a later delete above it took the note along,
+  // brought the note back without the child that both deletes took.
+  const move = async (id: string, parentId: string) =>
+    expect((await app.request(`/api/nodes/${id}`, json("PATCH", { parent_id: parentId }))).status).toBe(200);
+  const undoDelete = async (id: string) =>
+    expect((await app.request(`/api/nodes/${id}/undelete`, json("POST"))).status).toBe(200);
+  const lives = async (...ids: string[]) => Promise.all(ids.map(isLive));
+  const restored = async (eventId: string): Promise<string> => {
+    const res = await restore(eventId);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { restore_event_id: string }).restore_event_id;
+  };
+  const previewed = async (eventId: string) => {
+    const shown = (await preview(eventId)).preview as { ancestors: Array<{ id: string }>; subtree: Array<{ id: string }> };
+    return { ancestors: shown.ancestors.map((a) => a.id), subtree: shown.subtree.map((d) => d.id).sort() };
+  };
+
+  it("seed 1030443853: restoring a note's delete after a delete above it took it along brings its child back too", async () => {
+    const a = await create("1030-a");
+    const b = await create("1030-b", a);
+    const c = await create("1030-c");
+    await del(a);
+    const first = await deleteEventOf(a);
+    await undoDelete(a);
+    await move(a, c);
+    await del(c);
+
+    expect(await previewed(first)).toEqual({ ancestors: [c], subtree: [b] });
+    await restored(first);
+    expect(await lives(c, a, b)).toEqual([true, true, true]);
+  });
+
+  it("in a deeper tree it brings back the note, what is under it and the path to it, nothing beside them; redo and undo again agree", async () => {
+    const top = await create("deep-top");
+    const beside = await create("deep-beside", top);
+    const mid = await create("deep-mid", top);
+    const a = await create("deep-a");
+    const b = await create("deep-b", a);
+    const g = await create("deep-g", b);
+    const gone = await create("deep-gone", b);
+    await del(a);
+    const first = await deleteEventOf(a);
+    await undoDelete(a);
+    await move(a, mid);
+    await del(gone); // on its own: no restore of another delete brings it back
+    await del(top);
+
+    expect(await previewed(first)).toEqual({ ancestors: [top, mid], subtree: [b, g].sort() });
+    const undo = await restored(first);
+    expect(await lives(top, mid, a, b, g, beside, gone)).toEqual([true, true, true, true, true, false, false]);
+    const redo = await restored(undo);
+    expect(await lives(top, mid, a, b, g)).toEqual([true, true, false, false, false]);
+    await restored(redo);
+    expect(await lives(a, b, g, beside, gone)).toEqual([true, true, true, false, false]);
+  });
+
+  it("a chain of deletes up a tree: each earlier delete, restored, brings its own note back whole", async () => {
+    const a = await create("chain-a");
+    const b = await create("chain-b", a);
+    const c = await create("chain-c", b);
+    const d = await create("chain-d", c);
+    const sibling = await create("chain-s", a);
+    await del(c);
+    const deletedC = await deleteEventOf(c);
+    await undoDelete(c);
+    await del(b);
+    const deletedB = await deleteEventOf(b);
+    await undoDelete(b);
+    await del(a);
+
+    await restored(deletedC);
+    expect(await lives(a, b, c, d, sibling)).toEqual([true, true, true, true, false]);
+    await del(a);
+    await restored(deletedB);
+    expect(await lives(a, b, c, d, sibling)).toEqual([true, true, true, true, false]);
+  });
+
+  it("a note left in the trash when the note above it came back still returns with its child from its own delete", async () => {
+    const top = await create("left-top");
+    const other = await create("left-other", top);
+    const a = await create("left-a");
+    const b = await create("left-b", a);
+    await del(a);
+    const first = await deleteEventOf(a);
+    await undoDelete(a);
+    await del(other);
+    const otherDelete = await deleteEventOf(other);
+    await move(a, top);
+    await del(top);
+    await restored(otherDelete); // brings `top` back bare, leaving `a` and `b` in the trash
+    expect(await lives(top, other, a, b)).toEqual([true, true, false, false]);
+
+    await restored(first);
+    expect(await lives(a, b)).toEqual([true, true]);
+  });
+
+  it("a child deleted on its own stays deleted, even when one transaction deleted it and the note above", async () => {
+    const top = await create("tx-top");
+    const a = await create("tx-a");
+    const b = await create("tx-b", a);
+    const own = await create("tx-own", a);
+    await del(a);
+    const first = await deleteEventOf(a);
+    await undoDelete(a);
+    await move(a, top);
+    await withTransaction(async () => {
+      const ws = await getWorkspaceId();
+      await trashNode(currentActor!, ws, own);
+      await trashNode(currentActor!, ws, top);
+    });
+
+    await restored(first);
+    expect(await lives(top, a, b, own)).toEqual([true, true, true, false]);
+  });
+
+  it("restoring the delete that only took a note along brings back that note alone", async () => {
+    const top = await create("along-top");
+    const a = await create("along-a", top);
+    const b = await create("along-b", a);
+    await del(top);
+    await restored(await deleteEventOf(a));
+    expect(await lives(top, a, b)).toEqual([true, true, false]);
   });
 
   it("History's Deleted view lists each delete to restore once, and drops it once restored", async () => {

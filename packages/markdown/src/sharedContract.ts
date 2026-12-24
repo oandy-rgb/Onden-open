@@ -471,6 +471,8 @@ export { reminderAfterMove, type ReminderPlacement } from "./taskReminder.js";
 
 // Same-level order keys (migration 200): the one place they are made and compared, shared by the app and the server.
 export { longestIncreasing } from "./longestIncreasing.js";
+// For arrays too large to spread into a call (a very large note, a whole workspace).
+export { appendAll, highest, lowest, spliceAll } from "./appendAll.js";
 export { keyBetween, keysBetween, evenOrderKey, evenOrderKeys, isValidOrderKey, orderKeyNeedsRespace, compareOrdered, ORDER_KEY_RESPACE_LENGTH, ORDER_KEY_MAX_LENGTH } from "./orderKey.js";
 
 
@@ -585,7 +587,7 @@ export function tagIdsExtending(tags: readonly { id: string; extendsIds: readonl
 export {
   parseWorkspaceQuery, queryFromView, queryFromQueryBlock, QUERY_PAGE_MAX, QUERY_OFFSET_MAX, QUERY_BLOCK_PAGE,
   type WorkspaceQuery, type QuerySource, type QueryFilter, type QuerySort, type QueryPage, type QueryProblem,
-  type ViewQueryConfig, type QueryBlockBody,
+  type ViewQueryConfig, type QueryBlockBody, type QueryMatch, QUERY_FILE_SORTS,
 } from "./workspaceQuery.js";
 
 // 「拆成幾則」 (noteSplit.ts): the app shows the hint and the server keeps the mark.

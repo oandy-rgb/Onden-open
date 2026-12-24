@@ -1,25 +1,22 @@
 // The live query block of the app: parses the block (@onden/markdown
-// parseQuerySpec, shared with the server) and POSTs it to /api/query. Only
+// parseQuerySpec, shared with the server) and POSTs it to /api/query, asking again when something changes. Only
 // the app profile mounts it; the published site and the exports draw the
 // result frozen at publish time instead (D113, MarkdownRenderer).
 
-import { useEffect, useState } from "react";
+import { useMemo } from "react";
 import { parseQuerySpec } from "@onden/markdown";
 
 import "./OndenQueryBlock.css";
 import { useT } from "../lib/i18n";
 import { dateLabel } from "../lib/timeLabels";
-import { reads, writeErrors } from "../lib/data";
-import { ApiError, readErrorBody } from "../lib/api";
+import { writeErrors } from "../lib/data";
+import { useBlockQuery } from "./useBlockQuery";
 import EmptyState from "./EmptyState";
 import { Pressable } from "./ui";
 
 /** A note, or a block node a tag query lists (docs/architecture/block-nodes.md §9):
  *  then `id`, `title` and `slug` are its note's. */
 type QueryRow = { id: string; title: string; slug: string; updated_at: string; block?: { id: string; ref: string; label: string } };
-/** A Page (backend services/paging.ts): `total` counts every match, notes and
- *  blocks alike, `rows` is this page of them. */
-type QueryResult = { rows: QueryRow[]; total: number; next: number | null };
 
 type Props = {
   /** Raw text inside the ``` block, with the trailing newline already
@@ -31,49 +28,15 @@ type Props = {
 
 export default function OndenQueryBlock({ source, onSelectNode }: Props) {
   const t = useT();
-  const [result, setResult] = useState<QueryResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    const parsed = parseQuerySpec(source);
-    if (!parsed.ok) {
-      setResult(null);
-      setLoading(false);
-      setError(
-        parsed.problem === "unknown_key"
-          ? t("Unknown query key “{key}”. Use tags, where, sort, limit or offset.", { key: parsed.detail })
-          : parsed.problem === "bad_number"
-            ? t("“{key}” needs a whole number.", { key: parsed.detail })
-            : t("Can't read this query line: {line}", { line: parsed.detail }),
-      );
-      return;
-    }
-    const spec = parsed.spec;
-    setLoading(true);
-    setError(null);
-    // Single try/catch around the WHOLE pipeline (fetch + body read/parse):
-    // a truncated body makes res.json() throw too, and every failure must
-    // exit the loading state into the error state — never a stuck spinner
-    // or a stale result next to an error.
-    (async () => {
-      try {
-        const res = await reads.workspace.query(spec);
-        if (!res.ok) throw new ApiError(res.status, await readErrorBody(res));
-        const body = await res.json() as QueryResult;
-        if (!cancelled) setResult(body);
-      } catch (e) {
-        if (!cancelled) {
-          setError(writeErrors.requestMessage(e, t("query failed")));
-          setResult(null);
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [source, t]);
+  const parsed = useMemo(() => parseQuerySpec(source), [source]);
+  const { result, error: failure, loading } = useBlockQuery<QueryRow>(parsed.ok ? JSON.stringify(parsed.spec) : null);
+  const error = !parsed.ok
+    ? parsed.problem === "unknown_key"
+      ? t("Unknown query key “{key}”. Use tags, where, sort, limit or offset.", { key: parsed.detail })
+      : parsed.problem === "bad_number"
+        ? t("“{key}” needs a whole number.", { key: parsed.detail })
+        : t("Can't read this query line: {line}", { line: parsed.detail })
+    : failure ? writeErrors.requestMessage(failure, t("query failed")) : null;
 
   return (
     <div className="onden-query-block">

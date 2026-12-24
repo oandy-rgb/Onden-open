@@ -7,6 +7,7 @@
 // RECEIVED_EVENTS below is the map, label by label: what each unit of UNIT_SOURCES (and their JSON keys) records, or why it goes past /api/sync. A label a
 // bundle carries without an entry keeps this module from loading (the check below the map). Only a write that won and says its value records an event: a write that lost (a conflict
 // kept as a head) and a copy without its value record none (they change nothing a reader shows).
+import { readsAsRespace, type RespacedGroup } from "./orderKeys.js";
 import { LATE_TEST_LABEL, lateTestLabelOn } from "../spine/lateTestLabel.js";
 import { isUuid } from "@onden/markdown";
 import { db } from "../dbKysely.js";
@@ -23,7 +24,7 @@ import { CARRIED_LABELS } from "../spine/stampedMerge/index.js";
 
 type Units = ReceivedBundle["units"];
 /** A note as the derivation read it, before and after the merge (services/receivedDerivation.ts NoteState). */
-type NoteSeen = { live: boolean; space: string | null; hidden: boolean; markdown: string; title: string };
+type NoteSeen = { live: boolean; space: string | null; hidden: boolean; markdown: string; title: string; parent: string | null; orderKey: string; orderStamp: string };
 
 /** How a received unit reaches this node's clients: the events it records (the same kinds a local write of it records), or why it records none. */
 type Reach = { events: readonly string[] } | { notThroughSync: string };
@@ -174,6 +175,28 @@ type ReceivedNotes = {
 };
 
 /** The events of what a bundle changed (after its rows and their derivation are written). */
+/**
+ * The sibling groups another node respaced (services/orderKeys.ts respaceIfTooLong), one of its notes each. The writer's log says so in an event, which does
+ * not travel, and a reader of this log needs it (eventRestore/place.ts: an earlier key is of the old numbering). What travels tells it: of `sorted`, the
+ * notes whose order the bundle wrote, those that one write re-keyed where they are, and what the group holds now (orderKeys.ts readsAsRespace).
+ */
+async function respacedGroups(workspaceId: string, sorted: readonly string[], { was, now }: ReceivedNotes): Promise<Array<{ id: string; parent: string | null }>> {
+  const writes = new Map<string, { id: string; parent: string | null; rekeyed: Array<{ before: string; after: string }> }>();
+  for (const id of sorted) {
+    const old = was.get(id), note = now.get(id);
+    if (!old || !note?.orderStamp || old.parent !== note.parent || old.orderKey === note.orderKey) continue;
+    const key = `${note.parent}/${note.orderStamp}`;
+    const write = writes.get(key) ?? { id, parent: note.parent, rekeyed: [] };
+    write.rekeyed.push({ before: old.orderKey, after: note.orderKey });
+    writes.set(key, write);
+  }
+  const respaced: Array<{ id: string; parent: string | null }> = [];
+  for (const write of writes.values()) {
+    if (await readsAsRespace("content_nodes", workspaceId, write.parent, write.rekeyed)) respaced.push(write);
+  }
+  return respaced;
+}
+
 /** What the events need of the merged state that the derivation reads anyway (services/receivedDerivation.ts: it reads notes and values). */
 export type MergedReads = {
   /** The received values as they stand after the merge, encoded as a local write's event names them (eventLog encodeSnapshot), by `node/key`; a value not
@@ -183,6 +206,7 @@ export type MergedReads = {
   titles(ids: readonly string[]): Promise<Map<string, string>>;
 };
 
+/** The events of what a bundle changed (after its rows and their derivation are written). */
 export async function receivedEventsOf(workspaceId: string, units: Units, notes: ReceivedNotes, before: EventsBefore, reads: MergedReads): Promise<ReceivedEvent[]> {
   const w = written(units);
   const rows = (label: string) => w.get(label) ?? new Map<string, Written>();
@@ -270,6 +294,9 @@ export async function receivedEventsOf(workspaceId: string, units: Units, notes:
     // received change mints no version (services/history/pointInTime.ts)
     const said = bodyHash || x?.fields.has("title") ? { title: now.title } : {};
     if (fields.length) add("NODE_UPDATED", "node", id, { fields, ...said, ...(bodyHash ? { body_hash: bodyHash } : {}) }, x?.stamp, baseHash);
+  }
+  for (const { id, parent } of await respacedGroups(workspaceId, ids.filter((id) => !made.has(id) && noteRows.get(id)?.fields.has("sort")), notes)) {
+    add("NODE_UPDATED", "node", id, { order_respaced: { table: "content_nodes", parent_id: parent } satisfies RespacedGroup }, noteRows.get(id)?.stamp);
   }
   for (const [space, gone] of [...purged].sort(([a], [b]) => (a < b ? -1 : 1))) {
     add("NODES_PURGED", "space", space, { count: gone.length, node_ids: gone.filter((id) => !before.tasks.has(id)), task_ids: gone.filter((id) => before.tasks.has(id)) }, undefined);

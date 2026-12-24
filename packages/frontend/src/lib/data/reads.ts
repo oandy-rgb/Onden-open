@@ -232,7 +232,7 @@ const workspace = {
   noteConflicts: <T>() => api<{ notes: T[] }>("/api/sync/conflicts").then((r) => r.notes),
   /** A structured query block's rows; the raw response, so the caller can
    *  show the server's error text. */
-  query: (spec: unknown) => postReadResponse("/api/query", spec),
+  query: (spec: unknown, signal?: AbortSignal) => postReadResponse("/api/query", spec, { signal }),
   /** A web page's title, fetched by the server (routes/bookmark.ts — the
    *  same fetch a bookmark uses; it creates nothing). Null when the page has
    *  none or cannot be reached. */

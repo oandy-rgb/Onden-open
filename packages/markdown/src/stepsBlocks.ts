@@ -18,6 +18,7 @@
 // step only outside the fences of the steps' own text.
 
 import { fenceInfoWord, fenceScanner, openingFenceInfo } from "./fences.js";
+import { appendAll } from "./appendAll.js";
 
 export const STEPS_LANG = "steps";
 
@@ -91,12 +92,12 @@ export function expandSteps(markdown: string): string {
   const out: string[] = [];
   let at = 0;
   for (const { start, end, closed } of ranges) {
-    out.push(...lines.slice(at, start));
+    appendAll(out, lines.slice(at, start));
     const { intro, steps } = parseSteps(lines.slice(start + 1, closed ? end - 1 : end).join("\n"));
     const parts = [intro, ...steps.map((s, i) => `### ${s.title || i + 1}${s.body ? `\n\n${s.body}` : ""}`)].filter((p) => p !== "");
     out.push(parts.join("\n\n"));
     at = end;
   }
-  out.push(...lines.slice(at));
+  appendAll(out, lines.slice(at));
   return out.join("\n");
 }

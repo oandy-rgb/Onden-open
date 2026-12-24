@@ -39,6 +39,20 @@ docker run --rm -it --cpus=0.7 -v "$PWD/../../../..":/repo -w /repo/docs/researc
 
 `--cpus=0.7` 只限制 CPU 配額，不等於手機的實際速度；用輸出裡的 `calibrationMs`（固定工作量）把不同機器的數字對起來。
 
+## 產品引擎的比對（CI 每次跑）
+
+`ci.yml` 的 `eg-walker-compare` 工作。只要在這個資料夾 `npm ci`（不用根目錄的依賴）：
+
+| 指令 | 跑什麼 |
+| --- | --- |
+| `npm run test:compare` | 隨機並行歷史 70,000 組：我們的引擎、參考實作（FugueMax 版）、diamond-types 逐字相同；各種情形的出現次數；六種故意寫壞的引擎都要變紅。不用網路 |
+| `PRODUCT_N_FACTOR=10 npm run test:compare` | 十倍（手動與每天的排程） |
+| `PROPS_SEED=<種子> PRODUCT_N=1 npm run test:compare` | 重放紅燈印出的那一組 |
+| `./scripts/fetch-data.sh && npm run test:traces` | 六份公開 trace 與固定例子（trace 不收進版本庫，下載後核對雜湊） |
+
+時間（2026-12-24，4 核雲端容器量的，不是 GitHub 的機器）：70,000 組（約 149 萬筆修改）85 秒。
+歷史從哪裡來：`replayHistories.ts` 的 `wideHistory`。要比哪些實作：`src/product/engines.ts` 的 `ENGINES`（多一個引擎多一筆）。紅了怎麼縮：`differ.ts`。故意寫壞的版本：`breaks.ts`（產品那幾行改了，這裡要跟著改）。
+
 ## 目錄
 
 - `src/proto/` 我們的 TS 原型（`engine.ts` 演算法、`seq.ts` 項目序列、`serialize.ts` 歷史格式）。
@@ -51,7 +65,7 @@ docker run --rm -it --cpus=0.7 -v "$PWD/../../../..":/repo -w /repo/docs/researc
   （`runProduct.ts`／`perfLarge.ts` 會載入產品的 `blockAnchors`，要先 `npm run build -w packages/contract`。）重跑：`npx tsx src/paraId/runB.ts 300`、`npx tsx src/paraId/runA.ts 20 block|line`；(c) 先用 `record/vitest.record.config.ts` 錄（見報告「怎麼重跑」）再 `runC.ts`；表格 `makeTables.ts`。測試：`npm test`。
 - `src/tiebreak/` 同一點同時插入的先後規則查證（[tiebreak-findings.md](../tiebreak-findings.md)）；`npm run test:tiebreak`。
 - `src/step1/` 第 1 步（開始存修改）的量測：`traceVolume.ts` 用論文的打字紀錄換算存檔次數與大小（`npx tsx src/step1/traceVolume.ts`）；`saveCost.measure.ts` 走真的存檔路徑量時間、列數、位元組（指令寫在檔頭，要一個 `_test` 結尾的 Postgres 資料庫）。結論在 [eg-walker-step1-2026-12-13.md](../../../architecture/proposals/eg-walker-step1-2026-12-13.md)。
-- `src/product/` 產品重播引擎（`packages/backend/src/services/bodyReplay`）對參考實作、diamond-types 與六份 trace 的比對（`npm run test:product`；要先跑 `fetch-data.sh`，並在 repo 根目錄 `npm run build -w packages/markdown`，因為轉接層會載入產品的合併程式），隨機歷史每次換種子（`PROPS_SEED=<印出的種子>` 重放），以及工作量上限的量測（`budget.measure.ts`，[結果](../replay-budget.md)）。
+- `src/product/` 產品重播引擎（`packages/backend/src/services/bodyReplay`）對官方實作的比對（下一節），以及工作量上限的量測（`budget.measure.ts`，[結果](../replay-budget.md)）。
 - `out/` 本次量到的原始數字（JSON 與 log），報告的表格由它們整理而來。
 
 ## 授權（測試台用到的第三方）

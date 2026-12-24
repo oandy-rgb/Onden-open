@@ -68,9 +68,9 @@ function aliasNamedSql(a: string, linksLc: string): string {
   return `EXISTS (SELECT 1 FROM unnest(${aliasListSql(`${a}.value`)}) alias WHERE lower(normalize(alias, NFC)) = ANY(${linksLc}))`;
 }
 
-/** The columns of a note the link look-ups read, and all notesWithIdsSql gives (never a row a client gets). */
-const NOTE_COLUMNS = "id, workspace_id, title, slug, markdown, space_id, node_type, deleted_at, trashed_with, hidden";
-type NoteColumns = Pick<Selectable<ContentNodes>, "id" | "workspace_id" | "title" | "slug" | "markdown" | "space_id" | "node_type" | "deleted_at" | "trashed_with" | "hidden">;
+/** The columns of a note the link look-ups and the received derivation read, and all notesWithIdsSql gives (never a row a client gets). */
+const NOTE_COLUMNS = "id, workspace_id, title, slug, markdown, space_id, node_type, deleted_at, trashed_with, hidden, parent_id, order_key, order_stamp";
+type NoteColumns = Pick<Selectable<ContentNodes>, "id" | "workspace_id" | "title" | "slug" | "markdown" | "space_id" | "node_type" | "deleted_at" | "trashed_with" | "hidden" | "parent_id" | "order_key" | "order_stamp">;
 
 /** The notes whose id is in the SQL uuid[] expression `ids` (each once; NOTE_COLUMNS), as a FROM item read by the primary key, one look-up an id, whatever else
  *  the query says and whatever the planner thinks of the table's size. An id list next to other conditions (`workspace_id = … AND id = ANY(…)`) was planned as a

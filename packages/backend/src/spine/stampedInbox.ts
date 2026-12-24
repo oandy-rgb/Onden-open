@@ -39,6 +39,7 @@ import { snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage
 import type { HistoryItem } from "./historyLayer.js";
 import { UNIT_SOURCES, jsonSourceOf } from "./stampedMerge/index.js";
 import type { ClockReading } from "./stamps.js";
+import { appendAll } from "@onden/markdown/contract";
 
 /** The most rows (bundle items) and bytes (of their JSON) one segment takes, unless one group is larger: that group is a segment of its own. */
 export type SegmentLimits = { rows: number; bytes: number };
@@ -353,7 +354,7 @@ export function planWithLeans(items: readonly BundleItem[], slugsHere: ReadonlyM
     segmentOf.set(group, segments.length);
     // the groups it names are placed already (Kahn's order): in this segment, or in an earlier one
     for (const to of after.get(group) ?? []) if ((segmentOf.get(to) ?? segments.length) < segments.length && members.get(to)!.some((i) => changesHere(items[i]!))) leaning = true;
-    current.push(...g); bytes += b;
+    appendAll(current, g); bytes += b;
     if (current.length >= limits.rows || bytes >= limits.bytes) flush();
   }
   flush();

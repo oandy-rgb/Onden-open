@@ -112,18 +112,26 @@ function createPglitePool(): PglitePool {
 }
 
 // The default is above pg's 10: throughput headroom for concurrent writes.
-export const pool: pg.Pool = pglite ? asPgPool(pglite) : createPostgresPool(config.int("PG_POOL_MAX", 20, { min: 1 }));
+export const pool: pg.Pool & { separate?: pg.Pool } = pglite ? asPgPool(pglite) : createPostgresPool(config.int("PG_POOL_MAX", 20, { min: 1 }));
 /** One connection of its own for qUntilAborted's cancel requests (opened on the first one): a cancel that had to wait for
  *  a connection of `pool` would wait exactly when the statements it is meant to stop hold them all. Cancels queue on it;
  *  each takes about a millisecond. */
 const cancelPool = pglite ? undefined : createPostgresPool(1);
+/** Connections of their own for queryOnSeparateConnection. Its callers already hold a connection of `pool`, their
+ *  transaction's, so taking a second one from `pool` is a deadlock once every connection is held that way: saves of one
+ *  workspace held all of them waiting for its write lock, the save that had the lock waited for a connection to store its
+ *  body, and the rest were refused with 503. Those statements commit by themselves and ask for no other connection, so
+ *  this pool always drains. Two, so that one waiting on another transaction's uncommitted row does not stop the rest.
+ *  PGlite has one connection and runs them on it. It hangs off `pool` so that what takes `pool` to another database
+ *  (test/helpers/distSim/postgresNodes.ts) takes this one along. */
+pool.separate = pglite ? undefined : createPostgresPool(2);
 
 const endPool = pool.end.bind(pool) as () => Promise<void>;
 let ending: Promise<void> | null = null;
 /** The stops of the listeners listenToChannel opened: a listening Postgres connection is outside the pool, and ending the pool ends it too. */
 const listening = new Set<() => Promise<void>>();
 pool.end = (() => {
-  ending ??= Promise.all([...[...listening].map((stop) => stop()), cancelPool?.end()]).then(() => closeDatabase(endPool));
+  ending ??= Promise.all([...[...listening].map((stop) => stop()), cancelPool?.end(), pool.separate?.end()]).then(() => closeDatabase(endPool));
   return ending;
 }) as typeof pool.end;
 
@@ -133,7 +141,7 @@ pool.end = (() => {
 // exits (GAP-253). The pool has already discarded the broken client and the
 // next query opens a fresh connection, so logging is all that is needed;
 // queries issued during the outage still fail and surface as request errors.
-for (const each of [pool, cancelPool]) {
+for (const each of [pool, cancelPool, pool.separate]) {
   each?.on("error", (err) => {
     log.error("db", "idle connection lost; the pool will reconnect", { err });
   });
@@ -147,11 +155,13 @@ for (const each of [pool, cancelPool]) {
 // client the pool makes gets its own listener: the query in flight still
 // rejects, and on release the pool sees the client is no longer queryable and
 // discards it.
-pool.on("connect", (client) => {
-  client.on("error", (err) => {
-    log.warn("db", "a database connection was lost; its query fails and the pool will reconnect", { err });
+for (const each of [pool, pool.separate]) {
+  each?.on("connect", (client) => {
+    client.on("error", (err) => {
+      log.warn("db", "a database connection was lost; its query fails and the pool will reconnect", { err });
+    });
   });
-});
+}
 
 // ── Transaction context ─────────────────────────────────────────────────────
 // `withTransaction` runs its callback inside a single PG client with BEGIN /
@@ -220,11 +230,12 @@ function refusePoolQueryInTransaction(text: string): void {
 /** A query that is MEANT to commit on its own connection, apart from the caller's open transaction
  *  (blobs.putBlob: it must not hold a row lock until a long import commits). Not for reads: on real
  *  Postgres it cannot see the transaction's uncommitted rows (PGlite runs it on the transaction's
- *  connection; `separateConnectionQuery` is read synchronously by PglitePool.query before its first await). */
+ *  connection; `separateConnectionQuery` is read synchronously by PglitePool.query before its first await). On a
+ *  server the connection comes from pool.separate, never from `pool` itself. */
 export function queryOnSeparateConnection<T extends pg.QueryResultRow = Record<string, unknown>>(text: string, params?: unknown[]): Promise<pg.QueryResult<T>> {
   separateConnectionQuery = true;
   try {
-    return pool.query<T>(text, params);
+    return (pool.separate ?? pool).query<T>(text, params);
   } finally {
     separateConnectionQuery = false;
   }

@@ -4,9 +4,8 @@
 // active view's filter chain, and renders one of: Table, Cards, List. A `map` view is
 // parsed (Bases ships it) but not drawn: the file says it is unsupported.
 //
-// Eval happens in-browser against the already-fetched node list, mirroring
-// how OndenQueryBlock works today. F3.5 plugs in event-targeting predicates;
-// for now the eval module only sees frontmatter + class_tag_names.
+// The rows come from the server (OndenBaseBlock, `served`); without them the
+// same filter and order are evaluated here over the already-fetched notes.
 
 import { useMemo } from "react";
 import type { ContentNode, SchemaField } from "../../lib/api";
@@ -39,6 +38,9 @@ type Props = {
   thisTitle?: string;
   /** Click-through. */
   onSelectNode?: (id: string) => void;
+  /** The server's rows for this view, already filtered and ordered; absent (offline, or before it answers), the view
+   *  is evaluated here over `nodes`. */
+  served?: EvalNode[];
 };
 
 function toEvalNode(
@@ -67,7 +69,7 @@ function toEvalNode(
   };
 }
 
-export default function BaseRenderer({ source, viewIndex = 0, nodes, thisTitle, onSelectNode }: Props) {
+export default function BaseRenderer({ source, viewIndex = 0, nodes, thisTitle, onSelectNode, served }: Props) {
   const t = useT();
   // file.hasTag counts child and extending tags, as the backend's views do.
   const tags = useTagRows();
@@ -112,7 +114,7 @@ export default function BaseRenderer({ source, viewIndex = 0, nodes, thisTitle, 
   if (!spec || spec.views.length === 0) return <EmptyState size="inline" as="div" title={t("No views defined.")} />;
 
   const view = spec.views[Math.max(0, Math.min(viewIndex, spec.views.length - 1))];
-  const rows = applyView(evalNodes, spec, view, { ...(thisTitle ? { thisTitle } : {}), tagMembers, tags: catalog, linkTargets });
+  const rows = served ?? applyView(evalNodes, spec, view, { ...(thisTitle ? { thisTitle } : {}), tagMembers, tags: catalog, linkTargets });
 
   switch (view.type) {
     case "cards": return <BasesCards rows={rows} view={view} onSelectNode={onSelectNode} />;

@@ -302,9 +302,9 @@ export function mergeUnits(base: string, incoming: string, current: string, mode
       x = next;
     }
   };
-  const emit = (n: Node, depth: number) => {
-    if (depth > 100_000 || emitted.has(n)) return;
-    emitted.add(n);
+  /** Writes `n` out and returns the units that follow it, in order. */
+  const emit = (n: Node): Node[] => {
+    emitted.add(n); // once each: a node hangs on at most one other, and only the ones hanging on none are walked from
     if (n !== head && !n.deleted) {
       const c = content.get(n);
       if (n.baseIndex >= 0) out.push({ text: c!.text, gap: c!.gap, kind: n.unit.kind, node: n });
@@ -314,8 +314,12 @@ export function mergeUnits(base: string, incoming: string, current: string, mode
     // (a shared head and tail once, the rest from both sides in text order).
     const kids: Node[] = [];
     const chains: Record<"mine" | "theirs", Node[][]> = { mine: [], theirs: [] };
+    // Runs are looked for only where both sides added something: elsewhere they change nothing, and walking the rest
+    // of a long run again at each of its units costs its length squared.
+    const origins = new Set(n.attached.map((c) => c.origin));
+    const bothAdded = origins.has("mine") && origins.has("theirs");
     for (const c of n.attached) {
-      const chain = c.baseIndex < 0 ? chainOf(c) : null;
+      const chain = bothAdded ? chainOf(c) : null; // a base unit's run is never longer than itself
       if (chain && (c.origin === "mine" || c.origin === "theirs")) chains[c.origin].push(chain); else kids.push(c);
     }
     if (chains.mine.length === 1 && chains.theirs.length === 1) {
@@ -331,10 +335,18 @@ export function mergeUnits(base: string, incoming: string, current: string, mode
       const gap = rule < 3 ? first.unit.gap : breaks(gm) !== breaks(gt) ? (breaks(gm) > breaks(gt) ? gm : gt) : gm < gt ? gm : gt;
       kids.push(mk({ text: merged, gap, kind: first.unit.kind, key: merged }, -1, "mine"));
     } else for (const list of [...chains.mine, ...chains.theirs]) kids.push(list[0]!);
-    for (const kid of order(kids)) emit(kid, depth + 1);
+    return order(kids);
   };
-  emit(head, 0);
-  for (const n of baseNodes) if (!attachedTo.has(n)) emit(n, 0);
+  // Depth first on a list of our own: a run of added paragraphs is as deep as it is long, past the call stack.
+  const walk = (root: Node) => {
+    const todo = [root];
+    for (let n = todo.pop(); n !== undefined; n = todo.pop()) {
+      const next = emit(n);
+      for (let k = next.length - 1; k >= 0; k--) todo.push(next[k]!);
+    }
+  };
+  walk(head);
+  for (const n of baseNodes) if (!attachedTo.has(n)) walk(n);
   // Nodes never reached hang on each other: no order to give them.
   if ([...baseNodes, ...mineNodes, ...theirNodes].some((n) => (n.baseIndex < 0 || !n.deleted) && !emitted.has(n) && n !== head)) return { order: "cycle", kinds };
 
@@ -344,16 +356,20 @@ export function mergeUnits(base: string, incoming: string, current: string, mode
   {
     const posOf = (xs: Node[]) => { const m = new Map<Node, number>(); xs.forEach((n, k) => m.set(n, k)); return m; };
     const merged = posOf(out.map((o) => o.node));
-    const sides: Array<[Node[], Side, Side, "mine" | "theirs"]> = [[mineNodes, mm, tm, "mine"], [theirNodes, tm, mm, "theirs"]];
-    for (const [nodes, own, other, sideName] of sides) {
-      const ownPos = posOf(nodes);
+    const sides: Array<[Node[], Side, Side]> = [[mineNodes, mm, tm], [theirNodes, tm, mm]];
+    for (const [nodes, own, other] of sides) {
       const otherMoved = (n: Node) => n.baseIndex >= 0 && other.moved.has(other.fromBase[n.baseIndex]!);
-      const movedHere = nodes.filter((n, y) => n.baseIndex >= 0 && own.moved.has(y) && merged.has(n) && !otherMoved(n));
-      for (const u of movedHere) {
-        for (const v of nodes) {
-          if (v === u || !merged.has(v) || otherMoved(v) || (v.baseIndex < 0 && v.origin !== sideName)) continue;
-          if ((ownPos.get(u)! < ownPos.get(v)!) !== (merged.get(u)! < merged.get(v)!)) return { order: "move-move", kinds };
-        }
+      const movedHere = new Set(nodes.filter((_, y) => own.moved.has(y))); // only base units are ever "moved"
+      // Out of order when some unit this is compared with comes before it here and after it in the merge, or the
+      // reverse: the furthest of those before and the nearest of those after say so, without trying every pair.
+      const compared = nodes.filter((v) => merged.has(v) && !otherMoved(v));
+      const at = compared.map((v) => merged.get(v)!);
+      const nearestFrom = [...at];
+      for (let k = at.length - 2; k >= 0; k--) nearestFrom[k] = Math.min(at[k]!, nearestFrom[k + 1]!);
+      let furthestUpTo = 0;
+      for (const [k, v] of compared.entries()) {
+        furthestUpTo = Math.max(furthestUpTo, at[k]!);
+        if (movedHere.has(v) && (furthestUpTo !== at[k] || nearestFrom[k] !== at[k])) return { order: "move-move", kinds };
       }
     }
   }

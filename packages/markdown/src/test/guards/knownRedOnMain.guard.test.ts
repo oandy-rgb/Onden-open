@@ -192,7 +192,7 @@ describe("the real-Postgres shards: ci.yml, the shard count and the required-job
   it("is refused with a shard missing from the matrix (its files would run nowhere, and the run would count one job less)", () => {
     const problems = postgresShardProblems(swap(yaml, "shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]", "shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]"), green).join();
     expect(problems).toMatch(/matrix\.shard 要列出 1 到 12/);
-    expect(problems).toMatch(/啟動的必跑工作有 23 個，greenRunLib\.sh 的 GREEN_RUN_WANT 是 24/);
+    expect(problems).toMatch(/啟動的必跑工作有 24 個，greenRunLib\.sh 的 GREEN_RUN_WANT 是 25/);
   });
 
   it("is refused when the suite step does not hand the shard's own plan to vitest: another count, a `--shard` or filter left in, a skipped step", () => {
@@ -209,12 +209,12 @@ describe("the real-Postgres shards: ci.yml, the shard count and the required-job
   });
 
   it("is refused with a GREEN_RUN_WANT that is not the count of required jobs (smaller would let a missing shard pass; larger would never find a green run)", () => {
-    expect(postgresShardProblems(yaml, swap(green, "GREEN_RUN_WANT=24", "GREEN_RUN_WANT=20")).join()).toMatch(/有 24 個，greenRunLib\.sh 的 GREEN_RUN_WANT 是 20/);
-    expect(postgresShardProblems(yaml, swap(green, "GREEN_RUN_WANT=24", "GREEN_RUN_WANT=25")).join()).toMatch(/有 24 個，greenRunLib\.sh 的 GREEN_RUN_WANT 是 25/);
+    expect(postgresShardProblems(yaml, swap(green, "GREEN_RUN_WANT=25", "GREEN_RUN_WANT=20")).join()).toMatch(/有 25 個，greenRunLib\.sh 的 GREEN_RUN_WANT 是 20/);
+    expect(postgresShardProblems(yaml, swap(green, "GREEN_RUN_WANT=25", "GREEN_RUN_WANT=26")).join()).toMatch(/有 25 個，greenRunLib\.sh 的 GREEN_RUN_WANT 是 26/);
   });
 
   it("is refused with a ci.yml that no longer names its shards the way the gate counts them", () => {
-    expect(postgresShardProblems(swap(yaml, "name: Backend — real Postgres (${{ matrix.shard }}/12)", "name: Postgres (${{ matrix.shard }}/12)"), green).join()).toMatch(/啟動的必跑工作有 12 個/);
+    expect(postgresShardProblems(swap(yaml, "name: Backend — real Postgres (${{ matrix.shard }}/12)", "name: Postgres (${{ matrix.shard }}/12)"), green).join()).toMatch(/啟動的必跑工作有 13 個/);
     expect(ciResultsProblems(swap(yaml, "name: Backend — real Postgres (${{ matrix.shard }}/12)", "name: Backend — real Postgres (${{ matrix.shard }}/4)")).join()).toMatch(/沒有「Backend — real Postgres \(1\/12\)」這個工作/);
   });
 });

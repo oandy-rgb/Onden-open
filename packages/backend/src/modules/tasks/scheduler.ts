@@ -6,9 +6,9 @@ import { systemActorFor } from "../../spine/systemJobs.js";
 import { log } from "../../logger.js";
 import { startPeriodicJob } from "../../backgroundJobs.js";
 import { onlyOnDuty } from "../../services/dutyNode.js";
-import { moveTaskLine } from "../../services/blockNodes.js";
+import { moveLineOn, settleLines } from "./currentLine.js";
 import { finishNewNote } from "../../services/newNoteDerived.js";
-import { K, TASK_JOIN_SQL, cancelTaskTx, insertTaskNodeTx, liveSuccessorTaskId, successorTaskId, taskBodyMarkdown, taskMintedNextOccurrence, type RecurMode } from "../../services/tasksStore.js";
+import { K, TASK_JOIN_SQL, cancelTaskTx, insertTaskNodeTx, successorTaskId, taskBodyMarkdown, taskMintedNextOccurrence, type RecurMode } from "../../services/tasksStore.js";
 import { TASKS_MODULE_ID } from "../../spine/taskIdentity.js";
 import { isParsableRecur, nextOccurrence } from "./recurrence.js";
 import { liveNodeSql } from "../../spine/nodeSql.js";
@@ -132,9 +132,8 @@ export async function drainDueTasks(opts: { today?: string } = {}): Promise<{ ro
         });
 
         if (!next) {
-          // A missed occurrence that had made its next one (finished, reopened, then missed): its line goes on to it.
-          const made = alreadyMinted ? await liveSuccessorTaskId(t.id) : null;
-          if (made) await moveTaskLine(t.workspace_id, t.id, made);
+          // A missed occurrence that had made its next one (finished, reopened, then missed): its line goes on.
+          await moveLineOn(t.workspace_id, t.id);
           if (!alreadyMinted) log.warn("task-scheduler", `recurrence broken for task ${t.id} (recur=${t.recur}): no future occurrence reachable`);
           rolled++;
           return;
@@ -142,7 +141,7 @@ export async function drainDueTasks(opts: { today?: string } = {}): Promise<{ ro
 
         // Derived from the missed occurrence: a node that rolled it already made this one, and it is not made twice.
         const nextId = await successorTaskId(t.id);
-        if (!nextId) { rolled++; return; }
+        if (!nextId) { await moveLineOn(t.workspace_id, t.id); rolled++; return; }
         const body = await taskBodyMarkdown(t.id);
         await mutate({
           actor: scheduler,
@@ -173,16 +172,16 @@ export async function drainDueTasks(opts: { today?: string } = {}): Promise<{ ro
               markdown: body,
               bodyFrom: { eventId, actor: scheduler, finish: finishNewNote },
             });
-            // The line of its note stands for the occurrence that is current (the one the line pointed at was missed).
-            await moveTaskLine(t.workspace_id, t.id, nextId);
           },
         });
+        await moveLineOn(t.workspace_id, t.id);
         rolled++;
       });
     } catch (e) {
       log.error("task-scheduler", `roll failed for task ${t.id}`, { err: e });
     }
   }
+  await settleLines("everywhere", scheduler);
   return { rolled };
 }
 

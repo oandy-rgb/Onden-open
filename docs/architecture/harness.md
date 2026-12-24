@@ -53,6 +53,8 @@ type Scope =
 - **有頁面的筆記**（PDF 筆記、有 `note_pages` 的筆記）的區塊最後多一行：共幾頁、用 `getNotePage({ nodeId, page })` 看某一頁的圖（`services/notePageHint.ts` 的 `notePageLines`，接在截斷之後，所以不會被切掉）。只對已通過 `aiReadable` 的筆記讀。
 - **harness 不寫入任何東西**；筆記內容一律當資料，只有技能正文是指示。
 - 內建技能（`builtinSkills.ts`）：`ask`、`outline`、`expand`、`summarize`、`fix`——現在都只是 MCP prompt 的範本。
+- 答案會當 Markdown 畫出來的內建指令（`ask`、`outline`、`mention`、`panelChat`）後面接 `answerForms.ts`：Onden 畫得出什麼、什麼時候用。改寫文字的技能不接。
+  外部 AI 透過 MCP 寫筆記沒有單一的說明入口（各工具只有自己的描述），所以沒有另外加。
 - `backend/src/test/harnessBoundary.test.ts` 守住：後端只有 `services/agentRuntime/api/protocols/` 可以 import 模型 SDK，避免伺服器端 API AI 悄悄回來。
 
 ## 預設不給 AI 的屬性（2026-12-07，#2511）

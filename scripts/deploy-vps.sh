@@ -7,6 +7,10 @@
 #   scripts/deploy-vps.sh deploy   <commit> [--backend]   build, then switch
 #   scripts/deploy-vps.sh rollback <before-tag> [--backend]
 #   scripts/deploy-vps.sh status
+#   scripts/deploy-vps.sh install  <commit>              first install on a NEW machine (ONDEN_VPS_HOST must say which):
+#                                                         upload, shared/.env with new secrets, build all images; nothing
+#                                                         is started. ONDEN_VPS_APP_URL: the address people will use.
+#                                                         scripts/rescue.sh runs this before putting a backup back.
 #
 # Frontend only by default; --backend builds and switches the backend too (its migrations run when it starts).
 # `build` writes onden-vps-<svc>:pre-<tree>-<commit>, never :latest, so it can run while the tests do: an untested
@@ -306,6 +310,65 @@ REMOTE
   echo "| $(date -u '+%F %H:%M') | \`${sha:0:8}\` | ${prs:-—} | ${migrations:-無} | \`$(val ROLLBACK)\` | \`$(val BACKUP)\` | $scope：…。部署後：\`/health\` 200、\`X-Onden-Build\` 為 $(val BUILD_ID | cut -c1-8)、瀏覽器開機檢查無錯誤、worker 載入正常。$clients。磁碟 $(val DISK)。 |"
 }
 
+# What build, switch and rollback take for granted on the machine: the folders, shared/.env, shared/backup.sh, images named
+# onden-vps-<svc>:latest and `current`. Safe to run again after a failure: what is there is kept (the database password above all).
+first_install() {
+  [ -n "${ONDEN_VPS_HOST:-}" ] || die "install needs ONDEN_VPS_HOST (the new machine); it never defaults to production"
+  [ -n "$target" ] || die "install needs a commit"
+  local url=${ONDEN_VPS_APP_URL:-}
+  [[ -z $url || $url =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "ONDEN_VPS_APP_URL must look like https://name or http://host:port, not $url"
+  sha=$(git -C "$REPO" rev-parse --verify "$target^{commit}") || die "no commit $target"
+  tree=$(git -C "$REPO" rev-parse "$sha^{tree}" | cut -c1-12)
+  upload
+  echo "== first install of ${sha:0:12} (the first build takes several minutes)"
+  { cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "$url"
+{
+set -euo pipefail
+umask 077
+ROOT=/srv/onden; sha=$1; tree=$2; url=${3:-}
+# Only onto a machine with no Onden, or one a rescue is in the middle of and has not started yet: an install writes
+# .env, backup.sh and the images, none of which may happen to a server in use. "Started" is rescue.opened with something
+# in it, as rescue.sh reads it: an empty one is a write cut off before the start.
+if [ ! -e "$ROOT/rescue.state" ] || [ -s "$ROOT/rescue.opened" ]; then
+  volumes=$(docker volume ls -q)
+  if [ -e "$ROOT/current" ] || grep -qxE 'onden-vps_(postgres|content)_data' <<< "$volumes"; then
+    echo "Onden is already installed here: use deploy, not install"; exit 3
+  fi
+fi
+mkdir -p "$ROOT/shared" "$ROOT/backups/scheduled"
+rand() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
+env=$ROOT/shared/.env
+if [ ! -e "$env" ]; then
+  printf '%s\n' "POSTGRES_PASSWORD=$(rand)" "BETTER_AUTH_SECRET=$(rand)" "ONDEN_SECRET_KEY=$(rand)" ONDEN_IMAGE=onden-vps \
+    APP_PORT=127.0.0.1:5180 ONDEN_BACKUP_DIR=$ROOT/backups/scheduled BACKUP_KEEP=7 > "$env.new"
+  url=${url:-http://localhost:5180}
+  mv "$env.new" "$env"
+fi
+if [ -n "$url" ]; then
+  { grep -vE '^(APP_URL|CORS_ORIGIN)=' "$env" || true; printf '%s\n' "APP_URL=$url" "CORS_ORIGIN=$url,http://localhost:5180"; } > "$env.new"
+  mv "$env.new" "$env"
+fi
+cd "$ROOT/releases/$sha"
+cp scripts/backup-vps.sh "$ROOT/shared/backup.sh"
+todo=""
+for svc in postgres backend frontend; do
+  docker image inspect "onden-vps-$svc:pre-$tree-$sha" > /dev/null 2>&1 || todo="$todo $svc"
+done
+if [ -n "$todo" ]; then
+  log=$ROOT/build-${sha:0:12}.log
+  if ! ONDEN_VERSION="pre-$tree-$sha" ONDEN_BUILD_ID="$sha" docker compose -p onden-vps --env-file "$env" -f compose.yaml build $todo > "$log" 2>&1; then
+    tail -40 "$log"; echo "build failed, the whole log is $log on the server"; exit 1
+  fi
+fi
+for svc in postgres backend frontend; do docker tag "onden-vps-$svc:pre-$tree-$sha" "onden-vps-$svc:latest"; done
+echo "$sha" > BUILD_ID
+chmod -R a+rX . # the containers read the mounted config files as their own users
+ln -sfn "$ROOT/releases/$sha" "$ROOT/current.new" && mv -T "$ROOT/current.new" "$ROOT/current"
+echo "installed; not started"
+} < /dev/null
+REMOTE
+}
+
 rollback() {
   [[ "$target" == before-* ]] || die "rollback needs a before-<sha> tag (scripts/deploy-vps.sh status lists them)"
   { printf '%s\n' "$NGINX_FOLLOWS_FN"; cat <<'REMOTE'; } | vps bash -s -- "$target" "${svcs// /,}"
@@ -380,5 +443,6 @@ case "$cmd" in
   deploy) resolve; nightly_gate gate; build; switch ;;
   rollback) rollback ;;
   status) status ;;
-  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  install) first_install ;;
+  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

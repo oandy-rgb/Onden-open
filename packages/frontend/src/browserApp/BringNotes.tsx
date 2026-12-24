@@ -1,6 +1,8 @@
 // The browser version, taking a file from another device: "從另一台裝置帶過來" (the device that made the file: settings/DeviceFileSetting.tsx).
-// Opened on an EMPTY copy and instead of the app, so nothing writes while the file is taken in (the backend also refuses ordinary
-// writes meanwhile: workspace_joining). Words are plain; no ids, codes, file formats.
+// Opened instead of the app, so nothing writes while the file is taken in (the backend also refuses ordinary writes meanwhile:
+// workspace_joining). The file is taken into an EMPTY copy. A copy with content of its own is erased for it only after the chosen file
+// has been taken into a trial copy (tryFile.ts) and the person has confirmed; until then this device is as it was. Words are plain; no
+// ids, codes, file formats.
 //
 // What can end it (docs/architecture/browser-app.md §18): taken in and saved here (then the page reloads into those notes); refused
 // or cut off before the notes are all in (then this copy is empty again, the backend's guarantee, and the screen says so); a page closed
@@ -15,6 +17,7 @@ import "../lib/i18n.app"; // the screen stands alone, before the app: it brings 
 import { reloadPage } from "../lib/api";
 import { eraseBrowserCopy } from "../lib/browserAppBridge";
 import type { JoinFileResult, WorkerClient } from "../lib/browserAppWorker";
+import { keepBroughtFile, takeBroughtFile } from "../lib/broughtFile";
 import { deviceFileRefusal, holdsSummary, isNotEmpty, type JoinHolds, type SnapshotReadiness } from "../lib/deviceFile";
 import { deviceFileHistory, reads, writeErrors } from "../lib/data";
 import { dictionariesReady, t } from "../lib/i18n";
@@ -24,13 +27,14 @@ import { ensureWordingFor } from "../lib/serverErrors";
 import { storageStatus, type StorageStatus } from "../lib/storagePersist";
 import { sizeLabel } from "../lib/data";
 import { confirmDialog } from "../components/ConfirmDialog";
-import { confirmEraseEverything, joinGaveUp, joinedDevicePhase, keptBytesOf, lacksRoom, roomNeeded, writeBringState } from "./bringNotes";
+import { confirmEraseEverything, joinGaveUp, needsAnotherFile, joinedDevicePhase, keptBytesOf, lacksRoom, roomNeeded, writeBringState } from "./bringNotes";
+import { tryFile } from "./tryFile";
 import "./BrowserAppShell.css";
 import "./BringNotes.css";
 
 type Phase =
   | { kind: "checking" }
-  | { kind: "make-room"; holds: JoinHolds }
+  | { kind: "make-room"; holds: JoinHolds; refused?: string }
   | { kind: "choose"; note: "interrupted" | "wrong-file" | "no-room" | null; need?: number; free?: number }
   | { kind: "reading"; readBytes: number; totalBytes: number }
   /** `refill`: only the earlier versions came, into notes that were here already (a device that had none of them). */
@@ -39,11 +43,13 @@ type Phase =
   | { kind: "notes-in"; reason: string | null; failed?: string }
   /** The person stopped waiting for the earlier versions: the notes stay. */
   | { kind: "stopped" }
+  /** The chosen file is being taken into a trial copy; this device is untouched. */
+  | { kind: "checking-file"; holds: JoinHolds; readBytes: number; totalBytes: number }
   /** The notes are here and none of their earlier versions (joined before files carried them, or the person stopped waiting): a file of the device the notes came
    *  from brings only them in. `reason`: why the last file did not, in words. */
   | { kind: "no-history"; reason: string | null }
   /** `notesHere`: the device had its notes before this file; they are what loads next, as they were. */
-  | { kind: "failed"; message: string; empty: boolean; notesHere?: boolean };
+  | { kind: "failed"; message: string; empty: boolean; notesHere?: boolean; anotherFile?: boolean };
 
 /** The first line of the file says it is one Onden made (a `hello`): a wrong file is told at once, before this copy is touched. */
 async function looksLikeAFileFromAnotherDevice(file: Blob): Promise<boolean> {
@@ -106,8 +112,16 @@ export default function BringNotes({ client, interrupted, onLeave }: { client: W
         writeBringState(null);
         setPhase(joined);
         if (joined.kind === "done" && !joined.textOnly && joined.leftOut === 0) setTimeout(reloadPage, 3500);
-      } else if (isNotEmpty(readiness)) setPhase({ kind: "make-room", holds: readiness.holds });
-      else setPhase({ kind: "choose", note: interrupted ? "interrupted" : null });
+        return;
+      }
+      // chosen before this device was erased for it (below); dropped if the erase left anything
+      const brought = await takeBroughtFile();
+      if (!current) return;
+      if (isNotEmpty(readiness)) setPhase({ kind: "make-room", holds: readiness.holds });
+      else {
+        setPhase({ kind: "choose", note: interrupted ? "interrupted" : null });
+        if (brought) void takeRef.current(brought);
+      }
     })();
     return () => { current = false; };
   }, [interrupted]);
@@ -126,14 +140,42 @@ export default function BringNotes({ client, interrupted, onLeave }: { client: W
     onLeave();
   }
 
-  async function eraseAndRestart() {
-    if (phase.kind !== "make-room" || !(await confirmEraseEverything(phase.holds))) return;
+  /** A device with content of its own: the file is judged first, and only a file a fresh copy takes, confirmed by the person, erases anything. */
+  async function checkThenErase(file: Blob, holds: JoinHolds) {
+    const back = (refused: string) => { working.current = false; setPhase({ kind: "make-room", holds, refused }); };
+    if (working.current) return;
+    if (!(await looksLikeAFileFromAnotherDevice(file))) { back(t("That is not a file made on your other device. Choose the file you made there, under Settings › Your data.")); return; }
+    const status = await storageStatus();
+    // what this device holds now is freed by the erase
+    const free = status.quotaBytes !== null && status.usedBytes !== null ? status.quotaBytes - status.usedBytes + (client.lastSaveState()?.lastCopyBytes ?? 0) : null;
+    const kept = await keptBytesOf(file, false);
+    if (lacksRoom(kept, free)) { back(noRoomWords(roomNeeded(kept), free ?? 0)); return; }
+    working.current = true;
+    setPhase({ kind: "checking-file", holds, readBytes: 0, totalBytes: file.size });
+    let result: JoinFileResult;
+    try {
+      result = await tryFile(file, (readBytes, totalBytes) => setPhase({ kind: "checking-file", holds, readBytes, totalBytes }));
+    } catch {
+      back(t("The file could not be checked. Try again."));
+      return;
+    }
+    if (!result.ok) { back(await refusalMessage(result)); return; }
+    // An empty copy takes the notes even when the earlier versions are cut off or refused; a whole file always ends "done". Such a file erases nothing.
+    if (result.history !== "done") { back(t("This file was not taken: the earlier versions in it could not all be read. Make the file again on your other device, then choose it here.")); return; }
+    if (!(await confirmEraseEverything(holds))) { working.current = false; setPhase({ kind: "make-room", holds }); return; }
+    try {
+      // held before anything is erased: a browser that cannot hold it costs nothing
+      await keepBroughtFile(file);
+    } catch {
+      back(t("This browser could not hold the file while erasing. Free some space, then try again."));
+      return;
+    }
     writeBringState("pending");
     await eraseBrowserCopy(client);
     reloadPage();
   }
 
-  async function take(file: File) {
+  async function take(file: Blob) {
     if (working.current) return;
     if (!(await looksLikeAFileFromAnotherDevice(file))) { setPhase({ kind: "choose", note: "wrong-file" }); return; }
     const status = await storageStatus();
@@ -207,8 +249,11 @@ export default function BringNotes({ client, interrupted, onLeave }: { client: W
       setPhase({ kind: "failed", message: await refusalMessage(result), empty: false, notesHere: true });
       return;
     }
-    setPhase({ kind: "failed", message: await refusalMessage(result), empty: joinGaveUp(result.error) });
+    setPhase({ kind: "failed", message: await refusalMessage(result), empty: joinGaveUp(result.error), anotherFile: needsAnotherFile(result.error) });
   }
+
+  const takeRef = useRef(take);
+  useEffect(() => { takeRef.current = take; });
 
   async function stopWaiting() {
     if (!(await confirmDialog(t("Stop waiting for the earlier versions? Your notes stay as they are. The earlier versions that have arrived so far are removed from this device; the other device still has all of them, and a file from it can bring them in later. Until then this device can't make a file for another one."), { confirmLabel: t("Stop waiting") }))) return;
@@ -230,13 +275,23 @@ export default function BringNotes({ client, interrupted, onLeave }: { client: W
         {phase.kind === "make-room" && (
           <>
             <p>{holdsSummary(phase.holds)
-              ? t("This device already has content of its own, so it can't take the file without erasing it: {what}. Nothing was changed.", { what: holdsSummary(phase.holds) ?? "" })
-              : t("This device has been used for more than notes, so it can't take the file without erasing what is on it. Nothing was changed.")}</p>
-            <p>{t("To use this device for the file, erase what is on it first. Otherwise keep it as it is.")}</p>
+              ? t("This device already has content of its own: {what}. Choose the file from your other device: it is read and checked first, and nothing here is erased until you confirm.", { what: holdsSummary(phase.holds) ?? "" })
+              : t("This device has been used for more than notes. Choose the file from your other device: it is read and checked first, and nothing here is erased until you confirm.")}</p>
+            <p>{t("It is a copy: afterwards the two devices do not update each other. Nothing is uploaded anywhere; the file is read on this device.")}</p>
+            <p className="bring-notes-fine">{t("Pictures and files added to notes are not in the file yet.")}</p>
+            {phase.refused && <><FieldError>{phase.refused}</FieldError><p role="status">{t("Nothing on this device was changed.")}</p></>}
+            <FileInput ref={fileInput} hidden aria-label={t("The file from your other device")} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void checkThenErase(file, phase.holds); }} />
             <div className="browser-app-status-actions">
-              <Button type="button" onClick={() => void eraseAndRestart()}>{t("Erase everything on this device and continue")}</Button>
+              <Button type="button" onClick={() => fileInput.current?.click()}>{t("Choose the file from your other device…")}</Button>
               <Button type="button" variant="secondary" onClick={() => void leave()}>{t("Keep this device as it is")}</Button>
             </div>
+          </>
+        )}
+
+        {phase.kind === "checking-file" && (
+          <>
+            <p role="status">{t("Checking the file… nothing on this device has changed.")}</p>
+            <progress aria-label={t("Checking the file")} max={phase.totalBytes || 1} value={phase.readBytes} />
           </>
         )}
 
@@ -322,7 +377,8 @@ export default function BringNotes({ client, interrupted, onLeave }: { client: W
             {phase.empty && <p>{t("Nothing was kept: this device is empty again.")}</p>}
             {phase.notesHere && <p>{t("Your notes are as they were before this file.")}</p>}
             <div className="browser-app-status-actions">
-              <Button type="button" onClick={reloadPage}>{t("Try again")}</Button>
+              {/* a file of another version is refused every time: the way on is another file, not the same again */}
+              <Button type="button" onClick={reloadPage}>{phase.anotherFile ? t("Choose another file") : t("Try again")}</Button>
               <Button type="button" variant="secondary" onClick={() => { writeBringState(null); reloadPage(); }}>{t("Use this device on its own")}</Button>
             </div>
           </>

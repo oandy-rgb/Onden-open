@@ -29,7 +29,7 @@ function driftedValues(dictionary: Record<string, string>, keepsUndoWord: readon
 
 // A restore sentence that also says how to undo it has both words, each for its own act.
 const BOTH_WORDS: Record<string, string> = {
-  "Restore {n} notes into 「{space}」? Nothing already there is overwritten. You can undo the whole restore from History.": "restore, then undo it",
+  "Restore into 「{space}」? {counts}. Nothing already there is overwritten. You can undo the whole restore from History.": "restore, then undo it",
   "Restored. Undo it from History if needed.": "restore, then undo it",
 };
 

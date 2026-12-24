@@ -1,0 +1,285 @@
+#!/usr/bin/env bash
+# Self-test for going back with scripts/deploy-vps.sh (rollback, check, and the switch's health check): no VPS, no Docker.
+# A fake `ssh` runs the remote script here, with /srv/onden moved into a temporary folder; a fake `docker` keeps image tags,
+# the running backend and the database's migration list in files. A backend is healthy only when its image has a file for
+# every migration of the database, which is what the real one checks (db.ts DatabaseNewerThanCodeError).
+#   scripts/deploy-rollback-selftest.sh
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# ONDEN_SELFTEST_SCRIPT: run the cases against another copy of deploy-vps.sh (to see them fail on an old one)
+SCRIPT=${ONDEN_SELFTEST_SCRIPT:-$HERE/deploy-vps.sh}
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+SRV=$T/srv FAKE=$T/state CALLS=$T/calls
+mkdir -p "$T/bin" "$T/repo/scripts"
+
+cat > "$T/bin/ssh" <<'STUB'
+#!/usr/bin/env bash
+shift 3 # -o BatchMode=yes <host>
+cmd=${*//\/srv\/onden/$SRV}
+case "$cmd" in
+  "bash -s"*) sed "s|/srv/onden|$SRV|g" | bash -c "$cmd" ;;
+  *) bash -c "$cmd" < /dev/null ;;
+esac
+STUB
+
+cat > "$T/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "docker $*" >> "$CALLS"
+img() { local ref=$1; echo "$FAKE/images/${ref%%:*}/${ref#*:}"; }
+case "$1 $2" in
+  "image inspect") ref=${!#}; [[ -f $(img "$ref") ]] || exit 1; cat "$(img "$ref")" ;;
+  "tag "*) mkdir -p "$(dirname "$(img "$3")")"; cp "$(img "$2")" "$(img "$3")" ;;
+  "images onden-vps-backend"|"images onden-vps-frontend") ls "$FAKE/images/$2" ;;
+  "compose "*)
+    [[ " $* " == *" up "* ]] || exit 0
+    [[ ${FAKE_UP_FAIL:-0} == 0 ]] || exit 1
+    [[ ${FAKE_UP_STALE:-0} != 0 ]] || cp "$FAKE/images/onden-vps-backend/latest" "$FAKE/running"
+    echo "${ONDEN_BUILD_ID:-}" > "$FAKE/build" ;;
+  "exec onden-vps-backend-1") [[ ${FAKE_HEALTH_FAIL:-0} == 0 ]] && "$(dirname "$0")/healthy"; exit ;;
+  "exec onden-vps-nginx-1") [[ ${FAKE_NGINX_FAIL:-0} == 0 ]]; exit ;;
+  "exec onden-vps-postgres-1") [[ ${FAKE_DB_FAIL:-0} == 0 ]] || exit 2; cat "$FAKE/db" ;;
+  "exec -i") # pg_restore of the backup's schema_migrations table, the dump on stdin; a dump saying UNREADABLE fails
+    dump=$(cat)
+    [[ $dump != *UNREADABLE* ]] || exit 1
+    echo "COPY public.schema_migrations (version, applied_at) FROM stdin;"
+    sed 's/$/\t2026-01-01/' <<< "$dump"
+    echo '\.' ;;
+  "inspect -f")
+    case "$3" in
+      '{{.Image}}') cat "$FAKE/running" ;;
+      *State.Running*) echo true ;;
+      *Destination*) echo "$SRV/releases/$(cat "$SRV/current/REVISION")/docker/nginx/nginx.conf" ;;
+    esac ;;
+esac
+exit 0
+STUB
+cat > "$T/bin/healthy" <<'STUB'
+#!/usr/bin/env bash
+[[ ${FAKE_DOWN:-0} == 0 ]] || exit 1
+known=$FAKE/known/$(cat "$FAKE/running")
+[[ -f $known ]] && ! grep -qvxFf "$known" "$FAKE/db"
+STUB
+cat > "$T/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+if "$(dirname "$0")/healthy"; then printf 'HTTP/1.1 200 OK\r\nX-Onden-Build: %s\r\n\r\n' "${FAKE_SERVED:-$(cat "$FAKE/build")}"
+else printf 'HTTP/1.1 502 Bad Gateway\r\n\r\n'; fi
+STUB
+printf '#!/usr/bin/env bash\nexit 0\n' > "$T/bin/sleep"
+chmod +x "$T/bin/"*
+
+# the laptop's repo: the script resolves commits in the one it lives in
+cp "$SCRIPT" "$T/repo/scripts/deploy-vps.sh"
+chmod +x "$T/repo/scripts/deploy-vps.sh"
+git() { command git -C "$T/repo" -c user.name=selftest -c user.email=selftest@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+git init -q; git add scripts; git commit -qm selftest; git remote add origin "$T/repo"
+NEXT=$(git rev-parse HEAD); TREE=$(git rev-parse 'HEAD^{tree}' | cut -c1-12)
+OLD=$(printf 'a%.0s' {1..40}) NEW=$(printf 'b%.0s' {1..40}) BEFORE=before-aaaaaaa
+export PATH="$T/bin:$PATH" SRV FAKE CALLS RESTORED=$T/restored ONDEN_VPS_HOST=testhost
+
+release() { # <sha> <migration>…
+  local d=$SRV/releases/$1 m; shift
+  mkdir -p "$d/packages/backend/db/migrations" "$d/docker/nginx" "$d/scripts"
+  for m in "$@"; do : > "$d/packages/backend/db/migrations/$m.sql"; done
+  echo "${d##*/}" > "$d/REVISION"; echo "${d##*/}" > "$d/BUILD_ID"; echo conf > "$d/docker/nginx/nginx.conf"
+}
+backup() { # <stamp> <migration>…
+  local d=$SRV/backups/manual-$1; shift
+  mkdir -p "$d"; printf '%s\n' "$@" > "$d/database.dump"; echo sums > "$d/SHA256SUMS"
+}
+fresh() { # the server after a switch from OLD to NEW, which brought migration 003
+  rm -rf "$SRV" "$FAKE" "$RESTORED"; : > "$CALLS"
+  mkdir -p "$SRV/shared" "$SRV/backups" "$FAKE/known" "$FAKE/images/onden-vps-backend" "$FAKE/images/onden-vps-frontend"
+  release "$OLD" 001_a 002_b
+  release "$NEW" 001_a 002_b 003_c
+  # the restore scripts leave a mark: nothing under test may run them
+  local s; for s in restore-vps.sh restore.sh; do printf '#!/usr/bin/env bash\necho "$0 $*" >> "$RESTORED"\n' > "$SRV/releases/$NEW/scripts/$s"; chmod +x "$SRV/releases/$NEW/scripts/$s"; done
+  ln -s "$SRV/releases/$NEW" "$SRV/current"
+  local svc
+  for svc in backend frontend; do
+    echo old > "$FAKE/images/onden-vps-$svc/$BEFORE"
+    echo new > "$FAKE/images/onden-vps-$svc/latest"
+  done
+  printf '001_a\n002_b\n' > "$FAKE/known/old"; printf '001_a\n002_b\n003_c\n' > "$FAKE/known/new"
+  cp "$FAKE/known/new" "$FAKE/db"; echo new > "$FAKE/running"; echo "$NEW" > "$FAKE/build"
+  backup 20260101000000 001_a
+  backup 20260102000000 001_a 002_b               # made before the deploy
+  backup 20260102500000 001_a 002_b               # unfinished: no SHA256SUMS
+  rm "$SRV/backups/manual-20260102500000/SHA256SUMS"
+  backup 20260102600000 001_a 002_b               # an empty SHA256SUMS: restore.sh would refuse it
+  : > "$SRV/backups/manual-20260102600000/SHA256SUMS"
+  backup 20260103000000 001_a 002_b 003_c         # made after it: the old version cannot open it
+  mkdir "$SRV/backups/manual-before-big-change"   # a folder a person made: not one of backup.sh's, whatever its name sorts as
+  cp "$SRV/backups/manual-20260101000000/"* "$SRV/backups/manual-before-big-change/"
+}
+
+fail=0 out="" rc=0
+run() { out=$("$T/repo/scripts/deploy-vps.sh" "$@" 2>&1) && rc=0 || rc=$?; }
+check() { if "${@:2}"; then echo "  ✓ $1"; else echo "  ✗ $1"; fail=1; fi; }
+says() { grep -qF -- "$1" <<< "$out"; }
+silent() { ! says "$1"; }
+image() { cat "$FAKE/images/onden-vps-$1/latest"; }
+db_untouched() { [[ ! -e $RESTORED ]] && cmp -s "$FAKE/db" "$FAKE/known/new" && ! grep -qvE "SELECT version FROM schema_migrations|pg_restore -a -t schema_migrations -f -" <(grep -E "psql|pg_restore|restore" "$CALLS"); }
+RESTORE_LINE="ssh testhost bash $SRV/releases/$NEW/scripts/restore-vps.sh $SRV/backups/manual-20260102000000 --yes --with-content"
+
+echo "rollback past a migration"
+fresh; run rollback "$BEFORE" --backend
+check "exit non-zero" test "$rc" -ne 0
+check "says the server is down" says "SERVER DOWN"
+check "does not say it rolled back" silent "rolled back"
+check "the images are switched first" test "$(image backend) $(image frontend)" = "old old"
+check "prints the restore of the backup made before the deploy" says "$RESTORE_LINE"
+check "then the check" says "scripts/deploy-vps.sh check $BEFORE"
+check "restores nothing by itself" db_untouched
+
+echo "… the person restores that backup, then checks"
+cp "$SRV/backups/manual-20260102000000/database.dump" "$FAKE/db"
+run check "$BEFORE"
+check "exit 0" test "$rc" -eq 0
+check "served as the old version" says "X-Onden-Build $OLD"
+
+echo "check: another version answers"
+run check "$NEW"
+check "exit non-zero" test "$rc" -ne 0
+check "says which" says "X-ONDEN-BUILD MISMATCH: '$OLD', want $NEW"
+
+echo "check: the server is down"
+FAKE_DOWN=1 run check "$BEFORE"
+check "exit non-zero" test "$rc" -ne 0
+check "says so" says "SERVER DOWN"
+
+echo "rollback run a second time, still not restored"
+fresh; run rollback "$BEFORE" --backend; run rollback "$BEFORE" --backend
+check "exit non-zero" test "$rc" -ne 0
+check "prints the same restore" says "$RESTORE_LINE"
+
+echo "a newer finished backup cannot be read: said, not passed over in silence"
+fresh; echo UNREADABLE > "$SRV/backups/manual-20260102000000/database.dump"
+run rollback "$BEFORE" --backend
+check "names the one skipped and why" says "skipped manual-20260102000000: its database.dump could not be read"
+check "offers the one before it" says "$SRV/backups/manual-20260101000000 --yes"
+
+echo "no backup the old version can open"
+fresh; rm -rf "$SRV/backups/manual-20260101000000" "$SRV/backups/manual-20260102000000" "$SRV/backups/manual-before-big-change"
+run rollback "$BEFORE" --backend
+check "exit non-zero" test "$rc" -ne 0
+check "says there is none" says "NO BACKUP THAT $BEFORE CAN OPEN"
+check "prints the way forward" says "scripts/deploy-vps.sh deploy $NEW --backend"
+check "offers no restore" silent "restore-vps.sh"
+
+echo "rollback with no migration in between"
+fresh; cp "$FAKE/known/old" "$FAKE/db"; run rollback "$BEFORE" --backend
+check "exit 0" test "$rc" -eq 0
+check "says it rolled back" says "rolled back backend frontend to $BEFORE"
+check "checked the version served" says "X-Onden-Build $OLD"
+check "no restore asked for" silent "restore-vps.sh"
+
+echo "rollback, nothing is served afterwards"
+fresh; cp "$FAKE/known/old" "$FAKE/db"; FAKE_DOWN=1 run rollback "$BEFORE" --backend
+check "exit non-zero" test "$rc" -ne 0
+check "says the server is down" says "SERVER DOWN"
+check "does not say it rolled back" silent "rolled back"
+
+echo "rollback, docker compose up fails"
+fresh; FAKE_UP_FAIL=1 run rollback "$BEFORE" --backend
+check "exit non-zero" test "$rc" -ne 0
+check "offers no restore while the new backend may still start" silent "restore-vps.sh"
+
+echo "… and run again, as it says: the replaced images keep their tag"
+run rollback "$BEFORE" --backend
+check "broken- still names the new image" test "$(cat "$FAKE/images/onden-vps-backend/broken-bbbbbbb")" = new
+
+echo "the backend does not answer, whatever nginx serves"
+fresh; cp "$FAKE/known/old" "$FAKE/db"; FAKE_HEALTH_FAIL=1 run rollback "$BEFORE" --backend
+check "exit non-zero" test "$rc" -ne 0
+check "says the server is down" says "SERVER DOWN"
+
+echo "rollback, nginx does not reload"
+fresh; cp "$FAKE/known/old" "$FAKE/db"; FAKE_NGINX_FAIL=1 run rollback "$BEFORE" --backend
+check "exit non-zero" test "$rc" -ne 0
+check "does not say it rolled back" silent "rolled back"
+
+echo "rollback while another deploy holds the lock"
+fresh; mkdir "$SRV/deploy.lock"; run rollback "$BEFORE" --backend
+check "exit non-zero" test "$rc" -ne 0
+check "nothing switched" test "$(image backend) $(image frontend)" = "new new"
+check "the other one's lock is left" test -d "$SRV/deploy.lock"
+
+# The restore is mentioned under one condition only (needs_restore): this run made the backend the old version AND the database
+# was read and holds more than that version knows. Each way of failing that is not that, listed; none may say "restore".
+no_restore() { # <case> <db: old|new> <VAR=value> <rollback args>...
+  local name=$1 db=$2 broken=$3; shift 3
+  fresh; cp "$FAKE/known/$db" "$FAKE/db"; export "${broken?}"; run rollback "$BEFORE" "$@"; unset "${broken%%=*}"
+  check "$name: exit non-zero" test "$rc" -ne 0
+  check "$name: says nothing about a restore" test -z "$(grep -i restore <<< "$out")"
+}
+echo "no restore mentioned: the database is one the old version opens"
+no_restore "nginx" old FAKE_NGINX_FAIL=1 --backend
+no_restore "another version served (port, environment)" old FAKE_SERVED=somethingelse --backend
+no_restore "backend late to answer" old FAKE_HEALTH_FAIL=1 --backend
+no_restore "nothing served" old FAKE_DOWN=1 --backend
+echo "no restore mentioned: the backend was not made the old version"
+no_restore "frontend only, nginx" new FAKE_NGINX_FAIL=1
+no_restore "frontend only, another version" new FAKE_SERVED=somethingelse
+no_restore "frontend only, nothing served" new FAKE_DOWN=1
+no_restore "docker compose up fails" new FAKE_UP_FAIL=1 --backend
+export FAKE_DOWN=1; no_restore "the backend container was not made again" new FAKE_UP_STALE=1 --backend; unset FAKE_DOWN
+echo "no restore mentioned: the database could not be read"
+no_restore "postgres does not answer" new FAKE_DB_FAIL=1 --backend
+check "says what to look at instead" says "docker logs"
+
+# A frontend-only deploy leaves the backend image as it was, so before-<sha> can tag it: the same image as the running one.
+# Only the services of this rollback say that the backend was not taken back.
+echo "no restore mentioned: frontend only, where before- tags the running backend"
+fresh; echo new > "$FAKE/images/onden-vps-backend/$BEFORE"; FAKE_DOWN=1 run rollback "$BEFORE"
+check "exit non-zero" test "$rc" -ne 0
+check "says nothing about a restore" test -z "$(grep -i restore <<< "$out")"
+
+# The release folder can be older than the backend image tagged for it: P is a frontend-only deploy of a commit that split off
+# before migration 003, then a backend deploy of G tags the running (003) backend as before-P. Only this script's own commands.
+echo "the backend answers, though the release folder is older than the database"
+fresh
+git commit -q --allow-empty -m P; P=$(git rev-parse HEAD)
+echo g > "$T/repo/scripts/g"; git add scripts/g; git commit -qm G; G=$(git rev-parse HEAD)
+release "$P" 001_a 002_b
+release "$G" 001_a 002_b 003_c
+echo "echo manual-20260104000000" > "$SRV/shared/backup.sh"
+echo new > "$FAKE/images/onden-vps-frontend/pre-$(git rev-parse "$P^{tree}" | cut -c1-12)-$P"
+for svc in backend frontend; do echo new > "$FAKE/images/onden-vps-$svc/pre-$(git rev-parse "$G^{tree}" | cut -c1-12)-$G"; done
+run switch "$P" # its boot probe is not here to run: the switch itself is what matters
+check "P is deployed, frontend only" test "$(cat "$SRV/current/REVISION")" = "$P"
+FAKE_NGINX_FAIL=1 run switch "$G" --backend
+check "the failed switch tells to roll back to P" says "rollback before-${P:0:7} --backend"
+run rollback "before-${P:0:7}" --backend
+check "exit 0" test "$rc" -eq 0
+check "says it rolled back" says "rolled back"
+check "says nothing about a restore" test -z "$(grep -i restore <<< "$out")"
+
+echo "frontend only: the newer backend stays on its database"
+fresh; run rollback "$BEFORE"
+check "exit 0" test "$rc" -eq 0
+check "backend image kept" test "$(image backend)" = new
+check "no restore asked for" silent "restore-vps.sh"
+
+echo "switch to a backend that does not come up"
+fresh
+ln -sfn "$SRV/releases/$OLD" "$SRV/current"
+release "$NEXT" 001_a 002_b 003_c
+for svc in backend frontend; do echo broken > "$FAKE/images/onden-vps-$svc/pre-$TREE-$NEXT"; echo old > "$FAKE/images/onden-vps-$svc/latest"; done
+echo "echo manual-20260104000000" > "$SRV/shared/backup.sh"
+run switch "$NEXT" --backend
+check "exit non-zero" test "$rc" -ne 0
+check "says the server is down" says "SERVER DOWN"
+check "tells to roll the backend back too" says "scripts/deploy-vps.sh rollback $BEFORE --backend"
+
+echo "switch, nginx does not reload"
+fresh
+ln -sfn "$SRV/releases/$OLD" "$SRV/current"
+release "$NEXT" 001_a 002_b 003_c
+for svc in backend frontend; do echo new > "$FAKE/images/onden-vps-$svc/pre-$TREE-$NEXT"; echo old > "$FAKE/images/onden-vps-$svc/latest"; done
+echo "echo manual-20260104000000" > "$SRV/shared/backup.sh"
+FAKE_NGINX_FAIL=1 run switch "$NEXT" --backend
+check "exit non-zero" test "$rc" -ne 0
+check "the checks said so" says "checks failed"
+
+if [[ $fail != 0 ]]; then echo "失敗"; exit 1; fi
+echo "通過"

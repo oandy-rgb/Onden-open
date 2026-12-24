@@ -47,7 +47,7 @@ import { assertSystemActorGenuine, assertSystemEvent, systemJobOf } from "./syst
 import { refreshStatisticsOfGrowingTables } from "./senderStatistics.js";
 export { requireActor, UnauthorizedError } from "./actor.js";
 
-export { IdempotentReplay, withIdempotencyKey, committedIdempotencyKey } from "./idempotency.js";
+export { IdempotentReplay, withIdempotencyKey, withOperationKey, committedIdempotencyKey } from "./idempotency.js";
 
 export { AuthorityError };
 export type { Authority };

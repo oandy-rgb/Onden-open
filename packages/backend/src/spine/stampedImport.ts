@@ -50,7 +50,7 @@ import { SHELL_EMPTY_CHECKS, SNAPSHOT_SPECS, snapshotSpec, wholeWorkspace, type 
 import { SYSTEM_EXTERNAL_ID_SQL } from "./systemActor.js";
 import { systemActorFor } from "./systemJobs.js";
 import { SYNC_DATA_SHAPE_VERSION, mergeRulesOfShapes } from "./syncDataShape.js";
-import { partsProblem, genProblem } from "./stampParts.js";
+import { partsProblem, genProblem, madeBeforeSecondGeneration } from "./stampParts.js";
 import { outerSealingProblem, sealedTextProblem, sealedValuesProblem, spaceSealingProblem, shreddedKeyProblem } from "./spaceSealing.js";
 import { deriving, receivedDerivation } from "./receivedDerivation.js";
 import { HISTORY_LABEL, assertContentCameWithIt, basesNamedBy, checkHistoryItems, contentsBroughtBy, headsNamingBases, storeBases, notesNamedBy, receivedHistoryDigests, tieBases, writeBundleHistory, writeHistoryItems,
@@ -478,7 +478,7 @@ async function checkPage(page: StampedPage, join: JoinRow, local: string, spaces
   const parts = partsProblem(page.items.flatMap(stampsOf));
   if (parts) throw refuse(parts.kind === "clash" ? "join_stamp_conflict" : "join_stamp_shape", parts.why);
   const gens = genProblem(page.items.flatMap(stampsOf));
-  if (gens) throw refuse("join_stamp_shape", gens);
+  if (gens) throw refuse(madeBeforeSecondGeneration(page.items.flatMap(stampsOf)) ? "join_older_file" : "join_stamp_shape", gens);
   const held = await storedPartsClash(page.workspaceId, page.items.flatMap(stampsOf));
   if (held) throw refuse("join_stamp_conflict", held);
   return readings;

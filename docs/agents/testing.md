@@ -69,7 +69,7 @@
 | 三宿主對照（parity） | `packages/frontend/e2e/parity/` | `npm run parity`（`--hosts node,desktop,browser`） | 同一份劇本在伺服器、桌面版、瀏覽器版的回應一致 | 畫面；多台裝置 |
 | 桌面版（desktop） | `packages/desktop/test`、`scripts/desktopCheck.mjs` | `npm run desktop:check` | 打包漏檔、桌面版啟動 | 版面 |
 | 全端 e2e | `packages/frontend/e2e/fullstack/*.spec.ts`（Playwright，兩個瀏覽器環境＝兩台裝置） | `npm run e2e:cloud-stack -- --run …`（見下節） | 真的伺服器＋真的前端、多台裝置、SSE 即時更新、真手指／筆事件 | 慢；PGlite 版抓不到真 Postgres 才有的差異 |
-| 瀏覽器版連續腳本 | `packages/frontend/e2e/browser-app/*.mjs`（`run-all.mjs`、`smoke.mjs`、`dayWalk.mjs`、`dayWalkTablet.mjs`；`run-all.mjs` 會跑它們，`npm run e2e:day-walk-tablet` 單跑）；貼紙面板 `stickerPanel.mjs`（點一下放三個、桌面拖放、改名、刪除再放回、放下後永久刪除貼紙頁面逐字不變；改 `components/stickers`、`placeSticker` 或貼紙工具列按鈕時要跑，桌面與手機視窗） | 根目錄 `ONDEN_PEER_TRANSPORT=0 npm run build:browser` 後，在 `packages/frontend` 跑 `node e2e/browser-app/<腳本>` | 同一段使用流程不重置地走完（一路上每一步下一個控制項看得到、按得到）；觸控與平板尺寸 | 兩台裝置（瀏覽器版的後端在頁面 worker 裡，一個環境一個資料庫） |
+| 瀏覽器版連續腳本 | `packages/frontend/e2e/browser-app/*.mjs`（`run-all.mjs`、`smoke.mjs`、`dayWalk.mjs`、`dayWalkTablet.mjs`、`offlineOpen.mjs`（斷網打開與換版；改 `browser-sw/`、`lib/keptProgram.ts`、`scripts/browserProgram.mjs` 時要跑）；`run-all.mjs` 會跑它們，`npm run e2e:day-walk-tablet` 單跑）；貼紙面板 `stickerPanel.mjs`（點一下放三個、桌面拖放、改名、刪除再放回、放下後永久刪除貼紙頁面逐字不變；改 `components/stickers`、`placeSticker` 或貼紙工具列按鈕時要跑，桌面與手機視窗） | 根目錄 `ONDEN_PEER_TRANSPORT=0 npm run build:browser` 後，在 `packages/frontend` 跑 `node e2e/browser-app/<腳本>` | 同一段使用流程不重置地走完（一路上每一步下一個控制項看得到、按得到）；觸控與平板尺寸 | 兩台裝置（瀏覽器版的後端在頁面 worker 裡，一個環境一個資料庫） |
 | 畫面前後對照（screens gate） | `packages/frontend/e2e/screens/`（作者的操作腳本與 `tool/`）；判斷 `scripts/uiChangeLib.mjs`；CI `scripts/ci/screensGate.sh` | 動到畫面的 PR 自動跑（`ci.yml` 的 `Screens — before/after`，沒動到畫面幾秒就過）；本機 `npm run screens -- --dir dist-browser <腳本>`；自測 `npm run screens:selftest`（也在每天的排程） | 改後的建置上某步做不到、某步之後沒反應、console 錯誤／沒接住的例外、每張都和 main 一樣（腳本看錯畫面；「畫面不變：<原因>」放行）；全域樣式改比普查聯絡表 | 好不好看、合不合需求（合併閘門要「畫面已看：」逐點通過，由人判斷）；腳本沒走到的狀態；實機的觸控、手寫筆延遲、螢幕鍵盤 |
 | 版面稽核（layout-audit） | `packages/frontend/e2e/layout-audit/`；平板組基準 `e2e/layout-audit-tablet.baseline.json` | `npm run layout:audit`；平板 `npm run layout:audit:tablet`（手動跑，沒有接進 CI 或 run-all）；規則自測 `npm run layout:audit:selftest` | 可按的東西被蓋住、重疊、文字被切、浮層出視窗、橫向捲軸、手機點擊目標 | 內容對錯、顏色、好不好看；WebKit 與真機 |
 | 地圖頁 | `packages/frontend/e2e/browser-app/mapPage.mjs`（兩則筆記貼上地點→兩根圖釘→小卡→「打開」→拿掉地點後圖釘消失，再讓 WebGL 被收走後自己重畫；桌面、平板與手機視窗，`run-all.mjs` 會跑；改 `modules/map` 或 `components/notePlace` 時要跑） | 依瀏覽器版連續腳本的方式建置後，在 `packages/frontend` 跑 `node e2e/browser-app/mapPage.mjs` | 圖釘、底圖和背景程式 | 實機手勢 |
@@ -383,11 +383,13 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   | `ROUNDTRIP_SEED` | 匯出匯入來回（`helpers/roundTripArb.ts`） | |
   | `TASK_LINE_SEED` | `taskLineDeleteUndo.property.integration` | |
   | `FUZZ_SEED` | `*.fuzz.test.ts` | |
+  | `NOTE_NODES_SEED` | `noteNodesModel` | 第 i 回合的種子是它 +i（幾台一起寫一則筆記、隨機互相交換的純模型） |
   | `PROPS_SEED` ＋ `PRODUCT_N=1` | `eg-walker-bench/bench/src/product/random.test.ts` | 第 i 組的種子是 `PROPS_SEED`+i：紅燈印的種子單獨重放（`npm run test:compare`，[研究台 README](../research/eg-walker-bench/bench/README.md)） |
   | `TIEBREAK_SEED`、`CONFLICT_SEED` | 研究台的 `tiebreak`、`conflictModel` 測試 | 起點；沒設用 `PROPS_SEED` |
 | `TEST_SEED` | `lib/editorAfterBlock.test.ts` | |
   | `E2E_RANDOM_SEED` | `e2e/fullstack/faults/randomSync.spec.ts` | 預設 12 輪；`run.sh` 傳入 `PROPS_SEED` |
   | `SEED`、`SPLIT_SEED`、`KEYBOARD_SEED` | `e2e/browser-app` 的 `touchSelection`、`splitNoteWraps`、`caretKeyboardMatrix` | |
+  | `OFFLINE_OPEN_SEED`、`KEPT_PROGRAM_SEED` | `e2e/browser-app/offlineOpen.mjs`（切斷下載的位置）、`src/test/keptProgramWorker.test.ts` | |
 
 - **固定的測試資料**：種子只用來做出一份不變的輸入（量預算的那一份筆跡、手寫的情境、`fc.sample` 檢查產生器走得到哪裡）或重放一個回歸案例時，
   寫成 `fixedCase(種子, "一句理由")`。守門 `packages/markdown/src/test/guards/seedRandom.guard.test.ts` 掃每個測試檔與 e2e 腳本：
@@ -457,7 +459,8 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
 - 執行：`npm run mutation:gate`（對 `git merge-base HEAD origin/main`；找不到 origin/main 就失敗）。`-- --plan` 只印會 mutate 哪些行；
   `-- --full` 對受保護檔的每一行跑（第一次盤點用，很久：實測約每個變異 2.4 秒，要分檔跑）。
   Stryker 設定在各套件的 `stryker.changedLines.config.mjs`，殺變異的測試清單在同套件的 `vitest.mutation.changedLines.config.ts`
-  （只列純測試、不碰資料庫；`coverageAnalysis: perTest`，一個變異只重跑碰到它的測試）。新增殺它的測試要列進去。
+  （只列純測試、不碰資料庫；`coverageAnalysis: perTest`，一個變異只重跑碰到它的測試）。直接 import 受保護檔的測試要列進去：
+  `packages/markdown/src/test/guards/mutationList.guard.test.ts` 漏列就紅並寫出該加在哪（要資料庫的測試命名為 `*.integration.test.ts`；太慢而不列的在守門的 `TOO_SLOW`，只准減少；經 helper 間接 import 的守門看不到，自己列）。
 - 沒有改到清單內的檔：幾秒內略過並在 job 摘要寫明。改到了：失敗訊息列出每個存活變異的檔、行、變異內容，
   以及可直接貼進例外清單的鍵。「沒有測試涵蓋」也算存活。
 - 處理存活變異：先寫一個變異版會失敗的測試。真的是等價變異（改了不改變任何行為）才進

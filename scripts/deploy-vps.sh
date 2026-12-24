@@ -5,7 +5,8 @@
 #   scripts/deploy-vps.sh switch   <commit> [--backend]   lock, backup, rollback tags, switch, checks, browser boot probe,
 #                                                         then the browser version and the desktop app (deploy-clients.sh)
 #   scripts/deploy-vps.sh deploy   <commit> [--backend]   build, then switch
-#   scripts/deploy-vps.sh rollback <before-tag> [--backend]
+#   scripts/deploy-vps.sh rollback <before-tag> [--backend]  put the images back; never touches the database (see below)
+#   scripts/deploy-vps.sh check    <commit|before-tag>    does the server answer, and as that version? changes no data
 #   scripts/deploy-vps.sh status
 #   scripts/deploy-vps.sh install  <commit>              first install on a NEW machine (ONDEN_VPS_HOST must say which):
 #                                                         upload, shared/.env with new secrets, build all images; nothing
@@ -17,6 +18,9 @@
 # build is never what a restart picks up. `switch` takes the build whose tree equals the commit's, so a build of the
 # tested merge stack serves main after the stack is merged (same tree, other commit). The page and the backend then
 # report the stack commit as their build id (X-Onden-Build); current/REVISION is the main commit.
+# Going back past a migration: an older backend refuses a newer database, so `rollback` switches the image FIRST (it will not
+# start yet), then prints the restore command for the person to type (scripts/restore-vps.sh … --yes), then `check`. The
+# other order does not work: the newer backend that restore-vps.sh starts again would migrate the restored database again.
 # Each remote script is one { … } < /dev/null block: parsed whole before it runs, with stdin closed, because what it
 # starts (backup.sh) would otherwise read the rest of the script from ssh's stdin and the run would stop there.
 # ssh joins its arguments into one command line, so "backend frontend" would arrive as two words: lists go over comma-joined.
@@ -129,6 +133,116 @@ keep_releases() {
 FN
 )
 
+# Runs on the VPS: the one answer to "is it up, and is it the version asked for?", for switch, rollback and check.
+# serves <build id> returns 0 only when the backend answers /health AND what nginx serves carries that X-Onden-Build.
+SERVES_FN=$(cat <<'FN'
+# one question to the backend, no waiting
+answers() {
+  docker exec onden-vps-backend-1 node -e 'fetch("http://127.0.0.1:8787/health").then(r=>process.exit(r.ok?0:1),()=>process.exit(1))' 2> /dev/null
+}
+serves() {
+  local want=$1 up= served= i
+  for i in $(seq 60); do
+    answers && { up=1; break; }
+    sleep 1
+  done
+  if [ -z "$up" ]; then
+    echo "SERVER DOWN: the backend does not answer /health. Its last lines:"
+    docker logs --tail 5 onden-vps-backend-1 2>&1 || true
+    return 1
+  fi
+  echo "health ok"
+  # A few tries: a reloading nginx can still hand one request to the container it had. `|| served=`: with nginx down curl
+  # fails, and under `set -e` the script would stop here without saying anything.
+  for i in 1 2 3 4 5; do
+    served=$(curl -s -D - -o /dev/null http://127.0.0.1:5180/api/site | tr -d '\r' | awk -F': ' 'tolower($1)=="x-onden-build"{print $2}') || served=
+    [ "$served" != "$want" ] || { echo "X-Onden-Build $served"; return 0; }
+    sleep 1
+  done
+  if [ -z "$served" ]; then echo "SERVER DOWN: the backend answers, but nginx (127.0.0.1:5180) serves no X-Onden-Build"
+  else echo "X-ONDEN-BUILD MISMATCH: '$served', want $want"; fi
+  return 1
+}
+FN
+)
+
+# Runs on the VPS after a rollback. A backend refuses a database that holds a migration it has no file for (db.ts
+# DatabaseNewerThanCodeError). needs_restore is the ONE condition under which a rollback mentions a restore, and way_back
+# prints it. Both read only: the restore is a command the person types.
+WAY_BACK_FN=$(cat <<'FN'
+# the migrations a release has files for, one per line, sorted
+known_migrations() {
+  ls "$1/packages/backend/db/migrations" | sed -n 's/\.sql$//p' | LC_ALL=C sort
+}
+# the migrations applied in the database a manual-<ts>/ backup holds; non-zero when the backup cannot be read
+backup_migrations() {
+  local out
+  out=$(docker exec -i onden-vps-postgres-1 pg_restore -a -t schema_migrations -f - < "$1/database.dump" 2> /dev/null) || return 1
+  printf '%s\n' "$out" | awk '/^COPY public\.schema_migrations /{f=1;next} f && /^\\\.$/{done=1; f=0} f{print $1} END{exit done ? 0 : 1}' | LC_ALL=C sort
+}
+# needs_restore <tag> <release> <services of this rollback>: succeeds, printing the migrations that version does not know, only
+# when ALL are positively true: the backend does not answer /health (one that opens the database needs no restore, whatever
+# the release folder says: it can be older than the image tagged for it); its container runs the <tag> image because this
+# rollback takes the backend back; and the database was read and holds a migration <release> has no file for. Anything that
+# cannot be established is a no.
+needs_restore() {
+  local tag=$1 rel=$2 runs want known applied unknown
+  ! answers || return 1
+  # (a frontend-only deploy leaves before- on the running backend image, so the image below does not tell this)
+  [[ " $3 " == *" backend "* ]] || return 1
+  runs=$(docker inspect -f '{{.Image}}' onden-vps-backend-1 2> /dev/null) &&
+    want=$(docker image inspect -f '{{.Id}}' "onden-vps-backend:$tag") && [ -n "$want" ] && [ "$runs" = "$want" ] || return 1
+  known=$(known_migrations "$rel") && [ -n "$known" ] &&
+    applied=$(docker exec onden-vps-postgres-1 psql -U onden -d onden -XAt -c 'SELECT version FROM schema_migrations') && [ -n "$applied" ] || {
+    echo "the database's migrations could not be read (is postgres running? docker logs onden-vps-postgres-1)" >&2
+    return 1
+  }
+  unknown=$(LC_ALL=C comm -23 <(printf '%s\n' "$applied" | LC_ALL=C sort) <(printf '%s\n' "$known"))
+  [ -n "$unknown" ] && echo $unknown
+}
+# way_back <release> <release before> <ssh host> <tag> <the unknown migrations>
+way_back() {
+  local rel=$1 from=$2 host=$3 tag=$4 unknown=$5 root=/srv/onden known b has pick= scripts= d forward
+  known=$(known_migrations "$rel")
+  forward="scripts/deploy-vps.sh deploy <the commit you came from, docs/deploy-log.md> --backend"
+  [ "$from" = "$rel" ] || forward="scripts/deploy-vps.sh deploy $(cat "$from/REVISION") --backend"
+  echo
+  echo "THE DATABASE IS NEWER THAN $tag: it has migrations that version does not know ($unknown), so that backend will not start."
+  # newest first: manual-<UTC time> as backup.sh names them, so the name is the order; a folder named any other way is someone's
+  # own and has no place in that order. Only a finished backup has a SHA256SUMS with something in it (restore.sh refuses the rest).
+  for b in $(ls -1d "$root"/backups/manual-* 2> /dev/null | grep -E '/manual-[0-9]{14}$' | LC_ALL=C sort -r); do
+    [ -s "$b/SHA256SUMS" ] && [ -f "$b/database.dump" ] || continue
+    has=$(backup_migrations "$b") && [ -n "$has" ] || {
+      echo "skipped $(basename "$b"): its database.dump could not be read (pg_restore failed or lists no migrations). It is newer than any offered below."
+      continue
+    }
+    [ -z "$(LC_ALL=C comm -23 <(printf '%s\n' "$has") <(printf '%s\n' "$known"))" ] || continue
+    pick=$b; break
+  done
+  # the restore scripts of the newest upload that has them: they are at least as new as anything that wrote the backup
+  for d in $(ls -1t "$root/releases" | grep -xE '[0-9a-f]{40}'); do
+    [ ! -f "$root/releases/$d/scripts/restore-vps.sh" ] || { scripts=$root/releases/$d/scripts; break; }
+  done
+  if [ -z "$pick" ] || [ -z "$scripts" ]; then
+    echo "NO BACKUP THAT $tag CAN OPEN in $root/backups/manual-* (backup.sh keeps them 24 hours). Nothing in the database was changed."
+    echo "The way forward, without restoring anything:"
+    echo "  $forward"
+    echo "An older copy may still be in $root/backups/scheduled or on another computer: docs/agents/deploy.md「回滾」."
+    return 0
+  fi
+  echo "Nothing in the database was changed. The order that works (the image is already switched):"
+  echo "  1. done: the images are $tag's. That backend does not start on today's database; this is expected."
+  echo "  2. restore the backup made before the deploy. You type it; --yes is your consent:"
+  echo "       ssh $host bash $scripts/restore-vps.sh $pick --yes --with-content"
+  echo "     Everything written after $(basename "$pick" | sed 's/^manual-//') (UTC) leaves the server. The replaced database is kept as a renamed copy;"
+  echo "     uploads made since are deleted (leave out --with-content to keep today's files). Joined devices stop syncing:"
+  echo "     docs/agents/deploy.md「回滾」says what to do on each."
+  echo "  3. check:  scripts/deploy-vps.sh check $tag"
+  echo "Or restore nothing and go forward again:  $forward"
+}
+FN
+)
+
 cmd=${1:-}; shift || true
 target=""; svcs="frontend"
 for a in "$@"; do
@@ -138,6 +252,9 @@ for a in "$@"; do
     *) [ -z "$target" ] || die "one commit only"; target=$a ;;
   esac
 done
+# what a rollback of this deploy has to be given too
+backend_flag=""
+[ "$svcs" = frontend ] || backend_flag=--backend
 
 resolve() {
   [ -n "$target" ] || die "$cmd needs a commit"
@@ -220,7 +337,7 @@ REMOTE
 switch() {
   upload
   echo "== switch to $sha ($svcs)"
-  out=$({ printf '%s\n' "$KEEP_ROLLBACK_FN" "$CHECK_IMAGES_FN" "$NGINX_FOLLOWS_FN" "$KEEP_RELEASES_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}" "${USER:-?}@$(hostname -s)" | tee /dev/stderr
+  out=$({ printf '%s\n' "$KEEP_ROLLBACK_FN" "$CHECK_IMAGES_FN" "$NGINX_FOLLOWS_FN" "$KEEP_RELEASES_FN" "$SERVES_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}" "${USER:-?}@$(hostname -s)" "$backend_flag" | tee /dev/stderr
 {
 set -euo pipefail
 ROOT=/srv/onden; sha=$1; tree=$2; svcs=${3//,/ }; who=$4
@@ -256,16 +373,8 @@ ln -sfn "$ROOT/releases/$sha" "$ROOT/current.new" && mv -T "$ROOT/current.new" "
 nginx_ok=0; nginx_follows "$ROOT/releases/$sha" || nginx_ok=1
 
 echo "-- checks"
-ok=1
-for _ in $(seq 60); do
-  docker exec onden-vps-backend-1 node -e 'fetch("http://127.0.0.1:8787/health").then(r=>process.exit(r.ok?0:1),()=>process.exit(1))' 2> /dev/null && { ok=0; break; }
-  sleep 1
-done
-[ $ok -eq 0 ] && echo "health ok" || echo "HEALTH FAILED"
+ok=0; serves "$build_id" || ok=1
 [ $nginx_ok -eq 0 ] || ok=1
-# `|| served=`: with nginx down curl fails, and under `set -e` the script would stop here without saying to roll back.
-served=$(curl -s -D - -o /dev/null http://127.0.0.1:5180/api/site | tr -d '\r' | awk -F': ' 'tolower($1)=="x-onden-build"{print $2}') || served=
-[ "$served" = "$build_id" ] && echo "X-Onden-Build $served" || { echo "X-ONDEN-BUILD MISMATCH: '$served', want $build_id"; ok=1; }
 docker logs --since "$since" onden-vps-backend-1 2>&1 | grep -E '\[migrate\] applied' || echo "no migration applied"
 docker logs --since "$since" onden-vps-backend-1 2>&1 | grep -iE '"level":("error"|50)|\berror\b' | head -5 || true
 # Builds made for other trees were never switched to: drop them (the image just used keeps its :latest tag).
@@ -286,7 +395,7 @@ echo "BACKUP=$backup"
 echo "ROLLBACK=before-${prev:0:7}"
 echo "WORKER=$(docker exec onden-vps-frontend-1 ls /app/packages/frontend/dist/client/_astro | grep -m1 '^localDbWorker-.*\.js$')"
 echo "DISK=$(df --output=pcent / | tail -1 | tr -d ' ')"
-[ $ok -eq 0 ] || { echo "checks failed: roll back with scripts/deploy-vps.sh rollback before-${prev:0:7}"; exit 1; }
+[ $ok -eq 0 ] || { echo "checks failed: roll back with scripts/deploy-vps.sh rollback before-${prev:0:7}${5:+ $5}"; exit 1; }
 } < /dev/null
 REMOTE
   ) || die "switch failed (prod may be on the new release; see above)"
@@ -294,7 +403,7 @@ REMOTE
   prev=$(val PREV); [ -n "$prev" ] || die "the switch printed no summary"
 
   echo "== browser boot probe"
-  LANG=en_US.UTF-8 node "$REPO/scripts/deployBootProbe.mjs" "$URL/" "$(val WORKER)" || die "boot probe failed: roll back with scripts/deploy-vps.sh rollback $(val ROLLBACK)"
+  LANG=en_US.UTF-8 node "$REPO/scripts/deployBootProbe.mjs" "$URL/" "$(val WORKER)" || die "boot probe failed: roll back with scripts/deploy-vps.sh rollback $(val ROLLBACK)${backend_flag:+ $backend_flag}"
 
   # Prod is on the commit and checked; the browser version and the desktop app follow it. A failure here leaves prod
   # as it is (deployed): the row below says so, and deploy-clients.sh prints what to rerun.
@@ -371,28 +480,57 @@ REMOTE
 
 rollback() {
   [[ "$target" == before-* ]] || die "rollback needs a before-<sha> tag (scripts/deploy-vps.sh status lists them)"
-  { printf '%s\n' "$NGINX_FOLLOWS_FN"; cat <<'REMOTE'; } | vps bash -s -- "$target" "${svcs// /,}"
+  { printf '%s\n' "$NGINX_FOLLOWS_FN" "$SERVES_FN" "$WAY_BACK_FN"; cat <<'REMOTE'; } | vps bash -s -- "$target" "${svcs// /,}" "$HOST"
 {
 set -euo pipefail
-ROOT=/srv/onden; to=$1; svcs=${2//,/ }
+ROOT=/srv/onden; to=$1; svcs=${2//,/ }; host=$3
 compose() { docker compose -p onden-vps --env-file "$ROOT/shared/.env" -f compose.yaml "$@"; }
 mkdir "$ROOT/deploy.lock" 2>/dev/null || { echo "deploy.lock is held: $(cat "$ROOT/deploy.lock/owner" 2>/dev/null)"; exit 3; }
 trap 'rm -rf "$ROOT/deploy.lock"' EXIT
 echo "rollback $to $(date -u +%FT%TZ)" > "$ROOT/deploy.lock/owner"
 cur=$(cat "$ROOT/current/REVISION")
-rel=$(ls -d "$ROOT/releases/${to#before-}"* | head -1)
-[ -d "$rel" ] || { echo "no release directory for $to"; exit 1; }
+rel=$(ls -d "$ROOT/releases/${to#before-}"* 2> /dev/null | head -1 || true)
+[ -n "$rel" ] && [ -d "$rel" ] || { echo "no release directory for $to"; exit 1; }
+kept=
 for svc in $svcs; do
   docker image inspect "onden-vps-$svc:$to" > /dev/null || exit 1
-  docker tag "onden-vps-$svc:latest" "onden-vps-$svc:broken-${cur:0:7}"
+  # not on a second run, when :latest is already the old image: broken- would then name that one
+  if [ "$(docker image inspect -f '{{.Id}}' "onden-vps-$svc:latest")" != "$(docker image inspect -f '{{.Id}}' "onden-vps-$svc:$to")" ]; then
+    docker tag "onden-vps-$svc:latest" "onden-vps-$svc:broken-${cur:0:7}"
+    kept="; the broken images are tagged broken-${cur:0:7}"
+  fi
   docker tag "onden-vps-$svc:$to" "onden-vps-$svc:latest"
 done
 build_id=$(cat "$rel/BUILD_ID" 2> /dev/null || cat "$rel/REVISION")
 cd "$rel"
-ONDEN_BUILD_ID="$build_id" compose up -d --no-build --no-deps backend frontend
+# a failure here stops nothing below: what is running is checked and said
+ONDEN_BUILD_ID="$build_id" compose up -d --no-build --no-deps backend frontend ||
+  { echo "NOT SWITCHED: docker compose up failed. The server may be down: read docker's message above, fix it and run the rollback again."; exit 1; }
 ln -sfn "$rel" "$ROOT/current.new" && mv -T "$ROOT/current.new" "$ROOT/current"
-echo "rolled back $svcs to $to ($(cat "$rel/REVISION")); the broken images are tagged broken-${cur:0:7}"
-nginx_follows "$rel"
+echo "images switched: $svcs to $to ($(cat "$rel/REVISION"))$kept"
+ok=0; nginx_follows "$rel" || ok=1
+serves "$build_id" || ok=1
+if unknown=$(needs_restore "$to" "$rel" "$svcs"); then
+  way_back "$rel" "$ROOT/releases/$cur" "$host" "$to" "$unknown"
+  ok=1
+fi
+[ $ok -eq 0 ] || { echo "rollback NOT complete: see above. To look at: docker logs onden-vps-backend-1 and onden-vps-nginx-1, $ROOT/shared/.env; then scripts/deploy-vps.sh check $to"; exit 1; }
+echo "rolled back $svcs to $to: the server answers as that version"
+} < /dev/null
+REMOTE
+}
+
+check() {
+  [[ "${target#before-}" =~ ^[0-9a-f]{7,40}$ ]] || die "check needs a commit or a before-<sha> tag"
+  { printf '%s\n' "$NGINX_FOLLOWS_FN" "$SERVES_FN"; cat <<'REMOTE'; } | vps bash -s -- "${target#before-}"
+{
+set -euo pipefail
+ROOT=/srv/onden
+rel=$(ls -d "$ROOT/releases/$1"* 2> /dev/null | head -1 || true)
+[ -n "$rel" ] && [ -d "$rel" ] || { echo "no release directory for $1"; exit 1; }
+# nginx looks its upstreams up when it loads: a backend stopped and started by a restore may have a new address
+nginx_reload || true
+serves "$(cat "$rel/BUILD_ID" 2> /dev/null || cat "$rel/REVISION")"
 } < /dev/null
 REMOTE
 }
@@ -442,7 +580,8 @@ case "$cmd" in
   switch) resolve; nightly_gate gate; switch ;;
   deploy) resolve; nightly_gate gate; build; switch ;;
   rollback) rollback ;;
+  check) check ;;
   status) status ;;
   install) first_install ;;
-  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

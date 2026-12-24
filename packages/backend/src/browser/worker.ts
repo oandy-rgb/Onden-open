@@ -66,8 +66,9 @@ const forceIndexedDb = workerParams.get("store") === "indexeddb";
 const temporary = workerParams.get(BROWSER_APP_TEMP_PARAM) === "1";
 // `?empty=1`: this page is opened to take a file from another device. A first open then makes no sample notes (a copy with
 // notes of its own is refused by services/stampedJoin.ts) and saves its empty copy at once, so a page that is killed
-// half way reopens as that empty copy and not as a first open.
-const startEmpty = workerParams.get(DEVICE_FILE_EMPTY_PARAM) === "1" && !temporary;
+// half way reopens as that empty copy and not as a first open. With `?temp=1` it is the trial of a file (frontend
+// browserApp/tryFile.ts): empty, in memory, and what it takes in counts as taken because nothing of it is meant to be kept.
+const startEmpty = workerParams.get(DEVICE_FILE_EMPTY_PARAM) === "1";
 // the page offers a join: while its copy is still empty nothing is made on its own, the samples included (services/stampedJoin.ts, the head of that file)
 if (startEmpty) offerJoinHere(() => true);
 const storeReady = openSnapshotStore(temporary ? "none" : forceIndexedDb ? "indexeddb" : undefined);
@@ -208,7 +209,7 @@ async function boot() {
 
   let seeded = await sampleNotesState();
   let welcome: string | null = null;
-  if (temporary) {
+  if (temporary && !startEmpty) {
     welcome = await startTemporarySession((request) => session.fetchAsLocalUser(request), session.origin, workerParams.get(BROWSER_APP_LANG_PARAM) ?? "");
   } else if (firstOpen && !seeded && !joinOfferedHere()) {
     // a first open is the packaged database, empty by construction: offered here means waiting (services/stampedJoin.ts)
@@ -488,7 +489,7 @@ async function joinFile(running: Running, id: number, file: Blob): Promise<void>
       await running.saveLoop.afterJob();
       await running.saveLoop.flushInJob();
       const state = running.saveLoop.state();
-      const kept = memoryIsStored(state);
+      const kept = temporary || memoryIsStored(state);
       stored = kept;
       // why it was not kept, for the words only: no copy at all here (a private window, site data blocked) or a write the browser refused (full, or blocked)
       const notKept = state.store === "none" ? "no-storage" : "write-failed";

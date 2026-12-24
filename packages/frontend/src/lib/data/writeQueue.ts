@@ -6,7 +6,7 @@ import { addToast, getAppState, setData } from "../appStore";
 import { t } from "../i18n";
 import { randomUUID } from "../uuid";
 import { withTabLock } from "../webLock";
-import { isBrowserOnline } from "../browserNetwork";
+import { backendReachable } from "../browserNetwork";
 import { registerModuleState } from "../moduleState";
 import { bumpPending, noteUnconfirmed, refreshPendingCount, settleUnconfirmed, STUCK_AFTER_ATTEMPTS, type SendFailureReason } from "./syncStatus";
 import { isSendingHere, sendingElsewhere, startSendingHere, stopSendingHere, whenSentElsewhere } from "./sendingHere";
@@ -458,7 +458,7 @@ async function sendRecorded<T>(request: WriteRequest, idemKey: string, durable: 
         throw error;
       }
       // A replay after re-authentication uses the same key as the first attempt.
-      retryOnOwn = classifyWriteFailure(error) === "retryable" && isBrowserOnline();
+      retryOnOwn = classifyWriteFailure(error) === "retryable" && backendReachable();
     }
   }
   if (own) bumpPending(1);
@@ -649,7 +649,7 @@ async function drain(): Promise<void> {
         // A server error, a timeout or a dropped connection: count it, so a
         // head that never gets through is eventually shown as stuck (the sync
         // status). A device that knows it is offline is not failing the write.
-        if (kind === "retryable" && isBrowserOnline()) {
+        if (kind === "retryable" && backendReachable()) {
           retryDelayCap = Infinity;
           failure = sendFailureReason(error);
           const attempts = await bumpPendingWriteAttempt(write.id, write.idem_key);

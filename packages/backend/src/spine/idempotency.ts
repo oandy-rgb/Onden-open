@@ -1,4 +1,5 @@
 import { createContextSlot } from "../requestContext.js";
+import { uuidV5 } from "../utils.js";
 import { inTransaction, q, withTransaction } from "../db.js";
 import { sql } from "kysely";
 import { db } from "../dbKysely.js";
@@ -22,6 +23,21 @@ const idempotency = createContextSlot<IdempotencyStore>();
 
 export function withIdempotencyKey<T>(key: string, fn: () => T): T {
   return idempotency.run({ key, claimed: false }, fn);
+}
+
+// Whom a key belongs to is decided here:
+//   • a request's Idempotency-Key is that request's alone. The HTTP boundary (app.ts) spends it when the request answers 2xx;
+//   • work that goes on after its request answered (a job) is an operation of its own and holds its own key, named by what it
+//     does (withOperationKey). On the request's key it would be a replay of the request that started it.
+const OPERATION_KEY_NAMESPACE = "6f1c0d6a-4b1e-4f0a-9d55-2f7a0c3e8b21";
+
+/** Run `fn`, a job's work, under the key of operation `operation` on `id`: the same pair gives the same key, so the work
+ *  commits once however often it is started, and no write in `fn` touches the key of the request that started it.
+ *  A pair that has committed cannot be used again (its key is kept 30 days, then pruned): `id` names one run of the work, such
+ *  as an upload, never a thing the work is done to again and again (a note's id would make the second run a replay).
+ *    withOperationKey("backup.restore", uploadId, () => restore()) */
+export function withOperationKey<T>(operation: string, id: string, fn: () => T): T {
+  return withIdempotencyKey(uuidV5(OPERATION_KEY_NAMESPACE, `${operation}:${id}`), fn);
 }
 
 /** Share the request claim with a transactional operation. The callback must
@@ -79,9 +95,11 @@ export async function withIdempotencyClaim<T>(
 /** Spend the request's key without writing anything: for an operation that turned out to be a no-op (removing what was not
  *  there, setting a field to the value it has). Without it the key stays free, and a retry after a lost reply would run
  *  against newer state and undo someone else's change. Inside a transaction the claim commits or rolls back with it; outside
- *  one it gets its own. Already claimed by this request's write, or no key: nothing to do. */
-export function spendIdempotencyKey(workspaceId: string): Promise<void> {
-  return withIdempotencyClaim(workspaceId, (claim) => (inTransaction() ? claim() : withTransaction(claim)));
+ *  one it gets its own. Already claimed by this request's write, or no key: nothing to do.
+ *  `key`: the request's key, for a caller that runs after the request's work (the HTTP boundary). By then a job the request
+ *  started may hold its own key, and on the browser app's host (a context stack) that one is the current key. */
+export function spendIdempotencyKey(workspaceId: string, key?: string): Promise<void> {
+  return withIdempotencyClaim(workspaceId, (claim) => (inTransaction() ? claim() : withTransaction(claim)), key);
 }
 
 /** The request's claimed key keeps the last event its write inserted, in the same transaction (migration 212). A claim

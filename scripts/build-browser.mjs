@@ -14,6 +14,7 @@ import { browserAliases, checkBrowserAliases, findPackageDir } from "./browserAl
 import { workspaceSources } from "./lib/workspaceAliases.mjs";
 import { findFetchedGzFiles } from "./browserNoGzFetch.mjs";
 import { cacheHeaders } from "./browserCacheHeaders.mjs";
+import { writeServiceWorker } from "./browserProgram.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const backend = join(root, "packages/backend");
@@ -33,7 +34,9 @@ const peerTransportOff = !peerTest && ["0", "off"].includes((process.env.ONDEN_P
 // its own (packages/frontend/src/lib/hostCapabilities.ts "localNode"; docs/architecture/proposals/local-node-account-mode-2026-12-07.md). Off unless
 // asked: no published build has it yet. With --peer-test it goes to its own folder for e2e/browser-app/localNodeAccount.mjs.
 const localNode = process.argv.includes("--local-node");
-const outDir = join(frontend, reactDev ? "dist-browser-react-dev" : peerTest ? (localNode ? "dist-browser-node-test" : "dist-browser-peer-test") : "dist-browser");
+// --out=<folder, from packages/frontend or absolute>: a second build beside the first (e2e/browser-app/offlineOpen.mjs updates one to the other).
+const outName = process.argv.find((a) => a.startsWith("--out="))?.slice(6);
+const outDir = resolve(frontend, outName ?? (reactDev ? "dist-browser-react-dev" : peerTest ? (localNode ? "dist-browser-node-test" : "dist-browser-peer-test") : "dist-browser"));
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
 // Build parameters (docs/architecture/browser-app.md §13): --tag=<label> names the version in the help page's report;
 // --report-url=<address> adds a "where to report" link there (absent: nothing is shown).
@@ -222,10 +225,12 @@ mkdirSync(outDir, { recursive: true });
 step("page", buildPage);
 step("snapshot", packageSnapshot);
 await step("worker", bundleWorker);
+// After every file of the program is in: the Service Worker carries each one's SHA-256.
+step("sw", () => writeServiceWorker(outDir, buildId, frontend));
 // After the worker files are in: the list names every file that is not hashed.
 step("headers", () => writeFileSync(join(outDir, "_headers"), cacheHeaders(outDir)));
 // The sizes report is the shipped page's (dist-browser-sizes.json); the development build must not overwrite it.
-if (!reactDev && (!only || only === "sizes")) sizes();
+if (!reactDev && !outName && (!only || only === "sizes")) sizes();
 // Last: nothing the page or worker fetches may be named "*.gz" (see browserNoGzFetch.mjs). Skipped for a partial --only= run.
 if (!only) {
   const gz = findFetchedGzFiles(outDir);

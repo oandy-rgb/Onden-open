@@ -1,8 +1,10 @@
 // The time grid: one day, three days or a week, drawn the same way (業主 2026-12-08, issue #2513:
 // 「我覺得要渲染成新版，舊的時間軸不好用」). Left, an hour on every line; then a column a day, each thing
-// at the height of its start and as tall as it lasts; a red line at now. Above the hours, a day's
-// 「這天要做 N」 (its tasks with no time: opened, they can be carried onto an hour); below them, its
-// 「到期」 row (tasks whose deadline is that day). Empty hours are never folded; the grid opens at now.
+// at the height of its start and as tall as it lasts; a red line at now. Above the hours, what belongs to
+// a day and to no hour: all-day events, its 「到期」 tasks (deadline that day, marked with the word on one
+// day and with an icon of that name across several), and 「這天要做 N」 (its tasks with no time: opened, they can be carried onto an hour). A bar with nothing
+// in it is not drawn: one day with none of these starts at the hours; several days always head their
+// columns with the date. Empty hours are never folded; the grid opens at now.
 //
 // Two widths:
 //   - wide (a computer, a tablet, a phone turned sideways): overlapping things side by side, a
@@ -19,7 +21,7 @@
 // `underlay` is where a day's fixed weekly slots (courses) will be drawn: solid, under the tasks.
 
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
-import { Check, Timer } from "lucide-react";
+import { CalendarClock, Check, Timer } from "lucide-react";
 import { formatLineTime, layoutDayItems, type DayItem, type DayWindow } from "@onden/markdown";
 import { Button, Pressable, Sheet } from "../../../components/ui";
 import { requestFocus } from "../../../lib/focus";
@@ -234,37 +236,73 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
 
   const openCount = (items: readonly DayItem[]) => items.filter(isOpenTask).length;
   const anyUntimed = columns.some((c) => c.untimed.length > 0);
+  // Several days head their columns with the date; one day has a bar only for what it has to hold.
+  // The bar is two rows: the dates (and a narrow week's counts), then what a day holds above its hours.
+  // They stick together, except on a phone turned sideways, where only the dates do (day.css).
+  const holdsAbove = !narrow && columns.some((c) => c.untimed.length + c.allDay.length + c.due.length > 0);
+  const showsDates = days.length > 1 || (narrow && columns.some((c) => c.untimed.length + c.due.length > 0));
 
   return (
     <div ref={(el) => { scroller.current = el; holdSurface(el); }} className={classNames("tg", narrow && "is-narrow", days.length === 1 && "is-one")}
       style={{ "--days": days.length } as CSSProperties} data-testid="day-timeline"
       onPointerDown={(event) => { if (!(event.target as Element).closest(BLOCK_SELECTOR)) blocks.deselect(); }}>
       <p className="day-live" role="status" aria-live="polite">{said}</p>
-      <div className="tg-row tg-head">
-        <div className="tg-gutter" />
-        {columns.map((column) => (
-          <div key={column.date} className={classNames("tg-day", column.date === today && "is-today")}>
-            {days.length > 1 && (
-              <Pressable type="button" className="tg-day-name" disabled={!onPickDay} onClick={() => onPickDay?.(column.date)}
-                aria-label={t("{date}, open the day", { date: landingText(column.date, today, null) })}>
-                <span className="tg-day-weekday">{weekdayText(column.date)}</span>
-                <span className="tg-day-num">{dayNumber(column.date)}</span>
-              </Pressable>
-            )}
-            {narrow ? (
-              <span className="tg-counts">
-                {openCount(column.untimed) + column.placed.filter((p) => isOpenTask(p.item)).length > 0 && <span>{t("To do {n}", { n: openCount(column.untimed) + column.placed.filter((p) => isOpenTask(p.item)).length })}</span>}
-                {openCount(column.due) > 0 && <span>{t("Due {n}", { n: openCount(column.due) })}</span>}
-              </span>
-            ) : column.untimed.length > 0 && (
-              <Pressable type="button" className="tg-todo-count" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
-                {t("To do this day {n}", { n: openCount(column.untimed) })}
-              </Pressable>
-            )}
-            {!narrow && <AllDayStrip events={column.allDay} onOpen={onOpenExternal ?? (() => {})} />}
-          </div>
-        ))}
-      </div>
+      {(showsDates || holdsAbove) && (
+        <div className="tg-head">
+          {showsDates && (
+            <div className="tg-row tg-head-dates">
+              <div className="tg-gutter" />
+              {columns.map((column) => (
+                <div key={column.date} className={classNames("tg-day", column.date === today && "is-today")}>
+                  {days.length > 1 && (
+                    <Pressable type="button" className="tg-day-name" disabled={!onPickDay} onClick={() => onPickDay?.(column.date)}
+                      aria-label={t("{date}, open the day", { date: landingText(column.date, today, null) })}>
+                      <span className="tg-day-weekday">{weekdayText(column.date)}</span>
+                      <span className="tg-day-num">{dayNumber(column.date)}</span>
+                    </Pressable>
+                  )}
+                  {narrow && (
+                    <span className="tg-counts">
+                      {openCount(column.untimed) + column.placed.filter((p) => isOpenTask(p.item)).length > 0 && <span>{t("To do {n}", { n: openCount(column.untimed) + column.placed.filter((p) => isOpenTask(p.item)).length })}</span>}
+                      {openCount(column.due) > 0 && <span>{t("Due {n}", { n: openCount(column.due) })}</span>}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {holdsAbove && (
+            <div className="tg-row tg-head-holds">
+              <div className="tg-gutter" />
+              {columns.map((column) => (
+                <div key={column.date} className={classNames("tg-day", column.date === today && "is-today")}>
+                  <AllDayStrip events={column.allDay} onOpen={onOpenExternal ?? (() => {})} />
+                  {column.due.length > 0 && (
+                    <ul className="tg-due-list" aria-label={t("Due on {date}", { date: landingText(column.date, today, null) })}>
+                      {column.due.map((item) => (
+                        <li key={item.ref?.id ?? item.title}>
+                          <Pressable type="button" className={classNames("tg-due-item", item.done && "is-done")} disabled={!item.ref} onClick={() => onOpen(item)}
+                            title={itemTitle(item, t)}>
+                            {days.length > 1
+                              ? <CalendarClock className="tg-due-mark" size={12} role="img" aria-label={t("Due")} />
+                              : <span className="tg-due-mark">{t("Due")}</span>}
+                            <span className="tg-due-title">{itemTitle(item, t)}</span>
+                          </Pressable>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {column.untimed.length > 0 && (
+                    <Pressable type="button" className="tg-todo-count" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+                      {t("To do this day {n}", { n: openCount(column.untimed) })}
+                    </Pressable>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {!narrow && expanded && anyUntimed && (
         <div className="tg-row tg-todos">
           <div className="tg-gutter" />
@@ -356,20 +394,6 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
         })}
       </div>
 
-      {!narrow && (
-        <div className="tg-row tg-due">
-          <div className="tg-gutter tg-due-label">{t("Due")}</div>
-          {columns.map((column) => (
-            <ul key={column.date} className="tg-due-cell" aria-label={t("Due on {date}", { date: landingText(column.date, today, null) })}>
-              {column.due.map((item) => (
-                <li key={item.ref?.id ?? item.title}>
-                  <Pressable type="button" className={classNames("tg-due-item", item.done && "is-done")} disabled={!item.ref} onClick={() => onOpen(item)}>{itemTitle(item, t)}</Pressable>
-                </li>
-              ))}
-            </ul>
-          ))}
-        </div>
-      )}
       {stackOpen && (
         <Sheet label={t("At this time")} onClose={() => setStackOpen(null)}>
           <ul className="tg-stack-list">

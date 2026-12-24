@@ -190,11 +190,9 @@
 .topbar-next-up:hover { color: var(--ac-ink); }
 .topbar-next-up-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Phone: the page's name sits where the wordmark is, small, in the bar's own height. */
+/* Phone: the page's name sits where the wordmark is, in the bar's own height; its size is .phone-page-title (styles/global.css). */
 .app-topbar .app-page-name {
   font-family: inherit;
-  font-size: var(--ac-fs-small);
-  font-weight: var(--ac-fw-semibold);
   letter-spacing: normal;
   min-width: 0;
   overflow: hidden;

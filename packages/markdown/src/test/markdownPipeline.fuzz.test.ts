@@ -39,10 +39,8 @@ const PER_KB_MS = 400;
 //    any media type, so `![x](data:text/html,…)` keeps a non-image data: URL
 //    (inert inside <img>; the React renderer's urlTransform strips it);
 //  - the app profile keeps an <iframe> to any https host or relative path
-//    (only the renderers gate hosts, see mediaEmbed.ts; not checked for app);
-//  - remark-wiki-link is quadratic on a long run of unclosed `[` or `[[`.
-// The property tests drop the first from the report and leave the
-// `[` runs out of the generated shapes; they check everything else.
+//    (only the renderers gate hosts, see mediaEmbed.ts; not checked for app).
+// The property tests drop the first from the report; they check everything else.
 const KNOWN_HAZARD = /non-media data: URL$/;
 const hazards = (html: string, policy: IframePolicy) => htmlHazards(html, policy).filter((h) => !KNOWN_HAZARD.test(h));
 
@@ -82,17 +80,14 @@ describe("markdown pipeline fuzz", () => {
   // itFailsBecause: the test passes while the bug exists and starts failing (so
   // someone notices and changes it back to `it`) once it is fixed.
 
-  itFailsBecause(/growth \d+(?:\.\d+)?× for 4× input/)("FINDING remark-wiki-link: a run of unclosed `[` or `[[` is quadratic (both profiles)", () => {
-    // 4000 × "[[" (8 KB) takes ~3 s, 8000 × "[[" (16 KB) ~12 s; 16000 × "[" ~12 s.
-    // A note with a pasted run of brackets freezes the editor preview and the
-    // server's published render. Parsing without the wiki-link plugin takes ~50 ms.
+  // Were FINDINGs until remarkWikiLinkLinear.ts (#3246): 16 KB of `[` or `[[` took ~12 s.
+  it("a run of unclosed `[` or `[[` grows linearly (both profiles)", () => {
     for (const name of ["app", "published"] as const) for (const unit of ["[[", "["]) {
       expectLinearGrowth(`${name} ${JSON.stringify(unit)}`, unit, renderers[name], { n: 250 });
     }
   });
 
-  itFailsBecause(/drawnWikilinks "\[\[a": "\[\[a"×\d+(?:\.\d+)? took \d+(?:\.\d+)? ms, growth \d+(?:\.\d+)?× for \d+(?:\.\d+)?× input/)("FINDING drawnWikilinks (the same plugin) is quadratic on a run of `[[a`", () => {
-    // 6000 × "[[a" (18 KB) takes ~5.5 s; scanWikilinks on the same text takes 0 ms.
+  it("drawnWikilinks grows linearly on a run of `[[a`", () => {
     expectLinearGrowth('drawnWikilinks "[[a"', "[[a", drawnWikilinks, { n: 900, pairs: 3, maxRatio: 6 });
   });
 

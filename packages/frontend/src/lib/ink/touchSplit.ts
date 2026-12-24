@@ -12,6 +12,10 @@
 //   | one finger                    | left alone: the browser scrolls           |
 //   | two fingers                   | cancelled: `pinch` (live preview + commit) |
 //
+// A control lying on the page (pageControl.ts) is pressed by the pen or a finger: their touch is not
+// cancelled there, or the browser would never send the click. The exception is a contact that lands while
+// the pen is on the paper: that is a palm wherever it lands.
+//
 // The pen is recognised by Touch.touchType "stylus" (Safari / Apple Pencil) or
 // by the pen pointerdown that browsers dispatch just before the contact's
 // touchstart (Chrome and Samsung Internet have no touchType). A touch that
@@ -30,6 +34,7 @@
 // stay in inputPolicy.ts.
 
 import { PALM_GRACE_MS } from "./inputPolicy";
+import { isPageControl } from "./pageControl";
 
 /** A pen pointerdown older than this has no touchstart coming. */
 const PEN_DOWN_MATCH_MS = 150;
@@ -106,12 +111,16 @@ export function installTouchSplit(el: HTMLElement, opts: TouchSplitOptions): () 
     const now = performance.now();
     let cancel = false;
     for (const t of Array.from(e.changedTouches)) {
+      const onControl = isPageControl(t.target);
       if (isPen(t, now)) {
-        if (opts.penOwned()) { penTouches.add(t.identifier); cancel = true; }
+        if (opts.penOwned() && !onControl) { penTouches.add(t.identifier); cancel = true; }
         continue;
       }
+      // While the pen is on the glass every other contact is a palm, on a control too: it must not press it
+      // or zoom. In the grace after the lift a control takes the finger again (writing, then pressing a
+      // button, is quicker than PALM_GRACE_MS), but two contacts there may still be the hand: no pinch.
       if (opts.penOwned() && (penTouches.size > 0 || now - lastPenT < PALM_GRACE_MS)) {
-        cancel = true; // a palm
+        if (penTouches.size > 0 || !onControl) cancel = true;
         continue;
       }
       fingers.set(t.identifier, { x: t.clientX, y: t.clientY });

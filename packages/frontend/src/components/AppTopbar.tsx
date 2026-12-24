@@ -316,7 +316,7 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
       <div className="app-topbar-left">
         {/* A phone names the page here (the nav's own name for it); a computer keeps the wordmark. */}
         {phone
-          ? <span className="app-logo app-page-name">{t(viewLabel(mode))}</span>
+          ? <span className="app-logo app-page-name phone-page-title">{t(viewLabel(mode))}</span>
           : <span className="app-logo">Onden</span>}
       </div>
       <div className="app-topbar-center topbar-desktop-only">

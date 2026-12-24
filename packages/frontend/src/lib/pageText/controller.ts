@@ -124,6 +124,14 @@ export class PageTextController extends PageLayerStore<PageTextDoc, BoxSelection
     this.openStep = null;
   }
 
+  /** Several boxes go together (the selection): one undo step, saved now. */
+  removeBoxes(pageKey: string, ids: readonly string[]): void {
+    const gone = new Set(ids);
+    if (!this.boxes(pageKey).some((box) => gone.has(box.id))) return;
+    this.change(`remove:${ids.join(",")}`, (boxes) => boxes.filter((box) => !gone.has(box.id)), pageKey, "now");
+    this.openStep = null;
+  }
+
   select(pageKey: string, id: string, editing = false): void {
     const now = this.selection;
     if (now && now.pageKey === pageKey && now.id === id && now.editing === editing) return;

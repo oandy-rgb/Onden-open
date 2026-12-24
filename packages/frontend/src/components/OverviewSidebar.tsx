@@ -637,7 +637,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
                   {path.length > 0 && (
                     <span className="search-result-path">{path.join(" › ")}</span>
                   )}
-                  <span className="sb-item-title">{node_type === TAG_NODE_TYPE && <span className="sb-tag-hash" aria-hidden>#</span>}<SnippetText snippet={{ text: title, ranges: titleIndices }} markClassName="search-hl" /></span>
+                  <span className="sb-item-title phone-list-text">{node_type === TAG_NODE_TYPE && <span className="sb-tag-hash" aria-hidden>#</span>}<SnippetText snippet={{ text: title, ranges: titleIndices }} markClassName="search-hl" /></span>
                   {snippet && <span className="obsidian-search-snippet"><SnippetText snippet={snippet} /></span>}
                 </Pressable>
                 {node && canDeleteRow(node) && <Pressable className="obsidian-delete-btn" onClick={() => actions.deleteNode(id)} aria-label={t("Delete")} title={t("Delete")}><Trash2 size={12} /></Pressable>}
@@ -701,7 +701,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
           } as React.CSSProperties}
         >
           <span className="sb-item-dot" />
-          <span className="sb-item-title">{tree.dragOverlay.title}</span>
+          <span className="sb-item-title phone-list-text">{tree.dragOverlay.title}</span>
           {tree.dragOverlay.moveTo && <span className="sb-overlay-move">{dropTitle(tree.dragOverlay.moveTo)}</span>}
         </div>
       )}
@@ -723,7 +723,7 @@ function NoteTitle({ item, isTagNode, shortcuts = 0 }: { item: ContentNode; isTa
   const color = noteColor(item);
   const label = noteLabel(item);
   return (
-    <span className="sb-item-title">
+    <span className="sb-item-title phone-list-text">
       {color && <span className="sb-note-color" style={{ "--note-color": color } as React.CSSProperties} aria-hidden />}
       {isTagNode && <span className="sb-tag-hash" aria-hidden>#</span>}
       {label === untitledTitle() ? <span className="sb-untitled">{label}</span> : label}

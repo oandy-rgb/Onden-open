@@ -13,9 +13,9 @@ import { useInkInputPrefs } from "../hooks/useInkInputPrefs";
 import { usePageTextController, type PageTextSource } from "../lib/pageText";
 import { centeredIn, insertedSize, undoTarget, usePageImagesController, visiblePageBand, type PageImagesSource } from "../lib/pageImages";
 import { useImageUpload } from "../hooks/useImageUpload";
-import { InkRegionLayer, PageClipboardButtons, PageImageLayer, QUOTE_TOOL, SELECT_TOOL, TextBoxLayer, TEXT_TOOL, type CopyNotice } from "./page";
+import { InkRegionLayer, PageClipboardButtons, PageImageLayer, QUOTE_TOOL, SELECT_TOOL, SelectionActions, TextBoxLayer, TEXT_TOOL, type CopyNotice } from "./page";
 import { usePageClipboard } from "../hooks/usePageClipboard";
-import { SaveStickerButton, StickerPanelButton } from "./stickers";
+import { StickerPanelButton } from "./stickers";
 import { inkRegionEmbedText, titleNamesNote } from "../lib/inkRegionQuote";
 import { onInkRegionFocus, takeInkRegionFocus } from "../lib/inkRegionFocus";
 import { copyText } from "../lib/clipboard";
@@ -30,7 +30,7 @@ import { useStableCallback } from "../hooks/useStableCallback";
 import { classNames } from "../lib/utils";
 import "./InkNodeView.css";
 import { onPageHide } from "../lib/pageHide";
-import { layerClass, Pressable } from "./ui";
+import { layerClass } from "./ui";
 import { PageBook, type PageBookApi, type PageBookProps, type PageContext } from "../pagebook";
 import type { InkToolEntry } from "./InkToolbar";
 
@@ -318,6 +318,8 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
     setTool("hand");
   });
 
+  // The bar goes with what it deleted: the focus stays on the page, so the undo keys still reach it.
+  const deleteSelected = () => { clip.remove(); wrapRef.current?.focus({ preventScroll: true }); };
   const currentPage = () => bookRef.current?.mainVisiblePage()?.key ?? null;
   const addPage = () => {
     if (pageActions) { pageActions.add(currentPage()); return; }
@@ -396,8 +398,9 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
       onPointerDown={(e) => {
         // A press inside a text box keeps the caret there.
         if (!(e.target as HTMLElement).closest(".page-text-layer, .page-image-layer")) wrapRef.current?.focus({ preventScroll: true });
-        // Any edit after a paste makes "undo the paste" no longer the last thing done.
-        if (!(e.target as HTMLElement).closest(".ink-note-toolbar, .ink-region-bar")) clip.forget();
+        // An edit after a paste, move or delete makes "undo that" no longer the last thing done. With the Select tool a
+        // press edits nothing by itself (it selects or drags the selection), so it keeps that step.
+        if (tool !== "select" && !(e.target as HTMLElement).closest(".ink-note-toolbar, .ink-region-bar")) clip.forget();
       }}
     >
       {readOnly ? <div className="ink-note-readonly">
@@ -414,7 +417,7 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
         onUndo={undo}
         onRedo={redo}
         trailing={<>
-          {selecting && <PageClipboardButtons canCopy={clip.frame !== null} canPaste onCopy={clip.copy} onPaste={clip.paste} />}
+          {selecting && <PageClipboardButtons onPaste={clip.paste} />}
           <StickerPanelButton surface="page" onPlace={clip.placeClip} />
           <PageMoreMenu
             fingerDraws={!input.stylusOnly}
@@ -468,15 +471,13 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
               region={clip.frame}
               onRegionChange={clip.setFrame}
               onCarry={clip.carry}
+              onLift={clip.lift}
               onCopy={clip.copy}
               notice={null}
               marked={null}
               onPenSeen={input.onPenSeen}
               job={{ label: t("Selected area"), actions: <>
-                <Pressable type="button" className="ink-region-copy" data-page-copy onClick={clip.copy}>{t("Copy")}</Pressable>
-                <SaveStickerButton take={clip.take} className="ink-region-cancel" />
-                <Pressable type="button" className="ink-region-cancel" data-page-paste onClick={clip.paste}>{t("Paste")}</Pressable>
-                <Pressable type="button" className="ink-region-cancel" onClick={() => clip.setFrame(null)}>{t("Cancel")}</Pressable>
+                <SelectionActions take={clip.take} onCopy={clip.copy} onDelete={deleteSelected} onCancel={() => clip.setFrame(null)} />
               </> }}
             />
             <InkRegionLayer

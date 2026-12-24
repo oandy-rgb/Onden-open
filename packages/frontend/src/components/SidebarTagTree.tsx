@@ -306,7 +306,7 @@ export default function SidebarTagTree({ activeId, nav, rename, onCreateTag, onC
         </div>
       ) : !tools && (
         <div className="sb-tagtree-heading">
-          <span className="sb-space-heading">{t("Your tags")}</span>
+          <span className="sb-space-heading phone-group-label">{t("Your tags")}</span>
           {newTagButton}
         </div>
       )}
@@ -434,8 +434,8 @@ function TagRow({
       {renaming ? renameInput : (
         <Pressable type="button" className={classNames("obsidian-page-button sb-tag-node sb-tagtree-name", current && "active")} aria-label={t("Open #{name}", { name })}
           aria-current={current ? "page" : undefined} aria-haspopup="menu" onClick={onOpen} {...pressHandlers}>
-          <span className="sb-tag-hash" aria-hidden="true">#</span>
-          <span className="sb-tagtree-label">{name}</span>
+          <span className="sb-tag-hash phone-list-text" aria-hidden="true">#</span>
+          <span className="sb-tagtree-label phone-list-text">{name}</span>
           {pinned && <Pin size={12} className="sb-tagtree-pin" aria-label={t("Pinned")} />}
           <span className="sb-tagtree-count" title={tn("1 directly tagged note", "{n} directly tagged notes", count)}>{count}</span>
         </Pressable>

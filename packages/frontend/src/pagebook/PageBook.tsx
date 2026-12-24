@@ -72,7 +72,11 @@ export interface PageBookApi {
    *  added a moment ago works). */
   scrollToPage(key: string): void;
   /** The page with the most of the view over it, with the client rects `visiblePageBand` takes. */
-  mainVisiblePage(): { key: string; view: { top: number; bottom: number }; page: { top: number; bottom: number; width: number } } | null;
+  mainVisiblePage(): {
+    key: string;
+    view: { top: number; bottom: number; left: number; right: number };
+    page: { top: number; bottom: number; left: number; width: number };
+  } | null;
   /** Scroll so page unit `y` of page `key` is a little below the top of the view (a quoted area to show). */
   scrollToUnit(key: string, y: number): void;
   /** The scrolling element (what listeners for the whole book attach to). */
@@ -393,7 +397,10 @@ export function PageBook({
         const overlap = Math.min(rect.bottom, view.bottom) - Math.max(rect.top, view.top);
         if (!best || overlap > best.overlap) best = { key: el.dataset.pageKey!, overlap, rect };
       }
-      return best ? { key: best.key, view: { top: view.top, bottom: view.bottom }, page: { top: best.rect.top, bottom: best.rect.bottom, width: best.rect.width } } : null;
+      return best ? {
+        key: best.key, view: { top: view.top, bottom: view.bottom, left: view.left, right: view.right },
+        page: { top: best.rect.top, bottom: best.rect.bottom, left: best.rect.left, width: best.rect.width },
+      } : null;
     },
   }), [pageElements, flushScroll, plan]);
   const onReadyRef = useRef(onReady);

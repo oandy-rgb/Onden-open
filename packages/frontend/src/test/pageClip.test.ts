@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { pageEngine } from "./helpers/pageEngine";
 import { createElement, type ReactNode } from "react";
 import { PaneCommandsActive } from "../lib/paneCommands";
 import { act, renderHook } from "@testing-library/react";
@@ -83,28 +84,22 @@ describe("usePageClipboard", () => {
     const added: string[][] = [];
     const undone: number[] = [];
     const source = { strokes: [stroke("a", 100, 100)], erased: {}, shapes: [] };
-    let version = 0; // the stand-in's history version: one per item pasted, one per undo / redo
-    const engine = {
-      itemsInRect: () => ({ strokeIds: ["a"], shapeIds: [] }),
-      copyItems: (sel: { strokeIds: string[]; shapeIds: string[] }) => extractInkClip(source, sel),
-      pasteClip: (clip: InkClip, dx: number, dy: number) => {
-        const placed = placeInkClip(clip, dx, dy, fresh);
-        added.push(placed.strokes.map((s) => s.id));
-        version += placed.strokes.length;
-        return { strokeIds: placed.strokes.map((s) => s.id), shapeIds: [] };
-      },
-      undo: () => { undone.push(1); version += 1; return true; },
-      redo: () => { version += 1; return true; },
-      historyVersion: () => version,
-    };
+    const engine = pageEngine(source);
+    const paste = engine.pasteClip.bind(engine), undo = engine.undo.bind(engine);
+    vi.spyOn(engine, "pasteClip").mockImplementation((clip: InkClip, dx: number, dy: number) => {
+      const placed = paste(clip, dx, dy)!;
+      added.push(placed.strokeIds);
+      return placed;
+    });
+    vi.spyOn(engine, "undo").mockImplementation(() => { undone.push(1); return undo(); });
     let seq = 0;
     const texts = new PageTextController({ initial: null, save: () => {}, newId: () => `tb-${++seq}` });
     const pics = new PageImagesController({ initial: null, save: () => {}, newId: () => `pic-${++seq}` });
     texts.addBox("page", { x: 100, y: 100, text: "hello" });
     pics.addImage("page", { x: 120, y: 120, w: 100, h: 80, src: "/api/media/m1", alt: "a" });
-    const book = { current: { mainVisiblePage: () => ({ key: "page", view: { top: 0, bottom: 800 }, page: { top: 0, bottom: 1400, width: 1000 } }) } };
+    const book = { current: { mainVisiblePage: () => ({ key: "page", view: { top: 0, bottom: 800, left: 0, right: 1000 }, page: { top: 0, bottom: 1400, left: 0, width: 1000 } }) } };
     const hook = renderHook(() => usePageClipboard({
-      session: { engineOf: () => engine as never }, texts, pics, mainVisiblePage: book.current.mainVisiblePage, panel: { current: null },
+      session: { engineOf: () => engine }, texts, pics, mainVisiblePage: book.current.mainVisiblePage, panel: { current: null },
       pageSize: () => ({ width: 1000, height: 1400 }), readOnly: false, onPasted: () => {},
     }), { wrapper: ({ children }: { children: ReactNode }) => createElement(PaneCommandsActive.Provider, { value: active }, children) });
     return { hook, added, undone, texts, pics };
@@ -211,10 +206,12 @@ describe("board ↔ page", () => {
     holdBoardClip(board);
     expect(peekBoardClip()).toBe(board);
     const added: number[] = [];
-    const engine = { pasteClip: (clip: InkClip) => { added.push(clip.strokes.length); return { strokeIds: ["n"], shapeIds: [] }; }, undo: () => true, redo: () => true, historyVersion: () => 0 };
+    const engine = pageEngine();
+    const paste = engine.pasteClip.bind(engine);
+    vi.spyOn(engine, "pasteClip").mockImplementation((clip: InkClip, dx: number, dy: number) => { added.push(clip.strokes.length); return paste(clip, dx, dy); });
     const hook = renderHook(() => usePageClipboard({
-      session: { engineOf: () => engine as never }, texts: null, pics: null,
-      mainVisiblePage: () => ({ key: "page", view: { top: 0, bottom: 800 }, page: { top: 0, bottom: 1400, width: 1000 } }),
+      session: { engineOf: () => engine }, texts: null, pics: null,
+      mainVisiblePage: () => ({ key: "page", view: { top: 0, bottom: 800, left: 0, right: 1000 }, page: { top: 0, bottom: 1400, left: 0, width: 1000 } }),
       panel: { current: null }, pageSize: () => ({ width: 1000, height: 1400 }), readOnly: false, onPasted: () => {},
     }));
     act(() => { expect(hook.result.current.paste()).toBe(true); });
@@ -224,9 +221,9 @@ describe("board ↔ page", () => {
 
   it("a read-only page pastes nothing", () => {
     holdBoardClip({ cards: [], links: [], ink: { strokes: [stroke("b1", 0, 0)], shapes: [] } });
-    const engine = { pasteClip: () => { throw new Error("must not paste"); } };
+    const engine = { pasteClip: () => { throw new Error("must not paste"); } } as never;
     const hook = renderHook(() => usePageClipboard({
-      session: { engineOf: () => engine as never }, texts: null, pics: null, mainVisiblePage: () => null, panel: { current: null },
+      session: { engineOf: () => engine }, texts: null, pics: null, mainVisiblePage: () => null, panel: { current: null },
       pageSize: () => ({ width: 1000, height: 1400 }), readOnly: true, onPasted: () => {},
     }));
     expect(hook.result.current.paste()).toBe(false);

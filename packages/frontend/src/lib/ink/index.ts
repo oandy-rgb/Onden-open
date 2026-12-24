@@ -24,7 +24,12 @@ export { InkEngine, type InkEngineOptions, type InkGestureHost } from "./engine"
 export { registerInkEdit } from "./boardHistory";
 export type { InkRect, InkSelection } from "./select";
 export {
-  extractLayers, imageRect, isEmptyLayers, layersInRect, pageClipBounds, placeLayers, shiftIntoView, textBoxRect,
+  copySelection, presentSelection, removeSelection, reshapeSelection, selectInRect, selectionBox,
+  type PageSelection, type SelectionSteps, type SelectionStores,
+} from "./pageSelection";
+export { liftSelection, type SelectionGhost } from "./selectionGhost";
+export {
+  besideOriginal, extractLayers, imageRect, isEmptyLayers, layersInRect, pageClipBounds, visibleRect, placeLayers, shiftIntoView, textBoxRect,
   type ClipImage, type ClipTextBox, type PageClipLayers, type PageContents,
 } from "./pageClip";
 export {

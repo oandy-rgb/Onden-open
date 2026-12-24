@@ -108,6 +108,14 @@ export async function recordVersion(v: NewVersion): Promise<string | null> {
   return minted.key;
 }
 
+/** Whether a text of this note (`contentHash`) is in none of its states while the note keeps a version list: a text a save must mint a version for,
+ *  or history loses it (services/nodeUpdate.ts: what a writer sent, when a merge stores another text). */
+export async function bodyTextNotInHistory(workspaceId: string, noteId: string, contentHash: string): Promise<boolean> {
+  if (!(await hasVersionList(workspaceId, noteId))) return false;
+  return (await sql`SELECT 1 FROM note_versions v WHERE v.note_id = ${noteId}::uuid AND v.unit = 'body' AND v.content_hash = ${contentHash}
+    AND ${sql.raw(STATE_VERSION_SQL)} LIMIT 1`.execute(db)).rows.length === 0;
+}
+
 /** The version a save event recorded on this node (note_version_events), or null: what a "restored from" names when the caller knows the event.
  *  `of` limits it to one note and one unit (the version list's old address: the number of an event; a number of another note names nothing). */
 export async function versionOfEvent(eventId: string, of?: { noteId: string; unit: string }): Promise<string | null> {
@@ -118,7 +126,8 @@ export async function versionOfEvent(eventId: string, of?: { noteId: string; uni
   return row?.version_key ?? null;
 }
 
-/** A version that says what the note WAS like: every kind but `set_aside` (a text a conflict put aside is content the note never had; migration 220). Every reader
+/** A version that says what the note WAS like: every kind but `set_aside` (a text a conflict put aside is content the note never had; migration 220). One
+ *  state the note may never have shown: the text a writer sent when a merge stored another (services/nodeUpdate.ts; docs/architecture/history-api.md). Every reader
  *  that lists, cuts, restores or exports versions as the note's states ANDs this on `v` = note_versions (historyReadersSetAside.integration.test.ts feeds every
  *  reader one set-aside text). */
 export const STATE_VERSION_SQL = "v.kind <> 'set_aside'";

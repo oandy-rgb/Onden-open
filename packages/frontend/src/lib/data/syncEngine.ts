@@ -43,7 +43,7 @@ import { projectBootstrapForPaint, reconcilePersistedBootstrap } from "./bootPai
 import { isReadTimeout, isServerUnreachable } from "./writeErrors";
 import { currentProtocolBlock } from "../protocolGate";
 import { bindDeviceStatus } from "./deviceStatus";
-import { isBrowserOnline } from "../browserNetwork";
+import { backendReachable } from "../browserNetwork";
 import { runsWithoutLocalCopy } from "../localCopyState";
 import { BOOTSTRAP_HEADER_VALUE, decodeBootstrapWire } from "./bootstrapWire";
 import { assertBootstrapShape, assertSyncDeltaShape } from "./wireShape";
@@ -637,7 +637,7 @@ const DIGEST_PREFETCH_MAX_AGE_MS = 30_000;
 let digestPrefetch: { at: number; result: Promise<MembershipDigest | null> } | null = null;
 
 function startDigestPrefetch(): void {
-  if (!webCryptoSha256() || !isBrowserOnline()) return;
+  if (!webCryptoSha256() || !backendReachable()) return;
   const result = readWithDeadline(signal => api<MembershipDigest>("/api/sync/membership/digest", { signal })).catch(() => null);
   digestPrefetch = { at: Date.now(), result };
 }
@@ -682,9 +682,10 @@ async function maybeReconcileMembership(serverEpoch: number | undefined, tasksTo
   // up ("Updating permissions…") and block offline capture. There's nothing to
   // reconcile against offline — membership re-checks on reconnect (handleOnline
   // → sync). Pairs with handleOffline lowering any gate already raised. Keyed on
-  // navigator.onLine (the real browser network state) so it tracks the actual
-  // offline transition, not the app's slower `online` flag.
-  if (!isBrowserOnline()) return;
+  // backendReachable (the real browser network state; a backend in this browser
+  // is always reachable) so it tracks the actual offline transition, not the
+  // app's slower `online` flag.
+  if (!backendReachable()) return;
   const localEpoch = await getMembershipEpoch();
   const rejectionRevision = getReplayRejectionRevision();
   // Only an EXACT match is "unchanged". A regression (serverEpoch < localEpoch —
@@ -799,7 +800,7 @@ async function maybeReconcileMembership(serverEpoch: number | undefined, tasksTo
     // the check was only the session's first one, and boot and reconnect already let that copy stand when the server is down.
     // A check that was told something changed (a newer epoch, a differing set, a refused write) stays behind the gate.
     const nothingUnverified = isServerUnreachable(error) && serverEpoch === localEpoch && !setDiffersSeen && !hasUncheckedReplayRefusal();
-    if (isBrowserOnline()) setMembershipGated(!nothingUnverified);
+    if (backendReachable()) setMembershipGated(!nothingUnverified);
     throw error;
   }
   // FAIL-CLOSED: if the epoch kept moving and reconciliation never converged,
@@ -1036,7 +1037,7 @@ export function sync(): Promise<SyncResult> {
         if (delta.membership_epoch !== undefined && delta.membership_epoch !== await getMembershipEpoch()) {
           const checked = await maybeReconcileMembership(serverMembershipEpoch, copy.tasksToRead, atRevision);
           // Offline there is nothing to check against: this pass ends; asking again would only spin to the hop cap.
-          if (!isBrowserOnline()) return { ok: false, unreachable: true };
+          if (!backendReachable()) return { ok: false, unreachable: true };
           // No answer while online: another tab brought the shared copy to that version meanwhile.
           if (checked !== undefined && BigInt(checked) > requiredEventCursor) requiredEventCursor = BigInt(checked);
           continue;
@@ -1479,9 +1480,9 @@ export async function reconnect(): Promise<boolean> {
  *  stays up while the browser is online. When the browser itself went offline during this sync, wentOffline() already lowered
  *  it (cached work stays usable; membership re-checks on the next reconnect). */
 function stayedOffline(res: SyncResult): false {
-  const reason = res.heldForUpdate && !res.unreachable && isBrowserOnline() ? "update" : undefined;
+  const reason = res.heldForUpdate && !res.unreachable && backendReachable() ? "update" : undefined;
   if (serverNotReached(res) && !runsWithoutLocalCopy()) stayOffline(reason);
-  else { setMembershipGated(isBrowserOnline()); setOnline(false, reason); }
+  else { setMembershipGated(backendReachable()); setOnline(false, reason); }
   return false;
 }
 

@@ -698,6 +698,9 @@ jobs:
       - name: upgrade.sh / rollback against a fake docker (scripts/upgrade-selftest.sh)
         run: bash scripts/upgrade-selftest.sh
 
+      - name: Going back with deploy-vps.sh, against a fake ssh and docker (scripts/deploy-rollback-selftest.sh)
+        run: bash scripts/deploy-rollback-selftest.sh
+
       - name: Sealed copies on one's own computer (scripts/pull-backup-selftest.sh)
         run: sudo apt-get install -y -q age && bash scripts/pull-backup-selftest.sh
 

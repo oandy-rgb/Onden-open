@@ -1,12 +1,12 @@
 import { api, ApiError } from "../api";
 import { noteLocalWrite } from "../liveInvalidation";
-import { holdRejectedTask, addPendingWrite, replacePendingWrite, catchUpWithOtherTabs, getPendingWrites, clearPendingWrite, bumpPendingWriteAttempt, type PendingWrite } from "../localDb";
-import { writeTargets, targetIds, targetsEntity, pendingCreateIds, type WriteTarget } from "../pendingWriteTargets";
+import { holdRejectedTask, holdPlaceRead, getPlaceReads, donePlaceRead, addPendingWrite, replacePendingWrite, catchUpWithOtherTabs, getPendingWrites, clearPendingWrite, bumpPendingWriteAttempt, type PendingWrite } from "../localDb";
+import { writeTargets, targetIds, targetsEntity, pendingCreateIds, type TargetedWrite, type WriteTarget } from "../pendingWriteTargets";
 import { addToast, getAppState, setData } from "../appStore";
 import { t } from "../i18n";
 import { randomUUID } from "../uuid";
 import { withTabLock } from "../webLock";
-import { isBrowserOnline } from "../browserNetwork";
+import { backendReachable } from "../browserNetwork";
 import { registerModuleState } from "../moduleState";
 import { bumpPending, noteUnconfirmed, refreshPendingCount, settleUnconfirmed, STUCK_AFTER_ATTEMPTS, type SendFailureReason } from "./syncStatus";
 import { isSendingHere, sendingElsewhere, startSendingHere, stopSendingHere, whenSentElsewhere } from "./sendingHere";
@@ -14,12 +14,13 @@ import { classifyWriteFailure, sendFailureReason, WriteStorageError, writeFailur
 import { onProtocolBlockChange } from "../protocolGate";
 import { refusedWriteOwed, refusedWriteStep, storageStep } from "./storageSteps";
 import { patchedBody, wholeBody, wholeFitsRequest, isPatchBaseUnknown } from "./patchedBody";
-import { rememberUnconfirmedWrite, confirmRecoveredWrite, preserveRejectedWrite, preserveDirectRejection, hasUserText, getRecoveryWrites, removeRecoveryWrite, adoptable, withoutRefusedBase, settleAcceptedSave } from "./writeRecovery";
+import { rememberUnconfirmedWrite, confirmRecoveredWrite, preserveRejectedWrite, preserveDirectRejection, keepsRefusal, getRecoveryWrites, removeRecoveryWrite, adoptable, withoutRefusedBase, settleAcceptedSave } from "./writeRecovery";
 import { PREFS, getPref, prefsAvailable } from "../prefs";
 import { onAppResume } from "../appResume";
 import type { SavedTasks } from "@onden/contract";
 import { serverTruth } from "./serverTruthLoad";
 import { splitEditedSinceQueued } from "./queuedSplit";
+import { replacedWrites, writesNeeding } from "./queuedRelations";
 import { settleReplayedSiteMarks } from "./siteMarks";
 import { accountStorageKey } from "../accountStorage";
 import { readSession, removeSession, SESSION_KEYS } from "../sessionPrefs";
@@ -449,16 +450,21 @@ async function sendRecorded<T>(request: WriteRequest, idemKey: string, durable: 
           try { await preserveDirectRejection({ ...request, idemKey }, writeFailureMessage(error), error); }
           catch (storageError) { reportWriteFailure(storageError, addToast); }
         }
+        await holdPlaces(refusedDrawings(request));
         // A row this clear could not remove stays refused (storageSteps.ts refusedWriteStep): never sent again.
         if (own) await storageStep(refusedWriteStep(idemKey), () => clearPendingWrite(own.id, own.idem_key));
         // Recovery holds it now (or the failure was already reported): it is the person's to handle, not unconfirmed.
         settleUnconfirmed(idemKey);
+        if (!isUnneededRefusal(error)) {
+          try { await setAsideNeeding(request, await laterWaiting(idemKey)); }
+          catch (storageError) { reportWriteFailure(storageError, addToast); }
+        }
         // What waited behind it is next, as after a send.
         await flushIfWaiting(idemKey, { absorb: true });
         throw error;
       }
       // A replay after re-authentication uses the same key as the first attempt.
-      retryOnOwn = classifyWriteFailure(error) === "retryable" && isBrowserOnline();
+      retryOnOwn = classifyWriteFailure(error) === "retryable" && backendReachable();
     }
   }
   if (own) bumpPending(1);
@@ -470,6 +476,32 @@ async function sendRecorded<T>(request: WriteRequest, idemKey: string, durable: 
   // does not answer clears it too (syncEngine), so the browser's flag adds nothing here.
   else if (getAppState().online) void flushPendingWrites();
   return { status: "queued" };
+}
+
+/** A create refused because what it makes is already there (the day's note made elsewhere): what follows it can go. */
+function isUnneededRefusal(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && error.code === "note_exists";
+}
+
+/** Waiting rows of other writes than `idemKey`; none when the queue cannot be read (they are then sent and refused). */
+async function laterWaiting(idemKey: string): Promise<PendingWrite[]> {
+  const queue = await getPendingWrites().catch(() => []);
+  return waitingIn(queue.filter((write) => write.idem_key !== idemKey));
+}
+
+/** Writes that need what `refused` would have created go to recovery unsent, in their order, not one refusal each.
+ *  Returns them. */
+async function setAsideNeeding(refused: TargetedWrite, later: readonly PendingWrite[]): Promise<PendingWrite[]> {
+  const needing = writesNeeding(refused, later);
+  if (!needing.length) return needing;
+  await holdPlaces(needing.flatMap(refusedDrawings));
+  await holdTaskEdits(needing);
+  for (const write of needing) {
+    await preserveRejectedWrite(write, t("Not sent: it needs a change that was not accepted."));
+    settleUnconfirmed(write.idem_key!);
+    tellReplayAnswer(write.idem_key, null);
+  }
+  return needing;
 }
 
 /** One wait per key for another tab's lock, however many drains pass its row meanwhile. */
@@ -571,10 +603,12 @@ function stopRetry(): void {
 /** For tests that leave a retry pending. */
 export function stopWriteRetry(): void { stopRetry(); }
 
+type SentWrite = Pick<PendingWrite, "method" | "path" | "body" | "targets">;
+
 /** A replayed write that created, moved or deleted a note drew its result when it was made. When the server refused it,
  *  or answered with a different place (a parent it reads as "top level"), the screen and the local copy are put
  *  where the server says the note is, or lose it when the server has none (serverTruth.ts). */
-function sentParent(write: PendingWrite): { parent: string | null } | null {
+function sentParent(write: SentWrite): { parent: string | null } | null {
   if (write.method !== "PATCH" || !write.body) return null;
   try {
     const sent = JSON.parse(write.body) as { parent_id?: string | null };
@@ -583,7 +617,7 @@ function sentParent(write: PendingWrite): { parent: string | null } | null {
 }
 /** The notes a refused write left a drawn result behind for: the note it would have made, or the one it would have
  *  deleted or moved. What the person typed stays in recovery; only the drawn note goes. */
-function refusedDrawings(write: PendingWrite): string[] {
+function refusedDrawings(write: SentWrite): string[] {
   const made = pendingCreateIds([write]);
   if (made.size) return targetIds(write, "node").filter((id) => made.has(id));
   return write.method === "DELETE" || sentParent(write) !== null ? targetIds(write, "node") : [];
@@ -598,12 +632,19 @@ async function drain(): Promise<void> {
   let retryDelayCap: number | null = null;
   // Why this pass could not send (the sync status says it); null when it did, or the device is offline.
   let failure: SendFailureReason | null = null;
+  // A write that replaced older ones was refused: they are to be sent after all, before anything behind it.
+  let again = false;
   try {
     await absorbOtherTabs();
     await adoptLeftWrites();
     const writes = await getPendingWrites();
     const elsewhere = await sendingElsewhere();
+    const replaced = replacedWrites(writes, (row) => isWaiting(row, elsewhere));
+    const setAside = new Set<PendingWrite>();
     for (const write of writes) {
+      // Sent with, or instead of, the newer write that replaces it (queuedRelations.ts), or already in recovery.
+      if (replaced.has(write) || setAside.has(write)) continue;
+      const older = [...replaced].filter(([, by]) => by === write).map(([row]) => row);
       // A page that is alive is sending it itself (this one: a save on its way, waiting for its turn in its lane; or
       // another tab): not work waiting here, and the rows after it do not wait for it (waitingIn). Another tab's:
       // drain again once its lock is free (sent, queued there, or that tab died).
@@ -623,15 +664,15 @@ async function drain(): Promise<void> {
         noteLocalWrite();
         await settleAcceptedSave(write, answer);
         tellReplayAnswer(write.idem_key, { value: answer });
-        if (answeredElsewhere(write, answer)) for (const id of targetIds(write, "node")) unsettled.add(id);
+        if (answeredElsewhere(write, answer)) await holdPlaces(targetIds(write, "node"));
       } catch (error) {
         const kind = classifyWriteFailure(error);
         if (kind === "rejected") {
           // Preserve the exact input durably outside replay. Never delete it
           // just because the server has refused permission or validation.
-          for (const id of refusedDrawings(write)) unsettled.add(id);
+          await holdPlaces(refusedDrawings(write));
           await holdTaskEdits([write]);
-          if (hasUserText(write.body)) {
+          if (keepsRefusal(error, write.body)) {
             await preserveRejectedWrite(write, writeFailureMessage(error));
             replayRejectionRevision++;
             addToast(t("A queued change was rejected. Its input is available in recovery."), "error");
@@ -643,16 +684,24 @@ async function drain(): Promise<void> {
             addToast(writeFailureMessage(error), "error");
           }
           tellReplayAnswer(write.idem_key, null);
+          if (!isUnneededRefusal(error)) {
+            const later = writes.slice(writes.indexOf(write) + 1).filter((row) => isWaiting(row, elsewhere));
+            for (const row of await setAsideNeeding(write, later)) setAside.add(row);
+          }
+          if (older.length) { again = true; break; }
           continue;
         }
         if (kind === "authentication") { failure = "signin"; addToast(writeFailureMessage(error), "error"); }
         // A server error, a timeout or a dropped connection: count it, so a
         // head that never gets through is eventually shown as stuck (the sync
         // status). A device that knows it is offline is not failing the write.
-        if (kind === "retryable" && isBrowserOnline()) {
+        if (kind === "retryable" && backendReachable()) {
           retryDelayCap = Infinity;
           failure = sendFailureReason(error);
-          const attempts = await bumpPendingWriteAttempt(write.id, write.idem_key);
+          let attempts = await bumpPendingWriteAttempt(write.id, write.idem_key);
+          // A replaced row at the head waits for this send too: it counts the failures, so the head still gets stuck.
+          const head = writes.find((row) => isWaiting(row, elsewhere));
+          if (head && replaced.has(head)) attempts = Math.max(attempts, await bumpPendingWriteAttempt(head.id, head.idem_key));
           if (error instanceof ApiError && error.status === 500 && attempts < STUCK_AFTER_ATTEMPTS) {
             const notes = targetIds(write, "node");
             if (notes.length && writes.slice(writes.indexOf(write) + 1).some((later) =>
@@ -672,7 +721,11 @@ async function drain(): Promise<void> {
       if (write.method === "POST" && write.path === "/api/nodes") for (const id of pendingCreateIds([write])) await settleReplayedSiteMarks(id, answer);
       // Storage failure is not a server rejection. Keep the same replay key
       // rather than misclassifying a failed local acknowledgement as HTTP.
-      await clearPendingWrite(write.id, write.idem_key);
+      // The rows it replaced leave in the same step: one of them left alone would be sent later, over the newer value.
+      if (older.length) {
+        await clearPendingWrite(write.id, write.idem_key, older.map((row) => row.idem_key!));
+        for (const row of older) tellReplayAnswer(row.idem_key, { value: answer });
+      } else await clearPendingWrite(write.id, write.idem_key);
       // The acknowledged row must be gone before takeSavedTasks checks for a
       // newer queued edit. A failed local update cannot undo or retry the save.
       const saved = answer as { id?: string; saved_tasks?: SavedTasks } | null;
@@ -694,21 +747,34 @@ async function drain(): Promise<void> {
     if (retryDelayCap !== null) scheduleRetry(retryDelayCap); else stopRetry();
     await refreshPendingCount(failure);
   }
+  if (again) await drain();
 }
 
 /** Notes whose drawing the server has not been asked about yet. Kept from drain to drain (every sync starts one): the
- *  server may be out of reach right after it refused, or a write of the note may still be queued. A reload forgets them;
- *  the new page reads its copy, which its first membership check compares with the server. */
+ *  server may be out of reach right after it refused, or a write of the note may still be queued. */
 const unsettled = new Set<string>();
+
+/** Before the refused write leaves the queue: the copy remembers that these notes are drawn in a place the server did
+ *  not take, so a page that dies now still asks (no sync event says it, and the membership check compares ids only). */
+async function holdPlaces(ids: string[]): Promise<void> {
+  for (const id of ids) {
+    unsettled.add(id);
+    try { await holdPlaceRead(id); }
+    catch (cause) { console.warn("[onden] a refused change could not be noted in the local copy; this page still checks it", cause); }
+  }
+}
 
 /** Notes with a write still queued keep what they show until it is answered. */
 async function settleReplayedPlaces(): Promise<void> {
+  for (const id of await getPlaceReads().catch(() => [])) unsettled.add(id);
   if (!unsettled.size) return;
   const queued = await getPendingWrites().catch(() => null);
   if (!queued) return;
   for (const id of unsettled) {
     if (queued.some((write) => targetIds(write, "node").includes(id))) continue;
-    if (await serverTruth().then(({ settleNodeToServer }) => settleNodeToServer(id, setData)).catch(() => false)) unsettled.delete(id);
+    if (!await serverTruth().then(({ settleNodeToServer }) => settleNodeToServer(id, setData)).catch(() => false)) continue;
+    unsettled.delete(id);
+    await donePlaceRead(id).catch(() => {});
   }
 }
 
@@ -759,7 +825,10 @@ export function moveStuckWritesToRecovery(): Promise<number> {
     const writes = await getPendingWrites();
     const head = writes[0];
     if (!head || head.attempts < STUCK_AFTER_ATTEMPTS) return 0;
-    const stuckTargets = new Set(writeTargets(head).map(targetKey));
+    // When the head is a replaced row, what fails is the first row that is sent.
+    const replaced = replacedWrites(writes, (row) => !isSendingHere(row.idem_key));
+    const sending = writes.find((row) => !replaced.has(row)) ?? head;
+    const stuckTargets = new Set([head, sending].flatMap(writeTargets).map(targetKey));
     const moving = writes.filter((write, index) => index === 0 || writeTargets(write).some((target) => stuckTargets.has(targetKey(target))));
     try {
       await holdTaskEdits(moving);

@@ -116,6 +116,8 @@ type Folded = {
 };
 
 const COMBINING = /\p{M}/u;
+/** Characters no mark joins (Unicode's rule for grapheme clusters: a control or an invisible format character ends one), other than the two joiners. */
+const TAKES_NO_MARK = /[\p{Cc}\p{Zl}\p{Zp}]|(?![\u200c\u200d])\p{Cf}/u;
 
 /** `text` folded for matching, each folded unit mapped back to the source
  *  character it came from. A base character and its combining marks fold
@@ -138,9 +140,10 @@ function fold(text: string): Folded {
       continue;
     }
     let j = i + (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length ? 2 : 1);
+    const base = j;
     while (j < text.length) {
       const c = text.codePointAt(j)!;
-      if (!COMBINING.test(String.fromCodePoint(c))) break;
+      if (!COMBINING.test(String.fromCodePoint(c)) || (j === base && TAKES_NO_MARK.test(text.slice(i, base)))) break;
       j += c > 0xffff ? 2 : 1;
     }
     const part = text.slice(i, j).normalize("NFKC").toLowerCase();

@@ -23,6 +23,7 @@
 import type { Context } from "hono";
 import { z } from "zod";
 import { log } from "./logger.js";
+import { isUnstorableText } from "./dbErrors.js";
 import { spineErrorStatus, IdempotentReplay, AuthorityError } from "./spine/mutate.js";
 import { ScopeError } from "./spine/toolScope.js";
 import { ActorGoneError } from "./spine/actor.js";
@@ -130,6 +131,11 @@ export async function apiOnError(err: Error, c: Context): Promise<Response> {
   // c.req.json() on a malformed body throws SyntaxError.
   if (err instanceof SyntaxError) {
     return c.json({ error: "bad_request", detail: "malformed JSON body" }, 400);
+  }
+  // What was sent can never be stored: a 500 would be sent again for ever and hold up every write behind it.
+  if (isUnstorableText(err)) {
+    log.warn("unstorable", "refused: the database cannot hold this text", { method: c.req.method, route: c.req.routePath });
+    return c.json({ error: "unstorable_text" }, 400);
   }
   // A write that leaves a note's anchor rows and its anchors unit apart, or writes an anchor with another body's hash (migration 215, SQLSTATE OD215): a fault of the
   // writer, so it stays a failure; one line names the note (the error's DETAIL) and the route, so it can be found (review of PR #1853, round 5, point 2).

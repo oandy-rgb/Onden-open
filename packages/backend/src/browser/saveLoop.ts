@@ -68,6 +68,8 @@ export type SaveLoop = {
   stop(why?: "erase" | "damaged"): Promise<void>;
 };
 
+const isFull = (error: unknown) => (error as { name?: unknown } | null)?.name === "QuotaExceededError";
+
 /** The database in memory is what the next load of this page has: the browser keeps a copy (not a private window), the last write did not fail, and nothing changed
  *  since (a page that changed nothing since it opened has the copy it opened from). A store of kind "none" never writes and never says "failed", so "not failed"
  *  alone would call a copy kept that is gone at the next load. The one judgement behind "your notes are here" after a file (worker.ts joinFile): a screen may ask
@@ -151,6 +153,7 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
     state.lastCopyMs = Math.round(performance.now() - startedAt);
     state.lastCopyBytes = bytes;
     state.failed = refusing;
+    delete state.full;
     // "Saved" only once the store has it, and only if nothing changed while it was being written.
     savedChanges = Math.max(savedChanges, covers);
     // Changes made after this save was taken wait at most MAX_UNSAVED_MS more: counted from this save, not from the old first change.
@@ -199,10 +202,11 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
           return { kind: "change" as const, appended };
         });
       });
-    } catch {
+    } catch (error) {
       if (stopped) return;
       triedChanges = changes;
       state.failed = true;
+      if (isFull(error)) state.full = true;
       publish();
       return;
     }
@@ -211,10 +215,11 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
       const bytes = taken.kind === "image" ? taken.bytes : await taken.appended;
       landed(covers, startedAt, startedWall, bytes);
       await Promise.resolve(deps.onDurable?.(meta)).catch(() => {});
-    } catch {
+    } catch (error) {
       if (stopped) return;
       // The store is now "broken": the next save writes a whole image, which holds this change too.
       state.failed = true;
+      if (isFull(error)) state.full = true;
     }
     publish();
     if (!stopped && state.unsaved && !state.failed) { firstUnsavedAt ||= Date.now(); arm(); }

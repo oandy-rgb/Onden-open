@@ -11,7 +11,7 @@
 #   1. the whole backup is read once and checked BEFORE anything is touched:
 #      it decompresses, it ends with pg_dump's "dump complete" line;
 #   2. it is loaded into a NEW database (<name>_restoring), never into the live
-#      one, and the node-id step below runs there;
+#      one, and the node-id step below and ANALYZE run there;
 #   3. only when all of that succeeded are the two swapped, by name, in one
 #      transaction. The database that was replaced stays, renamed
 #      <name>_before_restore_<UTC time>: the safety copy (drop it yourself once
@@ -53,7 +53,8 @@ ONDEN_ENV_FILE, ONDEN_COMPOSE_FILE, ONDEN_DOCKER_SUDO=1 (scripts/restore-vps.sh)
 
 The backup is checked first, loaded into a new database, and swapped in only
 when everything succeeded; the replaced database is kept as
-<name>_before_restore_<time> (not when it held no workspace: an empty schema).
+<name>_before_restore_<time> (not when it held no workspace at all;
+a fresh compose postgres already has one, from schema.sql, so it is kept too).
 On any failure nothing is changed. Two restores of the same database at once:
 the second is refused.
 
@@ -232,7 +233,8 @@ if [[ $exists == 1 ]]; then
   esac
 fi
 # the copies earlier restores kept: each is a whole database; say so before taking room for another
-# a database that holds no workspace (the empty schema compose's postgres starts with) is not kept as a copy: there is nothing in it to go back to
+# a database that holds no workspace is not kept as a copy: there is nothing in it to go back to. (Not compose's fresh database: schema.sql
+# makes a workspace there, so it is kept.)
 empty_target=0
 if [[ $exists == 1 ]]; then
   has_ws=$(psql_on "$TARGET" -X -At -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.workspaces') IS NOT NULL") || read_failed
@@ -315,6 +317,14 @@ case "$renewed" in
      echo "ERROR: the restore failed; the database is as it was before (see the error above)." >&2
      exit 1 ;;
 esac
+
+# A loaded database has no planner statistics until autovacuum gets to it: for those minutes a large query (History's activity
+# graph) is planned blind and answers 500 at its time limit. Made here, before the database has the live name. Only statistics:
+# if it fails the restored data is still whole, so the restore goes on.
+echo "[restore] analyzing the restored database"
+# (client_min_messages: a role that is not a superuser is warned once per catalog it may not analyze; errors still show)
+psql_on "$RESTORING" -X -q -v ON_ERROR_STOP=1 -c "SET client_min_messages TO error" -c "ANALYZE" >/dev/null \
+  || echo "[restore] WARNING: ANALYZE failed; the first minutes may be slow until the server's own statistics run (or run ANALYZE on $TARGET yourself)." >&2
 
 # ── 4. swap, in one transaction: the restored database takes the name, the replaced one is kept
 swap="BEGIN;"

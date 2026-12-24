@@ -5,7 +5,7 @@ import { useT } from "../lib/i18n";
 import type { PlaceChoice, PlaceEntry, PlaceGroup } from "../lib/placeGroups";
 import { recentPlaces, rememberPlace } from "../lib/recentPlaces";
 import { spaceLabel } from "../lib/spaces";
-import { containsTitle } from "../lib/noteSearch";
+import { rankByTitle } from "../lib/noteSearch";
 import { isImeComposing } from "../lib/keys";
 import { Button, Chip, SearchField, keepFocus } from "./ui";
 import "./PlacePicker.css";
@@ -14,7 +14,8 @@ import EmptyState from "./EmptyState";
 // The one screen for "where does this go": search on top; under it the places
 // used lately, then each space's top level and notes (or tags) as a tree whose
 // branches start closed, except the current place and the way to it. Searching lists
-// the matches flat, each with its parent's title.
+// the matches flat, each with its parent's title, by the rule of lib/noteSearch
+// rankByTitle: the exact title first, the letters in order with gaps last.
 // What is offered is decided by the caller (lib/placeGroups); a pick is
 // reported as { spaceId, parentId } and the caller decides what it writes.
 //   • "here"   (Move to…): `current` is where the note is now — marked, not pickable;
@@ -22,8 +23,12 @@ import EmptyState from "./EmptyState";
 // ↑/↓ move, ←/→ close and open a branch, Enter picks, Esc closes.
 
 const SEARCH_LIMIT = 50;
-/** Rows of the tree itself: only open branches count, so this is for a space with very many top-level notes. */
+/** Rows of one space's tree: only open branches count, so this is for a space with very many top-level notes.
+ *  Each space has its own, so a long one never pushes the next one out. */
 const TREE_LIMIT = 200;
+/** All spaces' trees together, so many long spaces do not draw thousands of rows; every space still shows its first TREE_SPACE_MIN. */
+const TREE_TOTAL_LIMIT = 1000;
+const TREE_SPACE_MIN = 10;
 const RECENT_LIMIT = 5;
 const MAX_INDENT_DEPTH = 3;
 
@@ -85,6 +90,31 @@ function visibleEntries(entries: readonly PlaceEntry[], isOpen: (id: string) => 
   return out;
 }
 
+/** The places whose title matches `q`, under their group, the group with the best match first.
+ *  A space's top level is found by the space's name, as 「空間 › 最上層」. */
+function searchPlaces(groups: readonly PlaceGroup[], q: string, top: string | null): { found: Map<PlaceGroup, Row[]>; truncated: boolean } {
+  const candidates = groups.flatMap((group) => {
+    const spaceId = group.space?.id ?? null;
+    const key = spaceId ?? "none";
+    const rows: Array<{ group: PlaceGroup; name: string; row: Row }> = group.entries.map((e) => ({
+      group, name: e.title, row: { key: `${key}:${e.parentId}`, spaceId, parentId: e.parentId, title: e.title, hint: e.parentTitle },
+    }));
+    if (top !== null && group.space) {
+      const name = spaceLabel(group.space);
+      rows.unshift({ group, name, row: { key: `${key}:top`, spaceId, parentId: null, title: `${name} › ${top}` } });
+    }
+    return rows;
+  });
+  const found = new Map<PlaceGroup, Row[]>();
+  let notes = 0;
+  for (const { group, row } of rankByTitle(q, candidates, (c) => c.name)) {
+    if (row.parentId !== null && ++notes > SEARCH_LIMIT) continue;
+    const rows = found.get(group);
+    if (rows) rows.push(row); else found.set(group, [row]);
+  }
+  return { found, truncated: notes > SEARCH_LIMIT };
+}
+
 /** Say which rows are siblings (a flat list of treeitems with aria-level). */
 function numberSiblings(rows: Row[]): Row[] {
   const sets: Row[][] = [];
@@ -130,30 +160,29 @@ export function PlacePicker({ groups, current, currentMark, searchLabel, where, 
     return recentIds.flatMap((id) => (id !== here?.parentId && offered.get(id)) || []).filter((_, i) => i < RECENT_LIMIT);
   }, [groups, recentIds, here?.parentId]);
 
-  let shown = 0;
-  let truncated = false;
+  const search = searching ? searchPlaces(groups, q, top) : null;
+  let truncated = search?.truncated ?? false;
   const sections: Section[] = [];
   if (!searching && recent.length > 0) sections.push({ key: "recent", label: t("Recently used"), rows: recent });
-  for (const group of groups) {
+  // Tree rows drawn so far, and the spaces still to come: each of those keeps its share of the total.
+  let drawn = 0;
+  let after = groups.length;
+  for (const group of search ? search.found.keys() : groups) {
+    after--;
     const space = group.space;
     const spaceId = space?.id ?? null;
     const key = spaceId ?? "none";
-    const rows: Row[] = [];
-    if (top !== null && !searching) rows.push({ key: `${key}:top`, spaceId, parentId: null, title: top, level: 1 });
-    // Typing a space's name finds that space: its top level, as 「空間 › 最上層」.
-    else if (top !== null && space && containsTitle(q, spaceLabel(space))) {
-      rows.push({ key: `${key}:top`, spaceId, parentId: null, title: `${spaceLabel(space)} › ${top}` });
+    let rows = search?.found.get(group);
+    if (!rows) {
+      const visible = visibleEntries(group.entries, (id) => toggled.get(id) ?? openByDefault.has(id));
+      const limit = Math.min(TREE_LIMIT, Math.max(TREE_SPACE_MIN, TREE_TOTAL_LIMIT - drawn - after * TREE_SPACE_MIN));
+      if (visible.length > limit) truncated = true;
+      drawn += Math.min(visible.length, limit);
+      rows = visible.filter((_, i) => i < limit).map(({ entry, open }) => (
+        { key: `${key}:${entry.parentId}`, spaceId, parentId: entry.parentId, title: entry.title, level: entry.depth + 1, open }));
+      if (top !== null) rows.unshift({ key: `${key}:top`, spaceId, parentId: null, title: top, level: 1 });
+      numberSiblings(rows);
     }
-    const found = searching
-      ? group.entries.filter((e) => containsTitle(q, e.title)).map((entry) => ({ entry, open: undefined }))
-      : visibleEntries(group.entries, (id) => toggled.get(id) ?? openByDefault.has(id));
-    for (const { entry, open } of found) {
-      if (shown >= (searching ? SEARCH_LIMIT : TREE_LIMIT)) { truncated = true; break; }
-      shown++;
-      rows.push({ key: `${key}:${entry.parentId}`, spaceId, parentId: entry.parentId, title: entry.title,
-        ...(searching ? { hint: entry.parentTitle } : { level: entry.depth + 1, open }) });
-    }
-    if (!searching) numberSiblings(rows);
     if (rows.length === 0) continue;
     const label = space ? spaceLabel(space) : sections.length > 0 && !searching ? t("All places") : "";
     sections.push({ key, label: groups.length > 1 || sections.length > 0 ? label : "", icon: space ? (space.kind === "personal" ? Lock : Users) : undefined, rows });
@@ -246,17 +275,19 @@ export function PlacePicker({ groups, current, currentMark, searchLabel, where, 
         aria-autocomplete="list"
         aria-activedescendant={options.length > 0 ? `${listId}-${index}` : undefined}
         value={query}
-        onValueChange={(v) => { setQuery(v); setActive(0); }}
+        // Cleared, it is as when it opened.
+        onValueChange={(v) => { setQuery(v); setActive(v.trim() ? 0 : null); }}
         onKeyDown={treeKeys}
         nav={{ count: options.length, active: index, onActive: setActive, onPick: (i) => { const row = options[i]; if (row) choose(row); } }}
         onEscape={onClose}
       />
       {where && <p className="place-picker-where">{where}</p>}
       {options.length > 0 ? (
-        <ul ref={listRef} id={listId} className="place-picker-options" role={searching ? "listbox" : "tree"} aria-label={t("Where it can go")}>
+        // Not a Tab stop (a browser makes a scrolling list one): the arrows move from the search field.
+        <ul ref={listRef} id={listId} tabIndex={-1} className="place-picker-options" role={searching ? "listbox" : "tree"} aria-label={t("Where it can go")}>
           {sections.map((section) => section.label ? (
             <li key={section.key} role="group" aria-label={section.label}>
-              <div className="place-picker-heading" aria-hidden="true">
+              <div className="place-picker-heading" aria-hidden="true" onMouseDown={keepFocus}>
                 {section.icon && <section.icon size={12} />} {section.label}
               </div>
               <ul role="none">{section.rows.map(renderRow)}</ul>

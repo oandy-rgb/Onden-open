@@ -1,6 +1,7 @@
 import type { Database } from "sql.js";
 import type { Bootstrap, Workspace } from "./api";
 import type { DbRun } from "./localDbPersist";
+import { upsertSql } from "./mirrorSql";
 
 export type WorkspaceSettings = Pick<Bootstrap, "site_config" | "chrome">;
 
@@ -19,14 +20,13 @@ function settingsColumns(settings: WorkspaceSettings): [string, string] {
   return [JSON.stringify(settings.site_config ?? {}), JSON.stringify(settings.chrome ?? null)];
 }
 
+// Not actor_role, actor_is_owner and can_review: domain edits must not alter the cached membership gate.
+const UPSERT_WORKSPACE = upsertSql("workspace", "id",
+  "name, slug, home_node_id, site_config, chrome, modules, modules_to_confirm, time_zone, day_start_hour, line_words");
+
 export function upsertWorkspaceInto(db: DbRun, workspace: Workspace, settings: WorkspaceSettings): void {
-  // Keep actor_role, actor_is_owner and can_review: domain edits must not alter the cached membership gate.
   db.run(
-    `INSERT INTO workspace (id, name, slug, home_node_id, site_config, chrome, modules, modules_to_confirm, time_zone, day_start_hour, line_words) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET name=excluded.name, slug=excluded.slug,
-       home_node_id=excluded.home_node_id, site_config=excluded.site_config, chrome=excluded.chrome,
-       modules=excluded.modules, modules_to_confirm=excluded.modules_to_confirm,
-       time_zone=excluded.time_zone, day_start_hour=excluded.day_start_hour, line_words=excluded.line_words`,
+    UPSERT_WORKSPACE,
     [workspace.id, workspace.name, workspace.slug, workspace.home_node_id ?? null,
       ...settingsColumns(settings), writeWorkspaceModules(workspace.modules), writeWorkspaceModules(workspace.modules_to_confirm),
       workspace.time_zone ?? null, workspace.day_start_hour ?? 0, writeLineWords(workspace.line_words)],

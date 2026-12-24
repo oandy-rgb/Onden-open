@@ -179,9 +179,14 @@ function lineAnchors(
  *  the middle is split at the lines both texts keep, so two far-apart edits
  *  do not carry the text between them. */
 export function makePatch(base: string, next: string): TextPatch {
+  return { base_hash: hashText(base), hunks: changedStretches(base, next) };
+}
+
+/** The hunks of makePatch without the patch: which stretches of `base` differ, in time linear in the texts (n log n). */
+export function changedStretches(base: string, next: string): TextHunk[] {
   const hunks: TextHunk[] = [];
   diffRange(base, next, 0, base.length, 0, next.length, 0, hunks);
-  return { base_hash: hashText(base), hunks };
+  return hunks;
 }
 
 // ── Applying a patch ────────────────────────────────────────────────────────

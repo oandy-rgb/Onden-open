@@ -11,6 +11,7 @@
 // And what of that drawing the published site can draw (`siteRegionPicture`, `siteShowsHandwriting`): the publish step and
 // the question before a change both ask here.
 
+import { highest } from "./appendAll.js";
 import { byPinThenName, CONTENT_LAYOUT, HANDWRITING_LAYOUT, NOTE_INK_ATTR } from "./sharedContract.js";
 import { decodeInk, encodeInk } from "./inkFormat.js";
 import { decodePageImages, encodePageImages } from "./pageImages.js";
@@ -110,7 +111,7 @@ export function drawingAsPagedNote({ inkData, pageText, pageImages, tabName, sho
   const boxes = decodePageText(pageText).pages[INK_PAGE_KEY]?.boxes ?? [];
   const images = decodePageImages(pageImages).pages[INK_PAGE_KEY]?.images ?? [];
   // Tall enough for what is laid on it (a box's own height is its text's; one line is allowed for).
-  const height = Math.ceil(Math.max(first.size.height, ...images.map((i) => i.y + i.h), ...boxes.map((b) => b.y + b.size * 2)));
+  const height = Math.ceil(highest(first.size.height, [...images.map((i) => i.y + i.h), ...boxes.map((b) => b.y + b.size * 2)]));
   const page = { ...first, key: DRAWING_PAGE, size: { ...first.size, height } };
   const shape = pagedNoteShape({ tabName, pages: { version: 1, runs: [{ id: DRAWING_PAGE, kind: "blank" }] }, showContent });
   return {

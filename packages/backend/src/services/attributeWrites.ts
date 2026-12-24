@@ -178,7 +178,7 @@ export async function setNodeAttribute(input: {
   assertWritableAttributeKey(key);
   const patched = valuePatch !== undefined;
   if (patched && !MERGED_KEYS.has(key)) throw new AttributeWriteError(400, "invalid_patch", `${key} is not saved as a patch`);
-  let incomingValue = storedAttributeValue(key, input.attribute.value == null ? "" : String(input.attribute.value));
+  let incomingValue = storedAttributeValue(input.attribute.value == null ? "" : String(input.attribute.value));
   let base_value = input.attribute.base_value;
   if (!patched && !isValidSystemAttributeValue(key, incomingValue)) throw new AttributeWriteError(400, "invalid_value", `invalid value for ${key}`);
   // A person's value: a human's, or their temporary session's (their own typing on another computer; it must outrank a value the body derives,

@@ -19,6 +19,8 @@ const mermaidDir = path.dirname(require.resolve("mermaid/dist/mermaid.esm.min.mj
 
 const bundle = await esbuild.build({
   entryPoints: [path.join(here, "page.ts")], bundle: true, write: false, format: "iife", logLevel: "error",
+  // The page only reads layouts back (extractLayout); the app's own drawing (drawDiagram, safety.mjs) is not run here.
+  external: ["*?url"],
   alias: { "@onden/markdown": path.join(here, "../../../markdown/src/index.ts") }, nodePaths: [path.join(here, "../../../../node_modules")],
 });
 

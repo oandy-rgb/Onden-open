@@ -51,8 +51,24 @@
 .obsidian-preview--md h6,
 .site-scope [data-space-reader] .s-article__body h6 { font-size: .85em; }
 
+/* Mermaid measures a label's formula in its hidden frame, where KaTeX's 1.21em is not set; drawn here at that size
+   the formula would be larger than the box measured for it and be cut off. */
+.md-mermaid .katex { font-size: 1em; }
+/* The same frame measures a label at the normal line height; inheriting the note's taller one would push a
+   formula down out of the box mermaid sized for it (a sequence diagram's block titles show it).
+   That box is as big as the formula's own, which its letters reach out of a little: they are not cut off there (the
+   picture's edge still is where drawing ends). */
+.md-mermaid foreignObject { line-height: normal; overflow: visible; }
+
 .md-mermaid-error {
   color: var(--ac-danger);
+  font-size: var(--onden-text-sm, 12px);
+  white-space: normal; /* it stands inside the block's <pre> */
+}
+
+/* The source of a diagram an AI got wrong, under the sentence above; the block's <pre> scrolls it. */
+.md-mermaid-source {
+  display: block;
   font-size: var(--onden-text-sm, 12px);
 }
 

@@ -39,7 +39,8 @@
 .md-steps-btn:focus-visible, .md-steps-all:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 .md-steps-all[aria-pressed="true"] { border-color: var(--ac-accent); }
 
-.md-steps.is-player .md-steps-stage { display: grid; touch-action: pan-y; }
+/* minmax(0, …): a step with a long code line scrolls inside the figure instead of widening it. */
+.md-steps.is-player .md-steps-stage { display: grid; grid-template-columns: minmax(0, 1fr); touch-action: pan-y; }
 .md-steps.is-player .md-step {
   grid-area: 1 / 1;
   margin: 0;

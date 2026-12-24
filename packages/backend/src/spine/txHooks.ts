@@ -18,6 +18,7 @@
 
 import { createContextSlot } from "../requestContext.js";
 import { log } from "../logger.js";
+import { appendAll } from "@onden/markdown/contract";
 
 type HookScope = { commit: Array<() => void>; rollback: Array<() => void> };
 const storage = createContextSlot<HookScope>();
@@ -66,8 +67,8 @@ export async function withTxHookScope<T>(fn: () => Promise<T>): Promise<T> {
     throw error;
   }
   if (parent) {
-    parent.commit.push(...scope.commit);
-    parent.rollback.push(...scope.rollback);
+    appendAll(parent.commit, scope.commit);
+    appendAll(parent.rollback, scope.rollback);
   } else runHooks(scope.commit, "commit");
   return result;
 }

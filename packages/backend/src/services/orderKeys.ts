@@ -156,18 +156,14 @@ const unsortedListOrderSql = (alias: string): string => `${alias}.title ASC, ${a
  *  one, and those rows follow the list's next sort. The tie part goes after every sort the person picked. */
 const manualKeySql = (alias: string, dir: "ASC" | "DESC"): string => `${alias}.order_key COLLATE "C" ${dir}`;
 const manualTieSql = (alias: string, dir: "ASC" | "DESC"): string => `${alias}.order_stamp COLLATE "C" ${dir}, ${alias}.id ${dir}`;
-const manualOrderSql = (alias: string, dir: "ASC" | "DESC"): string => `${manualKeySql(alias, dir)}, ${manualTieSql(alias, dir)}`;
 
 // Fixed text for the two aliases the two list queries use (collectionViewQuery `n`, nodeQuery `cn`): constants, so the SQL-text
 // guard (be-sql-interpolation) can see that nothing in them comes from a request.
 export const UNSORTED_ORDER_N = unsortedListOrderSql("n");
-export const UNSORTED_ORDER_CN = unsortedListOrderSql("cn");
 export const MANUAL_KEY_N_ASC = manualKeySql("n", "ASC");
 export const MANUAL_KEY_N_DESC = manualKeySql("n", "DESC");
 export const MANUAL_TIE_N_ASC = manualTieSql("n", "ASC");
 export const MANUAL_TIE_N_DESC = manualTieSql("n", "DESC");
-export const MANUAL_ORDER_CN_ASC = manualOrderSql("cn", "ASC");
-export const MANUAL_ORDER_CN_DESC = manualOrderSql("cn", "DESC");
 // Sibling order for the two wire queries: the notes' `n` and the pointers' `p`.
 export const SIBLING_ORDER_N = siblingOrderSql("n");
 export const SIBLING_ORDER_P = siblingOrderSql("p");

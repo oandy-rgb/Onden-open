@@ -4,7 +4,7 @@
 // is the test that goes red first (current_database() stops being the node's, or an old node keeps connections).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { dbDriver, q, withTransaction } from "../db.js";
+import { dbDriver, q, queryOnSeparateConnection, withTransaction } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { describeOutstanding } from "./helpers/distSim/connectionLedger.js";
 import { urlOfDatabase } from "./helpers/distSim/nodeDatabaseNames.js";
@@ -46,6 +46,8 @@ describe.skipIf(!isTestDb)("onNode reaches the database of its node", () => {
       await onNode(node, async () => {
         expect(await nameHere()).toBe(label);
         if (dbDriver === "postgres") expect((await q<{ d: string }>(`SELECT current_database() AS d`)).rows[0]!.d).toBe(node.database);
+        // A write that commits apart from its transaction (blobs.putBlob) has connections of its own: they follow too.
+        if (dbDriver === "postgres") expect((await queryOnSeparateConnection<{ d: string }>(`SELECT current_database() AS d`)).rows[0]!.d).toBe(node.database);
       });
       if (dbDriver === "postgres") {
         const left = await sessionsOf(other.database!);

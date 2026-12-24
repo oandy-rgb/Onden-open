@@ -1,7 +1,7 @@
 # 工作區查詢：一份規格，SQL 執行
 
-> 狀態：現行（第 1 步，2026-12-08 起）
-> 涵蓋：packages/markdown/src/workspaceQuery.ts, packages/backend/src/services/collectionViewQuery.ts, packages/backend/src/services/filter/sqlClauses.ts, packages/backend/src/services/agentTools/queryView.ts
+> 狀態：現行（第 1 步 2026-12-08；查詢區塊 2026-12-24）
+> 涵蓋：packages/markdown/src/workspaceQuery.ts, packages/backend/src/services/collectionViewQuery.ts, packages/backend/src/services/baseBlockQuery.ts, packages/backend/src/services/filter/matchSql.ts, packages/backend/src/services/filter/sqlClauses.ts, packages/backend/src/services/agentTools/queryView.ts
 
 何時讀：要讓一個畫面、區塊或 AI 工具「列出符合條件的筆記」之前；改檢視的篩選、排序、分頁、日期或讀取範圍之前。
 來由：查詢統一提案第 2 節（分支 docs/query-components-proposal；調查報告在分支 docs/search-query-unification-report，PR #2516；業主 2026-12-08「按建議」）；這份文件是第 1 步做完的契約。
@@ -23,7 +23,7 @@ const { rows, total, next } = await runWorkspaceQuery(actor, workspaceId, query,
 ```
 
 - **來源**（`source`）：一個標籤的成員（`tag`，含子標籤與延伸它的標籤）、名字是其中之一的標籤的成員（`tagNamed`，不分大小寫，查詢區塊用）、一則筆記底下（`subtree`，`children` 只到子頁、`all` 到所有後代）、整個工作區（`workspace`）。
-- **篩選**：全部同時成立（AND）；運算是 `FILTER_OP_NAMES`（eq ne contains empty nempty gt gte lt lte）；欄位是內建欄位（`BUILT_IN_FIELDS`）或屬性名稱。
+- **篩選**：`filters` 全部同時成立（AND）；`match` 是另外要成立的篩選樹（and／or／not，`onden-base` 用）；運算是 `FILTER_OP_NAMES`（eq ne contains empty nempty gt gte lt lte）；欄位是內建欄位（`BUILT_IN_FIELDS`）或屬性名稱。
 - **排序**：依序；沒有排序就是標題再 id。最後一定以 id 收尾，所以翻頁不重複也不漏。
 - **分頁**：每次回 `total`（全部符合的列數）與 `next`（下一頁的 offset，最後一頁是 `null`），`limit` 最多 `QUERY_PAGE_MAX`（500）。
 - **只會縮小**：結果永遠是「規格 ∩ 這個操作者讀得到的」。`within` 只能再縮小（發布凍結只列已發布頁），不能放大。
@@ -73,16 +73,39 @@ const { rows, total, next } = await runWorkspaceQuery(actor, workspaceId, query,
 
 選 A：零件都在、不需要第二個編譯器；TS 端只留規格與翻譯。
 
+## 兩種查詢區塊（第 2 步）
+
+兩種都經 `runWorkspaceQuery`，同一個路由 `POST /api/query`；發布凍結也走這裡（`within`＝已發布頁，`published: true`）。
+
+| 區塊 | 怎麼變成查詢 | 跟其他來源不同的地方 |
+| --- | --- | --- |
+| `onden-query` | `queryFromQueryBlock` | `blocks: true`：帶標籤、沒有 `where` 時，掛同一個標籤的段落也列出來 |
+| `onden-base` | `baseQuery`（`@onden/markdown` 的 `basesEval.ts`，同一份葉子文法給離線評估器用） | `match` 篩選樹（and／or／not）；只列一般筆記、含從樹上隱藏的、不含任務；`order` 依字碼排；`limit` 是整體上限；沒排序或同值時照手動順序 |
+
+- `file.hasLink` 是唯一不在 SQL 裡算的：連結文法與命名規則在 `@onden/markdown`。分批（每批 500）掃筆記，只留下符合的 id。
+- 一個 `onden-base` 區塊最多 20,000 字、100 個條件、巢狀 20 層、`file.hasLink` 指 10 個名字（`baseBlockQuery.ts`）；超過就說明原因，不執行。
+- App 把回答放在元件外（以區塊文字為鍵）：筆記重畫不會閃回載入中，同一段區塊同時只問一次。
+- 發布時的讀法：`file.modifiedBy`／`file.lastActor` 一律不符合、變更時間用 `updated_at`、地點不是屬性。
+- App 裡的區塊會跟著變更更新（`components/useBlockQuery.ts`）。離線或還沒拿到回答時，`onden-base` 用這台裝置手上的筆記算（跟以前一樣）。
+- 新舊對照：`packages/backend/src/test/queryBlocksOldNew.integration.test.ts`（隨機工作區、三個時區、四種讀者）。
+
+刻意不同的地方：
+
+- `file.eventsSince("YYYY-MM-DD")` 以前從 UTC 午夜算起，現在是工作區的那一天（照「日期」一節）。
+- `onden-base` 的範圍與排序讀的是伺服器存的屬性型別（以前 App 依標籤欄位推測，少數自由欄位會不同）；`file.hasLink` 看得到完整內文（以前精簡開機時內文可能是空的）。
+- 依 `file.tags` 排序：先類別標籤、再一般標籤，各自照名稱（以前順序不固定）。
+- 依 `file.size` 排序：算字元而不是 UTF-16 單位（只有 emoji 等字元多的筆記有差）。
+
 ## 還沒做（之後的步驟）
 
-- `onden-query` 區塊（`runNodeQuery`）、AI 的 `searchNodes` 改走 `runWorkspaceQuery`，併入 #1786；查詢區塊即時更新（第 2 步）。
+- AI 的 `searchNodes` 改走同一個入口（第 2 步的另一半）。`queryView` 第 1 步就走這裡了。
 - `onden-query` 與 `onden-base` 收成一種寫法（第 3 步）；給 AI 的 `query` 工具（第 4 步）。
 - 裝置端（sql.js 鏡像、PGlite 節點化）不動。
 - 月曆版面把有時刻的屬性放在哪一天，仍用 `calendarDayOf`（不含換日時間）；篩選與版面在凌晨換日前的時段可能差一天。
 
 ## 檔案
 
-- 規格、驗證、翻譯：`packages/markdown/src/workspaceQuery.ts`
-- 執行：`packages/backend/src/services/collectionViewQuery.ts` 的 `runWorkspaceQuery`（檔名沿用：手寫 SQL 的基準以檔案計，搬檔會被當成新增）；`executeView` 是「跑一個已存檢視」
-- 篩選編譯：`packages/backend/src/services/filter/sqlClauses.ts`；工作區日：`packages/backend/src/localDay.ts`
+- 規格、驗證、翻譯：`packages/markdown/src/workspaceQuery.ts`；`onden-base` 的翻譯在 `packages/markdown/src/basesEval.ts`
+- 執行：`packages/backend/src/services/collectionViewQuery.ts` 的 `runWorkspaceQuery`（檔名沿用：手寫 SQL 的基準以檔案計，搬檔會被當成新增）；`executeView` 是「跑一個已存檢視」，`services/nodeQuery.ts`、`services/baseBlockQuery.ts` 是兩種區塊
+- 篩選編譯：`packages/backend/src/services/filter/sqlClauses.ts`、`matchSql.ts`；工作區日：`packages/backend/src/localDay.ts`
 - AI 的檢視工具：`packages/backend/src/services/agentTools/queryView.ts`（`offset` 進，`total`／`next` 出；`count` 保留，是這一頁的列數）

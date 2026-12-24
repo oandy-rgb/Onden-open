@@ -1,4 +1,5 @@
 import { expandSteps, mediaRefs, parseExportTree, parseCalloutMarker, embedLabel, embedMatches, hasSafeLinkScheme } from "@onden/markdown";
+import { appendAll } from "@onden/markdown/contract";
 import type { Paragraph, ParagraphChild, Table } from "docx";
 import { reads } from "./data";
 import { t } from "./i18n";
@@ -116,16 +117,16 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
           if (last < node.value.length) out.push(run(node.value.slice(last), marks));
           break;
         }
-        case "strong": out.push(...inline(node.children ?? [], { ...marks, bold: true })); break;
-        case "emphasis": out.push(...inline(node.children ?? [], { ...marks, italics: true })); break;
-        case "delete": out.push(...inline(node.children ?? [], { ...marks, strike: true })); break;
+        case "strong": appendAll(out, inline(node.children ?? [], { ...marks, bold: true })); break;
+        case "emphasis": appendAll(out, inline(node.children ?? [], { ...marks, italics: true })); break;
+        case "delete": appendAll(out, inline(node.children ?? [], { ...marks, strike: true })); break;
         case "inlineCode": out.push(run(node.value, { ...marks, code: true })); break;
         case "inlineMath": out.push(run(node.value, { ...marks, code: true })); break; // raw TeX, not typeset
         case "break": out.push(new docx.TextRun({ break: 1 })); break;
         case "link": {
           const href = absolute(node.url);
           if (href) out.push(new docx.ExternalHyperlink({ link: href, children: inline(node.children ?? [], { ...marks, link: true }) }));
-          else out.push(...inline(node.children ?? [], marks));
+          else appendAll(out, inline(node.children ?? [], marks));
           break;
         }
         case "wikiLink": out.push(run(node.data?.alias || String(node.value), marks)); break; // text; the note's address is not stable outside the app
@@ -134,9 +135,9 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
           if (id) out.push(new docx.FootnoteReferenceRun(id));
           break;
         }
-        case "image": out.push(...image(node)); break;
+        case "image": appendAll(out, image(node)); break;
         case "html": break; // raw HTML has no Word form
-        default: out.push(...inline(node.children ?? [], marks));
+        default: appendAll(out, inline(node.children ?? [], marks));
       }
     });
     return out;
@@ -176,12 +177,12 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
         case "paragraph": out.push(paragraph(inline(node.children ?? []), frame, list ? { numbering: { reference: list.reference, level: list.level } } : {})); break;
         case "blockquote": {
           const callout = calloutOf(node);
-          out.push(...(callout ? [callout] : blocks(node.children ?? [], { ...frame, quote: true })));
+          appendAll(out, (callout ? [callout] : blocks(node.children ?? [], { ...frame, quote: true })));
           break;
         }
-        case "list": out.push(...listBlocks(node, frame, list)); break;
-        case "code": out.push(...codeBlock(node.value ?? "", frame)); break;
-        case "math": out.push(...codeBlock(node.value ?? "", frame)); break; // raw TeX
+        case "list": appendAll(out, listBlocks(node, frame, list)); break;
+        case "code": appendAll(out, codeBlock(node.value ?? "", frame)); break;
+        case "math": appendAll(out, codeBlock(node.value ?? "", frame)); break; // raw TeX
         case "thematicBreak": out.push(paragraph([], frame, { border: { bottom: { style: docx.BorderStyle.SINGLE, size: 6, color: "9AA5B1", space: 1 } } })); break;
         case "table": out.push(table(node)); out.push(new docx.Paragraph({})); break;
         case "html": break;
@@ -190,7 +191,7 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
           if (id) footnotes[id] = { children: blocks(node.children ?? [], root).filter((child): child is InstanceType<typeof docx.Paragraph> => child instanceof docx.Paragraph) };
           break;
         }
-        default: if (node.children) out.push(...blocks(node.children, frame, list));
+        default: if (node.children) appendAll(out, blocks(node.children, frame, list));
       }
     }
     return out;
@@ -209,7 +210,7 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
       const head = first?.type === "paragraph" ? first : null;
       const box = checked ? [new docx.TextRun({ text: item.checked ? "☑ " : "☐ " })] : [];
       out.push(paragraph([...box, ...(head ? inline(head.children ?? []) : [])], frame, { numbering: mark }));
-      out.push(...blocks(head ? rest : item.children ?? [], frame, { reference, level }));
+      appendAll(out, blocks(head ? rest : item.children ?? [], frame, { reference, level }));
     }
     return out;
   }
@@ -240,7 +241,7 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
     const title = titleNodes.length ? inline(titleNodes, { bold: true }) : [new docx.TextRun({ text: marker.name.charAt(0).toUpperCase() + marker.name.slice(1), bold: true })];
     const children: DocxBlock[] = [new docx.Paragraph({ children: title, style: "CalloutTitle" })];
     if (bodyNodes.length) children.push(new docx.Paragraph({ children: inline(bodyNodes) }));
-    children.push(...blocks(node.children!.slice(1), root));
+    appendAll(children, blocks(node.children!.slice(1), root));
     const none = { style: docx.BorderStyle.NONE, size: 0, color: "FFFFFF" };
     return new docx.Table({
       width: { size: TEXT_WIDTH, type: docx.WidthType.DXA }, columnWidths: [TEXT_WIDTH],

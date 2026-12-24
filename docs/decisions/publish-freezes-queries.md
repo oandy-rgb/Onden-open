@@ -22,7 +22,7 @@
 ## 例外
 
 - 筆記的地點（`_place`，2026-12-07，#2511）永遠不進快照：資料庫區塊（`onden-base`）的表格即使列了 `_place` 這一欄，
-  凍結時也讀不到它（`queryBlocks.ts` 的 `loadBaseData` 在查詢裡就排除）。
+  凍結時也讀不到它（`services/collectionViewQuery.ts` 的 `runWorkspaceQuery` 在發布讀法裡不列這個欄位，`filter/matchSql.ts` 也不讓它當篩選條件）。
 
 ## 相關檔案與狀態備註
 

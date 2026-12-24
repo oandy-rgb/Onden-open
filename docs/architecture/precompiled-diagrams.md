@@ -2,7 +2,7 @@
 
 > 狀態：現行（最後確認 2026-12-20）。範圍：mermaid 流程圖（`flowchart`／`graph`）與狀態圖（`stateDiagram`／`-v2`）。
 > 序列圖、甘特圖、圓餅圖等其他類型這版不支援，照舊由讀者的瀏覽器畫。
-> 涵蓋：packages/markdown/src/diagramLayout.ts, packages/markdown/src/diagramSvg.ts, packages/frontend/src/lib/diagramPrecompile.ts, packages/backend/src/modules/website/publishing/diagrams.ts
+> 涵蓋：packages/markdown/src/diagramLayout.ts, packages/markdown/src/diagramSvg.ts, packages/frontend/src/lib/diagramPrecompile.ts, packages/frontend/src/lib/drawDiagram.ts, packages/frontend/src/lib/diagramPicture.ts, packages/backend/src/modules/website/publishing/diagrams.ts
 
 ## 問題與決定（業主 2026-11-02）
 
@@ -51,6 +51,13 @@ type PrecompiledDiagram = { source: string; layout: DiagramLayout };   // source
   mermaid 完成前會移除暫存圖，必須先把回傳的 SVG 放回隱藏容器才能量測。每張圖量完就清空容器。
   只讀回幾何與文字（用 SVG 的矩陣換算，不依賴 mermaid 的內部結構），**畫出來的 SVG 丟棄不送**。mermaid 用到才載入，不進開機 JS。
   有時間上限；逾時的區塊不帶資料。
+
+## 畫圖只有一處
+
+`lib/drawDiagram.ts` 是唯一叫 mermaid 畫圖的地方（app 的閱讀畫面、已發布網站的 `SiteDiagrams.astro`、這裡的排版）。
+呼叫者只給原文和淺深色，拿回一張圖或 `null`；設定、一次畫一張、失敗與逾時、畫完清掉、圖裡不連外都在裡面。
+mermaid 跑在一個隱藏框裡，框的 Content-Security-Policy 只准載它自己那支程式；畫好的圖放進頁面前再拿掉所有向外的位址。
+真的瀏覽器檢查：`node packages/frontend/e2e/diagrams/safety.mjs`。
 
 ## 安全模型
 

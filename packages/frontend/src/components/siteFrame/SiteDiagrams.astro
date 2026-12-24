@@ -8,20 +8,15 @@
 <script>
   const blocks = document.querySelectorAll<HTMLElement>("pre > code.language-mermaid");
   if (blocks.length > 0) {
-    const mermaid = (await import("mermaid")).default;
-    mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "default" });
-    let n = 0;
+    const { drawDiagram } = await import("../../lib/drawDiagram");
     for (const code of blocks) {
       const holder = code.closest(".md-codeblock") ?? code.parentElement;
-      try {
-        const { svg } = await mermaid.render(`s-mermaid-${n++}`, (code.textContent ?? "").replace(/\n$/, ""));
-        const figure = document.createElement("div");
-        figure.className = "md-mermaid";
-        figure.innerHTML = svg;
-        holder?.replaceWith(figure);
-      } catch {
-        // the fence stays as code
-      }
+      const picture = await drawDiagram((code.textContent ?? "").replace(/\n$/, ""), { theme: "light" });
+      if (!picture) continue;
+      const figure = document.createElement("div");
+      figure.className = "md-mermaid";
+      figure.append(picture);
+      holder?.replaceWith(figure);
     }
   }
 </script>

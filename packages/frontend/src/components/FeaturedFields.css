@@ -30,10 +30,17 @@
   border-color: color-mix(in srgb, var(--ac-accent) 45%, var(--ac-line));
 }
 
-.ff-label {
+/* .attr-key: the same name while the cell is being edited (attributes/SchemaRow). */
+.ff-label,
+.ff-cell--editing .attr-key {
   flex: 0 0 auto;
+  /* A long name wraps at a fixed width: shrinking with the row instead would leave a short one a character wide beside a wide value. */
+  max-width: calc(var(--ac-width-sm) / 2);
+  overflow-wrap: anywhere;
+  white-space: normal;
   color: var(--ac-muted);
   font-size: var(--ac-fs-xs);
+  font-weight: var(--ac-fw-regular);
 }
 
 .ff-value {
@@ -61,13 +68,15 @@
 /* Editing state — inline input/select sized to the cell. */
 .ff-cell--editing {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--ac-space-4);
   padding: var(--ac-space-2) var(--ac-space-4);
   border: var(--ac-border-thin) solid var(--ac-accent);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
 }
+/* Up to ten stars: beside a long name they take a second row instead of leaving the cell. */
+.ff-cell--editing .star-rating { flex-wrap: wrap; }
 .ff-cell--editing input,
 .ff-cell--editing select {
   font: inherit;

@@ -3,6 +3,7 @@
 // boot JS, which only reads embeds from text (embeds.ts).
 import { visit } from "unist-util-visit";
 import { EMBED_SRC_PREFIX, embedLabel, embedMatches } from "./embeds.js";
+import { spliceAll } from "./appendAll.js";
 
 type TextNode = { type: "text"; value: string };
 type ImageNode = { type: "image"; url: string; alt: string; title: null };
@@ -26,7 +27,7 @@ export function remarkEmbeds() {
         last = m.end;
       }
       if (last < text.length) out.push({ type: "text", value: text.slice(last) });
-      (parent as unknown as Parent).children.splice(index, 1, ...out);
+      spliceAll((parent as unknown as Parent).children, index, 1, out);
       return index + out.length;
     });
   };

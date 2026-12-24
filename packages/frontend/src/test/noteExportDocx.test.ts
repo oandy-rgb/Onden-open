@@ -102,3 +102,11 @@ describe("noteExportDocx", () => {
     expect(imageInfo(new Uint8Array([1, 2, 3]))).toBeNull();
   });
 });
+
+// A code block is one Word paragraph per line: spread into one call they overflow the stack.
+describe("a very large note", () => {
+  it("exports a code block of 130,000 lines", async () => {
+    const blob = await noteExportDocx({ id: "n", title: "long", markdown: `\`\`\`\n${"a\n".repeat(130_000)}\`\`\`\n` }, { loadMedia: picture });
+    expect(blob.size).toBeGreaterThan(0);
+  }, 300_000);
+});

@@ -98,6 +98,7 @@
 | 文件 | 一句話 |
 | --- | --- |
 | [https.md](self-host/https.md) | 自架的三條 HTTPS 路與真實 IP 設定 |
+| [rescue.md](self-host/rescue.md) | 整台伺服器不見時，用加密複本裝到新主機 |
 | [recovery.md](self-host/recovery.md) | 忘記密碼、撤銷登入狀態的管理指令 |
 
 ## 其他頂層檔

@@ -47,6 +47,7 @@ import {
 } from "./attributeValue.js";
 import { wikilinkBodies } from "./text.js";
 import type { BaseSpec, FilterNode, ViewDef } from "./basesParser.js";
+import type { QUERY_FILE_SORTS, QueryMatch, QueryPage, QuerySort, WorkspaceQuery } from "./workspaceQuery.js";
 
 // `note.KEY <op> <value>`: KEY in the one attribute key grammar (D44,
 // attributeKey.ts), so `作者 == "王"` and `reading-list == "x"` compare. A key
@@ -115,55 +116,43 @@ function hasTagName(expr: string): string | null {
   return null;
 }
 
-function matchesLeaf(node: BaseEvalNode, expr: string, ctx?: BaseEvalContext): boolean {
-  const t = substituteThis(expr, ctx?.thisTitle).trim();
-  if (t === "true") return true;
-  if (t === "false") return false;
+/** One leaf expression, read: the ONE grammar, evaluated here (matchesLeaf) and turned into the server's query
+ *  (baseQuery). Anything unsupported is `false`, so it never lets everything through. */
+type Leaf =
+  | { is: "always"; value: boolean }
+  | { is: "tag"; name: string }
+  | { is: "link"; name: string }
+  | { is: "modifiedBy"; name: string }
+  | { is: "since"; date: string }
+  | { is: "lastActor"; name: string; negated: boolean }
+  | { is: "compare"; key: string; op: AttributeComparison; rhs: string | number };
 
-  // file.hasTag("X")
+const call = (name: string, t: string): string | null => {
+  const m = new RegExp(String.raw`^file\.${name}\(\s*"([^"]*)"\s*\)$`).exec(t)
+    ?? new RegExp(String.raw`^file\.${name}\(\s*'([^']*)'\s*\)$`).exec(t);
+  return m ? m[1]! : null;
+};
+
+function readLeaf(expr: string, thisTitle: string | undefined): Leaf {
+  const t = substituteThis(expr, thisTitle).trim();
+  const never: Leaf = { is: "always", value: false };
+  if (t === "true") return { is: "always", value: true };
+  if (t === "false") return never;
+
   const tag = hasTagName(t);
-  if (tag !== null) {
-    if (ctx?.tagMembers && node.tag_ids) {
-      const members = ctx.tagMembers(tag);
-      return node.tag_ids.some((id) => members.has(id));
-    }
-    const target = tag.toLowerCase();
-    return (node.class_tag_names ?? []).some((n) => n.toLowerCase() === target);
-  }
-
-  // file.hasLink("X")
-  const hasLink = /^file\.hasLink\(\s*"([^"]*)"\s*\)$/.exec(t)
-              ?? /^file\.hasLink\(\s*'([^']*)'\s*\)$/.exec(t);
-  if (hasLink) return ctx?.linksTo?.(node, hasLink[1]!) ?? false;
-
-  if (/^file\.inFolder\(/.test(t)) return false;
+  if (tag !== null) return { is: "tag", name: tag };
+  const link = call("hasLink", t);
+  if (link !== null) return { is: "link", name: link };
+  if (/^file\.inFolder\(/.test(t)) return never;
 
   // F3.5 — Onden-extension predicates.
-  // file.modifiedBy("X")
-  const modifiedBy = /^file\.modifiedBy\(\s*"([^"]*)"\s*\)$/.exec(t)
-                 ?? /^file\.modifiedBy\(\s*'([^']*)'\s*\)$/.exec(t);
-  if (modifiedBy) {
-    const target = modifiedBy[1]!.toLowerCase();
-    return (node.recent_actors ?? []).some((a) => a.toLowerCase() === target);
-  }
-  // file.eventsSince("YYYY-MM-DD")
-  const eventsSince = /^file\.eventsSince\(\s*"([^"]*)"\s*\)$/.exec(t)
-                  ?? /^file\.eventsSince\(\s*'([^']*)'\s*\)$/.exec(t);
-  if (eventsSince) {
-    const after = Date.parse(eventsSince[1]!);
-    if (!Number.isFinite(after)) return false;
-    if (!node.last_modified_at) return false;
-    const ts = Date.parse(node.last_modified_at);
-    return Number.isFinite(ts) && ts >= after;
-  }
+  const modifiedBy = call("modifiedBy", t);
+  if (modifiedBy !== null) return { is: "modifiedBy", name: modifiedBy };
+  const since = call("eventsSince", t);
+  if (since !== null) return { is: "since", date: since };
   // file.lastActor == "X" (string equality on a built-in property)
   const lastActorEq = /^file\.lastActor\s*(==|!=)\s*("[^"]*"|'[^']*')$/.exec(t);
-  if (lastActorEq) {
-    const op = lastActorEq[1];
-    const valStr = lastActorEq[2]!.slice(1, -1);
-    const eq = (node.last_actor ?? "") === valStr;
-    return op === "==" ? eq : !eq;
-  }
+  if (lastActorEq) return { is: "lastActor", name: lastActorEq[2]!.slice(1, -1), negated: lastActorEq[1] === "!=" };
 
   // note.KEY <op> <value>   or   KEY <op> <value>
   // Operators: == != > < >= <=   Value: quoted string OR number literal
@@ -171,13 +160,97 @@ function matchesLeaf(node: BaseEvalNode, expr: string, ctx?: BaseEvalContext): b
   if (cmpMatch) {
     const rhsRaw = cmpMatch[3]!;
     const rhs = rhsRaw.startsWith('"') || rhsRaw.startsWith("'") ? rhsRaw.slice(1, -1) : Number(rhsRaw);
-    const { value, valueType } = attributeOf(node, cmpMatch[1]!);
-    return compareAttribute(value, valueType, cmpMatch[2] as AttributeComparison, rhs, ctx?.dayReading);
+    return { is: "compare", key: cmpMatch[1]!, op: cmpMatch[2] as AttributeComparison, rhs };
   }
+  return never;
+}
 
-  // Unknown leaf → treat as false so unsupported expressions don't
-  // accidentally let everything through.
-  return false;
+function matchesLeaf(node: BaseEvalNode, expr: string, ctx?: BaseEvalContext): boolean {
+  const leaf = readLeaf(expr, ctx?.thisTitle);
+  switch (leaf.is) {
+    case "always": return leaf.value;
+    case "tag": {
+      if (ctx?.tagMembers && node.tag_ids) {
+        const members = ctx.tagMembers(leaf.name);
+        return node.tag_ids.some((id) => members.has(id));
+      }
+      const target = leaf.name.toLowerCase();
+      return (node.class_tag_names ?? []).some((n) => n.toLowerCase() === target);
+    }
+    case "link": return ctx?.linksTo?.(node, leaf.name) ?? false;
+    case "modifiedBy": {
+      const target = leaf.name.toLowerCase();
+      return (node.recent_actors ?? []).some((a) => a.toLowerCase() === target);
+    }
+    case "since": {
+      const after = Date.parse(leaf.date);
+      if (!Number.isFinite(after) || !node.last_modified_at) return false;
+      const ts = Date.parse(node.last_modified_at);
+      return Number.isFinite(ts) && ts >= after;
+    }
+    case "lastActor": return ((node.last_actor ?? "") === leaf.name) !== leaf.negated;
+    case "compare": {
+      const { value, valueType } = attributeOf(node, leaf.key);
+      return compareAttribute(value, valueType, leaf.op, leaf.rhs, ctx?.dayReading);
+    }
+  }
+}
+
+const OP_NAMES: Record<AttributeComparison, "eq" | "ne" | "gt" | "gte" | "lt" | "lte"> =
+  { "==": "eq", "!=": "ne", ">": "gt", ">=": "gte", "<": "lt", "<=": "lte" };
+
+function leafMatch(expr: string, thisTitle: string | undefined): QueryMatch {
+  const leaf = readLeaf(expr, thisTitle);
+  switch (leaf.is) {
+    case "always": return { always: leaf.value };
+    case "tag": return { tagNamed: [leaf.name] };
+    case "link": return { linksTo: leaf.name };
+    case "modifiedBy": return { changedBy: leaf.name, when: "recent" };
+    case "since": return { changedSince: leaf.date };
+    case "lastActor": {
+      const last: QueryMatch = { changedBy: leaf.name, when: "last" };
+      return leaf.negated ? { none: [last] } : last;
+    }
+    case "compare": return { property: leaf.key, op: OP_NAMES[leaf.op], value: String(leaf.rhs) };
+  }
+}
+
+function treeMatch(f: FilterNode, thisTitle: string | undefined): QueryMatch {
+  switch (f.kind) {
+    case "leaf": return leafMatch(f.expr, thisTitle);
+    case "and": return { all: f.items.map((i) => treeMatch(i, thisTitle)) };
+    case "or": return { any: f.items.map((i) => treeMatch(i, thisTitle)) };
+    case "not": return { none: f.items.map((i) => treeMatch(i, thisTitle)) };
+  }
+}
+
+/** The first `order` key as a query sort, or none: the keys that read as "" (path, folder, formulas…) order nothing. */
+function baseSorts(view: ViewDef): QuerySort[] {
+  const raw = view.order?.[0];
+  if (raw === undefined) return [];
+  const desc = raw.startsWith("-");
+  const key = desc ? raw.slice(1) : raw;
+  const dir = desc ? "desc" : "asc";
+  const property = attributeKey(key);
+  if (property !== null) return [{ field: property, dir, of: "property" }];
+  const file = FILE_SORT_KEYS[key];
+  return file ? [{ field: file, dir, of: "file" }] : [];
+}
+
+const FILE_SORT_KEYS: Record<string, (typeof QUERY_FILE_SORTS)[number] | undefined> = {
+  "file.name": "name", "file.basename": "name", title: "name", id: "id", "file.size": "size",
+  "file.ctime": "mtime", "file.mtime": "mtime", "file.tags": "tags", "file.links": "links",
+};
+
+/** An onden-base block's `view` as the workspace query (workspaceQuery.ts) that selects the same notes in the same
+ *  order. `this` is the host note's title. The page is the caller's; `view.limit` caps what it may read. */
+export function baseQuery(spec: BaseSpec, view: ViewDef, page: QueryPage, thisTitle?: string): WorkspaceQuery {
+  const all = [spec.filters, view.filters].filter((f): f is FilterNode => f !== undefined).map((f) => treeMatch(f, thisTitle));
+  return {
+    source: { kind: "workspace" }, filters: [],
+    ...(all.length > 0 ? { match: { all } } : {}),
+    sorts: baseSorts(view), page,
+  };
 }
 
 /** A node's attribute as the stored string and its storage type. A value the

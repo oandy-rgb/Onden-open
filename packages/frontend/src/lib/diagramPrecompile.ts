@@ -185,33 +185,24 @@ export async function precompileDiagrams(sources: readonly string[], budgetMs = 
   if (wanted.length === 0) return [];
   const deadline = Date.now() + budgetMs;
   const done: PrecompiledDiagram[] = [];
-  let mermaid: typeof import("mermaid").default;
-  try { mermaid = (await import("mermaid")).default; } catch { return []; }
-  mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "default", htmlLabels: false, flowchart: { htmlLabels: false } });
+  let drawDiagram: typeof import("./drawDiagram").drawDiagram;
+  try { ({ drawDiagram } = await import("./drawDiagram")); } catch { return []; }
   const stage = document.createElement("div");
   stage.setAttribute("aria-hidden", "true");
   stage.style.cssText = "position:fixed;left:-10000px;top:0;width:1200px;visibility:hidden;pointer-events:none";
   document.body.append(stage);
   try {
-    let n = 0;
     for (const source of wanted) {
       const left = deadline - Date.now();
       if (left <= 0) break;
       try {
-        const drawn = await Promise.race([
-          // A render that loses the race to the clock may still fail later: nobody is waiting for it, so that is not an error.
-          mermaid.render(`precompile-${Date.now().toString(36)}-${n++}`, source, stage).catch(() => null),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), left)),
-        ]);
-        if (!drawn) break;
-        // Mermaid removes its temporary SVG before resolving. Measure the returned
-        // strict-mode drawing while attached, then discard it with the stage contents.
-        stage.innerHTML = drawn.svg;
-        const holder = stage.querySelector<SVGSVGElement>("svg");
-        const layout = holder ? extractLayout(holder, source) : null;
+        const picture = await drawDiagram(source, { theme: "light", plainLabels: true, timeoutMs: left });
+        if (!picture) continue; // a block that cannot be drawn stays code
+        stage.append(picture); // measuring needs it on the page
+        const layout = extractLayout(picture, source);
         if (layout) done.push({ source, layout });
       } catch {
-        // a block mermaid cannot draw stays code
+        // a drawing that cannot be measured stays code
       } finally {
         stage.replaceChildren();
       }

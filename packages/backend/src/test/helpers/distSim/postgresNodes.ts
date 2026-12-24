@@ -2,7 +2,8 @@
 //
 // The backend reaches its database through one process-wide handle (db.ts `pool`). On PGlite a node is a PGlite and the handle is pointed
 // at it (realNode.ts). On a real server the same handle is one pg.Pool, whose new connections go to `pool.options.connectionString`:
-// pointing it at another database of the server is setting that one string and letting go of the connections it holds for the old one.
+// pointing it at another database of the server is setting that one string and letting go of the connections it holds for the old one (the same
+// for `pool.separate`, whose writes must land in the same database).
 // Nothing in product code changes: the seam is the public `options` of the pool the product already makes, used only by tests.
 //
 // What a node is, and what follows the switch (the audit is in the PR that added this file):
@@ -25,24 +26,30 @@ import { NODE_DATABASE_PREFIX, NODE_DATABASE_SUFFIX, baseUrl, nextNodeDatabaseNa
 
 let pointedAt = baseUrl;
 
-/** Make the process's pool talk to the database at `url` from now on. The caller (onNode) holds the process's one-node-at-a-time lock and has
+/** Make the process's pools (db.ts `pool`, and `pool.separate` for writes that commit apart from their transaction) talk to the
+ *  database at `url` from now on. The caller (onNode) holds the process's one-node-at-a-time lock and has
  *  waited for the previous node's own work, so every connection is back; one that is not is a bug of the caller (a transaction left open on
  *  the old database must not be moved to the new one), and the error says whose. */
 export async function pointPoolAt(url: string): Promise<void> {
   if (url === pointedAt) return;
-  if (pool.totalCount !== pool.idleCount) throw new Error(`cannot switch databases: ${pool.totalCount - pool.idleCount} connection(s) of the previous node are still in use:\n${describeOutstanding()}`);
+  const pools = [pool, pool.separate!];
+  for (const each of pools) {
+    if (each.totalCount !== each.idleCount) throw new Error(`cannot switch databases: ${each.totalCount - each.idleCount} connection(s) of the previous node are still in use:\n${describeOutstanding()}`);
+  }
   // release(true) closes the connection instead of returning it to the pool, but returns before it is closed: pg sends Terminate and the
   // client's 'end' comes when the server has closed its side, after its session has left pg_stat_activity. Not waiting for it left the old
   // node's last connection listed for a moment (nodeDatabaseSwitch.integration.test.ts on public CI, 2026-11-22: "a connection to switch-a
   // is left", an idle client backend whose last SQL was the round before's), and a DROP or a TEMPLATE copy of that database could meet it too.
   const closed: Promise<void>[] = [];
-  while (pool.idleCount > 0) {
-    const client = await pool.connect();
-    closed.push(new Promise((resolve) => client.once("end", () => resolve())));
-    client.release(true);
+  for (const each of pools) {
+    while (each.idleCount > 0) {
+      const client = await each.connect();
+      closed.push(new Promise((resolve) => client.once("end", () => resolve())));
+      client.release(true);
+    }
   }
   await Promise.all(closed);
-  pool.options.connectionString = url;
+  for (const each of pools) each.options.connectionString = url;
   pointedAt = url;
 }
 /** Let go of every connection to `database` (so it can be cloned or dropped), leaving the pool pointed where it was unless it was there. */

@@ -18,7 +18,7 @@ import { CardNode } from "../components/CardNode";
 import { ReaderArticle } from "../components/markdownSurfaces";
 import { makeSiteMarkdown } from "../components/siteFrame/siteMarkdown";
 
-// MermaidBlock lazy-imports mermaid; stub the heavy lib with a deterministic
+// MermaidBlock draws through lib/drawDiagram; stub it with a deterministic
 // svg emitter so the async render path is exercised without the real parser.
 // OndenQueryBlock POSTs to /api/query; answer with an empty result.
 vi.mock("../lib/api", async (orig) => ({
@@ -33,11 +33,12 @@ vi.mock("@xyflow/react", () => ({
   NodeResizer: () => null,
   Position: { Top: "top", Right: "right", Bottom: "bottom", Left: "left" },
 }));
-vi.mock("mermaid", () => ({
-  default: {
-    initialize: vi.fn(),
-    render: vi.fn(async () => ({ svg: '<svg data-mock-mermaid="1"></svg>' })),
-  },
+vi.mock("../lib/drawDiagram", () => ({
+  drawDiagram: vi.fn(async () => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("data-mock-mermaid", "1");
+    return svg;
+  }),
 }));
 
 

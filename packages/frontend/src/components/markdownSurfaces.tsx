@@ -10,6 +10,7 @@ import { useMemo, type ReactNode } from "react";
 import { drawnWikilinks, wikilinkLabel, type FrozenQueryBlock } from "@onden/markdown";
 import MarkdownRenderer from "./MarkdownRenderer";
 import { aiAnswerMath } from "../lib/aiAnswerMath";
+import { unclosedFiguresAsCode } from "../lib/aiAnswerFences";
 import { nodeIndexOf } from "../lib/nodeIndex";
 import { readerHtmlAsOneBlock } from "../lib/readerHtml";
 import type { WikilinkNode, WikilinkSource } from "../lib/wikilinks";
@@ -34,11 +35,12 @@ export function NotePreview({ children, nodes, from, onNavigate, onToggleTask }:
  *  inline HTML such as `<img onerror>` or `<script>` is shown as text and never becomes an element. [[links]]
  *  still resolve among `nodes` and go to `onNavigate`. Its `$$` formulas are put on lines of their own first (aiAnswerMath),
  *  as models write `$$\begin{aligned}` … `\end{aligned}$$`, which would turn the rest of the answer into one red error; the
- *  text copied or put into a note stays the answer as written. */
+ *  text copied or put into a note stays the answer as written. Its ```steps blocks are players and a diagram with
+ *  a syntax error shows its source; a mermaid or steps block still being written is code (aiAnswerFences). */
 export function AiAnswer({ children, nodes, onNavigate }: { children: string; nodes: WikilinkNode[]; onNavigate?: OpenLink }) {
   // Tidying parses the answer a few times: once per text, not once per render (an answer that streams in gets a new text per chunk).
-  const tidied = useMemo(() => aiAnswerMath(children), [children]);
-  return <MarkdownRenderer nodes={nodes} onNavigate={onNavigate} profile="published" linkStyle="editor">{tidied}</MarkdownRenderer>;
+  const tidied = useMemo(() => unclosedFiguresAsCode(aiAnswerMath(children)), [children]);
+  return <MarkdownRenderer nodes={nodes} onNavigate={onNavigate} profile="published" linkStyle="editor" aiAnswer>{tidied}</MarkdownRenderer>;
 }
 
 /** A review card's back: the whole note drawn as text, math, diagrams and

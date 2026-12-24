@@ -5,8 +5,7 @@ import { startTaskScheduler } from "./scheduler.js";
 import { startPushReminders } from "./pushReminders.js";
 import { tasksOn } from "./seam.js";
 import { K } from "../../spine/taskIdentity.js";
-import { successorOfReopenedTask } from "../../services/tasksStore.js";
-import { moveTaskLine } from "../../services/blockNodes.js";
+import { moveLineOn, takeLineBack } from "./currentLine.js";
 import { reminderStatusOpen } from "@onden/markdown";
 
 // Tasks (任務): the Tasks page, quick-add, reminders and the checkbox lines of
@@ -48,12 +47,12 @@ export const tasksModule: ModuleDefinition = {
   // No module tag: a task node references the tasks function (migration 191); migration 196 removed the tag nodes.
   library: {},
   nodeHooks: {
-    // A task open again (its completion or its missed roll undone, from Tasks, its line or the history): the line of its note
-    // goes back to it from the next occurrence it had moved on to.
+    // Every status write, the history's undo and redo included (currentLine.ts): a task open again takes its note's line
+    // back from a later occurrence; a finished one sends it on.
     attributeCommitted: async ({ workspaceId, nodeId, key, value }) => {
-      if (key !== K.status || !(value === "waiting" || reminderStatusOpen(value))) return;
-      const movedOnTo = await successorOfReopenedTask(workspaceId, nodeId);
-      if (movedOnTo) await moveTaskLine(workspaceId, movedOnTo, nodeId);
+      if (key !== K.status || value === null) return;
+      if (value === "waiting" || reminderStatusOpen(value)) await takeLineBack(workspaceId, nodeId);
+      else await moveLineOn(workspaceId, nodeId);
     },
   },
   // Focus records (focus.ts) belong to the person who made them.

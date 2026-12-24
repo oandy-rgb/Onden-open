@@ -152,9 +152,8 @@ describe("#11 a client-made id is lib/uuid's randomUUID", () => {
     expect(findUses(files, UUID_FALLBACK, ["lib/uuid.ts"])).toEqual([]);
   });
 
-  it("no Math.random() id outside the three that are not row ids", () => {
+  it("no Math.random() id outside the two that are not row ids", () => {
     expect(onlyOwnerAnd(files, RANDOM_ID, ["lib/uuid.ts"], {
-      "components/MarkdownRenderer.tsx": "a DOM id for a mermaid render",
       "hooks/useCanvasActions.ts": "a temporary row key for an import in progress",
       "lib/appStore.ts": "a subscription token, not an id the server stores",
     })).toEqual(clean);

@@ -1,5 +1,6 @@
 import { visit } from "unist-util-visit";
 import type { Root, Text, Break, Parent } from "mdast";
+import { spliceAll } from "./appendAll.js";
 
 /** One Enter, one line: a newline inside a paragraph renders as a line break,
  *  the way the editor shows it (remark-breaks behaviour; Obsidian's default
@@ -14,7 +15,7 @@ export function remarkSoftBreaks() {
         if (i > 0) replacement.push({ type: "break" });
         if (value) replacement.push({ type: "text", value });
       });
-      parent.children.splice(index, 1, ...replacement);
+      spliceAll(parent.children, index, 1, replacement);
       return index + replacement.length;
     });
   };

@@ -34,7 +34,7 @@
 //     not a conflict; the insertion goes before or after them.
 
 import { fenceScanner } from "@onden/markdown";
-import { longestIncreasing } from "@onden/markdown/contract";
+import { appendAll, longestIncreasing } from "@onden/markdown/contract";
 import { diffRuns } from "./bodyPatch.js";
 
 export type BodyConflict = {
@@ -86,7 +86,7 @@ function anchoredRuns(a: string, b: string): Array<[-1 | 0 | 1, string]> {
   const runs: Array<[-1 | 0 | 1, string]> = [];
   let i = 0, j = 0;
   for (const [ai, bj] of [...anchors, [a.length, b.length] as [number, number]]) {
-    runs.push(...diffRuns(a.slice(i, ai), b.slice(j, bj)));
+    appendAll(runs, diffRuns(a.slice(i, ai), b.slice(j, bj)));
     if (ai < a.length) runs.push([0, a[ai]!]);
     i = ai + 1; j = bj + 1;
   }
@@ -124,7 +124,7 @@ function lineHunks(base: string[], other: string[], runs: typeof diffRuns = anch
     }
     open ??= { start: i, end: i, lines: [] };
     if (op === -1) { i += n; open.end = i; }
-    else { open.lines.push(...other.slice(j, j + n)); j += n; }
+    else { appendAll(open.lines, other.slice(j, j + n)); j += n; }
   }
   if (open) hunks.push(open);
   return hunks;
@@ -144,10 +144,11 @@ function applyHunks(base: string[], start: number, end: number, hunks: Hunk[]): 
   const out: string[] = [];
   let at = start;
   for (const h of hunks) {
-    out.push(...base.slice(at, h.start), ...h.lines);
+    appendAll(out, base.slice(at, h.start));
+    appendAll(out, h.lines);
     at = h.end;
   }
-  out.push(...base.slice(at, end));
+  appendAll(out, base.slice(at, end));
   return out;
 }
 
@@ -169,28 +170,30 @@ function mergeRegions(
   let t = 0;
   while (m < mine.length || t < theirs.length) {
     // Seed a region with the earliest pending hunk, then pull in every hunk
-    // from either side that overlaps a hunk already in it.
+    // from either side that overlaps a hunk already in it. Only each side's
+    // last member needs asking: one side's hunks are in order and apart, so a
+    // pending hunk that reaches an earlier one reaches the last one too. Asking
+    // every member made a long region cost its length squared.
     const fromMine = t >= theirs.length || (m < mine.length && byPosition(mine[m]!, theirs[t]!) <= 0);
     const region = { start: 0, end: 0, mine: [] as Hunk[], theirs: [] as Hunk[] };
     if (fromMine) region.mine.push(mine[m++]!); else region.theirs.push(theirs[t++]!);
+    const reaches = (next: Hunk) => [region.mine.at(-1), region.theirs.at(-1)].some((h) => h !== undefined && overlaps(h, next));
     for (let grew = true; grew;) {
       grew = false;
-      const members = [...region.mine, ...region.theirs];
-      if (m < mine.length && members.some((h) => overlaps(h, mine[m]!))) { region.mine.push(mine[m++]!); grew = true; }
-      if (t < theirs.length && members.some((h) => overlaps(h, theirs[t]!))) { region.theirs.push(theirs[t++]!); grew = true; }
+      if (m < mine.length && reaches(mine[m]!)) { region.mine.push(mine[m++]!); grew = true; }
+      if (t < theirs.length && reaches(theirs[t]!)) { region.theirs.push(theirs[t++]!); grew = true; }
     }
-    const all = [...region.mine, ...region.theirs];
-    region.start = Math.min(...all.map((h) => h.start));
-    region.end = Math.max(...all.map((h) => h.end));
-    out.push(...baseUnits.slice(at, region.start));
+    // In order and apart per side: each side's first hunk starts earliest, its last ends latest.
+    region.start = Math.min(region.mine[0]?.start ?? Infinity, region.theirs[0]?.start ?? Infinity);
+    region.end = Math.max(region.mine.at(-1)?.end ?? 0, region.theirs.at(-1)?.end ?? 0);
+    appendAll(out, baseUnits.slice(at, region.start));
     at = region.end;
     const ours = applyHunks(baseUnits, region.start, region.end, region.mine);
-    if (region.theirs.length === 0) { out.push(...ours); continue; }
+    if (region.theirs.length === 0) { appendAll(out, ours); continue; }
     const other = applyHunks(baseUnits, region.start, region.end, region.theirs);
-    if (region.mine.length > 0 && ours.join("") !== other.join("")) out.push(...both(region, ours, other));
-    else out.push(...other);
+    appendAll(out, region.mine.length > 0 && ours.join("") !== other.join("") ? both(region, ours, other) : other);
   }
-  out.push(...baseUnits.slice(at));
+  appendAll(out, baseUnits.slice(at));
 }
 
 /** The state after each prefix of `lines` (index i = after i lines): whether a fenced code block is open. One pass. */

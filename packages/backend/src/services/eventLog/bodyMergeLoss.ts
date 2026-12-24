@@ -13,6 +13,20 @@ const countOf = (xs: string[]) => { const m = new Map<string, number>(); for (co
 /** The non-blank lines, trimmed (single-line paragraphs, list items and table rows are one line each). */
 const lineKeys = (text: string) => text.split("\n").map((l) => l.replace(/\r$/, "").trim()).filter((l) => l !== "");
 
+/** For every line of the three texts: what each side changed its count by (`dI`, `dC`), what the merge did (`got`),
+ *  and the range the two changes explain (`min`..`max`). */
+function lineChanges(B: string[], I: string[], C: string[], M: string[]) {
+  const cB = countOf(B), cI = countOf(I), cC = countOf(C), cM = countOf(M);
+  return [...new Set([...cB.keys(), ...cI.keys(), ...cC.keys()])].map((t) => {
+    const b = cB.get(t) ?? 0, dI = (cI.get(t) ?? 0) - b, dC = (cC.get(t) ?? 0) - b, got = (cM.get(t) ?? 0) - b;
+    const sum = dI + dC;
+    const same = dI !== 0 && dC !== 0 && Math.sign(dI) === Math.sign(dC);
+    const lo = same ? (Math.abs(dI) > Math.abs(dC) ? dI : dC) : sum;
+    const [min, max] = lo < sum ? [lo, sum] : [sum, lo];
+    return { t, dI, dC, got, min, max };
+  });
+}
+
 /** A cheap check of a clean merge, by line counts (whitespace ignored, so splitting or joining a paragraph is not a
  *  problem): a line held more often than the two sides' changes explain (doubled), a line a side newly wrote that
  *  is gone (dropped), a line both sides still had that is gone (left-out), a line neither side wrote and that is not
@@ -20,7 +34,7 @@ const lineKeys = (text: string) => text.split("\n").map((l) => l.replace(/\r$/, 
 export function mergeLossProblems(base: string, incoming: string, current: string, merged: string): MergeProblem[] {
   const out: MergeProblem[] = [];
   const B = lineKeys(base), I = lineKeys(incoming), C = lineKeys(current), M = lineKeys(merged);
-  const cB = countOf(B), cI = countOf(I), cC = countOf(C), cM = countOf(M);
+  const cB = countOf(B), cM = countOf(M);
   const docM = sq(merged);
   // Lazily: the two checks that need these only run when a line is missing.
   let pairs: string[] | null = null;
@@ -33,12 +47,7 @@ export function mergeLossProblems(base: string, incoming: string, current: strin
   const docB = sq(base);
   /** A line that is entirely new: no small piece of it is in base. An edited old line is not (the other side may have replaced those very characters). */
   const wholeNew = (t: string) => { const x = sq(t); const n = x.length; return [0, Math.floor(n / 2) - 5, n - 10].every((i) => n < 10 || !docB.includes(x.slice(Math.max(0, i), Math.max(0, i) + 10))); };
-  for (const t of new Set([...cB.keys(), ...cI.keys(), ...cC.keys()])) {
-    const b = cB.get(t) ?? 0, dI = (cI.get(t) ?? 0) - b, dC = (cC.get(t) ?? 0) - b, got = (cM.get(t) ?? 0) - b;
-    const sum = dI + dC;
-    const same = dI !== 0 && dC !== 0 && Math.sign(dI) === Math.sign(dC);
-    const lo = same ? (Math.abs(dI) > Math.abs(dC) ? dI : dC) : sum;
-    const [min, max] = lo < sum ? [lo, sum] : [sum, lo];
+  for (const { t, dI, dC, got, min, max } of lineChanges(B, I, C, M)) {
     if (got > max) out.push({ kind: "doubled", line: t });
     if (got < min && (dI > 0 || dC > 0) && wholeNew(t) && !present(t)) out.push({ kind: "dropped", line: t });
     if (got < min && dI <= 0 && dC <= 0) out.push({ kind: "left-out", line: t });
@@ -58,10 +67,12 @@ export function mergeLossProblems(base: string, incoming: string, current: strin
 
 /** The lines a merge holds twice (rule 3, bodyMergeMoves.ts): more often than the two sides' changes explain (as
  *  `mergeLossProblems` "doubled") AND more often than any one of the three texts holds them. The second half leaves out a
- *  conflict that only kept a line the other side deleted, and two writers each adding the same line once. */
+ *  conflict that only kept a line the other side deleted, and two writers each adding the same line once. Only the counts
+ *  are read: this runs on every merge, and the rest of `mergeLossProblems` searches the texts line by line. */
 export function heldTwice(base: string, incoming: string, current: string, merged: string): string[] {
-  const doubled = mergeLossProblems(base, incoming, current, merged).filter((p) => p.kind === "doubled").map((p) => p.line);
-  if (doubled.length === 0) return [];
-  const cB = countOf(lineKeys(base)), cI = countOf(lineKeys(incoming)), cC = countOf(lineKeys(current)), cM = countOf(lineKeys(merged));
-  return doubled.filter((t) => (cM.get(t) ?? 0) > Math.max(cB.get(t) ?? 0, cI.get(t) ?? 0, cC.get(t) ?? 0));
+  const B = lineKeys(base), I = lineKeys(incoming), C = lineKeys(current), M = lineKeys(merged);
+  const cB = countOf(B), cI = countOf(I), cC = countOf(C), cM = countOf(M);
+  return lineChanges(B, I, C, M)
+    .filter(({ t, got, max }) => got > max && (cM.get(t) ?? 0) > Math.max(cB.get(t) ?? 0, cI.get(t) ?? 0, cC.get(t) ?? 0))
+    .map(({ t }) => t);
 }

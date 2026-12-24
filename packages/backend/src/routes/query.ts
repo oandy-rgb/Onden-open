@@ -26,19 +26,35 @@
 // 'system') are excluded. The query is
 // strictly read-only — no parameter accepts SQL fragments.
 
+import { QUERY_PAGE_MAX } from "@onden/markdown/contract";
 import { Hono } from "hono";
+import { z } from "zod";
 import { getWorkspaceId } from "../services/workspaceId.js";
 import type { ActorCtx } from "../types.js";
 import { nodeQuerySchema, runNodeQuery } from "../services/nodeQuery.js";
 import { parseBody } from "./params.js";
+import { CodedStatusError } from "../statusError.js";
+import { baseBlockSchema, baseView, runBaseBlock } from "../services/baseBlockQuery.js";
 
-// The query itself lives in services/nodeQuery.ts (depth audit D13).
+// The queries themselves live in services (nodeQuery.ts, baseBlockQuery.ts).
 const router = new Hono<{ Variables: { actor: ActorCtx | null } }>();
+
+// One door for both blocks: an onden-query's spec, or an onden-base's text (`base`).
+const querySchema = z.union([nodeQuerySchema, baseBlockSchema]);
 
 router.post("/", async (c) => {
   const workspaceId = await getWorkspaceId();
-  const body = await parseBody(c, nodeQuerySchema);
-  return c.json(await runNodeQuery(c.get("actor"), workspaceId, body));
+  const body = await parseBody(c, querySchema);
+  if (!("base" in body)) return c.json(await runNodeQuery(c.get("actor"), workspaceId, body));
+  // A block that can't be run is refused; the app draws what its own parser says about it.
+  const parsed = baseView(body.base);
+  if ("problem" in parsed) {
+    const code = parsed.problem === "too_big" ? "base_block_too_big" : "base_block_unreadable";
+    throw new CodedStatusError(422, code, code);
+  }
+  const { rows, total, next } = await runBaseBlock(c.get("actor"), workspaceId, parsed,
+    { limit: body.limit ?? QUERY_PAGE_MAX, offset: body.offset ?? 0 }, { thisTitle: body.this });
+  return c.json({ rows: rows.map(({ id, slug, title, attributes }) => ({ id, slug, title, attributes })), total, next });
 });
 
 export default router;

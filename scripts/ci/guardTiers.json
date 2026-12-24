@@ -195,6 +195,10 @@
       "tier": "block",
       "reason": "同步核心變更時驗證 Lean 證明與實作差異"
     },
+    ".github/workflows/ci.yml#eg-walker-compare": {
+      "tier": "block",
+      "reason": "合併引擎對官方實作的比對（資料可靠：合錯一次就寫進筆記）"
+    },
     ".github/workflows/ci.yml#scheduled-lean": {
       "tier": "block",
       "reason": "排程：Lean 模型與證明（不在合併必跑清單）"
@@ -622,6 +626,10 @@
     "packages/frontend/src/test/guards/dataEntryCycle.guard.test.ts": {
       "tier": "must-fix",
       "reason": "資料層入口不循環：結構規則；壞了行為測試會紅"
+    },
+    "packages/frontend/src/test/guards/diagramOwner.guard.test.ts": {
+      "tier": "block",
+      "reason": "圖只由 drawDiagram 畫：不可信原文不得讓瀏覽器連外（安全邊界）"
     },
     "packages/frontend/src/test/guards/dialogFocus.guard.test.ts": {
       "tier": "must-fix",

@@ -45,7 +45,6 @@ const GATED = {
   "services/aiSuggestions.ts": /canReadNode/, // the suggestions of a note are served only after canReadNode; notes are read under the event lock after write_node for deciding/filing, never served
   "modules/importers/shared/identity.ts": /readableScopeSql/, // source list scoped in SQL; identity lookups stay inside import writes
   "services/harness/noteSkills.ts": /readableScopeSql/, // #技能 catalogue: read scope in SQL, then external_ai filter
-  "modules/website/publishing/queryBlocks.ts": /readableScopeSql/, // D113 frozen query results: the evaluating actor's read scope in SQL, rows only from the listed (published) pages
   "modules/website/publishing/excerptEmbeds.ts": /readableScopeSql/, // 2026-10-29 excerpt embeds: source notes read as the publishing actor (SQL scope); only the excerpt paragraph is copied out
   "services/sync/bootstrap.ts": /readableNodeIdSet/,     // /api/bootstrap payload
   "services/nodeReads.ts": /canReadNode/,                 // per-node GETs (ink versions, history, export row, node row, attributes): each checks canReadNode and answers null when unreadable
@@ -64,7 +63,6 @@ const GATED = {
   "services/standaloneTasks.ts": /readableScopeSql/, // the task list of the markdown export: scoped (push-down)
   "services/backupRestore.ts": /spaceScopeSql/, // restore preview: which backup ids are taken and readable, scope in SQL; the titles it lists come from the backup
   "services/backupArchive.ts": /vaultIndex/, // full backup: rows from exportZip vaultIndex (read scope pushed down); tag paths read global tag definitions
-  "services/nodeQuery.ts": /readableScopeSql/,            // /api/query results pushed down
   "services/tagReads.ts": /canSeeTag/,                   // one tag's definition and delete preview: canSeeTag first, member lists and counts bounded by the read scope
   "services/tagViews.ts": /executeView\(|canSeeTag/, // saved views: rows from executeView (read scope in its SQL); view config via canSeeTag
   "services/noteViews.ts": /readableScopeSql|canReadNode/, // a note's saved views: rows from executeView, child fields cut by the read scope in SQL; the note via canReadNode
@@ -91,6 +89,7 @@ const GATED = {
   "modules/rss/sourceSpace.ts": /readableSpaceScopeSql/,   // planMove: the owner moves only subscriptions readableSpaceScopeSql lets them see; the setting read and space checks answer ids only
   "modules/review/service.ts": /readableScopeSql/,        // cards and decks pushed through the read scope; grade/state gated by canReadNode (D22; moved from routes.ts)
   "services/harness/scope.ts": /readableNodeIdSet/,       // AI harness gathering bounded by caller read set
+  "services/filter/matchSql.ts": /readableScopeSql\(/,     // linksTo: the link targets and the notes scanned are the reader's (readableScopeSql, and the query's own WHERE)
   "services/nodeSearch.ts": /readableScopeSql/,           // search results pushed down
   "services/agentSessionMemory.ts": /readableScopeSql/,    // titles of a session's note and targets only when readable
   "services/tasksStore.ts": /visibleNodeIds/, // a store, not an entry point: the served read (taskRowsForBootstrap) takes the caller's already-scoped visibleNodeIds as a mandatory parameter and filters in SQL; the id lookups serve nothing. (Was /readableNodeIdSet|visibleNodeIdsForActor/, which only a comment satisfied.)
@@ -306,7 +305,6 @@ const NOTE_DATA_COVERED = {
   "modules/tasks/scheduler.ts": "system job: re-reads a task's status under its row lock before minting the next occurrence; serves nothing",
   "modules/website/index.ts": "answers whether any note is marked for publishing (a boolean), and which notes a lifecycle change touches (ids)",
   "modules/website/publishing/publishedSet.ts": "flags that decide the published set (`_published`, kept-off marks, drawing attributes), as SQL over the set's candidate rows",
-  "modules/website/publishing/queryBlocks.ts": "attribute maps are correlated subqueries on the rows of the block query, which runs as the publisher over the published set",
   "modules/website/publishing/snapshot.ts": "arrows between notes of the published set (the snapshot's own set), read for the build",
   "services/agentTools/getNode.ts": "the note's own attributes, read after readableNote returned it",
   "services/agentTools/listChildren.ts": "the pinned flag is a correlated EXISTS on rows the statement already limits to readable children",

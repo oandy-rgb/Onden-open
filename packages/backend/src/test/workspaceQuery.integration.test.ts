@@ -139,6 +139,14 @@ describe.skipIf(!isTestDatabase())("runWorkspaceQuery", () => {
       expect(Object.fromEntries(r.rows.map((row) => [row.id, row.u]))[at.taipei0030!]).toBe("2026-11-13T16:30");
     });
 
+    it.each(["updated_at", "created_at"])("%s: the last day a date can write is a day like any other", async (field) => {
+      const every = timeNotes(await run(field, "lt", "9999-12-31"));
+      expect(every).toEqual(only("taipei0030", "taipei0359", "taipei0400", "utcMidnight"));
+      expect(timeNotes(await run(field, "lte", "9999-12-31"))).toEqual(every);
+      expect(timeNotes(await run(field, "ne", "9999-12-31"))).toEqual(every);
+      for (const op of ["eq", "gt", "gte"] as const) expect(timeNotes(await run(field, op, "9999-12-31"))).toEqual(only());
+    });
+
     it.each(["updated_at", "created_at"])("%s: eq, ne and every range cut at the workspace day's start", async (field) => {
       expect(timeNotes(await run(field, "eq", "2026-11-14"))).toEqual(only("taipei0400", "utcMidnight"));
       expect(timeNotes(await run(field, "eq", "2026-11-13"))).toEqual(only("taipei0030", "taipei0359"));

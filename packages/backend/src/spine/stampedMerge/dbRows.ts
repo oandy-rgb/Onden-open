@@ -40,6 +40,7 @@ import {
 } from "./dbUnits.js";
 import { DISMISSED, STAR, type FieldCell, type StoreEvent } from "./store.js";
 import { seenByDelete } from "./remadeOverDelete.js";
+import { appendAll } from "@onden/markdown/contract";
 
 const NOTES = "content_nodes";
 // A note's slug is the unit `slug` (the slug its write chose, written_slug: migration 235); the slug it HAS is settled last, by one rule on every node, among the
@@ -262,7 +263,7 @@ type TreeWork = { seeds: string[]; made: Set<string>; slugs: Set<string>; names:
 export async function storeMergedRows(workspaceId: string, items: readonly BundleItem[]): Promise<RowsReport> {
   const report = emptyReport();
   const { plans, rejected } = await planMergedRows(workspaceId, items);
-  report.rejected.push(...rejected);
+  appendAll(report.rejected, rejected);
   if (report.rejected.length) return report;
   const tree: TreeWork = { seeds: [], made: new Set(), slugs: new Set(), names: new Set() };
   for (const src of UNIT_SOURCES) {
@@ -277,13 +278,13 @@ export async function storeMergedRows(workspaceId: string, items: readonly Bundl
       if (code && MALFORMED_CODES.has(code)) throw bundleRefused("bundle_malformed", `a row of ${src.label} has a value this database does not hold`, 422);
       throw e;
     });
-    for (const k of ["events", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices"] as const) (report[k] as unknown[]).push(...r[k]);
+    for (const k of ["events", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices"] as const) appendAll(report[k] as unknown[], r[k]);
     for (const k of ["created", "removed", "stored", "structureLines"] as const) report[k] += r[k];
   }
   // the parent each note shows: the one its write named, unless the generation it named has ended here (migration 297 content_nodes_show_parents), for every
   // note the bundle bears on and every note that names one of them; a note whose shown parent changed has its space derived again below
   const noteRows = (plans.find((p) => p.src.label === NOTES)?.merged ?? []).map((x) => x.i.row).filter(isUuid);
-  if (noteRows.length) tree.seeds.push(...(await snapshotRows<{ id: string }>(`SELECT x::text AS id FROM content_nodes_show_parents($1::uuid, $2::uuid[]) x`, [workspaceId, noteRows])).rows.map((r) => r.id));
+  if (noteRows.length) appendAll(tree.seeds, (await snapshotRows<{ id: string }>(`SELECT x::text AS id FROM content_nodes_show_parents($1::uuid, $2::uuid[]) x`, [workspaceId, noteRows])).rows.map((r) => r.id));
   // LAST: the space each note is in follows its tree (rules/space.ts), for every note the bundle bears on and every note under them, so the deferred
   // content_nodes_check_space holds; then every note of the bundle, and every note whose space changed, takes its slug (unique among a space's live notes)
   const derived = await deriveNoteSpaces(workspaceId, tree.seeds, tree.made, tree.slugs).catch((e: unknown) => {
@@ -298,7 +299,7 @@ export async function storeMergedRows(workspaceId: string, items: readonly Bundl
   const notesPlan = plans.find((p) => p.src.label === NOTES);
   if (notesPlan) {
     const views = await orphansOf(workspaceId, notesPlan.merged, derived.tree);
-    report.orphaned.push(...views.fixes); report.notices.push(...views.notices);
+    appendAll(report.orphaned, views.fixes); appendAll(report.notices, views.notices);
   }
   // and the same view for a parent in the trash, which the reads know (trashed_with), on the same tree
   await showTrashView(workspaceId, derived.tree);
@@ -675,13 +676,13 @@ async function planMergedRows(workspaceId: string, items: readonly BundleItem[])
       if ("rejected" in m) { report.rejected.push({ row: i.row, reason: m.rejected, table: src.label, ...(m.unit ? { unit: m.unit } : {}) }); continue; }
       merged.push({ i, l, m, ...(src.hangsOn && onDeadNote(hung.get(i.row)) ? { onDeadNote: true } : {}) });
     }
-    if (hangingHere.size) merged.push(...await keepWhatHangsOn(workspaceId, src, hangingHere, noteLives, plans, noteDeaths, noteSetAsides, judged.alive));
+    if (hangingHere.size) appendAll(merged, await keepWhatHangsOn(workspaceId, src, hangingHere, noteLives, plans, noteDeaths, noteSetAsides, judged.alive));
     plans.push({ src, merged });
     // the notes' lives as this bundle leaves them: what the rows that hang on them are measured by (the notes come first in UNIT_SOURCES)
     if (src.label === NOTES) for (const x of merged) { noteLives.set(x.i.row, lifeOfRow(x.m.star)); noteDeaths.set(x.i.row, x.m.star.filter((c) => c.deleted)); noteSetAsides.set(x.i.row, x.m.dismissed); }
     if (src.label === NOTES) judged = notesGoingHere(plans);
   }
-  if (!report.rejected.length) report.rejected.push(...await checkReceived(workspaceId, items, plans));
+  if (!report.rejected.length) appendAll(report.rejected, await checkReceived(workspaceId, items, plans));
   return { plans, rejected: report.rejected };
 }
 
@@ -1005,7 +1006,7 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
     // the notes under it are their own rows, not of its generation: their written parent keeps its id, and they show none once the generation they named has
     // ended (the owner's rule of 2026-12-09, issue #2547; content_nodes_show_parents, after every table is in), as on the node that made it again. Their space
     // is derived again with it.
-    if (notes) tree.seeds.push(...await notesUnder(i.row));
+    if (notes) appendAll(tree.seeds, await notesUnder(i.row));
     // this node's own columns of the row (`ownColumns`: never carried, a sign-in link) stay, as for a creation that wins over the row; a note's slug is settled anyway
     const kept = (src.ownColumns ?? []).filter((c) => !(notes && (c === "slug" || c === "reserved_key")));
     if (kept.length) {
@@ -1030,9 +1031,9 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
     // a note that goes leaves the group of its name (another note that wanted it may have it now), and the notes under it are read at the top here (their parent
     // is not here): their space is derived again
     if (notes) await leavesItsName(i.row);
-    if (notes) tree.seeds.push(...await notesUnder(i.row));
+    if (notes) appendAll(tree.seeds, await notesUnder(i.row));
     // and so do the notes a cut of a loop put back under it (their parent after the cut is something else now: review of PR #1907, round 2, point 3)
-    if (notes) tree.seeds.push(...await cutBackUnder(workspaceId, [i.row]));
+    if (notes) appendAll(tree.seeds, await cutBackUnder(workspaceId, [i.row]));
     await snapshotRows(`DELETE FROM ${quote(src.table)} t WHERE ${match(i.row).match("t", params)} AND ${match(i.row).workspace("t", "$1")}`, params);
     if (notes) { lines.push({ row: i.row, field: "deleted", from: gone, to: null, stamp: win.stamp }); report.structureLines++; }
     report.removed++;
@@ -1091,7 +1092,7 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
       if (outcome === "made") {
         madeHere.add(i.row); report.created++;
         // the notes that name it as their parent are under it now (their column kept the id; migration 265): their space is derived again
-        if (notes) tree.seeds.push(...await notesUnder(i.row));
+        if (notes) appendAll(tree.seeds, await notesUnder(i.row));
         const own = ownKept.get(i.row);
         if (own) {
           const ps: unknown[] = [JSON.stringify(own), workspaceId];
@@ -1099,7 +1100,7 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
             FROM jsonb_populate_record(NULL::${quote(src.table)}, $1::jsonb) r WHERE ${match(i.row).match("t", ps)} AND ${match(i.row).workspace("t", "$2")}`, ps);
         }
       }
-      else if (outcome === "missing-ref") hangingCandidates.push(...await notesNamed(src, i.values).then((on) => on.map((n) => ({ table: src.label, row: i.row, on: n, created: m.star[0]!.stamp }))));
+      else if (outcome === "missing-ref") appendAll(hangingCandidates, await notesNamed(src, i.values).then((on) => on.map((n) => ({ table: src.label, row: i.row, on: n, created: m.star[0]!.stamp }))));
     }
   }
   // A bundle that made many rows of a table leaves the planner's statistics describing the table as it was (no autovacuum runs inside a transaction, and PGlite has none):

@@ -1,7 +1,7 @@
 # 逐步圖（```steps 區塊）
 
-> 狀態：現行（最後確認 2026-11-02）。第 1、2 層已實作並測試；第 3 層（樹／圖／陣列的補間動畫）只預留介面，尚未實作。
-> 涵蓋：packages/markdown/src/stepsBlocks.ts, packages/markdown/src/lineAlign.ts, packages/markdown/src/stepsNav.ts, packages/markdown/src/stepsEnhance.ts, packages/frontend/src/components/StepsFigure.tsx, packages/frontend/src/components/siteFrame/SiteSteps.astro
+> 狀態：現行（最後確認 2026-12-24）。第 1、2 層已實作並測試；第 3 層（樹／圖／陣列的補間動畫）只預留介面，尚未實作。
+> 涵蓋：packages/markdown/src/stepsBlocks.ts, packages/markdown/src/lineAlign.ts, packages/markdown/src/stepsNav.ts, packages/markdown/src/stepsEnhance.ts, packages/frontend/src/components/StepsFigure.tsx, packages/frontend/src/components/siteFrame/SiteSteps.astro, packages/frontend/src/lib/aiAnswerFences.ts
 
 給資工學生在筆記裡「一步一步」講演算法或程式。原則（2026-10-22 記錄、2026-11-02 決定做）：
 **寫狀態，不寫動畫**——使用者寫每一步的內容，App 負責播放與過場；不執行使用者的程式碼。
@@ -38,6 +38,7 @@ for (const n of list) total += n;
 | --- | --- |
 | App 閱讀畫面（`MarkdownRenderer`） | `code` 覆寫遇到 `steps` 就畫 `StepsFigure`（`lazyWithReload`，沒有逐步圖的筆記不下載）。每一步用同一個 `MarkdownRenderer` 畫（`steps={false}`，不遞迴；步驟內的任務框唯讀）。畫好後 `StepsFigure` 的 effect 動態載入 `@onden/markdown/steps-enhance` 把它接成播放器。 |
 | 編輯器 | 第一版編輯時看原文，和 mermaid 一樣；只多了 `/` 插入樣板。 |
+| AI 面板的回答（`AiAnswer`） | 「已發布」的讀法（原始 HTML 只當文字）加上 `aiAnswer`，逐步圖接成同一個播放器；沒關上的 `steps`／`mermaid` 區塊先顯示成程式碼（`lib/aiAnswerFences.ts`）。 |
 | 卡片（白板） | `CardNode` 傳 `steps={false}`：維持程式碼區塊。理由：白板一次畫上百張卡，每張再載入播放器與逐步內容不划算，且卡片不能操作播放器。 |
 | 發布網站 | `siteMarkdown.tsx` 傳 `stepsView={StepsFigure}`：伺服器端把每一步依序畫成清單（標題＋內容），沒有 JavaScript 就是這樣。有逐步圖的網站（`usesStepsBlocks`）才帶 `SiteSteps.astro` 的小程式，它載入 `steps-enhance` 把清單變播放器；不依賴 React。 |
 | 匯出（HTML／PDF／Word） | 這些是給其他程式讀的檔案：`expandSteps` 把區塊展開成「說明＋每步一個 `###` 標題＋內容」。`md2html`（單篇與 zip／靜態主機的 HTML）與 `noteExportDocx` 都先展開。 |

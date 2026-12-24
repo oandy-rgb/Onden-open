@@ -44,7 +44,7 @@ function renderWorkspace({ mobileTab = "edit", notesView = "editor", viewTab = n
       panes={{ inspectorOpen: true, focusMode: false, showInspector: vi.fn() }}
       noteActions={{ exportNote: async () => true, copyMarkdown: async () => true, exportBusy: false, inspectorToggle: { pressed: false, onToggle } }}
       nodeVersions={[]}
-      welcomeActions={{ refresh: async () => {}, createNote: async () => {}, openDailyNote: async () => {} }}
+      welcomeActions={{ refresh: async () => {}, create: async () => null, openDailyNote: async () => {} }}
     />,
   );
   return { ...view, ui, onToggle, selectTab, onCloseInfo };

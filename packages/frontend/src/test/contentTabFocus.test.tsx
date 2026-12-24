@@ -221,7 +221,7 @@ describe("the page and the jump, however it was reached", () => {
 
   it("a palette command or a Back onto 「內容」 of such a note opens its default tab and says where the text is, once", async () => {
     // Its own note: what was told about is kept per note for the session.
-    resetAppState({ data: { ...noWorkspaceData, nodes: [node("e", { collection_views: REMOVED() as never }), node("b")] } });
+    resetAppState({ data: { ...noWorkspaceData, nodes: [node("e", { collection_views: REMOVED() as never, markdown: "my words" }), node("b")] } });
     setSelectedId("e");
     const { result } = renderHook(() => useFocus({ nodeId: "e", lens: "editor" }));
     await waitFor(() => expect(result.current.viewTab).toBe("v1"));
@@ -268,9 +268,20 @@ describe("the page and the jump, however it was reached", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it("a note with no text at all (a handwritten note just made) opens its default tab and says nothing about text", async () => {
+    resetAppState({ data: { ...noWorkspaceData, nodes: [node("h", { collection_views: REMOVED() as never, markdown: "" })] } });
+    setSelectedId("h");
+    const { result } = renderHook(() => useFocus({ nodeId: "h", lens: "editor" }));
+    await waitFor(() => expect(result.current.viewTab).toBe("v1"));
+    act(() => result.current.selectTab("content"));
+    await waitFor(() => expect(result.current.viewTab).toBe("v1"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(toasts).toEqual([]);
+  });
+
   it("a read-only member is told the text is tucked away, not sent to a ＋ they do not have", async () => {
     spaces.list = [{ id: "s1", kind: "shared", permission: "view", can_manage: false }];
-    resetAppState({ data: { ...noWorkspaceData, nodes: [node("r", { collection_views: REMOVED() as never, space_id: "s1" })] } });
+    resetAppState({ data: { ...noWorkspaceData, nodes: [node("r", { collection_views: REMOVED() as never, space_id: "s1", markdown: "my words" })] } });
     setSelectedId("r");
     const { result } = renderHook(() => useFocus({ nodeId: "r", lens: "editor" }));
     await waitFor(() => expect(result.current.viewTab).toBe("v1"));

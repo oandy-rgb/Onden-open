@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertLicenceTexts, keepOnlyThisPlatform } from "./slimRuntime.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktop = resolve(here, "..");
@@ -58,6 +59,11 @@ const patches = readdirSync(join(root, "patches")).filter((f) => !/^(astro|@code
 const installFrom = ["package-lock.json", "packages/backend/package.json", ...patches.map((f) => `patches/${f}`)];
 const lockHash = createHash("sha256");
 for (const file of installFrom) lockHash.update(readFileSync(join(root, file)));
+// 語意搜尋的執行環境：跟伺服器映像一樣刻意不列進 package.json（帶原生 ONNX runtime），打包時另外裝（backend/docker/Dockerfile）。
+const TRANSFORMERS = "@huggingface/transformers";
+const TRANSFORMERS_SPEC = `${TRANSFORMERS}@4`;
+lockHash.update(TRANSFORMERS_SPEC);
+lockHash.update(readFileSync(join(here, "slimRuntime.mjs")));
 const depsWanted = lockHash.digest("hex");
 const stamp = join(server, ".deps-stamp");
 const depsFresh = existsSync(stamp) && readFileSync(stamp, "utf8") === depsWanted;
@@ -74,6 +80,10 @@ if (!depsFresh) {
     cpSync(join(root, "packages", pkg, "package.json"), join(server, "packages", pkg, "package.json"));
   }
   run("npm", ["ci", "--workspace=packages/backend", "--omit=dev", "--no-audit", "--no-fund"], server);
+  // ONNXRUNTIME_NODE_INSTALL_CUDA=skip：不下載用不到的 GPU 版（CPU 版就在 npm 套件裡）。
+  execFileSync("npm", ["install", "--no-save", "--workspace=packages/backend", "--omit=dev", "--no-audit", "--no-fund", TRANSFORMERS_SPEC], {
+    cwd: server, stdio: "inherit", env: { ...process.env, ONNXRUNTIME_NODE_INSTALL_CUDA: "skip" },
+  });
   // 工作區的符號連結換成實體資料夾：打包後不依賴連結。
   for (const name of readdirSync(join(server, "node_modules/@onden"))) {
     const link = join(server, "node_modules/@onden", name);
@@ -158,7 +168,8 @@ function pruneServerModules() {
   }
   // Loaded without an import statement: PGlite's extensions by name; PDFium and its fonts by a worker thread from their resolved paths
   // (backend services/pdfRasterWorker.ts).
-  for (const name of ["@electric-sql/pglite", "@electric-sql/pglite-pgvector", ...PDF_PACKAGES]) enqueue(name, server);
+  // The embedding runtime is imported by a name held in a variable (backend services/embedder.ts).
+  for (const name of ["@electric-sql/pglite", "@electric-sql/pglite-pgvector", TRANSFORMERS, ...PDF_PACKAGES]) enqueue(name, server);
   while (queue.length) {
     const dir = /** @type {string} */ (queue.pop());
     const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
@@ -187,7 +198,10 @@ function pruneServerModules() {
   prune(nm);
   console.log(`pruned ${removed} unreachable packages; kept ${reachable.size}`);
 }
+// 先拿掉用不到的平台與瀏覽器版，只有瀏覽器版依賴的套件才會在下面一起瘦掉。
+keepOnlyThisPlatform(join(server, "node_modules"), process.platform, process.arch);
 pruneServerModules();
+assertLicenceTexts(server, JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8")).packages, join(server, "packages/backend/notices"));
 // 字型套件各帶七種粗細（共約 80 MB）；畫 PDF 頁只用 Regular（backend services/pdfRasterWorker.ts），授權檔留著。
 for (const name of PDF_PACKAGES.filter((n) => n.includes("/fonts-"))) {
   const fonts = join(server, "node_modules", name, "fonts");
@@ -197,7 +211,7 @@ for (const name of PDF_PACKAGES.filter((n) => n.includes("/fonts-"))) {
 // 後端在 stage 裡必須只靠 stage 自己的 node_modules：Node 會一路往上層資料夾找套件，
 // 在 repo 裡開發時會悄悄用到根目錄的 node_modules，打包後才缺東西。逐一檢查解析到哪裡。
 const resolveFromBackend = createRequire(join(server, "packages/backend/dist/server.js"));
-for (const name of ["@electric-sql/pglite", "@electric-sql/pglite/contrib/pg_trgm", "@electric-sql/pglite-pgvector", "sharp", ...PDF_PACKAGES, "better-auth", "hono", "kysely", ...RUNTIME_PACKAGES.map((pkg) => `@onden/${pkg}`), "simple-git"]) {
+for (const name of ["@electric-sql/pglite", "@electric-sql/pglite/contrib/pg_trgm", "@electric-sql/pglite-pgvector", "sharp", TRANSFORMERS, ...PDF_PACKAGES, "better-auth", "hono", "kysely", ...RUNTIME_PACKAGES.map((pkg) => `@onden/${pkg}`), "simple-git"]) {
   let where;
   try { where = resolveFromBackend.resolve(name); } catch (error) { throw new Error(`stage 裡解析不到 ${name}：${error.message.split("\n")[0]}`); }
   if (!where.startsWith(server)) throw new Error(`${name} 解析到 stage 之外：${where}`);

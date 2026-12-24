@@ -1,107 +1,73 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
+import { SHAPES, drawStroke, makeOlderNote, newFromPalette, openedInk, storedInk, strokeCount } from "./handwritingFixtures";
 import { H, ready } from "./helpers";
 
 // Handwriting note (lib/ink + InkNodeView) — the full user journey:
-// palette-create → draw → persistence (ink_data attribute through the spine
-// ATTRIBUTE_SET path) → reload → interval erase → in-session undo.
+// create → title → draw → persistence (through the spine ATTRIBUTE_SET path) → reload → interval erase → in-session undo,
+// for both stored shapes (handwritingFixtures): a new one is made from the palette.
 //
-// Rerun-safe: every run creates a FRESH node via the palette action and
+// Rerun-safe: every run creates a FRESH node and
 // stamps its title, so nothing collides on the shared onden_test DB.
 
-type Attr = { key: string; value: string };
-type InkDoc = {
-  version: number;
-  strokes: Array<{ id: string; points: number[][] }>;
-  erased: Record<string, Array<[number, number]>>;
-  page: { width: number };
-};
+for (const shape of SHAPES) {
+  test(`handwritten note (${shape} shape): create, title, draw, persist, reload, erase, undo`, async ({ page }) => {
+    const stamp = Date.now();
+    let nodeId = shape === "older" ? await makeOlderNote(page, "Older ink") : "";
+    await ready(page, shape === "older" ? `/?view=notes&node=${nodeId}` : "/?view=notes");
+    if (shape === "new") nodeId = await newFromPalette(page);
+    else await openedInk(page, shape);
 
-async function fetchInkDoc(page: Page, nodeId: string): Promise<InkDoc | null> {
-  const res = await page.request.get(`/api/nodes/${nodeId}/attributes`);
-  if (!res.ok()) return null;
-  const attrs = (await res.json()) as Attr[];
-  const raw = attrs.find((a) => a.key === "ink_data")?.value;
-  if (!raw) return null;
-  try { return JSON.parse(raw) as InkDoc; } catch { return null; }
+    // Timestamp the title so reruns never collide on lookups.
+    const title = `Handwritten ${stamp}`;
+    await page.locator(".obsidian-title-input").fill(title);
+    await page.locator(".obsidian-title-input").blur();
+    await expect.poll(async () => ((await (await page.request.get(`/api/nodes/${nodeId}`)).json()) as { title: string }).title).toBe(title);
+
+    // ── Draw two strokes with mouse drags ─────────────────────────────────────
+    const pageBox = await page.locator(".pagebook-page").first().boundingBox();
+    expect(pageBox).not.toBeNull();
+    const { x, y } = pageBox!;
+    await drawStroke(page, [[x + 100, y + 80], [x + 220, y + 110], [x + 340, y + 90]]);
+    await drawStroke(page, [[x + 120, y + 180], [x + 260, y + 200], [x + 380, y + 170]]);
+
+    // Engine debounce (~800ms) → parent PUTs the drawing. Assert via the
+    // serialized attribute: exactly our two strokes.
+    await expect.poll(() => strokeCount(page, nodeId, shape), {
+      timeout: 10_000,
+    }).toBe(2);
+    const drawn = (await storedInk(page, nodeId, shape))!;
+    expect(drawn.version).toBe(1);
+    expect(drawn.width).toBe(1000);
+    for (const stroke of drawn.strokes) expect(stroke.points.length).toBeGreaterThan(1);
+
+    // ── Reload → strokes persist ──────────────────────────────────────────────
+    await page.reload({ waitUntil: "load" });
+    await expect(page.locator(".ink-note")).toBeVisible({ timeout: 15_000 });
+    expect(await strokeCount(page, nodeId, shape)).toBe(2);
+    await expect(page.locator(".obsidian-title-input")).toHaveValue(title);
+
+    // ── Eraser drag across the first stroke → erasedIntervals non-empty ──────
+    await page.locator(".ink-tool-btn[title='Eraser']").click();
+    const box2 = await page.locator(".pagebook-page").first().boundingBox();
+    const { x: x2, y: y2 } = box2!;
+    // Vertical drag crossing stroke 1's path around x+220.
+    await drawStroke(page, [[x2 + 220, y2 + 40], [x2 + 220, y2 + 150]]);
+
+    await expect.poll(async () => {
+      return (await storedInk(page, nodeId, shape))?.erased.length ?? 0;
+    }, { timeout: 10_000 }).toBeGreaterThan(0);
+
+    // ── In-session undo (⌘Z / Ctrl+Z on the focused surface) restores ────────
+    await page.locator(".ink-note").focus();
+    await page.keyboard.press("Control+z");
+
+    await expect.poll(async () => {
+      return (await storedInk(page, nodeId, shape))?.erased.length ?? -1;
+    }, { timeout: 10_000 }).toBe(0);
+    // The strokes themselves survived the undo round-trip untouched.
+    expect(await strokeCount(page, nodeId, shape)).toBe(2);
+  });
 }
-
-/** Drag a polyline with the mouse (pointerType "mouse" → simulated pressure). */
-async function drawStroke(page: Page, points: Array<[number, number]>) {
-  await page.mouse.move(points[0][0], points[0][1]);
-  await page.mouse.down();
-  for (const [x, y] of points.slice(1)) {
-    await page.mouse.move(x, y, { steps: 8 });
-  }
-  await page.mouse.up();
-}
-
-test("handwritten note: create, draw, persist, reload, erase, undo", async ({ page }) => {
-  const stamp = Date.now();
-  await ready(page, "/?view=notes");
-
-  // ── Palette → "New handwritten note" ──────────────────────────────────────
-  await page.locator(".palette-trigger").click(); // locator click auto-waits
-  await page.locator(".palette-input-wrap input").fill(">handwritten");
-  const action = page.locator(".palette-item", { hasText: "New handwritten note" });
-  await expect(action).toBeVisible();
-  await action.click();
-
-  // The action creates the node, selects it, and the editor swaps to the ink
-  // surface. Node id lands in the URL (?node=).
-  await expect(page.locator(".ink-note")).toBeVisible({ timeout: 15_000 });
-  await expect.poll(() => new URL(page.url()).searchParams.get("node")).not.toBeNull();
-  const nodeId = new URL(page.url()).searchParams.get("node")!;
-
-  // Timestamp the title so reruns never collide on lookups.
-  await page.locator(".obsidian-title-input").fill(`Handwritten ${stamp}`);
-
-  // ── Draw two strokes with mouse drags ─────────────────────────────────────
-  const pageBox = await page.locator(".pagebook-page").boundingBox();
-  expect(pageBox).not.toBeNull();
-  const { x, y } = pageBox!;
-  await drawStroke(page, [[x + 100, y + 80], [x + 220, y + 110], [x + 340, y + 90]]);
-  await drawStroke(page, [[x + 120, y + 180], [x + 260, y + 200], [x + 380, y + 170]]);
-
-  // Engine debounce (~800ms) → parent PUTs ink_data. Assert via the
-  // serialized attribute: exactly our two strokes.
-  await expect.poll(async () => (await fetchInkDoc(page, nodeId))?.strokes.length, {
-    timeout: 10_000,
-  }).toBe(2);
-  const drawn = (await fetchInkDoc(page, nodeId))!;
-  expect(drawn.version).toBe(1);
-  expect(drawn.page.width).toBe(1000);
-  expect(drawn.strokes[0].points.length).toBeGreaterThan(1);
-
-  // ── Reload → strokes persist ──────────────────────────────────────────────
-  await page.reload({ waitUntil: "load" });
-  await expect(page.locator(".ink-note")).toBeVisible({ timeout: 15_000 });
-  const reloaded = await fetchInkDoc(page, nodeId);
-  expect(reloaded?.strokes.length).toBe(2);
-
-  // ── Eraser drag across the first stroke → erasedIntervals non-empty ──────
-  await page.locator(".ink-tool-btn[title='Eraser']").click();
-  const box2 = await page.locator(".pagebook-page").boundingBox();
-  const { x: x2, y: y2 } = box2!;
-  // Vertical drag crossing stroke 1's path around x+220.
-  await drawStroke(page, [[x2 + 220, y2 + 40], [x2 + 220, y2 + 150]]);
-
-  await expect.poll(async () => {
-    const doc = await fetchInkDoc(page, nodeId);
-    return doc ? Object.keys(doc.erased).length : 0;
-  }, { timeout: 10_000 }).toBeGreaterThan(0);
-
-  // ── In-session undo (⌘Z / Ctrl+Z on the focused surface) restores ────────
-  await page.locator(".ink-note").focus();
-  await page.keyboard.press("Control+z");
-
-  await expect.poll(async () => {
-    const doc = await fetchInkDoc(page, nodeId);
-    return doc ? Object.keys(doc.erased).length : -1;
-  }, { timeout: 10_000 }).toBe(0);
-  // The strokes themselves survived the undo round-trip untouched.
-  const final = await fetchInkDoc(page, nodeId);
-  expect(final?.strokes.length).toBe(2);
-});
 
 // Ink version history → inspector gesture diff. Two ink saves go through the
 // real spine (ATTRIBUTE_SET / events→hash→blobs); the new /ink-versions

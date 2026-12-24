@@ -48,6 +48,8 @@ export const OFFLINE_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   () => import("../components/OverviewPreview"),
   () => import("../components/workspace").then((m) => m.loadPaletteHost()),
   () => import("../components/CreateSheet"),
+  // The create list, which hooks/useNodeCreation loads after the first screen.
+  () => import("./createKinds"),
   () => import("../components/workspace").then((m) => m.loadWorkspaceContextMenu()),
   () => import("../components/collections").then((m) => m.loadViewBuilder()),
   () => import("../components/collections").then((m) => m.loadCollectionView()),
@@ -63,6 +65,7 @@ export const OFFLINE_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   // A board's ink layer (components/KnowledgeWorkspace): the board itself loads at boot
   // (workspace/bootHooks useWorkspaceChunks) but this part only on use; offline it took the app down too.
   () => import("../components/CanvasInkLayer"),
+  // Also brings @onden/markdown/note-pages, which lib/createKinds loads to make the first page of a handwritten note started offline.
   () => import("../components/InkNodeView"),
   // A note's sub-notes with their view tabs (NoteRelations).
   () => import("../components/SubNotesList"),
@@ -74,6 +77,8 @@ export const OFFLINE_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   () => import("../modules").then((m) => m.loadOfflineModuleScreens()),
   // Adding a removed 「內容」 tab back, and the question before a jump into the text (lib/contentTab).
   () => import("./contentTab"),
+  // The question before a tab change makes a note's handwritten pages public (components/viewTabs/useViewTabActions).
+  () => import("./handwritingPublic"),
   // Typo-tolerant search and command-palette matching (lib/lazyFuse.ts).
   () => import("./lazyFuse").then((m) => m.loadFuse()),
   () => import("@onden/markdown/snippet"),

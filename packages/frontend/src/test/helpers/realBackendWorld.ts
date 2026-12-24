@@ -54,6 +54,8 @@ export class RealBackend {
   log: string[] = [];
   /** A server that is off: every request fails at once, nothing arrives. */
   down = false;
+  /** The request the server is handling now (a run that stalls says so). */
+  handling: string | null = null;
   private seq = 0;
   /** The server handles one request at a time (the order of arrival is the test's choice, so a failure replays). */
   private tail: Promise<unknown> = Promise.resolve();
@@ -63,7 +65,7 @@ export class RealBackend {
    *  the app names that scope in X-Onden-Expected-User, and on a real device it is the login's id. */
   constructor(private readonly app: App, private readonly login: { userId: string; origin: string }) {}
 
-  reset(): void { this.requests = []; this.handled = []; this.log = []; this.down = false; this.seq = 0; this.tail = Promise.resolve(); }
+  reset(): void { this.requests = []; this.handled = []; this.log = []; this.down = false; this.handling = null; this.seq = 0; this.tail = Promise.resolve(); }
 
   // The surface World uses (kill) and the fetch stub.
   get inflight(): WireRequest[] { return this.requests.filter((r) => r.state === "inflight" && !r.tab.dead); }
@@ -101,8 +103,10 @@ export class RealBackend {
         headers.set("X-Onden-Expected-User", this.login.userId);
       }
       if (req.body !== null && !headers.has("content-type")) headers.set("content-type", "application/json");
+      this.handling = `#${req.id} ${req.method} ${req.path}`;
       const res = await this.app.request(req.path, { method: req.method, headers, body: req.body ?? undefined });
       const captured = { status: res.status, text: await res.text(), contentType: res.headers.get("content-type") ?? "application/json", headers: new Headers(res.headers) };
+      this.handling = null;
       this.log.push(`#${req.id} handled${again ? " again (duplicate)" : ""}: ${captured.status}${captured.status >= 400 ? ` ${captured.text.slice(0, 80)}` : ""}`);
       this.handled.push({ seq: this.handled.length, device: req.tab.account, method: req.method, path: req.path, body: req.body, key: req.key, status: captured.status, reply: captured.text, duplicate: again });
       return captured;

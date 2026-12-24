@@ -9,7 +9,7 @@ import { t } from "../lib/i18n";
 import { canDelete, canRetype, DERIVED_ARROW_HINT, useEdgeKinds } from "../lib/edgeKinds";
 import type { ContentNode, NodeEdge } from "../lib/api";
 import { ChevronRight } from "lucide-react";
-import { createKindsFor } from "../lib/createKinds";
+import { createKindsFor, type NoteStart } from "../lib/createKinds";
 import { useModuleFilter } from "../hooks/useModuleFilter";
 import { usePopover, Menu, MenuHeading, MenuItem, MenuLabel, MenuSeparator } from "./ui";
 import MoveToDialog from "./MoveToDialog";
@@ -42,8 +42,8 @@ type Props = {
    *  a shortcut row's menu offers "Open the original" and "Remove from here". */
   onCreatePointer?: (targetId: string, parentId: string) => void;
   onDeletePointer?: (pointerId: string) => void;
-  /** 「在裡面新增」: make a `kindId` (lib/createKinds) under this note. */
-  onCreateInside?: (kindId: string, parentId: string) => void;
+  /** 「在裡面新增」: make a `kindId` (lib/createKinds) under this note; `start`: how a note starts (文字 · 手寫 · 白板). */
+  onCreateInside?: (kindId: string, parentId: string, start?: NoteStart) => void;
 };
 
 // Change type = delete + recreate, since the unique-index on (workspace,
@@ -100,7 +100,7 @@ function InsideMenu({ menu, parent, onClose, onCreateInside }: {
   menu: CtxMenu & { x: number; y: number };
   parent: ContentNode;
   onClose: () => void;
-  onCreateInside: (kindId: string, parentId: string) => void;
+  onCreateInside: (kindId: string, parentId: string, start?: NoteStart) => void;
 }) {
   const online = useOnline();
   const isImported = useModuleFilter();
@@ -108,12 +108,23 @@ function InsideMenu({ menu, parent, onClose, onCreateInside }: {
   return (
     <Menu popover={popover} label={t("New inside")}>
       <MenuHeading>{t("New inside")}</MenuHeading>
-      {createKindsFor(isImported).filter((kind) => kind.placeable).map(({ id, label, Icon, needsServer }) => (
+      {createKindsFor(isImported).filter((kind) => kind.placeable).map(({ id, label, Icon, needsServer, starts }) => (starts?.length ? (
+        // A note: one row, its label and a button per start (文字 · 手寫 · 白板).
+        <div key={id} className="ctx-menu-starts" role="group" aria-label={t(label)}>
+          <span className="ctx-menu-starts-label"><Icon size={16} aria-hidden="true" /> {t(label)}</span>
+          {starts.map((choice) => (
+            <MenuItem key={choice.start} className="ctx-menu-start" aria-label={`${t(label)} · ${t(choice.label)}`}
+              onSelect={() => onCreateInside(id, parent.id, choice.start)}>
+              <choice.Icon size={16} aria-hidden="true" /> {t(choice.label)}
+            </MenuItem>
+          ))}
+        </div>
+      ) : (
         <MenuItem key={id} disabled={needsServer && !online} title={needsServer && !online ? t("Needs a connection") : undefined}
           onSelect={() => onCreateInside(id, parent.id)}>
           <Icon size={16} /> {t(label)}
         </MenuItem>
-      ))}
+      )))}
     </Menu>
   );
 }

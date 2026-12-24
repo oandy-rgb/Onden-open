@@ -11,7 +11,7 @@
 - 「守門」：`fe-`／`be-` 開頭是白名單規則（現況違規次數記在 `scripts/allowlist-baseline.json`，只准減少）；`guard:名稱` 是 `src/test/guards/名稱.guard.test.ts`。
 - 「為什麼」只在有人寫了才顯示：為什麼只能有一個、什麼時候用。
 
-## 介面零件（67）
+## 介面零件（68）
 
 ### 要讓使用者從一串選項裡選一個換成它，並在原位看到結果再決定存不存（換版型、換區塊樣式）
 
@@ -423,6 +423,13 @@ outline-offset: var(--ac-focus-offset);`
 - 取代：各畫面自己做搬移確認
 - 為什麼：搬移前的確認畫面：先問 previewMove 看誰會多看到、少看到（MovePreviewSummary），按「移動」才用 moveToSpace 搬。「移動到…」、空間標籤、側欄拖到別的空間、白板放上別人看不到的筆記都用它；要多一個選項、標題或預覽用它的可選 props，不要複製一份。
 
+### 沒有筆記、沒打開筆記的空狀態要讓人開始一則筆記
+
+- 入口：`frontend/src/components/NewNoteChoices.tsx`（`default`）　項目 `new-note-choices`
+- 寫法：`import NewNoteChoices from "./components/NewNoteChoices";`
+- 取代：空狀態自己寫一顆「新筆記」按鈕（只會建文字筆記）
+- 為什麼：空狀態畫的是新增清單（lib/createKinds）裡 inEmptyState 的種類：筆記三個起始分頁與上傳檔案，不另寫一份清單。
+
 ### 要讓使用者選一個位置（移到…、新筆記放哪）
 
 - 入口：`frontend/src/components/PlacePicker.tsx`（`PlacePicker`）；`frontend/src/lib/placeGroups.ts`（`movePlaceGroups`、`newNotePlaceGroups`）　項目 `place-picker`
@@ -544,7 +551,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（152）
+## 共用邏輯（153）
 
 ### 改名後讓別篇的 [[舊名]] 可以繼續連得到（提議加成別名）
 
@@ -1038,9 +1045,16 @@ const words = activeWords(useLineWords()?.tasks ?? null); // 空陣列＝模組�
 
 - 入口：`frontend/src/lib/createKinds.ts`（`BUILTIN_CREATE_KINDS`、`createKindsFor`）　項目 `create-kinds`
 - 寫法：`import { BUILTIN_CREATE_KINDS } from "./lib/createKinds";`
-- 取代：模組自己在新增清單加一列（模組改用 dialogEntry）
-- 守門：`guard:createList`
-- 為什麼：內建的「新增」項目（筆記、手寫、書籤…）在這裡登記，所有新增入口都讀同一份清單。模組自己的新增改用 dialogEntry。
+- 取代：模組自己在新增清單加一列（模組改用 dialogEntry）；手寫、白板各自一種
+- 守門：`guard:createList`、`guard:newNoteEntry`
+- 為什麼：內建的「新增」項目（筆記、標籤、上傳檔案…）在這裡登記，所有新增入口都讀同一份清單。手寫與白板是筆記的起始分頁（NOTE_STARTS：文字 · 手寫 · 白板），走同一個 run。模組自己的新增改用 dialogEntry。
+
+### 在編輯器以外畫出一則筆記的手寫（嵌入、引用一塊、發布、複習卡、匯入繪圖）
+
+- 入口：`markdown/src/noteHandwriting.ts`（`noteHandwriting`、`pageHandwriting`、`drawingAsPagedNote`）；`backend/src/services/noteHandwriting.ts`（`noteHandwritingOf`、`handwritingSourcesOf`）　項目 `note-handwriting`
+- 寫法：`import { noteHandwriting, pageHandwriting } from "@onden/markdown/ink";`
+- 取代：讀者自己判斷 ink_data 或 note_pages＋note_ink
+- 為什麼：手寫存在哪裡、哪些頁算這則筆記的內容，只有這裡知道；各讀者拿到的是同一種繪圖值。
 
 ### 要存一個跟著帳號走的偏好（換裝置也在）
 

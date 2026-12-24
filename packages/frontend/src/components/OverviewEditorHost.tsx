@@ -33,11 +33,13 @@ import { useAiEnabled } from "../hooks/useModuleFilter";
 // render of this host.
 const NO_TAGS: Tag[] = [];
 const NO_VERSIONS: NodeVersion[] = [];
+import type { CreateOptions } from "../hooks/useNodeCreation";
 
 type Props = {
   paneNode?: ContentNode;
   onOpenWikilink: (label: string, targetId?: string | null, blockId?: string) => void;
-  onCreateFirst: () => void;
+  /** Nothing open: start a note (OverviewEditor's empty state). */
+  onCreateFirst: (kind: string, options?: CreateOptions) => unknown;
   /** Open a related note from the relations under the body (a link follow:
    *  it goes on the back stack). Stable (BuilderApp's focus handlers), so the
    *  memoized NoteRelations skips keystroke renders. */

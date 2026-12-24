@@ -30,7 +30,7 @@
     3. 擁有者之外**還有第二個真人成員的工作區仍然不交換**：中心在每次交換（`/have`、`/pull`、`/push`、`/chunks`）時檢查（`services/peerExchange.ts` 的 `assertOwnNodeTransport`，`peer_assumption_members`：未領取的邀請也算一個人）；配對本身不檢查，所以那樣的伺服器可以配對，但交換被拒；AI 助手與臨時工作階段不算人。
     4. 走 `onlyOnDuty`／`onDuty()` 的工作（RSS、外部行事曆、推播提醒、重複任務滾動、outbox 的對外效果如 GitHub 備份）每一輪多讀一次 `sync_peers`；沒有人加入時永遠是「這台跑」，行為不變。加入的桌面版可以由擁有者把有對外效果的工作移到那台（`services/dutyNode.ts`），伺服器那時停跑；設定 › 我的裝置有「改回這台伺服器跑」。
     5. **瀏覽器版要加入，伺服器的 `CORS_ORIGIN` 必須包含瀏覽器版的來源**（`scheme://host:port`，逗號分隔；[瀏覽器版](../architecture/browser-app.md)第 20 節），否則它讀不到伺服器的回答。桌面版不受 CORS 影響。
-    6. 伺服器端的畫面：擁有者在設定 › 資料與備份會多一列「我的裝置」（沒有任何裝置也看得到，內容是空清單與說明）；一般成員不受影響。
+    6. 伺服器端的畫面：「我的裝置」第一列永遠是這台伺服器，接著是本人現在連著的瀏覽器與 app（和開關無關，`services/myDevices.ts`）；開關打開時擁有者再多看到加入過的電腦與「新增裝置」。
     7. 一台裝置加入之後**不能簡單收回**：移除（設定 › 我的裝置 › 移除）會讓它之後不再被收下，但它已經帶走的筆記已經在它那裡；它要再同步只能從頭重新加入。
   - 永久刪除重做第 1–6 批都合併的閘門已在 2026-12-14 打開（擁有者同意；「放回那天的日記」#2708、#2697 的回歸測試 #2710、#2633 的修正 #2712 進 `sync/next` 之後，只改一行的閘門 PR 把 `services/peerAdmission.ts` 的 `PERMANENT_DELETE_BATCHES_1_TO_6_MERGED` 改成 true；擁有者接受、不擋的後續見[提案](../architecture/proposals/permanent-delete-redesign-2026-12-03.md)第 7 節末）：開關打開時後端不拒絕啟動（`transportStartProblem`）。**不要設** `ONDEN_PEER_TRANSPORT_UNFINISHED_TEST`（只給兩行程的加入測試在它自己丟棄的資料庫上用）。
   - 桌面版：預設開；業主用環境變數 `ONDEN_PEER_TRANSPORT=0`（或 `off`）開 Onden 才會把關閉值傳給後端（`packages/desktop/src/backendProcess.mjs`，照抄 `peerTransportSwitch.ts` 的關閉值）。
@@ -223,7 +223,7 @@
 它跑的是 `sync/next`，不是要部署的 commit：含新 migration 的部署之前，仍要用要部署的 commit 跑一次（`nightly-code <commit>` 再 `nightly`，或在筆電上跑）。
 `ONDEN_DRILL_RUN_ARGS` 是加在拋棄式容器 `docker run` 上的參數（每夜演練用它設記憶體與 CPU 上限，並把容器接到 internal 網路；那時沒有發佈的埠，腳本改用 5432）；兩支腳本結束時連容器的匿名磁碟區一起刪（`rm -v`）。
 
-1. 備份目錄是 `manual-<時間戳>/`（含 `database.dump`、`content.tar`、`SHA256SUMS`）。**正式站的備份不複製出 VPS**（擁有者 2026-12-14：正式資料不離開 VPS、不進公開 CI）：
+1. 備份目錄是 `manual-<時間戳>/`（含 `database.dump`、`content.tar`、`SHA256SUMS`）。**正式站的備份不以看得懂的樣子離開 VPS**（擁有者 2026-12-14：正式資料不離開 VPS、不進公開 CI；2026-12-24 開了一個例外：加密後可以存到擁有者的電腦，見「備份的加密複本」）：
    對正式資料跑演練用 VPS 上的每夜演練（`scripts/peer-test-centre.sh nightly-code <commit>`、`scripts/peer-test-centre.sh nightly`）；在本機跑只用合成或測試資料的備份。
 2. 需要 Docker 與已 `npm ci`：`scripts/restore-drill.sh <備份目錄> [--commit <要部署的 ref>] [--bootstrap]`。
    不給 `--commit` 就用目前 checkout 的 migration；`--bootstrap` 另外以擁有者讀一次 `buildBootstrap`（`/api/bootstrap` 背後的函式，非 HTTP 請求；它自己會補建個人空間等資料，所以在比對之後才跑）。
@@ -250,6 +250,19 @@
 要加新檢查：在 `drillInvariants.ts` 的 `COUNTS`（數量）或 `STRUCTURE`（回傳違規 id 的查詢）加一列。
 腳本本身的測試：`scripts/restore-drill-selftest.sh <本機 PostgreSQL 管理網址>`（合成資料，驗證「該過的會過、該擋的會擋」；
 用 `--no-docker` 模式，合成 schema 去掉 pgroonga／vector，所以 Docker 容器本身與這些 extension 的還原不在它的涵蓋內）。
+
+## 備份的加密複本：整台伺服器不見時用
+
+擁有者 2026-12-24：「可以存到這台電腦」（問的是加密後的備份）。在那之前，每一份備份都只在伺服器自己的磁碟上。
+
+- `scripts/pull-backup.sh`，在擁有者的電腦上跑：`setup <ssh 主機>` 一次，之後每 6 小時看一次有沒有新的每日備份（電腦關著就等開機後補）。留最新 7 份。
+  伺服器不必裝東西，也不知道鑰匙；內容邊下載邊用 [age](https://age-encryption.org) 上鎖，看得懂的樣子不會寫到這台電腦的磁碟。每個檔和伺服器上的雜湊相同才留下。
+- **鑰匙只在擁有者的密碼管理器**：`setup` 把它寫成 `~/.config/onden/backup-key.txt`，搬走後刪掉那個檔。鑰匙不見，複本就打不開。不要貼進對話、issue 或 PR。
+- 檢查：`onden-pull-backup status`；`onden-pull-backup check <鑰匙檔>` 逐份打開、和伺服器當時的雜湊比對（只比對，不寫出內容）；鑰匙可以直接從密碼管理器接進來：`check <(指令)`。最新那一份每次都會核對有沒有壞，壞了就重抓；較舊的只有 `check` 會看。超過 3 天沒有新的一份，或一份都還沒有，電腦會跳通知。
+- 還原：`age -d -i <鑰匙檔> onden-<時間>.sql.gz.age > onden-<時間>.sql.gz`（檔案那份同樣做），再交給 `scripts/restore.sh`。
+- **複本不含 `.env`**（下面「`ONDEN_SECRET_KEY` 與備份分管」）：新主機要重新產生密碼，存著的 AI 金鑰要重新貼上。
+- 裝在電腦上的是 `~/.local/bin/onden-pull-backup`，一份複製：改了腳本要再 `install -m 755 scripts/pull-backup.sh ~/.local/bin/onden-pull-backup`。自我測試：`scripts/pull-backup-selftest.sh`。
+- 伺服器上的每日備份從留 1 份改成留 7 份（`shared/.env` 的 `BACKUP_KEEP=7`，2026-12-24）。
 
 ## 地圖的底圖（可選；功能「地圖」開了才用得到）
 

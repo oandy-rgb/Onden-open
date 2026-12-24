@@ -18,6 +18,8 @@ const { reads } = await import("../lib/data");
 const fake = (async (id: string, keys: readonly string[]) =>
   Object.fromEntries(keys.map((k) => [k, stored.get(id)?.[k] ?? null]))) as typeof reads.notes.attributeValues;
 const { resetDrawingCache } = await import("../lib/embedSources");
+// The embed imports it on the first quoted PDF page; loaded here so that load is not inside a test's wait.
+await import("../lib/pdf");
 const { default: MarkdownRenderer } = await import("../components/MarkdownRenderer");
 
 const paper = { id: "p1", title: "Paper", slug: "paper", markdown: "", node_type: "content" } as unknown as ContentNode;

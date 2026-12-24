@@ -285,6 +285,8 @@ export type NoteViewSpec = {
   /** The pane is a fixed-size surface (a page book with its own scrolling) that takes the height left under the
    *  tab strip, instead of a page that grows with its content. */
   fillsHeight?: boolean;
+  /** On a note that shows no 「內容」 tab, the note's title field goes above this pane (viewTabs/PaneNoteTitle). */
+  titleWithoutContent?: boolean;
 };
 
 /** A built-in module's tab of a note's view row (handwriting's 「手寫」): the pane, and the title and icon the tab and the

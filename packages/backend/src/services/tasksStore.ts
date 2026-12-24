@@ -61,7 +61,7 @@ import { derivedId } from "./derivedIds.js";
 import { mutate } from "../spine/mutate.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import type { ActorCtx } from "../types.js";
-import { K, TASK_FUNCTION_ID, TASK_TAG_NAME, TWIN_OF_KEY, hasTaskRefSql } from "../spine/taskIdentity.js";
+import { K, TASKS_MODULE_ID, TASK_FUNCTION_ID, TASK_TAG_NAME, TWIN_OF_KEY, hasTaskRefSql } from "../spine/taskIdentity.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
 import { deriveNewNodeLinks } from "./wikilinkEdges.js";
 import { presentNoteIdSql } from "../spine/taskIdentity.js";
@@ -479,19 +479,50 @@ export async function taskBodyMarkdown(taskId: string): Promise<string> {
   return row?.markdown ?? "";
 }
 
-/** The next occurrence of `taskId` when one is made and still there (the line may follow it), else null. */
-export async function liveSuccessorTaskId(taskId: string): Promise<string | null> {
-  const id = successorTaskIdOf(taskId);
-  const found = await db.selectFrom("content_nodes").select("id").where("id", "=", id).where(sql<boolean>`${sql.raw(liveNodeSql())}`).executeTakeFirst();
-  return found ? id : null;
-}
-
 /** When a task is open again (its completion or its missed roll undone): the occurrence its note's line may have moved on
  *  to, so the line can come back (services/blockNodes moveTaskLine); null when the task is not there any more. */
 export async function successorOfReopenedTask(workspaceId: string, taskId: string): Promise<string | null> {
   const task = await db.selectFrom("content_nodes").select("id").where("id", "=", taskId).where("workspace_id", "=", workspaceId)
     .where(sql<boolean>`${sql.raw(liveNodeSql())}`).executeTakeFirst();
   return task ? successorTaskIdOf(taskId) : null;
+}
+
+/** The occurrence a line stands for once task `taskId` is finished (done, or cancelled: by a person or as missed): the
+ *  chain of next occurrences is followed to the first one still open, or, when every later one is finished too, to the
+ *  newest. An occurrence in the trash is passed over (it may have made the next one before it went). Null when `taskId`
+ *  is not finished or no later occurrence is there. A permanently deleted occurrence ends the chain. */
+export async function currentOccurrenceAfter(workspaceId: string, taskId: string): Promise<{ id: string; status: TaskStatus } | null> {
+  const stateOf = (id: string) => db.selectFrom("content_nodes as t")
+    .leftJoin("node_attributes as s", (j) => j.onRef("s.node_id", "=", "t.id").on("s.key", "=", K.status))
+    .select(["s.value as status", sql<boolean>`${sql.raw(liveNodeSql("t"))}`.as("live")])
+    .where("t.workspace_id", "=", workspaceId).where("t.id", "=", id).executeTakeFirst();
+  const finished = (status: string) => status === "done" || status === "cancelled";
+  if (!finished((await stateOf(taskId))?.status ?? "todo")) return null;
+  let current: { id: string; status: TaskStatus } | null = null;
+  for (let id = successorTaskIdOf(taskId); ; id = successorTaskIdOf(id)) {
+    const next = await stateOf(id);
+    if (!next) return current;
+    if (!next.live) continue;
+    current = { id, status: (next.status ?? "todo") as TaskStatus };
+    if (!finished(current.status)) return current;
+  }
+}
+
+/** Repeating tasks that are finished and still have a shown line of a live note pointing at them: the only lines that may
+ *  have been left behind. Of one note, or of every workspace with the tasks module on. */
+export async function finishedRepeatingLines(of: { workspaceId: string; noteId: string } | "everywhere"): Promise<{ workspaceId: string; taskId: string }[]> {
+  let query = db.selectFrom("block_nodes as b")
+    .innerJoin("content_nodes as t", "t.id", "b.task_id")
+    .innerJoin("content_nodes as n", "n.id", "b.note_id")
+    .innerJoin("node_attributes as s", (j) => j.onRef("s.node_id", "=", "t.id").on("s.key", "=", K.status))
+    .innerJoin("node_attributes as r", (j) => j.onRef("r.node_id", "=", "t.id").on("r.key", "=", K.recur))
+    .innerJoin("workspaces as ws", "ws.id", "b.workspace_id")
+    .select(["b.workspace_id as workspaceId", "t.id as taskId"])
+    .where("b.hidden_at", "is", null).where("s.value", "in", ["done", "cancelled"])
+    .where(sql<boolean>`${sql.raw(liveNodeSql("t"))} AND ${sql.raw(liveNodeSql("n"))}`)
+    .where(sql<boolean>`NOT (ws.modules_off ? '${sql.raw(TASKS_MODULE_ID)}')`);
+  if (of !== "everywhere") query = query.where("b.workspace_id", "=", of.workspaceId).where("b.note_id", "=", of.noteId);
+  return query.execute() as Promise<{ workspaceId: string; taskId: string }[]>;
 }
 
 /** The id of the occurrence that follows `previousId` (completed or missed): derived from it, so two nodes that each make

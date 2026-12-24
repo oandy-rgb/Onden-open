@@ -73,7 +73,6 @@ export const READ_SITES_NOT_YET_REVIEWED: Readonly<Record<string, number>> = {
   "services/sync/delta.ts#buildSyncDelta": 1,
   "services/tagHierarchy.ts#createTag": 1,
   "services/tagMembershipWrites.ts#recordTagEvent": 1,
-  "services/tasksStore.ts#liveSuccessorTaskId": 1,
   "services/tasksStore.ts#setTaskTitleTx": 1,
   "services/tasksStore.ts#successorOfReopenedTask": 1,
   "services/tasksStore.ts#successorTaskId": 1,
@@ -115,6 +114,8 @@ export const WRITE_SITES_NOT_YET_REVIEWED: Readonly<Record<string, number>> = {
 
 /** Reviewed: a typed read of a watched table that is not scoped in its own statement, and why that is fine. The count is exact: one more read in the function fails. */
 export const REVIEWED_UNSCOPED_READS: Readonly<Record<string, { count: number; why: string }>> = {
+  "services/tasksStore.ts#currentOccurrenceAfter": { count: 1, why: "whether the next occurrences of one task are there and finished, inside a write of that task or its line (modules/tasks/currentLine.ts): ids and statuses only, used to move a line's pointer, nothing served" },
+  "services/tasksStore.ts#finishedRepeatingLines": { count: 2, why: "which finished repeating tasks a shown line still points at (the scheduler's pass and a note's save, modules/tasks/currentLine.ts): ids only, nothing served" },
   "services/mediaOwners.ts#scanMediaNames": { count: 1, why: "the attachment rail of a paired device (services/workspaceMedia.ts) lists the media names the whole workspace refers to: a device the owner added is sent the whole workspace by the note exchange too, and only names leave this read, never a note's text" },
   "services/mediaOwners.ts#countNotes": { count: 1, why: "a number of notes of the workspace, only to tell whether the kept list of attachment names (services/workspaceMedia.ts) is out of date; nothing of a note is read" },
   "services/boardStore.ts#newCardSpaces": { count: 2, why: "the space of a board and of the notes a board write is about to place, inside that write (applyBoardChanges), after boardCardNotesAmong kept only the readable notes and the route checked the board; serves nothing, only decides whether the write is refused" },

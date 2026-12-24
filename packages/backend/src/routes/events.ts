@@ -10,7 +10,8 @@ import { subscribeRealtimeWithHeartbeat, type RealtimeTick } from "../services/r
 import { readableAmong } from "../services/readPolicy.js";
 import { isUuid } from "@onden/markdown";
 import { cascadePreview, listEvents } from "../services/eventQuery.js";
-import { parseBigintId, parseBody } from "./params.js";
+import { parseBigintId, parseBody, parseQuery } from "./params.js";
+import { holdDeviceConnection } from "../services/myDevices.js";
 import { StatusError } from "../statusError.js";
 
 type Env = { Variables: { actor: ActorCtx | null } };
@@ -57,6 +58,9 @@ const router = new Hono<Env>();
 // belt-and-braces per-response equivalent.
 const HEARTBEAT_MS = 25_000;
 
+// which browser or app holds this stream, for Settings › My devices: an EventSource cannot send X-Onden-Device-Id, so it comes in the query
+const streamQuery = z.object({ device: z.string().uuid().optional().catch(undefined) });
+
 /** A "rows" tick as `actor` may see it: only the ids that are live notes it can read now; null when none is left. */
 async function readableRows(actor: ActorCtx, tick: Extract<RealtimeTick, { kind: "rows"; ids: string[] }>): Promise<RealtimeTick | null> {
   const ids = tick.ids.filter(isUuid);
@@ -67,7 +71,9 @@ async function readableRows(actor: ActorCtx, tick: Extract<RealtimeTick, { kind:
 
 router.get("/stream", (c) => {
   const actor = requireActor(c.get("actor"));
+  const { device } = parseQuery(c, streamQuery);
   return holdOpenStream(c, ({ stream, close, onClose }) => {
+    onClose(holdDeviceConnection(actor, { deviceId: device?.toLowerCase() ?? null, userAgent: c.req.header("user-agent") ?? null }));
     // Writes are chained so a hub tick and a heartbeat can't interleave frames.
     let chain = Promise.resolve();
     const enqueueWrite = (write: () => Promise<unknown>) => {

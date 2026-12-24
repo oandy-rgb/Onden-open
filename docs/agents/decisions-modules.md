@@ -109,6 +109,7 @@
   放進「今天的日記」同理（2026-11-22）：裝置從沒聽過伺服器、不知道個人空間時不建日記，文字保留並說一句
   「連上網路後才會建今天的日記」（`dayNotes` 的 `PersonalSpaceUnknownError`）；有本機副本的裝置離線也知道個人空間（`lib/spaces.ts`）。
 - **收件匣標籤不能手動加**（2026-11-07，業主回報）：帶這個標籤的筆記會離開筆記樹，手動加上去筆記就不見了。`BuiltInModule.appliesOwnTag` → `isAppliedByAppTag`：所有標籤選單都不列，打完整名稱也不列；標籤本身照常顯示，也能從筆記移除。
+- **「記一筆」的樣子**（業主 2026-12-24）：文字直接寫在面板上，不再框中框；「放進：…」在標題那一列，名字太長就截短；上方不留空白。
 - **沒有位置的捕捉**＝最上層的一般筆記＋收件匣標籤＋保留屬性 `_captured`＝true（建立筆記的同一個請求帶 `tag_ids`、`attributes`，不會做成一半）。
   `_captured` 在整理（移到筆記底下、拿掉標籤）之後**留著**，這是「某天記下的捕捉」能找到已整理的捕捉的唯一依據
   （`capturesOnDay`，依 `created_at`，先有函式與測試，尚未接畫面）。未整理的捕捉不出現在筆記樹（`lib/sidebarTidy` 用 `isPendingCapture`），
@@ -120,7 +121,7 @@
   `[[筆記名`（到 `]]` 或行尾）用 `reads.notes.search` 找到後放到那篇底下；一行含日期詞（`parseTaskInput`）且任務模組開著，建立獨立任務
   （`quickTaskFromReading`／`createQuickTask`，與任務的快速新增同一個對應）。找不到、解析失敗就照樣存成文字。
 - **不另寫第二套**：位置選擇＝`PlacePicker`（新增 `topLabel`，頂列叫「收件匣」）；移動＝`MoveToDialog`＋`nodeActions.assignToGroup`；
-  加標籤＝`TitleTagRow`；手寫／檔案＝`useNodeCreation.create` 的既有種類（照片與檔案同一個 `upload`）；「更多…」＝`CreateSheet`。
+  加標籤＝`TitleTagRow`；手寫與白板（筆記的起始分頁）／檔案／書籤＝`useNodeCreation.create` 的既有種類（照片與檔案同一個 `upload`）；「更多…」＝`CreateSheet`。
   建立之後在收件匣的捕捉再補上標籤與 `_captured`。
 - **只有一個網址＝書籤**（2026-12-06，issue #2476）：送出的內容只有一個 `http(s)` 網址（前後空白不算；判斷只有一份：`lib/share` 的 `bareHttpUrl`），
   或是「分享 → Onden」只分享了網址（上面一行網頁標題不算，`SharedCapture.bookmarkUrl`）而且框裡沒改，在線時改用 `captureWriter.bookmark`（`POST /api/bookmark`），
@@ -140,12 +141,16 @@
 
 ## 語意搜尋要真的對人有用（2026-11-14）
 
-- 開啟模組時，`library.whenTurnedOn`（在 `setModuleImported` 的交易內）排一個 `embed_backfill` outbox 意圖，把已有的筆記補上嵌入：一次 20 則，做完再排下一批（同一個 dedup key，outbox 以 xmin 保證自己排的下一批不會被當成已完成）；待做的筆記由 `node_embeddings` 推導，所以重啟、失敗重試都從停下的地方繼續。伺服器每次啟動時（`startBackground`，測試不跑）也會替「模組開著、還有沒準備好的筆記」的工作區排一次（`resumeIndexing`）——涵蓋這次改動前就已開啟的工作區，以及重試用完而停下的情況；同一個 dedup key，不會重複。沒有新增手動按鈕或寫入路由。全部嵌入後才用「擁有者看得到的筆記」重算每則筆記的相關建議（`suggested_link` 邊）。模組關閉後下一批一開始就結束，不再嵌入。
+- 開啟模組時，`library.whenTurnedOn`（在 `setModuleImported` 的交易內）排一個 `embed_backfill` outbox 意圖，把已有的筆記補上嵌入：一次 20 則，做完再排下一批（同一個 dedup key，outbox 以 xmin 保證自己排的下一批不會被當成已完成）；待做的筆記由正在填的那個模型的向量表推導，所以重啟、失敗重試都從停下的地方繼續。伺服器每次啟動時（`startBackground`，測試不跑）也會替「模組開著、還有沒準備好的筆記」的工作區排一次（`resumeIndexing`）——涵蓋這次改動前就已開啟的工作區，以及重試用完而停下的情況；同一個 dedup key，不會重複。沒有新增手動按鈕或寫入路由。全部嵌入後才用「擁有者看得到的筆記」重算每則筆記的相關建議（`suggested_link` 邊）。模組關閉後下一批一開始就結束，不再嵌入。
 - 單篇筆記嵌入後（`embed` effect）同樣在伺服器端重算它的建議，所以不需要前端呼叫 `POST /api/nodes/:id/suggested-links`；選擇事件後在伺服器做，是因為嵌入完成才是建議有意義的時間點，而且白板端（`useGraphLayout`）本來就會畫 `status = 'suggested'` 的邊。
 - 建議是以工作區擁有者的讀取範圍算的：只建議擁有者讀得到的筆記，擁有者讀不到的筆記不產生建議。邊本身是共用資料，但同步（`sync/bootstrap.ts`）只送出兩端都讀得到的邊，所以別人看不到自己讀不到的筆記。已知限制：多人工作區裡，只有成員自己讀得到的私人筆記沒有建議。
-- 一般搜尋（`reads.notes.search`，`lib/data/noteSearch.ts`）在線上、模組開著、查詢有純文字且沒有 `#標籤`／`key:value` 時，於精確結果（與錯字容忍）之後多一層「意思相近」的筆記，最多 5 則，來自 `GET /api/semantic/search`（`semanticSearchNodes`，讀取範圍下推到查詢）。離線沒有這一層。查詢至少 2 個字（`SEMANTIC_QUERY_MIN_GRAPHEMES`，以字數計，伺服器路由與客戶端共用；一個字不是意思，也避免每個按鍵花一次模型）；精確搜尋沒有這個門檻。距離門檻 `MEANING_MAX_DISTANCE` 沒有用真實模型校準（模型只在 Docker 映像裡），部署後要看實際結果調整。
+- 一般搜尋（`reads.notes.search`，`lib/data/noteSearch.ts`）在線上、模組開著、查詢有純文字且沒有 `#標籤`／`key:value` 時，於精確結果（與錯字容忍）之後多一層「意思相近」的筆記，最多 5 則，來自 `GET /api/semantic/search`（`semanticSearchNodes`，讀取範圍下推到查詢）。離線沒有這一層。查詢至少 2 個字（`SEMANTIC_QUERY_MIN_GRAPHEMES`，以字數計，伺服器路由與客戶端共用；一個字不是意思，也避免每個按鍵花一次模型）；精確搜尋沒有這個門檻。模型、它的向量放哪張表、距離門檻定義在同一處（`services/embedder.ts`）；現用 bekko-embedding-v1-a25m 的門檻 0.65 取自實測分得最開的 0.649（30 則中英混合筆記，[PR #3161](https://github.com/oandy-rgb/Onden/pull/3161) 的模型資料留言）。
 - 嵌入的文字是標題＋內文，筆記有 PDF 頁面文字（屬性 `pdf_text`）時接在後面（`indexing.ts` 的 `withPdfText`）；`pdf_text` 改了，`nodeHooks.attributeCommitted` 會替那則筆記重排一次 `embed`。
   已知限制：補嵌入（`embed_backfill`）只挑有標題或內文的筆記（`embeddable`），只有 `pdf_text`、沒有標題與內文的筆記要靠上面那個 hook 才會被嵌入。
+- **模型要擁有者按一下才下載**（`POST /api/semantic/model`，只有擁有者；`services/modelFiles.ts`）：固定版本的網址，轉址只跟到 huggingface.co、`*.hf.co`、`*.huggingface.co` 的 https。每次嘗試用自己的暫存資料夾，每個檔寫完先同步到磁碟、讀回來驗 sha256；改名是唯一的上線動作，所以兩個行程同時下載不會寫壞彼此。中斷留下的暫存資料夾超過 10 分鐘沒人寫就清掉。載入失敗且磁碟上的檔和清單不符時整包移走，回到「還沒下載」。執行環境自己的下載功能關掉。沒下載或模型不能用時「意思相近」不回任何結果，文字搜尋照常（AI 取用也是）。
+- **換模型（`services/embeddings.ts`）**：伺服器上已有舊模型 multilingual-e5-small 的檔案、工作區也有它的向量時，搜尋繼續用舊的；新模型下載後在背景分批算進另一張表（`node_embeddings_bekko`，migration 321），兩個模型各一張表，連近似索引都不混。**切換是整台伺服器一次**：刪舊向量的那一筆交易裡，直接查每個還有舊向量、模組開著的工作區是否每則該有向量的筆記（含舊模型算過的已刪筆記）都有新向量；少一則就不換。舊向量的寫入和切換用同一把鎖。切換後放掉記憶體裡的舊模型，並重算建議。回填不記「階段」，每一步都重新看資料庫剩什麼。舊模型只從硬碟讀，不再下載；硬碟上沒有它（例如換了沒帶 volume 的新容器）就等於沒有舊模型。
+- **一次最多給模型 2048 個詞元**（`services/embedder.ts`，呼叫者不知道）：記憶體隨長度平方成長（真模型：2048 時行程最高約 1.1 GB，其中載入約 730 MB；bekko 自己的上限 8192 約 5.1 GB，主機 4 GB）。舊模型用它自己的 512。長筆記只有開頭能用意思找到，後面的字由文字搜尋找到（含 PDF 文字）。選擇截掉而不是分段：一則筆記一個向量，分段要時間隨長度增加，多段平均成一個向量的效果沒有真模型可量。完整但載不起來的模型檔，10 分鐘後才再試一次。
+- 執行環境是 `@huggingface/transformers` 4.x：3.x 會記住第一次模型載入失敗，之後同一行程每個模型都失敗。
 - 設定 › 功能 › 語意搜尋顯示「N 則筆記裡有 M 則準備好了」（`GET /api/semantic/status`，只算這位讀者讀得到的筆記），準備中會自動更新。
 
 ## 移除標籤自動化（2026-11-15，業主決定）

@@ -53,3 +53,8 @@
 }
 
 .note-color-title { margin: 0 0 var(--ac-space-4); font-size: var(--ac-fs-ui-touch); font-weight: var(--ac-fw-semibold); }
+
+/* 「在裡面新增」's note row: its label, then one button per start (文字 · 手寫 · 白板) on the same line. */
+.ctx-menu-starts { display: flex; align-items: center; gap: var(--ac-space-1); padding-left: var(--ac-space-5); }
+.ctx-menu-starts-label { display: inline-flex; align-items: center; gap: var(--ac-space-4); flex: 1 0 auto; color: var(--ac-muted); }
+.ui-menu-item.ctx-menu-start { width: auto; flex: none; gap: var(--ac-space-2); }

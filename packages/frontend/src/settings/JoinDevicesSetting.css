@@ -24,13 +24,19 @@
   .join-devices-pair { flex-direction: column; align-items: stretch; }
   .join-devices-pair .qr-code { flex: none; width: min(100%, 14rem); margin-inline: auto; }
 }
-/* Settings › Your data › My devices on the server's page (MyDevicesSetting.tsx): one line per computer, its name and kind, where it stands, and its two buttons,
-   which wrap under the words when the row is narrow (a phone). */
+/* Settings › My devices (MyDevicesSetting.tsx): one line per device, its icon, name and mark. A joined computer's line also says where it stands and has its
+   buttons, which wrap under the words when the row is narrow (a phone). */
 .my-devices { display: flex; flex-direction: column; gap: var(--ac-space-4); margin: 0; padding: 0; list-style: none; }
 .my-devices-item { display: flex; flex-wrap: wrap; gap: var(--ac-space-4) var(--ac-space-5); align-items: center; justify-content: space-between; }
+.my-devices-row { display: flex; align-items: center; gap: var(--ac-space-4); width: 100%; min-width: 0; padding-block: var(--ac-space-2); line-height: var(--ac-lh-ui); overflow-wrap: anywhere; }
+/* under a person in 空間與成員 the rows line up with a computer's row, which is a button with its own padding (.sm-device-main) */
+.sm-row-devices .my-devices-row { padding-inline: var(--ac-space-4); }
+.my-devices-row--joined { width: auto; flex: 1 1 14rem; }
+.my-devices-row svg { flex: none; color: var(--ac-ink-2); }
 .my-devices-text { display: flex; flex-direction: column; gap: var(--ac-space-1); min-width: 0; flex: 1 1 14rem; }
 .my-devices-text p { margin: 0; line-height: var(--ac-lh-ui); overflow-wrap: anywhere; }
 .my-devices-name { font-weight: var(--ac-fw-semibold); }
+.my-devices-row .my-devices-name { font-weight: normal; }
 .my-devices-kind { margin-inline-start: var(--ac-space-4); font-weight: normal; font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
 .my-devices-status { font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
 .my-devices-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }

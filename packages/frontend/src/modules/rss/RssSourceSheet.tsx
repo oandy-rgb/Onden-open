@@ -155,7 +155,7 @@ export default function RssSourceSheet({ source, online, onClose, onUnsubscribed
           <option value="person">{t("A personal writer")}</option>
           <option value="media">{t("A publication")}</option>
         </Select>
-        <p className="rss-sheet-hint">{t("The “Voices” tag shows only the feeds of people.")}</p>
+        <p className="rss-sheet-hint">{t("The “People” tag shows only the feeds of people.")}</p>
       </div>
 
       <div className="rss-sheet-section">

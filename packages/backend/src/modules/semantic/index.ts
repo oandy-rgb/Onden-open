@@ -6,8 +6,9 @@ import { log } from "../../logger.js";
 import { onBeforePoolEnd } from "../../dbClose.js";
 import { enqueueEffect, requireString, type OutboxEffect } from "../../services/outbox.js";
 import { embedNode, semanticSearchNodes } from "../../services/embeddings.js";
+import { getEmbedder } from "../../services/embedder.js";
 import { workspaceHasModule } from "../../services/workspaceModules.js";
-import { SEMANTIC_MODULE, embedBackfillEffect, withPdfText, refreshOwnerSuggestions, requestBackfill, resumeIndexing } from "./indexing.js";
+import { SEMANTIC_MODULE, embedBackfillEffect, withPdfText, refreshOwnerSuggestions, requestBackfill, resumeIndexing, switchWhenReady } from "./indexing.js";
 import { semanticSearch } from "./semanticSearchTool.js";
 import { suggestLinks } from "./suggestLinksTool.js";
 import type { AgentTool } from "../../services/agentTools/index.js";
@@ -35,6 +36,7 @@ const embedEffect: OutboxEffect<{ workspaceId: string; nodeId: string; text: str
     if (!(await workspaceHasModule(p.workspaceId, SEMANTIC_MODULE))) return;
     await embedNode(p.workspaceId, p.nodeId, await withPdfText(p.workspaceId, p.nodeId, p.text));
     await refreshOwnerSuggestions(p.workspaceId, p.nodeId);
+    await switchWhenReady(p.workspaceId); // this may have been the last vector the current model was missing
   },
 };
 
@@ -52,7 +54,7 @@ export const semanticModule: ModuleDefinition = {
     let resuming: Promise<void> | null = null;
     let handled = false; // the timer fired and its resume finished, or closing cancelled it
     const start = setTimeout(() => {
-      resuming = resumeIndexing().catch((err) => log.error("semantic", "could not resume indexing", { err }));
+      resuming = Promise.all([resumeIndexing(), getEmbedder().download?.tidy()]).then(() => {}).catch((err) => log.error("semantic", "could not resume indexing", { err }));
     }, 15_000);
     start.unref?.();
     // Closing the database (dbClose.ts): a resume not started yet never starts; one running finishes.

@@ -39,6 +39,7 @@ import { q } from "../../db.js";
 import type { ActorCtx } from "../../types.js";
 import { createTaskNode, taskRowById } from "../../services/tasksStore.js";
 import { updateTask, type TaskPatch } from "./update.js";
+import { settleLines } from "./currentLine.js";
 import { trashNode, undeleteNode } from "../../services/nodeTrash.js";
 import type { TaskLine } from "../../services/taskSeam.js";
 import { recordAttributeChange } from "../../services/attributeChange.js";
@@ -66,6 +67,8 @@ export async function syncBlockTasks(opts: {
   workspaceId: string; noteId: string; actor: ActorCtx; lines: TaskLine[]; twins?: ReadonlyMap<string, string>;
 }): Promise<void> {
   const { workspaceId, noteId, actor, lines, twins = new Map() } = opts;
+  // A line left on a finished occurrence moves on first, so what this save changes in it reaches the current one.
+  await settleLines({ workspaceId, noteId }, actor);
   const linked = new Map((await q<{ id: string; task_id: string; deleted: boolean; detached: boolean }>(
     `SELECT b.id::text, b.task_id::text, t.deleted_at IS NOT NULL AS deleted, ${presentNoteIdSql("b.detached_note_id")} IS NOT NULL AS detached
        FROM block_nodes b JOIN content_nodes t ON t.id = b.task_id

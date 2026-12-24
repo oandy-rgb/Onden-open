@@ -32,7 +32,7 @@ function renderBar(selected: ContentNode, extra: { canGoBack?: boolean; onAssign
       noteActions={{ exportNote: async () => true, copyMarkdown: async () => true, exportBusy: false }}
       nodeVersions={[]}
       onAssignGroup={extra.onAssignGroup}
-      welcomeActions={{ refresh: async () => {}, createNote: async () => {}, openDailyNote: async () => {} }}
+      welcomeActions={{ refresh: async () => {}, create: async () => null, openDailyNote: async () => {} }}
     />,
   );
 }

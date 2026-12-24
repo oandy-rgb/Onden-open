@@ -36,6 +36,7 @@
 //     a node that was later purged). 410 Gone.
 
 import { recordVersion, versionBeforeEvent } from "../../spine/noteVersions.js";
+import { stillWhereLeft, withoutStalePlace } from "./place.js";
 import { keyForRestore, respaceIfTooLong, translateLegacySortOrder } from "../orderKeys.js";
 import { recordRestore, requireRestoreTransaction } from "./record.js";
 import { alreadyInState, historyIncomplete, stateConflict } from "./refusals.js";
@@ -115,34 +116,6 @@ type NodeSnapshot = Record<NodeScalarField, unknown> & {
   parent_id: string | null;
 };
 
-/** Whether a respace rewrote the keys of one of these sibling groups (live notes under that parent; null = the top level)
- *  in an event after `eventId` (services/orderKeys.ts respaceIfTooLong records it). A place recorded before that is a key of
- *  the old numbering. */
-async function groupRespacedSince(workspaceId: string, eventId: string, parentIds: Array<string | null>): Promise<boolean> {
-  const named = parentIds.filter((id): id is string => id !== null);
-  const result = await sql<{ found: number }>`
-    SELECT 1 AS found FROM domain_events
-     WHERE workspace_id = ${workspaceId} AND id > ${eventId} AND event_type = 'NODE_UPDATED'
-       AND payload->'order_respaced'->>'table' = 'content_nodes'
-       AND ((payload->'order_respaced'->>'parent_id') = ANY (${named}::text[])
-            OR (${parentIds.includes(null)}::boolean AND payload->'order_respaced'->>'parent_id' IS NULL))
-     LIMIT 1`.execute(db);
-  return result.rows.length > 0;
-}
-
-/** The event with its recorded old place taken out when the sibling group's keys were all rewritten after it (a respace,
- *  services/orderKeys.ts): the old key no longer belongs to the group's current keys, and writing it back would put the note at
- *  a position no one chose. Same answer as an event from before migration 200 (which recorded an integer): the place is not
- *  restored, and an event that only moved the note says "a later edit already took this change back". */
-async function withoutStalePlace(row: EventRow, current: { parent_id: string | null }): Promise<EventRow> {
-  const prev = row.tx_meta?.prev_field_values as Record<string, unknown> | undefined;
-  if (typeof prev?.order_key !== "string") return row;
-  const parents = [current.parent_id, ...("parent_id" in prev ? [prev.parent_id as string | null] : [])];
-  if (!await groupRespacedSince(row.workspace_id, String(row.id), parents)) return row;
-  const { order_key: _stale, ...rest } = prev;
-  return { ...row, tx_meta: { ...row.tx_meta, prev_field_values: rest } };
-}
-
 function nodeRestoreFields(row: EventRow): Record<string, unknown> {
   const { sort_order: _legacyPlace, ...fields } = (row.tx_meta?.prev_field_values as Record<string, unknown> | undefined) ?? {};
   return fields;
@@ -196,9 +169,14 @@ function nodeUpdateChangesNothing(row: EventRow, current: NodeSnapshot, nextBody
     : alreadyInState("a later edit already took this change back");
 }
 
-function conflictingNodeFields(row: EventRow, current: NodeSnapshot): string[] {
+async function conflictingNodeFields(row: EventRow, current: NodeSnapshot): Promise<string[]> {
   const previous = nodeRestoreFields(row);
+  // A key alone does not say whether somebody placed the note again (./place.ts): an undo may stand in for it, and a later
+  // move may land on the very same one. Nothing is overwritten when the note is already back in the place to be put back.
+  const alreadyBack = current.order_key === previous.order_key && (!("parent_id" in previous) || current.parent_id === previous.parent_id);
+  const placedAgain = "order_key" in previous && !alreadyBack && !await stillWhereLeft(row, current.order_key);
   return nodeScalarFields.filter((field) => {
+    if (field === "order_key") return placedAgain;
     if (!(field in previous) || isDeepStrictEqual(current[field], previous[field])) return false;
     // Old events may lack the forward value. Without it, an overwrite cannot
     // be proven safe; the same explicit force choice handles this uncertainty.
@@ -527,7 +505,7 @@ export async function previewEventRestore(
         current_body: current.markdown ?? "",
         restored_title: restoredTitle,
         restored_body: reverted.body,
-        can_apply_cleanly: reverted.conflicts === 0 && conflictingNodeFields(placed, current).length === 0,
+        can_apply_cleanly: reverted.conflicts === 0 && (await conflictingNodeFields(placed, current)).length === 0,
         ...(cursorState ? { cursor_state: cursorState } : {}),
       },
     };
@@ -737,7 +715,7 @@ async function restoreNodeUpdated(
   const currentBody = node.markdown ?? "";
   const currentTitle = node.title;
 
-  const conflicts = conflictingNodeFields(row, node);
+  const conflicts = await conflictingNodeFields(row, node);
   if (conflicts.length && !force) {
     return {
       code: "patch_conflict", status: 409,

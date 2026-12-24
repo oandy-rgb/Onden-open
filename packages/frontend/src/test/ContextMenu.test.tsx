@@ -361,14 +361,16 @@ it("New inside lists the placeable kinds and makes the chosen one under the pres
   expect(items.slice(0, 3)).toEqual(["Rename", "Duplicate", "New inside"]);
   await userEvent.click(screen.getByRole("menuitem", { name: "New inside" }));
   expect(p.onClose).not.toHaveBeenCalled();
-  const names = screen.getAllByRole("menuitem").map((i) => i.textContent?.trim());
-  expect(names.slice(0, 4)).toEqual(["Note", "Handwriting", "Upload a file", "Canvas"]);
+  const names = screen.getAllByRole("menuitem").map((i) => i.getAttribute("aria-label") ?? i.textContent?.trim());
+  // A note is one row: 文字 · 手寫 · 白板 (lib/createKinds NOTE_STARTS), then the other kinds.
+  expect(names.slice(0, 4)).toEqual(["Note · Text", "Note · Handwriting", "Note · Canvas", "Upload a file"]);
   expect(names).not.toContain("Bookmark");
+  expect(screen.getByRole("group", { name: "Note" })).toContainElement(screen.getByRole("menuitem", { name: "Note · Canvas" }));
   // Modules' add dialogs live on their tag pages and the palette, not here.
   expect(names).not.toContain("RSS");
   expect(names.some((name) => /paper|SKILL/i.test(name ?? ""))).toBe(false);
-  await userEvent.click(screen.getByRole("menuitem", { name: "Handwriting" }));
-  expect(p.onCreateInside).toHaveBeenCalledExactlyOnceWith("ink", "b");
+  await userEvent.click(screen.getByRole("menuitem", { name: "Note · Handwriting" }));
+  expect(p.onCreateInside).toHaveBeenCalledExactlyOnceWith("note", "b", "handwriting");
   expect(p.onClose).toHaveBeenCalledOnce();
 });
 
@@ -377,7 +379,7 @@ it("New inside disables the kinds that need the server while offline", async () 
   const p = { ...props(), onCreateInside: vi.fn() };
   render(<ContextMenu {...p} menu={noteMenu("b")} />);
   await userEvent.click(screen.getByRole("menuitem", { name: "New inside" }));
-  expect(screen.getByRole("menuitem", { name: "Note" })).toBeEnabled();
+  for (const name of ["Note · Text", "Note · Handwriting", "Note · Canvas"]) expect(screen.getByRole("menuitem", { name })).toBeEnabled();
   expect(screen.getByRole("menuitem", { name: "Upload a file" })).toBeDisabled();
 });
 

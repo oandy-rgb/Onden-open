@@ -8,6 +8,7 @@ import HandwritingPane from "../modules/handwriting/HandwritingPane";
 import { apiFetch, type ContentNode } from "../lib/api";
 import { announceDrawingChangesOf } from "../lib/drawingChanges";
 import { reads } from "../lib/data";
+import { setData } from "../lib/appStore";
 import * as recovery from "../lib/data/writeRecovery";
 import { saveInk } from "../lib/data/inkWriter";
 import { saveNotePages } from "../lib/data/notePagesWriter";
@@ -347,6 +348,21 @@ describe("adding and deleting pages in the 「手寫」 tab (step 3)", () => {
     expect(sheets()).toEqual(["b1", "r1:1", "r1:2", "r1:3", "b2"]);
     expect(Object.keys(lastInk().morePages!.pages).sort()).toEqual(["b2", "r1:2"]);
     expect(lastInk().morePages!.pages["r1:2"]!.doc.strokes.map((s) => s.id)).toEqual(["s-r1:2"]);
+  });
+
+  it("deleting the last PDF page asks about the handwriting that becomes public, in the same question", async () => {
+    const one: NotePages = { version: 1, runs: [{ id: "b2", kind: "blank" }, { id: "r1", kind: "pdf", file: "/api/media/a.pdf", from: 1, to: 1 }] };
+    const view = (layout: string, name: string, pin_order: number) => ({ id: layout, layout, name, pin_order, layout_config: {} });
+    setData((data) => ({ ...data, nodes: [{ ...node, collection_views: [view("handwriting", "Ink", 0), view("content", "Content", 1)] } as never] }));
+    vi.spyOn(reads.modules.website, "noteSiteCarries").mockResolvedValue({ carries: true });
+    await open([{ key: "note_pages", value: encodeNotePages(one) }, { key: "note_ink", value: inked }]);
+    onScreen("r1:1");
+    asked.answer = false;
+    await chooseInMenu("Delete this page…");
+    await waitFor(() => expect(asked.messages).toHaveLength(1));
+    expect(asked.messages[0]).toMatch(/^Delete page 2\? Its handwriting goes with it\. This makes the handwritten pages public/);
+    expect(saveNotePages).not.toHaveBeenCalled();
+    asked.answer = true;
   });
 
   it("deleting a blank page takes its run out of the list", async () => {

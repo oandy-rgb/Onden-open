@@ -12,7 +12,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import { join } from "node:path";
 import { Hono } from "hono";
-import { encodeInk, INK_PAPER_COLOR, type InkDocument } from "@onden/markdown/ink";
+import { blankPageRecord, encodeInk, inkToSvg, noteDoc, INK_PAPER_COLOR, type InkDocument } from "@onden/markdown/ink";
+import { insertBlankPage, pagedNoteShape } from "@onden/markdown/note-pages";
+import { deck as reviewDeck } from "../modules/review/service.js";
 import { apiOnError } from "../httpError.js";
 import { pool, q } from "../db.js";
 import mediaRouter from "../routes/media.js";
@@ -23,6 +25,7 @@ import { purgeDeleted, trashNode } from "../services/nodeTrash.js";
 import { buildPublishPreview } from "../modules/website/publishing/preview.js";
 import { loadServedSite } from "../modules/website/publishing/servedSite.js";
 import { serveHandwritingPages } from "../modules/website/publishing/handwritingPages.js";
+import { siteCarries } from "../modules/website/publishing/drawingEmbeds.js";
 import type { ActorCtx } from "../types.js";
 import { joinDefaultSpace, publishDefaultSpace } from "./helpers/spaceFixtures.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
@@ -262,5 +265,94 @@ describe("serveHandwritingPages", () => {
     expect(nodes[1]!.markdown).toBe("![][ink-page-1]\n\n[ink-page-1]: /api/media/3.svg#ink-page-1");
     expect(nodes[2]!.markdown).toBe("none");
     expect(nodes.every((n) => !("ink_pages" in n))).toBe(true);
+  });
+});
+
+// A note made by 「新增 › 筆記 › 手寫」 keeps its pages in a page list (@onden/markdown pagedNoteShape), with no `ink_data`: the
+// site, its embeds and the review cards draw it all the same, and only it — a 「手寫」 tab beside a note's text stays private.
+describe.skipIf(!isTestDb)("a note born as handwriting pages is drawn like the older notebook (DB)", () => {
+  afterAll(async () => {
+    await q(`DELETE FROM outbox WHERE workspace_id = $1`, [ws]);
+    await q(`DELETE FROM publish_snapshots WHERE workspace_id = $1`, [ws]);
+    await seedQ(`DELETE FROM content_nodes WHERE workspace_id = $1`, [ws]);
+  });
+
+  it("on its own page, in a whole and a quoted embed, and on its review card; a scratch tab beside text is not", async () => {
+    ws = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('Born', $1) RETURNING id::text`, [randomUUID()])).rows[0]!.id;
+    await publishDefaultSpace(ws);
+    actor = { id: (await q<{ id: string }>(`INSERT INTO actors (workspace_id, name, type) VALUES ($1,'Born','human') RETURNING id`, [ws])).rows[0]!.id, name: "Born", role: "admin", type: "human" };
+    await joinDefaultSpace(ws, actor.id, "admin");
+    spaceId = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE workspace_id = $1 AND is_default`, [ws])).rows[0]!.id;
+
+    const paged = async (title: string, markdown: string, showContent: boolean, stroke: string, opts: { unmarked?: boolean; pdfAfter?: boolean } = {}) => {
+      const id = await note(title, markdown, { published: true });
+      // A saved feed article with no 「發布」 either way: not a page of the site, and may still lend its picture.
+      if (opts.unmarked) {
+        await seedQ(`DELETE FROM node_attributes WHERE node_id = $1 AND key = '_published'`, [id]);
+        await seedQ(`UPDATE content_nodes SET source_type = 'rss' WHERE id = $1`, [id]);
+      }
+      const blank = insertBlankPage({ version: 1, runs: [] }, "end")!.pages;
+      // A PDF note with a blank page put in front of its PDF.
+      const pages = opts.pdfAfter ? { ...blank, runs: [...blank.runs, { kind: "pdf" as const, id: "file1", file: "/api/media/x.pdf", from: 1, to: null }] } : blank;
+      const shape = pagedNoteShape({ tabName: "手寫", pages, showContent });
+      const key = pages.runs[0]!.id;
+      const noteInk = encodeInk(noteDoc({ version: 1, carrier: true, order: [key], pages: { [key]: { ...blankPageRecord(key), doc: JSON.parse(ink(stroke)) } } })!);
+      for (const a of [...shape.attributes, { key: "note_ink", value: noteInk }]) {
+        await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type) VALUES ($1,$2,$3,$4,'text')`, [ws, id, a.key, a.value]);
+      }
+      // A note with text has no 「內容」 record until it is moved or hidden: the 「手寫」 tab added to it is just another tab.
+      for (const { layout, ...config } of shape.tabs.filter((tab) => !showContent || tab.layout !== "content")) {
+        await seedQ(`INSERT INTO function_refs (workspace_id, function_id, holder_node_id, instance, config) VALUES ($1,$2,$3,$4,$5)`, [ws, layout, id, randomUUID(), JSON.stringify(config)]);
+      }
+      await seedQ(`INSERT INTO function_refs (workspace_id, function_id, holder_node_id) VALUES ($1,'review',$2)`, [ws, id]);
+      return { id, key };
+    };
+    const born = await paged("Born pages", "", false, "born-stroke");
+    const scratch = await paged("Typed", "typed words", true, "scratch-stroke");
+    // The scratch page of a note that is no page of the site, quoted by a published note.
+    const draft = await paged("Draft", "words", true, "private-scratch-stroke", { unmarked: true });
+    const front = await paged("Pdf front", "", false, "pdf-front-stroke", { pdfAfter: true });
+    // A card on its board and no whiteboard record: the tab row shows the board first, so 「手寫」 is not what opens.
+    const carded = await paged("Carded", "", false, "carded-stroke");
+    await seedQ(`INSERT INTO node_positions (workspace_id, node_id, surface, x, y) VALUES ($1,$2,$3,1,1)`, [ws, born.id, carded.id]);
+    // Nothing drawn, words in a text box and a picture laid on the page.
+    const typed = await paged("Boxed", "", false, "gone");
+    await seedQ(`DELETE FROM node_attributes WHERE node_id = $1 AND key = 'note_ink'`, [typed.id]);
+    const box = { id: "t", x: 60, y: 30, w: 300, text: "boxed words", size: 22, color: "#000000", align: "left", updated_at: "" };
+    for (const [key, value] of [["page_text", { v: 1, pages: { [typed.key]: { boxes: [box] } } }], ["page_images", { v: 1, pages: { [typed.key]: { images: [{ id: "i", src: "/api/media/laid-on-page.png", x: 60, y: 40, w: 200, h: 100 }] } } }]] as const) {
+      await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type) VALUES ($1,$2,$3,$4,'text')`, [ws, typed.id, key, JSON.stringify(value)]);
+    }
+    const quote = (title: string, key: string) => `![[${title}|ink=${key}@50,20,500,200]]`;
+    const host = await note("Host", `![[Born pages]]\n\n${quote("Born pages", born.key)}\n\n![[Typed]]`, { published: true });
+    const quoting = await note("Quoting", [quote("Typed", scratch.key), quote("Draft", draft.key), "![[Draft]]", quote("Pdf front", front.key), "![[Pdf front]]", quote("Carded", carded.key), "![[Carded]]"].join("\n\n"), { published: true });
+    const boxed = await note("Boxed host", quote("Boxed", typed.key), { published: true });
+
+    await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site" });
+    const nodes = await served();
+    expect(mediaOf(nodes.find((n) => n.id === born.id)!.markdown)).toHaveLength(1);
+    const embeds = nodes.find((n) => n.id === host)!.markdown;
+    expect([...embeds.matchAll(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/g)].map((m) => Buffer.from(m[1]!, "base64").toString()))
+      .toEqual([expect.stringContaining("<path"), expect.stringContaining("<path")]);
+    expect(embeds).toContain("[[Typed]]");
+    expect(nodes.find((n) => n.id === scratch.id)!.markdown).toBe("typed words");
+    // None of the draft's or the PDF note's pages is drawn, by a quoted area or whole, and no page of theirs is published.
+    expect(nodes.find((n) => n.id === quoting)!.markdown).not.toContain("data:image");
+    expect(nodes.find((n) => n.id === front.id)!.markdown).toBe("");
+    expect(nodes.find((n) => n.id === carded.id)!.markdown).toBe("");
+    // The quoted text box is drawn; the picture laid on the page is not, and its file is not named by the site.
+    const words = [...nodes.find((n) => n.id === boxed)!.markdown.matchAll(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/g)].map((m) => Buffer.from(m[1]!, "base64").toString());
+    expect(words).toEqual([expect.stringContaining("boxed words")]);
+    expect(words[0]).not.toContain("<image");
+    expect(JSON.stringify((await loadServedSite(ws)).payload)).not.toContain("laid-on-page");
+
+    // Whether the site takes a note along: its own page, or embedded in one.
+    expect(await siteCarries(ws, born.id)).toBe(true);
+    expect(await siteCarries(ws, draft.id)).toBe(true); // not a page, but a published note quotes it
+    const alone = await paged("Alone", "words", true, "alone-stroke", { unmarked: true });
+    expect(await siteCarries(ws, alone.id)).toBe(false);
+
+    const cards = await reviewDeck(actor);
+    expect(inkToSvg(cards.find((c) => c.node_id === born.id)!.ink_data)).toContain("<path");
+    expect(cards.find((c) => c.node_id === scratch.id)!.ink_data).toBeNull();
   });
 });

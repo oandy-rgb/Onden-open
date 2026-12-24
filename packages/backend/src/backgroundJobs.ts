@@ -38,6 +38,10 @@ export interface PeriodicJob {
   stop(): void;
 }
 
+/** One turn of the event loop (a macrotask): long work calls it between two pieces so that a request waiting is served (PGlite in memory answers
+ *  without one). */
+export const nextTurn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
 const running = new Map<string, PeriodicJob>();
 /** Passes that have started and not yet finished. */
 const passesInFlight = new Set<Promise<void>>();

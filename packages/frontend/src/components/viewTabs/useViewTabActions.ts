@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { CONTENT_LAYOUT, HANDWRITING_LAYOUT } from "@onden/markdown/contract";
 import { canvasWriter, viewWriter, type ViewInput, type ViewOwner } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { reloadOwnerViews, type SavedView } from "../../lib/ownerViews";
@@ -38,6 +39,14 @@ export function useViewTabActions(owner: ViewOwner, tabs: readonly ViewTab[], vi
     }
   }, [owner]);
 
+  /** What to ask before this change to a note's tabs puts its handwritten pages on the public site (lib/handwritingPublic),
+   *  or null. `after`: the tab records as the change leaves them. */
+  const publicWarning = useCallback(async (after: ReadonlyArray<Partial<SavedView>>) => {
+    if (owner.kind !== "node" || !after.some((view) => view.layout === HANDWRITING_LAYOUT)) return null;
+    const { handwritingGoesPublic } = await import("../../lib/handwritingPublic");
+    return handwritingGoesPublic(owner.id, { views }, { views: after });
+  }, [owner, views]);
+
   const create = useCallback(
     (input: ViewInput) => run(() => viewWriter.create(owner, input)),
     [owner, run],
@@ -52,10 +61,9 @@ export function useViewTabActions(owner: ViewOwner, tabs: readonly ViewTab[], vi
       });
       return;
     }
-    await run(() => viewWriter.create(owner, {
-      name: freeViewName(t("Canvas"), takenNames), layout: "canvas", visible_fields: [], pin_order: tabs.length,
-    }));
-  }, [owner, run, t, takenNames, tabs.length, whiteboard]);
+    // No place named: the server puts a new tab last, and a board that already shows stays where it is.
+    await run(() => viewWriter.create(owner, { name: freeViewName(t("Canvas"), takenNames), layout: "canvas", visible_fields: [] }));
+  }, [owner, run, t, takenNames, whiteboard]);
 
   /** 「內容」 shows again, last among the tabs (its text was never touched). */
   const addContent = useCallback(
@@ -70,11 +78,15 @@ export function useViewTabActions(owner: ViewOwner, tabs: readonly ViewTab[], vi
   const rename = useCallback(async (tab: ViewTab, name: string) => {
     const next = name.trim();
     if (!next || next === tab.name) return;
+    // Tabs of an equal place are ordered by name, so a new name can change what opens. (A board without a record gets
+    // one where it stands.)
+    const warning = tab.view ? await publicWarning(views.map((view) => view === tab.view ? { ...view, name: next } : view)) : null;
+    if (warning && !(await confirmDialog(warning.message, { confirmLabel: t("Rename") }))) return;
     await run(async () => {
       if (tab.view) await viewWriter.update(owner, tab.view.id, { name: next });
       else await viewWriter.create(owner, { name: freeViewName(next, takenNames), layout: "canvas", visible_fields: [] });
     });
-  }, [owner, run, takenNames]);
+  }, [owner, run, t, takenNames, views, publicWarning]);
 
   /** Remove a tab. A view goes (its notes stay); the whiteboard only stops
    *  showing as a tab (its board and cards stay). `afterConfirm` runs once the
@@ -82,15 +94,23 @@ export function useViewTabActions(owner: ViewOwner, tabs: readonly ViewTab[], vi
   const remove = useCallback(async (tab: ViewTab, afterConfirm?: () => void): Promise<boolean> => {
     // 「內容」: the question, the hidden record and the offline check live in lib/contentTab, which loads only here.
     if (tab.kind === "content") {
+      const hidden = { layout: CONTENT_LAYOUT, name: "Content", pin_order: tabs.length, ...tab.view, layout_config: { ...tab.view?.layout_config, hidden: true } };
+      const warning = await publicWarning([...views.filter((view) => view !== tab.view), hidden]);
       const hid = await run(() => import("../../lib/contentTab").then((mod) => mod.hideContentTab({
-        owner, record: tab.view, takenNames, pinOrder: tabs.length, online, confirm: confirmDialog, afterConfirm,
+        owner, record: tab.view, takenNames, pinOrder: tabs.length, online, confirm: confirmDialog, afterConfirm, warning: warning?.message,
       })));
       return hid === true;
     }
+    // A view or the whiteboard that stood in front of 「手寫」 can be what kept its pages private.
+    const left = views.filter((view) => view !== tab.view);
+    // The whiteboard is hidden, not removed: its record stays (or is made), and says so.
+    const warning = await publicWarning(tab.kind === "canvas"
+      ? [...left, { ...tab.view, layout: "canvas", layout_config: { ...tab.view?.layout_config, hidden: true } }]
+      : left);
     const message = tab.kind === "canvas"
       ? t("Remove the “{name}” tab? The board and its cards stay; only the tab goes.", { name: tab.name })
       : t("Delete the view “{name}”? The notes stay; only this way of showing them goes.", { name: tab.name });
-    const ok = await confirmDialog(message, { confirmLabel: tab.kind === "view" ? t("Delete") : t("Remove"), danger: true });
+    const ok = await confirmDialog([message, warning?.message].filter(Boolean).join(" "), { confirmLabel: tab.kind === "view" ? t("Delete") : t("Remove"), danger: true });
     if (!ok) return false;
     afterConfirm?.();
     await run(async () => {
@@ -105,7 +125,7 @@ export function useViewTabActions(owner: ViewOwner, tabs: readonly ViewTab[], vi
     });
     return true;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- storeWhiteboard only reads values already listed
-  }, [owner, run, t, takenNames, tabs, online]);
+  }, [owner, run, t, takenNames, tabs, views, online, publicWarning]);
 
   /** Drop `tab` at `index` among the tabs. 「內容」 leaving the front for the first time makes its record first (lib/contentTab:
    *  that needs the server); without it nothing moves, so the row never shows an order half written. */
@@ -113,6 +133,13 @@ export function useViewTabActions(owner: ViewOwner, tabs: readonly ViewTab[], vi
     const changes = reorderTabs(tabs, tab.key, index);
     if (changes.length === 0) return;
     const content = changes.find(({ tab: moved }) => isUnstoredContent(moved));
+    const placed = new Map(changes.flatMap(({ tab: moved, pinOrder }) => (moved.view ? [[moved.view.id, pinOrder] as const] : [])));
+    const after: Array<Partial<SavedView>> = views.map((view) => ({ ...view, pin_order: placed.get(view.id) ?? view.pin_order }));
+    for (const { tab: moved, pinOrder } of changes) {
+      if (!moved.view) after.push({ layout: moved.kind === "content" ? CONTENT_LAYOUT : "canvas", name: moved.kind === "content" ? "Content" : "Canvas", pin_order: pinOrder });
+    }
+    const warning = await publicWarning(after);
+    if (warning && !(await confirmDialog(warning.message, { confirmLabel: warning.moveLabel }))) return;
     await run(async () => {
       if (content) {
         const placed = await import("../../lib/contentTab").then((mod) => mod.placeContentTab({ owner, takenNames, pinOrder: content.pinOrder, online }));
@@ -125,31 +152,19 @@ export function useViewTabActions(owner: ViewOwner, tabs: readonly ViewTab[], vi
       }
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps -- storeWhiteboard only reads values already listed
-  }, [owner, run, tabs, takenNames, online]);
+  }, [owner, run, tabs, views, takenNames, online, publicWarning]);
 
-  /** 「Make a variation…」: a copy of a view's settings, right after it, named
-   *  as the original is (a free name; the settings rename it once they change
-   *  what sets it apart). Resolves to the new view's id; null when refused. */
+  /** 「Make a variation…」: a copy of a view's settings, last among the tabs like any new one (the server places it: a
+   *  copy put in front could be what the published site shows), named as the original is (a free name; the settings
+   *  rename it once they change what sets it apart). Resolves to the new view's id; null when refused. */
   const duplicate = useCallback(async (tab: ViewTab): Promise<string | null> => {
     const source = tab.view;
     if (!source || tab.kind !== "view") return null;
-    // The tabs after the source make room; the unstored 「內容」 is always first, so it is never one of them.
-    const movable = tabs.filter((candidate) => !isUnstoredContent(candidate));
-    const at = movable.findIndex((candidate) => candidate.key === tab.key) + 1;
-    return run(async () => {
-      const id = await viewWriter.create(owner, {
-        name: freeViewName(source.name, takenNames), layout: source.layout, filters: source.filters, sorts: source.sorts,
-        group_by: source.group_by, visible_fields: source.visible_fields, layout_config: source.layout_config, pin_order: at,
-      });
-      // The tabs after the source make room: each moves one place on.
-      for (const [offset, later] of movable.slice(at).entries()) {
-        if (later.view) await viewWriter.update(owner, later.view.id, { pin_order: at + 1 + offset });
-        else await storeWhiteboard({ pin_order: at + 1 + offset });
-      }
-      return id;
+    return create({
+      name: freeViewName(source.name, takenNames), layout: source.layout, filters: source.filters, sorts: source.sorts,
+      group_by: source.group_by, visible_fields: source.visible_fields, layout_config: source.layout_config,
     });
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- storeWhiteboard only reads values already listed
-  }, [owner, run, tabs, takenNames]);
+  }, [create, takenNames]);
 
   return { busy, takenNames, create, addWhiteboard, addContent, rename, remove, move, duplicate };
 }

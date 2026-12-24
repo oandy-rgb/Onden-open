@@ -3,7 +3,7 @@
 // named below with why it does not need to. Derived from the code, any HTTP method:
 //   1. what reaches out (the roots): safeFetch (services/safeFetch.ts, the one gate for the app's own fetches) and the global fetch; a GitHub
 //      client (`new Octokit…`: the backup push and the site push); `sendNotification` on the `web-push` import (a push notification); the dynamic import of
-//      @huggingface/transformers (services/embedder.ts: it downloads the model on first use); better-auth's handler (`auth.handler`: a social
+//      @huggingface/transformers (services/embedder.ts: it runs a model already on disk; its own downloading is off); better-auth's handler (`auth.handler`: a social
 //      sign-in exchanges its code with the provider);
 //   2. what reaches out LATER: `drainOutbox(…)` (it runs queued work at once, in the same request's async context), and `enqueueEffect` of a
 //      kind whose `perform` reaches out — the kinds are derived from every `{ kind, perform }` object (an outbox effect's definition); a kind
@@ -44,7 +44,7 @@ const OWNER_DESTINATIONS: Record<string, string> = {
   pages_push: "the owner's GitHub Pages repository, set in the publish settings by a person (website/publishing/githubPages.ts)",
   site_rebuild: "rebuilds the owner's site and pushes it to that same repository",
   site_bundle: "crawls this server's own frontend to store the site's copy",
-  embed: "the embedding model, fixed in code (embedder.ts LOCAL_MODEL), downloaded once",
+  embed: "runs a model already on this server (embedder.ts switches the runtime's own downloading off)",
   embed_backfill: "the same model",
   agent_session_run: "the AI provider of the person's own key; queued only by starting an AI, which refuses a session (aiSessionStart)",
 };

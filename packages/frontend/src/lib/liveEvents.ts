@@ -1,4 +1,5 @@
 import { getApiBase } from "./api";
+import { deviceId } from "./deviceId";
 import { registerModuleState } from "./moduleState";
 
 // The live stream — subscribe to the backend's blind-tick SSE stream
@@ -111,7 +112,8 @@ function connect(): void {
   try {
     // withCredentials: the stream is auth-gated by the same session cookie as
     // every other /api route.
-    es = new EventSource(`${getApiBase()}/api/events/stream`, { withCredentials: true });
+    // `device`: an EventSource sends no headers, and Settings › My devices counts this browser's tabs as one row (backend services/myDevices.ts)
+    es = new EventSource(`${getApiBase()}/api/events/stream?device=${deviceId()}`, { withCredentials: true });
   } catch {
     scheduleReconnect();
     return;

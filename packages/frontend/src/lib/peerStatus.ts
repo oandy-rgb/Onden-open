@@ -6,7 +6,8 @@
 //   deviceSentence(device)               one device on the server's list (backend services/peerAdmission.ts listMyDevices)
 //   hubTrouble(sync)                     which way back the desktop's screen offers when its syncing stopped for good (§3.5, §3.6): join again, or for a
 //                                        restored server also rebuild it from this computer; null when nothing but waiting or 「現在同步」 helps
-import type { HubSync, MyDevice } from "./data";
+import type { HubSync } from "./data";
+import type { PeerDevice } from "@onden/markdown/contract";
 import { t } from "./i18n";
 import { displayTitle } from "./noteLabel";
 import { agoLabel, compactWhenLabel } from "./timeLabels";
@@ -92,7 +93,7 @@ export function hubSyncSentence(sync: HubSync, now: number = Date.now()): string
 
 /** One device on the server's list, as this server last saw it (the server never calls a device, so "cannot reach" is not something it knows).
  *    deviceSentence({ standing: "synced", lastSyncAt: "…", … })   // "Synced · 3 minutes ago" */
-export function deviceSentence(device: Pick<MyDevice, "standing" | "lastSyncAt" | "refusal" | "stuckOn">, now: number = Date.now()): string {
+export function deviceSentence(device: Pick<PeerDevice, "standing" | "lastSyncAt" | "refusal" | "stuckOn">, now: number = Date.now()): string {
   switch (device.standing) {
     case "joining": return t("Added, not finished taking the notes yet.");
     case "two_copies": return t("There may be two copies of this device, or its data was put back to an earlier time. Syncing stopped: remove it, and add it again.");

@@ -11,7 +11,9 @@ import { MARK_TOOL, PdfMarkLayer, PdfPageBackground, usePdfDocument, usePdfPageS
 import { confirmDialog } from "../../components/ConfirmDialog";
 import type { OpenBook, PageList } from "./openBook";
 import { writeErrors, type InkSaveOptions } from "../../lib/data";
-import { addToast } from "../../lib/appStore";
+import { addToast, getNode } from "../../lib/appStore";
+import { handwritingGoesPublic } from "../../lib/handwritingPublic";
+import { storedViewsOf } from "../../lib/ownerViews";
 import { t as translate, useT } from "../../lib/i18n";
 import { buildNoteBook, pagesToStore, type FileState } from "./notePagesBook";
 import { removePageFromLayers } from "./pageLayers";
@@ -131,8 +133,19 @@ export default function NotePagesBook({ nodeId, book: shared, pageList, readOnly
     const number = numberOf(key);
     const listed = !bookRef.current.unlisted.has(key);
     void (async () => {
+      // Deleting the last page of a PDF can make the note's blank pages public (@onden/markdown noteHandwriting): the same question says it.
+      const current = pageList.snapshot().list;
+      const shapeOf = bookRef.current.entries.get(key)?.pdf;
+      const counted = shapeOf ? states[shapeOf.file] : undefined;
+      const without = listed && shapeOf ? removeNotePage(current, key, Object.keys(stored.pages), counted?.status === "ready" ? counted.shape.count : null) : null;
+      let warning: { message: string } | null = null;
+      if (without) {
+        const node = getNode(nodeId);
+        const views = node ? storedViewsOf(node) : [];
+        warning = await handwritingGoesPublic(nodeId, { views, note_pages: encodeNotePages(current) }, { views, note_pages: encodeNotePages(without) });
+      }
       const ok = await confirmDialog(
-        number === null ? translate("Delete this page? Its handwriting goes with it.") : translate("Delete page {n}? Its handwriting goes with it.", { n: number }),
+        [number === null ? translate("Delete this page? Its handwriting goes with it.") : translate("Delete page {n}? Its handwriting goes with it.", { n: number }), warning?.message].filter(Boolean).join(" "),
         { title: translate("Delete page"), confirmLabel: translate("Delete page"), danger: true },
       );
       if (!ok || !surface.current || pageList.replacedPdf()) return;

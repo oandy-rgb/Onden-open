@@ -9,7 +9,7 @@ type Ink = { strokes: Array<Record<string, unknown>>; erased: Record<string, unk
 test("INK-01: quick leave, refusal, offline, tool settings, redo", async ({ page, context }) => {
   test.setTimeout(300_000);
   const out: Record<string, unknown> = {};
-  const inkDoc = async (id: string): Promise<Ink | null> => { const at = await (await page.request.get(`/api/nodes/${id}/attributes`)).json(); const list = Array.isArray(at) ? at : at.attributes ?? []; const raw = list.find((a: { key: string }) => a.key === "ink_data")?.value; return raw ? JSON.parse(raw) : null; };
+  const inkDoc = async (id: string): Promise<Ink | null> => { const at = await (await page.request.get(`/api/nodes/${id}/attributes`)).json(); const list = Array.isArray(at) ? at : at.attributes ?? []; const raw = list.find((a: { key: string }) => a.key === "note_ink")?.value; if (!raw) return null; const d = JSON.parse(raw); const sheets = [d, ...Object.values<{ doc: Ink }>(d.morePages?.pages ?? {}).map((p) => p.doc)]; return { strokes: sheets.flatMap((p) => p.strokes), erased: {} }; };
   const count = async (id: string) => (await inkDoc(id))?.strokes.length ?? 0;
   const newInk = async () => {
     await ready(page, "/?view=notes"); await page.waitForTimeout(800);

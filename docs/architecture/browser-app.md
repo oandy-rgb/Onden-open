@@ -140,6 +140,10 @@ worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（�
 | IndexedDB | OPFS 不能用（舊 Safari、部分無痕視窗、被拒）；測試用 `?store=indexeddb` 在任何瀏覽器強制走這條路 | 同一個 object store：映像在 `image`（gzip，約 6 MiB；IDB 寫大值慢），紀錄在 `change-0000000001`…；新映像、清掉紀錄、在 `database` 放墓碑是同一個交易，每筆紀錄一個交易（`durability: "strict"`、用 `add`）。資料庫版本不變（仍是 1）：舊版 App 要能打開資料庫、讀到墓碑而失敗，而不是打不開資料庫就當成「沒地方存」照樣跑 |
 | 無 | 兩者都不行 | 介面直說「這個瀏覽器沒有提供保存的地方，請下載備份」；從不宣稱已保存 |
 
+**哪些地方會走到 IndexedDB**（#2565，讀程式推得，除 Chromium 強制模式外沒有實跑）：只有用瀏覽器版建置的地方，也就是瀏覽器版網站與 Android「本機版」APK（`android-apk.yml` 的 `local`）。桌面 App 跑自己的後端行程、伺服器版與 Android「server」版連伺服器，都不走這裡。選哪個是每次開啟時偵測（`openSnapshotStore`）：能用 OPFS 就走 OPFS；有 Web Locks 但 OPFS 用不了時走 IndexedDB（沒有 OPFS 的較舊版本、部分無痕視窗、被設定關掉，或那一次開啟 OPFS 出錯）。沒有 Web Locks 的瀏覽器與區網 http 兩者都不走，不打開存的資料（§3）。兩次開啟選到不同位置時最後的修改會遺失（PR #3231 的審查已重現，尚未修）。某台裝置實際走哪條，看診斷資訊的「儲存方式」（「檔案空間」＝OPFS、「資料庫空間」＝IndexedDB）。
+
+`?store=indexeddb` 只是測試旗標：頁面會把它從網址收掉，所以測試每次重開都要自己帶上（`smoke.mjs` 的 `base`、`addressOf`），裸的 `reload()` 會打開 OPFS。
+
 **讀回來一定是某一次存檔時的資料庫，不會半新半舊**（`snapshotStore.ts` 檔頭）：
 
 - 紀錄有 CRC、映像世代與序號：讀到第一筆缺了、寫到一半（CRC 不符）、世代不對或序號跳號的就停，之後的都不用；下次附加前先把檔案截到最後一筆完整紀錄的結尾。
@@ -457,7 +461,7 @@ npm run scan:browser        # 只掃描建置結果，不複製
   | `worker.meta.json` 裡的 `/home/user/Onden/…` | esbuild 的建置副產品，**真的**含這台機器的路徑 | 不發布（`notPublished`）；掃描也不看它 |
   新增的排除要改 `browserReleaseScan.mjs` 並附理由；沒有「全部放行」的開關。守門測試 `browserRelease.guard.test.ts`（10 個）涵蓋掃描與發布腳本的各個拒絕與成功情況。
 - **子路徑修正（這一批找到的真問題）**：PGlite 的 contrib 擴充（`pgcrypto`、`pg_trgm`）在打包後的 `worker.js` 裡以 `new URL("../pgcrypto.tar.gz", import.meta.url)` 取檔（2026-11-30 起建置時連檔名一起改成 `pgcrypto.bin`、`pg_trgm.bin`、`vector.bin`，並在建置最後檢查沒有會被 fetch 的 `.gz`：`scripts/browserNoGzFetch.mjs`），`../` 在 `/onden/worker.js` 會跳出子路徑，第 2 批只在根目錄測過所以沒發現。建置時把這三處（`pgcrypto`、`pg_trgm`、`vector`）改成 `./`（`build-browser.mjs`，只准剛好三處，數量變了就讓建置失敗而不是讓頁面壞掉）。冒煙 e2e 現在固定在 `/onden-trial/` 子路徑跑一遍。
-- 發布位置要 HTTPS（OPFS、Web Locks 需要安全來源；`localhost` 也算）。不是硬性擋下：從區網位址用 http 開也會啟動（存檔退回 IndexedDB、少了跨分頁鎖），但那裡的 worker 沒有 `crypto.randomUUID`，所以 worker 的第一個 import（`browser/env.ts`）先裝上 `@onden/markdown` 的 `installUuidPolyfill`，和頁面（`bootApp.ts`）一樣，否則每一筆寫入都會丟錯。純靜態：不需要伺服器程式，只有 `.wasm` 要 `application/wasm`（GitHub Pages 預設就是）。
+- 發布位置要 HTTPS（OPFS、Web Locks 需要安全來源；`localhost` 也算）。從區網位址用 http 開沒有 Web Locks，不打開存的資料，只能「暫時試用」（§3）；那裡的 worker 沒有 `crypto.randomUUID`，所以 worker 的第一個 import（`browser/env.ts`）先裝上 `@onden/markdown` 的 `installUuidPolyfill`，和頁面（`bootApp.ts`）一樣，否則每一筆寫入都會丟錯。純靜態：不需要伺服器程式，只有 `.wasm` 要 `application/wasm`（GitHub Pages 預設就是）。
 - 快取規則（2026-12-11）：建置最後寫出 `_headers`（`scripts/browserCacheHeaders.mjs`；Cloudflare Pages 讀它，其他靜態主機忽略）：`assets/` 底下檔名帶內容雜湊的檔案快取一年；頁面、`worker.js`、`snapshot.bin`、wasm 等檔名不變的檔案逐一列出、每次都要問。逐檔列而不用萬用規則，因為主機會把所有符合的規則合起來。守門：`browserCacheHeaders.guard.test.ts`。
 
 ## 14. 圖片與檔案（第 4 批）

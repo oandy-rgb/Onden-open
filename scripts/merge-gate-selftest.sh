@@ -12,8 +12,9 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 git init -q --bare "$work/origin.git"
 git init -q -b main "$work/repo" && cd "$work/repo" || exit 1
 mkdir -p scripts/ci && cp "$here/scripts/ci/mergeGate.sh" "$here/scripts/ci/greenRunLib.sh" "$here/scripts/ci/knownRedGate.mjs" "$here/scripts/ci/knownRedLib.mjs" \
-  "$here/scripts/ci/mustFixLib.mjs" "$here/scripts/ci/guardTiers.json" "$here/scripts/ci/must-fix-on-main.json" scripts/ci/ \
+  "$here/scripts/ci/mustFixLib.mjs" "$here/scripts/ci/mainsOwnLib.mjs" "$here/scripts/ci/guardTiers.json" "$here/scripts/ci/must-fix-on-main.json" scripts/ci/ \
   && cp "$here/scripts/ratchetLib.mjs" "$here/scripts/uiChangeLib.mjs" "$here/scripts/prLines.mjs" "$here/scripts/changesLib.mjs" scripts/
+echo '{ "entries": [] }' > scripts/ci/known-red-on-main.json
 echo a > a.txt && git add -A && git commit -qm base
 git remote add origin "$work/origin.git" && git push -q origin main
 git checkout -qb pr && echo b > b.txt && git add b.txt && git commit -qm pr
@@ -34,6 +35,9 @@ case "$*" in
   # The guard lane's tiers verdict (artifact 21, guard-lane-tiers), unless a case removed it.
   *"artifacts?per_page=100&name=guard-lane-tiers"*) cat "$d/laneart" 2>/dev/null || true ;;
   *"actions/artifacts/21/zip"*) cat "$d/lane.zip" ;;
+  # The replays on the merge base (artifact 31, mains-own), when a case made them.
+  *"artifacts?per_page=100&name=mains-own"*) [ ! -f "$d/proof.zip" ] || echo 31 ;;
+  *"actions/artifacts/31/zip"*) cat "$d/proof.zip" ;;
   # Open PRs: PR 7 alone unless a case wrote the list (number and head per line). One page; the second is empty.
   *"pulls?state=open&per_page=100&page=1 "*) if [ -f "$d/open" ]; then cat "$d/open"; else echo "7 $(cat "$d/head")"; fi ;;
   *"pulls?state=open"*) ;;
@@ -43,6 +47,7 @@ case "$*" in
   *"issues/5/comments"*) cat "$d/comment" ;;
   *"actions/workflows/ci.yml/runs"*"select(.head_commit.message"*) cat "$d/ptree" ;;
   *"actions/workflows/ci.yml/runs"*) echo "1 abc $(cat "$d/ptree")" ;;
+  "api repos/"*"actions/runs/1 --jq .head_sha") echo pub ;;
   # The jobs with their steps (the known-red judgement) before the tab list (greenRunLib.sh).
   *"actions/runs/1/jobs?per_page=100&filter=latest"*) cat "$d/jobsjson" ;;
   *"actions/runs/1/jobs"*) cat "$d/jobs" ;;
@@ -74,7 +79,7 @@ green() {
 }
 reset_base() {
   echo tree1 > "$FAKE_GH/ptree"; green > "$FAKE_GH/jobs"; echo "$head" > "$FAKE_GH/head"; echo false > "$FAKE_GH/draft"; echo main > "$FAKE_GH/base"
-  rm -f "$FAKE_GH/artifacts" "$FAKE_GH/artifact.zip" "$FAKE_GH/issues"; jobsjson > "$FAKE_GH/jobsjson"
+  rm -f "$FAKE_GH/artifacts" "$FAKE_GH/artifact.zip" "$FAKE_GH/issues" "$FAKE_GH/proof.zip"; jobsjson > "$FAKE_GH/jobsjson"
   printf '審查結論：可合併\n已知缺口：無\n' > "$FAKE_GH/comment"
   echo 2026-12-10T08:00:00Z > "$FAKE_GH/created"
   echo 21 > "$FAKE_GH/laneart"; lanezip '[]'
@@ -89,7 +94,8 @@ reset() { reset_base; }
 # given the failed step a case names in `failedstep` (none: the job is red with no step named).
 jobsjson() {
   node -e 'const [jobs, step] = process.argv.slice(1); console.log(JSON.stringify({ jobs: jobs.split("\n").filter(Boolean).map((l) => {
-    const [conclusion, name] = l.split("\t"); return { name, conclusion, steps: conclusion === "failure" && step ? [{ name: step, conclusion: "failure" }] : [] }; }) }))' \
+    const [conclusion, name] = l.split("\t"); const kept = name.startsWith("Is each red") ? [{ name: "Keep the verdicts", conclusion: process.env.KEPT || "success" }] : [];
+    return { name, conclusion, steps: conclusion === "failure" && step ? [{ name: step, conclusion: "failure" }] : kept }; }) }))' \
     "$(cat "$FAKE_GH/jobs")" "$(cat "$FAKE_GH/failedstep" 2>/dev/null)"
 }
 failures=0
@@ -270,6 +276,67 @@ git checkout -q main && writelist "$(day -2)" && git commit -qam "the entry is p
 reset; trainl
   expect refuse "an expired entry stops every train, even a green one" "到期"
 tested=$saved; rm -f "$FAKE_GH/failedstep"; git checkout -q main && git reset -q --hard "$pre" && git push -q -f origin main && git push -q -f origin "$head:refs/pull/7/head"
+# 「Is every red main's own?」 (scripts/ci/mainsOwnLib.mjs): a random-seed test red on main, not on the list, replayed by CI on the
+# merge base. Switched off the gate says what it would accept and refuses; switched on it merges and writes the red into the list.
+P=packages/backend/src/test/receivedDerivation.integration.test.ts
+PID="$P > received > derives"
+PMSG=$'AssertionError: expected 3 to equal 4\n    at /home/runner/work/x/x/packages/backend/src/test/receivedDerivation.integration.test.ts:12:5'
+git checkout -q main && git reset -q --hard "$pre" && mkdir -p packages/backend/src/test && echo '{}' > packages/backend/package.json \
+  && echo 'import { x } from "../x.js";' > "$P" && echo 'export const x = 1;' > packages/backend/src/x.ts && git add -A && git commit -qm "a random-seed test red on main" \
+  && git push -q -f origin main && mainp=$(git rev-parse HEAD)
+own_train() { # own_train [file the PR changes]: PR 7 on that main, then the train; sets $tested
+  git checkout -q -- scripts/ci/mainsOwnLib.mjs && git checkout -q -B own7 "$mainp" && echo n > n.txt && { [ -z "${1:-}" ] || echo "// changed" >> "$1"; } && git add -A && git commit -qm "pr 7" \
+    && git push -q -f origin "HEAD:refs/pull/7/head" && git rev-parse HEAD > "$FAKE_GH/head" \
+    && git checkout -q -B owntrain "$mainp" && git merge -q --no-ff --no-edit own7 && tested=$(git rev-parse HEAD) && git checkout -q main
+  [ "$on" = false ] || switch_on
+}
+own_red() { # own_red <message of the two replays> [replayed status]
+  [ "${3:-success}" = none ] || printf '%s\tIs each red main'\''s own? — replay on the merge base\n' "${3:-success}" >> "$FAKE_GH/jobs"
+  redrun "$PID" "$PMSG"
+  local d; d=$(mktemp -d)
+  (cd "$d" && unzip -q "$FAKE_GH/artifact.zip" && node -e 'const fs = require("fs"); const r = JSON.parse(fs.readFileSync("backend-postgres.json"));
+    Object.assign(r.onden, { runId: "1", sha: process.env.FORGED || "pub", seeds: { props: 1750571127, order: 7 }, db: "pglite" }); fs.writeFileSync("backend-postgres.json", JSON.stringify(r))' \
+    && zip -q again.zip backend-postgres.json) && mv "$d/again.zip" "$FAKE_GH/artifact.zip"
+  node -e 'const [test, msg, status, base] = process.argv.slice(1); const run = { status, broken: false, messages: status === "failed" ? [msg] : [] };
+    console.log(JSON.stringify({ runId: "1", sha: process.env.FORGED || "pub", base: { sha: "publicbase", subject: "同步：私人庫 " + base.slice(0, 9) + "（origin/main）" },
+      reds: [{ job: "Backend — real Postgres (4/12)", test, seed: 1750571127, order: 7, db: "pglite", testFileSame: true, runs: [run, run] }] }))' \
+    "$PID" "$1" "${2:-failed}" "$mainp" > "$d/mains-own.json"
+  (cd "$d" && zip -q proof.zip mains-own.json) && mv "$d/proof.zip" "$FAKE_GH/proof.zip" && rm -rf "$d"
+}
+switch_on() { sed -i 's/^export const MAINS_OWN_ACCEPTS = false;/export const MAINS_OWN_ACCEPTS = true;/' scripts/ci/mainsOwnLib.mjs; }
+# The switch is a tracked file: the cases flip it in the work tree only, after the train's commits are made.
+saved=$tested; on=false
+reset; own_train; own_red "$PMSG"
+  expect refuse "(f) switched off: a red that main has too is still refused, and the gate says it would accept it" "會放行：$P"
+on=true
+reset; own_train; own_red "$PMSG"
+  expect pass "(f) switched on: the red main has too is let through" "main 自己的紅，放行"
+reset; own_train; own_red "$PMSG"; rm "$FAKE_GH/proof.zip"
+  expect refuse "(f) switched on, no replay proof in the run" "沒有重放證明"
+reset; own_train; own_red "$PMSG" failed failure
+  expect refuse "(f) switched on, a proof whose job did not end green (someone else's artifact of that name)" "沒有重放證明"
+reset; own_train; KEPT=skipped own_red "$PMSG"
+  expect refuse "(f) switched on, the replay job uploaded nothing: an artifact of that name is someone else's" "沒有重放證明"
+reset; own_train; FORGED=other own_red "$PMSG"
+  expect refuse "(f) switched on, results and proof agree on a commit that is not the run's head (the symlink forgery)" "同一個 commit"
+reset; own_train scripts/ci/mustFixLib.mjs; own_red "$PMSG"
+  expect refuse "(f) switched on, the batch changes a script the replay program imports" "CI、守門規則或測試輔助檔"
+reset; own_train; own_red "$PMSG" passed
+  expect refuse "(f) switched on, main is green on replay" "main is green"
+reset; own_train; own_red "TypeError: x is not a function"
+  expect refuse "(f) switched on, main is red another way" "cannot tell"
+reset; own_train packages/backend/src/x.ts; own_red "$PMSG"
+  expect refuse "(f) switched on, but the batch touches the test's area" "改到它的範圍"
+reset; own_train "$P"; own_red "$PMSG"
+  expect refuse "(f) switched on, but the test file differs from main's" "不一樣"
+reset; own_train; own_red "$PMSG"
+  out=$(bash scripts/ci/mergeGate.sh --merge "$tested" 7 2>&1); code=$?; git fetch -q origin main
+  if [ $code -eq 0 ] && printf '%s' "$out" | grep -q "ok 7" && grep -q '^open' "$FAKE_GH/issues" 2>/dev/null \
+    && git show origin/main:scripts/ci/known-red-on-main.json | grep -q 'PROPS_SEED=1750571127' && git show origin/main:scripts/ci/known-red-on-main.json | grep -q 'actions/runs/1 '; then
+    echo "ok   (f) --merge writes the let-through red into main's known-red list, with seed, run link and issue"
+  else echo "FAIL (f) --merge writes the let-through red into main's known-red list (exit $code)"; printf '%s\n' "$out" | sed 's/^/     /'; failures=$((failures + 1)); fi
+on=false; git checkout -q -- scripts/ci/mainsOwnLib.mjs
+tested=$saved; rm -f "$FAKE_GH/failedstep" "$FAKE_GH/proof.zip"; git checkout -q main && git reset -q --hard "$pre" && git push -q -f origin main && git push -q -f origin "$head:refs/pull/7/head"
 # The two tiers (owner 2026-12-10; scripts/ci/guardTiers.json, scripts/ci/mustFixLib.mjs). The PR is PR 7 as at the start (b.txt).
 LEDGER=scripts/ci/must-fix-on-main.json
 FE="Frontend — lint · typecheck · unit · build"
@@ -336,7 +403,7 @@ reset
 tiers=$work/tiers; git init -q --bare "$work/tiers-origin.git" && git init -q -b main "$tiers" && (
   cd "$tiers" || exit 1
   mkdir -p scripts/ci .github/workflows
-  cp "$here/scripts/ci/guardTiers.mjs" "$here/scripts/ci/mustFixLib.mjs" "$here/scripts/ci/knownRedLib.mjs" "$here/scripts/ci/guardTiers.json" "$here/scripts/ci/must-fix-on-main.json" scripts/ci/
+  cp "$here/scripts/ci/guardTiers.mjs" "$here/scripts/ci/mustFixLib.mjs" "$here/scripts/ci/knownRedLib.mjs" "$here/scripts/ci/mainsOwnLib.mjs" "$here/scripts/ci/guardTiers.json" "$here/scripts/ci/must-fix-on-main.json" scripts/ci/
   cp "$here/scripts/ratchetLib.mjs" "$here/scripts/guard-lane.sh" scripts/ && cp "$here"/.github/workflows/*.yml .github/workflows/
   node -e 'for (const f of Object.keys(require(process.argv[1]).guardTests)) { require("fs").mkdirSync(require("path").dirname(f), { recursive: true }); require("fs").writeFileSync(f, ""); }' "$PWD/scripts/ci/guardTiers.json"
   git add -A && git commit -qm base && git remote add origin "$work/tiers-origin.git" && git push -q origin main

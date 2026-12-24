@@ -285,13 +285,9 @@ async function adoptStoredSnapshot(): Promise<void> {
     // The page shows what this database held (the deltas it applied), not what the stored one holds: continue
     // the sync from the earlier of the two cursors, so the next sync hands the page the changes between.
     const shown = db ? eventCursorIn(db) : null;
-    if (shown === null) {
-      // This page loaded nothing from its own copy: the stored one is news to it, whatever it says about its last
-      // whole download. Without that stamp the next reconnect downloads the whole workspace.
-      fresh.run("DELETE FROM sync_state WHERE key='full_refresh_at'");
-    } else if (shown < (eventCursorIn(fresh) ?? shown)) {
+    if (shown !== null && shown < (eventCursorIn(fresh) ?? shown)) {
       fresh.run("UPDATE sync_state SET value=? WHERE key='last_event_id'", [String(shown)]);
-    } else if (shown > (eventCursorIn(fresh) ?? shown)) {
+    } else if (shown !== null && shown > (eventCursorIn(fresh) ?? shown)) {
       // The other way round: the stored copy is older than what this page applied, and the page may already be
       // waiting for an answer asked from its own, later cursor. Applied here, that answer would move the cursor past
       // the changes in between, and no later sync would bring them. So the next request starts from the stored
@@ -536,6 +532,7 @@ function storedJson<R>(column: unknown, fallback: R): R {
 
 async function loadBootstrapCore(listOnly: boolean): Promise<(Bootstrap & { queued?: QueuedTaskEdits }) | null> {
   const ws = qry<Omit<Workspace, "modules" | "modules_to_confirm" | "line_words"> & { line_words?: string | null; actor_role: string | null; actor_is_owner?: number | null; can_review?: number | null; site_config: string | null; chrome: string | null; modules?: string | null; modules_to_confirm?: string | null }>("SELECT * FROM workspace LIMIT 1");
+  pageHoldsNothing = ws.length === 0;
   if (ws.length === 0) return null;
   const pending = await getPendingWrites();
   // A large workspace paints slim, like its online session: bodies stay in the
@@ -683,6 +680,7 @@ async function persistBootstrap(data: Bootstrap): Promise<Bootstrap & { queued?:
   // creation input supplies missing local notes; never retain the old metadata.
   const withoutText = missingTextCount();
   persistBootstrapInto(getDb(), data, drops);
+  pageHoldsNothing = false;
   // The rebuild owed since the server went back (forgetCopyWatermark) is this whole snapshot.
   getDb().run("DELETE FROM sync_state WHERE key='rebuild_owed'");
   // The mark "every body is on this device" (search says so offline: reads.notes.search, bodiesMayBeMissing). A full bootstrap brings every
@@ -1203,8 +1201,15 @@ async function markBodiesDownloaded(done: boolean): Promise<void> {
   else getDb().run("DELETE FROM sync_state WHERE key='bodies_downloaded'");
   scheduleSave();
 }
-/** When persistBootstrap last stored a whole snapshot (ms since epoch), 0 if never. */
+/** The page asked this worker for the copy, got none, and has taken no whole bootstrap since. A copy that arrives from
+ *  another tab (adoptStoredSnapshot) brings that tab's cursor and download stamp, and deltas from that cursor never
+ *  bring this page the rows it does not show. */
+let pageHoldsNothing = false;
+
+/** When persistBootstrap last stored a whole snapshot (ms since epoch), 0 if never, or if this page holds none of it:
+ *  its next reconnect then downloads the whole workspace (syncEngine.refreshIfStale). */
 async function getLastFullRefresh(): Promise<number> {
+  if (pageHoldsNothing) return 0;
   const rows = qry<{ value: string }>("SELECT value FROM sync_state WHERE key = 'full_refresh_at'");
   const at = rows.length > 0 ? Number(rows[0].value) : 0;
   return Number.isFinite(at) ? at : 0;

@@ -1,5 +1,5 @@
-import { openOverviewSearch, setOverviewPane, setOverviewView, setSelectedId, useOnline, useSelectedId, useAllNodes, useActiveCanvasId, useCanvases } from "../lib/appStore";
-import { canvasWriter, drafts } from "../lib/data";
+import { openOverviewSearch, setOverviewView, setSelectedId, useOnline, useSelectedId, useAllNodes, useActiveCanvasId, useCanvases } from "../lib/appStore";
+import { drafts } from "../lib/data";
 import { useCapabilities } from "../lib/capabilities";
 import type { useAppData } from "../lib/useAppData";
 import type { UseCommandPaletteOptions } from "./useCommandPalette";
@@ -72,13 +72,11 @@ export function useWorkspaceCommands({
     openSearchResult: rightActive ? openNote : undefined,
     setSelectedId: rightActive ? (id) => { if (id) openNote(id); } : setSelectedId,
     setCreateOpen: createDialog.setCreateOpen,
-    setOverviewPane,
     refresh,
     nodes,
     canvases,
     activeCanvasId,
     selectedNode,
-    selectCanvas: canvasWriter.select,
     capabilities,
     // Gate the palette's "Switch to Canvas" exactly like the strip's Canvas tab.
     canvasAvailable,

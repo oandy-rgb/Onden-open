@@ -131,6 +131,19 @@ export async function runRestore<T>(
   );
 }
 
+/** Event kinds that can change who reads what. mutate() refuses one that does
+ *  not say whether this write did (`affectsMembership: true` or `false`), so a
+ *  new caller cannot leave it out by not knowing about it. The answer is still
+ *  the caller's: a space rename says false. Kinds not listed (note edits) say
+ *  nothing; add a kind here when its writes can move readableNodeIdSet(). */
+const MEMBERSHIP_EVENTS: ReadonlySet<string> = new Set([
+  "SPACE_CREATED", "SPACE_UPDATED", "SPACE_MEMBER_SET", "SPACE_DELETED",
+  "NODE_MOVED_SPACE", "NODE_SPACE_CHANGED", "NODES_PURGED",
+  "SESSION_OPENED", "SESSION_ENDED",
+  "TOKEN_REVOKED", "TOKEN_DELETED", "ACTOR_DELETED",
+  "WORKSPACE_OWNER_TRANSFERRED",
+]);
+
 export type Mutation<T> = {
   actor: ActorCtx;
   workspaceId: string;
@@ -188,7 +201,8 @@ export type Mutation<T> = {
    *  the sync client knows to run a membership reconciliation. Declared here (the
    *  mutation knows whether the role/parent ACTUALLY changed) rather than inferred
    *  from the event type — see docs/architecture/membership-and-permission-epoch.md.
-   *  Default false: ordinary content/title/field/ink edits must NOT bump. */
+   *  Required (either value) for a MEMBERSHIP_EVENTS kind; otherwise omitted
+   *  means false: ordinary content/title/field/ink edits must NOT bump. */
   affectsMembership?: boolean;
   /** Notes whose visibility this mutation may change (hidden, promoted): once
    *  the root transaction commits, modules hear it through the shared
@@ -218,6 +232,9 @@ export async function mutate<T>(m: Mutation<T>): Promise<T> {
   // claimed actor — a behaviour cannot act as someone else or escalate.
   let actor = parent ? parent.rootActor : m.actor;
   assertSystemActorGenuine(actor);
+  if (m.event && m.affectsMembership === undefined && MEMBERSHIP_EVENTS.has(m.event.type)) {
+    throw new Error(`mutate: ${m.event.type} can change who reads what; say affectsMembership: true or false`);
+  }
 
   // By-construction confinement: `cascade` authority skips the permission check
   // on the premise that the cascade root already passed one. That premise only

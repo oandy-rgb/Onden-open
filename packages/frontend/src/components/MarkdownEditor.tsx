@@ -205,9 +205,6 @@ type Props = {
   /** The catalog's functions a paragraph can take (lib/tagFunctions blockFunctions): the tag
    *  panel's 「試試功能」, each writing the function's tag into the block's `{…}` (block nodes). */
   blockFunctions?: BlockFunction[];
-  /** A checkbox line becomes a task by writing this tag
-   *  (the reserved #task's name) into its `{…}` — the line IS the task
-   *  (block-nodes.md B4) — instead of minting a separate task node. */
   /** The words that make a checkbox line a task (lib/lineWords; empty while the tasks module is off). */
   taskWords?: readonly string[];
   /** Open a note an embed shows (the 「開啟手寫頁」 button under a `![[drawing]]`,

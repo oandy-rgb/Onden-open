@@ -11,6 +11,16 @@
 //
 // 動到觸控、鍵盤、手寫這些「瀏覽器模擬不準」的檔案時，「證據」或「沒測到什麼」要提到「實機」：
 // 有實機就寫在證據裡，沒有就寫在沒測到什麼裡，讓業主用自己的裝置驗（2026-11-20：平板游標被工具列蓋住，修正當初只在手機上驗過）。
+//
+// 動到畫面的 PR（2026-12-10 起開的）在卡後面還要一段「## 畫面」：列出操作那個畫面的腳本，CI 拿改前改後的建置各跑一次、出對照圖。
+// 哪些檔算畫面、那一段怎麼讀，只在 scripts/uiChangeLib.mjs；寫法給作者看的在 packages/frontend/e2e/screens/README.md。
+//
+//   ## 畫面
+//   - packages/frontend/e2e/screens/settingsLook.mjs
+
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { screensProblems, screensRequired, uiChange } from "./uiChangeLib.mjs";
 
 export const CARD_HEADING = "## 驗收卡";
 export const CARD_FIELDS = ["改了什麼", "怎麼試", "證據", "測了什麼", "沒測到什麼"];
@@ -46,8 +56,16 @@ export function readCard(body) {
   return fields;
 }
 
-/** 驗收卡缺了什麼（空陣列＝可以推）。changedPaths：這個分支相對 main 改到的檔。 */
-export function cardProblems(body, changedPaths = []) {
+// The checkout the command runs in (the guard lane and public-push.sh run from the repository root; public-push.sh runs a copy of
+// this file from a temp folder while the checkout holds the ref being pushed).
+const inRepo = { exists: (p) => existsSync(join(process.cwd(), p)), readText: (p) => { try { return readFileSync(join(process.cwd(), p), "utf8"); } catch { return null; } } };
+
+/**
+ * 驗收卡缺了什麼（空陣列＝可以推）。changedPaths：這個分支相對 main 改到的檔。
+ * createdAt：PR 開的時間；SCREENS_REQUIRED_FROM（scripts/uiChangeLib.mjs）之後開的、又動到畫面，才檢查「## 畫面」那一段。
+ * files：讀這個分支的檔（預設讀工作目錄；測試傳假的）。
+ */
+export function cardProblems(body, changedPaths = [], { createdAt, files = inRepo } = {}) {
   const card = readCard(body);
   if (!card) return [`PR 說明沒有「${CARD_HEADING}」`];
   const problems = CARD_FIELDS.filter((f) => !card[f]).map((f) => `驗收卡的「${f}」是空的`);
@@ -55,6 +73,7 @@ export function cardProblems(body, changedPaths = []) {
   if (device.length > 0 && !/實機/.test(`${card["證據"] ?? ""}${card["沒測到什麼"] ?? ""}`)) {
     problems.push(`動到觸控／鍵盤／手寫（${device.slice(0, 3).join("、")}${device.length > 3 ? "…" : ""}），「證據」或「沒測到什麼」要寫實機的情況`);
   }
+  if (screensRequired(createdAt)) problems.push(...screensProblems(body, uiChange(changedPaths, files.readText), files.exists));
   return problems;
 }
 
@@ -65,7 +84,7 @@ export const cardRequired = (createdAt) => typeof createdAt === "string" && crea
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split("/").pop())) {
   const pr = JSON.parse(process.env.PR_JSON || "{}");
   if (!cardRequired(pr.createdAt)) process.exit(0);
-  const problems = cardProblems(pr.body, process.argv.slice(2));
+  const problems = cardProblems(pr.body, process.argv.slice(2), { createdAt: pr.createdAt });
   if (problems.length === 0) process.exit(0);
   console.error(`驗收卡不完整（寫法見 scripts/prCardLib.mjs 與 .github/pull_request_template.md）：\n  ${problems.join("\n  ")}`);
   process.exit(1);

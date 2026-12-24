@@ -18,6 +18,9 @@
 #     the generated files (entrypoints catalog, notices; the guard lane checks those are fresh);
 #  4. each PR's newest comment with a 「審查結論：」 line says 可合併, and its 「已知缺口：」 line says 無 or names the owner's
 #     approval (「擁有者放行：」 with a link to where the owner said so).
+#  4b. a PR that changes what the app draws (scripts/uiChangeLib.mjs; opened from SCREENS_REQUIRED_FROM on) also has: the tested run's
+#     「Screens — before/after」 job green (scripts/ci/screensGate.sh: the PR's screen scripts on main's build and its own), and a newest
+#     comment with a 「畫面已看：」 line whose every point says 通過 (someone looked at the before/after pictures; one 不通過 stops it).
 # Two tiers (owner 2026-12-10; scripts/ci/guardTiers.json, rules in scripts/ci/mustFixLib.mjs): a red that is a must-fix check (the
 # guard lane's must-fix reds, read from its guard-lane-tiers artifact; a must-fix test file or step red in a CI job) does not stop
 # check 1, it is collected. Check 1b: when an entry of the MUST-FIX ledger (scripts/ci/must-fix-on-main.json on origin/main) is past
@@ -170,9 +173,13 @@ odd=$(git diff --name-only "$cur" "$tested" | grep -vE "$GENERATED" | grep -vxF 
 echo "ok 3  今天的 main 加上這些 PR = 測過的那一份（main 之後自己改的檔除外）"
 
 # 4. The review says it may merge, with no open known gap.
+# newest_comment_with <PR> <label>: the body of the PR's newest comment that has a line starting with 「<label>：」 (empty when none).
+newest_comment_with() {
+  gh api "repos/$PRIVATE/issues/$1/comments?per_page=100" --paginate \
+    --jq "[.[] | select(.body | test(\"(^|\\\\n)\\\\s*$2：\"))] | last | .body // \"\"" 2>/dev/null | tail -c 20000
+}
 for n in "${prs[@]}"; do
-  body=$(gh api "repos/$PRIVATE/issues/$n/comments?per_page=100" --paginate \
-    --jq '[.[] | select(.body | test("(^|\\n)\\s*審查結論："))] | last | .body // ""' 2>/dev/null | tail -c 20000)
+  body=$(newest_comment_with "$n" 審查結論)
   verdict=$(printf '%s\n' "$body" | grep -m1 -E '^\s*審查結論：' | sed 's/^\s*審查結論：\s*//')
   gaps=$(printf '%s\n' "$body" | grep -m1 -E '^\s*已知缺口：' | sed 's/^\s*已知缺口：\s*//')
   [ -n "$verdict" ] || fail "#$n 沒有「審查結論：」留言"
@@ -181,6 +188,19 @@ for n in "${prs[@]}"; do
   case "$gaps" in 無*) ;; *擁有者放行：*http*) ;; *) fail "#$n 有已知缺口、沒有擁有者放行：$gaps" ;; esac
 done
 echo "ok 4  審查結論都是可合併，沒有未放行的已知缺口"
+
+# 4b. A PR that changes the screens: the before/after job of the tested run is green, and someone wrote what they saw.
+for i in "${!prs[@]}"; do
+  n=${prs[$i]} h=${heads[$i]}
+  kind=$(node scripts/uiChangeLib.mjs kind origin/main "$h" | node -e 'process.stdin.on("data", (d) => console.log(JSON.parse(d).kind))') || fail "#$n 判斷不了有沒有動到畫面"
+  [ "$kind" != none ] || continue
+  created=$(gh pr view "$n" -R "$PRIVATE" --json createdAt --jq .createdAt) || fail "#$n 讀不到開 PR 的時間"
+  node --input-type=module -e 'import { screensRequired } from "./scripts/uiChangeLib.mjs"; process.exit(screensRequired(process.argv[1]) ? 0 : 1)' "$created" || continue
+  job=$(gh api "repos/$PUBLIC/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion)\t\(.name)"' 2>/dev/null | awk -F'\t' '$2 == "Screens — before/after" { print $1; exit }')
+  [ "$job" = success ] || fail "#$n 動到畫面，公開 CI run $run 的「Screens — before/after」是「${job:-沒有這個工作}」：先讓改前改後的對照通過（packages/frontend/e2e/screens/README.md）"
+  seen=$(newest_comment_with "$n" 畫面已看 | node scripts/uiChangeLib.mjs seen 2>&1) || fail "#$n 動到畫面：$seen"
+done
+echo "ok 4b 動到畫面的 PR：改前改後的對照是綠的，也有人看過、逐點通過"
 
 $merge || { echo "可以合併（加 --merge 才會真的合${reds:+；合併後 MUST-FIX 帳本會記上面那些紅}）"; exit 0; }
 for i in "${!prs[@]}"; do

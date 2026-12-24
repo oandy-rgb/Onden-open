@@ -60,6 +60,71 @@ images_still_run() {
 FN
 )
 
+# Runs on the VPS after a switch or a rollback, in the release that is now current: nginx serves with that release's config. Its container
+# mounts nginx.conf out of ONE release directory, so a new release's config is not read until the container is made again (2026-12-23: the
+# AI sign-in addresses were 404 after a deploy that said all was well). Unchanged and running: a reload, which looks up the new containers.
+# Changed, its release gone (the next start of the host would leave the site down), or not running (a recreate that failed before mounts
+# the new config already): tried in a throwaway container, then nginx is made again. Returns 1 whenever nginx is not left serving the new
+# config; a refused config still gets a reload, so the old one reaches the backend and frontend that were just made again.
+# Each step checks its own status: callers run this as `nginx_follows … || …`, where `set -e` does not stop inside it.
+NGINX_FOLLOWS_FN=$(cat <<'FN'
+nginx_reload() {
+  local out
+  out=$(docker exec onden-vps-nginx-1 nginx -s reload 2>&1) || { printf '%s\n' "$out"; echo "NGINX RELOAD FAILED"; return 1; }
+  printf '%s\n' "$out" | grep -v 'duplicate extension\|signal process started' || true
+}
+nginx_running() {
+  [ "$(docker inspect -f '{{.State.Running}}' onden-vps-nginx-1 2> /dev/null)" = true ]
+}
+nginx_follows() {
+  local new=$1/docker/nginx/nginx.conf mounted image out
+  mounted=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/nginx/nginx.conf"}}{{.Source}}{{end}}{{end}}' onden-vps-nginx-1 2> /dev/null) || mounted=
+  if [ -n "$mounted" ] && cmp -s "$mounted" "$new" && nginx_running; then
+    nginx_reload
+    return
+  fi
+  image=$(docker inspect -f '{{.Config.Image}}' onden-vps-nginx-1) || { echo "NGINX NOT FOUND: no onden-vps-nginx-1 to take the image from"; return 1; }
+  if ! docker run --rm --network onden-vps_default -v "$new:/etc/nginx/nginx.conf:ro" "$image" nginx -t > /tmp/onden-nginx-t.log 2>&1; then
+    tail -5 /tmp/onden-nginx-t.log
+    echo "NGINX CONFIG REFUSED: nginx keeps the old one"
+    nginx_reload || true
+    return 1
+  fi
+  out=$(cd "$1" && docker compose -p onden-vps --env-file /srv/onden/shared/.env -f compose.yaml up -d --no-deps --no-build --force-recreate nginx 2>&1) ||
+    { printf '%s\n' "$out" | tail -5; echo "NGINX NOT MADE AGAIN from $1"; return 1; }
+  printf '%s\n' "$out" | tail -1
+  nginx_running || { echo "NGINX NOT RUNNING after it was made again from $1"; return 1; }
+  echo "nginx config changed: nginx made again from $1"
+}
+FN
+)
+
+# Runs on the VPS after a switch: the 3 newest releases stay, and any that is still needed: the current one, each one a container of the
+# project mounts a file from (nginx's config, postgres's schema.sql, backup's run.sh: a container whose mount is gone does not start again),
+# and each a rollback image (before-*) names. Any of those lookups failing removes nothing: a list that came back short would delete what
+# is still in use. Only finished uploads (a 40-hex name) count; an interrupted <sha>.part takes no place among the 3.
+KEEP_RELEASES_FN=$(cat <<'FN'
+keep_releases() {
+  local root=/srv/onden/releases current containers mounts images newest needed d sha kept
+  current=$(readlink /srv/onden/current) &&
+    containers=$(docker ps -aq --filter label=com.docker.compose.project=onden-vps) &&
+    mounts=$(docker inspect -f '{{range .Mounts}}{{.Source}}{{"\n"}}{{end}}' $containers) &&
+    images=$(docker images 'onden-vps-*' --format '{{.Tag}}') &&
+    newest=$(ls -1t "$root" | grep -xE '[0-9a-f]{40}' | head -3) &&
+    [ -n "$current" ] && [ -n "$containers" ] && [ -n "$newest" ] ||
+    { echo "RELEASES NOT CLEANED: could not list what is still in use"; return 1; }
+  needed=$({ printf '%s\n' "$current" "$mounts"
+    printf '%s\n' "$images" | sed -n 's|^before-|/releases/|p'
+    printf '%s\n' "$newest" | sed 's|^|/releases/|'; } | sed -nE 's|.*/releases/([0-9a-f]{7,40}).*|\1|p' | sort -u)
+  for d in $(ls -1 "$root" | grep -xE '[0-9a-f]{40}'); do
+    kept=no
+    for sha in $needed; do [[ $d != "$sha"* ]] || kept=yes; done
+    [ $kept = yes ] || { rm -rf "${root:?}/$d"; echo "release ${d:0:8} removed"; }
+  done
+}
+FN
+)
+
 cmd=${1:-}; shift || true
 target=""; svcs="frontend"
 for a in "$@"; do
@@ -151,7 +216,7 @@ REMOTE
 switch() {
   upload
   echo "== switch to $sha ($svcs)"
-  out=$({ printf '%s\n' "$KEEP_ROLLBACK_FN" "$CHECK_IMAGES_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}" "${USER:-?}@$(hostname -s)" | tee /dev/stderr
+  out=$({ printf '%s\n' "$KEEP_ROLLBACK_FN" "$CHECK_IMAGES_FN" "$NGINX_FOLLOWS_FN" "$KEEP_RELEASES_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}" "${USER:-?}@$(hostname -s)" | tee /dev/stderr
 {
 set -euo pipefail
 ROOT=/srv/onden; sha=$1; tree=$2; svcs=${3//,/ }; who=$4
@@ -184,7 +249,7 @@ since=$(date -u +%FT%TZ)
 # Both always: the backend reports the build id the page compares (X-Onden-Build).
 ONDEN_BUILD_ID="$build_id" compose up -d --no-build --no-deps backend frontend 2>&1 | grep -v '^ *Container .* \(Starting\|Started\|Waiting\|Healthy\|Running\)' || true
 ln -sfn "$ROOT/releases/$sha" "$ROOT/current.new" && mv -T "$ROOT/current.new" "$ROOT/current"
-docker exec onden-vps-nginx-1 nginx -s reload 2>&1 | grep -v 'duplicate extension\|signal process started' || true
+nginx_ok=0; nginx_follows "$ROOT/releases/$sha" || nginx_ok=1
 
 echo "-- checks"
 ok=1
@@ -193,7 +258,9 @@ for _ in $(seq 60); do
   sleep 1
 done
 [ $ok -eq 0 ] && echo "health ok" || echo "HEALTH FAILED"
-served=$(curl -s -D - -o /dev/null http://127.0.0.1:5180/api/site | tr -d '\r' | awk -F': ' 'tolower($1)=="x-onden-build"{print $2}')
+[ $nginx_ok -eq 0 ] || ok=1
+# `|| served=`: with nginx down curl fails, and under `set -e` the script would stop here without saying to roll back.
+served=$(curl -s -D - -o /dev/null http://127.0.0.1:5180/api/site | tr -d '\r' | awk -F': ' 'tolower($1)=="x-onden-build"{print $2}') || served=
 [ "$served" = "$build_id" ] && echo "X-Onden-Build $served" || { echo "X-ONDEN-BUILD MISMATCH: '$served', want $build_id"; ok=1; }
 docker logs --since "$since" onden-vps-backend-1 2>&1 | grep -E '\[migrate\] applied' || echo "no migration applied"
 docker logs --since "$since" onden-vps-backend-1 2>&1 | grep -iE '"level":("error"|50)|\berror\b' | head -5 || true
@@ -203,8 +270,9 @@ for svc in backend frontend; do
 done
 # Rollback images: the 2 newest that differ from what now runs stay (keep_rollback, above).
 keep_rollback 2
+keep_releases || true
 # Build cache only (owner, 2026-11-14: after every deploy): two builds regrow it by ~18% of the disk. Images, the
-# before-* rollback tags and the release directories are not touched; the next build is slower by the cold cache.
+# before-* rollback tags are not touched; the next build is slower by the cold cache.
 docker builder prune -f 2>&1 | tail -1 || true
 # A loss does not undo this deploy; it has to be seen.
 images_still_run || true
@@ -240,7 +308,7 @@ REMOTE
 
 rollback() {
   [[ "$target" == before-* ]] || die "rollback needs a before-<sha> tag (scripts/deploy-vps.sh status lists them)"
-  vps bash -s -- "$target" "${svcs// /,}" <<'REMOTE'
+  { printf '%s\n' "$NGINX_FOLLOWS_FN"; cat <<'REMOTE'; } | vps bash -s -- "$target" "${svcs// /,}"
 {
 set -euo pipefail
 ROOT=/srv/onden; to=$1; svcs=${2//,/ }
@@ -260,8 +328,8 @@ build_id=$(cat "$rel/BUILD_ID" 2> /dev/null || cat "$rel/REVISION")
 cd "$rel"
 ONDEN_BUILD_ID="$build_id" compose up -d --no-build --no-deps backend frontend
 ln -sfn "$rel" "$ROOT/current.new" && mv -T "$ROOT/current.new" "$ROOT/current"
-docker exec onden-vps-nginx-1 nginx -s reload 2>&1 | grep -v 'duplicate extension\|signal process started' || true
 echo "rolled back $svcs to $to ($(cat "$rel/REVISION")); the broken images are tagged broken-${cur:0:7}"
+nginx_follows "$rel"
 } < /dev/null
 REMOTE
 }

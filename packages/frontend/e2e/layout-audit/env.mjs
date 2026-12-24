@@ -52,7 +52,8 @@ export async function launch() {
 
 export function contextOptions(vp) {
   const base = { locale: "zh-TW", timezoneId: "UTC", colorScheme: vp.dark ? "dark" : "light", reducedMotion: vp.motion ?? "reduce" };
-  if (vp.mobile) return { ...playwright.devices[vp.device], ...base };
+  // A phone at another width than the device's own (the screens gate's 390): the device's touch, pixel ratio and user agent, this window.
+  if (vp.mobile) return { ...playwright.devices[vp.device], ...(vp.width ? { viewport: { width: vp.width, height: vp.height } } : {}), ...base };
   // `touch`: a touch screen of any width (a tablet): the page sees (pointer: coarse), as on the real device.
   return { ...base, viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.deviceScaleFactor ?? 1, ...(vp.touch ? { isMobile: true, hasTouch: true } : {}), ...(vp.screen ? { screen: vp.screen } : {}) };
 }

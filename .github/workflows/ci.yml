@@ -116,6 +116,63 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # The screens gate (owner, 2026-12-09; scripts/ci/screensGate.sh, packages/frontend/e2e/screens/README.md): a branch that changes
+  # what the app draws runs the screen scripts its PR lists (「## 畫面」) on main's build and on its own, in this one job, and shows
+  # each step before | after | the differing pixels (artifact screens-before-after, and a table in the job summary). A global style
+  # change runs the style census's contact sheet instead. A branch that changes no screen passes in seconds, before npm ci.
+  # Not on main (nothing to compare). On the public mirror the PR text arrives as lines of the pushed commit (public-push.sh carries
+  # 「畫面腳本：」 and 「畫面不變：」). The merge gate (scripts/ci/mergeGate.sh) reads this job's result for a UI-changing PR.
+  screens:
+    name: Screens — before/after
+    # Pinned like the parity job: the pinned Playwright cannot install Chromium on ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    needs: receipt
+    if: needs.receipt.outputs.reused != 'true' && github.ref != 'refs/heads/main' && ((github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
+    timeout-minutes: 60
+    steps:
+      # The merge-base with origin/main is the "before" build, so it needs history.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Does this branch change what the app draws?
+        id: ui
+        run: echo "kind=$(node scripts/uiChangeLib.mjs kind | node -e 'process.stdin.on("data", (d) => console.log(JSON.parse(d).kind))')" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies and Chromium
+        if: steps.ui.outputs.kind != 'none'
+        run: |
+          npm ci
+          cd packages/frontend/e2e && npm ci && npx playwright install --with-deps chromium
+
+      - name: Before and after
+        env:
+          PR_BODY: ${{ github.event.pull_request.body || inputs.pr_body || github.event.head_commit.message }}
+          PR_CREATED_AT: ${{ github.event.pull_request.created_at }}
+        run: bash scripts/ci/screensGate.sh
+
+      # The gate's own negative controls on the branch's build the step above left (e2e/screens/tool/selftest.mjs): a missing
+      # element, a step that changed nothing, a console error, identical pictures without 「畫面不變」 each refused; a change passes.
+      - name: The gate's self-test
+        if: steps.ui.outputs.kind != 'none' && (success() || failure())
+        working-directory: packages/frontend
+        run: npm run screens:selftest
+
+      # Demo data only (layout-audit/seed.mjs), never the owner's: public artifacts can be downloaded by anyone.
+      - name: Keep the before/after pictures
+        if: always() && steps.ui.outputs.kind != 'none'
+        uses: actions/upload-artifact@v7
+        with:
+          name: screens-before-after
+          path: packages/frontend/e2e/screens/out/compare
+          retention-days: 14
+          if-no-files-found: ignore
+
   # Tests that changed on this branch, each alone, 5 times, every run with its own random shuffle seed (owner 2026-11-23: mistakes.md
   # 「測試互相依賴」「看運氣的 it.fails」「新測試只在一種跑法驗過」 said 「連跑尚無機制強制」). Not on main: main already ran them as a
   # branch. The script compares with the merge-base of origin/main, so it needs history. At most 12 files per run (the ones with
@@ -1083,6 +1140,10 @@ jobs:
         working-directory: packages/frontend
         # --require-engines: an engine that cannot start fails the step (on a developer's machine it is a skip).
         run: node e2e/browser-app/run-all.mjs --require-engines
+      - name: The screens gate's self-test (e2e/screens/tool/selftest.mjs)
+        if: matrix.part == 'pages' && (success() || failure())
+        working-directory: packages/frontend
+        run: npm run screens:selftest
       - name: Slide tables
         if: matrix.part == 'pages' && (success() || failure())
         working-directory: packages/frontend
@@ -1357,7 +1418,7 @@ jobs:
   scheduled-report:
     name: Scheduled — report
     runs-on: ubuntu-24.04
-    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-unit, mutation-gate, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-db-faults, scheduled-weekly, scheduled-bench, scheduled-lean, lean-changed]
+    needs: [receipt, guard, screens, repeat-changed, pairing-relay, backend, backend-unit, mutation-gate, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-db-faults, scheduled-weekly, scheduled-bench, scheduled-lean, lean-changed]
     # extended=bench is a hand-started measurement for the budgets, not the scheduled record: its result is the bench job itself.
     if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && inputs.extended != 'bench' && github.repository_id == '1458528879'
     permissions:

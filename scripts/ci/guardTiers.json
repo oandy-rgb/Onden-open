@@ -103,6 +103,10 @@
       "tier": "block",
       "reason": "守門通道：MUST-FIX 的紅在通道內轉成警告並上傳分級結果，這個工作紅就是 BLOCK"
     },
+    ".github/workflows/ci.yml#screens": {
+      "tier": "block",
+      "reason": "畫面變動須通過操作腳本與改前改後對照，失敗須先修正再合併"
+    },
     ".github/workflows/ci.yml#repeat-changed": {
       "tier": "block",
       "reason": "改過的測試重跑 5 次（擁有者列為 BLOCK）"
@@ -1058,6 +1062,10 @@
     "packages/markdown/src/test/guards/trackedNodeModules.guard.test.ts": {
       "tier": "must-fix",
       "reason": "git 不追蹤 node_modules：版本控制衛生"
+    },
+    "packages/markdown/src/test/guards/uiChange.guard.test.ts": {
+      "tier": "block",
+      "reason": "畫面變更分類、腳本要求與複審紀錄必須一致"
     },
     "packages/markdown/src/test/guards/unusedCode.guard.test.ts": {
       "tier": "must-fix",

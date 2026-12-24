@@ -24,6 +24,7 @@
 //   3. The ranges of runs that share a key prefix do not overlap, and a prefix names one file.
 // Merge of two devices' edits: `mergeNotePages` below.
 
+import { highest } from "./appendAll.js";
 import { openingFenceInfo } from "./fences.js";
 import { MEDIA_URL_PREFIX, isMediaId } from "./mediaRefs.js";
 import { CONTENT_LAYOUT, HANDWRITING_LAYOUT, NOTE_PAGES_ATTR, PDF_LINES_ATTR, PDF_TEXT_ATTR } from "./sharedContract.js";
@@ -620,7 +621,7 @@ export function pdfNoteShape({ pages, pdfText, pdfLines, showContent }: { pages:
  *  backtick run inside it); `[[` is read even there, so a zero-width space is put between its brackets. */
 export function pdfTextAsBody(text: string): string {
   if (!text) return "";
-  const fence = "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+  const fence = "`".repeat(highest(3, Array.from(text.matchAll(/`+/g), (m) => m[0].length + 1)));
   return `${fence}\n${text.replace(/\[(?=\[)/g, "[\u200b")}\n${fence}\n`;
 }
 

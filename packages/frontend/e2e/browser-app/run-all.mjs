@@ -101,6 +101,16 @@ for (const engine of ["chromium", "mobile-chrome"]) {
   const run = spawnSync(process.execPath, [join(dirname(smoke), "addDeviceFile.mjs"), engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
   summary.push([`add device ${engine}`, run.status === 0 ? "passed" : run.status === 2 ? "SKIPPED (browser not available)" : "FAILED"]);
 }
+// This device's copy in the browser version: its file's name, and no restore that cannot bring notes back (deviceCopy.mjs; two fresh copies).
+for (const engine of ["chromium", "mobile-chrome"]) {
+  const run = spawnSync(process.execPath, [join(dirname(smoke), "deviceCopy.mjs"), engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
+  summary.push([`device copy ${engine}`, run.status === 0 ? "passed" : run.status === 2 ? "SKIPPED (browser not available)" : "FAILED"]);
+}
+// A full backup downloaded and restored into a second, empty profile, and the restore screen itself (fullBackupRestore.mjs).
+for (const engine of ["chromium", "mobile-chrome"]) {
+  const run = spawnSync(process.execPath, [join(dirname(smoke), "fullBackupRestore.mjs"), engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
+  summary.push([`full backup ${engine}`, run.status === 0 ? "passed" : run.status === 2 ? "SKIPPED (browser not available)" : "FAILED"]);
+}
 // The background damage check: a sound copy of ~400 notes is called sound without holding requests, and a copy damaged on purpose is
 // found, said in plain words and not written again (integrityCheck.mjs; about three minutes each: the first check waits a minute).
 for (const engine of ["chromium", "mobile-chrome"]) {
@@ -178,6 +188,9 @@ const FEATURES = [
   ["regionQuoteText.mjs"], ["regionQuoteText.mjs", "tablet"],
   // After a rename, the notes that wrote [[old name]] are counted and one press keeps the old name as an alias.
   ["renameKeepsOldName.mjs"], ["renameKeepsOldName.mjs", "mobile-chrome"],
+  // Opens again with no network, goes on after a cut download, and moves to a newer build without mixing the two
+  // (offlineOpen.mjs; it makes the second build itself, dist-browser-next, about two minutes).
+  ["offlineOpen.mjs"], ["offlineOpen.mjs", "mobile-chrome"],
 ];
 const dirArgs = passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir");
 for (const [script, ...args] of chromiumRan ? FEATURES : []) {

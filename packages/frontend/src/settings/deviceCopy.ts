@@ -1,6 +1,6 @@
 import { reloadPage } from "../lib/api";
 import { useEffect, useSyncExternalStore } from "react";
-import { confirmDialog } from "../components/ConfirmDialog";
+import { alertDialog, confirmDialog } from "../components/ConfirmDialog";
 import { dataSync, localCopy, WriteActionError, writeErrors } from "../lib/data";
 import { downloadBlob } from "../lib/download";
 import { t } from "../lib/i18n";
@@ -16,6 +16,9 @@ export function storageFailure(error: unknown, message: string): string {
   console.error("[onden] local backup operation failed", error);
   if (localDbErrorCode(error) === "backup_foreign_account") {
     return t("The backup must belong to the current account and server");
+  }
+  if (localDbErrorCode(error) === "backup_empty") {
+    return t("This file has no notes, so nothing was changed. The notes on this device are kept.");
   }
   return writeErrors.message(error instanceof WriteActionError ? error : new WriteActionError(t(message), { cause: error }));
 }
@@ -45,7 +48,8 @@ async function handleExport() {
     const file = await localCopy.exportFile();
     // The workspace's day, as the agenda and daily notes count it (UTC was a
     // day behind before 08:00 in Taiwan).
-    downloadBlob(file, `onden-backup-${todayId()}.sqlite3`);
+    // Not called a backup: it holds no media and no history. A file under an older name is taken just the same (any .sqlite3).
+    downloadBlob(file, `${t("Onden device copy")} ${todayId()}.sqlite3`);
   } catch (error) {
     set({ exportError: storageFailure(error, "Could not create a local backup. Keep this page open and try again.") });
   } finally { set({ operation: null }); }
@@ -60,6 +64,8 @@ async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
   try {
     if (!(await confirmDialog(t("Replace this device's local snapshot and queued changes with the backup? This does not restore data on the server."), { confirmLabel: t("Overwrite & import"), cancelLabel: t("Cancel"), danger: true }))) return;
     await localCopy.importFile(await file.arrayBuffer());
+    // Said before the reload, which would otherwise look like nothing happened: the server's notes are what is shown once connected.
+    await alertDialog(t("This device's copy was replaced with the file. Changes that were waiting in it will be sent. When connected, the notes shown are the server's, so notes that exist only in the file do not come back."), { confirmLabel: t("Reload") });
     reloadPage();
   } catch (error) {
     set({ importError: storageFailure(error, "Could not restore this backup. Use an Onden backup from this workspace and check available storage. The current local database was kept.") });

@@ -2,8 +2,9 @@
 // routes/backup.ts). Online only and never queued: the file is uploaded once,
 // the person reads the preview, then the restore runs on the server as a job
 // (apply answers at once with it; the page polls `job` for its progress).
-// The restore's key is the upload id, so a retry after a lost response finds
-// the same job instead of restoring twice.
+// One job per upload (the server's record), so asking again after a lost
+// response finds the same job instead of restoring twice. Each ask carries its
+// own Idempotency-Key: a key already spent is answered without the job.
 
 import { ApiError, api, apiFetch, readErrorBody } from "../api";
 import { t } from "../i18n";
@@ -51,7 +52,7 @@ export const backupRestore = {
     api<RestorePreview>(`/api/backup/restore/${encodeURIComponent(uploadId)}/preview?space=${encodeURIComponent(spaceId)}&mode=${mode}`),
   /** Start the restore (or find the job a retry already started). */
   apply: (uploadId: string, spaceId: string, mode: RestoreMode) =>
-    sendWrite<{ job: RestoreJob }>("POST", `/api/backup/restore/${encodeURIComponent(uploadId)}/apply`, { space_id: spaceId, mode }, uploadId)
+    sendWrite<{ job: RestoreJob }>("POST", `/api/backup/restore/${encodeURIComponent(uploadId)}/apply`, { space_id: spaceId, mode })
       .then(wordedJob),
   job: (jobId: string) =>
     api<{ job: RestoreJob }>(`/api/backup/restore/jobs/${encodeURIComponent(jobId)}`).then(wordedJob),

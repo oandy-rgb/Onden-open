@@ -95,7 +95,7 @@ import { db, numberedSql } from "../dbKysely.js";
 import { withSavepoint } from "../db.js";
 import { sql } from "kysely";
 import type { ActorCtx } from "../types.js";
-import { mutate, runCascade, withIdempotencyKey } from "../spine/mutate.js";
+import { mutate, runCascade, withIdempotencyKey, withOperationKey } from "../spine/mutate.js";
 import { assertAuthority, AuthorityError, isWorkspaceOwner, requirePerson } from "../spine/authority.js";
 import { localDayId } from "../localDay.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
@@ -693,10 +693,18 @@ const noProgress = async (): Promise<void> => {};
  *  the first write (the backup's shape and dates: backupFile.ts; authority;
  *  the disk). If a later batch still fails, the committed part is undone at
  *  once (RestoreAbandoned). `uploadId` makes a retry a replay. */
-export async function applyRestore(
+export function applyRestore(
   authenticated: ActorCtx, workspaceId: string, reader: BackupReader, mode: RestoreMode, spaceId: string, uploadId: string,
   onProgress: (progress: RestoreProgress) => Promise<void> = noProgress,
   parentNote: RestoreParentNote | null = null,
+): Promise<RestoreReport> {
+  // The restore of one upload is one operation: started again, its first commit answers as a replay instead of restoring twice.
+  return withOperationKey("backup.restore", uploadId, () => restoreUpload(authenticated, workspaceId, reader, mode, spaceId, uploadId, onProgress, parentNote));
+}
+
+async function restoreUpload(
+  authenticated: ActorCtx, workspaceId: string, reader: BackupReader, mode: RestoreMode, spaceId: string, uploadId: string,
+  onProgress: (progress: RestoreProgress) => Promise<void>, parentNote: RestoreParentNote | null,
 ): Promise<RestoreReport> {
   requirePerson(authenticated, "backup");
   const current = await resolveCurrentActor(authenticated, workspaceId);
@@ -783,7 +791,7 @@ export async function undoInSteps(authenticated: ActorCtx, workspaceId: string, 
   }
 }
 
-/** The first commit: the BACKUP_RESTORED event (the idempotency claim, the
+/** The first commit: the BACKUP_RESTORED event (the restore's claim, the
  *  plan under the lock, the upload records of the files written) and the
  *  tags. Every later batch is caused by this event. */
 async function beginRestore(
@@ -794,9 +802,6 @@ async function beginRestore(
   return mutate<RestoreRun>({
     actor: authenticated, workspaceId,
     authority: { kind: "space", spaceId, need: "manage" },
-    // The upload id (a random UUID) is the key: a retry of the same restore
-    // answers as a replay instead of restoring twice.
-    idempotencyKey: uploadId,
     event: {
       type: "BACKUP_RESTORED", targetType: "space", targetId: spaceId,
       payload: { mode, backup_created_at: reader.manifest.created_at, backup_counts: reader.manifest.counts },

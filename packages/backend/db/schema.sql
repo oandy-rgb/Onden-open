@@ -3969,6 +3969,8 @@ INSERT INTO schema_migrations (version) VALUES ('320_ai_sign_in') ON CONFLICT (v
 INSERT INTO schema_migrations (version) VALUES ('321_node_embeddings_bekko') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('322_body_shadow') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('323_body_shadow_heads') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('324_genesis_second_note_generation') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('328_fulltext_warm_huge_notes') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -11670,3 +11672,178 @@ EXCEPTION WHEN OTHERS THEN
   RAISE WARNING 'body_shadow_heads_not_recorded: % (%) on note %', SQLERRM, SQLSTATE, p_note;
 END;
 $$ LANGUAGE plpgsql SET lock_timeout = '200ms';
+
+-- 324: a genesis stamp of a row on two notes says both generations (db/migrations/324_genesis_second_note_generation.sql; its UPDATEs are data)
+CREATE OR REPLACE FUNCTION sync_stamp_gen_fill() RETURNS trigger AS $$
+DECLARE
+  s jsonb;
+  own boolean;
+  w record;
+  notes uuid[];
+BEGIN
+  IF NEW.origin = 'genesis' THEN
+    NEW.gen := COALESCE(NEW.gen, 1);
+    IF sync_hangs_on_notes(NEW.table_name) = 2 THEN NEW.gen_other := COALESCE(NEW.gen_other, 1); END IF;
+    RETURN NEW;
+  END IF;
+  s := NULLIF(current_setting(sync_stamp_setting(NEW.workspace_id), true), '')::jsonb;
+  own := s IS NOT NULL AND NEW.origin = s->>'origin' AND NEW.seq = (s->>'seq')::bigint AND NOT sync_import_active(NEW.workspace_id);
+  -- the same write stored again (a unit this transaction wrote twice, the count of parts filled at COMMIT): the generation it was given
+  IF TG_OP = 'UPDATE' AND NEW.origin = OLD.origin AND NEW.seq = OLD.seq AND (own OR NEW.gen IS NULL) THEN
+    NEW.gen := OLD.gen; NEW.gen_other := OLD.gen_other;
+    IF own AND NEW.field = '*' AND NOT NEW.deleted AND OLD.meta ? 'on' AND NOT COALESCE(NEW.meta ? 'on', false) THEN NEW.meta := COALESCE(NEW.meta, '{}'::jsonb) || jsonb_build_object('on', OLD.meta -> 'on'); END IF;
+    RETURN NEW;
+  END IF;
+  IF NOT own AND NEW.gen IS NOT NULL THEN RETURN NEW; END IF; -- a merge, a snapshot: what the writer said
+  w := sync_write_gen(NEW.workspace_id, NEW.table_name, NEW.row_key, NEW.field, NEW.deleted);
+  NEW.gen := w.gen; NEW.gen_other := w.gen_other;
+  -- a creation of a row whose key does not name its notes says them, so a node that holds it only as stamps can name them too
+  IF own AND NEW.field = '*' AND NOT NEW.deleted AND sync_notes_said_by_creation(NEW.table_name) THEN
+    notes := sync_hung_notes(NEW.workspace_id, NEW.table_name, NEW.row_key);
+    IF notes IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(notes) n WHERE n IS NOT NULL) THEN
+      NEW.meta := COALESCE(NEW.meta, '{}'::jsonb) || jsonb_build_object('on', to_jsonb(notes));
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- 328: the words of a huge note are indexed before it is saved (db/migrations/328_fulltext_warm_huge_notes.sql)
+-- What to write first, or NULL when the text has too few different words to matter. Plain plpgsql: pgroonga_tokenize exists only
+-- where PGroonga does, and the callers return before this.
+CREATE OR REPLACE FUNCTION fulltext_warm_words(value text) RETURNS text AS $$
+DECLARE
+  chunks text;
+BEGIN
+  -- The words are asked of the index's own tokenizer: a word it would not make from this text must not reach it (below). Asking it
+  -- for the whole of a 2,000,000 character note costs seconds, so it is asked for each DIFFERENT chunk once: cut at blanks and at
+  -- Chinese, Japanese and Korean characters and punctuation, where its words end anyway.
+  -- The second cut, at ASCII punctuation, is on the different chunks only: "word," and "word." are one word to ask about.
+  SELECT string_agg(piece, E'\n') INTO chunks
+    FROM (SELECT DISTINCT piece
+            FROM (SELECT DISTINCT chunk
+                    FROM regexp_split_to_table(value, E'[\\s\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff01-\uff0f\uff1a-\uff20\uff66-\uff9f]+') AS chunk) AS each_chunk,
+                 regexp_split_to_table(chunk, E'[!-/:-@\\[-`{-~]+') AS piece) AS each_piece;
+  RETURN (
+    -- Each word twice, each time followed by U+E000 (a private-use character no text searches for): no two words stand side by side.
+    SELECT CASE WHEN count(*) > 3000 THEN string_agg(w || E' \ue000 ' || w || E' \ue000', E'\n' ORDER BY w COLLATE "C" DESC) END
+      FROM (SELECT DISTINCT token ->> 'value' AS w
+              FROM unnest(pgroonga_tokenize(chunks, 'tokenizer', 'TokenBigram', 'normalizer', 'NormalizerAuto')) AS token) AS each_word
+     -- letters and digits of the alphabets; symbols and the two-character CJK words are left alone
+     WHERE w ~ E'^[0-9a-z\u00df-\u00f6\u00f8-\u024f\u0370-\u03ff\u0400-\u04ff]+$');
+END;
+$$ LANGUAGE plpgsql;
+
+-- `note` turned into the throwaway row that holds `words`.
+CREATE OR REPLACE FUNCTION fulltext_scratch_note(note content_nodes, words text) RETURNS content_nodes AS $$
+BEGIN
+  note.id := gen_random_uuid();
+  note.title := '';
+  note.markdown := words;
+  note.source_type := 'system';
+  note.node_type := 'content';
+  note.slug := 'fulltext-warm-' || note.id;
+  note.written_slug := note.slug;
+  note.deleted_at := clock_timestamp();
+  note.deleted_by_event_id := NULL;
+  note.trashed_with := NULL;
+  note.parent_id := NULL;
+  note.written_parent_id := NULL;
+  note.written_space_id := note.space_id;
+  note.reserved_key := NULL;
+  note.written_reserved_key := NULL;
+  note.tag_schema := NULL;
+  note.collection_views := NULL;
+  RETURN note;
+END;
+$$ LANGUAGE plpgsql;
+
+-- content_nodes_pgroonga_idx (title, markdown). Only the body: a title has no thousands of words.
+CREATE OR REPLACE FUNCTION fulltext_warm_note(note content_nodes) RETURNS void AS $$
+DECLARE
+  words text;
+  scratch content_nodes;
+BEGIN
+  IF to_regclass('content_nodes_pgroonga_idx') IS NULL THEN RETURN; END IF;
+  words := fulltext_warm_words(note.markdown);
+  IF words IS NULL THEN RETURN; END IF;
+  scratch := fulltext_scratch_note(note, words);
+  BEGIN
+    PERFORM set_config('onden.fulltext_warming', 'on', true);
+    INSERT INTO content_nodes VALUES (scratch.*);
+    -- Take the row back. The setting above goes back with it.
+    RAISE EXCEPTION USING ERRCODE = 'ON328';
+  EXCEPTION
+    WHEN SQLSTATE 'ON328' THEN NULL;
+    WHEN OTHERS THEN RAISE WARNING 'fulltext_warm_failed: % (%)', SQLERRM, SQLSTATE;
+  END;
+END;
+$$ LANGUAGE plpgsql;
+
+-- node_attributes_pdf_text_pgroonga_idx (pdf_text_plain(value)): an attribute needs a note, so a throwaway note holds the throwaway attribute.
+CREATE OR REPLACE FUNCTION fulltext_warm_pdf_text(attribute node_attributes) RETURNS void AS $$
+DECLARE
+  words text;
+  scratch content_nodes;
+BEGIN
+  IF to_regclass('node_attributes_pdf_text_pgroonga_idx') IS NULL THEN RETURN; END IF;
+  words := fulltext_warm_words(pdf_text_plain(attribute.value));
+  IF words IS NULL THEN RETURN; END IF;
+  SELECT made.* INTO scratch FROM content_nodes n, LATERAL fulltext_scratch_note(n, '') AS made WHERE n.id = attribute.node_id;
+  IF NOT FOUND THEN RETURN; END IF;
+  attribute.id := gen_random_uuid();
+  attribute.node_id := scratch.id;
+  attribute.value := json_build_object('warm', words)::text;
+  BEGIN
+    PERFORM set_config('onden.fulltext_warming', 'on', true);
+    INSERT INTO content_nodes VALUES (scratch.*);
+    INSERT INTO node_attributes VALUES (attribute.*);
+    RAISE EXCEPTION USING ERRCODE = 'ON328';
+  EXCEPTION
+    WHEN SQLSTATE 'ON328' THEN NULL;
+    WHEN OTHERS THEN RAISE WARNING 'fulltext_warm_failed: % (%)', SQLERRM, SQLSTATE;
+  END;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION content_nodes_fulltext_warm() RETURNS trigger AS $$
+BEGIN
+  IF current_setting('onden.fulltext_warming', true) IS DISTINCT FROM 'on' THEN
+    -- INSERT … ON CONFLICT DO UPDATE runs this before it knows the row is there: that write is the UPDATE trigger's to judge.
+    IF TG_OP = 'INSERT' THEN
+      IF EXISTS (SELECT 1 FROM content_nodes WHERE id = NEW.id) THEN RETURN NEW; END IF;
+    END IF;
+    PERFORM fulltext_warm_note(NEW);
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION node_attributes_fulltext_warm() RETURNS trigger AS $$
+BEGIN
+  IF current_setting('onden.fulltext_warming', true) IS DISTINCT FROM 'on' THEN
+    -- INSERT … ON CONFLICT DO UPDATE runs this before it knows the row is there: that write is the UPDATE trigger's to judge.
+    IF TG_OP = 'INSERT' THEN
+      IF EXISTS (SELECT 1 FROM node_attributes WHERE node_id = NEW.node_id AND key = NEW.key) THEN RETURN NEW; END IF;
+    END IF;
+    PERFORM fulltext_warm_pdf_text(NEW);
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- UPDATE: only when the text grows by more than the gate, that is when very many new words can have arrived. A word is slow once, the
+-- second time it is indexed; after smaller additions the few new ones cost little, and an ordinary save of a huge note pays nothing.
+-- BEFORE triggers run in name order: content_nodes_written_touch stays last (its guard), and nothing between changes a body or a PDF text.
+CREATE OR REPLACE TRIGGER content_nodes_fulltext_warm_insert BEFORE INSERT ON content_nodes FOR EACH ROW
+  WHEN (octet_length(NEW.markdown) > 12000)
+  EXECUTE FUNCTION content_nodes_fulltext_warm();
+CREATE OR REPLACE TRIGGER content_nodes_fulltext_warm_update BEFORE UPDATE OF markdown ON content_nodes FOR EACH ROW
+  WHEN (octet_length(NEW.markdown) - octet_length(OLD.markdown) > 12000)
+  EXECUTE FUNCTION content_nodes_fulltext_warm();
+CREATE OR REPLACE TRIGGER node_attributes_fulltext_warm_insert BEFORE INSERT ON node_attributes FOR EACH ROW
+  WHEN (NEW.key = 'pdf_text' AND octet_length(NEW.value) > 12000)
+  EXECUTE FUNCTION node_attributes_fulltext_warm();
+CREATE OR REPLACE TRIGGER node_attributes_fulltext_warm_update BEFORE UPDATE OF value ON node_attributes FOR EACH ROW
+  WHEN (NEW.key = 'pdf_text' AND octet_length(NEW.value) - octet_length(OLD.value) > 12000)
+  EXECUTE FUNCTION node_attributes_fulltext_warm();

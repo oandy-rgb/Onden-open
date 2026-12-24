@@ -46,6 +46,13 @@ export function partsProblem(stamps: Iterable<WireStamp>): { kind: "shape" | "cl
  * of a snapshot page and a change bundle alike, over every stamp and head: `gen` a whole number ≥ 1; `gen_other` a whole number ≥ 1 on a row that hangs on two
  * notes (dbUnits.ts `notesHungOn`) and null on every other. Only the form: a generation the receiver has not reached yet is kept and waits (§2.2 rule 2), never refused.
  */
+/** Whether all that `genProblem` finds in `stamps` is what a file made before migration 324 says: a value from before stamps on a row of two notes without
+ *  the second note's generation. Such a file is refused as older, not as damaged: making it again on an updated device gives one that is taken. */
+export function madeBeforeSecondGeneration(stamps: WireStamp[]): boolean {
+  const lacks = (s: WireStamp) => s.origin === GENESIS_STAMP_ORIGIN && notesHungOn(s.label) === 2 && (s as { gen_other?: unknown }).gen_other === null;
+  return stamps.some(lacks) && genProblem(stamps.filter((s) => !lacks(s))) === null;
+}
+
 export function genProblem(stamps: Iterable<WireStamp>): string | null {
   for (const s of stamps) {
     const two = notesHungOn(s.label) === 2;

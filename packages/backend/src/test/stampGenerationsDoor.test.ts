@@ -3,7 +3,7 @@
 // re-sent rows (the two cases of stampedResend.test.ts and stampedRowsOnRemadeNote, now one result): such a head is no conflict of this generation. Each with its
 // control. No database.
 import { describe, expect, it } from "vitest";
-import { genProblem } from "../spine/stampParts.js";
+import { genProblem, madeBeforeSecondGeneration } from "../spine/stampParts.js";
 import { type Cell, type Stamp, conflictsOf, writeUnit } from "../spine/stampedMerge/unit.js";
 import type { WireStamp } from "../spine/snapshotSql.js";
 
@@ -30,6 +30,16 @@ describe("the door: every stamp says its generation", () => {
     expect(genProblem([stamp("node_attributes", { heads: [{ ...head, gen: 1 }] })])).toBeNull();
     expect(genProblem([stamp("node_attributes", { heads: [head] })]), "control: a head without one").toMatch(/which generation/);
     expect(genProblem([stamp("content_nodes", { origin: "genesis", seq: 0, parts: null, gen: 1 })])).toBeNull();
+  });
+});
+
+describe("a file made before migration 324 is told apart from a damaged one", () => {
+  const before = stamp("node_tags", { origin: "genesis", seq: 0, parts: null, gen_other: null });
+  it("only a value from before stamps without the second note's generation, and nothing else wrong", () => {
+    expect(madeBeforeSecondGeneration([before, stamp("content_nodes")])).toBe(true);
+    expect(madeBeforeSecondGeneration([stamp("node_tags", { gen_other: null })]), "control: a write of a device").toBe(false);
+    expect(madeBeforeSecondGeneration([before, stamp("content_nodes", { gen: 0 })]), "control: something else is wrong too").toBe(false);
+    expect(madeBeforeSecondGeneration([stamp("content_nodes")]), "control: nothing wrong").toBe(false);
   });
 });
 

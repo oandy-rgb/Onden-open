@@ -64,7 +64,7 @@ vi.mock("../spine/idempotency.js", async (original) => {
   return {
     ...real,
     withIdempotencyClaim: ((ws, run, key) => (session.claimsOff ? run(async () => {}) : real.withIdempotencyClaim(ws, run, key))) as typeof real.withIdempotencyClaim,
-    spendIdempotencyKey: ((ws) => (session.claimsOff ? Promise.resolve() : real.spendIdempotencyKey(ws))) as typeof real.spendIdempotencyKey,
+    spendIdempotencyKey: ((ws, key) => (session.claimsOff ? Promise.resolve() : real.spendIdempotencyKey(ws, key))) as typeof real.spendIdempotencyKey,
   };
 });
 

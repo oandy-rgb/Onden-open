@@ -26,7 +26,7 @@ import NavigationSetting from "./NavigationSetting";
 import ToolbarSetting from "./ToolbarSetting";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import AccountSetting, { SignOutSetting } from "./AccountSetting";
-import { hostCan } from "../lib/hostCapabilities";
+import { hostCan, hostKind } from "../lib/hostCapabilities";
 import { canListInstalledFonts } from "../lib/localFonts";
 import AboutVersion from "./AboutVersion";
 import AppearancePreview from "./AppearancePreview";
@@ -179,11 +179,15 @@ function StorageLocationWidget({ ctx }: { ctx: SettingContext }) {
 function SqliteBackupWidget(_: { ctx: SettingContext }) {
   const { operation, exportError: error, notice, handleExport } = useDeviceCopy();
   const tr = useT();
+  // In the browser version the notes are the backend's in this page, and this copy is only the page's cache of them (no restore below).
+  const hint = hostKind() === "server"
+    ? tr("The notes and waiting changes this device keeps, as one file you can restore here.")
+    : tr("The copy this page keeps for drawing your notes. This version can't restore from it; use Full backup to get your notes back later.");
   return (
     <DataRow
       title={tr("Download this device's copy")}
-      hint={tr("The notes and waiting changes this device keeps, as one file you can restore here.")}
-      note={tr("Cached notes and waiting changes only; no media or server history.")}
+      hint={hint}
+      note={hostKind() === "server" ? tr("Cached notes and waiting changes only; no media or server history.") : tr("Cached notes only; no pictures or files.")}
       action={<Button variant="secondary" onClick={handleExport} disabled={operation !== null}>
         {operation === "export" ? tr("Preparing…") : tr("Download")}
       </Button>}
@@ -645,6 +649,8 @@ export const SETTINGS: SettingDef[] = [
     label: "",
     keywords: ["device copy", "sqlite", "database", "download", "backup", "這台裝置的副本", "副本", "備份", "資料庫"],
     type: "custom",
+    // one of the owner's devices keeps no such copy (lib/hostCapabilities.ts "localNode")
+    show: () => hostKind() !== "localNode",
     component: SqliteBackupWidget,
   },
   {
@@ -655,6 +661,8 @@ export const SETTINGS: SettingDef[] = [
     keywords: ["device copy", "sqlite", "database", "restore", "replace", "reset", "overwrite", "這台裝置的副本", "副本", "還原", "資料庫", "重設", "覆蓋"],
     danger: true,
     type: "custom",
+    // Only where a server holds the notes: elsewhere the backend in the page overwrites the restored cache at once, so nothing comes back.
+    show: () => hostKind() === "server",
     component: SqliteRestoreWidget,
   },
 

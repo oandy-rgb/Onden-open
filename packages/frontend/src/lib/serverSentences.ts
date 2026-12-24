@@ -402,6 +402,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   fresh_proof_used: "That confirmation was already used. Confirm again.",
   fresh_proof_locked: "Too many wrong passwords. Wait a while before trying again.",
   join_data_shape: "This file was made by a different version of Onden. Update both devices, then make the file again.",
+  join_older_file: "This file was made by an older version of Onden. Update Onden on the device that made it, then make the file again there.",
   join_in_progress: "Notes are being added to this device right now. Try again when that has finished.",
   join_already_done: "This device already holds notes brought from another device.",
   join_not_empty: "This device already has notes of its own, so the notes from another device cannot be added.",

@@ -1,6 +1,6 @@
 import { PREFS, getPref, prefsAvailable, removePref, setPref } from "../prefs";
 import type { OfflineQueueFailedDetail, WriteMethod } from "./writeQueue";
-import { onPageHide } from "../pageHide";
+import { onPageHide, warnBeforeLeaving } from "../pageHide";
 import { onAppResume } from "../appResume";
 import { randomUUID } from "../uuid";
 import { getRejectedWrites, rejectPendingWrite, storeRejectedWrite, dismissRejectedWrite, type RejectedWrite, type PendingWrite } from "../localDb";
@@ -330,9 +330,19 @@ async function keepOnlyNewest(row: RejectedWrite): Promise<void> {
   receiveRejected([...rejectedRows.filter((kept) => kept.id !== row.id && !gone.has(kept.id)), row]);
 }
 
+// Set up once, the first time browser storage will not take a refused copy; it asks only while one is still nowhere on
+// this device (it can outlive that: the row is stored later, or the person discards the copy).
+let warningUnkept = false;
+function warnWhileUnkept(): void {
+  if (warningUnkept) return;
+  warningUnkept = true;
+  warnBeforeLeaving(() => getRecoveryWrites().some((write) => write.unpersisted && !survivesReload(write)));
+}
+
 /** A direct refusal has no queued row. Preserve it outside replay, including
  * while the worker commit is pending. Storage failure leaves a clearly marked
- * best-effort copy and must not change the original server refusal into success.
+ * best-effort copy and must not change the original server refusal into success. While neither this browser's storage
+ * nor the local database holds it (a text too large for that storage, a full or blocked one), leaving the page asks first.
  * A page with no copy of its own (lib/hostCapabilities.ts "deviceSync": the backend in this browser refused it) keeps it
  * in this browser's storage only — the entry below IS the durable copy there, and it is unmarked once that storage took it.
  * When that storage cannot take it, the entry stays marked and the failure is thrown, as for the copy elsewhere. */
@@ -348,7 +358,7 @@ export async function preserveDirectRejection(request: OfflineQueueFailedDetail 
     rejection: reason, unpersisted: true, ...noteTextField(request.body),
   };
   const withEntry = (kept: LostWrite) => existing ? current.map(write => write.id === existing.id ? kept : write) : [...current, kept];
-  persist(withEntry(entry));
+  if (!persist(withEntry(entry))) warnWhileUnkept();
   // The entry is on screen from here on (even if durable storage then fails).
   markRecoveryEntryShown(refusal);
   if (hostCan("deviceSync")) {

@@ -471,6 +471,8 @@ export { reminderAfterMove, type ReminderPlacement } from "./taskReminder.js";
 
 // Same-level order keys (migration 200): the one place they are made and compared, shared by the app and the server.
 export { longestIncreasing } from "./longestIncreasing.js";
+// Which stretches of a long text differ from another, in linear time (the server's line diff past its budget).
+export { changedStretches } from "./textPatch.js";
 // For arrays too large to spread into a call (a very large note, a whole workspace).
 export { appendAll, highest, lowest, spliceAll } from "./appendAll.js";
 export { keyBetween, keysBetween, evenOrderKey, evenOrderKeys, isValidOrderKey, orderKeyNeedsRespace, compareOrdered, ORDER_KEY_RESPACE_LENGTH, ORDER_KEY_MAX_LENGTH } from "./orderKey.js";

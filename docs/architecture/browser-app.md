@@ -1,9 +1,9 @@
 # 瀏覽器版：不用伺服器的試用版（第 2、3、4 批）
 
-> 狀態：現行（最後確認 2026-12-13；開機順序見 §1.1（含開啟步驟與卡住提示）；存檔只寫改過的部分見 §4；記憶體與 WAL 見 §4.1；盲測修正批見 §16；環境能做什麼見 §19；當業主自己的裝置之一見 §20；損壞檢查見 §22）。第 2 批（能用）、第 3 批（可以給朋友用，§12）與第 4 批（圖片與檔案，§14）已實作並測試（Chromium 桌機與手機視窗實跑；WebKit／iOS 沒有跑，原因見 §15）。
+> 狀態：現行（最後確認 2026-12-24；沒有網路也能打開見 §23；開機順序見 §1.1（含開啟步驟與卡住提示）；存檔只寫改過的部分見 §4；記憶體與 WAL 見 §4.1；盲測修正批見 §16；環境能做什麼見 §19；當業主自己的裝置之一見 §20；損壞檢查見 §22）。第 2 批（能用）、第 3 批（可以給朋友用，§12）與第 4 批（圖片與檔案，§14）已實作並測試（Chromium 桌機與手機視窗實跑；WebKit／iOS 沒有跑，原因見 §15）。
 > 地基是[可攜後端](portable-backend.md)（第 1 批，PR #1157）；實驗與數字的來源是 [browser-trial](../research/browser-trial/README.md)。
 > iPhone 真機要做的檢查：[browser-app-ios-checklist.md](browser-app-ios-checklist.md)。第 4 批做了圖片與檔案（§14）；沒做的（WebKit 實跑等）在 §15。
-> 涵蓋：packages/backend/src/browser/**, packages/backend/browser-shims/**, packages/frontend/src/browserApp/**, packages/frontend/browser-sw/media-sw.js, scripts/build-browser.mjs, scripts/deploy-browser.mjs, scripts/browserReleaseScan.mjs
+> 涵蓋：packages/backend/src/browser/**, packages/backend/browser-shims/**, packages/frontend/src/browserApp/**, packages/frontend/browser-sw/**, packages/frontend/src/lib/keptProgram.ts, scripts/browserProgram.mjs, scripts/build-browser.mjs, scripts/deploy-browser.mjs, scripts/browserReleaseScan.mjs
 
 打開一個靜態網址，就有一個完整、能寫筆記的 Onden：後端是同一套 `packages/backend` 的 `app`，跑在這個頁面的 Web Worker 裡，
 資料庫是 PGlite；資料只存在這個瀏覽器。正式伺服器的行為與正式版的開機 JS 預算都沒有改動。
@@ -431,7 +431,7 @@ npm run build:browser -- --tag=<版本標籤> --report-url=<回報位址>   # �
 
 - 建置時每個建置有一個 id（`ONDEN_BUILD_ID`，預設時間戳），頁面內嵌它，同時寫進發布資料夾的 `build.json`。頁面開啟時與之後每 5 分鐘（頁面在前景時）以 `no-store` 取回 `build.json`，與自己的 id 不同就走正式版既有的做法：`noteServerBuild`（`lib/buildVersion.ts` 從原本的 `watchServerBuild` 抽出的同一段）→ 「有新版，重新載入」提示（`components/DeviceNotices`）→ `reloadForNewBuild`，**重新載入前先存好正在編輯的文字**（既有的 `lazyWithReload` 流程）；worker 在頁面離開時也會存副本。
 - 取不到 `build.json`（離線、本機建置沒有發布資料夾）：什麼都不說。測試：冒煙 e2e 用 `serve.mjs` 讓 `build.json` 回不同的 id → 出現提示；回相同的 id → 不出現。
-- 為什麼不用 Service Worker 做更新：第 4 批的 Service Worker 只轉圖片（§14），不快取、不管更新；正式版的提示做法本來就是「比對建置 id」。GitHub Pages 的靜態檔最多有約 10 分鐘的快取，所以「有新版」可能比發布晚一點出現。
+- 提示的依據仍是 `build.json`。2026-12-24 起程式整套存在裝置上（§23），提示要等新版**整套下載好**才出現；沒有存好的裝置照舊一發現就提示。GitHub Pages 的靜態檔最多有約 10 分鐘的快取，所以「有新版」可能比發布晚一點出現。
 
 ### 12.6 說明頁與診斷資訊（`browserApp/TrialHelp.tsx`、`lib/browserAppDiagnostics.ts`）
 
@@ -658,9 +658,9 @@ interface MediaFiles {
 | 端 | 在哪 | 做什麼 |
 | --- | --- | --- |
 | 有筆記的裝置（瀏覽器版、桌面版、自架伺服器的網頁） | `settings/DeviceFileSetting.tsx`、`lib/deviceFile.ts` | 設定 › 你的資料 › 帶到另一台裝置，只有擁有者看得到。確認由**伺服器把關**：共用元件 `components/ReconfirmDialog.tsx`（說明句＋成功時拿到憑證）用 `POST /api/fresh-proof` 換一張 2 分鐘、一次性的憑證（自架伺服器＝重新輸入密碼；瀏覽器版＝一個「我確認」），`GET /api/snapshot` 帶 `X-Onden-Fresh-Proof` 才給檔案；失敗只顯示伺服器的代碼對應的白話。串流寫成檔案（有 File System Access 時直接寫到使用者選的位置，否則瀏覽器下載，每 8 MiB 封成一個 Blob 交給瀏覽器）；最後一行不是檔案的結尾就不交出檔案 |
-| 新裝置（瀏覽器版） | `browserApp/BringNotes.tsx`、`BringEntry.tsx`、`bringNotes.ts`；worker 的 `join-file` | 第一次開啟的選擇畫面與設定 › 你的資料都能進；進去時這份副本**整份重建為空的**（不留範例筆記），畫面取代 App，所以接收期間沒有任何寫入（後端同時用 `workspace_joining` 拒絕一般寫入）。檔案以串流交給 worker（`File` 直接傳，不複製進記憶體），進度是「檔案已讀多少」（後端 POST 到結束才回答，沒有逐頁進度）；保持螢幕亮著（有 Wake Lock 時）、離開前瀏覽器會問 |
+| 新裝置（瀏覽器版） | `browserApp/BringNotes.tsx`、`BringEntry.tsx`、`bringNotes.ts`；worker 的 `join-file` | 第一次開啟的選擇畫面與設定 › 你的資料都能進；**檔案收進空的副本**（不留範例筆記）：這台有自己的內容時，先選檔、在只存在記憶體的第二個後端完整試收一次（`browserApp/tryFile.ts`，`?temp=1&empty=1`），整個檔收得下（舊版本也要全部讀完）且使用者確認後，把檔案暫存（`lib/broughtFile.ts`）、清空、重新載入、正式收；被拒絕時這台一點都不動。畫面取代 App，所以接收期間沒有任何寫入（後端同時用 `workspace_joining` 拒絕一般寫入）。檔案以串流交給 worker（`File` 直接傳，不複製進記憶體），進度是「檔案已讀多少」（後端 POST 到結束才回答，沒有逐頁進度）；保持螢幕亮著（有 Wake Lock 時）、離開前瀏覽器會問 |
 
-- **新裝置必須是空的**：`services/stampedJoin.ts` 的標頭說「瀏覽器副本有任何自己的筆記（垃圾桶也算）就拒絕」。範例筆記會留下「某人寫的」事件與標記，**永久刪除不夠**，所以走和「重新開始」同一個清除（`lib/browserAppBridge.ts` 的 `eraseBrowserCopy`），再用 `?empty=1` 開出沒有範例筆記的新副本（`BROWSER_APP_EMPTY_PARAM`，worker 在第一次開啟時不做範例並立刻存下這份空副本）。這和桌面版「加入我的裝置」是同一個規則（2026-12-05）：`?empty=1` 的 worker 登記「這裡提供加入」（`services/joinOffers.ts` `offerJoinHere`），等著加入的資料庫什麼都不自動產生——範例筆記、App 落地時的今天日記、「這次更新」的記號都不做（`GET /api/snapshot/readiness` 回 `waiting: true`，見 `services/stampedJoin.ts` 檔頭）。「這台收不收、會清掉什麼」只有一個來源：後端的 `GET /api/snapshot/readiness`（和開始帶入時是同一個判斷，回依種類的數量），頁面據此照實寫確認文字；有東西就先問一次（`confirmEraseEverything`，兩個入口共用），再整份清除。
+- **新裝置必須是空的**：`services/stampedJoin.ts` 的標頭說「瀏覽器副本有任何自己的筆記（垃圾桶也算）就拒絕」。範例筆記會留下「某人寫的」事件與標記，**永久刪除不夠**，所以走和「重新開始」同一個清除（`lib/browserAppBridge.ts` 的 `eraseBrowserCopy`），再用 `?empty=1` 開出沒有範例筆記的新副本（`BROWSER_APP_EMPTY_PARAM`，worker 在第一次開啟時不做範例並立刻存下這份空副本）。這和桌面版「加入我的裝置」是同一個規則（2026-12-05）：`?empty=1` 的 worker 登記「這裡提供加入」（`services/joinOffers.ts` `offerJoinHere`），等著加入的資料庫什麼都不自動產生——範例筆記、App 落地時的今天日記、「這次更新」的記號都不做（`GET /api/snapshot/readiness` 回 `waiting: true`，見 `services/stampedJoin.ts` 檔頭）。「這台收不收、會清掉什麼」只有一個來源：後端的 `GET /api/snapshot/readiness`（和開始帶入時是同一個判斷，回依種類的數量），頁面據此照實寫確認文字；有東西就先問一次（`confirmEraseEverything`，在試收通過之後問），再整份清除。
 - **中斷**：頁面被關掉或殺掉，後端保證留下可用的空副本（`cancelJoin`／`migrate()` 的補救）；頁面在 localStorage 記著 `pending`／`joining`（`bringNotes.ts`），下次開啟看到 `joining` 就說「上次沒有帶完，什麼都沒有留下」。成功後才存進瀏覽器的儲存空間；存不進去（滿了、被擋）就當失敗（`join_not_kept`），不說「帶過來了」。
 - **檔案裡有什麼（今天）**：筆記、標籤、屬性、連結、任務、檢視、手寫、白板位置、各表的來源標記（後端的 `rows` 層，`spine/snapshotTables.json`），接著是筆記的舊版本（2026-11-23 起，歷史同步第 3 批：`spine/historyLayer.ts` 的歷史部分，內容依雜湊、再是版本）。新裝置在筆記到齊時就能用，舊版本接著收；手寫的舊版本超過 50 MB 時瀏覽器版只收文字的舊版本，畫面說明。舊版本沒全部到時（檔案在那一段中斷，或那一段被拒），畫面說「筆記都在，舊版本還沒全部到」，提供「再選一次同一個檔案」（接著收，已經在的不重寫）與「不再等這些舊版本」；從設定進來也回到同一個問題，不會提議清空。每一個檔案之後 worker 都先存檔，再在回答裡說「記憶體裡的就是存著的」（`kept`，`browser/saveLoop.ts` 的 `memoryIsStored`）；畫面只在 `kept` 時才再問資料庫（`bringNotes.ts` 的 `joinedDevicePhase`），筆記到了就不說「沒有帶過來」；沒有存下（瀏覽器拒絕寫入、不替這個網站存東西，或 worker 沒有回答）時不問，畫面說下次載入會有的：空的、或給這個檔案之前的筆記，用不指原因的句子；從只留文字舊版本的裝置做的檔，收的那台也只記文字的舊版本並照說。檢查空間時用檔案最後一行的各部分大小，算實際會留下的量（這台已有筆記就不算筆記那一份，但要加上現有副本的大小：每次存檔都把整份副本寫進另一個槽）。**還沒有**：加在筆記裡的圖片與檔案、操作紀錄。
 - **驗證**：`src/test/deviceFile.test.ts`、`DeviceFileSetting.test.tsx`、`BringNotes.test.tsx`（元件）、`backend/src/test/browserBringNotes.integration.test.ts`（PGlite）、`e2e/browser-app/addDeviceFile.mjs`（Chromium 與 390×844 手機視窗：A 存、B 開、重新整理、節點身分不同；2,000 則筆記的檔案；頁面在帶入中途被關掉）。沒有真手機、沒有數 GB 的工作區。
@@ -731,6 +731,7 @@ Chromium 跑的瀏覽器版、中間一個可注入故障的代理；跑配對�
 [本機節點＋帳號模式](proposals/local-node-account-mode-2026-12-07.md)第 11 節的第一張；[手機節點提案](proposals/phone-pglite-node-2026-11-30.md)第 6 節第 5 步。§20 的瀏覽器版加入業主的伺服器之後，
 頁面仍是「試用版」：沒有帳號與成員的畫面，頁面那一端還開著一份 sql.js 鏡像與待送佇列（§1 的表）。這一節讓它變成第三種頁面。
 
+- **後端在這個瀏覽器裡**（2026-12-24，`backendHere`，試用版與本機節點都是）：斷網與否都能讀寫（§23）；下面「斷網照寫」說的不跟 online／offline 事件，看的是它。
 - **三種頁面**：`lib/hostCapabilities.ts` 的 `HostKind`（`server`、`localTrial`、`localNode`），只有殼在掛上 app 之前 `declareHost` 一次；能力表多了 `deviceSync`、`worksOffline`。
   `localNode`：有帳號、有成員、沒有成員確認閘門（沒有頁面副本可核對）、和中心交換。
 - **怎麼變成 `localNode`**：只有用 `--local-node` 建置的那一份（`scripts/build-browser.mjs`；`--peer-test --local-node` 另放 `dist-browser-node-test`，給 e2e）。殼在 worker 起來之後問
@@ -740,7 +741,7 @@ Chromium 跑的瀏覽器版、中間一個可注入故障的代理；跑配對�
   寫入走既有「沒有副本」的路：不排佇列，直接送給這台的後端，它答應就算存好（worker 的日誌寫好才回答，§16）。「讓副本跟上」的呼叫直接算做完、只有副本才有的清單是空的，
   所以存檔後不會跳「本機副本無法更新」；讀筆記的呼叫拒絕，呼叫者改問 `/api`（就是這台）。守門：`src/test/guards/localNodeNoSqlJs.guard.test.ts`
   （用 sql.js 的檔只被那個 worker 載入、worker 只在一處啟動、節點頁的呼叫一個 worker 都不起、只有殼宣告種類）。
-- **斷網照寫**：`lib/data/connectivity.ts` 在節點頁不跟瀏覽器的 online／offline 事件（它們說的是網路，不是這台的後端），寫入不會因為斷網被當成「離線、排隊」。
+- **斷網照寫**：`lib/data/connectivity.ts` 在後端在本機的頁面（`backendHere`）不跟瀏覽器的 online／offline 事件（它們說的是網路，不是這台的後端），寫入不會因為斷網被當成「離線、排隊」。
 - **狀態列**：`browserApp/NodeNotice.tsx`（取代試用版的 `TrialNotice`）。worker 的存檔狀態說「存在這台了沒」，`/api/peer/hub` 的交換狀態說「送到伺服器了沒」；頁面看到的最後一次修改比上次交換晚，
   就說「已存在這台，還沒送到伺服器與其他裝置。」，交換過了說「已存在這台，也送到伺服器了。」，連不上或被拒時另加 §20 的那句原因。送出靠排程「寫完停 5 秒就交換」（`services/peerSchedule.ts`），不用按「現在同步」。
   **還沒做**：筆數（後端的 `PeerHubSync.unsent`，設計 5c）。
@@ -796,3 +797,43 @@ Chromium 跑的瀏覽器版、中間一個可注入故障的代理；跑配對�
 
 **提案（這次沒做）**：存著的那一份也壞了時，去找 OPFS 另一個槽位裡更早的映像，檢查完好就提供「回到這一份（會少掉之後、日誌裡已經沒有的修改）」；
 要先確定那一份與日誌的對應（`journalSeq`），也要和「只寫變動的部分」的新存法一起設計，所以先不做。
+
+## 23. 沒有網路也能打開（2026-12-24）
+
+業主的目標：沒有伺服器的版本是主要產品，開過一次之後，斷網要照樣打開、照樣能用。以前唯一的 Service Worker 只轉圖片（§14），斷網重新整理是 `ERR_INTERNET_DISCONNECTED`。
+
+**一個模組、一個 worker。** 頁面端的唯一入口是 `lib/keptProgram.ts`（`keepProgram`、`useKeptProgram`、`switchToDownloadedProgram`、`fetchNewerProgram`、`downloadProgramNow`、`makeRoomForNotes`、`takeNewerWithoutKeeping`）。用到才下載的檔只在「已經存著程式」的裝置上留下。
+檔案與版本規則在 Service Worker：`browser-sw/kept-program.js`（安裝、啟用、程式檔）接 `browser-sw/media-sw.js`（圖片，§14），由 `scripts/browserProgram.mjs` 合成建置裡的 `media-sw.js`
+（檔名沿用：舊版頁面也註冊這個名字），前面放這次建置的清單：每個檔的大小與 SHA-256。
+
+**不混版的規則：一個 worker 就是一個建置。** 它只送自己那一份，而且只在那一份齊全之後（每個檔的 SHA-256 都對，最後寫一個記號）；沒有齊全的份就照常走網路。
+
+| 情況 | 結果 |
+| --- | --- |
+| 第一次打開 | worker 立刻啟用（圖片要用），程式等工作區載入完、再過 5 秒且頁面閒著才分批下載（太早抓會讓慢裝置的首次打開多約 1.5 秒：2026-12-24 量過，CPU 降速 4 倍的手機視窗）（每批 10 秒，4 個並行），不影響看到筆記 |
+| 下載中斷、主機正在換版、檔案對不上 | 不算齊全；已到的留著，之後（30 秒、2 分、10 分，或網路回來、下次打開）只抓缺的 |
+| 出新版 | 瀏覽器安裝新 worker 時整套下載（沒變的檔從舊的那份搬）；任何一個檔失敗就安裝失敗，舊的照用 |
+| 舊分頁開著 | 仍由舊 worker 送舊檔；新版下載好了才出現「有新版，重新載入」 |
+| 重新載入 | 頁面一開始（什麼都還沒打字）請等著的 worker 接手再載入一次；另有 Onden 分頁開著就不接手，畫面請他關掉 |
+| 新版壞掉 | 修好的版本一樣會下載；全部分頁關掉就換上 |
+| 空間不夠 | 下載前要求剩餘空間比程式多 200 MiB；寫到一半滿了就丟掉這一份；**存筆記因空間滿了失敗時（瀏覽器回 `QuotaExceededError`，`BridgeSaveState.full`）刪掉程式那一份**，再存一次（筆記優先）；損壞或其他寫入失敗不刪，因為那一份是斷網時打得開筆記的辦法 |
+| 新版存不下來（下載一直失敗或沒空間） | 說明視窗說明，並提供「現在改用新版」：worker 先向主機抓新版的入口頁和它載入的程式、樣式，以及本機後端開始時要的檔（`worker.js`、`pglite.wasm`、`pglite.data`、`snapshot.bin` 與擴充；清單是 `scripts/browserProgram.mjs` 的 `STARTUP`，名字每版都一樣），都抓得到才放掉舊的那份、向主機載入新版（之後要有網路才能打開）；抓不到就留著舊的，說「現在連不到新版」 |
+| 省流量模式 | 不下載（第一次與新版都是），說明視窗有「現在下載」；新版下載好只出現「有新版，重新載入」，不自己重新載入 |
+| 兩個分頁時換版 | 不換：排隊等過另一個分頁的頁面不請新 worker 接手，用自己載入的那一版開（舊頁面配舊 worker）；分頁都關掉、或只剩一個分頁重新整理時換上。請了接手卻等了 90 秒沒換，就照舊版開、不重新載入（Chromium 裡看過：在它換到一半時導覽，分頁就再也載不完） |
+| 瀏覽器的快取出錯 | 那個請求照常走網路，不因為存著的那份而失敗 |
+
+只動自己的快取（`onden-program:<路徑>:<建置>`、`onden-on-demand:<路徑>`），從不碰筆記的 OPFS 與 IndexedDB。子路徑分開：快取名帶路徑。
+
+**大小**（2026-12-24 的建置）：1037 個檔、約 47 MiB（未壓縮；下載量靠主機的壓縮）。
+**用到才下載**：掃描頁的文字辨識（`ocr/<版本>/`，整個資料夾約 19 MiB，實際用一套引擎加兩個語言檔）；第一次用要有網路，之後留著。說明視窗與辨識失敗的訊息都這樣說。
+不留的：`build.json`（一定要問主機）、`initdb.wasm`（沒有發布；斷網時回 404，和主機一樣）。
+
+**畫面的說法**：試用版說明視窗多一行（`browserApp/KeptProgramLine.tsx`），只有整套齊了才說「沒有網路也能打開」。暫時使用（`?temp=1`）與本機版 Android App 不下載（前者什麼都不留，後者檔案本來就在裝置上）。本機節點（§21）同樣下載，但它沒有這一行。
+
+**斷網時 app 不再當自己離線**：後端在這個瀏覽器裡（`hostCan("backendHere")`），所以試用版不跟著瀏覽器的 online／offline 事件（和 §21 一樣），寫入照常直接交給 worker，不顯示「需要連線」。抓 app 自己的檔案仍看網路（`connectionForRead()` 不帶來源）。
+
+**比過的另一個做法**：worker 只照「目前版本」指標送快取，由頁面下載、切換指標。那樣要自己記每個分頁是哪一版（檔名沒帶雜湊的 `worker.js`、wasm、`sql.js` 在兩版同一個網址），重開 worker 後還得記得。
+用瀏覽器自己的安裝／等待生命週期，這件事是平台保證的，所以選它。伺服器版的 `public/sw.js` 沒改：它的程式檔帶雜湊、頁面走網路優先，和這裡的需要不同。
+
+**驗證**：`e2e/browser-app/offlineOpen.mjs`（整個瀏覽器關掉再開、隨機切斷下載、換到第二個建置再斷網；`run-all.mjs` 跑桌面與手機視窗）、`src/test/keptProgramWorker.test.ts`（worker 的規則，隨機斷線）。
+**沒驗**：WebKit／Safari 與 Firefox 沒跑；實機沒跑；慢網路下安裝超過瀏覽器給 Service Worker 的時間上限（約 5 分鐘）時，會靠下一次打開接著抓，沒有實測。主機若改寫檔案內容（例如自動注入腳本），雜湊永遠對不上，就永遠不說「可以離線打開」。

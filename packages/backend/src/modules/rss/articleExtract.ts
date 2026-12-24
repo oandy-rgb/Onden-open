@@ -8,6 +8,7 @@
 // Posture: conservative. Every drop rule needs a clear signal (a tag, a class/id/role token, or "a short meta line in
 // the lead of the article"); when in doubt the text stays. Nothing here may throw or go quadratic on a hostile page.
 
+import { appendAll } from "@onden/markdown/contract";
 import { decodeHtmlEntities } from "@onden/markdown";
 
 export interface El {
@@ -444,7 +445,7 @@ export function pickArticleHtml(html: string, opts: ExtractOptions = {}): string
     const stack = [...children[x]];
     while (stack.length) {
       const c = els[stack.pop()!];
-      if (c.name === "a") { links++; if (isSiteHref(attrsAt(c.i).get("href") ?? "")) internal++; } else stack.push(...children[c.i]);
+      if (c.name === "a") { links++; if (isSiteHref(attrsAt(c.i).get("href") ?? "")) internal++; } else appendAll(stack, children[c.i]);
     }
     return links > 0 && internal * 2 >= links;
   }
@@ -465,7 +466,7 @@ export function pickArticleHtml(html: string, opts: ExtractOptions = {}): string
     const stack = [...children[x]];
     while (stack.length) {
       const e = els[stack.pop()!];
-      if (e.name === "a") linked += text.length(e.innerStart, e.innerEnd); else stack.push(...children[e.i]);
+      if (e.name === "a") linked += text.length(e.innerStart, e.innerEnd); else appendAll(stack, children[e.i]);
     }
     return total > 0 ? linked / total : 0;
   }
@@ -475,7 +476,7 @@ export function pickArticleHtml(html: string, opts: ExtractOptions = {}): string
     while (stack.length) {
       const e = els[stack.pop()!];
       if (HEADING.test(e.name) || MEDIA.has(e.name)) return true;
-      stack.push(...children[e.i]);
+      appendAll(stack, children[e.i]);
     }
     return false;
   }

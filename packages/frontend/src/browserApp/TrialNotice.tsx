@@ -21,6 +21,7 @@ import type { WorkerClient } from "../lib/browserAppWorker";
 import type { MediaServing } from "../lib/browserAppMedia";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { setLocalOnlyStatus, thisPlace } from "../lib/localOnlyStatus";
+import KeptProgramLine from "./KeptProgramLine";
 import "./TrialNotice.css";
 
 const TrialHelp = lazyWithReload(() => import("./TrialHelp"));
@@ -257,6 +258,7 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
             <p>{t("There is no server and no account. Your notes exist only in {place}: switching device, or clearing its stored data, makes them disappear. Download a backup of anything you want to keep.", { place: thisPlace() })}</p>
             <p className={`trial-dialog-status${attention ? " trial-dialog-status--attention" : ""}`} role="status">{savedLine(save)}</p>
             <p className="trial-dialog-line">{storageLine(storage)}</p>
+            <KeptProgramLine />
             {storage.keeper === "browser" && storage.persistent === false && (
               <Button type="button" variant="secondary" onClick={() => void keepStorage()}>{t("Ask the browser to keep my notes")}</Button>
             )}
@@ -282,7 +284,7 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
           </div>
         </Modal>
       )}
-      {bringOpen && <Suspense fallback={null}><BringEntry client={client} onClose={() => setBringOpen(false)} /></Suspense>}
+      {bringOpen && <Suspense fallback={null}><BringEntry onClose={() => setBringOpen(false)} /></Suspense>}
       {help && <Suspense fallback={null}><TrialHelp client={client} save={save} media={media} onClose={() => setHelp(false)} /></Suspense>}
     </>
   );

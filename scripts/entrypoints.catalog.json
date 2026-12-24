@@ -7,6 +7,16 @@
   ],
   "entries": [
     {
+      "id": "kept-program",
+      "need": "瀏覽器版：程式存在裝置上、沒有網路也能打開（下載、換版、讓出空間給筆記）",
+      "area": "共用邏輯",
+      "entry": [{ "file": "packages/frontend/src/lib/keptProgram.ts", "exports": ["keepProgram", "useKeptProgram", "switchToDownloadedProgram", "fetchNewerProgram", "makeRoomForNotes"] }],
+      "use": "import { keepProgram, useKeptProgram } from \"./lib/keptProgram\";\nconst stop = keepProgram(); // app 能用之後\nconst { copy } = useKeptProgram(); // 只有 \"ready\" 才能說離線打得開",
+      "replaces": "各處自己找 Service Worker、自己判斷能不能離線打開",
+      "rules": [],
+      "why": "版本不混用與「筆記優先」的規則只有一份；伺服器版的 public/sw.js 是另一回事。"
+    },
+    {
       "id": "workspace-source-aliases",
       "need": "Vite／Vitest／Astro 設定要從原始碼讀 @onden/* 套件",
       "area": "共用邏輯",

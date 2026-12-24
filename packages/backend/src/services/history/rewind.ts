@@ -51,6 +51,7 @@ import { bodiesByHash, bodyEventSql } from "./bodyEvents.js";
 import { hasVersionList, versionOfEvent } from "../../spine/noteVersions.js";
 import { bodyBefore } from "./storedVersions.js";
 import { REWIND_MAX_NOTES, isUuid } from "@onden/markdown";
+import { highest } from "@onden/markdown/contract";
 import { readableNotesSql } from "./readableNotes.js";
 import { ancestorIds } from "../nodeTree.js";
 import { noteStatesAt, type NoteAtState, type SpaceScope } from "./pointInTime.js";
@@ -278,7 +279,7 @@ export async function undoRewind(
     // Last step first, as the rewind took them: a note a parent's undelete brought back got its text step
     // after that undelete, and a child undeleted on its own came after its parent. Its text goes back while
     // it is still live; the parent's undo then deletes the family again, and a deleted note cannot be edited.
-    const lastStep = (id: string) => Math.max(-1, ...(byNode.get(id) ?? []).map((e) => Number(e.id)));
+    const lastStep = (id: string) => highest(-1, (byNode.get(id) ?? []).map((e) => Number(e.id)));
     const ordered = [...new Set(nodeIds)].sort((a, b) => lastStep(b) - lastStep(a));
     for (const id of ordered) {
       const mine = byNode.get(id);

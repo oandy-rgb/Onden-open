@@ -35,6 +35,10 @@
       "types": "./src/noteSplit.ts",
       "default": "./dist/noteSplit.js"
     },
+    "./movable-blocks": {
+      "types": "./src/movableBlocks.ts",
+      "default": "./dist/movableBlocks.js"
+    },
     "./note-pages": {
       "types": "./src/notePages.ts",
       "default": "./dist/notePages.js"

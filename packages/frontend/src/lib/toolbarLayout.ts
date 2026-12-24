@@ -40,6 +40,8 @@ export const BAR_TOOLS: readonly ToolDef[] = [
   tool("history", "History of this part…"),
   tool("convertTask", "Convert this checkbox into an agenda task"),
   tool("expand", "Expand back into the text"),
+  tool("moveUp", "Move up"),
+  tool("moveDown", "Move down"),
   tool("wikilink", "Link to a note"),
   tool("insertFile", "Insert file"),
   tool("h1", "Heading 1"),
@@ -76,14 +78,16 @@ export const SELECTION_TOOLS: readonly ToolDef[] = [
   tool("history", "History of this part…"),
   tool("convertTask", "Convert this checkbox into an agenda task"),
   tool("expand", "Expand back into the text"),
+  tool("moveUp", "Move up"),
+  tool("moveDown", "Move down"),
 ];
 
 /** The buttons that act on a paragraph, in the order every surface lists them (the phone bar,
  *  the selection bar and the desktop handle's menu draw this one list). Labels: the tools' own. */
-export const PARAGRAPH_TOOLS = ["tag", "ai", "copyLink", "history", "toChild", "convertTask", "expand"] as const;
+export const PARAGRAPH_TOOLS = ["tag", "ai", "copyLink", "history", "toChild", "convertTask", "expand", "moveUp", "moveDown"] as const;
 
 /** The selection bar's buttons that wait in 「更多」 until the person brings them out. */
-const SELECTION_IN_MORE: ReadonlySet<string> = new Set(["copyLink", "history", "convertTask", "expand"]);
+const SELECTION_IN_MORE: ReadonlySet<string> = new Set(["copyLink", "history", "convertTask", "expand", "moveUp", "moveDown"]);
 
 /** What each surface shows until it is edited. */
 const DEFAULT_SHOWN: Record<ToolbarSurface, readonly string[]> = {

@@ -11,10 +11,13 @@
 //     rule is @onden/markdown splitAnchorSpan, which the server applies to the same edit);
 //   - cut and paste inside one note carries the anchors of the cut paragraphs to where they are pasted (§5.2 of
 //     docs/architecture/proposals/block-anchors-2026-11-01.md). A copy does not: the pasted paragraph is a new paragraph
-//     and the server gives it its own anchor when it needs one. Another note never receives them.
+//     and the server gives it its own anchor when it needs one. Another note never receives them;
+//   - a block moved within the note (lib/editorBlockMove) takes its anchors with it the same way, and undo brings
+//     them back.
 
 import { EditorState, StateEffect, StateField, type Extension, type Transaction } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
+import { invertedEffects } from "@codemirror/commands";
 import { splitAnchorSpan } from "@onden/markdown";
 import type { AnchorSpan } from "./blockAnchorStore";
 
@@ -22,6 +25,34 @@ export const setEditorAnchors = StateEffect.define<readonly AnchorSpan[]>();
 
 /** Anchors a paste put at a new place, in the document AFTER that transaction. */
 const anchorsCarried = StateEffect.define<readonly AnchorSpan[]>();
+
+/** Anchors of blocks that were moved (lib/editorBlockMove): where they are after the transaction, and where they were
+ *  before it, so that undo puts them back with the text. */
+const anchorsMoved = StateEffect.define<{ now: readonly AnchorSpan[]; was: readonly AnchorSpan[] }>({
+  map: ({ now, was }, changes) => {
+    const map = (a: AnchorSpan) => ({ id: a.id, from: changes.mapPos(a.from, -1), to: changes.mapPos(a.to, 1) });
+    return { now: now.map(map), was: was.map(map) };
+  },
+});
+
+/** The anchors this effect brings to a new place (a paste's or a move's), at their places after it. */
+const arrivedWith = (effect: StateEffect<unknown>): readonly AnchorSpan[] =>
+  effect.is(anchorsCarried) ? effect.value : effect.is(anchorsMoved) ? effect.value.now : [];
+
+/** What a move adds to its transaction: the runs of `state` in `runs` now start at `at`, and every anchor wholly
+ *  inside one goes with it. This is the editor's own picture; the save sends the places along (lib/editorChangeLog),
+ *  as for a cut and paste, but the server does not read them yet (issue #3234). */
+export function movedAnchors(state: EditorState, runs: readonly { from: number; to: number; at: number }[]): StateEffect<unknown>[] {
+  const was: AnchorSpan[] = [];
+  const now: AnchorSpan[] = [];
+  for (const a of editorAnchorsOf(state)) {
+    const run = runs.find((r) => a.from >= r.from && a.to <= r.to);
+    if (!run) continue;
+    was.push(a);
+    now.push({ id: a.id, from: run.at + a.from - run.from, to: run.at + a.to - run.from });
+  }
+  return was.length > 0 ? [anchorsMoved.of({ now, was })] : [];
+}
 
 /** `moved` (the anchor mapped over `tr`), narrowed to the half of a paragraph that `tr` cut in two which keeps its identity. */
 function narrowedAfterCut(tr: Transaction, was: AnchorSpan, moved: AnchorSpan): AnchorSpan {
@@ -43,9 +74,11 @@ export const editorAnchorsField = StateField.define<readonly AnchorSpan[]>({
     }
     for (const effect of tr.effects) {
       if (effect.is(setEditorAnchors)) next = effect.value;
-      else if (effect.is(anchorsCarried)) {
-        const ids = new Set(effect.value.map((a) => a.id));
-        next = [...next.filter((a) => !ids.has(a.id)), ...effect.value];
+      else {
+        const arrived = arrivedWith(effect);
+        if (arrived.length === 0) continue;
+        const ids = new Set(arrived.map((a) => a.id));
+        next = [...next.filter((a) => !ids.has(a.id)), ...arrived];
       }
     }
     return next;
@@ -110,7 +143,7 @@ function carriedBy(tr: Transaction, noteId: string | undefined): readonly Anchor
   return taken.carries.map((c) => ({ id: c.id, from: paste.at + c.from, to: paste.at + c.to }));
 }
 
-/** The anchors every transaction of `update` carried (cut and paste), in the document after the update: what the change log
+/** The anchors every transaction of `update` carried (cut and paste, a moved block), in the document after the update: what the change log
  *  hands the server with the save (lib/editorChangeLog). */
 export function carriedInUpdate(update: ViewUpdate): AnchorSpan[] {
   let acc: AnchorSpan[] = [];
@@ -118,7 +151,11 @@ export function carriedInUpdate(update: ViewUpdate): AnchorSpan[] {
     acc = acc
       .map((a) => ({ id: a.id, from: tr.changes.mapPos(a.from, -1), to: tr.changes.mapPos(a.to, 1) }))
       .filter((a) => a.from < a.to);
-    for (const e of tr.effects) if (e.is(anchorsCarried)) acc.push(...e.value);
+    for (const e of tr.effects) {
+      const arrived = arrivedWith(e);
+      // A move and its undo in one update: the last place of an anchor is the one that counts.
+      if (arrived.length > 0) acc = [...acc.filter((a) => !arrived.some((n) => n.id === a.id)), ...arrived];
+    }
   }
   return acc;
 }
@@ -127,6 +164,7 @@ export function carriedInUpdate(update: ViewUpdate): AnchorSpan[] {
 export function editorAnchors(noteId: () => string | undefined): Extension {
   return [
     editorAnchorsField,
+    invertedEffects.of((tr) => tr.effects.flatMap((e) => (e.is(anchorsMoved) ? [anchorsMoved.of({ now: e.value.was, was: e.value.now })] : []))),
     EditorView.domEventObservers({
       copy: (event, view) => onCopyOrCut(event, view, noteId()),
       cut: (event, view) => onCopyOrCut(event, view, noteId()),

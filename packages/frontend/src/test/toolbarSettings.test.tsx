@@ -58,7 +58,7 @@ describe("Settings › 工具列", () => {
     expect(shownNames("toolbar-bar")).not.toContain("paragraph");
     expect(moreNames("toolbar-bar")).toEqual([]);
     expect(shownNames("toolbar-selection")).toContain("toChild");
-    expect(moreNames("toolbar-selection")).toEqual(["copyLink", "history", "convertTask", "expand"]);
+    expect(moreNames("toolbar-selection")).toEqual(["copyLink", "history", "convertTask", "expand", "moveUp", "moveDown"]);
   });
 
   it("a switch turns a button off: it moves to 更多 and the choice is sent to the account", async () => {
@@ -96,7 +96,7 @@ describe("Settings › 工具列", () => {
     fireEvent.pointerUp(section("toolbar-bar").getByRole("button", { name: "Reorder “Link to a note”" }));
     fireEvent.click(section("toolbar-bar").getByRole("button", { name: "Reorder “Link to a note”" }));
     fireEvent.click(section("toolbar-bar").getByRole("button", { name: "Move “Link to a note” up" }));
-    expect(shownNames("toolbar-bar").slice(5, 8)).toEqual(["convertTask", "wikilink", "expand"]);
+    expect(shownNames("toolbar-bar").slice(6, 10)).toEqual(["expand", "moveUp", "wikilink", "moveDown"]);
   });
 
   it("「恢復預設」 is disabled until a toolbar was edited, then restores only that toolbar", async () => {

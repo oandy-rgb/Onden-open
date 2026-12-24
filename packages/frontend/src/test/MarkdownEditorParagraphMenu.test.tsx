@@ -443,7 +443,7 @@ describe("the selection bar", { timeout: 30_000 }, () => {
       expect(bar.queryByLabelText(label)).toBeNull();
     }
     s.tap(bar.getByLabelText("More"));
-    expect(moreItems()).toEqual(["Copy block link", "History of this part…", "Convert this checkbox into an agenda task", "Edit the toolbar…"]);
+    expect(moreItems()).toEqual(["Copy block link", "History of this part…", "Convert this checkbox into an agenda task", "Move up", "Move down", "Edit the toolbar…"]);
   });
 
   it("加標籤 tags every paragraph the selection touches, in one undo step", () => {

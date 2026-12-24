@@ -1,0 +1,60 @@
+/* What lib/editorBlockMove draws over the note: boxes in the editor's scroller, placed by the extension. */
+.cm-block-mark,
+.cm-block-drop,
+.cm-block-nudge {
+  position: absolute;
+  z-index: var(--z-local-1);
+  pointer-events: none;
+}
+
+/* Over the text, so it must stay see-through: a picture under it has to show. Quiet: a whole section may be in it. */
+.cm-block-mark {
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--ac-accent) 4%, transparent);
+  border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-accent) 30%, transparent);
+  border-radius: var(--ac-radius-md);
+}
+
+.cm-block-drop {
+  height: 2px;
+  background: var(--ac-accent);
+  transform: translateY(-50%);
+}
+
+.cm-block-nudge {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ac-space-4);
+}
+
+.cm-block-mark[hidden],
+.cm-block-drop[hidden],
+.cm-block-nudge[hidden] {
+  display: none;
+}
+
+.cm-block-nudge button {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ac-tap);
+  height: var(--ac-tap);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-md);
+  background: var(--ac-bg);
+  color: var(--ac-ink);
+}
+
+.cm-block-nudge svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+/* Where a tapped picture's arrows stand, when they would otherwise lie over the next line or across the frame. */
+.cm-block-room {
+  height: calc(var(--ac-tap) + var(--ac-space-4));
+}

@@ -20,7 +20,7 @@ describe("the default toolbars", () => {
   it("the selection bar shows 變成子筆記 and 加標籤 first, then the formats; the contextual and less used wait in 更多", () => {
     const { shown, more } = resolveToolbar(null, "selection");
     expect(ids(shown)).toEqual(["toChild", "tag", "ai", "bold", "italic", "strike", "underline", "highlight", "code", "link", "quote", "h1", "h2", "h3"]);
-    expect(ids(more)).toEqual(["copyLink", "history", "convertTask", "expand"]);
+    expect(ids(more)).toEqual(["copyLink", "history", "convertTask", "expand", "moveUp", "moveDown"]);
   });
 
   it("the four actions that used to hide in the 「這段」 menu are buttons of both toolbars, and 「複製段落連結」 does not share the link icon", () => {

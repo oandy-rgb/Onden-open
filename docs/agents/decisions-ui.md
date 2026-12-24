@@ -1,7 +1,7 @@
 # 邊界決定：介面（側欄與頂欄、指令面板、匯出、選位置、視角分頁、設定、編輯器）
 
-> 狀態：現行（最後確認 2026-12-23）
-> 涵蓋：packages/frontend/src/components/AppTopbar.tsx, packages/frontend/src/components/NoteLocations.tsx, packages/frontend/src/components/SidebarDropChoice.tsx, packages/frontend/src/lib/notePlaces.ts, packages/frontend/src/hooks/useWorkspacePanes.ts, packages/frontend/src/hooks/useUrlLocation.ts, packages/frontend/src/lib/pageScrollRestore.ts, packages/frontend/src/hooks/usePageScrollRestore.ts, packages/frontend/src/hooks/useCommandPalette.ts, packages/frontend/src/hooks/useNoteExport.ts, packages/frontend/src/components/SidebarTagTree.tsx, packages/frontend/src/components/CreateSheet.tsx, packages/frontend/src/components/PlacePicker.tsx, packages/frontend/src/components/PlaceSheet.tsx, packages/frontend/src/lib/placeGroups.ts, packages/frontend/src/components/viewTabs/**, packages/frontend/src/components/ui/Sheet.tsx, packages/frontend/src/lib/splitViewStore.ts, packages/frontend/src/hooks/useEscapeKey.ts, packages/frontend/src/lib/editorKeyboard.ts, packages/frontend/src/lib/cardDisplay.ts, packages/frontend/src/settings/registry.tsx, packages/frontend/src/modules/review/reviewPlace.ts, packages/frontend/src/components/ui/initialFocus.ts, packages/frontend/src/components/tagPage/FieldPopover.tsx
+> 狀態：現行（最後確認 2026-12-24）
+> 涵蓋：packages/frontend/src/components/AppTopbar.tsx, packages/frontend/src/components/NoteLocations.tsx, packages/frontend/src/components/SidebarDropChoice.tsx, packages/frontend/src/lib/notePlaces.ts, packages/frontend/src/hooks/useWorkspacePanes.ts, packages/frontend/src/hooks/useUrlLocation.ts, packages/frontend/src/lib/pageScrollRestore.ts, packages/frontend/src/hooks/usePageScrollRestore.ts, packages/frontend/src/hooks/useCommandPalette.ts, packages/frontend/src/hooks/useNoteExport.ts, packages/frontend/src/components/SidebarTagTree.tsx, packages/frontend/src/components/CreateSheet.tsx, packages/frontend/src/components/PlacePicker.tsx, packages/frontend/src/components/PlaceSheet.tsx, packages/frontend/src/lib/placeGroups.ts, packages/frontend/src/components/viewTabs/**, packages/frontend/src/components/ui/Sheet.tsx, packages/frontend/src/lib/splitViewStore.ts, packages/frontend/src/hooks/useEscapeKey.ts, packages/frontend/src/lib/editorKeyboard.ts, packages/frontend/src/lib/cardDisplay.ts, packages/frontend/src/settings/registry.tsx, packages/frontend/src/modules/review/reviewPlace.ts, packages/frontend/src/components/ui/initialFocus.ts, packages/frontend/src/components/tagPage/FieldPopover.tsx, packages/frontend/src/lib/editorBlockMove.ts, packages/markdown/src/movableBlocks.ts
 
 何時讀：改側欄與頂欄、寫作模式、指令面板、筆記匯出與剪貼簿、移動到…／選位置、筆記與標籤頁的視角分頁、並排、設定頁、編輯器的輸入與鍵盤行為之前。
 這份只留今天成立的規則。當時的比較、理由、分批進度與已被取代的做法（原文一字未改）在 [decisions-ui-history.md](decisions-ui-history.md)；
@@ -387,6 +387,18 @@
   **只在頁面畫到系統列底下時才改**（`lib/documentAccess.ts` 的 `pageUnderSystemBars`：四個內縮變數有一個大於 0）。沒有內縮時（WebView 140 之前、Android 14 以下）原生層自己替系統列留白，底色是系統主題的 `windowBackground`，而且每次 `setStyle` 都會重設成它；這時改成 App 的圖示深淺可能淺底配淺圖示看不見，所以保留原生預設、不呼叫。開機時主題在第一次畫面出來前就套用，那時原生層還沒把系統列交給頁面（內縮是 0），所以視窗改變大小、頁面變成畫到系統列底下時，再用最後要的深淺色套一次（`onPageUnderSystemBarsChange`）。腳本跑起來之前（啟動畫面）仍跟系統。測試：`test/systemBars.test.ts`。
 - **安裝到主畫面的網頁 App 的導覽列**：網頁沒有設定導覽列顏色的 API。依公開回報（不是官方文件），新版 Chrome 用安裝當下 manifest 的 `theme_color` 畫導覽列（[Chromium 40759522](https://issues.chromium.org/issues/40759522)），只有一個固定值；Onden 的是淺色紙色，深色主題下看起來就是白的。改成深色會換淺色主題的人遇到反過來的情況，所以沒改，留給擁有者決定。
 - **沒有查證到的**：官方文件沒寫已安裝 PWA（WebAPK）從哪個 Android／Chrome 版本起強制邊到邊，也沒寫沒有 `viewport-fit=cover` 時頁面會被怎麼放；這份規則不依賴那個答案（內縮是 0 就什麼都不變）。實機沒驗過。
+
+## 在筆記裡搬區塊
+
+業主說的：Markdown 本身的語法就是區塊的記號，存的正文仍是 Markdown；圖片是區塊、可以上下拖；表格也一樣；搬的是它在第幾行。
+以下是實作時定的範圍，不是業主的決定（契約與完整規則在 `movableBlocks.ts` 檔頭）：
+
+- 只在同一篇、同一台裝置的編輯器裡搬；不改儲存格式，不另給區塊編號。
+- 標題帶整個小節，只能放在同級或更高級標題之前與文末；清單項目帶子項目，只能放到縮排位置相同的項目前後（最外層的項目也能放到其他區塊之間），文字不重新縮排；其他區塊不能插進清單中間；收合的小節當成一整塊。
+- 搬完任何區塊的種類或文字會改變的位置一律不給放；只在兩塊會黏在一起時補一個空行。
+- 電腦：拖段落旁的把手、段落選單、`Alt+PageUp／PageDown`（Mac `⌃⌘↑／↓`）。`Alt+↑／↓` 仍是搬一行，`Ctrl+Shift+↑／↓` 仍是選字。手機與平板這一階段不拖曳：工具列的上移／下移，以及點圖片出現的兩個箭頭。
+- 在編輯器裡段落錨點、收合狀態、游標跟著區塊走，一次復原。存檔後伺服器靠改動與文字找回錨點：文字重複的段落可能變成「可能」（issue #3234）。
+- 別台改過之後才復原，插入的字可能落到隔壁段（issue #3235），做多台搬移之前處理。
 
 ## 設計例外與尚未做
 

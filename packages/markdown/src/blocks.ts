@@ -269,7 +269,7 @@ export function treeMarks(tree: Root, source: string): { anchors: TreeAnchor[]; 
 
 /** Frontmatter blanked (same length, newlines kept) so offsets still point
  *  into the original text but remark doesn't read it as a heading. */
-function blankFrontmatter(markdown: string): string {
+export function blankFrontmatter(markdown: string): string {
   const fmLength = frontmatterLength(markdown);
   return fmLength ? markdown.slice(0, fmLength).replace(/[^\n]/g, " ") + markdown.slice(fmLength) : markdown;
 }

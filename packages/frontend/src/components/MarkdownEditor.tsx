@@ -83,6 +83,7 @@ import { closeSearchPanel, searchPanelOpen, setSearchQuery, SearchQuery } from "
 import { bindEditorNote, hasParagraphAt, insertBlockTag, startWikilink } from "../lib/editorParagraphActions";
 import { blockHistoryPreview } from "../lib/blockHistoryPreview";
 import { paragraphFrame } from "../lib/editorParagraphFrame";
+import { blockMove, movableAt } from "../lib/editorBlockMove";
 import { useBlockHistory } from "./useBlockHistory";
 import { confirmDialog } from "./ConfirmDialog";
 import { useBlockChildNote } from "../hooks/useBlockChildNote";
@@ -583,7 +584,7 @@ function MarkdownEditor({
     const { from, to, head } = view?.state.selection.main ?? { from: 0, to: 1, head: 0 };
     if (!view || from !== to) return;
     const extras = paragraphExtrasRef.current(head);
-    setCaretOffers([hasParagraphAt(view, head), !!extras.onConvertTask, !!extras.blockChild?.expand, !!extras.blockChild?.move].join());
+    setCaretOffers([hasParagraphAt(view, head), !!extras.onConvertTask, !!extras.blockChild?.expand, !!extras.blockChild?.move, !!movableAt(view, head)].join());
   }, CARET_OFFERS_PAUSE_MS));
   useEffect(() => { const pending = caretOffersRef.current; return () => pending.cancel(); }, []);
   const isMobile = useIsMobile();
@@ -953,6 +954,7 @@ function MarkdownEditor({
             typewriterRef.current.of(zen ? typewriterScroll : []),
             blockHistoryPreview,
             paragraphFrame,
+            blockMove,
             headingFolding((marks) => saveFoldMarks(nodeKeyRef.current, marks), ExternalSync),
             editorSelectionTools(),
             editorAnchors(() => nodeKeyRef.current),

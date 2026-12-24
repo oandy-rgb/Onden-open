@@ -551,7 +551,28 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（154）
+## 共用邏輯（156）
+
+### 認出 Markdown 裡可以搬的區塊（段落、圖片、表格、標題小節、清單項目…），把它搬到同一篇的別處
+
+- 入口：`markdown/src/movableBlocks.ts`（`movableBlockAt`、`dropPlaces`、`moveBlockTo`）　項目 `movable-blocks`
+- 寫法：`import { movableBlockAt, moveBlockStep } from "@onden/markdown/movable-blocks";
+const markdown = "one\n\ntwo";
+const block = movableBlockAt(markdown, 0)!;
+const moved = moveBlockStep(markdown, block, 1);
+void moved?.changes;`
+- 取代：各處自己切行、算空行、判斷搬過去會不會黏在一起
+- 為什麼：搬完每個區塊都要還是原來的區塊；做不到就回 null，不改字。
+
+### 在筆記編輯器裡搬區塊（按鍵、拖把手、落點線、手機點圖片的箭頭）
+
+- 入口：`frontend/src/lib/editorBlockMove.ts`（`moveBlockAt`、`dragBlock`、`markBlock`）　項目 `editor-block-move`
+- 寫法：`import type { EditorView } from "@codemirror/view";
+import { moveBlockAt } from "./lib/editorBlockMove";
+declare const view: EditorView;
+moveBlockAt(view, view.state.selection.main.head, -1);`
+- 取代：自己剪下貼上一段字（段落連結、收合狀態和一次復原會掉）
+- 為什麼：一次交易：段落錨點、收合的標題、游標跟著走，一次復原回來。
 
 ### Vite／Vitest／Astro 設定要從原始碼讀 @onden/* 套件
 

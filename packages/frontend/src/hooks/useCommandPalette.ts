@@ -4,7 +4,7 @@ import { FOLD_ALL_HEADINGS_EVENT, UNFOLD_ALL_HEADINGS_EVENT } from "../lib/foldI
 import { openSettings as openSettingsTab } from "../lib/settingsRequest";
 import { requestWritingMode } from "../lib/writingModeRequest";
 import { isNoteSwitchTag, isTagShown, isShownNote } from "../lib/nodeTags";
-import { addToast, type OverviewPane, useOnline, useTagRows, useTagsById } from "../lib/appStore";
+import { addToast, useOnline, useTagRows, useTagsById } from "../lib/appStore";
 import { drafts, NOTE_ACTION_PALETTE_LABELS, noteActionsFor, noteMarkActions, reads, writeErrors, type NoteSearchOutcome, type NoteSearchRow } from "../lib/data";
 import type { Capabilities } from "../lib/capabilities";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -51,13 +51,11 @@ export interface UseCommandPaletteOptions {
   setSelectedId: (id: string | null) => void;
   openSearchResult?: (id: string) => void;
   setCreateOpen: (open: boolean) => void;
-  setOverviewPane: (pane: OverviewPane) => void;
   refresh: () => Promise<void>;
   nodes: ContentNode[];
   canvases: CanvasMeta[];
   activeCanvasId: string | null;
   selectedNode: ContentNode | null;
-  selectCanvas: (id: string) => void;
   /** What this person may do (lib/capabilities useCapabilities): the note
    *  commands are those noteActionList offers on the selected note. */
   capabilities: Capabilities;
@@ -90,8 +88,6 @@ export interface UseCommandPaletteOptions {
   openDialogEntry?: (moduleId: string) => void;
   /** Open the colour choice for one note (components/NoteColorDialog; hooks may not import components). */
   openNoteColor?: (nodeId: string) => void;
-  /** Note templates: stamp a scaffold (daily/meeting/reading/character) into a
-   *  fresh node pre-filled with title pattern, body and default tags. */
   /** Create-on-miss: create a note titled with the live palette query and open
    *  it (search + capture in one gesture). Routes through the app's offline-safe
    *  create rail — NOT a raw fetch. Optional: when absent the create-on-miss row
@@ -108,8 +104,8 @@ type SearchRow = NoteSearchRow;
 const NO_RESULTS: SearchRow[] = [];
 
 export function useCommandPalette({
-  setMode, showTags, setNotesView, setSelectedId, openSearchResult, setCreateOpen, setOverviewPane: _setOverviewPane,
-  refresh, nodes, canvases, activeCanvasId, selectedNode, selectCanvas: _selectCanvas, capabilities,
+  setMode, showTags, setNotesView, setSelectedId, openSearchResult, setCreateOpen,
+  refresh, nodes, canvases, activeCanvasId, selectedNode, capabilities,
   canvasAvailable = false,
   create,
   openDailyNote,

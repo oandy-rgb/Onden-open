@@ -139,6 +139,10 @@
       "tier": "block",
       "reason": "前端 lint、型別、單元測試與建置；守門檔依 guardTests、開機 JS 預算依 ciSteps 分級"
     },
+    ".github/workflows/ci.yml#mains-own": {
+      "tier": "block",
+      "reason": "合併閘門的重放證明；不是必跑工作，紅了只會讓閘門照舊擋下"
+    },
     ".github/workflows/ci.yml#known-red-fresh": {
       "tier": "block",
       "reason": "main 已知紅清單是否仍紅（合併閘門的一部分）"
@@ -235,6 +239,10 @@
     }
   },
   "guardTests": {
+    "packages/markdown/src/test/guards/mainsOwn.guard.test.ts": {
+      "tier": "block",
+      "reason": "合併閘門接受什麼的判斷，合併閘門自己的檢查"
+    },
     "packages/ai-answerer/src/adapters/runIsolation.guard.test.ts": {
       "tier": "block",
       "reason": "AI 介面卡必須在空工作目錄啟動且不帶出 ONDEN_* 環境變數（AI 安全邊界）"

@@ -106,6 +106,6 @@ export function exportPartLinks(
     text = text.slice(0, link.start) + out + text.slice(link.end);
     count++;
   }
-  if (footnotes.length > 0) text = `${text.replace(/\s+$/, "")}\n\n${footnotes.map((f) => f.line).join("\n")}\n`;
+  if (footnotes.length > 0) text = `${text.trimEnd()}\n\n${footnotes.map((f) => f.line).join("\n")}\n`;
   return { markdown: text, count };
 }

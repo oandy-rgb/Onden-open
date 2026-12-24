@@ -61,9 +61,9 @@ describe("whiteboard module", () => {
 
   it("the palette keeps its board actions and boards whatever the stored list says", () => {
     const options = { setMode: vi.fn(), showTags: vi.fn(), setNotesView: vi.fn(), setSelectedId: vi.fn(), setCreateOpen: vi.fn(),
-      setOverviewPane: vi.fn(), refresh: vi.fn(async () => {}), nodes: [], activeCanvasId: null,
+      refresh: vi.fn(async () => {}), nodes: [], activeCanvasId: null,
       canvases: [{ id: "c1", title: "Course board", created_at: "", updated_at: "" }],
-      selectedNode: null, selectCanvas: vi.fn(), capabilities: capabilitiesFor(true, [], false) };
+      selectedNode: null, capabilities: capabilitiesFor(true, [], false) };
     const ids = (result: { current: ReturnType<typeof useCommandPalette> }) => {
       act(() => result.current.setPaletteOpen(true));
       return result.current.paletteItems.map((item) => item.id);

@@ -5,7 +5,7 @@
 // (lib/taskLines.ts), so every list marker and quoted boxes count too.
 
 import { describe, it, expect } from "vitest";
-import { unconvertedTaskAt } from "../components/MarkdownEditor";
+import { unconvertedTaskAt } from "../lib/editorLateEdits";
 
 const label = (markdown: string, line = 0) => unconvertedTaskAt(markdown, line)?.text ?? null;
 

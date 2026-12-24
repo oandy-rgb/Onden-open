@@ -130,7 +130,10 @@
 // snapshot's history part or a bundle's `history` may have an `edit`, the row of note_body_edits its minting node recorded (the version it was made on and the
 // edits from that version's text: spine/historyLayer.ts THE EDITS). A node of version 39 would refuse such a version (`*_history_shape`: a field the format does
 // not have), and a sender of version 39 sends no edits: a receiver would take the versions and never learn how they were made.
-export const SYNC_DATA_SHAPE_VERSION = 40;
+// 41 (a written sticker value beats one that only came with a create; stampedMerge/unit.ts `written-wins`, no migration): of a sticker's `name`, `set`, `fav` and
+// `deleted`, a value a person wrote now wins over a later creation of the same id (one library file imported on two devices), and a permanent delete over such a
+// creation. A node of version 40 keeps the later creation's: the two would show different stickers of the same writes, with nothing refused.
+export const SYNC_DATA_SHAPE_VERSION = 41;
 
 /** The body merge rule (services/eventLog/bodyMerge.ts CURRENT_BODY_MERGE_RULE) that every node of a data shape at or above the one named computes shown
  *  bodies with: { rule: the first shape whose every build had it }. A shown body is each node's own view of a note's heads (stampedMerge/body.ts,

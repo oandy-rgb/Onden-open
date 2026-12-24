@@ -43,6 +43,7 @@ type Mods = {
   appStore: typeof import("../../lib/appStore");
   noteWriter: typeof import("../../lib/data/noteWriter");
   tagWriter: typeof import("../../lib/data/tagWriter");
+  propertyWriter: typeof import("../../lib/data/propertyWriter");
   api: typeof import("../../lib/api");
   localCopyState: typeof import("../../lib/localCopyState");
   connectivity: typeof import("../../lib/data/connectivity");
@@ -526,11 +527,12 @@ export class World {
     const appStore = await import("../../lib/appStore");
     const noteWriter = await import("../../lib/data/noteWriter");
     const tagWriter = await import("../../lib/data/tagWriter");
+    const propertyWriter = await import("../../lib/data/propertyWriter");
     const accountStorage = await import("../../lib/accountStorage");
     const localCopyState = await import("../../lib/localCopyState");
     const connectivity = await import("../../lib/data/connectivity");
     const onlineWrite = await import("../../lib/data/onlineWrite");
-    tab.mods = { localDb, writeQueue, writeRecovery, syncEngine, appStore, noteWriter, tagWriter, api, localCopyState, connectivity, onlineWrite };
+    tab.mods = { localDb, writeQueue, writeRecovery, syncEngine, appStore, noteWriter, tagWriter, propertyWriter, api, localCopyState, connectivity, onlineWrite };
     tabContext.run(tab, () => {
       accountStorage.bindAccountStorage(account, "");
       localDb.installUnloadFlush();

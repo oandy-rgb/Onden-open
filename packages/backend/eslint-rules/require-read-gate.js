@@ -179,6 +179,7 @@ const INTERNAL = {
   "services/backupSystemAttrs.ts": "backup restore write path: reads a restored task's `_task_*` fields to write the difference; serves nothing",
   "services/blobs.ts": "putBlob only inserts; the one `FROM blobs` the scan finds is a comment about the old copy-on-write table",
   "services/bodyEdits.ts": "write path (Eg-walker step 1 edit log): reads note_versions/blobs for this transaction's body versions to record note_body_edits rows inside the root write; serves nothing",
+  "services/bodyLineage.ts": "reads a note's versions and their texts to find what two versions come from: the shadow mode (hashes and codes only) and the merge of a note's heads (services/noteMerge, inside the receive that works the view out); serves nothing",
   "services/bodyShadow/checkLog.ts": "background job (Eg-walker shadow mode): reads each edit-log row's parent text to check the row, stores a result code; serves nothing",
   "services/bodyShadow/compare.ts": "background job (Eg-walker shadow mode): reads versions' texts to replay a merge, keeps hashes, codes and flags only; serves nothing",
   "services/bodyShadow/merges.ts": "background job (Eg-walker shadow mode): joins a waiting row's note to its workspace to see whether a bundle is still coming in; serves nothing",

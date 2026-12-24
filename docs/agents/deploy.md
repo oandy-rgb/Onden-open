@@ -66,7 +66,9 @@
   確定要照樣部署（這次的 commit 正是修它的、或失敗的部分不在這次部署裡）：`ONDEN_IGNORE_NIGHTLY=1 scripts/deploy-vps.sh switch … --backend`，
   並在 deploy-log 那一列寫原因。修好之後可以先跑 `scripts/peer-test-centre.sh nightly-code <commit>` 再 `scripts/peer-test-centre.sh nightly`，拿到一晚 PASS 再部署。
 - 每夜演練執行中（測試中心的鎖寫著 `nightly`）時 `deploy-vps.sh build` 拒絕（結束碼 3），和測試中心的建置一樣（演練約 4 分鐘）；鎖上記的行程已經不在（主機重開後留下的）就照常建。急著建：`ONDEN_STOP_NIGHTLY=1 scripts/deploy-vps.sh build …` 先停掉演練（它的 systemd 單元與行程，再跑 `nightly.sh cleanup`），等鎖放掉才建。演練自己看到正式站部署（`deploy.lock`）或建置也會停下。
-- `scripts/deploy-vps.sh rollback before-<sha> [--backend]`、`scripts/deploy-vps.sh status`（正式版本、鎖、磁碟、各 tag）。
+- `scripts/deploy-vps.sh rollback before-<sha> [--backend]`（只換回映像，不動資料庫；做法見下面「回滾」）、
+  `scripts/deploy-vps.sh check <commit|before-<sha>>`（伺服器有沒有回應、回應的是不是那一版）、`scripts/deploy-vps.sh status`（正式版本、鎖、磁碟、各 tag）。
+  switch、rollback、check 用同一個檢查：`/health` 有回應，而且 nginx 送出的 `X-Onden-Build` 是要的那一版；不是就以非零結束並說伺服器沒起來或版本不對。
 - 回滾映像由腳本自己清（同一條規則，數量不同）：**建置前**每個服務只留「和目前執行中不同」的最新 1 個（業主 2026-11-17：「只留最新一組」——建置最多要用掉 12% 的磁碟，原本每次部署都要先問他刪哪一組）；**switch 成功後**留最新 2 個（業主 2026-11-15；剛做出來的那一個加上建置前留下的那一個），其餘取消 tag；沒切換過的 `pre-*` 也一併清掉。所以平常主機上是兩組，建置當下是一組。
 - 開機檢查用 `packages/frontend/e2e` 的 playwright；沒裝時依序找 `PLAYWRIGHT_LIB`、`/opt/node-tools`、`git worktree list` 裡其他 worktree 裝好的那份，都沒有才停。
 
@@ -143,7 +145,28 @@
 - **同步協定加版（`CLIENT_PROTOCOL` 變大）之後退版的後果**：只退**前端**時，每台裝置的本機副本（`local_copy_protocol` 較新）會被舊前端拒絕開啟，
   頁面改用伺服器資料並顯示「重新載入」，重新載入沒有用，直到再升版；副本本身不會被改動，升版後原樣可用。只退**後端**時（協定必須相同才同步，後端回報的協定和前端不同），
   前端會停止送出寫入與同步並顯示「伺服器需要更新」，佇列保留。退前端前先確認加版的 PR，必要時前後端一起退，並在 deploy-log 註明。
-- migration 多半只新增資料表，舊版 backend 可忽略；會刪資料的 migration（例：110 刪除 Excalidraw 匯入原檔）部署前須有使用者明確同意，
+- **新版帶了 migration 時，舊版 backend 一律拒絕啟動**（資料庫裡有它沒有檔案的 migration），不管那些 migration 做了什麼。能走通的順序只有一種：
+  1. `scripts/deploy-vps.sh rollback before-<sha> --backend`：先把映像換回舊版。舊 backend 起不來是預期的，指令以非零結束，並印出下面兩步（含要用哪一份備份）。
+  2. 照它印的那一行，在 VPS 上還原部署前的備份：`restore-vps.sh <root>/backups/manual-<時間> --yes --with-content`。
+     它挑「舊版開得起來的最新一份」；`backup.sh` 只留 24 小時，一份都沒有時腳本會說，並印出不還原、直接回到新版的指令。
+     更舊的複本可能在 `<root>/backups/scheduled`（`onden-<時間>.sql.gz`，用 `scripts/restore.sh`）或別台電腦上。
+  3. `scripts/deploy-vps.sh check before-<sha>`。
+
+  只有三件事都成立才會印還原那一步：舊版 backend 沒有回應 `/health`、容器跑的確實是這次換回去的舊映像、資料庫讀得到且比舊版的發布目錄新。
+  **照著還原之前先想有沒有更近的版本**：如果先只退過前端，之後部署 backend 失敗，`before-<sha>` 標的可能是更早的 backend；
+  剛才還好好的那一版重新部署就行（`scripts/deploy-vps.sh deploy <commit> --backend`），不必還原。
+  另一個邊角：發布目錄的 migration 可能和同名映像的不同（只部署前端時映像沒換），腳本是看發布目錄挑備份的。
+
+  順序反過來（先還原、再換映像）不行：`restore-vps.sh` 最後啟動的還是新版 backend，它開機又把 migration 套回剛還原的資料庫。
+  沒有腳本會自己還原或覆寫資料庫；還原要由人打指令並帶 `--yes`。
+- **還原之後，已加入的裝置全部停止同步**，要到每一台上處理。還原之後寫在那台、比伺服器新的字只在那台上，**不會自己回到伺服器**。
+  - 桌面版（設定裡「我的裝置」那一區）會說伺服器從備份還原過，給兩個鍵：
+    「這台重新加入（建議）」：先把那台整份另存成一份備份，清空後重新配對；之後列出和伺服器不同的筆記，一則一則決定要不要「放回這一份」。
+    「用這台重建伺服器…」：只在伺服器的備份壞掉或太舊時用；要一台全新的伺服器，伺服器上的版本歷史、圖片與附件都會沒有。
+  - 用瀏覽器版加入的（含手機、平板）：畫面上沒有這兩個鍵。先把那台的筆記匯出留底，再清掉那台的資料、重新加入；比伺服器新的字要自己放回去。
+- **升級期間不要讓兩個 backend 同時開著**（同一個資料庫）：舊版還在存檔時跑新版的 migration（例如 322）可能互鎖，新版那次開機失敗，要停掉舊版再啟動一次。
+  `deploy-vps.sh switch` 與 `upgrade.sh` 本來就是換掉同一個容器；手動操作時先 `stop backend`。
+- 會刪資料的 migration（例：110 刪除 Excalidraw 匯入原檔）部署前須有使用者明確同意，
   並用 `KEEP.txt` 標記該備份、清理時不可刪。需要還原資料時用部署前備份；回滾映像若被 `docker builder prune` 清掉，從 release 目錄重建。
 - 備份還原演練見下一節「還原演練」；`scripts/restore.sh`、`scripts/backup.sh` 是通用版本。
   備份不含 `.env` 密鑰，重建主機時另行保管。
@@ -170,11 +193,12 @@
    壞掉、被截斷（包括剛好斷在一行或一個語句的邊界）都在這一步拒絕，資料庫沒動。
 2. **載入到一個新的資料庫** `<名稱>_restoring`，換號也在那裡做（換號的列只在整份備份進去之後才出現；備份的來源中途失敗，就沒有那一列，新資料庫丟掉）。
    不在正在用的資料庫上清 schema：正在用的那一份（含 pgroonga 的索引）從頭到尾沒被碰過，也不需要一個拿著上千把鎖的大交易。
-3. **兩者都成功才對調名字**，一個交易：還原好的拿到原來的名字，被換下來的改名 `<名稱>_before_restore_<UTC 時間>` 留著，就是還原前的安全複本（`restore.sh` 會印出刪掉它的指令；要不要刪由人決定）。
+3. **兩者都成功才對調名字**（對調前先在新資料庫跑 `ANALYZE`：剛載入的資料庫沒有統計，歷史的活動圖會在頭幾分鐘回 500），一個交易：還原好的拿到原來的名字，被換下來的改名 `<名稱>_before_restore_<UTC 時間>` 留著，就是還原前的安全複本（`restore.sh` 會印出刪掉它的指令；要不要刪由人決定）。
    所以還原期間需要的空間約等於資料庫的大小，再加上載入時 WAL 的成長（最多到伺服器的 `max_wal_size`，預設 1 GB，檢查點會回收）：compose 模式先看 postgres 容器的磁碟，
    需要「較大的那份 × 1.1 ＋ min(那份, 1 GB)」，不夠就拒絕（`--no-space-check` 跳過）；`DATABASE_URL` 模式看不到伺服器的磁碟，只印提醒。
    開始時列出之前的還原留下的 `<名稱>_before_restore_*` 與大小：每份都是一整個資料庫，**沒有人會自動刪**；確認不需要了就 `DROP DATABASE "<名稱>";`。
-   被換下來的資料庫**一個工作區都沒有**時（compose 的 postgres 開機時只載入 schema 的那個空資料庫）不留複本：裡面沒有可以退回去的東西，對調之後就刪掉並說一聲。
+   被換下來的資料庫**一個工作區都沒有**時不留複本：裡面沒有可以退回去的東西，對調之後就刪掉並說一聲。
+   全新 compose 的 postgres **不屬於這一種**：它開機載入的 `schema.sql` 就建了一個工作區，所以一樣會留一份 `<名稱>_before_restore_<時間>`，確認後自己刪。
 4. 任何失敗、被拒、中途被中斷（`Ctrl-C`、`kill`）：正在用的資料庫完全是還原前的樣子。最壞只留下一個 `<名稱>_restoring`，下一次執行會先把它丟掉。
    對調名字需要沒有人連著那個資料庫：先停後端；還有連線（只算人或程式的連線，`backend_type = 'client backend'`，不算 autovacuum 這類伺服器自己的工作）就拒絕，並列出是哪個程式。
    對調送出之後才被中斷時，腳本會問資料庫實際是哪一個，照實說「已經還原完成」或「維持原樣」；問不到就說怎麼自己確認（第 2 輪審查 A1）。
@@ -203,7 +227,7 @@
   腳本靠 `onden_before_restore_<這次的時間>` 在不在判斷還原是否完成（守門：`restoreRenewsNodeId.guard.test.ts`「scripts/upgrade.sh rollback」；`scripts/upgrade-selftest.sh` 含 `Ctrl-C` 的情形）。
 - 桌面版的還原（選單手動還原、升級失敗退回、補完中斷的更新、使用者自己把資料夾放回去）同一份 SQL，見 [桌面版說明](../desktop/README.md)「還原之後的節點編號」。
 - `scripts/deploy-vps.sh rollback` **不是還原**：它只把映像標籤換回 `before-<sha>`，資料庫不動，所以編號不換也不該換。
-  需要把 VPS 的資料庫倒回部署前備份時，在 VPS 上跑 `scripts/restore-vps.sh /srv/onden/backups/manual-<時間> --yes [--with-content]`：拿 `deploy.lock`（與 `deploy-vps.sh` 同一把）、停後端、
+  需要把 VPS 的資料庫倒回部署前備份時（順序見「回滾」），在 VPS 上跑 `scripts/restore-vps.sh /srv/onden/backups/manual-<時間> --yes [--with-content]`：拿 `deploy.lock`（與 `deploy-vps.sh` 同一把）、停後端、
   用這台的 compose（`-p onden-vps`、`shared/.env`、`current/compose.yaml`）跑同一個 `restore.sh`、再啟動後端。
   `--with-content` 在後端停著時把上傳檔換成備份裡的（先清空 `onden-vps_content_data` 再解 `content.tar`，先核對 `SHA256SUMS`）；不帶它，資料庫是備份的、檔案是現在的
   （備份之後上傳的還在、備份之後刪掉的不見了），腳本會說明。不要在後端跑著時手動解 `content.tar`。

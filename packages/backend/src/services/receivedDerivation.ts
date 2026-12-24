@@ -47,6 +47,7 @@ import { sha256Hex } from "../utils.js";
 import { nodeAttributeCommitted, nodeContentCommitted } from "./nodeCommits.js";
 import { readBefore, receivedEventsOf, type EventsBefore, type MergedReads } from "./receivedEvents.js";
 import { encodeSnapshot, type AttributeSnapshot } from "./eventLog/index.js";
+import { notesHistoryMayChange } from "./noteMerge/index.js";
 import { refreshShownBodies, shownBlocksOf, shownBodiesOf, shownBodyKinds } from "./shownBody.js";
 import { appendReceivedEvents } from "../spine/receivedEvents.js";
 import { refreshTwinPairs } from "./tasksStore.js";
@@ -253,9 +254,20 @@ function receivedText(workspaceId: string, nodeId: string, title: string, markdo
 // with it may still turn an unresolved view into a merge. Do not replay the write.
 async function afterBases(workspaceId: string, notes: readonly string[]): Promise<void> {
   const kinds = await shownBodyKinds(workspaceId, notes);
-  const waiting = [...kinds].filter(([, kind]) => kind === "needs-decision").map(([id]) => id);
+  await showAgain(workspaceId, [...kinds].filter(([, kind]) => kind === "needs-decision").map(([id]) => id));
+}
+
+// Versions come after the rows, and a view may be worked out from them (services/noteMerge): work those notes out again.
+async function afterHistory(workspaceId: string, notes: readonly string[]): Promise<void> {
+  await showAgain(workspaceId, [...(await shownBodyKinds(workspaceId, notesHistoryMayChange(notes))).keys()]);
+}
+
+async function showAgain(workspaceId: string, waiting: readonly string[]): Promise<void> {
   if (!waiting.length) return;
+  const before = await shownBodiesOf(workspaceId, waiting);
   const resolved = await refreshShownBodies(workspaceId, waiting, "resolve-only");
+  // worked out again to the same text: nothing follows (a bundle sent again changes nothing)
+  for (const [id, view] of resolved) if (before.get(id) === view.text) resolved.delete(id);
   if (!resolved.size) return;
   const ids = [...resolved.keys()];
   const { bodies } = await deriveShownText(workspaceId, ids, new Set(ids));
@@ -286,4 +298,4 @@ async function deriveShownText(workspaceId: string, derive: readonly string[], b
   return { bodies, shown };
 }
 
-setReceivedDerivation({ before, afterBases, after: (prepared, bundle) => after(prepared as Prepared, bundle) });
+setReceivedDerivation({ before, afterBases, afterHistory, after: (prepared, bundle) => after(prepared as Prepared, bundle) });

@@ -41,20 +41,15 @@ import { CodedStatusError } from "../statusError.js";
 import { parseBlocks, type ParsedBlock } from "@onden/markdown";
 import { db } from "../dbKysely.js";
 import { sha256Hex } from "../utils.js";
-import { anchorsOfVersion, bodyBaseHashOf, compareStamps, readUnit, resolveBodyAnchors, shownBodyOf, shownHeadsOf, type AnchorFact, type BodyMergeFn, type BodyResolution } from "../spine/stampedMerge/index.js";
+import { anchorsOfVersion, bodyBaseHashOf, compareStamps, readUnit, resolveBodyAnchors, shownHeadsOf, type AnchorFact } from "../spine/stampedMerge/index.js";
 import { deriveChangeSet, listNoteAnchors, moveAnchorFacts } from "./blockAnchors/index.js";
-import { mergeBody } from "./eventLog/index.js";
+import { mergeHeads } from "./noteMerge/index.js";
 import { putBlob } from "./blobs.js";
 import { linkShownText } from "../spine/historyLayer.js";
 import { noteViewMerge } from "./bodyShadow/index.js";
 import { notesWithIds } from "./wikilinkEdges.js";
 
 type ShownBodyKind = "merged" | "conflict" | "needs-decision";
-
-const merge: BodyMergeFn = (base, incoming, current) => {
-  const r = mergeBody(base, incoming, current);
-  return { merged: r.merged, clean: r.clean };
-};
 
 export { shownMarkdownSql } from "./shownBodySql.js";
 
@@ -144,8 +139,7 @@ async function workOut(workspaceId: string, noteId: string): Promise<WorkedOut> 
   const heads = shownHeadsOf(unit);
   if (new Set(heads.map((h) => h.value as string)).size < 2) return { text: stored, row: null };
   const baseHash = bodyBaseHashOf(heads);
-  const base = baseHash === null ? null : await baseTextOf(baseHash, heads.map((h) => h.value as string));
-  const r: BodyResolution = shownBodyOf(unit, base, merge);
+  const { resolution: r } = await mergeHeads(noteId, unit, baseTextOf);
   if (r.kind === "single") return { text: r.text, row: null };
   // the row hangs on one of the other heads (the winner has no row there): the first of them, by the order the unit holds them
   const other = heads[1]!;
@@ -174,11 +168,9 @@ async function anchorsOnShownBody(workspaceId: string, noteId: string, shown: st
   const places = await readUnit(workspaceId, { table: "note_anchor_places", row: noteId, field: "places" });
   if (!body || !places) return null;
   const heads = shownHeadsOf(body);
-  const baseHash = bodyBaseHashOf(heads);
-  const texts = heads.map((h) => h.value as string);
-  const baseText = baseHash === null ? null : await baseTextOf(baseHash, texts);
+  const { resolution, base: baseText } = await mergeHeads(noteId, heads, baseTextOf);
   const anchorsOf = (text: string) => anchorsOfVersion(places, sha256Hex(text), text.length);
-  const r = resolveBodyAnchors(heads, baseText === null ? null : { text: baseText, anchors: anchorsOf(baseText) }, merge, (c) => anchorsOf(c.value as string), moveAnchorFacts);
+  const r = resolveBodyAnchors(heads, baseText === null ? null : { text: baseText, anchors: anchorsOf(baseText) }, resolution, (c) => anchorsOf(c.value as string), moveAnchorFacts);
   // the same heads and base as the projection, so the same text; a projection made before a base arrived is worked out again by the next merge
   return r.text === shown ? r.anchors : null;
 }

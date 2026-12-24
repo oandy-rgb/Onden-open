@@ -646,6 +646,8 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 | 同上，但同一段兩邊都改 | 那一段是較新的頭的文字，其他段照合併；較舊的頭列為提供的版本 | `conflict` |
 | 沒有共同基底（有頭沒說、說的不同、這台沒有那份文字） | 較新的頭（就是 `markdown`），不合併 | `needs-decision` |
 
+上表是逐行合併（現行）。段落合併（`services/noteMerge`）是另一條路，開關目前關著（`services/noteMerge/switches.ts`）：打開後共同版本也可沿修改紀錄找到，版本寫在列之後，所以收包寫完歷史會再算一次（`afterHistory`）。見[第 3 步計畫](../../../../../docs/architecture/proposals/eg-walker-step3-2026-12-24.md)。
+
 順序只由標記決定（`compareStamps`），不看到達順序。`bodyShownView.test.ts` 對三台、三個頭、六條單向交換的全部 720 種順序窮舉：每台每種順序的單位與顯示都相同，寫入只有那三筆；同一個窮舉換成「收到時把合併結果寫回成自己的寫入」就紅（負向對照）。
 
 **投影**：`note_shown_bodies` 一則一列，只在有第二個頭時有；`spine/syncClasses.json` 是 `derived`。只有 `services/shownBody.ts` `refreshShownBodies` 寫它，只由單位重算；它掛在其中一個頭（`sync_stamp_heads` 的外鍵，ON DELETE CASCADE）：人的寫入結束那些頭時，列跟著消失。修改包與快照不讀它（`guards/shownBodyNeverTravels`：`spine/` 與 `services/stamped{Bundle,Snapshot}*` 不提這張表；`bodyShownView.integration` 把列改掉後讀包與快照，逐位元相同）；整張刪掉再整份重算，逐位元相同。

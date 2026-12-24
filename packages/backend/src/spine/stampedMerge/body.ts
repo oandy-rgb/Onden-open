@@ -86,11 +86,12 @@ export function shownBodyOf(unit: Unit, baseText: string | null, merge: BodyMerg
 //   merged, conflict         a text nobody wrote: `mergeAnchors`, a pure function of (base and its anchors, every head and its anchors, the merged text). This is the
 //                            only place such a text gets anchors; the receiver of a single head never calls it.
 
-/** `resolveBody` with the anchors of its answer: the text and the anchors that go with it, and each left-out version with its own anchors. `anchorsOf` gives a head's anchors
+/** `resolveBody` (with `merge`, or an answer it was given) with the anchors of its answer: the text and the anchors that go with it, and each left-out version with its own anchors. `anchorsOf` gives a head's anchors
  *  (the anchors unit's head measured on that head's text, `anchorsOfVersion`). Unusable facts are left out (`usableFact`). */
-export function resolveBodyAnchors(unit: Unit, base: BodyVersion | null, merge: BodyMergeFn, anchorsOf: (head: Cell) => readonly AnchorFact[], move: MoveAnchorsFn):
+export function resolveBodyAnchors(unit: Unit, base: BodyVersion | null, merge: BodyMergeFn | BodyResolution, anchorsOf: (head: Cell) => readonly AnchorFact[], move: MoveAnchorsFn):
   BodyResolution & { anchors: AnchorFact[]; offeredAnchors: AnchorFact[][] } {
-  const r = resolveBody(unit, base?.text ?? null, merge);
+  // an answer already worked out from `unit` over `base` (services/noteMerge) is taken as it is
+  const r = typeof merge === "function" ? resolveBody(unit, base?.text ?? null, merge) : merge;
   const offered = "offered" in r ? r.offered : [];
   const own = (c: Cell) => [...factsOfVersion(anchorsOf(c)).values()].sort(byAnchorId);
   const offeredAnchors = offered.map(own);

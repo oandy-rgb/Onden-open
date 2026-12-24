@@ -90,7 +90,7 @@
 
 ## 移動到…與選位置
 
-- **一個選位置的元件**：`PlacePicker`（搜尋在上；下面是最近用過的位置與依空間分組的樹；搜尋時平鋪、附上層標題）。選項由 `lib/placeGroups` 決定，每個呼叫者一個函式
+- **一個選位置的元件**：`PlacePicker`（搜尋在上；下面是最近用過的位置與依空間分組的樹；搜尋時平鋪、附上層標題，用 `lib/noteSearch.ts` 的 `rankByTitle`：完全相符在前、字照順序跳著打也找得到，有最佳結果的空間排第一）。樹的上限（200 列）每個空間各算，全部合計 1,000 列，但每個空間至少看得到前 10 列（空間超過 100 個時合計會超過）；清單不佔 Tab 順序。選項由 `lib/placeGroups` 決定，每個呼叫者一個函式
   （`movePlaceGroups`、`newNotePlaceGroups`、`tagPlaceGroup`、`parentPlaceGroups`、`pinPlaceGroups`、`noteChoiceGroups`、`dayNoteParentGroups`），規則仍是 `placementCandidates`；
   選擇回報 `{ spaceId, parentId }`，寫什麼由呼叫者決定。`topLabel={null}`＝選的是一則筆記，沒有「最上層」。沒有自己卡片的呼叫者用 `PlaceSheet`（手機底部面板、寬螢幕置中）。
   分支一開始收著，只有目前位置與通往它的路打開；箭頭是 44px 的按鈕，←／→ 開合。最近用過最多 5 個，存這台裝置、分帳號（`lib/recentPlaces.ts`），只列這次有提供的。

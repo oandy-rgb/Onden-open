@@ -2,7 +2,7 @@
 // `npm run desktop:check`：桌面版進測試流程，一個指令、一個結果。
 //   1. 裝桌面依賴（packages/desktop 自己的 npm ci；Electron 不在根目錄 workspaces 裡）
 //   2. 打包（stage.mjs 建 markdown／site／contract／backend／frontend → electron-builder 只產 release/linux-unpacked）
-//   3. desktop:test（node --test，不需要 Electron）
+//   3. test:leaving（真的 Electron，不需要打包）、desktop:test（node --test，不需要 Electron）
 //   4. 對「打包後、複製到 repo 外」的執行檔跑 test/smoke.mjs --app（沒有螢幕就用 xvfb-run）
 // 前提：根目錄已 npm ci。Linux x64 專用（stage.mjs 的 Node 雜湊只有 linux-x64）。
 import { spawnSync } from "node:child_process";
@@ -35,6 +35,7 @@ const installed = step("裝桌面依賴", () => {
   if (!existsSync(join(desktop, "node_modules/electron/dist"))) return sh("node", ["node_modules/electron/install.js"], desktop);
   return true;
 });
+if (installed) step("離開前詢問（真的 Electron）", () => sh("npm", ["run", "test:leaving", "--prefix", "packages/desktop"]));
 const packed = installed && step("打包（stage + electron-builder，只產 linux-unpacked）", () => sh("npm", ["run", "pack", "--prefix", "packages/desktop"]));
 step("desktop:test（資料夾與金鑰、找埠、靜態檔與代理）", () => sh("npm", ["run", "test", "--prefix", "packages/desktop"]));
 if (packed) {

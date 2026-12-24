@@ -1,6 +1,6 @@
 // Guard: the Eg-walker replay (services/bodyReplay) stays a pure function that no write path can reach (proposal eg-walker-step2-2026-12-20
-// §3.1). It reads no database, clock or randomness, and no write path uses it: the merge people see is still mergeBody. Its one caller in the product
-// is the shadow mode's comparison (services/bodyShadow/compare.ts), which only reads.
+// §3.1). It reads no database, clock or randomness. Its callers in the product are two: the shadow mode's comparison (services/bodyShadow/compare.ts),
+// which only reads, and the paragraph merge (services/noteMerge/compose.ts), which is behind a switch that is off (eg-walker-step3-2026-12-24).
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -8,8 +8,8 @@ import { fileURLToPath } from "node:url";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const ENGINE = "services/bodyReplay/";
-/** The shadow mode's comparison (batch 2): the one product file that imports the engine. */
-const SHADOW_JOB = "services/bodyShadow/compare.ts";
+/** The product files that import the engine: the shadow comparison, the paragraph merge, and the edit log reader (its budget). */
+const CALLERS = ["services/bodyShadow/compare.ts", "services/noteMerge/compose.ts", "services/bodyLineage.ts"]; // the last reads only the budget
 /** The one file outside the folder the engine may take anything from: the shape of an edit, itself importing nothing. */
 const SHAPE = "spine/bodyEditOps.ts";
 
@@ -50,9 +50,9 @@ describe("the replay engine is pure", () => {
     for (const { file, text } of engine) expect(impure(text), file).toEqual([]);
   });
 
-  it("only the shadow mode imports it, so no write path can depend on it", () => {
-    const importers = files.filter((f) => !f.file.startsWith(ENGINE) && f.file !== SHADOW_JOB && imports(f.file, f.text).some((to) => to.startsWith(ENGINE) || `${to}/` === ENGINE))
+  it("only the shadow mode and the paragraph merge import it", () => {
+    const importers = files.filter((f) => !f.file.startsWith(ENGINE) && !CALLERS.includes(f.file) && imports(f.file, f.text).some((to) => to.startsWith(ENGINE) || `${to}/` === ENGINE))
       .map((f) => f.file);
-    expect(importers, "重播引擎只給影子模式的比對用（services/bodyShadow/compare.ts）；別的寫入路徑不能依賴它。").toEqual([]);
+    expect(importers, "重播引擎只給影子比對與段落合併用（CALLERS）；別的寫入路徑不能依賴它。").toEqual([]);
   });
 });

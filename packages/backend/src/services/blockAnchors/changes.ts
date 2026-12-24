@@ -2,9 +2,13 @@
 // The editor may send its real ChangeSet (JSON); it is trusted only after it is shown to turn the old
 // body into the new one. Every other write (merge result, agent, import, restore) gets one derived by
 // a line diff, then a character diff inside the changed lines — a character diff of the whole note is
-// too slow for large notes (experiment §6).
+// too slow for large notes (experiment §6). The line diff costs the square of the number of lines that
+// differ, so past a budget the texts are first split at the lines both keep once (changedStretches).
+// Past that budget the result differs from the whole line diff an older version makes: while devices run
+// both, the block positions in a merged view (nobody has saved the note since) can differ for a while.
 
 import { ChangeSet, Text } from "@codemirror/state";
+import { changedStretches } from "@onden/markdown/contract";
 import { diffArrays, diffChars } from "diff";
 
 /** What an editor save says about how the text changed (PATCH `body_change`): its ChangeSet, unverified,
@@ -22,6 +26,79 @@ type Op = { from: number; to: number; insert: string };
 
 /** Beyond this many characters in a changed block the block is replaced as a whole. */
 const CHAR_DIFF_BUDGET = 4e6;
+
+/** Lines added plus removed beyond which the line diff is first tried in pieces. It takes a few hundred milliseconds here, and
+ *  four times as long for every doubling: a find-and-replace over a long note would hold the save for minutes. */
+const LINE_DIFF_BUDGET = 2000;
+
+const splitLines = (t: string) => t.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+
+/** The stretches of `before` to rewrite by a line diff, front to back; undefined when more than `budget` lines differ. */
+function lineBlocks(before: string, after: string, budget?: number): Op[] | undefined {
+  const parts = budget === undefined ? diffArrays(splitLines(before), splitLines(after)) : diffArrays(splitLines(before), splitLines(after), { maxEditLength: budget });
+  if (!parts) return undefined;
+  const blocks: Op[] = [];
+  let ao = 0, bo = 0, ha = -1, hb = -1;
+  const close = () => {
+    if (ha < 0) return;
+    blocks.push({ from: ha, to: ao, insert: after.slice(hb, bo) });
+    ha = -1;
+  };
+  for (const p of parts) {
+    const len = p.value.reduce((n: number, l: string) => n + l.length, 0);
+    if (!p.added && !p.removed) { close(); ao += len; bo += len; continue; }
+    if (ha < 0) { ha = ao; hb = bo; }
+    if (p.removed) ao += len; else bo += len;
+  }
+  close();
+  return blocks;
+}
+
+/** The hunks of changedStretches widened to whole lines of both texts (hunks that then touch are one). */
+function changedLineStretches(before: string, after: string): Op[] {
+  const out: Op[] = [];
+  const hunks = changedStretches(before, after);
+  const startsLine = (t: string, at: number) => at === 0 || t[at - 1] === "\n";
+  let shift = 0; // new position minus old position, before the hunk at hand
+  for (let i = 0; i < hunks.length; ) {
+    let from = hunks[i]!.at;
+    while (!startsLine(before, from)) from--;
+    const newFrom = from + shift;
+    let to = from;
+    do {
+      const h = hunks[i++]!;
+      shift += h.ins.length - h.del;
+      to = h.at + h.del;
+      const next = hunks[i]?.at ?? before.length;
+      while (to < next && !(startsLine(before, to) && startsLine(after, to + shift))) to++;
+    } while (i < hunks.length && !(startsLine(before, to) && startsLine(after, to + shift) && to < hunks[i]!.at));
+    out.push({ from, to, insert: after.slice(newFrom, to + shift) });
+  }
+  return out;
+}
+
+/** The stretches of `before` to rewrite, front to back, each with the text that takes its place. */
+function changedBlocks(before: string, after: string): Op[] {
+  return lineBlocks(before, after, LINE_DIFF_BUDGET) ?? piecewiseBlocks(before, after) ?? lineBlocks(before, after)!;
+}
+
+/** Too many lines differ: the texts split at lines that are in both exactly once, then diffed piece by piece. A line that both
+ *  texts keep must stay out of the change (its block anchor moves with it), so this answers only when it can: undefined when a
+ *  piece has the same line on both sides and too many differences, and the whole texts are diffed however long that takes
+ *  (notes made mostly of repeated lines). */
+function piecewiseBlocks(before: string, after: string): Op[] | undefined {
+  const out: Op[] = [];
+  for (const block of changedLineStretches(before, after)) {
+    const old = before.slice(block.from, block.to);
+    // blank lines aside: they are no block
+    const kept = new Set(splitLines(old).filter((line) => line.trim() !== ""));
+    if (!splitLines(block.insert).some((line) => kept.has(line))) { out.push(block); continue; }
+    const inside = lineBlocks(old, block.insert, LINE_DIFF_BUDGET);
+    if (!inside) return undefined;
+    for (const b of inside) out.push({ from: b.from + block.from, to: b.to + block.from, insert: b.insert });
+  }
+  return out;
+}
 
 /** `joinNear`: a short equal stretch between two edits is joined into one edit (anchors: one typed edit). The edit log
  *  (services/bodyEdits.ts) keeps them apart: a joined stretch would give characters that did not change a new identity. */
@@ -50,24 +127,12 @@ function charOps(oldText: string, newText: string, joinNear: boolean): Op[] {
  *  characters apart as separate edits. */
 export function deriveChangeSet(before: string, after: string, { joinNear = true }: { joinNear?: boolean } = {}): ChangeSet {
   if (before === after) return ChangeSet.empty(before.length);
-  const split = (t: string) => t.match(/[^\n]*\n|[^\n]+$/g) ?? [];
-  const parts = diffArrays(split(before), split(after));
   const ops: Op[] = [];
-  let ao = 0, bo = 0, ha = -1, hb = -1;
-  const close = () => {
-    if (ha < 0) return;
-    const oldH = before.slice(ha, ao), newH = after.slice(hb, bo);
-    if (oldH.length * newH.length > CHAR_DIFF_BUDGET) ops.push({ from: ha, to: ao, insert: newH });
-    else for (const c of charOps(oldH, newH, joinNear)) ops.push({ from: c.from + ha, to: c.to + ha, insert: c.insert });
-    ha = -1;
-  };
-  for (const p of parts) {
-    const len = p.value.reduce((n: number, l: string) => n + l.length, 0);
-    if (!p.added && !p.removed) { close(); ao += len; bo += len; continue; }
-    if (ha < 0) { ha = ao; hb = bo; }
-    if (p.removed) ao += len; else bo += len;
+  for (const block of changedBlocks(before, after)) {
+    const oldH = before.slice(block.from, block.to), newH = block.insert;
+    if (oldH.length * newH.length > CHAR_DIFF_BUDGET) ops.push(block);
+    else for (const c of charOps(oldH, newH, joinNear)) ops.push({ from: c.from + block.from, to: c.to + block.from, insert: c.insert });
   }
-  close();
   return ChangeSet.of(ops, before.length);
 }
 

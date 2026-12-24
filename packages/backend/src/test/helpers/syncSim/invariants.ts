@@ -7,6 +7,7 @@ import { K } from "../../../spine/taskIdentity.js";
 import { decodeInk } from "@onden/markdown/ink";
 import { noteIdOf, NOTE_PATH, OFFLINE_EDIT_AGE_MS, INK_ATTR } from "./client.js";
 import { ATTR_KEYS, splitBody, type World } from "./ops.js";
+import { AcceptedTexts } from "../historyKeeps.js";
 
 type ServerNote = { id: string; title: string; markdown: string; parent_id: string | null; deleted: boolean; node_type: string; tags: string[] };
 
@@ -124,6 +125,15 @@ export async function checkInvariants(world: World, workspaceId: string, checks:
       if (lost.length) problems.push(`${L(id)}: saved lines ${JSON.stringify(lost)} are in neither the final body nor its BODY_CONFLICT entry`);
     }
   }
+
+  // ── History keeps every word: each accepted body is its own version, whatever the merge made of the note ──
+  const kept = new AcceptedTexts();
+  for (const h of world.server.handled) {
+    if (h.status >= 300 || typeof h.body?.markdown !== "string") continue;
+    const id = h.method === "POST" && h.path === "/api/nodes" ? (h.body.id as string) : NOTE_PATH.test(h.path) ? noteIdOf(h.path) : null;
+    if (id) kept.accept(id, h.body.markdown, `device ${h.client} (request ${h.seq})`);
+  }
+  problems.push(...await kept.unreadable());
 
   // ── A retry after a lost reply is answered as the success it was ───────
   if (checks.strictRetry) {

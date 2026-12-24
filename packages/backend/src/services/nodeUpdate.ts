@@ -20,9 +20,10 @@ import { withEventTransaction } from "../spine/eventTransaction.js";
 import { withIdempotencyClaim } from "../spine/idempotency.js";
 import { canReadNode } from "./readPolicy.js";
 import { slugForTitle } from "./nodes.js";
-import { makeInversePatch, mergeBody, bodyConflictPayload, type BodyConflict } from "./eventLog/index.js";
+import { makeInversePatch, bodyConflictPayload, type BodyConflict } from "./eventLog/index.js";
+import { mergeSavedText } from "./noteMerge/index.js";
 import { putBlob } from "./blobs.js";
-import { eventOfVersion, hasVersionList, loadBodyVersion, recordVersion } from "../spine/noteVersions.js";
+import { bodyTextNotInHistory, eventOfVersion, hasVersionList, loadBodyVersion, recordVersion } from "../spine/noteVersions.js";
 import { endHeadsOverStoredValue } from "../spine/noteConflicts.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { assertTagNameAvailable, assertTagNameShape } from "./tagHierarchy.js";
@@ -491,9 +492,8 @@ async function saveNodeChange(
       const bothWrote = newBody !== baseMarkdown && record.eventType === "NODE_UPDATED";
       // incoming === base (a title-only save re-sends the body it started
       // from) merges to the server's body: skipping it wrote the stale body back.
-      const { merged, conflicts } = record.keepOnConflict === "current"
-        ? mergeBody(baseMarkdown, oldBody, newBody)
-        : mergeBody(baseMarkdown, newBody, oldBody);
+      const { merged, conflicts } = mergeSavedText(baseMarkdown, newBody, oldBody,
+        { by: record.eventType === "NODE_UPDATED" ? "person" : "restore", keep: record.keepOnConflict });
       if (record.onConflict === "refuse" && conflicts.length > 0) throw new BodyConflictError(conflicts);
       if (merged !== newBody) writerSent = newBody;
       newBody = merged;
@@ -501,14 +501,19 @@ async function saveNodeChange(
       bodyConflicts = conflicts;
       if (bothWrote) shadowed = { baseHash: sha256Hex(baseMarkdown), headHash: sha256Hex(oldBody), conflict: conflicts.length > 0 };
     }
+    // History keeps every word: the text this writer sent is a version of its own when the merge stores another one and no version holds it yet,
+    // whatever the merge made of it. An unchanged base re-sent wrote nothing, and an undo's text ("current") is one history already held.
+    const sentAlone = writerSent !== undefined && writerSent !== baseMarkdown && record.keepOnConflict !== "current"
+      && await bodyTextNotInHistory(workspaceId, id, sha256Hex(writerSent)) ? writerSent : null;
     // Nothing to save: the note already holds every field sent (typed and typed
     // back, a rename to the same name, a move to where it is). No event, so no
     // history point; the idempotency key is still claimed so a retry of this
     // request is a replay, not a second look at a note that may have moved on.
     // Not when the caller adds its own writes to this event (`within`), nor when
-    // the merge left conflicts: BODY_CONFLICT keeps the text the body now lacks.
+    // the merge left conflicts: BODY_CONFLICT keeps the text the body now lacks,
+    // nor when history does not have the text the writer sent.
     const changed = differingKeys(oldRow, nodeInput, newBody);
-    if (!dryRun && tagRename === null && changed.length === 0 && bodyConflicts.length === 0 && !record.within) {
+    if (!dryRun && tagRename === null && changed.length === 0 && bodyConflicts.length === 0 && !record.within && sentAlone === null) {
       await claim();
       if (shadowed) await noteSaveMerge(id, { ...shadowed, writerKey: null });
       return { node: oldRow, eventId: null, bodyConflicts: [], noop: true, bodyVersion: await shownBodyVersion(workspaceId, id) };
@@ -543,8 +548,9 @@ async function saveNodeChange(
     await claim();
     // Only a change of the text or the title is a version (carries body_hash):
     // a move, a hidden flag, a page design or a position changes neither.
-    const bodyHash = changed.some((k) => k === "markdown" || k === "title")
+    const bodyHash = changed.some((k) => k === "markdown" || k === "title") || sentAlone !== null
       ? await putBlob(newBody) : null;
+    const sentHash = sentAlone === null ? null : await putBlob(sentAlone);
     // An undo that keeps the note's text where both changed (keepOnConflict "current") leaves out lines of the text it was putting back:
     // that text is set aside as a version of its own (review of PR #1935 round 1, point 10). When the incoming text wins, what the inbox
     // offers back is the body this save replaces, which is already a version.
@@ -582,11 +588,15 @@ async function saveNodeChange(
           ...("hidden" in nodeInput ? { hidden: nextHidden } : {}),
           ...("order_key" in nodeInput ? { order_key: nextOrderKey } : {}),
           ...("presentation" in nodeInput ? { presentation: nextPresentation } : {}),
-        }, { before: { isTag, parentId: oldRow.parent_id ?? null }, touchUpdatedAt: !(positionOnly || record.keepUpdatedAt), actor }));
+        }, { before: { isTag, parentId: oldRow.parent_id ?? null }, touchUpdatedAt: !(positionOnly || record.keepUpdatedAt || (sentAlone !== null && changed.length === 0)), actor }));
         // The save's version (spine/noteVersions.ts): minted here, checked at commit. The text set aside is a version even when the note's
         // own text did not change (the merge kept all of it).
         if (setAsideHash !== null) {
           await recordVersion({ workspaceId, noteId: id, unit: "body", contentHash: setAsideHash, kind: "set_aside", title: next.title });
+        }
+        // Before the note's own version, which stays the latest one (minted again even when the merge changed nothing).
+        if (sentHash !== null) {
+          await recordVersion({ workspaceId, noteId: id, unit: "body", contentHash: sentHash, kind: "updated", title: next.title });
         }
         let madeVersion: string | null = null;
         if (bodyHash !== null) {

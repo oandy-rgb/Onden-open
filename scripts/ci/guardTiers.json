@@ -1019,6 +1019,10 @@
       "tier": "block",
       "reason": "「修之前要紅」的判斷：用真的 git 倉庫與 vitest 跑的行為測試"
     },
+    "packages/markdown/src/test/guards/mutationList.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "變異閘門的測試清單不漏列：不保護資料或權限"
+    },
     "packages/markdown/src/test/guards/nodeModulesIgnored.guard.test.ts": {
       "tier": "must-fix",
       "reason": "指向本機的 node_modules 連結不進版本庫：倉庫衛生"

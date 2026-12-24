@@ -7,6 +7,16 @@
   ],
   "entries": [
     {
+      "id": "kept-program",
+      "need": "瀏覽器版：程式存在裝置上、沒有網路也能打開（下載、換版、讓出空間給筆記）",
+      "area": "共用邏輯",
+      "entry": [{ "file": "packages/frontend/src/lib/keptProgram.ts", "exports": ["keepProgram", "useKeptProgram", "switchToDownloadedProgram", "fetchNewerProgram", "makeRoomForNotes"] }],
+      "use": "import { keepProgram, useKeptProgram } from \"./lib/keptProgram\";\nconst stop = keepProgram(); // app 能用之後\nconst { copy } = useKeptProgram(); // 只有 \"ready\" 才能說離線打得開",
+      "replaces": "各處自己找 Service Worker、自己判斷能不能離線打開",
+      "rules": [],
+      "why": "版本不混用與「筆記優先」的規則只有一份；伺服器版的 public/sw.js 是另一回事。"
+    },
+    {
       "id": "workspace-source-aliases",
       "need": "Vite／Vitest／Astro 設定要從原始碼讀 @onden/* 套件",
       "area": "共用邏輯",
@@ -6131,6 +6141,24 @@
       "replaces": "在新的寫入路徑直接 UPDATE content_nodes 的 markdown／title 而不鑄版本（提交時會數進 sync_clock.version_misses）",
       "rules": [],
       "why": "版本的身分每台相同、只由寫的那台鑄一次（migration 220，歷史同步提案第 1 批）；提交時資料庫拒收內容不在的版本、數出沒鑄的寫入。清理（maintenance/prune.ts、永久刪除）保留任何版本指到的內容。"
+    },
+    {
+      "id": "note-version-merge",
+      "need": "兩邊改過同一則筆記的文字，要合成一份並知道哪裡衝突（存檔合併、兩個頭的檢視）",
+      "area": "後端",
+      "entry": [
+        {
+          "file": "packages/backend/src/services/noteMerge/index.ts",
+          "exports": [
+            "mergeSavedText",
+            "mergeHeads"
+          ]
+        }
+      ],
+      "use": "import { mergeSavedText } from \"./services/noteMerge/index.js\";\ndeclare const base: string, sent: string, held: string;\nconst { merged, conflicts } = mergeSavedText(base, sent, held, { by: \"person\" });\nvoid merged; void conflicts;",
+      "replaces": "各入口直接呼叫 mergeBody 或自己判斷用哪一種合併",
+      "rules": [],
+      "why": "用哪一種演算法、共同版本怎麼找、什麼時候退回逐行合併只在這裡決定；段落合併的兩個開關目前都是關的。"
     },
     {
       "id": "note-body-edit-record",

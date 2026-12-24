@@ -1,11 +1,10 @@
-// The browser app's Service Worker (docs/architecture/browser-app.md §14). It does ONE thing: a request the browser
-// makes by itself for an uploaded file — <img src="/api/media/…">, <audio>, <video>, a CSS url(), a PDF — is handed to
-// the page, which asks the worker that holds the database and the stored files (lib/browserAppMedia.ts). Everything
-// else (every other URL, every other method) is not touched: the fetch handler returns without responding, and the
-// request goes where it would have gone. /api calls made by the page's own code never reach here; the page's fetch
-// bridge answers them (lib/browserAppBridge.ts).
+// The second part of the browser app's Service Worker (the first is kept-program.js, which owns install and activate;
+// scripts/browserProgram.mjs joins them). This part does ONE thing: a request the browser makes by itself for an
+// uploaded file — <img src="/api/media/…">, <audio>, <video>, a CSS url(), a PDF — is handed to the page, which asks the
+// worker that holds the database and the stored files (lib/browserAppMedia.ts; docs/architecture/browser-app.md §14).
+// /api calls made by the page's own code never reach here; the page's fetch bridge answers them (lib/browserAppBridge.ts).
 //
-// It holds no state and caches nothing: the browser may stop it whenever it is idle, and the next request wakes it.
+// It holds no state and caches no uploaded file: the browser may stop it whenever it is idle, and the next request wakes it.
 // The answer's Cache-Control (private, no-cache + ETag) is the media route's own and is passed through as it is.
 //
 // Why requests outside the registration's folder still arrive: a controlled page's every sub-request goes through its
@@ -14,10 +13,6 @@
 
 const MEDIA_PATH = /\/api\/media\/[^/]+$/;
 const ASK_TIMEOUT_MS = 30000;
-
-self.addEventListener("install", () => { self.skipWaiting(); });
-// Take over the pages that are already open (the first visit, which loaded before this worker existed).
-self.addEventListener("activate", (event) => { event.waitUntil(self.clients.claim()); });
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;

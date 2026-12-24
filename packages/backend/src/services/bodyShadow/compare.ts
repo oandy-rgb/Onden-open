@@ -18,6 +18,7 @@ import { applyBodyEditOps, type BodyEditOp } from "../../spine/bodyEditOps.js";
 import { sha256Hex } from "../../utils.js";
 import { deriveBodyEditOps } from "../bodyEditOps.js";
 import { REPLAY_BUDGET, replayMerge, type ReplayEdit, type ReplayResult } from "../bodyReplay/index.js";
+import { doubt, editsBack, traceHeads, versionText, whyNot, type Edit } from "../bodyLineage.js";
 
 export type Waiting = { note_id: string; writer_key: string | null; base_hash: string; head_hash: string; heads: Array<{ o: string; s: number; h: string }> | null; jia_hash: string | null };
 type Branch = { edits: Edit[]; text: string };
@@ -26,57 +27,6 @@ type Compared = {
   outcome: Outcome; source?: "typed" | "derived" | "system"; jiaHash?: string; yiHash?: string; same?: boolean;
   sameBlock?: boolean | null; jiaUnpaired?: boolean | null; yiUnpaired?: boolean | null;
 };
-type Edit = { version_key: string; parent: string; parent_by: string; source: "typed" | "derived" | "system"; lands: string; ops: BodyEditOp[]; guessed: boolean };
-
-/** The edits from `from` back towards `to`, newest first: the walk stops at `to`, at a version with no edit, after a merged one (nothing behind it can be
- *  replayed), or after `steps` more rows than the first.
- *  `guessed`: found by its text's hash while an earlier version of the note holds that text too, so it may be the wrong one. */
-async function editsBack(noteId: string, from: string, to: string, steps: number): Promise<Edit[]> {
-  return (await sql<Edit>`
-    WITH RECURSIVE walk AS (
-      SELECT e.version_key, e.parent_keys[1] AS parent, e.parent_by, e.source, e.lands, e.ops, e.gen, 1 AS depth
-        FROM note_body_edits e WHERE e.note_id = ${noteId}::uuid AND e.version_key = ${from} AND ${from} <> ${to}
-      UNION ALL
-      SELECT e.version_key, e.parent_keys[1], e.parent_by, e.source, e.lands, e.ops, e.gen, w.depth + 1
-        FROM walk w JOIN note_body_edits e ON e.note_id = ${noteId}::uuid AND e.version_key = w.parent
-       WHERE w.parent <> ${to} AND w.depth <= ${steps} AND w.lands <> 'merged'
-    )
-    SELECT w.version_key, w.parent, w.parent_by, w.source, w.lands, w.ops,
-           w.parent_by = 'hash' AND EXISTS (
-             SELECT 1 FROM note_versions p JOIN note_versions o ON o.note_id = p.note_id AND o.unit = 'body' AND o.content_hash = p.content_hash
-                    AND o.gen = w.gen AND o.kind <> 'set_aside' AND o.version_key NOT IN (p.version_key, w.version_key)
-              JOIN note_versions c ON c.note_id = p.note_id AND c.unit = 'body' AND c.version_key = w.version_key
-             WHERE p.note_id = ${noteId}::uuid AND p.unit = 'body' AND p.version_key = w.parent
-               AND (COALESCE(o.clock_wall, 0), COALESCE(o.clock_counter, 0)) < (COALESCE(c.clock_wall, 0), COALESCE(c.clock_counter, 0))) AS guessed
-      FROM walk w ORDER BY w.depth`.execute(db)).rows;
-}
-
-const doubt = (edit: Edit): Outcome | null => (edit.parent_by === "latest" ? "parent_latest" : edit.guessed ? "parent_guessed" : null);
-
-async function textOf(noteId: string, key: string): Promise<{ text: string; hash: string } | null> {
-  return (await sql<{ text: string; hash: string }>`
-    SELECT b.content AS text, v.content_hash AS hash FROM note_versions v JOIN blobs b ON b.hash = v.content_hash
-     WHERE v.note_id = ${noteId}::uuid AND v.unit = 'body' AND v.version_key = ${key}`.execute(db)).rows[0] ?? null;
-}
-
-/** The version a write made of the text it left (by its stamp: a version's key names it). */
-async function versionOfWrite(noteId: string, head: { o: string; s: number; h: string }): Promise<string | null> {
-  return (await sql<{ version_key: string }>`
-    SELECT version_key FROM note_versions WHERE note_id = ${noteId}::uuid AND unit = 'body' AND content_hash = ${head.h} AND kind <> 'set_aside'
-       AND starts_with(version_key, ${`s:${head.o}:${head.s}:`}) ORDER BY ordinal DESC, version_key LIMIT 1`.execute(db)).rows[0]?.version_key ?? null;
-}
-
-/** `from` and the versions it was made from, one by one, as far as the edit log goes (at most one past the replay's budget). Keys only. */
-async function lineOf(noteId: string, from: string): Promise<string[]> {
-  return (await sql<{ key: string }>`
-    WITH RECURSIVE line AS (
-      SELECT ${from}::text AS key, 0 AS depth
-      UNION ALL
-      SELECT e.parent_keys[1], l.depth + 1 FROM line l JOIN note_body_edits e ON e.note_id = ${noteId}::uuid AND e.version_key = l.key
-       WHERE l.depth <= ${REPLAY_BUDGET.steps}
-    )
-    SELECT key FROM line ORDER BY depth`.execute(db)).rows.map((r) => r.key);
-}
 
 /** The version the server held when the writer saved: the latest one before the writer's that holds that text; null when the text is no version. */
 async function headOf(noteId: string, writerKey: string, hash: string): Promise<string | null> {
@@ -115,7 +65,7 @@ async function compareSave(merge: Waiting): Promise<Compared> {
   if (!writer || headKey === null) return { outcome: "chain_broken" };
   const early = doubt(writer);
   if (early) return { outcome: early, source: writer.source };
-  const base = await textOf(noteId, writer.parent);
+  const base = await versionText(noteId, writer.parent);
   if (!base || base.hash !== merge.base_hash) return { outcome: "chain_broken", source: writer.source };
 
   const path = await editsBack(noteId, headKey, writer.parent, REPLAY_BUDGET.steps);
@@ -129,8 +79,8 @@ async function compareSave(merge: Waiting): Promise<Compared> {
   if (path.length > REPLAY_BUDGET.steps) return { outcome: "too_large", source };
   if (!reached) return { outcome: "chain_broken", source };
 
-  const head = await textOf(noteId, headKey);
-  const stored = await textOf(noteId, writerKey!);
+  const head = await versionText(noteId, headKey);
+  const stored = await versionText(noteId, writerKey!);
   if (!head || !stored) return { outcome: "chain_broken", source };
   const server = applied(base.text, path);
   const sent = applyBodyEditOps(base.text, writer.ops);
@@ -143,18 +93,11 @@ async function compareSave(merge: Waiting): Promise<Compared> {
 /** The merge a view was made of (batch 3): each head's run of edits back to the newest version all of them come from. Everything read here travels
  *  between nodes and never changes (the versions, their edits), so two nodes holding the same heads replay the same edits, whatever arrived first. */
 async function compareHeads(noteId: string, heads: NonNullable<Waiting["heads"]>, jiaHash: string | null): Promise<Compared> {
-  const tips: string[] = [];
-  for (const head of heads) {
-    const key = await versionOfWrite(noteId, head);
-    if (key === null) return { outcome: "chain_broken" };
-    tips.push(key);
-  }
-  const lines: string[][] = [];
-  for (const tip of tips) lines.push(await lineOf(noteId, tip));
-  const rest = lines.slice(1).map((line) => new Set(line));
-  const fork = lines[0]!.find((key) => rest.every((line) => line.has(key)));
+  const traced = await traceHeads(noteId, heads);
+  if (!traced) return { outcome: "chain_broken" };
+  const { tips, lines, fork } = traced;
   if (fork === undefined) return { outcome: lines.some((line) => line.length > REPLAY_BUDGET.steps) ? "too_large" : "chain_broken" };
-  const base = await textOf(noteId, fork);
+  const base = await versionText(noteId, fork);
   if (!base) return { outcome: "chain_broken" };
 
   const paths: Edit[][] = [];
@@ -173,16 +116,6 @@ async function compareHeads(noteId: string, heads: NonNullable<Waiting["heads"]>
   // 甲 is the view's text, hashed when it was worked out; the text itself may since have been cleaned up
   const view = (await sql<{ text: string | null }>`SELECT content AS text FROM blobs WHERE hash = ${jiaHash}`.execute(db)).rows[0];
   return replayed({ key: fork, text: base.text }, branches, source, jiaHash === null ? null : { hash: jiaHash, text: view?.text ?? null });
-}
-
-/** Why a branch's run of edits (newest first, from `tip` to `base`) cannot be replayed, if it cannot. */
-function whyNot(path: Edit[], tip: string, base: string): Outcome | null {
-  for (const edit of path) {
-    const reason: Outcome | null = edit.lands === "merged" ? "merged_on_path" : doubt(edit);
-    if (reason) return reason;
-  }
-  if (path.length > REPLAY_BUDGET.steps) return "too_large";
-  return tip !== base && path.at(-1)?.parent !== base ? "chain_broken" : null;
 }
 
 /** The text a run of edits (newest first) gives from `base`; null when one does not fit. */

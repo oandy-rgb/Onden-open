@@ -16,6 +16,7 @@
 import { EditorState, StateEffect, StateField, type Extension, type Transaction } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { splitAnchorSpan } from "@onden/markdown";
+import { appendAll } from "@onden/markdown/contract";
 import type { AnchorSpan } from "./blockAnchorStore";
 
 export const setEditorAnchors = StateEffect.define<readonly AnchorSpan[]>();
@@ -118,7 +119,7 @@ export function carriedInUpdate(update: ViewUpdate): AnchorSpan[] {
     acc = acc
       .map((a) => ({ id: a.id, from: tr.changes.mapPos(a.from, -1), to: tr.changes.mapPos(a.to, 1) }))
       .filter((a) => a.from < a.to);
-    for (const e of tr.effects) if (e.is(anchorsCarried)) acc.push(...e.value);
+    for (const e of tr.effects) if (e.is(anchorsCarried)) appendAll(acc, e.value);
   }
   return acc;
 }

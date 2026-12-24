@@ -19,7 +19,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 「合併核心一帶的隨機或窮舉測試」由守門自己找（規則寫在守門檔頭）：`src/test` 底下檔名有 `stamp`、在 `permanentDeleteRef/` 裡、或用到合併核心或它的模擬器（`spine/stampedMerge/`、`helpers/stampedSim/`、`helpers/permanentDeleteRef/`、`helpers/syncSim/`、`helpers/leanDifferential`、`helpers/stampedDbVsModel`）的測試檔，
 其中用了 fast-check、種子亂數（`distSim/rng`）、窮舉器（`stampedSim/exhaustive`、`permanentDeleteRef/explore`）或模擬器的產生器的。新加這樣的測試檔而沒列在第二張表，守門會紅。
 
-統計（守門核對）：定理 65 條：實作端有測試 32 條、未涵蓋 33 條。性質測試 38 個：對應到定理 24 個、模型沒有 14 個。
+統計（守門核對）：定理 65 條：實作端有測試 32 條、未涵蓋 33 條。性質測試 39 個：對應到定理 24 個、模型沒有 15 個。
 
 ## 定理 → 實作端的測試
 
@@ -124,6 +124,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 | `syncSimulatorMembers.integration.test.ts` | 同上，加上成員與權限 | 模型沒有：權限與成員 |
 | `assertAllRuns.test.ts` | 模擬器的執行包裝：時間上限截斷時會紅並報出跑了幾輪，真的失敗仍帶反例 | 模型沒有：這是模擬器執行方式本身的檢查，不是合併的性質 |
 | `properties/anchorMerge.property.test.ts` | 內文的錨點合併：任何順序、重複都一樣 | 模型沒有：內文與錨點（模型的值是不透明的） |
+| `noteMerge.test.ts` | 段落合併與開關關閉時和原本一樣（隨機） | 模型沒有：內文與段落（模型的值是不透明的） |
 | `properties/anchorPath.property.test.ts` | 錨點的狀態不取決於文字走過的路 | 模型沒有：內文與錨點 |
 | `properties/genesisStamps.property.integration.test.ts` | 補標記的 migration：每個單位都有標記、跑兩次不變 | 模型沒有：資料庫的標記表與 migration |
 | `properties/personalStamps.property.integration.test.ts` | 個人資料的寫入：標記表與資料同步 | 模型沒有：資料庫的標記表 |

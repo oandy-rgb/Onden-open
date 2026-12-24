@@ -67,6 +67,72 @@ describe("the tree", () => {
   });
 });
 
+describe("searching", () => {
+  const space = (id: string, kind: "personal" | "shared") =>
+    ({ id, name: id, kind, is_default: false, owner_actor_id: null, capabilities: {}, permission: "edit" as const, can_manage: true });
+  const found = () => screen.getAllByRole("option").map((o) => o.querySelector(".place-picker-label")!.textContent);
+  const search = (text: string) => userEvent.type(screen.getByRole("combobox"), text);
+
+  it("takes the letters in order with gaps between them", async () => {
+    open(null, [{ space: null, entries: [entry("作業系統", 0), entry("系統作業", 0)] }]);
+    await search("作系");
+    expect(found()).toEqual(["作業系統"]);
+  });
+
+  it("puts the exact title first, even from a later space, so Enter takes it", async () => {
+    const onPick = open(null, [
+      { space: space("me", "personal"), entries: [entry("Rob or Bot", 0), entry("Robotics", 0)] },
+      { space: space("team", "shared"), entries: [entry("Robot", 0)] },
+    ]);
+    await search("robot");
+    expect(found()).toEqual(["Robot", "Robotics", "Rob or Bot"]);
+    await userEvent.keyboard("{Enter}");
+    expect(onPick).toHaveBeenCalledWith({ spaceId: "team", parentId: "Robot" });
+  });
+
+  it("keeps a later space's places when an earlier one is longer than the tree's limit", () => {
+    open(null, [
+      { space: space("me", "personal"), entries: Array.from({ length: 250 }, (_, i) => entry(`n${i}`, 0)) },
+      { space: space("team", "shared"), entries: [entry("Team note", 0)] },
+    ]);
+    expect(rows()).toContain("Team note");
+    expect(rows()).toHaveLength(200 + 1 + 2);
+  });
+
+  it("draws at most 1,000 rows over all spaces, and still the first rows of each", () => {
+    open(null, Array.from({ length: 8 }, (_, s) => (
+      { space: space(`s${s}`, "shared"), entries: Array.from({ length: 250 }, (_, i) => entry(`s${s}-n${i}`, 0)) })));
+    expect(rows()).toHaveLength(1000 + 8);
+    expect(rows().filter((r) => r!.startsWith("s7-"))).toHaveLength(10);
+    expect(screen.getByText("Type to narrow the list")).toBeInTheDocument();
+  });
+
+  it("cleared, Enter takes the row it took on opening", async () => {
+    bindAccountStorage("picker-clear", "");
+    const first = open();
+    await userEvent.type(screen.getByRole("combobox"), "robot");
+    await userEvent.click(screen.getByRole("option", { name: /^Robot/ }));
+    expect(first).toHaveBeenCalled();
+    cleanup();
+    const onPick = open();
+    await userEvent.type(screen.getByRole("combobox"), "a");
+    await userEvent.clear(screen.getByRole("combobox"));
+    await userEvent.keyboard("{Enter}");
+    expect(onPick).toHaveBeenCalledWith({ spaceId: null, parentId: null });
+  });
+
+  it("keeps the focus in the search field when a space's heading is pressed", async () => {
+    open(null, [{ space: space("me", "personal"), entries: [entry("A", 0)] }, { space: space("team", "shared"), entries: [entry("B", 0)] }]);
+    await userEvent.click(document.querySelector<HTMLElement>(".place-picker-heading")!);
+    expect(screen.getByRole("combobox")).toHaveFocus();
+  });
+
+  it("leaves the list out of the Tab order", () => {
+    open();
+    expect(screen.getByRole("tree")).toHaveAttribute("tabindex", "-1");
+  });
+});
+
 describe("places used lately", () => {
   const recent = () => [...(screen.queryByRole("group", { name: "Recently used" })?.querySelectorAll(".place-picker-label") ?? [])].map((o) => o.textContent);
   const pick = async (name: string) => {

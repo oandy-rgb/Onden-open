@@ -38,7 +38,8 @@ import type { StampedPage, TableDigest } from "../spine/snapshotSql.js";
 import { basesNamedBy, type HistoryDigests, type HistoryPage } from "../spine/historyLayer.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { sql } from "kysely";
-import { refreshShownBodies } from "./shownBody.js";
+import { notesHistoryMayChange } from "./noteMerge/index.js";
+import { refreshShownBodies, shownBodyKinds } from "./shownBody.js";
 import { refreshTwinPairs } from "./tasksStore.js";
 import { joinOfferedHere } from "./joinOffers.js";
 
@@ -88,6 +89,14 @@ export async function applyJoinPage(page: StampedPage | HistoryPage): Promise<{ 
   const out = await applyStampedPage(page);
   if (page.layer === "blobs") await showMergedOver(page.workspaceId, basesNamedBy(page.items));
   return out;
+}
+
+/** A view may be worked out from the earlier versions (services/noteMerge), which the history part brought after the views: those notes once more. */
+async function showOverHistory(workspaceId: string): Promise<void> {
+  await withEventTransaction(workspaceId, async () => {
+    const notes = notesHistoryMayChange([...(await shownBodyKinds(workspaceId)).keys()]);
+    if (notes.length > 0) await refreshShownBodies(workspaceId, notes);
+  });
 }
 
 /** Work out again what the notes whose live body heads name one of `bases` as their base show (services/shownBody.ts refreshShownBodies: a pure function of the
@@ -149,6 +158,7 @@ export async function finishHistory(input: { workspaceId: string; pages: number;
   // every base the history part brought, once more: a page whose own pass did not run (the process stopped right after it) is shown merged now
   const joined = await db.selectFrom("sync_join").select("history_bases").where("workspace_id", "=", input.workspaceId).executeTakeFirst();
   await showMergedOver(input.workspaceId, Array.isArray(joined?.history_bases) ? (joined.history_bases as unknown[]).filter((h): h is string => typeof h === "string") : []);
+  await showOverHistory(input.workspaceId);
 }
 
 /** A join from the owner's centre whose history part stopped before its end: the rest comes by change bundle (spine/stampedImport.ts handHistoryToBundles), and
@@ -156,6 +166,7 @@ export async function finishHistory(input: { workspaceId: string; pages: number;
 export async function historyByBundles(workspaceId: string): Promise<boolean> {
   const { handed, bases } = await handHistoryToBundles(workspaceId);
   if (handed) await showMergedOver(workspaceId, bases);
+  if (handed) await showOverHistory(workspaceId);
   return handed;
 }
 

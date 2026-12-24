@@ -255,12 +255,11 @@
 .day-happened-kind { flex: none; font-size: var(--ac-fs-caption); color: var(--ac-faint); }
 .day-mentions { display: flex; flex-direction: column; gap: var(--ac-space-4); }
 /* Rows that are buttons: a ui Button, laid out as a left-aligned row instead of a framed pill. */
-.ui-btn.day-happened-row, .ui-btn.backlink-card, .ui-btn.journal-task-text { height: auto; white-space: normal; text-align: left; font-weight: var(--ac-fw-regular); }
+.ui-btn.day-happened-row, .ui-btn.backlink-card { height: auto; white-space: normal; text-align: left; font-weight: var(--ac-fw-regular); }
 .ui-btn.day-happened-row { width: 100%; justify-content: space-between; padding-inline: 0; }
 .ui-btn.backlink-card { width: 100%; flex-direction: column; align-items: flex-start; }
-.ui-btn.journal-task-text { justify-content: flex-start; padding-inline: 0; }
 .ui-btn.journal-placeholder { height: auto; justify-content: flex-start; align-items: flex-start; font-weight: var(--ac-fw-regular); white-space: normal; }
-.ui-btn.day-happened-row, .ui-btn.backlink-card, .ui-btn.journal-task-text { color: var(--ac-ink); }
+.ui-btn.day-happened-row, .ui-btn.backlink-card { color: var(--ac-ink); }
 .ui-btn.journal-placeholder { color: var(--ac-faint); }
 /* Focus records (lib/focus/focusDayItems): a solid block; the one still running has a heavier edge. */
 .day-block--focus.is-past { background: var(--ac-accent-soft); }

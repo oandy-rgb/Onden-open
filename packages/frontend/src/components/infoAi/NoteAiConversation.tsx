@@ -1,5 +1,6 @@
+import { Eraser } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { useT } from "../../lib/i18n";
+import { t as translate, useT } from "../../lib/i18n";
 import { revealBlockInNote } from "../../lib/noteReveal";
 import { scrollToSuggestionBar } from "../../lib/noteChatDom";
 import { aiLabel } from "../../lib/actorLabel";
@@ -18,9 +19,16 @@ import "./NoteAiConversation.css";
 // component in both frames (InfoAiTab, PhoneAiPanel): who answers, the questions and answers (newest at the
 // bottom), three starters while it is empty, what the AI will read, and the box to ask in. The frame owns the
 // conversation (useNoteAi) and decides where it lives; this draws it and never learns which frame it is in.
-// The conversation belongs to the note and stays on the server (services/panelChat.ts); 「清除這段對話」 starts it over.
+// The conversation belongs to the note and stays on the server (services/panelChat.ts); `/clear` in the box starts it over.
 
-export function QuestionBox({ node, chat, placeholder }: { node: ContentNode; chat: NoteAi['chat']; placeholder?: string }) {
+/** Every way to start over goes through here: it asks first, and an empty conversation has nothing to ask about. */
+async function clearAfterAsking(chat: NoteAi['chat']) {
+  if (chat.turns.length === 0) return;
+  const yes = await confirmDialog(translate("The questions and answers here are removed. The note is not changed."), { title: translate("Clear this conversation?"), confirmLabel: translate("Clear"), danger: true });
+  if (yes) await chat.clear();
+}
+
+export function QuestionBox({ node, chat, hint }: { node: ContentNode; chat: NoteAi['chat']; hint?: string }) {
   const text = useSyncExternalStore(chat.draft.subscribe, chat.draft.read, chat.draft.read);
   if (chat.entry.blocked) return null;
   const target = chat.entry.target;
@@ -30,7 +38,7 @@ export function QuestionBox({ node, chat, placeholder }: { node: ContentNode; ch
     targets={chat.roles.flatMap(role => role.reason === null ? waysOf(role).map(runtime => ({ role, runtime })) : [])}
     target={chat.entry.target} onPick={chat.setPick}
     jpeg={chat.image?.jpeg} onAttach={chat.attach} preparing={chat.preparing}
-    placeholder={placeholder} disabled={!chat.entry.target} canSend={(!!text.trim() || !!chat.image) && !!chat.entry.target && !chat.busy}
+    hint={hint} onClear={chat.busy ? undefined : () => void clearAfterAsking(chat)} disabled={!chat.entry.target} canSend={(!!text.trim() || !!chat.image) && !!chat.entry.target && !chat.busy}
     onText={chat.draft.write} onAdd={chat.addScope} onRemove={chat.removeScope} onSend={() => chat.send()} />
   </>;
 }
@@ -74,10 +82,6 @@ export function NoteAiConversation({ node, ai, onSelectNode, onRevealNote, colla
     scrollToSuggestionBar();
   };
   const put = async (text: string) => { if (await chat.putIntoNote(text)) onRevealNote?.(); };
-  const clear = async () => {
-    const yes = await confirmDialog(t("The questions and answers here are removed. The note is not changed."), { title: t("Clear this conversation?"), confirmLabel: t("Clear"), danger: true });
-    if (yes) await chat.clear();
-  };
 
   const empty = chat.loaded && chat.turns.length === 0 && !chat.entry.blocked;
   const starters = [
@@ -90,11 +94,15 @@ export function NoteAiConversation({ node, ai, onSelectNode, onRevealNote, colla
   const headLine = chat.entry.target
     ? null
     : <span className="note-ai-line">{chat.options ? t("No AI can answer") : t("Looking for an AI…")}</span>;
-  const canClear = chat.turns.length > 0 && !chat.busy;
 
   return (
     <section className="note-ai" aria-label={aiLabel()}>
-      {headLine !== null && <header className="note-ai-head">{headLine}</header>}
+      {headLine !== null && <header className="note-ai-head">
+        {headLine}
+        {/* No AI, so no box to type `/clear` in: an old conversation can still be cleared. */}
+        {chat.options && chat.turns.length > 0 && !chat.busy && <Button variant="icon" aria-label={t("Clear this conversation")} title={t("Clear this conversation")}
+          onClick={() => void clearAfterAsking(chat)}><Eraser size={16} aria-hidden="true" /></Button>}
+      </header>}
 
       {chat.entry.blocked && (
         <div className="note-ai-blocked" role="note">
@@ -128,8 +136,6 @@ export function NoteAiConversation({ node, ai, onSelectNode, onRevealNote, colla
             onDecide={(decision) => void chat.decide(turn, decision)} onJumpToSuggestions={jumpToSuggestions}
             onStop={() => void chat.cancel(turn.session_id)} />
         ))}
-        {/* Clearing is a small thing at the end of what was said, not a row of its own above the answers. */}
-        {canClear && <Button variant="ghost" size="sm" className="note-ai-clear" disabled={!online} onClick={() => void clear()}>{t("Clear this conversation")}</Button>}
       </div>
 
       {/* No AI can answer: the reason and the way to settings above say it all; a box to type in would only lead nowhere. */}

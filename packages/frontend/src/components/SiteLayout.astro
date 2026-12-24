@@ -13,7 +13,8 @@ import "@onden/site/react/siteParts.css";
 import "../styles/global.css";
 import "../styles/site-utilities.css";
 import "../styles/input-font.css";
-import "./siteFrame/siteFrame.css";
+// siteFrame.css is not imported here: SiteFrames.tsx imports it after the note text's sheets, and the cascade needs that
+// order (equal specificity, the later one wins).
 import { siteLang, type SiteHeadSite, type SiteHeadVariant } from "@onden/markdown";
 import SiteHead from "./SiteHead.astro";
 import SiteSearch from "./siteFrame/SiteSearch.astro";

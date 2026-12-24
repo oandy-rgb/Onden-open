@@ -5,7 +5,9 @@ import { BareItFailsReporter } from "../../scripts/lib/bareItFailsReporter.mjs";
 // Tests that render .astro components (Astro's container API) need Astro's own
 // Vite plugins, which the main vitest.config.ts (React + jsdom) doesn't load.
 // Run with `npm run test:astro` (CI runs it after the unit tests).
-export default getViteConfig({
+// A variable, not an inline literal: getViteConfig's type comes from the Vite that Astro 7 brings (8), while
+// vitest augments the hoisted one (7), so `test` is unknown to an inline literal's excess-property check.
+const config = {
   // @onden/markdown is read from source (the backend image alone builds its dist).
   resolve: { alias: [
     // The subpath entries first: an alias matches by prefix, and the local-DB
@@ -36,4 +38,6 @@ export default getViteConfig({
     // Counts bare `it.fails` (they must name their reason: scripts/lib/expectedFailure.mjs); the list only shrinks.
     reporters: ["default", new BareItFailsReporter()],
   },
-});
+};
+
+export default getViteConfig(config);

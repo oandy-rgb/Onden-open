@@ -97,6 +97,7 @@ lines.push("## 放在 repo 裡、不經 npm 的第三方檔案", "");
 for (const [path, entry] of Object.entries(policy.bundled)) {
   if (entry.licence !== OWN_LICENCE) lines.push(`- \`${path}\`：${entry.what}。授權 ${entry.licence}，聲明在 \`${entry.notice}\`。`);
 }
+lines.push("- 內文合併的重播引擎（`packages/backend/src/services/bodyReplay/merge.ts`）裡排並行插入先後的那一段，寫法照 eg-walker-reference：授權 BSD-2-Clause，版權 Joseph Gentle；全文在 `packages/backend/notices/eg-walker-reference.txt`（映像檔與桌面版都帶著）。");
 lines.push("");
 // Code inside a package under another licence than the package's own: the lockfile does not say it.
 lines.push("## 套件裡另有授權的內容", "");

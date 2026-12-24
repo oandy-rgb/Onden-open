@@ -9,11 +9,12 @@ COPY package.json package-lock.json ./
 # patches/ before the install: the root postinstall (patch-package) applies
 # them to node_modules (micromark's linear text resolver), and fails the
 # build if one no longer applies. patch-package also fails on a patch whose
-# package is absent, so the frontend-only ones (astro's, CodeMirror's) are taken out by name:
-# forgetting one here fails the build, while a list of the wanted ones left a
-# new patch out without a word.
+# package is absent, so the frontend-only ones at the root (CodeMirror's) are
+# taken out by name: forgetting one here fails the build, while a list of the
+# wanted ones left a new patch out without a word. (Astro's patch lives in
+# packages/frontend/patches, which this image does not copy.)
 COPY patches ./patches
-RUN rm patches/astro+*.patch patches/@codemirror+*.patch
+RUN rm patches/@codemirror+*.patch
 COPY packages/backend/package.json ./packages/backend/package.json
 # Stub other workspace members so npm resolves the workspace graph
 COPY packages/frontend/package.json ./packages/frontend/package.json
@@ -59,7 +60,7 @@ ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 # patches/ before the install, less the frontend-only ones (as in the deps stage).
 COPY patches ./patches
-RUN rm patches/astro+*.patch patches/@codemirror+*.patch
+RUN rm patches/@codemirror+*.patch
 COPY packages/backend/package.json ./packages/backend/package.json
 COPY packages/frontend/package.json ./packages/frontend/package.json
 COPY packages/markdown/package.json ./packages/markdown/package.json

@@ -366,8 +366,8 @@ describe("the panel's words", () => {
   it("never name the protocol (no MCP) and show only the AI's name when there is one AI and one way", async () => {
     toggleNoteAi(note.id);
     phone();
-    expect(await screen.findByText("小助手")).toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(/MCP/);
+    expect(await screen.findByPlaceholderText("Ask 小助手")).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toMatch(/MCP/);
   });
 
   it("an AI simply called AI is not named a second time under the panel's own title", async () => {

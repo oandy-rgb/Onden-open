@@ -6,7 +6,7 @@
 // HTML, so a tolerant tokenizer + tree walk covers them without a parser
 // dependency. Anything unrecognised keeps its text and loses its markup.
 
-import { isHttpUrl } from "@onden/markdown";
+import { decodeHtmlEntities, isHttpUrl } from "@onden/markdown";
 import { endWithoutUnfinishedTag } from "./sanitize.js";
 
 type El = { tag: string; attrs: Record<string, string>; children: Node[] };
@@ -20,26 +20,11 @@ const BLOCK = new Set([
 ]);
 const DROP = new Set(["script", "style", "noscript", "template", "button", "svg", "head"]);
 
-const ENTITIES: Record<string, string> = {
-  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", hellip: "…", mdash: "—", ndash: "–",
-  lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", copy: "©", reg: "®", trade: "™", middot: "·", bull: "•",
-};
-
-export function decodeEntities(text: string): string {
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
-    if (name[0] === "#") {
-      const code = name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
-      return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : whole;
-    }
-    return ENTITIES[name.toLowerCase()] ?? whole;
-  });
-}
-
 function parseAttrs(source: string): Record<string, string> {
   const attrs: Record<string, string> = {};
   const re = /([^\s"'=<>\/]+)(?:\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(source))) attrs[m[1].toLowerCase()] = decodeEntities(m[3] ?? m[4] ?? m[5] ?? "");
+  while ((m = re.exec(source))) attrs[m[1].toLowerCase()] = decodeHtmlEntities(m[3] ?? m[4] ?? m[5] ?? "");
   return attrs;
 }
 
@@ -83,7 +68,7 @@ function parse(page: string): El {
 }
 
 function textOf(node: Node): string {
-  return typeof node === "string" ? decodeEntities(node) : node.children.map(textOf).join("");
+  return typeof node === "string" ? decodeHtmlEntities(node) : node.children.map(textOf).join("");
 }
 
 function escapeInline(text: string): string {
@@ -113,7 +98,7 @@ function inline(nodes: Node[], ctx: Ctx): string {
 }
 
 function inlineNode(node: Node, ctx: Ctx): string {
-  if (typeof node === "string") return escapeInline(decodeEntities(node).replace(/\s+/g, " "));
+  if (typeof node === "string") return escapeInline(decodeHtmlEntities(node).replace(/\s+/g, " "));
   const { tag, attrs, children } = node;
   if (DROP.has(tag)) return "";
   if (BLOCK.has(tag)) return ` ${blocks(children, ctx).trim().replace(/\n+/g, " ")} `;

@@ -1,7 +1,7 @@
 // Quick capture (記一筆): open it, type, send. Nothing is asked first — not what
 // kind of note, not where it goes.
 //
-// Where a capture goes is shown as one quiet line above the box (「放進：收件匣」).
+// Where a capture goes is shown as one quiet line beside the title (「放進：收件匣」).
 // With no place named it goes to the account's one setting (captureDestination:
 // the inbox, today's journal, or one note), which is changed in Settings and
 // nowhere else. Tapping the line picks a place for THIS capture only; it is
@@ -517,7 +517,11 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
   return (
     <>
       <Sheet label={t("Quick capture")} className="quick-capture-overlay" busy={busy} onClose={() => setOpen(false)} initialFocus={textareaRef} cardClassName="quick-capture-sheet" steady={choosing}>
-        <SheetHeader title={t("Quick capture")} onClose={close} />
+        <SheetHeader title={t("Quick capture")} onClose={close} actions={!choosing &&
+          <Button variant="ghost" className="quick-capture-place" onClick={() => setChoosing(true)} disabled={busy}
+            title={t("Choose where this one goes")}>
+            <span>{t("Goes to: {place}", { place: placeName })}</span>
+          </Button>} />
 
         {choosing ? (
           <div className="quick-capture-choosing">
@@ -530,11 +534,6 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
           </div>
         ) : (
           <>
-            <Pressable type="button" className="quick-capture-place" onClick={() => setChoosing(true)} disabled={busy}
-              title={t("Choose where this one goes")}>
-              {t("Goes to: {place}", { place: placeName })}
-            </Pressable>
-
             <TextArea
               ref={textareaRef}
               className="quick-capture-textarea"
@@ -580,7 +579,7 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
                     title={!online && kind.needsServer ? t("Needs a connection") : t(kind.label)}
                     aria-label={t(kind.label)}
                     onClick={() => void createKind(kind.id)}>
-                    <kind.Icon size={16} aria-hidden="true" />
+                    <kind.Icon size={20} aria-hidden="true" />
                   </Pressable>
                 ))}
                 {speechAvailable && (
@@ -593,7 +592,7 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
                     aria-label={listening ? t("Stop voice input") : t("Start voice input")}
                     title={listening ? t("Stop voice input") : t("Start voice input")}
                   >
-                    {listening ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+                    {listening ? <MicOff size={20} aria-hidden="true" /> : <Mic size={20} aria-hidden="true" />}
                   </Pressable>
                 )}
               </div>

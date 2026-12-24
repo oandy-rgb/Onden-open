@@ -30,6 +30,9 @@ const NAMED: Record<string, string> = {
   quot: '"',
   apos: "'",
   nbsp: " ",
+  // Typography feeds and web pages write by name.
+  hellip: "…", mdash: "—", ndash: "–", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”",
+  copy: "©", reg: "®", trade: "™", middot: "·", bull: "•",
 };
 
 const ENTITY_RE = /&(?:#[xX]([0-9a-fA-F]{1,6})|#([0-9]{1,7})|([a-zA-Z]+));/g;
@@ -40,7 +43,7 @@ function fromCodePoint(cp: number): string | null {
   return String.fromCodePoint(cp);
 }
 
-/** Decode HTML entities in one pass: the five XML entities, `&nbsp;`, and
+/** Decode HTML entities in one pass: the five XML entities, `&nbsp;`, common typography, and
  *  decimal / hex numeric references. An unknown or invalid entity is kept as
  *  written. */
 export function decodeHtmlEntities(value: string): string {

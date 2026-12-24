@@ -7,6 +7,7 @@ import { db } from "../../../dbKysely.js";
 import { LISTED_NODE_SQL } from "../../../spine/reservedNodes.js";
 import { PUBLISHED_KEY } from "../../../services/systemAttributes.js";
 import { publiclyReadableNodeIds, readableAmong, readableNodeIdSet } from "../../../services/readPolicy.js";
+import { SHOWN_MARKDOWN_OF_N } from "../../../services/shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 import { nodeAliasesSql } from "../../../services/wikilinkEdges.js";
 import type { ActorCtx } from "../../../types.js";
 import { getSiteConfig } from "../../../services/siteConfig.js";
@@ -136,9 +137,26 @@ export async function pictureSourceIds(workspaceId: string, ids: readonly string
   return new Set(r.rows.map((row) => row.id));
 }
 
+/** What drawingEmbeds.siteCarries looks through: the names an embed may call `nodeId` by, and the published notes whose
+ *  text has an embed. */
+export async function embedSearch(workspaceId: string, nodeId: string, published: ReadonlySet<string>): Promise<{
+  note: { title: string; slug: string; aliases: string[] } | undefined;
+  hosts: Array<{ id: string; markdown: string }>;
+}> {
+  const note = (await sql<{ title: string; slug: string; aliases: string[] }>`
+    SELECT n.title, n.slug, ${sql.raw(nodeAliasesSql("n"))} AS aliases
+      FROM content_nodes n WHERE n.workspace_id = ${workspaceId} AND n.id = ${nodeId}`.execute(db)).rows[0];
+  const hosts = (await sql<{ id: string; markdown: string }>`
+    SELECT n.id::text AS id, ${sql.raw(SHOWN_MARKDOWN_OF_N)} AS markdown FROM content_nodes n
+     WHERE n.workspace_id = ${workspaceId} AND n.id = ANY(${[...published]}::uuid[])
+       AND ${sql.raw(SHOWN_MARKDOWN_OF_N)} LIKE '%![[%'`.execute(db)).rows;
+  return { note, hosts };
+}
+
 /** The drawings outside `published` that `actor` may read and that may lend their pictures (pictureSourceIds), each
  *  with the names an embed may call it by (title, slug, aliases): what an embed in a published note may show
- *  (drawingEmbeds.carryEmbeddedPictures). A drawing is a note holding its own handwriting (`ink_data`, not a PDF's).
+ *  (drawingEmbeds.carryEmbeddedPictures). A drawing is a note that may hold handwriting (`ink_data` or a page list, not a PDF
+ *  note from before page lists); what it actually shows is @onden/markdown noteHandwriting's answer.
  *  Titles are read only to resolve embeds; none is written to the payload. No actor: none. */
 export async function readablePictureSources(
   workspaceId: string, actor: ActorCtx | null, published: ReadonlySet<string>,
@@ -148,7 +166,7 @@ export async function readablePictureSources(
     SELECT n.id::text AS id, n.title, n.slug, ${sql.raw(nodeAliasesSql("n"))} AS aliases
       FROM content_nodes n
      WHERE n.workspace_id = ${workspaceId}
-       AND EXISTS (SELECT 1 FROM node_attributes a WHERE a.node_id = n.id AND a.key = 'ink_data')
+       AND EXISTS (SELECT 1 FROM node_attributes a WHERE a.node_id = n.id AND a.key IN ('ink_data', 'note_pages'))
        AND NOT EXISTS (SELECT 1 FROM node_attributes p WHERE p.node_id = n.id AND p.key = 'pdf_url')
      ORDER BY n.created_at ASC, n.id ASC`.execute(db)).rows.filter((r) => !published.has(r.id));
   if (rows.length === 0) return [];

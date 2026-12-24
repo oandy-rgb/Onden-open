@@ -22,7 +22,7 @@ import { openStickerPanel, stickerPanelAvailable } from "../lib/stickerPanelRequ
 import { NOTE_COMMANDS, importedModules, noteCommandsOf, openQuickAddTask, openQuickCapture, slashInsertsOf, type ModuleTarget, type NoteCommand } from "../modules";
 import { useCanvasImported, useDailyNotesEnabled, useModuleFilter, useTasksEnabled } from "../hooks/useModuleFilter";
 import { containsTitle, rankByTitle } from "../lib/noteSearch";
-import { createKindsFor } from "../lib/createKinds";
+import { createKindsFor, type NoteStart } from "../lib/createKinds";
 import { byUpdatedDesc } from "../lib/noteOrder";
 import { isTag } from "@onden/markdown/contract";
 
@@ -64,8 +64,8 @@ export interface UseCommandPaletteOptions {
   /** Whether the focused node earns a Canvas lens (has a canvas membership or
    *  children) — gates the "Switch to Canvas" action so it matches the strip. */
   canvasAvailable?: boolean;
-  /** The one create entry (useNodeCreation): kind "ink" is handwriting, "template" stamps `templateId`. */
-  create?: (kind: string, options?: { templateId?: string }) => Promise<unknown> | void;
+  /** The one create entry (useNodeCreation): "note" with `start` (handwriting, a board), "template" stamps `templateId`. */
+  create?: (kind: string, options?: { templateId?: string; start?: NoteStart }) => Promise<unknown> | void;
   /** Open today's daily note (creates it if needed). */
   openDailyNote?: () => Promise<void | boolean> | void | boolean;
   /** Download workspace as a zip of markdown files. */
@@ -219,14 +219,14 @@ export function useCommandPalette({
       run: async () => { await cbRef.current.create?.("template", { templateId: tpl.id }); },
     })),
     { kind: "action", id: "a-insert-sticker", label: t("Insert sticker…"), hint: "editor", group: "Actions", keywords: ["sticker", "貼紙", "貼圖"], when: stickerPanelAvailable, disabledReason: "Open a handwriting page or board first.", run: openStickerPanel },
-    { kind: "action", id: "a-new-ink",   label: t("New handwritten note"),      hint: "action", group: "Actions",  keywords: ["pen", "ink", "write", "stylus", "手寫", "筆", "畫", "新增"], run: async () => { await cbRef.current.create?.("ink"); } },
+    { kind: "action", id: "a-new-ink",   label: t("New handwritten note"),      hint: "action", group: "Actions",  keywords: ["pen", "ink", "write", "stylus", "手寫", "筆", "畫", "新增"], run: async () => { await cbRef.current.create?.("note", { start: "handwriting" }); } },
     // shortcutId "daily-note" → real ⌘⇧D chord (was mislabeled ⌘D before).
     // Today's note: only while daily notes (日記) are on.
     ...(dailyOn ? [{ kind: "action" as const, id: "a-daily",     label: t("Open today's note"),        hint: "action", group: "Actions",  shortcutId: "daily-note", keywords: ["today", "journal", "diary", "log", "今日", "今天", "日記", "每日"], run: () => cbRef.current.openDailyNote?.() }] : []),
     { kind: "action", id: "a-export-all-zip", label: t("Download all notes (.zip)"), hint: "action", group: "Actions", keywords: ["export", "backup", "download", "archive", "markdown", "save", "zip", "匯出", "備份", "下載", "封存", "儲存", "全部"], run: () => cbRef.current.exportMarkdown?.() },
     // Board actions, with the whiteboard imported (module library).
     ...(canvasImported ? [
-      { kind: "action" as const, id: "a-new-canvas", label: t("New canvas"), hint: "action", group: "Actions", keywords: ["board", "whiteboard", "create", "白板", "新增", "建立"], run: async () => { await cbRef.current.create?.("canvas"); } },
+      { kind: "action" as const, id: "a-new-canvas", label: t("New canvas"), hint: "action", group: "Actions", keywords: ["board", "whiteboard", "create", "白板", "新增", "建立"], run: async () => { await cbRef.current.create?.("note", { start: "canvas" }); } },
       { kind: "action" as const, id: "a-tidy-canvas", label: t("Tidy up canvas"), hint: "canvas", group: "Actions", keywords: ["arrange", "align", "clean", "layout", "整理", "排列", "對齊", "網格", "白板"], when: hasCanvas, disabledReason: NEED_CANVAS, run: () => cbRef.current.tidyActiveCanvas?.() },
       { kind: "action" as const, id: "a-arrange-tree", label: t("Auto-arrange canvas as tree"), hint: "canvas", group: "Actions", keywords: ["layout", "mindmap", "organize", "arrange", "排版", "心智圖", "樹狀", "整理", "白板"], when: hasCanvas, disabledReason: NEED_CANVAS, run: () => cbRef.current.autoArrangeCanvasAsTree?.() },
     ] : []),

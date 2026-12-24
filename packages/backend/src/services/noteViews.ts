@@ -12,7 +12,7 @@
 
 import { z } from "zod";
 import { attributeValues, encodeValues, isListValue, isUuid } from "@onden/markdown";
-import { CONTENT_LAYOUT } from "@onden/markdown/contract";
+import { CONTENT_LAYOUT, HANDWRITING_LAYOUT } from "@onden/markdown/contract";
 import { CodedStatusError } from "../statusError.js";
 import { randomUUID } from "node:crypto";
 import { pool, q } from "../db.js";
@@ -23,8 +23,9 @@ import { executeView, placementFields, type FilterClause, type SortClause } from
 import { canReadNode, readableScopeSql } from "./readPolicy.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { effectiveTagFields, loadTagFieldRows } from "./tagFields.js";
+import { WHITEBOARD_LAYOUT } from "./viewLayouts.js";
 import { assertLayoutImported, byPinThenName, TagViewNameConflictError, viewCreateSchema, type ViewCreate, type ViewPatch } from "./tagViews.js";
-import { contentTabRemovable, insertNewView, insertView, patchView, removeView, viewNameTaken, viewRecordById, viewRecordsOf } from "./functionRefs.js";
+import { contentTabRemovable, holdsBoard, insertNewView, insertView, patchView, removeView, viewNameTaken, viewRecordById, viewRecordsOf } from "./functionRefs.js";
 import { liveNodeSql, notTagNodeSql } from "../spine/nodeSql.js";
 
 /** A note that can own views: live and not a tag (a tag's views are its
@@ -62,7 +63,7 @@ export function backedUpView(stored: unknown, ids?: ReadonlyMap<string, string>)
   if (!parsed.success) return null;
   const now = new Date().toISOString();
   const when = (x: unknown) => (typeof x === "string" && Number.isFinite(Date.parse(x)) ? x : now);
-  const view = { ...parsed.data, created_at: when(v.created_at), updated_at: when(v.updated_at) };
+  const view = { ...parsed.data, pin_order: parsed.data.pin_order ?? 0, created_at: when(v.created_at), updated_at: when(v.updated_at) };
   return ids ? { ...view, filters: view.filters.map((f) => ({ ...f, ...(f.value === undefined ? {} : { value: withRestoredIds(f.value, ids) }) })), layout_config: withRestoredIds(view.layout_config, ids) } : view;
 }
 
@@ -117,6 +118,22 @@ export async function giveNewNoteViews(workspaceId: string, nodeId: string, view
 /** Changing a note's views is editing the note. */
 const authorityFor = (nodeId: string) => ({ kind: "node" as const, nodeId, op: "write_node" as const });
 
+/** Where a tab being added to a note goes: the one rule for every way of adding one (createNoteView), because the first
+ *  tab is what the published site shows.
+ *  - A new tab goes after the existing ones.
+ *  - A 「手寫」 tab does so even when the request names an earlier place (an older client's 「Make a variation」).
+ *  - 「內容」 and a whiteboard that already shows for its cards are not new tabs, only now stored: with no place named they
+ *    stay in front, where they stood. */
+async function placeForNewTab(workspaceId: string, nodeId: string, records: ReadonlyArray<{ layout: string; pin_order?: unknown }>, v: ViewCreate): Promise<number> {
+  const places = records.map((record) => Number(record.pin_order) || 0);
+  const after = places.length > 0 ? Math.max(...places) + 1 : 0;
+  if (v.layout === HANDWRITING_LAYOUT) return Math.max(v.pin_order ?? after, after);
+  if (v.pin_order !== undefined) return v.pin_order;
+  const standing = v.layout === CONTENT_LAYOUT
+    || (v.layout === WHITEBOARD_LAYOUT && !records.some((record) => record.layout === WHITEBOARD_LAYOUT) && await holdsBoard(workspaceId, nodeId));
+  return standing ? Math.min(0, ...places.map((place) => place - 1)) : after;
+}
+
 /** Append a view; null when the note is missing or unreadable. Throws
  *  TagViewNameConflictError for a name the note's views already have,
  *  ModuleNotImportedError for a layout whose view module is not imported, and
@@ -125,9 +142,10 @@ export async function createNoteView(actor: ActorCtx, workspaceId: string, nodeI
   return withEventTransaction(workspaceId, async () => {
     if (!(await readableNoteUnderLock(actor, workspaceId, nodeId))) return null;
     await assertLayoutImported(workspaceId, v.layout);
+    const records = await viewRecordsOf("note", workspaceId, nodeId);
     // A note has one 「內容」 record: two devices removing the tab at once, or a retry, get the one already there.
     if (v.layout === CONTENT_LAYOUT) {
-      const existing = (await viewRecordsOf("note", workspaceId, nodeId)).find((record) => record.layout === CONTENT_LAYOUT);
+      const existing = records.find((record) => record.layout === CONTENT_LAYOUT);
       if (existing) {
         // Asked again (a retry, or another device at once): what it asks for is applied, not dropped.
         if (typeof v.layout_config.hidden === "boolean") await patchView(workspaceId, nodeId, existing.id, { layout_config_patch: { hidden: v.layout_config.hidden || null } });
@@ -135,6 +153,7 @@ export async function createNoteView(actor: ActorCtx, workspaceId: string, nodeI
       }
     }
     const viewId = randomUUID();
+    const view = { ...v, pin_order: await placeForNewTab(workspaceId, nodeId, records, v) };
     await mutate({
       actor,
       workspaceId,
@@ -149,7 +168,7 @@ export async function createNoteView(actor: ActorCtx, workspaceId: string, nodeI
       apply: async () => {
         // The note's row is locked (readableNoteUnderLock), so this name check and the insert see the same names.
         if (v.layout !== CONTENT_LAYOUT && await viewNameTaken(workspaceId, nodeId, v.name)) throw new TagViewNameConflictError(v.name);
-        await insertNewView({ workspaceId, holderId: nodeId, viewId, by: actor, view: v });
+        await insertNewView({ workspaceId, holderId: nodeId, viewId, by: actor, view });
       },
     });
     return { id: viewId };

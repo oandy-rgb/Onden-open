@@ -94,7 +94,7 @@ describe("one tab row for notes and tags", () => {
     nav: { goBack: vi.fn(), canGoBack: false, setLens: vi.fn(), selectTab: vi.fn(), openBoardId: null, selectedNode, selectedTag, pageNode: selectedNode, pageTag: selectedTag },
     panes: { inspectorOpen: true, focusMode: false, showInspector: vi.fn() },
     noteActions: { exportNote: async () => true, copyMarkdown: async () => true, exportBusy: false }, nodeVersions: [],
-    welcomeActions: { refresh: async () => {}, createNote: async () => {}, openDailyNote: async () => {} },
+    welcomeActions: { refresh: async () => {}, create: async () => null, openDailyNote: async () => {} },
   });
 
   it("a note and a tag get the same title strip; a note with only 內容 still shows it (for ＋), a tag shows it with no 內容 tab (its first tab is 列表)", async () => {

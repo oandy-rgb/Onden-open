@@ -1,10 +1,14 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { Sparkles, X, PenLine, CalendarDays, Boxes, Check, Loader2, BookOpen } from "lucide-react";
 import { getLocale, setLocalePref, useT, type AppLocale } from "../lib/i18n";
 import { STARTER_PACKS, localizeStarterPack } from "../data/starterPacks";
 import "./WelcomeBanner.css";
 import { sampleNotesWereMade } from "../lib/firstRunLanding";
 import { Button, Link, Pressable } from "./ui";
+import { lazyWithReload } from "../lib/lazyWithReload";
+import type { CreateFn } from "../hooks/useNodeCreation";
+
+const CreateSheet = lazyWithReload(() => import("./CreateSheet"));
 
 // First-run hello. A new workspace lands on a blank daily note with no
 // orientation; this one-time, dismissible card names the core loop (capture →
@@ -17,8 +21,9 @@ import { Button, Link, Pressable } from "./ui";
 // ([[surface-no-programmer-ui]]: ordinary words, no jargon, no modal wall.)
 
 type Props = {
-  /** Land the user in the editor on a fresh note (capture rail). */
-  onCreateNote: () => void;
+  /** The one create entry (hooks/useNodeCreation). 「建立第一篇筆記」 opens the create sheet with it, so it offers the same
+   *  choices as every other 新增 (文字 · 手寫 · 白板, 上傳檔案), not a text note straight away. */
+  create: CreateFn;
   /** Open (or create) today's daily note — the sticky daily-driver entry. */
   onOpenToday: () => void;
   /** Opt-in: install ONE starter pack so the workspace shows shape, not a
@@ -70,12 +75,13 @@ function LanguageChoice() {
   );
 }
 
-export default function WelcomeBanner({ onCreateNote, onOpenToday, onInstallStarter, onBuildSite, onDismiss, online = true, languageOnly = false }: Props) {
+export default function WelcomeBanner({ create, onOpenToday, onInstallStarter, onBuildSite, onDismiss, online = true, languageOnly = false }: Props) {
   const t = useT();
   const [installing, setInstalling] = useState(false);
   const [installed, setInstalled] = useState(false);
   const [building, setBuilding] = useState(false);
   const [siteUrl, setSiteUrl] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState(false);
 
   async function handleInstall() {
     if (!FIRST_RUN_PACK || installing || installed) return;
@@ -103,7 +109,7 @@ export default function WelcomeBanner({ onCreateNote, onOpenToday, onInstallStar
         </p>}
         <LanguageChoice />
         {!languageOnly && <div className="welcome-banner-actions">
-          <Pressable className="welcome-banner-action" onClick={onCreateNote}>
+          <Pressable className="welcome-banner-action" onClick={() => setChoosing(true)}>
             <PenLine size={16} /> {t("Write your first note")}
           </Pressable>
           <Pressable className="welcome-banner-action welcome-banner-action--ghost" onClick={onOpenToday}>
@@ -157,6 +163,13 @@ export default function WelcomeBanner({ onCreateNote, onOpenToday, onInstallStar
       <Pressable className="welcome-banner-dismiss" title={t("Dismiss")} aria-label={t("Dismiss")} onClick={onDismiss}>
         <X size={16} />
       </Pressable>
+      {/* The card goes away once the sheet closes, made or not; `onDismiss` is the host's, so it still runs if making the
+          note has already taken the card off the screen. */}
+      {choosing && (
+        <Suspense fallback={null}>
+          <CreateSheet create={create} request={{ kind: "note" }} presentation="sheet" onClose={() => { setChoosing(false); onDismiss(); }} />
+        </Suspense>
+      )}
     </div>
   );
 }

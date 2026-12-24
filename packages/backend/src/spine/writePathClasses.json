@@ -737,6 +737,11 @@
    "seen": "derived",
    "note": "a feed subscription (rss_subscriptions). RECEIVED_EVENTS[rss_subscriptions]: its readers use their own routes, not /api/sync"
   },
+  "POST /api/semantic/model": {
+   "class": "none",
+   "seen": "derived",
+   "note": "fetches the search model's files to this server (services/modelFiles.ts) and then files the indexing (outbox, node-local); writes no note and no event"
+  },
   "POST /api/snapshot": {
    "class": "stamp-only",
    "seen": "static",
@@ -965,6 +970,11 @@
   }
  },
  "jobs": {
+  "body-shadow": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the Eg-walker shadow mode (services/bodyShadow): writes body_shadow_edit_checks and body_shadow_merges only (node-local, syncClasses.json); no event, no stamp"
+  },
   "rss": {
    "class": "none",
    "seen": "derived",
@@ -1059,12 +1069,12 @@
   "embed": {
    "class": "none",
    "seen": "derived",
-   "note": "computes the note's embedding (node_embeddings, derived) and refreshes its suggested links (node_edges origin semantic, not stamped: syncClasses.json says only manual edges are); no event. Not run here (loads a model); read from modules/semantic/index.ts and services/embeddings.ts writeSuggestedLinks"
+   "note": "computes the note's embedding (node_embeddings, node_embeddings_bekko: derived) and refreshes its suggested links (node_edges origin semantic, not stamped: syncClasses.json says only manual edges are); when it was the last vector the current model missed, drops the previous model's vectors for the server; no event. Not run here (loads a model); read from modules/semantic/index.ts and services/embeddings.ts writeSuggestedLinks"
   },
   "embed_backfill": {
    "class": "none",
    "seen": "derived",
-   "note": "the same writes as embed, in batches over the workspace (node_embeddings, derived; suggested links, derived); files its next batch as another embed_backfill intent (outbox, node-local). Not run here (loads a model); read from modules/semantic/indexing.ts"
+   "note": "the same writes as embed, in batches over the workspace, then drops the previous model's vectors (vector tables, derived; suggested links, derived); files its next batch as another embed_backfill intent (outbox, node-local). Not run here (loads a model); read from modules/semantic/indexing.ts"
   },
   "git_commit": {
    "class": "none",
@@ -1106,6 +1116,11 @@
   }
  },
  "boot": {
+  "runBodyShadow": {
+   "class": "none",
+   "seen": "derived",
+   "note": "called by the periodic job body-shadow (server.ts), not at start: node-local rows of the shadow mode only"
+  },
   "PgRateLimiter": {
    "class": "none",
    "seen": "static",

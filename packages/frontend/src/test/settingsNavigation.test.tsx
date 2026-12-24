@@ -90,16 +90,17 @@ describe("settings shell", () => {
     expect(screen.getByText(/no settings match/i)).toBeInTheDocument();
   });
 
-  it("with the join screen absent (the feature switched off, or not the desktop app) a search for 我的裝置 finds nothing; where it is there, the row is found", async () => {
+  it("a search for 我的裝置 finds the list on a server's page, nothing in a desktop app without the join screen (the feature switched off), and the join screen where it is there", async () => {
     withModules([]);
-    // a server's page (no desktop shell) asks nothing and lists nothing
+    // a server's page (no desktop shell) has the list whatever the switch says (the server is its first row), and asks the join screen nothing
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).includes("/api/peer/hub")
       ? new Response("404 Not Found", { status: 404 })
       : Promise.reject(new TypeError("Failed to fetch")));
     vi.stubGlobal("fetch", fetchMock);
     let user = open();
     await user.type(screen.getByRole("searchbox", { name: "Search settings…" }), "我的裝置");
-    expect(screen.getByText(/no settings match/i)).toBeInTheDocument();
+    expect(document.querySelector('[data-setting-id="data.my_devices"]')).not.toBeNull();
+    expect(document.querySelector('[data-setting-id="data.join_devices"]')).toBeNull();
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/api/peer/hub"))).toBe(false);
     cleanup();
     // the desktop shell with the switch off: its backend answers the plain 404 of a route that is not there

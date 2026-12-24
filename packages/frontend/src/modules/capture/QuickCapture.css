@@ -7,43 +7,33 @@
   padding: var(--ac-space-6);
   display: flex;
   flex-direction: column;
-  gap: var(--ac-space-5);
 }
+/* Handle, title and text stand close together (a phone has little room above its keyboard); what follows is apart. */
+.quick-capture-sheet > :not(.ui-sheet-handle, .ui-sheet-header, .quick-capture-textarea) { margin-top: var(--ac-space-5); }
 
-
-/* Where this capture goes: one quiet line, tappable. */
-.quick-capture-place {
-  align-self: flex-start;
-  margin: -4px 0 -4px -4px;
-  padding: var(--ac-space-4) var(--ac-space-2);
-  border: none;
-  background: transparent;
-  font: inherit;
-  font-size: var(--ac-fs-caption);
-  color: var(--ac-muted);
-  cursor: pointer;
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-}
-
-.quick-capture-place:disabled { cursor: default; }
+/* Where this capture goes: quiet words beside the title. A long name is cut, never the ✕. */
+.quick-capture-place { min-width: 0; color: var(--ac-muted); font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-regular); }
+.quick-capture-place > span { max-width: calc(var(--ac-width-sm) / 2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .quick-capture-choosing { display: flex; flex-direction: column; gap: var(--ac-space-5); flex: 1; min-height: 0; }
 
+/* The sheet is the page one writes on: no box in the box, and the caret says where one is. */
 .quick-capture-textarea {
   width: 100%;
   /* appearance-ok css-control-height: body room of a multi-line field, not the height of one control row */
   min-height: 120px;
-  resize: vertical;
-  padding: var(--ac-space-5) var(--ac-space-5);
-  border: var(--ac-border-thin) solid var(--ac-field-line);
-  border-radius: var(--ac-radius-md);
-  background: var(--ac-surface);
+  max-height: 12lh;
+  field-sizing: content;
+  resize: none;
+  padding: var(--ac-space-2) 0 0;
+  border: 0;
+  background: transparent;
   color: var(--ac-ink);
   font-family: inherit;
   font-size: var(--ac-fs-ui-touch);
   line-height: var(--ac-lh-ui);
 }
+.quick-capture-textarea:focus-visible { box-shadow: none; }
 
 .quick-capture-footer {
   display: flex;
@@ -51,17 +41,18 @@
   gap: var(--ac-space-4);
 }
 
-.quick-capture-kinds { display: flex; align-items: center; gap: var(--ac-space-2); }
+/* The first icon stands under the text, not its touch area. */
+.quick-capture-kinds { display: flex; align-items: center; margin-left: calc((20px - var(--ac-tap)) / 2); }
 
 .quick-capture-kind {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  border: var(--ac-border-thin) solid var(--ac-line);
-  background: var(--ac-surface);
-  color: var(--ac-ink);
+  width: var(--ac-tap);
+  height: var(--ac-tap);
+  border: 0;
+  background: transparent;
+  color: var(--ac-muted);
   border-radius: var(--ac-radius-md);
   cursor: pointer;
 }
@@ -80,7 +71,6 @@
 }
 
 .quick-capture-mic.active {
-  border-color: var(--ac-danger);
   color: var(--ac-danger);
   /* appearance-ok css-state-look: 錄音中是危險色的狀態，不是一般的選中 */
   background: var(--ac-danger-soft);

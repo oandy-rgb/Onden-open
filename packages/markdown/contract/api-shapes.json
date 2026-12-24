@@ -2298,6 +2298,24 @@
         ]
       }
     },
+    "GET /api/me/devices": {
+      "status": 200,
+      "shape": {
+        "addable": "boolean",
+        "page": "string",
+        "problem": "null",
+        "rows": [
+          {
+            "icon": "string",
+            "joined": "null",
+            "key": "string",
+            "name": "null",
+            "role": "string",
+            "thisDevice": "boolean"
+          }
+        ]
+      }
+    },
     "GET /api/me/prefs/:key": {
       "status": 200,
       "shape": {
@@ -2745,6 +2763,12 @@
           }
         },
         "title": "string"
+      }
+    },
+    "GET /api/site/carries/:nodeId": {
+      "status": 200,
+      "shape": {
+        "carries": "boolean"
       }
     },
     "GET /api/site/status/:nodeId": {

@@ -388,6 +388,8 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   .note-document .note-topbar { min-height: 0; }
   .note-document .obsidian-breadcrumb { min-height: 24px; }
   .note-document .note-meta { margin: var(--ac-space-2) 0 var(--ac-space-8); }
+  /* The note's fields (FeaturedFields, InlineProps) belong to the line above them, not to the body: no wide gap between. */
+  .note-document .note-heading:has(~ :is(.featured-fields, .inline-props)) .note-meta { margin-bottom: var(--ac-space-5); }
   body.onden-note-detail .overview-mobile-tabs { padding-right: 120px; }
   body.onden-note-detail .note-document .obsidian-actions,
   body.onden-note-detail .note-tab-actions {
@@ -409,6 +411,10 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
 
 /* Touch: the note's ⋯, ℹ︎ and ask-AI buttons are 44px squares (overrides the narrow-pane size above). */
 @media (pointer: coarse) {
+  /* The room under the grey line's last row is that row's 44px reach (18px word + 26px), however many rows it has; the fields
+   * start right after it. A margin on top of that left them floating in the middle; less, and the reach lies over the fields. */
+  .note-document .note-heading:has(~ :is(.featured-fields, .inline-props)) .note-meta { margin-bottom: 0; }
+  .note-document .note-heading:has(~ :is(.featured-fields, .inline-props)) .note-meta-line { padding-bottom: calc(var(--ac-space-8) + var(--ac-space-1)); }
   .note-document .note-actions-more-btn,
   .note-tab-actions .note-actions-more-btn { width: var(--ac-tap); height: var(--ac-tap); }
   /* The bar (phones only) keeps their room free: two of them fit the 120px above, ask-AI makes three. */

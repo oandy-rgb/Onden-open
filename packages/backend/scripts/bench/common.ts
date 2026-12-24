@@ -31,8 +31,8 @@ export const SCHEMA_SKIPS: SchemaSkips = {
   extensions: ["pgroonga", "vector", "pg_stat_statements"],
   objects: [
     "every pgroonga index (content_nodes_pgroonga_idx, node_attributes_pdf_text_pgroonga_idx, …)",
-    "index node_embeddings_hnsw",
-    "node_embeddings.embedding stored as real[] instead of vector(384)",
+    "every hnsw index (node_embeddings_hnsw, node_embeddings_bekko_hnsw, …)",
+    "every vector(384) column (node_embeddings.embedding, node_embeddings_bekko.embedding) stored as real[]",
     "SET transaction_timeout (Postgres 17 setting)",
   ],
 };
@@ -46,7 +46,7 @@ export function stripSchemaSql(text: string): string {
     .split("\n").filter((line) => !line.startsWith("\\") && !line.includes("transaction_timeout")).join("\n")
     .replace(/CREATE EXTENSION IF NOT EXISTS vector [^;]*;/g, "")
     .replace(/COMMENT ON EXTENSION (age|pgroonga|pg_stat_statements|vector) [^;]*;/g, "")
-    .replace(/CREATE INDEX node_embeddings_hnsw[^;]*;/, "")
+    .replace(/CREATE INDEX[^;]*USING hnsw[^;]*;/gi, "")
     .replace(/public\.vector\(384\)/g, "real[]");
 }
 

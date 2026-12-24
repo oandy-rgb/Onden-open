@@ -21,7 +21,7 @@ import { resolveImportedRelations } from "../shared/relations.js";
 import { importNotionDatabases } from "../notion/database.js";
 import { isImportRefusal } from "../../../services/importRefusal.js";
 import { importTaskLists } from "../markdown/taskLists.js";
-import { NODE_TITLE_MAX, checklistLine, fenceScanner } from "@onden/markdown";
+import { NODE_TITLE_MAX, VIEW_NAME_MAX, checklistLine, fenceScanner } from "@onden/markdown";
 
 function isMarkdownPath(path: string): boolean {
   return path.toLowerCase().endsWith(".md");
@@ -32,8 +32,8 @@ function isMarkdownPath(path: string): boolean {
  *  picture whose file was not stored is left out (decodePageImages drops what has no media address). */
 function importedDrawing(file: object, urlFor: (path: string) => string | null): ImportedDrawing | undefined {
   if (!("kind" in file) || file.kind !== "drawing") return undefined;
-  const d = file as unknown as { title: string; ink_data: string; page_text?: string; page_images?: string };
-  return { title: d.title, inkData: d.ink_data, pageText: d.page_text ?? "", pageImages: storedPictures(d.page_images, urlFor) };
+  const d = file as unknown as { title: string; ink_data: string; page_text?: string; page_images?: string; tab_name?: string };
+  return { title: d.title, tabName: d.tab_name, inkData: d.ink_data, pageText: d.page_text ?? "", pageImages: storedPictures(d.page_images, urlFor) };
 }
 
 function storedPictures(raw: string | undefined, urlFor: (path: string) => string | null): string {
@@ -73,7 +73,7 @@ export const obsidianImportSchema = z.object({
     // its body, title and handwriting page. The original file is not kept; an
     // older client may still send it as drawing_source, which is ignored.
     z.object({ path:z.string(),content:z.string(),kind:z.literal("drawing"),title:z.string().min(1).max(NODE_TITLE_MAX),
-      ink_data:z.string().min(1),drawing_source:z.string().optional(),
+      ink_data:z.string().min(1),drawing_source:z.string().optional(),tab_name:z.string().min(1).max(VIEW_NAME_MAX).optional(),
       page_text:z.string().max(2_000_000).optional(),page_images:z.string().max(2_000_000).optional() }),
     z.object({ path:z.string(),content:z.string(),kind:z.literal("markdown").optional() }),
     // A media file (any kind on the media table): its bytes. `kind` is a

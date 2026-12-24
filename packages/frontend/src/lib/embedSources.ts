@@ -2,7 +2,7 @@
 // one read for a slim note, the local mirror while a save is queued). Split
 // from lib/embeds.ts, which is pure resolution and also loaded by the
 // published site; only embedDom (the app) imports this file.
-import { formatInkRegion, inkRegionToSvg, inkToSvg, type InkRegion, type InkRegionPicture } from "@onden/markdown/ink";
+import { formatInkRegion, inkRegionToSvg, inkToSvg, noteHandwriting, pageHandwriting, type InkRegion, type InkRegionPicture, type NoteHandwritingSource } from "@onden/markdown/ink";
 import type { WikilinkNode } from "./wikilinks";
 import { reads } from "./data";
 import { drawingChangeSerial } from "./drawingChanges";
@@ -11,6 +11,8 @@ import { decodeNotePages, parsePdfPageKey } from "@onden/markdown/note-pages";
 import { ApiError, getApiBase, nodeNeedsBody } from "./api";
 import type { SourceNode } from "./embeds";
 import { registerModuleState } from "./moduleState";
+import { getBoardMembershipRows, getNode } from "./appStore";
+import { holdsCards } from "./whiteboardNote";
 
 const RELOAD_MS = 2000;
 
@@ -49,12 +51,13 @@ export function embedSource(node: WikilinkNode): Promise<EmbedSource> {
 
 type Drawn = { raw: string | null; svg: string | null };
 const drawn = new Map<string, Drawn>();
-/** `pages`/`pagesInk`: a note whose pages are listed (`note_pages`; its strokes in `note_ink`), whose PDF pages an area can quote. */
-type DrawingValues = { ink: string | null; text: string | null; images: string | null; pages: string | null; pagesInk: string | null };
+/** `stored`: what says which handwriting the note has (@onden/markdown noteHandwriting; its tab records come from the note's
+ *  row). `pages`/`pagesInk`: its page list and the strokes of those pages, whose PDF pages an area can quote. */
+type DrawingValues = { stored: NoteHandwritingSource; text: string | null; images: string | null; pages: string | null; pagesInk: string | null };
 const pending = new Map<string, { at: number; serial: number; done: Promise<DrawingValues> }>();
 const regions = new Map<string, { version: string; picture: InkRegionPicture }>();
 
-/** The note's stored handwriting (and the text boxes and pictures laid on its pages); `ink` is null when it has none or is a PDF's. */
+/** The note's stored handwriting (and the text boxes and pictures laid on its pages). */
 function drawingValues(nodeId: string): Promise<DrawingValues> {
   const now = Date.now();
   const recent = pending.get(nodeId);
@@ -63,16 +66,20 @@ function drawingValues(nodeId: string): Promise<DrawingValues> {
   // quoted areas of one drawing cost one read per change, not N.
   if (recent && now - recent.at < RELOAD_MS && recent.serial === serial) return recent.done;
   const done = reads.notes.attributeValues(nodeId, ["ink_data", "pdf_url", "page_text", "page_images", "note_pages", "note_ink"] as const)
-    .then(({ ink_data, pdf_url, page_text, page_images, note_pages, note_ink }): DrawingValues => ({ ink: pdf_url ? null : ink_data, text: page_text, images: page_images, pages: note_pages, pagesInk: note_ink }));
+    .then(({ ink_data, pdf_url, page_text, page_images, note_pages, note_ink }): DrawingValues => ({
+      stored: { ink_data, pdf_url, note_pages, note_ink, views: getNode(nodeId)?.collection_views, board: holdsCards(getNode(nodeId), getBoardMembershipRows(), nodeId) },
+      text: page_text, images: page_images, pages: note_pages, pagesInk: note_ink,
+    }));
   pending.set(nodeId, { at: now, serial, done });
   done.catch(() => pending.delete(nodeId));
   return done;
 }
 
-/** The note's drawing as an SVG string; null when the note has no
- *  handwriting page (no ink_data, an empty drawing, or a PDF's envelope). */
+/** The note's handwriting as an SVG string; null when the note has none
+ *  (@onden/markdown noteHandwriting), or nothing is drawn on it. */
 export function drawingSvg(nodeId: string): Promise<string | null> {
-  return drawingValues(nodeId).then(({ ink: raw }) => {
+  return drawingValues(nodeId).then(({ stored }) => {
+    const raw = noteHandwriting(stored);
     const cached = drawn.get(nodeId);
     if (cached && cached.raw === raw) return cached.svg;
     const svg = raw ? inkToSvg(raw) : null;
@@ -85,8 +92,9 @@ export function drawingSvg(nodeId: string): Promise<string | null> {
  *  why there is none (the page is gone, nothing is drawn there now, the rectangle is off the page). */
 export function drawingRegion(nodeId: string, region: InkRegion): Promise<InkRegionPicture> {
   const key = `${nodeId}|${formatInkRegion(region)}`;
-  return drawingValues(nodeId).then(async ({ ink, text, images, pages, pagesInk }) => {
-    const pdf = ink === null ? pdfPageOf(pages, region.page) : null;
+  return drawingValues(nodeId).then(async ({ stored, text, images, pages, pagesInk }) => {
+    const pdf = pdfPageOf(pages, region.page);
+    const ink = pdf ? null : pageHandwriting(stored, region.page);
     const version = `${ink}\u0000${text}\u0000${images}\u0000${pdf ? `${pages}\u0000${pagesInk}` : ""}`;
     const cached = regions.get(key);
     if (cached && cached.version === version) return cached.picture;

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  decodeNotePages, insertPdfPages, removeNotePage, encodeNotePages, expandNotePages, insertBlankPage, mergeNotePages, mintPageId, notePagesOf, pagesFromPdfUrl, pdfNoteShape, pdfTextAsBody, pdfTextFromUploadBody,
+  decodeNotePages, insertPdfPages, removeNotePage, encodeNotePages, expandNotePages, insertBlankPage, mergeNotePages, mintPageId, notePagesOf, pagesFromPdfUrl, pagedNoteShape, pdfNoteShape, pdfTextAsBody, pdfTextFromUploadBody,
   summarizeNotePages, type NotePages, type PageRun,
 } from "./notePages.js";
 import { blankPageRecord, inkPageOrder, noteDoc, notePages as inkNotePages, pdfPageRecord, type InkPages } from "./inkPages.js";
@@ -306,6 +306,32 @@ describe("pdfNoteShape: the one definition of a PDF note", () => {
     const shape = pdfNoteShape({ pages, pdfText: { pdf: "  " }, showContent: true });
     expect(shape.attributes.map((a) => a.key)).toEqual(["note_pages"]);
     expect(shape.tabs[1]!.layout_config).toBeUndefined();
+  });
+});
+
+/** A new handwritten note, as the app makes it (lib/createKinds): one blank page on an empty list. */
+const handwritingNoteShape = ({ tabName, random }: { tabName: string; random: () => string }) =>
+  pagedNoteShape({ tabName, pages: insertBlankPage({ version: 1, runs: [] }, "end", [], random)!.pages, showContent: false });
+
+describe("pagedNoteShape for a new handwritten note: the same shape as a PDF note, with one blank page", () => {
+  it("one blank page under a minted key (never the older notebook's `page`), 「手寫」 first and a hidden 「內容」 after it", () => {
+    const shape = handwritingNoteShape({ tabName: "手寫", random: counter("k") });
+    const decoded = decodeNotePages(shape.attributes[0]!.value);
+    expect(decoded).toEqual({ ok: true, pages: list(blank("k1")) });
+    expect(shape.attributes.map((a) => a.key)).toEqual(["note_pages"]);
+    expect(shape.tabs).toEqual([
+      { layout: "handwriting", name: "手寫", pin_order: 0 },
+      { layout: "content", name: "Content", pin_order: 1, layout_config: { hidden: true } },
+    ]);
+    // The same function a PDF note comes out of: only the tab's name and the pages differ.
+    expect(shape).toEqual(pagedNoteShape({ tabName: "手寫", pages: list(blank("k1")), showContent: false }));
+    expect(pdfNoteShape({ pages: list(blank("k1")), pdfText: {}, showContent: false }).tabs.slice(1)).toEqual(shape.tabs.slice(1));
+  });
+  it("its first page is a page of the list: a PDF can be added after it and the book shows exactly one page", () => {
+    const shape = handwritingNoteShape({ tabName: "手寫", random: counter("k") });
+    const pages = (decodeNotePages(shape.attributes[0]!.value) as { ok: true; pages: NotePages }).pages;
+    expect(expandNotePages(pages, () => null).entries.map((e) => e.key)).toEqual(["k1"]);
+    expect(insertPdfPages(pages, "k1", [{ file: "/api/media/a.pdf", pages: "all" }], [], counter("p"))).not.toBeNull();
   });
 });
 

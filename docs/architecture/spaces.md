@@ -331,7 +331,7 @@ readableSpaceIds(actor) = actor 為成員的空間
   另外設定備份目的地（預設跟著工作區的備份目的地但分開資料夾，由主人決定開或關）。
   這樣不必在「私人空間的隱私」與「伺服器壞了沒備份」之間二選一。
 
-本機 embedding（`embedder.ts`，multilingual-e5 在伺服器上跑）不送出資料，**不受 `external_ai` 管**。
+本機 embedding（`embedder.ts`，模型在伺服器上跑）不送出資料，**不受 `external_ai` 管**。
 
 outbox 效果在執行時：若節點已移到關閉該能力的空間、或開關已關，丟棄該效果。
 

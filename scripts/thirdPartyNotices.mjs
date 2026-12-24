@@ -97,12 +97,15 @@ lines.push("## 放在 repo 裡、不經 npm 的第三方檔案", "");
 for (const [path, entry] of Object.entries(policy.bundled)) {
   if (entry.licence !== OWN_LICENCE) lines.push(`- \`${path}\`：${entry.what}。授權 ${entry.licence}，聲明在 \`${entry.notice}\`。`);
 }
+lines.push("- 內文合併的重播引擎（`packages/backend/src/services/bodyReplay/merge.ts`）裡排並行插入先後的那一段，寫法照 eg-walker-reference：授權 BSD-2-Clause，版權 Joseph Gentle；全文在 `packages/backend/notices/eg-walker-reference.txt`（映像檔與桌面版都帶著）。");
 lines.push("");
 // Code inside a package under another licence than the package's own: the lockfile does not say it.
 lines.push("## 套件裡另有授權的內容", "");
 lines.push("- `@embedpdf/pdfium`（MIT）裡的 WebAssembly 是 PDFium：授權 BSD-3-Clause（部分 Apache-2.0），版權 The PDFium Authors；全文在套件的 `LICENSE.pdfium`。裡面還編進 FreeType、libjpeg-turbo、OpenJPEG、Little CMS、libpng、zlib 等函式庫，各自的版權與授權全文在 `packages/backend/notices/pdfium-third-party.txt`（映像檔與桌面版都帶著）。Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved. This software is based in part on the work of the Independent JPEG Group.", "  AI 看 PDF 的一頁時，伺服器用它把那一頁畫成圖（[擁有者決定採用](https://github.com/oandy-rgb/Onden/pull/2498#issuecomment-8002366961)）。", "");
-// Data the server makes for itself and never keeps in the repo, so no package or folder above carries its notice.
-lines.push("## 在伺服器上產生、不放進 repo 的資料", "");
+// Data and parts the server makes or fetches for itself and never keeps in the repo, so no package or folder above carries its notice.
+lines.push("## 在伺服器上產生或下載、不放進 repo 的資料", "");
+lines.push("- 語意搜尋模型 bekko-embedding-v1-a25m（擁有者在設定裡按下載後，伺服器從 https://huggingface.co/hotchpotch/bekko-embedding-v1-a25m 的固定版本取得）：授權 MIT（模型卡標示），版權屬其作者 hotchpotch。");
+lines.push("- 執行它的 `@huggingface/transformers`（Apache-2.0）與 ONNX Runtime（`onnxruntime-node`、`onnxruntime-common`、`onnxruntime-web`，MIT，版權 Microsoft Corporation）：刻意不列在 `package-lock.json`，建置伺服器映像與桌面版時另外安裝。`@huggingface/transformers` 的授權條款在它的套件資料夾裡；ONNX Runtime 的套件沒有附授權檔，授權全文與它原生程式裡各函式庫的聲明在 `packages/backend/notices/onnxruntime-LICENSE.txt`、`onnxruntime-third-party.txt`（映像檔與桌面版都帶著）。");
 lines.push("- 地圖頁的底圖（`scripts/maps/build-basemap.sh` 從 Protomaps 的 OpenStreetMap 每日建置裁出擁有者指定的範圍，PMTiles 檔）：地圖資料 © OpenStreetMap 貢獻者，授權 ODbL-1.0（https://www.openstreetmap.org/copyright）。地圖頁上一律顯示「© OpenStreetMap 貢獻者」。", "");
 const text = lines.join("\n");
 

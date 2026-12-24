@@ -9,7 +9,7 @@ import type { RssCounts } from "./rssCounts";
 // editing feeds is the 「來源」 sheet (RssSourcesSheet), opened by the last
 // button, or by a long press (contextmenu) on a tag.
 
-/** The 「聲音」 view: the feeds of people, not publications. */
+/** The 「個人」 view: the feeds of people, not publications. */
 export const VOICES_VIEW = "voices";
 /** 全部 as the row's value (the reader's own state says null). */
 const ALL = "";
@@ -28,7 +28,7 @@ export default function RssSourceBar({ sources, active, counts, onPick, onOpenSo
   const total = counts.total(sources);
   const options: FilterChipOption<string>[] = [
     { value: ALL, label: t("All"), count: total || undefined },
-    ...((sources ?? []).some((s) => s.voice === "person") ? [{ value: VOICES_VIEW, label: t("Voices") }] : []),
+    ...((sources ?? []).some((s) => s.voice === "person") ? [{ value: VOICES_VIEW, label: t("People") }] : []),
     ...(sources ?? []).map((s) => ({
       value: s.id,
       label: <span data-user-content>{`${s.last_error ? "⚠ " : ""}${s.title}`}</span>,

@@ -2,6 +2,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import WelcomeBanner from "../components/WelcomeBanner";
 
+// The create sheet is a stand-in: what is under test is that the card opens it and goes away once it closes.
+vi.mock("../components/CreateSheet", () => ({
+  default: ({ request, onClose }: { request: { kind: string }; onClose: () => void }) => (
+    <div data-testid="create-sheet">{request.kind}<button type="button" onClick={onClose}>Close sheet</button></div>
+  ),
+}));
+
 // First-run welcome card. These cover the contract the host (BuilderApp) relies
 // on: the three first-flow actions wire to the right handlers, the opt-in
 // starter install is gated + confirms, and offline disables the install. The
@@ -10,7 +17,7 @@ import WelcomeBanner from "../components/WelcomeBanner";
 
 function setup(overrides: Partial<React.ComponentProps<typeof WelcomeBanner>> = {}) {
   const props = {
-    onCreateNote: vi.fn(),
+    create: vi.fn(async () => null),
     onOpenToday: vi.fn(),
     onInstallStarter: vi.fn().mockResolvedValue(true),
     onBuildSite: vi.fn().mockResolvedValue("/site/home"),
@@ -31,10 +38,15 @@ describe("WelcomeBanner (first-run, land-in-a-flow)", () => {
     expect(screen.getByText(/Capture a thought/)).toBeTruthy();
   });
 
-  it("'Write your first note' lands the user in the editor (capture rail)", () => {
-    const { onCreateNote } = setup();
+  it("'Write your first note' opens the create sheet (the same choices as every 新增); the card goes once it closes", async () => {
+    const { create, onDismiss } = setup();
     fireEvent.click(screen.getByText("Write your first note"));
-    expect(onCreateNote).toHaveBeenCalledTimes(1);
+    expect((await screen.findByTestId("create-sheet")).textContent).toContain("note");
+    expect(create).not.toHaveBeenCalled();
+    expect(onDismiss).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Close sheet"));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("create-sheet")).toBeNull();
   });
 
   it("'Open today's note' wires to the daily-note flow", () => {

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-// 聲音: the tag shows only when a feed is a person's, asks the list for the people, and a feed's voice
+// 個人: the tag shows only when a feed is a person's, asks the list for the people, and a feed's voice
 // can be set when subscribing and changed afterwards.
 
 const { apiMock, sendWriteMock, sendOrQueueMock } = vi.hoisted(() => ({ apiMock: vi.fn(), sendWriteMock: vi.fn(), sendOrQueueMock: vi.fn() }));
@@ -36,19 +36,19 @@ beforeEach(() => {
 const panel = () => render(<RssReaderPanel online onOpenNode={() => {}} />);
 const bar = () => within(screen.getByRole("toolbar", { name: "Feeds" }));
 
-describe("the Voices tag", () => {
+describe("the People tag", () => {
   it("is not there when no feed is a person's", async () => {
     sources = [source("s1", "Daily News", "media")];
     panel();
     await bar().findByRole("button", { name: "Daily News" });
-    expect(bar().queryByRole("button", { name: "Voices" })).toBeNull();
+    expect(bar().queryByRole("button", { name: "People" })).toBeNull();
   });
 
   it("asks the list for the people only", async () => {
     panel();
-    await userEvent.click(await bar().findByRole("button", { name: "Voices" }));
+    await userEvent.click(await bar().findByRole("button", { name: "People" }));
     await waitFor(() => expect(apiMock.mock.calls.some((c) => String(c[0]).includes("voice=person") && !String(c[0]).includes("source="))).toBe(true));
-    expect(bar().getByRole("button", { name: "Voices" })).toHaveAttribute("aria-pressed", "true");
+    expect(bar().getByRole("button", { name: "People" })).toHaveAttribute("aria-pressed", "true");
   });
 });
 

@@ -33,7 +33,7 @@ function setup(mobileTab: OverviewMobileTab, notesView: "editor" | "canvas" = "e
       panes={panes}
       noteActions={{ exportNote: async () => true, copyMarkdown: async () => true, exportBusy: false }}
       nodeVersions={[]}
-      welcomeActions={{ refresh: vi.fn(), createNote: vi.fn(), openDailyNote: vi.fn() }}
+      welcomeActions={{ refresh: vi.fn(), create: vi.fn(async () => null), openDailyNote: vi.fn() }}
     />,
   );
   return { ui, nav, panes, onCloseInfo };

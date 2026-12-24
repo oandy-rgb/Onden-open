@@ -1,6 +1,6 @@
 // Excalidraw drawings in a folder import (frontend settings/drawingImport.ts
 // converts them; the request carries kind "drawing"): the note is a
-// handwriting note — its page in ink_data, its title the file name, its own
+// handwriting note — one listed page (note_pages, its strokes in note_ink) that opens on its 「手寫」 tab, its title the file name, its own
 // text as the body, the drawing's text boxes in page_text and its pictures in
 // page_images (each picture sent as an image file; the page names it by that
 // path until the server swaps in the stored address). It is converted at import only: the original drawing is not
@@ -61,6 +61,11 @@ describe.skipIf(!isTestDb)("excalidraw drawings import as handwriting notes", ()
   const attr = async (nodeId: string, key: string) =>
     (await q<{ value: string }>(`SELECT value FROM node_attributes WHERE node_id = $1 AND key = $2`, [nodeId, key])).rows[0]?.value ?? null;
 
+  /** The strokes of the imported page, and the note's tabs as they stand. */
+  const strokes = async (nodeId: string) => JSON.parse((await attr(nodeId, "note_ink"))!).morePages.pages.drawing.doc.strokes as unknown[];
+  const tabs = async (nodeId: string) => (await q<{ function_id: string }>(
+    `SELECT function_id FROM function_refs WHERE holder_node_id = $1 AND instance <> '' ORDER BY (config->>'pin_order')::int`, [nodeId])).rows.map((r) => r.function_id);
+
   beforeAll(async () => {
     await q(`INSERT INTO workspaces (name, slug) VALUES ('Test','default') ON CONFLICT (slug) DO UPDATE SET name=EXCLUDED.name`);
     WS = await getWorkspaceId();
@@ -84,7 +89,9 @@ describe.skipIf(!isTestDb)("excalidraw drawings import as handwriting notes", ()
     expect(rows[0].id).toBe(old.id); // the same note
     expect(rows[0].title).toBe("2024-12-30 11.51.22");
     expect(rows[0].markdown).toBe("A caption.\n");
-    expect(JSON.parse((await attr(old.id, "ink_data"))!).strokes).toHaveLength(3);
+    expect(await strokes(old.id)).toHaveLength(3);
+    expect(await tabs(old.id)).toEqual(["handwriting", "content"]);
+    expect(await attr(old.id, "ink_data")).toBeNull();
     expect(await attr(old.id, "_import_excalidraw")).toBeNull();
 
     expect(await importFiles([drawing(page(3))])).toMatchObject({ unchanged: 1, updated: 0, imported: 0 });
@@ -94,14 +101,14 @@ describe.skipIf(!isTestDb)("excalidraw drawings import as handwriting notes", ()
     expect(await importFiles([drawing(page(3))])).toMatchObject({ imported: 1 });
     const [note] = (await notesAt(PATH)).rows;
     expect(await importFiles([drawing(page(4))])).toMatchObject({ updated: 1 });
-    expect(JSON.parse((await attr(note.id, "ink_data"))!).strokes).toHaveLength(4);
+    expect(await strokes(note.id)).toHaveLength(4);
 
     // The person draws on the imported note.
-    await seedQ(`UPDATE node_attributes SET value = $2, source = 'ui' WHERE node_id = $1 AND key = 'ink_data'`, [note.id, page(9)]);
+    await seedQ(`UPDATE node_attributes SET value = $2, source = 'ui' WHERE node_id = $1 AND key = 'note_ink'`, [note.id, page(9)]);
     const refused = await importFiles([drawing(page(5))]);
     expect(refused).toMatchObject({ updated: 0, skipped: 1 });
     expect(refused.conflicts).toEqual([{ path: PATH, reason: "local_changes" }]);
-    expect(JSON.parse((await attr(note.id, "ink_data"))!).strokes).toHaveLength(9);
+    expect(JSON.parse((await attr(note.id, "note_ink"))!).strokes).toHaveLength(9);
   });
 
   it("a new drawing imports as a handwriting note with its title, without the original", async () => {
@@ -111,7 +118,8 @@ describe.skipIf(!isTestDb)("excalidraw drawings import as handwriting notes", ()
     const [note] = (await notesAt(path)).rows;
     expect(note.title).toBe("未命名 2024-10-21 15.41.23");
     expect(note.markdown).toBe("");
-    expect(JSON.parse((await attr(note.id, "ink_data"))!).strokes).toHaveLength(2);
+    expect(await strokes(note.id)).toHaveLength(2);
+    expect(await tabs(note.id)).toEqual(["handwriting", "content"]);
     expect(await attr(note.id, "_import_excalidraw")).toBeNull();
   });
 
@@ -166,8 +174,8 @@ describe.skipIf(!isTestDb)("excalidraw drawings import as handwriting notes", ()
     expect(await importFiles([png, withLayers([pictureAt(png.path)])])).toMatchObject({ imported: 1 });
     const [note] = (await notesAt(PATH)).rows;
     const text = JSON.parse((await attr(note.id, "page_text"))!);
-    expect(text.pages.page.boxes).toMatchObject([{ id: "t1", text: "Label", size: 20 }]);
-    const images = JSON.parse((await attr(note.id, "page_images"))!).pages.page.images;
+    expect(text.pages.drawing.boxes).toMatchObject([{ id: "t1", text: "Label", size: 20 }]);
+    const images = JSON.parse((await attr(note.id, "page_images"))!).pages.drawing.images;
     // The picture's file was stored and the page names it by its media address.
     expect(images).toHaveLength(1);
     expect(images[0].src).toMatch(/^\/api\/media\/[0-9a-f]{32}\.png$/);
@@ -176,8 +184,8 @@ describe.skipIf(!isTestDb)("excalidraw drawings import as handwriting notes", ()
     expect(await importFiles([png, withLayers([pictureAt(png.path)])])).toMatchObject({ unchanged: 1, updated: 0, imported: 0 });
     // The text changed in the file: the page text follows, the picture stays the same stored file.
     expect(await importFiles([png, withLayers([pictureAt(png.path)], "Other")])).toMatchObject({ updated: 1 });
-    expect(JSON.parse((await attr(note.id, "page_text"))!).pages.page.boxes[0].text).toBe("Other");
-    expect(JSON.parse((await attr(note.id, "page_images"))!).pages.page.images[0].src).toBe(images[0].src);
+    expect(JSON.parse((await attr(note.id, "page_text"))!).pages.drawing.boxes[0].text).toBe("Other");
+    expect(JSON.parse((await attr(note.id, "page_images"))!).pages.drawing.images[0].src).toBe(images[0].src);
     // The drawing no longer has pictures: none are left on the page.
     expect(await importFiles([{ ...withLayers([]), content: "A caption.\n" }])).toMatchObject({ updated: 1 });
     expect(JSON.parse((await attr(note.id, "page_images"))!).pages).toEqual({});
@@ -188,6 +196,15 @@ describe.skipIf(!isTestDb)("excalidraw drawings import as handwriting notes", ()
     expect(result).toMatchObject({ imported: 1 });
     const [note] = (await notesAt(PATH)).rows;
     expect(await attr(note.id, "page_images")).toBeNull();
-    expect(JSON.parse((await attr(note.id, "page_text"))!).pages.page.boxes).toHaveLength(1);
+    expect(JSON.parse((await attr(note.id, "page_text"))!).pages.drawing.boxes).toHaveLength(1);
+  });
+
+  it("a drawing imported before, still in the older shape, is updated in that shape (existing data is not converted)", async () => {
+    expect(await importFiles([drawing(page(3))])).toMatchObject({ imported: 1 });
+    const [note] = (await notesAt(PATH)).rows;
+    // What an older server left behind: the page in ink_data, no page list.
+    await seedQ(`UPDATE node_attributes SET key = 'ink_data', value = $2 WHERE node_id = $1 AND key = 'note_ink'`, [note.id, page(3)]);
+    await seedQ(`DELETE FROM node_attributes WHERE node_id = $1 AND key = 'note_pages'`, [note.id]);
+    expect(await importFiles([drawing(page(3))])).toMatchObject({ unchanged: 1, updated: 0 });
   });
 });

@@ -28,6 +28,13 @@ export function whiteboardTabOf(node: Pick<ContentNode, "collection_views">) {
  *  that kind itself; "does it hold a whiteboard" is isWhiteboardNote / ownsBoard. */
 export const isRetiredBoardKind = (node: Pick<ContentNode, "node_type">): boolean => isCanvas(node);
 
+/** The note's board shows a tab without a stored record: cards sit on it, or it is of the retired board kind. */
+export const holdsCards = (
+  node: Pick<ContentNode, "node_type"> | null | undefined,
+  memberships: readonly { canvas_id: string }[] | null | undefined,
+  id: string,
+): boolean => (!!node && isRetiredBoardKind(node)) || (memberships ?? []).some((m) => m.canvas_id === id);
+
 /** The note has a whiteboard of its own: the tab (as stored on the note, or as
  *  read from its views), cards on its board, or the retired kind. */
 export function ownsBoard(
@@ -37,7 +44,7 @@ export function ownsBoard(
 ): boolean {
   return isWhiteboardNote(node)
     || whiteboardTabIn(views) !== null
-    || (memberships ?? []).some((m) => m.canvas_id === node.id);
+    || holdsCards(node, memberships, node.id);
 }
 
 /** The note has been a whiteboard since the tab said so: it opens there. */

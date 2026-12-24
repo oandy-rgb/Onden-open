@@ -2,6 +2,7 @@
 import "./helpers/offlineNetwork";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, within, waitFor } from "@testing-library/react";
+import CreateSheet from "../components/CreateSheet";
 import OverviewSidebar from "../components/OverviewSidebar";
 import { noWorkspaceData, type ContentNode, type Tag } from "../lib/api";
 import { resetAppState, getAppState } from "../lib/appStore";
@@ -56,7 +57,9 @@ afterEach(() => { window.matchMedia = originalMatchMedia; resetAppState(); local
 // The sheet loads on first use (lazyWithReload), so it appears a moment after the click.
 const findSheet = () => screen.findByRole("dialog", { name: "Create" });
 const openSheet = async () => { fireEvent.click(screen.getByRole("button", { name: "Create" })); return findSheet(); };
-const kindChecked = (sheet: HTMLElement) => within(sheet).getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.textContent?.trim());
+/** A kind's name; a note's start is 「筆記 · 文字」 (its button says only the start, its name says both). */
+const radioName = (r: HTMLElement) => r.getAttribute("aria-label") ?? r.textContent?.trim();
+const kindChecked = (sheet: HTMLElement) => within(sheet).getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true").map(radioName);
 // 放在 is one row; its picker (PlacePicker) takes the sheet's place while open.
 const placeButton = (sheet: HTMLElement) => sheet.querySelector<HTMLButtonElement>(".create-sheet-place")!;
 const optionLabels = (sheet: HTMLElement) => within(sheet).queryAllByRole("option").map((o) => o.querySelector(".place-picker-label")!.textContent);
@@ -66,7 +69,7 @@ const pickOption = (sheet: HTMLElement, name: string | RegExp, index = 0) => fir
 describe("the ＋ create sheet", () => {
   it("opens on the tab's kind: 筆記 → note, 標籤 → tag", async () => {
     const first = render(<OverviewSidebar {...sidebarGroups()} />);
-    expect(kindChecked(await openSheet())).toEqual(["Note"]);
+    expect(kindChecked(await openSheet())).toEqual(["Note · Text"]);
     first.unmount();
     seed({ pane: "tags" });
     render(<OverviewSidebar {...sidebarGroups()} />);
@@ -75,17 +78,30 @@ describe("the ＋ create sheet", () => {
     expect(within(sheet).getByRole("textbox", { name: "New tag name…" })).toBeInTheDocument();
   });
 
+  it("lists the note's 白板 start whatever the stored module list says", async () => {
+    const withModules = (modules: string[]) => resetAppState({
+      data: { ...noWorkspaceData, nodes: NOTES, tags: [PROJ], actor_is_owner: true, workspace: { ...noWorkspaceData.workspace, modules } }, online: true,
+    });
+    withModules(["canvas"]);
+    const on = render(<OverviewSidebar {...sidebarGroups()} />);
+    expect(within(await openSheet()).getByRole("radio", { name: "Note · Canvas" })).toBeInTheDocument();
+    on.unmount();
+    withModules(["rss"]);
+    render(<OverviewSidebar {...sidebarGroups()} />);
+    expect(within(await openSheet()).getByRole("radio", { name: "Note · Canvas" })).toBeInTheDocument();
+  });
+
   it("lists the 白板 kind whatever the stored module list says", async () => {
     const withModules = (modules: string[]) => resetAppState({
       data: { ...noWorkspaceData, nodes: NOTES, tags: [PROJ], actor_is_owner: true, workspace: { ...noWorkspaceData.workspace, modules } }, online: true,
     });
     withModules(["canvas"]);
     const on = render(<OverviewSidebar {...sidebarGroups()} />);
-    expect(within(await openSheet()).getByRole("radio", { name: "Canvas" })).toBeInTheDocument();
+    expect(within(await openSheet()).getByRole("radio", { name: "Note · Canvas" })).toBeInTheDocument();
     on.unmount();
     withModules(["rss"]);
     render(<OverviewSidebar {...sidebarGroups()} />);
-    expect(within(await openSheet()).getByRole("radio", { name: "Canvas" })).toBeInTheDocument();
+    expect(within(await openSheet()).getByRole("radio", { name: "Note · Canvas" })).toBeInTheDocument();
   });
 
   it("lists 任務 right after 筆記 while the tasks module is on, and not when it is off", async () => {
@@ -94,8 +110,8 @@ describe("the ＋ create sheet", () => {
     });
     withModules(["tasks"]);
     const on = render(<OverviewSidebar {...sidebarGroups()} />);
-    const kinds = within(await openSheet()).getAllByRole("radio").map((r) => r.textContent?.trim());
-    expect(kinds.slice(0, 2)).toEqual(["Note", "Task"]);
+    const kinds = within(await openSheet()).getAllByRole("radio").map(radioName);
+    expect(kinds.slice(0, 5)).toEqual(["Note · Text", "Note · Handwriting", "Note · Canvas", "Tag", "Task"]);
     on.unmount();
     withModules(["rss"]);
     render(<OverviewSidebar {...sidebarGroups()} />);
@@ -116,15 +132,19 @@ describe("the ＋ create sheet", () => {
     expect(props.create).toHaveBeenCalledWith("task", { parentId: null });
   });
 
-  it("a note sheet never lists the tag kind, owner or not", async () => {
-    for (const owner of [true, false]) {
-      seed({ owner });
-      const view = render(<OverviewSidebar {...sidebarGroups()} />);
-      const sheet = await openSheet();
-      expect(within(sheet).getByRole("radio", { name: "Note" })).toBeInTheDocument();
-      expect(within(sheet).queryByRole("radio", { name: "Tag" })).toBeNull();
-      view.unmount();
-    }
+  it("a note sheet lists 標籤 for the owner only, and choosing it asks for the name and makes the tag", async () => {
+    seed({ owner: false });
+    const guest = render(<OverviewSidebar {...sidebarGroups()} />);
+    expect(within(await openSheet()).queryByRole("radio", { name: "Tag" })).toBeNull();
+    guest.unmount();
+    seed({ owner: true });
+    const props = sidebarGroups();
+    render(<OverviewSidebar {...props} />);
+    const sheet = await openSheet();
+    fireEvent.click(within(sheet).getByRole("radio", { name: "Tag" }));
+    fireEvent.change(within(sheet).getByRole("textbox", { name: "New tag name…" }), { target: { value: "Reading" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(props.create).toHaveBeenCalledWith("tag", { parentId: null, name: "Reading" }));
   });
 
   it("a tag sheet shows only the tag kind and no 類型 row", async () => {
@@ -163,7 +183,7 @@ describe("the ＋ create sheet", () => {
     const props = sidebarGroups();
     render(<OverviewSidebar {...props} />);
     fireEvent.click(within(await openSheet()).getByRole("button", { name: "Create" }));
-    await waitFor(() => expect(props.create).toHaveBeenCalledWith("note", { parentId: "n1" }));
+    await waitFor(() => expect(props.create).toHaveBeenCalledWith("note", { parentId: "n1", start: "text" }));
     expect(screen.queryByRole("dialog", { name: "Create" })).toBeNull();
   });
 
@@ -267,7 +287,7 @@ describe("the desktop ＋", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     const sheet = await findSheet();
     expect(sheet.classList.contains("create-sheet-popover")).toBe(true);
-    expect(kindChecked(sheet)).toEqual(["Note"]);
+    expect(kindChecked(sheet)).toEqual(["Note · Text"]);
   });
 
   it("offers 「只想記一句？快速捕捉」: closes the popover and opens quick capture", async () => {
@@ -480,7 +500,7 @@ describe("放在: one row, one picker grouped by space", () => {
     expect(getPref(PREFS.quickCaptureTarget)).toBe("n1");
     expect(placeButton(sheet)).toHaveTextContent("Everyone › Roadmap");
     fireEvent.click(within(sheet).getByRole("button", { name: "Create" }));
-    await waitFor(() => expect(props.create).toHaveBeenCalledWith("note", { parentId: "n1" }));
+    await waitFor(() => expect(props.create).toHaveBeenCalledWith("note", { parentId: "n1", start: "text" }));
   });
 
   it("picking another space's 最上層 remembers the space and sends it", async () => {
@@ -493,7 +513,7 @@ describe("放在: one row, one picker grouped by space", () => {
     expect(getPref(PREFS.quickCaptureTarget)).toBe("space:sp-web");
     expect(placeButton(sheet)).toHaveTextContent("Website › Top level");
     fireEvent.click(within(sheet).getByRole("button", { name: "Create" }));
-    await waitFor(() => expect(props.create).toHaveBeenCalledWith("note", { parentId: null, spaceId: "sp-web" }));
+    await waitFor(() => expect(props.create).toHaveBeenCalledWith("note", { parentId: null, spaceId: "sp-web", start: "text" }));
   });
 
   it("picking the personal space's 最上層 clears the remembered choice", async () => {
@@ -513,7 +533,7 @@ describe("放在: one row, one picker grouped by space", () => {
     const props = sidebarGroups();
     render(<OverviewSidebar {...props} />);
     fireEvent.click(within(await openSheet()).getByRole("button", { name: "Create" }));
-    await waitFor(() => expect(props.create).toHaveBeenCalledWith("note", { parentId: null, spaceId: "sp-me" }));
+    await waitFor(() => expect(props.create).toHaveBeenCalledWith("note", { parentId: null, spaceId: "sp-me", start: "text" }));
   });
 
   it("a remembered space that is gone or no longer writable falls back to the personal space", async () => {
@@ -524,7 +544,7 @@ describe("放在: one row, one picker grouped by space", () => {
     const sheet = await openSheet();
     expect(placeButton(sheet)).toHaveTextContent("Only me › Top level");
     fireEvent.click(within(sheet).getByRole("button", { name: "Create" }));
-    await waitFor(() => expect(props.create).toHaveBeenCalledWith("note", { parentId: null, spaceId: "sp-me" }));
+    await waitFor(() => expect(props.create).toHaveBeenCalledWith("note", { parentId: null, spaceId: "sp-me", start: "text" }));
   });
 
   // A top-level note made in the open board's space joins the board (boardNewCardSpace.test): so the sheet starts there.
@@ -546,8 +566,16 @@ describe("放在: one row, one picker grouped by space", () => {
       const sheet = await openSheet();
       expect(placeButton(sheet)).toHaveTextContent("Everyone › Top level");
       fireEvent.click(within(sheet).getByRole("button", { name: "Create" }));
-      await waitFor(() => expect(props.create).toHaveBeenCalledWith("note", { parentId: null, spaceId: "sp-shared" }));
+      await waitFor(() => expect(props.create).toHaveBeenCalledWith("note", { parentId: null, spaceId: "sp-shared", start: "text" }));
       expect(getPref(PREFS.quickCaptureTarget)).toBe("n2");
+    });
+
+    it("a sheet opened for a space (設定 › 在這個空間新增筆記) makes the note in that space", async () => {
+      await loadSpaces([PERSONAL, SHARED, WEB]);
+      const create = vi.fn(async () => "made");
+      render(<CreateSheet create={create} request={{ kind: "note", spaceId: "sp-web" }} presentation="sheet" onClose={() => {}} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+      await waitFor(() => expect(create).toHaveBeenCalledWith("note", { parentId: null, spaceId: "sp-web", start: "text" }));
     });
 
     it.each([["no board is open", null], ["a tag's board (no space) is open", "tb"]])("starts at the remembered place when %s", async (_case, boardId) => {
@@ -620,9 +648,9 @@ describe("a space with no notes yet (new user's first note)", () => {
     expect(props.create).not.toHaveBeenCalled();
     expect(within(sheet).getAllByRole("radio").length).toBeGreaterThan(1);
     expect(placeButton(sheet).textContent).toContain("大三");
-    fireEvent.click(within(sheet).getByRole("radio", { name: "Canvas" }));
+    fireEvent.click(within(sheet).getByRole("radio", { name: "Note · Canvas" }));
     fireEvent.click(within(sheet).getByRole("button", { name: "Create" }));
-    await waitFor(() => expect(props.create).toHaveBeenCalledWith("canvas", { parentId: null, spaceId: "sp-big3" }));
+    await waitFor(() => expect(props.create).toHaveBeenCalledWith("note", { parentId: null, spaceId: "sp-big3", start: "canvas" }));
   });
 
   it("opening it from an empty space does not change the remembered 新筆記放在", async () => {
@@ -645,19 +673,21 @@ describe("a space with no notes yet (new user's first note)", () => {
     const heading = await screen.findByRole("heading", { name: /大三/ });
     fireEvent.click(within(heading.parentElement!.querySelector<HTMLElement>("[data-sb-space-none]")!).getByRole("button", { name: "New note in 大三" }));
     const sheet = await findSheet();
-    expect(within(sheet).getByRole("radio", { name: "Note" })).toBeEnabled();
-    expect(within(sheet).getAllByRole("radio").some((r) => (r as HTMLButtonElement).disabled)).toBe(true);
+    // A note starts offline whichever way it starts; a file needs the server.
+    for (const name of ["Note · Text", "Note · Handwriting", "Note · Canvas"]) expect(within(sheet).getByRole("radio", { name })).toBeEnabled();
+    expect(within(sheet).getByRole("radio", { name: "Upload a file" })).toBeDisabled();
   });
 
-  it("the empty workspace's 「New note」 button opens the same sheet instead of creating a note", async () => {
+  it("the empty workspace offers the create list's ways to start (筆記：文字 · 手寫 · 白板, 上傳檔案), not a button of its own", async () => {
     await loadSpaces([PERSONAL]);
     resetAppState({ data: { ...noWorkspaceData, nodes: [], tags: [], actor_is_owner: true }, online: true });
     const props = sidebarGroups();
     render(<OverviewSidebar {...props} />);
-    fireEvent.click(await screen.findByRole("button", { name: "New note" }));
-    const sheet = await findSheet();
-    expect(props.create).not.toHaveBeenCalled();
-    expect(within(sheet).getAllByRole("radio").length).toBeGreaterThan(1);
+    const handwriting = await screen.findByRole("button", { name: "Note · Handwriting" });
+    expect(screen.queryByRole("button", { name: "New note" })).toBeNull();
+    for (const name of ["Note · Text", "Note · Canvas", "Upload a file"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    fireEvent.click(handwriting);
+    expect(props.create).toHaveBeenCalledWith("note", { start: "handwriting" });
   });
 
   it("does not say 「還沒有筆記」 of a space whose only note is one the tree leaves out", async () => {

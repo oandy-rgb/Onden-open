@@ -27,6 +27,7 @@ import {
   servedSiteVersion,
   publishedUrlFor,
   noteSiteState,
+  siteCarries,
 } from "./publishing/index.js";
 import { assertAuthority } from "../../spine/authority.js";
 import { setNodeAttribute } from "../../services/attributeWrites.js";
@@ -35,6 +36,7 @@ import { keepSubtreeOffSite } from "../../services/siteDefault.js";
 import { PUBLISHED_KEY } from "../../services/systemAttributes.js";
 import { resolveCurrentActor } from "../../spine/currentActor.js";
 import { parseBody, uuidParam, uuidQuery } from "../../routes/params.js";
+import { canReadNode } from "../../services/readPolicy.js";
 
 const router = new Hono<{ Variables: { actor: ActorCtx | null } }>();
 
@@ -263,6 +265,15 @@ router.get("/site/url/:nodeId", async (c) => {
 router.get("/site/status/:nodeId", async (c) => {
   const nodeId = uuidParam(c, "nodeId");
   return c.json({ state: await noteSiteState(await getWorkspaceId(), nodeId, c.get("actor")) });
+});
+
+// Whether a publish now would take the note along (siteCarries), asked before a tab change makes its handwritten pages
+// public. A yes or no about a note the caller may read; anyone who may move its tabs needs it, not only the owner.
+router.get("/site/carries/:nodeId", async (c) => {
+  const nodeId = uuidParam(c, "nodeId");
+  const actor = c.get("actor");
+  if (!actor || !(await canReadNode(actor, nodeId))) return c.json({ carries: false });
+  return c.json({ carries: await siteCarries(await getWorkspaceId(), nodeId) });
 });
 
 router.get("/export-static", async (c) => {

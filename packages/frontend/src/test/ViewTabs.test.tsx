@@ -409,7 +409,7 @@ describe("ViewTabs", () => {
     expect(writes.create).not.toHaveBeenCalled();
   });
 
-  it("「Make a variation…」 copies the view's settings right after it, makes room, and asks for its settings", async () => {
+  it("「Make a variation…」 copies the view's settings into a new last tab and asks for its settings", async () => {
     reply.views = [
       saved("a", "Table", "table", { pin_order: 0, filters: [{ field: "status", op: "eq", value: "Open" }], visible_fields: ["title", "status"] }),
       saved("b", "Month", "calendar", { pin_order: 1 }),
@@ -420,9 +420,11 @@ describe("ViewTabs", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Make a variation…" }));
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith("new-id"));
     expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({
-      name: "Table 2", layout: "table", filters: [{ field: "status", op: "eq", value: "Open" }], visible_fields: ["title", "status"], pin_order: 1,
+      name: "Table 2", layout: "table", filters: [{ field: "status", op: "eq", value: "Open" }], visible_fields: ["title", "status"],
     }));
-    expect(writes.update).toHaveBeenCalledWith({ kind: "node", id: NODE }, "b", { pin_order: 2 });
+    // No place is named (the server appends) and no other tab is moved.
+    expect((writes.create.mock.calls[0] as unknown[])[1]).not.toHaveProperty("pin_order");
+    expect(writes.update).not.toHaveBeenCalled();
     expect(takeViewSettingsRequest("new-id")).toBe(true);
   });
 

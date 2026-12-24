@@ -23,6 +23,7 @@ import { splitEditedSinceQueued } from "./queuedSplit";
 import { accountStorageKey } from "../accountStorage";
 import { readSession, removeSession, SESSION_KEYS } from "../sessionPrefs";
 import { hostCan } from "../hostCapabilities";
+import { subscribeApp } from "../appStore";
 
 export type WriteMethod = "POST" | "PUT" | "PATCH" | "DELETE";
 /** Who accepted a write: this device's backend (a page that is one of the owner's devices, lib/hostCapabilities.ts
@@ -708,6 +709,24 @@ async function settleReplayedPlaces(): Promise<void> {
 // An updated server has answered: what waited for it goes out now (lib/protocolGate.ts).
 onProtocolBlockChange((block) => { if (block === null) void flushPendingWrites(); });
 
+// The app counts itself online again: a write made while it did not was only queued, with no retry set. So the queue
+// sets one here when a row is not being sent. The sync() that follows this change (connectivity.ts) usually drains first and
+// cancels it; a pass already past its drain does not, and then this sends.
+let wasOnline = false;
+subscribeApp(() => {
+  const { online } = getAppState();
+  if (online && !wasOnline) void retryIfWaiting();
+  wasOnline = online;
+});
+
+async function retryIfWaiting(): Promise<void> {
+  let queue: PendingWrite[];
+  // An unreadable queue has nothing to schedule: the drain that reads it says so.
+  try { queue = await getPendingWrites(); } catch { return; }
+  // Another tab's row counts too: the drain waits for its lock, so it is sent even if that tab dies.
+  if (queue.some((write) => !isSendingHere(write.idem_key))) scheduleRetry(WRITE_RETRY_DELAYS_MS[0]);
+}
+
 /** One drain per tab, serialized across tabs where Web Locks is available. */
 export function flushPendingWrites(): Promise<void> {
   if (drainInFlight) return drainInFlight;
@@ -760,5 +779,6 @@ registerModuleState({ name: "writeQueue", scope: "page", clear: () => {
   unsettled.clear();
   replayRejectionRevision = writeEpoch = 0;
   drainInFlight = null;
+  wasOnline = false;
   writeTail = adopting = recording = Promise.resolve();
 } });

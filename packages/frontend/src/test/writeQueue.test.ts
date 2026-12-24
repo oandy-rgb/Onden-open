@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), toast: vi.fn(), online: false }));
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: mocks.api }));
-vi.mock("../lib/appStore", () => ({ addToast: mocks.toast, getAppState: () => ({ online: mocks.online }) }));
+vi.mock("../lib/appStore", () => ({ addToast: mocks.toast, getAppState: () => ({ online: mocks.online }), subscribeApp: () => () => {} }));
 // Hoisted so a test that reloads the modules (a new page life) gets the same fakes: the queue they hold is the disk.
 const localDbFakes = vi.hoisted(() => ({
   holdRejectedTask: vi.fn(), catchUpWithOtherTabs: vi.fn(), getOldestPendingWriteAt: vi.fn(), addPendingWrite: vi.fn(), getPendingWrites: vi.fn(), clearPendingWrite: vi.fn(), bumpPendingWriteAttempt: vi.fn(), rejectPendingWrite: vi.fn(), storeRejectedWrite: vi.fn(), getRejectedWrites: vi.fn(), dismissRejectedWrite: vi.fn(),

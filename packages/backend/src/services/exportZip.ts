@@ -75,18 +75,25 @@ export type ExportNode = {
  *  "./" at the root, "../" per folder below it. */
 const toRoot = (depth: number) => (depth > 0 ? "../".repeat(depth) : "./");
 
-const LINK_TO_NODE = new RegExp(`!?\\[([^\\]]*)\\]\\(<?onden://node/(${UUID_SOURCE})>?(?:\\s+(?:"[^"]*"|'[^']*'))?\\)`, "gi");
+// The words of a link: any character but a bracket, an escaped one (`\]`: how the app writes a title that holds one), or a pair of brackets.
+const LABEL = String.raw`(?:\\[\s\S]|[^\\[\]]|\[(?:\\[\s\S]|[^\\[\]])*\])*`;
+// An escaped character is a match of its own, so the search steps over it as Markdown does: `\[` opens no link after any number of
+// backslashes, and a note of `\[1\]`s is read once instead of once per bracket.
+const ESCAPED_OR_LINK_TO_NODE = new RegExp(`\\\\[\\s\\S]|!?\\[(${LABEL})\\]\\(<?onden://node/(${UUID_SOURCE})>?(?:\\s+(?:"[^"]*"|'[^']*'))?\\)`, "gi");
 const NODE_URL = new RegExp(`onden://node/(${UUID_SOURCE})`, "gi");
 
 /** `onden://node/<id>` → the linked note's file, relative to a file `up`
  *  away from the archive root (toRoot). `baseById` holds each note's path
  *  from the root, sans `.md`. A link to a note the archive does not hold (in
  *  the trash, unreadable) would name a file that is not there, so it keeps
- *  its text and loses the link. */
+ *  its text and loses the link; an address that is no such link stays an address. */
 export function rewriteLinks(markdown: string, baseById: Map<string, string>, up = "./"): string {
   return mapOutsideCode(markdown, (text) => text
-    .replace(LINK_TO_NODE, (m, label: string, id: string) => (baseById.has(id) ? m : label))
-    .replace(NODE_URL, (_m, id: string) => `${up}${linkPath(baseById.get(id) ?? id)}.md`));
+    .replace(ESCAPED_OR_LINK_TO_NODE, (m, label?: string, id?: string) => (label === undefined || id === undefined || baseById.has(id) ? m : label))
+    .replace(NODE_URL, (m, id: string) => {
+      const base = baseById.get(id);
+      return base === undefined ? m : `${up}${linkPath(base)}.md`;
+    }));
 }
 
 /** A file path as a Markdown link target: a title-named file has spaces and

@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runScripts } from "./run.mjs";
+import { clockStart, runScripts } from "./run.mjs";
 import { compareSteps, verdict } from "./compare.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -21,6 +21,11 @@ const fixture = (name) => resolve(here, "fixtures", `${name}.mjs`);
 let failures = 0;
 const expect = (ok, what, detail = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${what}${detail ? ` — ${detail}` : ""}`); if (!ok) failures++; };
 const quiet = () => {};
+
+// The page's clock never starts after the real one, whatever the hour the runs start at (before 09:00 UTC it once did: ages counted down).
+for (const [started, starts] of [["2026-01-02T08:29:00.000Z", "2026-01-02T08:29:00.000Z"], ["2026-01-02T00:00:30.000Z", "2026-01-02T00:00:30.000Z"], ["2026-01-02T15:00:00.000Z", "2026-01-02T09:00:00.000Z"]]) {
+  expect(clockStart(new Date(started)).toISOString() === starts, `runs started at ${started}: the page's clock starts at ${starts}`);
+}
 
 try {
   // (b) A walk that cannot do its step, a step after which nothing changed, a console error on the way.

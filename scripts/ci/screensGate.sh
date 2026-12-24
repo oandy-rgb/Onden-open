@@ -68,6 +68,7 @@ if [ "$kind" = global ]; then
   rm -f ../../docs/research/style-census-screens-*.md
   node e2e/screens/tool/compare.mjs sheets "$out/before" "$out/after" --out "$out/compare" --summary "$summary" --groups "$groups"
 else
+  SCREENS_STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ); export SCREENS_STARTED # one clock start for both runs (tool/run.mjs clockStart)
   node e2e/screens/tool/run.mjs --dir "$work/before-dist" --out "$out/before" "${scripts[@]/#packages\/frontend\//}" || echo "screensGate: some walks fail on main's build (a new screen does not exist there yet; not a failure)"
   node e2e/screens/tool/run.mjs --dir dist-browser --out "$out/after" "${scripts[@]/#packages\/frontend\//}"
   node e2e/screens/tool/compare.mjs steps "$out/before" "$out/after" --out "$out/compare" --summary "$summary" --groups "$groups"

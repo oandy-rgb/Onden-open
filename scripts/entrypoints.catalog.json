@@ -7,6 +7,17 @@
   ],
   "entries": [
     {
+      "id": "workspace-source-aliases",
+      "need": "Vite／Vitest／Astro 設定要從原始碼讀 @onden/* 套件",
+      "area": "共用邏輯",
+      "useLang": "none",
+      "entry": [{ "file": "scripts/lib/workspaceAliases.mjs", "exports": ["workspaceSourceAliases", "workspaceSources"] }],
+      "use": "",
+      "replaces": "各份設定手寫 @onden/markdown 子路徑清單；改用 resolve.alias: workspaceSourceAliases()",
+      "rules": [],
+      "why": "清單由套件的 exports 推出；手寫清單漏一條就建不出 Android App（#2276）。"
+    },
+    {
       "id": "rename-old-name",
       "need": "改名後讓別篇的 [[舊名]] 可以繼續連得到（提議加成別名）",
       "area": "共用邏輯",

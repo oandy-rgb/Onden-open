@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import { SkipGateReporter } from "../../scripts/lib/skipGateReporter.mjs";
 import { testResultsReporters } from "../../scripts/lib/testResultsReporter.mjs";
 import { pinRunSeed } from "../../scripts/lib/testSeed.mjs";
+import { workspaceSourceAliases } from "../../scripts/lib/workspaceAliases.mjs";
 
 pinRunSeed();
 
@@ -14,33 +15,8 @@ const SKIP_GATE = new SkipGateReporter({ strict: "gated", isGated: (_file: strin
 
 export default defineConfig({
   plugins: [react()],
-  // @onden/markdown is read from source (the backend image alone builds its dist).
-  resolve: { alias: [
-    // The subpath entries first: an alias matches by prefix, and the local-DB
-    // worker may import only slug/ink/snippet (test/workerImports.test.ts).
-    { find: "@onden/markdown/slug", replacement: fileURLToPath(new URL("../markdown/src/slug.ts", import.meta.url)) },
-    { find: "@onden/markdown/ink", replacement: fileURLToPath(new URL("../markdown/src/ink.ts", import.meta.url)) },
-    { find: "@onden/markdown/page-text", replacement: fileURLToPath(new URL("../markdown/src/pageText.ts", import.meta.url)) },
-    { find: "@onden/markdown/page-images", replacement: fileURLToPath(new URL("../markdown/src/pageImages.ts", import.meta.url)) },
-    { find: "@onden/markdown/note-split", replacement: fileURLToPath(new URL("../markdown/src/noteSplit.ts", import.meta.url)) },
-    { find: "@onden/markdown/note-schedule", replacement: fileURLToPath(new URL("../markdown/src/noteSchedule.ts", import.meta.url)) },
-    { find: "@onden/markdown/note-pages", replacement: fileURLToPath(new URL("../markdown/src/notePages.ts", import.meta.url)) },
-    { find: "@onden/markdown/place", replacement: fileURLToPath(new URL("../markdown/src/place.ts", import.meta.url)) },
-    { find: "@onden/markdown/full", replacement: fileURLToPath(new URL("../markdown/src/full.ts", import.meta.url)) },
-    { find: "@onden/markdown/snippet", replacement: fileURLToPath(new URL("../markdown/src/snippet.ts", import.meta.url)) },
-    { find: "@onden/markdown/contract", replacement: fileURLToPath(new URL("../markdown/src/sharedContract.ts", import.meta.url)) },
-    { find: "@onden/markdown/media-enhance", replacement: fileURLToPath(new URL("../markdown/src/mediaEnhance.ts", import.meta.url)) },
-    { find: "@onden/markdown/steps-enhance", replacement: fileURLToPath(new URL("../markdown/src/stepsEnhance.ts", import.meta.url)) },
-    { find: "@onden/markdown/block-id", replacement: fileURLToPath(new URL("../markdown/src/blockId.ts", import.meta.url)) },
-    { find: "@onden/markdown/task-parse", replacement: fileURLToPath(new URL("../markdown/src/taskParse.ts", import.meta.url)) },
-    { find: "@onden/markdown", replacement: fileURLToPath(new URL("../markdown/src/index.ts", import.meta.url)) },
-    // @onden/site's root entry is dist/ in its package.json; the frontend reads
-    // it from source too. Exact match only: "@onden/site/react" resolves by the
-    // package's own exports (also source).
-    { find: /^@onden\/site$/, replacement: fileURLToPath(new URL("../site/src/index.ts", import.meta.url)) },
-    // Tests that load backend source (utils.ts) reach @onden/contract, whose entry is dist/: read it from source.
-    { find: /^@onden\/contract$/, replacement: fileURLToPath(new URL("../contract/src/index.ts", import.meta.url)) },
-  ] },
+  // The @onden/* packages are read from source.
+  resolve: { alias: workspaceSourceAliases() },
   test: {
     // happy-dom starts several times faster than jsdom per test file, and per-file start-up, not the tests, was most
     // of a run (2026-11-08: the full suite 1052 s → 589 s with 4 workers). The files that need what only jsdom

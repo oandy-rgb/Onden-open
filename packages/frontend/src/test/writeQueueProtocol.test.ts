@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), toast: vi.fn() }));
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: mocks.api }));
-vi.mock("../lib/appStore", () => ({ addToast: mocks.toast, getAppState: () => ({ online: false }) }));
+vi.mock("../lib/appStore", () => ({ addToast: mocks.toast, getAppState: () => ({ online: false }), subscribeApp: () => () => {} }));
 vi.mock("../lib/localDb", () => ({
   catchUpWithOtherTabs: vi.fn(), getOldestPendingWriteAt: vi.fn(), addPendingWrite: vi.fn(), getPendingWrites: vi.fn(), clearPendingWrite: vi.fn(), bumpPendingWriteAttempt: vi.fn(), rejectPendingWrite: vi.fn(), storeRejectedWrite: vi.fn(), getRejectedWrites: vi.fn(), dismissRejectedWrite: vi.fn(),
 }));

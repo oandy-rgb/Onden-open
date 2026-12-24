@@ -467,7 +467,7 @@ async function finish(run: Run): Promise<string[]> {
   if (listeners) run.problems.push(`disposed: ${listeners} window listener(s) are still attached`);
   net.mode = "down"; // every stray retry would now have something to report
   run.win.fire("online"); run.win.fire("offline");
-  run.tab.mods.appStore.setOnline(false); run.tab.mods.appStore.setOnline(true);
+  tabContext.run(run.tab, () => { run.tab.mods.appStore.setOnline(false); run.tab.mods.appStore.setOnline(true); });
   await advance(run, 120_000); await settleStorage();
   const late = run.afterDispose;
   if (late.boot + late.reconnect + late.sync + late.wentOffline) {

@@ -101,14 +101,33 @@ export async function keyForRestore(table: OrderTable, workspaceId: string, pare
   return keyBetween(before, wanted);
 }
 
+/** Every row under `parentId`, live and trashed, in sibling order: what one respace rewrites. */
+const groupInOrder = (table: OrderTable, workspaceId: string, parentId: string | null) =>
+  db.selectFrom(table as "content_nodes").select(["id", "order_key"]).where("workspace_id", "=", workspaceId)
+    .where(underParent(table, parentId))
+    .orderBy(sql`order_key COLLATE "C"`).orderBy(sql`order_stamp COLLATE "C"`).orderBy("id").execute();
+
+/** A note whose key one write changed while it stayed under the same parent. */
+type Rekeyed = { before: string; after: string };
+
+/**
+ * Whether what one write did to the keys under `parentId` is a respace, told from the rows alone (for a change taken from another node, whose event saying
+ * so did not travel). A respace gives the whole group the evenly spaced keys and keeps its order, so: two or more notes of it changed key (`rekeyed`), they
+ * are in the order they were in, and the group now holds exactly those keys. A merge, a bulk move or a reorder of several notes leaves something else.
+ */
+export async function readsAsRespace(table: OrderTable, workspaceId: string, parentId: string | null, rekeyed: readonly Rekeyed[]): Promise<boolean> {
+  if (rekeyed.length < 2) return false;
+  const byBefore = [...rekeyed].sort((a, b) => (a.before < b.before ? -1 : a.before > b.before ? 1 : 0));
+  if (byBefore.some((r, i) => i > 0 && r.after <= byBefore[i - 1]!.after)) return false;
+  const keys = (await groupInOrder(table, workspaceId, parentId)).map((r) => r.order_key);
+  return evenOrderKeys(keys.length).every((key, i) => key === keys[i]);
+}
+
 /** Give one sibling group fresh, evenly spaced keys in its current order — live and trashed rows together, so a
  *  restore later finds its place. One explicit operation: the rows change in one statement, inside the transaction
  *  and so under one write stamp. Returns how many rows it wrote. Callers call it when `needsRespace(key)`; a read never does. */
 async function respaceSiblings(table: OrderTable, workspaceId: string, parentId: string | null): Promise<number> {
-  const rows = await db.selectFrom(table as "content_nodes").select("id").where("workspace_id", "=", workspaceId)
-    .where(underParent(table, parentId))
-    .orderBy(sql`order_key COLLATE "C"`).orderBy(sql`order_stamp COLLATE "C"`).orderBy("id").execute();
-  const ids = rows.map((r) => r.id);
+  const ids = (await groupInOrder(table, workspaceId, parentId)).map((r) => r.id);
   const keys = evenOrderKeys(ids.length);
   if (ids.length === 0) return 0;
   await sql`UPDATE ${sql.table(table)} AS t SET order_key = v.key
@@ -156,18 +175,14 @@ const unsortedListOrderSql = (alias: string): string => `${alias}.title ASC, ${a
  *  one, and those rows follow the list's next sort. The tie part goes after every sort the person picked. */
 const manualKeySql = (alias: string, dir: "ASC" | "DESC"): string => `${alias}.order_key COLLATE "C" ${dir}`;
 const manualTieSql = (alias: string, dir: "ASC" | "DESC"): string => `${alias}.order_stamp COLLATE "C" ${dir}, ${alias}.id ${dir}`;
-const manualOrderSql = (alias: string, dir: "ASC" | "DESC"): string => `${manualKeySql(alias, dir)}, ${manualTieSql(alias, dir)}`;
 
 // Fixed text for the two aliases the two list queries use (collectionViewQuery `n`, nodeQuery `cn`): constants, so the SQL-text
 // guard (be-sql-interpolation) can see that nothing in them comes from a request.
 export const UNSORTED_ORDER_N = unsortedListOrderSql("n");
-export const UNSORTED_ORDER_CN = unsortedListOrderSql("cn");
 export const MANUAL_KEY_N_ASC = manualKeySql("n", "ASC");
 export const MANUAL_KEY_N_DESC = manualKeySql("n", "DESC");
 export const MANUAL_TIE_N_ASC = manualTieSql("n", "ASC");
 export const MANUAL_TIE_N_DESC = manualTieSql("n", "DESC");
-export const MANUAL_ORDER_CN_ASC = manualOrderSql("cn", "ASC");
-export const MANUAL_ORDER_CN_DESC = manualOrderSql("cn", "DESC");
 // Sibling order for the two wire queries: the notes' `n` and the pointers' `p`.
 export const SIBLING_ORDER_N = siblingOrderSql("n");
 export const SIBLING_ORDER_P = siblingOrderSql("p");

@@ -178,6 +178,19 @@ describe("a create refused on replay", () => {
     expect(shown("c")).toBeUndefined();
   });
 
+  it("gives up a read the server never answers, so later writes still go out", async () => {
+    vi.useFakeTimers();
+    try {
+      const read = vi.fn(() => new Promise<ContentNode>(() => {}));
+      await refusedCreate(read);
+      let drained = false;
+      void flushPendingWrites().then(() => { drained = true; });
+      await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(drained).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("waits for the writes queued behind it, then takes the note off", async () => {
     const writer = await refusedCreate();
     await writer.patch("c", { markdown: "typed by hand, and more" });

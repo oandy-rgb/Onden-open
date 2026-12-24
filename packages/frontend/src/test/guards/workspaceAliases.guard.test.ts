@@ -6,6 +6,7 @@
 // Astro config of the packages that depend on one of those packages and resolves every export in it, so no build is needed.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { SOURCE_PACKAGES, workspaceSourceAliases, workspaceSources } from "../../../../../scripts/lib/workspaceAliases.mjs";
 
@@ -77,6 +78,20 @@ describe("workspace packages are read from source through their own exports", ()
 
   it("gives the browser version's worker bundle the same files", () => {
     expect(read("scripts/build-browser.mjs")).toContain("exactAliasPlugin({ ...workspaceSources(), ...ALIASES })");
+  });
+
+  // `tsx` (the backend's dev server and the scripts the tests start) resolves by tsconfig `paths`, which cannot be computed: a
+  // missing sub-path type-checks and passes under Vitest, then the script looks for a dist/ no checkout has.
+  it("lists every sub-path the backend imports in its tsconfig paths, for tsx", () => {
+    const sources = workspaceSources();
+    const src = join(ROOT, "packages/backend/src");
+    const imported = new Set((readdirSync(src, { recursive: true }) as string[]).filter((file) => file.endsWith(".ts"))
+      .flatMap((file) => [...readFileSync(join(src, file), "utf8").matchAll(/(?:\bfrom|\bimport\(|\bimport)\s*"(@onden\/[^"]+)"/g)].map((m) => m[1]))
+      .filter((specifier) => specifier in sources));
+    expect(imported.size).toBeGreaterThan(5);
+    const { config } = ts.parseConfigFileTextToJson("tsconfig.json", read("packages/backend/tsconfig.json"));
+    const paths = config.compilerOptions.paths as Record<string, string[]>;
+    expect([...imported].filter((s) => !paths[s] || join(ROOT, "packages/backend", paths[s][0]) !== sources[s])).toEqual([]);
   });
 
   it("fails a hand list: a missing sub-path, and a bare name that takes its sub-paths", () => {

@@ -119,3 +119,9 @@
 這些決定描述本批的契約，不表示所有舊的直接事件寫入或所有外層交易已完成遷移。
 
 > 2026-11-18：復原的反向操作若會刪掉一個在用模組的標籤，`restoreEvent` 回 `module_tag`（409）而不是 `reserved_tag`（`RestoreError` 型別多一種）；其他復原規則不變。
+
+## 復原移動：「後來又被放過位置」（2026-12-24）
+
+`order_key` 不比字串：問 `services/eventRestore/place.ts` 的 `stillWhereLeft`，由事件紀錄判斷。契約在
+[restore-writes.md](../architecture/restore-writes.md)（最後一節）。新的寫法若改了筆記的排序鍵，事件的 `payload` 與
+`prev_field_values` 要照 `updateNode` 的樣子帶 `order_key`（與 `parent_id`），這條規則才看得到它。

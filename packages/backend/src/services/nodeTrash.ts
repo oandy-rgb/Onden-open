@@ -13,7 +13,8 @@
 //     and, first, every deleted note above it. "Together" is read from facts
 //     every node holds — the delete's write stamp, or a group of
 //     trash_groups (deletedTogether, migration 230) — never from the chain,
-//     which only this node has.
+//     which only this node has. History restoring a note's OWN delete also
+//     brings back what is in the trash under it (restorePlan `ownDelete`).
 // Every delete and every way back goes through these two: the delete route
 // (trashNode), the undo toast (undeleteNode) and History's restore of a
 // NODE_DELETED / NODE_UNDELETED / NODE_CREATED event
@@ -96,9 +97,13 @@ type TitledNode = { id: string; title: string };
  *     would come back under a deleted parent.
  *   - `subtree`: the notes deleted together with it (deletedTogether), in
  *     delete order. A descendant deleted on its own before or after stays
- *     deleted. */
+ *     deleted.
+ *  `ownDelete`: what is being restored is a delete OF this note (History's
+ *  event for it, not the one that only took it along with a note above). That
+ *  delete took what was under it, so `subtree` also holds what is under it in
+ *  the trash now (trashedUnder), even when a later delete above took the note. */
 export async function restorePlan(
-  workspaceId: string, nodeId: string,
+  workspaceId: string, nodeId: string, opts: { ownDelete?: boolean } = {},
 ): Promise<{ ancestors: TitledNode[]; subtree: TitledNode[] }> {
   const above = await ancestorIds(workspaceId, nodeId);
   const deletedAbove = above.length === 0 ? [] : (await q<TitledNode>(
@@ -108,7 +113,7 @@ export async function restorePlan(
   )).rows;
   const titleOf = new Map(deletedAbove.map((row) => [row.id, row.title]));
   const ancestors = above.filter((id) => titleOf.has(id)).reverse().map((id) => ({ id, title: titleOf.get(id)! }));
-  const subtree = await deletedTogether(workspaceId, nodeId);
+  const subtree = await deletedTogether(workspaceId, nodeId, opts.ownDelete ?? false);
   return { ancestors, subtree };
 }
 
@@ -121,8 +126,10 @@ const deletedStamp = (workspaceId: string, nodeId: string | ReturnType<typeof sq
  *   1. an explicit group of `nodeId` in trash_groups whose stamps still hold: its listed notes that are still deleted;
  *   2. else, unless its parent is deleted with the same stamp (then it was taken along: nothing comes with it), its descendants still
  *      deleted whose `deleted` unit has its stamp — one delete is one transaction, one stamp, on every node.
+ *  `ownDelete` (restorePlan) adds the notes under it that are in the trash with it: the same stamp all the way down, whichever delete wrote
+ *  it, less a note with a group of its own and what is under that one (deleted on its own in the same transaction, so the same stamp).
  *  Ids and titles only, no read policy. */
-async function deletedTogether(workspaceId: string, nodeId: string): Promise<TitledNode[]> {
+async function deletedTogether(workspaceId: string, nodeId: string, ownDelete: boolean): Promise<TitledNode[]> {
   const root = await db.selectFrom("content_nodes as r").where("r.workspace_id", "=", workspaceId).where("r.id", "=", nodeId).where("r.deleted_at", "is not", null)
     .select((eb) => [
       "r.node_type", deletedStamp(workspaceId, sql.ref("r.id")).as("stamp"),
@@ -130,14 +137,24 @@ async function deletedTogether(workspaceId: string, nodeId: string): Promise<Tit
         .where(sql<boolean>`${deletedStamp(workspaceId, sql.ref("p.id"))} = ${deletedStamp(workspaceId, sql.ref("r.id"))}`).select("p.id")).as("taken_along"),
     ]).executeTakeFirst();
   if (!root) return [];
+  const below = () => subtreeIds(workspaceId, nodeId, { lifecycle: "all", skipTagDefinitions: !isTag(root) });
+  let together: TitledNode[] = [];
   if (await hasExplicitGroup(workspaceId, nodeId)) {
-    return groupRows(workspaceId).innerJoin("content_nodes as n", "n.id", "g.note_id").where("g.ordinal", ">", 0).where("n.deleted_at", "is not", null)
+    together = await groupRows(workspaceId).innerJoin("content_nodes as n", "n.id", "g.note_id").where("g.ordinal", ">", 0).where("n.deleted_at", "is not", null)
       .where(sql<boolean>`g.note_stamp = ${deletedStamp(workspaceId, sql.ref("n.id"))}`)
       .where("g.root_id", "=", nodeId).select(["n.id", "n.title"]).orderBy("g.ordinal").execute();
+  } else if (root.stamp !== "" && !root.taken_along) {
+    together = (await sameStamp(workspaceId, await below(), root.stamp)).map(({ id, title }) => ({ id, title }));
   }
-  if (root.stamp === "" || root.taken_along) return [];
-  const below = await subtreeIds(workspaceId, nodeId, { lifecycle: "all", skipTagDefinitions: !isTag(root) });
-  return sameStamp(workspaceId, below, root.stamp);
+  if (!ownDelete) return together;
+  const listed = new Set(together.map((note) => note.id));
+  const reached = new Set([nodeId]);
+  for (const { id, title, parent_id } of await sameStamp(workspaceId, await below(), root.stamp)) { // nearest first: a parent comes before its children
+    if (!reached.has(parent_id ?? "") || await hasExplicitGroup(workspaceId, id)) continue;
+    reached.add(id);
+    if (!listed.has(id)) together.push({ id, title });
+  }
+  return together;
 }
 
 /** The rows of trash_groups that still hold: written for `root_id` while it had the stamp it has now, and not retired (forgetGroupsOf). */
@@ -149,10 +166,10 @@ const hasExplicitGroup = async (workspaceId: string, nodeId: string): Promise<bo
   !!(await groupRows(workspaceId).where("g.root_id", "=", nodeId).where("g.note_id", "=", nodeId).executeTakeFirst());
 
 /** Of `ids` (in that order), the deleted notes whose `deleted` unit carries `stamp`. */
-async function sameStamp(workspaceId: string, ids: string[], stamp: string): Promise<TitledNode[]> {
+async function sameStamp(workspaceId: string, ids: string[], stamp: string): Promise<Array<TitledNode & { parent_id: string | null }>> {
   if (ids.length === 0 || stamp === "") return [];
   const rows = await db.selectFrom("content_nodes as n").where("n.workspace_id", "=", workspaceId).where("n.id", "in", ids).where("n.deleted_at", "is not", null)
-    .where(sql<boolean>`${deletedStamp(workspaceId, sql.ref("n.id"))} = ${stamp}`).select(["n.id", "n.title"]).execute();
+    .where(sql<boolean>`${deletedStamp(workspaceId, sql.ref("n.id"))} = ${stamp}`).select(["n.id", "n.title", "n.parent_id"]).execute();
   const byId = new Map(rows.map((row) => [row.id, row]));
   return ids.flatMap((id) => byId.get(id) ?? []);
 }
@@ -160,7 +177,7 @@ async function sameStamp(workspaceId: string, ids: string[], stamp: string): Pro
 /** Before restoreLive brings notes back: a child of one of them that was deleted with it (the same stamp) and stays in the trash was taken
  *  along by that delete, not deleted itself, and nothing comes back with it later. Once its parent's stamp changes, the stamps can no longer
  *  tell that, so it gets an empty group (its marker in trash_groups). Who is left behind: the other children of an ancestor that comes back
- *  on its own, and the children of the note itself when it was taken along (its own History delete restored: nothing comes with it). */
+ *  on its own, and the children of the note itself when it was taken along (the History event for that delete restored: nothing comes with it). */
 async function markLeftBehind(workspaceId: string, plan: { ancestors: TitledNode[]; subtree: TitledNode[] }, nodeId: string): Promise<void> {
   const coming = [...plan.ancestors.map((a) => a.id), nodeId, ...plan.subtree.map((d) => d.id)];
   const left = await db.selectFrom("content_nodes as c").innerJoin("content_nodes as p", "p.id", "c.parent_id")
@@ -252,13 +269,13 @@ export async function trashLive(
  *  `<uiContext>.ancestor`); each subtree note gets one under cascade authority
  *  (`<uiContext>.cascade`, as it went with the note); all are chained to
  *  `causeEventId`. Each slug follows its title (markLive, services/nodes.ts
- *  slugForTitle), suffixed when another note took it meanwhile. Returns what
- *  came back. */
+ *  slugForTitle), suffixed when another note took it meanwhile. `ownDelete`
+ *  is restorePlan's. Returns what came back. */
 export async function restoreLive(
   actor: ActorCtx, workspaceId: string, nodeId: string,
-  opts: { causeEventId: string; uiContext: string },
+  opts: { causeEventId: string; uiContext: string; ownDelete?: boolean },
 ): Promise<{ ancestors: TitledNode[]; subtree: TitledNode[] }> {
-  const plan = await restorePlan(workspaceId, nodeId);
+  const plan = await restorePlan(workspaceId, nodeId, opts);
   await runCascade({
     actor, workspaceId, authority: { kind: "retained_node", nodeId, op: "write_node" }, causeEventId: opts.causeEventId,
   }, async () => {

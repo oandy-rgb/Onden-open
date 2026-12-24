@@ -1,4 +1,3 @@
-import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 // Random multi-step undo / history restore, through the real routes.
 //
 // A generated sequence of operations (create, edit body, rename, move, tag /
@@ -32,8 +31,6 @@ import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 // #21 (backup restore job event id) is not an event restore and out of reach.
 // F1 (an undo that changes nothing answered 200) is fixed: it is refused as
 // already_in_state, in the random run and in the F1 case below.
-// Nightly 2026-12-01 (undoing two moves after a top-level create is refused on
-// order_key) is not fixed: the it.fails "nightly 2026-12-01" below reproduces it.
 //
 // Run count and seed: PROPS_RUNS (default 20 here: every run is ~30 database
 // writes) and PROPS_SEED, like the other property tests; a failure prints the
@@ -259,8 +256,9 @@ function trash(m: Model, note: number): number[] | null {
   return taken;
 }
 
-/** Bring a deleted note back with what was deleted with it and the deleted
- *  notes above it (services/nodeTrash.ts restoreLive); the notes revived. */
+/** Bring a deleted note back with what is under it from the same delete and
+ *  the deleted notes above it (services/nodeTrash.ts restoreLive, `ownDelete`);
+ *  what that delete took beside it stays deleted. The notes revived. */
 function revive(m: Model, note: number): number[] | null {
   const n = m.notes[note];
   if (!n || n.live || n.deletedBy === null) return null;
@@ -269,9 +267,13 @@ function revive(m: Model, note: number): number[] | null {
   for (const a of chainOf(m, n.parent)) {
     if (!m.notes[a]!.live) back.push(a);
   }
-  for (const k of Object.keys(m.notes).map(Number)) {
-    if (m.notes[k]!.deletedBy === token && !m.notes[k]!.live) back.push(k);
+  const under = [note];
+  for (let i = 0; i < under.length; i++) {
+    for (const k of Object.keys(m.notes).map(Number)) {
+      if (m.notes[k]!.parent === under[i] && m.notes[k]!.deletedBy === token) under.push(k);
+    }
   }
+  back.push(...under);
   for (const k of back) { m.notes[k]!.live = true; m.notes[k]!.deletedBy = null; }
   return back;
 }
@@ -902,25 +904,6 @@ const plan = fc.array(fc.record({ pick: fc.nat(30), again: fc.boolean(), any: fc
     console.log(`[history props] seed ${PROPS_SEED}: ${JSON.stringify(stats)}`);
   }, 600_000);
 
-  // Nightly 2026-12-01, seed 1452420953 (measured 2026-12-01; no fix yet): move note 101 to the top level, move it back
-  // under 100, create a note at the top level, undo the second move, then undo the first move. The first undo is answered
-  // 200; the second is refused with patch_conflict on order_key although no surviving event depends on it. Without the
-  // create step both undos pass. Likely cause (read from the code, not verified): undoing the second move finds 101's old
-  // top-level order_key taken by the new note, so keyForRestore (services/orderKeys.ts) gives it a substitute key; undoing
-  // the first move then sees an order_key other than the one that event left and conflictingNodeFields reports it.
-  itFailsBecause(/restore #0 move .*refused with patch_conflict .*order_key/)("nightly 2026-12-01: after a top-level create, undoing the second move and then the first is not refused for order_key alone", async () => {
-    const sels = [{ kind: "move", a: 4, b: 0, c: 0 }, { kind: "move", a: 4, b: 0, c: 0 }, { kind: "createNote", a: 0, b: 0, c: 0 }];
-    const steps = [{ pick: 1, again: false, any: true }, { pick: 0, again: false, any: true }];
-    await fc.assert(
-      fc.asyncProperty(fc.constant(sels), fc.constant(steps), async (s, st) => {
-        const w = new World();
-        await w.run(s as never);
-        await restorePhase(w, st as never);
-      }),
-      { examples: [[sels, steps]], numRuns: 1, seed: PROPS_SEED },
-    );
-  }, 120_000);
-
   // ── Named cases ───────────────────────────────────────────────────────────
 
   const mkNote = async (title: string, markdown: string, parentId?: string): Promise<string> => {
@@ -991,6 +974,18 @@ const plan = fc.array(fc.record({ pick: fc.nat(30), again: fc.boolean(), any: fc
     expect((await q<{ content: string }>(`SELECT content FROM blobs WHERE hash = $1`, [hash])).rows[0]!.content).toContain("y2");
   });
 
+  // Seed 1030443853's sequence with a note beside the restored one: delete 100, bring it back, move it under 102, create a
+  // note under 102, delete 102, then restore 100's delete. 100, its child 101 and 102 come back; the new note stays in the
+  // trash, as historyRestoreTree.integration.test.ts has it ("the sibling was not part of this restore").
+  it("restoring a delete a later delete took over: the model and the database agree on what comes back", async () => {
+    const sel = (kind: Kind, a = 0): Sel => ({ kind, a, b: 0, c: 0 });
+    const w = new World();
+    await w.run([sel("delete"), sel("undelete"), sel("move"), sel("createNote", 2), sel("delete", 3)]);
+    await restorePhase(w, [{ pick: 0, again: false, any: true }]);
+    const view = await w.observe();
+    expect([100, 101, 102, 3].map((k) => view.notes[k]!.live)).toEqual([true, true, true, false]);
+  });
+
   it("events with no inverse (edges, tag creation) are refused as unsupported", async () => {
     const a = await mkNote("edge-a", "a\n");
     const b = await mkNote("edge-b", "b\n");
@@ -1044,5 +1039,162 @@ const plan = fc.array(fc.record({ pick: fc.nat(30), again: fc.boolean(), any: fc
     if (r.status === 200) expect(await bodyNow(id)).toBe("alpha\n");
     else expect(r.body.error).toBe("history_incomplete");
     expect(before).not.toBe("alpha\n");
+  });
+
+  // An undo that finds the old order_key taken gives the note a substitute key (services/orderKeys.ts keyForRestore). That is
+  // still the place the earlier event left, not somebody's later edit (services/eventRestore/place.ts).
+
+  // Nightly 2026-12-01 (seed 1452420953): move 101 to the top and back, create a top-level note, undo the two moves.
+  it("nightly 2026-12-01: after a top-level create, undoing the second move and then the first works", async () => {
+    const w = new World();
+    await w.run([{ kind: "move", a: 4, b: 0, c: 0 }, { kind: "move", a: 4, b: 0, c: 0 }, { kind: "createNote", a: 0, b: 0, c: 0 }]);
+    await restorePhase(w, [{ pick: 1, again: false, any: true }, { pick: 0, again: false, any: true }]);
+    expect(w.trace.filter((line) => line.includes("→ 200"))).toHaveLength(2);
+  }, 120_000);
+
+  // Public run of 2026-12-24 (seed 649617804): move 100 under 102, move it to the top, set an attribute, move 101 under 102,
+  // undo the second move, the move of 101 and the first move.
+  it("2026-12-24: undoing two moves of a note around another note's move under the same parent works", async () => {
+    const w = new World();
+    await w.run([{ kind: "move", a: 0, b: 1, c: 0 }, { kind: "move", a: 0, b: 0, c: 0 }, { kind: "attrSet", a: 0, b: 0, c: 0 }, { kind: "move", a: 1, b: 1, c: 0 }]);
+    expect(w.ops.map((d) => d.label)).toEqual([
+      'move {"note":100,"parent":102}', 'move {"note":100,"parent":null}',
+      'attrSet {"note":100,"key":"k1","value":"v2"}', 'move {"note":101,"parent":102}',
+    ]);
+    await restorePhase(w, [{ pick: 1, again: false, any: true }, { pick: 2, again: false, any: true }, { pick: 0, again: false, any: true }]);
+    expect(w.trace.filter((line) => line.includes("→ 200"))).toHaveLength(3);
+  }, 120_000);
+
+  const placeOf = async (id: string) => (await q<{ parent_id: string | null; order_key: string }>(
+    `SELECT parent_id::text, order_key FROM content_nodes WHERE id = $1`, [id])).rows[0]!;
+
+  /** A note moved from one parent to another and back, then a second note put where it was: undoing the move back finds
+   *  the key taken. `toFirst` is the first move, `standIn` the undo that had to substitute. */
+  const substituted = async (name: string, make: (title: string, parent?: string) => Promise<string> = (title, parent) => mkNote(title, `${title}\n`, parent)) => {
+    const from = await make(`${name}-from`);
+    const to = await make(`${name}-to`);
+    const note = await make(`${name}-note`, from);
+    const other = await make(`${name}-other`, from);
+    const start = await placeOf(note);
+    await patch(note, { parent_id: to });
+    const toFirst = await lastEvent("NODE_UPDATED", note);
+    const left = await placeOf(note);
+    await patch(note, { parent_id: from });
+    const back = await lastEvent("NODE_UPDATED", note);
+    await patch(other, { parent_id: to });
+    expect((await placeOf(other)).order_key).toBe(left.order_key);
+    const standIn = await restore(back);
+    expect(standIn.status).toBe(200);
+    expect((await placeOf(note)).order_key).not.toBe(left.order_key);
+    return { from, to, note, other, start, toFirst, standIn: standIn.body.restore_event_id as string };
+  };
+  const cleanly = async (eventId: string) => (await call(`/api/events/${eventId}/preview`)).body.preview.can_apply_cleanly;
+  const reorderedRefusal = async (eventId: string, note: string) => {
+    const before = await placeOf(note);
+    expect(await cleanly(eventId)).toBe(false);
+    const r = await restore(eventId);
+    expect([r.status, r.body.error]).toEqual([409, "patch_conflict"]);
+    expect(r.body.detail).toContain("order_key");
+    expect(await placeOf(note)).toEqual(before);
+  };
+
+  it("an undo's substitute key is not a later edit: the earlier move still undoes, and the preview says so", async () => {
+    const s = await substituted("sub");
+    expect(await cleanly(s.toFirst)).toBe(true);
+    expect((await restore(s.toFirst)).status).toBe(200);
+    expect(await placeOf(s.note)).toEqual(s.start);
+  });
+
+  it("a tag's place follows the same rule", async () => {
+    const s = await substituted("tag", async (title, parent) => {
+      const r = await call("/api/tags", "POST", { name: `HP${stamp}-${title}`, ...(parent ? { parent_id: parent } : {}) });
+      expect(r.status).toBe(201);
+      return r.body.id;
+    });
+    expect((await restore(s.toFirst)).status).toBe(200);
+    expect(await placeOf(s.note)).toEqual(s.start);
+  });
+
+  it("a person's reorder after the substitute is still refused without force", async () => {
+    const s = await substituted("reorder");
+    await patch(s.note, { order_key: "a5" });
+    await reorderedRefusal(s.toFirst, s.note);
+    expect((await restore(s.toFirst, { force: true })).status).toBe(200);
+    expect(await placeOf(s.note)).toEqual(s.start);
+  });
+
+  it("the substitute is carried through a later reorder that is undone again", async () => {
+    const s = await substituted("chain");
+    await patch(s.note, { order_key: "a5" });
+    expect((await restore(await lastEvent("NODE_UPDATED", s.note))).status).toBe(200);
+    expect((await restore(s.toFirst)).status).toBe(200);
+    expect(await placeOf(s.note)).toEqual(s.start);
+  });
+
+  it("a redo stands as a later move until it is undone too", async () => {
+    const s = await substituted("redo");
+    const redo = await restore(s.standIn);
+    expect(redo.status).toBe(200);
+    const refused = await restore(s.toFirst);
+    expect([refused.status, refused.body.error]).toEqual([409, "patch_conflict"]);
+    expect((await restore(redo.body.restore_event_id)).status).toBe(200);
+    expect((await restore(s.toFirst)).status).toBe(200);
+    expect(await placeOf(s.note)).toEqual(s.start);
+  });
+
+  // Found by seed 649617804 once the substitute was understood: moved in, out and in again, onto the same key.
+  it("a later move that lands on the same key still stands: the first move is refused, the last one undoes", async () => {
+    const from = await mkNote("again-from", "from\n");
+    const to = await mkNote("again-to", "to\n");
+    const note = await mkNote("again-note", "note\n", from);
+    const start = await placeOf(note);
+    await patch(note, { parent_id: to });
+    const first = await lastEvent("NODE_UPDATED", note);
+    const inTo = await placeOf(note);
+    await patch(note, { parent_id: from });
+    await patch(note, { parent_id: to });
+    const last = await lastEvent("NODE_UPDATED", note);
+    expect(await placeOf(note)).toEqual(inTo);
+    await reorderedRefusal(first, note);
+    // a save that re-sends the key it has places nothing
+    await patch(note, { title: `HP${stamp}-again-renamed`, order_key: inTo.order_key });
+    expect((await restore(last)).status).toBe(200);
+    expect(await placeOf(note)).toEqual(start);
+  });
+
+  // A key written with no event of this log (another device's write merged in) is somebody's placement: never taken back silently.
+  it("a key that no event here wrote is not taken for the substitute, nor is one that was undone over", async () => {
+    const s = await substituted("foreign");
+    await seedQ(`UPDATE content_nodes SET order_key = 'a7' WHERE id = $1`, [s.note]);
+    await reorderedRefusal(s.toFirst, s.note);
+    // the same key underneath a later reorder here: undoing that reorder gives it back, and it stays somebody's placement
+    await patch(s.note, { order_key: "a8" });
+    expect((await restore(await lastEvent("NODE_UPDATED", s.note))).status).toBe(200);
+    await reorderedRefusal(s.toFirst, s.note);
+  });
+
+  // Undoing a later move into a group whose keys were all rewritten since (a respace, services/orderKeys.ts) cannot put the old key
+  // back; that undo still records the key the note keeps, so the earlier move sees the later one taken back and undoes too.
+  it("after a respace voids a later move's key, undoing it and then the earlier move works, and the preview says so", async () => {
+    const p0 = await mkNote("respace-p0", "p0\n");
+    const p1 = await mkNote("respace-p1", "p1\n");
+    const p2 = await mkNote("respace-p2", "p2\n");
+    await mkNote("respace-s0", "s0\n", p0);
+    const note = await mkNote("respace-note", "note\n", p0);
+    const start = await placeOf(note);
+    await patch(note, { parent_id: p1 });
+    const earlier = await lastEvent("NODE_UPDATED", note);
+    await patch(note, { parent_id: p2 });
+    const later = await lastEvent("NODE_UPDATED", note);
+    const other = await mkNote("respace-other", "other\n", p2);
+    await patch(other, { order_key: `a0${"V".repeat(80)}` });
+    expect((await q(`SELECT 1 FROM domain_events WHERE workspace_id = $1 AND payload->'order_respaced'->>'parent_id' = $2`, [workspaceId, p2])).rows,
+      "the group under p2 was respaced").toHaveLength(1);
+    expect((await restore(later)).status).toBe(200);
+    expect((await placeOf(note)).parent_id).toBe(p1);
+    expect(await cleanly(earlier)).toBe(true);
+    const r = await restore(earlier);
+    expect([r.status, r.body.error]).toEqual([200, undefined]);
+    expect(await placeOf(note)).toEqual(start);
   });
 });

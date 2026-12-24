@@ -1,7 +1,7 @@
 # 部署、回滾與備份（VPS）
 
 > 狀態：現行（最後確認 2026-11-01）
-> 涵蓋：scripts/maps/build-basemap.sh, scripts/deploy-vps.sh, scripts/backup-vps.sh, scripts/restore-vps.sh, scripts/restore-drill.sh, scripts/join-dry-run.sh, packages/frontend/e2e/probe/prod-probe.mjs, packages/frontend/e2e/probe/probeLib.mjs
+> 涵蓋：scripts/maps/build-basemap.sh, scripts/deploy-vps.sh, scripts/backup-vps.sh, scripts/restore-vps.sh, scripts/rescue.sh, scripts/restore-drill.sh, scripts/join-dry-run.sh, packages/frontend/e2e/probe/prod-probe.mjs, packages/frontend/e2e/probe/probeLib.mjs
 
 何時讀：要部署到正式 VPS、回滾、做或還原備份，或正式站／localhost 連不上、登入出現 `INVALID_ORIGIN` 時。
 每次部署在 docs/deploy-log.md（未隨公開庫附上） 加一列。以下流程整理自 2026-09-28～10-22 的實際部署紀錄
@@ -263,6 +263,29 @@
 - **複本不含 `.env`**（下面「`ONDEN_SECRET_KEY` 與備份分管」）：新主機要重新產生密碼，存著的 AI 金鑰要重新貼上。
 - 裝在電腦上的是 `~/.local/bin/onden-pull-backup`，一份複製：改了腳本要再 `install -m 755 scripts/pull-backup.sh ~/.local/bin/onden-pull-backup`。自我測試：`scripts/pull-backup-selftest.sh`。
 - 伺服器上的每日備份從留 1 份改成留 7 份（`shared/.env` 的 `BACKUP_KEEP=7`，2026-12-24）。
+
+## 整台伺服器不見時：`scripts/rescue.sh`
+
+照順序做，在擁有者的電腦、repo 裡。**先確認舊主機是關著的**（或服務停掉）：它回來時是另一台照常收寫入、送推播的伺服器，不要兩台一起開。
+
+1. 準備一台新的、空的 Linux（4 GB 記憶體以上）：裝 Docker 與 compose 外掛（`curl -fsSL https://get.docker.com | sh`），讓你的帳號不用 sudo 就能用（`sudo usermod -aG docker <帳號>`，重新登入），
+   `sudo install -d -o <帳號> /srv/onden`。在電腦上手動 `ssh <主機>` 一次，確認不用打密碼。
+2. 從密碼管理器把備份鑰匙存成一個檔。
+3. `git pull`，然後：`scripts/rescue.sh <主機> <鑰匙檔> [複本資料夾] [--url https://之後的網址]`。不給資料夾就用最新的一份。
+4. **失敗了就照它說的修，再跑同一行。** 伺服器啟動之前失敗：下一次會重新放一次複本，所以那台還不能用。啟動之後（畫面會說）：之後再跑只啟動和檢查，不再放任何東西，換別的複本會被拒絕。
+   「已啟動」的記號是 `/srv/onden/rescue.opened` 裡寫著複本的時間（先寫旁邊的 `.new` 再改名；空的檔當作沒有，`deploy-vps.sh install` 同樣判斷）。
+   不是 `rescue.sh` 啟動的（手動 `docker compose up`、一般部署）沒有記號，所以有 backend 容器（不是一次性的 `run`）就拒絕放回；
+   重新放附件前，附件資料夾原有的東西搬到 `/srv/onden/rescue-aside/<時間>/`，和 `restore.sh` 留下的 `onden_before_restore_*` 資料庫一起列在最後的清單。
+5. 照最後印出的清單做完（網址、各裝置重新登入、AI 金鑰、行事曆、推播、`.env` 裡自己加過的設定），刪掉鑰匙檔。
+
+它做什麼：動手前先確認鑰匙打得開、複本和伺服器當時的雜湊相同、要裝的版本不比備份舊（備份裡有哪些 migration，這份 checkout 都要有）、目標是空的且夠大；
+再用 `deploy-vps.sh install` 裝好（`/srv/onden` 的版面和正式站一樣，`.env` 是新產生的密碼），用 `restore.sh` 放回資料庫、放回附件，比對筆記／事件／版本數與附件，打開一個附件比對內容。
+
+- 看得懂的內容不寫到你電腦的磁碟。在新主機上，資料庫傾印檔會暫時寫成檔案（`restore.sh` 要讀兩次；只有 ssh 使用者讀得到；收檔案的那支伺服器端腳本結束時刪掉，失敗或斷線也一樣，只有那一刻主機斷電才會留到下一次跑）。
+- **備份之後寫的東西沒有。** 哪台裝置上還看得到較新的內容，登入前先抄出來。
+- 之後部署要把 `ONDEN_VPS_HOST`、`ONDEN_VPS_URL` 指到新主機。`deploy-vps.sh switch` 的部署前備份（`shared/backup.sh`）用 `sudo docker`，新主機要給免密碼 sudo。
+- `deploy-vps.sh install` 只用在新主機（一定要給 `ONDEN_VPS_HOST`），不做公開庫比對與每夜演練的檢查。
+- 自我測試：`scripts/rescue-selftest.sh`（兩台拋棄式的「主機」，合成資料，走完整條路）。
 
 ## 地圖的底圖（可選；功能「地圖」開了才用得到）
 

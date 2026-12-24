@@ -32,6 +32,9 @@
 .note-ai-text.obsidian-preview li::marker { color: var(--ac-accent); }
 .note-ai-text .katex-display { max-width: 100%; overflow-x: auto; padding: var(--ac-space-4) 0; margin: var(--ac-space-4) 0; }
 .note-ai-text .katex-display > .katex { width: max-content; min-width: 100%; }
+/* The panel is narrow: the player's "step n of m · title" takes a line of its own above the buttons. */
+.note-ai-text .md-steps-bar { flex-wrap: wrap; }
+.note-ai-text .md-steps-status { order: -1; flex-basis: 100%; white-space: normal; }
 .note-ai-text > :first-child { margin-top: 0; }
 .note-ai-text > :last-child { margin-bottom: 0; }
 .note-ai-step { margin: 0; font-size: var(--ac-fs-caption); color: var(--ac-muted); }

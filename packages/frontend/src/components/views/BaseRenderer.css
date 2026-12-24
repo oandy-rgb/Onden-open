@@ -2,12 +2,8 @@
 
 .base-renderer-error {
   font-size: var(--ac-fs-small);
-  color: var(--ac-muted);
-  padding: var(--ac-space-5) 0;
   text-align: center;
-}
-
-.base-renderer-error {
+  white-space: normal; /* a block draws inside a <pre>: the sentence wraps, not scrolls */
   color: var(--ac-danger);
   background: var(--ac-danger-soft);
   border-radius: var(--ac-radius-md);

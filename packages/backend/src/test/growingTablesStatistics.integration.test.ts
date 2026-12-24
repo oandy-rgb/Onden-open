@@ -25,8 +25,11 @@ async function world(name: string): Promise<{ node: RealNode; world: SourceWorld
   return { node, world: await buildSourceWorld(node) };
 }
 
-/** content_nodes as if never analyzed (what a new table has): stale by the rule, whatever its size. The test role owns the catalog. */
+/** content_nodes as if never analyzed (what a new table has): stale by the rule, whatever its size. The test role owns the catalog.
+ *  Autovacuum leaves the table alone in this node's own database: it also writes reltuples (its runs are not in analyze_count),
+ *  and then the last test saw statistics no write here had made. */
 async function forgetStatistics(): Promise<void> {
+  await q(`ALTER TABLE content_nodes SET (autovacuum_enabled = false)`);
   await q(`UPDATE pg_class SET reltuples = -1, relpages = 0 WHERE relname = 'content_nodes' AND relnamespace = 'public'::regnamespace AND relkind = 'r'`);
 }
 

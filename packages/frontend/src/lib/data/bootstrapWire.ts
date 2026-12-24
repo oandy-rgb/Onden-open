@@ -10,6 +10,7 @@
 import type { Bootstrap } from "../api";
 import {
   BOOTSTRAP_WIRE_VERSION, WIRE_DICT_LISTS, WIRE_DICT_SCALARS, WIRE_NODE_DEFAULTS, WIRE_NODE_NULLABLE,
+  appendAll,
 } from "@onden/markdown/contract";
 
 /** Sent by fetchBootstrap as `X-Onden-Bootstrap`. An older server does not know
@@ -78,7 +79,7 @@ export function decodeBootstrapWire(data: Bootstrap): Bootstrap {
       });
     }
   }
-  attributes.push(...(wire.attributes ?? []));
+  appendAll(attributes, wire.attributes ?? []);
 
   const { wire: _wire, dict: _dict, attribute_groups: _groups, ...rest } = wire;
   return { ...rest, nodes, attributes } as unknown as Bootstrap;

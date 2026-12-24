@@ -56,6 +56,8 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   task_line_not_found: "This task's line is no longer in its note, so nothing was deleted. Reopen the note and try again.",
   browser_app_unavailable: "The local edition doesn't have this feature.",
   view_not_found: "This view no longer exists, or you can't see it.",
+  base_block_unreadable: "This base file can't be read. Check its view settings.",
+  base_block_too_big: "This query is too large. Use at most 100 conditions, 20 levels of groups, 10 notes in file.hasLink and 20,000 characters.",
   view_layout_not_for_tags: "Only notes can have this view.",
   view_layout_not_changeable: "This view can't be turned into the Content tab.",
   view_module_tag: "This tag is a view. Add it as a tab on a tag's page, not to a note.",

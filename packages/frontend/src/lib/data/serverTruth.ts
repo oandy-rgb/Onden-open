@@ -92,7 +92,7 @@ export async function settleNodeToServer(id: string, setData: SetData): Promise<
     outcome = await readServerNode(id, (taken) => {
       // Where the note is (not its text).
       setData((state) => patchNode(state, id, { parent_id: taken.parent_id ?? null, order_key: taken.order_key, order_stamp: taken.order_stamp, ...(taken.hidden === undefined ? {} : { hidden: taken.hidden }) }));
-    });
+    }, { holdsWriteLane: true });
   } catch (error) {
     // The server answered that the note is not there for this person (gone, or not readable).
     if (error instanceof ApiError && [403, 404, 410].includes(error.status)) {
@@ -113,8 +113,10 @@ export async function settleNodeToServer(id: string, setData: SetData): Promise<
  *  (ApiError for an answer that refuses). A read taken before an acknowledged write is asked again while new writes wait
  *  (holdWrites), ASK_AGAIN_AT_MOST times at most; still refused, or an ask again that did not come back, a sync a little
  *  later reads the note again (syncEngine readAgain). Read below what this device knew when it was asked for ("lost":
- *  the server went back), the sync is asked for at once: it judges by its own answer and rebuilds. */
-async function readServerNode(id: string, toStore: (row: ContentNode) => void): Promise<AnswerOutcome> {
+ *  the server went back), the sync is asked for at once: it judges by its own answer and rebuilds.
+ *  `holdsWriteLane`: the caller is inside a write's turn (a refusal being settled), so the first ask has the read
+ *  deadline too; a request that never answers would otherwise stop every write behind it. */
+async function readServerNode(id: string, toStore: (row: ContentNode) => void, { holdsWriteLane = false } = {}): Promise<AnswerOutcome> {
   let release: (() => void) | undefined;
   try {
     for (let attempt = 1; ; attempt++) {
@@ -126,7 +128,7 @@ async function readServerNode(id: string, toStore: (row: ContentNode) => void): 
         serverId = headers.get(READ_SERVER_HEADER) ?? undefined;
       } });
       // An ask again holds every new write (holdWrites below): it has the read deadline, so a stuck GET cannot hold them.
-      const value = attempt === 1 ? await read() : await readWithDeadline(read);
+      const value = attempt === 1 && !holdsWriteLane ? await read() : await readWithDeadline(read);
       const outcome = await takeAnswer({
         head, serverId, asked,
         toCopy: async () => {

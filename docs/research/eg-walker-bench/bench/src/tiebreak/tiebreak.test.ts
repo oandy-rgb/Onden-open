@@ -8,10 +8,14 @@ import { DATA_DIR, loadTrace } from "../traces.js";
 import { BROKEN, RULES, buildOpLog, replay, withRule } from "./variantEngine.js";
 import { buildRealSeqLog, loadRaw, type SeqTxn } from "./realSeq.js";
 import { convergence, interleaving, type Typing } from "./props.js";
+import { seedFrom } from "../../../../../../scripts/lib/testSeed.mjs";
 
 const RECOMMENDED = RULES.maxAsc;
 const haveData = existsSync(join(DATA_DIR, "git-makefile-raw.json"));
 const N = Number(process.env.TIEBREAK_N ?? 150);
+// 每次新的起始種子（重放：TIEBREAK_SEED=<印出的種子> TIEBREAK_N=1）。
+const FIRST = seedFrom("TIEBREAK_SEED");
+console.log(`[tiebreak] 起始種子 ${FIRST}`);
 
 test("最小重現：同一個 agent 在兩條並行分支，先後取決於真實 seq；把 seq 照到達順序重編就會顛倒", () => {
   const txn = (seqStart: number, ch: string, start: number): SeqTxn => ({ agent: "A", seqStart, start, parents: [], ops: [[0, 0, ch]] });
@@ -51,11 +55,11 @@ test("git-makefile：反過來（大的在左）重放不出預期文字——�
 
 for (const [name, rule] of [["推薦（FugueMax＋升冪）", RULES.maxAsc], ["Fugue 右父＋升冪（原型現況）", RULES.fugueAsc]] as const) {
   test(`性質：任意送達順序收斂（${name}，${N} 個種子）`, () => {
-    for (let seed = 1; seed <= N; seed++) { const r = convergence(seed, rule); assert.ok(r.ok, `seed=${seed} ${r.why}`); }
+    for (let seed = FIRST; seed < FIRST + N; seed++) { const r = convergence(seed, rule); assert.ok(r.ok, `seed=${seed} ${r.why}`); }
   });
   const kinds: Typing[][] = [["forward", "forward"], ["backward", "backward"], ["forward", "backward"], ["inside", "inside"], ["block", "forward", "backward"], ["forward", "forward", "forward"], ["inside", "backward", "forward"]];
   test(`性質：同一點兩段以上的多字插入不交錯（${name}）`, () => {
-    for (const ty of kinds) for (let seed = 1; seed <= N; seed++) {
+    for (const ty of kinds) for (let seed = FIRST; seed < FIRST + N; seed++) {
       const r = interleaving(seed, rule, ty);
       assert.ok(r.ok, `${ty.join("+")} seed=${seed} ${r.text}`);
     }
@@ -65,8 +69,8 @@ for (const [name, rule] of [["推薦（FugueMax＋升冪）", RULES.maxAsc], ["F
 test("測試有檢出力：故意寫壞的規則（看到達順序、不跳過別人子樹）會被抓到", () => {
   for (const [name, rule] of Object.entries(BROKEN)) {
     let failed = 0;
-    for (let seed = 1; seed <= 60; seed++) if (!convergence(seed, rule).ok) failed++;
-    for (let seed = 1; seed <= 60; seed++) if (!interleaving(seed, rule, ["forward", "backward"]).ok) failed++;
+    for (let seed = FIRST; seed < FIRST + 60; seed++) if (!convergence(seed, rule).ok) failed++;
+    for (let seed = FIRST; seed < FIRST + 60; seed++) if (!interleaving(seed, rule, ["forward", "backward"]).ok) failed++;
     assert.ok(failed > 0, `${name} 應該至少有一個失敗`);
   }
 });

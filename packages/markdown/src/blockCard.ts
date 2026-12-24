@@ -18,6 +18,7 @@ import { parseBlocks, type AnchorAt, type ParsedBlock } from "./blocks.js";
 import { plainInline, stripLineMarker } from "./plainText.js";
 import { blockText, blocksOf } from "./linkContext.js";
 import { ellipsize } from "./graphemes.js";
+import { lowest } from "./appendAll.js";
 
 export type BlockCardSides = { front: string; back: string };
 
@@ -74,7 +75,7 @@ function stripMarker(line: string): string {
 /** Lines with their shared leading indentation removed. */
 function dedent(lines: string[]): string[] {
   const indents = lines.filter((l) => l.trim()).map((l) => l.match(/^[ \t]*/)![0].length);
-  const cut = indents.length ? Math.min(...indents) : 0;
+  const cut = indents.length ? lowest(Infinity, indents) : 0;
   return lines.map((l) => l.slice(Math.min(cut, l.match(/^[ \t]*/)![0].length)));
 }
 

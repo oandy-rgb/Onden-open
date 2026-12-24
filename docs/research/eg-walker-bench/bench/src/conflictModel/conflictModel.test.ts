@@ -3,14 +3,14 @@
 // 紅了是發現：照實寫進 findings，不要放寬性質讓它變綠。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomInt } from "node:crypto";
 import { Node } from "./model.js";
 import { describe as describeScenario, genScenario, paragraphCase, runScenario, shrink, type Failure, type Prop, type Stats } from "./scenario.js";
 import type { Variant } from "./model.js";
 import type { PatchOp } from "../types.js";
+import { seedFrom } from "../../../../../../scripts/lib/testSeed.mjs";
 
 const N = Number(process.env.CONFLICT_N ?? 1000);
-const BASE = process.env.CONFLICT_SEED !== undefined ? Number(process.env.CONFLICT_SEED) : randomInt(1, 2 ** 31 - 2 * N);
+const BASE = seedFrom("CONFLICT_SEED");
 const CONTROL_SEEDS = Number(process.env.CONFLICT_CONTROL_N ?? 300);
 const replayHint = (seed: number) => `CONFLICT_SEED=${seed} CONFLICT_N=1 npm run test:conflict`;
 console.log(`[conflict] 起始種子 ${BASE}，種子 ${BASE}..${BASE + N - 1}（共 ${N} 個）`);

@@ -97,6 +97,8 @@ const T = {
   tasks: "a recurring task whose next occurrence another device made has made it here too",
   triggers: "the triggers on domain_events take a received event as a local one",
   restore: "a note a failed or a running restore wrote, changed on another device since, is kept as new work",
+  place: "undoing an earlier move here never writes over a place another device gave the note since, also on the same key or by its parent alone",
+  respace: "a sibling group another device respaced is recorded here as respaced: an earlier key of the old numbering is not written back",
 } as const;
 
 /**
@@ -107,6 +109,9 @@ const T = {
  */
 const RECEIVED_EVENT_READERS: Readonly<Record<string, ReaderAnswer>> = {
   // ---- 拒絕 -------------------------------------------------------------------------------------------------------------------------------------------------
+  "services/eventRestore/place.ts": { answer: "處理", test: T.place,
+    why: "a received change of the note's parent or order is a placement that stands (no undo here takes it back), though it carries no key: only `fields`. "
+      + "A respace it took is recorded as `order_respaced` (services/receivedEvents.ts), so withoutStalePlace reads it as a local one (the respace test)" },
   "services/eventRestore/restore.ts": { answer: "拒絕", test: T.list,
     why: "its inverse was never recorded here: restoreBlockedReason refuses `made_elsewhere` before anything is read or written (a person restores a version instead)" },
   // ---- 忽略 -------------------------------------------------------------------------------------------------------------------------------------------------
@@ -578,6 +583,123 @@ describe.skipIf(!isTestDatabase())("every reader of domain_events answers a rece
   // for all of them (the next test then reads a closed database, and what the beforeAll took has no node left to end it).
   describe("each on a pair of its own", () => {
     afterEach(closeAll);
+
+    const placeOn = (p: Peer, id: string) => onNode(p.node, async () => (await q<{ parent_id: string | null; order_key: string }>(
+      `SELECT parent_id::text, order_key FROM content_nodes WHERE id = $1`, [id])).rows[0]!);
+    const lastMove = (p: Peer, id: string) => onNode(p.node, async () => (await q<{ id: string }>(
+      `SELECT id::text FROM domain_events WHERE workspace_id = $1 AND target_id = $2 AND event_type = 'NODE_UPDATED' ORDER BY domain_events.id DESC LIMIT 1`, [p.ws, id])).rows[0]!.id);
+    const undo = (p: Peer, eventId: string) => onNode(p.node, async () => {
+      const r = await restoreEvent(eventId, { actor: p.owner, workspaceId: p.ws }) as { code?: string; detail?: string; restored?: boolean };
+      await awaitAllDispatchers();
+      return r;
+    });
+
+    it(T.place, async () => {
+      const { a, b } = await pair();
+      const [from, to] = [await note(a, "From", "from\n"), await note(a, "To", "to\n")];
+      const child = async (title: string) => {
+        const id = await note(a, title, `${title}\n`);
+        await write(a, "PATCH", `/api/nodes/${id}`, { parent_id: from });
+        return id;
+      };
+      const [again, reparented, renamedThere] = [await child("Moved again"), await child("Reparented"), await child("Renamed")];
+      await exchange(a, b);
+      // B's own moves: into another parent, and two reorders
+      await write(b, "PATCH", `/api/nodes/${again}`, { parent_id: to });
+      const moveIn = await lastMove(b, again);
+      await write(b, "PATCH", `/api/nodes/${reparented}`, { order_key: "a7" });
+      const reorder = await lastMove(b, reparented);
+      await write(b, "PATCH", `/api/nodes/${renamedThere}`, { order_key: "a8" });
+      const kept = await lastMove(b, renamedThere);
+      await exchange(b, a);
+      const [onKey, byParent] = [await placeOn(b, again), await placeOn(b, reparented)];
+      // A moves the first out and back onto the same key, the second to another parent under the same key, and only renames the third
+      await write(a, "PATCH", `/api/nodes/${again}`, { parent_id: from });
+      await write(a, "PATCH", `/api/nodes/${again}`, { parent_id: to, order_key: onKey.order_key });
+      await write(a, "PATCH", `/api/nodes/${reparented}`, { parent_id: to, order_key: "a7" });
+      await write(a, "PATCH", `/api/nodes/${renamedThere}`, { title: "Renamed on A" });
+      await exchange(a, b);
+      expect(await placeOn(b, again), "same place as B's move left").toEqual(onKey);
+      expect(await placeOn(b, reparented), "same key, another parent").toEqual({ parent_id: to, order_key: byParent.order_key });
+      for (const [id, eventId] of [[again, moveIn], [reparented, reorder]] as const) {
+        const before = await placeOn(b, id);
+        const r = await undo(b, eventId);
+        expect([r.code, r.detail?.includes("order_key")]).toEqual(["patch_conflict", true]);
+        expect(await placeOn(b, id), "A's place stays").toEqual(before);
+      }
+      expect((await undo(b, kept)).restored, "a received rename placed nothing").toBe(true);
+    }, 600_000);
+
+    it(T.respace, async () => {
+      const { a, b } = await pair();
+      const parent = await note(a, "Group", "group\n");
+      const child = async (title: string, key: string) => {
+        const id = await note(a, title, `${title}\n`);
+        await write(a, "PATCH", `/api/nodes/${id}`, { parent_id: parent, order_key: key });
+        return id;
+      };
+      const [m, o, n] = [await child("m", "a1V"), await child("o", "a2V"), await child("n", "a5")];
+      await exchange(a, b);
+      await write(b, "PATCH", `/api/nodes/${n}`, { order_key: "a0" });
+      const toFirst = await lastMove(b, n);
+      await exchange(b, a);
+      // a key too long on A: the whole group is renumbered, and n's new key happens to be the one it had
+      await write(a, "PATCH", `/api/nodes/${o}`, { order_key: `a2${"V".repeat(40)}` });
+      expect([(await placeOn(a, n)).order_key, (await placeOn(a, m)).order_key], "A respaced").toEqual(["a0", "a1"]);
+      const taken = (await receivedAbout(b, n)).length;
+      await exchange(a, b);
+      expect((await placeOn(b, m)).order_key, "B took the respace").toBe("a1");
+      expect((await receivedAbout(b, n)).length, "nothing of n itself arrived with it").toBe(taken);
+      expect((await undo(b, toFirst)).code, "the old key is of the old numbering").toBe("already_in_state");
+      expect((await placeOn(b, n)).order_key).toBe("a0");
+    }, 600_000);
+
+    // One write that touches several siblings is no respace: the other device's earlier places stay undoable as before.
+    it("a tag merge taken from another device is no respace: an earlier reorder here still goes back", async () => {
+      const { a, b } = await pair();
+      const tag = async (name: string, parent?: string) => (await write(a, "POST", "/api/tags", { name, ...(parent ? { parent_id: parent } : {}) })).id as string;
+      const [target, source] = [await tag("Target"), await tag("Source")];
+      await tag("c1", source); await tag("c2", source); await tag("k0", target);
+      const k = await tag("k", target);
+      const k2 = await tag("k2", target);
+      for (const [id, key] of [[k, "a1"], [k2, "a2"]] as const) await write(a, "PATCH", `/api/nodes/${id}`, { order_key: key });
+      await exchange(a, b);
+      const start = await placeOn(b, k);
+      await write(b, "PATCH", `/api/nodes/${k}`, { order_key: "a9" });
+      const reorder = await lastMove(b, k);
+      await exchange(b, a);
+      await write(a, "POST", `/api/tags/${source}/merge`, { target_id: target });
+      await exchange(a, b);
+      expect((await undo(b, reorder)).restored).toBe(true);
+      expect(await placeOn(b, k)).toEqual(start);
+    }, 600_000);
+
+    it("two notes placed by one write are no respace: an earlier move here goes back to its own place", async () => {
+      const { a, b } = await pair();
+      const [parent, other] = [await note(a, "Group", "group\n"), await note(a, "Other", "other\n")];
+      const child = async (title: string, key: string) => {
+        const id = await note(a, title, `${title}\n`);
+        await write(a, "PATCH", `/api/nodes/${id}`, { parent_id: parent, order_key: key });
+        return id;
+      };
+      const [x, y, k] = [await child("x", "a0"), await child("y", "a1"), await child("k", "a2")];
+      await exchange(a, b);
+      const start = await placeOn(b, k);
+      await write(b, "PATCH", `/api/nodes/${k}`, { parent_id: other });
+      const move = await lastMove(b, k);
+      await exchange(b, a);
+      await onNode(a.node, async () => {
+        await withEventTransaction(a.ws, async () => {
+          await updateNode(a.ws, x, { order_key: "a5" }, { actor: a.owner });
+          await updateNode(a.ws, y, { order_key: "a6" }, { actor: a.owner });
+        });
+        await awaitAllDispatchers();
+      });
+      await exchange(a, b);
+      expect((await placeOn(b, y)).order_key, "B took the write").toBe("a6");
+      expect((await undo(b, move)).restored).toBe(true);
+      expect(await placeOn(b, k)).toEqual(start);
+    }, 600_000);
 
     it(T.review, async () => {
       let agent!: ActorCtx;

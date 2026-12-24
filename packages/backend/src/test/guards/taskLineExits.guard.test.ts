@@ -30,7 +30,6 @@ const OUTWARD = [
 const RAW_READS: Record<string, string> = {
   "modules/website/publishing/excerptEmbeds.ts": "quotes an excerpt block (a quote and its source line, @onden/markdown excerpt.ts), not a task line",
   "modules/website/publishing/publishedSet.ts": "only asks whether a note's text is blank",
-  "modules/website/publishing/queryBlocks.ts": "evaluates a query over notes; what it lists is titles and fields, not the text",
   "services/agentTools/getAttachment.ts": "only checks that the text names the media asked for; no text is returned",
   "services/agentTools/readableNote.ts": "the lookup getNode and getSlides share; each shows the text through taskLinesShown",
   "services/aiSessionStart.ts": "the selection is found in the stored text to be replaced there (a write's base), not shown",

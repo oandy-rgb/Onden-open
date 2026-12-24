@@ -25,6 +25,7 @@ export default defineConfig({
       // three-way body merge and its diff
       "src/test/bodyMerge.test.ts",
       "src/test/bodyMergeAdjacent.test.ts",
+      "src/test/bodyMergeCounts.test.ts",
       "src/test/bodyMergeEdges.test.ts",
       "src/test/bodyMergeMoves.test.ts",
       "src/test/bodyMergeSameLine.test.ts",

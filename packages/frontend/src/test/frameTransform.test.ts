@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { pageEngine } from "./helpers/pageEngine";
 import { act, renderHook } from "@testing-library/react";
 import { PAGE_TEXT_SIZES } from "@onden/markdown/page-text";
 import {
@@ -118,14 +119,10 @@ describe("InkModel.reshapeItems", () => {
 });
 
 describe("usePageClipboard.carry: one undo step for the whole frame", () => {
+  const from = { page: "page", x: 90, y: 90, w: 200, h: 200 };
   function setup() {
-    const model = new InkModel();
-    model.strokes = [stroke("a", [[100, 100, 0.5], [200, 200, 0.5]])];
-    const engine = {
-      itemsInRect: (r: { x1: number; y1: number; x2: number; y2: number }) => ({ strokeIds: model.strokes.filter((s) => s.points.some((p) => p[0] >= r.x1 && p[0] <= r.x2 && p[1] >= r.y1 && p[1] <= r.y2)).map((s) => s.id), shapeIds: [] }),
-      transformItems: (sel: { strokeIds: string[]; shapeIds: string[] }, m: FrameMap) => model.reshapeItems(new Set(sel.strokeIds), new Set(), { stroke: (s) => ({ ...s, points: s.points.map((p) => mapStrokePoint(p, m)) }), shape: (s) => s }),
-      undo: () => model.undo(), redo: () => model.redo(), historyVersion: () => model.historyVersion(),
-    };
+    const engine = pageEngine({ strokes: [stroke("a", [[100, 100, 0.5], [200, 200, 0.5]])] });
+    const model = { get strokes() { return engine.serialize().strokes; } };
     let seq = 0;
     const texts = new PageTextController({ initial: null, save: () => {}, newId: () => `tb-${++seq}` });
     const pics = new PageImagesController({ initial: null, save: () => {}, newId: () => `pic-${++seq}` });
@@ -133,12 +130,12 @@ describe("usePageClipboard.carry: one undo step for the whole frame", () => {
     pics.addImage("page", { x: 140, y: 140, w: 40, h: 40, src: "/api/media/m1", alt: "a" });
     texts.addBox("page", { x: 700, y: 700, w: 100, text: "outside" });
     const hook = renderHook(() => usePageClipboard({
-      session: { engineOf: () => engine as never }, texts, pics, panel: { current: null }, readOnly: false,
+      session: { engineOf: () => engine }, texts, pics, panel: { current: null }, readOnly: false,
       mainVisiblePage: () => null, pageSize: () => PAGE, onPasted: () => {},
     }));
+    act(() => hook.result.current.setFrame(from));
     return { hook, model, texts, pics };
   }
-  const from = { page: "page", x: 90, y: 90, w: 200, h: 200 };
 
   it("moves ink, text and picture together; nothing outside the frame moves; undo is one step each way", () => {
     const { hook, model, texts, pics } = setup();
@@ -173,6 +170,7 @@ describe("usePageClipboard.carry: one undo step for the whole frame", () => {
 
   it("does nothing for an empty frame", () => {
     const { hook } = setup();
+    act(() => hook.result.current.setFrame({ page: "page", x: 800, y: 1000, w: 100, h: 100 }));
     act(() => { expect(hook.result.current.carry({ page: "page", x: 800, y: 1000, w: 100, h: 100 }, { page: "page", x: 800, y: 1100, w: 100, h: 100 })).toBe(false); });
   });
 });

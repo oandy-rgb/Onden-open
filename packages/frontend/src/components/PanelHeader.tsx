@@ -27,7 +27,7 @@ export default function PanelHeader({ icon, title, onClose, closeAs = "text", ch
 }) {
   const t = useT();
   const phone = useIsMobile();
-  const heading = <h2 className="panel-header-title">{icon}{title}</h2>;
+  const heading = <h2 className="panel-header-title phone-page-title">{icon}{title}</h2>;
   if (phone) {
     return (
       <div className="panel-header compact panel-header--phone">

@@ -69,6 +69,44 @@ export function shiftIntoView(bounds: InkRect, view: InkRect, page: { width: num
   return { dx: Math.round(left - bounds.x1), dy: Math.round(top - bounds.y1) };
 }
 
+/** The part of a page on screen, in page units: what a zoomed, scrolled view really shows (both directions).
+ *  `view` and `page` are client rects of the scrolling element and of the page. */
+export function visibleRect(
+  view: { top: number; bottom: number; left: number; right: number },
+  page: { top: number; bottom: number; left: number; width: number },
+  pageWidth: number,
+): InkRect {
+  const unit = pageWidth / (page.width > 0 ? page.width : pageWidth);
+  const x1 = Math.max(0, (view.left - page.left) * unit), y1 = Math.max(0, (view.top - page.top) * unit);
+  return {
+    x1, y1,
+    x2: Math.max(x1, Math.min(pageWidth, (view.right - page.left) * unit)),
+    y2: Math.max(y1, (Math.min(view.bottom, page.bottom) - page.top) * unit),
+  };
+}
+
+/** Space between an original and the copy put beside it (page units). */
+const BESIDE_GAP = 40;
+
+/** `shift` if the copy it gives clears the original (`bounds`); else the move that puts the copy under, right of,
+ *  left of or over it: the first of these that is wholly visible, else the first wholly on the page. */
+export function besideOriginal(
+  bounds: InkRect, shift: { dx: number; dy: number }, view: InkRect, page: { width: number; height: number },
+): { dx: number; dy: number } {
+  const at = (s: { dx: number; dy: number }): InkRect => ({ x1: bounds.x1 + s.dx, y1: bounds.y1 + s.dy, x2: bounds.x2 + s.dx, y2: bounds.y2 + s.dy });
+  if (!overlaps(at(shift), bounds)) return shift;
+  const w = bounds.x2 - bounds.x1, h = bounds.y2 - bounds.y1;
+  const choices = [
+    { dx: shift.dx, dy: Math.ceil(h + BESIDE_GAP) }, { dx: Math.ceil(w + BESIDE_GAP), dy: shift.dy },
+    { dx: -Math.ceil(w + BESIDE_GAP), dy: shift.dy }, { dx: shift.dx, dy: -Math.ceil(h + BESIDE_GAP) },
+  ];
+  const within = (r: InkRect, box: InkRect) => r.x1 >= box.x1 && r.y1 >= box.y1 && r.x2 <= box.x2 && r.y2 <= box.y2;
+  const sheet = { x1: 0, y1: 0, x2: page.width, y2: page.height };
+  return choices.find((c) => !overlaps(at(c), bounds) && within(at(c), view) && within(at(c), sheet))
+    ?? choices.find((c) => !overlaps(at(c), bounds) && within(at(c), sheet))
+    ?? { dx: shift.dx + BESIDE_GAP, dy: shift.dy + BESIDE_GAP }; // no room clear of it (it fills the page): at least visibly off it
+}
+
 /** The layers moved by (dx, dy), kept inside the page. */
 export function placeLayers(layers: PageClipLayers, dx: number, dy: number, page: { width: number; height: number }): PageClipLayers {
   const clamp = (n: number, max: number) => Math.min(Math.max(0, max), Math.max(0, n));

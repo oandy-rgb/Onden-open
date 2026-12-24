@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installTouchSplit } from "../lib/ink";
 
-type Pt = [id: number, x: number, y: number, type?: string];
+type Pt = [id: number, x: number, y: number, type?: string, target?: Element];
 
 /** `touches` = everything the browser still thinks is down; `changed` = the
  *  contacts this event is about. */
 const touchEvent = (type: string, touches: Pt[], changed: Pt[] = touches) => {
   const e = new Event(type, { bubbles: true, cancelable: true });
-  const point = ([identifier, clientX, clientY, touchType]: Pt) => ({ identifier, clientX, clientY, touchType });
+  const point = ([identifier, clientX, clientY, touchType, target]: Pt) => ({ identifier, clientX, clientY, touchType, target });
   Object.assign(e, { touches: touches.map(point), changedTouches: changed.map(point) });
   return e;
 };
@@ -91,5 +91,30 @@ describe("touch split: a finger the container never saw lift", () => {
     penOwned = false;
     send(touchEvent("touchstart", [[1, 100, 300], [2, 200, 300]]));
     expect(pinch.start).toHaveBeenCalledTimes(1);
+  });
+
+  const control = () => el.appendChild(document.createElement("button"));
+  const pen: Pt = [9, 50, 50, "stylus"];
+
+  it("a palm on a button while the pen is on the paper is cancelled and never zooms", () => {
+    penOwned = true;
+    send(touchEvent("touchstart", [pen]));
+    const first: Pt = [4, 150, 400, undefined, control()];
+    expect(send(touchEvent("touchstart", [pen, first], [first]))).toBe(true);
+    const second: Pt = [5, 250, 400, undefined, control()];
+    expect(send(touchEvent("touchstart", [pen, first, second], [second]))).toBe(true);
+    expect(pinch.start).not.toHaveBeenCalled();
+  });
+
+  it("right after the pen lifts a button takes a finger, but two contacts there do not zoom", () => {
+    penOwned = true;
+    el.dispatchEvent(Object.assign(new Event("pointerdown"), { pointerType: "pen", buttons: 1 }));
+    send(touchEvent("touchstart", [pen]));
+    send(touchEvent("touchend", [], [pen]));
+    const first: Pt = [4, 150, 400, undefined, control()];
+    const second: Pt = [5, 250, 400, undefined, control()];
+    expect(send(touchEvent("touchstart", [first]))).toBe(false);
+    expect(send(touchEvent("touchstart", [first, second], [second]))).toBe(false);
+    expect(pinch.start).not.toHaveBeenCalled();
   });
 });

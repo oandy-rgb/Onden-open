@@ -110,6 +110,14 @@ export class PageImagesController extends PageLayerStore<PageImagesDoc, ImageSel
     this.persist();
   }
 
+  /** Several pictures go together (the selection): one undo step, saved now. */
+  removeImages(pageKey: string, ids: readonly string[]): void {
+    const gone = new Set(ids);
+    if (this.readOnlyValue || !this.images(pageKey).some((image) => gone.has(image.id))) return;
+    this.change(pageKey, (images) => images.filter((image) => !gone.has(image.id)));
+    this.persist();
+  }
+
   select(pageKey: string, id: string): void {
     const now = this.selection;
     if (now && now.pageKey === pageKey && now.id === id) return;

@@ -26,7 +26,6 @@ const ZERO_EDGE_OK: Record<string, string> = {
   "components/ui/ui.css .pane-resizer--inspector": "zero-height handle at the top of the pane; its strip is --ac-workspace-height tall",
   "components/ui/ui.css .ui-sheet-backdrop": "fills the window as a scrim; nothing in it is pressed",
   "lib/editorFind.css .note-find": "sticks at the top of the note's scroller (a phone's note strip, which already yields, is above it)",
-  "modules/daily/day/day.css .tg-due": "bottom of the timeline's own scroller",
   "modules/daily/day/day.css .tg-head": "head of the timeline's own scroller",
   "modules/daily/day/external/external.css .ext-allday": "inside the timeline's own scroller",
   "modules/website/phone/PhoneHomeStudio.css .ph-top": "top of .ph-studio, a scroller of its own below the bars",

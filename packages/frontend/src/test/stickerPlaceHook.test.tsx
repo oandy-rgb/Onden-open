@@ -7,6 +7,7 @@ import { PageTextController } from "../lib/pageText";
 import { placeInkClip, stickerPlacement, type InkClip } from "../lib/ink";
 import type { BoardClip } from "../lib/boardClipboard";
 import { usePageClipboard } from "../hooks/usePageClipboard";
+import { pageEngine } from "./helpers/pageEngine";
 
 vi.mock("../lib/appStore", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/appStore")>()), addToast: vi.fn() }));
 
@@ -27,21 +28,19 @@ const sticker = (width: number) => ({
 
 function setup() {
   const placed: Array<{ ink: InkClip; dx: number; dy: number }> = [];
-  const engine = {
-    pasteClip: (clip: InkClip, dx: number, dy: number) => {
-      const out = placeInkClip(clip, dx, dy, fresh);
-      placed.push({ ink: out, dx, dy });
-      return { strokeIds: out.strokes.map((s) => s.id), shapeIds: [] };
-    },
-    historyVersion: () => placed.length, undo: () => true, redo: () => true,
-  };
+  const engine = pageEngine();
+  const paste = engine.pasteClip.bind(engine);
+  vi.spyOn(engine, "pasteClip").mockImplementation((clip: InkClip, dx: number, dy: number) => {
+    placed.push({ ink: placeInkClip(clip, dx, dy, fresh), dx, dy });
+    return paste(clip, dx, dy);
+  });
   let seq = 0;
   const texts = new PageTextController({ initial: null, save: () => {}, newId: () => `tb-${++seq}` });
   const pics = new PageImagesController({ initial: null, save: () => {}, newId: () => `pic-${++seq}` });
   const onPasted = vi.fn();
   const hook = renderHook(() => usePageClipboard({
-    session: { engineOf: () => engine as never }, texts, pics, panel: { current: null }, readOnly: false, onPasted,
-    mainVisiblePage: () => ({ key: "page", view: { top: 0, bottom: 800 }, page: { top: 0, bottom: 1400, width: 1000 } }),
+    session: { engineOf: () => engine }, texts, pics, panel: { current: null }, readOnly: false, onPasted,
+    mainVisiblePage: () => ({ key: "page", view: { top: 0, bottom: 800, left: 0, right: 1000 }, page: { top: 0, bottom: 1400, left: 0, width: 1000 } }),
     pageSize: () => ({ width: 1000, height: 1400 }),
     pageAtPoint: (x, y) => (x >= 0 && x <= 1000 ? { key: "page", x, y } : null),
   }));
@@ -56,7 +55,7 @@ describe("placing a sticker on a page", () => {
     // is an estimate: lib/ink/pageClip textBoxRect), so its top-left lands at (400, 355).
     expect(placed[0]!.ink.strokes[0]!.points[0]).toEqual([400, 355]);
     expect(texts.boxes("page")).toHaveLength(1);
-    expect(hook.result.current.frame).toMatchObject({ page: "page", x: 400, y: 355 });
+    expect(hook.result.current.frame).toMatchObject({ page: "page", x: 388, y: 343 }); // the frame hugs them, with its margin
     expect(onPasted).toHaveBeenCalled();
   });
 

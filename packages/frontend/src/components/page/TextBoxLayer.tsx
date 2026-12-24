@@ -123,6 +123,7 @@ export default function TextBoxLayer({ controller, doc, pageKey, pageWidth, mode
       {interactive && selectedBox && selected && (
         <div
           className={classNames("page-text-bar", barBelow && "page-text-bar--below")}
+          data-page-control=""
           role="toolbar"
           aria-label={t("Text box")}
           // Keep the typing focus: pressing a button here must not close the box.

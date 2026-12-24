@@ -98,11 +98,11 @@ export class InkModel {
    * single undo op carrying before/after snapshots so the whole drag undoes in
    * one step.
    */
-  applyErase(after: Record<string, EraseInterval[]>, shapeIds: ReadonlySet<string> = new Set()): void {
-    if (this.readOnly) return;
+  applyErase(after: Record<string, EraseInterval[]>, shapeIds: ReadonlySet<string> = new Set()): boolean {
+    if (this.readOnly) return false;
     const ids = Object.keys(after);
     const shapes = this.shapes.filter((shape) => shapeIds.has(shape.id));
-    if (ids.length === 0 && shapes.length === 0) return;
+    if (ids.length === 0 && shapes.length === 0) return false;
     this.shapes = this.shapes.filter((shape) => !shapeIds.has(shape.id));
     const before: ErasedIntervals = {};
     const normalized: ErasedIntervals = {};
@@ -112,6 +112,7 @@ export class InkModel {
       this.erased[id] = cloneIntervals(normalized[id]);
     }
     this.record({ type: "erase", before, after: normalized, shapes });
+    return true;
   }
 
   /** Move strokes and shapes by (dx, dy) document units, as one undo step. */

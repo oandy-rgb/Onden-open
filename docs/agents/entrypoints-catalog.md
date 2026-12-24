@@ -11,7 +11,16 @@
 - 「守門」：`fe-`／`be-` 開頭是白名單規則（現況違規次數記在 `scripts/allowlist-baseline.json`，只准減少）；`guard:名稱` 是 `src/test/guards/名稱.guard.test.ts`。
 - 「為什麼」只在有人寫了才顯示：為什麼只能有一個、什麼時候用。
 
-## 介面零件（68）
+## 介面零件（69）
+
+### 手機版面的頁面標題、清單列名、分組小標要用的字級
+
+- 入口：`frontend/src/styles/global.css`　項目 `phone-text-roles`
+- 寫法：`const pageTitle = "phone-page-title"; // 頁面標題
+const rowName = "phone-list-text"; // 清單列名
+const groupLabel = "phone-group-label"; // 空間名與分組小標`
+- 取代：各頁在手機版面自己挑字級
+- 為什麼：同一種文字在每一頁要一樣大；寬版面各元素照舊。
 
 ### 要讓使用者從一串選項裡選一個換成它，並在原位看到結果再決定存不存（換版型、換區塊樣式）
 
@@ -551,7 +560,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（154）
+## 共用邏輯（156）
 
 ### Vite／Vitest／Astro 設定要從原始碼讀 @onden/* 套件
 
@@ -1834,6 +1843,25 @@ export const where = readPlaceLink("https://maps.google.com/?q=25.0136,121.5415"
 export const wire = { useDomLinkHover, useLinkHover };`
 - 取代：在各畫面自己寫停留計時、移進預覽窗不收、筆懸停收起與預覽窗的位置和內容
 - 為什麼：編輯器（lib/editorLinkHover）和閱讀畫面共用同一份「何時開、何時關」的規則和同一個預覽窗；目標沿用 editorLinkFollow 的解析，手指永遠不觸發。
+
+### 判斷手寫頁上按到的是控制項（按鈕、輸入框、連結）還是紙
+
+- 入口：`frontend/src/lib/ink/pageControl.ts`（`isPageControl`）　項目 `page-control`
+- 寫法：`import { isPageControl } from "./lib/ink/pageControl";
+export const isStroke = (target: EventTarget | null) => !isPageControl(target);`
+- 取代：觸控分流與引擎各自列一份可以按的元素
+- 為什麼：控制項上的接觸要留給瀏覽器才會變成點擊；清單只有一份，新的控制項標 data-page-control。
+
+### 在手寫頁上選到一些東西，並搬移、縮放、刪除或取副本
+
+- 入口：`frontend/src/lib/ink/pageSelection.ts`（`selectInRect`、`presentSelection`、`selectionBox`、`copySelection`、`reshapeSelection`、`removeSelection`）　項目 `page-selection`
+- 寫法：`import { removeSelection, selectInRect, type SelectionStores } from "./lib/ink";
+export function removeIn(stores: SelectionStores) {
+  const picked = selectInRect(stores, "page", { x1: 0, y1: 0, x2: 100, y2: 100 });
+  return picked && removeSelection(stores, picked);
+}`
+- 取代：用拖出來的矩形每次重新撈內容，或呼叫端自己分筆跡、文字框、圖片三份寫
+- 為什麼：選取是一組東西不是矩形；之後移到框底下的東西不會被帶走。
 
 ## 功能模組接口（27）
 

@@ -79,6 +79,11 @@ try {
   // The y of a clock time in a column (the column's top is 00:00).
   const yAt = async (date, hour) => (await column(date).boundingBox()).y + hour * hourPx;
 
+  // Tasks whose deadline is today, for the checks of the list above the hours.
+  const addDue = (titles) => page.evaluate(async ({ titles, date }) => {
+    for (const title of titles) await fetch("/api/tasks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title, deadline: date }) });
+  }, { titles, date: today });
+
   // Common: the grid opens on now, with no folded stretch, and the red line.
   // The grid is drawn before the tasks are read: wait for the planned one.
   await page.locator(".day-block", { hasText: "讀第 8 章" }).waitFor({ timeout: 30_000 }).catch(() => {});
@@ -94,6 +99,27 @@ try {
     await page.waitForTimeout(300);
     const days = await page.locator("[data-grid-day]").count();
     check("週 is the same grid with 7 columns", days === 7, `${days}`);
+    // 到期 above the hours: in a week's narrow column an icon marks it on the title's line, and the focus ring is drawn inside (the list clips).
+    const long = "交範例作業第一章心得報告";
+    await addDue([long]);
+    await page.setViewportSize({ width: 1204, height: 800 });
+    const due = page.locator(".tg-due-item", { hasText: long });
+    await due.waitFor({ timeout: 30_000 }).catch(() => {});
+    if ((await due.count()) > 0) {
+      await page.waitForTimeout(500);
+      const line = await due.evaluate((item) => {
+        const mark = item.querySelector(".tg-due-mark").getBoundingClientRect(), title = item.querySelector(".tg-due-title").getBoundingClientRect();
+        return { sameLine: title.left >= mark.right - 1 && title.top < mark.bottom && mark.top < title.bottom, titleWidth: Math.round(title.width), name: item.querySelector(".tg-due-mark").getAttribute("aria-label") };
+      });
+      check("週: an icon named 到期 sits on the title's line, the title is at least 54px", line.sameLine && line.titleWidth >= 54 && line.name === "到期", JSON.stringify(line));
+      await page.keyboard.press("Tab");
+      await due.focus();
+      const ring = await due.evaluate((item) => { const style = getComputedStyle(item); return { style: style.outlineStyle, offset: style.outlineOffset }; });
+      check("a focused 到期 item has its ring inside (not cut by the list)", ring.style !== "none" && parseFloat(ring.offset) < 0, JSON.stringify(ring));
+      await due.blur();
+    } else check("週: the due task is above the hours", false);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(500);
     const nextDay = (await column(tomorrow).count()) > 0 ? tomorrow : today;
     // Carry 練習題 from 待辦 onto 14:00 of that day, with the mouse.
     await seeAll();
@@ -164,6 +190,22 @@ try {
     await page.mouse.up();
     const hw = await becomes(ids.hw, (t) => !!t.when_date);
     check("let go on a day of the month: planned for that day, no time", hw.when_date?.slice(0, 10) === tomorrow && !hw.time, `${hw.when_date} ${hw.time}`);
+
+    // The tasks due today, above one day's hours.
+    await addDue(["到期一", "到期二", "到期三", "到期四"]);
+    await page.getByRole("button", { name: "今天", exact: true }).click();
+    await page.getByRole("radio", { name: "一天", exact: true }).click();
+    const list = page.locator(".tg-due-list");
+    await list.locator(".tg-due-item").nth(4).waitFor({ timeout: 30_000 });
+    // Many deadlines scroll in their own list; the hours stay where they are.
+    const scroll = await list.evaluate((el) => {
+      const grid = el.closest(".tg");
+      const before = grid.scrollTop;
+      el.scrollTop = el.scrollHeight;
+      const last = el.querySelector("li:last-child").getBoundingClientRect(), box = el.getBoundingClientRect();
+      return { height: box.height, more: el.scrollHeight - el.clientHeight, moved: el.scrollTop, lastShown: last.bottom <= box.bottom + 0.5, gridStill: grid.scrollTop === before };
+    });
+    check("five due tasks: the list is two rows high and scrolls to the last by itself", scroll.height <= 89 && scroll.more > 0 && scroll.moved > 0 && scroll.lastShown && scroll.gridStill, JSON.stringify(scroll));
   } else {
     const cdp = await context.newCDPSession(page);
     const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
@@ -347,6 +389,20 @@ try {
       await page.setViewportSize({ width: 851, height: 393 });
       await page.waitForTimeout(400);
       check("turned sideways, the week has hours to drop on (not narrow)", (await page.locator(".tg.is-narrow").count()) === 0 && (await page.locator("[data-grid-day]").count()) === 7);
+      // Sideways only the dates stick: 到期, all-day and 這天要做 scroll away with the hours, so the hours keep the box.
+      // Measured by what a finger would hit: from the top of the box down, the first point that lands on a day's hours.
+      const sideways = await grid.evaluate((box) => {
+        const out = [];
+        for (const top of [0, 300, box.scrollHeight]) {
+          box.scrollTop = top;
+          const outer = box.getBoundingClientRect(), x = box.querySelector("[data-grid-day]").getBoundingClientRect();
+          let y = outer.top;
+          while (y < outer.bottom && !document.elementFromPoint(x.left + x.width / 2, y)?.closest("[data-grid-day]")) y += 2;
+          out.push(Math.round(outer.bottom - y));
+        }
+        return { hoursSeen: out, holds: !!box.querySelector(".tg-due-list") };
+      });
+      check("turned sideways and scrolled, only the dates stick: the hours keep the box", sideways.holds && sideways.hoursSeen[0] > 0 && sideways.hoursSeen.slice(1).every((px) => px > 100), JSON.stringify(sideways));
       await shot("3-week-sideways");
     }
   }

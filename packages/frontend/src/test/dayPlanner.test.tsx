@@ -187,18 +187,18 @@ describe("the Tasks page as a calendar, wide screen", () => {
     expect(onSelectNode).toHaveBeenCalledWith("day-y");
   });
 
-  it("the left column's 「我的」 leaves out what is unticked: tasks, the 到期 row", async () => {
+  it("the left column's 「我的」 leaves out what is unticked: tasks, the 到期 ones", async () => {
     seed([taskRow("call", today, { time: "09:00", until: "10:00" }), taskRow("report", null, { due_date: null, deadline: today })]);
     const { container } = renderTasks();
     const pane = await planner();
     const mine = within(pane).getByRole("region", { name: "Mine" });
     expect(within(mine).getAllByRole("checkbox").map((box) => box.textContent)).toEqual(["Tasks", "Focus records", "Due"]);
     expect(container.querySelector(".day-block")!.textContent).toContain("call");
-    expect(within(container.querySelector<HTMLElement>(".tg-due")!).getByText("report")).toBeTruthy();
+    expect(screen.getAllByRole("list", { name: /^Due on / }).some((list) => within(list).queryByText("report"))).toBe(true);
     fireEvent.click(within(mine).getByRole("checkbox", { name: "Tasks" }));
     expect(container.querySelector(".day-block")).toBeNull();
     fireEvent.click(within(mine).getByRole("checkbox", { name: "Due" }));
-    expect(within(container.querySelector<HTMLElement>(".tg-due")!).queryByText("report")).toBeNull();
+    expect(screen.queryByRole("list", { name: /^Due on / })).toBeNull();
     expect(within(mine).getByRole("checkbox", { name: "Tasks" }).getAttribute("aria-checked")).toBe("false");
   });
 

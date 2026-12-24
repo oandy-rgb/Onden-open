@@ -10,9 +10,11 @@ import {
   KNOWN_RED_FILE, POSTGRES_SHARDS, ciResultsProblems, entryArea, expiredEntries, freshStatus, judgeRedRun, normalizeSeeds, parseList, postgresShardProblems, unitShardProblems, replayCwd, runReplays, sameRun,
   stillListedButPassed, taipeiToday, testArea, touched, validateList,
 } from "../../../../../scripts/ci/knownRedLib.mjs";
+import { fixedCase } from "../../../../../scripts/lib/testSeed.mjs";
 import { RESULTS_ENV, TestResultsReporter, testResultsReporters } from "../../../../../scripts/lib/testResultsReporter.mjs";
 
 const root = join(import.meta.dirname, "../../../../..");
+const ORDER = fixedCase(7, "an order seed as vitest's config holds it, to see the report record it");
 const TEST = "packages/backend/src/test/properties/localDayAgreement.property.integration.test.ts > calendar day: SQL = JS = frontend > S1";
 const good = {
   test: TEST,
@@ -234,10 +236,11 @@ describe("the results reporter (scripts/lib/testResultsReporter.mjs)", () => {
     const dir = mkdtempSync(join(tmpdir(), "results-"));
     try {
       const reporter = new TestResultsReporter(join(dir, "r.json"), { problems: ["src/test/a.test.ts: 1 skipped, none listed"] });
-      Object.assign(reporter, { ctx: { config: { root: dir, passWithNoTests: false }, snapshot: { summary: {} }, logger: { log() {}, warn() {} } }, start: 0 });
+      Object.assign(reporter, { ctx: { config: { root: dir, passWithNoTests: false, sequence: { seed: ORDER } }, snapshot: { summary: {} }, logger: { log() {}, warn() {} } }, start: 0 });
       await reporter.onTestRunEnd([], [new Error("late")], "failed");
       const written = JSON.parse(readFileSync(join(dir, "r.json"), "utf8"));
-      expect(written.onden).toEqual({ reason: "failed", unhandledErrors: 1, unexpectedSkips: 1, runId: process.env.GITHUB_RUN_ID ?? null, sha: process.env.GITHUB_SHA ?? null });
+      expect(written.onden).toEqual({ reason: "failed", unhandledErrors: 1, unexpectedSkips: 1, runId: process.env.GITHUB_RUN_ID ?? null, sha: process.env.GITHUB_SHA ?? null,
+        seeds: { props: Number(process.env.PROPS_SEED) || null, order: ORDER }, db: expect.stringMatching(/^(none|pglite|postgres)$/) });
       expect(written).toHaveProperty("testResults");
       expect(written).not.toHaveProperty("coverageMap");
     } finally { rmSync(dir, { recursive: true, force: true }); }

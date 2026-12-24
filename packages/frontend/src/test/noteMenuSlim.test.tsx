@@ -102,8 +102,8 @@ describe("still in ⌘K (>)", () => {
   const text = mk("n1", { markdown: "- [ ] a\n## H\n" });
   const child = mk("c1", { parent_id: "n1" });
   const options = () => ({ setMode: vi.fn(), showTags: vi.fn(), setNotesView: vi.fn(), setSelectedId: vi.fn(), setCreateOpen: vi.fn(),
-    setOverviewPane: vi.fn(), refresh: vi.fn(async () => {}), nodes: [text, child], canvases: [], activeCanvasId: null as string | null,
-    selectedNode: text as ContentNode | null, openNoteColor: openNoteColorDialog, selectCanvas: vi.fn(), capabilities: capabilitiesFor(true, [], false) });
+    refresh: vi.fn(async () => {}), nodes: [text, child], canvases: [], activeCanvasId: null as string | null,
+    selectedNode: text as ContentNode | null, openNoteColor: openNoteColorDialog, capabilities: capabilitiesFor(true, [], false) });
   const ids = (opts = options()) => {
     const { result } = renderHook(() => useCommandPalette(opts, usePaletteState()));
     act(() => { result.current.setPaletteOpen(true); result.current.setPaletteQuery(">"); });

@@ -16,7 +16,8 @@
 //
 // Undo (History, services/eventRestore restoreEvent): every event but the purge has an inverse here (registerRestoreHandler). An inverse checks that the
 // sticker is still the restorer's and still holds what the event wrote; a later change of that field is never overwritten (state_conflict).
-// Two devices that change the same field before they meet: the later write wins (spine/stampedMerge/dbUnits.ts `conflicts: "later-wins"`).
+// Two devices that change the same field before they meet: the later write wins; a written value also beats one that only came with a later create of the same id
+// (spine/stampedMerge/dbUnits.ts `conflicts: "written-wins"`).
 //
 // Pictures: a sticker names a picture by the sha-256 of its stored bytes and its type (§2.6). Saving reads the file the page shows (it must be one the person
 // may read) and stores it through the import path (storeMedia origin "import"), which keeps one file per (person, hash): ten stickers of one picture are one

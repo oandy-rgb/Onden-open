@@ -296,7 +296,15 @@ export async function refreshRecoveryWrites(): Promise<void> {
   catch (cause) { throw new WriteStorageError(cause); }
 }
 
-/** Called after terminal replay refusal, before any later request is sent.
+let queuedToRecovery = 0;
+
+/** Changes after a queued write has left the queue for recovery, not accepted: the server refused it, or the person
+ * moved it there as stuck. A draft waiting on the queue reads it (draftActions.ts queuedDraftOutcome): an empty queue
+ * alone never means saved. Counted here, so no caller has to. Process-local. */
+export function getQueuedToRecoveryRevision(): number { return queuedToRecovery; }
+
+/** Called for a queued write that will not be sent: after a terminal replay refusal, before any later request is sent,
+ * or when a stuck write is moved to recovery.
  * Failing to store the refusal leaves the queue row pending and stops the drain (thrown `WriteStorageError`). Once it
  * is stored, removing older copies of the same request is cleanup only (keepOnlyNewest): it never throws. */
 export async function preserveRejectedWrite(write: PendingWrite, reason: string): Promise<void> {
@@ -304,6 +312,7 @@ export async function preserveRejectedWrite(write: PendingWrite, reason: string)
   try { row = await rejectPendingWrite(write, reason); }
   catch (cause) { throw new WriteStorageError(cause); }
   await keepOnlyNewest(row);
+  queuedToRecovery++;
 }
 
 /** The refusals kept so far plus `row`, without the older copies of exactly its request (method, path, body): the same

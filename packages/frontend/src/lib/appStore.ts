@@ -50,7 +50,7 @@ export type SaveStatus = "saved" | "queued" | "saving" | "unsaved" | "rejected";
 
 /** The sidebar's tabs: 標籤 and 收件匣 (phone only), 筆記. The inbox tab shows the inbox page
  *  (modules/capture InboxScreen, where what waits for a decision is too). */
-export type OverviewPane = "tags" | "nodes" | "inbox";
+type OverviewPane = "tags" | "nodes" | "inbox";
 
 export type AppState = {
   /** The Bootstrap blob — server truth mirrored locally (sql.js write-through). */

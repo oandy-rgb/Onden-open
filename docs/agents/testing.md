@@ -145,6 +145,8 @@ site 套件測試、後端與前端的 `src/test/guards/`（後端另加讀寫�
 - 自我測試（`scripts/merge-gate-selftest.sh`）：只有 must-fix 紅→合併並記帳；block 紅→擋；過期的條目→每張 PR 都擋；修好過期條目的 PR→放行並銷帳；沒分級的守門→分級檢查紅。
 
 **重跑只給機器的問題**（擁有者 2026-12-03 決定，取代 2026-11-28 的「重跑一次」）：測試失敗一律不重跑。不是這班車造成的，附 main 上也紅的證據加進清單，閘門自己會放行；是這班車造成的，退回 PR。只有測試之前的步驟失敗（checkout、安裝、建 Postgres 映像、建資料庫），或工作逾時又沒有任何測試結果，才算機器問題，可以重跑失敗的工作。
+**紅燈是不是 main 自己的（2026-12-24，目前關閉）**：`ci.yml` 的 `mains-own` 工作把清單和 MUST-FIX 都不管的紅，在 merge base 上用同一顆種子、同一種資料庫重放兩次；閘門打開開關後，只有兩次都同樣紅、且符合其他條件的才放行，並自動記進清單。關閉時只印出會放行什麼。條件、開關與缺口：[red-is-mains-own-2026-12-24.md](../architecture/proposals/red-is-mains-own-2026-12-24.md)。
+
 清單上的測試在 main 的 run 裡變綠，`ci.yml` 的 `known-red-fresh` 工作（只在公開庫的 main）就紅，要把那一筆刪掉。`node scripts/ci/knownRed.mjs area "<test>"` 印出一筆涵蓋的檔案（import 閉包、套件的 setup 檔、資料庫測試的遷移與 `schema.sql`）。測試：`packages/markdown/src/test/guards/knownRedOnMain.guard.test.ts`。
 
 **離線的端對端 spec 先等「離線就緒」（2026-11-18）**：`setOffline(true)` 之前呼叫 `expectOfflineReady(page)`（`e2e/fullstack/helpers.ts`）。harness 要等閒置時的離線預熱

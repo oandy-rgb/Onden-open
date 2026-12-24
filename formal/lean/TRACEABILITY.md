@@ -19,7 +19,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 「合併核心一帶的隨機或窮舉測試」由守門自己找（規則寫在守門檔頭）：`src/test` 底下檔名有 `stamp`、在 `permanentDeleteRef/` 裡、或用到合併核心或它的模擬器（`spine/stampedMerge/`、`helpers/stampedSim/`、`helpers/permanentDeleteRef/`、`helpers/syncSim/`、`helpers/leanDifferential`、`helpers/stampedDbVsModel`）的測試檔，
 其中用了 fast-check、種子亂數（`distSim/rng`）、窮舉器（`stampedSim/exhaustive`、`permanentDeleteRef/explore`）或模擬器的產生器的。新加這樣的測試檔而沒列在第二張表，守門會紅。
 
-統計（守門核對）：定理 65 條：實作端有測試 32 條、未涵蓋 33 條。性質測試 37 個：對應到定理 23 個、模型沒有 14 個。
+統計（守門核對）：定理 65 條：實作端有測試 32 條、未涵蓋 33 條。性質測試 38 個：對應到定理 24 個、模型沒有 14 個。
 
 ## 定理 → 實作端的測試
 
@@ -111,6 +111,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 | `mergeCrossFieldSim.test.ts` | 一列的幾個欄位之間、列與列之間的關係（父子與空間、垃圾桶、迴圈） | 模型沒有：跨欄位、跨列的關係（模型只有一列，欄位彼此獨立） |
 | `stampedFurthest.test.ts` | 只往前的欄位顯示最遠的頭；兩種順序合併相同 | `Onden.merge_comm`；模型沒有：顯示哪一個頭（模型沒有時鐘與排序，只比頭的集合） |
 | `stampedLaterWins.test.ts` | 後寫贏的表只留一個頭；任何順序都收斂 | `Onden.convergence`；模型沒有：後寫贏的顯示規則（模型留下每一個頭） |
+| `stampedWrittenWins.test.ts` | 貼紙：寫出來的值贏過建立帶來的值；任何順序、收幾次都收斂到寫入集合決定的結果 | `Onden.convergence`；模型沒有：寫出來的值優先的顯示規則（模型留下每一個頭） |
 | `stampedBundle.integration.test.ts` | 兩個資料庫互送修改包：相同、收兩次不變、順序無關、星狀；拒收的情況 | `Onden.convergence_after_exchange`、`Onden.merge_idem_reachable`、`Onden.merge_comm`、`Onden.convergence`；模型沒有：資料庫落地、時鐘、缺號與拒收 |
 | `stampedInbox.integration.test.ts` | 分段收包、中途被殺掉，下次啟動結果和一次收完相同 | 模型沒有：分段收件與中途當掉（傳輸的原子性與存活） |
 | `stampedSawThreeNodes.integration.test.ts` | 三個資料庫隨機寫、隨機兩兩交換，結尾每台的標記與 `saw` 相同 | `Onden.convergence_after_exchange`；模型沒有：外鍵清空的欄位、資料庫落地 |

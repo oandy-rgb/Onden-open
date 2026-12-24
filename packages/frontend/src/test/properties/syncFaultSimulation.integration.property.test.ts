@@ -915,6 +915,77 @@ describe("devices on the real backend over a faulty network", () => {
     expect(await runCommands([GoOffline("A"), Create("A", 0, 0, 0), GoOnline("A", 30, 1), Drain("A", 30, 1)], true)).toEqual([]);
   });
 
+  // Found by the property (seed 834411907). The page that made the note under note#0 is reloaded with the create unsent,
+  // after another device put note#0 back on the site: the queue sends it, and only the page's own writer used to settle
+  // the drawn 「不發布」 on the answer. The server never stored it, so no sync took it away (until the daily refresh).
+  it("a create the next page sends drops the kept-off mark the server never stored", async (ctx) => {
+    if (!enabled || !app) ctx.skip();
+    expect(await runCommands([SiteMark("B", 0, false, 0, 0), Create("A", 0, 2, 0), Reboot("A", 9, 928542, true), Drain("A", 9, 589175)], false)).toEqual([]);
+  });
+
+  // The same when the server had already made the note and only its answer was lost: the request sent again is answered
+  // without the note's marks, so the device reads them.
+  it("a create sent again after its answer was lost drops the kept-off mark the server never stored", async (ctx) => {
+    if (!enabled || !app) ctx.skip();
+    /** The server answers the first request like this: delivered, or applied with the answer lost. */
+    const answer = (method: string, fate: Fate): Cmd => ({
+      check: () => true,
+      toString: () => `${method} -> ${fate}`,
+      async run() {
+        const sent = () => w.backend.open.find((r) => r.method === method);
+        for (let i = 0; i < 100 && !sent(); i++) await w.pump(5, i);
+        await w.backend.respond(sent()!, fate);
+        await w.pump(3, 1);
+      },
+    });
+    expect(await runCommands([
+      SiteMark("B", 0, false, 20, 1), answer("DELETE", "deliver"),
+      Create("A", 0, 2, 0), answer("POST", "lose"), Reboot("A", 9, 928542, true), Drain("A", 9, 589175),
+    ], false)).toEqual([]);
+    expect(w.backend.handled.some((h) => h.path === "/api/nodes" && h.reply.includes('"deduped":true'))).toBe(true);
+  });
+
+  // The marks are read when the answer had none (`deduped`). What the person presses while that read is out is newer
+  // than the answer: it stays, and only the inherited mark goes, as the server drops it on any write of `_published`.
+  it("「不發布」 pressed while a create's marks are being read stays on screen", async (ctx) => {
+    if (!enabled || !app) ctx.skip();
+    const answer = (what: string, fate: Fate, match: (r: { method: string; path: string }) => boolean): Cmd => ({
+      check: () => true,
+      toString: () => `${what} -> ${fate}`,
+      async run() {
+        const sent = () => w.backend.open.find(match);
+        for (let i = 0; i < 100 && !sent(); i++) await w.pump(5, i);
+        await w.backend.respond(sent()!, fate);
+        await w.pump(3, 1);
+      },
+    });
+    const keepOffWhileReading: Cmd = {
+      check: () => true,
+      toString: () => "「不發布」 while the marks are read",
+      async run(_m, run) {
+        const read = () => w.backend.open.find((r) => r.method === "GET" && r.path.includes("/attributes?keys="));
+        for (let i = 0; i < 100 && !read(); i++) await w.pump(5, i);
+        const held = read()!;
+        await w.backend.respond(held, "arrive"); // the server has made its answer; the page does not have it yet
+        const tab = run.tabs.A;
+        const id = run.notes[3]!;
+        for (let i = 0; i < 100 && !shownNote(tab, id); i++) await w.pump(5, i);
+        expect(shownNote(tab, id)).toBeDefined(); // the person can only press it on a note the page shows
+        begin(run, tab, () => tab.mods.propertyWriter.makePropertyWriter(dataCtx(tab)).set(id, "_published", "false", { value_type: "text", is_inheritable: false }), true);
+        await w.pump(60, 1);
+        await w.backend.respond(held, "deliver");
+        await w.pump(60, 1);
+        const marks = shownNote(tab, id)?.attrs;
+        if (marks?._published !== "false" || marks._published_by_parent !== undefined) run.problems.push(`the screen lost the choice: ${JSON.stringify(marks)}`);
+      },
+    };
+    expect(await runCommands([
+      SiteMark("B", 0, false, 20, 1), answer("put back", "deliver", (r) => r.method === "DELETE"),
+      Create("A", 0, 2, 0), answer("create", "lose", (r) => r.method === "POST" && r.path === "/api/nodes"), Reboot("A", 9, 928542, true),
+      Drain("A", 9, 589175), answer("create sent again", "deliver", (r) => r.method === "POST" && r.path === "/api/nodes"), keepOffWhileReading,
+    ], false)).toEqual([]);
+  });
+
   it("a refused second delete leaves the deleted note off the screen", async (ctx) => {
     if (!enabled || !app) ctx.skip();
     expect(await runCommands([Advance(500), Delete("A", 0, 0, 0), Respond(0, "deliver", 0, 0), Sync("A", 5, 0), Delete("A", 0, 0, 0)], true)).toEqual([]);

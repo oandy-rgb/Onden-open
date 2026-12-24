@@ -17,8 +17,12 @@ vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: mocks.confirm }))
 import { DeviceFileSetting } from "../settings/DeviceFileSetting";
 import { setLocalOnlyStatus } from "../lib/localOnlyStatus";
 import { ApiError } from "../lib/api";
+import { openSteps } from "./helpers/openStep";
 
-const open = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole("button", { name: "Make the file…" }));
+const open = async (user: ReturnType<typeof userEvent.setup>) => {
+  openSteps();
+  await user.click(screen.getByRole("button", { name: "Make the file…" }));
+};
 const refusedWith = (status: number, code: string) => new ApiError(status, JSON.stringify({ error: code })); // the data layer keeps only the code
 
 describe("on the browser version (no password: a press of the button confirms)", () => {

@@ -65,6 +65,12 @@ const technical = (s) => /snapshot|ndjson|json|stamp|join_|history_|[0-9a-f]{8}-
 /** The earlier versions of a note, as the note's history lists them (every version, not grouped). */
 const versionsOf = async (page, note) => { const r = await call(page, "GET", `/api/nodes/${note}/versions?raw=1`); return (Array.isArray(r) ? r : r.versions ?? []).length; };
 
+/** Opens a settings row by its name (its sentences and button are in the step under it). */
+const openRow = async (page, name) => {
+  await page.getByText(name, { exact: true }).first().scrollIntoViewIfNeeded();
+  const row = page.getByRole("button", { name, exact: true, expanded: false });
+  if (await row.count()) await row.first().click();
+};
 const openSettingsData = async (page) => {
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("onden:open-settings", { detail: "data" })));
   await page.getByText("完整備份", { exact: true }).first().waitFor({ timeout: 30_000 });
@@ -73,6 +79,7 @@ const openSettingsData = async (page) => {
 /** Settings › 帶到另一台裝置 › 製作檔案: the path of the file, or null with what the dialog said instead. */
 async function makeFile(page, name) {
   await openSettingsData(page);
+  await openRow(page, "帶到另一台裝置");
   await page.getByRole("button", { name: "製作檔案…" }).click();
   const download = page.waitForEvent("download", { timeout: 120_000 }).catch(() => null);
   await page.getByRole("button", { name: "製作檔案", exact: true }).click();
@@ -90,7 +97,7 @@ async function makeFile(page, name) {
 /** A fresh copy (it holds the sample notes) erases them through the way in and arrives at the screen that asks for the file. */
 async function toBringScreen(page) {
   await openSettingsData(page);
-  await page.getByText("從另一台裝置帶過來", { exact: true }).first().scrollIntoViewIfNeeded();
+  await openRow(page, "從另一台裝置帶過來");
   await page.getByRole("button", { name: "帶過來…" }).click();
   const loaded = page.waitForEvent("load", { timeout: 90_000 });
   await page.getByRole("button", { name: "清除全部並繼續", exact: true }).click();

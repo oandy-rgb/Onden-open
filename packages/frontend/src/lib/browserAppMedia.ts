@@ -1,7 +1,7 @@
 // How an uploaded file reaches an <img>, <audio> or <video> in the browser app.
 //
 // The browser fetches `/api/media/<id>` by itself, and the page's fetch bridge (browserAppBridge.ts) cannot see that.
-// So a small Service Worker (browser-sw/media-sw.js) catches exactly those GETs and asks the page; the page asks the
+// So the browser app's Service Worker (its pictures part, browser-sw/media-sw.js) catches exactly those GETs and asks the page; the page asks the
 // worker that holds the files (the same request path every /api call takes). One mechanism for every kind of
 // media element, CSS and the PDF viewer, with Range requests for seeking in audio and video.
 //
@@ -33,7 +33,7 @@ type AskMessage = { type: "onden-media"; url: string; method: string; headers: A
 export function registerMediaServiceWorker(): Promise<ServiceWorkerRegistration | undefined> {
   const container = serviceWorkerContainer();
   if (!container) return Promise.resolve(undefined);
-  return container.register(new URL("media-sw.js", documentBaseUrl()), { scope: new URL("./", documentBaseUrl()).pathname }).catch(() => undefined);
+  return container.register(new URL("media-sw.js", documentBaseUrl()), { scope: new URL("./", documentBaseUrl()).pathname, updateViaCache: "none" }).catch(() => undefined);
 }
 
 /** `/api/media/<id>` (and its query) as the worker knows it, whatever folder the page is served from. */

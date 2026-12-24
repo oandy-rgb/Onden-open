@@ -1,9 +1,10 @@
 import type { Database } from "sql.js";
 import type { NodeTask } from "./api";
+import { upsertSql } from "./mirrorSql";
 
 // The local copy of the server's task rows (docs/architecture/tasks-module.md).
-// No imports beyond types: this file runs inside the local-DB worker, whose
-// bundle is kept small (test/workerImports.test.ts).
+// It runs inside the local-DB worker, whose bundle is kept small (test/workerImports.test.ts):
+// import nothing here that the worker does not hold already.
 //
 // node_id is NULL for a standalone task (no note). Flags are 0/1 columns.
 // `due_date` stays as the older name of `when_date`: both columns hold the
@@ -42,7 +43,8 @@ export function migrateTaskMirror(db: Database): void {
 type SqlRunner = { run: (sql: string, params?: (string | number | null)[]) => unknown };
 
 // Column order of the upsert: the row's fields as `values` lists them.
-const UPSERT_COLUMNS = ["id", "node_id", "title", "status", "due_date", "when_date", "evening", "someday", "deadline", "recur", "recur_mode", "remind_at", "space_id", "has_body", "updated_at", "time", "until", "done_at", "block_ref"];
+const UPSERT_TASK = upsertSql("tasks", "id",
+  "node_id, title, status, due_date, when_date, evening, someday, deadline, recur, recur_mode, remind_at, space_id, has_body, updated_at, time, until, done_at, block_ref");
 
 export function upsertTaskInto(db: SqlRunner, task: NodeTask): void {
   // `when_date` is the day; an older row or writer may only carry `due_date`.
@@ -52,8 +54,7 @@ export function upsertTaskInto(db: SqlRunner, task: NodeTask): void {
     task.recur_mode, task.remind_at, task.space_id, task.has_body ? 1 : 0, task.updated_at, task.time, task.until, task.done_at, task.block_ref,
   ].map((value) => value ?? null);
   db.run(
-    `INSERT INTO tasks (${UPSERT_COLUMNS}) VALUES (${UPSERT_COLUMNS.map(() => "?")})
-     ON CONFLICT(id) DO UPDATE SET ${UPSERT_COLUMNS.slice(1).map((column) => `${column}=excluded.${column}`)}`,
+    UPSERT_TASK,
     values,
   );
 }

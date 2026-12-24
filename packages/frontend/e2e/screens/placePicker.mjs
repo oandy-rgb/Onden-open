@@ -14,6 +14,7 @@ export default {
       await page.getByRole("button", { name: /^子筆記乙/ }).first().click({ button: "right" });
     }],
     ["移動到…（目前位置那一支是打開的）", (page) => page.getByRole("menuitem", { name: "移動到…" }).click()],
+    ["搜尋打「子甲」（字照順序、跳著打）", (page) => page.keyboard.type("子甲")],
     ["關掉", closeTop],
     ["路徑列的「移到…」", async (page, { phone }) => {
       if (phone) {

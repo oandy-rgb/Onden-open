@@ -148,7 +148,7 @@ describe("Settings row", () => {
     const on = await screen.findByRole("button", { name: /Turn on/ });
     fireEvent.click(on);
     const off = await screen.findByRole("button", { name: /Turn off/ });
-    expect(screen.getByText(/even when the screen is locked/)).toBeTruthy();
+    expect(screen.getByText("Lock-screen reminders on this device")).toBeTruthy();
     expect(document.body.textContent).not.toContain("fcm.googleapis.com");
     fireEvent.click(off);
     await screen.findByRole("button", { name: /Turn on/ });

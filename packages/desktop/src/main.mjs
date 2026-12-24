@@ -11,6 +11,7 @@ import { createAiAnsweringController, unavailableAiAnswering } from "./aiAnsweri
 import { createAiAnsweringStore, safeStorageCipher } from "./aiAnswering/store.mjs";
 import { startBackend } from "./backendProcess.mjs";
 import { dataLayout, writeSettings } from "./dataLayout.mjs";
+import { createLeaving } from "./leaving.mjs";
 import { shellLocale, shellMessages } from "./messages.mjs";
 import { freePort, LOOPBACK } from "./ports.mjs";
 import { InsufficientSpaceError, listBackups, readBuildInfo, restoreFromBackup, stampLabel, startWithSafeUpdate, readVersionStamp } from "./safeUpdate.mjs";
@@ -51,6 +52,8 @@ let currentBuild = null;
 /** @type {ReturnType<typeof createAiAnsweringController> | null} */
 let aiAnswering = null;
 const text = () => shellMessages(shellLocale(app.getLocale()));
+/** @type {ReturnType<typeof createLeaving>} */
+let leaving;
 
 /** @param {string} message */
 function log(message) {
@@ -64,15 +67,16 @@ async function run() {
     mainWindow.show();
     mainWindow.focus();
   });
-  app.on("window-all-closed", () => app.quit());
-  app.on("before-quit", (event) => {
-    if (quitting) return;
-    quitting = true;
-    event.preventDefault();
-    void shutdown().finally(() => app.exit(0));
-  });
 
   await app.whenReady();
+  leaving = createLeaving({
+    app, BrowserWindow, dialog, text,
+    beforeQuit: () => {
+      if (quitting) return null;
+      quitting = true;
+      return shutdown();
+    },
+  });
   restrictSession();
   installMenu();
   createWindow();
@@ -222,7 +226,12 @@ async function restoreFromMenu() {
   const [confirmMessage, confirmDetail] = t.restoreConfirm(when(chosen.createdAt));
   const confirm = await dialog.showMessageBox({ type: "warning", message: confirmMessage, detail: confirmDetail, buttons: [t.restoreConfirmButton, t.cancel], defaultId: 1, cancelId: 1 });
   if (confirm.response !== 0) return;
+  leaving.leaveThen(() => restoreAndExit(layout, chosen));
+}
 
+/** @param {import("./dataLayout.mjs").DataLayout} layout @param {ReturnType<typeof listBackups>[number]} chosen */
+async function restoreAndExit(layout, chosen) {
+  const t = text();
   quitting = true;
   await shutdown();
   try {
@@ -306,10 +315,12 @@ function registerAppBridge(webPort) {
   ipcMain.handle(APP_RELAUNCH_CHANNEL, async (event) => {
     if (event.senderFrame !== event.sender.mainFrame || !isTrustedSender(event.senderFrame?.url, trustedOrigin)) throw new Error("bridge: untrusted sender");
     if (quitting) return { ok: false };
-    quitting = true;
-    await shutdown();
-    app.relaunch();
-    app.exit(0);
+    leaving.leaveThen(async () => {
+      quitting = true;
+      await shutdown();
+      app.relaunch();
+      app.exit(0);
+    });
     return { ok: true };
   });
 }

@@ -7,7 +7,7 @@ import { useUnseenChanges } from "../hooks/useUnseenChanges";
 import { Avatar, useAccountName, useAccountStatus } from "./AccountSetting";
 import { useT } from "../lib/i18n";
 import { useIsOwner } from "../lib/capabilities";
-import { useJoinScreenHere } from "../lib/data";
+import { useJoinScreenHere, useNoteConflicts } from "../lib/data";
 import type { SettingContext, SettingDef, TabSpec } from "../lib/settingsTypes";
 import { resolveSettingsTab, settingsAnchor, type MovedTabId, type SettingsTab } from "../lib/settingsTab";
 import { MODULE_SETTINGS } from "../modules";
@@ -15,6 +15,9 @@ import ModuleSettingsPage, { featureTitleOf, useSettingsModules } from "./Module
 import "./SettingsModal.css";
 import { Button, Chip, DISMISS_PROPS, Modal, Pressable, SearchField } from "../components/ui";
 import { useIsMobile } from "../hooks/useIsMobile";
+import { useFailedDeliveries } from "../hooks/useFailedDeliveries";
+import { refreshPushStatus, usePushStatus } from "../lib/webPush";
+import { useLocalOnlyStatus } from "../lib/localOnlyStatus";
 
 interface Props {
   online: boolean;
@@ -71,7 +74,7 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
   const [level, setLevel] = useState<1 | 2>(initialTab ? 2 : 1);
   const [scrollTarget, setScrollTarget] = useState<string | null>(() => (initialTab ? settingsAnchor(initialTab) : null));
   const contentRef = useRef<HTMLDivElement>(null);
-  // The page a row of another page led here from (外觀's 「筆記字體」, a feature in 功能). Back
+  // The page a row of another page led here from (a feature in 功能). Back
   // returns there first; a step opened by a link goes back to the page it belongs to.
   const [returnTab, setReturnTab] = useState<SettingsTab | null>(null);
   const up: SettingsTab | null = returnTab ?? TABS.find((s) => s.id === tab)?.parent ?? null;
@@ -137,7 +140,17 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
   const newNoteInSpace = onNewNoteInSpace && ((spaceId: string) => { onClose(); onNewNoteInSpace(spaceId); });
   // the join-devices rows' `show` reads the server's answer; the owner (the rows are theirs) asks it once and renders again when it comes
   useJoinScreenHere(isOwner);
-  const ctx: SettingContext = { online, onClose, onImportDone, onConnect, openTab: openFromPage, openTag, openNote, newNoteInSpace, phone };
+  // Some rows are listed only when there is something to draw: the server is asked once their page is up, or a search.
+  const hasPushReminders = usePushStatus().available;
+  const asksPush = query.trim() !== "" || requestedTab === "language";
+  useEffect(() => { if (asksPush) void refreshPushStatus(); }, [asksPush]);
+  const hasFailedJobs = useFailedDeliveries(online && (query.trim() !== "" || requestedTab === "about")).groups.length > 0;
+  const conflicts = useNoteConflicts(online && (query.trim() !== "" || requestedTab === "data")).notes.length;
+  // Its row stays once listed: after the last one is kept it still says so.
+  const [hasNoteConflicts, setHasNoteConflicts] = useState(false);
+  if (conflicts > 0 && !hasNoteConflicts) setHasNoteConflicts(true);
+  const canBringNotes = !!useLocalOnlyStatus()?.bringNotes;
+  const ctx: SettingContext = { online, onClose, onImportDone, onConnect, openTab: openFromPage, openTag, openNote, newNoteInSpace, phone, hasPushReminders, hasFailedJobs, hasNoteConflicts, canBringNotes };
   const listed = (s: SettingDef) => (!s.show || s.show(ctx)) && (!s.desktopOnly || !phone) && (!s.ownerOnly || isOwner);
   const visible = SETTINGS.filter((s) => listed(s) && listedTabs.some((spec) => spec.id === s.tab));
   const searching = query.trim() !== "";

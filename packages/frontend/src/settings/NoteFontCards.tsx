@@ -10,12 +10,6 @@ import { useNoteFont, type NoteFontChoice } from "./useNoteFont";
 /** The names of the built-in faces (i18n keys). */
 export const NOTE_FONT_LABELS: Record<NoteFont, string> = { sans: "Sans", serif: "Serif", kai: "Kai (brush)", mono: "Mono" };
 
-/** The note font's name as a row's value (the settings list, 外觀's 「筆記字體」). */
-export function noteFontName(font: NoteFontChoice, t: (key: string) => string): string {
-  if (font.value === "custom") return font.customName ?? "";
-  return t(font.value === "system" ? "Same as the system" : NOTE_FONT_LABELS[font.value]);
-}
-
 /** The faces that can be chosen or are in force (the built-ins, the old "system", a font from this computer). */
 export function noteFontOptions(font: NoteFontChoice, t: (key: string, vars?: Record<string, string>) => string): ChoiceOption<NoteFontChoice["value"]>[] {
   const options: ChoiceOption<NoteFontChoice["value"]>[] = NOTE_FONTS.map((f) => ({

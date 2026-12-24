@@ -43,3 +43,12 @@ export function isTransientDbError(err: unknown): boolean {
   }
   return false;
 }
+
+/** The data itself can never be stored, however often it is sent: untranslatable_character (a \u0000 in JSON) and
+ *  character_not_in_repertoire (a NUL in a text). The one list: the HTTP boundary answers 400 (httpError.ts), so an
+ *  offline queue sets the write aside, and a received bundle holding one is malformed (spine/stampedMerge/dbRows.ts). */
+export const UNSTORABLE_TEXT_SQLSTATES: readonly string[] = ["22P05", "22021"];
+
+export function isUnstorableText(err: unknown): boolean {
+  return UNSTORABLE_TEXT_SQLSTATES.includes(String((err as { code?: unknown } | null)?.code));
+}

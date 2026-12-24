@@ -17,6 +17,8 @@ export const NODE_MARKDOWN_MAX = 2_000_000;
 /** A UTF-16 surrogate with no partner: not text UTF-8 can hold. */
 export const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 export const hasLoneSurrogate = (text: string | null | undefined): boolean => (text ?? "").search(LONE_SURROGATE) >= 0;
+/** `text` as a database keeps it, for text that is cleaned rather than refused: no U+0000, and a lone surrogate is U+FFFD. */
+export const storableText = (text: string): string => text.replaceAll("\u0000", "").replace(LONE_SURROGATE, "\ufffd");
 
 /** Which cap a note breaks, or null when it fits. Text a database cannot keep as written is refused here
  *  with the caps: U+0000 ("contains_nul") and a lone surrogate, which is not UTF-8 and would be stored as

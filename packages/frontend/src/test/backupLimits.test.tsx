@@ -7,6 +7,7 @@ import { render, screen } from "@testing-library/react";
 import { DEFAULT_MAX_BACKUP_REQUEST_BYTES } from "@onden/markdown";
 import { FullBackupDownload, FullBackupRestore } from "../settings/FullBackupSetting";
 import { backupLimits, backupRestore, sizeLabel } from "../lib/data";
+import { openSteps } from "./helpers/openStep";
 import { WriteActionError } from "../lib/data/writeErrors";
 import { ensureWordingFor, serverErrorMessage } from "../lib/serverErrors";
 import { setLocalePref } from "../lib/i18n";
@@ -45,6 +46,7 @@ describe("backup size limits", () => {
   it("states the limit beside the file chooser", async () => {
     serve({ "/api/backup/restore/limit": { max_bytes: 16 * GB } });
     render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
     expect(await screen.findByText("Restores backups up to 16 GB.")).toBeTruthy();
   });
 
@@ -54,6 +56,7 @@ describe("backup size limits", () => {
       "/api/backup/history-size": { notes: 0, versions: 0, bytes: 0 },
     });
     render(<FullBackupDownload ctx={ctx} />);
+    openSteps();
     expect(await screen.findByText(/This backup is about 3 GB, more than the 2 GB this server restores\. You can still download it/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Download" })).toBeTruthy();
   });
@@ -64,6 +67,7 @@ describe("backup size limits", () => {
       "/api/backup/history-size": { notes: 0, versions: 0, bytes: 0 },
     });
     render(<FullBackupDownload ctx={ctx} />);
+    openSteps();
     await screen.findByRole("link", { name: "Download" });
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
     expect(screen.queryByText(/more than the/)).toBeNull();

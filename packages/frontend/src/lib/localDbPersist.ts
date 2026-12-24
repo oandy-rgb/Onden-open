@@ -24,7 +24,7 @@ import type { CanvasMembershipChange } from "./canvasMemberships";
 import type { LinkBinding, NoteAnchor } from "./blockAnchorStore";
 import type { CanvasMembership } from "@onden/contract";
 import { isTag } from "@onden/markdown/contract";
-import { IN_JSON_LIST, putSyncState } from "./mirrorSql";
+import { IN_JSON_LIST, putSyncState, upsertSql } from "./mirrorSql";
 
 /** Minimal write surface — exactly sql.js's Database.run, so the worker can pass
  *  its own db and a test can pass a real sql.js Database. The return type is
@@ -75,13 +75,13 @@ export function dropNodeFromMirror(d: DbRun, id: string): void {
 export const NOTE_ANCHORS_SELECT = `SELECT anchor_id, note_id, pos_from AS "from", pos_to AS "to", status, cand_from AS candidate_from, cand_to AS candidate_to, quote
   FROM note_anchors ORDER BY note_id, pos_from`;
 
+const UPSERT_ANCHOR = upsertSql("note_anchors", "anchor_id", "note_id, pos_from, pos_to, status, cand_from, cand_to, quote");
+
 /** One note's anchors as the server ships them: they replace what is held for the note. */
 function putNoteAnchorsInto(d: DbRun, rows: readonly NoteAnchor[]): void {
   for (const a of rows) {
     d.run(
-      `INSERT INTO note_anchors (anchor_id, note_id, pos_from, pos_to, status, cand_from, cand_to, quote) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(anchor_id) DO UPDATE SET note_id = excluded.note_id, pos_from = excluded.pos_from, pos_to = excluded.pos_to,
-         status = excluded.status, cand_from = excluded.cand_from, cand_to = excluded.cand_to, quote = excluded.quote`,
+      UPSERT_ANCHOR,
       [a.anchor_id, a.note_id, a.from, a.to, a.status, a.candidate_from, a.candidate_to, a.quote ?? ""],
     );
   }
@@ -103,10 +103,12 @@ export function applyNoteAnchorDeltaInto(d: DbRun, delta: { upsert: readonly Not
 /** Every held link binding in the wire shape (the cold-start load). */
 export const NOTE_LINK_BINDINGS_SELECT = "SELECT note_id, link_text, anchor_id FROM note_link_bindings ORDER BY note_id, link_text";
 
+const UPSERT_MEMBERSHIP = upsertSql("canvas_memberships", "canvas_id, node_id", "canvas_title");
+const UPSERT_BINDING = upsertSql("note_link_bindings", "note_id, link_text", "anchor_id");
+
 function putBindingsInto(d: DbRun, rows: readonly LinkBinding[]): void {
   for (const b of rows) {
-    d.run(`INSERT INTO note_link_bindings (note_id, link_text, anchor_id) VALUES (?, ?, ?)
-           ON CONFLICT(note_id, link_text) DO UPDATE SET anchor_id = excluded.anchor_id`, [b.note_id, b.link_text, b.anchor_id]);
+    d.run(UPSERT_BINDING, [b.note_id, b.link_text, b.anchor_id]);
   }
 }
 
@@ -136,8 +138,7 @@ export function applyCanvasMembershipChangeInto(d: DbRun, change: CanvasMembersh
   }
   for (const m of change.upsert) {
     d.run(
-      `INSERT INTO canvas_memberships (canvas_id, node_id, canvas_title) VALUES (?, ?, ?)
-       ON CONFLICT(canvas_id, node_id) DO UPDATE SET canvas_title = excluded.canvas_title`,
+      UPSERT_MEMBERSHIP,
       [m.canvas_id, m.node_id, m.canvas_title ?? ""],
     );
   }
@@ -149,12 +150,13 @@ export function persistGraphPositionsInto(d: DbRun, rows: readonly GraphPosition
   for (const p of rows) putGraphPositionInto(d, p.nodeId, p);
 }
 
+const UPSERT_GRAPH_POSITION = upsertSql("graph_positions", "node_id", "x, y");
+
 /** One note's graph position, or none (`null` removes it). */
 export function putGraphPositionInto(d: DbRun, nodeId: string, position: { x: number; y: number } | null): void {
   if (!position) { d.run("DELETE FROM graph_positions WHERE node_id = ?", [nodeId]); return; }
   d.run(
-    `INSERT INTO graph_positions (node_id, x, y) VALUES (?, ?, ?)
-     ON CONFLICT(node_id) DO UPDATE SET x = excluded.x, y = excluded.y`,
+    UPSERT_GRAPH_POSITION,
     [nodeId, position.x, position.y],
   );
 }

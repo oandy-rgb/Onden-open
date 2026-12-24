@@ -28,7 +28,7 @@ import type { Agenda } from "./taskAgenda";
 import { viewOwnerPath, type ViewOwner } from "./viewOwner";
 import { moduleReads } from "./moduleReads";
 import { searchNotes } from "./noteSearch";
-import type { AiCredentialTestRequest, AiCredentialTestResult, BlockCitationRow, BlockHome, DayInkChange, FocusSession, InkEdit, NoteParagraph, Page } from "@onden/contract";
+import type { AiCredentialTestRequest, AiCredentialTestResult, BlockCitationRow, BlockHome, DayInkChange, FocusSession, InkEdit, NoteParagraph, Page, StickerImportedKeys, StickerImportState } from "@onden/contract";
 
 export type { NoteSearchOutcome, NoteSearchRow } from "./noteSearch";
 /** `actor_kind`: who wrote it as the server words it ('session': a temporary session, sent with no name; services/authorName.ts). */
@@ -344,4 +344,14 @@ const panelChat = {
   thread: <T>(nodeId: string) => api<T>(`/api/ai/panel-chat/${enc(nodeId)}`),
 };
 
-export const reads = { notes, workspace, events, tags, views, people, history, agentMentions, aiSuggestions, aiRuntime, push, panelChat, modules: moduleReads };
+const stickers = {
+  /** Where each item of a sticker library stands (not here, a sticker, in recently deleted), in the order of `keys`. Reads the library's imported keys once
+   *  and sorts `keys` here (they need not fit an address); needs the server. */
+  importStates: async (library: string, keys: string[]): Promise<StickerImportState[]> => {
+    const here = await api<StickerImportedKeys>(`/api/stickers/import?${new URLSearchParams({ library }).toString()}`);
+    const live = new Set(here.live), deleted = new Set(here.deleted);
+    return keys.map((key) => (live.has(key) ? "live" : deleted.has(key) ? "deleted" : "new"));
+  },
+};
+
+export const reads = { stickers, notes, workspace, events, tags, views, people, history, agentMentions, aiSuggestions, aiRuntime, push, panelChat, modules: moduleReads };

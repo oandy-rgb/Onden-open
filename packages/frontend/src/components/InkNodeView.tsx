@@ -3,6 +3,7 @@ import type { PageImagesDoc } from "@onden/markdown/page-images";
 import type { PageTextDoc } from "@onden/markdown/page-text";
 import { blankPageRecord, inkPageOrder, withPageAppended, type InkPageRecord, type InkPages, type InkPageSize } from "@onden/markdown/ink";
 import { mintPageId } from "@onden/markdown/note-pages";
+import { highest } from "@onden/markdown/contract";
 import { InkNotebook, usePenShortcutTool, type InkActiveTool } from "../lib/ink";
 import type { InkSaveOptions } from "../lib/data";
 import InkToolbar, { INK_COLORS } from "./InkToolbar";
@@ -138,9 +139,9 @@ const engineToolOf = (tool: NoteTool): InkActiveTool => (tool === "text" || tool
 function pagesFittingLayers(pages: InkPages, textDoc: PageTextDoc | null, picDoc: PageImagesDoc | null): InkPages {
   let next = pages;
   for (const [key, record] of Object.entries(pages.pages)) {
-    const bottom = Math.max(0,
+    const bottom = highest(0, [
       ...(picDoc?.pages[key]?.images ?? []).map((i) => i.y + i.h),
-      ...(textDoc?.pages[key]?.boxes ?? []).map((b) => b.y + b.size));
+      ...(textDoc?.pages[key]?.boxes ?? []).map((b) => b.y + b.size)]);
     if (bottom <= record.size.height) continue;
     const height = Math.ceil(bottom);
     next = { ...next, pages: { ...next.pages, [key]: { ...record, size: { ...record.size, height } } } };

@@ -271,21 +271,28 @@ try {
   const alerts = await page.evaluate(() => globalThis.__alerts.slice());
   check("no 「無法儲存」 or 「本機副本」 error was shown for a save the device took", !alerts.some((a) => /無法儲存|本機副本|could not be saved|local copy/i.test(a)), JSON.stringify(alerts));
 
-  // the network off: still saved here, not sent; back on: sent. The save line is read on the tasks page: walk there once online first, so its code is
-  // here before the network goes (a device does not fetch other pages' code ahead yet; on a busy machine that page could not open offline)
-  await saveLine();
+  // the network off: the app opens again from what is kept on this device (lib/keptProgram.ts), what is typed is saved here and
+  // not sent, and a page not opened before in this visit (the tasks page, for the save line) loads too; back on: sent.
+  const keptProgram = () => page.evaluate(() => new Promise((resolve) => {
+    const worker = navigator.serviceWorker.controller;
+    if (!worker) return resolve(null);
+    const channel = new MessageChannel();
+    channel.port1.onmessage = (m) => resolve(m.data.state);
+    worker.postMessage({ type: "onden-program", ask: "status" }, [channel.port2]);
+  }));
+  check("the program is kept on this device", await until(async () => (await keptProgram()) === "ready", 240_000));
   await openPage(NOTE());
   await context.setOffline(true);
+  await openPage(NOTE());
   const offline = `斷網時打的字${Date.now()}`;
   await editor.click();
   await page.keyboard.press("End");
   await page.keyboard.type(` ${offline}`);
-  check("with the network off typing still saves here", await until(async () => ((await device(`/api/nodes/${noteId}`)).json?.markdown ?? "").includes(offline), 20_000));
+  check("with the network off the app opens again and typing still saves here", await until(async () => ((await device(`/api/nodes/${noteId}`)).json?.markdown ?? "").includes(offline), 20_000));
   const offlineLine = await saveLine();
   await shot("6-offline");
   check("…and the save line says it is not sent", offlineLine.includes("還沒送到伺服器與其他裝置"), offlineLine);
-  // the backend counts it (the line's words with the number are checked above, online: reading the line here means going to another page, whose
-  // code a device does not fetch ahead yet, so offline the app says 「離線時還不能用」 there — a gap of its own, not of the count)
+  check("…and nothing says a part cannot be used offline yet", (await page.getByText("離線時還不能用", { exact: false }).count()) === 0);
   const offlineHub = await device("/api/peer/hub");
   check("…and the backend counts it as not sent", offlineHub.json?.sync?.unsent > 0, offlineHub.text);
   await context.setOffline(false);
@@ -313,7 +320,6 @@ try {
 
   // a setting that needs "a connection" (an online-only write) changes on this device with the network off. The screen is opened
   // first (its code is fetched from the network the first time: that is the app's files, not the notes), then the network goes.
-  // a fresh page (the save line above walked to the tasks page with the network off, whose code was not here yet)
   await openPage(TASKS());
   await chip().click();
   await page.locator(".account-dialog").getByRole("button", { name: "設定", exact: true }).first().click();

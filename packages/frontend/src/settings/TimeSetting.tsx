@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { TimeZonePicker } from "../components/TimeZonePicker";
 import { Button, Select, Switch } from "../components/ui";
-import { useIsOwner, useChosenTimeZone, useDayStartHour, useWorkspaceZone } from "../lib/appStore";
+import { useIsOwner, useDayStartHour, useWorkspaceZone } from "../lib/appStore";
 import { useT } from "../lib/i18n";
 import { changeClockAsking } from "../components/workspaceClockChange";
 import { asksAboutDeviceZone, timeZoneAskPref } from "../lib/timeZonePrefs";
@@ -34,7 +34,6 @@ function useClockChange() {
 export default function TimeSetting({ ctx }: { ctx: SettingContext }) {
   const t = useT();
   const isOwner = useIsOwner();
-  const chosen = useChosenTimeZone();
   const zone = useWorkspaceZone() ?? "UTC";
   const ask = timeZoneAskPref.useValue();
   const { busy, change } = useClockChange();
@@ -45,7 +44,6 @@ export default function TimeSetting({ ctx }: { ctx: SettingContext }) {
     <>
       <DataRow
         title={t("Time zone")}
-        hint={chosen === null ? t("{zone}, the default. Not chosen yet.", { zone: zoneLabel(zone) }) : zoneLabel(zone)}
         action={readOnly ? <OwnerLock /> : zone !== device ? (
           <Button variant="secondary" disabled={busy || !ctx.online}
             onClick={() => void change({ timeZone: device })}>
@@ -61,7 +59,6 @@ export default function TimeSetting({ ctx }: { ctx: SettingContext }) {
       {isOwner && (
         <DataRow
           title={t("Ask me when this device's time zone differs")}
-          hint={t("Travelling? Onden asks once whether to switch today to the time zone you are in.")}
           action={(
             <Switch on={asksAboutDeviceZone(ask.value)} label={t("Ask me when this device's time zone differs")} onChange={ask.save} />
           )}
@@ -81,7 +78,6 @@ export function DayStartSetting({ ctx }: { ctx: SettingContext }) {
   return (
     <DataRow
       title={t("When the day starts")}
-      hint={t("If you stay up late, what you write before this time still counts as the day before.")}
       action={(
         <>
           {!isOwner && <OwnerLock />}

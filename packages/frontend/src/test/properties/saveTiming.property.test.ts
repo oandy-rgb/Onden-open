@@ -51,18 +51,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const responses = vi.hoisted(() => ({ listener: null as null | ((path: string, init: RequestInit | undefined, response: Response) => void) }));
-// The world outlives every page: a reload loads the app's modules afresh (vi.resetModules), and this mock hands each
-// load the same world, where a fresh import would make a new, empty one.
-const kept = vi.hoisted(() => ({ world: null as unknown }));
-vi.mock("../helpers/saveWorld", async (original) => {
-  kept.world ??= await original();
-  return kept.world as typeof import("../helpers/saveWorld");
-});
 // Each page load gets its own transport and local database, cut off when that page dies (saveWorld.pageDied).
 // vi.resetModules does not run a vi.mock factory again, so a reload registers them anew (reloadPage).
+// The world outlives every page: both take the one this file imported. A factory must never `import()` it: vitest
+// marks a mocked module on this file's import chain while it resolves it, so a second factory asking at that moment
+// takes it for a self-import and evaluates a new, empty world, and that page's rows go where nothing reads them.
 function mockPageBoundary(): void {
   vi.doMock("../../lib/api", async (original) => {
-    const { world } = await import("../helpers/saveWorld");
     const life = world.life;
     return {
       ...await original<typeof import("../../lib/api")>(),
@@ -71,10 +66,7 @@ function mockPageBoundary(): void {
       api: vi.fn(async (path: string, init?: unknown) => world.transport(path, init as never, life)),
     };
   });
-  vi.doMock("../../lib/localDb", async () => {
-    const { world } = await import("../helpers/saveWorld");
-    return { ...world.localDbFor(world.life) };
-  });
+  vi.doMock("../../lib/localDb", () => ({ ...world.localDbFor(world.life) }));
 }
 import { ownerData } from "../ownerData";
 import type { ContentNode } from "../../lib/api";
@@ -122,13 +114,15 @@ for (const target of [window, document] as EventTarget[]) {
   }) as typeof target.addEventListener;
 }
 
-/** The page dies and a new one loads: see loadPage. */
-async function reloadPage(): Promise<void> {
+/** The page dies and a new one loads: see loadPage. `alongside`: loads that reach the page's two boundary modules at the
+ *  same moment, as a module the old page had asked for does (draftJournal's import of keptWrites imports lib/localDb). */
+async function reloadPage(alongside?: () => Promise<unknown>): Promise<void> {
   vi.clearAllTimers();
   world.pageDied();
   for (const entry of pageListeners.splice(0)) entry.remove();
   mockPageBoundary();
   vi.resetModules();
+  await alongside?.();
   page = await loadPage();
 }
 
@@ -1079,6 +1073,25 @@ describe("save path under random timing", () => {
     await flush();
     expect(keptInRecovery(open, "ten minutes of typing")).toEqual({ held: 1, durable: 1 });
     editor.switchNote();
+  });
+
+  // #3254: a page's two boundary mocks (lib/api, lib/localDb) built at the same moment reached two worlds, and the
+  // page's rows went to the one no assertion reads: { held: 1, durable: 0 }, now and then. How far apart the two
+  // loads start decides whether they meet, so each distance up to a few turns is tried.
+  it("the page's transport and local database loaded at the same moment are still in the one world", async () => {
+    const elsewhere: number[] = [];
+    for (let apart = 0; apart < 20; apart++) {
+      await reloadPage(async () => {
+        const api = import("../../lib/api");
+        for (let turn = 0; turn < apart; turn++) await Promise.resolve();
+        await Promise.all([api, import("../../lib/localDb")]);
+      });
+      world.reset();
+      const localDb = await import("../../lib/localDb");
+      await localDb.storeRejectedWrite({ method: "PATCH", path: "/api/nodes/a", body: "{}", idem_key: "k" }, "refused");
+      if (world.rejected.length !== 1) elsewhere.push(apart);
+    }
+    expect(elsewhere).toEqual([]);
   });
 
   refusedBeforeSending("a NUL character in the body", async (open) => {

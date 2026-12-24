@@ -8,6 +8,7 @@ import { exportDatabase, importDatabase } from "../lib/localDb";
 import { setWorkspaceTimeZoneSource } from "../lib/localDate";
 import { LocalDbError } from "../lib/localDbErrors";
 import { dataSync } from "../lib/data";
+import { openStep } from "./helpers/openStep";
 
 // The real better-auth session store schedules its cleanup a second after the
 // last unmount and touches `window` then; with the test file already torn down
@@ -36,6 +37,8 @@ async function open() {
   const user = userEvent.setup();
   const { baseElement: container } = render(<SettingsModal online onClose={vi.fn()} onConnect={vi.fn()} onImportDone={vi.fn()} />);
   await user.click(screen.getByRole("button", { name: "Data and backup" }));
+  await openStep("Download this device's copy");
+  await openStep("Restore this device's copy");
   const input = container.querySelector<HTMLInputElement>('input[accept=".sqlite3,.sqlite,.db"]')!;
   const file = new File(["audit"], "audit.sqlite3", { type: "application/x-sqlite3" });
   Object.defineProperty(file, "arrayBuffer", { value: async () => new ArrayBuffer(5) });

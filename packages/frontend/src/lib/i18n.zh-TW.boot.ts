@@ -55,6 +55,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   // ── Settings chrome ──
   "Settings": "設定",
   "Import": "匯入",
+  "Import and export": "匯入與匯出",
   "System": "跟隨系統",
 
   // ── Settings: Your Data (export / backup / storage location) ──
@@ -392,6 +393,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "card": "卡片",
   "required": "必填",
   "default": "預設值",
+  "deleted": "已刪除",
   "true": "是",
   "false": "否",
   "viewer": "檢視者",
@@ -484,6 +486,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Too many requests. Try again in a moment.": "操作太頻繁，請稍後再試。",
   "Onden is still opening. Try again in a moment; nothing was lost.": "Onden 還在開啟，請稍後再試；沒有遺失任何東西。",
   "Other changes are being saved right now. Yours will be tried again automatically in a moment.": "現在有其他修改正在儲存，你的修改稍後會自動再試。",
+  "This text holds a character that cannot be saved, such as an empty character from a copied or scanned file.": "這段文字裡有一個存不了的字元（例如從複製或掃描的檔案帶進來的空字元）。",
   "This workspace is being filled from another device right now. Try again when that has finished.": "這個工作區正在從另一台裝置匯入資料，請等它完成後再試。",
   "Something went wrong on the server.": "伺服器發生錯誤。",
   "This version came from a backup or a workspace move and can't be undone as a change. Open the note's version list and restore that version instead.": "這個版本是從備份或搬家帶過來的，不能當成一次修改來復原。請到筆記的版本清單，直接還原那一版。",
@@ -698,7 +701,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Show events from elsewhere in the journal and tasks": "把別處的行程顯示在日記與任務裡",
   "Follow sites and read new articles": "訂閱網站，讀新文章",
   "Turn notes into cards and review them on schedule": "把筆記變成卡片，按時複習",
-  "Connections and roles are in Settings › AI": "連線與角色在 設定 › AI",
   "Ask AI from a note; you decide what to keep": "在筆記裡問 AI、請它整理，由你決定要不要採用",
   "Off. Roles, connections and history are kept": "已關閉。角色、連線與紀錄都留著",
   "Hand a note to AI as a way to do things": "把筆記交給 AI 當作做事的方法",
@@ -711,6 +713,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Open the new note": "打開",
   "In this browser, which has not promised to keep it, and not yet sent to your server and other devices.": "修改在這個瀏覽器裡，但瀏覽器沒答應保留（可能被清掉），還沒送到伺服器與其他裝置。",
   "Not split: the note was edited before the split could be sent. Split it again if you still want to.": "沒有拆分：送出之前這則筆記又改過了。還想拆的話請再拆一次。",
+  "Not sent: it needs a change that was not accepted.": "沒有送出：它要靠另一筆沒被接受的修改。",
   "Recovery inputs ({n})": "復原輸入（{n}）",
   "Review settings on tags": "標籤上的複習設定",
   // ── Settings › 書寫: a section name the boot-time setting list carries (settings/appearance.ts) ──

@@ -13,6 +13,7 @@
 
 import type { BindParams } from "sql.js";
 import type { ContentNode, NodeEdge, NotePointer } from "./api";
+import { fromNewRow, upsertSql } from "./mirrorSql";
 
 export type MirrorDb = { run: (sql: string, params?: BindParams) => unknown };
 
@@ -34,6 +35,9 @@ function isSlimRow(n: Pick<ContentNode, "markdown" | "body_len">, bodiesOmitted 
 
 const json = (value: unknown) => (value ? JSON.stringify(value) : null);
 
+// The columns that take the new row's value as it is; the others keep something of the stored row.
+const PLAIN_NODE_COLUMNS = fromNewRow("source_type, node_type, title, slug, parent_id, hidden, order_key, order_stamp, presentation, tag_schema, class_tag_ids, label_tag_ids, updated_at, body_len");
+
 /** Insert or merge one note row (see the rules above). */
 export function upsertNodeInto(d: MirrorDb, n: ContentNode, { from, bodiesOmitted = false, index = true }: NodeRowOrigin): void {
   const slim = isSlimRow(n, bodiesOmitted);
@@ -41,14 +45,8 @@ export function upsertNodeInto(d: MirrorDb, n: ContentNode, { from, bodiesOmitte
     `INSERT INTO nodes (id, source_type, node_type, title, slug, markdown, parent_id, hidden, order_key, order_stamp, presentation, tag_schema, class_tag_ids, label_tag_ids, updated_at, body_len, space_id, created_at, collection_views)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
-       source_type=excluded.source_type, node_type=excluded.node_type, title=excluded.title,
-       slug=excluded.slug,
+       ${PLAIN_NODE_COLUMNS},
        markdown=CASE WHEN ? = 1 THEN nodes.markdown ELSE excluded.markdown END,
-       parent_id=excluded.parent_id, hidden=excluded.hidden, order_key=excluded.order_key, order_stamp=excluded.order_stamp,
-       presentation=excluded.presentation,
-       tag_schema=excluded.tag_schema, class_tag_ids=excluded.class_tag_ids,
-       label_tag_ids=excluded.label_tag_ids, updated_at=excluded.updated_at,
-       body_len=excluded.body_len,
        space_id=CASE WHEN ? = 1 THEN COALESCE(excluded.space_id, nodes.space_id) ELSE excluded.space_id END,
        created_at=COALESCE(excluded.created_at, nodes.created_at),
        collection_views=CASE WHEN ? = 1 THEN excluded.collection_views ELSE nodes.collection_views END`,
@@ -79,21 +77,21 @@ export function reindexNodeText(d: MirrorDb, id: string, title: string, markdown
   } catch { /* FTS is best-effort; ignore when the virtual table is unavailable */ }
 }
 
+const UPSERT_EDGE = `INSERT INTO edges (id, source_node_id, target_node_id, edge_type, status, origin) VALUES (?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET ${fromNewRow("source_node_id, target_node_id, edge_type, status")}, origin=COALESCE(excluded.origin, edges.origin)`;
+
 export function upsertEdgeInto(d: MirrorDb, e: NodeEdge): void {
   d.run(
-    `INSERT INTO edges (id, source_node_id, target_node_id, edge_type, status, origin) VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET
-       source_node_id=excluded.source_node_id, target_node_id=excluded.target_node_id,
-       edge_type=excluded.edge_type, status=excluded.status, origin=COALESCE(excluded.origin, edges.origin)`,
+    UPSERT_EDGE,
     [e.id, e.source_node_id, e.target_node_id, e.edge_type, e.status, e.origin ?? null],
   );
 }
 
+const UPSERT_POINTER = upsertSql("pointers", "id", "parent_id, target_id, order_key, order_stamp, display_prefix");
+
 export function upsertPointerInto(d: MirrorDb, p: NotePointer): void {
   d.run(
-    `INSERT INTO pointers (id, parent_id, target_id, order_key, order_stamp, display_prefix) VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id, target_id=excluded.target_id,
-       order_key=excluded.order_key, order_stamp=excluded.order_stamp, display_prefix=excluded.display_prefix`,
+    UPSERT_POINTER,
     [p.id, p.parent_id, p.target_id, p.order_key ?? null, p.order_stamp ?? "", p.display_prefix ?? null],
   );
 }
@@ -121,13 +119,11 @@ export function fillAttributeInto(d: MirrorDb, a: MirrorAttribute): void {
   );
 }
 
+const UPSERT_ATTRIBUTE = `${upsertSql("node_attributes", "node_id, key", "value, value_type, is_inheritable, source")}, updated_at=datetime('now')`;
+
 export function upsertAttributeInto(d: MirrorDb, a: MirrorAttribute): void {
   d.run(
-    `${INSERT_ATTRIBUTE}
-     ON CONFLICT(node_id, key) DO UPDATE SET
-       value=excluded.value, value_type=excluded.value_type,
-       is_inheritable=excluded.is_inheritable, source=excluded.source,
-       updated_at=datetime('now')`,
+    UPSERT_ATTRIBUTE,
     attributeParams(a),
   );
 }

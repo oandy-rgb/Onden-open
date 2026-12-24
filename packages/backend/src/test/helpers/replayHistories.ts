@@ -134,7 +134,8 @@ const MARKDOWN = [
 ];
 /** Emoji with several code points and letters with combining marks: one thing on screen, several in the text. */
 const GLYPHS = ["😀", "👍🏽", "👩‍👩‍👧", "🇹🇼", "é", "ñ", "नि", "Z͑ͫ", "️"];
-const WORDS = ["the", " ", "and ", "a", "字", "筆記", ".", "\n", "x", "0"];
+/** The last two are Chinese outside the basic plane: two UTF-16 units each, like emoji. */
+const WORDS = ["the", " ", "and ", "a", "字", "筆記", ".", "\n", "x", "0", "𠮷", "𡃁字"];
 /** A note longer than this is mostly cut, so one history stays cheap for the reference implementation, which is not optimized. */
 const LONG = 500;
 
@@ -204,12 +205,12 @@ export function wideHistory(seed: number, textAt: TextAt): History {
         });
       }
     }
-    // Several places in one save.
-    const second = place(text);
-    return [[Math.min(at, second), next(3), some(WORDS, 2)], [Math.max(at, second), 1 + next(3), ""]];
+    // Several places in one save (fitOps drops the ones that would overlap).
+    return Array.from({ length: 2 + next(4) }, (): BodyEditOp => (chance(50) ? [place(text), next(3), some(WORDS, 2)] : [place(text), 1 + next(3), ""]));
   };
 
-  const rounds = close ? 8 + next(14) : chance(8) ? 50 + next(40) : 5 + next(30);
+  // A few are long: many more runs of text than one block of the engine's sequence holds.
+  const rounds = close ? 8 + next(14) : next(1000) < 2 ? 250 + next(150) : chance(8) ? 50 + next(40) : 5 + next(30);
   for (let r = 0; r < rounds; r++) {
     // Someone leaves for a long while; what they write meanwhile arrives late.
     if (chance(7)) writers[next(writers.length)]!.away = 8 + next(25);
@@ -221,7 +222,17 @@ export function wideHistory(seed: number, textAt: TextAt): History {
     }
     const n = next(writers.length);
     const writer = writers[n]!;
-    const { parents, text } = versionOf(writer.heard);
+    // Now and then a writer writes from before their own last edit (two windows of one device): their two edits are then concurrent.
+    let seen = writer.heard;
+    if (chance(4)) {
+      const last = [...writer.heard].sort((a, b) => b - a).find((i) => edits[i]!.key.split(":")[1] === writer.node);
+      if (last !== undefined) {
+        const without = new Set<string>([edits[last]!.key]);
+        for (const e of edits.slice(last + 1)) if (e.parents.some((p) => without.has(p))) without.add(e.key);
+        seen = new Set([...writer.heard].filter((i) => !without.has(edits[i]!.key)));
+      }
+    }
+    const { parents, text } = versionOf(seen);
     const ops = fitOps(text, wantedOps(n, text));
     if (ops.length === 0) ops.push([text.length, 0, pick(WORDS)]);
     const after = applyBodyEditOps(text, ops);
@@ -246,6 +257,7 @@ export const HISTORY_SHAPES = [
   "two writers", "six or more writers", "a branch eight versions apart", "a merge of merges", "inserts at one place", "overlapping deletes",
   "a delete over where another typed", "undo", "emoji", "combining characters", "CRLF", "empty text", "replace all", "paste of many lines",
   "a list", "a table", "a code fence",
+  "three or more places in one save", "a writer concurrent with themselves", "Chinese outside the basic plane", "two hundred edits or more",
 ] as const;
 export type Shape = (typeof HISTORY_SHAPES)[number];
 
@@ -282,6 +294,9 @@ export function shapesOf({ base, edits }: History): Set<Shape> {
     bySameParents.set(together, [...(bySameParents.get(together) ?? []), e]);
     const writer = e.key.split(":")[1]!;
     const mine = lastOf.get(writer);
+    if (mine && !set.has(at.get(mine.key)!)) found.add("a writer concurrent with themselves");
+    if (e.ops.length >= 3) found.add("three or more places in one save");
+    if (e.ops.some((op) => /[\u{20000}-\u{3FFFF}]/u.test(op[2]))) found.add("Chinese outside the basic plane");
     if (mine && mine.before !== mine.after && e.before === mine.after && e.after === mine.before) found.add("undo");
     lastOf.set(writer, e);
     if (e.before === "" || e.after === "") found.add("empty text");
@@ -297,5 +312,6 @@ export function shapesOf({ base, edits }: History): Set<Shape> {
     }
   }
   if (base.text === "") found.add("empty text");
+  if (edits.length >= 200) found.add("two hundred edits or more");
   return found;
 }

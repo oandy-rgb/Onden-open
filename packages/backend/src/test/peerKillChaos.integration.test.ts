@@ -35,6 +35,7 @@ import pg from "pg";
 import { buildDatabase } from "./helpers/databaseBuild.js";
 import { Browser, centreEnvOf, ExchangeGate, freePort, GATE_CLOSED, QUIET_CHILD, TRANSPORT_ON_IN_TEST, waitForHealth } from "./helpers/peerProcesses.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
+import { AcceptedTexts } from "./helpers/historyKeeps.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const backendDir = resolve(here, "../..");
@@ -596,7 +597,19 @@ describe.skipIf(!isTestDatabase())(`a device or its centre killed while joining 
     return res.json as { done: boolean; step?: string; code?: string; pulled?: { stored: number }; pushed?: { stored: number } };
   };
 
-  async function exchangeRun(i: number, d: Device, model: Model): Promise<string> {
+  /** Every text either side answered "saved" to, of the notes `asked`, is a row of that note's history on both sides. */
+  async function expectHistoryKept(d: Device, kept: AcceptedTexts, asked: (noteId: string) => boolean, story: string): Promise<void> {
+    for (const [side, who] of [["device", d.browser], ["centre", centre]] as const) {
+      const bodies = async (id: string) => {
+        const res = await who.call(`/api/nodes/${id}/versions?raw=1`);
+        expect(res.status, `${story}: the history of ${id} on the ${side}: ${res.text.slice(0, 200)}`).toBe(200);
+        return (res.json as { markdown: string }[]).map((v) => v.markdown);
+      };
+      expect(await kept.unreadableIn(bodies, asked), `${story}: history on the ${side}`).toEqual([]);
+    }
+  }
+
+  async function exchangeRun(i: number, d: Device, model: Model, kept: AcceptedTexts): Promise<string> {
     const r = rng(runSeed("exchange", i));
     const kind: ExchangeKind = r.pick(EXCHANGE_KINDS);
     const how = r.pick(["sigkill", "engine"] as const);
@@ -611,6 +624,7 @@ describe.skipIf(!isTestDatabase())(`a device or its centre killed while joining 
           const markdown = `${title}\n\n${randomBytes(r.int(10, 4000)).toString("base64")}`;
           const res = await who.call("/api/nodes", { method: "POST", body: { title, markdown } });
           expect(res.status, res.text).toBeLessThan(300);
+          kept.accept(idOf(res.json), markdown, `${side} ${title}`);
           model.set(idOf(res.json), { title, markdown: (await who.call(`/api/nodes/${idOf(res.json)}`)).json.markdown, deleted: false, contested: false });
         }
       };
@@ -624,11 +638,16 @@ describe.skipIf(!isTestDatabase())(`a device or its centre killed while joining 
         const markdown = `${note.title}\n\n改過 ${i}.${k} ${randomUUID()}`;
         const res = await who.call(`/api/nodes/${id}`, { method: "PATCH", body: { markdown } });
         expect(res.status, res.text).toBeLessThan(300);
+        kept.accept(id, markdown, `run ${i} edit of ${note.title}`);
         note.markdown = (await who.call(`/api/nodes/${id}`)).json.markdown;
       }
       if (live.length > 0 && r.next() < 0.3) {
         const [id, note] = live.splice(r.int(0, live.length - 1), 1)[0]!;
-        for (const who of [d.browser, centre]) expect((await who.call(`/api/nodes/${id}`, { method: "PATCH", body: { markdown: `${note.title}\n\n兩邊都改 ${randomUUID()}` } })).status).toBeLessThan(300);
+        for (const who of [d.browser, centre]) {
+          const markdown = `${note.title}\n\n兩邊都改 ${randomUUID()}`;
+          expect((await who.call(`/api/nodes/${id}`, { method: "PATCH", body: { markdown } })).status).toBeLessThan(300);
+          kept.accept(id, markdown, `run ${i} edit of ${note.title} on both sides`);
+        }
         note.contested = true;
       }
       if (live.length > 0 && r.next() < 0.3) {
@@ -697,6 +716,9 @@ describe.skipIf(!isTestDatabase())(`a device or its centre killed while joining 
         expect(all.length, `${story}: notes written once are held once on the ${side}`).toBe(new Set(all).size);
       }
       expect(here.digest, `${story}: the digests after exchanging to quiet`).toEqual(there.digest);
+      // history keeps every word: whatever either side answered "saved" to is a version on both, the conflicting notes' too (a deleted note's are
+      // asked once it is undeleted, after the last run: expectHistoryKept)
+      await expectHistoryKept(d, kept, (id) => !model.get(id)?.deleted, story);
       return `${story}${note}: quiet after ${reports.join(", ")}`;
     } catch (error) {
       throw new Error(`${story} FAILED. Replay: ${replay(`exchange:${i}`)}\n${error instanceof Error ? error.message : String(error)}\n--- device log ---\n${tail(d.proc)}\n--- centre log ---\n${tail(centreProc)}`, { cause: error });
@@ -709,14 +731,25 @@ describe.skipIf(!isTestDatabase())(`a device or its centre killed while joining 
     const first = await exchange(d);
     expect(first.done, JSON.stringify(first)).toBe(true);
     const model: Model = new Map();
+    const kept = new AcceptedTexts();
     const seen: string[] = [];
     for (let i = 0; i < runsOf("exchange", EXCHANGE_RUNS); i++) {
       // a replayed run needs the runs before it (they wrote what it exchanges): it runs them too, and only checks its own
       if (ONLY && !ONLY.startsWith("exchange:")) break;
-      seen.push(await exchangeRun(i, d, model));
+      seen.push(await exchangeRun(i, d, model, kept));
       if (ONLY === `exchange:${i}`) break;
     }
     console.log(`[kill-chaos] CHAOS_SEED=${SEED}\n  ${seen.join("\n  ")}`);
+    // the deleted notes, brought back: every version they had is still theirs, on both sides
+    const deleted = [...model].filter(([, n]) => n.deleted).map(([id]) => id);
+    console.log(`[kill-chaos] CHAOS_SEED=${SEED}: asking the history of ${deleted.length} deleted notes after their undelete`);
+    for (const id of deleted) expect((await centre.call(`/api/nodes/${id}/undelete`, { method: "POST" })).status).toBeLessThan(300);
+    for (let k = 0, quiet = false; deleted.length > 0 && !quiet; k++) {
+      expect(k, `the undeletes of CHAOS_SEED=${SEED} never went quiet`).toBeLessThan(8);
+      const next = await exchange(d);
+      quiet = next.done && next.pulled!.stored === 0 && next.pushed!.stored === 0;
+    }
+    await expectHistoryKept(d, kept, () => true, `after the undeletes (CHAOS_SEED=${SEED})`);
     // both sides quiet: the stored form of each is a function of what it holds (a kill mid-store must not leave a form no read would write)
     await expectCanonicalStore(d.proc!.proc, "the device");
     await expectCanonicalStore(centreProc!.proc, "the centre");

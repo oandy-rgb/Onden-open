@@ -25,7 +25,7 @@
 
 /** The bottom bar's slots for chosen destinations: five slots less 筆記 and 更多
  *  (Material: 3–5 destinations). The central 捕捉 is an action, not a slot. */
-export const PHONE_PIN_LIMIT = 3;
+const PHONE_PIN_LIMIT = 3;
 
 /** Where the phone's bar puts the central 捕捉: the entries (筆記 first) split
  *  around it, the left half the larger on an odd count. MobileNav draws the bar

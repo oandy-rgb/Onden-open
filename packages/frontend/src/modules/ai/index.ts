@@ -23,7 +23,6 @@ export const aiModule: FrontendModule = {
     Icon: Bot,
     group: { id: "ai", order: 1 },
     blurb: "Ask AI from a note; you decide what to keep",
-    ownerNote: "Connections and roles are in Settings › AI",
     blurbOff: "Off. Roles, connections and history are kept",
     settingsTab: "ai",
   },

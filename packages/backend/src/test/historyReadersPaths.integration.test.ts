@@ -86,6 +86,36 @@ describe.skipIf(!isTestDatabase())("History reads the version tables (batch 2): 
     await proof(ctxOf(target), carried, "carried history");
   }, 240_000);
 
+  it("after a restore, what this server wrote under its former node id is not on another device (sync_origins 'self-restore')", async () => {
+    const mine = await place("history-after-restore"), elsewhere = await place("history-after-restore-other");
+    const c = ctxOf(mine);
+    const id = (await c.call("POST", "/api/nodes", { title: "Before the restore", markdown: "written now", space_id: mine.personal })).id as string;
+    // What a restore leaves (migration 213): versions recorded under the id this server had then, and that id held as a former one of this workspace. The two
+    // controls stay "another device": a device this server admitted, and an id that is a former one of another workspace only.
+    const former = randomUUID(), admitted = randomUUID(), formerElsewhere = randomUUID();
+    await seedQ(`INSERT INTO sync_origins (workspace_id, origin, vouched_by) VALUES ($1, $2, 'self-restore'), ($1, $3, 'admitted'), ($4, $5, 'self-restore')`,
+      [mine.ws, former, admitted, elsewhere.ws, formerElsewhere]);
+    try {
+      let ordinal = 0;
+      for (const [recordedBy, text] of [[former, "before the restore"], [admitted, "from a joined device"], [formerElsewhere, "not this workspace's id"]] as const) {
+        ordinal += 1;
+        await seedQ(
+          `INSERT INTO note_versions (workspace_id, note_id, unit, version_key, kind, title, content_hash, at, clock_wall, clock_counter, ordinal, recorded_by, author_kind)
+           SELECT workspace_id, note_id, 'body', $2, 'updated', 'Before the restore', $3, note_version_at(min(at::timestamptz) - make_interval(hours => $4)),
+                  min(clock_wall) - $4 * 3600000, 0, 1, $5, 'person' FROM note_versions WHERE note_id = $1 AND unit = 'body' GROUP BY workspace_id, note_id`,
+          [id, `s:${recordedBy}:${ordinal}:1`, await putBlob(text), ordinal, recordedBy]);
+      }
+      const expected = [["written now", false], ["before the restore", false], ["from a joined device", true], ["not this workspace's id", true]];
+      expect((await listed(mine, id)).map((r) => [r.markdown, r.on_another_device ?? false])).toEqual(expected);
+      expect((await listed(mine, id, true)).map((r) => [r.markdown, r.on_another_device ?? false])).toEqual(expected);
+      const recent = (await recentVersions(mine.owner, mine.ws, { limit: 200, offset: 0 }) as unknown as { rows: Array<{ id: string; node_id: string; on_another_device: boolean }> }).rows
+        .filter((r) => r.node_id === id);
+      expect(recent.filter((r) => r.on_another_device).map((r) => r.id).sort()).toEqual([`s:${admitted}:2:1`, `s:${formerElsewhere}:3:1`].sort());
+    } finally {
+      await seedQ(`DELETE FROM sync_origins WHERE origin IN ($1, $2, $3)`, [former, admitted, formerElsewhere]);
+    }
+  }, 120_000);
+
   it("a version made on another device says so, in the list and in the raw list; restoring it names it, and the restore is this device's", async () => {
     const c = ctxOf(here);
     const id = (await c.call("POST", "/api/nodes", { title: "Two devices", markdown: "written here", space_id: here.personal })).id as string;

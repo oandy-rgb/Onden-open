@@ -560,7 +560,16 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（156）
+## 共用邏輯（157）
+
+### 瀏覽器版：程式存在裝置上、沒有網路也能打開（下載、換版、讓出空間給筆記）
+
+- 入口：`frontend/src/lib/keptProgram.ts`（`keepProgram`、`useKeptProgram`、`switchToDownloadedProgram`、`fetchNewerProgram`、`makeRoomForNotes`）　項目 `kept-program`
+- 寫法：`import { keepProgram, useKeptProgram } from "./lib/keptProgram";
+const stop = keepProgram(); // app 能用之後
+const { copy } = useKeptProgram(); // 只有 "ready" 才能說離線打得開`
+- 取代：各處自己找 Service Worker、自己判斷能不能離線打開
+- 為什麼：版本不混用與「筆記優先」的規則只有一份；伺服器版的 public/sw.js 是另一回事。
 
 ### Vite／Vitest／Astro 設定要從原始碼讀 @onden/* 套件
 

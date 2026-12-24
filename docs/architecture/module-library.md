@@ -79,11 +79,11 @@
 
 這一頁只做一件事：決定哪些可選功能開著。一頁一件事；附屬的排在主人底下；關不掉的不放這裡；一件事一個入口。
 
-- **分組由模組自己宣告**：`library.group`（`{ id, order }`）、`library.blurb`（名稱下一句話）、`library.blurbOff`（關著時換成的一句，目前只有 AI）、
-  `library.ownerNote`（只有擁有者看到的第二行）。組別與順序只在 `packages/frontend/src/lib/libraryLayout.ts` 的 `LIBRARY_GROUPS`
+- **分組由模組自己宣告**：`library.group`（`{ id, order }`）、`library.blurb`（功能自己那一頁上的一句話）、`library.blurbOff`（關著時換成的一句，目前只有 AI）、
+  清單本身只有名稱與開關。組別與順序只在 `packages/frontend/src/lib/libraryLayout.ts` 的 `LIBRARY_GROUPS`
   （搜尋、時間、閱讀與學習、AI、呈現與發布）；頁面照註冊表畫，不寫死模組 id。
   列在清單上的模組沒宣告組別或說明，`packages/frontend/src/test/moduleLibraryLayout.test.ts` 失敗；可選功能之間圖示不可重複，同一個測試擋。
-- **從屬**：附屬在同組、排在主人之後、縮排；主人關著時暗掉、開關鎖住、說明換成「要先打開…」。
+- **從屬**：附屬在同組、排在主人之後、縮排；主人關著時暗掉、保持關閉，按開關才說「要先打開…」。
 - **關著的留在自己的組裡**（較淡）；**點一列**進功能自己的頁；`library.settingsTab` 讓設定直接在設定的某一頁（AI → 設定 › AI）。
 - **記一筆、手寫不是功能**（關不掉）：它們是設定 › 書寫 的兩段，舊的 `module:capture`／`module:handwriting` 連結由 `resolveSettingsTab`（`packages/frontend/src/lib/settingsTab.ts`）轉過去。
 - **已關閉功能留下的標籤**（`packages/frontend/src/components/RemovedModuleTags.tsx`）只在那個功能自己的頁顯示，有東西才顯示。

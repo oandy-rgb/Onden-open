@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, ChevronDown, CircleCheck, RotateCcw, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, RotateCcw, Trash2 } from "lucide-react";
 import { confirmDialog } from "../components/ConfirmDialog";
 import { Button } from "../components/ui";
 import { useFailedDeliveries, type FailedDelivery, type FailedDeliveryGroup } from "../hooks/useFailedDeliveries";
@@ -7,6 +7,7 @@ import { effectKindLabel } from "../lib/effectKinds";
 import { useT } from "../lib/i18n";
 import { dayLabel, timeLabel } from "../lib/timeLabels";
 import type { SettingContext } from "../lib/settingsTypes";
+import { DataRow } from "./DataRow";
 
 const when = (iso: string) => `${dayLabel(iso)} ${timeLabel(iso)}`;
 
@@ -83,7 +84,8 @@ function Group({ group, rows, online, busy, onRetry, onRetryKind, onDismissKind 
 export default function SystemStatusSetting({ ctx }: { ctx: SettingContext }) {
   const t = useT();
   const { isOwner, failed, groups, busy, retry, retryKind, dismissKind } = useFailedDeliveries(ctx.online);
-  if (!isOwner) return null;
+  // Nothing failed: no row at all.
+  if (!isOwner || groups.length === 0) return null;
   const dismissKindConfirmed = async (kind: string) => {
     const group = groups.find((g) => g.effect_kind === kind);
     const ok = await confirmDialog(
@@ -93,22 +95,15 @@ export default function SystemStatusSetting({ ctx }: { ctx: SettingContext }) {
     if (ok) await dismissKind(kind);
   };
   return (
-    <div className="settings-system">
-      <p className="settings-hint settings-hint--with-margin">
-        {t("Background jobs (backups, the website deploy, the search index…) that still failed after about a day of retries.")}
-      </p>
-      {groups.length === 0 ? (
-        <p className="settings-system-ok"><CircleCheck size={16} aria-hidden="true" /> {t("Every background job is running normally.")}</p>
-      ) : (
-        <ul className="settings-system-list">
-          {groups.map((g) => (
-            <Group key={g.effect_kind} group={g} rows={failed.filter((f) => f.effect_kind === g.effect_kind)}
-              online={ctx.online} busy={busy}
-              onRetry={(id) => void retry(id)} onRetryKind={(kind) => void retryKind(kind)}
-              onDismissKind={(kind) => void dismissKindConfirmed(kind)} />
-          ))}
-        </ul>
-      )}
-    </div>
+    <DataRow title={t("Failed background jobs")}>
+      <ul className="settings-system-list">
+        {groups.map((g) => (
+          <Group key={g.effect_kind} group={g} rows={failed.filter((f) => f.effect_kind === g.effect_kind)}
+            online={ctx.online} busy={busy}
+            onRetry={(id) => void retry(id)} onRetryKind={(kind) => void retryKind(kind)}
+            onDismissKind={(kind) => void dismissKindConfirmed(kind)} />
+        ))}
+      </ul>
+    </DataRow>
   );
 }

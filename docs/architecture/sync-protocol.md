@@ -288,6 +288,13 @@ delta keeps those current between snapshots, below). The client stores the
 workspace parts (`persistBootstrapMetaInto`) and merges the rest into the store
 without touching a node.
 
+### A note that comes back brings all its attributes
+
+A device drops a note's attribute rows together with the note (`dropNodeFromMirror`). `ATTRIBUTE_SET` events say a
+value once, so a restore from the trash (`NODE_UNDELETED`) or a note that becomes readable again has to carry them
+all: the delta and `POST /api/sync/nodes` both read them with `noteAttributeRows` (`services/sync/rows.ts`) into the
+`attributes` channel. The `attrs` map on the node row only feeds the page on screen, not the local copy.
+
 ### Boards a note is on (D98, 2026-10-21)
 
 "Appears on canvases" (`canvas_memberships`: a `node_positions` row whose

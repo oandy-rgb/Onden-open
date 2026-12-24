@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SettingsModal from "../settings/SettingsModal";
 import { api, ApiError } from "../lib/api";
+import { openStep } from "./helpers/openStep";
 
 // SettingsModal mounts the account section, which subscribes to the better-auth session store; nanostores
 // cleans that up on a 1s timer that can fire after jsdom is gone (window is not defined). This file is not about auth.
@@ -25,6 +26,7 @@ async function open(onImportDone = vi.fn()) {
   const input = () => container.querySelector<HTMLInputElement>("input[webkitdirectory]")!;
   // The folder import widget loads when the tab is shown (modules/importers).
   await waitFor(() => expect(input()).not.toBeNull());
+  await openStep("Import a folder");
   return { user, input, onImportDone };
 }
 function file(path = "Vault/課程/筆記.md", text = async () => "note text") {

@@ -1,4 +1,7 @@
 import { NODE_TITLE_MAX } from "./noteLimits.js";
+
+/** Text as a database can keep it, where it is cleaned rather than refused (the sticker library import, both sides). */
+export { storableText } from "./noteLimits.js";
 import { compareText } from "./childOrder.js";
 import type { InkShapeKind } from "./inkFormat.js";
 
@@ -65,6 +68,9 @@ export const derivedIdName = {
   /** The note a saved RSS article becomes, by the space it is made in (a private space is one person's, so one per person;
    *  a shared space has one for all its members). Not a migration's: only notes saved after it carry this id. */
   rssSavedNote: (spaceId: string, subscriptionId: string, guid: string): string => `rss-saved-note/${spaceId}/${subscriptionId}/${guid}`,
+  /** A sticker imported from a library file, by the person, the library (the file's `source`, else its name) and the item: the same file imported
+   *  twice, or on two devices, makes the same rows (stickers proposal §7.4). */
+  importedSticker: (workspaceId: string, actorId: string, library: string, item: string): string => `imported-sticker/${workspaceId}/${actorId}/${library}/${item}`,
   /** The paragraph row (block_nodes) of an anchor: two nodes that each make the row for the same anchor make the same row (anchors proposal 2026-11-16, step 3). */
   blockNode: (workspaceId: string, anchorId: string): string => `block-node/${workspaceId}/${anchorId}`,
   /** A tag a person makes, by its place, its name and who makes it (the owner's decision of 2026-12-09, issue #2553): ONE person who makes 「期中考」 under one
@@ -471,6 +477,8 @@ export { reminderAfterMove, type ReminderPlacement } from "./taskReminder.js";
 
 // Same-level order keys (migration 200): the one place they are made and compared, shared by the app and the server.
 export { longestIncreasing } from "./longestIncreasing.js";
+// Which stretches of a long text differ from another, in linear time (the server's line diff past its budget).
+export { changedStretches } from "./textPatch.js";
 // For arrays too large to spread into a call (a very large note, a whole workspace).
 export { appendAll, highest, lowest, spliceAll } from "./appendAll.js";
 export { keyBetween, keysBetween, evenOrderKey, evenOrderKeys, isValidOrderKey, orderKeyNeedsRespace, compareOrdered, ORDER_KEY_RESPACE_LENGTH, ORDER_KEY_MAX_LENGTH } from "./orderKey.js";

@@ -71,6 +71,7 @@ test("the escape hatch: Settings imports TagPack files; export lives on the tag 
   await openSettingsFromAvatar(page, "Data and backup");
   const widget = page.locator(".settings-tagpacks");
   await expect(widget).toBeVisible();
+  await widget.locator(".settings-data-row-open").click();
   await expect(widget.locator(".settings-tagpack-import")).toBeVisible();
   await widget.locator('input[type="file"]').setInputFiles({
     name: `roundtrip${stamp}.tagpack.json`,

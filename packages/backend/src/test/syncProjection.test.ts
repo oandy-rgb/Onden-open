@@ -26,7 +26,8 @@ describe("sync projection contract", () => {
       for (const [table, helper] of [["node_edges", "edgeColumnsSql"], ["node_attributes", "attributeColumnsSql"], ["note_pointers", "pointerColumnsSql"]]) {
         // Each `FROM <table>` that starts a select must be preceded by the helper in the same statement.
         const statements = text.split("`").filter((chunk) => new RegExp(`^\\s*SELECT[\\s\\S]*\\bFROM\\s+${table}\\b`, "i").test(chunk));
-        for (const statement of statements) expect(statement, `${rel}: ${statement.slice(0, 80)}`).toContain(`\${${helper}(`);
+        // In the typed `db`'s sql`` tag the same list goes in as raw SQL.
+        for (const statement of statements) expect(statement, `${rel}: ${statement.slice(0, 80)}`).toMatch(new RegExp(`\\$\\{(sql\\.raw\\()?${helper}\\(`));
       }
     }
   });

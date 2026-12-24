@@ -8,17 +8,19 @@
   line-height: var(--ac-lh-ui);
 }
 .module-group { margin: 0 0 var(--ac-space-8); }
-.module-group-title { margin: 0 0 var(--ac-space-4) var(--ac-space-2); color: var(--ac-muted); font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); }
+.module-group-title { margin-bottom: var(--ac-space-5); }
 .module-group-list {
   margin: 0;
   padding: 0 var(--ac-space-6);
   list-style: none;
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-lg);
-  background: var(--ac-overlay-subtle);
+  background: var(--ac-bg);
 }
 .module-group-list + * { margin-top: var(--ac-space-5); }
 .module-row { display: flex; flex-direction: column; gap: var(--ac-space-1); min-width: 0; overflow-wrap: anywhere; }
 .module-row + .module-row { border-top: var(--ac-border-thin) solid var(--ac-line); }
+.module-row-name { min-width: 0; }
 .module-row-head { display: flex; align-items: center; gap: var(--ac-space-5); min-height: 48px; }
 /* The whole name side of the row opens the feature's page. */
 .module-row-open {
@@ -29,8 +31,6 @@
 .module-row-open:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); border-radius: var(--ac-radius-md); }
 .module-row-icon, .module-row-chevron { flex-shrink: 0; color: var(--ac-muted); }
 .module-row-chevron.is-none { visibility: hidden; }
-.module-row-text { display: flex; flex-direction: column; gap: var(--ac-space-1); min-width: 0; }
-.module-row-blurb { color: var(--ac-muted); font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); }
 /* A feature under another (skills under AI, external calendars under the journal and tasks). */
 .module-row.is-sub .module-row-open { padding-left: var(--ac-space-8); font-size: var(--ac-fs-small); }
 /* Off features stay in their group, quieter. */

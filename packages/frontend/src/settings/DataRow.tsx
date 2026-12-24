@@ -1,16 +1,22 @@
-import { ChevronRight } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
 import { Pressable } from "../components/ui";
 import { useT } from "../lib/i18n";
 import "./DataRow.css";
 
 /** The one kind of settings row: the name on the left with at most two muted lines
- *  under it, the control or value on the right (a switch, a short choice, one small
+ *  under it, the control on the right (a switch, a short choice, one small
  *  button). `onOpen` makes the whole row a button with an arrow that opens a step.
  *  `children` is what does not fit beside the name (a field, picture choices,
  *  progress, results, errors) and spans the row. The control group is named by the
- *  title so the generic button texts ("Choose file…") stay distinguishable. */
-export function DataRow({ title, hint, note, action, value, onOpen, icon, children, className }: {
+ *  title so the generic button texts ("Choose file…") stay distinguishable.
+ *
+ *  `opens` makes the row its name alone: pressing it opens the step under it, where
+ *  the current value, `note`, `action` and `children` are, so what an action replaces or leaves
+ *  out is read where the person decides. A closed step stays mounted (a running
+ *  restore goes on being followed). `alert` is a state the person must see without
+ *  opening anything. */
+export function DataRow({ title, hint, note, action, onOpen, opens, alert, icon, children, className }: {
   title: string;
   /** A hook for the widget that owns the row (tests find it by this). */
   className?: string;
@@ -18,35 +24,55 @@ export function DataRow({ title, hint, note, action, value, onOpen, icon, childr
   /** A second line under the hint: what the action leaves out. */
   note?: ReactNode;
   action?: ReactNode;
-  /** The current choice, beside the arrow of a row that opens. */
-  value?: ReactNode;
   onOpen?: () => void;
+  opens?: boolean;
+  alert?: ReactNode;
   icon?: ReactNode;
   children?: ReactNode;
 }) {
   const titleId = useId();
+  const stepId = useId();
+  const [open, setOpen] = useState(false);
+  const rowClass = className ? `settings-data-row ${className}` : "settings-data-row";
+  const control = action && <div className="settings-data-row-action" role="group" aria-labelledby={titleId}>{action}</div>;
   const text = (
     <>
       {icon && <span className="settings-data-row-icon" aria-hidden="true">{icon}</span>}
       <span className="settings-data-row-text">
         <span id={titleId} className="settings-data-row-title">{title}</span>
-        {hint && <span className="settings-data-row-hint">{hint}</span>}
-        {note && <span className="settings-data-row-hint">{note}</span>}
+        {!opens && hint && <span className="settings-data-row-hint">{hint}</span>}
+        {!opens && note && <span className="settings-data-row-hint">{note}</span>}
       </span>
     </>
   );
+  if (opens) {
+    return (
+      <div className={rowClass}>
+        <Pressable type="button" className="settings-data-row-open" aria-expanded={open} aria-controls={stepId} onClick={() => setOpen(!open)}>
+          {text}
+          <ChevronDown size={20} className="settings-data-row-chevron" aria-hidden="true" />
+        </Pressable>
+        {alert && <div className="settings-data-row-extra">{alert}</div>}
+        <div id={stepId} className="settings-data-row-step" hidden={!open}>
+          {hint && <p className="settings-data-row-hint">{hint}</p>}
+          {note && <p className="settings-data-row-hint">{note}</p>}
+          {control}
+          {children}
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className={className ? `settings-data-row ${className}` : "settings-data-row"}>
+    <div className={rowClass}>
       {onOpen ? (
         <Pressable type="button" className="settings-data-row-open" onClick={onOpen}>
           {text}
-          {value && <span className="settings-data-row-value">{value}</span>}
           <ChevronRight size={20} className="settings-data-row-chevron" aria-hidden="true" />
         </Pressable>
       ) : (
         <div className="settings-data-row-head">
           {text}
-          {action && <div className="settings-data-row-action" role="group" aria-labelledby={titleId}>{action}</div>}
+          {control}
         </div>
       )}
       {children && <div className="settings-data-row-extra">{children}</div>}

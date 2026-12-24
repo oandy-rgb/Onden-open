@@ -466,7 +466,7 @@ describe("空間與成員 (owner, two columns)", () => {
     setAppState((s) => ({ data: { ...s.data, workspace: { ...s.data.workspace, modules: ["ai"] } } }));
     serve();
     render(<SpacesAndMembers ctx={ctx} />);
-    await screen.findByText("The space a note is in decides who can see it.");
+    await waitFor(() => space("lab"));
     expect(screen.queryByRole("region", { name: "API keys" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Save key" })).toBeNull();
   });
@@ -606,7 +606,8 @@ describe("空間與成員 (a member)", () => {
     ] });
     render(<SpacesAndMembers ctx={ctx} />);
     await waitFor(() => person("Ming"));
-    expect(screen.getByText("The space a note is in decides who can see it.")).toBeInTheDocument();
+    // With a shared space to read it from, no introduction.
+    expect(screen.queryByText("The space a note is in decides who can see it.")).toBeNull();
     expect(screen.getByLabelText("Ming in Lab: View only")).toBeInTheDocument();
     expect(within(space("lab")).getByText("You and 2 others")).toBeInTheDocument();
     expect(screen.queryAllByRole("switch")).toHaveLength(0);

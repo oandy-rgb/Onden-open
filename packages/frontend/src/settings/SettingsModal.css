@@ -140,7 +140,6 @@
   .settings-row { flex-wrap: wrap; }
 }
 
-.settings-hint--with-margin { margin-bottom: var(--ac-space-5); }
 .settings-hint.settings-storage-notice { font-size: var(--ac-fs-ui); line-height: var(--ac-lh-quote); overflow-wrap: anywhere; color: var(--ac-warning); }
 .settings-hint--checkbox { display: inline-flex; align-items: center; gap: var(--ac-space-4); cursor: pointer; }
 
@@ -232,7 +231,6 @@
 /* On the group's red fill the plain line all but disappears: the separator is a darker red instead. */
 .settings-system-row { display: flex; align-items: flex-start; gap: var(--ac-space-4); padding-top: var(--ac-space-4); border-top: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-danger) 25%, transparent); }
 .settings-system-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--ac-space-1); }
-.settings-system-ok { display: flex; align-items: center; gap: var(--ac-space-4); margin: 0; font-size: var(--ac-fs-small); color: var(--ac-muted); }
 
 /* Touch: the settings list and the search box above it are 44px rows. */
 @media (pointer: coarse) {

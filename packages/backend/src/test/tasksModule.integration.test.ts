@@ -622,6 +622,20 @@ describe.skipIf(!isTestDb)("tasks module (DB)", () => {
       expect(same.rows, "one task of that title, in the space it moved to").toEqual([{ space_id: teamSpace }]);
     });
 
+    // Past the line budget of the save's diff (blockAnchors/changes.ts), with no line that is there only once among the
+    // unchanged ones: a line reported as rewritten would put its task in the trash and make another.
+    it("changing over a thousand lines of a long note of repeated task lines keeps every task", async () => {
+      as(alice);
+      const group = (n: number, progress: string) => `## 待辦\n${n % 100 === 0 ? "- [ ] 複習 {task}" : "- [ ] 複習"}\n\n${progress} ${n}\n`;
+      const body = (progress: string) => Array.from({ length: 1_001 }, (_, n) => group(n, progress)).join("");
+      const host = await note(`long repeats ${stamp}`, body("舊進度"), aliceSpace);
+      const tasks = async () => (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE parent_id = $1 AND hidden AND deleted_at IS NULL ORDER BY id`, [host.id])).rows;
+      const before = await tasks();
+      expect(before).toHaveLength(11);
+      expect((await send("PATCH", `/api/nodes/${host.id}`, { markdown: (await bodyOf(host.id)).replace(/舊進度/g, "新進度") })).status).toBe(200);
+      expect(await tasks()).toEqual(before);
+    }, 120_000);
+
     // A line whose note moves along stays (placement.ts takeLinesOutForMove only takes out lines of notes staying behind): moving a note, or a
     // note above it, is the common move, and must keep every task line in the text with its link.
     const keepsItsLine = async (host: string, title: string) => {

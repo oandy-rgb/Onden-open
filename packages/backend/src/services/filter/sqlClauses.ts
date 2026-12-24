@@ -77,10 +77,14 @@ const dateValueSql = (alias: string) =>
 // test, so a value that only starts with "[" ("[draft") is plain text and
 // never reaches the cast. A list's rows are value_type 'text' (or node_ref), so
 // the typed range arms below never see one. Other ops (contains, empty) still
-// read the stored string.
+// read the stored string. A list stored before unstorable characters were cleaned (systemAttributes.ts) can
+// hold an escape jsonb refuses (U+0000, half a surrogate pair), which failed the whole view: those are left
+// out before the cast. The pattern takes escaped backslashes and whole pairs first, and puts them back.
+const storableJsonSql = (value: string) =>
+  `regexp_replace(${value}, '(\\\\\\\\)|(\\\\ud[89ab][0-9a-f]{2}\\\\ud[c-f][0-9a-f]{2})|\\\\u(0000|d[89a-f][0-9a-f]{2})', '\\1\\2', 'gi')::jsonb`;
 const equalsValueSql = (param: string) =>
   `(na.value = ${param} OR (CASE WHEN left(na.value, 1) = '[' AND na.value IS JSON ARRAY
-      THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(na.value::jsonb) AS el(v) WHERE el.v = ${param})
+      THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(${storableJsonSql("na.value")}) AS el(v) WHERE el.v = ${param})
       ELSE FALSE END))`;
 
 // A bare date (YYYY-MM-DD) compared with a date is a workspace day, not the

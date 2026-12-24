@@ -7,17 +7,16 @@ import { useModuleFilter } from "../hooks/useModuleFilter";
 import { moduleTagOf } from "../lib/tagModules";
 import { useIsOwner } from "../lib/capabilities";
 import { requestOpenFeature } from "../lib/featureRequest";
-import { waitingFor, waitingText } from "../lib/libraryLayout";
 import RemovedModuleTags from "../components/RemovedModuleTags";
 import { SettingRow } from "./SettingRenderer";
 import type { SettingContext } from "../lib/settingsTypes";
 import { NavPinSwitch } from "./NavigationSetting";
 import { Button } from "../components/ui";
-import { FeatureSwitch, TurnOffConfirm, useFeatureSwitch } from "../components/FeatureSwitch";
+import { FeatureSwitch, FeatureSwitchNotes, useFeatureSwitch } from "../components/FeatureSwitch";
 import "../components/ModuleLibrary.css";
 
-// One feature's own page, Settings › Features › <feature>: its icon, name and
-// master switch; a small picture of it when it can be drawn; 「在導覽列」; then
+// One feature's own page, Settings › Features › <feature>: its icon, name,
+// master switch and what it is; a small picture of it when it can be drawn; 「在導覽列」; then
 // every setting that feature has (they are here and nowhere else), and last
 // 「打開」. Reached from the feature list's row. For a tag function, the
 // settings its module tag holds for every tag that uses it are here too.
@@ -86,10 +85,11 @@ export default function ModuleSettingsPage({ id, ctx }: { id: string; ctx: Setti
   const state = useFeatureSwitch(ctx.online, ctx.onImportDone);
   const mod = MODULES.find((m) => m.id === id);
   if (!mod) return null;
-  const waiting = waitingFor(mod, state.status);
   const Icon = mod.library.Icon;
   const name = t(mod.library.title);
   const on = isImported(id);
+  // What the feature is (the list shows its name alone); an off one may say what is kept instead.
+  const blurb = (!on && mod.library.blurbOff) || mod.library.blurb;
   const { SettingsPreview } = mod;
   return (
     <section className="settings-section settings-module-page" data-module={id}>
@@ -98,8 +98,8 @@ export default function ModuleSettingsPage({ id, ctx }: { id: string; ctx: Setti
         <h4 className="settings-module-title">{name}</h4>
         <FeatureSwitch id={id} name={name} state={state} />
       </div>
-      {waiting && <p className="module-card-hint">{waitingText(waiting, t)}</p>}
-      <TurnOffConfirm id={id} name={name} state={state} />
+      {blurb && <p className="module-card-hint">{t(blurb)}</p>}
+      <FeatureSwitchNotes id={id} name={name} state={state} />
       {/* The tags it left behind show only here, on the page of the feature that is off. */}
       {!on && <RemovedModuleTags moduleId={id} openTag={ctx.openTag} />}
       {on && (

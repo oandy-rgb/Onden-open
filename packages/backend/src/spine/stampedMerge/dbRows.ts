@@ -18,6 +18,7 @@
 // What it does not do (named in the PR and pinned in stampedBundle.integration.test.ts): what is derived from a row's text (links, anchors, search index, events: batch 2b-2b).
 
 import { bumpMembershipEpoch, withSavepoint } from "../../db.js";
+import { UNSTORABLE_TEXT_SQLSTATES } from "../../dbErrors.js";
 import { sha256Hex } from "../../utils.js";
 import { isUuid } from "@onden/markdown";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
@@ -713,8 +714,8 @@ async function checkDeferredNow(): Promise<void> {
 
 /** The database errors that say a received value is not one the table can hold: check_violation, not_null_violation, invalid_text_representation, numeric_value_out_of_range,
  *  invalid_datetime_format, datetime_field_overflow (a date of the right form that is no day: 2026-02-30), datatype_mismatch, undefined_column, invalid_parameter_value,
- *  string_data_right_truncation, untranslatable_character (a \u0000 in JSON), program_limit_exceeded (a value too large for an index row). Review of PR #1940, round 1, point 3. */
-const MALFORMED_CODES: ReadonlySet<string> = new Set(["23514", "23502", "22P02", "22003", "22007", "22008", "42804", "42703", "22023", "22001", "22P05", "54000"]);
+ *  string_data_right_truncation, the unstorable characters (dbErrors.ts), program_limit_exceeded (a value too large for an index row). Review of PR #1940, round 1, point 3. */
+const MALFORMED_CODES: ReadonlySet<string> = new Set(["23514", "23502", "22P02", "22003", "22007", "22008", "42804", "42703", "22023", "22001", ...UNSTORABLE_TEXT_SQLSTATES, "54000"]);
 
 /** Each field's unit of a row as this node holds it: its own stamps and heads, or, for a field that has none, the value it was made with under the row's creation stamp
  *  (a field follows its row's creation until a write of its own: dbUnits.ts readUnit reads it the same way). A followed value carries no `parts` of its own, as

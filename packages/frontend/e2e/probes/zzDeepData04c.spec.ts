@@ -14,6 +14,7 @@ async function append(p: Page, text: string) { await p.locator(".cm-content").fi
 async function openData(p: Page) {
   await p.locator("button[title*=Settings i], button[aria-label*=Settings i]").filter({ visible: true }).first().click(); await p.waitForTimeout(600);
   await p.getByRole("button", { name: /^Your Data$/ }).first().click(); await p.waitForTimeout(600);
+  for (const name of ["Download this device's copy", "Restore this device's copy"]) await p.getByRole("button", { name, expanded: false }).click({ timeout: 5_000 }).catch(() => {});
 }
 async function closeSettings(p: Page) {
   await p.locator(".settings-overlay").click({ position: { x: 5, y: 5 } }).catch(() => {});

@@ -25,7 +25,6 @@ import { QuickCapture, openQuickCapture } from "../modules/capture";
 import { captureDestinationPref } from "../modules/capture/captureDestination";
 import { bindAccountStorage } from "../lib/accountStorage";
 import type { ContentNode, Tag } from "../lib/api";
-import { createKindsFor } from "../lib/createKinds";
 import { reads } from "../lib/data";
 import { resetAppState } from "../lib/appStore";
 import { PREFS, removePref } from "../lib/prefs";
@@ -181,22 +180,24 @@ describe("what the words say", () => {
 });
 
 describe("other kinds and 「更多…」", () => {
-  it("handwriting and a file are small icons that create through the shared entry, then file like a capture", async () => {
+  it("a note started as handwriting or a board and a file are small icons that create through the shared entry, then file like a capture", async () => {
     const create = vi.fn(async () => "made-1");
-    renderClosed({ create, kinds: createKindsFor(() => true) });
+    renderClosed({ create });
     const kindButtons = within(await screen.findByRole("dialog")).getAllByRole("button").map((b) => b.getAttribute("aria-label"));
-    expect(kindButtons).toEqual(expect.arrayContaining(["Handwriting", "Upload a file"]));
+    expect(kindButtons).toEqual(expect.arrayContaining(["Handwriting", "Canvas", "Upload a file"]));
     expect(kindButtons).not.toContain("Bookmark");
+    // The box is the note's text: its 「文字」 start is not an icon.
     expect(kindButtons).not.toContain("Note");
+    expect(kindButtons).not.toContain("Text");
     await userEvent.click(screen.getByRole("button", { name: "Handwriting" }));
-    await waitFor(() => expect(create).toHaveBeenCalledWith("ink", { parentId: null }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith("note", { parentId: null, start: "handwriting" }));
     await waitFor(() => expect(sendOrQueue.mock.calls.some(([m, p]) => m === "PUT" && p === `/api/nodes/made-1/tags/${INBOX_TAG_ID}`)).toBe(true));
   });
 
   it("under a chosen note the new note goes under it and is not put in the inbox", async () => {
     captureDestinationPref.store.save("n-reading");
     const create = vi.fn(async () => "made-2");
-    renderClosed({ create, kinds: createKindsFor(() => true) });
+    renderClosed({ create });
     await userEvent.click(await screen.findByRole("button", { name: "Upload a file" }));
     await waitFor(() => expect(create).toHaveBeenCalledWith("upload", { parentId: "n-reading" }));
     expect(sendOrQueue.mock.calls.some(([, p]) => String(p).includes("/tags/"))).toBe(false);

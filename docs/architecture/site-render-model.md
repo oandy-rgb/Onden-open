@@ -109,9 +109,9 @@ W38 開工前的「現況」（兩套渲染器、快照與即時資料混用）�
 
 ## 手寫筆記自己的那一頁（feat/site-handwriting-page）
 
-已發布的手寫筆記（有 `ink_data`、不是 PDF）在自己的頁面上畫出手寫。做法跟 `![[手寫]]` 嵌入走同一條路，一樣是「發布時凍結、提供時再變成內文」：
+已發布的手寫筆記在自己的頁面上畫出手寫。哪些筆記、哪些頁算數只由 `@onden/markdown` 的 `noteHandwriting` 回答（舊形狀的 `ink_data`，或一打開就是手寫的筆記頁面清單裡的空白頁；打字筆記旁另加的「手寫」分頁與 PDF 筆記不算，引用它們的一塊也不畫；見 [ink-attributes.md](ink-attributes.md)）。做法跟 `![[手寫]]` 嵌入走同一條路，一樣是「發布時凍結、提供時再變成內文」：
 
-- **發布**（`publishing/handwritingPages.ts prepareHandwritingPages`，由 `buildCandidate` 呼叫，只讀已發布集合）：節點上只記 `ink_pages`（每頁一個 `/api/media/ink-<雜湊>.svg`）。**這一步不畫圖**：一萬筆的手寫約 2 秒、17 MB，而 `buildCandidate` 每次預覽、發布、分享選單狀態都會跑。檔名由「畫法版本號（`INK_PAGE_RENDER_VERSION`）＋工作區＋筆記＋`ink_data` 的雜湊＋頁的 key」而來，所以不用畫就知道名字，同一份手寫重複發布也是同一個檔；候選快照只帶每個檔的 `render`（`Candidate.handwritingPages`），圖不進快照。
+- **發布**（`publishing/handwritingPages.ts prepareHandwritingPages`，由 `buildCandidate` 呼叫，只讀已發布集合）：節點上只記 `ink_pages`（每頁一個 `/api/media/ink-<雜湊>.svg`）。**這一步不畫圖**：一萬筆的手寫約 2 秒、17 MB，而 `buildCandidate` 每次預覽、發布、分享選單狀態都會跑。檔名由「畫法版本號（`INK_PAGE_RENDER_VERSION`）＋工作區＋筆記＋手寫值的雜湊＋頁的 key」而來，所以不用畫就知道名字，同一份手寫重複發布也是同一個檔；候選快照只帶每個檔的 `render`（`Candidate.handwritingPages`），圖不進快照。
 - **存檔**（`storeHandwritingPages` → `services/media.ts storeGeneratedMedia`）：檔案不存在才畫，畫完原子寫入並記成那篇筆記的媒體。預覽（交易外）、發布路由與核准後的發布（`warmHandwritingPages`，交易外）都會先存好，所以發布交易裡通常只剩寫一列資料。改畫法就要升 `INK_PAGE_RENDER_VERSION`（`handwritingPage.test.ts` 釘住一張固定圖的雜湊，沒升會失敗）。
 - **回收**：發布記好新快照後，`forgetReplacedPages` 把這個工作區中新快照沒有用到的 `ink-*.svg`（改過手寫留下的舊檔、預覽產生但沒發布的檔）忘掉，走 `services/media.ts removeMediaFiles`（與永久刪除共用同一個「刪紀錄、提交後刪檔」）；永久刪除筆記時 `purgedContent` 也把這篇擁有的檔案列入，一起收掉；別處（例如別則筆記貼了網址）還指到的手寫頁檔不轉給任何筆記：它留成沒有擁有者的上傳（`media_uploads.released_at` 記下已釋出），只有當初發布的人讀得到，網站也不再顯示（`anonymousMediaOwners` 對這種檔回空）；之後任何筆記（別的空間的、同空間新建的、上傳者自己的）再存檔、內文帶著它的網址，都認領不到它（`claimUploadedMedia` 跳過已釋出的檔與 `ink-` 開頭的產生檔）；下次發布時沒被新快照用到就照上面一起收掉。
 - **提供**（`serveHandwritingPages`，在下架過濾之後、與預覽）：`ink_pages` 變成內文後面的 `![][ink-page-N]`，其位址 `/api/media/….svg#ink-page-N` 帶穩定記號（`@onden/markdown` 的 `handwritingPageMarkdown`／`handwritingPageNumber`），之後就是一般 Markdown 圖片，網站、RSS、分享連結、zip、靜態主機都不必認識手寫。alt 不寫在伺服器：它依網站語言，由網站的 renderer 產生（`siteLocale` 的 `handwritingPage`）。預覽與發布後一樣用網址讀圖（預覽的圖只有能讀那篇筆記的人打得開），回應不再內嵌每頁約 22 MB 的 base64。

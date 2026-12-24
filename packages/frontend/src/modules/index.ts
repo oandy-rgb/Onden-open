@@ -308,7 +308,7 @@ export const VIEW_MODULES: ReadonlyArray<FrontendModule & { view: NonNullable<Fr
 /** The modules that add a tab to a NOTE's view row (the slides' 「簡報」, handwriting's 「手寫」). */
 export const NOTE_VIEW_MODULES: readonly NoteViewModule[] = [
   ...MODULES.flatMap((m) => m.noteView ? [{ id: m.id, library: m.library, noteView: m.noteView }] : []),
-  ...BUILT_IN_MODULES.flatMap(({ id, noteView }) => noteView ? [{ id, library: { title: noteView.title, Icon: noteView.Icon }, noteView: { Pane: noteView.Pane, fillsHeight: noteView.fillsHeight } }] : []),
+  ...BUILT_IN_MODULES.flatMap(({ id, noteView }) => noteView ? [{ id, library: { title: noteView.title, Icon: noteView.Icon }, noteView }] : []),
 ];
 
 /** The note-view layouts (「簡報」) a page may not show or offer: a tag's page has

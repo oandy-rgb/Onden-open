@@ -21,6 +21,7 @@ import { mountModules } from "../modules/index.js";
 import { semanticModule } from "../modules/semantic/index.js";
 import { indexProgress, resumeIndexing } from "../modules/semantic/indexing.js";
 import { drainOutbox } from "../services/outbox.js";
+import { __setEmbedderForTest, type Embedder } from "../services/embedder.js";
 import { setModuleImported } from "../services/workspaceModules.js";
 import { buildBootstrap } from "../services/sync/index.js";
 import { apiOnError } from "../httpError.js";
@@ -97,7 +98,7 @@ describe.skipIf(!isTestDb)("semantic search indexing (DB)", () => {
     await drainAll();
     expect((await embeddedIds()).sort()).toEqual([a, b, c].sort());
     for (const id of skipped) expect(await embeddedIds()).not.toContain(id);
-    expect(await indexProgress(WS, owner)).toEqual({ ready: 3, total: 3, working: false });
+    expect(await indexProgress(WS, owner)).toEqual({ ready: 3, total: 3, working: false, searching: true, model: null });
   });
 
   it("works through more notes than one batch, a batch at a time, and resumes after a stop", async () => {
@@ -106,7 +107,7 @@ describe.skipIf(!isTestDb)("semantic search indexing (DB)", () => {
     await turnOn();
     await drainOutbox({ workspaceId: WS, limit: 1 }); // one attempt: one batch
     expect((await embeddedIds()).length).toBe(BACKFILL_BATCH);
-    expect(await indexProgress(WS, owner)).toEqual({ ready: BACKFILL_BATCH, total: BACKFILL_BATCH + 5, working: true });
+    expect(await indexProgress(WS, owner)).toMatchObject({ ready: BACKFILL_BATCH, total: BACKFILL_BATCH + 5, working: true });
     // The chain is a pending row, so a restart picks up from what is stored.
     await drainAll();
     expect((await embeddedIds()).sort()).toEqual([...ids].sort());
@@ -192,5 +193,29 @@ describe.skipIf(!isTestDb)("semantic search indexing (DB)", () => {
       expect(await ask()).toEqual([]);
     } finally { appWorkspace = null; }
     expect(shared.length).toBe(2);
+  });
+
+  it("how near a note must be to be offered is the model's own limit", async () => {
+    // Two directions 0.4 apart, whatever the text: near enough for one model, too far for another.
+    const at = (x: number, y: number) => Array.from({ length: 384 }, (_, i) => (i === 0 ? x : i === 1 ? y : 0));
+    const model = (maxMeaningDistance: number): Embedder => ({
+      name: "two-directions", table: "node_embeddings", maxMeaningDistance, ready: async () => true,
+      embed: async (_text, role) => (role === "query" ? at(1, 0) : at(0.6, 0.8)),
+    });
+    __setEmbedderForTest(model(0.5));
+    const app = new Hono<{ Variables: { actor: ActorCtx | null } }>();
+    app.use("*", async (c, next) => { c.set("actor", owner); await next(); });
+    app.onError(apiOnError);
+    mountModules(app, [semanticModule]);
+    appWorkspace = WS;
+    try {
+      const a = await note("Alpha");
+      await turnOn();
+      await drainAll();
+      const ask = async () => ((await (await app.request("/api/semantic/search?q=anything")).json()) as Array<{ id: string }>).map((h) => h.id);
+      expect(await ask()).toEqual([a]);
+      __setEmbedderForTest(model(0.3));
+      expect(await ask()).toEqual([]);
+    } finally { appWorkspace = null; __setEmbedderForTest(null); }
   });
 });

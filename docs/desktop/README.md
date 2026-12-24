@@ -93,7 +93,7 @@ Linux：`~/.config/Onden/`（打包版）；開發時是 `~/.config/onden-deskto
 
 ## 怎麼開發
 
-需求：Node 22、根目錄已 `npm ci`（建前端與後端用）。**Electron 不在根目錄的 workspaces 裡**（根目錄 `workspaces` 有 `"!packages/desktop"`），所以根目錄 `npm ci` 不會多下載 Electron；桌面版自己裝：
+需求：Node 22.23.4 以上（前端建置用的 Astro 7 要求）、根目錄已 `npm ci`（建前端與後端用）。**Electron 不在根目錄的 workspaces 裡**（根目錄 `workspaces` 有 `"!packages/desktop"`），所以根目錄 `npm ci` 不會多下載 Electron；桌面版自己裝：
 
 ```bash
 npm ci                      # 根目錄，照舊
@@ -173,5 +173,5 @@ PGlite 沒有 pgroonga。後端既有的「便攜搜尋引擎」（`services/tex
 | Windows／macOS 建置 | 只寫了需要什麼，沒產出、沒測 |
 | 首頁網站（`/site/*`）、網站發佈預覽 | 這些頁面是前端 Astro 伺服器端渲染的（`dist/server`），桌面版只帶靜態檔，這些網址會回單頁應用的殼；發佈到 GitHub Pages 的後端功能仍在（尚未驗證） |
 | 預先建好的資料庫快照 | 第一次啟動要跑全部遷移，約 9 秒；後端支援 `ONDEN_PGLITE_SNAPSHOT`，可以把遷移好的資料庫隨安裝檔出貨（可降到 2–3 秒），這份試做沒做 |
-| 語意搜尋（pgvector 嵌入） | 沒有驗證；本機嵌入模型沒有隨附 |
+| 語意搜尋（pgvector 嵌入） | 執行環境隨附（只帶打包平台的執行檔）；模型由擁有者在設定裡下載到資料夾的 `models/`。打包內容用小的 ModernBERT 模型載入過；打包後的桌面版沒有實際開來用過 |
 | 圖示、桌面整合 | 圖示暫用 App 的 512 像素圖；選單只有「Onden」（關於、還原）與標準的編輯／檢視，選單列預設自動隱藏（按 Alt 顯示） |

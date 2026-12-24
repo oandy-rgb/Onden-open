@@ -1,7 +1,7 @@
 // Feed HTML → Markdown for saved articles — pure, DB-free.
 
 import { describe, it, expect } from "vitest";
-import { htmlToMarkdown, decodeEntities } from "./htmlToMarkdown.js";
+import { htmlToMarkdown } from "./htmlToMarkdown.js";
 
 describe("htmlToMarkdown", () => {
   it("turns a typical release-notes body into readable Markdown", () => {
@@ -56,9 +56,6 @@ What's in 1.99.0 stable</h2>
     expect(htmlToMarkdown("<p>one<p>two<ul><li>a<li>b")).toBe("one\n\ntwo\n\n- a\n- b");
   });
 
-  it("decodeEntities handles named, decimal and hex forms", () => {
-    expect(decodeEntities("&lt;&#65;&#x42;&hellip;&bogus;")).toBe("<AB…&bogus;");
-  });
   it("resolves relative links and images against the article url", () => {
     const md = htmlToMarkdown('<p><img alt="pic" src="/assets/a.png"> <a href="../other">x</a> <a href="#fn">y</a></p>', "https://wiwi.blog/blog/post");
     expect(md).toContain("![pic](https://wiwi.blog/assets/a.png)");

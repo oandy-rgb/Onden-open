@@ -20,7 +20,7 @@ const StickersSetting = lazyWithReload(() => import("./StickersSetting"));
 
 export const handwritingModule: BuiltInModule = {
   id: "handwriting",
-  noteView: { Pane: HandwritingPane, fillsHeight: true, title: "Handwriting", Icon: PenLine },
+  noteView: { Pane: HandwritingPane, fillsHeight: true, titleWithoutContent: true, title: "Handwriting", Icon: PenLine },
   settings: [
     {
       id: "handwriting.auto_shape",

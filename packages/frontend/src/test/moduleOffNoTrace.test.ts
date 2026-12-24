@@ -77,7 +77,11 @@ export function surfacesOf(isImported: ModuleFilter): Surface[] {
   for (const s of readingSectionsFor(isImported)) add("reading-hub", s.moduleId);
 
   // Creating: the + menu and create sheet.
-  for (const kind of createKindsFor(isImported)) if (kind.module) add("create-sheet", kind.module);
+  for (const kind of createKindsFor(isImported)) {
+    if (kind.module) add("create-sheet", kind.module);
+    // A note's starts (文字 · 手寫 · 白板): the board button is the whiteboard's.
+    for (const choice of kind.starts ?? []) if (choice.module) add("create-sheet", choice.module);
+  }
 
   // Writing: the `/` menu, the selection bubble, the palette's note commands, the ⋯ menu.
   for (const { moduleId } of slashInsertsOf(isImported)) add("slash-menu", moduleId);

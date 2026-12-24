@@ -11,9 +11,9 @@ import { spendIdempotencyKey } from "../../spine/idempotency.js";
 import { withEventTransaction } from "../../spine/eventTransaction.js";
 import { assertAuthority } from "../../spine/authority.js";
 import { K } from "../../spine/taskIdentity.js";
-import { moveTaskLine } from "../../services/blockNodes.js";
+import { moveLineOn } from "./currentLine.js";
 import { finishNewNote } from "../../services/newNoteDerived.js";
-import { taskRowById, taskMintedNextOccurrence, successorTaskId, createTaskNode, taskBodyMarkdown, liveSuccessorTaskId, setTaskTitleTx, type RecurMode, type TaskRow } from "../../services/tasksStore.js";
+import { taskRowById, taskMintedNextOccurrence, successorTaskId, createTaskNode, taskBodyMarkdown, setTaskTitleTx, type RecurMode, type TaskRow } from "../../services/tasksStore.js";
 import { relinkTarget } from "../../services/wikilinkEdges.js";
 import { taskLineChanged } from "../../services/taskLineHook.js";
 import { TaskUpdateRefusal } from "../../services/taskSeam.js";
@@ -212,15 +212,7 @@ export async function updateTask(authenticated: ActorCtx | null, id: string, inp
         // chains to the completion event via triggered_by.
         const recur = next.recur !== undefined ? next.recur : prev.recur;
         if (!completing || !recur) return;
-        if (await taskMintedNextOccurrence(workspaceId, id)) {
-          // Finished again after a reopen: nothing new is made, and the line goes on to the one that was.
-          const made = await liveSuccessorTaskId(id);
-          if (made) {
-            await moveTaskLine(workspaceId, id, made);
-            await taskLineChanged({ workspaceId, taskId: made, actor, status: "todo" });
-          }
-          return;
-        }
+        if (await taskMintedNextOccurrence(workspaceId, id)) return; // finished again after a reopen: nothing new is made
         const mode: RecurMode = next.recurMode !== undefined ? next.recurMode ?? "fixed" : prev.recur_mode;
         const occurrence = nextOccurrence({
           when: next.when !== undefined ? next.when : prev.when_date,
@@ -252,10 +244,12 @@ export async function updateTask(authenticated: ActorCtx | null, id: string, inp
           payloadExtra: { rolled_from: id },
           uiContext: "task.recur.mint",
         });
-        // The line of its note stands for the occurrence that is current: it moves on to the new one, its box empty again.
-        await moveTaskLine(workspaceId, id, successorId);
-        await taskLineChanged({ workspaceId, taskId: successorId, actor, status: "todo" });
       });
+      // Its line stands for the occurrence that is current (currentLine.ts): finished, it moves on and shows that one's box.
+      if (next.status === "done" || next.status === "cancelled") {
+        const current = await moveLineOn(workspaceId, id);
+        if (current) await taskLineChanged({ workspaceId, taskId: current.id, actor, status: current.status });
+      }
     }
     // When it was completed: stamped as it becomes done, cleared as it stops being done.
     if (next.status !== undefined && next.status !== liveStatus) {

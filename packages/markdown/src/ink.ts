@@ -549,3 +549,5 @@ export {
   inkToSvg, inkToSvgFrame, inkRegionToSvg, inkOverlayToSvg, inkPageToSvg, inkPages, INK_PAGE_RENDER_VERSION, INK_PAPER_COLOR, outlineToPath, SHAPE_FILL_TOOL_ID, SHAPE_TOOL_ID, UNIFORM_TOOL_ID, strokeOutline, strokeOptionsFor, hasRealPressure, easeOutSine, visibleRuns,
   type OutlineParams, type StrokeOptions, type Vec2, type InkSvgFrame, type InkOverlayText, type InkRegionPicture,
 } from "./inkSvg.js";
+
+export { drawingAsPagedNote, noteHandwriting, opensOnHandwriting, pageHandwriting, siteRegionPicture, siteShowsHandwriting, type NoteHandwritingSource } from "./noteHandwriting.js";

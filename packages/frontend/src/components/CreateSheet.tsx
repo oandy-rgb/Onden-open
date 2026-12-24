@@ -3,7 +3,7 @@ import { ChevronRight, Lock, Users } from "lucide-react";
 import { useActiveCanvasId, useOnline, useTagRows, useAllNodes } from "../lib/appStore";
 import { boardSpaceId } from "../lib/boardLayout";
 import { useCapabilities, useIsOwner } from "../lib/capabilities";
-import { createKindsFor, type CreateKind } from "../lib/createKinds";
+import { createKindsFor, type CreateKind, type NoteStart } from "../lib/createKinds";
 import { initialNewNoteTarget, setNewNoteTarget, spaceTarget, topLevelSpace, writableSpaces, type NewNoteTarget } from "../lib/newNoteTarget";
 import { newNotePlaceGroups, tagPlaceGroup, type PlaceChoice } from "../lib/placeGroups";
 import { spaceLabel, useSpaces } from "../lib/spaces";
@@ -37,8 +37,8 @@ import { nodeIndexOf } from "../lib/nodeIndex";
 //     未命名 tag) and goes under a tag or the top level; that place is for this
 //     tag only, picked in the same picker (one group, no space). Only the
 //     owner has the 標籤 kind;
-//   • the request scopes the kinds: a tag sheet shows only 標籤 (no 類型 row),
-//     every other sheet leaves 標籤 out;
+//   • a tag sheet shows only 標籤 (no 類型 row), every other sheet lists it
+//     beside the other kinds;
 //   • a kind that only opens a screen (RSS) has no place to choose.
 // What the picker offers is lib/placeGroups, from placementCandidates
 // (lib/data) — the same rule as 「移動到…」: never a function, never a note for a tag.
@@ -60,13 +60,17 @@ function Body({ create, request, presentation, view, onClose }: { create: Create
   const tags = useTagRows();
   const isOwner = useIsOwner();
   const isImported = useModuleFilter();
-  // The request decides the scope: a tag sheet makes only a tag, any other
-  // sheet never lists one. The owner gate stays (the sidebar offers the tag ＋
-  // to the owner only, so a tag sheet is never empty).
+  // A tag sheet makes only a tag; any other sheet lists every kind, 標籤 for
+  // the owner only (the sidebar offers the tag ＋ to the owner only, so a tag
+  // sheet is never empty).
   const tagSheet = request.kind === "tag";
-  const kinds = useMemo(() => createKindsFor(isImported).filter((k) => (tagSheet ? !!k.named && isOwner : !k.named)), [isImported, isOwner, tagSheet]);
+  const kinds = useMemo(() => createKindsFor(isImported).filter((k) => (k.named ? isOwner : !tagSheet)), [isImported, isOwner, tagSheet]);
   const [kindId, setKindId] = useState<string>(() => kinds[0]?.id ?? "note");
   const kind = kinds.find((k) => k.id === kindId) ?? kinds[0];
+  // A named kind (標籤) has its own name field and places, whichever sheet it was chosen in.
+  const named = !!kind?.named;
+  // How a note starts (文字 · 手寫 · 白板): the note kind's starts are its buttons in the 類型 row.
+  const [start, setStart] = useState<NoteStart>("text");
   const { spaces } = useSpaces(online);
   const openBoardId = useActiveCanvasId();
   // ⋯ › 新筆記放在… is for changing the remembered place, so it starts there even with a board open.
@@ -83,21 +87,20 @@ function Body({ create, request, presentation, view, onClose }: { create: Create
   // list holds only that space's notes.
   const writable = useMemo(() => writableSpaces(spaces), [spaces]);
   const chosenNote = noteTargetId ? nodeIndexOf(nodes).get(noteTargetId) : undefined;
-  const space = !tagSheet && writable.length > 1
+  const space = !named && writable.length > 1
     ? writable.find((s) => s.id === chosenNote?.space_id) ?? topLevelSpace(spaces, noteTarget)
     : null;
   const caps = useCapabilities(online);
   const groups = useMemo(() => {
-    if (tagSheet) {
+    if (named) {
       const own = splitTagSections(tags ?? [], isImported).own.filter((tag) => !tag.schema_module);
       return tagPlaceGroup(own, caps.canEdit);
     }
     return newNotePlaceGroups(nodes, spaces, caps);
-  }, [tagSheet, tags, isImported, nodes, spaces, caps]);
+  }, [named, tags, isImported, nodes, spaces, caps]);
 
   // Ownership can be revoked while a tag sheet is open: nothing is left to make.
   if (!kind) return null;
-  const named = !!kind.named;
   const hasPlace = named || kind.placeable;
   const placeId = named ? tagParentId : noteTargetId;
   // A chosen place that is gone (trashed, now a tag) reads as the top level.
@@ -116,7 +119,8 @@ function Body({ create, request, presentation, view, onClose }: { create: Create
     setPicking(false);
   };
   const pickNoteTarget = (next: NewNoteTarget | null) => { setNoteTarget(next); setNewNoteTarget(next); };
-  const chooseKind = (next: CreateKind) => { setKindId(next.id); setPicking(false); };
+  const chooseKind = (next: CreateKind, nextStart?: NoteStart) => { setKindId(next.id); if (nextStart) setStart(nextStart); setPicking(false); };
+  const startOf = (k: CreateKind): NoteStart | undefined => (k.starts?.some((choice) => choice.start === start) ? start : k.starts?.[0]?.start);
 
   // A tag waits for the server's or the queue's answer: a refusal (a name taken
   // under that parent) keeps the sheet and the typed name. Other kinds report
@@ -129,7 +133,8 @@ function Body({ create, request, presentation, view, onClose }: { create: Create
         if (await create(kind.id, { parentId: tagParentId, name: name.trim() })) onClose();
       } else {
         const parentId = kind.placeable ? current?.parentId ?? null : null;
-        await create(kind.id, space && kind.placeable && !parentId ? { parentId, spaceId: space.id } : { parentId });
+        const started = startOf(kind);
+        await create(kind.id, { ...(space && kind.placeable && !parentId ? { parentId, spaceId: space.id } : { parentId }), ...(started ? { start: started } : {}) });
         onClose();
       }
     } finally {
@@ -158,7 +163,23 @@ function Body({ create, request, presentation, view, onClose }: { create: Create
         <>
           <div className="create-sheet-label" id="create-sheet-kind-label">{t("What to create")}</div>
           <div className="create-sheet-kinds" role="radiogroup" aria-labelledby="create-sheet-kind-label">
-            {kinds.map((k) => (
+            {kinds.map((k) => k.starts?.length ? (
+              // A note: its label and one button per start, on one line.
+              <div key={k.id} className="create-sheet-starts" role="group" aria-label={t(k.label)}>
+                <span className="create-sheet-starts-label"><k.Icon size={16} aria-hidden="true" />{t(k.label)}</span>
+                {k.starts.map((choice) => {
+                  const chosen = k.id === kind.id && startOf(k) === choice.start;
+                  return (
+                    <Button key={choice.start} role="radio" aria-checked={chosen} aria-label={`${t(k.label)} · ${t(choice.label)}`}
+                      className={classNames("create-sheet-kind", chosen && "is-selected")}
+                      onClick={() => chooseKind(k, choice.start)}>
+                      <choice.Icon size={16} aria-hidden="true" />
+                      <span>{t(choice.label)}</span>
+                    </Button>
+                  );
+                })}
+              </div>
+            ) : (
               <Button key={k.id} role="radio" aria-checked={k.id === kind.id}
                 className={classNames("create-sheet-kind", k.id === kind.id && "is-selected")}
                 disabled={!online && k.needsServer} title={!online && k.needsServer ? t("Needs a connection") : undefined}
@@ -193,7 +214,7 @@ function Body({ create, request, presentation, view, onClose }: { create: Create
       </div>
       {/* The desktop topbar has no capture button; the popover (a keyboard
           device) points at the hotkey's flow. The phone has the nav's ＋. */}
-      {presentation === "popover" && !tagSheet && (
+      {presentation === "popover" && !named && (
         <Button variant="ghost" size="sm" className="create-sheet-capture-link" disabled={busy}
           onClick={() => { onClose(); openQuickCapture(); }}>
           {captureKeys ? t("Just one line? Quick capture {keys}", { keys: captureKeys }) : t("Just one line? Quick capture")}

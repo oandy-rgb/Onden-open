@@ -11,8 +11,10 @@ vi.mock("../lib/localDb", () => ({
   storeRejectedWrite: vi.fn(async (request: object, rejection: string) => ({ ...request, id: 1, attempts: 0, rejection })),
 }));
 import { acceptFor } from "@onden/markdown";
+import { decodeNotePages } from "@onden/markdown/note-pages";
 import { canvasWriter, nodeActions } from "../lib/data";
 import { createKindsFor, BUILTIN_CREATE_KINDS } from "../lib/createKinds";
+import { shellFeatureModule } from "../lib/shellFeatures";
 import { ALL_MODULES, moduleFilterFor } from "../modules";
 import { useNodeCreation } from "../hooks/useNodeCreation";
 import { bindAccountStorage } from "../lib/accountStorage";
@@ -46,27 +48,57 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 const posts = () => requests.filter((r) => r.method === "POST" && r.url.endsWith("/api/nodes"));
 
-describe("create: handwriting", () => {
+const HANDWRITING = { start: "handwriting" } as const;
+
+describe("create: a note that starts as handwriting", () => {
   it("a refused handwritten note leaves no note, needs no cleanup, and is reported once", async () => {
     respond((req) => req.method === "POST" ? new Response(JSON.stringify({ error: "forbidden" }), { status: 403 }) : undefined);
     const p = params();
-    expect(await useNodeCreation(p).create("ink")).toBeNull();
+    expect(await useNodeCreation(p).create("note", HANDWRITING)).toBeNull();
     expect(posts()).toHaveLength(1);
-    expect((posts()[0]!.body.attributes as Array<{ key: string }>).map((a) => a.key)).toEqual(["ink_data"]);
+    expect((posts()[0]!.body.attributes as Array<{ key: string }>).map((a) => a.key)).toEqual(["note_pages"]);
     expect(requests.some((r) => r.method === "DELETE" || r.method === "PUT")).toBe(false);
     expect(getAppState().data.nodes).toHaveLength(0);
     expect(p.setSelectedId).not.toHaveBeenCalled();
     expect(errors()).toHaveLength(0); // the recovery entry is the one notification
   });
 
-  it("a successful handwritten note is one request carrying its kind, in the store and selected", async () => {
+  it("a successful handwritten note is one request carrying its pages and its 「手寫」 tab first, no `ink_data`: the shape a PDF note has", async () => {
     respond(() => undefined);
     const p = params();
-    const id = await useNodeCreation(p).create("ink");
+    const id = await useNodeCreation(p).create("note", HANDWRITING);
     expect(requests.filter((r) => r.method !== "GET")).toHaveLength(1);
     expect(p.openNote).toHaveBeenCalledWith(id);
-    expect(getAppState().data.nodes.find((n) => n.id === id)?.attrs).toHaveProperty("ink_data");
+    const body = posts()[0]!.body;
+    // The tab is named in the creator's language when it is made (the test runs in English).
+    expect(body).toMatchObject({ markdown: "", views: [{ layout: "handwriting", name: "Handwriting", pin_order: 0 }, { layout: "content", pin_order: 1, layout_config: { hidden: true } }] });
+    const pages = decodeNotePages((body.attributes as Array<{ key: string; value: string }>).find((a) => a.key === "note_pages")!.value);
+    expect(pages.ok && pages.pages.runs.map((run) => run.kind)).toEqual(["blank"]);
+    // Its first page is a minted key, never the older notebook's `page`.
+    expect(pages.ok && pages.pages.runs[0]!.id).not.toBe("page");
+    const attrs = getAppState().data.nodes.find((n) => n.id === id)?.attrs;
+    expect(attrs).toHaveProperty("note_pages");
+    expect(attrs).not.toHaveProperty("ink_data");
+    // Made on this device first: the note carries its tabs before the server answers (the tab row reads them offline).
+    expect(getAppState().data.nodes.find((n) => n.id === id)?.collection_views).toEqual([
+      expect.objectContaining({ layout: "handwriting", name: "Handwriting" }), expect.objectContaining({ layout: "content", layout_config: { hidden: true } }),
+    ]);
     expect(errors()).toHaveLength(0);
+  });
+
+  it("offline it is made and queued like a plain note (no 「需要連線」): the note kind does not need the server", async () => {
+    expect(createKindsFor(ALL_MODULES).find((k) => k.id === "note")).toMatchObject({ needsServer: false });
+    respond(() => { throw new TypeError("Failed to fetch"); });
+    resetAppState({ data: { ...ownerData, nodes: [] }, online: false });
+    const id = await useNodeCreation(params()).create("note", HANDWRITING);
+    expect(id).not.toBeNull();
+    expect(getAppState().data.nodes.find((n) => n.id === id)?.attrs).toHaveProperty("note_pages");
+  });
+
+  it("does not take the note's title focus (it opens on its page, not its text)", async () => {
+    respond(() => undefined);
+    const id = await useNodeCreation(params()).create("note", HANDWRITING);
+    expect(claimNoteTitleFocus(id!)).toBe(false);
   });
 });
 
@@ -107,7 +139,7 @@ describe("create under a parent", () => {
 
   it("handwriting is created with parent_id", async () => {
     respond(() => undefined);
-    const id = await useNodeCreation(params()).create("ink", { parentId: "parent-1" });
+    const id = await useNodeCreation(params()).create("note", { parentId: "parent-1", ...HANDWRITING });
     expect(posts()[0]!.body).toMatchObject({ id, parent_id: "parent-1" });
     expect(getAppState().data.nodes.find((n) => n.id === id)?.parent_id).toBe("parent-1");
   });
@@ -146,7 +178,8 @@ describe("create under a parent", () => {
   });
 
   it("every placeable built-in kind is covered above", () => {
-    expect(BUILTIN_CREATE_KINDS.filter((k) => k.placeable).map((k) => k.id)).toEqual(["note", "ink", "upload", "canvas"]);
+    expect(BUILTIN_CREATE_KINDS.filter((k) => k.placeable).map((k) => k.id)).toEqual(["note", "upload"]);
+    expect(BUILTIN_CREATE_KINDS.find((k) => k.id === "note")!.starts!.map((s) => s.start)).toEqual(["text", "handwriting", "canvas"]);
   });
 
   it("a board is made by the canvas writer, filed under the parent and opened", async () => {
@@ -154,7 +187,7 @@ describe("create under a parent", () => {
     const assign = vi.spyOn(nodeActions, "assignToGroup").mockResolvedValue();
     try {
       const p = params();
-      expect(await useNodeCreation(p).create("canvas", { parentId: "parent-1" })).toBe("cv");
+      expect(await useNodeCreation(p).create("note", { parentId: "parent-1", start: "canvas" })).toBe("cv");
       expect(create).toHaveBeenCalledExactlyOnceWith("Untitled canvas", {});
       expect(assign).toHaveBeenCalledExactlyOnceWith("cv", "parent-1");
       expect(p.openNote).toHaveBeenCalledWith("cv");
@@ -166,12 +199,12 @@ describe("create under a parent", () => {
     await useNodeCreation(p).create("note", { spaceId: "sp-web" });
     expect(p.createNodeRaw).toHaveBeenCalledWith("Untitled", "markdown", 0, null, "sp-web");
     respond(() => undefined);
-    const id = await useNodeCreation(params()).create("ink", { spaceId: "sp-web" });
+    const id = await useNodeCreation(params()).create("note", { spaceId: "sp-web", ...HANDWRITING });
     expect(posts()[0]!.body).toMatchObject({ id, space_id: "sp-web" });
     expect(posts()[0]!.body).not.toHaveProperty("parent_id");
     const create = vi.spyOn(canvasWriter, "create").mockResolvedValue({ id: "cv", title: "Untitled canvas", created_at: "", updated_at: "", data: { nodes: [] } });
     try {
-      await useNodeCreation(params()).create("canvas", { spaceId: "sp-web" });
+      await useNodeCreation(params()).create("note", { spaceId: "sp-web", start: "canvas" });
       expect(create).toHaveBeenCalledExactlyOnceWith("Untitled canvas", { spaceId: "sp-web" });
     } finally { create.mockRestore(); }
   });
@@ -181,7 +214,7 @@ describe("create under a parent", () => {
     await useNodeCreation(p).create("note", { parentId: "parent-1", spaceId: "sp-web" });
     expect(p.createNodeRaw).toHaveBeenCalledWith("Untitled", "markdown", 0, "parent-1", null);
     respond(() => undefined);
-    await useNodeCreation(params()).create("ink", { parentId: "parent-1", spaceId: "sp-web" });
+    await useNodeCreation(params()).create("note", { parentId: "parent-1", spaceId: "sp-web", ...HANDWRITING });
     expect(posts().at(-1)!.body).not.toHaveProperty("space_id");
   });
 
@@ -190,12 +223,12 @@ describe("create under a parent", () => {
     const create = vi.spyOn(canvasWriter, "create").mockResolvedValue({ id: "cv", title: "Untitled canvas", created_at: "", updated_at: "", data: { nodes: [] } });
     const assign = vi.spyOn(nodeActions, "assignToGroup").mockResolvedValue();
     try {
-      expect(await useNodeCreation(params()).create("canvas", { parentId: "parent-1" })).toBe("cv");
+      expect(await useNodeCreation(params()).create("note", { parentId: "parent-1", start: "canvas" })).toBe("cv");
       expect(create).toHaveBeenCalledExactlyOnceWith("Untitled canvas", { spaceId: "sp-shared" });
       expect(assign).toHaveBeenCalledExactlyOnceWith("cv", "parent-1");
       // A space asked for by the menu does not override the parent's.
       create.mockClear();
-      await useNodeCreation(params()).create("canvas", { parentId: "parent-1", spaceId: "sp-web" });
+      await useNodeCreation(params()).create("note", { parentId: "parent-1", spaceId: "sp-web", start: "canvas" });
       expect(create).toHaveBeenCalledExactlyOnceWith("Untitled canvas", { spaceId: "sp-shared" });
     } finally { create.mockRestore(); assign.mockRestore(); }
   });
@@ -204,19 +237,26 @@ describe("create under a parent", () => {
     const create = vi.spyOn(canvasWriter, "create").mockResolvedValue({ id: "cv", title: "Untitled canvas", created_at: "", updated_at: "", data: { nodes: [] } });
     const assign = vi.spyOn(nodeActions, "assignToGroup").mockResolvedValue();
     try {
-      expect(await useNodeCreation(params()).create("canvas")).toBe("cv");
+      expect(await useNodeCreation(params()).create("note", { start: "canvas" })).toBe("cv");
       expect(assign).not.toHaveBeenCalled();
     } finally { create.mockRestore(); assign.mockRestore(); }
   });
 
-  it("the board kind is listed whatever the stored module list says, and works offline", () => {
-    expect(createKindsFor(moduleFilterFor(["rss", "canvas"])).find((k) => k.id === "canvas"))
-      .toMatchObject({ label: "Canvas", placeable: true, needsServer: false });
-    expect(createKindsFor(moduleFilterFor(["rss"])).some((k) => k.id === "canvas")).toBe(true);
+  it("the board start is listed whatever the stored module list says, and works offline", () => {
+    const startsOf = (on: ReturnType<typeof moduleFilterFor>) => createKindsFor(on).find((k) => k.id === "note")!.starts!.map((s) => s.start);
+    expect(startsOf(moduleFilterFor(["rss", "canvas"]))).toEqual(["text", "handwriting", "canvas"]);
+    expect(startsOf(moduleFilterFor(["rss"]))).toEqual(["text", "handwriting", "canvas"]);
+    expect(createKindsFor(ALL_MODULES).find((k) => k.id === "note")).toMatchObject({ placeable: true, needsServer: false });
+  });
+
+  it("the whiteboard turned off: no board button (the start is gone, the other two stay)", () => {
+    const board = shellFeatureModule("whiteboard");
+    const off = (id: string) => id !== board;
+    expect(createKindsFor(off).find((k) => k.id === "note")!.starts!.map((s) => s.start)).toEqual(["text", "handwriting"]);
   });
 
   it("only built-in kinds are listed: no module adds one, and the file kinds are one upload", () => {
-    expect(createKindsFor(ALL_MODULES).map((k) => k.id)).toEqual(["note", "tag", "task", "ink", "upload", "canvas"]);
+    expect(createKindsFor(ALL_MODULES).map((k) => k.id)).toEqual(["note", "tag", "task", "upload"]);
     expect(createKindsFor(ALL_MODULES).find((k) => k.id === "note")).toMatchObject({ needsServer: false });
     expect(createKindsFor(ALL_MODULES).find((k) => k.id === "upload")).toMatchObject({ needsServer: true, placeable: true });
   });

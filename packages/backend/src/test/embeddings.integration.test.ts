@@ -165,4 +165,20 @@ describe.skipIf(!isTestDb)("semantic search pipeline (DB)", () => {
         WHERE source_node_id = $1 AND edge_type = 'suggested_link' AND origin = 'semantic'`, [beta]);
     expect(n.rows[0]!.n).toBe(first.length);
   });
+
+  it("vectors another model made are never compared with this one's", async () => {
+    // A model swap leaves the old rows until the backfill reaches them; their
+    // distances mean nothing to the new model's query vector.
+    await q(`UPDATE node_embeddings SET model = 'earlier-model' WHERE node_id = $1`, [alpha]);
+    const hits = await semanticSearchNodes(WS, "ALPHA-VECTOR", { actor: owner, limit: 5 });
+    expect(hits.map((h) => h.id)).toEqual([beta]);
+    // Neither as the note suggested nor as the note suggesting.
+    expect((await suggestLinksForNode(WS, beta, { actor: owner })).map((s) => s.id)).toEqual([]);
+    expect(await suggestLinksForNode(WS, alpha, { actor: owner })).toEqual([]);
+
+    // Embedded again by the current model, it is back.
+    await withTransaction(() => nodeContentCommitted({ workspaceId: WS, nodeId: alpha, text: "ALPHA-VECTOR" }));
+    await drainOutbox({ workspaceId: WS });
+    expect((await semanticSearchNodes(WS, "ALPHA-VECTOR", { actor: owner, limit: 5 }))[0]!.id).toBe(alpha);
+  });
 });

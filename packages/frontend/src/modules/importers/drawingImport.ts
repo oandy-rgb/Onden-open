@@ -9,6 +9,7 @@
 // is reported per file; a drawing that can't be read goes up as Markdown, as
 // before, and is listed.
 import { encodeInk } from "@onden/markdown/ink";
+import { t } from "../../lib/i18n";
 import { INK_PAGE_KEY, encodePageText, type PageTextDoc } from "@onden/markdown/page-text";
 import { decodeExcalidraw, isExcalidrawFile, type ExcalidrawSkip } from "./excalidraw";
 
@@ -16,6 +17,8 @@ import { decodeExcalidraw, isExcalidrawFile, type ExcalidrawSkip } from "./excal
 export type DrawingImportFile = {
   path: string; content: string; kind: "drawing";
   title: string; ink_data: string;
+  /** What the note's 「手寫」 tab is called, in the importing person's language. */
+  tab_name: string;
   /** Encoded `page_text` / `page_images` values; "" = the drawing has none. A picture's `src` is the import path of its file (below). */
   page_text: string; page_images: string;
 };
@@ -58,7 +61,7 @@ export function convertDrawings<F extends { path: string }>(files: F[]): { files
     const pageText: PageTextDoc = { v: 1, pages: drawing.boxes.length ? { [INK_PAGE_KEY]: { boxes: drawing.boxes.map((b) => ({ ...b })) } } : {} };
     out.push(...pictureFiles.values(), {
       path: file.path, content: drawing.body, kind: "drawing",
-      title: drawing.title, ink_data: encodeInk(drawing.doc),
+      title: drawing.title, ink_data: encodeInk(drawing.doc), tab_name: t("Handwriting"),
       page_text: drawing.boxes.length ? encodePageText(pageText) : "",
       // `src` is the file's import path until the server stores the file and swaps in its address.
       page_images: images.length ? JSON.stringify({ v: 1, pages: { [INK_PAGE_KEY]: { images } } }) : "",

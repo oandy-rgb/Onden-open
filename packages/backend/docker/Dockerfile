@@ -9,11 +9,12 @@ COPY package.json package-lock.json ./
 # patches/ before the install: the root postinstall (patch-package) applies
 # them to node_modules (micromark's linear text resolver), and fails the
 # build if one no longer applies. patch-package also fails on a patch whose
-# package is absent, so the frontend-only ones (astro's, CodeMirror's) are taken out by name:
-# forgetting one here fails the build, while a list of the wanted ones left a
-# new patch out without a word.
+# package is absent, so the frontend-only ones at the root (CodeMirror's) are
+# taken out by name: forgetting one here fails the build, while a list of the
+# wanted ones left a new patch out without a word. (Astro's patch lives in
+# packages/frontend/patches, which this image does not copy.)
 COPY patches ./patches
-RUN rm patches/astro+*.patch patches/@codemirror+*.patch
+RUN rm patches/@codemirror+*.patch
 COPY packages/backend/package.json ./packages/backend/package.json
 # Stub other workspace members so npm resolves the workspace graph
 COPY packages/frontend/package.json ./packages/frontend/package.json
@@ -59,7 +60,7 @@ ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 # patches/ before the install, less the frontend-only ones (as in the deps stage).
 COPY patches ./patches
-RUN rm patches/astro+*.patch patches/@codemirror+*.patch
+RUN rm patches/@codemirror+*.patch
 COPY packages/backend/package.json ./packages/backend/package.json
 COPY packages/frontend/package.json ./packages/frontend/package.json
 COPY packages/markdown/package.json ./packages/markdown/package.json
@@ -75,16 +76,16 @@ RUN --mount=type=cache,target=/root/.npm \
 # ONNX runtime through every lean install/CI), so the deployable image
 # installs it explicitly — without it every embed outbox job dies and
 # semantic search / suggestLinks serve stale vectors. --no-save keeps the
-# lockfile untouched. Model weights (multilingual-e5-small) download on first
-# use; compose mounts a named volume over the cache so rebuilds don't
-# re-download.
+# lockfile untouched. Model weights are not in the image: the owner downloads
+# them in the settings (services/embedder.ts) into the package's cache, over
+# which compose mounts a named volume so rebuilds keep them.
 # ONNXRUNTIME_NODE_INSTALL_CUDA=skip: onnxruntime-node's install script otherwise downloads the
 # GPU (CUDA) binaries from a GitHub release — never used here (the server has no GPU; the CPU
 # runtime is inside the npm package) and a build then depends on that download: it returned 504
 # on 2026-11-07 and 404 from 2026-11-17 (the v1.21.0 release page is gone), which failed every
 # image build.
 RUN --mount=type=cache,target=/root/.npm \
-    ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm install --no-save --workspace=packages/backend @huggingface/transformers@3
+    ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm install --no-save --workspace=packages/backend @huggingface/transformers@4
 COPY --from=build /app/packages/backend/dist ./packages/backend/dist
 COPY --from=build /app/packages/markdown/dist ./packages/markdown/dist
 COPY --from=build /app/packages/site/dist ./packages/site/dist

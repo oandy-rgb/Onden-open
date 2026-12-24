@@ -97,8 +97,9 @@ services:
       GITHUB_PAGES_BRANCH: ${GITHUB_PAGES_BRANCH:-gh-pages}
     volumes:
       - content_data:/app/packages/backend/content
-      # MB8: multilingual-e5-small weights download on first embed — persist
-      # the transformers cache so image rebuilds don't re-download ~120MB.
+      # Semantic search models (the owner downloads the current one in the
+      # settings, ~234MB; an older server's model is already here): kept
+      # across image rebuilds.
       - hf_cache:/app/node_modules/@huggingface/transformers/.cache
     depends_on:
       postgres:

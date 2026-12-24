@@ -1,7 +1,7 @@
 // Quick capture (記一筆): open it, type, send. Nothing is asked first — not what
 // kind of note, not where it goes.
 //
-// Where a capture goes is shown as one quiet line above the box (「放進：收件匣」).
+// Where a capture goes is shown as one quiet line beside the title (「放進：收件匣」).
 // With no place named it goes to the account's one setting (captureDestination:
 // the inbox, today's journal, or one note), which is changed in Settings and
 // nowhere else. Tapping the line picks a place for THIS capture only; it is
@@ -24,7 +24,7 @@
 // then the note gets the capture's place. Offline, or when the server does not
 // make it, the text is saved as an ordinary capture instead, link and all.
 //
-// Other kinds (handwriting, a file or photo) are the small icons
+// Other kinds (a note started as handwriting or a board, a file or photo) are the small icons
 // beside the box: they create through the shared create entry
 // (hooks/useNodeCreation), then give the new note the same place. 「更多…」 opens
 // the full create sheet.
@@ -44,10 +44,10 @@ import { bareHttpUrl, type IncomingShare } from "../../lib/share";
 import { useT } from "../../lib/i18n";
 import { useCapabilities } from "../../lib/capabilities";
 import { formatChord } from "../../lib/shortcuts";
-import { useDailyNotesEnabled, useTasksEnabled } from "../../hooks/useModuleFilter";
+import { useDailyNotesEnabled, useModuleFilter, useTasksEnabled } from "../../hooks/useModuleFilter";
 import { PREFS, getPref, removePref, setPref } from "../../lib/prefs";
 import { canHoldNewNotes } from "../../lib/newNoteTarget";
-import type { CreateKind } from "../../lib/createKinds";
+import { createKindsFor, type NoteStart } from "../../lib/createKinds";
 import { isSystemTag } from "../../lib/systemNodes";
 import { isEnterKey } from "../../lib/keys";
 import { dayAndClock } from "../../lib/localDate";
@@ -84,10 +84,8 @@ export type QuickCaptureProps = {
   online: boolean;
   nodes: ContentNode[];
   tags: Tag[];
-  /** The shared create entry (hooks/useNodeCreation) and the kinds it lists
-   *  (lib/createKinds): the small icons beside the box make these. */
+  /** The shared create entry (hooks/useNodeCreation): the small icons beside the box make the kinds it lists (lib/createKinds). */
   create: CreateFn;
-  kinds: readonly CreateKind[];
   /** 「更多…」: the full create sheet (the shell's); the box closes, its draft kept. */
   onMore: () => void;
   /** Reload the notes (after the inbox tag was made, so it joins the tag list). */
@@ -177,13 +175,14 @@ function bookmarkUrlOf(text: string, sharedLink: { url: string; drafts: readonly
   return sharedLink && sharedLink.drafts.some((draft) => draft.trim() === text.trim()) ? sharedLink.url : null;
 }
 
-/** The other kinds, from the shared create list (lib/createKinds). */
-const KIND_IDS = ["ink", "upload", "bookmark"] as const;
+/** The other kinds, from the shared create list (lib/createKinds); before them, the note kind's starts other than its text
+ *  (the box is the text). */
+const KIND_IDS = ["upload"] as const;
 
 /** Where a capture lands, once its place is settled: under a note, or in the inbox. */
 type Landing = { parentId: string | null; inbox: boolean };
 
-export default function QuickCapture({ online, nodes, tags, create, kinds: allKinds, onMore, onRefresh, initialDraft = null, share = null, startOpen = false }: QuickCaptureProps) {
+export default function QuickCapture({ online, nodes, tags, create, onMore, onRefresh, initialDraft = null, share = null, startOpen = false }: QuickCaptureProps) {
   const hasKeyboard = useHasKeyboard();
   const t = useT();
   const journalOn = useDailyNotesEnabled();
@@ -491,14 +490,25 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
 
   // Handwriting, a file or photo, a bookmark: the shared create entry makes the
   // note; in the inbox it then gets the tag and the flag like a typed capture.
-  const kinds = useMemo(() => allKinds.filter((kind) => (KIND_IDS as readonly string[]).includes(kind.id)), [allKinds]);
-  const createKind = async (kindId: string) => {
+  // The list is read here, in the box that loads on use, so it is not in the boot JS.
+  const isImported = useModuleFilter();
+  const kinds = useMemo(() => {
+    const allKinds = createKindsFor(isImported);
+    return [
+      ...allKinds.flatMap((kind) => (kind.starts ?? []).filter((choice) => choice.start !== "text").map((choice) => ({
+        key: `${kind.id}:${choice.start}`, id: kind.id, start: choice.start as NoteStart | undefined, label: choice.label, Icon: choice.Icon, needsServer: kind.needsServer,
+      }))),
+      ...allKinds.filter((kind) => (KIND_IDS as readonly string[]).includes(kind.id))
+        .map((kind) => ({ key: kind.id, id: kind.id, start: undefined, label: kind.label, Icon: kind.Icon, needsServer: kind.needsServer })),
+    ];
+  }, [isImported]);
+  const createKind = async (kindId: string, start?: NoteStart) => {
     if (busy) return;
     setBusy(true);
     try {
       const landing = await landingFor(destination);
       setOpen(false);
-      const id = await create(kindId, { parentId: landing.parentId });
+      const id = await create(kindId, { parentId: landing.parentId, ...(start ? { start } : {}) });
       if (id) {
         if (landing.tagId) await tagWriter.apply(id, landing.tagId);
         await propertyWriter.set(id, CAPTURED_ATTRIBUTE, "true");
@@ -517,7 +527,11 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
   return (
     <>
       <Sheet label={t("Quick capture")} className="quick-capture-overlay" busy={busy} onClose={() => setOpen(false)} initialFocus={textareaRef} cardClassName="quick-capture-sheet" steady={choosing}>
-        <SheetHeader title={t("Quick capture")} onClose={close} />
+        <SheetHeader title={t("Quick capture")} onClose={close} actions={!choosing &&
+          <Button variant="ghost" className="quick-capture-place" onClick={() => setChoosing(true)} disabled={busy}
+            title={t("Choose where this one goes")}>
+            <span>{t("Goes to: {place}", { place: placeName })}</span>
+          </Button>} />
 
         {choosing ? (
           <div className="quick-capture-choosing">
@@ -530,11 +544,6 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
           </div>
         ) : (
           <>
-            <Pressable type="button" className="quick-capture-place" onClick={() => setChoosing(true)} disabled={busy}
-              title={t("Choose where this one goes")}>
-              {t("Goes to: {place}", { place: placeName })}
-            </Pressable>
-
             <TextArea
               ref={textareaRef}
               className="quick-capture-textarea"
@@ -575,12 +584,12 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
             <footer className="quick-capture-footer">
               <div className="quick-capture-kinds">
                 {kinds.map((kind) => (
-                  <Pressable key={kind.id} type="button" className="quick-capture-kind"
+                  <Pressable key={kind.key} type="button" className="quick-capture-kind"
                     disabled={busy || (!online && kind.needsServer)}
                     title={!online && kind.needsServer ? t("Needs a connection") : t(kind.label)}
                     aria-label={t(kind.label)}
-                    onClick={() => void createKind(kind.id)}>
-                    <kind.Icon size={16} aria-hidden="true" />
+                    onClick={() => void createKind(kind.id, kind.start)}>
+                    <kind.Icon size={20} aria-hidden="true" />
                   </Pressable>
                 ))}
                 {speechAvailable && (
@@ -593,7 +602,7 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
                     aria-label={listening ? t("Stop voice input") : t("Start voice input")}
                     title={listening ? t("Stop voice input") : t("Start voice input")}
                   >
-                    {listening ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+                    {listening ? <MicOff size={20} aria-hidden="true" /> : <Mic size={20} aria-hidden="true" />}
                   </Pressable>
                 )}
               </div>

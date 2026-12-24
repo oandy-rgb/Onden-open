@@ -2364,11 +2364,55 @@
         }
       ],
       "use": "import { BUILTIN_CREATE_KINDS } from \"./lib/createKinds\";",
-      "replaces": "模組自己在新增清單加一列（模組改用 dialogEntry）",
+      "replaces": "模組自己在新增清單加一列（模組改用 dialogEntry）；手寫、白板各自一種",
       "rules": [
-        "guard:createList"
+        "guard:createList",
+        "guard:newNoteEntry"
       ],
-      "why": "內建的「新增」項目（筆記、手寫、書籤…）在這裡登記，所有新增入口都讀同一份清單。模組自己的新增改用 dialogEntry。"
+      "why": "內建的「新增」項目（筆記、標籤、上傳檔案…）在這裡登記，所有新增入口都讀同一份清單。手寫與白板是筆記的起始分頁（NOTE_STARTS：文字 · 手寫 · 白板），走同一個 run。模組自己的新增改用 dialogEntry。"
+    },
+    {
+      "id": "new-note-choices",
+      "need": "沒有筆記、沒打開筆記的空狀態要讓人開始一則筆記",
+      "area": "介面零件",
+      "entry": [
+        {
+          "file": "packages/frontend/src/components/NewNoteChoices.tsx",
+          "exports": [
+            "default"
+          ]
+        }
+      ],
+      "use": "import NewNoteChoices from \"./components/NewNoteChoices\";",
+      "replaces": "空狀態自己寫一顆「新筆記」按鈕（只會建文字筆記）",
+      "rules": [],
+      "why": "空狀態畫的是新增清單（lib/createKinds）裡 inEmptyState 的種類：筆記三個起始分頁與上傳檔案，不另寫一份清單。"
+    },
+    {
+      "id": "note-handwriting",
+      "need": "在編輯器以外畫出一則筆記的手寫（嵌入、引用一塊、發布、複習卡、匯入繪圖）",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/markdown/src/noteHandwriting.ts",
+          "exports": [
+            "noteHandwriting",
+            "pageHandwriting",
+            "drawingAsPagedNote"
+          ]
+        },
+        {
+          "file": "packages/backend/src/services/noteHandwriting.ts",
+          "exports": [
+            "noteHandwritingOf",
+            "handwritingSourcesOf"
+          ]
+        }
+      ],
+      "use": "import { noteHandwriting, pageHandwriting } from \"@onden/markdown/ink\";",
+      "replaces": "讀者自己判斷 ink_data 或 note_pages＋note_ink",
+      "rules": [],
+      "why": "手寫存在哪裡、哪些頁算這則筆記的內容，只有這裡知道；各讀者拿到的是同一種繪圖值。"
     },
     {
       "id": "place-picker",

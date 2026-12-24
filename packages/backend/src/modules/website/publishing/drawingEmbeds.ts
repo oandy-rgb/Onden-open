@@ -45,14 +45,14 @@
 // the snapshot.
 
 import { embedLabel, embedMatches, formatInkRegion, nodeRefId, servedLinkTarget, type EmbedMatch, type ServedPage } from "@onden/markdown";
-import { inkPages, inkRegionToSvg, inkToSvg } from "@onden/markdown/ink";
+import { inkPages, inkToSvg, noteHandwriting, siteRegionPicture } from "@onden/markdown/ink";
 import { PDF_LINES_ATTR } from "@onden/markdown/contract";
 import { decodePdfLines, pdfAreaText } from "@onden/markdown/note-pages";
 import { REGION_QUOTE_LABEL } from "../../../services/regionQuotes.js";
-import { q } from "../../../db.js";
 import { db } from "../../../dbKysely.js";
 import type { ActorCtx } from "../../../types.js";
-import { readablePictureSources } from "./publishedSet.js";
+import { handwritingSourcesOf } from "../../../services/noteHandwriting.js";
+import { embedSearch, pictureSourceIds, publishedNodeIds, readablePictureSources } from "./publishedSet.js";
 
 /** One embedded picture a note carries (publish step), named in its text by `key`. */
 type CarriedPicture = {
@@ -80,21 +80,6 @@ type EmbedNode = {
 const pageOf = (n: EmbedNode, aliases?: readonly string[]): ServedPage => ({
   id: String(n.id), title: String(n.title ?? ""), slug: String(n.slug ?? ""), ...(aliases ? { aliases } : {}),
 });
-
-/** The `ink_data` of the notes among `ids` that hold their own handwriting: a
- *  note that is not a PDF (a PDF's envelope is drawn on its pages, not on its
- *  own). The one query behind both "a drawing embedded elsewhere" (here) and
- *  "a handwriting note's own pages" (handwritingPages.ts). */
-export async function handwritingInkRows(workspaceId: string, ids: readonly string[]): Promise<Array<{ node_id: string; value: string }>> {
-  if (ids.length === 0) return [];
-  const rows = await q<{ node_id: string; value: string }>(
-    `SELECT a.node_id::text, a.value FROM node_attributes a
-      WHERE a.workspace_id = $1 AND a.node_id = ANY($2::uuid[]) AND a.key = 'ink_data'
-        AND NOT EXISTS (SELECT 1 FROM node_attributes p WHERE p.node_id = a.node_id AND p.key = 'pdf_url')`,
-    [workspaceId, ids],
-  );
-  return rows.rows;
-}
 
 /** An inert picture a Markdown image can carry inline (the renderers let
  *  data:image through on src, and an <img> never runs an SVG's script). */
@@ -140,11 +125,25 @@ function replacePictureMarks(markdown: string, replace: (alt: string, key: strin
   return last === 0 ? markdown : out + markdown.slice(last);
 }
 
-/** The key of a drawing's first page (inkPages.ts): the page a whole-drawing embed draws, in the app and on the site. */
-const FIRST_PAGE = "page";
-
 /** A drawing an embed may name: a published page or a drawing the publisher may read. */
 type DrawingRow = ServedPage & { published: boolean };
+
+/** Whether a publish now would take `nodeId` along: it is a page of the site, or a page of the site embeds it (whole or a
+ *  quoted area) and it may lend its picture. What of it shows is noteHandwriting's answer, not this. A title two notes
+ *  share counts for both: the caller asks before making pages public, so a doubt says yes. */
+export async function siteCarries(workspaceId: string, nodeId: string): Promise<boolean> {
+  const published = await publishedNodeIds(workspaceId);
+  if (published.has(nodeId)) return true;
+  if (published.size === 0 || !(await pictureSourceIds(workspaceId, [nodeId])).has(nodeId)) return false;
+  const { note, hosts } = await embedSearch(workspaceId, nodeId, published);
+  if (!note) return false;
+  const target: ServedPage = { id: nodeId, ...note };
+  return hosts.some((host) => embedMatches(String(host.markdown)).some((m) => {
+    if (!m.target || m.blockId || m.heading) return false;
+    const id = nodeRefId(m.target);
+    return id ? id === nodeId.toLowerCase() : !!servedLinkTarget(m.target, [target], String(host.id));
+  }));
+}
 
 /** Publish step, over the published set BEFORE redaction: each embed of a drawing in a published note becomes a
  *  picture the note carries (`pictures`), named in its text by a mark that holds the author's label only. An embed
@@ -182,8 +181,8 @@ export async function carryEmbeddedPictures(
     }
   }
   if (wanted.size === 0) return;
-  const inkRows = await handwritingInkRows(workspaceId, [...wanted]);
-  const inkOf = new Map(inkRows.map((r) => [r.node_id, r.value]));
+  // A whole-drawing embed and a quoted area alike draw only what may be public (@onden/markdown noteHandwriting).
+  const inkOf = await handwritingSourcesOf(workspaceId, [...wanted]);
   // A quoted area of a published PDF page: its text, looked up over the text as written (positions of the original), whether or not
   // the PDF also carries handwriting (a PDF someone wrote on is drawn as its strokes and keeps its words too).
   const quotesAt = await quotePdfAreas(workspaceId, named);
@@ -200,13 +199,14 @@ export async function carryEmbeddedPictures(
     const keyOf = new Map<string, string>(); // one entry per distinct picture of this note
     const at = new Map<number, string>();
     for (const { m, drawing } of hits) {
-      const raw = inkOf.get(drawing.id);
-      if (raw === undefined) continue; // not a drawing (a note, a PDF no one wrote on): the ordinary rules
+      const source = inkOf.get(drawing.id);
+      const raw = source ? noteHandwriting(source) : null;
+      if (raw === null) continue; // not a drawing (a note, a PDF no one wrote on): the ordinary rules
       const region = m.inkRegion && formatInkRegion(m.inkRegion);
       if (m.inkRegion && !region) continue;
       let svg: string | null;
       if (m.inkRegion) {
-        const picture = inkRegionToSvg(raw, m.inkRegion, { text: textOf.get(drawing.id) ?? null });
+        const picture = siteRegionPicture(raw, m.inkRegion, textOf.get(drawing.id));
         svg = picture.kind === "picture" ? picture.svg : null;
       } else {
         if (!whole.has(drawing.id)) whole.set(drawing.id, inkToSvg(raw));
@@ -218,7 +218,7 @@ export async function carryEmbeddedPictures(
       if (!key) {
         key = `p${pictures.length + 1}`;
         keyOf.set(id, key);
-        const more = m.inkRegion ? 0 : inkPages(raw).filter((page) => page.key !== FIRST_PAGE).length;
+        const more = m.inkRegion ? 0 : Math.max(0, inkPages(raw).length - 1); // a whole drawing shows its first page
         pictures.push({ key, source_node_id: drawing.id, svg, ...(more > 0 ? { pages_not_shown: more } : {}) });
       }
       at.set(m.start, key);

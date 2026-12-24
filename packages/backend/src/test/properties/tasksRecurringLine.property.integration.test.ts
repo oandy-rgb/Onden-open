@@ -195,4 +195,99 @@ describe.skipIf(!isTestDatabase())("a repeating task line follows its current oc
     expect(rows.length).toBeGreaterThanOrEqual(3);
     for (const r of rows) expect(r.markdown).toBe(DETAILS);
   });
+
+  const tickTheLine = async (noteId: string) =>
+    expect((await send("PATCH", `/api/nodes/${noteId}`, { markdown: (await markdownOf(noteId)).replace("- [ ]", "- [x]") })).status).toBe(200);
+  const setStatus = async (id: string, status: string) => expect((await send("PATCH", `/api/tasks/${id}`, { status })).status).toBe(200);
+  /** The line ticked, then the completion undone: the first and the second occurrence both open, the line on the first. */
+  const reopened = async () => {
+    const made = await startLine();
+    await tickTheLine(made.noteId);
+    await setStatus(made.first, "todo");
+    const second = successorTaskIdOf(made.first);
+    expect(await line(made.noteId)).toBe(made.first);
+    return { ...made, second, third: successorTaskIdOf(second) };
+  };
+
+  it("tick the line, undo, five days, the scheduler: the line is on the occurrence still open", async () => {
+    const { noteId, first, title, second, third } = await reopened();
+    vi.setSystemTime(Date.now() + 5 * DAY);
+    await drainDueTasks();
+    expect([await statusOf(first), await statusOf(second), await statusOf(third)]).toEqual(["cancelled", "cancelled", "todo"]);
+    expect(await line(noteId)).toBe(third);
+    expect(await markdownOf(noteId)).toBe(`- [ ] ${title} {task}\n`);
+  });
+
+  it.each(["done", "cancelled"])("the second occurrence finished first, then the reopened one %s: the line reaches the newest", async (status) => {
+    const { noteId, first, second, third } = await reopened();
+    await setStatus(second, "done");
+    expect(await line(noteId)).toBe(first); // the reopened one is open: the line stays
+    await setStatus(first, status);
+    expect(await line(noteId)).toBe(third);
+    expect(await markdownOf(noteId)).toMatch(/^- \[ \]/);
+  });
+
+  it.each(["done", "cancelled"])("the second occurrence cancelled, then the reopened one %s: the line is on the second, the end of the chain", async (status) => {
+    const { noteId, first, second } = await reopened();
+    await setStatus(second, "cancelled");
+    await setStatus(first, status);
+    expect(await line(noteId)).toBe(second);
+  });
+
+  it("the second occurrence edited in between: the line goes to it, its day and title kept, the note's words untouched", async () => {
+    const { noteId, first, title, second } = await reopened();
+    const later = "2026-03-20";
+    expect((await send("PATCH", `/api/tasks/${second}`, { when_date: later, title: "改過的名字" })).status).toBe(200);
+    await setStatus(first, "cancelled");
+    expect(await line(noteId)).toBe(second);
+    const row = (await chain(noteId)).find((r) => r.id === second)!;
+    expect(row.when_date).toBe(later);
+    expect(await markdownOf(noteId)).toContain(`] ${title} {task}`);
+  });
+
+  it("the second occurrence trashed: the line stays when there is nothing after it, and passes over it when there is", async () => {
+    const lone = await reopened();
+    expect((await send("DELETE", `/api/nodes/${lone.second}`)).status).toBe(200);
+    await setStatus(lone.first, "done");
+    expect(await line(lone.noteId)).toBe(lone.first);
+
+    const { noteId, first, second, third } = await reopened();
+    await setStatus(second, "done");
+    expect((await send("DELETE", `/api/nodes/${second}`)).status).toBe(200);
+    vi.setSystemTime(Date.now() + 5 * DAY);
+    await drainDueTasks();
+    expect(await statusOf(first)).toBe("cancelled");
+    expect(open(await statusOf(await line(noteId)))).toBe(true);
+    expect(await line(noteId)).not.toBe(second);
+    expect((await chain(noteId)).map((r) => r.id)).toContain(third);
+  });
+
+  /** A line as an older version could leave it: on the finished first occurrence, with the second and third made. */
+  const stuck = async () => {
+    const made = await reopened();
+    await setStatus(made.second, "done");
+    await setStatus(made.first, "done");
+    await pool.query(`UPDATE block_nodes SET task_id = $2 WHERE note_id = $1`, [made.noteId, made.first]);
+    return made;
+  };
+  const movesRecorded = async (id: string) =>
+    (await q(`SELECT 1 FROM domain_events WHERE workspace_id = $1 AND target_id = $2 AND event_type = 'TASK_UPDATED'`, [WS, id])).rows.length;
+
+  it("a line already stuck moves on at the scheduler's next run, and the screens are told", async () => {
+    const { noteId, first, third } = await stuck();
+    const before = await markdownOf(noteId);
+    await drainDueTasks();
+    expect(await line(noteId)).toBe(third);
+    expect(await markdownOf(noteId)).toBe(before);
+    expect([await movesRecorded(first), await movesRecorded(third)]).toEqual([1, 1]);
+    await drainDueTasks();
+    expect(await movesRecorded(third)).toBe(1);
+  });
+
+  it("a line already stuck moves on at the note's next save, and a tick in that save finishes the current one", async () => {
+    const { noteId, third } = await stuck();
+    await tickTheLine(noteId);
+    expect(await statusOf(third)).toBe("done");
+    expect(await line(noteId)).toBe(successorTaskIdOf(third));
+  });
 });

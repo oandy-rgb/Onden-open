@@ -41,7 +41,7 @@ export default function RssSourcesSheet({ sources, tags, online, quickTagIds, on
   const [url, setUrl] = useState("");
   // The new feed's own save default, when the person sets one while subscribing.
   const [dest, setDest] = useState<RssDestination | null>(null);
-  // 「聲音」: left on auto, the server guesses from the feed; the person can say which.
+  // 「個人」: left on auto, the server guesses from the feed; the person can say which.
   const [voice, setVoice] = useState<"auto" | RssVoice>("auto");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

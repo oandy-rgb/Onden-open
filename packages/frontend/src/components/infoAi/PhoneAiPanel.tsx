@@ -64,7 +64,7 @@ export default function PhoneAiPanel({ node, onSelectNode }: { node: ContentNode
               <Sparkles size={16} className="phone-ai-bar-icon" aria-hidden="true" />
               <span className={chat.entry.blocked ? "phone-ai-bar-text" : "phone-ai-bar-text u-sr-only"} role="status">{line}</span>
             </Pressable>
-            <QuestionBox node={node} chat={chat} placeholder={quiet ? t("Ask the AI") : `${t("Ask the AI")} · ${line}`} />
+            <QuestionBox node={node} chat={chat} hint={quiet ? undefined : line} />
             {!pending && (
               <Button variant="icon" size="sm" aria-label={t("Hide the AI bar")} title={t("Hide the AI bar")} onClick={() => dismissNoteAi(node.id)}>
                 <X size={16} aria-hidden="true" />

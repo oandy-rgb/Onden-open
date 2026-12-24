@@ -6,6 +6,7 @@
 // shared with a note's views; this file keeps the tag's rules and events.
 // Routes (routes/tags.ts) only parse the request and shape the response.
 
+import { byPinThenName } from "@onden/markdown/contract";
 import { randomUUID } from "node:crypto";
 import { FILTER_OP_NAMES, VIEW_NAME_MAX } from "@onden/markdown";
 import { z } from "zod";
@@ -67,7 +68,8 @@ export const viewCreateSchema = viewFieldsSchema.extend({
   sorts: viewFieldsSchema.shape.sorts.default([]),
   visible_fields: viewFieldsSchema.shape.visible_fields.default([]),
   layout_config: viewFieldsSchema.shape.layout_config.default({}),
-  pin_order: viewFieldsSchema.shape.pin_order.default(0),
+  // Left out: a note's new tab gets its place from noteViews.placeForNewTab; a tag's is 0.
+  pin_order: viewFieldsSchema.shape.pin_order.optional(),
 });
 // Defaults belong only to creation. Zod applies defaults even inside partial
 // optional fields, which would reset the layout/columns on a filter-only PATCH.
@@ -123,9 +125,7 @@ async function viewAncestors(actor: ActorCtx, workspaceId: string, tagId: string
   return result;
 }
 
-/** The one order of saved views (tag and note): pinned first, then by name. */
-export const byPinThenName = (a: ViewRecord, b: ViewRecord) =>
-  (Number(a.pin_order) || 0) - (Number(b.pin_order) || 0) || String(a.name ?? "").localeCompare(String(b.name ?? ""));
+export { byPinThenName };
 
 /** The tag's own views by pin_order then name, then the views it inherits
  *  (rule 5), nearest tag first, each marked `inherited_from` (the tag id) and
@@ -229,7 +229,7 @@ export async function appendTagView(
       if (!tag) throw new Error("tag not found");
       if (await viewNameTaken(workspaceId, tagId, v.name)) throw new TagViewNameConflictError(v.name);
       const viewId = randomUUID();
-      await insertNewView({ workspaceId, holderId: tagId, viewId, by: actor, view: v });
+      await insertNewView({ workspaceId, holderId: tagId, viewId, by: actor, view: { ...v, pin_order: v.pin_order ?? 0 } });
       await touchViewHolder(tagId);
       return { id: viewId };
     },

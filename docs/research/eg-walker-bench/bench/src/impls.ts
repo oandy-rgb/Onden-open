@@ -114,7 +114,7 @@ export const protoImpl: Impl = {
 interface DtBuilt { bytes: Uint8Array; lvOf: (ourLv: number) => number; ol: InstanceType<Dt["OpLog"]> }
 
 /** 依 History 建 DT oplog。shadowStart(i)＝第 i 筆交易所依據的文字（base 交易回傳 ""）。DT 以 unicode 字元計位。 */
-function dtBuild(dt: Dt, h: History, shadowStart: (i: number) => string): DtBuilt {
+export function dtBuild(dt: Dt, h: History, shadowStart: (i: number) => string): DtBuilt {
   const ol = new dt.OpLog("base");
   const ends: Array<{ our0: number; ourLen: number; dtLast: number }> = [];
   const lvOf = (p: number): number => {

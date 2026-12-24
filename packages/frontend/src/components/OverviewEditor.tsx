@@ -11,6 +11,7 @@ import type { NoteDisplayRow } from "./NoteActions";
 import NoteBreadcrumb from "./NoteBreadcrumb";
 import { noteAncestors } from "../lib/noteLocation";
 import { trackNoteTitle } from "../lib/noteTitleVisibility";
+import NoteTitleField from "./NoteTitleField";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { useCapabilities, useIsOwner } from "../lib/capabilities";
 import type { ContentNode } from "../lib/api";
@@ -22,7 +23,7 @@ import { type InkSaveOptions, noteWriter, relationWriter, uploadMedia, drafts, w
 import { changeModuleImport, hashtagSuggestionTags } from "../lib/moduleLibrary";
 import { useModuleImportConfirm } from "./ModuleImportConfirm";
 import { t, useT } from "../lib/i18n";
-import { Suspense, useContext, useRef, useCallback, useState, useEffect, useMemo, useLayoutEffect } from "react";
+import { Suspense, useContext, useRef, useCallback, useState, useEffect, useMemo } from "react";
 import { toggleTaskLine } from "../lib/taskCheckbox";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import MarkdownEditor, { type InsertPageKind, type MarkdownEditorHandle } from "./MarkdownEditor";
@@ -44,6 +45,7 @@ import { BUILT_IN_MODULES, slashInsertsOf, type BuiltInModule, type NoteEditorCo
 import { activeWords } from "../lib/lineWords";
 import { Columns2, Eye, Minimize2, PenLine, type LucideIcon } from "lucide-react";
 import EmptyState from "./EmptyState";
+import type { CreateOptions } from "../hooks/useNodeCreation";
 import { useZenMode } from "../hooks/useZenMode";
 import { useTitleRename } from "../hooks/useTitleRename";
 import { usePaneReading } from "../hooks/usePageScrollRestore";
@@ -68,9 +70,8 @@ import { addToast, getTags, useLineWords, useTagRows } from "../lib/appStore";
 
 import { ellipsize } from "@onden/markdown";
 import { NOTE_SPLIT_SUGGEST_CHARS } from "@onden/markdown/contract";
-import { Segmented, TextArea, Pressable, layerClass } from "./ui";
+import { Segmented, Pressable, layerClass } from "./ui";
 import { isImeComposing } from "../lib/keys";
-import { isPlaceholderTitle } from "../lib/noteLabel";
 import { yieldNoteAiToEdit } from "../lib/notePhoneAi";
 import { queryElement } from "../lib/documentAccess";
 import { onWindow } from "../lib/globalEvents";
@@ -83,6 +84,8 @@ const NoteSplitHint = lazyWithReload(() => import("./NoteSplitHint"));
 const PdfNodeView = lazyWithReload(() => import("./PdfNodeView"));
 const InkNodeView = lazyWithReload(() => import("./InkNodeView"));
 const NoteEdgeOutline = lazyWithReload(() => import("./NoteEdgeOutline"));
+// Only on a pane with no note open, so not in the boot JS.
+const NewNoteChoices = lazyWithReload(() => import("./NewNoteChoices"));
 
 // 編輯｜並排｜預覽 (NOTE_MODES): the pen, two columns, the eye.
 const MODE_ICONS: Record<NoteMode, LucideIcon> = { edit: PenLine, split: Columns2, preview: Eye };
@@ -120,7 +123,8 @@ type Props = {
   nodes: ContentNode[];
   /** A clicked [[link]]: its label, and the target's id when the preview resolved it. */
   onOpenWikilink: (label: string, targetId?: string | null, blockId?: string) => void;
-  onCreateFirst: () => void;
+  /** Nothing open: start a note (components/NewNoteChoices — a kind of lib/createKinds and, for a note, how it starts). */
+  onCreateFirst: (kind: string, options?: CreateOptions) => unknown;
   onSelectNode: (id: string) => void;
   // Inline text-to-entity highlighting. When provided alongside extractTags,
   // the bubble toolbar exposes a "Sparkles" action for selecting text →
@@ -377,14 +381,6 @@ export default function OverviewEditor({
     const off = onNoteTitleFocusRequest((id) => { if (id === editorNodeId && claimNoteTitleFocus(id)) focusTitle(); });
     return () => { off(); stop(); };
   }, [editorNodeId, hasNode]);
-  // The title wraps onto more lines as it grows (never one clipped line).
-  const shownTitle = isPlaceholderTitle(titleDraft) ? "" : titleDraft;
-  useLayoutEffect(() => {
-    const el = titleInputRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [shownTitle, hasNode, phone]);
   const onTitleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key !== "Enter" || isImeComposing(e)) return;
     e.preventDefault(); // a title is one paragraph: no line break, with or without Shift
@@ -635,10 +631,10 @@ export default function OverviewEditor({
     if (!node) return null;
     if (kind === "pdf") return file ? (await uploadFileAsNode(file, node.id))?.title ?? null : null;
     const stamp = dateTimeId();
-    const attribute = { key: "ink_data", value: JSON.stringify({ version: 1, strokes: [], erased: {}, page: { width: 1000 } }) };
     const title = `${t("Handwriting page")} ${stamp}`;
     try {
-      const created = (await noteWriter.create({ id: randomUUID(), title, markdown: "", parent_id: node.id, attributes: [attribute] })).node;
+      const { handwrittenNote } = await import("../lib/createKinds");
+      const created = (await noteWriter.create({ id: randomUUID(), parent_id: node.id, ...await handwrittenNote(title) })).node;
       setTimeout(() => onSelectNode(created.id), 0);
       return created.title;
     } catch {
@@ -700,20 +696,17 @@ export default function OverviewEditor({
 
           {/* Focus leaving the heading ends a title edit. The title itself is saved as typed (drafts), not here. */}
           <div className="note-heading" onBlur={titleRename.settled}>
-            <TextArea
-              ref={titleInputRef}
-              className="obsidian-title-input"
-              rows={1}
-              value={shownTitle}
+            <NoteTitleField
+              fieldRef={titleInputRef}
+              layout={phone}
+              value={titleDraft}
               readOnly={!canEdit}
-              onChange={(e) => {
+              onType={(title) => {
                 if (node) yieldNoteAiToEdit(node.id);
                 titleRename.typed();
-                onTitleChange(e.target.value.replace(/[\r\n]+/g, " "));
+                onTitleChange(title);
               }}
               onKeyDown={onTitleKeyDown}
-              placeholder={t("Untitled")}
-              aria-label={t("Note title")}
             />
             {/* One grey line: space, edited, tags and ＋. A #word in the body is
                 not a tag (T10) and is not listed there. Word count and reading
@@ -859,8 +852,7 @@ export default function OverviewEditor({
             variant="empty"
             title={nodes.length > 0 ? t("No note is open") : t("No notes yet")}
             description={nodes.length > 0 ? t("Pick one from the list, or start a new one.") : t("This space is yours — create your first note.")}
-            ctaLabel={t("New note")}
-            onCta={onCreateFirst}
+            actions={<Suspense fallback={null}><NewNoteChoices create={onCreateFirst} /></Suspense>}
           />
         </div>
       )}

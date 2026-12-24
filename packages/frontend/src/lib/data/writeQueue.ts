@@ -1,7 +1,7 @@
 import { api, ApiError } from "../api";
 import { noteLocalWrite } from "../liveInvalidation";
 import { holdRejectedTask, addPendingWrite, replacePendingWrite, catchUpWithOtherTabs, getPendingWrites, clearPendingWrite, bumpPendingWriteAttempt, type PendingWrite } from "../localDb";
-import { writeTargets, targetIds, targetsEntity, type WriteTarget } from "../pendingWriteTargets";
+import { writeTargets, targetIds, targetsEntity, pendingCreateIds, type WriteTarget } from "../pendingWriteTargets";
 import { addToast, getAppState, setData } from "../appStore";
 import { t } from "../i18n";
 import { randomUUID } from "../uuid";
@@ -566,9 +566,9 @@ function stopRetry(): void {
 /** For tests that leave a retry pending. */
 export function stopWriteRetry(): void { stopRetry(); }
 
-/** A replayed write that moved or deleted a note drew its result when it was made. When the server refused it, or
- *  answered with a different place (a parent it reads as "top level"), the screen and the local copy are put
- *  where the server says the note is (serverTruth.ts). */
+/** A replayed write that created, moved or deleted a note drew its result when it was made. When the server refused it,
+ *  or answered with a different place (a parent it reads as "top level"), the screen and the local copy are put
+ *  where the server says the note is, or lose it when the server has none (serverTruth.ts). */
 function sentParent(write: PendingWrite): { parent: string | null } | null {
   if (write.method !== "PATCH" || !write.body) return null;
   try {
@@ -576,8 +576,13 @@ function sentParent(write: PendingWrite): { parent: string | null } | null {
     return "parent_id" in sent ? { parent: sent.parent_id ?? null } : null;
   } catch { return null; }
 }
-/** Refused: a delete or a move left its drawn result behind. */
-const refusedPlace = (write: PendingWrite): boolean => write.method === "DELETE" || sentParent(write) !== null;
+/** The notes a refused write left a drawn result behind for: the note it would have made, or the one it would have
+ *  deleted or moved. What the person typed stays in recovery; only the drawn note goes. */
+function refusedDrawings(write: PendingWrite): string[] {
+  const made = pendingCreateIds([write]);
+  if (made.size) return targetIds(write, "node").filter((id) => made.has(id));
+  return write.method === "DELETE" || sentParent(write) !== null ? targetIds(write, "node") : [];
+}
 /** Accepted, but the row the server answered has another parent than the one sent. */
 const answeredElsewhere = (write: PendingWrite, answer: unknown): boolean => {
   const sent = sentParent(write);
@@ -588,7 +593,6 @@ async function drain(): Promise<void> {
   let retryDelayCap: number | null = null;
   // Why this pass could not send (the sync status says it); null when it did, or the device is offline.
   let failure: SendFailureReason | null = null;
-  const settleAfter = new Set<string>();
   try {
     await absorbOtherTabs();
     await adoptLeftWrites();
@@ -614,13 +618,13 @@ async function drain(): Promise<void> {
         noteLocalWrite();
         await settleAcceptedSave(write, answer);
         tellReplayAnswer(write.idem_key, { value: answer });
-        if (answeredElsewhere(write, answer)) for (const id of targetIds(write, "node")) settleAfter.add(id);
+        if (answeredElsewhere(write, answer)) for (const id of targetIds(write, "node")) unsettled.add(id);
       } catch (error) {
         const kind = classifyWriteFailure(error);
         if (kind === "rejected") {
           // Preserve the exact input durably outside replay. Never delete it
           // just because the server has refused permission or validation.
-          if (refusedPlace(write)) for (const id of targetIds(write, "node")) settleAfter.add(id);
+          for (const id of refusedDrawings(write)) unsettled.add(id);
           await holdTaskEdits([write]);
           if (hasUserText(write.body)) {
             await preserveRejectedWrite(write, writeFailureMessage(error));
@@ -675,7 +679,7 @@ async function drain(): Promise<void> {
         }
       }
     }
-    await settleReplayedPlaces(settleAfter);
+    await settleReplayedPlaces();
   } catch (error) {
     console.error("Local write queue could not be read or acknowledged", error);
     addToast(t("Could not read or update the local sync queue. Keep this page open and retry syncing."), "error");
@@ -685,13 +689,19 @@ async function drain(): Promise<void> {
   }
 }
 
-/** Notes with a write still queued keep what they show: that write will settle them when it is answered. */
-async function settleReplayedPlaces(ids: Set<string>): Promise<void> {
-  if (!ids.size) return;
-  const queued = await getPendingWrites().catch(() => []);
-  for (const id of ids) {
+/** Notes whose drawing the server has not been asked about yet. Kept from drain to drain (every sync starts one): the
+ *  server may be out of reach right after it refused, or a write of the note may still be queued. A reload forgets them;
+ *  the new page reads its copy, which its first membership check compares with the server. */
+const unsettled = new Set<string>();
+
+/** Notes with a write still queued keep what they show until it is answered. */
+async function settleReplayedPlaces(): Promise<void> {
+  if (!unsettled.size) return;
+  const queued = await getPendingWrites().catch(() => null);
+  if (!queued) return;
+  for (const id of unsettled) {
     if (queued.some((write) => targetIds(write, "node").includes(id))) continue;
-    await serverTruth().then(({ settleNodeToServer }) => settleNodeToServer(id, setData)).catch(() => false);
+    if (await serverTruth().then(({ settleNodeToServer }) => settleNodeToServer(id, setData)).catch(() => false)) unsettled.delete(id);
   }
 }
 
@@ -747,6 +757,7 @@ registerModuleState({ name: "writeQueue", scope: "page", clear: () => {
   forgetAbandonedAttempts();
   replayWaiters.clear();
   awaitingElsewhere.clear();
+  unsettled.clear();
   replayRejectionRevision = writeEpoch = 0;
   drainInFlight = null;
   writeTail = adopting = recording = Promise.resolve();

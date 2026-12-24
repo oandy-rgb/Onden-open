@@ -5,7 +5,7 @@
 // (drawingEmbeds.ts). Same two steps, so a takedown still applies at once
 // (model B, docs/architecture/site-render-model.md):
 //   - publish (prepareHandwritingPages, from buildCandidate, over the published
-//     set): each handwriting note (ink_data that is not a PDF's) gets
+//     set): each handwriting note (@onden/markdown noteHandwriting) gets
 //     `ink_pages`, one served address per page, top to bottom. Only nodes of
 //     the published set are read, so a private note's strokes never enter the
 //     snapshot. Nothing is DRAWN here: a drawing of 10 000 strokes is ~17 MB of
@@ -34,7 +34,7 @@ import { q } from "../../../db.js";
 import { removeMediaFiles, storeGeneratedMedia } from "../../../services/media.js";
 import { GENERATED_MEDIA_PREFIX } from "../../../services/mediaStore.js";
 import { sha256Hex } from "../../../utils.js";
-import { handwritingInkRows } from "./drawingEmbeds.js";
+import { noteHandwritingOf } from "../../../services/noteHandwriting.js";
 
 type PageNode = { id?: unknown; markdown?: unknown; ink_pages?: string[] };
 
@@ -53,7 +53,7 @@ export type PageFiles = Map<string, { nodeId: string; render: () => string }>;
 export async function prepareHandwritingPages(workspaceId: string, nodes: PageNode[], onlyNoteId?: string): Promise<PageFiles> {
   const ids = nodes.map((n) => String(n.id)).filter((id) => onlyNoteId === undefined || id === onlyNoteId);
   const files: PageFiles = new Map();
-  const byNode = new Map((await handwritingInkRows(workspaceId, ids)).map((r) => [r.node_id, r.value]));
+  const byNode = await noteHandwritingOf(workspaceId, ids);
   for (const node of nodes) {
     const value = byNode.get(String(node.id));
     if (value === undefined) continue;

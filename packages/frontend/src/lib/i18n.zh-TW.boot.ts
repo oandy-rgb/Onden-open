@@ -265,10 +265,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Tags": "標籤",
 
   // ── Command palette (⌘K) ──
-  "Note": "筆記",
-  "Tag": "標籤",
   "Create": "建立",
-  "Task": "任務",
   "Copy this note as Markdown": "複製這篇筆記的 Markdown",
   "Go to Website": "前往網站",
   "Workspace changes": "歷史",
@@ -344,7 +341,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Fields can't be filtered offline": "離線時無法依欄位篩選",
   "Some note text is not on this device yet, so this list may be incomplete": "這台裝置還沒存下全部筆記內容，只出現在內容裡的筆記可能沒列出來",
   "Nothing matched “{query}”.": "找不到符合「{query}」的內容",
-  "New note": "新筆記",
   "This note is over the 2,000,000-character limit and can't be saved. Split it or shorten it.": "這則筆記超過 2,000,000 字元上限，無法儲存。請拆分或縮短。",
   "The file is larger than the {mb} MB upload limit.": "檔案超過 {mb} MB 的上傳上限。",
   "{n} directly tagged notes": "{n} 篇直接套用的筆記",
@@ -358,7 +354,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Connect to change note structure.": "請先連線，再變更筆記結構。",
   "{n} new child notes could not be removed after the failure. Check this note's children.": "操作失敗後，有 {n} 篇新建的子筆記無法移除，請檢查這篇筆記的子筆記。",
   "The upload did not return a file address.": "上傳沒有回傳檔案位址。",
-  "Handwritten note": "手寫筆記",
   "Created from the template. These tags could not be applied yet and were kept in the note as text: {items}": "已從範本建立。這些標籤暫時無法套用，已以文字保留在筆記中：{items}",
   "Saved on this device — it will sync when the server is reachable.": "已存在這台裝置，連上伺服器後會同步。",
 
@@ -465,7 +460,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "nav": "導覽",
   "parent": "父層",
   "embed": "嵌入",
-  "Upload a file": "上傳檔案",
   "Dismiss {kind} notification": "關閉{kind}通知",
   "Success": "成功",
   "Error": "錯誤",

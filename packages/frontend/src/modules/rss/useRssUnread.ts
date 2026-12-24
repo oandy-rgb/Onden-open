@@ -26,7 +26,7 @@ export type RssSource = {
   embed: boolean;
   /** 總是載入全文: load the full article whenever one from this feed opens. */
   always_fulltext?: boolean;
-  /** A personal writer's feed or a publication's (the reader's 「聲音」 tag shows the people). */
+  /** A personal writer's feed or a publication's (the reader's 「個人」 tag shows the people). */
   voice?: RssVoice;
   display_mode?: RssDisplayMode;
   /** Where this feed's own articles live (@onden/markdown articlePrefix): a link there opens in the reader. */

@@ -166,6 +166,7 @@ export async function listBodySessions(workspaceId: string, nodeId: string, limi
              EXISTS (SELECT 1 FROM note_version_events ve JOIN domain_events c ON c.triggered_by_event_id = ve.event_id
                       WHERE ve.note_id = v.note_id AND ve.unit = 'body' AND ve.version_key = v.version_key
                         AND c.event_type = 'BODY_CONFLICT' AND c.target_id = ${nodeId} AND c.workspace_id = ${workspaceId}::uuid) AS won_conflict,
+             EXISTS (SELECT 1 FROM note_body_edits me WHERE me.note_id = v.note_id AND me.version_key = v.version_key AND me.lands = 'merged') AS is_merged,
              ${ELSEWHERE} AS elsewhere,
              row_number() OVER (ORDER BY ${VERSION_ORDER_ASC}) AS rk
         FROM note_versions v
@@ -193,6 +194,8 @@ export async function listBodySessions(workspaceId: string, nodeId: string, limi
                     OR kind <> 'updated' OR lag(kind) OVER w <> 'updated'
                     OR is_restore OR lag(is_restore) OVER w
                     OR won_conflict
+                    -- a merged save whose writer's text was kept just before it, by the same write (services/nodeUpdate.ts): that text stays a row of its own
+                    OR (is_merged AND at = lag(at) OVER w)
                   THEN 1 ELSE 0 END AS boundary
         FROM bodies WINDOW w AS (ORDER BY rk)
     ),

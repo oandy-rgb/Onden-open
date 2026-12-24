@@ -10,13 +10,13 @@ import { Pressable } from "./ui";
 export default function SpaceHeading({ spaceId, label, shared, dropping }: { spaceId: string; label: string; shared: boolean; dropping?: boolean }) {
   const t = useT();
   return (
-    <div className={dropping ? "sb-space-heading sb-drop-into" : "sb-space-heading"} role="heading" aria-level={3} data-sb-space-id={spaceId}
+    <div className={dropping ? "sb-space-heading phone-group-label sb-drop-into" : "sb-space-heading phone-group-label"} role="heading" aria-level={3} data-sb-space-id={spaceId}
       title={dropping ? t("Move to {space}", { space: label }) : undefined}>
       <span className="sb-space-heading__label">{label}</span>
       {shared && (
         <Pressable type="button" className="sb-space-members" onClick={() => openSpacesAndMembers(spaceId)}
           aria-label={t("Members and permissions of {space}", { space: label })} title={t("Members and permissions")}>
-          <Users size={12} aria-hidden="true" /> <span className="sb-space-members__text">{t("Members and permissions")}</span>
+          <Users size={12} className="sb-space-members__icon" aria-hidden="true" /> <span className="sb-space-members__text">{t("Members and permissions")}</span>
         </Pressable>
       )}
     </div>

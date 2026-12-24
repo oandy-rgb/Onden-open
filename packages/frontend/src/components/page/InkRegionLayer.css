@@ -129,3 +129,37 @@
 /* Fingers that only scroll: the frame and its handles do not take them (the pen and the mouse still do). */
 .ink-region-layer--finger-scrolls .ink-region-frame,
 .ink-region-layer--finger-scrolls .ink-region-handle { touch-action: pan-x pan-y pinch-zoom; }
+
+/* A selection: the frame only outlines (no fill over the writing), a finger on it drags it even where fingers
+   otherwise scroll, and its bar is icons of one look, kept in view (hooks/useBarInView). */
+.ink-region-layer--selection .ink-region-frame { background: transparent; }
+.ink-region-layer--selection.ink-region-layer--active .ink-region-frame,
+.ink-region-layer--selection.ink-region-layer--active .ink-region-handle { touch-action: none; }
+.ink-region-layer--selection .ink-region-bar { flex-wrap: nowrap; gap: var(--ac-space-2); padding: var(--ac-space-1); }
+.ink-region-layer--selection .ink-region-bar--placed { left: var(--bx); top: var(--by); bottom: auto; }
+.ink-region-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ac-radius-sm);
+  background: transparent;
+  color: var(--ac-ink);
+  cursor: pointer;
+}
+/* 「存成貼紙」 is the stickers' own button, which carries its words: here they are its name and it is drawn as an icon. */
+.ink-region-icon--sticker { font-size: 0; }
+.ink-region-icon--sticker::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  background: currentcolor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z'/%3E%3Cpath d='M15 3v4a2 2 0 0 0 2 2h4'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* The selected ink while it is dragged (lib/ink/selectionGhost). */
+.ink-selection-ghost { position: absolute; z-index: var(--z-local-6); pointer-events: none; }

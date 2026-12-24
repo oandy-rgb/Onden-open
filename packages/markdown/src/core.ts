@@ -36,7 +36,7 @@ import type { VFile } from "vfile";
 import type { Root as HastRoot } from "hast";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
-import remarkWikiLink from "remark-wiki-link";
+import { remarkOndenWikiLink } from "./remarkWikiLinkLinear.js";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import { visit } from "unist-util-visit";
@@ -45,7 +45,6 @@ import { remarkHeadingIds } from "./headingAnchors.js";
 import { remarkInlineAttrs } from "./remarkInlineAttrs.js";
 import { remarkSoftBreaks } from "./remarkSoftBreaks.js";
 import { remarkCallouts } from "./callouts.js";
-import { WIKILINK_SYNTAX } from "./parsers.js";
 import { remarkCjkEmphasis } from "./cjkEmphasis.js";
 import { stripFrontmatter } from "./frontmatter.js";
 export { parseSkillMd, skillNoteMarkdown, skillMdMarkdown, mentionsBundledFiles, SkillMdError, SKILL_OUTPUTS, SKILL_AI_MODES, readSkillSettings, withSkillSettings } from "./skillFile.js";
@@ -271,7 +270,7 @@ export function ondenMarkdownCore(
   if (math) remarkPlugins.push(remarkMath);
   if (embeds) remarkPlugins.push(remarkEmbeds);
   if (wikilinkHref) {
-    remarkPlugins.push([remarkWikiLink, WIKILINK_SYNTAX], [remarkWikilinkHrefs, wikilinkHref], [remarkBlockRefLabels, labelOf]);
+    remarkPlugins.push(remarkOndenWikiLink, [remarkWikilinkHrefs, wikilinkHref], [remarkBlockRefLabels, labelOf]);
   }
   remarkPlugins.push(remarkSoftBreaks);
 

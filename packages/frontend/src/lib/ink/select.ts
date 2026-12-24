@@ -50,3 +50,15 @@ export function inkSelectionBounds(
   }
   return box;
 }
+
+/** The selected items that are still on the page and still show (a stroke erased whole does not). */
+export function inkPresentItems(
+  doc: { strokes: readonly InkStroke[]; erased: ErasedIntervals; shapes: readonly InkShape[] },
+  selection: InkSelection,
+): InkSelection {
+  const ids = new Set(selection.strokeIds), shapeIds = new Set(selection.shapeIds);
+  return {
+    strokeIds: doc.strokes.filter((s) => ids.has(s.id) && visibleRuns(s.points.length, doc.erased[s.id]).length > 0).map((s) => s.id),
+    shapeIds: doc.shapes.filter((shape) => shapeIds.has(shape.id)).map((shape) => shape.id),
+  };
+}

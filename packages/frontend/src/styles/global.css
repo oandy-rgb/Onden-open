@@ -2392,7 +2392,21 @@ pre {
 .sb-space-heading__label { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-space-members { min-width: 0; flex: 0 3 auto; overflow: hidden; }
 .sb-space-members__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 900px) { .sb-space-members { min-height: 32px; } }
+/* Mobile layout (≤900px). First the text sizes, one class per role, so a page does not pick its own
+ * (docs/agents/appearance-rules.md §4.2); `:root` outranks the element's own one-class rule whatever the sheet order.
+ * Then a space's 「成員與權限」: its icon alone (name in title/aria-label), a 44px square that never shrinks. */
+@media (max-width: 900px) {
+  /* A page's name: the top bar's, or a heading a page draws itself. */
+  :root .phone-page-title { font-size: var(--ac-fs-prose); font-weight: var(--ac-fw-semibold); }
+  /* A row's name in a list or tree. */
+  :root .phone-list-text { font-size: var(--ac-fs-prose); }
+  /* A group's small heading (a space's name), in the person's own capitals. */
+  :root .phone-group-label { font-size: var(--ac-fs-small); text-transform: none; letter-spacing: normal; }
+  .sb-space-members { flex: none; justify-content: center; min-width: var(--ac-tap); min-height: var(--ac-tap); color: var(--ac-muted); }
+  .sb-space-members__text { display: none; }
+  .sb-space-members__icon { width: var(--ac-icon-sm); height: var(--ac-icon-sm); }
+  .sb-space-heading { padding-block: 0; }
+}
 /* Touch: the link is a 44px line; its heading's own padding gives way so the heading grows by the rest only. */
 @media (pointer: coarse) {
   .sb-space-heading { padding-block: 0; }

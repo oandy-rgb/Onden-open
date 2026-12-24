@@ -109,14 +109,19 @@
 @media (hover: none) { .day-check { width: 22px; height: 22px; } .day-check[aria-checked="true"]::after { left: 7px; top: 2px; } }
 
 /* The time grid (TimeGrid.tsx): an hour is HOUR_PX tall in every column, so a gap is a stretch of empty page.
-   One scroll box; the days' headings stick to its top and the 到期 row to its bottom, so the columns line up. */
-/* No minimum height: with a tablet's keyboard open the page is ~370px tall, and a fixed minimum pushed the 到期 row out of view. */
+   One scroll box; the bar above the hours (dates, all-day, 到期, 這天要做) sticks to its top, so the columns line up. */
+/* No minimum height: with a tablet's keyboard open the page is ~370px tall, and a fixed minimum pushes the grid's end out of view. */
 .tg { --tg-gutter: 52px; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-bg); }
 .tg.is-narrow { --tg-gutter: 34px; }
 .tg-row { display: grid; grid-template-columns: var(--tg-gutter) repeat(var(--days), minmax(0, 1fr)); }
 /* Only the phone layout may scroll sideways. Desktop sidebars can leave a narrow grid even in a wide pane. */
 .day-pane.is-phone .tg:not(.is-narrow):not(.is-one) .tg-row { min-width: calc(var(--tg-gutter) + var(--days) * 88px); }
+/* The bar above the hours sticks to the top of the grid's own box; a sideways phone week sticks only its dates row (below). */
+.day-pane.is-phone .tg:not(.is-narrow):not(.is-one) .tg-head-dates,
 .tg-head { position: sticky; top: 0; z-index: var(--z-local-5); background: var(--ac-bg); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
+/* The bar's two rows (dates; what a day holds above its hours) carry their own background: a sideways week is wider than the box. */
+.tg-head > .tg-row { background: var(--ac-bg); }
+.tg-head-dates + .tg-head-holds .tg-day { padding-top: 0; }
 .tg-day { min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--ac-space-1); padding: var(--ac-space-2) var(--ac-space-1); border-left: var(--ac-border-thin) solid var(--ac-line); }
 .tg.is-one .tg-day { padding: var(--ac-space-2); }
 .tg-day-name { display: flex; flex-direction: column; align-items: center; padding: var(--ac-space-1); border: 0; border-radius: var(--ac-radius-md); background: transparent; font: inherit; color: var(--ac-muted); cursor: pointer; }
@@ -152,12 +157,13 @@
 .day-pane.is-phone .day-block.is-crowded.has-focus { padding-right: var(--ac-space-1); }
 .day-pane.is-phone .day-lanes .ui-btn.day-block-focus.is-crowded { display: none; }
 .day-pane.is-phone .day-block.is-crowded .day-block-title { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
-/* Many deadlines on one day scroll in their own row instead of covering the hours. */
-.day-pane.is-phone .tg-due-cell { max-height: calc(var(--ac-tap) * 2); overflow-y: auto; }
-/* Sideways the week is short: a day's name is one line, and the deadlines wait at the end of the hours. */
+/* Sideways the week is short: a day's name is one line, and only the dates stick; deadlines, all-day and 這天要做 scroll away with the hours. */
 .day-pane.is-phone .tg:not(.is-narrow):not(.is-one) .tg-day-name { flex-direction: row; justify-content: center; align-items: center; gap: var(--ac-space-2); }
 .day-pane.is-phone .tg:not(.is-narrow):not(.is-one) .tg-day-num { min-width: 28px; height: 28px; font-size: var(--ac-fs-ui); }
-.day-pane.is-phone .tg:not(.is-narrow):not(.is-one) .tg-due { position: static; }
+.day-pane.is-phone .tg:not(.is-narrow):not(.is-one) .tg-head { display: contents; }
+.day-pane.is-phone .tg:not(.is-narrow):not(.is-one) .tg-head-holds { border-bottom: var(--ac-border-thin) solid var(--ac-line); }
+/* One day on a phone lies on the page itself: a frame around it reads as one more box. */
+.day-pane.is-phone .tg.is-one { border: 0; border-radius: 0; }
 /* Sideways is the calendar's own (a swipe pages), up and down the grid's. */
 .day-pane.is-phone :is(.tg.is-narrow, .tg.is-one, .month-board) { touch-action: pan-y pinch-zoom; }
 .tg.is-narrow .tg-hour-label { right: var(--ac-space-1); font-size: var(--ac-fs-caption); }
@@ -206,13 +212,19 @@
 .tg-stack-row { display: flex; align-items: baseline; gap: var(--ac-space-4); width: 100%; min-height: var(--ac-tap); padding: 0 var(--ac-space-2); border: 0; border-radius: var(--ac-radius-md); background: transparent; font: inherit; color: var(--ac-ink); text-align: left; cursor: pointer; }
 .tg-stack-row:hover { background: var(--ac-overlay-hover); }
 .tg-stack-row-title { min-width: 0; overflow-wrap: anywhere; }
-/* 到期: tasks whose deadline is that day, at the bottom of the box. */
-.tg-due { position: sticky; bottom: 0; z-index: var(--z-local-5); background: var(--ac-bg); border-top: var(--ac-border-thin) solid var(--ac-line); }
-.tg-due-label { padding: var(--ac-space-2) var(--ac-space-2) 0 0; font-size: var(--ac-fs-caption); color: var(--ac-muted); text-align: right; }
-.tg-due-cell { min-width: 0; min-height: 28px; list-style: none; margin: 0; padding: var(--ac-space-1); display: flex; flex-direction: column; gap: var(--ac-space-1); border-left: var(--ac-border-thin) solid var(--ac-line); }
-.tg-due-item { display: block; width: 100%; min-height: 24px; padding: 0 var(--ac-space-1); border: 0; border-radius: var(--ac-radius-sm); background: transparent; font: inherit; font-size: var(--ac-fs-caption); color: var(--ac-danger); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+/* 到期: tasks whose deadline is that day, above the hours. Many scroll in their own list instead of taking the grid. */
+.tg-due-list { min-width: 0; max-height: calc(var(--ac-tap) * 2); overflow-y: auto; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--ac-space-1); }
+.tg-due-item { display: flex; align-items: center; gap: var(--ac-space-2); width: 100%; min-height: 32px; padding: 0 var(--ac-space-2); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: transparent; font: inherit; font-size: var(--ac-fs-small); color: var(--ac-ink); text-align: left; cursor: pointer; }
 .tg-due-item:hover { background: var(--ac-overlay-hover); }
-.tg-due-item.is-done { color: var(--ac-muted); text-decoration: line-through; }
+/* The list scrolls, so it clips: the ring sits inside the item. */
+.tg-due-item:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); box-shadow: none; }
+/* Several days' columns are narrow: an icon marks 到期 and the list and row give their edges to the title. */
+.tg:not(.is-one) .tg-due-list { margin-inline: calc(-1 * var(--ac-space-1)); }
+.tg:not(.is-one) .tg-due-item { gap: var(--ac-space-1); padding-inline: var(--ac-space-1); border: 0; font-size: var(--ac-fs-caption); }
+.tg-due-item.is-done .tg-due-title { color: var(--ac-muted); text-decoration: line-through; }
+.tg-due-mark { flex: none; font-size: var(--ac-fs-caption); color: var(--ac-danger); }
+.tg-due-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-due-item.is-done .tg-due-mark { color: var(--ac-muted); }
 .day-now { position: absolute; top: var(--top); left: -2px; right: -2px; height: 0; border-top: var(--ac-border-medium) solid var(--ac-danger); pointer-events: none; z-index: var(--z-local-3); }
 .day-now::before { content: ""; position: absolute; left: -5px; top: -7px; width: 12px; height: 12px; border-radius: var(--ac-radius-full); background: var(--ac-danger); }
 /* Now's time in the hours' gutter, level with the line. */

@@ -31,6 +31,7 @@ import { withEventTransaction } from "../spine/eventTransaction.js";
 import type { ChangeBundle } from "../spine/snapshotSql.js";
 import { onNode, type RealNode } from "./helpers/distSim/realNode.js";
 import { makeRng } from "./helpers/distSim/rng.js";
+import { AcceptedTexts } from "./helpers/historyKeeps.js";
 import { admit, bundleFor, markWorld, nodeIdOf, peerOf, resendAll, take, type Peer } from "./helpers/stampedBundleWorld.js";
 import { buildSourceWorld, capture, captureHistory, fillFrom, fillHistoryFrom, openNode } from "./helpers/stampedWorld.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
@@ -66,10 +67,14 @@ async function peers(joined: string[]): Promise<{ a: Peer; others: Peer[]; world
 const callOn = (p: Peer, method: string, path: string, body?: unknown) => onNode(p.node, () => p.call(method, path, body));
 
 /** A note made by `p` and its text saved `saves` more times: each save is a version minted on `p`. */
-async function noteWithSaves(p: Peer, title: string, saves: number): Promise<string> {
+async function noteWithSaves(p: Peer, title: string, saves: number, kept?: AcceptedTexts): Promise<string> {
   const id = randomUUID();
-  await callOn(p, "POST", "/api/nodes", { id, title, markdown: `${title} 0`, space_id: p.space });
-  for (let i = 1; i <= saves; i++) await callOn(p, "PATCH", `/api/nodes/${id}`, { markdown: `${title} ${i}` });
+  const save = async (method: string, path: string, markdown: string, more: Record<string, unknown> = {}) => {
+    await callOn(p, method, path, { ...more, markdown });
+    kept?.accept(id, markdown, `${p.name} (${title})`);
+  };
+  await save("POST", "/api/nodes", `${title} 0`, { id, title, space_id: p.space });
+  for (let i = 1; i <= saves; i++) await save("PATCH", `/api/nodes/${id}`, `${title} ${i}`);
   return id;
 }
 
@@ -407,6 +412,25 @@ describe.skipIf(!isTestDb)("a change bundle carries the earlier versions (histor
     expect((await keysOf(b!)).filter((k) => k.startsWith(since)).sort()).toEqual(sinceKeys);
   }, 180_000);
 
+  it("one device deletes a note while another still writes it, then brings it back: both, and a device that joins afterwards, hold every text", async () => {
+    const { a, others: [b], world } = await peers(["B"]);
+    const kept = new AcceptedTexts();
+    const id = await noteWithSaves(a, "both", 0, kept);
+    await take(b!, await bundleFor(a, b!));
+    await callOn(b!, "DELETE", `/api/nodes/${id}`);
+    for (const markdown of ["written on A, which has not heard of the delete", "and once more"]) {
+      await callOn(a, "PATCH", `/api/nodes/${id}`, { markdown });
+      kept.accept(id, markdown, "A");
+    }
+    await take(b!, await bundleFor(a, b!)); await take(a, await bundleFor(b!, a));
+    for (const p of [a, b!]) expect(await onNode(p.node, () => kept.unreadable()), p.name).toEqual([]);
+    await callOn(b!, "POST", `/api/nodes/${id}/undelete`);
+    await take(a, await bundleFor(b!, a));
+    const nc = await openNode("c"); open.push(nc);
+    await fillFrom(nc, world, await capture(a.node, world));
+    for (const node of [a.node, b!.node, nc]) expect(await onNode(node, () => kept.unreadable())).toEqual([]);
+  }, 240_000);
+
   it("property: any order of exchanges, with bundles taken again and full resends, then settling: every node holds the union of what every node minted", async () => {
     const seeds = process.env.PROPS_SEED ? [Number(process.env.PROPS_SEED)] : [11, 2026, 90210];
     for (const seed of seeds) {
@@ -415,13 +439,20 @@ describe.skipIf(!isTestDb)("a change bundle carries the earlier versions (histor
       const all = [a, ...others];
       const notes = new Map<Peer, string[]>(all.map((p) => [p, []]));
       const taken: { to: Peer; bundle: ChangeBundle }[] = [];
+      const kept = new AcceptedTexts(); // every body any node answered "saved" to: history keeps every word
       for (let step = 0; step < 24; step++) {
         const p = rng.pick(all);
         const r = rng.next();
-        if (r < 0.35) notes.get(p)!.push(await noteWithSaves(p, `${p.name} ${seed}/${step}`, rng.int(3)));
+        if (r < 0.35) notes.get(p)!.push(await noteWithSaves(p, `${p.name} ${seed}/${step}`, rng.int(3), kept));
         else if (r < 0.55) {
           const mine = [...notes.values()].flat();
-          if (mine.length) await callOn(p, "PATCH", `/api/nodes/${rng.pick(mine)}`, { markdown: `${p.name} edit ${seed}/${step}` }).catch(() => undefined); // a note p does not hold yet: refused, part of the run
+          if (mine.length) {
+            const id = rng.pick(mine);
+            const markdown = `${p.name} edit ${seed}/${step}`;
+            // a note p does not hold yet (or holds deleted): refused, part of the run. Half the saves grew from an older text, so the node merges.
+            const base = rng.chance(0.5) ? { base_markdown: `${p.name} older ${seed}/${step}` } : {};
+            await callOn(p, "PATCH", `/api/nodes/${id}`, { markdown, ...base }).then(() => kept.accept(id, markdown, `${p.name} step ${step}`), () => undefined);
+          }
         } else if (r < 0.85) {
           const q2 = rng.pick(all.filter((x) => x !== p));
           const bundle = await bundleFor(p, q2);
@@ -441,6 +472,7 @@ describe.skipIf(!isTestDb)("a change bundle carries the earlier versions (histor
       for (let round = 0; round < 3; round++) for (const x of all) for (const y of all) if (x !== y) await take(y, await bundleFor(x, y));
       const sets = await Promise.all(all.map(identitiesOf));
       for (const s of sets) expect(s, `seed ${seed}`).toEqual(sets[0]);
+      for (const p of all) expect(await onNode(p.node, () => kept.unreadable()), `seed ${seed}: history on ${p.name}`).toEqual([]);
       const keys = new Set(await keysOf(a));
       expect([...minted].filter((k) => !keys.has(k)), `seed ${seed}: a version some node minted is missing`).toEqual([]);
       // THE EDITS: the same on every node (they came inside their versions, in whatever order), and each replays on every node

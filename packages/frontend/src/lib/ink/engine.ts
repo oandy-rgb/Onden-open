@@ -25,8 +25,9 @@ import { InkInputPolicy, type InkInputAction, type InkPointerKind, type InkPoint
 import { InkModel } from "./model";
 import { PICK_REACH_PX, colorInDrawing, registerColorSource } from "./colorPick";
 import { recognizeShape } from "./recognize";
-import { inkItemsInRect, inkSelectionBounds, type InkRect, type InkSelection } from "./select";
+import { inkItemsInRect, inkPresentItems, inkSelectionBounds, type InkRect, type InkSelection } from "./select";
 import { frameScale, mapShape, mapStrokePoint, type FrameMap } from "./frameTransform";
+import { isPageControl } from "./pageControl";
 import { extractInkClip, isEmptyInkClip, placeInkClip, type InkClip } from "./clip";
 import { shapeStrokes, shapeTouches, shapeWidthFor } from "./shapes";
 import { shouldSimulatePressure } from "./outline";
@@ -202,6 +203,7 @@ export class InkEngine {
   private erasePreview: ErasedIntervals = {};
   /** The wet canvas may hold ink (so painting nothing must still clear it). */
   private wetHasInk = false;
+  private hidden: ReadonlySet<string> | null = null;
   private rafId: number | null = null;
   private destroyed = false;
 
@@ -414,8 +416,10 @@ export class InkEngine {
     const erased = extraErased
       ? { ...this.model.erased, ...extraErased }
       : this.model.erased;
-    const shapes = this.model.shapes.filter((shape) => !this.erasedShapes.has(shape.id));
-    const strokes = shapes.length === 0 ? this.model.strokes : [...this.model.strokes, ...shapes.flatMap(shapeStrokes)];
+    const hidden = this.hidden;
+    const shapes = this.model.shapes.filter((shape) => !this.erasedShapes.has(shape.id) && !hidden?.has(shape.id));
+    const drawn = hidden ? this.model.strokes.filter((stroke) => !hidden.has(stroke.id)) : this.model.strokes;
+    const strokes = shapes.length === 0 ? drawn : [...drawn, ...shapes.flatMap(shapeStrokes)];
     this.committed.commitStrokes(strokes, erased, this.committedView());
   }
 
@@ -452,6 +456,13 @@ export class InkEngine {
 
   /** The strokes and shapes with a visible point inside the document-space rect. */
   itemsInRect(rect: InkRect): InkSelection { return inkItemsInRect(this.model, rect); }
+  presentItems(selection: InkSelection): InkSelection { return inkPresentItems(this.model, selection); }
+
+  /** Leave these out of the committed picture (a drag draws them itself, lib/ink/selectionGhost); null shows all. */
+  setHidden(selection: InkSelection | null): void {
+    this.hidden = selection && new Set([...selection.strokeIds, ...selection.shapeIds]);
+    this.repaintCommitted();
+  }
   selectionBounds(selection: InkSelection): InkRect | null { return inkSelectionBounds(this.model, selection); }
 
   /** Move the selected ink by (dx, dy) document units: one undo step. */
@@ -472,13 +483,14 @@ export class InkEngine {
     return done;
   }
 
-  /** Remove the selected ink as the eraser would (one undo step). */
-  removeItems(selection: InkSelection): void {
+  /** Remove the selected ink as the eraser would (one undo step); false when nothing was. */
+  removeItems(selection: InkSelection): boolean {
     const ids = new Set(selection.strokeIds);
     const after: ErasedIntervals = {};
     for (const stroke of this.model.strokes) if (ids.has(stroke.id)) after[stroke.id] = [[0, stroke.points.length - 1]];
-    this.model.applyErase(after, new Set(selection.shapeIds));
-    this.afterEdit();
+    const done = this.model.applyErase(after, new Set(selection.shapeIds));
+    if (done) this.afterEdit();
+    return done;
   }
 
   /** A copy of the selected ink, ready for `pasteClip` (here or on another board). */
@@ -564,6 +576,7 @@ export class InkEngine {
     });
     const stamp = (e: Event) => e.timeStamp || Date.now();
     const down = (e: PointerEvent) => {
+      if (isPageControl(e.target)) return; // a press on a control is not a stroke, nor a palm
       if (e.pointerType === "pen") {
         pensDown.add(e.pointerId);
         if (!this.penSeenReported) { this.penSeenReported = true; this.opts.onPenSeen?.(); }

@@ -45,12 +45,12 @@ docker run --rm -it --cpus=0.7 -v "$PWD/../../../..":/repo -w /repo/docs/researc
 
 | 指令 | 跑什麼 |
 | --- | --- |
-| `npm run test:compare` | 隨機並行歷史 70,000 組：我們的引擎、參考實作（FugueMax 版）、diamond-types 逐字相同；各種情形的出現次數；六種故意寫壞的引擎都要變紅。不用網路 |
+| `npm run test:compare` | 隨機並行歷史 55,000 組：我們的引擎、參考實作（FugueMax 版）、diamond-types 逐字相同；各種情形的出現次數；六種故意寫壞的引擎都要變紅。不用網路 |
 | `PRODUCT_N_FACTOR=10 npm run test:compare` | 十倍（手動與每天的排程） |
 | `PROPS_SEED=<種子> PRODUCT_N=1 npm run test:compare` | 重放紅燈印出的那一組 |
 | `./scripts/fetch-data.sh && npm run test:traces` | 六份公開 trace 與固定例子（trace 不收進版本庫，下載後核對雜湊） |
 
-時間（2026-12-24，4 核雲端容器量的，不是 GitHub 的機器）：70,000 組（約 149 萬筆修改）85 秒。
+時間（2026-12-24，4 核雲端容器量的，不是 GitHub 的機器）：70,000 組 126 秒，所以 55,000 組約 100 秒。
 歷史從哪裡來：`replayHistories.ts` 的 `wideHistory`。要比哪些實作：`src/product/engines.ts` 的 `ENGINES`（多一個引擎多一筆）。紅了怎麼縮：`differ.ts`。故意寫壞的版本：`breaks.ts`（產品那幾行改了，這裡要跟著改）。
 
 ## 目錄

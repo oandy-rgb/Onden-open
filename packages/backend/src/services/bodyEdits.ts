@@ -166,11 +166,14 @@ async function writeBodyEdits(f: BodyEditFacts): Promise<void> {
   for (const p of pending.slice(from)) {
     const target = textOf(p);
     if (target === null) return;
-    const edit = editOf(f, parent.text, target, p.kind !== "set_aside" && target === f.stored && parent.text === (f.base ?? parent.text));
+    // The writer's own text, kept beside the merged one (services/nodeUpdate.ts): its edit is the writer's, and nothing is based on it, so the merged
+    // version after it still says "the writer's edit on its base, merged".
+    const sentAside = intendedHash !== storedHash && p.content_hash === intendedHash;
+    const edit = editOf(f, parent.text, target, p.kind !== "set_aside" && (target === f.stored || sentAside) && parent.text === (f.base ?? parent.text));
     if (edit === null) return;
     rows.push({ version_key: p.version_key, parent_keys: [parent.key], parent_by: parent.by, ...edit });
     // the next version of the same write is based on this one (a text set aside is content the note never had: nothing is based on it)
-    if (p.kind !== "set_aside") parent = { key: p.version_key, text: target, by: "hash" };
+    if (p.kind !== "set_aside" && !sentAside) parent = { key: p.version_key, text: target, by: "hash" };
   }
   if (rows.length === 0) return;
   await sql`

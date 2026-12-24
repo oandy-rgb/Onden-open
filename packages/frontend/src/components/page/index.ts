@@ -7,3 +7,4 @@ export { default as InkRegionLayer, type CopyNotice } from "./InkRegionLayer";
 export { QUOTE_TOOL } from "./quoteTool";
 export { SELECT_TOOL } from "./selectTool";
 export { default as PageClipboardButtons } from "./PageClipboardButtons";
+export { default as SelectionActions } from "./SelectionActions";

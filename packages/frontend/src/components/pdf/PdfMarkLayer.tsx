@@ -110,7 +110,7 @@ export default function PdfMarkLayer({ pdf, pageNumber, pageSize, near, active, 
         <div className={classNames("pdf-mark-capture", fingerDrags && "pdf-mark-capture--finger")} data-pdf-mark-capture="" ref={fingerSurface} {...handlers} />
       )}
       {active && barAt && (
-        <div className={classNames("pdf-mark-bar", nearBottom && "pdf-mark-bar--above")} role="toolbar" aria-label={t("Mark")}
+        <div className={classNames("pdf-mark-bar", nearBottom && "pdf-mark-bar--above")} data-page-control="" role="toolbar" aria-label={t("Mark")}
           style={{ "--ml": pct(barAt.x, pageSize.width), "--mt": pct(barAt.y + barAt.h, pageSize.height), "--mb": pct(pageSize.height - barAt.y, pageSize.height) } as CSSProperties}
           onPointerDown={(e) => e.stopPropagation()}>
           {picked && onHighlight && <Pressable type="button" className="pdf-mark-action pdf-mark-action--main" onClick={() => { onHighlight(picked); done(); }}>{t("Mark")}</Pressable>}

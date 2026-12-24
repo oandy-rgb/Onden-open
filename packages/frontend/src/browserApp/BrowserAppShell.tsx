@@ -27,6 +27,7 @@ import { notesWereLost } from "../lib/browserAppDataMark";
 import { requestPersistentStorage } from "../lib/storagePersist";
 import { openingEarlyText, openingReadOnlyText, startingRetryLabel, startingStalledText, startingText, STARTING_STALL_MS } from "./startingText";
 import { watchNewBuild } from "./watchNewBuild";
+import { keepProgram, makeRoomForNotes, switchToDownloadedProgram } from "../lib/keptProgram";
 import "./BrowserAppShell.css";
 
 // The browser app's page: take the one-tab lock, start the worker, bridge /api to it, then mount the normal app.
@@ -92,6 +93,7 @@ export default function BrowserAppShell() {
       back: reloadPage,
     });
     let stopTelling: (() => void) | undefined;
+    let stopKeeping: (() => void) | undefined;
     void (async () => {
       if (needsStartChoice({ enabled: START_CHOICE, temporary, askedForApp: readUrlParams().get("app") === "1", hadNotes: START_CHOICE && !temporary && await notesWereLost() })) {
         await new Promise<void>((proceed) => {
@@ -106,11 +108,14 @@ export default function BrowserAppShell() {
       // the database cannot open (snapshotStore.ts): the saved copy is not opened at all; a temporary session still works.
       if (!temporary && !canHoldTabLock()) { if (!cancelled) setPhase({ kind: "no-tab-lock" }); return; }
       // Kept out while another tab has it; it opens here by itself once that tab is closed.
+      let waitedForAnotherTab = false;
       if (!temporary) {
-        releaseLock = await holdTabLock(BROWSER_APP_LOCK, { whileWaiting: () => { if (!cancelled) setPhase({ kind: "other-tab" }); }, signal: leaving.signal });
+        releaseLock = await holdTabLock(BROWSER_APP_LOCK, { whileWaiting: () => { waitedForAnotherTab = true; if (!cancelled) setPhase({ kind: "other-tab" }); }, signal: leaving.signal });
         if (!releaseLock || cancelled || leaving.signal.aborted) { releaseLock?.(); return; }
         setPhase({ kind: "starting", replay: null });
       }
+      // A newer build that is all here takes this page over now, while nothing is open to lose (lib/keptProgram.ts).
+      if (!temporary && await switchToDownloadedProgram(waitedForAnotherTab)) return;
       // Waiting for (or half way through) a file from another device: this start is on an empty copy, without the samples.
       const bringState = temporary ? null : readBringState();
       const workerUrl = new URL("worker.js", documentBaseUrl());
@@ -186,6 +191,8 @@ export default function BrowserAppShell() {
         if (!bringState) stopWatching = watchNewBuild();
         // Save before the page goes away or is hidden (a phone may kill the page without a second chance).
         onPageHide(() => { void client.flush(); });
+        // The notes come before the program's copy: a save that found no space gets that copy's space.
+        client.onSaveState((state) => { void makeRoomForNotes(state, () => client.flush()); });
       }
       // Before the app mounts (it mounts on "ready"): which kind of page this is, from the worker (browserApp/hostKind.ts).
       let node = false;
@@ -197,11 +204,14 @@ export default function BrowserAppShell() {
         declareHost(page.kind, page.hubUrl);
         node = page.kind === "localNode";
       }
+      // Last, so that fetching the rest of the program never delays showing the notes. Not the app (its files are on the
+      // device) and not a temporary session (it leaves nothing behind).
+      if (!temporary && localPlace() !== "app") stopKeeping = keepProgram();
       const ready: Phase = { kind: "ready", client, recovered: info.recovered, upgraded: info.upgraded, media, notesLost, node };
       if (!cancelled && node && deviceSignedOut()) { setPhase({ kind: "signed-out", signIn: () => { forgetDeviceSignedOut(); setPhase(ready); } }); return; }
       if (!cancelled) setPhase(bringState ? { kind: "bring", client, interrupted: bringState === "joining", leave: () => { stopWatching = watchNewBuild(); setPhase(ready); } } : ready);
     })();
-    return () => { cancelled = true; stopWatching?.(); stopAnswering?.(); stopTelling?.(); stopCaching?.(); };
+    return () => { cancelled = true; stopWatching?.(); stopAnswering?.(); stopTelling?.(); stopCaching?.(); stopKeeping?.(); };
   }, []);
 
   // The app keeps one place in the tree from its early mount to ready (it is not mounted twice); while the worker

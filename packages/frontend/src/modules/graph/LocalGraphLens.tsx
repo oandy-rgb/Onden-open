@@ -56,7 +56,7 @@ export default function LocalGraphLens({ selectedNodeId, nodes, edges, tags, onS
   return (
     <div className="node-lens-pane node-lens-graph">
       <header className="node-lens-header">
-        <h2 className="node-lens-title">
+        <h2 className="node-lens-title phone-page-title">
           {center ? t("Relations · {title}", { title: displayTitle(center.title) }) : t("Graph")}
         </h2>
         {center ? (

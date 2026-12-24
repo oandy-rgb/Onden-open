@@ -147,13 +147,48 @@ describe("the time grid (the Tasks page's calendar, DayPane; the Journal page ha
     expect(container.querySelectorAll(".day-block")).toHaveLength(1);
   });
 
-  it("a task's deadline is in that day's 「到期」 row, not a block", () => {
-    setData((s) => ({ ...s, nodes: [note(today)], tasks: [task("report", null, { deadline: today } as Partial<TimedTask>), task("later", null, { deadline: addDays(today, 3) } as Partial<TimedTask>)] }));
+  it("with nothing to put above the hours and no deadline, one day draws no bar above or below them", () => {
+    setData((s) => ({ ...s, nodes: [note(today)], tasks: [task("call", today, { time: "23:00" })] }));
     const { container } = render(<DayPane onOpenNode={props.onOpenNode} todo={null} todoCount={0} />);
-    const due = within(screen.getByRole("list", { name: /^Due on / }));
-    expect(due.getByText("report")).toBeTruthy();
-    expect(due.queryByText("later")).toBeNull();
+    expect(container.querySelector(".tg-head")).toBeNull();
+    expect(container.querySelector(".tg-due")).toBeNull();
+    expect(within(screen.getByTestId("day-timeline")).queryByText("Due")).toBeNull();
+    expect(screen.queryByRole("list", { name: /^Due on / })).toBeNull();
+  });
+
+  it("a task's deadline is above that day's hours, not a block: marked as due, opened by a tap, struck when done", () => {
+    setData((s) => ({ ...s, nodes: [note(today), note("other", { title: "Weekend" })], tasks: [
+      task("report", null, { deadline: today, node_id: "other" } as Partial<TimedTask>),
+      task("sent", null, { deadline: today, status: "done" } as Partial<TimedTask>),
+      task("later", null, { deadline: addDays(today, 3) } as Partial<TimedTask>),
+    ] }));
+    const { container } = render(<DayPane onOpenNode={props.onOpenNode} todo={null} todoCount={0} />);
+    const list = screen.getByRole("list", { name: /^Due on / });
+    expect(container.querySelector(".tg-head")!.contains(list)).toBe(true);
+    expect(container.querySelector(".tg-due")).toBeNull();
+    expect(within(list).queryByText("later")).toBeNull();
     expect(container.querySelector(".day-block")).toBeNull();
+    const report = within(list).getByRole("button", { name: /Due\s*report/ });
+    expect(within(list).getByRole("button", { name: /Due\s*sent/ }).classList.contains("is-done")).toBe(true);
+    fireEvent.click(report);
+    expect(props.onOpenNode).toHaveBeenCalledWith("other");
+  });
+
+  it("three days keep their date headings with nothing above the hours", () => {
+    setPref(PREFS.tasksCalendarView, "3days");
+    setData((s) => ({ ...s, nodes: [note(today)] }));
+    const { container } = render(<DayPane onOpenNode={props.onOpenNode} todo={null} todoCount={0} />);
+    expect(container.querySelectorAll(".tg-head .tg-day-name")).toHaveLength(3);
+    expect(container.querySelector(".tg-due")).toBeNull();
+  });
+
+  it("where several days share the width, a due task is marked by a named icon instead of the word", () => {
+    setPref(PREFS.tasksCalendarView, "3days");
+    setData((s) => ({ ...s, nodes: [note(today)], tasks: [task("report", null, { deadline: today } as Partial<TimedTask>)] }));
+    render(<DayPane onOpenNode={props.onOpenNode} todo={null} todoCount={0} />);
+    const report = within(screen.getByRole("list", { name: /^Due on / })).getByRole("button", { name: /Due\s*report/ });
+    expect(within(report).getByRole("img", { name: "Due" })).toBeTruthy();
+    expect(within(report).queryByText("Due")).toBeNull();
   });
 
   it("draws a red 「現在」 line on today", () => {

@@ -30,7 +30,7 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { remarkCjkEmphasis } from "./cjkEmphasis.js";
-import remarkWikiLink from "remark-wiki-link";
+import { remarkOndenWikiLink } from "./remarkWikiLinkLinear.js";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { gfmTaskListItem } from "micromark-extension-gfm-task-list-item";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
@@ -39,10 +39,6 @@ import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmTaskListItemFromMarkdown } from "mdast-util-gfm-task-list-item";
 import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
 import { gfmStrikethroughFromMarkdown } from "mdast-util-gfm-strikethrough";
-
-/** remark-wiki-link's options in ondenMarkdownCore, minus the link target
- *  (which does not change what is a link). */
-export const WIKILINK_SYNTAX = { aliasDivider: "|" } as const;
 
 /** remark-gfm's syntax minus the autolinker (see the table above). */
 function remarkGfmBlocks(this: Processor) {
@@ -57,7 +53,7 @@ function remarkGfmBlocks(this: Processor) {
 const makers = {
   blocks: () => unified().use(remarkParse).use(remarkGfmBlocks),
   anchors: () => unified().use(remarkParse).use(remarkGfmBlocks).use(remarkMath),
-  drawnLinks: () => unified().use(remarkParse).use(remarkCjkEmphasis).use(remarkGfm).use(remarkMath).use(remarkWikiLink, WIKILINK_SYNTAX),
+  drawnLinks: () => unified().use(remarkParse).use(remarkCjkEmphasis).use(remarkGfm).use(remarkMath).use(remarkOndenWikiLink),
   gfmTree: () => unified().use(remarkParse).use(remarkCjkEmphasis).use(remarkGfm),
   codeBlocks: () => unified().use(remarkParse),
 };

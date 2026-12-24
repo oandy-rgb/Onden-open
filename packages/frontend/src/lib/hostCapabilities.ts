@@ -33,6 +33,9 @@ type HostCapability =
   /** The workspace waits for the read-membership check (lib/data/syncEngine.ts, AppState.membershipGated). The check
    *  compares the page's own copy with the server; a page without that copy has nothing to check. */
   | "membershipCheck"
+  /** The backend runs in this browser: it answers with no network, so the browser's online/offline says nothing
+   *  about whether a request or a write can be made. */
+  | "backendHere"
   /** This device's backend exchanges with the owner's server: the save line says what has not reached it yet, and a
    *  write is answered by this device (no queue in the page). */
   | "deviceSync"
@@ -60,11 +63,11 @@ type HostCapability =
 
 // `keepsSavesHere` here is what the kind allows; hostCan also asks the storage promise (declareStorageKept).
 const CAN: Record<HostKind, Record<HostCapability, boolean>> = {
-  server: { accounts: true, members: true, membershipCheck: true, deviceSync: false, worksOffline: true, keepsSavesHere: false, managePeople: true, publishing: true, browserDownloads: true, liveEditing: true },
+  server: { backendHere: false, accounts: true, members: true, membershipCheck: true, deviceSync: false, worksOffline: true, keepsSavesHere: false, managePeople: true, publishing: true, browserDownloads: true, liveEditing: true },
   // One person, one copy of the notes, no server to ask who else may read them.
-  localTrial: { accounts: false, members: false, membershipCheck: false, deviceSync: false, worksOffline: true, keepsSavesHere: false, managePeople: false, publishing: false, browserDownloads: false, liveEditing: false },
+  localTrial: { backendHere: true, accounts: false, members: false, membershipCheck: false, deviceSync: false, worksOffline: true, keepsSavesHere: false, managePeople: false, publishing: false, browserDownloads: false, liveEditing: false },
   // The people are the server's (they arrive with the notes); there is no page copy for the membership check to compare.
-  localNode: { accounts: true, members: true, membershipCheck: false, deviceSync: true, worksOffline: true, keepsSavesHere: true, managePeople: false, publishing: false, browserDownloads: false, liveEditing: false },
+  localNode: { backendHere: true, accounts: true, members: true, membershipCheck: false, deviceSync: true, worksOffline: true, keepsSavesHere: true, managePeople: false, publishing: false, browserDownloads: false, liveEditing: false },
 };
 
 let declared: HostKind | null = null;

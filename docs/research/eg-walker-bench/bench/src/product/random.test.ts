@@ -13,7 +13,7 @@ import { differs, report, runAll, shrink } from "./differ.js";
 import { ENGINES, textAt } from "./engines.js";
 
 /** 量出來的：這個數字在 CI 的機器上約一到兩分鐘（README「產品引擎的比對」）。 */
-const PER_RUN = 70_000;
+const PER_RUN = 55_000;
 /** 組數不是正整數（0、空字串、打錯字、倍數 0）就不跑：比了 0 組不能算綠。 */
 function historyCount(): number {
   const { PRODUCT_N, PRODUCT_N_FACTOR } = process.env;
@@ -32,11 +32,14 @@ const AT_LEAST: Record<Shape, number> = {
   "two writers": 50, "six or more writers": 200, "a branch eight versions apart": 100, "a merge of merges": 200, "inserts at one place": 50,
   "overlapping deletes": 20, "a delete over where another typed": 20, undo: 100, emoji: 200, "combining characters": 100, CRLF: 100,
   "empty text": 80, "replace all": 100, "paste of many lines": 100, "a list": 200, "a table": 100, "a code fence": 100,
+  "three or more places in one save": 100, "a writer concurrent with themselves": 50, "Chinese outside the basic plane": 100, "two hundred edits or more": 0.2,
 };
 /** 故意寫壞的引擎要在這麼多組裡抓到。最少見的一種（右原點）量到約每 250 組一次，換種子不會偶爾漏掉。 */
 const CAUGHT_WITHIN = 20_000;
 /** 重放單一組時不檢查出現率、也不跑故意寫壞的版本。 */
 const few = N < 500 && `只有 ${N} 組`;
+/** 最少見的形狀（長歷史）要上萬組才穩。 */
+const fewForShapes = N < 10_000 && `只有 ${N} 組`;
 
 const counts = new Map<Shape, number>(HISTORY_SHAPES.map((s) => [s, 0]));
 /** 比對跑完了全部 N 組：中途紅掉時，下面的出現次數只是一部分。 */
@@ -66,7 +69,7 @@ test(`隨機並行歷史 ${N} 組：${ENGINES.map((e) => e.name).join("、")} �
   console.log(`[compare] 相同：${histories} 組歷史、${edits} 筆修改、${((Date.now() - started) / 1000).toFixed(1)} 秒`);
 });
 
-test("產生器走到實際使用會碰到的每一種情形", { skip: few }, () => {
+test("產生器走到實際使用會碰到的每一種情形", { skip: fewForShapes }, () => {
   assert.ok(compared, "比對沒跑完（見上一個紅），出現次數不完整");
   console.log(`[compare] 各種情形出現在幾組歷史裡（共 ${N} 組）：\n${HISTORY_SHAPES.map((s) => `  ${s}: ${counts.get(s)}`).join("\n")}`);
   assert.deepEqual(HISTORY_SHAPES.filter((s) => counts.get(s)! * 1000 < AT_LEAST[s] * N).map((s) => `${s}: ${counts.get(s)}`), []);

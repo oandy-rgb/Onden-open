@@ -186,16 +186,21 @@ describe.skipIf(!isTestDb)("the built-in System actor (DB)", () => {
   // The one test that needs the shared 'default' workspace: boot (migrate)
   // reconciles System only there (slug 'default'), so "boot re-creates it"
   // cannot be shown on a workspace of the file's own. It takes default's System
-  // away and the finally block puts it (and default's owner, in case the
-  // delete cleared it) back, so a failure here cannot leak to later files.
+  // away and the finally block puts it (and default's owner) back, so a failure
+  // here cannot leak to later files. Another file may have left System as
+  // default's owner, and an owner's row cannot be deleted (migration 128): the
+  // test starts from that case itself, so it does not depend on what ran before.
   it("boot does not re-create System where the bypass is off; it does where it is on", async () => {
     expect((await removeSystem()).status).toBe(200);
     await q(`INSERT INTO workspaces (name, slug) VALUES ('Onden MVP', 'default') ON CONFLICT (slug) DO NOTHING`);
     const { id: DEFAULT, owner_actor_id: defaultOwner } = (await q<{ id: string; owner_actor_id: string | null }>(
       `SELECT id::text, owner_actor_id::text FROM workspaces WHERE slug = 'default'`)).rows[0]!;
+    const defaultSystem = (await nativeOwnerActor(DEFAULT)).id;
+    await setWorkspaceOwner(DEFAULT, defaultSystem);
     try {
       // Removed the product way on this file's workspace above; on 'default'
       // directly (the removal path is what the tests above cover).
+      await setWorkspaceOwner(DEFAULT, null);
       await q(`DELETE FROM actors WHERE workspace_id = $1 AND external_id = 'system'`, [DEFAULT]);
       await migrate();
       expect(await systemRows(DEFAULT)).toHaveLength(0);
@@ -214,9 +219,8 @@ describe.skipIf(!isTestDb)("the built-in System actor (DB)", () => {
           WHERE m.actor_id = $1 AND s.is_default AND m.permission = 'edit'`, [row!.id])).rows).toHaveLength(1);
     } finally {
       bypass.on = true;
-      await nativeOwnerActor(DEFAULT);
-      const stillThere = defaultOwner === null || (await q(`SELECT 1 FROM actors WHERE id = $1`, [defaultOwner])).rows.length > 0;
-      if (stillThere) await setWorkspaceOwner(DEFAULT, defaultOwner);
+      const systemAgain = (await nativeOwnerActor(DEFAULT)).id; // a new row, so a new id
+      await setWorkspaceOwner(DEFAULT, defaultOwner === defaultSystem ? systemAgain : defaultOwner);
     }
   });
 });

@@ -87,6 +87,8 @@ export const NODE_TABLES: Record<string, Coverage> = {
   ink_manifests: notInBackup("the list of chunks of each earlier version of a big drawing (migration 203): History, as ink_chunks"),
   note_versions: restored("a format-3 backup's history comes back as versions: spine/importedHistory.ts mints one `g:` version per carried save (migration 220); without history a restore has the notes' new saves only, as today"),
   note_version_positions: restored("written with each version spine/importedHistory.ts mints: the restore transaction's own position"),
+  body_shadow_edit_checks: notInBackup("the shadow mode's check of the edit log (migration 322): an observation of this server, made again from the rows it holds"),
+  body_shadow_merges: notInBackup("the shadow mode's counts of merged saves (migration 322): an observation of this server; a restored copy made its own none"),
   note_body_edits: notInBackup("the edit log of a note's text (migration 307, Eg-walker step 1): not in a backup yet; a restored note's versions are each a starting point a replay can take up (services/bodyEdits.ts), the log carries on from them. To be carried with the versions when bundles carry it (docs/architecture/proposals/eg-walker-step1-2026-12-13.md §2.6)"),
   trash_groups: notInBackup("which notes went to the trash together (migration 230); a restore deletes the backup's deleted notes again, and those deletes write their own stamps and groups"),
   note_version_events: notInBackup("this node's own map from its events to versions (migration 220); event ids mean nothing on another server, and importedHistory writes the map for the events it carries in"),

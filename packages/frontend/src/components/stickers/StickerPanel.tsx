@@ -14,10 +14,12 @@ import { useT } from "../../lib/i18n";
 import type { BoardClip } from "../../lib/boardClipboard";
 import { stickerPlaceability, stickerPlacement, type Placeability, type PlaceSurface } from "../../lib/ink";
 import { rememberPlacedSticker, useRecentStickers } from "../../lib/stickerRecent";
+import { takeStickerSetToShow } from "../../lib/stickerPanelRequest";
 import { defaultStickerTab, searchStickers, setTabId, stickersOfTab, stickerTabs, type StickerTabId } from "../../lib/stickerPanelModel";
 import { untitledTitle } from "../../lib/noteLabel";
 import { closestAtPoint } from "../../lib/pointerDragSession";
 import { classNames } from "../../lib/utils";
+import StickerLibraryImport, { useStickerLibraryImport } from "./StickerLibraryImport";
 import { Button, Popover, SearchField, Sheet, SheetHeader, Tab, TabList, TabPanel, usePopover } from "../ui";
 import { useStickerActions } from "./useStickerActions";
 import StickerTile, { type ClientPoint } from "./StickerTile";
@@ -59,7 +61,8 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
   const recentValue = useRecentStickers().value;
   const recent = useMemo(() => recentValue ?? [], [recentValue]);
   const { live, deleted, loadError, reload: load } = useStickerLibrary();
-  const [tab, setTab] = useState<StickerTabId | null>(null);
+  // an import made elsewhere (Settings) asked for its set to be shown when the panel next opens
+  const [tab, setTab] = useState<StickerTabId | null>(() => { const set = takeStickerSetToShow(); return set === null ? null : setTabId(set); });
   // The tab it opened on stays until the person picks another: placing a sticker makes 最近用過 appear, and the list must not jump to it under their finger.
   const [openedOn, setOpenedOn] = useState<StickerTabId | null>(null);
   const [query, setQuery] = useState("");
@@ -67,6 +70,8 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [expanded, setExpanded] = useState(false);
   const [dragging, setDragging] = useState(false);
+  // A library file chosen or dropped here opens its preview; after the import the panel shows that set.
+  const library = useStickerLibraryImport((set) => { setTab(setTabId(set)); setQuery(""); }, load);
 
   const tabs = useMemo(() => stickerTabs(live ?? [], deleted, recent), [live, deleted, recent]);
   useEffect(() => { if (live && openedOn === null) setOpenedOn(defaultStickerTab(tabs)); }, [live, openedOn, tabs]);
@@ -102,18 +107,20 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
 
   const stopPicking = () => { setPicking(false); setPicked(new Set()); };
   const pickedStickers = shown.filter((s) => picked.has(s.id));
-  const { busy, remove, purge, move, openMenu, overlayOpen, overlays } = useStickerActions({ reload: load, setNames, onBatchDone: stopPicking });
+  const { busy, remove, purge, move, openMenu, overlayOpen, dialogOpen, overlays } = useStickerActions({ reload: load, setNames, onBatchDone: stopPicking });
 
   const body = (
-    <div className="sticker-panel" data-sticker-panel data-dragging={dragging || undefined}>
+    <div className="sticker-panel" data-sticker-panel data-dragging={dragging || undefined} {...library.drop.handlers} data-file-over={library.drop.over || undefined}>
       <SheetHeader
         title={t("Stickers")}
         onClose={onClose}
         actions={<>
+          {library.button}
           {phone && <Button variant="ghost" onClick={() => setExpanded((on) => !on)} aria-pressed={expanded}>{expanded ? t("Smaller") : t("Fill screen")}</Button>}
           {!inDeleted && (live?.length ?? 0) > 0 && <Button variant="ghost" onClick={() => (picking ? stopPicking() : setPicking(true))} aria-pressed={picking}>{picking ? t("Done selecting") : t("Select")}</Button>}
         </>}
       />
+      {library.notice}
       <SearchField label={t("Search stickers")} placeholder={t("Search stickers")} value={query} onValueChange={setQuery} data-sticker-search />
       {!searching && (
         <TabList label={t("Sticker groups")} className="sticker-tabs">
@@ -129,7 +136,7 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
           : !live ? <p className="sticker-note">{t("Loading…")}</p>
             : shown.length === 0 ? (
               <p className="sticker-note" data-sticker-none>
-                {searching ? t("No sticker matches.") : live.length === 0 && deleted.length === 0 ? t("No stickers yet. Select an area on a page and press 「Save as sticker」.") : inDeleted ? t("Nothing was deleted.") : t("Nothing here yet.")}
+                {searching ? t("No sticker matches.") : live.length === 0 && deleted.length === 0 ? t("No stickers yet. Select an area on a page and press 「Save as sticker」, or import a library.") : inDeleted ? t("Nothing was deleted.") : t("Nothing here yet.")}
               </p>
             ) : (
               <>
@@ -170,16 +177,17 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
     </div>
   );
 
-  holdOpen.current = overlayOpen;
+  holdOpen.current = overlayOpen || library.busy;
   return phone ? (
     <>
       <Sheet label={t("Stickers")} desktop="bottom" onClose={onClose} cardClassName={classNames("sticker-sheet", expanded && "sticker-sheet--full")}>{body}</Sheet>
-      {overlays}
+      {overlays}<StickerLibraryImport {...library} />
     </>
   ) : (
     <>
-      <Popover popover={pop} label={t("Stickers")} className="sticker-popover">{body}</Popover>
-      {overlays}
+      {/* a dialog takes the popover into itself (ui floatingHost), where it would cover the dialog's buttons: out of sight meanwhile */}
+      <Popover popover={pop} label={t("Stickers")} className={classNames("sticker-popover", (library.busy || dialogOpen) && "sticker-popover--away")}>{body}</Popover>
+      {overlays}<StickerLibraryImport {...library} />
     </>
   );
 }

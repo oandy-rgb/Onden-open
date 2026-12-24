@@ -41,6 +41,14 @@ describe("sticker content", () => {
     expect(decodeSticker({ v: 1, ink: {} })).toBeNull();
   });
 
+  it("refuses, without throwing, a shape kind only a newer version draws", () => {
+    for (const geometry of [{ size: 2, color: "#000000" }, { size: 2, color: "#000000", start: [0, 0], end: [1, 1] }]) {
+      const content = decodeSticker({ ...sample(), ink: { strokes: [], shapes: [{ id: "h", kind: "heart", ...geometry }] } })!;
+      expect(content.ink.shapes).toHaveLength(1); // kept as stored
+      expect(stickerWriteProblem(content)).toBe("sticker_needs_newer_version");
+    }
+  });
+
   it("cannot be placed when it needs a newer version", () => {
     expect(stickerWriteProblem(sample())).toBeNull();
     expect(stickerWriteProblem({ ...sample(), v: 2 })).toBe("sticker_needs_newer_version");

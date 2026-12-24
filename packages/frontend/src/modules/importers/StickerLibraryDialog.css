@@ -1,0 +1,12 @@
+/* 「匯入貼紙庫」(StickerLibraryDialog.tsx): the preview scrolls inside the dialog, its buttons stay. Tiles are the sticker panel's. */
+.sticker-import { display: flex; flex-direction: column; gap: var(--ac-space-2); max-height: 90%; }
+.sticker-import .confirm-dialog-title { margin-bottom: var(--ac-space-2); }
+.sticker-import-body { display: flex; flex-direction: column; gap: var(--ac-space-4); min-height: 0; overflow-y: auto; }
+.sticker-import-pick { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-2); }
+.sticker-import-grid { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); flex: none; }
+.sticker-import-state { font-size: var(--ac-fs-small); color: var(--ac-muted); }
+.sticker-import-heading { margin: 0 0 var(--ac-space-1); font-weight: var(--ac-fw-semibold); }
+.sticker-import-note { margin: 0; font-size: var(--ac-fs-small); color: var(--ac-muted); }
+[data-sticker-library-drop][data-over] { background: var(--ac-accent-soft); }
+.sticker-import select { min-height: var(--ac-control-md); border: var(--ac-border-thin) solid var(--ac-field-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); padding: 0 var(--ac-space-4); }
+.sticker-import-field { display: flex; flex-direction: column; gap: var(--ac-space-1); }

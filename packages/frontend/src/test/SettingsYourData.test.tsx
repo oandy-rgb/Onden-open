@@ -10,7 +10,9 @@ import userEvent from "@testing-library/user-event";
 vi.mock("../lib/auth-client", () => ({ authClient: { useSession: () => ({ data: null }), signOut: vi.fn(), getSession: vi.fn() } }));
 vi.mock("../lib/fileSystemStorage", async (original) => ({ ...await original<typeof import("../lib/fileSystemStorage")>(), isFileSystemAccessSupported: () => true }));
 import SettingsModal from "../settings/SettingsModal";
-import { TABS } from "../settings/registry";
+import { SETTINGS, TABS } from "../settings/registry";
+import { BUILT_IN_SETTINGS, MODULES } from "../modules";
+import { openStep, openSteps } from "./helpers/openStep";
 
 // The "Your Data" tab: one line per thing, one primary button. Export, backup,
 // restore, import and storage location each keep a visible row here.
@@ -29,6 +31,8 @@ function renderModal(online = false) {
 async function openYourData() {
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: /data and backup/i }));
+  await openStep("Import a folder");
+  openSteps();
   return user;
 }
 
@@ -71,15 +75,22 @@ describe("Settings → Your Data tab", () => {
     expect(within(screen.getByRole("group", { name: "Full backup" })).getByRole("link", { name: "Download" })).toBe(primary[0]);
   });
 
+  it("a module's rows here go under a heading the page itself has, never one of their own", () => {
+    const fromModules = [...BUILT_IN_SETTINGS, ...MODULES.flatMap((m) => m.settings ?? [])].filter((def) => def.tab === "data");
+    const headings = new Set(SETTINGS.filter((def) => def.tab === "data" && !fromModules.includes(def)).map((def) => def.section));
+    expect(fromModules.length).toBeGreaterThan(1);
+    expect(fromModules.filter((def) => !headings.has(def.section)).map((def) => `${def.id}: ${def.section}`)).toEqual([]);
+  });
+
   it("never repeats a section heading or row title, and the two folder buttons say different things", async () => {
     const { baseElement } = renderModal();
     await openYourData();
     const content = baseElement.querySelector(".settings-content")!;
     const sections = [...content.querySelectorAll(".settings-section-title")].map((el) => el.textContent);
-    expect(sections).toEqual(["Backup and export", "Import", "This device"]);
+    expect(sections).toEqual(["Back up and restore", "Import and export", "This device's copy"]);
     // The folder-import row is a lazy chunk (modules/importers): wait for it, or this
-    // sees 7 rows whenever it is the first test in the file to need the chunk.
-    await waitFor(() => expect(content.querySelectorAll(".settings-data-row-title")).toHaveLength(8));
+    // sees 8 rows whenever it is the first test in the file to need the chunk.
+    await waitFor(() => expect(content.querySelectorAll(".settings-data-row-title")).toHaveLength(9));
     const titles = [...content.querySelectorAll(".settings-data-row-title")].map((el) => el.textContent);
     expect(new Set([...titles, ...sections]).size).toBe(titles.length + sections.length);
     const folderButtons = screen.getAllByRole("button", { name: /folder/i }).map((el) => el.textContent);

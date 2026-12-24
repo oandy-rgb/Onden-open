@@ -14,6 +14,8 @@ import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stamped
 import { admit, bundleFor, exchange, expectSame, peerOf, peerStateOf, resendAll, take, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { sourceOf } from "../spine/stampedMerge/dbUnits.js";
+import { importStickers } from "../services/stickers.js";
+import { restoreEvent } from "../services/eventRestore/index.js";
 
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
@@ -149,5 +151,33 @@ describe.skipIf(!isTestDatabase())("stickers travel by bundle (migration 259)", 
     row.values!.content = { ...JSON.parse(CONTENT), v: 2, requires: ["later"], ink: { strokes: many, shapes: [] } };
     await take(b, bundle);
     expect(await stickerOn(b, id)).toMatchObject({ name: "貓" });
+  }, 600_000);
+
+  it("the same library imported on both devices before they exchange is one row per item", async () => {
+    const { a, b } = await pair();
+    const body = () => ({ id: randomUUID(), set_name: "圖示", library: "https://excalidraw.com", file: "icons.excalidrawlib", licence: "mit" as const, author: "", put_back: false,
+      items: [{ key: "a", name: "貓", content: JSON.parse(CONTENT) as { box: { w: number; h: number } } }] });
+    for (const p of [a, b]) await onNode(p.node, () => importStickers(p.owner, body()));
+    await settle(a, b, "both imported");
+    for (const p of [a, b]) expect(await onNode(p.node, async () => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM stickers WHERE source = $1`, ["excalidraw-lib"])).rows[0]!.n)).toBe(1);
+  }, 600_000);
+
+  it("each device can undo its own import of a library both imported, after they exchanged", async () => {
+    for (const undoer of ["first", "second"] as const) {
+      const { a, b } = await pair();
+      const body = () => ({ id: randomUUID(), set_name: "圖示", library: `lib-${undoer}`, file: "icons.excalidrawlib", licence: "mit" as const, author: "", put_back: false,
+        items: [{ key: "a", name: "貓", content: JSON.parse(CONTENT) as { box: { w: number; h: number } } }] });
+      const first = await onNode(a.node, () => importStickers(a.owner, body()));
+      await new Promise((done) => setTimeout(done, 20));
+      const second = await onNode(b.node, () => importStickers(b.owner, body()));
+      await settle(a, b, "both imported");
+      const [peer, done] = undoer === "first" ? [a, first] : [b, second];
+      const undone = await onNode(peer.node, () => restoreEvent(done.event_id!, { actor: peer.owner, workspaceId: peer.ws }));
+      expect(undone, `the ${undoer} importer's undo`).not.toHaveProperty("code");
+      await settle(a, b, "undone");
+      for (const p of [a, b]) expect(await onNode(p.node, async () => (await q<{ n: number }>(
+        `SELECT count(*)::int AS n FROM stickers WHERE source = 'excalidraw-lib' AND deleted_at IS NULL`)).rows[0]!.n)).toBe(0);
+      for (const n of open.splice(0)) await n.close();
+    }
   }, 600_000);
 });

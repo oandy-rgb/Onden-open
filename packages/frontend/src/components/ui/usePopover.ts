@@ -68,11 +68,13 @@ const FOCUSABLE = "button:not(:disabled), a[href]";
 export function usePopover<A extends HTMLElement = HTMLDivElement>({ open, onClose, placement = "bottom-end", at, keepFocus }: PopoverOptions): PopoverState<A> {
   const anchor = useRef<A>(null);
   // The surface can mount after `open` turns true (a lazily loaded body renders it on its first open): placing it
-  // must wait for the element, or it stays at the corner it started in until something else moves it.
-  const [mounted, setMounted] = useState(false);
+  // must wait for the element, or it stays at the corner it started in until something else moves it. The element itself
+  // is the state: a modal opening or closing moves the surface to another host, which remounts it, and the size of the
+  // NEW element is the one to watch.
+  const [mounted, setMounted] = useState<HTMLDivElement | null>(null);
   const popup = useMemo<React.RefObject<HTMLDivElement | null>>(() => {
     let element: HTMLDivElement | null = null;
-    return { get current() { return element; }, set current(next) { element = next; setMounted(next !== null); } };
+    return { get current() { return element; }, set current(next) { element = next; setMounted(next); } };
   }, []);
   const close = useRef(onClose);
   close.current = onClose;

@@ -54,7 +54,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "The canvas is open, but its local copy could not be updated.": "白板已開啟，但無法更新本機副本。",
   // ── Settings chrome ──
   "Settings": "設定",
-  "Import": "匯入",
+  "Import and export": "匯入與匯出",
   "System": "跟隨系統",
 
   // ── Settings: Your Data (export / backup / storage location) ──
@@ -392,6 +392,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "card": "卡片",
   "required": "必填",
   "default": "預設值",
+  "deleted": "已刪除",
   "true": "是",
   "false": "否",
   "viewer": "檢視者",
@@ -699,7 +700,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Show events from elsewhere in the journal and tasks": "把別處的行程顯示在日記與任務裡",
   "Follow sites and read new articles": "訂閱網站，讀新文章",
   "Turn notes into cards and review them on schedule": "把筆記變成卡片，按時複習",
-  "Connections and roles are in Settings › AI": "連線與角色在 設定 › AI",
   "Ask AI from a note; you decide what to keep": "在筆記裡問 AI、請它整理，由你決定要不要採用",
   "Off. Roles, connections and history are kept": "已關閉。角色、連線與紀錄都留著",
   "Hand a note to AI as a way to do things": "把筆記交給 AI 當作做事的方法",

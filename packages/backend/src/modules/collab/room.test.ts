@@ -403,4 +403,19 @@ describe("room", () => {
       expect(JSON.parse(packet.split("\n")[0]!.slice(6))).toMatchObject({ kind: "updates", from: 0 });
     } finally { JSON.stringify = stringify; }
   });
+
+  it("a save from elsewhere that arrives while typing is unstored still ends with the editors told the note holds all of it", async () => {
+    const note = fakeNote("one");
+    const room = roomOf(note);
+    const saved: number[] = [];
+    const a = new CollabEditorSim("ann", room);
+    room.join({ actorId: "bo", name: "bo" }, true, (frame) => { if (frame.kind === "saved") saved.push(frame.version); });
+    a.type(3, " typed");
+    sync(a);
+    await room.external("elsewhere\none", note.saveElsewhere("elsewhere\none"));
+    await room.flush();
+    // the outside change is a version no stored stretch ends at: an editor that holds it waits to be told of it
+    expect(saved.at(-1)).toBe(room.engine.version);
+    expect(note.body).toBe(room.text);
+  });
 });

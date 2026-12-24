@@ -98,17 +98,16 @@ describe("pinning on the phone", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it("「編輯」 opens Settings › 導覽列, the one editor: ⊕ joins the bar, and a full bar takes the rest after the phone's limit", async () => {
+  it("「編輯」 opens Settings › 導覽列, the one editor: ⊕ joins the bar, and on a full bar asks which one to give up", async () => {
     await storeLayout({ order: ["tasks", "timeline"], phone: 2 });
     renderPhone();
     render(<NavigationSetting />);
     fireEvent.click(screen.getByRole("button", { name: "Pin “Graph” to the navigation bar" }));
     expect(bar()).toEqual(["Notes", "Tasks", "Capture", "Workspace changes", "Graph", "More"]);
-    // Full (3 of 3): ⊕ still works, but the phone keeps its three.
+    // Full (3 of 3): ⊕ asks what to swap out, as the pin menus do.
     fireEvent.click(screen.getByRole("button", { name: "Pin “Website” to the navigation bar" }));
-    expect(bar()).toEqual(["Notes", "Tasks", "Capture", "Workspace changes", "Graph", "More"]);
-    expect(within(rowOf("website")).getByText("Computer only")).toBeInTheDocument();
-    expect(within(rowOf("graph")).queryByText("Computer only")).toBeNull();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Graph" }));
+    expect(bar()).toEqual(["Notes", "Tasks", "Capture", "Workspace changes", "Website", "More"]);
   });
 
   it("arrows appear on the selected row only; ⊖ removes; a long press on a slot removes too", async () => {
@@ -172,8 +171,11 @@ describe("the desktop bar and a removed module", () => {
 describe("Settings › 導覽列", () => {
   const rows = () => within(screen.getByRole("list", { name: "Navigation bar" })).getAllByRole("listitem")
     .map((li) => li.dataset.destination!);
-  const marked = () => within(screen.getByRole("list", { name: "Navigation bar" })).getAllByText("Computer only")
-    .map((n) => n.closest("li")!.dataset.destination);
+  const inMore = () => within(screen.getByRole("list", { name: "In More" })).getAllByRole("listitem").map((li) => li.dataset.destination!);
+  // Past the phone's cut: in the phone's 更多, and on the computer's bar.
+  const onComputer = () => [...(screen.queryByRole("list", { name: "Also on the computer’s bar" })?.querySelectorAll<HTMLElement>("li[data-destination]") ?? [])]
+    .map((li) => li.dataset.destination!);
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
   it("is the only editor: 「更多」 is a locked row, 「恢復預設」 is always there, the inbox is not a row", () => {
     render(<NavigationSetting />);
@@ -204,13 +206,14 @@ describe("Settings › 導覽列", () => {
       });
     }
 
-    it("entries past the phone's share are not drawn; the list puts 更多 in the same place and marks them", async () => {
+    it("entries past the phone's share are not drawn or listed in its bar: they have their own list, the computer's", async () => {
       await storeLayout({ order: ["tasks", "graph"], phone: 1 });
       render(<NavigationSetting />);
       const all = [...document.querySelectorAll<HTMLElement>(".nav-bar-preview > li")];
-      // Past the phone's share nothing is drawn after 更多 (it would run off the card): the list's 「電腦才顯示」 rows say it.
       expect(all.map((li) => li.dataset.destination)).toEqual(["notes", "capture", "tasks", "more"]);
-      expect(rows()).toEqual(["notes", "tasks", "more", "graph"]);
+      expect(rows()).toEqual(["notes", "tasks", "more"]);
+      expect(onComputer()).toEqual(["graph"]);
+      expect(inMore()).not.toContain("graph");
     });
 
     it("with every row on the phone, 更多 is the list's last row", async () => {
@@ -220,40 +223,33 @@ describe("Settings › 導覽列", () => {
     });
   });
 
-  it("marks rows past the phone's limit, reorders by keyboard and arrows, moves with ⊖ / ⊕, and resets", async () => {
-    // The locked 更多 row follows the phone's share; the reorder checks look at the entries alone.
-    const entries = () => rows().filter((id) => id !== "more");
+  it("reorders inside the phone's bar by keyboard and arrows, moves with ⊖ / ⊕, and resets", async () => {
+    await storeLayout({ order: ["tasks", "graph", "review"], phone: 3 });
     render(<NavigationSetting />);
-    expect(rows()).toEqual(["notes", "tasks", "more", "graph", "review", "reading", "website"]);
-    expect(marked()).toEqual(["graph", "review", "reading", "website"]);
-    expect(screen.getByRole("button", { name: "Reset" })).toBeDisabled();
-    // An arrow key on a handle moves it; Graph, first after the cut, crosses it into the phone's bar.
-    fireEvent.keyDown(screen.getByRole("button", { name: "Reorder “Graph”" }), { key: "ArrowUp" });
-    expect(marked()).toEqual(["review", "reading", "website"]);
     fireEvent.keyDown(screen.getByRole("button", { name: "Reorder “Tasks”" }), { key: "ArrowDown" });
-    expect(entries().slice(0, 4)).toEqual(["notes", "graph", "tasks", "review"]);
-    // Tapping a handle shows the buttons for that row alone.
+    expect(rows()).toEqual(["notes", "graph", "tasks", "review", "more"]);
+    // Tapping a handle shows the buttons for that row alone; the last row of the phone's bar cannot go down.
     expect(screen.queryByRole("button", { name: /^Move /})).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Reorder “Website”" }));
-    fireEvent.click(screen.getByRole("button", { name: "Move “Website” up" }));
-    expect(entries().slice(-3)).toEqual(["review", "website", "reading"]);
-    // ⊖ takes an entry out to 「更多」, ⊕ puts it back (the phone's bar has room: it joins it).
+    fireEvent.click(screen.getByRole("button", { name: "Reorder “Review”" }));
+    expect(screen.getByRole("button", { name: "Move “Review” down" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Move “Review” up" }));
+    expect(rows()).toEqual(["notes", "graph", "review", "tasks", "more"]);
+    // ⊖ takes an entry out of the phone's bar (the computer's keeps it), ⊕ puts it back.
     fireEvent.click(screen.getByRole("button", { name: "Remove “Review” from the navigation bar" }));
     expect(rows()).not.toContain("review");
+    expect(onComputer()).toContain("review");
+    await waitFor(() => expect(serverValue).toEqual({ order: ["graph", "tasks", "review"], phone: 2 }));
     fireEvent.click(screen.getByRole("button", { name: "Pin “Review” to the navigation bar" }));
-    expect(entries().indexOf("review")).toBe(3);
-    expect(rows().indexOf("more")).toBe(4);
-    expect(marked()).not.toContain("review");
-    await waitFor(() => expect(serverValue).toEqual({ order: ["graph", "tasks", "review", "website", "reading"], phone: 3 }));
+    expect(rows()).toEqual(["notes", "graph", "tasks", "review", "more"]);
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
-    expect(rows()).toEqual(["notes", "tasks", "more", "graph", "review", "reading", "website"]);
+    expect(rows()).toEqual(["notes", "tasks", "more"]);
     await waitFor(() => expect(serverValue).toBeNull());
   });
 
-  it("dragging across 更多 moves a row out of the phone's bar or into it: either side of 更多 is its own place", async () => {
+  it("dragging below 更多 takes a row out of the phone's bar; above it, the row stays in", async () => {
     await storeLayout({ order: ["tasks", "graph", "review"], phone: 2 });
     render(<NavigationSetting />);
-    expect(rows()).toEqual(["notes", "tasks", "graph", "more", "review"]);
+    expect(rows()).toEqual(["notes", "tasks", "graph", "more"]);
     // Drag `id` by its handle onto the upper or lower half of the row of `over`.
     const dragOnto = (name: string, over: string, half: "upper" | "lower") => {
       const target = rowOf(over);
@@ -265,40 +261,70 @@ describe("Settings › 導覽列", () => {
       fireEvent.pointerUp(handle, { pointerId: 1 });
     };
     try {
-      // Below 更多: out of the phone's bar, first of the 「電腦才顯示」 rows.
+      dragOnto("Graph", "tasks", "upper");
+      expect(rows()).toEqual(["notes", "graph", "tasks", "more"]);
       dragOnto("Graph", "more", "lower");
-      expect(rows()).toEqual(["notes", "tasks", "more", "graph", "review"]);
-      expect(marked()).toEqual(["graph", "review"]);
-      // Above 更多: back at the end of the phone's bar.
-      dragOnto("Graph", "more", "upper");
-      expect(rows()).toEqual(["notes", "tasks", "graph", "more", "review"]);
-      // The upper half of the first row after 更多 is the same place as below 更多.
-      dragOnto("Graph", "review", "upper");
-      expect(rows()).toEqual(["notes", "tasks", "more", "graph", "review"]);
+      expect(rows()).toEqual(["notes", "tasks", "more"]);
+      expect(onComputer()).toContain("graph");
       await waitFor(() => expect(serverValue).toEqual({ order: ["tasks", "graph", "review"], phone: 1 }));
     } finally {
       delete (document as { elementFromPoint?: unknown }).elementFromPoint;
     }
   });
 
-  it("「在「更多」裡」 is grouped like the phone's 更多: 時間 first (日記, 任務, 歷史), then 整理, then 功能", () => {
+  it("「在「更多」裡」 is one list in the order of the phone's 更多: 時間 first, then 整理, then 功能", async () => {
+    await storeLayout({ order: [], phone: 0 });
     render(<NavigationSetting />);
-    for (const name of ["Tasks", "Graph"]) fireEvent.click(screen.getByRole("button", { name: `Remove “${name}” from the navigation bar` }));
-    const groups = screen.getAllByRole("heading", { level: 5 }).map((h) => h.textContent);
-    expect(groups.slice(0, 2)).toEqual(["Time", "Organize"]);
-    const time = screen.getByRole("list", { name: "Time" });
-    expect(within(time).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Pin “Tasks” to the navigation bar", "Pin “Workspace changes” to the navigation bar",
-    ]);
+    expect(screen.getAllByRole("heading", { level: 5 }).map((h) => h.textContent)).toEqual(["On the bar", "In More"]);
+    expect(inMore().slice(0, 3)).toEqual(["tasks", "timeline", "graph"]);
+  });
+
+  it("what only the computer's bar holds can be removed and reordered on the phone, and reaches the phone's bar", async () => {
+    await storeLayout({ order: ["tasks", "graph", "review", "website"], phone: 1 });
+    render(<NavigationSetting />);
+    expect(onComputer()).toEqual(["graph", "review", "website"]);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Reorder “Review”" }), { key: "ArrowDown" });
+    expect(onComputer()).toEqual(["graph", "website", "review"]);
+    press("Remove “Graph” from the computer’s bar");
+    expect(onComputer()).toEqual(["website", "review"]);
+    expect(inMore()).toContain("graph");
+    await waitFor(() => expect(serverValue).toEqual({ order: ["tasks", "website", "review"], phone: 1 }));
+    press("Pin “Website” to the navigation bar");
+    expect(rows()).toEqual(["notes", "tasks", "website", "more"]);
+    expect(onComputer()).toEqual(["review"]);
+  });
+
+  it("on a full phone bar ⊕ can also pin to the computer's bar alone", async () => {
+    await storeLayout({ order: ["tasks", "timeline", "graph"], phone: 3 });
+    render(<NavigationSetting />);
+    press("Pin “Review” to the navigation bar");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Only on the computer’s bar" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(rows()).toEqual(["notes", "tasks", "timeline", "graph", "more"]);
+    expect(onComputer()).toEqual(["review"]);
+    // Already there: the question for it offers the swap alone.
+    press("Pin “Review” to the navigation bar");
+    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Only on the computer’s bar" })).toBeNull();
+  });
+
+  it("pinning to the computer's bar alone, or swapping, ends with the focus on that row", async () => {
+    await storeLayout({ order: ["tasks", "timeline", "graph"], phone: 3 });
+    render(<NavigationSetting />);
+    const focusedRow = () => document.activeElement?.closest("li[data-destination]")?.getAttribute("data-destination");
+    press("Pin “Review” to the navigation bar");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Only on the computer’s bar" }));
+    expect(focusedRow()).toBe("review");
+    expect(screen.getByRole("status").textContent).toBe("“Review” is now 1 of 1 in “Also on the computer’s bar”");
+    press("Pin “Review” to the navigation bar");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Graph" }));
+    expect(focusedRow()).toBe("review");
+    expect(screen.getByRole("status").textContent).toBe("“Review” is now 3 of 3 on the bar");
   });
 
   it("⊕ joins the phone's bar while it has room", () => {
     render(<NavigationSetting />);
-    fireEvent.click(screen.getByRole("button", { name: "Remove “Graph” from the navigation bar" }));
     fireEvent.click(screen.getByRole("button", { name: "Pin “Graph” to the navigation bar" }));
-    expect(marked()).not.toContain("graph");
-    expect(marked()[0]).toBe("review");
-    expect(rows().indexOf("graph")).toBe(2);
+    expect(rows()).toEqual(["notes", "tasks", "graph", "more"]);
     // 標籤 is no destination: the editor never lists it.
     expect(screen.queryByRole("button", { name: /“Tags”/ })).toBeNull();
   });
@@ -308,7 +334,7 @@ describe("Settings › 導覽列 follows the shell", () => {
   const phoneSlots = () => document.querySelectorAll(".nav-bar-preview");
   const desktopBar = () => document.querySelector<HTMLElement>(".nav-desktop-preview .app-primary-nav--preview");
   const barIds = () => [...desktopBar()!.querySelectorAll<HTMLElement>("[data-destination]")].map((el) => el.dataset.destination!);
-  const listIds = () => [...document.querySelectorAll<HTMLElement>(".nav-reorder-list:first-of-type li[data-destination]")].map((li) => li.dataset.destination!);
+  const listIds = () => [...screen.getByRole("list", { name: "Navigation bar" }).querySelectorAll<HTMLElement>("li[data-destination]")].map((li) => li.dataset.destination!);
   const marked = () => within(screen.getByRole("list", { name: "Navigation bar" })).queryAllByText("In More menu").map((n) => n.closest("li")!.dataset.destination!);
 
   /** jsdom has no layout: every button is 100px wide in a bar that is `width` wide. */

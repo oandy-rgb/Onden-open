@@ -843,6 +843,10 @@
       "tier": "must-fix",
       "reason": "存檔隨機測試的假本機資料庫少了函式時，會在真裝置沒有的狀態下誤報或漏報"
     },
+    "packages/frontend/src/test/guards/sectionTitleNames.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "設定標題顯示使用者取的名稱時不轉大寫：樣式規則"
+    },
     "packages/frontend/src/test/guards/settingsPageSize.guard.test.ts": {
       "tier": "must-fix",
       "reason": "設定視窗尺寸：樣式規則"
@@ -878,6 +882,10 @@
     "packages/frontend/src/test/guards/springOpen.guard.test.ts": {
       "tier": "must-fix",
       "reason": "spring-open 計時器只一處：重複程式"
+    },
+    "packages/frontend/src/test/guards/tabApiMock.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "分頁模擬的假 api 只一份：不讓測試結果看機器快慢"
     },
     "packages/frontend/src/test/guards/tag-function-catalog.guard.test.ts": {
       "tier": "must-fix",

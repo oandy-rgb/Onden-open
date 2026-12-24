@@ -58,10 +58,11 @@ describe("Settings › About", () => {
     expect(within(other).getByText(/^Failed /)).toBeInTheDocument();
   });
 
-  it("says all is well when nothing failed", async () => {
+  it("draws nothing when nothing failed", async () => {
     vi.mocked(api).mockResolvedValue(empty);
-    render(<SystemStatusSetting ctx={ctx} />);
-    expect(await screen.findByText("Every background job is running normally.")).toBeInTheDocument();
+    const { container } = render(<SystemStatusSetting ctx={ctx} />);
+    await waitFor(() => expect(api).toHaveBeenCalled());
+    expect(container.textContent).toBe("");
   });
 
   it("全部重試 requeues the kind, then reloads", async () => {
@@ -72,7 +73,7 @@ describe("Settings › About", () => {
     fireEvent.click(within(group).getByRole("button", { name: /Retry all/ }));
     await waitFor(() => expect(sendWrite).toHaveBeenCalledWith("POST", "/api/inbox/failed-effects/kinds/embed/retry", "{}"));
     expect(addToast).toHaveBeenCalledWith("Retrying 100 now", "info");
-    await waitFor(() => expect(screen.getByText("Every background job is running normally.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("Search index")).toBeNull());
   });
 
   it("全部清除 asks first, then clears only that kind", async () => {

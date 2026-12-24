@@ -66,6 +66,12 @@ const call = (page, method, path, body) => page.evaluate(async ({ method, path, 
 const shot = async (page, name) => { if (shotsDir) await page.screenshot({ path: join(shotsDir, `${engine}-${name}.png`) }); };
 const until = async (probe, ms = 30_000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await probe()) return true; await new Promise((r) => setTimeout(r, 300)); } return false; };
 
+/** Opens a settings row by its name (its sentences and button are in the step under it). */
+const openRow = async (page, name) => {
+  await page.getByText(name, { exact: true }).first().scrollIntoViewIfNeeded();
+  const row = page.getByRole("button", { name, exact: true, expanded: false });
+  if (await row.count()) await row.first().click();
+};
 const openSettingsData = async (page) => {
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("onden:open-settings", { detail: "data" })));
   await page.getByText("完整備份", { exact: true }).first().waitFor({ timeout: 30_000 });
@@ -93,6 +99,7 @@ const watchMemory = () => {
 async function saveFile(page, name) {
   await openSettingsData(page);
   await page.getByText("帶到另一台裝置", { exact: true }).first().scrollIntoViewIfNeeded();
+  await openRow(page, "帶到另一台裝置");
   await shot(page, `${name}-1-settings-row`);
   await page.getByRole("button", { name: "製作檔案…" }).click();
   await page.getByRole("button", { name: "製作檔案", exact: true }).waitFor();
@@ -118,6 +125,7 @@ async function saveFile(page, name) {
 async function toBringScreen(page, name) {
   await openSettingsData(page);
   await page.getByText("從另一台裝置帶過來", { exact: true }).first().scrollIntoViewIfNeeded();
+  await openRow(page, "從另一台裝置帶過來");
   await shot(page, `${name}-1-settings-row`);
   await page.getByRole("button", { name: "帶過來…" }).click();
   await page.getByRole("button", { name: "清除全部並繼續", exact: true }).waitFor();
@@ -242,7 +250,7 @@ try {
 
   // ── a second file into a device that is not empty: said in words ──
   await openSettingsData(pageB);
-  await pageB.getByText("從另一台裝置帶過來", { exact: true }).first().scrollIntoViewIfNeeded();
+  await openRow(pageB, "從另一台裝置帶過來");
   await pageB.getByRole("button", { name: "帶過來…" }).click();
   await pageB.getByText(/已經有自己的內容/).waitFor({ timeout: 20_000 });
   await shot(pageB, "B-7-not-empty");

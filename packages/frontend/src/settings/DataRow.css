@@ -44,8 +44,13 @@
     linear-gradient(-45deg, transparent 50%, var(--ac-muted) 50%) right var(--ac-space-4) center / var(--ac-space-2) var(--ac-space-2) no-repeat;
 }
 .settings-data-row-action .settings-choice { overflow-wrap: anywhere; }
-.settings-data-row-value { font-size: var(--ac-fs-small); color: var(--ac-muted); overflow-wrap: anywhere; }
 .settings-data-row-chevron { flex-shrink: 0; color: var(--ac-muted); }
+.settings-data-row-open[aria-expanded="true"] .settings-data-row-chevron { transform: rotate(180deg); }
+.settings-setting--danger .settings-data-row-title { color: var(--ac-danger); }
+/* The step a row opens: what it does, then its control at the right. */
+.settings-data-row-step { display: flex; flex-direction: column; align-items: stretch; gap: var(--ac-space-4); min-width: 0; padding-bottom: var(--ac-space-4); }
+.settings-data-row-step[hidden] { display: none; }
+.settings-data-row-step > p { margin: 0; }
 .settings-data-row-extra { display: flex; flex-direction: column; align-items: stretch; gap: var(--ac-space-4); min-width: 0; }
 .settings-data-lede { margin: 0; font-size: var(--ac-fs-ui); line-height: var(--ac-lh-ui); color: var(--ac-ink); }
 

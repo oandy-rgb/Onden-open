@@ -29,7 +29,7 @@ export const externalCalendarsModule: FrontendModule = {
     id: "modules.calendars",
     tab: "modules",
     label: "",
-    keywords: ["ical"],
+    keywords: ["ical", "external calendars", "外部行事曆"],
     type: "custom",
     component: CalendarsSetting,
   }],

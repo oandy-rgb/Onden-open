@@ -6,6 +6,7 @@ import { useT } from "../lib/i18n";
 import { useLocalOnlyStatus } from "../lib/localOnlyStatus";
 import { Button } from "../components/ui";
 import { DataRow } from "./DataRow";
+import { BRING_NOTES } from "./dataSentences";
 
 export function BringSetting() {
   const tr = useT();
@@ -13,8 +14,9 @@ export function BringSetting() {
   if (!bring) return null;
   return (
     <DataRow
+      opens
       title={tr("Bring notes from another device")}
-      hint={tr("Takes the file you made on your other device into this one, which must have no notes of its own. The two devices will not update each other afterwards.")}
+      hint={tr(BRING_NOTES.takes)}
       action={<Button type="button" variant="secondary" onClick={bring}>{tr("Bring notes…")}</Button>}
     />
   );

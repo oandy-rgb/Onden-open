@@ -354,6 +354,9 @@ button:disabled {
 .settings-section { display: flex; flex-direction: column; gap: var(--ac-space-5); }
 .settings-setting { display: contents; } /* SettingRow's named wrapper (no box) */
 .settings-section-title { font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); text-transform: uppercase; letter-spacing: var(--onden-tracking-wide); color: var(--ac-muted); margin: 0; }
+/* A heading that shows a name the person gave (a space, a member, a sticker set) keeps their spelling
+   (test/guards/sectionTitleNames.guard.test.ts). */
+.settings-section-title--name { text-transform: none; }
 .settings-row { display: flex; align-items: center; gap: var(--ac-space-5); }
 .settings-row--actions { flex-wrap: wrap; }
 .settings-row--input { gap: var(--ac-space-4); }

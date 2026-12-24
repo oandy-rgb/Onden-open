@@ -90,7 +90,7 @@ export { findTagIdByPath, resolveTagPaths, tagPath } from "./tagPaths";
 export type { Agenda, AgendaTask } from "./taskAgenda";
 export type { TaskPatch } from "./taskWriter";
 export type { EndFocusInput, FocusWritten } from "./focusWriter";
-export type { StickerDraft } from "./stickerWriter";
+export type { StickerDraft, StickerImportDraft } from "./stickerWriter";
 export { WriteActionError } from "./writeErrors";
 export { noteStructure, pins, writeErrors } from "./groups";
 export { sendOrQueue, moveStuckWritesToRecovery, flushPendingWrites, savedFor, writeAckMessage, loadDeviceCode } from "./writeQueue";

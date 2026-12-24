@@ -79,6 +79,21 @@ describe.skipIf(!isTestDb)("task lines (B4)", () => {
     expect(saved.saved_tasks?.head).toMatch(/^[1-9]\d*$/);
   });
 
+  it.each([
+    ["closing on the last line of the formula", "$$\\begin{aligned}\na &= b\n\\end{aligned}$$"],
+    ["a closing `$$` after text", "$$\nx = 1 $$"],
+    ["a line that only starts with `$$`", "$$ 很貴"],
+    ["a formula saved halfway", "$$\n\\frac{a}{7}"],
+  ])("a formula typed above task lines (%s) leaves the tasks as they were", async (_name, formula) => {
+    const before = await tasksOf(noteId);
+    expect(before).toHaveLength(1);
+    const lines = await bodyOf(noteId);
+    for (const typed of ["$$", formula]) {
+      expect((await save(noteId, `${typed}\n\n${lines}`)).status).toBe(200);
+      expect(await tasksOf(noteId)).toEqual(before);
+    }
+  });
+
   it("keeps the ordinary create response when there is no initial body", async () => {
     const response = await send("/nodes", "POST", { title: "Blank", return_tasks: true });
     expect(response.status).toBe(201);

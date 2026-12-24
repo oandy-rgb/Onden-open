@@ -34,13 +34,11 @@ vi.mock("sql.js", async (original) => {
     },
   };
 });
-vi.mock("../lib/api", async (original) => ({
-  ...await original<typeof import("../lib/api")>(),
-  api: async (path: string, init?: unknown) => {
-    const { tabContext, theWorld } = await import("./helpers/tabWorld");
-    return theWorld.server.request(tabContext.getStore()!, path, init as never);
-  },
-}));
+vi.mock("../lib/api", async (original) => {
+  const { tabApi } = await import("./helpers/tabWorld");
+  // Not vi.fn: vitest keeps every mock and the values it returned, and a returned promise carries its tab.
+  return { ...await original<typeof import("../lib/api")>(), api: tabApi };
+});
 
 import { dataCtx, noteVersion, theWorld, type NoteId, type Tab } from "./helpers/tabWorld";
 import { strandedTexts } from "./helpers/strandedText";

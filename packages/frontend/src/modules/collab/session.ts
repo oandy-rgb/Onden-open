@@ -16,6 +16,7 @@ import { EditorView, type ViewUpdate } from "@codemirror/view";
 import type { CollabFrame, CollabJoin, CollabParticipant } from "@onden/contract";
 import { composingEnded, composingField, trackComposing } from "../../lib/editorComposing";
 import type { CollabClientEngine } from "./engine";
+import { registerModuleState } from "../../lib/moduleState";
 import { cursorDecorations, remoteCursors, setRemoteCursors, type RemoteCursor } from "./cursors";
 
 /** What the session asks of the server (lib/data collabChannel; a fake in the tests). */
@@ -73,6 +74,10 @@ type StartResult = "joined" | "raced" | "unavailable";
 
 const SEND_RETRY_MS = [500, 1000, 2000, 2000];
 
+/** Notes this page is still handing back to their room (stop). The next visit to one waits: the draft is held until then. */
+const departures = new Map<string, Promise<unknown>>();
+registerModuleState({ name: "collabDepartures", scope: "page", clear: () => departures.clear() });
+
 export class CollabSession {
   private readonly timing: CollabTiming;
   private phase: "starting" | "live" | "handoff" | "over" = "starting";
@@ -84,9 +89,10 @@ export class CollabSession {
   private stamps = new Map<string, number>();
   private queue: CollabFrame[] = [];
   private closeStream: (() => void) | null = null;
-  /** The newest room version stored in the note, and the version of this editor's own newest update in the room. */
+  /** The newest room version the room has said the note holds. Only its `saved` frame moves it: see `noteHolds`. */
   private savedVersion = 0;
-  private ownVersion = 0;
+  /** After stop(): the room version the note must hold before this page may take the text it left with as saved. */
+  private leavingVersion = 0;
   /** The room's text at the version this editor has taken in, without unconfirmed changes. An echo alone does not mean the note was saved. */
   private synced: Text = Text.empty;
   // From the first unpersisted local edit onwards, keep changes, not a copy of the document per keystroke.
@@ -112,9 +118,13 @@ export class CollabSession {
     this.timing = { ...COLLAB_TIMING, ...o.timing };
   }
 
-  /** Joins the room and takes its text. "raced": the person typed while joining, so the text they have is not the one the
-   *  room was built from: try again. "unavailable": no room (offline, no access, the note is not a note a room can hold). */
+  /** Joins the room and takes its text. "raced": the person typed while joining, or this note's last visit was still being
+   *  handed back, so the text they have may not be saved yet: save it and try again. "unavailable": no room (offline, no access, the note is not a note a room can hold). */
   async start(): Promise<StartResult> {
+    // The visit before this one is still being handed back: once it is, what was typed meanwhile has to be saved before the
+    // room's text may replace the editor's, so the caller starts over.
+    const going = departures.get(this.o.noteId);
+    if (going) { await going; return this.phase === "starting" ? "raced" : "unavailable"; }
     const view = this.o.host.view();
     if (!view) return "unavailable";
     const before = view.state.doc.toString();
@@ -129,7 +139,6 @@ export class CollabSession {
     this.hold = hold;
     this.clientId = joined.client_id;
     this.canEdit = joined.can_edit;
-    this.savedVersion = this.ownVersion = joined.version;
     this.synced = Text.of(joined.doc.split("\n"));
     for (const p of joined.participants) this.participants.set(p.client_id, p);
     this.phase = "live";
@@ -169,7 +178,10 @@ export class CollabSession {
     this.o.host.attach(null);
     this.phase = "handoff";
     this.hold?.handoff();
-    if (!pending && this.queue.length === 0 && this.savedVersion >= this.ownVersion) { this.finishHandoff(true); return; }
+    this.leavingVersion = base;
+    if (!pending && this.queue.length === 0 && this.noteHolds(this.leavingVersion)) { this.finishHandoff(true); return; }
+    const gone = this.settle().then(() => { if (departures.get(this.o.noteId) === gone) departures.delete(this.o.noteId); });
+    departures.set(this.o.noteId, gone);
     void this.handoff(pending ? { base, changes: pending.map((c) => c.toJSON()) } : null);
   }
 
@@ -231,11 +243,11 @@ export class CollabSession {
             const changes = ChangeSet.fromJSON(u.changes);
             view.dispatch(engine.receive(view.state, { clientID: u.client_id, changes }));
             const own = u.client_id === this.clientId;
+            if (own && this.settledCount) this.settledCount--;
             if (own) this.recovery ??= { base: this.synced, pending: [] };
             this.recovery?.pending.push({ version: version + 1, changes, own });
             this.synced = changes.apply(this.synced);
             confirmed++;
-            if (u.client_id === this.clientId) { this.ownVersion = confirmed; if (this.settledCount) this.settledCount--; }
           });
         } catch {
           this.end("behind");
@@ -375,6 +387,15 @@ export class CollabSession {
 
   // ── saved or not ─────────────────────────────────────────────────────────
 
+  /**
+   * The one rule for what this page may take as saved: only what the room has said the note holds. The text the editor shows
+   * is the room's, which holds everyone's typing before any save has written it, this editor's or not, and joining hands over
+   * that text without saying how much of it is stored. A page that took it for saved would use it as the base of its next
+   * save; merged against a note that does not have those words yet, they are put in as this person's, and the room stores them
+   * too: twice. So "saved", and leaving the room with the text as the note's own, wait until the note holds all of it.
+   */
+  private noteHolds(version: number): boolean { return this.savedVersion >= version; }
+
   private acknowledgeSave(version: number): void {
     if (version <= this.savedVersion) return;
     this.savedVersion = version;
@@ -390,12 +411,12 @@ export class CollabSession {
     for (const wake of this.storedWaiters.splice(0)) wake(stored);
   }
 
-  /** unsaved: something of this editor's is not in the room yet. saving: the room has it, the note does not. saved: the note has it. */
+  /** unsaved: something of this editor's is not in the room yet. saving: the room has all the editor shows, the note does not. saved: the note has it. */
   private refreshStatus(): void {
     if (this.phase !== "live") return;
     const view = this.view;
     if (!view || !this.hold) return;
-    const status = this.o.engine.unconfirmed(view.state) ? "unsaved" : this.ownVersion > this.savedVersion ? "saving" : "saved";
+    const status = this.o.engine.unconfirmed(view.state) ? "unsaved" : !this.noteHolds(this.o.engine.confirmedVersion(view.state)) ? "saving" : "saved";
     this.hold.status(status);
     if (status === "saved") for (const wake of this.storedWaiters.splice(0)) wake(true);
   }
@@ -471,7 +492,7 @@ export class CollabSession {
         try {
           // A delayed echo may cover only an earlier batch. Wait for the version containing the whole final submission.
           const result = await t.send(this.o.noteId, this.clientId, last.base, last.changes, key, { keepalive: true });
-          this.ownVersion = Math.max(this.ownVersion, result.version);
+          this.leavingVersion = Math.max(this.leavingVersion, result.version);
           reached = true;
         }
         catch (error) {
@@ -482,15 +503,13 @@ export class CollabSession {
       if (!reached) { this.finishHandoff(false); return; }
       if (this.phase !== "handoff") return;
     }
-    if (this.handoffStored()) { this.finishHandoff(true); return; }
+    if (this.noteHolds(this.leavingVersion)) { this.finishHandoff(true); return; }
     const stored = await new Promise<boolean>((resolve) => {
       const timer = setTimeout(() => { this.ownThenWait = null; resolve(false); }, this.timing.settleMs);
       this.ownThenWait = () => { clearTimeout(timer); resolve(true); };
     });
     this.finishHandoff(stored);
   }
-
-  private handoffStored(): boolean { return this.savedVersion >= this.ownVersion; }
 
   private handoffFrame(frame: CollabFrame): void {
     if (frame.kind === "saved") {
@@ -499,7 +518,7 @@ export class CollabSession {
       this.finishHandoff(false);
       return;
     }
-    if (this.ownThenWait && this.handoffStored()) { const wake = this.ownThenWait; this.ownThenWait = null; wake(); }
+    if (this.ownThenWait && this.noteHolds(this.leavingVersion)) { const wake = this.ownThenWait; this.ownThenWait = null; wake(); }
   }
 
   private finishHandoff(stored: boolean): void {

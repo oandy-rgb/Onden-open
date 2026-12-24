@@ -69,7 +69,7 @@ export const rssModule: FrontendModule = {
   }, {
     id: "data.import_rss_opml",
     tab: "data",
-    section: "Import",
+    section: "Import and export",
     label: "RSS subscriptions (OPML)",
     type: "custom",
     component: RssOpmlWidget,

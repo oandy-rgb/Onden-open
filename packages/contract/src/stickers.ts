@@ -21,3 +21,10 @@ export type Sticker = {
   deleted_at: string | null;
   created_at: string;
 };
+
+/** Where one item of a library file stands: not here, a sticker already, or in 「最近刪除的貼紙」. */
+export type StickerImportState = "new" | "live" | "deleted";
+/** GET /api/stickers/import?library=: the keys of that library's items this person has, live and in 「最近刪除的貼紙」. */
+export type StickerImportedKeys = { live: string[]; deleted: string[] };
+/** POST /api/stickers/import: what one import did. `already` and `in_deleted` were left as they were; `event_id` names it in History (null: nothing was written). */
+export type StickerImportResult = { added: number; already: number; in_deleted: number; put_back: number; event_id: string | null };

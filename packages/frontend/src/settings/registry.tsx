@@ -14,9 +14,9 @@ import { localPlace, thisPlace, useLocalOnlyStatus } from "../lib/localOnlyStatu
 import { useStorageStepOwed, writeErrors } from "../lib/data";
 import { devicesRow, joinRow } from "./deviceRows";
 import { installTagPack } from "../lib/moduleLibrary";
-import { BUILT_IN_SETTINGS } from "../modules";
+import { BUILT_IN_SETTINGS, MODULES } from "../modules";
 import { getLocalePref, setLocalePref, t, useT, type LocalePref } from "../lib/i18n";
-import { isOnThisDevice } from "./SettingRenderer";
+import { DEVICE_COPY_SECTION, isOnThisDevice } from "./SettingRenderer";
 import SpacesAndMembers from "./spacesAndMembers";
 import AiSettings from "./ai";
 import ModulesSetting from "./ModulesSetting";
@@ -35,6 +35,7 @@ import PushRemindersSetting from "./PushRemindersSetting";
 import { FullBackupDownload, FullBackupRestore } from "./FullBackupSetting";
 import { storageFailure, useDeviceCopy } from "./deviceCopy";
 import { DataRow } from "./DataRow";
+import { BRING_NOTES, DEVICE_DOWNLOAD, DEVICE_FILE, DEVICE_RESTORE, FULL_BACKUP, JOIN, MARKDOWN_EXPORT, RESTORE_BACKUP, STORAGE, TAG_PACKS } from "./dataSentences";
 import SystemStatusSetting from "./SystemStatusSetting";
 import WhatsNewSetting from "./WhatsNewSetting";
 import type { ListSectionId, SettingContext, SettingDef, TabSpec } from "../lib/settingsTypes";
@@ -146,15 +147,17 @@ function StorageLocationWidget({ ctx }: { ctx: SettingContext }) {
   const where = storagePref === "fs-access" && dirName ? `📁 ${dirName}` : localPlace() === "app" ? tr("This app") : tr("This browser");
   return (
     <DataRow
+      opens
       title={tr("Where your notes are kept")}
       hint={keptHere ? tr("On this device: {where}", { where }) : tr("On the server. This device's copy: {where}", { where })}
       note={!keptHere
-        ? tr("This device keeps a copy for working offline. Clearing site data removes only that copy; your notes stay on the server.")
+        ? tr(STORAGE.serverCopy)
         : folderBehind
           ? null
           : storagePref === "fs-access"
-          ? tr("A local database copy is saved to this folder. Keep a separate backup before clearing browser data.")
-          : tr("Data is stored in {place}. Clearing its stored data erases it. Download a backup or choose a folder for a local copy.", { place: thisPlace() })}
+          ? tr(STORAGE.folderCopy)
+          : tr(STORAGE.browserOnly, { place: thisPlace() })}
+      alert={folderBehind && <FieldError>{tr("The copy in this folder couldn't be updated, so it may be missing recent changes. The folder may have been moved, be full, or no longer allow writing. Your notes on this device are fine; choose the folder again or keep them in the browser.")}</FieldError>}
       action={isFileSystemAccessSupported() && (storagePref !== "fs-access" ? (
         <Button variant="secondary" onClick={switchToFolder} disabled={switching}>
           {switching ? tr("Saving…") : tr("Keep a copy in a folder…")}
@@ -170,7 +173,6 @@ function StorageLocationWidget({ ctx }: { ctx: SettingContext }) {
         </>
       ))}
     >
-      {folderBehind && <FieldError>{tr("The copy in this folder couldn't be updated, so it may be missing recent changes. The folder may have been moved, be full, or no longer allow writing. Your notes on this device are fine; choose the folder again or keep them in the browser.")}</FieldError>}
       {error && <FieldError>{error}</FieldError>}
     </DataRow>
   );
@@ -181,9 +183,10 @@ function SqliteBackupWidget(_: { ctx: SettingContext }) {
   const tr = useT();
   return (
     <DataRow
+      opens
       title={tr("Download this device's copy")}
-      hint={tr("The notes and waiting changes this device keeps, as one file you can restore here.")}
-      note={tr("Cached notes and waiting changes only; no media or server history.")}
+      hint={tr(DEVICE_DOWNLOAD.holds)}
+      note={tr(DEVICE_DOWNLOAD.leavesOut)}
       action={<Button variant="secondary" onClick={handleExport} disabled={operation !== null}>
         {operation === "export" ? tr("Preparing…") : tr("Download")}
       </Button>}
@@ -202,8 +205,9 @@ function SqliteRestoreWidget(_: { ctx: SettingContext }) {
   return (
     <>
       <DataRow
+        opens
         title={tr("Restore this device's copy")}
-        hint={tr("Replaces this device's copy and its waiting changes. The server is not rolled back.")}
+        hint={tr(DEVICE_RESTORE.replaces)}
         action={<Button variant="secondary" onClick={() => fileRef.current?.click()} disabled={operation !== null}>
           {operation === "import" ? tr("Importing…") : tr("Choose file…")}
         </Button>}
@@ -221,8 +225,9 @@ function MarkdownExportWidget(_: { ctx: SettingContext }) {
   const tr = useT();
   return (
     <DataRow
+      opens
       title={tr("Export as Markdown")}
-      hint={tr("For Obsidian, Logseq or any text editor.")}
+      hint={tr(MARKDOWN_EXPORT.for)}
       action={<Link className={buttonClass("secondary")} href={markdownExportUrl()} download="onden-export.zip">{tr("Export")}</Link>}
     />
   );
@@ -280,9 +285,10 @@ function TagPacksWidget({ ctx }: { ctx: SettingContext }) {
 
   return (
     <DataRow
+      opens
       className="settings-tagpacks"
       title={t("Import a tag pack")}
-      hint={t("Tag packs other people shared")}
+      hint={t(TAG_PACKS.from)}
       action={<Button variant="secondary" className="settings-tagpack-import" onClick={() => fileRef.current?.click()} disabled={busy || !ctx.online}>
         {busy ? t("Installing…") : t("Choose file…")}
       </Button>}
@@ -321,7 +327,7 @@ export const SETTINGS: SettingDef[] = [
     id: "account.identity",
     tab: "account",
     label: "",
-    keywords: ["account", "email", "name", "sync", "saved", "connection", "online", "offline", "backend status", "帳號", "名字", "同步", "連線", "離線"],
+    keywords: ["account", "email", "name", "sync", "saved", "connection", "online", "offline", "backend status", "帳號", "名字", "同步", "連線", "離線", "saving", "儲存"],
     type: "custom",
     component: AccountSetting,
   },
@@ -372,22 +378,12 @@ export const SETTINGS: SettingDef[] = [
   { id: "notes.toolbar", tab: "notes", label: "Editor toolbar", keywords: ["工具列", "格式列"], type: "page", page: "toolbar" },
   { id: "notes.shortcuts", tab: "notes", label: "Keyboard shortcuts", keywords: ["快捷鍵", "按鍵"], desktopOnly: true, type: "page", page: "shortcuts" },
   {
-    // On 外觀: the note font and a way to the 書寫 page, which holds it.
-    id: "appearance.note_font",
-    onThisDevice: true,
-    tab: "appearance",
-    label: "",
-    keywords: ["note font", "font", "typeface", "筆記字體", "字體", "字型"],
-    type: "custom",
-    component: lazyWithReload(() => import("./NoteFontLink")),
-  },
-  {
     // Which buttons the editor's toolbars show, and in what order. The paragraph toolbar's
     // 「編輯工具列…」 opens this row.
     id: "toolbar.layout",
     tab: "toolbar",
     label: "",
-    keywords: ["toolbar", "format bar", "selection", "button", "more", "工具列", "格式列", "選取", "按鈕", "更多", "排序", "變成子筆記", "加標籤", "這段"],
+    keywords: ["toolbar", "format bar", "selection", "button", "more", "工具列", "格式列", "選取", "按鈕", "更多", "排序", "變成子筆記", "加標籤", "這段", "follows your account", "keyboard", "writing", "selected text", "every device", "not lost", "跟著帳號同步", "鍵盤", "寫字", "選取文字", "每台裝置", "不會消失"],
     frame: "own",
     type: "custom",
     component: ToolbarSetting,
@@ -446,6 +442,8 @@ export const SETTINGS: SettingDef[] = [
     label: "",
     // Generic words only: core names no module (test/moduleBoundary.test.ts).
     keywords: ["module", "feature", "import", "turn off", "模組", "功能", "匯入", "引入", "關掉"],
+    // What each feature is, so search finds the list by those words too.
+    says: MODULES.flatMap((m) => m.library.blurb ? [m.library.blurb] : []),
     frame: "own",
     type: "custom",
     component: ModulesSetting,
@@ -474,7 +472,7 @@ export const SETTINGS: SettingDef[] = [
     tab: "language",
     section: "Date and time",
     label: "",
-    keywords: ["time zone", "timezone", "travel", "today", "date", "時區", "旅行", "今天", "日期", "時間"],
+    keywords: ["time zone", "timezone", "travel", "today", "date", "時區", "旅行", "今天", "日期", "時間", "travelling", "default", "not chosen", "預設", "還沒選過", "ask me when this device's time zone differs", "裝置時區不同時問我"],
     type: "custom",
     component: TimeSetting,
   },
@@ -484,19 +482,21 @@ export const SETTINGS: SettingDef[] = [
     tab: "language",
     section: "Date and time",
     label: "",
-    keywords: ["day start", "midnight", "late", "stay up", "換日", "一天從幾點開始", "熬夜", "凌晨"],
+    keywords: ["day start", "midnight", "late", "stay up", "換日", "一天從幾點開始", "熬夜", "凌晨", "day before", "前一天", "when the day starts"],
     type: "custom",
     component: DayStartSetting,
   },
 
-  // ── Notifications ──
+  // ── Reminders ──
   {
     id: "notifications.push",
     onThisDevice: true,
+    // The row's name says it is this device's, so its card needs no heading.
+    namesDeviceInList: true,
     tab: "language",
-    section: "Notifications",
     label: "",
-    keywords: ["reminder", "notification", "lock screen", "push", "提醒", "通知", "鎖屏", "推播"],
+    keywords: ["reminder", "notification", "lock screen", "push", "task", "on time", "screen is locked", "app is closed", "server", "提醒", "通知", "鎖屏", "推播", "任務", "準時", "螢幕鎖住", "沒開", "伺服器", "notifications", "lock-screen reminders", "鎖屏提醒"],
+    show: (ctx) => ctx.hasPushReminders === true,
     type: "custom",
     component: PushRemindersSetting,
   },
@@ -527,34 +527,36 @@ export const SETTINGS: SettingDef[] = [
   },
 
   // ── Data and backup ──
-  // One line per thing (settings/DataRow.tsx), each widget titles itself, so
-  // the labels here are empty and the section heading is the only group name.
+  // One name per thing (settings/DataRow.tsx `opens`: what it does is in the step it opens), grouped by what the
+  // person wants. Each widget titles itself, so the labels here are empty. `says` lets search find a step by its sentences.
   // Search finds a row by its keywords, which carry its title in both languages.
   {
-    // Draws nothing unless two of the person's devices changed a note before they synced (lib/data noteConflicts): the list is read when the row is drawn.
+    // Listed only when two of the person's devices changed a note before they synced (lib/data noteConflicts).
     id: "data.note_conflicts",
     tab: "data",
-    section: "Backup and export",
     label: "",
-    keywords: ["two versions", "conflict", "兩個版本", "衝突"],
+    keywords: ["two versions", "conflict", "兩個版本", "衝突", "notes with two versions", "有兩個版本的筆記", "backup and export", "備份與匯出"],
+    show: (ctx) => ctx.hasNoteConflicts === true,
     type: "custom",
     component: lazyWithReload(() => import("./NoteConflictsSetting").then((m) => ({ default: m.NoteConflictsSetting }))),
   },
   {
     id: "data.full_backup",
     tab: "data",
-    section: "Backup and export",
+    section: "Back up and restore",
     label: "",
-    keywords: ["full backup", "backup", "restore", "zip", "download", "完整備份", "備份", "還原", "下載"],
+    keywords: ["full backup", "backup", "restore", "zip", "download", "完整備份", "備份", "還原", "下載", "include version history", "包含版本歷史", "backup and export", "備份與匯出"],
+    says: Object.values(FULL_BACKUP),
     type: "custom",
     component: FullBackupDownload,
   },
   {
     id: "data.full_backup_restore",
     tab: "data",
-    section: "Backup and export",
+    section: "Back up and restore",
     label: "",
-    keywords: ["restore from a backup", "backup", "restore", "zip", "merge", "從備份還原", "備份", "還原", "合併"],
+    keywords: ["restore from a backup", "backup", "restore", "zip", "merge", "從備份還原", "備份", "還原", "合併", "backup and export", "備份與匯出"],
+    says: Object.values(RESTORE_BACKUP),
     type: "custom",
     component: FullBackupRestore,
   },
@@ -562,20 +564,23 @@ export const SETTINGS: SettingDef[] = [
     // Only the owner: the file holds every note. The browser version also lists the other half (BringSetting) while it is still empty.
     id: "data.device_file",
     tab: "data",
-    section: "Backup and export",
+    section: "Move to another device",
     label: "",
-    keywords: ["another device", "new device", "另一台裝置", "新裝置"],
+    keywords: ["another device", "new device", "另一台裝置", "新裝置", "take your notes to another device", "帶到另一台裝置", "backup and export", "備份與匯出"],
     ownerOnly: true,
+    says: Object.values(DEVICE_FILE),
     type: "custom",
     component: lazyWithReload(() => import("./DeviceFileSetting").then((m) => ({ default: m.DeviceFileSetting }))),
   },
   {
     id: "data.bring_notes",
     tab: "data",
-    section: "Backup and export",
+    section: "Move to another device",
     label: "",
-    keywords: ["bring notes", "another device", "從另一台裝置帶過來"],
+    keywords: ["bring notes", "another device", "從另一台裝置帶過來", "bring notes from another device", "backup and export", "備份與匯出"],
     ownerOnly: true,
+    says: Object.values(BRING_NOTES),
+    show: (ctx) => ctx.canBringNotes === true,
     type: "custom",
     component: lazyWithReload(() => import("./BringSetting").then((m) => ({ default: m.BringSetting }))),
   },
@@ -584,11 +589,12 @@ export const SETTINGS: SettingDef[] = [
     // the desktop app, or the feature switched off: backend routes/peer.ts); SettingsModal asks that once (useJoinScreenHere).
     id: "data.join_devices",
     tab: "data",
-    section: "Backup and export",
+    section: "Move to another device",
     label: "",
-    keywords: ["join your devices", "devices", "server", "sync", "加入我的裝置", "我的裝置", "伺服器", "同步"],
+    keywords: ["join your devices", "devices", "server", "sync", "加入我的裝置", "我的裝置", "伺服器", "同步", "backup and export", "備份與匯出"],
     ...joinRow,
     ownerOnly: true,
+    says: Object.values(JOIN),
     type: "custom",
   },
   {
@@ -596,9 +602,9 @@ export const SETTINGS: SettingDef[] = [
     // own row is the join screen above); SettingsModal asks that once (useDevicesListHere).
     id: "data.my_devices",
     tab: "data",
-    section: "Backup and export",
+    section: "Move to another device",
     label: "",
-    keywords: ["my devices", "devices", "remove device", "sync", "我的裝置", "裝置", "移除", "同步"],
+    keywords: ["my devices", "devices", "remove device", "sync", "我的裝置", "裝置", "移除", "同步", "backup and export", "備份與匯出"],
     // the server's list, or on one of the owner's devices the same list asked through it (settings/MyDevicesSetting.tsx)
     ...devicesRow,
     ownerOnly: true,
@@ -607,9 +613,10 @@ export const SETTINGS: SettingDef[] = [
   {
     id: "data.export",
     tab: "data",
-    section: "Backup and export",
+    section: "Import and export",
     label: "",
-    keywords: ["export as Markdown", "export", "Markdown", "Obsidian", "Logseq", "zip", "匯出", "下載"],
+    keywords: ["export as Markdown", "export", "Markdown", "Obsidian", "Logseq", "zip", "匯出", "下載", "匯出成 Markdown", "backup and export", "備份與匯出"],
+    says: Object.values(MARKDOWN_EXPORT),
     type: "custom",
     component: MarkdownExportWidget,
   },
@@ -620,9 +627,10 @@ export const SETTINGS: SettingDef[] = [
   {
     id: "data.import_tag_packs",
     tab: "data",
-    section: "Import",
+    section: "Import and export",
     label: "",
-    keywords: ["import a tag pack", "tag pack", "TagPack", "JSON", "tagpack.json", "匯入", "標籤包"],
+    keywords: ["import a tag pack", "tag pack", "TagPack", "JSON", "tagpack.json", "匯入", "標籤包", "匯入標籤包"],
+    says: Object.values(TAG_PACKS),
     type: "custom",
     component: TagPacksWidget,
   },
@@ -633,8 +641,10 @@ export const SETTINGS: SettingDef[] = [
     id: "data.location",
     onThisDevice: true,
     tab: "data",
+    section: DEVICE_COPY_SECTION,
     label: "",
-    keywords: ["where your notes are kept", "storage", "folder", "browser", "local", "儲存", "資料夾", "瀏覽器", "本機", "存在"],
+    keywords: ["where your notes are kept", "storage", "folder", "browser", "local", "儲存", "資料夾", "瀏覽器", "本機", "存在", "筆記存在哪"],
+    says: Object.values(STORAGE),
     type: "custom",
     component: StorageLocationWidget,
   },
@@ -642,8 +652,10 @@ export const SETTINGS: SettingDef[] = [
     id: "data.backup",
     onThisDevice: true,
     tab: "data",
+    section: DEVICE_COPY_SECTION,
     label: "",
-    keywords: ["device copy", "sqlite", "database", "download", "backup", "這台裝置的副本", "副本", "備份", "資料庫"],
+    keywords: ["device copy", "sqlite", "database", "download", "backup", "這台裝置的副本", "副本", "備份", "資料庫", "download this device's copy", "下載這台裝置的副本"],
+    says: Object.values(DEVICE_DOWNLOAD),
     type: "custom",
     component: SqliteBackupWidget,
   },
@@ -651,9 +663,11 @@ export const SETTINGS: SettingDef[] = [
     id: "data.backup_restore",
     onThisDevice: true,
     tab: "data",
+    section: DEVICE_COPY_SECTION,
     label: "",
-    keywords: ["device copy", "sqlite", "database", "restore", "replace", "reset", "overwrite", "這台裝置的副本", "副本", "還原", "資料庫", "重設", "覆蓋"],
+    keywords: ["device copy", "sqlite", "database", "restore", "replace", "reset", "overwrite", "這台裝置的副本", "副本", "還原", "資料庫", "重設", "覆蓋", "restore this device's copy", "還原這台裝置的副本"],
     danger: true,
+    says: Object.values(DEVICE_RESTORE),
     type: "custom",
     component: SqliteRestoreWidget,
   },
@@ -682,9 +696,11 @@ export const SETTINGS: SettingDef[] = [
   {
     id: "system.failed_jobs",
     tab: "about",
-    label: "Failed background jobs",
-    keywords: ["failed", "error", "retry", "outbox", "backup", "index", "失敗", "錯誤", "重試", "背景工作", "系統狀態"],
+    // The widget titles itself, and draws nothing while nothing failed.
+    label: "",
+    keywords: ["failed background jobs", "failed", "error", "retry", "outbox", "backup", "website deploy", "index", "after a day of retries", "running normally", "失敗的背景工作", "失敗", "錯誤", "重試", "背景工作", "系統狀態", "網站部署", "搜尋索引", "正常"],
     ownerOnly: true,
+    show: (ctx) => ctx.hasFailedJobs === true,
     type: "custom",
     component: SystemStatusSetting,
   },
@@ -696,7 +712,7 @@ export const SETTINGS: SettingDef[] = [
     id: "note.local_font",
     tab: "notes",
     label: "",
-    keywords: ["font", "installed", "local", "computer", "字型", "字體", "電腦", "本機字型", "已安裝"],
+    keywords: ["font", "installed", "local", "computer", "字型", "字體", "電腦", "本機字型", "已安裝", "other fonts on this computer", "電腦裡的其他字型"],
     show: () => canListInstalledFonts(),
     type: "custom",
     component: lazyWithReload(() => import("./LocalFontSetting")),

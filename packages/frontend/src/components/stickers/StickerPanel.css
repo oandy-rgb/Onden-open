@@ -15,3 +15,6 @@
 .sticker-pickbar { display: flex; align-items: center; gap: var(--ac-space-2); flex: none; }
 .sticker-pickbar-count { flex: 1 1 auto; color: var(--ac-muted); font-size: var(--ac-fs-small); }
 .sticker-drag-hint { margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-small); }
+.sticker-panel[data-file-over] { background: var(--ac-accent-soft); }
+.sticker-notice { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-2); flex: none; font-size: var(--ac-fs-small); }
+.sticker-popover--away { visibility: hidden; }

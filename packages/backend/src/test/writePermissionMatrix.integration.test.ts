@@ -194,6 +194,7 @@ const BODY_FILL: Record<string, BodyFill> = {
   "POST /api/tasks/focus/:id/end": json(() => ({})),
   "PATCH /api/tasks/focus/:id": json(() => ({ note: "wpm" })),
   "POST /api/stickers": json(() => ({ id: randomUUID(), name: `wpm-${STAMP}`, content: { box: { w: 1, h: 1 }, ink: { strokes: [{ id: "s", points: [[0, 0], [1, 1]], color: "#000000", size: 1, toolId: "pen" }], shapes: [] }, texts: [], images: [] } })),
+  "POST /api/stickers/import": json(() => ({ id: randomUUID(), library: `wpm-${STAMP}`, file: "wpm.excalidrawlib", licence: "unknown", items: [{ key: "a", name: `wpm-${STAMP}`, content: { box: { w: 1, h: 1 }, ink: { strokes: [{ id: "s", points: [[0, 0], [1, 1]], color: "#000000", size: 1, toolId: "pen" }], shapes: [] }, texts: [] } }] })),
   "PATCH /api/stickers/:id": json(() => ({ name: `wpm-${STAMP}` })),
   "POST /api/stickers/:id/delete": none,
   "POST /api/stickers/:id/put-back": none,
@@ -419,6 +420,10 @@ const ALLOW: Record<string, Allow> = {
   },
   "POST /api/stickers": {
     reason: "saves a sticker into the caller's OWN list (personal, no space); it names no note, space or other member (another person's id answers 404 on every other sticker route)",
+    may2xx: [...MEMBERS],
+  },
+  "POST /api/stickers/import": {
+    reason: "saves a library's stickers into the caller's OWN list (personal, no space); it names no note, space or other member, and its ids are derived from the caller's actor id",
     may2xx: [...MEMBERS],
   },
   "POST /api/tasks/focus": {

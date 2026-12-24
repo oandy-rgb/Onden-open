@@ -121,6 +121,20 @@ export function activeElement(): Element | null {
   return document.activeElement;
 }
 
+/** Asked of an editor that knows where its caret is (the note editor: lib/editorKeyboard). It takes the focus itself and
+ *  cancels the event; `detail` is the point the person has since pointed at, or null. */
+export const FOCUS_KEEPING_CARET = "onden:focus-keeping-caret";
+
+/**
+ * The one way a script gives focus back to a field a person was writing in, with the caret where they were, or at the
+ * point they have since pointed at. A plain `focus()` on an editable that is not a form field puts the browser's caret
+ * at its very start, and the editor takes that as the person's: the rest of their sentence lands there. An editor that
+ * owns its caret places it from its own state, which has followed every change made meanwhile (another person's too).
+ */
+export function focusKeepingCaret(el: HTMLElement, at: { x: number; y: number } | null): void {
+  if (el.dispatchEvent(new CustomEvent(FOCUS_KEEPING_CARET, { detail: at, cancelable: true }))) el.focus({ preventScroll: true });
+}
+
 /** Whether `el` is `<body>` (nothing specific has focus or is the target). */
 export function isBody(el: EventTarget | Element | null): boolean {
   return el === document.body;

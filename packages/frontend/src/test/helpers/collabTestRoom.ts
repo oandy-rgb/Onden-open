@@ -18,6 +18,7 @@ export class TestRoom {
   /** Make the next calls fail like this. */
   failSend: "offline" | "behind" | "refused" | "gone" | null = null;
   failJoin = false;
+  private stored = 0;
   private clients = 0;
   private seenKeys = new Map<string, number>();
 
@@ -46,7 +47,7 @@ export class TestRoom {
   }
 
   /** The note is stored up to the room's current version. */
-  saved(): void { this.emit({ kind: "saved", version: this.engine.version }); }
+  saved(): void { this.stored = this.engine.version; this.emit({ kind: "saved", version: this.stored }); }
 
   participants(): CollabParticipant[] {
     return [...this.streams.keys()].map((id, i) => ({ client_id: id, name: id, slot: i, can_edit: true }));
@@ -86,6 +87,8 @@ export class TestRoom {
           const frame: CollabFrame = { kind: "updates", from: since, updates: missed.map((u) => ({ client_id: u.clientID, changes: u.changes.toJSON() })) };
           if (this.held) stream.pending.push(frame); else handlers.frame(frame);
         }
+        // as the server does when a stream opens (rooms.ts attachStream)
+        if (this.stored > 0) this.emit({ kind: "saved", version: this.stored }, clientId);
         return () => { if (this.streams.get(clientId) === stream) this.streams.delete(clientId); };
       },
       newBatchKey: () => `key-${++keys}`,

@@ -348,3 +348,4 @@ export const MODULE_SETTINGS = [
 /** Writing a passage or a line into a note is the reading module's own mechanism (rss/rssQuote);
  *  side by side (components/splitView) uses it too. Loaded on use, outside the boot JS. */
 export { loadRssQuote } from "./rss";
+export { StickerLibraryDialog } from "./importers";

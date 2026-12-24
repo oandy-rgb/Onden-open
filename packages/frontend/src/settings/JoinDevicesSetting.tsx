@@ -15,6 +15,7 @@ import { warnBeforeLeaving } from "../lib/pageHide";
 import { hostCan, hostKind } from "../lib/hostCapabilities";
 import { Button, FieldError, Modal } from "../components/ui";
 import { DataRow } from "./DataRow";
+import { JOIN } from "./dataSentences";
 import { PairingCode } from "./PairingCode";
 import { ServerAddressFields } from "./ServerAddressFields";
 import { DutyLine, HubWayBack, RejoinDifferences } from "./HubWayBack";
@@ -89,13 +90,10 @@ export function JoinDevicesSetting() {
   }
   return (
     <DataRow
+      opens
       title={title}
-      hint={computer
-        ? tr("Makes this computer one of your devices: it takes a copy of all the notes of your server.")
-        : tr("Makes this device one of your devices: it takes a copy of all the notes of your server.")}
-      note={computer
-        ? tr("This computer must have no notes of its own: after joining, what is on it is your server's notes. Attachments are copied after the notes.")
-        : tr("This device must have no notes of its own here: after joining, what is on it is your server's notes. Attachments are copied after the notes.")}
+      hint={tr(computer ? JOIN.computerJoins : JOIN.deviceJoins)}
+      note={tr(computer ? JOIN.computerEmpty : JOIN.deviceEmpty)}
       action={<Button type="button" variant="secondary" onClick={() => setOpen(true)}>{tr("Join your devices…")}</Button>}
     >
       {open && (

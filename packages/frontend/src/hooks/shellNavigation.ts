@@ -214,7 +214,7 @@ export type ShellNavigation = {
   unpinned: NavDestination[];
   /** The phone's 「更多」: every candidate the bottom bar does not show, in
    *  default order. It is `unpinned` plus the entries pinned only past the
-   *  phone's cut (「電腦才顯示」), which would otherwise have no way in. */
+   *  phone's cut (pinned on the computer's bar only), which would otherwise have no way in. */
   phoneMore: NavDestination[];
   /** The phone bar's entries after 筆記 (捕捉 and 更多 are the bar's own). */
   phoneBar: NavDestination[];

@@ -47,11 +47,12 @@ migration 只能往前：回退映像不會讓資料庫退回去。所以安全�
 
 - 跑 `scripts/upgrade-drill.sh`（Docker），基準預設是最新的 `v*` tag；還沒有任何發布版本時用腳本裡的 `BASELINE_COMMIT`。
   第一個正式 tag 出現後它會自動改用該 tag，不需改腳本；之後每個發布前都對「上一個 tag」跑一次。
-- 動了升級／回退腳本：`scripts/upgrade-selftest.sh`（假 docker，不需 Docker 與 Postgres）。
+- 動了升級／回退腳本：`scripts/upgrade-selftest.sh`（假 docker）與 `scripts/deploy-rollback-selftest.sh`（假 ssh 與 docker，VPS 的回退），都不需 Docker 與 Postgres。
 - 動了拒絕啟動邏輯：`cd packages/backend && npx vitest run src/test/migrationNewerDb.test.ts`（資料庫部分需 `*_test` 資料庫）。
 - release notes 列出：新增的 migration 編號、是否有破壞性變更、是否需要先升到哪個版本。
 
 ## 與 VPS 部署的關係
 
 擁有者自己的 VPS 流程（[deploy.md](deploy.md)）不經過 `upgrade.sh`，但同樣受拒絕啟動保護：
-回滾映像後若資料庫已含新 migration，舊後端會拒絕啟動；要先用部署前備份還原資料，再切回舊映像（deploy.md「回滾」）。
+回滾映像後若資料庫已含新 migration，舊後端會拒絕啟動；順序是**先切回舊映像，再用部署前備份還原資料**，最後檢查（deploy.md「回滾」；
+`deploy-vps.sh rollback` 會印出這幾步）。升級期間不要讓兩個 backend 同時開著同一個資料庫。

@@ -6,6 +6,7 @@
 // HTML, so a tolerant tokenizer + tree walk covers them without a parser
 // dependency. Anything unrecognised keeps its text and loses its markup.
 
+import { highest } from "@onden/markdown/contract";
 import { decodeHtmlEntities, isHttpUrl } from "@onden/markdown";
 import { endWithoutUnfinishedTag } from "./sanitize.js";
 
@@ -174,7 +175,7 @@ function table(el: El, ctx: Ctx): string {
   const cells = rows.map((r) => r.children
     .filter((c): c is El => typeof c !== "string" && (c.tag === "td" || c.tag === "th"))
     .map((c) => inline(c.children, ctx).trim().replace(/\|/g, "\\|").replace(/\n+/g, " ")));
-  const width = Math.max(...cells.map((r) => r.length));
+  const width = highest(0, cells.map((r) => r.length));
   if (width === 0) return "";
   const line = (r: string[]) => `| ${Array.from({ length: width }, (_, i) => r[i] ?? "").join(" | ")} |`;
   return [line(cells[0]), `| ${Array(width).fill("---").join(" | ")} |`, ...cells.slice(1).map(line)].join("\n");

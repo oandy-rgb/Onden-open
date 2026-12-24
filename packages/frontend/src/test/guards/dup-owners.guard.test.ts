@@ -93,7 +93,7 @@ describe("filtering by title is matched in one place", () => {
   it("only ranked lists call matchTitle / rankByTitle; filters call containsTitle", () => {
     const uses = findUses(files, /\b(?:matchTitle|rankByTitle)\(/, [
       "lib/noteSearch.ts", "components/CommandPalette.tsx", "lib/wikilinkTargets.ts", "hooks/useCommandPalette.ts",
-      "lib/editorCompletion.ts", "lib/blockRefSearch.ts", "modules/daily/DayNoteParentSetting.tsx",
+      "lib/editorCompletion.ts", "lib/blockRefSearch.ts", "components/PlacePicker.tsx",
     ]);
     expect(uses, entryHint("title-match")).toEqual([]);
   });

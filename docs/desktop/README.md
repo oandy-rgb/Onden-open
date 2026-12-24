@@ -27,7 +27,8 @@ Electron 主程序（packages/desktop/src/main.mjs）
 - **同源**：視窗載入的網址就是 API 的網址，不需要 CORS；登入 cookie、來源檢查（`BETTER_AUTH_URL`、`CORS_ORIGIN`）都指向它。
 - **埠盡量固定**：瀏覽器端的本機資料（IndexedDB、離線佇列）綁 origin（含埠）。第一次選好的埠記在 `desktop.json`，之後優先用同一個；被別的程式占走才換，換了就像換一台電腦（本機副本重新同步）。
 - **子程序用 `child_process.fork`**（`ELECTRON_RUN_AS_NODE`），不用 `utilityProcess`：行為與普通 `node serverEntry.mjs` 相同，開發與測試不需要 Electron；有 IPC，Windows 也能「請它關資料庫再離開」。
-- **乾淨關閉**：後端本身沒有 SIGTERM 處理。`serverEntry.mjs` 先裝好關閉處理（先 `db.pool.end()`：等提交後的背景寫入做完再關資料庫，見後端 `dbClose.ts`；然後離開）再載入既有的 `server.js`，所以後端程式碼沒動。關掉視窗 → 請後端關好 → 退出；8 秒內沒結束才強制結束。結束後的連線池不可再用（`PglitePool` 拒絕而不是悄悄重開資料庫）。測試：`packages/desktop/test/shutdown.test.mjs` 用真正的 `serverEntry.mjs` 起後端、排一個提交後的派發工作、送同一則 shutdown 訊息，檢查正常結束、工作做完、重開後資料還在、連線池結束後的寫入被拒絕（需要後端已建好；`desktop:check` 打包後會跑）。
+- **乾淨關閉**：後端本身沒有 SIGTERM 處理。`serverEntry.mjs` 先裝好關閉處理（先 `db.pool.end()`：等提交後的背景寫入做完再關資料庫，見後端 `dbClose.ts`；然後離開）再載入既有的 `server.js`，所以後端程式碼沒動。關掉視窗 → 視窗真的關了 → 請後端關好 → 退出；8 秒內沒結束才強制結束。結束後的連線池不可再用（`PglitePool` 拒絕而不是悄悄重開資料庫）。測試：`packages/desktop/test/shutdown.test.mjs` 用真正的 `serverEntry.mjs` 起後端、排一個提交後的派發工作、送同一則 shutdown 訊息，檢查正常結束、工作做完、重開後資料還在、連線池結束後的寫入被拒絕（需要後端已建好；`desktop:check` 打包後會跑）。
+- **離開前詢問**（`src/leaving.mjs`，「App 怎麼離開」只在這裡）：頁面擋下 `beforeunload` 時 Electron 只會默默取消，所以外殼問「留下／離開」（預設與 Esc 是留下）；要不要擋由頁面決定。關視窗、結束、重新整理走同一條；「這台重新加入」的重新開啟與選單的還原先關視窗（`leaveThen`），關成了才停後端。後端一律等視窗關掉才停，所以按「留下」之後照常能存。自己出錯時的結束（後端停了、啟動失敗）不問。測試：`packages/desktop/test/leaving.mjs`（真的 Electron，`npm run test:leaving`）。
 - **安全**：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`；不動 `webSecurity`。有一個 preload（`src/preload.cjs`），只用 `contextBridge` 對網頁暴露 `window.ondenDesktop.ai`（見下一節「AI 橋」），沒有通用的 `invoke`／`send`，網頁拿不到 `ipcRenderer`。外部連結用系統瀏覽器開，視窗不會被導到別的網址；只放行剪貼簿、通知、全螢幕權限；網頁伺服器檢查 `Host`（防 DNS rebinding）並蓋掉用戶端自帶的 `X-Real-IP`；只允許一個實例（再雙擊會把原視窗叫到前面）。
 
 ### AI 橋：用這台電腦上的 AI 回答
@@ -110,7 +111,7 @@ npm run desktop:dev         # 整理 stage/ 後用 `electron .` 開視窗（前�
 
 ```bash
 npm run desktop:test     # 不需要 Electron：資料夾與金鑰、找埠、靜態檔＋代理（node --test，1 秒）
-npm run desktop:check    # 一個指令：裝依賴 → 打包（linux-unpacked）→ desktop:test → 打包版冒煙（PR 用這個）
+npm run desktop:check    # 一個指令：裝依賴 → 離開前詢問 → 打包（linux-unpacked）→ desktop:test → 打包版冒煙（PR 用這個）
 npm run desktop:pack     # 只打包到 packages/desktop/release/linux-unpacked（不做 AppImage）
 npm run desktop:smoke    # 真的 Electron（xvfb-run）：啟動 → 建帳號 → 新增筆記 → 上傳圖片 → 關掉重開 → 筆記還在、仍登入
 node packages/desktop/test/smoke.mjs --app <打包後的執行檔>   # 測打包版（複製到 repo 外面測，才不會偷用 repo 的 node_modules）

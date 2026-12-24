@@ -81,11 +81,11 @@ const BUILDS: { id: string; why: string; emitted: Set<string> }[] = [
 /** Files the source names that a build does not need, with the reason. Only the browser version has any. */
 // ratchet:list RUNTIME_FILE_NOT_NEEDED
 const NOT_NEEDED: [build: string, file: string, reason: string][] = [
-  ["browser", "sw.js", "the web page (pages/index.astro) registers it for offline use; the browser version has nothing to cache offline (its page and backend are the same files) and registers media-sw.js instead"],
+  ["browser", "sw.js", "the web page (pages/index.astro) registers it for offline use; the browser version keeps its whole program with its own worker, media-sw.js (scripts/browserProgram.mjs), and does not register this one"],
 ];
 // Files the browser version fetches next to its page, and where each one comes from.
 const EMITTED_BY_BROWSER_BUILD: Record<string, { from: string; names: string }> = {
-  "media-sw.js": { from: "vite.browser.config.ts", names: "media-sw.js" },
+  "media-sw.js": { from: "scripts/browserProgram.mjs", names: "media-sw.js" },
   "worker.js": { from: "scripts/build-browser.mjs", names: "worker.js" },
   "build.json": { from: "scripts/build-browser.mjs", names: "build.json" },
 };
@@ -137,6 +137,5 @@ describe("every file the app loads by address is in every build", () => {
     for (const [file, { from, names }] of Object.entries(EMITTED_BY_BROWSER_BUILD)) {
       expect(read(`${from.startsWith("scripts/") ? "../../" : ""}${from}`), `${from} no longer names ${file}`).toContain(names);
     }
-    expect(emittedByPlugins(browserConfigObject)).toContain("media-sw.js");
   });
 });

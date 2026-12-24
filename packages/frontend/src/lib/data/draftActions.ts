@@ -22,10 +22,10 @@ import { flushLocalDbSync } from "../localDb";
 import { runsWithoutLocalCopy } from "../localCopyState";
 import { setBeforeChunkReload } from "../lazyWithReload";
 import { WriteActionError, WriteStorageError, classifyWriteFailure } from "./writeErrors";
-import { getReplayRejectionRevision, type WriteRequest } from "./writeQueue";
+import { type WriteRequest } from "./writeQueue";
 import { draftJournal } from "./draftJournal";
 import { noteSizeProblem } from "@onden/markdown";
-import { getRecoveryWrites, recoveryHolding, settleRefusedNoteText } from "./writeRecovery";
+import { getRecoveryWrites, recoveryHolding, settleRefusedNoteText, getQueuedToRecoveryRevision } from "./writeRecovery";
 import { getPendingCount, onPendingWritesChange } from "./syncStatus";
 import { targetsEntity } from "../pendingWriteTargets";
 import {
@@ -272,10 +272,26 @@ export function isBodyInUse(nodeId: string): boolean {
 // It lasts until the queue holding it drains: then its outcome is decided once
 // (an accepted replay ends it; a refused one stays "rejected" until the note is
 // saved directly), so a later queued write or refusal is not read as its own.
-type QueueReceipt = { rejections: number; earlier: Set<string>; refused?: true };
+// `before` is what the server held when the first write still waiting was made: a retry of a refused one starts there.
+// `sent` is the text of the newest such write: a refused receipt lasts only while the editor still builds on it.
+type QueueReceipt = { recovered: number; earlier: Set<string>; before: MergeBase; sent: { markdown: string; title: string }; refused?: true };
 let queuedDrafts = new Map<string, QueueReceipt>();
+
+/** The note's queue receipt. A refused one ends once other text (the server's, another device's) replaced the refused
+ *  text the editor builds on: a retry would send that text from an older base, and the merge would double it or bring
+ *  back what was deleted. The words of this device stay in recovery. */
+function receiptFor(nodeId: string): QueueReceipt | undefined {
+  const receipt = queuedDrafts.get(nodeId);
+  const base = bases.get(nodeId), node = getNode(nodeId);
+  if (!receipt?.refused || !base || (node && nodeNeedsBody(node))) return receipt;
+  const { markdown, title } = receipt.sent;
+  if (base.markdown === markdown && (title.trim() === "" || base.title === title)) return receipt;
+  queuedDrafts.delete(nodeId);
+  return undefined;
+}
+
 const draftStatusFor = (id: string | undefined) => {
-  const receipt = id ? queuedDrafts.get(id) : undefined;
+  const receipt = id ? receiptFor(id) : undefined;
   return !receipt ? (id && rooms?.get(id)?.status) || "saved" : receipt.refused ? "rejected" : "queued";
 };
 let stopWatchingDrain: (() => void) | null = null;
@@ -293,7 +309,7 @@ function settleDrainedReceipts(): void {
     const outcome = queuedDraftOutcome(nodeId);
     if (outcome === "saved") queuedDrafts.delete(nodeId);
     const draft = open.get(nodeId);
-    if (draft?.saveStatus === "queued") publish(draft, outcome);
+    if (draft?.saveStatus === "queued") publish(draft, outcome === "saved" ? outcome : draftStatusFor(nodeId));
   }
   if ([...queuedDrafts.values()].every((receipt) => receipt.refused)) { stopWatchingDrain?.(); stopWatchingDrain = null; }
 }
@@ -304,17 +320,17 @@ const refusedWritesTo = (nodeId: string) => getRecoveryWrites()
   .map((write) => write.id);
 
 /** What a "queued" draft became once the offline queue has drained: "saved"
- *  unless a replay was refused since it was queued AND that refusal is a write
- *  to this note that was not in recovery when the draft was queued (its input
- *  is then in recovery, not on the server). A drained queue alone never means
- *  saved: refused replays leave it too. A refusal sticks: dismissing the
+ *  unless a queued write went to recovery since it was queued (refused, or
+ *  stuck and moved there) AND it is a write to this note that was not in
+ *  recovery when the draft was queued (its input is then in recovery, not on
+ *  the server). A drained queue alone never means saved. "rejected" sticks: dismissing the
  *  recovery copy later does not turn it into "saved". */
 export function queuedDraftOutcome(nodeId: string): "saved" | "rejected" {
   const queuedDraft = queuedDrafts.get(nodeId);
   if (!queuedDraft) return "rejected";
   if (queuedDraft.refused) return "rejected";
   const earlier = queuedDraft.earlier;
-  if (getReplayRejectionRevision() !== queuedDraft.rejections && refusedWritesTo(nodeId).some((id) => !earlier.has(id))) {
+  if (getQueuedToRecoveryRevision() !== queuedDraft.recovered && refusedWritesTo(nodeId).some((id) => !earlier.has(id))) {
     queuedDraft.refused = true;
     return "rejected";
   }
@@ -436,7 +452,16 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
   editorSaves.set(nodeId, (editorSaves.get(nodeId) ?? 0) + 1);
   const send = async (): Promise<boolean> => {
     const keepalive = !!opts.keepalive;
-    const base: MergeBase | undefined = previous && earlier ? earlier : bases.get(nodeId);
+    let base: MergeBase | undefined = previous && earlier ? earlier : bases.get(nodeId);
+    // A retry of a queued write that went to recovery: the server may not have the text this draft is based on. Sent even
+    // when nothing was typed since. While recovery holds that text, the write queue sends it from the base that refused
+    // save had (writeRecovery.ts withoutRefusedBase); once discarded, from `before`. Either way a server that did store
+    // it sees the change it already has, and keeps one copy.
+    const receipt = opts.retryRejected ? receiptFor(nodeId) : undefined;
+    const unsaved = receipt?.refused ? receipt.before : undefined;
+    if (unsaved) {
+      base = base && recoveryHolding(nodeId, { markdown: base.markdown }) ? { ...base, title: unsaved.title } : unsaved;
+    }
     let saved: ContentNode;
     let queued: boolean;
     let deduped = false;
@@ -446,7 +471,7 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
       // Typed and typed back: the draft is the text the server already has
       // (the base), so there is nothing to save, and a send would be a history
       // point whose text did not change. A forced save (⌘S) lands here too.
-      if (!sendsTitle && (pending.roomTitle || pending.draft === (base?.markdown ?? pending.node.markdown ?? ""))) {
+      if (!unsaved && !sendsTitle && (pending.roomTitle || pending.draft === (base?.markdown ?? pending.node.markdown ?? ""))) {
         void kept?.drop();
         if (stillVisible() && d.revision === revision) publish(d, draftStatusFor(nodeId));
         return true;
@@ -471,7 +496,12 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
     // nothing newer is unsent or in flight, this save's outcome is still the status.
     const current = open.get(nodeId);
     if (receipts !== queuedDrafts) return true; // The page was reset while the writer was settling.
-    if (queued) rememberQueuedDraft(nodeId, { rejections: getReplayRejectionRevision(), earlier: new Set(refusedWritesTo(nodeId)) });
+    if (queued) rememberQueuedDraft(nodeId, {
+      recovered: getQueuedToRecoveryRevision(), earlier: new Set(refusedWritesTo(nodeId)),
+      before: receipts.get(nodeId)?.before ?? base ?? baseOf(nodeId, pending.node.markdown ?? "", pending.node.title ?? ""),
+      // A room keeps the body itself, so the editor's base does not change with a title save.
+      sent: { markdown: pending.roomTitle ? bases.get(nodeId)?.markdown ?? "" : pending.draft, title: pending.title },
+    });
     else receipts.delete(nodeId);
     if (current && !current.pending && current.saveStatus === "saving" && editorSaves.get(nodeId) === 1) {
       publish(current, queued ? "queued" : draftStatusFor(nodeId));

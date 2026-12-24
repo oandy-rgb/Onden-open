@@ -202,8 +202,13 @@ export const winnerOf = (unit: Unit): Cell => unit[0]!;
  *               generations beside the shown ones (their rescue, the writes waiting for their creation; dbUnits.ts shownGenerationFirst), so a node that took a
  *               new generation holds them as the node that made it does.
  */
-export type ConflictRule = "keep" | "later-wins" | FurthestShown;
+export type ConflictRule = "keep" | "later-wins" | "written-wins" | FurthestShown;
 /**
+ *   written-wins  as `later-wins`, one head per generation, but a value someone WROTE beats one that only came with a create, whichever of the two is later (the
+ *               owner's decision of 2026-12-24, for stickers: one library file imported on two devices makes the same ids, and the later import must not undo what
+ *               the person did to the first). Two writes, or two creations, go by their stamps. A permanent delete is a write: it beats a creation of its
+ *               generation it never saw, so what it removed cannot come back on one node and not another. The order (written, then `byWinner`) is total and a
+ *               write that covers another still ranks higher, so the merge stays a function of the set of writes.
  *   furthest    every head stays, as under `keep`, but the head shown (the first) is the one `rank` puts furthest forward; heads it does not rank (null) and ties
  *               come after, in winner order. For a value that only ever moves forward (a person's 「這次更新」 read up to, services/actorPrefs.ts FORWARD_ORDER): two
  *               devices that each moved it without seeing the other's move show the further one, not the later-written one (A59). Only the order of the heads
@@ -235,10 +240,17 @@ export function keepsEveryHead(conflicts: TableConflicts | undefined, field: str
   const byField = conflictsByField(conflicts);
   return !!byField && Object.hasOwn(byField, field);
 }
+/** A creation's value for a field, and a creation itself, have seen nothing (`saw` empty; a genesis value too); a write over a row always says what it saw
+ *  (migration 205), and so does a permanent delete. */
+const isWritten = (c: Cell): boolean => c.deleted || Object.keys(c.saw).length > 0;
+const writtenFirst = (a: Cell, b: Cell): number => Number(isWritten(b)) - Number(isWritten(a)) || byWinner(a, b);
 /** The heads a unit keeps under `rule` (largest first, as `maximalHeads` gives them; under `furthest` the furthest first). */
 export function settleHeads(unit: Unit, rule: ConflictRule = "keep"): Unit {
   if (unit.length < 2 || rule === "keep") return unit;
-  if (rule === "later-wins") return unit.filter((c) => !unit.some((o) => o !== c && sameGeneration(o, c) && byWinner(o, c) < 0));
+  if (rule === "later-wins" || rule === "written-wins") {
+    const order = rule === "later-wins" ? byWinner : writtenFirst;
+    return unit.filter((c) => !unit.some((o) => o !== c && sameGeneration(o, c) && order(o, c) < 0));
+  }
   const shown = unit.filter((c) => sameGeneration(c, unit[0]!));
   const rank = (c: Cell): number | null => (c.deleted || c.valueless ? null : rule.furthest(c));
   const ordered = [...shown].sort((a, b) => {

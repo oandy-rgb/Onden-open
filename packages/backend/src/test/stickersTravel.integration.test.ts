@@ -2,7 +2,7 @@
 // from one snapshot:
 //   - a sticker saved before the join comes with the snapshot (rows and stamps);
 //   - a rename on one node and a favourite on the other both stay (two units);
-//   - two renames (or moves) end as the later one on both, in either arrival order, with nothing kept beside it (`conflicts: "later-wins"`);
+//   - two renames (or moves) end as the later one on both, in either arrival order, with nothing kept beside it (`conflicts: "written-wins"`, stickersWrittenWins.integration.test.ts);
 //   - a received sticker whose content no honest version writes, or whose source / licence / author is not text, is refused whole (bundle_malformed), one test
 //     per refusal of checkSticker, and nothing is written.
 import { afterEach, describe, expect, it } from "vitest";

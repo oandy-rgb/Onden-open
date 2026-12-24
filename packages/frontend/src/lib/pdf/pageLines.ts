@@ -3,12 +3,13 @@
 //
 // Runs → lines (a PDF's own text layer, read when the file is added): pdf.js gives runs in reading order and marks the run that ends a
 // line (`eol`); a line also ends where the next run is plainly on another line (its middle is outside this line's band), for a file
-// whose runs carry no marks. A line's text is its runs' text with the space runs squashed; its box is the union of its runs' boxes.
+// whose runs carry no marks. A line's text is its runs' text with the space runs squashed, without
+// what no database holds (storablePdfText: a font without a character map gives U+0000); its box is the union of its runs' boxes.
 //
 // Lines → runs (a scanned page, whose lines were recognised): each line is one run that ends a line, so the 「劃線」 tool
 // (components/pdf/PdfMarkLayer) finds and picks passages on a scanned page with the same code as on a page with a text layer.
 
-import type { PdfLine } from "@onden/markdown/note-pages";
+import { storablePdfText, type PdfLine } from "@onden/markdown/note-pages";
 import type { PageTextItem } from "./locateQuote";
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -30,7 +31,7 @@ export function linesOfItems(items: readonly PageTextItem[]): PdfLine[] {
   let text = "";
   let box: Box | null = null;
   const end = () => {
-    const squashed = text.replace(/\s+/g, " ").trim();
+    const squashed = storablePdfText(text).replace(/\s+/g, " ").trim();
     if (squashed && box) lines.push({ text: squashed, box: [box.x, box.y, box.w, box.h] });
     text = "";
     box = null;

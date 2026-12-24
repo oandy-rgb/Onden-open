@@ -292,9 +292,9 @@ describe.skipIf(!isTestDatabase())("stickers keep the three preconditions of the
     expect(await sharedTriggerProblems("stickers")).toEqual([]);
     expect(await sharedTriggerProblems("rss_staging")).toEqual(["no insert stamp trigger", "no update stamp trigger", "no delete stamp trigger"]);
   });
-  it("an entry in UNIT_SOURCES with its four units, later-wins (negative control: a table that is not carried is not found)", () => {
+  it("an entry in UNIT_SOURCES with its four units, written-wins (negative control: a table that is not carried is not found)", () => {
     expect(inUnitSources("stickers")).toBe(true);
-    expect(UNIT_SOURCES.find((s) => s.table === "stickers")).toMatchObject({ fields: { name: "name", set: "set_name", fav: "favourite", deleted: "deleted_at" }, conflicts: "later-wins" });
+    expect(UNIT_SOURCES.find((s) => s.table === "stickers")).toMatchObject({ fields: { name: "name", set: "set_name", fav: "favourite", deleted: "deleted_at" }, conflicts: "written-wins" });
     expect(inUnitSources("rss_staging")).toBe(false);
   });
   // The control is a key that stays on purpose: rss_staging is derived (each node fetches its own articles), it never travels, so the article's saved

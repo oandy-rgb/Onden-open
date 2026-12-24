@@ -30,6 +30,10 @@ const run = (str: string, x: number, y: number, width: number, hasEOL = false, s
 
 describe("runs → lines (a page's own text layer)", () => {
   const letter = viewportOf([0, 0, 600, 800], 0);
+  it("leaves out what a database cannot hold (a font without a character map gives U+0000), and a line of nothing else", () => {
+    const items = textItemsOf({ items: [run("pi \u0000(a|s)", 60, 700, 30, true), run("\u0000", 60, 680, 5, true), run("\ud83d", 60, 660, 5, true)] }, letter, 1000);
+    expect(linesOfItems(items).map((l) => l.text)).toEqual(["pi (a|s)", "\ufffd"]);
+  });
   it("joins the runs of a line, breaks at a run that ends one, and boxes each line in page units", () => {
     const items = textItemsOf({ items: [run("Hello", 60, 700, 30), run(" ", 90, 700, 3), run("world", 93, 700, 30, true), run("Second line", 60, 680, 66, true)] }, letter, 1000);
     const lines = linesOfItems(items);

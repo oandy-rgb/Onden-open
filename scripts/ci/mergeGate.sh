@@ -30,6 +30,8 @@
 # PR the gate opens and merges. The ledger grows only this way (the guard lane refuses an entry a branch adds). If check 6 fails
 # after the merge, the next train's run still shows the red and records it then.
 # The full-stack e2e is not a required job (it has a known-red baseline): read it before merging a train.
+# Check 1 can also answer 「every red of this run is main's own」 (scripts/ci/mainsOwnLib.mjs, replays by ci.yml's mains-own job);
+# it is switched off (MAINS_OWN_ACCEPTS) and then only says what it would accept. When on, check 7 writes those reds down.
 # A local Claude Code hook refuses a bare `gh pr merge`, so this script is the way PRs get merged.
 # When GitHub refuses a merge that git can do (it happens with mistakes.md insertions), --merge merges origin/main into the
 # PR's branch, pushes, and merges again; only a merge with no conflict at all is done this way, anything else stops.
@@ -86,7 +88,12 @@ else
       || fail "下載不到 run $run 的逐則結果 $aname"
   done <<< "$arts"
   lane_verdict "$run"
-  judged=$(GREEN_RUN_REQUIRED=$GREEN_RUN_REQUIRED GREEN_RUN_WANT=$GREEN_RUN_WANT MUST_FIX_LANE=$work/lane/guard-lane.json MUST_FIX_OUT=$mustfix \
+  # The replays on the merge base (ci.yml job mains-own), when the run made them. Missing or unreadable only means no proof.
+  pid=$(gh api "repos/$PUBLIC/actions/runs/$run/artifacts?per_page=100&name=mains-own" --jq '.artifacts[0].id // empty' 2>/dev/null | head -1)
+  [ -z "$pid" ] || { gh api "repos/$PUBLIC/actions/artifacts/$pid/zip" > "$work/mains-own.zip" 2>/dev/null && unzip -q -o "$work/mains-own.zip" -d "$work/mains-own"; } \
+    || echo "    下載不到重放證明（mains-own），當作沒有" >&2
+  psha=$(gh api "repos/$PUBLIC/actions/runs/$run" --jq .head_sha 2>/dev/null) || psha=''
+  judged=$(MAINS_OWN_SHA=$psha MAINS_OWN_PROOF=$work/mains-own/mains-own.json MAINS_OWN_RUN=$run MAINS_OWN_OUT=$work/record.json GREEN_RUN_REQUIRED=$GREEN_RUN_REQUIRED GREEN_RUN_WANT=$GREEN_RUN_WANT MUST_FIX_LANE=$work/lane/guard-lane.json MUST_FIX_OUT=$mustfix \
     node scripts/ci/knownRedGate.mjs "$tested" "$work/jobs.json" "$work/results" 2>&1) \
     || fail "${tested:0:9} 在公開 CI 的 run $run 不是必要工作全綠，main 已知紅清單與 MUST-FIX 分級也不能放行：
 $judged"
@@ -265,3 +272,23 @@ if [ "$(git show "origin/main:$LEDGER" 2>/dev/null)" != "$(cat "$work/ledger.jso
   echo "merged ${url##*/}（MUST-FIX 帳本）"
 fi
 echo "ok 6  MUST-FIX 帳本跟上這次合併"
+
+# 7. Reds let through as main's own (scripts/ci/mainsOwnLib.mjs; only when its switch is on): into main's known-red list, with seed,
+# run link, issue and the list's own deadline. One more PR, like check 6. If it fails, the next run is still red and proves it again.
+LIST=scripts/ci/known-red-on-main.json
+if [ -f "$work/record.json" ] && [ "$(tr -d ' \n' < "$work/record.json")" != "[]" ]; then
+  GATE_REPO=$PRIVATE node scripts/ci/knownRedGate.mjs record "$work/record.json" "$work/known-red.json" "${prs[@]}" \
+    || fail "已經合併了，但放行的紅沒記進 main 已知紅清單：手動照 run $run 的 mains-own 記一筆"
+  idx=$work/red-index
+  GIT_INDEX_FILE=$idx git read-tree origin/main
+  GIT_INDEX_FILE=$idx git update-index --add --cacheinfo "100644,$(git hash-object -w "$work/known-red.json"),$LIST"
+  m=$(git commit-tree "$(GIT_INDEX_FILE=$idx git write-tree)" -p origin/main -m "合併閘門：main 已知紅清單（#$(echo "${prs[@]}" | sed 's/ /、#/g') 合併後）")
+  b="gate/known-red-${tested:0:9}"
+  git push -q origin "$m:refs/heads/$b" || fail "清單的分支推不上去（已經合併了）"
+  url=$(gh pr create -R "$PRIVATE" --base main --head "$b" --title "main 已知紅清單（${tested:0:9} 合併後）" \
+    --body "合併閘門開的：放行的紅在 main 上本來就紅，記進 $LIST（種子、run、issue、期限）。不需要更新說明") || fail "清單的 PR 開不起來（已經合併了）"
+  gh pr merge "${url##*/}" -R "$PRIVATE" --merge --delete-branch --match-head-commit "$m" >/dev/null || fail "清單的 PR 合不進去：$url"
+  git fetch -q origin main
+  echo "merged ${url##*/}（main 已知紅清單）"
+  echo "ok 7  放行的紅都記進 main 已知紅清單"
+fi

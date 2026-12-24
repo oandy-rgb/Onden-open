@@ -13,7 +13,12 @@ const conflictRuleOf = (label: string, field: string) => ruleOfField(UNIT_SOURCE
 // ratchet:list later-wins-tables
 const LATER_WINS_TABLES: Readonly<Record<string, string>> = {
   rss_seen: "a person's seen mark on a feed article: the owner's decision of 2026-12-03 (proposal rss-seen-sync §6 question 2): the later wins, no conflict is kept or shown",
-  stickers: "a person's sticker's name, set, favourite and deleted state: the owner's decision 6 of 2026-12-06 (proposal stickers-2026-12-06 §8.3): the later rename or move wins, no conflict is shown",
+};
+
+/** The tables that also keep one head, a written value before a creation's (unit.ts `written-wins`). Listed for the same reason and on the same condition. */
+// ratchet:list written-wins-tables
+const WRITTEN_WINS_TABLES: Readonly<Record<string, string>> = {
+  stickers: "a person's sticker's name, set, favourite and deleted state: of two writes the later wins, no conflict is shown (the owner's decision 6 of 2026-12-06, proposal stickers-2026-12-06 §8.3); a written value beats one that only came with a create (the owner's decision of 2026-12-24, https://github.com/oandy-rgb/Onden/pull/3202#issuecomment-8029833493)",
 };
 
 // ratchet:list later-wins-units
@@ -30,11 +35,13 @@ const FURTHEST_TABLES: Readonly<Record<string, string>> = {
 describe("the tables and units that keep only the later write", () => {
   it("are the listed ones, and every other table and unit keeps every head", () => {
     expect(UNIT_SOURCES.filter((s) => s.conflicts === "later-wins").map((s) => s.label).sort()).toEqual(Object.keys(LATER_WINS_TABLES).sort());
+    expect(UNIT_SOURCES.filter((s) => s.conflicts === "written-wins").map((s) => s.label).sort()).toEqual(Object.keys(WRITTEN_WINS_TABLES).sort());
     expect(UNIT_SOURCES.flatMap((s) => Object.keys(conflictsByField(s.conflicts) ?? {}).map((f) => `${s.label}.${f}`)).sort()).toEqual(Object.keys(LATER_WINS_UNITS).sort());
     for (const s of UNIT_SOURCES) {
       for (const f of ["*", ...Object.keys(s.fields)]) {
         const rule = conflictRuleOf(s.label, f);
         if (s.label in LATER_WINS_TABLES || `${s.label}.${f}` in LATER_WINS_UNITS) expect(rule, `${s.label}.${f}`).toBe("later-wins");
+        else if (s.label in WRITTEN_WINS_TABLES) expect(rule, `${s.label}.${f}`).toBe("written-wins");
         // every head stays: unset, or only the head shown is chosen otherwise (unit.ts FurthestShown)
         else if (s.label in FURTHEST_TABLES) expect(typeof rule === "object" && typeof rule.furthest, `${s.label}.${f}`).toBe("function");
         else expect(rule, `${s.label}.${f}`).toBe("keep");

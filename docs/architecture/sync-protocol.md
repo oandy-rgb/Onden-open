@@ -272,7 +272,9 @@ one below. Now (`lib/data/syncEngine.ts`):
 
 - **Reopen**: paint the mirror, sync (the gate waits for this only, #322), then
   on idle either the whole bootstrap, when the mirror last stored one more than
-  a day ago (`sync_state.full_refresh_at`, written by `persistBootstrap`), or
+  a day ago (`sync_state.full_refresh_at`, written by `persistBootstrap`; a page
+  that found no copy and has taken no whole bootstrap since counts as never, even
+  after it continues from a copy another tab stored), or
   `GET /api/bootstrap?nodes=none`. A large workspace takes the same path and
   stays slim; its whole refresh is the slim one.
 - **Reconnect** (a later offline→online flip): sync, then the same choice.

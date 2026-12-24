@@ -826,6 +826,81 @@ jobs:
       - name: No fixed-name listed test passed
         run: node scripts/ci/knownRed.mjs fresh results/ --run "${{ github.run_id }}" --sha "${{ github.sha }}"
 
+  # Is a red of this run main's own? (scripts/ci/mainsOwn.mjs, rules in scripts/ci/mainsOwnLib.mjs) Each failed test that neither the
+  # known-red list nor the must-fix tier covers is replayed twice on the merge base with main, with the same seeds and the same kind
+  # of database; the verdicts go up as the `mains-own` artifact the merge gate reads. Not a required job: without its artifact the
+  # gate simply refuses the red, as before. Nothing to replay ends after the plan step.
+  mains-own:
+    name: Is each red main's own? — replay on the merge base
+    runs-on: ubuntu-24.04
+    needs: [receipt, backend, backend-unit, backend-postgres, frontend, pairing-relay]
+    if: always() && needs.receipt.outputs.reused == 'false' && github.ref != 'refs/heads/main' && github.repository_id == '1458528879' && contains(needs.*.result, 'failure')
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: This run's per-test results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: test-results-*
+          path: ${{ runner.temp }}/results/
+
+      # The program that makes the proof, and everything it imports, comes from main. The tested commit (this checkout) is only read:
+      # no step below runs a file of it. Until main has the program there is no proof, and the gate refuses as before.
+      - name: Check out main's replay program
+        id: judge
+        run: |
+          git fetch origin main:refs/remotes/origin/main
+          git worktree add --detach ../judge origin/main
+          if [ -f ../judge/scripts/ci/mainsOwn.mjs ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; else echo "main has no replay program yet"; fi
+
+      - name: Anything to replay?
+        id: plan
+        if: steps.judge.outputs.ready == 'true'
+        run: node ../judge/scripts/ci/mainsOwn.mjs plan "$RUNNER_TEMP/results" .
+
+      - name: Check out the merge base with main and install it
+        if: steps.plan.outputs.replay == 'true'
+        run: |
+          git worktree add --detach ../base "$(git merge-base HEAD origin/main)"
+          cd ../base && npm ci
+
+      - name: Start the merge base's Postgres
+        if: steps.plan.outputs.postgres == 'true'
+        run: |
+          docker build -t onden-postgres ../base/docker/postgres
+          docker run -d --name onden-pg -p 5432:5432 -e POSTGRES_DB=onden -e POSTGRES_USER=onden -e POSTGRES_PASSWORD=onden \
+            onden-postgres postgres -c shared_preload_libraries='pg_stat_statements'
+          for i in $(seq 1 60); do docker exec onden-pg pg_isready -h 127.0.0.1 -U onden -d onden >/dev/null 2>&1 && exit 0; sleep 2; done
+          echo "Postgres never became ready"; docker logs onden-pg; exit 1
+
+      # Results and verdicts live outside the checkout: a symlink the tested commit holds cannot stand in for either.
+      - name: Replay each red on the merge base
+        id: replay
+        if: steps.plan.outputs.replay == 'true'
+        env:
+          DATABASE_URL: postgres://onden:onden@localhost:5432/onden_test
+        run: node ../judge/scripts/ci/mainsOwn.mjs replay "$RUNNER_TEMP/results" . ../base "$RUNNER_TEMP/mains-own"
+
+      # Only what a finished replay wrote. The gate reads the artifact only when this step ran and succeeded.
+      - name: Keep the verdicts
+        if: steps.replay.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: mains-own
+          path: ${{ runner.temp }}/mains-own/
+          if-no-files-found: error
+          retention-days: 30
+
   # A seed-wildcard entry is red only under some seeds, so a green run of it proves nothing (known-red-fresh says so). It is fixed
   # when the seed its `replay` records goes green on main: run daily, red here means delete the entry.
   known-red-replay:
@@ -1250,7 +1325,7 @@ jobs:
       - name: Diagram layout in a real browser
         if: matrix.part == 'pages' && (success() || failure())
         run: node packages/frontend/e2e/diagrams/check.mjs "$RUNNER_TEMP/diagrams.png"
-      - name: A diagram loads nothing from outside (real browser)
+      - name: A diagram loads nothing from outside and its formulas are not cut off (real browser)
         if: matrix.part == 'pages' && (success() || failure())
         run: node packages/frontend/e2e/diagrams/safety.mjs
       # The browser version as one of the owner's devices (transport batch 11): its own build with the switch on, against a centre process
@@ -1508,7 +1583,7 @@ jobs:
   scheduled-report:
     name: Scheduled — report
     runs-on: ubuntu-24.04
-    needs: [receipt, guard, screens, repeat-changed, pairing-relay, backend, backend-unit, mutation-gate, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-db-faults, scheduled-weekly, scheduled-bench, scheduled-lean, lean-changed, eg-walker-compare]
+    needs: [receipt, guard, screens, repeat-changed, pairing-relay, backend, backend-unit, mutation-gate, backend-postgres, known-red-fresh, mains-own, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-db-faults, scheduled-weekly, scheduled-bench, scheduled-lean, lean-changed, eg-walker-compare]
     # extended=bench is a hand-started measurement for the budgets, not the scheduled record: its result is the bench job itself.
     if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && inputs.extended != 'bench' && github.repository_id == '1458528879'
     permissions:

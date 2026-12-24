@@ -25,8 +25,8 @@ const nodes = [
 ] as unknown as ContentNode[];
 const row = (id: string, title: string) => ({ id, title, node_type: "content", snippet: null });
 const paletteOptions = () => ({ setMode: vi.fn(), showTags: vi.fn(), setNotesView: vi.fn(), setSelectedId: vi.fn(), setCreateOpen: vi.fn(),
-  setOverviewPane: vi.fn(), refresh: vi.fn(async () => {}), nodes, canvases: [], activeCanvasId: null as string | null,
-  selectedNode: null as ContentNode | null, selectCanvas: vi.fn(), capabilities: capabilitiesFor(true, [], false) });
+  refresh: vi.fn(async () => {}), nodes, canvases: [], activeCanvasId: null as string | null,
+  selectedNode: null as ContentNode | null, capabilities: capabilitiesFor(true, [], false) });
 
 // Typo matching needs Fuse, which loads on first use (lib/lazyFuse). Under load that import can
 // outlast the fake-timer windows below, and the search falls back to a plain match.

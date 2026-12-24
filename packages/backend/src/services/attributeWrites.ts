@@ -33,7 +33,7 @@ import { encodeSnapshot, type AttributeState } from "./eventLog/index.js";
 import { canReadNode } from "./readPolicy.js";
 import type { AttributeSource } from "../spine/attributeSource.js";
 import { recordAttributeChange, AttributeWriteError } from "./attributeChange.js";
-import { PUBLISHED_KEY, isValidSystemAttributeValue, isWritableAttributeKey } from "./systemAttributes.js";
+import { PUBLISHED_KEY, isValidSystemAttributeValue, isWritableAttributeKey, storedAttributeValue } from "./systemAttributes.js";
 import type { NewNoteProof } from "./newNoteProof.js";
 import { isTemporarySessionActor } from "../spine/authority.js";
 import { dropParentSiteDefaultMark } from "./siteDefault.js";
@@ -178,7 +178,7 @@ export async function setNodeAttribute(input: {
   assertWritableAttributeKey(key);
   const patched = valuePatch !== undefined;
   if (patched && !MERGED_KEYS.has(key)) throw new AttributeWriteError(400, "invalid_patch", `${key} is not saved as a patch`);
-  let incomingValue = input.attribute.value == null ? "" : String(input.attribute.value);
+  let incomingValue = storedAttributeValue(key, input.attribute.value == null ? "" : String(input.attribute.value));
   let base_value = input.attribute.base_value;
   if (!patched && !isValidSystemAttributeValue(key, incomingValue)) throw new AttributeWriteError(400, "invalid_value", `invalid value for ${key}`);
   // A person's value: a human's, or their temporary session's (their own typing on another computer; it must outrank a value the body derives,

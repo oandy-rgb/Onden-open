@@ -7,7 +7,7 @@ import { isPlaceValue, PLACE_ATTR } from "@onden/markdown/place";
 import { SPLIT_HINT_OFF_ATTR } from "@onden/markdown/note-split";
 import { SCHEDULE_ATTR, isClassNoteKey, isNoteScheduleValue } from "@onden/markdown/note-schedule";
 import { EDITOR_STORAGE_ATTR_KEYS, NOTE_PAGES_ATTR, PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
-import { decodeNotePages, isPdfLinesValue } from "@onden/markdown/note-pages";
+import { decodeNotePages, isPdfLinesValue, storablePdfText } from "@onden/markdown/note-pages";
 import { db } from "../dbKysely.js";
 
 /** The note is on the published site (D9): the website module redeploys
@@ -88,6 +88,21 @@ export function isWritableAttributeKey(key: string): boolean {
 export function isValidSystemAttributeValue(key: string, value: string): boolean {
   return VALUE_RULES[key]?.(value) ?? true;
 }
+
+/** The value a write of `key` stores. Text a machine read from a PDF (`pdf_text`, `pdf_lines`) loses the characters a database cannot
+ *  hold: a font without a character map gives U+0000, which is legal in the JSON and refused by jsonb, so the write (and every
+ *  change queued behind it on the device) failed for good. Any other value, and a text without such a character, is kept byte for byte.
+ *  Every writer gets it through setNodeAttribute. */
+export function storedAttributeValue(key: string, value: string): string {
+  if (key !== PDF_TEXT_ATTR && key !== PDF_LINES_ATTR) return value;
+  if (!UNSTORABLE_IN_JSON.test(value)) return value;
+  try {
+    return JSON.stringify(JSON.parse(value, (_key, v: unknown) => (typeof v === "string" ? storablePdfText(v) : v)));
+  } catch { return value; } // not JSON: the key's own rule refuses it
+}
+/** What may be an unstorable character in a JSON text: a \u0000 escape, a surrogate's escape or a surrogate itself (a pair is one too;
+ *  storablePdfText leaves pairs alone). */
+const UNSTORABLE_IN_JSON = /\\u(?:0000|[dD][89a-fA-F])|[\ud800-\udfff]/;
 
 /** Reserved keys a module keeps as provenance or configuration of what it
  *  made (a feed's _rss_*, a template child's _tpl_origin, the import stamp,

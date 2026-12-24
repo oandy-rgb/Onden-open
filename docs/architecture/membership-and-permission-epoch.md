@@ -107,6 +107,13 @@ yet the only write chokepoint — tag apply/remove run through `withTransaction`
 This gives [`spine-refactor`] a new "no bypass" reason: **bypassing the spine =
 a missed bump = silent revocation failure.**
 
+**Saying nothing is refused for some kinds.** The event types whose writes can
+move the readable set are listed in `spine/mutate.ts` (`MEMBERSHIP_EVENTS`:
+spaces, members, space moves, sessions, token revoke/delete, member removal,
+owner transfer, purge). `mutate()` refuses one that leaves `affectsMembership`
+out, before anything is written; `true` and `false` are both answers. The list
+never sets the value. Note edits are not on it and say nothing.
+
 Event-type checks are only a **second-line leak guard** (a dev/test assertion
 that membership-class events came from an `affectsMembership` mutation) — never
 the primary mechanism.

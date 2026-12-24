@@ -12,7 +12,12 @@
 // it is DERIVED from `pdf_lines` (pdfTextsFromLines) and written together with it. Nothing else writes a page's text in two forms.
 // Both are capped together at PDF_TEXT_CHAR_LIMIT characters of text (clampPdfLines).
 
+import { LONE_SURROGATE } from "./noteLimits.js";
 import { PDF_TEXT_CHAR_LIMIT } from "./sharedContract.js";
+
+/** `text`, read out of a file, as a database can hold it: no U+0000 (dropped) and no lone surrogate (U+FFFD instead). Such a
+ *  character means nothing there and no person can take it out; in what a person writes it is refused instead (noteLimits.ts). */
+export const storablePdfText = (text: string): string => text.replaceAll("\u0000", "").replace(LONE_SURROGATE, "\ufffd");
 
 /** One line of a page: its text and its box `[x, y, w, h]` in page units (1000 wide, top-left). */
 export type PdfLine = { text: string; box: [number, number, number, number] };

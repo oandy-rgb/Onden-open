@@ -86,7 +86,6 @@ const RULES: Rule[] = [
       "components/InkColorPicker.tsx": "a slider value, not a list",
       "components/OverviewSidebar.tsx": "moves focus between tree rows, not an active option",
       "components/ParagraphMenu.tsx": "moves focus into the panel's first button",
-      "components/ToolbarLayoutEditor.tsx": "reorders a list item, not an active option",
       "components/history/HistorySlider.tsx": "a slider",
       "components/history/WorkspaceHistoryChanges.tsx": "moves focus between history rows",
       "components/history/WorkspaceHistoryDeleted.tsx": "moves focus between history rows",

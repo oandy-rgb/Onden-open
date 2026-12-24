@@ -138,6 +138,9 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   // with a picture of `ref`'s: a picture the caller cannot read is refused (404), so the cross passes are refused by what the request names
   "POST /api/stickers": (_o, r) => ({ json: { id: randomUUID(), name: "sweep", content: { box: { w: 1, h: 1 }, ink: { strokes: [], shapes: [] }, texts: [],
     images: [{ x: 0, y: 0, w: 1, h: 1, src: `/api/media/${r.media}`, alt: "" }] } } }),
+  // `id` names the import in History and may not be another person's sticker: that is what the cross passes are refused by
+  "POST /api/stickers/import": (_o, r) => ({ json: { id: r.sticker, library: "sweep", file: "sweep.excalidrawlib", licence: "unknown",
+    items: [{ key: "a", content: { box: { w: 1, h: 1 }, ink: { strokes: [{ id: "s", points: [[0, 0], [1, 1]], color: "#000000", size: 1, toolId: "pen" }], shapes: [] }, texts: [] } }] } }),
   "PATCH /api/stickers/:id": (o) => ({ params: { id: o.sticker }, json: { name: "sweep renamed" } }),
   "POST /api/stickers/:id/delete": (o) => ({ params: { id: o.sticker } }),
   "POST /api/stickers/:id/put-back": (o) => ({ params: { id: o.trashedSticker } }),

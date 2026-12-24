@@ -2989,6 +2989,17 @@
         ]
       }
     },
+    "GET /api/stickers/import": {
+      "status": 200,
+      "shape": {
+        "deleted": [
+          "unknown"
+        ],
+        "live": [
+          "unknown"
+        ]
+      }
+    },
     "GET /api/sync": {
       "status": 200,
       "shape": {

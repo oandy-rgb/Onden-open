@@ -9,7 +9,9 @@ import { installFakeCloseWatcher, liveWatchers, requestClose } from "./fakeClose
 // category with a back button (level 2). The desktop shell is covered by
 // settingsNavigation.test.tsx.
 vi.mock("../settings/spacesAndMembers", () => ({ default: () => <div>spaces widget</div> }));
-vi.mock("../settings/ModulesSetting", () => ({ default: () => <div>modules widget</div> }));
+// Stands for a widget that leads to another page (ctx.openTab), as the feature list's AI row does.
+vi.mock("../settings/ModulesSetting", () => ({ default: ({ ctx }: { ctx: { openTab: (tab: string) => void } }) =>
+  <div>modules widget<button type="button" onClick={() => ctx.openTab("notes")}>Lead to writing</button></div> }));
 
 import SettingsModal from "../settings/SettingsModal";
 import { resetAppState, setAppState } from "../lib/appStore";
@@ -146,25 +148,34 @@ describe("settings on the phone", () => {
     expect(liveWatchers()).toHaveLength(0); // the next Back is the dialog's own
   });
 
-  it("外觀's 「筆記字體」 row opens the writing page, and back (button, then gesture) returns to 外觀 first", async () => {
+  it("a row that leads to another page: back (button, then gesture) returns to the page it was on first", async () => {
+    asOwner();
     const user = open();
-    await user.click(rowOf("appearance"));
-    const fontRow = await screen.findByRole("button", { name: /Note font/ });
-    expect(within(fontRow).getByText("Serif")).toBeInTheDocument();
-    await user.click(fontRow);
+    await user.click(rowOf("modules"));
+    await user.click(screen.getByRole("button", { name: "Lead to writing" }));
     expect(screen.getByRole("heading", { name: "Writing" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Back to Appearance" }));
-    expect(screen.getByRole("heading", { name: "Appearance" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to Features" }));
+    expect(screen.getByRole("heading", { name: "Features" })).toBeInTheDocument();
     await user.click(backButton());
     expect(blocks().length).toBe(4);
 
-    await user.click(rowOf("appearance"));
-    await user.click(await screen.findByRole("button", { name: /Note font/ }));
+    await user.click(rowOf("modules"));
+    await user.click(screen.getByRole("button", { name: "Lead to writing" }));
     await backGesture();
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Appearance" })).toBeInTheDocument());
-    // 外觀 is still open: the next Back leaves it for the list.
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Features" })).toBeInTheDocument());
+    // 功能 is still open: the next Back leaves it for the list.
     await backGesture();
     await waitFor(() => expect(blocks().length).toBe(4));
+  });
+
+  it("the side panels stay on the phone: found by search, and after the navigation bar on their page", async () => {
+    const user = open();
+    await user.type(screen.getByRole("searchbox", { name: "Search settings…" }), "側欄");
+    expect(within(screen.getByRole("list", { name: "Search results" })).getByRole("button", { name: /Side panels/ })).toBeInTheDocument();
+    cleanup();
+    open("appearance");
+    const ids = [...document.querySelectorAll(".settings-content [data-setting-id]")].map((el) => el.getAttribute("data-setting-id"));
+    expect(ids.indexOf("appearance.side_panels")).toBeGreaterThan(ids.indexOf("appearance.navigation"));
   });
 
   it("search on the phone does not offer keyboard shortcuts", async () => {

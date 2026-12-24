@@ -10,12 +10,18 @@ import { randomUUID } from "../uuid";
 import { makeWriteLifecycle } from "./writeLifecycle";
 import type { WriteResult } from "./writeQueue";
 import type { DataCtx } from "./types";
-import type { Sticker } from "@onden/contract";
+import type { Sticker, StickerImportResult } from "@onden/contract";
 
 /** What 「存成貼紙」 sends: the piece of the page in page units from its top-left corner; a picture is the page's `src`, the server turns it into its hash. */
 export type StickerDraft = {
   name: string; setName: string;
   content: { box: { w: number; h: number }; ink: { strokes: unknown[]; shapes: unknown[] }; texts: unknown[]; images: Array<{ x: number; y: number; w: number; h: number; src: string; alt: string }> };
+};
+
+/** A library file's chosen stickers, as the importer converted them. `licence`: what the person said about it. */
+export type StickerImportDraft = {
+  setName: string; library: string; file: string; licence: "mit" | "own" | "unknown"; author: string; putBack: boolean;
+  items: Array<{ key: string; name: string; created?: number; content: unknown }>;
 };
 
 export function makeStickerWriter(ctx: DataCtx) {
@@ -31,6 +37,18 @@ export function makeStickerWriter(ctx: DataCtx) {
         body: JSON.stringify({ id, name: draft.name.trim(), set_name: draft.setName.trim(), content: draft.content }),
       });
     },
+    /** One write: all the chosen stickers or none. */
+    importSet(draft: StickerImportDraft): Promise<WriteResult<StickerImportResult>> {
+      const id = randomUUID();
+      return commit<StickerImportResult>(`sticker:${id}`, {
+        method: "POST", path: "/api/stickers/import", idemKey: id,
+        body: JSON.stringify({
+          id, set_name: draft.setName.trim(), library: draft.library, file: draft.file, licence: draft.licence, author: draft.author.trim(), put_back: draft.putBack, items: draft.items,
+        }),
+      });
+    },
+    /** Put an import away again (History's undo of its one event): its stickers go to recently deleted. */
+    undoImport: (eventId: string) => commit<unknown>(`sticker:${eventId}`, { method: "POST", path: `/api/events/${eventId}/restore`, body: "{}" }),
     rename: (id: string, name: string) => patch(id, { name: name.trim() }),
     moveToSet: (id: string, setName: string) => patch(id, { set_name: setName.trim() }),
     setFavourite: (id: string, favourite: boolean) => patch(id, { favourite }),

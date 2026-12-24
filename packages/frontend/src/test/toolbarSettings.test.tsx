@@ -9,7 +9,7 @@ import { resetAppState } from "../lib/appStore";
 import { toolbarLayoutStore } from "../lib/toolbarLayoutStore";
 import { parseToolbarLayout } from "../lib/toolbarLayout";
 
-// Settings › 工具列: the switches, the order, 「恢復預設」, and that the choice
+// Settings › 工具列: ⊖ / ⊕, the order, 「恢復預設」, and that the choice
 // is the account's (read from and written to the server's pref, not this
 // browser). The server is a fake that keeps what it is sent.
 
@@ -40,14 +40,10 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); toolbarLayoutStore.forget(); });
 
 const section = (testId: string) => within(screen.getByTestId(testId));
-const shownNames = (testId: string) =>
-  section(testId).getAllByRole("list")[0]!.querySelectorAll("li[data-tool]").length
-    ? Array.from(section(testId).getAllByRole("list")[0]!.querySelectorAll<HTMLElement>("li[data-tool]")).map((li) => li.dataset.tool)
-    : [];
-const moreNames = (testId: string) => {
-  const lists = section(testId).queryAllByRole("list");
-  return lists[1] ? Array.from(lists[1].querySelectorAll<HTMLElement>("li[data-tool]")).map((li) => li.dataset.tool) : [];
-};
+const idsOf = (list: HTMLElement | undefined) => list ? Array.from(list.querySelectorAll<HTMLElement>("li[data-destination]")).map((li) => li.dataset.destination) : [];
+const shownNames = (testId: string) => idsOf(section(testId).getAllByRole("list")[0]);
+const moreNames = (testId: string) => idsOf(section(testId).queryAllByRole("list")[1]);
+const take = (testId: string, name: string) => fireEvent.click(section(testId).getByRole("button", { name: `Remove “${name}” from the toolbar` }));
 
 describe("Settings › 工具列", () => {
   it("lists both toolbars with every button, the default order, and nothing in 更多 on the phone bar", () => {
@@ -61,9 +57,9 @@ describe("Settings › 工具列", () => {
     expect(moreNames("toolbar-selection")).toEqual(["copyLink", "history", "convertTask", "expand"]);
   });
 
-  it("a switch turns a button off: it moves to 更多 and the choice is sent to the account", async () => {
+  it("⊖ takes a button off: it moves to 更多 and the choice is sent to the account", async () => {
     render(<ToolbarLayoutEditor />);
-    fireEvent.click(section("toolbar-bar").getByRole("switch", { name: "Show “Bold” in the toolbar" }));
+    take("toolbar-bar", "Bold");
     expect(shownNames("toolbar-bar")).not.toContain("bold");
     expect(moreNames("toolbar-bar")).toEqual(["bold"]);
     // The selection bar is its own list.
@@ -74,9 +70,9 @@ describe("Settings › 工具列", () => {
     expect(layout.selection).toBeNull();
   });
 
-  it("a button in 更多 comes back with its switch, at the end", () => {
+  it("a button in 更多 comes back with ⊕, at the end", () => {
     render(<ToolbarLayoutEditor />);
-    fireEvent.click(section("toolbar-selection").getByRole("switch", { name: "Show “Copy block link” in the toolbar" }));
+    fireEvent.click(section("toolbar-selection").getByRole("button", { name: "Add “Copy block link” to the toolbar" }));
     expect(shownNames("toolbar-selection").at(-1)).toBe("copyLink");
     expect(moreNames("toolbar-selection")).not.toContain("copyLink");
   });
@@ -103,8 +99,8 @@ describe("Settings › 工具列", () => {
     render(<ToolbarLayoutEditor />);
     const reset = (id: string) => section(id).getByRole("button", { name: "Reset" }) as HTMLButtonElement;
     expect(reset("toolbar-bar").disabled).toBe(true);
-    fireEvent.click(section("toolbar-bar").getByRole("switch", { name: "Show “Bold” in the toolbar" }));
-    fireEvent.click(section("toolbar-selection").getByRole("switch", { name: "Show “Bold” in the toolbar" }));
+    take("toolbar-bar", "Bold");
+    take("toolbar-selection", "Bold");
     expect(reset("toolbar-bar").disabled).toBe(false);
     fireEvent.click(reset("toolbar-bar"));
     expect(shownNames("toolbar-bar")).toContain("bold");
@@ -140,5 +136,41 @@ describe("finding it in Settings", () => {
     render(<SettingsModal online onClose={vi.fn()} onImportDone={vi.fn()} onConnect={vi.fn()} initialTab="toolbar" />);
     expect(await screen.findByTestId("toolbar-settings")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Back to Writing" })).toBeTruthy();
+  });
+});
+
+describe("Settings › 工具列, by keyboard", () => {
+  const row = (testId: string, id: string) => screen.getByTestId(testId).querySelector<HTMLElement>(`li[data-destination="${id}"]`)!;
+  const status = (testId: string) => screen.getByTestId(testId).querySelector('[role="status"]')?.textContent;
+
+  it("⊖ and ⊕ leave focus on the row that moved, and say where it went", async () => {
+    render(<ToolbarLayoutEditor />);
+    const id = shownNames("toolbar-selection")[0]!;
+    const minus = within(row("toolbar-selection", id)).getAllByRole("button").at(-1)!;
+    minus.focus();
+    fireEvent.click(minus);
+    await waitFor(() => expect(moreNames("toolbar-selection")).toContain(id));
+    const moved = row("toolbar-selection", id);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(moved.contains(document.activeElement)).toBe(true);
+    expect(status("toolbar-selection")).toMatch(/More/);
+
+    fireEvent.click(document.activeElement as HTMLElement);
+    await waitFor(() => expect(shownNames("toolbar-selection")).toContain(id));
+    expect(row("toolbar-selection", id).contains(document.activeElement)).toBe(true);
+    expect(status("toolbar-selection")).toMatch(/bar/);
+  });
+
+  it("下移 to the end keeps focus in the row once the button is disabled", async () => {
+    render(<ToolbarLayoutEditor />);
+    const ids = shownNames("toolbar-selection");
+    const id = ids.at(-2)!;
+    fireEvent.click(within(row("toolbar-selection", id)).getByRole("button", { name: /^Reorder/ }));
+    const down = within(row("toolbar-selection", id)).getByRole("button", { name: /down$/ });
+    down.focus();
+    fireEvent.click(down);
+    await waitFor(() => expect(shownNames("toolbar-selection").at(-1)).toBe(id));
+    expect(row("toolbar-selection", id).contains(document.activeElement)).toBe(true);
+    expect(status("toolbar-selection")).toMatch(/\d/);
   });
 });

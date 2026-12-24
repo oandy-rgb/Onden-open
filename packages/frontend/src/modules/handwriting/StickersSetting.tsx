@@ -35,7 +35,7 @@ export default function StickersSetting() {
       {live.length === 0 && <p className="stickers-setting-note">{t("No stickers yet. Select an area on a handwriting page or board and press 「Save as sticker」.")}</p>}
       {sets.map(({ id, setName }) => (
         <section key={id} className="stickers-setting-set">
-          {(sets.length > 1 || setName !== "") && <h4 className="settings-section-title stickers-setting-name">{setLabel(setName)}</h4>}
+          {(sets.length > 1 || setName !== "") && <h4 className="settings-section-title settings-section-title--name">{setLabel(setName)}</h4>}
           {grid(stickersOfTab(id, live, deleted, []), setLabel(setName))}
         </section>
       ))}

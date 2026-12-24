@@ -1,4 +1,5 @@
 import { blocksParsable, blockTagSlot, mayHaveBlocks, parseBlocks, taskBoxEdit, type ParsedBlock, type Span } from "@onden/markdown";
+import { appendAll } from "@onden/markdown/contract";
 import { EditorState, Facet, StateEffect, StateField, Transaction, type Extension, type Range } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, showPanel, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { t } from "./i18n";
@@ -260,7 +261,7 @@ const boxWithTaskTag = EditorState.transactionFilter.of((tr) => {
     if (!slot.tags.some((tag) => isTaskWord(tag, taskWords))) continue;
     const edit = taskBoxEdit(doc, slot.start);
     if (edit && "refused" in edit) refused = edit.refused;
-    else if (edit) { changes.push(...edit.changes); created += edit.tasks; }
+    else if (edit) { appendAll(changes, edit.changes); created += edit.tasks; }
   }
   if (refused) {
     tellTask(tr.startState, { refused });

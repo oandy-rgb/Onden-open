@@ -23,7 +23,8 @@ const comparators: Array<[string, (a: string, b: string) => number]> = [
 describe.each(comparators)("%s", (_name, compare) => {
   it("is a total order: antisymmetric, transitive, and 0 only for equal-looking text", () => {
     fc.assert(fc.property(titleText, titleText, titleText, (a, b, c) => {
-      expect(Math.sign(compare(a, b))).toBe(-Math.sign(compare(b, a)));
+      // As a sum: two titles that compare equal give 0 and -0, which toBe tells apart (PROPS_SEED=1401866278: "ü" twice).
+      expect(Math.sign(compare(a, b)) + Math.sign(compare(b, a))).toBe(0);
       expect(compare(a, a)).toBe(0);
       if (compare(a, b) <= 0 && compare(b, c) <= 0) expect(compare(a, c)).toBeLessThanOrEqual(0);
     }), fcOpts);

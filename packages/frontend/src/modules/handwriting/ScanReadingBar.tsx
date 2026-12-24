@@ -1,3 +1,4 @@
+import { hostCan } from "../../lib/hostCapabilities";
 import { Button } from "../../components/ui";
 import { tn, useT } from "../../lib/i18n";
 import type { ScanReading } from "./useScanReading";
@@ -10,7 +11,9 @@ export function ScanReadingBar({ reading, onStop, onMore, onDismiss }: { reading
     ? reading.progress.recognising || reading.progress.done > 0
       ? t("Reading the text of scanned pages ({done}/{total})…", { done: reading.progress.done, total: reading.progress.total })
       : t("Reading the text of the pages…")
-    : reading.state === "failed" ? t("The text of the scanned pages could not be read. Try again when you are online.")
+    : reading.state === "failed" ? (hostCan("backendHere")
+      ? t("The text of the scanned pages could not be read. The first time needs a network, to download what reads them.")
+      : t("The text of the scanned pages could not be read. Try again when you are online."))
     : reading.outcome === "full" ? t("This note holds as much PDF text as it can; the text of the remaining pages is not kept.")
     : reading.outcome === "stopped" ? tn("Stopped reading scanned pages. 1 page left.", "Stopped reading scanned pages. {n} pages left.", reading.left)
     : tn("1 scanned page not read yet.", "{n} scanned pages not read yet.", reading.left);

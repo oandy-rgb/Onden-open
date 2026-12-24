@@ -179,14 +179,15 @@ export default function FolderImportSetting({ ctx }: { ctx: SettingContext }) {
   ] : [];
 
   return (
-    <div className="settings-folder-import">
-      <DataRow
-        title={tr("Import a folder")}
-        hint={tr("Markdown becomes notes, CSV becomes collections, subfolders are kept. Only notes you haven't changed in Onden are updated.")}
-        action={status === "idle" && (
-          <Button variant="secondary" onClick={() => folderRef.current?.click()}>{tr("Choose folder…")}</Button>
-        )}
-      />
+    <DataRow
+      opens
+      className="settings-folder-import"
+      title={tr("Import a folder")}
+      hint={tr("Markdown becomes notes, CSV becomes collections, subfolders are kept. Only notes you haven't changed in Onden are updated.")}
+      action={status === "idle" && (
+        <Button variant="secondary" onClick={() => folderRef.current?.click()}>{tr("Choose folder…")}</Button>
+      )}
+    >
       <FileInput ref={folderRef} className="settings-file-input--hidden" aria-label={tr("Folder to import")}
         webkitdirectory="" multiple
         onChange={(e) => { if (e.target.files?.length) void handleFolderImport(e.target.files); }} />
@@ -266,6 +267,6 @@ export default function FolderImportSetting({ ctx }: { ctx: SettingContext }) {
       )}
       {error && <FieldError>{error}</FieldError>}
       {status === "error" && <Button variant="secondary" className="settings-btn--inline-action" onClick={() => { setError(null); setStatus("idle"); }}>{tr("Choose folder again")}</Button>}
-    </div>
+    </DataRow>
   );
 }

@@ -78,6 +78,9 @@ else bad "restore rc=$rc new=$new_id former=$former :: $out"; fi
 [[ $(q postgres "SELECT count(*) FROM pg_database WHERE datname = 'onden_before_restore_S1'") == 1 && $(q postgres "SELECT count(*) FROM pg_database WHERE datname = 'onden_restoring'") == 0 ]] \
   && ok "the replaced database is kept as onden_before_restore_S1; no onden_restoring left" || bad "copies"
 search_check "pgroonga search on the restored database finds the note"
+# statistics are there the moment the database has the name: not left to autovacuum (History's activity answered 500 meanwhile)
+analyzed=$(q onden "SELECT count(*) FROM pg_stats WHERE schemaname = 'public' AND tablename = 'content_nodes'")
+[[ $analyzed -gt 0 ]] && ok "the restored database was analyzed ($analyzed columns of content_nodes have statistics)" || bad "no planner statistics after the restore"
 [[ $(q onden "WITH u AS (UPDATE content_nodes SET title = title || ' x' WHERE id = (SELECT id FROM content_nodes ORDER BY id LIMIT 1) RETURNING 1) SELECT count(*) FROM u") == 1 ]] && ok "a write goes through on the restored database" || bad "write after restore"
 
 # ── the same backup again: the id this restore replaces is kept as a former one too; the earlier copy is listed

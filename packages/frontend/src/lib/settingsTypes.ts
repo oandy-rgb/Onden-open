@@ -39,6 +39,13 @@ export type SettingContext = {
   openTab?: (tab: SettingsTab) => void;
   /** The phone layout (900px and narrower), for a setting that has no effect there. */
   phone?: boolean;
+  /** What there is to draw on rows that can have nothing: reminders the server can send this device, a failed
+   *  background job, a note with two versions, another device to bring notes from. Such a row says so in `show`, so
+   *  neither the page nor search (a list of rows on the phone) lists an empty one. */
+  hasPushReminders?: boolean;
+  hasFailedJobs?: boolean;
+  hasNoteConflicts?: boolean;
+  canBringNotes?: boolean;
   /** Close settings and open a tag's page. */
   openTag?: (id: string) => void;
   /** Close settings and open a note. */
@@ -64,11 +71,15 @@ interface BaseSettingDef {
   /** Extra words settings search matches, for a widget whose label says
    *  little about what is inside it (both languages). */
   keywords?: readonly string[];
+  /** The sentences a widget shows inside (English, settings/dataSentences.ts): search finds them in both languages. */
+  says?: readonly string[];
   /** Set for a module's own setting (modules/index MODULE_SETTINGS), which
    *  shows on that module's card in the module library. */
   moduleId?: string;
-  /** Only where there is a keyboard: not listed on the phone. */
+  /** Only for a computer or a wide tablet (a keyboard, side columns): not listed on the phone. */
   desktopOnly?: boolean;
+  /** Seldom wanted on the phone: listed there too, after the rest of its page. */
+  lowOnPhone?: boolean;
   /** Only the workspace owner sees it (list, page and search). */
   ownerOnly?: boolean;
   /** Deletes or replaces something: drawn last on its page, in red. */
@@ -77,7 +88,7 @@ interface BaseSettingDef {
    *  Not needed for a value setting with no get/set of its own: the default storage is
    *  this browser's. A custom widget, or a setting with its own get/set, says it here. */
   onThisDevice?: boolean;
-  /** A custom choice from a list names 「this device」 in that list (settings/DataRow ChoiceOptions).
+  /** A custom row says 「this device」 itself: in its name, or in the list of its choices (settings/DataRow ChoiceOptions).
    *  Not needed for an enum drawn as a list: it does so by itself. */
   namesDeviceInList?: boolean;
   /** Changes the page's preview as it is moved: drawn inside the preview's box, which stays in view. */

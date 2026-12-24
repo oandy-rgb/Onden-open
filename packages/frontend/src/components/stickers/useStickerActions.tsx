@@ -83,6 +83,8 @@ export function useStickerActions({ reload, setNames, onBatchDone = () => {} }: 
     openMenu: (sticker: Sticker, at: ClientPoint) => setMenu({ sticker, at }),
     /** The menu or a dialog is open: a press in it is not an "outside" press for what is under it. */
     overlayOpen: menu !== null || dialog !== null,
+    /** The rename / move dialog is open. */
+    dialogOpen: dialog !== null,
     overlays,
   };
 }

@@ -1,5 +1,5 @@
-/* Nav editing (components/NavLayoutEditor, settings/NavigationSetting): the
-   reorder list, the phone's cut, the swap question. Quiet rows: no borders,
+/* Editing a bar (components/NavLayoutEditor: the navigation bar and the editor
+   toolbars): the reorder lists, the swap question. Quiet rows: no borders,
    hierarchy from type and space (A+C 「安靜寫作」). */
 
 .nav-reorder-list { display: grid; gap: var(--ac-space-1); margin: 0; padding: 0; list-style: none; }
@@ -16,7 +16,6 @@
 }
 .nav-reorder-row.is-dragging { opacity: var(--ac-opacity-disabled); }
 .nav-reorder-row.is-drop-target,
-.nav-reorder-divider.is-drop-target,
 .nav-reorder-end.is-drop-target { box-shadow: var(--ac-bar-top); }
 .nav-reorder-row--fixed { color: var(--ac-muted); }
 
@@ -40,53 +39,12 @@ button.nav-reorder-handle:hover { background: var(--ac-overlay-hover); }
 .nav-reorder-actions { display: inline-flex; align-items: center; gap: var(--ac-space-1); flex: 0 0 auto; }
 
 .nav-reorder-note { flex: 0 0 auto; color: var(--ac-muted); font-size: var(--ac-fs-xs); }
-.nav-editor-hint { margin: 0; padding: 0 var(--ac-space-2); color: var(--ac-muted); font-size: var(--ac-fs-caption); }
-.nav-editor-actions { display: flex; margin-top: var(--ac-space-6); }
-.nav-reorder-end.is-drop-target { box-shadow: var(--ac-bar-top); }
-.nav-reorder-row--fixed { color: var(--ac-muted); }
-
-.nav-reorder-handle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 32px;
-  height: 36px;
-  border: 0;
-  border-radius: var(--ac-radius-sm);
-  background: transparent;
-  color: var(--ac-muted);
-  cursor: grab;
-  touch-action: none;
-}
-button.nav-reorder-handle:hover { background: var(--ac-overlay-hover); }
-.nav-reorder-icon { flex: 0 0 auto; color: var(--ac-muted); }
-.nav-reorder-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.nav-reorder-actions { display: inline-flex; align-items: center; gap: var(--ac-space-1); flex: 0 0 auto; }
-
-/* The phone's cut: a quiet label between the rows it divides. */
-.nav-reorder-divider {
-  padding: var(--ac-space-4) var(--ac-space-4) var(--ac-space-2) 46px;
-  color: var(--ac-muted);
-  font-size: var(--ac-fs-xs);
-}
+.settings-card > .nav-editor-actions { flex-direction: row; padding-block: var(--ac-space-4); }
 .nav-reorder-end { height: 8px; }
 
-.nav-settings-heading {
-  margin: var(--ac-space-6) 0 var(--ac-space-2);
-  color: var(--ac-muted);
-  font-size: var(--ac-fs-caption);
-  font-weight: var(--ac-fw-semibold);
-}
-
-/* 「在「更多」裡」的分組小標題（時間／整理／功能），與手機「更多」相同。 */
-.nav-settings-subheading {
-  margin: var(--ac-space-4) 0 var(--ac-space-1);
-  padding-inline: var(--ac-space-4);
-  color: var(--ac-muted);
-  font-size: var(--onden-text-xs);
-  font-weight: var(--ac-fw-semibold);
-}
+/* The editor's two cards (and its preview) sit apart like a page's sections. */
+.nav-editor { display: flex; flex-direction: column; gap: var(--ac-space-6); }
+.bar-lists-title { margin: var(--ac-space-4) 0 var(--ac-space-1); padding: 0 var(--ac-space-2); color: var(--ac-muted); font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); }
 
 /* 「導覽列已滿，要換掉哪一個？」 */
 .nav-swap-card {
@@ -115,17 +73,7 @@ button.nav-reorder-handle:hover { background: var(--ac-overlay-hover); }
 .nav-swap-option svg { color: var(--ac-muted); }
 .nav-swap-option:hover, .nav-swap-option:focus-visible { background: var(--ac-overlay-hover); }
 .nav-swap-option:active { background: var(--ac-overlay-press); }
-.nav-swap-actions { display: flex; justify-content: flex-end; }
-
-/* Settings › 工具列 (components/ToolbarLayoutEditor): the rows are the nav's. */
-.toolbar-editor + .toolbar-editor { margin-top: var(--ac-space-5); }
-.toolbar-more-heading {
-  margin: var(--ac-space-5) 0 var(--ac-space-1);
-  padding: 0 var(--ac-space-2);
-  color: var(--ac-muted);
-  font-size: var(--ac-fs-xs);
-  font-weight: var(--ac-fw-semibold);
-}
+.nav-swap-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ac-space-4); }
 
 /* The bar drawn as the phone shows it (NavBarPreview): equal slots in a card
    that never scrolls sideways. */

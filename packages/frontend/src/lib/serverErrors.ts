@@ -28,6 +28,7 @@ export const SERVER_ERROR_MESSAGES: Record<string, string> = {
   view_not_created: "The note was not made: one of the tabs it starts with could not be set up. Try again.",
   field_name_inherited: "A tag above already has a field with this name. Rename it first.",
   rate_limited: "Too many requests. Try again in a moment.",
+  unstorable_text: "This text holds a character that cannot be saved, such as an empty character from a copied or scanned file.",
   workspace_busy: "Other changes are being saved right now. Yours will be tried again automatically in a moment.",
   workspace_joining: "This workspace is being filled from another device right now. Try again when that has finished.",
   client_too_old: "This screen is an old version. Reload it before you edit; what you just typed is still here.",

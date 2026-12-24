@@ -19,9 +19,10 @@
 //   stickerReceiveProblem what every honest version ever wrote holds (a change bundle's receive check, spine/stampedMerge/dbUnits.ts checkSticker):
 //                         shapes only, never the limits, so a node never refuses forever what a newer node wrote within its larger limits.
 
-import { asShape, asStroke, isRecord, type InkShape, type InkStroke } from "./inkFormat.js";
+import { asShape, asStroke, isKnownShapeKind, isRecord, type InkShape, type InkStroke } from "./inkFormat.js";
 import { readTextBoxFields, type PageTextBox } from "./pageText.js";
 import { MEDIA_TYPES, STICKER_IMAGE_EXTS } from "./mediaTypes.js";
+import { drawnWithin } from "./stickerBounds.js";
 
 const STICKER_VERSION = 1;
 /** The features this version understands in a sticker's `requires`. */
@@ -32,8 +33,24 @@ export const STICKER_LIMITS = {
   contentBytes: 256 * 1024,
   strokes: 2000,
   images: 4,
+  /** The widest or tallest a sticker is, and how far a point may lie outside its box, in page units. */
+  side: 100_000,
+  outside: 400,
+  /** The thickest line and the largest text: beyond these one small sticker paints over a whole page. */
+  penSize: 200,
+  textSize: 200,
   /** A sticker's name and its set's name, in characters (code points). */
   nameChars: 80,
+} as const;
+/** The limits of one import of a sticker library file: the file as chosen (checked before it is read), its items, and what is sent to save them. */
+export const STICKER_IMPORT_LIMITS = {
+  fileBytes: 8 * 1024 * 1024,
+  items: 500,
+  /** A library's identity (its `source` or file name), and an item's, in characters. */
+  sourceChars: 300,
+  keyChars: 200,
+  /** All the chosen stickers' content together, as JSON, in UTF-8 bytes. */
+  totalBytes: 8 * 1024 * 1024,
 } as const;
 /** The types a sticker's picture may have: the MIME types of mediaTypes.ts STICKER_IMAGE_EXTS. */
 const STICKER_IMAGE_TYPES: readonly string[] = [...new Set(STICKER_IMAGE_EXTS.map((ext) => MEDIA_TYPES[ext]!.mime))];
@@ -111,11 +128,13 @@ export const stickerNameLength = (name: string): number => Array.from(name).leng
 
 /** Why this version must not save `content` (its limits), or null. `content` is what decodeSticker gave. */
 export function stickerWriteProblem(content: StickerContent): string | null {
-  if (!canPlaceSticker(content)) return "sticker_needs_newer_version";
+  // a shape kind only a newer version draws: nothing here can say what it covers
+  if (!canPlaceSticker(content) || !content.ink.shapes.every((shape) => isKnownShapeKind(shape.kind))) return "sticker_needs_newer_version";
   if (content.ink.strokes.length + content.ink.shapes.length + content.texts.length + content.images.length === 0) return "sticker_empty";
   if (content.ink.strokes.length > STICKER_LIMITS.strokes) return "sticker_too_many_strokes";
   if (content.images.length > STICKER_LIMITS.images) return "sticker_too_many_images";
   if (new TextEncoder().encode(encodeSticker(content)).length > STICKER_LIMITS.contentBytes) return "sticker_too_large";
+  if (!drawnWithin(content, STICKER_LIMITS)) return "sticker_out_of_range";
   return null;
 }
 

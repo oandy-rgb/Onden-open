@@ -197,3 +197,23 @@
   以前匯入、仍是 `ink_data` 的筆記再匯入時照舊更新那個形狀，不轉換。
 - 重新匯入：手寫、`page_text`、`page_images` 全都相同才算「沒變」；新版圖沒有文字或圖片時，舊的那一層清成空的，不留下。
   元素沒有 `updated` 時間用固定的 1970 時間，同一張圖每次轉出同樣的值。
+
+## 匯入 Excalidraw 貼紙庫（`.excalidrawlib`，2026-12-24）
+
+- 「庫檔 → 這些貼紙、這些沒帶進來的」只有一個純模組：前端 `modules/importers/excalidrawLibrary.ts`（兩種檔案格式；轉換用 `elementsToInk` 的
+  `fit: "natural"`，保持圖本身的大小；不帶任何位址，只收一般顏色）。預覽是 `StickerLibraryDialog.tsx`，寫入走 `lib/data` 的 `stickerWriter.importSet`。
+- 上限在 `@onden/markdown` 的 `STICKER_IMPORT_LIMITS`（檔案 8 MB，先看大小才讀；500 個項目；一次存 8 MB）與一張貼紙的 `STICKER_LIMITS`。
+- 後端 `services/stickers.ts` 的 `importStickers`：一次寫入、一筆 `STICKER_SET_IMPORTED` 事件；它的復原是整批移到「最近刪除」（不毀掉任何列）。
+  id 由「擁有者＋庫（檔案的 `source`，沒有就檔名）＋項目」推導（`derivedIdName.importedSticker`），同一檔匯入兩次或兩台各匯入一次是同一批列。
+  永久刪除過的再匯入，是同一個 id 的新一代（migration 262），不換隨機 id。
+- 匯入的復原用「id＋列的世代」認自己的列：世代在每台裝置相同，兩台各匯入、同步後兩邊都復原得了；永久刪除後重匯入是新一代，舊的復原不碰它。
+  不用 `created_at`（同步後是較晚匯入那台的）。
+- 庫檔裡的髒資料各只在一個入口處理，之後的程式假設資料是好的：元素的數值在 `excalidrawElements.ts` 的 `elementOf`（不是有限數字就丟掉那個元素
+  並列出原因；圖檔匯入走同一個入口）；文字裡的 NUL 與落單 surrogate 在前端讀檔時、後端讀請求時換掉（`@onden/markdown` 的 `storableText`），不拒絕整批。
+- 「哪些已經有了」是讀取：`GET /api/stickers/import?library=`。匯入的 `id` 在歷史裡記成貼紙事件的對象，不可以是別人貼紙的 id（409）。
+- 授權：庫檔沒有作者與授權欄位，預覽讓人選「不知道（預設）／Excalidraw 社群庫（MIT）／自己做的」並可填作者；只記錄，不擋匯入。
+  提案第 7.5 節原本建議預設 MIT；預設改「不知道」，免得把別人私下給的檔記成 MIT。
+- 一張貼紙只能畫在自己的框附近：線寬、文字大小、座標、顏色由 `stickerBounds.ts` 在存與匯入時擋（`STICKER_LIMITS`）。轉換前先依元素估點數
+  （每項 20,000、整個檔 300,000），小檔案不能讓畫面卡住。
+- 已知缺口：匯入的列，名稱、集、收藏、刪除「跟著建立」。另一台離線時匯入同一個檔，它的建立較晚，同步後會蓋掉先前在這台做的改名、搬移、
+  收藏或刪除。擁有者 2026-12-24 選了改合併規則（親手改過的欄位優先），另一張 PR 處理（[紀錄](https://github.com/oandy-rgb/Onden/pull/3202#issuecomment-8029833493)）；建議它先合併。

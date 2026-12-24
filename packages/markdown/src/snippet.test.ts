@@ -54,6 +54,13 @@ describe("snippetAround (search snippet contract, D76)", () => {
     expect(snippetAround("Café review", ["café"])!.ranges).toEqual([[0, 4]]);
   });
 
+  it("leaves out a mark after an invisible character: it is a character of its own, not part of what was typed", () => {
+    for (const invisible of ["\u200b", "\u200f", "\u2060"]) {
+      const s = snippetAround(`前面 來是${invisible}\u0308is`, [`來是${invisible}`])!;
+      expect(s.ranges.map(([a, b]) => s.text.slice(a, b)), invisible.codePointAt(0)!.toString(16)).toEqual([`來是${invisible}`]);
+    }
+  });
+
   it("folds width like pgroonga's normalizer (full-width matches ASCII)", () => {
     expect(marked(snippetAround("ＫＡＦＫＡ full width", ["kafka"]))).toEqual(["ＫＡＦＫＡ"]);
   });

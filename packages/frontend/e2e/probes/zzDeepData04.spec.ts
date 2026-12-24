@@ -13,6 +13,7 @@ async function openBackup(p: Page) {
   await p.locator("button[title*=Settings i], button[aria-label*=Settings i]").filter({ visible: true }).first().click();
   await p.waitForTimeout(600);
   await p.getByRole("button", { name: /^Your Data$/ }).or(p.getByRole("tab", { name: /^Your Data$/ })).first().click();
+  for (const name of ["Download this device's copy", "Restore this device's copy"]) await p.getByRole("button", { name, expanded: false }).click({ timeout: 5_000 }).catch(() => {});
   await p.waitForTimeout(600);
 }
 const pending = (p: Page) => pendingCount(p).then(String);

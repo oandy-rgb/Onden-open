@@ -16,6 +16,7 @@ import SettingsModal from "../settings/SettingsModal";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { matchShortcut, resetShortcuts, shortcutById } from "../lib/shortcuts";
 import { peerPairing } from "../lib/data";
+import { openSteps } from "./helpers/openStep";
 
 function open(online = true) {
   render(<SettingsModal online={online} onClose={vi.fn()} onImportDone={vi.fn()} onConnect={vi.fn()} />);
@@ -84,6 +85,7 @@ describe("settings shell", () => {
     expect(screen.getByText("spaces widget")).toBeInTheDocument();
     await user.clear(search);
     await user.type(search, "sqlite");
+    openSteps();
     expect(screen.getByRole("group", { name: "Download this device's copy" })).toBeInTheDocument();
     await user.clear(search);
     await user.type(search, "no such setting");
@@ -116,7 +118,7 @@ describe("settings shell", () => {
     await peerPairing.hubState();
     const again = open();
     await again.type(screen.getByRole("searchbox", { name: "Search settings…" }), "我的裝置");
-    expect(screen.queryByText(/no settings match/i)).toBeNull();
+    // Whether 「沒有符合」 shows next to a found row is the stylesheet's (test/settingsSearchEmpty.test.tsx).
     expect(document.querySelector('[data-setting-id="data.join_devices"]')).not.toBeNull();
   });
 
@@ -152,6 +154,7 @@ describe("settings shell", () => {
     for (const online of [true, false]) {
       const user = open(online);
       await user.click(row("account"));
+      openSteps();
       expect(screen.getByRole("textbox", { name: "Server address" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /advanced settings/i })).toBeNull();
       cleanup();
@@ -166,6 +169,7 @@ describe("settings shell", () => {
     user = open(false);
     await user.click(row("account"));
     expect(screen.getByText(/This device can't reach the server/)).toBeInTheDocument();
+    openSteps();
     expect(screen.getByRole("textbox", { name: "Server address" })).toHaveAttribute("placeholder", window.location.origin);
   });
 
@@ -233,6 +237,7 @@ describe("settings shell", () => {
     const last = rows.at(-1)!;
     expect(last).toHaveAttribute("data-setting-id", "data.backup_restore");
     expect(last).toHaveClass("settings-setting--danger");
+    openSteps();
     expect(within(last).getByRole("group", { name: "Restore this device's copy" })).toBeInTheDocument();
   });
 });

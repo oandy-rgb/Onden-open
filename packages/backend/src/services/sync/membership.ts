@@ -14,8 +14,7 @@ import { anchorRowsForNotes, type AnchorWireRow } from "../blockAnchors/index.js
 import { bindingRowsForNotes } from "../blockLinks.js";
 import type { ServerNode } from "@onden/contract";
 import { nodeRowColumnsSql, nodeEventMetaJoinSql } from "../nodeRowProjection.js";
-import { attributeColumnsSql } from "../syncProjection.js";
-import { edgeRowsTouching, pointerRowsTouching, readablePointer } from "./rows.js";
+import { edgeRowsTouching, pointerRowsTouching, readablePointer, noteAttributeRows } from "./rows.js";
 import { MAX_KNOWN_IDS } from "./delta.js";
 import { liveNodeSql } from "../../spine/nodeSql.js";
 import { MEMBERSHIP_BUCKET_CHARS, membershipBucketOf, membershipDigestOf } from "@onden/markdown/contract";
@@ -182,14 +181,7 @@ export async function nodesFor(
     // client persists them to its local node_attributes, which a node upsert alone
     // does not). A task node's attributes travel inside its task row, as in the
     // bootstrap and the delta; rows sent here would never be updated or removed.
-    const attrsRes = await q(
-      `SELECT ${attributeColumnsSql("na")}
-       FROM node_attributes na
-       JOIN content_nodes n ON n.id = na.node_id AND ${liveNodeSql("n")}
-       WHERE na.workspace_id = $1 AND na.node_id = ANY($2::uuid[])
-         AND ${notATaskNodeSql("n")}`,
-      [workspaceId, ids],
-    );
+    const attributeRows = await noteAttributeRows(workspaceId, ids);
     // Edges touching any requested node, both endpoints alive (filtered to both-
     // readable below).
     const edgesRes = { rows: await edgeRowsTouching(workspaceId, ids) };
@@ -198,7 +190,7 @@ export async function nodesFor(
     const pointerRows = await pointerRowsTouching(workspaceId, ids);
 
     const nodes = restrictRowsToScope(nodesRes.rows, (r) => r.id as string, readableSet);
-    const attributes = restrictRowsToScope(attrsRes.rows, (r) => r.node_id as string, readableSet);
+    const attributes = restrictRowsToScope(attributeRows, (r) => r.node_id as string, readableSet);
     const edges = edgesRes.rows.filter(
       (r) => readableSet.has(r.source_node_id as string) && readableSet.has(r.target_node_id as string),
     );

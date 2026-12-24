@@ -102,7 +102,9 @@ describe("excalidraw → handwriting", () => {
     expect(decodeExcalidraw("x.excalidraw.md", "# just text")).toBeNull();
     expect(decodeExcalidraw("x.excalidraw.md", note("```compressed-json\nnot-base64!!\n```"))).toBeNull();
     expect(decodeExcalidraw("x.excalidraw.md", note('```json\n{"elements": 3}\n```'))).toBeNull();
-    expect(decodeExcalidraw("x.excalidraw.md", note('```json\n{"elements": [{"type": "freedraw", "points": "nope"}]}\n```'))).toBeNull();
+    // one unreadable element is not an unreadable drawing: it is left out and named
+    expect(decodeExcalidraw("x.excalidraw.md", note('```json\n{"elements": [{"type": "freedraw", "points": "nope"}]}\n```'))!.skipped)
+      .toEqual([{ type: "freedraw", count: 1, reason: "an element holds a value that is not a number" }]);
   });
 
   it("adds the old name to aliases the note already has, in its own YAML form", () => {

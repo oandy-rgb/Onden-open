@@ -392,6 +392,9 @@ export class SaveWorld {
     // One tab, and no tasks: nothing of another tab to take in, no refused task edit to remember.
     catchUpWithOtherTabs: async () => {},
     holdRejectedTask: async () => {},
+    holdPlaceRead: async () => {},
+    getPlaceReads: async () => [],
+    donePlaceRead: async () => {},
     flushLocalDbSync: async () => {},
     // The local copy's watermark (localDbWorker raiseWatermark / getWatermark).
     raiseWatermark: async (position: string) => { this.copyWatermark = higherPosition(this.copyWatermark, position); },

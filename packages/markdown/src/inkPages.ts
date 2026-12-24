@@ -174,7 +174,7 @@ const CARRIER_FEATURE = "note-pages";
 // `units` only while it still matches (otherwise it converts the older fields).
 
 /** cyrb53: a 53-bit string hash, as two 32-bit halves. */
-function hash53(text: string): [number, number] {
+export function hash53(text: string): [number, number] {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);

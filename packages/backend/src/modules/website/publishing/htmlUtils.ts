@@ -8,6 +8,7 @@
 // What is particular to static HTML lives here (rehypeExportElements): the
 // media, embeds and mermaid blocks the app draws with React components.
 
+import { spliceAll } from "@onden/markdown/contract";
 import { unified } from "unified";
 import type { VFile } from "vfile";
 import remarkParse from "remark-parse";
@@ -189,7 +190,7 @@ function rehypeExportElements() {
         const href = typeof node.properties.href === "string" ? node.properties.href : "";
         // A [[link]] to no page of the site reads as its label, as on the
         // live site (a disabled link there), never as a link that 404s.
-        if (href.endsWith(UNRESOLVED_HREF)) { parent.children.splice(index, 1, ...node.children); return index; }
+        if (href.endsWith(UNRESOLVED_HREF)) { spliceAll(parent.children, index, 1, node.children); return index; }
         const text = textOf(node);
         const embed = toEmbedUrl(href);
         if (embed && (text === href || text === "")) parent.children[index] = embedFrame(embed, text || untitled);

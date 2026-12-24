@@ -2,11 +2,27 @@
 // rules. Readability is filtered by the callers (delta.ts, membership.ts).
 
 import { q } from "../../db.js";
+import { db } from "../../dbKysely.js";
+import { sql } from "kysely";
 import { notATaskNodeSql } from "../tasksStore.js";
-import { edgeColumnsSql, pointerColumnsSql } from "../syncProjection.js";
-import type { NodeEdge, NotePointer } from "@onden/contract";
+import { attributeColumnsSql, edgeColumnsSql, pointerColumnsSql } from "../syncProjection.js";
+import type { AttributeDelta, NodeEdge, NotePointer } from "@onden/contract";
 import { liveNodeSql } from "../../spine/nodeSql.js";
 import { SIBLING_ORDER_P } from "../orderKeys.js";
+
+/** Every attribute of the live notes among `ids`: what a note that comes (back) to a device travels with. The device
+ *  drops a note's attribute rows with the note, and no ATTRIBUTE_* event says them again, so sending the node row alone
+ *  leaves the note without its properties (and its 「不發布」) after the next page load. A task's attributes travel
+ *  inside its task row. Readability is filtered by the caller. */
+export async function noteAttributeRows(workspaceId: string, ids: string[]): Promise<AttributeDelta[]> {
+  const { rows } = await sql<AttributeDelta>`
+    SELECT ${sql.raw(attributeColumnsSql("na"))}
+    FROM node_attributes na
+    JOIN content_nodes n ON n.id = na.node_id AND ${sql.raw(liveNodeSql("n"))}
+    WHERE na.workspace_id = ${workspaceId} AND na.node_id = ANY(${ids}::uuid[])
+      AND ${sql.raw(notATaskNodeSql("n"))}`.execute(db);
+  return rows;
+}
 
 /** Live edges touching `ids`, with the bootstrap's endpoint rule: both ends
  *  alive and neither a task node (bootstrap only returns non-task nodes, so a

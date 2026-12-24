@@ -344,6 +344,32 @@ export interface BoardInkMoves {
   workspace_id: string;
 }
 
+export interface BodyShadowEditChecks {
+  note_id: string;
+  outcome: string;
+  version_key: string;
+  workspace_id: string;
+}
+
+export interface BodyShadowMerges {
+  at: Generated<Timestamp>;
+  attempts: Generated<number>;
+  base_hash: string;
+  head_hash: string;
+  id: Generated<Int8>;
+  jia_conflict: boolean;
+  jia_hash: string | null;
+  jia_unpaired: boolean | null;
+  note_id: string;
+  outcome: string | null;
+  same: boolean | null;
+  same_block: boolean | null;
+  source: string | null;
+  writer_key: string | null;
+  yi_hash: string | null;
+  yi_unpaired: boolean | null;
+}
+
 export interface CanvasNoteConversions {
   added_view_id: string | null;
   converted_at: Generated<Timestamp>;
@@ -1230,6 +1256,8 @@ export interface DB {
   board_copy_folds: BoardCopyFolds;
   board_copy_unparents: BoardCopyUnparents;
   board_ink_moves: BoardInkMoves;
+  body_shadow_edit_checks: BodyShadowEditChecks;
+  body_shadow_merges: BodyShadowMerges;
   canvas_note_conversions: CanvasNoteConversions;
   content_nodes: ContentNodes;
   dispatcher_pending: DispatcherPending;

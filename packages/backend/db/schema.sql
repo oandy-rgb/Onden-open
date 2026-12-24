@@ -3922,6 +3922,7 @@ INSERT INTO schema_migrations (version) VALUES ('317_media_released') ON CONFLIC
 INSERT INTO schema_migrations (version) VALUES ('318_note_links_derived_again') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('319_ai_answerer_report') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('320_ai_sign_in') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('322_body_shadow') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -11533,3 +11534,53 @@ CREATE TABLE IF NOT EXISTS agent_token_sign_ins (
   previous_refresh_hash text,
   rotated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- 322: the shadow mode of the body replay, this node's own observations (db/migrations/322_body_shadow.sql)
+CREATE TABLE IF NOT EXISTS body_shadow_edit_checks (
+  workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  note_id uuid NOT NULL,
+  version_key text NOT NULL,
+  -- ok: an `exact` edit gives its version's text; not_exact: a `merged` edit fits its parent (its result is not the version's text, so no more can be
+  -- checked); unfit: it does not fit its parent; mismatch: an `exact` edit gives another text
+  outcome text NOT NULL CHECK (outcome IN ('ok', 'not_exact', 'unfit', 'mismatch')),
+  PRIMARY KEY (note_id, version_key),
+  FOREIGN KEY (note_id, version_key) REFERENCES note_body_edits (note_id, version_key) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS body_shadow_edit_checks_workspace_idx ON body_shadow_edit_checks (workspace_id);
+
+CREATE TABLE IF NOT EXISTS body_shadow_merges (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  -- the one foreign key: a note goes with its workspace, and these rows with the note (a second key on the workspace would be checked in every merged save)
+  note_id uuid NOT NULL REFERENCES content_nodes(id) ON DELETE CASCADE,
+  at timestamptz NOT NULL DEFAULT now(),
+  -- the version this save made (NULL: the merge stored nothing)
+  writer_key text,
+  -- the text the writer said it started from, the text the server held, and whether the merge people see (甲) found lines both had changed
+  base_hash text NOT NULL,
+  head_hash text NOT NULL,
+  jia_conflict boolean NOT NULL,
+  attempts smallint NOT NULL DEFAULT 0,
+  outcome text,
+  -- filled when `computed`: the two results' hashes; whether both branches touched one paragraph (NULL: the text is too long to cut into paragraphs);
+  -- whether each result left a code fence or $$ block open when neither input did (NULL: an input already had one open);
+  -- how the edits of the two branches were made (typed only if all of them were)
+  jia_hash text,
+  yi_hash text,
+  same boolean,
+  same_block boolean,
+  jia_unpaired boolean,
+  yi_unpaired boolean,
+  source text,
+  UNIQUE (note_id, writer_key)
+);
+CREATE INDEX IF NOT EXISTS body_shadow_merges_waiting_idx ON body_shadow_merges (id) WHERE outcome IS NULL;
+
+CREATE OR REPLACE FUNCTION body_shadow_record_merge(p_note uuid, p_writer text, p_base_hash text, p_head_hash text, p_conflict boolean) RETURNS void AS $$
+BEGIN
+  INSERT INTO body_shadow_merges (note_id, writer_key, base_hash, head_hash, jia_conflict, outcome)
+  VALUES (p_note, p_writer, p_base_hash, p_head_hash, p_conflict, CASE WHEN p_writer IS NULL THEN 'not_saved' END)
+  ON CONFLICT (note_id, writer_key) DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'body_shadow_merge_not_recorded: % (%) on note %', SQLERRM, SQLSTATE, p_note;
+END;
+$$ LANGUAGE plpgsql;

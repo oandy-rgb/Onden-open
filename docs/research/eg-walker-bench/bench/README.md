@@ -51,6 +51,7 @@ docker run --rm -it --cpus=0.7 -v "$PWD/../../../..":/repo -w /repo/docs/researc
   （`runProduct.ts`／`perfLarge.ts` 會載入產品的 `blockAnchors`，要先 `npm run build -w packages/contract`。）重跑：`npx tsx src/paraId/runB.ts 300`、`npx tsx src/paraId/runA.ts 20 block|line`；(c) 先用 `record/vitest.record.config.ts` 錄（見報告「怎麼重跑」）再 `runC.ts`；表格 `makeTables.ts`。測試：`npm test`。
 - `src/tiebreak/` 同一點同時插入的先後規則查證（[tiebreak-findings.md](../tiebreak-findings.md)）；`npm run test:tiebreak`。
 - `src/step1/` 第 1 步（開始存修改）的量測：`traceVolume.ts` 用論文的打字紀錄換算存檔次數與大小（`npx tsx src/step1/traceVolume.ts`）；`saveCost.measure.ts` 走真的存檔路徑量時間、列數、位元組（指令寫在檔頭，要一個 `_test` 結尾的 Postgres 資料庫）。結論在 [eg-walker-step1-2026-12-13.md](../../../architecture/proposals/eg-walker-step1-2026-12-13.md)。
+- `src/product/` 產品重播引擎（`packages/backend/src/services/bodyReplay`）對參考實作、diamond-types 與六份 trace 的比對（`npm run test:product`；要先跑 `fetch-data.sh`，並在 repo 根目錄 `npm run build -w packages/markdown`，因為轉接層會載入產品的合併程式），隨機歷史每次換種子（`PROPS_SEED=<印出的種子>` 重放），以及工作量上限的量測（`budget.measure.ts`，[結果](../replay-budget.md)）。
 - `out/` 本次量到的原始數字（JSON 與 log），報告的表格由它們整理而來。
 
 ## 授權（測試台用到的第三方）

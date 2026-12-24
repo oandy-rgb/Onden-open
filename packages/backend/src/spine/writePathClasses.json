@@ -965,6 +965,11 @@
   }
  },
  "jobs": {
+  "body-shadow": {
+   "class": "none",
+   "seen": "derived",
+   "note": "the Eg-walker shadow mode (services/bodyShadow): writes body_shadow_edit_checks and body_shadow_merges only (node-local, syncClasses.json); no event, no stamp"
+  },
   "rss": {
    "class": "none",
    "seen": "derived",
@@ -1106,6 +1111,11 @@
   }
  },
  "boot": {
+  "runBodyShadow": {
+   "class": "none",
+   "seen": "derived",
+   "note": "called by the periodic job body-shadow (server.ts), not at start: node-local rows of the shadow mode only"
+  },
   "PgRateLimiter": {
    "class": "none",
    "seen": "static",

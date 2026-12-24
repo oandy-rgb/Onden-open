@@ -115,6 +115,7 @@ robust-predicates 3.0.3
 - `packages/markdown/src/vendor/perfect-freehand`：perfect-freehand（筆跡外框），收錄原始碼。授權 MIT，聲明在 `packages/markdown/src/vendor/perfect-freehand/LICENSE`。
 - `docs/research/eg-walker-bench/bench/src/vendor/eg-walker-reference`：eg-walker-reference（只用於研究比較，不隨產品執行）。授權 BSD-2-Clause，聲明在 `docs/research/eg-walker-bench/bench/src/vendor/eg-walker-reference/NOTICE.md`。
 - `packages/frontend/public/sql.js`：sql.js 的 wasm 檔，從 npm 套件 sql.js 複製出來（套件本身列在上面的 MIT 一節）。授權 MIT，聲明在 `THIRD_PARTY_NOTICES.md`。
+- 內文合併的重播引擎（`packages/backend/src/services/bodyReplay/merge.ts`）裡排並行插入先後的那一段，寫法照 eg-walker-reference：授權 BSD-2-Clause，版權 Joseph Gentle；全文在 `packages/backend/notices/eg-walker-reference.txt`（映像檔與桌面版都帶著）。
 
 ## 套件裡另有授權的內容
 

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import NoteRelations from "../components/NoteRelations";
-import { parentCandidates } from "../components/ParentPicker";
+import { parentPlaceGroups } from "../lib/placeGroups";
+import type { Capabilities } from "../lib/capabilities";
 import { resetAppState } from "../lib/appStore";
 import type { Bootstrap, ContentNode, NodeEdge } from "../lib/api";
 import { noWorkspaceData } from "../lib/api";
@@ -144,6 +145,8 @@ describe("NoteRelations sections", () => {
 });
 
 describe("parent picker", () => {
+  const offered = (note: ContentNode, nodes: ContentNode[]) =>
+    parentPlaceGroups(note, nodes, { canEdit: () => true } as unknown as Capabilities)[0]!.entries.map((e) => e.parentId);
   const tree = () => {
     const self = node({ id: "self", title: "Project", parent_id: "root" });
     const root = node({ id: "root", title: "Projects" });
@@ -155,7 +158,7 @@ describe("parent picker", () => {
 
   it("never offers the note itself or its descendants", () => {
     const { self, nodes } = tree();
-    const ids = parentCandidates(self, nodes, "project").map((n) => n.id);
+    const ids = offered(self, nodes);
     expect(ids).toEqual(["root", "other"]);
   });
 
@@ -164,14 +167,20 @@ describe("parent picker", () => {
     const inSpace = nodes.map((n) => ({ ...n, space_id: "s1" }));
     const elsewhere = node({ id: "elsewhere", title: "Project elsewhere", space_id: "s2" });
     const unknown = node({ id: "unknown", title: "Project unknown" });
-    const ids = parentCandidates(inSpace.find((n) => n.id === self.id)!, [...inSpace, elsewhere, unknown], "project").map((n) => n.id);
+    const ids = offered(inSpace.find((n) => n.id === self.id)!, [...inSpace, elsewhere, unknown]);
     expect(ids).toEqual(["root", "other", "unknown"]);
   });
 
   it("never offers a tag: a note's parent is a note (T12)", () => {
     const { self, nodes } = tree();
     const tagNode = node({ id: "tag", title: "Project tag", node_type: "class_tag" });
-    const ids = parentCandidates(self, [...nodes, tagNode], "project").map((n) => n.id);
+    const ids = offered(self, [...nodes, tagNode]);
     expect(ids).toEqual(["root", "other"]);
+  });
+
+  it("still lists notes whose parents point at each other", () => {
+    const { self, nodes } = tree();
+    const loop = [node({ id: "x", title: "Loop x", parent_id: "y" }), node({ id: "y", title: "Loop y", parent_id: "x" })];
+    expect(offered(self, [...nodes, ...loop])).toEqual(["root", "other", "x", "y"]);
   });
 });

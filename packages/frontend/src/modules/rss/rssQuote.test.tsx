@@ -268,7 +268,7 @@ describe("the reader's 放進筆記", () => {
     select("The quick brown fox");
     await userEvent.click(within(await bar()).getByRole("button", { name: "Another note…" }));
     const sheet = await screen.findByRole("dialog", { name: "Put it in…" });
-    await userEvent.click(within(sheet).getByRole("option", { name: /Other note/ }));
+    await userEvent.click(within(sheet).getByRole("treeitem", { name: /Other note/ }));
     await waitFor(() => expect(sent().some((w) => w.path === "/api/nodes/other")).toBe(true));
     expect(sent().find((w) => w.path === "/api/nodes/other")!.body.markdown).toMatch(/^> The quick brown fox\n>\n> — \[An Article\]/);
 
@@ -331,7 +331,7 @@ describe("the reader's 放進筆記", () => {
 
     await userEvent.click(within(await bar()).getByRole("button", { name: "Quote it in another note…" }));
     const sheet = await screen.findByRole("dialog", { name: "Put it in…" });
-    await userEvent.click(within(sheet).getByRole("option", { name: /Other note/ }));
+    await userEvent.click(within(sheet).getByRole("treeitem", { name: /Other note/ }));
     await waitFor(() => expect(sent().some((w) => w.path === "/api/nodes/other")).toBe(true));
     expect(sent().find((w) => w.path === "/api/nodes/other")!.body.markdown).toBe("![[Seen/The quick brown fox]]\n");
     expect(sent().some((w) => w.path === "/api/nodes/seen")).toBe(false);
@@ -394,7 +394,7 @@ describe("the end of an article", () => {
     expect(screen.getByText("With the article's title and link.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add to a note…" }));
     const sheet = await screen.findByRole("dialog", { name: "Add to a note…" });
-    await userEvent.click(within(sheet).getByRole("option", { name: /Other note/ }));
+    await userEvent.click(within(sheet).getByRole("treeitem", { name: /Other note/ }));
     await waitFor(() => expect(sent().some((w) => w.path === "/api/nodes/other")).toBe(true));
     expect(sent().find((w) => w.path === "/api/nodes/other")!.body.markdown).toBe("— [An Article](https://example.com/a) · Daily News\n");
     expect(getAppState().toasts.find((t) => t.action)?.message).toBe("Added to “Other note”.");

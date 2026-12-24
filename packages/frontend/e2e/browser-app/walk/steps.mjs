@@ -127,7 +127,7 @@ export const createPanelIsAnchored = step("2 「建立」面板的位置（第�
 export const createNoteAndType = ({ pace, title }) => step(`3 建立筆記並打字（${pace.name}）`, async (w) => {
   const { page, report } = w;
   const { panel } = await openCreatePanel(w);
-  await w.press(panel.getByRole("radio", { name: "筆記", exact: true }));
+  await w.press(panel.getByRole("radio", { name: "筆記 · 文字", exact: true }));
   const openBefore = noteIdOf(page);
   await w.press(panel.getByRole("button", { name: "建立", exact: true }));
   await page.waitForFunction((before) => { const id = new URL(location.href).searchParams.get("node"); return id && id !== before; }, openBefore, WAIT);

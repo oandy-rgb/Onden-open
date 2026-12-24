@@ -290,10 +290,7 @@ try {
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   check('switching the role keeps the draft and image without sending', (await field.inputValue()).trim() === '再問一個' && await thumbnail.count() === 1 && await page.evaluate(() => window.__ai.n === 2));
-  const answerer = page.getByRole('button', { name: /由誰回答.*數學助教.*vision-test/ });
-  await answerer.click();
-  check('visible answerer reopens just the two role choices', await page.getByRole('option').count() === 2);
-  await page.keyboard.press('Escape');
+  check('the empty box says who answers', (await field.getAttribute('placeholder')).startsWith('問 數學助教'));
   await field.focus();
   await page.keyboard.press("Enter");
   await page.locator('.note-ai-question').filter({ hasText: '再問一個' }).waitFor({ timeout: 15_000 });

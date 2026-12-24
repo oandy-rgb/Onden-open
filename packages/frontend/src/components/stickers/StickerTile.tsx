@@ -11,6 +11,7 @@ import { useAppSchemeMode } from "../../hooks/useAppSchemeMode";
 import { stickerLabel } from "../../lib/stickerPanelModel";
 import { classNames } from "../../lib/utils";
 import { Img, Pressable } from "../ui";
+import "./StickerTile.css";
 
 export type ClientPoint = { x: number; y: number };
 
@@ -23,7 +24,7 @@ type Props = {
   picked: boolean;
   /** A mouse drag is allowed (not on a phone, not for a blocked or deleted sticker). */
   draggable: boolean;
-  /** A tap opens the menu (the recently deleted ones: their only actions are 放回 and 永久刪除) instead of calling `onTap`. */
+  /** A tap opens the menu (the recently deleted ones, and Settings, where nothing is placed) instead of calling `onTap`. */
   tapMenu?: boolean;
   onTap: () => void;
   onMenu: (at: ClientPoint) => void;
@@ -78,6 +79,7 @@ export default function StickerTile({ sticker, blocked, picking, picked, draggab
       data-sticker-tile
       aria-label={label}
       aria-pressed={picking ? picked : undefined}
+      aria-haspopup={tapMenu ? "menu" : undefined}
       aria-disabled={blocked ? true : undefined}
       title={blocked ?? label}
       onPointerDown={down}

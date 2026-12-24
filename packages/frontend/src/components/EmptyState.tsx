@@ -24,6 +24,8 @@ type Props = {
   onCta?: () => void;
   /** Disable the CTA (e.g. while offline). */
   ctaDisabled?: boolean;
+  /** Several actions in place of the one CTA (the ways to start a note: NewNoteChoices). */
+  actions?: ReactNode;
   /** Sizing: "panel" for sidebar slots, "page" for full editor pane, "inline" for a
    *  one-line "nothing here" / "Loading…" inside a list, menu or table (title only). */
   size?: "panel" | "page" | "inline";
@@ -44,6 +46,7 @@ export default function EmptyState({
   ctaLabel,
   onCta,
   ctaDisabled,
+  actions,
   size = "panel",
   as: Tag = "p",
   role,
@@ -64,6 +67,7 @@ export default function EmptyState({
       <div className="onden-empty-state-icon">{icon ?? DEFAULT_ICON[variant]}</div>
       <p className="onden-empty-state-title">{title}</p>
       {description && <p className="onden-empty-state-desc">{description}</p>}
+      {actions}
       {ctaLabel && onCta && (
         <Pressable
           type="button"

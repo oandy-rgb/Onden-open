@@ -79,7 +79,7 @@ describe("breakpoints (item 7)", () => {
 // ── 4. One empty state: ui-level EmptyState ─────────────────────────────────────
 // `-empty` rules and `className="…-empty"` elements are the hand-made ones. They only go down;
 // each one moves to <EmptyState size="inline" title=… /> (one line) or the panel/page sizes.
-const EMPTY_CSS_BASELINE = 31;
+const EMPTY_CSS_BASELINE = 29;
 const EMPTY_TSX_BASELINE = 35;
 const emptyClass = /(?<![\w-])[a-z0-9]+(?:-[a-z0-9]+)*-empty(?![\w-])/;
 const handMadeEmptyCss = (rules: ReturnType<typeof cssRules>) =>

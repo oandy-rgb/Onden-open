@@ -28,6 +28,8 @@ export function backendEnv({ layout, secrets, backendPort, origin, timezone, bui
     NODE_ENV: "production",
     ONDEN_DB_DRIVER: "pglite",
     ONDEN_PGLITE_DIR: layout.pgdata,
+    // 語意搜尋模型下載到這裡（程式資料夾是唯讀的）。
+    ONDEN_MODEL_DIR: layout.models,
     // serverEntry.mjs 開後端之前看資料是不是被還原過、要不要換節點編號（nodeRenewal.mjs）
     ONDEN_DESKTOP_DATA_DIR: layout.root,
     ONDEN_RENEWAL_SQL: renewalSqlPath(serverRoot),

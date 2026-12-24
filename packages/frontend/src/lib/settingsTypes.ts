@@ -77,6 +77,11 @@ interface BaseSettingDef {
    *  Not needed for a value setting with no get/set of its own: the default storage is
    *  this browser's. A custom widget, or a setting with its own get/set, says it here. */
   onThisDevice?: boolean;
+  /** A custom choice from a list names 「this device」 in that list (settings/DataRow ChoiceOptions).
+   *  Not needed for an enum drawn as a list: it does so by itself. */
+  namesDeviceInList?: boolean;
+  /** Changes the page's preview as it is moved: drawn inside the preview's box, which stays in view. */
+  inPreview?: boolean;
 }
 
 /** How a number or enum setting is drawn instead of the plain field: a

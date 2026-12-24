@@ -129,7 +129,7 @@ export function saveInk(nodeId: string, doc: InkSaveBase, base?: InkSaveBase | n
   options.kept?.follow(write);
   // Once, when the save has settled (the server has it, or it is queued and the local copy answers): pictures of this
   // drawing elsewhere read it again.
-  const settled = () => { if (attr === INK_DATA_ATTR) announceDrawingChange(nodeId); };
+  const settled = () => { if (attr === INK_DATA_ATTR || attr === NOTE_INK_ATTR) announceDrawingChange(nodeId); };
   return write.then((result): InkSaveResult => {
     settled();
     if (result.status === "queued") return { status: "queued", later };

@@ -22,6 +22,10 @@ describe("decodeHtmlEntities", () => {
     expect(decodeHtmlEntities("&lt;b&gt; &quot;q&quot; &#39;s&apos; a&amp;b x&nbsp;y")).toBe(`<b> "q" 's' a&b x y`);
   });
 
+  it("decodes the typography feeds write by name", () => {
+    expect(decodeHtmlEntities("&ldquo;A Declaration&rdquo;&hellip; it&rsquo;s 1996&ndash;2026 &copy;")).toBe("“A Declaration”… it’s 1996–2026 ©");
+  });
+
   it("decodes decimal and hex numeric entities", () => {
     expect(decodeHtmlEntities("&#65;&#x42;&#X43;&#20013;&#x1F600;")).toBe("ABC中😀");
   });

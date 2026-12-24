@@ -32,7 +32,6 @@ export function blurInputs(source: string): string[] {
 const BLUR_ONLY_FIELDS: Record<string, string> = {
   // Blur is not the save here.
   "components/MarkdownEditor.tsx": "the attribute input's blur cancels it; the editor body saves through useCardDraft's owner",
-  "components/ParentCombobox.tsx": "blur only closes the list",
   "components/TitleTagRow.tsx": "blur only closes the tag suggestions",
   "components/attributes/SchemaRow.tsx": "blur only folds an empty 「新增選項」 box; a typed option is added with Enter / the button",
   "components/collections/QuickAddRow.tsx": "blur only folds an empty quick-add row",

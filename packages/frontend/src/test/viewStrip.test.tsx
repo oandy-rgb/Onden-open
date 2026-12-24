@@ -35,7 +35,7 @@ function renderWide({ notesView, viewTab }: Tab, center: React.ReactNode = <div 
       panes={{ inspectorOpen: true, focusMode: false, showInspector: vi.fn() }}
       noteActions={{ exportNote: async () => true, copyMarkdown: async () => true, exportBusy: false }}
       nodeVersions={[]}
-      welcomeActions={{ refresh: async () => {}, createNote: async () => {}, openDailyNote: async () => {} }}
+      welcomeActions={{ refresh: async () => {}, create: async () => null, openDailyNote: async () => {} }}
     />,
   );
 }

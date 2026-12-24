@@ -1,15 +1,18 @@
 import { useMemo, useState } from "react";
 import { X } from "lucide-react";
-import { useTagRows, useAllNodes } from "../../lib/appStore";
+import { useTagRows, useAllNodes, useOnline } from "../../lib/appStore";
+import { useCapabilities } from "../../lib/capabilities";
+import { noteChoiceGroups } from "../../lib/placeGroups";
+import { useSpaces } from "../../lib/spaces";
 import { useT } from "../../lib/i18n";
 import { tagPath } from "../../lib/data";
 import { isSystemTag } from "../../lib/systemNodes";
-import { isTagShown, listsAsNote } from "../../lib/nodeTags";
+import { isTagShown } from "../../lib/nodeTags";
 import { isEnterKey, isEscapeKey, isImeComposing } from "../../lib/keys";
 import { tagSuggestions } from "../../lib/tagSuggestions";
 import { Popover, useInlinePopover } from "../../components/ui";
-import ParentPicker from "../../components/ParentPicker";
-import type { ContentNode, Tag } from "../../lib/api";
+import PlaceSheet from "../../components/PlaceSheet";
+import type { Tag } from "../../lib/api";
 import type { RssDestination } from "./useRssUnread";
 import { displayTitle } from "../../lib/noteLabel";
 import "../../components/ObsidianImport.css";
@@ -24,7 +27,7 @@ import { nodeIndexOf } from "../../lib/nodeIndex";
 // refuses anything else). Edits a destination in place; saving it is the
 // caller's (the save sheet, a feed's settings, the module default).
 // The tag field is TitleTagRow's finder (lib/tagSuggestions) over existing tags;
-// the parent field is the note ParentPicker, offered notes only.
+// the parent field opens the place picker (PlaceSheet), offered notes only.
 
 type Props = {
   value: RssDestination;
@@ -35,9 +38,6 @@ type Props = {
 };
 
 const NO_TAGS: Tag[] = [];
-/** ParentPicker picks a parent for a note; the article is not one yet, so it
- *  stands in as a note with no children. */
-const NEW_ARTICLE_ID = "rss-new-article";
 
 export default function RssDestinationFields({ value, onChange, quickTagIds = [], disabled }: Props) {
   const t = useT();
@@ -57,9 +57,6 @@ export default function RssDestinationFields({ value, onChange, quickTagIds = []
   const options = useInlinePopover<HTMLInputElement>({ open: suggestions.length > 0, onClose: () => setQuery(""), placement: "bottom-start" });
 
   const parent = value.parentId ? nodeIndexOf(nodes).get(value.parentId) ?? null : null;
-  // A parent is a note, never a tag (or a board): only notes are offered.
-  const notes = useMemo(() => nodes.filter(listsAsNote), [nodes]);
-  const article = { id: NEW_ARTICLE_ID, parent_id: value.parentId } as ContentNode;
 
   function addTag(id: string) {
     if (chosen.has(id)) return;
@@ -134,19 +131,31 @@ export default function RssDestinationFields({ value, onChange, quickTagIds = []
               {t("Top level")}
             </Pressable>
           )}
-          {!picking && (
-            <Pressable type="button" className="rss-dest-link" disabled={disabled} onClick={() => setPicking(true)}>
-              {t("Choose a note…")}
-            </Pressable>
-          )}
+          <Pressable type="button" className="rss-dest-link" disabled={disabled} aria-haspopup="dialog" onClick={() => setPicking(true)}>
+            {t("Choose a note…")}
+          </Pressable>
         </div>
-        {picking && (
-          <ParentPicker node={article} nodes={notes}
-            onPick={(parentId) => onChange({ ...value, parentId })}
-            onClose={() => setPicking(false)} />
-        )}
+        {picking && <ParentNoteSheet current={value.parentId ?? null}
+          onPick={(parentId) => { onChange({ ...value, parentId }); setPicking(false); }} onClose={() => setPicking(false)} />}
       </div>
     </div>
+  );
+}
+
+/** The note a saved article goes under: any note one may edit. No top level here: a destination carries no
+ *  space, so a space's top level would be filed in the personal one; the field's 「最上層」 button clears it. */
+function ParentNoteSheet({ current, onPick, onClose }: { current: string | null; onPick: (parentId: string | null) => void; onClose: () => void }) {
+  const t = useT();
+  const nodes = useAllNodes();
+  const online = useOnline();
+  const caps = useCapabilities(online);
+  const { spaces } = useSpaces(online);
+  // A parent is a note, never a tag (or a board): only notes are offered.
+  const groups = useMemo(() => noteChoiceGroups(nodes, spaces, caps), [nodes, spaces, caps]);
+  const spaceId = groups.find((g) => g.entries.some((e) => e.parentId === current))?.space?.id ?? null;
+  return (
+    <PlaceSheet title={t("Inside note")} groups={groups} current={{ spaceId, parentId: current }} currentMark="chosen" topLabel={null}
+      searchLabel={t("Search notes…")} onPick={({ parentId }) => onPick(parentId)} onClose={onClose} />
   );
 }
 

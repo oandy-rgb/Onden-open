@@ -1,27 +1,47 @@
-import type { CSSProperties } from "react";
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Check, Lock, Users } from "lucide-react";
+import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, ChevronRight, Lock, Users } from "lucide-react";
 import { useT } from "../lib/i18n";
-import type { PlaceChoice, PlaceGroup } from "../lib/placeGroups";
+import type { PlaceChoice, PlaceEntry, PlaceGroup } from "../lib/placeGroups";
+import { recentPlaces, rememberPlace } from "../lib/recentPlaces";
 import { spaceLabel } from "../lib/spaces";
 import { containsTitle } from "../lib/noteSearch";
-import { Chip, SearchField, keepFocus } from "./ui";
+import { isImeComposing } from "../lib/keys";
+import { Button, Chip, SearchField, keepFocus } from "./ui";
 import "./PlacePicker.css";
 import EmptyState from "./EmptyState";
 
-// The one screen for "where does this go": search on top, then the places
-// grouped by space — each group's top level first, then the notes (or tags)
-// that may hold it, as a tree, or flat with the parent's title when searching.
+// The one screen for "where does this go": search on top; under it the places
+// used lately, then each space's top level and notes (or tags) as a tree whose
+// branches start closed, except the current place and the way to it. Searching lists
+// the matches flat, each with its parent's title.
 // What is offered is decided by the caller (lib/placeGroups); a pick is
 // reported as { spaceId, parentId } and the caller decides what it writes.
 //   • "here"   (Move to…): `current` is where the note is now — marked, not pickable;
 //   • "chosen" (放在…):    `current` is the choice so far — checked, and may be picked again.
-// ↑/↓ move, Enter picks, Esc closes; up to 50 rows, then "type to narrow".
+// ↑/↓ move, ←/→ close and open a branch, Enter picks, Esc closes.
 
-const ROW_LIMIT = 50;
+const SEARCH_LIMIT = 50;
+/** Rows of the tree itself: only open branches count, so this is for a space with very many top-level notes. */
+const TREE_LIMIT = 200;
+const RECENT_LIMIT = 5;
 const MAX_INDENT_DEPTH = 3;
 
-type Option = { key: string; group: PlaceGroup; parentId: string | null; title: string; depth: number; hint?: string };
+type Row = {
+  key: string;
+  spaceId: string | null;
+  parentId: string | null;
+  title: string;
+  hint?: string;
+  /** 1 = a group's top. Only tree rows have one. */
+  level?: number;
+  /** Set on a row with places below it: whether they are showing. */
+  open?: boolean;
+  /** Its siblings in the tree and its place among them, for a screen reader. */
+  siblings?: Row[];
+  position?: number;
+};
+type Section = { key: string; label: string; icon?: typeof Lock; rows: Row[] };
 
 type Props = {
   groups: PlaceGroup[];
@@ -31,56 +51,187 @@ type Props = {
   searchLabel: string;
   /** Grey line under the search: where it is now. Left out when creating. */
   where?: string;
-  /** What each group's top row is called (default 「最上層」): quick capture calls it 收件匣. */
-  topLabel?: string;
+  /** What each group's top row is called (default 「最上層」): quick capture calls it 收件匣.
+   *  null: the choice is a note, so there is no top row. */
+  topLabel?: string | null;
   onPick: (choice: PlaceChoice) => void;
   onClose: () => void;
 };
+
+/** The branches open before anyone touches an arrow: the way to the current place `id`, and the place itself. */
+function branchesHolding(groups: readonly PlaceGroup[], id: string | null | undefined): Set<string> {
+  const path: string[] = [];
+  for (const group of groups) {
+    for (const entry of group.entries) {
+      path.length = entry.depth;
+      if (entry.parentId === id) return new Set([...path, entry.parentId]);
+      path.push(entry.parentId);
+    }
+  }
+  return new Set();
+}
+
+/** The entries that show: everything below a closed branch is left out. */
+function visibleEntries(entries: readonly PlaceEntry[], isOpen: (id: string) => boolean): Array<{ entry: PlaceEntry; open?: boolean }> {
+  const out: Array<{ entry: PlaceEntry; open?: boolean }> = [];
+  let closedAt = Infinity;
+  entries.forEach((entry, i) => {
+    if (entry.depth > closedAt) return;
+    const branch = (entries[i + 1]?.depth ?? 0) > entry.depth;
+    const open = branch ? isOpen(entry.parentId) : undefined;
+    closedAt = open === false ? entry.depth : Infinity;
+    out.push({ entry, open });
+  });
+  return out;
+}
+
+/** Say which rows are siblings (a flat list of treeitems with aria-level). */
+function numberSiblings(rows: Row[]): Row[] {
+  const sets: Row[][] = [];
+  for (const row of rows) {
+    const depth = row.level! - 1;
+    sets.length = depth + 1;
+    const set = (sets[depth] ??= []);
+    set.push(row);
+    row.siblings = set;
+    row.position = set.length;
+  }
+  return rows;
+}
 
 export function PlacePicker({ groups, current, currentMark, searchLabel, where, topLabel, onPick, onClose }: Props) {
   const t = useT();
   const listId = useId();
   const listRef = useRef<HTMLUListElement>(null);
+  // Hovering a half-visible row only highlights it; scrolling it into view is for the keys (a hover that
+  // scrolled the list moved the row out from under the pointer).
+  const followActive = useRef(true);
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
-  const showHeadings = groups.length > 1;
+  // null until the person moves: then it is the first row below the places used lately, so Enter on opening
+  // does what it did without them.
+  const [active, setActive] = useState<number | null>(null);
+  const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
+  // Read once: the list does not reorder under the finger.
+  const [recentIds] = useState(recentPlaces);
+  const q = query.trim().toLowerCase();
+  const searching = q !== "";
+  const openByDefault = useMemo(() => branchesHolding(groups, current?.parentId), [groups, current?.parentId]);
+  const top = topLabel === null ? null : topLabel ?? t("Top level");
+  const here = current && currentMark === "here" ? current : null;
 
-  const { options, truncated } = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const out: Option[] = [];
-    let notes = 0;
-    let more = false;
+  // The places used lately that are offered here, newest first.
+  const recent = useMemo(() => {
+    const offered = new Map<string, Row>();
     for (const group of groups) {
-      const spaceKey = group.space?.id ?? "none";
-      const rows: Option[] = [];
-      const top = topLabel ?? t("Top level");
-      if (!q) rows.push({ key: `${spaceKey}:top`, group, parentId: null, title: top, depth: 0 });
-      // Typing a space's name finds that space: its top level, as 「空間 › 最上層」.
-      else if (group.space && containsTitle(q, spaceLabel(group.space))) {
-        rows.push({ key: `${spaceKey}:top`, group, parentId: null, title: `${spaceLabel(group.space)} › ${top}`, depth: 0 });
-      }
       for (const entry of group.entries) {
-        if (q && !containsTitle(q, entry.title)) continue;
-        if (notes >= ROW_LIMIT) { more = true; break; }
-        notes++;
-        rows.push({ key: `${spaceKey}:${entry.parentId}`, group, parentId: entry.parentId, title: entry.title,
-          depth: q ? 0 : entry.depth, hint: q ? entry.parentTitle : undefined });
+        offered.set(entry.parentId, { key: `recent:${entry.parentId}`, spaceId: group.space?.id ?? null, parentId: entry.parentId, title: entry.title, hint: entry.parentTitle });
       }
-      out.push(...rows);
     }
-    return { options: out, truncated: more };
-  }, [groups, query, t, topLabel]);
+    return recentIds.flatMap((id) => (id !== here?.parentId && offered.get(id)) || []).filter((_, i) => i < RECENT_LIMIT);
+  }, [groups, recentIds, here?.parentId]);
 
-  const isCurrent = (o: Option) => current !== null && current.parentId === o.parentId && current.spaceId === (o.group.space?.id ?? null);
-  const index = Math.min(active, Math.max(options.length - 1, 0));
-  const choose = (o: Option) => {
-    if (isCurrent(o) && currentMark === "here") return;
-    onPick({ spaceId: o.group.space?.id ?? null, parentId: o.parentId });
+  let shown = 0;
+  let truncated = false;
+  const sections: Section[] = [];
+  if (!searching && recent.length > 0) sections.push({ key: "recent", label: t("Recently used"), rows: recent });
+  for (const group of groups) {
+    const space = group.space;
+    const spaceId = space?.id ?? null;
+    const key = spaceId ?? "none";
+    const rows: Row[] = [];
+    if (top !== null && !searching) rows.push({ key: `${key}:top`, spaceId, parentId: null, title: top, level: 1 });
+    // Typing a space's name finds that space: its top level, as 「空間 › 最上層」.
+    else if (top !== null && space && containsTitle(q, spaceLabel(space))) {
+      rows.push({ key: `${key}:top`, spaceId, parentId: null, title: `${spaceLabel(space)} › ${top}` });
+    }
+    const found = searching
+      ? group.entries.filter((e) => containsTitle(q, e.title)).map((entry) => ({ entry, open: undefined }))
+      : visibleEntries(group.entries, (id) => toggled.get(id) ?? openByDefault.has(id));
+    for (const { entry, open } of found) {
+      if (shown >= (searching ? SEARCH_LIMIT : TREE_LIMIT)) { truncated = true; break; }
+      shown++;
+      rows.push({ key: `${key}:${entry.parentId}`, spaceId, parentId: entry.parentId, title: entry.title,
+        ...(searching ? { hint: entry.parentTitle } : { level: entry.depth + 1, open }) });
+    }
+    if (!searching) numberSiblings(rows);
+    if (rows.length === 0) continue;
+    const label = space ? spaceLabel(space) : sections.length > 0 && !searching ? t("All places") : "";
+    sections.push({ key, label: groups.length > 1 || sections.length > 0 ? label : "", icon: space ? (space.kind === "personal" ? Lock : Users) : undefined, rows });
+  }
+  const options = sections.flatMap((s) => s.rows);
+  const first = !searching && recent.length > 0 && options.length > recent.length ? recent.length : 0;
+  const index = Math.min(active ?? first, Math.max(options.length - 1, 0));
+
+  // The current place is marked wherever it shows, in the recent list and in the tree alike.
+  const isCurrent = (row: Row) => current !== null && current.parentId === row.parentId && current.spaceId === row.spaceId;
+  const choose = (row: Row) => {
+    if (isCurrent(row) && currentMark === "here") return;
+    if (row.parentId) rememberPlace(row.parentId);
+    onPick({ spaceId: row.spaceId, parentId: row.parentId });
   };
+  const toggle = (row: Row) => setToggled((was) => new Map(was).set(row.parentId!, !row.open));
+
+  // ←/→ as in any tree, while there is no text for them to move through.
+  function treeKeys(e: KeyboardEvent<HTMLInputElement>) {
+    if (query || isImeComposing(e) || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    const row = options[index];
+    if (!row?.level) return;
+    e.preventDefault();
+    if (e.key === "ArrowRight") {
+      if (row.open === false) toggle(row);
+      else if (row.open) setActive(index + 1);
+    } else if (row.open) toggle(row);
+    else {
+      for (let i = index - 1; i >= 0; i--) {
+        if (options[i]!.level! < row.level) { setActive(i); break; }
+      }
+    }
+  }
 
   useEffect(() => {
+    if (!followActive.current) { followActive.current = true; return; }
     listRef.current?.querySelector<HTMLElement>(`[data-index="${index}"]`)?.scrollIntoView?.({ block: "nearest" });
   }, [index]);
+
+  let at = 0;
+  const renderRow = (row: Row): ReactNode => {
+    const i = at++;
+    const isHere = isCurrent(row);
+    return (
+      <li key={row.key} id={`${listId}-${i}`} data-index={i} role={searching ? "option" : "treeitem"}
+        aria-selected={i === index}
+        aria-level={row.level ?? (searching ? undefined : 1)}
+        aria-setsize={row.siblings?.length}
+        aria-posinset={row.position}
+        aria-expanded={row.open}
+        aria-current={isHere ? "location" : undefined}
+        aria-disabled={isHere && currentMark === "here" ? true : undefined}
+        // Named by its title and notes, not by the arrow inside it.
+        aria-labelledby={`${listId}-${i}-text`}
+        className={["place-picker-row", row.level && "in-tree", i === index && "active", isHere && currentMark === "here" && "is-here"].filter(Boolean).join(" ")}
+        style={{ "--depth": Math.min((row.level ?? 1) - 1, MAX_INDENT_DEPTH) } as CSSProperties}
+        onMouseMove={() => { if (i !== index) { followActive.current = false; setActive(i); } }}
+        // Keep focus in the search field while a row is pressed.
+        onMouseDown={keepFocus}
+        onClick={() => choose(row)}>
+        {row.level && (row.open === undefined
+          ? <span className="place-picker-toggle" aria-hidden="true" />
+          : (
+            <Button variant="icon" className="place-picker-toggle" tabIndex={-1} onMouseDown={keepFocus}
+              aria-label={row.open ? t("Hide what is under “{title}”", { title: row.title }) : t("Show what is under “{title}”", { title: row.title })}
+              onClick={(e) => { e.stopPropagation(); setActive(i); toggle(row); }}>
+              {row.open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
+            </Button>
+          ))}
+        <span className="place-picker-text" id={`${listId}-${i}-text`}>
+          <span className="place-picker-label">{row.title}</span>
+          {row.hint && <span className="place-picker-hint">{row.hint}</span>}
+        </span>
+        {isHere && currentMark === "here" && <Chip>{t("Current place")}</Chip>}
+        {isHere && currentMark === "chosen" && <Check size={16} aria-hidden="true" />}
+      </li>
+    );
+  };
 
   return (
     <div className="place-picker">
@@ -89,49 +240,28 @@ export function PlacePicker({ groups, current, currentMark, searchLabel, where, 
         className="place-picker-input"
         role="combobox"
         label={searchLabel}
+        aria-haspopup={searching ? "listbox" : "tree"}
         aria-expanded={options.length > 0}
         aria-controls={listId}
         aria-autocomplete="list"
         aria-activedescendant={options.length > 0 ? `${listId}-${index}` : undefined}
         value={query}
         onValueChange={(v) => { setQuery(v); setActive(0); }}
-        nav={{ count: options.length, active: index, onActive: setActive, onPick: (i) => { const o = options[i]; if (o) choose(o); } }}
+        onKeyDown={treeKeys}
+        nav={{ count: options.length, active: index, onActive: setActive, onPick: (i) => { const row = options[i]; if (row) choose(row); } }}
         onEscape={onClose}
       />
       {where && <p className="place-picker-where">{where}</p>}
       {options.length > 0 ? (
-        <ul ref={listRef} id={listId} className="place-picker-options" role="listbox" aria-label={t("Where it can go")}>
-          {options.map((o, i) => {
-            const here = isCurrent(o);
-            const space = o.group.space;
-            const Icon = space?.kind === "personal" ? Lock : Users;
-            return (
-              <Fragment key={o.key}>
-                {showHeadings && (i === 0 || options[i - 1]!.group !== o.group) && (
-                  <li role="presentation" className="place-picker-heading">
-                    {space && <><Icon size={12} aria-hidden="true" /> {spaceLabel(space)}</>}
-                  </li>
-                )}
-                <li id={`${listId}-${i}`} data-index={i} role="option"
-                  aria-selected={i === index}
-                  aria-current={here ? "location" : undefined}
-                  aria-disabled={here && currentMark === "here" ? true : undefined}
-                  className={["place-picker-row", i === index && "active", here && currentMark === "here" && "is-here"].filter(Boolean).join(" ")}
-                  style={{ "--depth": Math.min(o.depth, MAX_INDENT_DEPTH) } as CSSProperties}
-                  onMouseMove={() => { if (i !== index) setActive(i); }}
-                  // Keep focus in the search field while a row is pressed.
-                  onMouseDown={keepFocus}
-                  onClick={() => choose(o)}>
-                  <span className="place-picker-text">
-                    <span className="place-picker-label">{o.title}</span>
-                    {o.hint && <span className="place-picker-hint">{o.hint}</span>}
-                  </span>
-                  {here && currentMark === "here" && <Chip>{t("Current place")}</Chip>}
-                  {here && currentMark === "chosen" && <Check size={16} aria-hidden="true" />}
-                </li>
-              </Fragment>
-            );
-          })}
+        <ul ref={listRef} id={listId} className="place-picker-options" role={searching ? "listbox" : "tree"} aria-label={t("Where it can go")}>
+          {sections.map((section) => section.label ? (
+            <li key={section.key} role="group" aria-label={section.label}>
+              <div className="place-picker-heading" aria-hidden="true">
+                {section.icon && <section.icon size={12} />} {section.label}
+              </div>
+              <ul role="none">{section.rows.map(renderRow)}</ul>
+            </li>
+          ) : section.rows.map(renderRow))}
         </ul>
       ) : (
         <EmptyState size="inline" role="status" title={t("No places match")} />

@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { Pressable } from "../components/ui";
+import { useT } from "../lib/i18n";
 import "./DataRow.css";
 
 /** The one kind of settings row: the name on the left with at most two muted lines
@@ -51,4 +52,17 @@ export function DataRow({ title, hint, note, action, value, onOpen, icon, childr
       {children && <div className="settings-data-row-extra">{children}</div>}
     </div>
   );
+}
+
+/** The options of a settings row's list (`<Select>`). For a setting kept on this device the list
+ *  that opens is headed by its name and 「this device only」: said where the person chooses, and
+ *  read by a screen reader as the group's name. */
+export function ChoiceOptions({ title, onThisDevice, options }: {
+  title: string;
+  onThisDevice: boolean;
+  options: ReadonlyArray<{ value: string; label: string }>;
+}) {
+  const t = useT();
+  const list = options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>);
+  return onThisDevice ? <optgroup label={t("{setting} · this device only", { setting: title })}>{list}</optgroup> : <>{list}</>;
 }

@@ -14,6 +14,7 @@ export type TabId =
   // Steps opened from a row of another page (TabSpec.parent); not rows of the list.
   | "navigation"
   | "toolbar"
+  | "stickers"
   | "shortcuts"
   | "whatsnew";
 
@@ -40,7 +41,7 @@ export type MovedTabId = keyof typeof MOVED_TABS;
 
 const TAB_IDS: ReadonlySet<string> = new Set<TabId>([
   "account", "appearance", "notes", "language", "spaces", "ai", "modules", "data", "about",
-  "navigation", "toolbar", "shortcuts", "whatsnew",
+  "navigation", "toolbar", "stickers", "shortcuts", "whatsnew",
 ]);
 
 const movedTo = (id: string): { tab: TabId; at?: string } | undefined =>

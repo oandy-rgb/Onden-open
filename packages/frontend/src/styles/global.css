@@ -2453,7 +2453,7 @@ pre {
 .settings-setting--danger .ui-btn, .settings-setting--danger .settings-row-title { color: var(--ac-danger); }
 
 /* Settings › Notes preview: one note page at about 80% of its real size. */
-.note-preview-page { width: 100%; max-width: calc(var(--onden-note-measure, 41.18em) * 0.45); min-width: 0; margin: 0 auto; }
+.note-preview-page { width: 100%; max-width: calc(var(--onden-note-measure, 41.18em) * 0.45); max-height: 11rem; overflow: hidden; min-width: 0; }
 .note-preview-title {
   margin: 0 0 var(--ac-space-4); font-family: var(--onden-ui-font-family-editor); font-weight: var(--ac-fw-bold); line-height: var(--ac-lh-title); color: var(--ac-ink);
   --preview-size: calc(var(--onden-note-font) * var(--onden-note-title-scale, 38) / 17 * 0.8);

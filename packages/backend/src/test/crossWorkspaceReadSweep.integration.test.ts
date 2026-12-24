@@ -641,11 +641,15 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
     // the PDF page conversion's ledger (what a converted note held before), as the conversion writes it
     await seedQ(`INSERT INTO pdf_page_conversions (workspace_id, node_id, before_attributes, body_before, view_ids, after_hashes) VALUES ($1, $2, $3, $4, '{}', '{}')`,
       [A.ws, open.note, JSON.stringify({ pdf_url: { value: canary("PdfUrl"), value_type: "text", is_inheritable: false, source: "ui" }, ink_data: null }), canary("PdfBodyBefore")]);
+    // the shadow mode's own rows (migration 322): one of its marks on an edit the saves above logged, one merged save
+    await seedQ(`INSERT INTO body_shadow_edit_checks (workspace_id, note_id, version_key, outcome) SELECT workspace_id, note_id, version_key, 'ok' FROM note_body_edits WHERE workspace_id = $1 LIMIT 1`, [A.ws]);
+    await seedQ(`INSERT INTO body_shadow_merges (note_id, base_hash, head_hash, jia_conflict, outcome) VALUES ($1, 'a', 'b', false, 'not_saved')`, [open.note]);
     await seedQ(`INSERT INTO event_reviews (event_id, workspace_id, decision, reviewed_by, note) VALUES ($1, $2, 'approved', $3, $4)`, [open.event, A.ws, A.owner.id, canary("ReviewNote")]);
     await startFocus(A.owner, { task_id: open.task });
     await seedQ(`INSERT INTO imported_media (workspace_id, actor_id, content_hash, extension, filename) VALUES ($1, $2, $3, '.png', $4)`, [A.ws, A.owner.id, randomBytes(32).toString("hex"), stored.filename]);
     await recordMemberRemoval(A.ws, canary("RemovedMember"));
     await seedQ(`INSERT INTO node_embeddings (node_id, workspace_id, model, content_hash, embedding) VALUES ($1, $2, 'sweep', $3, array_fill(0.01::real, ARRAY[384])::vector)`, [open.note, A.ws, randomBytes(8).toString("hex")]);
+    await seedQ(`INSERT INTO node_embeddings_bekko (node_id, workspace_id, model, content_hash, embedding) VALUES ($1, $2, 'sweep', $3, array_fill(0.01::real, ARRAY[384])::vector)`, [open.note, A.ws, randomBytes(8).toString("hex")]);
     // A published snapshot of one open note (what the owner chose to publish), written by hand: publishing queues a site build
     // in the outbox, which would run while the sweep switches workspaces. The static copy is made HERE instead, once, so that
     // /api/site/search.idx/* finds it stored and starts no background build in the middle of the sweep.

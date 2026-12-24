@@ -107,8 +107,7 @@
 }
 /* The picker floats at the word that opened it: a fixed, readable width, and the list takes the
    room the popover has (shorter than the list near the bottom edge or above a soft keyboard). */
-.breadcrumb-picker { width: min(360px, calc(100vw - 16px)); }
-.breadcrumb-picker .parent-picker-options { max-height: min(240px, calc(var(--popover-room, 100dvh) - 96px)); }
+.breadcrumb-picker { display: flex; flex-direction: column; width: min(360px, calc(100vw - 16px)); max-height: min(480px, var(--popover-room, 80dvh)); padding: var(--ac-space-4); }
 
 /* The "move to…" word sits right above the title. Its invisible touch area (.tap-target, global.css) is centred
  * on it, so its lower part lay over the top of the title's letters: on touch it grows upward and stops 2px

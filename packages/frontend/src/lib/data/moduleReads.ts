@@ -35,7 +35,13 @@ const semantic = {
   search: (text: string, signal?: AbortSignal) =>
     api<Array<{ id: string; title: string; distance: number }>>(`/api/semantic/search?q=${enc(text)}`, { signal }),
   /** How many of the reader's notes are ready to be found by meaning. */
-  status: () => api<{ ready: number; total: number; working: boolean }>("/api/semantic/status"),
+  status: () => api<{
+    ready: number; total: number; working: boolean;
+    /** Some model on the server can search by meaning now. */
+    searching: boolean;
+    /** The current model's download (bytes); null when there is none to offer. */
+    model: { state: "absent" | "downloading" | "failed" | "ready"; received: number; total: number; reason?: "disk_full" | "no_network" | "cannot_load" } | null;
+  }>("/api/semantic/status"),
 };
 
 const rss = {
@@ -55,6 +61,8 @@ const website = {
   /** Whether the site has a note, and whether a publish would change what readers see of it. */
   noteSiteStatus: (nodeId: string) =>
     api<{ state: "not_on_site" | "outdated" | "current" }>(`/api/site/status/${enc(nodeId)}`),
+  /** Whether a publish now would take the note along (its own page, or embedded in one). */
+  noteSiteCarries: (nodeId: string) => api<{ carries: boolean }>(`/api/site/carries/${enc(nodeId)}`),
   snapshots: <T>() => api<T[]>("/api/snapshots"),
   /** What publishing `body` would put on the site (read-only). */
   publishPreview: <T>(body: unknown) =>

@@ -3,3 +3,5 @@
 export { default as SaveStickerButton } from "./SaveStickerButton";
 export { default as StickerPanelButton } from "./StickerPanelButton";
 export type { PlaceSticker } from "./StickerPanel";
+export { default as StickerTile } from "./StickerTile";
+export { useStickerActions } from "./useStickerActions";

@@ -1,6 +1,6 @@
 import { Select } from "../components/ui";
 import { useT } from "../lib/i18n";
-import { DataRow } from "./DataRow";
+import { ChoiceOptions, DataRow } from "./DataRow";
 import { noteFontOptions } from "./NoteFontCards";
 import { useNoteFont, type NoteFontChoice } from "./useNoteFont";
 
@@ -9,11 +9,14 @@ import { useNoteFont, type NoteFontChoice } from "./useNoteFont";
 export default function NoteFontSetting() {
   const t = useT();
   const font = useNoteFont();
+  const options = noteFontOptions(font, t);
   return (
     <DataRow title={t("Font")} action={(
       <Select className="settings-input" aria-label={t("Font")} value={font.value}
         onChange={(e) => { const v = e.target.value as NoteFontChoice["value"]; if (v !== "custom" && v !== "system") font.pick(v); }}>
-        {noteFontOptions(font, t).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        {/* A font from this computer is the account's, so it is listed outside the 「this device only」 group. */}
+        <ChoiceOptions title={t("Font")} onThisDevice options={options.filter((o) => o.value !== "custom")} />
+        <ChoiceOptions title={t("Font")} onThisDevice={false} options={options.filter((o) => o.value === "custom")} />
       </Select>
     )} />
   );

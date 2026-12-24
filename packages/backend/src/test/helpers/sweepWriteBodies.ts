@@ -195,6 +195,7 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   "POST /api/rss/mutes": (_o, r) => ({ json: { source_id: r.feed } }),
   "PUT /api/rss/source-space": (_o, r) => ({ json: { space_id: r.space } }),
   "POST /api/nodes/:id/suggested-links": (o) => ({ params: { id: o.note } }),
+  "POST /api/semantic/model": (o) => ({ json: { workspace_id: o.ws } }), // under the suite's stub there is nothing to download: the answer is the status
   "POST /api/media": () => ({ raw: multipartPng("sweep.png") }),
   // ── AI: keys, roles, runners ─────────────────────────────────────────────
   "POST /api/ai/credentials": () => ({ json: { label: "sweep key", api_key: SWEEP_API_KEY, base_url: "https://api.example.test/v1", protocol: "v1_messages" } }),

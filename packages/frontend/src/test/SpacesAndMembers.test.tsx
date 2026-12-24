@@ -55,7 +55,13 @@ function serve(spaces: unknown[] = [LAB, CLUB, MINE], members: Record<string, un
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, path, body });
-    if (method === "GET" && (path === "/api/peer/devices" || path === "/api/peer/hub/devices")) return { devices: [{ id: "desk", kind: "desktop", name: "Lab laptop", standing: "synced", lastSyncAt: null }] };
+    if (method === "GET" && path === "/api/me/devices") {
+      const laptop = { id: "desk", kind: "desktop", name: "Lab laptop", standing: "synced", lastSyncAt: null };
+      return { page: "server", addable: true, problem: null, rows: [
+        { key: "server", role: "server", name: null, icon: "server", thisDevice: false, joined: null },
+        { key: "joined-desk", role: "joined", name: laptop.name, icon: "computer", thisDevice: false, joined: laptop },
+      ] };
+    }
     if (method === "GET" && path === "/api/spaces") return { spaces, is_owner: true };
     if (method === "GET" && path === "/api/spaces/overview") return ov;
     if (method === "GET" && path === "/api/actors") return ACTORS;
@@ -263,7 +269,7 @@ describe("空間與成員 (owner, two columns)", () => {
     expect(screen.getByText("Only you can see this. People you invite can't either.")).toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Who is in Only me" });
     expect(within(list).getByText("This is your own space. You can't add people.")).toBeInTheDocument();
-    expect(within(list).queryByRole("button", { name: /^Add / })).toBeNull();
+    expect(within(list).queryByRole("button", { name: /^Add (?!a device$)/ })).toBeNull();
     expect(screen.queryByLabelText("External AI")).toBeNull();
     expect(screen.queryByRole("switch", { name: /AI can read/ })).toBeNull(); // a switch that does not apply is hidden
   });

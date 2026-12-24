@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const src = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const CALLERS: Record<string, RegExp> = {
-  "components/ParentCombobox.tsx": /\bplacementCandidates\(/,
+  "lib/placeGroups.ts": /\bplacementCandidates\(/,
   "hooks/useSidebarDrag.ts": /\bcanPlaceUnder\(/,
   "hooks/useBoardWorkspace.ts": /\bplacementRefusal\(/,
   "modules/capture/QuickCapture.tsx": /\bcanPlaceUnder\(/,
@@ -32,7 +32,8 @@ describe("placement callers (D101)", () => {
 
   it("the pin flow picks its parent in the pin picker, not a prompt", () => {
     const read = (file: string) => readFileSync(join(src, file), "utf8");
-    expect(read("components/ParentCombobox.tsx")).toMatch(/const pin = variant === "pin"/);
+    expect(read("lib/placeGroups.ts")).toMatch(/placementCandidates\(node, nodes, \{ canEdit: caps\.canEdit, pin: true \}\)/);
+    expect(read("components/MoveToDialog.tsx")).toMatch(/pinPlaceGroups\(node, nodes, spaces, caps\)/);
     expect(read("components/ContextMenu.tsx")).toMatch(/<MoveToDialog purpose="pin"/);
     expect(read("hooks/useNodeCreation.ts")).not.toMatch(/Pin under which note/);
   });

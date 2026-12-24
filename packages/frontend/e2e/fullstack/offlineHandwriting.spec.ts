@@ -1,19 +1,11 @@
-// Journey [offline-handwriting] — THE proof for the offline-ink fix.
+// Journey [offline-handwriting] — ink drawn with no network is queued and kept, never lost.
 //
-// Before the fix, ink/annotation saves went through a raw `void fetch(...)`
-// that bypassed the offline queue, so a stroke drawn offline was lost: not
-// queued, not recovered on reconnect. These two compound workflows model a
-// person sketching on a phone with no signal:
+//   1. offline → a handwritten note → DRAW two strokes → TYPE a title → the writes are pending → reconnect → the server
+//      has both strokes and the title. A new note is also MADE offline here (「＋」 → 「筆記 · 手寫」) and reopens on 「手寫」.
+//   2. offline → draw → switch to another note and back STILL OFFLINE → the stroke is still there (read from this device's
+//      mirror, not a network GET) → draw again → reconnect → the server has two.
 //
-//   1. offline → create a handwriting note → DRAW strokes → TYPE a title →
-//      a pending count surfaces (the strokes ARE queued) → reconnect →
-//      the server has BOTH the ink_data (with strokes) and the title.
-//      (proves Task A: ink saves ride the offline queue.)
-//
-//   2. offline → draw → RELOAD WHILE STILL OFFLINE → the strokes are still
-//      visible (cold-start from the local mirror, not a network GET) →
-//      reconnect → the server converges. (proves Task B: ink_data mirror +
-//      offline-boot read path.)
+// Each runs for both stored shapes (handwritingFixtures): what 「手寫」 makes now, and the older `ink_data` note.
 //
 // Offline is simulated exactly like syncStatus.spec.ts / offline-capture-sync:
 // context.setOffline() cuts transport, and we dispatch the window
@@ -21,6 +13,7 @@
 // use page.request (honours setOffline) and only run after reconnect.
 import { test, expect, type Page } from "@playwright/test";
 import { onePagePdf } from "./onePagePdf";
+import { SHAPES, drawStroke, makeOlderNote, newFromCreateSheet, newFromPalette, openedInk, storedInk, strokeCount } from "./handwritingFixtures";
 import { H, PAGE, clearRecoveryCopies, closeSideBySide, pendingCount, ready, expectNoPending, expectOffline, expectOfflineReady, expectOnline, expectPending } from "./helpers";
 
 type Attr = { key: string; value: string };
@@ -48,16 +41,6 @@ async function fetchTitle(page: Page, nodeId: string): Promise<string | null> {
   return b.nodes.find((n: { id: string }) => n.id === nodeId)?.title ?? null;
 }
 
-/** Drag a polyline with the mouse (pointerType "mouse" → simulated pressure). */
-async function drawStroke(page: Page, points: Array<[number, number]>) {
-  await page.mouse.move(points[0][0], points[0][1]);
-  await page.mouse.down();
-  for (const [x, y] of points.slice(1)) {
-    await page.mouse.move(x, y, { steps: 8 });
-  }
-  await page.mouse.up();
-}
-
 async function goOffline(page: Page, context: import("@playwright/test").BrowserContext) {
   await expectOfflineReady(page);
   await context.setOffline(true);
@@ -71,135 +54,112 @@ async function goOnline(page: Page, context: import("@playwright/test").BrowserC
   await expectOnline(page);
 }
 
-// ── 1 — Draw + title OFFLINE, both survive the reconnect drain ──────────────
-test("offline handwriting: strokes + title queue and converge on reconnect", { tag: "@critical" }, async ({ page, context }) => {
-  const stamp = Date.now();
-  await ready(page, "/?view=notes");
-  await expectOnline(page);
-  await expectNoPending(page); // clean queue
+for (const shape of SHAPES) {
+  // ── 1 — Draw + title OFFLINE, both survive the reconnect drain ──────────────
+  test(`offline handwriting (${shape} shape): strokes + title queue and converge on reconnect`, { tag: "@critical" }, async ({ page, context }) => {
+    test.setTimeout(90_000);
+    const stamp = Date.now();
+    let nodeId = "";
+    try {
+      if (shape === "older") nodeId = await makeOlderNote(page, `Older sketch ${stamp}`);
+      await ready(page, shape === "older" ? `/?view=notes&node=${nodeId}` : "/?view=notes");
+      await expectOnline(page);
+      if (shape === "older") await openedInk(page, shape);
+      await expectNoPending(page); // clean queue
 
-  // Create the handwriting note WHILE ONLINE (node-create is a separate
-  // concern, already covered by inkNote.spec). We then go offline and exercise
-  // the thing under test: the ink save + a title edit while offline.
-  await page.locator(".palette-trigger").click();
-  await page.locator(".palette-input-wrap input").fill(">handwritten");
-  const action = page.locator(".palette-item", { hasText: "New handwritten note" });
-  await expect(action).toBeVisible();
-  await action.click();
-  await expect(page.locator(".ink-note")).toBeVisible({ timeout: 15_000 });
-  await expect.poll(() => new URL(page.url()).searchParams.get("node")).not.toBeNull();
-  const nodeId = new URL(page.url()).searchParams.get("node")!;
+      await goOffline(page, context);
+      if (shape === "new") nodeId = await newFromCreateSheet(page);
 
-  // ── Go offline, THEN draw + rename ────────────────────────────────────────
-  await goOffline(page, context);
+      const { x, y } = (await page.locator(".pagebook-page").first().boundingBox())!;
+      await drawStroke(page, [[x + 100, y + 80], [x + 220, y + 110], [x + 340, y + 90]]);
+      await drawStroke(page, [[x + 120, y + 180], [x + 260, y + 200], [x + 380, y + 170]]);
 
-  const pageBox = await page.locator(".pagebook-page").boundingBox();
-  expect(pageBox).not.toBeNull();
-  const { x, y } = pageBox!;
-  await drawStroke(page, [[x + 100, y + 80], [x + 220, y + 110], [x + 340, y + 90]]);
-  await drawStroke(page, [[x + 120, y + 180], [x + 260, y + 200], [x + 380, y + 170]]);
+      const title = `Offline sketch ${shape} ${stamp}`;
+      await page.locator(".obsidian-title-input").fill(title);
+      await page.locator(".obsidian-title-input").blur(); // leaving the field ends the rename
 
-  const title = `Offline sketch ${stamp}`;
-  await page.locator(".obsidian-title-input").fill(title);
-  // Click away from the title so the title autosave (debounced PATCH) commits.
-  await page.locator(".ink-note").click({ position: { x: 10, y: 10 } });
+      // Both the ink save (debounced ~800ms) and the title PATCH are QUEUED, not
+      // sent — the sync chip surfaces a pending count > 0.
+      await expectPending(page, { timeout: 10_000 });
+      await page.screenshot({ path: `/tmp/pw-output/shots/offline-handwriting-queued-${shape}.png` });
 
-  // Both the ink save (debounced ~800ms) and the title PATCH are QUEUED, not
-  // sent — the sync chip surfaces a pending count > 0.
-  await expectPending(page, { timeout: 10_000 });
-  await page.screenshot({ path: "/tmp/pw-output/shots/offline-handwriting-queued.png" });
+      // The server has nothing yet: the strokes live only on this device.
+      await expect.poll(() => strokeCount(page, nodeId, shape), { timeout: 3_000 }).toBe(0);
 
-  // The network GET is dead while offline, so the server has nothing yet —
-  // this is the bug-proving moment: pre-fix, the stroke lived only in volatile
-  // engine state and would die here.
-  await expect.poll(async () => (await fetchInkDoc(page, nodeId))?.strokes.length ?? 0, { timeout: 3_000 })
-    .toBe(0);
+      // ── Reconnect → the queued ink + title drain to the backend ──────────────
+      await goOnline(page, context);
+      await expectNoPending(page, { timeout: 15_000 });
 
-  // ── Reconnect → the queued ink + title drain to the backend ──────────────
-  await goOnline(page, context);
-  await expectNoPending(page, { timeout: 15_000 });
+      await expect.poll(() => strokeCount(page, nodeId, shape), { timeout: 15_000 }).toBe(2);
+      const doc = (await storedInk(page, nodeId, shape))!;
+      expect(doc.version).toBe(1);
+      for (const stroke of doc.strokes) expect(stroke.points.length).toBeGreaterThan(1);
+      await expect.poll(() => fetchTitle(page, nodeId), { timeout: 15_000 }).toBe(title);
+      if (shape === "new") {
+        const keys = ((await (await page.request.get(`/api/nodes/${nodeId}/attributes`)).json()) as Attr[]).map((a) => a.key);
+        expect(keys).toContain("note_pages");
+        expect(keys).not.toContain("ink_data");
+      }
+      await page.reload();
+      await openedInk(page, shape);
+      await expect(page.locator(".obsidian-title-input")).toHaveValue(title);
+    } finally {
+      await context.setOffline(false);
+      if (nodeId) await page.request.delete(`/api/nodes/${nodeId}`, H);
+    }
+  });
 
-  // Server truth: BOTH strokes persisted under ink_data…
-  await expect.poll(async () => (await fetchInkDoc(page, nodeId))?.strokes.length ?? 0, { timeout: 15_000 })
-    .toBe(2);
-  const doc = (await fetchInkDoc(page, nodeId))!;
-  expect(doc.version).toBe(1);
-  expect(doc.strokes[0].points.length).toBeGreaterThan(1);
-  // …and the title edit made offline also landed.
-  await expect.poll(() => fetchTitle(page, nodeId), { timeout: 15_000 }).toBe(title);
-});
+  // ── 2 — Draw OFFLINE, REMOUNT the ink host STILL OFFLINE → strokes survive ──
+  // Offline the attribute GET fails, so the host must read the local mirror. The
+  // remount is what a person does: another note's row in the sidebar, then back,
+  // on the live page while offline.
+  test(`offline handwriting (${shape} shape): a stroke drawn offline survives switching notes while offline`, async ({ page, context }) => {
+    const stamp = Date.now();
+    // Made before the app boots so its first load has both: a note made after reaches the app only by a live update,
+    // which can lose the race with going offline.
+    await page.request.post("/api/nodes", {
+      ...H,
+      data: { title: `Decoy ${stamp}`, markdown: "# decoy\n\nx" },
+    });
+    let nodeId = shape === "older" ? await makeOlderNote(page, `Older switch ${stamp}`) : "";
+    try {
+      await ready(page, shape === "older" ? `/?view=notes&node=${nodeId}` : "/?view=notes");
+      await expectNoPending(page);
+      if (shape === "new") nodeId = await newFromPalette(page);
+      else await openedInk(page, shape);
+      await page.locator(".obsidian-title-input").fill(`Offline cold-start ${stamp}`);
+      await page.locator(".obsidian-title-input").blur();
+      await expectNoPending(page);
 
-// ── 2 — Draw OFFLINE, REMOUNT the ink host STILL OFFLINE → strokes survive ──
-// Proves Task B: the ink host's primary read is a network GET of /attributes;
-// offline that GET fails, so the host must fall back to the local ink_data
-// MIRROR. We trigger a true cold remount of the ink view WITHOUT a full page
-// reload — a full reload offline hits the SSR/auth shell (the app can't boot
-// the SPA offline through the playwright SW), whereas an in-app node switch is
-// exactly the remount a user causes by tapping another note and back. The
-// switch is client-side (history pushState + popstate, the app's own router),
-// so it stays on the live, authenticated SPA while offline.
-test("offline handwriting: a stroke drawn offline survives an offline host remount (mirror cold-start)", async ({ page, context }) => {
-  const stamp = Date.now();
-  // A second note to bounce to (created online, so it has a real id) — the
-  // vehicle for forcing the ink host to UNMOUNT and re-mount. Made before the
-  // app boots so its first load has it: one made after reaches the app only by
-  // a live update, which can lose the race with going offline.
-  const other = await (await page.request.post("/api/nodes", {
-    ...H,
-    data: { title: `Decoy ${stamp}`, markdown: "# decoy\n\nx" },
-  })).json();
-  await ready(page, "/?view=notes");
-  await expectNoPending(page);
+      await goOffline(page, context);
+      const box = (await page.locator(".pagebook-page").first().boundingBox())!;
+      await drawStroke(page, [[box.x + 90, box.y + 90], [box.x + 250, box.y + 130], [box.x + 360, box.y + 100]]);
+      await expectPending(page, { timeout: 10_000 });
 
-  await page.locator(".palette-trigger").click();
-  await page.locator(".palette-input-wrap input").fill(">handwritten");
-  const action = page.locator(".palette-item", { hasText: "New handwritten note" });
-  await expect(action).toBeVisible();
-  await action.click();
-  await expect(page.locator(".ink-note")).toBeVisible({ timeout: 15_000 });
-  const nodeId = new URL(page.url()).searchParams.get("node")!;
-  await page.locator(".obsidian-title-input").fill(`Offline cold-start ${stamp}`);
+      const openRow = (name: string) => page.locator(".obsidian-sidebar").getByText(name, { exact: true }).first().click();
+      await openRow(`Decoy ${stamp}`);
+      await expect(page.locator(".ink-note")).toHaveCount(0, { timeout: 10_000 });
+      await page.locator(".cm-content").waitFor({ state: "visible", timeout: 10_000 });
 
-  // ── Go offline, draw, let the debounced save settle into the mirror+queue ─
-  await goOffline(page, context);
-  const box = (await page.locator(".pagebook-page").boundingBox())!;
-  await drawStroke(page, [[box.x + 90, box.y + 90], [box.x + 250, box.y + 130], [box.x + 360, box.y + 100]]);
-  await expectPending(page, { timeout: 10_000 });
+      await openRow(`Offline cold-start ${stamp}`);
+      await expect(page.locator(".ink-note")).toBeVisible({ timeout: 15_000 });
+      await page.screenshot({ path: `/tmp/pw-output/shots/offline-handwriting-coldstart-${shape}.png` });
 
-  // ── Client-side switch AWAY (still offline) → ink host unmounts ───────────
-  const navTo = async (id: string) => {
-    await page.evaluate((nodeId) => {
-      const url = new URL(window.location.href);
-      url.searchParams.set("node", nodeId);
-      window.history.pushState(null, "", url.toString());
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    }, id);
-  };
-  await navTo(other.id);
-  await expect(page.locator(".ink-note")).toHaveCount(0, { timeout: 10_000 });
-  await page.locator(".cm-content").waitFor({ state: "visible", timeout: 10_000 });
+      // Draw a SECOND stroke, still offline. The engine writes its FULL document: had the remount not read the first
+      // stroke from the mirror, this save would carry one stroke.
+      const box2 = (await page.locator(".pagebook-page").first().boundingBox())!;
+      await drawStroke(page, [[box2.x + 110, box2.y + 220], [box2.x + 260, box2.y + 250], [box2.x + 380, box2.y + 230]]);
 
-  // ── …and BACK to the ink note (still offline) → ink host COLD-mounts ─────
-  // Its /attributes GET fails offline; the cold-start fallback must read the
-  // stroke from the local mirror so the engine re-hydrates the drawing.
-  await navTo(nodeId);
-  await expect(page.locator(".ink-note")).toBeVisible({ timeout: 15_000 });
-  await page.screenshot({ path: "/tmp/pw-output/shots/offline-handwriting-coldstart.png" });
-
-  // Behavioural proof of the cold-start mirror read: draw a SECOND stroke,
-  // still offline. The engine re-serialises its FULL document — if the cold
-  // mount had NOT loaded the first stroke from the mirror, the engine booted
-  // empty and this save would carry only 1 stroke. After reconnect the server
-  // must hold BOTH strokes (the loaded one + the new one).
-  const box2 = (await page.locator(".pagebook-page").boundingBox())!;
-  await drawStroke(page, [[box2.x + 110, box2.y + 220], [box2.x + 260, box2.y + 250], [box2.x + 380, box2.y + 230]]);
-
-  // ── Reconnect → the queued strokes drain; server converges on TWO ────────
-  await goOnline(page, context);
-  await expectNoPending(page, { timeout: 15_000 });
-  await expect.poll(async () => (await fetchInkDoc(page, nodeId))?.strokes.length ?? 0, { timeout: 15_000 })
-    .toBe(2);
-});
+      await goOnline(page, context);
+      await expectNoPending(page, { timeout: 15_000 });
+      await expect.poll(() => strokeCount(page, nodeId, shape), { timeout: 15_000 }).toBe(2);
+      for (const stroke of (await storedInk(page, nodeId, shape))!.strokes) expect(stroke.points.length).toBeGreaterThan(1);
+    } finally {
+      await context.setOffline(false);
+      if (nodeId) await page.request.delete(`/api/nodes/${nodeId}`, H);
+    }
+  });
+}
 
 async function splitNotebook(page: Page, title = "Split notebook") {
   await page.setViewportSize({ width: 1600, height: 900 });

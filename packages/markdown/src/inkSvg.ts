@@ -24,7 +24,7 @@ import { inkPageOrder, notePages, type InkPageRecord, type InkPages } from "./in
 import { INK_PAGE_KEY, decodePageText } from "./pageText.js";
 import { decodePageImages } from "./pageImages.js";
 import { clampInkRegion, type InkRegion } from "./inkRegion.js";
-import { decodeInk, type EraseInterval, type InkDocument, type InkPoint, type InkShape, type InkStroke } from "./inkFormat.js";
+import { decodeInk, inkHasContent, type EraseInterval, type InkDocument, type InkPoint, type InkShape, type InkStroke } from "./inkFormat.js";
 
 export type { StrokeOptions, Vec2 };
 
@@ -404,6 +404,13 @@ function drawDocument(ink: string | InkDocument | null | undefined, within?: Rec
     doc = decoded.kind === "page" ? decoded.doc : null;
   } else doc = ink;
   if (!doc) return null;
+  // A notebook with no first page of its own (`carrier`: its `page` is empty and not one of its pages) shows its first page
+  // that has something drawn.
+  if (doc.morePages?.carrier) {
+    const notebook = notePages(doc);
+    const first = inkPageOrder(notebook).map((key) => notebook.pages[key]!.doc).find((page) => inkHasContent(page));
+    if (first) doc = first;
+  }
   const strokes = Array.isArray(doc.strokes) ? doc : { ...doc, strokes: [] };
   const bounds = emptyBounds();
   const paths = renderPaths(strokes, bounds, within);

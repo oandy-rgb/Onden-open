@@ -1,0 +1,5 @@
+/* The model download's bar (SemanticIndexWidget). */
+.semantic-download { appearance: none; width: 12rem; max-width: 100%; height: 0.5rem; vertical-align: middle; overflow: hidden; border-radius: var(--ac-radius-sm); background: var(--ac-raised); }
+.semantic-download::-webkit-progress-bar { background: var(--ac-raised); }
+.semantic-download::-webkit-progress-value { background: var(--ac-accent); }
+.semantic-download::-moz-progress-bar { background: var(--ac-accent); }

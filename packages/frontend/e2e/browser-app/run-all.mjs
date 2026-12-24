@@ -146,6 +146,8 @@ const FEATURES = [
   ["typingSurvivesClose.mjs"],
   // A task typed into a note shows on the 「功能」 panel within the save's own wait, not after the echo of the "changed" broadcast.
   ["taskPanelLatency.mjs"],
+  // A handwritten note is born with its 「手寫」 tab from the ＋ sheet and from the empty note pane, desktop and tablet windows.
+  ["handwritingBorn.mjs"],
   // A course note's weekly class times on a desktop and a touch tablet: set, shown in the grey line, today's class note made once and found again.
   ["courseSlots.mjs"],
   // A 580k-character note (phone window, CPU slowed 4×): one key's input handling stays far below the seconds it took

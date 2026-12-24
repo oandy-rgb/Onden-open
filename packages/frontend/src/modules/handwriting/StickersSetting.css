@@ -1,8 +1,8 @@
-.stickers-setting { display: flex; flex-direction: column; gap: var(--ac-space-2); }
-.stickers-setting-title { margin: 0; font-size: var(--ac-fs-ui); font-weight: var(--ac-fw-regular); color: var(--ac-ink); }
+.stickers-setting { display: flex; flex-direction: column; gap: var(--ac-space-6); }
+.stickers-setting-set { display: flex; flex-direction: column; gap: var(--ac-space-4); }
+/* A set's name is the person's own word: shown as typed. */
+.stickers-setting .stickers-setting-name { text-transform: none; }
 .stickers-setting-note { margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-small); }
-.stickers-setting-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--ac-space-1); }
-.stickers-setting-row { display: flex; align-items: center; gap: var(--ac-space-2); flex-wrap: wrap; min-height: 44px; }
-.stickers-setting-name { flex: 1 1 8em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stickers-setting-set { color: var(--ac-muted); font-size: var(--ac-fs-small); }
-.stickers-setting-edit { display: flex; flex-wrap: wrap; gap: var(--ac-space-1); align-items: center; width: 100%; }
+/* The panel's grid (StickerTile.css), with as many columns as the page holds. */
+.sticker-grid.stickers-setting-grid { list-style: none; margin: 0; padding: 0; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }
+.stickers-setting-grid li { display: grid; min-width: 0; }

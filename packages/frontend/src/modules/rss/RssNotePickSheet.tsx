@@ -1,16 +1,14 @@
 import { useMemo } from "react";
-import ShellDialog from "../../components/ShellDialog";
-import ParentPicker from "../../components/ParentPicker";
-import { Button } from "../../components/ui";
-import { useAllNodes } from "../../lib/appStore";
-import type { ContentNode } from "../../lib/api";
+import PlaceSheet from "../../components/PlaceSheet";
+import { useAllNodes, useOnline } from "../../lib/appStore";
+import { useCapabilities } from "../../lib/capabilities";
 import { useT } from "../../lib/i18n";
-import "./RssSheets.css";
-import { listsAsNote } from "../../lib/nodeTags";
+import { noteChoiceGroups } from "../../lib/placeGroups";
+import { useSpaces } from "../../lib/spaces";
 
-// Pick the note a quote (or 「引用到筆記」's text) is appended to: the same
-// note picker as 「存到」's 「在筆記裡」 (RssDestinationFields → ParentPicker),
-// notes only, in a sheet. Picking closes it; the caller appends.
+// Pick the note a quote (or 「引用到筆記」's text) is appended to: the place
+// picker (PlaceSheet) offering notes only, with no top level. Picking closes
+// it; the caller appends.
 
 type Props = {
   /** The sheet's title (「引用到…」 / 「加到現有筆記…」). */
@@ -21,24 +19,15 @@ type Props = {
   onClose: () => void;
 };
 
-const PICKING = { id: "rss-quote-target" } as ContentNode;
-
 export default function RssNotePickSheet({ title, subtitle, onPick, onClose }: Props) {
   const t = useT();
   const nodes = useAllNodes();
-  const notes = useMemo(() => nodes.filter(listsAsNote), [nodes]);
+  const online = useOnline();
+  const caps = useCapabilities(online);
+  const { spaces } = useSpaces(online);
+  const groups = useMemo(() => noteChoiceGroups(nodes, spaces, caps), [nodes, spaces, caps]);
   return (
-    <ShellDialog sheet className="rss-sheet rss-pick-sheet" label={title} onClose={onClose}>
-      <div className="rss-sheet-head">
-        <h3 className="rss-sheet-title">{title}</h3>
-        <p className="rss-sheet-sub">{subtitle}</p>
-      </div>
-      <div className="rss-sheet-section">
-        <ParentPicker node={PICKING} nodes={notes} onPick={(id) => { if (id) onPick(id); }} onClose={() => {}} />
-      </div>
-      <div className="rss-sheet-actions rss-sheet-foot">
-        <Button type="button" variant="ghost" onClick={onClose}>{t("Cancel")}</Button>
-      </div>
-    </ShellDialog>
+    <PlaceSheet title={title} where={subtitle} groups={groups} current={null} currentMark="chosen" topLabel={null}
+      searchLabel={t("Search notes…")} onPick={({ parentId }) => { if (parentId) onPick(parentId); }} onClose={onClose} />
   );
 }

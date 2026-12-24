@@ -21,6 +21,9 @@
 .create-sheet .ui-btn:not(.create-sheet-capture-link) { min-height: var(--ac-tap); }
 .create-sheet-kind { gap: var(--ac-space-4); }
 .create-sheet-kind.is-selected { border-color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
+/* The note kind: its label, then 文字 · 手寫 · 白板 on the same line (a row of its own, the other kinds wrap below). */
+.create-sheet-starts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); flex-basis: 100%; }
+.create-sheet-starts-label { display: inline-flex; align-items: center; gap: var(--ac-space-2); color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 /* 放在: one row — the label, where it goes now, and a chevron into the picker. */
 .create-sheet .create-sheet-place { display: flex; justify-content: flex-start; gap: var(--ac-space-5); text-align: left; }
 .create-sheet-place-label { flex: none; color: var(--ac-muted); }

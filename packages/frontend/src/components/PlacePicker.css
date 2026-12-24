@@ -1,5 +1,5 @@
-/* PlacePicker: search, then places grouped by space. The card around it is
- * MoveToDialog's (move-to-dialog) or the create sheet's own. */
+/* PlacePicker: search, then places used lately and each space's tree. The card around it is
+ * PlaceSheet's (move-to-dialog), the create sheet's own or the path line's popover. */
 .place-picker { display: flex; flex-direction: column; gap: var(--ac-space-4); min-height: 0; flex: 1; }
 .place-picker-where { margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 .place-picker-options {
@@ -25,7 +25,8 @@
   font-size: var(--ac-fs-caption);
   font-weight: var(--ac-fw-semibold);
 }
-.place-picker-options > .place-picker-heading:first-child { padding-top: var(--ac-space-1); }
+.place-picker-options > li[role="group"]:first-child > .place-picker-heading { padding-top: var(--ac-space-1); }
+.place-picker-options ul { list-style: none; margin: 0; padding: 0; }
 .place-picker-row {
   display: flex;
   align-items: center;
@@ -33,12 +34,16 @@
   min-height: 44px;
   padding-block: var(--ac-space-4);
   padding-inline-end: var(--ac-space-5);
-  padding-inline-start: calc(var(--ac-space-5) + var(--depth, 0) * var(--ac-space-8)); /* a level per step, to MAX_INDENT_DEPTH */
+  padding-inline-start: var(--ac-space-5);
   border-radius: var(--ac-radius-md);
   cursor: pointer;
   color: var(--ac-ink);
   font-size: var(--ac-fs-ui);
 }
+/* A tree row begins with its arrow (or the room one would take), a level per step to MAX_INDENT_DEPTH. */
+.place-picker-row.in-tree { gap: var(--ac-space-2); padding-block: 0; padding-inline-start: calc(var(--depth, 0) * var(--ac-space-8)); }
+.place-picker-toggle { flex: none; width: var(--ac-tap); }
+.place-picker-row .place-picker-toggle.ui-btn { width: var(--ac-tap); height: var(--ac-tap); }
 .place-picker-row.active { background: var(--ac-selected); color: var(--ac-ink); }
 .place-picker-row.is-here { cursor: default; color: var(--ac-muted); }
 .place-picker-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
@@ -50,5 +55,6 @@
   color: var(--ac-muted);
   font-size: var(--ac-fs-xs);
 }
+.place-picker-row.in-tree .place-picker-text { padding-block: var(--ac-space-4); }
 .place-picker-row > svg { flex: none; color: var(--ac-accent); }
 .place-picker-more { margin: 0; padding: var(--ac-space-4) var(--ac-space-5); color: var(--ac-muted); font-size: var(--ac-fs-small); }

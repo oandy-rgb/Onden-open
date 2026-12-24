@@ -93,7 +93,7 @@ describe("the inbox page", () => {
     await load();
     render(<InboxScreen {...screenProps} />);
     await userEvent.click(screen.getByRole("button", { name: "Move “Newest thought” to…" }));
-    await userEvent.click(await screen.findByRole("option", { name: /Reading list/ }));
+    await userEvent.click(await screen.findByRole("treeitem", { name: /Reading list/ }));
     await waitFor(() => expect(titles()).toEqual(["Older thought"]));
     expect(writes()).toEqual(expect.arrayContaining(["PATCH /api/nodes/new", `DELETE /api/nodes/new/tags/${INBOX_TAG_ID}`]));
     const moved = getAppState().data.nodes.find((n) => n.id === "new")!;

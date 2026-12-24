@@ -50,7 +50,7 @@
       "fixedLayer": 0
     },
     "other": {
-      "mediaWidth": 4,
+      "mediaWidth": 3,
       "viewportUnit": 15,
       "widthCheck": 7,
       "fixedLayer": 0
@@ -74,7 +74,7 @@
       "fixedLayer": 0
     },
     "shared-ui": {
-      "mediaWidth": 17,
+      "mediaWidth": 16,
       "viewportUnit": 27,
       "widthCheck": 7,
       "fixedLayer": 6

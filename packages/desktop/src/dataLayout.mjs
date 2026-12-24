@@ -4,6 +4,7 @@
 //     data/            後端的工作目錄（cwd）：content/ 是筆記備份 git 與上傳檔
 //       content/media/   上傳的圖片與附件
 //     pgdata/          PGlite 資料庫（Postgres 的資料目錄）
+//     models/          語意搜尋模型（擁有者在設定裡下載；刪掉可以重新下載，不在換版備份裡）
 //     secrets.json     自動產生的金鑰，權限 0600
 //     desktop.json     視窗用的設定（上次使用的埠，讓瀏覽器端的本機資料不因埠變而失效）
 //     version.json     這份資料上次是由哪個版本開的（換版時據此自動備份，見 safeUpdate.mjs）
@@ -16,7 +17,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** @typedef {{ root: string, data: string, pgdata: string, secretsFile: string, settingsFile: string, versionFile: string, backups: string, updateMarker: string, renewalMarker: string, nodeRecord: string }} DataLayout */
+/** @typedef {{ root: string, data: string, pgdata: string, models: string, secretsFile: string, settingsFile: string, versionFile: string, backups: string, updateMarker: string, renewalMarker: string, nodeRecord: string }} DataLayout */
 
 /** @param {string} userData @returns {DataLayout} */
 export function dataLayout(userData) {
@@ -24,6 +25,7 @@ export function dataLayout(userData) {
     root: userData,
     data: join(userData, "data"),
     pgdata: join(userData, "pgdata"),
+    models: join(userData, "models"),
     secretsFile: join(userData, "secrets.json"),
     settingsFile: join(userData, "desktop.json"),
     versionFile: join(userData, "version.json"),

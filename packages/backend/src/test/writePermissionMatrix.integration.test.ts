@@ -184,6 +184,7 @@ const BODY_FILL: Record<string, BodyFill> = {
   "PATCH /api/tags/:id/schema": json(() => ({ fields: [] })),
   "PATCH /api/tags/:tagId/views/:viewId": rename,
   "PATCH /api/tasks/:id": json(() => ({ status: "done" })),
+  "POST /api/semantic/model": none,
   "POST /api/tasks": json((g) => ({ title: "wpm", space_id: g.space })),
   "POST /api/external-calendars": json(() => ({ name: "wpm", color: "#3b82f6", url: "https://example.invalid/wpm.ics" })),
   "POST /api/external-calendars/:id/refresh": none,

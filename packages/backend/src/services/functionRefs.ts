@@ -560,6 +560,15 @@ export async function viewNameTaken(workspaceId: string, holderId: string, name:
   return (await query.limit(1).executeTakeFirst()) !== undefined;
 }
 
+/** 這則筆記的白板上有卡片，或它是已退役的白板種類：沒有白板紀錄時，畫面仍把白板算成分頁、排在存起來的分頁前面。 */
+const boardHeldSql = (workspaceId: string, holderId: string) => sql<boolean>`(
+  EXISTS (SELECT 1 FROM node_positions np WHERE np.workspace_id = ${workspaceId} AND np.surface = ${holderId}::text)
+  OR EXISTS (SELECT 1 FROM content_nodes cn WHERE cn.workspace_id = ${workspaceId} AND cn.id = ${holderId} AND cn.node_type = 'canvas'))`;
+
+export async function holdsBoard(workspaceId: string, holderId: string): Promise<boolean> {
+  return (await sql<{ yes: boolean }>`SELECT ${boardHeldSql(workspaceId, holderId)} AS yes`.execute(db)).rows[0]?.yes === true;
+}
+
 /** 這則筆記的「內容」分頁可以收起來嗎：還有別的分頁會顯示。這是唯一的答案：列出檢視時回給畫面（`content_tab_removable`），
  *  下面的保證也用它，畫面不自己再算一次。別的分頁＝沒收起來的其他檢視紀錄，或一塊有卡片卻還沒有白板紀錄的白板
  *  （畫面把它算成分頁），或已退役的白板種類；白板紀錄若收起來了就不算。紀錄還在但這台看不到的分頁（模組關著）算有：
@@ -572,8 +581,7 @@ export async function contentTabRemovable(workspaceId: string, holderId: string)
       OR (
         NOT EXISTS (SELECT 1 FROM function_refs wr
                      WHERE wr.workspace_id = ${workspaceId} AND wr.holder_node_id = ${holderId} AND wr.instance <> '' AND wr.function_id = ${WHITEBOARD_LAYOUT})
-        AND (EXISTS (SELECT 1 FROM node_positions np WHERE np.workspace_id = ${workspaceId} AND np.surface = ${holderId}::text)
-             OR EXISTS (SELECT 1 FROM content_nodes cn WHERE cn.workspace_id = ${workspaceId} AND cn.id = ${holderId} AND cn.node_type = 'canvas'))
+        AND ${boardHeldSql(workspaceId, holderId)}
       )) AS yes`.execute(db);
   return found.rows[0]?.yes === true;
 }

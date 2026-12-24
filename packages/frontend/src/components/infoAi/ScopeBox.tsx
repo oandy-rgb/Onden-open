@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import { ArrowUp, Camera, Check, FileText, Hash, ImagePlus, Plus, UserRound, X } from "lucide-react";
+import { ArrowUp, Camera, Check, Eraser, FileText, Hash, ImagePlus, Plus, UserRound, X } from "lucide-react";
 import { targetLine, type HandPick, type HandTarget } from "../../lib/handToAi";
 import { stepActive } from "../../lib/listNav";
 import { useTagRows, useSearchableNodes } from "../../lib/appStore";
@@ -19,16 +19,22 @@ import { Button, Chip, FileInput, Img, keepFocus, Popover, Pressable, TextArea, 
 // The box is one line when empty, grows to about six lines and then scrolls; send is the arrow inside its
 // right edge. Enter sends where there is a keyboard (Shift+Enter: a new line); on a phone Enter is a new
 // line, and ⌘/Ctrl+Enter sends. An IME candidate's Enter never sends.
+// Everything else one can do here is a command in the one list behind `+` and `/`: add an image or a source, choose who
+// answers, clear the conversation. The empty box says who answers, as its hint; a command typed out in full (`/clear`)
+// is the chosen one, so Enter or the arrow runs it.
 
 const MAX_COMPOSER_LINES = 6;
 
 type Row = { kind: ScopeChip["kind"]; id: string; title: string };
 const ROWS = 6;
 
-export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, canSend, sending, onText, onAdd, onRemove, onSend, placeholder, jpeg, onAttach, preparing, targets, target, onPick }: {
+export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, canSend, sending, onText, onAdd, onRemove, onSend, onClear, hint, jpeg, onAttach, preparing, targets, target, onPick }: {
   targets: HandTarget[]; target: HandTarget | null; onPick: (pick: HandPick) => void;
   jpeg?: string; onAttach: (file: File | null, command?: { original: string; remaining: string }) => Promise<void>; preparing: boolean;
-  placeholder?: string;
+  /** What is going on, after who answers, while the box is empty (the phone's one-row bar has no other place for it). */
+  hint?: string;
+  /** Absent while there is a question being answered. */
+  onClear?: () => void;
   nodeId: string; noteTitle: string; chips: readonly ScopeChip[]; text: string; disabled: boolean; canSend: boolean; sending: boolean;
   onText: (text: string) => void; onAdd: (chip: ScopeChip) => void; onRemove: (chip: ScopeChip) => void; onSend: () => Promise<boolean>;
 }) {
@@ -44,7 +50,6 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
     pendingFile.current = undefined;
   };
   const [plus, setPlus] = useState(false);
-  const [rolesOnly, setRolesOnly] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(-1);
   const [sourcePicker, setSourcePicker] = useState<{ kind: ScopeChip['kind']; original: string; prefix: string } | null>(null);
@@ -98,12 +103,14 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
     setSourcePicker(null);
   };
 
-  const slash = !plus && !rolesOnly && !dismissed && /(?:^|\s)\/([^\s/]*)$/u.exec(text);
-  const base = slash ? text.slice(0, text.length - slash[1]!.length - 1) : text;
-  const query = slash ? slash[1]! : '';
+  // A phone keyboard adds a space after a word: `/clear ` alone in the box is still the command.
+  const spaced = /^\/([^\s/]+)\s+$/u.exec(text);
+  const slash = !plus && !dismissed && (spaced ?? /(?:^|\s)\/([^\s/]*)$/u.exec(text));
+  const base = slash ? text.slice(0, slash.index + slash[0].indexOf('/')) : text;
+  const query = slash ? slash[1]!.toLowerCase() : '';
   const prefix = base && !/\s$/u.test(base) ? `${base} ` : base;
   const labelOf = (option: HandTarget) => [targetLine(option), option.runtime === 'api' && option.role.model_name].filter(Boolean).join(' · ');
-  const commands = (plus || rolesOnly || slash) && !disabled && !sending ? [
+  const commands = (plus || slash) && !disabled && !sending ? [
     ...(!preparing ? [
       { label: t('Attach image'), alias: 'image', icon: ImagePlus, file: picker },
       { label: t('Take a photo'), alias: 'camera photo', icon: Camera, file: camera },
@@ -118,10 +125,11 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
       current: target?.role.actor_id === option.role.actor_id && target.runtime === option.runtime,
       run: () => { if (slash) onText(base); onPick({ roleId: option.role.actor_id, runtime: option.runtime }); },
     })),
-  ].filter(c => rolesOnly ? 'current' in c : !query || containsTitle(query, `${c.label} ${c.alias}`)) : [];
-  const index = Math.min(active, commands.length - 1);
+    ...(onClear ? [{ label: t('Clear this conversation'), alias: 'clear', icon: Eraser, run: () => { if (slash) onText(base); onClear(); } }] : []),
+  ].filter(c => spaced && slash ? c.alias === query : !query || containsTitle(query, `${c.label} ${c.alias}`)) : [];
+  const index = active >= 0 ? Math.min(active, commands.length - 1) : commands.findIndex(c => c.alias === query);
   const open = commands.length > 0;
-  const close = () => { setPlus(false); setRolesOnly(false); setDismissed(true); setActive(-1); };
+  const close = () => { setPlus(false); setDismissed(true); setActive(-1); };
   const pop = useInlinePopover({ open, placement: 'top-start', onClose: close });
   useLayoutEffect(() => {
     if (index >= 0) pop.popup.current?.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' });
@@ -129,19 +137,14 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
   const run = (command: typeof commands[number]) => {
     close();
     input.current?.focus({ preventScroll: true });
-    if ('file' in command) {
+    if ('file' in command && command.file) {
       pendingFile.current = slash ? { original: text, remaining: base } : undefined;
       command.file.current?.click();
-    } else command.run();
+    } else command.run?.();
   };
 
   return (
     <div className="note-ai-box" ref={pop.anchor}>
-      {target && <Pressable className="note-ai-answerer" disabled={sending} title={labelOf(target)}
-        aria-label={`${t('Who answers')}: ${labelOf(target)}`} aria-haspopup="listbox" aria-expanded={rolesOnly && open}
-        onMouseDown={keepFocus} onClick={() => { close(); if (!rolesOnly) setRolesOnly(true); }}>
-        <span>{targetLine(target)}</span>{target.runtime === 'api' && target.role.model_name && <span> · {target.role.model_name}</span>} ▾
-      </Pressable>}
       {/* This note alone needs no row: the box already says "ask about this note". The row is for what was added to it. */}
       {chips.length > 0 && <ul className="note-ai-scope-list" aria-label={t("What the AI will read")}>
         <li><Chip tone="neutral" className="note-ai-scope-item" title={t("This note is always included")}>{displayTitle(noteTitle)}</Chip></li>
@@ -178,7 +181,7 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
         </Popover>}
         <TextArea
           ref={input} className="note-ai-input" rows={1} value={text} maxLength={QUESTION_MAX} disabled={disabled}
-          placeholder={placeholder ?? t("Ask about this note (@ adds notes)")}
+          placeholder={[hint, target ? t("Ask {name}", { name: targetLine(target) }) : t("Ask the AI")].filter(Boolean).join(" · ")}
           aria-label={t("Ask the AI")} aria-expanded={open || rows.length > 0} aria-haspopup="listbox"
           aria-controls={open ? listId : undefined} aria-activedescendant={index >= 0 ? `${listId}-${index}` : undefined}
           onSelect={({ currentTarget: field }) => {
@@ -186,7 +189,7 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
           }}
           onChange={(event) => {
             const field = event.target;
-            setPlus(false); setRolesOnly(false); setActive(-1);
+            setPlus(false); setActive(-1);
             setDismissed(field.selectionStart !== field.value.length || (event.nativeEvent as InputEvent).inputType === 'insertFromPaste');
             if (sourcePicker && (!mentionQuery(field.value) || !field.value.startsWith(`${sourcePicker.prefix}@`))) setSourcePicker(null);
             onText(event.target.value);
@@ -216,7 +219,7 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
           }}
         />
         <Button variant="icon" className="note-ai-send" aria-label={t("Send question")} title={t("Send question")}
-          disabled={!canSend || open} aria-busy={sending || undefined} onMouseDown={phone ? keepFocus : undefined} onClick={() => void submit()}>
+          disabled={open ? index < 0 : !canSend} aria-busy={sending || undefined} onMouseDown={phone ? keepFocus : undefined} onClick={() => { if (open) run(commands[index]!); else void submit(); }}>
           <ArrowUp size={20} aria-hidden="true" />
         </Button>
       </div>

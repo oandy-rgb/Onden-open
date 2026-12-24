@@ -143,7 +143,7 @@ describe("old page ids", () => {
 
   it("nine pages are rows of the list, the long tools are steps of them, and the keyboard one is for the desktop", () => {
     expect(TABS.filter((tab) => tab.listSection).map((tab) => tab.id)).toHaveLength(9);
-    expect(TABS.filter((tab) => tab.parent).map((tab) => tab.id)).toEqual(["navigation", "toolbar", "shortcuts", "whatsnew"]);
+    expect(TABS.filter((tab) => tab.parent).map((tab) => tab.id)).toEqual(["navigation", "toolbar", "stickers", "shortcuts", "whatsnew"]);
     expect(TABS.filter((tab) => tab.desktopOnly).map((tab) => tab.id)).toEqual(["shortcuts"]);
   });
 });

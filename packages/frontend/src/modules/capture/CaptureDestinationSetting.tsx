@@ -7,7 +7,7 @@ import { useState } from "react";
 import { useAllNodes } from "../../lib/appStore";
 import { useT } from "../../lib/i18n";
 import { useDailyNotesEnabled } from "../../hooks/useModuleFilter";
-import { Button } from "../../components/ui";
+import { Pressable } from "../../components/ui";
 import type { SettingContext } from "../../lib/settingsTypes";
 import CaptureWherePicker from "./CaptureWherePicker";
 import { DataRow } from "../../settings/DataRow";
@@ -30,20 +30,17 @@ export default function CaptureDestinationSetting({ ctx }: { ctx: SettingContext
   });
   const fellBack = usable.kind !== wanted.kind || (usable.kind === "note" && wanted.kind === "note" && usable.noteId !== wanted.noteId);
 
+  const place = captureDestinationWords(usable, nodes);
+
   return (
     <DataRow
       title={t("Where captures go")}
-      hint={t("Captures go to: {place}", { place: captureDestinationWords(usable, nodes) })}
       note={fellBack ? t("The place you chose is not available now, so captures go to the inbox.") : undefined}
       action={(
-        <>
-          {wanted.kind !== "inbox" && (
-            <Button type="button" variant="ghost" onClick={() => { save("inbox"); setPicking(false); }}>{t("Use the inbox")}</Button>
-          )}
-          <Button type="button" variant="secondary" onClick={() => setPicking((open) => !open)} aria-expanded={picking}>
-            {t("Change…")}
-          </Button>
-        </>
+        <Pressable type="button" className="settings-choice" aria-label={t("Where captures go: {place}", { place })} aria-expanded={picking}
+          onClick={() => setPicking((open) => !open)}>
+          {place}
+        </Pressable>
       )}
     >
       {picking && (

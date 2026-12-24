@@ -1,7 +1,7 @@
 # 邊界決定：介面（側欄與頂欄、指令面板、匯出、選位置、視角分頁、設定、編輯器）
 
 > 狀態：現行（最後確認 2026-12-23）
-> 涵蓋：packages/frontend/src/components/AppTopbar.tsx, packages/frontend/src/components/NoteLocations.tsx, packages/frontend/src/components/SidebarDropChoice.tsx, packages/frontend/src/lib/notePlaces.ts, packages/frontend/src/hooks/useWorkspacePanes.ts, packages/frontend/src/hooks/useUrlLocation.ts, packages/frontend/src/lib/pageScrollRestore.ts, packages/frontend/src/hooks/usePageScrollRestore.ts, packages/frontend/src/hooks/useCommandPalette.ts, packages/frontend/src/hooks/useNoteExport.ts, packages/frontend/src/components/SidebarTagTree.tsx, packages/frontend/src/components/CreateSheet.tsx, packages/frontend/src/components/PlacePicker.tsx, packages/frontend/src/components/viewTabs/**, packages/frontend/src/components/ui/Sheet.tsx, packages/frontend/src/lib/splitViewStore.ts, packages/frontend/src/hooks/useEscapeKey.ts, packages/frontend/src/lib/editorKeyboard.ts, packages/frontend/src/lib/cardDisplay.ts, packages/frontend/src/settings/registry.tsx, packages/frontend/src/modules/review/reviewPlace.ts, packages/frontend/src/components/ui/initialFocus.ts, packages/frontend/src/components/tagPage/FieldPopover.tsx
+> 涵蓋：packages/frontend/src/components/AppTopbar.tsx, packages/frontend/src/components/NoteLocations.tsx, packages/frontend/src/components/SidebarDropChoice.tsx, packages/frontend/src/lib/notePlaces.ts, packages/frontend/src/hooks/useWorkspacePanes.ts, packages/frontend/src/hooks/useUrlLocation.ts, packages/frontend/src/lib/pageScrollRestore.ts, packages/frontend/src/hooks/usePageScrollRestore.ts, packages/frontend/src/hooks/useCommandPalette.ts, packages/frontend/src/hooks/useNoteExport.ts, packages/frontend/src/components/SidebarTagTree.tsx, packages/frontend/src/components/CreateSheet.tsx, packages/frontend/src/components/PlacePicker.tsx, packages/frontend/src/components/PlaceSheet.tsx, packages/frontend/src/lib/placeGroups.ts, packages/frontend/src/components/viewTabs/**, packages/frontend/src/components/ui/Sheet.tsx, packages/frontend/src/lib/splitViewStore.ts, packages/frontend/src/hooks/useEscapeKey.ts, packages/frontend/src/lib/editorKeyboard.ts, packages/frontend/src/lib/cardDisplay.ts, packages/frontend/src/settings/registry.tsx, packages/frontend/src/modules/review/reviewPlace.ts, packages/frontend/src/components/ui/initialFocus.ts, packages/frontend/src/components/tagPage/FieldPopover.tsx
 
 何時讀：改側欄與頂欄、寫作模式、指令面板、筆記匯出與剪貼簿、移動到…／選位置、筆記與標籤頁的視角分頁、並排、設定頁、編輯器的輸入與鍵盤行為之前。
 這份只留今天成立的規則。當時的比較、理由、分批進度與已被取代的做法（原文一字未改）在 [decisions-ui-history.md](decisions-ui-history.md)；
@@ -81,6 +81,8 @@
 - **放到一則筆記上＝二選一**（業主 2026-12-05）：在側欄把筆記放到另一則筆記「上」（列的中間），跳出 `SidebarDropChoice` 兩個大按鈕「移到這裡」（一般搬移；跨空間照舊先確認）與「也放在這裡」（加一個捷徑，`pins.pin`）；
   做不到的那一顆停用並寫出原因（`placementRefusal` 的伺服器用語、需要連線、已經在這裡）。放到「兩則之間」照舊直接排序；放到自己的上層不做事。手機上是放開那一點的同一份選單（跟長按選單一樣），按住再拖的規則不變；鍵盤用筆記選單的「移動到…」與「也放在…」。
 - **一個建立面板**：側欄 ＋ 開 `CreateSheet`（手機底部面板、桌面彈出），類型來自 `lib/createKinds`（`tag` 是 `named`：先命名才建立、同 parent 不可同名、只有擁有者看得到）。
+  手寫和白板不是另外的類型：「筆記」一列三顆起始分頁按鈕（`NOTE_STARTS`：文字 · 手寫 · 白板），都走筆記這一種的同一個 `run`，只差 `start`；手寫出生就是 `pagedNoteShape` 加一頁空白頁（`@onden/markdown/note-pages`，與 PDF 筆記同一份形狀），離線也能建。
+  沒有筆記、沒打開筆記的空狀態（`OverviewEditor`、`OverviewSidebar`）用 `NewNoteChoices` 畫同一份清單裡 `inEmptyState` 的類型，不另寫按鈕。
   「新筆記放在」只有一個值（`lib/newNoteTarget.ts`，`PREFS.quickCaptureTarget`），只有 ＋ 用；快速捕捉有自己的落點設定。建立失敗時面板與輸入保留。
 - **整理標籤**：只剩已移除模組的標籤，在那個功能自己的設定頁（`RemovedModuleTags`）。「N 個沒在用的標籤」「名稱相近」那一行已拿掉（業主 2026-12-13「這個刪掉」）：不在側欄、也不在設定；沒在用的標籤從標籤頁刪除或合併。
 - **一次性提示是帳號層級**：`hintsSeen`（只增不減，寫回時與伺服器取聯集；帳號清單未知時不顯示），前端用 `useHintOnce(id, legacy?)`；舊的裝置旗標一次性搬入後刪除。
@@ -88,8 +90,11 @@
 
 ## 移動到…與選位置
 
-- **一個選位置的元件**：`PlacePicker`（搜尋在上、依空間分組、搜尋時平鋪、上限 50 列）；選項由 `lib/placeGroups` 決定（`movePlaceGroups`、`newNotePlaceGroups`、`tagPlaceGroup`），
-  規則仍是 `placementCandidates`；選擇回報 `{ spaceId, parentId }`，寫什麼由呼叫者決定。`ParentCombobox` 只剩行內與釘選用法。
+- **一個選位置的元件**：`PlacePicker`（搜尋在上；下面是最近用過的位置與依空間分組的樹；搜尋時平鋪、附上層標題）。選項由 `lib/placeGroups` 決定，每個呼叫者一個函式
+  （`movePlaceGroups`、`newNotePlaceGroups`、`tagPlaceGroup`、`parentPlaceGroups`、`pinPlaceGroups`、`noteChoiceGroups`、`dayNoteParentGroups`），規則仍是 `placementCandidates`；
+  選擇回報 `{ spaceId, parentId }`，寫什麼由呼叫者決定。`topLabel={null}`＝選的是一則筆記，沒有「最上層」。沒有自己卡片的呼叫者用 `PlaceSheet`（手機底部面板、寬螢幕置中）。
+  分支一開始收著，只有目前位置與通往它的路打開；箭頭是 44px 的按鈕，←／→ 開合。最近用過最多 5 個，存這台裝置、分帳號（`lib/recentPlaces.ts`），只列這次有提供的。
+  選一則筆記放到白板、網站首頁、關聯欄位、複習範圍的清單不是「放哪裡」（要顯示各自的狀態、數量或只列已發布），仍用各自的清單。
 - **「移動到…」**（`MoveToDialog`）：只列原空間，加上「可移出且可移入」的其他空間（`canMoveOut`／`canMoveInto`）；離線時只有原空間。同空間 → 換上層寫入；
   跨空間 → 先進確認畫面（`spaceApi.previewMove` 的 `MovePreviewSummary`），按「移動」才 `spaceApi.move`，成功後再設上層；409 重新預覽，不自動重送。
   「從上層移出」＝選「最上層」，沒有 `unparent` 動作。
@@ -286,11 +291,12 @@
   - 通知併在「語言與時間」：同樣是「這台裝置怎麼跟我說話、哪一天算今天」；無法送通知的伺服器上它只有一句話，不值得一列。
 - **長工具是一個步驟，不攤在頁上**：導覽列編輯（含「打開 APP 時」）屬於外觀，編輯器工具列、鍵盤快捷鍵屬於書寫，完整更新紀錄屬於關於。做法是 `TabSpec.parent` 的分頁加一列 `type: "page"` 的設定；返回回到所屬頁。不另做第二套子頁機制（功能的 `module:<id>` 頁照舊）。
 - **清單列只有圖示和名稱**（業主 2026-12-23「把設定標題旁的文字拔掉」）：列右邊不顯示目前的值，也沒有裝置圖示；只留提醒注意的記號（「我」的狀態點、「關於」的「新」）。
-- **每一頁一個形狀**（業主 2026-12-23「這個頁面我覺得也要重新設計」）：一種列（`settings/DataRow.tsx`：左名稱、名稱不夠清楚時下面一句說明；右邊開關、短選單、一顆小按鈕，或整列帶箭頭開一步；放不下的欄位、圖片選項、清單放在列的下面，整列寬），同一件事的列在一張卡片裡（`TabBody`），間距只在 `DataRow.css`。開東西不用滿版按鈕。自己畫框的長工具（空間、AI、功能清單、工具列與導覽列編輯、快捷鍵、更新紀錄）與頁面預覽用 `CustomSettingDef.frame`，不套卡片；預覽黏在頁首，改設定時一直看得到。
-  書寫頁的順序：預覽、文字（字體、大小）、版面（寬度、跟著視窗變大）、工具列、快速記錄與手寫、電腦裡的其他字型。
+- **每一頁一個形狀**（業主 2026-12-23「這個頁面我覺得也要重新設計」）：一種列（`settings/DataRow.tsx`：左名稱、名稱不夠清楚時下面一句說明；右邊開關、短選單、一顆小按鈕，或整列帶箭頭開一步；放不下的欄位、圖片選項、清單放在列的下面，整列寬），同一件事的列在一張卡片裡（`TabBody`），間距只在 `DataRow.css`。開東西不用滿版按鈕。自己畫框的長工具（空間、AI、功能清單、工具列與導覽列編輯、快捷鍵、更新紀錄）與頁面預覽用 `CustomSettingDef.frame`，不套卡片；預覽黏在頁首，改設定時一直看得到；框裡含設定的那一種（書寫）在設定頁本身很矮時（高 ≤440px，例如手機橫放）不黏，否則下面的列沒有地方看。
+  書寫頁的順序：預覽（文字大小在同一個框裡，`SettingDef.inPreview`）、字體、版面（寬度、視窗很寬時放大文字）、工具列與快速記錄、手寫（一張卡片：觸控筆、手指、修成形狀、我的貼紙）、電腦裡的其他字型。「我的貼紙」是自己的一步：貼紙圖片的格子，按一張開和貼紙面板同一個選單（`components/stickers/useStickerActions`）。
+- **「選一個」只有一種樣子**（業主 2026-12-24）：目前的選擇靠右、沒有外框、一個小三角，原生選單與開挑選器的按鈕（`.settings-choice`）同一套樣式（`DataRow.css`）。名稱不夠清楚就改名稱，不加說明文字。
 - **不藏設定**（業主 2026-12-23「隱藏進階設定全部刪掉」「應該是讓不常用的設定放比較下面，不是直接藏起來」）：沒有「顯示進階設定」，順序就是 registry 的順序（功能的設定照模組清單）。取代原本「少用的收進『更多』」。
 - **沒有效果的地方才不列**（不改儲存鍵、範圍、預設值）：「跟著視窗變大」在手機版面（≤900px，字級固定）不列；「寬度」在 ≤600px（視窗比任何寬度都窄）以 CSS 不顯示；「電腦裡的其他字型」只在瀏覽器讀得到已安裝字型時列出（已選的字型仍在字體選單裡）。
-- **只存在這台裝置的設定說在卡片標題上**（業主 2026-12-23「只存本台裝置的部分應該用其他方式呈現」；**這個呈現方式是提案，尚未確認**）：整張卡片只存這台時標題寫「這台裝置」（有主題時「文字 · 這台裝置」）。判斷依設定定義（`SettingRenderer.isOnThisDevice`）：沒有自己 `get`／`set` 的值設定用預設儲存（本瀏覽器），其他寫 `SettingDef.onThisDevice`；開步驟的列在步驟裡全是這台裝置時才算。刪除類（`danger`）仍排最後。
+- **只存在這台裝置的設定說在卡片標題上**（業主 2026-12-23「只存本台裝置的部分應該用其他方式呈現」；**這個呈現方式是提案，尚未確認**）：清單選項在打開的清單上寫「觸控筆 · 只限這台裝置」（`DataRow` 的 `ChoiceOptions`，原生選單的 `optgroup`，螢幕閱讀器讀同一句；業主 2026-12-24），卡片不因此拆開；沒有清單可開的開關、滑桿、按鈕，仍寫在卡片標題「這台裝置」（有主題時「文字 · 這台裝置」），這種卡片不混入不存本機的設定（`SettingRenderer` 的 `headingMark`）。判斷依設定定義（`SettingRenderer.isOnThisDevice`）：沒有自己 `get`／`set` 的值設定用預設儲存（本瀏覽器），其他寫 `SettingDef.onThisDevice`；開步驟的列在步驟裡全是這台裝置時才算。刪除類（`danger`）仍排最後。
   工具列與導覽列跟著帳號（工具列依手機／電腦各存一份），不算這台裝置。選電腦裡安裝的字型跟著帳號（`note.local_font`）；內建字體存在這台（`note.font`）。
 - **寫字工具列的按鈕只有圖示**（業主 2026-12-23「我提議都不要帶文字」）：名稱是無障礙名稱與 tooltip，「更多」選單與工具列編輯的列仍寫名稱；沒有兩種按鈕、也沒有帶字按鈕的數量上限。圖示兩兩不同（`components/toolbarIcons.ts`，測試守著）。已存的排列照舊有效。
 - 「關於」只寫版本與最新一則更新，打開就算看過更新；其餘在「更新紀錄」步驟。「這次更新」卡片的「看全部」直接開那一步。

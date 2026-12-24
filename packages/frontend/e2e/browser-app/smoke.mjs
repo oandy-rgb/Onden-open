@@ -35,7 +35,15 @@ const sites = [site];
 const server = { close: () => sites.forEach((s) => s.close()) };
 const storeFlag = process.argv.indexOf("--store");
 const wantedStore = storeFlag > 0 ? process.argv[storeFlag + 1] : null;
+// The app tidies the flag off the address, so every later open must go to an address that carries it again: a bare
+// reload() would open the browser's default store, which holds none of what was just written.
 const base = site.base + (wantedStore ? `?store=${wantedStore}` : "");
+/** `base` with the app's own address parameters added (appending "?…" to `base` would be a second "?" with --store). */
+function addressOf(params) {
+  const at = new URL(base);
+  for (const [name, value] of Object.entries(params)) at.searchParams.set(name, value);
+  return at.href;
+}
 
 
 const results = [];
@@ -268,11 +276,9 @@ try {
     const body = `早到的筆記內文 ${Date.now()}`;
     const noteId = await page.evaluate(async (markdown) => (await (await fetch("/api/nodes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "早到的筆記", markdown }) })).json()).id, body);
     await page.waitForTimeout(3_000); // the page's own copy has the new note before it is opened by address
-    const at = new URL(base);
-    at.searchParams.set("view", "notes");
-    at.searchParams.set("node", noteId);
+    const at = addressOf({ view: "notes", node: noteId });
     const shown = () => page.evaluate((n) => [...document.querySelectorAll(".cm-content")].some((e) => e.textContent.includes(n)), body);
-    await page.goto(at.href);
+    await page.goto(at);
     check("(1b) the note to reopen is open", await until(page, shown, 60_000));
     await savedAll(page);
     let readyAt = 0;
@@ -280,7 +286,7 @@ try {
     page.on("console", onReady);
     workerDelayMs = 6_000;
     const t2 = Date.now();
-    await page.reload();
+    await page.goto(at);
     const early = await until(page, shown, 20_000);
     const shownAt = Date.now();
     check("opens with the saved copy and shows the last note before the worker is ready", early && readyAt === 0, early ? `note after ${shownAt - t2} ms, worker not ready yet` : "the note did not show");
@@ -336,6 +342,8 @@ try {
   await page.goto(base);
   await page.getByText(SAMPLE_TEXT).first().waitFor({ state: "attached", timeout: 90_000 });
   check("a change made just before an immediate reload survived", (await search(page, quick.slice(0, 4))) >= 1, afterAck.unsaved ? "journal path" : "copy path: the idle save came first");
+  const reopened = (await saveState(page)).store;
+  check("the reload opened the same store as before", reopened === store, `before: ${store}, after: ${reopened}`);
   // The app is mounted before the worker is ready on this later open; the screen that says changes are being restored still covers it.
   if (afterAck.unsaved) check("the opening screen said it was restoring the changes", await page.evaluate(() => globalThis.__sawRestoring === true));
   else info("the opening screen said it was restoring the changes (not asked: the idle save came first)", await page.evaluate(() => globalThis.__sawRestoring === true));
@@ -998,7 +1006,7 @@ try {
   {
     const TEMP = `${site.base}?temp=1`;
     /** Everything the page's origin keeps in this browser, as plain data (read from a page that is NOT a temporary session). */
-    const inventory = (page) => page.evaluate(async () => {
+    const inventory = (page) => page.evaluate(async (inDatabases) => {
       const files = [];
       const walk = async (dir, prefix) => {
         for await (const [name, handle] of dir.entries()) {
@@ -1014,8 +1022,19 @@ try {
         open.onsuccess = () => { const all = open.result.transaction("entries").objectStore("entries").getAll(); all.onsuccess = () => { open.result.close(); ok(all.result.filter((e) => new TextDecoder().decode(e.body ?? new ArrayBuffer(0)).includes("課堂") || String(e.path).includes("課堂")).length); }; };
         open.onerror = () => ok(-1);
       }) : 0;
-      return { files: files.sort(), databases, journalHoldsSession: journal, local: JSON.stringify(Object.entries(localStorage).sort()), caches: (await caches.keys()).sort(), cookie: document.cookie };
-    });
+      // With the IndexedDB store the copy and the files are database records, not OPFS files: each one's key and size.
+      const records = [];
+      for (const name of inDatabases ? ["onden-browser-app", "onden-browser-app-media"] : []) {
+        if (!databases.includes(name)) continue;
+        const db = await new Promise((ok, fail) => { const open = indexedDB.open(name); open.onsuccess = () => ok(open.result); open.onerror = () => fail(open.error); });
+        for (const storeName of db.objectStoreNames) {
+          const [keys, values] = await Promise.all(["getAllKeys", "getAll"].map((read) => new Promise((ok, fail) => { const request = db.transaction(storeName).objectStore(storeName)[read](); request.onsuccess = () => ok(request.result); request.onerror = () => fail(request.error); })));
+          values.forEach((value, i) => records.push(`${name}/${storeName}/${String(keys[i])}:${value?.bytes?.byteLength ?? value?.byteLength ?? value?.size ?? JSON.stringify(value)?.length}`));
+        }
+        db.close();
+      }
+      return { files: files.sort(), records, databases, journalHoldsSession: journal, local: JSON.stringify(Object.entries(localStorage).sort()), caches: (await caches.keys()).sort(), cookie: document.cookie };
+    }, wantedStore === "indexeddb");
     const pdf = (text) => `%PDF-1.4\n% ${text}\n`;
     const writeThings = (page, stamp) => page.evaluate(async ({ stamp, pdfText }) => {
       const form = new FormData(); form.append("file", new File([pdfText], "slides.pdf", { type: "application/pdf" }));
@@ -1046,7 +1065,7 @@ try {
     });
     check("(temporary) the ordinary session finished its own startup writes", settled);
     const before = previous;
-    check("(temporary) the ordinary session keeps a copy, a journal and a media folder to compare", before.files.length > 0 && before.databases.length > 0, JSON.stringify({ files: before.files.length, databases: before.databases }));
+    check("(temporary) the ordinary session keeps a copy, a journal and a media folder to compare", (wantedStore === "indexeddb" ? before.records.some((r) => r.startsWith("onden-browser-app/")) : before.files.length > 0) && before.databases.length > 0, JSON.stringify({ files: before.files.length, records: before.records.length, databases: before.databases }));
 
     // A temporary session in the same browser (the ordinary tab stays open: it holds the tab lock, which this one does not need).
     const stamp = String(Date.now());
@@ -1188,7 +1207,7 @@ try {
       return parent.id;
     }, parentTitle);
     await savedAll(o.page);
-    await o.page.goto(`${base}?view=notes&node=${parentId}&lens=canvas`);
+    await o.page.goto(addressOf({ view: "notes", node: parentId, lens: "canvas" }));
     await o.page.waitForSelector(".react-flow__pane", { timeout: 60_000 });
     await o.page.waitForFunction(() => document.querySelectorAll(".react-flow__node").length >= 2, null, { timeout: 30_000 });
     await dismissWhatsNew(o.page);

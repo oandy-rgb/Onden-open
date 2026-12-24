@@ -9,7 +9,7 @@ import { findUses, sourceFiles } from "./sources";
 const files = [...sourceFiles("components"), ...sourceFiles("hooks"), ...sourceFiles("lib"), ...sourceFiles("modules"),
   ...sourceFiles("pages"), ...sourceFiles("settings")];
 // The entries a file comes in by: they hold no list of kinds.
-const entries = files.filter((f) => /\/(components\/(OverviewEditor|MarkdownEditor)\.tsx|lib\/(createKinds|mediaInsert)\.ts|hooks\/useNodeCreation\.ts)$/.test(f));
+const entries = files.filter((f) => /\/(components\/(OverviewEditor|MarkdownEditor)\.tsx|components\/EditorLateInserts\.ts|lib\/(createKinds|mediaInsert)\.ts|hooks\/useNodeCreation\.ts)$/.test(f));
 
 describe("a file becomes a note in one place", () => {
   it("no other file creates a note with a pdf_url attribute", () => {

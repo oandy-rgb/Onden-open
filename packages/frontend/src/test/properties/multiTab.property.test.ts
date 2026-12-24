@@ -493,6 +493,14 @@ describe("two tabs over one local database", () => {
     expect(await runCommands([Reload("B", 0, 0, false, false), Refresh("B", 0, 0), Respond(9, "deliver", 0, 0), Advance(16_000)])).toEqual([]);
   });
 
+  // Found by the property (seed 1562039773). A reloads with its storage rolled back, so it has no copy, and its first
+  // download runs out of time: an empty page. It then continues from the copy B stored, twice, and the second time B's
+  // "whole download taken today" came with it, so reconnecting asked only for what changed since B's cursor: nothing.
+  // The page stayed empty until a reload. The worker now remembers that its page holds nothing (pageHoldsNothing).
+  it("a page whose first load got nothing downloads the workspace again after it continues from another tab's copy", async () => {
+    expect(await runCommands([Reload("A", 0, 0, false, false), Advance(16_000), Respond(9, "deliver", 0, 0), Advance(16_000), Respond(0, "deliver", 0, 0)])).toEqual([]);
+  });
+
   // Was a finding (noteWriter puts the text into the local copy before the save is queued or acknowledged, and a
   // save sent straight to the server was in no queue). Fixed: every save is queued (writeQueue.recordWrite) before
   // the local copy changes and before it is sent, so the reopened tab finds the row and sends it under its own key.

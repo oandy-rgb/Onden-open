@@ -3,7 +3,7 @@ import { registerModuleState } from "./moduleState";
 
 // Where the caret of the editor showing a note is, and a way to scroll that editor, for the panes beside it (the
 // slides tab follows the caret and scrolls the text to a page: modules/slides). Not data and not saved: it only
-// exists while an editor is open on the note. The editor (components/MarkdownEditor) is the one writer.
+// exists while an editor is open on the note. The editor is the one writer (components/EditorPaneControls).
 
 type EditorCaret = { from: number; head: number };
 

@@ -33,7 +33,9 @@ const NOT_AT_THE_CARET = [
 ];
 
 describe("MarkdownEditor edits at the caret", () => {
-  const source = readFileSync(`${SRC}/components/MarkdownEditor.tsx`, "utf8");
+  // The editor and the modules split out of it.
+  const source = ["MarkdownEditor.tsx", "EditorNoteText.ts", "EditorLateInserts.ts", "EditorCompletionMenu.tsx", "EditorTypingHints.tsx", "EditorToolbars.tsx", "EditorPaneControls.ts"]
+    .map((file) => readFileSync(`${SRC}/components/${file}`, "utf8")).join("\n");
   const bare = dispatchArguments(source).filter((call) => /\bchanges\s*:/.test(call));
 
   it("only the listed dispatches change text without dispatchUserEdit", () => {

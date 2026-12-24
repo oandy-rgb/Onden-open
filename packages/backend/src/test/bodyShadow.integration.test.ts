@@ -139,7 +139,9 @@ describe.skipIf(!isTestDatabase())("why a merge cannot be replayed, one code eac
       expect(mergedText).not.toBe(after);
       expect((await replayed(onPath)).outcome).toBe("computed");
 
+      // the merge stores nothing only when the note's history already holds the text sent (else that text is kept as a version: nodeUpdate.ts)
       const same = await newNote(world, BASE);
+      await save(world, same, BASE.replace("alpha", "ALPHA"));
       await save(world, same, BASE.replace("alpha", "ALPHA").replace("three", "THREE"));
       await save(world, same, BASE.replace("alpha", "ALPHA"), BASE);
       expect(await replayed(same)).toMatchObject({ outcome: "not_saved", writer_key: null });
@@ -211,7 +213,7 @@ describe.skipIf(!isTestDatabase())("the shadow mode never touches the save, coun
       await q(`ALTER TABLE body_shadow_merges ADD CONSTRAINT shadow_refused CHECK (false) NOT VALID`);
       const id = await merged(world, BASE, BASE.replace("alpha", "ALPHA"), BASE.replace("three", "THREE"));
       expect(await bodyOf(id)).toBe("ALPHA one\n\nbravo two\n\ncharlie THREE");
-      expect((await q(`SELECT 1 FROM note_body_edits WHERE note_id = $1`, [id])).rows, "the edit log still has both").toHaveLength(2);
+      expect((await q(`SELECT 1 FROM note_body_edits WHERE note_id = $1`, [id])).rows, "the edit log still has both, and the text the writer sent").toHaveLength(3);
       expect(await mergesOf(id)).toEqual([]);
     });
   }, 300_000);
@@ -286,7 +288,7 @@ describe.skipIf(!isTestDatabase())("the edit log is checked row by row (batch 1)
       const counts = async () => Object.fromEntries((await q<{ outcome: string; n: number }>(
         `SELECT outcome, count(*)::int AS n FROM body_shadow_edit_checks WHERE note_id = $1 GROUP BY outcome`, [id])).rows.map((r) => [r.outcome, r.n]));
       await runBodyShadow();
-      expect(await counts()).toEqual({ ok: 2, not_exact: 1 });
+      expect(await counts()).toEqual({ ok: 3, not_exact: 1 }); // the other save, the text the writer sent, the save after
 
       for (const [ops, outcome] of [['[[9999,0,"z"]]', "unfit"], ['[[0,0,"z"]]', "mismatch"]] as const) {
         const other = await newNote(world, BASE);

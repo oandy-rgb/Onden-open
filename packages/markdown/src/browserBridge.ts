@@ -29,6 +29,8 @@ export type BridgeSaveState = {
   changes: number;
   /** The store refused the last write (full, blocked): the page tells the person, since changes can be lost. */
   failed: boolean;
+  /** `failed` because there is no room left (the browser said so: QuotaExceededError), not because of damage or anything else. */
+  full?: boolean;
   /** Whether each change is also logged before it is applied (an IndexedDB journal); false = only the copy protects a change. */
   journal: boolean;
   /** Changes that were too large to log (they are covered by the next copy only). */

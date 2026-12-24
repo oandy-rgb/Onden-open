@@ -2,6 +2,7 @@
 // spreads one item per line into a call throws "Maximum call stack size exceeded" there.
 
 import { describe, expect, it } from "vitest";
+import { pdfTextAsBody, pdfTextFromUploadBody } from "./notePages.js";
 import { recordFrame } from "./pdfLegacyInk.js";
 import { remarkSoftBreaks } from "./remarkSoftBreaks.js";
 import { expandSteps } from "./stepsBlocks.js";
@@ -24,5 +25,10 @@ describe("very large input", () => {
   it("finds the frame of a handwriting record with many points", () => {
     const points = Array.from({ length: LINES }, (_, i) => ({ x: i % 500, y: i % 700 }));
     expect(recordFrame({ content: { strokes: [{ points }] } } as never)).toEqual({ w: 499, h: 699 });
+  });
+
+  it("fences a PDF's text with very many runs of backticks", () => {
+    const text = "`a ``` ".repeat(LINES);
+    expect(pdfTextFromUploadBody(pdfTextAsBody(text))).toBe(text);
   });
 });

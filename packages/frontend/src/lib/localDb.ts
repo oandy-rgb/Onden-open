@@ -314,6 +314,21 @@ export async function holdRejectedTask(id: string): Promise<void> {
   await call<void>("holdRejectedTask", [id]);
 }
 
+/** Notes whose place the server has to be asked about again: a refused write had drawn them elsewhere. Kept with the
+ *  copy, so a page opened later asks too. */
+export async function holdPlaceRead(id: string): Promise<void> {
+  if (runsWithoutLocalCopy()) return;
+  await call<void>("holdPlaceRead", [id]);
+}
+export async function getPlaceReads(): Promise<string[]> {
+  if (runsWithoutLocalCopy()) return [];
+  return call<string[]>("getPlaceReads");
+}
+export async function donePlaceRead(id: string): Promise<void> {
+  if (runsWithoutLocalCopy()) return;
+  await call<void>("donePlaceRead", [id]);
+}
+
 /** A write was acknowledged at `position`: the copy's watermark rises (lib/answerPositions.ts). */
 export async function raiseWatermark(position: string): Promise<void> {
   await call<void>("raiseWatermark", [position]);
@@ -561,8 +576,8 @@ export async function heldNotesNowSent(): Promise<string[]> {
 }
 
 /** `idemKey` (the row's own) finds the row when its id has moved (the worker's rowOf). */
-export async function clearPendingWrite(id: number, idemKey?: string | null): Promise<void> {
-  await call<void>("clearPendingWrite", [id, idemKey ?? null]);
+export async function clearPendingWrite(id: number, idemKey?: string | null, replaced: string[] = []): Promise<void> {
+  await call<void>("clearPendingWrite", [id, idemKey ?? null, replaced]);
 }
 
 /** Retain the exact request outside automatic replay. Resolves after the

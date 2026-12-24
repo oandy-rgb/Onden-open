@@ -168,8 +168,8 @@ type Run = {
   tabs: Record<Dev, Tab>; reboots: number;
   notes: string[]; /** creation order: how "the 3rd note" is resolved */
   typed: Typed[]; removedLines: Set<string>;
-  /** The merge base of the note a device is typing into (draftActions `bases`), dropped when it moves to another note. */
-  editing: Record<Dev, { note: string; base: string } | null>;
+  /** The editor of each device: the text typed into one note while a save of it is unsettled (draftActions' draft). */
+  editing: Record<Dev, { note: string; draft: string } | null>;
   everDeleted: string[];
   includeKnown: boolean;
   ops: Array<{ tab: Tab; done: Promise<unknown> }>;
@@ -311,8 +311,12 @@ const Type = cmd((d: Dev, note: number, how: "insert" | "delete" | "rewrite", at
   if (!tab || !id) return;
   // The editor opens a note only once its body is loaded (a slim bootstrap leaves bodies on the server).
   if (nodeNeedsBody(shownNote(tab, id))) return;
-  const shown = shownNote(tab, id)?.markdown ?? "";
-  const next = lines(shown);
+  // The next text and its merge base are the same text: what the editor holds. That is its own draft while a save of
+  // it is unsettled, and what the screen shows otherwise (draftActions moves draft and base together, also when the
+  // answer brings another device's lines). Pairing the screen's text with an older base made the server read the other
+  // device's lines as typed here, and write them twice.
+  const base = run.editing[d]?.note === id ? run.editing[d]!.draft : shownNote(tab, id)?.markdown ?? "";
+  const next = lines(base);
   const slot = next.length ? at % (next.length + (how === "insert" ? 1 : 0)) : 0;
   const line = `${d}${++run.counter}`;
   if (how === "insert" || next.length === 0) next.splice(slot, 0, line);
@@ -321,18 +325,19 @@ const Type = cmd((d: Dev, note: number, how: "insert" | "delete" | "rewrite", at
   const record: Typed | null = how === "delete" ? null : { line, note: id, dev: d, ack: "started" };
   if (record) run.typed.push(record);
   const body = next.join("\n");
-  const base = run.editing[d]?.note === id ? run.editing[d]!.base : shown;
   // The next save of this note is based on this draft at once: the note's write lane orders the saves, and the
   // editor reads the base of a later save only when it is sent (draftActions), after the earlier one is in.
-  run.editing[d] = { note: id, base: body };
+  const mine = { note: id, draft: body };
+  run.editing[d] = mine;
   act(run, d, id, async (t, writer) => {
     try {
       const r = await writer.patch(id, { markdown: body }, { baseMarkdown: base });
       if (record) record.ack = r.status;
     } catch (error) {
       if (record) record.ack = error instanceof t.mods.api.ApiError ? "refused" : "failed";
-      if (run.editing[d]?.note === id && run.editing[d]!.base === body) run.editing[d] = { note: id, base };
     }
+    // Settled (accepted, queued or refused) with nothing typed since: the editor shows the note's row again.
+    if (run.editing[d] === mine) run.editing[d] = null;
   });
   await w.pump(k, sd);
 });
@@ -985,6 +990,58 @@ describe("devices on the real backend over a faulty network", () => {
       Drain("A", 9, 589175), answer("create sent again", "deliver", (r) => r.method === "POST" && r.path === "/api/nodes"), keepOffWhileReading,
     ], false)).toEqual([]);
   });
+
+  // PROPS_SEED=77001. B saves its line, the server answers with A's line merged in, and B then takes its own line
+  // out: the save is made on the merged text the editor shows. Built on B's earlier draft, it wrote A's line again.
+  it("a line taken out after a merged answer does not write the other device's line twice", async (ctx) => {
+    if (!enabled || !app) ctx.skip();
+    expect(await runCommands([Delete("A", 0, 0, 0), Resume("A", 5000), Type("A", 0, "insert", 1, 0, 0), Type("B", 0, "insert", 1, 0, 0), Resume("A", 90_000), Type("B", 28, "delete", 2, 12, 784449), GoOnline("A", 4, 805877)], false)).toEqual([]);
+  });
+
+  // Found by the property (PROPS_SEED=424243). A delete takes a note's attribute rows off a device with it, and the
+  // restore brought back the row alone: after the next page load the note had no 「不發布」 (and no properties) there,
+  // while the server still kept it off the site (note#0 is the seed note kept off).
+  it("a note restored from the trash is still kept off the site after the page is opened again", async (ctx) => {
+    if (!enabled || !app) ctx.skip();
+    /** Every request on the wire is answered, also those the answers lead to. */
+    const answered: Cmd = {
+      check: () => true,
+      toString: () => "every request answered",
+      async run() {
+        for (let i = 0; i < 40; i++) {
+          if (w.backend.open.length) await w.backend.respond(w.backend.open[0]!, "deliver");
+          await w.pump(5, i);
+        }
+      },
+    };
+    expect(await runCommands([answered, Delete("B", 0, 0, 0), answered, Sync("A", 0, 0), answered, Undelete("B", 0, 0, 0), answered, Sync("A", 0, 0), answered, Reboot("A", 30, 1, true)], false)).toEqual([]);
+  });
+
+  // Found by the property (PROPS_SEED=14142135). The refused move's row left the queue before the server was asked where
+  // the note is, so a page that died in between kept it under the refused parent for good: nothing remembered to ask.
+  // Both ways a refusal comes back: to the save that is being made, and to the queue's later send.
+  for (const [how, before, send] of [
+    ["answered to the save itself", [], []],
+    ["answered to the queue's later send", [ServerOff()], [ServerOn(), Drain("A", 0, 0)]],
+  ] as Array<[string, Cmd[], Cmd[]]>) {
+    it(`a move refused, ${how}, is put back even when the page dies while asking where the note is`, async (ctx) => {
+      if (!enabled || !app) ctx.skip();
+      /** The move is answered (refused); the page is left with its question about the note's place unanswered. */
+      const refusedAndAsking: Cmd = {
+        check: () => true,
+        toString: () => "the move is refused; the note's place is being asked",
+        async run() {
+          const sent = (method: string) => w.backend.open.find((r) => r.method === method && /\/api\/nodes\/[0-9a-f-]{36}$/.test(r.path));
+          for (let i = 0; i < 100 && !sent("PATCH"); i++) await w.pump(5, i);
+          await w.backend.respond(sent("PATCH")!, "deliver");
+          for (let i = 0; i < 100 && !sent("GET"); i++) await w.pump(5, i);
+          expect(sent("GET")).toBeDefined();
+        },
+      };
+      // note#0 under its own child note#2.
+      expect(await runCommands([...before, Move("A", 0, 2, 0, 0), ...send, refusedAndAsking, Reboot("A", 30, 1, true)], false)).toEqual([]);
+    });
+  }
 
   it("a refused second delete leaves the deleted note off the screen", async (ctx) => {
     if (!enabled || !app) ctx.skip();

@@ -89,16 +89,23 @@ export function isValidSystemAttributeValue(key: string, value: string): boolean
   return VALUE_RULES[key]?.(value) ?? true;
 }
 
-/** The value a write of `key` stores. Text a machine read from a PDF (`pdf_text`, `pdf_lines`) loses the characters a database cannot
- *  hold: a font without a character map gives U+0000, which is legal in the JSON and refused by jsonb, so the write (and every
- *  change queued behind it on the device) failed for good. Any other value, and a text without such a character, is kept byte for byte.
- *  Every writer gets it through setNodeAttribute. */
-export function storedAttributeValue(key: string, value: string): string {
-  if (key !== PDF_TEXT_ATTR && key !== PDF_LINES_ATTR) return value;
-  if (!UNSTORABLE_IN_JSON.test(value)) return value;
+/** The value a write stores. A value that is itself JSON text (an object or a list) can name a character a database cannot
+ *  hold as an escape, which looks like ordinary text at every door: a PDF's font without a character map gives U+0000. It
+ *  is legal in the JSON and refused by jsonb, so the write, or a later read of it as jsonb, fails for good. Such characters
+ *  are cleaned from its strings and its names (storablePdfText). Text that is not such JSON, and JSON without them, is kept
+ *  byte for byte. Every writer gets it through setNodeAttribute. */
+export function storedAttributeValue(value: string): string {
+  if (!UNSTORABLE_IN_JSON.test(value) || !/^\s*[[{]/.test(value)) return value;
+  let cleaned = false;
+  const clean = (text: string) => { const next = storablePdfText(text); cleaned ||= next !== text; return next; };
   try {
-    return JSON.stringify(JSON.parse(value, (_key, v: unknown) => (typeof v === "string" ? storablePdfText(v) : v)));
-  } catch { return value; } // not JSON: the key's own rule refuses it
+    const parsed: unknown = JSON.parse(value, (_key, v: unknown) => {
+      if (typeof v === "string") return clean(v);
+      if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+      return Object.fromEntries(Object.entries(v).map(([name, child]) => [clean(name), child]));
+    });
+    return cleaned ? JSON.stringify(parsed) : value;
+  } catch { return value; } // not JSON: text as typed
 }
 /** What may be an unstorable character in a JSON text: a \u0000 escape, a surrogate's escape or a surrogate itself (a pair is one too;
  *  storablePdfText leaves pairs alone). */

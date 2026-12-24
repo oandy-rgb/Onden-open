@@ -115,6 +115,14 @@ if (dbDriver === "postgres" && isTestDatabase()) describe("scripts/restore.sh on
     if (withPgroonga) { expect(works!.found).toBeGreaterThan(0); expect(works!.wrote).toBe(1); }
   }, 300_000);
 
+  it("the restored database has planner statistics the moment it takes the name: restore.sh analyzes it, not autovacuum later", async () => {
+    const run = restore(join(work, "onden-backup.sql.gz"));
+    expect(run.status, run.stdout + run.stderr).toBe(0);
+    // last_analyze is a manual ANALYZE only (autovacuum writes last_autoanalyze)
+    const analyzed = await sql(target, `SELECT 1 FROM pg_stat_user_tables WHERE relname = 'content_nodes' AND last_analyze IS NOT NULL`);
+    expect(analyzed).toHaveLength(1);
+  }, 300_000);
+
   it("a backup whose last statement fails, and a cut one, change nothing: the live database, its pgroonga search and its writes are as they were", async () => {
     const text = readFileSync(join(work, "backup.sql"), "utf8");
     const before = { id: await nodeId(target), notes: (await sql(target, `SELECT id, title FROM content_nodes ORDER BY id`)).length };

@@ -132,10 +132,10 @@ function start(host: ConnectivityHost): () => void {
     cancelRetry(); // the real 'online' event drives the next attempt
     wentOffline();
   }
-  // A page whose backend is in this browser (lib/hostCapabilities.ts "localNode") reaches it with no network: the browser's
+  // A page whose backend is in this browser (lib/hostCapabilities.ts "backendHere") reaches it with no network: the browser's
   // online/offline events say nothing about it, so they are not followed and a write is never held back as "offline". What
   // has not reached the owner's server is the exchange's to say (browserApp/NodeNotice.tsx).
-  const followsNetwork = !hostCan("deviceSync");
+  const followsNetwork = !hostCan("backendHere");
   if (followsNetwork) {
     host.addEventListener("online", handleOnline);
     host.addEventListener("offline", handleOffline);

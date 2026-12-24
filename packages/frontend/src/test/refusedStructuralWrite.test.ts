@@ -8,6 +8,7 @@ vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("..
 vi.mock("../lib/localDb", () => ({
   upsertNode: vi.fn(), removeNode: vi.fn(async () => {}), upsertAttribute: vi.fn(), persistRemoteNode: vi.fn(async (row: unknown) => row),
   catchUpWithOtherTabs: vi.fn(async () => {}),
+  holdPlaceRead: vi.fn(async () => {}), getPlaceReads: vi.fn(async () => []), donePlaceRead: vi.fn(async () => {}),
   addPendingWrite: vi.fn(async (method: string, path: string, body: string | null, idem_key: string) => {
     mocks.queue.push({ id: mocks.queue.length + 1, method, path, body, idem_key, attempts: 0 });
   }),
@@ -22,6 +23,7 @@ vi.mock("../lib/localDb", () => ({
 }));
 
 import { ApiError, type ContentNode } from "../lib/api";
+import { holdPlaceRead } from "../lib/localDb";
 import { getAppState, resetAppState, setData } from "../lib/appStore";
 import { makeNoteWriter } from "../lib/data/noteWriter";
 import { flushPendingWrites, stopWriteRetry } from "../lib/data/writeQueue";
@@ -191,13 +193,24 @@ describe("a create refused on replay", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it("waits for the writes queued behind it, then takes the note off", async () => {
+  it("a move under it is put back too, and the copy remembers to ask before the move leaves the queue (a page that dies there still asks)", async () => {
+    const writer = await refusedCreate(async () => server.get("b")!);
+    await writer.patch("b", { parent_id: "c" });
+    const queuedWhenHeld: boolean[] = [];
+    vi.mocked(holdPlaceRead).mockImplementation(async (id) => { if (id === "b") queuedWhenHeld.push(mocks.queue.some((w) => String(w.path).includes("/b"))); });
+    try {
+      await flushPendingWrites();
+      expect(queuedWhenHeld).toEqual([true]);
+      expect(shown("b")?.parent_id).toBeNull();
+    } finally { vi.mocked(holdPlaceRead).mockImplementation(async () => {}); }
+  });
+
+  it("does not send the saves that need it, and takes the note off with their text in recovery", async () => {
     const writer = await refusedCreate();
     await writer.patch("c", { markdown: "typed by hand, and more" });
-    await flushPendingWrites(); // the create is refused; the save behind it cannot be sent yet
-    expect(shown("c")).toBeDefined();
-    mocks.api.mockImplementation(async () => { throw new ApiError(404, "not_found"); });
-    await flushPendingWrites();
+    const calls = mocks.api.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "PATCH").length;
+    await flushPendingWrites(); // the create is refused
+    expect(mocks.api.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")).toHaveLength(calls);
     expect(shown("c")).toBeUndefined();
     expect(getRecoveryWrites().map((w) => w.noteText?.markdown)).toContain("typed by hand, and more");
   });

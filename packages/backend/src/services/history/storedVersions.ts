@@ -125,8 +125,11 @@ export async function listBodyVersionHeads(workspaceId: string, nodeId: string, 
 
 export const AUTHOR_REF = sql.raw(AUTHOR_REF_SQL);
 
-/** True when the version was recorded by another node than this one (`recorded_by` is only that: it never names a device). */
-export const ELSEWHERE = sql.raw("v.recorded_by IS DISTINCT FROM (SELECT node_id FROM sync_node WHERE singleton)");
+/** True when the version was recorded by another node than this one (`recorded_by` is only that: it never names a device). "This one" is its id now and
+ *  every id it had before a restore gave it a new one (sync_origins vouched 'self-restore', migration 213; spine/actorsInBundles.ts reads "itself" the
+ *  same way). The one definition: every list that marks `on_another_device` reads it, over `v` = note_versions. */
+export const ELSEWHERE = sql.raw("(v.recorded_by IS DISTINCT FROM (SELECT node_id FROM sync_node WHERE singleton)"
+  + " AND NOT EXISTS (SELECT 1 FROM sync_origins o WHERE o.workspace_id = v.workspace_id AND o.origin = v.recorded_by AND o.vouched_by = 'self-restore'))");
 
 type BodySessionRow = {
   id: string;
@@ -166,6 +169,7 @@ export async function listBodySessions(workspaceId: string, nodeId: string, limi
              EXISTS (SELECT 1 FROM note_version_events ve JOIN domain_events c ON c.triggered_by_event_id = ve.event_id
                       WHERE ve.note_id = v.note_id AND ve.unit = 'body' AND ve.version_key = v.version_key
                         AND c.event_type = 'BODY_CONFLICT' AND c.target_id = ${nodeId} AND c.workspace_id = ${workspaceId}::uuid) AS won_conflict,
+             EXISTS (SELECT 1 FROM note_body_edits me WHERE me.note_id = v.note_id AND me.version_key = v.version_key AND me.lands = 'merged') AS is_merged,
              ${ELSEWHERE} AS elsewhere,
              row_number() OVER (ORDER BY ${VERSION_ORDER_ASC}) AS rk
         FROM note_versions v
@@ -193,6 +197,8 @@ export async function listBodySessions(workspaceId: string, nodeId: string, limi
                     OR kind <> 'updated' OR lag(kind) OVER w <> 'updated'
                     OR is_restore OR lag(is_restore) OVER w
                     OR won_conflict
+                    -- a merged save whose writer's text was kept just before it, by the same write (services/nodeUpdate.ts): that text stays a row of its own
+                    OR (is_merged AND at = lag(at) OVER w)
                   THEN 1 ELSE 0 END AS boundary
         FROM bodies WINDOW w AS (ORDER BY rk)
     ),

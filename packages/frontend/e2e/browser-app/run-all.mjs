@@ -178,6 +178,9 @@ const FEATURES = [
   ["regionQuoteText.mjs"], ["regionQuoteText.mjs", "tablet"],
   // After a rename, the notes that wrote [[old name]] are counted and one press keeps the old name as an alias.
   ["renameKeepsOldName.mjs"], ["renameKeepsOldName.mjs", "mobile-chrome"],
+  // Opens again with no network, goes on after a cut download, and moves to a newer build without mixing the two
+  // (offlineOpen.mjs; it makes the second build itself, dist-browser-next, about two minutes).
+  ["offlineOpen.mjs"], ["offlineOpen.mjs", "mobile-chrome"],
 ];
 const dirArgs = passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir");
 for (const [script, ...args] of chromiumRan ? FEATURES : []) {

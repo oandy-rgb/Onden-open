@@ -8,6 +8,7 @@ vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("..
 vi.mock("../lib/localDb", () => ({
   upsertNode: vi.fn(), removeNode: vi.fn(async () => {}), upsertAttribute: vi.fn(), persistRemoteNode: vi.fn(async (row: unknown) => row),
   catchUpWithOtherTabs: vi.fn(async () => {}),
+  holdPlaceRead: vi.fn(async () => {}), getPlaceReads: vi.fn(async () => []), donePlaceRead: vi.fn(async () => {}),
   addPendingWrite: vi.fn(async (method: string, path: string, body: string | null, idem_key: string) => {
     mocks.queue.push({ id: ++mocks.rowId, method, path, body, idem_key, attempts: 0, targets: writeTargets({ method, path, body }) });
   }),

@@ -23,7 +23,7 @@ import { nodeRowColumnsSql, nodeEventMetaJoinSql } from "../nodeRowProjection.js
 import { workspaceWireRow } from "../workspaceModules.js";
 import { withLineWords } from "../lineWords.js";
 import { attributeColumnsSql, edgeColumnsSql, workspaceColumnsSql } from "../syncProjection.js";
-import { edgeRowsTouching, pointerRowsTouching, readablePointer } from "./rows.js";
+import { edgeRowsTouching, noteAttributeRows, pointerRowsTouching, readablePointer } from "./rows.js";
 import { canvasMembershipsTouching } from "../canvasMemberships.js";
 import { isWorkspaceOwner } from "../../spine/authority.js";
 import { readSiteSettings } from "./bootstrap.js";
@@ -153,6 +153,8 @@ export async function buildSyncDelta(
     // Attribute keys identified as (nodeId, key) since the table has no surrogate.
     const attrUpsert = new Set<string>();   // serialised as `${nodeId}:${key}`
     const attrDelete = new Set<string>();
+    // Notes this page brings back to a device (undeleted, or newly readable): they go with all their attributes.
+    const returned = new Set<string>();
     const tagTargets = new Set<string>();
     let workspaceChanged = false;
     // A paragraph gained or lost a tag: the catalog's block_usage_count moved (tagCatalog.blockEventMovesTagUse).
@@ -194,6 +196,7 @@ export async function buildSyncDelta(
         // An anchor confirmed or created on its own changes nothing else of the note, but its anchors ship with it.
         || type.startsWith("BLOCK_ANCHOR_")) {
         nodeUpsert.add(id); nodeDelete.delete(id);
+        if (type === "NODE_UNDELETED") returned.add(id);
         const group = (ev.payload as { order_respaced?: Partial<RespacedGroup> } | null)?.order_respaced;
         if (group && (group.table === "content_nodes" || group.table === "note_pointers")
           && (group.parent_id === null || (typeof group.parent_id === "string" && isUuid(group.parent_id)))) {
@@ -312,7 +315,7 @@ export async function buildSyncDelta(
     // doesn't hold are fetched + shipped exactly like event-window upserts (same
     // read-filter, same task-reroute, same row shape below). They're already in
     // `readableSet` (readable by construction), so restrictRowsToScope keeps them.
-    for (const id of granted) { nodeUpsert.add(id); nodeDelete.delete(id); }
+    for (const id of granted) { nodeUpsert.add(id); nodeDelete.delete(id); returned.add(id); }
 
     // Tasks are NODES (migration 062), but the delta keeps the frozen wire shape:
     // task-node churn travels in `tasks` (synthesized rows), never in `nodes` /
@@ -418,13 +421,16 @@ export async function buildSyncDelta(
           [workspaceId, JSON.stringify(attrUpsertList)],
         )
       : { rows: [] };
+    const whole = [...returned].filter((id) => nodeUpsert.has(id));
+    const wholeRows = whole.length > 0 ? await noteAttributeRows(workspaceId, whole) : [];
 
     // Drop anything outside the actor's read set from the content-bearing
     // upserts — node rows, their attributes, their tasks, and edges (both ends
     // must be readable, else the actor learns an out-of-scope node exists).
     // Deletes are filtered below (couldHold).
     const nodesUpsert = restrictRowsToScope(nodesRes.rows, (r) => r.id as string, readableSet);
-    const attrsUpsert = restrictRowsToScope(attrsRes.rows, (r) => r.node_id as string, readableSet);
+    const attrRows = [...attrsRes.rows.filter((r) => !returned.has(r.node_id)), ...wholeRows];
+    const attrsUpsert = restrictRowsToScope(attrRows, (r) => r.node_id as string, readableSet);
     // Tasks are scoped by BOTH ends, like edges and like the bootstrap query
     // (taskRowsForBootstrap): the task node's OWN id (read policy applies to
     // tasks themselves — 062's payoff; host TAG restrictions cascade onto it

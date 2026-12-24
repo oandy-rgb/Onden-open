@@ -7,7 +7,7 @@ import { db, numberedSql } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
 import { type PageInput, pageOf, pageSql } from "../paging.js";
 import { EDIT_VERSION_SQL, EVENT_WRITTEN_AT_SQL, bodyEventSql } from "./bodyEvents.js";
-import { keepVersionStatisticsCurrent } from "./storedVersions.js";
+import { ELSEWHERE, keepVersionStatisticsCurrent } from "./storedVersions.js";
 import { readableNotesSql } from "./readableNotes.js";
 import type { Page } from "@onden/contract";
 
@@ -26,7 +26,7 @@ export async function recentVersions(actor: ActorCtx, workspaceId: string, page:
   const result = await sql<{ node_id: string }>`
     SELECT s.id, s.node_id, s.title, s.changed_at, s.on_another_device, n.title AS current_title, n.slug
      FROM (
-       SELECT v.version_key AS id, v.note_id::text AS node_id, v.title, v.at::timestamptz AS changed_at, v.ordinal::bigint AS tie, (v.recorded_by IS DISTINCT FROM (SELECT node_id FROM sync_node WHERE singleton)) AS on_another_device
+       SELECT v.version_key AS id, v.note_id::text AS node_id, v.title, v.at::timestamptz AS changed_at, v.ordinal::bigint AS tie, ${ELSEWHERE} AS on_another_device
          FROM note_versions v JOIN blobs b ON b.hash = v.content_hash
         WHERE v.workspace_id = ${workspaceId} AND v.unit = 'body' AND ${sql.raw(EDIT_VERSION_SQL)}
        UNION ALL

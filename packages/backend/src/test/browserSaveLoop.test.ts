@@ -10,7 +10,7 @@ import type { FileChange } from "../browser/fileFormats.js";
 
 type Written = { kind: "image" | "change"; label: string; journalSeq: number };
 
-function setup(options: { kind?: SnapshotStore["kind"]; writeFails?: () => boolean; hold?: () => Promise<void>; recordBytes?: number; imageBytes?: number; hasImage?: boolean; beforeImage?: () => Promise<void> } = {}) {
+function setup(options: { kind?: SnapshotStore["kind"]; writeFails?: () => boolean; failure?: () => Error; hold?: () => Promise<void>; recordBytes?: number; imageBytes?: number; hasImage?: boolean; beforeImage?: () => Promise<void> } = {}) {
   let mark = 1;
   const writes: Written[] = [];
   const states: BridgeSaveState[] = [];
@@ -23,13 +23,13 @@ function setup(options: { kind?: SnapshotStore["kind"]; writeFails?: () => boole
     read: async () => undefined,
     async writeImage(_image, meta) {
       await options.hold?.();
-      if (options.writeFails?.()) { sizes.broken = true; throw new Error("full"); }
+      if (options.writeFails?.()) { sizes.broken = true; throw options.failure?.() ?? new Error("full"); }
       writes.push({ kind: "image", label: `image-${writes.length + 1}`, journalSeq: meta.journalSeq });
       Object.assign(sizes, { image: options.imageBytes ?? 64 * 1024 * 1024, records: 0, broken: false });
     },
     async appendChange(change, meta) {
       await options.hold?.();
-      if (options.writeFails?.() || sizes.broken || sizes.image === null) { sizes.broken = true; throw new Error("full"); }
+      if (options.writeFails?.() || sizes.broken || sizes.image === null) { sizes.broken = true; throw options.failure?.() ?? new Error("full"); }
       writes.push({ kind: "change", label: change.ops[0]?.path ?? "", journalSeq: meta.journalSeq });
       sizes.records += options.recordBytes ?? 1000;
       return options.recordBytes ?? 1000;
@@ -287,6 +287,23 @@ describe("save loop", () => {
     await t.loop.flush();
     expect(t.loop.state()).toMatchObject({ unsaved: false, failed: false });
     expect(t.writes).toHaveLength(1);
+  });
+
+  it("says it is full only when the browser says there is no room (the program kept on the device gives way only then)", async () => {
+    let fail = true;
+    let name = "InvalidStateError";
+    const t = setup({ writeFails: () => fail, failure: () => Object.assign(new Error("refused"), { name }) });
+    await t.loop.afterJob();
+    t.write();
+    await t.loop.afterJob();
+    await t.loop.flush();
+    expect(t.loop.state().full).toBeUndefined();
+    name = "QuotaExceededError";
+    await t.loop.flush();
+    expect(t.loop.state()).toMatchObject({ failed: true, full: true });
+    fail = false;
+    await t.loop.flush();
+    expect(t.loop.state().full).toBeUndefined();
   });
 
   it("is not 'saved' while the copy is still being written, nor for changes made during the write", async () => {

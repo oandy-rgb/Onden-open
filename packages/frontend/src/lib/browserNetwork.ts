@@ -14,17 +14,19 @@ export function isBrowserOnline(): boolean {
 /** A protocol hold stops sends but does not prove a network failure. A real disconnect
  * wins over that hold. Static files use only the browser signal, never the API queue. */
 export function connectionForRead(source?: { online: boolean; heldForUpdate: boolean }): "online" | "update" | "offline" {
-  if (!isBrowserOnline()) return "offline";
+  // With no source the question is about the app's own files, which are the network's (or the kept program's) wherever
+  // the backend is.
+  if (!isBrowserOnline() && !(source && hostCan("backendHere"))) return "offline";
   if (!source || source.online) return "online";
   return source.heldForUpdate ? "update" : "offline";
 }
 
 /** Whether this page's backend can be asked now, as far as the page can tell without asking: always where that backend
- *  is in this browser (lib/hostCapabilities.ts "deviceSync": it answers with no network), elsewhere the browser's own
+ *  is in this browser (lib/hostCapabilities.ts "backendHere": it answers with no network), elsewhere the browser's own
  *  network state. The one judgment for "is it worth sending a request to /api now"; fetching the app's own files (a
  *  lazily loaded screen) is still the network's, isBrowserOnline. */
 export function backendReachable(): boolean {
-  return hostCan("deviceSync") || isBrowserOnline();
+  return hostCan("backendHere") || isBrowserOnline();
 }
 
 /** The browser's Data Saver switch (Network Information API; absent in most desktop browsers). */

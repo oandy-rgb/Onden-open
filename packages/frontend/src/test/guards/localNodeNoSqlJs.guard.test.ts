@@ -115,7 +115,7 @@ describe("every op of the local copy's worker has an answer on a localNode page"
     // filling or moving the copy as a whole (a bootstrap, a sync page, the cursor)
     "persistBootstrap", "persistRemoteNode", "applySync", "rewindCursor", "forgetCopyWatermark",
     // the write queue, which a node page does not keep
-    "holdRejectedTask", "addPendingWrite", "replacePendingWrite", "getPendingWrites", "getOldestPendingWriteAt", "clearPendingWrite", "rejectPendingWrite", "storeRejectedWrite", "bumpPendingWriteAttempt",
+    "holdRejectedTask", "holdPlaceRead", "getPlaceReads", "donePlaceRead", "addPendingWrite", "replacePendingWrite", "getPendingWrites", "getOldestPendingWriteAt", "clearPendingWrite", "rejectPendingWrite", "storeRejectedWrite", "bumpPendingWriteAttempt",
   ];
 
   /** The names of an object literal's keys in `source`, from the line that starts it to its closing line (comments left out). */

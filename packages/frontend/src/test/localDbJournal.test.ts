@@ -132,6 +132,17 @@ describe("queued writes", () => {
     expect(await ok("getRejectedWrites")).toEqual([expect.objectContaining({ idem_key: "refused", rejection: "Denied" })]);
   });
 
+  it("a sent write takes the rows it replaced with it, in one record", async () => {
+    for (const key of ["older", "sent", "kept"]) await ok("addPendingWrite", "PUT", "/api/nodes/n/attributes/k", key, key);
+    const [, sent] = await ok("getPendingWrites") as Array<{ id: number }>;
+    const records = journal.append.mock.calls.length;
+    await ok("clearPendingWrite", sent!.id, "sent", ["older"]);
+    expect(journal.append.mock.calls.length).toBe(records + 1);
+    expect(await bodies()).toEqual(["kept"]);
+    await reopenWorker();
+    expect(await bodies()).toEqual(["kept"]);
+  });
+
   it("keep their ids across a crash, so later records act on the same row", async () => {
     await ok("addPendingWrite", "PATCH", "/api/nodes/n", "1", "k1");
     await ok("addPendingWrite", "PATCH", "/api/nodes/n", "2", "k2");

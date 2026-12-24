@@ -722,10 +722,20 @@ async function rewindCursor(to: string): Promise<void> {
 
 // A rejected PATCH creates no event. Keep the need to reread its task with
 // the copy, before clearing the queued write, even across an interrupted reconnect.
-async function holdRejectedTask(id: string): Promise<void> {
-  const sql = "INSERT OR IGNORE INTO sync_state (key, value) VALUES ('task_read:' || ?, ?)";
-  run(sql, [id, id]);
-  await makeDurable({ t: "sql", stmts: [[sql, [id, id]]] });
+const holdRejectedTask = (id: string) => holdReread("task_read:", id);
+
+// The same for a note a refused write left drawn in another place (writeQueue.settleReplayedPlaces).
+const holdPlaceRead = (id: string) => holdReread("place_read:", id);
+async function holdReread(prefix: string, id: string): Promise<void> {
+  const sql = "INSERT OR IGNORE INTO sync_state (key, value) VALUES (? || ?, ?)";
+  run(sql, [prefix, id, id]);
+  await makeDurable({ t: "sql", stmts: [[sql, [prefix, id, id]]] });
+}
+const getPlaceReads = async () => qry<{ value: string }>("SELECT value FROM sync_state WHERE key GLOB 'place_read:*'").map(row => row.value);
+// Not journalled: it goes to disk in the same snapshot as the row read from the server, so a lost snapshot keeps the mark.
+async function donePlaceRead(id: string): Promise<void> {
+  run("DELETE FROM sync_state WHERE key=?", ["place_read:" + id]);
+  scheduleSave();
 }
 
 function retainTaskReads(copy: Database, ids: string[]): void {
@@ -1543,8 +1553,17 @@ function queuedRowOf(idemKey: string): JournalRow | undefined {
   return qry<JournalRow>(`${PENDING_ROW} WHERE idem_key = ? AND rejection IS NULL ORDER BY id LIMIT 1`, [idemKey])[0];
 }
 
-async function clearPendingWrite(id: number, idemKey?: string | null): Promise<void> {
+/** `replaced`: the keys of older rows the sent one replaced (queuedRelations.ts). They leave in ONE journal record with
+ *  it: a replay has all of them or none, never an older value left to be sent over the newer one. */
+async function clearPendingWrite(id: number, idemKey?: string | null, replaced: string[] = []): Promise<void> {
   const row = rowOf(id, idemKey);
+  if (replaced.length) {
+    const keys = row?.idem_key ? [row.idem_key, ...replaced] : replaced;
+    const stmts = keys.map((key): [string, unknown[]] => ["DELETE FROM pending_writes WHERE idem_key = ? AND rejection IS NULL", [key]]);
+    for (const [sql, params] of stmts) run(sql, params as string[]);
+    await makeDurable({ t: "sql", stmts }, { critical: false });
+    return;
+  }
   if (!row) return;
   run("DELETE FROM pending_writes WHERE id = ? AND rejection IS NULL", [row.id]);
   // Sent: losing this record only replays a request the server deduplicates.
@@ -1809,6 +1828,9 @@ const ops = {
   heldNotesNowSent,
   applySync,
   holdRejectedTask,
+  holdPlaceRead,
+  getPlaceReads,
+  donePlaceRead,
   raiseWatermark,
   rewindCursor,
   getWatermark,

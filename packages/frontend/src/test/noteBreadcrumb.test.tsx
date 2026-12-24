@@ -77,7 +77,7 @@ describe("NoteBreadcrumb", () => {
     fireEvent.click(screen.getByRole("button", { name: "Move…" }));
     const input = await screen.findByRole("combobox", { name: "Search parent notes…" }); // the picker loads on first use
     fireEvent.change(input, { target: { value: "else" } });
-    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["No parent (top level)", "Elsewhere"]);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Elsewhere"]);
     fireEvent.keyDown(input, { key: "ArrowDown" });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onAssignGroup).toHaveBeenCalledWith("self", "other");
@@ -90,8 +90,8 @@ describe("NoteBreadcrumb", () => {
     const onAssignGroup = vi.fn();
     render(<NoteBreadcrumb {...baseProps} node={self} ancestors={ancestors} nodes={all} onAssignGroup={onAssignGroup} />);
     fireEvent.click(screen.getByRole("button", { name: "Move…" }));
-    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).not.toContain("Open note");
-    fireEvent.click(screen.getByRole("option", { name: "No parent (top level)" }));
+    expect((await screen.findAllByRole("treeitem")).map((o) => o.textContent)).not.toContain("Open note");
+    fireEvent.click(screen.getByRole("treeitem", { name: "Top level" }));
     expect(onAssignGroup).toHaveBeenCalledWith("self", null);
   });
 

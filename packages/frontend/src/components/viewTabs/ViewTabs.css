@@ -121,6 +121,13 @@
   .app-shell:is(:has(.view-pane-fill), :has(.obsidian-tiptap-wrap--media)), .workspace-grid:is(:has(.view-pane-fill), :has(.obsidian-tiptap-wrap--media)) { padding-bottom: 0; min-height: 0; }
   .view-pane-fill { padding-bottom: 0; }
 }
+/* The title above a note view (PaneNoteTitle) keeps its own height; the pane takes the rest. */
+.view-pane-fill > .view-pane-note-title { flex: none; min-height: auto; margin-bottom: var(--ac-space-2); }
+.view-pane-note-title .obsidian-title-input {
+  display: block; width: 100%; box-sizing: border-box; margin: 0; padding: var(--ac-space-1) 0; min-height: 0;
+  border: 0; box-shadow: none; background: transparent; resize: none; overflow: hidden; overflow-wrap: anywhere;
+  font-size: var(--ac-fs-title-sm);
+}
 /* Held by a finger: raised, like a lifted sidebar row. */
 .view-tab--lifted { opacity: 1; transform: scale(1.05); /* appearance-ok css-surface-frame: a tab lifted while it is dragged, not a surface */ box-shadow: var(--ac-shadow-float); -webkit-touch-callout: none; }
 

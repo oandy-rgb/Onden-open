@@ -1,4 +1,4 @@
-import { CONTENT_LAYOUT } from "@onden/markdown/contract";
+import { byPinThenName, CONTENT_LAYOUT } from "@onden/markdown/contract";
 import { getPrefJson, PREFS, setPrefJson } from "./prefs";
 import type { SavedView } from "./ownerViews";
 import { isWhiteboardLayout, opensOnWhiteboardView, whiteboardTabIn } from "./whiteboardNote";
@@ -92,7 +92,7 @@ type TabsInput = {
  *  gets the same answer), with a whiteboard that has no record first among them. */
 export function buildViewTabs(input: TabsInput): ViewTab[] {
   const { canvasImported, canManage } = input;
-  const views = [...input.views].sort((a, b) => (a.pin_order || 0) - (b.pin_order || 0) || String(a.name ?? "").localeCompare(String(b.name ?? "")));
+  const views = [...input.views].sort(byPinThenName);
   const contentRecord = contentTabIn(views);
   const showsContent = !contentRecord || !isTabHidden(contentRecord);
   const tabs: ViewTab[] = [];

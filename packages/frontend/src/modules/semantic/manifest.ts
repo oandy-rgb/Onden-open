@@ -8,7 +8,7 @@ const declaration: ModuleDeclaration = {
       { kind: "command", text: "Notes found by meaning after the exact matches in search, related-note suggestions on boards, and search by meaning for agents." },
     ],
     notes: "Reads every note in the workspace to index it.",
-    network: "Runs a model on the server, downloaded on first use; your notes are not sent to another service.",
+    network: "Runs a model on the server, which the owner downloads in Settings; your notes are not sent to another service.",
   },
 };
 

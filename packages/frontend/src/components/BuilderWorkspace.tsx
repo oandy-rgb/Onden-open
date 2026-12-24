@@ -291,7 +291,6 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
     openNewTag,
   }));
   const { create, openDailyNote } = creation;
-  const createNote = () => create("note");
 
   // A3: the shell-state handlers (canvas card menu, task form, rename form,
   // context menu). Note actions themselves are lib/data's nodeActions.
@@ -498,7 +497,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
             onCloseInfo={closeInfo}
             nav={focus}
             panes={panes}
-            welcomeActions={{ refresh, createNote, openDailyNote }}
+            welcomeActions={{ refresh, create, openDailyNote }}
             noteActions={noteActionsWired}
             nodeVersions={overview.nodeVersions}
             onAssignGroup={nodeActions.assignToGroup}
@@ -511,7 +510,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
                 overview={centerOverview}
                 noteActions={noteActionsWired}
                 openDailyNote={openDailyNote}
-                createNote={createNote}
+                create={create}
                 setTodayMood={dayWrites.setTodayMood}
                 openModule={openModule}
                 canvasImported={canvasImported}

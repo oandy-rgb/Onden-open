@@ -1,0 +1,12 @@
+/* One sticker in a grid of them (StickerTile.tsx): the panel on a page and Settings › 我的貼紙. */
+.sticker-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--ac-space-2); }
+.sticker-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--ac-space-1); min-width: 64px; min-height: 64px; padding: var(--ac-space-1); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); cursor: pointer; touch-action: pan-y; user-select: none; }
+.sticker-tile:hover { background: var(--ac-overlay-hover); }
+.sticker-tile--blocked { opacity: var(--ac-opacity-disabled); }
+.sticker-tile--picked { border-color: var(--ac-link); background: var(--ac-accent-soft); }
+.sticker-tile--dragging { cursor: grabbing; }
+.sticker-tile-art { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 1; color: var(--ac-muted); }
+.sticker-tile-art img { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; }
+.sticker-tile-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ac-fs-small); color: var(--ac-muted); }
+.sticker-tile-star { position: absolute; top: 4px; right: 4px; color: var(--ac-link); }
+.sticker-tile-check { position: absolute; top: 4px; left: 4px; width: 18px; height: 18px; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-full); background: var(--ac-surface); display: flex; align-items: center; justify-content: center; color: var(--ac-link); }

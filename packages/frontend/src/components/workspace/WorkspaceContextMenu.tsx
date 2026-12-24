@@ -37,7 +37,7 @@ function BoundMenu({ menu, onClose, openNote, rename, creation, board }: Require
       onRemoveFromCanvas={board.removeCanvasCard}
       onCenterBoard={board.centerBoardOn}
       onSetNodeColor={backgroundWrite(board.setNodeColor)}
-      onCreateInside={(kindId, parentId) => void creation.create(kindId, { parentId })}
+      onCreateInside={(kindId, parentId, start) => void creation.create(kindId, { parentId, start })}
       onCreatePointer={(targetId, parentId) => void creation.createPointer(targetId, parentId)}
       onDeletePointer={(pointerId) => void creation.deletePointer(pointerId)}
       onCreateAt={backgroundWrite(board.createCardAt)}

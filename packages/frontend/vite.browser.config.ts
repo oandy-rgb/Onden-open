@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { appHeadPlugin } from "./src/appShell/vitePlugin";
 import ocrAssetsPlugin from "./scripts/ocrAssets.mjs";
+import { workspaceSourceAliases } from "../../scripts/lib/workspaceAliases.mjs";
 
 // The browser app's page (npm run build:browser, scripts/build-browser.mjs): the same React app as the web build,
 // as a standalone static page. Separate from Astro and from vite.capacitor.config.ts, so the web build's boot
@@ -62,15 +63,8 @@ export default defineConfig({
   publicDir: false,
   // Relative addresses: the folder can be served from any path (a preview address per pull request).
   base: "./",
-  // The same aliases as astro.config.mjs: the packages are read from source. Subpath entries first (matched by prefix).
-  resolve: { alias: [
-    ...["slug", "ink", "page-text", "page-images", "note-schedule", "note-pages", "place", "note-split", "cite", "snippet", "media-enhance", "steps-enhance", "block-id", "task-parse", "contract"].map((sub) => ({
-      find: `@onden/markdown/${sub}`,
-      replacement: fileURLToPath(new URL(`../markdown/src/${{ "page-text": "pageText", "page-images": "pageImages", "note-schedule": "noteSchedule", "note-pages": "notePages", "note-split": "noteSplit", "media-enhance": "mediaEnhance", "steps-enhance": "stepsEnhance", "block-id": "blockId", "task-parse": "taskParse", contract: "sharedContract" }[sub] ?? sub}.ts`, import.meta.url)),
-    })),
-    { find: "@onden/markdown", replacement: fileURLToPath(new URL("../markdown/src/index.ts", import.meta.url)) },
-    { find: /^@onden\/site$/, replacement: fileURLToPath(new URL("../site/src/index.ts", import.meta.url)) },
-  ] },
+  // The @onden/* packages are read from source.
+  resolve: { alias: workspaceSourceAliases() },
   envPrefix: ["VITE_", "PUBLIC_"],
   define: {
     "import.meta.env.VITE_BROWSER_APP": JSON.stringify("true"),

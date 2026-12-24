@@ -120,7 +120,7 @@ async function runSlice(database: CheckedDatabase, steps: Step[], start: number,
 }
 
 /** Checks the whole database a slice at a time through `runSliceJob`; requests run between two slices.
- *  `nextTurn` must give the event loop a turn (integrityWatch.ts `nextTurn`): PGlite in memory answers without one, so slice after
+ *  `nextTurn` must give the event loop a turn (backgroundJobs.ts `nextTurn`): PGlite in memory answers without one, so slice after
  *  slice would otherwise run as one unbroken chain of promises and a request's message would not even reach the queue until the
  *  whole check ended (measured in Chromium: the first request waited the full ~0.5 s check). Required, so no caller forgets it. */
 export async function checkDatabase(runSliceJob: RunSlice, nextTurn: () => Promise<void>, budgetMs = SLICE_BUDGET_MS): Promise<IntegrityVerdict> {

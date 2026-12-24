@@ -42,7 +42,7 @@ async function setup(spaces: Space[], { online = true, node = NODES[0]! }: { onl
   render(<MoveToDialog node={node} nodes={NODES} onPick={onPick} onClose={onClose} />);
   return { onPick, onClose, dialog: screen.getByRole("dialog") };
 }
-const labels = (dialog: HTMLElement) => within(dialog).getAllByRole("option").map((o) => o.querySelector(".place-picker-label")!.textContent);
+const labels = (dialog: HTMLElement) => within(dialog).getAllByRole("treeitem").map((o) => o.querySelector(".place-picker-label")!.textContent);
 const headings = (dialog: HTMLElement) => [...dialog.querySelectorAll(".place-picker-heading")].map((h) => h.textContent?.trim());
 
 beforeEach(() => { setLocalePref("en"); });
@@ -80,7 +80,7 @@ describe("the picker's list", () => {
 
   it("marks the current place and does not let it be picked", async () => {
     const { dialog, onPick, onClose } = await setup([PERSONAL, SHARED]);
-    const here = within(dialog).getByRole("option", { name: /^Parent/ });
+    const here = within(dialog).getByRole("treeitem", { name: /^Parent/ });
     expect(here).toHaveAttribute("aria-current", "location");
     expect(here).toHaveAttribute("aria-disabled", "true");
     expect(here).toHaveTextContent("Current place");
@@ -108,7 +108,7 @@ describe("a pick in the note's own space", () => {
   it("changes the parent at once, with no preview", async () => {
     const preview = vi.spyOn(spaceApi, "previewMove");
     const { dialog, onPick, onClose } = await setup([PERSONAL, SHARED]);
-    await userEvent.click(within(dialog).getByRole("option", { name: "Other" }));
+    await userEvent.click(within(dialog).getByRole("treeitem", { name: "Other" }));
     expect(onPick).toHaveBeenCalledExactlyOnceWith("q");
     expect(onClose).toHaveBeenCalledOnce();
     expect(preview).not.toHaveBeenCalled();
@@ -120,7 +120,7 @@ describe("a pick in another space", () => {
     const previewMove = vi.spyOn(spaceApi, "previewMove").mockResolvedValue(preview());
     const move = vi.spyOn(spaceApi, "move").mockResolvedValue({ moved: 2 });
     const { dialog, onPick, onClose } = await setup([PERSONAL, SHARED]);
-    await userEvent.click(within(dialog).getByRole("option", { name: "Team folder" }));
+    await userEvent.click(within(dialog).getByRole("treeitem", { name: "Team folder" }));
     expect(previewMove).toHaveBeenCalledExactlyOnceWith("n", "sp-shared");
     const confirm = await screen.findByRole("dialog", { name: "Move “Mine” to…" });
     expect(await within(confirm).findByText("Will be able to see it: Ann")).toBeInTheDocument();
@@ -140,7 +140,7 @@ describe("a pick in another space", () => {
     vi.spyOn(spaceApi, "previewMove").mockResolvedValue(preview());
     const move = vi.spyOn(spaceApi, "move").mockResolvedValue({ moved: 1 });
     const { dialog, onPick, onClose } = await setup([PERSONAL, SHARED]);
-    await userEvent.click(within(dialog).getAllByRole("option", { name: "Top level" })[1]!);
+    await userEvent.click(within(dialog).getAllByRole("treeitem", { name: "Top level" })[1]!);
     await userEvent.click(await screen.findByRole("button", { name: "Move" }));
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(move).toHaveBeenCalledOnce();
@@ -154,7 +154,7 @@ describe("a pick in another space", () => {
     const move = vi.spyOn(spaceApi, "move").mockRejectedValueOnce(new ApiError(409, JSON.stringify({ error: "membership_changed" })))
       .mockResolvedValueOnce({ moved: 2 });
     const { dialog, onPick, onClose } = await setup([PERSONAL, SHARED]);
-    await userEvent.click(within(dialog).getByRole("option", { name: "Team note" }));
+    await userEvent.click(within(dialog).getByRole("treeitem", { name: "Team note" }));
     await userEvent.click(await screen.findByRole("button", { name: "Move" }));
     expect(await screen.findByText("Will no longer see it: Bob")).toBeInTheDocument();
     expect(previewMove).toHaveBeenCalledTimes(2);
@@ -170,7 +170,7 @@ describe("a pick in another space", () => {
     vi.spyOn(spaceApi, "previewMove").mockResolvedValue(preview());
     const move = vi.spyOn(spaceApi, "move");
     const { dialog } = await setup([PERSONAL, SHARED]);
-    await userEvent.click(within(dialog).getByRole("option", { name: "Team note" }));
+    await userEvent.click(within(dialog).getByRole("treeitem", { name: "Team note" }));
     await userEvent.click(await screen.findByRole("button", { name: "Back" }));
     expect(await screen.findByRole("combobox", { name: "Search places to move to…" })).toBeInTheDocument();
     expect(move).not.toHaveBeenCalled();

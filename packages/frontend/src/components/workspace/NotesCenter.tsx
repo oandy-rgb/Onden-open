@@ -11,6 +11,7 @@ import ModuleNotImported from "../ModuleNotImported";
 import { useViewOwner } from "../viewTabs";
 import type OverviewEditorHostComponent from "../OverviewEditorHost";
 import { isRetiredBoardKind } from "../../lib/whiteboardNote";
+import type { CreateFn } from "../../hooks/useNodeCreation";
 
 type Props = {
   notesView: NotesView;
@@ -24,7 +25,8 @@ type Props = {
   noteActions: ComponentProps<typeof OverviewEditorHostComponent>["noteActions"];
   /** Opens (or creates) today's note. */
   openDailyNote: () => Promise<unknown>;
-  createNote: () => Promise<unknown>;
+  /** The one create entry (hooks/useNodeCreation): the empty note pane starts a note through it. */
+  create: CreateFn;
   setTodayMood: (mood: string) => Promise<void>;
   openModule: (id: string, target?: ModuleTarget) => void;
   canvasImported: boolean;
@@ -36,7 +38,7 @@ type Props = {
 /** The notes workspace's center pane: the focused node in its lens. */
 export default function NotesCenter({
   notesView, viewTab, board, focus, overview, noteActions,
-  openDailyNote, createNote, setTodayMood,
+  openDailyNote, create, setTodayMood,
   openModule, canvasImported, refresh, openTagsOverview,
 }: Props) {
   const { selectedNode, selectedTag, openNote, openTag } = focus;
@@ -58,7 +60,7 @@ export default function NotesCenter({
           home={{ onOpenNode: openNote, onOpenTagView: openTag, onOpenModule: openModule,
             onOpenToday: () => void openDailyNote(), onSetTodayMood: setTodayMood }}
           onOpenWikilink={(label, targetId, blockId) => void overview.openWikilink(label, targetId, undefined, blockId)}
-          onCreateFirst={() => void createNote()}
+          onCreateFirst={create}
           onFollowLink={focus.followLink}
           onOpenCanvas={focus.showBoardInLens}
           nodeVersions={nodeVersions}

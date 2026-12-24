@@ -15,13 +15,12 @@ import { useMemo, useState } from "react";
 import { addToast, useAllNodes, useBootstrapped } from "../../lib/appStore";
 import { dayNotesOutside, noteStructure, noteWriter, usableDayNoteParent } from "../../lib/data";
 import { dayNoteParentSetting, useDayNoteParent } from "../../lib/data";
-import { dayNoteDate } from "@onden/markdown";
 import { useT } from "../../lib/i18n";
-import { rankByTitle } from "../../lib/noteSearch";
+import { dayNoteParentGroups } from "../../lib/placeGroups";
 import { personalSpaceId } from "../../lib/spaces";
-import { Button, SearchField } from "../../components/ui";
+import { Button } from "../../components/ui";
+import PlaceSheet from "../../components/PlaceSheet";
 import type { SettingContext } from "../../lib/settingsTypes";
-import "./DayNoteParentSetting.css";
 import { nodeIndexOf } from "../../lib/nodeIndex";
 
 export default function DayNoteParentSetting(_props: { ctx: SettingContext }) {
@@ -29,7 +28,6 @@ export default function DayNoteParentSetting(_props: { ctx: SettingContext }) {
   const nodes = useAllNodes();
   const bootstrapped = useBootstrapped();
   const { value: parentId } = useDayNoteParent();
-  const [query, setQuery] = useState("");
   const [picking, setPicking] = useState(false);
   const [moving, setMoving] = useState(false);
   const spaceId = personalSpaceId();
@@ -38,9 +36,7 @@ export default function DayNoteParentSetting(_props: { ctx: SettingContext }) {
 
   // Notes a day note may go under: your own (personal space), live, visible
   // content notes — not a day note itself.
-  const candidates = useMemo(() => nodes.filter((n) =>
-    usableDayNoteParent(nodes, n.id, spaceId) === n.id && dayNoteDate(n) === null), [nodes, spaceId]);
-  const matches = query.trim() ? rankByTitle(query.trim(), candidates, (n) => n.title || "", 8) : [];
+  const groups = useMemo(() => dayNoteParentGroups(nodes, spaceId), [nodes, spaceId]);
 
   // Your day notes that live elsewhere (only offered once a usable parent is set).
   const outside = useMemo(() => usable ? dayNotesOutside(nodes, usable, spaceId) : [], [nodes, usable, spaceId]);
@@ -69,7 +65,6 @@ export default function DayNoteParentSetting(_props: { ctx: SettingContext }) {
   function choose(id: string | null) {
     dayNoteParentSetting.set(id);
     setPicking(false);
-    setQuery("");
   }
 
   return (
@@ -85,7 +80,7 @@ export default function DayNoteParentSetting(_props: { ctx: SettingContext }) {
               : t("The chosen note is gone or not in your personal space, so new day notes go at the top level."))
         : t("New day notes go at the top level of your personal space.")}</p>
       <div className="settings-row settings-row--actions">
-        <Button type="button" variant="secondary" onClick={() => setPicking((open) => !open)} aria-expanded={picking}>
+        <Button type="button" variant="secondary" onClick={() => setPicking(true)} aria-haspopup="dialog" aria-expanded={picking}>
           {parentId ? t("Change note…") : t("Choose a note…")}
         </Button>
         {parentId && <Button type="button" variant="ghost" onClick={() => choose(null)}>{t("Use the top level")}</Button>}
@@ -98,17 +93,8 @@ export default function DayNoteParentSetting(_props: { ctx: SettingContext }) {
         </div>
       )}
       {picking && (
-        <div className="day-note-parent-picker">
-          <SearchField autoFocus label={t("Search notes…")} value={query} onValueChange={setQuery} />
-          {query.trim() && matches.length === 0 && <p className="settings-hint">{t("No notes match")}</p>}
-          <ul className="day-note-parent-results">
-            {matches.map((n) => (
-              <li key={n.id}>
-                <Button type="button" variant="ghost" onClick={() => choose(n.id)}>{n.title || t("Untitled")}</Button>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <PlaceSheet title={t("Put day notes under…")} groups={groups} current={{ spaceId: null, parentId }} currentMark="chosen"
+          searchLabel={t("Search notes…")} onPick={({ parentId: id }) => choose(id)} onClose={() => setPicking(false)} />
       )}
     </div>
   );

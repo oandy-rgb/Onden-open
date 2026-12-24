@@ -33,6 +33,17 @@
 .settings-data-row-hint { font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); color: var(--ac-muted); overflow-wrap: anywhere; }
 .settings-data-row-action { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--ac-space-4); max-width: 100%; margin-inline-start: auto; }
 .settings-data-row-action :is(.ui-segmented, .ui-segment) { flex: none; white-space: nowrap; }
+/* One look for 「choose something」, a native list or a button that opens a picker: the current
+   choice at the right of its row, no box, a small mark that it opens. */
+.settings-data-row-action select,
+.settings-data-row-action .settings-choice {
+  appearance: none; min-width: 0; max-width: 100%; min-height: var(--ac-row); border: 0; border-radius: var(--ac-radius-md);
+  padding: 0 var(--ac-space-8) 0 var(--ac-space-4); color: var(--ac-muted); font-size: var(--ac-fs-ui); text-align: end; text-align-last: end; cursor: pointer;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--ac-muted) 50%) right var(--ac-space-5) center / var(--ac-space-2) var(--ac-space-2) no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--ac-muted) 50%) right var(--ac-space-4) center / var(--ac-space-2) var(--ac-space-2) no-repeat;
+}
+.settings-data-row-action .settings-choice { overflow-wrap: anywhere; }
 .settings-data-row-value { font-size: var(--ac-fs-small); color: var(--ac-muted); overflow-wrap: anywhere; }
 .settings-data-row-chevron { flex-shrink: 0; color: var(--ac-muted); }
 .settings-data-row-extra { display: flex; flex-direction: column; align-items: stretch; gap: var(--ac-space-4); min-width: 0; }
@@ -40,5 +51,7 @@
 
 @media (pointer: coarse) {
   .settings-data-row-head, .settings-data-row-open { min-height: var(--ac-tap); }
-  .settings-data-row-action .ui-btn { min-height: var(--ac-tap); }
+  .settings-data-row-action :is(.ui-btn, select, .settings-choice) { min-height: var(--ac-tap); }
+  /* The size styles/input-font.css gives the native lists beside it. */
+  .settings-data-row-action .settings-choice { font-size: var(--ac-fs-input); }
 }

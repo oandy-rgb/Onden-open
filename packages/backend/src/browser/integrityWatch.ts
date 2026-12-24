@@ -156,9 +156,6 @@ export function createIntegrityWatch(deps: IntegrityWatchDeps): IntegrityWatch {
   };
 }
 
-/** One turn of the event loop (a macrotask), for checkDatabase between two slices. */
-export const nextTurn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-
 /** Marks kept in memory only: a temporary session, a browser without IndexedDB, and the tests. */
 export function memoryIntegrityMarks(initial: IntegrityMark = NO_MARK): IntegrityMarks {
   let mark = initial;

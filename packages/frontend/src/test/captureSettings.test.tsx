@@ -45,23 +45,24 @@ describe("where captures go (setting)", () => {
   it("starts at the inbox", async () => {
     await world(null);
     renderSetting();
-    expect(screen.getByText("Captures go to: Inbox")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Use the inbox" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Where captures go: Inbox" })).toBeInTheDocument();
+    // The row says the place itself, in the one button that changes it.
+    expect(screen.getByRole("button", { name: "Where captures go: Inbox" }).textContent).toBe("Inbox");
   });
 
   it("chooses today's journal while the journal is on", async () => {
     await world(["daily"]);
     renderSetting();
-    await userEvent.click(screen.getByRole("button", { name: "Change…" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Where captures go:/ }));
     await userEvent.click(screen.getByRole("button", { name: "Today's journal" }));
     expect(captureDestinationPref.store.get().value).toBe("today");
-    expect(screen.getByText("Captures go to: Today's journal")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Where captures go: Today's journal" })).toBeInTheDocument();
   });
 
   it("does not offer today's journal while the journal is off", async () => {
     await world(["canvas"]);
     renderSetting();
-    await userEvent.click(screen.getByRole("button", { name: "Change…" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Where captures go:/ }));
     expect(screen.queryByRole("button", { name: "Today's journal" })).toBeNull();
   });
 
@@ -69,31 +70,32 @@ describe("where captures go (setting)", () => {
     await world(["daily"]);
     captureDestinationPref.store.save("today");
     const view = renderSetting();
-    expect(screen.getByText("Captures go to: Today's journal")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Where captures go: Today's journal" })).toBeInTheDocument();
     await world(["canvas"]);
     view.rerender(<CaptureDestinationSetting ctx={ctx} />);
-    expect(screen.getByText("Captures go to: Inbox")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Where captures go: Inbox" })).toBeInTheDocument();
     expect(screen.getByText("The place you chose is not available now, so captures go to the inbox.")).toBeInTheDocument();
     // The choice itself is kept for when the journal comes back.
     expect(captureDestinationPref.store.get().value).toBe("today");
   });
 
-  it("chooses one note, and goes back to the inbox with one click", async () => {
+  it("chooses one note, and goes back to the inbox from the same picker", async () => {
     await world(null);
     renderSetting();
-    await userEvent.click(screen.getByRole("button", { name: "Change…" }));
-    await userEvent.click(await screen.findByRole("option", { name: /Reading list/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^Where captures go:/ }));
+    await userEvent.click(await screen.findByRole("treeitem", { name: /Reading list/ }));
     expect(captureDestinationPref.store.get().value).toBe("n-reading");
-    expect(screen.getByText("Captures go to: Reading list")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Use the inbox" }));
+    expect(screen.getByRole("button", { name: "Where captures go: Reading list" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Where captures go:/ }));
+    await userEvent.click(await screen.findByRole("treeitem", { name: /Inbox/ }));
     expect(captureDestinationPref.store.get().value).toBe("inbox");
-    expect(screen.getByText("Captures go to: Inbox")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Where captures go: Inbox" })).toBeInTheDocument();
   });
 
   it("a chosen note that is gone reads as the inbox", async () => {
     await world(null, []);
     captureDestinationPref.store.save("n-gone");
     renderSetting();
-    expect(screen.getByText("Captures go to: Inbox")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Where captures go: Inbox" })).toBeInTheDocument();
   });
 });

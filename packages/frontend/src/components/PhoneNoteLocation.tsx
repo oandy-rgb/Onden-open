@@ -5,17 +5,17 @@ import { useOnline } from "../lib/appStore";
 import { useT } from "../lib/i18n";
 import { collapseAncestors, noteAncestors, pathSpace } from "../lib/noteLocation";
 import { spaceLabel, useSpaces } from "../lib/spaces";
-import { Menu, MenuItem, Popover, usePopover, Pressable } from "./ui";
+import { Menu, MenuItem, usePopover, Pressable } from "./ui";
 import { lazyWithReload } from "../lib/lazyWithReload";
-import { loadParentPicker } from "./lateShell";
+import { loadNoteParentPicker } from "./lateShell";
 import { displayTitle } from "../lib/noteLabel";
 import "./PhoneNoteLocation.css";
 
-const ParentPicker = lazyWithReload(loadParentPicker);
+const NoteParentPicker = lazyWithReload(loadNoteParentPicker);
 
 // The phone's answer to "where is this note?", in the middle of the note's top
 // bar (it replaces the line NoteBreadcrumb draws above the title on a wide
-// screen; both read lib/noteLocation and move through the same ParentPicker).
+// screen; both read lib/noteLocation and move through the same NoteParentPicker).
 //
 //   <PhoneNoteLocation node={node} nodes={all} canEdit onOpenNote={open}
 //     onOpenNotesList={list} onAssignGroup={move} titleScrolledPast={past} />
@@ -43,7 +43,6 @@ export default function PhoneNoteLocation({ node, nodes, canEdit, onOpenNote, on
   const [pickingFor, setPickingFor] = useState<string | null>(null);
   const sheet = usePopover<HTMLButtonElement>({ open: sheetOpen, onClose: () => setSheetOpen(false), placement: "bottom-start" });
   const picking = pickingFor === node.id;
-  const picker = usePopover<HTMLSpanElement>({ open: picking, onClose: () => setPickingFor(null), placement: "bottom-start" });
   const online = useOnline();
   const { spaces } = useSpaces(online);
   const ancestors = noteAncestors(node, nodes);
@@ -62,29 +61,27 @@ export default function PhoneNoteLocation({ node, nodes, canEdit, onOpenNote, on
   const farPath = rootLabel ? [rootLabel, ...farNotes] : farNotes;
   const trail = ancestors.length === 0 ? t("Notes") : [...farPath, titleOf(parent)].join(" › ");
 
-  const picker_ = canMove && picking && (
-    <Popover popover={picker} sheet label={t("Move…")} className="pnl-picker">
-      <Suspense fallback={null}>
-        <ParentPicker node={node} nodes={nodes}
-          onPick={(parentId) => { if (parentId !== (node.parent_id ?? null)) onAssignGroup(node.id, parentId); }}
-          onClose={() => setPickingFor(null)} />
-      </Suspense>
-    </Popover>
+  const picker = picking && canMove && (
+    <Suspense fallback={null}>
+      <NoteParentPicker asSheet node={node} nodes={nodes}
+        onPick={(parentId) => onAssignGroup(node.id, parentId)}
+        onClose={() => setPickingFor(null)} />
+    </Suspense>
   );
 
   if (ancestors.length === 0) {
     return (
-      <span className="pnl" ref={picker.anchor}>
+      <span className="pnl">
         <Pressable type="button" className="pnl-put" aria-haspopup="dialog" onClick={() => setPickingFor(node.id)}>
           <FolderInput size={16} aria-hidden="true" /><span>{t("Put under…")}</span>
         </Pressable>
-        {picker_}
+        {picker}
       </span>
     );
   }
 
   return (
-    <span className="pnl" ref={picker.anchor}>
+    <span className="pnl">
       <Pressable ref={sheet.anchor} type="button" className="pnl-trail" data-scrolled={titleScrolledPast || undefined}
         aria-haspopup="menu" aria-expanded={sheetOpen} aria-label={`${t("Where this note sits")}: ${trail}`}
         onClick={() => setSheetOpen((v) => !v)}>
@@ -115,7 +112,7 @@ export default function PhoneNoteLocation({ node, nodes, canEdit, onOpenNote, on
           {canMove && <MenuItem onSelect={() => setPickingFor(node.id)}>{t("Move elsewhere…")}</MenuItem>}
         </Menu>
       )}
-      {picker_}
+      {picker}
     </span>
   );
 }

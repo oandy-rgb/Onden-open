@@ -3,12 +3,15 @@ import { Hono } from "hono";
 import type { ActorCtx } from "../types.js";
 import { isPrefKey, isRetiredPrefKey, parsePref, readPref, writePref } from "../services/actorPrefs.js";
 import { readJsonBody } from "./params.js";
+import { myDevices } from "../services/myDevices.js";
 import { StatusError } from "../statusError.js";
 import { CLIENT_NOW_HEADER, MAX_EDIT_AGE_MS, editAgeMs as deviceEditAgeMs } from "../services/clientClock.js";
 
-// The signed-in person's own things (services/actorPrefs.ts): preferences
-// that follow them to every device. Each person sees only their own.
+// The signed-in person's own things: preferences that follow them to every
+// device (services/actorPrefs.ts) and their devices (services/myDevices.ts).
+// Each person sees only their own.
 //
+//   GET /api/me/devices     → MyDevices
 //   GET /api/me/prefs/:key  → { value }  (null when unset)
 //   PUT /api/me/prefs/:key  { value, editAgeMs?, editedAt? }  (null clears it)
 //                                          → { value, applied }
@@ -26,6 +29,8 @@ import { CLIENT_NOW_HEADER, MAX_EDIT_AGE_MS, editAgeMs as deviceEditAgeMs } from
 // (isRetiredPrefKey) is accepted and dropped, and reads as unset.
 
 const router = new Hono<{ Variables: { actor: ActorCtx | null } }>();
+
+router.get("/devices", async (c) => c.json(await myDevices(requireActor(c.get("actor")), c.req.header("user-agent") ?? null)));
 
 router.get("/prefs/:key", async (c) => {
   const actor = requireActor(c.get("actor"));

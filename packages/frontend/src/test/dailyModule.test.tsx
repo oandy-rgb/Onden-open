@@ -421,10 +421,10 @@ describe("the parent-note setting screen", () => {
     // The setting is the account's, not this device's.
     expect(screen.queryByText(/this device/i)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Choose a note…" }));
-    await userEvent.type(screen.getByRole("searchbox", { name: "Search notes…" }), "journal");
+    await userEvent.type(screen.getByRole("combobox", { name: "Search notes…" }), "journal");
     // Only notes of the personal space are offered, and never a day note.
-    expect(screen.queryByRole("button", { name: "Shared journal" })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Journal" }));
+    expect(screen.queryByRole("option", { name: "Shared journal" })).toBeNull();
+    await userEvent.click(screen.getByRole("option", { name: "Journal" }));
     expect(dayNoteParentSetting.get()).toBe("Journal");
     expect(screen.getByText("New day notes go under “Journal”.")).toBeTruthy();
     // Saved to the account on the server.

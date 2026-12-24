@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   readRequest: vi.fn(), confirm: vi.fn(), hubState: vi.fn(), startPairing: vi.fn(), collect: vi.fn(), join: vi.fn(), cancel: vi.fn(), issue: vi.fn(),
-  syncNow: vi.fn(), listDevices: vi.fn(), renameDevice: vi.fn(), removeDevice: vi.fn(), confirmDialog: vi.fn(), hubDevices: vi.fn(), removeHubDevice: vi.fn(),
+  syncNow: vi.fn(), myDevices: vi.fn(), renameDevice: vi.fn(), removeDevice: vi.fn(), confirmDialog: vi.fn(), removeHubDevice: vi.fn(),
   startRebuilt: vi.fn(), leave: vi.fn(), differences: vi.fn(), difference: vi.fn(), putBack: vi.fn(), finishDifferences: vi.fn(), duty: vi.fn(), moveDuty: vi.fn(), takeDutyBack: vi.fn(),
 }));
 vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: mocks.confirmDialog }));
@@ -15,8 +15,8 @@ vi.mock("../lib/data", async (importOriginal) => ({
   freshProof: { issue: mocks.issue },
   peerPairing: {
     readRequest: mocks.readRequest, confirm: mocks.confirm, hubState: mocks.hubState, startPairing: mocks.startPairing, collect: mocks.collect, join: mocks.join, cancel: mocks.cancel,
-    syncNow: mocks.syncNow, listDevices: mocks.listDevices, renameDevice: mocks.renameDevice, removeDevice: mocks.removeDevice,
-    hubDevices: mocks.hubDevices, removeHubDevice: mocks.removeHubDevice,
+    syncNow: mocks.syncNow, myDevices: mocks.myDevices, renameDevice: mocks.renameDevice, removeDevice: mocks.removeDevice,
+    removeHubDevice: mocks.removeHubDevice,
   },
   // the ways back are loaded on use (lib/data/peerWaysBack.ts, out of the boot JS)
   loadPeerWaysBack: async () => ({
@@ -34,6 +34,13 @@ import { declareHost } from "../lib/hostCapabilities";
 const refusedWith = (status: number, code: string) => new ApiError(status, JSON.stringify({ error: code }));
 const PAIR_LINK = "https://onden.example.ts.net/?pair=2c7e0f43-6a3e-4c7f-9a51-1f3b2c4d5e6f";
 const NO_TECH = /uuid|json|node|credential|token|ondp_|request id|[0-9a-f]{8}-[0-9a-f]{4}/i;
+
+// what GET /api/me/devices answers (backend services/myDevices.ts): the server's row first, then this device, then the computers
+const serverRow = { key: "server", role: "server", name: "onden.example.ts.net", icon: "server", thisDevice: false, joined: null };
+const connected = (name: string | null, thisDevice = false, icon = "phone") => ({ key: `connected-${name}`, role: "connected", name, icon, thisDevice, joined: null });
+const computers = (devices: Array<Record<string, unknown>>, self?: string) =>
+  devices.map((d) => ({ key: `joined-${d.id}`, role: "joined", name: d.name, icon: "computer", thisDevice: d.id === self, joined: d }));
+const serverPage = (devices: Array<Record<string, unknown>>, before: object[] = []) => ({ page: "server", rows: [serverRow, ...before, ...computers(devices)], addable: true, problem: null });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -276,7 +283,7 @@ describe("changes that could not be taken in because of a fault in Onden (A71)",
   });
 
   it("the server's list says the same of a device whose changes it could not take in", async () => {
-    mocks.listDevices.mockResolvedValue([{ id: "2c7e0f43-6a3e-4c7f-9a51-1f3b2c4d5e6f", name: "辦公室的筆電", kind: "desktop", standing: "refused", lastSyncAt: null, refusal: "bundle_derivation_failed", stuckOn: ["期中考"] }]);
+    mocks.myDevices.mockResolvedValue(serverPage([{ id: "2c7e0f43-6a3e-4c7f-9a51-1f3b2c4d5e6f", name: "辦公室的筆電", kind: "desktop", standing: "refused", lastSyncAt: null, refusal: "bundle_derivation_failed", stuckOn: ["期中考"] }]));
     const { container } = render(<MyDevicesSetting />);
     await waitFor(() => expect(container.textContent).toMatch(/could not be taken in on this server\. Stopped at: “期中考”\. It tries again by itself/));
     expect(container.textContent).not.toMatch(NO_TECH);
@@ -287,15 +294,24 @@ describe("the owner's list of devices on the server's page (transport batch 10)"
   const laptop = { id: "2c7e0f43-6a3e-4c7f-9a51-1f3b2c4d5e6f", name: "辦公室的筆電", kind: "desktop", standing: "synced", lastSyncAt: new Date(Date.now() - 3 * 60_000).toISOString(), refusal: null, stuckOn: null };
   const home = { id: "7d1e2f43-6a3e-4c7f-9a51-1f3b2c4d5e70", name: "家裡的電腦", kind: "desktop", standing: "two_copies", lastSyncAt: null, refusal: null, stuckOn: null };
 
-  it("is not there at all where the server has no list", async () => {
-    mocks.listDevices.mockResolvedValue(null);
+  it("is not there at all where there is nothing to list (the browser-only trial, a server too old to answer)", async () => {
+    mocks.myDevices.mockResolvedValue({ page: "server", rows: [], addable: false, problem: null });
     const { container } = render(<MyDevicesSetting />);
-    await waitFor(() => expect(mocks.listDevices).toHaveBeenCalled());
+    await waitFor(() => expect(mocks.myDevices).toHaveBeenCalled());
     expect(container.textContent).toBe("");
   });
 
+  it("always shows the server first, marked, then the connected devices with this one marked, and no button on either", async () => {
+    mocks.myDevices.mockResolvedValue(serverPage([], [connected("Chrome · Android", true), connected(null, false, "browser")]));
+    render(<MyDevicesSetting />);
+    const list = await screen.findByRole("list", { name: "My devices" });
+    expect([...list.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["onden.example.ts.netServer", "Chrome · AndroidThis device", "Browser"]);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByText(/No computer is added yet/)).toBeNull();
+  });
+
   it("lists each device with its name, kind and where it stands, and nothing technical", async () => {
-    mocks.listDevices.mockResolvedValue([laptop, home]);
+    mocks.myDevices.mockResolvedValue(serverPage([laptop, home]));
     const { container } = render(<MyDevicesSetting />);
     expect(await screen.findByText("辦公室的筆電")).toBeTruthy();
     expect(container.textContent).toMatch(/Synced · /);
@@ -304,8 +320,17 @@ describe("the owner's list of devices on the server's page (transport batch 10)"
     expect(container.textContent).not.toMatch(NO_TECH);
   });
 
+  it("draws every row as icon, name, mark, a joined computer's too; a row without a name says what it is", async () => {
+    mocks.myDevices.mockResolvedValue(serverPage([laptop], [connected(null, true, "computer"), connected(null, false, "browser")]));
+    render(<MyDevicesSetting />);
+    const rows = [...(await screen.findByRole("list", { name: "My devices" })).querySelectorAll("li")];
+    expect(rows.map((li) => li.querySelector("svg") !== null)).toEqual([true, true, true, true]);
+    expect(rows[1]!.textContent).toBe("Desktop appThis device");
+    expect(rows[2]!.textContent).toBe("Browser");
+  });
+
   it("renames a device with what the owner typed, and shows the name the server kept", async () => {
-    mocks.listDevices.mockResolvedValue([laptop]);
+    mocks.myDevices.mockResolvedValue(serverPage([laptop]));
     mocks.renameDevice.mockResolvedValue({ name: "書房的筆電" });
     const user = userEvent.setup();
     render(<MyDevicesSetting />);
@@ -319,7 +344,7 @@ describe("the owner's list of devices on the server's page (transport batch 10)"
   });
 
   it("removes a device only once the owner confirmed and the server answered; a refusal keeps the row and says why in plain words", async () => {
-    mocks.listDevices.mockResolvedValue([laptop, home]);
+    mocks.myDevices.mockResolvedValue(serverPage([laptop, home]));
     mocks.confirmDialog.mockResolvedValueOnce(false).mockResolvedValue(true);
     mocks.removeDevice.mockRejectedValueOnce(refusedWith(403, "peer_owner_only")).mockResolvedValue({ removed: true });
     const user = userEvent.setup();
@@ -342,14 +367,16 @@ describe("the owner's list of devices on one of the devices (local-node-account-
   const lost = { id: "7d1e2f43-6a3e-4c7f-9a51-1f3b2c4d5e70", name: "遺失的平板", kind: "browser", standing: "synced", lastSyncAt: null, refusal: null, stuckOn: null };
 
   it("lists the server's devices through this device, and removes one there only with the owner's password of the server; a wrong one removes nothing", async () => {
-    declareHost("localNode", "https://onden.example.ts.net");
-    mocks.hubDevices.mockResolvedValue([laptop, lost]);
+    mocks.myDevices.mockResolvedValue({ page: "copy", rows: [serverRow, ...computers([laptop, lost], laptop.id)], addable: false, problem: null });
     mocks.confirmDialog.mockResolvedValue(true);
     mocks.removeHubDevice.mockRejectedValueOnce(refusedWith(403, "fresh_proof_wrong_password")).mockResolvedValue({ removed: true });
     const user = userEvent.setup();
     render(<MyDevicesSetting />);
     expect(await screen.findByText("遺失的平板")).toBeTruthy();
-    expect(mocks.listDevices).not.toHaveBeenCalled();
+    // the server it joined and this device are marked, each listed once
+    expect(screen.getAllByText("This device")).toHaveLength(1);
+    expect(screen.getAllByText("辦公室的筆電")).toHaveLength(1);
+    expect(screen.getByText("Server")).toBeTruthy();
     // the server's page renames; here the list is only the server's
     expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
     await user.click(screen.getAllByRole("button", { name: "Remove this device…" })[1]!);
@@ -470,14 +497,14 @@ describe("the desktop's ways back and what follows a new join (transport batch 1
   });
 
   it("the server's list says which computer runs the jobs, by the name the owner gave it", async () => {
-    mocks.listDevices.mockResolvedValue([]);
+    mocks.myDevices.mockResolvedValue(serverPage([]));
     mocks.duty.mockResolvedValue({ node: "server", where: "device", deviceName: "辦公室的筆電", deviceId: "d-1" });
     render(<MyDevicesSetting />);
     expect(await screen.findByText(/run on “辦公室的筆電” now, not on this server/)).toBeTruthy();
   });
 
   it("the server takes the jobs back itself (a computer cleared and added again cannot let go of them): the line goes only once the server answered", async () => {
-    mocks.listDevices.mockResolvedValue([]);
+    mocks.myDevices.mockResolvedValue(serverPage([]));
     mocks.duty.mockResolvedValue({ node: "server", where: "device", deviceName: "辦公室的筆電", deviceId: "d-1" });
     mocks.takeDutyBack.mockRejectedValueOnce(refusedWith(403, "peer_owner_only")).mockResolvedValueOnce({ node: "server", where: "here", deviceName: null, deviceId: null });
     render(<MyDevicesSetting />);

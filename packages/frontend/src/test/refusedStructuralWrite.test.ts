@@ -1,7 +1,7 @@
-// A move or delete is drawn before the server answers. When the server refuses it (or answers with another place)
+// A create, move or delete is drawn before the server answers. When the server refuses it (or answers with another place)
 // the device must show what the server has: no sync delta comes later for a row whose server value never changed.
 // Fake server (the api seam) and a fake local copy; no database needed.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), queue: [] as Array<Record<string, unknown>> }));
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: mocks.api }));
@@ -9,7 +9,11 @@ vi.mock("../lib/localDb", () => ({
   upsertNode: vi.fn(), removeNode: vi.fn(async () => {}), upsertAttribute: vi.fn(), persistRemoteNode: vi.fn(async (row: unknown) => row),
   catchUpWithOtherTabs: vi.fn(async () => {}),
   addPendingWrite: vi.fn(async (method: string, path: string, body: string | null, idem_key: string) => {
-    mocks.queue.push({ id: mocks.queue.length + 1, method, path, body, idem_key, attempts: 0, targets: [{ kind: "node", id: /nodes\/([^/]+)/.exec(path)![1] }] });
+    mocks.queue.push({ id: mocks.queue.length + 1, method, path, body, idem_key, attempts: 0 });
+  }),
+  rejectPendingWrite: vi.fn(async (write: { id: number }, rejection: string) => {
+    mocks.queue = mocks.queue.filter((w) => w.id !== write.id);
+    return { ...write, id: 301, rejection };
   }),
   getPendingWrites: vi.fn(async () => [...mocks.queue]),
   clearPendingWrite: vi.fn(async (id: number) => { mocks.queue = mocks.queue.filter((w) => w.id !== id); }),
@@ -20,7 +24,8 @@ vi.mock("../lib/localDb", () => ({
 import { ApiError, type ContentNode } from "../lib/api";
 import { getAppState, resetAppState, setData } from "../lib/appStore";
 import { makeNoteWriter } from "../lib/data/noteWriter";
-import { flushPendingWrites } from "../lib/data/writeQueue";
+import { flushPendingWrites, stopWriteRetry } from "../lib/data/writeQueue";
+import { getRecoveryWrites } from "../lib/data/writeRecovery";
 import type { DataCtx } from "../lib/data/types";
 import { setLocalePref } from "../lib/i18n";
 import { ownerData } from "./ownerData";
@@ -34,6 +39,8 @@ function harness(online: boolean) {
   return { writer: makeNoteWriter(ctx), addToast };
 }
 const shown = (id: string) => getAppState().data.nodes.find((n) => n.id === id);
+
+afterEach(() => stopWriteRetry());
 
 beforeEach(() => {
   mocks.api.mockReset();
@@ -129,5 +136,56 @@ describe("a refused structural write leaves nothing of itself on the device", ()
     });
     await expect(writer.patch("a", { parent_id: "b" })).rejects.toMatchObject({ status: 400 });
     expect(shown("a")?.parent_id).toBeNull(); // rolled back to what it remembered
+  });
+});
+
+// A queued create is refused when its parent is gone. The page opened after the one that made it draws it from the
+// queue row alone, so nothing but this read takes it off; what was typed stays in recovery.
+describe("a create refused on replay", () => {
+  /** A create of "c" under "a", queued offline; the server then refuses it and answers 404 for the note. */
+  async function refusedCreate(read: () => Promise<ContentNode> = async () => { throw new ApiError(404, "not_found"); }) {
+    const { writer } = harness(false);
+    await writer.create({ id: "c", title: "Lecture", markdown: "typed by hand", parent_id: "a" });
+    expect(shown("c")).toBeDefined();
+    mocks.api.mockImplementation(async (_path: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new ApiError(404, "parent not found");
+      if (init?.method === "PATCH") throw new TypeError("connection lost");
+      return read();
+    });
+    return writer;
+  }
+
+  it("takes the drawn note off and keeps its text", async () => {
+    await refusedCreate();
+    await flushPendingWrites();
+    expect(shown("c")).toBeUndefined();
+    expect(getRecoveryWrites().map((w) => w.noteText?.markdown)).toContain("typed by hand");
+  });
+
+  it("keeps a note the server does have (a create answered note_exists)", async () => {
+    await refusedCreate(async () => row("c", "a"));
+    await flushPendingWrites();
+    expect(shown("c")).toBeDefined();
+  });
+
+  it("asks again at the next drain when the server could not be asked after the refusal", async () => {
+    let reachable = false;
+    await refusedCreate(async () => { if (!reachable) throw new TypeError("offline"); throw new ApiError(404, "not_found"); });
+    await flushPendingWrites();
+    expect(shown("c")).toBeDefined();
+    reachable = true;
+    await flushPendingWrites();
+    expect(shown("c")).toBeUndefined();
+  });
+
+  it("waits for the writes queued behind it, then takes the note off", async () => {
+    const writer = await refusedCreate();
+    await writer.patch("c", { markdown: "typed by hand, and more" });
+    await flushPendingWrites(); // the create is refused; the save behind it cannot be sent yet
+    expect(shown("c")).toBeDefined();
+    mocks.api.mockImplementation(async () => { throw new ApiError(404, "not_found"); });
+    await flushPendingWrites();
+    expect(shown("c")).toBeUndefined();
+    expect(getRecoveryWrites().map((w) => w.noteText?.markdown)).toContain("typed by hand, and more");
   });
 });

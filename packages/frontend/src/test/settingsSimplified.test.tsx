@@ -35,19 +35,35 @@ beforeEach(() => { localStorage.clear(); resetShortcuts(); resetAppState(); unse
 afterEach(() => cleanup());
 
 const headings = () => Array.from(document.querySelectorAll(".settings-content .settings-section-title")).map((el) => el.textContent);
-const idsUnder = (part: string) => Array.from(document.querySelectorAll(".settings-content .settings-section"))
+const idsUnder = (part: string) => Array.from(document.querySelectorAll(".settings-content .settings-section, .settings-content .settings-preview"))
   .filter((section) => section.querySelector(".settings-section-title")?.textContent?.includes(part))
   .flatMap((section) => Array.from(section.querySelectorAll("[data-setting-id]")).map((el) => el.getAttribute("data-setting-id")));
 
 describe("what stays on this device", () => {
-  it("is said on the heading of each card that stays here, and no heading repeats", () => {
+  it("is said on the heading of a card that has a switch or slider kept here, and no heading repeats", () => {
     open(true, "notes");
     expect(new Set(headings()).size).toBe(headings().length);
-    expect(headings()).toEqual(expect.arrayContaining(["Text · This device", "Page layout · This device", "Handwriting · This device", "Handwriting"]));
-    expect(idsUnder("This device")).toEqual(expect.arrayContaining(["note.text_size", "note.measure", "handwriting.pen", "handwriting.finger", "notes.shortcuts"]));
+    expect(headings()).toEqual(expect.arrayContaining(["Text · This device", "Page layout · This device", "Handwriting"]));
+    expect(idsUnder("This device")).toEqual(expect.arrayContaining(["note.text_size", "note.measure", "notes.shortcuts"]));
     for (const account of ["capture.destination", "handwriting.auto_shape", "notes.toolbar"]) expect(idsUnder("This device")).not.toContain(account);
-    expect(screen.queryByText(/this device only/i)).toBeNull();
+    // A choice from a list says it in the list that opens, once, and not on the page.
+    expect(document.querySelector('.settings-content [data-setting-id="handwriting.pen"]')!.textContent).not.toMatch(/This device/);
     expect(document.querySelector(".settings-sidebar svg.lucide-smartphone")).toBeNull();
+  });
+
+  it("heads the list that opens for a choice kept here, in the words a screen reader gets", async () => {
+    open(true, "notes");
+    const groupOf = (select: HTMLElement) => select.querySelector("optgroup")?.getAttribute("label");
+    expect(groupOf(screen.getByRole("combobox", { name: "Stylus pen" }))).toBe("Stylus pen · this device only");
+    expect(groupOf(screen.getByRole("combobox", { name: "Finger input" }))).toBe("Finger input · this device only");
+    expect(groupOf(await screen.findByRole("combobox", { name: "Font" }))).toBe("Font · this device only");
+  });
+
+  it("handwriting is one card: pen, finger, shapes, stickers", () => {
+    open(true, "notes");
+    const card = document.querySelector('[data-setting-id="handwriting.pen"]')!.parentElement!;
+    expect(Array.from(card.children, (el) => el.getAttribute("data-setting-id")))
+      .toEqual(["handwriting.pen", "handwriting.finger", "handwriting.auto_shape", "handwriting.stickers"]);
   });
 
   it("is said once on a page where everything is kept here", () => {
@@ -95,7 +111,7 @@ const SETTINGS_BEFORE = [
   "handwriting.auto_shape|boolean||true",
   "handwriting.finger|enum||toolbar",
   "handwriting.pen|enum||draws",
-  "handwriting.stickers|custom||",
+  "handwriting.sticker_list|custom||",
   "home.landing|enum||today",
   "language.app|enum||system",
   "modules.calendars|custom||",
@@ -151,7 +167,7 @@ describe("every setting keeps a home and stays findable", () => {
 
   it("no setting names a page that is gone (the danger zone and the old general, time, server… tabs)", () => {
     const ids = new Set<string>(TABS.map((tab) => tab.id));
-    expect([...ids].sort()).toEqual(["about", "account", "ai", "appearance", "data", "language", "modules", "navigation", "notes", "shortcuts", "spaces", "toolbar", "whatsnew"]);
+    expect([...ids].sort()).toEqual(["about", "account", "ai", "appearance", "data", "language", "modules", "navigation", "notes", "shortcuts", "spaces", "stickers", "toolbar", "whatsnew"]);
     for (const def of SETTINGS) expect(ids.has(def.tab), `${def.id} → ${def.tab}`).toBe(true);
     // Everything a feature owns sits on a feature's page.
     for (const def of MODULE_SETTINGS) {
@@ -267,7 +283,7 @@ describe("writing and input settings", () => {
     const user = open();
     await user.click(row("notes"));
     expect(await screen.findByRole("switch", { name: "Turn a held stroke into a shape" })).toBeInTheDocument();
-    expect(await screen.findByText(/Captures go to:/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Where captures go: Inbox" })).toBeInTheDocument();
     await user.click(row("modules"));
     await screen.findByRole("switch", { name: "Daily notes" });
     expect(document.querySelector('.module-library [data-module="capture"], .module-library [data-module="handwriting"]')).toBeNull();
@@ -347,7 +363,7 @@ describe("Notes", () => {
     fireEvent.change(width, { target: { value: "3" } });
     expect(document.documentElement.style.getPropertyValue("--onden-note-measure")).toBe("100cqw");
     // Nothing is folded away; this browser cannot list installed fonts (jsdom), so that row is left out.
-    expect(screen.getByRole("switch", { name: "Grow with the window" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Bigger text in wide windows" })).toBeInTheDocument();
     expect(screen.queryByText("Other fonts on this computer")).toBeNull();
     expect(screen.queryByRole("button", { name: /advanced/i })).toBeNull();
   });

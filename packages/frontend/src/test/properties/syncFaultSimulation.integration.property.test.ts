@@ -57,7 +57,7 @@
 //          SIM_STRICT_RETRY=1 also demands that a retry of an applied write is answered as success
 //          (three cases the backend still refuses are listed in the PR / backend syncSim/regressions.ts).
 
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi, type TestContext } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";
@@ -82,7 +82,6 @@ import { nodeNeedsBody } from "../../lib/api";
 import { PROPS_RUNS, PROPS_SEED, INCLUDE_KNOWN } from "../helpers/propsConfig";
 import { RealBackendWorld, type Fate, type Handled } from "../helpers/realBackendWorld";
 import { dataCtx, tabContext, type Tab } from "../helpers/tabWorld";
-import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const enabled = /^postgres(ql)?:\/\/[^/]*\/[^/?]*_test(\?.*)?$/.test(DATABASE_URL ?? "") && /localhost|127\.0\.0\.1/.test(DATABASE_URL ?? "");
@@ -288,6 +287,22 @@ const Create = cmd((d: Dev, parent: number | null, k: number, sd: number) => `cr
     } catch (error) { typed.ack = error instanceof t.mods.api.ApiError ? "refused" : "failed"; made.ack = typed.ack; }
   });
   await w.pump(k, sd);
+});
+
+/** A create whose body is given: an upload's address is all an upload leaves in a note. */
+const CreateWithBody = cmd((d: Dev, parent: number, body: string) => `create(${d}, under note#${parent}, ${body})`, async (run, d, parent, body) => {
+  const tab = alive(run, d);
+  const parentId = tab && pickAt(visible(run, tab), parent);
+  if (!tab || !parentId) return;
+  const id = freshId(run);
+  run.notes.push(id);
+  run.typed.push({ line: body, note: id, dev: d, ack: "queued" });
+  act(run, d, id, async (_t, writer) => { await writer.create({ id, title: "upload", markdown: body, parent_id: parentId }).catch(() => {}); });
+  await w.pump(0, 0);
+});
+
+const SecondTab = cmd((d: Dev) => `a second tab of ${d}`, async (run, d) => {
+  await openDevice(run, null, true, `dev${d}`);
 });
 
 const Type = cmd((d: Dev, note: number, how: "insert" | "delete" | "rewrite", at: number, k: number, sd: number) => `type(${d}, ${how} line ${at} of note#${note}) pump(${k},${sd})`, async (run, d, note, how, at, k, sd) => {
@@ -614,6 +629,20 @@ async function recoveryBodies(tabs: Tab[]): Promise<string[]> {
   return out;
 }
 
+/** After the run: the notes the server refused to make are on no tab, every line typed into them is in the recovery
+ *  list, and each has the entry 「另存成新筆記」 is offered for. */
+const keptOffTheTree = (notes: number[]) => async (run: Run): Promise<void> => {
+  const tabs = w.live();
+  const lost: string[] = [];
+  for (const tab of tabs) lost.push(...await recoveryLines(tab));
+  for (const n of notes) {
+    const id = run.notes[n]!;
+    for (const tab of tabs) if (shownNote(tab, id)) run.problems.push(`note#${n} is still on ${tab.name}`);
+    for (const t of run.typed.filter((x) => x.note === id)) if (!lost.includes(t.line)) run.problems.push(`note#${n}: ${t.line} is not in recovery`);
+    if (!tabs.some((tab) => tab.mods.writeRecovery.getRecoveryWrites().some((r) => r.noteText && r.body?.includes(id)))) run.problems.push(`note#${n}: nothing to keep as a new note`);
+  }
+};
+
 async function check(run: Run): Promise<string[]> {
   const problems = [...run.problems];
   const server = await serverNotes([...run.notes, ...simTagIds]);
@@ -755,17 +784,21 @@ function freshId(run: Run): string {
 }
 
 /** Two devices on the same small seeded tree, the commands, settle, check. */
-async function runCommands(commands: Iterable<Cmd>, includeKnown = INCLUDE_KNOWN): Promise<string[]> {
+async function runCommands(commands: Iterable<Cmd>, includeKnown = INCLUDE_KNOWN, also?: (run: Run) => Promise<void>): Promise<string[]> {
   // A run that never ends is a finding too, and one that stalls the whole file hides every other: it fails with its commands.
   const list = [...commands];
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stalled = new Promise<never>((_, reject) => {
-    timer = realSetTimeout(() => { w.uninstall(); reject(new Error(`the run did not finish in ${RUN_LIMIT_MS / 1000} s: ${list.map(String).join(" | ")}`)); }, RUN_LIMIT_MS);
+    timer = realSetTimeout(() => {
+      const waiting = `the server is handling ${w.backend.handling ?? "nothing"}; last on the wire: ${w.backend.log.slice(-6).join(" / ")}`;
+      w.uninstall();
+      reject(new Error(`the run did not finish in ${RUN_LIMIT_MS / 1000} s (${waiting}): ${list.map(String).join(" | ")}`));
+    }, RUN_LIMIT_MS);
   });
-  try { return await Promise.race([execute(list, includeKnown), stalled]); } finally { clearTimeout(timer); }
+  try { return await Promise.race([execute(list, includeKnown, also), stalled]); } finally { clearTimeout(timer); }
 }
 
-async function execute(commands: Cmd[], includeKnown: boolean): Promise<string[]> {
+async function execute(commands: Cmd[], includeKnown: boolean, also?: (run: Run) => Promise<void>): Promise<string[]> {
   w.install();
   // SIM_PROGRESS=<file>: one line per run (time, memory, commands), readable while the test is still going.
   if (process.env.SIM_PROGRESS) appendFileSync(process.env.SIM_PROGRESS, `${new Date().toISOString()} run ${stats.runs} rss=${Math.round(process.memoryUsage().rss / 1e6)}MB ${commands.map(String).join(" | ")}\n`);
@@ -794,6 +827,7 @@ async function execute(commands: Cmd[], includeKnown: boolean): Promise<string[]
     await openDevice(run, "B", true);
     await fc.asyncModelRun(() => ({ model: {}, real: run }), commands as never);
     await settle(run);
+    await also?.(run);
     const problems = await check(run);
     if (problems.length && process.env.SIM_PROGRESS) appendFileSync(process.env.SIM_PROGRESS, `FAIL ${problems.join(" ; ")}\n`);
     return problems.length && process.env.PROPS_TRACE ? [...problems, ...w.backend.log] : problems;
@@ -879,13 +913,41 @@ describe("devices on the real backend over a faulty network", () => {
     expect(await runCommands([Advance(500), Delete("A", 0, 0, 0), Respond(0, "deliver", 0, 0), Sync("A", 5, 0), Delete("A", 0, 0, 0)], true)).toEqual([]);
   });
 
-  // FINDING nightly 2026-12-21, PROPS_SEED=381883 PROPS_RUNS=2000 (replay: SIM_INCLUDE_KNOWN unset; shrunk by hand from the property's counterexample).
-  // Device A makes a note under note#0 and the page reloads (pagehide first); device B deletes note#0. After everything settles the
-  // server has no such note, yet the reopened device A still shows it. Invariant #1: a settled device shows no note the server never kept.
-  // Likely cause: the create refused (or cascaded away) because its parent was deleted is not taken off the device's local copy
-  // after the reload (lib/data/serverTruth.ts reads back refused moves/deletes, maybe not a refused create).
-  itFailsBecause(/expected \[ Array\(\d+\) \] to deeply equal \[\]/)("FINDING nightly: a note made under a parent another device then deleted does not stay on the reopened device", async (ctx: TestContext) => {
+  // FINDING nightly 2026-12-21, PROPS_SEED=381883 PROPS_RUNS=2000 (shrunk by hand). The reopened page drew the create
+  // from its queue row alone (its copy never got it), so the refusal at the replay has to take the drawing off (writeQueue
+  // settleReplayedPlaces): no membership check finds it, the copy holds nothing to compare.
+  it("a note made under a parent another device then deleted does not stay on the reopened device", async (ctx) => {
     if (!enabled || !app) ctx.skip();
     expect(await runCommands([Advance(16000), Create("A", 0, 5, 247590), Reboot("A", 0, 663079, true), Delete("B", 0, 14, 369342)], false)).toEqual([]);
+  });
+
+  // The same, from a red merge train (PROPS_SEED=755163611): the page dies after the delete, disk and wire lost.
+  it("a refused create the dead page left in its queue does not stay on the page opened after it", async (ctx) => {
+    if (!enabled || !app) ctx.skip();
+    expect(await runCommands([Delete("A", 0, 0, 0), Advance(26000), Delete("A", 0, 0, 0), Create("A", 0, 13, 585766), Crash("A", 23, 0, { pagehide: false, commit: false, wireArrives: false, keepalive: true }), Advance(500)], false)).toEqual([]);
+  });
+
+  // What the person wrote into a note the server refused to make: off the tree, and kept where the recovery panel shows
+  // it, with 「另存成新筆記」 (it needs the note's text and the note gone from the tree).
+  it("a refused create keeps what was typed into it, and the notes made under it keep theirs", async (ctx) => {
+    if (!enabled || !app) ctx.skip();
+    expect(await runCommands([
+      GoOffline("A"), Create("A", 0, 0, 0), Type("A", 3, "insert", 1, 0, 0), Create("A", 3, 0, 0), Type("A", 4, "insert", 1, 0, 0),
+      Delete("B", 0, 20, 1), Drain("B", 20, 1), GoOnline("A", 30, 1),
+    ], false, keptOffTheTree([3, 4]))).toEqual([]);
+  });
+
+  // An upload is made online and leaves only its address in the body: keeping the body keeps the way to the file.
+  it("a refused create keeps the address of a file uploaded into it", async (ctx) => {
+    if (!enabled || !app) ctx.skip();
+    const upload = "![photo](/api/media/sim-photo.png)";
+    expect(await runCommands([GoOffline("A"), CreateWithBody("A", 0, upload), Delete("B", 0, 20, 1), Drain("B", 20, 1), GoOnline("A", 30, 1)], false, keptOffTheTree([3]))).toEqual([]);
+  });
+
+  // Two tabs of one device share the queue: the other tab sends the create and hears the refusal. The tab that drew it
+  // is not told; it drops the note at its next whole read (the reconnect that settling does).
+  it("a create refused to another tab of the device leaves both tabs", async (ctx) => {
+    if (!enabled || !app) ctx.skip();
+    expect(await runCommands([GoOffline("A"), Create("A", 0, 0, 0), Delete("B", 0, 20, 1), Drain("B", 20, 1), SecondTab("A"), GoOnline("A", 30, 1)], false, keptOffTheTree([3]))).toEqual([]);
   });
 });

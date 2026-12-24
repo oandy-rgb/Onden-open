@@ -7,7 +7,7 @@ import { addToast, getNode, getSelectedId, getTags, getWorkspaceModules, isOnlin
 import { t } from "../lib/i18n";
 import { requestNoteTitleFocus } from "../lib/cardTitleFocus";
 import { dailyNotesEnabled } from "../lib/dayNode";
-import { createKindsFor, type CreateEnv } from "../lib/createKinds";
+import type { CreateEnv, NoteStart } from "../lib/createKinds";
 import { moduleFilterFor, openQuickAddTask } from "../modules";
 import type { AppMode } from "./useUiMode";
 import { untitledTitle } from "../lib/noteLabel";
@@ -22,6 +22,14 @@ async function createNote(input: CreateNote): Promise<string> {
   return node.id;
 }
 const reportFailure = (error: unknown) => writeErrors.report(error, addToast);
+
+// The create list (lib/createKinds) is not in the boot JS: it starts loading when this file does, right after the first
+// screen, and lib/offlineWarmup keeps it for offline. Once here, `create` runs a kind without waiting, so a kind that opens the
+// file picker opens it inside the click (a browser may refuse a picker opened after a wait); only a create in the moment
+// before it has arrived waits for it.
+let createList: typeof import("../lib/createKinds") | null = null;
+const loadCreateList = () => import("../lib/createKinds").then((list) => (createList = list));
+void loadCreateList().catch(() => {});
 /** Nothing written in it yet (a slim row whose body is not loaded is not blank). */
 const isBlankNote = (node: ContentNode) => !nodeNeedsBody(node) && !(node.markdown ?? "").trim();
 
@@ -57,8 +65,9 @@ type Params = {
  *  `spaceId`: the space a top-level note goes in (absent: the personal space);
  *  ignored under a parent, which keeps its own space, and for a tag.
  *  `templateId`: with kind "template", which note template to stamp.
- *  `name`: with a `named` kind (tag), the name it is made with. */
-export type CreateOptions = { parentId?: string | null; spaceId?: string | null; templateId?: string; name?: string };
+ *  `name`: with a `named` kind (tag), the name it is made with.
+ *  `start`: with the note kind, how it starts (lib/createKinds NOTE_STARTS; absent: its text). */
+export type CreateOptions = { parentId?: string | null; spaceId?: string | null; templateId?: string; name?: string; start?: NoteStart };
 export type CreateFn = (kind: string, options?: CreateOptions) => Promise<string | null>;
 
 export function useNodeCreation({
@@ -85,7 +94,7 @@ export function useNodeCreation({
   // (cancelled picker/prompt, a refusal — already reported — or a module
   // dialog that opens its note itself). The new note is selected; a plain
   // note also takes its title. A top-level note made in the open board's space joins the board.
-  async function create(kind: string, { parentId = null, spaceId: requestedSpaceId = null, templateId, name }: CreateOptions = {}): Promise<string | null> {
+  async function create(kind: string, { parentId = null, spaceId: requestedSpaceId = null, templateId, name, start }: CreateOptions = {}): Promise<string | null> {
     // A top-level note made while a board is open is made in the board's space, so everybody who sees
     // the board sees its card (a note placed on it from elsewhere is lib/boardCardAudience's reminder).
     const boardSpace = boardSpaceId(data.nodes, activeCanvas?.id);
@@ -129,13 +138,14 @@ export function useNodeCreation({
       if (kind === "template") {
         id = templateId ? await createTemplateNote(templateId, parentId, spaceId) : null;
       } else {
+        const { createKindsFor } = createList ?? await loadCreateList();
         const entry = createKindsFor(moduleFilterFor(getWorkspaceModules())).find((k) => k.id === kind);
-        id = entry ? await entry.run(env) : null;
+        id = entry ? await entry.run(env, start) : null;
       }
       if (!id) return null;
       if (kind === "tag") { openNewTag(id); return id; }
       if (joinsBoard) await addToActiveCanvas(id);
-      if (kind === "note") requestNoteTitleFocus(id);
+      if (kind === "note" && (start ?? "text") === "text") requestNoteTitleFocus(id);
       // openNote also moves a phone or narrow tablet from the list into the
       // note; a note that joined the open board stays on the board.
       if (joinsBoard) { setSelectedId(id); setMode("notes"); }
@@ -222,7 +232,7 @@ export function useNodeCreation({
   }
   // Symlink-style pointer clone — adds a /api/pointers row that makes
   // the target note appear under another parent in the sidebar tree. The
-  // parent comes from the pin picker (ContextMenu → ParentCombobox "pin",
+  // parent comes from the pin picker (ContextMenu → MoveToDialog "pin",
   // lib/data placementCandidates): always a note, never the top level.
   async function createPointer(targetId: string, parentId: string) {
     try {

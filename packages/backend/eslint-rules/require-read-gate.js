@@ -180,6 +180,9 @@ const INTERNAL = {
   "services/backupSystemAttrs.ts": "backup restore write path: reads a restored task's `_task_*` fields to write the difference; serves nothing",
   "services/blobs.ts": "putBlob only inserts; the one `FROM blobs` the scan finds is a comment about the old copy-on-write table",
   "services/bodyEdits.ts": "write path (Eg-walker step 1 edit log): reads note_versions/blobs for this transaction's body versions to record note_body_edits rows inside the root write; serves nothing",
+  "services/bodyShadow/checkLog.ts": "background job (Eg-walker shadow mode): reads each edit-log row's parent text to check the row, stores a result code; serves nothing",
+  "services/bodyShadow/compare.ts": "background job (Eg-walker shadow mode): reads versions' texts to replay a merge, keeps hashes, codes and flags only; serves nothing",
+  "services/bodyShadow/merges.ts": "background job (Eg-walker shadow mode): joins a waiting row's note to its workspace to see whether a bundle is still coming in; serves nothing",
   "services/childAttributes.ts": "write path of a new child note: copies the parent's `child:*` attributes inside the child's creation, whose cascade authorizes the copies; serves nothing",
   "services/edgeWrites.ts": "write path of an arrow: deleteEdge reads the edge it removes (source for the authority, FOR UPDATE under the lock) and mutate() judges write_node on that source before anything is answered but 404 or 409 derived_edge",
   "services/fieldDefaults.ts": "write path of a tag application: which of the tag's field keys the note already holds, so a default never overwrites; serves nothing",
@@ -198,7 +201,7 @@ const DEFERRED = {
   "modules/website/publishing/frozenDesign.ts": "freezes the home page and tag pages for the snapshot: every row is a published note (ANY of the published ids), the saved view runs as the publisher narrowed to them; tag names are shown tags only",
   "modules/website/publishing/publishedSet.ts": "the published node set (opt-in ∩ publicly readable) and the marked-but-left-out list; bounded by the read policy",
   "modules/website/publishing/redaction.ts": "redacts an already-publish-scoped payload; not a fresh read",
-  "modules/website/publishing/drawingEmbeds.ts": "publish step: the `ink_data` and `page_text` of a drawing a published note embeds; the drawing is itself published or a source readablePictureSources lets the publisher read (publishedSet.pictureSourceIds, the publisher's read access); the picture of the embedded area leaves, never the note",
+  "modules/website/publishing/drawingEmbeds.ts": "publish step: the handwriting (services/noteHandwriting) and `page_text` of a drawing a published note embeds; the drawing is itself published or a source readablePictureSources lets the publisher read (publishedSet.pictureSourceIds, the publisher's read access); the picture of the embedded area leaves, never the note",
   "modules/website/publishing/siteHome.ts": "picks the site home among ids already in the published set; returns ids only",
 };
 
@@ -260,6 +263,10 @@ const STORES = {
     callers: ["services/nodeReads.ts", "services/attributeWrites.ts", "services/history/inkChanges.ts", "services/eventRestore/attributes.ts", "services/patchedValue.ts", "services/maintenance/prune.ts", "services/eventLog/attributeSnapshot.ts"],
     why: "a drawing value by hash: a `blobs` row, or the note's chunks. The `blobs` side is keyed by hash alone, not by note, so every reader must pass hashes it took from that note's own versions or events after judging the note: nodeReads (canReadNode), inkChanges (canReadNode), attributeWrites and eventRestore/attributes (the event of a note the restore authority or read check passed), patchedValue (node's own history); prune and attributeSnapshot are write and GC paths",
   },
+  "services/noteHandwriting.ts": {
+    callers: ["modules/review/service.ts", "modules/website/publishing/drawingEmbeds.ts", "modules/website/publishing/handwritingPages.ts"],
+    why: "a note's stored handwriting by ids its caller already chose: review cards of notes its statement scoped (readableScopeSql); the published set itself, and embed sources readablePictureSources let the publisher read",
+  },
   "services/nodeAttributes.ts": {
     callers: ["routes/nodes.ts"],
     why: "computeInheritedAttributes(workspaceId, nodeId): the ancestors' attributes of a node by id; GET /nodes/:id/inherited-attributes judges the node first (canReadNode). The rollups in the same file scope themselves (readableScopeSql)",
@@ -293,7 +300,6 @@ const STORES = {
 // relative path → why its existing GATED / INTERNAL / DEFERRED entry is also true of its reads of the note data tables
 const NOTE_DATA_COVERED = {
   "modules/importers/shared/identity.ts": "import write path: the hash of the note being imported (its attributes and `_import_*` stamps), read in the import's transaction; serves nothing",
-  "modules/review/service.ts": "the drawing join sits in the review list's statement, over notes the same statement scopes",
   "modules/rss/destination.ts": "the workspace config note's two default keys (tag and parent ids) place a new saved article; ids for a write, never served as data",
   "modules/rss/savedNotes.ts": "the guid and source attributes of the candidate notes only pick which note is this article's save; a candidate is named only after readableAmong / canReadRetainedNode lets the reader see it",
   "modules/rss/sourceSpace.ts": "the workspace config note's source-space id; the caller then checks that the actor can write there",

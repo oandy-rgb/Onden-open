@@ -59,7 +59,7 @@ describe("one owner per small job", () => {
     expect(outside(/randomBytes\(4\)\.toString\("hex"\)\.slice\(0, 6\)/, ["services/blockNodes.ts"])).toEqual([]);
   });
 
-  it("saved views are ordered by services/tagViews.ts byPinThenName", () => {
+  it("saved views are ordered by byPinThenName (@onden/markdown/contract)", () => {
     expect(outside(/pin_order \?\? 0\) - \(b\.pin_order/, ["services/tagViews.ts"])).toEqual([]);
   });
 

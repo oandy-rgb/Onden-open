@@ -32,7 +32,7 @@ function renderBar(selected: ContentNode, extra: { canGoBack?: boolean; onAssign
       noteActions={{ exportNote: async () => true, copyMarkdown: async () => true, exportBusy: false }}
       nodeVersions={[]}
       onAssignGroup={extra.onAssignGroup}
-      welcomeActions={{ refresh: async () => {}, createNote: async () => {}, openDailyNote: async () => {} }}
+      welcomeActions={{ refresh: async () => {}, create: async () => null, openDailyNote: async () => {} }}
     />,
   );
 }
@@ -97,7 +97,7 @@ describe("phone note top bar: location", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Move elsewhere…" }));
     const input = await screen.findByRole("combobox", { name: "Search parent notes…" }); // the picker loads on first use
     expect(input).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("option", { name: "Projects" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "Projects" }));
     expect(onAssignGroup).toHaveBeenCalledWith("wk", "top");
   });
 

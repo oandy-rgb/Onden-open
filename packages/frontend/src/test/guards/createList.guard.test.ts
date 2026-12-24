@@ -10,7 +10,7 @@ import { codeLines, sourceFiles } from "./sources";
 
 describe("create list", () => {
   it("lists exactly the built-in kinds, with one upload for files", () => {
-    expect(BUILTIN_CREATE_KINDS.map((k) => k.id)).toEqual(["note", "tag", "task", "ink", "upload", "canvas"]);
+    expect(BUILTIN_CREATE_KINDS.map((k) => k.id)).toEqual(["note", "tag", "task", "upload"]);
   });
 
   it("no module declares a create entry", () => {

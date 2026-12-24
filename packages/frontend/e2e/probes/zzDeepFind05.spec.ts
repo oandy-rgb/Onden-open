@@ -24,7 +24,7 @@ test("FIND-05: pin via UI, duplicates, lifecycle, unpin retry, scope", async ({ 
     await page.getByText("Also place under…").click();
     const picker = page.getByRole("dialog", { name: /PinTarget/ });
     await picker.getByRole("combobox").fill(`PinParent ${s}`);
-    await picker.getByRole("option").filter({ has: page.locator(".move-to-label", { hasText: new RegExp(`^PinParent ${s}$`) }) }).click();
+    await picker.getByRole("option").filter({ has: page.locator(".place-picker-label", { hasText: new RegExp(`^PinParent ${s}$`) }) }).click();
     await expect(picker).toBeHidden();
     await expect.poll(async () => (await pointers(page, target)).map(p => p.parent_id)).toEqual([parent]);
   };

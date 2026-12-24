@@ -2,9 +2,9 @@
 // rule (depth audit D101). Every surface that puts a note under another asks
 // here, so none of them offers a place the server then refuses (offline: the
 // write is acked, then refused on replay):
-//   • the Move to… picker and the Parent field — ParentCombobox (placementCandidates);
+//   • the place picker (Move to…, the path line, a saved article…) — lib/placeGroups (placementCandidates);
 //   • the sidebar drag's drop target — hooks/useSidebarDrag.ts (canPlaceUnder);
-//   • the pin picker — ContextMenu → ParentCombobox "pin" (placementCandidates, pin);
+//   • the pin picker — ContextMenu → MoveToDialog "pin" (lib/placeGroups pinPlaceGroups, pin);
 //   • a board's parent arrow — hooks/useBoardWorkspace.ts (placementRefusal);
 //   • quick capture's target — modules/capture/QuickCapture.tsx (canPlaceUnder).
 // test/placementCallers.test.ts keeps those files asking here.

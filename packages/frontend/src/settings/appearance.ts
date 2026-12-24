@@ -198,8 +198,8 @@ export const APPEARANCE_SETTINGS: SettingDef[] = [
     id: "note.font",
     // The built-in face. A font from this computer is the account's (note.local_font).
     onThisDevice: true,
+    namesDeviceInList: true,
     tab: "notes",
-    section: "Text",
     label: "Font",
     keywords: ["font", "typeface", "serif", "sans", "kai", "mono", "字型", "字體", "黑體", "明體", "楷體", "等寬", "襯線"],
     type: "custom",
@@ -210,6 +210,7 @@ export const APPEARANCE_SETTINGS: SettingDef[] = [
     // The note font = clamp(...) × this ratio (styles/theme-tokens.css); titles scale with it.
     id: "note.text_size",
     tab: "notes",
+    inPreview: true,
     section: "Text",
     label: "Text size",
     keywords: ["font size", "scale", "bigger", "smaller", "title", "文字大小", "字級", "內文大小", "標題", "放大", "縮小"],
@@ -258,7 +259,7 @@ export const APPEARANCE_SETTINGS: SettingDef[] = [
     id: "note.fluid_text",
     tab: "notes",
     section: "Page layout",
-    label: "Grow with the window",
+    label: "Bigger text in wide windows",
     keywords: ["window", "scale", "fluid", "視窗", "跟著", "縮放"],
     // The phone layout pins the note font to one size (styles/theme-tokens.css).
     show: (ctx) => !ctx.phone,
@@ -267,7 +268,6 @@ export const APPEARANCE_SETTINGS: SettingDef[] = [
     apply: (v) => {
       setRootStyle("--onden-note-fluid", v ? "1" : "0");
     },
-    hint: "In a very wide window, note text grows so the page looks the same.",
   },
 ];
 

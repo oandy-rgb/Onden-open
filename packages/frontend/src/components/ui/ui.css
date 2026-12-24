@@ -227,6 +227,7 @@
     max-height: var(--ui-sheet-room);
     overflow-y: auto;
     overscroll-behavior: contain;
+    padding-top: 0; /* the handle's strip is the room at the top; a card's own padding came on top of it */
     padding-bottom: calc(var(--ac-space-6) + var(--onden-safe-bottom));
     border-width: var(--ac-border-thin) 0 0;
     border-radius: var(--ui-sheet-radius);
@@ -238,7 +239,8 @@
   @media (forced-colors: active) { .ui-modal.ui-sheet-layer > .ui-sheet { border-top: var(--ac-border-medium) solid CanvasText; } }
   /* With the keyboard up the sheet sits above the home indicator's area. */
   .ui-modal.ui-sheet-layer > .ui-sheet[data-keyboard] { padding-bottom: var(--ac-space-6); }
-  .ui-sheet > .ui-sheet-handle { display: block; margin: 0; }  /* a sheet card has no padding of its own */
+  .ui-sheet > .ui-sheet-handle { display: block; margin: 0; }
+  .ui-sheet > .ui-sheet-handle:has(+ .ui-sheet-header) { margin-bottom: calc(-1 * var(--ac-space-5)); }
   /* Steady: a fixed height; the list inside takes the rest and scrolls. The
      height is the content's own when it opened (ui/Sheet measures it while
      data-fitting), capped by the room; a taller content gets all the room. */
@@ -274,6 +276,7 @@
 /* The bottom navigation is hidden while the editor's keyboard row shows; and the keyboard covers it while typing here. */
 body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui-dock-nav: 0px; --ui-dock-pad: 0px; }
 .ui-sheet-dock > .ui-sheet-handle { margin: 0; }
+.ui-sheet-dock:not([data-height="bar"]) > .ui-sheet-handle { margin-bottom: calc(-1 * var(--ac-space-5)); }
 .ui-sheet-dock .ui-sheet-header { flex-shrink: 0; padding: 0 var(--ac-space-4) 0 var(--ac-space-6); }
 .ui-sheet-dock[data-height="bar"] > .ui-sheet-handle { height: 14px; }
 .ui-sheet-dock[data-height="bar"] > .ui-sheet-handle::before { top: 6px; }
@@ -516,7 +519,9 @@ body.onden-zen .pane-resizer { display: none; }
 /* Sheet / dialog header (ui/SheetHeader.tsx): the title, text actions and ✕ share one control height and frame. */
 .ui-sheet-header { --ui-sheet-header-control: 38px; display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); }
 .ui-sheet-header__title { margin: 0; min-width: 0; font-size: var(--ac-fs-ui); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); overflow-wrap: anywhere; }
-.ui-sheet-header__actions { display: inline-flex; align-items: center; gap: var(--ac-space-2); flex-shrink: 0; }
+/* The handle's strip reaches over the top of this row, so the title sits near it (owner, 2026-12-24: too empty up there);
+   the buttons stay in front and keep their whole target. */
+.ui-sheet-header__actions { position: relative; z-index: var(--z-local-1); display: inline-flex; align-items: center; gap: var(--ac-space-2); flex-shrink: 0; }
 .ui-sheet-header .ui-btn { box-sizing: border-box; height: var(--ui-sheet-header-control); min-height: var(--ui-sheet-header-control); border-color: transparent; background: transparent; }
 .ui-sheet-header .ui-btn--icon { width: var(--ui-sheet-header-control); min-width: var(--ui-sheet-header-control); }
 .ui-sheet-header .ui-btn:hover:not(:disabled, [aria-pressed="true"], .is-active) { background: var(--ac-overlay-hover); }

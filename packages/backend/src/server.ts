@@ -6,6 +6,7 @@ import { log } from "./logger.js";
 import { PERMANENT_DELETE_BATCHES_1_TO_6_MERGED, UNFINISHED_TRANSPORT_TEST, peerTransportOn, transportStartProblem } from "./services/peerAdmission.js";
 import { countVersionMisses } from "./spine/noteVersions.js";
 import { countBodyEditMisses } from "./services/bodyEdits.js";
+import { runBodyShadow } from "./services/bodyShadow/index.js";
 import { config, isTest } from "./config.js";
 import { startPeriodicJob } from "./backgroundJobs.js";
 import { hubScheduleDeps, isDesktopBackend } from "./services/peerJoin.js";
@@ -119,6 +120,8 @@ if (!isTest()) {
     }
   };
   startPeriodicJob({ name: "sweep-agent-sessions", everyMs: 60 * 1000, runFirstAfterMs: 0 }, sweepAgentSessions);
+  // The Eg-walker shadow mode (services/bodyShadow): checks the edit log and replays the saves' merges, only to count; a few at a time.
+  startPeriodicJob({ name: "body-shadow", everyMs: 60 * 1000, exclusive: true }, runBodyShadow);
   // Multi-replica: install the shared (pg-backed) rate limiter so a token's limit
   // is enforced ACROSS instances, not N× per replica. Opt-in via RATE_LIMIT_BACKEND
   // =pg; the default in-memory limiter stays for single-instance deployments.

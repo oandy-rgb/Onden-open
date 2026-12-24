@@ -78,11 +78,11 @@ export const firstNoteInNewSpace = step("2 在新空間裡建第一則筆記", a
   await use(w, CREATE(w));
   const panel = page.locator(".create-sheet-popover");
   await panel.waitFor({ state: "visible", ...WAIT });
-  await use(w, panel.getByRole("radio", { name: "筆記", exact: true }));
+  await use(w, panel.getByRole("radio", { name: "筆記 · 文字", exact: true }));
   await use(w, panel.getByRole("button", { name: /^放在/ }));
   const picker = page.locator(".ui-popover").last();
   // The space is a heading with its own 「最上層」 row under it (a person scrolls the list to it).
-  const row = picker.locator("li[role=presentation]", { hasText: SPACE_NAME }).locator("xpath=following-sibling::li[1]");
+  const row = picker.getByRole("group", { name: SPACE_NAME }).locator(".place-picker-row").first();
   await settledRect(picker); // the picker has been placed
   await row.scrollIntoViewIfNeeded();
   await settledRect(row); // and the list has stopped scrolling
@@ -105,7 +105,7 @@ export const typesTheNote = step("3 打標題、清單、勾選框、數學式",
     // The note could not be made in the new space today: make it where the create panel puts it by default, so the walk goes on.
     const panel = page.locator(".create-sheet-popover");
     if (!(await panel.isVisible().catch(() => false))) await use(w, CREATE(w));
-    await use(w, panel.getByRole("radio", { name: "筆記", exact: true }));
+    await use(w, panel.getByRole("radio", { name: "筆記 · 文字", exact: true }));
     const before = noteIdOf(page);
     await use(w, panel.getByRole("button", { name: "建立", exact: true }));
     await page.waitForFunction((b) => { const id = new URL(location.href).searchParams.get("node"); return id && id !== b; }, before, WAIT);
@@ -131,7 +131,7 @@ export const handwritingNote = step("4 建手寫筆記並畫一筆", async (w) =
   await use(w, CREATE(w));
   const panel = page.locator(".create-sheet-popover");
   await panel.waitFor({ state: "visible", ...WAIT });
-  await use(w, panel.getByRole("radio", { name: "手寫", exact: true }));
+  await use(w, panel.getByRole("radio", { name: "筆記 · 手寫", exact: true }));
   const before = noteIdOf(page);
   await use(w, panel.getByRole("button", { name: "建立", exact: true }));
   await page.waitForFunction((b) => { const id = new URL(location.href).searchParams.get("node"); return id && id !== b; }, before, WAIT);

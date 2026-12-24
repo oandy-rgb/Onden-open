@@ -37,8 +37,10 @@ try {
   await runScripts({ dir, out: same, scripts: [example], log: quiet });
   const sameJudged = await compareSteps(before, same, join(work, "cmp-same"));
   const refused = verdict(sameJudged, null);
+  // When this fails, which steps differed and by how much is the only trace of why (the pictures are deleted with the work folder).
+  const differing = sameJudged.rows.filter((r) => r.changed).map((r) => `${r.width} ${r.step}: ${Math.round(r.ratio * 1e8) / 1e6}%`);
   // (c) Identical pictures for every step (two runs of one build: also shows the anti-aliasing tolerance holds) …
-  expect(refused.length === 1 && /一模一樣/.test(refused[0]), "(c) every picture identical to main's, no 「畫面不變」: refused", refused.join("; "));
+  expect(refused.length === 1 && /一模一樣/.test(refused[0]), "(c) every picture identical to main's, no 「畫面不變」: refused", [...refused, ...differing].join("; "));
   // … unless the PR says why.
   expect(verdict(sameJudged, "只改了沒畫出來的狀態").length === 0, "(c) the same, with 「畫面不變：<原因>」: passes");
 

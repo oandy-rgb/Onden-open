@@ -168,7 +168,7 @@ export default function CalendarsSetting({ ctx }: { ctx: SettingContext }) {
               ) : (
                 <div className="cal-actions">
                   <Button size="sm" variant="ghost" disabled={!online || busy} onClick={() => void refresh(calendar.id)}><RefreshCw size={16} aria-hidden="true" />{t("Update now")}</Button>
-                  <Button size="sm" variant="ghost" disabled={!online || busy} onClick={() => setEditing({ id: calendar.id, name: calendar.name, color: calendar.color })}><Pencil size={16} aria-hidden="true" />{t("Rename")}</Button>
+                  <Button size="sm" variant="ghost" disabled={!online || busy} onClick={() => setEditing({ id: calendar.id, name: calendar.name, color: calendar.color })}><Pencil size={16} aria-hidden="true" />{t("Rename and color")}</Button>
                   <Button size="sm" variant="ghost" disabled={!online || busy} onClick={() => void remove(calendar)}><Trash2 size={16} aria-hidden="true" />{t("Remove")}</Button>
                 </div>
               )}

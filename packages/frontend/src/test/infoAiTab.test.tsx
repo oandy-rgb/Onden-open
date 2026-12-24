@@ -113,14 +113,37 @@ describe("the conversation comes back with the note", () => {
     expect(screen.getByText("最後的答案")).toBeInTheDocument();
   });
 
-  it("clearing asks first, empties the conversation on the server, and keeps the note alone", async () => {
+  // `/clear `: a phone keyboard adds the space; `/Clear`: it starts a line with a capital
+  it.each(["/clear", "/clear ", "/Clear"])("%j asks first, empties the conversation on the server, and keeps the note alone", async (typed) => {
     turns = [turn()];
     mount();
     await screen.findByText("有哪些相關的筆記？");
-    fireEvent.click(screen.getByRole("button", { name: "Clear this conversation" }));
+    const box = screen.getByLabelText("Ask the AI");
+    fireEvent.change(box, { target: { value: typed } });
+    fireEvent.keyDown(box, { key: "Enter" });
     fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+    expect(box).toHaveValue(""); // the command is not a question
+    expect(sent("POST", "/api/ai/panel-chat")).toHaveLength(0);
     await waitFor(() => expect(sent("DELETE", "/api/ai/panel-chat/open")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByText("有哪些相關的筆記？")).toBeNull());
+  });
+
+  it("a command with more words after it is a question", async () => {
+    mount();
+    const box = await screen.findByLabelText("Ask the AI");
+    await waitFor(() => expect(box).toBeEnabled());
+    fireEvent.change(box, { target: { value: "/clear means what" } });
+    expect(screen.queryByRole("option")).toBeNull();
+  });
+
+  it("with no AI to answer there is no box, and the old conversation can still be cleared", async () => {
+    roles = { roles: [{ ...ROLES.roles[0]!, reason: "agent_cannot_write" }] };
+    turns = [turn()];
+    mount();
+    await screen.findByText("有哪些相關的筆記？");
+    fireEvent.click(await screen.findByRole("button", { name: "Clear this conversation" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(sent("DELETE", "/api/ai/panel-chat/open")).toHaveLength(1));
   });
 });
 

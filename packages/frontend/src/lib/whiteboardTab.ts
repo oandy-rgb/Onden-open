@@ -19,7 +19,7 @@ export async function ensureWhiteboardTab(nodeId: string): Promise<void> {
   const tab = whiteboardTabIn(views);
   if (!tab) {
     await viewWriter.create(owner, {
-      name: freeViewName(t("Canvas"), views.map((view) => view.name)), layout: "canvas", visible_fields: [], pin_order: views.length,
+      name: freeViewName(t("Canvas"), views.map((view) => view.name)), layout: "canvas", visible_fields: [],
     });
   } else if (isTabHidden(tab)) {
     await viewWriter.update(owner, tab.id, { layout_config_patch: { hidden: null } });

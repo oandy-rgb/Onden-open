@@ -83,11 +83,11 @@ describe("RSS save sheet", () => {
     // Quick tags: the module default's folder.
     await userEvent.click(within(sheet).getByRole("button", { name: "+ #雜記" }));
     await userEvent.click(within(sheet).getByRole("button", { name: "Choose a note…" }));
-    // The shared ParentPicker; notes only: the tag node titled 雜記 is not offered.
-    const results = within(sheet).getByRole("listbox", { name: "Parent notes" });
-    expect(within(results).queryByRole("option", { name: "雜記" })).toBeNull();
-    await userEvent.type(within(sheet).getByRole("combobox", { name: "Search parent notes…" }), "Pro");
-    await userEvent.click(within(results).getByRole("option", { name: "Projects" }));
+    // The place picker; notes only: the tag node titled 雜記 is not offered.
+    const picker = screen.getByRole("dialog", { name: "Inside note" });
+    expect(within(picker).queryByRole("treeitem", { name: "雜記" })).toBeNull();
+    await userEvent.type(within(picker).getByRole("combobox", { name: "Search notes…" }), "Pro");
+    await userEvent.click(within(picker).getByRole("option", { name: "Projects" }));
     expect(within(sheet).getByText(/Only this article goes here/)).toBeInTheDocument();
     await userEvent.click(within(sheet).getByRole("button", { name: "Save it" }));
     await waitFor(() => expect(sendOrQueueMock).toHaveBeenCalled());

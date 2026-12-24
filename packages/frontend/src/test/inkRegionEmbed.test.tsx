@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { encodeInk, type InkDocument } from "@onden/markdown/ink";
+import { encodeInk, noteDoc, type InkDocument } from "@onden/markdown/ink";
+import { encodeNotePages } from "@onden/markdown/note-pages";
+import { resetAppState } from "../lib/appStore";
 import type { ContentNode } from "../lib/api";
 
 const stroke = (id: string, points: Array<[number, number]>) => ({ id, color: "#1e1e1e", size: 4, toolId: "pen" as const, points });
@@ -139,5 +141,22 @@ describe("editor", () => {
     act(() => { view.dispatch({ selection: { anchor: view.state.doc.line(3).from + 4 }, effects: embedEditorFocus.of(true) }); });
     expect(view.dom.querySelector(".cm-embed")).toBeNull();
     expect(view.contentDOM.textContent).toContain(IN);
+  });
+});
+
+// A note made by 「新增 › 筆記 › 手寫」 has no `ink_data`: its pages are listed in `note_pages`, their strokes in `note_ink`.
+describe("a note born as handwriting pages", () => {
+  const born = { id: "d3", title: "新手寫", slug: "born", markdown: "", node_type: "content",
+    collection_views: [{ layout: "handwriting", pin_order: 0 }, { layout: "content", pin_order: 1, layout_config: { hidden: true } }] } as unknown as ContentNode;
+
+  it("is drawn whole and by quoted area, like the older notebook", async () => {
+    resetAppState({ data: { nodes: [born] } as never });
+    const page = { key: "b1", background: { kind: "blank" }, size: { width: 1000, height: 1400 }, doc: inkOf([stroke("a", [[120, 120], [200, 160], [300, 130]])]) };
+    stored.set("d3", {
+      note_pages: encodeNotePages({ version: 1, runs: [{ id: "b1", kind: "blank" }] }),
+      note_ink: encodeInk(noteDoc({ version: 1, carrier: true, pages: { b1: page }, order: ["b1"] })!),
+    });
+    const { container } = render(<MarkdownRenderer nodes={[born]} onNavigate={() => {}}>{"![[新手寫]]\n\n![[新手寫|ink=b1@100,100,300,200]]"}</MarkdownRenderer>);
+    await waitFor(() => expect(container.querySelectorAll(".md-drawing-picture path")).toHaveLength(2));
   });
 });

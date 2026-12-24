@@ -4,6 +4,7 @@
 // lib/offlineWarmup keeps it for offline). Writes queue offline like any view write, except making the record, which needs the server.
 
 import { addToast, getNode } from "./appStore";
+import { nodeNeedsBody } from "./api";
 import { capabilitiesFor } from "./capabilities";
 import { viewWriter, type ViewOwner } from "./data";
 import { t } from "./i18n";
@@ -37,11 +38,13 @@ export async function showContentTab(nodeId: string): Promise<boolean> {
  *  first removal (it makes the record) has no connection to make it with. `afterConfirm` runs once the person said yes, before the write. */
 export async function hideContentTab(args: {
   owner: ViewOwner; record: SavedView | null; takenNames: readonly string[]; pinOrder: number; online: boolean; confirm: Confirm; afterConfirm?: () => void;
+  /** Said in the same question (what else removing it does). */
+  warning?: string | null;
 }): Promise<boolean> {
   const { owner, record } = args;
   if (!record && !args.online) { addToast(NEEDS_CONNECTION(), "info"); return false; }
   const ok = await args.confirm(
-    t("Remove the “{name}” tab? The text is still there; only the tab is hidden. Search, publishing and export still include it.", { name: t("Content") }),
+    [t("Remove the “{name}” tab? The text is still there; only the tab is hidden. Search, publishing and export still include it.", { name: t("Content") }), args.warning].filter(Boolean).join(" "),
     { confirmLabel: t("Remove"), danger: true },
   );
   if (!ok) return false;
@@ -77,6 +80,12 @@ function mayChange(nodeId: string, isOwner: boolean): boolean {
 
 const CANNOT_PUT_BACK = () => t("The text of this note is tucked away, and you don't have permission to put its tab back.");
 
+/** The note's body is known and empty (a slim row whose body is not loaded yet is not known). */
+function hasNoText(nodeId: string): boolean {
+  const node = getNode(nodeId);
+  return !!node && !nodeNeedsBody(node) && (node.markdown ?? "").trim() === "";
+}
+
 let askingFor: string | null = null;
 const toldAbout = new Set<string>();
 
@@ -84,12 +93,14 @@ const toldAbout = new Set<string>();
  *  caret, a search result's words). The page already shows the note's default tab. Something waiting asks once to add the tab
  *  back: yes shows the text where it lands; no, a refusal or the person having gone elsewhere drops the jump and leaves nothing
  *  pending for a later visit. Nothing waiting (a palette command, Back onto an old entry, another device's change): it says once per
- *  note where the text is, or, to one who may not change the note, that it is tucked away. */
+ *  note where the text is, or, to one who may not change the note, that it is tucked away; a note with no text says nothing. */
 export async function settleRemovedContent(args: {
   id: string; waiting: boolean; isOwner: boolean; confirm: Confirm; show: (key: string) => void; stillOn: () => boolean;
 }): Promise<void> {
   const { id } = args;
   if (!args.waiting) {
+    // A note with no text at all (a handwritten note or a PDF just made) has nothing tucked away to point at.
+    if (hasNoText(id)) return;
     if (toldAbout.has(id)) return;
     toldAbout.add(id);
     addToast(mayChange(id, args.isOwner) ? t("The text is still there. Add the 「Content」 tab back from ＋ to see it.") : CANNOT_PUT_BACK(), "info");

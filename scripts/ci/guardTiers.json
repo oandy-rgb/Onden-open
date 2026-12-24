@@ -291,6 +291,10 @@
       "tier": "block",
       "reason": "內文合併規則與資料形狀版本綁定，避免兩台裝置對同一批寫入算出不同內文（同步資料一致）"
     },
+    "packages/backend/src/test/guards/bodyReplayPure.guard.test.ts": {
+      "tier": "block",
+      "reason": "重播引擎不得被寫入路徑引用；影子模式不改任何行為靠這一條"
+    },
     "packages/backend/src/test/guards/browserFsShim.guard.test.ts": {
       "tier": "block",
       "reason": "瀏覽器版 fs 殼要有後端用到的每個函式：少了執行時就壞（行為測試）"
@@ -771,6 +775,10 @@
       "tier": "must-fix",
       "reason": "導覽介面主人：主人規則"
     },
+    "packages/frontend/src/test/guards/newNoteEntry.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "新增筆記只有一個入口（入口一致性，不保護資料或權限）"
+    },
     "packages/frontend/src/test/guards/nodeUnsentReadStatus.guard.test.ts": {
       "tier": "block",
       "reason": "本機節點未送出變更時不得誤報已同步（同步狀態正確性）"
@@ -894,6 +902,10 @@
     "packages/frontend/src/test/guards/windowWidthDeps.guard.test.ts": {
       "tier": "must-fix",
       "reason": "跟視窗寬度走的次數：版面基準"
+    },
+    "packages/frontend/src/test/guards/workspaceAliases.guard.test.ts": {
+      "tier": "block",
+      "reason": "共用套件的別名：壞了就建不出網頁或 Android App（建置）"
     },
     "packages/frontend/src/test/guards/wording.guard.test.ts": {
       "tier": "must-fix",
@@ -1082,6 +1094,10 @@
     "packages/site/src/test/guards/site.guard.test.ts": {
       "tier": "must-fix",
       "reason": "首頁共用資料只一個主人：重複程式"
+    },
+    "packages/markdown/src/test/guards/handwritingShape.guard.test.ts": {
+      "tier": "block",
+      "reason": "不准再寫出舊式手寫筆記（資料形狀）"
     },
     "packages/markdown/src/test/guards/knownClassSeeds.guard.test.ts": {
       "tier": "block",

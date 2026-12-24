@@ -158,8 +158,9 @@ jobs:
 
       # The gate's own negative controls on the branch's build the step above left (e2e/screens/tool/selftest.mjs): a missing
       # element, a step that changed nothing, a console error, identical pictures without 「畫面不變」 each refused; a change passes.
+      # Only where that step built: with UI changes all from PRs older than the rule, it builds nothing and there is nothing to test on.
       - name: The gate's self-test
-        if: steps.ui.outputs.kind != 'none' && (success() || failure())
+        if: (success() || failure()) && hashFiles('packages/frontend/dist-browser/index.html') != ''
         working-directory: packages/frontend
         run: npm run screens:selftest
 

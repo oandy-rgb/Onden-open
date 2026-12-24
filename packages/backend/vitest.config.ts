@@ -5,6 +5,7 @@ import { SkipGateReporter } from "../../scripts/lib/skipGateReporter.mjs";
 import { testResultsReporters } from "../../scripts/lib/testResultsReporter.mjs";
 import { pinRunSeed } from "../../scripts/lib/testSeed.mjs";
 import { PGLITE_SKIPS, POSTGRES_SKIPS } from "./src/test/helpers/pgliteSkipList";
+import { workspaceSourceAliases } from "../../scripts/lib/workspaceAliases.mjs";
 
 pinRunSeed();
 
@@ -24,28 +25,8 @@ const SKIP_GATE = new SkipGateReporter({
 // gets picked up alongside the source TS, causing duplicate (and stale)
 // test runs against an out-of-date snapshot of the codebase.
 export default defineConfig({
-  // @onden/markdown is read from source (the production image alone builds its dist).
-  resolve: { alias: {
-    // The subpath first: an alias matches by prefix.
-    // slug and snippet: the frontend's local-DB worker, which the mirror
-    // property test (src/test/properties/mirror.property.test.ts) loads, imports them.
-    "@onden/markdown/slug": fileURLToPath(new URL("../markdown/src/slug.ts", import.meta.url)),
-    "@onden/markdown/snippet": fileURLToPath(new URL("../markdown/src/snippet.ts", import.meta.url)),
-    "@onden/markdown/contract": fileURLToPath(new URL("../markdown/src/sharedContract.ts", import.meta.url)),
-    "@onden/markdown/ink": fileURLToPath(new URL("../markdown/src/ink.ts", import.meta.url)),
-    "@onden/markdown/note-split": fileURLToPath(new URL("../markdown/src/noteSplit.ts", import.meta.url)),
-    "@onden/markdown/note-pages": fileURLToPath(new URL("../markdown/src/notePages.ts", import.meta.url)),
-    "@onden/markdown/place": fileURLToPath(new URL("../markdown/src/place.ts", import.meta.url)),
-    "@onden/markdown/page-text": fileURLToPath(new URL("../markdown/src/pageText.ts", import.meta.url)),
-    "@onden/markdown/page-images": fileURLToPath(new URL("../markdown/src/pageImages.ts", import.meta.url)),
-    "@onden/markdown/note-schedule": fileURLToPath(new URL("../markdown/src/noteSchedule.ts", import.meta.url)),
-    "@onden/markdown/full": fileURLToPath(new URL("../markdown/src/full.ts", import.meta.url)),
-    "@onden/markdown/block-id": fileURLToPath(new URL("../markdown/src/blockId.ts", import.meta.url)),
-    "@onden/markdown": fileURLToPath(new URL("../markdown/src/index.ts", import.meta.url)),
-    // @onden/site is read from source too (its entry imports @onden/markdown/block-id).
-    "@onden/contract": fileURLToPath(new URL("../contract/src/index.ts", import.meta.url)),
-    "@onden/site": fileURLToPath(new URL("../site/src/index.ts", import.meta.url)),
-  } },
+  // The @onden/* packages are read from source.
+  resolve: { alias: workspaceSourceAliases() },
   test: {
     include: ["src/**/*.test.ts"],
     // *.fuzz.test.ts run by `npm run test:fuzz` (vitest.fuzz.config.ts); *.lean.test.ts by `npm run test:lean`

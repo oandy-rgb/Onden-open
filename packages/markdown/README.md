@@ -24,7 +24,7 @@ const md = ondenMarkdown({ profile: "published", wikilinkHref: ({ target, blockI
 
 ## 怎麼被讀到
 
-- 前端（Astro、published SPA、Capacitor、vitest）透過設定檔裡的 alias 直接讀 `src/`。
+- 前端（Astro、瀏覽器版、Capacitor、vitest）與其他套件的 vitest 直接讀 `src/`：別名一律用 `scripts/lib/workspaceAliases.mjs`，它照本套件（以及 site、contract）`package.json` 的 `exports` 產生，加子路徑不必改任何設定。
 - `package.json` 的 `types` 指向 `src/`，型別檢查直接看原始碼。
 - 只有需要純 JS 的地方（後端的正式映像，`node dist/…`）才跑 `npm run build` 產生 `dist/`。
 

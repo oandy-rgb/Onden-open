@@ -903,6 +903,10 @@
       "tier": "must-fix",
       "reason": "跟視窗寬度走的次數：版面基準"
     },
+    "packages/frontend/src/test/guards/workspaceAliases.guard.test.ts": {
+      "tier": "block",
+      "reason": "共用套件的別名：壞了就建不出網頁或 Android App（建置）"
+    },
     "packages/frontend/src/test/guards/wording.guard.test.ts": {
       "tier": "must-fix",
       "reason": "排除用字：用字規則"

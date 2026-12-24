@@ -22,7 +22,15 @@ export const WIDTHS = [
   { id: "1440", label: "桌面 1440", width: 1440, height: 900, phone: false },
 ];
 const ACTION_TIMEOUT_MS = 10_000;
-const CLOCK_START = new Date(`${new Date().toISOString().slice(0, 10)}T09:00:00Z`);
+/** Where the page's clock starts: 09:00 UTC of the day, or the moment the runs started when that is earlier. Never later than the
+ *  real time: the worker stamps notes with the real clock (Playwright replaces only the page's), so a page ahead of it would show
+ *  an age that counts down with the real time (「31 分鐘前」, then 「30 分鐘前」) and differ between two walks of one build.
+ *  screensGate.sh sets SCREENS_STARTED once, so "before" and "after", two processes, start from the same moment. */
+export function clockStart(started) {
+  const nine = new Date(`${started.toISOString().slice(0, 10)}T09:00:00Z`);
+  return started < nine ? started : nine;
+}
+const CLOCK_START = clockStart(process.env.SCREENS_STARTED ? new Date(process.env.SCREENS_STARTED) : new Date());
 /** Problems that fail a walk; the others (a failed request, an HTTP error status) are written down with the result. */
 const FAILING_KINDS = new Set(["pageerror", "console"]);
 
@@ -56,7 +64,7 @@ async function walk(browser, site, script, width, out, extraCss, judge) {
   const dir = join(out, script.id, width.id);
   mkdirSync(dir, { recursive: true });
   const result = { script: script.path, id: script.id, name: script.name, width: width.id, steps: [], problems: [], ok: true, why: null };
-  // The page's clock starts at the same moment for before and after (09:00 UTC of the run's day, then runs on), so the "now" line
+  // The page's clock starts at the same moment for before and after (clockStart above, then runs on), so the "now" line
   // of the timeline or a 「N 分鐘前」 does not differ between the two builds only because a minute passed between their runs.
   const { context, page } = await openApp(browser, site, width, { seed: !script.open, beforeLoad: (c) => c.clock.install({ time: CLOCK_START }) });
   const problems = collectProblems(page, []);

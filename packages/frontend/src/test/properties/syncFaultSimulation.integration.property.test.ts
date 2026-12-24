@@ -874,6 +874,13 @@ describe("devices on the real backend over a faulty network", () => {
     expect(await runCommands([ServerOff(), Advance(500), Move("A", 0, 26, 0, 0), Tag("A", 0, 0, false, 5, 0)], true)).toEqual([]);
   });
 
+  // PROPS_SEED=424242: A's `/api/me` is dropped, so the app counts itself offline and only queues the tag; a late
+  // bootstrap answer counts it online again. These devices have no connectivity.ts to sync on that: the queue sends itself.
+  it("a tag set while the connection was bad is sent once the app is online again, with nothing pressed", async (ctx) => {
+    if (!enabled || !app) ctx.skip();
+    expect(await runCommands([GoOnline("A", 0, 0), Respond(0, "net", 0, 0), Rename("B", 0, 10, 836704), Tag("A", 11, 0, true, 8, 975725), Resume("B", 90_000), Resume("A", 30_000)], false)).toEqual([]);
+  });
+
   it("a move to the note's own place is neither drawn nor sent (the server reads it as top level)", async (ctx) => {
     if (!enabled || !app) ctx.skip();
     expect(await runCommands([Advance(500), Respond(3, "deliver", 0, 0), GoOffline("B"), Move("B", 0, 0, 9, 601575), Drain("A", 8, 821553)], true)).toEqual([]);

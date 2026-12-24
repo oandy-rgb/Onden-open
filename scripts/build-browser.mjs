@@ -11,6 +11,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { browserAliases, checkBrowserAliases, findPackageDir } from "./browserAliases.mjs";
+import { workspaceSources } from "./lib/workspaceAliases.mjs";
 import { findFetchedGzFiles } from "./browserNoGzFetch.mjs";
 import { cacheHeaders } from "./browserCacheHeaders.mjs";
 
@@ -132,7 +133,7 @@ async function bundleWorker() {
     bundle: true, platform: "browser", format: "esm", target: "es2022", minify: true, metafile: true, logLevel: "warning",
     tsconfig: join(backend, "tsconfig.json"),
     inject: [join(shims, "globals.mjs")],
-    plugins: [exactAliasPlugin(ALIASES), commonGrammarsPlugin(), migrationsPlugin(), unavailablePlugin()],
+    plugins: [exactAliasPlugin({ ...workspaceSources(), ...ALIASES }), commonGrammarsPlugin(), migrationsPlugin(), unavailablePlugin()],
     nodePaths: [join(root, "node_modules")],
     conditions: ["import", "module", "browser"],
     mainFields: ["browser", "module", "main"],

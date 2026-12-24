@@ -551,7 +551,13 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（153）
+## 共用邏輯（154）
+
+### Vite／Vitest／Astro 設定要從原始碼讀 @onden/* 套件
+
+- 入口：`scripts/lib/workspaceAliases.mjs`（`workspaceSourceAliases`、`workspaceSources`）　項目 `workspace-source-aliases`
+- 取代：各份設定手寫 @onden/markdown 子路徑清單；改用 resolve.alias: workspaceSourceAliases()
+- 為什麼：清單由套件的 exports 推出；手寫清單漏一條就建不出 Android App（#2276）。
 
 ### 改名後讓別篇的 [[舊名]] 可以繼續連得到（提議加成別名）
 

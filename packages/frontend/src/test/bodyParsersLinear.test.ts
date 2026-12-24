@@ -14,7 +14,7 @@ import { extractTOC } from "../components/templates/publishedCore";
 import { findBacklinkSnippet } from "../lib/backlinks";
 import { noteExportFilename } from "../lib/noteExport";
 import type { ContentNode } from "../lib/api";
-import { appendBlock } from "../components/MarkdownEditor";
+import { appendBlock } from "../lib/editorLateEdits";
 import { detectPopupTrigger } from "../lib/editorCompletion";
 import { evalFilter } from "../lib/basesEval";
 import { unified } from "unified";

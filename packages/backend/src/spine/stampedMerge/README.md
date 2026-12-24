@@ -43,7 +43,8 @@
 - 創世對創世而值不同（兩台資料不同源）：不靜靜選一邊，兩個都留成衝突（add-device-snapshot §5 的「未知」）。真實寫入贏過創世值（值照提案），但沒看過的創世值仍留成衝突。
   整列一起從起始建立的列也一樣：兩台的 `*` 都是起始標記（同一個頭），欄位跟著各自的 `*`，所以每一邊的欄位值各算一個起始值（`rows.ts` `valuesOf`），不是只取送來的那一邊（之後再加的標籤的整份對齊，下面「接上傳輸前必須完成」）。
 - 同一個 `(origin, seq)` 內容不同、格式不合：**拒絕**，不是衝突，不改變任何東西。標記的時鐘超過本機時鐘 10 分鐘（`DEFAULT_MAX_SKEW_MS`，參數）：**延後**，見下。
-- **矛盾時較晚的贏**（`RowSource.conflicts: "later-wins"`，migration 253、259；只有清單上的表能用的例外，見下一節）。
+- **矛盾時較晚的贏**（`RowSource.conflicts: "later-wins"`，migration 253；只有清單上的表能用的例外，見下面）。
+- **親手寫的值贏過建立時帶來的值**（`conflicts: "written-wins"`，只給 `stickers`，見下一節）。
 - **只往前的值，矛盾時顯示走得較遠的**（`RowSource.conflicts: { furthest }`，見「只往前的值」）。
 
 ### 只往前的值：`conflicts: { furthest }`
@@ -54,6 +55,21 @@
 順序只由頭的集合決定（先比遠近、再比標記），所以每一台、每一種到達順序都顯示同一個頭；看過兩個頭的新寫入照常取代它們（包括清除）。
 只排顯示中那一代的頭，其他代的頭仍排在後面（`shownGenerationFirst`）。證明：`test/stampedFurthest.test.ts`（兩種順序、反向對照、三台隨機歷史）、
 `test/prefsForwardTravel.integration.test.ts`（兩個真資料庫，兩種先後；其他偏好仍是較晚的贏）。用這個設定的表列在 `test/guards/conflictRule.guard.test.ts`。
+
+### 親手寫的值贏過建立時帶來的值：`conflicts: "written-wins"`
+
+同一個貼紙庫在兩台各匯入一次，會做出同一批 id。A 匯入後改名、移集、收藏或刪除，B 離線時較晚才匯入：只看時間的話，B 的建立會蓋掉 A 做的事。
+所以 `written-wins` 和 `later-wins` 一樣每一代只留一個頭，差在排序：**先比是不是寫出來的值**（`saw` 不是空的，或是永久刪除；建立時帶的值什麼都沒看過），**再比標記**。
+
+- 兩邊都寫過，或兩邊都只有建立：照標記，和 `later-wins` 相同。
+- **永久刪除也是寫出來的**：它贏過沒看過它的同一代建立，不管誰較晚。非如此不可：否則拿到改名的第三台與沒拿到的那台，會依到達順序得到不同結果（刪掉的改名可能「復活」在較晚的建立上，或不會）。
+  要再拿回那張貼紙：同步之後再匯入一次，那是新的一代。
+- 「寫出來」排在前面的總順序和因果一致（蓋過別筆的寫入一定排得比它高），所以合併仍是「寫入集合」的函式，與到達順序、收幾次無關。
+- 舊版本的裝置照 `later-wins` 算，會和新版本得到不同結果，所以資料形狀版本升為 41（`spine/syncDataShape.ts`），版本不同的裝置不交換。
+- 誰用：只有 `stickers`（一個人的貼紙的名稱、所屬貼紙集、收藏、在不在最近刪除；migration 259）。擁有者 2026-12-06 第 6 題「較晚改的名字（或集）直接贏，不跳衝突」
+  （貼紙提案 stickers-2026-12-06 第 8.3 節），2026-12-24 再決定「親手改過的優先」。貼紙的內容建立時寫一次、跟著 `*` 走。
+- 證明：`test/stickersWrittenWins.integration.test.ts`（三個真資料庫、走產品的建立）、`test/stampedWrittenWins.test.ts`（三台、500 個隨機歷史，含永久刪除）、
+  `test/stickersTravel.integration.test.ts`（兩邊改名較晚的贏、改名＋收藏兩邊都留、收件檢查）。用這個設定的表是只准減少的清單（`test/guards/conflictRule.guard.test.ts`）。
 
 ### 矛盾時較晚的贏：`conflicts: "later-wins"`
 
@@ -68,10 +84,6 @@
   與資料庫那一端（`dbUnits.ts` `storeUnit`、`readUnit`、`storeMergedUnits`，`dbRows.ts` 的每個 `mergeRow`）都經過它；兩端的規則都從同一個 `RowSource.conflicts` 讀（資料庫那一端經 `conflictRuleOf(label)`，測試照同一個設定做成 `rules` 交給純函式）。
 - **只給 `rss_seen`**（一個人對一篇文章的已讀／未讀）：擁有者 2026-12-03 決定「同一人兩台矛盾時較晚的贏，不顯示衝突」（[rss-seen-sync 提案](../../../../../docs/architecture/proposals/rss-seen-sync-2026-12-03.md) 第 6 節第 2 題），
   因為這個狀態沒有需要人判斷的內容。
-- **和 `stickers`**（一個人的貼紙的名稱、所屬貼紙集、收藏、在不在最近刪除；migration 259）：擁有者 2026-12-06 第 6 題「較晚改的名字（或集）直接贏，不跳衝突」
-  （貼紙提案 stickers-2026-12-06 第 8.3 節）；貼紙的內容建立時寫一次、跟著 `*` 走，所以輸掉的只會是一個名字或一個集名。
-  證明：`test/stickersTravel.integration.test.ts`（兩邊改名較晚的贏、改名＋收藏兩邊都留、快照帶列、收件檢查每種拒收各一則）。
-  允許的表是只准減少的清單（`test/guards/conflictRule.guard.test.ts`，加表要附擁有者同意的連結，照 `ratchet-override` 的格式）。
 - **和筆記的 `touched` 一個單位**（`conflicts: { touched: "later-wins" }`：只有這個單位，筆記的其他單位與 `*` 照舊每個頭都留；migration 295）：擁有者 2026-12-09 選乙（issue #2554）
   「兩台筆記的修改時間相同、畫面行為不變」；兩台各自只移動了修改時間，沒有內容要人判斷，留成衝突反而會讓之後的系統寫入 409。單位層的例外是另一份只准減少的清單（同一個守門檔的 `LATER_WINS_UNITS`），
   `unit.ts` `ruleOfField` 把表的設定讀成每個單位的規則；載入時檢查這種單位是它那張表的欄位，而且不是 `goesWithNote`／`bearsOn` 讀的那一個。證明：`test/noteTouchStamped.integration.test.ts`「C」（兩種到達順序；反向對照：每個頭都留時兩次碰觸是衝突）。

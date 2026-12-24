@@ -53,8 +53,8 @@ async function interleave(request: () => Promise<Response>, write: () => Promise
   return pending;
 }
 
-async function emit(type: string, targetType: "node" | "edge" | "workspace" | "tag", id: string, payload?: Record<string, unknown>) {
-  await mutate({ actor: admin, workspaceId: ws, authority: { kind: "principal_admin" },
+async function emit(type: string, targetType: "node" | "edge" | "workspace" | "tag", id: string, payload?: Record<string, unknown>, affectsMembership = false) {
+  await mutate({ actor: admin, workspaceId: ws, authority: { kind: "principal_admin" }, affectsMembership,
     event: { type, targetType, targetId: id, payload }, apply: async () => {} });
 }
 async function epoch() {
@@ -78,8 +78,7 @@ async function change(revoke: boolean) {
   await withEventTransaction(ws, async () => {
     if (revoke) {
       await db.q("DELETE FROM space_members WHERE space_id=$1 AND actor_id=$2::uuid", [hostSpace, viewer.id]);
-      await db.bumpMembershipEpoch(ws);
-      await emit("SPACE_MEMBER_SET", "workspace", ws, { space_id: hostSpace, actor_id: viewer.id, permission: null, previous_permission: "view" });
+      await emit("SPACE_MEMBER_SET", "workspace", ws, { space_id: hostSpace, actor_id: viewer.id, permission: null, previous_permission: "view" }, true);
     }
     await seedQ("UPDATE content_nodes SET markdown='secret body' WHERE id=$1", [host]);
     await seedQ("UPDATE content_nodes SET title='secret task' WHERE id=$1", [task]);
@@ -200,8 +199,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("sync policy an
     const startEpoch = await epoch();
     const response = await interleave(() => request("delta"), () => withEventTransaction(ws, async () => {
       await db.q("INSERT INTO space_members(space_id,actor_id,permission) VALUES($1,$2::uuid,'view')", [hostSpace, viewer.id]);
-      await db.bumpMembershipEpoch(ws);
-      await emit("SPACE_MEMBER_SET", "workspace", ws, { space_id: hostSpace, actor_id: viewer.id, permission: "view", previous_permission: null });
+      await emit("SPACE_MEMBER_SET", "workspace", ws, { space_id: hostSpace, actor_id: viewer.id, permission: "view", previous_permission: null }, true);
     }));
     const first = await response.json();
     expect(first.nodes.upsert.some((n: { id: string }) => n.id === host)).toBe(false);

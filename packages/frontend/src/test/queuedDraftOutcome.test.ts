@@ -12,13 +12,10 @@ vi.mock("../lib/localDb", () => ({
   upsertNode: vi.fn(async () => null),
   flushLocalDbSync: vi.fn(async () => {}),
 }));
-vi.mock("../lib/data/writeQueue", async (original) => ({
-  ...await original<typeof import("../lib/data/writeQueue")>(),
-  getReplayRejectionRevision: () => replay.rejections,
-}));
 vi.mock("../lib/data/writeRecovery", async (original) => ({
   ...await original<typeof import("../lib/data/writeRecovery")>(),
   getRecoveryWrites: () => replay.recovery,
+  getQueuedToRecoveryRevision: () => replay.rejections,
 }));
 
 const { noWorkspaceData, api, ApiError } = await import("../lib/api");

@@ -98,7 +98,7 @@ const { rows, total, next } = await runWorkspaceQuery(actor, workspaceId, query,
 
 ## 還沒做（之後的步驟）
 
-- AI 的 `searchNodes` 改走同一個入口（第 2 步的另一半）。`queryView` 第 1 步就走這裡了。
+- AI 的 `searchNodes` 改走同一個入口（第 2 步剩下的部分：規格要先能表達全文搜尋、大小寫不分的屬性比對，以及「搜尋也找得到隱藏筆記與標籤」）。`queryView` 第 1 步就走這裡了；兩個工具的讀取範圍由 `aiQueryToolsScope.integration.test.ts` 固定。
 - `onden-query` 與 `onden-base` 收成一種寫法（第 3 步）；給 AI 的 `query` 工具（第 4 步）。
 - 裝置端（sql.js 鏡像、PGlite 節點化）不動。
 - 月曆版面把有時刻的屬性放在哪一天，仍用 `calendarDayOf`（不含換日時間）；篩選與版面在凌晨換日前的時段可能差一天。

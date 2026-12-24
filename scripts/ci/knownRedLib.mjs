@@ -3,13 +3,14 @@
 // list to let a red run through; the same-tree receipt (scripts/ci/sameTreeReceipt.sh) still counts only a real green.
 //   validateList   the guard lane's check of the file (scripts/ci/knownRed.mjs check): fields, term, extension, at most 5
 //   freshStatus / stillListedButPassed   what this run's per-test results say of each entry (knownRed.mjs fresh, on main): red, not run,
-//                          or green. A fixed-name entry that is green must be taken off; a seed-wildcard one is decided only by its replay
-//   runReplays             a seed-wildcard entry is fixed only when its recorded seed, replayed on main, goes green (knownRed.mjs replay)
+//                          or green. A fixed-name entry that is green must be taken off; a seeded one (wildcard name, or with a replay) only by its replay
+//   runReplays             a seeded entry is fixed only when its recorded seed, replayed on main, goes green (knownRed.mjs replay)
 //   sameRun                a report counts only when it was written by this run and this commit (onden.runId / onden.sha)
 //   testArea       what an entry covers: the test file's import closure plus what every such test depends on
 //   ciResultsProblems   ci.yml writes and uploads the per-test results of every required vitest job
 //   judgeRedRun    the merge gate: may a red run be merged on the list, or as must-fix reds? (scripts/ci/knownRedGate.mjs, scripts/ci/mergeGate.sh check 1)
 // Tests: packages/markdown/src/test/guards/knownRedOnMain.guard.test.ts.
+import { judgeMainsOwn } from "./mainsOwnLib.mjs";
 import { OWNER_CONSENT_LINK } from "../ratchetLib.mjs";
 import { ciStepCheck, jobsIn, mergeFindings, testDetail, tierOf } from "./mustFixLib.mjs";
 
@@ -77,8 +78,10 @@ export const normalizeSeeds = (id) => id.replace(/\bseed \d+/g, "seed *").replac
 export const sameTest = (a, b) => normalizeSeeds(a) === normalizeSeeds(b);
 /** An entry whose test name carries a seed wildcard: it is red only under some seeds, so one green seed proves nothing. */
 export const isSeedWild = (id) => /\bseed \*|\b[A-Z][A-Z_]*SEED=\*/.test(id);
+/** Red only under some seeds: a wildcard name, or a recorded replay (a property test the merge gate wrote down). One green run proves nothing. */
+export const isSeeded = (entry) => isSeedWild(entry.test) || typeof entry.replay === "string";
 
-const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+export const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const validDay = (d) => typeof d === "string" && DAY.test(d) && addDays(d, 0) === d;
 /** Today in Taiwan, where the owner reads the dates. */
 export const taipeiToday = (now = new Date()) => new Date(now.getTime() + 8 * 3600000).toISOString().slice(0, 10);
@@ -168,7 +171,7 @@ export function freshStatus(entries, reports) {
   }
   return entries.map((entry) => {
     const s = seen.get(normalizeSeeds(entry.test));
-    const state = !s || (!s.passed && !s.failed) ? "not-run" : s.failed ? "red" : isSeedWild(entry.test) ? "green-seed" : "green";
+    const state = !s || (!s.passed && !s.failed) ? "not-run" : s.failed ? "red" : isSeeded(entry) ? "green-seed" : "green";
     return { entry, state };
   });
 }
@@ -200,7 +203,7 @@ export const replayCwd = (entry) => /^packages\/[^/]+/.exec(testFileOf(entry.tes
 export function runReplays(entries, run) {
   const stale = []; const stillRed = [];
   for (const e of entries) {
-    if (!isSeedWild(e.test) || typeof e.replay !== "string") continue;
+    if (typeof e.replay !== "string") continue;
     if (run(e.replay, replayCwd(e)) === 0) stale.push(`${e.test} 用記下的種子重放，在 main 上綠了：修好了就把這一筆從 ${KNOWN_RED_FILE} 刪掉（${e.issue}）`);
     else stillRed.push(e.test);
   }
@@ -435,11 +438,15 @@ const explainedSuites = (failed) => new Set(failed.flatMap((t) => {
  *  - no entry has expired (that one holds for a green run too: expiredEntries).
  * A failure that is a must-fix check (scripts/ci/guardTiers.json via mustFixLib.mjs: a must-fix step of the job, or a failed test in a
  * must-fix test file) is no refusal either: it comes back in `mustFix` for the gate's ledger. Without `tiers` every check is block.
+ * A failed test neither covers goes to judgeMainsOwn (mainsOwnLib.mjs; `mains` holds what it needs, `accepts` is the switch): while
+ * the switch is off it stays a refusal and `wouldAccept`/`wouldRefuse` say what the answer was.
  * `jobs`: the run's required jobs, `{ name, conclusion, steps: [{ name, conclusion }] }`. `results(artifact, file)`: the parsed
- * report or null. `tree`: the tested commit (testArea). Returns `{ refusals, released: [{ test, job, issue }], mustFix: [{ check, detail }] }`.
+ * report or null. `tree`: the tested commit (testArea).
+ * Returns `{ refusals, released: [{ test, job, issue }], mustFix: [{ check, detail }], mainsOwn: { own, record, wouldAccept, wouldRefuse } }`.
  */
-export function judgeRedRun({ entries, jobs, results, changed, tree, today, tiers = null }) {
+export function judgeRedRun({ entries, jobs, results, changed, tree, today, tiers = null, mains = null }) {
   const refusals = [...expiredEntries(entries, today)];
+  const unlisted = [];
   const released = [];
   const used = new Map();
   const mustFixTests = new Map();
@@ -475,7 +482,7 @@ export function judgeRedRun({ entries, jobs, results, changed, tree, today, tier
       for (const t of failed) {
         const entry = entries.find((e) => sameTest(e.test, t.id) && (e.jobs ?? []).some((j) => jobMatches(j, job.name)));
         if (!entry && isMustFixTest(testFileOf(t.id))) { const f = testFileOf(t.id); mustFixTests.set(f, [...(mustFixTests.get(f) ?? []), t]); continue; }
-        if (!entry) { refusals.push(`${at}：${t.id} 紅了，不在 main 已知紅清單上（或清單沒列這個工作）`); continue; }
+        if (!entry) { unlisted.push({ job: job.name, test: t.id, messages: t.failureMessages, onden: extra, refusal: `${at}：${t.id} 紅了，不在 main 已知紅清單上（或清單沒列這個工作）` }); continue; }
         let signature;
         try { signature = new RegExp(entry.signature); } catch { refusals.push(`${at}：${t.id} 那一筆的 signature 不是有效的正規表示式`); continue; }
         if (!signature.test(t.failureMessages.join("\n"))) { refusals.push(`${at}：${t.id} 紅了，但失敗訊息和清單那一筆的 signature 不同：換了一種壞法，要查`); continue; }
@@ -489,5 +496,15 @@ export function judgeRedRun({ entries, jobs, results, changed, tree, today, tier
     if (hit.length) refusals.push(`這班車改到 ${entry.test} 的範圍（${hit.slice(0, 5).join("、")}${hit.length > 5 ? ` 等 ${hit.length} 個` : ""}）：那則紅可能就是這班車造成的，要查清楚`);
   }
   for (const [file, tests] of mustFixTests) mustFix.push({ check: file, detail: testDetail(tests) });
-  return { refusals, released: refusals.length ? [] : released, mustFix: refusals.length ? [] : mergeFindings(mustFix) };
+  // Is every other red main's own? All of them or none.
+  const mainsOwn = { own: [], record: [], wouldAccept: [], wouldRefuse: [] };
+  if (unlisted.length) {
+    const answer = mains ? judgeMainsOwn({ ...mains, reds: unlisted, changed, tree, entries, today }) : { refusals: ["閘門沒有拿到重放需要的資料"], own: [], record: [] };
+    mainsOwn.wouldAccept = answer.own;
+    mainsOwn.wouldRefuse = answer.refusals;
+    if (mains?.accepts && answer.refusals.length === 0) Object.assign(mainsOwn, { own: answer.own, record: answer.record });
+    else refusals.push(...unlisted.map((u) => u.refusal), ...(mains?.accepts ? answer.refusals : []));
+  }
+  if (refusals.length) Object.assign(mainsOwn, { own: [], record: [] });
+  return { refusals, released: refusals.length ? [] : released, mustFix: refusals.length ? [] : mergeFindings(mustFix), ...(unlisted.length ? { mainsOwn } : {}) };
 }

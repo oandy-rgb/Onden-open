@@ -451,21 +451,22 @@ const PRODUCT_UNIT_SOURCES: readonly RowSource[] = [
     rows: true, check: NO_RULES_OF_ITS_OWN },
   // A person's stickers (migration 259; proposal stickers-2026-12-06.md §2.2): the content is written once with the row and travels with its creation; name, set,
   // favourite and deleted state are units of their own, so a rename on one device and a favourite on the other both stay. Two writes of one unit: the later wins and
-  // nothing else is kept (the owner's decision 6 of 2026-12-06: nobody has to judge which of two names of one person's sticker is right).
+  // nothing else is kept (the owner's decision 6 of 2026-12-06: nobody has to judge which of two names of one person's sticker is right). A written value beats one
+  // that only came with a create (unit.ts `written-wins`).
   { label: "stickers", table: "stickers", key: uuidKey(), workspace: ws(), fields: { name: "name", set: "set_name", fav: "favourite", deleted: "deleted_at" }, rows: true,
-    conflicts: "later-wins", check: { row: checkSticker } },
+    conflicts: "written-wins", check: { row: checkSticker } },
 ];
 /** The test-only label of a label carried later (spine/lateTestLabel.ts): after every table of the product, only where its exact variable is set. */
 export const UNIT_SOURCES: readonly RowSource[] = lateTestLabelOn()
   ? [...PRODUCT_UNIT_SOURCES, { label: LATE_TEST_LABEL, table: LATE_TEST_LABEL, key: uuidKey(), workspace: ws(), fields: { name: "name", n: "n" }, rows: true, check: NO_RULES_OF_ITS_OWN }]
   : PRODUCT_UNIT_SOURCES;
 
-/** A `later-wins` table keeps one head per unit, so nothing of it may depend on the heads beside the winner: no row that goes with its note (`goesWithNote`: which
+/** A `later-wins` or `written-wins` table keeps one head per unit, so nothing of it may depend on the heads beside the winner: no row that goes with its note (`goesWithNote`: which
  *  note it went with is read from its `note` unit's heads, dbRows.ts rowsThatGo) and no expansion that chooses among heads (`expand`, `bearsOn`). Checked when this
  *  module loads. */
 {
-  const odd = UNIT_SOURCES.filter((src) => src.conflicts === "later-wins" && (src.goesWithNote || src.expand || src.bearsOn)).map((src) => src.label);
-  if (odd.length) throw new Error(`a later-wins table cannot go with a note or expand its heads: ${odd.join(", ")}`);
+  const odd = UNIT_SOURCES.filter((src) => (src.conflicts === "later-wins" || src.conflicts === "written-wins") && (src.goesWithNote || src.expand || src.bearsOn)).map((src) => src.label);
+  if (odd.length) throw new Error(`a one-head table cannot go with a note or expand its heads: ${odd.join(", ")}`);
   // a unit named later-wins on its own is a field of its table that no row going with a note and no expansion reads (`goesWithNote` reads `note`, `bearsOn` its `field`)
   const read = new Set(UNIT_SOURCES.flatMap((src) => [...(src.goesWithNote ? [`${src.label}/note`] : []), ...(src.bearsOn?.field ? [`${src.label}/${src.bearsOn.field}`] : [])]));
   const oddFields = UNIT_SOURCES.flatMap((src) => Object.keys(conflictsByField(src.conflicts) ?? {})

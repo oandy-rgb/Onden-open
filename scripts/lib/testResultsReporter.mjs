@@ -5,6 +5,8 @@
 //   unexpectedSkips   the skip gate's findings (scripts/lib/skipGateReporter.mjs). It fails a run only when every test passed,
 //                     so in a red run they would otherwise stay unseen.
 //   reason            vitest's end reason: "passed", "failed" or "interrupted"
+//   seeds, db         PROPS_SEED, vitest's order seed and the kind of database (pglite, postgres, none): what the replay on the
+//                     merge base needs (scripts/ci/mainsOwn.mjs)
 //   runId, sha        GITHUB_RUN_ID and GITHUB_SHA of the run that wrote it (null outside Actions): knownRed.mjs fresh reads only the
 //                     results of its own run and commit, never a reused run's
 // Readers: scripts/ci/knownRedLib.mjs (the list's checks) and the merge gate. CI uploads the files as artifacts (ci.yml).
@@ -24,7 +26,9 @@ export class TestResultsReporter extends JsonReporter {
   // so its findings are there when this one runs.
   onTestRunEnd(testModules, unhandledErrors = [], reason = "passed") {
     this.onden = { reason, unhandledErrors: unhandledErrors.length, unexpectedSkips: this.skipGate?.problems?.length ?? 0,
-      runId: process.env.GITHUB_RUN_ID ?? null, sha: process.env.GITHUB_SHA ?? null };
+      runId: process.env.GITHUB_RUN_ID ?? null, sha: process.env.GITHUB_SHA ?? null,
+      seeds: { props: Number(process.env.PROPS_SEED) || null, order: this.ctx?.config?.sequence?.seed ?? null },
+      db: process.env.ONDEN_DB_DRIVER === "pglite" ? "pglite" : process.env.DATABASE_URL ? "postgres" : "none" };
     return super.onTestRunEnd(testModules);
   }
 

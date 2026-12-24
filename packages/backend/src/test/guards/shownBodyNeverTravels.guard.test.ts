@@ -88,7 +88,6 @@ const READS_THE_UNIT: Record<string, string> = {
   "services/history/pointInTime.ts": "history: what each write stored",
   "services/history/rewind.ts": "history: what each write stored",
   "services/backupRestore.ts": "restoring a backup writes stored bodies and the anchors measured on them",
-  "services/exportZip.ts": "reads the shown text for an export and a backup alike; the rule's hits here are code between the backticks of its comments (n.markdown is the shown text it selected)",
   "services/purgedContent.ts": "a permanent delete erases what the stored body and the shown text name: both are read",
   "services/blockAnchors/blockNodeLink.ts": "anchors are measured on the stored body",
   "services/blockAnchors/recover.ts": "anchors are measured on the stored body",

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { appendBlock, tickTaskAt } from "../components/MarkdownEditor";
+import { appendBlock, tickTaskAt } from "../lib/editorLateEdits";
 
 // Where an insert's text goes when it finished after the editor left its note.
 describe("edits for a note the editor left", () => {

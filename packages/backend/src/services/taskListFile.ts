@@ -119,7 +119,8 @@ const BOX_STATUS: Record<string, string> = { " ": "todo", x: "done", X: "done", 
 /** The inline-field name a `_task_*` key is written under. */
 const fieldName = (key: string) => key.replace(/^_task_/, "");
 
-const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, " ").trim();
+// A whole run of white space holding a line break is one space. (`/\s*[\r\n]+\s*/` said the same, but walked a long run without one from every position.)
+const oneLine = (text: string) => text.replace(/\s+/g, (run) => (/[\r\n]/.test(run) ? " " : run)).trim();
 
 function sectionOf(task: TaskListItem, today: string): Section {
   const status = task.fields[STATUS_KEY] ?? "todo";

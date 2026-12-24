@@ -60,6 +60,7 @@ import { isTag, isCanvas } from "@onden/markdown/contract";
 import { SHOWN_MARKDOWN_OF_CN, SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 import { shownBlocksOf, shownBodiesOf } from "./shownBody.js";
 import { taskLinesShown } from "./taskLineDisplay.js";
+import { codeSpans } from "./exportCodeSpans.js";
 
 export type ExportNode = {
   id: string;
@@ -100,17 +101,14 @@ export function rewriteLinks(markdown: string, baseById: Map<string, string>, up
  *  brackets, which would end the link early (`%20`, `%28`…). */
 const linkPath = (path: string) => path.replace(/[\s%()<>#?]/g, (c) => encodeURIComponent(c));
 
-// A fenced block (to its closing fence, or the end) or an inline code span.
-const CODE = /^(```|~~~)[^\n]*\n[\s\S]*?(?:^\1[^\n]*$|(?![\s\S]))|(`+)(?!`)[\s\S]*?(?<!`)\2(?!`)/gm;
-
 /** `fn` over the text between code, which is quoted as written: a code
  *  sample showing an `onden://node/` link is not a link to rewrite. */
 function mapOutsideCode(markdown: string, fn: (text: string) => string): string {
   let out = "";
   let at = 0;
-  for (const m of markdown.matchAll(CODE)) {
-    out += fn(markdown.slice(at, m.index)) + m[0];
-    at = m.index + m[0].length;
+  for (const [start, end] of codeSpans(markdown)) {
+    out += fn(markdown.slice(at, start)) + markdown.slice(start, end);
+    at = end;
   }
   return out + fn(markdown.slice(at));
 }

@@ -29,8 +29,8 @@ describe("command palette › Writing mode", () => {
         onOpenWikilink={() => {}} onCreateFirst={() => {}} onSelectNode={() => {}} />,
     );
     const { result } = renderHook(() => useCommandPalette({ setMode: vi.fn(), showTags: vi.fn(), setNotesView: vi.fn(), setSelectedId: vi.fn(),
-      setCreateOpen: vi.fn(), setOverviewPane: vi.fn(), refresh: vi.fn(async () => {}), nodes: [note], canvases: [], activeCanvasId: null as string | null,
-      selectedNode: note, selectCanvas: vi.fn(), capabilities: capabilitiesFor(true, [], false) }, usePaletteState()));
+      setCreateOpen: vi.fn(), refresh: vi.fn(async () => {}), nodes: [note], canvases: [], activeCanvasId: null as string | null,
+      selectedNode: note, capabilities: capabilitiesFor(true, [], false) }, usePaletteState()));
     act(() => { result.current.setPaletteOpen(true); result.current.setPaletteQuery(">"); });
     const item = result.current.paletteItems.find((x) => x.id === "a-writing-mode")!;
     expect(document.body.classList.contains("onden-zen")).toBe(false);

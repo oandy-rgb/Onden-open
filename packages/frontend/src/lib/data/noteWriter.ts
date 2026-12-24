@@ -1,22 +1,23 @@
 import type { ContentNode } from "../api";
-import { upsertNode, removeNode, upsertAttribute, removeAttribute } from "../localDb";
+import { upsertNode, removeNode, upsertAttribute } from "../localDb";
 import { randomUUID } from "../uuid";
 import { t } from "../i18n";
 import { WriteActionError, reportWriteFailure, writeFailureMessage } from "./writeErrors";
-import { addNode, addNodeTag, dropNode, dropNodeAttr, patchNode, setNodeAttr } from "./storeOps";
+import { addNode, addNodeTag, dropNode, patchNode, setNodeAttr } from "./storeOps";
 import { type WriteRequest, type WriteResult } from "./writeQueue";
 import type { KeptWrite } from "./keptWrites";
 import { preserveDirectRejection } from "./writeRecovery";
 import { optimisticFields } from "./optimisticFields";
 import { makeWriteLifecycle } from "./writeLifecycle";
 import type { DataCtx } from "./types";
-import { clampNoteTitle, NODE_TITLE_MAX, KEPT_OFF_BY_PARENT_ATTR_KEY, newNoteSiteDefault, noteSizeProblem, PUBLISHED_ATTR_KEY, slugify } from "@onden/markdown";
+import { clampNoteTitle, NODE_TITLE_MAX, newNoteSiteDefault, noteSizeProblem, slugify } from "@onden/markdown";
 import { SERVER_ERROR_MESSAGES } from "../serverErrors";
 import { nodeOf } from "../nodeIndex";
 import { isNote } from "@onden/markdown/contract";
 import type { SavedTasks } from "@onden/contract";
 import { serverTruth } from "./serverTruthLoad";
 import { nodeIndexOf } from "../nodeIndex";
+import { settleSiteMarks } from "./siteMarks";
 
 export type NotePatch = Partial<Pick<ContentNode, "title" | "markdown" | "parent_id" | "hidden" | "slug" | "presentation" | "order_key">>;
 type CursorState = { anchor: number; head: number };
@@ -127,7 +128,7 @@ export function makeNoteWriter(ctx: DataCtx) {
           delete (serverNode as { noop?: true }).noop;
           // A create answers with the note's place on the site as stored: settle the drawing on it (the parent
           // this device drew from may have changed since). Local copy too.
-          if (created && serverNode.attrs) settleSiteAttributes(id, serverNode.attrs);
+          if (created && serverNode.attrs) settleSiteMarks(ctx, id, serverNode.attrs);
           if (!deleted) {
             const unchanged = { ...serverNode };
             for (const key of changedFields as (keyof ContentNode)[]) {
@@ -155,25 +156,6 @@ export function makeNoteWriter(ctx: DataCtx) {
       unconfirmed: () => { settle?.(true); },
     });
     return { status: result.status, node: serverNode ?? optimistic, ...(deduped ? { deduped: true as const } : {}) };
-  }
-
-  // The server has accepted the create: a local-copy failure here does not undo that, and the next sync repairs the copy.
-  const mirrorQuietly = (write: Promise<unknown>) => { void write.catch(() => {}); };
-
-  /** Make the note's site attributes (`_published`, the inherited mark) what the server says, drawn and mirrored. */
-  function settleSiteAttributes(id: string, stored: Record<string, string>) {
-    for (const key of [PUBLISHED_ATTR_KEY, KEPT_OFF_BY_PARENT_ATTR_KEY]) {
-      const current = nodeOf(ctx.data, id)?.attrs?.[key];
-      const value = stored[key];
-      if (value === undefined) {
-        if (current === undefined) continue;
-        ctx.setData((state) => dropNodeAttr(state, id, key));
-        mirrorQuietly(removeAttribute(id, key));
-      } else {
-        if (current !== value) ctx.setData((state) => setNodeAttr(state, id, key, value));
-        mirrorQuietly(upsertAttribute(id, key, value, "text", false, "derived")); // as the server stores it
-      }
-    }
   }
 
   async function create(input: CreateNote): Promise<NoteResult> {

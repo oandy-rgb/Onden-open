@@ -1,7 +1,8 @@
 // Real-browser check of lib/drawDiagram.ts: drawing a hostile diagram and showing the result sends no request out,
 // a diagram that cannot be drawn leaves nothing on the page, two drawings at once keep their own theme, and reduced
-// motion does not change the size. The same hostile sources drawn by mermaid straight into the page do reach the
-// outside server and do leave the error picture: that is what shows this check can see them.
+// motion does not change the size. A formula in a label is not cut off in a note's text. The same hostile sources
+// drawn by mermaid straight into the page do reach the outside server and do leave the error picture: that is what
+// shows this check can see them.
 //   node packages/frontend/e2e/diagrams/safety.mjs
 // Needs the repo's node_modules (playwright, esbuild, mermaid); no server.
 import { createRequire } from "node:module";
@@ -17,7 +18,8 @@ const { chromium } = createRequire(path.join(here, "../package.json"))("playwrig
 const esbuild = require("esbuild");
 const mermaidFile = path.join(path.dirname(require.resolve("mermaid")), "mermaid.min.js");
 const katexCss = path.join(path.dirname(require.resolve("katex/package.json")), "dist/katex.min.css");
-const rendererCss = path.join(here, "../../src/components/MarkdownRenderer.css");
+// What a note's preview and an AI's answer are styled with, as far as a diagram inherits from it.
+const appCss = ["styles/tokens.css", "components/noteText.css", "components/MarkdownRenderer.css"].map((f) => path.join(here, "../../src", f));
 
 const bundled = (file) => esbuild.build({
   entryPoints: [path.join(here, "../../src/lib", file)], bundle: true, write: false, format: "esm", logLevel: "error",
@@ -45,11 +47,10 @@ const srv = http.createServer((req, res) => {
   if (url === "/_astro/mermaid.min.js") return js(fs.readFileSync(mermaidFile));
   if (/^\/fonts\/KaTeX_[\w-]+\.woff2$/.test(url)) return res.end(fs.readFileSync(path.join(path.dirname(katexCss), url)));
   if (url === "/math") {
-    // A page with the app's formula and diagram styles, as a note's preview has them.
+    // A page with the app's text, formula and diagram styles, and a diagram's place in a note's text.
     res.setHeader("content-type", "text/html; charset=utf-8");
-    return res.end(`<html><head><style>${fs.readFileSync(katexCss, "utf8")}</style><style>${fs.readFileSync(rendererCss, "utf8")}</style>` +
-      // The text around a note's diagram is set at the app's size and line height, which a label inherits.
-      `<style>body { font-size: 18px; line-height: 1.6; }</style></head><body></body></html>`);
+    const styles = [katexCss, ...appCss].map((f) => `<style>${fs.readFileSync(f, "utf8")}</style>`).join("");
+    return res.end(`<html><head>${styles}</head><body><div class="obsidian-preview obsidian-preview--md"></div></body></html>`);
   }
   res.setHeader("content-type", "text/html; charset=utf-8");
   // The app's reduced-motion rule, which made mermaid measure wrong when it laid out on the page itself.
@@ -151,41 +152,41 @@ try {
   });
   assert.deepEqual(laidOut, [[3, 2], [2, 1]]);
 
-  // A formula in a label fits the box mermaid measured for it once the picture stands among the app's styles.
+  // A formula in a label stays inside the box mermaid measured for it, once the picture stands in a note's text.
   await page.goto(`${origin}/math`);
-  const overflow = await page.evaluate(async () => {
+  const formulas = await page.evaluate(async (sources) => {
     const { drawDiagram } = await import("/_astro/drawDiagram.js");
-    const source = 'flowchart LR\n  A["$$x^2+\\frac{1}{n}$$"] --> B["$$\\sum_{i=1}^{n} i$$"]';
-    const picture = await drawDiagram(source, { theme: "light" });
-    const holder = document.body.appendChild(document.createElement("div"));
-    holder.className = "md-mermaid";
-    holder.append(picture);
-    const boxes = [...picture.querySelectorAll("g.node foreignObject")];
-    return boxes.map((box) => {
-      const room = box.getBoundingClientRect();
-      const math = box.querySelector(".katex")?.getBoundingClientRect();
-      return math ? Math.round(Math.max(math.width - room.width, math.height - room.height)) : null;
-    });
+    const out = {};
+    for (const [kind, source] of Object.entries(sources)) {
+      const holder = document.querySelector(".obsidian-preview")
+        .appendChild(document.createElement("pre"))
+        .appendChild(document.createElement("div"));
+      holder.className = "md-mermaid";
+      holder.append(await drawDiagram(source, { theme: "light" }));
+      // How far each formula reaches past any edge of its box. The box does not cut it off: what reaches out lies on
+      // top of the lines and words beside it.
+      out[kind] = [...holder.querySelectorAll("foreignObject")].flatMap((box) => {
+        const room = box.getBoundingClientRect();
+        const parts = [...box.querySelectorAll(".katex, math")].map((part) => part.getBoundingClientRect());
+        return parts.length ? [Math.round(Math.max(...parts.map((part) => Math.max(
+          room.left - part.left, part.right - room.right, room.top - part.top, part.bottom - room.bottom))))] : [];
+      });
+    }
+    return out;
+  }, {
+    flowchart: 'flowchart LR\n  A["$$x^2+\\frac{1}{n}$$"] --> B["$$\\sum_{i=1}^{n} i$$"]',
+    sequence: [
+      "sequenceDiagram", "  participant A", "  participant B",
+      "  loop $$i < n$$", "    A->>B: $$\\frac{a}{b}$$", "  end",
+      "  alt $$\\frac{1}{n} > 0$$", "    A->>B: yes", "  else $$x_{i_j}$$", "    A->>B: no", "  end",
+      "  opt $$x_{i_j}$$", "    A->>B: go", "  end",
+    ].join("\n"),
   });
-  assert.equal(overflow.length, 2, "both formulas drawn");
-  assert.ok(overflow.every((d) => d !== null && d <= 1), `a formula is wider or taller than its box by ${overflow} px`);
-
-  // A sequence diagram's block titles are measured at the frame's line height; drawn among the note's text they keep it.
-  const below = await page.evaluate(async () => {
-    const { drawDiagram } = await import("/_astro/drawDiagram.js");
-    const source = "sequenceDiagram\n  participant A\n  participant B\n  loop $$i < n$$\n    A->>B: go\n  end\n" +
-      "  alt $$\\frac{1}{n} > 0$$\n    A->>B: yes\n  else $$x_{i_j}$$\n    A->>B: no\n  end";
-    const picture = await drawDiagram(source, { theme: "light" });
-    const holder = document.body.appendChild(document.createElement("div"));
-    holder.className = "md-mermaid";
-    holder.append(picture);
-    return [...picture.querySelectorAll("foreignObject")].flatMap((box) => {
-      const math = box.querySelector(".katex")?.getBoundingClientRect();
-      return math ? [Math.round(math.bottom - box.getBoundingClientRect().bottom)] : [];
-    });
-  });
-  assert.equal(below.length, 3, `the three block titles drawn as formulas, saw ${below.length}`);
-  assert.ok(below.every((d) => d <= 1), `a block title's formula runs below its box by ${below} px`);
+  assert.equal(formulas.flowchart.length, 2, "both flowchart formulas drawn");
+  assert.equal(formulas.sequence.length, 5, "every sequence formula drawn");
+  for (const [kind, past] of Object.entries(formulas)) {
+    assert.ok(past.every((d) => d <= 1), `${kind}: a formula reaches past its box by ${past} px`);
+  }
 
   // The tops of a formula's letters reach a little out of its box: drawn with the boxes cutting nothing off, the
   // picture is the same, pixel for pixel.

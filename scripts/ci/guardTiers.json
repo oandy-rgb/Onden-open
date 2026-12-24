@@ -291,6 +291,10 @@
       "tier": "block",
       "reason": "內文合併規則與資料形狀版本綁定，避免兩台裝置對同一批寫入算出不同內文（同步資料一致）"
     },
+    "packages/backend/src/test/guards/bodyReplayPure.guard.test.ts": {
+      "tier": "block",
+      "reason": "重播引擎不得被寫入路徑引用；影子模式不改任何行為靠這一條"
+    },
     "packages/backend/src/test/guards/browserFsShim.guard.test.ts": {
       "tier": "block",
       "reason": "瀏覽器版 fs 殼要有後端用到的每個函式：少了執行時就壞（行為測試）"
@@ -838,6 +842,10 @@
     "packages/frontend/src/test/guards/shellOrigin.guard.test.ts": {
       "tier": "block",
       "reason": "Android 殼 WebView 的 origin 鎖定；改動會開出空資料庫、讓使用者本機筆記消失（資料安全）"
+    },
+    "packages/frontend/src/test/guards/sideEffects.guard.test.ts": {
+      "tier": "block",
+      "reason": "匯入時就登記的模組漏列進 sideEffects 時，打包器可以丟掉登記（例如換帳號時清狀態），畫面不會報錯（功能與資料隔離）"
     },
     "packages/frontend/src/test/guards/sidebarToggleReach.guard.test.ts": {
       "tier": "must-fix",

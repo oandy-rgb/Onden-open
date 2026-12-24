@@ -158,6 +158,14 @@
   "class": "derived",
   "note": "worked out from note text"
  },
+ "body_shadow_edit_checks": {
+  "class": "node-local",
+  "note": "which rows of this node's edit log the shadow mode has checked and what it found (migration 322, services/bodyShadow/checkLog.ts): a code per row, no text; each node checks what it holds"
+ },
+ "body_shadow_merges": {
+  "class": "node-local",
+  "note": "the saves of this node that merged two writers' texts, and how the replay compared (migration 322, services/bodyShadow): keys, hashes, codes and flags, no text; an observation of this node, never sent"
+ },
  "note_base_links": {
   "class": "node-local",
   "note": "which texts this node may send as a note's base (migration 312, spine/historyLayer.ts TIED TO ITS NOTE): a view it worked out for the note, or a base it received for it. Never sent: a receiver records its own links from the bases it receives (spine/historyLayer.ts writeHistoryItems), so it is no unit and in no digest"

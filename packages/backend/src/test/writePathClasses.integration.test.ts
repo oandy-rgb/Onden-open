@@ -70,6 +70,7 @@ import { MODULES, backfillModuleImports } from "../modules/index.js";
 import { ensureBlockAnchor, listNoteAnchors } from "../services/blockAnchors/index.js";
 import { repairBlockMarkers } from "../services/blockMarkerRepair.js";
 import { expireOverdue } from "../services/agentSessions.js";
+import { noteSaveMerge, runBodyShadow } from "../services/bodyShadow/index.js";
 import { failInterruptedApiSessions } from "../services/agentRuntime/index.js";
 import { deriveStaleNoteLinks } from "../services/wikilinkEdges.js";
 import { enqueueDueRssFetches, sweepRssStaging } from "../modules/rss/fetch.js";
@@ -400,6 +401,13 @@ const RUNS: Run[] = [
     },
     run: async ({ side }) => ({ report: await repairBlockMarkers({ workspaceId: side.ws }) }),
     verify: async ({ ran }) => ((ran as { report: { notesRepaired: number } }).report.notesRepaired >= 1 ? null : "no note was repaired"),
+  },
+  { // a merged save waiting to be replayed: the shadow mode's pass takes it up
+    keys: ["job:body-shadow", "boot:runBodyShadow"],
+    world: ["note"],
+    prepare: async ({ own }) => { await noteSaveMerge(own.note as string, { writerKey: "s:shadow:1:1", baseHash: "a", headHash: "b", conflict: false }); return {}; },
+    run: async () => { await runBodyShadow(); return {}; },
+    verify: async ({ own }) => ((await q(`SELECT 1 FROM body_shadow_merges WHERE note_id = $1 AND outcome IS NOT NULL`, [own.note])).rows.length === 1 ? null : "the waiting merge was not taken up"),
   },
   { // a task that repeats daily and was left three days ago
     keys: ["systemJob:task-scheduler", "job:task-scheduler"],

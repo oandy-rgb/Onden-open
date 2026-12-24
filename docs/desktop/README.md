@@ -93,7 +93,7 @@ Linux：`~/.config/Onden/`（打包版）；開發時是 `~/.config/onden-deskto
 
 ## 怎麼開發
 
-需求：Node 22、根目錄已 `npm ci`（建前端與後端用）。**Electron 不在根目錄的 workspaces 裡**（根目錄 `workspaces` 有 `"!packages/desktop"`），所以根目錄 `npm ci` 不會多下載 Electron；桌面版自己裝：
+需求：Node 22.23.4 以上（前端建置用的 Astro 7 要求）、根目錄已 `npm ci`（建前端與後端用）。**Electron 不在根目錄的 workspaces 裡**（根目錄 `workspaces` 有 `"!packages/desktop"`），所以根目錄 `npm ci` 不會多下載 Electron；桌面版自己裝：
 
 ```bash
 npm ci                      # 根目錄，照舊

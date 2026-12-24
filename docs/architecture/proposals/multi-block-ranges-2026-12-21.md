@@ -83,7 +83,7 @@
      ① 修改紀錄上線（migration 307）之前的版本，沒有修改紀錄；
      ② 收到時沒帶修改、或帶了但套不上而被丟掉的版本（沒帶：`packages/backend/src/spine/historyLayer.ts:41-42`；被丟：`:43-44`、`:755`）。
      **現在沒有任何計數數這兩種缺口。** `body_edit_misses`（`packages/backend/db/migrations/307_note_body_edits.sql:74`、`packages/backend/src/services/bodyEdits.ts:13-16`）數的是這個節點**新鑄**的版本沒記到修改，是抓 bug 的計數、正式路徑上應為 0，
-     不含上面兩種，所以它是 0 不代表沒有缺口。[第 2 步](eg-walker-step2-2026-12-20.md)第 3.3 節的 `chain_broken`、`edit_unsound` 只是那份提案的設計，程式裡沒有（第 2 步還沒有任何程式），
+     不含上面兩種，所以它是 0 不代表沒有缺口。[第 2 步](eg-walker-step2-2026-12-20.md)第 3.3 節的 `chain_broken`、`edit_unsound` 只是那份提案的設計，程式裡沒有（第 2 步目前只有第 0 批的重播引擎），
      而且照那份設計也量不出這裡要的數字：第 1 批只數套不上的列，不數沒有修改紀錄的版本；第 2 批的 `chain_broken` 只量存檔合併時走過的那一段，不是整份歷史的比例；
      被丟掉的列不留痕跡，之後和 307 之前的版本一樣只是「沒有紀錄」，兩種缺口分不開。範圍功能若要整份歷史的缺口比例，需要另外的數字（例如一次唯讀查詢）；要不要加，這份不替業主決定。
   2. **以快照加入的新裝置不一定有完整修改歷史**：修改紀錄附在版本上，沒有紀錄的版本就不帶（`packages/backend/src/spine/historyLayer.ts:40-44`），修改紀錄上線前的歷史本來就沒有。

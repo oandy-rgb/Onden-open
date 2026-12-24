@@ -89,7 +89,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
 
       - name: Install dependencies
@@ -137,7 +137,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
 
       - name: Does this branch change what the app draws?
@@ -192,7 +192,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
 
       - name: Install dependencies
@@ -267,7 +267,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.touched.outputs.run == 'true'
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
       - name: Install dependencies
         if: steps.touched.outputs.run == 'true'
@@ -289,7 +289,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
 
       - name: Install dependencies
@@ -330,7 +330,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22 # matches packages/backend/docker/Dockerfile
+          node-version: ^22.23.4 # matches packages/backend/docker/Dockerfile
           cache: npm
 
       - name: Install dependencies
@@ -396,7 +396,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
 
       - name: Install dependencies
@@ -446,7 +446,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
 
       - name: Install dependencies
@@ -493,7 +493,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
 
       - name: Install dependencies
@@ -602,7 +602,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
 
       - name: Install dependencies
@@ -651,7 +651,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
 
       - name: Install dependencies
@@ -723,7 +723,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
 
       # Only this run's own artifacts (download-artifact reads the current run when it has no run-id), and `fresh` keeps only the
       # reports whose onden.runId and onden.sha are this run's. A run that reused another run's green (receipt reused, backend jobs
@@ -752,7 +752,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
 
       - name: Install dependencies
@@ -781,7 +781,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
 
       - name: Install dependencies
@@ -879,7 +879,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
 
       - name: Install dependencies
@@ -926,7 +926,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
 
       - name: Install dependencies
@@ -1032,7 +1032,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -1117,7 +1117,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -1188,7 +1188,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -1219,7 +1219,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
       - name: Install the browsers
         working-directory: packages/frontend/e2e
         run: npm ci && npx playwright install --with-deps chromium webkit
@@ -1255,7 +1255,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -1311,7 +1311,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -1353,7 +1353,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -1403,7 +1403,7 @@ jobs:
         run: bash scripts/build.sh
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -1430,7 +1430,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ^22.23.4
       - name: Comment on the scheduled-checks issue
         env:
           GH_TOKEN: ${{ github.token }}

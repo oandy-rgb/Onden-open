@@ -12,6 +12,9 @@
   margin: 0 0 var(--ac-space-5);
   line-height: var(--ac-lh-quote);
 }
+/* A callout's paragraphs keep the note's spacing. MarkdownRenderer.css's `.callout p` is as specific as the rule
+   above, so without this the lazy stylesheet that happens to load last decides. */
+:is(.obsidian-preview, .obsidian-preview--md) .callout p:not(.callout-title) { margin: 0 0 var(--ac-space-5); }
 .obsidian-preview--md h4 { font-weight: var(--ac-fw-bold); margin: 0 0 var(--ac-space-4); }
 .obsidian-preview--md h5 { font-weight: var(--ac-fw-bold); margin: 0 0 var(--ac-space-4); }
 .obsidian-preview--md h6 { font-weight: var(--ac-fw-semibold); color: var(--ac-muted); margin: 0 0 var(--ac-space-4); }

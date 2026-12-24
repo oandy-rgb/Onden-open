@@ -555,7 +555,8 @@
   display: inline-flex; align-items: center; gap: var(--ac-space-2); color: var(--ac-ink);
   background: transparent; border: var(--ac-border-thin) dashed var(--ac-line);
 }
-[data-theme="dark"] .obsidian-prop-strip .prop-tag--add { color: var(--ac-ink-2); }
+/* :where() keeps this below the note's own `.note-document …` rule (OverviewEditor.css) whichever sheet loads last. */
+:where([data-theme="dark"]) .obsidian-prop-strip .prop-tag--add { color: var(--ac-ink-2); }
 [data-theme="dark"] .title-tag-options { background: var(--ac-bg); }
 .title-tag-add { position: relative; display: inline-block; }
 .title-tag-input {

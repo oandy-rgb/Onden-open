@@ -11,7 +11,8 @@
     "bench:size": "tsx src/runSize.ts",
     "test": "tsx --test src/test/*.test.ts",
     "test:tiebreak": "tsx --test src/tiebreak/tiebreak.test.ts",
-    "test:conflict": "tsx --test src/conflictModel/conflictModel.test.ts"
+    "test:conflict": "tsx --test src/conflictModel/conflictModel.test.ts",
+    "test:product": "tsx --test src/product/*.test.ts"
   },
   "dependencies": {
     "binary-search": "1.3.6",

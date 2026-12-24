@@ -110,8 +110,9 @@ export function resetDayClock(): void {
   setDayClock({ timeZone: envDefaultTimeZone(), dayStartHour: 0 });
 }
 
+/** The year is padded to four digits: Intl writes the year 999 as "999", which is no day id and compares wrongly as text. */
 function parts(fmt: Intl.DateTimeFormat, at: Date): Record<string, string> {
-  return Object.fromEntries(fmt.formatToParts(at).map((p) => [p.type, p.value]));
+  return Object.fromEntries(fmt.formatToParts(at).map((p) => [p.type, p.type === "year" ? p.value.padStart(4, "0") : p.value]));
 }
 
 /** YYYY-MM-DD of `at` on the workspace clock: the wall date in the zone, or the

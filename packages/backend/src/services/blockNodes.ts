@@ -524,10 +524,21 @@ export function blockQuerySql(params: unknown[], opts: {
 }
 
 /** A recurring task written as a line of a note: the line stands for the occurrence that is current. Lines that point at
- *  `fromTaskId` point at `toTaskId` afterwards: on to the next occurrence when one is made, back when the earlier one is
- *  open again (a line that has moved further on no longer points at `fromTaskId` and is left). Runs in the caller's
- *  transaction; each occurrence keeps its own history. */
-export async function moveTaskLine(workspaceId: string, fromTaskId: string, toTaskId: string): Promise<void> {
-  await db.updateTable("block_nodes").set({ task_id: toTaskId })
-    .where("workspace_id", "=", workspaceId).where("task_id", "=", fromTaskId).execute();
+ *  `fromTaskId` point at `toTaskId` afterwards: on to a later occurrence, or back to an earlier one. A task has one line at
+ *  most: when `toTaskId` already has one, nothing moves. Returns whether a line moved. Runs in the caller's transaction;
+ *  each occurrence keeps its own history. When to move is modules/tasks/currentLine.ts's to say. */
+export async function moveTaskLine(workspaceId: string, fromTaskId: string, toTaskId: string): Promise<boolean> {
+  const taken = await db.selectFrom("block_nodes").select("id").where("workspace_id", "=", workspaceId).where("task_id", "=", toTaskId).executeTakeFirst();
+  if (taken) return false;
+  const moved = await db.updateTable("block_nodes").set({ task_id: toTaskId })
+    .where("workspace_id", "=", workspaceId).where("task_id", "=", fromTaskId).returning("id").execute();
+  return moved.length > 0;
+}
+
+/** For a move no step of a person's asked for (modules/tasks/currentLine.ts settleLines): recorded as an update of both
+ *  tasks, which is what tells the other screens to read them again (services/sync/delta.ts). */
+export async function recordTaskLineMoved(workspaceId: string, fromTaskId: string, toTaskId: string, actor: ActorCtx): Promise<void> {
+  for (const id of [fromTaskId, toTaskId]) {
+    await event(workspaceId, "TASK_UPDATED", "node", id, { line_moved_to: toTaskId }, eventActorType(actor.type), actor.id);
+  }
 }

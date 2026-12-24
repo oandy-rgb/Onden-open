@@ -56,6 +56,7 @@ import { deriving, receivedDerivation } from "./receivedDerivation.js";
 import { HISTORY_LABEL, assertContentCameWithIt, basesNamedBy, checkHistoryItems, contentsBroughtBy, headsNamingBases, storeBases, notesNamedBy, receivedHistoryDigests, tieBases, writeBundleHistory, writeHistoryItems,
   type BundleHistoryReport, type HistoryDigests, type HistoryItem, type HistoryPage, type HistoryScope, type SkippedVersion } from "./historyLayer.js";
 import { config } from "../config.js";
+import { appendAll } from "@onden/markdown/contract";
 
 class JoinRefused extends CodedStatusError {}
 const refuse = (code: string, message: string, status: 400 | 409 | 413 | 422 = 422) => new JoinRefused(status, code, message);
@@ -1628,7 +1629,7 @@ async function takeInbox(workspaceId: string, options: SegmentOptions = {}): Pro
       continue;
     }
     if (!step.report) continue;
-    for (const k of ["events", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices", "followedSpaces"] as const) (total[k] as unknown[]).push(...step.report[k]);
+    for (const k of ["events", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices", "followedSpaces"] as const) appendAll(total[k] as unknown[], step.report[k]);
     total.keptSpaces = step.report.keptSpaces.length ? step.report.keptSpaces : total.keptSpaces;
     for (const k of ["created", "removed", "stored", "structureLines"] as const) total[k] += step.report[k];
     total.segments++;

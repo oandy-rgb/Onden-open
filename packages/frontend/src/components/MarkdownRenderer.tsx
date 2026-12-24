@@ -134,11 +134,18 @@ function mermaidContextDark(): boolean {
   return matchesMedia("(prefers-color-scheme: dark)");
 }
 
-function MermaidBlock({ code }: { code: string }) {
+/** The most an answer's diagram shrinks to fit (its 16px words stay 12px); wider than that, its box scrolls. */
+const ANSWER_DIAGRAM_MIN_SCALE = 0.75;
+
+/** `answer`: an AI wrote it, so a diagram it got wrong shows its source (the answer stays readable) and a wide
+ *  one scrolls in its box, not shrunk to unreadable in the narrow panel. */
+function MermaidBlock({ code, answer }: { code: string; answer: boolean }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
-  const [dark, setDark] = useState(false);
+  // The page's theme from the first draw: mermaid's settings are global, so a light first pass could reach
+  // another diagram's dark one and draw it light.
+  const [dark, setDark] = useState(mermaidContextDark);
   // Track the effective theme so the diagram matches the page, and re-render
   // when it changes (editor theme switch) — the render effect below only
   // re-runs when `code` or `dark` changes.
@@ -151,22 +158,20 @@ function MermaidBlock({ code }: { code: string }) {
     let cancelled = false;
     async function render() {
       if (!ref.current) return;
-      try {
-        const mermaid = (await import("mermaid")).default;
-        // securityLevel:"strict" — the published site is a public surface, so
-        // sanitize diagram labels (no raw HTML / click-binding from source md).
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: dark ? "dark" : "default" });
-        const id = `mermaid-${Math.random().toString(36).slice(2, 9)}`;
-        const { svg } = await mermaid.render(id, code);
-        if (!cancelled && ref.current) ref.current.innerHTML = svg;
-      } catch {
-        if (!cancelled) setFailed(true);
-      }
+      const picture = await import("../lib/drawDiagram")
+        .then((m) => m.drawDiagram(code, { theme: dark ? "dark" : "light" })).catch(() => null);
+      if (cancelled || !ref.current) return;
+      if (!picture) { setFailed(true); return; }
+      ref.current.replaceChildren(picture);
+      if (answer && picture.style.maxWidth) picture.style.minWidth = `${parseFloat(picture.style.maxWidth) * ANSWER_DIAGRAM_MIN_SCALE}px`;
     }
     void render();
     return () => { cancelled = true; };
-  }, [code, dark]);
-  if (failed) return <p className="md-mermaid-error">{t("This diagram has a syntax error and can't be drawn.")}</p>;
+  }, [code, dark, answer]);
+  if (failed) {
+    const sentence = <p className="md-mermaid-error">{t("This diagram can't be drawn.")}</p>;
+    return answer ? <>{sentence}<code className="md-mermaid-source">{code}</code></> : sentence;
+  }
   return <div ref={ref} className="md-mermaid" />;
 }
 
@@ -307,6 +312,9 @@ export type MarkdownRendererProps = {
    *  hundreds render at once (canvas cards), where they stay code. The
    *  published profile draws one only with `stepsView`. */
   steps?: boolean;
+  /** Text an AI wrote (AiAnswer): ```steps draws as a player even in the published reading, and a diagram that
+   *  cannot be drawn shows its source. */
+  aiAnswer?: boolean;
   /** The figure's component, for the published profile (the site renders it
    *  without lazy loading, which a server render cannot wait for). The app
    *  profile loads its own on first use. */
@@ -472,6 +480,7 @@ export default function MarkdownRenderer({
   diagrams: enableMermaid = true,
   diagramFor,
   steps: stepsRequested = true,
+  aiAnswer = false,
   stepsView,
   stepsLabels,
   linkStyle = "editor",
@@ -496,12 +505,12 @@ export default function MarkdownRenderer({
   text.current = children;
   const { needs, loaded, suspense, onMissing } = useMarkdownEnhancers(children, math);
   const linksOn = nodes !== undefined || !!onNavigate;
-  const stepsOn = stepsRequested && (stepsView !== undefined || profile === "app");
+  const stepsOn = stepsRequested && (stepsView !== undefined || profile === "app" || aiAnswer);
   // A step's text is drawn by this same renderer, with the page's links and
   // media, but not as another figure and without task toggles (their index
   // would not match the note's).
   const stepBody = useRef<MarkdownRendererProps | null>(null);
-  stepBody.current = { nodes, from, onNavigate, resolveImage, handwritingAlt, profile, footnoteLabels, queryBlocks, blockAnchors: givenAnchors, math, diagrams: enableMermaid, steps: false, linkStyle, linkHref, static: isStatic, children: "" };
+  stepBody.current = { nodes, from, onNavigate, resolveImage, handwritingAlt, profile, footnoteLabels, queryBlocks, blockAnchors: givenAnchors, math, diagrams: enableMermaid, steps: false, aiAnswer, linkStyle, linkHref, static: isStatic, children: "" };
   const renderStepBody = useCallback((markdown: string) => <MarkdownRenderer {...stepBody.current!}>{markdown}</MarkdownRenderer>, []);
   const figureLabels = useMemo<StepsLabels>(() => stepsLabels ?? {
     prev: t("Previous step"), next: t("Next step"), expand: t("Show all steps"), collapse: t("One step at a time"), count: t("Step {n} of {m}"),
@@ -758,13 +767,13 @@ export default function MarkdownRenderer({
         );
       }
       if (enableMermaid && lang === "mermaid" && isBlock) {
-        return <MermaidBlock code={String(ch).replace(/\n$/, "")} />;
+        return <MermaidBlock code={String(ch).replace(/\n$/, "")} answer={aiAnswer} />;
       }
       return <code className={cls}>{ch}</code>;
     },
     // `![alt](url)`: stable type, props via ImageEnvContext (see MdVideo).
     img: MdImage,
-  }), [onNavigate, nodes, tasks, t, enableMermaid, diagramFor, linkStyle, linkHref, onToggleTask, profile, queryBlocks, isStatic, stepsOn, stepsView, renderStepBody, figureLabels, partLinks]);
+  }), [onNavigate, nodes, tasks, t, enableMermaid, diagramFor, linkStyle, linkHref, onToggleTask, profile, queryBlocks, isStatic, stepsOn, stepsView, renderStepBody, figureLabels, partLinks, aiAnswer]);
 
   const renderWith = (enhancers: MarkdownEnhancers) => {
     const pipeline = ondenMarkdownCore(options, enhancers);

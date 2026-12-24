@@ -31,6 +31,8 @@ export interface FilterClause {
   field: string;
   op: FilterOp;
   value?: string;
+  /** `field` is a note property even when a built-in column has that name. */
+  property?: boolean;
 }
 
 // Range ops → SQL comparator.
@@ -92,9 +94,10 @@ const isDayComparison = (f: FilterClause) => DAY_OPS.has(f.op) && isCalendarDay(
 
 /** A built-in timestamptz column against the workspace day `day`, as a range on
  *  the column itself (so an index on it still serves). The two bounds are bound
- *  parameters, found by localDay.dayStartInstant (DST-safe). */
+ *  parameters, found by localDay.dayStartInstant (DST-safe). 9999-12-31 has no
+ *  next day a date can write (addDays gives five digits): it runs to infinity. */
 function builtInDaySql(column: string, op: FilterOp, day: string, params: unknown[]): string {
-  const at = (d: string) => { params.push(dayStartInstant(d).toISOString()); return `$${params.length}::timestamptz`; };
+  const at = (d: string) => { if (!isCalendarDay(d)) return "'infinity'::timestamptz"; params.push(dayStartInstant(d).toISOString()); return `$${params.length}::timestamptz`; };
   switch (op) {
     case "eq": return `(${column} >= ${at(day)} AND ${column} < ${at(addDays(day, 1))})`;
     case "ne": return `(${column} < ${at(day)} OR ${column} >= ${at(addDays(day, 1))})`;
@@ -117,20 +120,80 @@ const dayValueSql = (alias: string) =>
            WHEN ${alias}.value ~ '${ZONED_RE}' THEN ${sqlLocalDate(`${alias}.value::timestamptz`)}
            ELSE ${sqlWallDate(`${alias}.value::timestamp`)} END END)`;
 
+/** A filter tree whose names are already looked up (matchSql.ts resolveMatch): groups of clauses, and the few
+ *  predicates on `n` that are not a field comparison. */
+export type ResolvedMatch =
+  | FilterClause
+  | { all: ResolvedMatch[] }
+  | { any: ResolvedMatch[] }
+  | { none: ResolvedMatch[] }
+  | { always: boolean }
+  /** Carries one of these tags. */
+  | { tagIds: string[] }
+  /** Is one of these notes. */
+  | { noteIds: string[] }
+  | { changedBy: string; when: "recent" | "last" }
+  /** Changed at or after this instant (ISO), by the change time `published` reads. */
+  | { changedSince: string; published: boolean };
+
+/** When the note `n` last changed, as the app is told it (nodeRowProjection: whole seconds of its newest event). */
+export const CHANGED_AT_SQL = `(SELECT date_trunc('second', max(m.last_event_at)) FROM node_event_meta m WHERE m.node_id = n.id::text)`;
+/** The same as the site's reader is told it: the note's updated_at. */
+export const PUBLISHED_CHANGED_AT_SQL = `date_trunc('milliseconds', n.updated_at)`;
+
+/** One node of a resolved tree as a predicate on `alias`; appends its parameters. */
+function matchNodeSql(match: ResolvedMatch, params: unknown[], alias: string): string {
+  const join = (items: ResolvedMatch[], op: "AND" | "OR", empty: string): string =>
+    items.length === 0 ? empty : `(${items.map((item) => matchNodeSql(item, params, alias)).join(` ${op} `)})`;
+  if ("field" in match) {
+    const where: string[] = [];
+    appendFilterClauses([match], where, params, alias);
+    return where[0]!;
+  }
+  if ("all" in match) return join(match.all, "AND", "TRUE");
+  if ("any" in match) return join(match.any, "OR", "FALSE");
+  // A comparison with a missing value is unknown in SQL; inside NOT it has to read as false, as the app reads it.
+  if ("none" in match) return `NOT COALESCE(${join(match.none, "OR", "FALSE")}, FALSE)`;
+  if ("always" in match) return match.always ? "TRUE" : "FALSE";
+  if ("tagIds" in match) {
+    params.push(match.tagIds);
+    return `EXISTS (SELECT 1 FROM node_tags nt WHERE nt.node_id = ${alias}.id AND nt.tag_id = ANY($${params.length}::uuid[]))`;
+  }
+  if ("noteIds" in match) {
+    params.push(match.noteIds);
+    return `${alias}.id = ANY($${params.length}::uuid[])`;
+  }
+  if ("changedBy" in match) {
+    params.push(match.changedBy);
+    const who = `$${params.length}::text`;
+    return match.when === "recent"
+      ? `EXISTS (SELECT 1 FROM node_event_meta m WHERE m.node_id = ${alias}.id::text
+           AND m.last_event_at > now() - interval '30 days' AND lower(m.actor_id) = lower(${who}))`
+      : `COALESCE((SELECT m.actor_id FROM node_event_meta m WHERE m.node_id = ${alias}.id::text
+           ORDER BY m.last_event_at DESC LIMIT 1), '') = ${who}`;
+  }
+  params.push(match.changedSince);
+  return `COALESCE(${match.published ? PUBLISHED_CHANGED_AT_SQL : CHANGED_AT_SQL} >= $${params.length}::timestamptz, FALSE)`;
+}
+
 /**
  * Append parameterised WHERE conditions for `filters` onto `where`/`params`,
  * against content_nodes aliased as `alias`. Mutates both arrays.
  */
 export function appendFilterClauses(
-  filters: FilterClause[],
+  filters: ResolvedMatch[],
   where: string[],
   params: unknown[],
   alias: string,
 ): void {
   for (const f of filters) {
+    if (!("field" in f)) {
+      where.push(matchNodeSql(f, params, alias));
+      continue;
+    }
     // "Manual order" (sort_order, the name saved views keep) is the order key now, compared as text by byte.
-    const key = f.field === "sort_order" ? "order_key" : f.field;
-    if (BUILT_IN_FIELDS.has(f.field)) {
+    const key = f.field === "sort_order" && !f.property ? "order_key" : f.field;
+    if (!f.property && BUILT_IN_FIELDS.has(f.field)) {
       const typed = TYPED_BUILT_INS[key];
       if (typed && TYPED_OPS.has(f.op) && !typed.accepts(f.value ?? "")) {
         // A value the column's type cannot take (a date still being typed in

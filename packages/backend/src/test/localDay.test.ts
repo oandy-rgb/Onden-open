@@ -52,6 +52,18 @@ describe("localDayId", () => {
     expect(localDayId(new Date("2026-10-12T15:59:59Z"))).toBe("2026-10-12"); // 23:59:59 on the 12th
   });
 
+  it("a year before 1000 is still a four-digit day, and its start can be found", async () => {
+    const { localDayId, dayStartInstant, setDayClock } = await load<typeof import("../localDay.js")>("", "../localDay.js");
+    for (const [timeZone, dayStartHour] of [["Asia/Taipei", 4], ["America/Los_Angeles", 6], ["UTC", 0]] as const) {
+      setDayClock({ timeZone, dayStartHour });
+      for (const day of ["0100-01-01", "0999-01-01", "0999-12-31", "1000-01-01"]) {
+        const start = dayStartInstant(day);
+        expect(localDayId(start), `${timeZone} ${dayStartHour} ${day}`).toBe(day);
+        expect(localDayId(new Date(start.getTime() - 1)) < day, `${timeZone} ${dayStartHour} before ${day}`).toBe(true);
+      }
+    }
+  });
+
   it("follows a changed clock at once, with no restart", async () => {
     const { localDayId, setDayClock } = await load<typeof import("../localDay.js")>("", "../localDay.js");
     const at = new Date("2026-10-12T20:00:00Z");

@@ -49,7 +49,7 @@ pull; backup 20260103T000000Z; pull
 grep -rqa "notes of\|files of" "$work/copies" && fail "readable text on this computer"
 "$here/pull-backup.sh" check "$work/key" > /dev/null || fail "the key does not open the copies"
 "$here/pull-backup.sh" check "$work/other" > /dev/null 2>&1 && fail "another key opens the copies"
-age -d -i "$work/key" "$work/copies/20260103T000000Z/onden-20260103T000000Z.sql.gz.age" | gunzip | grep -qx "notes of 20260103T000000Z" || fail "not the same backup"
+age -d -i "$work/key" "$work/copies/20260103T000000Z/onden-20260103T000000Z.sql.gz.age" | gunzip | grep -x "notes of 20260103T000000Z" > /dev/null || fail "not the same backup"
 
 "$here/pull-backup.sh" check <(cat "$work/key") > /dev/null || fail "check does not take the key from a pipe"
 ONDEN_BACKUP_COPIES_KEEP=0 pull && fail "agreed to keep nothing"

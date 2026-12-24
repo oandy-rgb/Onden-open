@@ -279,6 +279,85 @@ jobs:
           ONDEN_REQUIRE_LEAN: "1"
         run: npm run test:lean
 
+  # Eg-walker against the official implementations (owner, 2026-12-24: 「Eg-walker加入隨機測試 每次ci跑對照」; proposal
+  # docs/architecture/proposals/eg-walker-step2-2026-12-20.md §3.6). Every run that runs anything: each PR, main, the public
+  # repository's branches, a manual or scheduled run (those two do ten times the histories). It does not take the receipt: new
+  # random histories each time are the point. The comparison's packages come from the bench's own lock file, installed only here.
+  # The public traces have no licence file, so they are downloaded (pinned commit, pinned hash) and cached, never committed; a
+  # download that fails says so (exit 75) and is not a wrong result. A red is a finding: replay it with the printed command.
+  eg-walker-compare:
+    name: Eg-walker compare — official implementations
+    runs-on: ubuntu-24.04
+    if: >-
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
+      (github.event_name == 'workflow_dispatch' && inputs.extended != 'bench') ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.repository_id == '1458528879'))
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            docs/research/eg-walker-bench/bench/package-lock.json
+
+      - name: Install the comparison's packages (the bench's own lock file)
+        id: bench
+        working-directory: docs/research/eg-walker-bench/bench
+        run: npm ci
+
+      - name: Random concurrent histories (our engine, the reference, diamond-types)
+        working-directory: docs/research/eg-walker-bench/bench
+        env:
+          PRODUCT_N_FACTOR: ${{ github.event_name == 'workflow_dispatch' && '10' || '1' }}
+        run: npm run test:compare
+
+      - name: Cache the public editing traces
+        if: ${{ !cancelled() && steps.bench.outcome == 'success' }}
+        uses: actions/cache@v4
+        with:
+          path: docs/research/eg-walker-bench/bench/data
+          key: eg-walker-traces-${{ hashFiles('docs/research/eg-walker-bench/bench/scripts/fetch-data.sh') }}
+
+      - name: Download the public editing traces (a red here is the download, not a result)
+        id: traces
+        if: ${{ !cancelled() && steps.bench.outcome == 'success' }}
+        working-directory: docs/research/eg-walker-bench/bench
+        run: bash scripts/fetch-data.sh
+
+      - name: Public traces and fixed examples
+        if: ${{ !cancelled() && steps.traces.outcome == 'success' }}
+        working-directory: docs/research/eg-walker-bench/bench
+        run: npm run test:traces
+
+      # The bench's other tests (tie order, conflict model, the prototype against the reference), on fresh seeds. Two of them
+      # load product code that imports the built packages.
+      - name: Build what the bench's other tests load
+        id: built
+        if: ${{ !cancelled() && steps.bench.outcome == 'success' }}
+        run: |
+          npm ci
+          npm run build -w packages/markdown
+          npm run build -w packages/contract
+
+      - name: The bench's prototype tests
+        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+        working-directory: docs/research/eg-walker-bench/bench
+        run: npm test
+
+      - name: The bench's tie-order properties
+        if: ${{ !cancelled() && steps.traces.outcome == 'success' }}
+        working-directory: docs/research/eg-walker-bench/bench
+        run: npm run test:tiebreak
+
+      - name: The bench's conflict-model properties
+        if: ${{ !cancelled() && steps.bench.outcome == 'success' }}
+        working-directory: docs/research/eg-walker-bench/bench
+        run: npm run test:conflict
+
   pairing-relay:
     name: Pairing and relay — typecheck · unit
     runs-on: ubuntu-24.04
@@ -596,7 +675,7 @@ jobs:
     name: Restore scripts — compose · pg_dump -Fc · PG 18 + pgroonga
     runs-on: ubuntu-24.04
     if: github.event_name == 'workflow_dispatch' && inputs.extended != 'bench'
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
@@ -621,6 +700,10 @@ jobs:
 
       - name: Sealed copies on one's own computer (scripts/pull-backup-selftest.sh)
         run: sudo apt-get install -y -q age && bash scripts/pull-backup-selftest.sh
+
+      # Installs and builds inside a throw-away Docker-in-Docker "server", backs it up, destroys it and rescues a second one.
+      - name: Rescue onto a new machine, the whole way (scripts/rescue-selftest.sh)
+        run: bash scripts/rescue-selftest.sh
 
       # The drill runs pg_dump / pg_restore on the host: they must be the server's major version (18), which the runner does not ship.
       - name: PostgreSQL 18 client tools
@@ -1167,6 +1250,9 @@ jobs:
       - name: Diagram layout in a real browser
         if: matrix.part == 'pages' && (success() || failure())
         run: node packages/frontend/e2e/diagrams/check.mjs "$RUNNER_TEMP/diagrams.png"
+      - name: A diagram loads nothing from outside (real browser)
+        if: matrix.part == 'pages' && (success() || failure())
+        run: node packages/frontend/e2e/diagrams/safety.mjs
       # The browser version as one of the owner's devices (transport batch 11): its own build with the switch on, against a centre process
       - name: Browser version as a device (pair, join, exchange, a tab killed midway)
         if: matrix.part == 'features' && (success() || failure())
@@ -1422,7 +1508,7 @@ jobs:
   scheduled-report:
     name: Scheduled — report
     runs-on: ubuntu-24.04
-    needs: [receipt, guard, screens, repeat-changed, pairing-relay, backend, backend-unit, mutation-gate, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-db-faults, scheduled-weekly, scheduled-bench, scheduled-lean, lean-changed]
+    needs: [receipt, guard, screens, repeat-changed, pairing-relay, backend, backend-unit, mutation-gate, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-db-faults, scheduled-weekly, scheduled-bench, scheduled-lean, lean-changed, eg-walker-compare]
     # extended=bench is a hand-started measurement for the budgets, not the scheduled record: its result is the bench job itself.
     if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && inputs.extended != 'bench' && github.repository_id == '1458528879'
     permissions:

@@ -33,7 +33,28 @@ export type QuerySource =
 
 /** One comparison: `field` is a built-in column (BUILT_IN_FIELDS) or a property name. */
 export type QueryFilter = { field: string; op: FilterOpName; value?: string };
-export type QuerySort = { field: string; dir: "asc" | "desc" };
+/** `of` reads the sort the way an onden-base block does, comparing text by code point: `property` is the note's property
+ *  of that name even when a built-in column shares it; `file` is one of QUERY_FILE_SORTS (the note itself). */
+export type QuerySort = { field: string; dir: "asc" | "desc"; of?: "property" | "file" };
+export const QUERY_FILE_SORTS = ["name", "id", "size", "mtime", "tags", "links"] as const;
+
+/** A filter tree (what an onden-base block can say and the flat `filters` cannot). `property` always means the note's
+ *  property, never a built-in column. */
+export type QueryMatch =
+  | { all: QueryMatch[] }
+  | { any: QueryMatch[] }
+  /** None of them holds. */
+  | { none: QueryMatch[] }
+  | { always: boolean }
+  /** A member of any tag with one of these names (as the `tagNamed` source). */
+  | { tagNamed: string[] }
+  | { property: string; op: FilterOpName; value: string }
+  /** One of the note's [[links]] reaches a note this name names (or names it while there is no such note). */
+  | { linksTo: string }
+  /** Someone with this actor id changed the note in the last 30 days (`recent`), or was the last to (`last`). */
+  | { changedBy: string; when: "recent" | "last" }
+  /** Changed at or after this date or time; a bare date is the workspace's day. */
+  | { changedSince: string };
 /** Offset paging: `limit` rows starting at row `offset` (0-based). */
 export type QueryPage = { limit: number; offset: number };
 
@@ -41,6 +62,8 @@ export type WorkspaceQuery = {
   source: QuerySource;
   /** All must hold (AND). */
   filters: QueryFilter[];
+  /** Must hold too. */
+  match?: QueryMatch;
   /** In order; empty = by title, then id. Equal keys always end on the id, so pages neither repeat nor skip. */
   sorts: QuerySort[];
   page: QueryPage;
@@ -59,7 +82,7 @@ export type QueryProblem =
 export function parseWorkspaceQuery(input: unknown): { ok: true; query: WorkspaceQuery } | { ok: false; problem: QueryProblem; detail: string } {
   const bad = (problem: QueryProblem, detail: string) => ({ ok: false as const, problem, detail });
   if (!isRecord(input)) return bad("not_an_object", "query");
-  const extra = Object.keys(input).find((k) => !["source", "filters", "sorts", "page"].includes(k));
+  const extra = Object.keys(input).find((k) => !["source", "filters", "match", "sorts", "page"].includes(k));
   if (extra !== undefined) return bad("unknown_key", extra);
 
   const source = readSource(input.source);
@@ -78,17 +101,56 @@ export function parseWorkspaceQuery(input: unknown): { ok: true; query: Workspac
   const sorts: QuerySort[] = [];
   if (!Array.isArray(input.sorts)) return bad("bad_sort", "sorts");
   for (const [i, s] of input.sorts.entries()) {
-    if (!isRecord(s) || !onlyKeys(s, ["field", "dir"]) || typeof s.field !== "string" || s.field === "" || (s.dir !== "asc" && s.dir !== "desc")) {
+    if (!isRecord(s) || !onlyKeys(s, ["field", "dir", "of"]) || typeof s.field !== "string" || s.field === "" || (s.dir !== "asc" && s.dir !== "desc")
+      || (s.of !== undefined && s.of !== "property" && !(s.of === "file" && (QUERY_FILE_SORTS as readonly string[]).includes(s.field)))) {
       return bad("bad_sort", `sorts[${i}]`);
     }
-    sorts.push({ field: s.field, dir: s.dir });
+    sorts.push({ field: s.field, dir: s.dir, ...(s.of === undefined ? {} : { of: s.of }) });
+  }
+
+  let match: QueryMatch | undefined;
+  if (input.match !== undefined) {
+    const read = readMatch(input.match, 0);
+    if (!read) return bad("bad_filter", "match");
+    match = read;
   }
 
   const page = input.page;
   if (!isRecord(page) || !onlyKeys(page, ["limit", "offset"]) || !isWhole(page.limit, 1, QUERY_PAGE_MAX) || !isWhole(page.offset, 0, QUERY_OFFSET_MAX)) {
     return bad("bad_page", "page");
   }
-  return { ok: true, query: { source, filters, sorts, page: { limit: page.limit as number, offset: page.offset as number } } };
+  return { ok: true, query: { source, filters, ...(match ? { match } : {}), sorts, page: { limit: page.limit as number, offset: page.offset as number } } };
+}
+
+/** Deepest tree a spec may hold. */
+const MATCH_DEPTH_MAX = 20;
+
+function readMatch(m: unknown, depth: number): QueryMatch | null {
+  if (!isRecord(m) || depth > MATCH_DEPTH_MAX) return null;
+  for (const group of ["all", "any", "none"] as const) {
+    if (!(group in m)) continue;
+    const items = m[group];
+    if (!onlyKeys(m, [group]) || !Array.isArray(items)) return null;
+    const read = items.map((i) => readMatch(i, depth + 1));
+    return read.every((i) => i !== null) ? { [group]: read } as QueryMatch : null;
+  }
+  if ("always" in m) return onlyKeys(m, ["always"]) && typeof m.always === "boolean" ? { always: m.always } : null;
+  if ("tagNamed" in m) {
+    return onlyKeys(m, ["tagNamed"]) && Array.isArray(m.tagNamed) && m.tagNamed.every((n) => typeof n === "string")
+      ? { tagNamed: [...m.tagNamed as string[]] } : null;
+  }
+  if ("property" in m) {
+    return onlyKeys(m, ["property", "op", "value"]) && typeof m.property === "string" && m.property !== ""
+      && (FILTER_OP_NAMES as readonly unknown[]).includes(m.op) && typeof m.value === "string"
+      ? { property: m.property, op: m.op as FilterOpName, value: m.value } : null;
+  }
+  if ("linksTo" in m) return onlyKeys(m, ["linksTo"]) && typeof m.linksTo === "string" ? { linksTo: m.linksTo } : null;
+  if ("changedBy" in m) {
+    return onlyKeys(m, ["changedBy", "when"]) && typeof m.changedBy === "string" && (m.when === "recent" || m.when === "last")
+      ? { changedBy: m.changedBy, when: m.when } : null;
+  }
+  if ("changedSince" in m) return onlyKeys(m, ["changedSince"]) && typeof m.changedSince === "string" ? { changedSince: m.changedSince } : null;
+  return null;
 }
 
 function readSource(s: unknown): QuerySource | null {

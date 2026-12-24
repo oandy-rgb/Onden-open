@@ -8,6 +8,7 @@
 // of the text from every `[[` of a run, so one pasted body of `[[[[…` froze
 // the tab for seconds (backend test/bodyParsersLinear.test.ts times them).
 
+import { isTag } from "./sharedContract.js";
 import { parseInkRegion } from "./inkRegion.js";
 import { nodeRefId } from "./nodeRef.js";
 import { linkSlug } from "./slug.js";
@@ -147,6 +148,24 @@ export function linkNamesNote(
   return wikilinkNames(target).some((name) => title === name
     || (note.slug != null && note.slug === linkSlug(name))
     || aliases.includes(name));
+}
+
+/** `[[body]]` as a Postgres regular expression (group 1: the body), for a query that reads a note's links in SQL. */
+export const WIKILINK_SQL_PATTERN = String.raw`\[\[([^\]\n]+)\]\]`;
+
+/** A note or tag a link can reach. */
+export type LinkTargetNote = { title: string; slug?: string | null; aliases?: readonly string[]; node_type?: string; space_id?: string | null };
+
+/** Whether one of `from`'s [[links]] reaches a note `name` names, or names `name` while it reaches none (a dangling
+ *  link still links by name). `targets`: the notes and tags `name` names that the reader has. A link reaches a note of
+ *  its own space, and a tag anywhere; a space unknown on either side is not compared. */
+export function noteLinksTo(from: { markdown: string; space_id?: string | null }, name: string, targets: readonly LinkTargetNote[]): boolean {
+  if (!from.markdown.includes("[[")) return false;
+  const reaches = (body: string, t: LinkTargetNote) => linkNamesNote(body, t)
+    && (isTag(t) || from.space_id === undefined || t.space_id === undefined || (t.space_id ?? null) === (from.space_id ?? null));
+  const dangling = !targets.some((t) => reaches(name, t));
+  return wikilinkBodies(from.markdown).some((body) =>
+    targets.some((t) => reaches(body, t)) || (dangling && linkNamesNote(body, { title: name })));
 }
 
 /** One character of a tag name: a letter, mark or digit of any script

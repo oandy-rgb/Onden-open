@@ -29,6 +29,7 @@ import { normalizeText } from "./word.js";
 import { cutToGraphemes } from "./graphemes.js";
 import { dedent } from "./embedExtract.js";
 import type { Root, RootContent } from "mdast";
+import { appendAll } from "./appendAll.js";
 
 /** The most characters of a block a child's title takes. */
 const TITLE_MAX = 50;
@@ -381,7 +382,7 @@ function codeRanges(markdown: string): Array<[number, number]> {
     if (node.type === "code" || node.type === "inlineCode" || node.type === "math" || node.type === "inlineMath") {
       ranges.push([node.position!.start.offset! + offset, node.position!.end.offset! + offset]);
     } else if ("children" in node) {
-      stack.push(...(node.children as RootContent[]));
+      appendAll(stack, node.children as RootContent[]);
     }
   }
   return ranges;

@@ -531,7 +531,8 @@ export async function removeMyDevice(actor: ActorCtx, id: string): Promise<{ rem
 /** The owner's devices, as one of them asks (its credential: `peer`).
  *    const devices = await listMyDevicesForDevice(peer) */
 export async function listMyDevicesForDevice(peer: PeerCtx): Promise<PeerDevice[]> {
-  return listMyDevices(await ownerOf(peer.workspaceId));
+  const devices = await listMyDevices(await ownerOf(peer.workspaceId));
+  return devices.map((device) => (device.id === peer.peerId ? { ...device, self: true as const } : device));
 }
 
 /** Remove device `id` for the owner, as one of their devices asks: `password` is the owner's password on this server (a wrong one is 403

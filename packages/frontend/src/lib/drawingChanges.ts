@@ -58,6 +58,7 @@ export function announceDrawingChangesOf(delta: {
     const id = String(row.node_id);
     if (row.key === "ink_data" || row.key === "page_text" || row.key === "page_images") ids.add(id);
     else if ((row.key === "note_ink" || row.key === "note_pages") && typeof row.value === "string") {
+      ids.add(id);
       handwriting.set(id, { ...handwriting.get(id), [row.key === "note_ink" ? "ink" : "pages"]: row.value });
     }
   }

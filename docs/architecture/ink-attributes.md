@@ -1,7 +1,7 @@
 # 筆跡存在哪個屬性（`ink_data`、`board_ink`）
 
-> 狀態：現行（最後確認 2026-12-02）
-> 涵蓋：packages/markdown/src/sharedContract.ts, packages/frontend/src/lib/data/inkWriter.ts, packages/frontend/src/lib/ink/store.ts, packages/backend/src/services/attributeWrites.ts, packages/backend/src/services/history/bodyEvents.ts, packages/backend/src/services/history/inkChanges.ts
+> 狀態：現行（最後確認 2026-12-23）
+> 涵蓋：packages/markdown/src/sharedContract.ts, packages/frontend/src/lib/data/inkWriter.ts, packages/frontend/src/lib/ink/store.ts, packages/backend/src/services/attributeWrites.ts, packages/backend/src/services/history/bodyEvents.ts, packages/backend/src/services/history/inkChanges.ts, packages/markdown/src/noteHandwriting.ts
 
 一篇筆記最多有三份筆跡，各有自己的屬性，格式與寫入路徑相同、用途不同（第三份 `note_ink` 是 2026-11-12 加的「手寫」分頁，見文末）：
 
@@ -43,6 +43,25 @@
 `note_ink` 不含 PDF 的檔案身分。讀回的清單證實同一個頁鍵前綴換了 PDF 時，舊書停止寫入。若仍有未送的筆畫，`keepReplacedPdfInk(nodeId, doc, reason)`
 把原書的完整筆跡交給 `preserveDirectRejection`，使用者能從復原區取回。這份副本不送出、不進離線佇列、不更新鏡像；已經送出或在佇列裡的寫入仍由原本的保存流程處理。
 
+## 「這則筆記有哪些手寫頁、能不能公開」只問一個地方
+答案只在 `@onden/markdown` 的 `noteHandwriting.ts`，不自己讀 `ink_data`／`note_ink`；後端用 `services/noteHandwriting.ts` 取出它要的屬性與分頁紀錄。
+擁有者 2026-12-23 [決定](https://github.com/oandy-rgb/Onden/pull/2482#issuecomment-7998406228) 的公開規則都在這裡：
+
+- `noteHandwriting`：可以離開筆記自己編輯器的手寫。網站只問這個（筆記自己的頁面、整則嵌入、引用一塊都一樣），App 的整則嵌入、複習卡、
+  改分頁前的提醒也問它。
+  網站畫得出什麼也在這裡：`siteRegionPicture`（引用一塊：筆跡、圖形、打字框，不畫圖片層 `page_images`）與 `siteShowsHandwriting`。
+  - 舊形狀 `ink_data`（不是 PDF 的外殼）照舊算。
+  - 沒有 `ink_data`：只有**一打開就是手寫**的筆記（分頁列上第一個顯示的分頁是「手寫」，順序同分頁列：`byPinThenName`，同序號比名稱的字碼、不看語系；
+    有「先開」的白板就不算；白板上有卡片、卻沒有分頁紀錄時，白板排第一，也不算）。打字筆記旁另加的「手寫」分頁是草稿紙，引用它的某一頁，網站也不畫。
+  - 頁面清單裡有 PDF 就是 PDF 筆記：一頁都不算，插在 PDF 前面的空白頁也不算。
+- `pageHandwriting`：只給 App 裡的引用一塊（看的人本來就讀得到那則筆記），清單上的任何空白頁都畫。
+
+改分頁（拖動、選單左右移、改名、移除「內容」或其他分頁）或刪掉 PDF 頁會讓手寫新變成公開時，先問一句（`lib/handwritingPublic.ts`）。條件：改完
+`noteHandwriting` 從沒有變有、網站畫得出東西（`siteShowsHandwriting`）、網站現在會帶這則（`GET /api/site/carries/:nodeId`：自己是公開頁，
+或被公開頁嵌入／引用；問不到就當作會）。這台看不到筆跡、伺服器又答不出有沒有時（離線、有寫入還沒送出），照樣問。
+匯入的 Excalidraw 繪圖用同一個模組的 `drawingAsPagedNote` 建成一頁的手寫筆記；「新增」與「插入 › 手寫頁」用 `lib/createKinds` 的 `handwrittenNote`。
+下表是 2026-11 拆 `board_ink` 時的判定紀錄；上面這一節是現況。
+
 ## 每一處 `ink_data` 是改還是不用改
 
 | 位置 | 判定 | 理由 |
@@ -55,7 +74,7 @@
 | 前端 `lib/data/patchedBody.ts` | 改 | `value_patch`／`base_value` 的路徑正規式用 `INK_PAGE_ATTRS` |
 | 前端 `lib/data/propertyWriter.ts` | 改 | 還原衝突後不把筆跡放進筆記清單的記憶體 attrs（兩個鍵都是） |
 | 前端 `lib/localDbWorker.ts`（兩處） | 改 | 筆跡不載進記憶體 attrs map、分頁載入跳過 `board_ink` |
-| 前端 `lib/createKinds.ts` | 不用改 | 「手寫筆記」建立時寫 `ink_data`，正是手寫頁 |
+| 前端 `lib/createKinds.ts` | 不用改 | 當時「手寫筆記」建立時寫 `ink_data`，正是手寫頁（2026-12-06 起新的手寫筆記改成「手寫」分頁形狀：`note_pages`＋`note_ink`，不再寫 `ink_data`） |
 | 前端 `lib/embedSources.ts`、`lib/embeds.ts` | 不用改 | `![[手寫]]` 嵌入只畫手寫頁；白板筆層不是可嵌入的「圖」 |
 | 前端 `components/CanvasInkLayer.tsx` | 改 | 讀寫 `board_ink` |
 | 前端 `components/OverviewEditor.tsx`、`InkNodeView.tsx`、`PdfNodeView.tsx` | 不用改 | 只認 `ink_data`（這正是修正） |

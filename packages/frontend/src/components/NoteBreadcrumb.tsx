@@ -4,17 +4,17 @@ import { useT } from "../lib/i18n";
 import { collapseAncestors } from "../lib/noteLocation";
 import { Menu, MenuItem, Popover, usePopover, Pressable, keepFocus } from "./ui";
 import { lazyWithReload } from "../lib/lazyWithReload";
-import { loadParentPicker } from "./lateShell";
+import { loadNoteParentPicker } from "./lateShell";
 import { displayTitle } from "../lib/noteLabel";
 import "./NoteBreadcrumb.css";
 
-const ParentPicker = lazyWithReload(loadParentPicker);
+const NoteParentPicker = lazyWithReload(loadNoteParentPicker);
 
 // Where the open note sits, at the left of the note's top row: the ancestors
 // only (each opens that note; the note itself is the title right below), then
 // — for someone who can edit — "Move…", a quiet word that shows when the row
-// is hovered or focused. It opens the shared parent picker (the placement
-// rules in lib/data/placement.ts are applied inside it). This is the one place
+// is hovered or focused. It opens the place picker over the note's own space
+// (NoteParentPicker; the placement rules are lib/data/placement.ts). This is the one place
 // the parent is shown and changed. The picker floats over the page (Popover:
 // above the content, flips and shrinks near the screen edge, closes on an outside
 // press or Esc). It is not inline: the editor column is a height-capped flex
@@ -105,8 +105,8 @@ export default function NoteBreadcrumb({ node, ancestors, nodes, canEdit, onOpen
       {canMove && picking && (
         <Popover popover={picker} label={ancestors.length > 0 ? t("Move…") : t("Set parent")} className="breadcrumb-picker">
           <Suspense fallback={null}>
-            <ParentPicker node={node} nodes={nodes}
-              onPick={(parentId) => { if (parentId !== (node.parent_id ?? null)) onAssignGroup(node.id, parentId); }}
+            <NoteParentPicker node={node} nodes={nodes}
+              onPick={(parentId) => onAssignGroup(node.id, parentId)}
               onClose={() => setPickingFor(null)} />
           </Suspense>
         </Popover>

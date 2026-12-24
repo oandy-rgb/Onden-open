@@ -31,6 +31,7 @@ vi.mock("../lib/localDb", () => ({
 }));
 
 import { ApiError } from "../lib/api";
+import { setOnline } from "../lib/appStore";
 import { flushPendingWrites, submitWrite, stopWriteRetry } from "../lib/data/writeQueue";
 import { serverTruth } from "../lib/data/serverTruthLoad";
 
@@ -153,6 +154,21 @@ describe("a queued write while the browser is online", () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(sent()).toBe(1);
     expect(queue.rows).toHaveLength(1);
+  });
+
+  // Nothing else is told to drain here: in the app a sync() follows the flip, but it returns the pass already running,
+  // which may be past its drain.
+  it("queued while the app counted itself offline, is sent when the app counts itself online again", async () => {
+    apiMock.mockResolvedValue({ ok: true });
+    setOnline(false);
+    const result = await submitWrite({ method: "PUT", path: "/api/nodes/a/tags/t", body: "{}", online: false });
+    expect(result.status).toBe("queued");
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(sent()).toBe(0);
+    setOnline(true);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(sent()).toBe(1);
+    expect(queue.rows).toHaveLength(0);
   });
 
   it("a person's sign-in problem (401) is not retried on a timer", async () => {

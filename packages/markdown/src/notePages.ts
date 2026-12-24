@@ -539,11 +539,12 @@ export function mergeNotePages(base: string | null, incoming: string, current: s
   return { merged, clean };
 }
 
-// ── A PDF note: the one definition ─────────────────────────────────────────
-// docs/architecture/proposals/pdf-pages-in-note-2026-11-16.md §0, 2.5, 4.1, 4.5. A note whose pages are a PDF has its pages in
-// `note_pages`, the PDF's text in `pdf_text` (never the body), a 「手寫」 tab named "PDF" first among its tabs, and a record of its
-// 「內容」 tab after it, hidden unless the note has text of its own. A note made from an uploaded PDF and an older PDF note converted
-// on the server (services/pdfPageConversion.ts) both come out of pdfNoteShape: there is no second description of the shape.
+// ── A note whose pages are its 「手寫」 tab: the one definition ───────────────
+// docs/architecture/proposals/pdf-pages-in-note-2026-11-16.md §0, 2.5, 4.1, 4.5, §9 answer 2. A note that starts as pages — a PDF,
+// or a notebook started from 「新增 › 筆記 › 手寫」 — has its pages in `note_pages`, a 「手寫」 tab first among its tabs, and a record
+// of its 「內容」 tab after it, hidden unless the note has text of its own. A PDF's text is in `pdf_text` (never the body). A note made
+// from an uploaded PDF, an older PDF note converted on the server (services/pdfPageConversion.ts) and a new handwritten note all come
+// out of pagedNoteShape: there is no second description of the shape.
 
 /** The name of a PDF note's 「手寫」 tab, fixed when the note is made (§9 answer 2): a person may rename it. */
 const PDF_TAB_NAME = "PDF";
@@ -551,7 +552,7 @@ const PDF_TAB_NAME = "PDF";
 const CONTENT_TAB_RECORD_NAME = "Content";
 
 /** A tab record of the shape, as a note view stores it (`collection_views` / function_refs). */
-interface PdfNoteTab {
+interface PagedNoteTab {
   layout: typeof HANDWRITING_LAYOUT | typeof CONTENT_LAYOUT;
   name: string;
   /** Only on a hidden 「內容」: a tab without it keeps the defaults. */
@@ -559,18 +560,36 @@ interface PdfNoteTab {
   pin_order: number;
 }
 
-export interface PdfNoteShape {
-  /** The attributes to set, in this order. `pdf_lines` is left out when no page was read, `pdf_text` when there is no text. */
-  attributes: Array<{ key: typeof NOTE_PAGES_ATTR | typeof PDF_LINES_ATTR | typeof PDF_TEXT_ATTR; value: string }>;
+interface PagedNoteShape<Key extends string = typeof NOTE_PAGES_ATTR> {
+  /** The attributes to set, in this order. */
+  attributes: Array<{ key: Key; value: string }>;
   /** The tab records, first tab first. */
-  tabs: PdfNoteTab[];
+  tabs: PagedNoteTab[];
 }
 
-/** The shape of a PDF note. `pages`: its page list (a new upload: one run with a minted id, mintPageId; a note made before
- *  `note_pages`: pagesFromPdfUrl, whose keys are the `pdf:<n>` its strokes are stored under). `pdfText`: the text of its pages by
- *  page key (a key may also be a run's id: the text of the whole run when its pages were not read one by one) — or `pdfLines`, the
- *  pages' lines with where they are, from which `pdf_text` is derived (pdfTextsFromLines; the two are not given together).
- *  `showContent`: the note has text of its own, so its 「內容」 tab stays shown, second (§4.5: a person's own text is never tucked away).
+/** The shape of a note whose pages are its 「手寫」 tab. `tabName`: that tab's name, decided when the note is made and not changed
+ *  after (§9 answer 2). `pages`: its page list. `showContent`: the note has text of its own, so its 「內容」 tab stays shown,
+ *  second (§4.5: a person's own text is never tucked away).
+ *  A new handwritten note: one blank page (insertBlankPage on an empty list: its key minted, never the older notebook's `page`),
+ *  no 「內容」 tab until the person adds it back.
+ *    const shape = pagedNoteShape({ tabName: "手寫", pages: insertBlankPage({ version: 1, runs: [] }, "end")!.pages, showContent: false }); */
+export function pagedNoteShape({ tabName, pages, showContent }: { tabName: string; pages: NotePages; showContent: boolean }): PagedNoteShape {
+  return {
+    attributes: [{ key: NOTE_PAGES_ATTR, value: encodeNotePages(pages) }],
+    tabs: [
+      { layout: HANDWRITING_LAYOUT, name: tabName, pin_order: 0 },
+      { layout: CONTENT_LAYOUT, name: CONTENT_TAB_RECORD_NAME, pin_order: 1, ...(showContent ? {} : { layout_config: { hidden: true as const } }) },
+    ],
+  };
+}
+
+export type PdfNoteShape = PagedNoteShape<typeof NOTE_PAGES_ATTR | typeof PDF_LINES_ATTR | typeof PDF_TEXT_ATTR>;
+
+/** A PDF note: pagedNoteShape with its tab named 「PDF」, plus the PDF's text. `pages`: its page list (a new upload: one run with a
+ *  minted id, mintPageId; a note made before `note_pages`: pagesFromPdfUrl, whose keys are the `pdf:<n>` its strokes are stored
+ *  under). `pdfText`: the text of its pages by page key (a key may also be a run's id: the text of the whole run when its pages were
+ *  not read one by one) — or `pdfLines`, the pages' lines with where they are, from which `pdf_text` is derived (pdfTextsFromLines;
+ *  the two are not given together). `pdf_lines` is left out when no page was read, `pdf_text` when there is no text.
  *    const shape = pdfNoteShape({ pages: pagesFromPdfUrl(url), pdfText: { pdf: text }, showContent: false });
  *    const shape = pdfNoteShape({ pages, pdfLines: { "r1:1": { source: "pdf", lines } }, showContent: false }); */
 export function pdfNoteShape({ pages, pdfText, pdfLines, showContent }: { pages: NotePages; showContent: boolean } & (
@@ -578,15 +597,13 @@ export function pdfNoteShape({ pages, pdfText, pdfLines, showContent }: { pages:
 )): PdfNoteShape {
   const texts = Object.entries(pdfLines ? pdfTextsFromLines(pdfLines) : pdfText!).filter(([, text]) => text.trim() !== "");
   const read = pdfLines && Object.keys(pdfLines).length > 0;
+  const shape = pagedNoteShape({ tabName: PDF_TAB_NAME, pages, showContent });
   return {
+    tabs: shape.tabs,
     attributes: [
-      { key: NOTE_PAGES_ATTR as typeof NOTE_PAGES_ATTR, value: encodeNotePages(pages) },
+      ...shape.attributes,
       ...(read ? [{ key: PDF_LINES_ATTR as typeof PDF_LINES_ATTR, value: encodePdfLines(pdfLines) }] : []),
       ...(texts.length > 0 ? [{ key: PDF_TEXT_ATTR as typeof PDF_TEXT_ATTR, value: JSON.stringify(Object.fromEntries(texts)) }] : []),
-    ],
-    tabs: [
-      { layout: HANDWRITING_LAYOUT, name: PDF_TAB_NAME, pin_order: 0 },
-      { layout: CONTENT_LAYOUT, name: CONTENT_TAB_RECORD_NAME, pin_order: 1, ...(showContent ? {} : { layout_config: { hidden: true as const } }) },
     ],
   };
 }

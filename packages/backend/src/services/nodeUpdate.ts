@@ -29,6 +29,7 @@ import { assertTagNameAvailable, assertTagNameShape } from "./tagHierarchy.js";
 import { writeTagIdentity } from "./tagIdentity.js";
 import { assertReparent, ReparentError } from "./nodeTree.js";
 import { applyBodyChange } from "./bodySideEffects.js";
+import { noteSaveMerge } from "./bodyShadow/index.js";
 import { SHOWN_BODY_VERSION_OF_N } from "./bodyVersionSql.js";
 import { retireAnchor, type EditorBodyChange } from "./blockAnchors/index.js";
 import type { AdoptAnchor } from "./blockAnchors/index.js";
@@ -481,10 +482,13 @@ async function saveNodeChange(
     let bodyConflicts: BodyConflict[] = [];
     // The text the writer sent, when the merge below stores another one: the edit log keeps the writer's edit as made (services/bodyEdits.ts).
     let writerSent: string | undefined;
+    // Both sides changed the text: the shadow mode replays this merge later (services/bodyShadow). An undo or a restore is not counted.
+    let shadowed: Omit<Parameters<typeof noteSaveMerge>[1], "writerKey"> | null = null;
     if (
       "markdown" in nodeInput && baseMarkdown !== undefined &&
       oldBody !== baseMarkdown && oldBody !== newBody
     ) {
+      const bothWrote = newBody !== baseMarkdown && record.eventType === "NODE_UPDATED";
       // incoming === base (a title-only save re-sends the body it started
       // from) merges to the server's body: skipping it wrote the stale body back.
       const { merged, conflicts } = record.keepOnConflict === "current"
@@ -495,6 +499,7 @@ async function saveNodeChange(
       newBody = merged;
       next.markdown = merged;
       bodyConflicts = conflicts;
+      if (bothWrote) shadowed = { baseHash: sha256Hex(baseMarkdown), headHash: sha256Hex(oldBody), conflict: conflicts.length > 0 };
     }
     // Nothing to save: the note already holds every field sent (typed and typed
     // back, a rename to the same name, a move to where it is). No event, so no
@@ -505,6 +510,7 @@ async function saveNodeChange(
     const changed = differingKeys(oldRow, nodeInput, newBody);
     if (!dryRun && tagRename === null && changed.length === 0 && bodyConflicts.length === 0 && !record.within) {
       await claim();
+      if (shadowed) await noteSaveMerge(id, { ...shadowed, writerKey: null });
       return { node: oldRow, eventId: null, bodyConflicts: [], noop: true, bodyVersion: await shownBodyVersion(workspaceId, id) };
     }
     const inversePatch = "markdown" in nodeInput ? makeInversePatch(oldBody, newBody) : "";
@@ -590,6 +596,7 @@ async function saveNodeChange(
             title: isTag ? String(record.payload.title ?? next.title) : updated.title as string, restoredFrom: record.restoredFrom ?? null,
           });
         }
+        if (shadowed) await noteSaveMerge(id, { ...shadowed, writerKey: madeVersion });
         // Overlapping concurrent edits: what each conflict left out, for the
         // inbox (the whole overridden body is also a version in history).
         if (bodyConflicts.length > 0) {

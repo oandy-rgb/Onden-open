@@ -19,7 +19,15 @@
 /* The page's picture stays in view while the rows below it are changed: the page behind it is the colour it scrolls over. */
 .settings-preview { position: sticky; top: calc(-1 * var(--ac-space-6) - var(--ac-space-1)); z-index: var(--z-sticky); flex: none; margin-block: calc(-1 * var(--ac-space-4)); padding-block: var(--ac-space-4); background: var(--ac-surface); }
 .settings-preview .ui-preview-block { padding-block: var(--ac-space-4); }
-.settings-preview .note-preview { max-height: 10rem; overflow: hidden; }
+/* With a setting inside (TabBody), one box: the card's border, and the picture's text on the rows' own left line. */
+.settings-preview:has(> .settings-card) { display: flex; flex-direction: column; gap: var(--ac-space-5); }
+.settings-preview .settings-card .ui-preview-block { border: 0; border-radius: 0; background: none; padding: var(--ac-space-2) 0; }
+/* Where the page's own box is short (a phone held sideways), the preview with its setting would leave no room for the rows under it:
+   it scrolls away with the page. */
+.settings-content { container: settings-page / size; }
+@container settings-page (max-height: 440px) {
+  .settings-preview:has(> .settings-card) { position: static; }
+}
 .settings-modal:not(.settings-modal--phone) .settings-preview { top: calc(-1 * var(--ac-space-8) - var(--ac-space-1)); }
 .settings-slider-line { display: flex; align-items: center; gap: var(--ac-space-4); width: 13em; max-width: 100%; }
 .settings-module-page > .ui-btn { align-self: flex-start; }

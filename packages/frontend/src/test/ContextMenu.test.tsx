@@ -243,11 +243,11 @@ it("Move to… opens a picker that offers the top level and excludes the note, i
   expect(screen.queryByRole("menu")).toBeNull();
   expect(p.onClose).not.toHaveBeenCalled();
   const dialog = screen.getByRole("dialog", { name: "Move “Alpha” to…" });
-  const labels = () => within(dialog).getAllByRole("option").map((o) => o.querySelector(".place-picker-label")!.textContent);
+  const labels = () => [...dialog.querySelectorAll(".place-picker-row .place-picker-label")].map((o) => o.textContent);
   expect(labels()).toEqual(["Top level", "Root", "Beta", "Gamma"]);
   // Where it is now: said once under the search, marked and not pickable in the list.
   expect(dialog.querySelector(".place-picker-where")).toHaveTextContent("Now in: Root");
-  const here = within(dialog).getByRole("option", { name: /^Root/ });
+  const here = within(dialog).getByRole("treeitem", { name: /^Root/ });
   expect(here).toHaveAttribute("aria-current", "location");
   expect(here).toHaveAttribute("aria-disabled", "true");
   expect(here).toHaveTextContent("Current place");
@@ -269,8 +269,9 @@ it("searching lists the notes flat, each with its parent's title in small text, 
   render(<ContextMenu {...props()} menu={noteMenu("b")} />);
   await userEvent.click(screen.getByRole("menuitem", { name: "Move to…" }));
   const dialog = screen.getByRole("dialog", { name: "Move “Beta” to…" });
-  // Not searching: a tree, deeper notes indented (three levels at most).
-  const rows = within(dialog).getAllByRole("option");
+  // Not searching: a tree, deeper notes indented (three levels at most). Branches open with their arrow.
+  for (let arrow; (arrow = within(dialog).queryAllByRole("button", { name: /^Show what is under/ })[0]);) await userEvent.click(arrow);
+  const rows = within(dialog).getAllByRole("treeitem");
   const depthOf = (name: string) => Number(rows.find((r) => r.textContent?.startsWith(name))!.style.getPropertyValue("--depth"));
   expect([depthOf("Root"), depthOf("Alpha"), depthOf("Alpha kid"), depthOf("Alpha grandkid")]).toEqual([0, 1, 2, 3]);
   await userEvent.type(within(dialog).getByRole("combobox"), "alpha");
@@ -291,15 +292,17 @@ it("Also place under… opens the picker: notes only (no tags, not the note itse
   await userEvent.click(screen.getByRole("menuitem", { name: "Also place under…" }));
   expect(prompt).not.toHaveBeenCalled();
   const dialog = screen.getByRole("dialog", { name: "Also place “Alpha” under…" });
-  const labels = () => within(dialog).getAllByRole("option").map((o) => o.querySelector(".move-to-label")!.textContent);
+  const labels = () => within(dialog).getAllByRole("treeitem").map((o) => o.querySelector(".place-picker-label")!.textContent);
+  for (let arrow; (arrow = within(dialog).queryAllByRole("button", { name: /^Show what is under/ })[0]);) await userEvent.click(arrow);
   // Not the tag, not Alpha itself, and no "top level" row. A pin shows Alpha
   // in a second place (Alpha stays put), so its own sub-notes are places too.
-  expect(labels()).toEqual(["Root", "Alpha kid", "Alpha grandkid", "Beta", "Gamma"]);
-  expect(within(dialog).queryByRole("option", { current: "location" })).toBeNull();
+  // Tree order: Alpha is left out, so its sub-notes start a branch of their own.
+  expect(labels()).toEqual(["Root", "Beta", "Alpha kid", "Alpha grandkid", "Gamma"]);
+  expect(within(dialog).queryByRole("treeitem", { current: "location" })).toBeNull();
   await userEvent.type(within(dialog).getByRole("combobox", { name: "Search notes to also place it under…" }), "tag");
   expect(within(dialog).queryAllByRole("option")).toEqual([]);
   await userEvent.clear(within(dialog).getByRole("combobox"));
-  await userEvent.click(within(dialog).getByRole("option", { name: /Beta/ }));
+  await userEvent.click(within(dialog).getByRole("treeitem", { name: /Beta/ }));
   expect(p.onCreatePointer).toHaveBeenCalledExactlyOnceWith("a", "b");
   expect(p.onClose).toHaveBeenCalledOnce();
 });
@@ -313,7 +316,7 @@ it("the picker works from the keyboard: arrows, Enter moves, top level, Esc clos
   const input = screen.getByRole("combobox");
   // Row 0 is the top level; Enter on it moves the note out of its parent — what
   // 「從上層移出」 used to be.
-  expect(input.getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("option")[0]!.id);
+  expect(input.getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("treeitem")[0]!.id);
   await userEvent.keyboard("{Enter}");
   expect(assign).toHaveBeenLastCalledWith("a1", null);
   unmount();
@@ -322,7 +325,7 @@ it("the picker works from the keyboard: arrows, Enter moves, top level, Esc clos
   render(<ContextMenu {...q} menu={noteMenu("a1")} />);
   await userEvent.click(screen.getByRole("menuitem", { name: "Move to…" }));
   await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowUp}{ArrowDown}");
-  const active = screen.getByRole("option", { selected: true });
+  const active = screen.getByRole("treeitem", { selected: true });
   expect(active.querySelector(".place-picker-label")!.textContent).toBe("Alpha");
   // Alpha is a1's current parent: it cannot be picked, so nothing is written or closed.
   await userEvent.keyboard("{Enter}");
@@ -361,14 +364,16 @@ it("New inside lists the placeable kinds and makes the chosen one under the pres
   expect(items.slice(0, 3)).toEqual(["Rename", "Duplicate", "New inside"]);
   await userEvent.click(screen.getByRole("menuitem", { name: "New inside" }));
   expect(p.onClose).not.toHaveBeenCalled();
-  const names = screen.getAllByRole("menuitem").map((i) => i.textContent?.trim());
-  expect(names.slice(0, 4)).toEqual(["Note", "Handwriting", "Upload a file", "Canvas"]);
+  const names = screen.getAllByRole("menuitem").map((i) => i.getAttribute("aria-label") ?? i.textContent?.trim());
+  // A note is one row: 文字 · 手寫 · 白板 (lib/createKinds NOTE_STARTS), then the other kinds.
+  expect(names.slice(0, 4)).toEqual(["Note · Text", "Note · Handwriting", "Note · Canvas", "Upload a file"]);
   expect(names).not.toContain("Bookmark");
+  expect(screen.getByRole("group", { name: "Note" })).toContainElement(screen.getByRole("menuitem", { name: "Note · Canvas" }));
   // Modules' add dialogs live on their tag pages and the palette, not here.
   expect(names).not.toContain("RSS");
   expect(names.some((name) => /paper|SKILL/i.test(name ?? ""))).toBe(false);
-  await userEvent.click(screen.getByRole("menuitem", { name: "Handwriting" }));
-  expect(p.onCreateInside).toHaveBeenCalledExactlyOnceWith("ink", "b");
+  await userEvent.click(screen.getByRole("menuitem", { name: "Note · Handwriting" }));
+  expect(p.onCreateInside).toHaveBeenCalledExactlyOnceWith("note", "b", "handwriting");
   expect(p.onClose).toHaveBeenCalledOnce();
 });
 
@@ -377,7 +382,7 @@ it("New inside disables the kinds that need the server while offline", async () 
   const p = { ...props(), onCreateInside: vi.fn() };
   render(<ContextMenu {...p} menu={noteMenu("b")} />);
   await userEvent.click(screen.getByRole("menuitem", { name: "New inside" }));
-  expect(screen.getByRole("menuitem", { name: "Note" })).toBeEnabled();
+  for (const name of ["Note · Text", "Note · Handwriting", "Note · Canvas"]) expect(screen.getByRole("menuitem", { name })).toBeEnabled();
   expect(screen.getByRole("menuitem", { name: "Upload a file" })).toBeDisabled();
 });
 

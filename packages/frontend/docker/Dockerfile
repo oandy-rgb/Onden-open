@@ -28,6 +28,9 @@ COPY packages/frontend/src             ./packages/frontend/src
 COPY packages/markdown/src             ./packages/markdown/src
 # The website design package (@onden/site/react), bundled from source like markdown.
 COPY packages/site/src                 ./packages/site/src
+COPY packages/contract/src             ./packages/contract/src
+# Where the Astro config reads those packages from.
+COPY scripts/lib/workspaceAliases.mjs  ./scripts/lib/workspaceAliases.mjs
 # 使用者看得到的更新說明（changes/README.md），build 時打包進前端。
 COPY changes                           ./changes
 COPY packages/frontend/public          ./packages/frontend/public

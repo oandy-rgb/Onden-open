@@ -10,18 +10,16 @@ import { decodeSticker } from "@onden/markdown/ink";
 import type { Sticker } from "@onden/contract";
 import { addToast } from "../../lib/appStore";
 import { BREAKPOINT_PX } from "../../lib/mediaQuery";
-import { stickerWriter } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import type { BoardClip } from "../../lib/boardClipboard";
 import { stickerPlaceability, stickerPlacement, type Placeability, type PlaceSurface } from "../../lib/ink";
 import { rememberPlacedSticker, useRecentStickers } from "../../lib/stickerRecent";
-import { defaultStickerTab, searchStickers, setTabId, stickerLabel, stickersOfTab, stickerTabs, type StickerTabId } from "../../lib/stickerPanelModel";
+import { defaultStickerTab, searchStickers, setTabId, stickersOfTab, stickerTabs, type StickerTabId } from "../../lib/stickerPanelModel";
 import { untitledTitle } from "../../lib/noteLabel";
 import { closestAtPoint } from "../../lib/pointerDragSession";
 import { classNames } from "../../lib/utils";
-import { confirmDialog } from "../ConfirmDialog";
-import { Button, Menu, MenuItem, MenuSeparator, Popover, SearchField, Sheet, SheetHeader, Tab, TabList, TabPanel, usePopover, type PopoverState } from "../ui";
-import StickerEditDialog, { type StickerEdit } from "./StickerEditDialog";
+import { Button, Popover, SearchField, Sheet, SheetHeader, Tab, TabList, TabPanel, usePopover } from "../ui";
+import { useStickerActions } from "./useStickerActions";
 import StickerTile, { type ClientPoint } from "./StickerTile";
 import { useStickerLibrary } from "../../hooks/useStickerLibrary";
 import "./StickerPanel.css";
@@ -51,8 +49,6 @@ const phoneSized = (anchor: HTMLElement | null): boolean => {
   return width > 0 && width <= BREAKPOINT_PX.phone;
 };
 
-type Dialog = { ids: string[]; edit: StickerEdit };
-
 export default function StickerPanel({ surface, anchor, onClose, onPlace }: Props) {
   const t = useT();
   const [phone] = useState(() => phoneSized(anchor));
@@ -70,9 +66,6 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [expanded, setExpanded] = useState(false);
-  const [menu, setMenu] = useState<{ sticker: Sticker; at: ClientPoint } | null>(null);
-  const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
 
   const tabs = useMemo(() => stickerTabs(live ?? [], deleted, recent), [live, deleted, recent]);
@@ -87,22 +80,6 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
   );
   const inDeleted = !searching && shownTab === "deleted";
   const setNames = useMemo(() => [...new Set((live ?? []).map((s) => s.set_name).filter(Boolean))], [live]);
-
-  /** One or more writes, then the list again. A refusal is reported once by the data layer and leaves everything as it was. */
-  const run = async (writes: Array<() => Promise<{ status: string }>>): Promise<void> => {
-    setBusy(true);
-    let queued = false;
-    try {
-      for (const write of writes) queued = (await write()).status !== "accepted" || queued;
-    } finally {
-      setBusy(false);
-      await load();
-    }
-    if (queued) addToast(t("It will be saved once you are online."), "info");
-  };
-  const attempt = async (writes: Array<() => Promise<{ status: string }>>): Promise<boolean> => {
-    try { await run(writes); return true; } catch { return false; }
-  };
 
   const blockedWords = (reason: Placeability): string | null => reason === "ok" ? null
     : reason === "needs-newer-version" ? t("This sticker needs a newer Onden.")
@@ -122,24 +99,10 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
   };
 
   const pick = (id: string) => setPicked((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
+
   const stopPicking = () => { setPicking(false); setPicked(new Set()); };
   const pickedStickers = shown.filter((s) => picked.has(s.id));
-
-  const removeAll = async (list: Sticker[]) => { if (await attempt(list.map((s) => () => stickerWriter.remove(s.id)))) stopPicking(); };
-  const purge = async (list: Sticker[]) => {
-    const sure = await confirmDialog(t("It cannot be brought back. What you already placed on pages stays."), {
-      title: list.length > 1 ? t("Delete these stickers for good?") : t("Delete this sticker for good?"), confirmLabel: t("Delete for good"), danger: true,
-    });
-    if (sure && await attempt(list.map((s) => () => stickerWriter.purge(s.id)))) stopPicking();
-  };
-  const submitEdit = async (value: string) => {
-    if (!dialog) return;
-    const write = dialog.edit.field === "name"
-      ? (id: string) => stickerWriter.rename(id, value)
-      : (id: string) => stickerWriter.moveToSet(id, value);
-    await run(dialog.ids.map((id) => () => write(id)));
-    stopPicking();
-  };
+  const { busy, remove, purge, move, openMenu, overlayOpen, overlays } = useStickerActions({ reload: load, setNames, onBatchDone: stopPicking });
 
   const body = (
     <div className="sticker-panel" data-sticker-panel data-dragging={dragging || undefined}>
@@ -174,7 +137,7 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
                   <Button size="sm" variant="danger" disabled={busy} onClick={() => void purge(shown)}>{t("Empty")}</Button>
                 </div>}
                 {!searching && shownTab.startsWith("set:") && shownTab !== setTabId("") && !picking && <div className="sticker-bar">
-                  <Button size="sm" disabled={busy} onClick={() => void removeAll(shown)}>{t("Delete this set")}</Button>
+                  <Button size="sm" disabled={busy} onClick={() => void remove(shown)}>{t("Delete this set")}</Button>
                 </div>}
                 <div className="sticker-grid">
                   {shown.map((s) => (
@@ -187,7 +150,7 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
                       draggable={!phone && !inDeleted && !picking && blockedOf(s) === null}
                       tapMenu={inDeleted}
                       onTap={() => { if (picking) pick(s.id); else place(s); }}
-                      onMenu={(at) => setMenu({ sticker: s, at })}
+                      onMenu={(at) => openMenu(s, at)}
                       onDrop={(at) => { if (!closestAtPoint(at.x, at.y, "[data-sticker-panel]")) place(s, at); }}
                       onDragging={setDragging}
                     />
@@ -199,66 +162,24 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
       {picking && (
         <div className="sticker-pickbar" role="group" aria-label={t("Selected stickers")}>
           <span className="sticker-pickbar-count" aria-live="polite">{t("{n} selected", { n: pickedStickers.length })}</span>
-          <Button size="sm" disabled={busy || pickedStickers.length === 0} onClick={() => setDialog({ ids: pickedStickers.map((s) => s.id), edit: { field: "set", initial: "", sets: setNames } })}>{t("Move to…")}</Button>
-          <Button size="sm" variant="danger" disabled={busy || pickedStickers.length === 0} onClick={() => void removeAll(pickedStickers)}>{t("Delete")}</Button>
+          <Button size="sm" disabled={busy || pickedStickers.length === 0} onClick={() => move(pickedStickers.map((s) => s.id))}>{t("Move to…")}</Button>
+          <Button size="sm" variant="danger" disabled={busy || pickedStickers.length === 0} onClick={() => void remove(pickedStickers)}>{t("Delete")}</Button>
         </div>
       )}
       {dragging && <p className="sticker-drag-hint" aria-live="polite">{t("Let go on the page to place it.")}</p>}
     </div>
   );
 
-  const stickerMenu = menu && <StickerMenu
-    sticker={menu.sticker} at={menu.at} deleted={menu.sticker.deleted_at !== null} busy={busy}
-    onClose={() => setMenu(null)}
-    onRename={() => setDialog({ ids: [menu.sticker.id], edit: { field: "name", initial: menu.sticker.name } })}
-    onMove={() => setDialog({ ids: [menu.sticker.id], edit: { field: "set", initial: menu.sticker.set_name, sets: setNames } })}
-    onFavourite={() => void attempt([() => stickerWriter.setFavourite(menu.sticker.id, !menu.sticker.favourite)])}
-    onDelete={() => void removeAll([menu.sticker])}
-    onPutBack={() => void attempt([() => stickerWriter.putBack(menu.sticker.id)])}
-    onPurge={() => void purge([menu.sticker])}
-  />;
-  const editDialog = dialog && <StickerEditDialog edit={dialog.edit} count={dialog.ids.length} onSubmit={submitEdit} onClose={() => setDialog(null)} />;
-
-  holdOpen.current = menu !== null || dialog !== null;
+  holdOpen.current = overlayOpen;
   return phone ? (
     <>
       <Sheet label={t("Stickers")} desktop="bottom" onClose={onClose} cardClassName={classNames("sticker-sheet", expanded && "sticker-sheet--full")}>{body}</Sheet>
-      {stickerMenu}{editDialog}
+      {overlays}
     </>
   ) : (
     <>
       <Popover popover={pop} label={t("Stickers")} className="sticker-popover">{body}</Popover>
-      {stickerMenu}{editDialog}
+      {overlays}
     </>
-  );
-}
-
-type MenuProps = {
-  sticker: Sticker; at: ClientPoint; deleted: boolean; busy: boolean; onClose: () => void;
-  onRename: () => void; onMove: () => void; onFavourite: () => void; onDelete: () => void; onPutBack: () => void; onPurge: () => void;
-};
-
-/** The menu of one sticker, at the point it was pressed. */
-function StickerMenu({ sticker, at, deleted, busy, onClose, onRename, onMove, onFavourite, onDelete, onPutBack, onPurge }: MenuProps) {
-  const t = useT();
-  const pop = usePopover<HTMLDivElement>({ open: true, onClose, at });
-  return (
-    <Menu popover={pop as PopoverState<HTMLElement>} label={stickerLabel(sticker)} className="sticker-menu" sheet={false}>
-      {deleted ? (
-        <>
-          <MenuItem disabled={busy} onSelect={onPutBack}>{t("Put back")}</MenuItem>
-          <MenuSeparator />
-          <MenuItem danger disabled={busy} onSelect={onPurge}>{t("Delete for good")}</MenuItem>
-        </>
-      ) : (
-        <>
-          <MenuItem disabled={busy} onSelect={onRename}>{t("Rename")}</MenuItem>
-          <MenuItem disabled={busy} onSelect={onMove}>{t("Move to another set")}</MenuItem>
-          <MenuItem disabled={busy} onSelect={onFavourite}>{sticker.favourite ? t("Remove from favourites") : t("Add to favourites")}</MenuItem>
-          <MenuSeparator />
-          <MenuItem danger disabled={busy} onSelect={onDelete}>{t("Delete")}</MenuItem>
-        </>
-      )}
-    </Menu>
   );
 }

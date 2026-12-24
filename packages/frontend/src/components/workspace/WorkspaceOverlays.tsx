@@ -1,8 +1,7 @@
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useState } from "react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { addToast, useOnline, useTagRows, useAllNodes } from "../../lib/appStore";
-import { useModuleFilter, useTasksEnabled } from "../../hooks/useModuleFilter";
-import { createKindsFor } from "../../lib/createKinds";
+import { useTasksEnabled } from "../../hooks/useModuleFilter";
 import type { PaletteWiring } from "./PaletteHost";
 import type { CreateFn } from "../../hooks/useNodeCreation";
 import type { useSettingsDialog } from "../../hooks/useSettingsDialog";
@@ -17,6 +16,7 @@ import { useTextStyleSheet } from "../../lib/textStyleRequest";
 const ShortcutsCheatsheet = lazyWithReload(loadShortcutsCheatsheet);
 const TimeZoneAsk = lazyWithReload(loadTimeZoneAsk);
 const CreateSheet = lazyWithReload(() => import("../CreateSheet"));
+import type { CreateSheetRequest } from "../CreateSheet";
 const SettingsModal = lazyWithReload(() => import("../../settings/SettingsModal"));
 const NoteTextStyleSheet = lazyWithReload(() => import("../../settings/NoteTextStyleSheet"));
 // Not on the first screen: fetched when the palette first opens (and warmed for offline by lib/offlineWarmup.ts).
@@ -47,11 +47,8 @@ export default function WorkspaceOverlays({ palette, settings, sharedDraft, open
   const tasksOn = useTasksEnabled();
   const nodes = useAllNodes();
   const tags = useTagRows();
-  const isImported = useModuleFilter();
-  // Quick capture's other kinds (the icons by its box) are the create sheet's, and
-  // its 「更多…」 is that sheet.
-  const kinds = useMemo(() => createKindsFor(isImported), [isImported]);
-  const [createSheet, setCreateSheet] = useState(false);
+  // Quick capture's 「更多…」 is the create sheet (its other kinds, the icons by its box, are the sheet's: modules/capture).
+  const [createSheet, setCreateSheet] = useState<CreateSheetRequest | null>(null);
   // Once opened, the palette stays mounted (it keeps its closing state).
   const [paletteSeen, setPaletteSeen] = useState(false);
   if (palette.state.paletteOpen && !paletteSeen) setPaletteSeen(true);
@@ -86,12 +83,11 @@ export default function WorkspaceOverlays({ palette, settings, sharedDraft, open
         tags={tags ?? []}
         share={share}
         create={create}
-        kinds={kinds}
-        onMore={() => setCreateSheet(true)}
+        onMore={() => setCreateSheet({ kind: "note" })}
         onRefresh={refresh}
         initialDraft={openCapture ? "" : null}
       />
-      {createSheet && <Suspense fallback={null}><CreateSheet create={create} request={{ kind: "note" }} presentation="sheet" onClose={() => setCreateSheet(false)} /></Suspense>}
+      {createSheet && <Suspense fallback={null}><CreateSheet create={create} request={createSheet} presentation="sheet" onClose={() => setCreateSheet(null)} /></Suspense>}
       {tasksOn && <QuickAddTask />}
       <TaskSheetHost online={online} onSelectNode={onOpenNote} onRefresh={() => { void refresh(); }} onError={(message) => addToast(message, "error")} />
       <FocusHost onOpenNote={onOpenNote} />
@@ -108,7 +104,8 @@ export default function WorkspaceOverlays({ palette, settings, sharedDraft, open
             onConnect={settings.connected}
             onOpenTag={onOpenTag}
             onOpenNote={onOpenNote}
-            onNewNoteInSpace={(spaceId) => { void create("note", { spaceId }); }}
+            // the next step after making a space: the same choices as every 新增, the new note starting in that space
+            onNewNoteInSpace={(spaceId) => setCreateSheet({ kind: "note", spaceId })}
           />
         </Suspense>
       )}

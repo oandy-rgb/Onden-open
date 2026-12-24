@@ -10,6 +10,7 @@ import { pool } from "./db.js";
 import {
   AdminCommandError, listAccounts, resetPassword, revokeSessions,
 } from "./services/adminAccounts.js";
+import { bodyShadowReport } from "./services/bodyShadow/index.js";
 
 export const HELP = `Onden 管理指令（只在容器內執行，不寄信、不開網路入口）
 
@@ -21,6 +22,7 @@ export const HELP = `Onden 管理指令（只在容器內執行，不寄信、�
   reset-password <email> --password-stdin
                                  改從標準輸入讀新密碼（不會出現在螢幕或指令紀錄）
   sessions revoke <email>        讓該帳號所有登入狀態失效（懷疑被盜用時用）
+  shadow-report                  印出合併影子模式目前的計數（只讀；不含任何筆記內容）
   --help                         顯示這份說明
 
 每次重設或停用都會寫入操作紀錄，內容不含密碼。
@@ -55,6 +57,10 @@ export async function run(argv: string[], out: (line: string) => void = console.
     for (const a of accounts) {
       out([a.email, `擁有者：${a.isOwner ? "是" : "否"}`, `最後登入：${formatTime(a.lastSignInAt)}`].join("\t"));
     }
+    return 0;
+  }
+  if (cmd === "shadow-report" && rest.length === 0) {
+    out(await bodyShadowReport());
     return 0;
   }
   if (cmd === "reset-password") {

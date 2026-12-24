@@ -15,26 +15,13 @@ import type { BuiltInModule } from "../types";
 
 // The note's 「手寫」 tab (layout "handwriting"): its screen and the pen's code load when the tab opens.
 const HandwritingPane = lazyWithReload(() => import("./HandwritingPane"));
-// Settings › 書寫 › 手寫 › 「我的貼紙」: the person's stickers (loads when the page opens).
+// Settings › 書寫 › 「我的貼紙」: the person's stickers, a page of their own (loads when it opens).
 const StickersSetting = lazyWithReload(() => import("./StickersSetting"));
 
 export const handwritingModule: BuiltInModule = {
   id: "handwriting",
-  noteView: { Pane: HandwritingPane, fillsHeight: true, title: "Handwriting", Icon: PenLine },
+  noteView: { Pane: HandwritingPane, fillsHeight: true, titleWithoutContent: true, title: "Handwriting", Icon: PenLine },
   settings: [
-    {
-      id: "handwriting.auto_shape",
-      tab: "notes",
-      section: "Handwriting",
-      label: "Turn a held stroke into a shape",
-      description: "Hold the pen still for half a second and the stroke becomes a clean shape.",
-      keywords: ["shape", "snap", "auto", "straighten", "line", "circle", "rectangle", "handwriting", "pen", "形狀", "修成", "自動", "手寫", "直線", "圓形"],
-      type: "boolean",
-      default: DEFAULT_AUTO_SHAPE,
-      get: () => inkAutoShapePref.store.get().value ?? DEFAULT_AUTO_SHAPE,
-      set: (v) => inkAutoShapePref.store.save(v),
-      subscribe: (listener) => inkAutoShapePref.store.subscribe(listener),
-    },
     {
       id: "handwriting.pen",
       tab: "notes",
@@ -57,7 +44,6 @@ export const handwritingModule: BuiltInModule = {
       tab: "notes",
       section: "Handwriting",
       label: "Finger input",
-      description: "The More menu on a page has the same switch.",
       onThisDevice: true,
       keywords: ["finger", "touch", "scroll", "draw", "手指", "捲動", "觸控"],
       type: "enum",
@@ -71,13 +57,34 @@ export const handwritingModule: BuiltInModule = {
       subscribe: subscribeInkInputPrefs,
     },
     {
-      id: "handwriting.stickers",
-      // A list that grows with use, managed rarely: last on the card.
+      id: "handwriting.auto_shape",
       tab: "notes",
       section: "Handwriting",
+      label: "Turn a held stroke into a shape",
+      keywords: ["shape", "snap", "auto", "straighten", "line", "circle", "rectangle", "handwriting", "pen", "形狀", "修成", "自動", "手寫", "直線", "圓形"],
+      type: "boolean",
+      default: DEFAULT_AUTO_SHAPE,
+      get: () => inkAutoShapePref.store.get().value ?? DEFAULT_AUTO_SHAPE,
+      set: (v) => inkAutoShapePref.store.save(v),
+      subscribe: (listener) => inkAutoShapePref.store.subscribe(listener),
+    },
+    {
+      // Managed rarely: last on the card, as a way to their own page.
+      id: "handwriting.stickers",
+      tab: "notes",
+      section: "Handwriting",
+      label: "My stickers",
+      keywords: ["sticker", "stickers", "貼紙", "我的貼紙", "最近刪除的貼紙"],
+      type: "page",
+      page: "stickers",
+    },
+    {
+      id: "handwriting.sticker_list",
+      tab: "stickers",
       label: "",
       keywords: ["sticker", "stickers", "貼紙", "我的貼紙", "最近刪除的貼紙"],
       type: "custom",
+      frame: "own",
       component: StickersSetting,
     },
   ],

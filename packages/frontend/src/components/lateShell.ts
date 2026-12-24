@@ -13,7 +13,7 @@ export const loadTimeZoneAsk = () => import("./TimeZoneAsk");
 // The confirm / alert box and the note colour choice open from plain handlers (ConfirmDialog, NoteColorDialog load them).
 export const loadConfirmDialog = () => import("./ConfirmDialogRoot");
 export const loadNoteColorDialog = () => import("./NoteColorDialogRoot");
-export const loadParentPicker = () => import("./ParentPicker");
+export const loadNoteParentPicker = () => import("./NoteParentPicker");
 // The account sheet behind the top bar's avatar (components/AppTopbar.tsx): only after a tap.
 export const loadAccountPanel = () => import("./AccountPanel");
 
@@ -24,7 +24,7 @@ const LATE_SHELL_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   loadSidebarDropChoice,
   loadShortcutsCheatsheet,
   loadTimeZoneAsk,
-  loadParentPicker,
+  loadNoteParentPicker,
   loadConfirmDialog,
   loadNoteColorDialog,
   loadAccountPanel,

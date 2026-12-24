@@ -1,4 +1,4 @@
-import { viewRecordsOf, withViews } from "./functionRefs.js";
+import { holdsBoard, viewRecordsOf, withViews } from "./functionRefs.js";
 import { recordVersion } from "../spine/noteVersions.js";
 import { appendOrderKey } from "./orderKeys.js";
 import { addNoteLayoutTab } from "./boardStore.js";
@@ -13,6 +13,7 @@ import { withEventTransaction } from "../spine/eventTransaction.js";
 import { withIdempotencyClaim } from "../spine/idempotency.js";
 import type { ActorCtx } from "../types.js";
 import { clampNoteTitle, HANDWRITING_LAYOUT, NODE_TITLE_MAX, slugify } from "@onden/markdown";
+import { opensOnHandwriting } from "@onden/markdown/ink";
 import { CONTENT_LAYOUT } from "@onden/markdown/contract";
 import { putBlob } from "./blobs.js";
 import type { AttributeState } from "./eventLog/index.js";
@@ -166,10 +167,16 @@ export async function duplicateNote(options: DuplicateNoteOptions) {
         // text (a hidden 「內容」 stays hidden in the copy; none means the built-in tab, which needs no record). Each keeps its
         // place among the tabs; other views are the source's own.
         const sourceViews = await viewRecordsOf("note", workspaceId, sourceId);
-        for (const layout of [HANDWRITING_LAYOUT, CONTENT_LAYOUT]) {
-          const tab = sourceViews.find((v) => v.layout === layout);
-          if (tab) await addNoteLayoutTab(newNodeId, layout, { name: String(tab.name), layoutConfig: tab.layout_config && typeof tab.layout_config === "object" ? tab.layout_config as Record<string, unknown> : {}, pinOrder: Number(tab.pin_order) || 0 });
+        const copied = [HANDWRITING_LAYOUT, CONTENT_LAYOUT].flatMap((layout) => sourceViews.find((v) => v.layout === layout) ?? [])
+          .map((tab) => ({ name: String(tab.name), layout: tab.layout, pin_order: Number(tab.pin_order) || 0, layout_config: { ...(tab.layout_config as Record<string, unknown> | undefined) } }));
+        // A source that did not open on 「手寫」 only because of a tab or a board the copy leaves behind: its copy would
+        // publish the handwriting, so 「內容」 goes in front there.
+        if (opensOnHandwriting(copied, false) && !opensOnHandwriting(sourceViews, await holdsBoard(workspaceId, sourceId))) {
+          const content = copied.find((tab) => tab.layout === CONTENT_LAYOUT)!;
+          content.pin_order = Math.min(...copied.map((tab) => tab.pin_order)) - 1;
+          delete content.layout_config.hidden;
         }
+        for (const tab of copied) await addNoteLayoutTab(newNodeId, tab.layout, { name: tab.name, layoutConfig: tab.layout_config, pinOrder: tab.pin_order });
         // Rebuild only state derived from the copied body (createNote's own
         // step); never carry the source's explicit graph edges, versions or
         // task children across.

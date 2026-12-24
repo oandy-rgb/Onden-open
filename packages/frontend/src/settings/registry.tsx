@@ -1,4 +1,4 @@
-import { Blocks, Bot, CalendarDays, Home, History, Info, Keyboard, Languages, NotebookPen, PanelBottom, PanelTop, Palette, Shield, UserRound, Users } from "lucide-react";
+import { Blocks, Bot, CalendarDays, Home, History, Info, Keyboard, Languages, NotebookPen, PanelBottom, PanelTop, Palette, Shield, Sticker, UserRound, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getApiBase, markdownExportUrl, setApiBase, reloadPage, pageOrigin } from "../lib/api";
 import { confirmDialog } from "../components/ConfirmDialog";
@@ -76,6 +76,7 @@ export const TABS: TabSpec[] = [
   // account, and what the app opens on (this device's).
   { id: "navigation", label: "Navigation bar", icon: <PanelBottom size={16} />, parent: "appearance" },
   { id: "toolbar",    label: "Editor toolbar", icon: <PanelTop size={16} />, parent: "notes" },
+  { id: "stickers",   label: "My stickers", icon: <Sticker size={16} />, parent: "notes" },
   { id: "shortcuts",  label: "Keyboard shortcuts", icon: <Keyboard size={16} />, parent: "notes", desktopOnly: true },
   { id: "whatsnew",   label: "Update history", icon: <History size={16} />, parent: "about" },
 ];

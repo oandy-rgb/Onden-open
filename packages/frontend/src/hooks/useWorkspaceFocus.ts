@@ -12,7 +12,7 @@ import { recordOpen } from "../lib/frecency";
 import { t } from "../lib/i18n";
 import type { NodeLens } from "../lib/nodeLens";
 import { CANVAS_TAB, CONTENT_TAB, activeTabKey, buildViewTabs, contentTabIn, defaultTabKey, locationOfTab, rememberTab, rememberedTab } from "../lib/viewTabs";
-import { peekOwnerViews, type SavedView } from "../lib/ownerViews";
+import { peekOwnerViews, storedViewsOf } from "../lib/ownerViews";
 import { useIsOwner } from "../lib/capabilities";
 import { useModuleFilter } from "./useModuleFilter";
 import { hiddenNoteViewLayouts } from "../modules";
@@ -97,11 +97,6 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
   );
   const moduleFilter = useModuleFilter();
   const isOwner = useIsOwner();
-  /** The note's saved views: as the tab row last read them, else as the note's own row carries them. */
-  const storedViewsOf = (node: NonNullable<ReturnType<typeof getNode>>): readonly SavedView[] => {
-    const read = peekOwnerViews({ kind: "node", id: node.id });
-    return read.length > 0 ? read : Array.isArray(node.collection_views) ? node.collection_views as unknown as SavedView[] : [];
-  };
   /** The tabs the note shows, in order (names are the tab row's business). */
   const tabsOf = (id: string) => {
     const node = getNode(id);

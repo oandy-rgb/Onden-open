@@ -2,6 +2,7 @@
 import { STICKER_LIMITS } from "@onden/markdown/ink";
 import { useT } from "../../lib/i18n";
 import { Button } from "../ui";
+import "./StickerForm.css";
 
 export default function StickerFormFooter({ tooLong, busy, onCancel }: { tooLong: boolean; busy: boolean; onCancel: () => void }) {
   const t = useT();

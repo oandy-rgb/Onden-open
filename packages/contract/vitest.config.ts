@@ -1,10 +1,10 @@
-import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { BareItFailsReporter } from "../../scripts/lib/bareItFailsReporter.mjs";
+import { workspaceSourceAliases } from "../../scripts/lib/workspaceAliases.mjs";
 
 export default defineConfig({
-  // @onden/markdown is read from source (its dist exists only in the backend image).
-  resolve: { alias: { "@onden/markdown": fileURLToPath(new URL("../markdown/src/index.ts", import.meta.url)) } },
+  // The @onden/* packages are read from source.
+  resolve: { alias: workspaceSourceAliases() },
   test: {
     // Counts bare `it.fails` (they must name their reason: scripts/lib/expectedFailure.mjs); the list only shrinks.
     reporters: ["default", new BareItFailsReporter()],

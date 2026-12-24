@@ -41,11 +41,12 @@ import { CodedStatusError } from "../statusError.js";
 import { parseBlocks, type ParsedBlock } from "@onden/markdown";
 import { db } from "../dbKysely.js";
 import { sha256Hex } from "../utils.js";
-import { anchorsOfVersion, bodyBaseHashOf, readUnit, resolveBodyAnchors, shownBodyOf, shownHeadsOf, type AnchorFact, type BodyMergeFn, type BodyResolution } from "../spine/stampedMerge/index.js";
+import { anchorsOfVersion, bodyBaseHashOf, compareStamps, readUnit, resolveBodyAnchors, shownBodyOf, shownHeadsOf, type AnchorFact, type BodyMergeFn, type BodyResolution } from "../spine/stampedMerge/index.js";
 import { deriveChangeSet, listNoteAnchors, moveAnchorFacts } from "./blockAnchors/index.js";
 import { mergeBody } from "./eventLog/index.js";
 import { putBlob } from "./blobs.js";
 import { linkShownText } from "../spine/historyLayer.js";
+import { noteViewMerge } from "./bodyShadow/index.js";
 import { notesWithIds } from "./wikilinkEdges.js";
 
 type ShownBodyKind = "merged" | "conflict" | "needs-decision";
@@ -116,18 +117,24 @@ export async function refreshShownBodies(workspaceId: string, noteIds?: readonly
     // the shown text is a text this node holds from now on: a person who edits it writes `meta.base` = its hash, and every node that merges that write with
     // another one made over the same view finds it here (baseTextOf). Every node works the same text out of the same heads, so each holds it; a blob is
     // content-addressed and no unit, no stamp, never a write. Tied to the note here, so this node may send it as the base of those writes (spine/historyLayer.ts TIED TO ITS NOTE)
-    await linkShownText(workspaceId, id, await putBlob(shown.text));
+    const shownHash = await putBlob(shown.text);
+    await linkShownText(workspaceId, id, shownHash);
     const values = { node_id: id, workspace_id: workspaceId, markdown: shown.text, kind: shown.row.kind, head_row: id,
       head_origin: shown.row.head.origin, head_seq: String(shown.row.head.seq), head_content_hash: shown.row.head.contentHash };
     await db.insertInto("note_shown_bodies").values(values).onConflict((oc) => oc.column("node_id").doUpdateSet({
       markdown: values.markdown, kind: values.kind, head_origin: values.head_origin, head_seq: values.head_seq, head_content_hash: values.head_content_hash,
     })).execute();
+    // counted beside it, compared later (the shadow mode); a view that did not merge the heads has no merged text to compare with
+    const { kind, of } = shown.row;
+    await noteViewMerge(id, { ...of, shownHash: kind === "needs-decision" ? null : shownHash, conflict: kind === "conflict" });
   }
   return out;
 }
 
 /** What one note shows and, when it has a row, what the row holds. */
-type WorkedOut = { text: string; row: { kind: ShownBodyKind; head: { origin: string; seq: number; contentHash: string } } | null };
+type WorkedOut = { text: string; row: { kind: ShownBodyKind; head: { origin: string; seq: number; contentHash: string }; of: ShownOf } | null };
+/** The heads the text was made of, as noteViewMerge takes them. */
+type ShownOf = Pick<Parameters<typeof noteViewMerge>[1], "heads" | "baseHash" | "headHash">;
 
 async function workOut(workspaceId: string, noteId: string): Promise<WorkedOut> {
   const unit = await readUnit(workspaceId, { table: "content_nodes", row: noteId, field: "body" });
@@ -146,7 +153,12 @@ async function workOut(workspaceId: string, noteId: string): Promise<WorkedOut> 
     .where("row_key", "=", noteId).where("field", "=", "body").where("origin", "=", other.stamp.origin).where("seq", "=", String(other.stamp.seq)).orderBy("content_hash").executeTakeFirst();
   // a head this node holds only as the winner's twin is no row of sync_stamp_heads: nothing to hang a row on, and nothing else to show
   if (!stamp) return { text: stored, row: null };
-  return { text: r.text, row: { kind: r.kind, head: { origin: other.stamp.origin, seq: other.stamp.seq, contentHash: stamp.content_hash } } };
+  // one head per text, the oldest stamp's: the writes resolveBody merges
+  const written = new Map([...heads].sort((a, b) => compareStamps(b.stamp, a.stamp)).map((h) => [h.value as string, h.stamp] as const));
+  const of = {
+    baseHash, headHash: sha256Hex(stored), heads: [...written].map(([text, s]) => ({ origin: s.origin, seq: s.seq, hash: sha256Hex(text) })),
+  };
+  return { text: r.text, row: { kind: r.kind, head: { origin: other.stamp.origin, seq: other.stamp.seq, contentHash: stamp.content_hash }, of } };
 }
 
 /**

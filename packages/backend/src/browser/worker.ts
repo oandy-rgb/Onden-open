@@ -8,7 +8,7 @@
 import { BROWSER_APP_PLACE_PARAM, parseLocalPlace } from "@onden/markdown/contract";
 import "./env.js";
 import { workerQueue as queue } from "./hostSetup.js";
-import { useJobRunner } from "../backgroundJobs.js";
+import { nextTurn, useJobRunner } from "../backgroundJobs.js";
 import type { BridgeRequest, BridgeSaveState, FromWorker, ToWorker } from "@onden/markdown";
 import { DEVICE_FILE_EMPTY_PARAM, DEVICE_FILE_PATH } from "@onden/markdown/contract";
 import { BROWSER_APP_CLEAR_SAMPLES_PATH, BROWSER_APP_STATE_PATH, BROWSER_APP_TEMP_PARAM, BROWSER_APP_LANG_PARAM, TEMP_SESSION_MEDIA_LIMIT_BYTES } from "@onden/markdown";
@@ -31,7 +31,7 @@ import { bootFailure, bootFailureKind, judgeSchema } from "./schemaCheck.js";
 import { createSaveLoop, memoryIsStored, savingJobRunner, type SaveLoop } from "./saveLoop.js";
 import { createRestoreRelay, isRestoreApply, type RestoreRelay } from "./restoreKept.js";
 import { checkDatabase, checkSavedDatabase, type RunSlice } from "./integrityCheck.js";
-import { createIntegrityWatch, damageRefusal, memoryIntegrityMarks, nextTurn, NO_MARK, openIntegrityMarks, type IntegrityWatch } from "./integrityWatch.js";
+import { createIntegrityWatch, damageRefusal, memoryIntegrityMarks, NO_MARK, openIntegrityMarks, type IntegrityWatch } from "./integrityWatch.js";
 import { useMediaFiles, type MediaFiles } from "../services/mediaFiles.js";
 import { useImageCodec } from "../services/imageCodec.js";
 import { joinOfferedHere, offerJoinHere } from "../services/joinOffers.js";

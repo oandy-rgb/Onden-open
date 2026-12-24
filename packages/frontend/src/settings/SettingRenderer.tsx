@@ -5,7 +5,7 @@ import { useT } from "../lib/i18n";
 import { isEnterKey } from "../lib/keys";
 import { Button, ChoiceCards, FieldError, RangeInput, Segmented, Select, Switch, TextField } from "../components/ui";
 import type { LucideIcon } from "lucide-react";
-import { DataRow } from "./DataRow";
+import { ChoiceOptions, DataRow } from "./DataRow";
 
 // Registry defs keep canonical ENGLISH strings; every row translates at
 // render time via useT() (gettext-style, lib/i18n.ts) — so the whole
@@ -19,6 +19,13 @@ export function isOnThisDevice(def: SettingDef): boolean {
   if (def.type === "custom" || def.type === "action" || def.type === "page") return false;
   return !def.get && !def.set;
 }
+
+/** A choice from a list names 「this device」 in the list that opens (ChoiceOptions), so its card needs no heading for it. */
+const namesDeviceInList = (def: SettingDef): boolean => def.namesDeviceInList ?? (def.type === "enum" && !def.control);
+
+/** What a setting asks of its card's heading: true, it is kept here and only the heading can say so;
+ *  false, it is not kept here; null, it says so itself and joins either kind of card. */
+const headingMark = (def: SettingDef): boolean | null => !isOnThisDevice(def) ? false : namesDeviceInList(def) ? null : true;
 
 /** The heading over a page's device-kept settings. */
 const DEVICE_SECTION = "This device";
@@ -179,7 +186,7 @@ function EnumRow({ def }: { def: Extract<SettingDef, { type: "enum" }> }) {
   return (
     <DataRow {...names} action={(
       <Select className="settings-input" aria-label={names.title} value={value} onChange={(e) => setValue(e.target.value)}>
-        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        <ChoiceOptions title={names.title} onThisDevice={isOnThisDevice(def)} options={options} />
       </Select>
     )} />
   );
@@ -251,34 +258,59 @@ export function SettingRow({ def, ctx, titled = false }: RowProps) {
 }
 
 /** A page's settings as cards, one per subject, in registry order: the order says what is
- *  used often. A subject is a `section` and whether it stays in this browser
- *  (isOnThisDevice); the card's heading says both. What deletes or replaces something
- *  closes the page. A `frame` widget draws its own boxes, so no card goes around it. */
+ *  used often. A subject is a `section`; a card whose heading must say 「This device」 (headingMark)
+ *  holds no setting that is not kept here. What deletes or replaces something closes the page.
+ *  A `frame` widget draws its own boxes, so no card goes around it; a setting that changes the
+ *  preview's picture as it is moved (`inPreview`) shares the preview's box. */
 export function TabBody({ settings, ctx }: { settings: SettingDef[]; ctx: SettingContext }) {
   const t = useT();
   const shown = settings.filter((s) => !s.show || s.show(ctx));
-  const groups: { key: string; heading: string[]; frame?: "preview" | "own"; defs: SettingDef[] }[] = [];
+  const held = shown.some((s) => s.type === "custom" && s.frame === "preview") ? shown.filter((s) => s.inPreview) : [];
+  type Group = { key: string; device: boolean | null; frame?: "preview" | "own"; defs: SettingDef[] };
+  const groups: Group[] = [];
   for (const def of [...shown.filter((s) => !s.danger), ...shown.filter((s) => s.danger)]) {
+    if (held.includes(def)) continue;
     const frame = def.type === "custom" ? def.frame : undefined;
-    const device = isOnThisDevice(def);
-    const key = frame ? def.id : `${def.section ?? ""}|${device}`;
+    const mark = headingMark(def);
+    const key = frame ? def.id : def.section ?? "";
+    const fits = (g: Group) => !g.frame && g.key === key && (g.device === null || mark === null || g.device === mark);
     const last = groups[groups.length - 1];
     // A named subject is one card wherever its rows are listed; an unnamed row, or one that
     // deletes something, only joins the card just before it, so it keeps its place.
-    const group = def.section && !def.danger ? groups.find((g) => g.key === key) : last?.key === key ? last : undefined;
-    if (group) group.defs.push(def);
-    else groups.push({ key, frame, defs: [def], heading: frame ? [] : [def.section, device ? DEVICE_SECTION : undefined].filter((x): x is string => !!x) });
+    const group = frame ? undefined : def.section && !def.danger ? groups.find(fits) : last && fits(last) ? last : undefined;
+    if (group) {
+      group.device ??= mark;
+      group.defs.push(def);
+    } else {
+      groups.push({ key, device: mark, frame, defs: [def] });
+    }
   }
+  const headingOf = (section: string | undefined, device: boolean) => {
+    const parts = [section, device ? DEVICE_SECTION : undefined].filter((x): x is string => !!x);
+    return parts.length > 0 && <h4 className="settings-section-title">{parts.map((part) => t(part)).join(" · ")}</h4>;
+  };
+  const rowsOf = (defs: SettingDef[]) => defs.map((def) => <SettingRow key={def.id} def={def} ctx={ctx} titled={def.label !== def.section} />);
   return (
     <>
-      {groups.map(({ heading, frame, defs }) => {
-        const rows = defs.map((def) => <SettingRow key={def.id} def={def} ctx={ctx} titled={def.label !== def.section} />);
+      {groups.map(({ device, frame, defs }) => {
+        const first = defs[0]!;
         // The preview sticks to the top of the page, so it is not wrapped in a section it could not leave.
-        if (frame === "preview") return <div key={defs[0]!.id} className="settings-preview">{rows}</div>;
+        if (frame === "preview") {
+          return (
+            <div key={first.id} className="settings-preview">
+              {held.length === 0 ? rowsOf(defs) : (
+                <>
+                  {headingOf(held[0]!.section, held.some((d) => headingMark(d) === true))}
+                  <div className="settings-card">{rowsOf([...defs, ...held])}</div>
+                </>
+              )}
+            </div>
+          );
+        }
         return (
-          <section key={defs[0]!.id} className="settings-section">
-            {heading.length > 0 && <h4 className="settings-section-title">{heading.map((part) => t(part)).join(" · ")}</h4>}
-            {frame ? rows : <div className="settings-card">{rows}</div>}
+          <section key={first.id} className="settings-section">
+            {!frame && headingOf(first.section, device === true)}
+            {frame ? rowsOf(defs) : <div className="settings-card">{rowsOf(defs)}</div>}
           </section>
         );
       })}

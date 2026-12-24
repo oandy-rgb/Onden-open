@@ -96,9 +96,9 @@ describe("quick-add 放在", () => {
     const box = await openSheet();
     await waitFor(() => expect(placeButton()).not.toBeNull());
     fireEvent.click(placeButton()!);
-    const picker = await screen.findByRole("listbox");
+    const picker = await screen.findByRole("tree");
     // Groups: Only me (top, Mine), Club (top, Roadmap) — Club's own top row is the space.
-    const options = within(picker).getAllByRole("option");
+    const options = within(picker).getAllByRole("treeitem");
     expect(options.map((o) => o.textContent)).toEqual(["Default place for tasks", "Mine", "Default place for tasks", "Roadmap"]);
     fireEvent.click(options[2]!);
     await waitFor(() => expect(placeButton()?.textContent).toBe("Put it inClub"));
@@ -115,7 +115,7 @@ describe("quick-add 放在", () => {
     await openSheet();
     await waitFor(() => expect(placeButton()).not.toBeNull());
     fireEvent.click(placeButton()!);
-    fireEvent.click(await screen.findByRole("option", { name: /Roadmap/ }));
+    fireEvent.click(await screen.findByRole("treeitem", { name: /Roadmap/ }));
     await userEvent.type(await screen.findByRole("combobox", { name: "Task" }), "交報告{Enter}");
     await waitFor(() => expect(createQuickTask).toHaveBeenCalled());
     expect(createQuickTask.mock.calls[0]![0]).toMatchObject({ spaceId: "sp-shared", note: { id: "roadmap", title: "Roadmap" } });

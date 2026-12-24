@@ -257,6 +257,8 @@ export const PREFS = {
   recentStickers: { key: "onden.recentStickers", scope: "account" },
   /** This device's copy of the account's font choices (lib/fontPrefs): the server keeps the account's. */
   fontsCopy: { key: "onden.fontsCopy", scope: "account" },
+  /** The places picked lately in the place picker (lib/recentPlaces): note or tag ids, newest first. */
+  recentPlaces: { key: "onden.recentPlaces", scope: "account" },
   /** The note 「引用到筆記」 appends to by default (the last one chosen). */
   rssQuoteTarget: { key: "onden.rss.quoteTarget", scope: "account" },
   /** The week (its Monday, a date id) whose 「這週讀到的」 card was closed, on this device. */

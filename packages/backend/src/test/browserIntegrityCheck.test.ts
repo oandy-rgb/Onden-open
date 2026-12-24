@@ -8,10 +8,11 @@
 import "fake-indexeddb/auto";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { nextTurn } from "../backgroundJobs.js";
 import { onHeldConnection, openPglite } from "../dbPglite.js";
 import { checkDatabase, checkSavedDatabase, type RunSlice } from "../browser/integrityCheck.js";
 import {
-  checkIsDue, CHECK_EVERY_MS, createIntegrityWatch, damageRefusal, nextTurn, FIRST_LOOK_AFTER_MS, LOOK_EVERY_MS, memoryIntegrityMarks, openIntegrityMarks, QUIET_BEFORE_CHECK_MS,
+  checkIsDue, CHECK_EVERY_MS, createIntegrityWatch, damageRefusal, FIRST_LOOK_AFTER_MS, LOOK_EVERY_MS, memoryIntegrityMarks, openIntegrityMarks, QUIET_BEFORE_CHECK_MS,
 } from "../browser/integrityWatch.js";
 import { createSerialQueue } from "../browser/queue.js";
 import { memoryIsStored, createSaveLoop } from "../browser/saveLoop.js";

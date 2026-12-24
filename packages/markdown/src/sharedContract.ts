@@ -1,4 +1,5 @@
 import { NODE_TITLE_MAX } from "./noteLimits.js";
+import { compareText } from "./childOrder.js";
 import type { InkShapeKind } from "./inkFormat.js";
 
 // Values the server and the app must agree on, written once. Each used to be
@@ -10,6 +11,17 @@ import type { InkShapeKind } from "./inkFormat.js";
 // The sync wire formats (compact bootstrap, readable-set digest) are in the
 // file next to this one; they are part of this contract.
 export * from "./syncProtocol.js";
+
+/** The one order of saved tabs (`collection_views`, a tag's and a note's): `pin_order`, then name by code unit (the same on the
+ *  server and in a browser of any language). The tab row, the server's lists and noteHandwriting (which tab a note opens
+ *  on) all sort with this. */
+export function byPinThenName<T extends object>(a: T, b: T): number {
+  const x = a as { pin_order?: unknown; name?: unknown }, y = b as { pin_order?: unknown; name?: unknown };
+  return (Number(x.pin_order) || 0) - (Number(y.pin_order) || 0) || compareText(String(x.name ?? ""), String(y.name ?? ""));
+}
+
+/** The note attributes noteHandwriting decides from (with the note's tab records). */
+export const NOTE_HANDWRITING_ATTRS = ["ink_data", "note_ink", "note_pages", "pdf_url"] as const;
 
 /** The module id of the tasks module; also the function id a task node references (function_refs). */
 export const TASKS_MODULE_ID = "tasks";
@@ -208,6 +220,31 @@ export type PeerDevice = {
   standing: "joining" | "synced" | "refused" | "two_copies" | "restored"; lastSyncAt: string | null; refusal: string | null;
   /** The titles of the notes this device's last bundle got stuck on on this server (backend services/stuckBundle.ts; "" for a note without one), null when nothing is stuck. */
   stuckOn: string[] | null;
+  /** Set on the device that asked, when one of the owner's devices asks for the list (services/peerAdmission.ts listMyDevicesForDevice). */
+  self?: true;
+};
+/** One row of Settings › My devices (backend services/myDevices.ts; GET /api/me/devices). */
+export type MyDeviceRow = {
+  /** For the page's own lists only; never shown, and it holds no device id. */
+  key: string;
+  /** `server`: the server itself. `connected`: a browser or app of this person that the server is talking to now. `joined`: a device that keeps its own copy. */
+  role: "server" | "connected" | "joined";
+  /** A connected device's short name ("Chrome · Android"; null when not known), a joined device's own name; on the server row its address, null when the
+   *  page's own address is the one. */
+  name: string | null;
+  icon: "server" | "phone" | "computer" | "browser";
+  thisDevice: boolean;
+  /** Where a joined device stands, and the handle of its buttons; null on the other rows. */
+  joined: PeerDevice | null;
+};
+export type MyDevices = {
+  /** `server`: the page talks to the server. `copy`: it talks to one of the owner's devices that keeps its own copy. */
+  page: "server" | "copy";
+  rows: MyDeviceRow[];
+  /** A device can be added from here (the server's page, its owner). */
+  addable: boolean;
+  /** Why the server's joined devices could not be asked for (a code for lib/serverErrors.ts, never shown); null when they were. */
+  problem: string | null;
 };
 /** Where the jobs with outside effects run (feeds, outside calendars, push reminders, the task scheduler; backend services/dutyNode.ts dutyState). On a desktop:
  *  `here` (it took them over) or `server`, with how many whole days its server has been out of reach (`serverAwayDays`, null while it is reachable). On a
@@ -434,6 +471,8 @@ export { reminderAfterMove, type ReminderPlacement } from "./taskReminder.js";
 
 // Same-level order keys (migration 200): the one place they are made and compared, shared by the app and the server.
 export { longestIncreasing } from "./longestIncreasing.js";
+// For arrays too large to spread into a call (a very large note, a whole workspace).
+export { appendAll, highest, lowest, spliceAll } from "./appendAll.js";
 export { keyBetween, keysBetween, evenOrderKey, evenOrderKeys, isValidOrderKey, orderKeyNeedsRespace, compareOrdered, ORDER_KEY_RESPACE_LENGTH, ORDER_KEY_MAX_LENGTH } from "./orderKey.js";
 
 

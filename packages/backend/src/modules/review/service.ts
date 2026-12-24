@@ -9,6 +9,7 @@ import { addDays, dayStartInstant, localDayId } from "../../localDay.js";
 import { mutatePersonal, requireActor } from "../../spine/mutate.js";
 import { personalDataOwnerId } from "../../spine/authority.js";
 import { canReadNode, canSeeTag, readableScopeSql } from "../../services/readPolicy.js";
+import { noteHandwritingOf } from "../../services/noteHandwriting.js";
 import { withActorReadSnapshot, withActorReadSnapshotOrChain } from "../../services/actorReadSnapshot.js";
 import { subtreeIds } from "../../services/nodeTree.js";
 import { readPrefOf } from "../../services/actorPrefs.js";
@@ -113,7 +114,7 @@ type ReviewTag = { id: string; source: string; behaviour: ReviewBehaviour };
 /** The settings source of a workspace with no review module tag: not a tag, so it has no page and no personal override. */
 const NO_SETTINGS_TAG = "";
 type EnrolledCard = Card & { parent_id: string | null; module_tag_ids: string[]; created_at: string; hold?: ReviewHold | null; neighbours?: BlockNeighbours | null; source_title?: string | null };
-type CardRow = { id: string; title: string; markdown: string; state_raw: string | null; ink_data: string | null; parent_id: string | null; parent_title: string | null; created_at: string };
+type CardRow = { id: string; title: string; markdown: string; state_raw: string | null; parent_id: string | null; parent_title: string | null; created_at: string };
 type BlockCardRow = { id: string; block_ref: string; label: string; note_id: string; note_title: string; markdown: string; state_raw: string | null; created_at: string };
 
 function clamped(key: SettingKey, value: unknown, dflt: number): number {
@@ -248,22 +249,21 @@ async function loadEnrolledCards(workspaceId: string, actor: ActorCtx, tags: Rev
   const scope = readableScopeSql(actor, "n", params);
   // A card's parent is named only when the actor can read it too.
   const parentScope = readableScopeSql(actor, "p", params);
-  const body = bodies ? "n.markdown, ink.value AS ink_data" : "'' AS markdown, NULL::text AS ink_data";
-  const inkJoin = bodies ? "LEFT JOIN node_attributes ink ON ink.node_id=n.id AND ink.key='ink_data'" : "";
+  const body = bodies ? "n.markdown" : "'' AS markdown";
   const rows = await q<CardRow>(
     `SELECT n.id,n.title,${body},n.parent_id,p.title AS parent_title,rs.state AS state_raw,
        to_char(n.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS created_at
      FROM content_nodes n
      LEFT JOIN review_states rs ON rs.node_id=n.id AND rs.actor_id=$2
      LEFT JOIN content_nodes p ON p.id=n.parent_id AND p.node_type='content' AND ${liveNodeSql("p")} AND ${parentScope}
-     ${inkJoin}
      WHERE n.workspace_id=$1 AND ${liveNodeSql("n")} AND n.hidden=false AND n.node_type='content'
        AND ${ownRefSql("node", "n.id", "review")}
        AND ${scope}
      ORDER BY n.created_at ASC,n.id ASC`, params);
   const sourceIds = tags.map(tag => tag.id);
+  const handwriting = bodies ? await noteHandwritingOf(workspaceId, rows.rows.map(row => row.id)) : new Map<string, string>();
   const notes: EnrolledCard[] = rows.rows.map(row => ({ node_id: row.id, title: row.title, markdown: row.markdown,
-    ink_data: row.ink_data, state: parseReviewState(row.state_raw), parent_id: row.parent_id, module_tag_ids: sourceIds,
+    ink_data: handwriting.get(row.id) ?? null, state: parseReviewState(row.state_raw), parent_id: row.parent_id, module_tag_ids: sourceIds,
     block: null, created_at: row.created_at, hold: holdOf(row.state_raw), neighbours: null, source_title: row.parent_title }));
   const blocks = await loadBlockCards(workspaceId, actor, sourceIds, bodies);
   if (!blocks.length) return notes;

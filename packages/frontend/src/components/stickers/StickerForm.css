@@ -1,0 +1,4 @@
+/* The fields of the sticker forms (「存成貼紙」, 改名／搬到別集): they travel with their shared footer, wherever a form opens. */
+.sticker-set-choices { display: flex; flex-wrap: wrap; gap: var(--ac-space-1); }
+.sticker-set-choice { border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-full); background: transparent; color: var(--ac-ink); padding: var(--ac-space-1) var(--ac-space-2); cursor: pointer; }
+.sticker-field { display: flex; flex-direction: column; gap: var(--ac-space-1); }

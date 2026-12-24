@@ -667,7 +667,7 @@ describe.skipIf(!isTestDb)("what a node records of a bundle it took (batch 4b)",
   /**
    * Runs `writes` on A, sends everything to B, and returns what a mirror client of each node is told from just before the writes (mirrorOf), raw and as compared: with
    * what the two logs rightly tell differently left out. Those are the links B lacks since it joined (pinned by "a node that joined by snapshot holds the [[link]] edges of the notes it took"), a removal of a note or value no client
-   * could hold (the run made and removed it), and a note A's tab is sent again only for pointers made and removed in the run ("a pointer made and removed on A before B heard of it"), with the edges it is
+   * could hold (the run made and removed it), and a note A's tab is sent again only for pointers or tags made and removed in the run ("a pointer made and removed on A before B heard of it", "a tag put on a note and taken off again"), with the edges it is
    * told only because that note is sent: an edge whose other end is not compared either and that A's node_edges holds unchanged across the run. A new or changed
    * edge at such a note is compared.
    * Example: const { ma, compared } = await mirrorsAfter(a, b, async () => { await note(a, "New"); }); expect(compared.b).toEqual(compared.a);
@@ -680,29 +680,33 @@ describe.skipIf(!isTestDb)("what a node records of a bundle it took (batch 4b)",
     const valuesBefore = new Set(await onNode(b.node, async () => (await q<{ k: string }>(`SELECT node_id::text || '/' || key AS k FROM node_attributes WHERE workspace_id = $1`, [b.ws])).rows.map((r) => r.k)));
     const pointersAt = () => onNode(a.node, async () => new Map((await q<{ target_id: string; ids: string }>(
       `SELECT target_id::text, string_agg(id::text, ',' ORDER BY id) AS ids FROM note_pointers WHERE workspace_id = $1 GROUP BY target_id`, [a.ws])).rows.map((r) => [r.target_id, r.ids] as const)));
+    const tagsAt = () => onNode(a.node, async () => new Map((await q<{ node_id: string; ids: string }>(
+      `SELECT nt.node_id::text, string_agg(nt.tag_id::text, ',' ORDER BY nt.tag_id) AS ids FROM node_tags nt JOIN content_nodes n ON n.id = nt.node_id WHERE n.workspace_id = $1 GROUP BY 1`, [a.ws])).rows.map((r) => [r.node_id, r.ids] as const)));
     // A's edges by what a tab is told of one (ends, kind, status), each with the ids and origins of its rows. Read from the table, not from A's log: the
     // comparison checks what the logs tell, so which edges the run changed is not taken from a log, and a write that changed an edge without an EDGE_* event
     // still counts as a change.
     const edgesAt = () => onNode(a.node, async () => new Map((await q<{ k: string; rows: string }>(
       `SELECT source_node_id::text || '>' || target_node_id::text || ':' || edge_type || ':' || status AS k, string_agg(id::text || '/' || origin, ',' ORDER BY id) AS rows
          FROM node_edges WHERE workspace_id = $1 GROUP BY 1`, [a.ws])).rows.map((r) => [r.k, r.rows] as const)));
-    const [pointersBefore, edgesBefore] = [await pointersAt(), await edgesAt()];
+    const [pointersBefore, tagsBefore, edgesBefore] = [await pointersAt(), await tagsAt(), await edgesAt()];
     await writes();
     await exchange(a, b);
-    const [pointersAfter, edgesAfter] = [await pointersAt(), await edgesAt()];
+    const [pointersAfter, tagsAfter, edgesAfter] = [await pointersAt(), await tagsAt(), await edgesAt()];
     const unchangedOnA = (e: string) => edgesBefore.has(e) && edgesBefore.get(e) === edgesAfter.get(e);
     const eventsOnA = await onNode(a.node, async () => (await q<{ target_id: string; kinds: string[] }>(
       `SELECT target_id::text, array_agg(DISTINCT event_type) AS kinds FROM domain_events WHERE workspace_id = $1 AND id > $2 AND target_type = 'node' GROUP BY target_id`, [a.ws, sinceA])).rows);
-    const pointedOnly = new Set(eventsOnA.filter((e) => e.kinds.every((k) => k === "POINTER_CREATED" || k === "POINTER_DELETED") && pointersBefore.get(e.target_id) === pointersAfter.get(e.target_id))
+    const madeAndRemoved = new Set(["POINTER_CREATED", "POINTER_DELETED", "TAG_APPLIED", "TAG_REMOVED"]);
+    const endsAsItWas = (id: string) => pointersBefore.get(id) === pointersAfter.get(id) && tagsBefore.get(id) === tagsAfter.get(id);
+    const resentOnly = new Set(eventsOnA.filter((e) => e.kinds.every((k) => madeAndRemoved.has(k)) && endsAsItWas(e.target_id))
       .map((e) => e.target_id));
     const comparable = (m: Awaited<ReturnType<typeof mirrorOf>>) => {
-      const nodes = m.nodes.filter((n) => !pointedOnly.has(JSON.parse(n).id));
+      const nodes = m.nodes.filter((n) => !resentOnly.has(JSON.parse(n).id));
       const compared = new Set(nodes.map((n) => JSON.parse(n).id as string));
-      // an edge is told with the notes at its ends (services/sync/delta.ts edgeRowsTouching): one at a pointed-only note is left out only when its other end is not
+      // an edge is told with the notes at its ends (services/sync/delta.ts edgeRowsTouching): one at a resent-only note is left out only when its other end is not
       // compared either and the run left it alone on A; a new or changed one is told by its own event on A and must reach B's tab too
       const ends = (e: string) => e.slice(0, e.indexOf(":")).split(">");
-      const toldForPointedOnly = (e: string) => ends(e).some((id) => pointedOnly.has(id)) && !ends(e).some((id) => compared.has(id)) && unchangedOnA(e);
-      return { ...m, nodes, edges: m.edges.filter((e) => !lackedAtJoin.has(e) && !toldForPointedOnly(e)), nodeDeletes: m.nodeDeletes.filter((id) => before.has(id)),
+      const toldForResentOnly = (e: string) => ends(e).some((id) => resentOnly.has(id)) && !ends(e).some((id) => compared.has(id)) && unchangedOnA(e);
+      return { ...m, nodes, edges: m.edges.filter((e) => !lackedAtJoin.has(e) && !toldForResentOnly(e)), nodeDeletes: m.nodeDeletes.filter((id) => before.has(id)),
         // a task is a note: the same for a task the run made and removed (seed 546235826: Probe trashed with its task line; A's tab is told the task is gone, B took it gone)
         taskDeletes: m.taskDeletes.filter((id) => before.has(id)),
         attributeDeletes: m.attributeDeletes.filter((k) => valuesBefore.has(k)) };
@@ -755,7 +759,7 @@ describe.skipIf(!isTestDb)("what a node records of a bundle it took (batch 4b)",
     expect(again.compared.b).toEqual(again.compared.a);
   }, 600_000);
 
-  // The other side of "a pointer made and removed on a note with an edge": the run makes the edge. Neither end is compared (x is pointed-only, w unchanged), but
+  // The other side of "a pointer made and removed on a note with an edge": the run makes the edge. Neither end is compared (x is resent-only, w unchanged), but
   // the edge is new on A, so A's tab is told it by its own event and B's tab must be told it too: a B that missed it would show here, so it is compared.
   it("a pointer made and removed on a note while a new edge from it is made: the new edge is compared, though neither end is", async () => {
     const { a, b } = await pair(59);
@@ -769,7 +773,7 @@ describe.skipIf(!isTestDb)("what a node records of a bundle it took (batch 4b)",
       await write(a, "POST", "/api/edges", { source_node_id: x, target_node_id: w, edge_type: "related" });
     });
     const ids = (nodes: string[]) => nodes.map((n) => JSON.parse(n).id as string);
-    expect(ids(compared.a.nodes), "x is pointed-only: not compared").not.toContain(x);
+    expect(ids(compared.a.nodes), "x is resent-only: not compared").not.toContain(x);
     expect(ids(compared.a.nodes), "w is unchanged: not compared").not.toContain(w);
     expect(ma.edges, "A's tab is told the new edge").toContain(edge);
     expect(mb.edges, "B's tab is told it too").toContain(edge);
@@ -794,6 +798,30 @@ describe.skipIf(!isTestDb)("what a node records of a bundle it took (batch 4b)",
     await exchange(a, b);
     expect((await mirrorOf(a, sinceA)).nodes.map((n) => JSON.parse(n).id), "the writer's tab is sent the note again (its two writes)").toContain(x);
     expect([await rowOf(a), await rowOf(b)], "nothing of the note changed on either node").toEqual(rows);
+  }, 600_000);
+
+  // Found by "a mirror client is told the same by the node that wrote and by the node that took the writes" (seed 1750571127): the same as a pointer made and removed, with
+  // a tag. TAG_APPLIED and TAG_REMOVED on A send the note to A's tab again; B never held the tag, so nothing of the note changed there. A tag that stays is compared.
+  it("a tag put on a note and taken off again before B heard of it: A's tab is sent the note again, B's is not; a tag that stays is told on both", async () => {
+    const { a, b } = await pair(62);
+    const x = await note(a, "Tagged for a moment"), tagged = await note(a, "Tagged already");
+    const tag = await write(a, "POST", "/api/tags", { name: "for-a-moment" });
+    await write(a, "PUT", `/api/nodes/${tagged}/tags/${tag.id}`);
+    await exchange(a, b);
+    const ids = (nodes: string[]) => nodes.map((n) => JSON.parse(n).id as string);
+    const once = await mirrorsAfter(a, b, async () => {
+      await write(a, "PUT", `/api/nodes/${x}/tags/${tag.id}`);
+      await write(a, "DELETE", `/api/nodes/${x}/tags/${tag.id}`);
+    });
+    expect(ids(once.ma.nodes), "the writer's tab is sent the note again (its two writes)").toContain(x);
+    expect(ids(once.mb.nodes), "nothing of it changed on B").not.toContain(x);
+    expect(once.compared.b).toEqual(once.compared.a);
+    const kept = await mirrorsAfter(a, b, async () => { await write(a, "PUT", `/api/nodes/${x}/tags/${tag.id}`); });
+    expect(ids(kept.compared.a.nodes), "a tag that stays: the note is compared").toContain(x);
+    expect(kept.compared.b).toEqual(kept.compared.a);
+    const taken = await mirrorsAfter(a, b, async () => { await write(a, "DELETE", `/api/nodes/${tagged}/tags/${tag.id}`); });
+    expect(ids(taken.compared.a.nodes), "a tag B held, taken off: the note is compared").toContain(tagged);
+    expect(taken.compared.b).toEqual(taken.compared.a);
   }, 600_000);
 
   // The two kinds batch 5 records (services/receivedEvents.ts RECEIVED_EVENTS), each as a local write's reader sees it

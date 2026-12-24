@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useNode } from "./appStore";
 import { localCopy, reads, type ViewOwner } from "./data";
 import { useLiveRefetch } from "./liveInvalidation";
 import { registerModuleState } from "./moduleState";
@@ -119,6 +120,12 @@ export function peekOwnerViews(owner: ViewOwner): readonly SavedView[] {
   return states.get(keyOf(owner))?.views ?? [];
 }
 
+/** A note's saved views: as the tab row last read them, else as the note's own row carries them. */
+export function storedViewsOf(node: { id: string; collection_views?: unknown }): readonly SavedView[] {
+  const read = peekOwnerViews({ kind: "node", id: node.id });
+  return read.length > 0 ? read : Array.isArray(node.collection_views) ? node.collection_views as SavedView[] : [];
+}
+
 /** Forget everything read (tests, and a switch of account). */
 export function resetOwnerViews(): void {
   states.clear();
@@ -128,7 +135,12 @@ export function resetOwnerViews(): void {
 }
 
 /** The owner's views, loaded when first asked for and again when someone
- *  else changes them. `owner` null (nothing to show views of) reads nothing. */
+ *  else changes them. `owner` null (nothing to show views of) reads nothing.
+ *  Until the list is read, or when it cannot be (offline, a note made on this
+ *  device and not sent yet), a note's views are the ones its own row carries
+ *  (the views it was made with): a handwritten note made offline has its 「手寫」
+ *  tab and its pages, not an empty 「內容」. A read that failed counts as not read
+ *  on purpose: the row's own views are what this device last knew. */
 export function useOwnerViews(owner: ViewOwner | null): OwnerViewsState & { reload: () => Promise<void> } {
   const ownerKind = owner?.kind;
   const ownerId = owner?.id;
@@ -144,6 +156,11 @@ export function useOwnerViews(owner: ViewOwner | null): OwnerViewsState & { relo
   useEffect(() => { if (key) void reload(); }, [key, reload]);
   // Someone else's change (another device, a teammate, an agent) re-reads the list.
   useLiveRefetch("changed", () => (key ? reload() : undefined), { collapseEcho: true, onVisible: true });
-  return { ...state, reload };
+  const ownRow = useNode(ownerKind === "node" ? ownerId ?? null : null);
+  const views = useMemo(
+    () => (state.status !== "ready" && state.views.length === 0 && Array.isArray(ownRow?.collection_views) ? ownRow.collection_views as unknown as SavedView[] : state.views),
+    [state.status, state.views, ownRow?.collection_views],
+  );
+  return { ...state, views, reload };
 }
 registerModuleState({ name: "ownerViews", scope: "account", clear: resetOwnerViews });

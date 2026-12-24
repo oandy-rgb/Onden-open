@@ -344,6 +344,34 @@ export interface BoardInkMoves {
   workspace_id: string;
 }
 
+export interface BodyShadowEditChecks {
+  attempts: Generated<number>;
+  note_id: string;
+  outcome: string | null;
+  version_key: string;
+  workspace_id: string;
+}
+
+export interface BodyShadowMerges {
+  at: Generated<Timestamp>;
+  attempts: Generated<number>;
+  base_hash: string;
+  head_hash: string;
+  heads: Json | null;
+  id: Generated<Int8>;
+  jia_conflict: boolean;
+  jia_hash: string | null;
+  jia_unpaired: boolean | null;
+  note_id: string;
+  outcome: string | null;
+  same: boolean | null;
+  same_block: boolean | null;
+  source: string | null;
+  writer_key: string | null;
+  yi_hash: string | null;
+  yi_unpaired: boolean | null;
+}
+
 export interface CanvasNoteConversions {
   added_view_id: string | null;
   converted_at: Generated<Timestamp>;
@@ -600,6 +628,15 @@ export interface NodeEdges {
 }
 
 export interface NodeEmbeddings {
+  content_hash: string;
+  embedding: string;
+  model: string;
+  node_id: string;
+  updated_at: Generated<Timestamp>;
+  workspace_id: string;
+}
+
+export interface NodeEmbeddingsBekko {
   content_hash: string;
   embedding: string;
   model: string;
@@ -1230,6 +1267,8 @@ export interface DB {
   board_copy_folds: BoardCopyFolds;
   board_copy_unparents: BoardCopyUnparents;
   board_ink_moves: BoardInkMoves;
+  body_shadow_edit_checks: BodyShadowEditChecks;
+  body_shadow_merges: BodyShadowMerges;
   canvas_note_conversions: CanvasNoteConversions;
   content_nodes: ContentNodes;
   dispatcher_pending: DispatcherPending;
@@ -1251,6 +1290,7 @@ export interface DB {
   node_attributes: NodeAttributes;
   node_edges: NodeEdges;
   node_embeddings: NodeEmbeddings;
+  node_embeddings_bekko: NodeEmbeddingsBekko;
   node_event_meta: NodeEventMeta;
   node_positions: NodePositions;
   node_tag_states: NodeTagStates;

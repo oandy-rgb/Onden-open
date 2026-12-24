@@ -48,6 +48,8 @@ import { TAG_NODE_TYPE, isTag } from "@onden/markdown/contract";
 
 // Not on the first screen: fetched when ＋ (or 新筆記放在…) first opens it; kept for offline by lib/offlineWarmup.ts.
 const CreateSheet = lazyWithReload(() => import("./CreateSheet"));
+// Only on an empty notes list, so not in the boot JS.
+const NewNoteChoices = lazyWithReload(() => import("./NewNoteChoices"));
 
 // H4: pane/tag/search state and the Bootstrap-derived lists come from
 // lib/appStore through selectors inside the component, not props. The props
@@ -667,9 +669,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
                   variant="empty"
                   title={t("No notes yet")}
                   description={t("This space is yours — create your first note.")}
-                  ctaLabel={t("New note")}
-                  onCta={() => setSheet({ kind: "note" })}
-                  ctaDisabled={!online}
+                  actions={<Suspense fallback={null}><NewNoteChoices size="panel" create={create} /></Suspense>}
                 />
               );
             }

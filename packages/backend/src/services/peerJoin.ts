@@ -112,6 +112,12 @@ async function readHubLink(): Promise<HubLink | null> {
   } : null;
 }
 
+/** The address of the server this device joined; null before it joined. Changes nothing. */
+export async function joinedHubUrl(): Promise<string | null> {
+  const link = await readHubLink();
+  return link?.joined ? link.hubUrl : null;
+}
+
 /** What the join screen shows now, for the owner of this database. A pairing whose 10 minutes ran out reads as nothing started; a pairing waiting comes first
  *  (a rebuilt server's pairing waits while the old link is still kept). Changes nothing.
  *    const { state } = await joinScreenState(owner) */

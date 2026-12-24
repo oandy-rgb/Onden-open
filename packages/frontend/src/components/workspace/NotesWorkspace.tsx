@@ -27,6 +27,7 @@ import { displayTitle } from "../../lib/noteLabel";
 import { useAiEnabled } from "../../hooks/useModuleFilter";
 import NotePhoneAiHost from "../NotePhoneAiHost";
 import { isNote } from "@onden/markdown/contract";
+import type { CreateFn } from "../../hooks/useNodeCreation";
 import "./NotesWorkspace.css";
 
 const WelcomeBanner = lazyWithReload(() => import("../WelcomeBanner"));
@@ -50,7 +51,9 @@ type Props = {
   /** Move a note under another (null = top level), from the phone top bar's location. */
   onAssignGroup?: (nodeId: string, parentId: string | null) => unknown;
   /** First-run welcome card actions. */
-  welcomeActions: { refresh: () => Promise<void>; createNote: () => Promise<unknown>; openDailyNote: () => Promise<unknown> };
+  /** `create`: the one create entry (hooks/useNodeCreation); the welcome card's 「建立第一篇筆記」 opens the create sheet with it
+   *  (components/WelcomeBanner). */
+  welcomeActions: { refresh: () => Promise<void>; create: CreateFn; openDailyNote: () => Promise<unknown> };
 };
 
 /** The notes list is a page: `history` says whether leaving the note is a new page (the location's 筆記) or only
@@ -162,7 +165,7 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
         {(welcome.visible || welcome.languageOnly) && notesView === "editor" && !nav.selectedTag && (
           <Suspense fallback={null}>
             <WelcomeBanner
-              onCreateNote={() => { welcome.dismiss(); void welcomeActions.createNote(); }}
+              create={welcomeActions.create}
               onOpenToday={() => { welcome.dismiss(); void welcomeActions.openDailyNote(); }}
               onInstallStarter={welcome.installStarterPack}
               onBuildSite={welcome.buildIntroSite}

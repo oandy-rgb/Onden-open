@@ -1,23 +1,26 @@
-// Settings › Your data › My devices, on the server's page (the owner's phone or any signed-in browser): the computers the owner added, where each stands as this
-// server last saw it, a new name, and removing one (backend services/peerAdmission.ts listMyDevices, renameMyDevice, removeMyDevice;
-// docs/architecture/proposals/own-node-transport-2026-11-22.md §3.5, §5.2). Shown only where the server answers the list (the feature switched on), to the owner.
-// When a computer holds the jobs with outside effects, 「改回這台伺服器跑」 takes them back here (services/dutyNode.ts takeDutyBack).
+// Settings › My devices, on any page with a server: the server, the browsers and apps of this person that it is talking to now, and the computers that keep
+// their own copy (backend services/myDevices.ts answers the whole list; this file only draws it). The owner renames and removes a computer on the server's
+// page (services/peerAdmission.ts renameMyDevice, removeMyDevice; docs/architecture/proposals/own-node-transport-2026-11-22.md §3.5, §5.2).
+// When a computer holds the jobs with outside effects, 「改回這台伺服器跑」 takes them back there (services/dutyNode.ts takeDutyBack).
 // Removing waits for the server's answer before the row goes; a refusal keeps the row and says why in plain words (lib/serverErrors.ts through ApiError.message).
-// On one of the owner's devices the same list is the server's, asked through this device, and removing one there asks for the owner's password of the server.
+// On a device's own copy the computers are the server's, asked through this device, and removing one there asks for the owner's password of the server.
 
 import { useEffect, useState } from "react";
-import { Ellipsis, Globe, Laptop, Plus, Server } from "lucide-react";
+import { Ellipsis, Globe, Laptop, Plus, Server, Smartphone } from "lucide-react";
 import { ApiError } from "../lib/api";
-import { loadPeerWaysBack, peerPairing, type Duty, type MyDevice } from "../lib/data";
+import { loadPeerWaysBack, peerPairing, type Duty, type MyDeviceRow, type MyDevices } from "../lib/data";
 import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
 import { useT } from "../lib/i18n";
-import { hostCan } from "../lib/hostCapabilities";
+import { onAppResume } from "../lib/appResume";
+import { ensureWordingFor, serverErrorMessage } from "../lib/serverErrors";
 import { deviceSentence } from "../lib/peerStatus";
 import { confirmDialog } from "../components/ConfirmDialog";
-import EmptyState from "../components/EmptyState";
 import { Button, FieldError, Modal, Pressable, TextField } from "../components/ui";
 import { DataRow } from "./DataRow";
 import "./JoinDevicesSetting.css";
+
+const ICONS = { server: Server, phone: Smartphone, computer: Laptop, browser: Globe } as const;
+type Computer = NonNullable<MyDeviceRow["joined"]>;
 
 export function MyDevicesSetting() {
   return <DeviceList inline={false} />;
@@ -31,30 +34,45 @@ function DeviceList({ inline }: { inline: boolean }) {
   const tr = useT();
   const [selected, select] = useState<string | null>(null);
   const [help, setHelp] = useState(false);
-  const [devices, setDevices] = useState<MyDevice[] | null>(null);
+  const [list, setList] = useState<MyDevices | null>(null);
   const [duty, setDuty] = useState<Duty | null>(null);
-  const [renaming, setRenaming] = useState<MyDevice | null>(null);
+  const [renaming, setRenaming] = useState<Computer | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // one of the owner's devices (lib/hostCapabilities.ts "deviceSync"): the list is the server's, asked through this device; removing one there needs the
-  // owner's password of the server (local-node-account-mode §10, question 2). Renaming and the jobs stay on the server's page.
-  const onDevice = hostCan("deviceSync");
-  const [removing, setRemoving] = useState<MyDevice | null>(null);
+  // on a device's own copy, removing one needs the owner's password of the server (local-node-account-mode §10, question 2); renaming and the jobs stay on
+  // the server's page
+  const [removing, setRemoving] = useState<Computer | null>(null);
   const [password, setPassword] = useState("");
-  const kindLabel = (kind: MyDevice["kind"]) => (kind === "desktop" ? tr("Desktop app") : kind === "browser" ? tr("Browser version") : tr("Server"));
+  const onDevice = list?.page === "copy";
+  const kindLabel = (kind: Computer["kind"]) => (kind === "desktop" ? tr("Desktop app") : kind === "browser" ? tr("Browser version") : tr("Server"));
   const plain = (error: unknown) => (error instanceof ApiError ? error.message : tr("Your server could not be reached. Try again."));
+  const mark = (row: MyDeviceRow) => {
+    const words = row.role === "server" ? tr("Server") : row.thisDevice ? tr("This device") : null;
+    return words && <span className="my-devices-kind">{words}</span>;
+  };
+  const changeRow = (id: string, change: (row: MyDeviceRow) => MyDeviceRow | null) => setList((now) => now && {
+    ...now, rows: now.rows.flatMap((row) => (row.joined?.id === id ? change(row) ?? [] : [row])),
+  });
 
   useEffect(() => {
     let live = true;
-    (onDevice ? peerPairing.hubDevices() : peerPairing.listDevices())
-      .then((list) => { if (live) setDevices(list); }, (error: unknown) => { if (live) { setDevices([]); setProblem(plain(error)); } });
-    if (!onDevice) loadPeerWaysBack().then((ways) => ways.duty()).then((d) => { if (live) setDuty(d); }, () => undefined);
-    return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once when the row opens; `plain` only words an error
+    // read when the list opens, and again on coming back to the app (who is connected changes)
+    const read = () => void peerPairing.myDevices().then(async (answer) => {
+      await ensureWordingFor(answer.problem);
+      if (!live) return;
+      setList(answer);
+      setProblem(answer.problem ? serverErrorMessage(answer.problem, undefined) : null);
+      if (answer.addable) void loadPeerWaysBack().then((ways) => ways.duty()).then((d) => { if (live) setDuty(d); }, () => undefined);
+    }, (error: unknown) => { if (live) setProblem(plain(error)); });
+    read();
+    const stop = onAppResume(read);
+    return () => { live = false; stop(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `plain` only words an error
   }, []);
 
-  if (devices === null) return null;
+  if (list === null) return problem ? <FieldError>{problem}</FieldError> : null;
+  if (list.rows.length === 0) return null;
 
   const rename = async () => {
     if (!renaming) return;
@@ -62,7 +80,7 @@ function DeviceList({ inline }: { inline: boolean }) {
     setProblem(null);
     try {
       const done = await peerPairing.renameDevice(renaming.id, name);
-      setDevices((list) => list?.map((d) => (d.id === renaming.id ? { ...d, name: done.name } : d)) ?? null);
+      changeRow(renaming.id, (row) => ({ ...row, name: done.name, joined: { ...row.joined!, name: done.name } }));
       setRenaming(null);
     } catch (error) {
       setProblem(plain(error));
@@ -82,7 +100,7 @@ function DeviceList({ inline }: { inline: boolean }) {
     } finally { setBusy(false); }
   };
 
-  const remove = async (device: MyDevice) => {
+  const remove = async (device: Computer) => {
     const sure = await confirmDialog(
       `${tr("“{name}” stops syncing with your server, and nothing it sends is taken any more. What is on it stays there. To sync it again later, it joins again from the start.", { name: device.name })}${onDevice ? ` ${tr("If it is this device, this device stops syncing too, and what is not sent from it yet stays only here.")}` : ""}`,
       { title: tr("Remove this device?"), confirmLabel: tr("Remove"), danger: true },
@@ -92,7 +110,7 @@ function DeviceList({ inline }: { inline: boolean }) {
     if (onDevice) { setPassword(""); setRemoving(device); return; }
     try {
       await peerPairing.removeDevice(device.id);
-      setDevices((list) => list?.filter((d) => d.id !== device.id) ?? null);
+      changeRow(device.id, () => null);
     } catch (error) {
       setProblem(plain(error));
     }
@@ -105,7 +123,7 @@ function DeviceList({ inline }: { inline: boolean }) {
     setProblem(null);
     try {
       await peerPairing.removeHubDevice(removing.id, password);
-      setDevices((list) => list?.filter((d) => d.id !== removing.id) ?? null);
+      changeRow(removing.id, () => null);
       setRemoving(null);
     } catch (error) {
       setProblem(plain(error));
@@ -116,20 +134,30 @@ function DeviceList({ inline }: { inline: boolean }) {
   const content = (
     <>
       <ul className="my-devices" aria-label={tr("My devices")}>
-        {!problem && devices.length === 0 && <EmptyState size="inline" as="li" title={tr("No computer is added yet.")} />}
-        {devices.map((device) => {
-          const Icon = device.kind === "desktop" ? Laptop : device.kind === "browser" ? Globe : Server;
-          const open = selected === device.id;
+        {list.rows.map((row) => {
+          const Icon = ICONS[row.icon];
+          const device = row.joined;
+          // no name: the server could not tell which browser it is, or this is a desktop app's own row on its copy
+          const label = row.name ?? (row.icon === "computer" ? tr("Desktop app") : tr("Browser"));
+          if (!device) return (
+            <li key={row.key} className="my-devices-item">
+              <span className="my-devices-row"><Icon size={16} aria-hidden="true" /><span>{label}{mark(row)}</span></span>
+            </li>
+          );
+          const open = selected === row.key;
           return (
-          <li key={device.id} className="my-devices-item">
-            {inline ? <Pressable className="sm-device-main" aria-expanded={open} onClick={() => select(open ? null : device.id)}>
+          <li key={row.key} className="my-devices-item">
+            {inline ? <Pressable className="sm-device-main" aria-expanded={open} onClick={() => select(open ? null : row.key)}>
               <Icon size={16} aria-hidden="true" />
-              <span className="sm-row-text"><span className="sm-row-name">{device.name}</span>
+              <span className="sm-row-text"><span className="sm-row-name">{label}{mark(row)}</span>
                 <span className="sm-row-sub">{deviceSentence(device)}</span></span>
               <Ellipsis size={16} aria-hidden="true" />
-            </Pressable> : <div className="my-devices-text">
-              <p className="my-devices-name">{device.name}<span className="my-devices-kind">{kindLabel(device.kind)}</span></p>
-              <p className="my-devices-status">{deviceSentence(device)}</p>
+            </Pressable> : <div className="my-devices-row my-devices-row--joined">
+              <Icon size={16} aria-hidden="true" />
+              <div className="my-devices-text">
+                <p className="my-devices-name">{label}<span className="my-devices-kind">{kindLabel(device.kind)}</span>{mark(row)}</p>
+                <p className="my-devices-status">{deviceSentence(device)}</p>
+              </div>
             </div>}
             {(!inline || open) && <>
             {inline && <p className="member-hint">{kindLabel(device.kind)} · {tr("Sync status is for the whole device. Progress by space is unavailable.")} {onDevice && note}</p>}
@@ -142,7 +170,7 @@ function DeviceList({ inline }: { inline: boolean }) {
           );
         })}
       </ul>
-      {inline && !onDevice && <>
+      {inline && list.addable && <>
         <Pressable className="sm-add-device" aria-expanded={help} onClick={() => setHelp(!help)}><Plus size={16} />{tr("Add a device")}</Pressable>
         {help && <p className="member-hint">{note}</p>}
       </>}
@@ -191,8 +219,8 @@ function DeviceList({ inline }: { inline: boolean }) {
     </>
   );
   if (inline) return content;
-  return <DataRow title={tr("My devices")} note={note}
-    hint={onDevice ? tr("Your server holds all your notes. These are the devices that sync with it, as your server lists them.") : tr("This server holds all your notes. The computers you added sync with it.")}>
+  return <DataRow title={tr("My devices")} note={onDevice || list.addable ? note : undefined}
+    hint={onDevice ? tr("Your server holds all your notes. These are the devices that sync with it, as your server lists them.") : list.addable ? tr("This server holds all your notes. The computers you added sync with it.") : undefined}>
     {content}
   </DataRow>;
 }

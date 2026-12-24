@@ -13,7 +13,7 @@ export const EXTERNAL_CALENDARS_ZH_TW: Record<string, string> = {
   "Showing what was read on {when}.": "目前顯示的是 {when} 讀到的內容。",
   "Show {name}": "顯示「{name}」",
   "Update now": "立即更新",
-  "Rename": "改名與顏色",
+  "Rename and color": "改名與顏色",
   "Remove": "移除",
   "Stop following “{name}”? Its events disappear from your timeline.": "不再訂閱「{name}」？它的行程會從你的時間軸消失。",
   "Stop following": "不再訂閱",

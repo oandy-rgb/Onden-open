@@ -16,9 +16,10 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { launch } from "../../layout-audit/env.mjs";
 
-/** Chromium draws the anti-aliased edge of a rounded corner one step lighter or darker from one run to the next (seen: ±1 on 22 pixels
- *  of a 1440×900 picture, same build, same steps). A channel within this many steps counts as the same pixel. */
-export const CHANNEL_TOLERANCE = 2;
+/** Chromium draws the anti-aliased edge of a rounded corner a few steps (of 255) lighter or darker from one run to the next: seen, same build,
+ *  same steps, 1 to 3 steps on up to 280 pixels of a 1440×900 picture, more on a busy machine. A channel within this many steps counts as the
+ *  same pixel: noise taken for a change would let a script that never reaches the changed screen pass. */
+export const CHANNEL_TOLERANCE = 4;
 
 /**
  * Compare two PNGs in `page` (a blank Chromium page). before may be null (no such picture before). Returns { ratio } — the share of

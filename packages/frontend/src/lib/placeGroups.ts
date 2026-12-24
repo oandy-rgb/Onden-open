@@ -1,19 +1,23 @@
 // The places a note, a new note or a new tag may go, grouped by space — what
-// components/PlacePicker lists. The rule for one note under another is
+// components/PlacePicker lists. One function per caller's question. The rule for one note under another is
 // lib/data placementCandidates (D101); this adds the space layer:
 //   • a move offers the note's own space, plus every other space the person
 //     may move it into (capabilities canMoveOut of the old, canMoveInto of the
 //     new), and only while online (a move between spaces is online-only);
 //   • a new note offers every writable space (lib/newNoteTarget);
-//   • a tag has one group with no space (tags are global).
+//   • a tag has one group with no space (tags are global);
+//   • the path line's 「移到…」 stays in the note's own space (moving spaces is 「移動到…」's);
+//   • a pin, a saved article and a day-note parent have their own rules below.
 // Which space a pick lands in is the group's, so a pick is `{ spaceId, parentId }`.
 import type { ContentNode } from "./api";
 import type { Capabilities } from "./capabilities";
-import { placementCandidates } from "./data";
+import { dayNoteDate } from "@onden/markdown";
+import { placementCandidates, usableDayNoteParent } from "./data";
 import { canHoldNewNotes, writableSpaces } from "./newNoteTarget";
 import type { Space } from "./spaces";
 import { displayTitle } from "./noteLabel";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
+import { listsAsNote } from "./nodeTags";
 import { shownParentId } from "./utils";
 
 /** A note (or tag) a pick may go under, with where it stands in its group's tree. */
@@ -34,7 +38,8 @@ export type PlaceChoice = { spaceId: string | null; parentId: string | null };
 type Treelike = Pick<ContentNode, "id" | "parent_id">;
 
 /** `items` in tree order (each parent before its children, siblings as given)
- *  with their depth. An item whose parent is not in `items` starts a branch. */
+ *  with their depth. An item whose parent is not in `items` starts a branch, and
+ *  so does one left over because parents point at each other: none goes missing. */
 function inTreeOrder<N extends Treelike>(items: readonly N[]): Array<{ item: N; depth: number }> {
   const ids = new Set(items.map((n) => n.id));
   const kids = new Map<string | null, N[]>();
@@ -45,15 +50,17 @@ function inTreeOrder<N extends Treelike>(items: readonly N[]): Array<{ item: N; 
   }
   const out: Array<{ item: N; depth: number }> = [];
   const seen = new Set<string>();
+  const place = (n: N, depth: number) => {
+    if (seen.has(n.id)) return;
+    seen.add(n.id);
+    out.push({ item: n, depth });
+    walk(n.id, depth + 1);
+  };
   const walk = (parent: string | null, depth: number) => {
-    for (const n of kids.get(parent) ?? []) {
-      if (seen.has(n.id)) continue;
-      seen.add(n.id);
-      out.push({ item: n, depth });
-      walk(n.id, depth + 1);
-    }
+    for (const n of kids.get(parent) ?? []) place(n, depth);
   };
   walk(null, 0);
+  if (out.length < items.length) for (const n of items) place(n, 0);
   return out;
 }
 
@@ -88,6 +95,35 @@ export function newNotePlaceGroups(nodes: readonly ContentNode[], spaces: readon
   const holders = placementCandidates(undefined, nodes, { canEdit: caps.canEdit }).filter((n) => canHoldNewNotes(n) && !n.hidden);
   if (writable.length < 2) return [{ space: null, entries: entriesOf(holders, noteTitle) }];
   return writable.map((space) => ({ space, entries: entriesOf(holders.filter((n) => n.space_id === space.id), noteTitle) }));
+}
+
+/** `items` under one heading per space that holds any; one unnamed group when
+ *  there is nothing to tell apart, or a space is not known. */
+function groupsBySpace(items: readonly ContentNode[], spaces: readonly Space[]): PlaceGroup[] {
+  const held = personalFirst(spaces).filter((s) => items.some((n) => n.space_id === s.id));
+  if (held.length < 2 || items.some((n) => !held.some((s) => s.id === n.space_id))) return [{ space: null, entries: entriesOf(items, noteTitle) }];
+  return held.map((space) => ({ space, entries: entriesOf(items.filter((n) => n.space_id === space.id), noteTitle) }));
+}
+
+/** The note's place as the path line changes it: a note of its own space, or the top level. */
+export function parentPlaceGroups(node: ContentNode, nodes: readonly ContentNode[], caps: Capabilities): PlaceGroup[] {
+  return [{ space: null, entries: entriesOf(placementCandidates(node, nodes, { canEdit: caps.canEdit }), noteTitle) }];
+}
+
+/** 「也放在…」: a pin may sit in any space, and under the note's own sub-notes; never on the note itself. */
+export function pinPlaceGroups(node: ContentNode, nodes: readonly ContentNode[], spaces: readonly Space[], caps: Capabilities): PlaceGroup[] {
+  return groupsBySpace(placementCandidates(node, nodes, { canEdit: caps.canEdit, pin: true }), spaces);
+}
+
+/** A note to file something new under or add text to (a saved article, a quote): notes only, any space. */
+export function noteChoiceGroups(nodes: readonly ContentNode[], spaces: readonly Space[], caps: Capabilities): PlaceGroup[] {
+  return groupsBySpace(placementCandidates(undefined, nodes.filter(listsAsNote), { canEdit: caps.canEdit }), spaces);
+}
+
+/** The note new day notes go under: your own space's notes, never a day note. */
+export function dayNoteParentGroups(nodes: readonly ContentNode[], personalId: string | null): PlaceGroup[] {
+  const offered = nodes.filter((n) => usableDayNoteParent(nodes, n.id, personalId) === n.id && dayNoteDate(n) === null);
+  return [{ space: null, entries: entriesOf(offered, noteTitle) }];
 }
 
 /** Where a new tag may go: under another tag, one group (tags have no space). */

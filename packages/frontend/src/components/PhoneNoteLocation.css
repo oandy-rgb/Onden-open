@@ -20,5 +20,4 @@
 }
 .pnl-here { cursor: default; }
 .pnl-here-badge { margin-left: var(--ac-space-4); color: var(--ac-muted); font-size: var(--ac-fs-caption); }
-.pnl-picker { min-width: 0; }
 .pnl-sheet .ui-menu-item { padding-left: calc(var(--ac-space-6) + var(--pnl-depth, 0) * var(--ac-space-6)); }

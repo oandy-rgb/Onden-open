@@ -204,7 +204,7 @@ describe("the sticker panel", () => {
     render(<Harness onPlace={() => true} />);
     await user.pointer({ keys: "[MouseRight]", target: await screen.findByRole("button", { name: "貓" }) });
     await user.click(await screen.findByRole("menuitem", { name: "Remove from favourites" }));
-    await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith("It will be saved once you are online.", "info"));
+    await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith("It will be saved once you are online.", "info", undefined, { inDialog: true }));
   });
 
   it("on a phone it is a bottom sheet with the same tabs and tiles", async () => {

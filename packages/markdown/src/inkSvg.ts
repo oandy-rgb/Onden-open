@@ -132,6 +132,8 @@ export function outlineToPath(points: number[][]): string {
 // black. The path `d` is built from .toFixed() numbers, so it needs no
 // sanitising.
 const SAFE_COLOR = /^#[0-9a-fA-F]{3,8}$|^rgba?\([\d.,%\s/]+\)$|^hsla?\([\d.,%\s/]+\)$|^[a-zA-Z]+$/;
+/** Whether a stored ink colour is plain CSS colour syntax (never an address or a function that loads one). */
+export const isSafeInkColor = (c: unknown): boolean => typeof c === "string" && SAFE_COLOR.test(c.trim());
 function safeColor(c: unknown): string {
   return typeof c === "string" && SAFE_COLOR.test(c.trim()) ? c.trim() : "#000";
 }

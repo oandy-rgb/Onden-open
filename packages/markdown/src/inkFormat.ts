@@ -241,13 +241,15 @@ function asErased(v: unknown): ErasedIntervals {
 }
 
 const SHAPE_KINDS: ReadonlySet<unknown> = new Set<InkShapeKind>([...INK_SHAPE_KINDS, "circle"]);
+/** Whether this version knows how a shape of this kind is drawn (and so has read its two ends). */
+export const isKnownShapeKind = (kind: unknown): boolean => SHAPE_KINDS.has(kind);
 const isPair = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && finite(v[0]) && finite(v[1]);
 /** One stored shape, or null when it has no id or kind; a kind this version does not know is kept whole. The one reader of a shape (pages and stickers). */
 export function asShape(v: unknown): InkShape | null {
   if (!isRecord(v) || typeof v.id !== "string" || typeof v.kind !== "string" || !v.kind) return null;
   // A kind this version does not know has geometry it cannot validate: keep it
   // whole (the renderers skip it) rather than drop it from the stored drawing.
-  if (!SHAPE_KINDS.has(v.kind)) return v as unknown as InkShape;
+  if (!isKnownShapeKind(v.kind)) return v as unknown as InkShape;
   if (!isPair(v.start) || !isPair(v.end)) return null;
   return { ...(v as unknown as InkShape), color: typeof v.color === "string" ? v.color : DEFAULT_COLOR, size: finite(v.size) ? v.size : DEFAULT_SIZE };
 }

@@ -17,6 +17,7 @@ import { keepScreenAwake } from "../lib/webLock";
 import { ReconfirmDialog } from "../components/ReconfirmDialog";
 import { Button, FieldError, Modal } from "../components/ui";
 import { DataRow } from "./DataRow";
+import { DEVICE_FILE } from "./dataSentences";
 import "./DeviceFileSetting.css";
 
 type Step =
@@ -74,11 +75,12 @@ export function DeviceFileSetting() {
   }
   return (
     <DataRow
+      opens
       title={tr("Take your notes to another device")}
-      hint={tr("Saves all your notes in one file that you open on a new device of yours. The two devices will not update each other afterwards.")}
-      note={noHistory
-        ? `${tr("This device has no earlier versions of its notes, so it can't make a file for another device yet.")} ${tr("Pictures and files added to notes are not in the file yet.")}`
-        : tr("Pictures and files added to notes are not in the file yet.")}
+      hint={tr(DEVICE_FILE.saves)}
+      note={tr(DEVICE_FILE.noPictures)}
+      // said on the row itself, before anyone tries
+      alert={noHistory && <p className="settings-data-row-hint">{tr("This device has no earlier versions of its notes, so it can't make a file for another device yet.")}</p>}
       action={<Button type="button" variant="secondary" onClick={() => setStep({ kind: "reconfirm" })}>{tr("Make the file…")}</Button>}
     >
       {step.kind === "reconfirm" && (
@@ -95,7 +97,7 @@ export function DeviceFileSetting() {
               <p>{tr("It is a copy: after that the two devices do not update each other. A note you change on one stays as it was on the other.")}</p>
               <p>{tr("The file is not encrypted: anyone who has it can read everything in it. Keep it like a backup, and delete it when you are done.")}</p>
               {!withoutPassword && <p>{tr("On a server with other people it also holds what you can read in shared spaces, including notes other people put there, and the members' names.")}</p>}
-              <p className="device-file-fine">{tr("Pictures and files added to notes are not in the file yet.")}</p>
+              <p className="device-file-fine">{tr(DEVICE_FILE.noPictures)}</p>
               {withoutPassword && <p>{tr("Press the button to confirm that you want all your notes in one file.")}</p>}
             </>
           )}

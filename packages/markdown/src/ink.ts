@@ -61,7 +61,7 @@ export {
 } from "./pdfLegacyInk.js";
 export {
   emptyInkPages, pdfPageRecord, pdfPageOfKey, inkPageOrder, notePages, noteDoc, blankPageRecord, withPageAppended, withPageDoc, legacyFingerprint, strokeKey, currentUnits, INK_PAGE_UNITS, INK_NOTE_MIN_HEIGHT,
-  type InkBackground, type InkPageSize, type InkPageRecord, type InkPages,
+  type InkBackground, type InkPageSize, type InkPageRecord, type InkPages, hash53
 } from "./inkPages.js";
 export {
   INK_DEFAULT_PAGE_WIDTH, INK_KNOWN_FEATURES, inkUnknownRequirements, isInkReadOnly, inkHasContent, mergeIntervals, decodeInk, encodeInk,
@@ -70,7 +70,7 @@ export { INK_DATA_ATTR, BOARD_INK_ATTR, NOTE_INK_ATTR, HANDWRITING_LAYOUT, INK_P
 export { diffInk, isEmptyInkDiff, type InkDiff } from "./inkDiff.js";
 // A sticker's content is a piece of a handwriting page (sticker.ts): its strokes and shapes are this format's.
 export {
-  STICKER_LIMITS, canPlaceSticker, decodeSticker, encodeSticker, stickerNameLength, stickerWriteProblem, stickerReceiveProblem, stickerImageTypeOf, stickerImageExts,
+  STICKER_LIMITS, STICKER_IMPORT_LIMITS, canPlaceSticker, decodeSticker, encodeSticker, stickerNameLength, stickerWriteProblem, stickerReceiveProblem, stickerImageTypeOf, stickerImageExts,
   type StickerContent,
 } from "./sticker.js";
 export { inkChangeSummary, inkChangeView, type InkChangeSummary } from "./inkChange.js";

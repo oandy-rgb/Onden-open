@@ -13,7 +13,7 @@ import { Switch } from "../components/ui";
 
 // Settings › 導覽列: the one nav editing screen (components/NavLayoutEditor;
 // the phone's 更多 › 編輯 opens it): the bar as the phone draws it, then the
-// editor with 「恢復預設」. The layout itself is lib/navLayout's.
+// editor's card. The layout itself is lib/navLayout's.
 
 export default function NavigationSetting() {
   // The shell is the app's own switch (useIsMobile): the phone draws its bottom

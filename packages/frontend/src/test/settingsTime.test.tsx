@@ -71,7 +71,8 @@ describe("the page", () => {
   it("is the Date and time page, and shows the zone with its offset", async () => {
     renderTime();
     await openTime();
-    expect(screen.getByText("UTC, the default. Not chosen yet.")).toBeInTheDocument();
+    // The zone is written once, by its control.
+    expect((screen.getByRole("combobox", { name: "Time zone" }) as HTMLInputElement).value).toMatch(/UTC/);
     // The hour a day starts at is on this page too, not on the daily notes' feature page.
     expect(screen.getByRole("combobox", { name: "When the day starts" })).toHaveValue("0");
   });

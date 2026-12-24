@@ -229,6 +229,7 @@ describe.skipIf(!isTestDb)("API contract: recorded response shapes (real app, DB
   function specificPath(pattern: string): string | null {
     switch (pattern) {
       case "/api/me/prefs/:key": return "/api/me/prefs/nav";
+      case "/api/stickers/import": return "/api/stickers/import?library=contract";
       case "/api/spaces/move-preview": return `/api/spaces/move-preview?node=${ids.note}&to=${ids.sharedSpace}`;
       case "/api/tags/:sourceId/merge-preview": return `/api/tags/${ids.tag}/merge-preview?target=${ids.mergeTarget}`;
       case "/api/nodes/:id/views/:viewId/exec": return `/api/nodes/${ids.note}/views/${ids.view}/exec`;

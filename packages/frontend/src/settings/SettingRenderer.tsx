@@ -25,7 +25,11 @@ const namesDeviceInList = (def: SettingDef): boolean => def.namesDeviceInList ??
 
 /** What a setting asks of its card's heading: true, it is kept here and only the heading can say so;
  *  false, it is not kept here; null, it says so itself and joins either kind of card. */
-const headingMark = (def: SettingDef): boolean | null => !isOnThisDevice(def) ? false : namesDeviceInList(def) ? null : true;
+const headingMark = (def: SettingDef): boolean | null =>
+  !isOnThisDevice(def) ? false : namesDeviceInList(def) || def.section === DEVICE_COPY_SECTION ? null : true;
+
+/** The data page's card of what acts on this device's own copy: its heading names the device by itself. */
+export const DEVICE_COPY_SECTION = "This device's copy";
 
 /** The heading over a page's device-kept settings. */
 const DEVICE_SECTION = "This device";
@@ -36,7 +40,7 @@ const DEVICE_SECTION = "This device";
 export function settingMatches(def: SettingDef, query: string, tabLabel: string, tr: (s: string) => string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return false;
-  const texts = [def.label, def.description, def.hint, def.section, isOnThisDevice(def) ? DEVICE_SECTION : undefined, tabLabel,
+  const texts = [def.label, def.description, def.hint, def.section, ...(def.says ?? []), isOnThisDevice(def) ? DEVICE_SECTION : undefined, tabLabel,
     ...(def.type === "enum" ? def.options.map((o) => o.label) : [])]
     .filter((x): x is string => !!x);
   const haystack = [...texts, ...texts.map(tr), ...(def.keywords ?? [])].join("\n").toLowerCase();
@@ -109,8 +113,11 @@ function TextRow({ def, ctx }: { def: Extract<SettingDef, { type: "text" }>; ctx
   const [running, setRunning] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const { t, ...names } = useNames(def);
+  // With a button of its own to take effect, it is a step. Text typed there and not taken (refused, not yet saved) is
+  // not the value in force: the step says which one is.
+  const inForce = persisted || def.placeholder;
   return (
-    <DataRow {...names}>
+    <DataRow {...names} opens={!!def.action}>
     <div className="settings-row settings-row--input">
       <TextField
         className="settings-input"
@@ -137,6 +144,7 @@ function TextRow({ def, ctx }: { def: Extract<SettingDef, { type: "text" }>; ctx
       )}
     </div>
     {actionError && <FieldError>{actionError}</FieldError>}
+    {def.action && draft !== persisted && inForce && <p className="settings-hint">{t("In use: {value}", { value: inForce })}</p>}
     </DataRow>
   );
 
@@ -145,8 +153,10 @@ function TextRow({ def, ctx }: { def: Extract<SettingDef, { type: "text" }>; ctx
     setRunning(true);
     setActionError(null);
     try {
-      setPersisted(draft);
-      setActionError((await def.action.run(draft, ctx)) || null);
+      // Kept only once the button took it: a refused value is not the one in force.
+      const refused = (await def.action.run(draft, ctx)) || null;
+      if (refused === null) setPersisted(draft);
+      setActionError(refused);
     } finally {
       setRunning(false);
     }
@@ -268,7 +278,8 @@ export function TabBody({ settings, ctx }: { settings: SettingDef[]; ctx: Settin
   const held = shown.some((s) => s.type === "custom" && s.frame === "preview") ? shown.filter((s) => s.inPreview) : [];
   type Group = { key: string; device: boolean | null; frame?: "preview" | "own"; defs: SettingDef[] };
   const groups: Group[] = [];
-  for (const def of [...shown.filter((s) => !s.danger), ...shown.filter((s) => s.danger)]) {
+  const rank = (s: SettingDef) => s.danger ? 2 : s.lowOnPhone && ctx.phone ? 1 : 0;
+  for (const def of [...shown].sort((a, b) => rank(a) - rank(b))) {
     if (held.includes(def)) continue;
     const frame = def.type === "custom" ? def.frame : undefined;
     const mark = headingMark(def);

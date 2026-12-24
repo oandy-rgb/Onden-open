@@ -1,5 +1,6 @@
 import { Compartment, Prec, StateEffect, StateField, type Extension } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorView, ViewPlugin } from "@codemirror/view";
+import { FOCUS_KEEPING_CARET } from "./documentAccess";
 import { endRoomMargin } from "./editorEndRoom";
 import { editorTouch } from "./editorTouch";
 
@@ -7,7 +8,8 @@ import { editorTouch } from "./editorTouch";
 //   scrolling: the caret stays above the on-screen keyboard and the bar (this file, below);
 //   focus: nothing floating beside the editor takes it on a press (components/ui keepFocus, usePopover's `keepFocus`
 //          surfaces; hand-written preventDefault elsewhere is the `fe-focus-steal-guard` rule);
-//   caret: a tap that is not on text is placed once by CodeMirror, not by the browser (lib/editorTouch, installed below).
+//   caret: a tap that is not on text is placed once by CodeMirror, not by the browser (lib/editorTouch, installed below);
+//          focus a script gives back (after the membership check) finds the caret where the editor has it (caretOnReturn).
 // One owner file set, not three owners: the three are the same session of writing, installed once with editorKeyboard().
 //
 // Android (Chrome, Brave, Edge, Firefox) gets `interactive-widget=resizes-content` from appShell/head.ts: the keyboard
@@ -50,11 +52,26 @@ export const barClearance = StateField.define<number>({
 });
 export const roomSlot = new Compartment();
 
+/** Focus given back by a script (lib/documentAccess focusKeepingCaret): the caret comes from the editor's state, not from
+ *  where the browser would put it. */
+const caretOnReturn = ViewPlugin.define((view) => {
+  const take = (event: Event) => {
+    event.preventDefault();
+    const at = (event as CustomEvent<{ x: number; y: number } | null>).detail;
+    const pos = at && view.posAtCoords(at);
+    if (pos !== null) view.dispatch({ selection: { anchor: pos }, userEvent: "select.pointer" });
+    view.focus();
+  };
+  view.contentDOM.addEventListener(FOCUS_KEEPING_CARET, take);
+  return { destroy: () => view.contentDOM.removeEventListener(FOCUS_KEEPING_CARET, take) };
+});
+
 /** The editor's scroll margins and the slot for the room under the last line. Install once. */
 export function editorKeyboard(): Extension {
   return [
     barClearance,
     roomSlot.of([]),
+    caretOnReturn,
     // After the others: a tap that a handler of its own claims (a link follows, a widget acts) is not placed here as well.
     Prec.low(editorTouch()),
     EditorView.scrollMargins.of((view) => {

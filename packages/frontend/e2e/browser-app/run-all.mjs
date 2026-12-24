@@ -43,6 +43,11 @@ for (const engine of ["chromium", "mobile-chrome"]) {
   const run = spawnSync(process.execPath, [join(dirname(smoke), "inkContextLost.mjs"), ...lostArgs], { stdio: "inherit" });
   summary.push(["ink context lost chromium", run.status === 0 ? "passed" : "FAILED"]);
 }
+// A table, a picture line and a formula typed by hand on a computer, with the browser's own focus: saved as typed, no stray tag.
+{
+  const run = spawnSync(process.execPath, [join(dirname(smoke), "typeByHand.mjs"), ...lostArgs], { stdio: "inherit" });
+  summary.push(["type by hand chromium", run.status === 0 ? "passed" : "FAILED"]);
+}
 // A note whose pages are listed in note_pages (blank pages and the pages of a PDF): shown in order, drawn on, kept across a reload; the notes made before look as they did.
 const pages = join(dirname(smoke), "notePages.mjs");
 for (const engine of ["chromium", "mobile-chrome"]) {

@@ -142,7 +142,7 @@ export function sampleNoteDrafts(place: LocalPlace, sampleTag: string, readingTa
         "",
         "## 整理",
         "",
-        "- 用 `#標籤` 或在筆記上加標籤來分類",
+        "- 按筆記標題下面的「＋」加標籤來分類（在內文打 `#字` 只是文字，不會加標籤）",
         "- 筆記底下可以再放筆記，像資料夾一樣",
         "- 按 ⌘K（或 Ctrl+K）開指令面板，找筆記、跑指令",
         "",

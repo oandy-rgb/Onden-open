@@ -774,6 +774,10 @@
    "class": "event+stamp",
    "seen": "derived"
   },
+  "POST /api/stickers/import": {
+   "class": "event+stamp",
+   "seen": "derived"
+  },
   "POST /api/stickers/:id/delete": {
    "class": "event+stamp",
    "seen": "derived"

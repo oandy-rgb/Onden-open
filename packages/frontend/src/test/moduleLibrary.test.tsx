@@ -87,7 +87,7 @@ describe("the feature list", () => {
     await waitFor(() => expect(workspaceWriter.setModuleImported).toHaveBeenCalledWith("review", true, true, undefined));
   });
 
-  it("every feature the library ships has a row with a switch and a one-line sentence, and nothing says import", () => {
+  it("every feature the library ships has a row with its name and a switch, and nothing says import", () => {
     useWorkspace(null);
     render(<ModuleLibrary online />);
     const rows = screen.getAllByRole("listitem").filter((li) => li.hasAttribute("data-module"));
@@ -99,8 +99,8 @@ describe("the feature list", () => {
     const text = document.body.textContent ?? "";
     for (const old of ["Imported", "Not imported", "Import module", "Remove module", "Available to import", "引入", "匯入"]) expect(text).not.toContain(old);
     expect(screen.queryByRole("button", { name: /import module|imported/i })).toBeNull();
-    // Under each name sits what the feature does, in one short sentence.
-    for (const mod of listed) expect(rowOf(mod.library.title).querySelector(".module-row-blurb")?.textContent, mod.id).toBe(mod.library.blurb);
+    // The list is names and switches: what a feature does stands on its own page.
+    for (const mod of listed) expect(rowOf(mod.library.title).textContent, mod.id).toBe(mod.library.title);
     expect(document.querySelector(".module-row-description, .module-library-note")).toBeNull();
   });
 
@@ -177,14 +177,15 @@ describe("the feature list", () => {
     expect(document.querySelector('.module-group[data-section="off"]')).toBeNull();
   });
 
-  it("a dependent hangs under its host; with the host off it is dimmed, locked, and says what to turn on", () => {
+  it("a dependent hangs under its host; with the host off it is dimmed and says what to turn on only when pressed", () => {
     useWorkspace(["tasks", "skills"]);
     render(<ModuleLibrary online />);
     // AI is off, so skills (which need it) are off too, whatever they were set to.
     expect(rowOf("Skills")).toHaveClass("is-sub", "is-waiting");
-    expect(within(rowOf("Skills")).getByRole("switch", { name: "Skills" })).toBeDisabled();
-    expect(rowOf("Skills").querySelector(".module-row-blurb")).toHaveTextContent("Turn on AI first");
-    expect(rowOf("AI").querySelector(".module-row-blurb")).toHaveTextContent("Off. Roles, connections and history are kept");
+    expect(screen.queryByText("Turn on AI first")).toBeNull();
+    fireEvent.click(within(rowOf("Skills")).getByRole("switch", { name: "Skills" }));
+    expect(within(rowOf("Skills")).getByRole("status")).toHaveTextContent("Turn on AI first");
+    expect(within(rowOf("Skills")).getByRole("switch", { name: "Skills" })).not.toBeChecked();
     expect(rowOf("AI")).not.toHaveClass("is-sub");
     // External calendars need the journal OR tasks: tasks is on, so it can be switched.
     expect(rowOf("External calendars")).toHaveClass("is-sub");
@@ -192,15 +193,14 @@ describe("the feature list", () => {
     cleanup();
     useWorkspace(["review"]);
     render(<ModuleLibrary online />);
-    expect(within(rowOf("External calendars")).getByRole("switch", { name: "External calendars" })).toBeDisabled();
-    expect(rowOf("External calendars").querySelector(".module-row-blurb")).toHaveTextContent("Turn on Daily notes or Tasks first");
+    fireEvent.click(within(rowOf("External calendars")).getByRole("switch", { name: "External calendars" }));
+    expect(within(rowOf("External calendars")).getByRole("status")).toHaveTextContent("Turn on Daily notes or Tasks first");
   });
 
   it("external calendars with neither journal nor tasks on are shown off, locked and not counted; back to what they were when one is on", () => {
     useWorkspace(["external_calendars"]);
     render(<ModuleLibrary online />);
     const toggle = () => within(rowOf("External calendars")).getByRole("switch", { name: "External calendars" });
-    expect(toggle()).toBeDisabled();
     expect(toggle()).toHaveAttribute("aria-checked", "false");
     expect(rowOf("External calendars")).toHaveAttribute("data-state", "off");
     cleanup();
@@ -210,7 +210,7 @@ describe("the feature list", () => {
     expect(toggle()).toHaveAttribute("aria-checked", "true");
   });
 
-  it("a member sees the AI row without a link or the pointer to Settings › AI; the owner gets both", () => {
+  it("a member sees the AI row without a link; the owner can open Settings › AI from it", () => {
     useWorkspace(null, "editor");
     const onOpenPage = vi.fn();
     render(<ModuleLibrary online onOpenPage={onOpenPage} />);
@@ -218,13 +218,11 @@ describe("the feature list", () => {
     expect(ai.querySelector(".module-row-open")).toBeDisabled();
     fireEvent.click(ai.querySelector(".module-row-open")!);
     expect(onOpenPage).not.toHaveBeenCalled();
-    expect(ai).not.toHaveTextContent("Settings › AI");
     // Every other row still opens its page for a member.
     expect(rowOf("Review").querySelector(".module-row-open")).toBeEnabled();
     cleanup();
     useWorkspace(null);
     render(<ModuleLibrary online onOpenPage={onOpenPage} />);
-    expect(rowOf("AI")).toHaveTextContent("Connections and roles are in Settings › AI");
     expect(rowOf("AI").querySelector(".module-row-open")).toBeEnabled();
   });
 

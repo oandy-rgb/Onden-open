@@ -37,6 +37,7 @@
 // around; every save is now queued before it is sent, so it is not.)
 //
 // Replay:  PROPS_SEED=<seed> PROPS_RUNS=<n> npx vitest run <this file>
+//          (PROPS_API_DELAY=<ms> adds real time before each request reaches the server.)
 //          (fast-check prints the seed, path and the shrunk command list;
 //          PROPS_TRACE=1 adds the server's timeline, PROPS_DUMP=1 prints the
 //          first failing run before shrinking starts.)
@@ -62,14 +63,11 @@ vi.mock("sql.js", async (original) => {
     },
   };
 });
-vi.mock("../../lib/api", async (original) => ({
-  ...await original<typeof import("../../lib/api")>(),
+vi.mock("../../lib/api", async (original) => {
+  const { tabApi } = await import("../helpers/tabWorld");
   // Not vi.fn: vitest keeps every mock and the values it returned, and a returned promise carries its tab.
-  api: async (path: string, init?: unknown) => {
-    const { tabContext, theWorld } = await import("../helpers/tabWorld");
-    return theWorld.server.request(tabContext.getStore()!, path, init as never);
-  },
-}));
+  return { ...await original<typeof import("../../lib/api")>(), api: tabApi };
+});
 
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
 import { NOTES, Tab, dataCtx, theWorld, type NoteId, type Outcome, type WriteRecord } from "../helpers/tabWorld";
@@ -88,6 +86,11 @@ afterEach(() => w.uninstall());
 
 // ── driving a tab ────────────────────────────────────────────────────────────
 
+/** boot() also returns when it gives up (its deadline: an empty page). A case that needs a loaded tab says so here. */
+function expectLoaded(tab: Tab): void {
+  if (NOTES.some((id) => tab.display(id) < 0)) throw new Error(`test setup: tab ${tab.name} finished booting without the notes`);
+}
+
 function begin(run: Run, tab: Tab, fn: () => Promise<unknown>): void {
   run.ops.push({ tab, done: w.start(tab, fn) });
 }
@@ -98,7 +101,7 @@ async function openTab(run: Run, name: Slot, wait: boolean): Promise<Tab> {
   run.stranded.push(...(await strandedTexts(w, tab)).map((problem) => `#5 tab ${name} opened with ${problem}`));
   const booting = w.start(tab, () => tab.mods.syncEngine.boot());
   run.ops.push({ tab, done: booting });
-  if (wait) await w.drive(booting);
+  if (wait) { await w.drive(booting); expectLoaded(tab); }
   return tab;
 }
 
@@ -393,6 +396,7 @@ describe("two tabs over one local database", () => {
   async function bare(name: string): Promise<Tab> {
     const tab = await w.createTab(name);
     await w.drive(w.start(tab, () => tab.mods.syncEngine.boot()));
+    expectLoaded(tab);
     return tab;
   }
 
@@ -417,30 +421,49 @@ describe("two tabs over one local database", () => {
     } finally { w.uninstall(); }
   });
 
-  // Root cause guess: when its snapshot save loses the compare-and-swap, a tab continues from the stored
-  // snapshot (adoptStoredSnapshot) and only re-applies the journal, so the server data it applied in
-  // memory since (a bootstrap, a sync delta; not journaled) is gone from its copy while the page keeps
-  // showing it. The next sync repairs it; until then a reload paints the older text.
-  itFailsBecause(/expected \d+(?:\.\d+)? to be greater than or equal to \d+(?:\.\d+)?/)("KNOWN: a reload can paint older text than the tab was showing (a stale save drops the tab's own mirror)", async () => {
-    w.install();
-    try {
-      const a = await bare("A");
-      const b = await bare("B");
-      w.server.remoteEdit("n0");
-      await w.drive(w.start(a, () => a.mods.syncEngine.refresh()));
-      expect(a.display("n0")).toBe(1);
-      await w.advance(3_000); // both tabs' snapshot saves; B's lands first, A's is stale
-      await w.drainStorage();
-      w.start(a, () => a.mods.localDb.flushLocalDbSync());
-      await w.drainStorage();
-      w.kill(a, true, false);
-      const reopened = await w.createTab("A");
-      const booting = w.start(reopened, () => reopened.mods.syncEngine.boot());
-      await w.drive(booting);
-      expect(reopened.coldPaint?.n0).toBeGreaterThanOrEqual(1);
-      void b;
-    } finally { w.uninstall(); }
-  });
+  /** A takes another device's edit, B's snapshot save lands before A's, A's page dies. Returns the tab opened next, booted. */
+  async function reopenAfterStaleSave(): Promise<Tab> {
+    const a = await bare("A");
+    await bare("B");
+    w.server.remoteEdit("n0");
+    await w.drive(w.start(a, () => a.mods.syncEngine.refresh()));
+    expect(a.display("n0")).toBe(1);
+    await w.advance(3_000); // both tabs' snapshot saves; B's lands first, A's is stale
+    await w.drainStorage();
+    w.start(a, () => a.mods.localDb.flushLocalDbSync());
+    await w.drainStorage();
+    w.kill(a, true, false);
+    return bare("A");
+  }
+
+  // The outcome must not depend on how long a request takes to reach the server: with one still on its way, a boot
+  // once ran into its deadline with B holding nothing, so B saved no snapshot and A's was never stale (#2572).
+  for (const delay of [0, 60]) {
+    // Root cause guess: when its snapshot save loses the compare-and-swap, a tab continues from the stored
+    // snapshot (adoptStoredSnapshot) and only re-applies the journal, so the server data it applied in
+    // memory since (a bootstrap, a sync delta; not journaled) is gone from its copy while the page keeps
+    // showing it. A page opened then first paints the older text, until its sync (offline: until it is back).
+    itFailsBecause(/expected \d+(?:\.\d+)? to be greater than or equal to \d+(?:\.\d+)?/)(`KNOWN: a reload can paint older text than the tab was showing (a stale save drops the tab's own mirror), requests ${delay} ms away`, async () => {
+      w.install();
+      try {
+        w.sendDelayMs = delay;
+        const reopened = await reopenAfterStaleSave();
+        expect(reopened.coldPaint?.n0).toBeGreaterThanOrEqual(1);
+      } finally { w.uninstall(); }
+    });
+
+    it(`that older first paint is repaired by the tab's own sync, which sends no text back, requests ${delay} ms away`, async () => {
+      w.install();
+      try {
+        w.sendDelayMs = delay;
+        const reopened = await reopenAfterStaleSave();
+        await w.drive(w.start(reopened, () => reopened.mods.syncEngine.sync()));
+        await w.drive(w.start(reopened, () => reopened.mods.writeQueue.flushPendingWrites()));
+        expect(reopened.display("n0")).toBe(w.server.notes.get("n0")!.n);
+        expect(w.server.requests.filter((r) => r.method === "PATCH")).toEqual([]);
+      } finally { w.uninstall(); }
+    });
+  }
 
   // Root cause guess: boot's retry path (hydrateFullBootstrap → landBootstrap) waits for the sync() in flight,
   // while sync() waits for bootCursorReady, which only boot releases: each waits for the other.

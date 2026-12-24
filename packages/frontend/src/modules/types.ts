@@ -430,8 +430,6 @@ export type FrontendModule = {
     blurb?: string;
     /** What the blurb says while the owner has it turned off (an i18n key). Left out, the blurb stays. */
     blurbOff?: string;
-    /** A second line only the owner sees under the blurb, saying where its settings are (an i18n key). */
-    ownerNote?: string;
     /** Its settings are a page of Settings itself, not a feature page: the row opens it. */
     settingsTab?: TabId;
     /** Always on, with no switch, and not listed in Settings › Features: a

@@ -24,6 +24,7 @@ vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: confirm }));
 import { FullBackupDownload, FullBackupRestore } from "../settings/FullBackupSetting";
 import type { RestoreReport } from "@onden/contract";
 import { getAppState, resetAppState } from "../lib/appStore";
+import { openSteps } from "./helpers/openStep";
 const toastTexts = () => getAppState().toasts.map((toast) => toast.message);
 
 const ctx: SettingContext = { online: true, onClose: vi.fn(), onImportDone: vi.fn(), onConnect: vi.fn() };
@@ -66,12 +67,14 @@ describe("Settings › Your Data › full backup", () => {
 
   it("downloads the full backup and says what it leaves out", () => {
     render(<FullBackupDownload ctx={ctx} />);
+    openSteps();
     expect(within(screen.getByRole("group", { name: "Full backup" })).getByRole("link", { name: "Download" })).toHaveAttribute("download");
     expect(screen.getByText(/other members' private notes/i)).toBeInTheDocument();
   });
 
   it("downloads straight to disk through a link, never through the page's memory", () => {
     render(<FullBackupDownload ctx={ctx} />);
+    openSteps();
     const link = within(screen.getByRole("group", { name: "Full backup" })).getByRole("link", { name: "Download" });
     expect(link).toHaveAttribute("href", expect.stringContaining("/api/backup/full.zip"));
     expect(link).toHaveAttribute("download");
@@ -82,6 +85,7 @@ describe("Settings › Your Data › full backup", () => {
     const user = userEvent.setup();
     resetAppState();
     render(<FullBackupDownload ctx={ctx} />);
+    openSteps();
     const group = within(screen.getByRole("group", { name: "Full backup" }));
     group.getByRole("link", { name: "Download" }).addEventListener("click", (event) => event.preventDefault()); // jsdom does not navigate
     await user.click(group.getByRole("link", { name: "Download" }));
@@ -97,6 +101,7 @@ describe("Settings › Your Data › full backup", () => {
     const user = userEvent.setup();
     api.historySize.mockResolvedValue({ notes: 12, versions: 340, bytes: 7 * 1024 * 1024 });
     render(<FullBackupDownload ctx={ctx} />);
+    openSteps();
     const toggle = await screen.findByRole("switch", { name: "Include version history" });
     expect(toggle).toBeChecked();
     expect(screen.getByText(/340 versions, about 7 MB/)).toBeInTheDocument();
@@ -110,10 +115,12 @@ describe("Settings › Your Data › full backup", () => {
   it("starts the switch off when the history is very large, and offers none when there is none", async () => {
     api.historySize.mockResolvedValue({ notes: 900, versions: 90000, bytes: 900 * 1024 * 1024 });
     const { unmount } = render(<FullBackupDownload ctx={ctx} />);
+    openSteps();
     expect(await screen.findByRole("switch", { name: "Include version history" })).not.toBeChecked();
     unmount();
     api.historySize.mockResolvedValue({ notes: 0, versions: 0, bytes: 0 });
     render(<FullBackupDownload ctx={ctx} />);
+    openSteps();
     await waitFor(() => expect(api.historySize).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
@@ -123,6 +130,7 @@ describe("Settings › Your Data › full backup", () => {
     movable.on = true;
     movable.history = { notes: 4, versions: 31, bytes: 1000 };
     render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
     await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "b.zip", { type: "application/zip" }));
     await user.click(await screen.findByRole("radio", { name: /Move the whole workspace/ }));
     expect(await screen.findByText("Version history comes along: 31 versions of 4 notes.")).toBeInTheDocument();
@@ -141,6 +149,7 @@ describe("Settings › Your Data › full backup", () => {
     const user = userEvent.setup();
     api.upload.mockResolvedValue({ upload_id: "u-1", bytes: 10, manifest: { format: "onden-backup", version: 3, created_at: "2026-10-18T10:00:00Z", history: { notes: 999, versions: 999, bytes: 1 }, counts: {} } });
     render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
     await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "b.zip", { type: "application/zip" }));
     await screen.findByText("New notes: 3");
     expect(screen.queryByText(/This backup holds version history/)).not.toBeInTheDocument(); // the manifest says so, the files do not
@@ -153,6 +162,7 @@ describe("Settings › Your Data › full backup", () => {
   it("previews a restore — counts, kept-and-copied notes, title clashes — before anything is written", async () => {
     const user = userEvent.setup();
     render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
     await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "onden-backup-20261018.zip", { type: "application/zip" }));
     await screen.findByText("New notes: 3");
     expect(api.preview).toHaveBeenLastCalledWith("u-1", "s-shared", "merge");
@@ -167,6 +177,7 @@ describe("Settings › Your Data › full backup", () => {
   it("offers moving the whole workspace only when the server says this workspace is new", async () => {
     const user = userEvent.setup();
     const { unmount } = render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
     await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "a.zip"));
     await screen.findByText("New notes: 3");
     await waitFor(() => expect(api.preview).toHaveBeenCalledWith("u-1", "s-personal", "workspace"));
@@ -175,6 +186,7 @@ describe("Settings › Your Data › full backup", () => {
 
     movable.on = true;
     render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
     await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "b.zip"));
     await user.click(await screen.findByRole("radio", { name: /move the whole workspace/i }));
     // The preview lists the spaces that will be made again and what comes along, in words.
@@ -196,6 +208,7 @@ describe("Settings › Your Data › full backup", () => {
   it("an empty-space restore into a space with notes is refused in the preview", async () => {
     const user = userEvent.setup();
     render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
     await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "b.zip"));
     await screen.findByText("New notes: 3");
     await user.click(screen.getByRole("radio", { name: /restore into an empty space/i }));
@@ -209,6 +222,7 @@ describe("Settings › Your Data › full backup", () => {
   it("restores only after confirming, and reports what happened", async () => {
     const user = userEvent.setup();
     render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
     await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "b.zip"));
     await screen.findByText("New notes: 3");
     confirm.mockResolvedValueOnce(false);
@@ -230,6 +244,7 @@ describe("Settings › Your Data › full backup", () => {
       ...report, skipped: { ...report.skipped, tasks: 2, views: 1, functions: 7, attachments_too_large: 3, attachments_unreadable: 4, attachments_not_yours: 5, tags: 6, pointers: 8 },
     } }));
     render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
     await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "b.zip"));
     await screen.findByText("New notes: 3");
     confirm.mockResolvedValueOnce(true);
@@ -253,6 +268,7 @@ describe("Settings › Your Data › full backup", () => {
     confirm.mockResolvedValue(true);
     const user = userEvent.setup();
     render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
     await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "b.zip"));
     await screen.findByText("New notes: 3");
     await user.click(screen.getByRole("button", { name: /^restore$/i }));
@@ -269,6 +285,7 @@ describe("Settings › Your Data › full backup", () => {
     api.apply.mockResolvedValueOnce(jobOf({ status: "failed", error: "insufficient_storage", error_status: 507, retryable: true }));
     const user = userEvent.setup();
     render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
     await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "b.zip"));
     await screen.findByText("New notes: 3");
     await user.click(screen.getByRole("button", { name: /^restore$/i }));
@@ -287,6 +304,7 @@ describe("Settings › Your Data › full backup", () => {
     api.job.mockResolvedValueOnce(jobOf({ status: "failed", phase: "done", error: "restore_not_kept", error_status: 507, event_id: "9", retryable: false }));
     const user = userEvent.setup();
     render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
     await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "b.zip"));
     await screen.findByText("New notes: 3");
     await user.click(screen.getByRole("button", { name: /^restore$/i }));
@@ -302,6 +320,7 @@ describe("Settings › Your Data › full backup", () => {
     api.apply.mockResolvedValueOnce(jobOf({ status: "failed", error: "interrupted", error_status: 500, retryable: false }));
     const user = userEvent.setup();
     const { unmount } = render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
     await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "b.zip"));
     await screen.findByText("New notes: 3");
     await user.click(screen.getByRole("button", { name: /^restore$/i }));
@@ -310,6 +329,7 @@ describe("Settings › Your Data › full backup", () => {
     unmount();
     api.apply.mockResolvedValueOnce(jobOf({ status: "failed", error: "already_restored", error_status: 409, retryable: false }));
     render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
     await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "b.zip"));
     await screen.findByText("New notes: 3");
     await user.click(screen.getByRole("button", { name: /^restore$/i }));
@@ -322,6 +342,7 @@ describe("Settings › Your Data › full backup", () => {
     api.upload.mockRejectedValueOnce(new ApiError(400, JSON.stringify({ error: "unsafe_entry", entry: "../evil.md" })));
     const user = userEvent.setup();
     render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
     await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "evil.zip"));
     expect(await screen.findByRole("alert")).toHaveTextContent(/points outside it/);
     expect(screen.queryByLabelText(/restore preview/i)).not.toBeInTheDocument();

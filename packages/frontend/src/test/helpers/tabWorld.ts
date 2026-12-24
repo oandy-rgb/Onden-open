@@ -310,6 +310,12 @@ export class World {
   private lockQueue = new Map<string, Array<{ tab: Tab; run: () => Promise<unknown>; resolve(v: unknown): void; reject(e: unknown): void }>>();
   private uuid = 0;
   private pick = 0;
+  /** Real time a request spends between the page's `api` call and the server (0: none). A test sets it, after
+   *  `install`, to stand for a loaded machine; `PROPS_API_DELAY` sets it for every run. */
+  sendDelayMs = 0;
+  /** Requests still on that way. The world does not move (storage, fake time) until they reached the server: a page
+   *  whose request has not arrived would otherwise look idle, and `drive` would pass its deadlines. */
+  private onTheWay = new Set<Promise<void>>();
   private realSetTimeout!: typeof setTimeout;
   private restore: Array<() => void> = [];
   /** Undoes the timer filter `uninstall` leaves for the time between runs (see `ignoreDeadTabTimers`). */
@@ -335,6 +341,7 @@ export class World {
       if (tab && database === "onden-storage" && store === "sqlite" && typeof key === "string" && !key.endsWith(":generation")) (tab as Tab).snapshotReads++;
     };
     this.server.reset(); this.tabs = []; this.writes = []; this.lockHeld.clear(); this.lockQueue.clear(); this.lockGate = null; this.lockRefused = null; this.uuid = 0; this.pick = 0;
+    this.sendDelayMs = Number(process.env.PROPS_API_DELAY ?? 0); this.onTheWay.clear();
     // Timers belong to the tab that set them; a closed tab's never fire. Intervals too, and on the world's clock: a real
     // one (localDb's liveness check) would wake a dead tab on the machine's time, mid-way through a later run, and
     // that tab's code would act on the shared storage (take a save another tab was given).
@@ -456,6 +463,14 @@ export class World {
     this.betweenRuns = () => { globalThis.setTimeout = realTimeout; globalThis.setInterval = realEvery; };
   }
 
+  /** A page's `api` call (`tabApi`). */
+  send(tab: Tab, path: string, init?: Parameters<Server["request"]>[2]): Promise<unknown> {
+    if (!this.sendDelayMs) return this.server.request(tab, path, init);
+    const travel = this.realDelay(this.sendDelayMs);
+    this.onTheWay.add(travel);
+    return travel.then(() => { this.onTheWay.delete(travel); return this.server.request(tab, path, init); });
+  }
+
   // ── Web Locks ──
   private lockRequest(unscoped: string, { signal, ifAvailable }: LockOptions, callback: LockGrantedCallback<unknown>): Promise<unknown> {
     const tab = tabContext.getStore();
@@ -572,7 +587,12 @@ export class World {
   // ── scheduling ──
   private realDelay(ms: number): Promise<void> { return new Promise<void>((resolve) => this.realSetTimeout(resolve, ms)); }
 
-  private async macrotask(): Promise<void> { await new Promise<void>((resolve) => setImmediate(resolve)); }
+  private async macrotask(): Promise<void> {
+    do {
+      while (this.onTheWay.size) await Promise.all(this.onTheWay);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    } while (this.onTheWay.size);
+  }
 
   /** Let the page do everything that needs no storage answer and no server answer. */
   async quiet(): Promise<void> { await this.macrotask(); }
@@ -664,3 +684,9 @@ export function dataCtx(tab: Tab): DataCtx {
 
 /** The one world of the running test file (tab modules reach it through a mock). */
 export const theWorld: World = (shared.__ondenWorld ??= new World());
+
+/** What a test's mock of lib/api puts in place of `api`. The mock FACTORY imports this module, never `api` itself:
+ *  an import inside the call takes real time in a fresh registry, and the request would not be on the server yet
+ *  when the world looks for one (test/guards/tabApiMock.guard.test.ts). */
+export const tabApi = (path: string, init?: unknown): Promise<unknown> =>
+  theWorld.send(tabContext.getStore()!, path, init as Parameters<Server["request"]>[2]);

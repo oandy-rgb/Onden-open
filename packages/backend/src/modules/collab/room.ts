@@ -355,9 +355,8 @@ export class Room {
       text = seg.changes.apply(text);
       if (!seg.sealed && text.toString() === markdown) {
         this.savedText = markdown;
-        this.savedVersion = seg.upTo;
         this.segments.splice(0, i + 1);
-        this.broadcast({ kind: "saved", version: this.savedVersion });
+        this.tellStored(seg.upTo);
         return;
       }
       if (seg.sealed) break;
@@ -377,10 +376,17 @@ export class Room {
     this.broadcast({ kind: "updates", from: this.engine.version - 1, updates: [{ client_id: update.clientID, changes: update.changes.toJSON() }] });
     for (const m of this.members.values()) if (m.cursor) m.cursor = mapCursor(m.cursor, update.changes);
     // Nothing pending and the text is the same as the room's: the room's text is stored.
-    if (this.segments.length === 0) this.savedVersion = this.engine.version;
+    if (this.segments.length === 0) this.tellStored();
   }
 
   // ── storing ──────────────────────────────────────────────────────────────
+
+  /** Tells the editors how far the note holds the room's text: to `upTo`, or all of it when nothing waits to be stored (an
+   *  outside change adds a version no stretch ends at). An editor takes nothing as saved that it was not told of here. */
+  private tellStored(upTo = this.savedVersion): void {
+    this.savedVersion = this.segments.length === 0 ? this.engine.version : upTo;
+    this.broadcast({ kind: "saved", version: this.savedVersion });
+  }
 
   private armTimers(): void {
     if (this.idleTimer) clearTimeout(this.idleTimer);
@@ -447,7 +453,7 @@ export class Room {
         this.takeStored(answer.markdown);
       }
     }
-    if (stored && !this.closed) this.broadcast({ kind: "saved", version: this.savedVersion });
+    if (stored && !this.closed) this.tellStored();
     if (this.members.size === 0 && this.segments.length === 0 && !this.closed) this.onEmpty();
   }
 

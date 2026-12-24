@@ -74,7 +74,7 @@ describe("what stays on this device", () => {
 
   it("is these settings and no others", () => {
     expect([...SETTINGS, ...MODULE_SETTINGS].filter(isOnThisDevice).map((def) => def.id).sort()).toEqual([
-      "appearance.note_font", "appearance.preview", "appearance.side_panels", "data.backup", "data.backup_restore", "data.location",
+      "appearance.preview", "appearance.side_panels", "data.backup", "data.backup_restore", "data.location",
       "handwriting.finger", "handwriting.pen", "home.landing", "language.app", "note.fluid_text", "note.font", "note.measure",
       "note.text_size", "notes.preview", "notes.shortcuts", "notifications.push", "server.url", "shortcuts.keys", "theme.colors",
       "theme.mode", "theme.motion", "theme.ui_size",
@@ -88,7 +88,6 @@ const SETTINGS_BEFORE = [
   "account.identity|custom||",
   "account.sign_out|custom||",
   "ai.manage|custom||",
-  "appearance.note_font|custom||",
   "appearance.preview|custom||",
   "appearance.side_panels|enum||auto",
   "capture.destination|custom||",
@@ -103,6 +102,7 @@ const SETTINGS_BEFORE = [
   "data.full_backup|custom||",
   "data.import_markdown_folder|custom||",
   "data.import_rss_opml|custom||",
+  "data.import_sticker_library|custom||",
   "data.import_tag_packs|custom||",
   "data.join_devices|custom||",
   "data.location|custom||",
@@ -417,11 +417,11 @@ describe("Account", () => {
 });
 
 describe("About", () => {
-  it("has the version with the newest update, a row to the history, and the owner's failed jobs only for the owner", () => {
+  it("has the version with the newest update and a row to the history; no row for failed jobs while nothing failed", () => {
     asOwner();
     open(true, "about");
     const ids = Array.from(document.querySelectorAll(".settings-content [data-setting-id]")).map((el) => el.getAttribute("data-setting-id"));
-    expect(ids).toEqual(["about.version", "about.history", "system.failed_jobs"]);
+    expect(ids).toEqual(["about.version", "about.history"]);
     cleanup();
     resetAppState();
     setAppState((s) => ({ data: { ...s.data, actor_role: "editor", actor_is_owner: false } }));

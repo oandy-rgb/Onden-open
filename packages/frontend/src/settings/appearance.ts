@@ -201,7 +201,7 @@ export const APPEARANCE_SETTINGS: SettingDef[] = [
     namesDeviceInList: true,
     tab: "notes",
     label: "Font",
-    keywords: ["font", "typeface", "serif", "sans", "kai", "mono", "字型", "字體", "黑體", "明體", "楷體", "等寬", "襯線"],
+    keywords: ["font", "typeface", "serif", "sans", "kai", "mono", "字型", "字體", "黑體", "明體", "楷體", "等寬", "襯線", "note font", "筆記字體"],
     type: "custom",
     component: lazyWithReload(() => import("./NoteFontSetting")),
     apply: () => applyFontVars(),

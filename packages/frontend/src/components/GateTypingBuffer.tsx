@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { isEnterKey } from "../lib/keys";
 import { TextArea, layerClass } from "./ui";
-import { activeElement, elementAtPoint, insertTextAtCaret, paneNoteAt, paneNoteOf } from "../lib/documentAccess";
+import { activeElement, elementAtPoint, focusKeepingCaret, insertTextAtCaret, paneNoteAt, paneNoteOf } from "../lib/documentAccess";
 import { onDocument } from "../lib/globalEvents";
 
 // While the membership gate is up both panes are inert (Step D, fail-closed):
@@ -81,14 +81,15 @@ export default function GateTypingBuffer({ active }: { active: boolean }) {
       const box = boxRef.current;
       const text = box?.value ?? "";
       const wantsSubmit = submit.current;
-      const resolved = target.current?.isConnected ? target.current
-        : point.current ? editableAt(elementAtPoint(point.current.x, point.current.y)) : null;
+      const at = point.current;
+      const clicked = !target.current?.isConnected && at ? editableAt(elementAtPoint(at.x, at.y)) : null;
+      const resolved = target.current?.isConnected ? target.current : clicked;
       const hadIntent = !!target.current || !!point.current;
       target.current = null; point.current = null; submit.current = false;
       if (box) box.value = "";
       const sameNote = !resolved || paneNoteOf(resolved) === note.current;
       if (!resolved || !sameNote) { if (hadIntent && box && box === activeElement()) box.blur(); return; }
-      resolved.focus({ preventScroll: true });
+      focusKeepingCaret(resolved, resolved === clicked ? at : null);
       insertTyped(resolved, text);
       // Submit on the next task, once the field's own state has the text.
       if (wantsSubmit && resolved instanceof HTMLInputElement) {

@@ -364,6 +364,44 @@ describe("leaving", () => {
   });
 });
 
+describe("what a page may take as saved", () => {
+  it("joining says nothing about it: text the room has not stored is not the page's to take, so leaving waits for the note to hold it", async () => {
+    const room = new TestRoom("abc");
+    room.type("other", 3, " unstored");
+    const { session, released } = await join("abc", { room });
+    session.stop();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(released).toEqual([]);
+    room.saved();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(released).toMatchObject([{ stored: true }]);
+  });
+
+  it("another person's unstored words make the note 'saving' here too, until the room says they are in it", async () => {
+    const { room, statuses, session } = await join("abc");
+    room.type("other", 3, "!");
+    expect(statuses.at(-1)).toBe("saving");
+    room.saved();
+    expect(statuses.at(-1)).toBe("saved");
+    session.stop();
+  });
+
+  it("the next visit waits for the one being handed back, then asks to start over so what was typed meanwhile is saved first", async () => {
+    const { room, view, session } = await join("abc");
+    type(view, 3, "d");
+    session.stop();
+    const next = editor("abcd");
+    const again = new CollabSession({ noteId: "n", host: next.host, engine: collabEngineA, transport: room.transport(), hold: () => hold().h, onOthers: () => {}, onEnd: () => {} });
+    let result: string | null = null;
+    void again.start().then((r) => { result = r; });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(result).toBeNull();
+    room.saved();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(result).toBe("raced");
+  });
+});
+
 describe("starting", () => {
   it("without a room (offline, no access) it just says so and touches nothing", async () => {
     const room = new TestRoom("abc");

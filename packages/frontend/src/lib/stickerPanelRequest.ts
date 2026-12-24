@@ -11,7 +11,12 @@ export function registerStickerPanelOpener(open: () => void): () => void {
   return () => { if (opener === open) opener = null; };
 }
 
-registerModuleState({ name: "stickerPanelRequest", scope: "ui", clear: () => { opener = null; } });
+registerModuleState({ name: "stickerPanelRequest", scope: "ui", clear: () => { opener = null; wantedSet = null; } });
 
 export const stickerPanelAvailable = (): boolean => opener !== null;
 export const openStickerPanel = (): void => opener?.();
+
+let wantedSet: string | null = null;
+/** After an import: the panel shows this set when it is next shown (or now, when it is open). */
+export const showStickerSetNext = (setName: string): void => { wantedSet = setName; };
+export const takeStickerSetToShow = (): string | null => { const set = wantedSet; wantedSet = null; return set; };

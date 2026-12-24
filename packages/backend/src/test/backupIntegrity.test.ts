@@ -190,7 +190,7 @@ describe("parsing a sidecar has a memory bound", () => {
   // the most structured content a person makes. Each sticker here is within what a save allows (stickerWriteProblem).
   it("extras.json with many full stickers (every one a save allows) is accepted", async () => {
     const stroke = (s: number) => ({
-      id: `s${s}`, toolId: "pen", color: "#222222", width: 2,
+      id: `s${s}`, toolId: "pen", color: "#222222", size: 2,
       points: Array.from({ length: 80 }, (_, i) => [10 + i * 3, 20 + s]),
     });
     const content = { v: 1, box: { w: 400, h: 300 }, ink: { strokes: Array.from({ length: 200 }, (_, s) => stroke(s)), shapes: [] }, texts: [], images: [] };

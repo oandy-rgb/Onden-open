@@ -29,6 +29,7 @@ import { spaceLabel, useSpaces } from "../lib/spaces";
 import { confirmDialog } from "../components/ConfirmDialog";
 import { Button, FieldError, FileInput, Link, Radio, Select, Switch, buttonClass } from "../components/ui";
 import { DataRow } from "./DataRow";
+import { FULL_BACKUP, RESTORE_BACKUP } from "./dataSentences";
 import type { SettingContext } from "../lib/settingsTypes";
 import "./FullBackupSetting.css";
 import { canManageSpace } from "../lib/capabilities";
@@ -84,9 +85,10 @@ export function FullBackupDownload({ ctx }: { ctx: SettingContext }) {
   };
   return (
     <DataRow
+      opens
       title={tr("Full backup")}
-      hint={tr("Notes, attachments, drawings and tag settings in one zip. Restore it into Onden, or open it as a folder.")}
-      note={size ? tr("Leaves out other members' private notes, accounts and keys.") : tr("Leaves out version history, other members' private notes, accounts and keys.")}
+      hint={tr(FULL_BACKUP.holds)}
+      note={tr(size ? FULL_BACKUP.leavesOut : FULL_BACKUP.leavesOutAndHistory)}
       action={<Link className={buttonClass("primary")} href={href} download aria-disabled={preparing || undefined} onClick={startDownload}>{preparing ? tr("Preparing…") : tr("Download")}</Link>}
     >
       {weight && totalBytes > weight.limit && (
@@ -198,8 +200,9 @@ export function FullBackupRestore({ ctx }: { ctx: SettingContext }) {
 
   return (
     <DataRow
+      opens
       title={tr("Restore from a backup")}
-      hint={tr("Shows what it will do before anything changes; nothing already there is overwritten.")}
+      hint={tr(RESTORE_BACKUP.previews)}
       note={limit ? tr("Restores backups up to {size}.", { size: sizeLabel(limit) }) : undefined}
       action={<Button variant="secondary" onClick={() => fileRef.current?.click()} disabled={step.kind === "uploading" || step.kind === "restoring"}>
         {step.kind === "uploading" ? tr("Uploading…") : tr("Choose file…")}

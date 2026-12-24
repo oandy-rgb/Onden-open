@@ -116,6 +116,8 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   sticker_too_many_images: "A sticker can hold at most 4 pictures.",
   sticker_image_not_found: "A picture in the frame could not be found, so the sticker was not saved.",
   sticker_image_unreadable: "A picture in the frame could not be read, so the sticker was not saved.",
+  sticker_import_too_large: "That is too much at once. Choose fewer stickers.",
+  sticker_out_of_range: "Something here is too far out, too thick or too large for a sticker.",
   sticker_not_found: "This sticker no longer exists.",
   sticker_not_deleted: "Only a sticker in recently deleted can be deleted for good.",
   name_collision: "Something with that name already exists.",

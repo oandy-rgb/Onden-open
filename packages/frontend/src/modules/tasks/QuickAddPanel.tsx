@@ -1,6 +1,6 @@
 // Quick-add task, the content: type one line, see what it will become, press Enter.
 //
-// "明天下午3點 交報告 #學校" → title 交報告, tomorrow 15:00, tag 學校. The reading
+// "明天下午3點 交報告" → title 交報告, tomorrow 15:00 (a `#word` is shown as a chip but is not saved with the task). The reading
 // (packages/markdown taskParse) is shown as chips under the box; tapping a chip takes that
 // reading back and its words return to the title. A piece that looked like a date or time but was not
 // understood is pointed at ("這段沒看懂") and must be rewritten or kept in the title on purpose.
@@ -249,7 +249,7 @@ export default function QuickAddPanel({ into = null, slot, onSchedule, onDone, o
           aria-expanded={listOpen}
           aria-controls={listOpen ? "quick-add-suggest" : undefined}
           aria-autocomplete="list"
-          placeholder={slot ? t("What will you do?") : t("e.g. Tomorrow 3pm hand in the report #school")}
+          placeholder={slot ? t("What will you do?") : t("e.g. Tomorrow 3pm hand in the report")}
           aria-label={t("Task")}
           enterKeyHint="done"
           autoComplete="off"
@@ -310,7 +310,7 @@ export default function QuickAddPanel({ into = null, slot, onSchedule, onDone, o
         </section>
       )}
       {missing && <p className="quick-add-hint" role="alert">{t("No note called “{name}”. Check the name after @, or take it out to use today's diary.", { name: missing.name })}</p>}
-      {!text.trim() && <p className="quick-add-hint">{t("Try: tomorrow 3pm · every week · by Friday · #tag · @note")}</p>}
+      {!text.trim() && <p className="quick-add-hint">{t("Try: tomorrow 3pm · every week · by Friday · @note")}</p>}
 
       {slot && <SlotTaskList choices={existing} today={today} typed={!!parsed.title.trim()} busy={busy} onPick={(choice) => void planExisting(choice)} />}
 

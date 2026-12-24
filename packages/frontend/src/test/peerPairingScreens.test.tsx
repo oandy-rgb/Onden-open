@@ -30,6 +30,7 @@ import { JoinDevicesSetting } from "../settings/JoinDevicesSetting";
 import { MyDevicesSetting } from "../settings/MyDevicesSetting";
 import { ApiError } from "../lib/api";
 import { declareHost } from "../lib/hostCapabilities";
+import { openStep } from "./helpers/openStep";
 
 const refusedWith = (status: number, code: string) => new ApiError(status, JSON.stringify({ error: code }));
 const PAIR_LINK = "https://onden.example.ts.net/?pair=2c7e0f43-6a3e-4c7f-9a51-1f3b2c4d5e6f";
@@ -139,7 +140,8 @@ describe("the desktop app's join screen", () => {
     mocks.join.mockResolvedValue({ pages: 3, rows: 120 });
     const user = userEvent.setup();
     render(<JoinDevicesSetting />);
-    await user.click(await screen.findByRole("button", { name: "Join your devices…" }));
+    await openStep("Join your devices");
+    await user.click(screen.getByRole("button", { name: "Join your devices…" }));
     const address = screen.getByLabelText("Your server's address");
     await user.clear(address);
     await user.type(address, "https://onden.example.ts.net");
@@ -174,7 +176,8 @@ describe("the desktop app's join screen", () => {
     mocks.collect.mockReturnValue(new Promise(() => {}));
     const user = userEvent.setup();
     const { container } = render(<JoinDevicesSetting />);
-    await user.click(await screen.findByRole("button", { name: "Join your devices…" }));
+    await openStep("Join your devices");
+    await user.click(screen.getByRole("button", { name: "Join your devices…" }));
     expect(container.ownerDocument.body.textContent).toMatch(/Makes this device one of your devices/);
     expect(screen.getByLabelText("A name for this device, as your phone will show it")).toBeTruthy();
     expect(container.ownerDocument.body.textContent).not.toMatch(/this computer/i);
@@ -191,7 +194,8 @@ describe("the desktop app's join screen", () => {
     mocks.join.mockRejectedValueOnce(refusedWith(409, "join_incomplete")).mockResolvedValueOnce({ pages: 1, rows: 10 });
     const user = userEvent.setup();
     render(<JoinDevicesSetting />);
-    await user.click(await screen.findByRole("button", { name: "Join your devices…" }));
+    await openStep("Join your devices");
+    await user.click(screen.getByRole("button", { name: "Join your devices…" }));
     await user.click(screen.getByRole("button", { name: "Take the notes" }));
     const again = await screen.findByRole("button", { name: "Try again" });
     expect(screen.getByRole("dialog").textContent).not.toMatch(/join_incomplete/);

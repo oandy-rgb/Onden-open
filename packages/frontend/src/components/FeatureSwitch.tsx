@@ -4,7 +4,7 @@ import { useT } from "../lib/i18n";
 import { useModuleImport } from "../lib/moduleLibrary";
 import { useModuleStatus } from "../hooks/useModuleFilter";
 import { MODULES } from "../modules";
-import { shownStatus, waitingFor } from "../lib/libraryLayout";
+import { shownStatus, waitingFor, waitingText } from "../lib/libraryLayout";
 import OwnerLock from "./OwnerLock";
 import { Button, Pressable, Switch } from "./ui";
 import { useModuleImportConfirm } from "./ModuleImportConfirm";
@@ -13,7 +13,8 @@ import { useModuleImportConfirm } from "./ModuleImportConfirm";
 // feature's own page (ModuleSettingsPage), so both turn a feature on and off
 // the same way: only the owner decides, only online (the server takes the
 // decision); turning on a feature that waits for the owner's one-time yes asks
-// first; turning one off asks what it keeps.
+// first; turning one off asks what it keeps. A feature that needs another one
+// says so only when someone tries to turn it on.
 
 export function useFeatureSwitch(online: boolean, onChanged?: () => void | Promise<void>) {
   const status = useModuleStatus();
@@ -21,37 +22,42 @@ export function useFeatureSwitch(online: boolean, onChanged?: () => void | Promi
   const confirmer = useModuleImportConfirm();
   const { busy, setImported } = useModuleImport(online, onChanged);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [toldWaiting, setToldWaiting] = useState<string | null>(null);
 
   async function setOn(id: string, on: boolean) {
     if (await setImported(id, on)) setConfirmRemove(null);
   }
   async function flip(id: string, on: boolean) {
     if (!on) { setConfirmRemove(id); return; }
+    const mod = MODULES.find((m) => m.id === id);
+    if (mod && waitingFor(mod, status)) { setToldWaiting(id); return; }
     if (status(id) === "ask") await confirmer.confirm(id, { run: () => setImported(id, true) });
     else await setOn(id, true);
   }
-  return { online, status, isOwner, busy, confirmRemove, setConfirmRemove, setOn, flip, element: confirmer.element };
+  return { online, status, isOwner, busy, confirmRemove, setConfirmRemove, toldWaiting, setOn, flip, element: confirmer.element };
 }
 export type FeatureSwitchState = ReturnType<typeof useFeatureSwitch>;
 
 /** The switch; anyone but the owner sees it disabled, with a lock. */
 export function FeatureSwitch({ id, name, state }: { id: string; name: string; state: FeatureSwitchState }) {
-  // A feature that needs another (skills need AI) cannot be switched while that one is off; the page says why (waitingFor).
+  // A feature that needs another (skills need AI) stays off; pressing its switch says which (FeatureSwitchNotes).
   const mod = MODULES.find((m) => m.id === id);
-  const waiting = mod !== undefined && waitingFor(mod, state.status) !== null;
   const shown = mod ? shownStatus(mod, state.status) : state.status(id);
   return (
     <>
       {!state.isOwner && <OwnerLock />}
-      <Switch on={shown === "on"} label={name} disabled={!state.isOwner || !state.online || state.busy !== null || waiting}
+      <Switch on={shown === "on"} label={name} disabled={!state.isOwner || !state.online || state.busy !== null}
         onChange={(next) => void state.flip(id, next)} />
     </>
   );
 }
 
-/** Under a feature turned off: what stays, and the button that does it. */
-export function TurnOffConfirm({ id, name, state }: { id: string; name: string; state: FeatureSwitchState }) {
+/** Under a feature's switch, after it was pressed: what it waits for, or, turning it off, what stays and the button that does it. */
+export function FeatureSwitchNotes({ id, name, state }: { id: string; name: string; state: FeatureSwitchState }) {
   const t = useT();
+  const mod = MODULES.find((m) => m.id === id);
+  const waiting = state.toldWaiting === id && mod ? waitingFor(mod, state.status) : null;
+  if (waiting) return <p className="module-card-hint" role="status">{waitingText(waiting, t)}</p>;
   if (!state.isOwner || state.confirmRemove !== id) return null;
   return (
     <div className="module-card-confirm" role="group" aria-label={t("Turn off “{name}”", { name })}>

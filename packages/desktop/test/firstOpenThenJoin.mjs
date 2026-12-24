@@ -151,6 +151,7 @@ try {
 
   // ── 加入我的裝置：下一步 → 中心確認六位數 → 拿取筆記 ──
   await page.locator('.settings-nav-item[data-tab="data"]').click();
+  await page.locator('[data-setting-id="data.join_devices"] button').first().click(); // the row opens onto its sentences and its button
   await page.getByRole("button", { name: "加入我的裝置…" }).click();
   await page.getByLabel("伺服器網址").fill(centre.base);
   await page.getByLabel(/這台電腦的名字/).fill("桌機");

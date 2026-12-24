@@ -119,6 +119,8 @@ describe.skipIf(!isTestDatabase())("a person's stickers (migration 259)", () => 
     expect((await call(session, "DELETE", `/${id}`)).body.error).toBe("a temporary session cannot do what cannot be undone");
     expect((await call(session, "POST", `/${id}/put-back`)).body.error).toBe("a temporary session never writes its person's personal data");
     expect((await save(session)).status).toBe(403);
+    expect((await call(session, "POST", "/import", importBody())).status).toBe(403);
+    expect((await call(session, "GET", "/import?library=l")).status).toBe(403);
 
     const token = await createToken(w.owner.id, { access: "write" });
     const agent = (await resolveBearerActor(token.plaintext, w.ws))!;
@@ -303,5 +305,128 @@ describe.skipIf(!isTestDatabase())("stickers keep the three preconditions of the
   it("no ON DELETE SET NULL foreign key (negative control: rss_staging has one, the note an article was saved as)", async () => {
     expect(await setNullForeignKeys("stickers")).toEqual([]);
     expect(await setNullForeignKeys("rss_staging")).toContain("rss_staging_saved_node_id_fkey");
+  });
+});
+
+const libraryItem = (key: string, name = key) => ({ key, name, content: { box: { w: 20, h: 10 }, ink: { strokes: [stroke()], shapes: [] }, texts: [] } });
+const importBody = (extra: Record<string, unknown> = {}) => ({
+  id: randomUUID(), set_name: "圖示", library: "https://excalidraw.com", file: "icons.excalidrawlib", licence: "mit", author: "Ann",
+  items: [libraryItem("a"), libraryItem("b")], ...extra,
+});
+const importRows = async () => (await q<{ id: string; name: string; set_name: string; source: string; author: string; licence: string; deleted: boolean }>(
+  `SELECT id::text, name, set_name, source, author, licence, deleted_at IS NOT NULL AS deleted FROM stickers WHERE workspace_id = $1 ORDER BY name`, [ownWorkspace])).rows;
+
+describe.skipIf(!isTestDatabase())("importing a sticker library", () => {
+  it("saves one set in one event with its author and licence; the same file again adds nothing; History undoes the whole import", async () => {
+    const w = await world("import");
+    const first = await call(w.owner.ctx, "POST", "/import", importBody());
+    expect(first.body).toMatchObject({ added: 2, already: 0, in_deleted: 0, put_back: 0 });
+    expect(await importRows()).toMatchObject([
+      { name: "a", set_name: "圖示", source: "excalidraw-lib", author: "Ann", licence: "MIT", deleted: false },
+      { name: "b", set_name: "圖示", source: "excalidraw-lib", deleted: false },
+    ]);
+    // the file's order is the panel's (newest first)
+    expect((await call(w.owner.ctx, "GET", "")).body.stickers).toMatchObject([{ name: "a" }, { name: "b" }]);
+
+    const again = await call(w.owner.ctx, "POST", "/import", importBody({ set_name: "別的名字" }));
+    expect(again.body).toMatchObject({ added: 0, already: 2, event_id: null });
+    expect(await importRows()).toHaveLength(2);
+    expect((await call(w.owner.ctx, "GET", `/import?library=${encodeURIComponent("https://excalidraw.com")}`)).body).toEqual({ live: expect.arrayContaining(["a", "b"]), deleted: [] });
+
+    const events = async () => (await q<{ id: string; event_type: string }>(
+      `SELECT id::text, event_type FROM domain_events WHERE workspace_id = $1 AND target_type = 'sticker' ORDER BY domain_events.id`, [ownWorkspace])).rows;
+    expect((await events()).map((e) => e.event_type)).toEqual(["STICKER_SET_IMPORTED"]);
+
+    const undone = await restoreEvent(String(first.body.event_id), { actor: w.owner.ctx, workspaceId: w.ws });
+    expect(undone).not.toHaveProperty("code");
+    expect((await importRows()).map((r) => r.deleted)).toEqual([true, true]);
+    const gone = (await call(w.owner.ctx, "GET", `/import?library=${encodeURIComponent("https://excalidraw.com")}`)).body as { live: string[]; deleted: string[] };
+    expect([gone.live, gone.deleted.sort()]).toEqual([[], ["a", "b"]]);
+    expect((await events()).map((e) => e.event_type)).toEqual(["STICKER_SET_IMPORTED", "STICKER_SET_IMPORT_UNDONE"]);
+
+    // the same file after the undo: told they are in recently deleted, put back only when asked
+    expect((await call(w.owner.ctx, "POST", "/import", importBody())).body).toMatchObject({ added: 0, in_deleted: 2, put_back: 0 });
+    const back = await call(w.owner.ctx, "POST", "/import", importBody({ put_back: true }));
+    expect(back.body).toMatchObject({ added: 0, put_back: 2 });
+    expect((await importRows()).map((r) => r.deleted)).toEqual([false, false]);
+
+    // purged, then imported again: the same rows come back
+    const ids = (await importRows()).map((r) => r.id);
+    for (const id of ids) {
+      await call(w.owner.ctx, "POST", `/${id}/delete`);
+      await call(w.owner.ctx, "DELETE", `/${id}`);
+    }
+    expect((await call(w.owner.ctx, "POST", "/import", importBody({ licence: "unknown", author: "" }))).body).toMatchObject({ added: 2 });
+    expect((await importRows()).map((r) => [r.id, r.licence, r.author])).toEqual(ids.map((id) => [id, "", ""]));
+    // an undo from before the purge is about the rows that are gone, not these
+    expect(await restoreEvent(String(back.body.event_id), { actor: w.owner.ctx, workspaceId: w.ws })).toMatchObject({ code: "already_in_state" });
+    expect((await importRows()).map((r) => r.deleted)).toEqual([false, false]);
+  });
+
+  it("is one's own: another member gets their own rows, a temporary session and a delegated token import nothing, and a bad item writes nothing", async () => {
+    const w = await world("import-who");
+    await call(w.owner.ctx, "POST", "/import", importBody());
+    expect((await call(w.member.ctx, "POST", "/import", importBody())).body).toMatchObject({ added: 2 });
+    expect((await call(w.member.ctx, "GET", "")).body.stickers).toHaveLength(2);
+    expect((await call(await sessionOf(w), "POST", "/import", importBody({ library: "other" }))).status).toBe(403);
+    const tooBig = { ...libraryItem("z"), content: { box: { w: 1, h: 1 }, ink: { strokes: Array.from({ length: 2001 }, (_, i) => stroke(`s${i}`)), shapes: [] }, texts: [] } };
+    const refused = await call(w.owner.ctx, "POST", "/import", importBody({ library: "other", items: [libraryItem("a"), tooBig] }));
+    expect(refused.status).toBe(413);
+    expect(await importRows()).toHaveLength(4);
+  });
+
+  it("refuses what would paint outside itself, and does not let an imported id be taken in advance", async () => {
+    const w = await world("import-bad");
+    const withStroke = (extra: Record<string, unknown>) => ({ ...libraryItem("z"), content: { box: { w: 20, h: 10 }, ink: { strokes: [{ ...stroke(), ...extra }], shapes: [] }, texts: [] } });
+    for (const extra of [{ size: 1e300 }, { points: [[0, 0], [1e308, 0]] }, { color: "url(http://example.invalid)" }]) {
+      expect((await call(w.owner.ctx, "POST", "/import", importBody({ items: [withStroke(extra)] }))).status).toBe(413);
+    }
+    expect(await importRows()).toHaveLength(0);
+    expect((await save(w.member.ctx, "4be22915-0cc9-559d-ab13-fea7086e235b")).status).toBe(400);
+    // an import is named in History as a sticker is: it may not take another person's
+    const theirs = randomUUID();
+    await save(w.member.ctx, theirs);
+    expect((await call(w.owner.ctx, "POST", "/import", importBody({ id: theirs }))).status).toBe(409);
+    expect((await call(w.owner.ctx, "GET", "/import?library=https%3A%2F%2Fexcalidraw.com")).body).toEqual({ live: [], deleted: [] });
+  });
+
+  it("cleans text the database cannot keep (NUL, half an emoji) wherever a request carries it, instead of failing", async () => {
+    const w = await world("import-text");
+    const bad = "a\ud800b\u0000c\udc00";
+    const good = "a\ufffdbc\ufffd";
+    const texts = [{ x: 0, y: 0, w: 10, text: bad, size: 12, color: "#15130d", align: "left", [bad]: bad }];
+    const item = { key: bad, name: bad, content: { box: { w: 20, h: 10 }, ink: { strokes: [{ ...stroke(bad), toolId: bad, later: [bad] }], shapes: [] }, texts, later: { [bad]: bad } } };
+    expect((await call(w.owner.ctx, "POST", "/import", importBody({ set_name: bad, library: bad, file: bad, author: bad, items: [item] }))).status).toBe(200);
+    expect((await call(w.owner.ctx, "GET", `/import?library=${encodeURIComponent(good)}`)).body).toEqual({ live: [good], deleted: [] });
+    const stored = async () => (await q<{ id: string; name: string; set_name: string; author: string; content: unknown; origin: unknown }>(
+      `SELECT id::text, name, set_name, author, content, origin FROM stickers WHERE workspace_id = $1 AND actor_id = $2 ORDER BY created_at DESC`, [w.ws, w.owner.ctx.id])).rows;
+    const [row] = await stored();
+    expect([row!.name, row!.set_name, row!.author]).toEqual([good, good, good]);
+    expect(row!.origin).toMatchObject({ file: good, library: good, item: good });
+    const kept = typeof row!.content === "string" ? JSON.parse(row!.content) : row!.content;
+    expect(kept).toMatchObject({ texts: [{ text: good, [good]: good }], ink: { strokes: [{ id: good, toolId: good, later: [good] }] }, later: { [good]: good } });
+    // 「存成貼紙」 and renaming take the same text
+    const id = randomUUID();
+    expect((await save(w.owner.ctx, id, { name: bad, set_name: bad, content: content({ texts, later: bad }) })).status).toBe(200);
+    expect((await call(w.owner.ctx, "PATCH", `/${id}`, { name: `n${bad}`, set_name: `s${bad}` })).status).toBe(200);
+    expect((await stored()).find((r) => r.id === id)).toMatchObject({ name: `n${good}`, set_name: `s${good}` });
+  });
+
+  it("a request nested absurdly deep is answered, not crashed on", async () => {
+    const w = await world("import-deep");
+    let deep: unknown = "x";
+    for (let i = 0; i < 4000; i++) deep = [deep];
+    expect((await save(w.owner.ctx, randomUUID(), { content: content({ later: deep }) })).status).toBeLessThan(500);
+  });
+
+  it("undoing an import leaves alone a sticker purged since and imported again", async () => {
+    const w = await world("import-again");
+    const first = await call(w.owner.ctx, "POST", "/import", importBody({ items: [libraryItem("a")] }));
+    const id = (await importRows())[0]!.id;
+    await call(w.owner.ctx, "POST", `/${id}/delete`);
+    await call(w.owner.ctx, "DELETE", `/${id}`);
+    await call(w.owner.ctx, "POST", "/import", importBody({ items: [libraryItem("a")] }));
+    expect(await restoreEvent(String(first.body.event_id), { actor: w.owner.ctx, workspaceId: w.ws })).toMatchObject({ code: "already_in_state" });
+    expect((await importRows()).map((r) => r.deleted)).toEqual([false]);
   });
 });

@@ -544,14 +544,56 @@ function splitTags(inner: string): string[] {
   return [...new Set(inner.split(",").map((t) => t.trim()).filter((t) => t && !t.includes(":")))];
 }
 
+/** Whether the `{` at `open` is written as the argument of a LaTeX command: glued to `^`, `_` or `\name`, or to a run
+ *  of its arguments (`\frac{a}{7}`, `x^{2}[n]{3}`). A tag is written after a space (` {task}`), so it never reads as
+ *  one. A task (`- [ ] …`) is a task, not a formula: its braces are never arguments, however its words look. Whether
+ *  the block is a task is read from the line `host` starts on, not the line holding the braces, so a task whose tag
+ *  sits on its second line stays a task. */
+function latexArgument(source: string, host: Parent, lineStart: number, open: number): boolean {
+  if (TASK_LINE.test(source.slice(lineStartAt(source, host.position!.start.offset!), open))) return false;
+  const before = source.slice(lineStart, open);
+  return /[\^_]$|\\[A-Za-z]+\*?$/.test(before) || LATEX_ARGUMENTS_BEFORE.test(before);
+}
+
+const TASK_LINE = /^[ \t>]*(?:[-*+]|\d+[.)])[ \t]+\[[ xX]\][ \t]/;
+/** A command, `^` or `_`, then only `{…}` or `[…]` groups (one level of nesting inside) up to the brace. */
+const LATEX_ARGUMENTS_BEFORE = /(?:\\[A-Za-z]+\*?|[\^_])(?:\{(?:[^{}]|\{[^{}]*\})*\}|\[[^[\]]*\])+$/;
+
+let lastFormulas: { source: string; spans: Span[] } | null = null;
+
+/** Whether `offset` is inside a formula as remark-math (and so the reading view) reads it, closed or not. The
+ *  "blocks" parser has no math, so a formula with an empty line, or one still being typed, looks like paragraphs to
+ *  it. Only a note with `$$` pays this second parse, once per source. */
+function inFormula(source: string, offset: number): boolean {
+  if (!source.includes("$$")) return false;
+  if (lastFormulas?.source !== source) {
+    const spans: Span[] = [];
+    const stack: Array<Root | RootContent> = [parserFor("anchors").parse(source) as Root];
+    while (stack.length) {
+      const node = stack.pop()!;
+      if (node.type === "math" || node.type === "inlineMath") spans.push({ from: node.position!.start.offset!, to: node.position!.end.offset! });
+      else if ("children" in node) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i] as RootContent);
+    }
+    lastFormulas = { source, spans }; // in document order, none inside another
+  }
+  const { spans } = lastFormulas;
+  let low = 0, high = spans.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (spans[mid]!.to <= offset) low = mid + 1; else high = mid;
+  }
+  return low < spans.length && spans[low]!.from <= offset;
+}
+
 /** Whether this line ends in a tag `{…}`: the braces end the line, are not escaped (`\{t\}` is the author
- *  writing literal braces), sit in plain text, and hold nothing but tag entries (isTagList, text.ts). Null otherwise: then the braces are
+ *  writing literal braces), sit in plain text, are not a LaTeX argument inside a formula, and hold nothing but tag entries (isTagList, text.ts). Null otherwise: then the braces are
  *  text for every reader (block nodes, the tag slot the editor writes into, a heading's label). */
 function tagBraces(source: string, host: Parent, lineStart: number, end: number): { open: number; close: number; tags: string[] } | null {
   const braces = trailingBraces(source, lineStart, end);
   if (!braces || source[braces.open - 1] === "\\" || source[braces.close - 1] === "\\" || !plainTextAt(host, braces.open)) return null;
   const inner = source.slice(braces.open + 1, braces.close);
-  if (!isTagList(inner)) return null;
+  // Only the LaTeX form is dropped: a `$$` left open or mispaired must not take the tags and tasks below with it.
+  if (!isTagList(inner) || (latexArgument(source, host, lineStart, braces.open) && inFormula(source, braces.open))) return null;
   return { ...braces, tags: splitTags(inner) };
 }
 

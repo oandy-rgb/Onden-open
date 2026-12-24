@@ -3,7 +3,10 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { useState } from "react";
 import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
+import { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import GateTypingBuffer from "../components/GateTypingBuffer";
+import { editorKeyboard } from "../lib/editorKeyboard";
 
 function Harness({ gated, onSubmit = () => {} }: { gated: boolean; onSubmit?: (value: string) => void }) {
   const [value, setValue] = useState("");
@@ -117,5 +120,20 @@ describe("GateTypingBuffer", () => {
     expect(input.value).toBe("");
     act(() => { fireEvent.compositionEnd(buffer()); });
     expect(input.value).toBe("打電話");
+  });
+
+  it("gives the note editor its focus back through the editor, which writes no selection of its own for it", () => {
+    const view = render(<Harness gated={false} />);
+    let selections = 0;
+    const editor = new EditorView({ parent: view.container.querySelector(".workspace-grid")!, state: EditorState.create({ doc: "some text", selection: { anchor: 9 },
+      extensions: [editorKeyboard(), EditorView.updateListener.of((u) => { if (u.transactions.some((tr) => tr.selection)) selections++; })] }) });
+    const through = vi.spyOn(editor, "focus");
+    editor.contentDOM.focus();
+    view.rerender(<Harness gated />);
+    view.rerender(<Harness gated={false} />);
+    expect(through).toHaveBeenCalledTimes(1);
+    expect(selections).toBe(0);
+    expect(editor.state.selection.main.head).toBe(9);
+    editor.destroy();
   });
 });

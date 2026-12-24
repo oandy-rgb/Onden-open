@@ -16,6 +16,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { Hono } from "hono";
 import { apiOnError } from "../httpError.js";
+import { mutate } from "../spine/mutate.js";
 import { q, getWorkspaceId, withTransaction, bumpMembershipEpoch } from "../db.js";
 import { subscribeRealtime } from "../services/realtime.js";
 import nodesRouter from "../routes/nodes.js";
@@ -105,12 +106,35 @@ describe.skipIf(!isTestDb)("membership_epoch bump invariant (DB)", () => {
   it("removing a space member bumps", () =>
     expectBump(() => req(`/api/spaces/${spaceId}/members/${actorId}`, { method: "DELETE" }), true, "space member remove"));
 
-  // SUSPECTED PRODUCT BUG: a token only reads spaces whose external_ai switch
-  // is on (spine/spaceScope.ts readableSpaceIdsSql), so flipping it moves
-  // every token's readable set — but updateSpace (services/spaces.ts) does not
-  // declare affectsMembership, so no bump. Pinned as failing until fixed.
+  // A token only reads spaces whose external_ai switch is on (spine/spaceAccess.ts
+  // spaceAccessSql), so flipping it moves every token's readable set: updateSpace
+  // declares affectsMembership when the switch moves.
   it("turning a space's external_ai switch off bumps (it moves what tokens read)", () =>
     expectBump(() => req(`/api/spaces/${spaceId}`, { method: "PATCH", body: JSON.stringify({ capabilities: { external_ai: false } }) }), true, "external_ai off"));
+
+  // ── DECLARATION: an event of a kind that can move the readable set must say
+  // whether it did (spine/mutate.ts MEMBERSHIP_EVENTS). ──────────────────────
+  const renameSpace = (type: string, extra: { affectsMembership?: boolean } = {}) =>
+    mutate({
+      actor: currentActor!, workspaceId: WS, authority: { kind: "principal_admin" }, ...extra,
+      event: { type, targetType: "space", targetId: spaceId, payload: {} },
+      apply: async () => { await q(`UPDATE spaces SET name = name || '!' WHERE id = $1`, [spaceId]); },
+    });
+  const spaceName = async () => (await q<{ name: string }>(`SELECT name FROM spaces WHERE id = $1`, [spaceId])).rows[0]!.name;
+
+  it("refuses such an event with no declaration, before anything is written", async () => {
+    const name = await spaceName();
+    await expect(renameSpace("SPACE_UPDATED")).rejects.toThrow(/SPACE_UPDATED.*affectsMembership/);
+    expect(await spaceName()).toBe(name);
+  });
+
+  it("takes either answer, and bumps only on true", async () => {
+    const before = await epoch();
+    await renameSpace("SPACE_UPDATED", { affectsMembership: false });
+    expect(await epoch()).toBe(before);
+    await renameSpace("SPACE_UPDATED", { affectsMembership: true });
+    expect(await epoch()).toBe(before + 1);
+  });
 
   // ── NEGATIVE: ordinary edits → MUST NOT bump ───────────────────────────────
   // Tags carry no permission under spaces: tagging never moves the readable set.

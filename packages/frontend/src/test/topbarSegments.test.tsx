@@ -112,8 +112,8 @@ describe("the chord and the palette", () => {
     const calls = { toggleSidebar: vi.fn(), toggleInspector: vi.fn(), toggleFocusMode: vi.fn(), openSettings: vi.fn() };
     const { result } = renderHook(() => useCommandPalette({
       setMode: vi.fn(), showTags: vi.fn(), setNotesView: vi.fn(), setSelectedId: vi.fn(), setCreateOpen: vi.fn(),
-      setOverviewPane: vi.fn(), refresh: vi.fn(async () => {}), nodes: [], canvases: [], activeCanvasId: null,
-      selectedNode: null, selectCanvas: vi.fn(), capabilities: capabilitiesFor(true, [], false), ...calls,
+      refresh: vi.fn(async () => {}), nodes: [], canvases: [], activeCanvasId: null,
+      selectedNode: null, capabilities: capabilitiesFor(true, [], false), ...calls,
     }, usePaletteState()));
     act(() => result.current.setPaletteOpen(true));
     const ids = result.current.paletteItems.map((item) => item.id);

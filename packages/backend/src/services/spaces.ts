@@ -327,6 +327,7 @@ export async function moveToSpace(
           await mutate({
             actor, workspaceId,
             authority: { kind: "cascade" },
+            affectsMembership: false, // the move's own mutation above bumps, once
             event: { type: "NODE_SPACE_CHANGED", targetType: "node", targetId: child,
               payload: { space_id: toSpaceId, moved_with: nodeId } },
             apply: async () => {},

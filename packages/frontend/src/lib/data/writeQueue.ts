@@ -20,6 +20,7 @@ import { onAppResume } from "../appResume";
 import type { SavedTasks } from "@onden/contract";
 import { serverTruth } from "./serverTruthLoad";
 import { splitEditedSinceQueued } from "./queuedSplit";
+import { settleReplayedSiteMarks } from "./siteMarks";
 import { accountStorageKey } from "../accountStorage";
 import { readSession, removeSession, SESSION_KEYS } from "../sessionPrefs";
 import { hostCan } from "../hostCapabilities";
@@ -519,7 +520,10 @@ let drainInFlight: Promise<void> | null = null;
 const WARN_AFTER_ATTEMPTS = 6;
 let replayRejectionRevision = 0;
 
-/** Changes after a replay refusal has been preserved durably. This process-local
+/** Changes after a replay refusal has been preserved durably. A stuck write the
+ * person moves to recovery is no refusal and does not change it: a workspace must
+ * not lock for a permission recheck while the server keeps failing (drafts count
+ * both: writeRecovery.ts getQueuedToRecoveryRevision). This process-local
  * signal invalidates optimistic membership checks; it is not a permission epoch
  * or a count of recovery entries (dismissing recovery does not change it).
  * Every new page performs its own initial membership check. */
@@ -664,6 +668,8 @@ async function drain(): Promise<void> {
         // Sending a dependent edge before its queued node exists can lose data.
         break;
       }
+      // A note made before the server could say where it stands on the site: settle what this device drew for it.
+      if (write.method === "POST" && write.path === "/api/nodes") for (const id of pendingCreateIds([write])) await settleReplayedSiteMarks(id, answer);
       // Storage failure is not a server rejection. Keep the same replay key
       // rather than misclassifying a failed local acknowledgement as HTTP.
       await clearPendingWrite(write.id, write.idem_key);

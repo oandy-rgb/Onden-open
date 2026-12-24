@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { bestRatio, FAST_MS, MAX_RATIO } from "./linearTiming.testing.js";
 import { exportPartLinks, partLinkTargets, partPlainText, type ExportedPart } from "./partLinkExport.js";
 
 const other: ExportedPart = { noteTitle: "吃飯紀錄", text: "17:45–21:15 吃飯", anchorId: "ab12" };
@@ -24,6 +25,14 @@ describe("exportPartLinks", () => {
     const hand = (): ExportedPart => ({ noteTitle: "吃飯紀錄", text: "words", anchorId: null });
     expect(exportPartLinks("[[吃飯紀錄/words]] `[[吃飯紀錄/words]]`\n", "obsidian", hand).markdown).toBe("[[吃飯紀錄]]：words `[[吃飯紀錄/words]]`\n");
   });
+});
+
+describe("exportPartLinks with a long run of spaces", () => {
+  it("footnote: trims the end in linear time", () => {
+    const run = (n: number) => () => exportPartLinks(`[[吃飯紀錄/17:45]]${" ".repeat(n)}x`, "footnote", resolve);
+    const { ratio, fastestBigMs } = bestRatio(run(20_000), run(80_000));
+    if (fastestBigMs >= FAST_MS) expect(ratio, `${fastestBigMs.toFixed(0)} ms`).toBeLessThan(MAX_RATIO);
+  }, 120_000);
 });
 
 describe("partLinkTargets / partPlainText", () => {

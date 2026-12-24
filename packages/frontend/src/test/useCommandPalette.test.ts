@@ -17,8 +17,8 @@ import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { resetAppState } from "../lib/appStore";
 import type { Space } from "../lib/spaces";
 const options = () => ({ setMode: vi.fn(), showTags: vi.fn(), setNotesView: vi.fn(), setSelectedId: vi.fn(), setCreateOpen: vi.fn(),
-  setOverviewPane: vi.fn(), refresh: vi.fn(async () => {}), nodes: [], canvases: [], activeCanvasId: null as string | null,
-  selectedNode: null as ContentNode | null, selectCanvas: vi.fn(), capabilities: capabilitiesFor(true, [], false) });
+  refresh: vi.fn(async () => {}), nodes: [], canvases: [], activeCanvasId: null as string | null,
+  selectedNode: null as ContentNode | null, capabilities: capabilitiesFor(true, [], false) });
 function pending() { let resolve!: (r: Response) => void; const promise = new Promise<Response>(yes => { resolve = yes; }); return { promise, resolve }; }
 const rows = (id: string) => Response.json([{ id, title: id, node_type: "content", snippet: { text: id, ranges: [] } }]);
 const realSetTimeout = globalThis.setTimeout;

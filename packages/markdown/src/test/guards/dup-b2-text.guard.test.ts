@@ -65,7 +65,6 @@ check({
   owners: ["markdown/src/fences.ts"],
   exceptions: {
     "markdown/src/paragraphs.ts": "FENCE_LINE in paragraph splitting; in-flight PR on this file",
-    "backend/src/services/exportZip.ts": "one regex for fenced blocks AND inline code spans (code is quoted as written); not a line-by-line fence reader",
   },
   samples: ["const FENCE = /^ {0,3}(`{3,}|~{3,})/;", "if (/^\\s*(```|~~~)/.test(raw)) {"],
 } as Rule);

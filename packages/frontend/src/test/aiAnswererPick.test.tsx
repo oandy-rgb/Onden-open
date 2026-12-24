@@ -58,11 +58,13 @@ function route() {
     throw new Error(`unexpected ${init?.method ?? "GET"} ${path}`);
   });
 }
-const answerer = () => screen.findByRole("button", { name: /^Who answers:/ });
-const answererText = async () => (await answerer()).getAttribute("aria-label");
+// The empty box says who answers as its hint; choosing is a command behind `+`.
+const box = () => screen.findByPlaceholderText(/^Ask (?!the AI)/);
+const answererText = async () => (await box()).getAttribute("placeholder");
 /** Open the picker and choose the AI named `name`. */
 async function choose(name: string) {
-  fireEvent.click(await answerer());
+  await box();
+  fireEvent.click(screen.getByRole("button", { name: "Sources and commands" }));
   fireEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: new RegExp(name) }));
 }
 const rolesAsked = (path: string) => apiMock.mock.calls.filter(([p]) => p === path).length;
@@ -277,7 +279,7 @@ describe("the way an AI runs is only ever the remembered AI's own", () => {
 describe("each space is merged on its own", () => {
   it("a choice made here only changes this space's entry in the account's value, not what another device set elsewhere", async () => {
     const view = render(tab(noteA));
-    await screen.findByRole("button", { name: /^Who answers:/ });
+    await box();
     await waitFor(() => expect(answererPref.store.get().settled).toBe(true));
     server.set("aiAnswerer", { [S2]: { roleId: R2, at: Date.now() + 60_000 } }); // meanwhile another device chose in the other space
     await choose("第二位");
@@ -306,7 +308,7 @@ describe("an AI that nothing answers for", () => {
   it("says nothing when an answering program is there", async () => {
     rolesOf = { a: [own(true)] };
     render(tab(noteA));
-    await answerer();
+    await box();
     expect(screen.queryByText(why)).toBeNull();
   });
 });

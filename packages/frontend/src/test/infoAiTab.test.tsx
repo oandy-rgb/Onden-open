@@ -113,12 +113,16 @@ describe("the conversation comes back with the note", () => {
     expect(screen.getByText("最後的答案")).toBeInTheDocument();
   });
 
-  it("clearing asks first, empties the conversation on the server, and keeps the note alone", async () => {
+  it("/clear asks first, empties the conversation on the server, and keeps the note alone", async () => {
     turns = [turn()];
     mount();
     await screen.findByText("有哪些相關的筆記？");
-    fireEvent.click(screen.getByRole("button", { name: "Clear this conversation" }));
+    const box = screen.getByLabelText("Ask the AI");
+    fireEvent.change(box, { target: { value: "/clear" } });
+    fireEvent.keyDown(box, { key: "Enter" });
     fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+    expect(box).toHaveValue(""); // the command is not a question
+    expect(sent("POST", "/api/ai/panel-chat")).toHaveLength(0);
     await waitFor(() => expect(sent("DELETE", "/api/ai/panel-chat/open")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByText("有哪些相關的筆記？")).toBeNull());
   });

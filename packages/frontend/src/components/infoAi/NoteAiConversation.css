@@ -6,8 +6,6 @@
 .note-ai-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); flex-shrink: 0; }
 .note-ai-line { font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .note-ai-commands { width: 260px; }
-.note-ai-answerer { align-self: flex-start; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--ac-fs-caption); color: var(--ac-muted); min-height: var(--ac-control-md); }
-.phone-ai-bar .note-ai-answerer { display: none; }
 .note-ai-commands .note-ai-pick-row { align-items: center; min-height: var(--ac-tap); }
 .note-ai-commands .note-ai-pick-row[aria-selected=true] { background: var(--ac-selected); }
 .note-ai-blocked { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ac-space-4); font-size: var(--ac-fs-caption); color: var(--ac-muted); }
@@ -52,7 +50,6 @@
 .note-ai-composer { flex-shrink: 0; padding: var(--ac-space-2) 0 calc(var(--ac-space-2) + var(--onden-safe-bottom)); background: inherit; }
 .note-ai-box { position: relative; display: flex; flex-direction: column; gap: var(--ac-space-4); }
 .note-ai-scope-list { display: flex; flex-wrap: wrap; gap: var(--ac-space-2); margin: 0; padding: 0; list-style: none; }
-.note-ai-clear { align-self: flex-end; flex: none; color: var(--ac-muted); }
 .note-ai-scope-item { display: inline-flex; align-items: center; gap: var(--ac-space-2); max-width: 100%; }
 .note-ai-scope-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note-ai-scope-x { display: inline-flex; align-items: center; padding: var(--ac-space-1); border-radius: var(--ac-radius-lg); }
@@ -61,10 +58,11 @@
 .note-ai-picture img { width: 48px; height: 48px; object-fit: contain; border-radius: var(--ac-radius-md); }
 .note-ai-picture span { flex: 1; }
 .note-ai-compose .note-ai-attach { position: absolute; left: 0; bottom: 0; width: var(--ac-tap); height: var(--ac-tap); color: var(--ac-muted); }
-.note-ai-compose .note-ai-input { border-radius: var(--ac-radius-lg); padding-inline: var(--ac-tap) var(--ac-space-10); min-height: var(--ac-tap); min-width: 0; }
+.note-ai-compose .note-ai-input { border-radius: var(--ac-radius-lg); padding-inline: var(--ac-tap); min-height: var(--ac-tap); min-width: 0;
+  /* One line sits in the middle of the box, level with + and the arrow. */ padding-block: calc((var(--ac-tap) - 1lh) / 2 - var(--ac-border-thin)); }
 .note-ai-compose .note-ai-input:focus { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); box-shadow: none; }
 .note-ai-input {
-  field-sizing: content; max-height: calc(6lh + 4px);
+  field-sizing: content; max-height: calc(5lh + var(--ac-tap));
   width: 100%; box-sizing: border-box; resize: none; overflow-y: auto; min-height: var(--ac-control-md);
   padding: var(--ac-space-4) var(--ac-space-10) var(--ac-space-4) var(--ac-space-5); font: inherit; font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui);
 }
@@ -133,5 +131,5 @@
 .note-ai-text { --list-indent: var(--ac-space-8); }
 
 @media (pointer: coarse) {
-  .note-ai-starters .ui-btn, .note-ai-answerer { min-height: var(--ac-row-touch); }
+  .note-ai-starters .ui-btn { min-height: var(--ac-row-touch); }
 }

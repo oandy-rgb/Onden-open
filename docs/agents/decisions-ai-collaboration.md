@@ -215,7 +215,7 @@ AI 工作階段的整組復原，或在 `mutate` 附近加「某種操作者只�
   而且「這是不是 AI 做的事」會有兩個來源。目前沒有需要對話本身有 id 的功能；若之後要多條對話或分享，再從 A 遷移（`parent_session_id` 已經把序列存下來了）。
 - **存哪裡**：`agent_sessions`（遷移 154 加 `scope_node_ids`、`scope_tag_ids`、`chat_cleared_at`）。跟著筆記與提問者，不跟裝置，所以換裝置或下次打開都在。
   這些欄位是顯示與帳務用的事實，不是領域事件：不同步、不復原。`AGENT_SESSION_STARTED`／`ENDED` 仍照 session 的規則記一筆（只有 node_id 與 kind，不含問題文字）。
-- **清除這段對話**：`DELETE /api/ai/panel-chat/:nodeId` 只設 `chat_cleared_at`（session 與用量留著，帳要算得清楚）；之後的提問不接這些 session、模型也不再看到。
+- **清除這段對話**（輸入框的 `/clear`，或「＋」選單；業主 2026-12-24：不再放一顆按鈕佔一列）：`DELETE /api/ai/panel-chat/:nodeId` 只設 `chat_cleared_at`（session 與用量留著，帳要算得清楚）；之後的提問不接這些 session、模型也不再看到。
   有回答還在寫時拒絕（`chat_busy`），要先按停止。清除只影響自己的對話。
   清除在同一個交易裡記下請求的冪等鍵：回覆遺失後用同一把鍵重送，回「已做過」，不會把清除之後新問的也清掉；被拒絕時鍵不算用掉。
 

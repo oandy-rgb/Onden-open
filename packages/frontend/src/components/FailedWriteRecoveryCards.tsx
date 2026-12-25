@@ -21,6 +21,17 @@ import { Button, Pressable, TopLayerPortal, layerClass } from "./ui";
 const SHOWN_CHARS = 4000;
 const shownPart = (text: string) => ellipsize(text, SHOWN_CHARS);
 
+/** The note a card's words belong to, by the name it has now (else the one the change carried). */
+function CardNote({ write }: { write: LostWrite }) {
+  const t = useT();
+  const nodes = nodeIndexOf(useAllNodes());
+  const note = targetIds(write, "node").map(id => nodes.get(id)).find(Boolean);
+  // A note that is gone is named by the title the change carried, unless the text below already starts with it.
+  const carried = write.noteText?.title;
+  const title = note ? note.title || untitledTitle() : carried && !write.text.startsWith(carried) ? carried : "";
+  return title ? <p className="fwr-note fwr-of">{t("Note: {title}", { title })}</p> : null;
+}
+
 // A queued save can be refused before sync delivers the deletion (or a later restore).
 // Only cards with recoverable note text need to follow the workspace's notes.
 function KeepAsNewNote({ write, busy, onKeep }: { write: LostWrite; busy: boolean; onKeep: (write: LostWrite) => Promise<void> }) {
@@ -104,6 +115,8 @@ export default function FailedWriteRecoveryCards({ lost, collapsed, onCollapse }
                 <X size={16} />
               </Pressable>
             </div>
+            <CardNote write={w} />
+            {recovery.partly(w) && <p className="fwr-note fwr-partly">{t("Part of this is already in the note. Check the note before pasting.")}</p>}
             <p className="fwr-note">{t(w.unpersisted
               ? "Recovery storage is not confirmed. Copy this input before leaving; it will not be sent again automatically."
               : w.rejection && !w.text

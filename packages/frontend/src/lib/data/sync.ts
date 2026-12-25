@@ -99,6 +99,7 @@ export const localCopy = {
 };
 
 export const recovery = {
+  get partly() { return lost.partlyInNote; },
   /** The writes not confirmed by the server, for the person to retry or drop. */
   get list() { return lost.getRecoveryWrites; },
   get subscribe() { return lost.subscribeRecovery; },

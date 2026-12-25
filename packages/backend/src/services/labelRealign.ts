@@ -18,7 +18,7 @@ import { db } from "../dbKysely.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { bundleOf, realignExtras, realignExtrasMade } from "../spine/stampedBundle.js";
 import { CARRIED_LABELS } from "../spine/stampedMerge/index.js";
-import type { ChangeBundlePage } from "../spine/snapshotSql.js";
+import type { WirePage } from "../spine/bundlePieces.js";
 
 /** The labels a device has to realign: those this version carries that the snapshot it joined from did not (`joined`, its record's joinedLabels), sorted. */
 export const labelsToRealign = (joined: readonly string[]): string[] => CARRIED_LABELS.filter((l) => !joined.includes(l)).sort();
@@ -31,7 +31,7 @@ export const labelsToRealign = (joined: readonly string[]): string[] => CARRIED_
  * the next realign (the rows are here by then) lists none of them. It is a list for the owner to look at, never read to decide anything: the batch that shows it
  * on a screen has to make it exact (keep it in the take's own last transaction).
  */
-export async function takeRealigning<T>(workspaceId: string, pages: readonly ChangeBundlePage[], take: () => Promise<T>): Promise<T> {
+export async function takeRealigning<T>(workspaceId: string, pages: readonly WirePage[], take: () => Promise<T>): Promise<T> {
   const bundle = bundleOf(pages);
   // a header without the list (or not a list) is the take's to refuse, with its code (spine/stampedImport.ts checkBundleShape)
   if (!Array.isArray(bundle.realign) || bundle.realign.length === 0) return take();

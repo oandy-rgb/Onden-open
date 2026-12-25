@@ -14,6 +14,13 @@ import { ownerData } from "./ownerData";
 
 let answer: (node: ContentNode | null) => void;
 let oldNote: HTMLTextAreaElement;
+let stops: Array<() => void> = [];
+/** As the editor focuses its title: the retries end with the test, as they end when the editor closes. */
+function focusTitle(field: () => HTMLTextAreaElement | null): () => void {
+  const stop = focusTitleField(field);
+  stops.push(stop);
+  return stop;
+}
 function creation(activeCanvas: { id: string } | null = null) {
   return nodeCreation({
     data: { nodes: [] } as unknown as Bootstrap,
@@ -38,7 +45,7 @@ async function openTitle(id: string) {
   const heard = vi.fn(() => title.value);
   title.addEventListener("input", heard);
   expect(claimNoteTitleFocus(id)).toBe(true);
-  const stop = focusTitleField(() => title);
+  const stop = focusTitle(() => title);
   await Promise.resolve(); // handed over just after the editor's effect
   return { title, heard, stop };
 }
@@ -53,7 +60,7 @@ beforeEach(() => {
   oldNote.value = "舊筆記";
   oldNote.focus();
 });
-afterEach(() => { document.body.innerHTML = ""; vi.useRealTimers(); });
+afterEach(() => { stops.forEach((stop) => stop()); stops = []; document.body.innerHTML = ""; vi.useRealTimers(); });
 
 describe("typing between 建立 and the new note", () => {
   it("none of it goes to the note on screen, and all of it reaches the new title", async () => {
@@ -81,7 +88,7 @@ describe("typing between 建立 and the new note", () => {
     function Title() {
       const ref = useRef<HTMLTextAreaElement>(null);
       const [value, setValue] = useState("");
-      useEffect(() => { if (claimNoteTitleFocus("react-note")) focusTitleField(() => ref.current); }, []);
+      useEffect(() => { if (claimNoteTitleFocus("react-note")) focusTitle(() => ref.current); }, []);
       return createElement("textarea", { ref, value, "data-note-id": "react-note", onChange: (e: { target: HTMLTextAreaElement }) => setValue(e.target.value) });
     }
     const host = document.body.appendChild(document.createElement("div"));
@@ -103,7 +110,7 @@ describe("typing between 建立 and the new note", () => {
     let inert = true;
     title.focus = () => { if (!inert) focus(); };
     expect(claimNoteTitleFocus(node.id)).toBe(true);
-    const stop = focusTitleField(() => title);
+    const stop = focusTitle(() => title);
     await Promise.resolve();
     type("cd");
     expect(title.value).toBe("");
@@ -227,7 +234,7 @@ describe("held words never go to another note", () => {
     requestNoteTitleFocus("new");
     expect(claimNoteTitleFocus("new")).toBe(true);
     const title = field("other");
-    focusTitleField(() => title);
+    focusTitle(() => title);
     expect(title.value).toBe("重要的舊筆記");
     expect(document.activeElement).not.toBe(title); // the keys stay in the hold
     vi.advanceTimersByTime(10_100); // that field never shows the new note
@@ -244,7 +251,7 @@ describe("held words never go to another note", () => {
     expect(claimNoteTitleFocus("new")).toBe(true);
     const title = field("new");
     title.focus = () => {}; // behind the palette: cannot take focus yet
-    const stop = focusTitleField(() => title);
+    const stop = focusTitle(() => title);
     await Promise.resolve();
     title.dataset.noteId = "other"; // the palette's pick is on screen; the editor's effect ends
     stop();

@@ -26,6 +26,7 @@ import { putInboxPage } from "../spine/stampedInbox.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { localNodeId } from "../spine/stamps.js";
 import { CARRIED_LABELS } from "../spine/stampedMerge/index.js";
+import type { WirePage } from "../spine/bundlePieces.js";
 import type { ChangeBundlePage } from "../spine/snapshotSql.js";
 import type { StuckNote } from "../services/stuckBundle.js";
 import { heldOfOwn, scheduleAfter, unsentOf } from "../services/peerSchedule.js";
@@ -116,7 +117,7 @@ const lost = () => Object.assign(new Error("the answer did not arrive"), { code:
 
 /** What the transport does to a step on the way (the faults of §6 that need no HTTP). `pulled`/`pushed`: the pages as they arrive; `lose`: the centre answered, the
  *  device never heard it; `centreClockMs`: how far the centre's clock is off while it answers. */
-type Faults = { pulled?: (pages: ChangeBundlePage[]) => ChangeBundlePage[]; pushed?: (pages: ChangeBundlePage[]) => ChangeBundlePage[]; lose?: Set<"have" | "pull" | "push" | "chunks" | "give">; centreClockMs?: number };
+type Faults = { pulled?: (pages: WirePage[]) => WirePage[]; pushed?: (pages: WirePage[]) => WirePage[]; lose?: Set<"have" | "pull" | "push" | "chunks" | "give">; centreClockMs?: number };
 
 /** The device's way to the centre in this process: each step is the centre's own function on the centre's database, through JSON as on the wire. */
 function transportTo(centre: Peer, deps: Centre, peer: ExchangePeer, faults: Faults = {}): HubTransport & { calls: Record<string, number> } {
@@ -910,6 +911,99 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
     }, SLOW);
   });
 
+  // one note whose unit is past what the receiver takes in one page (stampedInbox's 8 MB): it crosses in pieces, and nothing else waits for it
+  describe("a unit larger than a page of the inbox", () => {
+    // within a note's 2,000,000 characters: the row carries the text twice (its column and its unit's value), so the one unit is past 8 MB
+    const bigBody = (mark: string) => `# ${mark}\n\n${`${mark} "quoted" \\ 😀 ${"長".repeat(100)}\n`.repeat(14_000)}`;
+    const writeBig = async (p: Peer, title: string, space: string) => {
+      const markdown = bigBody(title);
+      expect(Buffer.byteLength(markdown)).toBeGreaterThan(4 * 1024 * 1024);
+      await onNode(p.node, () => p.call("POST", "/api/nodes", { id: randomUUID(), title, markdown, space_id: space }));
+    };
+    const bodiesOf = (p: Peer, titles: string[]) => onNode(p.node, async () => Object.fromEntries((await q<{ title: string; markdown: string }>(
+      `SELECT title, markdown FROM content_nodes WHERE workspace_id = $1 AND title = ANY($2::text[])`, [p.ws, titles])).rows.map((r) => [r.title, sha(r.markdown)])));
+    const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+    const TITLES = ["Big", "Short"];
+
+    it("from the centre to the device and from the device to the centre: the large note and the short one both arrive", async () => {
+      for (const from of ["centre", "device"] as const) {
+        const w = await world();
+        const [d] = w.devices;
+        const [source, target] = from === "centre" ? [w.centre, d!.peer] : [d!.peer, w.centre];
+        await writeBig(source, "Big", w.space);
+        await write(source, "Short", w.space);
+        expectDone(await exchangeOf(w, d!));
+        expect(await bodiesOf(target, TITLES), from).toEqual(await bodiesOf(source, TITLES));
+        expect(Object.keys(await bodiesOf(target, TITLES)).sort()).toEqual(TITLES);
+      }
+    }, SLOW);
+
+    it("two units each within a page's limit but past it together do not share a page", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      // the rows are read in the order of their ids: the smaller one is already on the page when the larger one comes
+      for (const [id, title, chars] of [["00000000-0000-4000-8000-000000000001", "Big", 600_000], ["ffffffff-ffff-4000-8000-000000000001", "Short", 900_000]] as const) {
+        await onNode(d!.peer.node, () => d!.peer.call("POST", "/api/nodes", { id, title, markdown: "長".repeat(chars), space_id: w.space }));
+      }
+      expectDone(await exchangeOf(w, d!));
+      expect(await bodiesOf(w.centre, TITLES)).toEqual(await bodiesOf(d!.peer, TITLES));
+    }, SLOW);
+
+    it("an exchange cut while the pieces travel, and a process that died with part of them in its inbox: the next exchange brings everything", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      await writeBig(w.centre, "Big", w.space);
+      await write(w.centre, "Short", w.space);
+      expect(refused(await exchangeOf(w, d!, { lose: new Set(["pull"]) }))).toBe("pull:peer_unreachable");
+      expect(await bodiesOf(d!.peer, TITLES)).toEqual({});
+      // the device kept some pages and stopped: at its next start the half bundle is given up, and the sender sends it again
+      let pages: WirePage[] = [];
+      expect(refused(await exchangeOf(w, d!, { pulled: (p) => { pages = p; return p.slice(0, 2); } }))).toBe("take:bundle_page_missing");
+      await onNode(d!.peer.node, async () => {
+        for (const page of pages.slice(0, 2)) await withEventTransaction(d!.peer.ws, () => putInboxPage(d!.peer.ws, page));
+        expect((await resumeChangeBundles({ startup: true })).map((r) => `${r.outcome}:${r.code}`)).toEqual(["given up:bundle_page_missing"]);
+        expect((await q(`SELECT 1 FROM sync_inbox WHERE workspace_id = $1 AND kind <> 'outcome'`, [d!.peer.ws])).rows).toEqual([]);
+      });
+      expectDone(await exchangeOf(w, d!));
+      expect(await bodiesOf(d!.peer, TITLES)).toEqual(await bodiesOf(w.centre, TITLES));
+    }, SLOW);
+
+    it("a piece missing, or a page twice: nothing is taken; pages in another order: taken", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      await writeBig(d!.peer, "Big", w.space);
+      await write(d!.peer, "Short", w.space);
+      const c0 = await stateOf(w.centre);
+      const pieces = (pages: WirePage[]) => pages.filter((p) => "piece" in p);
+      expect(refused(await exchangeOf(w, d!, { pushed: (pages) => { expect(pieces(pages).length).toBeGreaterThan(1); return pages.filter((p) => p !== pieces(pages)[1]); } }))).toBe("push:bundle_page_missing");
+      expect(refused(await exchangeOf(w, d!, { pushed: (pages) => [...pages, pieces(pages)[0]!] }))).toBe("push:bundle_pages_differ");
+      expect(await stateOf(w.centre)).toBe(c0);
+      expectDone(await exchangeOf(w, d!, { pushed: (pages) => [...pages].reverse() }));
+      expect(await bodiesOf(w.centre, TITLES)).toEqual(await bodiesOf(d!.peer, TITLES));
+    }, SLOW);
+
+    it("an older peer is sent no pieces and says the bundle is too large; nothing of it is taken", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      await writeBig(d!.peer, "Big", w.space);
+      // an older centre: its `have` says the version before pieces
+      const now = transportTo(w.centre, w.deps, d!.ctx, { pushed: (pages) => { expect(pages.some((p) => "piece" in p)).toBe(false); return pages; } });
+      const older: HubTransport = { ...now, have: async (ask) => ({ ...(await now.have(ask)), exchange: 2 }), pull: async (ask) => { expect(ask).not.toHaveProperty("pieces"); return now.pull(ask); } };
+      const c0 = await stateOf(w.centre);
+      expect(refused(await exchangeWithHub(d!.peer.ws, { hub: older, records: d!.records, here: stepsOf(d!.peer) }))).toBe("push:bundle_too_large");
+      expect(await stateOf(w.centre)).toBe(c0);
+      // a centre rolled back between its `have` answer and the pull: the refused word is told apart from a bad body, so the schedule tries again
+      const rolledBack: HubTransport = { ...now, pull: async () => { throw Object.assign(new Error("unrecognized keys: pieces"), { code: "bad_request", unknownWords: ["pieces"] }); } };
+      expect(refused(await exchangeWithHub(d!.peer.ws, { hub: rolledBack, records: d!.records, here: stepsOf(d!.peer) }))).toBe("pull:peer_centre_older");
+      // an older device: its pull does not say it joins pieces
+      await writeBig(w.centre, "Centre big", w.space);
+      const held = await onNode(d!.peer.node, () => readHave(d!.peer.ws));
+      const pages = await onNode(w.centre.node, () => direct(d!, (t) => answerPull(d!.ctx, w.deps, { ...t, have: held })));
+      expect(pages.some((p) => "piece" in p)).toBe(false);
+      expect(await onNode(d!.peer.node, () => codeOf(receiveChangeBundle(d!.peer.ws, wire(pages))))).toBe("bundle_too_large");
+    }, SLOW);
+  });
+
   describe("stage 1 before the switch (docs/research/sync-stage1-remaining-2026-12-09.md C1, A71, A72)", () => {
     /** A centre of a version before PEER_EXCHANGE_VERSION 2 (before PR #2502): its routes refuse a body with a word they do not know (`.strict()`, 400
      *  `bad_request`), and its `have` answer says no version. Otherwise the centre's own functions, as transportTo. */
@@ -942,7 +1036,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       expect(await titlesOf(w.centre)).toContain("Written before the server was updated");
       // the server is updated: its first answer says its version (this exchange does not carry the word yet), the next one carries it
       expectDone(await exchangeOf(w, d!));
-      expect(d!.box.record.centreExchange).toBe(2);
+      expect(d!.box.record.centreExchange).toBe(3);
       expect(w.duties).toEqual([]);
       expectDone(await exchangeOf(w, d!));
       expect(w.duties).toEqual([{ peer: d!.id, held: true }]);

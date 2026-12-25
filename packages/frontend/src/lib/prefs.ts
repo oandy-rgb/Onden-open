@@ -180,6 +180,10 @@ export const PREFS = {
   focusRun: { key: "onden.focusRun", scope: "account" },
   storagePref: { key: "onden-storage-pref", scope: "account" },
   lostWrites: { key: "onden.lostWrites", scope: "account" },
+  /** The request keys of the recovery cards whose words are only partly in the note (lib/data/writeRecovery.ts). */
+  partlyCards: { key: "onden.partlyCards", scope: "account" },
+  /** The request keys of refused note saves whose text a later accepted save sent: the server holds it (lib/data/writeRecovery.ts). */
+  heldCardTexts: { key: "onden.heldCardTexts", scope: "account" },
   /** Strokes kept at pen-up whose queue row is not written yet (keptWrites.keepUnsentWrite): a keyed family
    *  (keyedPrefs.ts), one entry per row key, a synchronous copy the next page takes into the queue, removed once the row
    *  is durable or its save has an answer. */

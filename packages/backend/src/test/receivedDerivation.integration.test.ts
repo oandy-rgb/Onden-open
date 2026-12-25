@@ -612,8 +612,9 @@ describe.skipIf(!isTestDb)("what a node derives from a bundle it took (batch 4a)
     await onNode(a.node, () => withEventTransaction(a.ws, async () => {
       const rk = `${host}/old_flip`;
       await q(`SELECT sync_stamp_put_over($1::uuid, 'node_attributes', $2, '*', true, sync_stamp_current($1::uuid), NULL, false)`, [a.ws, rk]);
+      await q(`UPDATE node_attributes SET source = 'markdown' WHERE node_id = $1 AND key = 'old_flip'`, [host]);
+      // after the flip: since 337 a change of source is a write of the value, and the state from before 223 holds no field stamp at all
       await q(`DELETE FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'node_attributes' AND row_key = $2 AND field <> '*'`, [a.ws, rk]);
-      await q(`UPDATE node_attributes SET source = 'markdown' WHERE node_id = $1 AND key = 'old_flip'`, [host]); // a flip alone: no stamp after 223 either
     }));
     expect((await star(a, "old_flip"))?.deleted).toBe(true);
     await exchange(a, b);

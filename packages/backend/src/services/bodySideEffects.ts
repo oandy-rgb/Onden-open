@@ -28,6 +28,7 @@ import type { AnchorFact } from "../spine/stampedMerge/index.js";
 import { refreshShownBodies, shownBlocksOf } from "./shownBody.js";
 import { versionsBeside } from "../spine/noteConflicts.js";
 import { recordBodyEdits } from "./bodyEdits.js";
+import { attributesFollowText } from "./bodyAttributeHeads.js";
 
 export type BodyChange = {
   workspaceId: string;
@@ -144,6 +145,8 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   const shown = await showOverKeptVersions(workspaceId, nodeId);
   if (shown) await deriveFromBody(workspaceId, nodeId, shown.markdown, undefined, shown.anchors);
   const shownBody = shown?.markdown ?? body;
+  // attributes left in two versions follow the text this save settled (in this transaction: a queued derivation writes only a changed value)
+  await attributesFollowText({ workspaceId, noteId: nodeId, actor, causeEventId: eventId });
   // which twin task is read with which (tasksStore.ts refreshTwinPairs): this save may have ended the anchors unit's heads, written a pair down or changed which row
   // the text shows; once its paragraph rows are derived
   await refreshTwinPairs(workspaceId);

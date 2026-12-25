@@ -28,7 +28,7 @@ import { BLOCK_ID, NODE_MARKDOWN_MAX, RESERVED_TAGS, TAG_NAME_MAX, hasLoneSurrog
 import { stickerReceiveProblem } from "@onden/markdown/ink";
 import { isValidOrderKey } from "@onden/markdown/contract";
 import { sha256Hex } from "../../utils.js";
-import { STAMPED_ATTRIBUTE_SOURCES, stampedAttributeSourceSql } from "../attributeSource.js";
+import { TEXT_ATTRIBUTE_SOURCES, STAMPED_ATTRIBUTE_SOURCES, stampedAttributeSourceSql } from "../attributeSource.js";
 import { LATE_TEST_LABEL, lateTestLabelOn } from "../lateTestLabel.js";
 
 /** A column that names the note a row hangs on, or a row of another hanging table whose note it is (RowSource `hangsOn`). */
@@ -675,6 +675,24 @@ export const STAMP_COLS = `origin, seq::text, hlc_wall::text, hlc_counter, autho
 export async function notesWithAnchorHeads(workspaceId: string): Promise<string[]> {
   return (await snapshotRows<{ n: string }>(
     `SELECT DISTINCT row_key AS n FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'note_anchor_places' AND field = 'places' ORDER BY 1`, [workspaceId])).rows.map((r) => r.n);
+}
+
+/** The source each write of one unit's row names (`meta.source`, migration 337), by `origin:seq`: a value write's own, or, for a value that only came with its
+ *  row's creation, the creation's (`*`). A write that names none is not in the map. */
+export async function writeSources(workspaceId: string, table: string, row: string): Promise<Map<string, string>> {
+  const named = (await snapshotRows<{ origin: string; seq: string; source: string }>(
+    `SELECT origin, seq::text AS seq, meta ->> 'source' AS source FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field IN ('value', '*') AND meta ->> 'source' IS NOT NULL
+     UNION SELECT origin, seq::text, meta ->> 'source' FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field IN ('value', '*') AND meta ->> 'source' IS NOT NULL`,
+    [workspaceId, table, row])).rows;
+  return new Map(named.map((r) => [`${r.origin}:${r.seq}`, r.source]));
+}
+
+/** The rows of `table` whose key starts with `prefix` that hold a write naming a text source, shown or not. */
+export async function textMarkedRows(workspaceId: string, table: string, prefix: string): Promise<string[]> {
+  return (await snapshotRows<{ row: string }>(
+    `SELECT row_key AS row FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND starts_with(row_key, $3) AND field IN ('value', '*') AND meta ->> 'source' = ANY($4::text[])
+     UNION SELECT row_key FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND starts_with(row_key, $3) AND field IN ('value', '*') AND meta ->> 'source' = ANY($4::text[])`,
+    [workspaceId, table, prefix, TEXT_ATTRIBUTE_SOURCES])).rows.map((r) => r.row);
 }
 
 /** The unit as the database holds it, or undefined when it holds nothing of it (no stamp of its own and no creation stamp it follows). */

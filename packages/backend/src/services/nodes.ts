@@ -156,24 +156,34 @@ async function recordDerivedAttributes(
   return { changed };
 }
 
-export async function syncAttributesAndDispatch(
+// Which attributes a note's text gives it, decided here and nowhere else: the two rails below, and bodyAttributes over both.
+// Reserved keys (domain-owned indices) are never a text's to write.
+const userKeys = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([key]) => !isSystemAttr(key)));
+const inlineValues = (markdown: string) => userKeys(extractAttributes(markdown));
+const frontmatterValues = (markdown: string) => userKeys(extractFrontmatterAttributes(markdown) ?? {});
+
+/** Every attribute `markdown` gives, with the rail it came by; frontmatter wins over an inline value of the same key (spine/attributeSource.ts). */
+export function bodyAttributes(markdown: string): Map<string, { value: string; source: "markdown" | "frontmatter" }> {
+  const rail = (values: Record<string, string>, source: "markdown" | "frontmatter") => Object.entries(values).map(([key, value]) => [key, { value, source }] as const);
+  return new Map([...rail(inlineValues(markdown), "markdown"), ...rail(frontmatterValues(markdown), "frontmatter")]);
+}
+
+/** One rail's derivation: what `read` finds in `markdown` (and, with `stillIn`, that text gives too), written as `source`. */
+const deriveRail = (read: (markdown: string) => Record<string, string>, source: "markdown" | "frontmatter") => async (
   workspaceId: string,
   nodeId: string,
   markdown: string,
   actor: ActorCtx,
   causeEventId?: string,
   stillIn?: string,
-): Promise<{ changed: Array<{ key: string; old: string | null; new: string }> }> {
-  // Reserved `_` keys (`_published`, the task and import indices)
-  // belong to their domains, never to text in a note: as with frontmatter
-  // below and the attribute API, `_published:: true` in a body must not put a
-  // note on the public site.
-  const kept = stillIn === undefined ? null : extractAttributes(stillIn);
-  const next = Object.fromEntries(Object.entries(extractAttributes(markdown)).filter(([key, value]) => !isSystemAttr(key) && (kept === null || kept[key] === value)));
+): Promise<{ changed: Array<{ key: string; old: string | null; new: string }> }> => {
+  const kept = stillIn === undefined ? null : read(stillIn);
+  const next = Object.fromEntries(Object.entries(read(markdown)).filter(([key, value]) => kept === null || kept[key] === value));
   if (Object.keys(next).length === 0) return { changed: [] };
+  return recordDerivedAttributes(workspaceId, nodeId, next, source, actor, causeEventId);
+};
 
-  return recordDerivedAttributes(workspaceId, nodeId, next, "markdown", actor, causeEventId);
-}
+export const syncAttributesAndDispatch = deriveRail(inlineValues, "markdown");
 
 // W2 P5: extract YAML frontmatter (top-of-doc `---` block) into
 // node_attributes with source='frontmatter'. Parallel to the body-inline
@@ -189,19 +199,4 @@ export async function syncAttributesAndDispatch(
 // in the route handler, so frontmatter takes precedence over body-inline
 // for keys present in both (matches Obsidian, where frontmatter is the
 // authoritative file-level surface).
-export async function syncFrontmatterAttributes(
-  workspaceId: string,
-  nodeId: string,
-  markdown: string,
-  actor: ActorCtx,
-  causeEventId?: string,
-  stillIn?: string,
-): Promise<{ changed: Array<{ key: string; old: string | null; new: string }> }> {
-  const parsed = extractFrontmatterAttributes(markdown);
-  const kept = stillIn === undefined ? null : extractFrontmatterAttributes(stillIn) ?? {};
-  // Internal indices are owned by their domain, never by user-authored YAML.
-  const next = parsed && Object.fromEntries(Object.entries(parsed).filter(([key, value]) => !isSystemAttr(key) && (kept === null || kept[key] === value)));
-  if (next === null || Object.keys(next).length === 0) return { changed: [] };
-
-  return recordDerivedAttributes(workspaceId, nodeId, next, "frontmatter", actor, causeEventId);
-}
+export const syncFrontmatterAttributes = deriveRail(frontmatterValues, "frontmatter");

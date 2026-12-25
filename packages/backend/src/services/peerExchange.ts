@@ -23,9 +23,10 @@ import { withReadSnapshot } from "../db.js";
 import { db } from "../dbKysely.js";
 import { CodedStatusError } from "../statusError.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
+import { keepPushPages, pushRequests, wholePush } from "../spine/pushRequests.js";
 import { bundleOf, haveAt, normalizeHave, readHave, type Have } from "../spine/stampedBundle.js";
-import { receiveChangeBundle } from "../spine/stampedImport.js";
-import { cutIntoPieces, type WirePage } from "../spine/bundlePieces.js";
+import { receiveChangeBundle, dropUnfinishedPush } from "../spine/stampedImport.js";
+import { cutIntoPieces, headerOf, type WirePage } from "../spine/bundlePieces.js";
 import { CARRIED_LABELS, UNIT_SOURCES } from "../spine/stampedMerge/index.js";
 import { rowsOutsideScope, type ChangeBundle, type ChangeBundlePage } from "../spine/snapshotSql.js";
 import { localNodeId } from "../spine/stamps.js";
@@ -57,13 +58,16 @@ const PEER_CLOCK_APART_MS = 5 * 60 * 1000;
  *    2  the `have` step may say `duty` (services/dutyNode.ts)
  *    3  a unit past a page's limit may travel in pieces (spine/bundlePieces.ts): in a push, and in a pull whose ask says `pieces`. Neither end sends pieces to one that
  *       does not say this, so to an older peer the unit goes whole and is refused there (`bundle_too_large`), never dropped
+ *    4  a push larger than a request may carry goes in several requests (spine/pushRequests.ts), each but the last saying `more`; to an older centre it is not sent
  *  BUMP IT, and add a line here, when a step's body gains a word: the device then sends it from the exchange after the one that learned the centre reads it.
  *  The order of a deploy (docs/agents/deploy.md): the server first, then the devices; a device updated first only leaves the new word out until then. */
-const PEER_EXCHANGE_VERSION = 3;
+const PEER_EXCHANGE_VERSION = 4;
 /** The version from which the `have` step reads `duty`. */
 const DUTY_SINCE = 2;
 /** The version from which a unit may travel in pieces. */
 const PIECES_SINCE = 3;
+/** The version from which a push may come in several requests. */
+const SEVERAL_SINCE = 4;
 /** The version a centre said, or 1 when it said none (or something that is no version). */
 const exchangeVersionOf = (said: unknown): number => (Number.isInteger(said) && (said as number) >= 1 ? (said as number) : 1);
 
@@ -210,7 +214,8 @@ export type HubHave = { node: string; have: Have; dataShape: number; wall: numbe
 /** `layer`: which layer of the exchange (§2.9); only "changes" (the change bundle) is done, anything else is `peer_layer_not_done`. */
 /** `pieces`: the device joins units cut into pieces. */
 type PullAsk = TurnAsk & { have: Have; layer?: string; pieces?: boolean };
-type PushAsk = TurnAsk & { pages: WirePage[]; layer?: string };
+/** `more`: further requests of this push follow. */
+type PushAsk = TurnAsk & { pages: WirePage[]; layer?: string; more?: boolean };
 /** What taking a bundle did, as one end tells the other: how many units it wrote and how far it now holds each origin it holds further than before. `want` (the
  *  centre's answer to a push): the chunks of drawing versions it still lacks after taking it (history-replication §3.4: a bundle carries a drawing's manifest, its
  *  chunks come by hash), which the device gives next (`giveChunks`). */
@@ -391,6 +396,8 @@ export async function answerHave(peer: ExchangePeer, centre: Centre, ask: HaveAs
   return noted(peer, centre, "have", async () => {
     await deviceRecordOf(peer, centre);
     await takeTurn(peer, centre, ask);
+    // an exchange starts with this step and a device runs one at a time: a push of its still waiting for further requests stopped, and it sends the whole again
+    await dropUnfinishedPush(peer.workspaceId, peer.peerNode);
     if (ask.duty !== undefined) await centre.records.noteDuty?.(peer, ask.duty);
     const { node, have } = await withReadSnapshot(async () => ({ node: await localNodeId(), have: await readHave(peer.workspaceId) }));
     return { node, have, dataShape: SYNC_DATA_SHAPE_VERSION, wall: Date.now(), exchange: PEER_EXCHANGE_VERSION };
@@ -435,16 +442,28 @@ async function goingOnWhenBusy<T>(workspaceId: string, exchangeStep: () => Promi
   }
 }
 
-/** The most bytes a push request may carry: the general request bound (@onden/markdown MAX_REQUEST_BYTES), which nginx also holds every /api/ path to
+/** The most bytes one push request may carry: the general request bound (@onden/markdown MAX_REQUEST_BYTES), which nginx also holds every /api/ path to
  *  (docker/nginx/nginx.conf `client_max_body_size`), so a larger push is refused here with a code (routes/peer.ts, 413 `peer_push_too_large`) and never by the
  *  proxy's own page, which a device could only read as no answer (and offer again for ever). The device measures its push before it sends it (exchangeOnce) and
- *  stops with the same code. A bundle larger than this is not exchanged yet: pushing one bundle in several requests is still to do (proposal §6, row 9). */
+ *  stops with the same code. A bundle larger than this goes in several requests (spine/pushRequests.ts) to a centre that reads them; what is still refused is a
+ *  push to an older centre, or one page that alone does not fit. */
 export const PEER_PUSH_MAX_BYTES = MAX_REQUEST_BYTES;
 
 /** The refusal of a push larger than PEER_PUSH_MAX_BYTES (`bytes`: its size, when it is known), on the device before it sends one and on the centre's route.
  *    throw pushTooLarge(null) */
 export const pushTooLarge = (bytes: number | null) =>
   peerRefused("peer_push_too_large", `the push is ${bytes === null ? "" : `${bytes} bytes, `}more than the ${PEER_PUSH_MAX_BYTES} bytes a request may carry`, 413);
+
+/** A request of a push refused, whichever it is and wherever in the step: what waits of the push (spine/pushRequests.ts) is dropped with it, so it does not hold other
+ *  exchanges at `peer_busy`. `peer_busy` itself is left: the device offers this again. */
+async function givingUpOnRefusal<T>(peer: ExchangePeer, step: () => Promise<T>): Promise<T> {
+  try {
+    return await step();
+  } catch (e) {
+    if (e instanceof CodedStatusError && e.code !== "peer_busy") await dropUnfinishedPush(peer.workspaceId, peer.peerNode);
+    throw e;
+  }
+}
 
 /**
  * POST /api/peer/push: the device's bundle, taken through the inbox in bounded segments (receiveChangeBundle, §2.10), never in one transaction under the event lock.
@@ -456,15 +475,28 @@ export const pushTooLarge = (bytes: number | null) =>
  * passes on the writes of other origins it took from the centre, which the centre already holds and skips; a device that puts another origin's stamps in its bundle on
  * purpose is a lying admitted node, which sync-trust-line.md (third layer) does not defend against. The bundle's own checks (a clash with a stamp held, `upTo`
  * beyond `holds`, an unknown sender) apply to every stamp. While this centre holds another bundle in its inbox the push is `peer_busy`.
+ * A push in several requests: each but the last (`ask.more`) only keeps its pages, under the same checks, and answers that nothing was stored or advanced; the last
+ * one takes all of them as one bundle.
  *   const taken = await takePush(peer, centre, { pages, turn, next });
  */
 export async function takePush(peer: ExchangePeer, centre: Centre, ask: PushAsk): Promise<Taken> {
-  return goingOnWhenBusy(peer.workspaceId, () => noted(peer, centre, "push", async () => {
+  return goingOnWhenBusy(peer.workspaceId, () => noted(peer, centre, "push", () => givingUpOnRefusal(peer, async () => {
     await deviceRecordOf(peer, centre);
     onlyChanges(ask.layer);
     await takeTurn(peer, centre, ask);
-    const bundle = bundleOf(ask.pages);
-    if (bundle.sender !== peer.peerNode) throw peerRefused("peer_sender_mismatch", "the bundle's sender is not the device that sends it", 403);
+    const assertSender = (sender: string) => { if (sender !== peer.peerNode) throw peerRefused("peer_sender_mismatch", "the bundle's sender is not the device that sends it", 403); };
+    if (ask.more) {
+      ask.pages.forEach((page) => assertSender(headerOf(page).sender));
+      await withEventTransaction(peer.workspaceId, async () => {
+        await assertRecordAllows(peer, centre, null);
+        await assertOwnNodeTransport(peer.workspaceId, await ownerOf(peer.workspaceId), centre);
+      });
+      await keepPushPages(peer.workspaceId, ask.pages);
+      return { stored: 0, advanced: {} };
+    }
+    const pages = await wholePush(peer.workspaceId, peer.peerNode, ask.pages);
+    const bundle = bundleOf(pages);
+    assertSender(bundle.sender);
     // the record and the owner as of the transaction they are read in, under the lock that a removal of the device and a change of members take too
     const admit = async () => {
       const rec = await assertRecordAllows(peer, centre, null);
@@ -475,13 +507,13 @@ export async function takePush(peer: ExchangePeer, centre: Centre, ask: PushAsk)
     };
     return keepingStuck(bundle, (notes) => centre.records.keepStuck(peer, notes), async () => {
       await withEventTransaction(peer.workspaceId, admit);
-      const report = await takeRealigning(peer.workspaceId, ask.pages, () => receiveChangeBundle(peer.workspaceId, ask.pages, { admit }));
+      const report = await takeRealigning(peer.workspaceId, pages, () => receiveChangeBundle(peer.workspaceId, pages, { admit }));
       // the device's whole copy of each label is taken: from now on an ordinary label of this device
       if (bundle.realign.length) await centre.records.realigned(peer, bundle.realign);
       // the chunks the centre lacks now for the drawing versions the bundle brought (and earlier ones): the device gives them next
       return { stored: report.stored, advanced: report.advanced, want: await wantedChunks(peer.workspaceId, MAX_CHUNKS_ASKED) };
     });
-  }));
+  })));
 }
 
 /** `want` as the wire brings it, checked: a list of at most MAX_CHUNKS_ASKED pairs of a note id and a sha256. */
@@ -587,7 +619,7 @@ async function stepOf<T>(step: ExchangeStep, run: () => Promise<T>): Promise<{ v
 
 /** A request that carries the optional `word` (null: none). Refused for nothing but that word, the centre runs an older version than it said (a deploy rolled back):
  *  `peer_centre_older`. Any other refusal, a body refused for something else included, stays what it is. */
-async function saying<T>(word: "duty" | "pieces" | null, send: () => Promise<T>): Promise<T> {
+async function saying<T>(word: "duty" | "pieces" | "more" | null, send: () => Promise<T>): Promise<T> {
   try {
     return await send();
   } catch (e) {
@@ -674,10 +706,16 @@ async function exchangeOnce(workspaceId: string, link: ExchangeLink): Promise<Ex
   const pushed = await stepOf("push", async () => {
     const read = await here.read(answer.have, realign);
     const pages = pieces ? cutIntoPieces(read) : read;
-    // measured as the request will carry it (the turn codes are a few dozen bytes more): a push the centre would refuse for its size is not sent, and no code is offered
-    const bytes = Buffer.byteLength(JSON.stringify({ turn: codes.turn, next: codes.offered ?? freshTurn(), pages }));
-    if (bytes > PEER_PUSH_MAX_BYTES) throw pushTooLarge(bytes);
-    return ask((turn) => link.hub.push({ ...turn, pages }));
+    const requests = speaks !== null && speaks >= SEVERAL_SINCE ? pushRequests(pages, PEER_PUSH_MAX_BYTES) : [{ pages }];
+    // each measured as it will be carried, before the first is sent: a push the centre would refuse for its size is not sent, and no code is offered
+    for (const request of requests) {
+      const bytes = Buffer.byteLength(JSON.stringify({ turn: codes.turn ?? freshTurn(), next: codes.offered ?? freshTurn(), ...request }));
+      if (bytes > PEER_PUSH_MAX_BYTES) throw pushTooLarge(bytes);
+    }
+    // the centre takes the bundle with the last request, and only its answer says what was taken
+    let taken!: Taken;
+    for (const request of requests) taken = await ask((turn) => saying(request.more ? "more" : null, () => link.hub.push({ ...turn, ...request })));
+    return taken;
   });
   if ("refused" in pushed) return pushed.refused;
   // and the chunks the centre lacks for the drawing versions this device's bundle brought it

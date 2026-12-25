@@ -3,7 +3,9 @@
 
 import { ChangeSet } from "@codemirror/state";
 import type { CollabFrame, CollabJoin, CollabParticipant } from "@onden/contract";
-import { createCollabEngine } from "../../../../backend/src/modules/collab/engine";
+import { createRoomEngine } from "../../../../backend/src/modules/collab/engine";
+import type { CollabEngineKind } from "../../../../backend/src/services/collabFlag";
+import { editsOfChanges } from "@onden/markdown/replay";
 import type { CollabTransport } from "../../modules/collab/session";
 
 type Handlers = { frame: (frame: CollabFrame) => void; down: () => void; up: () => void };
@@ -22,7 +24,12 @@ export class TestRoom {
   private clients = 0;
   private seenKeys = new Map<string, number>();
 
-  constructor(text: string) { this.engine = createCollabEngine(text, { maxLength: 1e6 }); }
+  private typed = new Map<string, number>();
+  private heads: string[] = [];
+
+  constructor(text: string, kind: CollabEngineKind = "ot") {
+    this.engine = createRoomEngine(kind, text, { maxLength: 1e6 });
+  }
 
   private emit(frame: CollabFrame, only?: string): void {
     for (const [id, s] of this.streams) {
@@ -41,9 +48,18 @@ export class TestRoom {
   type(clientId: string, at: number, insert: string, remove = 0): void {
     const length = this.engine.doc.length;
     const changes = ChangeSet.of({ from: at, to: at + remove, insert }, length);
-    const r = this.engine.receive(this.engine.version, clientId, [changes]);
+    let sent: unknown = changes.toJSON();
+    const history = this.engine.history();
+    if (history) {
+      const n = (this.typed.get(clientId) ?? 0) + 1;
+      this.typed.set(clientId, n);
+      // made on everything the room holds now
+      this.heads = history.edits.length ? [history.edits.at(-1)!.id] : history.heads;
+      sent = { id: `${clientId}:${n}`, parents: this.heads, ops: editsOfChanges([{ from: at, to: at + remove, insert }], this.engine.doc) };
+    }
+    const r = this.engine.receive(this.engine.version, clientId, [sent]);
     if (!r.ok) throw new Error(r.reason);
-    this.emit({ kind: "updates", from: r.version - r.accepted.length, updates: r.accepted.map((u) => ({ client_id: u.clientID, changes: u.changes.toJSON() })) });
+    this.emit({ kind: "updates", from: r.version - r.accepted.length, updates: r.accepted.map((u) => ({ client_id: u.clientID, changes: u.wire })) });
   }
 
   /** The note is stored up to the room's current version. */
@@ -60,7 +76,8 @@ export class TestRoom {
       join: async () => {
         if (this.failJoin) throw new Error("no");
         const client_id = `c${++this.clients}`;
-        const join: CollabJoin = { client_id, version: this.engine.version, doc: this.engine.doc.toString(), can_edit: true, participants: [{ client_id, name: "me", slot: 0, can_edit: true }] };
+        const history = this.engine.history();
+        const join: CollabJoin = { client_id, version: this.engine.version, doc: this.engine.doc.toString(), can_edit: true, participants: [{ client_id, name: "me", slot: 0, can_edit: true }], ...(history ? { engine: "eg-walker" as const, history: structuredClone(history) } : {}) };
         return join;
       },
       send: async (_note, clientId, version, changes, key) => {
@@ -69,11 +86,11 @@ export class TestRoom {
         if (this.failSend) throw Object.assign(new Error(this.failSend), { collab: this.failSend });
         const repeated = this.seenKeys.get(key);
         if (repeated !== undefined) return { version: repeated };
-        const r = this.engine.receive(version, clientId, changes.map((c) => ChangeSet.fromJSON(c)));
+        const r = this.engine.receive(version, clientId, changes);
         if (!r.ok) throw Object.assign(new Error(r.reason), { collab: "behind" });
         this.seenKeys.set(key, r.version);
         if (r.accepted.length > 0) {
-          this.emit({ kind: "updates", from: r.version - r.accepted.length, updates: r.accepted.map((u) => ({ client_id: u.clientID, changes: u.changes.toJSON() })) });
+          this.emit({ kind: "updates", from: r.version - r.accepted.length, updates: r.accepted.map((u) => ({ client_id: u.clientID, changes: u.wire })) });
         }
         return { version: r.version };
       },
@@ -84,7 +101,7 @@ export class TestRoom {
         this.streams.set(clientId, stream);
         const missed = this.engine.since(since) ?? [];
         if (missed.length > 0) {
-          const frame: CollabFrame = { kind: "updates", from: since, updates: missed.map((u) => ({ client_id: u.clientID, changes: u.changes.toJSON() })) };
+          const frame: CollabFrame = { kind: "updates", from: since, updates: missed.map((u) => ({ client_id: u.clientID, changes: u.wire })) };
           if (this.held) stream.pending.push(frame); else handlers.frame(frame);
         }
         // as the server does when a stream opens (rooms.ts attachStream)

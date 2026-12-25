@@ -6,5 +6,5 @@ export type LaunchPreference = "today" | "home" | "resume";
  * for this launch only; reading never overwrites the stored choice. */
 export function getLaunchPreference(): LaunchPreference {
   const value = getPref(PREFS.launchLanding);
-  return value === "home" || value === "resume" ? value : "today";
+  return value === "home" || value === "today" ? value : "resume";
 }

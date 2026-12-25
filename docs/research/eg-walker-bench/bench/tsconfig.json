@@ -8,7 +8,9 @@
     "noEmit": true,
     "lib": ["ES2022", "DOM"],
     "types": ["node"],
-    "allowImportingTsExtensions": false
+    "allowImportingTsExtensions": false,
+    // The product code under comparison imports the shared merge by its package name; CI compares before anything is built.
+    "paths": { "@onden/markdown/replay": ["../../../../packages/markdown/src/replay/index.ts"] }
   },
   "include": ["src"]
 }

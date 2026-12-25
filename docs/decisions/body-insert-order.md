@@ -2,12 +2,12 @@
 
 > 狀態：現行（最後確認 2026-12-23）
 > 驗證：packages/backend/src/test/bodyReplay.test.ts#the smaller node id stands on the left, whatever the list order and whatever case it is written in；packages/backend/src/test/bodyReplay.test.ts#an insert remembers what stood to its right (FugueMax), not only when both neighbours are the same；packages/backend/src/test/bodyReplay.test.ts#gives the same texts it gave when the rule was fixed
-> 涵蓋：packages/backend/src/services/bodyReplay/*.ts
+> 涵蓋：packages/backend/src/services/bodyReplay/*.ts, packages/markdown/src/replay/*.ts
 
 | 項目 | 內容 |
 | --- | --- |
 | 日期 | 2026-12-13（業主決定，2026 年） |
-| 實作狀態 | **部分實作**：重播引擎照這條規則（第 2 步第 0 批）；還沒有任何產品功能使用它，使用者看到的合併仍是[逐行三方合併](body-three-way-merge.md) |
+| 實作狀態 | **部分實作**：重播引擎照這條規則（第 2 步第 0 批）；預設關閉的[即時共編實驗](../architecture/realtime-collab.md)引擎 B 用同一份程式（來源＝編輯器在房間裡的代號、序號＝它的第幾筆）。使用者看到的合併仍是[逐行三方合併](body-three-way-merge.md) |
 
 ## 決定
 
@@ -38,5 +38,5 @@
 
 ## 相關檔案與狀態備註
 
-- `packages/backend/src/services/bodyReplay/index.ts`
+- `packages/backend/src/services/bodyReplay/index.ts`（重播入口）、`packages/markdown/src/replay/walker.ts`（走訪與先後規則）
 - 比對與量測：`docs/research/eg-walker-bench/bench/src/product/`（在該資料夾跑 `npm run test:product`）。

@@ -43,6 +43,8 @@ vi.mock("../db.js", () => {
     if (sql.includes('select "value", "value_type", "is_inheritable", "source" from "node_attributes"')) {
       return { rows: state.current ? [{ ...state.current }] : [], rowCount: state.current ? 1 : 0 };
     }
+    // the source a removal names before it deletes (migration 337; the real rule runs in attributeFollowsText.integration.test.ts)
+    if (sql.includes("onden.removal_source")) return { rows: [], rowCount: 1 };
     if (sql.includes("DELETE FROM node_attributes")) {
       const count = state.current ? 1 : 0;
       state.current = null;

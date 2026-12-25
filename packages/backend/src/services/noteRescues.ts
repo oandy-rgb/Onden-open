@@ -3,7 +3,7 @@
 // stampedMerge/dbDismiss.ts reads them). Each row offers actions; this file has them:
 //   「不要了」 (dismissNoteRescue)        sets every write of the row aside: it leaves the list on every device (one event, RESCUE_SET_ASIDE).
 //   「存成新筆記」 (saveNoteRescueAsNote)  makes a new note of the rescued title and text, in the space the note was in, applies the rescued tags that still exist,
-//                                        and sets the row aside, in ONE transaction (the creation's NODE_CREATED and RESCUE_SET_ASIDE).
+//                                        and sets the row aside (every version of the title and text is in the new note: two devices may each have written), in ONE transaction (the creation's NODE_CREATED and RESCUE_SET_ASIDE).
 //   「放回 <那一天> 的日記」 (putNoteRescueBackIntoDay)  only on a row that is the reader's own day note (`day`; §2.3, the owner's question 8 丙): the rescued
 //                                        lines go into that day's note, under the same id (made again, the next generation, when it is gone; appended when the day
 //                                        was opened again), and only what is put back is set aside: the text, and the note's writes the day note now says again
@@ -37,13 +37,13 @@ import { appendToDayNote, dayOfOwnDayNote } from "./dayNotes.js";
 const PREVIEW_CHARS = 120;
 const WITH_KIND: Record<string, RescueWith["kind"]> = { node_tags: "tag", node_attributes: "value", node_positions: "card" };
 /** The fields a person reads as the note's text; the rest are counted as "other" (a slug is part of the rename that wrote it). */
-const textOf = (r: NoteRescue, field: string): string | null => {
-  const w = r.writes.find((x) => x.field === field && typeof x.cell.value === "string");
-  return w ? (w.cell.value as string) : null;
-};
+const textsOf = (r: NoteRescue, field: string): string[] =>
+  r.writes.filter((x) => x.field === field && typeof x.cell.value === "string").map((x) => x.cell.value as string);
+/** The version the row is shown under: the first head. */
+const textOf = (r: NoteRescue, field: string): string | null => textsOf(r, field)[0] ?? null;
 /** The rescued lines of the note's text: every head of it (two devices that each wrote are both rescued), each once, without trailing blank lines. "" when none. */
 const rescuedLines = (r: NoteRescue): string =>
-  [...new Set(r.writes.filter((x) => x.field === "body" && typeof x.cell.value === "string").map((x) => (x.cell.value as string).replace(/\s+$/, "")).filter((x) => x.trim()))].join("\n\n");
+  [...new Set(textsOf(r, "body").map((x) => x.replace(/\s+$/, "")).filter((x) => x.trim()))].join("\n\n");
 /** The day the row is the reader's own day note of, when it has lines to put back (the row then offers 「放回 <那一天> 的日記」); else null. Which day: the
  *  one whose derived id is the note's (dayNotes.ts dayOfOwnDayNote), the rescued title or slug first (a day note's are its date; when the delete had held
  *  them, as for a day note both devices had, the day is looked for outward from the workspace's day of the delete, localDay.ts; it is only where the
@@ -126,8 +126,10 @@ export async function saveNoteRescueAsNote(actor: ActorCtx, workspaceId: string,
     // under the tag endpoint's policy, each its own TAG_APPLIED)
     const candidateTags = r.hanging.filter((h) => h.table === "node_tags").map((h) => h.row.split("/")[1] ?? "").filter(isUuid);
     const tagIds = await liveReadableTags(current, workspaceId, candidateTags);
+    // the set-aside below ends every head, so the note holds them all: every text, then the titles other than its own
+    const [title = defaultTitle, ...otherTitles] = new Set(textsOf(r, "title"));
     const created = await createNote({
-      actor: current, workspaceId, title: textOf(r, "title") ?? defaultTitle, markdown: textOf(r, "body") ?? "", spaceId: r.space, tagIds,
+      actor: current, workspaceId, title, markdown: [rescuedLines(r), ...otherTitles].filter(Boolean).join("\n\n"), spaceId: r.space, tagIds,
       event: { uiContext: "history.rescue.save" },
     });
     const noteId = created.node.id;

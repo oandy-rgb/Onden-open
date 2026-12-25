@@ -462,10 +462,12 @@ export async function createSharedSpace(authenticated: ActorCtx, workspaceId: st
         const r = await q<{ id: string }>(
           `INSERT INTO spaces (id, workspace_id, name, kind, capabilities)
            VALUES (COALESCE($3::uuid, gen_random_uuid()), $1, $2, 'shared', '{"publish": false, "external_ai": false, "backup": true, "shared_seen": false}'::jsonb)
+           ON CONFLICT (id) DO NOTHING
            RETURNING id::text`,
           [workspaceId, name, opts.id ?? null],
         );
-        spaceId = r.rows[0]!.id;
+        if (!r.rows[0]) throw new SpaceMoveError(409, "already_exists", "a space with this id already exists");
+        spaceId = r.rows[0].id;
         // The owner reads a shared space only as a member (decision 8): the one
         // who creates it starts in it.
         await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2::uuid, 'edit')`, [spaceId, actor.id]);

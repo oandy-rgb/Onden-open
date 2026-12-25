@@ -23,8 +23,8 @@ function isVisibleNote(nodes: ContentNode[], id: string): boolean {
   return !!node && !node.hidden;
 }
 
-/** Where the launch ends when its setting has nothing to open (no home note, today's note could not be
- *  started, daily notes off): the note left open last time, else the note changed most recently. With
+/** Where the launch ends when its setting has nothing to open (nothing to resume, no home note, today's
+ *  note could not be started, daily notes off): the note left open last time, else the note changed most recently. With
  *  notes in the workspace the launch never ends on an empty editor. */
 function fallbackLandingNote(data: { nodes: ContentNode[] }, lastNodeId: string | null): string | null {
   const openable = (node: ContentNode | undefined): node is ContentNode => !!node && !node.hidden && !isTag(node);
@@ -48,7 +48,7 @@ type Options = {
 
 /**
  * Where the workspace lands once it has loaded: a deep link wins, otherwise
- * the user's launch setting (today / home / resume-last).
+ * the user's launch setting (resume-last by default / today / home).
  *
  * Returns `landed`: false while the launch is still going to move the screen (the pick waits for the data,
  * the membership check and maybe today's note from the server). The caller keeps the workspace off screen
@@ -127,9 +127,8 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
         return true;
       }
     }
-    // D5 — the landing is a per-user SETTING (today / home / resume-last),
-    // journal-first by default (#25 capture-first startup, note-use-cases).
-    // Resolve an existing daily note from the reconciled projection, including
+    // D5 — the landing is a per-user SETTING (resume-last by default / today / home).
+    // Only the "today" and "home" settings start today's note from here. Resolve an existing daily note from the reconciled projection, including
     // durable local creations. A missing note uses the normal queued writer.
     const landing = getLaunchPreference();
     // The landing is the app choosing where to open, not a page the user went to: it takes the
@@ -141,6 +140,7 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
     const landOnFallback = () => {
       const id = fallbackLandingNote({ nodes }, lastNodeId);
       if (id) land(() => openNote(id));
+      return id;
     };
     if (landing === "home") {
       const homeId = homeNodeId;
@@ -164,7 +164,10 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
         }
         if (loc.view !== "notes") { setMode(loc.view); return true; }
       }
-      // nothing to resume → fall through to today
+      // Nothing to resume (first use here, or the note is deleted, trashed or no longer readable):
+      // the note changed most recently. Today's note is never started for this setting.
+      if (landOnFallback()) setOverviewMobileTab("edit");
+      return true;
     }
     // Daily notes off (日記 not imported): no today's note to land on, and
     // none is started — the home note when there is one, else the notes

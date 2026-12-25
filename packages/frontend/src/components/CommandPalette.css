@@ -47,6 +47,8 @@
   padding: var(--ac-space-2) var(--ac-space-2) var(--ac-space-4);
   min-height: 0;
 }
+/* While a search runs: as tall as the results it replaces (CommandPalette.tsx sets the variable only then). */
+.palette-list[aria-busy="true"] { height: var(--palette-held-height, auto); }
 .palette-item {
   position: relative;
   display: flex;

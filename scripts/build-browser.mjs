@@ -14,6 +14,7 @@ import { browserAliases, checkBrowserAliases, findPackageDir } from "./browserAl
 import { workspaceSources } from "./lib/workspaceAliases.mjs";
 import { findFetchedGzFiles } from "./browserNoGzFetch.mjs";
 import { cacheHeaders } from "./browserCacheHeaders.mjs";
+import { missingNotices } from "../packages/frontend/scripts/codeNotices.mjs";
 import { writeServiceWorker } from "./browserProgram.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -231,6 +232,11 @@ step("sw", () => writeServiceWorker(outDir, buildId, frontend));
 step("headers", () => writeFileSync(join(outDir, "_headers"), cacheHeaders(outDir)));
 // The sizes report is the shipped page's (dist-browser-sizes.json); the development build must not overwrite it.
 if (!reactDev && !outName && (!only || only === "sizes")) sizes();
+// The licence notices of adapted code travel with the folder (packages/frontend/scripts/codeNotices.mjs).
+if (!only) {
+  const missing = missingNotices(outDir);
+  if (missing.length) throw new Error(`瀏覽器版建置少了授權聲明：${missing.join("、")}`);
+}
 // Last: nothing the page or worker fetches may be named "*.gz" (see browserNoGzFetch.mjs). Skipped for a partial --only= run.
 if (!only) {
   const gz = findFetchedGzFiles(outDir);

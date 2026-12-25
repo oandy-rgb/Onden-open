@@ -1,6 +1,6 @@
 # 即時共編實驗：兩個人同時編同一則筆記
 
-> 涵蓋：packages/backend/src/modules/collab/**, packages/backend/src/services/bodyCommitted.ts, packages/backend/src/services/collabFlag.ts, packages/contract/src/collab.ts, packages/frontend/src/modules/collab/**, packages/frontend/src/lib/data/collabChannel.ts, packages/frontend/src/lib/data/draftRoomHold.ts, packages/frontend/src/lib/data/roomLeave.ts
+> 涵蓋：packages/backend/src/modules/collab/**, packages/backend/src/services/bodyCommitted.ts, packages/backend/src/services/collabFlag.ts, packages/markdown/src/replay/**, packages/contract/src/collab.ts, packages/frontend/src/modules/collab/**, packages/frontend/src/lib/data/collabChannel.ts, packages/frontend/src/lib/data/draftRoomHold.ts, packages/frontend/src/lib/data/roomLeave.ts
 > 狀態：現行（最後確認 2026-12-24）。**實驗，預設關閉**（`ONDEN_REALTIME_COLLAB=1` 才開）。只做內文（Markdown）；白板、表格、手寫、評論、訪客連結都不在內。
 > 業主決定（2026-11-02，2026-11-11 說「派出去」）：用 `@codemirror/collab`（一個主持者排順序，落後的修改 rebase）；誰發起共編誰是主持者，現在只有一台伺服器，所以主持者＝伺服器上替發起人開的「房間」；
 > Markdown 仍是唯一來源，**不存第二份文件**；結果當成普通的內文修改經 `applyBodyChange` 寫入；離線很久才回來的人退回現有的合併規則；合併引擎要可以換（引擎 B＝Eg-walker 原型之後另一個 PR 接）。
@@ -107,35 +107,53 @@
 
 ## 7. 合併引擎的介面
 
-兩邊各一個小介面，**只實作引擎 A**（`@codemirror/collab`）。引擎 B（Eg-walker 原型）之後另一個 PR 接，只要回答同樣的問題。
+兩邊各一個小介面，房間與 session 只認介面，不知道跑的是哪一個。引擎寫進 `changes` 欄位的東西只有同一引擎的另一邊讀，所以路由、訊框、儲存、權限兩種引擎共用。
 
-伺服器（`modules/collab/engine.ts`，`RoomEngine`）：
+| | 引擎 A（預設） | 引擎 B（**實驗，預設不開**） |
+| --- | --- | --- |
+| 開法 | `ONDEN_REALTIME_COLLAB=1` | 再加 `ONDEN_COLLAB_ENGINE=eg-walker`（伺服器啟動時決定，介面沒有設定） |
+| 做法 | `@codemirror/collab`：房間排順序，落後的修改由房間 rebase | Eg-walker：每筆修改帶自己的編號和「接在哪幾筆之後」，房間只檢查、轉送、保存，每份副本各自合併出同一份文字 |
+| `changes` | `ChangeSet.toJSON()` | `{ id: "<client_id>:<第幾筆>", parents, ops: [[位置, 刪幾個, 插什麼]] }` |
+| 同一點插入 | 房間收到的順序 | [同一點插入的先後](../decisions/body-insert-order.md)（來源＝`client_id`，房間外的存檔是 `external`） |
 
 ```ts
+// 伺服器 modules/collab/engine.ts
 interface RoomEngine {
-  readonly version: number;                    // 已接受的修改數（0 ＝ 房間開時的字）
+  readonly follows?: "eg-walker";             // 頁面要說會跟才能加入；A 沒有
+  readonly holdsDearSenders?: true;            // 單一請求太貴時，寄件人是否照花的時間被擋（只有 B）
+  readonly version: number;                    // 已接受的修改數
   readonly doc: Text;
-  receive(baseVersion, clientID, changes: ChangeSet[]): ReceiveResult;  // 收一批本機修改 → 已 rebase、已接受的修改與新版本
-  external(changes: ChangeSet): RoomUpdate;    // 沒有人在房間裡打的修改（另一條寫入路徑）
-  since(version): RoomUpdate[] | null;         // 給落後的客戶端；太舊回 null（要重新 join）
+  history(): ReplicaSnapshot | undefined;      // 加入時除了全文還要給的（只有 B）
+  receive(baseVersion, clientID, sent: unknown[]): ReceiveResult; // 收一批 → 對房間文字造成的 ChangeSet ＋要廣播的形式
+  external(changes: ChangeSet): RoomUpdate;    // 另一條寫入路徑
+  since(version): RoomUpdate[] | null;
 }
-```
-
-瀏覽器（`modules/collab/engine.ts`，`CollabClientEngine`）：
-
-```ts
+// 瀏覽器 modules/collab/engine.ts（join 回應的 engine 決定用哪個：clientEngineFor）
 interface CollabClientEngine {
-  extension({ version, clientID }): Extension;        // 編輯器狀態要追蹤什麼
-  confirmedVersion(state): number;                    // 已確認的版本
-  unconfirmed(state): ChangeSet[] | null;             // 本機修改：房間還沒有的
-  receive(state, update: RoomUpdate<ChangeSet>): Transaction;  // 收一筆遠端修改 → 要 dispatch 的交易（已搬過本機修改）
+  extension({ version, clientID, history }): Extension;
+  confirmedVersion(state): number;
+  unconfirmed(state): unknown[] | null;        // 要送出（或原樣保留）的形式：只有引擎和房間看得懂內容
+  unconfirmedChanges(state): ChangeSet[];      // 同一批修改當成文字改動（比對全文、換算位置用）
+  fromRoom(state): (pos) => number | null;     // 房間裡的位置在我畫面的哪裡（游標用）
+  receive(state, update): { transaction, changes: ChangeSet };
 }
 ```
 
-**協定的一條規則**：房間的修改**一個一個**套（`receive` 的參數是單筆），伺服器的 rebase（`rebase()`）也是一個一個。
-`@codemirror/collab` 自帶的 `rebaseUpdates` 是把「房間已接受的修改」先合成一個再 rebase，客戶端若分批收，遇到「同一點兩邊都插入、其中一邊有刪除」時字的順序會不同
-（隨機測試抓到：3 人同時在 v0 打字、依序收框時最後一人的畫面和房間差一個字）。所以伺服器不用 `rebaseUpdates`，改成逐筆（`engine.ts` 的 `rebase`），
-並規定客戶端逐筆 `receive`。引擎 B 若要換，介面不變；它只需保證「房間給客戶端的順序＝客戶端套用的順序」。
+**兩種設計比過**：(甲) 協定不變（`ChangeSet`＋版本號），Eg-walker 只藏在房間後面：瀏覽器一行不用改，但房間仍要排順序、位移落後的修改，
+修改也沒有編號和前後關係，違反[共編第二期](../decisions/coediting-phase-2.md) §2「主持只轉送、保存」，Eg-walker 只是換一種算法做 A 的事。
+(乙，採用) 修改帶編號與父代，放進原本就不透明的 `changes`：協定形狀不變，房間與 session 的呼叫者不用分引擎。
+
+**舊頁面**：join 時新頁面送 `engines: ["eg-walker"]`。房間跑 B 而頁面沒說會，就回 409 `collab_engine`，頁面照一般方式編輯與儲存；不會把 B 的修改當 A 的讀。
+
+**合併程式只有一份**：`@onden/markdown/replay`（`walker.ts` 走訪、`replica.ts` 一份副本），`services/bodyReplay` 的重播、房間、瀏覽器都用它。
+它是獨立子路徑，只有延後載入的共編區塊引用，不進開機 JS。房間仍把每批換算成 `ChangeSet`，所以分段、存檔、游標、外部寫入與引擎 A 走同一段程式。
+
+**引擎 A 協定的一條規則**：房間的修改一個一個套，伺服器的 rebase 也是一個一個。`@codemirror/collab` 自帶的 `rebaseUpdates` 會先合成一個再 rebase，
+客戶端分批收時，「同一點兩邊都插入、其中一邊有刪除」的字序會不同（隨機測試抓到過），所以伺服器自己逐筆做（`engine.ts` 的 `rebase`）。
+
+**引擎 B 的視窗**：副本不保留整段歷史，只留「某個匯合點的全文＋之後的修改」。匯合點＝之後的每一筆都看過它之前的全部。
+房間只收「父代之中有一筆在最新 500 筆以內」的修改，所以各副本往前移起點時，房間接受的東西它們都放得下。
+瀏覽器的副本只跟隨：不因大小拒絕，也只移到最新 500 筆之前。
 
 ## 8. 權限
 
@@ -201,6 +219,10 @@ interface CollabClientEngine {
 
 編輯器離開後、房間還在收尾的那幾秒打的字不進清單，房間存好後由這頁照一般儲存寫（以房間存的字為基準）。
 
+引擎 B 的清單裡是修改（帶編號和父代），不是文字改動，所以紀錄多帶一份 `graph`（`ListGraph`：清單的文字形式、這個編輯器做到第幾筆、下一筆的父代）。
+離房後打的字照樣收進清單（`addToList` 做出下一筆修改），文字比對讀 `graph.shown`；兩種引擎的行為和上面的規則相同。房間認引擎 B 的重送只看編號
+（只有拿到 `clientId` 的那頁會造編號，做出來就不再改）。
+
 ### 9.2 別頁接手紀錄
 
 紀錄寫在這個帳號的本機儲存（`roomLeft`，**一份紀錄一格**，寫一份不會重寫另一份），重新整理、關分頁後下次開機或開筆記接著做
@@ -230,7 +252,7 @@ interface CollabClientEngine {
 | 伺服器重啟 | 一樣 | 退回 A |
 
 守門：`room.test.ts`（存過／沒存過／房間已關）、`src/test/collabLeave.test.ts`（固定案例；兩人隨機打字、斷線、重新整理、重啟：`COLLAB_SEEDS`、`COLLAB_RUNS`）、
-`src/test/collabTabs.test.ts`（同一人兩三個分頁加上凍結、接手、關閉、殺掉，每次跑取本輪新種子：`COLLAB_TAB_SEED`、`COLLAB_TAB_RUNS`）、
+`src/test/collabTabs.test.ts`（這幾個套件兩種引擎各跑一次；同一人兩三個分頁加上凍結、接手、關閉、殺掉，每次跑取本輪新種子：`COLLAB_TAB_SEED`、`COLLAB_TAB_RUNS`）、
 `e2e/fullstack/realtimeCollab.spec.ts`（真瀏覽器，用測試自己的代理把整條網路切掉；`setOffline` 不會切掉已開的串流）。
 
 「已存」只有房間的 `saved` 訊框能說（`RoomHold.status`）：本機有未送出的字＝「未儲存」；房間有、筆記沒有＝「儲存中」；筆記有＝「已儲存」。
@@ -291,7 +313,7 @@ interface CollabClientEngine {
    - 一批修改 × 它落後的版本數超過 2 萬就當成落後太多（`collab_behind`）；搬動的工作量另外照段數邊做邊算，超過 100 萬段就放棄那一批、一筆都不收。
    - 還沒存檔的字：同一個人連續打的一段超過 1 萬段就立刻存檔、下一批另起一段；全部還沒存的超過 10 萬段時，新的修改先不收（`collab_behind`），等存檔追上。
    - 同一個人在所有分頁、房間共用每秒 200 毫秒的同步運算預算。計入加入時取出全文、解析與放置修改、游標換算、補送、把通知編成 SSE 位元組，以及逐條串流排入寫入佇列的時間。
-     修改在進門時、等完權限檢查後、實際放置前分別檢查。已開始的一批可以越過門檻，後續請求才會被擋。每個編輯器每秒另有 40 批修改的上限。
+     修改在進門時、等完權限檢查後、實際放置前分別檢查。已開始的一批可以越過門檻，後續請求才會被擋；引擎 B 的房間裡，單一請求自己就超過一秒的份時，擋到它花的時間「賺回來」為止。每個編輯器每秒另有 40 批修改的上限。
    - 同一個人每 10 秒最多加入 20 次、開啟串流 20 次，分開計數。開串流仍要重查權限。等完查詢到補送前再檢查預算與成員資格，補送失敗不移除原本的連線，也不取消離線倒數。
    - 每次廣播只把內容與事件編號編成一份 UTF-8 封包，各條連線依序寫入同一份位元組。單條連線尚未寫完的封包超過 256 份或 16 MiB 即中止該連線，交給瀏覽器重新連線。補送從最後收到的事件編號之後開始。
    - 權限與保存分開處理。保存結果若帶入房間沒看過的文字，先重驗成員再推送。查詢失敗就關房，已提交的版本仍然有效。
@@ -302,7 +324,7 @@ interface CollabClientEngine {
    **其他已知的窗口**：別條路徑的字進房間前先重驗成員，但重驗之後到推送之間還要算差異（有等待），不只是毫秒；重驗時讀資料庫失敗，房間直接關閉、
    不先存檔（還沒存的字留在各人的編輯器，退回一般存檔）。
 8. **標題、屬性、標籤不在房間裡**：只有內文。標題照一般儲存，兩個人同時改標題是後寫贏（現有規則）。
-9. 沒有做：引擎 B、分散式、P2P、白板／表格／手寫的共編、評論、訪客連結、瀏覽器版、瀏覽器裡的節點頁（`localNode`）、Android／桌面 app 以外的殼另外驗證。
+9. 沒有做：分散式、P2P、白板／表格／手寫的共編、評論、訪客連結、瀏覽器版、瀏覽器裡的節點頁（`localNode`）、Android／桌面 app 以外的殼另外驗證。
 10. 存檔錯誤（資料庫暫時失敗）也會結束房間，不重試——實驗取簡單。原因會寫進伺服器紀錄：權限被拒是 warn，其他是 error。
 11. 伺服器重啟或房間遺失時，最多 5 秒內還沒存的字只剩各編輯器手上那份：走 §9.1（筆記沒有別的改動就直接存，否則另存版本）。
 12. 伺服器收到 SIGTERM 時先把各房間未存的字存完再結束，最多等 5 秒（只在開關開著時掛這個處理；這條路沒有測試）；其他關機方式（kill -9、當機）不會。
@@ -310,6 +332,28 @@ interface CollabClientEngine {
 
 14. **筆記被丟進垃圾桶時還沒存的字**（最多 5 秒）不寫進筆記，只留在編輯器；從垃圾桶救回之後，要靠編輯器的一般儲存（被拒的輸入保留）再存一次。
 15. **房間以外的儲存緊鄰著還沒存的打字**（沒看到那些字的另一頁、AI）：合併後，打字的人下一個字可能落在新內容的另一側，字沒有少但順序變了。
+16. **引擎 B 是實驗、預設不開**，上面第 1–15 點一樣適用，另外：
+    - 上限（`ROOM_LIMITS` 照用；副本自己的在 `REPLICA_LIMITS`）：一批的改動數加父代數 5,000、合併工作量 100 萬（`batchWork`）、套用成本 2,000 萬字；
+      一個視窗 6,000 筆、插入 400 萬字、累積工作量 300 萬（超過一半就把起點移到最新的匯合點）。移起點時只重播匯合點之後的修改，
+      那一段超過 50 萬工作量就先不移，等下一個匯合點（任何人做一筆接在所有頭上的修改就是）。
+    - 還沒有任何修改接在上面的（頭）超過 32 筆後，已經有一個頭的寫手不能再多一個；沒有頭的寫手（字還在路上時別人的先到）仍收得下，
+      最多到 48 個。下一個人的父代因此不會超過房間允許的 64 個。
+    - 被拒的一批不花「重播整個視窗」的代價：只看名字就能判的（父代不認得、超過上限）在走訪器被碰到之前就拒絕；走到一半才發現的
+      （不合原文、超過工作量、套用太大）把走訪器做過的事逐筆倒回去，花費和做過的一樣多。
+    - 合併走過的每一段都計入工作量，超過就在這一批中途停下、一筆都不收；找「下一個這一版有的字」時，整塊沒有的直接跳過。
+    - 最壞情況量測（2026-12-24，開發容器，直接呼叫房間引擎、不含 HTTP；惡意形狀各送到被拒為止，跑兩輪）：單一請求最久約 **70 毫秒**
+      （被拒的約 60 毫秒以內；130 bytes 打在滿視窗上的那種低於 1 毫秒）。新加入者在瀏覽器重播同一個視窗最久約 **0.65 秒**
+      （31 條互不匯合的鏈填滿視窗時；視窗的工作量上限 300 萬就是它的上限）。
+      這只是試過的形狀裡最久的，不是證明的上界；手機上沒有量。引擎 A 的上限沒有改。
+      `egWalkerCost.test.ts` 用 V8 的區塊執行次數量「實際做了多少」，和走訪器自己計的工作量對照：漏計的迴圈會讓比值爆掉。
+    - 引擎 B 的房間裡，單一請求花超過一秒的份（200 毫秒）時，寄件人照它花的時間被擋（花 0.5 秒就擋約 2.5 秒），不是下一秒就能再送。
+      引擎 A 的房間照舊：下一秒就重新計。
+    - 兩個人一直同時打、長時間沒有匯合點時視窗移不動，碰到上限後房間拒收，大家退回一般儲存（房間空了才換新的）。
+    - 落後超過 500 筆就退回一般儲存（引擎 A 是 2000）。
+    - 加入時要下載整個視窗並在瀏覽器重播一次；有自己未確認的修改時收到別人的游標，也要重播一次。這兩個在手機上的時間沒有量。
+    - 兩個引擎的復原（undo）偶爾得到不同文字（各房間內部仍一致）：引擎 B 把相鄰的刪除和插入併成一段取代，
+      `@codemirror/commands` 的歷史挪這兩種形狀的方法不一樣。
+    - 沒有在真瀏覽器、真手機、真輸入法上試過引擎 B（`e2e/fullstack` 的共編案例只跑引擎 A）。
 
 ## 14. 驗證記錄
 
@@ -348,5 +392,5 @@ await updateNode(workspaceId, noteId, { markdown: text }, {
 // 第 1 步（存修改）在 applyBodyChange 那一處讀 change.bodyChange：和編輯器的一般儲存同一個入口
 ```
 
-**之後換成 Eg-walker（第 3 步）時**：那時房間本身改用 Eg-walker 當引擎 B（§7 的 `RoomEngine`／`CollabClientEngine` 介面不變），房間收到的每一筆就是一筆帶「接在哪幾筆之後」的事件，
-這時才值得用 B 的細度，而且不需要「合成一段」這一步。A 不會擋住這條路：A 只用到已經存在的 `bodyChange`。
+**引擎 B（§7，實驗）沒有改這裡**：存檔仍是上面的 A，一段一個合成的 `bodyChange`，Markdown 是唯一來源。房間裡帶父代的事件只在記憶體，房間關了就沒了。
+要改成 B（逐筆存）時，事件的編號要換成存得住的來源與序號：今天的 `client_id` 每次加入都不同，不是節點 id。

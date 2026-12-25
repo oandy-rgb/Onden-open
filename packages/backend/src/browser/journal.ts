@@ -13,9 +13,7 @@
 //   • A replay runs the request again, so whatever the backend makes up while running it (a new row's id) is made up
 //     again. The page was already answered with the first run's id and keeps using it, so a create that lets the caller
 //     name the new row gets its id here, before it is logged and run (`withCallerId`): both runs make the same row.
-//     A create that cannot be told an id and makes a random one still gets a new one on replay. The app has such creates: a view
-//     (POST /api/nodes/:id/views, /api/tags/:id/views), a space (POST /api/spaces) and a paragraph made a child note
-//     (POST /api/nodes/:id/block-to-child); after a reload in that window the page holds an id the database does not have.
+//     A create whose answered id the page goes on using must therefore take it from the caller and be listed below.
 //   • A request whose body is larger than MAX_BODY_BYTES is not logged (it is covered by the next copy only); the
 //     journal says so (`skippedLarge`), and the person is never told such a change is safer than it is.
 
@@ -75,7 +73,8 @@ export function isJournaled(method: string, path: string): boolean {
 }
 
 /** The creates whose new row the caller may name in the JSON body (`idKey`) and that otherwise get a random one: a note, a copy of one,
- *  a link, a canvas (routes/nodes.ts, edges.ts, canvases.ts), a task standalone or under a note and a focus record (modules/tasks create.ts,
+ *  a link, a canvas (routes/nodes.ts, edges.ts, canvases.ts), a view on a note or a tag, a space, the child note a paragraph is made
+ *  (routes/nodes.ts, tags.ts, spaces.ts), a task standalone or under a note and a focus record (modules/tasks create.ts,
  *  focus.ts), an article saved as a note (modules/rss/routes.ts, `node_id`), an outside calendar (modules/external_calendars/routes.ts:
  *  the browser app sets no ONDEN_SECRET_KEY, so today it refuses that create before making an id; listed so a replay stays right without
  *  relying on that) and the tag a pack makes (routes/tags.ts POST /import, services/tagPacks.ts installTagPack).
@@ -88,6 +87,8 @@ const CREATES_NAMED_BY_CALLER: ReadonlyArray<{ route: RegExp; idKey: string }> =
   { route: /^\/api\/tasks$/, idKey: "id" }, { route: /^\/api\/nodes\/[^/]+\/tasks$/, idKey: "id" }, { route: /^\/api\/tasks\/focus$/, idKey: "id" },
   { route: /^\/api\/rss\/items\/[^/]+\/save$/, idKey: "node_id" },
   { route: /^\/api\/external-calendars$/, idKey: "id" },
+  { route: /^\/api\/nodes\/[^/]+\/views$/, idKey: "id" }, { route: /^\/api\/tags\/[^/]+\/views$/, idKey: "id" },
+  { route: /^\/api\/spaces$/, idKey: "id" }, { route: /^\/api\/nodes\/[^/]+\/block-to-child$/, idKey: "child_id" },
   { route: /^\/api\/tags\/import$/, idKey: "id" },
 ];
 

@@ -141,20 +141,32 @@ describe("ViewTabs", () => {
     renderTabs({ earnsWhiteboard: true });
     await waitFor(() => expect(tabNames()).toEqual(["Content", "Canvas"]));
     const panel = await openAdd();
-    // 「Handwriting」 joins once the note is known to have no pages of its own (read when 「＋」 opens).
-    await waitFor(() => expect(within(panel).getAllByRole("button").map((b) => b.textContent)).toEqual(["Table", "Calendar", "Board", "Cards", "Slides", "Handwriting"]));
+    // All at once: no row joins the open menu later.
+    expect(within(panel).getAllByRole("button").map((b) => b.textContent)).toEqual(["Table", "Calendar", "Board", "Cards", "Slides", "Handwriting"]);
   });
 
-  it("a handwriting note or a PDF is not offered 「Handwriting」 (its content is already pages), and nothing is read until 「＋」 opens", async () => {
+  it.each([["a handwriting note", { ink_data: "{}", pdf_url: null }], ["a PDF", { ink_data: null, pdf_url: "/f.pdf" }]])(
+    "「Handwriting」 on %s opens its content (already pages), and nothing is read until it is chosen", async (_kind, stored) => {
+      const attributes = vi.spyOn(reads.notes, "attributeValues");
+      try {
+        attributes.mockResolvedValue(stored as never);
+        renderTabs();
+        await waitFor(() => expect(tabNames()).toEqual(["Content"]));
+        const row = within(await openAdd()).getByRole("button", { name: "Handwriting" });
+        expect(attributes).not.toHaveBeenCalled(); // neither opening the note nor the menu fetches a drawing
+        fireEvent.click(row);
+        await waitFor(() => expect(onSelect).toHaveBeenCalledWith("content"));
+        expect(writes.create).not.toHaveBeenCalled();
+      } finally { attributes.mockRestore(); }
+    });
+
+  it("「Handwriting」 on a text note adds the tab", async () => {
     const attributes = vi.spyOn(reads.notes, "attributeValues");
     try {
-      attributes.mockResolvedValue({ ink_data: "{}", pdf_url: null } as never);
+      attributes.mockResolvedValue({ ink_data: null, pdf_url: null } as never);
       renderTabs();
-      await waitFor(() => expect(tabNames()).toEqual(["Content"]));
-      expect(attributes).not.toHaveBeenCalled(); // opening a note fetches no drawing
-      const panel = await openAdd();
-      await waitFor(() => expect(attributes).toHaveBeenCalledTimes(1));
-      expect(within(panel).queryByRole("button", { name: "Handwriting" })).toBeNull();
+      fireEvent.click(within(await openAdd()).getByRole("button", { name: "Handwriting" }));
+      await waitFor(() => expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({ layout: "handwriting" })));
     } finally { attributes.mockRestore(); }
   });
 
@@ -165,9 +177,7 @@ describe("ViewTabs", () => {
       reply.views = [saved("h1", "Handwriting", "handwriting")];
       renderTabs();
       await waitFor(() => expect(tabNames()).toEqual(["Content", "Handwriting"]));
-      const panel = await openAdd();
-      await waitFor(() => expect(attributes).toHaveBeenCalled());
-      const row = within(panel).getByRole("button", { name: /Handwriting/ });
+      const row = within(await openAdd()).getByRole("button", { name: /Handwriting/ });
       expect(row).toHaveTextContent("Already here");
     } finally { attributes.mockRestore(); reply.views = []; }
   });

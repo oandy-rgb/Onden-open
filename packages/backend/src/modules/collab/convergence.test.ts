@@ -2,7 +2,9 @@
 // the room stores what it has. However it falls out, everyone ends with the same text, and it is the text in the note.
 // (SEEDS=2500 runs more; 2500 seeds pass.)
 
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { createRoomEngine } from "./engine.js";
+import type { CollabEngineKind } from "../../services/collabFlag.js";
 import { threeWayMergeBody } from "../../services/eventLog/bodyMerge.js";
 import { collabWork, Room, type RoomStore } from "./room.js";
 import { CollabEditorSim } from "../../test/helpers/collabEditor.js";
@@ -22,6 +24,7 @@ function prng(seed: number) {
 const ALPHABET = ["a", "b", "c", " ", "\n", "注", "音", "ㄅ", "- [ ] ", "x"];
 type Batch = NonNullable<ReturnType<CollabEditorSim["nextBatch"]>>;
 type Knobs = { external: boolean; flush: boolean; resend: boolean; ordinary?: boolean };
+let kind: CollabEngineKind = "ot";
 
 async function simulate(seed: number, knobs: Knobs = { external: true, flush: true, resend: true, ordinary: true }): Promise<void> {
   const rnd = prng(seed);
@@ -43,7 +46,7 @@ async function simulate(seed: number, knobs: Knobs = { external: true, flush: tr
       return { markdown: result, eventId: String(note.eventId) };
     },
   };
-  const room = new Room("n", note.body, String(note.eventId), store, { idleFlushMs: 60_000, maxFlushMs: 60_000 });
+  const room = new Room("n", note.body, String(note.eventId), store, { idleFlushMs: 60_000, maxFlushMs: 60_000 }, 1_000_000, createRoomEngine(kind, note.body, { maxLength: 1_000_000 }));
   const clients = Array.from({ length: 2 + int(2) }, (_, i) => new CollabEditorSim(`u${i}`, room));
   const pool: { client: CollabEditorSim; batch: Batch }[] = [];
   let flushes: Promise<void>[] = [];
@@ -118,7 +121,9 @@ async function simulate(seed: number, knobs: Knobs = { external: true, flush: tr
   expect(room.hasPendingEdits()).toBe(false);
 }
 
-describe("convergence", () => {
+describe.each(["ot", "eg-walker"] as const)("convergence, engine %s", (of) => {
+  beforeEach(() => { kind = of; });
+
   it("random typing, late and repeated sends, lost answers and outside saves end in one text, equal to the note's", async () => {
     const count = Number(process.env.SEEDS ?? 150);
     for (let i = 0; i < count; i++) await simulate(PROPS_SEED + i);

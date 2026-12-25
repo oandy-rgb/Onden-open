@@ -37,7 +37,7 @@
   只匯出會畫在圖上的連線；白板筆跡（`board_ink`）另附 SVG。等待、防重送與晚到完成由 `useCanvasExport` 管。
 - **匯入**（`fromJsonCanvas`，`lib/jsonCanvas.ts`）：建立第一筆之前先驗完整份輸入，格式錯丟 `JsonCanvasFormatError`（指出位置，不附正文）。
   `importCanvasFile` 把讀檔、格式、提交失敗分開回饋；提交階段是多個獨立寫入，沒有整批原子性，失敗訊息要說明可能已有部分內容建立，不自動重送。
-- **卡片編輯。** `useCardDraft` 擁有卡片輸入：停頓保存、blur／取消選取／卸載交接、pagehide、失敗重試；已被拒絕的內容不因普通 blur 自動重送。
+- **卡片編輯。** `useCardDraft` 擁有卡片輸入：停頓保存、blur／取消選取／卸載交接、pagehide、失敗重試；已被拒絕的內容不因普通 blur 自動重送。三方合併的基準是「這次輸入改的那段字」：卡片的 CodeMirror 編輯中不跟著外面更新，所以由它傳自己改動前的文字（`edit` 的 `typedOnto`），不拿筆記最新的內文。
   進行中寫入由 `writeLifecycle` 登記 `protectPendingWriteOnExit`；直接 HTTP 拒絕時 `writeQueue` 呼叫 `preserveDirectRejection`，用 `storeRejectedWrite` 建一筆不可重播的持久列，
   復原面板只給複製與移除。
 - **開始編輯是鏡頭意圖。** `onNodeEditStart(nodeId)` 由白板置中並至少 1 倍，原本更大的倍率保留；編輯期間的版面限制不改保存的卡片尺寸。

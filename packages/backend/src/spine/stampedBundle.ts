@@ -47,6 +47,7 @@ const PAGE_BYTES = 4 * 1024 * 1024;
 const CHUNK_ROWS = 10_000;
 
 import { bundleRefused } from "./bundleRefusal.js";
+import { contentOf, headerOf, joinPieces, type WirePage } from "./bundlePieces.js";
 import { sealedSpacesOf } from "./spaceSealing.js";
 import { refreshSenderStatistics } from "./senderStatistics.js";
 import { assertInboxEmpty } from "./stampedInbox.js";
@@ -238,12 +239,14 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
      *  bundle for ever: bundle_stamp_beyond_cut; found by stampedSawThreeNodes.integration.test.ts, three nodes relaying). `upTo` stays what is held without a gap. */
     const sent: MutableHave = {};
     const add = (item: BundleItem) => {
+      const size = sizeOf(item);
+      if (bytes + size > budget) flush();
       for (const st of item.kind === "row" ? item.stamps : [item.stamp]) for (const w of [st, ...st.heads]) {
         if (w.origin === GENESIS_STAMP_ORIGIN) continue;
         const of = (sent[st.label] ??= {});
         of[w.origin] = Math.max(of[w.origin] ?? 0, w.seq);
       }
-      items.push(item); bytes += sizeOf(item); if (bytes >= budget) flush();
+      items.push(item); bytes += size;
     };
 
     /** the notes whose row this bundle sends: the bases their body heads name go with them (spine/historyLayer.ts THE BASES) */
@@ -299,8 +302,8 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
       }
     }
     // the versions the receiver lacks by the history label, after the rows (spine/historyLayer.ts): in this same snapshot, so with this same cut
-    // A history item that would take its page past the budget starts the next page (a text of a note may be millions of characters): a page is at most the budget, or
-    // one item alone, so the receiver's inbox limit per page (stampedInbox.ts INBOX_LIMITS, twice the budget) holds for any text a note may have
+    // An item or a history item that would take its page past the budget starts the next page (a text of a note may be millions of characters): a page is at most the
+    // budget, or one item alone. So only a unit that is by itself past the receiver's limit per page can be refused, and that one is cut into pieces (bundlePieces.ts)
     const versions = await readBundleHistory(workspaceId, scopeOf, { base: base[HISTORY_LABEL] ?? {}, holds: holds[HISTORY_LABEL]! }, (item) => {
       const size = sizeOf(item);
       if (bytes + size > budget) flush();
@@ -375,21 +378,21 @@ export async function realignExtrasMade(workspaceId: string, extras: Readonly<Re
 }
 
 /** The pages of one bundle, put together. Refused when they are not the pages of one bundle (another header, a page missing or twice). */
-export function bundleOf(pages: readonly ChangeBundlePage[]): ChangeBundle {
+export function bundleOf(pages: readonly WirePage[]): ChangeBundle {
   const first = pages[0];
   if (!first) throw bundleRefused("bundle_no_pages", "a bundle has at least one page", 422);
-  const { page: _page, items: _items, history: _history, ...header } = first;
+  const header = headerOf(first);
   const seen = new Set<number>();
   const text = JSON.stringify(header);
   for (const p of pages) {
-    const { page, items: _i, history, ...h } = p;
-    if (!Array.isArray(history)) throw bundleRefused("bundle_malformed", "every page of a bundle has its list of versions (data shape 12)", 422);
-    if (JSON.stringify(h) !== text) throw bundleRefused("bundle_pages_differ", "the pages are not of one bundle", 422);
+    const { page } = p;
+    contentOf(p);
+    if (JSON.stringify(headerOf(p)) !== text) throw bundleRefused("bundle_pages_differ", "the pages are not of one bundle", 422);
     if (!Number.isInteger(page) || page < 1 || page > header.pages || seen.has(page)) throw bundleRefused("bundle_pages_differ", "a page number is missing or twice", 422);
     seen.add(page);
   }
   if (seen.size !== header.pages) throw bundleRefused("bundle_page_missing", "a page of the bundle did not arrive", 409);
-  const ordered = [...pages].sort((a, b) => a.page - b.page);
+  const ordered = joinPieces([...pages].sort((a, b) => a.page - b.page));
   return { ...header, items: ordered.flatMap((p) => p.items), history: ordered.flatMap((p) => p.history) };
 }
 

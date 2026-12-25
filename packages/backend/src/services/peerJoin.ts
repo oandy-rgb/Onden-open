@@ -43,7 +43,7 @@ import { exchangeWithHub, thisDevice, type ExchangeLink, type ExchangeOutcome, t
 import { heldOfOwn, hubSyncOf, scheduleAfter, unsentOf, writeCounterOf, type HubScheduleRow, type ScheduleDeps } from "./peerSchedule.js";
 import type { PeerHubSync } from "@onden/markdown/contract";
 import type { HistoryItem } from "../spine/historyLayer.js";
-import type { ChangeBundlePage } from "../spine/snapshotSql.js";
+import type { WirePage } from "../spine/bundlePieces.js";
 import { importSnapshotStream, joinedCut, joinedHistoryByBundles, snapshotReadiness } from "./stampedSnapshotStream.js";
 import { getWorkspaceId } from "./workspaceId.js";
 import { keepStuck, stuckTitles, type StuckBundle } from "./stuckBundle.js";
@@ -360,7 +360,7 @@ function hubTransportOf(link: HubLink): HubTransport {
   };
   return {
     have: (ask) => post<HubHave>("have", ask),
-    pull: (ask) => post<ChangeBundlePage[]>("pull", ask, BUNDLE_TIMEOUT_MS),
+    pull: (ask) => post<WirePage[]>("pull", ask, BUNDLE_TIMEOUT_MS),
     push: (ask) => post<Taken>("push", ask, BUNDLE_TIMEOUT_MS),
     chunks: (ask) => post<HistoryItem[]>("chunks", ask, BUNDLE_TIMEOUT_MS),
     giveChunks: (ask) => post<ChunksGiven>("chunks/give", ask, BUNDLE_TIMEOUT_MS),

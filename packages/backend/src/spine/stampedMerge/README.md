@@ -201,6 +201,8 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 唯一入口：`applyChangeBundle`（`spine/stampedImport.ts`），讀的一端是 `services/stampedBundle.ts` 的 `readChangeBundle`（格式與切點的說明在 `spine/stampedBundle.ts` 檔頭）。
 一包一個交易，和快照用同一個「觸發器讓開」開關（`reason: "merge"`），不另開旁路。第 2b-1 批的範圍只有 `content_nodes`；其他表、JSON 鍵、（父層、排序鍵）見下一節（第 2b-2a 批）。分空間的修改包不在這兩批。
 
+**一個單位比一頁大**（`spine/bundlePieces.ts`，切與接只在那裡）：收件端一頁至多 8 MB。單獨一個單位就超過時（一則很長的筆記），它的 JSON 文字切成幾段、每段一頁（`piece: { of, n, count, text }`，不帶 `items`／`history`），收的一端在 `bundleOf` 接回去，之後的檢查與合併看到的是一般的包；整包 512 MB 照舊。只送給說自己會接的對方（交換版本 3，`services/peerExchange.ts` `PEER_EXCHANGE_VERSION`）；對舊版照舊整個送、在那邊回 `bundle_too_large`。
+
 | 檔案 | 責任 |
 | --- | --- |
 | `rows.ts` | 一列（`*` 與它的欄位）和對方那份合併：純函式，結果與 `store.ts` 的 `mergeStore` 逐欄一致（`stampedRows.test.ts` 對照）；哪些欄位什麼都不存、從建立讀的唯一規則 `heldOnlyByCreation`（`dbUnits.ts` `storeUnit` 照它存） |

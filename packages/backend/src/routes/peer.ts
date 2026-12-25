@@ -14,7 +14,7 @@ import { cancelPairing, collectOnce, deviceKind, exchangeNow, hubDevices, joinHu
 import { offerJoinHere } from "../services/joinOffers.js";
 import { dutyState, takeDuty, takeDutyBack } from "../services/dutyNode.js";
 import { differenceOf, finishDifferences, leaveForRejoin, listDifferences, putBack } from "../services/peerRejoin.js";
-import type { ChangeBundlePage } from "../spine/snapshotSql.js";
+import type { WirePage } from "../spine/bundlePieces.js";
 import type { ActorCtx, PeerCtx } from "../types.js";
 import { mediaIdParam, parseBody, uuidParam } from "./params.js";
 import { keepIfAbsent, manifestFor, referencedAmong } from "../services/workspaceMedia.js";
@@ -127,7 +127,8 @@ router.post("/have", async (c) => {
 });
 
 // what the device holds, per label and origin (spine/stampedBundle.ts normalizeHave checks it further); `layer`: only "changes" is exchanged
-const pullBody = z.object({ ...turnFields, have: z.record(z.string(), z.record(z.string(), z.number())), layer: z.string().max(32).optional() }).strict();
+// `pieces`: the device joins units cut into pieces (spine/bundlePieces.ts)
+const pullBody = z.object({ ...turnFields, have: z.record(z.string(), z.record(z.string(), z.number())), layer: z.string().max(32).optional(), pieces: z.boolean().optional() }).strict();
 router.post("/pull", async (c) => {
   const peer = requirePeer(c.get("peer"), c.get("actor"));
   return c.json(await answerPull(peer, peerCentre, await parseBody(c, pullBody)));
@@ -135,7 +136,11 @@ router.post("/pull", async (c) => {
 
 // the pages of the device's bundle; their header and items are checked by bundleOf and receiveChangeBundle (the inbox), the one way a bundle is taken. The body
 // is bounded before it is read (PEER_PUSH_MAX_BYTES, the bound nginx holds /api/ to): larger is 413 `peer_push_too_large`, with nothing read, kept or noted
-const pageShape = z.object({ page: z.number().int(), items: z.array(z.unknown()) }).passthrough();
+// a page carries items, or one piece of a unit
+const pageShape = z.union([
+  z.object({ page: z.number().int(), items: z.array(z.unknown()) }).passthrough(),
+  z.object({ page: z.number().int(), piece: z.object({}).passthrough() }).passthrough(),
+]);
 const pushBody = z.object({ ...turnFields, pages: z.array(pageShape), layer: z.string().max(32).optional() }).strict();
 router.post("/push", bodyLimit({
   maxSize: PEER_PUSH_MAX_BYTES,
@@ -143,7 +148,7 @@ router.post("/push", bodyLimit({
 }), async (c) => {
   const peer = requirePeer(c.get("peer"), c.get("actor"));
   const body = await parseBody(c, pushBody);
-  return c.json(await takePush(peer, peerCentre, { ...body, pages: body.pages as unknown as ChangeBundlePage[] }));
+  return c.json(await takePush(peer, peerCentre, { ...body, pages: body.pages as unknown as WirePage[] }));
 });
 
 // the chunks of drawing versions (history-replication §3.4: a bundle carries a drawing's manifest, its chunks come by hash): the device asks for those it lacks after a

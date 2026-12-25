@@ -28,6 +28,7 @@ import { localNodeId, stampTransaction } from "../spine/stamps.js";
 import { CARRIED_LABELS } from "../spine/stampedMerge/index.js";
 import { LATE_TEST_LABEL, lateTestLabelOn, takeUpLateTestLabel } from "../spine/lateTestLabel.js";
 import type { ChangeBundlePage } from "../spine/snapshotSql.js";
+import { joinPieces } from "../spine/bundlePieces.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { seedQ } from "./helpers/seedQ.js";
@@ -101,8 +102,8 @@ async function world() {
   const seen: { pulled: ChangeBundlePage[]; pushed: ChangeBundlePage[] } = { pulled: [], pushed: [] };
   const hub: HubTransport = {
     have: (ask) => onNode(nc, () => answerHave(ctx, deps, wire(ask))).then(wire),
-    pull: (ask) => onNode(nc, () => answerPull(ctx, deps, wire(ask))).then(wire).then((pages) => { seen.pulled = pages; return pages; }),
-    push: (ask) => { seen.pushed = wire(ask.pages); return onNode(nc, () => takePush(ctx, deps, wire(ask))).then(wire); },
+    pull: (ask) => onNode(nc, () => answerPull(ctx, deps, wire(ask))).then(wire).then((pages) => { seen.pulled = joinPieces(pages); return pages; }),
+    push: (ask) => { seen.pushed = joinPieces(wire(ask.pages)); return onNode(nc, () => takePush(ctx, deps, wire(ask))).then(wire); },
     chunks: (ask) => onNode(nc, () => answerChunks(ctx, deps, wire(ask))).then(wire),
     giveChunks: (ask) => onNode(nc, () => takeGivenChunks(ctx, deps, wire(ask))).then(wire),
   };

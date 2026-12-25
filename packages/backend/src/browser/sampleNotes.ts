@@ -186,7 +186,7 @@ export function sampleNoteDrafts(place: LocalPlace, sampleTag: string, readingTa
         "",
         "- 關掉分頁、重新整理：資料還在",
         "- 清除儲存的資料、換裝置：資料不見",
-        "- 想帶走：設定 › 下載備份，之後可匯入完整版的 Onden",
+        "- 想帶走：設定 › 資料與備份 › 完整備份，之後可匯入完整版的 Onden",
         "",
         "回到 [[歡迎來到 Onden 本機版]]。",
       ].join("\n"),

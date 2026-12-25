@@ -48,6 +48,8 @@ type Mods = {
   localCopyState: typeof import("../../lib/localCopyState");
   connectivity: typeof import("../../lib/data/connectivity");
   onlineWrite: typeof import("../../lib/data/onlineWrite");
+  drafts: typeof import("../../lib/data/drafts");
+  pageHide: typeof import("../../lib/pageHide");
 };
 
 export type WriteStatus = "started" | "accepted" | "queued" | "refused" | "storage-error" | "failed";
@@ -547,7 +549,15 @@ export class World {
     const localCopyState = await import("../../lib/localCopyState");
     const connectivity = await import("../../lib/data/connectivity");
     const onlineWrite = await import("../../lib/data/onlineWrite");
-    tab.mods = { localDb, writeQueue, writeRecovery, syncEngine, appStore, noteWriter, tagWriter, propertyWriter, api, localCopyState, connectivity, onlineWrite };
+    const drafts = await import("../../lib/data/drafts");
+    const pageHide = await import("../../lib/pageHide");
+    // The draft journal loads keptWrites at a page's first key and keeps that promise. In one test process a load made
+    // then lands in the newest tab's modules, so one device's typing went into another's queue: each page takes its own
+    // here, while it is the newest.
+    const { draftJournal } = await import("../../lib/data/draftJournal");
+    tabContext.run(tab, () => { draftJournal.typed("warm-up", 0, () => null); draftJournal.drop("warm-up"); });
+    await import("../../lib/data/keptWrites");
+    tab.mods = { drafts, pageHide, localDb, writeQueue, writeRecovery, syncEngine, appStore, noteWriter, tagWriter, propertyWriter, api, localCopyState, connectivity, onlineWrite };
     tabContext.run(tab, () => {
       accountStorage.bindAccountStorage(account, "");
       localDb.installUnloadFlush();

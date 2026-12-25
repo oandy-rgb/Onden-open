@@ -9,6 +9,8 @@
 // go of its pixels, so a long PDF costs what is on the screen plus a bounded look-ahead. Pictures are
 // drawn through the document's queue (drawQueue.ts): one at a time, the page on the screen first.
 //
+// The text layer is laid by the document's text queue (textQueue.ts), never while the view moves.
+//
 // Zoom: the picture is CSS-stretched to the page box, so a zoom shows the old pixels at once and
 // the page is drawn again at the new resolution once the zoom has settled (REDRAW_DELAY_MS), the new
 // canvas swapped in only when it is finished — no white flash. The text layer and the links are laid
@@ -27,13 +29,13 @@ import { pictureCanvasSize, pixelRatio, type DrawTier } from "../../lib/ink";
 import { createElement } from "../../lib/documentAccess";
 import { t } from "../../lib/i18n";
 import { onAppResume } from "../../lib/appResume";
-import { onDocument, onWindow } from "../../lib/globalEvents";
 import { Link } from "../ui";
 import { INK_PAGE_UNITS } from "@onden/markdown/ink";
 import type { PdfLine } from "@onden/markdown/note-pages";
 import { textContentOfLines } from "../../lib/pdf";
 import { pageLinkBoxes, type PdfLinkBox } from "./pageLinks";
 import { drawRank } from "./drawQueue";
+import type { TextContent } from "./textQueue";
 import type { LoadedPdf, PdfPage } from "./usePdfDocument";
 import "./PdfPageBackground.css";
 
@@ -41,8 +43,6 @@ import "./PdfPageBackground.css";
 const REDRAW_DELAY_MS = 120;
 /** A canvas within this fraction of the wanted pixel width is kept. */
 const REDRAW_TOLERANCE = 0.05;
-/** The text layer's glyph widths are measured at a scale; re-measure this long after a zoom settles. */
-const TEXT_REMEASURE_DELAY_MS = 250;
 
 export interface PdfPageBackgroundProps {
   pdf: LoadedPdf;
@@ -59,23 +59,6 @@ export interface PdfPageBackgroundProps {
   scanLines?: readonly PdfLine[] | null;
 }
 
-/** While a text selection is being made the layer's `.endOfContent` covers the layer, so a drag
- *  across blank space keeps selecting instead of jumping (pdf.js's TextLayerBuilder does the same). */
-function bindSelecting(container: HTMLElement, end: HTMLElement): () => void {
-  const reset = () => {
-    container.append(end);
-    container.classList.remove("selecting");
-  };
-  const begin = () => container.classList.add("selecting");
-  container.addEventListener("pointerdown", begin);
-  const stops = [onDocument("pointerup", reset), onWindow("blur", reset), onDocument("keyup", reset)];
-  return () => {
-    container.removeEventListener("pointerdown", begin);
-    for (const stop of stops) stop();
-  };
-}
-
-type TextLayerHandle = InstanceType<LoadedPdf["core"]["TextLayer"]>;
 type RenderTask = ReturnType<PdfPage["render"]>;
 
 /** Signals for tests and diagnostics: the picture on the page and where its draw is (set on the element, no re-render). */
@@ -93,7 +76,6 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
   const canvasHost = useRef<HTMLDivElement | null>(null);
   const textHost = useRef<HTMLDivElement | null>(null);
   const shownCanvas = useRef<HTMLCanvasElement | null>(null);
-  const textLayer = useRef<TextLayerHandle | null>(null);
   const base = useMemo(() => page?.getViewport({ scale: 1 }) ?? null, [page]);
   /** CSS px per PDF unit now. */
   const scale = base ? box.width / base.width : 0;
@@ -222,44 +204,20 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
     if (shown) { shown.remove(); shown.width = 0; shown.height = 0; shownCanvas.current = null; }
   }, [pdf.doc]);
 
-  // The text, selectable, drawn once while the page is near.
+  // The text, selectable, while the page is near. The text queue decides when it is laid and when it goes.
   useEffect(() => {
-    const container = textHost.current;
-    if (!near || firstPass || !page || !container) return;
-    let cancelled = false;
-    let unbind = () => {};
-    const layer = new pdf.core.TextLayer({
-      textContentSource: scanLines?.length
-        ? textContentOfLines(scanLines, page.getViewport({ scale: 1 }), INK_PAGE_UNITS) as unknown as Awaited<ReturnType<PdfPage["getTextContent"]>>
-        : page.streamTextContent({ includeMarkedContent: true, disableNormalization: true }),
-      container,
-      viewport: page.getViewport({ scale: Math.max(0.1, scaleRef.current) }),
+    const host = textHost.current;
+    if (!near || firstPass || !page || !host) return;
+    return pdf.text.lay({
+      host,
+      of: scanLines?.length ? scanLines : page,
+      content: async () => scanLines?.length
+        ? textContentOfLines(scanLines, page.getViewport({ scale: 1 }), INK_PAGE_UNITS) as unknown as TextContent
+        : page.getTextContent({ includeMarkedContent: true, disableNormalization: true }),
+      viewport: () => page.getViewport({ scale: Math.max(0.1, scaleRef.current) }),
+      priority: () => drawRank(tierRef.current, nearRef.current, false),
     });
-    textLayer.current = layer;
-    layer.render().then(() => {
-      if (cancelled) return;
-      const end = createElement("div");
-      end.className = "endOfContent";
-      container.append(end);
-      unbind = bindSelecting(container, end);
-    }, () => {});
-    return () => {
-      cancelled = true;
-      unbind();
-      layer.cancel();
-      textLayer.current = null;
-      container.replaceChildren();
-      container.removeAttribute("style");
-      container.removeAttribute("data-main-rotation");
-      container.classList.remove("selecting");
-    };
-  }, [near, firstPass, page, pdf.core, scanLines]);
-  useEffect(() => {
-    const layer = textLayer.current;
-    if (!layer || !page || !scale) return;
-    const timer = setTimeout(() => layer.update({ viewport: page.getViewport({ scale }) }), TEXT_REMEASURE_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [page, scale, firstPass]);
+  }, [near, firstPass, page, pdf.text, scanLines]);
 
   // The links, in percent of the page.
   useEffect(() => {

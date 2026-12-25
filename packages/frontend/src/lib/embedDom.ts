@@ -143,7 +143,7 @@ function renderDeletedBlock(el: HTMLElement, embed: Extract<Shown, { kind: "bloc
     const line = el.querySelector(".md-embed-notice");
     if (!line) return;
     line.textContent = `${t("This paragraph was deleted")} · `;
-    const restore = openButton(t("Restore"), "md-embed-restore", () => {
+    const restore = openButton(t("Put the paragraph back"), "md-embed-restore", () => {
       restore.disabled = true;
       void restoreDeletedBlock(embed.node.id, block).then((ok) => { if (!ok) restore.disabled = false; });
     });

@@ -392,7 +392,7 @@ app.use("*", async (c, next) => {
     // write claims its key in its own transaction (spine/idempotency.ts); this is a no-op then. The answer stands
     // either way: the work is done, and turning it into an error would invite the very retry this guards against.
     try {
-      await spendIdempotencyKey(await getWorkspaceId());
+      await spendIdempotencyKey(await getWorkspaceId(), key);
     } catch (err) {
       if (!(err instanceof IdempotentReplay)) log.error("idempotency", `could not record the key of ${c.req.method} ${c.req.path}`, { err });
     }

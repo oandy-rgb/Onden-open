@@ -84,7 +84,7 @@ async function makeFile(page, name) {
   const download = page.waitForEvent("download", { timeout: 120_000 }).catch(() => null);
   await page.getByRole("button", { name: "製作檔案", exact: true }).click();
   const outcome = await Promise.race([
-    page.getByText(/已交給瀏覽器下載/).waitFor({ timeout: 60_000 }).then(() => "made"),
+    page.getByText(/已送去下載/).waitFor({ timeout: 60_000 }).then(() => "made"),
     page.locator(".device-file-dialog").getByRole("button", { name: "取消", exact: true }).waitFor({ timeout: 60_000 }).then(() => "refused"),
   ]);
   if (outcome === "refused") return { path: null, said: await page.getByRole("dialog").last().innerText() };
@@ -94,15 +94,16 @@ async function makeFile(page, name) {
   await page.getByRole("button", { name: "完成", exact: true }).click().catch(() => {});
   return { path, said: "" };
 }
-/** A fresh copy (it holds the sample notes) erases them through the way in and arrives at the screen that asks for the file. */
+/** This context's copy made EMPTY and on the screen that asks for the file: the browser's storage is cleared and the start says a file is waited for.
+ *  (The way in from Settings, and what a device with notes of its own goes through, are addDeviceFile.mjs.) */
 async function toBringScreen(page) {
-  await openSettingsData(page);
-  await openRow(page, "從另一台裝置帶過來");
-  await page.getByRole("button", { name: "帶過來…" }).click();
-  const loaded = page.waitForEvent("load", { timeout: 90_000 });
-  await page.getByRole("button", { name: "清除全部並繼續", exact: true }).click();
-  await page.getByRole("button", { name: "清除並繼續", exact: true }).click();
-  await loaded;
+  const origin = new URL(page.url()).origin;
+  await page.goto("about:blank");
+  await (await page.context().newCDPSession(page)).send("Storage.clearDataForOrigin", { origin, storageTypes: "all" });
+  await page.addInitScript(() => {
+    if (location.protocol.startsWith("http") && !sessionStorage.getItem("e2e-bring")) { sessionStorage.setItem("e2e-bring", "1"); localStorage.setItem("onden.trial.bringNotes", "pending"); }
+  });
+  await page.goto(site.base);
   await page.getByRole("button", { name: "選擇你另一台裝置的檔案…" }).waitFor({ timeout: 120_000 });
 }
 const chooseFile = (page, path) => page.locator('input[type="file"]').setInputFiles(path);
@@ -189,7 +190,7 @@ try {
   await chooseFile(pageE, full.path);
   await pageE.getByText("筆記沒有帶過來").first().waitFor({ timeout: 300_000 });
   const saidE = await text(pageE);
-  check(/沒有讓 Onden 存下/.test(saidE) && /什麼都沒有留下：這台裝置又是空的了/.test(saidE) && !/你的筆記都在|你的筆記到了/.test(saidE), "E, whose browser stored nothing, says nothing was kept, never that the notes are here", saidE.replace(/\s+/g, " ").slice(0, 140));
+  check(/不讓 Onden 存下/.test(saidE) && /什麼都沒有留下：這台裝置又是空的了/.test(saidE) && !/你的筆記都在|你的筆記到了/.test(saidE), "E, whose browser stored nothing, says nothing was kept, never that the notes are here", saidE.replace(/\s+/g, " ").slice(0, 140));
   await shot(pageE, "E-1-not-kept");
   await giveBackE();
   check((await hideThePage(pageE)).unsaved === true, "E: hidden once the browser stores again, the page writes nothing of what the screen said was not kept");
@@ -214,7 +215,7 @@ try {
   await chooseFile(pageF, uncoded);
   await pageF.getByText("筆記沒有帶過來").first().waitFor({ timeout: 300_000 });
   const saidF = await text(pageF);
-  check(/沒有讓 Onden 存下/.test(saidF) && /又是空的/.test(saidF) && !/你的筆記都在|你的筆記到了|沒有空間/.test(saidF), "F (an error without a code, nothing stored) says nothing was kept, never that the notes are here", saidF.replace(/\s+/g, " ").slice(0, 140));
+  check(/不讓 Onden 存下/.test(saidF) && /又是空的/.test(saidF) && !/你的筆記都在|你的筆記到了|沒有空間/.test(saidF), "F (an error without a code, nothing stored) says nothing was kept, never that the notes are here", saidF.replace(/\s+/g, " ").slice(0, 140));
   await giveBackF();
   check((await hideThePage(pageF)).unsaved === true, "F: hidden once the browser stores again, the page writes nothing of what the screen said was not kept");
   const loadedF = pageF.waitForEvent("load", { timeout: 60_000 });

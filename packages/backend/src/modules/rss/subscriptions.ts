@@ -10,7 +10,7 @@ import { assertAuthority, assertMayReachOut, personalDataOwnerId } from "../../s
 import { sql } from "kysely";
 import { db, numberedSql } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
-import { drainOutbox } from "../../services/outbox.js";
+import { kickOutbox } from "../../services/outbox.js";
 import { newNoteSlugScope, newNoteSpace } from "../../services/spaces.js";
 import { mutatePersonal } from "../../spine/mutate.js";
 import { SafeFetchError } from "../../services/safeFetch.js";
@@ -126,7 +126,7 @@ export async function subscribe(actor: ActorCtx, workspaceId: string, input: Sub
   // Responsiveness: perform the first fetch now — scoped to THIS intent
   // (same posture as the inbox approve's immediate kick); failures fall
   // back to the reconciler's retry loop.
-  if (made.outboxId) void drainOutbox({ id: made.outboxId }).catch(() => null);
+  if (made.outboxId) kickOutbox({ id: made.outboxId });
   return { status: made.status, body: made.body };
 }
 
@@ -228,7 +228,7 @@ export async function importOpml(actor: ActorCtx, workspaceId: string, xml: stri
     }
     return { outboxIds, skipped };
   } });
-  for (const oid of done.outboxIds) void drainOutbox({ id: oid }).catch(() => null);
+  for (const oid of done.outboxIds) kickOutbox({ id: oid });
   return { status: 200, body: { imported: done.outboxIds.length, skipped: done.skipped } };
 }
 

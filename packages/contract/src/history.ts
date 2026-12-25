@@ -9,7 +9,9 @@ export type RestoreVersionRequest = { restore_title?: boolean };
 
 export type ActivityDay = { date: string; you: number; agents: number };
 
-export type DeletedNote = { id: string; title: string; deleted_at: string; space_id: string | null; blank: boolean };
+export type DeletedNote = { id: string; title: string; deleted_at: string; space_id: string | null; blank: boolean;
+  /** How many notes went into the trash with it, from under it. */
+  under: number };
 
 /** GET /api/history/deleted: a page of the deleted list, newest first. `older_cursor` is sent back as `before` for the
  *  next, older page; null when nothing older is left. Nothing is deleted by age. */

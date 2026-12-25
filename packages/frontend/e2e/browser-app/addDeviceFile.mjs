@@ -9,7 +9,7 @@
 // mobile-chrome is Chromium with a 390×844 phone window, touch and pixel ratio 2: an emulation, not a phone.
 // Prints `measure …` lines (file size, time, renderer memory) for the PR. Exit code 1 when a check fails; 2 when the browser cannot start.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -112,7 +112,7 @@ async function saveFile(page, name) {
   await page.getByRole("button", { name: "製作檔案", exact: true }).click();
   const got = await download;
   const asked = await page.evaluate(() => window.__downloadName);
-  await page.getByText(/已交給瀏覽器下載/).waitFor({ timeout: 60_000 });
+  await page.getByText(/已送去下載/).waitFor({ timeout: 60_000 });
   const ms = Date.now() - started;
   const path = join(work, `${name}.onden`);
   check(/^Onden 筆記 \d{4}-\d{2}-\d{2}\.onden$/.test(asked ?? ""), `${name}: the file is named in plain words with a date`, String(asked));
@@ -121,23 +121,30 @@ async function saveFile(page, name) {
   return { path, ms, bytes: statSync(path).size };
 }
 
-/** A copy still holding its sample notes opens the way in from Settings and arrives at the screen that asks for the file. */
+/** A copy still holding its sample notes opens the way in from Settings and arrives at the screen that asks for the file. Nothing is erased on the way. */
 async function toBringScreen(page, name) {
   await openSettingsData(page);
   await page.getByText("從另一台裝置帶過來", { exact: true }).first().scrollIntoViewIfNeeded();
   await openRow(page, "從另一台裝置帶過來");
   await shot(page, `${name}-1-settings-row`);
   await page.getByRole("button", { name: "帶過來…" }).click();
-  await page.getByRole("button", { name: "清除全部並繼續", exact: true }).waitFor();
+  await page.getByRole("button", { name: "繼續", exact: true }).waitFor();
   const entry = await page.getByRole("dialog").last().innerText();
-  check(/已經有自己的內容：\d+ (則|篇)筆記/.test(entry), `${name}: the entry says what the backend counted`, entry.replace(/\s+/g, " ").slice(0, 90));
+  check(/已經有自己的內容：\d+ (則|篇)筆記/.test(entry) && /你確認之後才清除/.test(entry), `${name}: the entry says what the backend counted, and that nothing is erased yet`, entry.replace(/\s+/g, " ").slice(0, 90));
   await shot(page, `${name}-2-entry`);
   const loaded = page.waitForEvent("load", { timeout: 90_000 });
-  await page.getByRole("button", { name: "清除全部並繼續", exact: true }).click();
-  await page.getByRole("button", { name: "清除並繼續", exact: true }).click(); // everything is erased: asked first, with the counts
+  await page.getByRole("button", { name: "繼續", exact: true }).click();
   await loaded;
   await page.getByRole("button", { name: "選擇你另一台裝置的檔案…" }).waitFor({ timeout: 120_000 });
   await shot(page, `${name}-3-choose`);
+}
+/** The file passes its check on a device with content: confirm the erase; the page reloads and takes the file in. */
+async function confirmErase(page) {
+  const erase = page.getByRole("button", { name: "清除並繼續", exact: true });
+  await erase.waitFor({ timeout: 900_000 });
+  const loaded = page.waitForEvent("load", { timeout: 90_000 });
+  await erase.click();
+  await loaded;
 }
 const chooseFile = (page, path) => page.locator('input[type="file"]').setInputFiles(path);
 
@@ -196,9 +203,8 @@ try {
   const readyB0 = await readinessOf(pageB);
   check(stateB0.sampleNotes > 0 && !readyB0.ready && readyB0.holds.own_notes > 0, "device B starts with the sample notes, which the backend counts as content to erase", JSON.stringify(readyB0.holds));
   await toBringScreen(pageB, "B");
-  const stateB1 = await stateOf(pageB);
-  const readyB1 = await readinessOf(pageB);
-  check(stateB1.sampleNotes === 0 && readyB1.ready === true, "after the way in B is completely empty: the backend would take a file", JSON.stringify(readyB1));
+  const contentOf = async (page) => JSON.stringify((await call(page, "GET", "/api/bootstrap")).nodes.map((n) => [n.id, n.title, n.markdown]).sort());
+  const heldB = await contentOf(pageB);
   const bodyText = await pageB.locator("body").innerText();
   check(/不會互相更新/.test(bodyText) && /不會上傳|沒有任何東西上傳/.test(bodyText) && /圖片與檔案/.test(bodyText), "B's screen says: a copy, no updates between the devices, nothing uploaded, pictures not yet");
   check(!/同步|snapshot|ndjson|json|stamp/i.test(bodyText), "B screen never says 同步 and uses no technical words");
@@ -209,11 +215,43 @@ try {
   await chooseFile(pageB, wrong);
   await pageB.getByText(/不是你另一台裝置做的檔案/).waitFor({ timeout: 20_000 });
   await shot(pageB, "B-4-wrong-file");
-  check((await readinessOf(pageB)).ready === true, "a wrong file leaves B empty");
+  check((await contentOf(pageB)) === heldB, "a wrong file leaves B as it was");
+
+  // a file as an older version made it (a value from before stamps without the second note's generation): refused before anything is erased
+  const older = join(work, "older.onden");
+  let changed = 0;
+  const unsay = (value) => {
+    if (!value || typeof value !== "object") return value;
+    if (value.label === "node_tags" && value.origin === "genesis" && value.gen_other === 1) { value.gen_other = null; changed++; }
+    Object.values(value).forEach(unsay);
+    return value;
+  };
+  const olderText = readFileSync(small.path, "utf8").split("\n").map((line) => (line ? JSON.stringify(unsay(JSON.parse(line))) : line)).join("\n");
+  check(changed > 0, "the older file really lacks what the older version did not write", `${changed} value(s)`);
+  writeFileSync(older, olderText);
+  await chooseFile(pageB, older);
+  await pageB.getByText(/舊版做的/).waitFor({ timeout: 300_000 });
+  await shot(pageB, "B-4b-older-file");
+  const olderSaid = await pageB.locator("body").innerText();
+  check(/這台裝置上什麼都沒有改/.test(olderSaid) && !/重試|壞掉/.test(olderSaid), "B says the file is an older version's and that nothing changed, with no retry", olderSaid.replace(/\s+/g, " ").slice(0, 160));
+  check((await contentOf(pageB)) === heldB, "after the refused file B holds exactly what it held before");
+
+  // the notes part is whole and the file stops right after it: a copy would take the notes and miss their earlier versions, so nothing is erased for it
+  const cut = join(work, "cut.onden");
+  const lines = readFileSync(small.path, "utf8").split("\n");
+  const notesEnd = lines.findIndex((line) => line.startsWith('{"kind":"rows-done"'));
+  check(notesEnd > 0, "the file says where its notes end");
+  writeFileSync(cut, `${lines.slice(0, notesEnd + 1).join("\n")}\n`);
+  await chooseFile(pageB, cut);
+  await pageB.getByText(/舊版本沒辦法全部讀出來/).waitFor({ timeout: 300_000 });
+  await shot(pageB, "B-4c-cut-file");
+  check(/這台裝置上什麼都沒有改/.test(await pageB.locator("body").innerText()), "B says nothing changed for a file cut in the earlier versions");
+  check((await contentOf(pageB)) === heldB, "after the cut file B holds exactly what it held before");
 
   if (process.env.E2E_TRACE) { pageB.on("console", (m) => console.log("B console:", m.text().slice(0, 160))); pageB.on("framenavigated", (f) => console.log("B navigated", f.url())); const tick = setInterval(async () => console.log("B says:", (await pageB.locator("body").innerText().catch(() => "?")).replace(/\n+/g, " | ").slice(0, 160)), 700); setTimeout(() => clearInterval(tick), 20000); }
   const joinStart = Date.now();
   await chooseFile(pageB, small.path);
+  await confirmErase(pageB);
   // The done screen stays for 3.5 s before the page reloads itself: the wait for it starts before anything slow (a screenshot) is done.
   const arrived = pageB.getByText("你的筆記到了").waitFor({ timeout: 300_000 });
   arrived.catch(() => {});
@@ -255,7 +293,7 @@ try {
   await pageB.getByText(/已經有自己的內容/).waitFor({ timeout: 20_000 });
   await shot(pageB, "B-7-not-empty");
   const entryText = await pageB.getByRole("dialog").last().innerText();
-  check(/清除全部並繼續/.test(entryText) && /(則|篇)筆記/.test(entryText) && !/[0-9a-f]{8}-|join_|own_notes|stamp/.test(entryText), "a device with notes of its own says what would be erased, in counts and words, with no codes");
+  check(/先請你選檔案/.test(entryText) && /(則|篇)筆記/.test(entryText) && !/[0-9a-f]{8}-|join_|own_notes|stamp/.test(entryText), "a device with notes of its own says what would be erased, in counts and words, with no codes");
   await ctxB.close();
   await ctxA.close(); // from here on one browser context at a time, so the renderer processes measured are the tab's
 
@@ -280,6 +318,7 @@ try {
   const memD = watchMemory();
   const startedD = Date.now();
   await chooseFile(pageD, big.path);
+  await confirmErase(pageD);
   await pageD.getByText("你的筆記到了").waitFor({ timeout: 900_000 });
   const mD = memD.stop();
   measure(`${BIG}-note workspace: taken in`, `${Date.now() - startedD} ms; renderer memory MB start ${mD.start}, peak ${mD.peak}`);
@@ -294,6 +333,7 @@ try {
   let pageE = await openPage(ctxE);
   await toBringScreen(pageE, "E");
   await chooseFile(pageE, big.path);
+  await confirmErase(pageE);
   await pageE.getByText(/正在帶入筆記|檔案讀完了/).first().waitFor({ timeout: 30_000 });
   // Some of the file is in, the rest to come: close as soon as the screen says a few percent have been read (never after the end).
   await until(async () => Number(/已讀 (\d+)%/.exec(await pageE.locator("body").innerText().catch(() => ""))?.[1] ?? 0) >= 5 || /檔案讀完了/.test(await pageE.locator("body").innerText().catch(() => "")), 20_000);

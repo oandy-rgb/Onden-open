@@ -1,6 +1,6 @@
 # 架構總覽（先看這份）
 
-> 狀態：現行（最後確認 2026-11-18）
+> 狀態：現行（最後確認 2026-12-24）
 > 涵蓋：packages/backend/src/spine/mutate.ts, packages/backend/src/spine/authority.ts, packages/backend/src/services/eventRestore/restore.ts, packages/backend/src/services/eventLog/bodyMerge.ts, packages/frontend/src/lib/data/syncEngine.ts, packages/frontend/src/lib/data/writeQueue.ts
 
 結論：Onden 是「筆記樹＋事件紀錄」的離線優先 PWA。**所有寫入都過後端同一道閘門**，所有改動都留事件，
@@ -43,6 +43,7 @@
 
 新筆記的初次內文和既有筆記的修改保存成功後，直接送出和離線重送共用[任務回應的檢查](proposals/frontend-state-model-2026-11-30.md#筆記保存的任務回應)，只更新該篇筆記的任務，保留原同步游標。
 
+- 自己剛存的內容經即時通知回來時，不每次重抓，停筆後併成一次（[決定](../agents/decisions-core-sync.md#自己剛存的通知併成一次2026-12-243281)）；別台裝置的事件照舊立刻讀。
 - 位置：前端 `lib/data/syncEngine.ts`、`lib/data/writeQueue.ts`、`lib/localDbWorker.ts`、`lib/accountStorage.ts`；後端 `routes/sync.ts`、`services/sync/`
 - 連線與更新：不能用常駐的新版提示推論現在有網路，也不能把同步暫停一律顯示為斷線。同步因版本不合而暫停時用 `setOnline(false, "update")`，照常排隊；`connectionForRead` 和分塊重載共用瀏覽器的斷線判斷。真斷線優先，裝置回傳未送出量與交換狀態仍由裝置判定。恢復連線不等於寫入已確認。
 - 專文：[同步協定](sync-protocol.md)、[成員與權限世代](membership-and-permission-epoch.md)、[錯誤與保存契約](../agents/errors-and-saves.md)

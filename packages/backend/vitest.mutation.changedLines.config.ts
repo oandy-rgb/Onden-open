@@ -45,6 +45,7 @@ export default defineConfig({
       "src/test/bodyMergeSameLine.test.ts",
       "src/test/bodyMergeSharedInsert.test.ts",
       "src/test/bodyMergeStrandedBase.test.ts",
+      "src/test/noteMerge.test.ts",
       "src/test/bodyPatch.test.ts",
       "src/test/properties/bodyMerge.property.test.ts",
       "src/test/properties/bodyMergeInsertions.property.test.ts",

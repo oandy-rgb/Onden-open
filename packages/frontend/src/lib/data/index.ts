@@ -9,7 +9,7 @@ export { backupLimits, sizeLabel } from "./backupLimits";
 export { freshProof } from "./freshProof";
 export { deviceFileHistory } from "./deviceFileHistory";
 export { aiSignIn } from "./aiSignIn";
-export { joinScreenHere, peerPairing, useJoinScreenHere } from "./peerPairing";
+export { joinScreenHere, peerPairing, useJoinScreenHere, useServerCopy } from "./peerPairing";
 export type { HubState, HubSync, MyDeviceRow, MyDevices, PairingRequest } from "./peerPairing";
 export type { Difference, Duty } from "./peerWaysBack";
 /** The desktop's ways back once its syncing stopped, the notes that differ after joining again, and where the jobs with outside effects run: loaded on use,

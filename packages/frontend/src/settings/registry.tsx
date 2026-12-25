@@ -11,7 +11,7 @@ import { chooseLocalBackupFolder, switchToBrowserStorage } from "../lib/localBac
 import { getLaunchPreference } from "../lib/launchPreference";
 import { PREFS, setPref } from "../lib/prefs";
 import { localPlace, thisPlace, useLocalOnlyStatus } from "../lib/localOnlyStatus";
-import { useStorageStepOwed, writeErrors } from "../lib/data";
+import { useStorageStepOwed, writeErrors, useServerCopy } from "../lib/data";
 import { devicesRow, joinRow } from "./deviceRows";
 import { installTagPack } from "../lib/moduleLibrary";
 import { BUILT_IN_SETTINGS, MODULES } from "../modules";
@@ -26,7 +26,7 @@ import NavigationSetting from "./NavigationSetting";
 import ToolbarSetting from "./ToolbarSetting";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import AccountSetting, { SignOutSetting } from "./AccountSetting";
-import { hostCan } from "../lib/hostCapabilities";
+import { hostCan, hostKind } from "../lib/hostCapabilities";
 import { canListInstalledFonts } from "../lib/localFonts";
 import AboutVersion from "./AboutVersion";
 import AppearancePreview from "./AppearancePreview";
@@ -35,7 +35,7 @@ import PushRemindersSetting from "./PushRemindersSetting";
 import { FullBackupDownload, FullBackupRestore } from "./FullBackupSetting";
 import { storageFailure, useDeviceCopy } from "./deviceCopy";
 import { DataRow } from "./DataRow";
-import { BRING_NOTES, DEVICE_DOWNLOAD, DEVICE_FILE, DEVICE_RESTORE, FULL_BACKUP, JOIN, MARKDOWN_EXPORT, RESTORE_BACKUP, STORAGE, TAG_PACKS } from "./dataSentences";
+import { BRING_NOTES, DEVICE_DOWNLOAD, DEVICE_FILE, DEVICE_RESTORE, FULL_BACKUP, JOIN, MARKDOWN_EXPORT, PAGE_COPY_DOWNLOAD, RESTORE_BACKUP, STORAGE, TAG_PACKS } from "./dataSentences";
 import SystemStatusSetting from "./SystemStatusSetting";
 import WhatsNewSetting from "./WhatsNewSetting";
 import type { ListSectionId, SettingContext, SettingDef, TabSpec } from "../lib/settingsTypes";
@@ -106,7 +106,8 @@ function StorageLocationWidget({ ctx }: { ctx: SettingContext }) {
   const tr = useT();
   // A build that keeps the notes only in this browser (the trial) has no server copy to fall back on: say so, online or not.
   const localOnly = useLocalOnlyStatus();
-  const keptHere = !ctx.online || localOnly !== null;
+  const server = useServerCopy();
+  const keptHere = !ctx.online || localOnly !== null || !server;
   // The last write to the folder failed (or it could not be opened): its copy is not current, so never say it is saved there.
   const folderBehind = useStorageStepOwed("folderCopy") && storagePref === "fs-access";
 
@@ -181,12 +182,14 @@ function StorageLocationWidget({ ctx }: { ctx: SettingContext }) {
 function SqliteBackupWidget(_: { ctx: SettingContext }) {
   const { operation, exportError: error, notice, handleExport } = useDeviceCopy();
   const tr = useT();
+  // In the browser version the notes are the backend's in this page, and this copy is only the page's cache of them (no restore below).
+  const copy = hostKind() === "server" ? DEVICE_DOWNLOAD : PAGE_COPY_DOWNLOAD;
   return (
     <DataRow
       opens
       title={tr("Download this device's copy")}
-      hint={tr(DEVICE_DOWNLOAD.holds)}
-      note={tr(DEVICE_DOWNLOAD.leavesOut)}
+      hint={tr(copy.holds)}
+      note={tr(hostKind() === "server" && !hostCan("serverCopy") ? DEVICE_DOWNLOAD.leavesOutNoServer : copy.leavesOut)}
       action={<Button variant="secondary" onClick={handleExport} disabled={operation !== null}>
         {operation === "export" ? tr("Preparing…") : tr("Download")}
       </Button>}
@@ -335,6 +338,7 @@ export const SETTINGS: SettingDef[] = [
     id: "server.url",
     tab: "account",
     label: "Server address",
+    show: () => hostCan("changeServer"),
     description: "Leave empty to use this site's own server.",
     keywords: ["server", "URL", "backend", "self-hosted", "伺服器", "網址", "自架", "連線"],
     type: "text",
@@ -655,8 +659,10 @@ export const SETTINGS: SettingDef[] = [
     section: DEVICE_COPY_SECTION,
     label: "",
     keywords: ["device copy", "sqlite", "database", "download", "backup", "這台裝置的副本", "副本", "備份", "資料庫", "download this device's copy", "下載這台裝置的副本"],
-    says: Object.values(DEVICE_DOWNLOAD),
+    says: [...Object.values(DEVICE_DOWNLOAD), ...Object.values(PAGE_COPY_DOWNLOAD)],
     type: "custom",
+    // one of the owner's devices keeps no such copy (lib/hostCapabilities.ts "localNode")
+    show: () => hostKind() !== "localNode",
     component: SqliteBackupWidget,
   },
   {
@@ -669,6 +675,8 @@ export const SETTINGS: SettingDef[] = [
     danger: true,
     says: Object.values(DEVICE_RESTORE),
     type: "custom",
+    // Only where a server holds the notes: elsewhere the backend in the page overwrites the restored cache at once, so nothing comes back.
+    show: () => hostKind() === "server",
     component: SqliteRestoreWidget,
   },
 

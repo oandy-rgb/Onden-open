@@ -1411,6 +1411,12 @@
    "note": "a host adapter of the browser app (copy storage, files, save loop): holds the database's files or the app's pages in the browser's storage; writes no row of the workspace",
    "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
   },
+  "hostQueue": {
+   "class": "none",
+   "seen": "static",
+   "note": "the browser worker's one queue and the work held until the request that started it has ended (browser/hostQueue.ts); the held work's own writes are listed under what starts them",
+   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
+  },
   "onHeldConnection": {
    "class": "none",
    "seen": "static",
@@ -1807,6 +1813,12 @@
    "seen": "static",
    "note": "computes the data folder's paths; writes nothing",
    "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "holdDataFolder": {
+   "class": "none",
+   "seen": "static",
+   "note": "before the database opens: one backend per data folder: listens on a local socket (Windows: a named pipe) and writes the owner-token file in it; files only, no row",
+   "notRun": "holds a real desktop data folder (files, no row); the test world has no data folder"
   },
   "recordNodeState": {
    "class": "none",

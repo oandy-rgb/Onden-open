@@ -6,7 +6,7 @@ import { getWorkspaceId } from "../../db.js";
 import { mutatePersonal, requireActor } from "../../spine/mutate.js";
 import { assertMayReachOut } from "../../spine/authority.js";
 import { resolveCurrentActor } from "../../spine/currentActor.js";
-import { drainOutbox } from "../../services/outbox.js";
+import { kickOutbox } from "../../services/outbox.js";
 import type { ActorCtx } from "../../types.js";
 import { fetchPageHtml } from "./fetch.js";
 import { getSource, assertSourceWritable, enqueueRssFetch, SOURCE_VOICES, SOURCE_DISPLAY_MODES } from "./sources.js";
@@ -188,7 +188,7 @@ router.post("/sources/:id/refresh", async (c) => {
     outboxId = await enqueueRssFetch(workspaceId, id);
     return { status: 200, body: { queued: true } };
   });
-  if (outboxId) void drainOutbox({ id: outboxId }).catch(() => null);
+  if (outboxId) kickOutbox({ id: outboxId });
   return c.json(body, status);
 });
 

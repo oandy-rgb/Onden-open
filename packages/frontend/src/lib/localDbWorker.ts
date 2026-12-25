@@ -1765,6 +1765,9 @@ async function importDatabase(data: ArrayBuffer): Promise<void> {
     }
     verifySnapshotOwner(imported);
     prepareLocalDatabase(imported);
+    // A file without a single note never replaces a copy that has notes.
+    const holdsNotes = (database: Database) => Number(database.exec("SELECT EXISTS (SELECT 1 FROM nodes)")[0]?.values[0]?.[0]) === 1;
+    if (!holdsNotes(imported) && holdsNotes(getDb())) throw new LocalDbError("backup_empty", "The file has no notes");
     // The backup replaces the queue too: every journal record so far, of any
     // session, must not replay onto it.
     applied = await everyJournalRecord();

@@ -24,7 +24,7 @@ describe("field save acknowledgement", () => {
     expect(input).toHaveValue("Draft");
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
-    expect(onSave).toHaveBeenLastCalledWith("Draft");
+    expect(onSave).toHaveBeenLastCalledWith("Draft", "Old");
   });
 
   it("keeps a custom property's draft on a terminal rejection", async () => {

@@ -1,6 +1,6 @@
 // Settings › 你的資料 › 帶到另一台裝置: the file of all notes is given only to a request that carries a ticket from a fresh confirmation
 // (the server checks it; the page gets the ticket through components/ReconfirmDialog.tsx and sends it).
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -45,6 +45,16 @@ describe("on the browser version (no password: a press of the button confirms)",
     expect(text).not.toMatch(/snapshot|ndjson|json|stamp/i);
     expect(mocks.issue).not.toHaveBeenCalled();
     expect(mocks.make).not.toHaveBeenCalled();
+  });
+
+  it("opened before the app knows there is no password, the button works once it does (it never waits for a password that does not exist)", async () => {
+    setLocalOnlyStatus(null);
+    const user = userEvent.setup();
+    render(<DeviceFileSetting />);
+    await open(user);
+    act(() => setLocalOnlyStatus({ label: "Only in this browser · saved", trouble: null, open: () => {}, signsInWithoutPassword: true }));
+    expect(screen.queryByLabelText("Your password, to confirm that it is you")).toBeNull();
+    expect((screen.getByRole("button", { name: "Make the file" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("the press asks the server for a ticket (an acknowledgement, no password) and the file is asked for with that ticket", async () => {

@@ -189,7 +189,7 @@ describe.skipIf(!isTestDatabase())("notes with two versions over a shown body: m
     await exchange(b, a);
     await exchange(a, b);
     expect(await projectionKind(a, id)).toBe("needs-decision");
-    expect((await on(a, () => refreshShownBodies(a.ws, [id], "resolve-only"))).size).toBe(0);
+    expect((await on(a, () => refreshShownBodies(a.ws, [id], "changed"))).size).toBe(0);
     expect(await projectionKind(a, id)).toBe("needs-decision");
     expect((await listed(a)).map((n) => n.note_id)).toContain(id);
     const before = await loaded(a, id);

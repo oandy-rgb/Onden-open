@@ -6,8 +6,10 @@ import type { JoinFileResult, WorkerClient } from "../lib/browserAppWorker";
 
 const mocks = vi.hoisted(() => ({
   readiness: vi.fn(), erase: vi.fn(), reload: vi.fn(), confirm: vi.fn(),
-  storage: vi.fn(), stopWaiting: vi.fn(),
+  storage: vi.fn(), stopWaiting: vi.fn(), tryFile: vi.fn(), keep: vi.fn(), take: vi.fn(),
 }));
+vi.mock("../browserApp/tryFile", () => ({ tryFile: mocks.tryFile }));
+vi.mock("../lib/broughtFile", () => ({ keepBroughtFile: mocks.keep, takeBroughtFile: mocks.take }));
 vi.mock("../lib/browserAppBridge", () => ({ eraseBrowserCopy: mocks.erase }));
 vi.mock("../lib/data", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/data")>()), reads: { workspace: { snapshotReadiness: mocks.readiness } }, deviceFileHistory: { stopWaiting: mocks.stopWaiting } }));
 vi.mock("../lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/api")>()), reloadPage: mocks.reload }));
@@ -42,6 +44,9 @@ beforeEach(() => {
   mocks.readiness.mockResolvedValue(EMPTY);
   mocks.storage.mockResolvedValue({ keeper: "browser", persistent: true, usedBytes: 1000, quotaBytes: 10 ** 12 });
   mocks.confirm.mockResolvedValue(true);
+  mocks.tryFile.mockResolvedValue(taken());
+  mocks.keep.mockResolvedValue(undefined);
+  mocks.take.mockResolvedValue(null);
   writeBringState(null);
 });
 
@@ -193,7 +198,9 @@ describe("taking the file in", () => {
     const claimsEmpty = !["join_person_not_owner", "join_no_login", "join_already_done", "join_in_progress"].includes(String(result.ok ? "" : result.error));
     expect(screen.queryByText("Nothing was kept: this device is empty again.") !== null).toBe(claimsEmpty);
     expect(readBringState()).toBe("pending");
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    // a file of another version is refused every time, so the same file is not offered again
+    const again = result.ok || result.error !== "join_data_shape" ? "Try again" : "Choose another file";
+    expect(screen.getByRole("button", { name: again })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Use this device on its own" })).toBeTruthy();
   });
 
@@ -203,14 +210,17 @@ describe("taking the file in", () => {
     const user = userEvent.setup();
     render(<BringNotes client={client} interrupted={false} onLeave={() => {}} />);
     await choose(user);
-    expect(await screen.findByText(/already has content of its own, so it can't take the file without erasing it: 3 notes, 2 in the trash, 1 tags/)).toBeTruthy();
+    expect(await screen.findByText(/already has content of its own: 3 notes, 2 in the trash, 1 tags\. Choose the file/)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/own_notes|join_/);
-    mocks.confirm.mockResolvedValueOnce(false);
-    await user.click(screen.getByRole("button", { name: "Erase everything on this device and continue" }));
     expect(mocks.erase).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Erase everything on this device and continue" }));
+    mocks.confirm.mockResolvedValueOnce(false);
+    await choose(user);
+    await waitFor(() => expect(mocks.confirm).toHaveBeenCalledTimes(1));
+    expect(mocks.erase).not.toHaveBeenCalled();
+    await choose(user);
     await waitFor(() => expect(mocks.erase).toHaveBeenCalledTimes(1));
     expect(String(mocks.confirm.mock.calls.at(-1)![0])).toMatch(/Right now that is: 3 notes, 2 in the trash, 1 tags\./);
+    expect(mocks.keep.mock.invocationCallOrder[0]).toBeLessThan(mocks.erase.mock.invocationCallOrder[0]!);
     expect(readBringState()).toBe("pending");
     expect(mocks.reload).toHaveBeenCalled();
   });
@@ -286,7 +296,59 @@ describe("a copy that is not empty when this screen opens", () => {
     mocks.readiness.mockResolvedValue(HOLDING);
     render(<BringNotes client={client} interrupted={false} onLeave={() => {}} />);
     expect(await screen.findByText(/3 notes, 2 in the trash, 1 tags/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Erase everything on this device and continue" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Choose the file from your other device…" })).toBeTruthy();
+  });
+
+  it.each([
+    ["a file of an older version", refused("join_older_file", null, 422), /made by an older version of Onden/],
+    ["a damaged file", refused("join_stamp_shape", null, 422), /Part of the copy is damaged/],
+  ] as const)("%s is refused before anything on a device with notes is erased", async (_name, result, sentence) => {
+    mocks.readiness.mockResolvedValue(HOLDING);
+    mocks.tryFile.mockResolvedValue(result);
+    const user = userEvent.setup();
+    render(<BringNotes client={client} interrupted={false} onLeave={() => {}} />);
+    await choose(user);
+    expect((await screen.findByRole("alert")).textContent).toMatch(sentence);
+    expect(screen.getByText("Nothing on this device was changed.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Keep this device as it is" })).toBeTruthy();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.keep).not.toHaveBeenCalled();
+    expect(mocks.erase).not.toHaveBeenCalled();
+    expect(join).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["cut off in the earlier versions", taken({ history: "missing", historyRefused: "join_history_file_cut" })],
+    ["stopped half way through the earlier versions", taken({ history: "arriving", historyRefused: null })],
+  ] as const)("a file whose notes read but which is %s erases nothing", async (_name, result) => {
+    mocks.readiness.mockResolvedValue(HOLDING);
+    mocks.tryFile.mockResolvedValue(result);
+    const user = userEvent.setup();
+    render(<BringNotes client={client} interrupted={false} onLeave={() => {}} />);
+    await choose(user);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/earlier versions in it could not all be read/);
+    expect(screen.getByText("Nothing on this device was changed.")).toBeTruthy();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.keep).not.toHaveBeenCalled();
+    expect(mocks.erase).not.toHaveBeenCalled();
+  });
+
+  it("a browser that cannot hold the file erases nothing", async () => {
+    mocks.readiness.mockResolvedValue(HOLDING);
+    mocks.keep.mockRejectedValue(new Error("quota"));
+    const user = userEvent.setup();
+    render(<BringNotes client={client} interrupted={false} onLeave={() => {}} />);
+    await choose(user);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/could not hold the file/);
+    expect(mocks.erase).not.toHaveBeenCalled();
+  });
+
+  it("the file held across the erase is taken in without being chosen again", async () => {
+    mocks.take.mockResolvedValue(file(hello));
+    join.mockResolvedValue(taken());
+    render(<BringNotes client={client} interrupted={false} onLeave={() => {}} />);
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1));
   });
 
   it("a backend that cannot answer leaves the choice of the file open (the join itself still refuses)", async () => {
@@ -484,7 +546,7 @@ describe("the notes came, their earlier versions did not all come", () => {
   it("the way in from Settings on such a copy never offers to erase it: it goes on with the same file", async () => {
     mocks.readiness.mockResolvedValue({ ready: false, code: "join_history_arriving", kind: null, holds: { ...NONE, own_notes: 12 } });
     const user = userEvent.setup();
-    render(<BringEntry client={client} onClose={() => {}} />);
+    render(<BringEntry onClose={() => {}} />);
     expect(await screen.findByText(/their earlier versions have not all arrived/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Erase/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Continue" }));
@@ -541,7 +603,7 @@ describe("a copy whose notes have no earlier versions", () => {
   it("the way in from Settings goes on to that screen without erasing anything", async () => {
     mocks.readiness.mockResolvedValue({ ...NO_HISTORY, holds: { ...NONE, own_notes: 12 } });
     const user = userEvent.setup();
-    render(<BringEntry client={client} onClose={() => {}} />);
+    render(<BringEntry onClose={() => {}} />);
     expect(await screen.findByText(/has no earlier versions of its notes. Continue to choose a file made on the device the notes came from/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Erase/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Continue" }));
@@ -563,26 +625,20 @@ describe("a copy whose notes have no earlier versions", () => {
 });
 
 describe("the way in from Settings while the app is open", () => {
-  it("a copy with content of its own: counts and one erase question; nothing happens before the answer", async () => {
+  it("a copy with content of its own: counts, and nothing is erased on the way in", async () => {
     mocks.readiness.mockResolvedValue(HOLDING);
-    mocks.confirm.mockResolvedValue(false);
     const user = userEvent.setup();
-    render(<BringEntry client={client} onClose={() => {}} />);
-    expect(await screen.findByText(/already has content of its own: 3 notes, 2 in the trash, 1 tags/)).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Erase everything and continue" }));
-    expect(mocks.erase).not.toHaveBeenCalled();
-    expect(readBringState()).toBeNull();
-    mocks.confirm.mockResolvedValue(true);
-    await user.click(screen.getByRole("button", { name: "Erase everything and continue" }));
+    render(<BringEntry onClose={() => {}} />);
+    expect(await screen.findByText(/already has content of its own: 3 notes, 2 in the trash, 1 tags\..*nothing is erased until you confirm/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(mocks.reload).toHaveBeenCalled());
-    expect(mocks.erase).toHaveBeenCalledTimes(1);
-    expect(String(mocks.confirm.mock.calls[0]![0])).toMatch(/everything on this device, including the trash, tags and added files/);
+    expect(mocks.erase).not.toHaveBeenCalled();
     expect(readBringState()).toBe("pending");
   });
 
   it("a copy with nothing on it is not erased: the choice is remembered and the page reloads", async () => {
     const user = userEvent.setup();
-    render(<BringEntry client={client} onClose={() => {}} />);
+    render(<BringEntry onClose={() => {}} />);
     await user.click(await screen.findByRole("button", { name: "Continue" }));
     await waitFor(() => expect(mocks.reload).toHaveBeenCalled());
     expect(mocks.erase).not.toHaveBeenCalled();
@@ -592,7 +648,7 @@ describe("the way in from Settings while the app is open", () => {
 
   it("a join that is running is said, and nothing is offered", async () => {
     mocks.readiness.mockResolvedValue({ ready: false, code: "join_in_progress" });
-    render(<BringEntry client={client} onClose={() => {}} />);
+    render(<BringEntry onClose={() => {}} />);
     expect(await screen.findByText(/already being brought to this device/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Erase|Continue/ })).toBeNull();
   });

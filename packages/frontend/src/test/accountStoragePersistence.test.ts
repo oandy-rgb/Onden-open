@@ -117,6 +117,16 @@ describe("account-owned local snapshots", () => {
     expect(await ok("getPendingWrites")).toEqual([expect.objectContaining({ body: input, idem_key: "original-key" })]);
   });
 
+  it("never lets a file without notes replace a copy that has notes", async () => {
+    await reopen(scopeA); await ok("persistBootstrap", bootstrap);
+    const empty = await ok("exportDatabase");
+    await ok("upsertNode", { id: "n", source_type: "native", node_type: "content", title: "Kept", slug: "kept", markdown: "words" });
+    await ok("flushLocalDbSync");
+    const bytes = disk.get(`db:account-v1:${scopeA}`)!;
+    expect((await rpc("importDatabase", empty)).code).toBe("backup_empty");
+    expectSameBytes(disk.get(`db:account-v1:${scopeA}`), bytes);
+  });
+
   it("refuses storage-owner changes on a live worker before reading or saving", async () => {
     await reopen(scopeA); await ok("initLocalDb");
     owner = scopeB;

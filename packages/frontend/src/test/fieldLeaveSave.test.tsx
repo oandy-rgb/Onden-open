@@ -59,7 +59,7 @@ it.each(leaves)("attribute text: typed text is saved when %s", (_name, leave) =>
   const input = screen.getByRole("textbox");
   fireEvent.focus(input); fireEvent.change(input, { target: { value: "Typed" } });
   leave(view);
-  expect(onSave).toHaveBeenCalledExactlyOnceWith("Typed");
+  expect(onSave).toHaveBeenCalledExactlyOnceWith("Typed", "Old");
 });
 
 it.each(leaves)("table cell: typed text is saved to its own row and column when %s", async (_name, leave) => {
@@ -107,7 +107,7 @@ it("attribute text, wrong note: text typed on note A goes to note A; a blur on n
   fireEvent.focus(input); fireEvent.change(input, { target: { value: "typed on A" } });
   // A keyboard note switch: the same box, still focused, now belongs to note B.
   rerender(field("note-b", "B text", saveB));
-  expect(saveA).toHaveBeenCalledExactlyOnceWith("typed on A");
+  expect(saveA).toHaveBeenCalledExactlyOnceWith("typed on A", "A text");
   expect(screen.getByRole("textbox")).toHaveValue("B text");
   fireEvent.blur(screen.getByRole("textbox"));
   hide();

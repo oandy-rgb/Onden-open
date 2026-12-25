@@ -25,6 +25,11 @@ describe("resolveBodyConflict", () => {
     expect(resolveBodyConflict("買豆漿\nx\n買豆漿\n", region, "other")).toBeNull();
   });
 
+  // the empty text stands everywhere: looking for it must answer "cannot tell", not run for ever and take the tab with it
+  it("gives up on a place nothing marks: no kept text and no line around it", () => {
+    expect(findKeptText("A\nB\n", { base: "x", incoming: "", current: "y", before: "", after: "" })).toBeNull();
+  });
+
   it("handles the body's first and last lines, and kept text that was a deletion", () => {
     const last: BodyConflictRegion = { base: "B", incoming: "B1", current: "B2", before: "A\n", after: "" };
     expect(resolveBodyConflict("A\nB1", last, "both")).toBe("A\nB1\nB2");

@@ -50,7 +50,7 @@ import { SHELL_EMPTY_CHECKS, SNAPSHOT_SPECS, snapshotSpec, wholeWorkspace, type 
 import { SYSTEM_EXTERNAL_ID_SQL } from "./systemActor.js";
 import { systemActorFor } from "./systemJobs.js";
 import { SYNC_DATA_SHAPE_VERSION, mergeRulesOfShapes } from "./syncDataShape.js";
-import { partsProblem, genProblem } from "./stampParts.js";
+import { partsProblem, genProblem, madeBeforeSecondGeneration } from "./stampParts.js";
 import { outerSealingProblem, sealedTextProblem, sealedValuesProblem, spaceSealingProblem, shreddedKeyProblem } from "./spaceSealing.js";
 import { deriving, receivedDerivation } from "./receivedDerivation.js";
 import { HISTORY_LABEL, assertContentCameWithIt, basesNamedBy, checkHistoryItems, contentsBroughtBy, headsNamingBases, storeBases, notesNamedBy, receivedHistoryDigests, tieBases, writeBundleHistory, writeHistoryItems,
@@ -172,8 +172,9 @@ async function shellIsEmpty(workspaceId: string): Promise<{ empty: true } | { em
  *  (`of` names the check by its code), so "what makes a database not empty" and "what a join deletes" are one definition and the install's own rows are in neither. */
 export type JoinRemoval = { own_notes: number; trash: number; own_tags: number; spaces: number; files: number; prefs: number };
 const REMOVAL_COUNTS: { key: keyof JoinRemoval; of: string; and?: () => string }[] = [
-  { key: "own_notes", of: "own_notes", and: () => liveNodeSql() },
-  { key: "trash", of: "own_notes", and: () => `NOT (${liveNodeSql()})` },
+  // As the person counts them: a task in a note (a hidden child of it) is part of that note, and the trash holds what 「最近刪除」 lists (no hidden notes).
+  { key: "own_notes", of: "own_notes", and: () => `${liveNodeSql()} AND NOT (hidden AND parent_id IS NOT NULL)` },
+  { key: "trash", of: "own_notes", and: () => `NOT (${liveNodeSql()}) AND hidden = false` },
   { key: "own_tags", of: "own_tags" },
   { key: "spaces", of: "spaces" },
   { key: "files", of: "files" },
@@ -478,7 +479,7 @@ async function checkPage(page: StampedPage, join: JoinRow, local: string, spaces
   const parts = partsProblem(page.items.flatMap(stampsOf));
   if (parts) throw refuse(parts.kind === "clash" ? "join_stamp_conflict" : "join_stamp_shape", parts.why);
   const gens = genProblem(page.items.flatMap(stampsOf));
-  if (gens) throw refuse("join_stamp_shape", gens);
+  if (gens) throw refuse(madeBeforeSecondGeneration(page.items.flatMap(stampsOf)) ? "join_older_file" : "join_stamp_shape", gens);
   const held = await storedPartsClash(page.workspaceId, page.items.flatMap(stampsOf));
   if (held) throw refuse("join_stamp_conflict", held);
   return readings;
@@ -1170,7 +1171,12 @@ async function takeBundleHistory(workspaceId: string, history: readonly HistoryI
   if (taken === null || history.length === 0) return { ...NO_HISTORY, heldBack: {} };
   const stored = Object.fromEntries((await snapshotRows<{ origin: string; n: string | null }>(
     `SELECT origin, have ->> $2 AS n FROM sync_origins WHERE workspace_id = $1`, [workspaceId, HISTORY_LABEL])).rows.map((r) => [r.origin, Number(r.n ?? 0)] as const));
-  return writeBundleHistory(workspaceId, history, await notesHeldHere(workspaceId, notesNamedBy(history)), taken, stored, brought);
+  const named = notesNamedBy(history);
+  const written = await writeBundleHistory(workspaceId, history, await notesHeldHere(workspaceId, named), taken, stored, brought);
+  const derivation = receivedDerivation();
+  if (!derivation) throw noDerivation();
+  await deriving("the text shown after receiving its versions", named, () => derivation.afterHistory(workspaceId, named));
+  return written;
 }
 
 /** The refusals of a bundle against what this node holds of its sender and of the origins it names (inside the caller's transaction, before anything of it is written):

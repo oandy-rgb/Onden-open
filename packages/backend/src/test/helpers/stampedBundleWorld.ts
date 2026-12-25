@@ -534,20 +534,22 @@ async function writeOtherRow(peer: Peer, rng: Rng, mine: Note[], only?: (typeof 
 
 /** Three nodes A, B, C holding one workspace: A is the source world (`markWorld`), B and C joined from A's snapshot, each admits the other two as senders, every module
  *  on. The nodes are pushed onto `open` for the caller to close. `secretNote`: a note of a space the owner is not a member of (what a bundle withholds). */
-export async function threePeers(open: RealNode[]): Promise<Peer[] & { secretNote?: string }> {
-  const [na, nb, nc] = [await openNode("a"), await openNode("b"), await openNode("c")];
-  open.push(na, nb, nc);
-  const world = await buildSourceWorld(na);
-  const a = peerOf("A", na, world);
-  await markWorld(a);
-  const cap = await capture(na, world, 12_000);
-  await fillFrom(nb, world, cap);
-  await fillFrom(nc, world, cap);
-  const b = peerOf("B", nb, world), c = peerOf("C", nc, world);
-  for (const [x, y] of [[a, b], [a, c], [b, a], [b, c], [c, a], [c, b]] as const) await admit(x, y);
-  for (const p of [a, b, c]) await onNode(p.node, () => setModulesOn(p.ws, null));
-  return Object.assign([a, b, c], { secretNote: world.secretNote });
+export async function manyPeers(open: RealNode[], count: number): Promise<Peer[] & { secretNote?: string }> {
+  const nodes: RealNode[] = [];
+  for (const name of ["a", "b", "c", "d"].slice(0, count)) nodes.push(await openNode(name));
+  open.push(...nodes);
+  const world = await buildSourceWorld(nodes[0]!);
+  const first = peerOf("A", nodes[0]!, world);
+  await markWorld(first);
+  const cap = await capture(nodes[0]!, world, 12_000);
+  for (const node of nodes.slice(1)) await fillFrom(node, world, cap);
+  const peers = [first, ...nodes.slice(1).map((node, i) => peerOf("BCD"[i]!, node, world))];
+  for (const x of peers) for (const y of peers) if (x !== y) await admit(x, y);
+  for (const p of peers) await onNode(p.node, () => setModulesOn(p.ws, null));
+  return Object.assign(peers, { secretNote: world.secretNote });
 }
+
+export const threePeers = (open: RealNode[]): Promise<Peer[] & { secretNote?: string }> => manyPeers(open, 3);
 
 /** A bundle from `from` for `to`: what `to` holds is asked of `to`, the bundle is read on `from`, and goes through JSON as it would on the wire. */
 export async function bundleFor(from: Peer, to: Peer, options: { pageBytes?: number } = {}): Promise<ChangeBundle> {

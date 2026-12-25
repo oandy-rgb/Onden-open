@@ -16,6 +16,7 @@ export type { NoteRescue } from "./dbDismiss.js";
 export { rescuesOfDeadNotes, setAsideRescue } from "./dbDismiss.js";
 export type { SkewGate, Stamp } from "./unit.js";
 export { compareStamps } from "./unit.js";
+export type { Unit } from "./unit.js";
 export { GENESIS_STAMP_ORIGIN, conflictsOf, winnerOf } from "./unit.js";
 // what a note shows of its body unit, a view of its heads (services/shownBody.ts is the caller: the one writer of the projection; readUnit is listed above)
 export type { AnchorFact, BodyMergeFn, BodyResolution } from "./body.js";

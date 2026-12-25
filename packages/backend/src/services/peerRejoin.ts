@@ -20,7 +20,8 @@
 // each live note's id, title and the text the owner sees of it (services/shownBody.ts), as the owner read them. It sits beside the database, which holds the
 // same text, so it protects nothing less. Why not "only what was not sent yet": that cannot be told from `have` (§3.5, review 2 point 9).
 // WHY THE DESKTOP'S ENTRY AND NOT THIS PROCESS SWAPS THE DATABASE: PGlite holds the folder open while the backend runs; the entry runs before it opens it.
-// The marker (`rejoin-requested.json`) is written last and durably: a crash before it leaves this computer as it was, with a list nobody reads.
+// The request (`rejoin-asked.json`) is written last and durably. It clears nothing by itself: the shell turns it into the marker the entry obeys only once
+// the window has closed, and drops it when the owner chose 「留下」 (rejoin.mjs settleRejoin). Stopped before that, this computer stays as it was.
 
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -42,8 +43,8 @@ const refuse = (status: RefusalStatus, code: string, message: string) => new Rej
 const OWNER_ONLY = "only the owner of this computer's notes joins it again";
 const moved = () => refuse(409, "peer_difference_moved", "that note is on this computer now: look at both texts again");
 
-/** The file the desktop's backend entry looks for before the backend starts (packages/desktop/src/rejoin.mjs REJOIN_MARKER: the same name). */
-const REJOIN_MARKER = "rejoin-requested.json";
+/** The request the desktop shell settles (packages/desktop/src/rejoin.mjs REJOIN_ASKED: the same name). */
+const REJOIN_ASKED = "rejoin-asked.json";
 const KEPT_DIR = "rejoin";
 const KEPT_PREFIX = "kept-";
 const REVIEWED_SUFFIX = ".reviewed.json";
@@ -96,7 +97,7 @@ export async function leaveForRejoin(actor: ActorCtx): Promise<{ reopen: true; k
   mkdirSync(join(root, KEPT_DIR), { recursive: true, mode: 0o700 });
   const file = `${KEPT_PREFIX}${keptAt.replace(/[-:.]/g, "")}.json`;
   keepOnDisk(join(root, KEPT_DIR, file), JSON.stringify({ keptAt, notes } satisfies KeptList));
-  keepOnDisk(join(root, REJOIN_MARKER), JSON.stringify({ askedAt: keptAt, kept: file }));
+  keepOnDisk(join(root, REJOIN_ASKED), JSON.stringify({ askedAt: keptAt, kept: file }));
   log.info("peer", "this computer will be cleared at its next start to join again", { keptNotes: notes.length });
   return { reopen: true, keptNotes: notes.length };
 }

@@ -12,7 +12,7 @@ import { receiveChangeBundle, resumeChangeBundles } from "../spine/stampedImport
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { makeRng } from "./helpers/distSim/rng.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
-import { seedFrom } from "./helpers/propsConfig.js";
+import { fixedCase, seedFrom } from "./helpers/propsConfig.js";
 import { exchange, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
 import { sha256Hex } from "../utils.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
@@ -61,7 +61,7 @@ async function sameAnswerEverywhere(peers: Peer[], id: string): Promise<{ comput
   return { computed: bySet.size, shared: [...bySet.values()].filter((r) => r.length > 1).length, reasons };
 }
 
-describe.skipIf(!isTestDatabase())("the view of two heads is replayed beside the merge people see", () => {
+describe.skipIf(!isTestDatabase())("the view of two heads is set beside what the paragraph merge would give", () => {
   it("edits of different paragraphs: both nodes get the same text as the view, in either order", async () => {
     const { a, b, id } = await world();
     await save(a, id, (t) => t.replace("First paragraph.", "First, by A."));
@@ -78,7 +78,7 @@ describe.skipIf(!isTestDatabase())("the view of two heads is replayed beside the
     expect(await on(a, () => bodyShadowReport())).toContain("存檔合併 0 次");
   }, 600_000);
 
-  it("several saves on each side: the view does not merge them, the replay does, the same on both, counted apart", async () => {
+  it("several saves on each side: the view does not merge them, the paragraph merge does, the same on both, counted apart", async () => {
     const { a, b, id } = await world();
     await save(a, id, (t) => t.replace("First paragraph.", "First, by A."));
     await save(a, id, (t) => t.replace("First, by A.", "First, by A, twice."));
@@ -103,7 +103,7 @@ describe.skipIf(!isTestDatabase())("the view of two heads is replayed beside the
     await exchange(b, a);
     const view = await loaded(a, id);
     for (const p of [a, b]) await shadow(p);
-    expect(await rowsOn(a, id)).toMatchObject([{ outcome: "computed", same: false, same_block: true, jia_conflict: true }]);
+    expect(await rowsOn(a, id)).toMatchObject([{ outcome: "computed", same: true, same_block: true, jia_conflict: true }]);
     expect(await sameAnswerEverywhere([a, b], id)).toEqual({ computed: 1, shared: 1, reasons: [] });
     expect(await loaded(a, id)).toBe(view);
     await on(a, async () => (await import("../services/shownBody.js")).refreshShownBodies(a.ws, [id]));
@@ -112,8 +112,11 @@ describe.skipIf(!isTestDatabase())("the view of two heads is replayed beside the
 
   it("a missing edit record is a reason code; a node that runs its pass late gets the same answer as one that ran it at once", async () => {
     const { a, b, c, id } = await world();
+    // two saves on each side: the heads name different bases, so the edit log is what traces them back
     await save(a, id, (t) => t.replace("First paragraph.", "First, by A."));
+    await save(a, id, (t) => t.replace("First, by A.", "First, by A, twice."));
     await save(b, id, (t) => t.replace("Third paragraph.", "Third, by B."));
+    await save(b, id, (t) => t.replace("Third, by B.", "Third, by B, twice."));
     await exchange(a, b);
     await exchange(b, a);
     await exchange(b, c);
@@ -127,7 +130,7 @@ describe.skipIf(!isTestDatabase())("the view of two heads is replayed beside the
     expect((await rowsOn(c, id))[0]).toMatchObject({ outcome: "chain_broken", yi_hash: null });
     // put back for the ending every bundle test has (a full resend must change nothing)
     await on(c, () => q(`INSERT INTO note_body_edits SELECT * FROM jsonb_populate_record(NULL::note_body_edits, $1::jsonb)`, [JSON.stringify(lost)]));
-    expect((await rowsOn(b, id))[0]).toMatchObject({ outcome: "computed", yi_hash: (await rowsOn(a, id))[0]!.yi_hash });
+    expect((await rowsOn(b, id))[0]).toMatchObject({ outcome: "not_merged", yi_hash: (await rowsOn(a, id))[0]!.yi_hash });
   }, 600_000);
 
   it("a bundle cut in the middle: nothing is computed while it is coming in, and the same answer once it is in", async () => {
@@ -153,8 +156,7 @@ describe.skipIf(!isTestDatabase())("the view of two heads is replayed beside the
     expect(await sameAnswerEverywhere([a, b], id)).toEqual({ computed: 1, shared: 1, reasons: [] });
   }, 600_000);
 
-  it("random histories on two and three nodes, exchanged in random order: one set of heads, one answer", async () => {
-    const seed = seedFrom("SHADOW_HEADS_SEED");
+  async function oneAnswerPerSetOfHeads(seed: number): Promise<void> {
     let computed = 0, shared = 0;
     for (let round = 0; round < 3; round++) {
       for (const n of open.splice(0)) await n.close();
@@ -163,6 +165,15 @@ describe.skipIf(!isTestDatabase())("the view of two heads is replayed beside the
       const w = await world(text);
       const peers = round === 0 ? [w.a, w.b] : [w.a, w.b, w.c];
       const paragraphs = [0, 1, 2, 3];
+      // once in every run: two nodes write apart and hear each other, so there is a set of heads that two nodes work out. The draw alone may give none.
+      if (round === 0) {
+        await save(w.a, w.id, (t) => t.replace("Paragraph 0 stays.", "First0 Paragraph 0 stays."));
+        await save(w.b, w.id, (t) => t.replace("Paragraph 1 stays.", "First1 Paragraph 1 stays."));
+        await exchange(w.a, w.b);
+        await exchange(w.b, w.a);
+        await shadow(w.a);
+        await shadow(w.b);
+      }
       for (let step = 0; step < 14; step++) {
         const p = rng.pick(peers);
         if (rng.chance(0.55)) {
@@ -186,7 +197,13 @@ describe.skipIf(!isTestDatabase())("the view of two heads is replayed beside the
     }
     expect(computed, `SHADOW_HEADS_SEED=${seed}`).toBeGreaterThan(0);
     expect(shared, `SHADOW_HEADS_SEED=${seed}`).toBeGreaterThan(0);
-  }, 900_000);
+  }
+
+  it("random histories on two and three nodes, exchanged in random order: one set of heads, one answer",
+    () => oneAnswerPerSetOfHeads(seedFrom("SHADOW_HEADS_SEED")), 900_000);
+
+  it("the history of seed 1306292044 again, which drew no two writers apart",
+    () => oneAnswerPerSetOfHeads(fixedCase(1306292044, "a history whose draw alone made no set of heads")), 900_000);
 
   it("a record that cannot be written leaves the receive as it is", async () => {
     const { a, b, id } = await world();

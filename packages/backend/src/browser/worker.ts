@@ -7,7 +7,7 @@
 // env.ts and hostSetup.ts first: they set what db.ts, config.ts and requestContext.ts read at import time.
 import { BROWSER_APP_PLACE_PARAM, parseLocalPlace } from "@onden/markdown/contract";
 import "./env.js";
-import { workerQueue as queue } from "./hostSetup.js";
+import { hostQueue, workerQueue as queue } from "./hostSetup.js";
 import { nextTurn, useJobRunner } from "../backgroundJobs.js";
 import type { BridgeRequest, BridgeSaveState, FromWorker, ToWorker } from "@onden/markdown";
 import { DEVICE_FILE_EMPTY_PARAM, DEVICE_FILE_PATH } from "@onden/markdown/contract";
@@ -66,8 +66,9 @@ const forceIndexedDb = workerParams.get("store") === "indexeddb";
 const temporary = workerParams.get(BROWSER_APP_TEMP_PARAM) === "1";
 // `?empty=1`: this page is opened to take a file from another device. A first open then makes no sample notes (a copy with
 // notes of its own is refused by services/stampedJoin.ts) and saves its empty copy at once, so a page that is killed
-// half way reopens as that empty copy and not as a first open.
-const startEmpty = workerParams.get(DEVICE_FILE_EMPTY_PARAM) === "1" && !temporary;
+// half way reopens as that empty copy and not as a first open. With `?temp=1` it is the trial of a file (frontend
+// browserApp/tryFile.ts): empty, in memory, and what it takes in counts as taken because nothing of it is meant to be kept.
+const startEmpty = workerParams.get(DEVICE_FILE_EMPTY_PARAM) === "1";
 // the page offers a join: while its copy is still empty nothing is made on its own, the samples included (services/stampedJoin.ts, the head of that file)
 if (startEmpty) offerJoinHere(() => true);
 const storeReady = openSnapshotStore(temporary ? "none" : forceIndexedDb ? "indexeddb" : undefined);
@@ -205,10 +206,11 @@ async function boot() {
   const noteWrites = async () => { if (!suspect) await saveLoop.afterJob(); };
   // a background job's writes are saved like a request's (saveLoop.ts savingJobRunner)
   useJobRunner(savingJobRunner(queue, { afterJob: noteWrites }));
+  hostQueue.onHeldDone(noteWrites);
 
   let seeded = await sampleNotesState();
   let welcome: string | null = null;
-  if (temporary) {
+  if (temporary && !startEmpty) {
     welcome = await startTemporarySession((request) => session.fetchAsLocalUser(request), session.origin, workerParams.get(BROWSER_APP_LANG_PARAM) ?? "");
   } else if (firstOpen && !seeded && !joinOfferedHere()) {
     // a first open is the packaged database, empty by construction: offered here means waiting (services/stampedJoin.ts)
@@ -299,6 +301,7 @@ const RESTORE_WAIT_MS = 10 * 60_000;
 let restoreRelay: RestoreRelay | undefined;
 const restoreRelayOf = (running: Running): RestoreRelay => (restoreRelay ??= createRestoreRelay({
   saveLoop: running.saveLoop,
+  startHeld: hostQueue.startHeld,
   waitForRestore,
   onNoJob: () => log.warn("browser", "a restore answer named no job; its end is not waited for"),
 }));
@@ -422,7 +425,7 @@ async function answer(running: Running, message: BridgeRequest): Promise<void> {
     post({ t: "head", id, status, statusText: response.statusText, headers: answered.headers });
     if (data.byteLength) post({ t: "chunk", id, data }, [data]);
     post({ t: "end", id });
-      // A restore keeps working after it answered "started" (services/backupRestoreJobs.ts runs it on its own).
+      // A restore keeps working after it answered "started": its job is held until now (hostQueue.ts) and started here.
       // The browser app runs one thing at a time, so the queue is held until it is done: a request in the middle of
       // its batches would share its transaction. The page's progress polls wait behind it and are answered at the end.
       // The page's progress poll waits behind this job, so it hears "done" only when the browser has the notes.
@@ -488,7 +491,7 @@ async function joinFile(running: Running, id: number, file: Blob): Promise<void>
       await running.saveLoop.afterJob();
       await running.saveLoop.flushInJob();
       const state = running.saveLoop.state();
-      const kept = memoryIsStored(state);
+      const kept = temporary || memoryIsStored(state);
       stored = kept;
       // why it was not kept, for the words only: no copy at all here (a private window, site data blocked) or a write the browser refused (full, or blocked)
       const notKept = state.store === "none" ? "no-storage" : "write-failed";

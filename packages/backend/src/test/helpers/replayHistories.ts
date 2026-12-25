@@ -3,7 +3,9 @@
 // character only once, so a test can say which characters must be in a result and in what order, whatever rule breaks the ties;
 // `wideHistory` writes what real use does (many writers, long offline branches, Markdown, undo…), for comparing implementations with each other.
 import { applyBodyEditOps, type BodyEditOp } from "../../spine/bodyEditOps.js";
-import { replayMerge, type ReplayEdit } from "../../services/bodyReplay/index.js";
+import { replayMerge } from "../../services/bodyReplay/index.js";
+
+type ReplayEdit = Parameters<typeof replayMerge>[0]["edits"][number];
 
 export type Written = ReplayEdit & {
   /** The text the writer had, and what they made of it. */

@@ -25,6 +25,7 @@
 //   • IndexedDB "database" holds bytes typed gzip that are not gzip: the older start fails loading them. The image is under
 //     "image", written in the same transaction as the tombstone.
 
+import { flushTo, writeAll, type SyncAccessHandle } from "./accessHandle.js";
 import { idbCommitted, idbRequest } from "./idb.js";
 import { crc32, decodeChanges, decodeOne, encodeChange, type ChangeRecord, type FileChange } from "./fileFormats.js";
 import type { DatabaseImage } from "./databaseFiles.js";
@@ -94,16 +95,6 @@ type LegacyPointer = { slot: Slot; bytes: number; type: string; meta?: Partial<C
 type Pointer = { count: number; slot: Slot; bytes: number; type: string; generation: number; meta: CopyMeta };
 const metaOf = (saved: { meta?: Partial<CopyMeta> } | undefined): CopyMeta => ({ ...NO_META, ...saved?.meta });
 
-// Not in the Node typings the backend is checked with; the worker runtime has them.
-type SyncAccessHandle = {
-  getSize(): number;
-  truncate(size: number): void;
-  read(data: Uint8Array, options: { at: number }): number;
-  write(data: Uint8Array, options: { at: number }): number;
-  flush(): void;
-  close(): void;
-};
-
 /** The OPFS directory the store keeps its files in: just the calls used, so a test can hand in a fake one. */
 export type StoreDirectory = {
   getFileHandle(name: string, options?: { create?: boolean }): Promise<{ getFile(): Promise<Blob>; createSyncAccessHandle(): Promise<SyncAccessHandle> }>;
@@ -119,12 +110,6 @@ async function openDirectory(): Promise<StoreDirectory> {
 async function withHandle<T>(directory: StoreDirectory, name: string, use: (handle: SyncAccessHandle) => T): Promise<T> {
   const handle = await (await directory.getFileHandle(name, { create: true })).createSyncAccessHandle();
   try { return use(handle); } finally { handle.close(); }
-}
-
-function writeAll(handle: SyncAccessHandle, bytes: Uint8Array, at: number): number {
-  let done = 0;
-  while (done < bytes.byteLength) done += handle.write(bytes.subarray(done), { at: at + done });
-  return at + done;
 }
 
 /** A file's bytes, or undefined when there is no such file. Any other failure is thrown: a pointer that could not be READ is not a
@@ -178,7 +163,7 @@ const isTombstone = async (directory: StoreDirectory): Promise<boolean> => {
 export async function createOpfsStore(directory?: StoreDirectory): Promise<SnapshotStore> {
   const dir = directory ?? (await openDirectory());
   // Prove file writing works here (some engines expose the directory but refuse sync handles): a throwaway file.
-  await withHandle(dir, "probe", (handle) => { writeAll(handle, new Uint8Array([1]), 0); handle.flush(); });
+  await withHandle(dir, "probe", (handle) => flushTo(handle, writeAll(handle, new Uint8Array([1]), 0)));
   await dir.removeEntry("probe").catch(() => {});
 
   /** The current pointer and which pointer file holds it (undefined: none, or only a legacy copy). */
@@ -217,7 +202,7 @@ export async function createOpfsStore(directory?: StoreDirectory): Promise<Snaps
     if (tombstoned) return;
     if (legacy?.from === LEGACY_POINTER) {
       const kept = legacy.bytes;
-      await withHandle(dir, LEGACY_KEPT, (handle) => { handle.truncate(0); writeAll(handle, kept, 0); handle.flush(); });
+      await withHandle(dir, LEGACY_KEPT, (handle) => { handle.truncate(0); flushTo(handle, writeAll(handle, kept, 0)); });
     }
     // Over the old pointer in place, without cutting the file first, as one write of one 512-byte sector padded with spaces
     // (JSON allows them): `current` is never empty or shorter than before, so an older app reads either its own pointer
@@ -225,7 +210,7 @@ export async function createOpfsStore(directory?: StoreDirectory): Promise<Snaps
     // case left (then the older app takes `current` for nothing), and this version mends it at its next image.
     const text = JSON.stringify(TOMBSTONE_POINTER);
     const padded = new TextEncoder().encode(text.padEnd(Math.max(TOMBSTONE_BYTES, legacy?.bytes.byteLength ?? 0), " "));
-    await withHandle(dir, LEGACY_POINTER, (handle) => { writeAll(handle, padded, 0); handle.flush(); });
+    await withHandle(dir, LEGACY_POINTER, (handle) => { flushTo(handle, writeAll(handle, padded, 0)); });
     tombstoned = true;
     if (legacy) legacy = { ...legacy, from: LEGACY_KEPT };
   }
@@ -266,7 +251,7 @@ export async function createOpfsStore(directory?: StoreDirectory): Promise<Snaps
           imageFile.truncate(0);
           let at = 0;
           for (const part of image.parts) at = writeAll(imageFile, part, at);
-          imageFile.flush();
+          flushTo(imageFile, at);
         } finally {
           imageFile.close();
         }
@@ -274,7 +259,7 @@ export async function createOpfsStore(directory?: StoreDirectory): Promise<Snaps
         const count = (current?.pointer.count ?? 0) + 1;
         const pointer: Pointer = { count, slot, bytes: image.bytes, type: TAR, generation: count, meta };
         const file = current?.file === POINTERS[0] ? POINTERS[1] : POINTERS[0];
-        await withHandle(dir, file, (handle) => { handle.truncate(0); writeAll(handle, new TextEncoder().encode(pointerText(pointer)), 0); handle.flush(); });
+        await withHandle(dir, file, (handle) => { handle.truncate(0); flushTo(handle, writeAll(handle, new TextEncoder().encode(pointerText(pointer)), 0)); });
         current = { pointer, file };
         recordsEnd = 0;
         nextSeq = 1;
@@ -292,8 +277,7 @@ export async function createOpfsStore(directory?: StoreDirectory): Promise<Snaps
         const record = encodeChange(change, meta, current.pointer.generation, nextSeq);
         await withHandle(dir, RECORDS[current.pointer.slot], (handle) => {
           if (cutTail) handle.truncate(recordsEnd);
-          writeAll(handle, record, recordsEnd);
-          handle.flush();
+          flushTo(handle, writeAll(handle, record, recordsEnd));
         });
         cutTail = false;
         recordsEnd += record.byteLength;

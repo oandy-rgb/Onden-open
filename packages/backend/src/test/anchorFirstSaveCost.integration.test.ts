@@ -10,7 +10,7 @@ import { withRequestDevice } from "../requestContext.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { stampTransaction } from "../spine/stamps.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { awaitCountsOfEveryConnection } from "./helpers/statisticsOfEveryConnection.js";
+import { awaitCountsOfEveryConnection, stopAutovacuum } from "./helpers/statisticsOfEveryConnection.js";
 import { buildSourceWorld, makeCaller, openNode } from "./helpers/stampedWorld.js";
 import { awaitAllDispatchers, inflightNodeIds } from "../services/dispatcherQueue.js";
 
@@ -42,7 +42,7 @@ async function firstSave(n: number, line?: (i: number) => string): Promise<Cost 
                SELECT $1, 'manual', 'content', 'filler ' || g, 'filler-' || g, 'body ' || g, $2 FROM generate_series(1, 2000) g`, [world.ws, world.spaceA]);
     })));
     await awaitAllDispatchers();
-    await q(`ANALYZE`);
+    await stopAutovacuum(); await q(`ANALYZE`);
     const start = await rowsRead();
     const per = async () => new Map((await q<{ t: string; s: string; i: string; n: string }>(`SELECT relname AS t, seq_tup_read::text AS s, COALESCE(idx_tup_fetch,0)::text AS i, seq_scan::text AS n FROM pg_stat_user_tables`)).rows.map((r) => [r.t, [Number(r.s), Number(r.i), Number(r.n)]] as const));
     const before = process.env.ONDEN_SAVE_COST_TABLES === "1" ? await per() : new Map();

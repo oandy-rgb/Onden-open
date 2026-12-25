@@ -15,7 +15,7 @@ runs:
         docker run -d --name onden-pg -p 5432:5432 \
           -e POSTGRES_DB=onden -e POSTGRES_USER=onden -e POSTGRES_PASSWORD=onden \
           -v "$PWD/packages/backend/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro" \
-          onden-postgres postgres -c shared_preload_libraries='pg_stat_statements'
+          onden-postgres postgres -c shared_preload_libraries='pg_stat_statements' -c max_connections=300
         for i in $(seq 1 60); do
           if docker exec onden-pg pg_isready -h 127.0.0.1 -U onden -d onden >/dev/null 2>&1; then ready=1; break; fi
           sleep 2

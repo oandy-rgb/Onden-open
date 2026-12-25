@@ -323,6 +323,7 @@ describe("room", () => {
       const per = ROOM_LIMITS.batchSections / 2 - 10;
       // three batches fill one stretch past its limit; the fourth finds it full
       for (let n = 0; n < 4; n++) {
+        collabWork.clear(); // (this test is about what is not stored: on a loaded machine these batches take more than the person's share of a second)
         expect(room.submit(a.member.client_id, version, [scattered(len, per, n)])).toMatchObject({ ok: true });
         len += per; version++;
       }

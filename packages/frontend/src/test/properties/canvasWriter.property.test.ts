@@ -67,7 +67,7 @@ import { applyCardPatch, applySectionPatch, canonCard, canonSection, canvasWorld
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
 
 bindAccountStorage("u", "");
-world.makeApiError = (status) => new ApiError(status, JSON.stringify({ error: "x" }));
+world.makeApiError = (status, body) => new ApiError(status, JSON.stringify(body ?? { error: "x" }));
 
 const NOTE_IDS = ["n0", "n1", "n2"];
 /** A run is a few dozen microtask-heavy writes; scale the timeout with the run count. */

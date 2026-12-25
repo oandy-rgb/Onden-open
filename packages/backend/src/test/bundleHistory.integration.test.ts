@@ -117,6 +117,8 @@ const editsThatDoNotReplay = (p: Peer): Promise<string[]> => onNode(p.node, asyn
      FROM note_body_edits e WHERE e.workspace_id = $1`, [p.ws])).rows
   .filter((r) => { const out = r.parent === null ? null : applyBodyEditOps(r.parent, r.ops); return out === null || (r.lands === "exact" && out !== r.made); }).map((r) => r.k));
 
+/** A test's seam throws it: the process died there. */
+class Killed extends Error {}
 const chunksWanted = (w: readonly unknown[]): number => w.length;
 const codeOf = async (p: Promise<unknown>): Promise<string> => p.then(() => "ok", (e: { code?: string }) => e.code ?? String(e));
 const through = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
@@ -839,7 +841,6 @@ describe.skipIf(!isTestDb)("a version of an earlier generation of its note is ne
 // A bundle taken in segments through the inbox (spine/stampedImport.ts receiveChangeBundle) carries its versions the same way: each page keeps them beside its rows, they
 // are taken after every segment of rows, and what the node holds moves only once they are written (review of PR #2327, must-fix 1).
 describe.skipIf(!isTestDb)("a bundle taken in segments carries its versions, and a process that dies half way goes on", () => {
-  class Killed extends Error {}
   it("several pages of versions, killed after the first history row: the history number has not moved; resumed: every version is in and the number moves", async () => {
     const { receiveChangeBundle, resumeChangeBundles } = await import("../spine/stampedImport.js");
     const { a, others: [b] } = await peers(["B"]);
@@ -881,6 +882,110 @@ describe.skipIf(!isTestDb)("a bundle taken in segments carries its versions, and
 });
 
 // A node restored from a backup takes a new id (migration 213); what it minted under its former id it still holds, and sends (review of PR #2327, must-fix 4).
+// The browser version over the drawings' threshold keeps the text history only (history_scope `body`): what it has taken and left out it does not ask for again
+describe.skipIf(!isTestDb)("a device that keeps the text history only is not sent every version again", () => {
+  /** A with a text note and a drawing, each with earlier versions; B (and `others`) joined with the notes only, B as the browser version keeps the text history only. */
+  async function textOnlyWorld(others: string[] = []) {
+    const { a, world } = await peers([]);
+    const sketch = await noteWithSaves(a, "sketch", 0);
+    for (const n of [1, 2, 3]) await callOn(a, "PUT", `/api/nodes/${sketch}/attributes/ink_data`, { value: JSON.stringify({ v: 1, strokes: [{ id: `s${n}`, points: [[n, n], [n + 1, n + 2]] }] }) });
+    await noteWithSaves(a, "text", 3);
+    const cap = await capture(a.node, world);
+    const join = async (name: string) => {
+      const node = await openNode(name.toLowerCase()); open.push(node);
+      await fillFrom(node, world, cap, { rowsOnly: true });
+      const p = peerOf(name, node, world);
+      await onNode(node, () => setModulesOn(p.ws, null));
+      return p;
+    };
+    const b = await join("B");
+    setEnvironment({ ONDEN_BROWSER_APP: "1" });
+    try { expect(await onNode(b.node, () => historyByBundles(world.ws))).toBe(true); } finally { setEnvironment({ ONDEN_BROWSER_APP: "" }); }
+    expect((await onNode(b.node, () => joinProgress(world.ws)))!.historyScope).toBe("body");
+    const rest: Peer[] = [];
+    for (const name of others) {
+      const p = await join(name);
+      expect(await onNode(p.node, () => historyByBundles(world.ws))).toBe(true);
+      rest.push(p);
+    }
+    const all = [a, b, ...rest];
+    for (const x of all) for (const y of all) if (x !== y) await admit(x, y);
+    return { a, b, others: rest, aId: await nodeIdOf(a) };
+  }
+  const sizeOfHistory = (b: ChangeBundle) => ({ items: b.history.length, bytes: Buffer.byteLength(JSON.stringify(b.history)) });
+  const inkKeys = async (p: Peer) => (await keysOf(p)).filter((k) => k.includes("/ink_data/")).sort();
+  const textKeys = async (p: Peer) => (await keysOf(p)).filter((k) => k.includes("/body/")).sort();
+
+  it("the second exchange sends no version again (items and bytes), and new writes still come", async () => {
+    const { a, b } = await textOnlyWorld();
+    const first = await bundleFor(a, b);
+    await take(b, first);
+    expect(await textKeys(b)).toEqual(await textKeys(a));
+    expect(await inkKeys(b)).toEqual([]);
+    const second = await bundleFor(a, b);
+    console.log(`[text-only exchange] first ${JSON.stringify(sizeOfHistory(first))}, second ${JSON.stringify(sizeOfHistory(second))}`);
+    expect(sizeOfHistory(second)).toEqual({ items: 0, bytes: 2 });
+    await take(b, second);
+    await noteWithSaves(a, "later", 1);
+    const third = await bundleFor(a, b);
+    expect(versionItems(third).length).toBe(2);
+    await take(b, third);
+    expect(await textKeys(b)).toEqual(await textKeys(a));
+  }, 240_000);
+
+  it("after a join whose history part was the text history only, the first exchange is not sent them either", async () => {
+    const { a, world } = await peers([]);
+    const sketch = await noteWithSaves(a, "sketch", 0);
+    for (const n of [1, 2]) await callOn(a, "PUT", `/api/nodes/${sketch}/attributes/ink_data`, { value: JSON.stringify({ v: 1, strokes: [{ id: `s${n}`, points: [[n, n], [n + 1, n + 2]] }] }) });
+    await noteWithSaves(a, "text", 3);
+    const cap = await capture(a.node, world);
+    const node = await openNode("b"); open.push(node);
+    await fillFrom(node, world, { ...cap, history: { ...cap.history!, pages: cap.history!.pages.map((p) => ({ ...p, textOnly: true })) } });
+    const b = peerOf("B", node, world);
+    await onNode(node, () => setModulesOn(b.ws, null));
+    await admit(a, b); await admit(b, a);
+    expect((await onNode(node, () => joinProgress(world.ws)))!.historyScope).toBe("body");
+    expect((await bundleFor(a, b)).history).toEqual([]);
+  }, 240_000);
+
+  it("widened to the whole history, the next exchange brings what was left out", async () => {
+    const { a, b } = await textOnlyWorld();
+    await take(b, await bundleFor(a, b));
+    await onNode(b.node, () => q(`UPDATE sync_join SET history_scope = 'all' WHERE workspace_id = $1`, [b.ws]));
+    await take(b, await bundleFor(a, b));
+    expect(await inkKeys(b)).toEqual(await inkKeys(a));
+    expect(await textKeys(b)).toEqual(await textKeys(a));
+    expect(versionItems(await bundleFor(a, b))).toEqual([]);
+  }, 240_000);
+
+  it("cut off half way, nothing counts as taken; resumed, it does", async () => {
+    const { receiveChangeBundle, resumeChangeBundles } = await import("../spine/stampedImport.js");
+    const { a, b, aId } = await textOnlyWorld();
+    const have = await onNode(b.node, () => readHave(b.ws));
+    const pages = through(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, have, { pageBytes: 2_000 })));
+    await onNode(b.node, () => receiveChangeBundle(b.ws, pages, { limits: { rows: 4, bytes: 4 * 1024 * 1024 }, afterHistory: async () => { throw new Killed("killed"); } }))
+      .then(() => { throw new Error("the receive was not killed"); }, (e) => { if (!(e instanceof Killed)) throw e; });
+    expect(await historyHeld(b, aId)).toBe(0);
+    expect((await onNode(b.node, () => resumeChangeBundles({ startup: true }))).map((r) => r.outcome)).toEqual(["taken"]);
+    expect(await textKeys(b)).toEqual(await textKeys(a));
+    expect(versionItems(await bundleFor(a, b))).toEqual([]);
+  }, 240_000);
+
+  it("three devices: what the text-only one relays claims none of the drawings' history, so the third still gets it from the source", async () => {
+    const { a, b, others: [c], aId } = await textOnlyWorld(["C"]);
+    await take(b, await bundleFor(a, b));
+    const relay = await bundleFor(b, c!);
+    expect(relay.holds[HISTORY_LABEL]?.[aId] ?? 0).toBe(0);
+    await take(c!, relay);
+    expect(await historyHeld(c!, aId)).toBe(0);
+    await take(c!, await bundleFor(a, c!));
+    expect(await inkKeys(c!)).toEqual(await inkKeys(a));
+    // and back to the text-only device: it takes nothing again, and refuses nothing
+    await take(b, await bundleFor(c!, b));
+    expect(versionItems(await bundleFor(a, b))).toEqual([]);
+  }, 240_000);
+});
+
 describe.skipIf(!isTestDb)("the versions a restored node minted under its former id still travel", () => {
   it("after the renewal the former id is held in the history label up to its last number, and a node that lacked those versions gets them", async () => {
     const { a, others: [b] } = await peers(["B"]);

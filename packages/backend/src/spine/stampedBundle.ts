@@ -32,12 +32,14 @@
 // The structure log never leaves a device and is not read here (stampedBundle.guard.test.ts).
 
 import { inTransaction } from "../db.js";
+import { db } from "../dbKysely.js";
 import { FOREIGN_CLOCK_BOUND_MS } from "./stamps.js";
 import { SYNC_DATA_SHAPE_VERSION } from "./syncDataShape.js";
 import { carriedKeys, readCarriedRows, readStampsOf, snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage, type ScopeFactory } from "./snapshotSql.js";
 import { goneOutOfScopeSql, wholeWorkspace, everyBundleKeysSql } from "./snapshotTables.js";
+import type { HistoryScope } from "./historyLayer.js";
 import { CARRIED_LABELS, GENESIS_STAMP_ORIGIN, UNIT_SOURCES, labelsOf, quote, rowMatchOf, unitTextsSql } from "./stampedMerge/index.js";
-import { HISTORY_LABEL, heldHistory, readBundleHistory, seenParentsOf, waitingFloor, type HistoryItem } from "./historyLayer.js";
+import { HISTORY_LABEL, TEXT_HISTORY_LABEL, heldHistory, readBundleHistory, seenParentsOf, waitingFloor, type HistoryItem } from "./historyLayer.js";
 
 /** What a bundle speaks about: every label in CARRIED_LABELS, read at one cut. */
 export const BUNDLE_SCOPE = "stamped" as const;
@@ -116,20 +118,40 @@ export async function readHave(workspaceId: string): Promise<MutableHave> {
   if (!own) throw new Error("this database has no node id yet");
   const rows = (await snapshotRows<{ origin: string; have: Record<string, number> }>(`SELECT origin, have FROM sync_origins WHERE workspace_id = $1`, [workspaceId])).rows;
   const cut = Number(own.next_seq ?? 1) - 1;
-  return { ...haveOfRows(rows, { node: own.node_id, cut }), [HISTORY_LABEL]: await historyHeldOf(workspaceId, rows, { node: own.node_id, cut }) };
+  return { ...haveOfRows(rows, { node: own.node_id, cut }), [HISTORY_LABEL]: await historyAskedOf(workspaceId, rows, { node: own.node_id, cut }) };
 }
 
 /**
- * What this node holds of each origin's versions (the history label, proposal §3.3): THE ONE RULE for what a request says (readHave), what a bundle says its sender
- * holds (readBundlePages) and what a receiver checks a bundle against (spine/stampedImport.ts checkBundleAgainstNode). Its own origin up to its last number (a version of
+ * What this node holds of each origin's versions (the history label, proposal §3.3): THE ONE RULE for what a bundle says its sender holds (readBundlePages), and,
+ * with what a text-only node has taken, for what it asks for (historyAskedOf). Its own origin up to its last number (a version of
  * its own is minted with its content, migration 220's commit check); every other origin as far as it wrote (sync_origins.have's history label; absent: 0, also on a
  * node that joined before data shape 22, so its first bundle asks for every version again). A former id of this node (a `self-restore` row) is one of those rows:
  * its history label is written when it is made (sync_renew_node_id, migration 313) and never read from its other labels, which grow when others send back rows of that
  * id (heldOfFormer is about rows). Never past a version that is still waiting for its content (historyLayer.ts heldHistory).
  */
-export async function historyHeldOf(workspaceId: string, rows: readonly { origin: string; have: Readonly<Record<string, number>> }[], own: { node: string; cut: number }): Promise<Record<string, number>> {
+async function historyHeldOf(workspaceId: string, rows: readonly { origin: string; have: Readonly<Record<string, number>> }[], own: { node: string; cut: number }): Promise<Record<string, number>> {
   const stored = Object.fromEntries(rows.map((r) => [r.origin, r.have[HISTORY_LABEL] ?? 0]));
   return { ...heldHistory(stored, await waitingFloor(workspaceId)), [own.node]: own.cut };
+}
+
+/**
+ * From which number of each origin this node asks for versions: what a request says (readHave) and what a receiver checks a bundle against (spine/stampedImport.ts
+ * checkBundleAgainstNode). That is what it holds (historyHeldOf), and on a node that keeps the text history only also the texts it has taken
+ * (TEXT_HISTORY_LABEL): the drawings' versions below that number it leaves out by its own choice.
+ */
+export async function historyAskedOf(workspaceId: string, rows: readonly { origin: string; have: Readonly<Record<string, number>> }[], own: { node: string; cut: number }): Promise<Record<string, number>> {
+  if ((await historyTaken(workspaceId)) !== "body") return historyHeldOf(workspaceId, rows, own);
+  return historyHeldOf(workspaceId, rows.map((r) => ({ origin: r.origin, have: { [HISTORY_LABEL]: Math.max(r.have[HISTORY_LABEL] ?? 0, r.have[TEXT_HISTORY_LABEL] ?? 0) } })), own);
+}
+
+/** Which versions this node takes from a change bundle (the history label, proposal §3.3): every one (`all`), the texts only (`body`: the browser version that keeps the
+ *  text history only, §10 question 4), or none (`null`) while a snapshot's history part is arriving, or after it was given up or never came (`missing`): those
+ *  compare what they received with the snapshot's digest, and a version a bundle brought would make it differ. Only `all` moves the history label: a node that
+ *  leaves the drawings out never holds them, so it never says it does (`body` moves TEXT_HISTORY_LABEL instead). */
+export async function historyTaken(workspaceId: string): Promise<HistoryScope | null> {
+  const join = await db.selectFrom("sync_join").select(["state", "history_state", "history_scope"]).where("workspace_id", "=", workspaceId).executeTakeFirst();
+  if (!join) return "all"; // the root of the workspace's history: it was never joined
+  return join.state === "done" && join.history_state === "done" ? (join.history_scope as HistoryScope) : null;
 }
 
 /**

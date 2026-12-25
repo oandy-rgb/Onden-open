@@ -43,7 +43,7 @@ import { withEventTransaction } from "./eventTransaction.js";
 import { liveNodeSql, notTagNodeSql } from "./nodeSql.js";
 import { STAMP_NUMBER_CLASH_SQL, assertForeignClockWithinBound, advanceClockFor, isNodeId, localNodeId, standAsideForImport, type ClockReading } from "./stamps.js";
 import { CARRIED_LABELS, DISMISSED, UNIT_SOURCES, checkMergedRows, isDeleteHeld, jsonSourceOf, localSlugsOf, mayKeepValue, rowMatchOf, storeMergedRows, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
-import { BUNDLE_SCOPE, MAX_BROUGHT_ORIGINS, broughtBound, bundleOf, bundleRefused, haveAt, haveOfAll, historyHeldOf, normalizeHave, originsOf, realignedLabels, type Have } from "./stampedBundle.js";
+import { BUNDLE_SCOPE, MAX_BROUGHT_ORIGINS, broughtBound, bundleOf, bundleRefused, haveAt, haveOfAll, historyAskedOf, historyTaken, normalizeHave, originsOf, realignedLabels, type Have } from "./stampedBundle.js";
 import { joinPieces, type WirePage } from "./bundlePieces.js";
 import { assertInboxEmpty, clearInbox, firstInboxHistory, firstInboxSegment, writeInboxHistory, writeInboxOutcome, inboxRowNumbers, lockInboxHeader, changesWhatIsHere, movesNote, planWithLeans, putInboxPage, readInboxPage, rowOfItem, workspacesWithInbox, writeInboxHeader, writeInboxSegment, type NoteHere, type SegmentLimits } from "./stampedInbox.js";
 import { seenParentsAreWellFormed } from "./bodyParents.js";
@@ -55,7 +55,7 @@ import { SYNC_DATA_SHAPE_VERSION, mergeRulesOfShapes } from "./syncDataShape.js"
 import { partsProblem, genProblem, madeBeforeSecondGeneration } from "./stampParts.js";
 import { outerSealingProblem, sealedTextProblem, sealedValuesProblem, spaceSealingProblem, shreddedKeyProblem } from "./spaceSealing.js";
 import { deriving, receivedDerivation } from "./receivedDerivation.js";
-import { HISTORY_LABEL, assertContentCameWithIt, basesNamedBy, checkHistoryItems, contentsBroughtBy, headsNamingBases, storeBases, notesNamedBy, receivedHistoryDigests, tieBases, storeSeenParents, writeBundleHistory, writeHistoryItems,
+import { HISTORY_LABEL, TEXT_HISTORY_LABEL, assertContentCameWithIt, basesNamedBy, checkHistoryItems, contentsBroughtBy, headsNamingBases, storeBases, notesNamedBy, receivedHistoryDigests, tieBases, storeSeenParents, writeBundleHistory, writeHistoryItems,
   type BundleHistoryReport, type HistoryDigests, type HistoryItem, type HistoryPage, type HistoryScope, type SkippedVersion } from "./historyLayer.js";
 import { config } from "../config.js";
 import { appendAll } from "@onden/markdown/contract";
@@ -771,32 +771,26 @@ export async function markHistoryDone(workspaceId: string, expected: { pages: nu
       throw refuse("join_history_digest_mismatch", `the earlier versions differ from the source's (versions ${held.versions - want.versions >= 0 ? "+" : ""}${held.versions - want.versions}, content ${held.contents - want.contents >= 0 ? "+" : ""}${held.contents - want.contents}, restored from ${held.dangling - want.dangling})`, 409);
     }
     await snapshotRows(`UPDATE sync_join SET history_state = 'done', history_left_out = $2, history_scope = $3, history_brought = '{}'::jsonb WHERE workspace_id = $1`, [workspaceId, want.leftOut, scope]);
-    // the history label (proposal §3.3): this node now holds the source's versions up to the file's cut, every one with its content. Only then, and only of the source:
-    // a part the source sent with versions left out (no content) or the text history only holds no number (its versions come again by bundle, and are stored once);
+    // the history label (proposal §3.3): this node now holds the source's versions up to the file's cut, every one with its content (the text history only: its texts,
+    // TEXT_HISTORY_LABEL). Only then, and only of the source:
+    // a part the source sent with versions left out (no content) holds no number (its versions come again by bundle, and are stored once);
     // the other origins the source brought start at 0 too (the file says how far the source held their ROWS, not their versions). A part that brought no version
     // at all vouches for nothing either: the number stays 0 and the next bundle sends the source's versions again (storing only what is missing)
     // A refill (history_from: a file newer than this device's notes) skips the versions of notes it does not hold YET (the source wrote them since); those notes come
     // by bundle later, and their versions with them only if the number has not passed them: a refill that skipped any claims nothing
     const skippedNewer = join.history_from !== null && join.history_skipped.length > 0;
-    if (scope === "all" && want.leftOut === 0 && want.versions > 0 && !skippedNewer) await raiseHistoryHeld(workspaceId, join.source_node, historyHeader(join).cut);
+    if (want.leftOut === 0 && want.versions > 0 && !skippedNewer) await raiseHistoryHeld(workspaceId, join.source_node, scope, historyHeader(join).cut);
   });
 }
 
-/** Raise this node's history number of `origin` to `n` (never lower): the one writer of the history label besides applyChangeBundle. */
-async function raiseHistoryHeld(workspaceId: string, origin: string, n: number): Promise<void> {
+/** The number of sync_origins.have that moves when a node takes `scope` of an origin's versions. */
+const historyLabelOf = (scope: HistoryScope): string => (scope === "all" ? HISTORY_LABEL : TEXT_HISTORY_LABEL);
+
+/** Raise this node's history number of `origin` to `n` (never lower): the one writer of it besides applyChangeBundle. */
+async function raiseHistoryHeld(workspaceId: string, origin: string, scope: HistoryScope, n: number): Promise<void> {
   await snapshotRows(
     `UPDATE sync_origins SET have = have || jsonb_build_object($3::text, GREATEST(COALESCE((have ->> $3)::bigint, 0), $4::bigint)) WHERE workspace_id = $1 AND origin = $2`,
-    [workspaceId, origin, HISTORY_LABEL, n]);
-}
-
-/** Which versions this node takes from a change bundle (the history label, proposal §3.3): every one (`all`), the texts only (`body`: the browser version that keeps the
- *  text history only, §10 question 4), or none (`null`) while a snapshot's history part is arriving, or after it was given up or never came (`missing`): those
- *  compare what they received with the snapshot's digest, and a version a bundle brought would make it differ. Only `all` moves the history numbers: a node that
- *  leaves the drawings out never holds them, so it never says it does. */
-async function historyTaken(workspaceId: string): Promise<HistoryScope | null> {
-  const join = (await snapshotRows<{ state: string; history_state: string; history_scope: HistoryScope }>(`SELECT state, history_state, history_scope FROM sync_join WHERE workspace_id = $1`, [workspaceId])).rows[0];
-  if (!join) return "all"; // the root of the workspace's history: it was never joined
-  return join.state === "done" && join.history_state === "done" ? join.history_scope : null;
+    [workspaceId, origin, historyLabelOf(scope), n]);
 }
 
 /** The person stops waiting for the earlier versions of a join: what had arrived of them is removed (the versions this node
@@ -1202,8 +1196,8 @@ async function checkBundleAgainstNode(workspaceId: string, bundle: ChangeBundle)
   const rows = (await snapshotRows<{ origin: string; vouched_by: string; have: Record<string, number> }>(`SELECT origin, vouched_by, have FROM sync_origins WHERE workspace_id = $1`, [workspaceId])).rows;
   // what this node holds of each origin, per label (a label it never took: 0); an origin without a row is one it knows nothing of
   const known = new Map(rows.map((r) => [r.origin, r.have] as const));
-  // the history label: what this node holds as its own requests say (spine/stampedBundle.ts historyHeldOf, the one rule), never past a version still waiting
-  const historyHere = await historyHeldOf(workspaceId, rows, { node: local, cut: 0 });
+  // the history label: from where this node's own requests ask (spine/stampedBundle.ts historyAskedOf, the one rule), never past a version still waiting
+  const historyHere = await historyAskedOf(workspaceId, rows, { node: local, cut: 0 });
   const heldHere = (label: string, origin: string): number => (label === HISTORY_LABEL ? historyHere[origin] : known.get(origin)?.[label]) ?? 0;
   // a SENDER is a node this one was given by its snapshot or admitted; an origin another sender brought is accepted in stamps (it is vouched for) but is not a sender: star transport, a device exchanges with the centre only
   if (!rows.some((r) => r.origin === bundle.sender && (r.vouched_by === "snapshot" || r.vouched_by === "admitted"))) throw bundleRefused("bundle_unknown_sender", "this workspace does not take bundles from that node (it was not admitted)");
@@ -1284,16 +1278,17 @@ function highestForeignReading(items: readonly BundleItem[], local: string): Clo
 async function advanceAfterBundle(workspaceId: string, bundle: Pick<ChangeBundle, "upTo" | "sender">, local: string, highest: ClockReading | null): Promise<Record<string, Record<string, number>>> {
   const known = new Map((await snapshotRows<{ origin: string; have: Record<string, number> }>(`SELECT origin, have FROM sync_origins WHERE workspace_id = $1`, [workspaceId])).rows.map((r) => [r.origin, r.have] as const));
   // knowledge only moves forward, label by label: an origin this node knew nothing of is written with every label the bundle names (vouched by the sender). The
-  // history label only on a node that keeps every version (historyTaken `all`): what it says it holds is what it was sent and wrote (takeBundleHistory ran before;
-  // a version still waiting holds the number back where it is read: heldHistory)
-  const keepsHistory = (await historyTaken(workspaceId)) === "all";
+  // history label by what this node takes of the versions (historyTaken; none: it does not move): what it says it holds is what it was sent and wrote
+  // (takeBundleHistory ran before; a version still waiting holds the number back where it is read: heldHistory)
+  const taken = await historyTaken(workspaceId);
   const advanced: Record<string, Record<string, number>> = {};
   const moved = new Map<string, Record<string, number>>();
-  for (const [label, origin, upTo] of entriesOf(bundle.upTo)) {
-    if (origin === local || (label === HISTORY_LABEL && !keepsHistory)) continue;
+  for (const [sent, origin, upTo] of entriesOf(bundle.upTo)) {
+    if (origin === local || (sent === HISTORY_LABEL && taken === null)) continue;
+    const label = sent === HISTORY_LABEL ? historyLabelOf(taken!) : sent;
     const mine = known.get(origin)?.[label], next = Math.max(mine ?? 0, upTo);
     // the history label of an origin this node knows, still at 0: an absent label reads as 0 already (nothing moved, nothing to write)
-    if (label === HISTORY_LABEL && known.has(origin) && next === (mine ?? 0)) continue;
+    if (sent === HISTORY_LABEL && known.has(origin) && next === (mine ?? 0)) continue;
     if (!known.has(origin) || mine === undefined || next > mine) {
       (advanced[label] ??= {})[origin] = next;
       moved.set(origin, { ...moved.get(origin), [label]: next });

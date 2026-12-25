@@ -42,7 +42,6 @@ import { recordRestore, requireRestoreTransaction } from "./record.js";
 import { alreadyInState, historyIncomplete, stateConflict } from "./refusals.js";
 import { lastBodyHashBeforeSql } from "../history/index.js";
 import { nodeVisibilityCommitted } from "../../spine/nodeHooks.js";
-import { applyBodyChange } from "../bodySideEffects.js";
 import { enqueueBackup } from "../outbox.js";
 import { duplicateNote, NoteDuplicateError } from "../noteDuplicate.js";
 import { putBlob } from "../blobs.js";
@@ -71,7 +70,9 @@ import { assertTagNameAvailable, TagNameConflictError } from "../tagHierarchy.js
 import { FieldNameClashError } from "../tagFields.js";
 import { eventChain } from "../eventChain.js";
 import { restoreLive, restorePlan, trashLive, trashSubtreeIds } from "../nodeTrash.js";
-import { applyNodeColumns, type NodeColumns } from "../nodeUpdate.js";
+import { applyNodeColumns, replaceShownBody, type NodeColumns } from "../nodeUpdate.js";
+import { shownBodiesOf } from "../shownBody.js";
+import { applyBodyChange } from "../bodySideEffects.js";
 import { slugForTitle } from "../nodes.js";
 import { ReservedTagError } from "../reservedTags.js";
 import { liveNodeSql } from "../../spine/nodeSql.js";
@@ -482,6 +483,8 @@ export async function previewEventRestore(
       .select(["title", "markdown", "deleted_at", "parent_id", "hidden", "order_key", "presentation", "node_type", "source_type"])
       .where("workspace_id", "=", row.workspace_id).where("id", "=", row.target_id).$castTo<NodeSnapshot>().executeTakeFirst();
     if (!current) return { code: "target_gone", status: 410, detail: "node gone" };
+    // The text the note shows, as restore starts from (nodeUpdate.replaceShownBody).
+    current.markdown = (await shownBodiesOf(row.workspace_id, [row.target_id])).get(row.target_id) ?? current.markdown;
     if (current.deleted_at !== null) {
       return { code: "target_gone", status: 410, detail: "node is currently soft-deleted" };
     }
@@ -720,7 +723,9 @@ async function restoreNodeUpdated(
     ? { order_key: node.order_key } : {};
   if ("order_key" in keptKey) delete prevFields.order_key;
 
-  const currentBody = node.markdown ?? "";
+  // The undo starts from the text the note shows, as a save does, not from the stored winning head (nodeUpdate.replaceShownBody).
+  const replaced = await replaceShownBody(row.workspace_id, row.target_id, node.markdown ?? "");
+  const currentBody = replaced.shown;
   const currentTitle = node.title;
 
   const conflicts = await conflictingNodeFields(row, node);
@@ -748,7 +753,7 @@ async function restoreNodeUpdated(
     nextBody = reverted.body;
     overwroteLaterEdits = reverted.conflicts > 0;
   }
-  const unchanged = nodeUpdateChangesNothing(row, node, nextBody);
+  const unchanged = nodeUpdateChangesNothing(row, { ...node, markdown: currentBody }, nextBody);
   if (unchanged) return unchanged;
 
   const nextTitle = typeof prevFields.title === "string" ? (prevFields.title as string) : currentTitle;
@@ -798,13 +803,16 @@ async function restoreNodeUpdated(
   // pointing into the blob store, like every other body-changing event.
   // Same rule as a normal save (nodeUpdate.ts): the text or the title moving makes
   // a version, and point-in-time reads take the title from the latest version event.
-  const bodyHash = inversePatch || "title" in prevFields ? await putBlob(nextBody) : null;
+  // An undo that sends no body (a rename's) leaves the stored body, the winning head while two versions stand: its version is that text, not the shown one.
+  const bodyHash = inversePatch ? await putBlob(nextBody) : "title" in prevFields ? await putBlob(node.markdown ?? "") : null;
   // Undoing a node_type change moves a readable set (under spaces only a
   // node_type revert does: a tag definition is readable by every member, a note
   // only in its space; a reparent stays inside its space), so mutate bumps the
   // membership epoch in this transaction. Version restores (NODE_RESTORED) stay
   // as they were: their inverse never carried it.
   const affectsMembership = row.event_type === "NODE_UPDATED" && "node_type" in prevFields;
+  // Only now, past every refusal, and only for an undo that sends a body: one without it (a rename, a move, a page design) moves no anchor.
+  const settleShownBody = await replaced.beforeWrite({ placesAnchors: Boolean(inversePatch) });
   const restoreEventId = await mutateRestore({
     actor: actorContext,
     original: row,
@@ -857,19 +865,23 @@ async function restoreNodeUpdated(
       if ("hidden" in prevFields) {
         await nodeVisibilityCommitted({ workspaceId: row.workspace_id, actor: actorContext, nodeIds: [row.target_id] });
       }
-      if (inversePatch || "title" in prevFields) {
-        // Undoing an edit is a body change: backlinks, block ids, embeddings,
-        // inline attributes and the backup follow the restored text, exactly as
-        // after an edit (services/bodySideEffects.ts).
-        await applyBodyChange({
-          workspaceId: row.workspace_id, nodeId: row.target_id, title: nextTitle, markdown: nextBody, previousMarkdown: currentBody,
+      // Undoing an edit is a body change: backlinks, block ids, embeddings, inline attributes and the backup follow the restored text, as after an edit.
+      const textMoved = Boolean(inversePatch) || "title" in prevFields;
+      // The body the row now holds: an undo that sends none leaves the stored one, which is not the shown text while two versions stand.
+      const stored = inversePatch ? nextBody : node.markdown ?? "";
+      await settleShownBody({
+        sendsBody: Boolean(inversePatch), body: nextBody,
+        // no body sent: nothing of it moved, so the anchors stay where they are (from the stored body to itself)
+        derive: !textMoved ? null : (from) => applyBodyChange({
+          ...(inversePatch ? from : { previousMarkdown: stored }), workspaceId: row.workspace_id, nodeId: row.target_id, title: nextTitle, markdown: stored,
           renamed: "title" in prevFields,
           eventId, actor: actorContext, cascadeLabel: "event.restore.cascade", backupPrefix: "RESTORE NODE_UPDATED",
-        });
-      } else {
+        }),
+      });
+      if (!textMoved) {
         // Only placement or presentation changed; still re-converge the backup.
         await enqueueBackup({
-          workspaceId: row.workspace_id, nodeId: row.target_id, markdown: nextBody,
+          workspaceId: row.workspace_id, nodeId: row.target_id, markdown: stored,
           message: `RESTORE NODE_UPDATED: ${nextTitle}`, triggeredByEventId: eventId,
         });
       }

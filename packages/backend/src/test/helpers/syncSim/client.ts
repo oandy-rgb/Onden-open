@@ -466,6 +466,13 @@ export class SimClient {
       const reply = await this.server.send(this.name, write, fate(), this.headers);
       if (reply === "lost") return; // network error: keep it, stop, retry later with the same key
       if (reply.status >= 500) throw new Error(`server answered ${reply.status} to ${write.method} ${write.path}: ${JSON.stringify(reply.body)}`);
+      // writeQueue.sendWithDeadline: a board change refused for cards of missing notes goes again without them, same key.
+      const refusal = reply.body as { error?: string; cards?: string[] } | null;
+      if (reply.status === 409 && refusal?.error === "board_card_note_missing") {
+        const cards = write.body!.cards as { upsert: Array<{ nodeId: string }> };
+        const upsert = cards.upsert.filter((card) => !refusal.cards!.includes(card.nodeId));
+        if (upsert.length < cards.upsert.length) { write.body = { ...write.body, cards: { ...cards, upsert } }; continue; }
+      }
       this.queue.shift();
       if (reply.status >= 400) {
         this.rejected.push({ write, status: reply.status });

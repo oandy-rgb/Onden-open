@@ -29,7 +29,7 @@ import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { applyAndWait } from "./helpers/restoreJob.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { makeSpace } from "./helpers/spaceFixtures.js";
-import { awaitCountsOfEveryConnection } from "./helpers/statisticsOfEveryConnection.js";
+import { awaitCountsOfEveryConnection, stopAutovacuum } from "./helpers/statisticsOfEveryConnection.js";
 import { buildSourceWorld, capture, fillFrom, openNode, type SourceWorld } from "./helpers/stampedWorld.js";
 import { LINK_LOOKUP_TABLES, expectOverHalfAWholeRead, expectUnderHalfAWholeRead, largestRows, readEachWhole, minusRows, rowsReadByTable, showLinkRows, sumRows, wholeReads, type Rows } from "./helpers/rowsRead.js";
 
@@ -48,9 +48,7 @@ afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(()
 async function measuredNode(name: string): Promise<RealNode> {
   const node = await openNode(name); open.push(node);
   await onNode(node, async () => {
-    for (const { t } of (await q<{ t: string }>(`SELECT quote_ident(relname) AS t FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace`)).rows) {
-      await q(`ALTER TABLE ${t} SET (autovacuum_enabled = false)`);
-    }
+    await stopAutovacuum();
     await q(`ANALYZE`);
   });
   return node;

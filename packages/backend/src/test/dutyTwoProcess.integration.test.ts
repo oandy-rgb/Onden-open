@@ -179,7 +179,7 @@ describe.skipIf(!isTestDatabase())("§2.13: the outside effects of two processes
     const centreEnv: NodeJS.ProcessEnv = { ...centreEnvOf(centrePort), ...outside, ONDEN_DB_DRIVER: "pglite", ONDEN_PGLITE_DIR: "memory://" };
     delete centreEnv.ONDEN_PGLITE_SNAPSHOT; // migrated from nothing: the run's template carries one node id, and the device must not share it
     const centreLog: string[] = [];
-    const c = fork(join(here, "helpers/peerCentreEntry.ts"), [], { cwd: backendDir, env: centreEnv, execArgv, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+    const c = fork(join(here, "helpers/peerCentreEntry.ts"), [], { cwd: process.cwd(), env: centreEnv, execArgv, stdio: ["ignore", "pipe", "pipe", "ipc"] });
     c.stdout!.on("data", (x: Buffer) => centreLog.push(String(x))); c.stderr!.on("data", (x: Buffer) => centreLog.push(String(x)));
     procs.push(c);
     centre = { proc: c, log: centreLog };

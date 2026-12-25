@@ -37,7 +37,7 @@ describe("the built-in skills a selection can be handed to", () => {
     const skill = builtinSkill(id)!;
     expect(skill.scopes).toContain("text");
     expect(skill.hidden).toBeFalsy();
-    expect(skill.system()).toContain("<text>");
+    expect(skill.system(false)).toContain("<text>");
   });
   it("ids stay unique", () => {
     const ids = BUILTIN_SKILLS.map((s) => s.id);

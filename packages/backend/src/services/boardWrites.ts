@@ -58,6 +58,16 @@ export class BoardSpaceError extends CodedStatusError {
   }
 }
 
+/** A board write that puts or changes the card of a note that is not there for this actor: never created, purged, or not
+ *  theirs to read (answered alike, so which it is is not disclosed). Nothing of the change is written: a 200 here would
+ *  tell the sender that a card it will never see again was saved. `cards` are those cards' ids, out of the ones the
+ *  sender put in this change (httpError.ts answers them), so it can send the rest again. */
+export class BoardCardNoteMissingError extends CodedStatusError {
+  constructor(readonly cards: string[]) {
+    super(409, "board_card_note_missing", "a card names a note that does not exist, so nothing of this board change was saved");
+  }
+}
+
 /** Of `nodeIds` (cards a change would place on `board`), the notes not on it yet that may not join it where they are
  *  (`boardCardSpaceRefused`). A tag's board has no space and refuses none. `applyBoardChanges` refuses a change with any;
  *  a backup restore leaves exactly these off and writes the rest. */
@@ -75,8 +85,9 @@ export type BoardChanges = {
 };
 
 /** Apply one change to board `board` (found and readable — the caller's
- *  check). Only cards of notes the actor can read (trashed ones too) are placed or removed; a non-note
- *  card id (an old client's temporary card) is skipped. A new card whose note may not join this board
+ *  check). Only cards of notes the actor can read (trashed ones too) are placed or removed. A change that upserts a
+ *  card of any other note is refused whole: BoardCardNoteMissingError (409 `board_card_note_missing`, naming those cards); taking such a
+ *  card off is skipped. A non-note card id (an old client's temporary card) is skipped. A new card whose note may not join this board
  *  where it is (`boardCardSpaceRefused`) refuses the whole change: BoardSpaceError (409 `board_space_mismatch`).
  *  Every writer of a board's cards comes here (PATCH /api/boards/:id, a backup restore), so this is the one check. */
 export async function applyBoardChanges(
@@ -113,11 +124,13 @@ export async function applyBoardChanges(
         ...upsertCards.map((card) => card.nodeId),
         ...removeCards,
       ].filter((nodeId) => isUuid(nodeId)));
+      const missing = upsertCards.map((card) => card.nodeId).filter((nodeId) => isUuid(nodeId) && !readable.has(nodeId));
+      if (missing.length > 0) throw new BoardCardNoteMissingError([...new Set(missing)]);
       // Entries for the same card apply in order, field by field: a later entry wins only
       // for the fields it names.
       const cards = new Map<string, BoardCardPatch>();
       for (const card of upsertCards) {
-        if (!readable.has(card.nodeId)) continue;
+        if (!readable.has(card.nodeId)) continue; // a temporary card id
         const named = Object.fromEntries(Object.entries(card).filter(([, v]) => v !== undefined));
         cards.set(card.nodeId, { ...cards.get(card.nodeId), ...named } as BoardCardPatch);
       }

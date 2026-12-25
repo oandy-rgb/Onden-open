@@ -55,7 +55,7 @@ describe.skipIf(!isTestDatabase())("a pooled connection lost while it is in use"
   it.skipIf(needsPostgresServer)("the leader lock's connection: the work finishes, and the lock is free for the next tick", async () => {
     const result = await withLeaderLock({ key: LOCK_KEY }, async () => {
       const holder = await pool.query<{ pid: number }>(
-        "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = $1 AND granted",
+        "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = $1 AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
         [LOCK_KEY],
       );
       const pid = holder.rows[0]!.pid;
@@ -70,7 +70,7 @@ describe.skipIf(!isTestDatabase())("a pooled connection lost while it is in use"
     expect(result).toEqual({ held: true, value: "done" });
     expect(uncaught).toEqual([]);
     expect(await withLeaderLock({ key: LOCK_KEY }, async () => "next tick")).toEqual({ held: true, value: "next tick" });
-    const left = await pool.query("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = $1", [LOCK_KEY]);
+    const left = await pool.query("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = $1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())", [LOCK_KEY]);
     expect(left.rowCount).toBe(0);
   });
 });

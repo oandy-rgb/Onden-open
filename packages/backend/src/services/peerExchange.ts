@@ -25,6 +25,7 @@ import { CodedStatusError } from "../statusError.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { bundleOf, haveAt, normalizeHave, readHave, type Have } from "../spine/stampedBundle.js";
 import { receiveChangeBundle } from "../spine/stampedImport.js";
+import { cutIntoPieces, type WirePage } from "../spine/bundlePieces.js";
 import { CARRIED_LABELS, UNIT_SOURCES } from "../spine/stampedMerge/index.js";
 import { rowsOutsideScope, type ChangeBundle, type ChangeBundlePage } from "../spine/snapshotSql.js";
 import { localNodeId } from "../spine/stamps.js";
@@ -54,11 +55,15 @@ const PEER_CLOCK_APART_MS = 5 * 60 * 1000;
  *  `.strict()`), so a device sends an optional word only to a centre whose version reads it; a centre that says no version is 1.
  *    1  turn codes, `have` / `layer` (batch 9)
  *    2  the `have` step may say `duty` (services/dutyNode.ts)
+ *    3  a unit past a page's limit may travel in pieces (spine/bundlePieces.ts): in a push, and in a pull whose ask says `pieces`. Neither end sends pieces to one that
+ *       does not say this, so to an older peer the unit goes whole and is refused there (`bundle_too_large`), never dropped
  *  BUMP IT, and add a line here, when a step's body gains a word: the device then sends it from the exchange after the one that learned the centre reads it.
  *  The order of a deploy (docs/agents/deploy.md): the server first, then the devices; a device updated first only leaves the new word out until then. */
-const PEER_EXCHANGE_VERSION = 2;
+const PEER_EXCHANGE_VERSION = 3;
 /** The version from which the `have` step reads `duty`. */
 const DUTY_SINCE = 2;
+/** The version from which a unit may travel in pieces. */
+const PIECES_SINCE = 3;
 /** The version a centre said, or 1 when it said none (or something that is no version). */
 const exchangeVersionOf = (said: unknown): number => (Number.isInteger(said) && (said as number) >= 1 ? (said as number) : 1);
 
@@ -203,8 +208,9 @@ type HaveAsk = TurnAsk & { duty?: boolean };
  *  (PEER_EXCHANGE_VERSION; absent from a centre older than the number). */
 export type HubHave = { node: string; have: Have; dataShape: number; wall: number; exchange?: number };
 /** `layer`: which layer of the exchange (§2.9); only "changes" (the change bundle) is done, anything else is `peer_layer_not_done`. */
-type PullAsk = TurnAsk & { have: Have; layer?: string };
-type PushAsk = TurnAsk & { pages: ChangeBundlePage[]; layer?: string };
+/** `pieces`: the device joins units cut into pieces. */
+type PullAsk = TurnAsk & { have: Have; layer?: string; pieces?: boolean };
+type PushAsk = TurnAsk & { pages: WirePage[]; layer?: string };
 /** What taking a bundle did, as one end tells the other: how many units it wrote and how far it now holds each origin it holds further than before. `want` (the
  *  centre's answer to a push): the chunks of drawing versions it still lacks after taking it (history-replication §3.4: a bundle carries a drawing's manifest, its
  *  chunks come by hash), which the device gives next (`giveChunks`). */
@@ -228,7 +234,7 @@ const MAX_CHUNK_ROUNDS = 32;
  *    const answer = await hub.have({ turn: record.turn, next }); */
 export type HubTransport = {
   have(ask: HaveAsk): Promise<HubHave>;
-  pull(ask: PullAsk): Promise<ChangeBundlePage[]>;
+  pull(ask: PullAsk): Promise<WirePage[]>;
   push(ask: PushAsk): Promise<Taken>;
   /** POST /api/peer/chunks: the chunks of `want` the centre holds (after a pull, for the drawing versions that wait on the device) */
   chunks(ask: ChunksAsk): Promise<HistoryItem[]>;
@@ -253,7 +259,7 @@ type DeviceSteps = {
   /** `realign`: the labels to read whole (those the centre's pull realigned: services/labelRealign.ts), none by default. */
   read(have: Have, realign?: readonly string[]): Promise<ChangeBundlePage[]>;
   /** Takes the pages of the centre's bundle (a refusal, including `peer_busy` while this device's inbox holds a bundle, leaves nothing taken). */
-  take(pages: ChangeBundlePage[]): Promise<Taken>;
+  take(pages: WirePage[]): Promise<Taken>;
   /** the chunks the device lacks for its waiting drawing versions; the chunks of `want` it holds (bounded); take chunks it was given */
   chunksWanted(): Promise<ChunkRef[]>;
   readChunks(want: readonly ChunkRef[]): Promise<HistoryItem[]>;
@@ -397,7 +403,7 @@ export async function answerHave(peer: ExchangePeer, centre: Centre, ask: HaveAs
  * A removal that commits after the snapshot began is not seen: the pull reads the workspace as it was before the removal.
  *   const pages = await answerPull(peer, centre, { have: await readHave(workspaceId), turn, next });
  */
-export async function answerPull(peer: ExchangePeer, centre: Centre, ask: PullAsk): Promise<ChangeBundlePage[]> {
+export async function answerPull(peer: ExchangePeer, centre: Centre, ask: PullAsk): Promise<WirePage[]> {
   return goingOnWhenBusy(peer.workspaceId, () => noted(peer, centre, "pull", async () => {
     await deviceRecordOf(peer, centre);
     onlyChanges(ask.layer);
@@ -405,12 +411,13 @@ export async function answerPull(peer: ExchangePeer, centre: Centre, ask: PullAs
     await takeTurn(peer, centre, ask);
     const owner = await ownerOf(peer.workspaceId);
     let joined: readonly string[] = CARRIED_LABELS;
-    return readChangeBundle(owner, peer.workspaceId, have, {
+    const pages = await readChangeBundle(owner, peer.workspaceId, have, {
       pageBytes: centre.pageBytes,
       before: async (actor) => { joined = (await assertRecordAllows(peer, centre, have)).joinedLabels; await assertOwnNodeTransport(peer.workspaceId, actor, centre); },
       // the labels the device's snapshot did not carry: read whole, until its push of them is taken (services/labelRealign.ts)
       realign: async () => labelsToRealign(joined),
     });
+    return ask.pieces ? cutIntoPieces(pages) : pages;
   }));
 }
 
@@ -577,6 +584,20 @@ async function stepOf<T>(step: ExchangeStep, run: () => Promise<T>): Promise<{ v
   }
 }
 
+/** A request that carries the optional `word` (null: none). Refused for nothing but that word, the centre runs an older version than it said (a deploy rolled back):
+ *  `peer_centre_older`. Any other refusal, a body refused for something else included, stays what it is. */
+async function saying<T>(word: "duty" | "pieces" | null, send: () => Promise<T>): Promise<T> {
+  try {
+    return await send();
+  } catch (e) {
+    const unknown = (e as { unknownWords?: unknown }).unknownWords;
+    if (word !== null && Array.isArray(unknown) && unknown.length > 0 && unknown.every((w) => w === word)) {
+      throw peerRefused("peer_centre_older", "the centre refused a word of the version it said it reads: it runs an older version now", 422);
+    }
+    throw e;
+  }
+}
+
 /** One exchange of this device with its centre, in the order of §2.2: ask, pull and take, then push. Every check that needs no centre answer comes first; nothing is
  *  pulled or pushed when the device was renumbered since it paired, the centre is another node than the one it paired with (A5), the data shapes differ, or the clocks
  *  are more than PEER_CLOCK_APART_MS apart (N4). Each request carries the current turn code and the next (§3.7, judgeTurn): the next one is kept before the request is
@@ -607,19 +628,7 @@ async function exchangeOnce(workspaceId: string, link: ExchangeLink): Promise<Ex
 
   // an optional word only to a centre that said it reads it (PEER_EXCHANGE_VERSION): an older centre refuses a body with a word it does not know
   const tellsDuty = rec.duty !== undefined && exchangeVersionOf(rec.centreExchange) >= DUTY_SINCE;
-  const asked = await stepOf("have", () => ask(async (turn) => {
-    try {
-      return await link.hub.have(tellsDuty ? { ...turn, duty: rec.duty } : turn);
-    } catch (e) {
-      // refused for nothing but the optional word: the centre runs an older version than it said (a deploy rolled back). Any other refusal, a body refused
-      // for something else included, stays what it is
-      const unknown = (e as { unknownWords?: unknown }).unknownWords;
-      if (tellsDuty && Array.isArray(unknown) && unknown.length > 0 && unknown.every((w) => w === "duty")) {
-        throw peerRefused("peer_centre_older", "the centre refused a word of the version it said it reads: it runs an older version now", 422);
-      }
-      throw e;
-    }
-  }));
+  const asked = await stepOf("have", () => ask((turn) => saying(tellsDuty ? "duty" : null, () => link.hub.have(tellsDuty ? { ...turn, duty: rec.duty } : turn))));
   if ("refused" in asked) {
     const refused = asked.refused as Extract<ExchangeOutcome, { done: false }>;
     // forget the centre's version, so the next exchange (with the backoff: services/peerSchedule.ts) leaves the word out until the centre says it again
@@ -639,7 +648,8 @@ async function exchangeOnce(workspaceId: string, link: ExchangeLink): Promise<Ex
   const ownWall = here.now();
   if (Math.abs(ownWall - answer.wall) > PEER_CLOCK_APART_MS) return stop("have", "peer_clock_apart", { clock: { hubWall: answer.wall, ownWall } });
 
-  const pulled = await stepOf("pull", async () => { const have = await here.have(); return ask((turn) => link.hub.pull({ ...turn, have })); });
+  const pieces = speaks !== null && speaks >= PIECES_SINCE;
+  const pulled = await stepOf("pull", async () => { const have = await here.have(); return ask((turn) => saying(pieces ? "pieces" : null, () => link.hub.pull({ ...turn, have, ...(pieces ? { pieces } : {}) }))); });
   if ("refused" in pulled) return pulled.refused;
   /** the labels the centre read whole for this device: pushed whole back in the same exchange (services/labelRealign.ts) */
   let realign: readonly string[] = [];
@@ -661,7 +671,8 @@ async function exchangeOnce(workspaceId: string, link: ExchangeLink): Promise<Ex
 
   // read before the next code is kept (judgeTurn: a copy made after the offer was kept pushes only what this bundle holds)
   const pushed = await stepOf("push", async () => {
-    const pages = await here.read(answer.have, realign);
+    const read = await here.read(answer.have, realign);
+    const pages = pieces ? cutIntoPieces(read) : read;
     // measured as the request will carry it (the turn codes are a few dozen bytes more): a push the centre would refuse for its size is not sent, and no code is offered
     const bytes = Buffer.byteLength(JSON.stringify({ turn: codes.turn, next: codes.offered ?? freshTurn(), pages }));
     if (bytes > PEER_PUSH_MAX_BYTES) throw pushTooLarge(bytes);

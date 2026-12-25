@@ -30,7 +30,7 @@ vi.mock("../spine/stampedImport.js", async (original) => {
     },
     // a bundle taken in segments is one exchange of its sender (the header names it); what the timer takes later is one too, recorded once it is taken
     receiveChangeBundle: async (ws: string, pages: Parameters<typeof real.receiveChangeBundle>[1], options?: Parameters<typeof real.receiveChangeBundle>[2]) =>
-      (await ending()).engineCall("bundle", ws, typeof pages?.[0]?.sender === "string" ? pages[0].sender : null, pages?.[0] ? { ...pages[0], items: [] } : null, () => real.receiveChangeBundle(ws, pages, options)),
+      (await ending()).engineCall("bundle", ws, typeof pages?.[0]?.sender === "string" ? pages[0].sender : null, pages?.[0] ? { ...pages[0], items: [], history: [] } : null, () => real.receiveChangeBundle(ws, pages, options)),
     resumeChangeBundles: async (options?: Parameters<typeof real.resumeChangeBundles>[0]) => {
       const out = await real.resumeChangeBundles(options);
       const e = await ending();

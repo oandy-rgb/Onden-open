@@ -35,7 +35,8 @@ import { UUID_SOURCE, isUuid, linkNameKey, linkSlug, wikilinkBodies, wikilinkNam
 import type { ActorCtx } from "../types.js";
 import { assertAuthority } from "./authority.js";
 import { bundleRefused } from "./bundleRefusal.js";
-import { snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage } from "./snapshotSql.js";
+import { PAGE_LIMIT_BYTES, contentOf, headerOf, type PageContent, type WirePage } from "./bundlePieces.js";
+import { snapshotRows, type BundleItem, type ChangeBundle } from "./snapshotSql.js";
 import type { HistoryItem } from "./historyLayer.js";
 import { UNIT_SOURCES, jsonSourceOf } from "./stampedMerge/index.js";
 import type { ClockReading } from "./stamps.js";
@@ -63,13 +64,11 @@ type InboxHeader = { bundle: BundleHeader; state: "receiving" | "planned"; segme
    *  (spine/historyLayer.ts CONTENT CAME WITH IT) */
   brought?: string[] };
 
-/** The most bytes one page and one bundle may hold in the inbox (a page a sender reads is at most 4 MB: spine/stampedBundle.ts PAGE_BYTES). Larger is `bundle_too_large`,
+/** The most bytes one page and one bundle may hold in the inbox (a page a sender reads is at most 4 MB, or one unit alone, which past the page limit travels in
+ *  pieces: spine/bundlePieces.ts). Larger is `bundle_too_large`,
  *  before anything of it is kept. The routes of the transport (batch 9) admit the sender and bound the request before a page reaches this. */
-const INBOX_LIMITS = { pageBytes: 8 * 1024 * 1024, bundleBytes: 512 * 1024 * 1024 } as const;
+const INBOX_LIMITS = { pageBytes: PAGE_LIMIT_BYTES, bundleBytes: 512 * 1024 * 1024 } as const;
 
-const headerOf = (page: ChangeBundlePage): BundleHeader => { const { page: _p, items: _i, history: _h, ...h } = page; return h; };
-/** What a page row of the inbox holds: the page's items and its versions (history-replication batch 4: every page has both; the bytes of both count). */
-type PageContent = { items: BundleItem[]; history: HistoryItem[] };
 
 /** Refuses with `peer_busy` while a bundle is in this workspace's inbox (in any state): nothing is taken or read until it is taken whole (or given up). */
 export async function assertInboxEmpty(workspaceId: string): Promise<void> {
@@ -87,8 +86,8 @@ export async function lockInboxHeader(workspaceId: string): Promise<InboxHeader 
  * One page into the inbox, in the caller's transaction. The first page of a bundle writes the header (`admit`: the bundle may be planned only with its sender's check); a page of another bundle while one is here is `peer_busy`
  * (nothing written); the same page again with the same content is a no-op, with other content `bundle_pages_differ`.
  */
-export async function putInboxPage(workspaceId: string, page: ChangeBundlePage, admit = false): Promise<void> {
-  const header = headerOf(page);
+export async function putInboxPage(workspaceId: string, page: WirePage, admit = false): Promise<void> {
+  const header: BundleHeader = headerOf(page);
   const fresh: InboxHeader = { bundle: header, state: "receiving", segments: 0, highest: null, ...(admit ? { admit: true } : {}) };
   await snapshotRows(`INSERT INTO sync_inbox (workspace_id, kind, n, content) VALUES ($1, 'header', 0, $2::jsonb) ON CONFLICT DO NOTHING`, [workspaceId, JSON.stringify(fresh)]);
   // compared as jsonb (the column does not keep the order of an object's keys)
@@ -98,8 +97,7 @@ export async function putInboxPage(workspaceId: string, page: ChangeBundlePage, 
     throw bundleRefused("peer_busy", "this node is still taking another bundle; offer this one again once it is done", 409);
   }
   if (!Number.isInteger(page.page) || page.page < 1) throw bundleRefused("bundle_pages_differ", "a page number is missing or twice", 422);
-  if (!Array.isArray(page.items) || !Array.isArray(page.history)) throw bundleRefused("bundle_malformed", "a page carries its items and its versions, each a list", 422);
-  const items = JSON.stringify({ items: page.items, history: page.history } satisfies PageContent);
+  const items = JSON.stringify(contentOf(page));
   const bytes = Buffer.byteLength(items, "utf8");
   if (bytes > INBOX_LIMITS.pageBytes) throw bundleRefused("bundle_too_large", "a page of the bundle is larger than this node takes", 422);
   const put = await snapshotRows(`INSERT INTO sync_inbox (workspace_id, kind, n, content) VALUES ($1, 'page', $2, $3::jsonb) ON CONFLICT DO NOTHING RETURNING 1`, [workspaceId, page.page, items]);
@@ -120,9 +118,9 @@ export async function inboxRowNumbers(workspaceId: string, kind: "page" | "segme
 }
 
 /** A page of the inbox as it arrived, with the header. */
-export async function readInboxPage(workspaceId: string, header: BundleHeader, n: number): Promise<ChangeBundlePage> {
+export async function readInboxPage(workspaceId: string, header: BundleHeader, n: number): Promise<WirePage> {
   const content = (await snapshotRows<{ content: PageContent }>(`SELECT content FROM sync_inbox WHERE workspace_id = $1 AND kind = 'page' AND n = $2`, [workspaceId, n])).rows[0]!.content;
-  return { ...header, page: n, items: content.items, history: content.history };
+  return { ...header, page: n, ...content };
 }
 
 /** The versions of a planned bundle, one row per page that had any (kind `history`, migration 313): taken after every segment of rows, each in a transaction of its

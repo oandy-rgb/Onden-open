@@ -44,8 +44,9 @@ import { liveNodeSql, notTagNodeSql } from "./nodeSql.js";
 import { STAMP_NUMBER_CLASH_SQL, assertForeignClockWithinBound, advanceClockFor, isNodeId, localNodeId, standAsideForImport, type ClockReading } from "./stamps.js";
 import { CARRIED_LABELS, DISMISSED, UNIT_SOURCES, checkMergedRows, isDeleteHeld, jsonSourceOf, localSlugsOf, mayKeepValue, rowMatchOf, storeMergedRows, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
 import { BUNDLE_SCOPE, MAX_BROUGHT_ORIGINS, broughtBound, bundleOf, bundleRefused, haveAt, haveOfAll, historyHeldOf, normalizeHave, originsOf, realignedLabels, type Have } from "./stampedBundle.js";
+import { joinPieces, type WirePage } from "./bundlePieces.js";
 import { assertInboxEmpty, clearInbox, firstInboxHistory, firstInboxSegment, writeInboxHistory, writeInboxOutcome, inboxRowNumbers, lockInboxHeader, changesWhatIsHere, movesNote, planWithLeans, putInboxPage, readInboxPage, rowOfItem, workspacesWithInbox, writeInboxHeader, writeInboxSegment, type NoteHere, type SegmentLimits } from "./stampedInbox.js";
-import { carriedColumns, columnsEmptyUntilAllIn, compareDigests, computeSnapshotDigest, readCarriedRows, snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage, type DigestDifference, type SnapshotItem, type StampedPage, type TableDigest, type WireStamp } from "./snapshotSql.js";
+import { carriedColumns, columnsEmptyUntilAllIn, compareDigests, computeSnapshotDigest, readCarriedRows, snapshotRows, type BundleItem, type ChangeBundle, type DigestDifference, type SnapshotItem, type StampedPage, type TableDigest, type WireStamp } from "./snapshotSql.js";
 import { SHELL_EMPTY_CHECKS, SNAPSHOT_SPECS, snapshotSpec, wholeWorkspace, type SnapshotSpec } from "./snapshotTables.js";
 import { SYSTEM_EXTERNAL_ID_SQL } from "./systemActor.js";
 import { systemActorFor } from "./systemJobs.js";
@@ -1341,7 +1342,7 @@ const COMES_AGAIN = new Set(["inbox_attempts_spent", "inbox_node_changed", "bund
  * one stay (each passed every check: what a smaller legal bundle leaves), `have` does not move, and the inbox is given up with an outcome that says part was taken (the caller is answered `bundle_refused_in_part`).
  * The trust line allows that state on these conditions (docs/decisions/sync-trust-line.md, the exception of 2026-11-24 for a bundle taken in segments).
  */
-export async function receiveChangeBundle(workspaceId: string, pages: readonly ChangeBundlePage[], options: SegmentOptions = {}): Promise<SegmentedReport> {
+export async function receiveChangeBundle(workspaceId: string, pages: readonly WirePage[], options: SegmentOptions = {}): Promise<SegmentedReport> {
   // a second call for a bundle this process is taking now (another sender, or the same request again after a timeout) changes nothing of it: it is not let near
   // the plan (its token) or the segments, and it does not end the first call's hold
   if (receivingHere.has(workspaceId)) throw bundleRefused("peer_busy", "this node is still taking another bundle; offer this one again once it is done", 409);
@@ -1374,7 +1375,7 @@ const receivingHere = new Set<string>();
 /** How long a bundle still `receiving` (not all its pages in) waits for its sender after the last page before the timer gives it up (bundle_page_missing). */
 const PAGE_WAIT_MS = 10 * 60 * 1000;
 
-async function receiveHere(workspaceId: string, pages: readonly ChangeBundlePage[], options: SegmentOptions): Promise<SegmentedReport> {
+async function receiveHere(workspaceId: string, pages: readonly WirePage[], options: SegmentOptions): Promise<SegmentedReport> {
   try {
     for (const page of pages) await withEventTransaction(workspaceId, () => putInboxPage(workspaceId, page, options.admit !== undefined));
   } catch (e) {
@@ -1528,9 +1529,10 @@ async function planInbox(workspaceId: string, limits?: SegmentLimits, afterPlanS
   });
   try {
     const numbers = await withTransaction(() => inboxRowNumbers(workspaceId, "page"));
-    const pages: ChangeBundlePage[] = [];
-    for (const n of numbers) pages.push(await withTransaction(() => readInboxPage(workspaceId, held.bundle, n)));
-    const bundle = bundleOf(pages);
+    const arrived: WirePage[] = [];
+    for (const n of numbers) arrived.push(await withTransaction(() => readInboxPage(workspaceId, held.bundle, n)));
+    const bundle = bundleOf(arrived);
+    const pages = joinPieces(arrived);
     checkBundleShape(workspaceId, bundle);
     // read only, so rolled back: opening the merge counts in sync_clock.merge_batches, and a bundle refused later (its rows, a rehearsal) changed nothing
     const local = await rolledBack(workspaceId, async () => { await openMerge(workspaceId); return checkBundleAgainstNode(workspaceId, bundle); });

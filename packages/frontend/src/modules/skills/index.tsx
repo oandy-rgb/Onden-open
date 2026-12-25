@@ -36,11 +36,9 @@ export const skillsModule: FrontendModule = {
   id: "skills",
   library: {
     title: "Skills",
-    description: "Turn a note into a skill: choose “Use as a skill” in the note menu, and your AI can use it through MCP.",
     Icon: Sparkles,
     requires: ["ai"],
     group: { id: "ai", order: 2 },
-    blurb: "Hand a note to AI as a way to do things",
     moduleTag: { name: "skill" },
   },
   tagFunction: skillsTagFunction,

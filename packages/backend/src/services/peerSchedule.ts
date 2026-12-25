@@ -78,13 +78,17 @@ const CENTRE_OLDER_CODES = new Set(["peer_centre_older"]);
  *  sent. Space may come free without the owner doing anything here, so it is asked again with the backoff of no answer, never stopped for good. */
 const COPY_NOT_KEPT_CODES = new Set(["peer_copy_not_kept"]);
 
+/** Pages of a bundle did not all arrive: a push in several requests whose first ones the centre dropped (it restarted between two; spine/pushRequests.ts). Nothing was
+ *  taken and the next exchange sends the whole again. */
+const PAGES_LOST_CODES = new Set(["bundle_page_missing"]);
+
 /** What an exchange's outcome means for the next (see the top). `null`: a fault that is no refusal (thrown), counted like no answer. Pure.
  *    kindOfOutcome({ done: false, step: "push", code: "peer_revoked" })   // "stop" */
 function kindOfOutcome(outcome: Pick<ExchangeOutcome, "done"> & { code?: string } | null): OutcomeKind {
   if (outcome === null) return "retry";
   if (outcome.done) return "done";
   const code = outcome.code ?? "";
-  if (RETRY_CODES.has(code) || AFTER_A_FIX_CODES.has(code) || CENTRE_OLDER_CODES.has(code) || COPY_NOT_KEPT_CODES.has(code)) return "retry";
+  if (RETRY_CODES.has(code) || AFTER_A_FIX_CODES.has(code) || CENTRE_OLDER_CODES.has(code) || COPY_NOT_KEPT_CODES.has(code) || PAGES_LOST_CODES.has(code)) return "retry";
   if (SOON_CODES.has(code)) return "soon";
   if (WAIT_CODES.has(code)) return "wait";
   return "stop";

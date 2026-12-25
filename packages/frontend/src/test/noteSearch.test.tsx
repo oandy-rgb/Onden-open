@@ -114,7 +114,8 @@ describe("searchNotes", () => {
     localMock.mockResolvedValue([{ id: "a", snippet: null }, { id: "b", snippet: null }, { id: "t", snippet: null }]);
     expect(localMock).not.toHaveBeenCalled();
     const out = await searchNotes("a #book");
-    expect(localMock).toHaveBeenCalledWith("a");
+    // The index is told which notes carry the tag, so its row limit cannot crowd them out.
+    expect(localMock).toHaveBeenCalledWith("a", ["a", "k", "b"]);
     expect(out.rows.map((r) => r.id)).toEqual(["a", "b"]);
     expect(out.fieldFilterSkipped).toBe(false);
   });
@@ -149,5 +150,25 @@ describe("SnippetText", () => {
     const { container } = render(<SnippetText snippet={{ text: "abcdef", ranges: [[2, 4], [1, 3], [5, 99]] }} />);
     expect(container.textContent).toBe("abcdef");
     expect([...container.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["cd"]);
+  });
+});
+
+describe("searchNotes on a connection that never answers", () => {
+  beforeEach(() => {
+    apiMock.mockReset(); localMock.mockReset(); vi.restoreAllMocks();
+    resetAppState({ data: { ...noWorkspaceData, nodes, tags } });
+  });
+
+  it("gives up on the server and answers from this device", async () => {
+    vi.useFakeTimers();
+    try {
+      setOnline(true);
+      apiMock.mockImplementation(() => new Promise(() => {}));
+      localMock.mockResolvedValue([{ id: "a", snippet: null }]);
+      let outcome: unknown = null;
+      void searchNotes("alpha").then((o) => { outcome = o; });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(outcome).toMatchObject({ offline: true, rows: [{ id: "a" }] });
+    } finally { vi.useRealTimers(); }
   });
 });

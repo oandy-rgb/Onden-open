@@ -88,7 +88,7 @@ export type { StuckWrites } from "./syncStatus";
 export { mergeTag } from "./tagMerge";
 export { findTagIdByPath, resolveTagPaths, tagPath } from "./tagPaths";
 export type { Agenda, AgendaTask } from "./taskAgenda";
-export type { TaskPatch } from "./taskWriter";
+export type { NewTaskFields, TaskPatch } from "./taskWriter";
 export type { EndFocusInput, FocusWritten } from "./focusWriter";
 export type { StickerDraft, StickerImportDraft } from "./stickerWriter";
 export { WriteActionError } from "./writeErrors";

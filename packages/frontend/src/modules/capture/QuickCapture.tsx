@@ -58,7 +58,7 @@ import { noteNamed } from "../../lib/noteNamed";
 import { createQuickTask, quickTaskFromReading } from "../taskParts";
 import CaptureWherePicker from "./CaptureWherePicker";
 import { captureDestinationPref, captureDestinationWords, destinationOf, usableDestination, type CaptureDestination } from "./captureDestination";
-import { readCapture, withoutLink } from "./captureText";
+import { dictate, readCapture, withoutLink, type Dictated } from "./captureText";
 import { CAPTURED_ATTRIBUTE, ensureInboxTagId, inboxTagId } from "./inbox";
 import { OPEN_QUICK_CAPTURE_EVENT } from "./openQuickCapture";
 import "./QuickCapture.css";
@@ -146,6 +146,7 @@ type Recognition = {
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+  abort: () => void;
 };
 
 type RecognitionCtor = new () => Recognition;
@@ -237,7 +238,7 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
     if (!applied.titled && titledDraft && draft) {
       applied.titled = true;
       sharedLinkRef.current?.drafts.push(titledDraft);
-      setText((current) => current.includes(draft) ? current.replace(draft, titledDraft) : current);
+      setText((current) => current.includes(draft) ? current.replace(draft, () => titledDraft) : current);
     }
   }, [share]);
 
@@ -264,10 +265,6 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<Recognition | null>(null);
-  // Stable snapshot of the typed text when recording started — so interim
-  // results can be appended without overwriting whatever the user already
-  // had in the box.
-  const baselineRef = useRef("");
   // Client ids for the capture being attempted; reused while the input is the
   // same so a retry cannot create a second note (see send below).
   const attemptRef = useRef<{ key: string; captureId: string } | null>(null);
@@ -281,11 +278,16 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
     return onWindow(OPEN_QUICK_CAPTURE_EVENT, handler);
   }, []);
 
-  useEffect(() => {
-    return () => {
-      try { recognitionRef.current?.stop(); } catch { /* ignore */ }
-    };
+  /** The box takes nothing more from the recording: it was sent or closed. */
+  const endDictation = useCallback(() => {
+    const rec = recognitionRef.current;
+    if (!rec) return;
+    recognitionRef.current = null;
+    rec.onresult = rec.onerror = rec.onend = null;
+    try { rec.abort(); } catch { /* ignore */ }
+    setListening(false);
   }, []);
+  useEffect(() => { if (open) return endDictation; }, [open, endDictation]);
 
   const stopListening = useCallback(() => {
     try { recognitionRef.current?.stop(); } catch { /* ignore */ }
@@ -295,23 +297,30 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
   const startListening = useCallback(() => {
     const Ctor = getRecognitionCtor();
     if (!Ctor) return;
+    endDictation(); // a recording stopped by the button may still be delivering
     const rec = new Ctor();
     rec.continuous = true;
     rec.interimResults = true;
     rec.lang = systemLanguageTag();
-    baselineRef.current = text;
+    // `event.results` lists every sentence of this recording again each time:
+    // the first `written` finished ones are already in the box.
+    let written = 0;
+    let dictated: Dictated = { text: "", from: 0, to: 0 };
     rec.onresult = (event) => {
-      let finalChunk = "";
-      let interimChunk = "";
+      let finals = "";
+      let interim = "";
+      let finished = 0;
       for (let i = 0; i < event.results.length; i++) {
-        const r = event.results[i];
-        if (r.isFinal) finalChunk += r[0].transcript;
-        else interimChunk += r[0].transcript;
+        const r = event.results[i]!;
+        if (!r.isFinal) interim += r[0].transcript;
+        else if (++finished > written) finals += r[0].transcript;
       }
-      const baseline = baselineRef.current;
-      const joined = `${baseline}${baseline && finalChunk ? " " : ""}${finalChunk}${interimChunk ? ` ${interimChunk}` : ""}`;
-      setText(joined.trim());
-      if (finalChunk) baselineRef.current = `${baseline}${baseline ? " " : ""}${finalChunk}`.trim();
+      written = finished;
+      const before = dictated;
+      const next: Dictated = { text: "", from: 0, to: 0 };
+      dictated = next;
+      // `before` is filled by the updater queued ahead of this one.
+      setText((current) => Object.assign(next, dictate(current, before, finals.trim(), interim.trim())).text);
     };
     rec.onerror = () => setListening(false);
     rec.onend = () => setListening(false);
@@ -323,7 +332,7 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
       // start() throws if called while another instance is running
       setListening(false);
     }
-  }, [text]);
+  }, [endDictation]);
 
   // What the words mean, shown before sending so a dated line is not a surprise.
   const reading = useMemo(() => {
@@ -372,7 +381,7 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
       addToast(t("Connect once to set up the inbox. Your text is kept."), "error");
       return;
     }
-    if (listening) stopListening();
+    endDictation();
     setBusy(true);
     let savedPlace = placeName;
     let madeTask = false;

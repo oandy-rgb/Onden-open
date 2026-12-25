@@ -164,6 +164,8 @@ export function prepareLocalDatabase(database: Database): void {
   // When the row was made (microseconds since 1970): the queue's order across tabs (localDbWorker.queuedAt).
   // Rows from older builds keep NULL and sort first, in id order, as they did.
   addColumn(database, "pending_writes", "made_at INTEGER");
+  // When the page handed the save over (lib/saveOrder.ts): which save came first, whenever its row was written.
+  addColumn(database, "pending_writes", "handed_at INTEGER");
   // Mirrors backend node_attributes. Keyed by (node_id, key); value carries
   // the typed string + value_type tag so we can round-trip exact values
   // (booleans-as-text "true"/"false", dates ISO strings, etc).

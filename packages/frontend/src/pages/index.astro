@@ -99,7 +99,7 @@ import "../components/ServerSetup.css";
           navigator.serviceWorker.register("/sw.js")
             // Files loaded before the worker took over (a first visit):
             // public/sw.js keeps the cacheable ones for offline use.
-            .then(rememberLoadedFiles)
+            .then(() => rememberLoadedFiles())
             .catch(() => {});
         });
       }

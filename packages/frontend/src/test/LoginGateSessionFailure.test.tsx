@@ -77,6 +77,20 @@ describe("session verification at the login boundary", () => {
     expect(screen.queryByText("private workspace")).toBeNull();
   });
 
+  it.each(["login", "signup"])("keeps what was typed on the %s form while the session is checked again", mode => {
+    const { rerender } = render(<LoginGate>private workspace</LoginGate>);
+    if (mode === "signup") fireEvent.click(screen.getByText("No account? Sign up"));
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "student@example.test" } });
+    // Coming back to the tab: the store says "pending" again, then answers or fails.
+    for (const [isPending, error] of [[true, null], [false, null], [true, null], [false, new TypeError("Failed to fetch")], [true, null]] as const) {
+      auth.isPending = isPending;
+      auth.error = error;
+      rerender(<LoginGate>private workspace</LoginGate>);
+      expect(screen.getByLabelText("Email")).toHaveValue("student@example.test");
+      expect(screen.queryByText("private workspace")).toBeNull();
+    }
+  });
+
   it("initial verification does not briefly show login or cached content", () => {
     auth.isPending = true;
     render(<LoginGate>private workspace</LoginGate>);

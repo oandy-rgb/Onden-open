@@ -94,12 +94,6 @@ async function scansOf(tables: readonly string[]): Promise<Rows> {
     FROM pg_stat_user_tables WHERE relname = ANY($1::text[])`, [tables])).rows.map((r) => [r.t, Number(r.n)]));
 }
 
-/** The ids of the world's two notes under another note (helpers/stampedWorld.ts), first in the order a snapshot pages the notes. Reading a page of
- *  notes to carry them looks each parent up only when the page holds a note that has one (spine/snapshotTables.json `parent_id`), and each look-up is a
- *  read of every note: with random ids the two fell in one page or in two, and a join read every note four times more or not (the measured ratio
- *  moved by about 0.2, across the bound: 4.61 on public CI). First in order, they are in the first page at both sizes, whatever the other ids are. */
-const NESTED_NOTE_IDS = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"] as const;
-
 /** What a new device reads to join from `snapshot` (on a database of its own), as `join`; and the negative control of the linear bound, as `joinControl`:
  *  a read of the whole of the joined notes once per 100 items, which grows with the square of the notes. */
 async function joinCost(world: SourceWorld, count: number, snapshot: Awaited<ReturnType<typeof capture>>): Promise<{ join: Cost; joinControl: Cost }> {
@@ -118,7 +112,7 @@ async function joinCost(world: SourceWorld, count: number, snapshot: Awaited<Ret
  *  snapshot (the rows read on the joining device). */
 async function notesThenDrawings(count: number): Promise<Measured> {
   const node = await measuredNode(`commit-${count}`);
-  const world = await buildSourceWorld(node, { nestedNoteIds: NESTED_NOTE_IDS });
+  const world = await buildSourceWorld(node);
   return onNode(node, async () => {
     const ids = Array.from({ length: count }, () => randomUUID());
     const notes = await oneTransaction(world, count, async () => {

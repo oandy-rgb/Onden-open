@@ -1,4 +1,7 @@
 import printCss from "../styles/print-export.css?raw";
+import { WriteActionError } from "./data";
+import { t } from "./i18n";
+import { localPlatform } from "./storagePersist";
 
 /** The exported HTML with the print page style added. The printed page gets this; the HTML download does not
  *  (print-export.css says why). The style goes last in <head> so it wins over the site's own rules. */
@@ -9,12 +12,23 @@ export function withPrintStyle(html: string): string {
 
 const FRAME_ID = "note-export-print";
 
+/** How long the frame may take to load the document and its pictures before we give up and say so. */
+const LOAD_LIMIT_MS = 30_000;
+
 /** Print `html` (a whole document) from a hidden frame inside this page: the system's print dialog shows only that
  *  document, and "save as PDF" there is the PDF export. A frame, not a new window: Samsung Internet's installed web app
  *  crashes the whole browser when a window opened with window.open prints (measured on a Galaxy Tab S9, 2026-12-07),
  *  and a frame needs no pop-up permission. The frame waits for its pictures before printing and stays until the print
- *  dialog closes (or the next print replaces it), since some browsers read it after print() returns. */
-export function printInPage(html: string): void {
+ *  dialog closes (or the next print replaces it), since some browsers read it after print() returns.
+ *
+ *  Resolves true once print() has been called, false when a later print replaced this one before it got there.
+ *  Rejects with words for the person when printing cannot happen. A browser that ignores print() says nothing, so
+ *  that case cannot be told apart from a printed page. */
+export async function printInPage(html: string): Promise<boolean> {
+  // The Android app's WebView has a print() that does nothing.
+  if (localPlatform() === "android") throw new WriteActionError(t("This app cannot print or save as PDF."));
+  const refused = (cause?: unknown) =>
+    new WriteActionError(t("Could not open the print window. Try again, or export HTML and print it from your browser."), { cause });
   document.getElementById(FRAME_ID)?.remove();
   const frame = document.createElement("iframe");
   frame.id = FRAME_ID;
@@ -24,10 +38,18 @@ export function printInPage(html: string): void {
   document.body.appendChild(frame);
   const view = frame.contentWindow;
   const doc = frame.contentDocument;
-  if (!view || !doc) { frame.remove(); throw new Error("print frame unavailable"); }
-  view.addEventListener("afterprint", () => { setTimeout(() => frame.remove(), 0); }, { once: true });
-  view.addEventListener("load", () => { view.focus(); view.print(); }, { once: true });
-  doc.open();
-  doc.write(html);
-  doc.close();
+  if (!view || !doc) { frame.remove(); throw refused(); }
+  return new Promise((resolve, reject) => {
+    const fail = (cause?: unknown) => { frame.remove(); reject(refused(cause)); };
+    const late = setTimeout(() => { if (frame.isConnected) fail(); else resolve(false); }, LOAD_LIMIT_MS);
+    // open() removes every listener on the frame's window, so listen only after it.
+    doc.open();
+    view.addEventListener("afterprint", () => { setTimeout(() => frame.remove(), 0); }, { once: true });
+    view.addEventListener("load", () => {
+      clearTimeout(late);
+      try { view.focus(); view.print(); resolve(true); } catch (cause) { fail(cause); }
+    }, { once: true });
+    doc.write(html);
+    doc.close();
+  });
 }

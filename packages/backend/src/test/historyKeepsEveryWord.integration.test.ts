@@ -187,9 +187,11 @@ describe.skipIf(!isTestDb)("history keeps every word (DB)", () => {
     expect(await stored(n.id)).toBe("alpha, rewritten by the AI\n\nbravo, and what the person wrote since\n");
     n.kept.accept(n.id, await stored(n.id), "the accepted suggestion");
     expect(await n.kept.unreadable()).toEqual([]);
-    // the accept sends the AI's base with the accepted places: like any sent text the merge did not store, it is a version too
+    // the accept makes its place on the note itself, so it sends exactly what is stored: no text of the AI's change
+    // without the person's words is written, and none is kept as a version
     const rows = (await call("GET", `/nodes/${n.id}/versions?raw=1`)).body as { markdown: string }[];
-    expect(rows.map((r) => r.markdown)).toContain("alpha, rewritten by the AI\n\nbravo\n");
+    expect(rows.map((r) => r.markdown)).toContain("alpha, rewritten by the AI\n\nbravo, and what the person wrote since\n");
+    expect(rows.map((r) => r.markdown)).not.toContain("alpha, rewritten by the AI\n\nbravo\n");
     await restores(n.id, "alpha\n\nbravo, and what the person wrote since\n");
   });
 

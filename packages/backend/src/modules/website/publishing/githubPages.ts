@@ -9,6 +9,7 @@ import { compareText } from "@onden/markdown";
 import { sep } from "node:path";
 import { Octokit } from "@octokit/rest";
 import { config } from "../../../config.js";
+import { mediaIdOf } from "./fileLimit.js";
 import { gitBlobSha } from "../../../utils.js";
 
 // One file in a deployed bundle. Text assets (html/js/css/json) carry their
@@ -56,6 +57,11 @@ export async function mirrorToBranch(
   target: { owner: string; repo: string; branch: string },
   files: BundleFile[],
   message: string,
+  /** The files to send once the host has refused some media files (`ids`, the
+   *  names under media/) as too large: its ceiling is not published, and one
+   *  refused file must not hold back the rest of the site, takedowns included.
+   *  Without it such a refusal fails the push. */
+  leaveOut?: (rest: readonly BundleFile[], ids: ReadonlySet<string>) => BundleFile[],
 ): Promise<void> {
   const { owner, repo, branch } = target;
   // Blobs the branch already has are reused by id instead of uploaded again.
@@ -67,18 +73,32 @@ export async function mirrorToBranch(
     if (!isNotFound(e)) throw e; // no branch yet: everything is uploaded
   }
   const entries: Array<{ path: string; mode: "100644"; type: "blob"; sha: string }> = [];
-  const queue = [...files];
-  const upload = async () => {
-    for (let f = queue.shift(); f; f = queue.shift()) {
-      let sha = gitBlobSha(f.content);
-      if (!existing.has(sha)) {
-        const content = typeof f.content === "string" ? Buffer.from(f.content, "utf8") : f.content;
-        sha = (await git.createBlob({ owner, repo, content: content.toString("base64"), encoding: "base64" })).data.sha;
+  const upload = async (batch: readonly BundleFile[], refused?: Set<string>) => {
+    const queue = [...batch];
+    const worker = async () => {
+      for (let f = queue.shift(); f; f = queue.shift()) {
+        let sha = gitBlobSha(f.content);
+        if (!existing.has(sha)) {
+          const content = typeof f.content === "string" ? Buffer.from(f.content, "utf8") : f.content;
+          try {
+            sha = (await git.createBlob({ owner, repo, content: content.toString("base64"), encoding: "base64" })).data.sha;
+          } catch (e) {
+            if (!refused || !isTooLarge(e)) throw e;
+            refused.add(mediaIdOf(f.path));
+            continue;
+          }
+        }
+        entries.push({ path: f.path.split(sep).join("/"), mode: "100644", type: "blob", sha });
       }
-      entries.push({ path: f.path.split(sep).join("/"), mode: "100644", type: "blob", sha });
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(8, batch.length) }, worker));
   };
-  await Promise.all(Array.from({ length: Math.min(8, files.length) }, upload));
+  // Media first: what is refused changes the pages that are sent after.
+  const isMedia = (f: BundleFile) => mediaIdOf(f.path) !== "";
+  const refused = new Set<string>();
+  await upload(files.filter(isMedia), leaveOut && refused);
+  const rest = files.filter((f) => !isMedia(f));
+  await upload(refused.size > 0 ? leaveOut!(rest, refused) : rest);
   entries.sort((a, b) => compareText(a.path, b.path));
 
   const tree = (await git.createTree({ owner, repo, tree: entries })).data.sha;
@@ -94,9 +114,11 @@ export async function mirrorToBranch(
 const statusOf = (e: unknown) => (e as { status?: number } | null)?.status;
 const isNotFound = (e: unknown) => statusOf(e) === 404 || statusOf(e) === 409; // 409: empty repository
 const isUnprocessable = (e: unknown) => statusOf(e) === 422; // updateRef on a missing branch
+const isTooLarge = (e: unknown) => isUnprocessable(e) && /too large/i.test((e as Error).message); // createBlob
 
 export async function pushToGitHubPages(
   files: BundleFile[],
+  leaveOut?: Parameters<typeof mirrorToBranch>[4],
 ): Promise<string | null> {
   // Prefer a pages-scoped PAT so it can be least-privilege (write on only the
   // pages repo); fall back to the shared GITHUB_TOKEN for single-token setups.
@@ -112,6 +134,7 @@ export async function pushToGitHubPages(
     { owner, repo: repoName, branch },
     files,
     `Publish site [${new Date().toISOString()}]`,
+    leaveOut,
   );
   return `https://${owner}.github.io/${repoName}/`;
 }

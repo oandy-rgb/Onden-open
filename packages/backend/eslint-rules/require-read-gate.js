@@ -136,7 +136,7 @@ const INTERNAL = {
   "spine/reservedNodes.ts": "authority lookup: whether a node/tag is the reserved workspace-config pair; returns a boolean to assertAuthority, serves no node data",
   "spine/spaceScope.ts": "the space read rule itself (spaceScopeSql) and id-set/boolean lookups for readPolicy and the spine; serves no node content",
   "services/spaces.ts": "space read rule + shadow comparison: returns id sets and counts for the owner-only shadow report (sample ids only), serves no node content",
-  "services/dispatcherQueue.ts": "fetches a node body to dispatch automation; internal queue worker",
+  "services/dispatcherQueue.ts": "boot catch-up: asks only whether the note is still live; internal queue worker",
   "modules/rss/fetch.ts": "background feed-fetch/retention worker; reads sources + staging to poll/age them, not served",
   "modules/rss/save.ts": "write path: saving an article after gateItem's read gate; reads the source's tags and the requested note id's existence under the event lock (the reader's own save is found by savedNotes.ts, which reads through the read policy), serves only the saved note's id",
   "modules/rss/sourcePrefix.ts": "reads the article URLs of source ids the caller already gated (subscriptionList's listSources, links.ts after gateItem) to work out each source's prefix; serves only that prefix",
@@ -248,8 +248,8 @@ const STORES = {
     why: "WHERE fragments (EXISTS over node_attributes) for a note filter; the only users, nodeQuery and collectionViewQuery (through filter/index), put them in a statement that carries readableScopeSql",
   },
   "services/history/bodyEvents.ts": {
-    callers: ["services/history/activity.ts", "services/history/agentRunUndo.ts", "services/history/pointInTime.ts", "services/history/rewind.ts"],
-    why: "bodiesByHash(hashes): a text by its hash alone, whatever note it belongs to (blobs is one table for the whole server). Each caller takes the hashes from events or versions of notes it has scoped first (readableScopeSql, or the run's own notes after the undo's authority); the SQL fragments beside it are ANDed into those scoped queries",
+    callers: ["services/history/index.ts", "services/history/activity.ts", "services/history/agentRunUndo.ts", "services/history/pointInTime.ts", "services/history/rewind.ts"],
+    why: "bodiesByHash(hashes): a text by its hash alone, whatever note it belongs to (blobs is one table for the whole server). Each caller takes the hashes from events or versions of notes it has scoped first (readableScopeSql, or the run's own notes after the undo's authority); the SQL fragments beside it are ANDed into those scoped queries; index re-exports bodiesByHash for dispatcherQueue, which takes the hash from the trigger event of the note whose derivation it replays, and derives under the actor's write check, serving nothing",
   },
   "services/history/inkChanges.ts": {
     callers: ["services/history/index.ts", "services/history/activity.ts"],
@@ -299,6 +299,7 @@ const STORES = {
 
 // relative path → why its existing GATED / INTERNAL / DEFERRED entry is also true of its reads of the note data tables
 const NOTE_DATA_COVERED = {
+  "services/exportLeftOut.ts": "counts only: whether a readable task line carries a date attribute (the same readableScopeSql row); serves a number",
   "modules/importers/shared/identity.ts": "import write path: the hash of the note being imported (its attributes and `_import_*` stamps), read in the import's transaction; serves nothing",
   "modules/rss/destination.ts": "the workspace config note's two default keys (tag and parent ids) place a new saved article; ids for a write, never served as data",
   "modules/rss/savedNotes.ts": "the guid and source attributes of the candidate notes only pick which note is this article's save; a candidate is named only after readableAmong / canReadRetainedNode lets the reader see it",
@@ -412,6 +413,7 @@ const EVENT_READS = {
   "services/history/recentVersions.ts": /readableNotesSql/,    // /recent: events joined to content_nodes under the read scope before LIMIT
   "services/history/noteVersions.ts": /canReadNode/,           // one note's versions: canReadNode before any event query (unreadable = null)
   "services/backupHistory.ts": "the backup of the caller's own readable notes: note ids come from vaultIndex (read scope pushed down in SQL), the versions are written to the caller's own archive; the size count is over the same ids and serves numbers",
+  "spine/stamps.ts": "the database time of the newest event older than each restore (formerServersField): one timestamp of the workspace, no event row or target served",
   "spine/importedHistory.ts": "dedupe probe over the target note's own already-carried versions (tx_meta.history_import); serves nothing",
   "services/actors.ts": "owner-only actor stats: counts by type and tool, no payload or target served",
   "db.ts": "maintenance DELETE of old events; nothing is served",

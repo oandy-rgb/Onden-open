@@ -5,6 +5,7 @@
 // closeDatabase gets a no-op "end" so the same database can run the catch-up after it, as a restart would.
 
 import { describe, expect, it } from "vitest";
+import { putBlob } from "../services/blobs.js";
 import { event, getWorkspaceId, q } from "../db.js";
 import { closeDatabase } from "../dbClose.js";
 import { enqueueCascadeIntent, queueDispatcher, runDispatcherCatchup } from "../services/dispatcherQueue.js";
@@ -35,7 +36,7 @@ describe.skipIf(!isTestDb)("closing the database in the middle of a transient fa
       [ws, `cmr ${stamp}`, `cmr-${stamp}`, "work to do\n\nstatus:: done"],
     )).rows[0]!.id;
     await seedQ(`INSERT INTO node_tags (node_id, tag_id) VALUES ($1, $2)`, [nodeId, tagId]);
-    const eventId = await event(ws, "NODE_UPDATED", "node", nodeId, { title: "cmr" }, "user", actor.id, { txMeta: { ui_context: "test.close_mid_retry" } });
+    const eventId = await event(ws, "NODE_UPDATED", "node", nodeId, { title: "cmr", body_hash: await putBlob("work to do\n\nstatus:: done") }, "user", actor.id, { txMeta: { ui_context: "test.close_mid_retry" } });
     await enqueueCascadeIntent({ workspaceId: ws, nodeId, actor, label: "node.patch.cascade", eventId });
 
     const intentRows = async () => Number((await q<{ n: string }>(`SELECT count(*) AS n FROM dispatcher_pending WHERE node_id = $1`, [nodeId])).rows[0]!.n);

@@ -26,6 +26,7 @@ import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { makeSpace } from "./helpers/spaceFixtures.js";
 
 const DB = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(DB) || /_test\b/.test(DB);
@@ -120,6 +121,34 @@ describe.skipIf(!isTestDb)("an RSS save follows its note's life (DB)", () => {
     expect(await savedPointer(source, b!.id)).toBeNull();
     expect((await post(`/api/nodes/${bNode}/undelete`)).status).toBe(200);
     expect(await savedPointer(source, b!.id)).toBe(bNode);
+  });
+
+  it("a shared save in the trash is restored only by a reader who may write it; a view-only member gets their own note", async () => {
+    const WS = await getWorkspaceId();
+    const editor = await persistActor(WS, { id: `rss-ed-${stamp}`, name: "Editor", role: "editor", type: "human" });
+    const viewer = await persistActor(WS, { id: `rss-view-${stamp}`, name: "Viewer", role: "editor", type: "human" });
+    const team = await makeSpace(WS, `Life team ${stamp}`, [{ id: admin.id, permission: "edit" }, { id: editor.id, permission: "edit" }, { id: viewer.id, permission: "view" }]);
+    const folder = (await seedQ<{ id: string }>(
+      `INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown, space_id)
+       VALUES ($1, 'manual', 'content', 'Team reading', $2, '', $3) RETURNING id::text`, [WS, `team-reading-${randomUUID()}`, team])).rows[0]!.id;
+    const { source, items } = await feedWith(1);
+    await seedQ(`UPDATE rss_subscriptions SET space_id = $2 WHERE id = $1`, [source, team]);
+    const save = (body: unknown = {}) => post(`/api/rss/items/${items[0]!.id}/save`, body);
+    try {
+      const shared = (await json<{ node_id: string }>(await save({ destination: { tag_ids: [], parent_id: folder } }))).node_id;
+      expect((await app.request(`/api/nodes/${shared}`, { method: "DELETE" })).status).toBe(200);
+
+      currentActor = viewer;
+      const own = await save();
+      expect(own.status, await own.clone().text()).toBe(201);
+      const ownId = (await json<{ node_id: string }>(own)).node_id;
+      expect(ownId).not.toBe(shared);
+      expect(await savedPointer(source, items[0]!.id)).toBe(ownId);
+      expect((await q(`SELECT 1 FROM content_nodes WHERE id = $1 AND deleted_at IS NOT NULL`, [shared])).rows).toHaveLength(1);
+
+      currentActor = editor;
+      expect(await json(await save())).toMatchObject({ node_id: shared, restored: true });
+    } finally { currentActor = admin; }
   });
 
   it("two saves at once make one note", async () => {

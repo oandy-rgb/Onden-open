@@ -19,11 +19,9 @@ export const externalCalendarsModule: FrontendModule = {
     title: "External calendars",
     // The description is shown only by the first-use confirmation, which this module does not wait for (no `confirm` in
     // its manifest.ts): nothing is fetched until a person pastes a link, so there is no yes to ask for.
-    description: "iCal calendars.",
     Icon: Link2,
     requiresAny: ["daily", "tasks"],
     group: { id: "time", order: 3 },
-    blurb: "Show events from elsewhere in the journal and tasks",
   },
   settings: [{
     id: "modules.calendars",

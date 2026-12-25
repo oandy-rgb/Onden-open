@@ -612,8 +612,9 @@ describe.skipIf(!isTestDb)("what a node derives from a bundle it took (batch 4a)
     await onNode(a.node, () => withEventTransaction(a.ws, async () => {
       const rk = `${host}/old_flip`;
       await q(`SELECT sync_stamp_put_over($1::uuid, 'node_attributes', $2, '*', true, sync_stamp_current($1::uuid), NULL, false)`, [a.ws, rk]);
+      await q(`UPDATE node_attributes SET source = 'markdown' WHERE node_id = $1 AND key = 'old_flip'`, [host]);
+      // after the flip: since 337 a change of source is a write of the value, and the state from before 223 holds no field stamp at all
       await q(`DELETE FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'node_attributes' AND row_key = $2 AND field <> '*'`, [a.ws, rk]);
-      await q(`UPDATE node_attributes SET source = 'markdown' WHERE node_id = $1 AND key = 'old_flip'`, [host]); // a flip alone: no stamp after 223 either
     }));
     expect((await star(a, "old_flip"))?.deleted).toBe(true);
     await exchange(a, b);
@@ -627,8 +628,8 @@ describe.skipIf(!isTestDb)("what a node derives from a bundle it took (batch 4a)
     await exchange(a, b);
     expect(await rowOn(b, "old_flip")).toEqual(await rowOn(a, "old_flip"));
     expect(await rowOn(b, "old_flip")).toEqual([{ value: "x", source: "markdown" }]);
-    // the flip after 223 carried its value; its `source` is no unit (a limit of batch 4a, the stampedMerge README): B keeps the source it had
-    expect(await rowOn(b, "new_flip")).toEqual([{ value: "y", source: "dispatcher" }]);
+    // the flip after 223 carried its value; B's column takes the source the winning write names (stampedMerge/dbAttributeSource.ts)
+    expect(await rowOn(b, "new_flip")).toEqual([{ value: "y", source: "markdown" }]);
     // run again: nothing left to revive
     expect(await onNode(a.node, () => withEventTransaction(a.ws, async () => (await q<{ n: string }>(`SELECT sync_revive_text_attribute_rows()::text AS n`)).rows[0]!.n))).toBe("0");
   }, 600_000);

@@ -13,6 +13,7 @@ import { getAppState, resetAppState, setAppState } from "../lib/appStore";
 import { resetDraftForNode, typeIntoDraft, __resetDraftStateForTests } from "../lib/data/draftActions";
 import { snapshotNoteForExport, renderNoteExport, noteExportFilename } from "../lib/noteExport";
 import { useNoteExport } from "../hooks/useNoteExport";
+import { printInPage } from "../lib/noteExportPrint";
 import { excerptBlock } from "@onden/markdown";
 import { replaceAllAnchors, replaceAllBindings } from "../lib/blockAnchorStore";
 
@@ -30,18 +31,31 @@ beforeEach(() => {
   URL.createObjectURL = vi.fn(() => "blob:test"); URL.revokeObjectURL = vi.fn();
   click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   document.getElementById("note-export-print")?.remove();
-  // A test window has no print(): give the print frame one the moment it is attached, before its document is written
-  // (lib/noteExportPrint writes it right after appendChild, and its load may fire at once).
+  // A test window has no print(): give the print frame one the moment it is attached. jsdom also differs from a
+  // browser in two ways that matter here, so the frame is made to behave like one: open() removes the listeners already
+  // on the window (HTML "document open steps"), and close() is followed by the window's load (a held frame never loads).
   framePrint.mockReset();
+  frameLoads = true;
   const append = Node.prototype.appendChild;
   vi.spyOn(document.body, "appendChild").mockImplementation(function (this: Node, child: Node) {
     const added = append.call(this, child);
-    if (child instanceof HTMLIFrameElement && child.id === "note-export-print" && child.contentWindow) child.contentWindow.print = framePrint;
+    if (child instanceof HTMLIFrameElement && child.id === "note-export-print" && child.contentWindow) likeABrowser(child);
     return added;
   } as unknown as typeof document.body.appendChild);
   __resetDraftStateForTests();
   resetAppState({ data: { ...noWorkspaceData, nodes: [note] }, selectedId: "a", online: true });
 });
+let frameLoads = true;
+function likeABrowser(frame: HTMLIFrameElement) {
+  const view = frame.contentWindow!, doc = frame.contentDocument!;
+  view.print = framePrint;
+  const listening: Array<Parameters<typeof view.addEventListener>> = [];
+  const add = view.addEventListener.bind(view);
+  view.addEventListener = ((...args: Parameters<typeof view.addEventListener>) => { if (args[0] === "load" && !frameLoads) return; listening.push(args); add(...args); }) as typeof view.addEventListener;
+  const open = doc.open.bind(doc), close = doc.close.bind(doc);
+  doc.open = ((...args: []) => { for (const [type, listener] of listening.splice(0)) view.removeEventListener(type, listener); return open(...args); }) as typeof doc.open;
+  doc.close = () => { close(); queueMicrotask(() => view.dispatchEvent(new Event("load"))); };
+}
 afterEach(() => { cleanup(); __resetDraftStateForTests(); vi.runOnlyPendingTimers(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); resetAppState(); });
 
 it("uses current title/body and keeps an intentionally emptied draft without writing", async () => {
@@ -53,6 +67,13 @@ it("uses current title/body and keeps an intentionally emptied draft without wri
   expect(clipboard).toHaveBeenCalledWith("---\ntitle: 改名 / 程式設計\n---\n");
   expect(getAppState().saveStatus).toBe("unsaved");
   expect(noteExportFilename("改名 / 程式設計", "md")).toBe("改名 - 程式設計.md");
+});
+
+it("copies without the byte order mark an imported file had; the downloaded file keeps it", async () => {
+  request.mockResolvedValue({ markdown: "\uFEFFfile" });
+  const { result } = renderHook(() => useNoteExport(false));
+  await act(async () => { await result.current.copyMarkdown(); });
+  expect(clipboard).toHaveBeenCalledWith("file");
 });
 
 it("the Markdown file asks the server for the chosen way to write paragraph links; the default sends nothing extra", async () => {
@@ -204,7 +225,6 @@ it("prints from a hidden frame in this page, never a new window, and never claim
   expect(frame).not.toBeNull();
   expect(frame.contentDocument!.body.textContent).toContain("saved");
   expect(frame.contentDocument!.getElementById("print-export")).not.toBeNull(); // the print page style
-  if (!framePrint.mock.calls.length) frame.contentWindow!.dispatchEvent(new Event("load"));
   expect(framePrint).toHaveBeenCalledOnce();
   frame.contentWindow!.dispatchEvent(new Event("afterprint")); vi.runOnlyPendingTimers();
   expect(printFrame()).toBeNull();
@@ -219,6 +239,51 @@ it("a second print replaces the first frame", async () => {
   await act(async () => { expect(await result.current.exportNote("pdf")).toBe(true); });
   expect(document.querySelectorAll("#note-export-print")).toHaveLength(1);
   expect(printFrame()!.contentDocument!.body.textContent).toContain("two");
+});
+
+const printable = () => request.mockResolvedValue({ html: "<!doctype html><html><head></head><body>one</body></html>" });
+const cannotPrint = "Could not open the print window. Try again, or export HTML and print it from your browser.";
+
+it("says so when the frame never finishes loading, even after another note was opened", async () => {
+  printable(); frameLoads = false;
+  const { result } = renderHook(() => useNoteExport(false));
+  let operation!: Promise<boolean>;
+  await act(async () => { operation = result.current.exportNote("pdf"); await vi.dynamicImportSettled(); });
+  act(() => setAppState({ selectedId: null }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); expect(await operation).toBe(false); });
+  expect(framePrint).not.toHaveBeenCalled();
+  expect(printFrame()).toBeNull();
+  expect(getAppState().toasts.at(-1)?.message).toBe(cannotPrint);
+});
+
+it("says so when print() throws", async () => {
+  printable(); framePrint.mockImplementation(() => { throw new Error("blocked"); });
+  const { result } = renderHook(() => useNoteExport(false));
+  await act(async () => { expect(await result.current.exportNote("pdf")).toBe(false); });
+  expect(printFrame()).toBeNull();
+  expect(getAppState().toasts.at(-1)?.message).toBe(cannotPrint);
+});
+
+it("says so in the Android app, whose WebView ignores print()", async () => {
+  printable();
+  (window as { Capacitor?: unknown }).Capacitor = { getPlatform: () => "android" };
+  try {
+    const { result } = renderHook(() => useNoteExport(false));
+    await act(async () => { expect(await result.current.exportNote("pdf")).toBe(false); });
+    expect(printFrame()).toBeNull();
+    expect(getAppState().toasts.at(-1)?.message).toBe("This app cannot print or save as PDF.");
+  } finally { delete (window as { Capacitor?: unknown }).Capacitor; }
+});
+
+it("a print replaced before its frame loaded ends quietly", async () => {
+  frameLoads = false;
+  document.body.innerHTML = "";
+  const first = printInPage("<!doctype html><body>one</body>");
+  const second = printInPage("<!doctype html><body>two</body>");
+  const secondFails = expect(second).rejects.toThrow(cannotPrint);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(await first).toBe(false);
+  await secondFails;
 });
 
 it("leaves no print frame on a conversion failure", async () => {

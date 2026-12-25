@@ -28,7 +28,7 @@ export { openTaskSheet } from "./openTaskSheet";
 /** The sheet's content, for the 日子 timeline's slot (given a `slot`, it plans a time too). Loaded when first drawn. */
 export const QuickAddPanel = lazyWithReload(() => import("./QuickAddPanel"));
 export { quickTaskFromReading } from "./quickAddTask";
-export { createQuickTask } from "./createQuickTask";
+export { createQuickTask, createQuickTaskUnder } from "./createQuickTask";
 export type { QuickTaskResult, QuickTaskSaved } from "./createQuickTask";
 export { default as JournalTasksRow } from "./JournalTasksRow";
 // The focus timer: its bar, sheets and full screen (the shell mounts these two).
@@ -46,10 +46,8 @@ export const tasksModule: FrontendModule = {
   noteFunctionRows: () => import("./noteFunctionRows"),
   library: {
     title: "Tasks",
-    description: "Things to do: on their own or as checkbox lines in notes, with a day to do them, a deadline, repeats and reminders.",
     Icon: ListChecks,
     group: { id: "time", order: 2 },
-    blurb: "Things to do, with deadlines and reminders",
     paragraphAction: { id: "tasks_line", label: "Make this block a task", Icon: ListChecks },
   },
 };

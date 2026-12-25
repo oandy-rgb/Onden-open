@@ -198,3 +198,117 @@ describe("a column that names another row (migration 265: no foreign key empties
   });
 });
 
+
+// A removal of a row that hangs on notes held what its `seen` names of each unit (rows.ts nowOf). Every answer the merge gives about those writes agrees: the
+// fields of a row that stands, what is left of one that is gone (`leftOver`), and whether anything of the row is still there to keep (`star`).
+describe("a removal of a hanging row drops what it had seen, wherever the merge asks", () => {
+  const cell = (origin: string, seq: number, wall: number, more: Partial<Cell> = {}): Cell => ({ stamp: st(origin, seq, wall), saw: {}, deleted: false, value: {}, ...more });
+  const removal = (saw: Cell["saw"], value: Record<string, number>): Cell => cell("a", 5, T0 + 9, { saw, deleted: true, value: null, meta: { seen: { value } } });
+  const child = "child:node_attributes:n/colour:";
+
+  it("a row whose notes' delete held all but what its removal had held: nothing of it is kept, as on the node that removed it", () => {
+    const gone = removal({ x: 1 }, { x: 2 });
+    const noteDelete = cell("b", 1, T0 + 10, { deleted: true, value: null, meta: { seen: { [`${child}*`]: { a: 5 } } } });
+    const hung = { gen: 1, deaths: { first: [noteDelete], child } };
+    const value = cell("x", 2, T0 + 2, { saw: { x: 1 }, value: "old" });
+    const remover: RowState = { star: [gone], own: new Map(), creation: new Map() };
+    const held: RowState = { star: [gone], own: new Map([["value", [value]]]), creation: new Map() };
+    for (const [local, incoming] of [[remover, held], [held, remover], [held, held]] as const) {
+      const m = mergeRow(local, incoming, "keep", hung);
+      if ("rejected" in m) throw new Error(m.rejected);
+      expect(m.star).toEqual([]);
+    }
+  });
+
+  // the removal no longer counts as a `*` (its note's delete held it) while another node's creation stands: what it had seen of the fields stays gone
+  it("a removal its note's delete ended still drops what it had seen, beside a creation that stands", () => {
+    const gone = removal({ x: 1 }, { x: 2 }), apart = cell("y", 1, T0 + 2);
+    const noteDelete = cell("b", 1, T0 + 10, { deleted: true, value: null, meta: { seen: { [`${child}*`]: { a: 5 } } } });
+    const value = cell("x", 2, T0 + 2, { saw: { x: 1 }, value: "old" });
+    const side: RowState = { star: [gone, apart], own: new Map([["value", [value]]]), creation: new Map() };
+    const m = mergeRow(undefined, side, "keep", { gen: 1, deaths: { first: [noteDelete], child } });
+    if ("rejected" in m) throw new Error(m.rejected);
+    expect(m.exists).toBe(true);
+    expect(m.fields.get("value") ?? []).toEqual([]);
+  });
+
+  it("a creation value the removal had held is not left over, one it had not held is", () => {
+    const made = cell("x", 1, T0 + 1), apart = cell("y", 1, T0 + 2);
+    const gone = removal({}, { x: 1 });
+    for (const [creation, value, left] of [[made, "held", []], [apart, "unseen", ["unseen"]]] as const) {
+      const side: RowState = { star: [gone, creation], own: new Map(), creation: new Map([["value", value]]) };
+      const m = mergeRow(undefined, side, "keep", { gen: 1 });
+      if ("rejected" in m) throw new Error(m.rejected);
+      expect(m.exists).toBe(false);
+      expect(m.leftOver.flatMap((x) => x.cells.map((c) => c.value))).toEqual(left);
+    }
+  });
+  // the note was deleted for good and made again: the removal and the creation are of the first generation, the row shows the second
+  it("of an earlier generation too: a creation value the removal had held is no rescue of it, one it had not held is", () => {
+    const made = cell("x", 1, T0 + 1), again = cell("y", 1, T0 + 2, { gen: 2 }), gone = removal({}, { x: 1 }), apart = cell("z", 1, T0 + 3);
+    for (const [creation, value, rescued] of [[made, "held", []], [apart, "unseen", ["unseen"]]] as const) {
+      const before: RowState = { star: [gone, creation], own: new Map(), creation: new Map([["value", value]]) };
+      const after: RowState = { star: [again], own: new Map(), creation: new Map([["value", "new"]]) };
+      for (const [local, incoming] of [[before, after], [after, before]] as const) {
+        const m = mergeRow(local, incoming, "keep", { gen: 2 });
+        if ("rejected" in m) throw new Error(m.rejected);
+        expect(m.fields.get("value")?.map((c) => c.value)).toEqual(["new"]);
+        expect((m.earlier.get("value") ?? []).map((c) => c.value)).toEqual(rescued);
+      }
+    }
+  });
+});
+
+// A copy of a creation's value (no `saw`, no `meta`) is nobody's value once a `*` of its generation has seen that creation and the creation is no head any more
+// (rows.ts `copyEnded`, the rule of SQL sync_stamp_is_replaced_copy), also while the row is not shown: a removal that had not held the copy has still seen the
+// creation. The same when the delete of the row's note held the creation: it names the creation, not the copy (the copies were cleared, migration 338). Left beside it, the copy would travel without its creation and the whole bundle be refused.
+describe("a copy of a replaced creation ends on a hanging row, shown or not", () => {
+  const cell = (origin: string, seq: number, wall: number, more: Partial<Cell> = {}): Cell => ({ stamp: st(origin, seq, wall), saw: {}, deleted: false, value: {}, ...more });
+  const removal = (saw: Cell["saw"]): Cell => cell("a", 5, T0 + 9, { saw, deleted: true, value: null, meta: { seen: {} } });
+  const made = cell("b", 1, T0 + 1), copy = cell("b", 1, T0 + 1, { value: "from b" });
+  const holder = (star: Cell[], value: Cell): RowState => ({ star, own: new Map([["value", [value]]]), creation: new Map() });
+  const leftAfter = (x: RowState, y: RowState) => {
+    const m = mergeRow(x, y, "keep", { gen: 1 });
+    if ("rejected" in m) throw new Error(m.rejected);
+    return m.leftOver.flatMap((l) => l.cells.map((c) => c.value));
+  };
+  const bothWays = (x: RowState, y: RowState) => [leftAfter(x, y), leftAfter(y, x)];
+  const bare = (star: Cell[]): RowState => ({ star, own: new Map(), creation: new Map() });
+
+  it("the removal had seen the creation and its `seen` names nothing of the copy: the copy is gone, either way round", () => {
+    expect(bothWays(bare([removal({ b: 1 })]), holder([made], copy))).toEqual([[], []]);
+  });
+  // the note was deleted for good by a node that held the creation and no copy, then made again (generation 2): the copy another node still holds ends with its
+  // creation, not kept as the dead generation's rescue beside the creation the delete held
+  it("the note's delete held the creation and names nothing of the copy: the copy is gone, not the note's rescue", () => {
+    const child = "child:node_attributes:n/colour:";
+    const noteDelete = cell("c", 9, T0 + 10, { deleted: true, value: null, meta: { seen: { [`${child}*`]: { b: 1 } } } });
+    const hung = { gen: 2, deaths: { first: [noteDelete], child } };
+    for (const [local, incoming] of [[bare([made]), holder([made], copy)], [holder([made], copy), bare([made])], [undefined, holder([made], copy)]] as const) {
+      const m = mergeRow(local, incoming, "keep", hung);
+      if ("rejected" in m) throw new Error(m.rejected);
+      expect([...m.earlier.values()].flat().map((c) => c.value)).toEqual([]);
+      expect(m.leftOver.flatMap((l) => l.cells.map((c) => c.value))).toEqual([]);
+    }
+    // a delete whose `seen` does not name the creation (it held none of this row) ends neither: the copy stays, the note's rescue
+    const unseen = { gen: 2, deaths: { first: [cell("c", 9, T0 + 10, { deleted: true, value: null, meta: { seen: {} } })], child } };
+    for (const [local, incoming] of [[bare([made]), holder([made], copy)], [holder([made], copy), bare([made])], [undefined, holder([made], copy)]] as const) {
+      const m = mergeRow(local, incoming, "keep", unseen);
+      if ("rejected" in m) throw new Error(m.rejected);
+      expect([...m.earlier.values()].flat().map((c) => c.value)).toEqual(["from b"]);
+    }
+    // a real write the delete had not held stays the note's rescue
+    const written = cell("b", 2, T0 + 2, { saw: { b: 1 }, value: "written" });
+    const m = mergeRow(undefined, holder([made], written), "keep", hung);
+    if ("rejected" in m) throw new Error(m.rejected);
+    expect([...m.earlier.values()].flat().map((c) => c.value)).toEqual(["written"]);
+  });
+  it("kept: a copy whose creation no `*` has seen, one of a creation the removal had not seen, and a real write", () => {
+    // the creation has not arrived: nothing covers the copy
+    expect(bothWays(bare([removal({})]), holder([removal({})], copy))).toEqual([["from b"], ["from b"]]);
+    // concurrent with the removal: the creation is still a head
+    expect(bothWays(bare([removal({ x: 1 })]), holder([made], copy))).toEqual([["from b"], ["from b"]]);
+    const written = cell("b", 1, T0 + 1, { saw: { x: 1 }, value: "written" });
+    expect(bothWays(bare([removal({ b: 1 })]), holder([made], written))).toEqual([["written"], ["written"]]);
+  });
+});

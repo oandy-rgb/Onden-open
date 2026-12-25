@@ -812,7 +812,8 @@ async function restoreNodeUpdated(
   // as they were: their inverse never carried it.
   const affectsMembership = row.event_type === "NODE_UPDATED" && "node_type" in prevFields;
   // Only now, past every refusal, and only for an undo that sends a body: one without it (a rename, a move, a page design) moves no anchor.
-  const settleShownBody = await replaced.beforeWrite({ placesAnchors: Boolean(inversePatch) });
+  const writing = await replaced.beforeWrite({ placesAnchors: Boolean(inversePatch) });
+  const written = await writing({ body: inversePatch ? nextBody : null });
   const restoreEventId = await mutateRestore({
     actor: actorContext,
     original: row,
@@ -827,6 +828,8 @@ async function restoreNodeUpdated(
         ...prevFields,
         ...keptKey,
       },
+      // the undo was made from the text on the screen, as a save is from the editor's
+      ...(written.baseHash !== undefined ? { baseHash: written.baseHash } : {}),
       txMeta: {
         // Re-make inverse_patch so the restore itself can be reverted:
         // applied on the post-restore body (nextBody) it gets back to
@@ -869,11 +872,11 @@ async function restoreNodeUpdated(
       const textMoved = Boolean(inversePatch) || "title" in prevFields;
       // The body the row now holds: an undo that sends none leaves the stored one, which is not the shown text while two versions stand.
       const stored = inversePatch ? nextBody : node.markdown ?? "";
-      await settleShownBody({
-        sendsBody: Boolean(inversePatch), body: nextBody,
+      await written.settle({
+        body: nextBody,
         // no body sent: nothing of it moved, so the anchors stay where they are (from the stored body to itself)
-        derive: !textMoved ? null : (from) => applyBodyChange({
-          ...(inversePatch ? from : { previousMarkdown: stored }), workspaceId: row.workspace_id, nodeId: row.target_id, title: nextTitle, markdown: stored,
+        derive: !textMoved ? null : (made) => applyBodyChange({
+          ...(inversePatch ? made : { previousMarkdown: stored }), workspaceId: row.workspace_id, nodeId: row.target_id, title: nextTitle, markdown: stored,
           renamed: "title" in prevFields,
           eventId, actor: actorContext, cascadeLabel: "event.restore.cascade", backupPrefix: "RESTORE NODE_UPDATED",
         }),

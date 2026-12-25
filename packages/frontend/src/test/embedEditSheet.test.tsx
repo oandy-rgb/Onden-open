@@ -180,6 +180,55 @@ describe("the editor sheet", () => {
     return (await screen.findByLabelText("Source text")) as HTMLTextAreaElement;
   }
 
+  async function saved(text: HTMLTextAreaElement, value: string) {
+    fireEvent.change(text, { target: { value } });
+    fireEvent.blur(text);
+    await waitFor(() => expect(screen.queryByText(/Saving card|Unsaved card/)).toBeNull());
+  }
+
+  it("keeps the saved text on screen, and the next edit builds on it", async () => {
+    const text = await openSheet();
+    await saved(text, "- first edit");
+    expect(text.value).toBe("- first edit");
+    await saved(text, "- first edit, second");
+    const [, whole, base] = saveNoteBody.mock.calls[1];
+    expect(base).toBe(saveNoteBody.mock.calls[0][1]);
+    expect(whole).toBe(SOURCE.replace("- item\n  - child one\n  - child two", "- first edit, second"));
+  });
+
+  it("goes on saving after the heading it was opened by is renamed", async () => {
+    const view = await openEditor("![[Source#Goals]]");
+    fireEvent.click(await waitFor(() => {
+      const el = view.dom.querySelector<HTMLElement>(".md-transclusion-body");
+      expect(el?.textContent).toContain("goal text");
+      return el!;
+    }));
+    const text = (await screen.findByLabelText("Source text")) as HTMLTextAreaElement;
+    await saved(text, "## Aims\n\ngoal text");
+    await saved(text, "## Aims\n\nmore");
+    expect(saveNoteBody).toHaveBeenCalledTimes(2);
+    expect(saveNoteBody.mock.calls[1][1]).toBe(SOURCE.replace("## Goals\n\ngoal text", "## Aims\n\nmore"));
+  });
+
+  it("says it is not saved when the open note's own part changed under the sheet", async () => {
+    editNoteText.mockImplementationOnce(async (...args: unknown[]) => {
+      (args[1] as (body: string) => string)("Theirs.");
+      return "applied" as const;
+    });
+    nodes = [note({ id: "host", title: "Host", markdown: "Mine. ^me\n\n![[Host#^me]]" })];
+    const view = await openEditor("![[Host#^me]]");
+    fireEvent.click(await waitFor(() => {
+      const el = view.dom.querySelector<HTMLElement>(".md-transclusion-body");
+      expect(el?.textContent).toContain("Mine.");
+      return el!;
+    }));
+    const text = (await screen.findByLabelText("Source text")) as HTMLTextAreaElement;
+    fireEvent.change(text, { target: { value: "Mine, edited." } });
+    fireEvent.blur(text);
+    await screen.findByText("Card changes not saved");
+    expect(text.value).toBe("Mine, edited.");
+  });
+
   it("writes the edited range back into the source note, keeping the rest", async () => {
     const text = await openSheet();
     fireEvent.change(text, { target: { value: "- item edited\n  - child one\n  - child two\n  - child three" } });

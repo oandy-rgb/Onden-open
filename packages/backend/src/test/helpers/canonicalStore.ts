@@ -13,9 +13,8 @@
 //   expectSameStoredForm   same logical state hold the same rows (formal/lean `Onden.convergence` / `Onden.partial_convergence` at the storage layer).
 //
 // What these checks cannot see: they store through the same storeUnit the merge uses, so a rule storeUnit itself gets wrong the same way on every node is
-// invisible to them (the store is canonical and alike everywhere, only not what the core shows). One such: a `sort` with heads of two generations, where
-// storeUnit's shownGenerationFirst orders the shown generation's heads by stamp again and drops the order placedSort gave (rules/place.ts). Such a rule is
-// checked against the model (stampedDbVsModel), not here.
+// invisible to them (the store is canonical and alike everywhere, only not what the core shows). Such a rule is checked against the model (stampedDbVsModel)
+// or a fixed scenario (stampedOtherGenerationsOrder.integration: the order key of a note holding keys of two generations), not here.
 //
 // Columns of the stamp tables that are NOT the stored form (left out of `storedFormOf`):
 //   - `workspace_id`: the key the rows are filed under on this node, not part of a unit (every node of the tests holds the workspace under the same id, but a

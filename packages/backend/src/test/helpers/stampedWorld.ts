@@ -94,7 +94,7 @@ export const WORLD_TAG = "world-tag";
 
 /** Everyday data on `node`: nested notes, tags and their use, attributes, links, board positions and sections, two spaces with a
  *  member, a deleted note, a purged note, and rows of the tables that have no stamp trigger yet. Runs on the node. */
-export function buildSourceWorld(node: RealNode | null, options: { /** the ids of Child and Grandchild, the world's notes under another note (random else) */ nestedNoteIds?: readonly [string, string] } = {}): Promise<SourceWorld> {
+export function buildSourceWorld(node: RealNode | null): Promise<SourceWorld> {
   return onNode(node, async () => {
     const ws = await getWorkspaceId();
     const owner = await persistActor(ws, { id: "", name: "Owner", role: "admin", type: "human" });
@@ -105,7 +105,7 @@ export function buildSourceWorld(node: RealNode | null, options: { /** the ids o
       (await call("POST", "/api/nodes", { id: randomUUID(), title, markdown: `# ${title}\n\nfirst line`, space_id: spaceA, ...extra })).id as string;
 
     const root = await note("Root");
-    const [childId, grandchildId] = options.nestedNoteIds ?? [randomUUID(), randomUUID()];
+    const [childId, grandchildId] = [randomUUID(), randomUUID()];
     const child = await note("Child", { id: childId, parent_id: root });
     const grandchild = await note("Grandchild", { id: grandchildId, parent_id: child, space_id: spaceB });
     await call("PATCH", `/api/nodes/${child}`, { title: "Child (renamed)" });
@@ -249,7 +249,11 @@ export function outOfScopeIds(node: RealNode | null, world: Pick<SourceWorld, "w
       const inScope = spec.where(snapshotScope(world.owner, params, true)), anywhere = spec.where(wholeWorkspace());
       rows.push(...(await q<{ k: string }>(`SELECT ${def.rowKey} AS k FROM "${spec.table}" t WHERE (${anywhere}) AND NOT (${inScope})`, params)).rows.map((r) => r.k));
     }
-    return [...notes.rows, ...spaces.rows, ...people.rows].map((r) => r.id).concat(rows);
+    // a removed shortcut's key is its own id: what it joined is only in what the node keeps of it (note_pointer_ends), so the loop above, which reads rows, misses it
+    const removed = await q<{ id: string }>(
+      `SELECT e.id FROM note_pointer_ends e WHERE e.workspace_id = $1 AND (e.parent_id::text = ANY($2::text[]) OR e.target_id::text = ANY($2::text[]))
+          AND NOT EXISTS (SELECT 1 FROM note_pointers p WHERE p.id::text = e.id)`, [world.ws, notes.rows.map((r) => r.id)]);
+    return [...notes.rows, ...spaces.rows, ...people.rows, ...removed.rows].map((r) => r.id).concat(rows);
   });
 }
 

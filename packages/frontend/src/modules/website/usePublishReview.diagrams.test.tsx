@@ -15,7 +15,7 @@ const body = { title: "S", presentation: {} };
 const previewOf = (diagrams_needed?: string[]): PublishPreview => ({
   hash: "h".repeat(64), site: { id: null, title: "S", home_node_id: null, event_cursor: 0, payload: {}, artifact_ref: "a", created_at: "2026-10-14T08:00:00.000Z" }, live: null,
   diff: { added: [], returning: [], changed: [], moved: [], links_changed: [], removed: [], settings_changed: false },
-  private_links: [], blocked_media: [], new_media: [], large_videos: [], left_out: [], unpublished_refs: [], diagrams_needed: diagrams_needed as string[],
+  private_links: [], blocked_media: [], new_media: [], large_files: [], left_out: [], unpublished_refs: [], diagrams_needed: diagrams_needed as string[],
 });
 
 async function confirmWith(needed: string[] | undefined) {

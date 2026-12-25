@@ -17,6 +17,7 @@
 .publish-review-fold > :last-child:not(summary) { margin-bottom: var(--ac-space-5); }
 .publish-review-empty { color: var(--ac-muted); }
 .publish-review-list { margin: 0; padding-left: 1.1em; display: grid; gap: var(--ac-space-2); overflow-wrap: anywhere; }
+.publish-move-notes { max-height: 12rem; overflow-y: auto; }
 .publish-review-slug { color: var(--ac-muted); font-family: var(--onden-font-mono, monospace); font-size: 0.85em; }
 .publish-review-warn { border-left: var(--ac-border-thick) solid var(--ac-line); padding-left: var(--ac-space-5); margin-top: var(--ac-space-5); }
 .publish-review-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); align-items: center; margin-top: var(--ac-space-6); }

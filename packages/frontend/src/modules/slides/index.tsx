@@ -15,7 +15,6 @@ export const slidesModule: FrontendModule = {
   id: "slides",
   library: {
     title: "Slides",
-    description: "Play any note as slides, or have your AI outline a board or a tag's notes through MCP.",
     Icon: Presentation,
     // A way of seeing a note, chosen with 「＋」 like the other views, never switched (owner, 2026-11-15).
     alwaysOn: true,

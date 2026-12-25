@@ -63,8 +63,9 @@ router.delete("/sessions/:id", async (c) => c.json({ ok: true, ...(await endTemp
 // they start as an editing member of it.
 router.post("/", async (c) => {
   const actor = requireActor(c.get("actor"));
-  const input = await parseBody(c, z.object({ name: z.string().trim().min(1).max(SPACE_NAME_MAX) }));
-  return c.json(await createSharedSpace(actor, await getWorkspaceId(), input.name), 201);
+  // `id`: the caller may name the new space (browser/journal.ts)
+  const input = await parseBody(c, z.object({ name: z.string().trim().min(1).max(SPACE_NAME_MAX), id: z.string().uuid().optional() }));
+  return c.json(await createSharedSpace(actor, await getWorkspaceId(), input.name, { id: input.id }), 201);
 });
 
 const capabilitiesSchema = z.record(z.string(), z.boolean()).refine(

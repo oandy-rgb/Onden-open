@@ -13,6 +13,7 @@ import { carriedBy, type Fate, type Words } from "./cardFate";
 import { hostCan } from "../hostCapabilities";
 import { parseFields, routeOf } from "./patchedBody";
 import { rememberAnsweredBodyVersion, withBaseVersion } from "./bodyVersions";
+import { handedAt, handOf, inSaveOrder, saveStampOf, seenSaves, type SaveRecord } from "../saveOrder";
 
 const pendingExitProtection = new Set<OfflineQueueFailedDetail>();
 let offPageHide: (() => void) | null = null;
@@ -75,6 +76,10 @@ export type LostWrite = {
   path: string;
   body: string | null;
   idemKey?: string | null;
+  /** When the save was handed over (lib/saveOrder.ts); absent on entries kept by an older build. */
+  handed_at?: number;
+  /** The place in the queue of the refused row it stands for: kept only when that row says no hand-over (keepRefusedBase). */
+  made_at?: number | null;
   /** Human-readable preview pulled out of the body (title/markdown), for the UI. */
   text: string;
   at: number;
@@ -82,6 +87,9 @@ export type LostWrite = {
   rejection?: string;
   /** Recovery persistence has not been confirmed. Copy before leaving. */
   unpersisted?: boolean;
+  /** A refused save that carries no words (a note or a value cleared): never listed, kept only so that nothing built on
+   *  it goes with it as base (keepRefusedBase). */
+  wordless?: boolean;
   /** What the request acts on, as recorded with the durable row (absent on an
    *  in-memory copy or an older row: read through writeTargets()). */
   targets?: WriteTarget[];
@@ -207,7 +215,7 @@ function parseStored(raw: string | null): LostWrite[] {
   try {
     const parsed = JSON.parse(raw) as unknown;
     // Entries stored before noteText existed get it from their body.
-    return Array.isArray(parsed) ? (parsed as LostWrite[]).map((write) => write.noteText ? write : { ...write, ...noteTextField(write.body) }) : [];
+    return Array.isArray(parsed) ? seenSaves(parsed as LostWrite[]).map((write) => write.noteText ? write : { ...write, ...noteTextField(write.body) }) : [];
   } catch { return []; }
 }
 
@@ -247,7 +255,7 @@ export function getRecoveryWrites(): LostWrite[] {
   const unconfirmed = getUnconfirmedWrites();
   if (snapshotUnconfirmed !== unconfirmed || snapshotRejected !== rejectedEntries) {
     snapshotUnconfirmed = unconfirmed; snapshotRejected = rejectedEntries;
-    snapshot = [...unconfirmed, ...rejectedEntries];
+    snapshot = inSaveOrder([...unconfirmed.filter((write) => !write.wordless), ...rejectedEntries]);
   }
   return snapshot;
 }
@@ -276,13 +284,16 @@ export function recoveryHolding(nodeId: string, text: { markdown: string; title?
   return null;
 }
 
-// Entry id -> every stored row it stands for (the latest first).
+// Entry id -> every stored row it stands for (the newest save first).
 let rejectedGroups = new Map<string, RejectedWrite[]>();
+
+/** Stored rows in the order their saves were handed over; rows of an older build carry no time and go by their number. */
+const rowsInSaveOrder = (rows: readonly RejectedWrite[]) => inSaveOrder([...rows].sort((a, b) => a.id - b.id));
 
 function receiveRejected(rows: RejectedWrite[]): void {
   rejectedRows = rows;
   const groups: RejectedWrite[][] = [];
-  for (const row of [...rows].reverse()) {
+  for (const row of rowsInSaveOrder(rows).reverse()) {
     const group = groups.find(g => newerCoversOlder(g[0], row));
     if (group) group.push(row); else groups.push([row]);
   }
@@ -293,6 +304,7 @@ function receiveRejected(rows: RejectedWrite[]): void {
     return {
       id, method: row.method as WriteMethod, path: row.path,
       body: row.body, idemKey: row.idem_key, text: previewOf(row.body), at: 0, rejection: row.rejection,
+      ...(handOf(row) === undefined ? {} : { handed_at: handOf(row) }),
       ...(row.targets ? { targets: row.targets } : {}),
       ...noteTextField(row.body),
     };
@@ -325,15 +337,19 @@ export async function preserveRejectedWrite(write: PendingWrite, reason: string)
   queuedToRecovery++;
 }
 
-/** The refusals kept so far plus `row`, without the older copies of exactly its request (method, path, body): the same
+/** The refusals kept so far plus `row`, without the other copies of exactly its request (method, path, body): the same
  *  text refused again (after a reload, or for another reason: the note was gone, now its title is too long) is one
- *  entry, under the newest reason. The newest copy is already stored, so a failed removal leaves a duplicate (the same
+ *  entry, under the newest reason. A copy with another refused save of that thing made between the two stays: that one
+ *  may have been typed on its text, and the order of saves is how a base is followed back (withoutRefusedBase). The newest copy is already stored, so a failed removal leaves a duplicate (the same
  *  text, the older reason), never a loss: it is logged, not thrown, so the caller does not report the stored text as
  *  unsaved, and a queue drain goes on to the writes behind it. */
 async function keepOnlyNewest(row: RejectedWrite): Promise<void> {
-  const older = rejectedRows.filter((kept) => kept.id !== row.id && kept.method === row.method && kept.path === row.path && kept.body === row.body);
+  const same = rowsInSaveOrder([...rejectedRows.filter((kept) => kept.id !== row.id && kept.method === row.method && kept.path === row.path), row]);
+  const at = same.indexOf(row);
+  const copies = same.filter((kept, i) => kept !== row && kept.body === row.body
+    && same.slice(Math.min(i, at), Math.max(i, at)).every((other) => other.body === row.body));
   const gone = new Set<number>();
-  for (const kept of older) {
+  for (const kept of copies) {
     try { await dismissRejectedWrite(kept); gone.add(kept.id); }
     catch (cause) { console.warn("[onden] an older copy of a refused change could not be removed; both stay in recovery", cause); }
   }
@@ -359,12 +375,13 @@ function warnWhileUnkept(): void {
 export async function preserveDirectRejection(request: OfflineQueueFailedDetail & { idemKey: string }, reason: string, refusal?: unknown): Promise<void> {
   // Nothing the user typed (duplicate, move, delete…): the caller's one error
   // message is the whole outcome, and nothing is left to recover.
-  if (!keepsRefusal(refusal, request.body)) return;
+  if (!keepsRefusal(refusal, request.body)) { keepRefusedBase(request, reason); return; }
   const current = getUnconfirmedWrites();
   const existing = current.find(write => write.idemKey === request.idemKey);
   const entry: LostWrite = {
     method: request.method, path: request.path, body: request.body, idemKey: request.idemKey,
     id: existing?.id ?? randomUUID(), text: previewOf(request.body), at: Date.now(),
+    handed_at: existing ? existing.handed_at : handedAt(request.idemKey),
     rejection: reason, unpersisted: true, ...noteTextField(request.body),
   };
   const withEntry = (kept: LostWrite) => existing ? current.map(write => write.id === existing.id ? kept : write) : [...current, kept];
@@ -386,7 +403,7 @@ export async function preserveDirectRejection(request: OfflineQueueFailedDetail 
     return;
   }
   let row: RejectedWrite;
-  try { row = await storeRejectedWrite({ method: request.method, path: request.path, body: request.body, idem_key: request.idemKey }, reason); }
+  try { row = await storeRejectedWrite({ method: request.method, path: request.path, body: request.body, idem_key: request.idemKey, handed_at: entry.handed_at }, reason); }
   catch (cause) { throw new WriteStorageError(cause); }
   confirmRecoveredWrite(request.idemKey);
   await keepOnlyNewest(row);
@@ -412,6 +429,36 @@ export function keepNewNoteWords(words: string, why: "refused" | "left"): { save
   };
 }
 
+/** How many refusals without words are kept (keepRefusedBase). */
+const WORDLESS_KEPT = 50;
+
+/** A refused save with nothing to recover (the whole note cleared, a value blanked) still replaced a text the server
+ *  never took: kept unlisted, under its key, so a save typed on it goes with the text before it (withoutRefusedBase).
+ *  Gone once the server takes a later save of the same thing (dropRefusedBases). */
+export function keepRefusedBase(request: SaveRecord & { method: string; path: string; body: string | null; idemKey?: string | null; idem_key?: string | null; made_at?: number | null }, reason: string): void {
+  const merged = MERGED_SAVES[request.method], fields = merged ? parseFields(request.body) : null;
+  if (!merged || !fields || typeof fields[merged.base] !== "string" || typeof fields[merged.value] !== "string" || fields[merged.base] === fields[merged.value]) return;
+  const idemKey = request.idemKey ?? request.idem_key;
+  const others = getUnconfirmedWrites().filter((write) => !idemKey || write.idemKey !== idemKey);
+  // Bounded: a note deleted afterwards never takes a later save, which is what removes them.
+  const oldest = new Set(others.filter((write) => write.wordless).slice(0, 1 - WORDLESS_KEPT));
+  persist([...others.filter((write) => !oldest.has(write)), {
+    method: request.method as WriteMethod, path: request.path, body: request.body, idemKey, id: randomUUID(), text: "", at: Date.now(),
+    // A stored row (`idem_key`) with no hand-over was queued by an older build: stamped now, it would read as handed over
+    // after everything typed on it. It keeps its place in the queue instead.
+    ...("idem_key" in request && handOf(request) === undefined ? { made_at: request.made_at } : { handed_at: handOf(request) ?? handedAt(idemKey) }),
+    rejection: reason, wordless: true,
+  }]);
+}
+
+/** The server took a save: the unlisted refusals handed over before it lead nowhere any more. */
+function dropRefusedBases(request: SaveRecord & { method: string; path: string; idemKey?: string | null; idem_key?: string | null }): void {
+  const own = handOf(request) ?? saveStampOf(request.idemKey ?? request.idem_key);
+  const kept = getUnconfirmedWrites();
+  const left = kept.filter((write) => !write.wordless || write.method !== request.method || write.path !== request.path || own === undefined || (handOf(write) ?? 0) >= own);
+  if (left.length !== kept.length) persist(left);
+}
+
 /** Keeps `writes` in memory, and in browser storage when it takes them: true when it did. */
 function persist(writes: LostWrite[]): boolean {
   getUnconfirmedWrites();
@@ -426,8 +473,10 @@ function persist(writes: LostWrite[]): boolean {
 
 export function subscribeRecovery(listener: () => void): () => void {
   listeners.add(listener);
-  window.addEventListener("storage", listener);
-  return () => { listeners.delete(listener); window.removeEventListener("storage", listener); };
+  // Another tab's change. Its stamp mark (saveOrder.ts) is written at every save and says nothing about recovery.
+  const stored = (event: Event) => { if ((event as StorageEvent).key !== PREFS.saveStampMark.key) listener(); };
+  window.addEventListener("storage", stored);
+  return () => { listeners.delete(listener); window.removeEventListener("storage", stored); };
 }
 
 /** Synchronous protection before page exit or after a failed queue commit.
@@ -441,6 +490,7 @@ export function rememberUnconfirmedWrite(detail: OfflineQueueFailedDetail): void
   const entry: LostWrite = {
     method: detail.method, path: detail.path, body: detail.body, idemKey: detail.idemKey,
     id: existing?.id ?? randomUUID(), life: PAGE_LIFE, ...(leaving || existing?.exited ? { exited: true } : {}),
+    handed_at: existing ? existing.handed_at : handedAt(detail.idemKey),
     text: previewOf(detail.body), at: Date.now(), ...noteTextField(detail.body),
   };
   persist(existing ? current.map((write) => write.id === existing.id ? entry : write) : [...current, entry]);
@@ -544,20 +594,24 @@ function rememberTextHeld(path: string, markdown: string): void {
   if (now.length) setPref(PREFS.heldCardTexts, JSON.stringify([...kept, ...now].slice(-HELD_KEPT)));
 }
 
-/** Every refused request of `method` at `path` this device keeps: the stored rows and the copies not stored yet. */
-function refusedSavesOf(method: string, path: string): { idemKey?: string | null; body: string | null }[] {
-  return [
-    ...rejectedRows.filter((row) => row.method === method && row.path === path).map((row) => ({ idemKey: row.idem_key, body: row.body })),
+/** Every refused request of `method` at `path` this device keeps (stored rows, and the copies not stored yet), in the
+ *  order the saves were handed over (lib/saveOrder.ts). */
+function refusedSavesOf(method: string, path: string): (SaveRecord & { idemKey?: string | null; body: string | null; made_at?: number | null })[] {
+  return inSaveOrder([
+    ...rowsInSaveOrder(rejectedRows.filter((row) => row.method === method && row.path === path)).map((row) => ({ idemKey: row.idem_key, body: row.body, handed_at: handOf(row), made_at: row.made_at })),
     ...getUnconfirmedWrites().filter((entry) => entry.rejection !== undefined && entry.method === method && entry.path === path),
-  ];
+  ]);
 }
 
 /** The merge base a save is sent with: a note's text (`base_markdown`) or an attribute's value — a drawing, a page
  *  layer (`base_value`). The rule (docs/architecture/note-writes.md "沒有被收下的文字不算數"):
  *  a value the server did not accept is not a value it holds, so it is never a save's three-way-merge base. A request
  *  whose base is the value of a refused save of the same thing (held in recovery, which outlives a reload) goes with
- *  that save's own base instead, followed back as far as it leads. Without this the server reads what only the refused
- *  save held as "deleted by somebody else" and merges it away although nobody else wrote (saveTiming S4; a drawing: a
+ *  that save's own base instead, followed back as far as it leads: newest refusal first, each at most once, because a
+ *  save is typed on an earlier one. (By text alone, "befor" refused and then "before" refused lead to each other, and
+ *  the walk can end on a text the server never had.) Refusals whose record does not say when they were handed over (an
+ *  older build's) come after those, by number and then by their text alone. Without this the server reads
+ *  what only the refused save held as "deleted by somebody else" and merges it away although nobody else wrote (saveTiming S4; a drawing: a
  *  queued save refused, the one queued after it — made from it — accepted), and the save then looks like it kept it.
  *  The base comes from many places (the editor's last accepted save, a row the store shows with this device's queued
  *  text laid over it after a reload, an exit save built on the save before it, a drawing saved while the one before it
@@ -580,15 +634,43 @@ function withUnrefusedBase<R extends { method: string; path: string; body: strin
   if (request.method === "PUT" && acceptedValues.get(request.path) === fields[merged.base]) return request;
   // A refused save of the same thing: the same request path (one note, one attribute of one note).
   // One whose text the server since took is not followed: that text is one it holds.
-  const refusedBase = new Map<string, string>();
-  for (const write of refusedSavesOf(request.method, request.path)) {
-    if (textHeld(write.idemKey)) continue;
-    const refused = parseFields(write.body);
-    const value = refused?.[merged.value], base = refused?.[merged.base];
-    if (typeof value === "string" && typeof base === "string" && value !== base && !refusedBase.has(value)) refusedBase.set(value, base);
-  }
   let base = fields[merged.base] as string;
-  for (const seen = new Set<string>(); refusedBase.has(base) && !seen.has(base);) { seen.add(base); base = refusedBase.get(base)!; }
+  // Only a save handed over before this one can be what its base was typed on; a request this page is making is stamped
+  // here if it is not yet. A stored row (`idem_key`) that says no hand-over was queued by an older build, which may have
+  // run after a newer one (a deploy rolled back): a dated record counts for it when it is ahead of it in the queue.
+  const record = request as SaveRecord & { idemKey?: string | null; idem_key?: string | null; made_at?: number | null };
+  const queuedBefore = (madeAt?: number | null) => madeAt != null && record.made_at != null && madeAt < record.made_at;
+  const own = "idem_key" in record ? handOf(record) ?? saveStampOf(record.idem_key) : handedAt(record.idemKey, handOf(record));
+  const earlier = refusedSavesOf(request.method, request.path).reverse().filter((write) => {
+    const at = handOf(write);
+    return at === undefined || (own === undefined ? queuedBefore(write.made_at) : at < own);
+  });
+  // Each refused save that leads somewhere: its text, and the base it was typed on.
+  const steps = earlier.flatMap((write) => {
+    const refused = textHeld(write.idemKey) ? null : parseFields(write.body);
+    const to = refused?.[merged.base];
+    return typeof to === "string" ? [{ from: refused![merged.value], to, madeAt: write.made_at }] : [];
+  });
+  const under = (text: string) => steps.filter((step) => step.from === text).map((step) => step.to);
+  // Each refused save at most once, in the order given.
+  const followed = (order: typeof steps) => order.reduce((text, step) => step.from === text ? step.to : text, fields[merged.base] as string);
+  // Newest first; the undated ones by their number, which is mostly the order they were made in.
+  base = followed(steps);
+  // With an undated record that order may be wrong (a row written late, an older build's save between two dated ones) and
+  // end on a refused text. Then, whatever the order: a text the refused saves lead back to that is none of theirs. Where
+  // they only undo each other there is none: then by their places in the queue, which both builds write, when each has one
+  // (a refusal with no queue row has none, and the order given stands).
+  if (earlier.some((write) => handOf(write) === undefined) && under(base).length) {
+    const reached = new Set([fields[merged.base] as string]);
+    let exit: string | undefined;
+    for (const text of reached) { // a Set is walked to its end, what is added on the way included
+      const next = under(text);
+      if (!next.length) { exit = text; break; }
+      for (const to of next) reached.add(to);
+    }
+    if (exit !== undefined) base = exit;
+    else if (steps.every((step) => step.madeAt != null)) base = followed([...steps].sort((a, b) => b.madeAt! - a.madeAt!));
+  }
   const { based_on_version: _ofReplacedBase, ...rest } = fields;
   return base === fields[merged.base] ? request : { ...request, body: JSON.stringify({ ...rest, [merged.base]: base }) };
 }
@@ -609,7 +691,8 @@ const acceptedValues = new Map<string, string>();
  *  (as a note's card is by settleNoteCards): it leaves recovery, so after a reload it is not read as
  *  "a value the server never had" either. A failed removal leaves the entry (a copy too many beats one too few).
  *  Never throws: the save stays accepted whatever happens here. */
-export async function settleAcceptedSave(request: { method: string; path: string; body: string | null }, answer: unknown): Promise<void> {
+export async function settleAcceptedSave(request: { method: string; path: string; body: string | null; idemKey?: string | null; idem_key?: string | null }, answer: unknown): Promise<void> {
+  dropRefusedBases(request);
   // a note save's answer says which version of the note's text it holds: the next save made on that text names it
   rememberAnsweredBodyVersion(request, answer);
   // Cards go by what was sent, not by the answer (cardFate.ts).

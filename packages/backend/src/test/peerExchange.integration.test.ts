@@ -1004,6 +1004,125 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
     }, SLOW);
   });
 
+  describe("a push larger than a request may carry goes in several requests", () => {
+    const TITLES = ["Big 1", "Big 2", "Big 3", "Short"];
+    // three notes within a note's 2,000,000 characters, about 9 MB each as their row carries them: together well past 25 MB, none alone past a request
+    const writeAll = async (p: Peer, space: string) => {
+      for (const title of TITLES) {
+        const markdown = title === "Short" ? "# Short\n\nfirst" : `# ${title}\n\n${"長".repeat(1_500_000)}`;
+        await onNode(p.node, () => p.call("POST", "/api/nodes", { id: randomUUID(), title, markdown, space_id: space }));
+      }
+    };
+    const bodiesOf = (p: Peer) => onNode(p.node, async () => Object.fromEntries((await q<{ title: string; markdown: string }>(
+      `SELECT title, markdown FROM content_nodes WHERE workspace_id = $1 AND title = ANY($2::text[])`, [p.ws, TITLES])).rows.map((r) => [r.title, createHash("sha256").update(r.markdown).digest("hex")])));
+    const haveOf = (p: Peer) => onNode(p.node, async () => JSON.stringify(await readHave(p.ws)));
+    /** The device's way to the centre, noting the size of each push request; `around(n, send)` stands for the network at push request n (from 1). */
+    const pushing = (w: World, d: Device, around: (n: number, send: () => Promise<Awaited<ReturnType<HubTransport["push"]>>>) => ReturnType<HubTransport["push"]> = (_n, send) => send()) => {
+      const through = transportTo(w.centre, w.deps, d.ctx);
+      const sizes: number[] = [];
+      const hub: HubTransport = { ...through, push: (ask) => { sizes.push(Buffer.byteLength(JSON.stringify(ask))); return around(sizes.length, () => through.push(ask)); } };
+      return { sizes, run: () => exchangeWithHub(d.peer.ws, { hub, records: d.records, here: stepsOf(d.peer) }) };
+    };
+
+    it("more than 25 MB reaches the centre, every request within the bound, the large notes and the short one", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      await writeAll(d!.peer, w.space);
+      const t = pushing(w, d!);
+      expectDone(await t.run());
+      expect(t.sizes.reduce((a, b) => a + b, 0)).toBeGreaterThan(25 * 1024 * 1024);
+      expect(t.sizes.length).toBeGreaterThan(1);
+      for (const size of t.sizes) expect(size).toBeLessThanOrEqual(PEER_PUSH_MAX_BYTES);
+      expect(await bodiesOf(w.centre)).toEqual(await bodiesOf(d!.peer));
+      expect(Object.keys(await bodiesOf(w.centre)).sort()).toEqual(TITLES);
+      await expectSame(w.centre, d!.peer);
+    }, SLOW);
+
+    it("cut at the second request, three times (before the centre has it, or its answer lost): nothing is taken and what the centre holds does not move; the fourth exchange brings all", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      await writeAll(d!.peer, w.space);
+      const held = await haveOf(w.centre);
+      for (const cut of ["request", "answer", "request"] as const) {
+        const t = pushing(w, d!, async (n, send) => {
+          if (n !== 2) return send();
+          if (cut === "answer") await send();
+          throw lost();
+        });
+        expect(refused(await t.run()), cut).toBe("push:peer_unreachable");
+        if (t.sizes.length > 2) throw new Error("no request follows a cut one");
+        // the last request is never the second of these, so the centre has taken nothing
+        expect(await bodiesOf(w.centre), cut).toEqual({});
+        expect(await haveOf(w.centre), cut).toBe(held);
+      }
+      expectDone(await pushing(w, d!).run());
+      expect(await bodiesOf(w.centre)).toEqual(await bodiesOf(d!.peer));
+      await expectSame(w.centre, d!.peer);
+    }, SLOW);
+
+    it("between two requests the pages wait: the inbox runner does not give them up, and another exchange is told peer_busy without harm to them", async () => {
+      const w = await world(2);
+      const [d, other] = w.devices;
+      await writeAll(d!.peer, w.space);
+      const t = pushing(w, d!, async (n, send) => {
+        const answer = await send();
+        if (n === 1) {
+          expect(await onNode(w.centre.node, () => resumeChangeBundles({ feedEnded: w.centre.ws }))).toEqual([]);
+          // asked of the centre directly: a second exchangeWithHub of this process would wait for the first (one workspace)
+          const have = await onNode(other!.peer.node, () => readHave(other!.peer.ws));
+          expect(await onNode(w.centre.node, () => codeOf(direct(other!, (turn) => answerPull(other!.ctx, w.deps, { ...turn, have }))))).toBe("peer_busy");
+        }
+        return answer;
+      });
+      expectDone(await t.run());
+      expect(await bodiesOf(w.centre)).toEqual(await bodiesOf(d!.peer));
+    }, SLOW);
+
+    it("a later request that is refused (the last one with a page missing, or any from a device removed meanwhile) leaves nothing waiting", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      await writeAll(d!.peer, w.space);
+      const waiting = () => onNode(w.centre.node, async () => (await q(`SELECT 1 FROM sync_inbox WHERE workspace_id = $1 AND kind <> 'outcome'`, [w.centre.ws])).rows.length);
+      for (const [why, code] of [["a page missing", "bundle_page_missing"], ["removed", "peer_revoked"]] as const) {
+        const through = transportTo(w.centre, w.deps, d!.ctx);
+        const hub: HubTransport = { ...through, push: async (ask) => {
+          if (ask.more) return through.push(ask);
+          expect(await waiting(), why).toBeGreaterThan(0);
+          if (why === "removed") { w.rows.set(d!.id, { ...w.rows.get(d!.id)!, revoked: true }); return through.push(ask); }
+          return through.push({ ...ask, pages: ask.pages.slice(1) });
+        } };
+        expect(refused(await exchangeWithHub(d!.peer.ws, { hub, records: d!.records, here: stepsOf(d!.peer) })), why).toBe(`push:${code}`);
+        expect(await waiting(), why).toBe(0);
+      }
+    }, SLOW);
+
+    it("a centre restarted between two requests drops what waited: the push ends bundle_page_missing, which is tried again by itself, and the next brings all", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      await writeAll(d!.peer, w.space);
+      const t = pushing(w, d!, async (n, send) => {
+        const answer = await send();
+        if (n === 1) await onNode(w.centre.node, () => resumeChangeBundles({ startup: true }));
+        return answer;
+      });
+      const outcome = await t.run();
+      expect(refused(outcome)).toBe("push:bundle_page_missing");
+      expect(scheduleAfter(outcome, 0, Date.now()).nextTryAt).not.toBeNull();
+      expectDone(await pushing(w, d!).run());
+      expect(await bodiesOf(w.centre)).toEqual(await bodiesOf(d!.peer));
+    }, SLOW);
+
+    it("a centre of the version before is sent one request as before: too large, nothing asked of it", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      await writeAll(d!.peer, w.space);
+      const t = transportTo(w.centre, w.deps, d!.ctx);
+      const older: HubTransport = { ...t, have: async (ask) => ({ ...(await t.have(ask)), exchange: 3 }) };
+      expect(refused(await exchangeWithHub(d!.peer.ws, { hub: older, records: d!.records, here: stepsOf(d!.peer) }))).toBe("push:peer_push_too_large");
+      expect(t.calls.push).toBe(0);
+    }, SLOW);
+  });
+
   describe("stage 1 before the switch (docs/research/sync-stage1-remaining-2026-12-09.md C1, A71, A72)", () => {
     /** A centre of a version before PEER_EXCHANGE_VERSION 2 (before PR #2502): its routes refuse a body with a word they do not know (`.strict()`, 400
      *  `bad_request`), and its `have` answer says no version. Otherwise the centre's own functions, as transportTo. */
@@ -1036,7 +1155,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       expect(await titlesOf(w.centre)).toContain("Written before the server was updated");
       // the server is updated: its first answer says its version (this exchange does not carry the word yet), the next one carries it
       expectDone(await exchangeOf(w, d!));
-      expect(d!.box.record.centreExchange).toBe(3);
+      expect(d!.box.record.centreExchange).toBe(4);
       expect(w.duties).toEqual([]);
       expectDone(await exchangeOf(w, d!));
       expect(w.duties).toEqual([{ peer: d!.id, held: true }]);

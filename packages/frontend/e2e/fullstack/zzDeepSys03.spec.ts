@@ -89,7 +89,7 @@ test("SYS-03: dependent replay, refused create, lost response, 401", async ({ pa
   const panel = (await recovery(page).allInnerTexts()).join(" ").replace(/\s+/g, " ");
   expect(panel, "the refused create says why, in words").toContain("You don't have permission to do that.");
   expect(panel, "and keeps its text").toContain(`S03A ${s}`);
-  expect(panel, "the edit that had no note to land on says so (lib/serverSentences.ts: node not found)").toContain("node not found");
+  expect(panel, "the edit that had no note to land on says so (it depends on the refused create)").toContain("Not sent: it needs a change that was not accepted.");
   expect(panel, "and keeps what was typed").toContain(`dependent-edit-${s}`);
   expect(reqLog, "A's create was refused").toContain("POST /api/nodes → 403");
   expect(reqLog.some((l) => l.startsWith("POST /api/nodes → 20")), "B's create was accepted").toBe(true);

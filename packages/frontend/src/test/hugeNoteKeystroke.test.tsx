@@ -3,15 +3,13 @@
 // line, generated, not anyone's real note):
 //
 //   - the editor's drawn blocks (embeds and pictures, formulas, tables: lib/editorRegions) redo only the lines a key
-//     touched. Measured against CodeMirror's own work on the same keys (its parser, which these fields cannot change),
-//     so the bound holds on a slow machine and a fast one alike: a field that rescans the note on every key costs
-//     several times the parser's work, one that redoes a block costs a sliver of it. Also counted without a clock: the
-//     lines 40 keys ask the fields to redo (whether what they redo is right: editorRegionsIncremental.test.ts);
+//     touched. Counted, not timed: how much of the note the fields read on top of CodeMirror's own work on the same
+//     keys, and the lines 40 keys ask them to redo (whether what they redo is right: editorRegionsIncremental.test.ts);
 //   - typing re-renders the editor, and that render never parses the whole note (the 「變成任務」 check used to run the
 //     renderer's full GFM parse on every render).
 import { describe, expect, it, vi } from "vitest";
 import { act, render } from "@testing-library/react";
-import { EditorState, type Extension } from "@codemirror/state";
+import { EditorState, Text, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { editorMarkdownLanguage } from "../lib/editorMarkdownLanguage";
 import { editorEmbeds } from "../lib/editorEmbeds";
@@ -19,7 +17,7 @@ import { editorMath } from "../lib/editorMath";
 import { editorTables } from "../lib/editorTables";
 import { editorCheckboxes } from "../lib/editorCheckboxes";
 import { regionsToRedo } from "../lib/editorRegions";
-import { parsedState, parsedTree } from "../lib/editorSyntax";
+import { parsedState, parsedTree, type SyntaxTree } from "../lib/editorSyntax";
 import { Decoration } from "@codemirror/view";
 import { hugeNoteMarkdown } from "../../e2e/browser-app/lib/hugeNoteMarkdown.mjs";
 
@@ -44,31 +42,41 @@ function parsed(state: EditorState): EditorState {
   return parsedState(state, state.doc.length, 60_000);
 }
 
-/** Milliseconds for `keys` backspaces and `keys` typed letters at the end of the note, in a state with `extensions`. */
-function typeAtEnd(extensions: Extension, keys: number): number {
+/** How much of the note 20 backspaces and 20 typed letters at its end read, in a state with `extensions`: the
+ *  characters sliced out of it, the lines looked up, and the spans of the syntax tree walked. A count, not a time, so
+ *  a busy machine cannot change it. */
+function readTyping(extensions: Extension): number {
   let state = parsed(EditorState.create({ doc: NOTE, selection: { anchor: NOTE.length }, extensions: [editorMarkdownLanguage(), extensions] }));
-  const t0 = performance.now();
-  for (let i = 0; i < keys; i++) {
+  let read = 0;
+  const text = Object.getPrototypeOf(state.doc) as Text; // a long note's own class; `line` and `lineAt` are Text's
+  const tree = Object.getPrototypeOf(parsedTree(state, state.doc.length, 60_000)) as SyntaxTree;
+  const { line, lineAt } = Text.prototype, { sliceString } = text, { iterate } = tree;
+  const spies = [
+    vi.spyOn(Text.prototype, "line").mockImplementation(function (this: Text, n) { const at = line.call(this, n); read += at.length + 1; return at; }),
+    vi.spyOn(Text.prototype, "lineAt").mockImplementation(function (this: Text, pos) { const at = lineAt.call(this, pos); read += at.length + 1; return at; }),
+    vi.spyOn(text, "sliceString").mockImplementation(function (this: Text, from, to, sep) { read += (to ?? this.length) - from; return sliceString.call(this, from, to, sep); }),
+    vi.spyOn(tree, "iterate").mockImplementation(function (this: SyntaxTree, spec) { read += (spec.to ?? this.length) - (spec.from ?? 0); iterate.call(this, spec); }),
+  ];
+  for (let i = 0; i < 20; i++) {
     const at = state.doc.length;
     state = state.update({ changes: { from: at - 1, to: at }, userEvent: "delete.backward" }).state;
   }
-  for (let i = 0; i < keys; i++) {
+  for (let i = 0; i < 20; i++) {
     const at = state.doc.length;
     state = state.update({ changes: { from: at, insert: "a" }, selection: { anchor: at + 1 }, userEvent: "input.type" }).state;
   }
-  return performance.now() - t0;
+  for (const spy of spies) spy.mockRestore();
+  return read;
 }
 
 describe("a key in a very long note", { timeout: 120_000 }, () => {
   it("the drawn blocks redo the line typed in, not the note", () => {
-    typeAtEnd(DRAWN, 3); // warm up both paths
-    typeAtEnd([], 3);
-    const best = (ext: Extension) => Math.min(...[0, 1, 2].map(() => typeAtEnd(ext, 20)));
-    const parserOnly = best([]);
-    const withDrawn = best(DRAWN);
-    // Redoing a block: within a few percent of CodeMirror alone. Before lib/editorRegions each field rescanned the
-    // note on every key: about 2.5× (measured 2026-12-05: 239 ms against 95 ms).
-    expect(withDrawn, `with the drawn blocks ${withDrawn.toFixed(1)} ms, CodeMirror alone ${parserOnly.toFixed(1)} ms`).toBeLessThan(parserOnly * 1.5 + 10);
+    const parserOnly = readTyping([]);
+    const extra = readTyping(DRAWN) - parserOnly;
+    // 40 keys, and the drawn blocks together read less than the note once. A field that rescans the note on every
+    // key reads it 40 times over (lib/editorRegions is what keeps them from it).
+    expect(extra).toBeGreaterThan(0); // the count sees the fields at all
+    expect(extra).toBeLessThan(NOTE.length);
   });
 
   it("what a key asks to redo is its own block; an unclosed fence reaches to the note's end", () => {

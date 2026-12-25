@@ -15,7 +15,7 @@ import { event, q, withTransaction } from "../db.js";
 import { apiOnError } from "../httpError.js";
 import type { ActorCtx } from "../types.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
-import { stampTransaction } from "../spine/stamps.js";
+import { formerServersField, stampTransaction } from "../spine/stamps.js";
 import { createToken } from "../services/agentTokens.js";
 import { updateNode } from "../services/nodeUpdate.js";
 import { listEvents } from "../services/eventQuery.js";
@@ -87,6 +87,7 @@ const T = {
   review: "an AI's change taken by bundle is not in this node's review list and cannot be approved or rejected here",
   runs: "an AI's save taken by bundle is no agent run here and is not undone here",
   head: "a received event moves the workspace's event head as a local one does",
+  restored: "how far a restored server's backup went counts a received change at its arrival here, never at the other device's clock",
   edits: "History's day lists, the day lens, a note's last edit and an AI's statistics count a received save as an edit by who wrote it",
   versions: "a received save of a note with versions mints no version here: the version its origin minted is in the list once, as its origin recorded it; the save is in the note's event list",
   pointInTime: "the workspace at a moment counts a change made on another device at the time it was written, and going back to that moment leaves it",
@@ -150,6 +151,8 @@ const RECEIVED_EVENT_READERS: Readonly<Record<string, ReaderAnswer>> = {
   "services/sync/membership.ts": { answer: "處理", test: T.head, why: "the membership version's cursor is the log's head" },
   "modules/website/publishing/snapshot.ts": { answer: "處理", test: T.head, why: "the snapshot's cursor is the log's head, a lower bound of what it holds" },
   "services/backupExtras.ts": { answer: "處理", test: T.head, why: "a restored site snapshot's cursor is the log's head" },
+  "spine/stamps.ts": { answer: "處理", test: T.restored,
+    why: "how far the backup of a restored server went (formerServersField) is the last operation it held, a received one too: it is cut by created_at, the arrival here, so another node's clock moves nothing" },
   "services/history/activity.ts": { answer: "處理", test: T.edits,
     why: "a received save is an edit of the note, by the author spine/receivedEvents.ts names (a person or an AI this node holds); its day is the arrival's" },
   "services/dayLens.ts": { answer: "處理", test: T.edits, why: "what an AI touched on a day includes what it touched on another device; the day is the arrival's" },
@@ -438,6 +441,23 @@ describe.skipIf(!isTestDatabase())("every reader of domain_events answers a rece
         }));
         expect((await q<{ c: string }>(`SELECT event_cursor::text AS c FROM publish_snapshots WHERE workspace_id = $1 AND title = 'restored site'`, [b.ws])).rows[0]?.c,
           "a restored site snapshot's cursor").toBe(head);
+      });
+    }, 120_000);
+
+    it(T.restored, async () => {
+      const last = await note(a, "Written on A before the backup", "in the backup\n");
+      await exchange(a, b);
+      const taken = (await receivedAbout(b, last)).at(-1)!;
+      await onNode(b.node, async () => {
+        const arrived = (await q<{ at: Date }>(`SELECT created_at AS at FROM domain_events WHERE id = $1`, [taken.id])).rows[0]!.at;
+        // the row a restore writes (spine/stamps.ts), taken back with the transaction: this node was never restored
+        const undone = new Error("rolled back");
+        await expect(withTransaction(async () => {
+          await q(`INSERT INTO sync_origins (workspace_id, origin, vouched_by, since) VALUES ($1, $2, 'self-restore', clock_timestamp())`, [b.ws, randomUUID()]);
+          const [former] = (await formerServersField(b.ws)).former_servers!;
+          expect(former!.through, "the received event is the last operation held").toBe(new Date(arrived).toISOString());
+          throw undone;
+        })).rejects.toBe(undone);
       });
     }, 120_000);
 

@@ -19,7 +19,7 @@
 
 import { deferredColumnsOf, snapshotRows, type RowMatch } from "../snapshotSql.js";
 import { DERIVED_HOWS, DERIVED_PER_NODE_COLUMNS, RETIRED_STAMP_LABELS, type DerivedColumns } from "../snapshotTables.js";
-import { type Cell, type ConflictRule, type Json, type MergeResult, type SkewGate, type Stamp, type TableConflicts, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, conflictsByField, genesisName, inWinnerOrder, isGenesis, keepsEveryHead, keptHeads, maximalHeads, mergeUnit, ruleOfField, sameGeneration, settleHeads } from "./unit.js";
+import { type Cell, type ConflictRule, type Json, type MergeResult, type SkewGate, type Stamp, type TableConflicts, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, conflictsByField, genesisName, inWinnerOrder, isGenesis, keepsEveryHead, keptHeads, maximalHeads, mergeUnit, ruleOfField, sameGeneration, settleHeads, stampKey } from "./unit.js";
 import { type StoreMerge, type UnitAddress, DISMISSED, STAR } from "./store.js";
 import { heldOnlyByCreation } from "./rows.js";
 import { generationOf } from "./life.js";
@@ -28,7 +28,8 @@ import { BLOCK_ID, NODE_MARKDOWN_MAX, RESERVED_TAGS, TAG_NAME_MAX, hasLoneSurrog
 import { stickerReceiveProblem } from "@onden/markdown/ink";
 import { isValidOrderKey } from "@onden/markdown/contract";
 import { sha256Hex } from "../../utils.js";
-import { STAMPED_ATTRIBUTE_SOURCES, stampedAttributeSourceSql } from "../attributeSource.js";
+import { TEXT_ATTRIBUTE_SOURCES, STAMPED_ATTRIBUTE_SOURCES, stampedAttributeSourceSql } from "../attributeSource.js";
+import { writeSource } from "./dbAttributeSource.js";
 import { LATE_TEST_LABEL, lateTestLabelOn } from "../lateTestLabel.js";
 
 /** A column that names the note a row hangs on, or a row of another hanging table whose note it is (RowSource `hangsOn`). */
@@ -677,6 +678,26 @@ export async function notesWithAnchorHeads(workspaceId: string): Promise<string[
     `SELECT DISTINCT row_key AS n FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'note_anchor_places' AND field = 'places' ORDER BY 1`, [workspaceId])).rows.map((r) => r.n);
 }
 
+/** The source each write of one attribute row's `value` and `*` units names (dbAttributeSource.ts writeSource), by `origin:seq`. A write that names none this
+ *  version knows is not in the map. */
+export async function writeSources(workspaceId: string, table: string, row: string): Promise<Map<string, string>> {
+  const life = (await readUnit(workspaceId, { table, row, field: STAR })) ?? [];
+  const value = (await readUnit(workspaceId, { table, row, field: "value" })) ?? [];
+  const key = row.slice(row.indexOf("/") + 1);
+  return new Map([...value, ...life].flatMap((c) => {
+    const said = writeSource(c, life, key);
+    return said === null ? [] : [[stampKey(c.stamp), said] as const];
+  }));
+}
+
+/** The rows of `table` whose key starts with `prefix` that hold a write naming a text source, shown or not. */
+export async function textMarkedRows(workspaceId: string, table: string, prefix: string): Promise<string[]> {
+  return (await snapshotRows<{ row: string }>(
+    `SELECT row_key AS row FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND starts_with(row_key, $3) AND field IN ('value', '*') AND meta ->> 'source' = ANY($4::text[])
+     UNION SELECT row_key FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND starts_with(row_key, $3) AND field IN ('value', '*') AND meta ->> 'source' = ANY($4::text[])`,
+    [workspaceId, table, prefix, TEXT_ATTRIBUTE_SOURCES])).rows.map((r) => r.row);
+}
+
 /** The unit as the database holds it, or undefined when it holds nothing of it (no stamp of its own and no creation stamp it follows). */
 export async function readUnit(workspaceId: string, a: UnitAddress): Promise<Unit | undefined> {
   const own = (await snapshotRows<StampRow & { kept: KeptValue }>(
@@ -727,10 +748,11 @@ export async function readUnit(workspaceId: string, a: UnitAddress): Promise<Uni
 }
 
 /**
- * A unit's heads with those of the generation its row is in now first, each part in winner order. A row of its own keeps the writes of its earlier generations
+ * A unit's heads with those of the generation its row is in now first. The shown part stays in the order the caller gave: winner order, or the order a rule over
+ * two units put it in (rules/place.ts placedSort: the order key tied to the parent shown first), so sorting it here again would undo that rule. A row of its own keeps the writes of its earlier generations
  * that nothing ended beside the shown ones (their rescue, permanent-delete redesign §2.1) and the writes of a later one whose creation has not arrived (`pending`),
  * so the largest stamp is not always a write of the shown generation: the winner, the column written from it and `conflictsOf` (which reads the winner's
- * generation) must be. A unit of one generation, the common case, and `*` are returned as they are, without reading the row's life. A caller that writes a row's
+ * generation) must be. The rest are ordered by `latestGenerationFirst`. A unit of one generation, the common case, and `*` are returned as they are, without reading the row's life. A caller that writes a row's
  * `*` and its fields writes the `*` first (dbRows.ts storeTable), so the life read here is the one the fields are written under.
  */
 async function shownGenerationFirst(workspaceId: string, a: UnitAddress, unit: readonly Cell[]): Promise<Cell[]> {
@@ -742,13 +764,13 @@ async function shownGenerationFirst(workspaceId: string, a: UnitAddress, unit: r
       [workspaceId, jsonSourceOf(a.table)?.of ?? a.table, a.row])).rows[0];
     if (star) {
       const shownPair = (c: Cell) => cellGeneration(c) === (star.g ?? 1) && (c.genOther ?? null) === star.o;
-      return [...inWinnerOrder(unit.filter(shownPair)), ...latestGenerationFirst(unit.filter((c) => !shownPair(c)))];
+      return [...unit.filter(shownPair), ...latestGenerationFirst(unit.filter((c) => !shownPair(c)))];
     }
   }
   if (new Set(unit.map(cellGeneration)).size < 2) return [...unit];
   const life = (await snapshotRows<{ l: number }>(`SELECT sync_row_life($1::uuid, $2, $3) AS l`, [workspaceId, jsonSourceOf(a.table)?.of ?? a.table, a.row])).rows[0]!.l;
   const shown = Math.max(1, generationOf(life));
-  return [...inWinnerOrder(unit.filter((c) => cellGeneration(c) === shown)), ...latestGenerationFirst(unit.filter((c) => cellGeneration(c) !== shown))];
+  return [...unit.filter((c) => cellGeneration(c) === shown), ...latestGenerationFirst(unit.filter((c) => cellGeneration(c) !== shown))];
 }
 
 /**

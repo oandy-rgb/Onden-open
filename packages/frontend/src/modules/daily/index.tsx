@@ -46,10 +46,8 @@ export const dailyModule: FrontendModule = {
     // A day note exists.
     inUse: ({ nodes }) => nodes.some((n) => isNote(n) && dayNoteDate(n) !== null),
     title: "Daily notes",
-    description: "A note for each day, in the Tasks page's Journal panel (its own Journal page while Tasks is off). Quick captures and agenda tasks with no other place land on it.",
     Icon: CalendarDays,
     group: { id: "time", order: 1 },
-    blurb: "One note a day, with a timeline",
   },
   SettingsPreview: WeekPreview,
   // On the module's page: where new day notes go. (When a day starts is Settings › Date and time.)

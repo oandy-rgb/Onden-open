@@ -3,11 +3,13 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { appHeadPlugin } from "./src/appShell/vitePlugin";
 import ocrAssetsPlugin from "./scripts/ocrAssets.mjs";
+import { codeNotices } from "./scripts/codeNotices.mjs";
+
 import { workspaceSourceAliases } from "../../scripts/lib/workspaceAliases.mjs";
 
 // Capacitor build — standalone React SPA, separate from Astro
 export default defineConfig({
-  plugins: [appHeadPlugin("capacitor"), react(), tailwindcss(), ocrAssetsPlugin()],
+  plugins: [appHeadPlugin("capacitor"), react(), tailwindcss(), ocrAssetsPlugin(), codeNotices()],
   // The @onden/* packages are read from source.
   resolve: { alias: workspaceSourceAliases() },
   // A worker is one file (astro.config.mjs).

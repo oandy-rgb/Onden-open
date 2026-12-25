@@ -1,9 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { setRight } from "../lib/splitViewStore";
 import BuilderWorkspace from "../components/BuilderWorkspace";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { resetAppState, setAppState } from "../lib/appStore";
+import { loadNoteFunctionModules } from "./helpers/noteFunctionModules";
+
+await loadNoteFunctionModules();
+
 // History rows read the session; the real store keeps a 1 s unmount timer that can outlive the test environment.
 vi.mock("../lib/accountSession", () => ({ useAccountSession: () => null }));
 
@@ -15,6 +19,9 @@ const bootWorkspace = { ...noWorkspaceData, workspace: { ...noWorkspaceData.work
 vi.mock("../modules/graph/LocalGraphLens", () => ({
   default: ({ selectedNodeId }: { selectedNodeId: string | null }) => <div data-graph={selectedNodeId ?? "none"} />,
 }));
+
+// The workspace's own lazy screens, loaded here: their cold load does not spend the first test's time limit.
+beforeAll(() => Promise.all([import("../components/KnowledgeWorkspace"), import("../components/BoardController"), import("../components/OverviewEditorHost"), import("../components/NodeInspector")]));
 
 beforeEach(() => {
   const measure = HTMLElement.prototype.getBoundingClientRect;

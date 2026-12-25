@@ -45,8 +45,9 @@ export function convertDrawings<F extends { path: string }>(files: F[]): { files
   const report = emptyDrawingReport();
   const out: Array<F | DrawingImportFile | DrawingImageFile> = [];
   for (const file of files) {
-    if (!("content" in file) || typeof file.content !== "string" || !isExcalidrawFile(file.path, file.content)) { out.push(file); continue; }
-    const drawing = decodeExcalidraw(file.path, file.content); // never throws: null when unreadable
+    const content = "content" in file && typeof file.content === "string" ? file.content.replace(/^\uFEFF/, "") : null;
+    if (content === null || !isExcalidrawFile(file.path, content)) { out.push(file); continue; }
+    const drawing = decodeExcalidraw(file.path, content); // never throws: null when unreadable
     if (!drawing) { report.drawings_unreadable.push(file.path); out.push(file); continue; }
     report.drawings_converted += 1;
     report.drawing_skips.push(...drawing.skipped.map((skip) => ({ ...skip, path: file.path })));

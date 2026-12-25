@@ -2,13 +2,14 @@
 // two website screens share (useSiteWork: notes, settings, publish). The design is the workspace
 // chrome, saved whole through websiteWriter.saveSiteDesign with the same autosave, `rev` /
 // design_stale handling and offline copy as the old home studio.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { validateDesign, type SiteDesign } from "@onden/site";
 import type { Bootstrap } from "../../../lib/api";
 import { nodeTagIds } from "../../../lib/nodeTags";
 import type { SiteData } from "../../../components/siteFrame";
 import { publishedAppLook } from "../../../lib/appLook";
-import { queueDesignSave } from "../studio/designAutosave";
+import { useDesignDraft } from "../studio/designAutosave";
+import { sameSiteDesign } from "../studio/designModel";
 import { useSiteWork } from "../studio/useHomeStudio";
 import { homePublishBody } from "../usePublishReview";
 import { sampleNoteId, sampleTagId, siteDataOfPreview } from "./previewSite";
@@ -22,33 +23,13 @@ export function useSiteSetup({ data, online, refresh }: Options) {
   const work = useSiteWork({ data, online, refresh });
   const { writer, autosave, notes } = work;
 
-  // ── The design: the stored one, plus what this device has edited and not yet seen come back ──
-  const stored = useMemo(() => validateDesign(data.chrome).design, [data.chrome]);
-  const [design, setDesignState] = useState<SiteDesign>(stored);
-  const designRef = useRef(design);
-  const dirty = useRef(false);
-  const sent = useRef<SiteDesign | null>(null);
-
-  useEffect(() => {
-    if (dirty.current) return;
-    designRef.current = stored; setDesignState(stored);
-  }, [stored]);
-
-  const reloadAfterConflict = useCallback(async () => {
-    try {
-      const chrome = await writer.reloadDesign();
-      dirty.current = false; sent.current = null;
-      const next = validateDesign(chrome).design;
-      designRef.current = next; setDesignState(next);
-    } catch { /* not reached: the tab keeps its copy, and its next save is refused again and reloads */ }
-  }, [writer]);
-
-  const change = useCallback((move: (current: SiteDesign) => SiteDesign) => {
-    const next = move(designRef.current);
-    if (next === designRef.current) return;
-    designRef.current = next; setDesignState(next);
-    queueDesignSave(autosave, { dirty, sent }, next, (options) => writer.saveSiteDesign(next, options), reloadAfterConflict);
-  }, [autosave, writer, reloadAfterConflict]);
+  const { design, change } = useDesignDraft<SiteDesign>({
+    chrome: data.chrome, autosave,
+    read: (chrome) => validateDesign(chrome).design,
+    same: sameSiteDesign,
+    save: (next, revisions, options) => writer.saveSiteDesign(next, revisions, options),
+    reload: writer.reloadDesign,
+  });
 
   // ── The site as the server would publish it now ──
   // Asked again (after a pause) when what readers could see may have changed: which notes are on the

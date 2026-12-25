@@ -62,7 +62,8 @@ function ToastItem({ toast }: { toast: Toast }) {
       role={toast.kind === "error" ? "alert" : undefined}
       aria-busy={toast.working || undefined}
       onMouseEnter={clear}
-      onMouseLeave={() => arm(RESUME_MS)}
+      // A notice without a lifetime (duration 0: still working, or waiting for a button) gets none from a passing mouse.
+      onMouseLeave={() => arm(toast.duration && RESUME_MS)}
       // A tap also "enters" and then never leaves, which kept the notice on a phone for good. It ends in a click:
       // start the time again.
       onClick={() => arm(toast.duration)}

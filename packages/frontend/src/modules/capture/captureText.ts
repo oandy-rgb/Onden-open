@@ -65,3 +65,44 @@ export function readCapture(input: string, { today, nowTime, locale, tasksOn }: 
 export function withoutLink(text: string, token: string): string {
   return text.replace(token, "").replace(/[ \t]{2,}/g, " ").replace(/^[ \t]+|[ \t]+$/gm, "").trim();
 }
+
+/** The box as dictation last wrote it. `from`–`to` is the part still being
+ *  recognised (with the space put before it), which the next result rewrites. */
+export type Dictated = { text: string; from: number; to: number };
+
+const spaced = (before: string, after: string) => before && after && !/\s$/.test(before) ? `${before} ${after}` : before + after;
+
+/** Where the unfinished part of `last` is in `box` now, or null if it may have
+ *  been touched. The words cannot say: the same ones may stand elsewhere. What
+ *  the two texts share at both ends does, and it may read two ways (the same
+ *  character typed or erased beside it). After typing alone, one reading that
+ *  leaves the part whole is enough: what was typed stays either way. After an
+ *  erasure both must. */
+function unfinishedIn(box: string, { text, from, to }: Dictated): number | null {
+  if (from === to) return null;
+  const most = Math.min(text.length, box.length);
+  let start = 0;
+  while (start < most && text[start] === box[start]) start++;
+  let end = 0;
+  while (end < most && text[text.length - 1 - end] === box[box.length - 1 - end]) end++;
+  const keptAt = (head: number, tail: number) =>
+    to <= head ? from : from >= text.length - tail ? from + box.length - text.length : null;
+  const at = keptAt(start, Math.min(end, most - start));
+  const other = keptAt(Math.min(start, most - end), end);
+  const onlyTyped = box.length >= text.length && start + end >= text.length;
+  if (onlyTyped) return at ?? other;
+  return at === other ? at : null;
+}
+
+/** The box after a speech result. `finals` (sentences finished since the last
+ *  one) and `interim` take the place of the unfinished part; whatever else is
+ *  in the box, typed meanwhile or earlier, stays. An unfinished part the person
+ *  changed is theirs: the new words then go at the end. */
+export function dictate(box: string, last: Dictated, finals: string, interim: string): Dictated {
+  const at = unfinishedIn(box, last);
+  const head = at === null ? box : box.slice(0, at);
+  const tail = at === null ? "" : box.slice(at + last.to - last.from);
+  const settled = spaced(head, finals);
+  const whole = spaced(settled, interim);
+  return { text: whole + tail, from: settled.length, to: whole.length };
+}

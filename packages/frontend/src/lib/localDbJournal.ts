@@ -31,6 +31,8 @@ export type JournalRow = {
   targets: string | null;
   /** When the row was made (localDbWorker.queuedAt); absent in records of older builds. */
   made_at?: number | null;
+  /** When the page handed the save over (lib/saveOrder.ts); absent in records of older builds. */
+  handed_at?: number | null;
 };
 
 export type JournalOp =
@@ -193,13 +195,12 @@ function one(d: JournalDb, sql: string, params: BindParams): unknown[] | undefin
  *  id and idempotency key, then by the key alone: another tab may have queued
  *  a different request under the same id, and that one must survive too. */
 function replayPut(d: JournalDb, row: JournalRow): void {
-  // The time it was made goes with the row: in this copy it is ordered among the rows by when they were made, not by
-  // the number it gets here (a record of an older build has none).
-  const made = row.made_at === undefined ? [] : [row.made_at];
-  const cols = [row.method, row.path, row.body, row.idem_key, row.attempts, row.rejection, row.created_at, row.targets, ...made];
-  const madeCol = made.length ? ", made_at" : "";
+  // The row's times go with it: in this copy it is ordered among the rows by them, not by the number it gets here (a
+  // record of an older build has neither).
+  const times = (["made_at", "handed_at"] as const).filter((name) => row[name] !== undefined);
+  const cols = [row.method, row.path, row.body, row.idem_key, row.attempts, row.rejection, row.created_at, row.targets, ...times.map((name) => row[name])];
   const update = (id: unknown) => d.run(
-    `UPDATE pending_writes SET method=?, path=?, body=?, idem_key=?, attempts=?, rejection=?, created_at=?, targets=?${made.length ? ", made_at=?" : ""} WHERE id=?`,
+    `UPDATE pending_writes SET method=?, path=?, body=?, idem_key=?, attempts=?, rejection=?, created_at=?, targets=?${times.map((name) => `, ${name}=?`).join("")} WHERE id=?`,
     [...cols, id] as BindParams,
   );
   const atId = one(d, "SELECT id, idem_key FROM pending_writes WHERE id=?", [row.id]);
@@ -209,7 +210,7 @@ function replayPut(d: JournalDb, row: JournalRow): void {
     if (byKey) { update(byKey[0]); return; }
   }
   d.run(
-    `INSERT INTO pending_writes (${atId ? "" : "id, "}method, path, body, idem_key, attempts, rejection, created_at, targets${madeCol}) VALUES (${atId ? "" : "?, "}?, ?, ?, ?, ?, ?, ?, ?${made.length ? ", ?" : ""})`,
+    `INSERT INTO pending_writes (${atId ? "" : "id, "}method, path, body, idem_key, attempts, rejection, created_at, targets${times.map((name) => `, ${name}`).join("")}) VALUES (${atId ? "" : "?, "}?, ?, ?, ?, ?, ?, ?, ?${", ?".repeat(times.length)})`,
     (atId ? cols : [row.id, ...cols]) as BindParams,
   );
 }

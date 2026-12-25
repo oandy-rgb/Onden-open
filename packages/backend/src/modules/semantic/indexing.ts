@@ -123,7 +123,6 @@ export async function switchWhenReady(workspaceId: string): Promise<boolean> {
 export async function refreshOwnerSuggestions(workspaceId: string, nodeId: string): Promise<void> {
   const owner = await ownerActor(workspaceId);
   if (!owner) return;
-  if (!(await readableNodeIdSet(owner, workspaceId)).has(nodeId)) return;
   await refreshSuggestedLinks(workspaceId, nodeId, { actor: owner });
 }
 

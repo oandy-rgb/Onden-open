@@ -78,6 +78,13 @@ const END_FROM: Record<"completed" | "failed" | "cancelled", readonly SessionSta
   cancelled: OPEN,
 };
 
+const endListeners: Array<(sessionId: string) => void> = [];
+/** What must happen whenever any session ends, whoever ends it (the runtime registers here: this file cannot import
+ *  it back). Called inside the ending transaction, so work that needs the end to be real goes in afterCommit(). */
+export function onSessionEnded(listener: (sessionId: string) => void): void {
+  endListeners.push(listener);
+}
+
 /** Move an open session to a terminal status, revoke its tokens and record
  *  AGENT_SESSION_ENDED, in the caller's transaction (it opens one if none).
  *  Null when the row was not in an allowed status — someone else ended it. */
@@ -96,6 +103,7 @@ export async function endSession(
     );
     const session = r.rows[0];
     if (!session) return null;
+    for (const listener of endListeners) listener(sessionId);
     await q(`UPDATE agent_tokens SET revoked_at = now() WHERE session_id = $1 AND revoked_at IS NULL`, [sessionId]);
     const actions = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM agent_session_events WHERE session_id = $1 AND kind = 'action'`, [sessionId])).rows[0]!.n;
     await event(

@@ -45,7 +45,7 @@ import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 //          (fast-check prints seed, path and the shrunk command list.)
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PROPS_SEED } from "../helpers/propsConfig";
+import { PROPS_SEED, seedFrom } from "../helpers/propsConfig";
 import fc from "fast-check";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -66,7 +66,21 @@ function mockPageBoundary(): void {
       api: vi.fn(async (path: string, init?: unknown) => world.transport(path, init as never, life)),
     };
   });
-  vi.doMock("../../lib/localDb", () => ({ ...world.localDbFor(world.life) }));
+  // As lib/localDb's own wrapper: a queue row carries when the page handed its save over, and what is read from storage
+  // is counted by the page's stamps (seenSaves).
+  vi.doMock("../../lib/localDb", async () => {
+    const { handedAt, seenSaves } = await import("../../lib/saveOrder");
+    const db = world.localDbFor(world.life);
+    return {
+      ...db,
+      getPendingWrites: async () => seenSaves(await db.getPendingWrites()),
+      getRejectedWrites: async () => seenSaves(await db.getRejectedWrites()),
+      addPendingWrite: (method: string, path: string, body: string | null, key?: string | null) => db.addPendingWrite(method, path, body, key, key ? handedAt(key) : undefined),
+      replacePendingWrite: (method: string, path: string, body: string | null, key: string) => db.replacePendingWrite(method, path, body, key, handedAt(key)),
+      // The same stamping lib/localDb does for a refused request that carries none.
+      storeRejectedWrite: (request: Parameters<typeof db.storeRejectedWrite>[0], reason: string) => db.storeRejectedWrite({ ...request, handed_at: request.handed_at ?? handedAt(request.idem_key) }, reason),
+    };
+  });
 }
 import { ownerData } from "../ownerData";
 import type { ContentNode } from "../../lib/api";
@@ -81,6 +95,11 @@ import { bodyKey, mergeGuard, tokensIn, world, SERVER_ID, type WorldRequest } fr
 // reload: the world's server, its local database (queue rows, refused rows, the local copy, the copy's watermark),
 // localStorage and sessionStorage. The old page's requests already on the wire are decided by the server and their
 // answers reach nobody (saveWorld.pageDied); its timers and window/document listeners are removed.
+/** The journal loads its row module (lib/data/draftJournal: keptWrites) at a page's first typed text. A flush waits for
+ *  that load instead of racing it: else the row is written or not by chance, and one sequence passes or fails from run
+ *  to run. Waited for once a page; the wait costs a real timer. */
+let journalModule: "untouched" | "asked" | "loaded" = "untouched";
+
 async function loadPage() {
   // lib/api first, alone: its mock awaits the real module, and an import racing it would get the real one (as tabWorld).
   const api = await import("../../lib/api");
@@ -94,6 +113,15 @@ async function loadPage() {
   const syncStatus = await import("../../lib/data/syncStatus");
   const accountStorage = await import("../../lib/accountStorage");
   const writePositions = await import("../../lib/data/writePositions");
+  const { draftJournal } = await import("../../lib/data/draftJournal");
+  journalModule = "untouched";
+  for (const name of ["typed", "keep"] as const) {
+    const real = draftJournal[name] as (...args: unknown[]) => unknown;
+    draftJournal[name] = ((...args: unknown[]) => {
+      if (journalModule === "untouched") journalModule = "asked";
+      return real(...args);
+    }) as never;
+  }
   void localDb;
   accountStorage.bindAccountStorage("u", "");
   world.onResponse = (path, init, response) => responses.listener?.(path, init, response as unknown as Response);
@@ -162,6 +190,11 @@ console.log(`[props] saveTiming seed=${SEED} runs=${RUNS} (replay: PROPS_SEED=${
 
 // ── the editor, wired like useOverviewMode ──────────────────────────────────
 
+/** How far the device's clock is off what it was (ms). What a page stamps a save with reads it (lib/saveOrder.ts). */
+let deviceClockOff = 0;
+const realNow = performance.now.bind(performance);
+performance.now = () => realNow() + deviceClockOff;
+
 /** Let every promise chain finish, then render: React runs effects in a later
  *  task than the microtasks that changed the store, so an effect never sees a
  *  save that is still finishing its own continuation. */
@@ -169,6 +202,11 @@ let effectsDue: (() => void) | null = null;
 const flush = async () => {
   for (let round = 0; round < 20; round++) {
     for (let i = 0; i < 80; i++) await Promise.resolve();
+    if (journalModule === "asked") {
+      journalModule = "loaded";
+      await vi.dynamicImportSettled();
+      for (let i = 0; i < 80; i++) await Promise.resolve();
+    }
     const due = effectsDue;
     if (!due) return;
     effectsDue = null;
@@ -212,19 +250,30 @@ class Editor {
   private resetKey = "";
   private remoteKey = "";
   private titleSeq = 0;
+  /** Per note: what typing changed, for undo and redo. Kept across reloads. */
+  private undone: Array<{ note: string; before: string; after: string }> = [];
+  private redoable: Array<{ note: string; before: string; after: string }> = [];
   private readonly onHide = () => { void flushPendingSave({ keepalive: true }); };
   private readonly onVisibility = () => { if (document.visibilityState === "hidden") this.onHide(); };
+
+  clockReloaded = false;
+  updated = false;
+  rolledBack = false;
 
   async setup(): Promise<void> {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     stopWriteRetry();
     __resetDraftStateForTests();
     world.reset();
+    deviceClockOff = 0;
+    this.clockReloaded = false;
+    this.updated = false;
+    this.rolledBack = false;
     forgetWatermark();
     localStorage.clear();
     await refreshRecoveryWrites();
     setPending(0);
-    this.userTokens.clear(); this.vanished.clear(); this.exitProblems = []; this.titleSeq = 0; this.asked = []; this.stepProblems = new Set(); this.lastTyped.clear();
+    this.userTokens.clear(); this.vanished.clear(); this.exitProblems = []; this.titleSeq = 0; this.asked = []; this.stepProblems = new Set(); this.lastTyped.clear(); this.undone = []; this.redoable = [];
     this.resetKey = ""; this.remoteKey = ""; effectsDue = null;
     resetAppState({ data: { ...ownerData, nodes: world.rows() }, online: true, selectedId: "a" });
     this.unsubscribe = subscribeApp(() => { effectsDue = () => this.effects(); });
@@ -265,10 +314,40 @@ class Editor {
     // The app refuses this save itself, so the editor is not expected to equal the server (invariant 4).
     if (unsendable) world.rejectedNotes.add(this.open);
     const markdown = editLines(current.markdown, op, token + (adds ? unsendable : ""));
-    world.recordEdit(current.markdown, markdown);
+    this.undone.push({ note: this.open, before: current.markdown, after: markdown });
+    this.redoable = [];
+    this.write(current.markdown, markdown);
+  }
+
+  private write(before: string, markdown: string): void {
+    world.recordEdit(before, markdown);
+    // What the edit puts back (an undo) is wanted again; what it leaves as it was keeps what another writer did.
+    const had = new Set(tokensIn(before));
+    for (const token of tokensIn(markdown)) if (!had.has(token)) world.deleted.delete(token);
     world.wrote(this.open, markdown);
     this.lastTyped.set(this.open, markdown);
     typeIntoDraft(this.open, { markdown });
+  }
+
+  /** Undo or redo the last typing of the open note, while the note still reads as that typing left it (the editor's
+   *  undo never takes back another writer's lines). */
+  undo(redo = false, mix = false): void {
+    const current = readOverviewDraft(this.open);
+    const [from, to] = redo ? [this.redoable, this.undone] : [this.undone, this.redoable];
+    const step = from.at(-1);
+    if (!current || !step || step.note !== this.open || current.markdown !== (redo ? step.before : step.after)) return;
+    const target = redo ? step.after : step.before;
+    if (mix && (world.rejectedNotes.has(this.open) || this.wasRefused(target))) return;
+    to.push(from.pop()!);
+    this.write(current.markdown, target);
+  }
+
+  /** Whether a save holding exactly this text of the open note was refused. */
+  private wasRefused(markdown: string): boolean {
+    const open = this.open;
+    return [...world.requests.filter((r) => r.state === "rejected" && r.nodeId === open).map((r) => r.body),
+      ...world.rejected.map((row) => parseBody(row.body)), ...getRecoveryWrites().filter((w) => w.rejection).map((w) => parseBody(w.body))]
+      .some((body) => body.markdown === markdown);
   }
 
   rename(): void {
@@ -300,11 +379,12 @@ class Editor {
    *  every step that did not wait for an answer (the queue row is written and the request is on the wire).
    *  The new page boots as the app does: the local copy's rows with the queued text laid over them, the recovery
    *  panel read from storage, then (online) the queue drained (syncEngine's loop drains before it syncs). */
-  async reload(grace: ReloadGrace = "after its work"): Promise<void> {
+  async reload(grace: ReloadGrace = "after its work", betweenPages?: () => void): Promise<void> {
     const { online, selectedId } = getAppState();
     this.pagehide();
     if (grace === "after its work") await flush();
     this.unsubscribe();
+    betweenPages?.();
     await reloadPage();
     this.resetKey = ""; this.remoteKey = ""; effectsDue = null;
     // syncEngine.runBoot's order: what the old page left unqueued goes into the queue, then the copy is shown
@@ -520,15 +600,46 @@ const cmd = (name: string, run: (e: Editor) => void | Promise<void>, check: () =
 const hasRequest = () => world.inflight.length > 0;
 const fmt = (op: LineOp) => `${op.kind}(${op.k})`;
 
+/** Everything this device keeps as a build without `handed_at` leaves it (lib/saveOrder.ts): queue rows, refused rows
+ *  and recovery entries with no hand-over, and no stamp mark. `dated`: the hand-overs a newer build wrote before the
+ *  older one ran (it was rolled back to); those stay, and so does the mark. */
+function leftByOlderBuild(dated?: ReadonlySet<number>): void {
+  const older = (at: unknown) => !dated?.has(at as number);
+  for (const row of [...world.pending, ...world.rejected]) if (older(row.handed_at)) delete row.handed_at;
+  for (const key of Object.keys(localStorage)) {
+    if (key.includes("saveStampMark")) { if (!dated) localStorage.removeItem(key); continue; }
+    const raw = localStorage.getItem(key)!;
+    if (!raw.includes('"handed_at"')) continue;
+    localStorage.setItem(key, JSON.stringify(JSON.parse(raw), (name, value: unknown) => name === "handed_at" && older(value) ? undefined : value));
+  }
+}
+
+/** The hand-overs stored when the app was rolled back (`C.rollBack`). */
+let datedAtRollBack = new Set<number>();
+const storedHands = () => new Set([...world.pending, ...world.rejected].flatMap((row) => row.handed_at ?? [])
+  .concat(getRecoveryWrites().flatMap((write) => write.handed_at ?? [])));
+
 const C = {
   type: (op: LineOp) => cmd(`type ${fmt(op)}`, (e) => e.type(op)),
   rename: () => cmd("rename", (e) => e.rename()),
+  undo: () => cmd("undo", (e) => e.undo()),
+  redo: () => cmd("redo", (e) => e.undo(true)),
+  /** The random mixes' undo and redo. Not back onto a refused text, nor while the app itself refuses the note's saves:
+   *  what is undone then is not sent again, on main too (#3434). */
+  mixUndo: () => cmd("undo", (e) => e.undo(false, true)),
+  mixRedo: () => cmd("redo", (e) => e.undo(true, true)),
   typeRefused: (op: LineOp, unsendable: "\u0000" | "\ud83d") => cmd(`type ${fmt(op)} with ${unsendable === "\u0000" ? "a NUL" : "half a surrogate pair"}`, (e) => e.type(op, unsendable)),
   /** A body over the 2,000,000-character cap: the app refuses the save itself, like the long title. */
   typeTooLong: (op: LineOp) => cmd(`type ${fmt(op)} into a body over the length cap`, (e) => e.type(op, "y".repeat(2_000_001))),
   longTitle: () => cmd("paste a 501-character title", (e) => e.pasteLongTitle()),
   vanish: () => cmd("the open note is deleted on another device", (e) => e.vanish()),
   reload: (grace: ReloadGrace = "after its work") => cmd(grace === "at once" ? "reload the page (it dies at once)" : "reload the page", (e) => e.reload(grace)),
+  /** The page is left and the next one is a newer build reading what an older one stored; once a run. */
+  updateFromOlderBuild: () => cmd("the app updates from a build without hand-over times", async (e) => { e.updated = true; await e.reload("after its work", leftByOlderBuild); }, () => !editor.updated),
+  /** A deploy is rolled back to a build without hand-over times, and deployed again: what is saved in between says no
+   *  hand-over, what was saved before keeps its own. */
+  rollBack: () => cmd("the app is rolled back to a build without hand-over times", async (e) => { e.rolledBack = true; await e.reload("after its work", () => { datedAtRollBack = storedHands(); }); }, () => !editor.rolledBack),
+  rollForward: () => cmd("the newer build is deployed again", async (e) => { e.rolledBack = false; await e.reload("after its work", () => leftByOlderBuild(datedAtRollBack)); }, () => editor.rolledBack),
   switchNote: () => cmd("switch note", (e) => e.switchNote()),
   tick: () => cmd("autosave tick", (e) => e.tick()),
   pagehide: () => cmd("pagehide (keepalive flush)", (e) => e.pagehide()),
@@ -536,6 +647,10 @@ const C = {
   remoteBody: (note: string, op: LineOp) => cmd(`other device edits ${note}: ${fmt(op)}`, (e) => e.remoteBody(note, op)),
   remoteRename: (note: string) => cmd(`other device renames ${note}`, (e) => e.remoteRename(note)),
   sync: () => cmd("sync delta arrives", (e) => e.sync()),
+  /** The device's clock is set (forward or back) by `ms`. */
+  deviceClockSteps: (ms: number) => cmd(`the device's clock steps ${ms > 0 ? "forward" : "back"} ${Math.abs(ms) / 1000} s`, () => { deviceClockOff += ms; }),
+  /** The clock is set by `ms`, then the page reloads; once a run. */
+  clockStepsAndReload: (ms: number) => cmd(`the device's clock steps ${ms / 1000} s and the page reloads`, async (e) => { e.clockReloaded = true; deviceClockOff += ms; await e.reload(); }, () => !editor.clockReloaded),
   /** The device asks the server now; the answer is captured as of this moment and not delivered. */
   syncStarts: () => cmd("sync starts (answer captured, not delivered)", (e) => e.syncStarts()),
   syncAnswer: (i = 0) => cmd(`captured sync answer #${i} delivered`, (e) => e.syncAnswer(i), () => editor.unanswered > 0),
@@ -548,6 +663,9 @@ const C = {
   deliver: (i = 0) => cmd(`request #${i} delivered`, (e) => { const r = e.request(i); if (r) world.deliver(r); }, hasRequest),
   failRetry: (kind: "503" | "network", i = 0) => cmd(`request #${i} fails (${kind}, not applied)`, (e) => { const r = e.request(i); if (r) world.failRetryably(r, kind); }, hasRequest),
   failPermanent: (i = 0) => cmd(`request #${i} refused (422)`, (e) => { const r = e.request(i); if (r) world.failPermanently(r); }, hasRequest),
+  refusedThenBackground: (i = 0) => cmd(`request #${i} refused (422), then the app goes to the background`, async (e) => { const r = e.request(i); if (r) world.failPermanently(r); await flush(); e.background(); }, hasRequest),
+  /** The next save's queue row cannot be stored: it is sent without one, and a refusal of it is stored as a new row. */
+  rowRefused: () => cmd("the device's storage does not take the next queue row", () => { world.refuseNextRow = true; }),
   lose: (i = 0) => cmd(`request #${i} applied, response lost`, (e) => { const r = e.request(i); if (r) world.loseResponse(r); }, hasRequest),
   offline: () => cmd("go offline", (e) => e.setOnline(false)),
   online: () => cmd("go online", (e) => e.setOnline(true)),
@@ -563,6 +681,8 @@ const index = fc.nat(2);
 const commandKinds: Array<[kind: string, weight: number, arb: fc.Arbitrary<Cmd>]> = [
   ["type", 4, lineOp.map(C.type)],
   ["rename", 2, fc.constant(C.rename())],
+  ["undo", 1, fc.constant(C.mixUndo())],
+  ["redo", 1, fc.constant(C.mixRedo())],
   ["typeRefused", 1, fc.tuple(lineOp, fc.constantFrom<"\u0000" | "\ud83d">("\u0000", "\ud83d")).map(([op, bad]) => C.typeRefused(op, bad))],
   ["typeTooLong", 1, lineOp.map((op) => C.typeTooLong(op))],
   ["longTitle", 1, fc.constant(C.longTitle())],
@@ -578,12 +698,14 @@ const commandKinds: Array<[kind: string, weight: number, arb: fc.Arbitrary<Cmd>]
   ["syncStarts", 2, fc.constant(C.syncStarts())],
   ["syncAnswer", 3, index.map(C.syncAnswer)],
   ["serverClockStepsBack", 1, fc.constantFrom(1, 1000, 60_000, 3_600_000).map(C.serverClockStepsBack)],
+  ["deviceClockSteps", 1, fc.constantFrom(-28_800_000, -60_000, -1000, 60_000, 3_600_000).map(C.deviceClockSteps)],
   ["serverClockFreezes", 1, fc.constant(C.serverClockFreezes())],
   ["serverClockRuns", 1, fc.constant(C.serverClockRuns())],
   ["evict", 1, fc.constant(C.evict())],
   ["deliver", 4, index.map(C.deliver)],
   ["failRetry", 1, fc.tuple(fc.constantFrom<"503" | "network">("503", "network"), index).map(([k, i]) => C.failRetry(k, i))],
   ["failPermanent", 1, index.map(C.failPermanent)],
+  ["refusedThenBackground", 2, index.map(C.refusedThenBackground)],
   ["lose", 1, index.map(C.lose)],
   ["offline", 1, fc.constant(C.offline())],
   ["online", 1, fc.constant(C.online())],
@@ -676,10 +798,149 @@ describe("save path under random timing", () => {
 
   // Nightly 2026-12-20, PROPS_SEED=808500678 PROPS_RUNS=2000 (found at run 1303). Invariant S3: a save request never carries a base this device already
   // replaced by an acknowledged save. No reload, no rename: typing, an autosave, a NUL typed (refused by the app itself), the keepalive flush, typing again.
-  // Likely cause: the keepalive flush built on the autosave still in flight (or on the refused NUL text) as its base, like the 2026-11-22 case above.
+  // The keepalive flush's NUL save is refused at once while the autosave is still in flight: the note still has a save on its way (noteSaves.ts).
   regression("nightly 2026-12-20 (seed 808500678): a keepalive flush after an autosave and a NUL typed carries a base already replaced (S3)", [
     C.type({ kind: "append", k: 0 }), C.tick(), C.typeRefused({ kind: "prepend", k: 0 }, "\u0000"), C.background(), C.type({ kind: "delete", k: 0 }),
+  ], /#S3/);
+  // PROPS_SEED=1375006640 PROPS_RUNS=100: the same with a title over the cap, then a rename.
+  regression("seed 1375006640: a rename after a background flush refused at once still waits for the autosave on its way (S3)", [
+    C.type({ kind: "append", k: 0 }), C.tick(), C.longTitle(), C.background(), C.rename(),
+  ], /#S3/);
+
+  // A save refused, then the next one (handed over after it) refused too: the text the server never had must not become
+  // the base of the save after them. The order is the one the saves were handed over in, not the numbers of their rows.
+  const twoRefused = [
+    C.type({ kind: "append", k: 0 }), C.background(), C.failPermanent(0), C.failRetry("503", 0), C.drain(), C.failPermanent(0),
+    C.type({ kind: "append", k: 0 }), C.tick(), C.deliver(),
+  ];
+  const [first, ...afterFirst] = twoRefused;
+  regression("an autosave refused after the background save was handed over, both refused: the next save keeps both lines", [
+    first!, C.tick(), C.type({ kind: "append", k: 0 }), ...afterFirst,
+  ], /#/);
+  regression("the same when the first save's queue row could not be stored (its refusal gets the higher row number)", [
+    C.rowRefused(), first!, C.tick(), C.type({ kind: "append", k: 0 }), ...afterFirst,
+  ], /#/);
+
+  // The first save had no row when it was handed over and is queued only after its send fails: its place in the queue
+  // is then after the saves handed over after it, which says nothing about what was typed on what.
+  regression("the same when the first save is queued late, after the later saves were handed over", [
+    C.rowRefused(), C.type({ kind: "append", k: 0 }), C.background(), C.type({ kind: "append", k: 0 }), C.background(),
+    C.type({ kind: "append", k: 0 }), C.background(), C.failRetry("503", 0), C.failPermanent(0), C.failPermanent(0), C.deliver(), C.deliver(),
+  ], /#/);
+  // The same after a reload: what was handed over when is stored with the rows, not only remembered by the page.
+  regression("a save queued late is still ordered by its hand-over after a reload", [
+    C.rowRefused(), C.type({ kind: "append", k: 0 }), C.background(), C.type({ kind: "append", k: 0 }), C.background(),
+    C.type({ kind: "append", k: 0 }), C.background(), C.failRetry("503", 0), C.reload(), C.failPermanent(0), C.failPermanent(0), C.deliver(), C.deliver(),
+  ], /#1/);
+  // Records an older build left say nothing about when their saves were handed over, and its place in the queue of a row
+  // written late is after later saves: they are followed by their text, whatever order they are in.
+  regression("an update from an older build finds the server's text behind a save that build queued late", [
+    C.rowRefused(), C.type({ kind: "append", k: 0 }), C.background(), C.type({ kind: "append", k: 0 }), C.background(),
+    C.type({ kind: "append", k: 0 }), C.background(), C.failRetry("503", 0), C.failPermanent(0), C.failPermanent(0),
+    C.updateFromOlderBuild(), C.failRetry("network", 0), C.drain(), C.deliver(),
+  ], /#/);
+  // A device that update left nothing dated on: the steps of the case above, updated before the refusals are stored.
+  regression("the same when the update comes before the refusals", [
+    C.rowRefused(), C.type({ kind: "append", k: 0 }), C.background(), C.type({ kind: "append", k: 0 }), C.background(),
+    C.type({ kind: "append", k: 0 }), C.background(), C.failRetry("503", 0), C.updateFromOlderBuild(), C.failPermanent(0), C.failPermanent(0), C.deliver(), C.deliver(),
+  ], /#1/);
+
+  // The other way round: a row an older build queued is older than every dated record, so a save refused after the update
+  // says nothing about its base. Judged by it, the queued save went with its own text as base and was merged.
+  regression("an older build's queued save keeps its base when a save made after the update is refused", [
+    C.type({ kind: "append", k: 0 }), C.tick(), C.type({ kind: "prepend", k: 0 }), C.updateFromOlderBuild(), C.type({ kind: "delete", k: 0 }),
+    C.failPermanent(0), C.longTitle(), C.tick(),
+  ], /#/);
+
+  // Rolled back and deployed again: a row the older build queued says no hand-over, but its place in the queue is after
+  // the dated row it was typed on, so that one's refusal is still followed.
+  for (const kind of ["append", "delete"] as const) {
+    regression(`a save an older build queued between two deploys goes with the server's text once the save before it is refused (${kind})`, [
+      C.offline(), C.type({ kind, k: 0 }), C.tick(), C.rollBack(), C.type({ kind, k: 0 }), C.tick(), C.rollForward(), C.online(), C.failPermanent(0), C.deliver(0),
+    ], /#/);
+  }
+
+  // A third save on top: walking back, the undated record the older build left does not match until the dated one before
+  // it has been looked at, so a dated record that did not match in order is followed by its text too.
+  for (const [kind, ops] of [
+    ["append", [{ kind: "append", k: 0 }, { kind: "append", k: 0 }, { kind: "append", k: 0 }]],
+    ["delete", [{ kind: "delete", k: 0 }, { kind: "append", k: 0 }, { kind: "delete", k: 1 }]],
+  ] as const) {
+    regression(`a third save after two deploys goes with the server's text once both saves before it are refused (${kind})`, [
+      C.offline(), C.type(ops[0]), C.tick(), C.rollBack(), C.type(ops[1]), C.tick(), C.rollForward(), C.type(ops[2]), C.tick(),
+      C.online(), C.failPermanent(0), C.failPermanent(0), C.deliver(0),
+      // Deleting the added line makes the third text the first one again, handed over before that one was refused: its
+      // being sent is the user's own save, not the resend #6 is about.
+    ], kind === "delete" ? /#(?!6 )/ : /#/);
+  }
+
+  // The third save puts the first one's text back: walking back by text alone would stop there, at a text already seen.
+  // What the refused saves lead to that is none of theirs is the server's (the fourth save's base).
+  for (const [kind, first] of [["append", { kind: "append", k: 0 }], ["delete", { kind: "delete", k: 0 }]] as const) {
+    regression(`a fourth save goes with the server's text when a refused save between two builds had put an earlier one back (${kind})`, [
+      C.offline(), C.rollBack(), C.type(first), C.tick(), C.rollForward(), C.type({ kind: "prepend", k: 0 }), C.tick(),
+      C.rollBack(), C.type({ kind: "delete", k: 0 }), C.tick(), C.rollForward(), C.type({ kind: "prepend", k: 0 }), C.tick(),
+      C.online(), C.failPermanent(0), C.failPermanent(0), C.failPermanent(0), C.deliver(0),
+      // The third text is the first one again, handed over before that one was refused: not the resend #6 is about.
+    ], /#(?!6 )/);
+  }
+
+  // Two refused saves that undo each other (typing undone by the older build between them) lead to no text that is none
+  // of theirs: their place in the queue, which both builds write, says which came first.
+  regression("a redo after two deploys keeps the typed words when the typing and its undo are both refused", [
+    C.offline(), C.type({ kind: "extend", k: 0 }), C.tick(), C.rollBack(), C.undo(), C.tick(), C.rollForward(), C.redo(), C.tick(),
+    C.online(), C.failPermanent(0), C.failPermanent(0), C.deliver(0),
+  ], /#(?!6 )/);
+  // One update is enough: the older build queued a clearing of the whole note, which leaves no words to recover.
+  regression("an update after an undone clearing keeps the deleted line deleted once all of them are refused", [
+    C.offline(), C.type({ kind: "delete", k: 0 }), C.tick(), C.type({ kind: "delete", k: 0 }), C.tick(), C.undo(), C.tick(),
+    C.updateFromOlderBuild(), C.type({ kind: "append", k: 0 }), C.tick(), C.online(), C.failPermanent(0), C.failPermanent(0),
+    C.failPermanent(0), C.deliver(0),
+  ], /#(?!6 )/);
+
+  // An older build's queued clearing of the whole note, refused after the update, leaves no words. It was queued before
+  // what was typed on the blank and must not read as handed over after it (#3401).
+  regression("a clearing an older build queued and the update refuses is not the base of the next save (S4)", [
+    C.type({ kind: "delete", k: 0 }), C.type({ kind: "delete", k: 0 }), C.updateFromOlderBuild(), C.failPermanent(0), C.type({ kind: "append", k: 0 }),
+  ], /#S4/);
+
+  // Two refused saves an older build left that undo each other: following by text must not go round back to the text the
+  // server never had (seed 631702551).
+  regression("an update from an older build: two refusals that undo each other do not lead back to the refused text", [
+    C.type({ kind: "prepend", k: 0 }), C.tick(), C.drain(), C.type({ kind: "delete", k: 0 }), C.failRetry("503", 0), C.refusedThenBackground(0),
+    C.failPermanent(0), C.updateFromOlderBuild(), C.type({ kind: "append", k: 0 }),
+  ], /#/);
+
+  // A refused save handed over AFTER a queued one says nothing about the queued one's base: rebased on it, the queued
+  // save would go with its own text as base and change nothing.
+  regression("a queued save keeps its base when a later one, typed on it, is refused at once (S4)", [
+    C.type({ kind: "append", k: 0 }), C.tick(), C.failRetry("network", 0), C.type({ kind: "delete", k: 2 }), C.longTitle(), C.background(), C.drain(),
+  ], /#/);
+
+  // Still open, on main too (#3434): undone back onto the refused text, nothing is sent and the line it puts back is lost.
+  regression("an undo back onto a refused text is sent again (#1)", [
+    C.type({ kind: "append", k: 0 }), C.tick(), C.failPermanent(0), C.type({ kind: "replace", k: 0 }), C.tick(), C.undo(), C.tick(),
+  ], /#1/, true);
+
+  // The older build takes back a line between two saves of this one, both refused (#3402).
+  regression("a line an older build deleted between two deploys does not leave the next save on the refused text (#3402)", [
+    C.offline(), C.type({ kind: "prepend", k: 0 }), C.tick(), C.rollBack(), C.type({ kind: "delete", k: 0 }), C.tick(), C.rollForward(),
+    C.type({ kind: "append", k: 0 }), C.tick(), C.online(), C.failPermanent(0), C.failPermanent(0), C.deliver(0),
+  ], /#(?!6 )/);
+
+  // Still open, on main too (#3354): the queue's drain sends a row it listed before the row was taken off the queue, so
+  // the save behind it goes with an older base. The refusal mix finds it (REFUSAL_SEED=6 PROPS_RUNS=300).
+  regression("a row taken off the queue while a drain is under way is still sent (S3)", [
+    C.type({ kind: "append", k: 0 }), C.tick(), C.type({ kind: "append", k: 0 }), C.drain(), C.background(), C.type({ kind: "append", k: 0 }), C.tick(),
+    C.failRetry("503", 0), C.longTitle(), C.background(),
   ], /#S3/, true);
+
+  // The whole note cleared and refused leaves no words and so no card: what was typed on the blank must still go with
+  // the text the server has (#3313).
+  regression("a refused clearing of the whole note is not the base of the next save (S4)", [
+    C.type({ kind: "delete", k: 0 }), C.type({ kind: "delete", k: 0 }), C.background(), C.type({ kind: "append", k: 0 }), C.background(),
+    C.refusedThenBackground(0), C.type({ kind: "append", k: 0 }),
+  ], /#/);
 
   // Review #1: save in flight, type more, switch away and back — the draft is
   // rebuilt from the first save's text and the next save deletes the second.
@@ -990,7 +1251,7 @@ describe("save path under random timing", () => {
   // the autosave after the body was evicted from memory is sent on a base the server has already moved past (same family as the S4 cases below).
   regression("nightly 2026-12-12: offline, typing, body evicted, a 501-character title, a body over the cap, autosave: merged with no other writer (seed 335199853)", [
     C.offline(), C.type({ kind: "insert", k: 0 }), C.evict(), C.longTitle(), C.typeTooLong({ kind: "delete", k: 4 }), C.tick(),
-  ], /#S4/, true);
+  ], /#S4/);
 
   // Red on main 48f861028 and after, every time (the task of fix/save-in-flight-across-reload): one person typing, and the
   // next save was sent on top of the text the server had refused, so the server merged it "with another writer". Real.
@@ -1230,5 +1491,58 @@ describe("save path under random timing", () => {
       throw error;
     }
   }, 120_000);
-});
 
+  // The same invariants over mostly the steps that refuse a save while others are on their way: the general mix above
+  // seldom lines them up. A seed of its own (REFUSAL_SEED replays it): PROPS_SEED replays the general mix.
+  const REFUSAL_SEED = seedFrom("REFUSAL_SEED");
+  const refusalWeights: Record<string, number> = { type: 4, undo: 1, redo: 1, tick: 3, background: 2, failPermanent: 3, refusedThenBackground: 2, longTitle: 1, failRetry: 2, drain: 2, deliver: 2 };
+  const refusalArbs = commandKinds.flatMap(([kind, , arb]) => Array.from({ length: refusalWeights[kind] ?? 0 }, () => arb));
+  it(`refusals and backgrounding in any order keep every invariant (seed ${REFUSAL_SEED})`, async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.commands(refusalArbs, { maxCommands: 20, size: "max" }), async (commands) => {
+        // #6 (a refused text sent again after a later refusal) is open and reachable here; its own cases hold the rest of it.
+        const problems = (await runSequence(commands)).filter((problem) => !problem.startsWith("#6 "));
+        if (problems.length) throw new Error(problems.join("\n"));
+      }),
+      { seed: REFUSAL_SEED, numRuns: RUNS * 30, endOnFailure: false },
+    );
+  }, 120_000);
+
+  // The refusal mix with an update from a build without hand-over times somewhere in it. One reload a run, as below.
+  it(`refusals keep every invariant across an update from an older build (seed ${REFUSAL_SEED})`, async () => {
+    const update = C.updateFromOlderBuild();
+    await fc.assert(
+      fc.asyncProperty(fc.commands([...refusalArbs, fc.constant(update), fc.constant(update), fc.constant(update)], { maxCommands: 20, size: "max" }), async (commands) => {
+        const problems = (await runSequence(commands)).filter((problem) => !problem.startsWith("#6 "));
+        if (problems.length) throw new Error(problems.join("\n"));
+      }),
+      { seed: REFUSAL_SEED, numRuns: RUNS * 3, endOnFailure: false },
+    );
+  }, 120_000);
+
+  // The refusal mix with the app rolled back to such a build and deployed again, any number of times.
+  it(`refusals keep every invariant across rolling back and deploying again (seed ${REFUSAL_SEED})`, async () => {
+    const [back, forward] = [C.rollBack(), C.rollForward()];
+    await fc.assert(
+      fc.asyncProperty(fc.commands([...refusalArbs, fc.constant(back), fc.constant(back), fc.constant(forward), fc.constant(forward)], { maxCommands: 20, size: "max" }), async (commands) => {
+        const problems = (await runSequence(commands)).filter((problem) => !problem.startsWith("#6 "));
+        if (problems.length) throw new Error(problems.join("\n"));
+      }),
+      { seed: REFUSAL_SEED, numRuns: RUNS * 3, endOnFailure: false },
+    );
+  }, 120_000);
+
+  // The refusal mix with the device's clock changing under it. A reload is what tells a changed clock apart: once a run,
+  // because two reloads after a refusal reach #3329 (the editor shows an older text), which this mix is not after.
+  // Far fewer runs: each one loads the page's modules again.
+  it(`refusals keep every invariant when the clock changes between page loads (seed ${REFUSAL_SEED})`, async () => {
+    const clockReload = fc.constantFrom(-28_800_000, -60_000, 3_600_000).map(C.clockStepsAndReload);
+    await fc.assert(
+      fc.asyncProperty(fc.commands([...refusalArbs, clockReload, clockReload, clockReload], { maxCommands: 20, size: "max" }), async (commands) => {
+        const problems = (await runSequence(commands)).filter((problem) => !problem.startsWith("#6 "));
+        if (problems.length) throw new Error(problems.join("\n"));
+      }),
+      { seed: REFUSAL_SEED, numRuns: RUNS * 3, endOnFailure: false },
+    );
+  }, 120_000);
+});

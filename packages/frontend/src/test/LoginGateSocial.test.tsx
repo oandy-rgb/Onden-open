@@ -71,6 +71,18 @@ describe("LoginGate — OAuth provider gating", () => {
     expect(typeof arg.callbackURL).toBe("string");
   });
 
+  it("a page brought back by the Back button can start a provider sign-in again", async () => {
+    providers.value = ["github"];
+    signInSocial.mockResolvedValue({}); // the browser is leaving for the provider
+    render(<LoginGate>app</LoginGate>);
+    const button = await screen.findByRole("button", { name: "Continue with GitHub" });
+    fireEvent.click(button);
+    await waitFor(() => expect(signInSocial).toHaveBeenCalled());
+    expect(screen.getByText("…")).toBeTruthy();
+    fireEvent(window, Object.assign(new Event("pageshow"), { persisted: true }));
+    expect(screen.getByRole("button", { name: "Continue with GitHub" })).toBeEnabled();
+  });
+
   it("explains an origin refusal and restores the social login button", async () => {
     providers.value = ["github"];
     signInSocial.mockResolvedValue({ error: { code: "INVALID_ORIGIN", message: "Invalid origin" } });

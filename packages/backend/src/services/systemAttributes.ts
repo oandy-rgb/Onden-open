@@ -34,6 +34,8 @@ export async function keepsEditorStorage(noteId: string): Promise<boolean> {
     .where("node_id", "=", noteId).where("key", "in", [...EDITOR_STORAGE_ATTR_KEYS]).where("value", "<>", "").limit(1).executeTakeFirst();
   return row !== undefined;
 }
+/** The imported file began with a byte order mark: kept off the note's text, written back by the Markdown export. */
+export const IMPORT_BOM_KEY = "_import_bom";
 /** The note is pinned: listed first among its siblings in the sidebar. */
 const PINNED_KEY = "_pinned";
 /** The note's colour (a #rrggbb swatch), shown beside its title. */

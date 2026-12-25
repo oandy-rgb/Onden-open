@@ -163,3 +163,19 @@ describe("English weekday patterns", () => {
     expect(EN_WEEKDAY_SHORT_PATTERN).toBe(Object.keys(EN_WEEKDAY_SHORT).sort((a, b) => b.length - a.length).join("|"));
   });
 });
+
+describe("整 after an hour", () => {
+  it.each<[string, Partial<ReturnType<typeof pick>>]>([
+    ["今晚8點整理房間", { title: "整理房間", date: TODAY, time: "20:00" }],
+    ["今晚8點整天看書", { title: "整天看書", time: "20:00" }],
+    ["下午3點整修屋頂", { title: "整修屋頂", time: "15:00" }],
+    ["明晚8點整 開會", { title: "開會", date: "2026-11-03", time: "20:00" }],
+    ["3點整，開會", { title: "，開會", time: "15:00" }],
+    ["今晚8點到10點 讀書", { title: "讀書", time: "20:00", until: "22:00", duration: 120 }],
+    ["下午3點整到5點開會", { title: "開會", time: "15:00", until: "17:00" }],
+    ["晚上8點整至10點 讀書", { title: "讀書", time: "20:00", until: "22:00" }],
+    ["3點整到5點", { title: "", time: "15:00", until: "17:00" }],
+    ["下午3點整到五樓開會", { title: "整到五樓開會", time: "15:00", until: null }],
+    ["3點整提醒我", { time: "15:00" }],
+  ])("%s", (input, expected) => expect(pick(parse(input))).toMatchObject(expected));
+});

@@ -22,8 +22,8 @@ export type AiConnectionInput =
       kind: "api_new"; label: string; api_key: string; base_url: string; protocol?: string;
       input_price_per_m?: number | null; output_price_per_m?: number | null; model: string; cap: AiMonthlyCap;
     }
-  /** The owner's own AI connects with a connection code (shown once in the reply). */
-  | { kind: "mcp"; key_name?: string };
+  /** The owner's own AI connects with a connection code (shown once in the reply); without `key_access` it may write. */
+  | { kind: "mcp"; key_name?: string; key_access?: "read" | "write" };
 
 /** POST /api/ai/roles: make an AI and everything it needs in one step (nothing is left half done).
  *  It starts suggest-only and answers to `@handle` (the first free one starting with `ai` when none is given).
@@ -62,7 +62,9 @@ export type SuggestionItem = {
   new_text: string | null;
   status: SuggestionItemStatus;
   /** Where the place is in the note as it is now (the paragraph `base_text` became, which an accepted place may have
-   *  rewritten); null: it cannot be found any more. Absent for an item that is not about a paragraph. The client draws
+   *  rewritten); null: it cannot be found any more, or the person changed it, so accepting would not write it (the
+   *  server judges both with one function). `text` "": the start of the note. For an insert: the paragraph it goes
+   *  after. Absent for an item that is not about a paragraph. The client draws
    *  from this, it does not search `base_text` itself. */
   place?: { text: string; occurrence: number } | null;
   /** A replace whose words are the same: only the blank space around the paragraph (`spacing`), or only its

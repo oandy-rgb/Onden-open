@@ -1,6 +1,7 @@
 import type { ModuleDeclaration } from "../types";
 
 const declaration: ModuleDeclaration = {
+  description: "Show a tag's notes, or a note's sub-notes, as rows with a column per field; edit values in place and group rows by a field.",
   manifest: {
     adds: [
       { kind: "view", text: "A Table layout for the views of a tag, and of a note with sub-notes." },

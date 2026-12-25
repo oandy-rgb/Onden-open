@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyItems, decodeUnit, MAX_PARAGRAPHS, proposeItems, SuggestionTooLargeError } from "../services/aiSuggestionBlocks.js";
+import { applyItems, decodeUnit, judgeOnNote, MAX_PARAGRAPHS, proposeItems, SuggestionTooLargeError } from "../services/aiSuggestionBlocks.js";
 
 const doc = (...paragraphs: string[]) => paragraphs.join("\n\n") + "\n";
 
@@ -222,5 +222,35 @@ describe("a moved paragraph and its ^id", () => {
     expect(stored("a long line of words\n\nb\n\nc\n", "b\n\nc\n\na long line of words\n")).toBe(0);
     expect(stored("a long line of words ^x\n\nb\n\nc\n", "b\n\nc\n\na long line of words ^y\n")).toBe(0);
     expect(stored("a long line of words ^x\n\nb\n\nc\n", "b\n\nc\n\na long line of words ^x\n")).toBe(1);
+  });
+});
+
+describe("the person's ^id on a paragraph the proposal turns into code, a formula or a table", () => {
+  const accept = (proposed: string, idSuffix: string, indent = "") => {
+    const base = doc("one", `${indent}const x = 1`, "three");
+    const note = base.replace("x = 1", `x = 1${idSuffix}`);
+    const chosen = proposeItems(base, doc("one", proposed, "three")).map((item, seq) => ({ ...item, seq }));
+    const judged = judgeOnNote(base, note, [], chosen);
+    if (judged.asLeft) throw new Error("the note was edited");
+    expect(judged.missing).toEqual([]);
+    return applyItems(note, judged.items).markdown;
+  };
+
+  it.each([
+    ["a code fence", "```js\nconst x = 2\n```"],
+    ["a tilde fence", "~~~\nconst x = 2\n~~~"],
+    ["a formula", "$$\nx = 2\n$$"],
+    ["a table", "| x |\n| - |\n| 2 |"],
+    ["a table without outer pipes", "x | y\n--|--\n2 | 3"],
+    ["a quoted fence", "> ```\n> x = 2\n> ```"],
+    ["indented code", "    const x = 2"],
+  ])("writes the id on its own line after %s", (_name, proposed) => {
+    for (const suffix of [" ^abc123", "\n^abc123"]) {
+      expect(accept(proposed, suffix), JSON.stringify(suffix)).toBe(doc("one", proposed, "^abc123", "three"));
+    }
+  });
+
+  it("keeps the id at the end of the line after plain words", () => {
+    expect(accept("const x = 2", " ^abc123")).toBe(doc("one", "const x = 2 ^abc123", "three"));
   });
 });

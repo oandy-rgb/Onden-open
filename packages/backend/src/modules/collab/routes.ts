@@ -8,6 +8,7 @@ import type { ActorCtx } from "../../types.js";
 import { collabRooms } from "./rooms.js";
 import { serveStream } from "./stream.js";
 import { ROOM_LIMITS } from "./limits.js";
+import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
 
 // The live-editing channel of a note (experiment, ONDEN_REALTIME_COLLAB=1). Down: one server-sent-event stream per
 // editor (a different stream from /api/events/stream, which is blind on purpose and carries no text). Up: POSTs.
@@ -28,6 +29,11 @@ const typingBody = z.object({
   client_id: clientId,
   version: z.number().int().min(0),
   updates: z.array(z.object({ changes: z.unknown() })).min(1).max(200),
+});
+const handBackBody = z.object({
+  client_id: clientId,
+  version: z.number().int().min(0),
+  updates: z.array(z.object({ changes: z.unknown() })).max(HANDBACK_MAX_UPDATES),
 });
 const cursorBody = z.object({ client_id: clientId, version: z.number().int().min(0), anchor: position, head: position });
 const leaveBody = z.object({ client_id: clientId });
@@ -64,6 +70,16 @@ router.post("/notes/:nodeId/updates", async (c) => {
   const body = await parseBody(c, typingBody);
   const key = c.req.header("Idempotency-Key") ?? undefined;
   return c.json(await collabRooms.submit(actor, await getWorkspaceId(), noteId, body.client_id, body.version, body.updates, key));
+});
+
+// POST /api/collab/notes/:nodeId/handback — an editor that lost the room gives back what it had not seen confirmed. The room
+// drops what it had already taken and stores the rest; { stored: false } when no room here can tell (the editor then asks
+// the note itself, lib/data/roomLeave.ts).
+router.post("/notes/:nodeId/handback", async (c) => {
+  const noteId = uuidParam(c, "nodeId");
+  const actor = requireActor(c.get("actor"));
+  const body = await parseBody(c, handBackBody);
+  return c.json(await collabRooms.handBack(actor, await getWorkspaceId(), noteId, body.client_id, body.version, body.updates));
 });
 
 // POST /api/collab/notes/:nodeId/cursor — where your caret is. Never an edit; ignored when it cannot be placed.

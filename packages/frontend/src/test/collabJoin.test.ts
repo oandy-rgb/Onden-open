@@ -16,10 +16,13 @@ import { PROPS_RUNS } from "../../../../scripts/lib/testSeed.mjs";
 /** The editor taking the draft's text, which is not the person typing. */
 const fromDraft = Annotation.define<boolean>();
 
-// no local database here: the queue and the recovery panel stay empty
+/** What the recovery panel was given: a person's version the room could not place (draftRoomHold keepForPerson). */
+const keptVersions: string[] = [];
+// no local database here: the queue stays empty, and the recovery panel answers with the row it stored, as the real one does
 vi.mock("../lib/localDb", () => ({
   getPendingWrites: vi.fn(async () => []), addPendingWrite: vi.fn(async () => null), upsertNode: vi.fn(async () => null),
-  flushLocalDbSync: vi.fn(async () => {}), getRejectedWrites: vi.fn(async () => []), dismissRejectedWrite: vi.fn(async () => {}), storeRejectedWrite: vi.fn(async () => null),
+  flushLocalDbSync: vi.fn(async () => {}), getRejectedWrites: vi.fn(async () => []), dismissRejectedWrite: vi.fn(async () => {}),
+  storeRejectedWrite: vi.fn(async (write: { body: string }) => { keptVersions.push((JSON.parse(write.body) as { markdown: string }).markdown); return { id: keptVersions.length, ...write, rejection: "kept" }; }),
 }));
 
 const NOTE = "n";
@@ -47,6 +50,11 @@ class Server {
     this.body = mergeBody(base, text, this.body).merged;
     this.ever += this.body;
     return this.body;
+  }
+  /** What a page that lost the room brings back, as rooms.ts handBack: false when this room does not know the id. */
+  async handBack(clientId: string, version: number, changes: unknown[]): Promise<boolean> {
+    if (!this.room.authorOf(clientId)) return false;
+    return this.room.handBack(clientId, version, changes.map((c) => ChangeSet.fromJSON(c)));
   }
   /** An ordinary PATCH from a page: the room hears of it, as announceBodyCommitted tells it. */
   async patch(text: string, base: string): Promise<string> {
@@ -117,8 +125,13 @@ class Page {
     m.account.bindAccountStorage(`user-${this.name}`, "");
     m.store.resetAppState({ data: { ...m.api.noWorkspaceData, nodes: [row(this.server.body)] }, selectedId: NOTE, online: true });
     m.draft.resetDraftForNode(row(this.server.body));
-    api.mockImplementation(async (_path: string, init?: RequestInit) => {
+    api.mockImplementation(async (path: string, init?: RequestInit) => {
       if (init?.method === undefined) return row(this.server.body);
+      if (path.endsWith("/handback")) {
+        if (!this.online) throw Object.assign(new TypeError("offline"), { collab: "offline" });
+        const sent = JSON.parse(String(init.body)) as { client_id: string; version: number; updates: { changes: unknown }[] };
+        return { stored: await this.server.handBack(sent.client_id, sent.version, sent.updates.map((u) => u.changes)) };
+      }
       const body = JSON.parse(String(init.body)) as { markdown?: string; base_markdown?: string };
       return row(body.markdown === undefined ? this.server.body : await this.server.patch(body.markdown, body.base_markdown!));
     });
@@ -217,6 +230,8 @@ class Page {
   reconnect(): void { if (this.online) return; this.online = true; this.back?.(); }
   /** What a later sync brings. */
   sync(): void { if (this.online) this.m.draft.applyRemoteNode(row(this.server.body)); }
+  /** Whether this page would let the person sign out now. */
+  exitReady(): Promise<boolean> { return this.m.draft.prepareEditorForExit(); }
   /** What is left to save goes now. */
   async flush(): Promise<void> { if (!this.session) await this.m.draft.flushPendingSave(); }
   async close(): Promise<void> {
@@ -256,6 +271,60 @@ describe("joining a room whose text the note does not hold yet", () => {
     clearInterval(typing);
     await vi.advanceTimersByTimeAsync(12_000);
     for (const line of ["‹b1›", "‹b2›", "‹b3›", "‹a›"]) expect([line, count(server.body, line)], server.body).toEqual([line, 1]);
+  });
+});
+
+it("a person whose words are stored can sign out while another goes on typing", async () => {
+  const { pages: [a, b] } = await world("a", "b");
+  await a!.join();
+  await b!.join();
+  a!.type(0, "‹a›\n");
+  await vi.advanceTimersByTimeAsync(8000);
+  let n = 1;
+  const typing = setInterval(() => b!.type(b!.text.indexOf("end\n"), `‹b${n++}›\n`), 400);
+  await vi.advanceTimersByTimeAsync(1000);
+  const ready = a!.exitReady();
+  await vi.advanceTimersByTimeAsync(9000);
+  clearInterval(typing);
+  await expect(ready).resolves.toBe(true);
+});
+
+it("a person who has just typed can sign out while another goes on typing", async () => {
+  const { server, pages: [a, b] } = await world("a", "b");
+  await a!.join();
+  await b!.join();
+  let n = 1;
+  const typing = setInterval(() => b!.type(b!.text.indexOf("end\n"), `‹b${n++}›\n`), 400);
+  await vi.advanceTimersByTimeAsync(1000);
+  a!.type(0, "‹a›\n"); // not in the note yet when they sign out
+  const ready = a!.exitReady();
+  await vi.advanceTimersByTimeAsync(9000);
+  clearInterval(typing);
+  await expect(ready).resolves.toBe(true);
+  expect(count(server.body, "‹a›"), server.body).toBe(1);
+});
+
+// Sequences the random test below once failed on, kept as they were shrunk (PROPS_SEED=852616540 PROPS_RUNS=200).
+describe("a letter typed, then the room joined and left", () => {
+  const run = async (steps: Step[]) => {
+    const { server, pages: both } = await world("a", "b");
+    await play(both, server, steps);
+    server.room.close();
+    return server;
+  };
+  const type: Step = { do: "type", who: 0, letters: 1, where: 0, enter: false };
+  const [join, leave] = [{ do: "join", who: 0 }, { do: "leave", who: 0 }] satisfies Step[];
+  const wait = (ms: number): Step => ({ do: "wait", ms });
+  const cut = (ms: number): Step => ({ do: "break", who: 0, ms });
+
+  it("left at once: the letter is in the note", async () => {
+    const server = await run([type, join, leave, wait(200)]);
+    expect(count(server.body, "\u4e00"), server.body).toBe(1);
+  });
+
+  // the page comes back with words the room never confirmed, and hands them to it by its list (draftRoomHold giveBack)
+  it("cut off, typed on and left again: every letter is in the note", async () => {
+    await run([join, cut(1503), type, leave, wait(2295), cut(50), type, wait(203), { ...type, who: 1 }, cut(2999), type, join, leave, wait(2994)]);
   });
 });
 

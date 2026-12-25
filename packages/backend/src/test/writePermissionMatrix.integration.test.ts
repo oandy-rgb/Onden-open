@@ -359,6 +359,7 @@ const BODY_FILL: Record<string, BodyFill> = {
   // Live editing: a client id nobody was given; the permission is answered before the room is looked at.
   "POST /api/collab/notes/:nodeId/join": none,
   "POST /api/collab/notes/:nodeId/updates": json(() => ({ client_id: "c0-none", version: 0, updates: [{ changes: [0] }] })),
+  "POST /api/collab/notes/:nodeId/handback": json(() => ({ client_id: "c0-none", version: 0, updates: [{ changes: [0] }] })),
   "POST /api/collab/notes/:nodeId/cursor": json(() => ({ client_id: "c0-none", version: 0, anchor: 0, head: 0 })),
   "POST /api/collab/notes/:nodeId/leave": json(() => ({ client_id: "c0-none" })),
 };

@@ -14,10 +14,10 @@ import { pageLifecycle } from "../lib/signOut";
 // the shell shows that session's account, and sign-out reloads the page.
 bindAccountStorage("u", window.location.origin);
 
-const mocks = vi.hoisted(() => ({ signOut: vi.fn(), prepare: vi.fn() }));
+const mocks = vi.hoisted(() => ({ signOut: vi.fn(), prepare: vi.fn(), signedOut: vi.fn() }));
 vi.mock("../lib/auth-client", () => ({ authClient: { signOut: mocks.signOut,
   useSession: () => ({ data: { user: { id: "u", name: "Test Student", email: "student@example.test" } } }) } }));
-vi.mock("../lib/data/draftActions", () => ({ prepareEditorForExit: mocks.prepare }));
+vi.mock("../lib/data/draftActions", () => ({ prepareEditorForExit: mocks.prepare, forgetStoredRoomText: mocks.signedOut }));
 
 const originalMatchMedia = window.matchMedia;
 /** The phone layout (≤900px) or a desktop window. */
@@ -46,6 +46,7 @@ async function renderShell(layout: "mobile" | "desktop", sync = vi.fn(async () =
 beforeEach(() => {
   mocks.signOut.mockReset().mockResolvedValue({ data: { success: true }, error: null });
   mocks.prepare.mockReset().mockResolvedValue(true);
+  mocks.signedOut.mockReset();
   vi.spyOn(pageLifecycle, "reload").mockImplementation(() => {});
   resetAppState({ data: { ...noWorkspaceData, actor_role: "editor", actor_is_owner: false }, online: true }); setPending(0);
 });
@@ -96,6 +97,7 @@ for (const layout of ["mobile", "desktop"] as const) describe(`${layout} account
     const { dialog } = await renderShell(layout);
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" })));
     expect(localStorage.getItem("onden_verified_account")).toBeNull();
+    expect(mocks.signedOut).toHaveBeenCalledOnce();
   });
   it("an unconfirmed sign-out keeps it", async () => {
     mocks.prepare.mockResolvedValue(true);
@@ -104,6 +106,7 @@ for (const layout of ["mobile", "desktop"] as const) describe(`${layout} account
     const { dialog } = await renderShell(layout);
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" })));
     expect(localStorage.getItem("onden_verified_account")).not.toBeNull();
+    expect(mocks.signedOut).not.toHaveBeenCalled();
     localStorage.removeItem("onden_verified_account");
   });
   it("keeps the account and input when preparation refuses", async () => {

@@ -99,6 +99,8 @@ export class Room {
   private savedVersion = 0;
   private segments: Segment[] = [];
   private members = new Map<string, Member>();
+  /** Every client id this room issued, and whose: an editor that has left may still hand back what it had (`handBack`). */
+  private authors = new Map<string, Person>();
   private flushing: Promise<void> | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private maxTimer: ReturnType<typeof setTimeout> | null = null;
@@ -152,6 +154,7 @@ export class Room {
     for (const m of this.members.values()) if (m.person.actorId === person.actorId) { slot = m.slot; break; }
     const member: Member = { clientId, person, slot, canEdit, cursor: null, push, endStream: null, window: { startedAt: Date.now(), updates: 0, cursor: 0 } };
     this.members.set(clientId, member);
+    this.authors.set(clientId, person);
     const view = this.describe(member);
     this.broadcast({ kind: "participants", participants: this.participants() }, clientId);
     return { member: view, version: this.engine.version, doc: this.text, participants: this.participants() };
@@ -240,14 +243,34 @@ export class Room {
     if (collabWork.spentBy(m.person.actorId) >= ROOM_LIMITS.workMsPerSecond) return { ok: false, reason: "too_old" };
     const started = performance.now();
     try {
-      return this.place(m, baseVersion, changes, batchKey);
+      return this.place(m.person, clientId, baseVersion, changes, batchKey);
     } finally {
       collabWork.charge(m.person.actorId, performance.now() - started);
     }
   }
 
-  private place(m: Member, baseVersion: number, changes: readonly ChangeSet[], batchKey: string | null): ReceiveResult {
-    const clientId = m.clientId;
+  /** Whose client id this is, also after they left. */
+  authorOf(clientId: string): Person | null { return this.authors.get(clientId) ?? null; }
+
+  /**
+   * What an editor that lost the room still had when it went: its changes not confirmed to it, made against `baseVersion`.
+   * Placed as its typing, so those the room had already taken are dropped, and stored; true once the note holds all of
+   * them. Also after the room closed idle, whose log still says what it took. False: this room cannot tell (it failed or
+   * was replaced, or `baseVersion` is older than what it keeps), and nothing of this hand-back was placed.
+   */
+  async handBack(clientId: string, baseVersion: number, changes: readonly ChangeSet[]): Promise<boolean> {
+    const author = this.authors.get(clientId);
+    const usable = () => this.closed === null || this.closed === "idle";
+    if (!author || !usable()) return false;
+    const started = performance.now();
+    const placed = changes.length === 0 || this.place(author, clientId, baseVersion, changes, null).ok;
+    collabWork.charge(author.actorId, performance.now() - started);
+    // (a store already ending may not have seen what was just placed: the next turn of this loop does)
+    do { await this.flush(); } while (this.segments.length > 0 && usable());
+    return placed && usable() && this.segments.length === 0;
+  }
+
+  private place(person: Person, clientId: string, baseVersion: number, changes: readonly ChangeSet[], batchKey: string | null): ReceiveResult {
     const result = this.engine.receive(baseVersion, clientId, changes);
     if (!result.ok) return result;
     if (batchKey) {
@@ -257,11 +280,11 @@ export class Room {
     if (result.accepted.length === 0) return result;
     // The batch as one change (its parts follow one another): it is added to what is not stored yet once, and every caret is moved over it once.
     const whole = result.accepted.slice(1).reduce((all, u) => all.compose(u.changes), result.accepted[0]!.changes);
-    this.record(m.person, whole, result.version);
+    this.record(person, whole, result.version);
     // Every member's caret moves over what was typed (the sender's own too: it sends its next one after this).
     for (const other of this.members.values()) if (other.cursor) other.cursor = mapCursor(other.cursor, whole);
     this.broadcast({ kind: "updates", from: result.version - result.accepted.length, updates: result.accepted.map((u) => ({ client_id: u.clientID, changes: u.changes.toJSON() })) });
-    this.armTimers();
+    if (!this.closed) this.armTimers();
     return result;
   }
 
@@ -421,7 +444,8 @@ export class Room {
 
   private async storeSegments(): Promise<void> {
     let stored = false;
-    while (this.segments.length > 0 && !this.closed) {
+    // (a room closed idle still stores what is handed back to it)
+    while (this.segments.length > 0 && (this.closed === null || this.closed === "idle")) {
       const seg = this.segments[0]!;
       seg.sealed = true;
       const base = this.savedText;
@@ -476,6 +500,10 @@ export class Room {
   }
 
   private finish(reason: CloseReason): void {
+    // A room closed idle still stores what is handed back to it (storeSegments); when that store fails the room has failed:
+    // it says so (handBack answers false) and stops, instead of trying the same save again forever.
+    // (it has no members, timers or place in the open rooms left: only the reason changes)
+    if (this.closed === "idle" && reason !== "idle") { this.closed = reason; return; }
     if (this.closed) return;
     this.closed = reason;
     openRooms.delete(this);

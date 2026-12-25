@@ -34,6 +34,7 @@ export async function signOutOfAccount({ afterRevocation = false }: {
     // response cannot prove whether the server already ended the session.
     throw new WriteActionError(t("Could not confirm sign-out. Keep this page open and try again."), { cause });
   }
+  drafts.signedOut();
   forgetVerifiedAccount();
   // one of the owner's devices: its notes stay in this browser; the page stays signed out until the person signs in again (lib/accountStorage.ts)
   markDeviceSignedOut();

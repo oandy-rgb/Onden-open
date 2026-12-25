@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { test, expect, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { addToDefaultSpace, BASE, defaultSpaceId, expectOfflineReady, H, ready } from "./helpers";
 import { startIme } from "./imeHelpers";
+import { createServer, request as forward } from "node:http";
+import { connect } from "node:net";
 
 // Live editing together (experiment). Two real browser contexts, two different people, one note.
 //
@@ -14,6 +16,8 @@ import { startIme } from "./imeHelpers";
 //   4. one is composing Zhuyin while the other types: the composing phrase is whole, the other's words arrive after it ends
 //   5. a save from another path (the API, as an AI or a ticked task would) reaches both and is not overwritten
 //   6. the note is moved to the trash while both are in it: the room ends for both, saying why, and nobody's page is left in it
+//   7. one is cut off while typing and types on (corrects a word already sent; closes the tab; reloads; stays away until the
+//      room is gone; is taken off the note meanwhile): every word stands in the note once, or is kept for that person
 //
 // Each person's words are stored under their own name (checked through the note's history).
 
@@ -29,12 +33,54 @@ const PHONE = process.env.COLLAB_PHONE === "1";
 const SIZE = PHONE ? { width: 390, height: 800 } : { width: 1280, height: 800 };
 if (PHONE) test.use({ viewport: SIZE, hasTouch: true });
 
+type Network = Awaited<ReturnType<typeof cuttableNetwork>>;
 type Person = { context: BrowserContext; page: Page; name: string };
 
+/** A network of one person's own that can be lost: an HTTP proxy this test runs. `setOffline` alone leaves an open event
+ *  stream running, so the page would still hear what the room stored; `cut` ends every connection and takes no new one. */
+async function cuttableNetwork() {
+  let down = false;
+  const sockets = new Set<import("node:net").Socket>();
+  const server = createServer((req, res) => {
+    const url = new URL(req.url!);
+    const upstream = forward({ host: url.hostname, port: url.port, method: req.method, path: url.pathname + url.search, headers: req.headers }, (up) => {
+      res.writeHead(up.statusCode!, up.headers);
+      up.pipe(res);
+    });
+    upstream.on("error", () => res.destroy());
+    res.on("close", () => upstream.destroy());
+    req.pipe(upstream);
+  });
+  // (the context's own API requests tunnel instead)
+  server.on("connect", (req, socket, head) => {
+    const [host, port] = req.url!.split(":");
+    const upstream = connect(Number(port), host, () => {
+      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      upstream.write(head);
+      socket.pipe(upstream).pipe(socket);
+    });
+    upstream.on("error", () => socket.destroy());
+    socket.on("error", () => upstream.destroy());
+    socket.on("close", () => upstream.destroy());
+  });
+  server.on("connection", (socket) => {
+    if (down) { socket.destroy(); return; }
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+  });
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  return {
+    proxy: { server: `http://127.0.0.1:${(server.address() as { port: number }).port}`, bypass: "<-loopback>" },
+    cut() { down = true; for (const socket of sockets) socket.destroy(); },
+    restore() { down = false; },
+    close() { this.cut(); server.close(); },
+  };
+}
+
 /** A second signed-in person in the default space, in a context of their own. */
-async function secondPerson(browser: Browser, request: APIRequestContext, stamp: string): Promise<Person> {
+async function secondPerson(browser: Browser, request: APIRequestContext, stamp: string, proxy?: { server: string; bypass: string }): Promise<Person> {
   const name = `Bo ${stamp.slice(0, 6)}`;
-  const context = await browser.newContext({ baseURL: BASE, viewport: SIZE, hasTouch: PHONE, storageState: { cookies: [], origins: [] } });
+  const context = await browser.newContext({ baseURL: BASE, viewport: SIZE, hasTouch: PHONE, storageState: { cookies: [], origins: [] }, proxy });
   const signup = await context.request.post("/api/auth/sign-up/email", { headers: H.headers, data: { name, email: `collab-${stamp}@example.com`, password: `test-${stamp}` } });
   expect(signup.ok(), `sign-up: ${signup.status()}`).toBeTruthy();
   const user = (await signup.json() as { user: { id: string } }).user;
@@ -222,6 +268,156 @@ test.describe("live editing together", () => {
       if (trashed?.markdown !== undefined) expect(trashed.markdown).toBe("About to go / bo was here");
     } finally {
       await bo.context.close();
+    }
+  });
+
+  const count = (text: string, word: string) => text.split(word).length - 1;
+  /** Bo types " oen", the other sees it, then bo's network is cut and bo corrects it to " one". The note is not stored yet. */
+  async function cutAfterSending(page: Page, bo: Person, net: Network) {
+    await typeAtEnd(bo.page, " oen");
+    await expect(editor(page)).toContainText("oen", { timeout: 10_000 });
+    net.cut();
+    await bo.page.keyboard.press("Backspace");
+    await bo.page.keyboard.press("Backspace");
+    await bo.page.keyboard.type("ne", { delay: 15 });
+  }
+  /** The note holds each word once and never the word as it was before its correction. */
+  async function onceEach(request: APIRequestContext, id: string, words: string[]) {
+    const fits = async () => {
+      const text = await stored(request, id);
+      return words.every((w) => count(text, w) === 1) && !text.includes("oen") ? "fits" : JSON.stringify(text);
+    };
+    await expect.poll(fits, { timeout: 40_000 }).toBe("fits");
+    // and stays so: a later save of the room or of a page must not add a second copy
+    await new Promise((r) => setTimeout(r, 6000));
+    expect(await fits()).toBe("fits");
+  }
+
+  for (const [how, away] of [
+    ["comes back to the same page", async (bo: Person, _id: string, net: Network) => { await bo.page.waitForTimeout(11_000); net.restore(); }],
+    ["reloads while cut off", async (bo: Person, id: string, net: Network) => {
+      await bo.page.waitForTimeout(11_000);
+      await bo.page.reload();
+      net.restore();
+      await ready(bo.page, `/?view=notes&node=${id}`);
+    }],
+    ["closes the tab while cut off", async (bo: Person, id: string, net: Network) => {
+      await bo.page.waitForTimeout(2000);
+      await bo.page.close();
+      net.restore();
+      bo.page = await bo.context.newPage();
+      await ready(bo.page, `/?view=notes&node=${id}`);
+    }],
+  ] as const) {
+    test(`cut off after a word was sent, corrects it, ${how}: the note has the correction once`, async ({ page, request, browser }) => {
+      test.setTimeout(150_000);
+      const id = await newNote(request, "Start");
+      const net = await cuttableNetwork();
+      const bo = await secondPerson(browser, request, randomUUID(), net.proxy);
+      try {
+        await bothIn(page, bo, id);
+        await expectOfflineReady(bo.page);
+        await cutAfterSending(page, bo, net);
+        // (elsewhere in the note: two people's words typed at one place may interleave, as in any shared editor)
+        await editor(page).click();
+        await page.keyboard.press("Control+Home");
+        await page.keyboard.type("mine / ", { delay: 15 });
+        await away(bo, id, net);
+        await onceEach(request, id, ["one", "mine"]);
+        await expect(editor(bo.page)).toContainText("one", { timeout: 20_000 });
+        await expect.poll(async () => (await editor(bo.page).innerText()).trim(), { timeout: 20_000 }).toBe((await stored(request, id)).trim());
+        await shot(bo.page, `bo-after-${how.replace(/ /g, "-")}`);
+      } finally {
+        await bo.context.close();
+        net.close();
+      }
+    });
+  }
+
+  // The connection comes back under a half-composed word: what the other person typed meanwhile must wait for the word,
+  // or the next key saves the old text over it.
+  test("cut off and back while composing (Zhuyin): the other person's words stay, and the word goes in", async ({ page, request, browser }) => {
+    test.setTimeout(150_000);
+    const id = await newNote(request, "Start\n\nMiddle\n\nEnd");
+    const net = await cuttableNetwork();
+    const bo = await secondPerson(browser, request, randomUUID(), net.proxy);
+    try {
+      await bothIn(page, bo, id);
+      await expectOfflineReady(bo.page);
+      net.cut();
+      await typeAtEnd(bo.page, " two");
+      await editor(page).click();
+      await page.keyboard.press("Control+Home");
+      await page.keyboard.type("mine / ", { delay: 15 });
+      await expect.poll(() => stored(request, id), { timeout: 20_000 }).toContain("mine / ");
+      await bo.page.waitForTimeout(11_000);
+      const ime = await startIme(bo.page);
+      await ime.composeSteps(["ㄋ", "ㄋㄧ"]);
+      net.restore();
+      // long enough for a try to reach the server (they are at most 5 s apart), with the word still open
+      await bo.page.waitForTimeout(8000);
+      await ime.composeSteps(["你"]);
+      await ime.pickWithEnter("你");
+      await expect.poll(() => stored(request, id), { timeout: 30_000 }).toBe("mine / Start\n\nMiddle\n\nEnd two你");
+      // and stays so
+      await bo.page.waitForTimeout(6000);
+      expect(await stored(request, id)).toBe("mine / Start\n\nMiddle\n\nEnd two你");
+      await expect(editor(bo.page)).toContainText("mine / Start", { timeout: 10_000 });
+    } finally {
+      await bo.context.close();
+      net.close();
+    }
+  });
+
+  test("alone in the note, cut off until the room is gone: what was typed before and during stands once", async ({ request, browser }) => {
+    test.setTimeout(180_000);
+    const id = await newNote(request, "Start");
+    const net = await cuttableNetwork();
+    const bo = await secondPerson(browser, request, randomUUID(), net.proxy);
+    try {
+      await ready(bo.page, `/?view=notes&node=${id}`);
+      await expect(editor(bo.page)).toBeVisible();
+      await expectOfflineReady(bo.page);
+      await bo.page.waitForTimeout(1500);
+      await typeAtEnd(bo.page, " oen");
+      await bo.page.waitForTimeout(300);
+      net.cut();
+      await bo.page.keyboard.press("Backspace");
+      await bo.page.keyboard.press("Backspace");
+      await bo.page.keyboard.type("ne", { delay: 15 });
+      await bo.page.waitForTimeout(45_000);
+      net.restore();
+      await onceEach(request, id, ["one"]);
+    } finally {
+      await bo.context.close();
+      net.close();
+    }
+  });
+
+  test("taken off the note while cut off: nothing of theirs is written, and their words are kept for them", async ({ page, request, browser }) => {
+    test.setTimeout(150_000);
+    const id = await newNote(request, "Start");
+    const net = await cuttableNetwork();
+    const bo = await secondPerson(browser, request, randomUUID(), net.proxy);
+    try {
+      await bothIn(page, bo, id);
+      net.cut();
+      await typeAtEnd(bo.page, " secret-words");
+      const members = await (await request.get(`/api/spaces/${await defaultSpaceId(request)}/members`)).json() as { members: Array<{ id: string; name: string }> };
+      const who = members.members.find((m) => m.name === bo.name)!;
+      const removed = await request.delete(`/api/spaces/${await defaultSpaceId(request)}/members/${who.id}`, H);
+      expect(removed.ok(), `remove: ${removed.status()} ${await removed.text()}`).toBeTruthy();
+      await bo.page.waitForTimeout(11_000);
+      net.restore();
+      await bo.page.waitForTimeout(15_000);
+      expect(await stored(request, id)).toBe("Start");
+      // still on this device: in the editor, or in what the page keeps for them
+      const kept = await bo.page.evaluate(() => Object.values(localStorage).join("\n") + document.body.innerText);
+      expect(kept).toContain("secret-words");
+      await shot(bo.page, "bo-taken-off");
+    } finally {
+      await bo.context.close();
+      net.close();
     }
   });
 });

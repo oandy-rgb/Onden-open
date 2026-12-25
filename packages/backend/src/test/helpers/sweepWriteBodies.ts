@@ -46,6 +46,7 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   // Live editing (modules/collab, on in the sweep): the room is memory, the note is written by the room's own save (updateNode)
   "POST /api/collab/notes/:nodeId/join": (o) => ({ params: { nodeId: o.note } }),
   "POST /api/collab/notes/:nodeId/updates": (o, r) => ({ params: { nodeId: o.note }, json: { client_id: r.collabEditor, version: 0, updates: jsonOf(r.collabTyping) } }),
+  "POST /api/collab/notes/:nodeId/handback": (o, r) => ({ params: { nodeId: o.note }, json: { client_id: r.collabEditor, version: 0, updates: jsonOf(r.collabTyping) } }),
   "POST /api/collab/notes/:nodeId/cursor": (o, r) => ({ params: { nodeId: o.note }, json: { client_id: r.collabEditor, version: 0, anchor: 0, head: 1 } }),
   "POST /api/collab/notes/:nodeId/leave": (o, r) => ({ params: { nodeId: o.note }, json: { client_id: r.collabEditor } }),
   // ── nodes ────────────────────────────────────────────────────────────────

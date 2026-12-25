@@ -31,6 +31,8 @@ export const drafts = {
   get reset() { return actions.resetDraftForNode; },
   get restore() { return actions.restoreOverviewDraft; },
   get prepareExit() { return actions.prepareEditorForExit; },
+  /** The sign-out is granted: a shared note's text leaves this device, unless it holds unstored words of this person. */
+  get signedOut() { return actions.forgetStoredRoomText; },
   /** Before a page reload that is not a sign-out: only text that lives in memory alone blocks it. */
   get prepareReload() { return actions.prepareEditorForReload; },
 };

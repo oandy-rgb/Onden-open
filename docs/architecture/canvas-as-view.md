@@ -31,6 +31,10 @@
   ＋白板分頁（`opens_first`），前端立刻以相同形狀樂觀顯示。
 - 筆記標題上方「＋ → 白板」：`POST /api/nodes/:id/views`（`layout: "canvas"`）。
 - 放卡片、移動、分區：`PATCH /api/boards/:id`，`:id` 可以是任何可寫的筆記（權限＝該筆記的 `write_node`；事件 `CANVAS_UPDATED`）。
+- 要放或要改的卡片指向一則對操作者不存在的筆記（建立被拒、已永久刪除、看不到，三者回答相同）時，整個變更不寫、回 409
+  `board_card_note_missing`（`services/boardWrites.ts` `applyBoardChanges`）：沒存進去的不回成功。拿掉這種卡片、舊版用戶端的暫時卡片 id 照舊略過。
+  回應的 `cards` 是那幾張（只有送出者自己在這筆裡放的 id）。前端依它去掉那幾張、用同一把冪等鍵再送，其餘照存，並告訴使用者有卡片沒存
+  （`lib/data/writeQueue.ts` `sendWithDeadline`：直接送出、離線重送、白板 ⌘Z 都走這裡）。
 - **哪些筆記能放上哪張白板**（業主 2026-12-11「另開一批做後端檢查」）：「只有我」（個人空間）的筆記不能**新**放上另一個空間的白板，要先移到白板的空間；
   共用空間的筆記放上任何白板、任何筆記放上標籤的白板（沒有空間）都照舊；已經在白板上的卡片移動、改大小、拿掉都不再問。
   規則只有一條 `boardCardSpaceRefused`（`@onden/markdown/contract`）：伺服器在 `services/boardWrites.ts` 的 `applyBoardChanges`

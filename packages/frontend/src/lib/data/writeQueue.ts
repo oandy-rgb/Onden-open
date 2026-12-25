@@ -81,6 +81,30 @@ export type OfflineQueueFailedDetail = Pick<WriteRequest, "method" | "path" | "b
 export const WRITE_ATTEMPT_DEADLINE_MS = 25_000;
 
 export async function sendWithDeadline<T>(path: string, init: RequestInit): Promise<T> {
+  try { return await sendAsMade<T>(path, init); }
+  catch (error) {
+    // A board change is refused whole when a card it puts names a note the server does not have, and the refusal names
+    // those cards: the rest goes again under the same key (a refusal claims none), and the person is told of the rest.
+    const body = withoutMissingCards(init.body, error);
+    if (body === null) throw error;
+    const value = await sendWithDeadline<T>(path, { ...init, body });
+    addToast((error as ApiError).message, "error");
+    return value;
+  }
+}
+
+/** The body of a board change without the cards a `board_card_note_missing` refusal names; null when `error` is no such
+ *  refusal or names none of them (the refusal then stands). */
+function withoutMissingCards(body: BodyInit | null | undefined, error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.code !== "board_card_note_missing" || typeof body !== "string") return null;
+  const missing = new Set((error.body as { cards?: string[] }).cards);
+  const change = JSON.parse(body) as { cards?: { upsert?: Array<{ nodeId: string }> } };
+  const upsert = change.cards?.upsert ?? [];
+  const kept = upsert.filter((card) => !missing.has(card.nodeId));
+  return kept.length === upsert.length ? null : JSON.stringify({ ...change, cards: { ...change.cards, upsert: kept } });
+}
+
+async function sendAsMade<T>(path: string, init: RequestInit): Promise<T> {
   // A write that carries a value and the value it was made from goes out as a
   // patch (patchedBody.ts). If the server cannot give that base back it says
   // so, and the whole request follows once, under the same idempotency key.

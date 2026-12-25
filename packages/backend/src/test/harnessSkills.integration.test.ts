@@ -29,7 +29,7 @@ import { joinDefaultSpace, makeSpace, putInSpace } from "./helpers/spaceFixtures
 import { createToken } from "../services/agentTokens.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import type { ActorCtx } from "../types.js";
-import { setModulesOn } from "./helpers/setModulesOn.js";
+import { setModulesOn, turnModuleOn } from "./helpers/setModulesOn.js";
 import { seedQ } from "./helpers/seedQ.js";
 
 const DB = process.env.DATABASE_URL ?? "";
@@ -89,6 +89,22 @@ describe.skipIf(!isTestDb)("#技能 notes through the harness (DB)", () => {
       `INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug)
        VALUES ($1, 'manual', 'class_tag', $2, $3) RETURNING id::text`, [WS, `book-${stamp}`, `book-${stamp}`])).rows[0]!.id;
     await tagWith(ids.target, ids.topic);
+  });
+
+  it("tells the built-in AI about explainer blocks only while the workspace has the module on", async () => {
+    const system = async (skill: string) => (await render(skill, { kind: "nodes", ids: [ids.target] })).system;
+    const off = await system("mention");
+    expect(off).not.toContain("explainer");
+    await turnModuleOn(WS, "explainers");
+    try {
+      const on = await system("mention");
+      expect(on.startsWith(off)).toBe(true);
+      expect(on).toContain("```explainer");
+      expect((await skillMarkdown(me, WS, "panelChat"))?.markdown).toContain("```explainer");
+    } finally {
+      await setModulesOn(WS, ["skills", "ai"]);
+    }
+    expect(await system("mention")).toBe(off);
   });
 
   it("lists only the actor's own, external-AI skills, after the built-in ones", async () => {

@@ -238,7 +238,7 @@ describe.skipIf(!isTestDatabase())("whiteboard × other features (DB)", () => {
   }, 120_000);
   it("one request takes up to the shared cap of cards and refuses more (the app splits a larger change)", async () => {
     const board = await newBoard();
-    const upsert = (n: number) => Array.from({ length: n }, (_, i) => ({ nodeId: randomUUID(), x: i, y: i }));
+    const upsert = (n: number) => Array.from({ length: n }, (_, i) => ({ nodeId: `temp-${i}`, x: i, y: i })); // skipped, not looked up: this is the cap alone
     expect((await patch(board, { cards: { upsert: upsert(BOARD_CARDS_PER_REQUEST_MAX) } })).status).toBe(200);
     expect((await patch(board, { cards: { upsert: upsert(BOARD_CARDS_PER_REQUEST_MAX + 1) } })).status).toBe(400);
   }, 120_000);

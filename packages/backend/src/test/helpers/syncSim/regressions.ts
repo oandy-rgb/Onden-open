@@ -111,6 +111,18 @@ export const REGRESSIONS: Record<string, Case> = {
       { kind: "patchTask", client: 0, task: 0, how: "complete", day: 0, fate: "deliver" },
     ],
   },
+  // A card for a note the server does not have was answered 200 and not stored.
+  "a card of a note whose creation was refused is not answered as saved": {
+    note: "A deletes a note; C, offline and unaware, creates a note under it and puts its card on a board, then reconnects (create refused) and restores the deleted note.",
+    ops: [
+      { kind: "offline", client: 2 },
+      { kind: "delete", client: 0, note: 1, fate: "deliver" },
+      { kind: "create", client: 2, parent: 1, fate: "deliver" },
+      { kind: "arrangeCard", client: 2, board: 0, note: 3, how: "move", x: 0, y: 0, fate: "deliver" },
+      { kind: "online", client: 2, fates: [] },
+      { kind: "undelete", client: 2, pick: 0, fate: "deliver" },
+    ],
+  },
 };
 
 // FIXED (found by the simulator, 1000 runs): removing a property that is not there wrote nothing and so claimed no

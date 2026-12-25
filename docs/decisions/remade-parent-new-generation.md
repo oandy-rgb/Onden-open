@@ -1,7 +1,7 @@
 # 重建的父層是新的一代：底下的筆記每一台都留在最上層
 
 > 狀態：現行（最後確認 2026-12-09）
-> 驗證：packages/backend/src/test/anchorsReplicated.integration.test.ts##2547: B makes K under P offline, A deletes P for good and makes it again, then K travels: K at the top of its space on both, the same stamps
+> 驗證：packages/backend/src/test/anchorsReplicatedPurge.integration.test.ts##2547: B makes K under P offline, A deletes P for good and makes it again, then K travels: K at the top of its space on both, the same stamps
 > 涵蓋：packages/backend/db/migrations/297_parent_names_a_generation.sql
 
 | 項目 | 內容 |

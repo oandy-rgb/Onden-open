@@ -104,6 +104,30 @@ describe.skipIf(!isTestDb)("board layout saved as changes (DB)", () => {
     expect((await board(canvasId)).cards.map((c) => c.nodeId)).toEqual([a]);
   });
 
+  // What is not stored is not answered as saved: a card for a note the server does not have refuses the whole change.
+  it.each<[string, Record<string, unknown>]>([
+    ["places it", { x: 1, y: 2 }],
+    ["changes it", { color: "red" }],
+  ])("a change that %s: a card of a note that does not exist is refused, and nothing of the change is written", async (_what, fields) => {
+    const canvasId = await newBoard();
+    const gone = randomUUID();
+    const res = await patch(canvasId, {
+      cards: { upsert: [{ nodeId: a, x: 10, y: 10 }, { nodeId: gone, ...fields }], remove: [randomUUID()] },
+      sections: { upsert: [{ id: "s1", x: 0, y: 0, width: 100, height: 100 }] },
+    });
+    expect(res.status).toBe(409);
+    // Only ids the sender put in the change come back.
+    expect(await res.json()).toMatchObject({ error: "board_card_note_missing", cards: [gone] });
+    expect(await board(canvasId)).toMatchObject({ cards: [], sections: [] });
+  });
+
+  it("taking off a card of a note that does not exist, and an older client's temporary card, are still accepted", async () => {
+    const canvasId = await newBoard();
+    expect((await patch(canvasId, { cards: { remove: [randomUUID()] } })).status).toBe(200);
+    expect((await patch(canvasId, { cards: { upsert: [{ nodeId: "temp-1", x: 1, y: 1 }, { nodeId: a, x: 2, y: 2 }] } })).status).toBe(200);
+    expect((await board(canvasId)).cards.map((c) => c.nodeId)).toEqual([a]);
+  });
+
   it("sections merge by id", async () => {
     const canvasId = await newBoard();
     await patch(canvasId, { sections: { upsert: [{ id: "s1", title: "One", x: 0, y: 0, width: 100, height: 100 }] } });
@@ -127,7 +151,12 @@ describe.skipIf(!isTestDb)("board layout saved as changes (DB)", () => {
     const legacy = (await (await app.request(`/api/canvases/${canvasId}`)).json()) as { data: { nodes: Array<{ nodeId: string }> } };
     expect(legacy.data.nodes.some((c) => c.nodeId === hidden)).toBe(false);
 
-    await patch(canvasId, { cards: { upsert: [{ nodeId: hidden, x: 999, y: 999 }], remove: [hidden] } });
+    // Answered like a note that does not exist, so nothing says which it is.
+    const never = randomUUID();
+    const moved = await patch(canvasId, { cards: { upsert: [{ nodeId: hidden, x: 999, y: 999 }, { nodeId: "temp-1", x: 1, y: 1 }, { nodeId: never, x: 1, y: 1 }] } });
+    const answer = await moved.json();
+    expect([moved.status, answer.error, answer.cards]).toEqual([409, "board_card_note_missing", [hidden, never]]);
+    await patch(canvasId, { cards: { remove: [hidden] } });
     const row = await q<{ x: number }>(`SELECT x FROM node_positions WHERE surface = $1 AND node_id = $2`, [canvasId, hidden]);
     expect(row.rows[0]?.x).toBe(1);
 

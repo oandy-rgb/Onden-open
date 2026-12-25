@@ -54,6 +54,8 @@ type Scope =
 - **harness 不寫入任何東西**；筆記內容一律當資料，只有技能正文是指示。
 - 內建技能（`builtinSkills.ts`）：`ask`、`outline`、`expand`、`summarize`、`fix`——現在都只是 MCP prompt 的範本。
 - 答案會當 Markdown 畫出來的內建指令（`ask`、`outline`、`mention`、`panelChat`）後面接 `answerForms.ts`：Onden 畫得出什麼、什麼時候用。改寫文字的技能不接。
+  工作區開了 `explainers` 模組時，`ask`、`mention`、`panelChat` 再多一段 ```` ```explainer ```` 的寫法（簡報大綱不加：簡報只顯示原始碼）；
+  能用的字以前端 `lib/explainer/prelude.ts` 為準，`frontend/src/test/explainerPrompt.test.ts` 對照並實跑裡面的例子。
   外部 AI 透過 MCP 寫筆記沒有單一的說明入口（各工具只有自己的描述），所以沒有另外加。
 - `backend/src/test/harnessBoundary.test.ts` 守住：後端只有 `services/agentRuntime/api/protocols/` 可以 import 模型 SDK，避免伺服器端 API AI 悄悄回來。
 

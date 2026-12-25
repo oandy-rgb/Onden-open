@@ -4357,6 +4357,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "The built-in System account can't hold tokens.": "內建的「系統」帳號不能持有存取金鑰。",
   "Who can see these spaces changed since you looked. Check the preview again.": "你查看之後，這些空間的成員有了變動。請再看一次預覽。",
   "The note is already in that space.": "這篇筆記已經在那個空間。",
+  "A card whose note is no longer there was not saved on this whiteboard.": "有卡片的筆記已經不在，那張卡片沒有存到白板上。",
   "A note in “Only me” goes on a board in another space only after it is moved to the board's space. It was not placed.": "「只有我」的筆記要先移到白板所在的空間，才能放上這個白板。這次沒有放上去。",
   "Tags belong to every space and cannot be moved.": "標籤屬於所有空間，不能移動。",
   "A shared space needs at least one manager.": "共享空間至少要有一位管理者。",

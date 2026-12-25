@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { awaitCountsOfEveryConnection } from "./helpers/statisticsOfEveryConnection.js";
+import { awaitCountsOfEveryConnection, stopAutovacuum } from "./helpers/statisticsOfEveryConnection.js";
 import { buildSourceWorld, openNode } from "./helpers/stampedWorld.js";
 import { admit, exchange, peerOf } from "./helpers/stampedBundleWorld.js";
 import { capture, fillFrom } from "./helpers/stampedWorld.js";
@@ -49,9 +49,8 @@ async function saveCost(n: number, kb: number, without215: boolean): Promise<Cos
     let body = head + "\n\n" + Array.from({ length: Math.max(0, Math.ceil((kb * 1024 - head.length) / 80)) }, (_, i) => `Filler line ${i} with some words to make the body long enough here.`).join("\n\n");
     await a.call("PATCH", `/api/nodes/${note}`, { markdown: body });
     const anchors = Number((await q<{ c: string }>(`SELECT count(*)::text AS c FROM block_anchors WHERE note_id = $1`, [note])).rows[0]!.c);
-    // current statistics, as autovacuum keeps them on a server: in a database just made, a plan is chance (an autovacuum in the middle of the run flipped one, in a
-    // run of the whole batch on real Postgres: 11,757 rows read instead of 766 for the same save; alone, five runs of 766)
-    await q(`ANALYZE`);
+    // the plans of every save measured are made from the same statistics (helpers/statisticsOfEveryConnection.ts, stopAutovacuum)
+    await stopAutovacuum(); await q(`ANALYZE`);
     const ms: number[] = []; let read = 0, written = 0;
     for (let k = 0; k < 7; k++) {
       body = (k % 2 ? "X" : "Y") + body.slice(1);
@@ -100,7 +99,7 @@ describe.skipIf(!isTestDb)("a bundle of notes with a parent costs a look-up per 
       const root = (await a.call("POST", "/api/nodes", { title: "Root", markdown: "", space_id: a.space })).id as string;
       for (let i = 0; i < n; i++) await a.call("POST", "/api/nodes", { title: `Child ${i}`, markdown: "", space_id: a.space, parent_id: root });
     });
-    await onNode(nb, async () => { await bulkNotes(b.ws, b.space); await q(`ANALYZE`); });
+    await onNode(nb, async () => { await bulkNotes(b.ws, b.space); await stopAutovacuum(); await q(`ANALYZE`); });
     const s0 = await onNode(nb, () => stats());
     await exchange(a, b);
     return (await onNode(nb, () => stats())).read - s0.read;

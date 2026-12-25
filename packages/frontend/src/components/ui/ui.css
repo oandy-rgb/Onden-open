@@ -273,8 +273,9 @@
   /* Full height stops under the note's top row (back, location, buttons): they stay tappable while the panel is open. */
   --ui-dock-room: calc(100dvh - var(--ui-dock-lift, 0px) - var(--ui-dock-nav) - var(--ac-mobile-note-topbar-height) - var(--onden-safe-top));
 }
-/* The bottom navigation is hidden while the editor's keyboard row shows; and the keyboard covers it while typing here. */
-body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui-dock-nav: 0px; --ui-dock-pad: 0px; }
+/* The bottom navigation is hidden while the editor's keyboard row shows; and the keyboard covers it while typing here.
+   Said by the panel together with --ui-dock-lift, never by the row's presence alone: the two would change in different frames. */
+.ui-sheet-dock[data-on-row], .ui-sheet-dock[data-typing] { --ui-dock-nav: 0px; --ui-dock-pad: 0px; }
 .ui-sheet-dock > .ui-sheet-handle { margin: 0; }
 .ui-sheet-dock:not([data-height="bar"]) > .ui-sheet-handle { margin-bottom: calc(-1 * var(--ac-space-5)); }
 .ui-sheet-dock .ui-sheet-header { flex-shrink: 0; padding: 0 var(--ac-space-4) 0 var(--ac-space-6); }
@@ -301,7 +302,9 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
     transition-property: height, transform, padding-bottom;
   }
   /* Move both edges together when the keyboard opens. The collapsed bar tracks the editor directly. */
-  .ui-sheet-dock:not([data-height="bar"]), body:not(:has([data-keyboard-bar])) .ui-sheet-dock { transition-property: height, transform, bottom, padding-bottom; }
+  .ui-sheet-dock:not([data-height="bar"]), .ui-sheet-dock:not([data-on-row]) { transition-property: height, transform, bottom, padding-bottom; }
+  /* The window changed size: the panel is at its place in the same frame as the page (ui/SheetDock). */
+  .ui-sheet-dock[data-with-window] { transition: none; }
 }
 
 /* After the phone block, which sets the animation at the same specificity. */

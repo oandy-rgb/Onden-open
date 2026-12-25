@@ -902,6 +902,10 @@ export async function wireVersionDigests(versions: readonly WireVersion[]): Prom
 
 /** The label of the history's numbers in a Have (spine/stampedBundle.ts): not a stamped table, so never in CARRIED_LABELS and never written by haveOfAll. */
 export const HISTORY_LABEL = "note_versions";
+/** A second number per origin in sync_origins.have, of a node that keeps the text history only (spine/stampedBundle.ts historyTaken `body`): the TEXT versions are
+ *  here up to it, the drawings' were left out. Never in a Have: such a node asks from it (historyAskedOf), so it is not sent the same versions again, and still
+ *  claims nothing of that origin's history to others. A node that takes every version does not read it, so what was left out is asked for again. */
+export const TEXT_HISTORY_LABEL = "note_versions_text";
 
 /** Per origin, the lowest number a version waiting for its content holds back: this node's history number of that origin stops below it. A waiting version holds back
  *  only the positions it was received at above what this node then held of their origin (`holdsBack`): a number this node had already said it holds is never taken

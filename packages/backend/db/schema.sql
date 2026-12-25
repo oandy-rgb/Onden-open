@@ -3977,6 +3977,8 @@ INSERT INTO schema_migrations (version) VALUES ('330_row_removal_keeps_earlier_g
 INSERT INTO schema_migrations (version) VALUES ('332_replaced_creation_copies') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('333_remade_row_has_seen_its_removal') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('334_removal_keeps_what_it_replaced_had_seen') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('336_updated_at_of_its_generation') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('340_settled_names_written_once') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -12460,5 +12462,94 @@ BEGIN
     END IF;
   END LOOP;
   PERFORM sync_stamp_put_over(p_ws, p_table, p_key, '*', true, sync_stamp_current(p_ws), NULL, false, v_seen);
+END;
+$$ LANGUAGE plpgsql;
+
+-- 336: a row's `updated_at` counts only the writes of the generation the row is in (db/migrations/336_updated_at_of_its_generation.sql)
+CREATE OR REPLACE FUNCTION sync_updated_at_wall(p_ws uuid, p_table text, p_key text) RETURNS bigint AS $$
+  WITH l AS (SELECT CASE p_table WHEN 'content_nodes' THEN ARRAY['content_nodes', 'content_nodes.tag_schema'] WHEN 'function_refs' THEN ARRAY['function_refs', 'function_refs.config']
+                                  ELSE ARRAY[p_table] END AS labels),
+       here AS MATERIALIZED (SELECT gen, gen_other FROM sync_write_gen(p_ws, p_table, p_key, '', false))
+  SELECT max(w) FROM (
+    SELECT s.hlc_wall AS w FROM sync_stamps s, l, here h WHERE s.workspace_id = p_ws AND s.table_name = ANY(l.labels) AND s.row_key = p_key AND s.origin <> 'genesis' AND s.field NOT IN ('*', 'sort', 'slug')
+       AND COALESCE(s.meta->>'quiet', '') <> 'true' AND s.gen = h.gen AND s.gen_other IS NOT DISTINCT FROM h.gen_other
+    UNION ALL SELECT s.hlc_wall FROM sync_stamp_heads s, l, here h WHERE s.workspace_id = p_ws AND s.table_name = ANY(l.labels) AND s.row_key = p_key AND s.origin <> 'genesis' AND s.field NOT IN ('*', 'sort', 'slug')
+       AND COALESCE(s.meta->>'quiet', '') <> 'true' AND s.gen = h.gen AND s.gen_other IS NOT DISTINCT FROM h.gen_other) x
+$$ LANGUAGE sql STABLE;
+
+CREATE OR REPLACE FUNCTION sync_touch_row_updated_at(p_ws uuid, p_table text, p_key text, p_else timestamptz DEFAULT NULL) RETURNS void AS $$
+DECLARE v_wall bigint := sync_updated_at_wall(p_ws, p_table, p_key); v_at timestamptz; v_touched timestamptz;
+BEGIN
+  v_at := CASE WHEN v_wall IS NOT NULL AND v_wall > 0 THEN to_timestamp(v_wall / 1000.0) ELSE p_else END;
+  IF p_table = 'content_nodes' AND v_wall IS NOT NULL AND v_wall > 0 THEN
+    SELECT n.touched_at INTO v_touched FROM content_nodes n
+     WHERE n.id = p_key::uuid AND n.workspace_id = p_ws
+       AND EXISTS (SELECT 1 FROM sync_stamps st WHERE st.workspace_id = p_ws AND st.table_name = 'content_nodes' AND st.row_key = p_key AND st.field = 'touched'
+                      AND st.hlc_wall = v_wall AND st.origin <> 'genesis' AND COALESCE(st.meta->>'quiet', '') <> 'true' AND st.gen = sync_note_gen(p_ws, p_key::uuid));
+    IF v_touched IS NOT NULL THEN v_at := v_touched; END IF;
+  END IF;
+  IF v_at IS NULL THEN RETURN; END IF;
+  -- this write of the column is the rule's own: the triggers that read a write of it stand aside (else a row with no counting stamp would be put back and forth for ever)
+  PERFORM set_config('onden.updated_at_touch', 'on', true);
+  IF p_table IN ('content_nodes', 'function_refs', 'block_nodes') THEN
+    EXECUTE format('UPDATE %I SET updated_at = $3 WHERE id = $2::uuid AND workspace_id = $1 AND updated_at IS DISTINCT FROM $3', p_table) USING p_ws, p_key, v_at;
+  ELSIF p_table = 'node_attributes' THEN
+    UPDATE node_attributes SET updated_at = v_at WHERE node_id = split_part(p_key, '/', 1)::uuid AND key = substr(p_key, 38) AND workspace_id = p_ws AND updated_at IS DISTINCT FROM v_at;
+  ELSIF p_table = 'node_positions' THEN
+    UPDATE node_positions SET updated_at = v_at WHERE node_id = split_part(p_key, '/', 1)::uuid AND surface = substr(p_key, 38) AND workspace_id = p_ws AND updated_at IS DISTINCT FROM v_at;
+  ELSIF p_table = 'actor_module_settings' THEN -- "<actor id>/<tag id>"; the workspace is the tag's
+    UPDATE actor_module_settings SET updated_at = v_at WHERE tag_id = right(p_key, 36)::uuid AND actor_id = left(p_key, length(p_key) - 37) AND updated_at IS DISTINCT FROM v_at;
+  END IF;
+  PERFORM set_config('onden.updated_at_touch', '', true);
+END;
+$$ LANGUAGE plpgsql;
+
+-- 340: settling the names of the notes a bundle made writes each note once (db/migrations/340_settled_names_written_once.sql)
+CREATE OR REPLACE FUNCTION content_nodes_settle_slugs(p_ws uuid, p_ids uuid[], p_names text[]) RETURNS void AS $$
+DECLARE r record; v_names text[]; v_want text; v_ids uuid[] := '{}'; v_wants text[] := '{}';
+BEGIN
+  PERFORM set_config('onden.slug_settle', 'on', true);
+  SELECT array_agg(DISTINCT n) INTO v_names FROM (SELECT unnest(COALESCE(p_names, '{}')) AS n
+                                                  UNION SELECT written_slug FROM content_nodes WHERE workspace_id = p_ws AND id = ANY(COALESCE(p_ids, '{}'))) x WHERE n IS NOT NULL;
+  -- the group a name `<name>-<eight>` is the short name of
+  v_names := COALESCE(v_names, '{}') || ARRAY(SELECT substring(n FROM '^(.+)-[0-9a-f]{8}$') FROM unnest(COALESCE(v_names, '{}')) n WHERE n ~ '.-[0-9a-f]{8}$');
+  -- a note in the trash has its name (no unique slug among the trash)
+  UPDATE content_nodes SET slug = written_slug WHERE workspace_id = p_ws AND id = ANY(COALESCE(p_ids, '{}')) AND deleted_at IS NOT NULL AND slug IS DISTINCT FROM written_slug;
+  FOR r IN
+    WITH ranked AS (
+      SELECT c.id, c.slug, c.written_slug AS w, COALESCE(c.space_id, '00000000-0000-0000-0000-000000000000'::uuid) AS space,
+             row_number() OVER (PARTITION BY COALESCE(c.space_id, '00000000-0000-0000-0000-000000000000'::uuid), c.written_slug
+                                ORDER BY COALESCE(cl.wall, 0), COALESCE(cl.counter, 0), cl.origin COLLATE "C" NULLS FIRST, COALESCE(cl.seq, 0), c.id::text COLLATE "C") AS rank
+        FROM content_nodes c
+        -- the claim: the latest head of the note's creation, slug, deletion and space of the generation it is in (the header)
+        LEFT JOIN LATERAL (SELECT x.hlc_wall AS wall, x.hlc_counter AS counter, x.origin, x.seq FROM (
+                             SELECT s.hlc_wall, s.hlc_counter, s.origin, s.seq, s.gen FROM sync_stamps s
+                              WHERE s.workspace_id = p_ws AND s.table_name = 'content_nodes' AND s.row_key = c.id::text AND s.field IN ('*', 'slug', 'deleted', 'space')
+                             UNION ALL
+                             SELECT s.hlc_wall, s.hlc_counter, s.origin, s.seq, s.gen FROM sync_stamp_heads s
+                              WHERE s.workspace_id = p_ws AND s.table_name = 'content_nodes' AND s.row_key = c.id::text AND s.field IN ('*', 'slug', 'deleted', 'space')) x
+                            WHERE x.gen = sync_note_gen(p_ws, c.id)
+                            ORDER BY x.hlc_wall DESC, x.hlc_counter DESC, x.origin COLLATE "C" DESC, x.seq DESC LIMIT 1) cl ON true
+       WHERE c.workspace_id = p_ws AND c.written_slug = ANY(v_names) AND c.deleted_at IS NULL
+    ), wants AS (
+      SELECT ranked.*, w || '-' || split_part(id::text, '-', 1) AS short FROM ranked
+    )
+    SELECT x.id, x.slug, CASE
+             WHEN x.rank = 1 THEN x.w
+             WHEN NOT EXISTS (SELECT 1 FROM content_nodes o WHERE o.workspace_id = p_ws AND o.written_slug = x.short AND o.deleted_at IS NULL
+                                 AND COALESCE(o.space_id, '00000000-0000-0000-0000-000000000000'::uuid) = x.space)
+              AND NOT EXISTS (SELECT 1 FROM wants y WHERE y.space = x.space AND y.w = x.w AND y.rank > 1 AND y.short = x.short AND y.id::text COLLATE "C" < x.id::text COLLATE "C")
+               THEN x.short
+             ELSE x.w || '-' || x.id::text END AS want
+      FROM wants x
+  LOOP
+    IF r.slug IS DISTINCT FROM r.want THEN v_ids := v_ids || r.id; v_wants := v_wants || r.want; END IF;
+  END LOOP;
+  IF cardinality(v_ids) = 0 THEN PERFORM set_config('onden.slug_settle', '', true); RETURN; END IF;
+  -- every note that changes lets go of its slug first, so none of them stands in another's way (a slug is unique among the live notes of a space)
+  -- (a note a bundle has just made has let go already)
+  UPDATE content_nodes SET slug = '~' || id::text WHERE workspace_id = p_ws AND id = ANY(v_ids) AND slug IS DISTINCT FROM '~' || id::text;
+  UPDATE content_nodes c SET slug = x.want FROM unnest(v_ids, v_wants) AS x(id, want) WHERE c.workspace_id = p_ws AND c.id = x.id;
+  PERFORM set_config('onden.slug_settle', '', true);
 END;
 $$ LANGUAGE plpgsql;

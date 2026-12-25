@@ -130,13 +130,39 @@ describe("a refused create", () => {
     expect(queue.rows).toEqual([]);
   });
 
-  it("a board write that also moves the refused note's card is sent: the server skips the card it does not have", async () => {
+  // The server refuses a board change that puts a card for a note it does not have, and names those cards.
+  const missingCards = (...cards: string[]) => new ApiError(409, JSON.stringify({ error: "board_card_note_missing", cards }));
+  /** The server has no note NOTE: a board change that puts its card is refused until the card is left out. */
+  const withoutNote = () => mocks.api.mockImplementation(async (path: string, init: RequestInit) => {
+    const body = JSON.parse(init.body as string) as { title?: string; cards?: { upsert?: Array<{ nodeId: string }> } };
+    if (body.title === "new") throw refuse();
+    if (body.cards?.upsert?.some((card) => card.nodeId === NOTE)) throw missingCards(NOTE);
+    return {};
+  });
+
+  it("a board write is sent again without the card the server names, under its key, and the rest is saved", async () => {
     row("POST", "/api/nodes", { id: NOTE, title: "new", markdown: "" });
-    row("PATCH", `/api/boards/${OTHER}`, { changes: [{ card: NOTE, x: 1, y: 1 }, { card: CHILD, x: 5, y: 5 }] });
-    failOn('"title":"new"', refuse);
+    const board = row("PATCH", `/api/boards/${OTHER}`, {
+      cards: { upsert: [{ nodeId: NOTE, x: 1, y: 1 }, { nodeId: CHILD, x: 5, y: 5 }], remove: [NOTE] },
+      sections: { remove: ["s1"] },
+    });
+    withoutNote();
     await flushPendingWrites();
-    expect(sent().at(-1)).toContain(`/api/boards/${OTHER}`);
-    expect(refused).toHaveLength(1);
+    const boards = writeCalls().filter(([path]) => path === `/api/boards/${OTHER}`).map(([, init]) => init as RequestInit);
+    expect(JSON.parse(boards.at(-1)!.body as string)).toEqual({ cards: { upsert: [{ nodeId: CHILD, x: 5, y: 5 }], remove: [NOTE] }, sections: { remove: ["s1"] } });
+    expect(boards.map((init) => new Headers(init.headers).get("Idempotency-Key"))).toEqual([board.idem_key, board.idem_key]);
+    expect(refused.map((r) => r.path)).toEqual(["/api/nodes"]);
+    expect(queue.rows).toEqual([]);
+    // The person is told a card was left off.
+    expect(mocks.toast.mock.calls.map(([message]) => message)).toContain(missingCards(NOTE).message);
+  });
+
+  it("a board write refused without naming a card it puts is refused once, not sent again", async () => {
+    row("PATCH", `/api/boards/${OTHER}`, { cards: { upsert: [{ nodeId: CHILD, x: 5, y: 5 }] } });
+    mocks.api.mockRejectedValue(missingCards(NOTE));
+    await flushPendingWrites();
+    expect(writeCalls()).toHaveLength(1);
+    expect(queue.rows).toEqual([]);
   });
 
   it("a create refused because the note already exists keeps its followers", async () => {

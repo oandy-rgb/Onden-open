@@ -3,8 +3,8 @@
 // not a text scan: it does not matter how a test changed them.
 // A file that leaves a difference fails here, named in the error with the objects that changed.
 //   PGlite:   every file has its own database cut from the migrated template, so each is compared with the template's.
-//   Postgres: one database is shared and files run one at a time, so each file is compared with the state the file before
-//             it left (a difference is reported once, at the file that made it, not at every file after).
+//   Postgres: the files of one database (the shared one, or a worker's copy of it) run one at a time, so each file is
+//             compared with the state the file before it left there (a difference is reported once, at the file that made it).
 // Importing db.js here would cache the real module before a test file's vi.mock(); PGlite databases are reached through the
 // pool class and PGlite's own close() instead, and a Postgres file gets a connection of its own.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -44,7 +44,7 @@ if (baselineFile && process.env.ONDEN_DB_DRIVER === "pglite") {
   });
 } else if (baselineFile && /_test\b/.test(process.env.DATABASE_URL ?? "")) {
   afterAll(async () => {
-    const lastFile = `${baselineFile}.last`;
+    const lastFile = `${baselineFile}.last-${new URL(process.env.DATABASE_URL!).pathname.slice(1)}`;
     const before = JSON.parse(readFileSync(readLast(lastFile) ? lastFile : baselineFile, "utf-8")) as Definitions;
     const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
     await client.connect();

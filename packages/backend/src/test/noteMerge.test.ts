@@ -139,14 +139,14 @@ describe("the paragraph merge", () => {
     expect(two(BASE, "一段。\n\n三段。\n", "一段。\n\n二段改。\n\n三段。\n")?.conflicts).toEqual([{ base: "二段。\n\n", incoming: "", current: "二段改。\n\n", before: "\n", after: "三段。\n" }]);
   });
 
-  // Two neighbouring paragraphs rewritten beyond recognition read as "both removed, two added": with the other writer editing one of them, the merge
-  // would show that paragraph in both versions. No answer then, so the lines answer.
+  // Two neighbouring paragraphs rewritten beyond recognition still stand one for one: the one the other writer did not touch is taken, the other is a conflict.
   it("a paragraph rewritten together with its neighbour is not shown twice beside the other writer's version of it", () => {
-    const r = two(BASE, "一段。\n\n乙的二段。\n\n三段。\n", "Totally new opening.\n\n另一個完全不同的句子。\n\n三段。\n");
-    expect(r).toBeNull();
+    const rewritten = "Totally new opening.\n\n另一個完全不同的句子。\n\n三段。\n";
+    const r = two(BASE, "一段。\n\n乙的二段。\n\n三段。\n", rewritten);
+    expect(r?.clean).toBe(false);
+    expect(r?.merged).toBe("Totally new opening.\n\n乙的二段。\n\n三段。\n");
     // nobody else touched them: the rewrite stands
-    expect(two(BASE, "一段。\n\n二段。\n\n三段改。\n", "Totally new opening.\n\n另一個完全不同的句子。\n\n三段。\n")?.merged)
-      .toBe("Totally new opening.\n\n另一個完全不同的句子。\n\n三段改。\n");
+    expect(two(BASE, "一段。\n\n二段。\n\n三段改。\n", rewritten)?.merged).toBe("Totally new opening.\n\n另一個完全不同的句子。\n\n三段改。\n");
   });
 
   // What the inbox needs to put the other text back (frontend lib/bodyConflict.ts): the kept text with the lines around it, as the line merge says them.

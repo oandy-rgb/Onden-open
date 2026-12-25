@@ -42,3 +42,12 @@ export async function awaitCountsOfEveryConnection(): Promise<void> {
   }
   await q(`SELECT pg_stat_clear_snapshot()`);
 }
+
+/** The server's autovacuum leaves this database's tables alone from here on. A cost test calls it before the `ANALYZE` it measures from: an automatic analyze that
+ *  comes round in the middle of the run flips a plan, and one save reads a third of what the save before it read (anchorSaveCost: 11,161 rows, then 3,900, for the
+ *  same change). It is also the desktop's and the browser's case: PGlite has no autovacuum. */
+export async function stopAutovacuum(): Promise<void> {
+  for (const { t } of (await q<{ t: string }>(`SELECT quote_ident(relname) AS t FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace`)).rows) {
+    await q(`ALTER TABLE ${t} SET (autovacuum_enabled = false)`);
+  }
+}

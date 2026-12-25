@@ -10,7 +10,14 @@ export function keyboard(page, open) {
   }, open);
 }
 
+// The keyboard as Chrome on Android brings it (interactive-widget=resizes-content): the window itself gets shorter, in one step.
+export async function windowKeyboard(page, open, px = 300) {
+  const { width, height } = page.viewportSize();
+  await page.setViewportSize({ width, height: open ? height - px : height + px });
+}
+
 // Track each original element from its first appearance. Losing it mid-action is a failure.
+// `leap`: it may take its new place in one frame (it moves with the window), but never go past it and come back.
 export async function measurePanelMotion(page, check, label, targets, action) {
   const tracks = Object.values(targets);
   const sampler = await page.evaluateHandle(selectors => {
@@ -42,7 +49,7 @@ export async function measurePanelMotion(page, check, label, targets, action) {
     const extra = steps.reduce((sum, step) => sum + step, 0) - net;
     const start = tracks[i].appears ? frames.findIndex(f => f[i] !== null) : 0;
     const complete = y.length >= 3 && frames.length - start === y.length;
-    check(`${label}: ${name} stays steady or moves smoothly`, complete && extra <= 2 && (tracks[i].fixed ? net <= 2 : peak <= 160),
+    check(`${label}: ${name} stays steady or moves smoothly`, complete && extra <= 2 && (tracks[i].fixed ? net <= 2 : tracks[i].leap || peak <= 160),
       `extra ${extra.toFixed(1)}px, peak ${peak.toFixed(1)}px, net ${net.toFixed(1)}px: ${y.map(Math.round).filter((v,j,a) => v !== a[j-1]).join(' → ')}`);
   }
 }

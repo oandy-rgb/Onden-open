@@ -17,7 +17,6 @@ import { compareDigests, type TableDigest } from "../spine/snapshotSql.js";
 import { PROPS_SEED, fixedCase } from "./helpers/propsConfig.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const backendDir = resolve(here, "../..");
 const worker = resolve(here, "helpers/stampedBundleWorker.ts");
 const onPglite = process.env.ONDEN_DB_DRIVER === "pglite";
 const tag = randomUUID().replaceAll("-", "").slice(0, 10);
@@ -49,7 +48,7 @@ class Node {
   constructor(readonly label: string, database: string) {
     const env: NodeJS.ProcessEnv = { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1", NODE_ENV: "test", LOG_LEVEL: "warn", VITEST: "", VITEST_WORKER_ID: "", ONDEN_TEST_DB_KEEP: "" };
     if (onPglite) env.ONDEN_PGLITE_DIR = "memory://"; else env.DATABASE_URL = urlOf(database);
-    this.proc = spawn("npx", ["tsx", worker], { cwd: backendDir, env });
+    this.proc = spawn("npx", ["tsx", worker], { cwd: process.cwd(), env });
     this.proc.stdout.on("data", (d: Buffer) => {
       this.buffer += d.toString();
       for (let i = this.buffer.indexOf("\n"); i >= 0; i = this.buffer.indexOf("\n")) {

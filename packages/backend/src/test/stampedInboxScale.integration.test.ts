@@ -29,7 +29,13 @@ const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
-const stamped = (p: Peer, fn: () => Promise<void>) => onNode(p.node, () => withRequestDevice(randomUUID(), () => withTransaction(() => withEventTransaction(p.ws, async () => { await stampTransaction(p.ws, p.owner.id); await fn(); }))));
+// What a node writes to set the scene: up to 1,000 notes in one statement, which is no request's. It opts out of the time a request's statement has (db.ts), as
+// migrate() does; taking the bundles, which is what this file is about, keeps that limit.
+const stamped = (p: Peer, fn: () => Promise<void>) => onNode(p.node, () => withRequestDevice(randomUUID(), () => withTransaction(() => withEventTransaction(p.ws, async () => {
+  await q(`SET LOCAL statement_timeout = 0`);
+  await stampTransaction(p.ws, p.owner.id);
+  await fn();
+}))));
 
 /** `n` new notes on `p` in `space`, each with an attribute and the tag `tag`, under `parent` (null: at the top). Returns their ids. */
 async function makeNotes(p: Peer, n: number, space: string, tag: string, parent: string | null, label: string): Promise<string[]> {

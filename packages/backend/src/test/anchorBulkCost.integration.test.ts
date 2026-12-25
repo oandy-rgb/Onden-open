@@ -78,7 +78,11 @@ describe.skipIf(!isTestDb)("what migration 215 adds to a transaction over many n
     for (const without215 of [true, false]) {
       const { node, ws, owner, space } = await bulkNode(without215);
       out[without215 ? "main" : "215"] = await onNode(node, async () => {
-        const stamped = (fn: () => Promise<void>) => withTransaction(() => withEventTransaction(ws, async () => { await stampTransaction(ws, owner); await fn(); }));
+        const stamped = (fn: () => Promise<void>) => withTransaction(() => withEventTransaction(ws, async () => {
+          await q(`SET LOCAL statement_timeout = 0`); // (what is counted is rows; the product never writes this many in one statement, and a loaded machine takes longer than the limit)
+          await stampTransaction(ws, owner);
+          await fn();
+        }));
         const write = await measured(() => stamped(async () => {
           await q(`UPDATE block_anchors a SET quote_prefix = 'rewritten' FROM (SELECT id FROM content_nodes WHERE space_id = $1 ORDER BY id LIMIT $2) n WHERE a.note_id = n.id`, [space, WRITTEN]);
         }));

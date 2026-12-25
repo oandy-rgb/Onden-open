@@ -105,7 +105,7 @@ describe.skipIf(!enabled)("a one-grapheme query is answered, by the route and by
       vi.restoreAllMocks();
       return;
     }
-    const running = async (): Promise<number> => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE query LIKE '%pg_sleep(20)%' AND state = 'active' AND pid <> pg_backend_pid()`)).rows[0]!.n;
+    const running = async (): Promise<number> => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE query LIKE '%pg_sleep(20)%' AND state = 'active' AND pid <> pg_backend_pid() AND datname = current_database()`)).rows[0]!.n;
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(await running(), "the statement is running while the client waits").toBeGreaterThan(0);
     controller.abort();

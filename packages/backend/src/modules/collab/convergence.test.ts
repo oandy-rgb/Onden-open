@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { threeWayMergeBody } from "../../services/eventLog/bodyMerge.js";
-import { Room, type RoomStore } from "./room.js";
+import { collabWork, Room, type RoomStore } from "./room.js";
 import { CollabEditorSim } from "../../test/helpers/collabEditor.js";
 import { PROPS_SEED } from "../../test/helpers/propsConfig.js";
 
@@ -55,6 +55,7 @@ async function simulate(seed: number, knobs: Knobs = { external: true, flush: tr
   const arrive = (i: number) => {
     const [m] = pool.splice(i, 1);
     if (!m) return;
+    collabWork.clear(); // (this test is about where the text lands: on a loaded machine these batches take more than a person's share of a second)
     const r = room.submit(m.client.clientId, m.batch.version, m.batch.changes, m.batch.key);
     // The answer reaches the client, or is lost (then it sends the batch again with the same key).
     if (r.ok && rnd() > 0.3 && m.client.inFlight?.key === m.batch.key) m.client.answered();

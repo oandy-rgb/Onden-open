@@ -26,6 +26,9 @@ vi.mock("../spine/authority.js", async (original) => ({ ...await original<typeof
 vi.mock("../services/policyTags.js", () => ({ anyPolicyTag: vi.fn(async () => false), subtreeHasPolicyTag: vi.fn(async () => false) }));
 // The old -> new id lookup (migration 201) is its own table and has its own test (derivedIdsHistory); here the restore logic runs on mocked rows.
 vi.mock("../services/idRewrites.js", () => ({ followIdRewrites: async <T,>(row: T) => row }));
+// What the note shows while it holds two versions is its own table; these rows hold one, so the shown text is the stored one (two versions, on real
+// databases: saveKeepsUndecidedVersion.integration.test.ts).
+vi.mock("../services/shownBody.js", async (original) => ({ ...await original<typeof import("../services/shownBody.js")>(), shownBodiesOf: vi.fn(async () => new Map<string, string>()) }));
 // The tree rules of a move are nodeTree.assertReparent's (against a real
 // database in reparentRules.integration.test.ts); here only how restore
 // answers its refusals.

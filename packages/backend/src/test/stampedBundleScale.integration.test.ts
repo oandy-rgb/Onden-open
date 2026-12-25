@@ -13,7 +13,7 @@ import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stamped
 import { admit, bundleFor, peerOf, take } from "./helpers/stampedBundleWorld.js";
 import { refreshSenderStatistics } from "../spine/senderStatistics.js";
 import { UNIT_SOURCES } from "../spine/stampedMerge/index.js";
-import { awaitCountsOfEveryConnection } from "./helpers/statisticsOfEveryConnection.js";
+import { awaitCountsOfEveryConnection, stopAutovacuum } from "./helpers/statisticsOfEveryConnection.js";
 
 /** The tables a bundle reads (spine/stampedBundle.ts BUNDLE_READ_TABLES). */
 const BUNDLE_READ_TABLES = ["sync_stamps", "sync_stamp_heads", ...new Set(UNIT_SOURCES.map((s) => s.table))];
@@ -110,9 +110,7 @@ async function senderWithoutAutovacuum(): Promise<RealNode> {
   const node = await openNode("a");
   open.push(node);
   await onNode(node, async () => {
-    for (const { t } of (await q<{ t: string }>(`SELECT quote_ident(relname) AS t FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace`)).rows) {
-      await q(`ALTER TABLE ${t} SET (autovacuum_enabled = false)`);
-    }
+    await stopAutovacuum();
   });
   return node;
 }

@@ -515,6 +515,8 @@ const stateOf = (p: Peer, id: string, tasks: readonly string[]) => on(p, async (
 /** Drop the base the heads were made from from what `p` holds (blobs): the heads held no longer give back the text the projection shows, so the anchors
  *  cannot be placed on it (shownBody.ts anchorsOnShownBody → null). The projection row stays, as one made before a base was lost. */
 const loseBase = (p: Peer, base: string) => on(p, () => q(`DELETE FROM blobs WHERE hash = $1`, [sha256Hex(base)]));
+const latestEvent = (p: Peer, id: string) => on(p, async () => (await q<{ id: string }>(
+  `SELECT id::text FROM domain_events WHERE workspace_id = $1 AND target_id = $2 AND event_type = 'NODE_UPDATED' ORDER BY domain_events.id DESC LIMIT 1`, [p.ws, id])).rows[0]!.id);
 
 describe.skipIf(!isTestDb)("a save over a merged view whose anchors cannot be placed on the shown text never drops them", () => {
   it("the stored body's anchors hold every anchor (the task line both heads have): the save moves them by the line diff; the task stays", async () => {
@@ -743,6 +745,45 @@ describe.skipIf(!isTestDb)("a person's delete, take-out or move of a task line o
 
   // a save that does not send the body leaves the merged view standing, so it is no save over the view: it writes neither unit again. Were it to write the
   // anchors unit, an AI's change of the title alone would be refused (its stamp may not end heads) and the view's anchors would lose the other head's
+  // An undo that sends no body places no anchors, so anchors that cannot be placed do not stop it: the stored and shown text, the heads and the
+  // anchors stay. A rename's undo is a new version (of the stored text); a move's and a page design's is none.
+  it.each([
+    ["rename", { title: "Groceries, renamed" }, 1],
+    ["move", "move", 0],
+    ["page design", { presentation: { blocks: [], layouts: {} } }, 0],
+  ] as const)("undoing a %s, which sends no body, succeeds and leaves the body, the anchors and the heads alone", async (_what, change, newVersions) => {
+    const { b, id, base, tasks } = await groceries();
+    const newParent = async () => ((await on(b, () => b.call("POST", "/api/nodes", { title: "Shopping", space_id: b.space }))) as { node?: { id: string }; id?: string });
+    const moved = change === "move" ? await newParent() : null;
+    await on(b, () => b.call("PATCH", `/api/nodes/${id}`, change === "move" ? { parent_id: moved!.id ?? moved!.node!.id } : change));
+    const event = await on(b, () => latestEvent(b, id));
+    await loseBase(b, base);
+    const facts = () => on(b, async () => ({
+      anchors: (await q(`SELECT * FROM block_anchors WHERE note_id = $1 ORDER BY 1, 2`, [id])).rows,
+      versions: (await q<{ h: string }>(`SELECT content_hash AS h FROM note_versions WHERE note_id = $1 AND unit = 'body'`, [id])).rows.map((r) => r.h).sort(),
+    }));
+    const before = await stateOf(b, id, [tasks.both, tasks.onlyB]);
+    const was = await facts();
+    expect(await on(b, () => restoreEvent(event, { actor: b.owner, workspaceId: b.ws }))).toMatchObject({ restored: true });
+    expect(await stateOf(b, id, [tasks.both, tasks.onlyB])).toBe(before);
+    const now = await facts();
+    expect(now.anchors).toEqual(was.anchors);
+    expect(now.versions).toEqual([...was.versions, ...Array<string>(newVersions).fill(sha256Hex((JSON.parse(before) as { stored: string }).stored))].sort());
+    // a second undo of it is answered as already done, not as anchors that cannot be placed
+    expect(await on(b, () => restoreEvent(event, { actor: b.owner, workspaceId: b.ws }))).toMatchObject({ code: "already_in_state" });
+  }, 600_000);
+
+  it("undoing an edit of the body where the anchors cannot be placed is still refused, and nothing changes", async () => {
+    const { b, id, base, tasks } = await groceries();
+    // B's own save of the body (the first on B; a later one came from A, and is not undone here)
+    const event = await on(b, async () => (await q<{ id: string }>(
+      `SELECT id::text FROM domain_events WHERE workspace_id = $1 AND target_id = $2 AND event_type = 'NODE_UPDATED' ORDER BY domain_events.id LIMIT 1`, [b.ws, id])).rows[0]!.id);
+    await loseBase(b, base);
+    const before = await stateOf(b, id, [tasks.both, tasks.onlyB]);
+    await expect(on(b, () => restoreEvent(event, { actor: b.owner, workspaceId: b.ws, force: true }))).rejects.toMatchObject({ code: "shown_view_unplaceable" });
+    expect(await stateOf(b, id, [tasks.both, tasks.onlyB])).toBe(before);
+  }, 600_000);
+
   it("a change of the title alone on a merged note leaves both units' heads; an AI may still change the title", async () => {
     const [a, b] = (await threePeers(open)) as unknown as [Peer, Peer];
     const made = await on(a, () => a.call("POST", "/api/nodes", { title: "Groceries", markdown: "- [ ] milk {task}\n\nfirst paragraph\n\nsecond paragraph\n", space_id: a.space })) as { id?: string; node?: { id: string } };
@@ -931,9 +972,6 @@ describe.skipIf(!isTestDb)("every reader of a merged note reads the text it show
     })).catch((e: unknown) => { if (!(e instanceof Error) || e.message !== "roll back") throw e; });
     return out;
   };
-  const latestEvent = (p: Peer, id: string) => on(p, async () => (await q<{ id: string }>(
-    `SELECT id::text FROM domain_events WHERE workspace_id = $1 AND target_id = $2 AND event_type = 'NODE_UPDATED' ORDER BY domain_events.id DESC LIMIT 1`, [p.ws, id])).rows[0]!.id);
-
   it("9: every write that leaves the body alone keeps the derived rows what the shown text gives (title, space, trash, undo, a link target renamed)", async () => {
     const { peers, id } = await world();
     const [a, b] = peers as [Peer, Peer];

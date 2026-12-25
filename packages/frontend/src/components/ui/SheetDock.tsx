@@ -5,7 +5,7 @@ import { Button } from "./Button";
 import { capturePointer } from "../../lib/pointerDrag";
 import { classNames } from "../../lib/utils";
 import { observeSize } from "../../lib/observeSize";
-import { SHEET_KEYBOARD_SETTLE_MS, useVirtualKeyboard, visibleContentBottom } from "../../hooks/useVirtualKeyboard";
+import { KEYBOARD_BAR_ATTR, SHEET_KEYBOARD_SETTLE_MS, useVirtualKeyboard, visibleContentBottom } from "../../hooks/useVirtualKeyboard";
 import "./ui.css";
 
 // DockedSheet (the docked half of the sheet owner, beside ui/Sheet): a bottom panel that is NOT modal.
@@ -81,25 +81,58 @@ export function SheetDockSizeButton({ height, onHeightChange }: { height: SheetD
   );
 }
 
+/** What the panel sits on, and how far that is above the window's bottom edge. `keyboard`: the person types in the panel. */
+type Seat = { on: "navigation" | "row" | "keyboard"; lift: number };
+const ON_THE_NAVIGATION: Seat = { on: "navigation", lift: 0 };
+const WITH_WINDOW = "data-with-window";
+/** Longest a keyboard takes to start going down after the focus left. Nothing moved by then: there is none (a hardware keyboard, a split screen). */
+const KEYBOARD_LEAVES_MS = 500;
+
+/** `waiting`: the focus has just moved and the view has not changed since. */
+function readSeat(card: HTMLElement | null, keyboardOpen: boolean, was: Seat, waiting: boolean): Seat {
+  const lift = Math.max(0, Math.round(window.innerHeight - visibleContentBottom()));
+  if (document.querySelector(`[${KEYBOARD_BAR_ATTR}]`)) return { on: "row", lift };
+  const focused = document.activeElement;
+  // Focus that went nowhere while the keyboard is still up: the keyboard is on its way down, and the panel waits to move with it.
+  // The wait ends with the first change of the view, or by itself: a split screen counts as an open keyboard for as long as it is split.
+  const leaving = waiting && was.on === "keyboard" && (!focused || focused === document.body);
+  const typing = keyboardOpen && !!card && (card.contains(focused) || leaving);
+  return { on: typing ? "keyboard" : "navigation", lift };
+}
+
 export function DockedSheet({ label, className, cardClassName, dock, children }: {
   label: string; className?: string; cardClassName?: string; dock: SheetDock; children: ReactNode;
 }) {
-  const keyboard = useVirtualKeyboard(true, SHEET_KEYBOARD_SETTLE_MS);
   const card = useRef<HTMLElement>(null);
-  const [lift, setLift] = useState(0);
-  const [inside, setInside] = useState(false);
+  const eased = useRef(0);
+  // The browser resized the layout (the keyboard on Android): the page is at its new place in that frame, and so is the panel. Easing
+  // there would start from a panel pushed off its place by the smaller window. Two frames on, a move eases again.
+  const keyboard = useVirtualKeyboard(true, SHEET_KEYBOARD_SETTLE_MS, ({ layoutMoved }) => {
+    if (!layoutMoved) return;
+    cancelAnimationFrame(eased.current);
+    card.current?.setAttribute(WITH_WINDOW, "");
+    eased.current = requestAnimationFrame(() => { eased.current = requestAnimationFrame(() => card.current?.removeAttribute(WITH_WINDOW)); });
+  });
+  const [seat, setSeat] = useState<Seat>(ON_THE_NAVIGATION);
 
-  // How far the panel sits above the window's bottom edge: the keyboard, and the editor's formatting row on it.
-  // Commit lift and the keyboard-dependent height before the same paint.
+  // Everything the panel's place depends on is read at one moment and committed as one state, so the panel makes one move.
   useLayoutEffect(() => {
-    const measure = () => setLift(Math.max(0, Math.round(window.innerHeight - visibleContentBottom())));
-    // The editor's row appears a frame after the focus moves.
-    const later = () => { requestAnimationFrame(measure); };
-    measure();
+    let waited: ReturnType<typeof setTimeout> | undefined;
+    const measure = (waiting: boolean) => setSeat((was) => {
+      const now = readSeat(card.current, keyboard.open, was, waiting);
+      return now.lift === was.lift && now.on === was.on ? was : now;
+    });
+    // The editor's row appears, and goes, a frame after the focus moves.
+    const later = () => {
+      requestAnimationFrame(() => measure(true));
+      clearTimeout(waited);
+      waited = setTimeout(() => measure(false), KEYBOARD_LEAVES_MS);
+    };
+    measure(false);
     document.addEventListener("focusin", later);
     document.addEventListener("focusout", later);
-    return () => { document.removeEventListener("focusin", later); document.removeEventListener("focusout", later); };
-  }, [keyboard.open, keyboard.inset]);
+    return () => { clearTimeout(waited); document.removeEventListener("focusin", later); document.removeEventListener("focusout", later); };
+  }, [keyboard.open, keyboard.inset, keyboard.size]);
 
   // Keep the page's last lines reachable above the panel.
   useEffect(() => {
@@ -112,12 +145,9 @@ export function DockedSheet({ label, className, cardClassName, dock, children }:
     return () => { stop(); root.style.removeProperty("--ui-dock-clearance"); };
   }, []);
 
-  const typing = inside && keyboard.open;
   return (
-    <section ref={card} aria-label={label} data-height={dock.height} data-typing={typing || undefined} data-keyboard={keyboard.open || undefined}
-      className={classNames("ui-sheet-dock", className, cardClassName)} style={{ "--ui-dock-lift": `${lift}px` } as CSSProperties}
-      onFocus={() => setInside(true)}
-      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setInside(false); }}>
+    <section ref={card} aria-label={label} data-height={dock.height} data-typing={seat.on === "keyboard" || undefined} data-on-row={seat.on === "row" || undefined}
+      data-keyboard={keyboard.open || undefined} className={classNames("ui-sheet-dock", className, cardClassName)} style={{ "--ui-dock-lift": `${seat.lift}px` } as CSSProperties}>
       <SheetDockHandle height={dock.height} onHeightChange={dock.onHeightChange} />
       {dock.height === "bar" && <div className="ui-sheet-dock__bar">{dock.bar}</div>}
       <div className="ui-sheet-dock__body" hidden={dock.height === "bar"}>{children}</div>

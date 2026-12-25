@@ -141,9 +141,10 @@ describe.skipIf(!isTestDatabase())("board × trash × purge × spaces (random se
         case "place": {
           const res = await app.request(`/api/boards/${boards[op.board]}`, { method: "PATCH", headers: json, body: JSON.stringify({ cards: { upsert: [{ nodeId: notes[op.note], x: 1, y: 2 }] } }) });
           if (boardTrashed.has(op.board)) { expect(res.status).toBe(404); break; }
-          expect(res.status, "place").toBe(200);
-          // A trashed note's card is placed (it returns with the note); a note the editor cannot read is not, and a purged one is gone.
-          if (!purged.has(op.note) && !hidden.has(op.note)) placed.add(`${op.board}:${op.note}`);
+          // A trashed note's card is placed (it returns with the note); a note the editor cannot read, or a purged one, is refused.
+          const missing = purged.has(op.note) || hidden.has(op.note);
+          expect(res.status, "place").toBe(missing ? 409 : 200);
+          if (!missing) placed.add(`${op.board}:${op.note}`);
           break;
         }
         case "unplace": {

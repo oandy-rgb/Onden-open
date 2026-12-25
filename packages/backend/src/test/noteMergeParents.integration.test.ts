@@ -30,7 +30,8 @@ vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
 vi.mock("../services/noteMerge/switches.js", () => ({ PARAGRAPH_MERGE_RULE: 5, SAVE_MERGES_BY_PARAGRAPH: true }));
 vi.mock("../services/bodyLineage.js", async (original) => {
   const real = await original<typeof import("../services/bodyLineage.js")>();
-  return { ...real, heldVersions: (...args: Parameters<typeof real.heldVersions>) => (earlier.build ? Promise.resolve([]) : real.heldVersions(...args)) };
+  const nothing = () => Promise.resolve(undefined);
+  return { ...real, watchHeldVersions: (...args: Parameters<typeof real.watchHeldVersions>) => (earlier.build ? Promise.resolve(nothing) : real.watchHeldVersions(...args)) };
 });
 
 registerShippedModules();

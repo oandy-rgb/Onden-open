@@ -1,13 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { collabEngineA } from "./engine";
+import { clientEngineFor } from "./engine";
+import type { CollabEngineKind } from "../../../../backend/src/services/collabFlag";
 import { CollabSession, type EndReason } from "./session";
 import { remoteCursors } from "./cursors";
 import { TestRoom } from "../../test/helpers/collabTestRoom";
 
 type CollabHold = ConstructorParameters<typeof CollabSession>[0]["hold"] extends (noteId: string) => infer H ? NonNullable<H> : never;
 
+/** Every test below runs once per merge engine: the session does not know which one the room has. */
+let kind: CollabEngineKind = "ot";
+let loaded: Awaited<ReturnType<typeof clientEngineFor>>;
+const engine = () => loaded;
 let views: EditorView[] = [];
 afterEach(() => { views.forEach((v) => v.destroy()); views = []; document.body.innerHTML = ""; vi.useRealTimers(); });
 beforeEach(() => { vi.useFakeTimers(); });
@@ -38,13 +43,13 @@ function hold() {
 }
 
 async function join(doc: string, opts: { room?: TestRoom } = {}) {
-  const room = opts.room ?? new TestRoom(doc);
+  const room = opts.room ?? new TestRoom(doc, kind);
   const ed = editor(doc);
   const { h, statuses, released } = hold();
   const ended: EndReason[] = [];
   const others: { name: string; slot: number }[][] = [];
   const session = new CollabSession({
-    noteId: "n", host: ed.host, engine: collabEngineA, transport: room.transport(),
+    noteId: "n", host: ed.host, transport: room.transport(),
     hold: () => h, onOthers: (o) => others.push(o), onEnd: (r) => ended.push(r),
     timing: { sendDebounceMs: 10, resendMs: 500, cursorMs: 10, troubleMs: 2000, silenceMs: 60_000, settleMs: 1000 },
   });
@@ -54,12 +59,15 @@ async function join(doc: string, opts: { room?: TestRoom } = {}) {
 const type = (view: EditorView, at: number, insert: string) => view.dispatch({ changes: { from: at, insert }, userEvent: "input.type" });
 const compose = (view: EditorView, on: boolean) => view.contentDOM.dispatchEvent(new Event(on ? "compositionstart" : "compositionend"));
 
+describe.each(["ot", "eg-walker"] as const)("engine %s", (of) => {
+beforeEach(async () => { kind = of; loaded = await clientEngineFor(of === "ot" ? undefined : of); });
+
 describe("a session in a room", () => {
   it("takes the room's text without that being the person's typing, and sends nothing for it", async () => {
-    const room = new TestRoom("room text");
+    const room = new TestRoom("room text", kind);
     const { view, session } = await join("stale text", { room });
     expect(view.state.doc.toString()).toBe("room text");
-    expect(collabEngineA.unconfirmed(view.state)).toBeNull();
+    expect(engine().unconfirmed(view.state)).toBeNull();
     await vi.advanceTimersByTimeAsync(100);
     expect(room.sends).toEqual([]);
     session.stop();
@@ -74,7 +82,7 @@ describe("a session in a room", () => {
     expect(room.sends).toHaveLength(1);
     expect(room.sends[0]).toMatchObject({ version: 0 });
     expect(room.sends[0]!.changes).toHaveLength(2);
-    expect(collabEngineA.unconfirmed(view.state)).toBeNull(); // the room gave it back
+    expect(engine().unconfirmed(view.state)).toBeNull(); // the room gave it back
     expect(statuses.at(-1)).toBe("saving"); // in the room, not in the note
     room.saved();
     expect(statuses.at(-1)).toBe("saved");
@@ -102,8 +110,8 @@ describe("a session in a room", () => {
     // typed text and a remote edit at the same place both stay
     type(view, view.state.doc.length, " end");
     room.type("other", view.state.doc.length - 4, "[x]");
-    expect(view.state.doc.toString()).toContain("[x]");
-    expect(view.state.doc.toString().endsWith("end")).toBe(true);
+    // two inserts at one point: engine A puts this editor's last; engine B orders them by the writers' ids (docs/decisions/body-insert-order.md)
+    expect(view.state.doc.toString()).toBe(kind === "ot" ? ">> one two three[x] end" : ">> one two three end[x]");
   });
 
   it("two people typing at once end with the same text", async () => {
@@ -112,7 +120,7 @@ describe("a session in a room", () => {
     room.type("other", 3, "Y");
     await vi.advanceTimersByTimeAsync(100);
     expect(view.state.doc.toString()).toBe(room.engine.doc.toString());
-    expect(collabEngineA.unconfirmed(view.state)).toBeNull();
+    expect(engine().unconfirmed(view.state)).toBeNull();
   });
 
   it("shows the others and where they are, and the names go when they leave", async () => {
@@ -132,6 +140,21 @@ describe("a session in a room", () => {
     stream.handlers.frame({ kind: "participants", participants: [{ client_id: clientId, name: "me", slot: 0, can_edit: true }] });
     expect(view.state.field(remoteCursors)).toEqual([]);
     expect(others.at(-1)).toEqual([]);
+    session.stop();
+  });
+});
+
+describe("a caret that cannot be placed", () => {
+  it("is left out: the session goes on", async () => {
+    const { room, session, view, ended } = await join("hello");
+    const placing = vi.spyOn(engine(), "fromRoom").mockImplementation(() => { throw new RangeError("unknown_parent"); });
+    const stream = [...room.streams.values()][0]!;
+    stream.handlers.frame({ kind: "participants", participants: [{ client_id: "c9", name: "other", slot: 1, can_edit: true }] });
+    stream.handlers.frame({ kind: "cursors", cursors: [{ client_id: "c9", version: 0, anchor: 1, head: 1 }] });
+    expect(placing).toHaveBeenCalled();
+    expect(view.state.field(remoteCursors, false) ?? []).toEqual([]);
+    expect(ended).toEqual([]);
+    placing.mockRestore();
     session.stop();
   });
 });
@@ -228,7 +251,7 @@ describe("when the room cannot go on", () => {
     room.held = false;
     await vi.advanceTimersByTimeAsync(500);
     stream.handlers.up();
-    stream.handlers.frame({ kind: "updates", from: 0, updates: room.engine.since(0)!.map((u) => ({ client_id: u.clientID, changes: u.changes.toJSON() })) });
+    stream.handlers.frame({ kind: "updates", from: 0, updates: room.engine.since(0)!.map((u) => ({ client_id: u.clientID, changes: u.wire })) });
     await vi.advanceTimersByTimeAsync(5000);
     expect(ended).toEqual([]);
     expect(view.state.doc.toString()).toBe("abc!");
@@ -426,7 +449,7 @@ describe("what a page may take as saved", () => {
     type(view, 3, "d");
     session.stop();
     const next = editor("abcd");
-    const again = new CollabSession({ noteId: "n", host: next.host, engine: collabEngineA, transport: room.transport(), hold: () => hold().h, onOthers: () => {}, onEnd: () => {} });
+    const again = new CollabSession({ noteId: "n", host: next.host, transport: room.transport(), hold: () => hold().h, onOthers: () => {}, onEnd: () => {} });
     let result: string | null = null;
     void again.start().then((r) => { result = r; });
     await vi.advanceTimersByTimeAsync(20);
@@ -439,21 +462,22 @@ describe("what a page may take as saved", () => {
 
 describe("starting", () => {
   it("without a room (offline, no access) it just says so and touches nothing", async () => {
-    const room = new TestRoom("abc");
+    const room = new TestRoom("abc", kind);
     room.failJoin = true;
     const ed = editor("abc");
-    const session = new CollabSession({ noteId: "n", host: ed.host, engine: collabEngineA, transport: room.transport(), hold: () => hold().h, onOthers: () => {}, onEnd: () => {} });
+    const session = new CollabSession({ noteId: "n", host: ed.host, transport: room.transport(), hold: () => hold().h, onOthers: () => {}, onEnd: () => {} });
     expect(await session.start()).toBe("unavailable");
     expect(ed.view.state.doc.toString()).toBe("abc");
   });
 
   it("typing while the join is on its way means the text is not the one the room was built from: start again", async () => {
-    const room = new TestRoom("abc");
+    const room = new TestRoom("abc", kind);
     const ed = editor("abc");
-    const session = new CollabSession({ noteId: "n", host: ed.host, engine: collabEngineA, transport: room.transport(), hold: () => hold().h, onOthers: () => {}, onEnd: () => {} });
+    const session = new CollabSession({ noteId: "n", host: ed.host, transport: room.transport(), hold: () => hold().h, onOthers: () => {}, onEnd: () => {} });
     const starting = session.start();
     type(ed.view, 3, "!");
     expect(await starting).toBe("raced");
     expect(room.leaves).toHaveLength(1);
   });
+});
 });

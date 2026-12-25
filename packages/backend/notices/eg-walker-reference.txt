@@ -1,4 +1,4 @@
-The scan that orders concurrent inserts in Onden's body replay (packages/backend/src/services/bodyReplay/merge.ts, `integrate`)
+The scan that orders concurrent inserts in Onden's body replay (packages/markdown/src/replay/walker.ts, `integrate`)
 follows eg-walker-reference, https://github.com/josephg/eg-walker-reference (commit 7287f4bc2c054984838b3582a27b4fea8f6d8161).
 Its package.json names the licence BSD-2-Clause and its repository holds no licence file; the text below is the standard one,
 with the author named by the repository.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Self-test for scripts/deploy-vps.sh: going back (rollback, check, the switch's health check) and a build with no room: no VPS, no Docker.
+# Self-test for scripts/deploy-vps.sh: going back (rollback, check, the switch's health check), a build with no room, the lock: no VPS, no Docker.
 # A fake `ssh` runs the remote script here, with /srv/onden moved into a temporary folder; a fake `docker` keeps image tags,
 # the running backend and the database's migration list in files. A backend is healthy only when its image has a file for
 # every migration of the database, which is what the real one checks (db.ts DatabaseNewerThanCodeError).
@@ -33,6 +33,7 @@ case "$1 $2" in
   "images onden-vps-backend"|"images onden-vps-frontend") ls "$FAKE/images/$2" ;;
   "compose "*)
     if [[ " $* " == *" build "* ]]; then # both images are named before the disk runs out, as on 2026-12-25
+      cat "$SRV/deploy.lock/owner" > "$FAKE/lock-while-building" 2> /dev/null || true
       for svc in "${@:$#-1}"; do echo new > "$FAKE/images/onden-vps-$svc/$ONDEN_VERSION"; done
       [[ ${FAKE_BUILD_FAIL:-0} == 0 ]]; exit
     fi
@@ -42,7 +43,9 @@ case "$1 $2" in
     echo "${ONDEN_BUILD_ID:-}" > "$FAKE/build" ;;
   "exec onden-vps-backend-1") [[ ${FAKE_HEALTH_FAIL:-0} == 0 ]] && "$(dirname "$0")/healthy"; exit ;;
   "exec onden-vps-nginx-1") [[ ${FAKE_NGINX_FAIL:-0} == 0 ]]; exit ;;
-  "exec onden-vps-postgres-1") [[ ${FAKE_DB_FAIL:-0} == 0 ]] || exit 2; cat "$FAKE/db" ;;
+  "exec onden-vps-postgres-1")
+    [[ ${FAKE_DB_FAIL:-0} == 0 ]] || exit 2
+    if [[ $* == *pg_database* ]]; then cat "$FAKE/copies" 2> /dev/null; else cat "$FAKE/db"; fi ;;
   "exec -i") # pg_restore of the backup's schema_migrations table, the dump on stdin; a dump saying UNREADABLE fails
     dump=$(cat)
     [[ $dump != *UNREADABLE* ]] || exit 1
@@ -210,6 +213,17 @@ check "exit non-zero" test "$rc" -ne 0
 check "nothing switched" test "$(image backend) $(image frontend)" = "new new"
 check "the other one's lock is left" test -d "$SRV/deploy.lock"
 
+# An upload that was cut off leaves <sha>.part: it is not a release, whatever its name starts with.
+echo "rollback and check, only a cut-off upload of that release"
+fresh; cp "$FAKE/known/old" "$FAKE/db"; mv "$SRV/releases/$OLD" "$SRV/releases/$OLD.part"
+run rollback "$BEFORE" --backend
+check "exit non-zero" test "$rc" -ne 0
+check "says there is no release" says "no release directory for $BEFORE"
+check "nothing switched" test "$(image backend) $(image frontend) $(cat "$SRV/current/REVISION")" = "new new $NEW"
+run check "$BEFORE"
+check "check: exit non-zero" test "$rc" -ne 0
+check "check: says there is no release" says "no release directory for ${BEFORE#before-}"
+
 # The restore is mentioned under one condition only (needs_restore): this run made the backend the old version AND the database
 # was read and holds more than that version knows. Each way of failing that is not that, listed; none may say "restore".
 no_restore() { # <case> <db: old|new> <VAR=value> <rollback args>...
@@ -295,11 +309,32 @@ uploaded; FAKE_FREE_MB=8191 DEPLOY_WITHOUT_MIRROR=1 run build "$NEXT" --backend
 check "exit non-zero" test "$rc" -ne 0
 check "says how much is there and how much it takes" says "8191 MB free, a build needs 8192"
 check "builds nothing" not_built
+check "the last line says nothing was deployed" test "$(tail -1 <<< "$out")" = "NOTHING DEPLOYED: not enough disk for the build"
+check "its own exit code" test "$rc" -eq 4
+
+echo "deploy, too little room: no old copy to list, database copies left by restores"
+uploaded; rm "$FAKE/images/"*/"$BEFORE"; echo "onden_before_restore_20260101000000 1024 MB" > "$FAKE/copies"
+echo "echo manual-20260104000000" > "$SRV/shared/backup.sh"
+FAKE_FREE_MB=8191 DEPLOY_WITHOUT_MIRROR=1 run deploy "$NEXT" --backend
+check "exit 4" test "$rc" -eq 4
+check "names the database copy" says "onden_before_restore_20260101000000 1024 MB"
+check "the last line still says nothing was deployed" test "$(tail -1 <<< "$out")" = "NOTHING DEPLOYED: not enough disk for the build"
+check "no switch" test "$(cat "$SRV/current/REVISION") $(image backend)" = "$NEW new"
+
+echo "build while a switch, rollback or restore holds the lock"
+uploaded; mkdir "$SRV/deploy.lock"; echo someone > "$SRV/deploy.lock/owner"; DEPLOY_WITHOUT_MIRROR=1 run build "$NEXT" --backend
+check "exit 3" test "$rc" -eq 3
+check "says who holds it" says "deploy.lock is held: someone"
+check "builds nothing" not_built
+check "removes nothing" test "$(grep -cE "docker (rmi|builder prune)" "$CALLS")" -eq 0
+check "the other one's lock is left" test "$(cat "$SRV/deploy.lock/owner")" = someone
 
 echo "build, enough room"
 uploaded; FAKE_FREE_MB=8192 DEPLOY_WITHOUT_MIRROR=1 run build "$NEXT" --backend
 check "exit 0" test "$rc" -eq 0
 check "the images are there for the switch" built
+check "holds the lock while it builds" grep -q "^build .*$NEXT" "$FAKE/lock-while-building"
+check "and gives it back" test ! -e "$SRV/deploy.lock"
 
 echo "… already built for this tree: no room is needed"
 FAKE_FREE_MB=100 DEPLOY_WITHOUT_MIRROR=1 run build "$NEXT" --backend
@@ -310,6 +345,7 @@ echo "build fails half way: it leaves nothing on the disk, and what runs stays"
 uploaded; FAKE_BUILD_FAIL=1 DEPLOY_WITHOUT_MIRROR=1 run build "$NEXT" --backend
 check "exit non-zero" test "$rc" -ne 0
 check "says so" says "build failed, log"
+check "gives the lock back" test ! -e "$SRV/deploy.lock"
 check "its images are removed" not_built
 check "and the build cache, after the one before the build" test "$(grep -c "docker builder prune" "$CALLS")" -eq 2
 check "the running and the rollback images stay" test "$(image backend) $(cat "$FAKE/images/onden-vps-backend/$BEFORE")" = "new old"

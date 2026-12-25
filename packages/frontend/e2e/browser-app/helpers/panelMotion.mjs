@@ -10,37 +10,50 @@ export function keyboard(page, open) {
   }, open);
 }
 
-// The keyboard as Chrome on Android brings it (interactive-widget=resizes-content): the window itself gets shorter, in one step.
-export async function windowKeyboard(page, open, px = 300) {
-  const { width, height } = page.viewportSize();
-  await page.setViewportSize({ width, height: open ? height - px : height + px });
+// The keyboard as Chrome on Android brings it (interactive-widget=resizes-content): the window itself gets shorter, in one step,
+// or (`steps` > 1) a step per frame, as some keyboards rise.
+export async function windowKeyboard(page, open, px = 300, steps = 1) {
+  for (let i = 0; i < steps; i++) {
+    const { width, height } = page.viewportSize();
+    await page.setViewportSize({ width, height: height + (open ? -1 : 1) * (px / steps) });
+    if (steps > 1) await page.evaluate(() => new Promise(requestAnimationFrame));
+  }
+}
+
+/** Every frame of `action`, from before it until 450ms after (viewport settle + panel transition): when the frame was drawn and
+ *  the top and bottom edge of each selector's first element (null while it is not there). An element that left is looked up again. */
+export async function sampleFrames(page, selectors, action) {
+  const sampler = await page.evaluateHandle(list => {
+    const elements = [], frames = [];
+    let id;
+    function sample(t) {
+      frames.push({ t: t ?? performance.now(), boxes: list.map((selector, i) => {
+        if (!elements[i]?.isConnected) elements[i] = document.querySelector(selector);
+        if (!elements[i]?.getClientRects().length) return null;
+        const r = elements[i].getBoundingClientRect();
+        return [r.top - visualViewport.offsetTop, r.bottom - visualViewport.offsetTop];
+      }) });
+      id = requestAnimationFrame(sample);
+    }
+    sample();
+    return () => { cancelAnimationFrame(id); return frames; };
+  }, selectors);
+  let frames;
+  try {
+    await action();
+    await page.waitForTimeout(450);
+  } finally {
+    frames = await sampler.evaluate(stop => stop());
+    await sampler.dispose();
+  }
+  return frames;
 }
 
 // Track each original element from its first appearance. Losing it mid-action is a failure.
 // `leap`: it may take its new place in one frame (it moves with the window), but never go past it and come back.
 export async function measurePanelMotion(page, check, label, targets, action) {
   const tracks = Object.values(targets);
-  const sampler = await page.evaluateHandle(selectors => {
-    const elements = [], frames = [];
-    let id;
-    function sample() {
-      frames.push(selectors.map((selector, i) => {
-        const el = elements[i] ??= document.querySelector(selector);
-        return el?.getClientRects().length ? el.getBoundingClientRect().top - visualViewport.offsetTop : null;
-      }));
-      id = requestAnimationFrame(sample);
-    }
-    sample();
-    return () => { cancelAnimationFrame(id); return frames; };
-  }, tracks.map(t => t.selector));
-  let frames;
-  try {
-    await action();
-    await page.waitForTimeout(450); // viewport settle + panel transition
-  } finally {
-    frames = await sampler.evaluate(stop => stop());
-    await sampler.dispose();
-  }
+  const frames = (await sampleFrames(page, tracks.map(t => t.selector), action)).map(f => f.boxes.map(box => box?.[0] ?? null));
   for (const [i, name] of Object.keys(targets).entries()) {
     const y = frames.map(frame => frame[i]).filter(Number.isFinite);
     const steps = y.slice(1).map((pos, j) => Math.abs(pos - y[j]));

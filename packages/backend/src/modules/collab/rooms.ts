@@ -8,7 +8,6 @@
 // moves in the transaction of every write that changes who can read or edit what, so text typed after such a write commits is not
 // pushed to a person it took off the note.
 
-import { ChangeSet } from "@codemirror/state";
 import type { CollabFrame, CollabJoin } from "@onden/contract";
 import { log } from "../../logger.js";
 import { StatusError } from "../../statusError.js";
@@ -24,6 +23,8 @@ import { onBodyCommitted, type BodyCommit } from "../../services/bodyCommitted.j
 import { subscribeRealtime } from "../../services/realtime.js";
 import type { ActorCtx } from "../../types.js";
 import { ROOM_LIMITS } from "./limits.js";
+import { createRoomEngine } from "./engine.js";
+import { collabEngineKind } from "../../services/collabFlag.js";
 import { onBeforePoolEnd } from "../../dbClose.js";
 import { afterCommit } from "../../spine/txHooks.js";
 import { membershipEpochOf } from "../../db.js";
@@ -125,7 +126,8 @@ async function entryFor(actor: ActorCtx, workspaceId: string, noteId: string): P
   const made = (async () => {
     const source = await loadSource(actor, workspaceId, noteId);
     if (!source) throw new StatusError(404, "note not found");
-    const room = new Room(noteId, source.markdown, source.latestEventId, storeFor(workspaceId, noteId), collabTiming.flush, NODE_MARKDOWN_MAX);
+    const engine = createRoomEngine(collabEngineKind(), source.markdown, { maxLength: NODE_MARKDOWN_MAX });
+    const room = new Room(noteId, source.markdown, source.latestEventId, storeFor(workspaceId, noteId), collabTiming.flush, NODE_MARKDOWN_MAX, engine);
     const entry: Entry = { room, workspaceId, recheckedAt: 0, checkedEpoch: null, checking: null, emptyTimer: null, detach: new Map() };
     room.beforeMergedText = async () => {
       try { await recheckMembers(entry, noteId); }
@@ -163,6 +165,8 @@ async function entryFor(actor: ActorCtx, workspaceId: string, noteId: string): P
 /** Puts `actor` in the note's room (making it if they are first). Throws 404 for a note they cannot read. */
 async function joinRoom(
   actor: ActorCtx, workspaceId: string, noteId: string, push: (frame: CollabFrame) => void,
+  /** The engines this page can follow besides A (an older page says none). */
+  follows: readonly string[] = [],
 ): Promise<CollabJoin> {
   // Joining hands over the whole text: a person may do it so many times in ten seconds, and not while their typing has used their share of the
   // server's time (both refused before anything is read for them; the editor goes on with ordinary saving).
@@ -173,6 +177,9 @@ async function joinRoom(
   if (open >= ROOM_LIMITS.editorsPerPerson) throw new StatusError(409, "room_full");
   const entry = await entryFor(actor, workspaceId, noteId);
   if (entry.emptyTimer) { clearTimeout(entry.emptyTimer); entry.emptyTimer = null; }
+  // A page that knows only engine A is not let into another engine's room: it would read that room's updates as something else.
+  const { follows: needed } = entry.room.engine;
+  if (needed && !follows.includes(needed)) throw new StatusError(409, "collab_engine");
   let joined;
   // (asked again: joins that arrived together all passed the check above before any was counted)
   if (collabWork.spentBy(actor.id) >= ROOM_LIMITS.workMsPerSecond) throw new StatusError(409, "room_full");
@@ -183,11 +190,14 @@ async function joinRoom(
     if (error instanceof RoomClosedError) throw new StatusError(409, "room_closed");
     throw error;
   } finally {
-    collabWork.charge(actor.id, performance.now() - started);
+    collabWork.charge(actor.id, performance.now() - started, entry.room.engine.holdsDearSenders);
   }
   // A person who joins and never opens the stream (the tab closed, the network went) is out after the grace period, like one whose stream dropped.
   scheduleLeave(entry, joined.member.client_id);
-  return { client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: access === "edit", participants: joined.participants };
+  return {
+    client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: access === "edit", participants: joined.participants,
+    ...(needed ? { engine: needed, history: joined.history } : {}),
+  };
 }
 
 /** An editor normally joins once, then opens a stream. Reconnects do not consume new joins. */
@@ -275,20 +285,11 @@ async function submitTyping(
   await recheckMembers(held.entry, noteId);
   // the checks above waited: the room may have closed, or this member left it, meanwhile
   if (held.room.isClosed || !held.room.memberOf(clientId)) throw new StatusError(409, "room_closed");
-  // From here to the answer nothing waits: the person's share of the server's time is asked for, and what reading the changes takes is counted in it.
+  // From here to the answer nothing waits: the person's share of the server's time is asked for, and what reading and placing takes is counted in it.
   if (collabWork.spentBy(actor.id) >= ROOM_LIMITS.workMsPerSecond) throw new StatusError(409, "collab_behind");
-  let changes: ChangeSet[];
-  const started = performance.now();
-  try {
-    changes = updates.map((u) => ChangeSet.fromJSON(u.changes));
-  } catch {
-    throw new StatusError(422, "collab_bad_changes");
-  } finally {
-    collabWork.charge(actor.id, performance.now() - started);
-  }
   let result;
   try {
-    result = held.room.submit(clientId, version, changes, key);
+    result = held.room.submit(clientId, version, updates.map((u) => u.changes), key);
   } catch (error) {
     if (error instanceof RoomClosedError) throw new StatusError(409, "room_closed");
     throw error;
@@ -316,10 +317,8 @@ async function handBackTyping(
   if (!room) return { stored: false };
   if (room.authorOf(clientId)!.actorId !== actor.id) throw new StatusError(403, "forbidden");
   if (entry?.room === room) await recheckMembers(entry, noteId);
-  let changes: ChangeSet[];
-  try { changes = updates.map((u) => ChangeSet.fromJSON(u.changes)); }
-  catch { throw new StatusError(422, "collab_bad_changes"); }
-  return { stored: await room.handBack(clientId, version, changes) };
+  // (as sent: only the engine reads them; a list it cannot read or place answers `stored: false`)
+  return { stored: await room.handBack(clientId, version, updates.map((u) => u.changes)) };
 }
 
 /** Members are checked against the note before text is pushed to them; one who lost the note is cut off. */
@@ -376,7 +375,7 @@ function attachStream(held: MemberInRoom, clientId: string, since: number | null
     if (!missed || !held.room.attach(clientId, live, end)) return { state: "behind", live };
     const timer = held.entry.detach.get(clientId);
     if (timer) { clearTimeout(timer); held.entry.detach.delete(clientId); }
-    if (missed.length) push({ kind: "updates", from: since!, updates: missed.map(u => ({ client_id: u.clientID, changes: u.changes.toJSON() })) });
+    if (missed.length) push({ kind: "updates", from: since!, updates: missed.map(u => ({ client_id: u.clientID, changes: u.wire })) });
     // Last-Event-ID covers edits only. A save may have completed while this stream was down.
     if (held.room.storedVersion > 0) push({ kind: "saved", version: held.room.storedVersion });
     push({ kind: "participants", participants: held.room.participants() });
@@ -384,7 +383,7 @@ function attachStream(held: MemberInRoom, clientId: string, since: number | null
     if (cursors.length > 0) push({ kind: "cursors", cursors });
     return { state: "ok", live };
   } finally {
-    collabWork.charge(actorId, performance.now() - started);
+    collabWork.charge(actorId, performance.now() - started, held.room.engine.holdsDearSenders);
   }
 }
 

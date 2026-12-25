@@ -4,7 +4,7 @@
 //
 //   PROPS_SEED=1 PROPS_RUNS=600 npx vitest run src/test/collabJoin.test.ts
 import fc from "fast-check";
-import { Annotation, ChangeSet, Compartment, EditorState } from "@codemirror/state";
+import { Annotation, Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { CollabFrame } from "@onden/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +25,9 @@ vi.mock("../lib/localDb", () => ({
   storeRejectedWrite: vi.fn(async (write: { body: string }) => { keptVersions.push((JSON.parse(write.body) as { markdown: string }).markdown); return { id: keptVersions.length, ...write, rejection: "kept" }; }),
 }));
 
+import { createRoomEngine } from "../../../backend/src/modules/collab/engine";
+import type { CollabEngineKind } from "../../../backend/src/services/collabFlag";
+
 const NOTE = "n";
 const row = (markdown: string) => ({ id: NOTE, title: "T", slug: "t", markdown, source_type: "manual" as const, node_type: "content" as const });
 
@@ -39,7 +42,7 @@ class Server {
     },
   };
   storeMs = 5;
-  constructor(public body: string) { this.room = new Room(NOTE, body, "1", this.store); }
+  constructor(public body: string) { this.room = new Room(NOTE, body, "1", this.store, undefined, undefined, createRoomEngine(kind, body, { maxLength: 1e7 })); }
   /** A page saved from outside the room without all the room holds: from there on it is the merge, not the room, that places. */
   behind = false;
   /** Every text the note has held. */
@@ -54,7 +57,7 @@ class Server {
   /** What a page that lost the room brings back, as rooms.ts handBack: false when this room does not know the id. */
   async handBack(clientId: string, version: number, changes: unknown[]): Promise<boolean> {
     if (!this.room.authorOf(clientId)) return false;
-    return this.room.handBack(clientId, version, changes.map((c) => ChangeSet.fromJSON(c)));
+    return this.room.handBack(clientId, version, changes);
   }
   /** An ordinary PATCH from a page: the room hears of it, as announceBodyCommitted tells it. */
   async patch(text: string, base: string): Promise<string> {
@@ -115,6 +118,7 @@ class Page {
     const api = vi.fn();
     vi.doMock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api }));
     this.m = await load();
+    await this.m.engine.clientEngineFor("eg-walker");
     this.api = api;
     this.begin();
   }
@@ -148,10 +152,10 @@ class Page {
     return {
       join: () => gate(() => {
         const joined = room.join({ actorId: this.name, name: this.name }, true, () => {});
-        return { client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: true, participants: joined.participants };
+        return { client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: true, participants: joined.participants, ...(room.engine.follows ? { engine: room.engine.follows, history: structuredClone(joined.history) } : {}) };
       }),
       send: (_n, clientId, version, changes, key) => gate(() => {
-        const r = room.submit(clientId, version, changes.map((c) => ChangeSet.fromJSON(c)), key);
+        const r = room.submit(clientId, version, changes, key);
         if (!r.ok) throw Object.assign(new Error(r.reason), { collab: "behind" });
         return { version: r.version };
       }),
@@ -169,7 +173,7 @@ class Page {
           room.attach(clientId, push);
           // what the server sends a stream that opens (rooms.ts attachStream)
           const missed = room.engine.since(this.since) ?? [];
-          if (missed.length) push({ kind: "updates", from: this.since, updates: missed.map((u) => ({ client_id: u.clientID, changes: u.changes.toJSON() })) });
+          if (missed.length) push({ kind: "updates", from: this.since, updates: missed.map((u) => ({ client_id: u.clientID, changes: u.wire })) });
           if (room.storedVersion > 0) push({ kind: "saved", version: room.storedVersion });
         };
         this.lost = () => { handlers.down(); };
@@ -198,7 +202,7 @@ class Page {
       const view = this.view;
       const session: import("../modules/collab/session").CollabSession = new this.m.session.CollabSession({
         noteId: NOTE, host: { view: () => view, attach: (ext) => view.dispatch({ effects: this.slot.reconfigure(ext ?? []) }) },
-        engine: this.m.engine.collabEngineA, transport: this.transport(), hold: this.m.hold.holdNoteForRoom, onOthers() {},
+        transport: this.transport(), hold: this.m.hold.holdNoteForRoom, onOthers() {},
         onEnd: (reason) => { this.ended.push(reason); if (this.session === session) this.session = null; },
       });
       this.session = session;
@@ -252,6 +256,11 @@ beforeEach(() => { vi.useFakeTimers(); localStorage.clear(); collabWork.clear();
 afterEach(async () => { for (const p of pages) await p.close(); pages = []; vi.useRealTimers(); });
 
 const count = (text: string, part: string) => text.split(part).length - 1;
+
+/** Every case runs once per merge engine of the room. */
+let kind: CollabEngineKind = "ot";
+describe.each(["ot", "eg-walker"] as const)("engine %s", (of) => {
+beforeEach(() => { kind = of; });
 
 describe("joining a room whose text the note does not hold yet", () => {
   it("leaving at once and typing between another person's unstored lines leaves their lines in the note once", async () => {
@@ -416,4 +425,5 @@ describe("two or three people joining, leaving, typing and losing the connection
       server.room.close();
     }), { numRuns: PROPS_RUNS });
   }, 600_000);
+});
 });

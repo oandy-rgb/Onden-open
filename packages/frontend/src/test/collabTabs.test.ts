@@ -2,10 +2,10 @@
 // is kept for the person and told. A file of its own because each simulated tab's modules stay in memory until the file ends.
 //
 //   COLLAB_TAB_SEED=<the seed a red test names> COLLAB_TAB_RUNS=40 npx vitest run src/test/collabTabs.test.ts
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import { collabWork } from "../../../backend/src/modules/collab/room";
 import { seedFrom } from "./helpers/propsConfig";
-import { NoteServer, Page, UNKEPT_BEFORE_KILL_MS, checkLines, conflicted, eachTestStartsClean, keptVersions, pages, records, seeded, setTabs, settle, told } from "./helpers/collabPages";
+import { NoteServer, Page, UNKEPT_BEFORE_KILL_MS, checkLines, conflicted, eachTestStartsClean, keptVersions, pages, records, seeded, setTabs, settle, told, rooms } from "./helpers/collabPages";
 
 eachTestStartsClean();
 
@@ -88,6 +88,10 @@ const FIRST_SEED = seedFrom("COLLAB_TAB_SEED");
 const TAB_SEEDS = Array.from({ length: 8 }, (_, i) => FIRST_SEED + i);
 const TAB_RUNS = Number(process.env.COLLAB_TAB_RUNS ?? 40);
 
+/** Every case runs once per merge engine of the room. */
+describe.each(["ot", "eg-walker"] as const)("engine %s", (of) => {
+beforeEach(() => { rooms.kind = of; });
+
 describe("tabs of one person: typing, cuts, freezes, takeovers, closes, kills and restarts", () => {
   for (const seed of TAB_SEEDS) {
     it(`seed ${seed}, ${TAB_RUNS} runs: every line stands once, or is kept and told`, async () => {
@@ -99,4 +103,5 @@ describe("tabs of one person: typing, cuts, freezes, takeovers, closes, kills an
       console.log(`[collab-tabs] seed=${seed} runs=${TAB_RUNS} ${JSON.stringify(total)}`);
     }, 600_000);
   }
+});
 });

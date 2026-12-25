@@ -27,9 +27,9 @@ export function useCardDraft(nodeId: string, content: string, save: SaveCardBody
   const mounted = useRef(true);
   const saveRef = useRef(save);
   saveRef.current = save;
-  // The body the next send builds on, read when it is SENT: the shown content
-  // when editing starts, then the previous send (the note's saves apply in
-  // order). A refused send hands its own base back to the input after it.
+  // The body the next send builds on, read when it is SENT: the text the input
+  // was typed onto, then the previous send (the note's saves apply in order).
+  // A refused send hands its own base back to the input after it.
   const base = useRef<string | null>(null);
   const contentRef = useRef(content);
   contentRef.current = content;
@@ -70,8 +70,10 @@ export function useCardDraft(nodeId: string, content: string, save: SaveCardBody
     return saving;
   }, [nodeId, debounce]);
 
-  function edit(next: string) {
-    base.current ??= contentRef.current;
+  /** `typedOnto`: the text the input changed. An input that keeps its own text (a code editor) passes it: the
+   *  note may have moved on underneath, and a newer base would read the other writer's lines as deleted here. */
+  function edit(next: string, typedOnto = contentRef.current) {
+    base.current ??= typedOnto;
     pending.current = { revision: ++revision.current, content: next };
     failed.current = null;
     setDraft(next);

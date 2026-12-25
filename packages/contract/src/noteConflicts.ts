@@ -5,6 +5,9 @@
  *  (parent, order, space), or something else. */
 export type NoteConflictPart = "text" | "title" | "place" | "other";
 
-/** One readable live note that holds two versions nobody has chosen between. */
-/** `shown`: which versions of the note's text this device held when it listed it; keeping sends it back, so a choice stands only for what was listed. */
-export type NoteConflict = { note_id: string; title: string; parts: NoteConflictPart[]; shown: string };
+/** An attribute in conflict: the value the note shows and the other versions' values ("" = no value). */
+type NoteConflictField = { name: string; shown: string; others: string[] };
+
+/** One readable live note that holds two versions nobody has chosen between.
+ *  `shown`: which versions of the note's text this device held when it listed it; keeping sends it back, so a choice stands only for what was listed. */
+export type NoteConflict = { note_id: string; title: string; parts: NoteConflictPart[]; shown: string; fields?: NoteConflictField[] };

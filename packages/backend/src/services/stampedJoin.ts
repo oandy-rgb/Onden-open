@@ -121,14 +121,15 @@ export const joinProgress = readJoinProgress;
 /** Every page is in and the database holds what the source said it sent: the comparison and "done" are ONE transaction in the entry
  *  (spine/stampedImport.ts markJoinDone), so this service reads nothing of its own. */
 export async function finishJoin(input: { workspaceId: string; pages: number; digest: TableDigest[]; localLogin: string | null }): Promise<void> {
-  // a snapshot carries the heads of a note's body, never what the note shows: worked out here from them, as a change bundle's receiver does (shownBody.ts).
-  // Before "done", so a join is never done with its views missing: if this fails the join is not done and finishing it again works them out again (a pure
-  // function of the pages already in, so running it twice writes the same rows); if "done" fails after it, the rows are already what the pages give.
-  await withTransaction(() => refreshShownBodies(input.workspaceId));
+  // What this node works out from the pages is there before "done", so a join is never done with any of it missing (a finished join is not finished again, and
+  // nothing else would work it out until the note's next save or bundle). A snapshot carries the heads of a note's body, never what the note shows (shownBody.ts),
+  // and no answer to which twin task is read with which (tasksStore.ts refreshTwinPairs): both as a change bundle's receiver does, pure functions of the pages
+  // already in, so finishing again writes the same rows. Both are `derived` rows or node-local, so the digest still compares only what was sent.
+  await withTransaction(async () => {
+    await refreshShownBodies(input.workspaceId);
+    await refreshTwinPairs(input.workspaceId);
+  });
   await markJoinDone(input.workspaceId, { pages: input.pages, digest: input.digest }, input.localLogin);
-  // which twin task is read with which (tasksStore.ts refreshTwinPairs): this node's own answer from what the pages brought, as after a bundle; after "done",
-  // so the digest compares only what was sent
-  await withTransaction(() => refreshTwinPairs(input.workspaceId));
 }
 
 /** A change bundle a previous process (or a closed tab) was taking in segments goes on from the node-local inbox by itself, never waiting for its sender

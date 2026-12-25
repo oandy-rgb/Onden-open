@@ -33,7 +33,7 @@
 | `backend/src/browser/hostQueue.ts` | 佇列加上「請求啟動的工作」（`startAfterRequest`）：收著，請求結束後在同一個佇列工作裡做 |
 | `backend/src/browser/saveLoop.ts`、`snapshotStore.ts`、`databaseFiles.ts`、`fileFormats.ts` | 何時存、存到哪、存什麼（只存改過的位元組；§4） |
 | `backend/src/browser/localSession.ts` | 單一本機使用者：worker 自己登入，替每個請求補 session cookie |
-| `backend/src/browser/sampleNotes.ts` | 範例筆記與「清掉」（筆記永久刪除；標籤放進垃圾桶：App 從不永久刪除標籤定義） |
+| `backend/src/browser/sampleNotes.ts` | 範例筆記與「清掉」（筆記永久刪除；標籤放進垃圾桶：App 從不永久刪除標籤定義）。看得到的範例底下有不屬於範例自己的東西（使用者的筆記、任務、標籤，含已刪除的）就整篇留著、之後還能再清；範例自己的＝清單上的幾筆＋建立筆記時同一交易長出的任務 |
 | `backend/src/browser/unavailable.ts` | 試用版沒有的功能（§7） |
 | `backend/src/browser/prepareSnapshot.ts` | 建置時在 Node 上先套完遷移，輸出 `snapshot.bin` |
 | `backend/browser-shims/` | 打包時的 Node 替身（`node:crypto`、`node:fs`、`buffer`…），不屬於 `src/` |
@@ -512,15 +512,16 @@ npm run scan:browser        # 只掃描建置結果，不複製
 ```ts
 interface MediaFiles {
   write(name, bytes | AsyncIterable): Promise<void>; // 全有或全無，resolve 時已落盤；空間不夠丟 MediaStorageFull
+  writeIfAbsent(name, bytes | AsyncIterable): Promise<boolean>; // 沒有同名檔才寫（一步完成），有就回 false、原檔不動
   read(name): Promise<Buffer | null>;  info(name): Promise<{ size, modifiedMs } | null>;
   open(name, range?): ReadableStream;  remove(name);  names();  usage();
   assertRoom(bytes); sweepIncomplete(); clear();
 }
 ```
 
-- 伺服器：`diskMediaFiles()`（預設，行為與原本一樣：`.store-*.tmp` 寫完 sync 再 rename）。瀏覽器版：`worker.ts` 開機時 `useMediaFiles(...)`（和 `useDatabaseSnapshot`、`useJobRunner` 同一種注入方式）。
+- 伺服器：`diskMediaFiles()`（預設，行為與原本一樣：`.store-*.tmp` 寫完 sync 再 rename；`writeIfAbsent` 改用 `link`，名字已被占就失敗，所以共用同一個資料夾的兩個程序也只有一個寫得進去；不支援硬連結的檔案系統退回「先看再 rename」，那種掛載上兩個程序同時寫仍可能互蓋）。瀏覽器版：`worker.ts` 開機時 `useMediaFiles(...)`（和 `useDatabaseSnapshot`、`useJobRunner` 同一種注入方式）。
 - 已遷移到接口的呼叫者：上傳（`storeMedia`）、備份還原（`restoreMediaFile`）、匯入器圖片（同走 `storeMedia`）、`GET /api/media`、完整備份與 Markdown 匯出的 `attachments/`（`archiveStream.addMedia`）、永久刪除（`removeMediaFiles`）、開機清掃、網站發布的媒體檢查與打包、AI 工具的附件讀取。守門：`be-media-files` 登記在 `entrypoints.catalog.json`。
-- **瀏覽器的實作**（`browser/mediaStorage.ts`）：與資料庫副本同一種家——副本在 OPFS 就用 OPFS 目錄 `onden-browser-app/media/`（一個媒體 id 一個檔案，sync access handle 寫入並 `flush()` 後才 resolve），副本在 IndexedDB（或 `?store=indexeddb`）就用 IndexedDB（一個檔案一筆，`durability: "strict"` 的交易 commit 後才 resolve）；OPFS 開不起來退 IndexedDB；都沒有則 `noMediaFiles()`（寫入回「空間不夠」，讀取找不到）。
+- **瀏覽器的實作**（`browser/mediaStorage.ts`）：與資料庫副本同一種家——副本在 OPFS 就用 OPFS 目錄 `onden-browser-app/media/`（一個媒體 id 一個檔案，sync access handle 寫入並 `flush()` 後才 resolve），副本在 IndexedDB（或 `?store=indexeddb`）就用 IndexedDB（一個檔案一筆，`durability: "strict"` 的交易 commit 後才 resolve）；`writeIfAbsent` 在 IndexedDB 用 `add`，在 OPFS 是同名依序先看再寫（檔案只由持有資料庫的那一個 worker 寫）；OPFS 開不起來退 IndexedDB；都沒有則 `noMediaFiles()`（寫入回「空間不夠」，讀取找不到）。
 - **名字**：沿用後端的媒體 id（`<32 位亂數>.<副檔名>`），**不是內容雜湊**。原因：筆記裡存的就是這個 id，且正式版刻意用不可猜的亂數當 key（`mediaStore.opaqueMediaName`，公開讀取不靠登入）；改成內容雜湊會讓兩邊 id 文法不同，備份在兩個版本之間搬不動。代價：同一張圖貼兩次存兩份；朋友規模不處理。
 - **與寫入日誌一致**：上傳在回答頁面之前，檔案已經 `write()` 完成（落盤）；所以「回了網址」＝檔案已在儲存空間。`POST /api/media` **不進日誌**（`journal.ts isJournaled`）：重放會把同一個檔案用新 id 再存一次，而日誌也不該背 16 MiB 的圖。引用這張圖的筆記修改照常進日誌；上傳者紀錄（`media_uploads` 一列）是檔案的附屬資料、不是領域狀態，萬一在副本之前被關頁，那張圖變成「沒有人擁有」的檔案，仍然可讀（`canReadMedia`：未知 id 可讀）。
 - **Hono 的 `bodyLimit`**：worker 替每個請求補 cookie 時把 `Request` 包在 Proxy 裡（`localSession.ts`），而 `bodyLimit` 在沒有 `Content-Length` 時會用 `new Request(c.req.raw, …)` 重建，瀏覽器的 `Request` 不接受 Proxy（`Request with GET/HEAD method cannot have body`）。`Content-Length` 對腳本是禁用標頭，所以 worker 在補 cookie 時一併補上 body 的長度（`fetchAsLocalUser(request, contentLength)`）。這是第 4 批才遇到的第一個大於 `bodyLimit` 的上傳路由。

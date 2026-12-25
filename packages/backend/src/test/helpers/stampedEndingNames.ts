@@ -42,6 +42,7 @@ export const ENDING_NOT_RECEIVING: Record<string, string> = {
   applyStampedPage: "writes one page of a join's snapshot, which is not taken until markJoinDone (wrapped) finishes the join; a join cancelled before that leaves nothing taken",
   cancelJoin: "throws away a join that did not finish: nothing received stays",
   admitSyncNode: "records that a node may send (the pairing step): no data of the sender is written",
+  dropUnfinishedPush: "empties the inbox of the pages of a push that stopped between two requests: nothing of them was taken",
   inboxLeftBehind: "registers who is told that a bundle's inbox was left behind (services/inboxGoOn.ts goOnSoon); writes nothing — the runner then calls resumeChangeBundles (wrapped)",
   rowsPageAlreadyApplied: "reads whether a join applied a rows page under its number; writes nothing",
   markHistoryDone: "records that a join's history part is complete (sync_join only): earlier versions are no units, and no stamp or head is written",

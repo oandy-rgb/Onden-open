@@ -15,6 +15,7 @@
     "test": "node --test test/*.test.mjs",
     "test:smoke": "xvfb-run -a node test/smoke.mjs",
     "test:leaving": "node --test test/leaving.mjs",
+    "test:orphan": "xvfb-run -a node --test test/orphan.mjs",
     "test:firstopen": "node test/firstOpenThenJoin.mjs",
     "typecheck": "tsc --noEmit"
   },

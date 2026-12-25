@@ -54,12 +54,14 @@ describe("離開前詢問", () => {
     assert.equal(named(steps, "asked").length, 1);
     assert.deepEqual(named(steps, "next"), [{ name: "next", windows: 0 }]);
     assert.equal(named(steps, "willQuit").length, 0);
+    assert.deepEqual(named(steps, "settled"), [{ name: "settled", left: true }]);
   });
 
   it("做完就結束的動作（重新開啟、還原）：留下＝不做也不記著；之後一般關視窗不會補做", () => {
     const steps = run("then");
     assert.deepEqual(named(steps, "stayed"), stayedTwice);
     assert.equal(named(steps, "next").length, 0);
+    assert.deepEqual(named(steps, "settled"), [1, 2].map(() => ({ name: "settled", left: false })));
     assert.equal(named(steps, "quit").length, 1);
   });
 });

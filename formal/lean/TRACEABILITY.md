@@ -19,7 +19,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 「合併核心一帶的隨機或窮舉測試」由守門自己找（規則寫在守門檔頭）：`src/test` 底下檔名有 `stamp`、在 `permanentDeleteRef/` 裡、或用到合併核心或它的模擬器（`spine/stampedMerge/`、`helpers/stampedSim/`、`helpers/permanentDeleteRef/`、`helpers/syncSim/`、`helpers/leanDifferential`、`helpers/stampedDbVsModel`）的測試檔，
 其中用了 fast-check、種子亂數（`distSim/rng`）、窮舉器（`stampedSim/exhaustive`、`permanentDeleteRef/explore`）或模擬器的產生器的。新加這樣的測試檔而沒列在第二張表，守門會紅。
 
-統計（守門核對）：定理 65 條：實作端有測試 32 條、未涵蓋 33 條。性質測試 38 個：對應到定理 24 個、模型沒有 14 個。
+統計（守門核對）：定理 65 條：實作端有測試 32 條、未涵蓋 33 條。性質測試 41 個：對應到定理 25 個、模型沒有 16 個。
 
 ## 定理 → 實作端的測試
 
@@ -115,6 +115,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 | `stampedBundle.integration.test.ts` | 兩個資料庫互送修改包：相同、收兩次不變、順序無關、星狀；拒收的情況 | `Onden.convergence_after_exchange`、`Onden.merge_idem_reachable`、`Onden.merge_comm`、`Onden.convergence`；模型沒有：資料庫落地、時鐘、缺號與拒收 |
 | `stampedInbox.integration.test.ts` | 分段收包、中途被殺掉，下次啟動結果和一次收完相同 | 模型沒有：分段收件與中途當掉（傳輸的原子性與存活） |
 | `stampedSawThreeNodes.integration.test.ts` | 三個資料庫隨機寫、隨機兩兩交換，結尾每台的標記與 `saw` 相同 | `Onden.convergence_after_exchange`；模型沒有：外鍵清空的欄位、資料庫落地 |
+| `saveKeepsUndecidedVersion.integration.test.ts` | 一次存檔只結束字在畫面上的版本（migration 325）：三台真路由隨機存檔與交換，打過的字都還在某個版本裡、各台相同 | 模型沒有：Lean 的寫入看過它那台握有的全部；留下某個頭、把它重寫成新的一筆（`saw` 只取代舊的自己）是產品的存檔規則，合併本身的交換、結合由隨機歷史檢查；定理的前提 `sawTrans` 在改名重寫時照字面不成立（`saw` 蓋到舊名字、沒帶上那個版本看過的），所以這裡不引用 `Onden.convergence_after_exchange`，打開 Eg-walker 前要處理 |
 | `stampedHangingRescueUnheld.integration.test.ts` | 掛在筆記上的列（值、卡片位置），刪的人沒握有的進救回（資料庫逐步對模型） | `Onden.received_unseen_is_rescued`；模型沒有：子列放在別的表（模型把子列當成父列的欄位） |
 | `stampedTouchRescueUnheld.integration.test.ts` | 「碰過」（後寫贏）刪的人沒握有的進救回 | `Onden.received_unseen_is_rescued`；模型沒有：後寫贏的欄位在資料庫只存一個 |
 | `stampedDbVsModel.integration.test.ts` | 三台資料庫隨機寫與交換，每一步資料庫＝純函式；兩台模型相同的列，資料庫存的標記列與頭逐欄相同；結尾每台 `storeUnit(readUnit(u))` 不改資料庫 | `Onden.convergence`（在存法上：同一狀態同一存法）；模型沒有：資料庫落地（比的是資料庫與實作的純函式；純函式與 Lean 的對照是 `leanModel.lean.test.ts`） |
@@ -124,6 +125,8 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 | `syncSimulatorMembers.integration.test.ts` | 同上，加上成員與權限 | 模型沒有：權限與成員 |
 | `assertAllRuns.test.ts` | 模擬器的執行包裝：時間上限截斷時會紅並報出跑了幾輪，真的失敗仍帶反例 | 模型沒有：這是模擬器執行方式本身的檢查，不是合併的性質 |
 | `properties/anchorMerge.property.test.ts` | 內文的錨點合併：任何順序、重複都一樣 | 模型沒有：內文與錨點（模型的值是不透明的） |
+| `noteMerge.test.ts` | 段落合併與開關關閉時和原本一樣（隨機） | 模型沒有：內文與段落（模型的值是不透明的） |
+| `noteMergeChaos.integration.test.ts` | 段落合併打開時：舊文字存檔、刪段落、重送、收到一半中斷後，各節點同一份文字、送出的文字都在歷史（隨機） | 模型沒有：內文與段落 |
 | `properties/anchorPath.property.test.ts` | 錨點的狀態不取決於文字走過的路 | 模型沒有：內文與錨點 |
 | `properties/genesisStamps.property.integration.test.ts` | 補標記的 migration：每個單位都有標記、跑兩次不變 | 模型沒有：資料庫的標記表與 migration |
 | `properties/personalStamps.property.integration.test.ts` | 個人資料的寫入：標記表與資料同步 | 模型沒有：資料庫的標記表 |

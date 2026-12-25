@@ -47,9 +47,13 @@ import { sha256Hex } from "../utils.js";
 import { nodeAttributeCommitted, nodeContentCommitted } from "./nodeCommits.js";
 import { readBefore, receivedEventsOf, type EventsBefore, type MergedReads } from "./receivedEvents.js";
 import { encodeSnapshot, type AttributeSnapshot } from "./eventLog/index.js";
+import { notesHistoryMayChange, storedViewsRule } from "./noteMerge/index.js";
 import { refreshShownBodies, shownBlocksOf, shownBodiesOf, shownBodyKinds } from "./shownBody.js";
 import { appendReceivedEvents } from "../spine/receivedEvents.js";
 import { refreshTwinPairs } from "./tasksStore.js";
+import { withEventTransaction } from "../spine/eventTransaction.js";
+import { log } from "../logger.js";
+import { sql } from "kysely";
 
 /** What the derivation reads of a note, before the merge and after it. */
 type NoteState = { live: boolean; space: string | null; hidden: boolean; title: string; slug: string; tag: boolean; markdown: string; parent: string | null; orderKey: string; orderStamp: string };
@@ -253,10 +257,71 @@ function receivedText(workspaceId: string, nodeId: string, title: string, markdo
 // with it may still turn an unresolved view into a merge. Do not replay the write.
 async function afterBases(workspaceId: string, notes: readonly string[]): Promise<void> {
   const kinds = await shownBodyKinds(workspaceId, notes);
-  const waiting = [...kinds].filter(([, kind]) => kind === "needs-decision").map(([id]) => id);
-  if (!waiting.length) return;
-  const resolved = await refreshShownBodies(workspaceId, waiting, "resolve-only");
-  if (!resolved.size) return;
+  await showAgain(workspaceId, [...kinds].filter(([, kind]) => kind === "needs-decision").map(([id]) => id));
+}
+
+// Versions come after the rows, and a view may be worked out from them (services/noteMerge): work those notes out again.
+async function afterHistory(workspaceId: string, notes: readonly string[]): Promise<void> {
+  await showAgain(workspaceId, [...(await shownBodyKinds(workspaceId, notesHistoryMayChange(notes))).keys()]);
+}
+
+/** How many ids of notes with two heads are read at a time. */
+const RECOMPUTE_PAGE = 100;
+
+/**
+ * Every stored view worked out again under this build's merge rule, when that rule asks for it (services/noteMerge storedViewsRule) and no pass under it
+ * has left every note done: noted in sync_node.shown_views_rule (migration 327), so later starts do nothing; a pass with a failed note is not noted, so
+ * the next start tries again. Null when there was nothing to do.
+ * Each view is stored again with what follows from a text that changed (links, paragraph rows, content hooks). No write of a unit, so no version, event
+ * or stamp. Only notes with two or more heads have a view, so the work grows with those, not with the database. Each note is one short transaction under its workspace's event lock, so saves go on
+ * between them; stopped half way, the next pass writes only the rows still different. A note that fails is logged and left as it was.
+ *   const done = await recomputeShownViews();   // done?.changed, done?.failed
+ */
+export async function recomputeShownViews(options: { pageSize?: number; afterNote?: (done: number) => Promise<void> } = {}): Promise<{ notes: number; changed: number; failed: number } | null> {
+  const rule = storedViewsRule();
+  if (rule === null) return null;
+  const node = await db.selectFrom("sync_node").select("shown_views_rule").executeTakeFirst();
+  if (node?.shown_views_rule === rule) return null;
+  const done = await workOutEveryView(options);
+  if (done.failed === 0) await db.updateTable("sync_node").set({ shown_views_rule: rule }).execute();
+  return done;
+}
+
+/** One pass over the notes with two or more heads. */
+async function workOutEveryView(options: { pageSize?: number; afterNote?: (done: number) => Promise<void> } = {}): Promise<{ notes: number; changed: number; failed: number }> {
+  const size = options.pageSize ?? RECOMPUTE_PAGE;
+  const total = { notes: 0, changed: 0, failed: 0 };
+  let after: { workspace_id: string; id: string } | null = null;
+  for (;;) {
+    const page: Array<{ workspace_id: string; id: string }> = (await sql<{ workspace_id: string; id: string }>`
+      SELECT DISTINCT h.workspace_id, h.row_key AS id FROM sync_stamp_heads h
+       WHERE h.table_name = 'content_nodes' AND h.field = 'body'
+         ${after ? sql`AND (h.workspace_id, h.row_key) > (${after.workspace_id}::uuid, ${after.id})` : sql``}
+       ORDER BY h.workspace_id, h.row_key LIMIT ${size}`.execute(db)).rows;
+    for (const { workspace_id, id } of page) {
+      try {
+        total.changed += await withEventTransaction(workspace_id, () => showAgain(workspace_id, [id]));
+      } catch (error) {
+        total.failed++;
+        // the message of an unexpected error can quote the text it was working on: only its kind is logged
+        log.warn("shown-views", "a view could not be worked out again", { noteId: id, error: error instanceof Error ? error.name : typeof error });
+      }
+      total.notes++;
+      await options.afterNote?.(total.notes);
+    }
+    if (page.length < size) return total;
+    after = page.at(-1)!;
+  }
+}
+
+/** Work the views of `waiting` out again; what follows from a text that changed. How many notes show another text. */
+async function showAgain(workspaceId: string, waiting: readonly string[]): Promise<number> {
+  if (!waiting.length) return 0;
+  const before = await shownBodiesOf(workspaceId, waiting);
+  const resolved = await refreshShownBodies(workspaceId, waiting, "changed");
+  // worked out again to the same text: nothing follows (a bundle sent again changes nothing)
+  for (const [id, view] of resolved) if (before.get(id) === view.text) resolved.delete(id);
+  if (!resolved.size) return 0;
   const ids = [...resolved.keys()];
   const { bodies } = await deriveShownText(workspaceId, ids, new Set(ids));
   // A needs-decision view displayed the stored head. Only a different text changes
@@ -266,6 +331,7 @@ async function afterBases(workspaceId: string, notes: readonly string[]): Promis
     const note = bodies.get(id);
     if (note && note.markdown !== view.text) await receivedText(workspaceId, id, note.title, view.text, actor);
   }
+  return resolved.size;
 }
 
 async function deriveShownText(workspaceId: string, derive: readonly string[], bodyChanged: ReadonlySet<string>) {
@@ -286,4 +352,4 @@ async function deriveShownText(workspaceId: string, derive: readonly string[], b
   return { bodies, shown };
 }
 
-setReceivedDerivation({ before, afterBases, after: (prepared, bundle) => after(prepared as Prepared, bundle) });
+setReceivedDerivation({ before, afterBases, afterHistory, after: (prepared, bundle) => after(prepared as Prepared, bundle) });

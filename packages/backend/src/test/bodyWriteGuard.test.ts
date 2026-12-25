@@ -39,6 +39,23 @@ describe("body write guard (D27)", () => {
     expect(offenders).toEqual([]);
   });
 
+  // What a write leaves standing beside a body, and so what the note shows after it, is worked out in one place (migration 325): every writer of the column
+  // goes through applyBodyChange, and nobody else refreshes the projection for a write made here.
+  it("every file that writes a node's columns through applyNodeColumns runs applyBodyChange", () => {
+    const callers = sourceFiles(srcDir).filter((file) => /(?<!function )\bapplyNodeColumns\(/.test(readFileSync(file, "utf8")));
+    expect(callers.length).toBeGreaterThanOrEqual(3);
+    expect(callers.filter((file) => !readFileSync(file, "utf8").includes("applyBodyChange("))).toEqual([]);
+    const setsBody = /\bupdateTable\(\s*["']content_nodes["']\s*\)\s*\.set\(\{[^}]*\bmarkdown\b/;
+    expect('db.updateTable("content_nodes").set({ markdown: text })').toMatch(setsBody);
+    expect(sourceFiles(srcDir).filter((file) => setsBody.test(readFileSync(file, "utf8")))).toEqual([]);
+  });
+
+  it("only the body pipeline, a received bundle and a join refresh the shown text", () => {
+    const callers = sourceFiles(srcDir).filter((file) => /(?<!function )\brefreshShownBodies\(/.test(readFileSync(file, "utf8").replace(/^\s*(\/\/|\*).*$/gm, "")))
+      .map((file) => relative(srcDir, file).split(sep).join("/")).sort();
+    expect(callers).toEqual(["services/bodySideEffects.ts", "services/receivedDerivation.ts", "services/stampedJoin.ts"]);
+  });
+
   it("the scan sees the known body writers", () => {
     const writers = sourceFiles(srcDir)
       .filter((file) => WRITES_BODY.test(readFileSync(file, "utf8")))

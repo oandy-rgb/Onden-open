@@ -1170,7 +1170,12 @@ async function takeBundleHistory(workspaceId: string, history: readonly HistoryI
   if (taken === null || history.length === 0) return { ...NO_HISTORY, heldBack: {} };
   const stored = Object.fromEntries((await snapshotRows<{ origin: string; n: string | null }>(
     `SELECT origin, have ->> $2 AS n FROM sync_origins WHERE workspace_id = $1`, [workspaceId, HISTORY_LABEL])).rows.map((r) => [r.origin, Number(r.n ?? 0)] as const));
-  return writeBundleHistory(workspaceId, history, await notesHeldHere(workspaceId, notesNamedBy(history)), taken, stored, brought);
+  const named = notesNamedBy(history);
+  const written = await writeBundleHistory(workspaceId, history, await notesHeldHere(workspaceId, named), taken, stored, brought);
+  const derivation = receivedDerivation();
+  if (!derivation) throw noDerivation();
+  await deriving("the text shown after receiving its versions", named, () => derivation.afterHistory(workspaceId, named));
+  return written;
 }
 
 /** The refusals of a bundle against what this node holds of its sender and of the origins it names (inside the caller's transaction, before anything of it is written):

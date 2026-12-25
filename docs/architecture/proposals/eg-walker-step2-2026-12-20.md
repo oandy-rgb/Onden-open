@@ -33,6 +33,10 @@
 - 沒有收 `causal-graph.ts`（新的 `vendor/` 要先問業主），因果圖的走訪在引擎裡另寫。
 - 第 3.6 節的衝突層三條檢查與模型規則 R6 的修正沒做（照該節，不擋第 0–4 批）。
 
+### 影子改接段落合併（2026-12-24）
+
+比對的「乙」改成 `services/noteMerge` 打開時的答案（[第 3 步](eg-walker-step3-2026-12-24.md)第 7 節），下面幾節寫的逐字重播與它的原因碼是改接前的做法。
+
 ### 第 1、2 批做了什麼（2026-12-24）
 
 - 程式：`packages/backend/src/services/bodyShadow/`。外面只用三個：存檔裡的 `noteSaveMerge`、背景的 `runBodyShadow`（每分鐘）、`bodyShadowReport`。

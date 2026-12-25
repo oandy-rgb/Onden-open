@@ -69,10 +69,11 @@ function FeaturedCell({ field, value, onAttrSet }: { field: SchemaField; value: 
   const editable = !!onAttrSet;
   // Optimistic local value so the cell updates immediately on commit, before the
   // workspace data round-trips and repopulates node.attrs. Re-syncs if the
-  // upstream value changes (external edit / agent / refresh).
+  // upstream value changes (external edit / agent / refresh), also while the
+  // cell is open: its box keeps what is being typed (useFieldDraft).
   const [local, setLocal] = useState(value);
   const [editing, setEditing] = useState(false);
-  useEffect(() => { if (!editing) setLocal(value); }, [value, editing]);
+  useEffect(() => { setLocal(value); }, [value, editing]);
   // Pressing the cell opens its control (SchemaRow, loaded on first use): the caret goes into it, so a
   // press then typing writes the value. SchemaRow does not focus itself: the tag card shows the same
   // controls open all the time, where taking the focus would be wrong. Only this press-to-open path asks

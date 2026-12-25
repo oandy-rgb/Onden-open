@@ -266,6 +266,8 @@ export const ZH_TW_BOOT: Record<string, string> = {
 
   // ── Command palette (⌘K) ──
   "Create": "建立",
+  "Typed before the new note opened": "新筆記打開前打的字",
+  "This change was rejected": "這筆修改未被接受",
   "Copy this note as Markdown": "複製這篇筆記的 Markdown",
   "Go to Website": "前往網站",
   "Workspace changes": "歷史",

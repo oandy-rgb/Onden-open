@@ -13,6 +13,7 @@ import { startBackend } from "./backendProcess.mjs";
 import { dataLayout, writeSettings } from "./dataLayout.mjs";
 import { createLeaving } from "./leaving.mjs";
 import { shellLocale, shellMessages } from "./messages.mjs";
+import { settleRejoin } from "./rejoin.mjs";
 import { freePort, LOOPBACK } from "./ports.mjs";
 import { InsufficientSpaceError, listBackups, readBuildInfo, restoreFromBackup, stampLabel, startWithSafeUpdate, readVersionStamp } from "./safeUpdate.mjs";
 import { failureDialog, prepareUserDataAt, runStartup } from "./startup.mjs";
@@ -117,7 +118,7 @@ async function boot() {
   const build = readBuildInfo(serverRoot, app.getVersion());
   currentBuild = build;
   // 先補完上次沒做完的更新，再建資料夾、讀金鑰（順序見 startup.mjs）。
-  const { layout, secrets, settings } = prepareUserDataAt(userData, build);
+  const { layout, secrets, settings } = await prepareUserDataAt(userData, build);
   const webPort = await freePort(settings.webPort ?? PREFERRED_PORT);
   if (webPort !== settings.webPort) writeSettings(layout, { ...settings, webPort });
   const backendPort = await freePort();
@@ -307,21 +308,24 @@ async function startAiAnswering(layout, backendPort, webPort) {
   controller.subscribe((status) => mainWindow?.webContents.send(AI_CHANNELS.statusChanged, status));
 }
 
-/** 網頁能請外殼做的 App 動作（preload.cjs 的 `app`）：目前只有「重新開啟 Onden」，給「這台重新加入」用——後端已寫好標記，重開時後端入口先清空這台
- *  （rejoin.mjs）。和 AI 的橋同樣只回應 App 自己的畫面。 @param {number} webPort */
+/** 網頁能請外殼做的 App 動作（preload.cjs 的 `app`）：目前只有「重新開啟 Onden」，給「這台重新加入」用——後端已寫下要求，使用者離開了才記成標記，
+ *  重開時後端入口先清空這台（rejoin.mjs）。回 `{ ok: false }`＝沒有重開，什麼都沒清。和 AI 的橋同樣只回應 App 自己的畫面。 @param {number} webPort */
 function registerAppBridge(webPort) {
   const trustedOrigin = `http://${LOOPBACK}:${webPort}`;
   ipcMain.removeHandler(APP_RELAUNCH_CHANNEL);
   ipcMain.handle(APP_RELAUNCH_CHANNEL, async (event) => {
     if (event.senderFrame !== event.sender.mainFrame || !isTrustedSender(event.senderFrame?.url, trustedOrigin)) throw new Error("bridge: untrusted sender");
     if (quitting) return { ok: false };
-    leaving.leaveThen(async () => {
+    const layout = /** @type {NonNullable<typeof activeLayout>} */ (activeLayout);
+    const left = await leaving.leaveThen(async () => {
       quitting = true;
+      settleRejoin(layout, true);
       await shutdown();
       app.relaunch();
       app.exit(0);
     });
-    return { ok: true };
+    if (!left) settleRejoin(layout, false);
+    return { ok: left };
   });
 }
 /** preload.cjs 的同一個名字。 */

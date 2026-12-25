@@ -1,10 +1,10 @@
 // The Eg-walker shadow mode (services/bodyShadow, migration 322; docs/architecture/proposals/eg-walker-step2-2026-12-20.md §4 batches 1 and 2):
 //   batch 1  every row of the edit log is checked once; a row made wrong on purpose is counted;
-//   batch 2  a save that merged two writers' texts is replayed later: equal where the two ways must agree, different where they are known not to,
-//            every reason it cannot be replayed has its code, and nothing here changes what a save stores or can fail it.
+//   batch 2  a save that merged two writers' texts is worked out later as the paragraph merge would (services/noteMerge, switched on): equal where the two
+//            ways must agree, different where they are known not to, every reason it cannot be has its code, and nothing here changes what a save stores
+//            or can fail it.
 // Each node is a database of its own (helpers/stampedWorld.ts openNode).
 // realPostgresAlso: the save's statement catches its own errors in a PL/pgSQL block, and the recursive walk is run by the server's planner
-import { ChangeSet } from "@codemirror/state";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { pool, q } from "../db.js";
@@ -13,6 +13,7 @@ import { bodyShadowReport, noteSaveMerge, runBodyShadow } from "../services/body
 import { seedFrom } from "./helpers/propsConfig.js";
 import { needsSecondConnection } from "./helpers/pgliteSkips.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
+import { sha256Hex } from "../utils.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { random } from "./helpers/replayHistories.js";
 import { buildSourceWorld, openNode, type SourceWorld } from "./helpers/stampedWorld.js";
@@ -57,32 +58,41 @@ const replayed = async (id: string): Promise<Merge> => {
 
 const BASE = "alpha one\n\nbravo two\n\ncharlie three";
 
-describe.skipIf(!isTestDatabase())("a merged save is replayed beside the merge people see", () => {
+describe.skipIf(!isTestDatabase())("a merged save is set beside what the paragraph merge would give", () => {
   it("edits of different paragraphs: the same text; the save stores what it stored before", async () => {
     await inWorld("shadow-same", async (world) => {
       const id = await merged(world, BASE, BASE.replace("alpha", "ALPHA"), BASE.replace("three", "THREE"));
       expect(await bodyOf(id)).toBe("ALPHA one\n\nbravo two\n\ncharlie THREE");
       expect(await mergesOf(id), "waiting until the background pass").toMatchObject([{ outcome: null, attempts: 0 }]);
-      expect(await replayed(id)).toMatchObject({ outcome: "computed", same: true, same_block: false, jia_conflict: false, source: "derived", jia_unpaired: false, yi_unpaired: false });
+      expect(await replayed(id)).toMatchObject({ outcome: "computed", same: true, same_block: false, jia_conflict: false, source: "paragraph", jia_unpaired: false, yi_unpaired: false });
     });
   }, 300_000);
 
-  it("different sentences of one paragraph: recorded as different, both branches in one paragraph", async () => {
-    await inWorld("shadow-different", async (world) => {
+  it("different sentences of one line: both keep the writer's line, a conflict for both", async () => {
+    await inWorld("shadow-one-line", async (world) => {
       const base = "First sentence here. Second sentence here.\n\nAnother paragraph.";
       const id = await merged(world, base, base.replace("First", "Opening"), base.replace("Second", "Closing"));
       expect(await bodyOf(id), "what people see is the merge as it was").toBe(base.replace("Second", "Closing"));
       const row = await replayed(id);
-      expect(row).toMatchObject({ outcome: "computed", same: false, same_block: true, jia_conflict: true });
-      expect(row.jia_hash).not.toBe(row.yi_hash);
+      expect(row).toMatchObject({ outcome: "computed", same: true, same_block: true, jia_conflict: true, yi_hash: sha256Hex(base.replace("Second", "Closing")) });
     });
   }, 300_000);
 
-  it("fences: a result left open by the replay is counted for it and not for the merge", async () => {
+  it("different lines of one paragraph: merged by lines, a conflict by paragraphs, recorded as different", async () => {
+    await inWorld("shadow-different", async (world) => {
+      const base = "first line\nsecond line\n\nAnother paragraph.";
+      const id = await merged(world, base, base.replace("first", "FIRST"), base.replace("second", "SECOND"));
+      expect(await bodyOf(id)).toBe("FIRST line\nSECOND line\n\nAnother paragraph.");
+      const row = await replayed(id);
+      expect(row).toMatchObject({ outcome: "computed", same: false, same_block: true, jia_conflict: false,
+        jia_hash: sha256Hex("FIRST line\nSECOND line\n\nAnother paragraph."), yi_hash: sha256Hex(base.replace("second", "SECOND")) });
+    });
+  }, 300_000);
+
+  it("a code block two writers fenced differently: the paragraph merge takes one writer's block whole", async () => {
     await inWorld("shadow-fences", async (world) => {
-      const base = "```\ncode\n```";
-      const id = await merged(world, base, "~~~\ncode\n~~~", "````\ncode\n````");
-      expect(await replayed(id)).toMatchObject({ outcome: "computed", jia_unpaired: false, yi_unpaired: true });
+      const id = await merged(world, "```\ncode\n```", "~~~\ncode\n~~~", "````\ncode\n````");
+      expect(await replayed(id)).toMatchObject({ outcome: "computed", same_block: true, jia_unpaired: false, yi_unpaired: false, yi_hash: sha256Hex("````\ncode\n````") });
     });
   }, 300_000);
 
@@ -113,8 +123,8 @@ describe.skipIf(!isTestDatabase())("a merged save is replayed beside the merge p
   }, 300_000);
 });
 
-describe.skipIf(!isTestDatabase())("why a merge cannot be replayed, one code each", () => {
-  it("parent_latest, parent_guessed, merged_on_path, not_saved; a merged version at the start is no obstacle", async () => {
+describe.skipIf(!isTestDatabase())("why a merge cannot be compared, one code each", () => {
+  it("parent_latest, by_lines, not_saved; a save needs only its three texts, so what the edit log cannot replay is compared all the same", async () => {
     await inWorld("shadow-reasons", async (world) => {
       const latest = await merged(world, BASE, BASE.replace("alpha", "ALPHA"), BASE.replace("three", "THREE"));
       await save(world, latest, `${BASE}\n\nnew`, "a text no version ever held");
@@ -126,18 +136,23 @@ describe.skipIf(!isTestDatabase())("why a merge cannot be replayed, one code eac
       await save(world, guessed, BASE);
       await save(world, guessed, BASE.replace("alpha", "ALPHA"));
       await save(world, guessed, BASE.replace("three", "THREE"), BASE);
-      expect((await replayed(guessed)).outcome).toBe("parent_guessed");
+      expect((await replayed(guessed)).outcome).toBe("computed");
 
       const onPath = await merged(world, BASE, BASE.replace("alpha", "ALPHA"), BASE.replace("three", "THREE"));
       const mergedText = await bodyOf(onPath);
       await save(world, onPath, BASE.replace("bravo", "BRAVO"), BASE);
-      expect((await replayed(onPath)).outcome).toBe("merged_on_path");
-      // made ON a merged version: that version's whole text is where the replay starts
+      // the server's text is itself a merge: nothing is replayed through it
+      expect((await replayed(onPath))).toMatchObject({ outcome: "computed", same: true });
+      // made ON a merged version
       const after = await bodyOf(onPath);
       await save(world, onPath, after.replace("one", "ONE"));
       await save(world, onPath, after.replace("two", "TWO"), after);
       expect(mergedText).not.toBe(after);
       expect((await replayed(onPath)).outcome).toBe("computed");
+
+      // a moved paragraph: the paragraph merge does not answer, so people would get the lines' merge
+      const moved = await merged(world, BASE, BASE.replace("charlie", "CHARLIE"), "bravo two\n\nalpha one\n\ncharlie three");
+      expect(await replayed(moved)).toMatchObject({ outcome: "by_lines", same: null, yi_hash: null });
 
       // the merge stores nothing only when the note's history already holds the text sent (else that text is kept as a version: nodeUpdate.ts)
       const same = await newNote(world, BASE);
@@ -148,15 +163,16 @@ describe.skipIf(!isTestDatabase())("why a merge cannot be replayed, one code eac
     });
   }, 300_000);
 
-  it("a conflict the writer won whole leaves a version off the chain: a later merge from it is merged_on_path", async () => {
+  it("a conflict the writer won whole says `merged` in the edit log, and a later merge from the text is compared", async () => {
     await inWorld("shadow-jumped", async (world) => {
       const base = "alpha one\n\nbravo two";
       const id = await newNote(world, base);
       const first = base.replace("one", "FIRST");
       await save(world, id, first);
       await save(world, id, base.replace("one", "SECOND"), base); // the same line, from the older text: stored as sent
+      expect((await q<{ lands: string }>(`SELECT e.lands FROM note_body_edits e JOIN note_versions v USING (note_id, version_key) JOIN blobs b ON b.hash = v.content_hash WHERE e.note_id = $1 AND b.content = $2`, [id, base.replace("one", "SECOND")])).rows[0]!.lands).toBe("merged");
       await save(world, id, first.replace("two", "TWO"), first);
-      expect((await replayed(id)).outcome).toBe("merged_on_path");
+      expect((await replayed(id)).outcome).toBe("computed");
     });
   }, 300_000);
 
@@ -169,33 +185,24 @@ describe.skipIf(!isTestDatabase())("why a merge cannot be replayed, one code eac
     });
   }, 300_000);
 
-  it("chain_broken, edit_unsound, error, too_large; a restart takes a waiting one up once more", async () => {
+  it("chain_broken, edit_unsound, error; a restart takes a waiting one up once more", async () => {
     await inWorld("shadow-broken", async (world) => {
       const make = () => merged(world, BASE, BASE.replace("alpha", "ALPHA"), BASE.replace("three", "THREE"));
-      /** The version the server held: the latest one holding that text. */
-      const headOf = async (id: string) => (await q<{ version_key: string }>(
-        `SELECT version_key FROM note_versions WHERE note_id = $1 AND content_hash = $2`, [id, (await mergesOf(id))[0]!.head_hash])).rows[0]!.version_key;
+      /** The writer's version: the one the merged save made. */
+      const writerOf = async (id: string) => (await mergesOf(id))[0]!.writer_key!;
 
       const chain = await make();
-      await q(`DELETE FROM note_body_edits WHERE version_key = $1 AND note_id = $2`, [await headOf(chain), chain]);
+      await q(`DELETE FROM note_body_edits WHERE version_key = $1 AND note_id = $2`, [await writerOf(chain), chain]);
       const unsound = await make();
-      await q(`UPDATE note_body_edits SET ops = '[[0,0,"z"]]'::jsonb WHERE version_key = $1 AND note_id = $2`, [await headOf(unsound), unsound]);
+      await q(`UPDATE note_body_edits SET ops = '[[9999,0,"z"]]'::jsonb WHERE version_key = $1 AND note_id = $2`, [await writerOf(unsound), unsound]);
       const broken = await make();
-      await q(`UPDATE note_body_edits SET ops = '{}'::jsonb WHERE version_key = $1 AND note_id = $2`, [await headOf(broken), broken]);
+      await q(`UPDATE note_body_edits SET ops = '{}'::jsonb WHERE version_key = $1 AND note_id = $2`, [await writerOf(broken), broken]);
       await runBodyShadow();
       expect((await mergesOf(chain))[0]!.outcome).toBe("chain_broken");
       expect((await mergesOf(unsound))[0]!.outcome).toBe("edit_unsound");
       expect((await mergesOf(broken))[0]!.outcome).toBe("error");
 
-      const long = "ab".repeat(6_100);
-      const big = await newNote(world, `${long}\n\ntail`);
-      const changes = ChangeSet.of(Array.from({ length: 6_100 }, (_, i) => ({ from: 2 * i + 1, insert: "x" })), long.length + 6);
-      const server = `${"axb".repeat(6_100)}\n\ntail`;
-      await save(world, big, server, `${long}\n\ntail`, { body_change: { changes: changes.toJSON(), device: "test-device" } });
-      await save(world, big, `${long}\n\ntail end`, `${long}\n\ntail`);
-      expect((await replayed(big)).outcome).toBe("too_large");
-
-      // the process went down while it was being replayed: run again once, then given up
+      // the process went down while it was being worked on: run again once, then given up
       const again = await make();
       const never = await make();
       await q(`UPDATE body_shadow_merges SET attempts = 1 WHERE note_id = $1`, [again]);
@@ -267,7 +274,12 @@ describe.skipIf(!isTestDatabase())("the shadow mode never touches the save, coun
       expect(report).not.toContain(secret);
       expect(report).toContain("存檔合併 1 次");
       expect(report).toContain("甲乙相同 1 次");
-      expect(report).toContain("source = derived");
+      // a row of the character-by-character replay (its `source` says how the edits were made) answers another question: not counted with these
+      await q(`INSERT INTO body_shadow_merges (note_id, writer_key, base_hash, head_hash, jia_conflict, outcome, same, source) VALUES ($1, 'old', 'x', 'y', false, 'computed', true, 'derived')`, [id]);
+      const mixed = await bodyShadowReport();
+      expect(mixed).toContain("存檔合併 1 次");
+      expect(mixed).toContain("算的 1 次，不列入上面");
+      await q(`DELETE FROM body_shadow_merges WHERE note_id = $1 AND writer_key = 'old'`, [id]);
 
       await world.call("DELETE", `/api/nodes/${id}`);
       await world.call("POST", `/api/nodes/${id}/purge`, { expected_ids: [id] });

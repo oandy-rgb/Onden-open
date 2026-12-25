@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { dataLayout, ensureDataDirs } from "../src/dataLayout.mjs";
-import { clearForRejoinIfAsked, REJOIN_MARKER } from "../src/rejoin.mjs";
+import { clearForRejoinIfAsked, REJOIN_ASKED, REJOIN_MARKER, settleRejoin } from "../src/rejoin.mjs";
 import { listBackups, pruneBackups } from "../src/safeUpdate.mjs";
 
 const dirs = [];
@@ -104,5 +104,36 @@ describe("clearing this computer to join again", () => {
     assert.notEqual(second?.backup, first?.backup);
     assert.equal(readFileSync(join(layout.backups, second.backup, "pgdata", "notes"), "utf8"), "the joined database");
     assert.equal(listBackups(layout).length, 2);
+  });
+});
+
+describe("settling the request after the shell asked to leave (settleRejoin)", () => {
+  const request = (layout) => writeFileSync(join(layout.root, REJOIN_ASKED), "{}");
+
+  it("a request alone clears nothing", () => {
+    const layout = freshLayout();
+    request(layout);
+    assert.equal(clearForRejoinIfAsked(layout), null);
+  });
+
+  it("stayed: the request is dropped and nothing is cleared at the next start", () => {
+    const layout = freshLayout();
+    request(layout);
+    settleRejoin(layout, false);
+    assert.equal(existsSync(join(layout.root, REJOIN_ASKED)), false);
+    assert.equal(clearForRejoinIfAsked(layout), null);
+  });
+
+  it("left: the next start clears this computer", () => {
+    const layout = freshLayout();
+    request(layout);
+    settleRejoin(layout, true);
+    assert.ok(clearForRejoinIfAsked(layout));
+  });
+
+  it("without a request nothing is written", () => {
+    const layout = freshLayout();
+    settleRejoin(layout, true);
+    assert.equal(existsSync(join(layout.root, REJOIN_MARKER)), false);
   });
 });

@@ -5,9 +5,10 @@
 // page polls (GET …/jobs/:id). A big restore takes minutes; a request that
 // waited for it would hit the proxy's timeout while the restore went on.
 //
-// One job per upload. The upload id is the restore's idempotency key, so a
-// retry of apply (a lost 202, a double click) finds the job — running, done
-// with its report, or failed — instead of an upload already discarded. A job
+// One job per upload, so a retry of apply (a lost 202, a double click) finds
+// the job — running, done with its report, or failed — instead of an upload
+// already discarded. The restore itself runs under its own operation key
+// (spine/idempotency.ts), never the request's. A job
 // that failed before anything committed may be started again from the same
 // upload; one that committed (and was undone, or left for History) may not.
 //
@@ -28,6 +29,7 @@ import { sql } from "kysely";
 import { q, withBulkWrites } from "../db.js";
 import { db } from "../dbKysely.js";
 import { log } from "../logger.js";
+import { startAfterRequest } from "../backgroundJobs.js";
 import type { ActorCtx } from "../types.js";
 import { AuthorityError, IdempotentReplay } from "../spine/mutate.js";
 import { ScopeError } from "../spine/toolScope.js";
@@ -119,7 +121,7 @@ export async function startRestoreJob(
   const job: RestoreJob = { ...row, retryable: false };
   holdUpload(uploadId);
   // A restore makes every note of the backup, one transaction after another (db.ts withBulkWrites).
-  void withBulkWrites(() => runJob(job.id, actor, workspaceId, reader, uploadId, spaceId, mode, parentNote));
+  startAfterRequest(() => withBulkWrites(() => runJob(job.id, actor, workspaceId, reader, uploadId, spaceId, mode, parentNote)));
   return { job, started: true };
 }
 

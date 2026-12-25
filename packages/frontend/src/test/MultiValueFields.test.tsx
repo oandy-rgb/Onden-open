@@ -100,3 +100,39 @@ describe("Logseq 2.0.2 cross-check: pickers keep what is stored", () => {
     expect(screen.getByRole("button", { name: "archived" })).toHaveAttribute("aria-pressed", "true");
   });
 });
+
+describe("editing the same entry twice without leaving the panel", () => {
+  const authors: SchemaField = { name: "authors", type: "text" };
+
+  it("the second save replaces that entry again instead of adding one", async () => {
+    const saved: string[] = [];
+    render(<Row field={authors} initial={'["ann","bob","cat"]'} saved={saved} />);
+    const box = screen.getByDisplayValue("cat");
+    await userEvent.type(box, "1{Enter}");
+    await waitFor(() => expect(saved.at(-1)).toBe('["ann","bob","cat1"]'));
+    await userEvent.type(screen.getByDisplayValue("cat1"), "2{Enter}");
+    await waitFor(() => expect(saved.at(-1)).toBe('["ann","bob","cat12"]'));
+  });
+});
+
+describe("editing a media list entry again before the first save has answered", () => {
+  const covers: SchemaField = { name: "covers", type: "media", cardinality: "many" };
+
+  /** The value shows at once (the optimistic write); the server's answer never comes. */
+  function Unanswered({ saved }: { saved: string[] }) {
+    const [value, setValue] = useState('["ann","bob","cat"]');
+    return (
+      <SchemaRow field={covers} value={value} allNodes={allNodes}
+        onSave={(next) => { saved.push(next); setValue(next); return new Promise<void>(() => {}); }} />
+    );
+  }
+
+  it("the second save replaces that entry instead of adding one", async () => {
+    const saved: string[] = [];
+    render(<Unanswered saved={saved} />);
+    await userEvent.type(screen.getByDisplayValue("cat"), "1{Enter}");
+    await waitFor(() => expect(saved.at(-1)).toBe('["ann","bob","cat1"]'));
+    await userEvent.type(screen.getByDisplayValue("cat1"), "2{Enter}");
+    await waitFor(() => expect(saved.at(-1)).toBe('["ann","bob","cat12"]'));
+  });
+});

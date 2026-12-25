@@ -3,7 +3,7 @@
 // ends the pool on SIGTERM, as the desktop's packages/desktop/src/serverEntry.mjs does for a device.
 // RESTORED FROM A BACKUP: with ONDEN_TEST_RENEW_AFTER_RESTORE set to the path of scripts/lib/renewNodeId.sql, the database takes a new node id before the
 // backend loads, the one rule every restore follows (scripts/restore.sh on a server, packages/desktop/src/nodeRenewal.mjs on a desktop).
-//   fork("src/test/helpers/peerCentreEntry.ts", [], { cwd: backendDir, env, execArgv: ["--import", tsx] })
+//   fork("src/test/helpers/peerCentreEntry.ts", [], { cwd: process.cwd(), env, execArgv: ["--import", tsx] })
 import { readFileSync } from "node:fs";
 
 const db = await import("../../db.js");

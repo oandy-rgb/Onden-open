@@ -32,6 +32,7 @@ const zh = {
   renewalRefused: ["這份還原回來的資料，沒辦法換成新的身分", "這份資料是 2026 年 11 月中旬或更早的 Onden 做的。換不了新身分的話，之後和你的其他裝置同步時，可能和還原前寫過的修改混在一起。你的資料沒有被更動。可以結束，改用較新的備份；或照樣開啟——之後要和其他裝置同步前，得先重新加入。"],
   quitButton: "結束",
   openAnyway: "直接開啟現有資料",
+  dataInUse: ["另一個 Onden 背景程式還開著你的資料", "它沒有回應，所以這次沒有打開，資料沒有被更動。請重新開機後再開啟 Onden。"],
   startFailed: ["Onden 無法啟動", "請重新開啟 Onden；如果還是不行，請按「複製診斷資訊」回報給開發者。"],
   restoreNoSpace: ["磁碟空間不足，沒有還原", "還原前要先另存目前的資料，空間不夠。請清出空間後再試；你的資料沒有被更動。"],
   /** @param {number} needed @param {number} free */
@@ -74,6 +75,7 @@ const en = {
   renewalRefused: ["This restored data can't take a new identity", "It was made by a version of Onden from mid-November 2026 or earlier. Without a new identity, syncing with your other devices later could mix it up with changes made before the restore. Your data was not changed. You can quit and use a newer backup, or open it anyway; before syncing with your other devices you will then need to add this one again."],
   quitButton: "Quit",
   openAnyway: "Open my current data",
+  dataInUse: ["Another Onden background process still has your data open", "It is not responding, so Onden did not open your data and nothing was changed. Please restart your computer, then open Onden again."],
   startFailed: ["Onden can't start", "Please open Onden again. If it still doesn't start, press \"Copy diagnostics\" and send them to the developer."],
   restoreNoSpace: ["Not enough disk space, so nothing was restored", "Onden saves your current data before restoring, and there isn't room. Free up some space and try again; your data was not changed."],
   noSpace: (needed, free) => ["Not enough disk space, so Onden was not updated", `Onden backs up your data before updating, which needs about ${formatBytes(needed)}; only ${formatBytes(free)} is free. Free up some space and open Onden again. Your data was not changed.`],

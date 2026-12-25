@@ -56,7 +56,7 @@ describe.skipIf(!isTestDatabase())("the ways back between the owner's devices, t
     const env: NodeJS.ProcessEnv = { ...centreEnv, ONDEN_DB_DRIVER: "pglite", ONDEN_PGLITE_DIR: folder, ...(restored ? { ONDEN_TEST_RENEW_AFTER_RESTORE: renewalSql } : {}) };
     delete env.ONDEN_PGLITE_SNAPSHOT; // this run's migrated template: a centre here starts from its own folder
     const log: string[] = [];
-    const proc = fork(join(here, "helpers/peerCentreEntry.ts"), [], { cwd: backendDir, env, execArgv: ["--import", tsx], stdio: ["ignore", "pipe", "pipe", "ipc"] });
+    const proc = fork(join(here, "helpers/peerCentreEntry.ts"), [], { cwd: process.cwd(), env, execArgv: ["--import", tsx], stdio: ["ignore", "pipe", "pipe", "ipc"] });
     proc.stdout!.on("data", (x: Buffer) => log.push(String(x))); proc.stderr!.on("data", (x: Buffer) => log.push(String(x)));
     procs.push(proc);
     centreProc = { proc, log };

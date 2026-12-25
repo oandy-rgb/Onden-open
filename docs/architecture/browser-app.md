@@ -30,6 +30,7 @@
 | `backend/src/browser/worker.ts` | Worker 入口：開機（開庫、遷移、本機登入、範例筆記）、訊息、回應。所有請求與週期工作都經 `queue` |
 | `backend/src/browser/env.ts`、`hostSetup.ts` | 在 import `db.ts` 之前設環境（`setEnvironment`）、裝串行 context provider、遷移來源、週期工作的佇列 |
 | `backend/src/browser/queue.ts` | 串行佇列：請求、週期工作、存檔一次只跑一個（可攜後端 §3 的前提） |
+| `backend/src/browser/hostQueue.ts` | 佇列加上「請求啟動的工作」（`startAfterRequest`）：收著，請求結束後在同一個佇列工作裡做 |
 | `backend/src/browser/saveLoop.ts`、`snapshotStore.ts`、`databaseFiles.ts`、`fileFormats.ts` | 何時存、存到哪、存什麼（只存改過的位元組；§4） |
 | `backend/src/browser/localSession.ts` | 單一本機使用者：worker 自己登入，替每個請求補 session cookie |
 | `backend/src/browser/sampleNotes.ts` | 範例筆記與「清掉」（筆記永久刪除；標籤放進垃圾桶：App 從不永久刪除標籤定義） |

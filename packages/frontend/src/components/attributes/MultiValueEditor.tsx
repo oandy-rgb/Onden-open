@@ -9,8 +9,9 @@ import { runBackgroundWrite } from "../../lib/data";
 // machinery via a single-value sub-field), plus a "+" to append. Save fires
 // the JSON-serialised array back as a single attribute write.
 
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { attributeValues, encodeValues } from "@onden/markdown";
+import { replaceListItem } from "./replaceListItem";
 import { Plus, X } from "lucide-react";
 import type { ContentNode, SchemaField } from "../../lib/api";
 import { SchemaRow } from "./SchemaRow";
@@ -31,6 +32,10 @@ export function MultiValueEditor({
   // isn't blown away by a parse error.
   const items = useMemo<string[]>(() => attributeValues(value), [value]);
 
+  // A box keeps the save it had when typing began, so that save reads the list as it is when it runs: another device's
+  // changes to the other entries are not written back to what they were.
+  const latest = useRef(items);
+  latest.current = items;
   const writeBack = (next: string[]) => onSave(encodeValues(next));
 
   const singleField: SchemaField = { ...field, cardinality: "one" };
@@ -47,7 +52,9 @@ export function MultiValueEditor({
               field={singleField}
               value={item}
               allNodes={allNodes}
-              onSave={(next) => writeBack(items.map((it, i) => i === idx ? String(next) : it))}
+              // A typed box says which text this edit started from: that is the entry to replace, even when the box
+              // still has the save it got before an earlier, unanswered edit of the same entry.
+              onSave={(next, base) => writeBack(replaceListItem(latest.current, idx, base ?? item, String(next)))}
             />
           </div>
           <Pressable

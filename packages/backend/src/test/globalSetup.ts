@@ -1,5 +1,6 @@
-// Vitest globalSetup: prints the shuffle seed and prepares the ONE shared test
-// database every integration file runs against.
+// Vitest globalSetup: prints the shuffle seed and prepares the shared test
+// database every integration file runs against (with several workers on a real
+// Postgres, one copy of it for each: helpers/workerDatabase.ts).
 //
 // The integration files share a single database on purpose (closer to prod,
 // where other people's data always exists): each test makes its own actors,
@@ -23,6 +24,7 @@ import { databaseName, isTestDatabase } from "./helpers/testDatabase.js";
 import { buildDatabase } from "./helpers/databaseBuild.js";
 import { dropNodeDatabases, runId } from "./helpers/distSim/nodeDatabaseNames.js";
 import { readDefinitions } from "./helpers/dbDefinitions.js";
+import { createWorkerDatabases, dropWorkerDatabases } from "./helpers/workerDatabase.js";
 
 
 // Snapshot databases other work relies on: never drop or rebuild them.
@@ -96,7 +98,11 @@ export default async function setup(project: TestProject): Promise<() => void> {
   mkdirSync(templateDir());
   for (const key of ["TMPDIR", "TMP", "TEMP"]) process.env[key] = runTmp;
   await prepare(project);
+  const keep = process.env.ONDEN_TEST_DB_KEEP === "1";
+  const workers = process.env.ONDEN_DB_DRIVER === "pglite" || !isTestDatabase() ? 1 : project.config.maxWorkers;
+  await createWorkerDatabases(workers, keep);
   return async () => {
+    await dropWorkerDatabases(workers, keep);
     await dropNodeDatabasesOfThisRun();
     checkTempLeftovers();
   };

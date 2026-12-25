@@ -3,6 +3,8 @@ import type { OfflineQueueFailedDetail, WriteMethod } from "./writeQueue";
 import { onPageHide, warnBeforeLeaving } from "../pageHide";
 import { onAppResume } from "../appResume";
 import { randomUUID } from "../uuid";
+import { t } from "../i18n";
+import { untitledTitle } from "../noteLabel";
 import { getRejectedWrites, rejectPendingWrite, storeRejectedWrite, dismissRejectedWrite, type RejectedWrite, type PendingWrite } from "../localDb";
 import { WriteStorageError, markRecoveryEntryShown } from "./writeErrors";
 import { targetIds, targetsEntity, type WriteTarget } from "../pendingWriteTargets";
@@ -386,6 +388,26 @@ export async function preserveDirectRejection(request: OfflineQueueFailedDetail 
   catch (cause) { throw new WriteStorageError(cause); }
   confirmRecoveredWrite(request.idemKey);
   await keepOnlyNewest(row);
+}
+
+/** Words typed for a note that does not have them (lib/typingHold): a recovery copy of their own, as its title. Stored
+ *  in browser storage before this returns (the page may be on its way out). A refused create's own copy, when it holds
+ *  only the app's placeholder title, is replaced by this one. `drop` removes this copy. */
+export function keepNewNoteWords(words: string, why: "refused" | "left"): { saved: Promise<void>; drop(): Promise<void> } {
+  const body = JSON.stringify({ title: words });
+  const empty = why === "refused" ? getRecoveryWrites().find((write) => write.method === "POST" && write.path === "/api/nodes"
+    && write.rejection !== undefined && write.text === untitledTitle()) : undefined;
+  const reason = empty?.rejection ?? (why === "refused" ? t("This change was rejected") : t("Typed before the new note opened"));
+  const saved = preserveDirectRejection({ method: "POST", path: "/api/nodes", body, idemKey: randomUUID() }, reason)
+    .then(() => (empty ? removeRecoveryWrite(empty.id) : undefined));
+  return {
+    saved,
+    async drop() {
+      await saved.catch(() => {}); // reported by the caller
+      const mine = getRecoveryWrites().find((write) => write.path === "/api/nodes" && write.body === body && write.rejection === reason);
+      if (mine) await removeRecoveryWrite(mine.id);
+    },
+  };
 }
 
 /** Keeps `writes` in memory, and in browser storage when it takes them: true when it did. */

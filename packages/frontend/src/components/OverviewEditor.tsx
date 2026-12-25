@@ -683,7 +683,7 @@ export default function OverviewEditor({
                   the row does not change width while typing. aria-live: screen
                   readers hear problems, not every save. */}
               <span className="obsidian-save-notice" aria-live="polite">
-                {saveNotice === "rejected" ? (
+                {saveNotice === "rejected" && canEdit ? (
                   <Pressable className="obsidian-save-button rejected tap-target" onClick={onSave}>{t("Retry saving")}</Pressable>
                 ) : saveNotice === "queued" ? (
                   <span className="obsidian-save-state">{t("Waiting to sync")}</span>
@@ -698,6 +698,7 @@ export default function OverviewEditor({
           <div className="note-heading" onBlur={titleRename.settled}>
             <NoteTitleField
               fieldRef={titleInputRef}
+              noteId={node?.id}
               layout={phone}
               value={titleDraft}
               readOnly={!canEdit}

@@ -25,7 +25,6 @@ import { NO_OWN_SHELL_CASE, SHELL_CASES } from "./helpers/stampedShellCases.js";
 
 const run = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
-const backendDir = resolve(here, "../..");
 const worker = resolve(here, "helpers/stampedTwoProcessWorker.ts");
 
 const onPglite = process.env.ONDEN_DB_DRIVER === "pglite";
@@ -54,7 +53,7 @@ async function worked(database: string, args: string[], persistIn?: string): Pro
   }
   else env.DATABASE_URL = urlOf(database);
   if (!persistIn) { /* in memory: nothing to keep */ }
-  try { await run("npx", ["tsx", worker, ...args], { cwd: backendDir, env, maxBuffer: 64 * 1024 * 1024, timeout: 280_000 }); }
+  try { await run("npx", ["tsx", worker, ...args], { cwd: process.cwd(), env, maxBuffer: 64 * 1024 * 1024, timeout: 280_000 }); }
   catch (e) { throw new Error(`the worker (${args[0]}) failed: ${(e as { stderr?: string }).stderr ?? e}`); }
 }
 

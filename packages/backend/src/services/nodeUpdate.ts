@@ -20,7 +20,8 @@ import { withEventTransaction } from "../spine/eventTransaction.js";
 import { withIdempotencyClaim } from "../spine/idempotency.js";
 import { canReadNode } from "./readPolicy.js";
 import { slugForTitle } from "./nodes.js";
-import { makeInversePatch, mergeBody, bodyConflictPayload, type BodyConflict } from "./eventLog/index.js";
+import { makeInversePatch, bodyConflictPayload, type BodyConflict } from "./eventLog/index.js";
+import { mergeSavedText } from "./noteMerge/index.js";
 import { putBlob } from "./blobs.js";
 import { bodyTextNotInHistory, eventOfVersion, hasVersionList, loadBodyVersion, recordVersion } from "../spine/noteVersions.js";
 import { endHeadsOverStoredValue } from "../spine/noteConflicts.js";
@@ -411,8 +412,8 @@ async function saveNodeChange(
     if (!current.rows[0]) throw new NodeUpdateError("node not found", 404);
     const stored = await withViews(workspaceId, current.rows[0]);
     // The body a save replaces is the text the note SHOWS (services/shownBody.ts): while its body holds two heads, their merge. The editor loaded that text, so
-    // the merge base, the no-op test and the undo patch compare against it, and the save is an ordinary write that has seen every head (the heads end). The
-    // anchors were measured on the stored body (the winning head): a save over a merged view places them on the shown text first (applyBodyChange below).
+    // the merge base, the no-op test and the undo patch compare against it, and the save is an ordinary write: the heads whose words
+    // were in that text end, the others stay (migration 325). The anchors were measured on the stored body (the winning head): a save over a merged view places them on the shown text first (applyBodyChange below).
     const storedBody = (stored.markdown as string) ?? "";
     const oldRow: StoredNode = { ...stored, markdown: (await shownBodiesOf(workspaceId, [id])).get(id) ?? storedBody };
     // Placed now, while the heads they are worked out from still stand: this save ends them, and once it has, the unit no longer gives the shown text back.
@@ -482,6 +483,8 @@ async function saveNodeChange(
     let bodyConflicts: BodyConflict[] = [];
     // The text the writer sent, when the merge below stores another one: the edit log keeps the writer's edit as made (services/bodyEdits.ts).
     let writerSent: string | undefined;
+    // The server held newer text than the writer's base: a server merge whatever it gave, and the edit log says so (also the writer's text winning whole).
+    const overNewer = "markdown" in nodeInput && baseMarkdown !== undefined && oldBody !== baseMarkdown;
     // Both sides changed the text: the shadow mode replays this merge later (services/bodyShadow). An undo or a restore is not counted.
     let shadowed: Omit<Parameters<typeof noteSaveMerge>[1], "writerKey"> | null = null;
     if (
@@ -491,9 +494,8 @@ async function saveNodeChange(
       const bothWrote = newBody !== baseMarkdown && record.eventType === "NODE_UPDATED";
       // incoming === base (a title-only save re-sends the body it started
       // from) merges to the server's body: skipping it wrote the stale body back.
-      const { merged, conflicts } = record.keepOnConflict === "current"
-        ? mergeBody(baseMarkdown, oldBody, newBody)
-        : mergeBody(baseMarkdown, newBody, oldBody);
+      const { merged, conflicts } = mergeSavedText(baseMarkdown, newBody, oldBody,
+        { by: record.eventType === "NODE_UPDATED" ? "person" : "restore", keep: record.keepOnConflict });
       if (record.onConflict === "refuse" && conflicts.length > 0) throw new BodyConflictError(conflicts);
       if (merged !== newBody) writerSent = newBody;
       newBody = merged;
@@ -644,6 +646,7 @@ async function saveNodeChange(
             // the edit log (services/bodyEdits.ts): the text the editor started from, and what it sent when the merge above stored another text
             ...("markdown" in nodeInput && baseMarkdown !== undefined ? { baseMarkdown, ...(record.basedOnVersion !== undefined ? { basedOnVersion: record.basedOnVersion } : {}) } : {}),
             ...(writerSent !== undefined ? { intendedMarkdown: writerSent } : {}),
+            ...(overNewer ? { overNewer } : {}),
             renamed: updated.title !== oldRow.title || updated.slug !== oldRow.slug,
             cascadeLabel: record.cascadeLabel, backupPrefix: record.backupPrefix,
             ...(record.deriveInTransaction !== undefined ? { deriveInTransaction: record.deriveInTransaction } : {}),

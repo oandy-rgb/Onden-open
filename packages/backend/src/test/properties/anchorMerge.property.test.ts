@@ -2,14 +2,16 @@
 // step 3). The same algebra the unit merge claims (stampedMergeAlgebra.test.ts), on random notes: every order of the heads and any of them twice give the same anchor rows,
 // byte for byte; the function is pure and leaves its inputs as they were; with one side unchanged the result is the other side's anchors unchanged; and when ONE head's
 // text wins outright its anchors are taken as they are, without moving anything. DB-free. Run count and seed: helpers/propsConfig.ts.
+import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
+import { NODE_MARKDOWN_MAX } from "@onden/markdown";
 import { dice } from "../../services/blockAnchors/similarity.js";
 import { mergeBody } from "../../services/eventLog/bodyMergeMoves.js";
 import { canonical, type Cell } from "../../spine/stampedMerge/unit.js";
 import { anchorsOfVersion, resolveBodyAnchors, type AnchorFact } from "../../spine/stampedMerge/body.js";
 import { mergeAnchors, type BodyVersion, type MoveAnchorsFn } from "../../spine/stampedMerge/anchorMerge.js";
-import { chooseAnchorHead, parseAnchorUnit } from "../../spine/stampedMerge/anchorUnit.js";
+import { chooseAnchorHead, parseAnchorUnit, usableFact } from "../../spine/stampedMerge/anchorUnit.js";
 /** spine/stampedMerge/anchorUnit.ts ANCHOR_UNIT_BYTES_MAX (migration 215 anchor_unit_bytes_max): the largest unit a node takes, in bytes of its text. */
 const ANCHOR_UNIT_BYTES_MAX = 16_000_000;
 import { anchorUnitJson } from "../helpers/anchorUnitText.js";
@@ -158,12 +160,30 @@ describe("the scenarios reach the branches of the rule", () => {
 
 // review point 5: every value from the outside goes through one check; a bad one is left out, nothing throws, and the answer does not depend on where it stood
 describe("unusable values are left out, never thrown on", () => {
-  const junk = fc.oneof(
-    fc.constant(null), fc.constant(undefined), fc.integer(), fc.string(), fc.constant({}),
-    fc.record({ anchorId: fc.oneof(fc.string(), fc.constant("a0")), status: fc.oneof(fc.constant("valid"), fc.string()), from: fc.oneof(fc.double(), fc.integer({ min: -5, max: 5 })),
-      to: fc.oneof(fc.double(), fc.integer({ min: -5, max: 5 })), candidate: fc.oneof(fc.constant(undefined), fc.constant(null), fc.record({ from: fc.double(), to: fc.integer() })),
-      quote: fc.oneof(fc.string(), fc.integer()), prefix: fc.string(), suffix: fc.string(), recoveryPending: fc.oneof(fc.boolean(), fc.constant("no")) }, { requiredKeys: [] }),
-  );
+  // A fact every field of which is usable, then 1-3 of its fields broken: each value below is refused on its own, so what comes out is never a fact. A well-formed fact
+  // with an id the version already names is not junk: it is a second answer for that id (the smallest by content is taken), and has its own test below.
+  const wellFormed = fc.record({
+    anchorId: fc.constantFrom("a0", "a1", "zz"), status: fc.constantFrom("valid", "maybe", "lost"), from: fc.integer({ min: 0, max: 5 }), to: fc.integer({ min: 5, max: 9 }),
+    candidate: fc.oneof(fc.constant(null), fc.constant({ from: 0, to: 3 })), quote: fc.string(), prefix: fc.string(), suffix: fc.string(), recoveryPending: fc.boolean(),
+  });
+  const notAnOffset = [undefined, null, "1", -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, NODE_MARKDOWN_MAX + 1];
+  const notAText = [undefined, null, 1, {}];
+  const breaks: Array<Record<string, unknown>> = [
+    ...[undefined, null, 0, "", "bad id!"].map((anchorId) => ({ anchorId })),
+    ...[undefined, null, 1, "", "Valid"].map((status) => ({ status })),
+    ...notAnOffset.flatMap((v) => [{ from: v }, { to: v }]), { from: 5, to: 4 },
+    ...[undefined, 3, "x", {}, { from: 1 }, { from: 2, to: 1 }, { from: -1, to: 1 }, { from: 1.5, to: 2 }].map((candidate) => ({ candidate })),
+    ...notAText.flatMap((v) => [{ quote: v }, { prefix: v }, { suffix: v }]),
+    ...[undefined, null, 0, "no"].map((recoveryPending) => ({ recoveryPending })),
+  ];
+  const broken = fc.tuple(wellFormed, fc.array(fc.constantFrom(...breaks), { minLength: 1, maxLength: 3 }))
+    .map(([fact, bs]): unknown => Object.assign({}, fact, ...bs));
+  const junk = fc.oneof(fc.constant(null), fc.constant(undefined), fc.integer(), fc.string(), fc.constant({}), broken);
+  it("every broken field is refused on its own", () => {
+    const good = { anchorId: "a0", status: "valid", from: 0, to: 5, candidate: null, quote: "q", prefix: "", suffix: "", recoveryPending: false };
+    expect(usableFact(good)).toEqual(good);
+    for (const b of breaks) expect(usableFact({ ...good, ...b }), inspect(b)).toBeNull();
+  });
   it("mergeAnchors with junk among the facts: no throw, the same answer in any order, and the same as without the junk", () => {
     check(fc.property(scenario, fc.array(junk, { maxLength: 4 }), (s, bad) => {
       const { base, heads, merged } = build(s);
@@ -173,6 +193,15 @@ describe("unusable values are left out, never thrown on", () => {
       // the junk changed nothing: the same as without it (a fact given twice in one head counts once)
       expect(one).toBe(canonical(mergeAnchors({ base, heads, merged }, moveFacts)));
     }), 100);
+  });
+  it("a version that names one id twice with two usable facts: the smallest by content is taken, whatever their order", () => {
+    const text = "甲。\n\n乙。";
+    const real: AnchorFact = { anchorId: "a0", status: "lost", from: 0, to: 0, candidate: { from: 0, to: 2 }, quote: "甲。", prefix: "", suffix: "", recoveryPending: false };
+    // usable in every field (`candidate: null` sorts before `candidate: {…}`), so it is the one taken
+    const second: AnchorFact = { anchorId: "a0", status: "valid", from: 0, to: 0, candidate: null, quote: "", prefix: "", suffix: "", recoveryPending: false };
+    for (const anchors of [[real, second], [second, real]]) {
+      expect(mergeAnchors({ base: null, heads: [{ text, anchors }], merged: text }, moveFacts)).toEqual([second]);
+    }
   });
   it("parseAnchorUnit and anchorsOfVersion: any text, any JSON, missing or mistyped fields — a reason, never a throw; the head measured on the body is still found", () => {
     const H = "a".repeat(64), OTHER = "c".repeat(64);

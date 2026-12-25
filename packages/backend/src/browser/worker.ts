@@ -7,7 +7,7 @@
 // env.ts and hostSetup.ts first: they set what db.ts, config.ts and requestContext.ts read at import time.
 import { BROWSER_APP_PLACE_PARAM, parseLocalPlace } from "@onden/markdown/contract";
 import "./env.js";
-import { workerQueue as queue } from "./hostSetup.js";
+import { hostQueue, workerQueue as queue } from "./hostSetup.js";
 import { nextTurn, useJobRunner } from "../backgroundJobs.js";
 import type { BridgeRequest, BridgeSaveState, FromWorker, ToWorker } from "@onden/markdown";
 import { DEVICE_FILE_EMPTY_PARAM, DEVICE_FILE_PATH } from "@onden/markdown/contract";
@@ -205,6 +205,7 @@ async function boot() {
   const noteWrites = async () => { if (!suspect) await saveLoop.afterJob(); };
   // a background job's writes are saved like a request's (saveLoop.ts savingJobRunner)
   useJobRunner(savingJobRunner(queue, { afterJob: noteWrites }));
+  hostQueue.onHeldDone(noteWrites);
 
   let seeded = await sampleNotesState();
   let welcome: string | null = null;
@@ -299,6 +300,7 @@ const RESTORE_WAIT_MS = 10 * 60_000;
 let restoreRelay: RestoreRelay | undefined;
 const restoreRelayOf = (running: Running): RestoreRelay => (restoreRelay ??= createRestoreRelay({
   saveLoop: running.saveLoop,
+  startHeld: hostQueue.startHeld,
   waitForRestore,
   onNoJob: () => log.warn("browser", "a restore answer named no job; its end is not waited for"),
 }));
@@ -422,7 +424,7 @@ async function answer(running: Running, message: BridgeRequest): Promise<void> {
     post({ t: "head", id, status, statusText: response.statusText, headers: answered.headers });
     if (data.byteLength) post({ t: "chunk", id, data }, [data]);
     post({ t: "end", id });
-      // A restore keeps working after it answered "started" (services/backupRestoreJobs.ts runs it on its own).
+      // A restore keeps working after it answered "started": its job is held until now (hostQueue.ts) and started here.
       // The browser app runs one thing at a time, so the queue is held until it is done: a request in the middle of
       // its batches would share its transaction. The page's progress polls wait behind it and are answered at the end.
       // The page's progress poll waits behind this job, so it hears "done" only when the browser has the notes.

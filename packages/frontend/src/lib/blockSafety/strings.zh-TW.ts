@@ -12,7 +12,7 @@ export const BLOCK_SAFETY_ZH_TW: Record<string, string> = {
   "The note was edited since, so use the editor's undo": "筆記之後又改過，請改用編輯器的復原",
   "This paragraph was deleted": "這段已刪除",
   "This paragraph was deleted · Restore": "這段已刪除 · 救回",
-  "Restore": "救回",
+  "Put the paragraph back": "救回",
   "Restored the paragraph": "已救回這段",
   "Couldn't restore the paragraph": "無法救回這段",
   "The paragraph was already put back": "這段已經在筆記裡了",

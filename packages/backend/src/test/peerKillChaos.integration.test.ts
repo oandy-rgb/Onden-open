@@ -262,7 +262,7 @@ describe.skipIf(!isTestDatabase())(`a device or its centre killed while joining 
     const env: NodeJS.ProcessEnv = { ...centreEnv, ONDEN_TEST_CHAOS: chaos ? JSON.stringify(chaos) : "" };
     if (onPglite) { env.ONDEN_DB_DRIVER = "pglite"; env.ONDEN_PGLITE_DIR = centreFolder; delete env.ONDEN_PGLITE_SNAPSHOT; } else env.DATABASE_URL = urlOf(centreDb);
     const log: string[] = [];
-    const proc = fork(join(here, "helpers/peerCentreEntry.ts"), [], { cwd: backendDir, env, execArgv: ["--import", tsx, "--import", canonicalIpc, ...(chaos ? ["--import", chaosSql] : [])], stdio: ["ignore", "pipe", "pipe", "ipc"] });
+    const proc = fork(join(here, "helpers/peerCentreEntry.ts"), [], { cwd: process.cwd(), env, execArgv: ["--import", tsx, "--import", canonicalIpc, ...(chaos ? ["--import", chaosSql] : [])], stdio: ["ignore", "pipe", "pipe", "ipc"] });
     proc.stdout!.on("data", (x: Buffer) => log.push(String(x))); proc.stderr!.on("data", (x: Buffer) => log.push(String(x)));
     procs.push(proc);
     centreProc = { proc, log };

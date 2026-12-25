@@ -7,6 +7,7 @@
 // nodes, search embeddings and inline attributes kept describing the
 // text the user had just taken back.
 
+import { startAfterRequest } from "../backgroundJobs.js";
 import type { ActorCtx } from "../types.js";
 import { relinkTarget, syncAuthorizedNodeAttributes, syncQueuedNodeAttributes } from "./nodes.js";
 import { syncBlockNodes } from "./blockNodes.js";
@@ -24,7 +25,8 @@ import { nodeContentCommitted } from "./nodeCommits.js";
 import { assertNoteSize } from "./noteSize.js";
 import { moveAnchorsForBodyChange, linkBlockNodeAnchors, adoptAnchorsInto, anchorExcerpts, type AdoptAnchor, type EditorBodyChange } from "./blockAnchors/index.js";
 import type { AnchorFact } from "../spine/stampedMerge/index.js";
-import { shownBlocksOf } from "./shownBody.js";
+import { refreshShownBodies, shownBlocksOf } from "./shownBody.js";
+import { versionsBeside } from "../spine/noteConflicts.js";
 import { recordBodyEdits } from "./bodyEdits.js";
 
 export type BodyChange = {
@@ -49,6 +51,8 @@ export type BodyChange = {
   /** The text the writer sent, when the server merged it with newer text and stored `markdown` (services/nodeUpdate.ts): the edit log keeps the
    *  writer's edit as it was made. */
   intendedMarkdown?: string;
+  /** The server held another text than `baseMarkdown` when it stored this write (services/bodyEdits.ts `overNewer`). */
+  overNewer?: boolean;
   /** Anchors that move INTO this note with this change (a child note taken back as a paragraph): each goes on the
    *  one place `text` stands in `markdown` (`at`, or its only occurrence), see adoptAnchorsInto. Runs after the note's own anchors moved. */
   adoptAnchors?: AdoptAnchor[];
@@ -75,6 +79,14 @@ export type BodyChange = {
   deriveInTransaction?: string;
 };
 
+/** When a version stands beside the note's stored body: the projection is worked out again, and the text and anchors it shows are returned if they are not the
+ *  stored ones. null otherwise. */
+async function showOverKeptVersions(workspaceId: string, nodeId: string): Promise<Awaited<ReturnType<typeof shownBlocksOf>>> {
+  if ((await versionsBeside(workspaceId, nodeId)).size === 0) return null;
+  const worked = (await refreshShownBodies(workspaceId, [nodeId])).get(nodeId);
+  return worked?.row && worked.row.kind !== "needs-decision" ? shownBlocksOf(workspaceId, nodeId) : null;
+}
+
 /**
  * Call inside the write transaction, right after the body or title UPDATE.
  *
@@ -91,7 +103,7 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   assertNoteSize({ title, markdown });
   // How the text of this write's version came to be (services/bodyEdits.ts): never fails the save.
   await recordBodyEdits({
-    workspaceId, noteId: nodeId, stored: markdown, previous: change.previousMarkdown, base: change.baseMarkdown, basedOn: change.basedOnVersion, intended: change.intendedMarkdown,
+    workspaceId, noteId: nodeId, stored: markdown, previous: change.previousMarkdown, base: change.baseMarkdown, basedOn: change.basedOnVersion, intended: change.intendedMarkdown, overNewer: change.overNewer,
     bodyChange: change.bodyChange, system: systemJobOf(actor) !== null,
   });
   if (change.renamed) await relinkTarget(workspaceId, [nodeId]);
@@ -125,11 +137,16 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   await linkBlockNodeAnchors({ workspaceId, noteId: nodeId });
   // The derived half, after every replicated write above: the one function a node that takes this body by bundle runs too (services/bodyDerivation.ts).
   await deriveFromBody(workspaceId, nodeId, body, retagged);
+  // A write that left a version standing (migration 325): what the note shows is worked out again over it, here for every writer, and where that is not the
+  // stored body the links and paragraph rows follow the shown text, as on a node that takes this write by bundle (services/receivedDerivation.ts).
+  const shown = await showOverKeptVersions(workspaceId, nodeId);
+  if (shown) await deriveFromBody(workspaceId, nodeId, shown.markdown, undefined, shown.anchors);
+  const shownBody = shown?.markdown ?? body;
   // which twin task is read with which (tasksStore.ts refreshTwinPairs): this save may have ended the anchors unit's heads, written a pair down or changed which row
   // the text shows; once its paragraph rows are derived
   await refreshTwinPairs(workspaceId);
   await enqueueBackup({ workspaceId, nodeId, markdown: body, message: `${backupPrefix}: ${title}`, triggeredByEventId: eventId });
-  await nodeContentCommitted({ workspaceId, nodeId, text: `${title}\n\n${body}`, triggeredByEventId: eventId, actor, markdown: body });
+  await nodeContentCommitted({ workspaceId, nodeId, text: `${title}\n\n${shownBody}`, triggeredByEventId: eventId, actor, markdown: shownBody });
   // Whoever keeps a live copy of this body (the live-editing room, modules/collab) hears of it once this commits: the body as stored, after the task lines.
   announceBodyCommitted({ workspaceId, nodeId, previousMarkdown: change.previousMarkdown, markdown: body, eventId, bodyChange: body === markdown ? change.bodyChange : undefined });
   // A system job (spine/systemJobs.ts) holds no authority to write attributes, and what it changes in a body
@@ -146,10 +163,8 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   // A crash before the post-commit cascade settles leaves this row for
   // runDispatcherCatchup() to replay.
   await enqueueCascadeIntent({ workspaceId, nodeId, actor, label: cascadeLabel, eventId });
-  afterCommit(() => {
-    void queueDispatcher(
-      { workspaceId, nodeId, actorId: actor.id, label: cascadeLabel, triggerEventId: eventId },
-      () => syncQueuedNodeAttributes(workspaceId, nodeId, body, actor, eventId),
-    );
-  });
+  afterCommit(() => startAfterRequest(() => queueDispatcher(
+    { workspaceId, nodeId, actorId: actor.id, label: cascadeLabel, triggerEventId: eventId },
+    () => syncQueuedNodeAttributes(workspaceId, nodeId, body, actor, eventId),
+  )));
 }

@@ -13,8 +13,8 @@
 import type { SavedTasks } from "@onden/contract";
 import { noteSizeProblem } from "@onden/markdown";
 import { READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
-import { api, ApiError, readWithDeadline, type Bootstrap, type ContentNode } from "../api";
-import { applySync, getPendingWrites, type AppliedSyncDelta, forgetBody, forgetCopyWatermark, persistRemoteNode, removeNode, type AnswerRefusal } from "../localDb";
+import { api, ApiError, readWithDeadline, type Bootstrap, type ContentNode, type NodeAttribute } from "../api";
+import { applySync, getPendingWrites, type AppliedSyncDelta, forgetBody, forgetCopyWatermark, persistRemoteNode, removeNode, upsertAttribute, removeAttribute, type AnswerRefusal } from "../localDb";
 import { addToast, getNode } from "../appStore";
 import { dictionariesReady, t } from "../i18n";
 import { askedNow, forgetWatermark, holdWrites, takeAnswer, type AnswerOutcome } from "./writePositions";
@@ -22,7 +22,7 @@ import type { AdoptBody } from "./syncEngine";
 import { later, readAgain } from "./serverTruthLoad";
 import { ASK_AGAIN_AT_MOST } from "../answerPositions";
 import { runsWithoutLocalCopy } from "../localCopyState";
-import { applySyncDelta, dropNode, patchNode, serverCopyOver } from "./storeOps";
+import { applySyncDelta, dropNode, dropNodeAttr, patchNode, serverCopyOver, setNodeAttr } from "./storeOps";
 
 import { writeTargets, type TargetedWrite } from "../pendingWriteTargets";
 import { parseFields } from "./patchedBody";
@@ -105,6 +105,23 @@ export async function settleNodeToServer(id: string, setData: SetData): Promise<
   // A read taken before a write this device was told about is asked again (readServerNode); still refused, sync() reads
   // the note again later (syncEngine readAgain).
   return outcome === "taken";
+}
+
+/** Put one field of note `id` back to what the server holds, on screen and in the local copy, after a queued write of it
+ *  was refused (nothing else says the value was not taken). False when the server could not be asked. */
+export async function settleFieldToServer(id: string, key: string, setData: SetData): Promise<boolean> {
+  let rows: NodeAttribute[];
+  try {
+    rows = await readWithDeadline((signal) => api<NodeAttribute[]>(`/api/nodes/${id}/attributes`, { signal }));
+  } catch (error) {
+    return error instanceof ApiError && [403, 404, 410].includes(error.status); // gone or unreadable: nothing to show
+  }
+  // A newer write of it waits for its answer: that answer settles what is shown.
+  if (pendingFields(`attribute:${id}`).has(key)) return true;
+  const row = rows.find((r) => r.key === key);
+  setData((state) => row ? setNodeAttr(state, id, key, row.value) : dropNodeAttr(state, id, key));
+  await (row ? upsertAttribute(id, key, row.value, row.value_type, row.is_inheritable, row.source) : removeAttribute(id, key)).catch(() => null);
+  return true;
 }
 
 /** The one way a single note read from the server (GET /api/nodes/:id) reaches the local copy and the store: judged by

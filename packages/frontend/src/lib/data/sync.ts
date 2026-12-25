@@ -106,6 +106,8 @@ export const recovery = {
   get remember() { return lost.rememberUnconfirmedWrite; },
   get remove() { return lost.removeRecoveryWrite; },
   get setKey() { return lost.setRecoveryWriteKey; },
+  /** Keep words typed for a note that does not have them. */
+  get keepNewNoteWords() { return lost.keepNewNoteWords; },
   /** Queue a recovered write again. */
   get requeue() { return queue.queueWrite; },
 };

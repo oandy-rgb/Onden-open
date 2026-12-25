@@ -182,7 +182,7 @@ describe.skipIf(!isTestDatabase())("the faults of an exchange between two proces
     const env: NodeJS.ProcessEnv = { ...centreEnv, ONDEN_TEST_CLOCK_OFFSET_MS: String(offsetMs) };
     if (onPglite) { env.ONDEN_DB_DRIVER = "pglite"; env.ONDEN_PGLITE_DIR = centreFolder; delete env.ONDEN_PGLITE_SNAPSHOT; } else env.DATABASE_URL = urlOf(centreDb);
     const log: string[] = [];
-    const proc = fork(join(here, "helpers/peerCentreEntry.ts"), [], { cwd: backendDir, env, execArgv: execArgv(offsetMs), stdio: ["ignore", "pipe", "pipe", "ipc"] });
+    const proc = fork(join(here, "helpers/peerCentreEntry.ts"), [], { cwd: process.cwd(), env, execArgv: execArgv(offsetMs), stdio: ["ignore", "pipe", "pipe", "ipc"] });
     proc.stdout!.on("data", (x: Buffer) => log.push(String(x))); proc.stderr!.on("data", (x: Buffer) => log.push(String(x)));
     procs.push(proc);
     centreProc = { proc, log };

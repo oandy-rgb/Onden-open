@@ -3,6 +3,7 @@ import { isInkPageAttr } from "@onden/markdown/contract";
 import { getNodeAttributeRecord, upsertAttribute, removeAttribute } from "../localDb";
 import { setNodeAttr, dropNodeAttr } from "./storeOps";
 import { optimisticFields } from "./optimisticFields";
+import { editedAt } from "../editTime";
 import { makeWriteLifecycle } from "./writeLifecycle";
 import { makeOnlineOperation } from "./onlineWrite";
 import { t } from "../i18n";
@@ -35,7 +36,7 @@ export function makePropertyWriter(ctx: DataCtx) {
       method: value === undefined ? "DELETE" : "PUT",
       ...(opts.keepalive ? { init: { keepalive: true } } : {}),
       path: `/api/nodes/${nodeId}/attributes/${encodeURIComponent(key)}`,
-      body: value === undefined ? null : JSON.stringify({ value, ...(opts.value_type === undefined ? {} : { value_type: opts.value_type }), ...(opts.is_inheritable === undefined ? {} : { is_inheritable: opts.is_inheritable }), ...(opts.base === undefined ? {} : { base_value: opts.base ?? "" }), client_updated_at: new Date().toISOString() }),
+      body: value === undefined ? null : JSON.stringify({ value, ...(opts.value_type === undefined ? {} : { value_type: opts.value_type }), ...(opts.is_inheritable === undefined ? {} : { is_inheritable: opts.is_inheritable }), ...(opts.base === undefined ? {} : { base_value: opts.base ?? "" }), client_updated_at: editedAt() }),
     }, {
       mirror: async () => {
         if (!readPrevious) {

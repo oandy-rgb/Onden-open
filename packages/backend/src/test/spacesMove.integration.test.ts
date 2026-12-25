@@ -67,6 +67,24 @@ describe.skipIf(!isTestDb)("spaces: manage and move", () => {
     lab = await makeLab();
   });
 
+  it("the move preview names every note that goes, trashed ones too", async () => {
+    currentActor = admin;
+    const parent = await mk("preview parent");
+    const child = await mk("preview child", parent);
+    const gone = await mk("preview trashed", child);
+    await seedQ(`UPDATE content_nodes SET deleted_at = now() WHERE id = $1`, [gone]);
+    const res = await call("GET", `/api/spaces/move-preview?node=${parent}&to=${lab}`);
+    expect(res.status).toBe(200);
+    const preview = (await res.json()) as { notes: number; moved: Array<{ id: string; title: string; trashed: boolean }> };
+    expect(preview.moved).toEqual(expect.arrayContaining([
+      { id: parent, title: `preview parent-${stamp}`, trashed: false },
+      { id: child, title: `preview child-${stamp}`, trashed: false },
+      { id: gone, title: `preview trashed-${stamp}`, trashed: true },
+    ]));
+    expect(preview.moved.map((n) => n.id)[0]).toBe(parent);
+    expect(preview.moved).toHaveLength(preview.notes);
+  });
+
   it("only the owner creates a shared space and manages it; a member who edits it cannot", async () => {
     currentActor = editor;
     expect((await call("POST", "/api/spaces", { name: `Editor lab ${stamp}` })).status).toBe(403);

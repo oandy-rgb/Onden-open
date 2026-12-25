@@ -30,12 +30,19 @@ export function extractBlock(markdown: string, id: string, anchors: readonly Not
  *  text, case-insensitive, or by its id (`goals-1`), as `[[Note#Heading]]`
  *  is; the first match wins. */
 export function extractSection(markdown: string, heading: string): string | null {
+  const found = findSection(markdown, heading);
+  return found ? markdown.slice(found.start, found.end).replace(/\s+$/, "") : null;
+}
+
+/** Where that section is in `markdown`, frontmatter included. */
+function findSection(markdown: string, heading: string): { start: number; end: number } | null {
   const wanted = normalizeText(heading).replace(/\s+/g, " ").trim();
   if (!wanted) return null;
   const { source, sections } = headingSections(markdown);
   const key = wanted.toLowerCase();
   const found = sections.find((s) => s.text.toLowerCase() === key) ?? sections.find((s) => s.id === wanted);
-  return found ? source.slice(found.start, found.end).replace(/\s+$/, "") : null;
+  const shift = markdown.length - source.length;
+  return found ? { start: found.start + shift, end: found.end + shift } : null;
 }
 
 /** The whitespace before `at` on its line (what a nested item's lines carry). */
@@ -53,16 +60,27 @@ export function dedent(text: string, n: number): string {
   return text.split("\n").map((line, i) => (i === 0 ? line : line.replace(strip, ""))).join("\n");
 }
 
-/** The part of a note an embed shows, as text to edit in place and the way
- *  back: `apply(edited)` is the whole note with that part replaced. `text` is
- *  what the embed shows (extractBlock / extractSection / the body), so the
- *  editor opens on exactly the embed's content. */
-export type EmbedEditable = { text: string; apply(edited: string): string };
+/** The part of a note an embed shows, edited in place. `text` is what the embed
+ *  shows (extractBlock / extractSection / the body) and `markdown` the whole note
+ *  holding it. The part keeps its own place, so a second edit replaces exactly
+ *  what the first one wrote, whatever that did to the words the embed names it
+ *  by (its heading, the first words its anchor is checked against). */
+export type EmbedEditable = {
+  markdown: string;
+  text: string;
+  /** The same part after the edit; its `markdown` is the whole note to save.
+   *  An edit that empties the part writes nothing (a block without text cannot
+   *  carry its `^id`). */
+  apply(edited: string): EmbedEditable;
+  /** This part in another version of the note: where it was, else its one other
+   *  occurrence, and either way whole lines (indentation aside). Null when its
+   *  words changed there, or it cannot be told apart. */
+  foundIn(markdown: string): EmbedEditable | null;
+};
 
 /** Edit what `![[Note#^id]]` (`target.blockId`), `![[Note#Heading]]`
  *  (`target.heading`) or `![[Note]]` shows. Null when the note has no such
- *  part. An edit that empties the part writes nothing back (a block without
- *  text cannot carry its `^id`).
+ *  part.
  *
  *  A block keeps its `^id`: on the first line of a multi-line block (a list
  *  item with children, a heading) or at the end of its first paragraph,
@@ -71,54 +89,57 @@ export type EmbedEditable = { text: string; apply(edited: string): string };
 export function embedEditable(
   markdown: string, target: { blockId?: string | null; heading?: string | null }, anchors: readonly NoteAnchor[] = [],
 ): EmbedEditable | null {
-  if (target.blockId) return blockEditable(markdown, target.blockId, anchors);
-  if (target.heading) return sectionEditable(markdown, target.heading);
-  return noteEditable(markdown);
-}
-
-function blockEditable(markdown: string, id: string, anchors: readonly NoteAnchor[]): EmbedEditable | null {
-  const text = extractBlock(markdown, id, anchors);
-  const anchor = anchoredBlocks(markdown, anchors).find((a) => a.id === id);
-  if (text === null || !anchor) return null;
-  const { start, end } = anchor;
-  const indent = lineIndent(markdown, start);
-  return {
-    text,
-    apply(edited) {
-      const body = edited.replace(/\s+$/, "");
-      if (body === "") return markdown;
-      const lines = body.split("\n").map((line, i) => (i > 0 && line !== "" ? " ".repeat(indent) + line : line));
-      // The block's anchor starts where the block does, and its first characters are where the edit begins: it stays.
-      return markdown.slice(0, start) + lines.join("\n") + markdown.slice(end);
-    },
-  };
-}
-
-function sectionEditable(markdown: string, heading: string): EmbedEditable | null {
-  const text = extractSection(markdown, heading);
-  if (text === null) return null;
-  const { source } = headingSections(markdown);
-  const shift = markdown.length - source.length;
-  const at = source.indexOf(text);
-  if (at < 0) return null;
-  return replacing(markdown, text, shift + at);
-}
-
-function noteEditable(markdown: string): EmbedEditable {
+  if (target.blockId) {
+    const found = anchoredBlocks(markdown, anchors).find((a) => a.id === target.blockId);
+    if (!found || extractBlock(markdown, target.blockId, anchors) === null) return null;
+    return part(markdown, found.start, shownEnd(markdown, found.start, found.end), lineIndent(markdown, found.start));
+  }
+  if (target.heading) {
+    const found = findSection(markdown, target.heading);
+    return found && part(markdown, found.start, shownEnd(markdown, found.start, found.end), 0);
+  }
   const front = frontmatterLength(markdown);
   const body = stripFrontmatter(markdown);
   const text = body.trim();
-  return replacing(markdown, text, front + (text ? body.indexOf(text) : body.length));
+  const from = front + (text ? body.indexOf(text) : body.length);
+  return part(markdown, from, from + text.length, 0);
 }
 
-/** `text` sits at `from` in `markdown`: an edit replaces just that span. */
-function replacing(markdown: string, text: string, from: number): EmbedEditable {
-  return {
-    text,
+/** Where the shown text of [start, end) stops: a block or section runs on over
+ *  the blank lines after it, which are not shown and so are not replaced. */
+function shownEnd(markdown: string, start: number, end: number): number {
+  return start + markdown.slice(start, end).replace(/\s+$/, "").length;
+}
+
+/** Is [from, to) whole lines of `text`, indentation aside? The same words inside a longer line are not the part. */
+function onOwnLines(text: string, from: number, to: number): boolean {
+  const before = text.slice(text.lastIndexOf("\n", from - 1) + 1, from);
+  const end = text.indexOf("\n", to);
+  return (from === 0 || /^[ \t]*$/.test(before)) && text.slice(to, end < 0 ? text.length : end).trim() === "";
+}
+
+/** The part at [from, to) of `markdown`, its continuation lines `indent` deep. */
+function part(markdown: string, from: number, to: number, indent: number): EmbedEditable {
+  const raw = markdown.slice(from, to);
+  const self: EmbedEditable = {
+    markdown,
+    text: dedent(raw, indent),
     apply(edited) {
       const body = edited.replace(/\s+$/, "");
-      if (body === "" && text !== "") return markdown;
-      return markdown.slice(0, from) + body + markdown.slice(from + text.length);
+      if (body === "") return self;
+      const written = body.split("\n").map((line, i) => (i > 0 && line !== "" ? " ".repeat(indent) + line : line)).join("\n");
+      // The block's anchor starts where the block does, and its first characters are where the edit begins: it stays.
+      return part(markdown.slice(0, from) + written + markdown.slice(to), from, from + written.length, indent);
+    },
+    foundIn(other) {
+      if (other === markdown) return self;
+      let at = from;
+      if (other.slice(from, to) !== raw || !onOwnLines(other, from, to)) {
+        at = other.indexOf(raw);
+        if (!raw || at < 0 || at !== other.lastIndexOf(raw) || !onOwnLines(other, at, at + raw.length)) return null;
+      }
+      return part(other, at, at + raw.length, indent);
     },
   };
+  return self;
 }

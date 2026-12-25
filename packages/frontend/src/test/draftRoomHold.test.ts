@@ -1,7 +1,6 @@
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { CollabSession } from "../modules/collab/session";
-import { collabEngineA } from "../modules/collab/engine";
 import { TestRoom } from "./helpers/collabTestRoom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -186,7 +185,7 @@ it.each(["refusal", "leave timeout", "disconnect", "reopen", "reopen timeout", "
   ] }) });
   const session = new CollabSession({
     noteId: "a", host: { view: () => view, attach: ext => view.dispatch({ effects: slot.reconfigure(ext ?? []) }) },
-    engine: collabEngineA, transport: room.transport(), hold: holdNoteForRoom, onOthers() {}, onEnd() {},
+    transport: room.transport(), hold: holdNoteForRoom, onOthers() {}, onEnd() {},
     timing: { sendDebounceMs: 10, settleMs: 100, troubleMs: 100 },
   });
   try {

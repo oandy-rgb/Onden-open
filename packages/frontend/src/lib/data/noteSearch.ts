@@ -20,14 +20,14 @@
 //      whose meaning is near it, after everything above (never ahead of an
 //      exact match; offline there is none).
 // The query syntax is @onden/markdown parseSearchQuery, the parser the server
-// itself uses.
+// itself uses. A text of only excluded words finds nothing, from any source.
 
 import { backendReachable } from "../browserNetwork";
 import { hostCan } from "../hostCapabilities";
 import { containsTitle } from "../noteSearch";
 import { loadFuse } from "../lazyFuse";
 import { cutToUnits, graphemeCount, parseSearchQuery, type Snippet } from "@onden/markdown";
-import { SEARCH_QUERY_MAX_CHARS, SEMANTIC_QUERY_MIN_GRAPHEMES } from "@onden/markdown/contract";
+import { parseTextQuery, SEARCH_QUERY_MAX_CHARS, SEMANTIC_QUERY_MIN_GRAPHEMES } from "@onden/markdown/contract";
 import { api, nodeNeedsBody, type ContentNode } from "../api";
 import { shellFeatureOnIn } from "../shellFeatures";
 import { moduleReads } from "./moduleReads";
@@ -66,6 +66,10 @@ export async function searchNotes(typed: string, { signal }: { signal?: AbortSig
   // A pasted text is searched by its first words: the server answers at most this many characters (never in the middle of a character).
   const query = cutToUnits(typed, SEARCH_QUERY_MAX_CHARS);
   const parsed = parseSearchQuery(query);
+  // Only excluded words (`-java`): nothing matches, as the server answers. The typo, meaning and device matches read
+  // the text as words to look for, so none of them is asked.
+  const { groups, excluded } = parseTextQuery(parsed.text);
+  if (excluded.length > 0 && groups.length === 0) return { rows: [], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false };
   const online = backendReachable();
   if (online) {
     try {

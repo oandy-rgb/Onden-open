@@ -88,7 +88,7 @@ export async function setUpAi(workspaceId: string, input: SetUpAiRequest, { acto
       }, { actor: owner });
     }
     await setRunnerEnabled(workspaceId, actorId, true, { actor: owner });
-    const minted = connection.kind === "mcp" ? await mintToken(owner, actorId, { name: connection.key_name?.trim() || name, access: "write" }) : null;
+    const minted = connection.kind === "mcp" ? await mintToken(owner, actorId, { name: connection.key_name?.trim() || name, access: connection.key_access ?? "write" }) : null;
     return { actor_id: actorId, handle, credential_id: connection.kind === "api_new" ? credentialId : null, token: minted?.token ?? null };
   });
 }

@@ -66,6 +66,7 @@ vi.mock("../auth.js", () => ({
 
 // Live editing (modules/collab) is mounted only when the server starts with it on: on here, so its routes are swept like every other.
 process.env.ONDEN_REALTIME_COLLAB = "1";
+process.env.ONDEN_PEER_COLLAB = "1";
 const { app } = await import("../app.js");
 
 const STAMP = `${Date.now()}`;
@@ -347,6 +348,14 @@ const BODY_FILL: Record<string, BodyFill> = {
   // leg here is refused; the device's own requests are in helpers/sweepWriteBodies.ts and peerPairing.integration.test.ts's route matrix
   "POST /api/peer/owner-devices": json(() => ({})),
   "POST /api/peer/owner-devices/:id/remove": json(() => ({ password: "not the password" })),
+  // a device's door into the rooms (modules/collab/peerRoutes.ts requirePeer): a device credential only, so every leg here is refused; the device's own requests
+  // are in helpers/sweepWriteBodies.ts and collabPeerDoor.integration.test.ts
+  "POST /api/peer/collab/notes/:nodeId/join": json(() => ({ turn: null, next: "t".repeat(43) })),
+  "POST /api/peer/collab/notes/:nodeId/updates": json(() => ({ client_id: "c0-none", version: 0, updates: [{ changes: [0] }] })),
+  "POST /api/peer/collab/notes/:nodeId/handback": json(() => ({ client_id: "c0-none", version: 0, updates: [{ changes: [0] }] })),
+  "POST /api/peer/collab/notes/:nodeId/seal": json(() => ({ client_id: "c0-none" })),
+  "POST /api/peer/collab/notes/:nodeId/cursor": json(() => ({ client_id: "c0-none", version: 0, anchor: 0, head: 0 })),
+  "POST /api/peer/collab/notes/:nodeId/leave": json(() => ({ client_id: "c0-none" })),
   "PUT /api/me/prefs/:key": json(() => ({ value: "x" })),
   "PUT /api/nodes/:id/attributes/:key": json(() => ({ value: "wpm", value_type: "text" })),
   "POST /api/nodes/:id/place-link": json(() => ({ text: "https://www.google.com/maps/@25.0478,121.5170,15z" })),

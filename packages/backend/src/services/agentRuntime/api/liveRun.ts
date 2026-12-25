@@ -2,10 +2,12 @@
 //   preview   the text so far, for the floating preview card (routes/aiRuntime.ts, SSE).
 //   step      what the AI is doing now (an info-panel turn reads and searches before it answers).
 //             Nothing here is saved; the suggestion is made from the finished text.
-//   abort     cancel() stops the model call instead of letting it run on and bill.
+//   abort     the model call's signal. Ending the channel aborts it, so a session that ends early
+//             (endSession, whatever ended it) stops the call instead of letting it run on and bill.
 // A restart loses both, which is harmless: the sweep ends the session as interrupted.
 import { cutToUnits } from "@onden/markdown";
 import { afterCommit } from "../../../spine/txHooks.js";
+import { onSessionEnded } from "../../agentSessionStore.js";
 
 const PREVIEW_MAX = 40_000;
 const KEEP_AFTER_END_MS = 60_000;
@@ -47,15 +49,18 @@ export function pushStep(sessionId: string, step: LiveStep): void {
   live.step = step;
   for (const listener of live.listeners) listener({ kind: "step", step });
 }
-/** The run is over. Inside a transaction the channel closes when it commits (followers read how the session ended
- *  the moment it does, and a rolled-back end keeps it open); otherwise at once. */
+/** The run is over, or no longer wanted: the model call is aborted and followers are told. Inside a transaction this
+ *  happens when it commits (followers read how the session ended the moment it does, and a rolled-back end leaves the
+ *  run going); otherwise at once. */
 export function endLive(sessionId: string): void {
   afterCommit(() => close(sessionId));
 }
+onSessionEnded(endLive);
 function close(sessionId: string): void {
   const live = runs.get(sessionId);
   if (!live || live.ended) return;
   live.ended = true;
+  live.abort.abort();
   for (const listener of live.listeners) listener({ kind: "end" });
   setTimeout(() => runs.delete(sessionId), KEEP_AFTER_END_MS).unref?.();
 }
@@ -65,11 +70,4 @@ export function followPreview(sessionId: string, listener: Listener): { text: st
   if (!live) return null;
   live.listeners.add(listener);
   return { text: live.text, step: live.step, ended: live.ended, stop: () => live.listeners.delete(listener) };
-}
-/** Stop the model call of a cancelled session. False when this process is not running it. */
-export function abortLive(sessionId: string): boolean {
-  const live = runs.get(sessionId);
-  if (!live || live.ended) return false;
-  live.abort.abort();
-  return true;
 }

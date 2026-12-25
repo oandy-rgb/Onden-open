@@ -518,7 +518,7 @@ export const SETTINGS: SettingDef[] = [
     keywords: ["launch", "start", "open", "landing", "home", "resume", "打開時", "啟動", "開啟", "首頁", "上次"],
     control: { cards: { today: CalendarDays, home: Home, resume: History } },
     type: "enum",
-    default: "today",
+    default: "resume",
     options: [
       { value: "today",  label: "Today's note" },
       { value: "home",   label: "Home page" },

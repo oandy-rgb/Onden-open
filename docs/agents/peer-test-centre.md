@@ -52,7 +52,7 @@
 
 - 不動 `onden-vps` 的容器、磁碟區、`/srv/onden/shared/.env`、資料庫。只**讀** `/srv/onden/backups/manual-*`、`/srv/onden/backups/scheduled/`（每夜演練）與 `/srv/onden/deploy.lock`。
 - **兩邊的建置不同時跑**（主機沒有 swap，兩份映像建置一起跑會擠掉正式站）：測試中心的 `build` 先拿自己的鎖（`/srv/onden-peertest/lock`，內容以 `build` 開頭），
-  再看正式站：`deploy.lock` 在（switch、rollback、還原）或有 `compose -p onden-vps … build` 的行程（`deploy-vps.sh build` 不拿 `deploy.lock`）就拒絕，每建完一個服務再看一次。
+  再看正式站：`deploy.lock` 在（build、switch、rollback、還原）或有 `compose -p onden-vps … build` 的行程就拒絕，每建完一個服務再看一次。
   反過來，`scripts/deploy-vps.sh build` 看到測試中心的鎖寫著 `build` 就拒絕（結束碼 3），等它建完再跑。`deploy-vps.sh switch` 結尾的 `docker builder prune` 會弄壞旁邊正在跑的測試中心建置，所以測試中心那邊也看 `deploy.lock`。磁碟到 85% 不建。
 - 還原用同一支 `scripts/restore.sh`（先整份驗過、載入旁邊的新資料庫、**換新的節點編號**、對調名字），指向 `onden-peertest`。所以測試中心和正式站永遠是兩個不同的節點，
   在測試中心加入的裝置和正式站沒有關係。`restore.sh` 留下的 `onden_before_restore_*` 在這裡直接刪掉（整個都是複本）。

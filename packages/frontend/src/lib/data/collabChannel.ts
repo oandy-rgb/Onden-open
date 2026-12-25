@@ -24,7 +24,8 @@ const post = <T>(noteId: string, tail: string, body: unknown, init: RequestInit 
   api<T>(path(noteId, tail), { ...init, method: "POST", body: JSON.stringify(body) });
 
 export const collabChannel = {
-  join: (noteId: string) => post<CollabJoin>(noteId, "/join", {}),
+  /** `engines`: the merge engines this page follows besides the default; a room running another one refuses the join. */
+  join: (noteId: string, engines: readonly string[]) => post<CollabJoin>(noteId, "/join", { engines }),
 
   /** Typing made against room version `version`. `key` names the batch: sending it again (the answer was lost) changes nothing. */
   send: (noteId: string, clientId: string, version: number, changes: unknown[], key: string, init: { keepalive?: boolean } = {}) =>

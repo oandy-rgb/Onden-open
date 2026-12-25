@@ -117,21 +117,16 @@ export async function manifestFor(workspaceId: string, names: readonly string[])
   return { files, missing };
 }
 
-const writing = new Map<string, Promise<unknown>>();
-
 /** Store `bytes` as `name` when no file of that name is stored: "stored". A file already there is left as it is, whatever
  *  the bytes: "same" when they are equal, "differs" when not (the caller reports it; neither side is overwritten).
- *  Two calls for one name run one after the other, so only the first can store. A full storage throws MediaStorageFull
- *  and nothing is stored. */
+ *  Holds across processes sharing the storage (MediaFiles.writeIfAbsent). A full storage throws MediaStorageFull and
+ *  nothing is stored. */
 export async function keepIfAbsent(name: string, bytes: Uint8Array): Promise<"stored" | "same" | "differs"> {
-  const before = writing.get(name) ?? Promise.resolve();
-  const turn = before.catch(() => undefined).then(async () => {
+  for (;;) {
     const held = await digestOf(name);
-    if (held) return held.size === bytes.byteLength && held.sha256 === sha256Hex(bytes) ? "same" as const : "differs" as const;
+    if (held) return held.size === bytes.byteLength && held.sha256 === sha256Hex(bytes) ? "same" : "differs";
     await mediaFiles().assertRoom(bytes.byteLength);
-    await mediaFiles().write(name, bytes);
-    return "stored" as const;
-  });
-  writing.set(name, turn);
-  try { return await turn; } finally { if (writing.get(name) === turn) writing.delete(name); }
+    if (await mediaFiles().writeIfAbsent(name, bytes)) return "stored";
+    // Someone else stored it meanwhile: compare with theirs (or store after all, if it is already gone again).
+  }
 }

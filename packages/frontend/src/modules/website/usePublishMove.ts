@@ -1,7 +1,7 @@
 // Moving notes that are marked for the site into a space that publishes: the
-// one action behind both the publish dialog's "left out" list and the note's
-// Share menu. Nothing moves until `move()` is called, after `ask()` has shown
-// who gains access (spaces.md: a move changes who can read the note).
+// action behind the publish dialog's "left out" list. Nothing moves until `move()` is called, after `ask()` has shown
+// every note that goes and who gains access (spaces.md: a move takes the notes
+// under it along and changes who can read them).
 import { useState } from "react";
 import { addToast } from "../../lib/appStore";
 import { writeErrors } from "../../lib/data";
@@ -9,13 +9,45 @@ import { useCapabilities } from "../../lib/capabilities";
 import { moveToSpace } from "../../lib/moveToSpace";
 import { spaceApi, spaceLabel, useSpaces, type MovePreviewNumericEpoch, type Space } from "../../lib/spaces";
 
-/** A note to move and the space it is in now. */
-export type MoveCandidate = { nodeId: string; fromSpaceId: string };
+/** A note to move. */
+export type MoveCandidate = { nodeId: string };
+
+/** What moving the candidates does: the server moves a note with everything
+ *  under it, so only the topmost candidates (`top`) are moved and `notes` is
+ *  everything that goes with them. */
+export type MovePlan = {
+  top: string[];
+  notes: MovePreviewNumericEpoch["moved"];
+  gain: MovePreviewNumericEpoch["gain"];
+  lose: MovePreviewNumericEpoch["lose"];
+};
+
+async function planMove(candidates: readonly MoveCandidate[], spaceId: string): Promise<MovePlan> {
+  const tops = new Map<string, MovePreviewNumericEpoch>();
+  const under = (preview: MovePreviewNumericEpoch, id: string) => preview.moved.some((n) => n.id === id);
+  for (const { nodeId } of candidates) {
+    if ([...tops.values()].some((preview) => under(preview, nodeId))) continue;
+    const preview = await spaceApi.previewMove(nodeId, spaceId);
+    for (const id of tops.keys()) if (under(preview, id)) tops.delete(id);
+    tops.set(nodeId, preview);
+  }
+  const union = <T extends { id: string }>(pick: (p: MovePreviewNumericEpoch) => T[]) =>
+    [...new Map([...tops.values()].flatMap(pick).map((item) => [item.id, item])).values()];
+  return { top: [...tops.keys()], notes: union((p) => p.moved), gain: union((p) => p.gain), lose: union((p) => p.lose) };
+}
+
+/** Whether two plans move the same notes and change sight for the same people. */
+function sameEffect(a: MovePlan, b: MovePlan): boolean {
+  const key = (plan: MovePlan) => [plan.notes, plan.gain, plan.lose].map((list) => list.map((x) => x.id).sort().join()).join("|");
+  return key(a) === key(b);
+}
 
 export function usePublishMove(candidates: readonly MoveCandidate[], online: boolean, onMoved: () => void) {
   const { spaces } = useSpaces(online);
   const caps = useCapabilities(online);
-  const [gain, setGain] = useState<MovePreviewNumericEpoch["gain"] | null>(null);
+  const [plan, setPlan] = useState<MovePlan | null>(null);
+  /** The effect changed after it was shown: said in the confirmation. */
+  const [changed, setChanged] = useState(false);
   const [working, setWorking] = useState(false);
 
   // A space that publishes and that I can write in; the default one ("Everyone")
@@ -24,31 +56,38 @@ export function usePublishMove(candidates: readonly MoveCandidate[], online: boo
     .filter((s) => s.kind === "shared" && s.capabilities.publish === true && caps.canMoveInto(s))
     .sort((a, b) => Number(b.is_default) - Number(a.is_default))[0];
 
-  /** Look at who would gain access; the confirmation is shown from `gain`. */
+  /** Look at what would move and who would see it; the confirmation is shown from `plan`. */
   async function ask() {
     if (!destination || candidates.length === 0) return;
     setWorking(true);
     try {
-      // Who gains depends on the space a note leaves: one look per source space.
-      const firstPerSource = [...new Map(candidates.map((c) => [c.fromSpaceId, c.nodeId])).values()];
-      const previews = await Promise.all(firstPerSource.map((id) => spaceApi.previewMove(id, destination.id)));
-      const people = previews.flatMap((p) => p.gain.filter((m) => m.type !== "agent"));
-      setGain([...new Map(people.map((m) => [m.id, m])).values()]);
+      setChanged(false);
+      setPlan(await planMove(candidates, destination.id));
     } catch (error) { writeErrors.report(error, addToast); }
     finally { setWorking(false); }
   }
 
+  /** Moves only what the person saw: looks again first, and asks again if that differs. */
   async function move() {
-    if (!destination) return;
+    if (!destination || !plan) return;
     setWorking(true);
     try {
-      const { moved } = await moveToSpace(candidates.map((c) => c.nodeId), destination.id);
+      let now: MovePlan;
+      try { now = await planMove(candidates, destination.id); }
+      catch (error) { writeErrors.report(error, addToast); return; }
+      if (!sameEffect(plan, now)) {
+        setChanged(true);
+        setPlan(now);
+        return;
+      }
+      const { moved } = await moveToSpace(now.top, destination.id);
+      setPlan(null);
       if (moved > 0) onMoved();
-    } finally { setWorking(false); setGain(null); }
+    } finally { setWorking(false); }
   }
 
   return {
     destination, destinationName: destination ? spaceLabel(destination) : "",
-    gain, working, ask, move, cancel: () => setGain(null),
+    plan, changed, working, ask, move, cancel: () => setPlan(null),
   };
 }

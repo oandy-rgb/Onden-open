@@ -630,3 +630,29 @@ const ANSWERER_CONNECTED_WITHIN_MS = 2 * 60_000;
  *  program polled, claimed or reported (never merely a call made with a connection code). */
 export const answererConnected = (seenAt: string | null | undefined, now: number): boolean =>
   now - (seenAt ? Date.parse(seenAt) : NaN) <= ANSWERER_CONNECTED_WITHIN_MS;
+
+type TextQuery = {
+  /** Every group must match; a group matches when any of its terms does (`a OR b`). */
+  groups: string[][];
+  /** None of these may appear. */
+  excluded: string[];
+};
+
+/** How the text part of a query (parseSearchQuery `text`) is read, by both engines and by the app's own matching: words (AND), "phrases", `a OR b`, `-excluded`; every other character is part of its
+ *  word. OR binds tighter than the space between words: `a b OR c` is a AND (b OR c). */
+export function parseTextQuery(text: string): TextQuery {
+  const groups: string[][] = [];
+  const excluded: string[] = [];
+  let joinNext = false;
+  for (const token of text.match(/-?"[^"]*"|\S+/g) ?? []) {
+    if (token.toUpperCase() === "OR") { joinNext = groups.length > 0; continue; }
+    const negated = token.startsWith("-") && token.length > 1;
+    const term = (negated ? token.slice(1) : token).replace(/^"|"$/g, "").trim();
+    if (!term) continue;
+    if (negated) { excluded.push(term); joinNext = false; continue; }
+    if (joinNext) groups[groups.length - 1]!.push(term);
+    else groups.push([term]);
+    joinNext = false;
+  }
+  return { groups, excluded };
+}

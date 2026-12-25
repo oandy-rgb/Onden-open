@@ -33,6 +33,30 @@ const edit = (rng: Rng, word: string) => (text: string) => {
   return parts.join("\n\n") + "\n";
 };
 
+const LINE = "- [ ] milk";
+const BASE_PARAGRAPHS = ["First paragraph.", "Second paragraph.", "Third paragraph.", "Fourth paragraph."];
+/** One save that may also take away: a word, a whole paragraph gone, a removed one typed back, another copy of a line already there, or one copy changed.
+ *  `gone` collects the words a save removed; `copies` counts the lines ever typed that read like `LINE`. */
+const rewrite = (rng: Rng, word: string, typed: readonly string[], gone: Set<string>, copies: { n: number }) => (text: string) => {
+  const parts = text.trimEnd().split("\n\n");
+  const roll = rng.next(), i = rng.int(parts.length);
+  const missing = BASE_PARAGRAPHS.filter((p) => !text.includes(p));
+  if (roll < 0.15 && parts.length > 2) {
+    for (const w of typed) if (parts[i]!.includes(w)) gone.add(w);
+    parts.splice(i, 1);
+  } else if (roll < 0.3 && missing.length > 0) parts.splice(i, 0, rng.pick(missing));
+  else if (roll < 0.45) { parts.push(LINE); copies.n++; }
+  else if (roll < 0.65 && parts.some((p) => p.split("\n").includes(LINE))) {
+    const at = parts.map((p) => p.split("\n").includes(LINE)).lastIndexOf(true);
+    parts[at] = parts[at]!.replace(LINE, `${LINE} ${word}`);
+    return parts.join("\n\n") + "\n";
+  } else {
+    parts[i] = rng.chance(0.5) ? `${word} ${parts[i]}` : `${parts[i]} ${word}`;
+    return parts.join("\n\n") + "\n";
+  }
+  return parts.join("\n\n") + "\n";
+};
+
 describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
   it("two saves on each side, which the line merge leaves unmerged: merged, the same on both", async () => {
     const { peers, id } = await mergeWorld(open, 2);
@@ -166,8 +190,9 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
     expect(seen[0]!.text.split("Shared").length - 1, seen[0]!.text).toBe(1);
   }, 600_000);
 
-  /** Histories that once lost a typed word (a save over a view that asked for a decision ended the version it did not show) or were reported for it. */
-  const REPLAYED = [213738633, 1068459831, 338915907, 2040550477, 1502860161, 1893619882, 787702933, 2121169717, 982573037, 2004157525]
+  /** Histories that once lost a typed word (a save over a view that asked for a decision ended the version it did not show) or were reported for it. The
+   *  last three show a word twice if a save claims to hold the versions it ended while its text carries part of one it left standing. */
+  const REPLAYED = [213738633, 1068459831, 338915907, 2040550477, 1502860161, 1893619882, 787702933, 2121169717, 982573037, 2004157525, 90210317, 55667788, 7100004]
     .map((seed) => fixedCase(seed, "a history that once lost a word nobody was told about"));
 
   async function everyWordShownOrSaid(seed: number): Promise<void> {
@@ -194,7 +219,7 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
       // every word typed is shown, or a conflict says so: the view's (its heads and their versions hold it) or a save's event
       const said = (await Promise.all(peers.map((p) => saidOn(p, id)))).join("");
       const missing = typed.filter((w) => !seen[0]!.text.includes(w) && !said.includes(w));
-      // needs-decision stays possible (the fallback): a save made over a conflict view records no second parent
+      // needs-decision stays possible (the fallback): a save that holds part of a version it left standing records no second parent
       if (kind === "merged" || kind === "single") expect(missing, `${where}\n${seen[0]!.text}`).toEqual([]);
       for (const w of typed) expect(seen[0]!.text.split(w).length, `${where}: ${w} twice`).toBeLessThanOrEqual(2);
     }
@@ -205,6 +230,42 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
     () => everyWordShownOrSaid(seedFrom("NOTE_MERGE_SEED")), 900_000);
 
   it.each(REPLAYED)("the history of seed %i again: every word shown or said", (seed) => everyWordShownOrSaid(seed), 900_000);
+
+  async function takingAwayToo(seed: number): Promise<void> {
+    for (const [round, count] of [2, 3, 4].entries()) {
+      for (const n of open.splice(0)) await n.close();
+      const rng = makeRng(seed + 200 + round);
+      const { peers, id } = await mergeWorld(open, count);
+      const typed: string[] = [];
+      const gone = new Set<string>(), copies = { n: 1 };
+      await savedFrom(peers[0]!, id, (t) => `${t}\n${LINE}\n`);
+      await exchangeAll(peers);
+      for (let step = 0; step < 6 * count; step++) {
+        const p = rng.pick(peers);
+        if (rng.chance(0.6)) {
+          const word = `${p.name}w${step}x`;
+          let used = false;
+          await savedFrom(p, id, (t) => { const after = rewrite(rng, word, typed, gone, copies)(t); used = after.includes(word); return after; });
+          if (used) typed.push(word);
+        } else await exchange(p, rng.pick(peers.filter((x) => x !== p)));
+      }
+      await exchangeAll(peers);
+      const seen = await views(peers, id);
+      const where = `NOTE_MERGE_SEED=${seed} round ${round} (${count} nodes)`;
+      for (const view of seen) expect(view, where).toEqual(seen[0]);
+      const { text, kind } = seen[0]!;
+      const said = (await Promise.all(peers.map((p) => saidOn(p, id)))).join("");
+      const missing = typed.filter((w) => !gone.has(w) && !text.includes(w) && !said.includes(w));
+      if (kind === "merged" || kind === "single") expect(missing, `${where}\n${text}`).toEqual([]);
+      for (const w of typed) expect(text.split(w).length, `${where}: ${w} twice\n${text}`).toBeLessThanOrEqual(2);
+      expect(text.split("\n").filter((l) => l.startsWith(LINE)).length, `${where}: more lines like "${LINE}" than were typed\n${text}`).toBeLessThanOrEqual(copies.n);
+    }
+  }
+
+  it("random histories that also remove paragraphs, type them back and type a line already there: nothing lost, no line more than was typed",
+    () => takingAwayToo(seedFrom("NOTE_MERGE_SEED")), 900_000);
+
+  it.each([31003, 90210317, 55667788].map((seed) => fixedCase(seed, "a history with removals and repeated lines")))("the removing history of seed %i again", (seed) => takingAwayToo(seed), 900_000);
 
   it("two to four nodes that write apart and then hear each other in random order: always merged or a shown conflict, the same everywhere", async () => {
     const seed = seedFrom("NOTE_MERGE_SEED");

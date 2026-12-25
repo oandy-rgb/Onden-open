@@ -66,7 +66,7 @@ import { AgentSessionError } from "./agentSessionError.js";
 import { createSuggestions, rejectSuggestionItems } from "./aiSuggestions.js";
 import { undoAgentRun } from "./history/index.js";
 import { CodedStatusError } from "../statusError.js";
-import { abortLive, chooseRuntime, endLive, ensureLive, pushPreview, pushStep, restartPreview, runtimeFor, runtimeAvailability } from "./agentRuntime/index.js";
+import { chooseRuntime, ensureLive, pushPreview, pushStep, restartPreview, runtimeFor, runtimeAvailability } from "./agentRuntime/index.js";
 import { deliverSelectionResult } from "./selectionDelivery.js";
 
 export { AgentSessionError };
@@ -80,12 +80,6 @@ import { liveNodeSql } from "../spine/nodeSql.js";
 
 export { SESSION_STATUSES, LOG_TEXT_MAX, endSession, loadRunner, loadSession, runnerAvailable, renderSessionPrompt };
 
-/** End a session and close any in-memory SSE live preview channel for it (keeps agentSessionStore cycle-free). */
-async function closeSession(...args: Parameters<typeof endSession>): ReturnType<typeof endSession> {
-  const ended = await endSession(...args);
-  if (ended) endLive(args[1]);
-  return ended;
-}
 export type { AgentRunner, AgentSession };
 
 export const PROMPT_MAX = 4_000;
@@ -171,7 +165,7 @@ export async function setRunnerEnabled(
         const open = await db.selectFrom("agent_sessions").select("id")
           .where("agent_actor_id", "=", agentActorId).where(sql<boolean>`status = ANY(${OPEN}::text[])`).orderBy("created_at").forUpdate().execute();
         for (const row of open) {
-          if (await closeSession(workspaceId, row.id, "cancelled", { failCode: "agent_disabled", endedBy: actor.id })) cancelled++;
+          if (await endSession(workspaceId, row.id, "cancelled", { failCode: "agent_disabled", endedBy: actor.id })) cancelled++;
         }
       }
       return { runner: r.rows[0], cancelled };
@@ -195,7 +189,7 @@ export async function expireOverdue(): Promise<number> {
     .where(sql<boolean>`status = ANY(${OPEN}::text[])`).where("deadline_at", "<", sql<Date>`now()`).execute();
   let ended = 0;
   for (const row of overdue) {
-    if (await closeSession(row.workspace_id, row.id, "failed", { failCode: "timed_out" })) ended++;
+    if (await endSession(row.workspace_id, row.id, "failed", { failCode: "timed_out" })) ended++;
   }
   return ended;
 }
@@ -369,7 +363,7 @@ async function createSession(workspaceId: string, input: StartInput, rootEventId
     for (const open of await db.selectFrom("agent_sessions").select("id")
       .where("workspace_id", "=", workspaceId).where("node_id", "=", nodeId).where("anchor_block_id", "=", anchor)
       .where(sql<boolean>`status = ANY(${OPEN}::text[])`).forUpdate().execute()) {
-      await closeSession(workspaceId, open.id, "cancelled", { failCode: "superseded", endedBy: actor.id });
+      await endSession(workspaceId, open.id, "cancelled", { failCode: "superseded", endedBy: actor.id });
     }
   }
   const parent = await db.selectFrom("agent_sessions").select("id")
@@ -490,7 +484,7 @@ export async function finish(sessionId: string, input: FinishInput): Promise<Fin
     if (!sessionIsOpen(session.status)) throw new AgentSessionError("session_ended", `session is ${session.status}`, 409);
     if (input.status === "failed") {
       const code = input.failCode && FAIL_CODE.test(input.failCode) ? input.failCode : "agent_error";
-      return { session: (await closeSession(workspaceId, sessionId, "failed", { failCode: code }))!, replayed: false };
+      return { session: (await endSession(workspaceId, sessionId, "failed", { failCode: code }))!, replayed: false };
     }
     if (session.status === "queued") throw new AgentSessionError("not_claimable", "the session was never claimed", 409);
     const text = input.markdown.trim();
@@ -503,9 +497,9 @@ export async function finish(sessionId: string, input: FinishInput): Promise<Fin
         await withSavepoint(() => deliverSelectionResult(session, input.actor, text));
       } catch (error) {
         if (!(error instanceof AgentSessionError)) throw error;
-        return { session: (await closeSession(workspaceId, sessionId, "failed", { failCode: error.code }))!, replayed: false };
+        return { session: (await endSession(workspaceId, sessionId, "failed", { failCode: error.code }))!, replayed: false };
       }
-      const done = await closeSession(workspaceId, sessionId, "completed");
+      const done = await endSession(workspaceId, sessionId, "completed");
       if (!done) throw new AgentSessionError("session_ended", "session ended while finishing", 409);
       return { session: done, replayed: false };
     }
@@ -514,7 +508,7 @@ export async function finish(sessionId: string, input: FinishInput): Promise<Fin
     // info panel always waits there, whatever the agent is set to: it was never an @mention reply.
     const keepOnSession = async (): Promise<FinishResult> => {
       await db.updateTable("agent_sessions").set({ reply_markdown: text }).where("id", "=", sessionId).execute();
-      const done = await closeSession(workspaceId, sessionId, "completed");
+      const done = await endSession(workspaceId, sessionId, "completed");
       if (!done) throw new AgentSessionError("session_ended", "session ended while finishing", 409);
       return { session: { ...done, reply_markdown: text }, replayed: false };
     };
@@ -529,9 +523,9 @@ export async function finish(sessionId: string, input: FinishInput): Promise<Fin
       const refused = error instanceof AuthorityError || error instanceof ScopeError || error instanceof UnauthorizedError
         || (error instanceof NodeUpdateError && error.status === 404);
       if (!refused) throw error;
-      return { session: (await closeSession(workspaceId, sessionId, "failed", { failCode: "reply_rejected" }))!, replayed: false };
+      return { session: (await endSession(workspaceId, sessionId, "failed", { failCode: "reply_rejected" }))!, replayed: false };
     }
-    const done = await closeSession(workspaceId, sessionId, "completed", { replyEventId });
+    const done = await endSession(workspaceId, sessionId, "completed", { replyEventId });
     if (!done) throw new AgentSessionError("session_ended", "session ended while finishing", 409);
     if (replyEventId) await approveIfReplyOnly(session, replyEventId);
     return { session: done, replayed: false };
@@ -704,7 +698,7 @@ export async function claimSession(sessionId: string, { actor, acceptsImage, ans
   if (session.runtime === "api") throw new AgentSessionError("not_claimable", "this session runs on the server", 409);
 
   if (!(await agentCanWriteSpace(actor.id, session.space_id))) {
-    await closeSession(workspaceId, sessionId, "failed", { failCode: "space_unavailable" });
+    await endSession(workspaceId, sessionId, "failed", { failCode: "space_unavailable" });
     throw new AgentSessionError("space_unavailable", "the agent can no longer write in this note's space", 409);
   }
   const busy = await db.selectFrom("agent_sessions").select(sql<number>`count(*)::int`.as("n"))
@@ -736,11 +730,11 @@ export async function claimSession(sessionId: string, { actor, acceptsImage, ans
     if (delivered.skill_node_id) skill = { id: delivered.skill_node_id };
   } catch (error) {
     // The note cannot be sent (unreadable, external AI off): say so now.
-    await closeSession(workspaceId, sessionId, "failed", { failCode: "cannot_read_note" });
+    await endSession(workspaceId, sessionId, "failed", { failCode: "cannot_read_note" });
     throw new AgentSessionError("cannot_read_note", error instanceof Error ? error.message : "the note cannot be sent to the agent", 409);
   }
   if (!acceptsImage && rendered.messages.some((m) => m.jpeg)) {
-    await closeSession(workspaceId, sessionId, "failed", { failCode: "image_unsupported" });
+    await endSession(workspaceId, sessionId, "failed", { failCode: "image_unsupported" });
     throw new AgentSessionError("image_unsupported", "this answerer does not accept images", 409);
   }
   return {
@@ -771,9 +765,8 @@ export async function cancel(sessionId: string, { actor }: { actor: ActorCtx }):
   return withEventTransaction(probe.workspace_id, async () => {
     const session = await mustLoad(sessionId, true);
     if (session.status === "cancelled") return { session, changed: false };
-    const ended = await closeSession(probe.workspace_id, sessionId, "cancelled", { failCode: "cancelled_by_user", endedBy: actor.id });
+    const ended = await endSession(probe.workspace_id, sessionId, "cancelled", { failCode: "cancelled_by_user", endedBy: actor.id });
     if (!ended) throw new AgentSessionError("session_ended", `session is ${session.status}`, 409);
-    abortLive(sessionId); // an api run in this process stops paying for the answer nobody wants
     return { session: ended, changed: true };
   });
 }

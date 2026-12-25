@@ -504,7 +504,7 @@ export async function moveAnchorsForBodyChange(move: BodyMove): Promise<BodyMove
   const afterHash = sha256Hex(after);
   const placed = new Map((before === null ? [] : move.placedOnBefore ?? []).map((f) => [f.anchorId, f] as const));
   const moved = moveAnchors(rows.rows.map((r) => (placed.has(r.anchor_id) ? anchorStateOfFact(placed.get(r.anchor_id)!) : toState(r))), {
-    before, after, editorChanges,
+    before, after, editorChanges, carried: move.bodyChange?.carried,
     trusted: (id) => placed.has(id) || (beforeHash !== null && hashOf.get(id) === beforeHash),
     settled: (id) => !placed.has(id) && hashOf.get(id) === afterHash,
   }).map((m) => (placed.has(m.anchorId) ? { ...m, changed: true } : m));

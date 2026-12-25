@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { HANDWRITING_LAYOUT } from "@onden/markdown";
 import { CONTENT_LAYOUT } from "@onden/markdown/contract";
 import { FileText, LayoutDashboard } from "lucide-react";
@@ -36,22 +36,15 @@ export type AddViewSource = {
 
 type Tabs = ReturnType<typeof useViewTabActions>;
 
-/** Whether the note's own content is already a page surface — a handwriting note (`ink_data`) or a PDF (`pdf_url`).
- *  Those are not offered a 「手寫」 tab (two drawings on one note would be two things for the later conversion of the
- *  old kinds to merge, and a PDF's export skips them). Read only while the 「＋」 is open: a handwriting note's
- *  `ink_data` is the whole drawing, and opening a note must not fetch it twice. Unknown until the read answers:
- *  not offered meanwhile. */
-function useHasPageSurface(ownerId: string | undefined, ownerKind: "tag" | "node"): boolean {
-  const [has, setHas] = useState(true);
-  useEffect(() => {
-    if (!ownerId || ownerKind !== "node") return;
-    let cancelled = false;
-    void reads.notes.attributeValues(ownerId, ["ink_data", "pdf_url"] as const)
-      .then((v) => { if (!cancelled) setHas(v.ink_data != null || !!v.pdf_url); })
-      .catch(() => { if (!cancelled) setHas(false); });
-    return () => { cancelled = true; };
-  }, [ownerId, ownerKind]);
-  return has;
+/** Whether the note's own content is already a page surface — a handwriting note (`ink_data`) or a PDF (`pdf_url`):
+ *  choosing 「手寫」 there opens its content (two drawings on one note would be two things for the later conversion of
+ *  the old kinds to merge, and a PDF's export skips them). Asked when 「手寫」 is chosen, not when the menu opens: the
+ *  answer needs a read (`ink_data` is the whole drawing), and a row waiting for it joined the open menu late. */
+async function contentIsPages(noteId: string): Promise<boolean> {
+  try {
+    const stored = await reads.notes.attributeValues(noteId, ["ink_data", "pdf_url"] as const);
+    return stored.ink_data != null || !!stored.pdf_url;
+  } catch { return false; }
 }
 
 export function useAddView(args: {
@@ -71,30 +64,31 @@ export function useAddView(args: {
   // A kind the page already has a tab of is listed as there; choosing it opens that tab.
   const firstTabOf = useCallback((layout: string) => tabs.find((tab) => tab.kind === "view" && tab.view?.layout === layout)?.key ?? null, [tabs]);
   const hidden = useHiddenLayouts(ownerKind);
-  const hasPageSurface = useHasPageSurface(ownerId, ownerKind);
   const choices = useMemo<LayoutChoice[]>(() => [
     ...(offerContent ? [{ layout: CONTENT_LAYOUT, title: "Content", Icon: FileText }] : []),
     ...(offerWhiteboard ? [{ layout: "canvas", title: "Canvas", Icon: LayoutDashboard }] : []),
     ...layoutChoices().map((choice) => (firstTabOf(choice.layout) ? { ...choice, present: true } : choice)),
     // A way of seeing this note drawn from its own text (「簡報」), while its module is on.
-    ...NOTE_VIEW_MODULES.filter((mod) => ownerKind === "node" && !hidden.has(mod.id) && !(mod.id === HANDWRITING_LAYOUT && hasPageSurface && !firstTabOf(mod.id)))
+    ...NOTE_VIEW_MODULES.filter((mod) => ownerKind === "node" && !hidden.has(mod.id))
       .map((mod) => ({ layout: mod.id, title: mod.library.title, Icon: mod.library.Icon, ...(firstTabOf(mod.id) ? { present: true } : {}) })),
-  ], [offerContent, offerWhiteboard, firstTabOf, hidden, ownerKind, hasPageSurface]);
+  ], [offerContent, offerWhiteboard, firstTabOf, hidden, ownerKind]);
   const { create, addWhiteboard, addContent } = actions;
 
   const add = useCallback(async (picked: LayoutChoice, chosen: string) => {
     // Shown only once the write was accepted: a refused one was reported by the writer, and nothing opens.
-    if (picked.layout === CONTENT_LAYOUT) { if (await addContent()) onSelect(CONTENT_TAB); return; }
+    const openContent = async () => { if (!offerContent || await addContent()) onSelect(CONTENT_TAB); };
+    if (picked.layout === CONTENT_LAYOUT) { await openContent(); return; }
     if (isWhiteboardLayout(picked)) { await addWhiteboard(); onSelect(CANVAS_TAB); return; }
     const existing = firstTabOf(picked.layout);
     if (existing) { onSelect(existing); return; }
+    if (picked.layout === HANDWRITING_LAYOUT && ownerId && await contentIsPages(ownerId)) { await openContent(); return; }
     const visible = ["title", ...fields.map((f) => f.name ?? f.key ?? "").filter(Boolean), "updated_at"];
     const input: Parameters<typeof create>[0] = { name: "", layout: picked.layout, visible_fields: visible };
     if (picked.param && chosen) Object.assign(input, placementChanges(picked.param, chosen, { visible_fields: visible }));
     input.name = freeViewName(autoViewName(viewNameParts({ ...input, layout: picked.layout }, fields)), actions.takenNames);
     const id = await create(input);
     if (id) onSelect(id);
-  }, [addContent, addWhiteboard, create, fields, firstTabOf, onSelect, actions.takenNames]);
+  }, [addContent, addWhiteboard, create, fields, firstTabOf, offerContent, onSelect, ownerId, actions.takenNames]);
 
   const tags = useTagRows();
   const addStatusField = useMemo(() => {

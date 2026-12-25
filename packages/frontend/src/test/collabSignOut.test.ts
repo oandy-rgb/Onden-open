@@ -1,11 +1,15 @@
 // Signing out of a shared note while others go on typing: once it is granted, this device keeps no note's text but what holds
 // words of the person's own that are not stored. Real sessions, drafts and sign-out, against the real server room
 // (test/helpers/collabPages.ts).
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import { PROPS_RUNS } from "../../../../scripts/lib/testSeed.mjs";
-import { checkLines, conflicted, eachTestStartsClean, keptVersions, pages as openPages, peopleOnNote, records, seeded, setTabs, settle, tabs, times, NoteServer, Page } from "./helpers/collabPages";
+import { checkLines, conflicted, eachTestStartsClean, keptVersions, pages as openPages, peopleOnNote, records, seeded, setTabs, settle, tabs, times, NoteServer, Page, rooms } from "./helpers/collabPages";
 
 eachTestStartsClean();
+
+/** Every case runs once per merge engine of the room. */
+describe.each(["ot", "eg-walker"] as const)("engine %s", (of) => {
+beforeEach(() => { rooms.kind = of; });
 
 describe("signing out of a shared note", () => {
   it("granted while another goes on typing: no record of the note's text stays on this device", async () => {
@@ -222,4 +226,5 @@ describe("typing, leaving, cuts, restarts and signing out, in any order", () => 
       expect(count.granted).toBeGreaterThan(0);
     }, 600_000);
   }
+});
 });

@@ -458,7 +458,7 @@
       "packages/frontend/src/lib/pdf/capture.ts": ["ClientRectLike", "drawingFramePadding"],
       "packages/frontend/src/lib/pdf/coords.ts": ["PdfHighlightContent", "PdfHighlightType", "Scaled", "scaledToViewport"],
       "packages/frontend/src/lib/pdf/drawSession.ts": ["PdfDrawSession"],
-      "packages/frontend/src/lib/pdf/extractText.ts": ["PdfTextItemLike", "clampForEmbedding", "extractTextFromDocument", "joinPages", "pageItemsToText"],
+      "packages/frontend/src/lib/pdf/extractText.ts": ["PdfTextItemLike", "clampForEmbedding", "joinPages", "pageItemsToText"],
       "packages/frontend/src/lib/penShortcutBridge.ts": ["PEN_SHORTCUT_EVENT", "PenShortcutSource", "emitPenShortcut"],
       "packages/frontend/src/lib/pendingWriteTargets.ts": ["WriteTargetKind"],
       "packages/frontend/src/lib/persistScheduler.ts": ["PersistScheduler", "PersistSchedulerOptions"],

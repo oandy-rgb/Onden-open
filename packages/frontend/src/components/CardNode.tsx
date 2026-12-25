@@ -19,10 +19,10 @@ import { toggleTaskLine } from "../lib/taskCheckbox";
 import { GraphCallbacksContext } from "./graphCallbacks";
 import { useCardDraft } from "../hooks/useCardDraft";
 import { claimCardTitleFocus, onCardTitleFocusRequest } from "../lib/cardTitleFocus";
-import { isEnterKey } from "../lib/keys";
+import { CardTitle } from "./CardTitle";
 import { matchShortcut } from "../lib/shortcuts";
 import { selectionBubblePosition } from "../lib/selectionBubble";
-import { Popover, keepFocus, useInlinePopover, type PopoverPoint, Pressable, Link, Img, TextField } from "./ui";
+import { Popover, keepFocus, useInlinePopover, type PopoverPoint, Pressable, Link, Img } from "./ui";
 import { formatKeyBindings, historyKeys, toggleWrap } from "../lib/editorFormat";
 import { cjkEmphasis } from "../lib/editorCjkEmphasis";
 import { activeElement } from "../lib/documentAccess";
@@ -104,7 +104,6 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
   const containedSectionId = data.containedSectionId as string | undefined;
 
 
-  const [titleDraft, setTitleDraft] = useState(data.label as string);
   const [hovered,    setHovered]    = useState(false);
   // The untrusted URL whose page the person asked to load (a web card is a link until then).
   const [loadedUrl,  setLoadedUrl]  = useState<string | null>(null);
@@ -121,7 +120,6 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
   const previewRef = useRef<HTMLDivElement | null>(null);
   const [toolbar,    setToolbar]    = useState<(PopoverPoint & { from: number; to: number }) | null>(null);
   const bubblePop = useInlinePopover({ open: isEditing && !!toolbar, onClose: () => setToolbar(null), at: toolbar ?? undefined });
-  const titleFocused = useRef(false);
   const titleInputRef = useRef<HTMLInputElement>(null);
   // On a touch screen a press on a card is a drag, selected or not: only the card being edited, or its title once
   // tapped again, holds the finger. (A mouse keeps its title field and selected body clickable as they were.)
@@ -156,10 +154,6 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
   useEffect(() => { updateNodeInternals(id); }, [id, titleOnly, folded, data.maxTitleWidth, updateNodeInternals]);
 
   useEffect(() => {
-    if (!titleFocused.current) setTitleDraft(data.label as string);
-  }, [data.label]);
-
-  useEffect(() => {
     if (isEditing) return onNodeEditStart(id);
   }, [id, isEditing, onNodeEditStart]);
 
@@ -175,9 +169,11 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
     if (!cmContainer.current) return;
     if (viewRef.current) return;
 
+    // The editor keeps this text while the note changes elsewhere, so what is typed builds on the editor's own.
+    const opened = draft.content;
     const view = new EditorView({
       state: EditorState.create({
-        doc: draft.content,
+        doc: opened,
         extensions: [
           history(),
           markdown({ base: markdownLanguage, extensions: [cjkEmphasis] }),
@@ -201,7 +197,9 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
           ]),
           EditorView.updateListener.of(update => {
             if (update.docChanged) {
-              draft.edit(update.state.doc.toString());
+              // Untouched, the note's exact string: the editor's copy has its line endings rewritten.
+              const before = update.startState.doc;
+              draft.edit(update.state.doc.toString(), before === loaded ? opened : before.toString());
               setToolbar(null);
             }
             if (update.selectionSet && !update.docChanged) {
@@ -222,6 +220,7 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
       parent: cmContainer.current,
     });
 
+    const loaded = view.state.doc;
     viewRef.current = view;
     // Focus is handled by the "enter edit mode" effect below: it runs after this
     // one (declaration order) so viewRef is already set by the time it fires.
@@ -279,13 +278,6 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
     const { from, to } = view.state.selection.main;
     wrapCmd(view, from, to, before, after);
   }
-
-  function commitTitle() {
-    titleFocused.current = false;
-    const trimmed = titleDraft.trim();
-    if (trimmed && trimmed !== (data.label as string)) onNodeTitleChange(id, trimmed);
-  }
-
 
   // ⑦ web embed card: a note whose body is a single bare URL renders as an
   // embedded page (Obsidian-canvas-style) instead of a one-line link. Sites
@@ -367,7 +359,7 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
           className="card-node-title-only nodrag nopan"
           onClick={(e) => { e.stopPropagation(); onFocusCard(id); }}
           onDoubleClick={(e) => e.stopPropagation()}
-        ><span className="card-node-title-only-text">{titleDraft || tr("Untitled")}</span></Pressable>
+        ><span className="card-node-title-only-text">{(data.label as string) || tr("Untitled")}</span></Pressable>
       ) : (
       <>
       <div
@@ -379,16 +371,7 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
         {data.sourceType === "ai" && (
           <span className="card-node-ai-badge" title={tr("AI generated")}>AI</span>
         )}
-          <TextField
-            ref={titleInputRef}
-            className="card-node-title-input nodrag nopan"
-            value={titleDraft}
-            onChange={e => setTitleDraft(e.target.value)}
-            onFocus={() => { titleFocused.current = true; }}
-            onBlur={commitTitle}
-            onKeyDown={e => { e.stopPropagation(); if (isEnterKey(e)) e.currentTarget.blur(); }}
-            onMouseDown={e => e.stopPropagation()}
-          />
+        <CardTitle ref={titleInputRef} nodeId={id} title={data.label as string} rename={onNodeTitleChange} />
         {folded && <span className="card-node-fold-count">{tr("{n} paragraphs", { n: splitParagraphs(draft.content).length })}</span>}
         {/* Sub-canvas affordance (Heptabase-style nested whiteboard).
             • With subCanvasId: button opens the existing nested canvas.

@@ -1,13 +1,12 @@
 // Tabs of one person on a shared note, doing at random everything a tab can do: every typed line ends in the note once, or
-// is kept for the person and told. A file of its own because each simulated tab's modules stay in memory until the file ends.
+// is kept for the person and told. One test file per merge engine of the room (collabTabs.ot.test.ts, collabTabs.egWalker.test.ts), because
+// each simulated tab's modules stay in memory until the file ends.
 //
-//   COLLAB_TAB_SEED=<the seed a red test names> COLLAB_TAB_RUNS=40 npx vitest run src/test/collabTabs.test.ts
-import { describe, expect, it, vi } from "vitest";
-import { collabWork } from "../../../backend/src/modules/collab/room";
-import { seedFrom } from "./helpers/propsConfig";
-import { NoteServer, Page, UNKEPT_BEFORE_KILL_MS, checkLines, conflicted, eachTestStartsClean, keptVersions, pages, records, seeded, setTabs, settle, told } from "./helpers/collabPages";
-
-eachTestStartsClean();
+//   COLLAB_TAB_SEED=<the seed a red test names> COLLAB_TAB_RUNS=40 npx vitest run src/test/collabTabs
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { collabWork } from "../../../../backend/src/modules/collab/room";
+import { seedFrom } from "./propsConfig";
+import { NoteServer, Page, UNKEPT_BEFORE_KILL_MS, checkLines, conflicted, eachTestStartsClean, keptVersions, pages, records, seeded, setTabs, settle, told, rooms } from "./collabPages";
 
 /** Two or three tabs of one person, and sometimes another person, doing everything a tab can do to a shared note. */
 async function runTabs(seed: number, index: number) {
@@ -88,15 +87,21 @@ const FIRST_SEED = seedFrom("COLLAB_TAB_SEED");
 const TAB_SEEDS = Array.from({ length: 8 }, (_, i) => FIRST_SEED + i);
 const TAB_RUNS = Number(process.env.COLLAB_TAB_RUNS ?? 40);
 
-describe("tabs of one person: typing, cuts, freezes, takeovers, closes, kills and restarts", () => {
-  for (const seed of TAB_SEEDS) {
-    it(`seed ${seed}, ${TAB_RUNS} runs: every line stands once, or is kept and told`, async () => {
-      const total = { freezes: 0, takeovers: 0, closes: 0, kills: 0, restarts: 0, composed: 0, typed: 0, inKept: 0, inConflict: 0, vanished: 0 };
-      for (let index = 0; index < TAB_RUNS; index++) {
-        const one = await runTabs(seed, index);
-        for (const key of Object.keys(total) as (keyof typeof total)[]) total[key] += one[key];
-      }
-      console.log(`[collab-tabs] seed=${seed} runs=${TAB_RUNS} ${JSON.stringify(total)}`);
-    }, 600_000);
-  }
-});
+/** The whole suite against rooms of one merge engine; called once by that engine's test file. */
+export function tabsAtRandom(engine: typeof rooms.kind) {
+  eachTestStartsClean();
+  beforeEach(() => { rooms.kind = engine; });
+
+  describe(`engine ${engine}: tabs of one person: typing, cuts, freezes, takeovers, closes, kills and restarts`, () => {
+    for (const seed of TAB_SEEDS) {
+      it(`seed ${seed}, ${TAB_RUNS} runs: every line stands once, or is kept and told`, async () => {
+        const total = { freezes: 0, takeovers: 0, closes: 0, kills: 0, restarts: 0, composed: 0, typed: 0, inKept: 0, inConflict: 0, vanished: 0 };
+        for (let index = 0; index < TAB_RUNS; index++) {
+          const one = await runTabs(seed, index);
+          for (const key of Object.keys(total) as (keyof typeof total)[]) total[key] += one[key];
+        }
+        console.log(`[collab-tabs] engine=${engine} seed=${seed} runs=${TAB_RUNS} ${JSON.stringify(total)}`);
+      }, 600_000);
+    }
+  });
+}

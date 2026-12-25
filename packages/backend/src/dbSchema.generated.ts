@@ -718,6 +718,13 @@ export interface NoteLinkIndex {
   workspace_id: string;
 }
 
+export interface NotePointerEnds {
+  id: string;
+  parent_id: string | null;
+  target_id: string;
+  workspace_id: string;
+}
+
 export interface NotePointers {
   created_at: Generated<Timestamp>;
   display_prefix: string | null;
@@ -1301,6 +1308,7 @@ export interface DB {
   note_block_refs: NoteBlockRefs;
   note_body_edits: NoteBodyEdits;
   note_link_index: NoteLinkIndex;
+  note_pointer_ends: NotePointerEnds;
   note_pointers: NotePointers;
   note_shown_bodies: NoteShownBodies;
   note_version_events: NoteVersionEvents;

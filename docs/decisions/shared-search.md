@@ -11,7 +11,7 @@
 
 ## 決定
 
-搜尋筆記只有一個入口：伺服器優先、離線退回本機、最後錯字容忍。**沒有「太短就不問」**：伺服器回答任何一個字以上的文字，本機索引只在離線備援；離線且內文還沒全部下載完時，結果旁說「可能不完整」（`NoteSearchOutcome.bodiesMayBeMissing`，看 `sync_state.bodies_downloaded`），`@`、`((` 選擇器用同一個結果。模糊與語意結果在精確結果之後；語意搜尋（要花一次模型）自己有「至少 2 個字」的門檻（`SEMANTIC_QUERY_MIN_GRAPHEMES`，伺服器與客戶端共用）。
+搜尋筆記只有一個入口：伺服器優先、離線退回本機、最後錯字容忍。**沒有「太短就不問」**：伺服器回答任何一個字以上的文字，本機索引只在離線備援；離線且內文還沒全部下載完時，結果旁說「可能不完整」（`NoteSearchOutcome.bodiesMayBeMissing`，看 `sync_state.bodies_downloaded`），`@`、`((` 選擇器用同一個結果。只有排除詞的查詢（`-java`）什麼都不回，任何來源都不拿它比對（`parseTextQuery`，`@onden/markdown/contract`）。模糊與語意結果在精確結果之後；語意搜尋（要花一次模型）自己有「至少 2 個字」的門檻（`SEMANTIC_QUERY_MIN_GRAPHEMES`，伺服器與客戶端共用）。
 
 ## 為什麼
 

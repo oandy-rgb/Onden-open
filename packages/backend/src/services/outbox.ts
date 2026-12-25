@@ -12,6 +12,8 @@ import { notifyEffects } from "./realtime.js";
 import { pushNoteToBackup } from "./githubBackup.js";
 
 import { liveNodeSql } from "../spine/nodeSql.js";
+import { withEventTransaction } from "../spine/eventTransaction.js";
+import { isWaitingForAChoice, UNIT_IN_CONFLICT } from "../spine/unitInConflict.js";
 // Transactional outbox for irreducible EXTERNAL effects (migration 046).
 //
 // The spine ([[spine-refactor]]) makes event + state atomic inside PG, but
@@ -178,15 +180,33 @@ export function outboxEffectInstalled(kind: string): boolean {
 }
 
 /** No registered effect performs this kind — typically a module was removed.
- *  The drain leaves such rows pending (no attempt is consumed) so the intent
- *  runs again once the module is back; it is never buried as dead. */
+ *  Such a row waits (waitSeconds), so the intent runs once the module is back. */
 class UnregisteredOutboxEffect extends Error {
   constructor(readonly kind: string) {
     super(`no registered outbox effect for kind '${kind}'`);
     this.name = "UnregisteredOutboxEffect";
   }
 }
-const UNREGISTERED_RETRY_SECONDS = 900;
+
+/** An attempt can end in waiting instead of failing: nothing is wrong with the intent, it cannot run yet. The row stays pending, no attempt is used, it is never
+ *  buried as dead, and it is looked at again after this many seconds. Null for a failure. */
+function waitSeconds(error: unknown): number | null {
+  if (error instanceof UnregisteredOutboxEffect) return 900;
+  // a person may take days to choose; the choice made on the conflict list wakes the row at once (retryWorkWaitingForAChoice), any other way within a minute
+  if (isWaitingForAChoice(error)) return 60;
+  return null;
+}
+
+/** A person has just chosen between two versions: look again at once at what waited for that. Joins the choosing transaction. */
+export async function retryWorkWaitingForAChoice(workspaceId: string): Promise<void> {
+  await withEventTransaction(workspaceId, async () => {
+    // last_error is cleared: a woken row takes its turn as fresh work (runDrain's order)
+    const woken = await db.updateTable("outbox").set({ next_attempt_at: sql`now()`, last_error: null, updated_at: sql`now()` })
+      .where("workspace_id", "=", workspaceId).where("status", "=", "pending").where("last_error", "=", UNIT_IN_CONFLICT)
+      .returning("id").execute();
+    if (woken.length > 0) notifyEnqueued("pending");
+  });
+}
 
 /** This intent can never succeed (its payload is refused as such, e.g. a tag
  *  pack whose behaviour fails validation): the drain marks it dead on this
@@ -645,6 +665,7 @@ async function runDrain(
       dedup_key: string | null;
       attempts: number;
       max_attempts: number;
+      last_error: string | null;
       xmin: string;
     }>(
       // xmin (the system column carrying the row's last-writer xid) is our
@@ -652,10 +673,11 @@ async function runDrain(
       // the done-mark below can refuse to settle a row a concurrent save has
       // re-dirtied. (updated_at would lose microseconds across node-pg's Date
       // round-trip and mis-compare; xmin is an integer, exact.)
-      `SELECT id, effect_kind, payload, dedup_key, attempts, max_attempts, xmin::text AS xmin
+      `SELECT id, effect_kind, payload, dedup_key, attempts, max_attempts, last_error, xmin::text AS xmin
        FROM outbox
        WHERE status = 'pending' AND next_attempt_at <= now()${wsClause}
-       ORDER BY next_attempt_at
+       -- rows last seen waiting for a choice take only what is left of the batch: however many there are, they delay no other work
+       ORDER BY (last_error IS NOT DISTINCT FROM '${UNIT_IN_CONFLICT}'), next_attempt_at
        LIMIT $1`,
       params,
     );
@@ -682,14 +704,15 @@ async function runDrain(
         if (marked.rowCount === 0) superseded++; else done++;
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        if (e instanceof UnregisteredOutboxEffect) {
-          // Its module is absent: keep the intent, consume no attempt, look again later.
-          log.warn("outbox", msg, { id: row.id });
+        const wait = waitSeconds(e);
+        if (wait !== null) {
+          const why = isWaitingForAChoice(e) ? UNIT_IN_CONFLICT : msg;
+          if (why !== row.last_error) log.warn("outbox", msg, { id: row.id }); // once, not at every look
           const marked = await pool.query(
             `UPDATE outbox
                 SET last_error=$2, next_attempt_at = now() + ($3::text || ' seconds')::interval, updated_at=now()
               WHERE id=$1 AND xmin::text=$4`,
-            [row.id, msg, String(UNREGISTERED_RETRY_SECONDS), row.xmin],
+            [row.id, why, String(wait), row.xmin],
           );
           if (marked.rowCount === 0) superseded++; else retried++;
           continue;

@@ -52,6 +52,7 @@ const open = async (props: Parameters<typeof Harness>[0] = {}) => {
   render(<Harness {...props} />);
   fireEvent.click(screen.getByText("open"));
   await screen.findByText("History of this part");
+  await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull()); // the title shows before the versions are read
 };
 const oldWording = () => document.querySelector(".cm-block-history-old")?.textContent ?? null;
 

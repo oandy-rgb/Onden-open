@@ -7,7 +7,7 @@ import { Button, Modal } from "../components/ui";
 import { addToast } from "../lib/appStore";
 import { reloadPage } from "../lib/api";
 import { t } from "../lib/i18n";
-import { announceDownload, eraseBrowserCopy, readBrowserAppState, removeSampleNotes } from "../lib/browserAppBridge";
+import { announceDownload, eraseBrowserCopy, readBrowserAppState, removeSampleNotes, switchBrowserCopy } from "../lib/browserAppBridge";
 import {
   backupDue, trialBackupFileName, backupFolderName, canBackupToFolder, chooseBackupFolder, makeBackupBlob, noteBackupMade,
   noteFirstSeen, noteSave, readBackupHabit, writeBackupToFolder, type BackupHabit,
@@ -17,7 +17,7 @@ import { downloadBlob } from "../lib/download";
 import { markNotesKeptWhenPersonal } from "../lib/browserAppDataMark";
 import { openSettings } from "../lib/settingsRequest";
 import { requestPersistentStorage, storageNotYetKnown, storageStatus, type StorageStatus } from "../lib/storagePersist";
-import type { WorkerClient } from "../lib/browserAppWorker";
+import type { BrowserOtherCopy, WorkerClient } from "../lib/browserAppWorker";
 import type { MediaServing } from "../lib/browserAppMedia";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { setLocalOnlyStatus, thisPlace } from "../lib/localOnlyStatus";
@@ -63,7 +63,15 @@ function backupLine(habit: BackupHabit, due: ReturnType<typeof backupDue>): stri
   return due.daysSince === 0 ? t("Last backup: today.") : t("Last backup: {n} days ago.", { n: due.daysSince ?? 0 });
 }
 
-export default function TrialNotice({ client, recovered, upgraded, media, notesLost }: { client: WorkerClient; recovered: number; upgraded: number; media: MediaServing; notesLost: boolean }) {
+/** Changes an older version logged (backend browser/notesHome.ts `unsureOfCopy`, `forOtherCopy`): what the person is told about them. */
+function oldChangeLines(unsureOfCopy: number, forOtherCopy: number): string[] {
+  const lines: string[] = [];
+  if (unsureOfCopy > 0) lines.push(t("{n} earlier change(s) were applied to these notes, but they may have been made to another copy of notes in {place}, which cannot be opened now. They are kept for it too.", { n: unsureOfCopy, place: thisPlace() }));
+  if (forOtherCopy > 0) lines.push(t("{n} earlier change(s) are kept for the other copy of notes in {place}: they are applied to it when you open it.", { n: forOtherCopy, place: thisPlace() }));
+  return lines;
+}
+
+export default function TrialNotice({ client, recovered, upgraded, media, notesLost, otherCopy = "none", unsureOfCopy = 0, forOtherCopy = 0 }: { client: WorkerClient; recovered: number; upgraded: number; media: MediaServing; notesLost: boolean; otherCopy?: BrowserOtherCopy; unsureOfCopy?: number; forOtherCopy?: number }) {
   const [open, setOpen] = useState(false);
   const [lostNotice, setLostNotice] = useState(notesLost);
   const [save, setSave] = useState<BridgeSaveState | null>(client.lastSaveState());
@@ -87,6 +95,8 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
     refreshHabit();
     if (upgraded > 0) addToast(t("Your notes were brought up to date for this new version."), "success");
     if (recovered > 0) addToast(t("Your last {n} change(s) from before you left were saved.", { n: recovered }), "success");
+    if (otherCopy === "readable") addToast(t("There is a second copy of notes in {place}. Your avatar at the top can open it.", { place: thisPlace() }), "info");
+    for (const line of oldChangeLines(unsureOfCopy, forOtherCopy)) addToast(line, "info");
     void backupFolderName().then(setFolder).catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -202,6 +212,20 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
     reloadPage();
   }
 
+  // A copy known to be unreadable is explained first and opened only when asked again.
+  const [confirmingOther, setConfirmingOther] = useState(false);
+  async function openOtherCopy() {
+    setBusy(true);
+    try {
+      await switchBrowserCopy(client);
+    } catch {
+      setBusy(false);
+      addToast(t("The other copy could not be opened. Nothing was changed; try again."), "error");
+      return;
+    }
+    reloadPage();
+  }
+
   const homeScreen = shouldUrgeHomeScreen(homeScreenEnv());
   const attention = !!save?.damage || save?.failed || save?.store === "none" || due.due || homeScreen;
   // No badge of its own: the app's save line (account menu, phone menu) says where the notes are and opens this;
@@ -266,6 +290,23 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
               <p className="trial-dialog-line trial-dialog-status--attention">{t("On an iPad or iPhone, Safari may clear these notes after seven days without opening this page. Add Onden to the Home Screen to prevent that: tap the Share button, then “Add to Home Screen”, and open Onden from there.")}</p>
             )}
             <p className={`trial-dialog-line${due.due ? " trial-dialog-status--attention" : ""}`}>{backupLine(habit, due)}</p>
+            {oldChangeLines(unsureOfCopy, forOtherCopy).map((line) => <p key={line} className="trial-dialog-line trial-dialog-status--attention">{line}</p>)}
+            {otherCopy !== "none" && (
+              <>
+                <p className="trial-dialog-line">{otherCopy === "damaged"
+                  ? t("There is a second copy of notes in {place}, not the one open now, and it cannot be read. Neither copy is deleted. Start over erases only the one that is open.", { place: thisPlace() })
+                  : t("There is a second copy of notes in {place}, not the one open now. Open it to read it or download a backup of it; neither copy is deleted. Start over erases only the one that is open.", { place: thisPlace() })}</p>
+                {confirmingOther ? (
+                  <>
+                    <p className="trial-dialog-line trial-dialog-status--attention">{t("That copy cannot be read. Opening it shows what went wrong, and from there you can come back to this one; neither copy is deleted.")}</p>
+                    <Button type="button" variant="secondary" onClick={() => setConfirmingOther(false)} disabled={busy}>{t("Cancel")}</Button>
+                    <Button type="button" variant="secondary" onClick={() => void openOtherCopy()} disabled={busy}>{t("Open it anyway")}</Button>
+                  </>
+                ) : (
+                  <Button type="button" variant="secondary" onClick={() => (otherCopy === "damaged" ? setConfirmingOther(true) : void openOtherCopy())} disabled={busy}>{t("Open the other copy")}</Button>
+                )}
+              </>
+            )}
             <div className="trial-dialog-actions">
               <Button type="button" onClick={() => void download()} disabled={busy}>{t("Download a backup")}</Button>
               {canBackupToFolder() && !folder && <Button type="button" variant="secondary" onClick={() => void pickFolder()} disabled={busy}>{t("Back up to a folder…")}</Button>}

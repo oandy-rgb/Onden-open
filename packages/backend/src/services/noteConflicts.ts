@@ -14,6 +14,7 @@
 //                                                                         be found without losing one (shownBody.ts anchorsForSaveOver); nothing is written.
 // Example: await keepShownVersion(actor, ws, id); // the next AI write on that note is no longer refused with sync_unit_in_conflict
 import { requirePerson } from "../spine/authority.js";
+import { retryWorkWaitingForAChoice } from "./outbox.js";
 import { StatusError } from "../statusError.js";
 import { mutate } from "../spine/mutate.js";
 import type { NoteConflict, NoteConflictPart } from "@onden/contract";
@@ -68,6 +69,7 @@ export async function keepShownVersion(actor: ActorCtx, workspaceId: string, not
             mergedBodies: merged,
             ...(body ? { keepBody: () => writeShownBody(actor, workspaceId, noteId, body, eventId) } : {}),
           });
+          await retryWorkWaitingForAChoice(workspaceId);
           return { kept: done.kept };
         },
       });

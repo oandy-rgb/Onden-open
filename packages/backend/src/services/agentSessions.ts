@@ -34,6 +34,7 @@
 // log (agent_session_events) is NOT a domain event stream: it never syncs and
 // is never restored. The prompt text is not in either event (length only).
 
+import { isWaitingForAChoice } from "../spine/unitInConflict.js";
 import { replyBlock, replyBlockId } from "./agentReplyBlock.js";
 export { replyBlockId };
 import { randomUUID } from "node:crypto";
@@ -473,7 +474,9 @@ export type FinishResult = { session: AgentSession; replayed: boolean };
  *  in one transaction. Sent again after completing, it changes nothing
  *  (replayed: true); a reply block already in the note is never inserted
  *  twice. If the reply cannot be written because the note is gone or the
- *  agent lost write rights, the session ends failed(reply_rejected).
+ *  agent lost write rights, the session ends failed(reply_rejected). On a note
+ *  with two versions nobody has chosen between, the reply stays on the session
+ *  (reply_markdown) for the person to insert, as a suggest-mode agent's does.
  *  A session whose agent did nothing but reply is marked reviewed so it does
  *  not fill the inbox; any other write of the session keeps the whole chain
  *  waiting for review, reply included. */
@@ -509,16 +512,20 @@ export async function finish(sessionId: string, input: FinishInput): Promise<Fin
     // An agent set to suggest never writes the note: the reply waits on the
     // session and the person decides whether it goes in (a suggestion). An answer in the
     // info panel always waits there, whatever the agent is set to: it was never an @mention reply.
-    if (session.kind === "panel_chat" || input.actor.tokenScope?.writeMode === "suggest") {
+    const keepOnSession = async (): Promise<FinishResult> => {
       await db.updateTable("agent_sessions").set({ reply_markdown: text }).where("id", "=", sessionId).execute();
       const done = await closeSession(workspaceId, sessionId, "completed");
       if (!done) throw new AgentSessionError("session_ended", "session ended while finishing", 409);
       return { session: { ...done, reply_markdown: text }, replayed: false };
-    }
+    };
+    const neverWritesTheNote = session.kind === "panel_chat" || input.actor.tokenScope?.writeMode === "suggest";
+    if (neverWritesTheNote) return keepOnSession();
     let replyEventId: string | null;
     try {
       replyEventId = await withSavepoint(() => writeReply(session, input.actor, text));
     } catch (error) {
+      // the note has two versions nobody has chosen between: the reply is not lost, it waits on the session for the person to insert it
+      if (isWaitingForAChoice(error)) return keepOnSession();
       const refused = error instanceof AuthorityError || error instanceof ScopeError || error instanceof UnauthorizedError
         || (error instanceof NodeUpdateError && error.status === 404);
       if (!refused) throw error;

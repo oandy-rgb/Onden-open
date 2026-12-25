@@ -497,7 +497,7 @@ describe("WorkspaceHistory: recently deleted", () => {
     renderScreen();
     fireEvent.click(await screen.findByRole("tab", { name: "最近刪除" }));
   };
-  const note = (id: string, title: string, blank = false) => ({ id, title, deleted_at: "2026-10-23T14:05:00Z", blank, space_id: null });
+  const note = (id: string, title: string, blank = false) => ({ id, title, deleted_at: "2026-10-23T14:05:00Z", blank, space_id: null, under: 0 });
 
   it("says the workspace's day for a deletion made after local midnight but before UTC midnight (M1)", async () => {
     setWorkspaceTimeZoneSource(() => "Asia/Taipei");
@@ -520,6 +520,14 @@ describe("WorkspaceHistory: recently deleted", () => {
     fireEvent.click(screen.getByRole("button", { name: "救回" }));
     await waitFor(() => expect(nodeMutations.undeleteNode).toHaveBeenCalledWith("d1"));
     expect(await screen.findByText("已救回「舊計畫」，放回原本的位置")).toBeInTheDocument();
+  });
+
+  it("says how many notes went in under a deleted one, and nothing for one that had none", async () => {
+    api.fetchDeleted.mockResolvedValue({ notes: [{ ...note("p", "父"), under: 2 }, note("s", "單獨")], older_cursor: null });
+    await openDeleted();
+    const row = (await screen.findByText("父")).closest("li")!;
+    expect(row).toHaveTextContent("底下 2 則");
+    expect(screen.getByText("單獨").closest("li")).not.toHaveTextContent("底下");
   });
 
   it("lists every deleted note, 50 at a time", async () => {

@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 import { loadPdfCore, type PdfJsCore } from "../../lib/pdf";
 import { isPageHidden } from "../../lib/documentAccess";
 import { createDrawQueue, type DrawQueue } from "./drawQueue";
+import { createTextQueue, type TextQueue } from "./textQueue";
 
 export type PdfDocument = Awaited<ReturnType<PdfJsCore["getDocument"]>["promise"]>;
 export type PdfPage = Awaited<ReturnType<PdfDocument["getPage"]>>;
@@ -23,6 +24,8 @@ export interface LoadedPdf {
   doc: PdfDocument;
   /** The pictures of this document's pages are drawn one at a time, the most wanted first. */
   draws: DrawQueue;
+  /** Their selectable text is laid here: when the view is still, a slice at a time. */
+  text: TextQueue;
 }
 
 /** Opens `url` — a file's address, or a file on this device (one the person just picked, not uploaded yet); null until it is open.
@@ -41,7 +44,7 @@ export function usePdfDocument(url: string | Blob): { pdf: LoadedPdf | null; err
         if (disposed) { void opened.destroy().catch(() => null); return; }
         task = opened;
         const doc = await opened.promise;
-        if (!disposed) setState({ url, pdf: { core, doc, draws: createDrawQueue(() => console.warn("[pdf] a page took too long to draw and was cancelled"), isPageHidden) }, error: null });
+        if (!disposed) setState({ url, pdf: { core, doc, draws: createDrawQueue(() => console.warn("[pdf] a page took too long to draw and was cancelled"), isPageHidden), text: createTextQueue(core) }, error: null });
       } catch (err) {
         if (!disposed) setState({ url, pdf: null, error: err instanceof Error ? err : new Error(String(err)) });
       }

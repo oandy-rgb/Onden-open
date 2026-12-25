@@ -23,9 +23,9 @@ import { compareIdentity, mergeInOrder, type Identity, type Step } from "./merge
 import { UNFIT } from "./sequence.js";
 
 /** One version's edit. `key` is the version's address, `s:<origin node>:<sequence>:<n>` (spine/noteVersions.ts): it is also who wins a tie. */
-export type ReplayEdit = { key: string; parents: readonly string[]; ops: readonly BodyEditOp[] };
+type ReplayEdit = { key: string; parents: readonly string[]; ops: readonly BodyEditOp[] };
 
-export type ReplayResult =
+type ReplayResult =
   | { ok: true; text: string }
   /** `too_large`: over the budget, nothing was computed. `edit_unsound`: an edit that does not fit what it says it was made on, or a history that
    *  is not one (an unknown parent, a cycle, a key that is not a version's, two edits of one identity). */

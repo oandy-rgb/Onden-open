@@ -12,7 +12,7 @@ describe("MediaFieldEditor", () => {
     for (const ch of "https://x.io/a.png") fireEvent.change(input, { target: { value: ((input as HTMLInputElement).value + ch) } });
     expect(onSave).not.toHaveBeenCalled();
     fireEvent.blur(input);
-    expect(onSave).toHaveBeenCalledExactlyOnceWith("https://x.io/a.png");
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("https://x.io/a.png", "");
   });
 
   it("Enter saves; an unchanged value does not", () => {
@@ -23,6 +23,6 @@ describe("MediaFieldEditor", () => {
     expect(onSave).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "https://b" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(onSave).toHaveBeenCalledExactlyOnceWith("https://b");
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("https://b", "https://a");
   });
 });

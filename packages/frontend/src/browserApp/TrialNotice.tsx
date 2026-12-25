@@ -284,7 +284,7 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
           </div>
         </Modal>
       )}
-      {bringOpen && <Suspense fallback={null}><BringEntry client={client} onClose={() => setBringOpen(false)} /></Suspense>}
+      {bringOpen && <Suspense fallback={null}><BringEntry onClose={() => setBringOpen(false)} /></Suspense>}
       {help && <Suspense fallback={null}><TrialHelp client={client} save={save} media={media} onClose={() => setHelp(false)} /></Suspense>}
     </>
   );

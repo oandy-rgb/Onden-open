@@ -3,7 +3,7 @@
 //   1. two nodes, different paragraphs: after the exchange both show the same merged text (the editor's read, search, links), and the exchange wrote nothing:
 //      the stamps, the heads and each node's sequence number are as they were before the projection was worked out;
 //   2. the same paragraph on both: a conflict, the same text on both by the rule;
-//   3. a person's next save of the shown text: one head left, here and, after the exchange, there;
+//   3. a person's next save of the shown text: a version whose words it holds ends, one whose words it does not stays until they choose (migration 325);
 //   4. the view is pure: worked out twice it writes the same rows and no unit; dropped and worked out again for the whole workspace, the same rows byte for byte;
 //   5. the sending side never reads it: a change bundle and a snapshot read the same pages whatever the projection holds; a node that joined by snapshot
 //      before the heads diverged works it out the same (it keeps the text a bundle replaced); so does one that joins after: the snapshot's history part
@@ -359,7 +359,7 @@ describe.skipIf(!isTestDb)("a note changed on two devices shows its heads merged
     expect(await bodyHeads(c, id)).toBeGreaterThan(0);
   }, 600_000);
 
-  it("2, 3: the same paragraph: a conflict shown by the rule on both; a person's next save of the shown text leaves one head, there too", async () => {
+  it("2, 3: the same paragraph: a conflict shown by the rule on both; a person's next save keeps the version it did not hold, and their choice leaves one head, there too", async () => {
     const { peers, id } = await world();
     const [a, b] = peers as [Peer, Peer];
     await save(a, id, edit("Second", "Second, by A.", edit("First", "First, by A.")), BASE);
@@ -373,9 +373,17 @@ describe.skipIf(!isTestDb)("a note changed on two devices shows its heads merged
     expect((await projection(a)).map((r) => r.kind)).toEqual(["conflict"]);
     expect(await projection(b)).toEqual(await projection(a));
 
-    // 3. the person settles it on A: the save is made from the text the editor loaded (the shown one) and ends every head
+    // 3. the person edits the paragraph on A: the save is made from the shown text. A's own words for it were not in that text, so that version stays (325)
     const settled = onA.replace("Second, by B.", "Second, by A and B.");
     await save(a, id, settled, onA);
+    expect(await loaded(a, id)).toBe(settled);
+    expect(await bodyHeads(a, id)).toBe(1);
+    await exchange(a, b);
+    expect(await loaded(b, id)).toBe(settled);
+    expect(await bodyHeads(b, id)).toBe(1);
+    expect(await units(b)).toBe(await units(a));
+    // their choice ends every head, here and there
+    await on(a, () => a.call("POST", `/api/sync/conflicts/${id}/keep-shown`, {}));
     expect(await loaded(a, id)).toBe(settled);
     expect(await bodyHeads(a, id)).toBe(0);
     expect(await projection(a)).toEqual([]);

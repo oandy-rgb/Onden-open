@@ -1,5 +1,7 @@
 // 產品引擎（packages/backend/src/services/bodyReplay）的比對與量測共用：把公開 trace 與隨機歷史轉成兩邊的輸入。
-import type { ReplayEdit } from "../../../../../../packages/backend/src/services/bodyReplay/index.js";
+import type { replayMerge } from "../../../../../../packages/backend/src/services/bodyReplay/index.js";
+
+export type ReplayEdit = Parameters<typeof replayMerge>[0]["edits"][number];
 import { loadRaw, type SeqTxn } from "../tiebreak/realSeq.js";
 import { loadTrace } from "../traces.js";
 

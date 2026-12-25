@@ -28,6 +28,8 @@ type ReceivedDerivation<Prepared = unknown> = {
   after(prepared: Prepared, bundle: ReceivedBundle): Promise<void>;
   /** A base can arrive after both heads, without a single changed unit. Revisit only the views it could complete. */
   afterBases(workspaceId: string, notes: readonly string[]): Promise<void>;
+  /** The earlier versions are written after the rows. A view that reads them (the paragraph merge of two heads) is worked out again. */
+  afterHistory(workspaceId: string, notes: readonly string[]): Promise<void>;
 };
 
 /** Of the tags `tagIds`, those made in ONE write with a paragraph's mark of them (`block_node_tags`): the tag's creation stamp and the mark's are the same (origin,

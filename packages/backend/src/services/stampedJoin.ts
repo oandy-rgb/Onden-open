@@ -38,7 +38,9 @@ import type { StampedPage, TableDigest } from "../spine/snapshotSql.js";
 import { basesNamedBy, type HistoryDigests, type HistoryPage } from "../spine/historyLayer.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { sql } from "kysely";
-import { refreshShownBodies } from "./shownBody.js";
+import { notesHistoryMayChange } from "./noteMerge/index.js";
+import { recomputeShownViews } from "./receivedDerivation.js";
+import { refreshShownBodies, shownBodyKinds } from "./shownBody.js";
 import { refreshTwinPairs } from "./tasksStore.js";
 import { joinOfferedHere } from "./joinOffers.js";
 
@@ -90,6 +92,14 @@ export async function applyJoinPage(page: StampedPage | HistoryPage): Promise<{ 
   return out;
 }
 
+/** A view may be worked out from the earlier versions (services/noteMerge), which the history part brought after the views: those notes once more. */
+async function showOverHistory(workspaceId: string): Promise<void> {
+  await withEventTransaction(workspaceId, async () => {
+    const notes = notesHistoryMayChange([...(await shownBodyKinds(workspaceId)).keys()]);
+    if (notes.length > 0) await refreshShownBodies(workspaceId, notes);
+  });
+}
+
 /** Work out again what the notes whose live body heads name one of `bases` as their base show (services/shownBody.ts refreshShownBodies: a pure function of the
  *  heads and the texts held here, so running it again writes the same rows), under the workspace's event lock as any write: the device is in use while the history
  *  part arrives. */
@@ -128,6 +138,8 @@ export async function finishJoin(input: { workspaceId: string; pages: number; di
  *  SELECT. Started once by each host that takes bundles: the server and the desktop app (server.ts), and the browser version while it is one of the owner's
  *  devices (browser/peerNode.ts startPeerNode; there the pass runs through the worker's one queue, as any job without `ownSteps`, and its writes are saved after it).
  *    startResumingReceivedChangeBundles();
+ *  These hosts are the ones that store views of two heads, so the first run also works them out again once when this build's merge rule may differ from the
+ *  one that stored them (services/receivedDerivation.ts recomputeShownViews).
  */
 export function startResumingReceivedChangeBundles(): void {
   let resumedOnce = false;
@@ -136,6 +148,10 @@ export function startResumingReceivedChangeBundles(): void {
     const startup = !resumedOnce;
     resumedOnce = true;
     for (const d of await resumeChangeBundles({ startup })) logResumed(d);
+    if (startup) {
+      const done = await recomputeShownViews();
+      if (done && (done.changed > 0 || done.failed > 0)) log.info("shown-views", "stored views worked out again", done);
+    }
   });
   // a request that stopped taking a bundle on a failure that is no refusal, and an exchange that meets peer_busy, go on with it at once (services/inboxGoOn.ts)
   useInboxResume((options) => resumeChangeBundles(options));
@@ -149,6 +165,7 @@ export async function finishHistory(input: { workspaceId: string; pages: number;
   // every base the history part brought, once more: a page whose own pass did not run (the process stopped right after it) is shown merged now
   const joined = await db.selectFrom("sync_join").select("history_bases").where("workspace_id", "=", input.workspaceId).executeTakeFirst();
   await showMergedOver(input.workspaceId, Array.isArray(joined?.history_bases) ? (joined.history_bases as unknown[]).filter((h): h is string => typeof h === "string") : []);
+  await showOverHistory(input.workspaceId);
 }
 
 /** A join from the owner's centre whose history part stopped before its end: the rest comes by change bundle (spine/stampedImport.ts handHistoryToBundles), and
@@ -156,6 +173,7 @@ export async function finishHistory(input: { workspaceId: string; pages: number;
 export async function historyByBundles(workspaceId: string): Promise<boolean> {
   const { handed, bases } = await handHistoryToBundles(workspaceId);
   if (handed) await showMergedOver(workspaceId, bases);
+  if (handed) await showOverHistory(workspaceId);
   return handed;
 }
 

@@ -179,7 +179,10 @@ export default function WorkspaceHistoryDeleted({ online, onNotice, detail = NAR
                 <span className="wh-note-title">{displayTitle(n.title)}</span>
                 {labelFor(n.space_id) && <span className="wh-note-space">{labelFor(n.space_id)}</span>}
               </span>
-              <span className="wh-note-meta">{t("Deleted {when}", { when: deletedWhen(n.deleted_at) })}</span>
+              <span className="wh-note-meta">
+                {t("Deleted {when}", { when: deletedWhen(n.deleted_at) })}
+                {n.under > 0 && ` · ${t("{n} under it", { n: n.under })}`}
+              </span>
             </>
           );
           return (

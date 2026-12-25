@@ -1103,6 +1103,7 @@ export interface SyncLabels {
 export interface SyncNode {
   created_at: Generated<Timestamp>;
   node_id: string;
+  shown_views_rule: number | null;
   singleton: Generated<boolean>;
 }
 

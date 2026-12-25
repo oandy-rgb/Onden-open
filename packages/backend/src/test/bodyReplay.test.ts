@@ -1,7 +1,7 @@
 // The Eg-walker replay (services/bodyReplay): what it promises without a reference to compare with. The comparison with the authors'
 // implementations and the public editing traces is in docs/research/eg-walker-bench/bench/src/product (npm run test:product there).
 import { describe, expect, it } from "vitest";
-import { replayMerge, REPLAY_BUDGET, type ReplayEdit } from "../services/bodyReplay/index.js";
+import { replayMerge, REPLAY_BUDGET } from "../services/bodyReplay/index.js";
 import { applyBodyEditOps } from "../spine/bodyEditOps.js";
 import { sha256Hex } from "../utils.js";
 import { fixedCase, PROPS_SEED } from "./helpers/propsConfig.js";
@@ -9,6 +9,8 @@ import { random, randomHistory, RIGHT_ORIGIN_CASE, textOf, type History } from "
 
 const SEEDS = 600;
 const base = { key: "g:0", text: "ab" };
+type ReplayEdit = Parameters<typeof replayMerge>[0]["edits"][number];
+
 const edit = (key: string, ops: ReplayEdit["ops"], ...parents: string[]): ReplayEdit => ({ key: `s:${key}`, parents: parents.length ? parents : [base.key], ops });
 const shuffled = <T>(list: readonly T[], next: (below: number) => number): T[] => {
   const out = [...list];

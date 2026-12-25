@@ -44,9 +44,8 @@ function useJoinAgain(): { joinAgain: () => Promise<void>; busy: boolean; proble
     setProblem(null);
     try {
       await (await loadPeerWaysBack()).leave();
-      const relaunch = desktopRelaunch();
-      if (relaunch) await relaunch();
-      else setProblem(tr("Close Onden and open it again: this computer is cleared as it opens."));
+      const reopened = await desktopRelaunch()?.();
+      if (!reopened?.ok) setProblem(tr("Onden did not open again, so nothing was cleared. Choose Join again when you are ready."));
     } catch (error) {
       setProblem(plain(error));
     } finally { setBusy(false); }
@@ -130,7 +129,7 @@ function RebuildServer({ hubUrl, onClose, onState }: { hubUrl: string; onClose: 
             {understood && (
               <>
                 <ol className="hub-way-back-steps">
-                  <li>{tr("On this computer, make a file of your notes: Settings › Your data › Take your notes to another device.")}</li>
+                  <li>{tr("On this computer, make a file of your notes: Settings › Data and backup › Take your notes to another device.")}</li>
                   <li>{tr("On your server, set up afresh, open that file.")}</li>
                   <li>{tr("Then type the server's address here, and scan the code with your phone.")}</li>
                 </ol>

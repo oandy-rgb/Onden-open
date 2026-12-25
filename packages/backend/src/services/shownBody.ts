@@ -4,8 +4,8 @@
 // changed different paragraphs of a note each hold both heads after an exchange. What the note shows then is worked out from those heads alone, the same on
 // every node (spine/stampedMerge/body.ts shownBodyOf: the heads in stamp order, merged by `mergeBody` from the base they name), and stored as a DERIVED
 // projection in note_shown_bodies, never as a write: no stamp, no event, no version, never read by a change bundle or a snapshot. A person's next save of the
-// shown text is an ordinary write that has seen every head (services/nodeUpdate.ts reads the shown text as the body it replaces), so the heads end and with
-// them, by the foreign key, the projection row.
+// shown text is an ordinary write (services/nodeUpdate.ts reads the shown text as the body it replaces): the heads whose words were in it end, and the row
+// goes with them; a head whose words were not stays, and the row is worked out again (spine/stampedMerge/README 「一次存檔結束哪些版本」).
 //
 //   one head (or heads with one text)    no row: the note shows content_nodes.markdown.
 //   heads that name one base held here   kind 'merged' (clean) or 'conflict' (a paragraph both changed: the newer side's text there).
@@ -13,7 +13,8 @@
 // 'conflict' and 'needs-decision' are conflicts; 'merged' is not (a list of notes with two versions leaves a body whose row is 'merged' out).
 //
 // Contract:
-//   refreshShownBodies(ws, noteIds?)   the ONE writer: works each note's row out again from its body unit (every note of the workspace without noteIds), and
+//   refreshShownBodies(ws, noteIds?, mode)  the ONE writer: works each note's row out again from its body unit (every note of the workspace without noteIds;
+//                                      mode "changed": writes and answers only the rows that come out different), and
 //                                      keeps each merged text as a blob (the base of the next writes made over it); a pure function of the unit and the texts
 //                                      held, so a second run writes the same rows and dropping them all and running it again gives the same rows byte for byte.
 //                                      EVERY path that changes a note's body heads calls it in its transaction, or deletes those heads (the foreign key takes
@@ -41,20 +42,15 @@ import { CodedStatusError } from "../statusError.js";
 import { parseBlocks, type ParsedBlock } from "@onden/markdown";
 import { db } from "../dbKysely.js";
 import { sha256Hex } from "../utils.js";
-import { anchorsOfVersion, bodyBaseHashOf, compareStamps, readUnit, resolveBodyAnchors, shownBodyOf, shownHeadsOf, type AnchorFact, type BodyMergeFn, type BodyResolution } from "../spine/stampedMerge/index.js";
+import { anchorsOfVersion, bodyBaseHashOf, compareStamps, readUnit, resolveBodyAnchors, shownHeadsOf, type AnchorFact } from "../spine/stampedMerge/index.js";
 import { deriveChangeSet, listNoteAnchors, moveAnchorFacts } from "./blockAnchors/index.js";
-import { mergeBody } from "./eventLog/index.js";
+import { mergeHeads } from "./noteMerge/index.js";
 import { putBlob } from "./blobs.js";
 import { linkShownText } from "../spine/historyLayer.js";
 import { noteViewMerge } from "./bodyShadow/index.js";
 import { notesWithIds } from "./wikilinkEdges.js";
 
 type ShownBodyKind = "merged" | "conflict" | "needs-decision";
-
-const merge: BodyMergeFn = (base, incoming, current) => {
-  const r = mergeBody(base, incoming, current);
-  return { merged: r.merged, clean: r.clean };
-};
 
 export { shownMarkdownSql } from "./shownBodySql.js";
 
@@ -102,16 +98,16 @@ async function notesToRefresh(workspaceId: string): Promise<string[]> {
  * Work the projection of `noteIds` (every note of the workspace when left out) out again from their body units, and store it: a row for a note whose heads hold
  * more than one text. It never deletes one: a row hangs on one of the heads it was made from, and any change of a unit's heads (a merge stores them again, a
  * person's write ends them) deletes the heads and, by the foreign key, the row, before this runs. So a note whose heads now hold one text has no row already.
- * A late base arrives without replacing the heads. In resolve-only mode the caller gives unresolved notes,
- * and we return and store only those that can now be merged. Different bases still require a decision.
+ * A late base, the versions a view is traced through, or another merge rule change what the same heads show without replacing them: "changed" mode is for
+ * those, and writes and returns only the notes whose row comes out different (run again, nothing).
  * Otherwise returns what each note given shows. In the caller's transaction.
  */
-export async function refreshShownBodies(workspaceId: string, noteIds?: readonly string[], mode: "all" | "resolve-only" = "all"): Promise<Map<string, WorkedOut>> {
+export async function refreshShownBodies(workspaceId: string, noteIds?: readonly string[], mode: "all" | "changed" = "all"): Promise<Map<string, WorkedOut>> {
   const ids = [...new Set(noteIds ?? await notesToRefresh(workspaceId))].sort();
   const out = new Map<string, WorkedOut>();
   for (const id of ids) {
     const shown = await workOut(workspaceId, id);
-    if (mode === "resolve-only" && (!shown.row || shown.row.kind === "needs-decision")) continue;
+    if (mode === "changed" && (!shown.row || await rowHolds(id, shown.text, shown.row))) continue;
     out.set(id, shown);
     if (shown.row === null) continue;
     // the shown text is a text this node holds from now on: a person who edits it writes `meta.base` = its hash, and every node that merges that write with
@@ -131,6 +127,13 @@ export async function refreshShownBodies(workspaceId: string, noteIds?: readonly
   return out;
 }
 
+/** Whether the note's stored row is already this one. */
+async function rowHolds(noteId: string, text: string, row: NonNullable<WorkedOut["row"]>): Promise<boolean> {
+  const held = await db.selectFrom("note_shown_bodies").select(["markdown", "kind", "head_origin", "head_seq", "head_content_hash"]).where("node_id", "=", noteId).executeTakeFirst();
+  return !!held && held.markdown === text && held.kind === row.kind && held.head_origin === row.head.origin && String(held.head_seq) === String(row.head.seq)
+    && held.head_content_hash === row.head.contentHash;
+}
+
 /** What one note shows and, when it has a row, what the row holds. */
 type WorkedOut = { text: string; row: { kind: ShownBodyKind; head: { origin: string; seq: number; contentHash: string }; of: ShownOf } | null };
 /** The heads the text was made of, as noteViewMerge takes them. */
@@ -144,8 +147,7 @@ async function workOut(workspaceId: string, noteId: string): Promise<WorkedOut> 
   const heads = shownHeadsOf(unit);
   if (new Set(heads.map((h) => h.value as string)).size < 2) return { text: stored, row: null };
   const baseHash = bodyBaseHashOf(heads);
-  const base = baseHash === null ? null : await baseTextOf(baseHash, heads.map((h) => h.value as string));
-  const r: BodyResolution = shownBodyOf(unit, base, merge);
+  const { resolution: r } = await mergeHeads(noteId, unit, baseTextOf);
   if (r.kind === "single") return { text: r.text, row: null };
   // the row hangs on one of the other heads (the winner has no row there): the first of them, by the order the unit holds them
   const other = heads[1]!;
@@ -174,11 +176,9 @@ async function anchorsOnShownBody(workspaceId: string, noteId: string, shown: st
   const places = await readUnit(workspaceId, { table: "note_anchor_places", row: noteId, field: "places" });
   if (!body || !places) return null;
   const heads = shownHeadsOf(body);
-  const baseHash = bodyBaseHashOf(heads);
-  const texts = heads.map((h) => h.value as string);
-  const baseText = baseHash === null ? null : await baseTextOf(baseHash, texts);
+  const { resolution, base: baseText } = await mergeHeads(noteId, heads, baseTextOf);
   const anchorsOf = (text: string) => anchorsOfVersion(places, sha256Hex(text), text.length);
-  const r = resolveBodyAnchors(heads, baseText === null ? null : { text: baseText, anchors: anchorsOf(baseText) }, merge, (c) => anchorsOf(c.value as string), moveAnchorFacts);
+  const r = resolveBodyAnchors(heads, baseText === null ? null : { text: baseText, anchors: anchorsOf(baseText) }, resolution, (c) => anchorsOf(c.value as string), moveAnchorFacts);
   // the same heads and base as the projection, so the same text; a projection made before a base arrived is worked out again by the next merge
   return r.text === shown ? r.anchors : null;
 }

@@ -14,6 +14,7 @@ import { getAppState, resetAppState, setMembershipGated } from "../lib/appStore"
 import AccountPanel from "../components/AccountPanel";
 import AccountSetting, { SignOutSetting } from "../settings/AccountSetting";
 import { SETTINGS } from "../settings/registry";
+import { peerPairing } from "../lib/data/peerPairing";
 
 afterEach(() => { cleanup(); resetAppState(); });
 
@@ -188,5 +189,72 @@ describe("signing out on one of the owner's devices", () => {
     declareHost("localNode", "https://onden.example.ts.net");
     render(<SignOutSetting />);
     expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+  });
+});
+
+// A person with no server is not told about one: no address to fill in, nothing about what a server keeps.
+describe("settings in the local edition say nothing about a server", () => {
+  const ctx = { isOwner: true, online: true } as never;
+  const shownIds = () => SETTINGS.filter((d) => d.show?.(ctx) ?? true).map((d) => d.id);
+
+  it("has no server address row; a page with a server keeps it", () => {
+    expect(shownIds()).toContain("server.url");
+    declareHost("localTrial");
+    expect(shownIds()).not.toContain("server.url");
+  });
+
+  it("offers no restore of the device's copy, so no sentence of it shows", () => {
+    declareHost("localTrial");
+    expect(shownIds()).not.toContain("data.backup_restore");
+  });
+
+  it("the device copy's download row does not mention a server", () => {
+    declareHost("localTrial");
+    const def = SETTINGS.find((d) => d.id === "data.backup")!;
+    if (def.type !== "custom") throw new Error("expected a widget");
+    const Widget = def.component;
+    const { container } = render(<Widget ctx={ctx} />);
+    expect(container.textContent).not.toBe("");
+    expect(container.textContent).not.toMatch(/server/i);
+  });
+});
+
+// The desktop app is a "server" page (its own backend), and has a server only once it joined one.
+describe("the desktop app before it joined a server", () => {
+  const answer = (body: unknown, status = 200) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })));
+  const desktop = () => { (window as unknown as { ondenDesktop?: unknown }).ondenDesktop = {}; };
+  afterEach(() => { delete (window as unknown as { ondenDesktop?: unknown }).ondenDesktop; vi.unstubAllGlobals(); });
+
+  it.each([
+    ["not joined", { state: "none" }, 200, false],
+    ["no join route (the switch is off)", {}, 404, false],
+    ["joined", { state: "joined", hubUrl: "https://server.example", sync: {} }, 200, true],
+    ["asking a server to let it in", { state: "pairing", hubUrl: "https://server.example", rebuilt: false }, 200, false],
+    ["joined, pairing again with the server rebuilt from it", { state: "pairing", hubUrl: "https://server.example", rebuilt: true }, 200, true],
+    // the notes may already be here from the server while it has not recorded that: the side that says more about copies
+    ["admitted, not recorded as joined", { state: "added", hubUrl: "https://server.example" }, 200, true],
+  ] as const)("%s → it has a server: %s", async (_, body, status, has) => {
+    desktop();
+    answer(body, status);
+    expect(hostCan("serverCopy")).toBe(true); // not asked yet: nothing is taken away on a guess
+    await peerPairing.hubState();
+    expect(hostCan("serverCopy")).toBe(has);
+  });
+
+  // 「伺服器位址」 is how the desktop app is pointed at another server: it is about changing the address, not about having one.
+  it("keeps the address row, joined or not", async () => {
+    desktop();
+    answer({ state: "none" });
+    await peerPairing.hubState();
+    const row = SETTINGS.find((d) => d.id === "server.url")!;
+    expect(row.show?.({ isOwner: true, online: true } as never) ?? true).toBe(true);
+  });
+
+  it("the browser version that joined a server has one", async () => {
+    declareHost("localTrial");
+    answer({ state: "joined", hubUrl: "https://server.example", sync: {} });
+    expect(hostCan("serverCopy")).toBe(false);
+    await peerPairing.hubState();
+    expect(hostCan("serverCopy")).toBe(true);
   });
 });

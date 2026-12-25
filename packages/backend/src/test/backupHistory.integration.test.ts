@@ -42,8 +42,8 @@ import { withoutHashes, zipEntries } from "./helpers/zipEntries.js";
 
 registerShippedModules();
 const enabled = isTestDatabase();
-/** SHA-256 of the README a format-2 backup has always had (main before this change): a plain backup must keep it. */
-const PLAIN_README_SHA256 = "81aac1ce2a9d60d20876d7876005072e5ea9bcb47e1f20e73e83a66214ae382c";
+/** SHA-256 of the README of a plain (format-2) backup: the history option must not change it. Updated only when its words are meant to change. */
+const PLAIN_README_SHA256 = "01f4455f623899b6390fb2248b787ecf30312550c83774d0bf7513cebd711121";
 
 function app(actor: ActorCtx) {
   const hono = new Hono<{ Variables: { actor: ActorCtx } }>();

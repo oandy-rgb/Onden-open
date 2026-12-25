@@ -10,10 +10,11 @@
 import { useEffect, useId, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useT , tn } from "../lib/i18n";
-import { notePurge, writeErrors } from "../lib/data";
+import { notePurge, useServerCopy, writeErrors } from "../lib/data";
 import { ApiError } from "../lib/api";
 import { Button, FieldError, Modal, TextField } from "./ui";
 import { displayTitle } from "../lib/noteLabel";
+import { PurgedCopiesNote } from "./PurgedCopies";
 import "./PurgeDeletedModal.css";
 import type { PurgePreview } from "@onden/contract";
 
@@ -27,6 +28,7 @@ type Props = {
 export default function PurgeDeletedModal({ nodeId, onClose, onPurged }: Props) {
   const t = useT();
   const inputId = useId();
+  const server = useServerCopy();
   const [preview, setPreview] = useState<PurgePreview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
@@ -88,7 +90,9 @@ export default function PurgeDeletedModal({ nodeId, onClose, onPurged }: Props) 
           <>
             <p className="purge-dialog-warning">
               <AlertTriangle size={16} aria-hidden="true" />
-              <span>{t("This cannot be undone from History. The note and everything listed below are removed from the server, with their saved versions.")}</span>
+              <span>{server
+                ? t("This cannot be undone from History. The note and everything listed below are removed from the server, with their saved versions.")
+                : t("This cannot be undone from History. The note and everything listed below are removed, with their saved versions.")}</span>
             </p>
             {preview.subtree.length > 0 && (
               <div className="purge-dialog-section">
@@ -110,7 +114,7 @@ export default function PurgeDeletedModal({ nodeId, onClose, onPurged }: Props) 
             {preview.media.kept > 0 && (
               <p className="purge-dialog-note">{tn("1 file another note still uses stays.", "{n} files another note still uses stay.", preview.media.kept)}</p>
             )}
-            <p className="purge-dialog-note">{t("Copies can stay in backups for a while: the server's local git backup, the nightly database and file backups until they rotate out, and any external git/GitHub or GitHub Pages history.")}</p>
+            <PurgedCopiesNote server={server} />
             {blocked ? (
               <div className="purge-dialog-section" role="alert">
                 <p>{t("A note under it is not deleted, so it cannot be deleted for good. Delete or move these first:")}</p>

@@ -2,7 +2,8 @@
 // serverEntry.mjs 在載入後端（打開 PGlite）之前呼叫 clearForRejoinIfAsked。
 //
 // 誰要求：業主在「我的裝置」按「這台重新加入」，後端（packages/backend/src/services/peerRejoin.ts leaveForRejoin）先把這台的筆記清單寫到
-// <userData>/rejoin/，最後寫 rejoin-requested.json（REJOIN_MARKER，兩邊同一個名字）。畫面接著請外殼重新開啟 Onden。
+// <userData>/rejoin/，最後寫 rejoin-asked.json（REJOIN_ASKED，兩邊同一個名字）。畫面接著請外殼重新開啟 Onden；頁面可能擋下而使用者選
+// 「留下」，所以視窗真的關掉外殼才把它改名成 rejoin-requested.json（REJOIN_MARKER），留下就刪掉（settleRejoin）。只有改名後的檔會清這台。
 // 這裡做什麼：整個 pgdata 原封不動搬進 backups/before-rejoin-<時間>/（同一個磁碟上改名，不複製），再建一個空的 pgdata。空的資料庫第一次寫入時
 // 取新的節點編號（migration 213），所以不會撞到被移除的那個編號；之後照第一次加入的步驟配對、加入。搬走的那份記成一份備份（meta.json 的 kind
 // "rejoin"），選單的「還原」列得出來，自動清理不刪它（safeUpdate.mjs pruneBackups 只清換版與還原前的備份）。
@@ -21,12 +22,25 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } 
 import { join } from "node:path";
 import { writeFileDurable } from "./safeUpdate.mjs";
 
-/** 後端寫的標記檔名（packages/backend/src/services/peerRejoin.ts REJOIN_MARKER）。 */
+/** 後端寫的要求（packages/backend/src/services/peerRejoin.ts REJOIN_ASKED）。 */
+export const REJOIN_ASKED = "rejoin-asked.json";
+/** 使用者離開了、下次開啟要清空這台的標記。 */
 export const REJOIN_MARKER = "rejoin-requested.json";
 const PREFIX = "before-rejoin-";
 
 /** @param {Date} date */
 const timeStamp = (date) => date.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+
+/**
+ * 外殼問完之後：leave＝視窗關了，記下要清空；否則把要求丟掉。沒有要求什麼都不做。
+ * @param {import("./dataLayout.mjs").DataLayout} layout @param {boolean} leave
+ */
+export function settleRejoin(layout, leave) {
+  const asked = join(layout.root, REJOIN_ASKED);
+  if (!existsSync(asked)) return;
+  if (leave) renameSync(asked, join(layout.root, REJOIN_MARKER));
+  else rmSync(asked, { force: true });
+}
 
 /**
  * 有標記就清空這台：pgdata 搬進 backups/、換一個空的（見檔頭）。沒有標記什麼都不做，回 null。

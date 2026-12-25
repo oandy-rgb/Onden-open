@@ -313,7 +313,8 @@ type DeletedPage = { notes: DeletedNote[]; older_cursor: DeletedCursor | null };
 export type DeletedWindow = { days: number } | { before: DeletedCursor; limit?: number };
 
 /** Notes deleted that `actor` can read, newest first, as the root of each
- *  deletion only (its descendants come back with it). A cascade stamps
+ *  deletion only (its descendants come back with it; `under` counts the ones a
+ *  person sees as notes, so not hidden ones such as tasks). A cascade stamps
  *  every row with the same deleted_at (one transaction), which is how a
  *  descendant is told from a note deleted on its own. Nothing is purged by age:
  *  the first page is the last `days` days and `older_cursor`, when not null,
@@ -338,19 +339,24 @@ export async function recentlyDeleted(actor: ActorCtx, workspaceId: string, wind
   // sketch_data; `_`-keys are import/publish bookkeeping) and only a
   // placeholder title — none, a default name, or a bare date (an empty daily
   // note). Notes get a default name on create, never an empty title.
-  const rows = await sql<{ id: string; title: string; deleted_at: Date; space_id: string | null; blank: boolean }>`
+  const rows = await sql<{ id: string; title: string; deleted_at: Date; space_id: string | null; blank: boolean; under: number }>`
     SELECT n.id::text AS id, n.title, ${at} AS deleted_at, n.space_id::text AS space_id,
             (n.node_type = 'content' AND n.markdown !~ '\\S'
              AND (n.title !~ '\\S' OR btrim(n.title) = ANY(${PLACEHOLDER_TITLES}::text[]) OR btrim(n.title) ~ '^\\d{4}-\\d{2}-\\d{2}$')
              AND NOT EXISTS (SELECT 1 FROM content_nodes c WHERE c.parent_id = n.id)
-             AND NOT EXISTS (SELECT 1 FROM node_attributes a WHERE a.node_id = n.id AND a.key NOT LIKE '\\_%')) AS blank
+             AND NOT EXISTS (SELECT 1 FROM node_attributes a WHERE a.node_id = n.id AND a.key NOT LIKE '\\_%')) AS blank,
+            (WITH RECURSIVE below AS (
+               SELECT c.id, c.hidden FROM content_nodes c WHERE c.parent_id = n.id AND c.deleted_at = n.deleted_at
+               UNION
+               SELECT c.id, c.hidden FROM content_nodes c JOIN below ON c.parent_id = below.id WHERE c.deleted_at = n.deleted_at)
+             SELECT count(*)::int FROM below WHERE NOT below.hidden AND below.id::text = ANY(${readable}::text[])) AS under
        FROM content_nodes n
        LEFT JOIN content_nodes p ON p.id = n.parent_id AND p.deleted_at = n.deleted_at
       WHERE n.workspace_id = ${workspaceId} AND n.id::text = ANY(${readable}::text[]) AND n.deleted_at IS NOT NULL
         ${range}
         AND n.hidden = false AND p.id IS NULL ${inSpace}
       ORDER BY ${at} DESC, n.id ${limit}`.execute(db);
-  const toNote = (r: (typeof rows.rows)[number]): DeletedNote => ({ id: r.id, title: r.title, deleted_at: r.deleted_at.toISOString(), space_id: r.space_id, blank: r.blank });
+  const toNote = (r: (typeof rows.rows)[number]): DeletedNote => ({ id: r.id, title: r.title, deleted_at: r.deleted_at.toISOString(), space_id: r.space_id, blank: r.blank, under: r.under });
   const cursorOf = (r: { deleted_at: Date; id: string }): DeletedCursor => `${r.deleted_at.toISOString()}|${r.id}`;
   if ("before" in window) {
     const pageSize = window.limit ?? DELETED_PAGE_DEFAULT;

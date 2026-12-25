@@ -28,7 +28,9 @@ export function ReconfirmDialog({ purpose, title, explanation, confirmLabel, wit
   onClose: () => void;
 }) {
   const [password, setPassword] = useState("");
-  const [askPassword, setAskPassword] = useState(!withoutPassword);
+  const [serverAsks, setServerAsks] = useState(false);
+  // not kept from the first render: a dialog opened before the app knows there is no password would go on asking for one that does not exist
+  const askPassword = !withoutPassword || serverAsks;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -39,7 +41,7 @@ export function ReconfirmDialog({ purpose, title, explanation, confirmLabel, wit
       const ticket = await freshProof.issue(purpose, askPassword ? { kind: "password", password } : { kind: "acknowledgement" });
       await onProof(ticket);
     } catch (error) {
-      if (error instanceof ApiError && error.code === "fresh_proof_password_needed") setAskPassword(true);
+      if (error instanceof ApiError && error.code === "fresh_proof_password_needed") setServerAsks(true);
       setProblem(error instanceof ApiError ? error.message : t("The password could not be checked right now. Try again in a moment."));
     } finally {
       setBusy(false);

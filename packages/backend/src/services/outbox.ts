@@ -5,7 +5,7 @@ import { mutate } from "../spine/mutate.js";
 import type { ActorCtx } from "../types.js";
 import { onBeforePoolEnd } from "../dbClose.js";
 import { log } from "../logger.js";
-import { startPeriodicJob } from "../backgroundJobs.js";
+import { startPeriodicJob, startAfterRequest } from "../backgroundJobs.js";
 import { writeAndCommit } from "../git.js";
 import { afterCommit } from "../spine/txHooks.js";
 import { notifyEffects } from "./realtime.js";
@@ -474,7 +474,7 @@ let kickChain: Promise<void> = Promise.resolve();
 /** Passes queued or running. */
 let kickPasses = 0;
 
-// Every drain call still running, the ones a route fires after answering (`void drainOutbox({ id })`: a new feed's
+// Every drain call still running, the ones a route fires after answering (`kickOutbox({ id })`: a new feed's
 // first fetch, an approved effect) included. Those are the request's own work, finishing after its reply.
 const drainsRunning = new Set<Promise<unknown>>();
 
@@ -552,6 +552,12 @@ type DrainOptions = {
   workspaceId?: string; // scope the drain (tests; the reconciler drains all)
   id?: string;          // scope to ONE row (the inbox approve's immediate kick)
 };
+
+/** drainOutbox for a request that does not wait for it (an approved effect, a new feed's first fetch): it starts once
+ *  the request is over (backgroundJobs.ts startAfterRequest), and a failure is left to the reconciler's retries. */
+export function kickOutbox(opts: DrainOptions): void {
+  startAfterRequest(() => drainOutbox(opts).catch(() => null));
+}
 
 /** Resolves once no drain call is running, counting ones that start while it waits. Closing the pool waits for it
  *  (above); like awaitAllDispatchers, a test that compares rows after a request whose drain the route did not wait

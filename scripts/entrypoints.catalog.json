@@ -6143,6 +6143,24 @@
       "why": "版本的身分每台相同、只由寫的那台鑄一次（migration 220，歷史同步提案第 1 批）；提交時資料庫拒收內容不在的版本、數出沒鑄的寫入。清理（maintenance/prune.ts、永久刪除）保留任何版本指到的內容。"
     },
     {
+      "id": "note-version-merge",
+      "need": "兩邊改過同一則筆記的文字，要合成一份並知道哪裡衝突（存檔合併、兩個頭的檢視）",
+      "area": "後端",
+      "entry": [
+        {
+          "file": "packages/backend/src/services/noteMerge/index.ts",
+          "exports": [
+            "mergeSavedText",
+            "mergeHeads"
+          ]
+        }
+      ],
+      "use": "import { mergeSavedText } from \"./services/noteMerge/index.js\";\ndeclare const base: string, sent: string, held: string;\nconst { merged, conflicts } = mergeSavedText(base, sent, held, { by: \"person\" });\nvoid merged; void conflicts;",
+      "replaces": "各入口直接呼叫 mergeBody 或自己判斷用哪一種合併",
+      "rules": [],
+      "why": "用哪一種演算法、共同版本怎麼找、什麼時候退回逐行合併只在這裡決定；段落合併的兩個開關目前都是關的。"
+    },
+    {
       "id": "note-body-edit-record",
       "need": "新的寫入路徑鑄了內文版本（recordVersion，unit body），卻沒有經過 applyBodyChange（例如只改名）：要記下這個版本是從哪個版本、經過哪些修改得到的",
       "area": "後端",

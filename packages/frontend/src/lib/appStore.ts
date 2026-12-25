@@ -524,6 +524,12 @@ export function useLineWords(): Workspace["line_words"] {
   return useAppSelector((s) => s.data.workspace?.line_words);
 }
 
+/** The notes' rows are up but their local copy's relations (field values among them) are not all in yet, or could not
+ *  be read: a value missing from a row says nothing until then. */
+export function useRelationsMissing(): boolean {
+  return useAppSelector((s) => s.cachedRelationsPending || s.cachedRelationsUnreadable);
+}
+
 export function useNode(id: string | null | undefined): ContentNode | undefined {
   return useAppSelector((s) => (id ? nodeIndexOf(s.data.nodes).get(id) : undefined));
 }
@@ -674,6 +680,7 @@ export const getHomeNodeId = (): Bootstrap["workspace"]["home_node_id"] => state
 export const useExampleSeedEligible = (): Bootstrap["example_seed_eligible"] => useAppSelector((s) => s.data.example_seed_eligible);
 export const useIsOwner = (): boolean => useAppSelector((s) => s.data.actor_is_owner === true);
 export const useCanReview = (): boolean => useAppSelector((s) => s.data.can_review === true);
+export const getIsOwner = (): boolean => state.data.actor_is_owner === true;
 
 // The workspace clock (lib/workspaceClock changes it; lib/localDate reads it through the sources set above)
 /** The zone the owner chose, or null when none was. */

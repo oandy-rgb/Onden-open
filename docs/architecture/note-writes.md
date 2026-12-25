@@ -28,7 +28,8 @@ API、SQLite、離線佇列、回復與錯誤提示。
 `baseMarkdown` 保留伺服器三方合併所需資訊，以及 `keepalive` 表示頁面離開保存。
 伺服器那一端（`services/nodeUpdate.ts`）拿來比的「被取代的內文」是這則筆記**顯示**的那份：兩台各改過、內文有兩個頭時，是頭合起來的檢視
 （`services/shownBody.ts`，[stampedMerge README](../../packages/backend/src/spine/stampedMerge/README.md)「內文的頭合起來是檢視」），編輯器載入的也是它；
-存檔是一筆看過所有頭的普通寫入，兩個版本就此結束。
+存檔是一筆普通寫入。它只結束「每一行都在顯示的文字或存下的文字裡」的版本：自動合好的檢視全部結束；需要人決定的那種，沒顯示的版本留著、
+筆記照樣列為有兩個版本，直到人按「保留這台顯示的版本」（[一次存檔結束哪些版本](../../packages/backend/src/spine/stampedMerge/README.md)，migration 325）。
 存出來的文字剛好等於已存的內文（人把只有另一個頭才有的改動拿掉）時，值沒變、資料庫不會寫戳記，所以那次存檔另外用自己的戳記把內文單位、
 以及錨點單位（錨點移完剛好落在已存的位置時也一樣）再寫一次，頭照樣結束，筆記不會被誤列成「有兩個版本」。不是在合併檢視上的存檔不多寫這一筆。
 伺服器合併後存下的文字和送來的不同、而筆記的版本歷史裡還沒有送來的那份時，先把送來的原文另存一個版本，再記下存出來的版本（合併結果等於現況時也一樣，
@@ -405,7 +406,7 @@ agent `updateNode` 改正文時必須帶 `base_markdown`（getNode 讀到的原�
 Eg-walker 第 1 步第 1 批（[開工計畫](proposals/eg-walker-step1-2026-12-13.md)第 2 節、第 4 節；migration 307 的 `note_body_edits`）：
 `applyBodyChange` 一開始呼叫 `services/bodyEdits.ts` 的 `recordBodyEdits`，替這筆交易剛鑄的每個內文版本（`created` 除外）寫一列「從哪個版本、經過哪些修改」。
 `saveNodeChange` 把編輯器的 `base_markdown`（`baseMarkdown`）與伺服器合併前寫的人送來的文字（`intendedMarkdown`）帶進去：
-編輯器的 ChangeSet 把它說的根據文字變成送來的文字才記成 `typed`，否則從兩份文字換算（`derived`，系統工作是 `system`）；伺服器合併了較新的文字時記寫的人那段（`lands = 'merged'`）。
+編輯器的 ChangeSet 把它說的根據文字變成送來的文字才記成 `typed`，否則從兩份文字換算（`derived`，系統工作是 `system`）；伺服器合併了較新的文字時記寫的人那段（`lands = 'merged'`，寫的人整篇勝出、存下的就是送來的那份也一樣）。
 只改名、不經 `applyBodyChange` 的白板與任務改名直接呼叫它（修改是空的）。寫修改紀錄在 savepoint 裡、失敗不讓存檔失敗（語句逾時或連線斷掉除外：交易本來就結束了，存檔以那個錯誤失敗）；沒記到的版本記在 `sync_clock.body_edit_misses`（開機寫進紀錄，正式路徑上是 0）。
 還沒有人讀、也還沒帶給別台；合併照舊。
 

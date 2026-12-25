@@ -11,6 +11,8 @@ export class DrawPlanStore {
   private plan = new Map<string, Exclude<DrawTier, "far">>();
   private pages: readonly DrawPage[] = [];
   private scroller: HTMLElement | null = null;
+  /** The scroller's height as of its last resize: asking for it on each scroll would lay the page out again. */
+  private viewHeight = 0;
   private readonly direction = new ScrollDirection();
   /** The scroll position the book itself set last; the scroll event that follows it is not the reader's. */
   private ownTop: number | null = null;
@@ -26,14 +28,16 @@ export class DrawPlanStore {
   /** Follow `scroller` until the returned stop is called. */
   attach(scroller: HTMLElement): () => void {
     this.scroller = scroller;
+    this.viewHeight = scroller.clientHeight;
     const onScroll = () => {
-      const own = this.ownTop !== null && Math.abs(scroller.scrollTop - this.ownTop) < 1;
+      const top = scroller.scrollTop;
+      const own = this.ownTop !== null && Math.abs(top - this.ownTop) < 1;
       this.ownTop = null;
-      this.direction.update(scroller.scrollTop, scroller.clientHeight, own);
-      this.recompute();
+      this.direction.update(top, this.viewHeight, own);
+      this.recompute(top);
     };
     scroller.addEventListener("scroll", onScroll, { passive: true });
-    const stopSize = observeSize(scroller, () => this.recompute());
+    const stopSize = observeSize(scroller, () => { this.viewHeight = scroller.clientHeight; this.recompute(); });
     this.recompute();
     return () => { scroller.removeEventListener("scroll", onScroll); stopSize(); this.scroller = null; };
   }
@@ -41,13 +45,12 @@ export class DrawPlanStore {
   /** Call right after the book sets the scroll position itself (a zoom keeping its anchor, a jump to a page). */
   noteOwnMove() { if (this.scroller) this.ownTop = this.scroller.scrollTop; }
 
-  private recompute() {
-    const scroller = this.scroller;
-    if (!scroller) return;
+  private recompute(scrollTop = this.scroller?.scrollTop) {
+    if (scrollTop === undefined) return;
     const next = planDraw({
       pages: this.pages,
-      scrollTop: scroller.scrollTop,
-      viewHeight: scroller.clientHeight,
+      scrollTop,
+      viewHeight: this.viewHeight,
       direction: this.direction.direction,
       devicePixelRatio: pixelRatio(),
     });

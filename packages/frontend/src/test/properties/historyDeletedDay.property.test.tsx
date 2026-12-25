@@ -43,7 +43,7 @@ async function labelFor(zone: string, hoursAgo: number, now = new Date()) {
   const deleted = new Date(now.getTime() - hoursAgo * 3_600_000);
   api.fetchActivity.mockResolvedValue(activityFixture());
   api.fetchFeed.mockResolvedValue(feedFixture());
-  api.fetchDeleted.mockResolvedValue({ notes: [{ id: "d1", title: "測試", deleted_at: deleted.toISOString(), blank: false, space_id: null }], older_cursor: null });
+  api.fetchDeleted.mockResolvedValue({ notes: [{ id: "d1", title: "測試", deleted_at: deleted.toISOString(), blank: false, space_id: null, under: 0 }], older_cursor: null });
   render(<WorkspaceHistory online onOpenNote={vi.fn()} onOpenNoteHistory={vi.fn()} onOpenInbox={vi.fn()} />);
   fireEvent.click(await screen.findByRole("tab", { name: "最近刪除" }));
   await screen.findByText("測試");

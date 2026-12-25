@@ -5,11 +5,12 @@ import { createSerialContextProvider, useContextProvider } from "../requestConte
 import { useMigrationSource } from "../dbMigrations.js";
 import { useJobRunner } from "../backgroundJobs.js";
 import migrationFiles from "virtual:migrations";
-import { createSerialQueue } from "./queue.js";
+import { createHostQueue } from "./hostQueue.js";
 
 useContextProvider(createSerialContextProvider());
 useMigrationSource(async () => migrationFiles.map(([version, sql]) => ({ version, sql })));
 
-/** Requests, periodic jobs and saving a copy all run through this one queue. */
-export const workerQueue = createSerialQueue();
+/** Requests, periodic jobs, saving a copy and the work a request starts all run through this one queue. */
+export const hostQueue = createHostQueue();
+export const workerQueue = hostQueue.queue;
 useJobRunner((job) => workerQueue.run(job));

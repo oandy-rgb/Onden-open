@@ -7,8 +7,9 @@ import { createOpfsMediaFiles, noMediaFiles, openMediaFiles } from "../browser/m
 
 const NAME = "0123456789abcdef0123456789abcdef.png";
 
-/** A directory of in-memory files whose sync access handle can be told to run out of quota after `quotaBytes`. */
-function fakeStorage(quotaBytes: number, estimate: { usage: number; quota: number } = { usage: 0, quota: 10 ** 12 }) {
+/** A directory of in-memory files whose sync access handle can be told to run out of quota after `quotaBytes`; `saysSo` false: as Chromium 148 does it, the
+ *  write answers the full count and stores nothing. */
+function fakeStorage(quotaBytes: number, estimate: { usage: number; quota: number } = { usage: 0, quota: 10 ** 12 }, saysSo = true) {
   const files = new Map<string, Uint8Array>();
   const media = {
     async getFileHandle(name: string, options?: { create?: boolean }) {
@@ -20,9 +21,10 @@ function fakeStorage(quotaBytes: number, estimate: { usage: number; quota: numbe
         async getFile() { const bytes = files.get(name)!; return new File([bytes as BlobPart], name); },
         async createSyncAccessHandle() {
           return {
+            getSize: () => files.get(name)!.byteLength,
             truncate: (size: number) => files.set(name, files.get(name)!.slice(0, size)),
             write(data: Uint8Array, { at }: { at: number }) {
-              if (at + data.byteLength > quotaBytes) throw new DOMException("full", "QuotaExceededError");
+              if (at + data.byteLength > quotaBytes) { if (saysSo) throw new DOMException("full", "QuotaExceededError"); return data.byteLength; }
               const next = new Uint8Array(Math.max(files.get(name)!.byteLength, at + data.byteLength));
               next.set(files.get(name)!); next.set(data, at); files.set(name, next);
               return data.byteLength;
@@ -49,6 +51,13 @@ describe("the browser app's file space when it is full", () => {
     await expect(storage.write(NAME, Buffer.from([1, 2, 3, 4, 5, 6]))).rejects.toBeInstanceOf(MediaStorageFull);
     expect(files.size).toBe(0);
     expect(await storage.info(NAME)).toBeNull();
+  });
+
+  it("refuses it too when the browser calls the write done and the file stays short", async () => {
+    const files = fakeStorage(4, undefined, false);
+    const storage = await createOpfsMediaFiles();
+    await expect(storage.write(NAME, Buffer.from([1, 2, 3, 4, 5, 6]))).rejects.toBeInstanceOf(MediaStorageFull);
+    expect(files.size).toBe(0);
   });
 
   it("keeps a file that fits, and the failed one does not disturb it", async () => {

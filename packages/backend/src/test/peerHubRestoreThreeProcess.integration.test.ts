@@ -97,6 +97,9 @@ describe.skipIf(!isTestDatabase())("the ways back between the owner's devices, t
   async function joinAgainFromEmpty(device: Browser): Promise<Browser> {
     const left = await device.call("/api/peer/hub/leave", { method: "POST" });
     expect([left.status, left.json.reopen], left.text).toEqual([200, true]);
+    // the shell's part once its window has closed (desktop/src/main.mjs): only then does the next start clear this computer
+    const { settleRejoin } = await import(pathToFileURL(join(desktopSrc, "rejoin.mjs")).href) as { settleRejoin: (l: typeof layout, leave: boolean) => void };
+    settleRejoin(layout, true);
     await stop(deviceProc);
     const before = existsSync(layout.backups) ? readdirSync(layout.backups).length : 0;
     await startDevice();

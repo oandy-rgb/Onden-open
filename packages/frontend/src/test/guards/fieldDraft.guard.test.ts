@@ -41,7 +41,6 @@ const BLUR_ONLY_FIELDS: Record<string, string> = {
   "components/InkColorPicker.tsx": "hex code typed, applied on blur; not yet moved",
   "components/InkPresetButton.tsx": "preset rename saved on blur; not yet moved",
   "components/RenameInput.tsx": "sidebar rename: owners save in onCommit on blur; not yet moved",
-  "components/attributes/MediaFieldEditor.tsx": "media link text saved on blur; not yet moved",
   "components/viewTabs/ViewTabs.tsx": "view tab rename saved on blur; not yet moved",
   "modules/skills/SkillNoteFields.tsx": "skill 'when' text saved on blur; not yet moved",
   "settings/SettingRenderer.tsx": "a setting's text value persisted on blur; not yet moved",

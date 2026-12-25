@@ -72,7 +72,9 @@ export const confirmEraseEverything = (holds: JoinHolds): Promise<boolean> => {
 const GAVE_UP = new Set(["join_digest_mismatch", "join_incomplete", "join_source_failed", "join_bad_line", "join_line_too_long", "join_no_body", "join_not_kept",
   "join_column_not_carried", "join_table_not_carried", "join_sign_in_not_carried", "join_layer_not_done", "join_bad_cut", "join_bad_page", "join_order", "join_page_changed",
   "join_page_extra", "join_page_missing", "join_person_missing", "join_stamp_conflict", "join_stamp_from_this_node", "join_stamp_label", "join_stamp_number", "join_stamp_origin",
-  "join_unstamped_rows", "join_wrong_cut", "join_wrong_source", "join_wrong_workspace", "join_not_started", "join_from_self", "join_stamp_saw", "join_origin_is_this_node", "join_bad_brought", "join_wrong_brought", "join_stamp_beyond_cut", "join_stamp_beyond_brought", "join_stamp_shape", "join_head_shape", "join_data_shape", "join_bad_former", "join_bad_source", "join_stamp_beyond_former", "join_wrong_former"]);
+  "join_unstamped_rows", "join_wrong_cut", "join_wrong_source", "join_wrong_workspace", "join_not_started", "join_from_self", "join_stamp_saw", "join_origin_is_this_node", "join_bad_brought", "join_wrong_brought", "join_stamp_beyond_cut", "join_stamp_beyond_brought", "join_stamp_shape", "join_head_shape", "join_data_shape", "join_bad_former", "join_bad_source", "join_stamp_beyond_former", "join_wrong_former", "join_older_file"]);
+/** The refusals that the same file meets every time: the screen offers another file, never the same one again. */
+export const needsAnotherFile = (code: string | null): boolean => code === "join_older_file" || code === "join_data_shape";
 export const joinGaveUp = (code: string | null): boolean => code === null || GAVE_UP.has(code);
 
 /** What the screen says of a device whose notes a file already brought, read from the database (GET /api/snapshot/readiness), never from what the

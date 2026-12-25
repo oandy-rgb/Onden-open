@@ -10,7 +10,10 @@ import { useFieldSave } from "./useFieldSave";
 // added): a note fills values; types are a tag's structure, set on the tag
 // page (user decision 2026-10-18).
 
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
+import { useFieldDraft } from "../../hooks/useFieldDraft";
+import { addToast } from "../../lib/appStore";
+import { writeErrors } from "../../lib/data";
 import type { NodeAttribute } from "../../lib/api";
 import { useT } from "../../lib/i18n";
 import { isEnterKey, isEscapeKey } from "../../lib/keys";
@@ -29,22 +32,35 @@ export function CustomRow({
   readOnly?: boolean;
 }) {
   const t = useT();
-  const { save, saving } = useFieldSave();
+  const { save, saving: saveSending } = useFieldSave();
   const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState(attr.value);
   const [advanced, setAdvanced] = useState(false);
-  const [type, setType] = useState(attr.value_type);
-  const [inh, setInh] = useState(attr.is_inheritable);
+  // Only what the person changed is held here; the rest follows the field, so a value from another device shows.
+  const [shares, setShares] = useState<boolean | null>(null);
+  const inh = shares ?? attr.is_inheritable;
+  const sharesRef = useRef(inh);
+  sharesRef.current = inh;
+  // The same way out as every other field box: typed text is also sent when the row goes away (another device removed
+  // the property) or the page is hidden. Escape and ✕ drop it.
+  const draft = useFieldDraft<(value: string) => Promise<void> | void>({
+    target: (value) => onSave(value, attr.value_type, sharesRef.current),
+    targetKey: attr.key,
+    committed: attr.value,
+    commit: async (send, value) => {
+      try { await send(value); } catch (error) { writeErrors.report(error, addToast); throw error; }
+    },
+  });
+  const saving = saveSending || draft.status === "saving";
 
-  useEffect(() => {
-    if (!editing) {
-      setValue(attr.value);
-      setType(attr.value_type);
-      setInh(attr.is_inheritable);
-    }
-  }, [attr, editing]);
-
-  const commit = async () => { if (await save(() => onSave(value, type, inh))) setEditing(false); };
+  const close = () => { draft.discard(); setEditing(false); setShares(null); };
+  const commit = async () => {
+    const typed = draft.status !== "idle" && draft.text !== attr.value;
+    const sent = typed
+      ? await (draft.status === "rejected" ? draft.retry() : draft.flush())
+      // Nothing typed: the sharing switch, or the value as it is.
+      : await save(() => onSave(attr.value, attr.value_type, inh));
+    if (sent) close();
+  };
 
   if (readOnly) {
     return (
@@ -74,11 +90,11 @@ export function CustomRow({
         autoFocus
         className="attr-input attr-input--value"
         readOnly={saving}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
+        value={draft.text}
+        onChange={(e) => draft.edit(e.target.value)}
         onKeyDown={(e) => {
           if (isEnterKey(e)) { void commit(); }
-          if (isEscapeKey(e)) setEditing(false);
+          if (isEscapeKey(e)) close();
         }}
       />
       <Pressable
@@ -91,13 +107,13 @@ export function CustomRow({
       {advanced && (
         <>
           <label className="attr-inheritable-toggle" title={t("Also show this field on items nested under this one")}>
-            <Checkbox checked={inh} onChange={(e) => setInh(e.target.checked)} />
+            <Checkbox checked={inh} onChange={(e) => setShares(e.target.checked)} />
             {t("Shares to children")}
           </label>
         </>
       )}
       <Pressable disabled={saving} className="attr-save-btn" onClick={() => { void commit(); }}>✓</Pressable>
-      <Pressable className="attr-cancel-btn" onClick={() => setEditing(false)}>✕</Pressable>
+      <Pressable className="attr-cancel-btn" onClick={close}>✕</Pressable>
     </>
   );
 }

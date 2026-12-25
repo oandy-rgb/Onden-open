@@ -34,6 +34,7 @@ const DEVICE_FILE_REFUSALS = [
   "join_stamp_beyond_former",
   "join_wrong_former",
   "join_data_shape",
+  "join_older_file",
   "fresh_proof_wrong_password",
   "fresh_proof_no_password",
   "fresh_proof_password_needed",

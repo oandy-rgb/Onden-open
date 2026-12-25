@@ -33,8 +33,8 @@ import { FIND_VALID, KEEP_MOVED } from "../blockAnchors/index.js";
 
 type UnitConflictKind = "edit-edit" | "edit-delete" | "move-delete";
 type UnitKind = "para" | "list" | "heading" | "quote" | "table" | "code";
-type Unit = { text: string; gap: string; kind: UnitKind; key: string; grams?: { map: Map<string, number>; n: number; sq: string } };
-type Doc = { lead: string; units: Unit[] };
+export type Unit = { text: string; gap: string; kind: UnitKind; key: string; grams?: { map: Map<string, number>; n: number; sq: string } };
+export type Doc = { lead: string; units: Unit[] };
 /** "block": a paragraph is a unit. "line": every non-blank line is (used to measure texts whose paragraph breaks are scrambled). */
 type UnitMode = "block" | "line";
 
@@ -57,7 +57,7 @@ const blank = (line: string) => bare(line).trim() === "";
 const opensFence = (line: string): boolean => fenceScanner()(line) === "open";
 
 /** The text as units. A unit's `gap` is the line break and blank lines after it, so joining text+gap gives the text back. */
-function splitUnits(text: string, mode: UnitMode = "block"): Doc {
+export function splitUnits(text: string, mode: UnitMode = "block"): Doc {
   const lines = splitLines(text);
   const units: Unit[] = [];
   let i = 0;
@@ -116,7 +116,7 @@ const MAX_FUZZY_PAIRS = 250_000;
  *  the same place on both sides (rewritten); similar enough to be the only candidate (Dice ≥ FIND_VALID, moved and
  *  edited). `exactOnly` stops after the verbatim steps: enough to see whether anything moved. Null when the texts
  *  have more distinct units than one UTF-16 unit can name. */
-function matchUnits(base: Unit[], side: Unit[], exactOnly = false): Side | null {
+export function matchUnits(base: Unit[], side: Unit[], exactOnly = false): Side | null {
   const ids = new Map<string, number>();
   const encode = (units: Unit[]) => {
     let s = "";
@@ -185,6 +185,21 @@ function matchUnits(base: Unit[], side: Unit[], exactOnly = false): Side | null 
     }
   }
   return { toBase, fromBase, moved };
+}
+
+/** Units back into one text: `lead`, then each unit with its gap; the last one ends with `finalGap`, and a gap too narrow to keep two units apart
+ *  (no line break, or two paragraphs with no blank line between them) is widened. */
+export function joinUnits(lead: string, units: ReadonlyArray<{ text: string; gap: string; kind: UnitKind }>, finalGap: string, mode: UnitMode = "block"): string {
+  let text = lead;
+  units.forEach((u, k) => {
+    const last = k === units.length - 1;
+    const next = units[k + 1];
+    let gap = u.gap;
+    if (last) gap = finalGap;
+    else if (!/\n/.test(gap) || (mode === "block" && u.kind === "para" && next?.kind === "para" && !/\n[ \t]*\r?\n/.test(gap))) gap = u.kind === "list" && next?.kind === "list" ? "\n" : "\n\n";
+    text += u.text + gap;
+  });
+  return text;
 }
 
 type Node = {
@@ -378,15 +393,7 @@ export function mergeUnits(base: string, incoming: string, current: string, mode
   const endGap = (d: Doc) => d.units.length ? d.units[d.units.length - 1]!.gap : d.lead;
   const finalGap = endGap(M) !== endGap(B) ? endGap(M) : endGap(T);
   const lead = M.lead !== B.lead ? M.lead : T.lead;
-  let text = lead;
-  out.forEach((u, k) => {
-    const last = k === out.length - 1;
-    const next = out[k + 1];
-    let gap = u.gap;
-    if (last) gap = finalGap;
-    else if (!/\n/.test(gap) || (mode === "block" && u.kind === "para" && next?.kind === "para" && !/\n[ \t]*\r?\n/.test(gap))) gap = u.kind === "list" && next?.kind === "list" ? "\n" : "\n\n";
-    text += u.text + gap;
-  });
+  const text = joinUnits(lead, out, finalGap, mode);
   return { merged: text, conflicts, kinds };
 }
 

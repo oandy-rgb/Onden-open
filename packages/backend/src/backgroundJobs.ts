@@ -62,6 +62,23 @@ export function runOnHost<T>(job: () => Promise<T>): Promise<T> {
   return runJob(async () => { result = await job(); }).then(() => result);
 }
 
+type WorkStarter = (work: () => Promise<unknown>) => void;
+let startWork: WorkStarter = (work) => { void work(); };
+/** A host that must not overlap flows (the browser worker, browser/hostQueue.ts) holds started work until the request that
+ *  started it has ended. */
+export function useWorkStarter(next: WorkStarter): void {
+  startWork = next;
+}
+
+/** Start work that goes on after the request (or job) that asked for it, without waiting for it: a restore, an effect's
+ *  first delivery, a cascade left for later. On Node it starts at once. The browser app's request context is a stack
+ *  (requestContext.ts), so there it starts only once the request's last transaction is over. Never `void` such work
+ *  yourself: there it would run inside the request's transaction. `work` reports its own failures.
+ *    startAfterRequest(() => runJob(id)) */
+export function startAfterRequest(work: () => Promise<unknown>): void {
+  startWork(work);
+}
+
 async function runExclusive(name: string, run: () => Promise<void> | void): Promise<void> {
   await withLeaderLock({ name: `onden-job:${name}` }, async () => run());
 }

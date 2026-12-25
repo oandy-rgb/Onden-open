@@ -1,6 +1,7 @@
 // 啟動流程中不依賴 Electron 的部分：資料準備的順序、啟動失敗要說什麼、「備份不見」的出口。
 // main.mjs 只負責把它接到真的對話框與視窗；test/startup.test.mjs 用假的對話框測整段流程。
 import { dataLayout, ensureDataDirs, loadOrCreateSecrets, readSettings } from "./dataLayout.mjs";
+import { DataFolderInUse, holdDataFolder } from "./dataOwner.mjs";
 import { keepNodeIdOnNextStart } from "./nodeRenewal.mjs";
 import { abandonInterruptedUpdate, diagnosticsText, recoverFromInterruptedUpdate, stampLabel, UpdateFailure } from "./safeUpdate.mjs";
 
@@ -17,8 +18,9 @@ export function prepareUserData(layout, build) {
   return { secrets, settings };
 }
 
-/** 資料夾位置 → 準備好的資料（給 main.mjs 一個呼叫）。 @param {string} userData @param {import("./safeUpdate.mjs").BuildStamp} build */
-export function prepareUserDataAt(userData, build) {
+/** 資料夾位置 → 準備好的資料（給 main.mjs 一個呼叫）。上次留下的後端先停掉，才碰資料（dataOwner.mjs）。 @param {string} userData @param {import("./safeUpdate.mjs").BuildStamp} build */
+export async function prepareUserDataAt(userData, build) {
+  (await holdDataFolder(userData))();
   const layout = dataLayout(userData);
   return { layout, ...prepareUserData(layout, build) };
 }
@@ -40,7 +42,7 @@ export function failureDialog(error, t, build) {
     return { message, detail, diagnostics: error.diagnostics };
   }
   const tail = error && typeof error === "object" && "tail" in error && Array.isArray(error.tail) ? /** @type {string[]} */ (error.tail) : [];
-  const [message, detail] = t.startFailed;
+  const [message, detail] = error instanceof DataFolderInUse ? t.dataInUse : t.startFailed;
   return { message, detail, diagnostics: diagnosticsText({ from: "-", to: build ? stampLabel(build) : "-", reason: error instanceof Error ? error.message : String(error), tail }) };
 }
 

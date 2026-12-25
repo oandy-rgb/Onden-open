@@ -61,17 +61,25 @@ function makePage(n: number) {
       const promise = fakePdf.holdRenders ? new Promise<void>((resolve) => { fakePdf.pendingRenders.push(resolve); }) : Promise.resolve();
       return { promise, cancel: () => { record.cancelled = true; } };
     },
-    streamTextContent: () => ({ page: n }),
+    getTextContent: async () => ({ items: [{ str: String(n) }], styles: {}, lang: null }),
     getAnnotations: async () => fakePdf.annotations[n] ?? [],
     cleanup: () => { fakePdf.cleaned.push(n); return true; },
   };
 }
 
 export function fakePdfjsModule() {
+  // Reads its stream to the end, as pdf.js does, and notes which page it was.
   class TextLayer {
-    constructor(opts: { textContentSource: { page: number } }) { fakePdf.textLayers.push(opts.textContentSource.page); }
-    render() { return Promise.resolve(); }
-    update() {}
+    #source: ReadableStream<{ items: Array<{ str: string }> }>;
+    constructor(opts: { textContentSource: ReadableStream<{ items: Array<{ str: string }> }> }) { this.#source = opts.textContentSource; }
+    async render() {
+      const reader = this.#source.getReader();
+      let first = true;
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+        if (first) fakePdf.textLayers.push(Number(chunk.value.items[0]!.str));
+        first = false;
+      }
+    }
     cancel() {}
   }
   const doc = {

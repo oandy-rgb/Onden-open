@@ -589,7 +589,7 @@ describe.runIf(isTestDb)("an inbox that does not get through, and what it takes"
     const real = receivedDerivation()!;
     // the connection lost once, while the second segment is taken (not rehearsed): what pg says when Postgres ends a session (dbFaults.integration.test.ts found it)
     let segment = 0, rehearsing = false;
-    setReceivedDerivation({ before: async (ws, items) => { if (!rehearsing && ++segment === 2) throw new Error("Connection terminated unexpectedly"); return real.before(ws, items); }, afterBases: real.afterBases, after: real.after });
+    setReceivedDerivation({ before: async (ws, items) => { if (!rehearsing && ++segment === 2) throw new Error("Connection terminated unexpectedly"); return real.before(ws, items); }, afterBases: real.afterBases, afterHistory: real.afterHistory, after: real.after });
     const told: string[] = [];
     inboxLeftBehind((ws) => told.push(ws));
     try {

@@ -198,7 +198,7 @@ describe("WorkspaceHistory: a busy day shows a page of notes and the rest on req
 });
 
 describe("WorkspaceHistory: two columns, recently deleted", () => {
-  const deleted = (over: Partial<DeletedNote> = {}): DeletedNote => ({ id: "d1", title: "舊計畫", deleted_at: `${yesterday}T06:00:00Z`, space_id: null, blank: false, ...over });
+  const deleted = (over: Partial<DeletedNote> = {}): DeletedNote => ({ id: "d1", title: "舊計畫", deleted_at: `${yesterday}T06:00:00Z`, space_id: null, blank: false, under: 0, ...over });
   beforeEach(() => { localStorage.setItem("onden.history.tab", JSON.stringify("deleted")); });
   const open = async () => {
     renderScreen();

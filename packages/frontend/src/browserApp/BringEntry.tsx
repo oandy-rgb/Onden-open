@@ -1,29 +1,24 @@
 // Settings › 你的資料 › 從另一台裝置帶過來, on the browser version: the way into BringNotes while the app is already open.
 // A file can only be taken into a copy with nothing of its own on it (backend services/stampedJoin.ts); the BACKEND says whether this copy is
 // such a copy and what taking the file would erase (GET /api/snapshot/readiness, counts by kind), and this dialog only words that. The screen that
-// takes the file replaces the app (nothing writes during it), and the copy is emptied first by the same erase as "Start over".
+// takes the file replaces the app (nothing writes during it). Nothing is erased here: that screen reads the file first.
 
 import { useEffect, useState } from "react";
 import { Button, Modal } from "../components/ui";
 import { reloadPage } from "../lib/api";
-import { eraseBrowserCopy } from "../lib/browserAppBridge";
-import type { WorkerClient } from "../lib/browserAppWorker";
 import { reads } from "../lib/data";
 import { holdsSummary, isNotEmpty, type SnapshotReadiness } from "../lib/deviceFile";
 import { t } from "../lib/i18n";
-import { confirmEraseEverything, writeBringState } from "./bringNotes";
+import { writeBringState } from "./bringNotes";
 
-export default function BringEntry({ client, onClose }: { client: WorkerClient; onClose: () => void }) {
+export default function BringEntry({ onClose }: { onClose: () => void }) {
   const [readiness, setReadiness] = useState<SnapshotReadiness | "unknown" | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { void reads.workspace.snapshotReadiness().then(setReadiness, () => setReadiness("unknown")); }, []);
 
-  async function go() {
-    // Whatever was found, the way in empties the whole copy: one question, the same words as the screen that takes the file.
-    if (isNotEmpty(readiness) && !(await confirmEraseEverything(readiness.holds))) return;
+  function go() {
     setBusy(true);
     writeBringState("pending");
-    if (isNotEmpty(readiness)) await eraseBrowserCopy(client);
     reloadPage();
   }
 
@@ -57,13 +52,13 @@ export default function BringEntry({ client, onClose }: { client: WorkerClient; 
               ? <p>{t("This device has nothing of its own on it yet, so it can take the file you made on your other device.")}</p>
               : (
                 <>
-                  <p>{found ? t("This device already has content of its own: {what}. To take the file, everything on it is erased first.", { what: found }) : t("This device has been used for more than notes. To take the file, everything on it is erased first.")}</p>
+                  <p>{found ? t("This device already has content of its own: {what}. To take the file, everything on it has to be erased. You choose the file first; it is checked, and nothing is erased until you confirm.", { what: found }) : t("This device has been used for more than notes. To take the file, everything on it has to be erased. You choose the file first; it is checked, and nothing is erased until you confirm.")}</p>
                   <p>{t("If you want to keep what is on this device, close this.")}</p>
                 </>
               )}
             <p>{t("Afterwards the two devices do not update each other.")}</p>
             <div className="trial-dialog-actions">
-              <Button type="button" onClick={() => void go()} disabled={busy}>{readiness.ready ? t("Continue") : t("Erase everything and continue")}</Button>
+              <Button type="button" onClick={go} disabled={busy}>{t("Continue")}</Button>
               <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>{t("Cancel")}</Button>
             </div>
           </>

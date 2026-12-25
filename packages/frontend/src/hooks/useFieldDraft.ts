@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { useCardDraft } from "./useCardDraft";
+import { datedFrom } from "../lib/editTime";
 
 /** What a field's commit gets: `base` is the text the edit started from. */
 export type FieldCommitOptions = { keepalive?: boolean; base: string };
@@ -23,7 +24,7 @@ export function useFieldDraft<Target>(args: {
   commit: (target: Target, text: string, options: FieldCommitOptions) => Promise<unknown> | void;
 }) {
   const { target, targetKey, committed, commit } = args;
-  const startedOn = useRef<{ key: string; target: Target } | null>(null);
+  const startedOn = useRef<{ key: string; target: Target; at: string } | null>(null);
   const commitRef = useRef(commit);
   commitRef.current = commit;
   // useCardDraft's own key is the draft's target: when it changes, its cleanup hands the old draft to the old target.
@@ -31,7 +32,7 @@ export function useFieldDraft<Target>(args: {
     const from = startedOn.current;
     // The key is the one the draft was typed on; the target is the one captured then.
     if (!from || from.key !== key) return;
-    return commitRef.current(from.target, text, options);
+    return datedFrom(from.at, () => commitRef.current(from.target, text, options));
   }, { autosave: false });
   const typedHere = startedOn.current?.key === targetKey;
   return {
@@ -43,7 +44,9 @@ export function useFieldDraft<Target>(args: {
       if (startedOn.current?.key !== targetKey) {
         // The previous target's draft was handed to it when the key changed; none of its state carries over.
         if (startedOn.current) card.discard();
-        startedOn.current = { key: targetKey, target };
+        startedOn.current = { key: targetKey, target, at: new Date().toISOString() };
+      } else if (card.status === "idle") {
+        startedOn.current.at = new Date().toISOString(); // a new edit of a box that had nothing unsaved
       }
       card.edit(next);
     },

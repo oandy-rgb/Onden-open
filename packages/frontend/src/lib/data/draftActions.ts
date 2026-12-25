@@ -28,8 +28,10 @@ import { noteSizeProblem } from "@onden/markdown";
 import { getRecoveryWrites, recoveryHolding, settleRefusedNoteText, getQueuedToRecoveryRevision } from "./writeRecovery";
 import { getPendingCount, onPendingWritesChange } from "./syncStatus";
 import { targetsEntity } from "../pendingWriteTargets";
+import { subscribeSpaces } from "../spacesState";
+import { noteEditRule } from "../noteEditRule";
 import {
-  getAppState, setAppState, setData, addToast,
+  getAppState, setAppState, setData, subscribeApp, addToast,
   type SaveStatus, getNode } from "../appStore";
 
 import { registerModuleState } from "../moduleState";
@@ -310,6 +312,7 @@ function settleDrainedReceipts(): void {
     if (outcome === "saved") queuedDrafts.delete(nodeId);
     const draft = open.get(nodeId);
     if (draft?.saveStatus === "queued") publish(draft, outcome === "saved" ? outcome : draftStatusFor(nodeId));
+    if (outcome === "rejected") letGoIfReadOnly(nodeId);
   }
   if ([...queuedDrafts.values()].every((receipt) => receipt.refused)) { stopWatchingDrain?.(); stopWatchingDrain = null; }
 }
@@ -336,6 +339,34 @@ export function queuedDraftOutcome(nodeId: string): "saved" | "rejected" {
   }
   return "saved";
 }
+
+/** A person who may only read the note now keeps no refused draft of it: once recovery holds the words, the note is
+ *  shown as stored, so later changes arrive. Nothing is let go of that recovery does not hold. Asked whenever either
+ *  half can have changed (a save settled, the queue drained, the spaces or the note changed), so their order does not
+ *  matter. */
+function letGoIfReadOnly(nodeId: string): void {
+  const d = open.get(nodeId);
+  // Cheap first: the store changes on every keystroke. Only reads: a queued receipt is judged once the queue drains
+  // (settleDrainedReceipts), which also publishes the outcome.
+  const queued = !!queuedDrafts.get(nodeId)?.refused;
+  if (!queued && !(d?.rejected && d.pending === d.rejected)) return;
+  const node = getNode(nodeId);
+  if (!node || nodeNeedsBody(node) || activeSaves.has(nodeId) || rooms?.has(nodeId) || noteEditRule.mayEdit(node)) return;
+  if (d?.pending) {
+    // Refused straight away: the draft still holds the words. (Newer unsent words are sent first, and judged then.)
+    if (d.pending !== d.rejected || !recoveryHolding(nodeId, { markdown: d.pending.draft, title: d.pending.title })) return;
+  }
+  queuedDrafts.delete(nodeId);
+  refusedText.delete(nodeId);
+  failedTexts.delete(nodeId);
+  if (d) applyRestoredDraft(d, node.markdown ?? "", node.title ?? "");
+}
+
+function letGoOfReadOnlyDrafts(): void {
+  for (const id of new Set([...open.keys(), ...queuedDrafts.keys()])) letGoIfReadOnly(id);
+}
+subscribeSpaces(letGoOfReadOnlyDrafts);
+subscribeApp(letGoOfReadOnlyDrafts);
 
 /** The server already refused exactly this title and text of the note (it is in recovery). */
 function wasRefused(nodeId: string, title: string, draft: string): boolean {
@@ -575,6 +606,7 @@ function trackSave(nodeId: string, saving: Promise<boolean>): Promise<boolean> {
     activeSaves.delete(nodeId);
     // A note the editor left keeps its base only while it still has a save to send.
     if (!open.has(nodeId)) bases.delete(nodeId);
+    letGoIfReadOnly(nodeId);
   }).catch(() => {});
   return saving;
 }

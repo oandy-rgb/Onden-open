@@ -18,9 +18,9 @@
 // off and on, puts devices offline/online, reloads or crashes a device (its
 // queue and local copy stay), and lets the other device edit in between.
 //
-// Operations (all through the real writers): create a note, type a line into a
-// body (insert / delete / rewrite, so two devices touch the same or different
-// lines), rename, move (also under its own descendant), delete, restore from
+// Operations (all through the real writers): create a note, open a note and type
+// a line into it in the app's own editor draft (helpers/simEditor.ts; insert /
+// delete / rewrite, so two devices touch the same or different lines), rename, move (also under its own descendant), delete, restore from
 // the trash, add/remove a tag.
 //
 // After a run settles (everyone online, every request answered, queues drained,
@@ -30,8 +30,10 @@
 //     from scratch (bootstrap and deltas agree)
 //   2 nothing acknowledged is lost: a line a device was told is saved (synced or
 //     queued) is in the final body, in a recorded BODY_CONFLICT, or in that
-//     device's recovery list (refused/unconfirmed writes) — unless a user removed it
+//     device's recovery list (refused/unconfirmed writes) — unless a user removed it.
+//     Once the server accepted a save carrying the line, the recovery list no longer counts
 //   3 no text is applied twice (a line appears once in a body)
+//     (1 also: the note a device has open shows the server's text in its editor)
 //   4 a duplicate or retried write is not applied twice: per Idempotency-Key at most one
 //     arrival is answered as new, a note has at most one NODE_CREATED event
 //   5 the tree has no cycle and no missing parent; a live note is not under a deleted one;
@@ -52,6 +54,7 @@
 // jsdom, not the default happy-dom (first line): happy-dom's Request drops the Origin header before the backend sees it.
 //
 // Replay:  PROPS_SEED=<seed> PROPS_RUNS=<n> npx vitest run src/test/properties/syncFaultSimulation.integration.property.test.ts
+//          One test ("fixed cases really type…") always runs the same cases: it holds a floor under what they exercise.
 //          (fast-check prints the seed, path and the shrunk command list; PROPS_PATH=<path> jumps
 //          straight to the shrunk case; PROPS_TRACE=1 appends the server's timeline to a failure.)
 //          SIM_STRICT_RETRY=1 also demands that a retry of an applied write is answered as success
@@ -79,8 +82,9 @@ vi.mock("../../../../backend/src/auth", () => ({
 
 import { CLIENT_PROTOCOL, CLIENT_PROTOCOL_HEADER } from "@onden/markdown";
 import { nodeNeedsBody } from "../../lib/api";
-import { PROPS_RUNS, PROPS_SEED, INCLUDE_KNOWN } from "../helpers/propsConfig";
+import { PROPS_RUNS, PROPS_SEED, INCLUDE_KNOWN, fixedCase } from "../helpers/propsConfig";
 import { RealBackendWorld, type Fate, type Handled } from "../helpers/realBackendWorld";
+import { editorIfOpen, editorOf } from "../helpers/simEditor";
 import { dataCtx, tabContext, type Tab } from "../helpers/tabWorld";
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -92,6 +96,10 @@ const RUN_LIMIT_MS = 90_000;
 /** Shrinking a failure takes about a second per step; the report keeps the smallest case found when the budget ends. */
 const SHRINK_BUDGET_MS = 6 * 60_000;
 const STRICT_RETRY = !!process.env.SIM_STRICT_RETRY;
+/** The floor's own cases (never PROPS_SEED: a new random seed must not move the floor). */
+const FLOOR_SEED = fixedCase(31415927, "the floor counts what these very cases do; a new seed would move the counts");
+const FLOOR_RUNS = 15;
+const FLOOR = { typed: 40, merges: 2, conflicts: 2, skippedPerTyped: 0.5 };
 
 // The backend is loaded by a computed path and typed here by what the test uses: a type-level import would make
 // the frontend's tsc check the whole backend with the frontend's settings.
@@ -106,7 +114,7 @@ let spaceId = "";
 let simTagIds: string[] = [];
 const realSetTimeout = globalThis.setTimeout;
 /** What the runs actually exercised (printed with SIM_STATS=1): a green run that never hit a fault proves nothing. */
-const stats = { runs: 0, requests: 0, duplicates: 0, refused4xx: 0, deduped: 0, bodyConflicts: 0, queuedAcks: 0, recoveryLines: 0, lostAnswers: 0, dropped: 0, deadlines: 0, deaths: 0, deathsMidWrite: 0, resumeChecks: 0 };
+const stats = { typed: 0, typeSkipped: 0, merges: 0, conflicts: 0, runs: 0, requests: 0, duplicates: 0, refused4xx: 0, deduped: 0, bodyConflicts: 0, queuedAcks: 0, recoveryLines: 0, lostAnswers: 0, dropped: 0, deadlines: 0, deaths: 0, deathsMidWrite: 0, resumeChecks: 0 };
 
 beforeAll(async () => {
   if (!enabled) return;
@@ -168,8 +176,6 @@ type Run = {
   tabs: Record<Dev, Tab>; reboots: number;
   notes: string[]; /** creation order: how "the 3rd note" is resolved */
   typed: Typed[]; removedLines: Set<string>;
-  /** The editor of each device: the text typed into one note while a save of it is unsettled (draftActions' draft). */
-  editing: Record<Dev, { note: string; draft: string } | null>;
   everDeleted: string[];
   includeKnown: boolean;
   ops: Array<{ tab: Tab; done: Promise<unknown> }>;
@@ -309,14 +315,10 @@ const Type = cmd((d: Dev, note: number, how: "insert" | "delete" | "rewrite", at
   const tab = alive(run, d);
   const id = tab && pickAt(visible(run, tab), note);
   if (!tab || !id) return;
-  // The editor opens a note only once its body is loaded (a slim bootstrap leaves bodies on the server).
-  if (nodeNeedsBody(shownNote(tab, id))) return;
-  // The next text and its merge base are the same text: what the editor holds. That is its own draft while a save of
-  // it is unsettled, and what the screen shows otherwise (draftActions moves draft and base together, also when the
-  // answer brings another device's lines). Pairing the screen's text with an older base made the server read the other
-  // device's lines as typed here, and write them twice.
-  const base = run.editing[d]?.note === id ? run.editing[d]!.draft : shownNote(tab, id)?.markdown ?? "";
-  const next = lines(base);
+  const editor = editorOf(w, tab);
+  if (!await editor.open(id)) { stats.typeSkipped++; return; }
+  stats.typed++;
+  const next = lines(editor.shown()!.text);
   const slot = next.length ? at % (next.length + (how === "insert" ? 1 : 0)) : 0;
   const line = `${d}${++run.counter}`;
   if (how === "insert" || next.length === 0) next.splice(slot, 0, line);
@@ -324,22 +326,18 @@ const Type = cmd((d: Dev, note: number, how: "insert" | "delete" | "rewrite", at
   else { run.removedLines.add(next[slot]!); next[slot] = line; }
   const record: Typed | null = how === "delete" ? null : { line, note: id, dev: d, ack: "started" };
   if (record) run.typed.push(record);
-  const body = next.join("\n");
-  // The next save of this note is based on this draft at once: the note's write lane orders the saves, and the
-  // editor reads the base of a later save only when it is sent (draftActions), after the earlier one is in.
-  const mine = { note: id, draft: body };
-  run.editing[d] = mine;
-  act(run, d, id, async (t, writer) => {
-    try {
-      const r = await writer.patch(id, { markdown: body }, { baseMarkdown: base });
-      if (record) record.ack = r.status;
-    } catch (error) {
-      if (record) record.ack = error instanceof t.mods.api.ApiError ? "refused" : "failed";
-    }
-    // Settled (accepted, queued or refused) with nothing typed since: the editor shows the note's row again.
-    if (run.editing[d] === mine) run.editing[d] = null;
-  });
+  begin(run, tab, async () => {
+    const saved = await editor.type(id, next.join("\n"));
+    if (record) record.ack = saved;
+  }, true);
   await w.pump(k, sd);
+});
+
+/** The person opens a note and only reads it: the editor holds it from here on. */
+const Open = cmd((d: Dev, note: number) => `open(${d}, note#${note})`, async (run, d, note) => {
+  const tab = alive(run, d);
+  const id = tab && pickAt(visible(run, tab), note);
+  if (tab && id) expect(await editorOf(w, tab).open(id)).toBe(true);
 });
 
 const Rename = cmd((d: Dev, note: number, k: number, sd: number) => `rename(${d}, note#${note}) pump(${k},${sd})`, async (run, d, note, k, sd) => {
@@ -371,7 +369,10 @@ const Delete = cmd((d: Dev, note: number, k: number, sd: number) => `delete(${d}
   const id = tab && pickAt(visible(run, tab), note);
   if (!tab || !id) return;
   run.everDeleted.push(id);
-  act(run, d, id, async (t, writer) => { await writer.remove(id).catch(() => {}); });
+  act(run, d, id, async (t, writer) => {
+    t.mods.drafts.drafts.sendEditsNow(id); // lib/data/nodeMutations.ts does this before a delete
+    await writer.remove(id).catch(() => {});
+  });
   await w.pump(k, sd);
 });
 
@@ -456,7 +457,6 @@ const Reboot = cmd((d: Dev, steps: number, sd: number, clean: boolean) => `reboo
   }
   await w.pump(steps, sd);
   w.kill(old, clean, false);
-  run.editing[d] = null;
   await openDevice(run, d, false);
   await w.pump(5, sd);
 });
@@ -490,7 +490,6 @@ const Crash = cmd((d: Dev, steps: number, sd: number, death: Death) => `crash(${
   stats.deaths++;
   if ((run.writing.get(old) ?? 0) > 0) stats.deathsMidWrite++;
   w.kill(old, death.commit, death.pagehide && death.keepalive);
-  run.editing[d] = null;
   await openDevice(run, d, false, `dev${d}`, true);
   await w.pump(5, sd);
 });
@@ -546,6 +545,18 @@ const crashArbs: Array<fc.Arbitrary<Cmd>> = [
     { weight: 8, arbitrary: fc.tuple(dev, fc.constantFrom(5_000, 30_000, 90_000)).map(([a, b]) => Resume(a, b)) },
   ]),
 ];
+
+/** Every request on the wire is answered, also those the answers lead to. */
+const answered: Cmd = {
+  check: () => true,
+  toString: () => "every request answered",
+  async run() {
+    for (let i = 0; i < 40; i++) {
+      if (w.backend.open.length) await w.backend.respond(w.backend.open[0]!, "deliver");
+      await w.pump(5, i);
+    }
+  },
+};
 
 // ── settling and checking ────────────────────────────────────────────────────
 
@@ -686,6 +697,8 @@ async function check(run: Run): Promise<string[]> {
         // The note's place on the site (「不發布」 and why): a device that drew a note under a kept-off parent offline settles on the server's answer.
         ["site", ["_published", "_published_by_parent"].flatMap((k) => (row.attrs?.[k] === undefined ? [] : [`${k}=${row.attrs[k]}`])).join(","), s.site], ["tags", tags, s.tags.filter((t) => simTags.has(t)).join()],
       ];
+      const open = editorIfOpen(tab)?.shown();
+      if (open?.id === id && !open.refused) want.push(["editor text", open.text, s.markdown]);
       for (const [field, got, expected] of want) if (got !== expected) problems.push(`#1 ${label(id)}: device ${tab.name}'s ${field} differs from the server: ${JSON.stringify(got)} vs ${JSON.stringify(expected)}`);
     }
     // 6 queue
@@ -702,7 +715,9 @@ async function check(run: Run): Promise<string[]> {
   for (const t of run.typed) {
     const s = server.get(t.note);
     if (!(t.ack === "accepted" || t.ack === "queued" || t.ack === "refused")) continue;
-    if (run.removedLines.has(t.line) || recovery.has(t.line) || !s || s.deleted) continue;
+    // A refused line typed over and saved again is on the server now: its old recovery entry no longer excuses losing it.
+    const saved = w.backend.handled.some((h) => h.method === "PATCH" && h.status < 300 && !isDeduped(h) && h.path.endsWith(t.note) && lines(sentBody(h) ?? "").includes(t.line));
+    if (run.removedLines.has(t.line) || (recovery.has(t.line) && !saved) || !s || s.deleted) continue;
     if (!lines(s.markdown).includes(t.line) && !conflicts.get(t.note)?.has(t.line)) {
       problems.push(`#2 ${label(t.note)}: line ${t.line} (device ${t.dev}, told "${t.ack}") is in neither the final body, a recorded conflict nor the device's recovery list`);
     }
@@ -751,6 +766,8 @@ async function check(run: Run): Promise<string[]> {
   for (const r of created.rows) if (Number(r.n) > 1) problems.push(`#4 ${label(r.target_id)} was created ${r.n} times`);
 
   stats.runs++;
+  stats.merges += w.backend.handled.filter((h) => mergedOtherDevice(h)).length;
+  stats.conflicts += Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM domain_events WHERE workspace_id = $1 AND event_type = 'BODY_CONFLICT' AND target_id = ANY($2::text[])`, [WS, run.notes])).rows[0]!.n);
   stats.requests += w.backend.handled.length;
   stats.duplicates += w.backend.handled.filter((h) => h.duplicate).length;
   stats.refused4xx += w.backend.handled.filter((h) => h.status >= 400).length;
@@ -781,6 +798,18 @@ async function check(run: Run): Promise<string[]> {
   return problems;
 }
 
+const sentBody = (h: Handled): string | undefined => (JSON.parse(h.body ?? "{}") as { markdown?: string }).markdown;
+
+/** A body save the server answered with a line of the other device that the save did not carry: the two were merged. */
+function mergedOtherDevice(h: Handled): boolean {
+  if (h.method !== "PATCH" || h.status >= 300 || h.duplicate || isDeduped(h)) return false;
+  const sent = sentBody(h);
+  if (sent === undefined) return false;
+  const other = h.device === "devA" ? "B" : "A";
+  const had = new Set(lines(sent));
+  return lines((JSON.parse(h.reply) as { markdown?: string }).markdown ?? "").some((l) => l.startsWith(other) && !had.has(l));
+}
+
 const isDeduped = (h: Handled): boolean => h.reply.includes('"deduped":true');
 const nameOf = (run: Run, path: string): string => path.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, (id) => { const i = run.notes.indexOf(id); return i >= 0 ? `note#${i}` : "tag"; });
 
@@ -809,7 +838,7 @@ async function execute(commands: Cmd[], includeKnown: boolean, also?: (run: Run)
   if (process.env.SIM_PROGRESS) appendFileSync(process.env.SIM_PROGRESS, `${new Date().toISOString()} run ${stats.runs} rss=${Math.round(process.memoryUsage().rss / 1e6)}MB ${commands.map(String).join(" | ")}\n`);
   const run: Run = {
     nonce: randomUUID().slice(0, 8), counter: 0, uuid: 0, tabs: {} as Run["tabs"], reboots: 0, notes: [], typed: [], removedLines: new Set(),
-    editing: { A: null, B: null }, everDeleted: [], includeKnown, ops: [], writing: new Map(), cursors: new Map(), problems: [],
+    everDeleted: [], includeKnown, ops: [], writing: new Map(), cursors: new Map(), problems: [],
     titled: [], created: [], deaths: 0,
   };
   // Ids the run mints (notes, idempotency keys) must not repeat across runs: the database lives on.
@@ -861,6 +890,22 @@ describe("devices on the real backend over a faulty network", () => {
       { seed: PROPS_SEED, numRuns: RUNS, verbose: 0, path: process.env.PROPS_PATH, endOnFailure: !!process.env.SIM_NO_SHRINK, interruptAfterTimeLimit: SHRINK_BUDGET_MS },
     );
   }, Number(process.env.PROPS_TIMEOUT ?? 15 * 60_000));
+
+  // The two properties above pass just as well when nothing gets typed. These fixed cases must keep doing the work: a
+  // green run below the floor means the devices stopped opening notes, or stopped meeting on the same one.
+  it("fixed cases really type, and the two devices' text really meets", async (ctx) => {
+    if (!enabled || !app) ctx.skip();
+    const before = { ...stats };
+    for (const commands of fc.sample(fc.commands(commandArbs, { maxCommands: 30, size: "max" }), { seed: FLOOR_SEED, numRuns: FLOOR_RUNS })) {
+      expect(await runCommands(commands)).toEqual([]);
+    }
+    const did = Object.fromEntries((["typed", "typeSkipped", "merges", "conflicts"] as const).map((key) => [key, stats[key] - before[key]]));
+    if (process.env.SIM_STATS) process.stdout.write(`[sync-fault-sim floor] ${JSON.stringify(did)}\n`);
+    expect(did.typed).toBeGreaterThanOrEqual(FLOOR.typed);
+    expect(did.merges).toBeGreaterThanOrEqual(FLOOR.merges);
+    expect(did.conflicts).toBeGreaterThanOrEqual(FLOOR.conflicts);
+    expect(did.typeSkipped).toBeLessThanOrEqual(did.typed! * FLOOR.skippedPerTyped);
+  }, 5 * 60_000);
 
   // ── cases the property found, kept as plain command lists ──
 
@@ -998,22 +1043,47 @@ describe("devices on the real backend over a faulty network", () => {
     expect(await runCommands([Delete("A", 0, 0, 0), Resume("A", 5000), Type("A", 0, "insert", 1, 0, 0), Type("B", 0, "insert", 1, 0, 0), Resume("A", 90_000), Type("B", 28, "delete", 2, 12, 784449), GoOnline("A", 4, 805877)], false)).toEqual([]);
   });
 
+  // A save is refused (another device deleted the note), the note comes back before this device hears of either, and the
+  // person types on. The next save is based on the text the server has, not on the refused one: based on that, the server
+  // reads the refused line as removed there and drops it from what the person still sees.
+  it("a line refused while the note was in the trash is kept by the next save", async (ctx) => {
+    if (!enabled || !app) ctx.skip();
+    expect(await runCommands([
+      answered, Open("A", 1), answered, Delete("B", 1, 0, 0), answered, Type("A", 1, "insert", 0, 0, 0), answered,
+      Undelete("B", 0, 0, 0), answered, Type("A", 1, "insert", 2, 0, 0), answered,
+    ], false)).toEqual([]);
+  });
+
+  // The same when both saves wait in the queue, the second built on the first: the first is refused when the queue sends
+  // it, the note comes back, and the second still says it was made from the refused text. It is sent from the text the
+  // server has instead (writeRecovery.withoutRefusedBase).
+  it("a queued save made on one that was refused does not take the refused line off the note", async (ctx) => {
+    if (!enabled || !app) ctx.skip();
+    /** What is asked on the way is answered, then the first save: it is refused, and the one behind it has not left the device. */
+    const firstSaveDelivered: Cmd = {
+      check: () => true,
+      toString: () => "the first queued save is delivered",
+      async run() {
+        for (let i = 0; i < 100; i++) {
+          await w.pump(5, i);
+          const save = w.backend.open.find((r) => r.method === "PATCH");
+          if (save) { await w.backend.respond(save, "deliver"); return; }
+          if (w.backend.open.length) await w.backend.respond(w.backend.open[0]!, "deliver");
+        }
+        throw new Error("no queued save was sent");
+      },
+    };
+    expect(await runCommands([
+      answered, Open("A", 1), answered, GoOffline("A"), Type("A", 1, "insert", 0, 20, 0), Type("A", 1, "insert", 2, 20, 0),
+      Delete("B", 1, 0, 0), answered, GoOnline("A", 0, 0), firstSaveDelivered, Undelete("B", 0, 0, 0), answered,
+    ], false)).toEqual([]);
+  });
+
   // Found by the property (PROPS_SEED=424243). A delete takes a note's attribute rows off a device with it, and the
   // restore brought back the row alone: after the next page load the note had no 「不發布」 (and no properties) there,
   // while the server still kept it off the site (note#0 is the seed note kept off).
   it("a note restored from the trash is still kept off the site after the page is opened again", async (ctx) => {
     if (!enabled || !app) ctx.skip();
-    /** Every request on the wire is answered, also those the answers lead to. */
-    const answered: Cmd = {
-      check: () => true,
-      toString: () => "every request answered",
-      async run() {
-        for (let i = 0; i < 40; i++) {
-          if (w.backend.open.length) await w.backend.respond(w.backend.open[0]!, "deliver");
-          await w.pump(5, i);
-        }
-      },
-    };
     expect(await runCommands([answered, Delete("B", 0, 0, 0), answered, Sync("A", 0, 0), answered, Undelete("B", 0, 0, 0), answered, Sync("A", 0, 0), answered, Reboot("A", 30, 1, true)], false)).toEqual([]);
   });
 

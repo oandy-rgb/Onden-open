@@ -38,7 +38,8 @@ export function SchemaRow({
   field: SchemaField;
   value: string;
   allNodes: ContentNode[];
-  onSave: (next: string) => Promise<void> | void;
+  /** `base` comes from a box that is typed in (text, number, media URL): the text this edit started from. */
+  onSave: (next: string, base?: string) => Promise<void> | void;
   /** Show the value only (a read-only note): no editor. */
   readOnly?: boolean;
   /** A select field offers 「＋ 新增選項…」: adds the option to the tag's

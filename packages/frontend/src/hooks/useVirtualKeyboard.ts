@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { KEYBOARD_PX as OPEN_THRESHOLD_PX } from "../lib/screenKeyboard";
 
 /** The view as it was at the last resize, active hook or not: what a press into the editor measures its keyboard against
@@ -78,8 +79,9 @@ export type VirtualKeyboard = {
   size: number;
 };
 
-/** What the view is now, once per resize or pan: `visible` height, the `width` it is measured at, the pinch-zoom `scale`. */
-type ViewReading = { visible: number; width: number; scale: number };
+/** What the view is now, once per resize or pan: `visible` height, the `width` it is measured at, the pinch-zoom `scale`.
+ *  `layoutMoved`: the browser resized the layout, so the page itself takes its new place in this very frame. */
+type ViewReading = { visible: number; width: number; scale: number; layoutMoved: boolean };
 
 /** Sheets wait for the viewport resize and pan to settle together. */
 export const SHEET_KEYBOARD_SETTLE_MS = 120;
@@ -96,6 +98,8 @@ export const SHEET_KEYBOARD_SETTLE_MS = 120;
  * the keyboard rises Chrome also pans the page to bring the focused field into
  * view; a bottom sheet that follows every event moves against the pan and
  * bounces (measured on the owner's phone, 2026-10-30). Settled, it moves once.
+ * A browser that resizes the layout instead (Android, resizes-content) has moved the page already: that is reported at
+ * once, inside the same frame. Waiting there made a sheet take one height for the shorter window and another 120 ms later.
  */
 export function useVirtualKeyboard(active: boolean, settleMs = 0, onView?: (view: ViewReading) => void): VirtualKeyboard {
   const [state, setState] = useState<VirtualKeyboard>({ open: false, inset: 0, height: 0, size: 0 });
@@ -123,20 +127,28 @@ export function useVirtualKeyboard(active: boolean, settleMs = 0, onView?: (view
       vv.addEventListener("resize", learn);
       return () => vv.removeEventListener("resize", learn);
     }
+    let layoutHeight: number | null = null; // as of the last update
     const update = () => {
+      const before = layoutHeight;
+      const layout = layoutHeight = window.innerHeight;
+      const layoutMoved = before !== null && before !== layout;
       learn();
-      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      const height = Math.max(0, window.innerHeight - vv.height);
+      const inset = Math.max(0, layout - vv.height - vv.offsetTop);
+      const height = Math.max(0, layout - vv.height);
       const size = Math.max(0, Math.round(baseline.current.height - vv.height));
       const open = size > OPEN_THRESHOLD_PX;
       // A pinch-zoomed view is smaller too, with no keyboard at all: that height is not "the keyboard's" (what a guess is made from).
       const zoomed = (vv.scale ?? 1) > 1.01;
       if (open && !zoomed) openVisible = { width: baseline.current.width, height: Math.round(vv.height) };
       setState((prev) => (prev.open === open && prev.inset === inset && prev.height === height && prev.size === size ? prev : { open, inset, height, size }));
-      heard.current?.({ visible: lastView.visible, width: baseline.current.width, scale: vv.scale ?? 1 });
+      heard.current?.({ visible: lastView.visible, width: baseline.current.width, scale: vv.scale ?? 1, layoutMoved });
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const schedule = settleMs > 0 ? () => { clearTimeout(timer); timer = setTimeout(update, settleMs); } : update;
+    const schedule = settleMs > 0 ? () => {
+      clearTimeout(timer);
+      if (window.innerHeight !== layoutHeight) flushSync(update);
+      else timer = setTimeout(update, settleMs);
+    } : update;
     update();
     vv.addEventListener("resize", schedule);
     vv.addEventListener("scroll", schedule);

@@ -113,7 +113,7 @@ describe.skipIf(!isTestDatabase())("pairing and joining between two processes ov
     const centreEnv = centreEnvOf(centrePort);
     if (onPglite) { centreEnv.ONDEN_PGLITE_DIR = "memory://"; } else centreEnv.DATABASE_URL = urlOf(centreDb);
     const centreLog: string[] = [];
-    const c = spawn("npx", ["tsx", "src/server.ts"], { cwd: backendDir, env: centreEnv });
+    const c = spawn("npx", ["tsx", "src/server.ts"], { cwd: process.cwd(), env: centreEnv });
     c.stdout.on("data", (d: Buffer) => centreLog.push(String(d))); c.stderr.on("data", (d: Buffer) => centreLog.push(String(d)));
     procs.push(c);
 

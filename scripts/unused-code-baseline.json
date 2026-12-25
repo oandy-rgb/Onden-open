@@ -300,7 +300,7 @@
       "packages/frontend/src/hooks/useUiMode.ts": ["MobileView"],
       "packages/frontend/src/hooks/useUrlLocation.ts": ["canGoBackInApp", "destinationOfView", "forgetLastLocations", "historyKindFor", "locationToSearch"],
       "packages/frontend/src/hooks/useVersionRestore.ts": ["VersionRestoreOutcome"],
-      "packages/frontend/src/hooks/useVirtualKeyboard.ts": ["KEYBOARD_BAR_ATTR", "VirtualKeyboard"],
+      "packages/frontend/src/hooks/useVirtualKeyboard.ts": ["VirtualKeyboard"],
       "packages/frontend/src/lib/agentMentions.ts": ["CardInputs", "NO_REPLY_AFTER_MS"],
       "packages/frontend/src/lib/aiSuggestionCompare.ts": ["SuggestionCompare"],
       "packages/frontend/src/lib/api.ts": ["ServerCheck", "SetApiBaseResult", "checkOndenServer"],

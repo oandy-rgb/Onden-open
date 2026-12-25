@@ -27,11 +27,12 @@ export default function ExternalEventSheet({ event, onClose, onOpenNode }: Props
     if (!hasNote) {
       setBusy(true);
       try {
-        // The id comes from the event, so a second press (or another device) finds the same note.
-        await noteWriter.create({
+        // The id comes from the event, so a second press (or another device) finds the same note, deleted or not.
+        const there = await noteWriter.ensureDerived({
           id: noteId, title: displayTitle(event.title),
           markdown: eventNoteBody(event, t("All day"), t("Place: ")),
         });
+        if (!there) { setBusy(false); return; }
       } catch (e) {
         writeErrors.report(e, addToast);
         setBusy(false);

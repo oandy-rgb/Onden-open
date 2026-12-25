@@ -10,6 +10,7 @@
 //   - who may act: a person who cannot read N's space does not see the row and gets 404 on every action (「放回那天的日記」 too); one who may edit the space
 //     but not manage it sees the row and is refused every action (setting writes aside cannot be undone, so it needs what the delete needed); a temporary
 //     session is refused; none of them writes anything;
+//   - two devices that each renamed and wrote N offline: 「存成新筆記」 holds both texts and both titles;
 //   - two 「存成新筆記」 (or 「不要了」) at once: the second reads the row under the event lock, finds it gone and answers 404; one note, one set-aside event.
 // SAFETY: node databases (a PGlite each, or a database of the test server on a real Postgres), dropped after each test.
 import { randomUUID } from "node:crypto";
@@ -109,6 +110,28 @@ describe.skipIf(!isTestDatabase())("the rescue list's actions on the database", 
       expect(await onNode(a.node, () => a.call("POST", `/api/history/rescues/${N}/dismiss`).then(() => "taken", (e: Error) => e.message))).toContain("404");
     }, 600_000);
   }
+
+  it("「存成新筆記」 keeps every version: two devices each renamed and wrote offline, and both texts and both titles are in the new note", async () => {
+    const [a, b, c] = await threePeers(open);
+    await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: N, title: "草稿", markdown: "第一段\n\n- [ ] 交報告 ^abc123", space_id: a!.space }));
+    await exchange(a!, b!); await exchange(a!, c!);
+    for (const [p, who] of [[b!, "B"], [c!, "C"]] as const) {
+      await onNode(p.node, () => p.call("PATCH", `/api/nodes/${N}`, { title: `草稿（${who}）`, markdown: `第一段\n\n- [ ] 交報告 ^abc123\n\n${who} 寫的` }));
+    }
+    await onNode(a!.node, async () => {
+      await a!.call("DELETE", `/api/nodes/${N}`);
+      const plan = (await a!.call("GET", `/api/nodes/${N}/purge-preview`)) as { ids: string[] };
+      await a!.call("POST", `/api/nodes/${N}/purge`, { expected_ids: plan.ids });
+    });
+    for (let k = 0; k < 2; k++) for (const p of [b!, c!]) { await exchange(p, a!); await exchange(a!, p); }
+    const made = await onNode(a!.node, async () => {
+      const saved = (await a!.call("POST", `/api/history/rescues/${N}/save`, SAVE_BODY)) as { note_id: string };
+      return (await q<{ title: string; markdown: string }>(`SELECT title, markdown FROM content_nodes WHERE id = $1`, [saved.note_id])).rows[0]!;
+    });
+    const all = `${made.title}\n${made.markdown}`;
+    for (const words of ["草稿（B）", "草稿（C）", "B 寫的", "C 寫的"]) expect(all).toContain(words);
+    expect(await listOn(a!), "the row is done").toEqual([]);
+  }, 600_000);
 
   it("the door refuses a set-aside that is not in its form, before anything is written", async () => {
     const { a, b } = await rescued("A first");

@@ -358,6 +358,15 @@ async function joinablePeer(peer: PeerCtx): Promise<PeerRow> {
 /** The credential's first use, kept as it was on every later one. */
 const FIRST_USE = { credential_used_at: sql<Date>`COALESCE(credential_used_at, now())` };
 
+/** A2: the workspace's owner is its only person (an unclaimed invitation is a person; an AI helper or a temporary session is not). Nothing of the workspace leaves
+ *  for a device while another is in it, not even the ids of what they deleted: asked before the snapshot (`peerSnapshot`) and by every step of the exchange
+ *  and its attachments (services/peerExchange.ts).
+ *    await assertOnlyPerson(workspaceId, owner) */
+export async function assertOnlyPerson(workspaceId: string, owner: ActorCtx): Promise<void> {
+  const another = await db.selectFrom("actors").select("id").where("workspace_id", "=", workspaceId).where("type", "=", "human").where("id", "<>", owner.id).limit(1).executeTakeFirst();
+  if (another) throw refuse(409, "peer_assumption_members", "another person (or an invitation to one) is in this workspace");
+}
+
 /** A1 at the join refused: these live spaces of the workspace are outside what its owner reads, so the owner's snapshot would leave them out. The code is the
  *  one the exchange uses for the same case (`peer_assumption_scope`); the answer carries the space ids (`spaces`) for the screen to name them, never to show. */
 export class PeerScopeRefused extends CodedStatusError {
@@ -384,21 +393,26 @@ async function assertOwnerReadsEverySpace(workspaceId: string, owner: ActorCtx):
 }
 
 /** GET /api/peer/snapshot: the whole workspace for a device that has not joined yet, through the owner's own stream (services/stampedSnapshotStream.ts), read
- *  as the workspace's owner; only the gate differs. Refused before anything is read when this centre kept its node id at a restore (`peer_hub_id_kept`), when A6 does not hold, when the owner does not read every space (A1,
- *  `PeerScopeRefused`: asked first, and again inside the read itself), or when the device may not join (`joinablePeer`). A device may read it again until it
+ *  as the workspace's owner; only the gate differs. Refused before anything is read when this centre kept its node id at a restore (`peer_hub_id_kept`), when A6 does not hold, when another person is in the
+ *  workspace (A2) or the owner does not read every space (A1, `PeerScopeRefused`; both asked first, and again inside the read itself), or when the device may not join (`joinablePeer`). A device may read it again until it
  *  says it joined (a join cut midway starts again); each stream that reaches its end records its cut, which `recordJoined` then requires.
  *    return new Response(await peerSnapshot(requirePeer(c.get("peer"), c.get("actor")))) */
 export async function peerSnapshot(peer: PeerCtx): Promise<ReadableStream<Uint8Array>> {
   await assertIdRenewed("peer_hub_id_kept");
   await assertJoinable();
   const owner = await ownerOf(peer.workspaceId);
-  await assertOwnerReadsEverySpace(peer.workspaceId, owner);
+  // A2 before A1, as in the exchange: "another person" is the reason the owner can act on
+  const assertMayLeave = async (reader: ActorCtx) => {
+    await assertOnlyPerson(peer.workspaceId, reader);
+    await assertOwnerReadsEverySpace(peer.workspaceId, reader);
+  };
+  await assertMayLeave(owner);
   return exportSnapshotStream(owner, peer.workspaceId, {
     spend: () => withEventTransaction(peer.workspaceId, async () => {
       await joinablePeer(peer);
       await db.updateTable("sync_peers").set(FIRST_USE).where("id", "=", peer.peerId).execute();
     }),
-    check: (reader) => assertOwnerReadsEverySpace(peer.workspaceId, reader),
+    check: assertMayLeave,
     served: (cut) => withEventTransaction(peer.workspaceId, async () => {
       // the labels this snapshot carried, kept with its cut (migration 299): once the device joins at this cut, A3 asks each of them (services/peerExchange.ts)
       await db.updateTable("sync_peers").set({ served_cut: String(cut), served_labels: [...CARRIED_LABELS] }).where("id", "=", peer.peerId).where("joined_cut", "is", null).execute();

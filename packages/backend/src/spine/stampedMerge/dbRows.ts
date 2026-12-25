@@ -29,6 +29,7 @@ import { followCarriedColumns, insertCarriedRow, overwriteCarriedColumns, snapsh
 import { type Deletion, type Hanging, type HangingRow, type Notice, type TrashFix, type TreeNote, noticesForEditedDeletes, rowsOnDeletedNotes, trashOrphanedChildren } from "./rules/trash.js";
 import { type HungGens, type RowState, mergeRow } from "./rows.js";
 import { type DeleteHeld, generationOf, heldIn, heldOfAnyUnit, isDeleteHeld, joinHeld, lifeOfRow } from "./life.js";
+import { receivedSource } from "./dbAttributeSource.js";
 import { rescueOfRow, unendedOfRow } from "./dbRescue.js";
 import type { ParentLink } from "./rules/moveCycle.js";
 import { type ShownParents, type SpaceTreeRow, cutParents, notesOnLoops, spacesOfTree } from "./rules/space.js";
@@ -261,7 +262,8 @@ type TreeWork = { seeds: string[]; made: Set<string>; slugs: Set<string>; names:
  * PRECONDITION: inside `applyChangeBundle` (stand-aside switch on, event lock held). Throws nothing for a refused row: `rejected` names it and the caller refuses the bundle
  * (nothing of it stays: the transaction is rolled back). Every table's merge is worked out before anything is written, so a refusal in a later table writes nothing either.
  */
-export async function storeMergedRows(workspaceId: string, items: readonly BundleItem[]): Promise<RowsReport> {
+/** `sender`: the node the bundle came from (dbAttributeSource.ts). */
+export async function storeMergedRows(workspaceId: string, items: readonly BundleItem[], sender?: string): Promise<RowsReport> {
   const report = emptyReport();
   const { plans, rejected } = await planMergedRows(workspaceId, items);
   appendAll(report.rejected, rejected);
@@ -272,7 +274,7 @@ export async function storeMergedRows(workspaceId: string, items: readonly Bundl
     if (!plan) continue;
     const { merged } = plan;
     // a unit written into an existing row can still clash on a unique key (a task line's task, a paragraph's anchor): the bundle is refused with a code, not a database error
-    const r = await storeTable(workspaceId, src, merged, tree).catch((e: unknown) => {
+    const r = await storeTable(workspaceId, src, merged, tree, sender).catch((e: unknown) => {
       const code = (e as { code?: string })?.code;
       if (code === "23505") throw bundleRefused("bundle_unique_clash", `a write of ${src.label} clashes with a row this node holds on a unique key (${String((e as { constraint?: string }).constraint ?? "?")})`);
       // a value the database will not hold (a CHECK, a NOT NULL, a text that is not of the column's type, a number out of range, a column it does not have): the bundle is malformed
@@ -976,7 +978,7 @@ async function withRowsGoneSincePlanned(workspaceId: string, src: RowSource, mer
 /** A failure of the database that says a row names a row this node does not hold (a foreign key). */
 const isMissingReference = (e: unknown): boolean => (e as { code?: string })?.code === "23503";
 
-async function storeTable(workspaceId: string, src: RowSource, given: readonly Merged[], tree: TreeWork): Promise<RowsReport> {
+async function storeTable(workspaceId: string, src: RowSource, given: readonly Merged[], tree: TreeWork, sender?: string): Promise<RowsReport> {
   const report = emptyReport();
   const notes = src.label === NOTES;
   const address = (row: string, name: string) => addressOfUnit(src, row, name);
@@ -1184,6 +1186,12 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
       // What the write path derives from a unit travels with the unit that won: the time a note was deleted; `updated_at` of a note that is only touched is a function of the stamps (sync_touch_updated_at); a creation that wins brings its own
       if (l.exists && i.values) await followCarriedColumns(src.table, workspaceId, match(i.row), i.values, from.copy, []);
       if (counted) await snapshotRows(`SELECT sync_touch_row_updated_at($1::uuid, $2, $3)`, [workspaceId, src.table, i.row]); // updated_at is a function of the stamps now written
+      if (src.table === "node_attributes" && here) {
+        const source = receivedSource({ key: i.row.slice(i.row.indexOf("/") + 1), sender, value: m.fields.get("value"), star: m.star,
+          heldHere: [...(l.state?.own.get("value") ?? []), ...(l.state?.star ?? [])], sentCells: [...(i.state.own.get("value") ?? []), ...(i.state.star ?? [])],
+          sent: i.values && { value: i.values.value, source: i.values.source } });
+        if (source) await followCarriedColumns(src.table, workspaceId, match(i.row), { source }, ["source"], []); // `source` follows the received write
+      }
       // a note made again: what its earlier generations left that their delete had not held is its rescue list (the core's `rescue`), reported as for a note gone for
       // good, and stored above with the shown generation's heads (rows.ts `earlier`)
       if (notes && m.earlier.size) {

@@ -75,6 +75,10 @@
       "types": "./src/blockId.ts",
       "default": "./dist/blockId.js"
     },
+    "./replay": {
+      "types": "./src/replay/index.ts",
+      "default": "./dist/replay/index.js"
+    },
     "./task-parse": {
       "types": "./src/taskParse.ts",
       "default": "./dist/taskParse.js"

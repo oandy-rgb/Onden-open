@@ -33,7 +33,7 @@
 | `backend/src/browser/hostQueue.ts` | 佇列加上「請求啟動的工作」（`startAfterRequest`）：收著，請求結束後在同一個佇列工作裡做 |
 | `backend/src/browser/saveLoop.ts`、`snapshotStore.ts`、`databaseFiles.ts`、`fileFormats.ts` | 何時存、存到哪、存什麼（只存改過的位元組；§4） |
 | `backend/src/browser/localSession.ts` | 單一本機使用者：worker 自己登入，替每個請求補 session cookie |
-| `backend/src/browser/sampleNotes.ts` | 範例筆記與「清掉」（筆記永久刪除；標籤放進垃圾桶：App 從不永久刪除標籤定義） |
+| `backend/src/browser/sampleNotes.ts` | 範例筆記與「清掉」（筆記永久刪除；標籤放進垃圾桶：App 從不永久刪除標籤定義）。看得到的範例底下有不屬於範例自己的東西（使用者的筆記、任務、標籤，含已刪除的）就整篇留著、之後還能再清；範例自己的＝清單上的幾筆＋建立筆記時同一交易長出的任務 |
 | `backend/src/browser/unavailable.ts` | 試用版沒有的功能（§7） |
 | `backend/src/browser/prepareSnapshot.ts` | 建置時在 Node 上先套完遷移，輸出 `snapshot.bin` |
 | `backend/browser-shims/` | 打包時的 Node 替身（`node:crypto`、`node:fs`、`buffer`…），不屬於 `src/` |
@@ -423,8 +423,8 @@ npm run build:browser -- --tag=<版本標籤> --report-url=<回報位址>   # �
 - 每份副本在**與製作副本同一個佇列工作內**記下「已執行完的最後一筆日誌編號」；副本寫入成功後才把日誌裁到那個編號。所以日誌裡「副本之後」的紀錄界線是精確的，重放不會把已在副本裡的修改再做一次。
 - 開機時（副本載入、遷移之後）依序重放編號大於副本 `journalSeq` 的紀錄；重放的請求帶著原本的標頭（包含既有的冪等鍵），所以即使界線有誤，後端自己的冪等機制也是第二道保護。重放用的是目前的狀態再跑一遍：伺服器 4xx 視為原本就被拒絕，只有 5xx／例外算「無法套用」並回報。編號在副本的 `journalSeq` 之上繼續累加（日誌被裁空後也不會與舊編號衝突）。
 - 重放完（或升級完）立刻存一份副本，再讓頁面開始；頁面顯示「找回了頁面關閉前最後的 N 項修改」。
-- **重放用同一個 ID**：重放是把請求再跑一次，後端當場產生的東西（新列的 ID）也會再產生一次，但頁面已經拿到第一次回答的 ID 在用（打開 `?node=<id>`、接著存檔）。所以「呼叫者可以指定新列 ID、不指定就亂數產生」的建立請求（`POST /api/nodes`、`/api/nodes/:id/duplicate`、`/api/edges`、`/api/canvases`、`/api/tasks`、`/api/nodes/:id/tasks`、`/api/tasks/focus`），沒帶 `id` 時 worker 在記進日誌、執行**之前**先補一個（`journal.ts` 的 `withCallerId`），第一次執行與重放做出同一列。App 送這幾種時本來就帶 ID；會缺的是直接呼叫 API 的（2026-12-13 手機節點的端對端測試這樣建筆記、馬上重新載入，打開原本的 ID 是 404，`browserJournalReplayIds.integration.test.ts`）。標籤不補：沒帶 ID 時每次都得到同一個 ID（`tagWrites.ts`），補亂數反而會變。
-- **限制**：重放不保證每一項都能套用（§4 的表）。路由不收客戶端 ID、由伺服器亂數產生的建立，重放時仍會是新的 ID，而 App 自己就會送這幾種、之後又用回答的 ID：檢視（`POST /api/nodes/:id/views`、`/api/tags/:tagId/views`，之後 `PATCH …/views/:viewId`）、空間（`POST /api/spaces`，之後 `PATCH /api/spaces/:id`）、段落獨立成子筆記（`POST /api/nodes/:id/block-to-child`，父筆記內文引用子筆記的 ID）。在「已回答、還沒存成副本」的那一段重新載入，頁面手上的 ID 會找不到。要修得讓這些路由收客戶端 ID，另案追蹤。
+- **重放用同一個 ID**：重放是把請求再跑一次，後端當場產生的東西（新列的 ID）也會再產生一次，但頁面已經拿到第一次回答的 ID 在用（打開 `?node=<id>`、接著存檔）。所以「呼叫者可以指定新列 ID、不指定就亂數產生」的建立請求（`POST /api/nodes`、`/api/nodes/:id/duplicate`、`/api/edges`、`/api/canvases`、`/api/tasks`、`/api/nodes/:id/tasks`、`/api/tasks/focus`、`/api/nodes/:id/views`、`/api/tags/:tagId/views`、`/api/spaces`、`/api/nodes/:id/block-to-child`〔子筆記的 `child_id`〕），沒帶 `id` 時 worker 在記進日誌、執行**之前**先補一個（`journal.ts` 的 `withCallerId`），第一次執行與重放做出同一列。App 建筆記、任務這幾種時本來就帶 ID；檢視、空間、段落獨立成子筆記這三種 App 不帶，靠 worker 補。直接呼叫 API 的也可能缺（2026-12-13 手機節點的端對端測試這樣建筆記、馬上重新載入，打開原本的 ID 是 404，`browserJournalReplayIds.integration.test.ts`）。標籤不補：沒帶 ID 時每次都得到同一個 ID（`tagWrites.ts`），補亂數反而會變。
+- **限制**：重放不保證每一項都能套用（§4 的表）。隨著別的建立一起做出來的列沒有客戶端指定的 ID，重放時是新的：建筆記時一起帶的分頁（`POST /api/nodes` 的 `views`）與複製筆記時抄過去的分頁。在「已回答、還沒存成副本」的那一段重新載入，頁面手上若還留著那些分頁 ID 會找不到。
 - 冒煙必過項（`smoke.mjs` §2）：頁面的「立刻存檔」訊息被丟掉（模擬行程被殺前沒機會存檔）、寫入收到回覆後**立刻**重新整理，筆記仍在；連續兩次寫入也都各剩一則（不重複）。
 
 ### 12.3 持久儲存、備份與還原
@@ -512,15 +512,16 @@ npm run scan:browser        # 只掃描建置結果，不複製
 ```ts
 interface MediaFiles {
   write(name, bytes | AsyncIterable): Promise<void>; // 全有或全無，resolve 時已落盤；空間不夠丟 MediaStorageFull
+  writeIfAbsent(name, bytes | AsyncIterable): Promise<boolean>; // 沒有同名檔才寫（一步完成），有就回 false、原檔不動
   read(name): Promise<Buffer | null>;  info(name): Promise<{ size, modifiedMs } | null>;
   open(name, range?): ReadableStream;  remove(name);  names();  usage();
   assertRoom(bytes); sweepIncomplete(); clear();
 }
 ```
 
-- 伺服器：`diskMediaFiles()`（預設，行為與原本一樣：`.store-*.tmp` 寫完 sync 再 rename）。瀏覽器版：`worker.ts` 開機時 `useMediaFiles(...)`（和 `useDatabaseSnapshot`、`useJobRunner` 同一種注入方式）。
+- 伺服器：`diskMediaFiles()`（預設，行為與原本一樣：`.store-*.tmp` 寫完 sync 再 rename；`writeIfAbsent` 改用 `link`，名字已被占就失敗，所以共用同一個資料夾的兩個程序也只有一個寫得進去；不支援硬連結的檔案系統退回「先看再 rename」，那種掛載上兩個程序同時寫仍可能互蓋）。瀏覽器版：`worker.ts` 開機時 `useMediaFiles(...)`（和 `useDatabaseSnapshot`、`useJobRunner` 同一種注入方式）。
 - 已遷移到接口的呼叫者：上傳（`storeMedia`）、備份還原（`restoreMediaFile`）、匯入器圖片（同走 `storeMedia`）、`GET /api/media`、完整備份與 Markdown 匯出的 `attachments/`（`archiveStream.addMedia`）、永久刪除（`removeMediaFiles`）、開機清掃、網站發布的媒體檢查與打包、AI 工具的附件讀取。守門：`be-media-files` 登記在 `entrypoints.catalog.json`。
-- **瀏覽器的實作**（`browser/mediaStorage.ts`）：與資料庫副本同一種家——副本在 OPFS 就用 OPFS 目錄 `onden-browser-app/media/`（一個媒體 id 一個檔案，sync access handle 寫入並 `flush()` 後才 resolve），副本在 IndexedDB（或 `?store=indexeddb`）就用 IndexedDB（一個檔案一筆，`durability: "strict"` 的交易 commit 後才 resolve）；OPFS 開不起來退 IndexedDB；都沒有則 `noMediaFiles()`（寫入回「空間不夠」，讀取找不到）。
+- **瀏覽器的實作**（`browser/mediaStorage.ts`）：與資料庫副本同一種家——副本在 OPFS 就用 OPFS 目錄 `onden-browser-app/media/`（一個媒體 id 一個檔案，sync access handle 寫入並 `flush()` 後才 resolve），副本在 IndexedDB（或 `?store=indexeddb`）就用 IndexedDB（一個檔案一筆，`durability: "strict"` 的交易 commit 後才 resolve）；`writeIfAbsent` 在 IndexedDB 用 `add`，在 OPFS 是同名依序先看再寫（檔案只由持有資料庫的那一個 worker 寫）；OPFS 開不起來退 IndexedDB；都沒有則 `noMediaFiles()`（寫入回「空間不夠」，讀取找不到）。
 - **名字**：沿用後端的媒體 id（`<32 位亂數>.<副檔名>`），**不是內容雜湊**。原因：筆記裡存的就是這個 id，且正式版刻意用不可猜的亂數當 key（`mediaStore.opaqueMediaName`，公開讀取不靠登入）；改成內容雜湊會讓兩邊 id 文法不同，備份在兩個版本之間搬不動。代價：同一張圖貼兩次存兩份；朋友規模不處理。
 - **與寫入日誌一致**：上傳在回答頁面之前，檔案已經 `write()` 完成（落盤）；所以「回了網址」＝檔案已在儲存空間。`POST /api/media` **不進日誌**（`journal.ts isJournaled`）：重放會把同一個檔案用新 id 再存一次，而日誌也不該背 16 MiB 的圖。引用這張圖的筆記修改照常進日誌；上傳者紀錄（`media_uploads` 一列）是檔案的附屬資料、不是領域狀態，萬一在副本之前被關頁，那張圖變成「沒有人擁有」的檔案，仍然可讀（`canReadMedia`：未知 id 可讀）。
 - **Hono 的 `bodyLimit`**：worker 替每個請求補 cookie 時把 `Request` 包在 Proxy 裡（`localSession.ts`），而 `bodyLimit` 在沒有 `Content-Length` 時會用 `new Request(c.req.raw, …)` 重建，瀏覽器的 `Request` 不接受 Proxy（`Request with GET/HEAD method cannot have body`）。`Content-Length` 對腳本是禁用標頭，所以 worker 在補 cookie 時一併補上 body 的長度（`fetchAsLocalUser(request, contentLength)`）。這是第 4 批才遇到的第一個大於 `bodyLimit` 的上傳路由。
@@ -584,7 +585,7 @@ interface MediaFiles {
 - 「登出」按鈕在試用版仍看得到（worker 回成功但什麼都不做，第 2 批的設計）。
 - 多分頁同時使用仍只允許一個；PGlite `opfs-ahp://`、SharedWorker、`pgcrypto` 瘦身（省 1.1 MiB）都沒做。
 - 還原備份沒有大備份的壓力測試；還原期間佇列被持有（§12.3）。
-- 重放日誌時，檢視、空間、段落獨立成子筆記的建立由伺服器亂數產生 ID，重放後和頁面手上的對不上（§12.2）；沒有逐一驗證每一種寫入。
+- 重放日誌時，隨建筆記、複製筆記一起做出來的分頁會換 ID（§12.2）；沒有逐一驗證每一種寫入。
 - 發布 repo 沒有建、沒有推（照指示）；`--report-url` 沒有預設值。
 
 ## 16. 盲測修正第 2 批：離開前一定落地、完成就是真的存好、試用版說實話（2026-11-02）

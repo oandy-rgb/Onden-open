@@ -46,8 +46,8 @@ rnd() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 mem_mb() { awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo; }
 disk_free_mb() { df -Pm / | awk 'NR == 2 { print $4 }'; }
 
-# Production deploying (switch, rollback and restore hold deploy.lock) or building (deploy-vps.sh build does not take the lock;
-# its compose process is the sign). Prints the reason, or nothing.
+# Production deploying (deploy-vps.sh build, switch and rollback, and restore, hold deploy.lock) or building (a compose process
+# can outlive its lock: a cleared lock, or a build started by hand). Prints the reason, or nothing.
 prod_busy() {
   if [ -e $PROD/deploy.lock ]; then echo "production is deploying ($(cat $PROD/deploy.lock/owner 2>/dev/null))"; return; fi
   if pgrep -f 'compose -p onden-vps .* build' >/dev/null; then echo "production is building images"; fi

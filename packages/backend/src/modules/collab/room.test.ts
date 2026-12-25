@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { ChangeSet } from "@codemirror/state";
 import { collabWork, Room, wireOf, type Person, type RoomStore } from "./room.js";
 import { ROOM_LIMITS } from "./limits.js";
+import { createRoomEngine } from "./engine.js";
+import type { CollabEngineKind } from "../../services/collabFlag.js";
+import { editsOfChanges } from "@onden/markdown/replay";
 import { verifiedEditorChanges } from "../../services/blockAnchors/index.js";
 import { CollabEditorSim } from "../../test/helpers/collabEditor.js";
 import { mergeBody } from "../../services/eventLog/bodyMergeMoves.js";
@@ -31,8 +34,22 @@ function fakeNote(initial: string): FakeNote {
   return note;
 }
 const slow = { idleFlushMs: 60_000, maxFlushMs: 60_000 };
-const roomOf = (note: ReturnType<typeof fakeNote>) => new Room("n", note.body, String(note.eventId), note.store, slow);
+/** Every test below runs once per merge engine. */
+let kind: CollabEngineKind = "ot";
+const engineOf = (text: string) => createRoomEngine(kind, text, { maxLength: Number.MAX_SAFE_INTEGER });
+const roomOf = (note: ReturnType<typeof fakeNote>) => new Room("n", note.body, String(note.eventId), note.store, slow, Number.MAX_SAFE_INTEGER, engineOf(note.body));
 const drain = (...clients: CollabEditorSim[]) => { for (const c of clients) while (c.deliver()); };
+/** `changes` to the room's current text as this editor's engine sends them, for the tests that hand the room a batch themselves. */
+function sent(room: Room, clientId: string, changes: ChangeSet): unknown {
+  const history = room.engine.history();
+  if (!history) return changes;
+  const ranges: { from: number; to: number; insert: string }[] = [];
+  changes.iterChanges((from, to, _a, _b, inserted) => { ranges.push({ from, to, insert: inserted.toString() }); });
+  // (the room's log, not its window: the window starts anew now and then)
+  const n = room.engine.since(0)!.filter((u) => u.clientID === clientId).length + 1;
+  const parents = history.edits.length > 0 ? [history.edits.at(-1)!.id] : history.heads;
+  return { id: `${clientId}:${n}`, parents, ops: editsOfChanges(ranges, room.engine.doc) };
+}
 function sync(...clients: CollabEditorSim[]) {
   // Everyone sends what they have and takes what the room says, until nothing moves.
   for (let round = 0; round < 10; round++) {
@@ -46,7 +63,9 @@ function sync(...clients: CollabEditorSim[]) {
   }
 }
 
-describe("room", () => {
+describe.each(["ot", "eg-walker"] as const)("room, engine %s", (of) => {
+  beforeEach(() => { kind = of; });
+
   // each person's share of the server's time is counted over the whole process: every test starts with nobody having spent any
   beforeEach(() => { collabWork.clear(); });
 
@@ -324,7 +343,7 @@ describe("room", () => {
       // three batches fill one stretch past its limit; the fourth finds it full
       for (let n = 0; n < 4; n++) {
         collabWork.clear(); // (this test is about what is not stored: on a loaded machine these batches take more than the person's share of a second)
-        expect(room.submit(a.member.client_id, version, [scattered(len, per, n)])).toMatchObject({ ok: true });
+        expect(room.submit(a.member.client_id, version, [sent(room, a.member.client_id, scattered(len, per, n))])).toMatchObject({ ok: true });
         len += per; version++;
       }
       await room.flush(); // (the store the full stretch started, and anything after it)
@@ -347,20 +366,20 @@ describe("room", () => {
       const started = performance.now();
       for (let n = 0; n < 60 && !refused; n++) {
         collabWork.clear(); // (this test is about what is not stored; the person's share of the time is the test below)
-        const result = room.submit(a.member.client_id, version, [scattered(len, per, n)]);
+        const result = room.submit(a.member.client_id, version, [sent(room, a.member.client_id, scattered(len, per, n))]);
         if (result.ok) { len += per; version++; } else { expect(result.reason).toBe("too_old"); refused = true; }
       }
       expect(refused).toBe(true);
       expect(performance.now() - started).toBeLessThan(3_000); // every batch cost its own sections and at most one stretch's, never all that is pending
       collabWork.clear();
       const text = room.text;
-      expect(room.submit(a.member.client_id, version, [scattered(len, 10)])).toMatchObject({ ok: false, reason: "too_old" });
+      expect(room.submit(a.member.client_id, version, [sent(room, a.member.client_id, scattered(len, 10))])).toMatchObject({ ok: false, reason: "too_old" });
       expect(room.text).toBe(text);
       release();
       await room.flush();
       collabWork.clear();
       expect(note.body).toBe(room.text);
-      expect(room.submit(a.member.client_id, version, [scattered(len, 10)])).toMatchObject({ ok: true });
+      expect(room.submit(a.member.client_id, version, [sent(room, a.member.client_id, scattered(len, 10))])).toMatchObject({ ok: true });
     });
   });
   it("a person whose typing took its share of the server's time this second is refused until the second is over, in every editor they have; others type on", () => {
@@ -371,7 +390,7 @@ describe("room", () => {
     const other = room.join({ actorId: "calm-person", name: "calm" }, true, () => {});
     expect(room.allow(one.member.client_id, "updates")).toBe(true);
     // typing is charged what it took
-    room.submit(one.member.client_id, 0, [ChangeSet.of({ from: 5, insert: "!" }, 5)]);
+    room.submit(one.member.client_id, 0, [sent(room, one.member.client_id, ChangeSet.of({ from: 5, insert: "!" }, 5))]);
     expect(collabWork.spentBy("busy-person")).toBeGreaterThan(0);
     collabWork.charge("busy-person", ROOM_LIMITS.workMsPerSecond); // (as many heavy batches would)
     expect(room.allow(one.member.client_id, "updates")).toBe(false);
@@ -384,17 +403,27 @@ describe("room", () => {
     expect(room.allow(other.member.client_id, "updates")).toBe(true);
     expect(collabWork.spentBy("busy-person", Date.now() + 1_001)).toBe(0); // the next second starts clean
   });
+  it("in an engine B room, one request that took several seconds' share keeps its sender out that long, not only until the next second", () => {
+    const now = Date.now(), share = ROOM_LIMITS.workMsPerSecond;
+    collabWork.charge("slow-batch", 5 * share, true, now);
+    expect(collabWork.spentBy("slow-batch", now + 4_900)).toBeGreaterThanOrEqual(share);
+    expect(collabWork.spentBy("slow-batch", now + 5_001)).toBe(0);
+    // an engine A room, the default, asks for no such thing: the next second starts clean
+    collabWork.charge("a-room", 5 * share, false, now);
+    expect(collabWork.spentBy("a-room", now + 1_001)).toBe(0);
+  });
   it("a frame is written once for all the streams it goes down, by the time the typing that caused it is answered", () => {
     const note = fakeNote("hello");
     const room = roomOf(note);
     const got: object[] = [];
     const a = room.join({ actorId: "writer", name: "writer" }, true, () => {});
     for (let n = 0; n < 5; n++) room.join({ actorId: `watcher${n}`, name: "w" }, false, (f) => { if (f.kind === "updates") got.push(f); });
+    const batch = sent(room, a.member.client_id, ChangeSet.of({ from: 5, insert: "!" }, 5));
     const stringify = JSON.stringify;
     let written = 0;
     JSON.stringify = ((...args: Parameters<typeof stringify>) => { written++; return stringify(...args); }) as typeof JSON.stringify;
     try {
-      room.submit(a.member.client_id, 0, [ChangeSet.of({ from: 5, insert: "!" }, 5)]);
+      room.submit(a.member.client_id, 0, [batch]);
       expect(written).toBe(1); // during the submit: counted in the writer's time
       expect(got).toHaveLength(5);
       const wires = got.map((f) => wireOf(f as never)); // what each stream sends
@@ -425,8 +454,10 @@ describe("room", () => {
 // An editor that lost the room hands back what it had not seen confirmed (lib/data/roomLeave.ts in the frontend): whatever the
 // room had already taken or stored, the note has each thing once. Saving the page's text the ordinary way instead put "oen"
 // and "one" both in the note, whether or not the room had stored.
-describe("an editor gives back what it had when it lost the room", () => {
-  beforeEach(() => { collabWork.clear(); });
+describe.each(["ot", "eg-walker"] as const)("an editor gives back what it had when it lost the room, engine %s", (of) => {
+  beforeEach(() => { kind = of; collabWork.clear(); });
+  /** Everything this editor has that the room has not confirmed to it, as its engine sends it (it took no frame). */
+  const list = (editor: CollabEditorSim) => { editor.inFlight = null; return editor.nextBatch()!.changes; };
   const lost = (saved: boolean) => {
     const note = fakeNote("hello");
     // the note's save merges as updateNode does
@@ -446,7 +477,7 @@ describe("an editor gives back what it had when it lost the room", () => {
         if (saved) await room.flush();
         a.type(7, "ne", 2); // corrects "oen" to "one" while cut off
         if (closed) { room.leave(a.clientId); room.close("idle"); }
-        const changes = [...sent.changes, ChangeSet.of({ from: 7, to: 9, insert: "ne" }, 9)];
+        const changes = list(a);
         expect(await room.handBack(a.clientId, sent.version, changes)).toBe(true);
         expect(note.body).toBe("hello one");
         // the answer was lost: asked again it adds nothing
@@ -464,8 +495,9 @@ describe("an editor gives back what it had when it lost the room", () => {
     room.close("idle");
     let tries = 0;
     note.store.write = async () => { tries++; await new Promise((r) => setTimeout(r, 1)); throw new Error("the database is not there"); };
+    a.type(7, "ne", 2);
     const answer = await Promise.race([
-      room.handBack(a.clientId, sent.version, [...sent.changes, ChangeSet.of({ from: 7, to: 9, insert: "ne" }, 9)]),
+      room.handBack(a.clientId, sent.version, list(a)),
       new Promise<"no answer">((r) => setTimeout(r, 300, "no answer")),
     ]);
     expect(answer).toBe(false);
@@ -475,8 +507,9 @@ describe("an editor gives back what it had when it lost the room", () => {
     expect(tries).toBe(1);
   });
   // Two lists under one id, of the same length, with another last entry (only a broken sender could make them: one page
-  // adds to an id's list). Counting alone answered "stored" for words the room never had.
-  for (const stored of [true, false]) it(`a list with another last entry than the room took is never answered stored (${stored ? "after" : "before"} the store)`, async () => {
+  // adds to an id's list). Counting alone answered "stored" for words the room never had. Engine A only: engine B knows an
+  // entry by its id, which nothing but the page that made it uses.
+  if (of === "ot") for (const stored of [true, false]) it(`a list with another last entry than the room took is never answered stored (${stored ? "after" : "before"} the store)`, async () => {
     const { note, room, a, sent } = lost(false);
     const more = ChangeSet.of({ from: 0, insert: "A " }, 9);
     expect(await room.handBack(a.clientId, sent.version, [...sent.changes, more])).toBe(true);
@@ -506,7 +539,8 @@ describe("an editor gives back what it had when it lost the room", () => {
     b.type(0, "> ");
     const theirs = b.nextBatch()!;
     room.submit(b.clientId, theirs.version, theirs.changes);
-    const changes = [...sent.changes, ChangeSet.of({ from: 0, insert: "A " }, 9)];
+    a.type(0, "A ");
+    const changes = list(a);
     expect(await room.handBack(a.clientId, sent.version, changes)).toBe(true);
     expect(await room.handBack(a.clientId, sent.version, changes)).toBe(true);
     expect(note.body.split("A ").length).toBe(2);

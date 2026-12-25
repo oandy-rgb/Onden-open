@@ -21,9 +21,11 @@ vi.mock("../../lib/api", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../../lib/api")>();
   return { ...mod, api: apiMock };
 });
-vi.mock("../../lib/data", async (importOriginal) => {
-  const mod = await importOriginal<typeof import("../../lib/data")>();
-  return { ...mod, sendOrQueue: sendOrQueueMock };
+// Only the save is a mock: marking seen goes through the real queue (below).
+vi.mock("../../lib/data/writeQueue", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("../../lib/data/writeQueue")>();
+  const sendOrQueue = (...args: Parameters<typeof mod.sendOrQueue>) => (args[1].endsWith("/save") ? sendOrQueueMock(...args) : mod.sendOrQueue(...args));
+  return { ...mod, sendOrQueue };
 });
 vi.mock("../../lib/data/onlineWrite", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../lib/data/onlineWrite")>()), sendWrite: sendWriteMock }));
 vi.mock("../../lib/localDb", () => ({

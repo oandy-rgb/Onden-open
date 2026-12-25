@@ -16,18 +16,20 @@ import { db } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
 import { canReadRetainedNode, readableAmong } from "../../services/readPolicy.js";
 import { liveNodeSql } from "../../spine/nodeSql.js";
+import { assertAuthority, AuthorityError } from "../../spine/authority.js";
+import { ScopeError } from "../../spine/toolScope.js";
 import { K } from "./sources.js";
 
 type ArticleKey = { subscription_id: string; guid: string };
-/** `live: false` — the reader's save is in the trash and they may read it there (saving restores it). */
+/** `live: false` — the reader's save is in the trash and they may read and write it there (saving restores it). */
 type SavedNote = { id: string; live: boolean };
 
 const keyOf = (a: ArticleKey): string => `${a.subscription_id}\u0000${a.guid}`;
 
 /** For each article, the reader's saved note (see the file comment). One query for the whole list, then the read
  *  policy decides which of the candidates the reader may see (readableAmong: the same rule as every other read). With
- *  `restorable`, an article with no live note of the reader's gets their readable trashed save instead (the undo path of
- *  save.ts); the list never asks for it, so a trashed save reads as unsaved there. */
+ *  `restorable`, an article with no live note of the reader's gets a trashed save they may restore instead (the undo path
+ *  of save.ts; one they can only read is left in the trash, and the save makes their own note); the list never asks for it, so a trashed save reads as unsaved there. */
 async function findSavedNotes(
   actor: ActorCtx, workspaceId: string, articles: ArticleKey[], opts: { restorable?: boolean } = {},
 ): Promise<Map<string, SavedNote>> {
@@ -58,10 +60,22 @@ async function findSavedNotes(
     for (const c of candidates) {
       const key = keyOf({ subscription_id: c.src, guid: c.guid });
       if (!c.deleted_at || found.has(key)) continue;
-      if (await canReadRetainedNode(actor, c.id)) found.set(key, { id: c.id, live: false });
+      if (await mayRestore(actor, c.id)) found.set(key, { id: c.id, live: false });
     }
   }
   return found;
+}
+
+/** Restoring writes the note: the same authority undeleteNode asks, so a save is never answered with a refusal. */
+async function mayRestore(actor: ActorCtx, nodeId: string): Promise<boolean> {
+  if (!(await canReadRetainedNode(actor, nodeId))) return false;
+  try {
+    await assertAuthority(actor, { kind: "retained_node", nodeId, op: "write_node" });
+    return true;
+  } catch (error) {
+    if (error instanceof AuthorityError || error instanceof ScopeError) return false;
+    throw error;
+  }
 }
 
 /** A candidate in the reader's own personal space comes first. */

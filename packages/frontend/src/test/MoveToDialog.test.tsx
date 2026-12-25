@@ -30,7 +30,7 @@ const NODES = [
 
 const preview = (over: Partial<MovePreviewNumericEpoch> = {}): MovePreviewNumericEpoch => ({
   node_id: "n", from: { id: "sp-me", name: "me", kind: "personal" }, to: { id: "sp-shared", name: "Shared", kind: "shared" },
-  notes: 2, gain: [{ id: "ann", name: "Ann", type: "human" }], lose: [], membership_epoch: 7, ...over,
+  notes: 2, moved: [], gain: [{ id: "ann", name: "Ann", type: "human" }], lose: [], membership_epoch: 7, ...over,
 });
 
 async function setup(spaces: Space[], { online = true, node = NODES[0]! }: { online?: boolean; node?: ContentNode } = {}) {

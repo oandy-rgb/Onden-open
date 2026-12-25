@@ -19,8 +19,7 @@
 // What it promises: the text depends only on the set of edits, not on their order in the list or the order they arrived in. Where two writers
 // insert at one point, the order is fixed by docs/decisions/body-insert-order.md. It decides NO conflicts: both sides' words are kept.
 import { bodyEditOpsAreWellFormed, type BodyEditOp } from "../../spine/bodyEditOps.js";
-import { compareIdentity, mergeInOrder, type Identity, type Step } from "./merge.js";
-import { UNFIT } from "./sequence.js";
+import { compareIdentity, mergeInOrder, UNFIT, type Identity, type Step } from "@onden/markdown/replay";
 
 /** One version's edit. `key` is the version's address, `s:<origin node>:<sequence>:<n>` (spine/noteVersions.ts): it is also who wins a tie. */
 type ReplayEdit = { key: string; parents: readonly string[]; ops: readonly BodyEditOp[] };

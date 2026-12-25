@@ -175,9 +175,11 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
     if (!cmContainer.current) return;
     if (viewRef.current) return;
 
+    // The editor keeps this text while the note changes elsewhere, so what is typed builds on the editor's own.
+    const opened = draft.content;
     const view = new EditorView({
       state: EditorState.create({
-        doc: draft.content,
+        doc: opened,
         extensions: [
           history(),
           markdown({ base: markdownLanguage, extensions: [cjkEmphasis] }),
@@ -201,7 +203,9 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
           ]),
           EditorView.updateListener.of(update => {
             if (update.docChanged) {
-              draft.edit(update.state.doc.toString());
+              // Untouched, the note's exact string: the editor's copy has its line endings rewritten.
+              const before = update.startState.doc;
+              draft.edit(update.state.doc.toString(), before === loaded ? opened : before.toString());
               setToolbar(null);
             }
             if (update.selectionSet && !update.docChanged) {
@@ -222,6 +226,7 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
       parent: cmContainer.current,
     });
 
+    const loaded = view.state.doc;
     viewRef.current = view;
     // Focus is handled by the "enter edit mode" effect below: it runs after this
     // one (declaration order) so viewRef is already set by the time it fires.

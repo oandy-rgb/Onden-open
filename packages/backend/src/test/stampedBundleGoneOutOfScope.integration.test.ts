@@ -49,17 +49,22 @@ async function deletesOnA(a: Peer, world: SourceWorld): Promise<{ out: { label: 
       await writeAsOwner(a, `DELETE FROM node_positions WHERE node_id = $1 AND surface = 'scale-board'`, [node]);
       await writeAsOwner(a, `INSERT INTO node_attributes (workspace_id, node_id, key, value, source) VALUES ($1, $2, 'scale-value', 'v', 'ui')`, [a.ws, node]);
       await writeAsOwner(a, `DELETE FROM node_attributes WHERE node_id = $1 AND key = 'scale-value'`, [node]);
+      // a shortcut's key is its own id: which note it pointed at is only in what the node keeps of it (note_pointer_ends)
+      await writeAsOwner(a, `INSERT INTO note_pointers (id, workspace_id, parent_id, target_id, order_key) VALUES (gen_random_uuid(), $1, NULL, $2, 'a0')`, [a.ws, node]);
+      await writeAsOwner(a, `DELETE FROM note_pointers WHERE workspace_id = $1 AND target_id = $2 AND parent_id IS NULL`, [a.ws, node]);
     }
     await writeAsOwner(a, `DELETE FROM space_members WHERE space_id = $1 AND actor_id = $2`, [world.secretSpace, world.friend.id]);
     await writeAsOwner(a, `DELETE FROM actor_prefs WHERE actor_id = $1 AND key = 'theme'`, [world.friend.id]);
   });
+  const pointerTo = (target: string) => onNode(a.node, async () => (await q<{ id: string }>(`SELECT derive_row_id('note_pointer', '', $1)::text AS id`, [target])).rows[0]!.id);
   const out = [
+    { label: "note_pointers", key: await pointerTo(world.secretNote) },
     { label: "node_positions", key: `${world.secretNote}/scale-board` },
     { label: "node_attributes", key: `${world.secretNote}/scale-value` },
     { label: "space_members", key: `${world.secretSpace}/${world.friend.id}` },
     { label: "actor_prefs", key: `${world.friend.id}/theme` },
   ];
-  const seen = [{ label: "node_positions", key: `${shown}/scale-board` }, { label: "node_attributes", key: `${shown}/scale-value` }];
+  const seen = [{ label: "note_pointers", key: await pointerTo(shown) }, { label: "node_positions", key: `${shown}/scale-board` }, { label: "node_attributes", key: `${shown}/scale-value` }];
   for (const t of [...out, ...seen]) expect(await tombstoneSeq(a, t.label, t.key), `A deleted ${t.label} ${t.key}`).not.toBeNull();
   return { out, seen };
 }

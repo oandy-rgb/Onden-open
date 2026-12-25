@@ -88,7 +88,8 @@ export function useNoteExport(editorVisible: boolean, paneId?: string | null) {
         // (lib/noteExportPrint says why not a new window).
         const { printInPage, withPrintStyle } = await import("../lib/noteExportPrint");
         if (!current()) return false;
-        printInPage(withPrintStyle(html));
+        // Said even if another note is open by now: the person asked to print and nothing will appear.
+        return await printInPage(withPrintStyle(html)).catch((error: unknown) => { writeErrors.report(error, addToast); return false; });
       } else {
         const name = lib.noteExportFilename(snapshot.title, "html");
         lib.downloadNoteText(html, name, "text/html;charset=utf-8");

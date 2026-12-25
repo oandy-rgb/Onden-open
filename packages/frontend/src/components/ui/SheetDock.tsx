@@ -1,11 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import { Button } from "./Button";
 import { capturePointer } from "../../lib/pointerDrag";
 import { classNames } from "../../lib/utils";
 import { observeSize } from "../../lib/observeSize";
-import { KEYBOARD_BAR_ATTR, SHEET_KEYBOARD_SETTLE_MS, useVirtualKeyboard, visibleContentBottom } from "../../hooks/useVirtualKeyboard";
+import { KEYBOARD_BAR_ATTR, SHEET_KEYBOARD_SETTLE_MS, useVirtualKeyboard, viewAtPress, visibleContentBottom } from "../../hooks/useVirtualKeyboard";
+import { useWithWindow } from "./withWindow";
 import "./ui.css";
 
 // DockedSheet (the docked half of the sheet owner, beside ui/Sheet): a bottom panel that is NOT modal.
@@ -84,7 +85,6 @@ export function SheetDockSizeButton({ height, onHeightChange }: { height: SheetD
 /** What the panel sits on, and how far that is above the window's bottom edge. `keyboard`: the person types in the panel. */
 type Seat = { on: "navigation" | "row" | "keyboard"; lift: number };
 const ON_THE_NAVIGATION: Seat = { on: "navigation", lift: 0 };
-const WITH_WINDOW = "data-with-window";
 /** Longest a keyboard takes to start going down after the focus left. Nothing moved by then: there is none (a hardware keyboard, a split screen). */
 const KEYBOARD_LEAVES_MS = 500;
 
@@ -100,26 +100,61 @@ function readSeat(card: HTMLElement | null, keyboardOpen: boolean, was: Seat, wa
   return { on: typing ? "keyboard" : "navigation", lift };
 }
 
+const TEXT_FIELD = "input,textarea,[contenteditable]:not([contenteditable=false])";
+
+/** While the keyboard resizes the window under a field of the panel, over one step or several: `data-rising` on the panel, with
+ *  how much of the window it has taken (--ui-dock-rise) and where the panel's top stood before it (--ui-dock-rest). ui.css keeps
+ *  both edges going one way: the bottom leaves the navigation only as the keyboard reaches it, and the top does not rise past its
+ *  final place to come back. Ends once the window has been still for as long as the keyboard takes to be settled. */
+function useKeyboardRise(card: RefObject<HTMLElement | null>) {
+  const rest = useRef<{ top: number; width: number } | null>(null);
+  const still = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => {
+    const el = card.current;
+    if (!el) return;
+    // Only a field brings a keyboard. offsetTop: where the panel stands, not where its entrance is drawing it just then.
+    const remember = (event: FocusEvent) => {
+      const { visible, tallest, width } = viewAtPress();
+      if (visible >= tallest && (event.target as Element).matches(TEXT_FIELD)) rest.current = { top: el.offsetTop, width };
+    };
+    el.addEventListener("focusin", remember);
+    return () => { el.removeEventListener("focusin", remember); clearTimeout(still.current); };
+  }, [card]);
+  return ({ layoutMoved }: { layoutMoved: boolean }) => {
+    const el = card.current;
+    const focused = document.activeElement;
+    // A turned screen is another layout: the top of before says nothing about it.
+    const { visible, tallest, width } = viewAtPress();
+    if (!layoutMoved || !el || rest.current?.width !== width) return;
+    // Focus gone nowhere counts only while the panel is still under a keyboard: a turned screen with none has nothing to hold.
+    const gone = !focused || focused === document.body;
+    if (gone ? !(el.hasAttribute("data-typing") || el.hasAttribute("data-rising")) : !(el.contains(focused) && focused.matches(TEXT_FIELD))) return;
+    el.style.setProperty("--ui-dock-rise", `${Math.max(0, tallest - visible)}px`);
+    el.style.setProperty("--ui-dock-rest", `${rest.current.top}px`);
+    el.setAttribute("data-rising", "");
+    clearTimeout(still.current);
+    still.current = setTimeout(() => el.removeAttribute("data-rising"), SHEET_KEYBOARD_SETTLE_MS);
+  };
+}
+
 export function DockedSheet({ label, className, cardClassName, dock, children }: {
   label: string; className?: string; cardClassName?: string; dock: SheetDock; children: ReactNode;
 }) {
   const card = useRef<HTMLElement>(null);
-  const eased = useRef(0);
-  // The browser resized the layout (the keyboard on Android): the page is at its new place in that frame, and so is the panel. Easing
-  // there would start from a panel pushed off its place by the smaller window. Two frames on, a move eases again.
-  const keyboard = useVirtualKeyboard(true, SHEET_KEYBOARD_SETTLE_MS, ({ layoutMoved }) => {
-    if (!layoutMoved) return;
-    cancelAnimationFrame(eased.current);
-    card.current?.setAttribute(WITH_WINDOW, "");
-    eased.current = requestAnimationFrame(() => { eased.current = requestAnimationFrame(() => card.current?.removeAttribute(WITH_WINDOW)); });
-  });
+  const withWindow = useWithWindow(card);
+  const hold = useKeyboardRise(card);
+  const keyboard = useVirtualKeyboard(true, SHEET_KEYBOARD_SETTLE_MS, (view) => { hold(view); withWindow(view); });
   const [seat, setSeat] = useState<Seat>(ON_THE_NAVIGATION);
+
+  // Read when measuring, not when the listener was made: a focus measured a frame later must not use the keyboard of before.
+  const keyboardOpen = useRef(keyboard.open);
+  keyboardOpen.current = keyboard.open;
 
   // Everything the panel's place depends on is read at one moment and committed as one state, so the panel makes one move.
   useLayoutEffect(() => {
     let waited: ReturnType<typeof setTimeout> | undefined;
     const measure = (waiting: boolean) => setSeat((was) => {
-      const now = readSeat(card.current, keyboard.open, was, waiting);
+      const now = readSeat(card.current, keyboardOpen.current, was, waiting);
       return now.lift === was.lift && now.on === was.on ? was : now;
     });
     // The editor's row appears, and goes, a frame after the focus moves.

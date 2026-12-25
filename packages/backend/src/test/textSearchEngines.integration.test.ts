@@ -5,8 +5,9 @@
 // Where they differ on purpose (relevance order beyond the title tiers, OR/AND precedence) is
 // listed in docs/architecture/portable-backend.md and is NOT asserted here.
 import { describe, it, expect, beforeAll } from "vitest";
+import { parseTextQuery } from "@onden/markdown/contract";
 import { searchNodes } from "../services/nodeSearch.js";
-import { pgroongaEngine, portableEngine, parseTextQuery, resetTextSearchEngineChoice, textSearchEngine, type TextSearchEngine } from "../services/textSearch.js";
+import { pgroongaEngine, portableEngine, resetTextSearchEngineChoice, textSearchEngine, type TextSearchEngine } from "../services/textSearch.js";
 import { pool, q, getWorkspaceId } from "../db.js";
 import { persistActor } from "./helpers/persistActor.js";
 import type { ActorCtx } from "../types.js";
@@ -169,6 +170,19 @@ describe.skipIf(!isTestDb)("text engines on one corpus (DB)", () => {
       expect(await titles(`${word("leak")} -Java`)).toEqual([title.cpp]);
       expect(await titles(`"memory leak" ${word("leak")} -C++`)).toEqual([title.java]);
       expect(await titles(`"leak memory" ${word("leak")}`)).toEqual([]);
+    }));
+
+    it("finds nothing for only excluded words, not every note and not an error", run(async () => {
+      for (const query of ["-Java", "-Java -段", '-"memory leak"']) expect(await searchNodes(WS, query, admin, 50), query).toEqual([]);
+    }));
+
+    it("finds a one- or two-letter word that touches the Bopomofo neutral tone ˙", run(async () => {
+      // `a` has a precomposed dotted form (ȧ) that the pgroonga normalizer makes of `a˙`; `q` has none.
+      for (const letter of ["a", "q"]) {
+        const t = `${letter}˙${letter}筆${name}${stamp}`;
+        await seedQ(`INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown) VALUES ($1,'manual','content',$2,$3,'')`, [WS, t, `eng-tone-${letter}-${name}-${stamp}`]);
+        for (const query of [letter, `˙${letter}`]) expect(await titles(query), query).toContain(t);
+      }
     }));
 
     it("highlights the words that matched, not the excluded ones", run(async () => {

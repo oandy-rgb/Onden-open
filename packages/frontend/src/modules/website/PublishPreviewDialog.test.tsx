@@ -317,7 +317,7 @@ describe("publish preview dialog", () => {
 
     it("moves only after the owner confirms who gains access, then asks for a fresh preview", async () => {
       spaceState.spaces = [everyone];
-      spaceApiMock.previewMove.mockResolvedValue({ node_id: "a", from: {}, to: {}, notes: 1, lose: [], membership_epoch: 7, gain: [{ id: "p1", name: "Mei", type: "human" }] });
+      spaceApiMock.previewMove.mockResolvedValue({ node_id: "a", from: {}, to: {}, notes: 1, moved: [{ id: "a", title: "Mine", trashed: false }], lose: [], membership_epoch: 7, gain: [{ id: "p1", name: "Mei", type: "human" }] });
       spaceApiMock.move.mockResolvedValue({ moved: 1 });
       const onChanged = vi.fn();
       render(<PublishPreviewDialog pending={emptyWith([mine])} publishing={false} online onConfirm={() => {}} onCancel={() => {}} onChanged={onChanged} />);

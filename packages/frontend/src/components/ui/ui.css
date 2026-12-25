@@ -217,7 +217,8 @@
     order: -1;
   }
   .ui-modal.ui-sheet-layer > .ui-sheet {
-    --ui-sheet-transition: margin-bottom, max-height, padding-bottom;
+    /* `height`: a steady sheet's own (it fills the room), which must shrink as the sheet rises, not ahead of it. */
+    --ui-sheet-transition: margin-bottom, max-height, height, padding-bottom;
     /* The bottom sits on the keyboard's top edge; the height is what is left above it. */
     --ui-sheet-room: min(var(--ui-sheet-max-height), calc(100dvh - var(--kb-inset, 0px) - var(--ui-sheet-gap-top)));
     box-sizing: border-box;
@@ -285,6 +286,16 @@
 .ui-sheet-dock[data-height="full"] { height: var(--ui-dock-room); }
 /* Keep room for the note, with enough space for a multiline question on short screens. */
 .ui-sheet-dock[data-height="half"][data-typing] { height: min(var(--ui-dock-room), max(210px, calc(var(--ui-dock-room) * .45))); }
+/* The keyboard is resizing the window under the panel's field (ui/SheetDock useKeyboardRise). After the rules above, which it
+   overrides for as long as the window is changing; where it stops is what those rules give. */
+.ui-sheet-dock[data-rising] {
+  --ui-dock-nav: max(0px, calc(var(--ac-mobile-dock-base) - var(--ui-dock-rise)));
+  /* The strip under the panel's field goes after the navigation's height has, so the field stands until the keyboard reaches it. */
+  --ui-dock-pad: max(0px, min(var(--ac-mobile-nav-capture-reach), calc(var(--ac-mobile-dock-base) + var(--ac-mobile-nav-capture-reach) - var(--ui-dock-rise))));
+}
+.ui-sheet-dock[data-rising][data-height="half"] {
+  height: min(var(--ui-dock-room), max(210px, calc(var(--ui-dock-room) * .45), calc(var(--ui-dock-room) + var(--ac-mobile-note-topbar-height) + var(--onden-safe-top) - var(--ui-dock-rest))));
+}
 .ui-sheet-dock__bar { display: flex; align-items: center; gap: var(--ac-space-2); min-height: 44px; padding: 0 var(--ac-space-2) 0 var(--ac-space-5); }
 .ui-sheet-dock__body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 .ui-sheet-dock__body[hidden] { display: none; }
@@ -303,12 +314,21 @@
   }
   /* Move both edges together when the keyboard opens. The collapsed bar tracks the editor directly. */
   .ui-sheet-dock:not([data-height="bar"]), .ui-sheet-dock:not([data-on-row]) { transition-property: height, transform, bottom, padding-bottom; }
-  /* The window changed size: the panel is at its place in the same frame as the page (ui/SheetDock). */
-  .ui-sheet-dock[data-with-window] { transition: none; }
 }
 
+/* The window changed size: the panel is at its place in the same frame as the page (ui/withWindow). After the block above, and
+   outside it: reduced motion shortens a transition to 0.01 ms (theme-tokens.css), which still draws one frame at the old size. */
+.ui-sheet-dock[data-with-window], .ui-modal.ui-sheet-layer > .ui-sheet[data-with-window] { transition: none; }
+/* The layer under a sheet never animates; left to the 0.01 ms it would keep the wide layout's padding for a frame. */
+.ui-modal.ui-sheet-layer { transition: none; }
+
+.ui-modal.ui-sheet-layer > .ui-sheet[data-entered] { animation: none; }
+
 /* After the phone block, which sets the animation at the same specificity. */
-@media (prefers-reduced-motion: reduce) { .ui-menu--sheet, .ui-modal.ui-sheet-layer > .ui-sheet { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .ui-menu--sheet, .ui-modal.ui-sheet-layer > .ui-sheet { animation: none; }
+  .ui-sheet-dock, .ui-modal.ui-sheet-layer > .ui-sheet { transition: none; }
+}
 
 /* Buttons (ui/Button.tsx). One shape; the variant says what it does. */
 .ui-btn {

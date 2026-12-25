@@ -10,6 +10,7 @@
 //   3. pages out of order, both ways (bundles of more than one page): taken as they are
 //   4. clocks more than 10 minutes apart, both ways: neither pulls nor pushes; a write made while a clock was ahead is refused by the other side
 //      (stamp_clock_ahead, nothing taken) until real time catches up with it, then it goes through
+//   6. a push of more than a request may carry goes in several requests: cut at the second, the centre takes nothing; the next exchange brings it all
 //   5. one side put back: the device's data folder put back to a copy made before its last exchange. With the record the desktop keeps beside it, the copy
 //      is not seen on the device and the centre takes it for a copy of the device (peer_clone_suspected), taking nothing; without it, the desktop takes a new
 //      node id as it opens and the device asks the centre nothing (peer_device_restored). (The centre restored from a backup: peerHubRestoreThreeProcess.)
@@ -64,7 +65,7 @@ type Fault =
 class Proxy {
   server!: Server;
   port = 0;
-  private faults = new Map<string, Fault>();
+  private faults = new Map<string, Fault & { skip?: number }>();
   readonly gate = new ExchangeGate();
   /** Every exchange step that reached this proxy, in order (gated or not). */
   readonly asked: string[] = [];
@@ -101,8 +102,8 @@ class Proxy {
           res.end(JSON.stringify({ error: GATE_CLOSED }));
           return;
         }
-        const fault = this.faults.get(path);
-        if (fault) this.faults.delete(path);
+        let fault = this.faults.get(path);
+        if (fault?.skip) { fault.skip--; fault = undefined; } else if (fault) this.faults.delete(path);
         let body = Buffer.concat(chunks);
         try {
           if (fault?.kind === "cutRequest") {
@@ -153,7 +154,8 @@ class Proxy {
     });
     this.port = await new Promise<number>((ok) => this.server.listen(0, "127.0.0.1", () => ok((this.server.address() as { port: number }).port)));
   }
-  next(path: string, fault: Fault) { this.faults.set(path, fault); }
+  /** The next request of `path` (after `skip` of them) has `fault` done to it. */
+  next(path: string, fault: Fault & { skip?: number }) { this.faults.set(path, fault); }
 }
 
 type Running = { proc: ChildProcess; log: string[] };
@@ -353,6 +355,21 @@ describe.skipIf(!isTestDatabase())("the faults of an exchange between two proces
     for (const [i, id] of onDevice.entries()) expect(await holds(centre, id)).toBe(`Big on the device ${i + 1}`);
   };
 
+  const stepSeveralRequests = async () => { // more than 25 MB of changes on the device: several push requests, cut at the second and offered again
+    // three notes of about 9 MB each as their row carries them, and a short one
+    const large = [await write(device, "Very large 1", "長".repeat(1_500_000)), await write(device, "Very large 2", "寬".repeat(1_500_000)), await write(device, "Very large 3", "高".repeat(1_500_000))];
+    const short = await write(device, "Short beside the very large");
+    proxy.next("/api/peer/push", { kind: "cutRequest", after: 1_000_000, skip: 1 });
+    expect(stopped(await exchange())).toBe("push:peer_unreachable");
+    expect(proxy.fired.at(-1)).toBe("cutRequest /api/peer/push");
+    for (const id of [...large, short]) expect(await holds(centre, id)).toBeNull();
+    const before = proxy.asked.filter((p) => p === "/api/peer/push").length;
+    expect(stopped(await exchange())).toBe("done");
+    expect(proxy.asked.filter((p) => p === "/api/peer/push").length - before).toBeGreaterThan(1);
+    for (const [i, id] of large.entries()) expect(await holds(centre, id)).toBe(`Very large ${i + 1}`);
+    expect(await holds(centre, short)).toBe("Short beside the very large");
+  };
+
   const stepMedia = async () => {
     // The note exchange and the byte rail are separate: prove both directions with
     // real centre/device processes, authenticated peer routes, and the stored bytes.
@@ -494,8 +511,8 @@ describe.skipIf(!isTestDatabase())("the faults of an exchange between two proces
     expect(await centreState()).toBe(c0);
   };
 
-  it("one story, in this order (the tests of a file run shuffled, and each step leaves the two processes where the next one starts): cut midway; the same piece twice; pages out of order; attachment bytes both ways; an attachment with other bytes on each side; clocks apart both ways; one side put back", async () => {
-    for (const [name, step] of [["cut midway", step1], ["the same piece twice", step2], ["pages out of order", step3], ["attachment bytes", stepMedia], ["attachment that differs", stepMediaDiffers], ["clocks apart", step4], ["one side put back", step5]] as const) {
+  it("one story, in this order (the tests of a file run shuffled, and each step leaves the two processes where the next one starts): cut midway; the same piece twice; pages out of order; a push in several requests; attachment bytes both ways; an attachment with other bytes on each side; clocks apart both ways; one side put back", async () => {
+    for (const [name, step] of [["cut midway", step1], ["the same piece twice", step2], ["pages out of order", step3], ["several requests", stepSeveralRequests], ["attachment bytes", stepMedia], ["attachment that differs", stepMediaDiffers], ["clocks apart", step4], ["one side put back", step5]] as const) {
       try { await step(); } catch (e) { throw Object.assign(e instanceof Error ? e : new Error(String(e)), { message: `${name}: ${e instanceof Error ? e.message : String(e)}` }); }
     }
   }, 2_400_000);

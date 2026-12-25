@@ -28,7 +28,9 @@ export function wireOf(frame: CollabFrame): Uint8Array {
   return packet;
 }
 
-/** The time each person's typing took of this server's thread in the current second (ROOM_LIMITS.workMsPerSecond), over all their editors and rooms. */
+/** The time each person's typing took of this server's thread in the current second (ROOM_LIMITS.workMsPerSecond), over all their editors and rooms.
+ *  Where the room's engine asks for it (`holds`), one request that took more than a whole second's share keeps its sender out for as long as that
+ *  much takes to earn, so it cannot be sent again the next second. */
 const workOf = new Map<string, { startedAt: number; ms: number }>();
 export const collabWork = {
   spentBy(actorId: string, now = Date.now()): number {
@@ -39,11 +41,15 @@ export const collabWork = {
   },
   /** Nobody has spent anything (every room is closing; the tests start each from here). */
   clear(): void { workOf.clear(); },
-  charge(actorId: string, ms: number, now = Date.now()): void {
-    const w = workOf.get(actorId);
-    if (w && now - w.startedAt < 1000) { w.ms += ms; return; }
-    if (workOf.size > 5_000) for (const [id, other] of workOf) if (now - other.startedAt >= 1000) workOf.delete(id);
-    workOf.set(actorId, { startedAt: now, ms });
+  charge(actorId: string, ms: number, holds = false, now = Date.now()): void {
+    let w = workOf.get(actorId);
+    if (!w || now - w.startedAt >= 1000) {
+      if (workOf.size > 5_000) for (const [id, other] of workOf) if (now - other.startedAt >= 1000) workOf.delete(id);
+      workOf.set(actorId, (w = { startedAt: now, ms: 0 }));
+    }
+    w.ms += ms;
+    // the window of an over-large request ends `ms / share` seconds from now
+    if (holds && ms > ROOM_LIMITS.workMsPerSecond) w.startedAt = Math.max(w.startedAt, now + (ms / ROOM_LIMITS.workMsPerSecond - 1) * 1000);
   },
 };
 
@@ -141,7 +147,7 @@ export class Room {
 
   // ── members ──────────────────────────────────────────────────────────────
 
-  join(person: Person, canEdit: boolean, push: (frame: CollabFrame) => void): { member: CollabParticipant; version: number; doc: string; participants: CollabParticipant[] } {
+  join(person: Person, canEdit: boolean, push: (frame: CollabFrame) => void): { member: CollabParticipant; version: number; doc: string; participants: CollabParticipant[]; history?: unknown } {
     this.assertOpen();
     if (this.members.size >= ROOM_LIMITS.members) throw new RoomFullError();
     if (this.editorsOf(person.actorId) >= ROOM_LIMITS.editorsPerPersonInRoom) throw new RoomFullError();
@@ -157,7 +163,8 @@ export class Room {
     this.authors.set(clientId, person);
     const view = this.describe(member);
     this.broadcast({ kind: "participants", participants: this.participants() }, clientId);
-    return { member: view, version: this.engine.version, doc: this.text, participants: this.participants() };
+    const history = this.engine.history();
+    return { member: view, version: this.engine.version, doc: this.text, participants: this.participants(), ...(history ? { history } : {}) };
   }
 
   /** Whose editor this is, or null when unknown (the room does not trust a client id from another room or a past join). */
@@ -228,7 +235,7 @@ export class Room {
   // ── typing ───────────────────────────────────────────────────────────────
 
   /** `changes` made by `clientId` against `baseVersion`. A batch with a `key` already answered gets the same answer. */
-  submit(clientId: string, baseVersion: number, changes: readonly ChangeSet[], key?: string): ReceiveResult | { ok: true; repeated: true; version: number } | { ok: false; reason: "not_a_member" | "read_only" } {
+  submit(clientId: string, baseVersion: number, sent: readonly unknown[], key?: string): ReceiveResult | { ok: true; repeated: true; version: number } | { ok: false; reason: "not_a_member" | "read_only" } {
     this.assertOpen();
     const m = this.members.get(clientId);
     if (!m) return { ok: false, reason: "not_a_member" };
@@ -243,9 +250,9 @@ export class Room {
     if (collabWork.spentBy(m.person.actorId) >= ROOM_LIMITS.workMsPerSecond) return { ok: false, reason: "too_old" };
     const started = performance.now();
     try {
-      return this.place(m.person, clientId, baseVersion, changes, batchKey);
+      return this.place(m.person, clientId, baseVersion, sent, batchKey);
     } finally {
-      collabWork.charge(m.person.actorId, performance.now() - started);
+      collabWork.charge(m.person.actorId, performance.now() - started, this.engine.holdsDearSenders);
     }
   }
 
@@ -258,20 +265,20 @@ export class Room {
    * them. Also after the room closed idle, whose log still says what it took. False: this room cannot tell (it failed or
    * was replaced, or `baseVersion` is older than what it keeps), and nothing of this hand-back was placed.
    */
-  async handBack(clientId: string, baseVersion: number, changes: readonly ChangeSet[]): Promise<boolean> {
+  async handBack(clientId: string, baseVersion: number, changes: readonly unknown[]): Promise<boolean> {
     const author = this.authors.get(clientId);
     const usable = () => this.closed === null || this.closed === "idle";
     if (!author || !usable()) return false;
     const started = performance.now();
     const placed = changes.length === 0 || this.place(author, clientId, baseVersion, changes, null).ok;
-    collabWork.charge(author.actorId, performance.now() - started);
+    collabWork.charge(author.actorId, performance.now() - started, this.engine.holdsDearSenders);
     // (a store already ending may not have seen what was just placed: the next turn of this loop does)
     do { await this.flush(); } while (this.segments.length > 0 && usable());
     return placed && usable() && this.segments.length === 0;
   }
 
-  private place(person: Person, clientId: string, baseVersion: number, changes: readonly ChangeSet[], batchKey: string | null): ReceiveResult {
-    const result = this.engine.receive(baseVersion, clientId, changes);
+  private place(person: Person, clientId: string, baseVersion: number, sent: readonly unknown[], batchKey: string | null): ReceiveResult {
+    const result = this.engine.receive(baseVersion, clientId, sent);
     if (!result.ok) return result;
     if (batchKey) {
       this.batches.set(batchKey, { version: result.version });
@@ -283,7 +290,7 @@ export class Room {
     this.record(person, whole, result.version);
     // Every member's caret moves over what was typed (the sender's own too: it sends its next one after this).
     for (const other of this.members.values()) if (other.cursor) other.cursor = mapCursor(other.cursor, whole);
-    this.broadcast({ kind: "updates", from: result.version - result.accepted.length, updates: result.accepted.map((u) => ({ client_id: u.clientID, changes: u.changes.toJSON() })) });
+    this.broadcast({ kind: "updates", from: result.version - result.accepted.length, updates: result.accepted.map((u) => ({ client_id: u.clientID, changes: u.wire })) });
     if (!this.closed) this.armTimers();
     return result;
   }
@@ -314,7 +321,7 @@ export class Room {
     try {
       return this.placeCursor(m, version, anchor, head);
     } finally {
-      collabWork.charge(m.person.actorId, performance.now() - started);
+      collabWork.charge(m.person.actorId, performance.now() - started, this.engine.holdsDearSenders);
     }
   }
 
@@ -396,7 +403,7 @@ export class Room {
     }
     this.savedText = markdown;
     const update = this.engine.external(outside);
-    this.broadcast({ kind: "updates", from: this.engine.version - 1, updates: [{ client_id: update.clientID, changes: update.changes.toJSON() }] });
+    this.broadcast({ kind: "updates", from: this.engine.version - 1, updates: [{ client_id: update.clientID, changes: update.wire }] });
     for (const m of this.members.values()) if (m.cursor) m.cursor = mapCursor(m.cursor, update.changes);
     // Nothing pending and the text is the same as the room's: the room's text is stored.
     if (this.segments.length === 0) this.tellStored();

@@ -37,13 +37,16 @@ const handBackBody = z.object({
 });
 const cursorBody = z.object({ client_id: clientId, version: z.number().int().min(0), anchor: position, head: position });
 const leaveBody = z.object({ client_id: clientId });
+const joinBody = z.object({ engines: z.array(z.string().max(32)).max(8).optional() });
 const streamQuery = z.object({ client_id: clientId, since: z.coerce.number().int().min(0).optional() });
 
-// POST /api/collab/notes/:nodeId/join → the room's version and text, whether you may edit, and who is there.
+// POST /api/collab/notes/:nodeId/join → the room's version and text, whether you may edit, and who is there. 409 collab_engine when the
+// room runs an engine the page did not say it follows (`engines`).
 router.post("/notes/:nodeId/join", async (c) => {
   const noteId = uuidParam(c, "nodeId");
   const actor = requireActor(c.get("actor"));
-  return c.json(await collabRooms.join(actor, await getWorkspaceId(), noteId, () => {}));
+  const { engines } = await parseBody(c, joinBody, { optional: true });
+  return c.json(await collabRooms.join(actor, await getWorkspaceId(), noteId, () => {}, engines));
 });
 
 // GET /api/collab/notes/:nodeId/stream?client_id=… — the editor's stream. A reconnect sends Last-Event-ID.

@@ -1,13 +1,14 @@
 // Which writes plan each statement for the tables as they are (db.ts withBulkWrites, planThisTransactionForTablesAsTheyAre; issue #2001), told
 // by the database itself (`SHOW plan_cache_mode` inside the write), not by cost: planning reads no rows, so a row count cannot tell an ordinary save
 // that replans from one that does not. And two large writes at once: each analyzes the tables it fills (analyzeTablesOfLargeWrite), and ANALYZE
-// holds its lock until the transaction ends, so the second must skip a table the first holds, not wait for it.
+// holds its lock until the transaction ends, so the second must skip a table the first holds, not wait for it. A bundle read's refresh skips a held table too.
 // Its own database (openNode), not the shared test database: the world's people and invitations are unique per database, and another file there
 // builds the same world (placeIsOneWriteMigration: actors_pending_invite_email_uq, public CI run 45300444583).
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { analyzeTablesOfLargeWrite, q, withBulkWrites, withTransaction } from "../db.js";
 import { createNote } from "../services/noteCreate.js";
+import { refreshSenderStatistics } from "../spine/senderStatistics.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { needsSecondConnection } from "./helpers/pgliteSkips.js";
@@ -43,7 +44,7 @@ describe.skipIf(!isTestDatabase())("which writes plan each statement for the tab
     });
   }, 300_000);
 
-  it.skipIf(needsSecondConnection)("a second large write does not wait for the first one's ANALYZE: it skips the tables the first holds until it ends", async () => {
+  it.skipIf(needsSecondConnection)("neither a second large write nor a read's statistics refresh waits for another transaction's ANALYZE lock: they skip the held tables", async () => {
     await onNode(node, async () => {
       let release!: () => void;
       const held = new Promise<void>((resolve) => { release = resolve; });
@@ -57,6 +58,22 @@ describe.skipIf(!isTestDatabase())("which writes plan each statement for the tab
       await first;
       await second;
       expect(answer).toBe("done");
+
+      // The same for the read's own ANALYZE (spine/senderStatistics.ts): autovacuum holds this lock on a table while it analyzes it. A table of this test's
+      // own, never analyzed, so it is stale whatever autovacuum has done to the others.
+      await q(`CREATE TABLE held_statistics (id int)`);
+      let unlock!: () => void;
+      const stillLocked = new Promise<void>((resolve) => { unlock = resolve; });
+      let locked!: () => void;
+      const nowLocked = new Promise<void>((resolve) => { locked = resolve; });
+      const holder = withTransaction(async () => { await q(`LOCK TABLE held_statistics IN SHARE UPDATE EXCLUSIVE MODE`); locked(); await stillLocked; });
+      await nowLocked;
+      const read = withTransaction(() => refreshSenderStatistics(["held_statistics"]));
+      const reading = await Promise.race([read, new Promise<"waited">((resolve) => setTimeout(() => resolve("waited"), 5_000))]);
+      unlock();
+      await holder;
+      await read;
+      expect(reading).toEqual(["held_statistics"]);
     });
   }, 60_000);
 });

@@ -15,13 +15,13 @@ import { changedSpan } from "../../lib/changedSpan";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import type { CollabFrame, CollabJoin, CollabParticipant } from "@onden/contract";
 import { composingEnded, composingField, trackComposing } from "../../lib/editorComposing";
-import type { CollabClientEngine } from "./engine";
+import { clientEngineFor, FOLLOWED_ENGINES, type CollabClientEngine } from "./engine";
 import { registerModuleState } from "../../lib/moduleState";
 import { cursorDecorations, remoteCursors, setRemoteCursors, type RemoteCursor } from "./cursors";
 
 /** What the session asks of the server (lib/data collabChannel; a fake in the tests). */
 export interface CollabTransport {
-  join(noteId: string): Promise<CollabJoin>;
+  join(noteId: string, engines: readonly string[]): Promise<CollabJoin>;
   send(noteId: string, clientId: string, version: number, changes: unknown[], key: string, init?: { keepalive?: boolean }): Promise<{ version: number }>;
   cursor(noteId: string, clientId: string, version: number, anchor: number, head: number): Promise<{ placed: boolean }>;
   leave(noteId: string, clientId: string): void;
@@ -62,7 +62,6 @@ const COLLAB_TIMING: CollabTiming = { sendDebounceMs: 120, resendMs: 3000, curso
 type CollabOptions = {
   noteId: string;
   host: CollabHost;
-  engine: CollabClientEngine;
   transport: CollabTransport;
   hold: (noteId: string) => CollabHold | null;
   /** The people in the room besides this editor: a name and a colour slot each, one entry per person. */
@@ -85,6 +84,8 @@ export class CollabSession {
   private view: EditorView | null = null;
   private clientId = "";
   private canEdit = false;
+  /** The room's engine, known from the join on. */
+  private engine!: CollabClientEngine;
   private hold: CollabHold | null = null;
   private participants = new Map<string, CollabParticipant>();
   private stamps = new Map<string, number>();
@@ -136,7 +137,9 @@ export class CollabSession {
     if (!view) return "unavailable";
     const before = view.state.doc.toString();
     let joined: CollabJoin;
-    try { joined = await this.o.transport.join(this.o.noteId); } catch { return "unavailable"; }
+    try { joined = await this.o.transport.join(this.o.noteId, FOLLOWED_ENGINES); } catch { return "unavailable"; }
+    let engine: CollabClientEngine;
+    try { engine = await clientEngineFor(joined.engine); } catch { this.o.transport.leave(this.o.noteId, joined.client_id); return "unavailable"; }
     if (this.phase !== "starting") { this.o.transport.leave(this.o.noteId, joined.client_id); return "unavailable"; }
     if (view.state.doc.toString() !== before) { this.o.transport.leave(this.o.noteId, joined.client_id); return "raced"; }
     const hold = this.o.hold(this.o.noteId);
@@ -146,6 +149,7 @@ export class CollabSession {
     this.hold = hold;
     this.clientId = joined.client_id;
     this.canEdit = joined.can_edit;
+    this.engine = engine;
     this.synced = Text.of(joined.doc.split("\n"));
     for (const p of joined.participants) this.participants.set(p.client_id, p);
     this.phase = "live";
@@ -153,7 +157,7 @@ export class CollabSession {
     // not this person typing (remote), and it comes before the engine starts counting what this editor changes.
     if (joined.doc !== before) replaceDifference(view, before, joined.doc);
     this.o.host.attach([
-      this.o.engine.extension({ version: joined.version, clientID: joined.client_id }),
+      this.engine.extension({ version: joined.version, clientID: joined.client_id, history: joined.history }),
       cursorDecorations,
       composingField,
       trackComposing,
@@ -179,8 +183,8 @@ export class CollabSession {
     if (this.phase === "starting") { this.phase = "over"; return; }
     if (this.phase !== "live") return;
     const view = this.view!;
-    const pending = this.o.engine.unconfirmed(view.state);
-    const base = this.o.engine.confirmedVersion(view.state);
+    const pending = this.engine.unconfirmed(view.state);
+    const base = this.engine.confirmedVersion(view.state);
     const left = this.leftover() ?? this.record();
     this.quiet();
     this.o.host.attach(null);
@@ -191,7 +195,7 @@ export class CollabSession {
     if (!pending && this.queue.length === 0 && this.noteHolds(this.leavingVersion)) { this.finishHandoff(true); return; }
     const gone = this.settle().then(() => { if (departures.get(this.o.noteId) === gone) departures.delete(this.o.noteId); });
     departures.set(this.o.noteId, gone);
-    void this.handoff(pending ? { base, changes: pending.map((c) => c.toJSON()) } : null);
+    void this.handoff(pending ? { base, changes: [...pending] } : null);
   }
 
   /** Send what is typed now, without waiting for the pause (the page is being hidden). Does not leave the room. */
@@ -244,15 +248,15 @@ export class CollabSession {
     const view = this.view!;
     switch (frame.kind) {
       case "updates": {
-        const engine = this.o.engine;
+        const engine = this.engine;
         let confirmed = engine.confirmedVersion(view.state);
         try {
           frame.updates.forEach((u, i) => {
             const version = frame.from + i;
             if (version < confirmed) return; // seen already: a replay after a break
             if (version > confirmed) throw new RangeError("a gap in the room's updates");
-            const changes = ChangeSet.fromJSON(u.changes);
-            view.dispatch(engine.receive(view.state, { clientID: u.client_id, changes }));
+            const { transaction, changes } = engine.receive(view.state, { clientID: u.client_id, changes: u.changes });
+            view.dispatch(transaction);
             const own = u.client_id === this.clientId;
             if (own && this.settledCount) this.settledCount--;
             if (version + 1 > this.savedVersion) this.recovery ??= { base: this.synced, pending: [] };
@@ -265,24 +269,25 @@ export class CollabSession {
           return;
         }
         this.refreshStatus();
-        if (this.o.engine.unconfirmed(view.state)) this.scheduleSend();
+        if (engine.unconfirmed(view.state)) this.scheduleSend();
         if (this.cursorWaiting) this.scheduleCursor();
         return;
       }
       case "cursors": {
-        const confirmed = this.o.engine.confirmedVersion(view.state);
-        const unconfirmed = this.o.engine.unconfirmed(view.state);
-        const mine = unconfirmed ? unconfirmed.reduce((all, c) => all.compose(c)) : null;
+        const confirmed = this.engine.confirmedVersion(view.state);
+        // A caret is a hint. Where this editor's unsent edits no longer replay on the room's (engine B), these are not drawn; the room's next
+        // update is what ends the session if it really cannot go on.
+        let at: (pos: number) => number | null;
+        try { at = this.engine.fromRoom(view.state); } catch { return; }
         const list: RemoteCursor[] = [];
         for (const c of frame.cursors) {
           const who = this.participants.get(c.client_id);
           if (!who || c.client_id === this.clientId || c.version !== confirmed) continue;
-          const at = (pos: number) => (mine ? mine.mapPos(pos, -1) : pos);
-          const length = mine ? mine.length : view.state.doc.length;
-          if (c.anchor > length || c.head > length) continue;
+          const anchor = at(c.anchor), head = at(c.head);
+          if (anchor === null || head === null) continue;
           const stamp = (this.stamps.get(c.client_id) ?? 0) + 1;
           this.stamps.set(c.client_id, stamp);
-          list.push({ clientId: c.client_id, name: who.name, slot: who.slot, anchor: at(c.anchor), head: at(c.head), stamp });
+          list.push({ clientId: c.client_id, name: who.name, slot: who.slot, anchor, head, stamp });
         }
         view.dispatch({ effects: setRemoteCursors.of(list) });
         return;
@@ -321,7 +326,7 @@ export class CollabSession {
     if (this.phase !== "live") return;
     if (composingEnded(update)) { this.settledCount = null; queueMicrotask(() => { this.drain(); this.scheduleSend(); }); }
     else if (this.settledCount === null && update.state.field(composingField, false) === true) {
-      this.settledCount = this.o.engine.unconfirmed(update.startState)?.length ?? 0;
+      this.settledCount = this.engine.unconfirmed(update.startState)?.length ?? 0;
     }
     const typed = update.docChanged && !update.transactions.every((tr) => tr.annotation(Transaction.remote));
     if (typed) {
@@ -340,12 +345,12 @@ export class CollabSession {
   private async transmit(now = false): Promise<void> {
     if (this.phase !== "live" || this.sending || !this.canEdit) return;
     const view = this.view!;
-    let pending = this.o.engine.unconfirmed(view.state);
+    let pending = this.engine.unconfirmed(view.state);
     // What an IME is still composing is not text yet (the phrase may change or be thrown away): only what was typed before it began
     // goes out, and the rest when the composition ends. Leaving (`now`) sends it as it stands.
     if (pending && !now && this.settledCount !== null) pending = this.settledCount > 0 ? pending.slice(0, this.settledCount) : null;
     if (!pending) return;
-    const base = this.o.engine.confirmedVersion(view.state);
+    const base = this.engine.confirmedVersion(view.state);
     const again = this.lastSent && this.lastSent.base === base && this.lastSent.count === pending.length ? this.lastSent : null;
     if (again && !now && Date.now() - again.at < this.timing.resendMs) {
       // Already sent and the room's copy has not come back yet: give it time before sending again.
@@ -357,7 +362,7 @@ export class CollabSession {
     this.hold?.keepNow();
     this.sending = true;
     try {
-      await this.o.transport.send(this.o.noteId, this.clientId, base, pending.map((c) => c.toJSON()), key, now ? { keepalive: true } : undefined);
+      await this.o.transport.send(this.o.noteId, this.clientId, base, [...pending], key, now ? { keepalive: true } : undefined);
       this.lastSent = { base, count: pending.length, key, at: Date.now() };
       this.sendOk = true;
       this.updateTrouble();
@@ -377,7 +382,7 @@ export class CollabSession {
     this.sending = false;
     if (this.phase !== "live") return;
     // Typed more while it was on its way, or the room's copy of this one is still to come.
-    if (this.o.engine.unconfirmed(view.state)) this.scheduleSend();
+    if (this.engine.unconfirmed(view.state)) this.scheduleSend();
   }
 
   private scheduleCursor(): void {
@@ -389,10 +394,10 @@ export class CollabSession {
     const view = this.view;
     if (!view || this.phase !== "live") return;
     // Positions are told in the text the room has: nothing of this editor's may be waiting, and no composition under way.
-    if (this.o.engine.unconfirmed(view.state) || this.composing()) { this.cursorWaiting = true; return; }
+    if (this.engine.unconfirmed(view.state) || this.composing()) { this.cursorWaiting = true; return; }
     this.cursorWaiting = false;
     const { anchor, head } = view.state.selection.main;
-    const version = this.o.engine.confirmedVersion(view.state);
+    const version = this.engine.confirmedVersion(view.state);
     const last = this.lastCursor;
     if (last && last.version === version && last.anchor === anchor && last.head === head) return;
     this.lastCursor = { version, anchor, head };
@@ -414,7 +419,7 @@ export class CollabSession {
 
   /** Nothing this person typed is still only in the editor or the room. */
   private ownStored(view: EditorView): boolean {
-    return !this.o.engine.unconfirmed(view.state) && !this.recovery?.pending.some((edit) => edit.own && !this.noteHolds(edit.version));
+    return !this.engine.unconfirmed(view.state) && !this.recovery?.pending.some((edit) => edit.own && !this.noteHolds(edit.version));
   }
 
   private acknowledgeSave(version: number): void {
@@ -429,7 +434,7 @@ export class CollabSession {
 
   /** What this editor has that the room has not said it stored; null when nothing (lib/data/roomLeave.ts). */
   private leftover(): RoomLeft | null {
-    return this.o.engine.unconfirmed(this.view!.state) || this.recovery ? this.record() : null;
+    return this.engine.unconfirmed(this.view!.state) || this.recovery ? this.record() : null;
   }
 
   /** The text before the first change of this editor's own that is not stored: what its own words were typed onto. */
@@ -444,14 +449,14 @@ export class CollabSession {
 
   private record(): RoomLeft {
     const view = this.view!;
-    const pending = this.o.engine.unconfirmed(view.state);
+    const pending = this.engine.unconfirmed(view.state);
     const text = view.state.doc.toString();
     return {
-      noteId: this.o.noteId, clientId: this.clientId, version: this.o.engine.confirmedVersion(view.state),
+      noteId: this.o.noteId, clientId: this.clientId, version: this.engine.confirmedVersion(view.state),
       own: !!pending || !!this.recovery?.pending.some((e) => e.own),
       others: (this.recovery?.pending ?? []).reduce((upTo, e, i) => (e.own ? upTo : i + 1), 0),
       base: (this.recovery?.base ?? this.synced).toString(), steps: this.recovery?.pending.map((e) => e.changes.toJSON()) ?? [],
-      pending: (pending ?? []).map((c) => c.toJSON()), end: text, since: null, text,
+      pending: [...pending ?? []], end: text, since: null, text, graph: this.engine.leaveGraph(view.state),
     };
   }
 
@@ -465,7 +470,7 @@ export class CollabSession {
     if (this.phase !== "live") return;
     const view = this.view;
     if (!view || !this.hold) return;
-    const status = this.o.engine.unconfirmed(view.state) ? "unsaved" : !this.noteHolds(this.o.engine.confirmedVersion(view.state)) ? "saving" : "saved";
+    const status = this.engine.unconfirmed(view.state) ? "unsaved" : !this.noteHolds(this.engine.confirmedVersion(view.state)) ? "saving" : "saved";
     this.hold.status(status);
     const all = status === "saved" && !this.recovery;
     this.hold.keep(all ? null : () => (this.phase === "live" ? this.leftover() : null));
@@ -503,7 +508,7 @@ export class CollabSession {
       if (Date.now() - this.lastFrameAt > this.timing.silenceMs) {
         this.streamOk = false;
         this.updateTrouble();
-        this.openStream(this.o.engine.confirmedVersion(this.view!.state));
+        this.openStream(this.engine.confirmedVersion(this.view!.state));
         this.lastFrameAt = Date.now();
       }
       this.watch();

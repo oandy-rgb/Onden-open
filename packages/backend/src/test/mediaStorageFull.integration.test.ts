@@ -24,6 +24,7 @@ app.route("/api/media", mediaRouter);
 const full: MediaFiles = {
   ...diskMediaFiles(),
   write: () => Promise.reject(new MediaStorageFull()),
+  writeIfAbsent: () => Promise.reject(new MediaStorageFull()),
 };
 
 describe.skipIf(!isTestDatabase())("POST /api/media when the storage is full", () => {

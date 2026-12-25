@@ -2,7 +2,7 @@ import type { ContentNode } from "../api";
 import { upsertNode, removeNode, upsertAttribute } from "../localDb";
 import { randomUUID } from "../uuid";
 import { t } from "../i18n";
-import { WriteActionError, reportWriteFailure, writeFailureMessage } from "./writeErrors";
+import { WriteActionError, isHandledNoteExists, reportWriteFailure, writeFailureMessage } from "./writeErrors";
 import { addNode, addNodeTag, dropNode, patchNode, setNodeAttr } from "./storeOps";
 import { type WriteRequest, type WriteResult } from "./writeQueue";
 import type { KeptWrite } from "./keptWrites";
@@ -18,6 +18,7 @@ import type { SavedTasks } from "@onden/contract";
 import { serverTruth } from "./serverTruthLoad";
 import { nodeIndexOf } from "../nodeIndex";
 import { settleSiteMarks } from "./siteMarks";
+import { historyWriterFor } from "./onlineWriters";
 
 export type NotePatch = Partial<Pick<ContentNode, "title" | "markdown" | "parent_id" | "hidden" | "slug" | "presentation" | "order_key">>;
 type CursorState = { anchor: number; head: number };
@@ -63,6 +64,7 @@ type NoteResult = { status: WriteResult<ContentNode>["status"]; node: ContentNod
  * rejection remains observable to an editor which must retain its dirty draft. */
 export function makeNoteWriter(ctx: DataCtx) {
   const submit = makeWriteLifecycle(ctx);
+  const history = historyWriterFor(ctx);
 
   /** The size caps the server holds every note to (@onden/markdown
    *  noteLimits.ts), checked before anything is shown or queued: a queued
@@ -158,7 +160,8 @@ export function makeNoteWriter(ctx: DataCtx) {
     return { status: result.status, node: serverNode ?? optimistic, ...(deduped ? { deduped: true as const } : {}) };
   }
 
-  async function create(input: CreateNote): Promise<NoteResult> {
+  /** `key`: the request's Idempotency-Key. The id, so a caller's retry of the same create is applied once. */
+  async function create(input: CreateNote, key: string | null = input.id ?? null): Promise<NoteResult> {
     assertFits(input);
     const node: ContentNode = {
       id: input.id ?? randomUUID(), title: input.title, markdown: input.markdown ?? "",
@@ -198,9 +201,24 @@ export function makeNoteWriter(ctx: DataCtx) {
         ...(attributes.length ? { attributes } : {}),
         ...(input.views?.length ? { views: input.views } : {}),
       }),
-      idemKey: input.id ?? null,
+      idemKey: key,
       ...(input.existingNoteIsFine ? { existingNoteIsFine: true as const } : {}),
     }, () => ctx.setData((state) => dropNode(state, node.id)), { created: true, mirrorAttributes: [...attributes, ...siteDefaultAttributes] });
+  }
+
+  /** Have the one note whose id is derived from what it is about (a calendar event): made, or the one already under
+   *  that id, brought back from the trash if it was deleted. False when taking it out of the trash was only queued;
+   *  rejects on a refusal, already reported. The request key is new each time, never the id: a used key is answered
+   *  for 30 days without running the request, so a note deleted and made again would stay in the trash. */
+  async function ensureDerived(input: CreateNote & { id: string }): Promise<boolean> {
+    try {
+      await create({ ...input, existingNoteIsFine: true }, randomUUID());
+      return true;
+    } catch (error) {
+      if (!isHandledNoteExists({ existingNoteIsFine: true }, error)) throw error;
+    }
+    await ctx.refresh();
+    return nodeOf(ctx.data, input.id) !== undefined || (await history.undelete(input.id)).status === "accepted";
   }
 
   async function duplicate(source: ContentNode): Promise<NoteResult> {
@@ -293,7 +311,8 @@ export function makeNoteWriter(ctx: DataCtx) {
   }
 
   return {
-    create, duplicate, remove, patchRequest,
+    create: (input: CreateNote) => create(input),
+    ensureDerived, duplicate, remove, patchRequest,
     patch: (id: string, changes: NotePatch, options?: NoteWriteOptions) => change(id, changes, options),
     promote: (id: string) => change(id, { hidden: false }, undefined, true),
   };

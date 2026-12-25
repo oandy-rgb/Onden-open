@@ -179,7 +179,16 @@ export const PREFS = {
   /** The focus run in progress on this device (round, break, the record waiting to end): lib/focus/focusStore. Never synced. */
   focusRun: { key: "onden.focusRun", scope: "account" },
   storagePref: { key: "onden-storage-pref", scope: "account" },
+  /** What a page still had when it lost a live-editing room, until the server has it (lib/data/roomLeave.ts): a keyed
+   *  family (keyedPrefs.ts), one entry per record. */
+  roomLeft: { key: "onden.collab.left", scope: "account" },
+  /** Such a record was ever made here: only then does a boot load draftRoomHold.ts to look for one. */
+  roomLeftMade: { key: "onden.collab.leftMade", scope: "account" },
   lostWrites: { key: "onden.lostWrites", scope: "account" },
+  /** The request keys of the recovery cards whose words are only partly in the note (lib/data/writeRecovery.ts). */
+  partlyCards: { key: "onden.partlyCards", scope: "account" },
+  /** The request keys of refused note saves whose text a later accepted save sent: the server holds it (lib/data/writeRecovery.ts). */
+  heldCardTexts: { key: "onden.heldCardTexts", scope: "account" },
   /** Strokes kept at pen-up whose queue row is not written yet (keptWrites.keepUnsentWrite): a keyed family
    *  (keyedPrefs.ts), one entry per row key, a synchronous copy the next page takes into the queue, removed once the row
    *  is durable or its save has an answer. */

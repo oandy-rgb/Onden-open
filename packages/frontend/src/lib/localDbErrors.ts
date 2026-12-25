@@ -2,7 +2,7 @@
 // code and translates its own text, never by comparing an English message.
 
 /** `local_copy_unresponsive`: the worker did not answer (hung, timed out, crashed); says nothing about the copy on disk. */
-export type LocalDbErrorCode = "backup_foreign_account" | "local_copy_unavailable" | "local_copy_unresponsive" | "local_copy_too_new";
+export type LocalDbErrorCode = "backup_foreign_account" | "backup_empty" | "local_copy_unavailable" | "local_copy_unresponsive" | "local_copy_too_new";
 
 export class LocalDbError extends Error {
   constructor(readonly code: LocalDbErrorCode, message: string) {

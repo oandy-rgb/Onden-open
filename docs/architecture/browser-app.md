@@ -30,6 +30,7 @@
 | `backend/src/browser/worker.ts` | Worker 入口：開機（開庫、遷移、本機登入、範例筆記）、訊息、回應。所有請求與週期工作都經 `queue` |
 | `backend/src/browser/env.ts`、`hostSetup.ts` | 在 import `db.ts` 之前設環境（`setEnvironment`）、裝串行 context provider、遷移來源、週期工作的佇列 |
 | `backend/src/browser/queue.ts` | 串行佇列：請求、週期工作、存檔一次只跑一個（可攜後端 §3 的前提） |
+| `backend/src/browser/hostQueue.ts` | 佇列加上「請求啟動的工作」（`startAfterRequest`）：收著，請求結束後在同一個佇列工作裡做 |
 | `backend/src/browser/saveLoop.ts`、`snapshotStore.ts`、`databaseFiles.ts`、`fileFormats.ts` | 何時存、存到哪、存什麼（只存改過的位元組；§4） |
 | `backend/src/browser/localSession.ts` | 單一本機使用者：worker 自己登入，替每個請求補 session cookie |
 | `backend/src/browser/sampleNotes.ts` | 範例筆記與「清掉」（筆記永久刪除；標籤放進垃圾桶：App 從不永久刪除標籤定義） |
@@ -147,6 +148,7 @@ worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（�
 **讀回來一定是某一次存檔時的資料庫，不會半新半舊**（`snapshotStore.ts` 檔頭）：
 
 - 紀錄有 CRC、映像世代與序號：讀到第一筆缺了、寫到一半（CRC 不符）、世代不對或序號跳號的就停，之後的都不用；下次附加前先把檔案截到最後一筆完整紀錄的結尾。
+- 瀏覽器沒有空間時不一定會報錯：Chromium 148 的 `write` 回答全部寫完、`flush` 沒有錯，檔案卻還是原來的長度（2026-12-24 在真瀏覽器量到）。所以寫 OPFS 只經過 `browser/accessHandle.ts`：flush 之後看檔案有沒有真的長到該有的長度，沒有就當成 `QuotaExceededError`，走原本「存檔失敗」那條路。上傳的檔案（§14）也一樣。
 - OPFS 的新映像要等槽位與清空的紀錄檔都 flush 了，才寫指標；指標本身寫到一半（CRC 不符）就用另一個指標檔，它指的舊映像與舊紀錄這時還沒被動過。
 - 讀指標時只有「檔案不存在」算沒有；兩個指標檔都在卻都讀不懂、讀取出錯、槽位大小不符、IndexedDB 只有墓碑沒有映像，都丟出錯誤，不會被當成「第一次開」而從預設資料庫開始、再蓋掉舊的映像（只有第一個指標寫到一半、沒有另一個可退時，才退回舊格式或「沒有」）。
 - **存的資料讀不出來或套不上**（上面這些錯誤、紀錄套不上、Postgres 在重建出的檔案上開不起來）：開機失敗，種類是 `damaged-copy`（`worker.ts` 的 `boot()`），畫面「存的資料讀不出來」提供「下載舊資料」與「重新開始」（要再按一次「清掉並重新開始」確認）。下載時能套的紀錄先套上，套不上的那筆起不再套，檔名帶 `incomplete`、畫面寫「下載不完整：最近的修改讀不出來，這份是較早存的」（`copyForDownload`）；連映像都讀不出來時說「存的資料讀不出來，沒辦法下載」，不說成「找不到」。冒煙 8b 段在瀏覽器裡走這條路。
@@ -657,10 +659,10 @@ interface MediaFiles {
 
 | 端 | 在哪 | 做什麼 |
 | --- | --- | --- |
-| 有筆記的裝置（瀏覽器版、桌面版、自架伺服器的網頁） | `settings/DeviceFileSetting.tsx`、`lib/deviceFile.ts` | 設定 › 你的資料 › 帶到另一台裝置，只有擁有者看得到。確認由**伺服器把關**：共用元件 `components/ReconfirmDialog.tsx`（說明句＋成功時拿到憑證）用 `POST /api/fresh-proof` 換一張 2 分鐘、一次性的憑證（自架伺服器＝重新輸入密碼；瀏覽器版＝一個「我確認」），`GET /api/snapshot` 帶 `X-Onden-Fresh-Proof` 才給檔案；失敗只顯示伺服器的代碼對應的白話。串流寫成檔案（有 File System Access 時直接寫到使用者選的位置，否則瀏覽器下載，每 8 MiB 封成一個 Blob 交給瀏覽器）；最後一行不是檔案的結尾就不交出檔案 |
-| 新裝置（瀏覽器版） | `browserApp/BringNotes.tsx`、`BringEntry.tsx`、`bringNotes.ts`；worker 的 `join-file` | 第一次開啟的選擇畫面與設定 › 你的資料都能進；進去時這份副本**整份重建為空的**（不留範例筆記），畫面取代 App，所以接收期間沒有任何寫入（後端同時用 `workspace_joining` 拒絕一般寫入）。檔案以串流交給 worker（`File` 直接傳，不複製進記憶體），進度是「檔案已讀多少」（後端 POST 到結束才回答，沒有逐頁進度）；保持螢幕亮著（有 Wake Lock 時）、離開前瀏覽器會問 |
+| 有筆記的裝置（瀏覽器版、桌面版、自架伺服器的網頁） | `settings/DeviceFileSetting.tsx`、`lib/deviceFile.ts` | 設定 › 資料與備份 › 帶到另一台裝置，只有擁有者看得到。確認由**伺服器把關**：共用元件 `components/ReconfirmDialog.tsx`（說明句＋成功時拿到憑證）用 `POST /api/fresh-proof` 換一張 2 分鐘、一次性的憑證（自架伺服器＝重新輸入密碼；瀏覽器版＝一個「我確認」），`GET /api/snapshot` 帶 `X-Onden-Fresh-Proof` 才給檔案；失敗只顯示伺服器的代碼對應的白話。串流寫成檔案（有 File System Access 時直接寫到使用者選的位置，否則瀏覽器下載，每 8 MiB 封成一個 Blob 交給瀏覽器）；最後一行不是檔案的結尾就不交出檔案 |
+| 新裝置（瀏覽器版） | `browserApp/BringNotes.tsx`、`BringEntry.tsx`、`bringNotes.ts`；worker 的 `join-file` | 第一次開啟的選擇畫面與設定 › 資料與備份都能進；**檔案收進空的副本**（不留範例筆記）：這台有自己的內容時，先選檔、在只存在記憶體的第二個後端完整試收一次（`browserApp/tryFile.ts`，`?temp=1&empty=1`），整個檔收得下（舊版本也要全部讀完）且使用者確認後，把檔案暫存（`lib/broughtFile.ts`）、清空、重新載入、正式收；被拒絕時這台一點都不動。畫面取代 App，所以接收期間沒有任何寫入（後端同時用 `workspace_joining` 拒絕一般寫入）。檔案以串流交給 worker（`File` 直接傳，不複製進記憶體），進度是「檔案已讀多少」（後端 POST 到結束才回答，沒有逐頁進度）；保持螢幕亮著（有 Wake Lock 時）、離開前瀏覽器會問 |
 
-- **新裝置必須是空的**：`services/stampedJoin.ts` 的標頭說「瀏覽器副本有任何自己的筆記（垃圾桶也算）就拒絕」。範例筆記會留下「某人寫的」事件與標記，**永久刪除不夠**，所以走和「重新開始」同一個清除（`lib/browserAppBridge.ts` 的 `eraseBrowserCopy`），再用 `?empty=1` 開出沒有範例筆記的新副本（`BROWSER_APP_EMPTY_PARAM`，worker 在第一次開啟時不做範例並立刻存下這份空副本）。這和桌面版「加入我的裝置」是同一個規則（2026-12-05）：`?empty=1` 的 worker 登記「這裡提供加入」（`services/joinOffers.ts` `offerJoinHere`），等著加入的資料庫什麼都不自動產生——範例筆記、App 落地時的今天日記、「這次更新」的記號都不做（`GET /api/snapshot/readiness` 回 `waiting: true`，見 `services/stampedJoin.ts` 檔頭）。「這台收不收、會清掉什麼」只有一個來源：後端的 `GET /api/snapshot/readiness`（和開始帶入時是同一個判斷，回依種類的數量），頁面據此照實寫確認文字；有東西就先問一次（`confirmEraseEverything`，兩個入口共用），再整份清除。
+- **新裝置必須是空的**：`services/stampedJoin.ts` 的標頭說「瀏覽器副本有任何自己的筆記（垃圾桶也算）就拒絕」。範例筆記會留下「某人寫的」事件與標記，**永久刪除不夠**，所以走和「重新開始」同一個清除（`lib/browserAppBridge.ts` 的 `eraseBrowserCopy`），再用 `?empty=1` 開出沒有範例筆記的新副本（`BROWSER_APP_EMPTY_PARAM`，worker 在第一次開啟時不做範例並立刻存下這份空副本）。這和桌面版「加入我的裝置」是同一個規則（2026-12-05）：`?empty=1` 的 worker 登記「這裡提供加入」（`services/joinOffers.ts` `offerJoinHere`），等著加入的資料庫什麼都不自動產生——範例筆記、App 落地時的今天日記、「這次更新」的記號都不做（`GET /api/snapshot/readiness` 回 `waiting: true`，見 `services/stampedJoin.ts` 檔頭）。「這台收不收、會清掉什麼」只有一個來源：後端的 `GET /api/snapshot/readiness`（和開始帶入時是同一個判斷，回依種類的數量），頁面據此照實寫確認文字；有東西就先問一次（`confirmEraseEverything`，在試收通過之後問），再整份清除。
 - **中斷**：頁面被關掉或殺掉，後端保證留下可用的空副本（`cancelJoin`／`migrate()` 的補救）；頁面在 localStorage 記著 `pending`／`joining`（`bringNotes.ts`），下次開啟看到 `joining` 就說「上次沒有帶完，什麼都沒有留下」。成功後才存進瀏覽器的儲存空間；存不進去（滿了、被擋）就當失敗（`join_not_kept`），不說「帶過來了」。
 - **檔案裡有什麼（今天）**：筆記、標籤、屬性、連結、任務、檢視、手寫、白板位置、各表的來源標記（後端的 `rows` 層，`spine/snapshotTables.json`），接著是筆記的舊版本（2026-11-23 起，歷史同步第 3 批：`spine/historyLayer.ts` 的歷史部分，內容依雜湊、再是版本）。新裝置在筆記到齊時就能用，舊版本接著收；手寫的舊版本超過 50 MB 時瀏覽器版只收文字的舊版本，畫面說明。舊版本沒全部到時（檔案在那一段中斷，或那一段被拒），畫面說「筆記都在，舊版本還沒全部到」，提供「再選一次同一個檔案」（接著收，已經在的不重寫）與「不再等這些舊版本」；從設定進來也回到同一個問題，不會提議清空。每一個檔案之後 worker 都先存檔，再在回答裡說「記憶體裡的就是存著的」（`kept`，`browser/saveLoop.ts` 的 `memoryIsStored`）；畫面只在 `kept` 時才再問資料庫（`bringNotes.ts` 的 `joinedDevicePhase`），筆記到了就不說「沒有帶過來」；沒有存下（瀏覽器拒絕寫入、不替這個網站存東西，或 worker 沒有回答）時不問，畫面說下次載入會有的：空的、或給這個檔案之前的筆記，用不指原因的句子；從只留文字舊版本的裝置做的檔，收的那台也只記文字的舊版本並照說。檢查空間時用檔案最後一行的各部分大小，算實際會留下的量（這台已有筆記就不算筆記那一份，但要加上現有副本的大小：每次存檔都把整份副本寫進另一個槽）。**還沒有**：加在筆記裡的圖片與檔案、操作紀錄。
 - **驗證**：`src/test/deviceFile.test.ts`、`DeviceFileSetting.test.tsx`、`BringNotes.test.tsx`（元件）、`backend/src/test/browserBringNotes.integration.test.ts`（PGlite）、`e2e/browser-app/addDeviceFile.mjs`（Chromium 與 390×844 手機視窗：A 存、B 開、重新整理、節點身分不同；2,000 則筆記的檔案；頁面在帶入中途被關掉）。沒有真手機、沒有數 GB 的工作區。

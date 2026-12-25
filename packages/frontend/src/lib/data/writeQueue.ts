@@ -18,7 +18,8 @@ import { rememberUnconfirmedWrite, confirmRecoveredWrite, preserveRejectedWrite,
 import { PREFS, getPref, prefsAvailable } from "../prefs";
 import { onAppResume } from "../appResume";
 import type { SavedTasks } from "@onden/contract";
-import { serverTruth } from "./serverTruthLoad";
+import { isInkPageAttr } from "@onden/markdown/contract";
+import { later, serverTruth } from "./serverTruthLoad";
 import { splitEditedSinceQueued } from "./queuedSplit";
 import { replacedWrites, writesNeeding } from "./queuedRelations";
 import { settleReplayedSiteMarks } from "./siteMarks";
@@ -247,6 +248,9 @@ function adoptLeftWrites(): Promise<void> {
  *  the text from before until the drain had sent it and a sync brought it back, and a save typed meanwhile was merged
  *  over it (saveTiming "reload at once"). Never throws: a queue that cannot take it leaves it in recovery. */
 export function takeInLeftWrites(): Promise<void> {
+  // What a page had when it lost a live-editing room (roomLeave.ts) is brought to the server from here, not from the
+  // editor's live-editing side: a page booted from the local copy may not load that. Not waited for (it may be offline).
+  if (getPref(PREFS.roomLeftMade)) void import("./draftRoomHold").then((m) => m.resumeLeftRooms()).catch(() => {});
   return adoptLeftWrites().catch(() => {});
 }
 
@@ -671,6 +675,8 @@ async function drain(): Promise<void> {
           // Preserve the exact input durably outside replay. Never delete it
           // just because the server has refused permission or validation.
           await holdPlaces(refusedDrawings(write));
+          const field = refusedField(write);
+          if (field) unsettledFields.set(write.path, field);
           await holdTaskEdits([write]);
           if (keepsRefusal(error, write.body)) {
             await preserveRejectedWrite(write, writeFailureMessage(error));
@@ -684,9 +690,11 @@ async function drain(): Promise<void> {
             addToast(writeFailureMessage(error), "error");
           }
           tellReplayAnswer(write.idem_key, null);
+          const stale = noteShowingRefused(write, error);
+          if (stale) later.readWhenAnswered(stale);
           if (!isUnneededRefusal(error)) {
-            const later = writes.slice(writes.indexOf(write) + 1).filter((row) => isWaiting(row, elsewhere));
-            for (const row of await setAsideNeeding(write, later)) setAside.add(row);
+            const after = writes.slice(writes.indexOf(write) + 1).filter((row) => isWaiting(row, elsewhere));
+            for (const row of await setAsideNeeding(write, after)) setAside.add(row);
           }
           if (older.length) { again = true; break; }
           continue;
@@ -753,6 +761,22 @@ async function drain(): Promise<void> {
 /** Notes whose drawing the server has not been asked about yet. Kept from drain to drain (every sync starts one): the
  *  server may be out of reach right after it refused, or a write of the note may still be queued. */
 const unsettled = new Set<string>();
+/** The same for fields: shown with a value the server did not take, by the write's path. */
+const unsettledFields = new Map<string, { id: string; key: string }>();
+
+/** The note whose text a write refused for lack of permission would have stored: its row may still show those words,
+ *  so it is read again. (Text refused for another reason stays in front of its writer, who can fix and send it.) */
+function noteShowingRefused(write: PendingWrite, error: unknown): string | undefined {
+  const [id] = targetIds(write, "node");
+  return id && write.method === "PATCH" && write.path === `/api/nodes/${id}` && error instanceof ApiError && error.status === 403 ? id : undefined;
+}
+
+/** The field a refused write would have set (not a drawing: the list does not hold those). */
+function refusedField(write: PendingWrite): { id: string; key: string } | undefined {
+  const path = /^\/api\/nodes\/([^/]+)\/attributes\/([^/?]+)$/.exec(write.path);
+  const key = path && decodeURIComponent(path[2]);
+  return key && !isInkPageAttr(key) ? { id: path![1], key } : undefined;
+}
 
 /** Before the refused write leaves the queue: the copy remembers that these notes are drawn in a place the server did
  *  not take, so a page that dies now still asks (no sync event says it, and the membership check compares ids only). */
@@ -767,7 +791,7 @@ async function holdPlaces(ids: string[]): Promise<void> {
 /** Notes with a write still queued keep what they show until it is answered. */
 async function settleReplayedPlaces(): Promise<void> {
   for (const id of await getPlaceReads().catch(() => [])) unsettled.add(id);
-  if (!unsettled.size) return;
+  if (!unsettled.size && !unsettledFields.size) return;
   const queued = await getPendingWrites().catch(() => null);
   if (!queued) return;
   for (const id of unsettled) {
@@ -775,6 +799,10 @@ async function settleReplayedPlaces(): Promise<void> {
     if (!await serverTruth().then(({ settleNodeToServer }) => settleNodeToServer(id, setData)).catch(() => false)) continue;
     unsettled.delete(id);
     await donePlaceRead(id).catch(() => {});
+  }
+  for (const [path, { id, key }] of unsettledFields) {
+    if (queued.some((write) => targetIds(write, "node").includes(id))) continue;
+    if (await serverTruth().then(({ settleFieldToServer }) => settleFieldToServer(id, key, setData)).catch(() => false)) unsettledFields.delete(path);
   }
 }
 
@@ -852,6 +880,7 @@ registerModuleState({ name: "writeQueue", scope: "page", clear: () => {
   replayWaiters.clear();
   awaitingElsewhere.clear();
   unsettled.clear();
+  unsettledFields.clear();
   replayRejectionRevision = writeEpoch = 0;
   drainInFlight = null;
   wasOnline = false;

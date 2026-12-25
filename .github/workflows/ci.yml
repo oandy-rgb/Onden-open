@@ -981,7 +981,7 @@ jobs:
       - name: Allow the Electron sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      # install + pack + desktop:test + smoke on the packaged app (scripts/desktopCheck.mjs); leaves release/linux-unpacked.
+      # The desktop checks, listed in scripts/desktopCheck.mjs; leaves release/linux-unpacked.
       - name: Desktop app check (builds the packaged app)
         id: desktop-check
         run: npm run desktop:check

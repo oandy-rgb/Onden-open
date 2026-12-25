@@ -2066,7 +2066,7 @@ export const groups = clusterPins([{ id: "a", x: 0, y: 0 }, { id: "b", x: 10, y:
 - 取代：另寫一套地圖元件、圖釘合併或縮放計算
 - 為什麼：MapLibre、PMTiles 底圖、圖釘合併、自動縮放、WebGL 失去後重畫、深色模式都在 MapCanvas 一處；它只認地點不認筆記，所以資料夾小地圖之後直接重用。
 
-## 後端（70）
+## 後端（71）
 
 ### 要寫日誌
 
@@ -2565,6 +2565,16 @@ const contentHash = await putBlob(markdown);
 await recordVersion({ workspaceId, noteId, unit: "body", contentHash, kind: "updated", title });`
 - 取代：在新的寫入路徑直接 UPDATE content_nodes 的 markdown／title 而不鑄版本（提交時會數進 sync_clock.version_misses）
 - 為什麼：版本的身分每台相同、只由寫的那台鑄一次（migration 220，歷史同步提案第 1 批）；提交時資料庫拒收內容不在的版本、數出沒鑄的寫入。清理（maintenance/prune.ts、永久刪除）保留任何版本指到的內容。
+
+### 兩邊改過同一則筆記的文字，要合成一份並知道哪裡衝突（存檔合併、兩個頭的檢視）
+
+- 入口：`backend/src/services/noteMerge/index.ts`（`mergeSavedText`、`mergeHeads`）　項目 `note-version-merge`
+- 寫法：`import { mergeSavedText } from "./services/noteMerge/index.js";
+declare const base: string, sent: string, held: string;
+const { merged, conflicts } = mergeSavedText(base, sent, held, { by: "person" });
+void merged; void conflicts;`
+- 取代：各入口直接呼叫 mergeBody 或自己判斷用哪一種合併
+- 為什麼：用哪一種演算法、共同版本怎麼找、什麼時候退回逐行合併只在這裡決定；段落合併的兩個開關目前都是關的。
 
 ### 新的寫入路徑鑄了內文版本（recordVersion，unit body），卻沒有經過 applyBodyChange（例如只改名）：要記下這個版本是從哪個版本、經過哪些修改得到的
 

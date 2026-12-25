@@ -20,6 +20,7 @@
 //                                                         person's is refused by the database (ON001), as for any write over a conflict. The body shows more than
 //                                                         its winning head while it holds a projection: `keepBody` (the caller's) writes that text first, as the
 //                                                         person's save, and the body and anchors units it ended are not written again here
+//                                                         A save of a body keeps a version whose words it did not hold (migration 325); this choice keeps none
 //   endHeadsOverStoredValue(ws, note, "body"|"anchors")   inside a person's save over a merged view, when that unit's value did not change: the body unit
 //                                                         (its text is the stored body) or the anchors unit (the anchors moved onto the saved text are the
 //                                                         stored ones) is written again with its stored value by the save's stamp, so its heads end
@@ -27,6 +28,7 @@
 import { sql } from "kysely";
 import { db } from "../dbKysely.js";
 import { isUuid } from "@onden/markdown";
+import { sha256Hex } from "../utils.js";
 import type { NoteConflictPart } from "@onden/contract";
 import { conflictsOf, readUnit, shownHeads, winnerOf } from "./stampedMerge/index.js";
 
@@ -89,9 +91,29 @@ export async function conflictedNotes(workspaceId: string, notes?: readonly stri
  *  other head any more and is not written again. */
 export async function keepShownVersions(workspaceId: string, noteId: string, { mergedBodies, keepBody }: MergedBodies & { keepBody?: () => Promise<void> } = {}): Promise<{ kept: number; parts: NoteConflictPart[] }> {
   const units = (await conflictedUnits(workspaceId, [noteId], { mergedBodies })).get(noteId) ?? [];
+  // the person has decided: these writes end every version, also one whose words they do not hold (migration 325; an ordinary save keeps such a one)
+  await setDeciding("on");
   if (keepBody && units.some((a) => a.table === "content_nodes" && a.field === "body")) await keepBody();
   for (const a of units) await writeWinnerAgain(workspaceId, a);
+  await setDeciding("off");
   return { kept: units.length, parts: [...new Set(units.map((u) => partOf(u.table, u.field)))].sort() };
+}
+
+/** For the rest of this transaction, or until set "off": the writes that follow are a person's choice between versions (read by sync_stamp_put_over). */
+async function setDeciding(to: "on" | "off"): Promise<void> {
+  await sql`SELECT set_config('onden.stamp_resolve', ${to}, true)`.execute(db);
+}
+
+/**
+ * The versions of the note's body held beside the one it stores, as the SHA-256 of each text. THE answer to what a save left standing, so to what it ended: the
+ * database decides it (sync_stamp_put_over, spine/stampedMerge/README 「一次存檔結束哪些版本」), and a caller asks here after the write and does not work it
+ * out again. Ended: the texts held before the write that are neither here nor the stored body. By text, because a kept version may be written again under
+ * another stamp.
+ */
+export async function versionsBeside(workspaceId: string, noteId: string): Promise<Set<string>> {
+  const rows = await sql<{ value: string }>`SELECT value FROM sync_stamp_heads WHERE workspace_id = ${workspaceId}::uuid AND table_name = 'content_nodes'
+    AND row_key = ${noteId} AND field = 'body' AND NOT deleted AND value IS NOT NULL`.execute(db);
+  return new Set(rows.rows.map((r) => sha256Hex(r.value)));
 }
 
 /** Unit `a`, when it holds a head whose content differs from its winner's, written again with the winner's value by the transaction's stamp: the other heads

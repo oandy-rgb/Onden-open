@@ -22,7 +22,7 @@ const dirs = [];
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 /** 起後端，回傳 { expect(type) 等下一個該類型的訊息, send, exited }。 */
-async function startEntry(layout) {
+async function startEntry(layout, { probe = true } = {}) {
   const port = await freePort(0);
   const env = backendEnv({
     layout, secrets: { ONDEN_SECRET_KEY: "a".repeat(64), BETTER_AUTH_SECRET: "b".repeat(64) },
@@ -30,11 +30,13 @@ async function startEntry(layout) {
   });
   const child = fork(join(here, "../src/serverEntry.mjs"), [distDir], {
     cwd: layout.data, stdio: ["ignore", "pipe", "pipe", "ipc"],
-    execArgv: ["--import", join(here, "fixtures/shutdownProbe.mjs")],
+    execArgv: probe ? ["--import", join(here, "fixtures/shutdownProbe.mjs")] : [],
     env: { ...env, SHUTDOWN_PROBE_DIST: distDir },
   });
   const log = [];
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => log.push(String(chunk)));
+  // 和主程序被砍掉一樣：讀 log 的那一頭跟著不見
+  child.on("disconnect", () => { child.stdout.destroy(); child.stderr.destroy(); });
   const waiting = new Map();
   const seen = new Map();
   child.on("message", (message) => {
@@ -47,7 +49,7 @@ async function startEntry(layout) {
     exited.then((e) => reject(new Error(`後端在送出 ${type} 之前結束了（${JSON.stringify(e)}）：\n${log.slice(-20).join("")}`)));
   });
   await expect("booted");
-  return { expect, send: (m) => child.send(m), exited, kill: () => child.kill("SIGKILL") };
+  return { expect, send: (m) => child.send(m), disconnect: () => child.disconnect(), exited, kill: () => child.kill("SIGKILL") };
 }
 
 describe("桌面版乾淨關閉（serverEntry.mjs）", () => {
@@ -83,5 +85,17 @@ describe("桌面版乾淨關閉（serverEntry.mjs）", () => {
       await second.expect("late-write");
       assert.equal((await second.exited).code, 0);
     } finally { second.kill(); }
+  });
+
+  it("主程序不在了（IPC 斷線、log 管子也斷）：自己關好、正常結束", async () => {
+    const root = mkdtempSync(join(tmpdir(), "onden-disconnect-test-"));
+    dirs.push(root);
+    const layout = dataLayout(root);
+    ensureDataDirs(layout);
+    const entry = await startEntry(layout, { probe: false });
+    try {
+      entry.disconnect();
+      assert.equal((await entry.exited).code, 0);
+    } finally { entry.kill(); }
   });
 });

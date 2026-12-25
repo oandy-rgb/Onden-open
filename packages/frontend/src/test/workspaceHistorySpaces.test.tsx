@@ -75,8 +75,8 @@ beforeEach(() => {
   api.fetchActivity.mockResolvedValue(activityFixture());
   api.fetchFeed.mockResolvedValue(mixedFeed());
   api.fetchDeleted.mockResolvedValue({ notes: [
-    { id: "d1", title: "舊計畫", deleted_at: "2026-10-23T14:05:00Z", space_id: "sp-course", blank: false },
-    { id: "d2", title: "無空間", deleted_at: "2026-10-23T14:06:00Z", space_id: null, blank: false },
+    { id: "d1", title: "舊計畫", deleted_at: "2026-10-23T14:05:00Z", space_id: "sp-course", blank: false, under: 0 },
+    { id: "d2", title: "無空間", deleted_at: "2026-10-23T14:06:00Z", space_id: null, blank: false, under: 0 },
   ], older_cursor: null });
 });
 afterEach(() => { cleanup(); setLocalePref("system"); localStorage.clear(); });

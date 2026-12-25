@@ -7,8 +7,9 @@
 // upload's answer, which names the id, was never sent); a failed write removes its own file.
 //
 // Room: browsers give an origin a quota (navigator.storage.estimate). It is checked before a write, and a write the
-// browser still refuses (QuotaExceededError) is the same MediaStorageFull — the caller keeps the person's note and says so.
+// browser still refuses (QuotaExceededError, or a file that stays short: accessHandle.ts) is the same MediaStorageFull — the caller keeps the person's note and says so.
 import { MediaStorageFull, type MediaFiles, type MediaUsage } from "../services/mediaFiles.js";
+import { flushTo, writeAll, type SyncAccessHandle } from "./accessHandle.js";
 import { idbCommitted, idbRequest } from "./idb.js";
 import type { SnapshotStoreKind } from "./snapshotStore.js";
 
@@ -17,7 +18,6 @@ const MEDIA_DIR = "media";
 /** Room kept free beyond a file, for the database's next saved copy. */
 const RESERVE_BYTES = 32 * 1024 * 1024;
 
-type SyncAccessHandle = { truncate(size: number): void; write(data: Uint8Array, options: { at: number }): number; flush(): void; close(): void };
 type DirectoryWithKeys = FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
 
 const isQuota = (error: unknown) => error instanceof DOMException && error.name === "QuotaExceededError";
@@ -60,11 +60,8 @@ export async function createOpfsMediaFiles(): Promise<MediaFiles> {
         try {
           handle.truncate(0);
           let at = 0;
-          for await (const chunk of chunksOf(source)) {
-            for (let done = 0; done < chunk.byteLength; ) done += handle.write(chunk.subarray(done), { at: at + done });
-            at += chunk.byteLength;
-          }
-          handle.flush();
+          for await (const chunk of chunksOf(source)) at = writeAll(handle, chunk, at);
+          flushTo(handle, at);
         } finally { handle.close(); }
       } catch (error) {
         await directory.removeEntry(name).catch(() => {});

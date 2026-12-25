@@ -25,11 +25,13 @@ import { WriteActionError, WriteStorageError, classifyWriteFailure } from "./wri
 import { type WriteRequest } from "./writeQueue";
 import { draftJournal } from "./draftJournal";
 import { noteSizeProblem } from "@onden/markdown";
-import { getRecoveryWrites, recoveryHolding, settleRefusedNoteText, getQueuedToRecoveryRevision } from "./writeRecovery";
+import { getRecoveryWrites, recoveryHolding, wasCarried, subscribeRecovery, getQueuedToRecoveryRevision } from "./writeRecovery";
 import { getPendingCount, onPendingWritesChange } from "./syncStatus";
 import { targetsEntity } from "../pendingWriteTargets";
+import { subscribeSpaces } from "../spacesState";
+import { noteEditRule } from "../noteEditRule";
 import {
-  getAppState, setAppState, setData, addToast,
+  getAppState, setAppState, setData, subscribeApp, addToast,
   type SaveStatus, getNode } from "../appStore";
 
 import { registerModuleState } from "../moduleState";
@@ -50,7 +52,7 @@ type Draft = {
   node: ContentNode;
   overviewDraft: string; overviewTitleDraft: string; saveStatus: SaveStatus;
   pending: PendingSave | null; rejected: PendingSave | null;
-  composing: Set<symbol>; autosave: ReturnType<typeof createSaveDebounce>;
+  composing: Set<symbol>; composed: (() => void)[]; autosave: ReturnType<typeof createSaveDebounce>;
 };
 const open = new Map<string, Draft>();
 const subscribers = new Map<string, Set<() => void>>();
@@ -223,6 +225,9 @@ export function joinDraft(node: ContentNode): () => void {
     if (released || open.get(d.id) !== d) return;
     released = true;
     if (--d.views) return;
+    // no editor shows it, so no composition is open in one
+    d.composing.clear();
+    compositionOver(d);
     draftRevision++;
     void flushOne(d);
     closeIfSent(d);
@@ -235,6 +240,7 @@ export function joinDraft(node: ContentNode): () => void {
 function closeIfSent(d: Draft): void {
   if (d.views || (d.pending && d.pending !== d.rejected) || open.get(d.id) !== d) return;
   open.delete(d.id);
+  compositionOver(d);
   subscribers.get(d.id)?.forEach(notify => notify());
 }
 
@@ -245,15 +251,16 @@ function startDraft(node: ContentNode): Draft {
   // A title equal to the one this draft started from was never typed: the save
   // did not send it, and the row may hold another device's newer rename.
   const typedTitle = newest && newest.title !== (bases.get(node.id)?.title ?? node.title) ? newest.title : undefined;
+  const markdown = refusedBody(node.id, node.markdown ?? "", node.title ?? "");
   if (!(inFlight && bases.has(node.id))) {
-    bases.set(node.id, baseOf(node.id, node.markdown ?? "", node.title ?? ""));
+    bases.set(node.id, baseOf(node.id, markdown, node.title ?? ""));
   }
   // An older save finishing must not touch this draft (it checks the revision).
   const d: Draft = {
     id: node.id, node, views: 0, revision: ++draftRevision, pending: null, rejected: null,
-    composing: new Set(), autosave: createSaveDebounce(SAVE_DEBOUNCE_MS.overview),
+    composing: new Set(), composed: [], autosave: createSaveDebounce(SAVE_DEBOUNCE_MS.overview),
     saveStatus: inFlight ? "saving" : draftStatusFor(node?.id),
-    overviewDraft: (node && rooms?.get(node.id)?.text) ?? newest?.markdown ?? node?.markdown ?? "",
+    overviewDraft: (node && rooms?.get(node.id)?.text) ?? newest?.markdown ?? markdown,
     overviewTitleDraft: typedTitle ?? node?.title ?? "",
   };
   open.set(node.id, d);
@@ -274,18 +281,32 @@ export function isBodyInUse(nodeId: string): boolean {
 // saved directly), so a later queued write or refusal is not read as its own.
 // `before` is what the server held when the first write still waiting was made: a retry of a refused one starts there.
 // `sent` is the text of the newest such write: a refused receipt lasts only while the editor still builds on it.
-type QueueReceipt = { recovered: number; earlier: Set<string>; before: MergeBase; sent: { markdown: string; title: string }; refused?: true };
+type QueueReceipt = { recovered: number; earlier: Set<string>; before: MergeBase; sent: { markdown: string; title: string }; refused?: true; cards?: string[] };
 let queuedDrafts = new Map<string, QueueReceipt>();
 
-/** The note's queue receipt. A refused one ends once other text (the server's, another device's) replaced the refused
+/** Whether the refused text's title was typed: an untyped one is only the title the note had, and another device may
+ *  rename the note without taking anything from the words. */
+const titleWasTyped = (receipt: QueueReceipt) => receipt.sent.title.trim() !== "" && receipt.sent.title !== receipt.before.title;
+
+/** The text to show for a note whose row holds `markdown`: a rename on another device brings the row without the
+ *  refused words (the server never had them), and they stay in the editor, where the retry is. */
+function refusedBody(nodeId: string, markdown: string, title: string): string {
+  const receipt = queuedDrafts.get(nodeId);
+  return receipt?.refused && !titleWasTyped(receipt) && markdown === receipt.before.markdown && title !== receipt.before.title
+    ? receipt.sent.markdown : markdown;
+}
+
+/** The note's queue receipt. A refused one ends once an accepted save carried its words (cardFate.ts), or once other text (the server's, another device's) replaced the refused
  *  text the editor builds on: a retry would send that text from an older base, and the merge would double it or bring
  *  back what was deleted. The words of this device stay in recovery. */
 function receiptFor(nodeId: string): QueueReceipt | undefined {
   const receipt = queuedDrafts.get(nodeId);
   const base = bases.get(nodeId), node = getNode(nodeId);
-  if (!receipt?.refused || !base || (node && nodeNeedsBody(node))) return receipt;
+  if (!receipt?.refused) return receipt;
   const { markdown, title } = receipt.sent;
-  if (base.markdown === markdown && (title.trim() === "" || base.title === title)) return receipt;
+  // An accepted save carried the words, this retry or any other: nothing is left to retry.
+  const carried = !!receipt.cards?.length && receipt.cards.every(wasCarried);
+  if (!carried && (!base || (node && nodeNeedsBody(node)) || (base.markdown === markdown && (!titleWasTyped(receipt) || base.title === title)))) return receipt;
   queuedDrafts.delete(nodeId);
   return undefined;
 }
@@ -299,6 +320,18 @@ let stopWatchingDrain: (() => void) | null = null;
 function rememberQueuedDraft(nodeId: string, receipt: QueueReceipt): void {
   queuedDrafts.set(nodeId, receipt);
   stopWatchingDrain ??= onPendingWritesChange(settleDrainedReceipts);
+  stopWatchingCards ??= subscribeRecovery(endCarriedReceipts);
+}
+
+let stopWatchingCards: (() => void) | null = null;
+
+/** A card left recovery: a refused draft whose words were since accepted stops saying so. */
+function endCarriedReceipts(): void {
+  for (const [nodeId, receipt] of [...queuedDrafts]) {
+    if (!receipt.refused || receiptFor(nodeId)) continue;
+    const draft = open.get(nodeId);
+    if (draft?.saveStatus === "rejected" && !draft.pending) publish(draft, draftStatusFor(nodeId));
+  }
 }
 
 /** The queue drained: every waiting receipt's replay has been answered. */
@@ -310,6 +343,7 @@ function settleDrainedReceipts(): void {
     if (outcome === "saved") queuedDrafts.delete(nodeId);
     const draft = open.get(nodeId);
     if (draft?.saveStatus === "queued") publish(draft, outcome === "saved" ? outcome : draftStatusFor(nodeId));
+    if (outcome === "rejected") letGoIfReadOnly(nodeId);
   }
   if ([...queuedDrafts.values()].every((receipt) => receipt.refused)) { stopWatchingDrain?.(); stopWatchingDrain = null; }
 }
@@ -329,13 +363,42 @@ export function queuedDraftOutcome(nodeId: string): "saved" | "rejected" {
   const queuedDraft = queuedDrafts.get(nodeId);
   if (!queuedDraft) return "rejected";
   if (queuedDraft.refused) return "rejected";
-  const earlier = queuedDraft.earlier;
-  if (getQueuedToRecoveryRevision() !== queuedDraft.recovered && refusedWritesTo(nodeId).some((id) => !earlier.has(id))) {
+  const cards = refusedWritesTo(nodeId).filter((id) => !queuedDraft.earlier.has(id));
+  if (getQueuedToRecoveryRevision() !== queuedDraft.recovered && cards.length) {
     queuedDraft.refused = true;
+    queuedDraft.cards = cards;
     return "rejected";
   }
   return "saved";
 }
+
+/** A person who may only read the note now keeps no refused draft of it: once recovery holds the words, the note is
+ *  shown as stored, so later changes arrive. Nothing is let go of that recovery does not hold. Asked whenever either
+ *  half can have changed (a save settled, the queue drained, the spaces or the note changed), so their order does not
+ *  matter. */
+function letGoIfReadOnly(nodeId: string): void {
+  const d = open.get(nodeId);
+  // Cheap first: the store changes on every keystroke. Only reads: a queued receipt is judged once the queue drains
+  // (settleDrainedReceipts), which also publishes the outcome.
+  const queued = !!queuedDrafts.get(nodeId)?.refused;
+  if (!queued && !(d?.rejected && d.pending === d.rejected)) return;
+  const node = getNode(nodeId);
+  if (!node || nodeNeedsBody(node) || activeSaves.has(nodeId) || rooms?.has(nodeId) || noteEditRule.mayEdit(node)) return;
+  if (d?.pending) {
+    // Refused straight away: the draft still holds the words. (Newer unsent words are sent first, and judged then.)
+    if (d.pending !== d.rejected || !recoveryHolding(nodeId, { markdown: d.pending.draft, title: d.pending.title })) return;
+  }
+  queuedDrafts.delete(nodeId);
+  refusedText.delete(nodeId);
+  failedTexts.delete(nodeId);
+  if (d) applyRestoredDraft(d, node.markdown ?? "", node.title ?? "");
+}
+
+function letGoOfReadOnlyDrafts(): void {
+  for (const id of new Set([...open.keys(), ...queuedDrafts.keys()])) letGoIfReadOnly(id);
+}
+subscribeSpaces(letGoOfReadOnlyDrafts);
+subscribeApp(letGoOfReadOnlyDrafts);
 
 /** The server already refused exactly this title and text of the note (it is in recovery). */
 function wasRefused(nodeId: string, title: string, draft: string): boolean {
@@ -460,11 +523,12 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
     const receipt = opts.retryRejected ? receiptFor(nodeId) : undefined;
     const unsaved = receipt?.refused ? receipt.before : undefined;
     if (unsaved) {
-      base = base && recoveryHolding(nodeId, { markdown: base.markdown }) ? { ...base, title: unsaved.title } : unsaved;
+      // An untyped title is not sent: it would overwrite a rename made on another device.
+      const title = titleWasTyped(receipt!) ? unsaved.title : base?.title ?? unsaved.title;
+      base = base && recoveryHolding(nodeId, { markdown: base.markdown }) ? { ...base, title } : { ...unsaved, title };
     }
     let saved: ContentNode;
     let queued: boolean;
-    let deduped = false;
     let editorTaken: ReturnType<typeof takeEditorChanges> = null;
     try {
       const { sendsTitle, baseMarkdown, changes, options } = patchOf(pending, base);
@@ -480,7 +544,6 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
       const result = await noteWriter.patch(nodeId, changes, { ...options, keepalive, bodyChange: editorTaken?.body, kept });
       saved = result.node;
       queued = result.status === "queued";
-      deduped = result.deduped === true;
     } catch (error) {
       // The writer reports the cause. Keep a failed snapshot for an explicit
       // retry, but never replace a newer draft or change its save indicator.
@@ -512,9 +575,6 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
       if (held) bases.set(nodeId, { ...held, title: pending.title });
       return true;
     }
-    // A refused copy of this text goes only once the server says it holds it: its answer, not what was sent (a merge
-    // may have kept less) and not a queue that has yet to send it (docs/architecture/note-writes.md "沒有被收下的文字不算數").
-    if (!queued && !deduped && typeof saved.markdown === "string") void settleRefusedNoteText(nodeId, { markdown: saved.markdown, title: saved.title ?? pending.title });
     // The server now holds (at least) what we sent: later edits build on it. Its answer said which version that text is (bodyVersions.ts), unless the
     // server merged it with newer text or the save only waits in the queue: its version is then learned when the queue sends it (withBaseVersion).
     bases.set(nodeId, baseOf(nodeId, pending.draft, pending.title));
@@ -523,7 +583,10 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
     }
     // A three-way merge may return a body that includes ANOTHER writer's
     // changes — reflect it so the editor doesn't silently diverge. Only if
-    // the user is still on this node and hasn't typed again since.
+    // the user is still on this node and hasn't typed again since, and the page does not show a room's text: a record a
+    // closed tab left was taken up meanwhile (draftRoomHold resumeLeftRooms) and its hold owns what is shown until it is
+    // handed back, which then merges onto the note as it is.
+    if (rooms?.has(nodeId)) return true;
     if (!keepalive && stillVisible() && !d.pending && d.revision === revision &&
       saved && typeof saved.markdown === "string" && saved.markdown !== pending.draft && d.composing.size > 0) {
       // An IME composition is open: the merged text waits for its end like any outside text (setEditorComposing);
@@ -575,6 +638,7 @@ function trackSave(nodeId: string, saving: Promise<boolean>): Promise<boolean> {
     activeSaves.delete(nodeId);
     // A note the editor left keeps its base only while it still has a save to send.
     if (!open.has(nodeId)) bases.delete(nodeId);
+    letGoIfReadOnly(nodeId);
   }).catch(() => {});
   return saving;
 }
@@ -784,6 +848,8 @@ export async function prepareEditorForReload(): Promise<ReloadGate> {
     saving.then((ok) => ({ nodeId, ok }), () => ({ nodeId, ok: false }))));
   // A note in a live-editing room: its text is stored by the room, so wait for the room to say it has.
   for (const unstored of await rooms?.settle() ?? []) {
+    // (what this device holds until the server has it comes back after the reload: draftRoomHold resumeLeftRooms)
+    if (unstored.kept) { results.push({ nodeId: unstored.nodeId, ok: true }); continue; }
     failedTexts.set(unstored.nodeId, { markdown: unstored.text });
     results.push({ nodeId: unstored.nodeId, ok: false });
   }
@@ -869,7 +935,12 @@ export function setEditorComposing(nodeId: string, composing: boolean, owner: sy
   if (!d) return;
   if (composing) { d.composing.add(owner); return; }
   if (!d.composing.delete(owner) || d.composing.size) return;
+  compositionOver(d);
   if (remoteSkipped.has(nodeId) && !d.pending && !activeSaves.has(nodeId)) applyRemoteNode(getNode(nodeId) ?? null);
+}
+
+function compositionOver(d: Draft): void {
+  for (const wake of d.composed.splice(0)) wake();
 }
 
 // ── a live-editing room keeps the body (modules/collab, experiment) ────────────
@@ -883,20 +954,40 @@ type RoomHolds = {
   type(nodeId: string, markdown: string): boolean;
   has(nodeId: string): boolean;
   get(nodeId: string): { edit?: (text: string) => boolean; text: string; status: "saved" | "saving" | "unsaved" } | undefined;
-  /** Waits for every room to store its editor's text; the texts it could not. */
-  settle(nodeId?: string): Promise<{ nodeId: string; text: string }[]>;
+  /** Waits for every room to store its editor's text; the texts it could not (`kept`: this device holds them past a reload). */
+  settle(nodeId?: string): Promise<{ nodeId: string; text: string; kept?: boolean }[]>;
 };
 let rooms: RoomHolds | null = null;
 
 /** What draftRoomHold.ts reads and moves of this draft. Nothing else uses it. */
 export const roomSeam = {
   bases,
+  /** Sends what is typed and unsent now; resolves when that save (or the one already under way) has its answer. */
+  sendNow(nodeId: string): Promise<unknown> {
+    sendNoteEditsNow(nodeId);
+    return activeSaves.get(nodeId) ?? Promise.resolve();
+  },
+  /** Null when no IME composition is open on the note's draft; otherwise resolves when it is over. `show` and `adopt` with
+   *  any text but the editor's own are for between compositions only (setEditorComposing): ask this, with nothing awaited
+   *  between the null and the call. */
+  composing(nodeId: string): Promise<void> | null {
+    const draft = open.get(nodeId);
+    return draft?.composing.size ? new Promise((resolve) => draft.composed.push(resolve)) : null;
+  },
   /** The room's text is what the note's draft shows. */
   show(nodeId: string, markdown: string) {
     const draft = open.get(nodeId);
     if (!draft) return;
     draft.overviewDraft = markdown;
     publish(draft, draft.saveStatus);
+  },
+  /** The server's text replaces what a left room's hold showed; a title still to be saved stays. */
+  adopt(nodeId: string, markdown: string) {
+    const draft = open.get(nodeId);
+    if (!draft) return;
+    bases.set(nodeId, { markdown, title: bases.get(nodeId)?.title ?? draft.overviewTitleDraft });
+    draft.overviewDraft = markdown;
+    publish(draft, draft.pending ? draft.saveStatus : draftStatusFor(nodeId));
   },
   refresh(nodeId: string) {
     const draft = open.get(nodeId);
@@ -923,8 +1014,8 @@ export function applyRemoteNode(node: ContentNode | null): void {
   const base = node ? bases.get(node.id) : undefined;
   const state = node && open.get(node.id);
   if (!node || !state || !base) return;
-  const markdown = node.markdown ?? "";
   const title = node.title ?? "";
+  const markdown = refusedBody(node.id, node.markdown ?? "", title);
   if (state.pending || state.composing.size || activeSaves.has(node.id) || nodeNeedsBody(node)) {
     if (!nodeNeedsBody(node) && (markdown !== base.markdown || title !== base.title)) remoteSkipped.add(node.id);
     else remoteSkipped.delete(node.id);
@@ -945,13 +1036,14 @@ export function applyRemoteNode(node: ContentNode | null): void {
 /** Test seam — module state would otherwise leak between tests in a file. Registered below: a test no longer calls it itself. */
 export function __resetDraftStateForTests(): void {
   draftRevision++;
-  for (const d of open.values()) d.autosave.cancel();
+  for (const d of open.values()) { d.autosave.cancel(); compositionOver(d); }
   open.clear();
   subscribers.forEach(listeners => listeners.forEach(notify => notify()));
   overview = releaseOverview = undefined;
   remoteSkipped.clear();
   queuedDrafts = new Map();
   stopWatchingDrain?.(); stopWatchingDrain = null;
+  stopWatchingCards?.(); stopWatchingCards = null;
   bases.clear();
   sentText.clear();
   lastAcceptedBody.clear();

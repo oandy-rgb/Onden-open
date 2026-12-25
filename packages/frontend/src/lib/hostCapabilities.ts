@@ -28,6 +28,11 @@ export type HostKind =
 type HostCapability =
   /** Signing in, signing out, switching account. */
   | "accounts"
+  /** The notes are also on a server, so screens may say what a server keeps. The page's kind gives the answer until the
+   *  device's own backend says whether it joined one (declareServerLink). */
+  | "serverCopy"
+  /** The page can be pointed at another server (Settings › 帳號 › 伺服器位址), joined to one or not. */
+  | "changeServer"
   /** Other people: members, invites, sharing a space. */
   | "members"
   /** The workspace waits for the read-membership check (lib/data/syncEngine.ts, AppState.membershipGated). The check
@@ -63,11 +68,11 @@ type HostCapability =
 
 // `keepsSavesHere` here is what the kind allows; hostCan also asks the storage promise (declareStorageKept).
 const CAN: Record<HostKind, Record<HostCapability, boolean>> = {
-  server: { backendHere: false, accounts: true, members: true, membershipCheck: true, deviceSync: false, worksOffline: true, keepsSavesHere: false, managePeople: true, publishing: true, browserDownloads: true, liveEditing: true },
+  server: { backendHere: false, accounts: true, serverCopy: true, changeServer: true, members: true, membershipCheck: true, deviceSync: false, worksOffline: true, keepsSavesHere: false, managePeople: true, publishing: true, browserDownloads: true, liveEditing: true },
   // One person, one copy of the notes, no server to ask who else may read them.
-  localTrial: { backendHere: true, accounts: false, members: false, membershipCheck: false, deviceSync: false, worksOffline: true, keepsSavesHere: false, managePeople: false, publishing: false, browserDownloads: false, liveEditing: false },
+  localTrial: { backendHere: true, accounts: false, serverCopy: false, changeServer: false, members: false, membershipCheck: false, deviceSync: false, worksOffline: true, keepsSavesHere: false, managePeople: false, publishing: false, browserDownloads: false, liveEditing: false },
   // The people are the server's (they arrive with the notes); there is no page copy for the membership check to compare.
-  localNode: { backendHere: true, accounts: true, members: true, membershipCheck: false, deviceSync: true, worksOffline: true, keepsSavesHere: true, managePeople: false, publishing: false, browserDownloads: false, liveEditing: false },
+  localNode: { backendHere: true, accounts: true, serverCopy: true, changeServer: true, members: true, membershipCheck: false, deviceSync: true, worksOffline: true, keepsSavesHere: true, managePeople: false, publishing: false, browserDownloads: false, liveEditing: false },
 };
 
 let declared: HostKind | null = null;
@@ -93,6 +98,21 @@ export function hostHubUrl(): string | null {
   return hostKind() === "localNode" ? hub : null;
 }
 
+/** A device's page (the desktop app, the browser version) talks to its own backend: whether the notes are on a server too,
+ *  as that backend last answered (lib/data/peerPairing.ts). Until it answers, the page's kind says. */
+let serverLinked: boolean | null = null;
+const linkListeners = new Set<() => void>();
+export function declareServerLink(linked: boolean): void {
+  if (serverLinked === linked) return;
+  serverLinked = linked;
+  for (const listener of linkListeners) listener();
+}
+/** Told when the answer changes, for a screen already open (useSyncExternalStore). */
+export function subscribeServerLink(listener: () => void): () => void {
+  linkListeners.add(listener);
+  return () => { linkListeners.delete(listener); };
+}
+
 /** The shell, with the browser's answer to navigator.storage.persist(), before it mounts the app (BrowserAppShell.tsx). Fixed for
  *  the page like its kind: a later answer changes nothing (a promise given after the app read "not kept" is the next page's). */
 export function declareStorageKept(answer: boolean | null): void {
@@ -107,8 +127,9 @@ export function hostKind(): HostKind {
 /** Whether this environment has `capability`. */
 export function hostCan(capability: HostCapability): boolean {
   if (capability === "keepsSavesHere") return CAN[hostKind()].keepsSavesHere && storageKept === true;
+  if (capability === "serverCopy" && serverLinked !== null) return serverLinked;
   return CAN[hostKind()][capability];
 }
 
 // Production never forgets the declaration (another kind is another page load); a test starts from a page with a server.
-registerModuleState({ name: "hostCapabilities", scope: "page", clear: () => { declared = null; hub = null; storageKept = undefined; } });
+registerModuleState({ name: "hostCapabilities", scope: "page", clear: () => { declared = null; hub = null; storageKept = undefined; serverLinked = null; } });

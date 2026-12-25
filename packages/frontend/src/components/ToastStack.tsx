@@ -70,7 +70,7 @@ function ToastItem({ toast }: { toast: Toast }) {
       <span className="toast-icon" aria-hidden="true">{toast.working ? "…" : KIND_ICON[toast.kind]}</span>
       <span className="toast-message">{toast.message}</span>
       {toast.action && (
-        <Pressable type="button" className="toast-action" onClick={toast.action.onClick}>{toast.action.label}</Pressable>
+        <Pressable type="button" className="toast-action" onClick={() => { dismissToast(toast.id); toast.action!.onClick(); }}>{toast.action.label}</Pressable>
       )}
       <Pressable
         type="button"

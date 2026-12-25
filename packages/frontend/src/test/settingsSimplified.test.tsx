@@ -254,6 +254,8 @@ describe("the list", () => {
   it("every page and row is translated for the owner: no English left in the list", () => {
     for (const tab of TABS) expect(ZH_TW[tab.label], tab.label).toBeTruthy();
     expect(ZH_TW["Writing"]).toBe("書寫");
+    // Help texts send people to a page by its name: the page that was 「你的資料」 is 「資料與備份」.
+    expect(Object.entries(ZH_TW).filter((pair) => pair.some((s) => /Settings › Your data|設定 › 你的資料/.test(s)))).toEqual([]);
     expect(ZH_TW["Language and time"]).toBe("語言與時間");
     expect(ZH_TW["Data and backup"]).toBe("資料與備份");
     expect(ZH_TW["About Onden"]).toBe("關於 Onden");

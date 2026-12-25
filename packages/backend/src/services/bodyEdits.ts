@@ -43,6 +43,9 @@ type BodyEditFacts = {
   basedOn?: string;
   /** The text the writer sent, when the server merged it with newer text and stored the result (services/nodeUpdate.ts); default `stored`. */
   intended?: string;
+  /** The write replaced another text than the one the writer started from: the server merged it, also when the writer's text won whole and is what is
+   *  stored. The row names one of the two parents, so it says `merged` and nothing is replayed through it (services/bodyLineage.ts). */
+  overNewer?: boolean;
   /** The editor's ChangeSet for this save, unverified: used only if it turns the text it was based on into the text it sent. */
   bodyChange?: EditorBodyChange;
   /** A system job's write (spine/systemJobs.ts): its worked-out edits are marked `system`. */
@@ -102,7 +105,8 @@ function editOf(f: BodyEditFacts, parentText: string, target: string, writersOwn
   let source: Row["source"] = typed ? "typed" : worked;
   if (applyBodyEditOps(parentText, ops) !== to) { ops = deriveBodyEditOps(parentText, to); source = worked; }
   if (applyBodyEditOps(parentText, ops) !== to) return null;
-  return { ops, source, lands: to === target ? "exact" : "merged" };
+  // only the stored text's version is the merge's: the writer's own text, when it is a version too, is just what was made on the base
+  return { ops, source, lands: to === target && !(writersOwn && f.overNewer && target === f.stored) ? "exact" : "merged" };
 }
 
 /** The text the version is based on: what the writer said it started from, else what the note held. */

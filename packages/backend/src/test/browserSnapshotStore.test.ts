@@ -6,7 +6,7 @@ import "fake-indexeddb/auto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { applyChange, decodeChanges, encodeChange, readTar, tarParts, treeEntries, type FileChange, type FileTree } from "../browser/fileFormats.js";
-import { createIndexedDbStore, createOpfsStore, imageDue } from "../browser/snapshotStore.js";
+import { createIndexedDbStore, createOpfsStore, imageDue, type StoreDirectory } from "../browser/snapshotStore.js";
 import { copyForDownload, savedTree } from "../browser/databaseFiles.js";
 import { CrashingDisk, Crashed } from "./helpers/crashingDisk.js";
 import { makeRng } from "./helpers/distSim/rng.js";
@@ -140,6 +140,57 @@ describe("OPFS store", () => {
     await store.clear();
     expect(await (await createOpfsStore(disk.directory(rng))).read()).toBeUndefined();
   });
+});
+
+/** `directory`, and from `full = true` on a browser with no room left: no new file, and a write that would make a file longer stores nothing; `saysSo` false is what Chromium 148
+ *  does (the write answers the full count, the flush no error), true is the error the standard asks for. */
+function runsOutOfRoom(directory: StoreDirectory, saysSo: boolean): StoreDirectory & { full: boolean } {
+  const full = () => new DOMException("full", "QuotaExceededError");
+  const disk = {
+    ...directory,
+    full: false,
+    async getFileHandle(name: string, options?: { create?: boolean }) {
+      if (!disk.full) return directory.getFileHandle(name, options);
+      const file = await directory.getFileHandle(name).catch((error: unknown) => { throw options?.create ? full() : error; });
+      return {
+        getFile: () => file.getFile(),
+        async createSyncAccessHandle() {
+          const handle = await file.createSyncAccessHandle();
+          return {
+            ...handle,
+            write(data: Uint8Array, where: { at: number }) {
+              if (where.at + data.byteLength <= handle.getSize()) return handle.write(data, where);
+              if (saysSo) throw full();
+              return data.byteLength;
+            },
+          };
+        },
+      };
+    },
+  };
+  return disk;
+}
+
+describe("a browser with no room left", () => {
+  const first = tree([["/a", bytes(64)]]);
+  const edit = change([{ path: "/a", size: 64, full: false, chunks: [{ at: 0, data: bytes(1, 9) }] }]);
+
+  for (const saysSo of [true, false]) {
+    it(`fails a save it did not store, and keeps the copy before it (${saysSo ? "the write fails" : "the write is called done"})`, async () => {
+      const directory = new CrashingDisk().directory(rng);
+      const disk = runsOutOfRoom(directory, saysSo);
+      const store = await createOpfsStore(disk);
+      await store.writeImage(image(first), meta(1));
+      disk.full = true;
+      await expect(store.appendChange(edit, meta(2))).rejects.toMatchObject({ name: "QuotaExceededError" });
+      expect(store.sizes().broken).toBe(true);
+      await expect(store.writeImage(image(tree([["/a", bytes(64, 9)]])), meta(2))).rejects.toMatchObject({ name: "QuotaExceededError" });
+      // With room again, the copy from before both is what opens.
+      const saved = await (await createOpfsStore(directory)).read();
+      expect(saved).toMatchObject({ changes: [], meta: meta(1) });
+      expect(asText(await savedTree(saved!))).toEqual(asText(first));
+    });
+  }
 });
 
 describe("IndexedDB store", () => {

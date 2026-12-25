@@ -87,6 +87,7 @@ PGlite 開機時另外 `CREATE EXTENSION vector, pgcrypto, pg_trgm`。每支遷�
 **不足的地方**（測試明確釘住，不默默放寬）：
 
 - 兩個流程交錯時，後一個會讓前一個讀到它的值（測試「overlapping flows」）。例：請求 A 在 await 中，背景工作 B 啟動並進入自己的 `run()`，A 恢復後 `getStore()` 回 B 的交易。所以瀏覽器宿主**不可以**讓背景工作（`setInterval`、outbox、`startDispatcherCatchup`）在請求處理中途自己開跑；要把它們也送進同一個佇列，或只在佇列空閒時啟動。
+- 請求裡要放著繼續做的工作（還原、外部效果的第一次傳送、晚一步的衍生更新）一律用 `backgroundJobs.ts` 的 `startAfterRequest`，不自己 `void`。Node 立刻開始；瀏覽器主機收著，等請求最後一個交易結束，才在同一個佇列工作裡一個一個做（`browser/hostQueue.ts`）。還沒走這個入口的：API 模式的 agent 執行與即時共編的存檔（瀏覽器版沒有金鑰、也沒有多人），以及公開網站的搜尋資料包（瀏覽器版不供應網站）。
 - 請求回應「之後」才跑的工作：Node 的 ALS 會讓 `setTimeout` 回呼仍拿到原上下文；堆疊版拿不到（測試「a timer started inside run()」）。逐項看後端這類工作：
   - **after-commit hooks**（`txHooks`）：在 `withTxHookScope` 內，於 `storage.run()` 結束後同步執行，不依賴上下文延續，兩種 provider 行為相同。
   - **hook 裡的 fire-and-forget**（`notifyChanged`、`drainOutbox` 的即時觸發）：hooks 在 `withTransaction` 的 COMMIT 之後、呼叫者自己的上下文裡執行（已在交易的 `run()` 之外），所以兩種 provider 看到的都是「不在交易裡」，走 `pool`；行為相同。

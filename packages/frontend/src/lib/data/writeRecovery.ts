@@ -1,12 +1,15 @@
+import { registerModuleState } from "../moduleState";
 import { PREFS, getPref, prefsAvailable, removePref, setPref } from "../prefs";
 import type { OfflineQueueFailedDetail, WriteMethod } from "./writeQueue";
 import { onPageHide, warnBeforeLeaving } from "../pageHide";
 import { onAppResume } from "../appResume";
 import { randomUUID } from "../uuid";
+import { t } from "../i18n";
+import { untitledTitle } from "../noteLabel";
 import { getRejectedWrites, rejectPendingWrite, storeRejectedWrite, dismissRejectedWrite, type RejectedWrite, type PendingWrite } from "../localDb";
 import { WriteStorageError, markRecoveryEntryShown } from "./writeErrors";
 import { targetIds, targetsEntity, type WriteTarget } from "../pendingWriteTargets";
-import { noteSizeProblem } from "@onden/markdown";
+import { carriedBy, type Fate, type Words } from "./cardFate";
 import { hostCan } from "../hostCapabilities";
 import { parseFields, routeOf } from "./patchedBody";
 import { rememberAnsweredBodyVersion, withBaseVersion } from "./bodyVersions";
@@ -317,6 +320,7 @@ export async function preserveRejectedWrite(write: PendingWrite, reason: string)
   let row: RejectedWrite;
   try { row = await rejectPendingWrite(write, reason); }
   catch (cause) { throw new WriteStorageError(cause); }
+  carried.delete(`rejected:${row.id}`); // a row id can come back after its row was removed
   await keepOnlyNewest(row);
   queuedToRecovery++;
 }
@@ -388,6 +392,26 @@ export async function preserveDirectRejection(request: OfflineQueueFailedDetail 
   await keepOnlyNewest(row);
 }
 
+/** Words typed for a note that does not have them (lib/typingHold): a recovery copy of their own, as its title. Stored
+ *  in browser storage before this returns (the page may be on its way out). A refused create's own copy, when it holds
+ *  only the app's placeholder title, is replaced by this one. `drop` removes this copy. */
+export function keepNewNoteWords(words: string, why: "refused" | "left"): { saved: Promise<void>; drop(): Promise<void> } {
+  const body = JSON.stringify({ title: words });
+  const empty = why === "refused" ? getRecoveryWrites().find((write) => write.method === "POST" && write.path === "/api/nodes"
+    && write.rejection !== undefined && write.text === untitledTitle()) : undefined;
+  const reason = empty?.rejection ?? (why === "refused" ? t("This change was rejected") : t("Typed before the new note opened"));
+  const saved = preserveDirectRejection({ method: "POST", path: "/api/nodes", body, idemKey: randomUUID() }, reason)
+    .then(() => (empty ? removeRecoveryWrite(empty.id) : undefined));
+  return {
+    saved,
+    async drop() {
+      await saved.catch(() => {}); // reported by the caller
+      const mine = getRecoveryWrites().find((write) => write.path === "/api/nodes" && write.body === body && write.rejection === reason);
+      if (mine) await removeRecoveryWrite(mine.id);
+    },
+  };
+}
+
 /** Keeps `writes` in memory, and in browser storage when it takes them: true when it did. */
 function persist(writes: LostWrite[]): boolean {
   getUnconfirmedWrites();
@@ -434,17 +458,98 @@ export async function removeRecoveryWrite(id: string): Promise<void> {
   persist(getUnconfirmedWrites().filter((write) => write.id !== id));
 }
 
-/** A save of this note text was accepted (by the server or the durable queue): a refused copy of the same text is
- *  resolved, not still lost. The text must be identical; the refused title counts as resolved when it is the one
- *  saved now or one the app itself refuses (the person shortened it). Anything else stays for the person to discard.
- *  A failed removal leaves the entry (a copy too many beats one too few) and never changes the save's outcome. */
-export async function settleRefusedNoteText(nodeId: string, saved: { markdown: string; title: string }): Promise<void> {
-  for (const write of getRecoveryWrites()) {
-    const held = write.noteText;
-    if (write.rejection === undefined || !held || held.markdown !== saved.markdown || !targetsEntity(write, "node", nodeId)) continue;
-    if (held.title !== undefined && held.title !== saved.title && !noteSizeProblem({ title: held.title })) continue;
-    try { await removeRecoveryWrite(write.id); } catch { /* stays listed */ }
+/** The words one stored request of a note carries, and the text they were typed on: a base the server never had
+ *  (another refused save's text) is followed back (withoutRefusedBase). */
+function wordsOf(request: { method: string; path: string; body: string | null }): Words {
+  const own = parseFields(request.body);
+  const traced = parseFields(withoutRefusedBase(request).body);
+  const text = (value: unknown) => typeof value === "string" ? value : undefined;
+  return { base: text(traced?.base_markdown), markdown: text(own?.markdown), title: text(own?.title) };
+}
+
+/** Whether an accepted save carried a card's words (cardFate.ts): "there" only when it carried every stored request the
+ *  card stands for. */
+function cardFate(write: LostWrite, sent: Words): Fate {
+  if (write.method !== "PATCH" || !NOTE_SAVE_PATH.test(write.path)) return "not";
+  const fates = (rejectedGroups.get(write.id) ?? [write]).map((request) => carriedBy(wordsOf(request), sent));
+  if (fates.every((fate) => fate === "there")) return "there";
+  return fates.some((fate) => fate !== "not") ? "partly" : "not";
+}
+
+/** Cards removed because an accepted save carried their words (not ones the person removed). */
+const carried = new Set<string>();
+
+/** Whether an accepted save carried the words of this card, which therefore went. */
+export function wasCarried(cardId: string): boolean { return carried.has(cardId); }
+registerModuleState({ name: "writeRecovery.carried", scope: "page", clear: () => carried.clear() });
+
+/** A list of request keys kept in `pref`; an unreadable one is empty. */
+function keysIn(pref: typeof PREFS.partlyCards | typeof PREFS.heldCardTexts): string[] {
+  try {
+    const keys: unknown = JSON.parse(getPref(pref) ?? "[]");
+    return Array.isArray(keys) ? keys.filter((key): key is string => typeof key === "string") : [];
+  } catch { return []; }
+}
+const partlyKeys = () => keysIn(PREFS.partlyCards);
+
+/** Whether a save the server took held some of this card's words, not all of them. Kept across reloads. */
+export function partlyInNote(write: LostWrite): boolean {
+  return !!write.idemKey && partlyKeys().includes(write.idemKey);
+}
+
+/** How many partly-held cards are remembered; the oldest are forgotten (the card stays, without the sentence). */
+const PARTLY_KEPT = 50;
+
+/** The server accepted a save of a note (`answer`: what it answered): every card whose words it carried goes. A failed removal leaves the card (a
+ *  copy too many beats one too few) and never changes the save's outcome. */
+async function settleNoteCards(request: { method: string; path: string; body: string | null }, answer: unknown): Promise<void> {
+  const sent = wordsOf(request), path = request.path;
+  if (sent.markdown === undefined && sent.title === undefined) return;
+  // All judged before any is removed: a card's base is traced through the other cards.
+  const judged = getRecoveryWrites().filter((write) => write.path === path).map((write) => ({ write, fate: cardFate(write, sent) }));
+  // After judging: the cards were judged on the bases they had when this save was made.
+  const answered = (answer as { markdown?: unknown } | null)?.markdown;
+  if (typeof answered === "string") rememberTextHeld(path, answered);
+  const partly = judged.flatMap(({ write, fate }) => fate === "partly" && write.idemKey && !partlyInNote(write) ? [write.idemKey] : []);
+  if (partly.length) {
+    setPref(PREFS.partlyCards, JSON.stringify([...partlyKeys(), ...partly].slice(-PARTLY_KEPT)));
+    snapshot = [...snapshot];
+    for (const listener of listeners) listener();
   }
+  const held = judged.flatMap(({ write, fate }) => fate === "there" ? [write] : []);
+  for (const write of held) {
+    // Marked before the removal tells the listeners.
+    carried.add(write.id);
+    try { await removeRecoveryWrite(write.id); } catch { carried.delete(write.id); /* stays listed */ }
+  }
+}
+
+/** How many refused requests whose text the server since took are remembered; the oldest are forgotten (a save made
+ *  on that text is then sent with the refused one's base again, as before). */
+const HELD_KEPT = 50;
+
+/** Whether the server has had the text of this refused request: it answered a later save of this device with exactly
+ *  that text. A card stays for its own reasons (cardFate.ts: a card too many beats one too few); this is the
+ *  other question, what a save made on that text goes with (withUnrefusedBase). Kept across reloads, by request key. */
+function textHeld(idemKey: string | null | undefined): boolean {
+  return !!idemKey && keysIn(PREFS.heldCardTexts).includes(idemKey);
+}
+
+/** The server answered a note save with `markdown`: every refused request of that note holding the same text is one
+ *  whose text the server has. What a save sent is not that: one whose base is its own text changes nothing. */
+function rememberTextHeld(path: string, markdown: string): void {
+  const kept = keysIn(PREFS.heldCardTexts);
+  const now = refusedSavesOf("PATCH", path).flatMap(({ idemKey, body }) =>
+    idemKey && !kept.includes(idemKey) && parseFields(body)?.markdown === markdown ? [idemKey] : []);
+  if (now.length) setPref(PREFS.heldCardTexts, JSON.stringify([...kept, ...now].slice(-HELD_KEPT)));
+}
+
+/** Every refused request of `method` at `path` this device keeps: the stored rows and the copies not stored yet. */
+function refusedSavesOf(method: string, path: string): { idemKey?: string | null; body: string | null }[] {
+  return [
+    ...rejectedRows.filter((row) => row.method === method && row.path === path).map((row) => ({ idemKey: row.idem_key, body: row.body })),
+    ...getUnconfirmedWrites().filter((entry) => entry.rejection !== undefined && entry.method === method && entry.path === path),
+  ];
 }
 
 /** The merge base a save is sent with: a note's text (`base_markdown`) or an attribute's value — a drawing, a page
@@ -474,9 +579,10 @@ function withUnrefusedBase<R extends { method: string; path: string; body: strin
   // earlier save of that same value was refused (refused, then accepted later; an erase made from it must stay an erase).
   if (request.method === "PUT" && acceptedValues.get(request.path) === fields[merged.base]) return request;
   // A refused save of the same thing: the same request path (one note, one attribute of one note).
+  // One whose text the server since took is not followed: that text is one it holds.
   const refusedBase = new Map<string, string>();
-  for (const write of [...rejectedRows, ...getUnconfirmedWrites().filter((entry) => entry.rejection !== undefined)]) {
-    if (write.method !== request.method || write.path !== request.path) continue;
+  for (const write of refusedSavesOf(request.method, request.path)) {
+    if (textHeld(write.idemKey)) continue;
     const refused = parseFields(write.body);
     const value = refused?.[merged.value], base = refused?.[merged.base];
     if (typeof value === "string" && typeof base === "string" && value !== base && !refusedBase.has(value)) refusedBase.set(value, base);
@@ -500,14 +606,15 @@ const acceptedValues = new Map<string, string>();
 
 /** The server accepted a save (`answer`: what it answered). Its value is one the server holds, so withoutRefusedBase
  *  never replaces a base equal to it; and an attribute's refused copy of exactly that value is resolved, not lost
- *  (as a note's refused text is by settleRefusedNoteText): it leaves recovery, so after a reload it is not read as
+ *  (as a note's card is by settleNoteCards): it leaves recovery, so after a reload it is not read as
  *  "a value the server never had" either. A failed removal leaves the entry (a copy too many beats one too few).
  *  Never throws: the save stays accepted whatever happens here. */
-export async function settleAcceptedSave(request: { method: string; path: string }, answer: unknown): Promise<void> {
+export async function settleAcceptedSave(request: { method: string; path: string; body: string | null }, answer: unknown): Promise<void> {
   // a note save's answer says which version of the note's text it holds: the next save made on that text names it
   rememberAnsweredBodyVersion(request, answer);
-  // Attributes only: a note's refused text has its own rule (settleRefusedNoteText: the title counts too), and its
-  // answer is the whole note, whose text a later save may not be made from as it is.
+  // Cards go by what was sent, not by the answer (cardFate.ts).
+  if (request.method === "PATCH" && NOTE_SAVE_PATH.test(request.path)) await settleNoteCards(request, answer);
+  // Attributes only: a note's answer is the whole note, whose text a later save may not be made from as it is.
   const value = request.method === "PUT" ? (answer as { value?: unknown } | null)?.value : undefined;
   if (typeof value !== "string") return;
   acceptedValues.set(request.path, value);

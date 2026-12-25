@@ -1,0 +1,488 @@
+// Two or more real tabs of a shared note for the tests: each in its own module registry (the session, the draft, the
+// hand-back), against the real server room (backend modules/collab/room.ts) and the real merge the save uses; only the
+// network between them is this file's. A tab can be cut off, frozen as the system stops a background one, closed or killed.
+import { AsyncLocalStorage } from "node:async_hooks";
+import { ChangeSet, Compartment, EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import type { CollabFrame } from "@onden/contract";
+import { afterEach, beforeEach, expect, vi } from "vitest";
+import { Room, collabWork, type RoomStore } from "../../../../backend/src/modules/collab/room";
+import { mergeBody } from "../../../../backend/src/services/eventLog/bodyMergeMoves";
+import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
+
+/** Versions kept in the recovery panel (a refused or unmatched save). */
+export const keptVersions: { markdown: string }[] = [];
+/** Lines both writers changed: the save keeps the writer's and asks the person about the other (not the recovery panel). */
+export const conflicted: { markdown: string }[] = [];
+/** Every notice any page showed. */
+export const told: string[] = [];
+vi.mock("../../lib/localDb", () => ({
+  getPendingWrites: vi.fn(async () => []),
+  addPendingWrite: vi.fn(async () => null),
+  upsertNode: vi.fn(async () => null),
+  flushLocalDbSync: vi.fn(async () => {}),
+  getRejectedWrites: vi.fn(async () => []),
+  dismissRejectedWrite: vi.fn(async () => {}),
+  storeRejectedWrite: vi.fn(async (write: { body: string }) => { keptVersions.push(JSON.parse(write.body) as { markdown: string }); return { id: keptVersions.length, ...write, rejection: "kept" }; }),
+}));
+
+const NOTE = "n";
+export const row = (markdown: string) => ({ id: NOTE, title: "T", slug: "t", markdown, source_type: "manual" as const, node_type: "content" as const });
+const offline = () => Object.assign(new TypeError("offline"), { collab: "offline" as const });
+
+/** The server: the note, its room, and the rooms that closed idle. */
+export class NoteServer {
+  body = "start\n";
+  private event = 1;
+  room: Room | null = null;
+  private retired: Room[] = [];
+  /** The room's own save timers. */
+  timing = { idleFlushMs: 1500, maxFlushMs: 5000 };
+  private store: RoomStore = { write: async ({ base, text }) => ({ markdown: this.save(text, base), eventId: String(++this.event) }) };
+
+  save(text: string, base: string): string {
+    const { merged, conflicts } = mergeBody(base, text, this.body);
+    // lines both changed: the real save keeps the writer's and puts the other's in the inbox, where the person is asked
+    for (const c of conflicts) conflicted.push({ markdown: c.current });
+    return (this.body = merged);
+  }
+  /** An ordinary PATCH from a page: the room hears of it, as announceBodyCommitted tells it. */
+  async patch(text: string, base: string): Promise<string> {
+    const before = this.body;
+    this.save(text, base);
+    if (this.body !== before) await this.room?.external(this.body, String(++this.event));
+    return this.body;
+  }
+  open(): Room {
+    if (!this.room || this.room.isClosed) this.room = new Room(NOTE, this.body, String(this.event), this.store, this.timing);
+    return this.room;
+  }
+  async handBack(clientId: string, version: number, changes: unknown[]): Promise<boolean> {
+    const room = this.room?.authorOf(clientId) ? this.room : this.retired.find((r) => r.authorOf(clientId));
+    if (!room) return false;
+    const stored = await room.handBack(clientId, version, changes.map((c) => ChangeSet.fromJSON(c)));
+    // a closed room's save is heard by the open one, as announceBodyCommitted tells it
+    if (room !== this.room) await this.room?.external(this.body, String(++this.event));
+    return stored;
+  }
+  async closeIdle(): Promise<void> {
+    const room = this.room;
+    if (!room || room.size > 0) return;
+    await room.flush();
+    if (room.hasPendingEdits() || room.size > 0 || this.room !== room) return;
+    room.close("idle"); this.retired.push(room); this.room = null;
+  }
+  /** `stored`: a stop signal, the rooms store first; otherwise a crash. Either way no room remembers anything after it. */
+  async restart(stored: boolean): Promise<void> {
+    if (stored) await this.room?.flush();
+    this.room?.close("replaced");
+    this.room = null; this.retired = [];
+  }
+}
+
+/** Long enough for a taken-up record to reach the server. */
+const TAKE_UP_MS = 520;
+
+/** Which tab is running now: what it sets going (timers, answers, frames) is its own, and stops while it is frozen. */
+const running = new AsyncLocalStorage<Page>();
+const restore: (() => void)[] = [];
+function timersPerPage(): void {
+  const set = globalThis.setTimeout;
+  vi.stubGlobal("setTimeout", (fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    const page = running.getStore();
+    return set(() => (page ? page.run(() => fn(...args)) : fn(...args)), ms);
+  });
+  // the window and document are shared by the test's tabs: a page event reaches only the tabs that are not stopped, and a
+  // closed tab's listeners go with it
+  for (const target of [window, document] as EventTarget[]) {
+    const add = target.addEventListener.bind(target);
+    const remove = target.removeEventListener.bind(target);
+    type Listener = EventListenerOrEventListenerObject | null;
+    // (assigned, not spied: a spy keeps every call's arguments, and with them every closed tab's modules)
+    restore.push(() => { target.addEventListener = add; target.removeEventListener = remove; });
+    target.addEventListener = (type: string, listener: Listener, options?: AddEventListenerOptions | boolean) => {
+      const page = running.getStore();
+      if (!page || typeof listener !== "function") return add(type, listener, options);
+      const own = (event: Event) => { if (!page.frozen) running.run(page, () => listener.call(target, event)); };
+      page.listeners.push({ target, type, listener, own, remove: () => remove(type, own, options) });
+      add(type, own, options);
+    };
+    target.removeEventListener = (type: string, listener: Listener, options?: EventListenerOptions | boolean) => {
+      const own = running.getStore()?.listeners.find((l) => l.target === target && l.type === type && l.listener === listener)?.own;
+      remove(type, own ?? listener!, options);
+    };
+  }
+}
+
+/** When the next request dies: before the server sees it, or after, with the answer lost. */
+type Cut = "none" | "before" | "after";
+
+/** Every tab of the running test: closed when it ends. */
+export const pages: Page[] = [];
+export const setTabs = (...list: Page[]) => { pages.splice(0, pages.length, ...list); };
+/** One tab. `reload` gives it a fresh module registry over the same account storage, as a reload does. */
+export class Page {
+  dead = false;
+  online = true;
+  /** The sign-in ran out (or another tab signed in as someone else): every request is answered 401, and an ordinary save waits
+   *  in the queue until the person signs in again (`reconnect`). */
+  signedOut = false;
+  /** How long the server takes to answer a hand-back. */
+  handBackDelayMs = 0;
+  cut: Cut = "none";
+  private frames: ((frame: CollabFrame) => void) | null = null;
+  private down: (() => void) | null = null;
+  private session: import("../../modules/collab/session").CollabSession | null = null;
+  private view!: EditorView;
+  /** Ordinary saves made while offline: the durable queue, which survives a reload. */
+  queue: { text: string; base: string }[] = [];
+  ended: string[] = [];
+  /** At each send to the room: the editor's text, and the text of this editor's record on this device at that moment. */
+  sent: { text: string; record: string | null }[] = [];
+  private m!: Awaited<ReturnType<typeof load>>;
+  private api: ReturnType<typeof vi.fn> | null = null;
+  /** A tab the system stopped in the background (SIGSTOP, a phone saving battery): none of its code runs, so no timer
+   *  fires, no answer or frame reaches it and it writes nothing to storage, until `wake`. */
+  frozen = false;
+  private parked: (() => void)[] = [];
+  listeners: { target: EventTarget; type: string; listener: unknown; own: EventListener; remove: () => void }[] = [];
+
+  /** Runs `work` as this tab's, or holds it until the tab wakes. */
+  run(work: () => void): void {
+    if (this.frozen) this.parked.push(work);
+    else running.run(this, work);
+  }
+
+  /** `value`, once this tab is awake. */
+  private awake<T>(value: T): Promise<T> {
+    return new Promise((resolve) => this.run(() => resolve(value)));
+  }
+
+  async freeze(): Promise<void> {
+    if (this.frozen) return;
+    // (what the ordinary editor holds is on the device already, lib/data/draftJournal.ts)
+    if (!this.session && !["saved", "queued"].includes(this.m.store.getAppState().saveStatus)) await running.run(this, () => this.m.draft.flushPendingSave());
+    this.frozen = true;
+  }
+
+  wake(): void {
+    if (!this.frozen) return;
+    this.frozen = false;
+    for (const work of this.parked.splice(0)) this.run(work);
+  }
+
+  /** `user`: whose account the tab is signed in to (a second tab of one person shares the first one's storage). */
+  constructor(readonly name: string, private readonly server: NoteServer, readonly user = name) {}
+
+  async load(): Promise<void> { await running.run(this, () => this.boot()); }
+
+  private async boot(): Promise<void> {
+    vi.resetModules();
+    // each tab its own request function (a module mocked once would be shared by every registry)
+    const api = vi.fn();
+    this.api = api;
+    vi.doMock("../../lib/api", async (original) => ({ ...await original<typeof import("../../lib/api")>(), api }));
+    const m = await load();
+    this.m = m;
+    this.dead = false;
+    m.account.bindAccountStorage(`user-${this.user}`, "");
+    m.store.resetAppState({ data: { ...m.api.noWorkspaceData, nodes: [row(this.server.body)] }, selectedId: NOTE, online: true });
+    m.draft.resetDraftForNode(row(this.server.body));
+    let seen = 0;
+    m.store.subscribeApp(() => {
+      const toasts = m.store.getAppState().toasts;
+      for (const toast of toasts.slice(Math.min(seen, toasts.length))) told.push(toast.message);
+      seen = toasts.length;
+    });
+    api.mockImplementation((path: string, init?: RequestInit) => this.request(m, path, init).then((answer) => this.awake(answer), async (error) => { throw await this.awake(error); }));
+  }
+
+  private async request(m: Page["m"], path: string, init?: RequestInit): Promise<unknown> {
+    if (this.dead || m !== this.m) return new Promise(() => {});
+    const body = JSON.parse(String(init?.body ?? "{}")) as { markdown?: string; base_markdown?: string; client_id: string; version: number; updates: { changes: unknown }[] };
+    if (this.signedOut && this.online) {
+      if (init?.method !== undefined && body.markdown !== undefined) { this.queue.push({ text: body.markdown, base: body.base_markdown! }); return row(body.markdown); }
+      throw new m.api.ApiError(401, JSON.stringify({ error: "unauthorized" }));
+    }
+    const through = async <T>(work: () => Promise<T> | T): Promise<T> => {
+      if (!this.online || this.cut === "before") throw offline();
+      const answer = await work();
+      if (this.cut === "after") throw offline();
+      return answer;
+    };
+    if (path.endsWith("/handback")) return through(async () => {
+      if (this.handBackDelayMs) await new Promise((resolve) => setTimeout(resolve, this.handBackDelayMs));
+      // the route reads at most this many (routes.ts handBackBody): past it the server answers 400 and places nothing
+      if (body.updates.length > HANDBACK_MAX_UPDATES) throw new m.api.ApiError(400, JSON.stringify({ error: "invalid_body" }));
+      return { stored: await this.server.handBack(body.client_id, body.version, body.updates.map((u) => u.changes)) };
+    });
+    if (init?.method === undefined) return through(() => row(this.server.body));
+    // the ordinary save: offline it waits in the queue, which the page counts as kept
+    if (body.markdown === undefined) return row(this.server.body);
+    if (!this.online) { this.queue.push({ text: body.markdown, base: body.base_markdown! }); return row(body.markdown); }
+    return row(await this.server.patch(body.markdown, body.base_markdown!));
+  }
+
+  private transport(m: Page["m"]): import("../../modules/collab/session").CollabTransport {
+    const gate = async <T>(work: () => Promise<T> | T): Promise<T> => {
+      if (this.dead || m !== this.m) return new Promise<T>(() => {});
+      if (!this.online || this.cut === "before") throw offline();
+      const answer = await work();
+      if (this.cut === "after") throw await this.awake(offline());
+      return this.awake(answer);
+    };
+    let room: Room;
+    return {
+      join: () => gate(() => {
+        room = this.server.open();
+        const joined = room.join({ actorId: this.name, name: this.name }, true, () => {});
+        return { client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: true, participants: joined.participants };
+      }),
+      send: (_n, clientId, version, changes, key) => gate(() => {
+        this.sent.push({ text: this.view.state.doc.toString(), record: m.leave.leftRecords.entries().find(([, r]) => r.clientId === clientId)?.[1].text ?? null });
+        if (room.isClosed) throw Object.assign(new Error("closed"), { collab: "behind" });
+        const r = room.submit(clientId, version, changes.map((c) => ChangeSet.fromJSON(c)), key);
+        if (!r.ok) throw Object.assign(new Error(r.reason), { collab: "behind" });
+        return { version: r.version };
+      }),
+      cursor: async () => ({ placed: true }),
+      leave: (_n, clientId) => { if (this.online && !this.dead) room.leave(clientId); },
+      openStream: (_n, clientId, since, handlers) => {
+        this.down = handlers.down;
+        // frames arrive only while the connection holds; a broken stream stays broken (the session ends itself)
+        const push = (frame: CollabFrame) => { this.run(() => { if (this.online && !this.dead && this.frames === push) handlers.frame(frame); }); };
+        this.frames = push;
+        room.attach(clientId, push);
+        const missed = room.engine.since(since) ?? [];
+        if (missed.length) push({ kind: "updates", from: since, updates: missed.map((u) => ({ client_id: u.clientID, changes: u.changes.toJSON() })) });
+        return () => { if (this.frames === push) this.frames = null; };
+      },
+      newBatchKey: () => m.uuid.randomUUID(),
+      failure: (error) => (error as { collab?: "behind" }).collab ?? "offline",
+    };
+  }
+
+  get inRoom(): boolean { return this.session !== null; }
+  get text(): string { return this.m.store.getAppState().overviewDraft; }
+
+  /** Opens the note: what was left behind goes first, then the room. */
+  async open(): Promise<void> { if (!this.frozen) await running.run(this, () => this.visit()); }
+
+  private async visit(): Promise<void> {
+    const m = this.m;
+    void m.hold.resumeLeftRooms?.().catch(() => {});
+    await vi.advanceTimersByTimeAsync(TAKE_UP_MS);
+    if (!this.online || this.session) return;
+    await m.draft.flushPendingSave();
+    await vi.advanceTimersByTimeAsync(20);
+    const slot = new Compartment();
+    this.view?.destroy();
+    this.view = new EditorView({ state: EditorState.create({ doc: this.text, extensions: [
+      slot.of([]),
+      EditorView.updateListener.of((u) => { if (u.docChanged && m === this.m) m.draft.typeIntoDraft(NOTE, { markdown: u.state.doc.toString() }); }),
+    ] }) });
+    const view = this.view;
+    const session = new m.session.CollabSession({
+      noteId: NOTE, host: { view: () => view, attach: (ext) => view.dispatch({ effects: slot.reconfigure(ext ?? []) }) },
+      engine: m.engine.collabEngineA, transport: this.transport(m), hold: m.hold.holdNoteForRoom, onOthers() {},
+      onEnd: (reason) => { this.ended.push(reason); if (this.session === session) this.session = null; },
+      timing: { sendDebounceMs: 100, resendMs: 500, cursorMs: 100, troubleMs: 2000, silenceMs: 60_000, settleMs: 1000 },
+    });
+    this.session = session;
+    if (await session.start() !== "joined" && this.session === session) this.session = null;
+  }
+
+  /** Puts a line of its own before line `where`. */
+  type(line: string, where: number): void { if (!this.frozen) running.run(this, () => this.insert(line, where)); }
+
+  private insert(line: string, where: number): void {
+    const at = (text: string) => { const lines = text.split("\n"); return lines.slice(0, where % lines.length).reduce((n, l) => n + l.length + 1, 0); };
+    if (this.session) {
+      this.view.dispatch({ changes: { from: at(this.view.state.doc.toString()), insert: `${line}\n` }, userEvent: "input.type" });
+      return;
+    }
+    const text = this.text;
+    this.m.draft.typeIntoDraft(NOTE, { markdown: `${text.slice(0, at(text))}${line}\n${text.slice(at(text))}` });
+  }
+
+  /** An IME composition on a page no room holds: the editor keeps the text it had when it began (text from outside waits for
+   *  the composition's end, components/EditorNoteText), so what it writes is made on that text. Returns the person choosing
+   *  the word: it goes in where the phonetics stood. */
+  compose(where: number): (line: string) => void {
+    const owner = Symbol();
+    let before = "", at = 0;
+    const write = (word: string) => this.m.draft.typeIntoDraft(NOTE, { markdown: `${before.slice(0, at)}${word}${before.slice(at)}` });
+    running.run(this, () => {
+      before = this.text;
+      const lines = before.split("\n");
+      at = lines.slice(0, where % lines.length).reduce((n, l) => n + l.length + 1, 0);
+      this.m.draft.setEditorComposing(NOTE, true, owner);
+      write("ㄋㄧ\n");
+    });
+    return (line) => running.run(this, () => { write(`${line}\n`); this.m.draft.setEditorComposing(NOTE, false, owner); });
+  }
+
+  /** Rewrites a line typed before. */
+  correct(line: string, to: string): void { running.run(this, () => this.rewrite(line, to)); }
+
+  private rewrite(line: string, to: string): void {
+    const text = this.session ? this.view.state.doc.toString() : this.text;
+    const from = text.indexOf(line);
+    if (this.session) this.view.dispatch({ changes: { from, to: from + line.length, insert: to }, userEvent: "input.type" });
+    else this.m.draft.typeIntoDraft(NOTE, { markdown: text.slice(0, from) + to + text.slice(from + line.length) });
+  }
+
+  /** The person moves to another note, or closes the editor. */
+  leave(): void { if (!this.frozen) running.run(this, () => this.session?.stop()); }
+
+  disconnect(): void { this.online = false; this.run(() => this.down?.()); this.frames = null; }
+
+  async reconnect(): Promise<void> {
+    this.online = true; this.cut = "none"; this.signedOut = false;
+    for (const save of this.queue.splice(0)) await this.server.patch(save.text, save.base);
+  }
+
+  /** The tab is closed (no goodbye reaches anyone when offline) and the note opened again in a new one. `killed`: the
+   *  system took the tab (a crash, a phone reclaiming memory): no pagehide, so nothing is written on the way out. */
+  async reload(killed = false): Promise<void> {
+    await this.end(killed);
+    await this.load();
+  }
+
+  /** The tab goes: closed, or `killed` (no page event, nothing written on the way out). */
+  async end(killed: boolean): Promise<void> {
+    await vi.advanceTimersByTimeAsync(20);
+    if (!killed) window.dispatchEvent(new Event("pagehide"));
+    // what the draft had not handed to a save yet is on this device too (lib/data/draftJournal.ts): it is in the queue
+    const draft = this.m.store.getAppState();
+    if (!this.frozen && !this.session && !["saved", "queued"].includes(draft.saveStatus)) await running.run(this, () => this.m.draft.flushPendingSave());
+    await this.close();
+  }
+
+  /** What a page does when the person goes to another note: takes up what pages that are gone left (CollabBridge). */
+  async takeUpLeft(): Promise<void> {
+    if (!this.frozen) running.run(this, () => { void this.m.hold.resumeLeftRooms().catch(() => {}); });
+    await vi.advanceTimersByTimeAsync(TAKE_UP_MS);
+  }
+
+  async close(): Promise<void> {
+    // the tab is gone: nothing of it runs again (its timers are still the test's, so what they belong to is emptied)
+    this.dead = true; this.frames = null; this.frozen = false; this.parked = [];
+    (this.session as unknown as { quiet(): void } | null)?.quiet();
+    this.session = null;
+    await this.m.moduleState.clearModuleState("all");
+    for (const listener of this.listeners.splice(0)) listener.remove();
+    // (the test runner keeps every mock: emptied, it lets this tab's modules go)
+    this.api?.mockReset();
+  }
+
+  /** Whether this page would let the person sign out now (nothing of theirs only in memory or waiting on a room). */
+  exitReady(): Promise<boolean> { return this.m.draft.prepareEditorForExit(); }
+
+  /** What a later sync brings. */
+  sync(): void { if (this.online && !this.frozen) running.run(this, () => this.m.draft.applyRemoteNode(row(this.server.body))); }
+}
+
+async function load() {
+  return {
+    api: await import("../../lib/api"),
+    store: await import("../../lib/appStore"),
+    account: await import("../../lib/accountStorage"),
+    draft: await import("../../lib/data/draftActions"),
+    hold: await import("../../lib/data/draftRoomHold"),
+    leave: await import("../../lib/data/roomLeave"),
+    session: await import("../../modules/collab/session"),
+    engine: await import("../../modules/collab/engine"),
+    uuid: await import("../../lib/uuid"),
+    moduleState: await import("../../lib/moduleState"),
+  };
+}
+
+/** The clock, the storage and what was kept, fresh for each test; every tab closed after it. */
+export function eachTestStartsClean(): void {
+beforeEach(() => { vi.useFakeTimers(); timersPerPage(); localStorage.clear(); keptVersions.length = conflicted.length = told.length = 0; collabWork.clear(); });
+afterEach(async () => { for (const p of pages) await p.close(); setTabs(); for (const back of restore.splice(0)) back(); vi.useRealTimers(); });
+}
+
+export async function peopleOnNote(...names: string[]) {
+  const server = new NoteServer();
+  setTabs(...names.map((n) => new Page(n, server)));
+  for (const p of pages) { await p.load(); await p.open(); }
+  return { server, pages };
+}
+
+/** Everything comes back, and everything gets the time it needs. */
+export async function settle(server: NoteServer, all: Page[]): Promise<void> {
+  for (const p of all) await p.reconnect();
+  for (let round = 0; round < 3; round++) {
+    await vi.advanceTimersByTimeAsync(20_000);
+    for (const p of all) { p.leave(); await vi.advanceTimersByTimeAsync(10_000); }
+    await server.room?.flush();
+    for (const p of all) { p.sync(); await p.open(); }
+  }
+  await vi.advanceTimersByTimeAsync(20_000);
+  await server.room?.flush();
+  for (const p of all) p.sync();
+  await vi.advanceTimersByTimeAsync(100);
+}
+
+export const times = (text: string, line: string) => text.split(line).length - 1;
+
+/** The sentence a page shows when it keeps a version in the recovery panel instead of writing it (draftRoomHold finish). */
+const KEPT_NOTICE = "Some of what you typed could not be matched with the shared note. Nothing was overwritten: your version is kept here for you to copy.";
+
+/** A tab killed without a page event loses what it typed in its last moments: the device keeps typing a short while after the
+ *  key (draftRoomHold WRITE_EVERY_MS, as draftJournal does for the ordinary save), not on every key. Lines typed that close to a
+ *  kill may be missing (never doubled); everything else must be there. */
+export const UNKEPT_BEFORE_KILL_MS = 300 + 20;
+
+export function checkLines(server: NoteServer, all: Page[], typed: string[], label: string, mayVanish: ReadonlySet<string> = new Set()): { inKept: number; inConflict: number; vanished: number } {
+  let inKept = 0, inConflict = 0, vanished = 0;
+  for (const line of typed) {
+    const n = times(server.body, line);
+    expect(n, `${label}: "${line}" in ${JSON.stringify(server.body)}`).toBeLessThanOrEqual(1);
+    if (n === 1) continue;
+    if (mayVanish.has(line) && !keptVersions.some((k) => k.markdown.includes(line))) { vanished++; continue; }
+    // in the recovery panel, and the person was told so
+    if (keptVersions.some((k) => k.markdown.includes(line))) {
+      inKept++;
+      expect(told, `${label}: "${line}" was kept but nobody was told`).toContain(KEPT_NOTICE);
+      continue;
+    }
+    // two writers changed the same line: the save asks the person about the other version (the merge's own way, not this change's)
+    inConflict++;
+    expect(conflicted.some((k) => k.markdown.includes(line)), `${label}: "${line}" is lost; note ${JSON.stringify(server.body)} kept ${JSON.stringify(keptVersions)}`).toBe(true);
+  }
+  for (const p of all) expect(p.text, `${label}: ${p.name} differs from the note`).toBe(server.body);
+  return { inKept, inConflict, vanished };
+}
+
+export const once = (server: NoteServer, ...lines: string[]) => {
+  for (const line of lines) {
+    const where = `${line} in ${JSON.stringify(server.body)} kept ${JSON.stringify(keptVersions)}`;
+    expect(times(server.body, line) + (keptVersions.some((k) => k.markdown.includes(line)) ? 1 : 0), where).toBeGreaterThanOrEqual(1);
+    expect(times(server.body, line), where).toBeLessThanOrEqual(1);
+  }
+};
+/** Stricter: in the note or in the recovery panel, not both. */
+export const onceOnly = (server: NoteServer, ...lines: string[]) => {
+  for (const line of lines) expect(times(server.body, line) + (keptVersions.some((k) => k.markdown.includes(line)) ? 1 : 0), `${line} in ${JSON.stringify(server.body)} kept ${JSON.stringify(keptVersions)}`).toBe(1);
+};
+export const records = () => Object.keys(localStorage).filter((key) => key.includes("onden.collab.left:")).map((key) => localStorage.getItem(key) ?? "").join("");
+
+/** Tabs of one person share its storage; the test's browser has no Web Locks, as on a plain http address. */
+export async function tabs(...names: string[]) {
+  const server = new NoteServer();
+  setTabs(...names.map((name) => new Page(name, server, "ann")));
+  return { server, pages };
+}
+
+/** mulberry32: the same seed, the same run. */
+export function seeded(seed: number): () => number {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}

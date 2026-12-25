@@ -99,6 +99,7 @@ export const localCopy = {
 };
 
 export const recovery = {
+  get partly() { return lost.partlyInNote; },
   /** The writes not confirmed by the server, for the person to retry or drop. */
   get list() { return lost.getRecoveryWrites; },
   get subscribe() { return lost.subscribeRecovery; },
@@ -106,6 +107,8 @@ export const recovery = {
   get remember() { return lost.rememberUnconfirmedWrite; },
   get remove() { return lost.removeRecoveryWrite; },
   get setKey() { return lost.setRecoveryWriteKey; },
+  /** Keep words typed for a note that does not have them. */
+  get keepNewNoteWords() { return lost.keepNewNoteWords; },
   /** Queue a recovered write again. */
   get requeue() { return queue.queueWrite; },
 };

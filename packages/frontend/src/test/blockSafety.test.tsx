@@ -263,7 +263,7 @@ describe("a deleted paragraph comes back from the note's history", () => {
 
     const editable = mount(true);
     await waitFor(() => expect(editable.querySelector(".md-embed-restore")).not.toBeNull());
-    expect(editable.querySelector(".md-embed-notice")?.textContent).toBe("This paragraph was deleted · Restore");
+    expect(editable.querySelector(".md-embed-notice")?.textContent).toBe("This paragraph was deleted · Put the paragraph back");
   });
 
   it("without any version holding it, an editor sees only 「已刪除」", async () => {

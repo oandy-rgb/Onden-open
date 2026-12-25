@@ -45,7 +45,8 @@ app.whenReady().then(async () => {
     close: () => window.close(),
     quit: () => app.quit(),
     reload: () => window.webContents.reload(),
-    then: () => leaving.leaveThen(async () => { step("next", { windows: BrowserWindow.getAllWindows().length }); app.exit(0); }),
+    then: () => void leaving.leaveThen(async () => { step("next", { windows: BrowserWindow.getAllWindows().length }); app.exit(0); })
+      .then((left) => step("settled", { left })),
   }[scenario === "thenLeave" ? "then" : scenario];
 
   if (scenario === "thenLeave") {

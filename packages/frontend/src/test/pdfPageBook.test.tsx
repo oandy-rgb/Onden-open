@@ -602,7 +602,7 @@ describe("a page belongs to the document it was read from", () => {
     getPage: async () => ({
       getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale, convertToViewportPoint: (x: number, y: number): [number, number] => [x * scale, 800 * scale - y * scale] }),
       render: () => { log.push(`draw ${name}`); return { promise: Promise.resolve(), cancel: () => {} }; },
-      streamTextContent: () => ({}),
+      getTextContent: async () => ({ items: [], styles: {}, lang: null }),
       getAnnotations: async () => [],
       cleanup: () => true,
     }),
@@ -611,6 +611,7 @@ describe("a page belongs to the document it was read from", () => {
     core: { TextLayer: class { render() { return Promise.resolve(); } update() {} cancel() {} }, createValidAbsoluteUrl: () => null },
     doc: docNamed(name, log),
     draws: createDrawQueue(),
+    text: { lay: () => () => {} },
   }) as unknown as React.ComponentProps<typeof PdfPageBackground>["pdf"];
 
   it("when the document is replaced, the old page is not drawn again and the old picture does not stay", async () => {

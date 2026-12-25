@@ -32,6 +32,7 @@ export interface CollabTransport {
 
 /** What the session asks of the note's draft (holdNoteForRoom, lib/data/draftRoomHold.ts). */
 type CollabHold = import("../../lib/data/draftRoomHold").RoomHold;
+type RoomLeft = import("../../lib/data/roomLeave").RoomLeft;
 
 /** What the session asks of the editor component. */
 interface CollabHost {
@@ -95,7 +96,8 @@ export class CollabSession {
   private leavingVersion = 0;
   /** The room's text at the version this editor has taken in, without unconfirmed changes. An echo alone does not mean the note was saved. */
   private synced: Text = Text.empty;
-  // From the first unpersisted local edit onwards, keep changes, not a copy of the document per keystroke.
+  // From the first change the room has not stored onwards (anyone's: the editor shows them all, and saving another person's
+  // unstored words would put them in the note twice), keep changes, not a copy of the document per keystroke.
   private recovery: { base: Text; pending: { version: number; changes: ChangeSet; own: boolean }[] } | null = null;
   /** While an IME composes: how many of this editor's unconfirmed updates were made before it began (those are text; what follows is not yet). */
   private settledCount: number | null = null;
@@ -111,6 +113,7 @@ export class CollabSession {
   private sendOk = true;
   private lastFrameAt = 0;
   private storedWaiters: Array<(stored: boolean) => void> = [];
+  private leftAtStop: RoomLeft | null = null;
   /** Handoff: wakes the wait for the room to store the last words. */
   private ownThenWait: (() => void) | null = null;
 
@@ -174,10 +177,12 @@ export class CollabSession {
     const view = this.view!;
     const pending = this.o.engine.unconfirmed(view.state);
     const base = this.o.engine.confirmedVersion(view.state);
+    const left = this.leftover() ?? this.record();
     this.quiet();
     this.o.host.attach(null);
     this.phase = "handoff";
-    this.hold?.handoff();
+    this.hold?.handoff(left);
+    this.leftAtStop = left;
     this.leavingVersion = base;
     if (!pending && this.queue.length === 0 && this.noteHolds(this.leavingVersion)) { this.finishHandoff(true); return; }
     const gone = this.settle().then(() => { if (departures.get(this.o.noteId) === gone) departures.delete(this.o.noteId); });
@@ -244,7 +249,7 @@ export class CollabSession {
             view.dispatch(engine.receive(view.state, { clientID: u.client_id, changes }));
             const own = u.client_id === this.clientId;
             if (own && this.settledCount) this.settledCount--;
-            if (own) this.recovery ??= { base: this.synced, pending: [] };
+            if (version + 1 > this.savedVersion) this.recovery ??= { base: this.synced, pending: [] };
             this.recovery?.pending.push({ version: version + 1, changes, own });
             this.synced = changes.apply(this.synced);
             confirmed++;
@@ -341,6 +346,8 @@ export class CollabSession {
       return;
     }
     const key = again?.key ?? this.o.transport.newBatchKey();
+    // the record on this device first: once the room may hold these, a record without them is behind it (RoomHold.keepNow)
+    this.hold?.keepNow();
     this.sending = true;
     try {
       await this.o.transport.send(this.o.noteId, this.clientId, base, pending.map((c) => c.toJSON()), key, now ? { keepalive: true } : undefined);
@@ -401,13 +408,41 @@ export class CollabSession {
     this.savedVersion = version;
     const recovery = this.recovery;
     if (!recovery) return;
-    const first = recovery.pending.findIndex(edit => edit.own && edit.version > version);
+    const first = recovery.pending.findIndex(edit => edit.version > version);
     if (first < 0) { this.recovery = null; return; }
     for (const edit of recovery.pending.splice(0, first)) recovery.base = edit.changes.apply(recovery.base);
   }
 
-  private release(stored: boolean): void {
-    this.hold?.release({ stored, base: (this.recovery?.base ?? this.synced).toString() });
+  /** What this editor has that the room has not said it stored; null when nothing (lib/data/roomLeave.ts). */
+  private leftover(): RoomLeft | null {
+    return this.o.engine.unconfirmed(this.view!.state) || this.recovery ? this.record() : null;
+  }
+
+  /** The text before the first change of this editor's own that is not stored: what its own words were typed onto. */
+  private ownBase(): string {
+    let text = this.recovery?.base ?? this.synced;
+    for (const edit of this.recovery?.pending ?? []) {
+      if (edit.own) return text.toString();
+      text = edit.changes.apply(text);
+    }
+    return this.synced.toString();
+  }
+
+  private record(): RoomLeft {
+    const view = this.view!;
+    const pending = this.o.engine.unconfirmed(view.state);
+    const text = view.state.doc.toString();
+    return {
+      noteId: this.o.noteId, clientId: this.clientId, version: this.o.engine.confirmedVersion(view.state),
+      own: !!pending || !!this.recovery?.pending.some((e) => e.own),
+      others: (this.recovery?.pending ?? []).reduce((upTo, e, i) => (e.own ? upTo : i + 1), 0),
+      base: (this.recovery?.base ?? this.synced).toString(), steps: this.recovery?.pending.map((e) => e.changes.toJSON()) ?? [],
+      pending: (pending ?? []).map((c) => c.toJSON()), end: text, since: null, text,
+    };
+  }
+
+  private release(stored: boolean, left: RoomLeft | null = null): void {
+    this.hold?.release({ stored, left, base: this.ownBase() });
     for (const wake of this.storedWaiters.splice(0)) wake(stored);
   }
 
@@ -418,6 +453,8 @@ export class CollabSession {
     if (!view || !this.hold) return;
     const status = this.o.engine.unconfirmed(view.state) ? "unsaved" : !this.noteHolds(this.o.engine.confirmedVersion(view.state)) ? "saving" : "saved";
     this.hold.status(status);
+    const all = status === "saved" && !this.recovery;
+    this.hold.keep(all ? null : () => (this.phase === "live" ? this.leftover() : null));
     if (status === "saved") for (const wake of this.storedWaiters.splice(0)) wake(true);
   }
 
@@ -467,12 +504,14 @@ export class CollabSession {
   /** The room cannot go on for this editor. The text stays in the editor and goes back to ordinary saving and merging. */
   private end(reason: Exclude<EndReason, "left">): void {
     if (this.phase === "over") return;
+    // (read while the editor still has the room's state)
+    const left = this.phase === "live" ? this.leftover() : this.leftAtStop;
     this.phase = "over";
     this.quiet();
     this.closeStream?.();
     this.closeStream = null;
     this.o.host.attach(null);
-    this.release(false);
+    this.release(false, left);
     this.o.transport.leave(this.o.noteId, this.clientId);
     this.o.onOthers([]);
     this.o.onEnd(reason);
@@ -527,7 +566,7 @@ export class CollabSession {
     this.closeStream?.();
     this.closeStream = null;
     this.o.transport.leave(this.o.noteId, this.clientId);
-    this.release(stored);
+    this.release(stored, stored ? null : this.leftAtStop);
     this.o.onOthers([]);
     this.o.onEnd("left");
   }

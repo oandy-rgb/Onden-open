@@ -20,8 +20,10 @@ export const TABLET = { viewport: { width: 1250, height: 780 }, deviceScaleFacto
 const IMAGE_SIDE = 1600;
 
 /** A PDF of `pages` Letter pages (`weight`: how much vector drawing on each, 1 = about 120 shapes): text and vector shapes on each, and a big picture on every `imageEvery`-th page
- *  (page 2, 2 + imageEvery, …). Built by hand: objects, an xref table, one content stream per page. */
-export function makePdf({ pages, imageEvery = 0, weight = 1 }) {
+ *  (page 2, 2 + imageEvery, …). Built by hand: objects, an xref table, one content stream per page.
+ *  `type3Fonts` > 0: the body text is made-up Chinese in that many small Type 3 fonts, two to four characters to a font, as a
+ *  Chrome (Skia) export of a Chinese page comes out. */
+export function makePdf({ pages, imageEvery = 0, weight = 1, type3Fonts = 0 }) {
   const objects = [];
   const add = (body) => { objects.push(body); return objects.length; };
   const stream = (dict, data) => Buffer.concat([Buffer.from(`<< ${dict} /Length ${data.length} >>\nstream\n`, "latin1"), data, Buffer.from("\nendstream", "latin1")]);
@@ -32,11 +34,13 @@ export function makePdf({ pages, imageEvery = 0, weight = 1 }) {
   const noise = Buffer.alloc(IMAGE_SIDE * IMAGE_SIDE * 3);
   for (let i = 0; i < noise.length; i++) noise[i] = rnd() >> 7 & 255;
   const image = imageEvery ? add(stream(`/Type /XObject /Subtype /Image /Width ${IMAGE_SIDE} /Height ${IMAGE_SIDE} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode`, deflateSync(noise, { level: 1 }))) : 0;
+  const chinese = type3Fonts > 0 ? addType3Fonts(add, stream, type3Fonts) : null;
   const pageIds = [];
   for (let n = 1; n <= pages; n++) {
     const withImage = imageEvery > 0 && n >= 2 && (n - 2) % imageEvery === 0;
     let c = `BT /F1 24 Tf 60 730 Td (Page ${n}) Tj ET\n`;
-    for (let line = 0; line < 38; line++) c += `BT /F1 11 Tf 60 ${700 - line * 16} Td (Line ${line + 1} of page ${n}: the quick brown fox jumps over the lazy dog) Tj ET\n`;
+    for (let line = 0; line < 38; line++) c += chinese ? chinese.line(n * 41 + line, 60, 700 - line * 16)
+      : `BT /F1 11 Tf 60 ${700 - line * 16} Td (Line ${line + 1} of page ${n}: the quick brown fox jumps over the lazy dog) Tj ET\n`;
     for (let k = 0; k < 60 * weight; k++) {
       c += `${(k % 7) / 7} ${(k % 5) / 5} ${(k % 3) / 3} rg ${50 + (k * 37) % 480} ${60 + (k * 53) % 600} ${20 + k % 40} ${10 + k % 25} re f\n`;
       c += `0 0 0 RG ${50 + (k * 11) % 500} ${60 + (k * 29) % 600} m ${100 + (k * 17) % 450} ${100 + (k * 41) % 560} l S\n`;
@@ -44,7 +48,7 @@ export function makePdf({ pages, imageEvery = 0, weight = 1 }) {
     if (withImage) c += "q 480 0 0 480 66 150 cm /Im1 Do Q\n";
     const content = add(stream("", Buffer.from(c, "latin1")));
     const xobjects = withImage ? `/XObject << /Im1 ${image} 0 R >>` : "";
-    pageIds.push(add(`<< /Type /Page /Parent ${pageTree} 0 R /MediaBox [0 0 612 792] /Contents ${content} 0 R /Resources << /Font << /F1 ${font} 0 R >> ${xobjects} >> >>`));
+    pageIds.push(add(`<< /Type /Page /Parent ${pageTree} 0 R /MediaBox [0 0 612 792] /Contents ${content} 0 R /Resources << /Font << /F1 ${font} 0 R ${chinese?.resources ?? ""} >> ${xobjects} >> >>`));
   }
   objects[catalog - 1] = `<< /Type /Catalog /Pages ${pageTree} 0 R >>`;
   objects[pageTree - 1] = `<< /Type /Pages /Kids [${pageIds.map((i) => `${i} 0 R`).join(" ")}] /Count ${pages} >>`;
@@ -59,6 +63,40 @@ export function makePdf({ pages, imageEvery = 0, weight = 1 }) {
   for (const off of offsets) xref += `${String(off).padStart(10, "0")} 00000 n \n`;
   parts.push(Buffer.from(`${xref}trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R >>\nstartxref\n${length}\n%%EOF\n`, "latin1"));
   return Buffer.concat(parts);
+}
+
+/** Made-up glyphs: `count` Type 3 fonts of 16 characters each (a few filled bars per glyph, a ToUnicode map to CJK). */
+function addType3Fonts(add, stream, count) {
+  const PER_FONT = 16, WIDTH = 1000;
+  const hex = (n, digits = 2) => n.toString(16).padStart(digits, "0").toUpperCase();
+  const ids = [];
+  for (let f = 0; f < count; f++) {
+    const procs = [], cmap = [];
+    for (let g = 0; g < PER_FONT; g++) {
+      let bars = `${WIDTH} 0 0 0 ${WIDTH} ${WIDTH} d1\n`;
+      for (let k = 0; k < 5; k++) bars += `${80 + ((f + g * 3 + k) % 4) * 40} ${80 + k * 170} ${500 + ((f * 7 + g + k * 5) % 6) * 60} 70 re f\n`;
+      procs.push(`/g${g} ${add(stream("", Buffer.from(bars, "latin1")))} 0 R`);
+      cmap.push(`<${hex(g + 1)}> <${hex(0x4e00 + ((f * PER_FONT + g) % 3000), 4)}>`);
+    }
+    const unicode = add(stream("", Buffer.from(`/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /T3 def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange ${PER_FONT} beginbfchar ${cmap.join(" ")} endbfchar endcmap CMapName currentdict /CMap defineresource pop end end`, "latin1")));
+    const names = Array.from({ length: PER_FONT }, (_, g) => `/g${g}`).join(" ");
+    ids.push(add(`<< /Type /Font /Subtype /Type3 /FontBBox [0 0 ${WIDTH} ${WIDTH}] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << ${procs.join(" ")} >> /Encoding << /Differences [1 ${names}] >> /FirstChar 1 /LastChar ${PER_FONT} /Widths [${Array(PER_FONT).fill(WIDTH).join(" ")}] /ToUnicode ${unicode} 0 R /Resources << >> >>`));
+  }
+  return {
+    resources: ids.map((id, f) => `/T${f} ${id} 0 R`).join(" "),
+    /** A line of 36 characters; which font each run of two to four is in depends on `seed`. */
+    line(seed, x, y) {
+      let c = `BT ${x} ${y} Td\n`;
+      for (let at = 0, run = 0; at < 36; run++) {
+        const font = (seed * 13 + run * 29) % count;
+        const length = Math.min(36 - at, 2 + ((seed + run) % 3));
+        const codes = Array.from({ length }, (_, i) => hex(1 + ((seed + at + i * 5) % PER_FONT))).join("");
+        c += `/T${font} ${(10 + (font % 7) * 0.13).toFixed(2)} Tf <${codes}> Tj\n`;
+        at += length;
+      }
+      return `${c}ET\n`;
+    },
+  };
 }
 
 /** Eyes inside the page, installed before the app's own scripts: a clock for each sheet's first moment on screen and for
@@ -132,7 +170,7 @@ export const EYES = `(() => {
 })();`;
 
 /** Open the browser app on a tablet window (`s9`: the owner's tablet as measured on it, 1204 × 714 at 2.125; `engine` "mobile-chrome": Pixel 5's window, touch and pixel ratio instead; `wide`: the note list and the side panel closed, so a page is as wide as the window) with a fresh database, a PDF note of `pdf` in it, and the eyes. */
-export async function openPdfNote({ pdf, dir = "dist-browser", cpu = 4, engine = "chromium", wide = false, s9 = false, measureBoot = false }) {
+export async function openPdfNote({ pdf, dir = "dist-browser", cpu = 4, engine = "chromium", wide = false, s9 = false, measureBoot = false, throttleFirst = measureBoot, initScript = "" }) {
   const browser = await playwright.chromium.launch({ args: ["--enable-precise-memory-info"] });
   // Historical scroll builds lacked the worker. Boot measurements must use the actual build.
   const site = await serve(resolve(here, "../..", dir), measureBoot ? {} : {
@@ -145,6 +183,7 @@ export async function openPdfNote({ pdf, dir = "dist-browser", cpu = 4, engine =
   });
   const context = await browser.newContext(s9 ? { ...TABLET, viewport: { width: 1204, height: 714 }, deviceScaleFactor: 2.125 } : engine === "mobile-chrome" ? { ...playwright.devices["Pixel 5"], locale: "zh-TW", timezoneId: "UTC", reducedMotion: "reduce" } : TABLET);
   await context.addInitScript(EYES);
+  if (initScript) await context.addInitScript(initScript);
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
@@ -186,7 +225,7 @@ export async function openPdfNote({ pdf, dir = "dist-browser", cpu = 4, engine =
   // The scroll-only probes keep their original unthrottled setup.
   const cdp = await context.newCDPSession(page);
   const throttle = () => cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
-  if (measureBoot) await throttle();
+  if (throttleFirst) await throttle();
   await page.goto(`${site.base}/?node=${made.id}`);
   await page.waitForSelector(".pagebook-scroll [data-pdf-page]", { timeout: 60_000 });
   if (wide) {
@@ -196,7 +235,7 @@ export async function openPdfNote({ pdf, dir = "dist-browser", cpu = 4, engine =
     }
     await page.waitForFunction(() => document.querySelector(".pagebook-scroll").clientWidth > 1100);
   }
-  if (!measureBoot) await throttle();
+  if (!throttleFirst) await throttle();
   await page.evaluate(() => window.__eyes.watch());
   return { browser, site, context, page, cdp, errors, close: async () => { await browser.close(); site.close(); } };
 }

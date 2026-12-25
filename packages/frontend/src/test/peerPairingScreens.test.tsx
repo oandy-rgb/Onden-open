@@ -461,6 +461,17 @@ describe("the desktop's ways back and what follows a new join (transport batch 1
     expect(mocks.confirmDialog.mock.calls[1]![0]).toMatch(/keeps everything on this computer as one backup first/);
   });
 
+  it("says nothing was cleared when the owner chose to stay as Onden was opening again", async () => {
+    mocks.hubState.mockResolvedValue(joined({ refusal: "unauthorized" }));
+    mocks.confirmDialog.mockResolvedValue(true);
+    mocks.leave.mockResolvedValue({ reopen: true, keptNotes: 12 });
+    (window as unknown as { ondenDesktop: unknown }).ondenDesktop = { app: { relaunch: vi.fn().mockResolvedValue({ ok: false }) } };
+    const user = userEvent.setup();
+    render(<JoinDevicesSetting />);
+    await user.click(await screen.findByRole("button", { name: "Join again…" }));
+    expect(await screen.findByText(/nothing was cleared/)).toBeTruthy();
+  });
+
   it("after joining again lists the notes that differ; 「放回這一份」 sends the text the owner was shown as now, and the note leaves the list", async () => {
     mocks.hubState.mockResolvedValue(joined({ standing: "synced", refusal: null, lastSyncAt: new Date().toISOString() }));
     mocks.differences.mockResolvedValue({ keptAt: "2026-12-07T10:00:00Z", notes: [{ id: "n1", title: "讀書計畫", kind: "changed" }, { id: "n2", title: "", kind: "missing" }] });

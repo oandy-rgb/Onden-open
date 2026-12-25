@@ -383,6 +383,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   | `ROUNDTRIP_SEED` | 匯出匯入來回（`helpers/roundTripArb.ts`） | |
   | `TASK_LINE_SEED` | `taskLineDeleteUndo.property.integration` | |
   | `FUZZ_SEED` | `*.fuzz.test.ts` | |
+  | `SAVE_KEEPS_SEED`、`SAVE_KEEPS_WORDS_SEED` | `saveKeepsUndecidedVersion.integration` | 三台真路由隨機存檔與交換（`SAVE_KEEPS_NOTES` 則，預設 6）；SQL 與 TS 的「字都在」比對 |
   | `NOTE_NODES_SEED` | `noteNodesModel` | 第 i 回合的種子是它 +i（幾台一起寫一則筆記、隨機互相交換的純模型） |
   | `PROPS_SEED` ＋ `PRODUCT_N=1` | `eg-walker-bench/bench/src/product/random.test.ts` | 第 i 組的種子是 `PROPS_SEED`+i：紅燈印的種子單獨重放（`npm run test:compare`，[研究台 README](../research/eg-walker-bench/bench/README.md)） |
   | `TIEBREAK_SEED`、`CONFLICT_SEED` | 研究台的 `tiebreak`、`conflictModel` 測試 | 起點；沒設用 `PROPS_SEED` |

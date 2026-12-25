@@ -11,6 +11,7 @@ import PurgeDeletedModal from "../components/PurgeDeletedModal";
 import SpaceDeleteDialog from "../settings/SpaceDeleteDialog";
 import { capabilitiesFor, useCapabilities, type Capabilities } from "../lib/capabilities";
 import { api, ApiError } from "../lib/api";
+import { declareHost } from "../lib/hostCapabilities";
 import type { Space } from "../lib/spaces";
 
 // the rescue block above the deleted list reads its own list (lib/data/noteRescues.ts): none here
@@ -30,7 +31,7 @@ const space = (id: string, kind: Space["kind"], role: "viewer" | "editor" | "man
 });
 
 const deleted = (id: string, title: string, spaceId: string | null, blank = false) => ({
-  id, title, deleted_at: "2026-10-18T09:00:00Z", space_id: spaceId, blank,
+  id, title, deleted_at: "2026-10-18T09:00:00Z", space_id: spaceId, blank, under: 0,
 });
 
 /** History opens on 變更; these tests are about the 最近刪除 tab. */
@@ -276,5 +277,48 @@ describe("deleting a shared space that holds deleted notes", () => {
     const dialog = await screen.findByTestId("space-delete-dialog");
     expect(await within(dialog).findByText(/still has 2 subscription\(s\)/)).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Delete space" })).toBeNull();
+  });
+});
+
+// What is left after a permanent delete must be said truthfully to someone who has no server.
+describe("delete for good where there is no server", () => {
+  it("names no server, git or database, and still says older backups may keep a copy", async () => {
+    declareHost("localTrial");
+    vi.mocked(api).mockResolvedValue(PREVIEW);
+    render(<PurgeDeletedModal nodeId="n1" onClose={vi.fn()} onPurged={vi.fn()} />);
+    const dialog = await screen.findByTestId("purge-dialog");
+    await within(dialog).findByText("Old child");
+    expect(dialog.textContent).not.toMatch(/server|git|database/i);
+    expect(within(dialog).getByText(/cannot be undone from History/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Older copies can still be in backups/)).toBeInTheDocument();
+  });
+});
+
+// The desktop app keeps automatic backups beside its data; a permanent delete does not reach into them.
+describe("delete for good in the desktop app before it joined a server", () => {
+  it("says this computer's automatic backups may still hold it", async () => {
+    (window as unknown as { ondenDesktop?: unknown }).ondenDesktop = {};
+    try {
+      vi.mocked(api).mockImplementation(async (path) => (String(path) === "/api/peer/hub" ? { state: "none" } : PREVIEW));
+      render(<PurgeDeletedModal nodeId="n1" onClose={vi.fn()} onPurged={vi.fn()} />);
+      const dialog = await screen.findByTestId("purge-dialog");
+      expect(await within(dialog).findByText(/this computer's automatic backups/)).toBeInTheDocument();
+      expect(dialog.textContent).not.toMatch(/server|database/i);
+    } finally { delete (window as unknown as { ondenDesktop?: unknown }).ondenDesktop; }
+  });
+});
+
+// Deleting a space with its deleted notes is a permanent delete too: the same words about what stays.
+describe("delete a space for good where there is no server", () => {
+  it("names no server, git or database", async () => {
+    declareHost("localTrial");
+    vi.mocked(api).mockImplementation(async (path) => (String(path).includes("delete-preview")
+      ? { live_notes: 0, subscriptions: 0, deleted_count: 1, deleted_notes: [{ id: "n1", title: "Old plan" }], deleted_ids: ["n1"], can_move_to_personal: true }
+      : undefined));
+    render(<SpaceDeleteDialog space={space("lab", "shared", "manager")} onClose={vi.fn()} />);
+    const dialog = await screen.findByTestId("space-delete-dialog");
+    fireEvent.click(await within(dialog).findByRole("radio", { name: /Delete them for good too/ }));
+    expect(within(dialog).getByText(/Older copies can still be in backups/)).toBeInTheDocument();
+    expect(dialog.textContent).not.toMatch(/server|git|database/i);
   });
 });

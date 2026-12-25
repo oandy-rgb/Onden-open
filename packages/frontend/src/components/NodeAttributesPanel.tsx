@@ -1,5 +1,6 @@
 import { TagName } from "./FunctionChip";
-import { propertyWriter, reads, tagSchemaWriter, usePendingWrites } from "../lib/data";
+import { propertyWriter, tagSchemaWriter } from "../lib/data";
+import { useNoteFields } from "./attributes";
 // Schema-driven properties panel — option C from the substrate-first plan.
 //
 // Behaviour:
@@ -25,12 +26,13 @@ import { propertyWriter, reads, tagSchemaWriter, usePendingWrites } from "../lib
 //     exposed by default — the field type comes from the schema, and
 //     inheritability lives behind a tiny advanced toggle on each custom row.
 //
+// The values shown are useNoteFields' (the same live ones as under the title).
 // Persistence belongs to propertyWriter, either directly or through the
 // compatibility onUpsert / onRemove actions. The panel owns drafts and errors.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useMemo, type CSSProperties, type ReactNode } from "react";
 import type { ContentNode, NodeAttribute, SchemaField, Tag } from "../lib/api";
-import { useNode, useTagRows } from "../lib/appStore";
+import { useTagRows } from "../lib/appStore";
 import { useT } from "../lib/i18n";
 import { confirmDialog } from "./ConfirmDialog";
 import "./NodeAttributesPanel.css";
@@ -42,8 +44,6 @@ import { storageType } from "@onden/markdown";
 import { withSelectOption } from "../lib/tagFieldEdits";
 import {
   INTERNAL_ATTRIBUTE_KEYS,
-  type InheritedAttr,
-  type RollupAttr,
   rollupDescription,
 } from "./attributes/utils";
 import { tagFields, type TagField } from "../lib/tagFields";
@@ -93,65 +93,8 @@ export default function NodeAttributesPanel({
   nodeId, classTags = [], cardTagIds, showOther = true, allNodes = [], readOnly = false, whenEmpty, renderTagHead, renderTagFoot, canEditTags = false, otherLabel, renderLegacyAction, onUpsert, onRemove, onOpenNote, onTagsChanged,
 }: Props) {
   const t = useT();
-  const [attrs, setAttrs] = useState<NodeAttribute[]>([]);
-  const [inherited, setInherited] = useState<InheritedAttr[]>([]);
-  const [rollups, setRollups] = useState<RollupAttr[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  // Offline fallback source: the store's ContentNode.attrs map is kept current by
-  // propertyWriter.set (incl. optimistic OFFLINE edits + the mirror), so
-  // when the network read fails we show these instead of wiping the panel blank.
-  const storeNodeAttrs = useNode(nodeId)?.attrs;
-  const storeAttrsRef = useRef(storeNodeAttrs);
-  useEffect(() => { storeAttrsRef.current = storeNodeAttrs; }, [storeNodeAttrs]);
-  // Monotonic load token so a stale in-flight fetch can't overwrite a newer one.
-  const loadGenRef = useRef(0);
-
-  const load = useCallback(async () => {
-    if (!nodeId) return;
-    // Stale-response guard (M12): a fast node switch can leave an earlier node's
-    // fetch in flight; when it resolves it must NOT overwrite the panel with the
-    // previous node's attributes. Bump a generation token and drop any write
-    // from a superseded load.
-    const gen = ++loadGenRef.current;
-    setLoading(true);
-    try {
-      const { own, inherited, rollups } = await reads.notes.attributePanel<InheritedAttr, RollupAttr>(nodeId);
-      if (gen !== loadGenRef.current) return; // superseded by a newer node's load
-      setAttrs(own);
-      setInherited(inherited.filter((a) => !INTERNAL_ATTRIBUTE_KEYS.has(a.key)));
-      setRollups(rollups);
-    } catch {
-      if (gen !== loadGenRef.current) return; // stale failure — don't clobber the new node
-      // Offline / network fail: DON'T wipe the panel (and don't make a just-typed
-      // offline value vanish — upsert()'s await load() lands here). Fall back to
-      // the store's attrs, which hold the current value incl. offline edits.
-      const fallback = storeAttrsRef.current ?? {};
-      // The local copy of each row keeps its type and "shares to children" flag: a row shown as plain text
-      // here would be written back as text, not shared (scan 06 M5).
-      const rows = await Promise.all(Object.entries(fallback).map(async ([key, value]) => {
-        const record = await reads.notes.attributeRecord(nodeId, key).catch(() => null);
-        return { key, value, value_type: record?.value_type ?? "text", is_inheritable: record?.is_inheritable ?? false, source: record?.source ?? "ui" };
-      }));
-      if (gen !== loadGenRef.current) return;
-      setAttrs(rows as NodeAttribute[]);
-      setInherited([]);
-      setRollups([]);
-    } finally {
-      if (gen === loadGenRef.current) setLoading(false);
-    }
-  }, [nodeId]);
-
-  useEffect(() => { void load(); }, [load]);
-  // A change that waited in this device's queue (offline, a 5xx, a page closed mid-save) lands when the queue sends it,
-  // after this panel read the server: read again whenever waiting changes go out, or the panel keeps showing the value
-  // from before it until the note is opened again (since #1794 a reload can open the panel before the queue is sent).
-  const waiting = usePendingWrites();
-  const waitingBefore = useRef(waiting);
-  useEffect(() => {
-    if (waiting < waitingBefore.current) void load();
-    waitingBefore.current = waiting;
-  }, [waiting, load]);
+  const { own: attrs, inherited: shared, rollups, loading, reload: load } = useNoteFields(nodeId);
+  const inherited = useMemo(() => shared.filter((a) => !INTERNAL_ATTRIBUTE_KEYS.has(a.key)), [shared]);
 
   const upsert = useCallback(async (
     key: string,
@@ -216,7 +159,7 @@ export default function NodeAttributesPanel({
   const claimedKeys = useMemo(() => new Set(cards.flatMap(({ fields }) => fields.map(({ field }) => field.name))), [cards]);
 
   const customAttrs = attrs.filter(
-    (a) => !claimedKeys.has(a.key) && !a.key.startsWith("_") && !INTERNAL_ATTRIBUTE_KEYS.has(a.key),
+    (a) => a.described && !claimedKeys.has(a.key) && !a.key.startsWith("_") && !INTERNAL_ATTRIBUTE_KEYS.has(a.key),
   );
   const drawn = cardTagIds ? cards.filter(({ tag }) => cardTagIds.includes(tag.id)) : cards;
   const showsOther = showOther && (customAttrs.length > 0 || rollups.length > 0 || inherited.length > 0);

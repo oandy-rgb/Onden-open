@@ -9,11 +9,12 @@ import { useEffect, useId, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { addToast } from "../lib/appStore";
-import { writeErrors } from "../lib/data";
+import { writeErrors, useServerCopy } from "../lib/data";
 import { ApiError } from "../lib/api";
 import { refreshSpaces, spaceApi, spaceLabel, type Space } from "../lib/spaces";
 import { Button, FieldError, Modal, Radio, TextField } from "../components/ui";
 import { displayTitle } from "../lib/noteLabel";
+import { PurgedCopiesNote } from "../components/PurgedCopies";
 import "../components/PurgeDeletedModal.css";
 import type { DeletedNotesChoice, SpaceDeletePreview } from "@onden/contract";
 
@@ -22,6 +23,7 @@ type Props = { space: Space; onClose: () => void };
 export default function SpaceDeleteDialog({ space, onClose }: Props) {
   const t = useT();
   const inputId = useId();
+  const server = useServerCopy();
   const [preview, setPreview] = useState<SpaceDeletePreview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [choice, setChoice] = useState<DeletedNotesChoice | null>(null);
@@ -102,7 +104,9 @@ export default function SpaceDeleteDialog({ space, onClose }: Props) {
                   onChange={() => setChoice("purge")} />
                 <span>
                   <strong>{t("Delete them for good too")}</strong>
-                  <small>{t("They are removed from the server with their saved versions. This cannot be undone from History.")}</small>
+                  <small>{server
+                    ? t("They are removed from the server with their saved versions. This cannot be undone from History.")
+                    : t("They are removed with their saved versions. This cannot be undone from History.")}</small>
                 </span>
               </label>
             </fieldset>
@@ -112,7 +116,7 @@ export default function SpaceDeleteDialog({ space, onClose }: Props) {
                   <AlertTriangle size={16} aria-hidden="true" />
                   <span>{t("This cannot be undone from History.")}</span>
                 </p>
-                <p className="purge-dialog-note">{t("Copies can stay in backups for a while: the server's local git backup, the nightly database and file backups until they rotate out, and any external git/GitHub or GitHub Pages history.")}</p>
+                <PurgedCopiesNote server={server} />
                 <label className="purge-dialog-confirm" htmlFor={inputId}>
                   <span>{t("Type “{word}” to confirm", { word: name })}</span>
                   <TextField id={inputId} value={typed} onChange={(e) => setTyped(e.target.value)} disabled={busy}

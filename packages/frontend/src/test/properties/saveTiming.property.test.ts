@@ -22,7 +22,7 @@ import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 //   4 the open note's editor text equals the server (unless its save was refused)
 //   5 pagehide / background never leaves the newest typing unprotected
 //   6 a refused save is in recovery once and is not sent again
-//   S5 an answer that is the server's current state is taken for every note this device has nothing of its own waiting on,
+//   S5 an answer read at the server's current head is taken for every note this device has nothing of its own waiting on,
 //      whatever the server's clock did (command `serverClockStepsBack` / `serverClockFreezes`: updated_at earlier than or equal to the held row's)
 //   S1–S4 (a late sync answer, the owner report 2026-11-16; commands `syncStarts` / `syncAnswer`):
 //   S1 once a save of this device is acknowledged, the editor's base is never older than that save
@@ -34,8 +34,8 @@ import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 //    pair, the note gone from the store; the generator types them, deletes the open note elsewhere, and reloads)
 //
 // STATUS (fix/save-in-flight-across-reload, 2026-11-19): the random property and the named cases are ordinary tests;
-// the literal expected failures (`known`, it.fails) are "open (seed 432211385)" (a refused text typed again after a
-// reload is sent again, #6; still open: which texts were refused is page memory) and the nightly 2026-11-22 case (seed 697871, S3: a rename after a reload carries a replaced base). The random property takes a fresh seed every run (printed; PROPS_SEED replays one).
+// the literal expected failures (`known`, it.fails) include "open (seed 432211385)" (a refused text typed again after a
+// reload is sent again, #6; still open: which texts were refused is page memory). The random property takes a fresh seed every run (printed; PROPS_SEED replays one).
 // A reload is a real one (loadPage / reloadPage): the app's modules are loaded afresh, the old page's unanswered
 // requests are decided by the server and heard by nobody. Before this the simulated reload kept the old page's
 // memory, and seed 11 (S3) failed only there.
@@ -395,21 +395,18 @@ class Editor {
         return { value: stored as unknown as AppliedSyncDelta, stale: "stale" in stored, copy: stored as never };
       },
       toStore: (delta) => setData((data) => applySyncDelta(data, delta)),
-    }).then(() => this.checkCurrentAnswerTaken(answer.rows));
+    }).then(() => this.checkCurrentAnswerTaken(answer.head));
   }
 
-  /** S5: an answer that is the server's CURRENT state (nothing changed after it was captured) is taken by the store
-   *  for every note the device has nothing of its own waiting on. Time is the wrong yardstick for "older": when the
+  /** S5: an answer that is the server's CURRENT state (nothing changed after it was captured: it was read at the head
+   *  the server still has) is taken by the store for every note the device has nothing of its own waiting on. Equal
+   *  text is the wrong yardstick for "current": a note typed in and back reads the same in an answer from before both
+   *  saves, which is rightly refused (another note in it may be behind). Time is the wrong yardstick for "older": when the
    *  server's clock steps back, or two changes get the same millisecond, a real newer change can carry an equal or
    *  earlier updated_at than the row held, and it must still arrive. */
-  private checkCurrentAnswerTaken(rows: ContentNode[]): void {
-    if (world.inflight.length || world.pending.length) return;
-    const current = world.rows();
-    for (const row of current) {
-      const asked = rows.find((r) => r.id === row.id);
-      if (!asked || asked.markdown !== row.markdown || asked.title !== row.title) return; // not a current answer
-    }
-    for (const row of current) {
+  private checkCurrentAnswerTaken(readAt: number): void {
+    if (world.inflight.length || world.pending.length || readAt !== world.head) return;
+    for (const row of world.rows()) {
       if (this.vanished.has(row.id) || world.rejectedNotes.has(row.id)) continue;
       if (pendingFields(`node:${row.id}`).size) continue;
       if (this.lastTyped.has(row.id) && this.lastTyped.get(row.id) !== world.lastAcked.get(row.id)) continue; // typed, not saved yet
@@ -657,12 +654,25 @@ describe("save path under random timing", () => {
     C.longTitle(), C.vanish(), C.reload(), C.longTitle(), C.syncStarts(),
   ], /#6/);
 
-  // Nightly 2026-11-22, PROPS_SEED=697871 PROPS_RUNS=1000 (found at run 178), still open. Invariant S3: a save request never carries
-  // a base this device already replaced by an acknowledged save. Likely cause: after the reload, the version the keepalive flush
-  // got acknowledged does not reach the base the next title rename starts from.
+  // Nightly 2026-11-22, PROPS_SEED=697871 PROPS_RUNS=1000 (found at run 178). Invariant S3: a save request never carries
+  // a base this device already replaced by an acknowledged save. A refused save whose words the server has since taken
+  // must leave recovery, or its base is put in place of the newer one (writeRecovery.ts withoutRefusedBase).
   regression("nightly 2026-11-22 (seed 697871): a rename after a reload carries a base already replaced by an acknowledged save", [
     C.longTitle(), C.type({ kind: "append", k: 0 }), C.background(), C.rename(), C.reload(), C.rename(),
-  ], /#S3/, true);
+  ], /#S3/);
+
+  // PROPS_SEED=1384207979 PROPS_RUNS=3000, S3: the body was refused, then the server took the same text, and the next
+  // rename still went with the refused save's older base.
+  const refusedThenTaken = [
+    C.type({ kind: "append", k: 0 }), C.tick(), C.failRetry("503", 0), C.rename(), C.background(), C.failPermanent(0),
+  ];
+  regression("seed 1384207979: a rename after a refused text was later accepted carries the newer base (S3)", [
+    ...refusedThenTaken, C.rename(),
+  ], /#S3/);
+  // The same with another device deleting a line before that rename: the older base would bring it back or double one.
+  regression("seed 1384207979 with another device's delete before the rename: nothing comes back or doubles", [
+    ...refusedThenTaken, C.deliver(), C.remoteBody("a", { kind: "delete", k: 1 }), C.rename(),
+  ], /#/);
 
   // Nightly 2026-12-20, PROPS_SEED=808500678 PROPS_RUNS=2000 (found at run 1303). Invariant S3: a save request never carries a base this device already
   // replaced by an acknowledged save. No reload, no rename: typing, an autosave, a NUL typed (refused by the app itself), the keepalive flush, typing again.
@@ -871,6 +881,18 @@ describe("save path under random timing", () => {
     C.type({ kind: "append", k: 0 }), C.tick(), C.deliver(),
     C.serverClockStepsBack(60_000), C.remoteRename("a"), C.syncStarts(), C.syncAnswer(0),
   ], /#S5|#4/);
+  // Seed 1612307295: note a is typed in, then back, and both saves are acknowledged after the answer was read. Every
+  // text the answer carries for note a reads as the server holds it now, yet the answer is older than those saves, so it
+  // is refused whole, the other device's line in note b included, and the next answer brings the line.
+  it("an answer read before acknowledged saves is refused even when the text came back to the same, and the next one brings the other device's line (seed 1612307295)", async () => {
+    const problems = await runSequence([
+      C.type({ kind: "prepend", k: 0 }), C.reload(), C.remoteBody("b", { kind: "append", k: 0 }),
+      C.type({ kind: "delete", k: 0 }), C.syncStarts(),
+    ]);
+    expect(problems, problems.join("\n")).toEqual([]);
+    expect(getAppState().data.nodes.find((n) => n.id === "b")!.markdown).toBe(world.server.get("b")!.markdown);
+  }, 20_000);
+
   // Owner report 2026-11-19 (phone, typing alone): the newest characters went away and came back, the caret before
   // them. A sync answer asked AFTER save 1 was acknowledged carries save 1's text with save 1's time, the same time the
   // store row still had while save 2 was on its way (an unanswered save does not move the row's time), so the age rule

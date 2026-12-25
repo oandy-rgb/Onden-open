@@ -32,6 +32,12 @@ export const STORAGE = {
 export const DEVICE_DOWNLOAD = {
   holds: "The notes and waiting changes this device keeps, as one file you can restore here.",
   leavesOut: "Cached notes and waiting changes only; no media or server history.",
+  leavesOutNoServer: "Cached notes and waiting changes only; no media.",
+};
+/** The same row where the page holds its own backend: the copy is only what the page draws from. */
+export const PAGE_COPY_DOWNLOAD = {
+  holds: "The copy this page keeps for drawing your notes. This version can't restore from it; use Full backup to get your notes back later.",
+  leavesOut: "Cached notes only; no pictures or files.",
 };
 export const DEVICE_RESTORE = {
   replaces: "Replaces this device's copy and its waiting changes. The server is not rolled back.",

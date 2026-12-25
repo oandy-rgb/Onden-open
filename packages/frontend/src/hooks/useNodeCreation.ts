@@ -1,11 +1,12 @@
 import { randomUUID } from "../lib/uuid";
 import { boardSpaceId } from "../lib/boardLayout";
 import { markdownExportUrl, nodeNeedsBody, type Bootstrap, type Canvas, type ContentNode } from "../lib/api";
-import { canvasWriter, dayNotes, nodeActions, noteWriter, propertyWriter, resolveTagPaths, tagWriter, uploadMedia, writeErrors, pins, PersonalSpaceUnknownError, writeAckMessage } from "../lib/data";
+import { canvasWriter, dayNotes, nodeActions, noteWriter, propertyWriter, resolveTagPaths, tagWriter, uploadMedia, writeErrors, pins, recovery, PersonalSpaceUnknownError, writeAckMessage } from "../lib/data";
 import type { CreateNote, DayNoteSeed } from "../lib/data";
 import { addToast, getNode, getSelectedId, getTags, getWorkspaceModules, isOnline } from "../lib/appStore";
 import { t } from "../lib/i18n";
 import { requestNoteTitleFocus } from "../lib/cardTitleFocus";
+import { holdTyping } from "../lib/typingHold";
 import { dailyNotesEnabled } from "../lib/dayNode";
 import type { CreateEnv, NoteStart } from "../lib/createKinds";
 import { moduleFilterFor, openQuickAddTask } from "../modules";
@@ -22,6 +23,16 @@ async function createNote(input: CreateNote): Promise<string> {
   return node.id;
 }
 const reportFailure = (error: unknown) => writeErrors.report(error, addToast);
+
+/** Where the words typed before a new note's title field go when that field cannot take them (lib/typingHold). */
+const typedWords = {
+  saveTitle: (id: string, title: string) => { void noteWriter.patch(id, { title }).catch(() => {}); }, // the writer reports
+  keep: (words: string, why: "refused" | "left") => {
+    const copy = recovery.keepNewNoteWords(words, why);
+    copy.saved.catch(reportFailure);
+    return () => { void copy.drop().catch(reportFailure); };
+  },
+};
 
 // The create list (lib/createKinds) is not in the boot JS: it starts loading when this file does, right after the first
 // screen, and lib/offlineWarmup keeps it for offline. Once here, `create` runs a kind without waiting, so a kind that opens the
@@ -133,6 +144,9 @@ export function useNodeCreation({
         openQuickAddTask(open ? { id: open.id, title: open.title, spaceId: open.space_id } : undefined);
       },
     };
+    // A text note opens on its title: what is typed until then is held for it (not for a note that stays on the board).
+    const typing = kind === "note" && (start ?? "text") === "text" && (!activeCanvas || parentId)
+      ? holdTyping(typedWords) : null;
     try {
       let id: string | null;
       if (kind === "template") {
@@ -142,9 +156,11 @@ export function useNodeCreation({
         const entry = createKindsFor(moduleFilterFor(getWorkspaceModules())).find((k) => k.id === kind);
         id = entry ? await entry.run(env, start) : null;
       }
-      if (!id) return null;
+      if (!id) { typing?.notCreated(); return null; }
       if (kind === "tag") { openNewTag(id); return id; }
       if (joinsBoard) await addToActiveCanvas(id);
+      // A newer creation has the screen: this note is made, and its words are saved as its title, without opening it.
+      if (typing && !typing.created(id)) return id;
       if (kind === "note" && (start ?? "text") === "text") requestNoteTitleFocus(id);
       // openNote also moves a phone or narrow tablet from the list into the
       // note; a note that joined the open board stays on the board.
@@ -154,6 +170,7 @@ export function useNodeCreation({
       } else openNote(id);
       return id;
     } catch (error) {
+      typing?.notCreated();
       reportFailure(error);
       return null;
     }

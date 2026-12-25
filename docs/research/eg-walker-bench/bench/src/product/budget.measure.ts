@@ -1,7 +1,8 @@
 // 量產品重播引擎的工作量上限（結果與取值理由：../../../replay-budget.md）。
 //   npx tsx src/product/budget.measure.ts
 // 「步數」＝版本數＋所有版本的 [位置, 刪幾個, 插入] 筆數，和引擎的 REPLAY_BUDGET.steps 同一個算法。
-import { replayMerge, REPLAY_BUDGET, type ReplayEdit } from "../../../../../../packages/backend/src/services/bodyReplay/index.js";
+import { replayMerge, REPLAY_BUDGET } from "../../../../../../packages/backend/src/services/bodyReplay/index.js";
+import type { ReplayEdit } from "./load.js";
 import { TRACES, UNBOUNDED, BASE, traceEdits } from "./load.js";
 
 const text = "0123456789".repeat(Number(process.env.BASE_CHARS ?? 200_000) / 10); // 預設 200 KB

@@ -25,6 +25,7 @@
 import { EVENT_POSITION_HEADER, isSyncPath } from "@onden/markdown/contract";
 import { higherPosition, isCurrentAnswer, STALE_ANSWERS_BEFORE_WRITES_WAIT } from "../answerPositions";
 import { setWriteGate, setWriteResponseListener } from "../api";
+import { ownWriteAccepted, ownWriteStarted } from "../ownWrites";
 import { raiseWatermark, rewindCursor, type AnswerRefusal } from "../localDb";
 import { storageStep } from "./storageSteps";
 
@@ -176,6 +177,7 @@ function noteWriteResponse(path: string, init: RequestInit | undefined, response
   const position = response.headers?.get?.(EVENT_POSITION_HEADER);
   if (!position || !/^[1-9]\d*$/.test(position)) return;
   watermark = higherPosition(watermark, position);
+  ownWriteAccepted(path, init, position);
   raiseWatermark(position).catch(() => { /* no local copy: the page's watermark is the whole rule */ });
 }
 
@@ -185,7 +187,7 @@ function noteWriteResponse(path: string, init: RequestInit | undefined, response
 function beforeWrite(path: string, init: RequestInit | undefined): (() => void) | Promise<() => void> {
   // Waits only while writes are held: otherwise the request leaves at once, as without the gate (a read never waits).
   if (isWrite(path, init) && hold && !init?.keepalive) return hold.released.then(() => beforeWrite(path, init));
-  return () => {};
+  return ownWriteStarted(path, init);
 }
 
 /** A request that writes: not GET/HEAD, not a sync read (a POST /api/sync asks for an answer). */

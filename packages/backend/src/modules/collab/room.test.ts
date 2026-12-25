@@ -4,6 +4,7 @@ import { collabWork, Room, wireOf, type Person, type RoomStore } from "./room.js
 import { ROOM_LIMITS } from "./limits.js";
 import { verifiedEditorChanges } from "../../services/blockAnchors/index.js";
 import { CollabEditorSim } from "../../test/helpers/collabEditor.js";
+import { mergeBody } from "../../services/eventLog/bodyMergeMoves.js";
 
 type Write = { author: Person; base: string; text: string; changes: ChangeSet };
 
@@ -417,5 +418,103 @@ describe("room", () => {
     // the outside change is a version no stored stretch ends at: an editor that holds it waits to be told of it
     expect(saved.at(-1)).toBe(room.engine.version);
     expect(note.body).toBe(room.text);
+  });
+});
+
+// An editor that lost the room hands back what it had not seen confirmed (lib/data/roomLeave.ts in the frontend): whatever the
+// room had already taken or stored, the note has each thing once. Saving the page's text the ordinary way instead put "oen"
+// and "one" both in the note, whether or not the room had stored.
+describe("an editor gives back what it had when it lost the room", () => {
+  beforeEach(() => { collabWork.clear(); });
+  const lost = (saved: boolean) => {
+    const note = fakeNote("hello");
+    // the note's save merges as updateNode does
+    note.store = { async write({ base, text }) { note.body = mergeBody(base, text, note.body).merged; return { markdown: note.body, eventId: String(++note.eventId) }; } };
+    const room = roomOf(note);
+    const a = new CollabEditorSim("ann", room);
+    a.type(5, " oen");
+    const sent = a.nextBatch()!;
+    room.submit(a.clientId, sent.version, sent.changes); // taken; the answer and the frame are lost
+    return { note, room, a, sent, saved };
+  };
+  for (const saved of [true, false]) {
+    for (const closed of [false, true]) {
+      if (closed && !saved) continue; // a room never closes idle with typing not stored
+      it(`${saved ? "after" : "before"} the room stored it${closed ? ", the room since closed idle" : ""}: the corrected word stands once`, async () => {
+        const { note, room, a, sent } = lost(saved);
+        if (saved) await room.flush();
+        a.type(7, "ne", 2); // corrects "oen" to "one" while cut off
+        if (closed) { room.leave(a.clientId); room.close("idle"); }
+        const changes = [...sent.changes, ChangeSet.of({ from: 7, to: 9, insert: "ne" }, 9)];
+        expect(await room.handBack(a.clientId, sent.version, changes)).toBe(true);
+        expect(note.body).toBe("hello one");
+        // the answer was lost: asked again it adds nothing
+        expect(await room.handBack(a.clientId, sent.version, changes)).toBe(true);
+        expect(note.body).toBe("hello one");
+      });
+    }
+  }
+  // A room that closed idle and then cannot store a hand-back ends there: the request is answered (false, so the editor reads
+  // the note itself) instead of the room trying the same save again and again.
+  it("a room closed idle whose store fails answers that it cannot tell, and stores nothing more", async () => {
+    const { note, room, a, sent } = lost(true);
+    await room.flush();
+    room.leave(a.clientId);
+    room.close("idle");
+    let tries = 0;
+    note.store.write = async () => { tries++; await new Promise((r) => setTimeout(r, 1)); throw new Error("the database is not there"); };
+    const answer = await Promise.race([
+      room.handBack(a.clientId, sent.version, [...sent.changes, ChangeSet.of({ from: 7, to: 9, insert: "ne" }, 9)]),
+      new Promise<"no answer">((r) => setTimeout(r, 300, "no answer")),
+    ]);
+    expect(answer).toBe(false);
+    expect(tries).toBe(1);
+    // asked again, the room that failed cannot tell either, and tries nothing
+    expect(await room.handBack(a.clientId, sent.version, sent.changes)).toBe(false);
+    expect(tries).toBe(1);
+  });
+  // Two lists under one id, of the same length, with another last entry (only a broken sender could make them: one page
+  // adds to an id's list). Counting alone answered "stored" for words the room never had.
+  for (const stored of [true, false]) it(`a list with another last entry than the room took is never answered stored (${stored ? "after" : "before"} the store)`, async () => {
+    const { note, room, a, sent } = lost(false);
+    const more = ChangeSet.of({ from: 0, insert: "A " }, 9);
+    expect(await room.handBack(a.clientId, sent.version, [...sent.changes, more])).toBe(true);
+    if (stored) await room.flush();
+    const other = ChangeSet.of({ from: 0, insert: "B " }, 9);
+    expect(await room.handBack(a.clientId, sent.version, [...sent.changes, other])).toBe(false);
+    expect(room.submit(a.clientId, sent.version, [...sent.changes, other])).toMatchObject({ ok: false, reason: "bad_changes" });
+    expect(note.body).toBe("A hello oen");
+    // the list it did take is still known for what it is
+    expect(await room.handBack(a.clientId, sent.version, [...sent.changes, more])).toBe(true);
+    expect(note.body).toBe("A hello oen");
+  });
+  it("a room made after a restart cannot tell what an editor of the one before had, and places nothing", async () => {
+    const { note, room, a, sent } = lost(false);
+    await room.flush();
+    room.close("replaced");
+    const next = roomOf(note);
+    const other = new CollabEditorSim("bo", next);
+    expect(other.clientId).not.toBe(a.clientId);
+    expect(await next.handBack(a.clientId, sent.version, sent.changes)).toBe(false);
+    expect(note.body).toBe("hello oen");
+  });
+  // Moved over someone else's typing, the entry the room holds still reads as the one sent: no false refusal.
+  it("an entry placed over another person's typing is still known when sent again", async () => {
+    const { note, room, a, sent } = lost(false);
+    const b = new CollabEditorSim("bo", room);
+    b.type(0, "> ");
+    const theirs = b.nextBatch()!;
+    room.submit(b.clientId, theirs.version, theirs.changes);
+    const changes = [...sent.changes, ChangeSet.of({ from: 0, insert: "A " }, 9)];
+    expect(await room.handBack(a.clientId, sent.version, changes)).toBe(true);
+    expect(await room.handBack(a.clientId, sent.version, changes)).toBe(true);
+    expect(note.body.split("A ").length).toBe(2);
+    expect(note.body.split("oen").length).toBe(2);
+  });
+  it("says it cannot tell for a client it never issued, and for a room that failed", async () => {
+    const { note, room, a, sent } = lost(false);
+    expect(await room.handBack("c9-none", sent.version, sent.changes)).toBe(false);
+    note.store.write = async () => { throw new Error("refused"); };
+    expect(await room.handBack(a.clientId, sent.version, sent.changes)).toBe(false);
   });
 });

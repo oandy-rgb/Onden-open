@@ -15,6 +15,7 @@ import { runBackgroundWrite } from "./backgroundWrite";
 import { reservedTagIds } from "../systemNodes";
 import { SERVER_ERROR_MESSAGES } from "../serverErrors";
 import { nodeOf } from "../nodeIndex";
+import { subtreeIdsOf } from "../treeWalk";
 import { drafts } from "./drafts";
 import { writeAckMessage } from "./writeQueue";
 import { renameStarts } from "./renameStart";
@@ -56,13 +57,17 @@ export function makeNodeMutations(ctx: DataCtx) {
     // order now and the delete right behind them, without waiting for their answers (drafts.sendEditsNow).
     // A refused edit does not stop the delete: its text is in recovery.
     if (!isTask) drafts.sendEditsNow(id);
+    // Counted before the delete takes them out of the store; hidden rows are not notes to the person.
+    const below = subtreeIdsOf(ctx.data.nodes, id);
+    const under = ctx.data.nodes.filter((node) => node.id !== id && !node.hidden && below.has(node.id)).length;
+    const named = { title: title ?? t("Node"), n: under };
     const result = await (isTask ? taskWriter.remove(id) : writer.remove(id)).catch(() => null);
     if (!result) return false;
     if (result.status === "queued") {
-      addToast(t('"{title}" deleted locally', { title: title ?? t("Node") }), "info");
+      addToast(under ? t('"{title}" deleted locally, with {n} under it', named) : t('"{title}" deleted locally', named), "info");
       return true;
     }
-    addToast(t('"{title}" deleted', { title: title ?? t("Node") }), "info", {
+    addToast(under ? t('"{title}" deleted, with {n} under it', named) : t('"{title}" deleted', named), "info", {
       label: t("Undo"),
       onClick: () => runBackgroundWrite(history.undelete(id)),
     });

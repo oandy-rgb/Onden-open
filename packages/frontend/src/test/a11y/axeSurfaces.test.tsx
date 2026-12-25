@@ -166,7 +166,7 @@ const surfaces: Surface[] = [
   { name: "history page", async show() {
     vi.mocked(historyApi.fetchActivity).mockResolvedValue([]);
     vi.mocked(historyApi.fetchFeed).mockResolvedValue({ days: [], earlier_day: null });
-    vi.mocked(historyApi.fetchDeleted).mockResolvedValue({ notes: [{ id: "gone", title: "Old plan", deleted_at: "2026-10-22T01:56:00Z", space_id: null, blank: false }], older_cursor: null });
+    vi.mocked(historyApi.fetchDeleted).mockResolvedValue({ notes: [{ id: "gone", title: "Old plan", deleted_at: "2026-10-22T01:56:00Z", space_id: null, blank: false, under: 0 }], older_cursor: null });
     render(<WorkspaceHistory online onOpenNote={noop} />);
   } },
   { name: "history page, one day of changes", async show() {
@@ -182,8 +182,8 @@ const surfaces: Surface[] = [
   { name: "history page, recently deleted", async show() {
     vi.mocked(historyApi.fetchFeed).mockResolvedValue({ days: [], earlier_day: null });
     vi.mocked(historyApi.fetchDeleted).mockResolvedValue({ notes: [
-      { id: "gone", title: "Old plan", deleted_at: "2026-10-22T01:56:00Z", space_id: null, blank: false },
-      { id: "empty", title: "", deleted_at: "2026-10-22T01:56:00Z", space_id: null, blank: true },
+      { id: "gone", title: "Old plan", deleted_at: "2026-10-22T01:56:00Z", space_id: null, blank: false, under: 0 },
+      { id: "empty", title: "", deleted_at: "2026-10-22T01:56:00Z", space_id: null, blank: true, under: 0 },
     ], older_cursor: null });
     render(<WorkspaceHistory online onOpenNote={noop} />);
     fireEvent.click(await screen.findByRole("tab", { name: "Recently deleted" }));

@@ -5,7 +5,7 @@
 // The answer is a VIEW of the unit's heads, not a new write: every node holding the same heads computes the same text, and it is
 // never written back as a write when heads meet (docs/decisions/sync-merge-is-join.md point 4): a node that wrote it would end the
 // heads it happened to hold, and what the others hold would then depend on the order things arrived in. A person's next save of the
-// shown text is the write that ends them. The shown text is stored only as a derived projection (services/shownBody.ts).
+// shown text is the write that ends those whose words were in it (migration 325, in the database; README 「一次存檔結束哪些版本」). The shown text is stored only as a derived projection (services/shownBody.ts).
 //
 //   one value                        its text.
 //   several, a base is known         fold from the oldest stamp to the newest: each newer text is merged into what the older ones gave
@@ -86,11 +86,12 @@ export function shownBodyOf(unit: Unit, baseText: string | null, merge: BodyMerg
 //   merged, conflict         a text nobody wrote: `mergeAnchors`, a pure function of (base and its anchors, every head and its anchors, the merged text). This is the
 //                            only place such a text gets anchors; the receiver of a single head never calls it.
 
-/** `resolveBody` with the anchors of its answer: the text and the anchors that go with it, and each left-out version with its own anchors. `anchorsOf` gives a head's anchors
+/** `resolveBody` (with `merge`, or an answer it was given) with the anchors of its answer: the text and the anchors that go with it, and each left-out version with its own anchors. `anchorsOf` gives a head's anchors
  *  (the anchors unit's head measured on that head's text, `anchorsOfVersion`). Unusable facts are left out (`usableFact`). */
-export function resolveBodyAnchors(unit: Unit, base: BodyVersion | null, merge: BodyMergeFn, anchorsOf: (head: Cell) => readonly AnchorFact[], move: MoveAnchorsFn):
+export function resolveBodyAnchors(unit: Unit, base: BodyVersion | null, merge: BodyMergeFn | BodyResolution, anchorsOf: (head: Cell) => readonly AnchorFact[], move: MoveAnchorsFn):
   BodyResolution & { anchors: AnchorFact[]; offeredAnchors: AnchorFact[][] } {
-  const r = resolveBody(unit, base?.text ?? null, merge);
+  // an answer already worked out from `unit` over `base` (services/noteMerge) is taken as it is
+  const r = typeof merge === "function" ? resolveBody(unit, base?.text ?? null, merge) : merge;
   const offered = "offered" in r ? r.offered : [];
   const own = (c: Cell) => [...factsOfVersion(anchorsOf(c)).values()].sort(byAnchorId);
   const offeredAnchors = offered.map(own);

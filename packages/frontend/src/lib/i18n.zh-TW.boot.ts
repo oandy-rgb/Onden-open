@@ -234,6 +234,8 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "\"{title}\" created": "已建立「{title}」",
   "\"{title}\" deleted locally": "已於本機刪除「{title}」",
   "\"{title}\" deleted": "已刪除「{title}」",
+  "\"{title}\" deleted, with {n} under it": "已刪除「{title}」和底下 {n} 則",
+  "\"{title}\" deleted locally, with {n} under it": "已於本機刪除「{title}」和底下 {n} 則",
   "\"{title}\" duplicated": "已複製「{title}」",
   "Renamed": "已重新命名",
   "Home page set": "已設定首頁",
@@ -266,6 +268,8 @@ export const ZH_TW_BOOT: Record<string, string> = {
 
   // ── Command palette (⌘K) ──
   "Create": "建立",
+  "Typed before the new note opened": "新筆記打開前打的字",
+  "This change was rejected": "這筆修改未被接受",
   "Copy this note as Markdown": "複製這篇筆記的 Markdown",
   "Go to Website": "前往網站",
   "Workspace changes": "歷史",

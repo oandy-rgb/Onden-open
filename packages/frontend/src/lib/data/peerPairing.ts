@@ -21,7 +21,7 @@ import type { MyDevices, PeerHubSync } from "@onden/markdown/contract";
 import { api, ApiError, getApiBase } from "../api";
 import { inDesktopShell } from "../desktopBridge";
 import { pageOrigin } from "../pageUrl";
-import { hostKind } from "../hostCapabilities";
+import { declareServerLink, hostCan, hostKind, subscribeServerLink } from "../hostCapabilities";
 import { serverTruth } from "./serverTruthLoad";
 import { registerModuleState } from "../moduleState";
 
@@ -55,8 +55,8 @@ export const peerPairing = {
     post(`/api/peer/pair/${encodeURIComponent(requestId)}/confirm`, { code }, { "X-Onden-Fresh-Proof": ticket }),
   /** This computer's link to a server; null when there is nothing to show here (not the desktop app, or the feature is off). */
   hubState: (): Promise<HubState | null> => api<HubState>("/api/peer/hub").then(
-    (state) => { noteJoinScreen(true); return state; },
-    (error: unknown) => { if (isAbsent(error)) { noteJoinScreen(false); return null; } throw error; }),
+    (state) => { noteHubLink(notesOnServer(state)); noteJoinScreen(true); return state; },
+    (error: unknown) => { if (isAbsent(error)) { noteHubLink(false); noteJoinScreen(false); return null; } throw error; }),
   startPairing: (hubUrl: string, name: string): Promise<HubState> => post("/api/peer/hub/pair", { hubUrl, name }),
   /** Ask the server once whether the phone confirmed; the screen calls this every 2 seconds while it shows the QR code. */
   collect: (): Promise<HubState> => post("/api/peer/hub/collect"),
@@ -97,6 +97,7 @@ function routeProbe(ask: () => Promise<unknown>, asksHere: () => boolean): Route
   const listeners = new Set<() => void>();
   const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
   const here = () => known === true;
+  const answer = () => known;
   return {
     note: (next) => { if (known === next) return; known = next; for (const listener of listeners) listener(); },
     forget: () => { known = null; },
@@ -104,7 +105,8 @@ function routeProbe(ask: () => Promise<unknown>, asksHere: () => boolean): Route
     use: (asks) => {
       // `asks`: only a viewer the row is for asks (the rows are the owner's); a call that throws before it returns a promise counts as no answer
       useEffect(() => { if (asks && known === null && asksHere()) void Promise.resolve().then(ask).catch(() => undefined); }, [asks]);
-      return useSyncExternalStore(subscribe, here, () => false);
+      // a "no" renders again too: what else the answer decides (noteHubLink) may have changed
+      return useSyncExternalStore(subscribe, answer, () => null) === true;
     },
   };
 }
@@ -114,6 +116,20 @@ const joinScreen = routeProbe(() => peerPairing.hubState(), onDevicePage);
 // what this page's server answered: it holds for the page (the server under it does not change); a test starts from nothing
 registerModuleState({ name: "peerPairing.routeProbes", scope: "page", clear: () => { joinScreen.forget(); } });
 function noteJoinScreen(here: boolean): void { joinScreen.note(here); }
+/** The one reading of a device's link as "are the notes on a server too". Joined, or joined and pairing again with a server
+ *  rebuilt from this device; also admitted but not yet recorded as joined, when the server's notes may already be here: where
+ *  unsure, the side that says more about where copies are. */
+const notesOnServer = (state: HubState): boolean => state.state === "joined" || state.state === "added" || (state.state === "pairing" && state.rebuilt === true);
+/** Only a device's own backend answers this: a page pointed at another address is talking to a server. */
+function noteHubLink(linked: boolean): void { if (onDevicePage() && !getApiBase()) declareServerLink(linked); }
+
+/** hostCan("serverCopy") for a screen that says what a server keeps: a device's page asks its backend once, and the screen
+ *  renders again when the answer changes.
+ *    const server = useServerCopy();   // components/PurgedCopies.tsx */
+export function useServerCopy(): boolean {
+  joinScreen.use(true);
+  return useSyncExternalStore(subscribeServerLink, () => hostCan("serverCopy"), () => true);
+}
 
 /** Whether this page's server has the join screen, as last answered; false while nobody has asked. The settings row's `show` reads it. */
 export const joinScreenHere = (): boolean => joinScreen.here();

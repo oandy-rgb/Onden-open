@@ -23,6 +23,11 @@
 // Each registration runs single-flight: a signal while its refetch is running
 // queues ONE more run after it, so nothing is lost and a burst is one fetch.
 //
+// OWN SAVES: a tick that announces only what this page has just saved (lib/ownWrites.ts decides) brings nothing to
+// show, so nothing is refetched for it then: a run of such ticks is ONE refetch of every "changed" registration,
+// QUIET_MS after the last of them (QUIET_MAX_MS after the first, while the saving goes on). It brings what the server
+// derived from those saves. A tick that announces anything else refetches at once, and takes the pending one with it.
+//
 // ECHO: this tab's own writes come back as "changed" ticks for a change it
 // already shows. A registration with `collapseEcho` (BuilderApp's sync) folds
 // the "changed" ticks of the ECHO_MS after a write (noteLocalWrite) into one
@@ -34,6 +39,7 @@ import { useEffect, useRef } from "react";
 import { onAppResume } from "./appResume";
 import { isLiveConnected, subscribeLiveTicks, type LiveTick } from "./liveEvents";
 import { registerModuleState } from "./moduleState";
+import { onlyOwnWrites, ownWritesSettled } from "./ownWrites";
 
 export type LiveTopic = "changed" | "effects" | "membership" | "reconnect" | "visible" | "rows";
 
@@ -55,6 +61,10 @@ type Refetch = (tick?: LiveTick) => unknown;
 type Entry = { topic: LiveTopic; refetch: Refetch; opts: RefetchOptions; running: boolean; again: boolean; poll: ReturnType<typeof setInterval> | null };
 
 export const ECHO_MS = 1_500;
+const QUIET_MS = 4_000;
+const QUIET_MAX_MS = 20_000;
+/** A tick waits no longer than this for the answer of a save on its way. */
+const ANSWER_WAIT_MS = 2_000;
 
 const entries = new Set<Entry>();
 let unsubscribe: (() => void) | null = null;
@@ -62,6 +72,9 @@ let stopResume: Array<() => void> = [];
 let connected = false;
 let echoUntil = 0;
 let echoTimer: ReturnType<typeof setTimeout> | null = null;
+/** The highest event id a tick has announced since the stream opened. */
+let announced: number | null = null;
+let quiet: { timer: ReturnType<typeof setTimeout>; since: number } | null = null;
 
 function run(entry: Entry, tick?: LiveTick): void {
   if (!entries.has(entry)) return;
@@ -82,6 +95,21 @@ function runTopic(topic: LiveTopic, tick?: LiveTick): void {
   for (const entry of [...entries]) if (entry.topic === topic) run(entry, tick);
 }
 
+function clearQuiet(): void {
+  if (quiet) clearTimeout(quiet.timer);
+  quiet = null;
+}
+
+/** Sort a "changed" tick: nothing but this page's own saves waits for one later refetch, anything else runs now. */
+function announce(tick: LiveTick & { kind: "changed" }): void {
+  const own = announced !== null && onlyOwnWrites(announced, tick.latest);
+  announced = Math.max(announced ?? 0, tick.latest) || null;
+  if (!own) { clearQuiet(); changed(tick); return; }
+  const since = quiet?.since ?? Date.now();
+  clearQuiet();
+  quiet = { since, timer: setTimeout(() => { quiet = null; runTopic("changed", tick); }, Math.max(0, Math.min(QUIET_MS, since + QUIET_MAX_MS - Date.now()))) };
+}
+
 function changed(tick: LiveTick): void {
   const wait = echoUntil - Date.now();
   const all = [...entries].filter((entry) => entry.topic === "changed");
@@ -95,8 +123,11 @@ function changed(tick: LiveTick): void {
 }
 
 function onTick(tick: LiveTick): void {
-  if (tick.kind === "changed") changed(tick);
-  else if (tick.kind === "effects") runTopic("effects", tick);
+  if (tick.kind === "changed") {
+    const saving = ownWritesSettled();
+    if (!saving) announce(tick);
+    else void Promise.race([saving, new Promise((resolve) => setTimeout(resolve, ANSWER_WAIT_MS))]).then(() => { if (unsubscribe) announce(tick); });
+  } else if (tick.kind === "effects") runTopic("effects", tick);
   else if (tick.kind === "rows") runTopic("rows", tick);
   else runTopic("membership", tick);
 }
@@ -106,6 +137,8 @@ function onConnection(next: boolean): void {
   connected = next;
   for (const entry of entries) syncPoll(entry);
   if (!reopened) return;
+  announced = null; // ticks sent while the stream was down are lost
+  clearQuiet();
   for (const entry of [...entries]) {
     if (entry.topic === "reconnect" || (entry.opts.onReconnect ?? entry.topic === "changed")) run(entry);
   }
@@ -139,6 +172,8 @@ function stop(): void {
   for (const f of stopResume) f();
   stopResume = [];
   if (echoTimer) { clearTimeout(echoTimer); echoTimer = null; }
+  clearQuiet();
+  announced = null;
 }
 
 /** Refetch on `topic` (and the options' extra signals). Returns the unregister. */

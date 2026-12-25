@@ -17,6 +17,7 @@ import { useCapabilities, useIsOwner } from "../lib/capabilities";
 import type { ContentNode } from "../lib/api";
 import type { SaveStatus } from "../lib/appStore";
 import { useSaveNotice } from "../lib/useSaveNotice";
+import NoteRecoveryMark from "./NoteRecoveryMark";
 import { useSettledText } from "../hooks/useSettledText";
 import { getApiBase } from "../lib/api";
 import { type InkSaveOptions, noteWriter, relationWriter, uploadMedia, drafts, writeErrors } from "../lib/data";
@@ -683,7 +684,7 @@ export default function OverviewEditor({
                   the row does not change width while typing. aria-live: screen
                   readers hear problems, not every save. */}
               <span className="obsidian-save-notice" aria-live="polite">
-                {saveNotice === "rejected" ? (
+                {saveNotice === "rejected" && canEdit ? (
                   <Pressable className="obsidian-save-button rejected tap-target" onClick={onSave}>{t("Retry saving")}</Pressable>
                 ) : saveNotice === "queued" ? (
                   <span className="obsidian-save-state">{t("Waiting to sync")}</span>
@@ -698,6 +699,7 @@ export default function OverviewEditor({
           <div className="note-heading" onBlur={titleRename.settled}>
             <NoteTitleField
               fieldRef={titleInputRef}
+              noteId={node?.id}
               layout={phone}
               value={titleDraft}
               readOnly={!canEdit}
@@ -713,6 +715,7 @@ export default function OverviewEditor({
                 time are in the info panel. */}
             <NoteMetaLine node={node} tags={extractTags ?? []} canEdit={canEdit} online={online}
               onOpenTag={(id) => onSelectNode(id)} onOpenNote={onSelectNode} onMoved={() => void onRefresh?.()} onOpenHistory={onOpenHistory} aiEdits={aiEdits} />
+            <NoteRecoveryMark nodeId={node.id} />
           </div>
 
           <NoteDecisions nodeId={node.id} onOpenNode={onSelectNode} />

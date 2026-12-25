@@ -81,3 +81,17 @@ describe("a notice that was working", () => {
     } finally { vi.useRealTimers(); }
   });
 });
+
+describe("a notice's own button", () => {
+  // 復原 after a delete used to stay, message and button both, as if nothing had happened.
+  it("closes the notice as soon as it is pressed, and does its job once", () => {
+    resetAppState({ toasts: [] });
+    const undo = vi.fn();
+    addToast("“父” deleted", "info", { label: "Undo", onClick: undo });
+    render(<ToastStack />);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(getAppState().toasts).toEqual([]);
+  });
+});

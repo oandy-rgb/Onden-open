@@ -25,7 +25,8 @@
 
 import { useMemo } from "react";
 import type { ContentNode } from "./api";
-import { useCanReview, useIsOwner } from "./appStore";
+import { getIsOwner, useCanReview, useIsOwner } from "./appStore";
+import { noteEditRule } from "./noteEditRule";
 import { useSpaces, type Space, loadedSpaces } from "./spaces";
 import { isTag } from "@onden/markdown/contract";
 import { useLocalHostOpening } from "./localOnlyStatus";
@@ -76,6 +77,8 @@ export function canEditIn(data: { actor_is_owner?: boolean }, node: Parameters<C
   const spaces = [...loadedSpaces()];
   return capabilitiesFor(data.actor_is_owner === true, spaces, spaces.length > 0).canEdit(node);
 }
+
+noteEditRule.mayEdit = (node) => canEditIn({ actor_is_owner: getIsOwner() }, node);
 
 export function useCapabilities(online: boolean): Capabilities {
   const isOwner = useIsOwner();

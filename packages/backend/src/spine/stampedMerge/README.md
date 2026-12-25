@@ -255,6 +255,7 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 **本機清理只清被結束的**（提案第 2.1、2.4、2.8 節；migration 273 `sync_stamp_row_deleted`，一處）：
 - **收包時**，合併替掛在筆記上的列決定留什麼，觸發器讓開（不寫墓碑、不刪標記：W24）。筆記被永久刪除時，掛在它上面的列（標籤、屬性、卡片…），刪的人握有的結束、清掉；沒握有的是那則筆記的救回，連值留在標記上，兩台一樣（`rows.ts` `nowOf` 以筆記的刪除判斷、`HungGens.deaths`；包沒帶的列由 `dbRows.ts` `keepWhatHangsOn` 在連鎖刪掉列之前讀進來、照同一個合併寫回；一個這台沒握有的刪除，不論它到的時候這台有沒有那則筆記、筆記是不是同時以下一代重建，都把掛在它上面的列照它再判斷一次（`notesGoingHere`：和重建一起到的上一代刪除，之前在這台什麼都不結束，只有這台留著它握有的卡片）；筆記在這台收完仍活在同一代時，只判斷較早那一代的格子：整列都是較早一代的，照筆記已死的規則；同一個列鍵在現在這一代也有寫入（頭裡還留著上一代的救回）的，當成這台握有的列和自己合併，只有較早一代的格子會被結束，列不跟著筆記走；只有現在這一代寫入的列（含拿掉後的墓碑）、以及這台量不出代的列（它點名的筆記有一則是「沒有」：最上層的指標）不動、不回報成跟著筆記走、不發事件。一個這台沒握有的「不要了」也一樣：它只在筆記已死時做得出來，卻可能到一台筆記已經以下一代重建的節點，那裡照它結束它點名的上一代格子（每一台握有它就結束同樣的格子；之前筆記在這台活著就不判斷，這台永遠留著別台已結束的救回，`stampedDeleteWithRemakeEndsHanging.integration` 最後一則）；畫面上的「連同 2 個標籤」從回報的 `hanging` 取）。
 - **這台自己永久刪除筆記時**，連鎖刪掉的掛著的列不寫墓碑，標記全清（它握有的，刪除都握有：被結束）。之前每一列寫一個刪除標記下的墓碑，是沒有人做的寫入。
+- **在本機拿掉一列時，只結束這次寫入所在那一代**（`sync_write_gen`：自己一列的是它自己的代，掛在筆記上的是筆記的代，掛兩則的是那一對；migration 330）：掛在筆記上的列（屬性、位置…）在重建過的筆記上被拿掉時，上一代沒被握有的欄位寫入留在清單上。屬性的刪除觸發器（`sync_stamp_attribute_trigger`）也叫同一個函式，不另寫一份（`stampedRemovalKeepsEarlierGeneration.integration`）。
 - **自己一列的**（筆記、空間…）被刪時只清它這一代的欄位標記；上一代的救回留著，每個欄位其他代的頭裡第一個（照勝出順序）搬上標記列、帶值，和收到這次刪除的那台用 `storeUnit` 存的一樣（`stampedPurgeKeepsEarlierRescue.integration`）。
 - 一列被刪時，它的 **JSON 欄位的鍵**（`function_refs.config`、`content_nodes.tag_schema`、`spaces.capabilities`…，標籤 `<表>.<欄>`）和其他欄位一起清（migration 291）：刪除的 `seen` 照 `sync_row_held` 讀這一列的每個標籤，所以點名了這些鍵，收到刪除的那台就結束、丟掉（`dbRescue.ts` `unendedOfRow`）。之前清理只清表自己的標籤，刪的那台（和從它的快照加入的）留著這些鍵的標記，和收到刪除的那台不同，下一包點到這一列時兩台都悄悄丟掉、不回報（`stampedDeleteJsonKeys.integration`）。
 - 跟著筆記走的列（段落列、錨點：`sync_rows_go_with_note`）照它們自己的規則（下面「跟著筆記走的列」），這批沒動。
@@ -646,11 +647,13 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 | 同上，但同一段兩邊都改 | 那一段是較新的頭的文字，其他段照合併；較舊的頭列為提供的版本 | `conflict` |
 | 沒有共同基底（有頭沒說、說的不同、這台沒有那份文字） | 較新的頭（就是 `markdown`），不合併 | `needs-decision` |
 
+上表是逐行合併（現行）。段落合併（`services/noteMerge`）是另一條路，開關目前關著（`services/noteMerge/switches.ts`）：打開後共同版本也可沿修改紀錄找到，版本寫在列之後，所以收包寫完歷史會再算一次（`afterHistory`）。見[第 3 步計畫](../../../../../docs/architecture/proposals/eg-walker-step3-2026-12-24.md)。
+
 順序只由標記決定（`compareStamps`），不看到達順序。`bodyShownView.test.ts` 對三台、三個頭、六條單向交換的全部 720 種順序窮舉：每台每種順序的單位與顯示都相同，寫入只有那三筆；同一個窮舉換成「收到時把合併結果寫回成自己的寫入」就紅（負向對照）。
 
-**投影**：`note_shown_bodies` 一則一列，只在有第二個頭時有；`spine/syncClasses.json` 是 `derived`。只有 `services/shownBody.ts` `refreshShownBodies` 寫它，只由單位重算；它掛在其中一個頭（`sync_stamp_heads` 的外鍵，ON DELETE CASCADE）：人的寫入結束那些頭時，列跟著消失。修改包與快照不讀它（`guards/shownBodyNeverTravels`：`spine/` 與 `services/stamped{Bundle,Snapshot}*` 不提這張表；`bodyShownView.integration` 把列改掉後讀包與快照，逐位元相同）；整張刪掉再整份重算，逐位元相同。
+**投影**：`note_shown_bodies` 一則一列，只在有第二個頭時有；`spine/syncClasses.json` 是 `derived`。只有 `services/shownBody.ts` `refreshShownBodies` 寫它，只由單位重算；它掛在其中一個頭（`sync_stamp_heads` 的外鍵，ON DELETE CASCADE）：人的寫入結束那個頭時，列跟著消失；存檔留下了頭的那次寫入也先刪掉列，再重算（下面「一次存檔結束哪些版本」）。修改包與快照不讀它（`guards/shownBodyNeverTravels`：`spine/` 與 `services/stamped{Bundle,Snapshot}*` 不提這張表；`bodyShownView.integration` 把列改掉後讀包與快照，逐位元相同）；整張刪掉再整份重算，逐位元相同。
 
-**什麼時候要重算（契約）**：任何改變內文頭的路徑，在同一個交易裡呼叫 `refreshShownBodies`，或者讓那些頭被刪掉（外鍵帶走列）。今天改變內文頭的路徑只有三種：收修改包（`receivedDerivation.ts` 的收尾，第 0b 步）、快照加入（`stampedJoin.ts finishJoin`，在標成完成**之前**算：算失敗時加入不算完成，再收一次會再算；標成完成失敗時，列已經是頁面給的樣子）、人的寫入（結束所有頭，列跟著消失）。之後新增的路徑（例如 PR #2320 的「保留這台顯示的版本」）也照這條。
+**什麼時候要重算（契約）**：任何改變內文頭的路徑，在同一個交易裡呼叫 `refreshShownBodies`，或者讓那些頭被刪掉（外鍵帶走列）。今天改變內文頭的路徑只有三種：收修改包（`receivedDerivation.ts` 的收尾，第 0b 步）、快照加入（`stampedJoin.ts finishJoin`，在標成完成**之前**算：算失敗時加入不算完成，再收一次會再算；標成完成失敗時，列已經是頁面給的樣子）、人的寫入（列消失；留下的頭由 `bodySideEffects.ts` `applyBodyChange` 呼叫 `refreshShownBodies` 重算）。之後新增的路徑（例如 PR #2320 的「保留這台顯示的版本」）也照這條。
 
 **誰讀哪一份**：只有一處回答「這則筆記現在顯示什麼內文」：`services/shownBody.ts`（SQL 用 `shownMarkdownSql`／`SHOWN_MARKDOWN_OF_*`，有 id 的用 `shownBodiesOf`，要找段落的用 `shownBlocksOf`／`shownNoteBlocks`：顯示的文字加上錨點在那份文字上的位置）。
 一個人看到、搜尋、連結、匯出或交給 AI 的文字一律讀它：store 的節點列（開機、delta、`GET /api/nodes/:id`，編輯器載入的就是它）、離線副本的內文、伺服器搜尋（比對與摘要）、語意索引、連結與連結索引（`deriveFromBody`、`indexNoteLinks` 只寫顯示文字的索引列、`relinkTarget` 的候選與文字搜尋、移空間、從垃圾桶回來、備份還原後的連結）、段落列的顯示欄位與 `note_block_refs`（錨點用 `shownBlocksOf` 放到顯示的文字上）、任務行（勾完成、改時間、放進筆記、拿出筆記、刪除）、把段落搬成子筆記與收回、網站（建置、摘錄、查詢區塊）、單則匯出與 Markdown 匯出（`^id` 用顯示文字上的錨點）、備份檔（筆記的內文與錨點側檔都是顯示的文字：備份不帶頭也不帶戳記，所以還原後那則筆記只有一個頭、顯示同一份文字，沒有投影要重建；`backupFidelity`）、AI（讀筆記、範圍內容、技能筆記、側欄對話、@ 提及與回覆、選取送出、建議的基底）、複製筆記、段落引用、附件清單、標籤頁的內文、日記附加、永久刪除要清掉的媒體。
@@ -659,7 +662,7 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 
 **沒有動內文的寫入**（只改標題、復原一次改標題）：內文單位沒寫，頭還在，合併的檢視照樣成立。這類寫入的推導都經過 `bodySideEffects.ts applyBodyChange`，它在推導前先問 `shownBlocksOf`：顯示的文字不是存的內文，就表示檢視還在，這時不移錨點、不寫段落列、不推屬性（那些是單位的寫入，等於把合併結果寫回），連結、段落列的顯示與錨點索引從顯示的文字推（和收包第 2 步同一個寫法），語意索引與網站的掛鉤也拿顯示的文字；備份檔也是顯示的文字。`PATCH` 的回應也是顯示的文字，和 `GET` 一致。
 
-**人下一次編輯**：編輯器載入的是顯示的文字，存檔是一筆普通的寫入，看過所有的頭，所以頭只剩一個、投影的列消失；送到別台時別台也一樣（`bodyShownView.integration` 2、3）。勾任務、@ 回覆、搬成子筆記這些代人改內文的寫入也一樣以顯示的文字為基底存檔，存完頭就結束（「a task line only the losing head has」）。刪除、取出、搬走任務行也一樣（#2370）：`takeLineOut` 只做一次人的存檔，切斷任務連結與錨點退役（`updateNode` 的 `retireAnchors`）都在這次存檔裡、用它的戳記寫，所以內文與錨點單位的頭一起結束；之前錨點退役是存檔前單獨的一筆寫入，錨點單位有兩個頭時被 409 `sync_unit_in_conflict` 擋下。**存下的文字剛好等於勝出的頭**（拿掉的正是只有另一個頭才有的東西）：存的內文沒變，`UPDATE` 不寫戳記，頭原本會留著、檢視又把那段合回來；存檔改為用自己的戳記把內文單位再寫一次（`spine/noteConflicts.ts endHeadsOverStoredValue`），頭照樣結束（`bodyShownView.integration`「#2370」與「a save whose text is exactly the winning head's ends the heads」）。**存檔時錨點放不到顯示的文字上**（`anchorsOnShownBody` 回 null：例如投影做好之後 base 不見了）：`anchorsForSaveOver` 退回「存的內文的錨點加 `deriveChangeSet`」；只有當某個頭有、存的內文沒有的錨點會因此不見時，拒絕這次存檔（409 `shown_view_unplaceable`），不會把錨點清空（`bodyShownView.integration`「never drops them」）。
+**人下一次編輯**：編輯器載入的是顯示的文字，存檔是一筆普通的寫入；顯示的文字含有每個版本時，它看過所有的頭，所以頭只剩一個、投影的列消失；送到別台時別台也一樣（`bodyShownView.integration` 2、3）。勾任務、@ 回覆、搬成子筆記這些代人改內文的寫入也一樣以顯示的文字為基底存檔，存完頭就結束（「a task line only the losing head has」）。刪除、取出、搬走任務行也一樣（#2370）：`takeLineOut` 只做一次人的存檔，切斷任務連結與錨點退役（`updateNode` 的 `retireAnchors`）都在這次存檔裡、用它的戳記寫，所以內文與錨點單位的頭一起結束；之前錨點退役是存檔前單獨的一筆寫入，錨點單位有兩個頭時被 409 `sync_unit_in_conflict` 擋下。**存下的文字剛好等於勝出的頭**（拿掉的正是只有另一個頭才有的東西）：存的內文沒變，`UPDATE` 不寫戳記，頭原本會留著、檢視又把那段合回來；存檔改為用自己的戳記把內文單位再寫一次（`spine/noteConflicts.ts endHeadsOverStoredValue`），頭照樣結束（`bodyShownView.integration`「#2370」與「a save whose text is exactly the winning head's ends the heads」）。**存檔時錨點放不到顯示的文字上**（`anchorsOnShownBody` 回 null：例如投影做好之後 base 不見了）：`anchorsForSaveOver` 退回「存的內文的錨點加 `deriveChangeSet`」；只有當某個頭有、存的內文沒有的錨點會因此不見時，拒絕這次存檔（409 `shown_view_unplaceable`），不會把錨點清空（`bodyShownView.integration`「never drops them」）。
 
 **AI 與系統的寫入**：資料庫對「不是人」的寫入（AI agent、系統工作、委派的 token），只要單位有其他頭就丟 `sync_unit_in_conflict`（migration 206，`spine/stamps.ts`）。投影 `kind = 'merged'` 的筆記也一樣：AI 讀得到合併好的文字，寫入照樣被拒，直到人存一次（「an AI agent's write to a merged note is refused」）。這是預期：只有人的寫入結束頭。要讓 AI 在自動合好的筆記上寫入，要另外決定（它的寫入要能說「我看過這些頭」）。
 
@@ -683,6 +686,32 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 - 新錨點（段落連結、@ 提及）量在勝出的頭上：只在另一個頭才有的段落，在人存一次之前不能新建段落連結；@ 提及在勝出的頭裡找不到時不建錨點。
 - 投影的真 Postgres（pgroonga）搜尋計畫：本機只有 Postgres 16 加 pg_trgm 代替文字索引驗過形狀（BitmapOr）。pgroonga 的計畫由 `properties/searchUnicode.integration.property.test.ts`「a search over notes with merged views still goes through the text index」在公開 CI 的真 Postgres 上斷言（`needsPgroonga`，PGlite 跳過）：三千則的工作區，投影空的與有列各一次、`enable_seqscan` 關與開各一次，`content_nodes` 只經文字索引與主鍵讀、`&@~` 是索引條件。
 - 投影表沒有文字索引，pgroonga 對合併過的筆記逐列比對 `&@~`，比法接近子字串搜尋，和走索引的分詞不完全一樣：只影響少數合併過的筆記、只在用一個字的一部分搜尋時（`shownTextMatchSql` 的註解）。
+
+## 一次存檔結束哪些版本（migration 325）
+
+規則：**一次存檔只結束「字完整在存檔者畫面上」的版本**。沒完整顯示的那一版留著，筆記照樣列為有兩個版本，直到有人決定（「保留這台顯示的版本」），或它的字出現在內文裡。
+
+管這件事的只有一處：資料庫替內文寫標記的 `sync_stamp_put_over`（`sync_body_unshown`）。編輯器、API、AI、離線佇列晚送、復原與還原版本，寫內文都經過它。`src/test/helpers/bodySaveModel.ts` 是同一條規則不用資料庫的版本，只有模型測試用。
+
+| 存檔時畫面顯示的 | 結束哪些頭 |
+| --- | --- |
+| `merged`（自動合好） | 全部 |
+| `conflict`、`needs-decision`、沒有投影列 | 勝出的頭；其他頭只有在它每一行非空白的字依序都在「顯示的文字」或「存下的文字」裡時才結束 |
+| 人按「保留這台顯示的版本」（`onden.stamp_resolve`） | 全部 |
+
+**字相同的版本只留一個**（標記最大的那個）：兩台各自重寫過同一個留下的版本時，下一次存檔把它們合回一個。不這樣做，份數每輪約乘 1.33。
+
+**`saw` 與重新命名**。`saw` 每個來源只有一個號碼。留下的頭如果和被取代的寫入同一個來源、號碼較小（例：這台自己較舊、沒顯示的版本，存第二次時），新寫入的 `saw` 會被讀成也看過它。這種頭在同一個交易裡重寫一次：值、時間、作者不變，號碼換成這台的下一號，`saw` 寫明它取代舊的自己。線上格式沒有變，舊版程式照同樣的規則合併，兩邊停在同一組頭。
+
+**同一個交易寫兩次**。第一次重寫出來的頭號碼比這次寫入大，別台沒看過；第二次把它結束時，`saw` 只記它取代的舊號碼。資料庫另有約束：任何標記或頭的 `saw` 都不能含自己或更後面的號碼，本機寫入當場丟錯，不會送出一個對方整包拒收的東西。
+
+**留下版本之後顯示什麼**：只在 `services/bodySideEffects.ts` `applyBodyChange` 重算（存檔、復原、匯入、保留都走它）；顯示的文字不是存的內文時，連結與段落列照顯示的文字推，和收包那一台相同。守門：`bodyWriteGuard.test.ts`。
+
+**留下的代價與限制**：
+- 版本只在有人寫了、又沒合進內文時留著。兩台在有待決版本時各自存檔又互相沒聽過，這兩筆的基底和舊版本不同，整組不合併（`needs-decision`），下一次存檔後，沒顯示的那一筆也成為一個待決版本：這樣的每一輪多一個版本。一次決定全部結束。
+- 舊版程式（沒有 325）存檔仍然結束全部。
+- 存檔仍然結束錨點單位的頭：留下的版本沒有自己的段落錨點。
+- 存檔者的基底比畫面舊時，勝出的頭照舊用三方合併處理：同一行衝突時進收件匣（`BODY_CONFLICT`），不另外留成版本。
 
 ## 看見的限制
 

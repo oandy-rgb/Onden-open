@@ -29,7 +29,7 @@ function hold() {
   const statuses: string[] = [];
   const released: { stored: boolean }[] = [];
   const h: CollabHold & { settle?: () => Promise<boolean> } = {
-    handoff() {}, onEdit() {},
+    handoff() {}, onEdit() {}, keep() {}, keepNow() {},
     status: (s) => { statuses.push(s); },
     onSettle: (fn) => { h.settle = fn; },
     release: (how) => { released.push(how); },
@@ -276,7 +276,7 @@ describe("when the room ends the text goes back to ordinary saving from what the
     const result = h.settle!();
     stream.frame({ kind: "closed", reason: "save_refused" });
     expect(await result).toBe(false);
-    expect(released).toEqual([{ stored: false, base: "abcd" }]);
+    expect(released).toEqual([{ stored: false, base: "abcd", left: expect.objectContaining({ base: "abcd", end: "abcde" }) }]);
   });
 
   it("the base is the room's text at the last version this editor took in, without its own unconfirmed typing", async () => {
@@ -286,7 +286,7 @@ describe("when the room ends the text goes back to ordinary saving from what the
     room.type("other", 0, "X "); // the room has it, this editor never receives it
     type(view, view.state.doc.length, " mine"); // this editor's own, unconfirmed
     [...room.streams.values()][0]!.handlers.frame({ kind: "closed", reason: "save_refused" });
-    expect(released).toEqual([{ stored: false, base: "one two three" }]);
+    expect(released).toEqual([{ stored: false, base: "one two three", left: expect.objectContaining({ base: "one two", end: "one two three mine", own: true }) }]);
     expect(view.state.doc.toString()).toBe("one two three mine");
   });
 });

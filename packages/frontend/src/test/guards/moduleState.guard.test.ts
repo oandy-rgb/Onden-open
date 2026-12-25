@@ -41,7 +41,6 @@ const UNREGISTERED: readonly string[] = [
   "lib/data/writeErrors.ts",
   "lib/data/writeLifecycle.ts",
   "lib/data/writePositions.ts",
-  "lib/data/writeRecovery.ts",
   "lib/deviceId.ts",
   "lib/editorAnchors.ts",
   "lib/editorChangeLog.ts",

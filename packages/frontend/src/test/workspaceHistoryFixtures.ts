@@ -63,4 +63,4 @@ export function feedFixture(): Feed {
   };
 }
 
-export const DELETED: DeletedNote[] = [{ id: "d1", title: "舊計畫", deleted_at: "2026-10-23T14:05:00Z", space_id: null, blank: false }];
+export const DELETED: DeletedNote[] = [{ id: "d1", title: "舊計畫", deleted_at: "2026-10-23T14:05:00Z", space_id: null, blank: false, under: 0 }];

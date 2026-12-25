@@ -15,7 +15,8 @@ import { isEnterKey, isEscapeKey, isImeComposing } from "../../lib/keys";
 import { useFieldDraft } from "../../hooks/useFieldDraft";
 import { TextArea, TextField } from "../ui";
 
-type Save = (next: string) => Promise<void> | void;
+/** `base`: the box's text the typed one was edited from. */
+type Save = (next: string, base?: string) => Promise<void> | void;
 
 export function TextValueField({
   field, value, onSave, label, scope = "",
@@ -32,8 +33,8 @@ export function TextValueField({
   // The save as it was when typing began: it is bound to that note, the latest one may not be.
   const draft = useFieldDraft<Save>({
     target: onSave, targetKey: `${scope}\u0000${label}`, committed: value,
-    commit: async (save, text) => {
-      try { await save(text); } catch (error) { writeErrors.report(error, addToast); throw error; }
+    commit: async (save, text, { base }) => {
+      try { await save(text, base); } catch (error) { writeErrors.report(error, addToast); throw error; }
     },
   });
   const composing = useRef(false);

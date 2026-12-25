@@ -8,12 +8,15 @@ import { exportDatabase, importDatabase } from "../lib/localDb";
 import { setWorkspaceTimeZoneSource } from "../lib/localDate";
 import { LocalDbError } from "../lib/localDbErrors";
 import { dataSync } from "../lib/data";
+import { declareHost } from "../lib/hostCapabilities";
 import { openStep } from "./helpers/openStep";
 
 // The real better-auth session store schedules its cleanup a second after the
 // last unmount and touches `window` then; with the test file already torn down
 // that surfaced as unhandled "window is not defined" errors. No test here needs a session.
 vi.mock("../lib/auth-client", () => ({ authClient: { useSession: () => ({ data: null }), signOut: vi.fn(), getSession: vi.fn() } }));
+const reload = vi.hoisted(() => vi.fn());
+vi.mock("../lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/api")>()), reloadPage: reload }));
 vi.mock("../lib/localDb", () => ({ exportDatabase: vi.fn(), importDatabase: vi.fn(), flushLocalDbSync: vi.fn() }));
 
 beforeEach(() => {
@@ -59,7 +62,7 @@ describe("local backup settings", () => {
     try {
       const { user } = await open();
       await user.click(download());
-      await waitFor(() => expect(names).toEqual(["onden-backup-2026-10-15.sqlite3"]));
+      await waitFor(() => expect(names).toEqual(["Onden device copy 2026-10-15.sqlite3"]));
     } finally {
       vi.unstubAllGlobals();
       setWorkspaceTimeZoneSource(() => undefined);
@@ -120,6 +123,32 @@ describe("local backup settings", () => {
     await user.click(await screen.findByRole("button", { name: "Overwrite & import" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The backup must belong to the current account and server");
     expect(input.value).toBe("");
+  });
+  it("says what a restore did before the page reloads", async () => {
+    vi.mocked(importDatabase).mockResolvedValue(undefined);
+    const { user, input, file } = await open();
+    await user.upload(input, file);
+    await user.click(await screen.findByRole("button", { name: "Overwrite & import" }));
+    expect(await screen.findByText(/This device's copy was replaced with the file/)).toBeInTheDocument();
+    expect(reload).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  });
+  it("says a file without notes changed nothing", async () => {
+    vi.mocked(importDatabase).mockRejectedValue(new LocalDbError("backup_empty", "any worker text"));
+    const { user, input, file } = await open();
+    await user.upload(input, file);
+    await user.click(await screen.findByRole("button", { name: "Overwrite & import" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This file has no notes, so nothing was changed");
+    expect(reload).not.toHaveBeenCalled();
+  });
+  it("does not offer the restore where the notes are the page's own backend's", async () => {
+    declareHost("localTrial");
+    render(<SettingsModal online onClose={vi.fn()} onConnect={vi.fn()} onImportDone={vi.fn()} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Data and backup" }));
+    await openStep("Download this device's copy");
+    expect(screen.getByText(/This version can't restore from it/)).toBeInTheDocument();
+    expect(screen.queryByText("Restore this device's copy")).not.toBeInTheDocument();
   });
   it("cancelling confirmation does not import or leave buttons disabled", async () => {
     const { user, input, file } = await open();

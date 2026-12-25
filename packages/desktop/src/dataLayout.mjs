@@ -9,6 +9,7 @@
 //     desktop.json     視窗用的設定（上次使用的埠，讓瀏覽器端的本機資料不因埠變而失效）
 //     version.json     這份資料上次是由哪個版本開的（換版時據此自動備份，見 safeUpdate.mjs）
 //     backups/         換版前的自動備份，每份一個資料夾
+//     owner-*.sock、owner-token 哪個後端正開著這份資料（dataOwner.mjs）；複製資料夾時帶不帶都可以
 //     update-in-progress.json  升級或還原進行中的標記（指到要還原的備份）；正常情況下不存在
 //     renew-node-id.json       資料剛被還原、下次開後端前要換節點編號的標記（nodeRenewal.mjs）；正常情況下不存在
 //   <userData>.node-record.json  這台上次看到的節點編號與編號到第幾號（nodeRenewal.mjs）。刻意放在資料夾**外面**：

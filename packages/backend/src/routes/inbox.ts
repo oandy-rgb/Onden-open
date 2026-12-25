@@ -4,7 +4,7 @@ import { reviewEvents, type ReviewDecision, type ReviewOutcome } from "../servic
 import type { ActorCtx } from "../types.js";
 import { mutate, requireActor } from "../spine/mutate.js";
 import { assertMayReachOut, isPerson, isWorkspaceOwner, reviewAuthority, type Authority } from "../spine/authority.js";
-import { drainOutbox, outboxEffectInstalled, approveHeldEffect, rejectHeldEffect, heldEffectRequesterRemoved, heldEffectWithdrawn, withdrawHeldEffect, withdrawnHeldEffectEvent, listDeadEffects, listHeldEffects, heldEffectKind, listDeadEffectGroups, requeueDeadEffect, requeueDeadEffectsOfKind, dismissDeadEffects } from "../services/outbox.js";
+import { outboxEffectInstalled, approveHeldEffect, rejectHeldEffect, heldEffectRequesterRemoved, heldEffectWithdrawn, withdrawHeldEffect, withdrawnHeldEffectEvent, listDeadEffects, listHeldEffects, heldEffectKind, listDeadEffectGroups, requeueDeadEffect, requeueDeadEffectsOfKind, dismissDeadEffects, kickOutbox } from "../services/outbox.js";
 import { inboxQueue, loadGroupMembers } from "../services/inboxQueue.js";
 import { parsePage } from "../services/paging.js";
 import { parseBigintId, readJsonBody } from "./params.js";
@@ -159,7 +159,7 @@ router.post("/approvals/:id/:decision{approve|reject}", async (c) => {
   // for the next reconciler tick. Failures fall back to the retry loop.
   // Assigned inside apply(); TypeScript cannot see that through the closure.
   const performed = approved as { performId: string; mergedInto?: string } | null;
-  if (performed) void drainOutbox({ id: performed.performId }).catch(() => null);
+  if (performed) kickOutbox({ id: performed.performId });
   return c.json({
     id, decision: decision === "approve" ? "approved" : "rejected",
     ...(performed?.mergedInto ? { merged_into: performed.mergedInto } : {}),
@@ -215,7 +215,7 @@ router.post("/failed-effects/kinds/:kind/:action{retry|dismiss}", async (c) => {
   const r = retried as Awaited<ReturnType<typeof requeueDeadEffectsOfKind>> | null;
   // The requeued rows are due now; one drain pass (the reconciler's own,
   // kicked by the enqueue) sends them, rather than a drain per row.
-  if (r && r.performIds.length > 0) void drainOutbox({ workspaceId }).catch(() => null);
+  if (r && r.performIds.length > 0) kickOutbox({ workspaceId });
   return c.json({ effect_kind: kind, requeued: r?.requeued ?? 0, merged: r?.merged ?? 0, superseded: r?.superseded ?? 0 });
 });
 
@@ -238,7 +238,7 @@ router.post("/failed-effects/:id/retry", async (c) => {
   }).catch((e: Error & { notFound?: boolean }) => { if (!e.notFound) throw e; });
   if (!result) return c.json({ error: "not_found", detail: "no failed delivery with that id" }, 404);
   const { status, performId } = result as NonNullable<typeof result>;
-  void drainOutbox({ id: performId }).catch(() => null);
+  kickOutbox({ id: performId });
   return c.json({
     id, status,
     ...(status === "superseded" ? { superseded_by: performId } : {}),

@@ -1,10 +1,11 @@
 // Several nodes that write one note and hear each other one way at a time, in memory: the real stamped-unit merge (writeUnit, mergeUnit)
-// and the real view of the heads (shownBodyOf), no database. A node's save is made from the text it shows and has seen every head it holds.
+// and the real view of the heads (shownBodyOf), no database. A node's save is made from the text it shows and ends the versions that were in it (bodySaveModel.ts writeBody).
 // A save adds a word, or changes one into a new word. A word typed should stay in the shown text or be offered by a conflict until a save changes it.
-import { type Cell, type Stamp, type Unit, mergeUnit, writeUnit } from "../../spine/stampedMerge/unit.js";
+import { type Cell, type Stamp, type Unit, covers, mergeUnit, stampKey } from "../../spine/stampedMerge/unit.js";
 import { bodyBaseHashOf, shownBodyOf, shownHeadsOf, type BodyResolution } from "../../spine/stampedMerge/body.js";
 import { mergeBody } from "../../services/eventLog/index.js";
 import { sha256Hex } from "../../utils.js";
+import { writeBody } from "./bodySaveModel.js";
 import type { Rng } from "./distSim/rng.js";
 
 /** What a node shows of `unit`; `base`: the text the heads name as their base (null when they name none or two). */
@@ -54,8 +55,14 @@ export type Played = {
   typed: string[];
   /** Words of `typed` no node's view holds, in its text or in what it offers. */
   missing: string[];
-  /** Of those, the ones a save left out because the view it was made from only offered them: the save ends every head. */
-  endedBySave: string[];
+  /** Words some save was made over without seeing them: its view only offered them (the cases the rule of writeBody is for). */
+  offeredToASave: string[];
+  /** The most versions any node held at once. */
+  mostHeads: number;
+  /** Where "seeing a write is seeing what it saw" or "no write saw itself" did not hold. */
+  premises: string[];
+  /** Every node's heads at the end. */
+  units: Unit[];
 };
 
 const offeredBy = (r: BodyResolution): string => ("offered" in r ? r.offered.map((c: Cell) => c.value as string).join("\n") : "");
@@ -75,22 +82,30 @@ export function play(steps: readonly Step[], nodes: number, view: ViewOfHeads = 
   const changed = new Set<string>();
   // each node numbers its own writes without gaps, as a device does: a `saw` one too high then hides a write
   const seqs = new Array<number>(nodes).fill(0);
-  const endedBySave: string[] = [];
-  const hear = (from: number, to: number) => { units[to] = mergeUnit(units[to], units[from]!).unit; };
+  const offeredToASave: string[] = [];
+  let mostHeads = 1;
+  // what a write had seen, followed from write to write as sets: "no write saw itself" is checked of every write (`sawTrans`, formal/lean Join.lean, does not
+  // hold as worded once a kept version is written again under a new name; README 「一次存檔結束哪些版本」)
+  const premises: string[] = [];
+  const hear = (from: number, to: number) => { units[to] = mergeUnit(units[to], units[from]!).unit; mostHeads = Math.max(mostHeads, units[to]!.length); };
   steps.forEach((step, i) => {
     if (!("save" in step)) return hear(step.from, step.to);
     const before = shown(units[step.save]!);
-    endedBySave.push(...written.filter((w) => !before.text.includes(w) && offeredBy(before).includes(w)));
+    offeredToASave.push(...written.filter((w) => !before.text.includes(w) && offeredBy(before).includes(w)));
     const { text, over } = edit(before.text, step);
     if (over !== null) changed.add(over);
     texts.set(sha256Hex(before.text), before.text);
     texts.set(sha256Hex(text), text);
-    units[step.save] = writeUnit(units[step.save], stamp(`n${step.save}`, ++seqs[step.save]!, i + 1), { value: text, meta: { base: sha256Hex(before.text) } });
+    const own = stamp(`n${step.save}`, ++seqs[step.save]!, i + 1);
+    units[step.save] = writeBody(units[step.save]!, own, text, { base: sha256Hex(before.text) }, before, () => ++seqs[step.save]!);
+    mostHeads = Math.max(mostHeads, units[step.save]!.length);
+    const write = units[step.save]!.find((c) => stampKey(c.stamp) === stampKey(own))!;
+    if (covers(write, write)) premises.push(`step ${i}: a write saw itself`);
     written.push(step.word);
   });
   for (let pass = 0; pass < 2; pass++) for (let from = 0; from < nodes; from++) for (let to = 0; to < nodes; to++) if (from !== to) hear(from, to);
   const views = units.map(shown);
   const typed = written.filter((w) => !changed.has(w));
   const missing = typed.filter((w) => !holds(views[0]!, w));
-  return { views, typed, missing, endedBySave };
+  return { views, typed, missing, offeredToASave, mostHeads, premises, units };
 }

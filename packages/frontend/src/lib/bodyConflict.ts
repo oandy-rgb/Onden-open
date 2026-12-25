@@ -22,6 +22,8 @@ export type BodyConflictChoice = "other" | "both";
 
 function occurrences(text: string, needle: string): number[] {
   const found: number[] = [];
+  // the empty text stands everywhere: indexOf never answers -1 for it, and the loop would not end
+  if (needle === "") return found;
   for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + 1)) found.push(at);
   return found;
 }

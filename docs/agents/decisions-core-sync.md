@@ -1,7 +1,7 @@
 # 邊界決定：核心寫入、標籤同名、冪等、同步與 membership（第 10–15、17 批，2026-09-13）
 
-> 狀態：現行（最後確認 2026-12-04）
-> 涵蓋：packages/backend/src/services/nodeUpdate.ts, packages/backend/src/services/orderKeys.ts, packages/backend/src/services/actorPrefs.ts, packages/backend/src/services/actorReadSnapshot.ts, packages/backend/src/spine/txHooks.ts, packages/backend/src/services/sync/membership.ts, packages/backend/src/services/eventLog/bodyMerge*.ts, packages/frontend/src/lib/data/syncEngine.ts, packages/frontend/src/lib/data/membershipReconcile.ts, packages/frontend/src/lib/pendingNoteProjection.ts, packages/frontend/src/lib/localCopyState.ts, packages/frontend/src/lib/accountPrefStore.ts, packages/frontend/src/lib/accountPrefCore.ts, packages/frontend/src/lib/spacesState.ts, packages/frontend/src/lib/data/spaceList.ts
+> 狀態：現行（最後確認 2026-12-24）
+> 涵蓋：packages/backend/src/services/nodeUpdate.ts, packages/backend/src/services/orderKeys.ts, packages/backend/src/services/actorPrefs.ts, packages/backend/src/services/actorReadSnapshot.ts, packages/backend/src/spine/txHooks.ts, packages/backend/src/services/sync/membership.ts, packages/backend/src/services/eventLog/bodyMerge*.ts, packages/frontend/src/lib/data/syncEngine.ts, packages/frontend/src/lib/ownWrites.ts, packages/frontend/src/lib/data/membershipReconcile.ts, packages/frontend/src/lib/pendingNoteProjection.ts, packages/frontend/src/lib/localCopyState.ts, packages/frontend/src/lib/accountPrefStore.ts, packages/frontend/src/lib/accountPrefCore.ts, packages/frontend/src/lib/spacesState.ts, packages/frontend/src/lib/data/spaceList.ts
 
 何時讀：改 `updateNode`、標籤改名、交易／冪等、sync、membership、待同步文字之前。
 原文自 2026-10-22 之前的 AGENTS.md 逐字搬入，只調整相對連結與標題層級。
@@ -16,6 +16,7 @@
 - **授權與判斷在鎖內觀察。** 比較 CAS 重算與既有事件鎖後，選擇先取得工作區事件鎖，再讀目前狀態、
   查政策、計算 merge／inverse、驗證父層及保存。`mutate` 自身也在取得鎖後查授權，不能沿用等待前的節點政策。
   不改不重疊文字三方合併、重疊文字的最後寫入與 BODY_CONFLICT／版本保留契約。
+  筆記同時有兩個版本時，存檔只結束字在畫面上的版本（migration 325，規則在資料庫那一處；見 stampedMerge 的 README「一次存檔結束哪些版本」）。
   版本保留包括寫的人送出的原文：合併後存下別的文字、歷史裡又沒有原文時，原文另存一個版本，排在存出來的版本之前。
   這不代表 ActorCtx 的角色／token 快照已即時刷新，也不表示所有直接 SQL／外部 cascade 都已遷移。
 - **普通編輯不能關閉標籤政策身分。** 比較普通 PATCH 加管理 gate 與禁止一般轉換後，選擇後者：
@@ -483,7 +484,7 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   這一版和 `created` 一樣是重播的起點，不寫修改、也不算漏記。
 - **換算是純函式**：`deriveBodyEditOps`（`blockAnchors/changes.ts` 的 `deriveChangeSet(…, { joinNear: false })`，相隔幾個字的兩處不合成一處，沒改的字不換身分）；從空白開始直接記成一筆插入。
 - **沒動的（第 1 批當時）**：合併規則與結果、修改包、快照、資料形狀（`syncClasses.json` 登記為 `separate`、第 3 批起跟著版本帶，見下一節）。永久刪除靠外鍵連鎖（`note_versions` → `note_body_edits`），不另寫清理。
-- **影子模式**（第 2 步第 1、2 批，2026-12-24，migration 322）：背景逐列驗這張表；存檔合併了兩份文字時，`updateNode` 多呼叫一句 `noteSaveMerge`（`services/bodyShadow`），重播在背景比對、只記計數與雜湊。永遠不改存檔結果。記錄那一句自己的錯誤（含等鎖超過 200 毫秒）留在函式裡、存檔照常；語句被取消（逾時、關機）或斷線時，它和存檔裡任何一句一樣會讓存檔失敗。
+- **影子模式**（第 2 步第 1、2 批，2026-12-24，migration 322）：背景逐列驗這張表；存檔合併了兩份文字時，`updateNode` 多呼叫一句 `noteSaveMerge`（`services/bodyShadow`），背景用 `services/noteMerge` 的段落合併再算一次比對、只記計數與雜湊。永遠不改存檔結果。記錄那一句自己的錯誤（含等鎖超過 200 毫秒）留在函式裡、存檔照常；語句被取消（逾時、關機）或斷線時，它和存檔裡任何一句一樣會讓存檔失敗。
   第 3 批（migration 323）：兩個頭的檢視也算。`refreshShownBodies` 多呼叫一句 `noteViewMerge`，同樣只記、不能讓收包失敗。
 
 ## 內文的修改紀錄：第 3 批跟著版本帶（2026-12-20，資料形狀 40；Eg-walker 第 1 步）
@@ -502,3 +503,23 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 ## 讀取連線狀態與斷線重載保護（2026-12-19）
 
 - 啟動與重連因版本暫停時仍讓寫入排隊；`heldForUpdate` 只記這次暫停的原因（僅用於讀取狀態判斷；其餘寫入排隊仍看 `online`）。無法連線或收到斷線事件時清除此原因，不能拿常駐的新版提示判斷網路。「有新版」的手動更新在保存前後各確認一次連線，斷線就回 `offline`、畫面說是沒有網路，確定要重載才記下已處理的版本；開機卡住與離線副本沒回應的「重新載入」本身就是補救，斷線也照樣重載（`reloadForNewVersion` 不帶 `newBuild`）。
+
+## 自己剛存的通知併成一次（2026-12-24，#3281）
+
+- **原因**：每次存檔的事件經即時通知回到同一頁，事件清單、收件匣、同步、開著的白板整輪重抓一次。
+- **只在一處決定**：`lib/ownWrites.ts` 記哪些事件位置是本頁的「安靜寫入」（內文存檔、白板布局、手寫／畫記屬性：畫面已經有結果、一次一個事件）；
+  `lib/liveInvalidation.ts` 收到通知時問它。上一個通知之後的**每一個**事件 id 都是本頁的安靜寫入，才延後：停筆 4 秒後（一直在存就最多 20 秒）
+  把所有 `changed` 登記重抓一次。任何一個 id 認不出來（別台裝置、別的分頁、伺服器另外產生的事件）就照舊立刻重抓。
+  判斷「是」只會讓重抓變晚，不會取消，所以判錯也不漏。「已存」的判斷沒有動。
+- **代價**：別的畫面上由自己存檔推導出的東西（反向連結、查詢區塊、歷史清單）晚幾秒。
+- **同步不再多問一次**：差量回應的 `last_event_id` 已到 `head_event_id`，且請求送出後沒有人再呼叫 `sync()`，就不用再問一次空的。
+- **沒動的**：`effects`（背景工作狀態）通知讀收件匣、版本清單跟著 `updated_at` 重讀，仍是每次打字存檔一次。
+- 測試：`packages/frontend/src/test/ownSaveEchoes.test.ts`。
+
+## 段落合併，開關關著（2026-12-24）
+
+- 存檔合併與兩個頭的檢視都經 `services/noteMerge/`；呼叫者不知道用了哪一種演算法。開關在 `services/noteMerge/switches.ts`，都是關的，行為和原本相同。
+- 打開檢視那一個是改合併規則（第 5 版，要新的資料形狀）。內容與打開前的條件見[第 3 步計畫](../architecture/proposals/eg-walker-step3-2026-12-24.md)。
+- 伺服器的文字和寫的人的底稿不同時，那次寫入在修改紀錄記 `lands = 'merged'`（寫的人整篇勝出也算）：存檔和兩個頭兩邊看到同一件事。三個以上的頭在共同版本之後又共享版本時不合併。
+- 合併規則到過第 5 版的建置啟動時重算已存的檢視（`recomputeShownViews`，不寫版本與事件）。影子報告的「乙」是 `services/noteMerge` 打開時的答案。
+

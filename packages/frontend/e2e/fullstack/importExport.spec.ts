@@ -75,6 +75,7 @@ test("import a markdown folder through Settings › Data and backup", async ({ p
   const vault = mkdtempSync(join(tmpdir(), `vault-${stamp}-`));
   writeFileSync(join(vault, "alpha.md"), `---\ntitle: Alpha ${stamp}\ntags: [imported${stamp}]\n---\n\nSee [[Beta ${stamp}]] for more.`);
   writeFileSync(join(vault, "beta.md"), `---\ntitle: Beta ${stamp}\n---\n\nPlain second note.`);
+  await page.locator(".settings-folder-import .settings-data-row-open").click(); // the review and its result are inside the row's own step
   const input = page.locator('input[type="file"][webkitdirectory]').first();
   await input.setInputFiles(vault);
   await page.getByLabel("Source name").fill(`E2E folder ${stamp}`);

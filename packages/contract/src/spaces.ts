@@ -42,6 +42,8 @@ export type MovePreview = {
   from: { id: string; name: string; kind: SpaceKind };
   to: { id: string; name: string; kind: SpaceKind };
   notes: number;
+  /** Those notes, the note itself first: everything under it goes too, trashed ones included. */
+  moved: Array<{ id: string; title: string; trashed: boolean }>;
   /** People who will be able to see it and could not before. */
   gain: Array<{ id: string; name: string; type: "human" | "agent" }>;
   /** People who could see it and will not. */

@@ -31,7 +31,7 @@ async function open(onImportDone = vi.fn()) {
 }
 function file(path = "Vault/課程/筆記.md", text = async () => "note text") {
   const f = new File(["data"], path.split("/").at(-1)!);
-  Object.defineProperties(f, { webkitRelativePath: { value: path.includes("/") ? path : "" }, text: { value: text } });
+  Object.defineProperties(f, { webkitRelativePath: { value: path.includes("/") ? path : "" }, arrayBuffer: { value: async () => new TextEncoder().encode(await text()).buffer } });
   return f;
 }
 

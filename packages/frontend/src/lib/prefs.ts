@@ -150,6 +150,10 @@ export const PREFS = {
    *  the fonts this device has; rewritten by lib/fontPrefs. */
   fontStacks: { key: "onden.fontStacks", scope: "device" },
 
+  /** The highest stamp given to a save in this browser (lib/saveOrder.ts): shared by every tab, so a later save is
+   *  stamped later even where clocks differ. */
+  saveStampMark: { key: "onden.saveStampMark", scope: "device" },
+
   // ── account: names this account's data ────────────────────────────────────
   /** The tab each note or tag was last left on (node id → "canvas" or a view
    *  id; absent = 「內容」; lib/viewTabs). */

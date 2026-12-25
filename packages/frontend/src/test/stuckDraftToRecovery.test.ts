@@ -33,7 +33,7 @@ const { noWorkspaceData, api, ApiError } = await import("../lib/api");
 const { resetAppState, getAppState, setData } = await import("../lib/appStore");
 const { bindAccountStorage } = await import("../lib/accountStorage");
 const { setPending, getPendingCount, STUCK_AFTER_ATTEMPTS } = await import("../lib/data/syncStatus");
-const { flushPendingWrites, moveStuckWritesToRecovery, stopWriteRetry, getReplayRejectionRevision } = await import("../lib/data/writeQueue");
+const { enqueue, flushPendingWrites, moveStuckWritesToRecovery, stopWriteRetry, getReplayRejectionRevision } = await import("../lib/data/writeQueue");
 const { getRecoveryWrites, refreshRecoveryWrites, getQueuedToRecoveryRevision, removeRecoveryWrite, settleAcceptedSave, partlyInNote, wasCarried, withoutRefusedBase, preserveDirectRejection } = await import("../lib/data/writeRecovery");
 const { applyRemoteNode, resetDraftForNode, queuedDraftOutcome, saveDraft, flushPendingSave, typeIntoDraft, readOverviewDraft, __resetDraftStateForTests } = await import("../lib/data/draftActions");
 
@@ -400,6 +400,69 @@ describe("the recovery card follows its words", () => {
     expect(held.markdown).toBe("beforb");
   });
 
+  const refusedSave = async (markdown: string) => {
+    vi.mocked(api).mockReset().mockRejectedValue(new ApiError(403, "Denied"));
+    typeIntoDraft("a", { markdown });
+    await saveDraft("a");
+  };
+
+  // The two refused texts were each typed on the other: the base must lead back to the text the server has.
+  it("saves the deleted letter after two refusals that undo each other", async () => {
+    await refuse("befor");
+    await refusedSave("before");
+    const held = server("before");
+    typeIntoDraft("a", { markdown: "befor" });
+    await saveDraft("a");
+    expect(held.markdown).toBe("befor");
+    expect(getAppState().saveStatus).toBe("saved");
+  });
+
+  it("sends from the text the server has after both refusals came from the queue", async () => {
+    await refuse("befor");
+    await refuse("before");
+    const held = server("before");
+    typeIntoDraft("a", { markdown: "beforb" });
+    await saveDraft("a");
+    expect(held.markdown).toBe("beforb");
+  });
+
+  // The third refusal repeats the first request byte for byte: the one kept copy must not move past the second.
+  it("still finds the server's text when the same refused save comes back", async () => {
+    await refuse("befor");
+    await refuse("before");
+    await refuse("befor");
+    const held = server("before");
+    typeIntoDraft("a", { markdown: "befor" });
+    await saveDraft("a");
+    expect(held.markdown).toBe("befor");
+    expect(getAppState().saveStatus).toBe("saved");
+  });
+
+  // Offline, one field changed twice, both refused: the newer is sent (and refused) first, the replaced older one after.
+  // The panel goes by the order the saves were made, not by the order the refusals came in (#3305).
+  it("shows the newer of two refused changes of one field, before any reload", async () => {
+    vi.mocked(api).mockReset().mockRejectedValue(new ApiError(403, "Denied"));
+    for (const value of ["AUTHOR-ONE", "AUTHOR-TWO"]) {
+      await enqueue({ method: "PUT", path: "/api/nodes/a/attributes/author", body: JSON.stringify({ value }), idemKey: value });
+    }
+    await flushPendingWrites();
+    await flushPendingWrites();
+    expect(getRecoveryWrites().map((write) => write.text)).toEqual(["AUTHOR-TWO"]);
+  });
+
+  // Cleared and refused from the queue: no words, no card, and the blank is still nobody's base (#3313).
+  it("sends from the server's text after a clearing of the whole note was refused from the queue", async () => {
+    await queueDraft("");
+    vi.mocked(api).mockReset().mockRejectedValue(new ApiError(403, "Denied"));
+    await flushPendingWrites();
+    expect(getRecoveryWrites()).toEqual([]);
+    const held = server("before");
+    typeIntoDraft("a", { markdown: "c" });
+    await saveDraft("a");
+    expect(held.markdown).toBe("c");
+    expect(held.sent).toEqual([expect.objectContaining({ base_markdown: "before" })]);
+  });
+
   it("no longer offers a retry once another save has carried the words", async () => {
     await carded("before\nwords");
     await accepted({ base_markdown: "before", markdown: "before\nwords" });
@@ -448,7 +511,7 @@ describe("one device typing on its last line, with refusals, retries and reloads
 
       const steps: string[] = [];
       for (let i = 0; i < 16 && !failures.some((f) => f.startsWith(`seed ${seed}:`)); i++) {
-        const what = pick(8);
+        const what = pick(9);
         if (what <= 1) { const c = "xyz"[pick(3)]!; steps.push(`add ${c}`); await type((text) => text + c); }
         else if (what === 2) { steps.push("delete"); await type((text) => text.endsWith("\n") || !text.length ? text : text.slice(0, -1)); }
         else if (what === 3) { steps.push("newline"); await type((text) => `${text}\nw`); }
@@ -468,6 +531,24 @@ describe("one device typing on its last line, with refusals, retries and reloads
           await type((text) => text.slice(0, -1));
           await type((text) => text + last);
           mode = "up";
+        } else if (what === 8) {
+          // A delete refused only when the queue sends it, then put back and refused at once: each was typed on the other.
+          // Not down to an empty note: a refused emptying keeps no card to follow back (a separate, known gap).
+          const last = typed.slice(-1);
+          if (!last || last === "\n" || !typed.slice(0, -1).trim()) continue;
+          steps.push("refused flip");
+          mode = "down";
+          await type((text) => text.slice(0, -1));
+          mode = "refuse";
+          await flushPendingWrites();
+          await type((text) => text + last);
+          mode = "up";
+          steps.push("delete");
+          typed = typed.slice(0, -1);
+          typeIntoDraft("a", { markdown: typed });
+          await saveDraft("a");
+          steps.push("add b");
+          await type((text) => `${text}b`);
         } else {
           steps.push("reload");
           await flushPendingSave();

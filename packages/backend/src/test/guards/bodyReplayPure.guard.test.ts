@@ -31,6 +31,10 @@ function imports(file: string, text: string): string[] {
 const impure = (text: string) => code(text).match(/\b(process|Date|performance|crypto|fetch|await|async|globalThis)\b|Math\.random|\bimport\s*\(/g) ?? [];
 
 const files = sources(SRC).map((path) => ({ file: relative(SRC, path), text: readFileSync(path, "utf8") }));
+/** The walk itself lives in the shared package (the live-editing engine runs it too, in the browser as well): held to the same purity. */
+const SHARED = "@onden/markdown/replay";
+const SHARED_DIR = join(SRC, "../../markdown/src/replay");
+const shared = sources(SHARED_DIR).map((path) => ({ file: relative(SHARED_DIR, path), text: readFileSync(path, "utf8") }));
 const engine = files.filter((f) => f.file.startsWith(ENGINE));
 
 describe("the replay engine is pure", () => {
@@ -41,13 +45,23 @@ describe("the replay engine is pure", () => {
 
   it("imports only its own folder and the shape of an edit", () => {
     expect(engine.length).toBeGreaterThan(0);
-    for (const { file, text } of engine) expect(imports(file, text).filter((to) => !to.startsWith(ENGINE) && to !== SHAPE), file).toEqual([]);
+    for (const { file, text } of engine) expect(imports(file, text).filter((to) => !to.startsWith(ENGINE) && to !== SHAPE && to !== SHARED), file).toEqual([]);
+    expect(shared.length).toBeGreaterThan(0);
+    for (const { file, text } of shared) expect([...code(text).matchAll(/(?:\bfrom|\bimport|\brequire)\s*\(?\s*["']([^"']+)["']/g)].map((m) => m[1]!).filter((to) => !/^\.\/[\w]+\.js$/.test(to)), file).toEqual([]);
     const shape = files.find((f) => f.file === SHAPE)!;
     expect(imports(SHAPE, shape.text)).toEqual([]);
   });
 
+  // The walk goes to browsers too (the live-editing engine), and BSD-2 wants its notice to go with it. There is one copy of the text; every web
+  // build puts it into its output and checks it is there (frontend scripts/codeNotices.mjs).
+  it("every web build carries the licence notice of the walk, from the same text as the server's", () => {
+    const frontend = (path: string) => readFileSync(join(SRC, "../../frontend", path), "utf8");
+    expect(frontend("scripts/codeNotices.mjs")).toContain('source: "packages/backend/notices/eg-walker-reference.txt"');
+    for (const config of ["astro.config.mjs", "vite.browser.config.ts", "vite.capacitor.config.ts"]) expect(frontend(config), config).toContain("codeNotices()]");
+  });
+
   it("reads no clock, randomness, environment or anything that waits", () => {
-    for (const { file, text } of engine) expect(impure(text), file).toEqual([]);
+    for (const { file, text } of [...engine, ...shared]) expect(impure(text), file).toEqual([]);
   });
 
   it("only the paragraph merge imports it", () => {

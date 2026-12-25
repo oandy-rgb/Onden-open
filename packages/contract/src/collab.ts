@@ -1,7 +1,8 @@
 // The live-editing channel (experiment, off by default): what the browser and the server say to each other
 // about one note's room. Pure types, like the rest of this package. docs/architecture/realtime-collab.md.
 //
-// `changes` is a CodeMirror ChangeSet as `toJSON()` gives it; both sides read it back with ChangeSet.fromJSON.
+// `changes` is the engine's own form, read only by the two sides of that engine. Engine A (the default): a CodeMirror ChangeSet as `toJSON()`
+// gives it. Engine B: one edit, `{ id, parents, ops }` (@onden/markdown/replay LiveEdit).
 // The browser takes the room's updates ONE AT A TIME (the room rebases the same way, modules/collab/engine.ts), never a frame
 // folded into one change: that is part of the protocol, not a detail.
 // A `client_id` is issued by the server at join and tells one open editor from another: the server maps it to the
@@ -27,6 +28,10 @@ export type CollabJoin = {
   /** False for a person who may read but not edit the note: they see everything and send nothing. */
   can_edit: boolean;
   participants: CollabParticipant[];
+  /** Absent: engine A. `eg-walker` (engine B): the room's updates carry each edit with the ids it was made on, and `history` is what the room
+   *  holds of them (the engine's own form). Sent only to a page that listed it in the join's `engines`. */
+  engine?: "eg-walker";
+  history?: unknown;
 };
 
 export type CollabSubmit = {

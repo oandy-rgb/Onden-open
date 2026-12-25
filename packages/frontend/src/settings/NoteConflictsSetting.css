@@ -13,7 +13,7 @@
 }
 .note-conflicts-text { flex: 1 1 14rem; display: flex; flex-direction: column; gap: var(--ac-space-1); min-width: 0; }
 .note-conflicts-title { margin: 0; font-size: var(--ac-fs-ui); color: var(--ac-ink); overflow-wrap: anywhere; }
-.note-conflicts-parts { margin: 0; font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); color: var(--ac-muted); }
+.note-conflicts-parts { margin: 0; font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); color: var(--ac-muted); overflow-wrap: anywhere; }
 .note-conflicts-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
 .note-conflicts-actions .ui-btn { min-height: var(--ac-tap); }
 .note-conflicts-done { margin: 0; font-size: var(--ac-fs-small); color: var(--ac-ink); }

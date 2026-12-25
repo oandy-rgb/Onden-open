@@ -194,9 +194,12 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
     setBusy(true);
     try {
       if (!(await removeSampleNotes())) throw new Error("clear failed");
-      setSamples(0);
-      addToast(t("The sample notes are gone."), "success");
-      setTimeout(reloadPage, 600);
+      // A sample that holds the person's own notes stays (and stays counted): say so, and leave the words up long enough to read.
+      const left = (await readBrowserAppState()).sampleNotes;
+      setSamples(left);
+      if (left > 0) addToast(t("Some sample notes stayed, because you have notes or tasks under them (deleted ones count too)."), "info", undefined, { inDialog: true });
+      else addToast(t("The sample notes are gone."), "success");
+      setTimeout(reloadPage, left > 0 ? 6000 : 600);
     } catch {
       addToast(t("The sample notes could not be removed. Try again."), "error");
     } finally {

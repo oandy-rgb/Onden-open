@@ -1368,6 +1368,16 @@ export async function receiveChangeBundle(workspaceId: string, pages: readonly W
   }
 }
 
+/** What waits of a push of `sender` that came in several requests (spine/pushRequests.ts) is dropped: it starts over, or one of its requests was refused. Nothing of it
+ *  was taken. Left as it is: another bundle, and one this process is taking now. */
+export async function dropUnfinishedPush(workspaceId: string, sender: string): Promise<void> {
+  if (receivingHere.has(workspaceId)) return;
+  await withTransaction(async () => {
+    const held = await lockInboxHeader(workspaceId);
+    if (held?.more && held.state === "receiving" && held.bundle.sender === sender) await clearInbox(INBOX_ACTOR, workspaceId);
+  });
+}
+
 let leftBehind: ((workspaceId: string) => void) | null = null;
 /** Who is told when a bundle this process was taking stopped on a failure that is no refusal (the request is gone; the inbox stays, and the node answers
  *  `peer_busy` until it is taken or given up): the host's runner of the inbox (services/stampedJoin.ts startResumingReceivedChangeBundles registers services/inboxGoOn.ts goOnSoon), which goes on with it
@@ -1419,7 +1429,8 @@ export async function resumeChangeBundles(options: {
     receivingHere.add(workspaceId);
     try {
       const held = await withTransaction(() => lockInboxHeader(workspaceId));
-      const waitForPages = !options.startup && options.feedEnded !== workspaceId;
+      // between two requests of one push no request is taking the inbox, and that is no end of its pages (spine/pushRequests.ts)
+      const waitForPages = !options.startup && (options.feedEnded !== workspaceId || held?.more === true);
       if (waitForPages && held?.state === "receiving" && Date.now() - (held.pageAt ?? 0) < PAGE_WAIT_MS) continue;
       if (held?.node && held.node !== await localNodeId()) throw bundleRefused("inbox_node_changed", "the inbox was planned on another node id (this database was restored): it is given up", 409);
       await planInbox(workspaceId, undefined, options.afterPlanStep);

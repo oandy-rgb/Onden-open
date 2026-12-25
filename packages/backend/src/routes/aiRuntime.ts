@@ -109,7 +109,7 @@ const SetUpBody = z.object({
       input_price_per_m: z.number().min(0).max(1_000_000).nullable().optional(), output_price_per_m: z.number().min(0).max(1_000_000).nullable().optional(),
       model: z.string().min(1).max(200), cap: CapBody,
     }),
-    z.object({ kind: z.literal("mcp"), key_name: z.string().max(AI_NAME_MAX).optional() }),
+    z.object({ kind: z.literal("mcp"), key_name: z.string().max(AI_NAME_MAX).optional(), key_access: z.enum(["read", "write"]).optional() }),
   ]),
 });
 router.post("/roles", async (c) => {

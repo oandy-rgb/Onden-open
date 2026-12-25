@@ -15,10 +15,11 @@
 // 升級成功（版本檔已換新）或還原整個做完才清掉。下次啟動先看標記：有就先把還原做完（還原可重複執行，
 // 每次都收斂到備份的樣子），再做別的；所以升級或還原被強制結束、斷電，資料都不會停在半套。
 import {
-  closeSync, copyFileSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync,
-  openSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync, writeSync,
+  copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync,
+  renameSync, rmSync, statfsSync, symlinkSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { fsyncPath, timeStamp, writeFileDurable } from "./durableWrite.mjs";
 
 /** 每份備份帶走哪些東西（相對於資料夾根目錄）。linkSubdir：這個子資料夾用硬連結；skip：頂層不帶的快取。 @type {{ rel: string, linkSubdir?: string, skip?: string[] }[]} */
 const BACKUP_ITEMS = [
@@ -157,23 +158,6 @@ function ensureParent(path) {
   mkdirSync(dirname(path), { recursive: true });
 }
 
-/** 把檔案或資料夾刷到磁碟（斷電後不會留下空的或被截斷的內容）；做不到（例如 Windows 不能開資料夾）就略過。 @param {string} path */
-function fsyncPath(path) {
-  try {
-    const fd = openSync(path, "r");
-    try { fsyncSync(fd); } finally { closeSync(fd); }
-  } catch { /* 這個平台刷不了：已知限制，見 docs/desktop/README.md */ }
-}
-
-/** 寫暫存檔、刷到磁碟、改名、再刷資料夾：斷電後不是舊的完整內容、就是新的完整內容。 @param {string} file @param {string} text */
-export function writeFileDurable(file, text) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  const fd = openSync(tmp, "w", 0o600);
-  try { writeSync(fd, text); fsyncSync(fd); } finally { closeSync(fd); }
-  renameSync(tmp, file);
-  fsyncPath(dirname(file));
-}
-
 // ── 備份 ─────────────────────────────────────────────────────────────────────
 
 /** @typedef {{ name: string, dir: string, kind: "update" | "restore" | "rejoin", from: string, to: string, createdAt: string }} BackupInfo
@@ -181,8 +165,6 @@ export function writeFileDurable(file, text) {
 
 /** @param {string} label */
 const safeLabel = (label) => label.replace(/[^A-Za-z0-9._+-]/g, "_");
-/** @param {Date} date */
-const timeStamp = (date) => date.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
 
 /** 要複製的大小（不含硬連結的上傳檔與快取）。 @param {import("./dataLayout.mjs").DataLayout} layout */
 export function backupSpaceNeeded(layout) {

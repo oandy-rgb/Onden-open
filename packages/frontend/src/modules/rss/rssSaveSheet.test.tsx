@@ -12,10 +12,8 @@ vi.mock("../../lib/api", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../../lib/api")>();
   return { ...mod, api: apiMock };
 });
-vi.mock("../../lib/data", async (importOriginal) => {
-  const mod = await importOriginal<typeof import("../../lib/data")>();
-  return { ...mod, sendOrQueue: sendOrQueueMock, sendWrite: vi.fn(async () => ({})) };
-});
+vi.mock("../../lib/data/writeQueue", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../lib/data/writeQueue")>()), sendOrQueue: sendOrQueueMock }));
+vi.mock("../../lib/data/onlineWrite", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../lib/data/onlineWrite")>()), sendWrite: vi.fn(async () => ({})) }));
 
 import RssReaderPanel from "./RssReaderPanel";
 import { noWorkspaceData, type ContentNode, type Tag } from "../../lib/api";
@@ -113,5 +111,17 @@ describe("RSS save sheet", () => {
     await waitFor(() => expect(sendOrQueueMock).toHaveBeenCalled());
     expect(screen.getByRole("dialog", { name: "Save to" })).toBeInTheDocument();
     expect(within(sheet).getByText("Top level (no parent note)")).toBeInTheDocument();
+  });
+});
+
+// The note id of a save is the same every time for one reader and article. A used Idempotency-Key is answered for 30 days
+// without running the request, so the key must be new each time: else saving again after deleting the note does nothing.
+describe("the request key of a save", () => {
+  it("is not the note's id", async () => {
+    const sheet = await openSheet();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Save it" }));
+    await waitFor(() => expect(sendOrQueueMock).toHaveBeenCalled());
+    const [, , , , key] = sendOrQueueMock.mock.calls.find((c) => String(c[1]).endsWith("/save"))!;
+    expect(key).toBeUndefined();
   });
 });

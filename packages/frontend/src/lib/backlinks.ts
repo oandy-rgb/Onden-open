@@ -55,11 +55,16 @@ export function findBacklinkSnippet(source: ContentNode, target: ContentNode): B
 // Which note a link opens (the space rule) is lib/wikilinks.ts resolveWikilink.
 export { nodeMatchesLink } from "./utils";
 
-const isWordChar = (c: string | undefined): boolean => c != null && /[\p{L}\p{N}]/u.test(c);
+// A letter or digit of a script that puts spaces between words. Chinese, Japanese, Thai and the like do not, so a
+// title beside one of their characters (or ending in one) already stands on its own.
+const UNSPACED = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]/u;
+const isWordChar = (c: string | undefined): boolean => c != null && /[\p{L}\p{N}]/u.test(c) && !UNSPACED.test(c);
+/** The two characters are one word across the edge of a match. */
+const joined = (a: string | undefined, b: string | undefined): boolean => isWordChar(a) && isWordChar(b);
 
 // Find an UNLINKED mention: `targetTitle` appearing as plain text in `source`'s
 // markdown — at a word boundary, and NOT already a `[[wikilink]]` (those are
-// linked backlinks). Returns the same snippet shape as findBacklinkSnippet so
+// linked backlinks). A word boundary is asked only where words are spaced. Returns the same snippet shape as findBacklinkSnippet so
 // the inspector can render "you wrote this name here but never linked it"
 // (doc 09 #3) with the mention highlighted. null when there's no such mention.
 export function findMentionSnippet(source: ContentNode, targetTitle: string): BacklinkSnippet | null {
@@ -77,7 +82,8 @@ export function findMentionSnippet(source: ContentNode, targetTitle: string): Ba
     // those surface as linked backlinks, not unlinked mentions.
     if (md.slice(Math.max(0, idx - 2), idx) === "[[") continue;
     // Word-ish boundary: don't match inside a larger word (Cat ⊄ Category).
-    if (isWordChar(md[idx - 1]) || isWordChar(md[idx + lowerTitle.length])) continue;
+    const end = idx + lowerTitle.length;
+    if (joined(md[idx - 1], md[idx]) || joined(md[end - 1], md[end])) continue;
     const snipStart = Math.max(0, idx - SNIPPET_RADIUS);
     const snipEnd = Math.min(md.length, idx + lowerTitle.length + SNIPPET_RADIUS);
     return {

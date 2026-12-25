@@ -20,7 +20,7 @@
 import { getStroke } from "./vendor/perfect-freehand/index.js";
 import type { StrokeOptions, Vec2 } from "./vendor/perfect-freehand/index.js";
 import { INK_SHAPE_FILL_ALPHA, inkShapeIsFilled, inkShapePathD, inkShapePolylines, polylineOutline } from "./inkShapes.js";
-import { inkPageOrder, notePages, type InkPageRecord, type InkPages } from "./inkPages.js";
+import { blankPageRecord, inkPageOrder, notePages, type InkPageRecord, type InkPages } from "./inkPages.js";
 import { INK_PAGE_KEY, decodePageText } from "./pageText.js";
 import { decodePageImages } from "./pageImages.js";
 import { clampInkRegion, type InkRegion } from "./inkRegion.js";
@@ -302,14 +302,18 @@ const PAGE_MIN_HEIGHT = 320;
  *  wide from x = 0 (not cropped to the strokes, so every page of a note has
  *  the same width and the same scale), on paper, as tall as its ink plus a
  *  margin (at most `page.size.height`, so a short note is not a mostly empty
- *  sheet). Null when there is nothing to draw, as inkToSvg. Pure. */
-export function inkPageToSvg(page: Pick<InkPageRecord, "size" | "doc">): string | null {
+ *  sheet). `texts`: the page's text boxes, drawn over the strokes. Null when there is nothing to draw, as inkToSvg. Pure. */
+export function inkPageToSvg(page: Pick<InkPageRecord, "size" | "doc">, texts: readonly InkOverlayText[] = []): string | null {
   const drawn = drawDocument(page.doc);
-  if (!drawn) return null;
+  const boxes = texts.filter(hasWords);
+  if (!drawn && boxes.length === 0) return null;
   const width = Math.max(1, Math.round(page.size.width));
-  const height = Math.max(1, Math.min(Math.round(page.size.height), Math.max(PAGE_MIN_HEIGHT, Math.ceil(drawn.bounds.maxY + PAGE_BOTTOM_MARGIN))));
+  // A page's stored height follows its strokes: a text box lower than that still shows whole.
+  const textBottom = Math.max(0, ...boxes.map((box) => Math.ceil(textBounds(box).maxY)));
+  const bottom = Math.max(drawn?.bounds.maxY ?? 0, textBottom);
+  const height = Math.max(1, Math.min(Math.max(Math.round(page.size.height), textBottom), Math.max(PAGE_MIN_HEIGHT, Math.ceil(bottom + PAGE_BOTTOM_MARGIN))));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet">`
-    + `<path d="M0 0H${width}V${height}H0Z" fill="${INK_PAPER_COLOR}"/>${drawn.body}`
+    + `<path d="M0 0H${width}V${height}H0Z" fill="${INK_PAPER_COLOR}"/>${drawn?.body ?? ""}${boxes.map(textMarkup).join("")}`
     + `<path d="M1 1H${width - 1}V${height - 1}H1Z" fill="none" stroke="${INK_PAPER_EDGE}" stroke-width="2"/></svg>`;
 }
 
@@ -317,6 +321,7 @@ export function inkPageToSvg(page: Pick<InkPageRecord, "size" | "doc">): string 
  *  this picture needs). */
 export type InkOverlayText = { x: number; y: number; w: number; text: string; size: number; color: string; align: string };
 
+const hasWords = (box: InkOverlayText) => box.text.trim() !== "";
 const escapeXml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 /** Roughly how wide a character sets: a wide (CJK) one a full em, others about half. */
 const charEm = (ch: string) => ((ch.codePointAt(0) ?? 0) >= 0x2e80 ? 1 : 0.55);
@@ -353,7 +358,7 @@ function textMarkup(box: InkOverlayText): string {
  *  the page it was drawn on). Null when there is nothing on it. Pure. */
 export function inkOverlayToSvg(page: Pick<InkPageRecord, "size" | "doc">, texts: readonly InkOverlayText[] = []): string | null {
   const drawn = drawDocument(page.doc);
-  const words = texts.filter((t) => t.text.trim() !== "").map(textMarkup).join("");
+  const words = texts.filter(hasWords).map(textMarkup).join("");
   if (!drawn && !words) return null;
   const width = Math.max(1, Math.round(page.size.width));
   const height = Math.max(1, Math.round(page.size.height));
@@ -378,15 +383,20 @@ export type InkNotePage = {
 
 /** A handwriting note's pages, top to bottom (inkPageOrder); a page with
  *  nothing on it is skipped. Reads the stored drawing but draws nothing (see
- *  `draw`). `ink_data` of a PDF, an empty or unreadable value: none. */
-export function inkPages(ink: string | null | undefined): InkNotePage[] {
+ *  `draw`). `ink_data` of a PDF: none. `texts`: the text boxes by page key, for
+ *  a host that draws them; a page that holds only text is a page too, after the
+ *  drawn ones when the drawing has no record of it. */
+export function inkPages(ink: string | null | undefined, texts: Readonly<Record<string, readonly InkOverlayText[]>> = {}): InkNotePage[] {
   const decoded = decodeInk(ink);
-  if (decoded.kind !== "page") return [];
-  const notebook = notePages(decoded.doc);
-  return inkPageOrder(notebook).flatMap((key) => {
-    const page = notebook.pages[key]!;
-    if (!(page.doc.strokes?.length || page.doc.shapes?.length)) return [];
-    return [{ key, draw: () => inkPageToSvg(page) ?? blankPageSvg(page.size.width) }];
+  if (decoded.kind === "pdf") return [];
+  const notebook = decoded.kind === "page" ? notePages(decoded.doc) : null;
+  const keys = notebook ? inkPageOrder(notebook) : [];
+  keys.push(...Object.keys(texts).filter((key) => !keys.includes(key)));
+  return keys.flatMap((key) => {
+    const page = notebook?.pages[key] ?? blankPageRecord(key);
+    const boxes = (texts[key] ?? []).filter(hasWords);
+    if (!(page.doc.strokes?.length || page.doc.shapes?.length || boxes.length)) return [];
+    return [{ key, draw: () => inkPageToSvg(page, boxes) ?? blankPageSvg(page.size.width) }];
   });
 }
 

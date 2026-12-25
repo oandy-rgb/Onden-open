@@ -9,7 +9,7 @@
 // The text boxes and pictures on the pages (`page_text`, `page_images`) are read with the strokes and handed to the surface the way
 // the 「內容」 tab hands them (hooks/usePageLayerSources); reading again after a version is put back from History reads them too.
 import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent } from "react";
-import { INK_DATA_ATTR, NOTE_INK_ATTR, inkHasContent, isInkReadOnly, noteDoc, notePages, type InkPages, decodeInk } from "@onden/markdown/ink";
+import { INK_DATA_ATTR, NOTE_INK_ATTR, contentInkPageKeys, inkHasContent, isInkReadOnly, noteDoc, notePages, type InkPages, decodeInk } from "@onden/markdown/ink";
 import { NOTE_PAGES_ATTR } from "@onden/markdown/contract";
 import { decodeNotePages, mintPageId } from "@onden/markdown/note-pages";
 import type { NotePagesSurface } from "../../components/InkNodeView";
@@ -98,7 +98,7 @@ export default function HandwritingPane({ node, canEdit }: NoteViewPaneProps) {
       const create = () => new OpenBook(nodeId, pages, doc, decoded.ok ? decoded.pages : null, listValue ?? "");
       const book = readOnly ? create() : watcher.join(create);
       setLoaded({ nodeId, book, beginImport: watcher.beginImport, readOnly, pageText, pageImages,
-        layersOfContent: !book.list && contentInk != null && decodeInk(contentInk).kind !== "pdf" });
+        layersOfContent: !book.list && contentInkPageKeys(contentInk) !== null });
     }
     return () => {
       serial++;

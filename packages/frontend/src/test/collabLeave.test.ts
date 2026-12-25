@@ -5,15 +5,19 @@
 // Every insertion is a line of its own with a name nobody else uses, so the end can be counted: each name stands in the note
 // exactly once, or is in a version kept for the person who was told about it.
 //
-// The tabs themselves are helpers/collabPages.ts; many tabs doing anything at random is collabTabs.test.ts.
+// The tabs themselves are helpers/collabPages.ts; many tabs doing anything at random is helpers/collabTabsRandom.ts.
 //
 //   COLLAB_SEEDS=1,2,3 COLLAB_RUNS=200 npx vitest run src/test/collabLeave.test.ts
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import { collabWork } from "../../../backend/src/modules/collab/room";
 import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
-import { NoteServer, Page, UNKEPT_BEFORE_KILL_MS, checkLines, conflicted, eachTestStartsClean, keptVersions, once, onceOnly, pages, peopleOnNote, records, seeded, settle, tabs, times, told } from "./helpers/collabPages";
+import { NoteServer, Page, UNKEPT_BEFORE_KILL_MS, checkLines, conflicted, eachTestStartsClean, keptVersions, once, onceOnly, pages, peopleOnNote, records, seeded, settle, tabs, times, told, rooms } from "./helpers/collabPages";
 
 eachTestStartsClean();
+
+/** Every case runs once per merge engine of the room. */
+describe.each(["ot", "eg-walker"] as const)("engine %s", (of) => {
+beforeEach(() => { rooms.kind = of; });
 
 describe("cut off from a shared note and typing on", () => {
   // The room took the word; the page never heard that the note holds it. The person then corrects it offline.
@@ -488,4 +492,5 @@ describe("two people, random typing, cuts, reconnects, reloads and restarts", ()
       console.log(`[collab-leave] seed=${seed} runs=${RUNS} ${JSON.stringify(total)}`);
     }, 600_000);
   }
+});
 });

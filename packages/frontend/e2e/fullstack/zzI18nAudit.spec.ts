@@ -14,7 +14,7 @@
 // account was made in English (global-setup), and other specs leave English
 // titles in the shared workspace.
 import { test, expect, type Page } from "@playwright/test";
-import { ready, PAGE } from "./helpers";
+import { ready, BASE, PAGE } from "./helpers";
 import { makeReviewCard } from "./reviewFixtures";
 
 // Words that are fine in a Chinese UI: product/format names and key labels.
@@ -33,10 +33,10 @@ async function englishOn(page: Page, noteTitles: string[]): Promise<string[]> {
     // The site preview's page bodies and page-list entries (title + excerpt)
     // are notes' text, the user's content like the editor's. A drawing of the published site (.site-scope, the website
     // module's preview) is in the site's own language, the owner's site setting (other specs publish an English site),
-    // not the app's interface language. A saved excerpt's source (.rss-week-from: a feed's name, or a PDF mark's 「Page n」
+    // not the app's interface language. A saved excerpt and its source (.rss-week-list: the quoted words, a feed's name, or a PDF mark's 「Page n」
     // written into the note's text in the language of the day it was marked) is the note's text too.
     const puckChrome = (el: Element | null) => !!el?.closest("[class*='PuckHeader'], [class*='PuckLayout-leftSideBar'] h2, [class*='SidebarSection-title'], [class*='Loader'], [class*='IconButton'], [class*='ViewportControls']");
-    const skip = (el: Element | null) => puckChrome(el) || !!el?.closest(".cm-content, .cm-editor, .obsidian-title-input, .day-lens-row-title, .sb-item-title, .sidebar-node, [data-user-content], .react-flow__node, .card-node, script, style, code, pre, .tiptap, .markdown-body, .md-preview, .published-body, .published-page-list-item, .site-scope, .rss-week-from, .tl-title-btn, .note-edge-outline, .wh-note-sample");
+    const skip = (el: Element | null) => puckChrome(el) || !!el?.closest(".cm-content, .cm-editor, .obsidian-title-input, .day-lens-row-title, .sb-item-title, .sidebar-node, [data-user-content], .react-flow__node, .card-node, script, style, code, pre, .tiptap, .markdown-body, .md-preview, .published-body, .published-page-list-item, .site-scope, .rss-week-list, .tl-title-btn, .note-edge-outline, .wh-note-sample");
     const consider = (raw: string, where: string) => {
       let text = raw.replace(/\s+/g, " ").trim();
       // A note named Log must not turn Logseq into an apparent untranslated “seq”.
@@ -120,6 +120,9 @@ test("zh-TW: no English left on the main screens", async ({ page }) => {
     ...(Array.isArray(actors) ? actors : []).map((actor) => actor.name),
     ...taskTitles,
     ...headings,
+    // My devices names this server by its address and this browser by its own name (the Desktop Chrome profile).
+    new URL(BASE).host,
+    "Chrome · Windows",
   ].map((name) => name?.replace(/\s+/g, " ").trim() ?? "").filter(Boolean);
   const report: Record<string, string[]> = {};
   const visit = async (name: string, url: string, then?: () => Promise<void>) => {

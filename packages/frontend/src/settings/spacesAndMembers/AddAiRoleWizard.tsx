@@ -1,11 +1,14 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
+
+import type { AiConnectionInput } from "@onden/contract";
 
 import { addToast } from "../../lib/appStore";
-import { aiRoleWriter, workspaceAccessWriter, writeErrors } from "../../lib/data";
+import { writeErrors } from "../../lib/data";
 import { t as translate, useT } from "../../lib/i18n";
 import { refreshSpaces, spaceApi, spaceLabel } from "../../lib/spaces";
+import { randomUUID } from "../../lib/uuid";
 import { Button, Radio, TextField } from "../../components/ui";
-import { ApiSettingsFields, apiSettingsBody, apiSettingsReady, EMPTY_API_SETTINGS, FreshKey, useApiKeys, useStandingLabel, type ApiSettings, type Standing } from "../ai";
+import { apiConnection, ApiSettingsFields, apiSettingsReady, createAiWithConnection, EMPTY_API_SETTINGS, FreshKey, useApiKeys, useStandingLabel, type ApiSettings, type Standing } from "../ai";
 import type { RosterSpace } from "./roster";
 import { SpaceStandingList } from "./SpaceStandingList";
 
@@ -17,7 +20,8 @@ import { SpaceStandingList } from "./SpaceStandingList";
 
 type Setup = { handle: string; keyName: string; keyAccess: "read" | "write"; api: ApiSettings };
 type RunModeId = "api" | "mcp";
-type Created = { name: string; key: { name: string; plaintext: string } | null };
+/** A role the server has made. `keyName`/`token`: its connection code, shown once; `placed`: it is in every chosen space. */
+type Made = { actorId: string; name: string; keyName: string; token: string | null; placed: boolean };
 
 type RunMode = {
   id: RunModeId;
@@ -25,39 +29,27 @@ type RunMode = {
   /** One plain sentence: what it is and what it means for you. */
   about: string;
   ready: (setup: Setup) => boolean;
-  /** After the role exists and is in its spaces. Returns a key to show once, if it made one. */
-  finish: (actorId: string, setup: Setup, roleName: string) => Promise<Created["key"]>;
+  /** What the role runs on, made together with it. */
+  connection: (setup: Setup) => AiConnectionInput;
 };
 
-/** Both ways answer to an @name in a note, so both get one and are switched on. */
-async function enableRole(actorId: string, setup: Setup): Promise<void> {
-  await aiRoleWriter.setMentionName(actorId, setup.handle.trim().toLowerCase());
-  await aiRoleWriter.setMentionEnabled(actorId, true);
-}
+/** The connection code's name when the owner typed none. */
+const keyNameOf = (setup: Setup) => setup.keyName.trim() || (setup.keyAccess === "read" ? translate("Read-only key") : translate("Read and write key"));
 
 const RUN_MODES: RunMode[] = [
   {
     id: "api",
     title: "API",
     about: "Onden calls the AI with your own API key; it can only suggest changes, and you accept each one.",
-    ready: (s) => !!s.handle.trim() && apiSettingsReady(s.api),
-    finish: async (actorId, setup) => {
-      await enableRole(actorId, setup);
-      await aiRoleWriter.setRuntime(actorId, { default_runtime: "api", api: apiSettingsBody(setup.api) });
-      return null;
-    },
+    ready: (s) => apiSettingsReady(s.api),
+    connection: (s) => apiConnection(s.api.credentialId, s.api),
   },
   {
     id: "mcp",
     title: "MCP",
     about: "Your own AI client connects with a key, opened by hand or kept on a machine that picks up waiting requests.",
-    ready: (s) => !!s.handle.trim(),
-    finish: async (actorId, setup, roleName) => {
-      await enableRole(actorId, setup);
-      const label = setup.keyName.trim() || (setup.keyAccess === "read" ? translate("Read-only key") : translate("Read and write key"));
-      const minted = await aiRoleWriter.mintCode(actorId, { name: label, access: setup.keyAccess });
-      return { name: setup.keyName.trim() || roleName, plaintext: (minted as { token: string }).token };
-    },
+    ready: () => true,
+    connection: (s) => ({ kind: "mcp", key_name: keyNameOf(s), key_access: s.keyAccess }),
   },
 ];
 
@@ -73,46 +65,57 @@ export default function AddAiRoleWizard({ spaces, online, defaultSpaceId, onCrea
 }) {
   const t = useT();
   const standingLabel = useStandingLabel();
-  const ids = { name: useId(), handle: useId(), keyName: useId(), access: useId(), mode: useId() };
+  const ids = { name: useId(), handle: useId(), keyName: useId(), handleHint: useId(), access: useId(), mode: useId() };
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
   const { offered: apiOffered, keys: apiKeys } = useApiKeys();
   const [modeId, setModeId] = useState<RunModeId>("mcp");
-  const [setup, setSetup] = useState<Setup>({ handle: "ai", keyName: "", keyAccess: "read", api: EMPTY_API_SETTINGS });
+  const [setup, setSetup] = useState<Setup>({ handle: "", keyName: "", keyAccess: "read", api: EMPTY_API_SETTINGS });
   const [standing, setStanding] = useState<Record<string, Standing>>(defaultSpaceId ? { [defaultSpaceId]: "view" } : {});
   const [busy, setBusy] = useState(false);
-  const [created, setCreated] = useState<Created | null>(null);
+  const [made, setMade] = useState<Made | null>(null);
+  // One per wizard: asking again after a lost reply cannot make a second role.
+  const attempt = useRef(randomUUID());
   const mode = RUN_MODES.find((m) => m.id === modeId)!;
   const chosen = Object.entries(standing).filter(([, s]) => s !== "none") as Array<[string, "view" | "edit"]>;
   const canNext = step === 0 ? !!name.trim() : step === 2 ? mode.ready(setup) : step === 3 ? chosen.length > 0 : true;
 
+  /** Put the made role in the chosen spaces; safe to run again. */
+  async function place(role: Made) {
+    setBusy(true);
+    let placed = true;
+    try {
+      for (const [spaceId, permission] of chosen) await spaceApi.setMember(spaceId, role.actorId, permission);
+      await refreshSpaces();
+    } catch (error) { writeErrors.report(error, addToast); placed = false; }
+    setBusy(false);
+    onCreated();
+    if (placed && !role.token) onCancel(); else setMade({ ...role, placed });
+  }
+
   async function create() {
     if (busy) return;
     setBusy(true);
-    let actorId: string | undefined;
-    try {
-      actorId = (await workspaceAccessWriter.addMember({ name: name.trim(), type: "agent" }))?.id;
-    } catch (error) { writeErrors.report(error, addToast); setBusy(false); return; }
-    if (!actorId) { onCreated(); setBusy(false); onCancel(); return; }
-    let key: Created["key"] = null;
-    try {
-      for (const [spaceId, permission] of chosen) await spaceApi.setMember(spaceId, actorId, permission);
-      await refreshSpaces();
-      key = await mode.finish(actorId, setup, name.trim());
-    } catch (error) {
-      writeErrors.report(error, addToast);
-      addToast(t("{name} was added, but not every step worked. Check its card.", { name: name.trim() }), "error");
+    const roleName = name.trim();
+    const result = await createAiWithConnection({ name: roleName, handle: setup.handle.trim() || undefined, connection: mode.connection(setup) }, attempt.current);
+    if (!result) { setBusy(false); return; } // refused or unanswered, and said so: everything typed stays
+    if (!result.actorId) {
+      addToast(t("{name} was already added, but the reply was lost. Choose its spaces on its card, and make a new connection code there if it needs one.", { name: roleName }), "error");
+      onCreated();
+      onCancel();
+      return;
     }
-    setBusy(false);
-    onCreated();
-    if (key) setCreated({ name: name.trim(), key }); else onCancel();
+    await place({ actorId: result.actorId, name: roleName, keyName: setup.keyName.trim() || roleName, token: result.token, placed: false });
   }
 
-  if (created?.key) {
+  if (made) {
     return (
       <section className="member-add" aria-label={t("New AI role")}>
-        <h4>{t("{name} is ready", { name: created.name })}</h4>
-        <FreshKey name={created.key.name} plaintext={created.key.plaintext} onDone={onCancel} doneVariant="primary" />
+        <h4>{made.placed ? t("{name} is ready", { name: made.name }) : t("{name} was added, but it isn't in every space yet.", { name: made.name })}</h4>
+        {!made.placed && <Button variant="secondary" disabled={!online || busy} onClick={() => void place(made)}>{t("Try again")}</Button>}
+        {made.token
+          ? <FreshKey name={made.keyName} plaintext={made.token} onDone={onCancel} doneVariant="primary" />
+          : <Button variant="ghost" disabled={busy} onClick={onCancel}>{t("Close")}</Button>}
       </section>
     );
   }
@@ -146,7 +149,8 @@ export default function AddAiRoleWizard({ spaces, online, defaultSpaceId, onCrea
       {step === 2 && (
         <>
           <label htmlFor={ids.handle}>{t("Its own @name (for when you have several AIs)")}</label>
-          <TextField id={ids.handle} value={setup.handle} maxLength={32} onChange={(e) => setSetup({ ...setup, handle: e.target.value })} />
+          <TextField id={ids.handle} value={setup.handle} maxLength={32} placeholder="ai" aria-describedby={ids.handleHint} onChange={(e) => setSetup({ ...setup, handle: e.target.value })} />
+          <p id={ids.handleHint} className="member-hint">{t("Leave it empty and a free one is picked for you.")}</p>
         </>
       )}
       {step === 2 && modeId === "api" && (

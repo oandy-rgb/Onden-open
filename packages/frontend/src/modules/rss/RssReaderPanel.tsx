@@ -2,7 +2,7 @@ import { nameBasedUUID, randomUUID } from "../../lib/uuid";
 import { personalSpaceId } from "../../lib/spaces";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ExternalLink, PenLine, Quote, Rss } from "lucide-react";
-import { dayNotes, latestOnly, noteBodyEdits, reads, rssWriter, savedFor, writeAckMessage, sendOrQueue, writeErrors } from "../../lib/data";
+import { dayNotes, latestOnly, noteBodyEdits, reads, rssWriter, savedFor, writeAckMessage, writeErrors } from "../../lib/data";
 import { addToast, getNode, useTagRows, useAllNodes } from "../../lib/appStore";
 import { ReaderArticle } from "../../components/markdownSurfaces";
 import { markRssVisited, useRssUnread, type RssDestination, type RssSource } from "./useRssUnread";
@@ -432,15 +432,10 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
     // offline make the same note (the server also finds an earlier one by the article's identity, whatever id was sent).
     const own = landsInOwnSpace && a.guid ? personalSpaceId() : null;
     const minted = own ? nameBasedUUID(DERIVED_ID_NAMESPACE, derivedIdName.rssSavedNote(own, a.source_id, a.guid!)) : randomUUID();
-    // No destination: the server files it at the feed's save default.
-    const body = destination
-      ? { node_id: minted, destination: { tag_ids: destination.tagIds, parent_id: destination.parentId } }
-      : { node_id: minted };
-    const res = await sendOrQueue("POST", `/api/rss/items/${a.id}/save`, JSON.stringify(body), undefined, minted);
-    const nodeId = res === undefined ? minted : ((res as { node_id?: string }).node_id ?? minted);
+    const { nodeId, queued } = await rssWriter.saveItem(a.id, minted, destination);
     setArticle((prev) => prev && prev.id === a.id ? { ...prev, saved_node_id: nodeId, seen: true } : prev);
     setItems((prev) => prev?.map((it) => it.id === a.id ? { ...it, saved_node_id: nodeId, seen: true } : it) ?? prev);
-    return { nodeId, queued: res === undefined };
+    return { nodeId, queued };
   }, []);
 
   /** 存 — save at `destination`, or at the feed's default. Throws (after

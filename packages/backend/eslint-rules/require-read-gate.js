@@ -223,6 +223,10 @@ const DEFERRED = {
 
 // relative path → { callers: files (relative to src/) that use the store and judge the note before they do, why }
 const STORES = {
+  "modules/importers/shared/relations.ts": {
+    callers: ["modules/importers/obsidian/import.ts"],
+    why: "import write path: whether an unchanged file's relation is still the file's text on the note the import matched and checked with canReadNode; serves nothing",
+  },
   "services/backupHistory.ts": {
     callers: ["services/backupArchive.ts", "services/backupRestore.ts"],
     why: "versions of the notes a backup holds: backupArchive passes ids from vaultIndex (the actor's read scope pushed into SQL, inside withActorReadSnapshot); backupRestore writes history into the notes this restore made, as the owner",
@@ -299,6 +303,7 @@ const STORES = {
 
 // relative path → why its existing GATED / INTERNAL / DEFERRED entry is also true of its reads of the note data tables
 const NOTE_DATA_COVERED = {
+  "services/exportLeftOut.ts": "counts only: whether a readable task line carries a date attribute (the same readableScopeSql row); serves a number",
   "modules/importers/shared/identity.ts": "import write path: the hash of the note being imported (its attributes and `_import_*` stamps), read in the import's transaction; serves nothing",
   "modules/rss/destination.ts": "the workspace config note's two default keys (tag and parent ids) place a new saved article; ids for a write, never served as data",
   "modules/rss/savedNotes.ts": "the guid and source attributes of the candidate notes only pick which note is this article's save; a candidate is named only after readableAmong / canReadRetainedNode lets the reader see it",

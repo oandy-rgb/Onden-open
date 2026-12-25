@@ -2402,7 +2402,7 @@ const row = await db.selectFrom("workspaces").select(["time_zone", "day_start_ho
 
 ### 要比對筆記文字、排序並取摘要關鍵字（搜尋）
 
-- 入口：`backend/src/services/textSearch.ts`（`textSearchEngine`、`pgroongaEngine`、`portableEngine`、`parseTextQuery`）　項目 `be-text-search`
+- 入口：`backend/src/services/textSearch.ts`（`textSearchEngine`、`pgroongaEngine`、`portableEngine`）　項目 `be-text-search`
 - 寫法：`import { textSearchEngine } from "./services/textSearch.js";
 const params: unknown[] = ["workspace-id"];
 const { match, order, keywords } = (await textSearchEngine()).build("n", "死結 OR 排程", params);`

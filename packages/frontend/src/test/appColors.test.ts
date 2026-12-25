@@ -84,6 +84,14 @@ describe("a chosen colour scheme", () => {
     }
   });
 
+  it.each(["#000000", "#1a2a6c"])("keeps the colours it had when the text would not read on paper %s", async (paper) => {
+    await chooseColors(GREEN);
+    const before = localStorage.getItem(COLORS_KEY);
+    expect(await chooseColors({ accent: GREEN.accent, paper })).toBe(false);
+    expect(localStorage.getItem(COLORS_KEY)).toBe(before);
+    expect(document.getElementById("onden-colors")!.textContent).toBe(readStoredColors()!.css);
+  });
+
   it("reports a refused write instead of claiming the colours were kept", async () => {
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = () => { throw new Error("quota"); };

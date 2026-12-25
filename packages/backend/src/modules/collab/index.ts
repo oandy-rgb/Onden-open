@@ -1,6 +1,7 @@
 import type { ModuleDefinition } from "../types.js";
 import collabRouter from "./routes.js";
-import { collabEnabled } from "../../services/collabFlag.js";
+import peerCollabRouter from "./peerRoutes.js";
+import { collabEnabled, peerCollabEnabled } from "../../services/collabFlag.js";
 import { collabRooms } from "./rooms.js";
 
 // Live editing of one note by several people at once (experiment). Off unless the server is started with
@@ -24,6 +25,7 @@ export const collabModule: ModuleDefinition = {
   registerRoutes: (app) => {
     if (!collabEnabled()) return;
     app.route("/api/collab", collabRouter);
+    if (peerCollabEnabled()) app.route("/api/peer/collab", peerCollabRouter);
     collabRooms.listen();
     collabRooms.storeOnStopSignal();
   },

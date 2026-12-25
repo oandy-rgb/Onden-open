@@ -65,20 +65,17 @@ describe("website and workspace domain contract", () => {
     expect(h.get()).toMatchObject({ site_config: { brand: "Original", tagline: "New tagline" }, chrome: { blocks: [] } });
   });
 
-  it("design saves name the revision they start from, chained before the replies (D119)", async () => {
+  it("design saves name the revisions they are given, before the replies (D119)", async () => {
     const h = harness(); h.ctx.setData((state) => ({ ...state, chrome: { ...defaultDesignV2(), studio_draft: true, rev: "r0" } }));
     const gate = deferred<unknown>();
     vi.mocked(api).mockReturnValueOnce(gate.promise).mockResolvedValueOnce({});
     const writer = makeWebsiteWriter(storeOptions(h));
-    const first = writer.saveHomeDesign(defaultDesignV2());
-    const second = writer.saveHomeDesign(defaultDesignV2({ homeNoteId: "n" }));
+    const first = writer.saveHomeDesign(defaultDesignV2(), { base: "r0", rev: "r1" });
+    const second = writer.saveHomeDesign(defaultDesignV2({ homeNoteId: "n" }), { base: "r1", rev: "r2" });
     gate.resolve({}); await Promise.all([first, second]);
     const bodies = vi.mocked(api).mock.calls.filter(([path]) => path === "/api/workspace/config")
       .map(([, init]) => JSON.parse(String(init!.body)) as { chrome: { rev: string }; chrome_base: string | null });
-    expect(bodies).toHaveLength(2);
-    expect(bodies[0]!.chrome_base).toBe("r0");
-    expect(bodies[1]!.chrome_base).toBe(bodies[0]!.chrome.rev);
-    expect(bodies[1]!.chrome.rev).not.toBe(bodies[0]!.chrome.rev);
+    expect(bodies.map((body) => [body.chrome_base, body.chrome.rev])).toEqual([["r0", "r1"], ["r1", "r2"]]);
   });
 
   it("a stale design save is rolled back, and reloading takes the server's design (D119)", async () => {
@@ -87,7 +84,7 @@ describe("website and workspace domain contract", () => {
     const newer = { ...defaultDesignV2({ homeNoteId: "newer" }), studio_draft: true, rev: "r9" };
     vi.mocked(api).mockRejectedValueOnce(new ApiError(409, JSON.stringify({ error: "design_stale" })))
       .mockResolvedValueOnce({ config: {}, chrome: newer });
-    const refused = await writer.saveHomeDesign(defaultDesignV2({ homeNoteId: "mine" })).catch((error: unknown) => error);
+    const refused = await writer.saveHomeDesign(defaultDesignV2({ homeNoteId: "mine" }), { base: "r0", rev: "r1" }).catch((error: unknown) => error);
     expect(isDesignStale(refused)).toBe(true);
     expect(getAppState().data.chrome).toMatchObject({ ...defaultDesignV2(), rev: "r0" });
     await writer.reloadDesign();

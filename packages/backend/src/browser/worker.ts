@@ -2,16 +2,16 @@
 // Entry of the worker bundle (scripts/build-browser.mjs). Design: docs/architecture/browser-app.md.
 //
 //   page ──postMessage──▶ this worker ──▶ queue ──▶ app.fetch(request) ──▶ PGlite (memory)
-//                                                    databaseFiles ◀──┘ (what changed) ──▶ saveLoop ──▶ OPFS / IndexedDB
+//                                                    databaseFiles ◀──┘ (what changed) ──▶ saveLoop ──▶ browser storage (notesHome.ts)
 //
 // env.ts and hostSetup.ts first: they set what db.ts, config.ts and requestContext.ts read at import time.
-import { BROWSER_APP_PLACE_PARAM, parseLocalPlace } from "@onden/markdown/contract";
+import { BROWSER_APP_HAD_NOTES_PARAM, BROWSER_APP_PLACE_PARAM, parseLocalPlace } from "@onden/markdown/contract";
 import "./env.js";
 import { hostQueue, workerQueue as queue } from "./hostSetup.js";
 import { nextTurn, useJobRunner } from "../backgroundJobs.js";
 import type { BridgeRequest, BridgeSaveState, FromWorker, ToWorker } from "@onden/markdown";
 import { DEVICE_FILE_EMPTY_PARAM, DEVICE_FILE_PATH } from "@onden/markdown/contract";
-import { BROWSER_APP_CLEAR_SAMPLES_PATH, BROWSER_APP_STATE_PATH, BROWSER_APP_TEMP_PARAM, BROWSER_APP_LANG_PARAM, TEMP_SESSION_MEDIA_LIMIT_BYTES } from "@onden/markdown";
+import { BROWSER_APP_CLEAR_SAMPLES_PATH, BROWSER_APP_STATE_PATH, BROWSER_APP_TEMP_PARAM, BROWSER_APP_LANG_PARAM } from "@onden/markdown";
 import { app } from "../app.js";
 import { auth } from "../auth.js";
 import { getWorkspaceId, migrate, onHeldConnection, pglite, pool, useDatabaseFilesystem, useDatabaseSnapshot } from "../db.js";
@@ -24,19 +24,18 @@ import { startRowChangeListener } from "../services/rowsChanged.js";
 import { log } from "../logger.js";
 import { createLocalSession } from "./localSession.js";
 import { unavailableInBrowserApp } from "./unavailable.js";
-import { openSnapshotStore, type SnapshotStore } from "./snapshotStore.js";
+import { openNotesHome, type NotesHome } from "./notesHome.js";
 import { copyForDownload, openDatabaseFiles } from "./databaseFiles.js";
-import { isJournaled, MAX_BODY_BYTES, openJournal, withCallerId, type Journal } from "./journal.js";
+import { isJournaled, MAX_BODY_BYTES, withCallerId } from "./journal.js";
 import { bootFailure, bootFailureKind, judgeSchema } from "./schemaCheck.js";
 import { createSaveLoop, memoryIsStored, savingJobRunner, type SaveLoop } from "./saveLoop.js";
 import { createRestoreRelay, isRestoreApply, type RestoreRelay } from "./restoreKept.js";
 import { checkDatabase, checkSavedDatabase, type RunSlice } from "./integrityCheck.js";
 import { createIntegrityWatch, damageRefusal, memoryIntegrityMarks, NO_MARK, openIntegrityMarks, type IntegrityWatch } from "./integrityWatch.js";
-import { useMediaFiles, type MediaFiles } from "../services/mediaFiles.js";
+import { useMediaFiles } from "../services/mediaFiles.js";
 import { useImageCodec } from "../services/imageCodec.js";
 import { joinOfferedHere, offerJoinHere } from "../services/joinOffers.js";
 import { canvasImageCodec } from "./imageCodec.js";
-import { memoryMediaFiles, openMediaFiles } from "./mediaStorage.js";
 import { startTemporarySession } from "./temporarySession.js";
 import { ensureOwnNodeId, ownNodeFingerprint } from "./nodeIdentity.js";
 import { answerOutsideQueue, settlePeerSwitch, startPeerNode } from "./peerNode.js";
@@ -47,9 +46,8 @@ const post = (message: FromWorker, transfer: Transferable[] = []) => (self as un
 type Running = {
   session: ReturnType<typeof createLocalSession>;
   saveLoop: SaveLoop;
-  store: SnapshotStore;
-  media: { files: MediaFiles; kind: SnapshotStore["kind"] };
-  journal: Journal | undefined;
+  /** The saved copy this page runs on, its files and its log. */
+  home: NotesHome;
   /** The last logged write that has finished running; a copy made now contains everything up to it (snapshotStore CopyMeta). */
   progress: { executed: number; skipped: number };
   /** `?temp=1`: nothing of this session is kept (see the top of the file). */
@@ -60,9 +58,8 @@ type Running = {
 
 // Opened once and kept outside boot(): "download the old data" and "start over" must work when boot() failed.
 const workerParams = new URL(self.location.href).searchParams;
-const forceIndexedDb = workerParams.get("store") === "indexeddb";
-// A temporary session keeps nothing in this browser and touches nothing an ordinary session keeps: no saved copy (the
-// "none" store never looks at OPFS or IndexedDB), no journal, files in memory only.
+// A temporary session keeps nothing in this browser and touches nothing an ordinary session keeps: no saved copy, no log,
+// files in memory only.
 const temporary = workerParams.get(BROWSER_APP_TEMP_PARAM) === "1";
 // `?empty=1`: this page is opened to take a file from another device. A first open then makes no sample notes (a copy with
 // notes of its own is refused by services/stampedJoin.ts) and saves its empty copy at once, so a page that is killed
@@ -71,14 +68,10 @@ const temporary = workerParams.get(BROWSER_APP_TEMP_PARAM) === "1";
 const startEmpty = workerParams.get(DEVICE_FILE_EMPTY_PARAM) === "1";
 // the page offers a join: while its copy is still empty nothing is made on its own, the samples included (services/stampedJoin.ts, the head of that file)
 if (startEmpty) offerJoinHere(() => true);
-const storeReady = openSnapshotStore(temporary ? "none" : forceIndexedDb ? "indexeddb" : undefined);
-// Uploaded files live in the same kind of place as the saved copy (mediaStorage.ts); the backend reaches them only
-// through services/mediaFiles.ts, which boot() points at this.
-const mediaReady = temporary
-  ? Promise.resolve({ files: memoryMediaFiles(TEMP_SESSION_MEDIA_LIMIT_BYTES), kind: "none" as SnapshotStore["kind"] })
-  : storeReady.then((store) => openMediaFiles(store.kind));
-let journalReady: Promise<Journal | undefined> | undefined;
-const journalOnce = () => (journalReady ??= temporary ? Promise.resolve(undefined) : openJournal().catch(() => undefined));
+// Which saved copy this page runs on (notesHome.ts). `?store=indexeddb` (the page passes its own on) is the test hook for
+// a browser without OPFS.
+const homeReady = openNotesHome({ temporary, withoutOpfs: workerParams.get("store") === "indexeddb", hadNotes: workerParams.get(BROWSER_APP_HAD_NOTES_PARAM) === "1" });
+homeReady.catch(() => {}); // boot() reports it; export and reset ask again
 // When the last damage check was and whether it found damage (integrityWatch.ts); kept beside the journal.
 const marksReady = temporary ? Promise.resolve(memoryIntegrityMarks()) : openIntegrityMarks();
 /** What a damage check found in this page; the page reads it with the save state. */
@@ -108,8 +101,8 @@ async function boot() {
   settlePeerSwitch({ temporary });
   const t0 = performance.now();
   post({ t: "boot-phase", phase: "reading-copy" });
-  // `worker.js?store=indexeddb` (the page passes its own ?store=indexeddb on) is the test hook for the IndexedDB path.
-  const store = await storeReady;
+  const home = await homeReady;
+  const { store, media, journal } = home;
   // A copy that cannot be read is never replaced by the packaged one behind the person's back: boot fails as
   // "damaged-copy" and the page offers its download and 「重新開始」 (reset) explicitly.
   const damaged = (error: unknown) => {
@@ -148,7 +141,6 @@ async function boot() {
   await (await auth.$context).runMigrations();
   await backfillModuleImports();
 
-  const media = await mediaReady;
   useMediaFiles(media.files);
   useImageCodec(canvasImageCodec);
   await media.files.sweepIncomplete();
@@ -157,7 +149,6 @@ async function boot() {
   const session = createLocalSession(app, auth.api as never);
   await session.signIn();
 
-  const journal = await journalOnce();
   const startSeq = saved?.meta.journalSeq ?? 0;
   journal?.startAfter(startSeq);
   const progress = { executed: startSeq, skipped: 0 };
@@ -181,8 +172,8 @@ async function boot() {
     beforeImage: async () => { await database.exec("CHECKPOINT"); },
     writeMark: async () => (await pglite!.query("SELECT txid_snapshot_xmax(txid_current_snapshot())::text AS mark")).rows[0].mark as string,
     report: (state) => post({ t: "save-state", state: withDamage(state) }),
-    meta: () => ({ journalSeq: progress.executed, schema }),
-    onDurable: (meta) => journal?.trimThrough(meta.journalSeq),
+    meta: () => home.stamp(progress.executed, schema),
+    onDurable: (meta) => home.durable(meta),
   });
   saveLoop.setJournal({ journal: journal !== undefined });
   // The damage check (integrityWatch.ts). A slice holds the queue and the pool's connection, as a copy does.
@@ -274,7 +265,7 @@ async function boot() {
   }
   watch?.start();
   log.info("browser", `ready in ${Math.round(performance.now() - t0)} ms (${firstOpen ? "first open" : "saved copy"})`);
-  return { session, saveLoop, store, media, journal, progress, firstOpen, seeded, welcome, report, temporary, watch };
+  return { session, saveLoop, home, progress, firstOpen, seeded, welcome, report, temporary, watch };
 }
 
 /** The migrations the saved copy has (empty for a new database or one without the table). */
@@ -290,10 +281,10 @@ const bootMs0 = performance.now();
 const ready = boot();
 ready.then(
   (running) => {
-    post({ t: "ready", firstOpen: running.firstOpen, bootMs: Math.round(performance.now() - bootMs0), store: running.store.kind, seeded: running.seeded, temporary: running.temporary, welcomeNoteId: running.welcome, ...running.report });
+    post({ t: "ready", firstOpen: running.firstOpen, bootMs: Math.round(performance.now() - bootMs0), store: running.home.store.kind, otherCopy: running.home.otherCopy, unsureOfCopy: running.home.unsureOfCopy, forOtherCopy: running.home.forOtherCopy, seeded: running.seeded, temporary: running.temporary, welcomeNoteId: running.welcome, ...running.report });
     post({ t: "save-state", state: withDamage(running.saveLoop.state()) });
   },
-  (error) => post({ t: "boot-failed", kind: bootFailureKind(error), message: error instanceof Error ? error.message : String(error) }),
+  async (error) => post({ t: "boot-failed", kind: bootFailureKind(error), message: error instanceof Error ? error.message : String(error), otherCopy: (await homeReady.catch(() => undefined))?.otherCopy ?? "none" }),
 );
 
 const RESTORE_WAIT_MS = 10 * 60_000;
@@ -343,8 +334,8 @@ async function answer(running: Running, message: BridgeRequest): Promise<void> {
   if (path === BROWSER_APP_STATE_PATH) {
     // `?node=1`: also say a one-way name of this copy's node id (hashed on each ask, so only the tests that compare two copies ask).
     const withNode = new URL(message.path, "http://localhost").searchParams.get("node") === "1";
-    const usage = await running.media.files.usage().catch(() => ({ files: 0, bytes: 0 }));
-    return respond(id, 200, { ...withDamage(running.saveLoop.state()), sampleNotes: await queue.run(() => sampleNoteCount()), ownNotes: await queue.run(() => personalNoteCount()), ownNode: withNode ? await queue.run(() => ownNodeFingerprint()) : null, media: { ...usage, store: running.media.kind }, temporary: running.temporary });
+    const usage = await running.home.media.files.usage().catch(() => ({ files: 0, bytes: 0 }));
+    return respond(id, 200, { ...withDamage(running.saveLoop.state()), sampleNotes: await queue.run(() => sampleNoteCount()), ownNotes: await queue.run(() => personalNoteCount()), ownNode: withNode ? await queue.run(() => ownNodeFingerprint()) : null, media: { ...usage, store: running.home.media.kind }, temporary: running.temporary });
   }
   if (path === BROWSER_APP_CLEAR_SAMPLES_PATH) {
     const cleared = await queue.run(async () => {
@@ -374,11 +365,11 @@ async function answer(running: Running, message: BridgeRequest): Promise<void> {
   await queue.run(async () => {
     // Write ahead: the change is in the journal before the backend runs it, and so before the page is told it is saved.
     let logged = 0;
-    if (running.journal && isJournaled(message.method, path)) {
+    if (running.home.journal && isJournaled(message.method, path)) {
       // a create the page named no id for gets one now, so a replay makes the row the page was answered with (journal.ts)
       message = withCallerId(message);
       if (message.body && message.body.byteLength > MAX_BODY_BYTES) running.progress.skipped++;
-      else logged = await running.journal.append({ method: message.method, path: message.path, headers: message.headers, body: message.body }).catch(() => { running.progress.skipped++; return 0; });
+      else logged = await running.home.journal.append({ method: message.method, path: message.path, headers: message.headers, body: message.body }).catch(() => { running.progress.skipped++; return 0; });
       running.saveLoop.setJournal({ journalSkipped: running.progress.skipped });
     }
     try {
@@ -521,7 +512,7 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
   // These two work when the start failed too: they are how a person gets out of "the saved copy cannot be opened".
   if (message.t === "export-copy") {
     // A read that fails is said as such ("unreadable"), not as "nothing saved".
-    const saved = await (await storeReady).read().then((found) => found ?? null, (error: unknown) => { log.warn("browser", `the saved copy cannot be read for download: ${String(error)}`); return "unreadable" as const; });
+    const saved = await homeReady.then((home) => home.store.read()).then((found) => found ?? null, (error: unknown) => { log.warn("browser", `the saved copy cannot be read for download: ${String(error)}`); return "unreadable" as const; });
     const copy = saved && saved !== "unreadable" ? await copyForDownload(saved) : null;
     if (copy && !copy.complete) log.warn("browser", "some saved changes could not be applied: the download lacks the latest ones");
     const data = copy ? await copy.file.arrayBuffer() : null;
@@ -534,10 +525,29 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
     const started = await ready.catch(() => undefined);
     started?.watch?.stop();
     await started?.saveLoop.stop();
-    await (await storeReady).clear();
-    await (await journalOnce())?.clear().catch(() => {});
+    // A start that could not reach the notes has nothing it may erase.
+    await (await homeReady.catch(() => undefined))?.startOver();
     await (await marksReady).clear().catch(() => {});
-    await (await mediaReady).files.clear().catch(() => {});
+    post({ t: "done", id: message.id });
+    return;
+  }
+  if (message.t === "use-other-copy") {
+    // Works when the start failed too: the failure screen offers the other copy. What is only in memory goes into the copy it
+    // belongs to first. Only once the switch is recorded does this page stop saving (it is reloaded then); a switch that could
+    // not be recorded changes nothing, and the page is told so.
+    const started = await ready.catch(() => undefined);
+    const home = started?.home ?? await homeReady.catch(() => undefined);
+    try {
+      if (!home) throw new Error("no notes to switch from");
+      await started?.saveLoop.flush();
+      await home.useOtherCopy();
+    } catch (error) {
+      log.warn("browser", `the other copy could not be chosen: ${String(error)}`);
+      post({ t: "done", id: message.id, failed: true });
+      return;
+    }
+    started?.watch?.stop();
+    await started?.saveLoop.stop();
     post({ t: "done", id: message.id });
     return;
   }

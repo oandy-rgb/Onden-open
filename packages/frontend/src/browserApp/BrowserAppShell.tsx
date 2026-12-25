@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from "react";
 import { BROWSER_APP_LANG_PARAM, BROWSER_APP_LOCK, BROWSER_APP_TEMP_PARAM } from "@onden/markdown";
-import { BROWSER_APP_PLACE_PARAM, DEVICE_FILE_EMPTY_PARAM } from "@onden/markdown/contract";
+import { BROWSER_APP_HAD_NOTES_PARAM, BROWSER_APP_PLACE_PARAM, DEVICE_FILE_EMPTY_PARAM } from "@onden/markdown/contract";
 import { systemLanguageTag } from "../lib/i18n";
 import { Button, Link, buttonClass } from "../components/ui";
 import { lazyWithReload } from "../lib/lazyWithReload";
@@ -15,12 +15,12 @@ import { getApiBase, reloadPage } from "../lib/api";
 import { deviceSignedOut, forgetDeviceSignedOut, verifiedAccountFor } from "../lib/accountStorage";
 import { canHoldTabLock, holdTabLock } from "../lib/webLock";
 import { beginFirstRunLanding, finishFirstRunLanding, markSampleNotesMade } from "../lib/firstRunLanding";
-import { installFetchBridge, onEditAttemptWhileOpening } from "../lib/browserAppBridge";
+import { installFetchBridge, onEditAttemptWhileOpening, switchBrowserCopy } from "../lib/browserAppBridge";
 import { localPlace, thisPlaceFor, setLocalHostOpening } from "../lib/localOnlyStatus";
 import { declareHost, declareStorageKept } from "../lib/hostCapabilities";
 import { browserHostKind, pageFor } from "./hostKind";
 import { answerMediaRequests, registerMediaServiceWorker, waitForMediaServing, type MediaServing } from "../lib/browserAppMedia";
-import { startWorkerClient, WorkerStartFailure, type BootPhase, type WorkerClient } from "../lib/browserAppWorker";
+import { startWorkerClient, WorkerStartFailure, type BootPhase, type BrowserOtherCopy, type WorkerClient } from "../lib/browserAppWorker";
 import type { BootFailureKind } from "@onden/markdown";
 import { downloadBlob } from "../lib/download";
 import { notesWereLost } from "../lib/browserAppDataMark";
@@ -58,8 +58,8 @@ type Phase =
   | { kind: "other-tab" }
   /** No Web Locks: two tabs could not be kept apart, and two writers would mix their saves into one broken copy. */
   | { kind: "no-tab-lock" }
-  | { kind: "failed"; reason: BootFailureKind; client: WorkerClient }
-  | { kind: "ready"; client: WorkerClient; recovered: number; upgraded: number; media: MediaServing; notesLost: boolean; node: boolean }
+  | { kind: "failed"; reason: BootFailureKind; client: WorkerClient; otherCopy: BrowserOtherCopy }
+  | { kind: "ready"; client: WorkerClient; recovered: number; upgraded: number; media: MediaServing; notesLost: boolean; node: boolean; otherCopy: BrowserOtherCopy; unsureOfCopy: number; forOtherCopy: number }
   /** One of the owner's devices the person signed out of (lib/accountStorage.ts deviceSignedOut): the notes stay here; `signIn` goes on to `ready` with no
    *  password (the backend in this browser signs its person in by itself), so the screen says signing out is no lock. */
   | { kind: "signed-out"; signIn: () => void }
@@ -124,6 +124,8 @@ export default function BrowserAppShell() {
       const store = readUrlParams().get("store");
       if (temporary) { workerUrl.searchParams.set(BROWSER_APP_TEMP_PARAM, "1"); workerUrl.searchParams.set(BROWSER_APP_LANG_PARAM, systemLanguageTag()); }
       else if (store) workerUrl.searchParams.set("store", store); // ?store=indexeddb: take the Safari path on any browser (e2e)
+      // Where the worker may not start a new copy (backend browser/notesHome.ts): it cannot read the page's mark itself.
+      if (!temporary && await notesWereLost()) workerUrl.searchParams.set(BROWSER_APP_HAD_NOTES_PARAM, "1");
       // Installed while the worker starts: the first picture already needs it (lib/browserAppMedia.ts).
       const mediaWorker = registerMediaServiceWorker();
       // Opened here before (the account this device verified, lib/accountStorage.ts): the page's own copy of the notes has
@@ -173,7 +175,7 @@ export default function BrowserAppShell() {
       } catch (error) {
         stopTelling?.();
         console.warn(`[browser-app] the start failed: ${error instanceof Error ? error.message : String(error)}`); // for whoever reads the console; the page says it in words
-        if (!cancelled) setPhase({ kind: "failed", reason: error instanceof WorkerStartFailure ? error.kind : "other", client });
+        if (!cancelled) setPhase({ kind: "failed", reason: error instanceof WorkerStartFailure ? error.kind : "other", client, otherCopy: error instanceof WorkerStartFailure ? error.otherCopy : "none" });
         return;
       }
       // Started from the packaged database although this browser kept notes before: they went away (lib/browserAppDataMark.ts).
@@ -207,7 +209,7 @@ export default function BrowserAppShell() {
       // Last, so that fetching the rest of the program never delays showing the notes. Not the app (its files are on the
       // device) and not a temporary session (it leaves nothing behind).
       if (!temporary && localPlace() !== "app") stopKeeping = keepProgram();
-      const ready: Phase = { kind: "ready", client, recovered: info.recovered, upgraded: info.upgraded, media, notesLost, node };
+      const ready: Phase = { kind: "ready", client, recovered: info.recovered, upgraded: info.upgraded, media, notesLost, node, otherCopy: info.otherCopy, unsureOfCopy: info.unsureOfCopy, forOtherCopy: info.forOtherCopy };
       if (!cancelled && node && deviceSignedOut()) { setPhase({ kind: "signed-out", signIn: () => { forgetDeviceSignedOut(); setPhase(ready); } }); return; }
       if (!cancelled) setPhase(bringState ? { kind: "bring", client, interrupted: bringState === "joining", leave: () => { stopWatching = watchNewBuild(); setPhase(ready); } } : ready);
     })();
@@ -236,7 +238,7 @@ export default function BrowserAppShell() {
         {isTemporarySession()
           ? <TemporaryNotice client={phase.client} media={phase.media} />
           : phase.node ? <NodeNotice client={phase.client} />
-          : <TrialNotice client={phase.client} recovered={phase.recovered} upgraded={phase.upgraded} media={phase.media} notesLost={phase.notesLost} />}
+          : <TrialNotice client={phase.client} recovered={phase.recovered} upgraded={phase.upgraded} media={phase.media} notesLost={phase.notesLost} otherCopy={phase.otherCopy} unsureOfCopy={phase.unsureOfCopy} forOtherCopy={phase.forOtherCopy} />}
       </Suspense>
     )}
     {phase.kind === "choose" && <Suspense fallback={null}><StartChoice onUse={phase.use} onTemporary={phase.temporary} onBring={phase.bring} /></Suspense>}
@@ -280,7 +282,7 @@ export default function BrowserAppShell() {
           </div>
         </>
       )}
-      {phase.kind === "failed" && <StartFailure reason={phase.reason} client={phase.client} />}
+      {phase.kind === "failed" && <StartFailure reason={phase.reason} client={phase.client} otherCopy={phase.otherCopy} />}
     </main>}
     </>
   );
@@ -290,10 +292,21 @@ export default function BrowserAppShell() {
 const toast = (text: () => string) => () => { void import("../lib/appStore").then(({ addToast }) => addToast(text(), "info"), () => {}); };
 
 /** The start failed: say which it is, and offer the way out that loses nothing. */
-function StartFailure({ reason, client }: { reason: BootFailureKind; client: WorkerClient }) {
+function StartFailure({ reason, client, otherCopy }: { reason: BootFailureKind; client: WorkerClient; otherCopy: BrowserOtherCopy }) {
   const place = thisPlaceFor(true);
   const [download, setDownload] = useState<"none" | "missing" | "unreadable" | "incomplete" | "saved">("none");
   const [confirmingReset, setConfirmingReset] = useState(false);
+  // The second copy this browser holds: the way back to notes that open, without erasing anything (backend browser/notesHome.ts).
+  const [switching, setSwitching] = useState<"no" | "confirming" | "busy" | "failed">("no");
+  async function openOtherCopy() {
+    setSwitching("busy");
+    try {
+      await switchBrowserCopy(client);
+      reloadPage();
+    } catch {
+      setSwitching("failed");
+    }
+  }
   async function saveOldCopy() {
     const copy = await client.exportCopy();
     if (copy === null || copy === "unreadable") { setDownload(copy === null ? "missing" : "unreadable"); return; }
@@ -324,17 +337,42 @@ function StartFailure({ reason, client }: { reason: BootFailureKind; client: Wor
           <p>{place}裡存的資料有一部分壞掉了，本機版沒辦法打開它，也沒有動過它。請先下載一份留著；之後可以重新開始，從新的試用資料開始用。</p>
         </>
       )}
+      {reason === "unreachable-copy" && (
+        <>
+          <h1>現在打不開存筆記的地方</h1>
+          <p>你的筆記存在{place}的另一種儲存空間裡，這次打不開。這裡沒有另外開一份空的，也沒有動任何資料。</p>
+          <p>請重新整理再試。如果最近改過網站資料或檔案存取的設定，請改回來；儲存空間滿了也可能這樣。</p>
+        </>
+      )}
       {reason === "other" && (
         <>
           <h1>本機版打不開</h1>
           <p>{place}沒辦法開啟本機版（可能是無痕視窗、儲存空間已滿，或系統太舊）。你的資料沒有被動到。</p>
         </>
       )}
+      {otherCopy !== "none" && (
+        <p>{otherCopy === "readable"
+          ? `${place}裡還有另一份筆記，可以改打開那一份。兩份都會留著，之後也能切回這一份。`
+          : `${place}裡還有另一份筆記，但它也讀不出來。`}</p>
+      )}
       <div className="browser-app-status-actions">
         <Button type="button" onClick={reloadPage}>重新整理</Button>
-        {reason !== "other" && <Button type="button" variant="secondary" onClick={() => void saveOldCopy()}>下載舊資料</Button>}
+        {otherCopy !== "none" && switching !== "confirming" && (
+          <Button type="button" variant="secondary" disabled={switching === "busy"} onClick={() => (otherCopy === "damaged" ? setSwitching("confirming") : void openOtherCopy())}>打開另一份</Button>
+        )}
+        {reason !== "other" && reason !== "unreachable-copy" && <Button type="button" variant="secondary" onClick={() => void saveOldCopy()}>下載舊資料</Button>}
         {reason === "damaged-copy" && !confirmingReset && <Button type="button" variant="secondary" onClick={() => setConfirmingReset(true)}>重新開始</Button>}
       </div>
+      {switching === "confirming" && (
+        <>
+          <p>另一份讀不出來，打開後會看到和這裡一樣的說明。到時候可以從那裡切回這一份，兩份都不會被刪掉。</p>
+          <div className="browser-app-status-actions">
+            <Button type="button" variant="secondary" onClick={() => setSwitching("no")}>取消</Button>
+            <Button type="button" variant="secondary" onClick={() => void openOtherCopy()}>仍要打開另一份</Button>
+          </div>
+        </>
+      )}
+      {switching === "failed" && <p>沒能切換到另一份，兩份都沒有被動到。請重新整理再試。</p>}
       {download === "missing" && <p>找不到可以下載的舊資料。</p>}
       {download === "unreadable" && <p>存的資料讀不出來，沒辦法下載。請先別清除{place}的資料。</p>}
       {download === "incomplete" && <p>下載不完整：最近的修改讀不出來，這份是較早存的。請先別清除{place}的資料。</p>}

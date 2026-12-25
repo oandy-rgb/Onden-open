@@ -1375,7 +1375,7 @@
    "note": "a host adapter of the browser app (copy storage, files, save loop): holds the database's files or the app's pages in the browser's storage; writes no row of the workspace",
    "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
   },
-  "openSnapshotStore": {
+  "openNotesHome": {
    "class": "none",
    "seen": "static",
    "note": "a host adapter of the browser app (copy storage, files, save loop): holds the database's files or the app's pages in the browser's storage; writes no row of the workspace",
@@ -1477,12 +1477,6 @@
    "note": "keeps when the last damage check was and whether it found damage in the browser's storage, beside the journal; writes no row of the workspace",
    "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
   },
-  "openJournal": {
-   "class": "none",
-   "seen": "static",
-   "note": "opens the request journal in the browser's storage; boot() replays its entries, each a whole request to a route that is already under routes (a replayed write is that route's class); the replay itself is not run here",
-   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
-  },
   "isJournaled": {
    "class": "none",
    "seen": "static",
@@ -1494,18 +1488,6 @@
    "seen": "static",
    "note": "wraps a request with the caller's id; writes nothing",
    "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
-  },
-  "memoryMediaFiles": {
-   "class": "none",
-   "seen": "static",
-   "note": "uploaded files and the image codec of the browser app: files in the browser's storage, no row of the workspace",
-   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
-  },
-  "openMediaFiles": {
-   "class": "none",
-   "seen": "static",
-   "note": "uploaded files and the image codec of the browser app: files in the browser's storage, no row of the workspace",
-   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
   },
   "useMediaFiles": {
    "class": "none",

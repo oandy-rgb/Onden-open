@@ -47,7 +47,13 @@ export type BridgeDamage = "saved-copy-intact" | "saved-copy-damaged";
 /** Why the worker could not start, so the page can say the right thing. */
 /** "damaged-copy": what is stored cannot be read back into a database (a pointer, an image or a change record is damaged,
  *  or Postgres does not start on it). The page offers its download and 「重新開始」. */
-export type BootFailureKind = "newer-copy" | "upgrade-failed" | "damaged-copy" | "other";
+export type BootFailureKind = "newer-copy" | "upgrade-failed" | "damaged-copy"
+  /** The notes are in a place this start cannot open: nothing was read, made or changed (backend browser/notesHome.ts). */
+  | "unreachable-copy" | "other";
+
+/** Whether this browser holds a second copy of the notes besides the one this start opens (backend browser/notesHome.ts):
+ *  none, one that could be read, or one that is there but cannot be read. */
+export type BrowserOtherCopy = "none" | "readable" | "damaged";
 
 /** Where the start is, for the opening screen: reading the saved copy, starting the database on it, bringing it up to date and
  *  opening what was left in the log. Each is announced when it begins; a screen that hears none for long says it is stuck. */
@@ -70,6 +76,8 @@ export type ToWorker =
   | { t: "cancel"; id: number }
   /** Throw the saved copy away and start from the packaged snapshot (「重新開始」). */
   | { t: "reset"; id: number }
+  /** Open this browser's other copy from the next start on; this one stays as it is (backend browser/notesHome.ts). */
+  | { t: "use-other-copy"; id: number }
   /** The saved copy as it is stored (a database image, not notes): the way out when it cannot be opened. Works after a failed start. */
   | { t: "export-copy"; id: number }
   /** Take the file another device made into this (empty) copy. The File itself crosses (a Blob is not copied into memory); the answer is one `join-result`. */
@@ -77,6 +85,13 @@ export type ToWorker =
 
 export type FromWorker =
   | ({ t: "ready"; firstOpen: boolean; bootMs: number; store: BridgeSaveState["store"]; seeded: boolean;
+      /** This browser's second copy of notes, not the one open. */
+      otherCopy: BrowserOtherCopy;
+      /** Changes an older version logged that this start applied although they may have been made to the notes in the other
+       *  place, which cannot be opened now: they also stay logged for those. */
+      unsureOfCopy: number;
+      /** Changes an older version logged that the other copy has still to get (it gets them when it is opened); they stay logged. */
+      forOtherCopy: number;
       /** A temporary session (`?temp=1`): nothing is kept anywhere; `welcomeNoteId` is its blank first note. */
       temporary: boolean;
       /** The welcome sample note, only on the open that made the samples (the page lands on it once); else null. */
@@ -85,7 +100,8 @@ export type FromWorker =
   | { t: "boot-phase"; phase: BootPhase }
   /** While the start runs the changes a closed page left in the log: how many are done of how many (the opening screen says so). */
   | { t: "replay-progress"; done: number; total: number }
-  | { t: "boot-failed"; kind: BootFailureKind; message: string }
+  /** `otherCopy`: the second copy this browser holds, which the failure screen can open instead. */
+  | { t: "boot-failed"; kind: BootFailureKind; message: string; otherCopy: BrowserOtherCopy }
   /** `complete: false`: some changes after the saved image could not be applied, so `data` lacks the latest edits.
    *  `data: null`: nothing to hand over — nothing stored (`unreadable: false`), or what is stored cannot be read (`unreadable: true`). */
   | { t: "copy"; id: number; data: ArrayBuffer | null; complete: boolean; unreadable: boolean }
@@ -93,7 +109,8 @@ export type FromWorker =
   | { t: "chunk"; id: number; data: ArrayBuffer }
   | { t: "end"; id: number }
   | { t: "failed"; id: number; message: string }
-  | { t: "done"; id: number }
+  /** `failed`: it could not be done, and nothing changed (only `use-other-copy` says so). */
+  | { t: "done"; id: number; failed?: true }
   | { t: "save-state"; state: BridgeSaveState }
   /** While a file is being taken in: how much of it has been read. */
   | { t: "join-progress"; id: number; readBytes: number; totalBytes: number }

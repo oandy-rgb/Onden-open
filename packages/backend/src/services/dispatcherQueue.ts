@@ -73,6 +73,10 @@
 //     chain. Single-instance assumption (above) is what makes "not in my
 //     chains map" mean "not running anywhere".
 
+import { db } from "../dbKysely.js";
+import { sql } from "kysely";
+import { withEventTransaction } from "../spine/eventTransaction.js";
+import { isWaitingForAChoice } from "../spine/unitInConflict.js";
 import { event, pool, q } from "../db.js";
 import { isPoolClosing, onBeforePoolEnd } from "../dbClose.js";
 import { log } from "../logger.js";
@@ -207,11 +211,23 @@ export function queueDispatcher(
         // next boot's catch-up replays the cascade.
         if (thrown === CLOSED_BEFORE_RETRY) return;
         const { original: err, attempts } = isAttempted(thrown) ? thrown : { original: thrown, attempts: 1 };
+        // Waiting, not failing (spine/unitInConflict.ts): the intent stays, and the interval catch-up runs it after the person has chosen.
+        if (isWaitingForAChoice(err)) {
+          // It may wait for days: the older intents of the same note and writer (actor and token) go. A replay reads the note's text as it is then
+          // (replayIntent), so this newest one does all their work.
+          if (opts.triggerEventId) {
+            await withEventTransaction(opts.workspaceId, () => db.deleteFrom("dispatcher_pending as older").using("dispatcher_pending as kept")
+              .where("kept.event_id", "=", opts.triggerEventId!).where("kept.workspace_id", "=", opts.workspaceId)
+              .whereRef("older.workspace_id", "=", "kept.workspace_id").whereRef("older.node_id", "=", "kept.node_id")
+              .whereRef("older.actor_id", "=", "kept.actor_id").whereRef("older.event_id", "<", "kept.event_id")
+              .where(sql<boolean>`older.token_id IS NOT DISTINCT FROM kept.token_id`)
+              .execute()).catch((e) => log.error("dispatcher", "intent cleanup failed", { err: e }));
+          }
+          return;
+        }
         // Signed under the event lock: the actor may have been removed since the save that queued this (signatureForCapturedActor).
         // Imported on use, the way replayIntent imports the spine.
-        const [{ withEventTransaction }, { signatureForCapturedActor }] = await Promise.all([
-          import("../spine/eventTransaction.js"), import("../spine/currentActor.js"),
-        ]);
+        const { signatureForCapturedActor } = await import("../spine/currentActor.js");
         await withEventTransaction(opts.workspaceId, async () => {
           const sig = await signatureForCapturedActor(opts.workspaceId, opts.actorId, "system");
           await event(

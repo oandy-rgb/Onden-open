@@ -43,7 +43,8 @@ async function editLogHolds(start: string[], saves: Save[]): Promise<void> {
   const versions: Array<{ key: string; text: string }> = [{
     key: (await q<{ version_key: string }>(`SELECT version_key FROM note_versions WHERE note_id = $1 AND unit = 'body'`, [id])).rows[0]!.version_key, text: texts[0]!,
   }];
-  const named: Array<{ made: string; parent: string | null; base: string; held: boolean }> = [];
+  const named: Array<{ made: string; parent: string | null; base: string; held: boolean; holds: string[] }> = [];
+  const conflictEvents = async () => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM domain_events WHERE event_type = 'BODY_CONFLICT' AND target_id = $1`, [id])).rows[0]!.n;
   // the texts sent that the server merged into another: kept as versions no answer names
   const kept = new Set<string>();
   for (const s of saves) {
@@ -60,6 +61,7 @@ async function editLogHolds(start: string[], saves: Save[]): Promise<void> {
     const holding = versions.filter((v) => v.text === base);
     const other = versions.filter((v) => v.text !== base);
     const name = s.names === "right" && holding.length > 0 ? holding[s.pick % holding.length]!.key : s.names === "another text" && other.length > 0 ? other[s.pick % other.length]!.key : undefined;
+    const conflictsBefore = await conflictEvents();
     const saved = await world.call("PATCH", `/api/nodes/${id}`, {
       markdown: next, ...(s.based !== "now" || changes || name !== undefined ? { base_markdown: base } : {}),
       ...(changes ? { body_change: { changes, device: "prop" } } : {}),
@@ -68,8 +70,10 @@ async function editLogHolds(start: string[], saves: Save[]): Promise<void> {
     const heldBefore = holding.length > 0 || kept.has(base);
     if (saved.markdown !== next) kept.add(next);
     if (!saved.noop && saved.body_version) {
+      // a save the server merged cleanly also holds the version the note had before it (spine/bodyParents.ts)
+      const holds = base !== now && (await conflictEvents()) === conflictsBefore ? [versions.at(-1)!.key] : [];
       versions.push({ key: saved.body_version, text: saved.markdown });
-      if (name !== undefined) named.push({ made: saved.body_version, parent: s.names === "right" ? name : null, base, held: heldBefore });
+      if (name !== undefined) named.push({ made: saved.body_version, parent: s.names === "right" ? name : null, base, held: heldBefore, holds });
     }
     texts.push(next);
   }
@@ -97,7 +101,7 @@ async function editLogHolds(start: string[], saves: Save[]): Promise<void> {
         WHERE e.note_id = $1 AND e.version_key = $2`, [id, internal.get(m.made)])).rows[0];
     if (!edit) continue; // a version this save made when it was a noop elsewhere is not listed; the counts below say none is missing
     namedAndChecked++; if (m.parent !== null) namedRight++;
-    if (m.parent !== null) expect(edit, `named ${m.parent}`).toMatchObject({ parent_by: "editor", parent_keys: [internal.get(m.parent) ?? m.parent] });
+    if (m.parent !== null) expect(edit, `named ${m.parent}`).toMatchObject({ parent_by: "editor", parent_keys: [m.parent, ...m.holds].map((k) => internal.get(k) ?? k) });
     else {
       // a name of another text is not taken: the version holding the text the save started from, or, when none holds it, the note's latest version
       expect(edit.parent_by).toBe(m.held ? "hash" : "latest");

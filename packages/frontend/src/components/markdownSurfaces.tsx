@@ -9,6 +9,7 @@
 import { useMemo, type ReactNode } from "react";
 import { drawnWikilinks, wikilinkLabel, type FrozenQueryBlock } from "@onden/markdown";
 import MarkdownRenderer from "./MarkdownRenderer";
+import { useExplainerEnabled } from "../hooks/useShellFeature";
 import { aiAnswerMath } from "../lib/aiAnswerMath";
 import { unclosedFiguresAsCode } from "../lib/aiAnswerFences";
 import { nodeIndexOf } from "../lib/nodeIndex";
@@ -20,15 +21,18 @@ type OpenLink = (slug: string, nodeId: string | null, blockId?: string, heading?
 /** A note's text, read in the app: its [[links]] and ![[embeds]] resolve among
  *  `nodes` (a link to no note is dimmed) from the note `from`, a click goes to
  *  `onNavigate`. The note preview, the daily page, a slide, an embed's body. */
-export function NotePreview({ children, nodes, from, onNavigate, onToggleTask }: {
+export function NotePreview({ children, nodes, from, onNavigate, onToggleTask, runPrograms = false }: {
   children: string;
   nodes: WikilinkNode[];
   from?: WikilinkSource | null;
   onNavigate?: OpenLink;
   /** Makes the task checkboxes tickable; omit for a read-only view. */
   onToggleTask?: (checkboxIndex: number) => void;
+  /** The note's own reading view: ```explainer blocks get a Run button (while the feature is on). */
+  runPrograms?: boolean;
 }) {
-  return <MarkdownRenderer nodes={nodes} from={from} onNavigate={onNavigate} onToggleTask={onToggleTask}>{children}</MarkdownRenderer>;
+  const explainers = useExplainerEnabled();
+  return <MarkdownRenderer nodes={nodes} from={from} onNavigate={onNavigate} onToggleTask={onToggleTask} programs={runPrograms && explainers}>{children}</MarkdownRenderer>;
 }
 
 /** An AI's answer: text the AI wrote, so it is untrusted. Drawn with the published reading (`profile="published"`):
@@ -40,7 +44,8 @@ export function NotePreview({ children, nodes, from, onNavigate, onToggleTask }:
 export function AiAnswer({ children, nodes, onNavigate }: { children: string; nodes: WikilinkNode[]; onNavigate?: OpenLink }) {
   // Tidying parses the answer a few times: once per text, not once per render (an answer that streams in gets a new text per chunk).
   const tidied = useMemo(() => unclosedFiguresAsCode(aiAnswerMath(children)), [children]);
-  return <MarkdownRenderer nodes={nodes} onNavigate={onNavigate} profile="published" linkStyle="editor" aiAnswer>{tidied}</MarkdownRenderer>;
+  const explainers = useExplainerEnabled(); // a program in an answer runs only when the reader presses Run
+  return <MarkdownRenderer nodes={nodes} onNavigate={onNavigate} profile="published" linkStyle="editor" aiAnswer programs={explainers}>{tidied}</MarkdownRenderer>;
 }
 
 /** A review card's back: the whole note drawn as text, math, diagrams and

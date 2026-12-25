@@ -103,6 +103,8 @@ export type AppView = AppMode;
 // A Back from a bottom tab's page jumps to the default screen over the entries in between (toDefault below),
 // so the trail's steps there are no longer behind the page shown: the owner is told ("left") and drops them.
 export type TrailPopStep = "back" | "forward" | "left";
+/** The depths of the entry left and the entry arrived at: one step can pass several entries. */
+export interface TrailPopDepths { from: number; to: number }
 const TRAIL_STATE = "ondenTrail";
 let trailSerial = 0;
 // The serial of the entry the app is on (0 = not a trail entry).
@@ -365,14 +367,18 @@ export function popOverlayEntry(): void {
 // Back in a browser with no close request closes surfaces through these entries (hooks/useEscapeKey).
 provideHistoryEntries({ push: pushOverlayEntry, shown: overlayEntryShown, leave: leaveOverlayEntry, onPop: onHistoryPop });
 
-/** Open the history entry of a link follow; call before the location changes. */
-export function openTrailEntry(): void {
-  if (typeof window === "undefined" || urlSyncs === 0) return;
+/** Open the history entry of a link follow; call before the location changes. Returns the depth of the entry left
+ *  (null = no history to use). */
+export function openTrailEntry(): number | null {
+  if (typeof window === "undefined" || urlSyncs === 0) return null;
   trailSerial = Math.max(trailSerial, trailHere) + 1;
   trailHere = trailSerial;
+  // An entry that is closing is replaced, not left behind (pushEntry), so the page left is one below the new one.
+  const left = hereDepth - (leavingEntriesShown() > 0 ? 1 : 0);
   pushEntry(window.location.href, { [TRAIL_STATE]: trailHere });
   trailAhead = false;
   trailFresh = true;
+  return left;
 }
 
 function serialOf(state: unknown): number {
@@ -630,7 +636,7 @@ export function useUrlSync(
   /** Back / forward crossed a trail entry: true when the link trail took the
    *  step (it restores the note itself, so the state is not set from the URL).
    *  "left" = the history jumped to the default screen past the trail's entries; the answer is ignored. */
-  onTrailPop: (step: TrailPopStep, destination: AppLocation) => boolean = () => false,
+  onTrailPop: (step: TrailPopStep, destination: AppLocation, depths: TrailPopDepths) => boolean = () => false,
   /** The side-by-side pane (`right=`, lib/splitViewStore): written after the location, read back on Back/forward. */
   right: PaneTarget | null = null,
   /** A phone: with no in-app page behind the first one, put the default screen (the notes list) under it. */
@@ -720,11 +726,12 @@ export function useUrlSync(
       const landedOnDefault = toDefault;
       toDefault = false;
       const step = trailDirection(s);
+      const depths = { from: hereDepth, to: arrivedDepth };
       syncEntryState(s);
       markHistoryStep("entry");
       trailFresh = false;
-      if (landedOnDefault) trailPop.current("left", arrived);
-      if (!landedOnDefault && step && trailPop.current(step, arrived)) {
+      if (landedOnDefault) trailPop.current("left", arrived, depths);
+      if (!landedOnDefault && step && trailPop.current(step, arrived, depths)) {
         trailAhead = true; // the entry just left, or the one beyond, is the trail's
         // The trail restores the note and its tab; the side-by-side pane is the entry's own, so it is read from the address
         // here (else the state → URL write below finds the old pane and pushes it as a new page).

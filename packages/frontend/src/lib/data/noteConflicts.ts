@@ -46,7 +46,7 @@ export const noteConflicts = {
     const key = keys.get(noteId) ?? randomUUID();
     keys.set(noteId, key);
     try {
-      const result = await sendWrite<{ kept: number } | { deduped: true }>("POST", `/api/sync/conflicts/${encodeURIComponent(noteId)}/keep-shown`, {}, key);
+      const result = await sendWrite<{ kept: number } | { deduped: true }>("POST", `/api/sync/conflicts/${encodeURIComponent(noteId)}/keep-shown`, { shown: state.notes.find((n) => n.note_id === noteId)?.shown }, key);
       keys.delete(noteId);
       return "kept" in result ? result.kept : 0;
     } finally {

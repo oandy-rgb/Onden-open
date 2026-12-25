@@ -49,6 +49,15 @@ describe("AiAnswer while a figure is still being written", () => {
     expect(unclosedFiguresAsCode(closed)).toBe(closed);
   });
 
+  it.each([
+    ["a name with a dot", "```explainer.v1\nsay(1)"],
+    ["a name with braces", "```explainer{x}\nsay(1)"],
+    ["after a quote whose fence was never closed", "> ```\n\n```explainer\nsay(1)"],
+    ["after a list item whose fence was never closed", "- ```\n\n```explainer\nsay(1)"],
+  ])("reads an unclosed block as the renderer does: %s", (_name, text) => {
+    expect(unclosedFiguresAsCode(text).split("\n").at(-2)).toBe("```text");
+  });
+
   it("leaves closed blocks and other code as they are", () => {
     for (const text of [STEPS, "```mermaid\ngraph LR\n```", "```js\nlet", "words"]) expect(unclosedFiguresAsCode(text)).toBe(text);
   });

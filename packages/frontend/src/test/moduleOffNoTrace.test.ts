@@ -73,7 +73,7 @@ export function surfacesOf(isImported: ModuleFilter): Surface[] {
   for (const f of features) if (f.tag) add("nav:feature-tag", f.mod.id);
   // The shell features woven into core screens (day notes, tasks, boards): what the hooks ask.
   const on = ALL_IDS.filter(isImported);
-  for (const feature of ["whiteboard", "day-notes", "tasks", "ai", "ext-calendars", "meaning-search"] as const) if (shellFeatureOnIn(on, feature)) add("shell-feature", shellFeatureModule(feature));
+  for (const feature of ["whiteboard", "day-notes", "tasks", "ai", "ext-calendars", "meaning-search", "explainer"] as const) if (shellFeatureOnIn(on, feature)) add("shell-feature", shellFeatureModule(feature));
   for (const s of readingSectionsFor(isImported)) add("reading-hub", s.moduleId);
 
   // Creating: the + menu and create sheet.

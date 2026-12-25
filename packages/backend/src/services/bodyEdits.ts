@@ -5,7 +5,7 @@
 // One row per version the transaction minted, except `created` and the first version of a note this node holds (the full text is the version: a replay
 // starts there) and what was received (minted elsewhere):
 //   ops          [[pos, del, ins], …]: at `pos` (UTF-16, in the PARENT's text) remove `del` code units and insert `ins`; front to back, not overlapping.
-//   parent_keys  the version it was based on. parent_by: `hash` (the version holding the text the writer started from, found by its hash),
+//   parent_keys  the version it was based on, and after it the versions it also holds (spine/bodyParents.ts). parent_by: `hash` (the version holding the text the writer started from, found by its hash),
 //                `latest` (that text is no version: the note's latest version, and the ops from its text), `editor` (the writer named the version: the editor's PATCH `based_on_version`, a collaboration room).
 //   source       `typed` (the editor's ChangeSet, verified), `derived` (worked out from the two texts), `system` (a system job's write, worked out).
 //   lands        `exact` (the parent's text with the ops is this version's text) or `merged` (the writer's edit, which the server merged with newer text).
@@ -26,6 +26,7 @@ import { sha256Hex } from "../utils.js";
 import { countSyncClockExceptions } from "../spine/stamps.js";
 import { verifiedEditorChanges, type EditorBodyChange } from "./blockAnchors/index.js";
 import { applyBodyEditOps, type BodyEditOp } from "../spine/bodyEditOps.js";
+import { parentKeys } from "../spine/bodyParents.js";
 import { bodyEditOpsOf, deriveBodyEditOps } from "./bodyEditOps.js";
 
 /** What a write that changed a note's title or text knows about how its text came to be. */
@@ -50,6 +51,9 @@ type BodyEditFacts = {
   bodyChange?: EditorBodyChange;
   /** A system job's write (spine/systemJobs.ts): its worked-out edits are marked `system`. */
   system: boolean;
+  /** The versions whose content the stored text holds in full (services/bodyLineage.ts heldVersions). Given and empty: the write was over a view of
+   *  several versions and which of them it holds is not known, so its parent is not to be believed. Absent: an ordinary write. */
+  holds?: readonly string[];
 };
 
 type Pending = { version_key: string; kind: string; gen: number; content_hash: string; content: string | null };
@@ -62,6 +66,7 @@ type Row = { version_key: string; parent_keys: string[]; parent_by: "editor" | "
  * unchanged). A transaction that minted no such version (a received bundle, a system note) records nothing. Throws only what ends the transaction anyway (the header).
  */
 export async function recordBodyEdits(facts: BodyEditFacts): Promise<void> {
+  if (facts.holds) return writeInSavepoint(facts); // the usual save's one statement writes one parent
   let candidates: ReturnType<typeof usualCandidates>;
   try {
     candidates = usualCandidates(facts);
@@ -84,7 +89,12 @@ export async function recordBodyEdits(facts: BodyEditFacts): Promise<void> {
   const fast = await sql<{ r: string }>`SELECT note_body_edits_record(${facts.workspaceId}::uuid, ${facts.noteId}::uuid, ${sha256Hex(facts.stored)},
     ${resolved}) AS r`.execute(db);
   if (fast.rows[0]?.r !== "general") return;
-  // Anything else: the general path, in a savepoint whose failure is rolled back and counted.
+  // Anything else: the general path.
+  await writeInSavepoint(facts);
+}
+
+/** The general path, in a savepoint whose failure is rolled back and counted. */
+async function writeInSavepoint(facts: BodyEditFacts): Promise<void> {
   try {
     await withSavepoint(() => writeBodyEdits(facts));
   } catch (error) {
@@ -156,6 +166,8 @@ async function writeBodyEdits(f: BodyEditFacts): Promise<void> {
   }
   // The text the writer started from is no version (a view merged from two heads, a text the server merged when it was saved, a caller that did not have it): the note's latest version.
   parent ??= await latestVersion(f.noteId, pending[0]!.gen, pendingKeys);
+  // over a view and unable to say what it holds: the text the parent is found by is at best one of the versions in it
+  if (parent !== null && f.holds?.length === 0) parent = { ...parent, by: "latest" };
   let from = 0;
   if (parent === null) {
     // No earlier version of the note here (a note received without its history, a tag's first description): the first version holds the whole text
@@ -175,7 +187,8 @@ async function writeBodyEdits(f: BodyEditFacts): Promise<void> {
     const sentAside = intendedHash !== storedHash && p.content_hash === intendedHash;
     const edit = editOf(f, parent.text, target, p.kind !== "set_aside" && (target === f.stored || sentAside) && parent.text === (f.base ?? parent.text));
     if (edit === null) return;
-    rows.push({ version_key: p.version_key, parent_keys: [parent.key], parent_by: parent.by, ...edit });
+    const holds = p.kind !== "set_aside" && target === f.stored ? f.holds ?? [] : [];
+    rows.push({ version_key: p.version_key, parent_keys: parentKeys(parent.key, holds), parent_by: parent.by, ...edit });
     // the next version of the same write is based on this one (a text set aside is content the note never had: nothing is based on it)
     if (p.kind !== "set_aside" && !sentAside) parent = { key: p.version_key, text: target, by: "hash" };
   }

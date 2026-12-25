@@ -899,7 +899,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     await stampedSql(a, make, [row, a.ws, note]);
     await stampedSql(a, `DELETE FROM block_nodes WHERE id = $1`, [row]);
     await onNode(a.node, async () => {
-      await seedQ(`UPDATE sync_stamps SET meta = jsonb_set(COALESCE(meta, '{}'::jsonb), '{seen}', COALESCE(meta -> 'seen', '{}'::jsonb) || '{"yyyy": 7}') WHERE workspace_id = $1 AND table_name = 'block_nodes' AND row_key = $2 AND field = '*'`, [a.ws, row]);
+      await seedQ(`UPDATE sync_stamps SET meta = jsonb_set(COALESCE(meta, '{}'::jsonb), '{seen}', COALESCE(meta -> 'seen', '{}'::jsonb) || '{"label": {"yyyy": 7}}') WHERE workspace_id = $1 AND table_name = 'block_nodes' AND row_key = $2 AND field = '*'`, [a.ws, row]);
       await seedQ(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, deleted, origin, seq, hlc_wall, hlc_counter, saw, meta, parts) SELECT workspace_id, table_name, row_key, 'label', false, 'zzzz', 3, hlc_wall, hlc_counter, '{}'::jsonb, NULL, 1 FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'block_nodes' AND row_key = $2 AND field = '*'`, [a.ws, row]);
     });
     await stampedSql(a, make, [row, a.ws, note]);
@@ -1230,7 +1230,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     // own-node transport batch 7, item 4: the person sees the note in the list of notes with two versions (the same definition that refused the write above), keeps
     // the version this device shows, and the write that was refused is taken. B, which takes the choice, holds no other head either, and the two agree.
     const listed = await onNode(a.node, () => a.call("GET", "/api/sync/conflicts"));
-    expect(listed.notes, "A lists the note, as text that differs").toEqual([{ note_id: note, title: "Not a person", parts: ["text"] }]);
+    expect(listed.notes, "A lists the note, as text that differs").toEqual([{ note_id: note, title: "Not a person", parts: ["text"], shown: expect.stringMatching(/^[0-9a-f]{64}$/) }]);
     expect((await onNode(b.node, () => b.call("GET", "/api/sync/conflicts"))).notes, "B holds one head: nothing to choose there").toEqual([]);
     // who may not choose: a member who cannot read the note does not see it and cannot keep it; a delegated token is not a person
     const friend = makeCaller(world.friend);

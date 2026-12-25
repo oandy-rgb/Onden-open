@@ -21,7 +21,8 @@ import { useStableCallback } from "./useStableCallback";
 import type { useUiMode } from "./useUiMode";
 import { markHistoryStep } from "../lib/pageScrollRestore";
 import { markHistoryArrival, takeHistoryArrival } from "../lib/historyIntent";
-import { navigate, openTrailEntry, pushPageEntry, stepTrailInHistory, type AppLocation, type TrailPopStep } from "./useUrlLocation";
+import { navigate, openTrailEntry, pushPageEntry, stepTrailInHistory, type AppLocation, type TrailPopDepths, type TrailPopStep } from "./useUrlLocation";
+import { crossTrail, emptyTrail, endForward, followFrom, type TrailDirection, type TrailPlace } from "../lib/linkTrail";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
 
 type CanvasWriter = typeof canvasWriter;
@@ -320,7 +321,7 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
     setSelectedId(id);
     setMode("notes");
     setOverviewMobileTab("edit");
-    setForwardStack([]);
+    setTrail(endForward);
   });
 
   // Node navigation trail (the #1 "no way back" linkage seam). A LINK follow
@@ -330,16 +331,14 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
   // sidebar tree does NOT push (it's not a "follow"), so Back returns to the
   // last reference source — Notion's back-arrow / Tana's breadcrumb return —
   // but it does end the forward trail, as a browser's new page does.
-  /** `id` null = the notes list (a phone's list screen, or a page whose note was deleted under it). */
-  type Place = { id: string | null; tab: string; view: typeof mode };
-  const [navStack, setNavStack] = useState<Place[]>([]);
-  const [forwardStack, setForwardStack] = useState<Place[]>([]);
+  type Place = TrailPlace<typeof mode>;
+  const [trail, setTrail] = useState(emptyTrail<typeof mode>);
   /** Remember the focused node for Back, just before a link follow switches
-   *  away. Caps at 50; does nothing without a focused node. */
+   *  away. Does nothing without a focused node. */
   const pushNav = useStableCallback(() => {
     if (!selectedId) return;
-    openTrailEntry(); // the browser's Back returns here too
-    setNavStack((s) => [...s.slice(-49), { id: selectedId, tab: activeTabKey({ lens: notesView, viewTab }), view: mode }]);
+    const at = openTrailEntry(); // the browser's Back returns here too
+    setTrail((trail) => followFrom(trail, currentPlace(at)));
   });
   /** Follow a reference to a note: Back returns here, and the note opens in
    *  the editor (a sticky non-editor lens would hide what was tapped). */
@@ -350,7 +349,7 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
   });
   // Always a place, the list included: every trail step has a history entry, so a step that left from a page with no note
   // (its note was deleted) must still be one stop on the way back or forward.
-  const currentPlace = (): Place => ({ id: selectedId, tab: activeTabKey({ lens: notesView, viewTab }), view: mode });
+  const currentPlace = (at: number | null): Place => ({ id: selectedId, tab: activeTabKey({ lens: notesView, viewTab }), view: mode, at });
   const restorePlace = (place: Place) => {
     setMode(place.view); // a link followed from the tasks page returns to it
     // A note deleted since is not a place to return to: the list stands in for it, as for a page of the browser's history.
@@ -364,39 +363,33 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
   // same step through the browser history when the trail has its entry there
   // (hooks/useUrlLocation), so the browser's own Back / Forward / mouse side
   // buttons and these end in the same place.
-  /** One step along the trail: the place on top of `from` becomes the page, the page just left goes on `to`. Back and
-   *  Forward are the same move. `restore` false: the step is only taken in the stacks (its place is not the page the
-   *  browser arrived at — removed, or the trail outlived a reload; the address shows the page). No history entry of its own to go to: the scroll comes back from the latest page of that name left. */
-  const stepAlongTrail = (direction: "back" | "forward", restore: boolean) => {
-    const back = direction === "back";
-    const [from, setFrom, setTo] = back ? [navStack, setNavStack, setForwardStack] : [forwardStack, setForwardStack, setNavStack];
-    const place = from[from.length - 1];
-    if (!place) return;
+  /** One step along the trail (Back and Forward are the same move), to the history entry at `depths.to`, or one place
+   *  in state alone. `destination`: the page the browser arrived at. True = the trail's place there was restored; else
+   *  the place is not that page (removed, or the trail outlived a reload) and the address shows the page. No history
+   *  entry of its own to go to: the scroll comes back from the latest page of that name left. */
+  const stepAlongTrail = (direction: TrailDirection, destination?: AppLocation, depths?: TrailPopDepths): boolean => {
+    const step = crossTrail(trail, direction, currentPlace(depths?.from ?? null), depths?.to ?? null);
+    if (!step) return false;
     markHistoryStep("in place");
-    setTo((s) => [...s.slice(-49), currentPlace()]);
-    setFrom((s) => s.slice(0, -1));
-    if (restore) restorePlace(place);
+    setTrail(step.trail);
+    const place = step.target;
+    // Only restore the remembered tab when its page matches the entry the browser reached.
+    if (!place || (destination && (place.view !== destination.view || (place.view === "notes" && place.id !== destination.nodeId)))) return false;
+    restorePlace(place);
+    return true;
   };
-  const stepBack = (restore = true) => stepAlongTrail("back", restore);
-  const stepForward = (restore = true) => stepAlongTrail("forward", restore);
   const goBack = useStableCallback(() => {
-    if (navStack.length > 0 && !stepTrailInHistory("back")) stepBack();
+    if (trail.back.length > 0 && !stepTrailInHistory("back")) stepAlongTrail("back");
   });
   const goForward = useStableCallback(() => {
-    if (forwardStack.length > 0 && !stepTrailInHistory("forward")) stepForward();
+    if (trail.forward.length > 0 && !stepTrailInHistory("forward")) stepAlongTrail("forward");
   });
-  /** The browser crossed a trail entry (hooks/useUrlLocation): take the trail's
-   *  step the same way (true), or leave the popstate to the URL when the trail
-   *  has nothing in that direction. "left": the history jumped off the trail; drop its steps. */
-  const followBrowserStep = useStableCallback((step: TrailPopStep, destination: AppLocation): boolean => {
-    if (step === "left") { setNavStack([]); setForwardStack([]); return false; }
-    // A reload can shorten the trail, and Back can skip a removed note. Only restore
-    // the remembered tab when its page matches the entry the browser reached.
-    const place = (step === "back" ? navStack : forwardStack).at(-1);
-    if (!place) return false;
-    const matches = place.view === destination.view && (place.view !== "notes" || place.id === destination.nodeId);
-    stepAlongTrail(step, matches);
-    return matches;
+  /** The browser crossed a trail entry (hooks/useUrlLocation): move the trail the
+   *  same way (true), or leave the popstate to the URL when the trail has no place
+   *  there. "left": the history jumped off the trail; drop its steps. */
+  const followBrowserStep = useStableCallback((step: TrailPopStep, destination: AppLocation, depths: TrailPopDepths): boolean => {
+    if (step === "left") { setTrail(emptyTrail()); return false; }
+    return stepAlongTrail(step, destination, depths);
   });
 
   /** Switch the focused node to a tab of its tab row ("content", "canvas" or a
@@ -496,8 +489,8 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
     pageNode, pageTag,
     /** The page's own id: what the address names (a picked card, or nothing picked, does not change it). */
     pageId,
-    openNote, followLink, pushNav, goBack, canGoBack: navStack.length > 0,
-    goForward, canGoForward: forwardStack.length > 0, followBrowserStep,
+    openNote, followLink, pushNav, goBack, canGoBack: trail.back.length > 0,
+    goForward, canGoForward: trail.forward.length > 0, followBrowserStep,
     setLens, selectTab,
     openTag, openNewTag,
     selectInWorkspace,

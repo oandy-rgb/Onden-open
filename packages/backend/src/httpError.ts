@@ -20,6 +20,7 @@
 // production app runs — a router test asserting 401/403 is asserting this
 // mapping, never a copy of it.
 
+import { ConflictChanged } from "./services/noteConflicts.js";
 import type { Context } from "hono";
 import { z } from "zod";
 import { log } from "./logger.js";
@@ -100,6 +101,7 @@ export async function apiOnError(err: Error, c: Context): Promise<Response> {
   if (err instanceof TagMembershipError) return c.json({ error: err.message }, err.status);
   // the spaces a join would leave out, for the screen to name (services/peerAdmission.ts)
   if (err instanceof PeerScopeRefused) return c.json({ error: err.code, detail: err.message, spaces: err.spaces }, err.status);
+  if (err instanceof ConflictChanged) return c.json({ error: err.code, detail: err.message, versions: err.versions }, err.status);
   if (err instanceof CodedStatusError) return c.json({ error: err.code, detail: err.message }, err.status);
   if (err instanceof StatusError) return c.json({ error: err.message }, err.status);
   if (err instanceof ModuleLibraryError) return c.json({ error: err.message }, err.status);

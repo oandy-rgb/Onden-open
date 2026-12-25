@@ -22,6 +22,9 @@ type FenceOptions = {
    *  an AI answer's `$$` with a formula on its line is read, and moved onto lines of its own, by the frontend's
    *  lib/aiAnswerMath.ts, which has its own `$$` reading — change the two together. */
   math?: boolean;
+  /** With `container`: the quote or list item a fence opens in ends it too, so a fence that opens after it is read
+   *  as one ("open"), not as more of the first. */
+  endsWithContainer?: boolean;
 };
 
 const MATH_OPEN = /^ {0,3}(\${2,})([^$]*)$/;
@@ -42,6 +45,8 @@ export function fenceInfoWord(info: string): string {
   return info.trim().split(/\s/)[0] ?? "";
 }
 
+const quoteDepth = (line: string) => /^(?:[ \t]*>)*/.exec(line)![0].split(">").length - 1;
+
 /** A line-by-line reader: call it with each line in order, it says whether the
  *  line opens a fence, is inside one, closes it or is outside. `info` is the
  *  text after the opening fence's marks (for `open` only). */
@@ -49,7 +54,13 @@ export function fenceScanner(options: FenceOptions = {}): (line: string) => Fenc
   const pattern = options.container ? CONTAINED : PLAIN;
   let open: string | null = null;
   let math: number | null = null; // the length of the opening `$$…` run
+  let quotes = 0; // the `>` marks in front of the open fence
+  let column = 0; // where it starts, when a list marker is in front of it
   return (line) => {
+    if (open !== null && options.endsWithContainer) {
+      const depth = quoteDepth(line);
+      if (depth < quotes || (line.trim() !== "" && line.length - line.trimStart().length < column)) open = null;
+    }
     if (math !== null) {
       const c = MATH_CLOSE.exec(line);
       if (c && c[1]!.length >= math) { math = null; return "close"; }
@@ -66,6 +77,9 @@ export function fenceScanner(options: FenceOptions = {}): (line: string) => Fenc
     }
     if (!m || (m[1]![0] === "`" && m[2]!.includes("`"))) return "outside";
     open = m[1]!;
+    const prefix = line.slice(0, line.length - m[2]!.length - open.length);
+    quotes = quoteDepth(prefix);
+    column = /(?:[-+*]|\d{1,9}[.)])[ \t]/.test(prefix) && quotes === 0 ? prefix.length : 0;
     return "open";
   };
 }

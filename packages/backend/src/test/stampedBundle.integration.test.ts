@@ -13,7 +13,7 @@ import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { asCompared, buildSourceWorld, capture, fillFrom, openNode, type SourceWorld } from "./helpers/stampedWorld.js";
 import { inSeedOrder } from "./helpers/distSim/rng.js";
-import { ALL_TABLES, admit, bundleFor, expectSame, exchange, heldAt, settleOver, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, take, withClockAhead, withOriginAt, writeEachOp, writeEachRowKind, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { ALL_TABLES, admit, bundleFor, expectSame, exchange, heldAt, settleOver, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, pinAgainAfterTwoRemovals, take, withClockAhead, withOriginAt, writeEachOp, writeEachRowKind, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 import { withTransaction } from "../db.js";
 import { addFunction } from "../services/functionRefs.js";
@@ -694,7 +694,7 @@ describe.skipIf(!isTestDb)("every stamped table travels (batch 2b-2a: attributes
     const { a, b, c } = await cluster(31);
     // every node holds a function reference whose config the run can change (the world makes one: helpers/stampedWorld.ts buildSourceWorld)
     for (const p of [a, b, c]) expect(await onNode(p.node, async () => (await q(`SELECT 1 FROM function_refs WHERE workspace_id = $1`, [p.ws])).rows.length), p.name).toBeGreaterThan(0);
-    const rng = makeRng(fixedCase(311, HAND));
+    const rng = makeRng(Number(process.env.GEN_SEED ?? fixedCase(311, HAND)));
     await writeFor(a, rng, 6, { weights: { tagMake: 1 } }); // some tags every node can apply
     await exchange(a, b); await exchange(a, c);
     // the latest stamp of each table before the run: a table counts as written by the run only with a later one (the world's own rows carry stamps that are not genesis too)
@@ -712,6 +712,7 @@ describe.skipIf(!isTestDb)("every stamped table travels (batch 2b-2a: attributes
     for (const p of [a, b, c]) expect(await writeEachOp(p, rng, ["attr", "tag", "point", "schemaKey"], undefined, { mustWrite: true }), p.name).toEqual({ attr: 1, tag: 1, point: 1, schemaKey: 1 });
     for (const r of [await exchange(b, a), await exchange(c, a), await exchange(a, b), await exchange(a, c)]) expect(r.rejected).toEqual([]);
     await exchange(a, b); await exchange(a, c);
+    for (const atTop of [true, false]) await pinAgainAfterTwoRemovals([a, b, c], rng, atTop);
     await expectSame(a, b, "A and B"); await expectSame(a, c, "A and C");
     const kinds = [...(await latest())].filter(([t, w]) => w > (startOfRun.get(t) ?? "")).map(([t]) => t).sort();
     // the run was not vacuous: every table the generator writes holds stamps of the run (written after it started, by any of the three)

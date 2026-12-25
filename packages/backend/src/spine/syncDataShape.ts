@@ -133,7 +133,14 @@
 // 41 (a written sticker value beats one that only came with a create; stampedMerge/unit.ts `written-wins`, no migration): of a sticker's `name`, `set`, `fav` and
 // `deleted`, a value a person wrote now wins over a later creation of the same id (one library file imported on two devices), and a permanent delete over such a
 // creation. A node of version 40 keeps the later creation's: the two would show different stickers of the same writes, with nothing refused.
-export const SYNC_DATA_SHAPE_VERSION = 41;
+// 42 (migrations 332, 333 and 334, a row made again over its removal; and, with no migration, a shortcut at the top that travels, issue #2615):
+//   - a value made again over its removal has seen what the removal had, a removal that replaces an earlier one has seen what that one had, and a removal drops
+//     on every node the writes its `seen` names (stampedMerge/rows.ts mergeRow). A node of version 41 does neither: a value just set there goes when the new
+//     node's bundle arrives, or the two settle on different values with nothing refused.
+//   - a snapshot and a change bundle carry a note_pointers row with no parent, by the target alone. A node of version 41 leaves it out of what it sends while its
+//     numbers go past it, and refuses a snapshot that has one (`join_digest_mismatch`): the two would differ for ever with nothing refused. What was left out
+//     before the update travels because every change bundle carries the shortcuts at the top (snapshotTables.ts everyBundle).
+export const SYNC_DATA_SHAPE_VERSION = 42;
 
 /** The body merge rule (services/eventLog/bodyMerge.ts CURRENT_BODY_MERGE_RULE) that every node of a data shape at or above the one named computes shown
  *  bodies with: { rule: the first shape whose every build had it }. A shown body is each node's own view of a note's heads (stampedMerge/body.ts,

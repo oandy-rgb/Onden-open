@@ -13,8 +13,9 @@
  *  ai: the info panel's AI tab, @-mentions, 「交給 AI」, the AI actions on a selection or paragraph,
  *  pending AI suggestions, AI roles and keys in Settings, the 「AI 改過」 history filter (modules/ai).
  *  ext-calendars: events from subscribed calendars on the day timeline (modules/external_calendars).
+ *  explainer: a ```explainer block can be run, in the reading view and AI answers (modules/explainers).
  *  meaning-search: notes found by meaning, after the exact matches, in the one note search (modules/semantic). */
-export type ShellFeature = "whiteboard" | "day-notes" | "tasks" | "ai" | "ext-calendars" | "meaning-search";
+export type ShellFeature = "whiteboard" | "day-notes" | "tasks" | "ai" | "ext-calendars" | "meaning-search" | "explainer";
 
 const providers = new Map<ShellFeature, string>();
 const alwaysOnFeatures = new Set<ShellFeature>();

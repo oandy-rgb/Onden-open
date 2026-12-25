@@ -16,6 +16,8 @@ export default defineConfig({
   integrations: [react()],
   vite: {
     plugins: [tailwindcss(), bootReportPlugin(), ocrAssetsPlugin()],
+    // A worker is one file: the explainer's (lib/explainer/worker.ts) has a library that loads itself with import().
+    worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
     // A hover tint only with a pointer that hovers; on a touch screen it would stick to the last tap.
     css: { postcss: { plugins: [hoverWithPointer()] } },
     // The build time is its own constant: lib/buildTime (「這次更新」 compares it with when the account was created).

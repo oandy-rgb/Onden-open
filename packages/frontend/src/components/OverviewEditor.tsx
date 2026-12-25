@@ -832,7 +832,7 @@ export default function OverviewEditor({
             ) : (
               <div className="obsidian-tiptap-wrap">
                 <Suspense fallback={<div className="obsidian-preview obsidian-preview--md" />}>
-                  <OverviewPreview draft={draft} nodes={nodes} from={node} onOpenWikilink={onOpenWikilink} onToggleTask={canEdit ? toggleTaskInPreview : undefined} citations={blockCitations} onOpenCitations={openCitations}
+                  <OverviewPreview draft={draft} nodes={nodes} from={node} onOpenWikilink={onOpenWikilink} onToggleTask={canEdit ? toggleTaskInPreview : undefined} citations={blockCitations} onOpenCitations={openCitations} runPrograms
                     onRequestEdit={canEdit && canPreview ? editFromPreview : undefined} />
                 </Suspense>
               </div>

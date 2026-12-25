@@ -64,6 +64,7 @@ import { currentCascadeActor } from "./mutate.js";
 import { applyBodyEditOps, bodyEditOpsAreWellFormed, type BodyEditOp } from "./bodyEditOps.js";
 import { baselineVersionKey, contentMatchesHash, isImportedAt, legacyVersionKey } from "./versionIdentity.js";
 import { BODY_BASES_SQL } from "./stampedMerge/index.js";
+import { MAX_SEEN_PER_PAGE, seenParentsAreWellFormed, type SeenParents } from "./bodyParents.js";
 import { snapshotRows, type ScopeFactory } from "./snapshotSql.js";
 import { sealedVersionProblem, type OuterSealing } from "./spaceSealing.js";
 import { assertForeignClockWithinBound, isNodeId } from "./stamps.js";
@@ -114,6 +115,8 @@ export type HistoryPage = {
   layer: "blobs" | "history"; dataShape: number; page: number; cut: number; source: string;
   former: Record<string, number>; brought: Record<string, Record<string, number>>; sealing: OuterSealing; workspaceId: string; inkBytes: number; textOnly: boolean;
   items: HistoryItem[];
+  /** What the edits of this page's versions say they also hold (spine/bodyParents.ts THE WIRE). Absent: none. */
+  seenParents?: SeenParents[];
 };
 
 /** What the versions and their content add up to, counts and hashes only (no title, text or id). `leftOut`: versions the source holds without their content
@@ -155,7 +158,7 @@ const KINDS_WITH_EDIT = ["updated", "restored", "set_aside"];
 const EDIT_BY = ["editor", "hash", "latest"], EDIT_SOURCES = ["typed", "derived", "system"], EDIT_LANDS = ["exact", "merged"];
 
 /** SQL: the edit of version `v` as it travels (THE EDITS), null when it has none. */
-const wireEditSql = `(SELECT jsonb_build_object('parents', to_jsonb(e.parent_keys), 'by', e.parent_by, 'source', e.source, 'lands', e.lands, 'ops', e.ops)
+const wireEditSql = `(SELECT jsonb_build_object('parents', to_jsonb(e.parent_keys[1:1]), 'by', e.parent_by, 'source', e.source, 'lands', e.lands, 'ops', e.ops)
    FROM note_body_edits e WHERE v.unit = 'body' AND e.note_id = v.note_id AND e.version_key = v.version_key)`;
 /** A version read with wireEditSql as `edit`, as it travels: one with no edit has no such field. */
 const asWire = (row: WireVersion & { edit?: WireEdit | null }): WireVersion => {
@@ -729,6 +732,52 @@ async function storeVersions(workspaceId: string, toStore: readonly WireVersion[
   return added;
 }
 
+/** Where the next records sent again to a receiver start (`of` names the sender, workspace and receiver). In memory: after a restart it begins at the newest
+ *  again, and goes on from there. */
+const sentAgainFrom = new Map<string, number>();
+
+/** The `seenParents` of a transfer: those of the versions among `items` as this node holds them, then, in what room is left, of the versions of the notes
+ *  `again.notes`: a record a receiver could not get with its version (it came by way of a build without them) reaches it here, while the note still holds two
+ *  versions. More than one transfer takes: each goes on where the last to this receiver stopped, the newest versions first, so every record gets there. */
+export async function seenParentsOf(items: readonly HistoryItem[], again?: { notes: readonly string[]; of: string }): Promise<SeenParents[]> {
+  const sent = items.flatMap((i) => (i.kind === "version" && i.version.unit === "body" && i.version.edit ? [{ noteId: i.version.noteId, key: i.version.key }] : []));
+  const columns = `SELECT e.note_id::text AS "noteId", e.version_key AS key, e.parent_keys[2:] AS parents`;
+  const ofItems = sent.length === 0 ? [] : (await snapshotRows<SeenParents>(
+    `${columns} FROM jsonb_to_recordset($1::jsonb) AS w("noteId" uuid, key text) ${byKey("note_body_edits", "e", 'e.note_id = w."noteId" AND e.version_key = w.key')}
+      WHERE cardinality(e.parent_keys) > 1 ORDER BY 1, 2 LIMIT ${MAX_SEEN_PER_PAGE}`, [JSON.stringify(sent)])).rows;
+  if (!again?.notes.length) return ofItems;
+  const held = (await snapshotRows<SeenParents>(
+    `${columns} FROM note_body_edits e JOIN note_versions v ON v.note_id = e.note_id AND v.unit = 'body' AND v.version_key = e.version_key
+      WHERE e.note_id = ANY($1::uuid[]) AND cardinality(e.parent_keys) > 1
+      ORDER BY COALESCE(v.clock_wall, 0) DESC, v.clock_counter DESC NULLS LAST, e.note_id, e.version_key`, [again.notes])).rows;
+  const listed = new Set(ofItems.map((s) => `${s.noteId}/${s.key}`));
+  const out = [...ofItems];
+  const start = held.length ? (sentAgainFrom.get(again.of) ?? 0) % held.length : 0;
+  let looked = 0;
+  for (; looked < held.length && out.length < MAX_SEEN_PER_PAGE; looked++) {
+    const record = held[(start + looked) % held.length]!;
+    if (!listed.has(`${record.noteId}/${record.key}`)) out.push(record);
+  }
+  if (held.length) sentAgainFrom.set(again.of, (start + looked) % held.length);
+  return out;
+}
+
+/** Add `seenParents` to the edits held here that do not have them yet; an entry whose edit is not held here changes nothing. The same version named with
+ *  other parents refuses the transfer, as two different edits of one version do. Call after the versions are written. Returns the notes it changed. */
+export async function storeSeenParents(workspaceId: string, seen: unknown, side: HistorySide): Promise<string[]> {
+  if (!seenParentsAreWellFormed(seen)) throw refuse(side, { join: "join_history_shape", bundle: "bundle_history_shape" }, "what versions say they also hold is not in its form");
+  if (!seen?.length) return [];
+  const json = JSON.stringify(seen);
+  const wanted = `jsonb_to_recordset($1::jsonb) AS w("noteId" uuid, key text, parents jsonb)`;
+  const keys = "ARRAY(SELECT jsonb_array_elements_text(w.parents))";
+  const changed = (await snapshotRows<{ note: string }>(`UPDATE note_body_edits e SET parent_keys = e.parent_keys[1:1] || ${keys} FROM ${wanted}
+      WHERE e.note_id = w."noteId" AND e.version_key = w.key AND e.workspace_id = $2 AND cardinality(e.parent_keys) = 1 RETURNING e.note_id::text AS note`, [json, workspaceId])).rows;
+  const other = (await snapshotRows(`SELECT 1 FROM ${wanted} JOIN note_body_edits e ON e.note_id = w."noteId" AND e.version_key = w.key AND e.workspace_id = $2
+      WHERE e.parent_keys[2:] IS DISTINCT FROM ${keys} LIMIT 1`, [json, workspaceId])).rows.length > 0;
+  if (other) throw refuse(side, { join: "join_history_clash", bundle: "bundle_history_clash" }, "a version this device holds came again with another edit: one of the two devices was restored or copied", 409);
+  return [...new Set(changed.map((r) => r.note))];
+}
+
 /** The most text (in characters) storeEdits reads of the versions edits are made on in one statement. */
 const EDIT_PARENTS_PER_READ_CHARS = 8 * 1024 * 1024;
 
@@ -769,7 +818,7 @@ async function storeEdits(workspaceId: string, versions: readonly WireVersion[],
        LEFT JOIN note_body_edits e ON e.note_id = w."noteId" AND e.version_key = w.key
        LEFT JOIN LATERAL (SELECT b.hash, char_length(b.content) AS n FROM note_versions pv JOIN blobs b ON b.hash = pv.content_hash
                            WHERE pv.note_id = w."noteId" AND pv.unit = 'body' AND pv.version_key = w.parent AND pv.gen = w.gen LIMIT 1) pb ON true
-      WHERE e.version_key IS NULL OR (e.parent_keys, e.parent_by, e.source, e.lands, e.ops)
+      WHERE e.version_key IS NULL OR (e.parent_keys[1:1], e.parent_by, e.source, e.lands, e.ops)
             IS DISTINCT FROM (ARRAY[w.parent], w.by, w.source, w.lands, w.ops)`, [json])).rows;
   if (fresh.length === 0) return 0;
   const byAddr = new Map(withEdit.map((v) => [`${v.noteId}/${v.key}`, v] as const));

@@ -410,6 +410,8 @@ Eg-walker 第 1 步第 1 批（[開工計畫](proposals/eg-walker-step1-2026-12-
 只改名、不經 `applyBodyChange` 的白板與任務改名直接呼叫它（修改是空的）。寫修改紀錄在 savepoint 裡、失敗不讓存檔失敗（語句逾時或連線斷掉除外：交易本來就結束了，存檔以那個錯誤失敗）；沒記到的版本記在 `sync_clock.body_edit_misses`（開機寫進紀錄，正式路徑上是 0）。
 還沒有人讀、也還沒帶給別台；合併照舊。
 
+**合併的兩個父版本**：在合併檢視上存檔、或伺服器合併沒有衝突時，修改紀錄另外記下這一版完整含有哪些版本（`services/bodyLineage.ts` `heldVersions`；版面在 `spine/bodyParents.ts`），之後再分岔才走得回共同版本。
+
 **編輯器說它根據哪一版（第 2 批，2026-12-19）**：存檔隨 `base_markdown` 送 `based_on_version`（版本編號 `note_versions.version_key`），修改紀錄記成 `parent_by = 'editor'`。
 伺服器的條件在 `bodyEdits.ts`：那版是這則筆記、同一代、內容雜湊等於 `base_markdown` 的雜湊、不是 `set_aside`，否則退回用雜湊找；編號格式不對的請求當沒送（`readBasedOnVersion`），不拒絕存檔。
 單筆讀取和存檔回應的版本代號是 `v:` 加上筆記 UUID、冒號和內部版本鍵串接後的 SHA-256 十六進位值。內部版本鍵可能含來源裝置識別碼，不能直接放進這兩種回應。存檔仍接受舊版已排隊的內部鍵，兩種格式都要核對筆記、世代和底稿。

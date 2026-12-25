@@ -223,6 +223,8 @@
 
 - **手機（≤600px）貼底的面板一律用 `components/ui/Sheet`**（或選單的 `<Menu sheet>`／`<Popover sheet>`）；不自己寫圓角、safe-area、鍵盤處理，外觀記號在 `ui.css` 的 `--ui-sheet-*`；
   守門 `sheet.guard.test.ts`。`steady` 讓高度固定（有搜尋過濾清單的 sheet 一律用）；鍵盤高度由 Sheet 內的 `useVirtualKeyboard` 處理；601px 以上預設置中，貼底用 `desktop="bottom"`。
+- **面板一個動作只動一次**：視窗因螢幕鍵盤或轉螢幕改變大小時，`Sheet` 與停靠面板在那一格不做動畫（`ui/withWindow`）；出現動畫只播一次。
+  逐格檢查：`e2e/browser-app/phoneEveryPanel.mjs`（新面板加進它的清單）。
   手機面板開著時，需要立即顯示的通知在同一個對話框內排在卡片上方，通知和卡片各自可捲動，避免關閉或復原按鈕遮住輸入框。
 - **Android 鍵盤讓版面縮小**：viewport 帶 `interactive-widget=resizes-content`（`appShell/head.ts` 的 `KEYBOARD_RULE`，每個 shell 都有）。游標只被**人造成的交易**捲進畫面，視窗縮放、
   鍵盤高度變化、visual viewport 平移永不捲動；擁有者是 `lib/editorKeyboard.ts`（編輯器端）與 `hooks/useEditorKeyboard.ts`（React 端）。沒有 resizes-content 的（iOS Safari、平板 Chrome 的「桌面版網站」，不看 user agent，看「版面沒縮但 visual viewport 縮了」＝inset ＞ 0）visualViewport 用來擺工具列，也算進游標的底邊距：筆記欄的底還在視窗底、被鍵盤蓋住，所以邊距＝筆記欄底到工具列頂（含鍵盤高度）＋間隙（`barClearancePx`）；兩種瀏覽器都保證游標落在工具列上方。Chrome 在人打字後自己平移 visual viewport、工具列跟著升起時，只在「平移緊接在 `beforeinput` 之後、靜止 6 個影格、游標行在工具列下」才補一次「nearest」（每次輸入一次）；單純的平移（手捲）仍永不捲動。檢查 `typeAtTheEnd.mjs` 的 panning 情境（實機 Tab S9 補測抓到）。

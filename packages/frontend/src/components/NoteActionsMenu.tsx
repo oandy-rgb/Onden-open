@@ -69,7 +69,9 @@ export default function NoteActionsMenu({ popover: actionMenu, phone, onClose, .
     </>
   );
 
-  const statsBlock = props.stats && <Suspense fallback={null}><NoteStatsBlock nodeId={props.stats.nodeId} body={props.stats.body} createdAt={props.stats.createdAt} /></Suspense>;
+  // Its two lines are held while it loads, so the menu (or sheet) does not grow under the finger when they arrive.
+  const statsSpace = <div className="note-actions-stats" aria-hidden="true"><span className="note-actions-stats-main">{"\u00a0"}</span><span className="note-actions-stats-sub">{"\u00a0"}</span></div>;
+  const statsBlock = props.stats && <Suspense fallback={statsSpace}><NoteStatsBlock nodeId={props.stats.nodeId} body={props.stats.body} createdAt={props.stats.createdAt} /></Suspense>;
   const phoneEditor = props.phoneEditor;
   const tiles = (
     <div className="note-sheet-tiles">

@@ -31,6 +31,9 @@ async function settle(x: Peer, y: Peer): Promise<void> {
   throw new Error("the exchange did not settle");
 }
 
+/** The mark of the versions listed, which keeping sends back. */
+const MARK = expect.stringMatching(/^[0-9a-f]{64}$/);
+
 describe.skipIf(!isTestDb)("notes with two versions: the list, and keeping the one this device shows (batch 7, item 4)", () => {
   it("two devices rename one note: both list it as a title that differs; keeping on B ends it on both, and the title is the one B showed", async () => {
     const [na, nb] = [await openNode("a"), await openNode("b")];
@@ -55,11 +58,11 @@ describe.skipIf(!isTestDb)("notes with two versions: the list, and keeping the o
       const hiddenShown = await titleOf(a, hidden);
       expect(await titleOf(b, id)).toBe(shown);
       for (const p of [a, b]) {
-        expect(await conflicts(p), p.name).toEqual([{ note_id: hidden, title: hiddenShown, parts: ["title"] }, { note_id: id, title: shown, parts: ["title"] }]);
+        expect(await conflicts(p), p.name).toEqual([{ note_id: hidden, title: hiddenShown, parts: ["title"], shown: MARK }, { note_id: id, title: shown, parts: ["title"], shown: MARK }]);
       }
       const friend = makeCaller(world.friend);
       expect((await onNode(nb, () => friend("GET", "/api/sync/conflicts"))).notes, "a member who may read the note sees it, and not the one they may not read")
-        .toEqual([{ note_id: id, title: shown, parts: ["title"] }]);
+        .toEqual([{ note_id: id, title: shown, parts: ["title"], shown: MARK }]);
       expect(await onNode(nb, () => friend("POST", `/api/sync/conflicts/${id}/keep-shown`, {}).then(() => "kept", (e: Error) => e.message)), "and may not choose: it is a write")
         .toMatch(/→ 403/);
       expect(await titleHeads(b, id), "the refused choice wrote nothing").toBe(1);

@@ -352,7 +352,7 @@ describe("tasks: every screen agrees as soon as the save is committed", () => {
       nodes: { upsert: [], delete: [] }, edges: { upsert: [], delete: [] },
       tasks: { upsert: [], delete: [] }, attributes: { upsert: [], delete: [] }, workspace: null }));
     await act(async () => { setAppState({ online: true }); await refreshPendingCount("server"); });
-    render(<SyncStatus expanded onSyncNow={sync} />);
+    render(<SyncStatus onSyncNow={sync} />);
     await act(async () => { fireEvent.click(screen.getByText("Move to recovery")); });
     await flush();
     expect(await getPendingWrites()).toEqual([]);

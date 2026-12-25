@@ -141,7 +141,7 @@
   --z-pane-float: 40;
   --z-pane-overlay: 50;
   --z-pane-top: 60;
-  --z-bar: 100;           /* phone bottom bar and its sync strip */
+  --z-bar: 100;           /* phone bottom bar */
   --z-kb-toolbar: 120;    /* editing toolbar riding the keyboard */
   --z-board-menu: 200;
   --z-floating-panel: 300;

@@ -10,6 +10,8 @@ export default defineConfig({
   plugins: [appHeadPlugin("capacitor"), react(), tailwindcss(), ocrAssetsPlugin()],
   // The @onden/* packages are read from source.
   resolve: { alias: workspaceSourceAliases() },
+  // A worker is one file (astro.config.mjs).
+  worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
   envPrefix: ["VITE_", "PUBLIC_"],
   define: {
     "import.meta.env.VITE_NATIVE": JSON.stringify("true"),

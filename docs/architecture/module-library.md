@@ -41,6 +41,7 @@
   介面用「開／關」；程式與事件名稱沿用舊詞（`MODULE_IMPORTED`、`MODULE_REMOVED`、`module_not_imported`、`PATCH /api/workspace/modules`）。
 - **第一次用先確認**（`library.confirmOnce`）：AI、語意搜尋、RSS、網站，這四個會花費用、連到外面或發布到公開網路。
   地圖（2026-12-08）也用它，原因不同：業主要它在新舊工作區都預設關，而 `confirmOnce` 是函式庫唯一「業主說好之前都關著」的做法（[decisions-modules.md](../agents/decisions-modules.md)）。
+  互動講解（`explainers`，2026-12-24）同樣用它：業主要能跑程式的功能預設關閉（[提案](proposals/explainer-block-2026-12-24.md)）。
   第一次打開時跳出一句白話確認（`packages/frontend/src/components/ModuleImportConfirm.tsx`，內容來自模組目錄裡的 `manifest.ts`（`manifest` 與 `confirm`，只隨這個對話框載入）），
   同意記在工作區，之後關掉再開不再問；同意前它是關的，背景工作也不跑。
 - **一律開著、沒有開關**：檢視模組（有 `viewLayout`／前端 `view`），以及宣告 `library.alwaysOn` 的白板與簡報。

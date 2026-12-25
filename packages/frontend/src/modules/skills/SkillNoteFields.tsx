@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { readSkillSettings } from "@onden/markdown";
 import { useTagRows } from "../../lib/appStore";
@@ -20,8 +20,13 @@ export default function SkillNoteFields({ node }: NoteHeaderActionProps) {
   const tags = useTagRows();
   const settings = useMemo(() => readSkillSettings(node.markdown ?? ""), [node.markdown]);
   const [when, setWhen] = useState(settings.description);
-  // The note changed under us (a save, another device): show its text.
-  useEffect(() => setWhen(settings.description), [settings.description]);
+  // The note changed under us (a save, another device): show its text. Decided while rendering, not in an effect: an effect also runs
+  // once after the box is first shown, and put back what was typed before it ran.
+  const [shownFor, setShownFor] = useState(settings.description);
+  if (shownFor !== settings.description) {
+    setShownFor(settings.description);
+    setWhen(settings.description);
+  }
 
   const applied = new Set(settings.appliesTo.map((name) => name.toLowerCase()));
   const options = (tags ?? [])

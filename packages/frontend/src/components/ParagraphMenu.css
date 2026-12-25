@@ -18,6 +18,9 @@
   white-space: normal;
 }
 
+/* The keys that do the same as a menu row, at its end. */
+.paragraph-menu-key { margin-left: auto; padding-left: var(--ac-space-8); font: inherit; font-size: var(--ac-fs-caption); color: var(--ac-faint); }
+
 /* The desktop handle beside a paragraph (ParagraphHandle.tsx): absolutely
    placed in .md-editor-wrap, left of the text, so it takes no room and never
    covers typing. Faint until the pointer is on it. */

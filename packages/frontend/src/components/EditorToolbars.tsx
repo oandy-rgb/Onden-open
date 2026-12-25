@@ -4,6 +4,7 @@ import type { Extension } from "@codemirror/state";
 import { ChevronDown } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { changeOrigin } from "../lib/editorChangeOrigin";
+import { movableAt } from "../lib/editorBlockMove";
 import { hasUntickedBoxOnLine } from "../lib/editorCheckboxes";
 import { hasParagraphAt, startWikilink } from "../lib/editorParagraphActions";
 import { activeFormats, insertLink, toggleHeading, toggleLinePrefix, toggleWrap } from "../lib/editorFormat";
@@ -79,7 +80,7 @@ export function useEditorToolbars({ viewRef, nodeKey, readOnly, onOpenNoteHistor
     const { from, to, head } = view?.state.selection.main ?? { from: 0, to: 1, head: 0 };
     if (!view || from !== to) return;
     const extras = paragraphExtrasRef.current(head);
-    setCaretOffers([hasParagraphAt(view, head), !!extras.onConvertTask, !!extras.blockChild?.expand, !!extras.blockChild?.move].join());
+    setCaretOffers([hasParagraphAt(view, head), !!extras.onConvertTask, !!extras.blockChild?.expand, !!extras.blockChild?.move, !!movableAt(view, head)].join());
   }, CARET_OFFERS_PAUSE_MS));
   useEffect(() => { const pending = caretOffersRef.current; return () => pending.cancel(); }, []);
   const isMobile = useIsMobile();

@@ -11,14 +11,13 @@
     align-items: center;
     gap: var(--ac-space-2);
     position: sticky;
-    /* Above the navigation, and above the sync strip when that is showing: --ac-mobile-dock-base (MobileNav.css). */
+    /* Above the navigation: --ac-mobile-dock-base (styles/chrome-heights.css). */
     bottom: var(--ac-mobile-dock-base);
     z-index: var(--z-bar);
     padding: var(--ac-space-2) var(--ac-space-4);
     border-top: var(--ac-border-thin) solid var(--ac-line);
     background: var(--ac-elevated);
   }
-  .app-shell:has(.mobile-sync-strip) .focus-bar { bottom: calc(100px + var(--onden-safe-bottom)); }
   .focus-bar-main { flex: 1; min-width: 0; justify-content: flex-start; min-height: var(--ac-tap); }
   .focus-bar-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
   .focus-bar-time { flex: none; color: var(--ac-muted); font-variant-numeric: tabular-nums; }

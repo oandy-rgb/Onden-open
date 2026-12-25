@@ -116,8 +116,7 @@
   .app-topbar .palette-trigger { min-width: 34px; width: 34px; padding: var(--ac-space-4); }
   .app-topbar .palette-trigger span,
   .app-topbar .palette-trigger kbd,
-  .app-topbar .user-name,
-  .app-topbar .sync-status-label { display: none; }
+  .app-topbar .user-name { display: none; }
   .app-topbar .user-chip { padding: var(--ac-space-2); gap: 0; }
 }
 
@@ -127,8 +126,8 @@
 }
 
 /* Trouble (offline / waiting / refused input) is a small badge on the avatar's
-   corner, on desktop and phone; the badge carries an aria-label. The accent
-   kind is the waiting-to-sync one. */
+   corner, on desktop and phone; the badge carries an aria-label. The default
+   colour is waiting-to-sync: not the avatar's own, nor the error red. */
 .app-topbar .user-avatar { position: relative; }
 .app-topbar .user-badge {
   position: absolute;
@@ -139,7 +138,7 @@
   border-radius: var(--ac-radius-full);
   border: var(--ac-border-medium) solid var(--ac-surface);
   box-sizing: content-box;
-  background: var(--ac-accent);
+  background: var(--ac-info);
 }
 .app-topbar .user-badge--offline { background: var(--ac-muted); }
 .app-topbar .user-badge--error { background: var(--ac-danger); }

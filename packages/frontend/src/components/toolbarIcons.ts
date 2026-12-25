@@ -1,5 +1,5 @@
 import {
-  Bold, Brackets, CalendarPlus, ClipboardCopy, Code, Hash, Heading1, Heading2, Heading3, Highlighter, History, Italic,
+  ArrowDownFromLine, ArrowUpFromLine, Bold, Brackets, CalendarPlus, ClipboardCopy, Code, Hash, Heading1, Heading2, Heading3, Highlighter, History, Italic,
   Link, List, ListChecks, ListOrdered, Paperclip, Quote, Sparkles, SquareArrowDownLeft, SquareArrowOutUpRight, Strikethrough, Underline, type LucideIcon,
 } from "lucide-react";
 
@@ -30,4 +30,6 @@ export const TOOL_ICONS: Record<string, LucideIcon> = {
   history: History,
   convertTask: CalendarPlus,
   expand: SquareArrowDownLeft,
+  moveUp: ArrowUpFromLine,
+  moveDown: ArrowDownFromLine,
 };

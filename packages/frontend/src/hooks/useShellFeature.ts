@@ -21,3 +21,10 @@ export function useTasksEnabled(): boolean {
 export function useAiEnabled(): boolean {
   return useShellFeature("ai");
 }
+
+/** Whether explainer blocks can be run. Off unless the workspace's list says on: a list not loaded yet (or a server
+ *  without the module) must not offer to run a program. */
+export function useExplainerEnabled(): boolean {
+  const modules = useModulesSwitchedOn();
+  return Array.isArray(modules) && shellFeatureOnIn(modules, "explainer");
+}

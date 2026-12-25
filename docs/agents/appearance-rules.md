@@ -126,7 +126,7 @@ A 的做法：保留的名字少於今天；其餘併入。
 | 24 | 手機筆記標題、標籤頁標題 | 24→24 |
 | 34 | 筆記標題 | 32→34 |
 
-手機版面（≤900px）的三種角色各只有一個來源（[global.css](../../packages/frontend/src/styles/global.css) 的 `.phone-*`），新畫面加 class、不自己挑字級：`.phone-page-title`（頁面標題：`--ac-fs-prose`＋semibold）、`.phone-list-text`（清單與樹的列名：`--ac-fs-prose`）、`.phone-group-label`（空間名與分組小標：`--ac-fs-small`，照原大小寫）。`--ac-fs-prose` 在 ≤600px 是 16，601–900px 是 17。
+手機版面（≤900px）的三種角色各只有一個來源（[global.css](../../packages/frontend/src/styles/global.css) 的 `.phone-*`），新畫面加 class、不自己挑字級：`.phone-page-title`（頁面標題：`--ac-fs-prose`＋semibold）、`.phone-list-text`（清單與樹的列名：`--ac-fs-ui-touch`＋regular，有子筆記的列也不加粗）、`.phone-group-label`（空間名與分組小標：`--ac-fs-small`，照原大小寫）。`--ac-fs-prose` 在 ≤600px 是 16，601–900px 是 17。所以預設字級下，標題是 16 粗體（601–900px 是 17）、清單是 15 一般（擁有者 2026-12-25 在實機看過 16 覺得太大）。15 不在上表七級裡，是清單列名唯一的例外；它是既有 token，跟著「介面大小」一起放大。手機版面的樹狀展開箭頭 ▸／▾ 用 `--ac-icon-sm`（16px）與 `--ac-ink`（同在 global.css 的手機區塊）。
 
 13 種 → 7 種。使用者的「基礎字級」與「內文大小」設定仍然縮放整套（`--ac-fs-base` 乘數）；層級以預設 14／16 為準。
 

@@ -580,8 +580,6 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
       <MobileNav
         mode={mode}
         setMode={setMode}
-        onSyncNow={sync}
-        onOpenNote={openNote}
         onCapture={openQuickCapture}
         onOpenFeature={modules.openFeature}
         onOpenModule={openModule}

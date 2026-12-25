@@ -237,9 +237,11 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
           }
         } else if (op === "point" && live.length > 1) {
           // the prefix names the pointer: an unpoint picks among pointers by it (their ids are the server's)
-          const target = rng.pick(live), parent = rng.pick(live.filter((x) => x.id !== target.id)), prefix = `${peer.name} pointer ${nextN(peer)}`;
-          line = `point "${prefix}": "${target.title}" under "${parent.title}"`;
-          await peer.call("POST", "/api/pointers", { target_id: target.id, parent_id: parent.id, display_prefix: prefix });
+          // every third one is at the top (no parent, issue #2615): by its number, so a seed draws the same from the rng either way
+          const target = rng.pick(live), picked = rng.pick(live.filter((x) => x.id !== target.id)), n = nextN(peer), prefix = `${peer.name} pointer ${n}`;
+          const parent = n % 3 === 0 ? null : picked;
+          line = `point "${prefix}": "${target.title}" under ${parent ? `"${parent.title}"` : "the top"}`;
+          await peer.call("POST", "/api/pointers", { target_id: target.id, parent_id: parent?.id ?? null, display_prefix: prefix });
           done.point++;
         } else if (op === "unpoint") {
           const ptrs = inSeedOrder((await q<{ id: string; display_prefix: string | null }>(
@@ -650,6 +652,37 @@ export async function skeletonsInProductTables(p: Peer): Promise<string[]> {
   return out;
 }
 
+/** The other way round, for a shortcut at the top: one whose `*` says it is there, to a note never deleted for good, is in its table. Nodes that all lack it hold
+ *  the same data, so comparing two of them does not see it. Returns the ids that break it. */
+export async function topShortcutsWithoutARow(p: Peer): Promise<string[]> {
+  return onNode(p.node, async () => (await q<{ k: string }>(
+    `SELECT s.row_key AS k FROM sync_stamps s WHERE s.workspace_id = $1 AND s.table_name = 'note_pointers' AND s.field = '*' AND NOT s.deleted
+       AND s.meta -> 'on' ->> 0 IS NULL AND sync_row_life($1::uuid, 'content_nodes', s.meta -> 'on' ->> 1) = 1
+       AND EXISTS (SELECT 1 FROM content_nodes c WHERE c.workspace_id = $1 AND c.id::text = s.meta -> 'on' ->> 1)
+       AND NOT EXISTS (SELECT 1 FROM note_pointers n WHERE n.id::text = s.row_key)`, [p.ws])).rows.map((r) => r.k));
+}
+
+/**
+ * The same pair pinned again after a removal, which random writes all but never draw: two of the peers remove one shortcut without seeing each other's removal, then
+ * one of the two pins it again. `rng` picks who and in which order; `atTop` whether it has no parent. All peers hold the shortcut first and take everything after
+ * (through `peers[0]`). Returns the pointer's id.
+ */
+export async function pinAgainAfterTwoRemovals(peers: readonly Peer[], rng: Rng, atTop: boolean): Promise<string> {
+  const [hub, ...others] = peers as [Peer, ...Peer[]];
+  const spread = async () => { for (const p of others) await exchange(p, hub); for (const p of others) await exchange(hub, p); };
+  const note = async () => { const id = uuidFrom(rng); await onNode(hub.node, () => hub.call("POST", "/api/nodes", { id, title: `pinned ${id}`, markdown: "x", space_id: hub.space })); return id; };
+  const pin = { target_id: await note(), parent_id: atTop ? null : await note() };
+  const pinOn = async (p: Peer, label: string) => String((await onNode(p.node, () => p.call("POST", "/api/pointers", { ...pin, display_prefix: label }))).id);
+  const id = await pinOn(hub, "first");
+  await spread();
+  const first = rng.pick([...peers]), second = rng.pick(peers.filter((p) => p !== first));
+  for (const p of [first, second]) await onNode(p.node, () => p.call("DELETE", `/api/pointers/${id}`));
+  await pinOn(rng.pick([first, second]), "again");
+  await spread();
+  await spread();
+  return id;
+}
+
 /** Two peers hold the same replicated data: rows (the columns derived on each node compared as `derived` says), stamps and other heads (with every column the
  *  unit store writes: canonicalStore.ts expectSameStoredForm); and neither holds a row of a dead generation in its product tables (XS11, `skeletonsInProductTables`). */
 export async function expectSame(a: Peer, b: Peer, label = "", derived: DerivedColumns = DERIVED_PER_NODE_COLUMNS): Promise<{ a: Awaited<ReturnType<typeof peerStateOf>>; b: Awaited<ReturnType<typeof peerStateOf>> }> {
@@ -674,6 +707,7 @@ export async function expectSame(a: Peer, b: Peer, label = "", derived: DerivedC
   if (JSON.stringify(sa.stamps) !== JSON.stringify(sb.stamps)) throw new Error(`${label} ${a.name} and ${b.name} hold different stamps: ${JSON.stringify(firstDiff(sa.stamps as unknown[], sb.stamps as unknown[]))}`);
   if (JSON.stringify(sa.heads) !== JSON.stringify(sb.heads)) throw new Error(`${label} ${a.name} and ${b.name} hold different other heads: ${JSON.stringify(firstDiff(sa.heads as unknown[], sb.heads as unknown[]))}`);
   for (const p of [a, b]) { const s = await skeletonsInProductTables(p); if (s.length) throw new Error(`${label} ${p.name} holds rows deleted for good in its product tables (XS11): ${JSON.stringify(s.slice(0, 5))}`); }
+  for (const p of [a, b]) { const s = await topShortcutsWithoutARow(p); if (s.length) throw new Error(`${label} ${p.name} holds live shortcuts at the top with no row: ${JSON.stringify(s.slice(0, 5))}`); }
   // and every column the unit store writes (kept values, `valueless`, `parts`, generations): the same state is the same stored form (canonicalStore.ts, #2767)
   await expectSameStoredForm(a, b, label);
   return { a: sa, b: sb };

@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { useEscapeCancel } from "../hooks/useEscapeKey";
+import { dragBlock, markBlock, movableAt } from "../lib/editorBlockMove";
 import { paragraphStartAt } from "../lib/editorParagraphActions";
 import { chordOf, shortcutById } from "../lib/shortcuts";
 import { ParagraphHandleButton, type ParagraphHandleControl, type ParagraphMenuProps } from "./ParagraphMenu";
@@ -48,19 +50,25 @@ export function ParagraphHandle({ viewRef, wrapRef, menu, readOnly }: {
   const [open, setOpen] = useState(false);
   const control = useRef<ParagraphHandleControl>(null);
   const keepRef = useRef(false);
-  keepRef.current = open;
+  /** While the handle is held: how to give the drag up. */
+  const [cancelDrag, setCancelDrag] = useState<(() => void) | null>(null);
+  keepRef.current = open || cancelDrag !== null;
+  useEscapeCancel(() => cancelDrag?.(), cancelDrag !== null);
   const lastLine = useRef(-1);
   const latest = useRef({ extrasAt: menu.extrasAt, readOnly });
   latest.current = { extrasAt: menu.extrasAt, readOnly };
   const [wantOpen, setWantOpen] = useState(false);
 
-  /** The handle for the paragraph at `pos`, or none where there is no paragraph
-   *  (code, a table, front matter, a blank line) or, in a read-only note, nothing to offer. */
+  /** What the handle at `pos` stands beside: the paragraph there, else the block that can be moved (a table, a code
+   *  block); null in front matter and on a blank line. */
+  const startAt = (view: EditorView, pos: number) => paragraphStartAt(view, pos) ?? movableAt(view, pos)?.from ?? null;
+
+  /** The handle for the block at `pos`, or none where there is none or, in a read-only note, nothing to offer. */
   const place = (pos: number): Target | null => {
     const view = viewRef.current;
     const wrap = wrapRef.current;
     if (!view || !wrap) return null;
-    const start = paragraphStartAt(view, pos);
+    const start = startAt(view, pos);
     if (start === null) return null;
     if (latest.current.readOnly && !latest.current.extrasAt(start).onBlockHistory) return null;
     return targetAt(view, wrap, start);
@@ -78,7 +86,7 @@ export function ParagraphHandle({ viewRef, wrapRef, menu, readOnly }: {
     const box = view.contentDOM.getBoundingClientRect();
     const y = wrap.getBoundingClientRect().top + at.top + HANDLE_SIZE / 2;
     if (y < box.top || y > box.bottom) return null;
-    return paragraphStartAt(view, view.posAtCoords({ x: box.left + 1, y }, false));
+    return startAt(view, view.posAtCoords({ x: box.left + 1, y }, false));
   };
 
   useEffect(() => {
@@ -144,10 +152,34 @@ export function ParagraphHandle({ viewRef, wrapRef, menu, readOnly }: {
     control.current?.open(target.pos);
   }, [wantOpen, target]);
 
+  // A handle that goes away under the pointer never says the pointer left it.
+  useEffect(() => { const view = viewRef.current; if (!target && view) markBlock(view, null); }, [target, viewRef]);
+
+  const press = (at: { clientX: number; clientY: number }, dragged: () => void) => {
+    const view = viewRef.current;
+    const pos = target && currentPos(target);
+    if (!view || pos === null || pos === undefined) return;
+    const cancel = dragBlock(view, pos, at, (moved) => {
+      keepRef.current = false;
+      setCancelDrag(null);
+      if (!moved) return;
+      dragged();
+      // The block is somewhere else now: the handle waits for the pointer again.
+      lastLine.current = -1;
+      setTarget(null);
+    });
+    keepRef.current = cancel !== null;
+    setCancelDrag(() => cancel);
+  };
+  const hover = (over: boolean) => {
+    const view = viewRef.current;
+    if (view && !cancelDrag) markBlock(view, over && target ? currentPos(target) : null);
+  };
+
   if (!target) return null;
   return (
     <ParagraphHandleButton {...menu} readOnly={readOnly} pos={() => currentPos(target)} control={control}
-      top={target.top} left={target.left}
+      top={target.top} left={target.left} onPress={press} onHover={hover}
       // Once the menu is done the paragraph may have moved or gone: the handle waits for the pointer again.
       onOpenChange={(isOpen) => {
         if (!isOpen && keepRef.current) { lastLine.current = -1; setTarget(null); }

@@ -29,9 +29,11 @@ test.beforeEach(skipUnlessRequested);
 const isSync = (request: Request): boolean => request.method() === "POST" && new URL(request.url()).pathname === "/api/sync";
 
 /** A goes offline, types, and waits until the edit is queued and compacted into the stored snapshot. */
-async function queueAndCompactOffline(pageA: Page, token: string): Promise<void> {
+async function queueAndCompactOffline(pageA: Page, token: string, phone: boolean): Promise<void> {
   await setPageOffline(pageA, true);
-  await expect(offlineIndicator(pageA)).toBeVisible();
+  // A phone's note page has no avatar, so nothing on it says "offline": ask the page itself.
+  if (phone) await expect.poll(() => pageA.evaluate(() => navigator.onLine)).toBe(false);
+  else await expect(offlineIndicator(pageA)).toBeVisible();
   const before = await snapshotFingerprint(pageA);
   await typeInNote(pageA, "end", ` ${token}`);
   await expect(pageA.locator(".obsidian-save-state").filter({ hasText: /^(Waiting to sync|等待同步)$/ }).first(),
@@ -40,7 +42,7 @@ async function queueAndCompactOffline(pageA: Page, token: string): Promise<void>
     { timeout: 60_000, message: "A's queued edit must be compacted into the stored snapshot" }).toBe(true);
 }
 
-async function twoTabs(context: BrowserContext, holdBSync: boolean): Promise<void> {
+async function twoTabs(context: BrowserContext, holdBSync: boolean, phone = false): Promise<void> {
   const tokenA = uniqueToken("offlineA");
   const pageA = await context.newPage();
   const id = await seedNote(pageA);
@@ -66,7 +68,7 @@ async function twoTabs(context: BrowserContext, holdBSync: boolean): Promise<voi
     await heldSync;
   }
 
-  await queueAndCompactOffline(pageA, tokenA);
+  await queueAndCompactOffline(pageA, tokenA, phone);
   const stored = await snapshotFingerprint(pageB);
   if (holdBSync) await (held as Route | null)!.continue(); // B applies the change and stores a snapshot built before A's edit
   else await seedNote(pageB); // B syncs now, after A compacted
@@ -98,6 +100,6 @@ test.describe("phone viewport", () => {
   test.use({ ...PHONE });
   test("9a (scenario 1 on a Pixel-like phone)", { tag: FAULTS_TAG }, async ({ context }) => {
     test.setTimeout(150_000);
-    await twoTabs(context, true);
+    await twoTabs(context, true, true);
   });
 });

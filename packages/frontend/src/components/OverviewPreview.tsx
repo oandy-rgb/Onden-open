@@ -27,20 +27,22 @@ type Props = {
   citations?: readonly BlockCitationRow[];
   /** A tap on that number: the paragraph's `^id` and the element the list opens beside. */
   onOpenCitations?: (blockId: string, anchor: HTMLElement) => void;
+  /** This is the note's reading view (not an old version or a preview): its explainer blocks can be run. */
+  runPrograms?: boolean;
 };
 
 /** The width of the number's tap target, from the paragraph's right edge. */
 const CITED_TAP_PX = 44;
 
 // Anything a click already means something on: links, task boxes, embeds, media.
-const INTERACTIVE = "a, button, input, textarea, select, summary, label, iframe, video, audio, img, svg, [role='button'], [contenteditable='true'], .embed-block, .wikilink-embed, [data-embed]";
+const INTERACTIVE = ".explainer, a, button, input, textarea, select, summary, label, iframe, video, audio, img, svg, [role='button'], [contenteditable='true'], .embed-block, .wikilink-embed, [data-embed]";
 
 function textUnderPoint(x: number, y: number): { text: string; offset: number } | null {
   const caret = caretFromPoint(x, y);
   return caret && caret.node.nodeType === Node.TEXT_NODE ? { text: caret.node.textContent ?? "", offset: caret.offset } : null;
 }
 
-export default function OverviewPreview({ draft, nodes, from, onOpenWikilink, onToggleTask, onRequestEdit, citations, onOpenCitations }: Props) {
+export default function OverviewPreview({ draft, nodes, from, onOpenWikilink, onToggleTask, onRequestEdit, citations, onOpenCitations, runPrograms }: Props) {
   const article = useRef<HTMLElement>(null);
   // Mouse or pen over a [[link]]: a read-only preview of that note (components/LinkHoverPreview).
   const hover = useLinkHover({ nodes, onOpenWikilink });
@@ -89,7 +91,7 @@ export default function OverviewPreview({ draft, nodes, from, onOpenWikilink, on
       {/* The app profile: the same pipeline as the published site
           (@onden/markdown), except that inline HTML renders here and shows
           as text there. mermaid lazy-loads on the first diagram. */}
-      <NotePreview nodes={nodes} from={from} onNavigate={(label, nodeId, blockId) => onOpenWikilink(label, nodeId, blockId)} onToggleTask={onToggleTask}>
+      <NotePreview nodes={nodes} from={from} onNavigate={(label, nodeId, blockId) => onOpenWikilink(label, nodeId, blockId)} onToggleTask={onToggleTask} runPrograms={runPrograms}>
         {draft}
       </NotePreview>
     </article>

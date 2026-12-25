@@ -7,7 +7,7 @@
 // one is refused in the table and never sent; a write the server answers 5xx is queued, not rejected (writeErrors.ts classifyWriteFailure,
 // SyncStatus); the quick-add row creates a tagged note with ONE request (GAP-125, fixed 2026-10-10).
 import { test, expect, type Page } from "@playwright/test";
-import { ready, openSavedViewTab, clearRecoveryCopies, BASE, H } from "./helpers";
+import { ready, openSavedViewTab, clearRecoveryCopies, BASE, H, expectInSyncPanel } from "./helpers";
 import { contextsClosedAfterEach, clickableSize } from "./viewChecks";
 
 // Every extra browser context a test opens is closed when the test ends, also when it stops at a failing line (see viewChecks.ts).
@@ -123,7 +123,7 @@ test.describe("COL-03: saved-view table", () => {
     // closes without an error, and the server has nothing yet. Then the person types it again: one value, one row per note.
     await page.route("**/api/nodes/*/attributes/*", (r) => r.request().method() === "PUT" ? r.fulfill({ status: 503, body: '{"error":"down"}' }) : r.continue());
     await editCell(page, "Beta", "score", "7", "Enter");
-    await expect(page.getByText(QUEUED_5XX)).toHaveCount(1);
+    await expectInSyncPanel(page, QUEUED_5XX, 1);
     await expect(page.locator(".cv-table-cell-input")).toHaveCount(0);
     await expect(page.locator(".cv-table-cell-error")).toHaveCount(0);
     expect((await attr(ids.Beta, "score"))?.value).toBeUndefined();
@@ -132,7 +132,7 @@ test.describe("COL-03: saved-view table", () => {
     await expect.poll(async () => (await attr(ids.Beta, "score"))?.value).toBe("7");
     await expect(cell(page, "Beta", "score")).toHaveText("7");
     // Landed: nothing is left waiting (a synced change says nothing), and still one row per note, on screen and in the view's answer.
-    await expect(page.getByText(QUEUED_5XX)).toHaveCount(0);
+    await expectInSyncPanel(page, QUEUED_5XX, 0);
     await expect(page.locator(".cv-table tbody tr[data-cv-row]")).toHaveCount(2);
     expect((await execRows()).map((r) => r.title).sort()).toEqual([`Alpha ${stamp}`, `Beta ${stamp}`]);
 
@@ -225,7 +225,7 @@ test.describe("COL-03: saved-view table", () => {
     await open(page);
     await page.route("**/api/nodes/*/attributes/*", (r) => r.request().method() === "PUT" ? r.fulfill({ status: 503, body: '{"error":"down"}' }) : r.continue());
     await editCell(page, "Beta", "score", "7", "Enter");
-    await expect(page.getByText(QUEUED_5XX)).toHaveCount(1);
+    await expectInSyncPanel(page, QUEUED_5XX, 1);
     await expect(cell(page, "Beta", "score")).toHaveText("7", { timeout: 3_000 });
   });
 

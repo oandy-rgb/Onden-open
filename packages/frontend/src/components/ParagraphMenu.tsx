@@ -9,11 +9,13 @@ import { copyBlockLink, insertBlockTag, insertBlockTags, newTagName, paragraphTa
 import { clearParagraphFrame, flashParagraph, frameParagraph, frameRange, paragraphRangeAt, type ParagraphRange } from "../lib/editorParagraphFrame";
 import type { TagItem } from "../lib/editorCompletion";
 import { useT } from "../lib/i18n";
+import { movableAt, moveBlockAt } from "../lib/editorBlockMove";
 import { isEnterKey } from "../lib/keys";
 import { containsTitle } from "../lib/noteSearch";
 import { usePersistedFlag, PREFS } from "../lib/prefs";
 import { rememberBlockFunction, usedBlockFunctions, type BlockFunction } from "../lib/tagFunctions";
 import { PARAGRAPH_TOOLS, SELECTION_TOOLS, toolLabel } from "../lib/toolbarLayout";
+import { blockMoveKeyLabel } from "../lib/shortcuts";
 import { tagQuery } from "../lib/hashtags";
 import type { BlockChildEntries } from "../hooks/useBlockChildNote";
 import EmptyState from "./EmptyState";
@@ -105,6 +107,9 @@ type Session = { panel: Panel; range: ParagraphRange; target: ParagraphTarget; p
 
 const labelOf = (id: ToolId) => toolLabel(SELECTION_TOOLS.find((tool) => tool.id === id)!);
 
+/** 上移／下移 work on a block, which a table, a code block or a picture is too: they need no paragraph. */
+const MOVES: Partial<Record<ToolId, -1 | 1>> = { moveUp: -1, moveDown: 1 };
+
 /** The panels and one-press actions for a paragraph, opened from any button: `open(panel, anchor)` puts
  *  the panel next to `anchor` (the button pressed, or 「更多」 when the button is tucked away there).
  *  Render `nodes` once, anywhere. */
@@ -135,15 +140,19 @@ export function useParagraphPanels({ getView, noteTitle, tags, functions, extras
   const notAParagraph = () => addToast(t("Put the cursor in a paragraph first"), "error");
   /** The position a button works from, and the paragraph(s) there; the handle puts the caret on its own paragraph first. */
   const resolve = (view: EditorView, target: ParagraphTarget) => {
-    if (target.at !== undefined) view.dispatch({ selection: { anchor: target.at } });
-    const pos = target.span?.from ?? view.state.selection.main.head;
+    // A table or a code block has no paragraph to act on: the caret stays out of it, so that it stays drawn.
+    if (target.at !== undefined && paragraphRangeAt(view, target.at)) view.dispatch({ selection: { anchor: target.at } });
+    const pos = target.span?.from ?? target.at ?? view.state.selection.main.head;
     return { pos, range: target.span ? paragraphRangeAt(view, target.span.from, target.span.to) : paragraphRangeAt(view, pos) };
   };
 
   const begin = (panel: Panel, anchor: HTMLElement | null, target: ParagraphTarget = {}, placement: PopoverPlacement = "top-start") => {
     const view = getView();
     if (!view) return;
-    const { pos, range } = resolve(view, target);
+    const resolved = resolve(view, target);
+    const { pos } = resolved;
+    // The menu of a table or a code block opens too: it has the moves.
+    const range = resolved.range ?? (panel === "menu" ? movableAt(view, pos) : null);
     if (!range) { notAParagraph(); return; }
     // What the AI works on and its answer replaces: the selected words, or the paragraph's.
     const aiText = target.span ? view.state.doc.sliceString(target.span.from, target.span.to) : paragraphTextAt(view, pos) ?? "";
@@ -161,6 +170,8 @@ export function useParagraphPanels({ getView, noteTitle, tags, functions, extras
   const instant = (id: Exclude<ToolId, "tag" | "ai">, target: ParagraphTarget) => {
     const view = getView();
     if (!view) return;
+    const move = MOVES[id];
+    if (move) { moveBlockAt(view, target.at ?? target.span?.from ?? view.state.selection.main.head, move); return; }
     const { pos, range } = resolve(view, target);
     if (!range) { notAParagraph(); return; }
     const extras = extrasAt(pos, target.span);
@@ -193,7 +204,11 @@ export function useParagraphPanels({ getView, noteTitle, tags, functions, extras
     const spec = (id: ToolId, opensPanel = false) => ({ run: (anchor: HTMLElement | null) => act(id, anchor, target, placement), opensPanel, disabled });
     const writes = !readOnly;
     const move = extras.blockChild?.move;
+    // Over a selection, only when all of it is inside the one block that would move.
+    const at = writes ? movableAt(view, pos) : null;
+    const block = at && (!target.span || target.span.to <= at.to) ? at : null;
     return {
+      ...(block ? { moveUp: { run: () => instant("moveUp", target) }, moveDown: { run: () => instant("moveDown", target) } } : {}),
       ...(writes ? { tag: spec("tag", true) } : {}),
       ...(writes && handToAi?.entry.shown ? { ai: spec("ai", true) } : {}),
       ...(writes && noteTitle ? { copyLink: spec("copyLink") } : {}),
@@ -225,7 +240,9 @@ export function useParagraphPanels({ getView, noteTitle, tags, functions, extras
         <Menu popover={pop} label={t("This paragraph")}>
           {PARAGRAPH_TOOLS.map((id) => {
             const spec = tools(session.target, session.placement)[id];
-            if (!spec) return null;
+            // Beside a table or a code block, only what a block can do is listed.
+            const view = getView();
+            if (!spec || (!MOVES[id] && session.target.at !== undefined && view && !paragraphRangeAt(view, session.target.at))) return null;
             const Icon = TOOL_ICONS[id]!;
             return (
               <MenuItem key={id} keepOpen={spec.opensPanel} disabled={!!spec.disabled} onSelect={() => {
@@ -236,6 +253,7 @@ export function useParagraphPanels({ getView, noteTitle, tags, functions, extras
               }}>
                 <Icon size={16} />{t(labelOf(id))}
                 {typeof spec.disabled === "string" && <span className="paragraph-menu-hint">{spec.disabled}</span>}
+                {MOVES[id] && <kbd className="paragraph-menu-key">{blockMoveKeyLabel(MOVES[id] < 0 ? "up" : "down")}</kbd>}
               </MenuItem>
             );
           })}
@@ -258,7 +276,11 @@ export function useParagraphPanels({ getView, noteTitle, tags, functions, extras
 
 /** The handle at the left of a paragraph. Its menu is the same action list as the toolbars', for the
  *  paragraph starting at `pos`; `control.open` opens it from the keyboard. */
-export function ParagraphHandleButton({ pos: handlePos, top, left, control, ...props }: ParagraphMenuProps & {
+export function ParagraphHandleButton({ pos: handlePos, top, left, control, onPress, onHover, ...props }: ParagraphMenuProps & {
+  /** The handle was pressed: true when a drag took over, so that the click which ends it opens nothing. */
+  onPress: (e: { clientX: number; clientY: number }, dragged: () => void) => void;
+  /** The pointer is on the handle (or left it). */
+  onHover: (over: boolean) => void;
   /** The paragraph it stands beside, read when it is clicked; null when there is none any more. */
   pos: () => number | null;
   top: number;
@@ -269,6 +291,7 @@ export function ParagraphHandleButton({ pos: handlePos, top, left, control, ...p
   const panels = useParagraphPanels(props);
   const button = useRef<HTMLButtonElement>(null);
   const placement = "bottom-start";
+  const wasDrag = useRef(false);
   useImperativeHandle(control, () => ({ open: (at) => panels.open("menu", button.current, { at }, placement) }));
   return (
     <>
@@ -282,7 +305,17 @@ export function ParagraphHandleButton({ pos: handlePos, top, left, control, ...p
         aria-haspopup="menu"
         aria-expanded={panels.isOpen}
         onMouseDown={keepFocus}
+        onMouseEnter={() => onHover(true)}
+        onMouseLeave={() => onHover(false)}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          // No text selection while the pointer travels; the editor keeps its focus.
+          e.preventDefault();
+          wasDrag.current = false;
+          if (!panels.isOpen) onPress(e, () => { wasDrag.current = true; });
+        }}
         onClick={(e) => {
+          if (wasDrag.current) { wasDrag.current = false; return; }
           if (panels.isOpen) return panels.close();
           const at = handlePos();
           if (at !== null) panels.open("menu", e.currentTarget, { at }, placement);

@@ -2,7 +2,8 @@
 // land the caret at a SPECIFIC offset (not the note top / last caret), it writes
 // onden.pendingCursor.<nodeId> here. MarkdownEditor's mount-restore reads this
 // key FIRST (preferring it over the last-caret stash onden.cursor.<nodeId>),
-// scrolls it to center, focuses, and removes it — a one-shot handoff.
+// scrolls it to center and focuses. The editor gets it from takePendingCursor,
+// which takes it away: a jump that is applied, or fails, is never applied again.
 //
 // This is the wiring that makes "click a backlink/mention → open the source ON
 // the referencing line" work (the offsets were already computed in backlinks.ts;
@@ -23,6 +24,25 @@ export function setPendingCursor(nodeId: string, offset: number, end?: number): 
     SESSION_KEYS.pendingCursor(nodeId),
     JSON.stringify({ anchor: offset, head: end != null && end >= offset ? end : offset }),
   );
+}
+
+/** A caret as this tab's session keeps it. */
+type StashedCaret = { anchor: number; head: number };
+
+/** The caret in a stored `{anchor, head}`, or null when there is none to read. */
+export function parseCaret(raw: string | null): StashedCaret | null {
+  if (raw === null) return null;
+  try {
+    const value = JSON.parse(raw) as Partial<StashedCaret> | null;
+    return typeof value?.anchor === "number" && typeof value.head === "number" ? { anchor: value.anchor, head: value.head } : null;
+  } catch { return null; }
+}
+
+/** The handoff waiting for this note, removed as it is handed over: whoever takes it has nothing to clear afterwards. */
+export function takePendingCursor(nodeId: string): StashedCaret | null {
+  const raw = readSession(SESSION_KEYS.pendingCursor(nodeId));
+  removeSession(SESSION_KEYS.pendingCursor(nodeId));
+  return parseCaret(raw);
 }
 
 /** A handoff waits for this note's editor (set, not yet taken): an explicit place to land, which a remembered scroll position never overrides. */

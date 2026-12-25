@@ -8,7 +8,7 @@
 //
 //   use          GFM (tables, task items, footnotes, strike)   math   wiki-link   used by
 //   "blocks"     yes, without the bare-URL autolinker          no     no          blocks.ts parseBlocks / blockAnchors
-//   "anchors"    yes, without the bare-URL autolinker          yes    no          headingAnchors.ts, linkTargets.ts, blocks.ts inFormula
+//   "anchors"    yes, without the bare-URL autolinker          yes    no          headingAnchors.ts, linkTargets.ts, movableBlocks.ts, blocks.ts inFormula
 //   "drawnLinks" yes, full remark-gfm                          yes    yes         wikilinkSpans.ts drawnWikilinks
 //   "gfmTree"    yes, full remark-gfm                          no     no          gfmTree.ts parseGfmTree
 //   "codeBlocks" no                                            no     no          queryBlocks.ts queryBlocksIn

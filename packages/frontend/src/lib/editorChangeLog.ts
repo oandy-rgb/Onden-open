@@ -38,8 +38,9 @@ export function recordEditorUpdate(noteId: string, changes: ChangeSet, opts: { e
 /** The body is now known to be `length` long on both sides (opened, adopted from the server, reset). */
 export function resetEditorChanges(noteId: string): void { logs.delete(noteId); }
 
-/** `carried_anchors`: the anchors of paragraphs the person cut and pasted within the note, at their places in the new text: a
- *  hint for the server to keep those paragraphs' identity (it checks the words there; it never trusts the place). */
+/** `carried_anchors`: the anchors of paragraphs the person cut and pasted, or moved as blocks, within the note, at their
+ *  places in the new text. Sent as a hint; the server does not read it yet, and finds them by the change and their words
+ *  (issue #3234). */
 export type EditorBodyChange = { changes: unknown; device: string; carried_anchors?: Carried[] };
 
 /**

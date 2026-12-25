@@ -31,7 +31,7 @@ describe("notes with two versions", () => {
   });
 
   it("lists each note by its title and what differs, opens it, and keeps the version shown here; then reads the list again", async () => {
-    mocks.list.mockResolvedValueOnce([{ note_id: NOTE, title: "Plan", parts: ["text", "title"] }]).mockResolvedValueOnce([]);
+    mocks.list.mockResolvedValueOnce([{ note_id: NOTE, title: "Plan", parts: ["text", "title"], shown: "listed-mark" }]).mockResolvedValueOnce([]);
     mocks.send.mockResolvedValue({ kept: 2 });
     const openNote = vi.fn();
     const user = userEvent.setup();
@@ -43,7 +43,7 @@ describe("notes with two versions", () => {
     expect(openNote).toHaveBeenCalledWith(NOTE);
     await user.click(screen.getByRole("button", { name: "Keep this version" }));
     expect(await screen.findByRole("status")).toHaveProperty("textContent", "Kept the version shown here of “Plan”.");
-    expect(mocks.send).toHaveBeenCalledWith("POST", `/api/sync/conflicts/${NOTE}/keep-shown`, {}, expect.any(String));
+    expect(mocks.send).toHaveBeenCalledWith("POST", `/api/sync/conflicts/${NOTE}/keep-shown`, { shown: "listed-mark" }, expect.any(String));
     expect(mocks.list).toHaveBeenCalledTimes(2);
   });
 

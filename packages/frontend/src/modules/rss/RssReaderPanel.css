@@ -467,9 +467,8 @@
   /* The shell (56px) and the workspace grid (64px) each keep room under
      everything for the bottom nav, which is hidden while reading: with the
      article's own 64px and a 48px end padding that was an empty band at the
-     bottom. While reading only the safe-area inset stays (above); with the
-     sync strip showing, its own clearance stays too. */
-  .app-shell.rss-reading:not(:has(.mobile-sync-strip)) { padding-bottom: 0; }
+     bottom. While reading only the safe-area inset stays (above). */
+  .app-shell.rss-reading { padding-bottom: 0; }
   /* A short article: the text grows to fill the screen, so the end (and its
      上一篇／下一篇) sits at the bottom of the screen, not in the middle. */
   .rss-reader[data-reading="1"] .rss-article-scroll { display: flex; flex-direction: column; }

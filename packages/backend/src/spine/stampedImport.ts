@@ -46,6 +46,7 @@ import { CARRIED_LABELS, DISMISSED, UNIT_SOURCES, checkMergedRows, isDeleteHeld,
 import { BUNDLE_SCOPE, MAX_BROUGHT_ORIGINS, broughtBound, bundleOf, bundleRefused, haveAt, haveOfAll, historyHeldOf, normalizeHave, originsOf, realignedLabels, type Have } from "./stampedBundle.js";
 import { joinPieces, type WirePage } from "./bundlePieces.js";
 import { assertInboxEmpty, clearInbox, firstInboxHistory, firstInboxSegment, writeInboxHistory, writeInboxOutcome, inboxRowNumbers, lockInboxHeader, changesWhatIsHere, movesNote, planWithLeans, putInboxPage, readInboxPage, rowOfItem, workspacesWithInbox, writeInboxHeader, writeInboxSegment, type NoteHere, type SegmentLimits } from "./stampedInbox.js";
+import { seenParentsAreWellFormed } from "./bodyParents.js";
 import { carriedColumns, columnsEmptyUntilAllIn, compareDigests, computeSnapshotDigest, readCarriedRows, snapshotRows, type BundleItem, type ChangeBundle, type DigestDifference, type SnapshotItem, type StampedPage, type TableDigest, type WireStamp } from "./snapshotSql.js";
 import { SHELL_EMPTY_CHECKS, SNAPSHOT_SPECS, snapshotSpec, wholeWorkspace, type SnapshotSpec } from "./snapshotTables.js";
 import { SYSTEM_EXTERNAL_ID_SQL } from "./systemActor.js";
@@ -54,7 +55,7 @@ import { SYNC_DATA_SHAPE_VERSION, mergeRulesOfShapes } from "./syncDataShape.js"
 import { partsProblem, genProblem, madeBeforeSecondGeneration } from "./stampParts.js";
 import { outerSealingProblem, sealedTextProblem, sealedValuesProblem, spaceSealingProblem, shreddedKeyProblem } from "./spaceSealing.js";
 import { deriving, receivedDerivation } from "./receivedDerivation.js";
-import { HISTORY_LABEL, assertContentCameWithIt, basesNamedBy, checkHistoryItems, contentsBroughtBy, headsNamingBases, storeBases, notesNamedBy, receivedHistoryDigests, tieBases, writeBundleHistory, writeHistoryItems,
+import { HISTORY_LABEL, assertContentCameWithIt, basesNamedBy, checkHistoryItems, contentsBroughtBy, headsNamingBases, storeBases, notesNamedBy, receivedHistoryDigests, tieBases, storeSeenParents, writeBundleHistory, writeHistoryItems,
   type BundleHistoryReport, type HistoryDigests, type HistoryItem, type HistoryPage, type HistoryScope, type SkippedVersion } from "./historyLayer.js";
 import { config } from "../config.js";
 import { appendAll } from "@onden/markdown/contract";
@@ -693,6 +694,7 @@ async function applyHistoryPage(page: HistoryPage): Promise<{ applied: boolean }
       `SELECT w.hash FROM unnest($2::text[]) AS w(hash) WHERE (SELECT history_brought FROM sync_join WHERE workspace_id = $1) ? w.hash`, [page.workspaceId, named])).rows.map((r) => r.hash);
     const { skipped, bases } = await writeHistoryItems(page.workspaceId, page.items, await notesHeldHere(page.workspaceId, notesNamedBy(page.items), refill), scope, "join",
       [...contentsBroughtBy(page.items), ...earlier]);
+    await storeSeenParents(page.workspaceId, page.seenParents, "join");
     await tieReceivedBases(page.workspaceId, bases);
     await snapshotRows(`UPDATE sync_join SET history_hashes = history_hashes || $2::jsonb, history_through = $3, history_scope = $4, history_skipped = history_skipped || $5::jsonb,
                                history_bases = history_bases || $6::jsonb, history_brought = history_brought || $7::jsonb WHERE workspace_id = $1`,
@@ -1138,6 +1140,7 @@ export async function applyChangeBundle(workspaceId: string, bundle: ChangeBundl
     const report = await mergeBundleItems(workspaceId, bundle.items);
     // the versions after the rows (a version of a note this bundle makes finds it), before what this node holds moves: the numbers move only once they are written
     const { heldBack, ...history } = await takeBundleHistory(workspaceId, bundle.history, contentsBroughtBy(bundle.history));
+    await takeSeenParents(workspaceId, bundle.seenParents);
     const advanced = await advanceAfterBundle(workspaceId, { ...bundle, upTo: capHistory(bundle.upTo, heldBack) }, local, highestForeignReading(bundle.items, local));
     return { ...report, sender: bundle.sender, advanced, history };
   });
@@ -1155,6 +1158,16 @@ function capHistory(upTo: Have, heldBack: Readonly<Record<string, number>>): Rec
     if (Object.hasOwn(of, o)) of[o] = Math.min(of[o]!, first - 1);
   }
   return out;
+}
+
+/** What a bundle says its versions also hold (spine/bodyParents.ts THE WIRE), written once its versions are in; a note it changes has its view worked out
+ *  again, so the order a record arrived in does not show. */
+async function takeSeenParents(workspaceId: string, seenParents: unknown): Promise<void> {
+  const notes = await storeSeenParents(workspaceId, seenParents, "bundle");
+  if (notes.length === 0) return;
+  const derivation = receivedDerivation();
+  if (!derivation) throw noDerivation();
+  await deriving("the text shown after receiving what its versions hold", notes, () => derivation.afterHistory(workspaceId, notes));
 }
 
 /** THE SEAM both ways of taking a bundle write its versions through (the whole bundle in one transaction; in segments, each history row of the inbox after every row
@@ -1224,6 +1237,7 @@ async function checkBundleAgainstNode(workspaceId: string, bundle: ChangeBundle)
   if (bundle.history.some((i) => isObject(i) && i.kind === "ink_chunk")) throw bundleRefused("bundle_history_shape", "a bundle carries a drawing's manifest, its chunks are fetched by hash", 422);
   checkHistoryItems({ layer: "blobs", items: bundle.history.filter((i) => isObject(i) && i.kind !== "version") }, vouch, "bundle");
   checkHistoryItems({ layer: "history", items: bundle.history.filter((i) => !isObject(i) || i.kind === "version") }, vouch, "bundle");
+  if (!seenParentsAreWellFormed(bundle.seenParents)) throw bundleRefused("bundle_history_shape", "what versions say they also hold is not in its form", 422);
   // a version's content came with the bundle or is the note's here (spine/historyLayer.ts CONTENT CAME WITH IT): refused here, before any row is taken, in one piece
   // and when planned in segments alike
   await assertContentCameWithIt(bundle.history, "bundle");
@@ -1609,6 +1623,10 @@ async function takeInbox(workspaceId: string, options: SegmentOptions = {}): Pro
       if (!segment) {
         // the finishing step: what this node holds moves, the inbox is empty (the checks of the header were made when it was planned: no other bundle can have moved
         // what this node holds since, `peer_busy`; the clock caught up then)
+        if (held.bundle.seenParents?.length) {
+          await openMerge(workspaceId);
+          await takeSeenParents(workspaceId, held.bundle.seenParents);
+        }
         const advanced = await advanceAfterBundle(workspaceId, held.bundle, await localNodeId(), null);
         await clearInbox(INBOX_ACTOR, workspaceId);
         return { done: true as const, sender: held.bundle.sender, advanced };

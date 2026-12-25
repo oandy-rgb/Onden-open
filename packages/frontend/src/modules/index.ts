@@ -30,6 +30,7 @@ import { kanbanViewModule, loadKanbanLayout } from "./kanban";
 import { galleryViewModule, loadGalleryLayout } from "./gallery";
 import { semanticModule } from "./semantic";
 import { dailyModule } from "./daily";
+import { explainersModule } from "./explainers";
 import { tasksModule, loadQuickAddSheet } from "./tasks";
 import { importersModule } from "./importers";
 import { graphModule } from "./graph";
@@ -71,7 +72,7 @@ export const INBOX_PAGE = captureModule.screen
  *  backup › Import, 快速記錄, 手寫). They are always on, so none sits on a feature's page. */
 export const BUILT_IN_SETTINGS: readonly SettingDef[] = BUILT_IN_MODULES.flatMap((m) => m.settings ?? []);
 
-export const MODULES: readonly FrontendModule[] = [reviewModule, rssModule, websiteModule, canvasModule, skillsModule, slidesModule, tableViewModule, calendarViewModule, kanbanViewModule, galleryViewModule, semanticModule, dailyModule, tasksModule, aiModule, externalCalendarsModule, mapModule];
+export const MODULES: readonly FrontendModule[] = [reviewModule, rssModule, websiteModule, canvasModule, skillsModule, slidesModule, tableViewModule, calendarViewModule, kanbanViewModule, galleryViewModule, semanticModule, dailyModule, tasksModule, aiModule, externalCalendarsModule, mapModule, explainersModule];
 
 // Core screens that cannot be one module screen ask for a shell feature
 // (lib/shellFeatures) the module supplies, not for the module by id.

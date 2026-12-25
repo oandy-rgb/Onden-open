@@ -75,7 +75,7 @@ describe.skipIf(!isTestDb)("module library (DB)", () => {
     const fresh = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('Fresh', $1) RETURNING id::text`,
       [`module-fresh-${randomUUID()}`])).rows[0]!.id;
     const on = await workspaceModules(fresh);
-    expect(confirmOnce().sort()).toEqual(["ai", "map", "rss", "semantic", "website"]);
+    expect(confirmOnce().sort()).toEqual(["ai", "explainers", "map", "rss", "semantic", "website"]);
     // Skills need ai (library.requires), so they wait for its yes too.
     expect(on).toEqual(libraryModuleIds().filter((id) => !confirmOnce().includes(id) && id !== "skills"));
     // Everything the library ships, whether or not it has been used.
@@ -86,7 +86,7 @@ describe.skipIf(!isTestDb)("module library (DB)", () => {
     // The wire row says what is on and what still waits for a yes.
     const wire = workspaceWireRow((await q(`SELECT id, name, modules_off, modules_confirmed FROM workspaces WHERE id = $1`, [fresh])).rows[0]!);
     expect(wire.modules).toEqual(on);
-    expect(wire.modules_to_confirm.sort()).toEqual(["ai", "map", "rss", "semantic", "website"]);
+    expect(wire.modules_to_confirm.sort()).toEqual(["ai", "explainers", "map", "rss", "semantic", "website"]);
     expect(wire).not.toHaveProperty("modules_off");
   });
 
@@ -113,7 +113,7 @@ describe.skipIf(!isTestDb)("module library (DB)", () => {
     for (const id of confirmOnce()) expect(await workspaceModules(WS)).not.toContain(id);
     const yes = await setModuleImported({ actor: admin, workspaceId: WS, module: "rss", imported: true });
     expect(yes.modules).toContain("rss");
-    expect(yes.modules_to_confirm.sort()).toEqual(["ai", "map", "semantic", "website"]);
+    expect(yes.modules_to_confirm.sort()).toEqual(["ai", "explainers", "map", "semantic", "website"]);
     // Off and on again: no second yes needed.
     const off = await setModuleImported({ actor: admin, workspaceId: WS, module: "rss", imported: false });
     expect(off.modules).not.toContain("rss");

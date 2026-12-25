@@ -10,8 +10,6 @@
 /* The phone's account sheet (the top-bar avatar): a bottom sheet with one
    column of 48px rows — sync status, Settings, Manage Users, Sign out. */
 .account-sync { margin: var(--ac-space-6) 0 0; }
-.account-sync .sync-status { width: 100%; box-sizing: border-box; min-height: 44px; padding: var(--ac-space-5) var(--ac-space-4); gap: var(--ac-space-5); border: 0; border-radius: var(--ac-radius-md); }
-.account-sync .status-dot { margin-inline: var(--ac-space-2); }
 .account-row { display: flex; align-items: center; gap: var(--ac-space-5); width: 100%; min-height: 48px; margin-top: var(--ac-space-1); padding: var(--ac-space-5) var(--ac-space-4); border: 0; border-radius: var(--ac-radius-md); background: transparent; color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-ui-touch); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .account-row svg { flex: 0 0 auto; color: var(--ac-muted); }
 .account-row:active { background: var(--ac-overlay-press); }

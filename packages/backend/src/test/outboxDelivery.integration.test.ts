@@ -16,34 +16,10 @@ import { Hono } from "hono";
 import { apiOnError } from "../httpError.js";
 // The file's own workspace (the routes resolve it through getWorkspaceId), so
 // the per-test outbox reset below touches no one else's rows.
-const context = vi.hoisted(() => ({ workspaceId: "", drains: new Set<Promise<void>>() }));
+const context = vi.hoisted(() => ({ workspaceId: "" }));
 vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => context.workspaceId }));
-// The inbox routes fire `void drainOutbox(...)` in the background. Every call
-// through the module's export (the routes' and this file's) is tracked until
-// it settles, so a test can wait for a background pass before its own
-// drainOutbox call, which would otherwise be a silent no-op behind the
-// in-process guard. All of them, not just the latest: a call made while
-// another pass runs returns at once, and remembering only that one let the
-// running pass leak into the next test (seed 111).
-vi.mock("../services/outbox.js", async (original) => {
-  const mod = await original<typeof import("../services/outbox.js")>();
-  return {
-    ...mod,
-    drainOutbox: (opts?: Parameters<typeof mod.drainOutbox>[0]) => {
-      const pass = mod.drainOutbox(opts);
-      const settled = pass.then(() => {}, () => {});
-      context.drains.add(settled);
-      void settled.then(() => context.drains.delete(settled));
-      return pass;
-    },
-  };
-});
-/** Wait until no drain started through the module's export is still running. */
-async function settleDrains(): Promise<void> {
-  while (context.drains.size > 0) await Promise.all([...context.drains]);
-}
 import { q } from "../db.js";
-import { _abandonedSettledForTests, drainOutbox, enqueueEffect, registerOutboxEffect, RETRY_DAY_ATTEMPTS } from "../services/outbox.js";
+import { _abandonedSettledForTests, awaitOutboxDrains, drainOutbox, enqueueEffect, registerOutboxEffect, RETRY_DAY_ATTEMPTS } from "../services/outbox.js";
 import inboxRouter from "../routes/inbox.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
@@ -89,7 +65,7 @@ describe.skipIf(!isTestDb)("outbox delivery guarantees (DB)", () => {
   beforeEach(async () => {
     // The inbox routes start a drain in the background; one still running
     // from the previous test would make this test's drainOutbox a no-op.
-    await settleDrains();
+    await awaitOutboxDrains();
     await q(`DELETE FROM outbox WHERE workspace_id = $1`, [WS]);
   });
 
@@ -237,7 +213,7 @@ describe.skipIf(!isTestDb)("outbox delivery guarantees (DB)", () => {
     expect((await row(old)).status).toBe("done");
     // The route kicked a drain in the background; behind it this one would be
     // a no-op and prove nothing.
-    await settleDrains();
+    await awaitOutboxDrains();
     await drainOutbox({ workspaceId: WS, perform: async (_k, payload) => { sent.push(payload); } });
     expect(sent).toEqual([]);
   });

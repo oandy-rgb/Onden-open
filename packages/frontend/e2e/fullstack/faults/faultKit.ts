@@ -106,8 +106,8 @@ export async function setPageOffline(page: Page, offline: boolean): Promise<void
   await page.evaluate((state) => window.dispatchEvent(new Event(state ? "offline" : "online")), offline);
 }
 
-/** The offline indicator in either layout: the desktop status dot or the phone
- *  top-bar badge (the phone shows no standing "connected" dot). */
+/** The offline indicator where the top bar shows: the avatar's badge (or the status
+ *  dot in its open sheet). A phone's note page has no top bar, so nothing there matches. */
 export const offlineIndicator = (page: Page): Locator =>
   page.locator(".sync-status .status-dot.offline, .user-badge--offline").filter({ visible: true }).first();
 

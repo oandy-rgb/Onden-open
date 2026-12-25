@@ -573,6 +573,5 @@ describe("recovery shows only what the user typed", () => {
     expect(global).toMatch(/:root:has\(\.failed-write-recovery:not\(\.fwr-collapsed\)\) \.toast-stack/);
     expect(nav).not.toMatch(/\.app-shell[^{]*\{[^}]*--mobile-bottom-clearance/);
     expect(nav).toMatch(/:root \{[^}]*--mobile-bottom-clearance: 70px/);
-    expect(nav).toMatch(/:root:has\(\.mobile-sync-strip\) \{ --mobile-bottom-clearance: 100px/);
   });
 });

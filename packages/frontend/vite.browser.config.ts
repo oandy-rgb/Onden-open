@@ -61,6 +61,8 @@ export default defineConfig({
   base: "./",
   // The @onden/* packages are read from source.
   resolve: { alias: workspaceSourceAliases() },
+  // A worker is one file (astro.config.mjs).
+  worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
   envPrefix: ["VITE_", "PUBLIC_"],
   define: {
     "import.meta.env.VITE_BROWSER_APP": JSON.stringify("true"),

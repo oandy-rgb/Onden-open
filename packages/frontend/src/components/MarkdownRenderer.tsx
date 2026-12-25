@@ -1,5 +1,5 @@
 import { setEmbeddedTaskDone } from "../lib/embedTasks";
-import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import { copyText } from "../lib/clipboard";
 import { useTransientFlag } from "../hooks/useTransientFlag";
 import "../styles/calloutColors.css";
@@ -23,6 +23,9 @@ import { lazyWithReload } from "../lib/lazyWithReload";
 // 「可能在這裡 / 就是這段」、「段落已不存在」、已刪除的段落: loaded only when a link is in one of those states.
 const PartLinkNote = lazyWithReload(() => import("./PartLinkNote"));
 const OndenQueryBlock = lazyWithReload(() => import("./OndenQueryBlock"));
+const ExplainerBlock = lazyWithReload(() => import("./explainer"));
+/** The fence a program is written in; every other Markdown app shows it as a code block. */
+const EXPLAINER_LANG = "explainer";
 // Likewise the base block (BaseRenderer reads the app store).
 const OndenBaseBlock = lazyWithReload(() => import("./OndenBaseBlock"));
 // The step-by-step figure and its player: a note without one never loads them.
@@ -85,8 +88,8 @@ function preLang(children: ReactNode): string {
 // Wraps a rendered code block (<pre>) and adds a small, on-brand
 // copy-to-clipboard button that briefly shows a "Copied" state.
 function CodeBlock(
-  { children, node: _node, mermaidOn, published, stepsOn, ...rest }:
-  { children?: ReactNode; node?: unknown; mermaidOn: boolean; published: boolean; stepsOn: boolean } & Record<string, unknown>,
+  { children, node: _node, mermaidOn, published, stepsOn, programs, ...rest }:
+  { children?: ReactNode; node?: unknown; mermaidOn: boolean; published: boolean; stepsOn: boolean; programs: boolean } & Record<string, unknown>,
 ) {
   const t = useT();
   const [copied, flashCopied] = useTransientFlag();
@@ -101,6 +104,7 @@ function CodeBlock(
   if (published && isQueryBlockLang(lang)) return <>{children}</>;
   // A steps figure is its own block, not preformatted text.
   if (stepsOn && lang === STEPS_LANG) return <>{children}</>;
+  if (programs && lang === EXPLAINER_LANG) return <>{children}</>;
   if (!isPlainCode) return <pre {...rest}>{children}</pre>;
   const handleCopy = () => {
     // Prefer the rendered text (handles highlighted spans); fall back to the
@@ -328,6 +332,9 @@ export type MarkdownRendererProps = {
    *  published site's diagrams laid out at publish time); null: no drawing,
    *  the block is drawn by `diagrams` or stays code. Keep it referentially stable. */
   diagramFor?: (source: string) => ReactNode | null;
+  /** Draw ```explainer blocks as programs the reader can run (components/explainer). Off (the default) they stay
+   *  code: only the surfaces that offer running them set it (markdownSurfaces). */
+  programs?: boolean;
   /** Draw ```mermaid blocks as diagrams (lazy-loads mermaid). Off only where
    *  hundreds render at once (canvas cards), where they stay code. */
   diagrams?: boolean;
@@ -465,6 +472,19 @@ function MdImage({ src, alt }: ComponentProps<"img">) {
   return <Img src={resolved} alt={alt ?? ""} className="md-image" loading="lazy" />;
 }
 
+/** react-markdown uses each override as the element's component type, so a new `components` object (the note list was
+ *  read again) rebuilds everything drawn inside them. A running program must survive that: with `keep`, the types stay
+ *  the same and call whatever the override is now. */
+function useKeptOverrides(components: Components, keep: boolean): Components {
+  const latest = useRef(components);
+  latest.current = components;
+  const names = Object.keys(components ?? {}).join();
+  const kept = useMemo(() => Object.fromEntries(names.split(",").map((name) => [name,
+    (props: object) => (latest.current as Record<string, (p: object) => ReactNode>)[name]!(props),
+  ])) as Components, [names]);
+  return keep ? kept : components;
+}
+
 export default function MarkdownRenderer({
   children,
   nodes,
@@ -479,6 +499,7 @@ export default function MarkdownRenderer({
   math = true,
   diagrams: enableMermaid = true,
   diagramFor,
+  programs = false,
   steps: stepsRequested = true,
   aiAnswer = false,
   stepsView,
@@ -574,7 +595,7 @@ export default function MarkdownRenderer({
       : undefined,
   }), [profile, math, blockAnchors, nodes, tasks, fromId, fromSpace, linksOn, locale, partLinks]); // eslint-disable-line react-hooks/exhaustive-deps -- t() reads the current locale
 
-  const components = useMemo<Parameters<typeof ReactMarkdown>[0]["components"]>(() => ({
+  const components = useMemo<Components>(() => ({
     ...(profile === "published" ? { table: PublishedTable } : {}),
     a: ({ href, id, className: cls, children: ch }) => {
       // Wikilinks are tagged by a `#wl:` href sentinel (pageResolver), NOT by
@@ -705,7 +726,7 @@ export default function MarkdownRenderer({
     // Wrap rendered fenced-code blocks with a small copy-to-clipboard button.
     // The `code` override below still handles onden-query / onden-base / mermaid
     // (those return their own elements, not a <pre>, so they bypass this).
-    pre: ({ children, ...rest }) => (diagramFor?.(mermaidBlockSource(rest.node) ?? "\0")) ? <>{children}</> : isStatic && !(stepsOn && preLang(children) === STEPS_LANG) ? <pre {...rest}>{children}</pre> : <CodeBlock {...rest} mermaidOn={enableMermaid} published={profile === "published"} stepsOn={stepsOn}>{children}</CodeBlock>,
+    pre: ({ children, ...rest }) => (diagramFor?.(mermaidBlockSource(rest.node) ?? "\0")) ? <>{children}</> : isStatic && !(stepsOn && preLang(children) === STEPS_LANG) ? <pre {...rest}>{children}</pre> : <CodeBlock {...rest} mermaidOn={enableMermaid} published={profile === "published"} stepsOn={stepsOn} programs={programs}>{children}</CodeBlock>,
     // Always-on code-block branch: detects `onden-query` blocks regardless
     // of the mermaid flag, and falls through to mermaid handling when the
     // flag is on. Pure `<code>` rendering for everything else.
@@ -766,6 +787,14 @@ export default function MarkdownRenderer({
           </Suspense>
         );
       }
+      if (programs && lang === EXPLAINER_LANG && isBlock) {
+        return (
+          <Suspense fallback={<code className={cls}>{ch}</code>}>
+            {/* Keyed by note: the reading view is reused from one note to the next, and Run was pressed on this one only. */}
+            <ExplainerBlock key={fromId} source={String(ch).replace(/\n$/, "")} />
+          </Suspense>
+        );
+      }
       if (enableMermaid && lang === "mermaid" && isBlock) {
         return <MermaidBlock code={String(ch).replace(/\n$/, "")} answer={aiAnswer} />;
       }
@@ -773,7 +802,8 @@ export default function MarkdownRenderer({
     },
     // `![alt](url)`: stable type, props via ImageEnvContext (see MdVideo).
     img: MdImage,
-  }), [onNavigate, nodes, tasks, t, enableMermaid, diagramFor, linkStyle, linkHref, onToggleTask, profile, queryBlocks, isStatic, stepsOn, stepsView, renderStepBody, figureLabels, partLinks, aiAnswer]);
+  }), [onNavigate, nodes, tasks, t, enableMermaid, diagramFor, linkStyle, linkHref, onToggleTask, profile, queryBlocks, isStatic, stepsOn, stepsView, renderStepBody, figureLabels, partLinks, programs, aiAnswer, fromId]);
+  const kept = useKeptOverrides(components, programs);
 
   const renderWith = (enhancers: MarkdownEnhancers) => {
     const pipeline = ondenMarkdownCore(options, enhancers);
@@ -782,7 +812,7 @@ export default function MarkdownRenderer({
         remarkPlugins={pipeline.remarkPlugins}
         remarkRehypeOptions={pipeline.remarkRehypeOptions}
         rehypePlugins={profile === "published" ? [...pipeline.rehypePlugins, rehypeMediaSvgLinks] : pipeline.rehypePlugins}
-        components={components}
+        components={kept}
         // defaultUrlTransform strips ALL data: URLs; inline media (data:image/
         // audio/video on src — how published Onden sites and their feeds embed
         // sounds/pictures) must survive. Scoped to `src`: a data: HREF stays

@@ -5,9 +5,6 @@ import "./MobileNav.css";
 import type { AppMode as Mode } from "../hooks/useUiMode";
 import { useT } from "../lib/i18n";
 import ShellDialog from "./ShellDialog";
-import SyncStatus, { type SyncAction } from "./SyncStatus";
-import { usePendingWrites, useIncomingProblem } from "../lib/data";
-import { useOnline } from "../lib/appStore";
 import { classNames } from "../lib/utils";
 import { getMoreNavigationGroups, type NavDestination } from "../hooks/shellNavigation";
 import { useShellNavigation } from "../hooks/useShellNavigation";
@@ -34,7 +31,7 @@ const NavSwapDialog = lazyWithReload(() => import("./NavLayoutEditor").then((m) 
 // More lists every destination that is on and not in the bar, the same list
 // as the nav editor's 「在「更多」裡」. It is navigation only (hooks/shellNavigation.ts): account, sync
 // status, Settings and sign-out sit behind the top-bar avatar (AppTopbar).
-// This component owns the bottom bar, the More dialog and the pending-sync strip.
+// This component owns the bottom bar and the More dialog.
 
 type Props = {
   mode: Mode;
@@ -49,8 +46,6 @@ type Props = {
   /** Open a module screen or reading section by its view id (a pinned
    *  reading hub opens on its last section). */
   onOpenModule?: (view: string) => void;
-  onSyncNow?: SyncAction;
-  onOpenNote?: (noteId: string) => void;
 };
 
 export default function MobileNav({
@@ -60,8 +55,6 @@ export default function MobileNav({
   onCapture,
   onOpenFeature,
   onOpenModule,
-  onSyncNow,
-  onOpenNote,
 }: Props) {
   const t = useT();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -69,9 +62,6 @@ export default function MobileNav({
   // the swap answer.
   const [rowMenu, setRowMenu] = useState<string | null>(null);
   const [swapFor, setSwapFor] = useState<string | null>(null);
-  const pending = usePendingWrites();
-  const incoming = useIncomingProblem();
-  const online = useOnline();
   const nav = useShellNavigation({ mode, activePanel }, { setMode, onOpenFeature, onOpenModule: onOpenModule ?? onOpenFeature });
   const bar = [nav.notes, ...nav.phoneBar];
   // Capture sits in the middle of the bar (lib/navLayout splitAroundCapture).
@@ -98,9 +88,6 @@ export default function MobileNav({
 
   return (
     <div className="mobile-shell">
-      {(pending > 0 || !online || incoming) && <div className={`${layerClass.narrow} mobile-sync-strip`}>
-        <SyncStatus onSyncNow={onSyncNow} onOpenNote={onOpenNote} expanded />
-      </div>}
       <nav className={`${layerClass.narrow} mobile-bottom-nav`} aria-label={t("Primary")}>
         {/* Notes and the pinned destinations (hooks/shellNavigation);
             every other page and imported module is in More. */}

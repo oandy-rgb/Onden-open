@@ -12,7 +12,7 @@ describe("the save line when notes are kept only on this device", () => {
   it("says where the notes are, and pressing it opens what the shell offers", () => {
     const open = vi.fn();
     act(() => setLocalOnlyStatus({ label: "Only in this browser · saved", trouble: null, open }));
-    render(<SyncStatus expanded />);
+    render(<SyncStatus />);
     fireEvent.click(screen.getByRole("button", { name: "Only in this browser · saved" }));
     expect(open).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Connected")).toBeNull();
@@ -20,7 +20,7 @@ describe("the save line when notes are kept only on this device", () => {
 
   it("a problem replaces the calm line and is the saving trouble; none without one", () => {
     act(() => setLocalOnlyStatus({ label: "Only in this browser · saved", trouble: "Time to download a backup", open: () => {} }));
-    render(<SyncStatus expanded />);
+    render(<SyncStatus />);
     expect(screen.getByRole("button", { name: "Time to download a backup" })).toBeTruthy();
     expect(renderHook(() => useSyncTrouble()).result.current).toEqual({ kind: "error", label: "Time to download a backup" });
     act(() => setLocalOnlyStatus({ label: "Only in this browser · saved", trouble: null, open: () => {} }));
@@ -29,13 +29,13 @@ describe("the save line when notes are kept only on this device", () => {
 
   it("a page that already declared itself local never reads as a server while its shell has not reported yet", () => {
     declareHost("localTrial");
-    render(<SyncStatus expanded />);
+    render(<SyncStatus />);
     expect(screen.queryByText("Connected")).toBeNull();
     expect(renderHook(() => useSyncTrouble()).result.current).toBeNull();
   });
 
   it("is the ordinary sync status when no shell set it", () => {
-    render(<SyncStatus expanded />);
+    render(<SyncStatus />);
     expect(screen.queryByText(/Only in this browser/)).toBeNull();
   });
 });

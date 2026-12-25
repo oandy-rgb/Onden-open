@@ -6,7 +6,7 @@
 // a #word written in a note's body or title is text, not a tag: inline-only
 // notes are never members, and quick capture leaves its #word as text.
 import { test, expect, type Page } from "@playwright/test";
-import { ready, ensureInbox, openQuickCapture, saveQuickCapture, titleTags, titleTagAdd, titleTagOption, applyTagFromTitle, expectOfflineReady, H } from "./helpers";
+import { ready, ensureInbox, openQuickCapture, saveQuickCapture, titleTags, titleTagAdd, titleTagOption, applyTagFromTitle, expectOfflineReady, syncLabel, H } from "./helpers";
 
 
 // 2026-11-18 (owner: 「都改成檢查」): every value this probe used to record is now a check. Each `expect` names the written
@@ -120,7 +120,7 @@ test("TAG-02: projections agree, duplicate names, offline entries, renamed task 
   await page.route(`**/api/nodes/${pick}/tags/${tOff}`, (r) => r.fulfill({ status: 503, contentType: "application/json", body: '{"error":"unavailable"}' }));
   await applyTagFromTitle(page, `off${stamp}`);
   await expect(sources.getByRole("button", { name: `#off${stamp}`, exact: true })).toBeVisible();
-  await expect(page.locator(".sync-indicator, [class*=sync-status]").first()).toContainText("1 change waiting to sync");
+  await expect.poll(() => syncLabel(page)).toContain("1 change waiting to sync");
   await expect(page.locator(".toast-message").filter({ hasNotText: "saved locally" }), "a 503 is retried, not reported as a failure").toHaveCount(0);
   expect((await memberIds(pick)).includes(tOff)).toBe(false);
   await page.unroute(`**/api/nodes/${pick}/tags/${tOff}`);

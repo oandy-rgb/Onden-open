@@ -156,4 +156,5 @@ export const promises = {
     };
   },
   copyFile: notKept("copying a file"),
+  link: notKept("linking a file"),
 };

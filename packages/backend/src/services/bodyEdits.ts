@@ -51,7 +51,7 @@ type BodyEditFacts = {
   bodyChange?: EditorBodyChange;
   /** A system job's write (spine/systemJobs.ts): its worked-out edits are marked `system`. */
   system: boolean;
-  /** The versions whose content the stored text holds in full (services/bodyLineage.ts heldVersions). Given and empty: the write was over a view of
+  /** The versions whose content the stored text holds in full (services/bodyLineage.ts watchHeldVersions). Given and empty: the write was over a view of
    *  several versions and which of them it holds is not known, so its parent is not to be believed. Absent: an ordinary write. */
   holds?: readonly string[];
 };

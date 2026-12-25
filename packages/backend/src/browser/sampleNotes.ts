@@ -6,7 +6,9 @@
 
 import { sql } from "kysely";
 import { NODE_TYPE, localPlaceWords, type LocalPlace } from "@onden/markdown/contract";
+import { getWorkspaceId } from "../db.js";
 import { db } from "../dbKysely.js";
+import { subtreeIds } from "../services/nodeTree.js";
 import { liveNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 import { readAppState, writeAppState } from "./appState.js";
 
@@ -27,7 +29,7 @@ export async function welcomeNoteId(): Promise<string | null> {
   return (await readRows())?.notes[0] ?? null;
 }
 
-/** The ids of the sample notes still to clear (empty after clearing). */
+/** How many sample notes are still to clear (after clearing: those kept because they hold the person's own). */
 export async function sampleNoteCount(): Promise<number> {
   return (await readRows())?.notes.length ?? 0;
 }
@@ -210,13 +212,36 @@ export async function seedSampleNotes(fetchLocal: Fetch, origin: string, place: 
   await writeAppState(STATE_KEY, { notes: notes.map((n) => n.id), tags: [sampleTag, readingTag] } satisfies SampleRows);
 }
 
+/** The samples that are in sight and have something under them that is not a sample's own, in the trash or not: a note or task
+ *  the person put there, or a tag of theirs. Trashing one takes what is under it along and purging erases it for good, so these
+ *  stay as they are. A sample's own are the listed rows and the task rows its task lines made: those were written in the
+ *  transaction that made the note, so they carry its `created_at`; a line the person adds later does not. */
+async function samplesHoldingOthers({ notes, tags }: SampleRows): Promise<Set<string>> {
+  const listed = [...notes, ...tags];
+  const made = await sql<{ id: string }>`SELECT t.id::text AS id FROM content_nodes t
+    JOIN content_nodes n ON n.id = t.parent_id AND n.created_at = t.created_at WHERE n.id = ANY(${notes}::uuid[])`.execute(db);
+  const own = new Set([...listed, ...made.rows.map((row) => row.id)]);
+  const inSight = await sql<{ id: string }>`SELECT id::text AS id FROM content_nodes
+    WHERE ${sql.raw(liveNodeSql())} AND id = ANY(${listed}::uuid[])`.execute(db);
+  const workspaceId = await getWorkspaceId();
+  const holding = new Set<string>();
+  for (const { id } of inSight.rows) {
+    const under = await subtreeIds(workspaceId, id, { lifecycle: "all" });
+    if (under.some((other) => !own.has(other))) holding.add(id);
+  }
+  return holding;
+}
+
 /** Remove the sample notes for good (trash, then purge) and put their tags in the trash: the app never purges a tag
- *  definition ("not_purgeable"), so a tag stays in History's trash, out of every list. Notes the person wrote are not touched. */
+ *  definition ("not_purgeable"), so a tag stays in History's trash, out of every list. Notes the person wrote are not touched:
+ *  a sample that holds one is not removed and stays listed, so it can be removed once the person has moved theirs out. */
 export async function clearSampleNotes(fetchLocal: Fetch, origin: string): Promise<number> {
   const rows = await readRows();
   if (!rows) return 0;
+  const stay = await samplesHoldingOthers(rows);
   let cleared = 0;
   const attempt = async (id: string, purge: boolean) => {
+    if (stay.has(id)) return;
     try {
       await call(fetchLocal, origin, "DELETE", `/api/nodes/${id}`);
       if (purge) {
@@ -231,6 +256,6 @@ export async function clearSampleNotes(fetchLocal: Fetch, origin: string): Promi
   };
   for (const id of rows.notes) await attempt(id, true);
   for (const id of rows.tags) await attempt(id, false);
-  await writeAppState(STATE_KEY, { notes: [], tags: [] } satisfies SampleRows);
+  await writeAppState(STATE_KEY, { notes: rows.notes.filter((id) => stay.has(id)), tags: rows.tags.filter((id) => stay.has(id)) } satisfies SampleRows);
   return cleared;
 }

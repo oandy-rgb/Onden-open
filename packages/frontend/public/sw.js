@@ -1,19 +1,31 @@
 // Onden service worker — keeps the app openable offline.
 //
 // What it caches, and why each rule is safe:
-//   - "/" (the app shell): the page this device last opened from the server, so
-//     its code files went through this worker and are cached: the offline shell
-//     always opens a build this device has run. The page request goes to the
+//   - "/" (the app shell): a page this device has run, so its code files went
+//     through this worker and are cached: the offline shell can always start.
+//     A page the server sends that differs from the shell waits beside it
+//     (PENDING_SHELL) until a page that runs says it loaded every code file the
+//     waiting page names (the "remember" message with `ran`,
+//     src/components/workspace/bootHooks.ts): only then is it the shell. A page
+//     that arrived right before the connection dropped, or after the old shell
+//     was already shown on a slow network, would name files this device never
+//     fetched. It must not be later than the build writing the local copy: a
+//     build refuses a copy written by a newer sync protocol
+//     (src/lib/localDbSchema.ts refuseCopyFromNewerBuild), so an older shell
+//     left beside a newer copy shows no notes offline. So the page says it
+//     before its workspace mounts, once the notes screen's code and the local
+//     database worker are loaded (not the board's), and waits for the answer
+//     (the message's port) before it opens the copy. The very first shell has nothing to wait beside and is stored at
+//     once. The page request goes to the
 //     server first, sent with cache "no-cache": the browser's HTTP cache may
 //     answer only after the server confirmed it (304). A history navigation
 //     (back/forward, and a phone restoring a PWA it had closed) is otherwise
 //     answered from the HTTP cache's old copy without asking the server at all,
 //     and that old copy then replaced the offline shell: measured 2026-11-23
 //     (e2e/fullstack/offlineShell.spec.ts), the reason a phone kept opening
-//     builds from before a deploy for a day. The shell changes only there: never
-//     on install of an updated worker or at a page's request, since a build this
-//     device has not opened has code files it never fetched, and offline that
-//     shell could not start. After a deploy the
+//     builds from before a deploy for a day. A new page comes only from
+//     there: never from the install of an updated worker or handed over by a
+//     page. After a deploy the
 //     next opening that reaches the server brings the new page (an open workspace
 //     only offers the reload, src/lib/buildVersion.ts; a loading screen reloads
 //     once by itself, src/components/BootWatchdog.tsx).
@@ -22,6 +34,10 @@
 //     (Wi-Fi off with a VPN still up) the page itself waited 129 s for the
 //     connection to time out (2026-12-06, on a tablet). The shell's chunks are
 //     cached, and a newer build is noticed after start (lib/buildVersion.ts).
+//     While a newer page waits beside the shell the wait is NEW_BUILD_WAIT_MS,
+//     so a network that is only slow still gets the new build to run.
+//     A gateway's 502/503/504 (the server behind it is down or restarting) is
+//     no answer either: the shell or the cached static file is used.
 //     Other pages (/site/*) still wait: the shell is not their content.
 //   - /_astro/* (hashed build files): cache-first, stored on first fetch. A
 //     hashed name never changes content, so a cached copy is never stale; a
@@ -61,6 +77,8 @@
 
 const CACHE = "onden-v5";
 const OFFLINE_URL = "/";
+// The newest page the server sent that has not run here yet (see the top).
+const PENDING_SHELL = "/?pending-shell";
 // 「分享 → Onden」 (manifest share_target, POST multipart): the shared form
 // waits here until the signed-in workspace takes it
 // (src/lib/share/shareInbox.ts, INBOX_CACHE — keep the names in sync).
@@ -74,6 +92,9 @@ const MAX_HASHED_ENTRIES = 1000;
 // How long the app shell or a static file waits for the network before the cached copy is used (see above). A response
 // that arrives later still refreshes the cache.
 const NETWORK_WAIT_MS = 4000;
+const NEW_BUILD_WAIT_MS = 30000;
+// What a proxy answers for a server that is down or restarting (src/lib/data/writeErrors.ts GATEWAY_DOWN).
+const GATEWAY_DOWN = new Set([502, 503, 504]);
 
 function isHashedAsset(url) {
   // The text recognition files (/ocr/<tesseract.js version>/…, scripts/ocrAssets.mjs) are named by their version: never stale either.
@@ -107,6 +128,33 @@ async function seedShell() {
   } catch { /* offline: the first navigation stores it */ }
 }
 
+// The server's page for the app: the shell at once when there is none, otherwise it waits to be run (see the top).
+async function keepNewPage(response) {
+  try {
+    const cache = await caches.open(CACHE);
+    const shell = await cache.match(OFFLINE_URL);
+    if (!shell) await store(OFFLINE_URL, response);
+    else if ((await shell.text()) === (await response.clone().text())) await cache.delete(PENDING_SHELL);
+    else await store(PENDING_SHELL, response);
+  } catch { /* quota: the shell stays as it is */ }
+}
+
+// A page that is up says which files it loaded: the waiting page becomes the shell when every build file it names is
+// among them and cached (an older page still open names its own files, not these).
+async function promoteShell(urls) {
+  const cache = await caches.open(CACHE);
+  const pending = await cache.match(PENDING_SHELL);
+  if (!pending) return;
+  const loaded = new Set(urls);
+  const named = (await pending.clone().text()).match(/\/_astro\/[^"'\s)<>]+/g) ?? [];
+  for (const path of named) {
+    const url = new URL(path, self.location.origin).href;
+    if (!loaded.has(url) || !(await cache.match(url))) return;
+  }
+  await store(OFFLINE_URL, pending);
+  await cache.delete(PENDING_SHELL);
+}
+
 async function trimHashed() {
   const cache = await caches.open(CACHE);
   const hashed = (await cache.keys()).filter((req) => isHashedAsset(new URL(req.url)));
@@ -133,7 +181,10 @@ async function remember(urls) {
 self.addEventListener("message", (event) => {
   const data = event.data;
   if (!data || data.type !== "remember" || !Array.isArray(data.urls)) return;
-  event.waitUntil(remember(data.urls).catch(() => {}));
+  event.waitUntil(remember(data.urls)
+    .then(() => (data.ran === true ? promoteShell(data.urls) : undefined))
+    .catch(() => {})
+    .then(() => event.ports?.[0]?.postMessage("done")));
 });
 
 self.addEventListener("install", (event) => {
@@ -172,14 +223,14 @@ async function receiveShare(request) {
   return Response.redirect(new URL("/?capture=1", self.location.origin).href, 303);
 }
 
-// The network's answer, or the cached copy (`cacheKey`) once the network failed or kept it waiting NETWORK_WAIT_MS.
-// Without a cached copy the network is waited for as long as it takes.
-async function networkOrCached(cacheKey, network) {
+// The network's answer, or the cached copy (`cacheKey`) once the network failed, only the gateway answered, or it
+// kept the page waiting `waitMs`. Without a cached copy the network is waited for as long as it takes.
+async function networkOrCached(cacheKey, network, waitMs = NETWORK_WAIT_MS) {
   let timer;
-  const slow = new Promise((resolve) => { timer = setTimeout(() => resolve("slow"), NETWORK_WAIT_MS); });
+  const slow = new Promise((resolve) => { timer = setTimeout(() => resolve("slow"), waitMs); });
   try {
     const first = await Promise.race([network, slow]);
-    if (first !== "slow") return first;
+    if (first !== "slow") return (GATEWAY_DOWN.has(first.status) ? await caches.match(cacheKey) : undefined) ?? first;
     const cached = await caches.match(cacheKey);
     return cached ?? await network;
   } catch {
@@ -209,13 +260,14 @@ self.addEventListener("fetch", (event) => {
     const network = fetch(new Request(request, { cache: "no-cache" })).then((response) => {
       if (isApp && response.ok) {
         const copy = response.clone();
-        event.waitUntil(store(OFFLINE_URL, copy));
+        event.waitUntil(keepNewPage(copy));
       }
       return response;
     });
     if (isApp) {
       event.waitUntil(network.catch(() => {}));
-      event.respondWith(networkOrCached(OFFLINE_URL, network));
+      event.respondWith(caches.match(PENDING_SHELL).then((waiting) =>
+        networkOrCached(OFFLINE_URL, network, waiting ? NEW_BUILD_WAIT_MS : NETWORK_WAIT_MS)));
     } else {
       event.respondWith(network.catch(() => caches.match(OFFLINE_URL).then((r) => r ?? Response.error())));
     }

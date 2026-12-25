@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import ToastStack from "../components/ToastStack";
-import { addToast, getAppState, resetAppState } from "../lib/appStore";
+import { addToast, getAppState, resetAppState, startWorking } from "../lib/appStore";
 
 describe("ToastStack (a11y live region)", () => {
   beforeEach(() => { resetAppState({ toasts: [] }); });
@@ -51,6 +51,25 @@ describe("pausing a notice", () => {
       if (clicked) fireEvent.click(toast);
       act(() => { vi.advanceTimersByTime(10_000); });
       expect(getAppState().toasts).toHaveLength(left);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("a notice that stays until it is told otherwise", () => {
+  it.each([["working", () => { startWorking("Publishing…"); }], ["waiting for a button", () => { addToast("Add the old name?", "info", { label: "Add", onClick: () => {} }, { sticky: true }); }]] as const)("is still there after a mouse passes over one %s", (_, show) => {
+    vi.useFakeTimers();
+    try {
+      resetAppState({ toasts: [] });
+      show();
+      expect(getAppState().toasts[0].duration).toBe(0);
+      render(<ToastStack />);
+      const toast = document.body.querySelector(".toast")!;
+      fireEvent.mouseOver(toast);
+      fireEvent.mouseOut(toast);
+      act(() => { vi.advanceTimersByTime(10_000); });
+      expect(getAppState().toasts).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }

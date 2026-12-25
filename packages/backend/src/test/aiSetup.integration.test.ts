@@ -12,6 +12,7 @@ import { getWorkspaceId, pool, q } from "../db.js";
 import { addCredential, revokeCredential } from "../services/aiCredentials.js";
 import { testCredential, testStoredCredential } from "../services/aiCredentialSetup.js";
 import { setUpAi } from "../services/aiSetup.js";
+import { toolsForAccess } from "../services/agentTools/templates.js";
 import { setMember } from "../services/spaces.js";
 import { roleRuntimes, setRoleRuntime } from "../services/aiRoles.js";
 import { AuthorityError } from "../spine/authority.js";
@@ -175,6 +176,13 @@ describe.skipIf(!isTestDb)("設定 › AI: setting up an AI", () => {
     const live = await count(`SELECT count(*)::int AS n FROM agent_tokens WHERE actor_id = $1 AND revoked_at IS NULL`, [made.actor_id]);
     expect(live).toBe(1);
     expect(await membershipCount(made.actor_id)).toBe(0); // the code reaches nothing until the owner adds the AI to a space
+  });
+
+  it("a read-only connection code stays read-only", async () => {
+    const w = await agentWorld("setup-mcp-read");
+    const made = await setUpAi(w.ws, { name: "AI", connection: { kind: "mcp", key_access: "read" } }, { actor: w.owner });
+    const { rows } = await pool.query(`SELECT allowed_tools FROM agent_tokens WHERE actor_id = $1`, [made.actor_id]);
+    expect(rows.map((r) => r.allowed_tools)).toEqual([toolsForAccess("read")]);
   });
 
   it("only the owner: a member is refused for every entry, and nothing is made", async () => {

@@ -133,12 +133,12 @@ export default function OverviewEditorHost({ paneNode, onOpenWikilink, onCreateF
     // loading skeleton. hydrateNode retries when the connection returns.
     if (!online && node && nodeNeedsBody(node)) {
       return (
-        <div className="lazy-offline-pane" role="status">
+        <div className="lazy-offline-pane" role="status" data-text-away>
           {t("This note has not been downloaded to this device yet. Connect to open it.")}
         </div>
       );
     }
-    return <div className="lazy-loading-pane" />;
+    return <div className="lazy-loading-pane" data-text-away />;
   }
 
   // Per-note header actions: the same wired ⋯ as the phone's other tabs (WiredNoteActions).

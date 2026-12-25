@@ -5,7 +5,7 @@ import { useState } from "react";
 import { LIST_DATES, inherit, type AppSeed, type ListDate } from "@onden/site";
 import { Pressable } from "../../../components/ui";
 import { useT } from "../../../lib/i18n";
-import { ColorSeedPicker } from "../../../settings/AppColorsSetting";
+import SiteColorPicker from "./SiteColorPicker";
 import "../studio/StyleChoices.css";
 
 export type ViewChoices = { slides_colors?: Partial<AppSeed>; list_date?: Exclude<ListDate, "same"> };
@@ -37,7 +37,7 @@ export default function SiteViewChoices({ site, value, onChange }: Props) {
           </Pressable>
           <Pressable className="sc-scheme" aria-pressed={custom} onClick={() => setPicking(true)}>{t("Own colours")}</Pressable>
         </div>
-        {custom && <div className="app-colors ss-look__slides"><ColorSeedPicker seed={shown} onChoose={choose} /></div>}
+        {custom && <div className="app-colors ss-look__slides"><SiteColorPicker seed={shown} onChoose={choose} /></div>}
       </section>
       <section className="sc-group">
         <h3 className="sc-title">{t("Dates in lists")}</h3>

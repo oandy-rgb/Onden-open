@@ -18,14 +18,15 @@ export const UNIT_WALL_FACTOR = 1.5;
 export const UNIT_SLOW_SHARD_WARN_MINUTES = 15;
 /** { "<path under packages/backend>": seconds a file took in a measured run (the test results' end − start of the file) }; scripts/ci/pgShardDurations.mjs writes it. */
 export const DURATIONS_FILE = "scripts/ci/pg-shard-durations.json";
-/** Predicted wall time of a shard: the sum of its files × this + the setup below. Measured with one file at a time (1.047 to 1.060
- *  over four shards, public run 50728896796), so with several at once the printed minutes are too high; measure it again from public runs. */
-export const WALL_FACTOR = 1.05;
+/** Predicted wall time of a shard: the sum of its files × this + the setup below. A shard runs several files at once, so its wall
+ *  time is well under the sum: the suite step's duration over the sum of its files was 0.26 to 0.56 (middle 0.33) over 36 shards of
+ *  public runs 51787220207, 51811650539 and 51821657724. It does not see that one long file is a floor for its shard. */
+export const WALL_FACTOR = 0.35;
 /** checkout, npm ci, building the Postgres image, loading the schema: about 1.5 minutes a shard. */
 export const SHARD_SETUP_SECONDS = 90;
 /** The frontend files that need a database run in shard 1 after its suite; the plan gives shard 1 this much less, in the plan's own
- *  unit (seconds of files one after another, of which a shard runs several at once). */
-export const FRONTEND_DATABASE_SECONDS = 1270;
+ *  unit (seconds of files one after another): about 210 s of wall time in the runs above, over WALL_FACTOR. */
+export const FRONTEND_DATABASE_SECONDS = 600;
 /** Warn (never fail) when the slowest shard is predicted past this many minutes, or this share of the files has no duration. */
 export const SLOW_SHARD_WARN_MINUTES = 45;
 export const UNLISTED_SHARE_WARN = 0.1;

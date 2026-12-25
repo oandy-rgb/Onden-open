@@ -13,7 +13,6 @@ export const galleryViewModule: FrontendModule = {
   id: "gallery",
   library: {
     title: "Cards",
-    description: "Show a tag's notes, or a note's sub-notes, as a grid of cards with a cover image.",
     Icon: GalleryHorizontalEnd,
   },
   view: { Layout: GalleryLayout, param: { key: "cover_field", label: "Cover", types: ["media"], optional: true } },

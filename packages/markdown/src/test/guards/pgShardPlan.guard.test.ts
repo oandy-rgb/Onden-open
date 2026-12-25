@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  DURATIONS_FILE, FRONTEND_DATABASE_SECONDS, UNIT_DURATIONS_FILE, ambiguousFilters, parseDurations, planProblems, planShards, planWarnings, predictedMinutes,
+  DURATIONS_FILE, FRONTEND_DATABASE_SECONDS, UNIT_DURATIONS_FILE, WALL_FACTOR, ambiguousFilters, parseDurations, planProblems, planShards, planWarnings, predictedMinutes,
 } from "../../../../../scripts/ci/pgShardLib.mjs";
 import { POSTGRES_SHARDS, UNIT_SHARDS } from "../../../../../scripts/ci/knownRedLib.mjs";
 
@@ -217,6 +217,6 @@ describe("refreshing the durations (scripts/ci/pgShardDurations.mjs)", () => {
 describe("what the plan predicts", () => {
   it("is the sum of the files times the measured factor plus the setup, in minutes", () => {
     expect(predictedMinutes(0)).toBeCloseTo(1.5, 5);
-    expect(predictedMinutes(3000)).toBeCloseTo((3000 * 1.05 + 90) / 60, 5);
+    expect(predictedMinutes(3000)).toBeCloseTo((3000 * WALL_FACTOR + 90) / 60, 5);
   });
 });

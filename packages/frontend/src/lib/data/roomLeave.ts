@@ -23,6 +23,7 @@ import { PREFS, getPref, getPrefJson, removePref, setPrefJson } from "../prefs";
 import { keyedPref, keyedPrefIds } from "../keyedPrefs";
 import { changedSpan } from "../changedSpan";
 import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
+import { editsOfChanges, type ListGraph, type LiveEdit } from "@onden/markdown/replay";
 
 export type RoomLeft = {
   noteId: string;
@@ -39,8 +40,11 @@ export type RoomLeft = {
   /** How many of `steps` lead up to and include the last one that is not this editor's. A text before that point is no
    *  base to write over: the page's text holds another person's words the note would not, and their page brings them. */
   others: number;
-  /** The list: this editor's changes the room had not confirmed, made one after another from the text at `version`. */
+  /** The list: this editor's changes the room had not confirmed, made one after another from the text at `version`, in the form
+   *  its engine sends them. */
   pending: unknown[];
+  /** Set only where the list is not changes of text (engine B, whose entries are edits that name what they were made on). */
+  graph?: ListGraph;
   /** The text `pending` leads to. */
   end: string;
   /** What was typed after that and is not in the list (yet), as one change from `end` to `text` (ChangeSet JSON; null: nothing). */
@@ -83,14 +87,23 @@ export function typedSince(left: RoomLeft, text: string): RoomLeft {
 /** What was typed since becomes one more entry of the list, never changed after. ONLY for the page that made `clientId`
  *  (the rule above), and before the record is written: what is on the device is then all in the list. */
 export function addToList(left: RoomLeft): RoomLeft {
-  return left.since ? { ...left, pending: [...left.pending, left.since], end: left.text, since: null } : left;
+  if (!left.since) return left;
+  const next = { ...left, end: left.text, since: null };
+  if (!left.graph) return { ...next, pending: [...left.pending, left.since] };
+  const ranges: { from: number; to: number; insert: string }[] = [];
+  ChangeSet.fromJSON(left.since).iterChanges((from, to, _fromB, _toB, inserted) => { ranges.push({ from, to, insert: inserted.toString() }); });
+  // (typed and taken back: an edit of nothing is one the room does not take)
+  if (ranges.length === 0) return next;
+  const made = left.graph.made + 1;
+  const edit: LiveEdit = { id: `${left.clientId}:${made}`, parents: left.graph.heads, ops: editsOfChanges(ranges, Text.of(left.end.split("\n"))) };
+  return { ...next, pending: [...left.pending, edit], graph: { shown: [...left.graph.shown, left.since], made, heads: [edit.id] } };
 }
 
 /** The texts the page went through from which `end` differs by this editor's own typing alone. */
 function ownLineage(left: RoomLeft): Set<string> {
   let doc = Text.of(left.base.split("\n"));
   const seen = new Set<string>();
-  const changes = [...left.steps, ...left.pending];
+  const changes = [...left.steps, ...left.graph?.shown ?? left.pending];
   for (let i = 0; ; i++) {
     if (i >= left.others) seen.add(doc.toString());
     if (i === changes.length) return seen;

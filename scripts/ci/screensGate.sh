@@ -69,8 +69,10 @@ if [ "$kind" = global ]; then
   node e2e/screens/tool/compare.mjs sheets "$out/before" "$out/after" --out "$out/compare" --summary "$summary" --groups "$groups"
 else
   SCREENS_STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ); export SCREENS_STARTED # one clock start for both runs (tool/run.mjs clockStart)
-  node e2e/screens/tool/run.mjs --dir "$work/before-dist" --out "$out/before" "${scripts[@]/#packages\/frontend\//}" || echo "screensGate: some walks fail on main's build (a new screen does not exist there yet; not a failure)"
+  # The two builds are walked at the same time (each its own site, port and browser): one after the other, a train of 25 scripts takes 40 minutes.
+  { node e2e/screens/tool/run.mjs --dir "$work/before-dist" --out "$out/before" "${scripts[@]/#packages\/frontend\//}" 2>&1 || echo "some walks fail on main's build (a new screen does not exist there yet; not a failure)"; } | sed -u 's/^/before: /' &
   node e2e/screens/tool/run.mjs --dir dist-browser --out "$out/after" "${scripts[@]/#packages\/frontend\//}"
+  wait
   node e2e/screens/tool/compare.mjs steps "$out/before" "$out/after" --out "$out/compare" --summary "$summary" --groups "$groups"
 fi
 code=$?

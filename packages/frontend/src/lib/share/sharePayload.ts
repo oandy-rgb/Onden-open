@@ -37,16 +37,28 @@ export type SharedCapture = {
   skipped: string[];
 };
 
-const URL_RE = /\bhttps?:\/\/[^\s<>"'）」』】]+/i;
-// Punctuation that ends a sentence, not the link.
-const TRAILING = /[.,;:!?。，、；：！？)\]]+$/;
+// An address found inside other words ends at a space, a quote or Chinese punctuation (「看https://…，很好看」). Chinese
+// letters are part of it (a path may be written in them), so 々〇 are not in the set.
+const URL_RE = /\bhttps?:\/\/[^\s<>"'“”‘’…\u3001-\u3003\u3008-\u3011（），：；？！]+/i;
+
+/** Without what ends the sentence around the address: punctuation, and a closing bracket the address did not open
+ *  (`/Mercury_(planet)` keeps its own). */
+function trimSentenceEnd(url: string): string {
+  for (;;) {
+    const last = url.at(-1)!;
+    const open = last === ")" ? "(" : last === "]" ? "[" : null;
+    const ends = open ? url.split(open).length < url.split(last).length : ".,;:!?".includes(last);
+    if (!ends) return url;
+    url = url.slice(0, -1);
+  }
+}
 
 /** The first http(s) URL in a piece of text, or null. */
 export function findUrl(text: string | null | undefined): string | null {
   if (!text) return null;
   const match = URL_RE.exec(text);
   if (!match) return null;
-  const url = match[0].replace(TRAILING, "");
+  const url = trimSentenceEnd(match[0]);
   try {
     const parsed = new URL(url);
     return parsed.protocol === "http:" || parsed.protocol === "https:" ? url : null;
@@ -103,7 +115,8 @@ export function asUploadableImage(file: File, index: number): File | null {
 export function parseSharePayload(raw: RawShare): SharedCapture {
   const title = clean(raw.title);
   let text = clean(raw.text);
-  const url = findUrl(raw.url) ?? findUrl(text) ?? findUrl(title);
+  // A `url` field that is one address is taken as it is; only an address among other words needs its end found.
+  const url = bareHttpUrl(raw.url ?? "") ?? findUrl(raw.url) ?? findUrl(text) ?? findUrl(title);
 
   // Android puts the link inside EXTRA_TEXT ("Some page https://…"); a GET
   // share may repeat it in `url` and `text`. Say it once.
@@ -150,15 +163,17 @@ export function mergeShares(shares: SharedCapture[]): SharedCapture | null {
   };
 }
 
-/** The draft with the page's fetched title as its first line: replaces a
- *  shared title (often just the site name) or is added above a bare URL. */
+/** The draft with the page's fetched title above the link: replaces a shared
+ *  title (often just the site name) or is added above a bare URL. Only the
+ *  link's own paragraph changes: another share merged before it stays. */
 export function draftWithTitle(capture: SharedCapture, pageTitle: string | null | undefined): string {
   const fetched = clean(pageTitle).replace(/\s+/g, " ");
   if (!capture.url || !fetched || fetched === capture.url) return capture.draft;
   const lines = capture.draft.split("\n");
   const urlLine = lines.indexOf(capture.url);
   if (urlLine < 0) return capture.draft;
-  return [fetched, ...lines.slice(urlLine)].join("\n");
+  const paragraph = lines.lastIndexOf("", urlLine) + 1;
+  return [...lines.slice(0, paragraph), fetched, ...lines.slice(urlLine)].join("\n");
 }
 
 /** A share's form fields (Web Share Target POST, multipart): `title`, `text`,

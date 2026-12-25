@@ -33,7 +33,7 @@ import { projectPendingNoteText, missingPendingNoteCreations } from "./pendingNo
 import { withoutTypedRows } from "./typingMarks";
 import { queuedTaskIds, writeTargets, targetIds, parseStoredTargets, type WriteTarget } from "./pendingWriteTargets";
 import type { QueuedTaskEdits } from "./pendingTaskProjection";
-import type { AppliedSyncDelta, CopyWatermark, LocalDbEvent, LocalDbPing, LocalDbPong, SyncDelta } from "./localDb";
+import type { AppliedSyncDelta, CopyWatermark, LocalDbEvent, LocalDbPing, LocalDbPong, RejectedRequest, SyncDelta } from "./localDb";
 import { upsertNodeInto, upsertEdgeInto, upsertPointerInto, upsertAttributeInto, reindexNodeText } from "./localMirror";
 import { higherPosition, isCurrentAnswer } from "./answerPositions";
 import { LocalDbError, copyTooNewError, type LocalDbErrorCode } from "./localDbErrors";
@@ -59,7 +59,7 @@ installUuidPolyfill();
 // Per-attribute / sync delta shapes (mirrored in localDb.ts for the client).
 
 
-type PendingWrite = { id: number; method: string; path: string; body: string | null; idem_key: string | null; attempts: number; targets?: WriteTarget[] };
+type PendingWrite = { id: number; method: string; path: string; body: string | null; idem_key: string | null; attempts: number; targets?: WriteTarget[]; made_at?: number | null; handed_at?: number | null };
 type RejectedWrite = PendingWrite & { rejection: string };
 
 let SQL: SqlJsStatic | null = null;
@@ -412,7 +412,7 @@ async function makeDurable(op: JournalOp, { critical = true, refuseWhileBackingO
 
 // The columns a queued write is read by; the rows differ in which of the others they add.
 const WRITE_COLUMNS = "id, method, path, body, idem_key, attempts";
-const PENDING_ROW = `SELECT ${WRITE_COLUMNS}, rejection, created_at, targets, made_at FROM pending_writes`;
+const PENDING_ROW = `SELECT ${WRITE_COLUMNS}, rejection, created_at, targets, made_at, handed_at FROM pending_writes`;
 function pendingRow(id: number): JournalRow | undefined {
   return qry<JournalRow>(`${PENDING_ROW} WHERE id = ?`, [id])[0];
 }
@@ -659,12 +659,14 @@ async function persistBootstrap(data: Bootstrap): Promise<Bootstrap & { queued?:
   // from another server identity is that server's whole state: it is taken, and the watermark starts over.
   const verdict = await judgeAnswer(data.last_event_id, data.server_id);
   if (!verdict.changed && !verdict.current) return { ...data, answer_stale: true, answer_watermark: watermark(), answer_server: knownServerId() };
-  // Another identity's ?nodes=none is not its whole state: the rows here are the old log's, so a rebuild is owed.
-  if (verdict.changed && data.nodes_omitted === true) await forgetCopyWatermark();
-  await adoptServerIdentity(data.server_id);
+  // Another identity's ?nodes=none is not its whole state: the rows here are the old log's, so a rebuild is owed, and
+  // the copy keeps the old identity until a whole bootstrap lands (serverTruth.keepWordsTheRestoreLost compares it).
+  const otherLogInPart = verdict.changed && data.nodes_omitted === true;
+  if (otherLogInPart) await forgetCopyWatermark();
+  else await adoptServerIdentity(data.server_id);
   if (data.nodes_omitted === true) {
     persistBootstrapMetaInto(getDb(), data);
-    if (data.last_event_id != null) await raiseWatermark(String(data.last_event_id));
+    if (!otherLogInPart && data.last_event_id != null) await raiseWatermark(String(data.last_event_id));
     scheduleSave();
     return data;
   }
@@ -1461,20 +1463,20 @@ async function loadCanvas(id: string): Promise<Canvas | null> {
   };
 }
 
-/** When a queued row was made, in microseconds since 1970 (well inside 2^53): the queue's order (getPendingWrites).
- *  Every save is a row from the moment it is made (writeQueue.recordWrite), and the rows of several tabs meet in one
- *  queue when one tab takes in another's journal (a closed tab's save is adopted by the next page). Each copy numbers
- *  its rows itself, so by id the other tab's older save would come after this tab's newer one: its text would be
- *  projected over the newer and sent after it. Never below the newest row this copy holds, so one tab's rows keep
- *  the order they were made in even if the clock steps back; sub-millisecond where the browser gives it
- *  (performance.now), so two tabs' saves of one millisecond keep theirs (one microsecond apart is a true tie). */
-function queuedAt(): number {
+/** A new queued row's `made_at`: the queue's order (getPendingWrites). `handed`: when the page handed the save over
+ *  (`handed_at`, lib/saveOrder.ts; every call of the app says it; without one, this worker's clock). Every save is a row
+ *  from the moment it is made (writeQueue.recordWrite), and the rows of several tabs meet in one queue when one tab takes
+ *  in another's journal (a closed tab's save is adopted by the next page). Each copy numbers its rows itself, so by id the
+ *  other tab's older save would come after this tab's newer one: its text would be projected over the newer and sent
+ *  after it. Never below the newest row this copy holds, so the rows of the queue keep the order they were written in even
+ *  if the clock steps back: a row written late is numbered past saves handed over after it, so this says nothing about
+ *  which save came first. */
+function queuedAt(handed?: number): number {
   const newest = qry<{ at: number | null }>("SELECT MAX(made_at) AS at FROM pending_writes")[0]?.at ?? 0;
-  const now = typeof performance === "undefined" ? Date.now() * 1000 : Math.floor((performance.timeOrigin + performance.now()) * 1000);
-  return Math.max(newest + 1, now);
+  return Math.max(newest + 1, handed ?? Date.now() * 1000);
 }
 
-async function addPendingWrite(method: string, path: string, body: string | null, idemKey?: string | null): Promise<void> {
+async function addPendingWrite(method: string, path: string, body: string | null, idemKey?: string | null, handed?: number): Promise<void> {
   // Client-minted idempotency key: the reconnect drain sends it as the
   // Idempotency-Key header so a replay (lost response, a second tab/device
   // draining the same queue) can't double-apply server-side. The caller may
@@ -1488,7 +1490,7 @@ async function addPendingWrite(method: string, path: string, body: string | null
   if (queuedRowOf(key)) return;
   // Which entities it acts on is read once, now; readers never parse the request.
   const targets = JSON.stringify(writeTargets({ method, path, body }));
-  run("INSERT INTO pending_writes (method, path, body, idem_key, targets, made_at) VALUES (?, ?, ?, ?, ?, ?)", [method, path, body ?? null, key, targets, queuedAt()]);
+  run("INSERT INTO pending_writes (method, path, body, idem_key, targets, made_at, handed_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [method, path, body ?? null, key, targets, queuedAt(handed), handed ?? null]);
   // A queued write is durability-critical: while offline it is the ONLY copy of
   // the user's change (the server hasn't seen it). The 2s debounce leaves a
   // window where a crash/kill loses it, so AWAIT its durable record (M14)
@@ -1508,9 +1510,9 @@ async function addPendingWrite(method: string, path: string, body: string | null
  *  stay): a drawing kept on the device from pen-up holds the newest strokes until its save goes out under the same key
  *  (lib/data/keptWrites keepUnsentWrite). One journal record, like the row's own (journal replay folds by key). Queued
  *  under the key when no row holds it (its first record failed, or it was cleared). */
-async function replacePendingWrite(method: string, path: string, body: string | null, idemKey: string): Promise<void> {
+async function replacePendingWrite(method: string, path: string, body: string | null, idemKey: string, handed?: number): Promise<void> {
   const row = queuedRowOf(idemKey);
-  if (!row) return addPendingWrite(method, path, body, idemKey);
+  if (!row) return addPendingWrite(method, path, body, idemKey, handed);
   if (row.method === method && row.path === path && row.body === body) return;
   const targets = JSON.stringify(writeTargets({ method, path, body }));
   run("UPDATE pending_writes SET method = ?, path = ?, body = ?, targets = ? WHERE id = ?", [method, path, body ?? null, targets, row.id]);
@@ -1529,15 +1531,19 @@ async function getOldestPendingWriteAt(): Promise<string | null> {
 }
 
 async function getPendingWrites(): Promise<PendingWrite[]> {
-  return withTargets(qry<StoredWrite>(`SELECT ${WRITE_COLUMNS}, targets FROM pending_writes WHERE rejection IS NULL ORDER BY COALESCE(made_at, 0) ASC, id ASC`));
+  return withTargets(qry<StoredWrite>(`SELECT ${WRITE_COLUMNS}, targets, made_at, handed_at FROM pending_writes WHERE rejection IS NULL ORDER BY COALESCE(made_at, 0) ASC, id ASC`));
 }
 
 /** A queued or refused write as the page reads it (not the journal's whole row: PENDING_ROW). */
-const WRITE_ROW = `SELECT ${WRITE_COLUMNS}, rejection, targets FROM pending_writes`;
+const WRITE_ROW = `SELECT ${WRITE_COLUMNS}, rejection, targets, made_at, handed_at FROM pending_writes`;
 type StoredWrite = Omit<PendingWrite, "targets"> & { targets: string | null };
 /** A row queued before targets were recorded has none: writeTargets decodes it. */
 function withTargets<T extends StoredWrite>(rows: T[]): Array<Omit<T, "targets"> & { targets?: WriteTarget[] }> {
   return rows.map(({ targets, ...row }) => {
+    // A row of an older build has neither time: the fields are left out, not null.
+    const times = row as { made_at?: number | null; handed_at?: number | null };
+    if (times.made_at === null) delete times.made_at;
+    if (times.handed_at === null) delete times.handed_at;
     const recorded = parseStoredTargets(targets);
     return recorded ? { ...row, targets: recorded } : row;
   });
@@ -1574,7 +1580,7 @@ async function getRejectedWrites(): Promise<RejectedWrite[]> {
   return withTargets(qry<StoredWrite & { rejection: string }>(`${WRITE_ROW} WHERE rejection IS NOT NULL ORDER BY id ASC`));
 }
 
-async function storeRejectedWrite(request: Pick<PendingWrite, "method" | "path" | "body"> & { idem_key: string }, reason: string): Promise<RejectedWrite> {
+async function storeRejectedWrite(request: RejectedRequest, reason: string): Promise<RejectedWrite> {
   if (!request.idem_key?.trim() || !reason.trim()) throw new Error("A rejected request needs its original key and reason");
   const byKey = `SELECT ${WRITE_COLUMNS} FROM pending_writes WHERE idem_key=?`;
   // The server refused the key: the write it names (its one queued row) goes to recovery with its text.
@@ -1595,8 +1601,8 @@ async function storeRejectedWrite(request: Pick<PendingWrite, "method" | "path" 
       return rejectPendingWrite(row, reason);
     }
   }
-  run("INSERT INTO pending_writes(method,path,body,idem_key,rejection,targets) VALUES(?,?,?,?,?,?)",
-    [request.method, request.path, request.body, request.idem_key, reason, JSON.stringify(writeTargets(request))]);
+  run("INSERT INTO pending_writes(method,path,body,idem_key,rejection,targets,made_at,handed_at) VALUES(?,?,?,?,?,?,?,?)",
+    [request.method, request.path, request.body, request.idem_key, reason, JSON.stringify(writeTargets(request)), queuedAt(request.handed_at), request.handed_at ?? null]);
   const row = withTargets(qry<StoredWrite & { rejection: string }>(`${WRITE_ROW} WHERE id=last_insert_rowid()`))[0];
   try { await makeDurable({ t: "pw.put", row: pendingRow(row.id)! }); }
   catch (error) { run("DELETE FROM pending_writes WHERE id=?", [row.id]); throw error; }
@@ -1625,14 +1631,14 @@ async function rejectPendingWrite(expected: PendingWrite, reason: string): Promi
 
 async function dismissRejectedWrite(expected: RejectedWrite): Promise<void> {
   const id = expected.id;
-  const row = qry<StoredWrite & { rejection: string; created_at: string }>("SELECT * FROM pending_writes WHERE id=? AND rejection IS NOT NULL", [id])[0];
+  const row = qry<StoredWrite & { rejection: string; created_at: string; made_at: number | null; handed_at: number | null }>("SELECT * FROM pending_writes WHERE id=? AND rejection IS NOT NULL", [id])[0];
   if (!row) return;
   if (!sameQueuedRequest(row, expected)) throw new Error("The recovery copy changed before removal");
   run("DELETE FROM pending_writes WHERE id=? AND rejection IS NOT NULL", [id]);
   try { await makeDurable({ t: "pw.del", id, idem_key: row.idem_key }); }
   catch (error) {
-    run("INSERT INTO pending_writes(id,method,path,body,idem_key,attempts,rejection,created_at,targets) VALUES(?,?,?,?,?,?,?,?,?)",
-      [row.id,row.method,row.path,row.body,row.idem_key,row.attempts,row.rejection,row.created_at,row.targets]);
+    run("INSERT INTO pending_writes(id,method,path,body,idem_key,attempts,rejection,created_at,targets,made_at,handed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+      [row.id,row.method,row.path,row.body,row.idem_key,row.attempts,row.rejection,row.created_at,row.targets,row.made_at,row.handed_at]);
     throw error;
   }
 }
@@ -1652,12 +1658,12 @@ type SearchHit = { id: string; snippet: Snippet | null };
 /** Notes whose text boxes (page_text) hold every term, after the notes found by
  *  title or body. The stored value is JSON, so a LIKE only narrows the rows;
  *  the terms must occur in the boxes' own text (not in the format's key names). */
-function pageTextHits(terms: readonly string[]): SearchHit[] {
+function pageTextHits(terms: readonly string[], within: Within): SearchHit[] {
   const likes = terms.slice(0, 16).map((w) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
   const rows = qry<{ node_id: string; value: string }>(
     `SELECT a.node_id, a.value FROM node_attributes a JOIN nodes n ON n.id = a.node_id
-      WHERE a.key = 'page_text' AND ${likes.map(() => "a.value LIKE ? ESCAPE '\\'").join(" AND ")} LIMIT 200`,
-    likes,
+      WHERE a.key = 'page_text' AND ${likes.map(() => "a.value LIKE ? ESCAPE '\\'").join(" AND ")}${within.and("a.node_id")} LIMIT 200`,
+    [...likes, ...within.params],
   );
   const hits: SearchHit[] = [];
   for (const row of rows) {
@@ -1671,25 +1677,33 @@ function pageTextHits(terms: readonly string[]): SearchHit[] {
 /** The text is stored as written, so a title typed with a combining accent (NFD) and one typed
  *  as a single character (NFC) only match each other when the query is tried in both forms.
  *  Most queries have one form (ASCII, CJK) and run once. */
-async function searchNodes(query: string): Promise<SearchHit[]> {
+/** The notes a search is narrowed to, as SQL: `and(column)` goes after the other conditions, `params` after theirs. */
+type Within = { and: (column: string) => string; params: string[] };
+function withinNotes(ids: readonly string[] | null | undefined): Within {
+  if (!ids) return { and: () => "", params: [] };
+  return { and: (column) => ` AND ${column} IN (SELECT value FROM json_each(?))`, params: [JSON.stringify(ids)] };
+}
+
+async function searchNodes(query: string, ids?: readonly string[] | null): Promise<SearchHit[]> {
+  const within = withinNotes(ids);
   const forms = [...new Set([query, query.normalize("NFC"), query.normalize("NFD")])];
-  if (forms.length === 1) return searchOneForm(query);
+  if (forms.length === 1) return searchOneForm(query, within);
   const merged = new Map<string, SearchHit>();
-  for (const form of forms) for (const hit of await searchOneForm(form)) if (merged.size < 50 && !merged.has(hit.id)) merged.set(hit.id, hit);
+  for (const form of forms) for (const hit of await searchOneForm(form, within)) if (merged.size < 50 && !merged.has(hit.id)) merged.set(hit.id, hit);
   return [...merged.values()];
 }
 
-async function searchOneForm(query: string): Promise<SearchHit[]> {
-  const found = await searchTitlesAndBodies(query);
+async function searchOneForm(query: string, within: Within): Promise<SearchHit[]> {
+  const found = await searchTitlesAndBodies(query, within);
   const q = query.trim();
   if (!q) return found;
   const seen = new Set(found.map((hit) => hit.id));
   const terms = queryTerms(q);
-  const more = pageTextHits(terms.length ? terms : [q]).filter((hit) => !seen.has(hit.id));
+  const more = pageTextHits(terms.length ? terms : [q], within).filter((hit) => !seen.has(hit.id));
   return more.length === 0 ? found : [...found, ...more].slice(0, 50);
 }
 
-async function searchTitlesAndBodies(query: string): Promise<SearchHit[]> {
+async function searchTitlesAndBodies(query: string, within: Within): Promise<SearchHit[]> {
   const q = query.trim();
   if (!q) return [];
   // Snippets are the server's contract (D76): plain text + highlight ranges
@@ -1711,8 +1725,8 @@ async function searchTitlesAndBodies(query: string): Promise<SearchHit[]> {
   let ranked: Array<{ id: string; markdown: string | null }> = [];
   try {
     ranked = qry<{ id: string; markdown: string | null }>(
-      `SELECT id, markdown FROM nodes_fts WHERE nodes_fts MATCH ? ORDER BY ${titleFirst}, rank LIMIT 50`,
-      [ftsQuery, q, q, q]
+      `SELECT id, markdown FROM nodes_fts WHERE nodes_fts MATCH ?${within.and("id")} ORDER BY ${titleFirst}, rank LIMIT 50`,
+      [ftsQuery, ...within.params, q, q, q]
     );
   } catch { /* FTS is best-effort; ignore when the virtual table is unavailable */ }
   // Every term must occur (title or body), as on the server: "kafka streams"
@@ -1720,8 +1734,8 @@ async function searchTitlesAndBodies(query: string): Promise<SearchHit[]> {
   const words = (terms.length ? terms : [q]).slice(0, 16);
   const likes = words.map((w) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
   const rows = qry<{ id: string; markdown: string | null }>(
-    `SELECT id, markdown FROM nodes WHERE ${likes.map(() => "(title LIKE ? ESCAPE '\\' OR markdown LIKE ? ESCAPE '\\')").join(" AND ")} ORDER BY ${titleFirst} LIMIT 50`,
-    [...likes.flatMap((like) => [like, like]), q, q, q]
+    `SELECT id, markdown FROM nodes WHERE ${likes.map(() => "(title LIKE ? ESCAPE '\\' OR markdown LIKE ? ESCAPE '\\')").join(" AND ")}${within.and("id")} ORDER BY ${titleFirst} LIMIT 50`,
+    [...likes.flatMap((like) => [like, like]), ...within.params, q, q, q]
   );
   const merged = [...ranked];
   const seen = new Set(ranked.map((row) => row.id));

@@ -17,6 +17,7 @@ vi.hoisted(() => { process.env.ONDEN_TEST_LATE_LABEL = "two-node-realign-test"; 
 
 import { getWorkspaceId, q, withTransaction } from "../db.js";
 import { answerChunks, answerHave, answerPull, exchangeWithHub, peerCentre, takeGivenChunks, takePush, thisDevice, type Centre, type ExchangeOutcome, type HubRecord, type HubRecords, type HubTransport } from "../services/peerExchange.js";
+import { deviceThrough } from "../services/peerSteps.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
 import { confirmPairing, pairingCode, requestPairing } from "../services/peerAdmission.js";
 import { ticketWithoutEvidence } from "./helpers/freshProofTicket.js";
@@ -107,16 +108,10 @@ async function world() {
     chunks: (ask) => onNode(nc, () => answerChunks(ctx, deps, wire(ask))).then(wire),
     giveChunks: (ask) => onNode(nc, () => takeGivenChunks(ctx, deps, wire(ask))).then(wire),
   };
-  const own = thisDevice(made.ws);
-  const here = {
-    nodeId: () => onNode(nd, own.nodeId), refuseIfIdKept: () => onNode(nd, own.refuseIfIdKept), have: () => onNode(nd, own.have),
-    read: (have: Parameters<typeof own.read>[0], realign?: readonly string[]) => onNode(nd, () => own.read(have, realign)),
-    take: (pages: ChangeBundlePage[]) => onNode(nd, () => own.take(pages)), now: () => Date.now(),
-      chunksWanted: () => onNode(nd, own.chunksWanted), readChunks: (want: Parameters<typeof own.readChunks>[0]) => onNode(nd, () => own.readChunks(want)),
-      takeChunks: (items: Parameters<typeof own.takeChunks>[0]) => onNode(nd, () => own.takeChunks(items)),
-  };
+  // the device's steps as the schedule and the browser's 「現在同步」 run them: each one through a runner (services/peerSteps.ts)
+  const here = deviceThrough(made.ws, (step) => onNode(nd, step));
   const exchange = (): Promise<ExchangeOutcome> => exchangeWithHub(made.ws, { hub, records: hubRecords, here });
-  return { centre, device, centreId, deviceId, rows, deps, ctx, seen, exchange, box };
+  return { centre, device, centreId, deviceId, rows, deps, ctx, seen, exchange, box, ws: made.ws, link: { hub, records: hubRecords, here } };
 }
 
 /** Each node takes the label up on its own (what the later version's migration does on each): `rows` are what it had before, given genesis stamps. */
@@ -221,6 +216,22 @@ describe.skipIf(!isTestDatabase())("a label carried after a device joined is rea
     expect(await namesOf(w.centre, differed)).toEqual({ shown: "狗", others: [] });
   }, 600_000);
 
+  it("a device whose earlier exchange left the label's old rows out of its push sends them at the next one: the centre had not marked the label realigned", async () => {
+    const w = await world();
+    const onlyDevice = randomUUID();
+    await takeUp(w.centre, []);
+    await takeUp(w.device, [{ id: onlyDevice, name: "鳥" }]);
+    // what such a device did: asked to read the label whole, it read an ordinary bundle
+    const dropped = await exchangeWithHub(w.ws, { ...w.link, here: { ...w.link.here, read: (have) => w.link.here.read(have) } });
+    expect(dropped.done).toBe(true);
+    expect(await lateRows(w.centre)).toEqual([]);
+    expect(w.rows.get(w.deviceId)!.joinedLabels).not.toContain(LATE_TEST_LABEL);
+    const next = await w.exchange();
+    expect(next.done, next.done ? "" : `${next.step}:${next.code} ${next.detail}`).toBe(true);
+    expect((await lateRows(w.centre)).map((r) => r.id)).toEqual([onlyDevice]);
+    expect(w.rows.get(w.deviceId)!.joinedLabels).toContain(LATE_TEST_LABEL);
+  }, 600_000);
+
   it("a push that sends a label whole the centre did not ask for is refused, and the centre is left as it was", async () => {
     const w = await world();
     await takeUp(w.centre, [{ id: randomUUID(), name: "樹" }]);
@@ -294,14 +305,7 @@ describe.skipIf(!isTestDatabase())("a label carried after a device joined is rea
       chunks: (ask) => onNode(nc, () => answerChunks(ctx, deps, wire(ask))).then(wire),
       giveChunks: (ask) => onNode(nc, () => takeGivenChunks(ctx, deps, wire(ask))).then(wire),
     };
-    const own = thisDevice(made.ws);
-    const here = {
-      nodeId: () => onNode(nd, own.nodeId), refuseIfIdKept: () => onNode(nd, own.refuseIfIdKept), have: () => onNode(nd, own.have),
-      read: (have: Parameters<typeof own.read>[0], realign?: readonly string[]) => onNode(nd, () => own.read(have, realign)),
-      take: (pages: ChangeBundlePage[]) => onNode(nd, () => own.take(pages)), now: () => Date.now(),
-      chunksWanted: () => onNode(nd, own.chunksWanted), readChunks: (want: Parameters<typeof own.readChunks>[0]) => onNode(nd, () => own.readChunks(want)),
-      takeChunks: (items: Parameters<typeof own.takeChunks>[0]) => onNode(nd, () => own.takeChunks(items)),
-    };
+    const here = deviceThrough(made.ws, (step) => onNode(nd, step));
     const outcome = await exchangeWithHub(made.ws, { hub, records: hubRecords, here });
     expect(outcome.done, outcome.done ? "" : `${outcome.step}:${outcome.code} ${outcome.detail}`).toBe(true);
     for (const p of [centre, device]) expect((await lateRows(p)).map((r) => r.id), p.name).toEqual([same, differed, onlyDevice].sort());

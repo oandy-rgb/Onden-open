@@ -13,7 +13,7 @@ import { randomUUID } from "../../../lib/uuid";
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** A stored chrome is a site design only when it says so (v2, or v3 since the box model); anything older is "no design". */
-export function isDesignChrome(chrome: unknown): boolean {
+function isDesignChrome(chrome: unknown): boolean {
   return isObj(chrome) && (chrome.v === 2 || chrome.v === 3);
 }
 
@@ -43,6 +43,12 @@ export function sameHome(a: PuckData, b: PuckData): boolean {
  *  own save coming back under its new rev is not a change. */
 export function sameDesign(a: SiteDesignV2, b: SiteDesignV2): boolean {
   const body = ({ home, style, css, frames }: SiteDesignV2) => JSON.stringify(canonical({ home: home.content, style, css, frames }));
+  return body(a) === body(b);
+}
+
+/** sameDesign for the website screen's whole design: every part but `rev`. */
+export function sameSiteDesign(a: SiteDesign, b: SiteDesign): boolean {
+  const body = (design: SiteDesign) => JSON.stringify(canonical({ ...design, rev: "" }));
   return body(a) === body(b);
 }
 

@@ -80,7 +80,7 @@
 
 這一頁只做一件事：決定哪些可選功能開著。一頁一件事；附屬的排在主人底下；關不掉的不放這裡；一件事一個入口。
 
-- **分組由模組自己宣告**：`library.group`（`{ id, order }`）、`library.blurb`（功能自己那一頁上的一句話）、`library.blurbOff`（關著時換成的一句，目前只有 AI）、
+- **分組由模組自己宣告**：`library.group`（`{ id, order }`），說明的字在同一個資料夾的 `manifest.ts`，開機時不載：`blurb`（功能自己那一頁上的一句話）、`blurbOff`（關著時換成的一句）。
   清單本身只有名稱與開關。組別與順序只在 `packages/frontend/src/lib/libraryLayout.ts` 的 `LIBRARY_GROUPS`
   （搜尋、時間、閱讀與學習、AI、呈現與發布）；頁面照註冊表畫，不寫死模組 id。
   列在清單上的模組沒宣告組別或說明，`packages/frontend/src/test/moduleLibraryLayout.test.ts` 失敗；可選功能之間圖示不可重複，同一個測試擋。
@@ -125,8 +125,8 @@
 
 - 模組是 `modules/<id>/` 一個目錄、前後端註冊表各一行，可整個刪除；前後端 id 相同（`moduleDefinitionsAlign.test.ts` 守對齊）。
 - 有 `library` 的模組才在模組庫、有開關；沒有 `library` 的是基礎設施，一直開。
-- 前端 `library` 必填：`title`、`description`、`Icon`、`manifest`（`adds`、`notes`、`network`，`network: null` 表示不連網，確認框顯示它），
-  列在設定裡的還要 `group` 與 `blurb`。
+- 前端 `library` 必填：`title`、`Icon`，列在設定裡的還要 `group`。旁邊的 `manifest.ts` 必填：`description`、`manifest`（`adds`、`notes`、`network`，`network: null` 表示不連網，確認框顯示它），
+  列在設定裡的還要 `blurb`。這些字開機時不載，加長也不佔開機程式的上限。
 - 後端 `library` 選填：`inUse`、`requires`、`confirmOnce`、`alwaysOn`、`whenTurnedOn`、`moduleTag`。後端用 `routePrefixes` 宣告路由前綴才會得到「關著時擋寫入」。
 - 判斷成員或功能一律問核心入口，不自己讀標籤名稱或旗標。
 - 前端內建模組可以宣告 `noteEditorCompanion`（畫在筆記編輯器旁的部件；`useActive` 回答否就不下載）：現在只有即時共編用，編輯器經 `BUILT_IN_MODULES` 找它。

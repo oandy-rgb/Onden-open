@@ -25,7 +25,7 @@ type Props = ComponentProps<typeof OverviewEditorHost> & { home: HomeActions };
 export default function PaneEditor({ home, ...editor }: Props) {
   const homeId = useHomeNoteId(editor.paneNode);
   return (
-    <Suspense fallback={<div className="lazy-loading-pane" />}>
+    <Suspense fallback={<div className="lazy-loading-pane" data-text-away />}>
       {homeId && <Home {...home} homeNodeId={homeId} />}
       <OverviewEditorHost {...editor} />
     </Suspense>

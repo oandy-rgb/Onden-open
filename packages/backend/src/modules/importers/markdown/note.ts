@@ -2,7 +2,7 @@ import { basename } from "node:path";
 import { q } from "../../../db.js";
 import { db } from "../../../dbKysely.js";
 import { syncFrontmatterAttributes } from "../../../services/nodes.js";
-import { resolveOrCreateTagPath, TagNameShapeError } from "../../../services/tagHierarchy.js";
+import { canResolveOrCreateTagPath, resolveOrCreateTagPath } from "../../../services/tagHierarchy.js";
 import { attachTagInTx } from "../../../services/tagMembershipWrites.js";
 import { assertAuthority, AuthorityError } from "../../../spine/authority.js";
 import { ScopeError } from "../../../spine/toolScope.js";
@@ -86,14 +86,12 @@ async function hasPublishedFlag(nodeId: string): Promise<boolean> {
   return !!(await db.selectFrom("node_attributes").select("key").where("node_id", "=", nodeId).where("key", "=", PUBLISHED_KEY).executeTakeFirst());
 }
 
-/** invalid_tag_name: a frontmatter tag would be a new tag whose name cannot
- *  be a tag (tagHierarchy.ts assertTagNameShape); the note is not imported.
- *  too_large: the body is over the note cap (services/noteSize.ts).
+/** too_large: the body is over the note cap (services/noteSize.ts).
  *  invalid_text: the text holds U+0000 or a lone surrogate, which cannot be stored. */
-export type ImportConflictReason = "local_changes" | "history_incomplete" | "ambiguous" | "unavailable" | "invalid_tag_name" | "too_large" | "invalid_text" | "site_mark";
+export type ImportConflictReason = "local_changes" | "history_incomplete" | "ambiguous" | "unavailable" | "too_large" | "invalid_text" | "site_mark";
 /** `nodeId`: the note the file now is (created, updated or already equal).
  *  titleTruncated: the title (frontmatter or file name) was cut to the cap. */
-export type NoteImportResult = { status: "imported" | "updated" | "unchanged"; nodeId: string; titleTruncated?: boolean } | { status: "refused"; reason: ImportConflictReason };
+export type NoteImportResult = { status: "imported" | "updated" | "unchanged"; nodeId: string; titleTruncated?: boolean; tagsSkipped?: string[] } | { status: "refused"; reason: ImportConflictReason };
 
 /** Import one Markdown file from an explicitly selected source. A changed file
  * updates only a unique, readable/writable target whose current state still
@@ -102,7 +100,7 @@ export type NoteImportResult = { status: "imported" | "updated" | "unchanged"; n
  * Example: importMarkdownNote({ actor, workspaceId, source, file: { path, content }, parentId, reuse: true }). */
 export async function importMarkdownNote(options: {
   actor: ActorCtx; workspaceId: string; source: ImportSource;
-  file: { path: string; content: string; drawing?: ImportedDrawing }; parentId: string | null; reuse: boolean;
+  file: { path: string; content: string; drawing?: ImportedDrawing; bom?: boolean }; parentId: string | null; reuse: boolean;
 }): Promise<NoteImportResult> {
   const { actor, workspaceId, source, file, parentId, reuse } = options;
   const { drawing } = file;
@@ -112,15 +110,15 @@ export async function importMarkdownNote(options: {
   // (stripLegacyIds). What is stored — and compared with the next import of the same file — is the text without them;
   // a body that cannot be shown to read the same without its marks keeps them as written.
   const converted = stripLegacyIds(asWritten);
-  const markdown = "refused" in converted ? asWritten : converted.markdown;
+  const bodyMarkdown = "refused" in converted ? asWritten : converted.markdown;
   const adoptAnchors: AdoptAnchor[] = "refused" in converted ? [] : converted.anchors.filter((a) => !a.repeat)
-    .map((a) => ({ anchorId: a.id, text: markdown.slice(a.from, a.to), at: a.from, kind: "new" as const }));
+    .map((a) => ({ anchorId: a.id, text: bodyMarkdown.slice(a.from, a.to), at: a.from, kind: "new" as const }));
   // In NFC (D58): a macOS zip names its files decomposed, and the title must
   // match a [[link]] typed anywhere else (createNote normalises a new note's
   // title too; an update writes this one directly).
   const fullTitle = normalizeText(drawing?.title ?? fmTitle ?? basename(file.path).replace(/\.md$/i, ""));
   // A body is never cut; a derived title is (services/noteSize.ts).
-  const sizeProblem = noteSizeProblem({ markdown, title: fullTitle });
+  const sizeProblem = noteSizeProblem({ markdown: bodyMarkdown, title: fullTitle });
   if (sizeProblem === "too_large") return { status: "refused", reason: "too_large" };
   if (sizeProblem === "contains_nul" || sizeProblem === "invalid_text") return { status: "refused", reason: "invalid_text" };
   const title = clampNoteTitle(fullTitle);
@@ -134,6 +132,18 @@ export async function importMarkdownNote(options: {
       const matches = reuse ? await findImportedNotes(workspaceId,source,file.path) : [];
       if (matches.length > 1) return { status: "refused", reason: "ambiguous" };
       const existing = matches[0];
+      // A name no tag can have stays in the note's own text instead; the rest of the note comes in.
+      const unusable = await unusableTags(workspaceId, tags);
+      // The note is stored without the list and holds a tag for every name the file writes: it came in when those names
+      // could still be used (a tag since renamed), so the file says nothing new.
+      const held = !!existing && unusable.length > 0 && existing.markdown === bodyMarkdown
+        && (await tagCount(existing.id)) >= new Set(tags.map((t) => t.trim()).filter(Boolean)).size;
+      const badTags = held ? [] : unusable;
+      const markdown = badTags.length ? withUnimportedTags(bodyMarkdown, badTags) : bodyMarkdown;
+      // The list grows the body: the cap holds for what is stored.
+      if (badTags.length && noteSizeProblem({ markdown, title: fullTitle }) === "too_large") return { status: "refused", reason: "too_large" };
+      const anchors = adoptAnchors.map((a) => ({ ...a, at: a.at! + markdown.length - bodyMarkdown.length }));
+      const skippedTags = badTags.length ? { tagsSkipped: badTags } : {};
       if (existing) {
         if (existing.deleted_at || !(await canReadNode(actor,existing.id))) return { status: "refused", reason: "unavailable" };
         const stored = drawing ? await currentDrawingValues(workspaceId, existing.id) : new Map<string, string>();
@@ -151,7 +161,7 @@ export async function importMarkdownNote(options: {
             // approve other edits (stampImportedNote), but a note refused later only for lacking the mark would be a trap.
             const asImported = !!existing.baseline && (await importedStateHashes(workspaceId, existing.id)).accepted.includes(existing.baseline);
             await setNodeAttribute({ workspaceId, actor, nodeId: existing.id, attribute: KEPT_OFF_SITE });
-            if (asImported) await stampImportedNote(workspaceId, existing.id, source, file.path, file.content);
+            if (asImported) await stampImportedNote(workspaceId, existing.id, source, file.path, file.content, file.bom);
             else await stampKeptOffApplied(workspaceId, existing.id, file.content);
             return { status: "updated", nodeId: existing.id };
           }
@@ -164,13 +174,13 @@ export async function importMarkdownNote(options: {
       }
       // Resolve tags only after overwrite checks. These writes join the same
       // transaction, so rejection/storage failure cannot leave imported tags.
-      const tagIds = await resolveFrontmatterTagIds(workspaceId,tags,actor);
+      const tagIds = await resolveFrontmatterTagIds(workspaceId,tags.filter((t) => !unusable.includes(t.trim())),actor);
       if (!existing) {
         // services/noteCreate.ts: the creator's space, slug and the create
         // chain; the import's tags and stamp ride the same NODE_CREATED.
         const shape = drawing ? drawingShape(drawing, markdown, false) : null;
         const created = await createNote({
-          actor, workspaceId, title, markdown, parentId, adoptAnchors,
+          actor, workspaceId, title, markdown, parentId, adoptAnchors: anchors,
           // A drawing is a handwriting note: its page, and the tab it opens on.
           ...(shape ? { views: shape.tabs.map((tab) => viewCreateSchema.parse(tab)) } : {}),
           event: { uiContext: "import.obsidian", txMeta: importSourceMeta(source) },
@@ -182,17 +192,17 @@ export async function importMarkdownNote(options: {
             if (place) await setImportedPlace({ workspaceId, actor, nodeId, place, triggeredBy: eventId });
             // the note createNote just made (its proof): the file's 「不發布」 is what the new note takes, written for anyone
             if (keptOff) await setNodeAttribute({ workspaceId, actor, nodeId, attribute: KEPT_OFF_SITE, triggeredBy: eventId, newNote });
-            await stampImportedNote(workspaceId, nodeId, source, file.path, keptOff ? file.content : null);
+            await stampImportedNote(workspaceId, nodeId, source, file.path, keptOff ? file.content : null, file.bom);
           },
         });
-        return { status: "imported", nodeId: String(created.node.id), ...truncated };
+        return { status: "imported", nodeId: String(created.node.id), ...truncated, ...skippedTags };
       }
       // The same save as an edit (services/nodeUpdate.ts): slug, inverse
       // history and derived state follow the new title and body; the import's
       // tags, frontmatter and stamp ride the same NODE_UPDATED.
       const id = existing.id;
       await updateNode(workspaceId, id, { markdown, ...(existing.title !== title ? { title } : {}) }, {
-        actor, adoptAnchors,
+        actor, adoptAnchors: anchors,
         event: {
           uiContext: "import.obsidian.update", txMeta: importSourceMeta(source),
           cascadeLabel: "import.obsidian.cascade", backupPrefix: "IMPORT (update)",
@@ -217,17 +227,16 @@ export async function importMarkdownNote(options: {
           // An existing note: its 「不發布」 is a choice of the mark (a person's), not something a new note takes (PR #1856 round 6). A token or
           // a session is refused (publish_mark): this file is answered `site_mark` below and nothing of it is written; the other files go on.
           if (keptOff) await setNodeAttribute({ workspaceId, actor, nodeId: id, attribute: KEPT_OFF_SITE, triggeredBy: eventId });
-          await stampImportedNote(workspaceId,id,source,file.path, keptOff ? file.content : null);
+          await stampImportedNote(workspaceId,id,source,file.path, keptOff ? file.content : null, file.bom);
         },
       });
-      return { status: "updated", nodeId: id, ...truncated };
+      return { status: "updated", nodeId: id, ...truncated, ...skippedTags };
     });
   } catch (error) {
     // The file asks to take an existing note off the website, and only a person chooses that: this file is refused and says so, nothing of it is
     // written (the transaction rolls back), the import goes on with the next file.
     if (error instanceof AuthorityError && error.reason === "publish_mark") return { status: "refused", reason: "site_mark" };
     if (error instanceof AuthorityError || error instanceof ScopeError || error instanceof NoteCreateError || error instanceof NodeUpdateError) return { status: "refused", reason: "unavailable" };
-    if (error instanceof TagNameShapeError) return { status: "refused", reason: "invalid_tag_name" };
     throw error;
   }
 }
@@ -272,6 +281,27 @@ const ONDEN_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/;
  *  a UUID `id` and an `updated_at` timestamp, both written by the export. */
 export function isOndenExport(entries: FrontmatterEntry[]): boolean {
   return isUuid(fieldValue(entries, "id") ?? "") && ONDEN_TIMESTAMP_RE.test(fieldValue(entries, "updated_at") ?? "");
+}
+
+/** The written tags that name no existing tag and could not be made (tagHierarchy.ts decides). */
+async function unusableTags(workspaceId: string, tags: string[]): Promise<string[]> {
+  const unusable: string[] = [];
+  for (const name of tags.map((t) => t.trim())) {
+    if (!(await canResolveOrCreateTagPath(workspaceId, name))) unusable.push(name);
+  }
+  return unusable;
+}
+
+async function tagCount(nodeId: string): Promise<number> {
+  return (await db.selectFrom("node_tags").select("tag_id").where("node_id", "=", nodeId).execute()).length;
+}
+
+/** `markdown` with `names` listed in its `unimported_tags` property (added to what the file already lists there). */
+function withUnimportedTags(markdown: string, names: string[]): string {
+  const { entries, body } = readFrontmatter(markdown) ?? { entries: [], body: markdown };
+  const key = "unimported_tags";
+  const all = [...new Set([...fieldList(entries, key), ...names])];
+  return withFrontmatter([...entries.filter((e) => e.key !== key), { key, lines: [`${key}: ${JSON.stringify(all)}`] }], body);
 }
 
 // Resolve a list of frontmatter tag NAMES to class_tag ids, creating any that

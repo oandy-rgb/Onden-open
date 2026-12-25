@@ -1,6 +1,7 @@
 import type { ModuleDeclaration } from "../types";
 
 const declaration: ModuleDeclaration = {
+  description: "Show a tag's notes, or a note's sub-notes, as a grid of cards with a cover image.",
   manifest: {
     adds: [
       { kind: "view", text: "A Cards layout for the views of a tag, and of a note with sub-notes, with a cover image." },

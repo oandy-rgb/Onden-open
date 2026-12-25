@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { appHeadPlugin } from "./src/appShell/vitePlugin";
 import ocrAssetsPlugin from "./scripts/ocrAssets.mjs";
+import { codeNotices } from "./scripts/codeNotices.mjs";
 import { workspaceSourceAliases } from "../../scripts/lib/workspaceAliases.mjs";
 
 // The browser app's page (npm run build:browser, scripts/build-browser.mjs): the same React app as the web build,
@@ -55,7 +56,7 @@ const preloadFirstScreen: Plugin = {
 };
 
 export default defineConfig({
-  plugins: [appHeadPlugin("browser"), react(), tailwindcss(), takeFromPublic, preloadFirstScreen, ocrAssetsPlugin()],
+  plugins: [appHeadPlugin("browser"), react(), tailwindcss(), takeFromPublic, preloadFirstScreen, ocrAssetsPlugin(), codeNotices()],
   publicDir: false,
   // Relative addresses: the folder can be served from any path (a preview address per pull request).
   base: "./",

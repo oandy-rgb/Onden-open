@@ -15,7 +15,7 @@ import { parseCaret, takePendingCursor } from "../lib/cursorHandoff";
 import { noteEditorHistory, restartNoteEditorHistory } from "../lib/noteEditorCore";
 import { takePendingFind } from "../lib/findInNote";
 import { isCoarsePointer } from "../lib/mediaQuery";
-import { scrollClaimedFor } from "../lib/pageScrollRestore";
+import { caretMayScroll } from "../lib/pageScrollRestore";
 import { SESSION_KEYS, readSession, writeSession } from "../lib/sessionPrefs";
 import { PaneReading } from "../hooks/usePageScrollRestore";
 import { useAfterRenderRef } from "../hooks/useAfterRenderRef";
@@ -236,11 +236,11 @@ export function useEditorNoteText({ viewRef, nodeKeyRef, nodeKey, value, onChang
       } else {
         // A plain position restore must NOT steal focus. Like the body swap, it is not the person moving the caret
         // (ExternalSync): it closes no list and does not overwrite the stash it was read from.
-        // After a Back or Forward that put the page's scroll back (lib/pageScrollRestore) the caret stays where it
-        // was but does not scroll the page again: the entry's own position is the one to see.
+        // The caret comes back either way. Whether the page follows it is lib/pageScrollRestore's answer (not after
+        // Back put the page's own position back, nor once the person has moved); a split pane never scrolls the page.
         view.dispatch({
           selection: { anchor, head },
-          ...(place || scrollClaimedFor(nodeKey) ? {} : { effects: EditorView.scrollIntoView(head, { y: "center" }) }),
+          ...(!place && caretMayScroll(nodeKey) ? { effects: EditorView.scrollIntoView(head, { y: "center" }) } : {}),
           annotations: ExternalSync.of(true),
         });
       }

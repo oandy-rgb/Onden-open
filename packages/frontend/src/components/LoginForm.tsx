@@ -5,6 +5,7 @@ import { authClient, fetchConfiguredProviders, type SocialProvider } from "../li
 import "../lib/authActions";
 import { t, useT } from "../lib/i18n";
 import { askServerVersion, pageOrigin } from "../lib/api";
+import { onPageCached } from "../lib/pageHide";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "../lib/passwordRules";
 import { inviteRequestHeaders, pendingInviteToken } from "../lib/invite";
 import { FieldError, Pressable, TextField } from "./ui";
@@ -73,6 +74,9 @@ export default function LoginForm({ refetch }: { refetch: () => Promise<unknown>
     void fetchConfiguredProviders().then((p) => { if (alive) setProviders(p); });
     return () => { alive = false; };
   }, []);
+
+  // Back from the provider's page, the browser may show this page as it was left, buttons still waiting.
+  useEffect(() => onPageCached({ leave: () => {}, back: () => setSocial(null) }), []);
 
   const signInWith = async (provider: SocialProvider) => {
     setError(null);

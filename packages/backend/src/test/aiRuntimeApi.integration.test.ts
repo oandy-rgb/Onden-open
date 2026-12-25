@@ -31,7 +31,7 @@ import { handToAiOptions } from "../services/handToAi.js";
 import { makeSpace } from "./helpers/spaceFixtures.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { followPreview } from "../services/agentRuntime/index.js";
-import { cancel, finish, markDelivered } from "../services/agentSessions.js";
+import { cancel, expireOverdue, finish, markDelivered, setRunnerEnabled } from "../services/agentSessions.js";
 import { modelInfo, startFakeMessagesService, textMessage, toolUseMessage } from "./helpers/fakeMessagesService.js";
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -387,6 +387,44 @@ describe.skipIf(!isTestDb)("the tool loop", () => {
     expect((await pendingSessions(runner)).map((s) => s.id)).not.toContain(session.id);
     expect(await claimSession(session.id, { actor: runner }).then(() => "claimed", (e) => e.code)).toBe("not_claimable");
     expect(await loadSession(session.id)).toMatchObject({ status: "queued" });
+  });
+});
+
+describe.skipIf(!isTestDb)("a session ended early drops the call it is waiting on", () => {
+  const until = async (what: () => boolean) => {
+    for (let i = 0; i < 100 && !what(); i++) await new Promise((r) => setTimeout(r, 25));
+    return what();
+  };
+  const endings: Array<[string, (w: World, session: AgentSession) => Promise<unknown>]> = [
+    ["cancelled by the sender", (w, s) => cancel(s.id, { actor: w.owner })],
+    ["its role switched off", (w) => setRunnerEnabled(w.ws, w.agent.id, false, { actor: w.owner })],
+    ["past its deadline", async (_w, s) => { await q(`UPDATE agent_sessions SET deadline_at = now() - interval '1 second' WHERE id = $1`, [s.id]); await expireOverdue(); }],
+  ];
+  it.each(endings)("a mention %s", async (_name, end) => {
+    const { w } = await apiWorld("drop");
+    const { session } = await mention(w);
+    let answer!: () => void;
+    fake.state.script.push(() => new Promise((resolve) => { answer = () => resolve(textMessage("太晚了")); }));
+    const row = (await q<{ id: string }>(`SELECT id::text FROM outbox WHERE effect_kind = 'agent_session_run' AND payload->>'session_id' = $1`, [session.id])).rows[0]!;
+    await drainOutbox({ id: row.id });
+    try {
+      expect(await until(() => fake.requests.length === 1)).toBe(true);
+      await end(w, session);
+      expect(await until(() => fake.requests[0]!.dropped)).toBe(true);
+    } finally { answer?.(); }
+  });
+
+  it("a mention cancelled between the claim and its first call leaves no call waiting", async () => {
+    const { w } = await apiWorld("drop-early");
+    const { session } = await mention(w);
+    let answer: (() => void) | undefined;
+    fake.state.script.push(() => new Promise((resolve) => { answer = () => resolve(textMessage("太晚了")); }));
+    await startApiRun(session.id);
+    await cancel(session.id, { actor: w.owner });
+    try {
+      await until(() => fake.requests.length === 1);
+      expect(await until(() => fake.requests.every((r) => r.dropped))).toBe(true);
+    } finally { answer?.(); }
   });
 });
 

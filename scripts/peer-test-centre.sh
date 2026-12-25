@@ -68,8 +68,8 @@ adopt_lock() {
 release_lock() {
   case "$(cat "$T/lock/owner" 2>/dev/null)" in "$1 "*) rm -rf "$T/lock" ;; esac
 }
-# Production deploying (switch/rollback/restore hold deploy.lock) or building (scripts/deploy-vps.sh build runs without the lock,
-# so look for its compose process). The host has no swap: two image builds at once can starve production.
+# Production deploying (deploy-vps.sh build/switch/rollback and restore hold deploy.lock) or building (a compose process can outlive
+# its lock: a cleared lock, or a build started by hand). The host has no swap: two image builds at once can starve production.
 # The other side: deploy-vps.sh build refuses while $T/lock/owner says "build".
 no_prod_deploy() {
   [ ! -e /srv/onden/deploy.lock ] || { echo "production is deploying ($(cat /srv/onden/deploy.lock/owner 2>/dev/null)); try again after it"; exit 3; }

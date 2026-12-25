@@ -1,6 +1,8 @@
 import type { ModuleDeclaration } from "../types";
 
 const declaration: ModuleDeclaration = {
+  description: "A note for each day, in the Tasks page's Journal panel (its own Journal page while Tasks is off). Quick captures and agenda tasks with no other place land on it.",
+  blurb: "One note a day, with a timeline",
   manifest: {
     adds: [
       { kind: "page", text: "The Journal panel on the Tasks page (a page of its own while Tasks is off): a note for each day." },

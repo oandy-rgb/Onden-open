@@ -46,6 +46,8 @@
 
 - `scripts/deploy-vps.sh build <commit>`：上傳該 commit、在 VPS 建映像，**不動正式站**。映像標成 `onden-vps-<svc>:pre-<tree>-<commit>`，不碰 `latest`，
   所以可以**和測試同時跑**：測試一開始就對要驗收的疊合 commit 執行 build，測完合併後再 switch，不用等 build（約 2 分鐘）。
+  build、switch、rollback 和還原共用一把鎖（`/srv/onden/deploy.lock`）：有一個在跑，其他的拒絕（結束碼 3），並印出是誰拿著。
+  **建置期間也不能 rollback**；急著退版就先中斷建置，確認那邊沒有建置在跑了，再移除那個鎖資料夾。
 - `scripts/deploy-vps.sh switch <commit>`：上鎖、備份、打回滾 tag、切換、`/health`、`X-Onden-Build`、migration 紀錄、Chromium 開機檢查，
   最後印出一列 deploy-log 草稿（PR 與 migration 由 git 算出，備註自己補）。找的是 **tree 相同**的映像：疊合 commit 建好的映像，
   合併後的 main commit 只要 tree 一樣就直接用（`X-Onden-Build` 會是疊合 commit，`current/REVISION` 是 main commit）。tree 不同時會叫你先 build。
@@ -326,7 +328,7 @@
 - 回滾映像保留最近 2 次（建置當下 1 次）、release 保留資料夾時間最新的 3 個（只建置、沒 switch 過的也算；中斷上傳留下的 `<sha>.part` 不算），switch 後由腳本自己清（`keep_releases`；目前這份、本專案任何容器掛載檔案的〔nginx 設定、postgres 的 schema.sql、backup 的 run.sh〕、`before-*` 回滾映像對應的都留著；其中任何一項查不到就整個不刪）。有 `KEEP.txt` 的備份不刪。
 - **還原留下的資料庫複本**（`onden_before_restore_<時間>`，`restore.sh`／`restore-vps.sh` 每還原一次多一份，大小約一整個資料庫）也佔這顆磁碟，而且不會被自動清：
   確認還原沒問題後 `sudo docker compose -p onden-vps … exec postgres psql -U onden -d postgres -c 'DROP DATABASE "onden_before_restore_<時間>";'`。下一次還原開始時會列出還在的複本與大小。
-  `deploy-vps.sh` 因空間不足拒絕建置時只列 `before-*` 映像標籤，這些複本也要看。
+  `deploy-vps.sh` 因空間不足拒絕建置時（結束碼 4，最後一行 `NOTHING DEPLOYED`），會列出 `before-*` 映像標籤與這些複本。
 - 每次部署約多 2.7 GB 建置快取；`deploy-vps.sh switch` 做完會自動清掉（業主 2026-11-14 同意；只清建置快取，不動映像、回滾點與 release 目錄），
   下一次建置因此從頭來、會慢一些。`deploy-vps.sh build` 在檢查剩餘空間之前也先清一次建置快取，免得可回收的快取把部署擋下
   （清的範圍與上面同一項同意相同，只是提早；正常情況快取在上次切換後已清過，這次多半沒東西可清）。

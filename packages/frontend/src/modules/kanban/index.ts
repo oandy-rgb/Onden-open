@@ -13,7 +13,6 @@ export const kanbanViewModule: FrontendModule = {
   id: "kanban",
   library: {
     title: "Board",
-    description: "Show a tag's notes, or a note's sub-notes, as cards in columns, one per value of a field, and drag them between columns.",
     Icon: Kanban,
   },
   view: { Layout: KanbanLayout, param: { key: "group_by", label: "Columns by", types: ["select"] } },

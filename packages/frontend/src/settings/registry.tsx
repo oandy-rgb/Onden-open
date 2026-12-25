@@ -15,6 +15,7 @@ import { useStorageStepOwed, writeErrors, useServerCopy } from "../lib/data";
 import { devicesRow, joinRow } from "./deviceRows";
 import { installTagPack } from "../lib/moduleLibrary";
 import { BUILT_IN_SETTINGS, MODULES } from "../modules";
+import { moduleDeclaration } from "../modules/manifests";
 import { getLocalePref, setLocalePref, t, useT, type LocalePref } from "../lib/i18n";
 import { DEVICE_COPY_SECTION, isOnThisDevice } from "./SettingRenderer";
 import SpacesAndMembers from "./spacesAndMembers";
@@ -447,7 +448,7 @@ export const SETTINGS: SettingDef[] = [
     // Generic words only: core names no module (test/moduleBoundary.test.ts).
     keywords: ["module", "feature", "import", "turn off", "模組", "功能", "匯入", "引入", "關掉"],
     // What each feature is, so search finds the list by those words too.
-    says: MODULES.flatMap((m) => m.library.blurb ? [m.library.blurb] : []),
+    says: MODULES.flatMap((m) => moduleDeclaration(m.id)?.blurb ?? []),
     frame: "own",
     type: "custom",
     component: ModulesSetting,
@@ -518,7 +519,7 @@ export const SETTINGS: SettingDef[] = [
     keywords: ["launch", "start", "open", "landing", "home", "resume", "打開時", "啟動", "開啟", "首頁", "上次"],
     control: { cards: { today: CalendarDays, home: Home, resume: History } },
     type: "enum",
-    default: "today",
+    default: "resume",
     options: [
       { value: "today",  label: "Today's note" },
       { value: "home",   label: "Home page" },

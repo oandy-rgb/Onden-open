@@ -12,7 +12,9 @@ const REPLY = [
   "### 三、比較", "", "| 方法 | 時間 | 要先排序 |", "| --- | --- | --- |", "| 線性搜尋 | $O(n)$ | 不用 |", "| 二分搜尋 | $O(\\log n)$ | 要 |", "",
   "$$", "T(n) = T(n/2) + O(1)", "$$", "", "> [!warning]", "> 陣列沒排序時，二分搜尋會給錯答案。", "",
   "### 四、很寬的圖", "", `${F}mermaid`, "flowchart LR", "  A[讀入資料] --> B[檢查格式] --> C[排序資料] --> D[二分搜尋] --> E[整理結果] --> G[回傳給使用者]", F, "",
-  "### 五、寫壞的圖", "", `${F}mermaid`, "flowchart LR", "  A -->", F, "", "以上。",
+  "### 五、寫壞的圖", "", `${F}mermaid`, "flowchart LR", "  A -->", F, "",
+  "### 六、每步有圖", "", "````steps", "## 開始", `${F}mermaid`, "flowchart LR", "  a[3] --> b[8]", F,
+  "## 插入 5", `${F}mermaid`, "flowchart LR", "  a[3] --> n[5] --> b[8]", F, "````", "", "以上。",
 ].join("\n");
 
 const panel = panelScript(REPLY);
@@ -23,5 +25,6 @@ const show = (title) => [`捲到「${title}」`, (page) =>
 export default {
   ...panel,
   name: "AI 的回答畫出圖",
-  steps: [...panel.steps, show("流程"), show("逐步"), show("比較"), [...show("很寬的圖"), { still: "高的桌面面板在上一步就捲到底了，很寬的圖已經在畫面上" }], [...show("寫壞的圖"), { still: "高的桌面面板在上一步就捲到底了，寫壞的圖已經在畫面上" }]],
+  steps: [...panel.steps, show("流程"), show("逐步"), show("比較"), [...show("很寬的圖"), { still: "高的桌面面板在上一步就捲到底了，很寬的圖已經在畫面上" }], [...show("寫壞的圖"), { still: "高的桌面面板在上一步就捲到底了，寫壞的圖已經在畫面上" }],
+    [...show("每步有圖"), { still: "高的桌面面板在前面就捲到底了，每步有圖已經在畫面上" }], ["下一步", (page) => page.locator(".md-steps").last().getByRole("button", { name: "下一步" }).click()]],
 };

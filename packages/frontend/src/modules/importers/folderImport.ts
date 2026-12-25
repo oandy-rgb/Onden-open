@@ -10,6 +10,8 @@
 //   • images go first; each response's `image_urls` is passed back as
 //     `uploaded_images`, so a note resolves an image sent in another batch
 //     (backend modules/importers/shared/images.ts);
+//   • relations (`[[Title]]` fields of an Onden export) are linked after the last batch, in one more pass over
+//     the files the server names: a note they point at may be in any batch;
 //   • a CSV database rides in one request with its row pages: Notion exports
 //     a database as `X.csv` (and maybe `X_all.csv`) plus a folder `X/` of
 //     pages, and a row takes its body from a page in its own request. Each
@@ -35,6 +37,17 @@ export function importedMediaKind(name: string): ImportedMediaKind | null {
   const kind = MEDIA_TYPES[ext]!.kind;
   return kind === "image" || kind === "pdf" ? kind : "media";
 }
+/** A chosen text file's content, or null when its bytes are not UTF-8 (decoding them anyway would store replacement
+ *  characters). A Markdown file keeps its byte order mark: the server records it and the export writes it back. */
+export async function readImportText(file: File): Promise<string | null> {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: file.name.toLowerCase().endsWith(".md") }).decode(await file.arrayBuffer());
+  } catch (error) {
+    if (error instanceof TypeError) return null;
+    throw error;
+  }
+}
+
 /** Whether a chosen file is hidden: a name starting with a dot anywhere under the chosen folder. The chosen folder's
  *  own name does not count (`~/.notes` is a fine folder to import); `rel` is `webkitRelativePath`, its first part the
  *  folder, or a bare file name when files were chosen one by one. */
@@ -43,7 +56,7 @@ export function isHiddenImportPath(rel: string): boolean {
   return (parts.length > 1 ? parts.slice(1) : parts).some(part => part.startsWith("."));
 }
 
-export type SkippedNoteReason = "local_changes" | "history_incomplete" | "ambiguous" | "unavailable" | "invalid_tag_name" | "folder_unavailable" | "database_unavailable" | "too_large" | "invalid_text" | "site_mark";
+export type SkippedNoteReason = "local_changes" | "history_incomplete" | "ambiguous" | "unavailable" | "folder_unavailable" | "database_unavailable" | "too_large" | "invalid_text" | "site_mark";
 export type ImportResult = Partial<DrawingReport> & {
   source?: ImportSource;
   /** Every skipped note with its reason (skipped === conflicts.length). */
@@ -55,6 +68,8 @@ export type ImportResult = Partial<DrawingReport> & {
   /** Titles cut to the note title cap: a note's (path) or a database row's
    *  (its CSV path and row number). */
   titles_truncated?: Array<{ path: string; row?: number }>;
+  /** Tag names no tag can have: the note came in, and keeps them as its `unimported_tags` property. */
+  tags_skipped?: Array<{ path: string; tags: string[] }>;
   ambiguous_date_columns?: Array<{ path: string; column: string }>;
   folders: number;
   folders_reused?: number;
@@ -81,6 +96,8 @@ export type ImportResult = Partial<DrawingReport> & {
    *  that kept their `[[Title]]` text are listed. */
   relations_resolved?: number;
   relations_unresolved?: number;
+  /** Files of this batch whose relations wait for the last batch (`relations_later`). */
+  relations_pending?: string[];
   unresolved_relations?: Array<{ path: string; key: string; value: string }>;
 };
 
@@ -90,6 +107,9 @@ export const MAX_IMPORT_REQUEST_BYTES = PROXY_MAX_REQUEST_BYTES - 1024 * 1024;
 /** Batches aim for this size: short requests stay well inside the proxy's
  *  120 s timeout and a failed batch costs little to resend. */
 export const BATCH_TARGET_BYTES = 8 * 1024 * 1024;
+/** And for at most this many files: the server writes one note after another, so many small files make a request
+ *  as slow as a big one. Files that must arrive together stay in one batch even past it. */
+const BATCH_MAX_FILES = 200;
 
 const encoder = new TextEncoder();
 const fileBytes = (file: FolderImportFile) =>
@@ -144,7 +164,7 @@ export function planImportBatches(files: FolderImportFile[], targetBytes = BATCH
   const pack = (units: FolderImportFile[][]) => {
     let current: FolderImportFile[] = [], size = 0;
     const add = (file: FolderImportFile[], bytes: number) => {
-      if (current.length && size + bytes > targetBytes) { batches.push(current); current = []; size = 0; }
+      if (current.length && (size + bytes > targetBytes || current.length + file.length > BATCH_MAX_FILES)) { batches.push(current); current = []; size = 0; }
       current.push(...file); size += bytes;
     };
     for (const unit of units) {
@@ -204,8 +224,10 @@ export function mergeImportResults(total: ImportResult, next: ImportResult): Imp
   Object.assign(merged, mergeDrawingReports(total, next));
   merged.conflicts = [...total.conflicts ?? [], ...next.conflicts ?? []];
   merged.skipped_images = [...total.skipped_images ?? [], ...next.skipped_images ?? []];
+  merged.tags_skipped = [...total.tags_skipped ?? [], ...next.tags_skipped ?? []];
   merged.titles_truncated = [...total.titles_truncated ?? [], ...next.titles_truncated ?? []];
   merged.ambiguous_date_columns = [...total.ambiguous_date_columns ?? [], ...next.ambiguous_date_columns ?? []];
+  merged.relations_pending = [...total.relations_pending ?? [], ...next.relations_pending ?? []];
   merged.unresolved_relations = [...total.unresolved_relations ?? [], ...next.unresolved_relations ?? []];
   merged.image_urls = { ...total.image_urls, ...next.image_urls };
   merged.unsupported_exts = [...new Set([...total.unsupported_exts ?? [], ...next.unsupported_exts ?? []])].sort();
@@ -219,7 +241,8 @@ export function mergeImportResults(total: ImportResult, next: ImportResult): Imp
  *  notes come back unchanged and only the missing ones are added. */
 export async function uploadFolderImport(options: {
   files: FolderImportFile[]; source: ImportSource;
-  send: (body: { files: FolderImportFile[]; upsert: true; source: ImportSource; uploaded_images?: Record<string, string | null> }) => Promise<ImportResult>;
+  send: (body: { files: FolderImportFile[]; upsert: true; source: ImportSource; uploaded_images?: Record<string, string | null>;
+    relations_later?: true; relations_only?: true }) => Promise<ImportResult>;
   onProgress?: (progress: { batch: number; batches: number }) => void;
   targetBytes?: number;
 }): Promise<{ result: ImportResult; tooLarge: TooLarge[] }> {
@@ -231,7 +254,14 @@ export async function uploadFolderImport(options: {
     options.onProgress?.({ batch: index + 1, batches: batches.length });
     const hasNotes = files.some(file => !("base64" in file));
     const uploaded = hasNotes && result.image_urls && Object.keys(result.image_urls).length ? { uploaded_images: result.image_urls } : {};
-    result = mergeImportResults(result, await options.send({ files, upsert: true, source: options.source, ...uploaded }));
+    const later = batches.length > 1 ? { relations_later: true as const } : {};
+    result = mergeImportResults(result, await options.send({ files, upsert: true, source: options.source, ...uploaded, ...later }));
+  }
+  const pending = new Set(result.relations_pending);
+  if (pending.size) {
+    for (const files of planImportBatches(drawings.files.filter(file => pending.has(file.path)), options.targetBytes).batches) {
+      result = mergeImportResults(result, await options.send({ files, upsert: true, source: options.source, relations_only: true }));
+    }
   }
   return { result, tooLarge };
 }

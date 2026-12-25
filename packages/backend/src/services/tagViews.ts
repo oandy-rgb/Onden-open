@@ -71,6 +71,8 @@ export const viewCreateSchema = viewFieldsSchema.extend({
   // Left out: a note's new tab gets its place from noteViews.placeForNewTab; a tag's is 0.
   pin_order: viewFieldsSchema.shape.pin_order.optional(),
 });
+/** The body of POST …/views, a note's and a tag's: the view, and the id the caller may name for it (browser/journal.ts). */
+export const viewRequestSchema = viewCreateSchema.extend({ id: z.string().uuid().optional() });
 // Defaults belong only to creation. Zod applies defaults even inside partial
 // optional fields, which would reset the layout/columns on a filter-only PATCH.
 // `layout_config_patch` is the per-key form of `layout_config` (@onden/contract LayoutConfigPatch): the named keys
@@ -180,12 +182,13 @@ export function assertLayoutForTag(layout: string | undefined): void {
 /** Append a view; null when the tag is missing or hidden. Throws
  *  TagViewNameConflictError for a name the tag already has, and
  *  ModuleNotImportedError for a layout whose view module is not imported. */
-export async function createTagView(actor: ActorCtx, workspaceId: string, tagId: string, v: ViewCreate): Promise<{ id: string } | null> {
+export async function createTagView(actor: ActorCtx, workspaceId: string, tagId: string, v: ViewCreate, viewId?: string): Promise<{ id: string } | null> {
   return withEventTransaction(workspaceId, async () => {
     if (!(await visibleTagUnderLock(actor, workspaceId, tagId))) return null;
     return appendTagView(actor, workspaceId, tagId, v, {
       authority: { kind: "principal_admin" }, // a view is part of the global tag definition
       uiContext: "tag.view.create",
+      viewId,
     });
   });
 }
@@ -203,7 +206,7 @@ export async function appendTagView(
   workspaceId: string,
   tagId: string,
   v: ViewCreate,
-  opts: { authority: Authority; uiContext: string; skipNameClash?: boolean },
+  opts: { authority: Authority; uiContext: string; skipNameClash?: boolean; viewId?: string },
 ): Promise<{ id: string } | null> {
   assertLayoutForTag(v.layout);
   await assertLayoutImported(workspaceId, v.layout);
@@ -228,7 +231,7 @@ export async function appendTagView(
     apply: async () => {
       if (!tag) throw new Error("tag not found");
       if (await viewNameTaken(workspaceId, tagId, v.name)) throw new TagViewNameConflictError(v.name);
-      const viewId = randomUUID();
+      const viewId = opts.viewId ?? randomUUID();
       await insertNewView({ workspaceId, holderId: tagId, viewId, by: actor, view: { ...v, pin_order: v.pin_order ?? 0 } });
       await touchViewHolder(tagId);
       return { id: viewId };

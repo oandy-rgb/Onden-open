@@ -159,14 +159,14 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("tag rename and
     expect(await response.json()).toMatchObject({ error: "tag_name_invalid" });
   });
 
-  it("a Markdown import whose frontmatter would create a hashtag-invalid tag skips that note", async () => {
-    const title = unique("import-invalid-tag");
+  it("a Markdown import whose frontmatter would create a hashtag-invalid tag keeps the note and lists the name in it", async () => {
+    const title = unique("import-invalid-tag"), bad = unique("key:value");
     const result = await importMarkdownNote({
       actor: admin, workspaceId: ws, source: { id: randomUUID(), name: "t11" }, parentId: null, reuse: false,
-      file: { path: `${title}.md`, content: `---\ntitle: ${title}\ntags: [${unique("ok")}, "${unique("key:value")}"]\n---\nbody` },
+      file: { path: `${title}.md`, content: `---\ntitle: ${title}\ntags: [${unique("ok")}, "${bad}"]\n---\nbody` },
     });
-    expect(result).toEqual({ status: "refused", reason: "invalid_tag_name" });
-    expect((await q("SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND title = $2", [ws, title])).rowCount).toBe(0);
+    expect(result).toMatchObject({ status: "imported", tagsSkipped: [bad] });
+    expect((await q("SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND title = $2 AND markdown LIKE '%unimported_tags%'", [ws, title])).rowCount).toBe(1);
   });
 
   it("a tag whose name predates the rule still edits and renames, but the rename is not undone back to it", async () => {

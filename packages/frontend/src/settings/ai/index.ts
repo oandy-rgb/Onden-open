@@ -1,5 +1,5 @@
 // Settings › AI is the default export (the page). The rest is what 「空間與成員」 shares with it: the same key
-// cards and add form, the same connection-code and AI blocks, and the ONE standing writer, so the two screens
+// cards and add form, the same connection-code and AI blocks, the one way an AI is made, and the ONE standing writer, so the two screens
 // never keep two copies. Nothing here imports 「空間與成員」.
 export { default } from "./AiSettings";
 export { default as AiActivity } from "./AiActivity";
@@ -14,6 +14,6 @@ export { default as FreshKey } from "./FreshKey";
 export { MentionSetup, toggleMention, useMentionRunner } from "./HelperMention";
 export { default as PermissionControl, useStandingLabel } from "./PermissionControl";
 export type { Standing } from "./PermissionControl";
-export { deleteKey, revokeCode, saveKey } from "./actions";
+export { apiConnection, createAiWithConnection, deleteKey, revokeCode, saveKey } from "./actions";
 export { useAllowAiRead, useStandingWriter } from "./standing";
 export { useAiPage } from "./useAiPage";

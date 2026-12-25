@@ -45,10 +45,10 @@
 //     rejected because ids are minted at INSERT but become visible at
 //     COMMIT: a concurrent slow transaction can commit an id BELOW an
 //     already-advanced mark and its cascade would be unrecoverable.
-//   - REPLAY = re-run the same convergent reconcilers
-//     (syncAttributesAndDispatch + syncFrontmatterAttributes — all three
-//     queueDispatcher call sites queue exactly this pair) against the
-//     node's CURRENT markdown. Idempotency arbiter: the syncs diff
+//   - REPLAY = the function the post-commit task runs
+//     (services/nodes.ts syncQueuedNodeAttributes), with the text the trigger
+//     event names (payload.body_hash): the values that text gave and the note
+//     still shows. Idempotency arbiter: the syncs diff
 //     markdown-extracted attributes against node_attributes and only
 //     write + dispatch on a CHANGED key (services/nodes.ts), so replaying
 //     a completed cascade emits nothing — verified for every effect kind
@@ -159,6 +159,9 @@ const isAttempted = (e: unknown): e is AttemptedError =>
  * after COMMIT leaves exactly the row the catch-up needs. Mirrors
  * enqueueBackup (services/outbox.ts) discipline.
  *
+ * A trigger that names no stored text (a title sent again with a move) leaves no intent: a replay would have nothing to read, and the row must not
+ * stand for an older one of the same writer (queueDispatcher, a write waiting for a choice).
+ *
  * ON CONFLICT: one trigger event has one cascade; re-enqueueing the same
  * event id (shouldn't happen, but restores/retries are conceivable) keeps a
  * single row.
@@ -172,7 +175,7 @@ export async function enqueueCascadeIntent(opts: {
 }): Promise<void> {
   await q(
     `INSERT INTO dispatcher_pending (event_id, workspace_id, node_id, actor_id, token_id, label)
-     VALUES ($1::bigint, $2, $3, $4, $5, $6)
+     SELECT id, $2, $3, $4, $5, $6 FROM domain_events WHERE id = $1::bigint AND payload ? 'body_hash'
      ON CONFLICT (event_id) DO NOTHING`,
     [
       opts.eventId, opts.workspaceId, opts.nodeId, opts.actor.id,
@@ -213,8 +216,8 @@ export function queueDispatcher(
         const { original: err, attempts } = isAttempted(thrown) ? thrown : { original: thrown, attempts: 1 };
         // Waiting, not failing (spine/unitInConflict.ts): the intent stays, and the interval catch-up runs it after the person has chosen.
         if (isWaitingForAChoice(err)) {
-          // It may wait for days: the older intents of the same note and writer (actor and token) go. A replay reads the note's text as it is then
-          // (replayIntent), so this newest one does all their work.
+          // It may wait for days: the older intents of the same note and writer (actor and token) go. This newest one stands for them: its saved text
+          // is the writer's latest, and a value only an older one gave is one the writer has since taken out (replayIntent).
           if (opts.triggerEventId) {
             await withEventTransaction(opts.workspaceId, () => db.deleteFrom("dispatcher_pending as older").using("dispatcher_pending as kept")
               .where("kept.event_id", "=", opts.triggerEventId!).where("kept.workspace_id", "=", opts.workspaceId)
@@ -364,11 +367,9 @@ export async function pendingCascadeIntents(opts: { graceMs?: number } = {}): Pr
 }
 
 /**
- * Replay one crash-orphaned cascade. Runs the SAME reconciler pair every
- * queueDispatcher call site queues (node PATCH / version restore / MCP
- * updateNode), against the node's CURRENT markdown — the syncs derive
- * attribute state from the body, so replaying with a newer body just
- * converges to the same end-state a later cascade would have produced.
+ * Replay one crash-orphaned cascade, through the function the live queue runs
+ * (syncQueuedNodeAttributes) with the text the trigger saved: a note written
+ * again since is not this actor's to derive in full.
  *
  * Discards (row deleted, nothing replayed) when the replay is meaningless
  * or would break the authority bound:
@@ -378,7 +379,9 @@ export async function pendingCascadeIntents(opts: { graceMs?: number } = {}): Pr
  *     non-forgeable (spine rule), so we don't guess;
  *   - token revoked/expired/deleted: the original cascade was bounded by
  *     the token's tag scope; replaying without it would let a crash widen
- *     an agent's blast radius. Skipping is the conservative inverse.
+ *     an agent's blast radius. Skipping is the conservative inverse;
+ *   - the saved text is not known (the trigger names no stored text): the
+ *     note's present text may hold another writer's values.
  * Each discard is audited as DISPATCHER_FAILED so the admin sees that a
  * cascade was lost and why — same surface as a live cascade failure.
  */
@@ -387,17 +390,15 @@ async function replayIntent(intent: PendingIntent): Promise<void> {
   // live traffic, then refresh authority under the event lock. The original
   // trigger's identity survives a crash, but its old grants never do.
   const [
-    { syncAttributesAndDispatch, syncFrontmatterAttributes },
+    { syncQueuedNodeAttributes },
     { resolveCurrentActor, signatureForCapturedActor },
     { withEventTransaction },
-    { assertAuthority },
     { UnauthorizedError },
     { withToolAuthority },
   ] = await Promise.all([
     import("./nodes.js"),
     import("../spine/currentActor.js"),
     import("../spine/eventTransaction.js"),
-    import("../spine/authority.js"),
     import("../spine/mutate.js"),
     import("../spine/toolScope.js"),
   ]);
@@ -420,8 +421,8 @@ async function replayIntent(intent: PendingIntent): Promise<void> {
         await q(`DELETE FROM dispatcher_pending WHERE event_id = $1::bigint`, [intent.event_id]);
       };
 
-      const node = await q<{ markdown: string | null }>(
-        `SELECT markdown FROM content_nodes
+      const node = await q(
+        `SELECT 1 FROM content_nodes
           WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()}`,
         [intent.workspace_id, intent.node_id],
       );
@@ -430,10 +431,11 @@ async function replayIntent(intent: PendingIntent): Promise<void> {
       // The live callback inherits the registry's tool context. Reconstruct it
       // from the immutable trigger on recovery, never from a guessed queue
       // label. Otherwise a crash would bypass a tools-only token revocation.
-      const trigger = (await q<{ token_id: string | null; tool_name: string | null }>(
+      const trigger = (await q<{ token_id: string | null; tool_name: string | null; saved: string | null }>(
         `SELECT tx_meta->>'token_id' AS token_id,
                 CASE WHEN jsonb_typeof(tx_meta->'tool_name')='string'
-                  THEN tx_meta->>'tool_name' END AS tool_name
+                  THEN tx_meta->>'tool_name' END AS tool_name,
+                (SELECT b.content FROM blobs b WHERE b.hash = payload->>'body_hash') AS saved
            FROM domain_events
           WHERE id=$1::bigint AND workspace_id=$2 AND actor_id=$3
             AND target_type='node' AND target_id=$4`,
@@ -460,14 +462,10 @@ async function replayIntent(intent: PendingIntent): Promise<void> {
           return discard("actor missing or bearer token revoked/expired/mismatched; cascade dropped");
         }
 
-        // The reconcilers write parsed attributes before dispatching behaviours.
-        // Gate the whole replay first so a denied scope leaves neither derived
-        // attributes nor successful behaviour events behind. A later failure
-        // rolls this unit back before queueDispatcher audits it.
-        await assertAuthority(actor, { kind: "node", nodeId: intent.node_id, op: "write_node" });
-        const markdown = node.rows[0].markdown ?? "";
-        await syncAttributesAndDispatch(intent.workspace_id, intent.node_id, markdown, actor, intent.event_id);
-        await syncFrontmatterAttributes(intent.workspace_id, intent.node_id, markdown, actor, intent.event_id);
+        if (trigger.saved === null) return discard("saved text of the trigger unknown; cascade dropped");
+        // It checks the write before anything derived is written, and a later
+        // failure rolls this unit back before queueDispatcher audits it.
+        await syncQueuedNodeAttributes(intent.workspace_id, intent.node_id, trigger.saved, actor, intent.event_id);
       };
       return intent.token_id ? withToolAuthority(trigger.tool_name!, replay) : replay();
     }),

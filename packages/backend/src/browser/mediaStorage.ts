@@ -3,6 +3,8 @@
 //   • OPFS — a directory `onden-browser-app/media/`, one file per media id, written with a sync access handle that is
 //     flushed before the write resolves (so "stored" means the browser has handed the bytes to the file system);
 //   • IndexedDB — one record per file, written in a `strict`-durability transaction; used where OPFS is not usable.
+// `writeIfAbsent`: IndexedDB's `add` refuses a key that is taken, across connections. OPFS has no such call, so its
+// calls of one name take turns; the files are written by the one worker that holds the database.
 // A file is written under its final name. A crash half-way leaves a partial file under an id nothing references (the
 // upload's answer, which names the id, was never sent); a failed write removes its own file.
 //
@@ -53,7 +55,17 @@ export async function createOpfsMediaFiles(): Promise<MediaFiles> {
   const directory = await (await root.getDirectoryHandle(DIR, { create: true })).getDirectoryHandle(MEDIA_DIR, { create: true });
   const file = async (name: string) => (await directory.getFileHandle(name)).getFile();
   const names = async () => { const found: string[] = []; for await (const name of (directory as DirectoryWithKeys).keys()) found.push(name); return found; };
-  return {
+  const turns = new Map<string, Promise<unknown>>();
+  const files: MediaFiles = {
+    async writeIfAbsent(name, source) {
+      const turn = (turns.get(name) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+        if (await files.info(name)) return false;
+        await files.write(name, source);
+        return true;
+      });
+      turns.set(name, turn);
+      try { return await turn; } finally { if (turns.get(name) === turn) turns.delete(name); }
+    },
     async write(name, source) {
       const handle = await (await directory.getFileHandle(name, { create: true }) as FileSystemFileHandle & { createSyncAccessHandle(): Promise<SyncAccessHandle> }).createSyncAccessHandle();
       try {
@@ -87,6 +99,7 @@ export async function createOpfsMediaFiles(): Promise<MediaFiles> {
     async sweepIncomplete() { /* a partial file has an id nothing references; see the header */ },
     async clear() { for (const name of await names()) await directory.removeEntry(name).catch(() => {}); },
   };
+  return files;
 }
 
 type Stored = { name: string; bytes: ArrayBuffer; size: number; modifiedMs: number };
@@ -98,20 +111,29 @@ export async function createIndexedDbMediaFiles(): Promise<MediaFiles> {
   const store = (mode: IDBTransactionMode) => db.transaction("files", mode, mode === "readwrite" ? { durability: "strict" } : undefined).objectStore("files");
   const get = (name: string) => idbRequest<Stored | undefined>(store("readonly").get(name));
   const all = () => idbRequest<Stored[]>(store("readonly").getAll());
+  /** `put` replaces the record; `add` is refused (ConstraintError) when the name has one. */
+  async function keep(how: "put" | "add", name: string, source: Buffer | Uint8Array | AsyncIterable<Uint8Array>): Promise<void> {
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of chunksOf(source)) { parts.push(chunk); size += chunk.byteLength; }
+    const bytes = new Uint8Array(size);
+    let at = 0;
+    for (const part of parts) { bytes.set(part, at); at += part.byteLength; }
+    try {
+      const transaction = db.transaction("files", "readwrite", { durability: "strict" });
+      const request = transaction.objectStore("files")[how]({ name, bytes: bytes.buffer, size, modifiedMs: Date.now() } satisfies Stored);
+      // The request's own error names what was refused; it arrives before the transaction's.
+      await Promise.all([idbRequest(request), idbCommitted(transaction)]);
+    } catch (error) {
+      throw isQuota(error) || (error instanceof Error && /quota/i.test(error.name)) ? new MediaStorageFull() : error;
+    }
+  }
   return {
-    async write(name, source) {
-      const parts: Uint8Array[] = [];
-      let size = 0;
-      for await (const chunk of chunksOf(source)) { parts.push(chunk); size += chunk.byteLength; }
-      const bytes = new Uint8Array(size);
-      let at = 0;
-      for (const part of parts) { bytes.set(part, at); at += part.byteLength; }
-      try {
-        const transaction = db.transaction("files", "readwrite", { durability: "strict" });
-        transaction.objectStore("files").put({ name, bytes: bytes.buffer, size, modifiedMs: Date.now() } satisfies Stored);
-        await idbCommitted(transaction);
-      } catch (error) {
-        throw isQuota(error) || (error instanceof Error && /quota/i.test(error.name)) ? new MediaStorageFull() : error;
+    write: (name, source) => keep("put", name, source),
+    async writeIfAbsent(name, source) {
+      try { await keep("add", name, source); return true; } catch (error) {
+        if (error instanceof Error && error.name === "ConstraintError") return false;
+        throw error;
       }
     },
     async read(name) { const stored = await get(name); return stored ? Buffer.from(stored.bytes) : null; },
@@ -133,20 +155,25 @@ export function memoryMediaFiles(limitBytes: number): MediaFiles {
   const stored = new Map<string, { bytes: Uint8Array<ArrayBuffer>; modifiedMs: number }>();
   const used = () => { let bytes = 0; for (const file of stored.values()) bytes += file.bytes.byteLength; return bytes; };
   const full = () => new MediaStorageFull("a temporary session holds only so many files", "temporary_session_full");
+  async function keep(name: string, source: Buffer | Uint8Array | AsyncIterable<Uint8Array>, replace: boolean): Promise<boolean> {
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of chunksOf(source)) {
+      parts.push(chunk);
+      size += chunk.byteLength;
+      if (used() - (stored.get(name)?.bytes.byteLength ?? 0) + size > limitBytes) throw full();
+    }
+    const bytes = new Uint8Array(size);
+    let at = 0;
+    for (const part of parts) { bytes.set(part, at); at += part.byteLength; }
+    // Looked at only now, with no await before the set: nothing can store the name in between.
+    if (!replace && stored.has(name)) return false;
+    stored.set(name, { bytes, modifiedMs: Date.now() });
+    return true;
+  }
   return {
-    async write(name, source) {
-      const parts: Uint8Array[] = [];
-      let size = 0;
-      for await (const chunk of chunksOf(source)) {
-        parts.push(chunk);
-        size += chunk.byteLength;
-        if (used() - (stored.get(name)?.bytes.byteLength ?? 0) + size > limitBytes) throw full();
-      }
-      const bytes = new Uint8Array(size);
-      let at = 0;
-      for (const part of parts) { bytes.set(part, at); at += part.byteLength; }
-      stored.set(name, { bytes, modifiedMs: Date.now() });
-    },
+    write: async (name, source) => { await keep(name, source, true); },
+    writeIfAbsent: (name, source) => keep(name, source, false),
     read: async (name) => { const file = stored.get(name); return file ? Buffer.from(file.bytes) : null; },
     info: async (name) => { const file = stored.get(name); return file ? { size: file.bytes.byteLength, modifiedMs: file.modifiedMs } : null; },
     open: (name, range) => streamOf(async () => sliceOf(new Blob([stored.get(name)?.bytes ?? new Uint8Array(0)]), range)),
@@ -164,6 +191,7 @@ export function noMediaFiles(): MediaFiles {
   const nowhere = () => new MediaStorageFull("this browser has nowhere to keep files");
   return {
     write: () => Promise.reject(nowhere()),
+    writeIfAbsent: () => Promise.reject(nowhere()),
     read: async () => null,
     info: async () => null,
     open: () => new ReadableStream({ start: (controller) => controller.close() }),

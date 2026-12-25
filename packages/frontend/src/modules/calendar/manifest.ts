@@ -1,6 +1,7 @@
 import type { ModuleDeclaration } from "../types";
 
 const declaration: ModuleDeclaration = {
+  description: "Show a tag's notes, or a note's sub-notes, on a month calendar by one of their date fields.",
   manifest: {
     adds: [
       { kind: "view", text: "A Calendar layout for the views of a tag, and of a note with sub-notes, by a date field." },

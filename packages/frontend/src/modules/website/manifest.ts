@@ -1,6 +1,8 @@
 import type { ModuleDeclaration } from "../types";
 
 const declaration: ModuleDeclaration = {
+  description: "Publish the notes of chosen spaces as a website, with pages, layout and design. Asks once before it starts.",
+  blurb: "Publish a space's notes as a website",
   confirm: "The website publishes the notes in the spaces you choose to the public web, where anyone with the link can read them.",
   manifest: {
     adds: [

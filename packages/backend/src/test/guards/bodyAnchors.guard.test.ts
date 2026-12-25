@@ -59,7 +59,7 @@ const PROPOSAL_WRITERS: Record<string, "via updateNode" | "applyBodyChange" | "c
   "modules/tasks/placement.ts": "via updateNode",
   "modules/tasks/lines.ts": "via updateNode",
   "services/dayNotes.ts": "via updateNode",
-  "services/dispatcherQueue.ts": "via updateNode",
+  "services/dispatcherQueue.ts": "no body write",
   "services/noteDuplicate.ts": "creates notes only",
 };
 

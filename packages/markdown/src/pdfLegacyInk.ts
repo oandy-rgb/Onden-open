@@ -228,6 +228,9 @@ const isDrawingRecord = (record: unknown): boolean => {
   return type === "drawing" || type === "shape";
 };
 
+/** Whether the envelope holds text or area highlights: the records that are not strokes. */
+export const hasPdfHighlights = (env: { annotations?: readonly unknown[] }): boolean => (env.annotations ?? []).some((record) => !isDrawingRecord(record));
+
 /** The strokes of a PDF note's envelope as the app shows them, as pages in page units (null: no page has a stroke), or why they cannot
  *  be carried over whole: a value that is not an envelope, one a newer app saved (`requires`), or one with text / area highlights (a
  *  notebook page has no place for them). The server's PDF page conversion and the restore of a drawing version from before it both read
@@ -241,7 +244,7 @@ export function pdfInkAsPages(inkRaw: string | null | undefined, legacyAnnotatio
   }
   const env = decodePdfInk(inkRaw, legacyAnnotationsRaw);
   if (isInkReadOnly(env)) return { ok: false, reason: "ink_requires_newer" };
-  if ((env.annotations ?? []).some((record) => !isDrawingRecord(record))) return { ok: false, reason: "has_highlights" };
+  if (hasPdfHighlights(env)) return { ok: false, reason: "has_highlights" };
   const units = withUnits(env).units;
   const pages = units && Object.keys(units.pages).length > 0 ? units : null;
   return { ok: true, units: pages, fromOlderFields: pages !== null && currentUnits(env) === null };

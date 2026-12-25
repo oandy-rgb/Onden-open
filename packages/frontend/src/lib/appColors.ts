@@ -62,13 +62,15 @@ const block = (colors: Record<string, string>) =>
   Object.entries(colors).map(([name, hex]) => `--ac-${name}:${hex}`).join(";");
 
 /** Compute and store the colours of `seed` (loads the formula). `null`, or the
- *  default seed, forgets the choice. Returns false when storage refused the write. */
+ *  default seed, forgets the choice. Returns false, keeping the choice there was, when
+ *  text would not read on the paper or storage refused the write. */
 export async function saveColorSeed(seed: ColorSeed | null): Promise<boolean> {
-  const { appTokens, DEFAULT_APP_SEED } = await import("@onden/site/palette");
+  const { appTokens, textReads, DEFAULT_APP_SEED } = await import("@onden/site/palette");
   if (!seed || (seed.accent === DEFAULT_APP_SEED.accent && seed.paper === DEFAULT_APP_SEED.paper)) {
     return removePref(COLORS_PREF);
   }
   const light = appTokens(seed.accent, seed.paper, "light");
+  if (!textReads(light)) return false;
   const dark = appTokens(seed.accent, seed.paper, "dark");
   const stored: StoredColors = {
     v: COLOR_CSS_VERSION, ...seed,

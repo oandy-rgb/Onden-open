@@ -35,6 +35,8 @@ COPY scripts/lib/workspaceAliases.mjs  ./scripts/lib/workspaceAliases.mjs
 COPY changes                           ./changes
 COPY packages/frontend/public          ./packages/frontend/public
 COPY packages/frontend/scripts         ./packages/frontend/scripts
+# Licence notices of adapted code, copied into the built page (packages/frontend/scripts/codeNotices.mjs).
+COPY packages/backend/notices          ./packages/backend/notices
 # Node's own heap limit is a quarter of the machine's memory: 2 GB on an 8 GB server, which the build passed (exit 134).
 RUN NODE_OPTIONS=--max-old-space-size=3072 npm run build --workspace=packages/frontend
 

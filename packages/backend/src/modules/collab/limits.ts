@@ -12,7 +12,8 @@ export const ROOM_LIMITS = {
   /** Most requests of each kind a member may send in a second (a hint is dropped, typing is refused). */
   perSecond: { updates: 40, cursor: 15 },
   /** Most time one person's typing may take of the server's one thread in a second, in milliseconds, over all their editors and rooms: once it is
-   *  spent their next batches (and joins) are refused until the second is over. The other limits bound one batch; this bounds many. Counted:
+   *  spent their next batches (and joins) are refused until the second is over (longer after one request that alone took more than the share). The
+   *  other limits bound one batch; this bounds many. Counted:
    *  reading a batch's changes, placing them, and encoding one frame and enqueuing it on all streams, joining, replay and cursors. */
   workMsPerSecond: 200,
   /** At most six colours at once; a seventh person shares one. */
@@ -49,6 +50,9 @@ export const ROOM_LIMITS = {
   /** And the same work counted as it is done, in sections: moving one change over another costs the sections of both (and a moved change may have
    *  more than it came with). A batch past this is given up, none of it placed, and answered as one too far behind. */
   rebaseSections: 1_000_000,
+  /** Engine B: the most one batch may make the merge walk (runs and steps looked at, @onden/markdown/replay). A batch past it is taken back at
+   *  the cost of what it did, so this, and the replay that may follow an accepted one (REPLICA_LIMITS.replay), bound a request. */
+  batchWork: 1_000_000,
   /** The largest request body the channel reads, in bytes: a batch of typing. A paste larger than this (about 1.4 million Latin letters, about half a
    *  million CJK characters; a note may hold more) is refused, and the editor saves it the ordinary way. */
   requestBytes: 1_500_000,

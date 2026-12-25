@@ -1,4 +1,4 @@
-import { expandSteps, mediaRefs, parseExportTree, parseCalloutMarker, embedLabel, embedMatches, hasSafeLinkScheme } from "@onden/markdown";
+import { expandSteps, mediaRefs, parseExportTree, parseCalloutMarker, embedLabel, embedMatches, hasSafeLinkScheme, remarkSoftBreaks } from "@onden/markdown";
 import { appendAll } from "@onden/markdown/contract";
 import type { Paragraph, ParagraphChild, Table } from "docx";
 import { reads } from "./data";
@@ -33,6 +33,7 @@ const FONTS: Record<DocxFont, string> = { sans: "Microsoft JhengHei", serif: "PM
 const MONO = "Consolas";
 const TEXT_WIDTH = 9070; // twips: A4 (11906) less 2.5 cm margins
 const MAX_IMAGE_PX = 600; // A4 with 2.5 cm margins is ~ 6.3 in of 96-dpi text width
+const textIndent = (level: number) => 360 + level * 360; // twips: where a list item's text starts
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mdast plus the wikiLink/math/footnote nodes the packages' plugins add; read by field
 type Node = { type: string; children?: Node[]; [key: string]: any }; // mdast + wikiLink/math/footnote nodes
@@ -77,7 +78,9 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
   const font = options.font ?? "sans";
   const face = FONTS[font];
   const loadMedia = options.loadMedia ?? fetchMedia;
-  const tree = parseExportTree(expandSteps(snapshot.markdown)) as unknown as Node;
+  const parsed = parseExportTree(expandSteps(snapshot.markdown));
+  remarkSoftBreaks()(parsed); // one Enter, one line, as the page draws it
+  const tree = parsed as unknown as Node;
 
   const media = new Map<string, DocxMedia | null>();
   await Promise.all([...imageIds(tree)].map(async (id) => { media.set(id, await loadMedia(id)); }));
@@ -85,7 +88,7 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
   const footnoteIds = new Map<string, number>();
   for (const child of tree.children ?? []) if (child.type === "footnoteDefinition") footnoteIds.set(child.identifier, footnoteIds.size + 1);
   const footnotes: Record<number, { children: InstanceType<typeof docx.Paragraph>[] }> = {};
-  const orderedLists: string[] = [];
+  const orderedLists: { reference: string; start: number }[] = [];
 
   // Only a link with a safe scheme becomes one. A relative link points into the app, which a file read elsewhere cannot follow: it stays text.
   const absolute = (href: string): string | null => {
@@ -156,31 +159,32 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
   }
 
   // ── blocks ────────────────────────────────────────────────────────────────
-  type Frame = { indent: number; quote: boolean };
-  const root: Frame = { indent: 0, quote: false };
+  // `item` is the depth of the list item the block is inside; undefined outside a list.
+  type Frame = { quote: boolean; item?: number };
+  const root: Frame = { quote: false };
   const quoteBorder = { left: { style: docx.BorderStyle.SINGLE, size: 18, color: "9AA5B1", space: 8 } };
 
   const paragraph = (children: ParagraphChild[], frame: Frame, options: Record<string, unknown> = {}) => new docx.Paragraph({
     children,
     ...(frame.quote ? { border: quoteBorder } : {}),
-    ...(frame.indent ? { indent: { left: frame.indent } } : {}),
+    ...(frame.item !== undefined ? { indent: { left: textIndent(frame.item) } } : {}),
     ...options,
   });
 
   const HEADINGS = [docx.HeadingLevel.HEADING_1, docx.HeadingLevel.HEADING_2, docx.HeadingLevel.HEADING_3, docx.HeadingLevel.HEADING_4, docx.HeadingLevel.HEADING_5, docx.HeadingLevel.HEADING_6];
 
-  function blocks(nodes: Node[], frame: Frame, list?: { reference: string; level: number }): DocxBlock[] {
+  function blocks(nodes: Node[], frame: Frame): DocxBlock[] {
     const out: DocxBlock[] = [];
     for (const node of nodes) {
       switch (node.type) {
         case "heading": out.push(paragraph(inline(node.children ?? []), frame, { heading: HEADINGS[Math.min(5, Math.max(0, node.depth - 1))] })); break;
-        case "paragraph": out.push(paragraph(inline(node.children ?? []), frame, list ? { numbering: { reference: list.reference, level: list.level } } : {})); break;
+        case "paragraph": out.push(paragraph(inline(node.children ?? []), frame)); break;
         case "blockquote": {
           const callout = calloutOf(node);
           appendAll(out, (callout ? [callout] : blocks(node.children ?? [], { ...frame, quote: true })));
           break;
         }
-        case "list": appendAll(out, listBlocks(node, frame, list)); break;
+        case "list": appendAll(out, listBlocks(node, frame)); break;
         case "code": appendAll(out, codeBlock(node.value ?? "", frame)); break;
         case "math": appendAll(out, codeBlock(node.value ?? "", frame)); break; // raw TeX
         case "thematicBreak": out.push(paragraph([], frame, { border: { bottom: { style: docx.BorderStyle.SINGLE, size: 6, color: "9AA5B1", space: 1 } } })); break;
@@ -191,16 +195,16 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
           if (id) footnotes[id] = { children: blocks(node.children ?? [], root).filter((child): child is InstanceType<typeof docx.Paragraph> => child instanceof docx.Paragraph) };
           break;
         }
-        default: if (node.children) appendAll(out, blocks(node.children, frame, list));
+        default: if (node.children) appendAll(out, blocks(node.children, frame));
       }
     }
     return out;
   }
 
-  function listBlocks(node: Node, frame: Frame, parent?: { reference: string; level: number }): DocxBlock[] {
-    const level = parent ? Math.min(8, parent.level + 1) : 0;
+  function listBlocks(node: Node, frame: Frame): DocxBlock[] {
+    const level = frame.item === undefined ? 0 : Math.min(8, frame.item + 1);
     let reference = "bullets";
-    if (node.ordered) { reference = `ol-${orderedLists.length}`; orderedLists.push(reference); }
+    if (node.ordered) { reference = `ol-${orderedLists.length}`; orderedLists.push({ reference, start: node.start ?? 1 }); }
     const out: DocxBlock[] = [];
     for (const item of node.children ?? []) {
       const checked = typeof item.checked === "boolean";
@@ -209,8 +213,9 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
       const [first, ...rest] = item.children ?? [];
       const head = first?.type === "paragraph" ? first : null;
       const box = checked ? [new docx.TextRun({ text: item.checked ? "☑ " : "☐ " })] : [];
-      out.push(paragraph([...box, ...(head ? inline(head.children ?? []) : [])], frame, { numbering: mark }));
-      appendAll(out, blocks(head ? rest : item.children ?? [], frame, { reference, level }));
+      // Only this line is numbered, and the numbering places it; what follows in the item is indented to its text.
+      out.push(paragraph([...box, ...(head ? inline(head.children ?? []) : [])], { quote: frame.quote }, { numbering: mark }));
+      appendAll(out, blocks(head ? rest : item.children ?? [], { ...frame, item: level }));
     }
     return out;
   }
@@ -228,15 +233,10 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
     const marker = parseCalloutMarker(lead.value);
     if (!marker) return null;
     const rest = lead.value.slice(marker.length);
-    const [titleText = "", ...afterTitle] = rest.split("\n");
-    const titleNodes: Node[] = [];
-    if (titleText) titleNodes.push({ type: "text", value: titleText });
-    const bodyNodes: Node[] = [];
-    let titleOpen = !rest.includes("\n");
-    for (const sibling of first!.children!.slice(1)) {
-      if (titleOpen) { if (sibling.type === "break") titleOpen = false; else titleNodes.push(sibling); } else bodyNodes.push(sibling);
-    }
-    if (afterTitle.join("\n")) bodyNodes.unshift({ type: "text", value: afterTitle.join("\n") });
+    const inlines: Node[] = [...(rest ? [{ type: "text", value: rest }] : []), ...first!.children!.slice(1)];
+    const end = inlines.findIndex((inner) => inner.type === "break"); // the title is the marker's line
+    const titleNodes = end < 0 ? inlines : inlines.slice(0, end);
+    const bodyNodes = end < 0 ? [] : inlines.slice(end + 1);
     const colour = CALLOUT_COLOURS[marker.type] ?? CALLOUT_COLOURS.note!;
     const title = titleNodes.length ? inline(titleNodes, { bold: true }) : [new docx.TextRun({ text: marker.name.charAt(0).toUpperCase() + marker.name.slice(1), bold: true })];
     const children: DocxBlock[] = [new docx.Paragraph({ children: title, style: "CalloutTitle" })];
@@ -276,15 +276,15 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
 
   const fonts = (name: string) => ({ ascii: name, hAnsi: name, cs: name, eastAsia: name });
   const bulletGlyphs = ["•", "◦", "▪"];
-  const levels = (format: "bullet" | "decimal") => Array.from({ length: 9 }, (_, level) => ({
-    level, format: format === "bullet" ? docx.LevelFormat.BULLET : docx.LevelFormat.DECIMAL,
+  const levels = (format: "bullet" | "decimal", start = 1) => Array.from({ length: 9 }, (_, level) => ({
+    level, start, format: format === "bullet" ? docx.LevelFormat.BULLET : docx.LevelFormat.DECIMAL,
     text: format === "bullet" ? bulletGlyphs[level % 3]! : `%${level + 1}.`,
     alignment: docx.AlignmentType.START,
-    style: { paragraph: { indent: { left: 360 + level * 360, hanging: 360 } } },
+    style: { paragraph: { indent: { left: textIndent(level), hanging: 360 } } },
   }));
   const taskLevels = Array.from({ length: 9 }, (_, level) => ({
     level, format: docx.LevelFormat.NONE, text: "", alignment: docx.AlignmentType.START,
-    style: { paragraph: { indent: { left: 360 + level * 360, hanging: 0 } } },
+    style: { paragraph: { indent: { left: textIndent(level), hanging: 0 } } },
   }));
 
   const document = new docx.Document({
@@ -316,7 +316,7 @@ export async function noteExportDocx(snapshot: NoteExportSnapshot, options: Docx
       config: [
         { reference: "bullets", levels: levels("bullet") },
         { reference: "tasks", levels: taskLevels },
-        ...orderedLists.map((reference) => ({ reference, levels: levels("decimal") })),
+        ...orderedLists.map(({ reference, start }) => ({ reference, levels: levels("decimal", start) })),
       ],
     },
     footnotes,

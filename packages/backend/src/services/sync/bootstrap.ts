@@ -32,7 +32,7 @@ import { config } from "../../config.js";
 import { INK_PAGE_ATTRS } from "@onden/markdown";
 import { PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { liveNodeSql } from "../../spine/nodeSql.js";
-import { serverIdentityField } from "../../spine/stamps.js";
+import { serverIdentityField, formerServersField } from "../../spine/stamps.js";
 import { collabEnabled } from "../collabFlag.js";
 import { joinOfferedHere } from "../joinOffers.js";
 
@@ -293,6 +293,7 @@ async function readBootstrap(actor: ActorCtx, workspaceId: string, slimBodies: b
     last_event_id: lastEventId,
     // Which server's event log the positions count in (the sync delta carries the same; frontend lib/answerPositions.ts).
     ...(await serverIdentityField()),
+    ...(await formerServersField(workspaceId)),
     membership_epoch: membershipEpoch,
     server_time: serverTime,
     workspace: ws.rows[0] ? await withLineWords(workspaceId, workspaceWireRow(ws.rows[0])) : ws.rows[0],

@@ -32,6 +32,7 @@ import { SearchOfflineNotice } from "./SearchOfflineNotice";
 import { usePopover, Menu, MenuItem, MenuLabel, MenuSeparator, PaneResizer, SearchField, Pressable, layerClass } from "./ui";
 import type { CreateSheetRequest } from "./CreateSheet";
 import { lazyWithReload } from "../lib/lazyWithReload";
+import OptionalPartBoundary from "./OptionalPartBoundary";
 import SidebarTagTree, { type TagTabTools } from "./SidebarTagTree";
 import { splitTagSections, tagParentIds, TAG_SORT_KEYS } from "../lib/tagTree";
 import { PREFS, getPref, setPref, usePersistedChoice } from "../lib/prefs";
@@ -669,7 +670,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
                   variant="empty"
                   title={t("No notes yet")}
                   description={t("This space is yours — create your first note.")}
-                  actions={<Suspense fallback={null}><NewNoteChoices size="panel" create={create} /></Suspense>}
+                  actions={<OptionalPartBoundary part="NewNoteChoices"><Suspense fallback={null}><NewNoteChoices size="panel" create={create} /></Suspense></OptionalPartBoundary>}
                 />
               );
             }

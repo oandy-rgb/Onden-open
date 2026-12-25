@@ -17,6 +17,10 @@
 // A step through history reads the page's live position first, because the scroll events of what the person did last
 // can be delivered only after the screen has been replaced.
 //
+// The person comes first: once they touch the page, turn the wheel or press a key, nothing here moves it for them;
+// and a note whose text they did that on the way to gets its caret back without the page following it
+// (`caretMayScroll`), until they act again with the text there.
+//
 // Switching lens inside a note (editor ↔ preview) is no history step. Each lens has its own scroller name
 // ("note-edit", "note-preview"), so only the lens an entry was left in is put back.
 import { registerModuleState } from "./moduleState";
@@ -47,8 +51,32 @@ export function clearPageScrollMemory(): void {
   left.clear();
   step = null;
   claimedNote = null;
+  stopAwaitingPerson();
+  movedBeforeText = false;
 }
 registerModuleState({ name: "pageScroll", scope: "ui", clear: () => { clearPageScrollMemory(); shownScreen = null; } });
+
+// ── The person ───────────────────────────────────────────────────────────
+/** Tell `act` each time the person takes hold of the page: a finger, the wheel, a key, a press (a scrollbar's drag
+ *  too). Returns the stop. */
+function onPersonActs(act: () => void): () => void {
+  const events = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+  for (const type of events) window.addEventListener(type, act, { capture: true, passive: true });
+  return () => { for (const type of events) window.removeEventListener(type, act, true); };
+}
+
+/** What stands on screen while a note's text is on its way (components/OverviewEditorHost and PaneEditor mark it). */
+const TEXT_AWAY = "[data-text-away]";
+/** Whether the last thing they did on this screen, they did while the text was still on its way. */
+let movedBeforeText = false;
+let stopAwaitingPerson = () => {};
+
+function awaitPerson(): void {
+  stopAwaitingPerson();
+  movedBeforeText = false;
+  if (typeof window === "undefined") return;
+  stopAwaitingPerson = onPersonActs(() => { movedBeforeText = document.querySelector(TEXT_AWAY) !== null; });
+}
 
 // ── A step through history ───────────────────────────────────────────────
 // "entry": the browser's history went to an entry (popstate: Back, Forward, Alt+←/→, a side button, the phone's
@@ -78,14 +106,17 @@ function remembered(entry: string | null, screen: string, how: HistoryStep): Map
   return null;
 }
 
-// ── Who owns the scroll of a note while it is put back ───────────────────
-// The editor puts its own caret in view when a note opens; after a Back that would undo the restore a
-// moment later. The note whose position was put back is claimed until the next screen.
+// ── Who owns the scroll of a note that opens ─────────────────────────────
+// The editor puts its own caret in view when a note's text arrives. Two things outrank that: a position Back put
+// back (the note is claimed until the next screen), and a person who moved while the text was on its way.
 let claimedNote: string | null = null;
 
-/** Whether a Back or Forward put this note's scroll back: the caret's own scroll-into-view stays out of it. */
-export function scrollClaimedFor(noteId: string): boolean {
-  return claimedNote === noteId;
+/** Asked by the editor when it puts a note's last caret back: may the page scroll to it? No after a Back or Forward
+ *  that put this note's scroll back. No either while the person's last move was made waiting for the text: however
+ *  late it comes (or comes again), only the caret moves. Their next move with the text there ends that, so switching
+ *  view or tab returns to the caret as ever. */
+export function caretMayScroll(noteId: string): boolean {
+  return claimedNote !== noteId && !movedBeforeText;
 }
 
 /**
@@ -96,6 +127,7 @@ export function scrollClaimedFor(noteId: string): boolean {
  */
 export function arriveAtScreen(opts: { entry: string | null; screen: string; noteId: string | null; explicitTarget: boolean }): () => void {
   claimedNote = null;
+  awaitPerson();
   const stepped = step;
   step = null;
   const positions = stepped && Date.now() - stepped.at <= STEP_LAPSE_MS && !opts.explicitTarget ? remembered(opts.entry, opts.screen, stepped.how) : null;
@@ -185,12 +217,12 @@ function restoreWhenTall(targets: readonly (readonly [name: string, y: number])[
   const pending = new Map<string, { y: number; lastSet: number }>(targets.map(([name, y]) => [name, { y, lastSet: -1 }]));
   let frame = 0;
   const started = performance.now();
-  const events = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+  let stopWatchingPerson = () => {};
   const finish = () => {
     pending.clear();
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
-    for (const type of events) window.removeEventListener(type, finish, true);
+    stopWatchingPerson();
   };
   const tick = () => {
     frame = 0;
@@ -210,7 +242,7 @@ function restoreWhenTall(targets: readonly (readonly [name: string, y: number])[
     if (pending.size === 0 || performance.now() - started > timeoutMs) return finish();
     frame = requestAnimationFrame(tick);
   };
-  for (const type of events) window.addEventListener(type, finish, { capture: true, passive: true });
+  stopWatchingPerson = onPersonActs(finish);
   tick();
   return finish;
 }

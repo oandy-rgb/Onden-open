@@ -5,7 +5,7 @@
 import "./helpers/offlineNetwork";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { resetAppState } from "../lib/appStore";
 import { resetOwnerViews } from "../lib/ownerViews";
@@ -18,6 +18,7 @@ const store = vi.hoisted(() => ({ views: [] as Stored[] }));
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: vi.fn(async (path: string) => {
   if (path === "/api/tags/n1/views") return { views: store.views };
   if (path === "/api/nodes/n1/views") return { views: store.views, content_tab_removable: store.views.some((v) => v.layout !== "content" && (v.layout_config as { hidden?: unknown } | undefined)?.hidden !== true) };
+  if (path.startsWith("/api/nodes/n1/versions")) return [];
   return { views: [] };
 }) }));
 // The writers as the server would answer them: the record is stored, and the next read of the views shows it.
@@ -80,6 +81,9 @@ it("opens a tag’s saved table before its member list or readable body, and ret
   expect(screen.getByRole("button", { name: "Edit the description" })).toHaveTextContent("the text");
   expect(screen.queryByDisplayValue(node.title)).toBeNull();
 });
+
+// The editor is the heaviest lazy part there is: loaded here, its cold load does not spend the first test's own time limit.
+beforeAll(() => import("../components/MarkdownEditor"));
 
 describe("hiding and adding 「內容」 with the same note on both sides", () => {
   it("the right side's tab list follows the left's tab row; a right side on 「內容」 moves to the default tab when it is hidden", async () => {

@@ -32,6 +32,8 @@ import type { ActorCtx } from "../types.js";
 import { joinDefaultSpace } from "./helpers/spaceFixtures.js";
 import { withToolAuthority } from "../spine/toolScope.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { putBlob } from "../services/blobs.js";
+import { updateNode } from "../services/nodeUpdate.js";
 
 const DB = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(DB) || /_test\b/.test(DB);
@@ -75,9 +77,12 @@ describe.skipIf(!isTestDb)("dispatcher cascade catch-up (M1)", () => {
     nodeId: string, actor: ActorCtx, label = "node.patch.cascade",
     toolMeta: Record<string, unknown> = actor.tokenScope
       ? { tool_name: "updateNode", token_id: actor.tokenScope.tokenId } : {},
+    saved?: string,
   ): Promise<string> {
+    // the text the save stored: the note's own, unless a test says the note has been written again since
+    const text = saved ?? (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [nodeId])).rows[0]!.markdown;
     const eventId = await event(
-      WS, "NODE_UPDATED", "node", nodeId, { title: "dc trigger" },
+      WS, "NODE_UPDATED", "node", nodeId, { title: "dc trigger", body_hash: await putBlob(text) },
       "user", actor.id, { txMeta: { ui_context: "test.simulated_crash", ...toolMeta } },
     );
     await enqueueCascadeIntent({ workspaceId: WS, nodeId, actor, label, eventId });
@@ -177,7 +182,7 @@ describe.skipIf(!isTestDb)("dispatcher cascade catch-up (M1)", () => {
   it("already-completed cascade (crash between settle and DELETE) → replay is a no-op", async () => {
     const nodeId = await mkNode("done", "finished\n\nstatus:: done");
     const triggerEventId = await event(
-      WS, "NODE_UPDATED", "node", nodeId, { title: "dc trigger" },
+      WS, "NODE_UPDATED", "node", nodeId, { title: "dc trigger", body_hash: await putBlob("finished\n\nstatus:: done") },
       "user", admin.id, { txMeta: { ui_context: "test.simulated_crash" } },
     );
     // Run the cascade to COMPLETION the normal way…
@@ -398,5 +403,57 @@ describe.skipIf(!isTestDb)("dispatcher cascade catch-up (M1)", () => {
 
     await runDispatcherCatchup(); // leave no orphans for later suites
     expect(await intentRows(nodeId)).toBe(0);
+  });
+
+  it("a replay writes only the values its own save's text gave and the note still gives: a later writer's are never written under its name (#3056)", async () => {
+    const a = await mkActor("first writer");
+    const b = await mkActor("later writer");
+    // A saved `theirs`; then B saved the text the note holds now. Neither cascade ran (the process died).
+    const theirs = "[owner:: ann]\n[status:: from-a]\n[gone:: a-only]\n";
+    const now = "[owner:: ann]\n[status:: from-b]\n[extra:: only-b]\n";
+    const nodeId = await mkNode("two writers", now);
+    await mkOrphanedTrigger(nodeId, a, "node.patch.cascade", {}, theirs);
+    await mkOrphanedTrigger(nodeId, b);
+
+    await runDispatcherCatchup();
+    await awaitAllDispatchers();
+
+    const written = (await q<{ key: string; value: string; actor_id: string }>(
+      `SELECT payload->>'key' AS key, payload->>'value' AS value, actor_id FROM domain_events
+        WHERE target_id = $1 AND event_type = 'ATTRIBUTE_SET' ORDER BY payload->>'key'`, [nodeId])).rows;
+    expect(written).toEqual([
+      { key: "extra", value: "only-b", actor_id: b.id },
+      { key: "owner", value: "ann", actor_id: a.id },
+      { key: "status", value: "from-b", actor_id: b.id },
+    ]);
+    expect(await intentRows(nodeId)).toBe(0);
+  });
+
+  it("an intent whose saved text is not known derives nothing and leaves an audit", async () => {
+    const nodeId = await mkNode("no saved text", "status:: done\n");
+    const eventId = await event(WS, "NODE_UPDATED", "node", nodeId, { title: "dc trigger" }, "user", admin.id, { txMeta: { ui_context: "test.simulated_crash" } });
+    // a row an older version left behind: enqueueCascadeIntent no longer makes one for such an event
+    await seedQ(`INSERT INTO dispatcher_pending (event_id, workspace_id, node_id, actor_id, label) VALUES ($1::bigint, $2, $3, $4, 'node.patch.cascade')`,
+      [eventId, WS, nodeId, admin.id]);
+
+    await runDispatcherCatchup();
+    await awaitAllDispatchers();
+
+    expect(await ruleFired(nodeId)).toBe(false);
+    expect(await eventCount(nodeId, "DISPATCHER_FAILED")).toBe(1);
+    expect(await intentRows(nodeId)).toBe(0);
+  });
+
+  it("a save that stores no text enqueues no intent: nothing of it could be replayed, and it must not stand for an older one", async () => {
+    const nodeId = await mkNode("same title", "status:: done\n");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    void queueDispatcher({ workspaceId: WS, nodeId, actorId: admin.id, label: "test.hold" }, () => gate);
+    try {
+      // the same title sent again with a new place among its siblings: an event with no body_hash
+      await updateNode(WS, nodeId, { title: `dc same title ${stamp}`, order_key: "a5" }, { actor: admin });
+      expect(await intentRows(nodeId)).toBe(0);
+    } finally { release(); }
+    await awaitAllDispatchers();
   });
 });

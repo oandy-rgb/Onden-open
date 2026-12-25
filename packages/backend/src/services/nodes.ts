@@ -16,25 +16,40 @@ import { liveNodeSql } from "../spine/nodeSql.js";
 // change, and nodes.ts reaches nodeHooks through attributeChange.ts).
 export { relinkTarget, syncWikilinkEdges } from "./wikilinkEdges.js";
 
+/** Which values of a text this derivation may write. Each rail asks with its own reader, so another text is read the way the derived one is. */
+type MayWrite = (read: (text: string) => Record<string, string>) => (key: string, value: string) => boolean;
+
+/** Only the values `text` gives too: what the note shows by now (syncQueuedNodeAttributes). */
+const givenBy = (text: string): MayWrite => (read) => {
+  const there = read(text);
+  return (key, value) => there[key] === value;
+};
+
+/** Only the values `text` does not give: what a save added to the text stored before it (services/bodySideEffects.ts, a save by a session's token). */
+export const notGivenBy = (text: string): MayWrite => (read) => {
+  const there = read(text);
+  return (key, value) => there[key] !== value;
+};
+
 /** Post-commit derivation is a new authorized write. Recheck after the queue
  * wait, then commit both attribute rails and their events together. The low-level
  * reconcilers below also serve create flows already inside their root mutation.
- * `stillIn`: derive only the values `markdown` gives that this text gives too (syncQueuedNodeAttributes). */
+ * `may`: which of `markdown`'s values are this writer's to derive; without it, all of them. */
 export function syncAuthorizedNodeAttributes(
   workspaceId: string, nodeId: string, markdown: string,
-  authenticated: ActorCtx, causeEventId?: string, stillIn?: string,
+  authenticated: ActorCtx, causeEventId?: string, may?: MayWrite,
 ): Promise<void> {
   return withEventTransaction(workspaceId, async () => {
     const actor = await resolveCurrentActor(authenticated, workspaceId);
     await assertAuthority(actor, { kind: "node", nodeId, op: "write_node" });
-    await syncAttributesAndDispatch(workspaceId, nodeId, markdown, actor, causeEventId, stillIn);
-    await syncFrontmatterAttributes(workspaceId, nodeId, markdown, actor, causeEventId, stillIn);
+    await syncAttributesAndDispatch(workspaceId, nodeId, markdown, actor, causeEventId, may);
+    await syncFrontmatterAttributes(workspaceId, nodeId, markdown, actor, causeEventId, may);
   });
 }
 
 /** The derivation a save queued to run after its commit, as the actor that saved. `saved` is the text that save stored. By the time the queue
- * reaches it the note may have been written again, by someone else or by a session's reply, which derives inside its own save, ahead of the queue
- * (services/bodySideEffects.ts BodyChange). Then this save's actor derives only the values its own text gave and the text the note shows NOW
+ * reaches it the note may have been written again, by someone else or by a session, whose saves derive in their own transaction, ahead of the queue
+ * (services/bodySideEffects.ts). Then this save's actor derives only the values its own text gave and the text the note shows NOW
  * still gives: a value the newer text moved or dropped is not this save's to write any more (the older text would put the old value back over the
  * newer one), and a value only the newer text has was never this actor's text, so it is never written under this actor's name. The newer text's
  * own writer derives those (its queued task or its own transaction; a text that came by sync brings the attributes its writer's node derived).
@@ -45,7 +60,7 @@ export function syncQueuedNodeAttributes(
 ): Promise<void> {
   return withEventTransaction(workspaceId, async () => {
     const now = await shownTextOf(workspaceId, nodeId); // what the note shows now: the text a derivation reads
-    await syncAuthorizedNodeAttributes(workspaceId, nodeId, saved, authenticated, triggerEventId, now === null || now === saved ? undefined : now);
+    await syncAuthorizedNodeAttributes(workspaceId, nodeId, saved, authenticated, triggerEventId, now === null || now === saved ? undefined : givenBy(now));
   });
 }
 
@@ -156,24 +171,34 @@ async function recordDerivedAttributes(
   return { changed };
 }
 
-export async function syncAttributesAndDispatch(
+// Which attributes a note's text gives it, decided here and nowhere else: the two rails below, and bodyAttributes over both.
+// Reserved keys (domain-owned indices) are never a text's to write.
+const userKeys = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([key]) => !isSystemAttr(key)));
+const inlineValues = (markdown: string) => userKeys(extractAttributes(markdown));
+const frontmatterValues = (markdown: string) => userKeys(extractFrontmatterAttributes(markdown) ?? {});
+
+/** Every attribute `markdown` gives, with the rail it came by; frontmatter wins over an inline value of the same key (spine/attributeSource.ts). */
+export function bodyAttributes(markdown: string): Map<string, { value: string; source: "markdown" | "frontmatter" }> {
+  const rail = (values: Record<string, string>, source: "markdown" | "frontmatter") => Object.entries(values).map(([key, value]) => [key, { value, source }] as const);
+  return new Map([...rail(inlineValues(markdown), "markdown"), ...rail(frontmatterValues(markdown), "frontmatter")]);
+}
+
+/** One rail's derivation: what `read` finds in `markdown`, narrowed by `may` (without it, all of it), written as `source`. */
+const deriveRail = (read: (markdown: string) => Record<string, string>, source: "markdown" | "frontmatter") => async (
   workspaceId: string,
   nodeId: string,
   markdown: string,
   actor: ActorCtx,
   causeEventId?: string,
-  stillIn?: string,
-): Promise<{ changed: Array<{ key: string; old: string | null; new: string }> }> {
-  // Reserved `_` keys (`_published`, the task and import indices)
-  // belong to their domains, never to text in a note: as with frontmatter
-  // below and the attribute API, `_published:: true` in a body must not put a
-  // note on the public site.
-  const kept = stillIn === undefined ? null : extractAttributes(stillIn);
-  const next = Object.fromEntries(Object.entries(extractAttributes(markdown)).filter(([key, value]) => !isSystemAttr(key) && (kept === null || kept[key] === value)));
+  may?: MayWrite,
+): Promise<{ changed: Array<{ key: string; old: string | null; new: string }> }> => {
+  const allowed = may?.(read);
+  const next = Object.fromEntries(Object.entries(read(markdown)).filter(([key, value]) => allowed === undefined || allowed(key, value)));
   if (Object.keys(next).length === 0) return { changed: [] };
+  return recordDerivedAttributes(workspaceId, nodeId, next, source, actor, causeEventId);
+};
 
-  return recordDerivedAttributes(workspaceId, nodeId, next, "markdown", actor, causeEventId);
-}
+export const syncAttributesAndDispatch = deriveRail(inlineValues, "markdown");
 
 // W2 P5: extract YAML frontmatter (top-of-doc `---` block) into
 // node_attributes with source='frontmatter'. Parallel to the body-inline
@@ -189,19 +214,4 @@ export async function syncAttributesAndDispatch(
 // in the route handler, so frontmatter takes precedence over body-inline
 // for keys present in both (matches Obsidian, where frontmatter is the
 // authoritative file-level surface).
-export async function syncFrontmatterAttributes(
-  workspaceId: string,
-  nodeId: string,
-  markdown: string,
-  actor: ActorCtx,
-  causeEventId?: string,
-  stillIn?: string,
-): Promise<{ changed: Array<{ key: string; old: string | null; new: string }> }> {
-  const parsed = extractFrontmatterAttributes(markdown);
-  const kept = stillIn === undefined ? null : extractFrontmatterAttributes(stillIn) ?? {};
-  // Internal indices are owned by their domain, never by user-authored YAML.
-  const next = parsed && Object.fromEntries(Object.entries(parsed).filter(([key, value]) => !isSystemAttr(key) && (kept === null || kept[key] === value)));
-  if (next === null || Object.keys(next).length === 0) return { changed: [] };
-
-  return recordDerivedAttributes(workspaceId, nodeId, next, "frontmatter", actor, causeEventId);
-}
+export const syncFrontmatterAttributes = deriveRail(frontmatterValues, "frontmatter");

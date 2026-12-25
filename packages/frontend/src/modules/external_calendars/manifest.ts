@@ -1,6 +1,8 @@
 import type { ModuleDeclaration } from "../types";
 
 const declaration: ModuleDeclaration = {
+  description: "iCal calendars.",
+  blurb: "Show events from elsewhere in the journal and tasks",
   manifest: { adds: [], notes: "", network: null },
 };
 

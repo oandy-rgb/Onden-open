@@ -12,7 +12,8 @@ import { loadServedSite } from "./servedSite.js";
 import { bundleFileSizes, readBundleFiles, ensureSiteBundle } from "./siteBundle.js";
 import { retargetStaticSite } from "./staticSite.js";
 import { cnameFile, staticSiteUrl } from "./cname.js";
-import { limitStaticVideos, oversizeVideoIds } from "./videoLimit.js";
+import { limitStaticFiles, mediaIdOf, oversizeMediaIds } from "./fileLimit.js";
+import { log } from "../../../logger.js";
 
 export async function performPagesPush(payload: { snapshotId: string; workspaceId: string }): Promise<void> {
   // The same site every other surface serves (servedSite.loadServedSite): the
@@ -28,16 +29,18 @@ export async function performPagesPush(payload: { snapshotId: string; workspaceI
   if (!siteUrl) return;
 
   let files: BundleFile[];
+  let liveOrigin: string;
   try {
     const bundle = await ensureSiteBundle({ workspaceId: payload.workspaceId });
-    // A video over the static host's limit stays on the original site (videoLimit.ts).
-    // The size is looked at before any file is read, so a big video never sits in memory.
-    const tooBig = oversizeVideoIds(await bundleFileSizes(bundle));
-    const readFiles = await readBundleFiles(bundle, (path) => path.startsWith("media/") && tooBig.has(path.slice(6)));
-    files = limitStaticVideos(
+    // A file over the static host's limit stays on the original site (fileLimit.ts): sent, it would fail the whole push,
+    // takedowns with it. The size is looked at before any file is read, so a big one never sits in memory.
+    const tooBig = oversizeMediaIds(await bundleFileSizes(bundle));
+    const readFiles = await readBundleFiles(bundle, (path) => tooBig.has(mediaIdOf(path)));
+    files = limitStaticFiles(
       retargetStaticSite({ files: readFiles, facts: bundle.facts }, siteUrl),
       bundle.facts.liveOrigin, tooBig,
     );
+    liveOrigin = bundle.facts.liveOrigin;
   } catch (e) {
     // The renderer being down is a deployment problem; the outbox retries
     // (and eventually buries the job) with this message.
@@ -52,5 +55,8 @@ export async function performPagesPush(payload: { snapshotId: string; workspaceI
 
   // null = no external host configured → no-op (consistent with the backup
   // effects); not a failure to retry.
-  await pushToGitHubPages(files);
+  await pushToGitHubPages(files, (rest, refused) => {
+    log.warn("pages-push", "the host refused media files as too large; they are left off and linked", { count: refused.size });
+    return limitStaticFiles(rest, liveOrigin, refused);
+  });
 }

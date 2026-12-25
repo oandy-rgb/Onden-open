@@ -141,7 +141,8 @@ const pageShape = z.union([
   z.object({ page: z.number().int(), items: z.array(z.unknown()) }).passthrough(),
   z.object({ page: z.number().int(), piece: z.object({}).passthrough() }).passthrough(),
 ]);
-const pushBody = z.object({ ...turnFields, pages: z.array(pageShape), layer: z.string().max(32).optional() }).strict();
+// `more`: further requests of this push follow (spine/pushRequests.ts)
+const pushBody = z.object({ ...turnFields, pages: z.array(pageShape), layer: z.string().max(32).optional(), more: z.boolean().optional() }).strict();
 router.post("/push", bodyLimit({
   maxSize: PEER_PUSH_MAX_BYTES,
   onError: () => { throw pushTooLarge(null); },

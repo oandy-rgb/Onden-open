@@ -39,8 +39,8 @@ export function recordEditorUpdate(noteId: string, changes: ChangeSet, opts: { e
 export function resetEditorChanges(noteId: string): void { logs.delete(noteId); }
 
 /** `carried_anchors`: the anchors of paragraphs the person cut and pasted, or moved as blocks, within the note, at their
- *  places in the new text. Sent as a hint; the server does not read it yet, and finds them by the change and their words
- *  (issue #3234). */
+ *  places in the new text. A hint: the server takes a place only where the saved text has the anchor's words there
+ *  (backend services/blockAnchors/mapping.ts). */
 export type EditorBodyChange = { changes: unknown; device: string; carried_anchors?: Carried[] };
 
 /**

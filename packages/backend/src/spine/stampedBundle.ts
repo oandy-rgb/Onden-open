@@ -192,7 +192,7 @@ export function broughtBound(have: Have, label: string, origin: string): number 
 }
 
 /**
- * Of `keys`, rows of `src` that are not in the table (gone, or never made here), those the reader's scope leaves out by what their key names (snapshotTables.ts
+ * Of `keys`, rows of `src` that are not in the table (gone, or never made here), those the reader's scope leaves out by what they name (snapshotTables.ts
  * `goneOutOfScopeSql`, the one rule the snapshot follows too). Such a row is withheld like one that is there (I5): a position taken off a card of a space the reader is
  * not in must not reach the reader when putting it down did not.
  */
@@ -315,13 +315,13 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
           else if (present.has(key)) {
             if (carriable.has(key)) withhold(own);
           } else if (goneOut.has(key)) {
-            // gone, and its key names a note, space or person this node holds that the reader may not read: withheld as it was while it was there (goneOutOfScope)
+            // gone, and it names a note, space or person this node holds that the reader may not read: withheld as it was while it was there (goneOutOfScope)
             withhold(own);
           } else {
             // a row that is not in the table: gone for good (its tombstone, and keys of its JSON columns its delete had not held), or never made here because it hangs
             // on a note this node does not hold (rule 4.9, dbRows.ts): its stamps travel all the same, so every node holds the same writes. A row that IS in the table and
-            // out of the reader's scope is withheld (above), and so is a gone row whose key names what the reader may not read (goneOutOfScope). A gone row whose scope
-            // only a column outside its key decided (a pointer's target) cannot be judged any more and is sent; a per-space bundle (#1769) must decide its own rule for those.
+            // out of the reader's scope is withheld (above), and so is a gone row that names what the reader may not read (goneOutOfScope). A gone row whose scope
+            // only a column that nothing keeps decided (a subscription's space) cannot be judged any more and is sent; a per-space bundle (#1769) must decide its own rule for those.
             for (const st of own) add({ kind: "life", table: st.label, stamp: st, shredded_key: null });
           }
         }

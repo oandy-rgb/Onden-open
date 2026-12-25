@@ -109,6 +109,7 @@ vi.mock("../services/workspaceId.js", async (original) => {
 
 // Live editing (modules/collab) is mounted only when the server starts with it on: on here, so its routes are swept like every other.
 process.env.ONDEN_REALTIME_COLLAB = "1";
+process.env.ONDEN_PEER_COLLAB = "1";
 const { app } = await import("../app.js");
 const enabled = isTestDatabase();
 const SWEEP_TIMEOUT_MS = 60_000;

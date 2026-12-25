@@ -91,9 +91,9 @@ export function layoutSuggestions(view: SuggestionsView | null, { markdown, canE
       }
       // The server says which paragraph of the note this is now (an accepted place may have rewritten its anchor).
       const anchored = item.place !== undefined ? item.place : { text: item.base_text, occurrence: item.base_occurrence };
-      const index = item.base_text === "" && (item.kind === "insert" || item.kind === "comment") ? -1
-        : anchored === null ? -1 : findParagraph(paragraphs, anchored.text, anchored.occurrence);
-      if (index === -1 && item.base_text !== "") {
+      const atStart = (item.base_text === "" && (item.kind === "insert" || item.kind === "comment")) || anchored?.text === "";
+      const index = atStart || anchored === null ? -1 : findParagraph(paragraphs, anchored.text, anchored.occurrence);
+      if (index === -1 && !atStart && item.base_text !== "") {
         // The paragraph is gone from the text: a comment still reads, a change cannot be applied.
         layout.off.push({ ...common, kind: item.kind, text: item.new_text ?? "", state: item.kind === "comment" ? "open" : "changed" });
         if (item.kind === "comment") layout.actionable++;

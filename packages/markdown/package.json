@@ -75,6 +75,10 @@
       "types": "./src/blockId.ts",
       "default": "./dist/blockId.js"
     },
+    "./replay": {
+      "types": "./src/replay/index.ts",
+      "default": "./dist/replay/index.js"
+    },
     "./task-parse": {
       "types": "./src/taskParse.ts",
       "default": "./dist/taskParse.js"
@@ -107,6 +111,7 @@
     "micromark-extension-gfm-strikethrough": "^2.1.0",
     "micromark-extension-gfm-table": "^2.1.2",
     "micromark-extension-gfm-task-list-item": "^2.1.0",
+    "micromark-util-decode-string": "^2.0.1",
     "patch-package": "^8.0.1",
     "rehype-katex": "^7.0.1",
     "rehype-raw": "^7.0.0",

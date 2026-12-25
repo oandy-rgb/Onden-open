@@ -97,6 +97,9 @@ export type AttributeChange = {
   /** Extra payload fields (which tag default wrote it, …). */
   payload?: Record<string, unknown>;
   triggeredBy?: string;
+  /** Of a removal: the source its stamp names. Left out: the panel's for a person, automation's otherwise. A removal a text decided says a text source
+   *  (spine/attributeSource.ts TEXT_ATTRIBUTE_SOURCES), so that a later choice of a text may write the attribute again. */
+  removedBy?: AttributeWriteSource;
   /** A removal when this node holds no row of the key: the value read is another row's (a task line two devices each made, read as one task:
    *  services/tasksStore.ts), so the removal is written all the same, as a removal stamp of this row, the later write from then on. */
   removeWhatIsShown?: boolean;
@@ -228,7 +231,8 @@ export async function recordAttributeChange(change: AttributeChange): Promise<At
         },
       },
       apply: async ({ eventId }) => {
-        await storeAttributeState(change.actor, workspaceId, nodeId, key, row, { newNote: change.newNote });
+        const removedBy = change.removedBy ?? (isPerson(change.actor) ? PERSON_SOURCE : "dispatcher");
+        await storeAttributeState(change.actor, workspaceId, nodeId, key, row, { newNote: change.newNote, removedBy });
         // A drawing's change is a version of it (spine/noteVersions.ts), checked at commit.
         if (isVersionedInkKey(key)) await recordDrawingVersion(workspaceId, nodeId, key, previous, row, snapshot);
         if (!row) {
@@ -383,8 +387,8 @@ function keepsKeptOff(actor: ActorCtx, key: string, previous: AttributeState | n
   return key === PUBLISHED_KEY && previous?.value === "false" && nextValue === "false" && !isPerson(actor);
 }
 
-/** How a write came: `newNote` = the proof that the note is being made in this write. */
-type AttributeWriteHow = { newNote?: NewNoteProof };
+/** How a write came: `newNote` = the proof that the note is being made in this write; `removedBy` = the source a removal's stamp names. */
+type AttributeWriteHow = { newNote?: NewNoteProof; removedBy?: AttributeWriteSource };
 
 /** Store (or, with null, remove) one node attribute row for any key: the one writer of recordAttributeChange (every set, removal and derived value)
  *  and of an attribute event's restore (services/eventRestore/attributes.ts restoreAttribute). Who may write the key is asked here, so no such path
@@ -392,7 +396,11 @@ type AttributeWriteHow = { newNote?: NewNoteProof };
 export async function storeAttributeState(actor: ActorCtx, workspaceId: string, nodeId: string, key: string, state: AttributeState | null, how: AttributeWriteHow = {}): Promise<void> {
   assertActorMayWriteAttributeKey(actor, nodeId, key, state, how);
   if (state === null) {
+    // read by sync_stamp_attribute_trigger (migration 337), for this delete alone
+    const nameRemoval = (source: string) => sql`SELECT set_config('onden.removal_source', ${source}, true)`.execute(db);
+    await nameRemoval(how.removedBy ?? "");
     await q(`DELETE FROM node_attributes WHERE workspace_id = $1 AND node_id = $2 AND key = $3`, [workspaceId, nodeId, key]);
+    await nameRemoval("");
     return;
   }
   await q(
@@ -407,7 +415,7 @@ export async function storeAttributeState(actor: ActorCtx, workspaceId: string, 
 
 /** The note's attributes of `keys` as stored (value, type, inheritance, source), read in the caller's transaction: for a system job (no actor,
  *  no read policy: the PDF page conversion) or a write whose caller already checked its actor may read the note (history restoreInkVersion),
- *  or a read whose caller did (agentTools/notePagePicture.ts, notePageHint.ts).
+ *  or a read whose caller did (agentTools/notePagePicture.ts, notePageHint.ts, importers/shared/relations.ts).
  *  Here, beside the one writer of an attribute row, so a history writer can read it without importing nodeReads (which imports history). */
 export async function storedAttributesForJob(workspaceId: string, noteId: string, keys: readonly string[]): Promise<Array<{ key: string; value: string; value_type: string; is_inheritable: boolean; source: string }>> {
   return db.selectFrom("node_attributes").select(["key", "value", "value_type", "is_inheritable", "source"])

@@ -114,3 +114,21 @@ describe("findMentionSnippet (unlinked mentions)", () => {
     expect(findMentionSnippet(node({ markdown: "text" }), "  ")).toBeNull();
   });
 });
+
+describe("findMentionSnippet in writing without spaces between words", () => {
+  const found = (markdown: string, title: string) => findMentionSnippet(node({ markdown }), title) !== null;
+
+  it("finds a title inside a Chinese or Japanese sentence", () => {
+    expect(found("今天複習微積分的極限", "微積分")).toBe(true);
+    expect(found("これはノートです", "ノート")).toBe(true);
+    expect(found("コーヒー", "ヒー")).toBe(true); // ー is kana too
+    expect(found("我的Cat很乖", "Cat")).toBe(true); // Chinese beside an English title
+    expect(found("讀了React入門那篇", "React入門")).toBe(true);
+  });
+
+  it("still asks an English word to stand on its own", () => {
+    expect(found("Category", "Cat")).toBe(false);
+    expect(found("讀Category", "Cat")).toBe(false);
+    expect(found("中文Cat2", "Cat")).toBe(false);
+  });
+});

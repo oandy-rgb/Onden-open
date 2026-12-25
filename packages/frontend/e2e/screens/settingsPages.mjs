@@ -19,9 +19,10 @@ export default {
   steps: [
     ["打開資料與備份", async (page, ctx) => { await openSettings(page, ctx); await openPage(page, ctx, "data"); }],
     ["按開完整備份", (page) => openRow(page, "data.full_backup")],
-    ["按開還原這台裝置的副本", async (page) => {
-      await openRow(page, "data.backup_restore");
-      await page.locator('[data-setting-id="data.backup_restore"]').scrollIntoViewIfNeeded();
+    // the browser version has no "restore this device's copy" (settings/registry.tsx: a server's host only)
+    ["按開從備份還原", async (page) => {
+      await openRow(page, "data.full_backup_restore");
+      await page.locator('[data-setting-id="data.full_backup_restore"]').scrollIntoViewIfNeeded();
     }],
     ["打開編輯器工具列", async (page, ctx) => { await openPage(page, ctx, "notes"); await openRow(page, "notes.toolbar"); }],
     ["打開導覽列", async (page, ctx) => { await openPage(page, ctx, "appearance"); await openRow(page, "appearance.navigation"); }],

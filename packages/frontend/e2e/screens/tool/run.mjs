@@ -5,7 +5,8 @@
 //   node e2e/screens/tool/run.mjs --dir <dist folder> --out <folder> <script.mjs>...     (from packages/frontend)
 // A walk fails when a step throws (an element is missing: every action waits at most 10 s), when the screen after a step is
 // the one before it, pixel for pixel within compare.mjs CHANNEL_TOLERANCE (nothing happened, or the wrong screen is being looked at; a step may say why that is right
-// with `{ still: "<reason>" }`), or when the page logs a console error or throws an uncaught exception at any time.
+// with `{ still: "<reason>" }`), or when the page logs a console error or throws an uncaught exception at any time,
+// or when the walk is not over after WALK_LIMIT_MS (a page stuck in a loop answers nothing, and page.evaluate has no limit of its own).
 // Exit 1 when any walk failed (the gate ignores that for "before": a new screen does not exist on main yet).
 // --extra-css <css>: laid over every page after it loads. Only the gate's self-test uses it, as a stand-in for a real change.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -22,6 +23,8 @@ export const WIDTHS = [
   { id: "1440", label: "桌面 1440", width: 1440, height: 900, phone: false },
 ];
 const ACTION_TIMEOUT_MS = 10_000;
+/** The longest one walk may take; a normal one is over in half a minute. */
+const WALK_LIMIT_MS = 180_000;
 /** Where the page's clock starts: 09:00 UTC of the day, or the moment the runs started when that is earlier. Never later than the
  *  real time: the worker stamps notes with the real clock (Playwright replaces only the page's), so a page ahead of it would show
  *  an age that counts down with the real time (「31 分鐘前」, then 「30 分鐘前」) and differ between two walks of one build.
@@ -59,11 +62,10 @@ async function settle(page, { quietMs = 400, maxMs = 6_000 } = {}) {
 const firstLine = (e) => String(e?.message ?? e).split("\n").find((l) => l.trim())?.trim().slice(0, 240) ?? "（沒有訊息）";
 const slug = (name) => name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 40) || "step";
 
-/** Run one script at one width; returns its part of result.json. */
-async function walk(browser, site, script, width, out, extraCss, judge) {
+/** Run one script at one width, filling in `result`, its part of result.json. */
+async function walk(browser, site, script, width, out, extraCss, judge, result) {
   const dir = join(out, script.id, width.id);
   mkdirSync(dir, { recursive: true });
-  const result = { script: script.path, id: script.id, name: script.name, width: width.id, steps: [], problems: [], ok: true, why: null };
   // The page's clock starts at the same moment for before and after (clockStart above, then runs on), so the "now" line
   // of the timeline or a 「N 分鐘前」 does not differ between the two builds only because a minute passed between their runs.
   const { context, page } = await openApp(browser, site, width, { seed: !script.open, beforeLoad: (c) => c.clock.install({ time: CLOCK_START }) });
@@ -128,7 +130,13 @@ async function walk(browser, site, script, width, out, extraCss, judge) {
   else if (failedStep) { result.ok = false; result.why = `第 ${failedStep.i} 步「${failedStep.name}」：${failedStep.why}`; }
   else if (failingProblem) { result.ok = false; result.why = `頁面報錯（${failingProblem.kind === "console" ? "console 錯誤" : "沒接住的例外"}）：${failingProblem.text}`; }
   await context.close();
-  return result;
+}
+
+/** Whether `work` ends within `ms`; what it throws in time is thrown on. */
+async function endsWithin(ms, work) {
+  let timer;
+  const late = new Promise((done) => { timer = setTimeout(() => done(false), ms); });
+  try { return await Promise.race([work.then(() => true), late]); } finally { clearTimeout(timer); }
 }
 
 /** Load a script file: its default export `{ name, open?, steps }`. */
@@ -141,11 +149,11 @@ export async function loadScript(path) {
   return { ...s, path, id: basename(path, ".mjs") };
 }
 
-export async function runScripts({ dir, out, scripts, extraCss = null, log = console.log }) {
+export async function runScripts({ dir, out, scripts, extraCss = null, log = console.log, walkLimitMs = WALK_LIMIT_MS }) {
   mkdirSync(out, { recursive: true });
   const site = await startSite(dir);
-  const browser = await launch();
-  const judge = await browser.newPage(); // a blank page the pictures are compared in (compare.mjs pixelDiff)
+  let browser = await launch();
+  let judge = await browser.newPage(); // a blank page the pictures are compared in (compare.mjs pixelDiff)
   const results = [];
   try {
     for (const path of scripts) {
@@ -156,7 +164,16 @@ export async function runScripts({ dir, out, scripts, extraCss = null, log = con
       }
       for (const width of WIDTHS) {
         const started = Date.now();
-        const r = await walk(browser, site, script, width, out, extraCss, judge);
+        const r = { script: script.path, id: script.id, name: script.name, width: width.id, steps: [], problems: [], ok: true, why: null };
+        const walking = walk(browser, site, script, width, out, extraCss, judge, r);
+        if (!(await endsWithin(walkLimitMs, walking))) {
+          // Closing the browser ends the stuck page and makes the walk left behind throw: its last words are not the result.
+          const steps = [...r.steps];
+          await Promise.all([walking.catch(() => {}), browser.close()]);
+          Object.assign(r, { steps, ok: false, why: `${Math.round(walkLimitMs / 1000)} 秒還沒走完（第 ${steps.length} 步，頁面可能卡死）` });
+          browser = await launch();
+          judge = await browser.newPage();
+        }
         log(`${r.ok ? "ok  " : "FAIL"} ${script.id} @ ${width.label}：${r.steps.length} 張圖，${Math.round((Date.now() - started) / 1000)} 秒${r.why ? ` — ${r.why}` : ""}`);
         results.push(r);
       }

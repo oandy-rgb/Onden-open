@@ -1131,7 +1131,7 @@ export async function applyChangeBundle(workspaceId: string, bundle: ChangeBundl
     const local = await checkBundleAgainstNode(workspaceId, bundle);
     // the texts its notes' heads were written over, before the rows: what follows from them (the shown bodies) finds them (historyLayer.ts THE BASES)
     await storeBases(bundle.history);
-    const report = await mergeBundleItems(workspaceId, bundle.items);
+    const report = await mergeBundleItems(workspaceId, bundle.items, bundle.sender);
     // the versions after the rows (a version of a note this bundle makes finds it), before what this node holds moves: the numbers move only once they are written
     const { heldBack, ...history } = await takeBundleHistory(workspaceId, bundle.history, contentsBroughtBy(bundle.history));
     await takeSeenParents(workspaceId, bundle.seenParents);
@@ -1242,12 +1242,12 @@ async function checkBundleAgainstNode(workspaceId: string, bundle: ChangeBundle)
  *  derived from it (batch 4a: spine/receivedDerivation.ts, before and after the rows), inside the caller's transaction with the merge open (openMerge). So the derivation
  *  of a segment commits with that segment's rows, once: no committed state holds received rows whose derived rows were not worked out, and a process that dies between
  *  segments leaves nothing to derive later. A row the merge or its checks refuse refuses the bundle (the transaction rolls back). */
-async function mergeBundleItems(workspaceId: string, items: readonly BundleItem[]): Promise<RowsReport> {
+async function mergeBundleItems(workspaceId: string, items: readonly BundleItem[], sender: string): Promise<RowsReport> {
   // what follows from the rows written here (spine/receivedDerivation.ts): never rows without it
   const derivation = receivedDerivation();
   if (!derivation) throw noDerivation();
   const prepared = await deriving("what is read before the rows are written", [], () => derivation.before(workspaceId, items));
-  const report = await storeMergedRows(workspaceId, items);
+  const report = await storeMergedRows(workspaceId, items, sender);
   if (report.rejected.length) throw refusalOf(report.rejected);
   // links, paragraph rows, trash and purge, spaces, types, the site, the epoch (batch 4a), once every row of `items` is in, in the same transaction
   await deriving("the finishing step", [], () => derivation.after(prepared, { workspaceId, units: report.events, followedSpaces: report.followedSpaces }));
@@ -1368,6 +1368,16 @@ export async function receiveChangeBundle(workspaceId: string, pages: readonly W
   }
 }
 
+/** What waits of a push of `sender` that came in several requests (spine/pushRequests.ts) is dropped: it starts over, or one of its requests was refused. Nothing of it
+ *  was taken. Left as it is: another bundle, and one this process is taking now. */
+export async function dropUnfinishedPush(workspaceId: string, sender: string): Promise<void> {
+  if (receivingHere.has(workspaceId)) return;
+  await withTransaction(async () => {
+    const held = await lockInboxHeader(workspaceId);
+    if (held?.more && held.state === "receiving" && held.bundle.sender === sender) await clearInbox(INBOX_ACTOR, workspaceId);
+  });
+}
+
 let leftBehind: ((workspaceId: string) => void) | null = null;
 /** Who is told when a bundle this process was taking stopped on a failure that is no refusal (the request is gone; the inbox stays, and the node answers
  *  `peer_busy` until it is taken or given up): the host's runner of the inbox (services/stampedJoin.ts startResumingReceivedChangeBundles registers services/inboxGoOn.ts goOnSoon), which goes on with it
@@ -1419,7 +1429,8 @@ export async function resumeChangeBundles(options: {
     receivingHere.add(workspaceId);
     try {
       const held = await withTransaction(() => lockInboxHeader(workspaceId));
-      const waitForPages = !options.startup && options.feedEnded !== workspaceId;
+      // between two requests of one push no request is taking the inbox, and that is no end of its pages (spine/pushRequests.ts)
+      const waitForPages = !options.startup && (options.feedEnded !== workspaceId || held?.more === true);
       if (waitForPages && held?.state === "receiving" && Date.now() - (held.pageAt ?? 0) < PAGE_WAIT_MS) continue;
       if (held?.node && held.node !== await localNodeId()) throw bundleRefused("inbox_node_changed", "the inbox was planned on another node id (this database was restored): it is given up", 409);
       await planInbox(workspaceId, undefined, options.afterPlanStep);
@@ -1480,14 +1491,14 @@ const isRehearsed = (e: unknown) => e instanceof Error && REHEARSED in e;
  * segment is in). A failure that is no refusal proves nothing either: the real take meets it and counts it. Each rehearsal holds the event lock as long as the
  * segment would (the same bound); the whole takes about twice the segments' time. What it cannot see is in the README of spine/stampedMerge (「接上傳輸前必須完成」).
  */
-async function rehearseSegments(workspaceId: string, segments: readonly BundleItem[][], leans: readonly boolean[], rehearsal?: SegmentOptions["rehearsal"]): Promise<void> {
+async function rehearseSegments(workspaceId: string, sender: string, segments: readonly BundleItem[][], leans: readonly boolean[], rehearsal?: SegmentOptions["rehearsal"]): Promise<void> {
   await rehearsal?.around?.("start");
   for (const [i, items] of segments.entries()) {
     try {
       await withEventTransaction(workspaceId, async () => {
         await openMerge(workspaceId);
         await rehearsal?.before?.(i + 1);
-        await mergeBundleItems(workspaceId, items);
+        await mergeBundleItems(workspaceId, items, sender);
         throw rehearsed();
       });
     } catch (e) {
@@ -1558,7 +1569,7 @@ async function planInbox(workspaceId: string, limits?: SegmentLimits, afterPlanS
       const rejected = await withTransaction(() => checkMergedRows(workspaceId, items));
       if (rejected.length) throw refusalOf(rejected);
     }
-    await rehearseSegments(workspaceId, segments, leans, rehearsal);
+    await rehearseSegments(workspaceId, bundle.sender, segments, leans, rehearsal);
     // the texts its notes' heads were written over, before any segment of rows: what follows from them (the shown bodies) finds them (historyLayer.ts THE BASES;
     // content-addressed blobs: a bundle given up after this leaves only texts the cleanup takes)
     await mine(() => storeBases(bundle.history));
@@ -1631,7 +1642,7 @@ async function takeInbox(workspaceId: string, options: SegmentOptions = {}): Pro
       // the people and AI operators of this segment, checked again against this node as it is now (the plan checked the whole bundle; a row of `actors` here may have
       // changed since); a segment with none costs nothing
       await assertActorsFromTheCentre(workspaceId, { ...held.bundle, items: segment.items, history: [] });
-      const report = await mergeBundleItems(workspaceId, segment.items);
+      const report = await mergeBundleItems(workspaceId, segment.items, held.bundle.sender);
       await clearInbox(INBOX_ACTOR, workspaceId, { kind: "segment", n: segment.n });
       return { done: false as const, n: segment.n, report, history: null };
     }).catch(async (e: unknown) => {

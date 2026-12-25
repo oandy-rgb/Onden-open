@@ -15,8 +15,9 @@
 //   <userData>.node-record.json  這台上次看到的節點編號與編號到第幾號（nodeRenewal.mjs）。刻意放在資料夾**外面**：
 //                    「把整個資料夾放回去」的還原（docs/desktop/README.md）不會把它一起帶回去，才看得出資料倒回去了
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeFileDurable } from "./durableWrite.mjs";
 
 /** @typedef {{ root: string, data: string, pgdata: string, models: string, secretsFile: string, settingsFile: string, versionFile: string, backups: string, updateMarker: string, renewalMarker: string, nodeRecord: string }} DataLayout */
 
@@ -43,13 +44,6 @@ export function ensureDataDirs(layout) {
   mkdirSync(layout.pgdata, { recursive: true, mode: 0o700 });
 }
 
-/** 寫入同資料夾的暫存檔再改名，中途斷電不會留下半個檔。 @param {string} file @param {string} text */
-function writeFileAtomic(file, text) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text, { mode: 0o600 });
-  renameSync(tmp, file);
-}
-
 /**
  * 讀出秘密；第一次啟動時產生並存起來。ONDEN_SECRET_KEY（64 個十六進位字元）加密使用者的 AI 金鑰與外部日曆網址，
  * BETTER_AUTH_SECRET 簽登入 cookie。遺失這個檔 = 已加密的內容讀不回來、要重新登入；備份時要一起帶走。
@@ -67,7 +61,7 @@ export function loadOrCreateSecrets(layout) {
     throw new Error(`${layout.secretsFile} 內容不正確；請從備份還原，或移走它讓 Onden 重新產生（舊的加密內容會讀不回來）`);
   }
   const secrets = { ONDEN_SECRET_KEY: randomBytes(32).toString("hex"), BETTER_AUTH_SECRET: randomBytes(32).toString("hex") };
-  writeFileAtomic(layout.secretsFile, JSON.stringify(secrets, null, 2));
+  writeFileDurable(layout.secretsFile, JSON.stringify(secrets, null, 2));
   return secrets;
 }
 
@@ -83,5 +77,5 @@ export function readSettings(layout) {
 
 /** @param {DataLayout} layout @param {{ webPort?: number }} settings */
 export function writeSettings(layout, settings) {
-  writeFileAtomic(layout.settingsFile, JSON.stringify(settings, null, 2));
+  writeFileDurable(layout.settingsFile, JSON.stringify(settings, null, 2));
 }

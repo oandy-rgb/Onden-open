@@ -357,14 +357,9 @@ describe.skipIf(!isTestDb)("regressions and pinned behaviour (createSuggestions 
     await suggestEdit.handler({ id: nodeId, markdown: doc("alpha 2", "beta"), base_markdown: base }, one);
     expect((await shown(w, nodeId)).map((s) => s.text).sort()).toEqual(["Alpha!", "alpha 2"]);
   });
-  // CURRENT BEHAVIOUR (the owner has not decided; it turns red when the merge changes). services/eventLog/bodyMerge.ts
-  // (mergeChars, "typing inside one line is merged character by character") through acceptSuggestionItems' updateNode
-  // with onConflict "refuse" (services/nodeUpdate.ts:329).
-  // Scenario: the note holds "…version 1"; the agent suggests "…version 10"; the person types "…version 11" on the line;
-  // the person accepts the agent's place.
-  // Seen: the place is accepted (not stale) and the line reads "…version 101": a text neither side wrote, nothing refused.
-  // Found by: PROPS_SEED=3 PROPS_RUNS=500 with the version numbers as plain digits (two sessions, accepting both in turn).
-  it("CURRENT BEHAVIOUR same-line appends: the agent's \"10\" and the person's \"11\" after one \"1\" merge into \"101\"", async () => {
+  // The person typed in the paragraph the agent suggested on: nothing is written there. Merging the two character by
+  // character would read "…version 101", a text neither side wrote.
+  it("same-line appends: the agent's \"10\" over the person's \"11\" is stale, and the person's line stays as typed", async () => {
     const w = await suggestWorld("sess-append");
     const base = doc("Alpha 0", "Alpha 1 version 1");
     const nodeId = await w.note(base);
@@ -372,7 +367,8 @@ describe.skipIf(!isTestDb)("regressions and pinned behaviour (createSuggestions 
     await updateNode(w.ws, nodeId, { markdown: doc("Alpha 0", "Alpha 1 version 11") }, { actor: w.owner });
     const item = (await shown(w, nodeId))[0]!;
     const r = await acceptSuggestionItems(w.ws, { actor: w.owner, suggestionId: item.suggestionId, itemIds: [item.id] });
-    expect(r).toMatchObject({ accepted: [item.id], stale: [] });
-    expect(await w.body(nodeId)).toBe(doc("Alpha 0", "Alpha 1 version 101"));
+    expect(r).toMatchObject({ accepted: [], stale: [item.id] });
+    expect(await w.body(nodeId)).toBe(doc("Alpha 0", "Alpha 1 version 11"));
+    expect((await shown(w, nodeId)).map((s) => s.text)).toEqual(["Alpha 1 version 10"]); // the agent's words are still on the card
   });
 });

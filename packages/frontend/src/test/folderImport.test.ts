@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { compressToBase64 } from "lz-string";
-import { MAX_IMPORT_REQUEST_BYTES, importedMediaKind, mergeImportResults, planImportBatches, uploadFolderImport, type FolderImportFile, type ImportResult } from "../modules/importers/folderImport";
+import { MAX_IMPORT_REQUEST_BYTES, importedMediaKind, mergeImportResults, planImportBatches, readImportText, uploadFolderImport, type FolderImportFile, type ImportResult } from "../modules/importers/folderImport";
 
 const note = (path: string, size = 10): FolderImportFile => ({ path, content: "x".repeat(size) });
 const image = (path: string, size = 10): FolderImportFile => ({ path, base64: "A".repeat(size), kind: "image" });
@@ -112,5 +112,47 @@ describe("media files in a folder import (D91)", () => {
       unresolved_relations: [{ path: "a.md", key: "owner", value: "[[Gone]]" }] };
     const merged = mergeImportResults(first, { imported: 1, skipped: 0, folders: 0, relations_resolved: 1, relations_unresolved: 0, unresolved_relations: [] });
     expect(merged).toMatchObject({ relations_resolved: 3, relations_unresolved: 1, unresolved_relations: [{ path: "a.md", key: "owner" }] });
+  });
+});
+
+describe("readImportText", () => {
+  const file = (bytes: number[], name = "a.md") => new File([new Uint8Array(bytes)], name);
+
+  it("refuses bytes that are not UTF-8 instead of turning them into replacement characters", async () => {
+    expect(await readImportText(file([0xa4, 0xa4, 0xa4, 0xe5]))).toBeNull(); // Big5 「中文」
+    expect(await readImportText(file([0xff, 0xfe, 0x61, 0x00]))).toBeNull(); // UTF-16 with its mark
+  });
+
+  it("keeps a Markdown file's byte order mark, and drops it from other text", async () => {
+    expect(await readImportText(file([0xef, 0xbb, 0xbf, 0x61]))).toBe("\uFEFFa");
+    expect(await readImportText(file([0xef, 0xbb, 0xbf, 0x61], "a.csv"))).toBe("a");
+  });
+});
+
+describe("planImportBatches file count", () => {
+  it("cuts many small files into batches of a bounded number", () => {
+    const files = Array.from({ length: 1000 }, (_, i) => ({ path: `n${i}.md`, content: "x" }));
+    const { batches } = planImportBatches(files);
+    expect(Math.max(...batches.map(batch => batch.length))).toBeLessThanOrEqual(200);
+    expect(batches.flat()).toHaveLength(1000);
+  });
+
+  it("resolves relations in one more pass after the last batch", async () => {
+    const files = [...Array.from({ length: 260 }, (_, i) => note(`b${i}.md`)), note("author.md")];
+    const send = vi.fn(async (body: { files: FolderImportFile[]; relations_later?: true; relations_only?: true }): Promise<ImportResult> => body.relations_only
+      ? { imported: 0, skipped: 0, folders: 0, relations_resolved: 2 }
+      : { imported: body.files.length, skipped: 0, folders: 0, relations_pending: body.files.filter(f => f.path === "b0.md" || f.path === "author.md").map(f => f.path) });
+    const { result } = await uploadFolderImport({ files, source, send });
+    const bodies = send.mock.calls.map(call => call[0]);
+    expect(bodies.map(body => [body.files.length, !!body.relations_later, !!body.relations_only])).toEqual([[200, true, false], [61, true, false], [2, false, true]]);
+    expect(bodies[2]!.files.map(f => f.path)).toEqual(["b0.md", "author.md"]);
+    expect(result).toMatchObject({ imported: 261, relations_resolved: 2 });
+  });
+
+  it("asks for no second pass when the folder goes up as one request", async () => {
+    const send = vi.fn(async (_body: unknown): Promise<ImportResult> => ({ imported: 1, skipped: 0, folders: 0 }));
+    await uploadFolderImport({ files: [note("a.md")], source, send });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![0]).not.toHaveProperty("relations_later");
   });
 });

@@ -30,7 +30,7 @@ export default function PublishLeftOut({ items, online, busy, onChanged, onClose
   const keptOff = items.filter((n) => n.reason !== "hidden" && n.reason !== "space_not_published");
   const inClosedSpace = items.filter((n) => n.reason === "space_not_published" && n.space);
   const closedShared = [...new Map(inClosedSpace.filter((n) => n.space!.kind === "shared").map((n) => [n.space!.id, n.space!])).values()];
-  const mover = usePublishMove(inClosedSpace.map((n) => ({ nodeId: n.node_id, fromSpaceId: n.space!.id })), online, onChanged);
+  const mover = usePublishMove(inClosedSpace.map((n) => ({ nodeId: n.node_id })), online, onChanged);
   const label = (space: NonNullable<LeftOutNote["space"]>) => spaceLabel(space);
 
   const why = (reason: LeftOutNote["reason"]) => reason === "kept_off" ? t("set to stay off the site")
@@ -68,7 +68,7 @@ export default function PublishLeftOut({ items, online, busy, onChanged, onClose
           </li>
         ))}
       </ul>
-      {inClosedSpace.length > 0 && !mover.gain && (
+      {inClosedSpace.length > 0 && !mover.plan && (
         <div className="publish-left-out-actions">
           {mover.destination && (
             <Button disabled={!online || busy || mover.working} onClick={() => void mover.ask()}>
@@ -82,7 +82,7 @@ export default function PublishLeftOut({ items, online, busy, onChanged, onClose
           ))}
         </div>
       )}
-      {mover.gain && <PublishMoveConfirm count={inClosedSpace.length} mover={mover} />}
+      {mover.plan && <PublishMoveConfirm mover={mover} />}
     </section>
     )}
     </>

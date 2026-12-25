@@ -10,11 +10,11 @@
 //   rejectSuggestionItems   a person turns them down; the note is untouched.
 //   suggestionsForNode      what the editor draws.
 //
-// Accepting is a bounded updateNode, never a second write path: the chosen
-// items are applied to the text the agent read (base_markdown) and three-way
-// merged against the note today with onConflict "refuse", so a person's later
-// edits survive and a place they changed too is `stale` (nothing written,
-// said so) rather than overwritten. The writer is the person accepting, under
+// Accepting is a bounded updateNode, never a second write path: a note still
+// as the agent read it takes the chosen items as proposed; one edited since
+// takes each at its place in the note now (aiSuggestionBlocks.judgeOnNote), so
+// a person's later edits survive and a place they changed too is `stale`
+// (nothing written, said so) rather than overwritten. The writer is the person accepting, under
 // their CURRENT rights; the agent only appears as tx_meta.suggested_by, which
 // History uses to count accepted places as part of the AI's run.
 //
@@ -29,7 +29,6 @@
 import { randomUUID } from "node:crypto";
 import { cutToUnits, findParagraph, pairParagraphs, paragraphOccurrence, splitParagraphs } from "@onden/markdown";
 import { sql } from "kysely";
-import { withSavepoint } from "../db.js";
 import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
 import { mutate } from "../spine/mutate.js";
@@ -40,10 +39,10 @@ import { resolveCurrentActor } from "../spine/currentActor.js";
 import { CodedStatusError } from "../statusError.js";
 import { sha256Hex } from "../utils.js";
 import { canReadNode } from "./readPolicy.js";
-import { BodyConflictError, updateNode } from "./nodeUpdate.js";
+import { updateNode } from "./nodeUpdate.js";
 import { replyAnchorFor } from "./agentReplyBlock.js";
 import {
-  applyItems, decodeUnit, MAX_ITEMS, proposeItems, type ItemChange, type ItemDraft,
+  applyItems, decodeUnit, judgeOnNote, MAX_ITEMS, proposeItems, type ItemChange, type ItemDraft,
 } from "./aiSuggestionBlocks.js";
 import type { NoteSuggestion, SuggestionItem, SuggestionItemKind, SuggestionItemStatus } from "@onden/contract";
 import { liveNodeSql } from "../spine/nodeSql.js";
@@ -216,10 +215,18 @@ const decisionPayload = (s: Loaded["suggestion"], ids: string[]) => ({
   ...(s.session_id ? { proposed_by_session_id: s.session_id } : {}),
 });
 
-/** Apply the named pending items (or "all") to the note, as the person `actor`.
- *  All of them in one save first; when that cannot merge, one by one, so the
- *  places that can land do and each place that cannot is `stale`. Nothing is
- *  written for a stale place, and a person without write rights on the note
+type Chosen = ItemChange & { id: string; seq: number };
+
+/** A stored item as a change to the body (title and comment are none). */
+const asChange = (i: { id: string; seq: number; kind: SuggestionItemKind; base_text: string; base_occurrence: number; new_text: string | null }): Chosen[] =>
+  i.kind === "replace" ? [{ id: i.id, seq: i.seq, kind: "replace", baseText: i.base_text, baseOccurrence: i.base_occurrence, newText: i.new_text! }]
+    : i.kind === "insert" ? [{ id: i.id, seq: i.seq, kind: "insert", baseText: i.base_text, baseOccurrence: i.base_occurrence, newText: i.new_text! }]
+    : i.kind === "delete" ? [{ id: i.id, seq: i.seq, kind: "delete", baseText: i.base_text, baseOccurrence: i.base_occurrence }]
+    : [];
+
+/** Apply the named pending items (or "all") to the note, as the person `actor`,
+ *  in one save: the places that can land do, each place the person changed since
+ *  is `stale`. Nothing is written for a stale place, and a person without write rights on the note
  *  gets an AuthorityError with every item still pending. A deleted or moved
  *  note makes the items void (committed, nothing written). */
 export async function acceptSuggestionItems(
@@ -240,87 +247,68 @@ export async function acceptSuggestionItems(
     await claim();
 
     const note = (await liveNode(workspaceId, suggestion.node_id, true))!;
-    type Chosen = ItemChange & { id: string; seq: number };
-    const asChange = (i: { id: string; seq: number; kind: SuggestionItemKind; base_text: string; base_occurrence: number; new_text: string | null }): Chosen[] =>
-      i.kind === "replace" ? [{ id: i.id, seq: i.seq, kind: "replace", baseText: i.base_text, baseOccurrence: i.base_occurrence, newText: i.new_text! }]
-        : i.kind === "insert" ? [{ id: i.id, seq: i.seq, kind: "insert", baseText: i.base_text, baseOccurrence: i.base_occurrence, newText: i.new_text! }]
-        : i.kind === "delete" ? [{ id: i.id, seq: i.seq, kind: "delete", baseText: i.base_text, baseOccurrence: i.base_occurrence }]
-        : [];
-    const body = chosen.flatMap(asChange);
     // What this suggestion already put in the note. The text to write is the agent's text with those places AND the
-    // chosen ones made, so the note's side of the merge sees the same change and what is new lands in the order it
-    // was proposed (two places after one paragraph, one accepted before the other, are not two unordered inserts).
+    // chosen ones made, so what is new lands in the order it was proposed (two places after one paragraph, one accepted
+    // before the other, are not two unordered inserts).
     const earlier: Chosen[] = (await db.selectFrom("ai_edit_suggestion_items")
       .select(["id", "seq", "kind", "base_text", "base_occurrence", "new_text"])
       .where("suggestion_id", "=", suggestion.id).where("status", "=", "accepted").orderBy("seq").execute())
       .flatMap((row) => asChange({ ...row, kind: row.kind as SuggestionItemKind }));
-    const withEarlier = (group: readonly Chosen[]) => [...earlier, ...group].sort((a, b) => a.seq - b.seq);
-    // The merge starts from the text with what was accepted already made: the note's side is then only what the person
-    // wrote since, and ours only what is chosen now. (Against the agent's original text, a place next to an
-    // accepted one is one overlapping change to the merge.)
-    // (Recomputed for each save: when everything at once cannot merge and the places are saved one by one, each one
-    // that landed is an accepted place for the next.)
-    const baseNow = () => (earlier.length > 0 ? applyItems(suggestion.base_markdown, earlier).markdown : suggestion.base_markdown);
+    const body = chosen.flatMap(asChange);
     const title = chosen.filter((i) => i.kind === "title");
-    const comments = chosen.filter((i) => i.kind === "comment");
+    const comments = chosen.filter((i) => i.kind === "comment").map((c) => c.id);
 
     // A place that is not in the text the agent read, or a title someone
-    // renamed since, cannot be located: stale before any merge.
+    // renamed since, cannot be located: stale whatever the note says now.
     const missing = new Set(applyItems(suggestion.base_markdown, body).missing.map((index) => body[index]!.id));
-    const tryBody = body.filter((i) => !missing.has(i.id));
     const tryTitle = title.filter((t) => t.base_text === note.title);
+    let landed = body.filter((i) => !missing.has(i.id));
     result.stale.push(...body.filter((i) => missing.has(i.id)).map((i) => i.id), ...title.filter((t) => t.base_text !== note.title).map((t) => t.id));
 
-    const save = async (group: { body: Chosen[]; title: typeof title }, ack: string[]): Promise<boolean> => {
-      const markdown = group.body.length > 0 ? applyItems(suggestion.base_markdown, withEarlier(group.body)).markdown : undefined;
-      const ids = [...group.body, ...group.title].map((i) => i.id).concat(ack);
+    // A note still as this suggestion left it takes the AI's text itself, byte for byte; an edited one takes each
+    // chosen place where it is now, and a place the person changed is stale.
+    let markdown: string | undefined;
+    if (landed.length > 0) {
+      const judged = judgeOnNote(suggestion.base_markdown, note.markdown, earlier, landed);
+      if (judged.asLeft) markdown = applyItems(suggestion.base_markdown, [...earlier, ...landed].sort((a, b) => a.seq - b.seq)).markdown;
+      else {
+        const gone = new Set(judged.missing.map((index) => landed[index]!.id));
+        result.stale.push(...gone);
+        landed = landed.filter((i) => !gone.has(i.id));
+        if (landed.length > 0) markdown = applyItems(note.markdown, judged.items).markdown;
+      }
+    }
+
+    if (landed.length === 0 && tryTitle.length === 0) { // only the comments riding along are left
+      if (comments.length > 0) await acknowledge(workspaceId, suggestion, comments, actor, result);
+    } else {
+      const ids = [...landed, ...tryTitle].map((i) => i.id).concat(comments);
       // An agent's reply that lands through this suggestion is a block of the note like one it wrote itself: it takes
       // the anchor its session names, so the reply counts as "already in the note" afterwards.
       const reply = markdown !== undefined && suggestion.session_id ? await replyAnchorFor(workspaceId, suggestion.session_id, markdown) : null;
-      try {
-        await withSavepoint(() => updateNode(workspaceId, suggestion.node_id, {
-          ...(markdown !== undefined ? { markdown } : {}),
-          ...(group.title.length > 0 ? { title: group.title[group.title.length - 1]!.new_text! } : {}),
-        }, {
-          actor, onConflict: "refuse",
-          ...(markdown !== undefined ? { baseMarkdown: baseNow() } : {}),
-          ...(reply ? { adoptAnchors: [reply] } : {}),
-          event: {
-            uiContext: "ai.suggestion.accept",
-            txMeta: { suggested_by: { actor_id: suggestion.agent_actor_id, session_id: suggestion.session_id }, suggestion_id: suggestion.id },
-            cascadeLabel: "ai.suggestion.accept.cascade", backupPrefix: "NODE_UPDATED",
-          },
-          within: async ({ nodeId }) => {
-            await mutate({
-              actor, workspaceId, authority: { kind: "cascade" },
-              event: { type: "AI_SUGGESTION_ACCEPTED", targetType: "node", targetId: nodeId, payload: decisionPayload(suggestion, ids) },
-              apply: async ({ eventId: decidedBy }) => settle(ids, "accepted", actor, decidedBy),
-            });
-          },
-        }));
-      } catch (error) {
-        if (error instanceof BodyConflictError) return false;
-        throw error;
-      }
+      // `note` was read under the event and row locks this transaction holds, the same text updateNode replaces:
+      // there is nothing to merge, so no place can conflict there.
+      await updateNode(workspaceId, suggestion.node_id, {
+        ...(markdown !== undefined ? { markdown } : {}),
+        ...(tryTitle.length > 0 ? { title: tryTitle[tryTitle.length - 1]!.new_text! } : {}),
+      }, {
+        actor, onConflict: "refuse",
+        ...(markdown !== undefined ? { baseMarkdown: note.markdown } : {}),
+        ...(reply ? { adoptAnchors: [reply] } : {}),
+        event: {
+          uiContext: "ai.suggestion.accept",
+          txMeta: { suggested_by: { actor_id: suggestion.agent_actor_id, session_id: suggestion.session_id }, suggestion_id: suggestion.id },
+          cascadeLabel: "ai.suggestion.accept.cascade", backupPrefix: "NODE_UPDATED",
+        },
+        within: async ({ nodeId }) => {
+          await mutate({
+            actor, workspaceId, authority: { kind: "cascade" },
+            event: { type: "AI_SUGGESTION_ACCEPTED", targetType: "node", targetId: nodeId, payload: decisionPayload(suggestion, ids) },
+            apply: async ({ eventId: decidedBy }) => settle(ids, "accepted", actor, decidedBy),
+          });
+        },
+      });
       result.accepted.push(...ids);
-      earlier.push(...group.body);
-      return true;
-    };
-
-    const units = tryBody.length + tryTitle.length;
-    if (units > 0) {
-      const all = { body: tryBody, title: tryTitle };
-      if (!(await save(all, comments.map((c) => c.id)))) {
-        // One by one: what can land does. A comment rides on the first save.
-        let ack = comments.map((c) => c.id);
-        for (const one of [...tryBody.map((b) => ({ body: [b], title: [] })), ...tryTitle.map((t) => ({ body: [], title: [t] }))]) {
-          if (await save(one, ack)) ack = [];
-          else result.stale.push(...one.body.map((i) => i.id), ...one.title.map((i) => i.id));
-        }
-        if (ack.length > 0) await acknowledge(workspaceId, suggestion, ack, actor, result);
-      }
-    } else if (comments.length > 0) {
-      await acknowledge(workspaceId, suggestion, comments.map((c) => c.id), actor, result);
     }
     await markStale(result.stale, actor);
     return result;
@@ -411,7 +399,7 @@ export async function suggestionsForNode(
   const items = rows.length === 0 ? [] : (await db.selectFrom("ai_edit_suggestion_items")
     // `::text`: the ids as text, and the order by that text, as the statement always had (same plan).
     .select([sql<string>`suggestion_id::text`.as("suggestion_id"), sql<string>`id::text`.as("id"), "seq", "kind", "base_text", "base_occurrence", "new_text", "status"])
-    .where(sql<boolean>`suggestion_id = ANY(${rows.map((r) => r.id)}::uuid[])`).where(sql<boolean>`status = ANY(${LISTED}::text[])`)
+    .where(sql<boolean>`suggestion_id = ANY(${rows.map((r) => r.id)}::uuid[])`).where(sql<boolean>`status = ANY(${[...LISTED, "accepted"]}::text[])`)
     .orderBy("suggestion_id").orderBy("seq").execute())
     .map((r) => ({ ...r, kind: r.kind as SuggestionItemKind, status: r.status as SuggestionItemStatus }));
   const skills = await skillsBehind(workspaceId, actor, rows.flatMap((r) => (r.session_id ? [r.session_id] : [])));
@@ -422,16 +410,24 @@ export async function suggestionsForNode(
     suggestions: rows.map(({ base_markdown, note_markdown, ...r }) => {
       const before = splitParagraphs(base_markdown), now = splitParagraphs(note_markdown);
       const counterpart = pairParagraphs(before, now);
-      const placeOf = (item: { kind: SuggestionItemKind; base_text: string; base_occurrence: number }): SuggestionItem["place"] => {
+      const mine = items.filter((i) => i.suggestion_id === r.id);
+      const done = mine.filter((i) => i.status === "accepted").flatMap(asChange);
+      const pending = mine.filter((i) => i.status === "pending").flatMap(asChange);
+      const judged = judgeOnNote(base_markdown, note_markdown, done, pending);
+      /** The paragraph of the note each pending change is made at (null: accepting it would say you changed it). */
+      const madeAt = new Map(judged.asLeft ? [] : pending.map((c, index) => [c.id, judged.at[index]!] as const));
+      const placeOf = (item: { id: string; kind: SuggestionItemKind; base_text: string; base_occurrence: number }): SuggestionItem["place"] => {
         if (item.kind === "title" || item.base_text === "") return undefined;
         const at = findParagraph(before, item.base_text, item.base_occurrence);
-        const j = at === -1 ? -1 : counterpart[at]!;
-        return j === -1 ? null : { text: now[j]!.text, occurrence: paragraphOccurrence(now, j) };
+        // A comment changes nothing, so accepting has no say: it stays by the paragraph it is about.
+        const j = madeAt.has(item.id) ? madeAt.get(item.id)! : at === -1 || counterpart[at] === -1 ? null : counterpart[at]!;
+        if (j === null) return null;
+        return j === -1 ? { text: "", occurrence: 0 } : { text: now[j]!.text, occurrence: paragraphOccurrence(now, j) };
       };
       return {
         ...r,
         skill: (r.session_id && skills.get(r.session_id)) || null,
-        items: items.filter((i) => i.suggestion_id === r.id).map(({ suggestion_id: _s, ...item }) => {
+        items: mine.filter((i) => LISTED.includes(i.status)).map(({ suggestion_id: _s, ...item }) => {
           // The stored text of a place carries the separator after it (aiSuggestionBlocks): not part of what is shown.
           const text = item.new_text !== null && (item.kind === "replace" || item.kind === "insert") ? decodeUnit(item.new_text).text : item.new_text;
           const same = item.kind === "replace" && text !== null && text !== item.base_text && splitParagraphs(text)[0]?.norm === splitParagraphs(item.base_text)[0]?.norm;

@@ -31,10 +31,8 @@ export const websiteModule: FrontendModule = {
     // A note is marked for publishing.
     inUse: ({ nodes }) => nodes.some((n) => n.attrs?.[PUBLISHED_ATTR] === "true"),
     title: "Website",
-    description: "Publish the notes of chosen spaces as a website, with pages, layout and design. Asks once before it starts.",
     Icon: Globe,
     group: { id: "publish", order: 2 },
-    blurb: "Publish a space's notes as a website",
   },
   screen: {
     label: "Site", Icon: Globe, Component: lazyWithReload(() => import("./WebsiteScreen")),

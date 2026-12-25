@@ -42,7 +42,7 @@ import { mapModule } from "./map";
 import { isNote } from "@onden/markdown/contract";
 
 export type * from "./types";
-/** Every library module's confirmation text (manifests.ts), fetched when first asked for: only the confirm dialog shows it. */
+/** Every library module's words (manifests.ts), fetched when first asked for. The settings screens, which load on use, import them directly. */
 export const loadModuleDeclarations = () => import("./manifests");
 // The Graph place's screen (core reaches it here, not in modules/graph).
 export { GraphScreen } from "./graph";

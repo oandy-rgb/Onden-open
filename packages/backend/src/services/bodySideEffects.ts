@@ -9,7 +9,7 @@
 
 import { startAfterRequest } from "../backgroundJobs.js";
 import type { ActorCtx } from "../types.js";
-import { relinkTarget, syncAuthorizedNodeAttributes, syncQueuedNodeAttributes } from "./nodes.js";
+import { notGivenBy, relinkTarget, syncAuthorizedNodeAttributes, syncQueuedNodeAttributes } from "./nodes.js";
 import { syncBlockNodes } from "./blockNodes.js";
 import { concurrentTwinAnchors, readUnit } from "../spine/stampedMerge/index.js";
 import { refreshTwinPairs } from "./tasksStore.js";
@@ -28,6 +28,7 @@ import type { AnchorFact } from "../spine/stampedMerge/index.js";
 import { refreshShownBodies, shownBlocksOf } from "./shownBody.js";
 import { versionsBeside } from "../spine/noteConflicts.js";
 import { recordBodyEdits } from "./bodyEdits.js";
+import { attributesFollowText } from "./bodyAttributeHeads.js";
 
 export type BodyChange = {
   workspaceId: string;
@@ -51,7 +52,7 @@ export type BodyChange = {
   /** The text the writer sent, when the server merged it with newer text and stored `markdown` (services/nodeUpdate.ts): the edit log keeps the
    *  writer's edit as it was made. */
   intendedMarkdown?: string;
-  /** The versions whose content `markdown` holds in full, when the save is known to (services/bodyLineage.ts heldVersions). */
+  /** The versions whose content `markdown` holds in full, when the save is known to (services/bodyLineage.ts watchHeldVersions). */
   holdsVersions?: readonly string[];
   /** The server held another text than `baseMarkdown` when it stored this write (services/bodyEdits.ts `overNewer`). */
   overNewer?: boolean;
@@ -70,15 +71,6 @@ export type BodyChange = {
   cascadeLabel: string;
   /** What the backup commit says before the title, e.g. "NODE_UPDATED". */
   backupPrefix: string;
-  /** The text of this save that is its own, to derive its attributes now, in this transaction, instead of after commit. For the one write after which
-   *  the actor's credential is revoked in the same transaction (a session's reply, services/agentSessions.ts finish): the derivation queued after
-   *  commit would ask for the actor again and find the token gone. Done here it is asked under the same event lock, with the actor's current
-   *  authority, before the revocation. What it writes is what services/nodes.ts syncQueuedNodeAttributes writes for an older text, through the same
-   *  function: the values this text gives that the note as stored still gives. The rest of the note (another writer's text, whose derivation may be
-   *  waiting in the note's queue, which this one runs ahead of) is not this actor's to derive; that writer's own turn does it. If it fails the save
-   *  stands and the derivation is queued as usual; with the token gone that queued task cannot succeed, it only leaves the record
-   *  (DISPATCHER_FAILED). Only a session's reply passes it (guard: dupSweep.guard.test.ts). */
-  deriveInTransaction?: string;
 };
 
 /** When a version stands beside the note's stored body: the projection is worked out again, and the text and anchors it shows are returned if they are not the
@@ -144,6 +136,8 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   const shown = await showOverKeptVersions(workspaceId, nodeId);
   if (shown) await deriveFromBody(workspaceId, nodeId, shown.markdown, undefined, shown.anchors);
   const shownBody = shown?.markdown ?? body;
+  // attributes left in two versions follow the text this save settled (in this transaction: a queued derivation writes only a changed value)
+  await attributesFollowText({ workspaceId, noteId: nodeId, actor, causeEventId: eventId });
   // which twin task is read with which (tasksStore.ts refreshTwinPairs): this save may have ended the anchors unit's heads, written a pair down or changed which row
   // the text shows; once its paragraph rows are derived
   await refreshTwinPairs(workspaceId);
@@ -154,9 +148,15 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   // A system job (spine/systemJobs.ts) holds no authority to write attributes, and what it changes in a body
   // (block markers, services/blockMarkerRepair.ts) is not read by attribute derivation: no cascade for it.
   if (systemJobOf(actor)) return;
-  if (change.deriveInTransaction !== undefined) {
+  // A session's token is revoked when the session is over, however it ends (finish, cancel, deadline, a new claim; services/agentSessionStore.ts),
+  // and work queued under a revoked token is dropped. So a save by one derives here, in the save, under the authority it was made with, and leaves
+  // nothing queued. It runs ahead of the note's queue, where an earlier writer's derivation may be waiting: only the values this save added are its
+  // own to derive; the others are their writers' turn. If it fails the save stands and the derivation is queued as for anyone else.
+  if (actor.tokenScope?.sessionId) {
+    // Measured against the stored text alone: a value only the writer's base still had is one this save puts back, so it is this save's.
+    const added = change.previousMarkdown === null ? undefined : notGivenBy(change.previousMarkdown);
     try {
-      await withSavepoint(() => syncAuthorizedNodeAttributes(workspaceId, nodeId, change.deriveInTransaction!, actor, eventId, body));
+      await withSavepoint(() => syncAuthorizedNodeAttributes(workspaceId, nodeId, body, actor, eventId, added));
       return;
     } catch (error) {
       log.warn("bodySideEffects", "attributes not derived inside the save; queued for after commit", { err: error, nodeId, eventId });

@@ -123,6 +123,7 @@ const TEXT_CONTRAST = 13;
 const STRONG_CONTRAST = 10;
 const FINE_STRIDE = 0.001; // the app's text colours land close to their target instead of a step past it
 const LABEL_CONTRAST = 4.7; // the button's label on the button (promise 4.5, a margin for 8-bit rounding)
+const MAX_CONTRAST = 21; // white against black, the most two colours can have
 const BUTTON_TEXT_INK: Oklch = { L: 0.2, C: 0.02, H: 0 };
 
 /** The colours of `accent` in one scheme. `tint` (0..~2.5) scales how much of the
@@ -251,9 +252,14 @@ export function appTokens(accent: string, paper: string, mode: SchemeMode): Reco
     if (dark) return reach(0.76, C * 0.7, H, 7);
     // On light paper a label also sits on its own soft fill, a shade darker than
     // the page: it darkens until it reads there too (danger has its own soft token).
-    let target = 4.8;
-    let colour = reach(lightStart, C, H, target);
-    while (name !== "danger" && contrastLinear(colour, softOf(colour, bg)) < LABEL_CONTRAST) colour = reach(lightStart, C, H, (target += 0.05));
+    // A paper dark enough leaves no lightness that does: the darkest reached is used.
+    let colour = reach(lightStart, C, H, 4.8);
+    if (name === "danger") return colour;
+    for (let target = 4.85; target <= MAX_CONTRAST; target += 0.05) {
+      // Missing its own target on the page means the lightness ran out: a higher one ends at the same colour.
+      if (contrastLinear(colour, softOf(colour, bg)) >= LABEL_CONTRAST || contrastLinear(colour, bg) < target - 0.05) break;
+      colour = reach(lightStart, C, H, target);
+    }
     return colour;
   };
   const raised = step(dark ? 0.025 : 0.03);
@@ -279,3 +285,7 @@ export function appTokens(accent: string, paper: string, mode: SchemeMode): Reco
   } as Record<AppTokenName, Rgb>;
   return Object.fromEntries(Object.entries(colors).map(([k, v]) => [k, toHex(v)])) as Record<AppTokenName, string>;
 }
+
+/** Whether body text reads on the page of these colours (WCAG 4.5). A paper so dark or strong that even the darkest
+ *  ink does not is not a choice to keep: the app and a site's own colours both ask here. */
+export const textReads = (colors: Record<AppTokenName, string>): boolean => contrastRatio(colors.ink, colors.bg) >= 4.5;

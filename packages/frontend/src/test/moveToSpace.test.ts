@@ -13,7 +13,7 @@ import type { MovePreviewNumericEpoch } from "../lib/spaces";
 
 const preview = (id: string, epoch: number): MovePreviewNumericEpoch => ({
   node_id: id, from: { id: "s1", name: "Me", kind: "personal" }, to: { id: "s2", name: "Team", kind: "shared" },
-  notes: 1, gain: [], lose: [], membership_epoch: epoch,
+  notes: 1, moved: [], gain: [], lose: [], membership_epoch: epoch,
 });
 const toasts = () => getAppState().toasts.map((toast) => toast.message);
 

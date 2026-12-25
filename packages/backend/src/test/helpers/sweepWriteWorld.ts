@@ -130,6 +130,9 @@ export type SweepObjects = {
   /** an editor of the owner's open in `note`'s live-editing room (modules/collab: the client id join gave), and one batch of typing made against
    *  the room's first version (JSON of the `updates` list: a word added at the end of the note) */
   collabEditor: string; collabTyping: string;
+  /** an editor the device of `peerJoined` has open in `note`'s room (/api/peer/collab). Only built when asked: a device joins only while the owner is the
+   *  one person */
+  deviceEditor: string;
   /** an edition of the workspace's site that is no longer the live one (only such an edition can be deleted) */
   edition: string;
   /** signing an AI program in (services/aiSignIn.ts): a registered program, a request of its waiting for the owner, and the refresh secret of a connection */
@@ -159,7 +162,7 @@ const NEEDS: Partial<Record<keyof SweepObjects, Array<keyof SweepObjects>>> = {
   pointer: ["child", "otherNote"], reviewNote: [], fnTag: ["moduleTag"], handle: ["agent"], agent: ["note"], aiNote: ["space", "agent"], deleteEvent: ["trashed"], placedTask: ["note"], focus: ["task"], article: ["feed"],
   temporarySession: ["space"], openSessionTicket: ["space"], session: ["aiNote"], endedSession: ["aiNote"], suggestion: ["session"], agentNote: ["aiNote"], agentEvent: ["agentNote"], agentRun: ["agentEvent"],
   approval: ["agent"], deadEffect: ["deadKind"], conflictEvent: ["note"], upload: ["backupZipBase64"], rewindId: ["rewindNote"], inkEvent: ["note"], block: ["moduleTag"], blockNote: ["block"], blockNoteHash: ["block"], blockAt: ["block"],
-  collabEditor: ["note"], collabTyping: ["note"], connectRequest: ["oauthClient"], oauthRefresh: ["oauthClient", "agent"], peerCode: ["peerRequest"], peerSecret: ["peerAdded"], peerCut: ["peerCredential"], peerHave: ["peerJoined"], peerPages: ["peerJoined"], mediaBytes: ["media"],
+  collabEditor: ["note"], collabTyping: ["note"], deviceEditor: ["note", "peerJoined"], connectRequest: ["oauthClient"], oauthRefresh: ["oauthClient", "agent"], peerCode: ["peerRequest"], peerSecret: ["peerAdded"], peerCut: ["peerCredential"], peerHave: ["peerJoined"], peerPages: ["peerJoined"], mediaBytes: ["media"],
 };
 
 const collect = async (stream: NodeJS.ReadableStream): Promise<Buffer> => {
@@ -217,7 +220,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     oauthClient: "", connectRequest: "", oauthRefresh: "",
     peerRequest: "", peerCode: "", admitTicket: "", peerAdded: "", peerSecret: "", peerCredential: "", peerCut: "",
     peerJoined: "", peerHave: "", peerPages: "", peerDevice: "", dayRescue: "", rescue: id("rescue"),
-    collabEditor: "", collabTyping: "", edition: "",
+    collabEditor: "", collabTyping: "", deviceEditor: "", edition: "",
   };
   // an earlier build's stand-in join (historyArriving, below) would make this workspace a device for every write that follows: only the build that asks for it has it
   await q(`DELETE FROM sync_join WHERE workspace_id = $1 AND source_node = $2`, [ws, HISTORY_STAND_IN_SOURCE]);
@@ -515,6 +518,15 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
   // last: a live-editing room open on `note` reacts to what commits while it is open (a save, a permission change), so nothing above is built with one
   // open, least of all what moves this process to another node's database (rescueFromNode)
   if (need.has("collabEditor")) o.collabEditor = (await collabRooms.join(actor, ws, o.note, () => {})).client_id;
+  if (need.has("deviceEditor")) {
+    const node = (await q<{ peer_node: string }>(`SELECT peer_node FROM sync_peers WHERE workspace_id = $1 AND credential_hash = $2`,
+      [ws, createHash("sha256").update(o.peerJoined).digest("hex")])).rows[0]!.peer_node;
+    // in a workspace with more than its owner (the sweep's C by the mixed pass) no device comes in: its requests are refused before an editor is looked at
+    o.deviceEditor = await collabRooms.join({ ...actor, peerNode: node }, ws, o.note, () => {}).then((joined) => joined.client_id, (error: unknown) => {
+      if ((error as { code?: string }).code !== "peer_assumption_members") throw error;
+      return "c0-none";
+    });
+  }
   if (need.has("collabTyping")) {
     const body = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [o.note])).rows[0]!.markdown;
     o.collabTyping = JSON.stringify([{ changes: ChangeSet.of({ from: body.length, insert: " typed" }, body.length).toJSON() }]);

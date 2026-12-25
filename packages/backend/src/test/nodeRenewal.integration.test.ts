@@ -16,7 +16,7 @@ import { migrate, q } from "../db.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
 import { HISTORY_LABEL, bundleOf, haveOfAll } from "../spine/stampedBundle.js";
 import { snapshotSourceNode } from "../services/stampedSnapshot.js";
-import { localNodeId, serverIdentityField } from "../spine/stamps.js";
+import { formerServersField, localNodeId, wasServerBeforeRestore, serverIdentityField } from "../spine/stamps.js";
 import { ensureOwnNodeId, forgetNodeId } from "../browser/nodeIdentity.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, exportAs, fillFrom, openNode, snapshotApp, type SourceWorld } from "./helpers/stampedWorld.js";
@@ -390,8 +390,31 @@ describe.skipIf(!isTestDb)("the server's identity as another node or a client se
     expect(before.server_id).toBeTruthy();
     expect(after.server_id).toBeTruthy();
     expect(after.server_id).not.toBe(before.server_id);
+    const current = await onNode(node, () => serverIdentityField());
     // The same id always gives the same value.
-    expect(await onNode(node, () => serverIdentityField())).toEqual(after);
+    expect(await onNode(node, () => serverIdentityField())).toEqual(current);
+  }, 120_000);
+
+  it("names each identity it was, each with the database time its own backup ends, whatever a clock ahead of this one says", async () => {
+    const { a, na } = await server(17, { beforeJoin: 3 });
+    const workspace = a.ws;
+    const restored = await copyOf("a-restored", await copyOf("a-backup", na));
+    const restoreOnce = async () => {
+      const [{ last }] = await rows(restored, `SELECT max(created_at) AS last FROM domain_events WHERE workspace_id = $1`, [workspace]) as [{ last: Date }];
+      const { server_id } = await onNode(restored, () => serverIdentityField());
+      await rows(restored, `UPDATE sync_clock SET hlc_wall = hlc_wall + 300000`); // five minutes ahead, as after another node's writes
+      await renew(restored);
+      return { server_id: server_id!, through: new Date(last).toISOString() };
+    };
+    const first = await restoreOnce();
+    await writeFor(peerAt(a, restored, "A restored"), makeRng(fixedCase(18, HAND)), 4);
+    const second = await restoreOnce();
+    const former = (await onNode(restored, () => formerServersField(workspace))).former_servers!;
+    expect(former).toHaveLength(2);
+    expect(former).toEqual(expect.arrayContaining([first, second]));
+    expect(Date.parse(second.through)).toBeGreaterThan(Date.parse(first.through));
+    expect(await onNode(restored, () => wasServerBeforeRestore(first.server_id))).toBe(true);
+    expect(await onNode(restored, () => wasServerBeforeRestore("never-was"))).toBe(false);
   }, 120_000);
 
   it("a browser copy made before migration 213: its boot's migrate() brings sync_take_node_id() first, and only then does the copy take its own id", async () => {

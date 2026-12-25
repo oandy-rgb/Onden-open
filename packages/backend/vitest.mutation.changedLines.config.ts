@@ -17,6 +17,7 @@ export default defineConfig({
     testTimeout: 120_000,
     include: [
       // stamped merge pure core (unit, store, body, rows, anchorUnit, rules/**)
+      "src/test/stampedScope.test.ts",
       "src/test/stampedMerge.test.ts",
       "src/test/stampedMergeAlgebra.test.ts",
       "src/test/stampedMergeFindings.test.ts",
@@ -58,6 +59,8 @@ export default defineConfig({
       "src/test/eventRestore.test.ts",
       "src/test/guards/bodyMergeRuleGate.guard.test.ts",
       "src/test/properties/bodyMergeProvenance.property.test.ts",
+      // where a received attribute's value came from
+      "src/test/receivedSource.test.ts",
       // AI suggestion blocks
       "src/test/aiSuggestionBlocks.test.ts",
       "src/test/properties/aiSuggestionApply.property.test.ts",

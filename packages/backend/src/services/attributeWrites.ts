@@ -10,6 +10,8 @@
 // stored meanwhile (@onden/markdown/ink mergeInk), so an offline tablet's
 // replay keeps the laptop's strokes. Only an item both sides changed is
 // recorded as an ATTRIBUTE_CONFLICT.
+// The text the app read from a PDF (isPdfTextAttr) never is: no person can
+// decide it, and the ATTRIBUTE_SET event keeps the replaced value.
 //
 // The text boxes on a page (page_text) and the pictures on it (page_images)
 // merge the same way, per box / per picture (@onden/markdown/page-text
@@ -43,7 +45,7 @@ import { readInkValue } from "./inkChunks.js";
 
 import { INK_PAGE_ATTRS, type AttributeValueType } from "@onden/markdown";
 import { SCHEDULE_ATTR, mergeNoteSchedule, revertNoteScheduleConflicts, type ScheduleConflict } from "@onden/markdown/note-schedule";
-import { NOTE_PAGES_ATTR } from "@onden/markdown/contract";
+import { NOTE_PAGES_ATTR, isPdfTextAttr } from "@onden/markdown/contract";
 import { decodeNotePages, mergeNotePages } from "@onden/markdown/note-pages";
 import { inkConflictLosers, mergeInkHeads, revertInkConflicts, type InkMergeConflict } from "@onden/markdown/ink";
 import { mergePageImages, revertPageImagesConflicts, type PageImagesConflict } from "@onden/markdown/page-images";
@@ -248,7 +250,7 @@ export async function setNodeAttribute(input: {
           ? (mergeConflicts?.items.length ?? 0) > 0
           : client_edit_age_ms !== undefined && !!updatedAt
             && Math.max(previousStampWall ?? 0, new Date(updatedAt).getTime()) - ((await currentStampWall(workspaceId) ?? Date.now()) - client_edit_age_ms) > 500;
-        if (previous && row && updatedAt && overlooked) {
+        if (previous && row && updatedAt && overlooked && !isPdfTextAttr(key)) {
           const seen = client_updated_at ?? "";
           conflict = {
             previous_value: previous.value, server_updated_at: updatedAt, client_updated_at: seen,

@@ -19,11 +19,8 @@ export const aiModule: FrontendModule = {
   noteFunctionRows: () => import("./noteFunctionRows"),
   library: {
     title: "AI",
-    description: "Let an AI help with your notes: ask it from a note, hand it selected text, and decide on its suggestions. Roles, keys and history are kept when you turn it off. Asks once before it starts.",
     Icon: Bot,
     group: { id: "ai", order: 1 },
-    blurb: "Ask AI from a note; you decide what to keep",
-    blurbOff: "Off. Roles, connections and history are kept",
     settingsTab: "ai",
   },
 };

@@ -181,6 +181,8 @@ describe.runIf(isTestDb)("a change bundle taken in segments ends as taking it in
   it("a bundle whose pages did not all arrive when the process died is given up at the next start: nothing of it was taken, and the whole bundle is taken after", async () => {
     const { a, b } = await twoPeers();
     await writeFor(a, freshRng(), 20, { weights: ALL_TABLES });
+    // Two notes each past the page budget, so the bundle has pages to lose whatever the random writes made: a seed that draws no `create` can leave them next to nothing.
+    await onNode(a.node, async () => { for (let i = 0; i < 2; i++) await a.call("POST", "/api/nodes", { id: randomUUID(), title: `long ${i}`, markdown: "x".repeat(3_000), space_id: a.space }); });
     const pages = await pagesFor(a, b, 3_000);
     expect(pages.length).toBeGreaterThan(1);
     const before = await copyOf(b, "b-before");

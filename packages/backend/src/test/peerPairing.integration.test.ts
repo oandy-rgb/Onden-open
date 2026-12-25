@@ -251,6 +251,20 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
     });
   });
 
+  /** The tests of the block it is called in run in a workspace whose owner is its only person: with another one, no snapshot is handed out (A2). */
+  function ownerAlone(label: string) {
+    let shared: { w: World; ws: string };
+    beforeAll(async () => {
+      shared = { w, ws: ownWorkspace };
+      const ws = await newWorkspace(label);
+      const alone = await newPerson(ws, "Owner");
+      await setWorkspaceOwner(ws, alone.id);
+      w = { ws, owner: alone, member: null as unknown as World["member"], spaceA: await makeSpace(ws, "space A", [{ id: alone.id, permission: "edit" }]), spaceB: "" };
+      ownWorkspace = ws;
+    });
+    afterAll(() => { w = shared.w; ownWorkspace = shared.ws; });
+  }
+
   describe("asking", () => {
     it("a request names a node, a kind, a name and the hash of a secret; anything else is refused and nothing is written", async () => {
       const before = await pairingState();
@@ -449,6 +463,8 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
   });
 
   describe("collecting", () => {
+    ownerAlone("collecting-alone");
+
     it("a photographed QR code (the request id without S) collects nothing, before or after the confirmation; nothing changes", async () => {
       const device = await askToPair();
       let before = await pairingState();
@@ -541,6 +557,49 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
   });
 
   describe("joining", () => {
+    ownerAlone("joining-alone");
+
+    const arrivals = [
+      ["another person", () => newPerson(ownWorkspace, "Friend").then((p) => p.id)],
+      ["an unclaimed invitation", async () => (await q<{ id: string }>(`INSERT INTO actors (workspace_id, name, type, invite_email) VALUES ($1, 'Invited', 'human', $2) RETURNING id::text`, [ownWorkspace, `${randomUUID()}@example.test`])).rows[0]!.id],
+    ] as const;
+    /** Removed, and the owner put in what they leave behind, which would otherwise stop the snapshot under A1. */
+    const leave = async (id: string) => {
+      await removeActor(w.owner.ctx, id);
+      await q(`INSERT INTO space_members (space_id, actor_id, permission) SELECT s.id, $2, 'edit' FROM spaces s
+               WHERE s.workspace_id = $1 AND s.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id)`, [ownWorkspace, w.owner.id]);
+    };
+
+    it.each(arrivals)("A2: %s is refused with the exchange's code (peer_assumption_members); nothing is read or changed", async (_who, arrive) => {
+      const device = await addedDevice();
+      const id = await arrive();
+      try {
+        const before = await pairingState();
+        const res = await readSnapshot(device.credential);
+        expect([res.status, res.json?.error]).toEqual([409, "peer_assumption_members"]);
+        expect(res.lines.some((l) => l.kind === "page" || l.kind === "hello")).toBe(false);
+        expect(await pairingState()).toEqual(before);
+      } finally {
+        await leave(id);
+      }
+      expect((await readSnapshot(device.credential)).lines.at(-1)?.kind).toBe("manifest");
+    });
+
+    it("A2 inside the read: a person who arrives after the first check and before the first row is refused and no page leaves", async () => {
+      const device = await addedDevice();
+      let id = "";
+      snapshotGap.afterSpend = async () => { id = await arrivals[0][1](); };
+      try {
+        const res = await readSnapshot(device.credential);
+        expect(id, "the gap ran: the person came after the first check").not.toBe("");
+        expect([res.status, res.json?.error]).toEqual([409, "peer_assumption_members"]);
+        expect(res.lines.some((l) => l.kind === "page" || l.kind === "hello")).toBe(false);
+      } finally {
+        snapshotGap.afterSpend = null;
+        if (id) await leave(id);
+      }
+    });
+
     it("a device reads the snapshot until it says it joined, at the cut it was handed and no other; after that the snapshot and joined are refused; refusals change nothing", async () => {
       const device = await addedDevice();
       const first = await readSnapshot(device.credential);
@@ -575,7 +634,7 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
 
     it("A1: a space the owner does not read is refused with the exchange's code (peer_assumption_scope), naming the space; nothing is read or changed", async () => {
       const device = await addedDevice();
-      const hidden = await makeSpace(ownWorkspace, "the member's own room", [{ id: w.member.id, permission: "edit" }]);
+      const hidden = await makeSpace(ownWorkspace, "a room nobody is in", []);
       try {
         const before = await pairingState();
         const res = await readSnapshot(device.credential);
@@ -591,7 +650,7 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
     it("A1 inside the read: a space the owner does not read, made after the first check and before the first row, is refused (peer_assumption_scope) and no page leaves", async () => {
       const device = await addedDevice();
       let hidden = "";
-      snapshotGap.afterSpend = async () => { hidden = await makeSpace(ownWorkspace, "made between the two checks", [{ id: w.member.id, permission: "edit" }]); };
+      snapshotGap.afterSpend = async () => { hidden = await makeSpace(ownWorkspace, "made between the two checks", []); };
       try {
         const res = await readSnapshot(device.credential);
         expect(hidden, "the gap ran: the space was made after the first check").not.toBe("");

@@ -40,10 +40,8 @@ export const rssModule: FrontendModule = {
     // 145), so the count comes from the reader's shared feed list (useRssSourceCount).
     inUse: ({ subscriptions }) => (subscriptions ?? 0) > 0,
     title: "Reading",
-    description: "Subscribe to sites and blogs, read new articles, and save the ones worth keeping as notes. Asks once before it starts.",
     Icon: Rss,
     group: { id: "reading", order: 1 },
-    blurb: "Follow sites and read new articles",
   },
   readingSections: [
     { id: "rss", label: "RSS", Icon: Rss, order: 10, Component: lazyWithReload(() => import("./RssScreen")), Badge: RssNavIndicator },

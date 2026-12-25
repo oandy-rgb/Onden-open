@@ -19,6 +19,7 @@ import { folderNoteFile, parentFolderOf } from "../../../services/vaultPath.js";
 import { prepareImportedImages, isImportedMediaPath } from "../shared/images.js";
 import { resolveImportedRelations } from "../shared/relations.js";
 import { importNotionDatabases } from "../notion/database.js";
+import { canReadNode } from "../../../services/readPolicy.js";
 import { isImportRefusal } from "../../../services/importRefusal.js";
 import { importTaskLists } from "../markdown/taskLists.js";
 import { NODE_TITLE_MAX, VIEW_NAME_MAX, checklistLine, fenceScanner } from "@onden/markdown";
@@ -84,6 +85,9 @@ export const obsidianImportSchema = z.object({
   // Earlier batches' `image_urls` (modules/importers/shared/images.ts), when one folder
   // import is sent as several requests.
   uploaded_images:z.record(z.string(),z.string().nullable()).refine(map => Object.keys(map).length <= 10_000).optional(),
+  // Relations of a folder sent as several requests (shared/relations.ts): `relations_later` on each of them,
+  // then one pass of `relations_only` over the files their `relations_pending` named (nothing is imported).
+  relations_later:z.boolean().optional(),relations_only:z.boolean().optional(),
 }).superRefine((input,ctx) => {
   if (input.upsert && !input.source) ctx.addIssue({code:"custom",path:["source"],message:"Choose an import source before updating notes"});
   const paths = new Set<string>();
@@ -115,7 +119,11 @@ async function importFiles(authenticated: ActorCtx | null, readInput: () => Prom
   const input = await readInput();
   const { upsert } = input;
   const source = input.source ?? { id:randomUUID(),name:"Imported files" };
-  const files = input.files.map(file => ({...file,path:importPath(file.path)!}));
+  // A byte order mark is taken off every text file here, so nothing that reads the file sees it; the note records it.
+  const files = input.files.map(file => "content" in file && file.content.startsWith("\uFEFF")
+    ? {...file,path:importPath(file.path)!,content:file.content.slice(1),bom:true}
+    : {...file,path:importPath(file.path)!});
+  if (input.relations_only) return linkRelations(actor, workspaceId, source, files);
 
   const media = await prepareImportedImages({ actor, workspaceId,
     files: files.filter(file => "base64" in file || isImportedMediaPath(file.path)),
@@ -138,7 +146,7 @@ async function importFiles(authenticated: ActorCtx | null, readInput: () => Prom
   }
 
   // ── Phase 2: markdown notes ───────────────────────────────────────────────
-  const mdFiles = files.filter((f) => "content" in f && isMarkdownPath(f.path)) as Array<{ path: string; content: string }>;
+  const mdFiles = files.filter((f) => "content" in f && isMarkdownPath(f.path)) as Array<{ path: string; content: string; bom?: boolean }>;
 
   // Each Markdown note commits independently. Known conflicts are reported;
   // unknown storage errors stop this request without undoing earlier commits.
@@ -159,6 +167,7 @@ async function importFiles(authenticated: ActorCtx | null, readInput: () => Prom
   // Titles cut to the note cap (services/noteSize.ts): a note's file name or
   // frontmatter title (path), a database row's title cell (path + row).
   const titlesTruncated: Array<{ path: string; row?: number }> = [];
+  const tagsSkipped: Array<{ path: string; tags: string[] }> = [];
   let consumedMdPaths = new Set<string>();
   let ambiguousDateColumns: Array<{ path: string; column: string }> = [];
   if (csvFilesAll.length > 0) {
@@ -202,18 +211,18 @@ async function importFiles(authenticated: ActorCtx | null, readInput: () => Prom
   for (const path of databasesSkipped) { skipped++; conflicts.push({ path, reason: "database_unavailable" }); }
   for (const conflict of taskLists.conflicts) { skipped++; conflicts.push(conflict); }
   titlesTruncated.push(...taskLists.titlesTruncated);
-  const written: Array<{ path: string; nodeId: string; content: string }> = [];
+  const written: Array<{ path: string; nodeId: string; content: string; unchanged?: boolean }> = [];
   const importFile = async (file: (typeof looseMarkdown)[number], parentId: string | null) => {
     const content = media.rewrite(file.content,file.path);
     const result = await importMarkdownNote({ actor,workspaceId,source,reuse:upsert,parentId,
-      file: { path:file.path,content,drawing:importedDrawing(file, media.urlFor) } });
+      file: { path:file.path,content,bom:file.bom,drawing:importedDrawing(file, media.urlFor) } });
     if (result.status === "refused") { skipped++; conflicts.push({ path:file.path,reason:result.reason }); }
-    else if (result.status === "unchanged") unchanged++;
     else {
-      if (result.status === "imported") imported++; else updated++;
-      written.push({ path:file.path,nodeId:result.nodeId,content });
+      if (result.status === "imported") imported++; else if (result.status === "updated") updated++; else unchanged++;
+      written.push({ path:file.path,nodeId:result.nodeId,content,unchanged:result.status === "unchanged" });
     }
     if (result.status !== "refused" && result.titleTruncated) titlesTruncated.push({ path:file.path });
+    if (result.status !== "refused" && result.tagsSkipped) tagsSkipped.push({ path:file.path,tags:result.tagsSkipped });
     return result;
   };
 
@@ -248,13 +257,14 @@ async function importFiles(authenticated: ActorCtx | null, readInput: () => Prom
   }
   // Relation links ([[Title]] in an Onden export) resolve once every note of
   // this request exists, so a link to a note later in the folder is found.
+  const relations = await resolveImportedRelations({ actor,workspaceId,notes:written,later:input.relations_later });
   const checkboxes = { plain: 0, dated: 0 };
-  for (const { content } of written) {
+  for (const { content, unchanged: same } of written) {
+    if (same) continue;
     const found = plainCheckboxLines(content);
     checkboxes.plain += found.plain;
     checkboxes.dated += found.dated;
   }
-  const relations = await resolveImportedRelations({ actor,workspaceId,notes:written });
 
   return {
     source,
@@ -266,6 +276,8 @@ async function importFiles(authenticated: ActorCtx | null, readInput: () => Prom
     tasks_imported: taskLists.imported,
     skipped,
     titles_truncated: titlesTruncated,
+    // Tag names no tag can have, kept in the note's `unimported_tags` property instead.
+    tags_skipped: tagsSkipped,
     // Tasks that came in without a field that failed the task rules (path + field names).
     task_fields_dropped: taskLists.fieldsDropped,
     ambiguous_date_columns: ambiguousDateColumns,
@@ -283,6 +295,8 @@ async function importFiles(authenticated: ActorCtx | null, readInput: () => Prom
     relations_resolved: relations.resolved,
     relations_unresolved: relations.unresolved.length,
     unresolved_relations: relations.unresolved,
+    // The files to send again with `relations_only`, under the paths the client sent.
+    relations_pending: relations.pending.map(path => input.files.find(file => importPath(file.path) === path)!.path),
     skipped_images: media.skippedFiles,
     // Pass back as `uploaded_images` in the next batch of the same import.
     image_urls: media.urls,
@@ -297,4 +311,20 @@ async function importFiles(authenticated: ActorCtx | null, readInput: () => Prom
     checkboxes_with_dates: checkboxes.dated,
     unsupported_exts: [...unsupportedExts].sort(),
   };
+}
+
+/** The last pass of a folder sent as several requests: link the relations of files imported by the earlier ones. */
+async function linkRelations(actor: ActorCtx, workspaceId: string, source: { id: string; name: string },
+  files: Array<{ path: string; content?: string }>) {
+  const notes: Array<{ path: string; nodeId: string; content: string; unchanged: true }> = [];
+  for (const { path, content } of files) {
+    if (content === undefined) continue;
+    const found = await findImportedNotes(workspaceId, source, path);
+    const note = found.length === 1 && !found[0]!.deleted_at ? found[0]! : null;
+    // `unchanged`: only a field still holding the file's text is linked; one set since its note came in is left.
+    if (note && (await canReadNode(actor, note.id))) notes.push({ path, nodeId: note.id, content, unchanged: true });
+  }
+  const relations = await resolveImportedRelations({ actor, workspaceId, notes });
+  return { source, imported: 0, skipped: 0, folders: 0, relations_resolved: relations.resolved,
+    relations_unresolved: relations.unresolved.length, unresolved_relations: relations.unresolved };
 }

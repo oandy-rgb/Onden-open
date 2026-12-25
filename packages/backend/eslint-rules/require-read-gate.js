@@ -299,6 +299,7 @@ const STORES = {
 
 // relative path → why its existing GATED / INTERNAL / DEFERRED entry is also true of its reads of the note data tables
 const NOTE_DATA_COVERED = {
+  "services/exportLeftOut.ts": "counts only: whether a readable task line carries a date attribute (the same readableScopeSql row); serves a number",
   "modules/importers/shared/identity.ts": "import write path: the hash of the note being imported (its attributes and `_import_*` stamps), read in the import's transaction; serves nothing",
   "modules/rss/destination.ts": "the workspace config note's two default keys (tag and parent ids) place a new saved article; ids for a write, never served as data",
   "modules/rss/savedNotes.ts": "the guid and source attributes of the candidate notes only pick which note is this article's save; a candidate is named only after readableAmong / canReadRetainedNode lets the reader see it",
@@ -412,6 +413,7 @@ const EVENT_READS = {
   "services/history/recentVersions.ts": /readableNotesSql/,    // /recent: events joined to content_nodes under the read scope before LIMIT
   "services/history/noteVersions.ts": /canReadNode/,           // one note's versions: canReadNode before any event query (unreadable = null)
   "services/backupHistory.ts": "the backup of the caller's own readable notes: note ids come from vaultIndex (read scope pushed down in SQL), the versions are written to the caller's own archive; the size count is over the same ids and serves numbers",
+  "spine/stamps.ts": "the database time of the newest event older than each restore (formerServersField): one timestamp of the workspace, no event row or target served",
   "spine/importedHistory.ts": "dedupe probe over the target note's own already-carried versions (tx_meta.history_import); serves nothing",
   "services/actors.ts": "owner-only actor stats: counts by type and tool, no payload or target served",
   "db.ts": "maintenance DELETE of old events; nothing is served",

@@ -14,7 +14,7 @@ const body = { title: "S", presentation: { site: { brand: "S", locale: "zh-TW" }
 const first: PublishPreview = {
   hash: "h".repeat(64), site: { id: null, title: "S", home_node_id: null, event_cursor: 0, payload: {}, artifact_ref: "a", created_at: "2026-10-14T08:00:00.000Z" }, live: null,
   diff: { added: [], returning: [], changed: [], moved: [], links_changed: [], removed: [], settings_changed: false },
-  private_links: [], blocked_media: [], new_media: [], large_videos: [], left_out: [], unpublished_refs: [], diagrams_needed: [],
+  private_links: [], blocked_media: [], new_media: [], large_files: [], left_out: [], unpublished_refs: [], diagrams_needed: [],
 };
 const later: PublishPreview = { ...first, live: { snapshot_id: "s1", published_at: "2026-10-14T08:00:00.000Z" } };
 const writerFor = (preview: PublishPreview) => ({

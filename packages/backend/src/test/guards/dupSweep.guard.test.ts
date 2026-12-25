@@ -23,16 +23,6 @@ function outside(pattern: RegExp, owners: string[]): string[] {
 }
 
 describe("one owner per small job", () => {
-  it("only a session's reply is saved with its attributes derived inside the save (deriveInTransaction)", () => {
-    // The option skips the note's queue of after-commit derivations, which is what keeps writes in order: its one use is the write
-    // whose token is revoked in the same transaction (services/agentSessions.ts finish). The other two files carry it down.
-    expect(outside(/deriveInTransaction/, ["services/agentSessions.ts", "services/nodeUpdate.ts", "services/bodySideEffects.ts"])).toEqual([]);
-    const sessions = files.find((f) => f.file === "services/agentSessions.ts")!.text;
-    expect(sessions.match(/deriveInTransaction/g)).toHaveLength(2); // one comment, one `deriveInTransaction: placed.block`
-    const writeReply = sessions.slice(sessions.indexOf("async function writeReply("));
-    expect(writeReply.slice(0, writeReply.indexOf("\n}\n"))).toContain("deriveInTransaction: placed.block");
-  });
-
   it("a writer's patch is turned back into text only by services/patchedValue.ts", () => {
     expect(outside(/\bapplyPatch\(/, ["services/patchedValue.ts"])).toEqual([]);
   });

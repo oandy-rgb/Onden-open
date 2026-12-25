@@ -138,7 +138,7 @@ async function placeForNewTab(workspaceId: string, nodeId: string, records: Read
  *  TagViewNameConflictError for a name the note's views already have,
  *  ModuleNotImportedError for a layout whose view module is not imported, and
  *  the authority refusal for a reader who may not edit the note. */
-export async function createNoteView(actor: ActorCtx, workspaceId: string, nodeId: string, v: ViewCreate): Promise<{ id: string } | null> {
+export async function createNoteView(actor: ActorCtx, workspaceId: string, nodeId: string, v: ViewCreate, viewId: string = randomUUID()): Promise<{ id: string } | null> {
   return withEventTransaction(workspaceId, async () => {
     if (!(await readableNoteUnderLock(actor, workspaceId, nodeId))) return null;
     await assertLayoutImported(workspaceId, v.layout);
@@ -152,7 +152,6 @@ export async function createNoteView(actor: ActorCtx, workspaceId: string, nodeI
         return { id: existing.id };
       }
     }
-    const viewId = randomUUID();
     const view = { ...v, pin_order: await placeForNewTab(workspaceId, nodeId, records, v) };
     await mutate({
       actor,

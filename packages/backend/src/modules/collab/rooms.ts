@@ -8,7 +8,6 @@
 // moves in the transaction of every write that changes who can read or edit what, so text typed after such a write commits is not
 // pushed to a person it took off the note.
 
-import { ChangeSet } from "@codemirror/state";
 import type { CollabFrame, CollabJoin } from "@onden/contract";
 import { log } from "../../logger.js";
 import { StatusError } from "../../statusError.js";
@@ -24,10 +23,15 @@ import { onBodyCommitted, type BodyCommit } from "../../services/bodyCommitted.j
 import { subscribeRealtime } from "../../services/realtime.js";
 import type { ActorCtx } from "../../types.js";
 import { ROOM_LIMITS } from "./limits.js";
+import { createRoomEngine } from "./engine.js";
+import { collabEngineKind } from "../../services/collabFlag.js";
 import { onBeforePoolEnd } from "../../dbClose.js";
+import { onDeviceRevoked } from "../../services/deviceRevoked.js";
+import { assertDeviceMayCoedit } from "../../services/peerCollabGate.js";
+import { withRequestDevice } from "../../requestContext.js";
 import { afterCommit } from "../../spine/txHooks.js";
 import { membershipEpochOf } from "../../db.js";
-import { collabWork, Room, RoomClosedError, ROOM_TIMING, type CloseReason, type RoomStore, type RoomTiming } from "./room.js";
+import { collabWork, Room, RoomClosedError, ROOM_TIMING, type CloseReason, type Person, type RoomStore, type RoomTiming } from "./room.js";
 
 
 
@@ -48,6 +52,9 @@ const opening = new Map<string, Promise<Entry>>();
 /** Rooms that closed with everything stored, newest last: an editor cut off from one can still hand back what it had. */
 const retired: { key: string; room: Room }[] = [];
 const RETIRED_ROOMS = 20;
+/** Who is asking a room: a person, or one of the owner's devices asking as the owner (`peerNode`). One value, so no call can drop the device. */
+export type Caller = ActorCtx & { peerNode?: string };
+
 const keyOf = (workspaceId: string, noteId: string) => `${workspaceId}:${noteId}`;
 
 // ── permissions ────────────────────────────────────────────────────────────
@@ -70,8 +77,10 @@ async function accessTo(identity: { id: string; tokenScope?: { tokenId: string }
 
 /** accessTo for a member the room holds: a person who is gone, or cannot be found, has no access (null); any other failure (the database) is thrown,
  *  so a fault is never read as "this person lost the note" and nobody is put out of a room by it. */
-async function accessOfMember(person: { actorId: string; tokenId?: string }, workspaceId: string, noteId: string): Promise<"edit" | "view" | null> {
+async function accessOfMember(person: Person, workspaceId: string, noteId: string): Promise<"edit" | "view" | null> {
   try {
+    // a device also has to stand as it did when it came in (removed, a second person in the workspace, …)
+    if (person.peerNode) await assertDeviceMayCoedit({ workspaceId, peerNode: person.peerNode }, { full: false });
     return await accessTo({ id: person.actorId, ...(person.tokenId ? { tokenScope: { tokenId: person.tokenId } } : {}) }, workspaceId, noteId);
   } catch (error) {
     if (error instanceof StatusError || (error as { name?: string }).name === "UnauthorizedError") return null;
@@ -86,9 +95,11 @@ function storeFor(workspaceId: string, noteId: string): RoomStore {
     async write({ author, base, text, changes }) {
       // The author may have lost the note since they typed: then this throws and the room ends (their editor keeps the text).
       const actor = await resolveCurrentActor({ id: author.actorId }, workspaceId);
-      const saved = await updateNode(workspaceId, noteId, { markdown: text }, {
+      const save = () => updateNode(workspaceId, noteId, { markdown: text }, {
         actor, baseMarkdown: base, bodyChange: { changes: changes.toJSON(), device: "collab-room" },
       });
+      // a device's typing names that device on the event; a flush may run inside another request, so it is set here
+      const saved = await (author.peerNode ? withRequestDevice(author.peerNode, save) : save());
       return { markdown: String(saved.node.markdown ?? text), eventId: saved.eventId };
     },
   };
@@ -125,7 +136,8 @@ async function entryFor(actor: ActorCtx, workspaceId: string, noteId: string): P
   const made = (async () => {
     const source = await loadSource(actor, workspaceId, noteId);
     if (!source) throw new StatusError(404, "note not found");
-    const room = new Room(noteId, source.markdown, source.latestEventId, storeFor(workspaceId, noteId), collabTiming.flush, NODE_MARKDOWN_MAX);
+    const engine = createRoomEngine(collabEngineKind(), source.markdown, { maxLength: NODE_MARKDOWN_MAX });
+    const room = new Room(noteId, source.markdown, source.latestEventId, storeFor(workspaceId, noteId), collabTiming.flush, NODE_MARKDOWN_MAX, engine);
     const entry: Entry = { room, workspaceId, recheckedAt: 0, checkedEpoch: null, checking: null, emptyTimer: null, detach: new Map() };
     room.beforeMergedText = async () => {
       try { await recheckMembers(entry, noteId); }
@@ -160,9 +172,13 @@ async function entryFor(actor: ActorCtx, workspaceId: string, noteId: string): P
   return made;
 }
 
-/** Puts `actor` in the note's room (making it if they are first). Throws 404 for a note they cannot read. */
+/** Puts `actor` in the note's room (making it if they are first). Throws 404 for a note they cannot read. A device is looked at again once its editor is
+ *  in (one removed while the checks before that waited was not yet there to be put out), then `admit` runs: what the join spends (its turn code) is spent only
+ *  when nothing about the note or the room can refuse it any more. An editor refused by either is out again. */
 async function joinRoom(
-  actor: ActorCtx, workspaceId: string, noteId: string, push: (frame: CollabFrame) => void,
+  actor: Caller, workspaceId: string, noteId: string, push: (frame: CollabFrame) => void,
+  /** `follows`: the engines this page can follow besides A (an older page says none). `admit`: see above. */
+  { follows = [], admit }: { follows?: readonly string[]; admit?: () => Promise<void> } = {},
 ): Promise<CollabJoin> {
   // Joining hands over the whole text: a person may do it so many times in ten seconds, and not while their typing has used their share of the
   // server's time (both refused before anything is read for them; the editor goes on with ordinary saving).
@@ -173,21 +189,39 @@ async function joinRoom(
   if (open >= ROOM_LIMITS.editorsPerPerson) throw new StatusError(409, "room_full");
   const entry = await entryFor(actor, workspaceId, noteId);
   if (entry.emptyTimer) { clearTimeout(entry.emptyTimer); entry.emptyTimer = null; }
+  // A page that knows only engine A is not let into another engine's room: it would read that room's updates as something else.
+  const { follows: needed } = entry.room.engine;
+  if (needed && !follows.includes(needed)) throw new StatusError(409, "collab_engine");
   let joined;
   // (asked again: joins that arrived together all passed the check above before any was counted)
   if (collabWork.spentBy(actor.id) >= ROOM_LIMITS.workMsPerSecond) throw new StatusError(409, "room_full");
   const started = performance.now();
   try {
-    joined = entry.room.join({ actorId: actor.id, name: actor.name, ...(actor.tokenScope ? { tokenId: actor.tokenScope.tokenId } : {}) }, access === "edit", push);
+    joined = entry.room.join({ actorId: actor.id, name: actor.name, ...(actor.tokenScope ? { tokenId: actor.tokenScope.tokenId } : {}), ...(actor.peerNode ? { peerNode: actor.peerNode } : {}) }, access === "edit", push);
   } catch (error) {
     if (error instanceof RoomClosedError) throw new StatusError(409, "room_closed");
     throw error;
   } finally {
-    collabWork.charge(actor.id, performance.now() - started);
+    collabWork.charge(actor.id, performance.now() - started, entry.room.engine.holdsDearSenders);
+  }
+  if (actor.peerNode || admit) {
+    const clientId = joined.member.client_id;
+    try {
+      if (actor.peerNode) await assertDeviceMayCoedit({ workspaceId, peerNode: actor.peerNode }, { full: false });
+      await admit?.();
+      // the two above waited: the room may have closed, or this editor left it, meanwhile
+      if (entry.room.isClosed || !entry.room.memberOf(clientId)) throw new StatusError(409, "room_closed");
+    } catch (error) {
+      entry.room.remove(clientId, "removed");
+      throw error;
+    }
   }
   // A person who joins and never opens the stream (the tab closed, the network went) is out after the grace period, like one whose stream dropped.
   scheduleLeave(entry, joined.member.client_id);
-  return { client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: access === "edit", participants: joined.participants };
+  return {
+    client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: access === "edit", participants: joined.participants,
+    ...(needed ? { engine: needed, history: joined.history } : {}),
+  };
 }
 
 /** An editor normally joins once, then opens a stream. Reconnects do not consume new joins. */
@@ -214,19 +248,20 @@ function scheduleLeave(entry: Entry, clientId: string): void {
 export type MemberInRoom = { entry: Entry; room: Room; person: { actorId: string; name: string }; canEdit: boolean };
 
 /** The room and member a request is about, or a refusal. The person must be the one the client id was issued to. */
-function memberRoom(actor: ActorCtx, workspaceId: string, noteId: string, clientId: string): MemberInRoom {
+function memberRoom(actor: Caller, workspaceId: string, noteId: string, clientId: string): MemberInRoom {
   const entry = entries.get(keyOf(workspaceId, noteId));
   if (!entry || entry.room.isClosed) throw new StatusError(409, "room_closed");
   const member = entry.room.memberOf(clientId);
   if (!member) throw new StatusError(409, "room_closed");
-  if (member.person.actorId !== actor.id) throw new StatusError(403, "forbidden");
+  // an editor is its opener's alone: the owner's devices all act as the owner, so the device is part of who it is
+  if (member.person.actorId !== actor.id || member.person.peerNode !== actor.peerNode) throw new StatusError(403, "forbidden");
   return { entry, room: entry.room, person: member.person, canEdit: member.canEdit };
 }
 
 /** memberRoom for a request that may come from anyone: someone who cannot read the note is told so (404) before they learn whether
  *  it has a room or whose a client id is. Only the refusal pays for the permission check; a member's request stays cheap (members
  *  are checked again every few seconds, recheckMembers). */
-async function memberRoomOrRefuse(actor: ActorCtx, workspaceId: string, noteId: string, clientId: string): Promise<MemberInRoom> {
+async function memberRoomOrRefuse(actor: Caller, workspaceId: string, noteId: string, clientId: string): Promise<MemberInRoom> {
   try {
     return memberRoom(actor, workspaceId, noteId, clientId);
   } catch (error) {
@@ -238,7 +273,7 @@ async function memberRoomOrRefuse(actor: ActorCtx, workspaceId: string, noteId: 
 /** memberRoomOrRefuse for opening (or reopening) a stream: the stream replays what was typed since `since` the moment it opens, so the
  *  person's access is read first, not left to the next periodic check. One who lost the note is out of the room before anything is
  *  sent; one who joined to edit and may now only read is out too (as recheckMembers does), and rejoins to watch. */
-async function admitStreamOrRefuse(actor: ActorCtx, workspaceId: string, noteId: string, clientId: string): Promise<MemberInRoom> {
+async function admitStreamOrRefuse(actor: Caller, workspaceId: string, noteId: string, clientId: string): Promise<MemberInRoom> {
   if (!openingAllowed(actor.id, "streams")) throw new StatusError(409, "collab_behind");
   const held = await memberRoomOrRefuse(actor, workspaceId, noteId, clientId);
   const access = await accessTo(actor, workspaceId, noteId).catch(() => null);
@@ -251,7 +286,7 @@ async function admitStreamOrRefuse(actor: ActorCtx, workspaceId: string, noteId:
 /** A batch of typing from `clientId`. The permission to edit is read again here: a person taken off the note, or
  *  lowered to reading, is refused and leaves the room. */
 async function submitTyping(
-  actor: ActorCtx, workspaceId: string, noteId: string, clientId: string,
+  actor: Caller, workspaceId: string, noteId: string, clientId: string,
   version: number, updates: { changes: unknown }[], key: string | undefined,
 ): Promise<{ version: number }> {
   // A member sending more than a member may is refused before anything is read for them (the answer tells a member nothing new).
@@ -275,20 +310,11 @@ async function submitTyping(
   await recheckMembers(held.entry, noteId);
   // the checks above waited: the room may have closed, or this member left it, meanwhile
   if (held.room.isClosed || !held.room.memberOf(clientId)) throw new StatusError(409, "room_closed");
-  // From here to the answer nothing waits: the person's share of the server's time is asked for, and what reading the changes takes is counted in it.
+  // From here to the answer nothing waits: the person's share of the server's time is asked for, and what reading and placing takes is counted in it.
   if (collabWork.spentBy(actor.id) >= ROOM_LIMITS.workMsPerSecond) throw new StatusError(409, "collab_behind");
-  let changes: ChangeSet[];
-  const started = performance.now();
-  try {
-    changes = updates.map((u) => ChangeSet.fromJSON(u.changes));
-  } catch {
-    throw new StatusError(422, "collab_bad_changes");
-  } finally {
-    collabWork.charge(actor.id, performance.now() - started);
-  }
   let result;
   try {
-    result = held.room.submit(clientId, version, changes, key);
+    result = held.room.submit(clientId, version, updates.map((u) => u.changes), key);
   } catch (error) {
     if (error instanceof RoomClosedError) throw new StatusError(409, "room_closed");
     throw error;
@@ -302,10 +328,9 @@ async function submitTyping(
   }
 }
 
-/** What an editor that lost its room still had (Room.handBack): `stored` false when no room here can tell what it took. */
-async function handBackTyping(
-  actor: ActorCtx, workspaceId: string, noteId: string, clientId: string, version: number, updates: { changes: unknown }[],
-): Promise<{ stored: boolean }> {
+/** For a request about an editor that may have left: the room that issued the client id (the open one, or one retired idle), after checking that the
+ *  person may still edit the note and that the editor was theirs. Null when no room here knows it. */
+async function authoredRoom(actor: Caller, workspaceId: string, noteId: string, clientId: string): Promise<Room | null> {
   if (!openingAllowed(actor.id, "streams")) throw new StatusError(409, "collab_behind");
   const access = await accessTo(actor, workspaceId, noteId);
   if (!access) throw new StatusError(404, "note not found");
@@ -313,13 +338,45 @@ async function handBackTyping(
   const key = keyOf(workspaceId, noteId);
   const entry = entries.get(key);
   const room = entry?.room.authorOf(clientId) ? entry.room : retired.find((r) => r.key === key && r.room.authorOf(clientId))?.room;
-  if (!room) return { stored: false };
-  if (room.authorOf(clientId)!.actorId !== actor.id) throw new StatusError(403, "forbidden");
+  if (!room) return null;
+  const author = room.authorOf(clientId)!;
+  if (author.actorId !== actor.id || author.peerNode !== actor.peerNode) throw new StatusError(403, "forbidden");
   if (entry?.room === room) await recheckMembers(entry, noteId);
-  let changes: ChangeSet[];
-  try { changes = updates.map((u) => ChangeSet.fromJSON(u.changes)); }
-  catch { throw new StatusError(422, "collab_bad_changes"); }
-  return { stored: await room.handBack(clientId, version, changes) };
+  return room;
+}
+
+/** What an editor that lost its room still had (Room.handBack): `stored` false when no room here can tell what it took. */
+async function handBackTyping(
+  actor: Caller, workspaceId: string, noteId: string, clientId: string, version: number, updates: { changes: unknown }[],
+): Promise<{ stored: boolean }> {
+  const room = await authoredRoom(actor, workspaceId, noteId, clientId);
+  if (!room) return { stored: false };
+  // (as sent: only the engine reads them; a list it cannot read or place answers `stored: false`)
+  return { stored: await room.handBack(clientId, version, updates.map((u) => u.changes)) };
+}
+
+/** Ends an editor's part in the room and says what the note holds with all it sent (Room.seal). */
+async function sealEditor(
+  actor: Caller, workspaceId: string, noteId: string, clientId: string,
+): Promise<{ sealed: true; markdown: string } | { sealed: false }> {
+  const room = await authoredRoom(actor, workspaceId, noteId, clientId);
+  if (!room) return { sealed: false };
+  const entry = entries.get(keyOf(workspaceId, noteId));
+  const timer = entry?.room === room ? entry.detach.get(clientId) : undefined;
+  if (timer) { clearTimeout(timer); entry!.detach.delete(clientId); }
+  const markdown = await room.seal(clientId);
+  return markdown === null ? { sealed: false } : { sealed: true, markdown };
+}
+
+/** A removed device's editors leave every room once the removal commits: each stream is told and ends. Called inside the removal's transaction. */
+function removeDeviceEditors(workspaceId: string, peerNode: string): void {
+  // registered even with no room yet: one may be made, and the device put in it, before the removal commits
+  afterCommit(() => {
+    for (const entry of [...entries.values()]) {
+      if (entry.workspaceId !== workspaceId) continue;
+      for (const clientId of entry.room.memberIds()) if (entry.room.memberOf(clientId)?.person.peerNode === peerNode) entry.room.remove(clientId, "removed");
+    }
+  });
 }
 
 /** Members are checked against the note before text is pushed to them; one who lost the note is cut off. */
@@ -346,7 +403,8 @@ async function checkMembers(entry: Entry, noteId: string): Promise<void> {
     const who = entry.room.memberOf(clientId);
     if (!who) continue;
     // One look per credential: two tokens of one actor may differ (one revoked), so the actor alone is not the key.
-    const key = credentialKey(who.person.actorId, who.person.tokenId);
+    // (and a device is looked at as itself, not as the owner it types for)
+    const key = `${credentialKey(who.person.actorId, who.person.tokenId)}/${who.person.peerNode ?? ""}`;
     if (!seen.has(key)) seen.set(key, await accessOfMember(who.person, entry.workspaceId, noteId));
     const access = seen.get(key);
     if (!access || (who.canEdit && access !== "edit")) entry.room.remove(clientId, "removed");
@@ -376,7 +434,7 @@ function attachStream(held: MemberInRoom, clientId: string, since: number | null
     if (!missed || !held.room.attach(clientId, live, end)) return { state: "behind", live };
     const timer = held.entry.detach.get(clientId);
     if (timer) { clearTimeout(timer); held.entry.detach.delete(clientId); }
-    if (missed.length) push({ kind: "updates", from: since!, updates: missed.map(u => ({ client_id: u.clientID, changes: u.changes.toJSON() })) });
+    if (missed.length) push({ kind: "updates", from: since!, updates: missed.map(u => ({ client_id: u.clientID, changes: u.wire })) });
     // Last-Event-ID covers edits only. A save may have completed while this stream was down.
     if (held.room.storedVersion > 0) push({ kind: "saved", version: held.room.storedVersion });
     push({ kind: "participants", participants: held.room.participants() });
@@ -384,7 +442,7 @@ function attachStream(held: MemberInRoom, clientId: string, since: number | null
     if (cursors.length > 0) push({ kind: "cursors", cursors });
     return { state: "ok", live };
   } finally {
-    collabWork.charge(actorId, performance.now() - started);
+    collabWork.charge(actorId, performance.now() - started, held.room.engine.holdsDearSenders);
   }
 }
 
@@ -394,6 +452,25 @@ function leaveRoom(workspaceId: string, noteId: string, clientId: string): void 
   const timer = entry.detach.get(clientId);
   if (timer) { clearTimeout(timer); entry.detach.delete(clientId); }
   entry.room.leave(clientId);
+}
+
+/** A leave request: the editor's own, or nothing to do because the room or the editor is gone already. */
+async function leaveAsMember(actor: Caller, workspaceId: string, noteId: string, clientId: string): Promise<{ left: true }> {
+  try { await memberRoomOrRefuse(actor, workspaceId, noteId, clientId); } catch (error) {
+    if (error instanceof StatusError && error.status === 409) return { left: true };
+    throw error;
+  }
+  leaveRoom(workspaceId, noteId, clientId);
+  return { left: true };
+}
+
+/** Where the editor's caret is; `placed` false when the room drops the hint (too many, or it cannot be placed). */
+async function moveCursor(
+  actor: Caller, workspaceId: string, noteId: string, at: { client_id: string; version: number; anchor: number; head: number },
+): Promise<{ placed: boolean }> {
+  const held = await memberRoomOrRefuse(actor, workspaceId, noteId, at.client_id);
+  if (!held.room.allow(at.client_id, "cursor")) return { placed: false };
+  return { placed: held.room.setCursor(at.client_id, at.version, at.anchor, at.head) };
 }
 
 // ── a save made somewhere else ─────────────────────────────────────────────
@@ -415,6 +492,7 @@ async function reactionsSettled(): Promise<void> {
 /** Started once when the routes are mounted (only with the experiment on). */
 function listenForBodyCommits(): void {
   listenForMembershipChanges();
+  stopRevocations ??= onDeviceRevoked(removeDeviceEditors);
   if (stopListening) return;
   stopListening = onBodyCommitted((commit: BodyCommit) => {
     const entry = entries.get(keyOf(commit.workspaceId, commit.nodeId));
@@ -428,9 +506,14 @@ function listenForBodyCommits(): void {
   });
 }
 
-function stopListeningForBodyCommits(): void { stopListening?.(); stopListening = null; stopMembership?.(); stopMembership = null; }
+function stopListeningForBodyCommits(): void {
+  stopListening?.(); stopListening = null;
+  stopMembership?.(); stopMembership = null;
+  stopRevocations?.(); stopRevocations = null;
+}
 
 let stopMembership: (() => void) | null = null;
+let stopRevocations: (() => void) | null = null;
 
 /** A permission change committed (the membership epoch moved, services/realtime.ts): every room checks its members now, so a person
  *  taken off a note stops receiving its text within the tick's coalescing window instead of at the next periodic check. */
@@ -540,12 +623,15 @@ export const collabRooms = {
   admitStream: admitStreamOrRefuse,
   submit: submitTyping,
   handBack: handBackTyping,
+  seal: sealEditor,
   recheck: recheckMembers,
   /** Every reaction the rooms started on an event is over: what a caller that is about to close or move the database waits for. */
   reactionsSettled,
   attach: attachStream,
   dropped: streamDropped,
   leave: leaveRoom,
+  leaveAsMember,
+  cursor: moveCursor,
   listen: listenForBodyCommits,
   stopListening: stopListeningForBodyCommits,
   closeNotes: closeRoomsOfNotes,

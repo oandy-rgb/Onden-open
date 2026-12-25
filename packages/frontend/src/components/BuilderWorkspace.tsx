@@ -2,6 +2,7 @@ import { confirmDialog } from "./ConfirmDialog";
 import { Suspense, useCallback, useEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { lazyWithReload } from "../lib/lazyWithReload";
+import OptionalPartBoundary from "./OptionalPartBoundary";
 import { useCardAudienceReview } from "../lib/cardAudienceGate";
 import { fontsPref } from "../lib/fontPrefs";
 // The notes grid, sidebar and editor share these base styles. Load them with
@@ -61,6 +62,8 @@ import SideDrawers from "./SideDrawers";
 import { openSpacesAndMembers } from "../lib/settingsRequest";
 import type { RawShare } from "../lib/share";
 import BootScreen, { BootCover } from "./BootScreen";
+// BuilderApp calls this before the workspace mounts (workspace/bootHooks).
+export { confirmBuildRuns } from "./workspace";
 import { useWorkspaceChunks, useOfflineWarmup, NotesWorkspace, NotesCenter, PaneView, loadWorkspaceContextMenu, WorkspaceInspector, WorkspaceOverlays, WorkspaceSidebar } from "./workspace";
 
 const BoardCardAudienceConfirm = lazyWithReload(() => import("./BoardCardAudienceConfirm"));
@@ -560,9 +563,12 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
       <SplitDropHint />
       </div>
 
-      <Suspense fallback={null}>
-        <BoardController ui={uiMode} focus={focus} menus={menus} createNodeRaw={_createNode} assignToGroup={nodeActions.assignToGroup} refresh={refresh} graphView={graphView} />
-      </Suspense>
+      {/* Its file may not be on this device (an offline opening right after a deploy): the notes stay. */}
+      <OptionalPartBoundary part="BoardController">
+        <Suspense fallback={null}>
+          <BoardController ui={uiMode} focus={focus} menus={menus} createNodeRaw={_createNode} assignToGroup={nodeActions.assignToGroup} refresh={refresh} graphView={graphView} />
+        </Suspense>
+      </OptionalPartBoundary>
       {cardAudienceOpen && <Suspense fallback={null}><BoardCardAudienceConfirm /></Suspense>}
 
       {ctxMenu && (

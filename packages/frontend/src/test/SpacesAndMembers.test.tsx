@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: vi.fn() }));
 vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: vi.fn(async () => true) }));
 
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { devicesRow } from "../settings/deviceRows";
 import { getAppState, resetAppState, setAppState } from "../lib/appStore";
 import { resetSpacesForTest } from "../lib/spaces";
@@ -55,6 +55,16 @@ function serve(spaces: unknown[] = [LAB, CLUB, MINE], members: Record<string, un
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, path, body });
+    const refusal = refusals[`${method} ${path}`];
+    if (refusal) {
+      delete refusals[`${method} ${path}`];
+      throw new ApiError(refusal.status, JSON.stringify({ error: refusal.error }));
+    }
+    if (method === "POST" && path === "/api/ai/roles") {
+      if (replayed) return { deduped: true };
+      const code = (body as unknown as { connection: { kind: string } }).connection.kind === "mcp";
+      return { actor_id: "new1", handle: "ai2", credential_id: null, token: code ? "onden_PLAINTEXT_once" : null };
+    }
     if (method === "GET" && path === "/api/me/devices") {
       const laptop = { id: "desk", kind: "desktop", name: "Lab laptop", standing: "synced", lastSyncAt: null };
       return { page: "server", addable: true, problem: null, rows: [
@@ -85,6 +95,10 @@ function serve(spaces: unknown[] = [LAB, CLUB, MINE], members: Record<string, un
     return { ok: true };
   });
 }
+/** "METHOD path" → the refusal the server answers it with, once. */
+let refusals: Record<string, { status: number; error: string }> = {};
+/** The next POST /api/ai/roles answers as a replay of one already carried out. */
+let replayed = false;
 const writes = () => calls.filter((c) => c.method !== "GET");
 
 const realMatchMedia = window.matchMedia;
@@ -124,7 +138,7 @@ const undo = () => {
 
 beforeEach(() => {
   apiMock.mockReset(); resetSpacesForTest(); resetAppState(); setPhone(false); setContentWidth(0);
-  calls = []; keys = []; runners = []; aiRoles = []; ov = overview(); spaceFilterStore.clear(); asOwner(true);
+  calls = []; refusals = {}; replayed = false; keys = []; runners = []; aiRoles = []; ov = overview(); spaceFilterStore.clear(); asOwner(true);
 });
 afterEach(() => { cleanup(); window.matchMedia = realMatchMedia; HTMLElement.prototype.getBoundingClientRect = realRect; });
 
@@ -454,11 +468,67 @@ describe("空間與成員 (owner, two columns)", () => {
     fireEvent.click(next());
     fireEvent.click(screen.getByRole("button", { name: "Add AI role" }));
     expect(await screen.findByText("onden_PLAINTEXT_once")).toBeInTheDocument();
-    expect(writes().map((c) => `${c.method} ${c.path}`)).toEqual([
-      "POST /api/actors", "PUT /api/spaces/lab/members/new1", "PUT /api/agent-sessions/runners/new1",
-      "POST /api/agent-sessions/runners/new1/enabled", "POST /api/actors/new1/tokens",
-    ]);
+    expect(writes().map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/ai/roles", "PUT /api/spaces/lab/members/new1"]);
+    expect(writes()[0]!.body).toEqual({ name: "Gemma", handle: "gemma", connection: { kind: "mcp", key_name: "desk", key_access: "read" } });
     expect(writes()[1]!.body).toEqual({ permission: "view" });
+  });
+
+  /** The wizard up to its last step: the MCP way, nothing else touched. */
+  async function toTheEndOfTheWizard(name: string) {
+    render(<SpacesAndMembers ctx={ctx} />);
+    await waitFor(() => space("lab"));
+    fireEvent.click(screen.getByRole("button", { name: "Invite a member or add an AI" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add an AI role" }));
+    fireEvent.change(screen.getByLabelText("What should this AI role be called?"), { target: { value: name } });
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  }
+  const paths = () => writes().map((c) => `${c.method} ${c.path}`);
+  const add = () => fireEvent.click(screen.getByRole("button", { name: "Add AI role" }));
+
+  it("leaving the @name empty lets the server pick a free one", async () => {
+    serve();
+    await toTheEndOfTheWizard("Second");
+    add();
+    await screen.findByText("onden_PLAINTEXT_once");
+    expect(writes()[0]!.body).toEqual({ name: "Second", connection: { kind: "mcp", key_name: "Read-only key", key_access: "read" } });
+  });
+
+  it("a refused role leaves nothing half made: the wizard stays filled in, and trying again is the same request", async () => {
+    serve();
+    refusals = { "POST /api/ai/roles": { status: 409, error: "handle_taken" } };
+    await toTheEndOfTheWizard("Gemma");
+    add();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add AI role" })).toBeEnabled());
+    expect(paths()).toEqual(["POST /api/ai/roles"]);
+    expect(screen.getByRole("form", { name: "New AI role" })).toHaveTextContent("Gemma");
+    add();
+    await screen.findByText("onden_PLAINTEXT_once");
+    const [first, second] = apiMock.mock.calls.filter(([path, init]) => path === "/api/ai/roles" && init?.method === "POST")
+      .map(([, init]) => new Headers(init!.headers).get("Idempotency-Key"));
+    expect(first).toBeTruthy();
+    expect(second).toBe(first);
+  });
+
+  it("when a space refuses, the role already made and its key are kept, and only the spaces are tried again", async () => {
+    serve();
+    refusals = { "PUT /api/spaces/lab/members/new1": { status: 500, error: "internal" } };
+    await toTheEndOfTheWizard("Gemma");
+    add();
+    expect(await screen.findByText("onden_PLAINTEXT_once")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Try again" })).toBeNull());
+    expect(paths()).toEqual(["POST /api/ai/roles", "PUT /api/spaces/lab/members/new1", "PUT /api/spaces/lab/members/new1"]);
+    expect(screen.getByText("onden_PLAINTEXT_once")).toBeInTheDocument();
+  });
+
+  it("a reply that was lost says what is left to do, and adds no second role", async () => {
+    serve();
+    replayed = true;
+    await toTheEndOfTheWizard("Gemma");
+    add();
+    await waitFor(() => expect(screen.queryByRole("form", { name: "New AI role" })).toBeNull());
+    expect(paths()).toEqual(["POST /api/ai/roles"]);
+    expect(getAppState().toasts.map((toast) => toast.message).join()).toMatch(/already added.*new connection code/);
   });
 
   it("has no API key block of its own: keys are set up in Settings › AI", async () => {
@@ -498,11 +568,10 @@ describe("空間與成員 (owner, two columns)", () => {
     pick("Helper in Lab: View only", /^Can edit/);
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByRole("button", { name: "Add AI role" }));
-    await waitFor(() => expect(writes().map((c) => `${c.method} ${c.path}`)).toContain("PUT /api/ai/roles/new1/runtime"));
-    expect(writes().find((c) => c.path === "/api/ai/roles/new1/runtime")!.body).toEqual({
-      default_runtime: "api", api: { credential_id: "c1", model: "m-1", cap: { kind: "capped", tokens: 500000 } },
+    await waitFor(() => expect(writes().map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/ai/roles", "PUT /api/spaces/lab/members/new1"]));
+    expect(writes()[0]!.body).toEqual({
+      name: "Helper", connection: { kind: "api", credential_id: "c1", model: "m-1", cap: { kind: "capped", tokens: 500000 } },
     });
-    expect(writes().some((c) => c.path === "/api/actors/new1/tokens")).toBe(false); // the API way mints no key to paste
     apiOffered = false;
   });
 

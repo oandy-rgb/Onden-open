@@ -1,6 +1,8 @@
 import type { ModuleDeclaration } from "../types";
 
 const declaration: ModuleDeclaration = {
+  description: "Subscribe to sites and blogs, read new articles, and save the ones worth keeping as notes. Asks once before it starts.",
+  blurb: "Follow sites and read new articles",
   confirm: "RSS makes the server visit the websites you subscribe to, on a schedule, to fetch new articles.",
   manifest: {
     adds: [

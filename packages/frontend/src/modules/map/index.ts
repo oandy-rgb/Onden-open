@@ -9,10 +9,8 @@ export const mapModule: FrontendModule = {
   id: "map",
   library: {
     title: "Map",
-    description: "All the places your notes keep, on one map.",
     Icon: MapIcon,
     group: { id: "search", order: 2 },
-    blurb: "Your notes on a map",
   },
   screen: { label: "Map", Icon: MapIcon, Component: lazyWithReload(() => import("./MapScreen")) },
   openCommand: { id: "a-map", label: "Go to Map", keywords: ["place", "地點"], group: "Navigate", hint: "place" },

@@ -101,7 +101,7 @@ describe("extractSection", () => {
 describe("embedEditable", () => {
   const a = anchored("Intro\n\nThe key idea. ^key\n\n- item ^it\n  - child\n\n## Goals\n\ngoal text\n\n## Next\n\nlater");
   const md = a.markdown;
-  const edit = (target: Parameters<typeof embedEditable>[1], to: string, source = md, anchors = a.anchors) => embedEditable(source, target, anchors)!.apply(to);
+  const edit = (target: Parameters<typeof embedEditable>[1], to: string, source = md, anchors = a.anchors) => embedEditable(source, target, anchors)!.apply(to).markdown;
 
   it("opens on what the embed shows", () => {
     expect(embedEditable(md, { blockId: "key" }, a.anchors)?.text).toBe("The key idea.");

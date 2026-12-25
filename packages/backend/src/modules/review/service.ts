@@ -242,8 +242,9 @@ async function cardsInScope(workspaceId: string, actor: ActorCtx, cards: Enrolle
 
 /** The actor's enrolled cards. Counting surfaces (stats, decks) pass
  *  `bodies: false`: the note bodies and ink are not read at all (they are
- *  the heavy part), and the cards carry "" / null in their place. */
-async function loadEnrolledCards(workspaceId: string, actor: ActorCtx, tags: ReviewTag[], { bodies = true }: { bodies?: boolean } = {}): Promise<EnrolledCard[]> {
+ *  the heavy part), and the cards carry "" / null in their place. `everyHolder`:
+ *  every note and paragraph, a card now or not (a retired card keeps its progress). */
+async function loadEnrolledCards(workspaceId: string, actor: ActorCtx, tags: ReviewTag[], { bodies = true, everyHolder = false }: { bodies?: boolean; everyHolder?: boolean } = {}): Promise<EnrolledCard[]> {
   if (!tags.length) return [];
   const params: unknown[] = [workspaceId, personalDataOwnerId(actor)];
   const scope = readableScopeSql(actor, "n", params);
@@ -257,7 +258,7 @@ async function loadEnrolledCards(workspaceId: string, actor: ActorCtx, tags: Rev
      LEFT JOIN review_states rs ON rs.node_id=n.id AND rs.actor_id=$2
      LEFT JOIN content_nodes p ON p.id=n.parent_id AND p.node_type='content' AND ${liveNodeSql("p")} AND ${parentScope}
      WHERE n.workspace_id=$1 AND ${liveNodeSql("n")} AND n.hidden=false AND n.node_type='content'
-       AND ${ownRefSql("node", "n.id", "review")}
+       AND ${everyHolder ? "true" : ownRefSql("node", "n.id", "review")}
        AND ${scope}
      ORDER BY n.created_at ASC,n.id ASC`, params);
   const sourceIds = tags.map(tag => tag.id);
@@ -265,7 +266,7 @@ async function loadEnrolledCards(workspaceId: string, actor: ActorCtx, tags: Rev
   const notes: EnrolledCard[] = rows.rows.map(row => ({ node_id: row.id, title: row.title, markdown: row.markdown,
     ink_data: handwriting.get(row.id) ?? null, state: parseReviewState(row.state_raw), parent_id: row.parent_id, module_tag_ids: sourceIds,
     block: null, created_at: row.created_at, hold: holdOf(row.state_raw), neighbours: null, source_title: row.parent_title }));
-  const blocks = await loadBlockCards(workspaceId, actor, sourceIds, bodies);
+  const blocks = await loadBlockCards(workspaceId, actor, sourceIds, bodies, everyHolder);
   if (!blocks.length) return notes;
   // Enrolment order across both kinds: when the card (note / block) was made.
   return [...notes, ...blocks].sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -273,7 +274,7 @@ async function loadEnrolledCards(workspaceId: string, actor: ActorCtx, tags: Rev
 
 /** The actor's enrolled block cards: block nodes holding a review reference of their own (a note's reference does not reach the
  *  blocks below it — block-nodes.md 已決定 6), in a note they can read. A card's deck is its note. */
-async function loadBlockCards(workspaceId: string, actor: ActorCtx, sourceIds: string[], bodies: boolean): Promise<EnrolledCard[]> {
+async function loadBlockCards(workspaceId: string, actor: ActorCtx, sourceIds: string[], bodies: boolean, everyHolder: boolean): Promise<EnrolledCard[]> {
   const params: unknown[] = [workspaceId, personalDataOwnerId(actor)];
   const scope = readableScopeSql(actor, "n", params);
   const rows = await q<BlockCardRow>(
@@ -282,9 +283,9 @@ async function loadBlockCards(workspaceId: string, actor: ActorCtx, sourceIds: s
      FROM block_nodes b
      JOIN content_nodes n ON n.id=b.note_id
      LEFT JOIN review_states rs ON rs.block_id=b.id AND rs.actor_id=$2
-     WHERE b.workspace_id=$1 AND b.hidden_at IS NULL AND ${presentNoteIdSql("b.detached_note_id")} IS NULL
+     WHERE b.workspace_id=$1 AND ${everyHolder ? "true" : "b.hidden_at IS NULL"} AND ${presentNoteIdSql("b.detached_note_id")} IS NULL
        AND ${liveNodeSql("n")} AND n.hidden=false AND n.node_type='content'
-       AND ${ownRefSql("block", "b.id", "review")}
+       AND ${everyHolder ? "true" : ownRefSql("block", "b.id", "review")}
        AND ${scope}
      ORDER BY b.created_at ASC,b.id ASC`, params);
   // A card's id is its anchor: the note's valid anchors say which block of the text it is.
@@ -301,6 +302,13 @@ async function loadBlockCards(workspaceId: string, actor: ActorCtx, sourceIds: s
       neighbours: bodies ? blockNeighbours(row.markdown, row.block_ref, anchorsByNote.get(row.note_id) ?? [], cardRefsByNote.get(row.note_id)) : null,
       source_title: row.note_title };
   });
+}
+
+/** The seam's `reviewedNotes` (services/reviewSeam.ts). Read whether or not the module is on: the rows are kept either way. */
+export async function reviewedNotes(workspaceId: string, actor: ActorCtx): Promise<number> {
+  const anySettings: ReviewTag = { id: NO_SETTINGS_TAG, source: NO_SETTINGS_TAG, behaviour: DEFAULT_BEHAVIOUR };
+  const all = await loadEnrolledCards(workspaceId, actor, [anySettings], { bodies: false, everyHolder: true });
+  return new Set(all.filter((card) => card.state || card.hold).map((card) => card.node_id)).size;
 }
 
 function publicCard(card: EnrolledCard): Card {

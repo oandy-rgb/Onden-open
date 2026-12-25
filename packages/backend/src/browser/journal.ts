@@ -29,24 +29,33 @@ export type JournalEntry = {
   path: string;
   headers: Array<[string, string]>;
   body: ArrayBuffer | null;
+  /** The copy of the notes this change was made to (notesHome.ts). Absent in entries logged before copies had names. */
+  copy?: string;
 };
+
+/** Whose entries a journal reads and clears: those of one copy of the notes, and of the entries that name none (logged by an
+ *  older build) the ones notesHome.ts gives this copy. Those are two sets, because an old entry that may also be the other copy's
+ *  is replayed here but must stay until that copy has it too: `replaysUnnamed` are read (and so replayed), `clearsUnnamed` are
+ *  forgotten once a save holds them. Entries of another copy are never touched. */
+export type JournalOwner = { copy: string; replaysUnnamed?: ReadonlySet<number>; clearsUnnamed?: ReadonlySet<number> };
 
 export type Journal = {
   /** Records a request; resolves with its number once it is durable. Rejects if it could not be recorded. */
   append(request: Omit<JournalEntry, "seq">): Promise<number>;
-  /** Entries with a number above `seq`, oldest first. */
+  /** This copy's entries with a number above `seq`, oldest first. */
   after(seq: number): Promise<JournalEntry[]>;
   /** The highest number ever used (0 when empty). */
   lastSeq(): Promise<number>;
-  /** Forget entries up to and including `seq` (a copy that contains them is durable). */
+  /** Forget this copy's entries up to and including `seq` (the copy that contains them is durable). */
   trimThrough(seq: number): Promise<void>;
   /** Numbers must stay above the copy that was loaded (a trimmed log starts empty, but that copy remembers its number). */
   startAfter(seq: number): void;
-  /** Forget everything ("start over"). */
+  /** Forget this copy's entries ("start over"). */
   clear(): Promise<void>;
 };
 
-const NAME = "onden-browser-journal";
+/** The log's IndexedDB database: every start of an earlier build made it, so it also says IndexedDB was not cleared since. */
+export const JOURNAL_DB = "onden-browser-journal";
 const STORE = "entries";
 
 /** Whether a request is something the journal should keep: anything that may change data. */
@@ -104,10 +113,25 @@ export function withCallerId<R extends Omit<JournalEntry, "seq">>(request: R): R
   return { ...request, headers: [...headers, ["content-type", "application/json"]], body: named };
 }
 
+/** The numbers of the entries that name no copy (logged before copies had names), oldest first; empty without a log. */
+export async function unnamedEntries(): Promise<number[]> {
+  if (typeof indexedDB === "undefined") return [];
+  const open = indexedDB.open(JOURNAL_DB, 1);
+  open.onupgradeneeded = () => { open.result.createObjectStore(STORE, { keyPath: "seq" }); };
+  let db: IDBDatabase;
+  try { db = await idbRequest(open); } catch { return []; }
+  try {
+    return ((await idbRequest(db.transaction(STORE, "readonly").objectStore(STORE).getAll())) as JournalEntry[])
+      .filter((entry) => entry.copy === undefined).map((entry) => entry.seq);
+  } finally {
+    db.close();
+  }
+}
+
 /** `undefined` when this browser has no IndexedDB (then nothing but the copy protects a change). */
-export async function openJournal(): Promise<Journal | undefined> {
+export async function openJournal(owner?: JournalOwner): Promise<Journal | undefined> {
   if (typeof indexedDB === "undefined") return undefined;
-  const open = indexedDB.open(NAME, 1);
+  const open = indexedDB.open(JOURNAL_DB, 1);
   open.onupgradeneeded = () => { open.result.createObjectStore(STORE, { keyPath: "seq" }); };
   let db: IDBDatabase;
   try { db = await idbRequest(open); } catch { return undefined; }
@@ -121,31 +145,41 @@ export async function openJournal(): Promise<Journal | undefined> {
   let next = (await highest()) + 1;
   // `durability: "strict"` (Chromium, Firefox) asks for the entry to reach the disk before oncomplete; Safari ignores it.
   const write = () => db.transaction(STORE, "readwrite", { durability: "strict" } as IDBTransactionOptions);
+  const owned = (entry: JournalEntry, unnamed: ReadonlySet<number> | undefined) => !owner || (entry.copy === undefined ? !!unnamed?.has(entry.seq) : entry.copy === owner.copy);
+  const mine = (entry: JournalEntry) => owned(entry, owner?.replaysUnnamed);
+  /** Delete this copy's entries in `range` (all of the log without one), in one transaction. */
+  const forget = async (range?: IDBKeyRange) => {
+    const transaction = write();
+    const cursor = transaction.objectStore(STORE).openCursor(range);
+    cursor.onsuccess = () => {
+      const at = cursor.result;
+      if (!at) return;
+      if (owned(at.value as JournalEntry, owner?.clearsUnnamed)) at.delete();
+      at.continue();
+    };
+    await idbCommitted(transaction);
+  };
   return {
     async append(request) {
       const seq = next++;
       const transaction = write();
-      transaction.objectStore(STORE).put({ ...request, seq } satisfies JournalEntry);
+      transaction.objectStore(STORE).put({ ...request, seq, ...(owner ? { copy: owner.copy } : {}) } satisfies JournalEntry);
       await idbCommitted(transaction);
       return seq;
     },
     async after(seq) {
       const range = IDBKeyRange.lowerBound(seq, true);
-      return (await idbRequest(db.transaction(STORE, "readonly").objectStore(STORE).getAll(range))) as JournalEntry[];
+      return ((await idbRequest(db.transaction(STORE, "readonly").objectStore(STORE).getAll(range))) as JournalEntry[]).filter(mine);
     },
     lastSeq: highest,
     startAfter(seq) { floor = Math.max(floor, seq); next = Math.max(next, floor + 1); },
     async trimThrough(seq) {
       floor = Math.max(floor, seq);
-      const transaction = write();
-      transaction.objectStore(STORE).delete(IDBKeyRange.upperBound(seq));
-      await idbCommitted(transaction);
+      await forget(IDBKeyRange.upperBound(seq));
     },
     async clear() {
       floor = Math.max(floor, next - 1);
-      const transaction = write();
-      transaction.objectStore(STORE).clear();
-      await idbCommitted(transaction);
+      await forget();
     },
   };
 }

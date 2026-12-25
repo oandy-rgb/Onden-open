@@ -533,6 +533,12 @@ export type LocalPlace = "browser" | "app";
 /** Query parameter that carries the place to the worker (the worker cannot see the page's native bridge). */
 export const BROWSER_APP_PLACE_PARAM = "place";
 
+/** Query parameter: "1" when the page's own mark says this browser has held notes of the person's (the worker cannot read it). */
+export const BROWSER_APP_HAD_NOTES_PARAM = "had";
+
+/** IndexedDB databases whose name starts so are the worker's own (saved copies, files, log): it alone erases them. */
+export const BROWSER_APP_DB_PREFIX = "onden-browser-";
+
 const PLACE_WORDS: Record<LocalPlace, { zh: string; en: string }> = {
   browser: { zh: "這個瀏覽器", en: "this browser" },
   app: { zh: "這台裝置上的這個 App", en: "this app on this device" },

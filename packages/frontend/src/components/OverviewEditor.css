@@ -46,6 +46,8 @@
 /* 「離開寫作模式」 stays in the top row while writing mode hides the rest. */
 .note-document .obsidian-actions .editor-zen-toggle { width: auto; gap: var(--ac-space-2); padding: 0 var(--ac-space-5); white-space: nowrap; }
 .note-document .note-heading { min-width: 0; }
+/* Lined up with the meta line above it, not indented like a top-bar state. */
+.note-document .note-heading .note-recovery-mark { padding: 0; }
 .note-document .obsidian-title-input {
   --onden-input-size: calc(var(--onden-note-font) * var(--onden-note-title-scale, 38) / 17);
   font-size: var(--onden-input-size);

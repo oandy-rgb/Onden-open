@@ -201,6 +201,8 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 唯一入口：`applyChangeBundle`（`spine/stampedImport.ts`），讀的一端是 `services/stampedBundle.ts` 的 `readChangeBundle`（格式與切點的說明在 `spine/stampedBundle.ts` 檔頭）。
 一包一個交易，和快照用同一個「觸發器讓開」開關（`reason: "merge"`），不另開旁路。第 2b-1 批的範圍只有 `content_nodes`；其他表、JSON 鍵、（父層、排序鍵）見下一節（第 2b-2a 批）。分空間的修改包不在這兩批。
 
+**一個單位比一頁大**（`spine/bundlePieces.ts`，切與接只在那裡）：收件端一頁至多 8 MB。單獨一個單位就超過時（一則很長的筆記），它的 JSON 文字切成幾段、每段一頁（`piece: { of, n, count, text }`，不帶 `items`／`history`），收的一端在 `bundleOf` 接回去，之後的檢查與合併看到的是一般的包；整包 512 MB 照舊。只送給說自己會接的對方（交換版本 3，`services/peerExchange.ts` `PEER_EXCHANGE_VERSION`）；對舊版照舊整個送、在那邊回 `bundle_too_large`。
+
 | 檔案 | 責任 |
 | --- | --- |
 | `rows.ts` | 一列（`*` 與它的欄位）和對方那份合併：純函式，結果與 `store.ts` 的 `mergeStore` 逐欄一致（`stampedRows.test.ts` 對照）；哪些欄位什麼都不存、從建立讀的唯一規則 `heldOnlyByCreation`（`dbUnits.ts` `storeUnit` 照它存） |
@@ -284,7 +286,7 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 
 ### 系統寫入不解決衝突
 
-系統／背景工作（`systemJobOf`，`stampTransaction` 把 `system: true` 放進標記設定）寫到有**內容不同**的其他頭的單位，資料庫拒絕（`sync_unit_in_conflict`，409，可重試）；內容不同＝一個是墓碑一個不是，或欄位的值不同（寫入不知道欄位原本的值時，每個有值的頭都算），沒有值的副本不算，另一代的頭也不算（它是那一代的事，不是這一代讓人選的值；`*` 上留著的上一代刪除就是這種頭，migration 262）。欄位單位和核心的 `conflictsOf` 相同（migration 240；之前任何頭都算：`syncSystemWriteConflict` 那一則的最後一段，內容相同的頭旁邊照寫）；人的寫入看過所有頭，照舊取代。再送只出現在列的 `*`：永久刪除重做第 2 批起，核心的 `conflictsOf` 只算同一代的頭、不再特別略過再送，「有兩個版本的筆記」也不讀 `*`（`*` 放的是列的生命事件，不是讓人選的值）；資料庫的拒絕同樣只算同一代的頭（migration 262）。
+系統／背景工作（`systemJobOf`，`stampTransaction` 把 `system: true` 放進標記設定）寫到有**內容不同**的其他頭的單位，資料庫拒絕（`sync_unit_in_conflict`，409）；要等人選版本，可能好幾天，所以背景工作是等待、不算失敗（`spine/unitInConflict.ts` 的 `isWaitingForAChoice`：佇列與存檔後的屬性重算留著那件事，AI 的回覆留在工作階段等人插入）；內容不同＝一個是墓碑一個不是，或欄位的值不同（寫入不知道欄位原本的值時，每個有值的頭都算），沒有值的副本不算，另一代的頭也不算（它是那一代的事，不是這一代讓人選的值；`*` 上留著的上一代刪除就是這種頭，migration 262）。欄位單位和核心的 `conflictsOf` 相同（migration 240；之前任何頭都算：`syncSystemWriteConflict` 那一則的最後一段，內容相同的頭旁邊照寫）；人的寫入看過所有頭，照舊取代。再送只出現在列的 `*`：永久刪除重做第 2 批起，核心的 `conflictsOf` 只算同一代的頭、不再特別略過再送，「有兩個版本的筆記」也不讀 `*`（`*` 放的是列的生命事件，不是讓人選的值）；資料庫的拒絕同樣只算同一代的頭（migration 262）。
 **衝突的畫面**（自己的裝置之間的交換第 7 批）：設定 › 資料與備份在有衝突時才出現一列「有兩個版本的筆記」，列出筆記本身（`content_nodes` 的欄位與 JSON 鍵、錨點單位 `note_anchor_places`）有衝突、而且讀得到的活筆記；判斷就是 `conflictsOf`（`spine/noteConflicts.ts`），所以清單上的就是會擋系統與 AI 寫入的。人按「保留這個版本」＝一筆人的寫入（`NODE_VERSION_CHOSEN`），用這台顯示的值把每個有衝突的單位重寫一次，新標記看過所有頭，這台與收到的每一台的其他頭都消失，筆記顯示的內容不變（`anchorsReplicated`「round 3, 7」、`noteConflicts.integration.test.ts`）。只做「保留這台顯示的」；改用另一個版本，人自己編輯筆記即可。筆記以外的表（屬性、位置、標籤關聯）上的衝突不在清單裡。這一批不另設重試上限：從 outbox 跑的工作是一般的可重試失敗，沿用 outbox 的額度（`RETRY_DAY_ATTEMPTS`，約一天，之後進入看得到的死亡列）；不是 outbox 的工作直接以 409 失敗（`syncSystemWriteConflict.integration` 釘住）。
 
 ## 每一張帶標記的表都跟著修改包走（第 2b-2a 批，migration 209）

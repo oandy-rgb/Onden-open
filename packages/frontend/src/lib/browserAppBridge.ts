@@ -8,6 +8,7 @@
 //
 // Also here: EventSource, rebuilt on the same bridge, because /api/events/stream is a fetch that never ends.
 
+import { BROWSER_APP_DB_PREFIX } from "@onden/markdown/contract";
 import { BROUGHT_FILE_DB } from "./broughtFile";
 import { BROWSER_APP_CLEAR_SAMPLES_PATH, BROWSER_APP_STATE_PATH, type BrowserAppState } from "@onden/markdown";
 import { pageOrigin } from "../lib/api";
@@ -191,7 +192,10 @@ export async function removeSampleNotes(): Promise<boolean> {
 
 /** Delete the page's own databases (the offline mirror of the notes), so that nothing of the erased notes is shown again. */
 export async function deletePageDatabases(): Promise<void> {
-  for (const db of (await indexedDB.databases?.()) ?? []) if (db.name && db.name !== BROUGHT_FILE_DB) indexedDB.deleteDatabase(db.name);
+  for (const db of (await indexedDB.databases?.()) ?? []) {
+    // not the page's: the worker's copies of the notes, and a file brought from another device, read after the page loads again
+    if (db.name && !db.name.startsWith(BROWSER_APP_DB_PREFIX) && db.name !== BROUGHT_FILE_DB) indexedDB.deleteDatabase(db.name);
+  }
 }
 
 /** Erase this browser's copy of the notes: the saved copy, its log and files (the worker), and the page's own offline mirror, so
@@ -202,4 +206,12 @@ export async function eraseBrowserCopy(client: WorkerClient): Promise<void> {
   try { await deletePageDatabases(); } catch { /* a browser that will not list its databases: the reload still starts from the packaged notes */ }
   await forgetNotesMark(); // the person's own choice: the next start is not "the notes went missing"
   forgetVerifiedAccount(); // the next start is a first open: the app waits for the worker instead of showing a copy (browserApp/BrowserAppShell.tsx)
+}
+
+/** Go to the other copy of the notes this browser holds: both stay. The page's offline mirror is of the copy being left, so it
+ *  goes (it is rebuilt from whichever copy opens). The page is reloaded by the caller. */
+export async function switchBrowserCopy(client: WorkerClient): Promise<void> {
+  await client.useOtherCopy();
+  try { await deletePageDatabases(); } catch { /* as above */ }
+  forgetVerifiedAccount();
 }

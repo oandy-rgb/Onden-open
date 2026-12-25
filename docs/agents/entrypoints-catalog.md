@@ -2445,14 +2445,14 @@ const small = await imageCodec().reencode(bytes, 2400); // { bytes, ext }`
 
 ### 要把後端跑在瀏覽器的 Web Worker 裡：一次只跑一個流程的佇列、把資料庫存到 OPFS／IndexedDB（只寫改過的位元組）、替單一使用者登入
 
-- 入口：`backend/src/browser/queue.ts`（`createSerialQueue`）；`backend/src/browser/saveLoop.ts`（`createSaveLoop`）；`backend/src/browser/snapshotStore.ts`（`openSnapshotStore`）；`backend/src/browser/databaseFiles.ts`（`openDatabaseFiles`）；`backend/src/browser/localSession.ts`（`createLocalSession`）　項目 `be-browser-host`
+- 入口：`backend/src/browser/queue.ts`（`createSerialQueue`）；`backend/src/browser/saveLoop.ts`（`createSaveLoop`）；`backend/src/browser/notesHome.ts`（`openNotesHome`）；`backend/src/browser/databaseFiles.ts`（`openDatabaseFiles`）；`backend/src/browser/localSession.ts`（`createLocalSession`）　項目 `be-browser-host`
 - 寫法：`import { createSerialQueue } from "./browser/queue.js";
 import { app } from "./app.js";
 const request = new Request("http://localhost/api/bootstrap");
 const queue = createSerialQueue();
 await queue.run(async () => app.fetch(request)); // 請求、週期工作、存檔都排進同一個佇列`
 - 取代：在 worker 裡自己排隊、自己寫 OPFS／IndexedDB、自己組 cookie
-- 為什麼：瀏覽器版的後端（src/browser/worker.ts）只有這幾個零件：串行佇列是可攜後端 §3「串行堆疊 context provider 夠用」的前提，所有請求與背景工作都得經它；存檔判斷（何時存、能丟多少）與儲存空間（OPFS 優先、IndexedDB 退路、兩者都沒有時直說）各自一處，介面才說得出「已保存」的真實意思。設計與取捨：docs/architecture/browser-app.md。
+- 為什麼：瀏覽器版的後端（src/browser/worker.ts）只有這幾個零件：串行佇列是可攜後端 §3「串行堆疊 context provider 夠用」的前提，所有請求與背景工作都得經它；存檔判斷（何時存、能丟多少）與筆記存在哪（notesHome.ts：有副本的那邊就是它，看不到就不開；新的筆記 OPFS 優先、IndexedDB 退路、兩者都沒有時直說）各自一處，介面才說得出「已保存」的真實意思。設計與取捨：docs/architecture/browser-app.md。
 
 ### 改了筆記內文之後，要讓段落錨點（連結、任務、複習認的位置）跟著文字搬
 

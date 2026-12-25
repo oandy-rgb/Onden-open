@@ -16,6 +16,7 @@ import nodeRouter from "../routes/nodes.js";
 import edgeRouter from "../routes/edges.js";
 import canvasRouter from "../routes/canvases.js";
 import tagRouter from "../routes/tags.js";
+import spaceRouter from "../routes/spaces.js";
 import { tasksModule } from "../modules/tasks/index.js";
 import { rssModule } from "../modules/rss/index.js";
 import { externalCalendarsModule } from "../modules/external_calendars/index.js";
@@ -42,6 +43,7 @@ function callerOf(actor: ActorCtx): (method: string, path: string, body?: unknow
   server.route("/api/edges", edgeRouter);
   server.route("/api/canvases", canvasRouter);
   server.route("/api/tags", tagRouter);
+  server.route("/api/spaces", spaceRouter);
   return async (method, path, body) => {
     const res = await server.request(path, { method, headers: body === undefined ? {} : { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     const text = await res.text();
@@ -52,7 +54,7 @@ function callerOf(actor: ActorCtx): (method: string, path: string, body?: unknow
 }
 
 /** A live node with its owner and two notes, and a copy of it as the last save left it (before the write the test makes). */
-async function liveAndSaved() {
+async function liveAndSaved(before?: (call: ReturnType<typeof callerOf>, notes: readonly [string, string]) => Promise<void>) {
   const live = await openNode("live"); open.push(live);
   const notes = [randomUUID(), randomUUID()] as const;
   const owner = await onNode(live, async () => {
@@ -61,6 +63,7 @@ async function liveAndSaved() {
     const actor = await persistActor(ws, { id: "", name: "Owner", role: "admin", type: "human" });
     const call = callerOf(actor);
     for (const id of notes) expect((await call("POST", "/api/nodes", { id, title: `note ${id.slice(0, 4)}`, markdown: "x" })).status).toBe(201);
+    await before?.(call, notes);
     return actor;
   });
   const saved = await RealNode.open("saved", live); open.push(saved);
@@ -87,6 +90,53 @@ describe.skipIf(!isTestDb)("a logged create replayed after a reload (browser/jou
     const replayed = await onNode(saved, () => call("POST", path, bodyOf(logged.body)));
     expect([answered.status, replayed.status], JSON.stringify([answered.json, replayed.json]).slice(0, 300)).toEqual([201, 201]);
     expect(replayed.json.id).toBe(answered.json.id);
+  }, 120_000);
+
+  // The creates whose routes answer in their own shape, and the next request the page makes with the id it was answered.
+  type Create = { path: string; body: unknown; next: (id: string) => [string, string, unknown?] };
+  type Call = ReturnType<typeof callerOf>;
+  const tagId = async (call: Call) => (await call("POST", "/api/tags", { name: "views" })).json.id as string;
+  it.each<[string, "id" | "child_id", number, (call: Call, n: Notes) => Promise<Create>]>([
+    ["a view on a note", "id", 201, async (_call, n) => ({ path: `/api/nodes/${n[0]}/views`, body: { name: "v", layout: "table" }, next: (id) => ["PATCH", `/api/nodes/${n[0]}/views/${id}`, { name: "w" }] })],
+    ["a view on a tag", "id", 201, async (call) => {
+      const tag = await tagId(call);
+      return { path: `/api/tags/${tag}/views`, body: { name: "v" }, next: (id) => ["PATCH", `/api/tags/${tag}/views/${id}`, { name: "w" }] };
+    }],
+    ["a space", "id", 201, async () => ({ path: "/api/spaces", body: { name: "replayed space" }, next: (id) => ["PATCH", `/api/spaces/${id}`, { name: "renamed" }] })],
+    ["a paragraph made a child note", "child_id", 200, async (_call, n) => ({ path: `/api/nodes/${n[0]}/block-to-child`, body: { selection: { from: 0, to: 1, text: "x" } }, next: (id) => ["PATCH", `/api/nodes/${id}`, { title: "renamed" }] })],
+  ])("%s made with no id: after the replay the page's next request finds it", async (_what, key, status, make) => {
+    // the tag of the tag's view is made before the copy is saved
+    let create!: Create;
+    const { live, saved, call, notes } = await liveAndSaved(async (c, n) => { create = await make(c, n); });
+    const logged = withCallerId({ method: "POST", path: create.path, headers: [["content-type", "application/json"]], body: bytes(create.body) });
+    const answered = await onNode(live, () => call("POST", create.path, bodyOf(logged.body)));
+    const replayed = await onNode(saved, () => call("POST", create.path, bodyOf(logged.body)));
+    expect([answered.status, replayed.status], JSON.stringify([answered.json, replayed.json]).slice(0, 300)).toEqual([status, status]);
+    expect(replayed.json[key]).toBe(answered.json[key]);
+    expect((await onNode(saved, () => call(...create.next(answered.json[key])))).status).toBe(200);
+    if (key === "child_id") expect(replayed.json.note.markdown).toBe(answered.json.note.markdown);
+  }, 120_000);
+
+  it.each<[string, "id" | "child_id", string, (call: Call, n: Notes) => Promise<{ path: string; body: Record<string, unknown> }>]>([
+    ["a view on a note", "id", "already_exists", async (_call, n) => ({ path: `/api/nodes/${n[0]}/views`, body: { name: "v", layout: "table" } })],
+    ["a view on a tag", "id", "already_exists", async (call) => ({ path: `/api/tags/${await tagId(call)}/views`, body: { name: "v" } })],
+    ["a space", "id", "already_exists", async () => ({ path: "/api/spaces", body: { name: "s" } })],
+    ["a paragraph made a child note", "child_id", "note_exists", async (_call, n) => ({ path: `/api/nodes/${n[0]}/block-to-child`, body: { selection: { from: 0, to: 1, text: "x" } } })],
+  ])("%s named with an id that is taken is refused 409 and writes nothing", async (_what, key, code, make) => {
+    const { live, call, notes } = await liveAndSaved();
+    await onNode(live, async () => {
+      const { path, body } = await make(call, notes);
+      let taken: string = notes[1];
+      if (key === "id") {
+        taken = randomUUID();
+        expect((await call("POST", path, { ...body, id: taken })).json.id).toBe(taken);
+        if ("layout" in body || path.includes("/tags/")) body.name = "another";
+      }
+      const before = (await call("GET", `/api/nodes/${notes[0]}`)).json.markdown;
+      const refused = await call("POST", path, { ...body, [key]: taken });
+      expect([refused.status, refused.json.error]).toEqual([409, code]);
+      expect((await call("GET", `/api/nodes/${notes[0]}`)).json.markdown).toBe(before);
+    });
   }, 120_000);
 
   // withCallerId leaves a body alone when the key is there at all (`idKey in body`), whatever its value. That is right only because every

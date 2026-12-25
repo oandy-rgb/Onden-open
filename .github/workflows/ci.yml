@@ -584,6 +584,8 @@ jobs:
       - name: Build Postgres image
         run: docker build -t onden-postgres ./docker/postgres
 
+      # The server lives only as long as this job and nothing here cuts its power or restarts it, so it does not wait
+      # for the disk: every commit and every per-node database (CREATE DATABASE checkpoints) would otherwise pay an fsync.
       - name: Start Postgres
         run: |
           docker run -d --name onden-pg \
@@ -593,7 +595,8 @@ jobs:
             -e POSTGRES_PASSWORD=onden \
             -v "$PWD/packages/backend/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro" \
             onden-postgres \
-            postgres -c shared_preload_libraries='pg_stat_statements' -c max_connections=300
+            postgres -c shared_preload_libraries='pg_stat_statements' -c max_connections=300 \
+              -c fsync=off -c synchronous_commit=off -c full_page_writes=off
 
       - name: Wait for Postgres
         run: |

@@ -16,10 +16,12 @@ import { elementById } from "../lib/documentAccess";
 // LoginGate and the auth client. The workspace (BuilderWorkspace and its
 // ~40 hooks/components, the data layer, the app store) is its own chunk,
 // fetched only once it may be needed: see prefetchWorkspace.
-const loadWorkspace = () => import("./BuilderWorkspace").then((chunk) => {
+const loadWorkspace = () => import("./BuilderWorkspace").then(async (chunk) => {
   // Offline warm boot needs this chunk in the service worker's cache: see
   // lib/rememberLoadedFiles.ts.
-  rememberLoadedFiles();
+  void rememberLoadedFiles();
+  // Before the workspace mounts and opens the local copy (see confirmBuildRuns).
+  await chunk.confirmBuildRuns();
   return chunk;
 });
 const BuilderWorkspace = lazyWithReload(loadWorkspace);

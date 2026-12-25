@@ -11,22 +11,27 @@
 //   • 空間不足：備份一份、還原時還要在旁邊再放一份才對調，所以要有「要複製的大小」的 2 倍（含 10% 餘裕）
 //     才升級，否則不升級也不動資料。
 //
+// meta.json 的 items＝備了哪些、absent＝備份當時確定不存在。兩邊都沒列的＝這份沒有備（只搬 pgdata 的「重新加入前」、
+// 沒寫 absent 的舊備份），還原不動現況。
+//
 // 中斷安全：備份之後、升級之前先寫「更新進行中」標記（update-in-progress.json，指向那份備份）。
 // 升級成功（版本檔已換新）或還原整個做完才清掉。下次啟動先看標記：有就先把還原做完（還原可重複執行，
 // 每次都收斂到備份的樣子），再做別的；所以升級或還原被強制結束、斷電，資料都不會停在半套。
 import {
-  closeSync, copyFileSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync,
-  openSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync, writeSync,
+  copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync,
+  renameSync, rmSync, statfsSync, symlinkSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { fsyncPath, timeStamp, writeFileDurable } from "./durableWrite.mjs";
 
-/** 每份備份帶走哪些東西（相對於資料夾根目錄）。linkSubdir：這個子資料夾用硬連結；skip：頂層不帶的快取。 @type {{ rel: string, linkSubdir?: string, skip?: string[] }[]} */
+/** 每份備份帶走哪些東西（相對於資料夾根目錄）。linkSubdir：這個子資料夾用硬連結；skip：頂層不帶的快取；
+ *  describesData：說的是 pgdata 那份資料，資料換掉它就不能留著。 @type {{ rel: string, linkSubdir?: string, skip?: string[], describesData?: boolean }[]} */
 const BACKUP_ITEMS = [
   { rel: "pgdata" },
   { rel: join("data", "content"), linkSubdir: "media", skip: ["backup-uploads", "backup-scratch", "site-bundles"] },
   { rel: "secrets.json" },
   { rel: "desktop.json" },
-  { rel: "version.json" },
+  { rel: "version.json", describesData: true },
 ];
 const SPACE_MARGIN = 1.1;
 const SPACE_FLOOR = 64 * 1024 * 1024;
@@ -157,23 +162,6 @@ function ensureParent(path) {
   mkdirSync(dirname(path), { recursive: true });
 }
 
-/** 把檔案或資料夾刷到磁碟（斷電後不會留下空的或被截斷的內容）；做不到（例如 Windows 不能開資料夾）就略過。 @param {string} path */
-function fsyncPath(path) {
-  try {
-    const fd = openSync(path, "r");
-    try { fsyncSync(fd); } finally { closeSync(fd); }
-  } catch { /* 這個平台刷不了：已知限制，見 docs/desktop/README.md */ }
-}
-
-/** 寫暫存檔、刷到磁碟、改名、再刷資料夾：斷電後不是舊的完整內容、就是新的完整內容。 @param {string} file @param {string} text */
-export function writeFileDurable(file, text) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  const fd = openSync(tmp, "w", 0o600);
-  try { writeSync(fd, text); fsyncSync(fd); } finally { closeSync(fd); }
-  renameSync(tmp, file);
-  fsyncPath(dirname(file));
-}
-
 // ── 備份 ─────────────────────────────────────────────────────────────────────
 
 /** @typedef {{ name: string, dir: string, kind: "update" | "restore" | "rejoin", from: string, to: string, createdAt: string }} BackupInfo
@@ -181,8 +169,6 @@ export function writeFileDurable(file, text) {
 
 /** @param {string} label */
 const safeLabel = (label) => label.replace(/[^A-Za-z0-9._+-]/g, "_");
-/** @param {Date} date */
-const timeStamp = (date) => date.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
 
 /** 要複製的大小（不含硬連結的上傳檔與快取）。 @param {import("./dataLayout.mjs").DataLayout} layout */
 export function backupSpaceNeeded(layout) {
@@ -217,15 +203,16 @@ export function createBackup(layout, { kind, from, to, now = new Date(), freeByt
   mkdirSync(partial, { mode: 0o700 });
   try {
     const items = [];
+    const absent = [];
     for (const item of BACKUP_ITEMS) {
       const source = join(layout.root, item.rel);
-      if (!existsSync(source)) continue;
+      if (!existsSync(source)) { absent.push(item.rel); continue; }
       const target = join(partial, item.rel);
       ensureParent(target);
       copyTree(source, target, { linkSubdir: item.linkSubdir, skip: item.skip, step, durable: true });
       items.push(item.rel);
     }
-    writeFileDurable(join(partial, "meta.json"), JSON.stringify({ kind, from, to, createdAt: now.toISOString(), items }, null, 2));
+    writeFileDurable(join(partial, "meta.json"), JSON.stringify({ kind, from, to, createdAt: now.toISOString(), items, absent }, null, 2));
     fsyncPath(partial);
     renameSync(partial, dir);
     fsyncPath(layout.backups);
@@ -273,6 +260,26 @@ export function pruneBackups(layout, keep = DEFAULT_KEEP) {
   }
 }
 
+/** 刪掉資料庫和 kept 逐位元相同的舊換版備份。版本相同不代表內容相同：兩次失敗之間可能改回舊版又寫了東西。 @param {import("./dataLayout.mjs").DataLayout} layout @param {BackupInfo} kept */
+function dropIdenticalBackups(layout, kept) {
+  for (const other of listBackups(layout)) {
+    if (other.kind !== "update" || other.from !== kept.from || other.dir === kept.dir) continue;
+    if (sameTree(join(other.dir, "pgdata"), join(kept.dir, "pgdata"))) rmSync(other.dir, { recursive: true, force: true });
+  }
+}
+
+/** 兩棵樹的名稱與檔案內容是否完全相同。 @param {string} a @param {string} b @returns {boolean} */
+function sameTree(a, b) {
+  const [left, right] = [lstatSync(a), lstatSync(b)];
+  if (left.isDirectory()) {
+    if (!right.isDirectory()) return false;
+    const names = readdirSync(a);
+    return names.length === readdirSync(b).length && names.every((name) => existsSync(join(b, name)) && sameTree(join(a, name), join(b, name)));
+  }
+  if (left.isSymbolicLink()) return right.isSymbolicLink() && readlinkSync(a) === readlinkSync(b);
+  return right.isFile() && left.size === right.size && readFileSync(a).equals(readFileSync(b));
+}
+
 // ── 還原 ─────────────────────────────────────────────────────────────────────
 
 /** @typedef {{ kind: "upgrade" | "restore", backup: string, to: string }} UpdateMarker 更新進行中：資料要回到 backup 這份備份；to＝升級的目標版本標籤（還原則是還原後的版本）。 */
@@ -315,25 +322,35 @@ export function clearUpdateMarker(layout) {
   fsyncPath(layout.root);
 }
 
+/** 備份記著「當時不存在」的項目。meta.json 讀不懂就當成沒記：只換回備到的。 @param {string} backupDir @returns {string[]} */
+function absentIn(backupDir) {
+  try { return JSON.parse(readFileSync(join(backupDir, "meta.json"), "utf8"))?.absent ?? []; } catch { return []; }
+}
+
 /**
  * 把備份裡的內容換回來（後端必須已停止）。**可以重複執行、每次都收斂到備份的樣子**：被打斷（強制結束、斷電）
  * 後再跑一次就會補完，所以呼叫者在還原整個做完之前不能清掉更新標記。
  * 每個項目先複製到 .restoring，再與現況對調（現況先移到 .replaced），最後才刪 .replaced。
- * 備份裡沒有的項目（備份當時還不存在）會從現況移除。
+ * 只動這份備份說得出內容的項目：備了的換回來、當時不存在的（absent）移除；沒有備的保留現況。例外是描述資料的
+ * version.json：沒有備也移除（版本不明，下次啟動會先備份再升級）。
  * @param {import("./dataLayout.mjs").DataLayout} layout @param {string} backupDir @param {{ step?: StepHook }} [options]
  */
 export function restoreBackup(layout, backupDir, { step } = {}) {
   if (!existsSync(join(backupDir, "meta.json"))) throw new Error(`${backupDir} is not a complete backup`);
   // 還原後的資料要換節點編號（nodeRenewal.mjs）：在動任何東西之前寫，中途被打斷、之後放棄還原也照樣換。
   markRenewalPending(layout, backupDir);
+  const absent = absentIn(backupDir);
+  const covered = BACKUP_ITEMS.filter((item) => item.describesData || absent.includes(item.rel) || existsSync(join(backupDir, item.rel)));
   // 上一次被打斷留下的暫存：.restoring 可能是半份、.replaced 是升級到一半的資料，兩者都不是我們要的。
+  // 沒有備的項目例外：舊版程式做到一半的還原會把它移到 .replaced，那是唯一的一份，放回原處。
   for (const item of BACKUP_ITEMS) {
     const target = join(layout.root, item.rel);
     rmSync(`${target}.restoring`, { recursive: true, force: true });
-    rmSync(`${target}.replaced`, { recursive: true, force: true });
+    if (covered.includes(item)) rmSync(`${target}.replaced`, { recursive: true, force: true });
+    else if (!existsSync(target) && existsSync(`${target}.replaced`)) renameSync(`${target}.replaced`, target);
   }
   const staged = [];
-  for (const item of BACKUP_ITEMS) {
+  for (const item of covered) {
     const source = join(backupDir, item.rel);
     if (!existsSync(source)) continue;
     const target = join(layout.root, item.rel);
@@ -342,7 +359,7 @@ export function restoreBackup(layout, backupDir, { step } = {}) {
     step?.(`staged:${item.rel}`);
     staged.push(item);
   }
-  for (const item of BACKUP_ITEMS) {
+  for (const item of covered) {
     const target = join(layout.root, item.rel);
     const inBackup = staged.includes(item);
     if (!inBackup && !existsSync(target)) continue;
@@ -353,7 +370,7 @@ export function restoreBackup(layout, backupDir, { step } = {}) {
     fsyncPath(dirname(target));
     step?.(`swap-done:${item.rel}`);
   }
-  for (const item of BACKUP_ITEMS) rmSync(`${join(layout.root, item.rel)}.replaced`, { recursive: true, force: true });
+  for (const item of covered) rmSync(`${join(layout.root, item.rel)}.replaced`, { recursive: true, force: true });
 }
 
 /**
@@ -483,6 +500,8 @@ const failureReason = (error) => (error instanceof Error ? error.message.split("
  *   資料比程式新（版本檔記的升級檔比這個建置多）→ 不備份、不啟動、不動資料；
  *   版本變了 → 先備份（空間不足就不啟動）→ 寫標記 → 啟動（內含升級）→ 成功後記下新版本、清標記、清舊備份；
  *   啟動失敗 → 後端回報資料較新：不動資料、刪掉這份沒用的備份；其他：還原成備份。
+ * 清舊備份只在升級成功後（開得起來才知道資料是好的）。失敗時不照份數清：資料庫壞掉時每次重開都失敗，新備份全是壞的，
+ * 會把最後一份好的擠掉。只刪和剛做的那份資料庫完全相同的，所以連續重開不會一直長大。
  * 升級成功之後的收尾（版本檔、清舊備份）失敗只記警告。唯一例外：標記清不掉、版本檔也沒寫成時，下次啟動會
  * 把這段期間的資料還原掉，所以現在就停掉後端並還原（stopBackend）。
  * startBackend 失敗時必須已經停掉子程序（還原要動資料庫檔案）。
@@ -566,7 +585,7 @@ export async function startWithSafeUpdate({ layout, current, startBackend, keep 
         diagnostics: `${diagnostics}\nrestore failed: ${failureReason(restoreError)}`,
       });
     }
-    safely(() => pruneBackups(layout, keep), onWarn, "prune old backups");
+    safely(() => dropIdenticalBackups(layout, backup), onWarn, "drop repeated backups");
     throw new UpdateFailure("rolled_back", { from, to, cause: error, backupDir: backup.dir, diagnostics });
   };
 

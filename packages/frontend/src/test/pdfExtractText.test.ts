@@ -1,12 +1,24 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   PDF_TEXT_CHAR_LIMIT,
   clampForEmbedding,
-  extractTextFromDocument,
+  extractPdfPageTexts,
+  extractPdfText,
   joinPages,
   pageItemsToText,
   type PdfTextItemLike,
 } from "../lib/pdf/extractText";
+
+const getDocument = vi.fn();
+vi.mock("../lib/pdf/pdfjs", () => ({ loadPdfCore: async () => ({ getDocument }) }));
+
+/** A loading task as pdf.js 6 gives it: only the task can close the document and its worker, the document has no destroy. */
+function loadingTask(promise: Promise<unknown>) {
+  const task = { promise, destroy: vi.fn(async () => undefined) };
+  getDocument.mockReturnValue(task);
+  return task;
+}
+const file = new Blob(["%PDF"]);
 
 describe("pageItemsToText", () => {
   it("joins runs on a line and breaks on hasEOL", () => {
@@ -68,28 +80,35 @@ describe("clampForEmbedding", () => {
   });
 });
 
-describe("extractTextFromDocument", () => {
-  it("walks every page through an injected getDocument", async () => {
-    const pages = [
-      [{ str: "Title", hasEOL: true }],
-      [{ str: "Body of the paper.", hasEOL: true }],
-    ];
-    let destroyed = false;
-    const getDocument = () => ({
-      promise: Promise.resolve({
-        numPages: pages.length,
-        getPage: (n: number) =>
-          Promise.resolve({
-            getTextContent: () => Promise.resolve({ items: pages[n - 1] }),
-          }),
-        destroy: () => {
-          destroyed = true;
-          return Promise.resolve();
-        },
-      }),
-    });
-    const text = await extractTextFromDocument(new ArrayBuffer(8), getDocument);
-    expect(text).toBe("Title\n\nBody of the paper.");
-    expect(destroyed).toBe(true);
+describe("reading a PDF's text", () => {
+  const page = (n: number) => ({
+    getViewport: () => ({ width: 100, convertToViewportPoint: (x: number, y: number) => [x, y] }),
+    getTextContent: async () => ({ items: [{ str: `page ${n}`, hasEOL: true, transform: [1, 0, 0, 1, 0, 0], width: 10, height: 10 }] }),
+  });
+  const readers = [["the whole text", extractPdfText], ["page by page", extractPdfPageTexts]] as const;
+
+  it("walks every page", async () => {
+    loadingTask(Promise.resolve({ numPages: 2, getPage: async (n: number) => page(n) }));
+    expect(await extractPdfText(file)).toEqual({ status: "text", text: "page 1\n\npage 2" });
+  });
+
+  it.each(readers)("closes the document after reading %s", async (_name, read) => {
+    const task = loadingTask(Promise.resolve({ numPages: 1, getPage: async (n: number) => page(n) }));
+    expect((await read(file)).status).toBe("text");
+    expect(task.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(readers)("closes it when the file does not open (reading %s)", async (_name, read) => {
+    const refused = Promise.reject(new Error("password"));
+    refused.catch(() => undefined);
+    const task = loadingTask(refused);
+    expect((await read(file)).status).toBe("failed");
+    expect(task.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(readers)("closes it when a page cannot be read (reading %s)", async (_name, read) => {
+    const task = loadingTask(Promise.resolve({ numPages: 1, getPage: async () => { throw new Error("damaged"); } }));
+    expect((await read(file)).status).toBe("failed");
+    expect(task.destroy).toHaveBeenCalledTimes(1);
   });
 });

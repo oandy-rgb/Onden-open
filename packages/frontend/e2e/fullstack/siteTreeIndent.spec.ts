@@ -127,8 +127,9 @@ test("space tree type distinguishes branches from leaves even on the current art
   const currentBranch = await measureApp(branch.id, 1280);
   const phone = await measureApp(leaf.id, 390);
   expect(phone).toEqual([
-    { size: 13, weight: "600", current: false },
-    { size: 13, weight: "400", current: false },
+    // The phone's notes list draws every row name in one size and weight, with sub-notes or not.
+    { size: 15, weight: "400", current: false },
+    { size: 15, weight: "400", current: false },
   ]);
   await saveSiteDesign(page.request, { ...hostDefaultDesign(), reading: { cover: false, preview: false } });
   await publishSite(page.request);

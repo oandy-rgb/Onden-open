@@ -177,8 +177,10 @@ const DEADLINE_BEFORE = /(?:截止於?|截止日期?|期限|到期於?|deadline:
 const TAG_CHAR = "[\\p{L}\\p{N}_\\-/]";
 
 const PERIOD = "凌晨|清晨|早上|早晨|上午|中午|下午|傍晚|晚上|晚間|晚间|夜裡|夜里|夜晚";
-/** "點" forms of a clock hour: 3點, 3點半, 3點10分, 3點整 (not 3點整理). */
-const HOUR_WORD = `(?:點|点|時|时)(?:(半)|(\\d{1,2})\\s*分|整(?![理頓顿合]))?`;
+/** "點" forms of a clock hour: 3點, 3點半, 3點10分, 3點整. 整 belongs to the hour only when no word
+ *  follows it: 整理, 整天, 整修… start with it, and no list of them is complete. Two followers are not
+ *  such a word: 到／至 opening a range end (a clock), and 提醒. Needs the `u` flag. */
+const HOUR_WORD = `(?:點|点|時|时)(?:(半)|(\\d{1,2})\\s*分|整(?:(?![\\p{L}\\p{N}])|(?=提醒)|(?=[到至]\\s*(?:(?:${PERIOD})\\s*)?(?:\\d{1,2}[:：]\\d\\d|(?:\\d{1,2}|${CN_NUM})\\s*[點点時时]))))?`;
 const DAYPART_OF: Array<[RegExp, Daypart]> = [
   [/^(?:凌晨|清晨|早上|早晨|上午)$/, "morning"],
   [/^中午$/, "noon"],
@@ -202,6 +204,7 @@ function periodHour(period: string, raw: number): { h: number; shift: number } {
  *  clock. Groups: 1 period, 2-3 24-hour clock, 4 hour word, 5 半, 6 minutes. */
 const RANGE_AFTER = new RegExp(
   `^\\s*(?:到|至|~|～|-|–|—)\\s*(?:(${PERIOD})\\s*)?(?:${CLOCK_24H_SOURCE}|(\\d{1,2}|${CN_NUM})\\s*${HOUR_WORD})`,
+  "u",
 );
 
 /** Parts that, standing alone after a date, are leftovers of a date or time that was not read. */
@@ -324,26 +327,6 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
     dateSlot(m, unit === "day" ? addDays(todayYmd, n) : unit === "week" ? addDays(todayYmd, n * 7) : addMonths(todayYmd, n));
   });
 
-  // 今晚8點 / 明晚7:30: the day and the clock in one phrase
-  each(new RegExp(`(今晚|今夜|明晚)\\s*(\\d{1,2}|${CN_NUM})\\s*(?:(?:點|点|時|时)(?:(半)|(\\d{1,2})\\s*分|整)?|:([0-5]\\d))`), (m) => {
-    const raw = toNumber(m[2]!);
-    if (raw === null || raw > 24 || time) return;
-    const min = m[3] ? 30 : m[4] ? Number(m[4]) : m[5] ? Number(m[5]) : 0;
-    const h = raw < 12 ? raw + 12 : raw === 12 ? 0 : raw;
-    if (h > 23 || !take(m.index, m.index + m[0].length, "time")) return;
-    time = `${pad(h)}:${pad(min)}`;
-    const day = addDays(todayYmd, m[1] === "明晚" ? 1 : 0);
-    dateCands.push({ span: spans[spans.length - 1]!, date: fmt(addDays(day, raw === 12 ? 1 : 0)), evening: false });
-  });
-
-  // 今晚/明晚 (a date plus "this evening")
-  const eveningSlot = (m: RegExpExecArray, shift: number): void => {
-    if (take(m.index, m.index + m[0].length, "evening")) dateCands.push({ span: spans[spans.length - 1]!, date: fmt(addDays(todayYmd, shift)), evening: true });
-  };
-  each(/今晚|今夜/, (m) => eveningSlot(m, 0));
-  each(/明晚/, (m) => eveningSlot(m, 1));
-  each(/\btonight\b|\bthis\s+evening\b/i, (m) => eveningSlot(m, 0));
-
   each(/大後天|大后天/, (m) => dateSlot(m, addDays(todayYmd, 3)));
   each(/後天|后天/, (m) => dateSlot(m, addDays(todayYmd, 2)));
   each(/明天|明日/, (m) => dateSlot(m, addDays(todayYmd, 1)));
@@ -402,17 +385,36 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
     if (h > 23 || min > 59 || h * 60 + min <= startH * 60 + startMin) return null;
     return { until: `${pad(h)}:${pad(min)}`, end: end + r[0].length };
   };
-  /** Takes [start,end) as the time (and its range end, if one follows). */
-  const setTime = (start: number, end: number, h: number, min: number, shift = 0): void => {
-    if (time || h > 23 || min > 59) return;
+  /** Takes [start,end) as the time (and its range end, if one follows); false when not taken. */
+  const setTime = (start: number, end: number, h: number, min: number, shift = 0): boolean => {
+    if (time || h > 23 || min > 59) return false;
     const range = rangeEnd(end, h, min);
-    if (range && isIgnored(start, range.end, "time")) { blocked.push({ start, end: range.end }); return; }
-    if (!take(start, range ? range.end : end, "time")) return;
+    if (range && isIgnored(start, range.end, "time")) { blocked.push({ start, end: range.end }); return false; }
+    if (!take(start, range ? range.end : end, "time")) return false;
     time = `${pad(h)}:${pad(min)}`;
     until = range ? range.until : null;
     timeDayShift = shift;
+    return true;
   };
-  each(new RegExp(`(${PERIOD})\\s*(\\d{1,2}|${CN_NUM})\\s*(?:${HOUR_WORD}|:([0-5]\\d))`), (m) => {
+  // 今晚8點 / 明晚7:30: the day and the clock in one phrase (before the other clocks and 今晚 alone)
+  each(new RegExp(`(今晚|今夜|明晚)\\s*(\\d{1,2}|${CN_NUM})\\s*(?:${HOUR_WORD}|:([0-5]\\d))`, "u"), (m) => {
+    const raw = toNumber(m[2]!);
+    if (raw === null || raw > 24) return;
+    const min = m[3] ? 30 : m[4] ? Number(m[4]) : m[5] ? Number(m[5]) : 0;
+    const h = raw < 12 ? raw + 12 : raw === 12 ? 0 : raw;
+    if (!setTime(m.index, m.index + m[0].length, h, min)) return;
+    const day = addDays(todayYmd, (m[1] === "明晚" ? 1 : 0) + (raw === 12 ? 1 : 0));
+    dateCands.push({ span: spans[spans.length - 1]!, date: fmt(day), evening: false });
+  });
+  // 今晚/明晚 (a date plus "this evening")
+  const eveningSlot = (m: RegExpExecArray, shift: number): void => {
+    if (take(m.index, m.index + m[0].length, "evening")) dateCands.push({ span: spans[spans.length - 1]!, date: fmt(addDays(todayYmd, shift)), evening: true });
+  };
+  each(/今晚|今夜/, (m) => eveningSlot(m, 0));
+  each(/明晚/, (m) => eveningSlot(m, 1));
+  each(/\btonight\b|\bthis\s+evening\b/i, (m) => eveningSlot(m, 0));
+
+  each(new RegExp(`(${PERIOD})\\s*(\\d{1,2}|${CN_NUM})\\s*(?:${HOUR_WORD}|:([0-5]\\d))`, "u"), (m) => {
     const raw = toNumber(m[2]!);
     if (raw === null || raw > 24) return;
     const min = m[3] ? 30 : m[4] ? Number(m[4]) : m[5] ? Number(m[5]) : 0;
@@ -427,7 +429,7 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
   each(new RegExp(`(?<![\\d:])${CLOCK_24H_SOURCE}(?![\\d:])`), (m) => setTime(m.index, m.index + m[0].length, Number(m[1]), Number(m[2])));
   // A bare hour ("3點") is a time only when something else says it is one: right after a date word
   // ("明天3點", "明天 3點"), a half / minutes / sharp ("3點半"), or a range ("3點到5點"). 1–6 means the afternoon.
-  each(new RegExp(`(?<![\\d第])(\\d{1,2})${HOUR_WORD}`), (m) => {
+  each(new RegExp(`(?<![\\d第])(\\d{1,2})${HOUR_WORD}`, "u"), (m) => {
     if (time) return;
     const end = m.index + m[0].length;
     const raw = Number(m[1]);

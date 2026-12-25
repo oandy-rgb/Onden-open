@@ -5,7 +5,7 @@
 // `- [ ] 15:00 title {task}` into it as it makes the task, in one request. A
 // clock time given with the day is the time at the start of that line.
 
-import { dayNotes, savedFor, taskWriter } from "../../lib/data";
+import { dayNotes, savedFor, taskWriter, type NewTaskFields } from "../../lib/data";
 
 export type QuickTaskFields = {
   title: string;
@@ -50,12 +50,9 @@ async function defaultNote(spaceId: string | null | undefined): Promise<{ id: st
   return { id: opened.node.id, title: opened.node.title };
 }
 
-// The task writer reports a refusal itself, once (a quiet writer would mark the
-// failure reported and leave the person without a word), so callers that keep
-// their input for a retry need only keep it.
-export async function createQuickTask(fields: QuickTaskFields): Promise<QuickTaskResult> {
-  const note = fields.note ?? await defaultNote(fields.spaceId);
-  const result = await taskWriter.createStandaloneTask(fields.title, {
+/** A reading's fields as the task writer takes them. */
+function writerFields(fields: QuickTaskFields): NewTaskFields {
+  return {
     when: fields.when_date,
     time: fields.time,
     until: fields.until,
@@ -65,7 +62,20 @@ export async function createQuickTask(fields: QuickTaskFields): Promise<QuickTas
     recur: fields.recur,
     recurMode: fields.recur ? fields.recur_mode : undefined,
     remindAt: fields.remind_at,
-    into: note.id,
-  });
+  };
+}
+
+/** A task added under the note `nodeId`: it hangs on that note, and no line is written into its text
+ *  (`fields.note` and `fields.spaceId` say where a line goes, so they are not used here). */
+export function createQuickTaskUnder(nodeId: string, fields: QuickTaskFields) {
+  return taskWriter.create(nodeId, fields.title, writerFields(fields));
+}
+
+// The task writer reports a refusal itself, once (a quiet writer would mark the
+// failure reported and leave the person without a word), so callers that keep
+// their input for a retry need only keep it.
+export async function createQuickTask(fields: QuickTaskFields): Promise<QuickTaskResult> {
+  const note = fields.note ?? await defaultNote(fields.spaceId);
+  const result = await taskWriter.createStandaloneTask(fields.title, { ...writerFields(fields), into: note.id });
   return { saved: savedFor(result) ? "saved" : result.status === "queued" ? "queued" : "notKept", noteTitle: note.title };
 }

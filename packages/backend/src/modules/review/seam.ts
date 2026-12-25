@@ -7,6 +7,7 @@ import { installReviewSeam, type ReviewTarget } from "../../services/reviewSeam.
 import { deleteOwnRefViaWord, insertOwnRef, markOwnRefViaWord, moduleWordNames, ownRefId } from "../../services/functionRefs.js";
 import { workspaceHasModule } from "../../services/workspaceModules.js";
 import { REVIEW_FUNCTION_ID } from "./cards.js";
+import { reviewedNotes } from "./service.js";
 
 /** The words a paragraph's `{…}` may carry to be a card: `review` and its Chinese name, each unless an ordinary tag already has
  *  that name, plus the title of a review module tag that still exists (a person's own name for it, or the 複習 that stayed). */
@@ -22,6 +23,7 @@ const idOf = (target: ReviewTarget) => ("note" in target ? target.note : target.
 
 installReviewSeam({
   cardWords,
+  reviewedNotes,
   async markCards({ workspaceId, holders, actor, via }) {
     if (!(await workspaceHasModule(workspaceId, "review"))) return;
     for (const holder of holders) {

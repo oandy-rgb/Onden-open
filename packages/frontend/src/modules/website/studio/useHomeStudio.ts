@@ -13,8 +13,8 @@ import { useSpaces } from "../../../lib/spaces";
 import { makeWebsiteWriter } from "../websiteWriter";
 import { homePublishBody, reportIncluded, usePublishReview } from "../usePublishReview";
 import { useSiteSettingsSave } from "../useSiteSettingsSave";
-import { designFromChrome, isDesignChrome, sameDesign } from "./designModel";
-import { queueDesignSave } from "./designAutosave";
+import { designFromChrome, sameDesign } from "./designModel";
+import { useDesignDraft } from "./designAutosave";
 import { blockedNotes, defaultDesignInputs, studioNotes, studioTags } from "./editorData";
 import { PUBLISHED_ATTR } from "../publishBlocker";
 import { onPageHide } from "../../../lib/pageHide";
@@ -131,57 +131,15 @@ export function useHomeStudio(options: Options) {
   // A chrome that is not v2 starts from the default design, which is saved on
   // the first change (never on open).
   const fallbackRef = useRef(defaultDesignInputs(notes, data.nodes, data.tags ?? [], data.workspace.home_node_id ?? null));
-  const [start] = useState(() => designFromChrome(data.chrome, fallbackRef.current).design);
-  const [design, setDesignState] = useState<SiteDesignV2>(start);
-  const designRef = useRef(design);
-  /** Bumped when the design is replaced from outside (another device), so the editor reloads its data. */
-  const [designVersion, setDesignVersion] = useState(0);
-  const dirty = useRef(false);
-
-  const replaceDesign = useCallback((next: SiteDesignV2) => {
-    designRef.current = next; setDesignState(next); setDesignVersion((v) => v + 1);
-  }, []);
-
-  // Another tab or device saved a newer design and nothing here is unsaved: follow it (D119).
-  useEffect(() => {
-    if (dirty.current || !isDesignChrome(data.chrome)) return;
-    const { design: stored } = designFromChrome(data.chrome, fallbackRef.current);
-    if (stored.rev === designRef.current.rev) return;
-    // This tab's own save, back under the rev it was sent with: take the rev and
-    // keep the editor as it is. Reloading it would drop the selected block.
-    if (sameDesign(stored, designRef.current)) { designRef.current = { ...designRef.current, rev: stored.rev }; return; }
-    replaceDesign(stored);
-  }, [data.chrome, replaceDesign]);
-
-  const sentDesign = useRef<SiteDesignV2 | null>(null);
-  const scheduleSave = useCallback((next: SiteDesignV2) => {
-    queueDesignSave(autosave, { dirty, sent: sentDesign }, next, (options) => writer.saveHomeDesign(next, options), reloadAfterConflict);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reloadAfterConflict only reads refs and stable setters
-  }, [autosave, writer]);
-
-  // The save was refused (the writer said so): show the current design and drop
-  // this tab's edits made on the old one instead of sending them again.
-  async function reloadAfterConflict() {
-    try {
-      const chrome = await writer.reloadDesign();
-      dirty.current = false; sentDesign.current = null;
-      replaceDesign(designFromChrome(chrome, fallbackRef.current).design);
-    } catch { /* not reached: the tab keeps its copy, and its next save is refused again and reloads */ }
-  }
-
-  const changeDesign = useCallback((change: (current: SiteDesignV2) => SiteDesignV2) => {
-    const next = change(designRef.current);
-    if (next === designRef.current) return;
-    designRef.current = next; setDesignState(next);
-    scheduleSave(next);
-  }, [scheduleSave]);
+  const { design, version: designVersion, change: changeDesign, replace: applyDesign } = useDesignDraft<SiteDesignV2>({
+    chrome: data.chrome, autosave,
+    read: (chrome) => designFromChrome(chrome, fallbackRef.current).design,
+    same: sameDesign,
+    save: (next, revisions, options) => writer.saveHomeDesign(next, revisions, options),
+    reload: writer.reloadDesign,
+  });
 
   const setHome = useCallback((home: PuckData) => changeDesign((d) => ({ ...d, home })), [changeDesign]);
-  /** Replace the whole design from a suggestion; the editor reloads its data. */
-  const applyDesign = useCallback((next: SiteDesignV2) => {
-    designRef.current = next; setDesignState(next); setDesignVersion((v) => v + 1);
-    scheduleSave(next);
-  }, [scheduleSave]);
 
   return { ...work, design, designVersion, setHome, changeDesign, applyDesign };
 }

@@ -18,7 +18,7 @@ import { presentationWords } from "./siteWords.js";
 import { serveHandwritingPages, storeHandwritingPages } from "./handwritingPages.js";
 import { leftOutNotes } from "./publishedSet.js";
 import { takenDownSinceLastPublish } from "./takenDown.js";
-import { STATIC_VIDEO_MAX_BYTES, isVideoName } from "./videoLimit.js";
+import { STATIC_FILE_MAX_BYTES } from "./fileLimit.js";
 import type { LeftOutNote, PreviewNote, PublishPreview, ServedSite } from "@onden/contract";
 
 /** A note in the last publish that this one drops. `taken_down`: readers already
@@ -39,9 +39,9 @@ type NewMedia = {
   used_as: "logo" | "favicon" | "other";
   node_ids: string[];
 };
-/** A video the external static host will not carry (videoLimit.ts): readers
+/** A file the external static host will not carry (fileLimit.ts): readers
  *  of that copy get a link to the original site instead. */
-type LargeVideo = { filename: string; size_mb: number; node_ids: string[] };
+type LargeFile = { filename: string; size_mb: number; node_ids: string[] };
 
 /** The candidate payload as the site would serve it: without the list of drawings that lend pictures. */
 function withoutBookkeeping(payload: Record<string, unknown>): Record<string, unknown> {
@@ -84,7 +84,7 @@ export async function buildPublishPreview(workspaceId: string, opts: SnapshotOpt
   const filenames = mediaRefs(JSON.stringify(candidate.payload));
   const blocked_media: BlockedMedia[] = [];
   const new_media: NewMedia[] = [];
-  const large_videos: LargeVideo[] = [];
+  const large_files: LargeFile[] = [];
   const liveFilenames = new Set(published && stored ? mediaRefs(JSON.stringify(stored.payload)).map((f) => f.toLowerCase()) : []);
   const site = ((candidate.payload.presentation as { site?: { logo?: unknown; favicon?: unknown } } | undefined)?.site) ?? {};
   const refersTo = (value: unknown, filename: string) => typeof value === "string" && mediaRefs(value).includes(filename);
@@ -93,9 +93,8 @@ export async function buildPublishPreview(workspaceId: string, opts: SnapshotOpt
     const stored = await mediaFiles().info(filename);
     const reason: BlockedMedia["reason"] | null = !stored ? "missing"
       : (await siteShowsMedia(workspaceId, filename, candidate.payload)) ? null : "not_public";
-    if (!reason && isVideoName(filename)) {
-      const bytes = stored!.size;
-      if (bytes > STATIC_VIDEO_MAX_BYTES) large_videos.push({ filename, size_mb: Math.ceil(bytes / (1024 * 1024)), node_ids: embeddedBy });
+    if (!reason && stored!.size > STATIC_FILE_MAX_BYTES) {
+      large_files.push({ filename, size_mb: Math.ceil(stored!.size / (1024 * 1024)), node_ids: embeddedBy });
     }
     if (reason) blocked_media.push({ filename, reason, node_ids: embeddedBy });
     else if (!liveFilenames.has(filename.toLowerCase())) {
@@ -123,7 +122,7 @@ export async function buildPublishPreview(workspaceId: string, opts: SnapshotOpt
     embedded_pictures: carriedPictures(nextNodes),
     blocked_media,
     new_media,
-    large_videos,
+    large_files,
     left_out: await leftOutNotes(workspaceId, opts.actor ?? null),
     unpublished_refs: candidate.unpublishedRefs,
     diagrams_needed: candidate.diagramsNeeded,

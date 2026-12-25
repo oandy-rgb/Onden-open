@@ -217,3 +217,54 @@ describe.skipIf(!isTestDb)("the inbox card of a suggestion", () => {
     expect(await body(nodeId)).toBe("intro\n\nnew one\n\nnew two\n\nmiddle\n\nmy own ending\n");
   });
 });
+
+describe.skipIf(!isTestDb)("a note the person touched: the card and accepting judge a place the same way", () => {
+  const BASE = "one\n\ntwo\n\nthree\n";
+  const AI = "one\n\ntwo AI\n\nthree\n";
+  it.each([
+    ["a block id (a copied block link)", "one\n\ntwo ^abc123\n\nthree\n", "one\n\ntwo AI ^abc123\n\nthree\n"],
+    ["one space at the line's end", "one\n\ntwo \n\nthree\n", AI],
+  ])("a paragraph that only gained %s is the same paragraph, and keeps the note's id", async (_name, mine, end) => {
+    const w = await world("same-words");
+    const nodeId = await w.note(BASE);
+    const { suggestion } = await suggest(w, nodeId, AI);
+    await updateNode(w.ws, nodeId, { markdown: mine }, { actor: w.owner });
+    const listed = (await suggestionsForNode(w.ws, nodeId, { actor: w.owner }))!.suggestions[0]!;
+    expect(listed.items[0]!.place).not.toBeNull();
+    const result = await acceptSuggestionItems(w.ws, { actor: w.owner, suggestionId: suggestion.id, itemIds: "all" });
+    expect(result.stale).toEqual([]);
+    expect(await body(nodeId)).toBe(end);
+  });
+
+  it("a place accepted before, given a block id since, keeps it when the next place is accepted", async () => {
+    const w = await world("done-id");
+    const nodeId = await w.note(BASE);
+    const { suggestion } = await suggest(w, nodeId, "one AI\n\ntwo AI\n\nthree\n");
+    await acceptSuggestionItems(w.ws, { actor: w.owner, suggestionId: suggestion.id, itemIds: [suggestion.items[0]!.id] });
+    await updateNode(w.ws, nodeId, { markdown: "one AI ^abc123\n\ntwo\n\nthree\n" }, { actor: w.owner });
+    await acceptSuggestionItems(w.ws, { actor: w.owner, suggestionId: suggestion.id, itemIds: [suggestion.items[1]!.id] });
+    expect(await body(nodeId)).toBe("one AI ^abc123\n\ntwo AI\n\nthree\n");
+  });
+
+  it("a paragraph the person changed has no place on the card, and accepting it says stale", async () => {
+    const w = await world("changed-place");
+    const nodeId = await w.note(BASE);
+    const { suggestion } = await suggest(w, nodeId, AI);
+    await updateNode(w.ws, nodeId, { markdown: "one\n\ntwo of mine\n\nthree\n" }, { actor: w.owner });
+    const listed = (await suggestionsForNode(w.ws, nodeId, { actor: w.owner }))!.suggestions[0]!;
+    expect(listed.items[0]!.place).toBeNull();
+    const result = await acceptSuggestionItems(w.ws, { actor: w.owner, suggestionId: suggestion.id, itemIds: "all" });
+    expect(result.stale).toEqual([suggestion.items[0]!.id]);
+  });
+
+  it("an added paragraph's place is the paragraph it is written after, the start of the note included", async () => {
+    const w = await world("insert-place");
+    const nodeId = await w.note(BASE);
+    const { suggestion } = await suggest(w, nodeId, "one\n\nnew\n\ntwo\n\nthree\n");
+    await updateNode(w.ws, nodeId, { markdown: "two\n\nthree\n" }, { actor: w.owner });
+    const listed = (await suggestionsForNode(w.ws, nodeId, { actor: w.owner }))!.suggestions[0]!;
+    expect(listed.items[0]!.place).toEqual({ text: "", occurrence: 0 });
+    await acceptSuggestionItems(w.ws, { actor: w.owner, suggestionId: suggestion.id, itemIds: "all" });
+    expect(await body(nodeId)).toBe("new\n\ntwo\n\nthree\n");
+  });
+});

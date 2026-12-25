@@ -53,7 +53,7 @@ describe("applyPersistedSettings — dark-mode persistence", () => {
     try {
       expect(() => applyPersistedSettings()).not.toThrow();
       expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
-      expect(getLaunchPreference()).toBe("today");
+      expect(getLaunchPreference()).toBe("resume");
       expect(original.call(localStorage, "home.landing")).toBe("home");
     } finally { read.mockRestore(); }
     expect(getLaunchPreference()).toBe("home");

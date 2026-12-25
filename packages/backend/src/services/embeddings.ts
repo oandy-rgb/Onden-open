@@ -192,19 +192,29 @@ export type LinkSuggestion = { id: string; title: string; slug: string; distance
  * by an active edge in either direction. Read-scoped to the actor's COMBINED read
  * set (readableNodeIdSet), like semanticSearchNodes — a restricted target must
  * not surface its title/slug here, nor (via refreshSuggestedLinks) get a rendered
- * suggested_link edge, to a caller who can't read it. Returns [] when the node
- * hasn't been embedded yet, or the actor can read nothing.
+ * suggested_link edge, to a caller who can't read it. The source is bound by
+ * the same set: its neighbours say what it is about. Returns [] when the actor
+ * can't read the source, the same answer as for a note not embedded yet.
  */
 export async function suggestLinksForNode(
   workspaceId: string,
   nodeId: string,
   opts: { actor?: ActorCtx | null; limit?: number } = {},
 ): Promise<LinkSuggestion[]> {
+  return (await nearestUnlinked(workspaceId, nodeId, opts)) ?? [];
+}
+
+/** suggestLinksForNode, with null for a source the actor can't read: nothing was compared. */
+async function nearestUnlinked(
+  workspaceId: string,
+  nodeId: string,
+  opts: { actor?: ActorCtx | null; limit?: number },
+): Promise<LinkSuggestion[] | null> {
   const limit = opts.limit ?? 5;
   const { search: embedder } = await vectorModels(workspaceId);
   if (!embedder) return [];
   const readable = await readableNodeIdSet(opts.actor ?? null, workspaceId);
-  if (readable.size === 0) return [];
+  if (!readable.has(nodeId)) return null;
 
   const res = await q<LinkSuggestion>(
     `WITH src AS (SELECT embedding FROM ${sqlIdentifier(embedder.table)} WHERE node_id = $2 AND model = $5)
@@ -256,7 +266,8 @@ async function writeSuggestedLinks(workspaceId: string, nodeId: string, suggesti
 /**
  * Recompute a node's semantic suggestions and persist them as suggested_link
  * edges (status='suggested', origin='semantic') so the canvas/graph renders
- * them. A transactional replace of just THIS node's semantic SUGGESTIONS —
+ * them. An actor who can't read the node changes nothing. A transactional
+ * replace of just THIS node's semantic SUGGESTIONS —
  * confirmed edges (status='active') and other origins are untouched. No
  * domain_event: suggestions are a derived projection of embeddings (like the
  * embeddings themselves); confirming one goes through POST /api/edges, which is
@@ -270,7 +281,8 @@ export async function refreshSuggestedLinks(
   // The embedding lookup runs before the event lock is taken; only the edge
   // rewrite holds it. With no model there is nothing to compare: what is there stays.
   if (!(await vectorModels(workspaceId)).search) return [];
-  const suggestions = await suggestLinksForNode(workspaceId, nodeId, opts);
+  const suggestions = await nearestUnlinked(workspaceId, nodeId, opts);
+  if (!suggestions) return [];
   await withEventTransaction(workspaceId, () => writeSuggestedLinks(workspaceId, nodeId, suggestions));
   return suggestions;
 }

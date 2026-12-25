@@ -3,10 +3,11 @@
 // the same order from either door.
 //
 // Order of answers:
-//   1. the server (pgroonga; #tag and key:value filters; only what the reader
+//   1. the server, waited for no longer than any read (lib/api.ts
+//      readWithDeadline) (pgroonga; #tag and key:value filters; only what the reader
 //      may see; title equal to / starting with the text first). It answers any
 //      text of one grapheme or more: there is no "too short to ask" here;
-//   2. only when the network is down or the request fails for a retryable reason,
+//   2. only when the network is down, the server does not answer in time or the request fails for a retryable reason,
 //      this device's own index (localCopy.search, same title-first order), with
 //      #tag filtered from the store; key:value cannot be, which the outcome says,
 //      and note bodies this device has not downloaded yet cannot be searched,
@@ -18,17 +19,17 @@
 //      notes (Fuse.js);
 //   4. online with semantic search on and plain text in the query: a few notes
 //      whose meaning is near it, after everything above (never ahead of an
-//      exact match; offline there is none).
+//      exact match, never holding it back more than MEANING_GRACE_MS; offline there is none).
 // The query syntax is @onden/markdown parseSearchQuery, the parser the server
-// itself uses.
+// itself uses. A text of only excluded words finds nothing, from any source.
 
 import { backendReachable } from "../browserNetwork";
 import { hostCan } from "../hostCapabilities";
 import { containsTitle } from "../noteSearch";
 import { loadFuse } from "../lazyFuse";
 import { cutToUnits, graphemeCount, parseSearchQuery, type Snippet } from "@onden/markdown";
-import { SEARCH_QUERY_MAX_CHARS, SEMANTIC_QUERY_MIN_GRAPHEMES } from "@onden/markdown/contract";
-import { api, nodeNeedsBody, type ContentNode } from "../api";
+import { parseTextQuery, SEARCH_QUERY_MAX_CHARS, SEMANTIC_QUERY_MIN_GRAPHEMES } from "@onden/markdown/contract";
+import { api, nodeNeedsBody, readWithDeadline, type ContentNode } from "../api";
 import { shellFeatureOnIn } from "../shellFeatures";
 import { moduleReads } from "./moduleReads";
 import { getAppState, selectSearchableNodes } from "../appStore";
@@ -61,19 +62,24 @@ export type NoteSearchOutcome = {
 
 /** As many rows as the server returns by default (services/nodeSearch.ts). */
 const RESULT_LIMIT = 30;
+/** How long the meaning search, which may be loading its model, may still take once the exact one has answered. */
+const MEANING_GRACE_MS = 1_500;
 
 export async function searchNotes(typed: string, { signal }: { signal?: AbortSignal } = {}): Promise<NoteSearchOutcome> {
   // A pasted text is searched by its first words: the server answers at most this many characters (never in the middle of a character).
   const query = cutToUnits(typed, SEARCH_QUERY_MAX_CHARS);
   const parsed = parseSearchQuery(query);
+  // Only excluded words (`-java`): nothing matches, as the server answers. The typo, meaning and device matches read
+  // the text as words to look for, so none of them is asked.
+  const { groups, excluded } = parseTextQuery(parsed.text);
+  if (excluded.length > 0 && groups.length === 0) return { rows: [], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false };
   const online = backendReachable();
   if (online) {
     try {
       // Asked together: the meaning search waits on a model, the exact one must not wait behind it.
-      const [rows, byMeaning] = await Promise.all([
-        api<NoteSearchRow[]>(`/api/nodes/search?q=${encodeURIComponent(query)}`, { signal }),
-        meaningRows(parsed, signal),
-      ]);
+      const meaning = meaningRows(parsed, signal);
+      const rows = await readWithDeadline((read) => api<NoteSearchRow[]>(`/api/nodes/search?q=${encodeURIComponent(query)}`, { signal: read }), signal);
+      const byMeaning = await withinGrace(meaning);
       return { rows: withMeaning(rows.length > 0 ? rows : await fuzzyRows(parsed), byMeaning), offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false };
     } catch (error) {
       if (signal?.aborted || classifyWriteFailure(error) !== "retryable") throw error;
@@ -112,6 +118,13 @@ async function meaningRows(parsed: Parsed, signal?: AbortSignal): Promise<NoteSe
   }
 }
 
+/** The meaning rows if they are here within the grace, else none. */
+async function withinGrace(meaning: Promise<NoteSearchRow[]>): Promise<NoteSearchRow[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<NoteSearchRow[]>((resolve) => { timer = setTimeout(resolve, MEANING_GRACE_MS, []); });
+  try { return await Promise.race([meaning, late]); } finally { clearTimeout(timer); }
+}
+
 function withMeaning(rows: NoteSearchRow[], byMeaning: NoteSearchRow[]): NoteSearchRow[] {
   const seen = new Set(rows.map((row) => row.id));
   const extra = byMeaning.filter((row) => !seen.has(row.id));
@@ -144,7 +157,7 @@ async function localRows(parsed: Parsed): Promise<NoteSearchRow[]> {
   // A failing local index is a failed search (neither door has an answer), not "no results".
   // A page whose notes the backend in this browser keeps has no index here (no local copy): the loaded notes stand in
   // for it, the text anywhere in the title first, then in the body (a body not loaded is not searched).
-  const hits = hostCan("deviceSync") ? loadedHits(parsed.text, candidates) : await localCopy.search(parsed.text);
+  const hits = hostCan("deviceSync") ? loadedHits(parsed.text, candidates) : await (parsed.tags.length > 0 ? localCopy.search(parsed.text, [...byId.keys()]) : localCopy.search(parsed.text));
   return hits.flatMap(({ id, snippet }) => {
     const node = byId.get(id);
     return node ? [toRow(node, snippet)] : [];

@@ -4,11 +4,11 @@
 import { describe, expect, it } from "vitest";
 import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
 import variant from "@jitl/quickjs-singlefile-browser-release-sync";
-import { answerForms } from "../../../backend/src/services/harness/answerForms";
+import { ANSWER_FORMS, answerForms } from "../../../backend/src/services/harness/answerForms";
 import { COLORS } from "../lib/explainer/frame";
 import { interpret } from "../lib/explainer/interpret";
 
-const told = answerForms(true).slice(answerForms(false).length);
+const told = answerForms(true).slice(ANSWER_FORMS.length);
 const [prose = "", example = ""] = told.split("\n```explainer\n");
 const run = async (source: string) => {
   const result = interpret(await newQuickJSWASMModuleFromVariant(variant), source, {});

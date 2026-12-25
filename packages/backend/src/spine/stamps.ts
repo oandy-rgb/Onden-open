@@ -234,7 +234,28 @@ function nodeIdRow(): Promise<{ node_id: string } | undefined> {
 export async function serverIdentityField(): Promise<{ server_id?: string }> {
   const row = await nodeIdRow();
   // The one derivation: a fixed purpose string, so the value is useless as a node id anywhere else.
-  return row ? { server_id: sha256Hex(`onden answer log identity\u0000${row.node_id}`) } : {};
+  return row ? { server_id: serverIdentityOf(row.node_id) } : {};
+}
+
+const serverIdentityOf = (nodeId: string): string => sha256Hex(`onden answer log identity\u0000${nodeId}`);
+
+/** `former_servers` for a bootstrap: `server_id`'s derivation over every id this node had before a restore renewed it
+ *  (sync_origins 'self-restore'), each with the database time of the last operation its backup held in this workspace.
+ *  A restore writes the row (`since`) before anything else writes, so the operations older than it are the backup's:
+ *  never later than the backup, whatever another node's clock says. */
+export async function formerServersField(workspaceId: string): Promise<{ former_servers?: { server_id: string; through?: string }[] }> {
+  const rows = (await sql<{ origin: string; through: Date | null }>`SELECT o.origin,
+      max((SELECT max(e.created_at) FROM domain_events e WHERE e.workspace_id = ${workspaceId}::uuid AND e.created_at < o.since
+             AND o.workspace_id = e.workspace_id AND NOT (e.tx_meta ? 'history_import'))) AS through
+    FROM sync_origins o WHERE o.vouched_by = 'self-restore' GROUP BY o.origin ORDER BY o.origin`.execute(db)).rows;
+  if (!rows.length) return {};
+  return { former_servers: rows.map((r) => ({ server_id: serverIdentityOf(r.origin), ...(r.through ? { through: new Date(r.through).toISOString() } : {}) })) };
+}
+
+/** Whether `serverId` is a `server_id` this server had before a restore (EXPECTED_SERVER_HEADER). */
+export async function wasServerBeforeRestore(serverId: string): Promise<boolean> {
+  const rows = (await sql<{ origin: string }>`SELECT DISTINCT origin FROM sync_origins WHERE vouched_by = 'self-restore'`.execute(db)).rows;
+  return rows.some((r) => serverIdentityOf(r.origin) === serverId);
 }
 
 /** Give every row that holds no stamp the genesis stamp (migration 202's sync_genesis_pass; every node computes the same one, so

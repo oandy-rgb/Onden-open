@@ -8,6 +8,7 @@ import { keepShownVersion } from "../services/noteConflicts.js";
 import type { ActorCtx } from "../types.js";
 import { admit, exchange, peerOf, purgeAsOwner, resendAll, type Peer } from "./helpers/stampedBundleWorld.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
+import { applyJoinPage, finishJoin, joinProgress, startJoin } from "../services/stampedJoin.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { rehomeAnchor, renameAnchor, retireAnchor } from "../services/blockAnchors/index.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
@@ -296,6 +297,31 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     const d = peerOf("D", nd, world);
     expect(await pairsHere(d)).toEqual([`${twin.task}>${kept.task}`]);
     expect(await shownTask(d, kept.task)).toEqual(await shownTask(a, kept.task));
+    expect(await shownTask(d, kept.task)).toEqual(JOINED);
+  }, 600_000);
+
+  // "Done" is never there without the pairs: a join that stops while they are worked out (here the database refuses that one row, as a killed process would
+  // leave it unwritten) is not done, and finishing it again works them out. A finished join is not finished twice, so nothing else would.
+  it("9, joined, cut: a join that stops at the twin pairs is not done, and finishing it again reads the kept task as its source does", async () => {
+    const { a, b, world } = await threeNodes(22);
+    const { twin, kept } = await twinsWritten(a, b, "bdbdbdbd-7777-4dbd-8dbd-bdbdbdbdbdbd");
+    await exchange(a, b); await exchange(b, a);
+    const cap = await capture(a.node!, world, 12_000);
+    const nd = await openNode("d");
+    open.push(nd);
+    await onNode(nd, async () => {
+      await startJoin({ workspaceId: world.ws, sourceNode: cap.summary.source, cutSeq: cap.summary.cut, personActorId: world.owner.id, former: cap.summary.former, brought: cap.summary.brought });
+      for (const page of cap.pages) await applyJoinPage(page);
+      await q(`CREATE FUNCTION cut_at_the_pairs() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cut at the twin pairs'; END $$`);
+      await q(`CREATE TRIGGER cut_at_the_pairs BEFORE INSERT ON node_attributes FOR EACH ROW WHEN (NEW.key = '_twin_shown_in') EXECUTE FUNCTION cut_at_the_pairs()`);
+    });
+    const finish = () => onNode(nd, () => finishJoin({ workspaceId: world.ws, pages: cap.pages.length, digest: cap.summary.digest, localLogin: null }));
+    await expect(finish()).rejects.toThrow(/cut at the twin pairs/);
+    expect((await onNode(nd, () => joinProgress(world.ws)))!.state).toBe("joining");
+    await onNode(nd, () => q(`DROP TRIGGER cut_at_the_pairs ON node_attributes`));
+    await finish();
+    const d = peerOf("D", nd, world);
+    expect(await pairsHere(d)).toEqual([`${twin.task}>${kept.task}`]);
     expect(await shownTask(d, kept.task)).toEqual(JOINED);
   }, 600_000);
 

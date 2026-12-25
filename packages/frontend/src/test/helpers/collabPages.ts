@@ -2,12 +2,14 @@
 // hand-back), against the real server room (backend modules/collab/room.ts) and the real merge the save uses; only the
 // network between them is this file's. A tab can be cut off, frozen as the system stops a background one, closed or killed.
 import { AsyncLocalStorage } from "node:async_hooks";
-import { ChangeSet, Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { CollabFrame } from "@onden/contract";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { Room, collabWork, type RoomStore } from "../../../../backend/src/modules/collab/room";
 import { mergeBody } from "../../../../backend/src/services/eventLog/bodyMergeMoves";
+import { createRoomEngine } from "../../../../backend/src/modules/collab/engine";
+import type { CollabEngineKind } from "../../../../backend/src/services/collabFlag";
 import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
 import type { RoomLeft } from "../../lib/data/roomLeave";
 
@@ -30,6 +32,9 @@ vi.mock("../../lib/localDb", () => ({
 const NOTE = "n";
 export const row = (markdown: string) => ({ id: NOTE, title: "T", slug: "t", markdown, source_type: "manual" as const, node_type: "content" as const });
 const offline = () => Object.assign(new TypeError("offline"), { collab: "offline" as const });
+
+/** Which merge engine the test's rooms run: each suite runs once per engine. */
+export const rooms: { kind: CollabEngineKind } = { kind: "ot" };
 
 /** The server: the note, its room, and the rooms that closed idle. */
 export class NoteServer {
@@ -55,13 +60,13 @@ export class NoteServer {
     return this.body;
   }
   open(): Room {
-    if (!this.room || this.room.isClosed) this.room = new Room(NOTE, this.body, String(this.event), this.store, this.timing);
+    if (!this.room || this.room.isClosed) this.room = new Room(NOTE, this.body, String(this.event), this.store, this.timing, undefined, createRoomEngine(rooms.kind, this.body, { maxLength: 1e7 }));
     return this.room;
   }
   async handBack(clientId: string, version: number, changes: unknown[]): Promise<boolean> {
     const room = this.room?.authorOf(clientId) ? this.room : this.retired.find((r) => r.authorOf(clientId));
     if (!room) return false;
-    const stored = await room.handBack(clientId, version, changes.map((c) => ChangeSet.fromJSON(c)));
+    const stored = await room.handBack(clientId, version, changes);
     // a closed room's save is heard by the open one, as announceBodyCommitted tells it
     if (room !== this.room) await this.room?.external(this.body, String(++this.event));
     return stored;
@@ -196,6 +201,7 @@ export class Page {
     this.api = api;
     vi.doMock("../../lib/api", async (original) => ({ ...await original<typeof import("../../lib/api")>(), api }));
     const m = await load();
+    await m.engine.clientEngineFor("eg-walker");
     this.m = m;
     this.dead = false;
     this.reloading = false;
@@ -253,7 +259,7 @@ export class Page {
         const answer = await gate(() => {
           room = this.server.open();
           const joined = room.join({ actorId: this.name, name: this.name }, true, () => {});
-          return { client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: true, participants: joined.participants };
+          return { client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: true, participants: joined.participants, ...(room.engine.follows ? { engine: room.engine.follows, history: structuredClone(joined.history) } : {}) };
         });
         await this.meanwhile("join");
         return answer;
@@ -261,7 +267,7 @@ export class Page {
       send: (_n, clientId, version, changes, key) => gate(() => {
         this.sent.push({ text: this.view.state.doc.toString(), record: m.leave.leftRecords.entries().find(([, r]) => r.clientId === clientId)?.[1].text ?? null });
         if (room.isClosed) throw Object.assign(new Error("closed"), { collab: "behind" });
-        const r = room.submit(clientId, version, changes.map((c) => ChangeSet.fromJSON(c)), key);
+        const r = room.submit(clientId, version, changes, key);
         if (!r.ok) throw Object.assign(new Error(r.reason), { collab: "behind" });
         return { version: r.version };
       }),
@@ -274,7 +280,7 @@ export class Page {
         this.frames = push;
         room.attach(clientId, push);
         const missed = room.engine.since(since) ?? [];
-        if (missed.length) push({ kind: "updates", from: since, updates: missed.map((u) => ({ client_id: u.clientID, changes: u.changes.toJSON() })) });
+        if (missed.length) push({ kind: "updates", from: since, updates: missed.map((u) => ({ client_id: u.clientID, changes: u.wire })) });
         return () => { if (this.frames === push) this.frames = null; };
       },
       newBatchKey: () => m.uuid.randomUUID(),
@@ -304,7 +310,7 @@ export class Page {
     const view = this.view;
     const session = new m.session.CollabSession({
       noteId: NOTE, host: { view: () => view, attach: (ext) => view.dispatch({ effects: slot.reconfigure(ext ?? []) }) },
-      engine: m.engine.collabEngineA, transport: this.transport(m), hold: m.hold.holdNoteForRoom, onOthers() {},
+      transport: this.transport(m), hold: m.hold.holdNoteForRoom, onOthers() {},
       onEnd: (reason) => { this.ended.push(reason); if (this.session === session) this.session = null; },
       timing: { sendDebounceMs: 100, resendMs: 500, cursorMs: 100, troubleMs: 2000, silenceMs: 60_000, settleMs: 1000 },
     });

@@ -156,6 +156,9 @@ export type Bootstrap = {
   last_event_id?: string;
   /** The server's identity, as SyncDelta.server_id: which event log `last_event_id` counts in. Absent from an older server. */
   server_id?: string;
+  /** Each identity this server had before a restore from a backup: `server_id` as it was then, and the last operation
+   *  that backup held in this workspace (database time; absent when it held none). Absent when never restored. */
+  former_servers?: { server_id: string; through?: string }[];
   /** The membership epoch of the readable set this payload lists (same
    *  snapshot as its rows); absent from an older server. */
   membership_epoch?: number;

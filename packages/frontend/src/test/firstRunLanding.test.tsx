@@ -3,7 +3,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 
-vi.mock("../lib/launchPreference", () => ({ getLaunchPreference: () => "today" as const }));
+let preference: "today" | "resume" = "today";
+vi.mock("../lib/launchPreference", () => ({ getLaunchPreference: () => preference }));
 
 import { useLandingNote } from "../hooks/useLandingNote";
 import { beginFirstRunLanding, consumeFirstRunLanding, finishFirstRunLanding } from "../lib/firstRunLanding";
@@ -21,6 +22,7 @@ let waiting = false;
 beforeEach(() => {
   vi.restoreAllMocks(); localStorage.clear(); resetAppState(); consumeFirstRunLanding(); vi.clearAllMocks();
   waiting = false;
+  preference = "today";
   vi.spyOn(reads.workspace, "waitingForJoin").mockImplementation(async () => waiting);
 });
 
@@ -194,4 +196,26 @@ describe("useLandingNote reports when the launch has landed", () => {
     const { result } = renderHook(() => useLandingNote({ initialLocation: loc, ui, openNote: vi.fn(), openDailyNote: vi.fn(async () => null) }));
     expect(result.current.landed).toBe(true);
   });
+});
+
+// 「上次離開的地方」 (the default) never starts today's note.
+describe("useLandingNote resuming where the person left off", () => {
+  const dated = (id: string, updated_at: string) => ({ ...note(id), updated_at });
+  const land = (saved: string | null) => {
+    preference = "resume";
+    vi.spyOn(prefs, "getPref").mockImplementation((pref) => pref === prefs.PREFS.lastLocation ? saved : null);
+    const openNote = vi.fn(); const openDailyNote = vi.fn(async () => "today");
+    setAppState({ bootstrapped: true, membershipGated: false, data: { ...noWorkspaceData, nodes: [dated("a", "2026-11-02"), dated("b", "2026-11-01")] } as never });
+    const { result } = renderHook(() => useLandingNote({ initialLocation: loc, ui, openNote, openDailyNote }));
+    return { openNote, openDailyNote, result };
+  };
+
+  it.each([["nothing was left open", null], ["the last note is gone (deleted, trashed, no longer readable)", "?node=gone"], ["only the notes list was left", "?view=notes"]])(
+    "opens the note changed most recently when %s", async (_why, saved) => {
+      const { openNote, openDailyNote, result } = land(saved);
+      await act(async () => {});
+      expect(openNote).toHaveBeenCalledWith("a");
+      expect(openDailyNote).not.toHaveBeenCalled();
+      expect(result.current.landed).toBe(true);
+    });
 });

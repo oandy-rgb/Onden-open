@@ -1,9 +1,8 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { getWorkspaceId } from "../../db.js";
 import { requireActor } from "../../spine/mutate.js";
 import { parseBody, parseQuery, uuidParam } from "../../routes/params.js";
-import { StatusError } from "../../statusError.js";
 import type { ActorCtx } from "../../types.js";
 import { collabRooms } from "./rooms.js";
 import { serveStream } from "./stream.js";
@@ -25,25 +24,28 @@ const router = new Hono<{ Variables: { actor: ActorCtx | null } }>();
 const clientId = z.string().min(1).max(64);
 const position = z.number().int().min(0).max(100_000_000);
 
-const typingBody = z.object({
+export const typingBody = z.object({
   client_id: clientId,
   version: z.number().int().min(0),
   updates: z.array(z.object({ changes: z.unknown() })).min(1).max(200),
 });
-const handBackBody = z.object({
+export const handBackBody = z.object({
   client_id: clientId,
   version: z.number().int().min(0),
   updates: z.array(z.object({ changes: z.unknown() })).max(HANDBACK_MAX_UPDATES),
 });
-const cursorBody = z.object({ client_id: clientId, version: z.number().int().min(0), anchor: position, head: position });
-const leaveBody = z.object({ client_id: clientId });
-const streamQuery = z.object({ client_id: clientId, since: z.coerce.number().int().min(0).optional() });
+export const cursorBody = z.object({ client_id: clientId, version: z.number().int().min(0), anchor: position, head: position });
+export const leaveBody = z.object({ client_id: clientId });
+const joinBody = z.object({ engines: z.array(z.string().max(32)).max(8).optional() });
+export const streamQuery = z.object({ client_id: clientId, since: z.coerce.number().int().min(0).optional() });
 
-// POST /api/collab/notes/:nodeId/join → the room's version and text, whether you may edit, and who is there.
+// POST /api/collab/notes/:nodeId/join → the room's version and text, whether you may edit, and who is there. 409 collab_engine when the
+// room runs an engine the page did not say it follows (`engines`).
 router.post("/notes/:nodeId/join", async (c) => {
   const noteId = uuidParam(c, "nodeId");
   const actor = requireActor(c.get("actor"));
-  return c.json(await collabRooms.join(actor, await getWorkspaceId(), noteId, () => {}));
+  const { engines } = await parseBody(c, joinBody, { optional: true });
+  return c.json(await collabRooms.join(actor, await getWorkspaceId(), noteId, () => {}, { follows: engines }));
 });
 
 // GET /api/collab/notes/:nodeId/stream?client_id=… — the editor's stream. A reconnect sends Last-Event-ID.
@@ -82,28 +84,19 @@ router.post("/notes/:nodeId/handback", async (c) => {
   return c.json(await collabRooms.handBack(actor, await getWorkspaceId(), noteId, body.client_id, body.version, body.updates));
 });
 
+/** A request about one editor in the note's room: the signed-in person, the note and the parsed body, answered with what `act` returns. */
+const editorRequest = <B>(schema: z.ZodType<B>, act: (actor: ActorCtx, workspaceId: string, noteId: string, body: B) => Promise<object>) =>
+  async (c: Context<{ Variables: { actor: ActorCtx | null } }>) => {
+    const noteId = uuidParam(c, "nodeId");
+    const actor = requireActor(c.get("actor"));
+    const body = await parseBody(c, schema);
+    return c.json(await act(actor, await getWorkspaceId(), noteId, body));
+  };
+
 // POST /api/collab/notes/:nodeId/cursor — where your caret is. Never an edit; ignored when it cannot be placed.
-router.post("/notes/:nodeId/cursor", async (c) => {
-  const noteId = uuidParam(c, "nodeId");
-  const actor = requireActor(c.get("actor"));
-  const body = await parseBody(c, cursorBody);
-  const held = await collabRooms.memberOrRefuse(actor, await getWorkspaceId(), noteId, body.client_id);
-  if (!held.room.allow(body.client_id, "cursor")) return c.json({ placed: false });
-  return c.json({ placed: held.room.setCursor(body.client_id, body.version, body.anchor, body.head) });
-});
+router.post("/notes/:nodeId/cursor", editorRequest(cursorBody, (actor, ws, noteId, body) => collabRooms.cursor(actor, ws, noteId, body)));
 
 // POST /api/collab/notes/:nodeId/leave — also sent as a beacon when the page closes.
-router.post("/notes/:nodeId/leave", async (c) => {
-  const noteId = uuidParam(c, "nodeId");
-  const actor = requireActor(c.get("actor"));
-  const body = await parseBody(c, leaveBody);
-  const workspaceId = await getWorkspaceId();
-  try { await collabRooms.memberOrRefuse(actor, workspaceId, noteId, body.client_id); } catch (error) {
-    if (error instanceof StatusError && error.status === 409) return c.json({ left: true });
-    throw error;
-  }
-  collabRooms.leave(workspaceId, noteId, body.client_id);
-  return c.json({ left: true });
-});
+router.post("/notes/:nodeId/leave", editorRequest(leaveBody, (actor, ws, noteId, body) => collabRooms.leaveAsMember(actor, ws, noteId, body.client_id)));
 
 export default router;

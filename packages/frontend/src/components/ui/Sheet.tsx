@@ -3,6 +3,7 @@ import { classNames } from "../../lib/utils";
 import { SHEET_KEYBOARD_SETTLE_MS, useVirtualKeyboard } from "../../hooks/useVirtualKeyboard";
 import { Modal } from "./Modal";
 import { SheetHandle } from "./SheetHandle";
+import { useWithWindow } from "./withWindow";
 
 // The phone's bottom sheet, on ui/Modal (top layer, backdrop, Esc, busy, focus).
 // On a phone (≤600px) the card docks to the bottom edge with the shared look
@@ -39,10 +40,13 @@ type Props = {
 
 export function Sheet({ label, className, cardClassName, busy, steady = false, desktop = "center", onClose, initialFocus, children }: Props) {
   // Settled: one move once the keyboard is up, not one per event against Chrome's pan.
-  const keyboard = useVirtualKeyboard(true, SHEET_KEYBOARD_SETTLE_MS);
+  const card = useRef<HTMLDivElement>(null);
+  const keyboard = useVirtualKeyboard(true, SHEET_KEYBOARD_SETTLE_MS, useWithWindow(card));
   // Only a keyboard that is up moves the sheet: a pinch-zoom also shrinks the visual viewport.
   const inset = keyboard.open ? keyboard.inset : 0;
-  const card = useRef<HTMLDivElement>(null);
+  // It comes in once. The entrance is named by the width (the phone sheet's, above it the modal's), so a turned screen
+  // would otherwise play it again.
+  const [entered, setEntered] = useState(false);
   // The steady height: null while it is measured (the card at its own height),
   // 0 for all the room, else the content's height in px.
   const [fit, setFit] = useState<number | null>(null);
@@ -59,7 +63,8 @@ export function Sheet({ label, className, cardClassName, busy, steady = false, d
     <Modal label={label} className={classNames("ui-sheet-layer", desktop === "bottom" && "ui-sheet-layer--bottom", className)}
       busy={busy} onClose={onClose} initialFocus={initialFocus}>
       <div ref={card} className={classNames("ui-sheet", steady && "ui-sheet--steady", cardClassName)} style={{ "--kb-inset": `${inset}px`, "--ui-sheet-steady-height": fit ? `${fit}px` : undefined } as CSSProperties}
-        data-keyboard={keyboard.open || undefined} data-fitting={(steady && fit === null) || undefined}>
+        data-keyboard={keyboard.open || undefined} data-fitting={(steady && fit === null) || undefined}
+        data-entered={entered || undefined} onAnimationEnd={(e) => { if (e.target === e.currentTarget) setEntered(true); }}>
         <SheetHandle onClose={busy ? () => {} : onClose} />
         {children}
       </div>

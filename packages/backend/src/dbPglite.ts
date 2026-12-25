@@ -14,6 +14,8 @@
 // Session-level advisory locks never block here (one session), and db.ts
 // withLeaderLock() skips them. Design notes: docs/architecture/portable-backend.md.
 //
+// Durability: a folder on disk flushes every commit (pgliteDiskFs.ts); memory:// and a host's own `fs` do not.
+//
 // Memory and WAL (PGLITE_SETTINGS, recycleWal below): PGlite is Postgres in single-user mode, which has no checkpointer,
 // so WAL is recycled only by an explicit CHECKPOINT, and a wasm heap never shrinks. Measurements and the reasons for
 // each value: docs/architecture/browser-app.md §4.1.
@@ -44,7 +46,8 @@ const PGLITE_SETTINGS: Readonly<Record<string, string>> = {
   temp_buffers: "2MB",
 };
 
-/** PGlite's own start parameters (single-user mode, no fsync, ...) with PGLITE_SETTINGS after them. */
+/** PGlite's own start parameters (single-user mode, no fsync, ...) with PGLITE_SETTINGS after them. A folder on disk
+ *  turns fsync back on (pgliteDiskFs.ts durableStartParams). */
 function pgliteStartParams(defaults: readonly string[]): string[] {
   return [...defaults, ...Object.entries(PGLITE_SETTINGS).flatMap(([name, value]) => ["-c", `${name}=${value}`])];
 }
@@ -86,6 +89,12 @@ export type PoolClientLike = {
   release: (err?: Error) => void;
 };
 
+/** The folder a data directory names, when it is one (PGlite reads an address without a scheme, or file://, as a folder). */
+function diskFolder(dataDir: string): string | undefined {
+  if (dataDir.startsWith("file://")) return dataDir.slice("file://".length);
+  return dataDir === "" || dataDir.includes("://") ? undefined : dataDir;
+}
+
 export async function openPglite(settings: Pick<PgliteSettings, "dataDir" | "loadDataDir" | "fs">): Promise<PGlite> {
   const [{ PGlite, types }, { vector }, { pgcrypto }, { pg_trgm }, { amcheck }] = await Promise.all([
     import("@electric-sql/pglite"),
@@ -97,16 +106,22 @@ export async function openPglite(settings: Pick<PgliteSettings, "dataDir" | "loa
     import("@electric-sql/pglite/contrib/amcheck"),
   ]);
   const start = await settings.loadDataDir?.();
-  const fs = settings.fs?.();
+  const own = settings.fs?.(); // db.ts always passes the function; only the browser's host answers it
+  const folder = own ? undefined : diskFolder(settings.dataDir);
+  const disk = folder === undefined ? undefined : await import("./pgliteDiskFs.js");
+  const fs = disk ? await disk.durableNodeFs(folder!) : own;
+  const created = disk !== undefined && !disk.holdsDatabase(folder!);
+  const startParams = pgliteStartParams(PGlite.defaultStartParams);
   const db = new PGlite(settings.dataDir, {
     extensions: { vector, pgcrypto, pg_trgm, amcheck },
     ...(fs ? { fs } : {}),
-    startParams: pgliteStartParams(PGlite.defaultStartParams),
+    startParams: disk ? disk.durableStartParams(startParams) : startParams,
     ...(start ? { loadDataDir: start } : {}),
     // Same as `pg`: bigint and numeric come back as strings (event cursors, parseBigintId).
     parsers: { [types.INT8]: (v: string) => v, [types.NUMERIC]: (v: string) => v },
   });
   await db.waitReady;
+  if (created) disk!.flushTree(folder!);
   // db.ts sets TimeZone=UTC for every pooled session; there is one session here.
   await db.exec("SET TimeZone = 'UTC'");
   return db;

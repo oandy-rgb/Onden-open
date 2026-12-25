@@ -13,6 +13,7 @@ import { ready, tagMenuAction, openSettingsFromAvatar, createAgent, BASE, H } fr
 async function openYourData(page: Page, phone: boolean) {
   await openSettingsFromAvatar(page); // the gear on a computer, the avatar's account sheet on a phone
   await page.locator(phone ? ".settings-list-row" : ".settings-nav-item", { hasText: "Data and backup" }).click();
+  await page.locator(".settings-tagpacks .settings-data-row-open").click(); // a long tool opens as its own step
   await expect(page.locator(".settings-tagpack-import")).toBeVisible();
 }
 

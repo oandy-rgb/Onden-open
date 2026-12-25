@@ -32,10 +32,8 @@ export const reviewModule: FrontendModule = {
   id: "review",
   library: {
     title: "Review",
-    description: "Spaced repetition: turn notes into cards and review them on schedule (FSRS).",
     Icon: GraduationCap,
     group: { id: "reading", order: 3 },
-    blurb: "Turn notes into cards and review them on schedule",
     // Not translated on purpose: the word `{review}` in a paragraph makes it a card.
     paragraphAction: { id: "review_block", label: "Make this block a review card", Icon: GraduationCap },
   },

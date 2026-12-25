@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readCapture, withoutLink } from "./captureText";
+import { dictate, readCapture, withoutLink, type Dictated } from "./captureText";
+import { fixedCase, seedFrom } from "../../test/helpers/propsConfig";
 
 // A Friday.
 const at = { today: "2026-10-30", nowTime: "09:00", locale: "en", tasksOn: true };
@@ -41,5 +42,91 @@ describe("reading a capture's words", () => {
 
   it("reads Chinese day words", () => {
     expect(readCapture("明天 交報告", { ...at, locale: "zh-TW" }).task).toMatchObject({ title: "交報告", when_date: "2026-10-31" });
+  });
+});
+
+// Typing, erasing, unfinished and finished words in any order, one edit (a run of
+// typing or one erasure) at most between two results. The alphabet is small so
+// typed and spoken words collide, and then no one can say which of two equal
+// characters was typed: what is checked is the text left beside the new words,
+// against every way the box reads as the unfinished words with typing beside them.
+// Two edits that retype the unfinished words and erase the originals cannot be
+// told from no edit by the text, so they are left out.
+describe("dictating into a box that is being typed in", () => {
+  type Char = { c: string; pending: boolean };
+  const join = (chars: Char[]) => chars.map((x) => x.c).join("");
+
+  /** Where `words` (perhaps after one space) stand in `text` with exactly `rest` around them, or null. */
+  function beside(text: string, words: string, rest: string): [number, number] | null {
+    for (const added of [words, ` ${words}`]) {
+      for (let at = 0; at + added.length <= text.length; at++) {
+        if (text.slice(at, at + added.length) === added && text.slice(0, at) + text.slice(at + added.length) === rest) return [at, at + added.length];
+      }
+    }
+    return null;
+  }
+
+  /** What is left of `box` without the unfinished words, for each single insertion beside them that gives `box`. */
+  function typedBeside(box: string, { text, from, to }: Dictated): string[] {
+    const added = box.length - text.length;
+    const left: string[] = [];
+    for (let p = 0; added >= 0 && p <= text.length; p++) {
+      if (box.slice(0, p) !== text.slice(0, p) || box.slice(p + added) !== text.slice(p) || (p > from && p < to)) continue;
+      const at = p <= from ? from + added : from;
+      left.push(box.slice(0, at) + box.slice(at + to - from));
+    }
+    return left;
+  }
+
+  function run(first: number) {
+    for (let seed = first; seed < first + 3000; seed++) {
+      let state = (seed % 2147483646) + 1;
+      const below = (n: number) => (state = (state * 48271) % 2147483647) % n;
+      const word = () => Array.from({ length: 1 + below(3) }, () => "我他ab "[below(5)]).join("").trim() || "我";
+      let box: Char[] = [];
+      let last: Dictated = { text: "", from: 0, to: 0 };
+      let edit: "typed" | "erased" | null = null;
+      const log: string[] = [];
+      for (let step = 0; step < 14; step++) {
+        const action: number = edit ? 2 + below(2) : below(4);
+        if (action === 0) {
+          const at = below(3) ? box.length : below(box.length + 1);
+          box.splice(at, 0, ...[...word()].map((c) => ({ c, pending: false })));
+          edit = "typed";
+        } else if (action === 1) {
+          box.splice(below(3) ? Math.max(0, box.length - 1) : below(box.length + 1), 1 + below(2));
+          edit = "erased";
+        } else {
+          const words = word();
+          const [finals, interim] = action === 2 ? ["", words] : [words, ""];
+          const next = dictate(join(box), last, finals, interim);
+          const unfinished = last.text.slice(last.from, last.to);
+          const whole = box.filter((x) => x.pending).length === unfinished.length;
+          const untouched = whole && box.map((x) => (x.pending ? "p" : "-")).join("").includes("p".repeat(unfinished.length));
+          const kept = join(box.filter((x) => !x.pending));
+          const readings = typedBeside(join(box), last);
+          // Untouched: the old words must go. Typed into: they stay, or go if the text also reads as typed beside them.
+          // Erased from: they stay. Erased beside them: either, the text may read two ways.
+          const allowed = !unfinished ? [join(box)]
+            : edit !== "erased" ? (untouched ? readings : [join(box), ...readings])
+            : whole ? [join(box), kept]
+            : [join(box)];
+          const added = allowed.map((rest) => beside(next.text, words, rest)).find((found) => found !== null);
+          expect(added, `DICTATION_SEED=${seed}: ${log.join(" | ")} -> ${next.text}`).toBeDefined();
+          box = [...next.text].map((c, i) => ({ c, pending: i >= next.from && i < next.to }));
+          last = next;
+          edit = null;
+        }
+        log.push(`${action}:${join(box)}`);
+      }
+    }
+  }
+
+  it("never loses a typed character, nor leaves untouched unfinished words behind", () => {
+    run(seedFrom("DICTATION_SEED"));
+  });
+
+  it.each([1, 555001, 90210077])("holds for the sequences from %i", (seed) => {
+    run(fixedCase(seed, "sequences that typed the same characters beside the unfinished words"));
   });
 });

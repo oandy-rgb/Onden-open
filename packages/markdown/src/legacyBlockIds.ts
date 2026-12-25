@@ -25,25 +25,28 @@ export type LegacyIdRefusal = "too_long" | "not_the_same_blocks";
 
 const BLANK_LINE = /^[>\s]*$/;
 
+/** Where the line that `at` is in (or ends) starts. Never past `at`: `lastIndexOf` reads a negative start as 0 and
+ *  would find a newline AT 0 when asked for one before it. */
+const lineStartOf = (text: string, at: number): number => (at <= 0 ? 0 : text.lastIndexOf("\n", at - 1) + 1);
+
 /** The text to cut for one mark: ` ^id` at a line's end, or the whole line (and the blank lines above it) when
  *  the line holds nothing else. */
 function cutFor(markdown: string, mark: Span): Span {
-  const lineStart = markdown.lastIndexOf("\n", mark.from - 1) + 1;
+  const lineStart = lineStartOf(markdown, mark.from);
   const nl = markdown.indexOf("\n", mark.to);
   const lineEnd = nl === -1 ? markdown.length : nl;
   const before = markdown.slice(lineStart, mark.from);
   const after = markdown.slice(mark.to, lineEnd);
   if (BLANK_LINE.test(before) && after.trim() === "") {
     // Alone on its line: take it with the separation above it (`text\n\n^id` → `text`).
-    let from = lineStart;
-    while (from > 0) {
-      const prevEnd = from - 1;
-      const prevStart = markdown.lastIndexOf("\n", prevEnd - 1) + 1;
-      from = prevStart;
-      if (!BLANK_LINE.test(markdown.slice(prevStart, prevEnd))) { from = prevEnd; break; }
-      if (prevStart === 0) { return { from: 0, to: Math.min(markdown.length, lineEnd + 1) }; }
+    // `end` is the newline closing each line above; a line starts no later than that, so `end` only goes down.
+    for (let end = lineStart - 1; end >= 0; ) {
+      const start = lineStartOf(markdown, end);
+      if (!BLANK_LINE.test(markdown.slice(start, end))) return { from: end, to: lineEnd };
+      end = start - 1;
     }
-    return { from, to: lineEnd };
+    // Nothing but blank lines above: the line's own newline goes too, unless it is the first line.
+    return { from: 0, to: lineStart === 0 ? lineEnd : Math.min(markdown.length, lineEnd + 1) };
   }
   let from = mark.from;
   while (from > lineStart && (markdown[from - 1] === " " || markdown[from - 1] === "\t")) from--;

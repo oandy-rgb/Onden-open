@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { useTagRows } from "../lib/appStore";
 import { useT } from "../lib/i18n";
 import { MODULES, MODULE_SETTINGS, TAG_FUNCTIONS, inModuleLibrary, moduleEntry } from "../modules";
+import { moduleDeclaration } from "../modules/manifests";
 import { useModuleFilter } from "../hooks/useModuleFilter";
 import { moduleTagOf } from "../lib/tagModules";
 import { useIsOwner } from "../lib/capabilities";
@@ -89,7 +90,8 @@ export default function ModuleSettingsPage({ id, ctx }: { id: string; ctx: Setti
   const name = t(mod.library.title);
   const on = isImported(id);
   // What the feature is (the list shows its name alone); an off one may say what is kept instead.
-  const blurb = (!on && mod.library.blurbOff) || mod.library.blurb;
+  const words = moduleDeclaration(id);
+  const blurb = (!on && words?.blurbOff) || words?.blurb;
   const { SettingsPreview } = mod;
   return (
     <section className="settings-section settings-module-page" data-module={id}>

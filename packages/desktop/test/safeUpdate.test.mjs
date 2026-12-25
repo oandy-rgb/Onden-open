@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dataLayout, ensureDataDirs, loadOrCreateSecrets } from "../src/dataLayout.mjs";
+import { clearForRejoinIfAsked, REJOIN_MARKER } from "../src/rejoin.mjs";
 import { shellLocale, shellMessages } from "../src/messages.mjs";
 import {
   backupSpaceNeeded, createBackup, InsufficientSpaceError, isDataNewerFailure, listBackups, NEWER_DATA_LOG_MARKER, pruneBackups,
@@ -228,6 +229,38 @@ describe("手動還原", () => {
     assert.equal(fingerprint(layout.root), before);
   });
 
+  it("備份當時不存在的項目：還原時從現況移除", () => {
+    const layout = seedOldData();
+    rmSync(layout.settingsFile);
+    const backup = createBackup(layout, { kind: "update", from: "a", to: "b" });
+    writeFileSync(layout.settingsFile, '{"webPort":1}');
+    restoreBackup(layout, backup.dir);
+    assert.equal(existsSync(layout.settingsFile), false);
+  });
+
+  it("這份沒有備的項目（重新加入前、舊格式的備份）：還原不動現況的附件與金鑰；版本檔跟著資料庫走", () => {
+    const layout = seedOldData();
+    createBackup(layout, { kind: "update", from: "a", to: "b" });
+    writeFileSync(join(layout.root, REJOIN_MARKER), JSON.stringify({ askedAt: "x" }));
+    const { backup } = clearForRejoinIfAsked(layout);
+    restoreFromBackup(layout, listBackups(layout).find((b) => b.name === backup), { from: "x" });
+    assert.equal(readFileSync(join(layout.pgdata, "base", "rel1"), "utf8"), "old-table-rows");
+    assert.equal(readFileSync(join(layout.data, "content", "media", "a.png"), "utf8"), "png-bytes");
+    assert.equal(readFileSync(layout.secretsFile, "utf8"), '{"k":1}');
+    assert.equal(readFileSync(layout.settingsFile, "utf8"), '{"webPort":47821}');
+    // 版本檔說的是被換掉的那份資料庫：移掉，下次啟動就會先備份再升級
+    assert.equal(readVersionStamp(layout), null);
+  });
+
+  it("舊版做到一半的還原把沒備到的項目移到 .replaced：接著做時放回原處", () => {
+    const layout = seedOldData();
+    writeFileSync(join(layout.root, REJOIN_MARKER), "{}");
+    const { backup } = clearForRejoinIfAsked(layout);
+    renameSync(layout.secretsFile, `${layout.secretsFile}.replaced`);
+    restoreBackup(layout, join(layout.backups, backup));
+    assert.equal(readFileSync(layout.secretsFile, "utf8"), '{"k":1}');
+  });
+
   it("不完整的備份（沒有 meta）拒絕還原，現況不動", () => {
     const layout = seedOldData();
     const before = fingerprint(layout.root);
@@ -344,6 +377,47 @@ describe("升級被強制結束", () => {
     assert.equal(resumeInterruptedUpdate(layout)?.action, "completed");
     assert.equal(readFileSync(join(layout.pgdata, "base", "rel1"), "utf8"), "upgraded");
     assert.equal(readUpdateMarker(layout), null);
+  });
+
+  it("資料庫打不開、每次重開都失敗：之前的好備份還在，內容相同的失敗備份只留一份", async () => {
+    const layout = seedOldData();
+    const good = createBackup(layout, { kind: "update", from: "v0", to: "v1", now: new Date(Date.UTC(2026, 10, 1)) });
+    writeFileSync(join(layout.pgdata, "base", "rel1"), "DAMAGED");
+    let last = "";
+    for (let i = 0; i < 6; i++) {
+      // 換一個建置也一樣：資料沒變
+      const current = i < 3 ? NEW : { ...NEW, buildId: `ccc${i}` };
+      await assert.rejects(
+        startWithSafeUpdate({ layout, current, now: new Date(Date.UTC(2026, 11, 20, 0, i)), startBackend: upgrade(layout, { fail: true }) }),
+        (e) => { last = e.backupDir; return e.kind === "rolled_back" && existsSync(e.backupDir); },
+      );
+    }
+    assert.deepEqual(listBackups(layout).map((b) => b.dir), [last, good.dir]);
+  });
+
+  it("兩次失敗之間改回舊版又寫了東西：每一份不同的資料都留著，資料庫壞掉後也是", async () => {
+    const layout = seedOldData();
+    let day = 0;
+    const failOnce = () => assert.rejects(
+      startWithSafeUpdate({ layout, current: NEW, now: new Date(Date.UTC(2026, 11, ++day)), startBackend: upgrade(layout, { fail: true }) }),
+      (e) => e.kind === "rolled_back",
+    );
+    for (const rows of ["day-00", "day-10", "day-20", "DAMAGED"]) {
+      writeFileSync(join(layout.pgdata, "base", "rel1"), rows);
+      await failOnce();
+    }
+    await failOnce();
+    assert.deepEqual(listBackups(layout).map((b) => readFileSync(join(b.dir, "pgdata", "base", "rel1"), "utf8")), ["DAMAGED", "day-20", "day-10", "day-00"]);
+  });
+
+  it("備份的 meta.json 讀不懂：照樣還原備到的項目", () => {
+    const layout = seedOldData();
+    const before = fingerprint(layout.root);
+    const backup = createBackup(layout, { kind: "update", from: "a", to: "b" });
+    writeFileSync(join(backup.dir, "meta.json"), "");
+    writeFileSync(join(layout.pgdata, "base", "rel1"), "half-migrated");
+    restoreBackup(layout, backup.dir);
+    assert.equal(fingerprint(layout.root), before);
   });
 
   it("標記指到的備份不會被清掉（還原做完之前）", () => {

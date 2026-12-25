@@ -106,6 +106,21 @@ describe.skipIf(!isTestDb)("embeddings read-scope side channel — role/tag-poli
     expect(edge.rows[0]!.n).toBe(0);
   });
 
+  it("suggestions for a source the reader cannot read are empty", async () => {
+    expect(await suggestLinksForNode(WS, secretId, { actor: viewer, limit: 10 })).toEqual([]);
+    expect((await suggestLinksForNode(WS, secretId, { actor: admin, limit: 10 })).map((s) => s.id)).toContain(openId);
+  });
+
+  it("a refresh by someone who cannot read the source leaves its suggestions alone", async () => {
+    const count = async () => (await q<{ n: number }>(
+      `SELECT count(*)::int AS n FROM node_edges WHERE source_node_id = $1 AND edge_type = 'suggested_link'`, [secretId])).rows[0]!.n;
+    await refreshSuggestedLinks(WS, secretId, { actor: admin, limit: 10 });
+    const before = await count();
+    expect(before).toBeGreaterThan(0);
+    expect(await refreshSuggestedLinks(WS, secretId, { actor: viewer, limit: 10 })).toEqual([]);
+    expect(await count()).toBe(before);
+  });
+
   it("a null actor defaults to least-privilege: a member of no space reads nothing", async () => {
     // readableNodeIdSet(null) → no readable spaces. So an internal call with no
     // actor can never leak a restricted node (nor any other note).

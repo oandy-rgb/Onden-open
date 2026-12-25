@@ -29,7 +29,7 @@ const NODES = [note("a", "sp-me"), note("a2", "sp-me"), note("t1", "sp-team"), n
 
 const preview: MovePreviewNumericEpoch = {
   node_id: "a", from: { id: "sp-me", name: "me", kind: "personal" }, to: { id: "sp-team", name: "Team", kind: "shared" },
-  notes: 1, gain: [{ id: "ann", name: "Ann", type: "human" }], lose: [], membership_epoch: 3,
+  notes: 1, moved: [], gain: [{ id: "ann", name: "Ann", type: "human" }], lose: [], membership_epoch: 3,
 };
 
 function Harness() {

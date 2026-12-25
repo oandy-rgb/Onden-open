@@ -4,7 +4,7 @@
 // here before). docs/archive/research/perf-logged-in-2026-10-21.md, section A.
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const SRC = resolve(__dirname, "..");
@@ -54,10 +54,12 @@ describe("what the sign-in page statically imports", () => {
 });
 
 const loads = vi.hoisted(() => ({ workspace: vi.fn(), signedIn: false }));
-vi.mock("../components/BuilderWorkspace", () => {
+/** The workspace chunk each test starts from. Mocked again before every test: vi.resetModules keeps a mock's evaluated
+ *  module, and a test's own vi.doMock would stay for whichever test the shuffled order runs next. */
+const workspaceChunk = () => {
   loads.workspace();
-  return { default: () => <div>workspace</div> };
-});
+  return { default: () => <div>workspace</div>, confirmBuildRuns: async () => {} };
+};
 vi.mock("../components/LoginGate", () => ({
   default: ({ children }: { children: React.ReactNode }) => (loads.signedIn ? <>{children}</> : <div>login form</div>),
 }));
@@ -71,6 +73,7 @@ vi.mock("../lib/api", () => ({
 describe("BuilderApp", () => {
   beforeEach(() => {
     vi.resetModules();
+    vi.doMock("../components/BuilderWorkspace", workspaceChunk);
     loads.workspace.mockClear();
     loads.signedIn = false;
     localStorage.clear();
@@ -86,11 +89,6 @@ describe("BuilderApp", () => {
 
   it("starts loading the workspace at once on a device that was signed in here before", async () => {
     localStorage.setItem("onden_verified_account", JSON.stringify({ server: window.location.origin, userId: "u1" }));
-    // A fresh factory: vi.resetModules keeps the hoisted mock's evaluated module.
-    vi.doMock("../components/BuilderWorkspace", () => {
-      loads.workspace();
-      return { default: () => <div>workspace</div> };
-    });
     const { default: BuilderApp } = await import("../components/BuilderApp");
     render(<BuilderApp />);
     await waitFor(() => expect(loads.workspace).toHaveBeenCalledOnce());
@@ -101,6 +99,23 @@ describe("BuilderApp", () => {
     loads.signedIn = true;
     const { default: BuilderApp } = await import("../components/BuilderApp");
     render(<BuilderApp />);
+    expect(await screen.findByText("workspace")).toBeTruthy();
+  });
+
+  // The page that runs reports so before the workspace opens the local copy (components/workspace/bootHooks
+  // confirmBuildRuns); a copy opened first cannot be read by the older offline shell.
+  it("does not mount the workspace until confirmBuildRuns has settled", async () => {
+    let release = () => {};
+    const confirm = vi.fn(() => new Promise<void>((done) => { release = done; }));
+    vi.doMock("../components/BuilderWorkspace", () => ({ default: () => <div>workspace</div>, confirmBuildRuns: confirm }));
+    loads.signedIn = true;
+    const { default: BuilderApp } = await import("../components/BuilderApp");
+    render(<BuilderApp />);
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    // React holds back a Suspense reveal for up to 300 ms, so give an unheld workspace time to appear.
+    await act(() => new Promise((done) => setTimeout(done, 600)));
+    expect(screen.queryByText("workspace")).toBeNull();
+    release();
     expect(await screen.findByText("workspace")).toBeTruthy();
   });
 });

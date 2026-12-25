@@ -94,12 +94,15 @@ describe.skipIf(!isTestDb)("#技能 notes through the harness (DB)", () => {
   it("tells the built-in AI about explainer blocks only while the workspace has the module on", async () => {
     const system = async (skill: string) => (await render(skill, { kind: "nodes", ids: [ids.target] })).system;
     const off = await system("mention");
-    expect(off).not.toContain("explainer");
+    // Off: no word of how to write one, only where an admin turns them on.
+    const where = "設定 › 功能 › 互動講解";
+    expect(off).not.toContain("```explainer");
+    expect(off).toContain(where);
     await turnModuleOn(WS, "explainers");
     try {
       const on = await system("mention");
-      expect(on.startsWith(off)).toBe(true);
       expect(on).toContain("```explainer");
+      expect(on).not.toContain(where);
       expect((await skillMarkdown(me, WS, "panelChat"))?.markdown).toContain("```explainer");
     } finally {
       await setModulesOn(WS, ["skills", "ai"]);
@@ -132,6 +135,10 @@ describe.skipIf(!isTestDb)("#技能 notes through the harness (DB)", () => {
       expect(await mineIds()).not.toContain(skillId);
       expect(await ignoredIds()).toEqual([skillId]);
       expect(await loadSkillById(me, WS, skillId)).toBeNull();
+      // Keeping the version shown is not a save of mine that makes the text trusted (services/noteConflicts.ts names the text on its event).
+      await q(`INSERT INTO domain_events (workspace_id, actor_type, actor_id, event_type, target_type, target_id, payload)
+               VALUES ($1, 'user', $2, 'NODE_VERSION_CHOSEN', 'node', $3, '{"body_hash":"deadbeef"}'::jsonb)`, [WS, me.id, skillId]);
+      expect(await mineIds()).not.toContain(skillId);
       // Saving it again myself brings it back.
       await bodyEvent(me, "NODE_UPDATED");
       expect(await mineIds()).toContain(skillId);

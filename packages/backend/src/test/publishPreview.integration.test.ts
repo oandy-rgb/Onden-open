@@ -17,7 +17,7 @@ import { apiOnError } from "../httpError.js";
 import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
 import publishRouter from "../modules/website/routes.js";
-import { STATIC_VIDEO_MAX_BYTES } from "../modules/website/publishing/videoLimit.js";
+import { STATIC_FILE_MAX_BYTES } from "../modules/website/publishing/fileLimit.js";
 import { MEDIA_DIR } from "../services/mediaStore.js";
 import type { ActorCtx } from "../types.js";
 import type { PublishPreview } from "@onden/contract";
@@ -219,22 +219,27 @@ describe.skipIf(!isTestDb)("publish preview + hash confirmation (DB)", () => {
     expect(p.new_media.map((m) => m.filename)).not.toContain(privateFile);
   });
 
-  it("names a video too large for the static copy (large_videos), and only that one", async () => {
+  it("names a file too large for the static copy (large_files), and only that one", async () => {
     const big = `w38b${stamp}eeeeeeeeeeeeeeeeeeeeeeeeee.mp4`;
     const small = `w38b${stamp}ffffffffffffffffffffffffff.mp4`;
+    const pdf = `w38b${stamp}gggggggggggggggggggggggggg.pdf`;
     try {
       await writeFile(join(MEDIA_DIR, big), "v");
-      await truncate(join(MEDIA_DIR, big), STATIC_VIDEO_MAX_BYTES + 1); // sparse: no real 100 MB written
+      await truncate(join(MEDIA_DIR, big), STATIC_FILE_MAX_BYTES + 1); // sparse: no real 100 MB written
       await writeFile(join(MEDIA_DIR, small), "v");
-      for (const f of [big, small]) {
+      await writeFile(join(MEDIA_DIR, pdf), "p");
+      await truncate(join(MEDIA_DIR, pdf), STATIC_FILE_MAX_BYTES + 1);
+      for (const f of [big, small, pdf]) {
         await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id, node_id) VALUES ($1, $2, $3, $4)`, [f, WS, admin.id, home]);
       }
-      await seedQ(`UPDATE content_nodes SET markdown = markdown || $2 WHERE id = $1`, [home, `\n![big](/api/media/${big}) ![small](/api/media/${small})`]);
+      await seedQ(`UPDATE content_nodes SET markdown = markdown || $2 WHERE id = $1`, [home, `\n![big](/api/media/${big}) ![small](/api/media/${small}) [handout](/api/media/${pdf})`]);
       const p = await preview();
-      expect(p.large_videos).toEqual([{ filename: big, size_mb: Math.ceil((STATIC_VIDEO_MAX_BYTES + 1) / (1024 * 1024)), node_ids: [home] }]);
+      const size_mb = Math.ceil((STATIC_FILE_MAX_BYTES + 1) / (1024 * 1024));
+      expect(p.large_files).toEqual([{ filename: big, size_mb, node_ids: [home] }, { filename: pdf, size_mb, node_ids: [home] }]);
     } finally {
       await rm(join(MEDIA_DIR, big), { force: true });
       await rm(join(MEDIA_DIR, small), { force: true });
+      await rm(join(MEDIA_DIR, pdf), { force: true });
     }
   });
 

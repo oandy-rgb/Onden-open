@@ -63,6 +63,7 @@ vi.mock("../services/workspaceId.js", async (original) => {
 
 // Live editing (modules/collab) is mounted only when the server starts with it on: on here, so its routes are swept like every other.
 process.env.ONDEN_REALTIME_COLLAB = "1";
+process.env.ONDEN_PEER_COLLAB = "1";
 const { app } = await import("../app.js");
 const enabled = isTestDatabase();
 const STAMP = `${Date.now()}`;
@@ -224,8 +225,10 @@ describe.skipIf(!enabled)("cross-workspace write sweep with valid requests (real
 
   it("positive: each request, aimed at the caller's own objects, is accepted (2xx)", async () => {
     const failures: string[] = [];
-    // The owner transfer goes last: after it D's caller is no longer the owner.
-    for (const r of [...writes].sort((a, b) => Number(keyOf(a).includes("owner-transfer")) - Number(keyOf(b).includes("owner-transfer")))) {
+    // The owner transfer goes last: after it D's caller is no longer the owner. A device's door into the rooms goes first: it is open only while the owner is
+    // the one person in the workspace, and D gathers members from the requests after it.
+    const rank = (r: MountedRoute) => (keyOf(r).includes("/api/peer/collab/") ? -1 : Number(keyOf(r).includes("owner-transfer")));
+    for (const r of [...writes].sort((a, b) => rank(a) - rank(b))) {
       const content = WRITE_CONTENT[keyOf(r)];
       if (!content || NO_POSITIVE.some((e) => e.route === keyOf(r))) continue;
       const side = ONE_PERSON.includes(keyOf(r)) ? E : D;

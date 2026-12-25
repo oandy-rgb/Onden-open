@@ -25,9 +25,10 @@ async function ok(op: string, ...args: unknown[]) {
   expect(reply.ok, reply.error).toBe(true);
   return reply.result;
 }
-// A row queued by this build records what it acts on (D45); the legacy row does not.
+// A row queued by this build records what it acts on (D45) and when it was handed over; the legacy row does neither.
+const HANDED = 1_800_000_000_000_000;
 const queued = (id = 1) => ({ id, method: "PATCH", path: "/api/nodes/n", body: input, idem_key: id === 23 ? "legacy-key" : "original-key", attempts: id === 23 ? 5 : 0,
-  ...(id === 23 ? {} : { targets: [{ kind: "node", id: "n" }] }) });
+  ...(id === 23 ? {} : { targets: [{ kind: "node", id: "n" }], made_at: HANDED, handed_at: HANDED }) });
 const refused = () => ({ ...queued(), rejection: "Denied" });
 const input = '{"markdown":"撤權之後也不能遺失的文字"}';
 const node = { id: "n", source_type: "manual", node_type: "content", title: "Private note", slug: "private-note", markdown: "old body", parent_id: null, hidden: false, order_key: "a0" };
@@ -56,7 +57,7 @@ beforeEach(async () => {
   disk.bytes = null;
   disk.save.mockReset().mockImplementation(async (bytes: ArrayBuffer) => { disk.bytes = bytes; });
   await reopenWorker();
-  await ok("addPendingWrite", "PATCH", "/api/nodes/n", input, "original-key");
+  await ok("addPendingWrite", "PATCH", "/api/nodes/n", input, "original-key", HANDED);
 });
 
 describe("directly refused input", () => {
@@ -68,6 +69,15 @@ describe("directly refused input", () => {
     expect(await ok("getRejectedWrites")).toEqual([row]);
     expect(await ok("storeRejectedWrite", request, "Denied")).toEqual(row);
     expect((await rpc("storeRejectedWrite", { ...request, body: "different input" }, "Denied")).ok).toBe(false);
+    expect(await ok("getRejectedWrites")).toEqual([row]);
+  });
+  // A refused save with no queued row says when it was handed over, and keeps saying it (lib/saveOrder.ts).
+  it("keeps the hand-over time of a refused row across reopening and a failed dismissal", async () => {
+    const row = await ok("storeRejectedWrite", { ...request, handed_at: HANDED - 1 }, "Denied") as { id: number };
+    expect(row).toMatchObject({ handed_at: HANDED - 1 });
+    disk.save.mockRejectedValueOnce(new Error("disk full"));
+    expect((await rpc("dismissRejectedWrite", row)).ok).toBe(false);
+    await reopenWorker();
     expect(await ok("getRejectedWrites")).toEqual([row]);
   });
   it("waits for disk and rolls back failed recovery persistence without creating replayable work", async () => {

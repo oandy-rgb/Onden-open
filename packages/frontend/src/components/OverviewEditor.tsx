@@ -27,6 +27,7 @@ import { t, useT } from "../lib/i18n";
 import { Suspense, useContext, useRef, useCallback, useState, useEffect, useMemo } from "react";
 import { toggleTaskLine } from "../lib/taskCheckbox";
 import { lazyWithReload } from "../lib/lazyWithReload";
+import OptionalPartBoundary from "./OptionalPartBoundary";
 import MarkdownEditor, { type InsertPageKind, type MarkdownEditorHandle } from "./MarkdownEditor";
 import FeaturedFields from "./FeaturedFields";
 import NoteDecisions from "./NoteDecisions";
@@ -855,7 +856,7 @@ export default function OverviewEditor({
             variant="empty"
             title={nodes.length > 0 ? t("No note is open") : t("No notes yet")}
             description={nodes.length > 0 ? t("Pick one from the list, or start a new one.") : t("This space is yours — create your first note.")}
-            actions={<Suspense fallback={null}><NewNoteChoices create={onCreateFirst} /></Suspense>}
+            actions={<OptionalPartBoundary part="NewNoteChoices"><Suspense fallback={null}><NewNoteChoices create={onCreateFirst} /></Suspense></OptionalPartBoundary>}
           />
         </div>
       )}

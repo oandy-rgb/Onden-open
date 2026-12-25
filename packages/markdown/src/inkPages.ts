@@ -25,7 +25,7 @@
 
 import { canonicalJson } from "./canonicalJson.js";
 import { INK_PAGE_KEY, pdfPageKey } from "./pageText.js";
-import type { InkDocument } from "./inkFormat.js";
+import { decodeInk, type InkDocument } from "./inkFormat.js";
 
 export type InkBackground =
   | { kind: "blank" }
@@ -229,4 +229,14 @@ export function legacyFingerprint(env: LegacyFields): string {
  *  match the older fields. */
 export function currentUnits(env: LegacyFields & { units?: InkPages; unitsFrom?: string }): InkPages | null {
   return env.units && env.unitsFrom === legacyFingerprint(env) ? env.units : null;
+}
+
+/** The page keys that belong to a note's 「內容」 when it is a handwriting page (`ink_data`, the old shape): `page` and the further
+ *  pages of its notebook. Text boxes and pictures under them are the content's, whether or not the note has a 手寫 tab; every
+ *  other key is the tab's. Null when the content is not a handwriting page (no `ink_data`, or a PDF's). */
+export function contentInkPageKeys(inkData: string | null | undefined): ReadonlySet<string> | null {
+  if (inkData == null) return null;
+  const decoded = decodeInk(inkData);
+  if (decoded.kind === "pdf") return null;
+  return new Set([INK_PAGE_KEY, ...(decoded.kind === "page" ? Object.keys(notePages(decoded.doc).pages) : [])]);
 }

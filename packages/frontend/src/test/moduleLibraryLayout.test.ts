@@ -5,9 +5,10 @@ import { MODULES, inModuleLibrary, moduleStatusFor } from "../modules";
 import { LIBRARY_GROUPS, libraryLayout, waitingFor, waitingText } from "../lib/libraryLayout";
 import { t } from "../lib/i18n";
 import type { FrontendModule } from "../modules";
+import { moduleDeclaration } from "../modules/manifests";
 
 // Settings › Features is drawn from what each module declares (library.group,
-// blurb, requires, requiresAny). These keep a new module from landing without a
+// requires, requiresAny; the blurb is in its manifest.ts). These keep a new module from landing without a
 // place, and the list from repeating an icon.
 
 const listed = MODULES.filter(inModuleLibrary);
@@ -18,7 +19,7 @@ describe("the feature list's layout comes from the registry", () => {
     for (const mod of listed) {
       expect(mod.library.group, `${mod.id} has no library.group`).toBeDefined();
       expect(groups.has(mod.library.group!.id), `${mod.id}: group ${mod.library.group!.id}`).toBe(true);
-      expect(mod.library.blurb?.trim(), `${mod.id} has no library.blurb`).toBeTruthy();
+      expect(moduleDeclaration(mod.id)?.blurb?.trim(), `${mod.id} has no blurb in its manifest.ts`).toBeTruthy();
     }
     // Nothing is dropped from the drawing.
     expect(libraryLayout().flatMap((g) => g.rows).map((r) => r.mod.id).sort()).toEqual(listed.map((m) => m.id).sort());
@@ -37,7 +38,7 @@ describe("the feature list's layout comes from the registry", () => {
 
   it("within a group the order is the modules' own `order`, whatever the registry order", () => {
     const fake = (id: string, order: number, extra: object = {}) =>
-      ({ id, library: { title: id, Icon: () => null, group: { id: "reading", order }, blurb: id, ...extra } }) as unknown as FrontendModule;
+      ({ id, library: { title: id, Icon: () => null, group: { id: "reading", order }, ...extra } }) as unknown as FrontendModule;
     const rows = libraryLayout([fake("c", 3), fake("a", 1), fake("b", 2, { requires: ["a"] })])[0].rows;
     expect(rows.map((r) => [r.mod.id, r.sub])).toEqual([["a", false], ["b", true], ["c", false]]);
   });

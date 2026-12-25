@@ -74,6 +74,8 @@ export const dataSync = {
 };
 
 export const localCopy = {
+  /** Load the local database worker without opening the copy. */
+  get loadWorker() { return local.startLocalDbWorker; },
   /** A note's body as this device last stored it (null: never stored). */
   get body() { return local.getStoredBody; },
   /** One attribute value as this device last saw it. */

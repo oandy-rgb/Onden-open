@@ -28,9 +28,7 @@ export const semanticModule: FrontendModule = {
   }],
   library: {
     title: "Semantic search",
-    description: "Find notes by meaning when you search, not just matching words, and suggest links between related notes on a board. Needs the local embedding model on the server, which is heavy to run. Asks once before it starts.",
     Icon: Search,
     group: { id: "search", order: 1 },
-    blurb: "Find notes by meaning, not just words",
   },
 };

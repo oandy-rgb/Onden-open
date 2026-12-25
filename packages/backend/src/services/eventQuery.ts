@@ -2,6 +2,7 @@
 // and the read policy folded into its SQL) and the cascade preview. The route
 // parses the request, calls these and answers.
 
+import { PDF_TEXT_ATTRS } from "@onden/markdown/contract";
 import { pool } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import { READ_ONLY_TOOL_NAMES } from "./agentTools/index.js";
@@ -119,6 +120,9 @@ export function buildEventQuery(
   // A successful read-only tool call is audit noise, not history (the audit
   // table keeps it); failed calls still list. Names are code constants.
   where.push(`NOT (event_type = 'AGENT_TOOL_CALLED' AND target_id IN (${READ_ONLY_TOOL_NAMES.map((n) => `'${n}'`).join(", ")}))`);
+  // Conflicts over text the app read from a PDF are no person's to decide. They are no longer recorded (services/attributeWrites.ts);
+  // the older ones are left out here, before the LIMIT, so they do not push real conflicts off the page.
+  where.push(`NOT (event_type = 'ATTRIBUTE_CONFLICT' AND COALESCE(payload->>'key', '') IN (${PDF_TEXT_ATTRS.map((k) => `'${k}'`).join(", ")}))`);
   // Anchor bookkeeping (services/blockAnchors) is not history a person made; asked for by name it still lists.
   if (eventType === null || !eventType.startsWith("BLOCK_ANCHOR_")) where.push(`event_type NOT LIKE 'BLOCK\\_ANCHOR\\_%'`);
   if (deleted !== null && deleted !== "0") {

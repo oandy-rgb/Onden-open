@@ -52,6 +52,12 @@ describe("where each suggestion sits in the text now", () => {
     expect(layout.off).toEqual([expect.objectContaining({ kind: "comment", text: "overall", state: "open" })]);
   });
 
+  it("draws an insert at the start when the server places it there, its anchor being gone", () => {
+    const layout = layoutSuggestions(view([item("i1", "insert", "one", "new", { place: { text: "", occurrence: 0 } })]), { ...base, markdown });
+    expect(layout.places).toEqual([expect.objectContaining({ kind: "insert", at: 0, to: 0 })]);
+    expect(layout.off).toEqual([]);
+  });
+
   it("the title is listed in the bar, not in the text", () => {
     const layout = layoutSuggestions(view([item("t", "title", "Old", "New")]), { ...base, markdown });
     expect(layout.places).toEqual([]);

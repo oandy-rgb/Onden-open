@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abortLive, beginLive, endLive, followPreview, pushPreview } from "../services/agentRuntime/api/liveRun.js";
+import { beginLive, endLive, followPreview, pushPreview } from "../services/agentRuntime/api/liveRun.js";
 import { BUILTIN_SKILLS, builtinSkill } from "../services/harness/builtinSkills.js";
 
 describe("the live preview of a running selection action", () => {
@@ -19,16 +19,14 @@ describe("the live preview of a running selection action", () => {
 
   it("nobody follows a run this process does not have", () => {
     expect(followPreview("00000000-0000-4000-8000-000000000002", () => {})).toBeNull();
-    expect(abortLive("00000000-0000-4000-8000-000000000002")).toBe(false);
   });
 
-  it("cancelling aborts the model call once, and not a run that has ended", () => {
+  it("ending the run aborts its model call", () => {
     const id = "00000000-0000-4000-8000-000000000003";
     const signal = beginLive(id).signal;
-    expect(abortLive(id)).toBe(true);
-    expect(signal.aborted).toBe(true);
+    expect(signal.aborted).toBe(false);
     endLive(id);
-    expect(abortLive(id)).toBe(false);
+    expect(signal.aborted).toBe(true);
   });
 });
 

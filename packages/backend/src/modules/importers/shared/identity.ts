@@ -3,8 +3,10 @@ import { freeFormType } from "@onden/markdown";
 import { q } from "../../../db.js";
 import { db } from "../../../dbKysely.js";
 import { sql } from "kysely";
+import { IMPORT_BOM_KEY } from "../../../services/systemAttributes.js";
 
 const KEPT_OFF_STAMP_KEY = "_import_kept_off";
+
 import { readableScopeSql } from "../../../services/readPolicy.js";
 import { isPersonAuthored } from "../../../spine/attributeSource.js";
 import type { ActorCtx } from "../../../types.js";
@@ -62,11 +64,13 @@ export async function listImportSources(actor: ActorCtx, workspaceId: string): P
 /** Stamp only inside the importing node's event transaction, after body-derived
  * attributes/cascades. The baseline compares state, not timestamps or row IDs;
  * a no-op reimport must not approve unrelated edits by advancing this baseline. */
-export async function stampImportedNote(workspaceId: string, nodeId: string, source: ImportSource, path: string, keptOffFile: string | null = null) {
+export async function stampImportedNote(workspaceId: string, nodeId: string, source: ImportSource, path: string, keptOffFile: string | null = null, bom = false) {
   await stamp(workspaceId,nodeId,"_import_path",path);
   // Which file version's 「不發布」 was applied (stampKeptOffApplied); a file that no longer says it forgets it.
   if (keptOffFile === null) await db.deleteFrom("node_attributes").where("node_id", "=", nodeId).where("key", "=", KEPT_OFF_STAMP_KEY).execute();
   else await stampKeptOffApplied(workspaceId, nodeId, keptOffFile);
+  if (bom) await stamp(workspaceId,nodeId,IMPORT_BOM_KEY,"true");
+  else await db.deleteFrom("node_attributes").where("node_id", "=", nodeId).where("key", "=", IMPORT_BOM_KEY).execute();
   await stampSource(workspaceId,nodeId,source);
   await stamp(workspaceId,nodeId,"_import_baseline",await importedStateHash(workspaceId,nodeId));
   // The pre-repair types only reproduced the old stamp, now replaced.

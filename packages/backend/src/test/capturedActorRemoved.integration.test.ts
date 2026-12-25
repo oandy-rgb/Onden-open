@@ -13,6 +13,7 @@
 
 import { describe, it, expect, beforeAll, vi } from "vitest";
 import { q, event, getWorkspaceId } from "../db.js";
+import { sha256Hex } from "../utils.js";
 import { enqueueCascadeIntent, queueDispatcher, runDispatcherCatchup } from "../services/dispatcherQueue.js";
 import { enqueueTagPackProposal } from "../services/tagPacks.js";
 import { approveHeldEffect, drainOutbox } from "../services/outbox.js";
@@ -78,7 +79,7 @@ describe.skipIf(!isTestDb)("work queued by an actor who is removed before it run
     await joinDefaultSpace(WS, actorId, "editor");
     const nodeId = await mkNode("catchup");
     // The committed trigger and its durable intent, with no cascade after it: what a crash leaves behind.
-    const eventId = await event(WS, "NODE_UPDATED", "node", nodeId, { title: "car trigger" }, "user", actorId,
+    const eventId = await event(WS, "NODE_UPDATED", "node", nodeId, { title: "car trigger", body_hash: sha256Hex("car") }, "user", actorId,
       { txMeta: { ui_context: "test.simulated_crash" } });
     await enqueueCascadeIntent({ workspaceId: WS, nodeId, actor: { id: actorId, name: "x", type: "agent" }, label: "node.patch.cascade", eventId });
     await removeMember(actorId);

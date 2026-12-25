@@ -42,7 +42,7 @@ import { recordAttributeChange } from "../services/attributeChange.js";
 import { createNote, isNoteIdTaken, NoteCreateError } from "../services/noteCreate.js";
 import { exportedSingleNoteFile } from "../services/exportZip.js";
 import { contentTabRemovable, createNoteView, newNoteViewsSchema, deleteNoteView, executeNoteView, listNoteViews, updateNoteView } from "../services/noteViews.js";
-import { viewCreateSchema, viewPatchSchema } from "../services/tagViews.js";
+import { viewPatchSchema, viewRequestSchema } from "../services/tagViews.js";
 import { pageQueryOf, parsePage } from "../services/paging.js";
 import { VIEW_PAGE } from "../services/collectionViewQuery.js";
 import { inkChangeValues, listInkEdits, listNoteVersions, restoreInkVersion } from "../services/history/index.js";
@@ -252,16 +252,22 @@ router.post("/:id/block-to-child", async (c) => {
     unwritable: z.enum(["refuse", "leave"]).optional(),
     // 「獨立出去」: the block keeps its identity (task, schedule, links) instead of being copied.
     keep_identity: z.boolean().optional(),
+    // the id the caller names for the child note (browser/journal.ts)
+    child_id: z.string().uuid().optional(),
   }).strict().refine((body) => (body.block_ref === undefined) !== (body.selection === undefined), "block_ref or selection")
     .parse(await readJsonBody(c, { optional: true }));
   const common = {
     workspaceId: await getWorkspaceId(), actor: requireActor(c.get("actor")), noteId: z.string().uuid().parse(c.req.param("id")),
-    fallbackTitle: input.fallback_title, unwritable: input.unwritable, keepIdentity: input.keep_identity,
+    fallbackTitle: input.fallback_title, unwritable: input.unwritable, keepIdentity: input.keep_identity, childId: input.child_id,
   };
-  const result = input.selection
-    ? await moveSelectionToChildNote({ ...common, selection: input.selection })
-    : await moveBlockToChildNote({ ...common, blockRef: input.block_ref! });
-  return c.json(childOperationBody(result));
+  try {
+    const result = input.selection
+      ? await moveSelectionToChildNote({ ...common, selection: input.selection })
+      : await moveBlockToChildNote({ ...common, blockRef: input.block_ref! });
+    return c.json(childOperationBody(result));
+  } catch (error) {
+    throw isNoteIdTaken(error) ? new CodedStatusError(409, "note_exists", "the child note id is taken") : error;
+  }
 });
 
 router.post("/:id/expand-child", async (c) => {
@@ -507,8 +513,8 @@ router.get("/:id/views", async (c) => {
 router.post("/:id/views", async (c) => {
   const ids = viewIds(c);
   if (!ids) throw new StatusError(404, "not found");
-  const v = viewCreateSchema.parse(await readJsonBody(c));
-  const row = await createNoteView(requireActor(c.get("actor")), await getWorkspaceId(), ids.id, v);
+  const { id, ...v } = viewRequestSchema.parse(await readJsonBody(c));
+  const row = await createNoteView(requireActor(c.get("actor")), await getWorkspaceId(), ids.id, v, id);
   if (!row) throw new StatusError(404, "not found");
   return c.json({ id: row.id }, 201);
 });

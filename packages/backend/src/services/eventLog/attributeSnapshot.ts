@@ -1,5 +1,5 @@
 import { isInkPageAttr } from "@onden/markdown";
-import { PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
+import { isPdfTextAttr } from "@onden/markdown/contract";
 import { putBlob } from "../blobs.js";
 import { INK_CHUNK_THRESHOLD, putInkChunks } from "../inkChunks.js";
 
@@ -36,7 +36,7 @@ export async function encodeSnapshot(key: string, row: AttributeState | null, sc
   if (row === null) return null;
   const metadata = { value_type: row.value_type, is_inheritable: row.is_inheritable, source: row.source };
   // A PDF's text (up to ~60,000 characters, and its lines a few times that) is kept by hash like a drawing, not copied into every event that names it.
-  if (key === PDF_TEXT_ATTR || key === PDF_LINES_ATTR) return { ...metadata, value_ref: await putBlob(row.value), value_len: row.value.length };
+  if (isPdfTextAttr(key)) return { ...metadata, value_ref: await putBlob(row.value), value_len: row.value.length };
   if (!isInkPageAttr(key)) return { ...metadata, value: row.value };
   const ref = scope && row.value.length >= INK_CHUNK_THRESHOLD
     ? await putInkChunks(scope.workspaceId, scope.nodeId, row.value)

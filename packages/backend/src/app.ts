@@ -1,6 +1,7 @@
 import { clientProtocolGate, serverProtocolHeader } from "./clientGate.js";
 import { DEVICE_ID_HEADER, isUuid, SERVER_PROTOCOL_HEADER } from "@onden/markdown";
-import { APP_CSP_REPORT_PATH, EVENT_POSITION_HEADER, READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
+import { APP_CSP_REPORT_PATH, EVENT_POSITION_HEADER, EXPECTED_SERVER_HEADER, READ_HEAD_HEADER, READ_SERVER_HEADER, SERVER_RESTORED_HEADER } from "@onden/markdown/contract";
+import { wasServerBeforeRestore } from "./spine/stamps.js";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { buildHeader } from "./buildHeader.js";
@@ -134,7 +135,7 @@ app.use(
       return corsAllowedSet.has(origin) ? origin : "";
     },
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    exposeHeaders: ["X-Onden-Build", SERVER_PROTOCOL_HEADER, EVENT_POSITION_HEADER, READ_HEAD_HEADER, READ_SERVER_HEADER],
+    exposeHeaders: ["X-Onden-Build", SERVER_PROTOCOL_HEADER, EVENT_POSITION_HEADER, READ_HEAD_HEADER, READ_SERVER_HEADER, SERVER_RESTORED_HEADER],
     credentials: true,
   }),
 );
@@ -170,6 +171,15 @@ if (!isTest()) {
     log.info("http", `${c.req.method} ${c.req.path} ${c.res.status} ${ms}ms`);
   });
 }
+
+// A device whose copy still counts in this server's identity from before a restore: nothing is done with its request
+// (before every handler, the idempotency replay included) until it has kept the words the backup lacks.
+app.use("*", async (c, next) => {
+  const expected = c.req.header(EXPECTED_SERVER_HEADER);
+  if (!expected || !(await wasServerBeforeRestore(expected))) return next();
+  c.header(SERVER_RESTORED_HEADER, expected);
+  return c.json({ error: "server_restored" }, 503);
+});
 
 // Bearer credentials, resolved once, before the origin guard and the actor middleware read them. Placed after the protocol
 // header and the request log so a refusal here says the server's protocol and is logged like every other answer. A request that presents

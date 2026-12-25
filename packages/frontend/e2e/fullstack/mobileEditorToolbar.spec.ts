@@ -33,10 +33,10 @@ test("mobile editor toolbar renders on focus and applies formatting", async ({ p
   await expect(page.locator(".md-mobile-tool[aria-label='Checklist']")).toBeVisible();
 
   // The bar starts with the paragraph tools (since 2026-11-01 each is its own button, no ¶ menu):
-  // 「Add tag」 and 「Copy block link」 in words, then AI (lib/toolbarLayout BAR_TOOLS).
+  // 「Add tag」 and 「Copy block link」, then AI (lib/toolbarLayout BAR_TOOLS). Every button is an icon; its name is the label.
   const tools = page.locator(".md-mobile-toolbar-scroll > .md-mobile-tool");
   await expect(tools.nth(0)).toHaveAttribute("aria-label", "Add tag");
-  await expect(tools.nth(0)).toHaveText("Add tag");
+  await expect(tools.nth(0)).toHaveText("");
   await expect(tools.nth(1)).toHaveAttribute("aria-label", "Copy block link");
   await expect(page.locator(".md-mobile-tool[aria-label='This paragraph']")).toHaveCount(0);
 

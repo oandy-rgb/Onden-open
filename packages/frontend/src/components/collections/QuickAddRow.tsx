@@ -46,7 +46,6 @@ export default function QuickAddRow({ source, onCreated }: Props) {
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const attemptRef = useRef<{ key: string; id: string } | null>(null);
   // A note's sub-notes end in one slim 「＋ 新增子筆記」 row; it becomes the
   // input when pressed. (A tag's view keeps the always-open input.)
@@ -71,7 +70,6 @@ export default function QuickAddRow({ source, onCreated }: Props) {
       attemptRef.current = null;
       setTitle("");
       await onCreated();
-      inputRef.current?.focus();
     } catch (err) {
       setError(writeErrors.message(err));
     } finally {
@@ -93,7 +91,6 @@ export default function QuickAddRow({ source, onCreated }: Props) {
       <div className="cv-quickadd-input-wrap">
         <Plus size={16} className="cv-quickadd-icon" aria-hidden />
         <TextField
-          ref={inputRef}
           className="cv-quickadd-input"
           type="text"
           value={title}
@@ -103,7 +100,9 @@ export default function QuickAddRow({ source, onCreated }: Props) {
           }}
           placeholder={source.kind === "tag" ? t("Add to #{name}…", { name: source.name }) : t("Add a sub-note to {name}…", { name: source.name })}
           aria-label={source.kind === "tag" ? t("Add a new note to #{name}", { name: source.name }) : t("Add a new sub-note to {name}", { name: source.name })}
-          disabled={busy}
+          // Not `disabled`: that takes the focus away, and the next title is typed straight after Enter.
+          readOnly={busy}
+          aria-busy={busy || undefined}
           autoFocus={slim}
           onBlur={() => { if (slim && !title.trim() && !busy && !error) setOpen(false); }}
         />

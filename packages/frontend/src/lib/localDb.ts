@@ -1,4 +1,5 @@
 import { adoptsLegacyNativeStore, getAccountStorageScope } from "./accountStorage";
+import { handedAt, seenSaves } from "./saveOrder";
 import type { WorkspaceSettings } from "./workspaceMirror";
 // ───────────────────────────────────────────────────────────────────────────
 // localDb — thin main-thread RPC client over the sql.js worker.
@@ -107,7 +108,7 @@ function getWorker(): Worker {
       if (worker !== fresh) return;
       lastHeard = Date.now();
       const msg = ev.data;
-      if ("pong" in msg) return;
+      if ("pong" in msg) { for (const answered of awaitingPong.splice(0)) answered(); return; }
       if (getLocalCopyState() === "restarting") setLocalCopy("ok"); // it answers: the replay worked
       if ("event" in msg) { setLocalCopyUnavailable(!msg.ok); return; }
       const slot = pending.get(msg.id);
@@ -149,6 +150,18 @@ function callWorker<T>(op: string, args: unknown[], timeoutMs: number): Promise<
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
     try { getWorker().postMessage(req); watchLiveness(); }
     catch (error) { pending.delete(id); clearTimeout(timer); reject(error instanceof Error ? error : new Error(String(error))); }
+  });
+}
+
+const awaitingPong: Array<() => void> = [];
+
+/** Load the worker's code without opening the copy (the first call opens it): resolves once the worker answers a ping,
+ *  so the service worker has seen every file the worker is made of. */
+export function startLocalDbWorker(): Promise<void> {
+  if (getLocalCopyState() === "keptByNode") return Promise.resolve();
+  return new Promise((resolve) => {
+    awaitingPong.push(resolve);
+    getWorker().postMessage({ ping: 0 } satisfies LocalDbPing);
   });
 }
 
@@ -541,28 +554,31 @@ export async function putGraphPosition(nodeId: string, position: { x: number; y:
 
 /** `targets`: what the write acts on, recorded when queued; absent on rows
  *  queued by older builds — read them through writeTargets(), never the path. */
-export type PendingWrite = { id: number; method: string; path: string; body: string | null; idem_key: string | null; attempts: number; targets?: WriteTarget[] };
+/** `handed_at`: when the save was handed over (lib/saveOrder.ts); `made_at`: the row's place in the queue (the worker's
+ *  queuedAt). Both absent on rows of an older build. */
+export type PendingWrite = { id: number; method: string; path: string; body: string | null; idem_key: string | null; attempts: number; targets?: WriteTarget[]; made_at?: number | null; handed_at?: number | null };
 export type RejectedWrite = PendingWrite & { rejection: string };
-export type RejectedRequest = Pick<PendingWrite, "method" | "path" | "body"> & { idem_key: string };
+export type RejectedRequest = Pick<PendingWrite, "method" | "path" | "body"> & { idem_key: string; handed_at?: number };
 
 /** Preserve a directly refused request without ever making it replayable.
  * Resolves after disk commit. Reusing a key requires the exact same request. */
 export async function storeRejectedWrite(request: RejectedRequest, reason: string): Promise<RejectedWrite> {
-  return call<RejectedWrite>("storeRejectedWrite", [request, reason]);
+  return call<RejectedWrite>("storeRejectedWrite", [{ ...request, handed_at: request.handed_at ?? handedAt(request.idem_key) }, reason]);
 }
 
 export async function addPendingWrite(method: string, path: string, body: string | null, idemKey?: string | null): Promise<void> {
-  await call<void>("addPendingWrite", [method, path, body, idemKey]);
+  // The row carries when the page handed the save over (saveOrder.ts), not when the worker got to it.
+  await call<void>("addPendingWrite", [method, path, body, idemKey, handedAt(idemKey)]);
 }
 
 /** Replace the request of the queued, unsent write `idemKey` (or queue it): see the worker's replacePendingWrite. */
 export async function replacePendingWrite(method: string, path: string, body: string | null, idemKey: string): Promise<void> {
-  await call<void>("replacePendingWrite", [method, path, body, idemKey]);
+  await call<void>("replacePendingWrite", [method, path, body, idemKey, handedAt(idemKey)]);
 }
 
 export async function getPendingWrites(): Promise<PendingWrite[]> {
   if (runsWithoutLocalCopy()) return [];
-  return call<PendingWrite[]>("getPendingWrites");
+  return seenSaves(await call<PendingWrite[]>("getPendingWrites"));
 }
 
 export async function getOldestPendingWriteAt(): Promise<string | null> {
@@ -588,7 +604,7 @@ export async function rejectPendingWrite(write: PendingWrite, reason: string): P
 }
 
 export async function getRejectedWrites(): Promise<RejectedWrite[]> {
-  return call<RejectedWrite[]>("getRejectedWrites");
+  return seenSaves(await call<RejectedWrite[]>("getRejectedWrites"));
 }
 
 /** User-requested removal of a rejected local input; no server request.
@@ -601,8 +617,9 @@ export async function bumpPendingWriteAttempt(id: number, idemKey?: string | nul
   return call<number>("bumpPendingWriteAttempt", [id, idemKey ?? null]);
 }
 
-export async function searchNodes(query: string): Promise<Array<{ id: string; snippet: Snippet | null }>> {
-  return call<Array<{ id: string; snippet: Snippet | null }>>("searchNodes", [query]);
+/** `within`: only these notes are searched (narrowed before the row limit, so none of them is crowded out). */
+export async function searchNodes(query: string, within?: readonly string[]): Promise<Array<{ id: string; snippet: Snippet | null }>> {
+  return call<Array<{ id: string; snippet: Snippet | null }>>("searchNodes", within ? [query, within] : [query]);
 }
 
 export async function exportDatabase(): Promise<File> {

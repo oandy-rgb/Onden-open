@@ -9,9 +9,9 @@
 // alignParagraphs: the same cut History uses, so "a place" means the same in
 // the editor). A place is named by its source text and which identical
 // paragraph it is (findParagraph), never a character offset, so it can be
-// found again in the note after other edits. Applying the chosen items to the
-// base, then three-way merging that against the note as it is now
-// (updateNode, onConflict "refuse"), is what keeps a person's later edits.
+// found again in the note after other edits. In a note the person has edited
+// since, judgeOnNote finds each chosen place in the note itself, which is what
+// keeps the person's later edits.
 //
 // Separators. A paragraph is cut from its text, but the blank space after it is
 // part of the note too: a tight list (`- a\n- b`) and a loose one (`- a\n\n- b`)
@@ -34,7 +34,7 @@
 
 import { CodedStatusError } from "../statusError.js";
 import {
-  alignParagraphs, findParagraph, paragraphOccurrence, splitParagraphs, type Alignment, type Paragraph,
+  alignLines, alignParagraphs, findParagraph, paragraphOccurrence, splitParagraphs, type Alignment, type Paragraph,
 } from "@onden/markdown";
 
 export type ItemDraft =
@@ -295,4 +295,139 @@ export function applyItems(base: string, items: readonly ItemChange[]): { markdo
     return e.text + keepApart(e.text, e.gap, next.text, trusted, e.lazyOk === true || lazyAttached.has(next.baseIndex), base.includes("\r\n") ? "\r\n" : "\n");
   }).join("");
   return { markdown: lead + body + tail, missing };
+}
+
+/** `body` with the person's `^id` (`suffix`, as their paragraph carried it). On the line of a closing code fence or
+ *  `$$`, or of a table row, the mark would stop it closing (swallowing the rest of the note) or become a cell, and
+ *  inside indented code it is code: there it goes alone after a blank line, at the block's indentation, the form
+ *  writeLegacyIds gives a quote or a table. */
+function withIdSuffix(body: string, suffix: string): string {
+  const mark = suffix.trim();
+  if (mark === "") return body + suffix;
+  const lines = body.split("\n");
+  const last = lines[lines.length - 1]!.replace(/^[ \t>]*/, "").trimEnd();
+  const indented = /^(?: {4}|\t)/.test(body);
+  const table = last.startsWith("|") || lines.some((line) => line.includes("|") && /^[ \t>|:-]*-[ \t>|:-]*\r?$/.test(line));
+  if (!indented && !table && !/^(?:```|~~~)|\$\$$/.test(last)) return body + suffix;
+  const eol = body.includes("\r\n") || suffix.includes("\r\n") ? "\r\n" : "\n";
+  const indent = indented ? "" : /^[ \t]*/.exec(body)![0];
+  return body + eol + eol + indent + mark;
+}
+
+/** Each chosen item's place in `note`: `base` with `done` (accepted earlier) made, plus what the person wrote since.
+ *  Feed the result to applyItems(note, …). Places are found, never merged: a paragraph of `base` or of `done` is the
+ *  note's paragraph that lines up with it (order kept first, then moved ones; the same words first, then ones that differ
+ *  only in `^id` or in spaces at a line's end, and what is written there keeps the note's `^id`), so repeated
+ *  paragraphs keep their turn and every order of accepting ends the same. `missing` (by index into `chosen`): the
+ *  person changed or removed that paragraph, nothing to write there. `at` (same index): the paragraph of `note` the item
+ *  is made at (-1: the start of the note; null: missing). An insert goes after the nearest place before it that the note still has,
+ *  and past what the person wrote where they rewrote one. One pass over the note, however many places. */
+function itemsOnNote(
+  base: string, note: string, done: ReadonlyArray<ItemChange & { seq: number }>, chosen: ReadonlyArray<ItemChange & { seq: number }>,
+): { items: ItemChange[]; missing: number[]; at: Array<number | null> } {
+  const older = splitParagraphs(base);
+  const now = splitParagraphs(note);
+  const found = new Map<ItemChange, number>();
+  const atOf = (item: ItemChange) => found.get(item)
+    ?? found.set(item, item.kind === "insert" && item.baseText === "" ? -1 : findParagraph(older, item.baseText, item.baseOccurrence)).get(item)!;
+  /** The document order every place has: what is inserted at the start, then each paragraph and what is inserted after it. */
+  type Slot = { at: number; seq: number; text: string | null; chosen?: number };
+  const changed = new Map(done.flatMap((d) => (d.kind === "insert" ? [] : [[atOf(d), d] as const])));
+  const slots: Slot[] = older.map((p, i) => {
+    const own = changed.get(i);
+    return { at: i, seq: -1, text: !own ? p.text : own.kind === "replace" ? decodeUnit(own.newText).text : null };
+  });
+  // A moved paragraph whose old place is not taken yet is in the note without its `^id` (applyItems), unless the
+  // person had already removed the old one.
+  const inNote = new Set(now.map((p) => p.text));
+  const oldPlaceOf = (id: string, nth: number) => older.flatMap((p, i) => (p.blockId === id ? [i] : []))[nth - 1];
+  for (const d of done) {
+    if (d.kind !== "insert") continue;
+    const { moved, text } = decodeUnit(d.newText);
+    const id = moved > 0 ? splitParagraphs(text)[0]?.blockId : undefined;
+    const old = id ? oldPlaceOf(id, moved) : undefined;
+    const body = old !== undefined && changed.get(old)?.kind !== "delete" ? splitParagraphs(text)[0]!.body : undefined;
+    slots.push({ at: atOf(d), seq: d.seq, text: body !== undefined && inNote.has(body) ? body : text });
+  }
+  chosen.forEach((c, index) => { if (c.kind === "insert") slots.push({ at: atOf(c), seq: c.seq, text: null, chosen: index }); });
+  /** Each paragraph of `base`, and each accepted insert, by where it stands. */
+  const paragraphSlot = slots.slice(0, older.length);
+  const insertSlot = new Map(slots.slice(older.length).flatMap((slot) => (slot.chosen === undefined ? [[slot.seq, slot] as const] : [])));
+  slots.sort((a, b) => a.at - b.at || a.seq - b.seq);
+
+  const present = slots.flatMap((slot) => (slot.text === null ? [] : [{ slot, text: slot.text }]));
+  const { from } = alignLines(present.map((s) => s.text), now.map((p) => p.text));
+  const noteAt = new Map<Slot, number>();
+  from.forEach((k, m) => { if (k !== null && present[k]!.text === now[m]!.text) noteAt.set(present[k]!.slot, m); });
+  const taken = new Set(noteAt.values());
+  // Then what differs only in its `^id` or in spaces at a line's end (a copied block link, a stray space): the same paragraph.
+  const loose = (text: string) => renderKey(splitParagraphs(text)[0]?.body ?? text);
+  const left = present.filter((s) => !noteAt.has(s.slot));
+  const free = now.flatMap((p, m) => (taken.has(m) ? [] : [{ m, key: renderKey(p.body) }]));
+  const keys = left.map((s) => loose(s.text));
+  alignLines(keys, free.map((f) => f.key)).from.forEach((k, j) => {
+    if (k === null || keys[k] !== free[j]!.key) return;
+    noteAt.set(left[k]!.slot, free[j]!.m);
+    taken.add(free[j]!.m);
+  });
+  /** `stored` as written over the note's paragraph `m`, where `was` stood: an `^id` the person gave or took stays so. */
+  const keepingId = (stored: string, was: string, m: number): string => {
+    const unit = decodeUnit(stored).text;
+    const mine = now[m]!;
+    if ((splitParagraphs(was)[0]?.blockId ?? null) === mine.blockId) return stored;
+    return stored.replace(unit, () => withIdSuffix(splitParagraphs(unit)[0]!.body, mine.text.slice(mine.body.length)));
+  };
+  const placeOf = (m: number) => ({ baseText: now[m]!.text, baseOccurrence: paragraphOccurrence(now, m) });
+
+  const items: ItemChange[] = [];
+  const missing: number[] = [];
+  const at = chosen.map((): number | null => null);
+  chosen.forEach((item, index) => {
+    if (item.kind === "insert") return;
+    const slot = paragraphSlot[atOf(item)];
+    const m = slot && noteAt.get(slot);
+    if (!slot || m === undefined) { missing.push(index); return; }
+    at[index] = m;
+    items.push(item.kind === "replace" ? { ...item, ...placeOf(m), newText: keepingId(item.newText, slot.text!, m) } : { ...item, ...placeOf(m) });
+  });
+  /** The last place the note still has, and whether the person rewrote one since. */
+  let last = -1;
+  let rewritten = false;
+  for (const slot of slots) {
+    const m = noteAt.get(slot);
+    if (m !== undefined) { last = m; rewritten = false; continue; }
+    if (slot.chosen === undefined) { if (slot.text !== null) rewritten = true; continue; }
+    let after = last;
+    while (rewritten && after + 1 < now.length && !taken.has(after + 1)) after++;
+    at[slot.chosen] = after;
+    items.push({ ...chosen[slot.chosen]!, ...(after === -1 ? { baseText: "", baseOccurrence: 0 } : placeOf(after)) });
+  }
+  // What was accepted before is written again where the note still has it, so it takes the proposal's separator now
+  // that its neighbours changed, and a moved paragraph its `^id` once the old place is gone.
+  const gone = new Set(chosen.flatMap((c) => (c.kind === "delete" ? [noteAt.get(paragraphSlot[atOf(c)]!)] : [])));
+  /** The paragraphs of `base` that are taken out, earlier or now, and the ids still in the note after this. */
+  const deleted = new Set([...done, ...chosen.filter((_, i) => !missing.includes(i))].flatMap((d) => (d.kind === "delete" ? [atOf(d)] : [])));
+  const ids = new Set(now.flatMap((p, m) => (p.blockId && !gone.has(m) ? [p.blockId] : [])));
+  for (const d of done) {
+    if (d.kind === "delete") continue;
+    const slot = (d.kind === "insert" ? insertSlot.get(d.seq) : paragraphSlot[atOf(d)])!;
+    const m = noteAt.get(slot);
+    if (m === undefined) continue;
+    const { moved, text } = decodeUnit(d.newText);
+    const id = moved > 0 && !now[m]!.blockId ? splitParagraphs(text)[0]?.blockId : undefined;
+    const old = id ? oldPlaceOf(id, moved) : undefined;
+    if (old !== undefined && !deleted.has(old) && ids.has(id!)) continue; // the old place still has the id
+    items.push({ kind: "replace", ...placeOf(m), newText: keepingId(d.newText.slice(moved), slot.text!, m) });
+  }
+  return { items, missing, at };
+}
+
+/** How `chosen` lands on the note as it is now: the one judgement, read both by accepting (what is written, what is
+ *  `stale`) and by the card's `place` (where it stands, or "you changed this"). `asLeft`: nothing was written since the
+ *  suggestion's own accepted places (`done`), so every chosen item is made on `base` as proposed, byte for byte. */
+export function judgeOnNote(
+  base: string, note: string, done: ReadonlyArray<ItemChange & { seq: number }>, chosen: ReadonlyArray<ItemChange & { seq: number }>,
+): { asLeft: true } | ({ asLeft: false } & ReturnType<typeof itemsOnNote>) {
+  const left = done.length > 0 ? applyItems(base, done).markdown : base;
+  return note === left ? { asLeft: true } : { asLeft: false, ...itemsOnNote(base, note, done, chosen) };
 }

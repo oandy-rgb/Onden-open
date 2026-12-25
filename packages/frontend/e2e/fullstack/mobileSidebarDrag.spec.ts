@@ -4,7 +4,7 @@
 // synthetic touch-pointer events on Pixel-5 emulation: press-and-hold a row,
 // move it onto another note, release → reparent ("into").
 import { test, expect, devices, type Page } from "@playwright/test";
-import { ready, H } from "./helpers";
+import { ready, scrollToSidebarRow, H } from "./helpers";
 
 test.use({ ...devices["Pixel 5"] });
 
@@ -35,15 +35,9 @@ test("mobile: long-press a sidebar row, drop onto another note → reparents", a
   const rowHost = page.locator(`[data-sb-id="${host.id}"]`);
   // center the rows mid-viewport — near the list edges the drag's
   // auto-scroll kicks in and shifts rows out from under the synthetic
-  // pointer. With the virtualized list (>300 rows) the row may not even be
-  // in the DOM yet — scroll the container until it materializes.
-  const list = page.locator(".obsidian-page-list");
-  await list.evaluate((el) => { el.scrollTop = 0; });
-  for (let i = 0; i < 40; i++) {
-    if (await rowHost.count() > 0) break;
-    await list.evaluate((el) => el.scrollBy(0, el.clientHeight * 0.8));
-    await page.waitForTimeout(80);
-  }
+  // pointer. A windowed list may not have the row in the DOM yet, and on a
+  // phone the page is the scroller: scrollToSidebarRow handles both.
+  await scrollToSidebarRow(page, host.id);
   await rowHost.evaluate((el) => el.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(300);
   await expect(rowChild).toBeVisible();

@@ -9,7 +9,6 @@ import { useT } from "../../lib/i18n";
 import type { NoteEditorHandle } from "../types";
 import { Compartment, StateEffect, type Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { collabEngineA } from "./engine";
 import { CollabSession, type CollabTransport, type EndReason } from "./session";
 import "./i18n";
 import "./collab.css";
@@ -63,7 +62,7 @@ export default function CollabBridge({ noteId, editorRef }: Props) {
         if (!(await drafts.flush())) return;
         if (v.leaving) return;
         const session = new CollabSession({
-          noteId: id, host, engine: collabEngineA, transport,
+          noteId: id, host, transport,
           hold: holdNoteForRoom,
           onOthers: (list) => { if (!v.leaving) setOthers(list); },
           onEnd: (reason) => {

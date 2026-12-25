@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 // inline-add-row: the in-view quick-add row creates a real note WITH the
 // collection's class tag in one request (it can never exist untagged, GAP-125),
@@ -84,5 +84,24 @@ describe("QuickAddRow", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(submitted.calls[1]!.body.id).toBe(submitted.calls[0]!.body.id);
+  });
+
+  // A browser takes the focus off a disabled input and does not give it back, so the next title would go nowhere.
+  it("keeps the input usable for the keyboard while saving: never disabled, no edits, focus where it was", async () => {
+    let finish!: () => void;
+    const onCreated = vi.fn(() => new Promise<void>((r) => { finish = r; }));
+    render(<QuickAddRow source={{ kind: "tag", id: "t", name: "book" }} onCreated={onCreated} />);
+    const input = screen.getByLabelText("Add a new note to #book") as HTMLInputElement;
+    input.focus();
+    fireEvent.change(input, { target: { value: "A" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(input).not.toBeDisabled();
+    expect(input.readOnly).toBe(true);
+    expect(input).toHaveFocus();
+    await act(async () => finish());
+    expect(input.readOnly).toBe(false);
+    expect(input).toHaveFocus();
+    expect(input.value).toBe("");
   });
 });

@@ -38,6 +38,10 @@
       "reason": "Pure adapter from stored database cells to store.ts rescue/unended judgement. Wrong here loses unended writes on permanent delete."
     },
     {
+      "pattern": "packages/backend/src/spine/stampedMerge/dbAttributeSource.ts",
+      "reason": "Pure rule for where a received attribute's value came from. Wrong here lets the next save of a note's text replace a value a person set on another device."
+    },
+    {
       "pattern": "packages/backend/src/spine/stampedMerge/rows.ts",
       "reason": "The merge of a whole row (node, tag, link) cell by cell. Wrong here mixes cells of two different writes into a row neither device wrote."
     },

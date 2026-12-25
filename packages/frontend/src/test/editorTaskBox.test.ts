@@ -4,11 +4,14 @@ import { EditorView } from "@codemirror/view";
 import { history, undo, undoDepth } from "@codemirror/commands";
 import { blockTaskWords, editorBlocks, taskNotice } from "../lib/editorBlocks";
 import { insertBlockTag, insertBlockTags } from "../lib/editorParagraphActions";
-import { writeBlockTagName } from "../lib/editorCompletion";
+import { applyCompletion } from "../lib/editorCompletion";
 
 // Applying the task tag gives the line its checkbox in the same edit (one undo), by every route:
 // paragraph menu / phone bar, the `{` picker, a typed closing `}`. The tag is known by the name the
 // editor was told (the reserved tag, whatever it is titled), not by the word `task`.
+
+const pickTag = (view: EditorView, triggerStart: number, name: string) =>
+  applyCompletion(view, { type: "blocktag", triggerStart }, { id: name, name } as never);
 
 const views: EditorView[] = [];
 let told: Parameters<Parameters<typeof taskNotice.of>[0]>[0][] = [];
@@ -60,7 +63,7 @@ describe("the task tag adds the checkbox", () => {
 
   it("the picker: {ta → task}", () => {
     const e = open("買牛奶 {ta", 7);
-    writeBlockTagName(e.view, 5, "任務");
+    pickTag(e.view, 5, "任務");
     expect(e.text()).toBe("- [ ] 買牛奶 {任務}");
   });
 
@@ -127,7 +130,7 @@ describe("a paragraph of several lines becomes one task per line", () => {
 
   it("the picker gives the same text", () => {
     const e = open("買牛奶\n交報告\n讀第九章 {ta", 16);
-    writeBlockTagName(e.view, e.text().indexOf("{") + 1, "任務");
+    pickTag(e.view, e.text().indexOf("{") + 1, "任務");
     expect(e.text()).toBe(AFTER);
   });
 
@@ -154,7 +157,7 @@ describe("a paragraph of several lines becomes one task per line", () => {
     expect(told).toEqual([{ refused: "heading" }]);
     told = [];
     const picked = open("# 標題 {ta", 8);
-    writeBlockTagName(picked.view, picked.text().indexOf("{") + 1, "任務");
+    pickTag(picked.view, picked.text().indexOf("{") + 1, "任務");
     expect(picked.text()).toBe("# 標題 {ta");
     expect(told).toEqual([{ refused: "heading" }]);
   });

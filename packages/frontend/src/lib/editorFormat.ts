@@ -15,7 +15,7 @@ import { FORMAT_KEYS } from "./formatKeys";
  *  asked for at the caret (external sync, restoring a scroll, setting the caret from code) do not use it. */
 export function dispatchUserEdit(
   view: EditorView,
-  spec: Pick<TransactionSpec, "changes" | "selection">,
+  spec: Pick<TransactionSpec, "changes" | "selection" | "annotations">,
   userEvent: "input" | "delete" = "input",
 ): void {
   view.dispatch({ ...spec, scrollIntoView: true, userEvent });

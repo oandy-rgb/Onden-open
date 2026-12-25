@@ -100,7 +100,6 @@ const READS_THE_UNIT: Record<string, string> = {
   "services/blockLinkRewrite.ts": "rewrites block links in the stored body; updateNode merges the save onto the shown text (its base is the stored body)",
   "services/canvasNodes.ts": "the value a canvas write replaces (its event's before)",
   "services/nodeReads.ts": "a system job's read of the body it replaces (noteTextForJob, the PDF page conversion); a body that holds two heads refuses the job's write (unit_in_conflict)",
-  "services/dispatcherQueue.ts": "a body-derived attribute is a write: worked out from the unit, never from the view",
   "services/nodeUpdate.ts": "the save itself: what it replaces is the stored row, compared against the shown text (shownBodiesOf)",
   "modules/importers/notion/database.ts": "an import's own note, written again; updateNode merges onto the shown text",
   "modules/importers/shared/identity.ts": "a re-import compares what it stored the last time",

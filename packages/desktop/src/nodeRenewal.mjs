@@ -18,7 +18,8 @@
 // 丟錯，啟動失敗，資料不動（換號本身是一個陳述式、一個交易）；不還原、不重試（safeUpdate.mjs renewal_refused）。
 // 使用者選「照樣開啟」（keepNodeIdOnNextStart）才保留原本的編號，並記在資料庫的 sync_restore_kept_node_id：之後的裝置同步要擋（同伺服器的 --keep-node-id）。
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { RENEWAL_REFUSED_LOG_MARKER, writeFileDurable } from "./safeUpdate.mjs";
+import { writeFileDurable } from "./durableWrite.mjs";
+import { RENEWAL_REFUSED_LOG_MARKER } from "./safeUpdate.mjs";
 
 const NODE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

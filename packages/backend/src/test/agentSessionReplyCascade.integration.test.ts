@@ -8,6 +8,7 @@ import { pool, q } from "../db.js";
 import { finish, startSession } from "../services/agentSessions.js";
 import { awaitAllDispatchers, queueDispatcher } from "../services/dispatcherQueue.js";
 import { updateNode } from "../services/nodeUpdate.js";
+import type { syncAuthorizedNodeAttributes } from "../services/nodes.js";
 import { log } from "../logger.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { UnauthorizedError } from "../spine/actor.js";
@@ -17,13 +18,13 @@ import { seedQ } from "./helpers/seedQ.js";
 
 // The one place a failure is put into the derivation a reply does at finish: after it has written, it throws (a JS error) or
 // runs a statement that fails (a SQL error, which also puts the transaction into its error state).
-const inject = vi.hoisted(() => ({ failure: null as null | "js" | "sql", calls: [] as Array<{ markdown: string; stillIn: string | undefined }> }));
+const inject = vi.hoisted(() => ({ failure: null as null | "js" | "sql", calls: [] as Array<{ markdown: string; may: unknown }> }));
 vi.mock("../services/nodes.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../services/nodes.js")>();
   return {
     ...real,
     syncAuthorizedNodeAttributes: async (...args: Parameters<typeof real.syncAuthorizedNodeAttributes>) => {
-      inject.calls.push({ markdown: args[2], stillIn: args[5] });
+      inject.calls.push({ markdown: args[2], may: args[5] });
       await real.syncAuthorizedNodeAttributes(...args);
       const failure = inject.failure;
       inject.failure = null;
@@ -38,6 +39,7 @@ const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 afterAll(async () => { await pool.end(); });
 
 type World = Awaited<ReturnType<typeof agentWorld>>;
+type MayWrite = NonNullable<Parameters<typeof syncAuthorizedNodeAttributes>[5]>;
 
 /** A running session on a note whose mention asks a question. */
 async function runningSession(w: World) {
@@ -123,7 +125,7 @@ describe.skipIf(!isTestDb)("a reply whose derivation fails", () => {
     const { session: done } = await finish(session.id, { actor: runner, status: "completed", markdown: REPLY_TWO });
     await awaitAllDispatchers();
 
-    // the derivation that failed is the one inside the reply's save (without deriveInTransaction there is none, and this is not called)
+    // the derivation that failed is the one inside the reply's save (a save by anyone else does none, and this is not called)
     expect(warned.mock.calls.filter(([, message]) => String(message).includes("not derived inside the save"))).toHaveLength(1);
     warned.mockRestore();
     expect(done).toMatchObject({ status: "completed" });
@@ -253,15 +255,17 @@ describe.skipIf(!isTestDb)("a reply and the saves around it end with the attribu
     expect(await failures(nodeId)).toEqual([]);
   });
 
-  it("the reply derives the values of its own text that the stored note says (it hands the derivation the note as stored)", async () => {
+  it("the reply derives from the note as stored, leaving what the note already held before it", async () => {
     const w = await agentWorld("replystored");
     const { nodeId, session, runner } = await runningSession(w);
+    const before = await w.body(nodeId);
     inject.calls.length = 0;
     await finish(session.id, { actor: runner, status: "completed", markdown: REPLY });
     expect(inject.calls).toHaveLength(1);
-    expect(inject.calls[0]!.stillIn).toBe(await w.body(nodeId)); // the stored body, not the text the save was asked for
-    expect(inject.calls[0]!.markdown).toContain("[status:: done]");
-    expect(inject.calls[0]!.markdown).not.toBe(inject.calls[0]!.stillIn); // only the reply's own part
+    expect(inject.calls[0]!.markdown).toBe(await w.body(nodeId)); // the stored body, not the text the save was asked for
+    // `before`, the stored body, is what the choice is measured against: a value it holds is not the reply's to write, any other is
+    const may = (inject.calls[0]!.may as MayWrite)(() => ({ held: before }));
+    expect([may("held", before), may("held", "new")]).toEqual([false, true]);
   });
 
   const frontmatter = (status: string) => `---\nowner: ann\nstatus: ${status}\n---\n開頭`;

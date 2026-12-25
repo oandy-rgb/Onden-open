@@ -267,6 +267,10 @@
       "tier": "must-fix",
       "reason": "文案不出現 AI 廠商名：用字規則，不保護資料或權限"
     },
+    "packages/backend/src/test/guards/exportFates.guard.test.ts": {
+      "tier": "block",
+      "reason": "匯出少帶或沒說少帶就是使用者的資料遺失：每一種筆記資料都要在表上有去處。"
+    },
     "packages/backend/src/test/guards/leanTraceability.guard.test.ts": {
       "tier": "block",
       "reason": "同步定理與實作行為測試的對應不可遺漏"
@@ -370,6 +374,10 @@
     "packages/backend/src/test/guards/jsonBodyDoor.guard.test.ts": {
       "tier": "block",
       "reason": "重複鍵的 JSON body 只從一個門進（輸入安全邊界）"
+    },
+    "packages/backend/src/test/guards/mergeOneDoor.guard.test.ts": {
+      "tier": "block",
+      "reason": "合併內文只走一個入口；繞過去的存檔或同步會照舊規則併字，可能藏掉修改"
     },
     "packages/backend/src/test/guards/moduleOffTraces.guard.test.ts": {
       "tier": "block",

@@ -32,6 +32,7 @@ const parentOfDay = async (page: Page, day: string) => (await nodes(page)).find(
 async function deviceUsedYesterday(context: BrowserContext): Promise<{ dayOne: Date; parent: Node }> {
   const page = await context.newPage();
   const dayOne = new Date(Date.UTC(2031, 0, 1 + (Date.now() % 300), 12, 0, 0));
+  await context.addInitScript(() => localStorage.setItem("home.landing", "today"));
   await page.clock.install({ time: dayOne });
   const parent = await (await page.request.post("/api/nodes", { ...H, data: { title: `日記本 ${Date.now()}`, markdown: "" } })).json() as Node;
   expect((await page.request.put("/api/me/prefs/dayNoteParent", { ...H, data: { value: parent.id } })).ok()).toBe(true);

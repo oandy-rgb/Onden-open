@@ -402,12 +402,11 @@ export type FrontendModule = {
   /** A small picture of the feature at the top of its settings page (Settings
    *  › 功能 › it). Omitted when it cannot be drawn without words. */
   SettingsPreview?: ComponentType;
-  /** The module's card in the module library (Tags page): what it is called
-   *  and does. `title` / `description` are i18n keys. A workspace imports a
+  /** The module's place in the module library: what it is called (`title`, an i18n key), its icon and group. What it does,
+   *  in words, is in its manifest.ts (ModuleDeclaration), out of the boot JS. A workspace imports a
    *  module to use it; every surface above is shown only for imported ones. */
   library: {
     title: string;
-    description: string;
     Icon: LucideIcon;
     /** A row of the paragraph menu's 「試試功能」 that is not a tag function (tasks: 「把這段做成任務」): it writes the
      *  module's word (`workspace.line_words`, decided by the server; lib/lineWords) after the paragraph. `id` keys the preview example (components/functionCatalog/examples). */
@@ -426,10 +425,6 @@ export type FrontendModule = {
      *  Left out only by the always-on ways of seeing, which that list does not show
      *  (test/moduleLibraryLayout.test.ts fails for any listed module without one). */
     group?: LibraryGroupPlacement;
-    /** One short plain sentence under its name on that list (an i18n key); same rule as `group`. */
-    blurb?: string;
-    /** What the blurb says while the owner has it turned off (an i18n key). Left out, the blurb stays. */
-    blurbOff?: string;
     /** Its settings are a page of Settings itself, not a feature page: the row opens it. */
     settingsTab?: TabId;
     /** Always on, with no switch, and not listed in Settings › Features: a
@@ -452,9 +447,17 @@ export type ModuleAddition = {
   text: string;
 };
 
-/** A library module's `manifest.ts` (default export): what its one-time confirmation says. Only that dialog reads it, so
- *  it is not part of the registration above and stays out of the boot JS (modules/manifests.ts gathers the files). */
+/** A library module's `manifest.ts` (default export): what it says about itself in words, on its settings page, in the settings
+ *  search and in its one-time confirmation. Nothing the app shows at start reads it, so it is not part of the registration
+ *  above and stays out of the boot JS (modules/manifests.ts gathers the files). */
 export type ModuleDeclaration = {
+  /** What it does (an i18n key): the confirmation's first sentence, unless `confirm` says it. */
+  description: string;
+  /** One short plain sentence on its settings page (an i18n key). Left out only by the always-on ways of seeing, which
+   *  Settings › Features does not list (test/moduleLibraryLayout.test.ts fails for any listed module without one). */
+  blurb?: string;
+  /** What the blurb says while the owner has it turned off (an i18n key). Left out, the blurb stays. */
+  blurbOff?: string;
   /** What using it brings and what it can reach. Required: a module that adds fields, a schedule or network access
    *  must say so up front. */
   manifest: ModuleManifest;

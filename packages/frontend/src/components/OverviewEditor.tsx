@@ -698,6 +698,7 @@ export default function OverviewEditor({
           <div className="note-heading" onBlur={titleRename.settled}>
             <NoteTitleField
               fieldRef={titleInputRef}
+              noteId={node?.id}
               layout={phone}
               value={titleDraft}
               readOnly={!canEdit}

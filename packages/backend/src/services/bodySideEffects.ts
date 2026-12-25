@@ -7,6 +7,7 @@
 // nodes, search embeddings and inline attributes kept describing the
 // text the user had just taken back.
 
+import { startAfterRequest } from "../backgroundJobs.js";
 import type { ActorCtx } from "../types.js";
 import { relinkTarget, syncAuthorizedNodeAttributes, syncQueuedNodeAttributes } from "./nodes.js";
 import { syncBlockNodes } from "./blockNodes.js";
@@ -146,10 +147,8 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   // A crash before the post-commit cascade settles leaves this row for
   // runDispatcherCatchup() to replay.
   await enqueueCascadeIntent({ workspaceId, nodeId, actor, label: cascadeLabel, eventId });
-  afterCommit(() => {
-    void queueDispatcher(
-      { workspaceId, nodeId, actorId: actor.id, label: cascadeLabel, triggerEventId: eventId },
-      () => syncQueuedNodeAttributes(workspaceId, nodeId, body, actor, eventId),
-    );
-  });
+  afterCommit(() => startAfterRequest(() => queueDispatcher(
+    { workspaceId, nodeId, actorId: actor.id, label: cascadeLabel, triggerEventId: eventId },
+    () => syncQueuedNodeAttributes(workspaceId, nodeId, body, actor, eventId),
+  )));
 }

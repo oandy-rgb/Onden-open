@@ -43,10 +43,7 @@ const EXCEPTIONS: Record<string, string> = {
 // known gaps (work closing does not wait for); the list only shrinks (scripts/ratchetLib.mjs), and an entry that stops matching must go.
 // ratchet:list voidCallsNotRegistered
 const VOID_CALLS: Record<string, string> = {
-  "services/bodySideEffects.ts": "queueDispatcher: the dispatcher's own queue, which registers",
-  "routes/inbox.ts": "drainOutbox: the outbox keeps every running drain and registers",
   "services/backupArchive.ts": "removes a scratch directory from disk; no database access",
-  "services/backupRestoreJobs.ts": "not waited for by closing: a restore job (writes); an unfinished one is found at the next start",
   "services/agentTokens.ts": "not waited for by closing: a token's last_used_at UPDATE",
   "services/agentRuntime/api/run.ts": "not waited for by closing: an AI run of a user's API key (writes its session)",
   "server.ts": "not waited for by closing: the boot's note-link index backfill (writes)",

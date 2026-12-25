@@ -1,7 +1,7 @@
 # 邊界決定：核心寫入、標籤同名、冪等、同步與 membership（第 10–15、17 批，2026-09-13）
 
-> 狀態：現行（最後確認 2026-12-04）
-> 涵蓋：packages/backend/src/services/nodeUpdate.ts, packages/backend/src/services/orderKeys.ts, packages/backend/src/services/actorPrefs.ts, packages/backend/src/services/actorReadSnapshot.ts, packages/backend/src/spine/txHooks.ts, packages/backend/src/services/sync/membership.ts, packages/backend/src/services/eventLog/bodyMerge*.ts, packages/frontend/src/lib/data/syncEngine.ts, packages/frontend/src/lib/data/membershipReconcile.ts, packages/frontend/src/lib/pendingNoteProjection.ts, packages/frontend/src/lib/localCopyState.ts, packages/frontend/src/lib/accountPrefStore.ts, packages/frontend/src/lib/accountPrefCore.ts, packages/frontend/src/lib/spacesState.ts, packages/frontend/src/lib/data/spaceList.ts
+> 狀態：現行（最後確認 2026-12-24）
+> 涵蓋：packages/backend/src/services/nodeUpdate.ts, packages/backend/src/services/orderKeys.ts, packages/backend/src/services/actorPrefs.ts, packages/backend/src/services/actorReadSnapshot.ts, packages/backend/src/spine/txHooks.ts, packages/backend/src/services/sync/membership.ts, packages/backend/src/services/eventLog/bodyMerge*.ts, packages/frontend/src/lib/data/syncEngine.ts, packages/frontend/src/lib/ownWrites.ts, packages/frontend/src/lib/data/membershipReconcile.ts, packages/frontend/src/lib/pendingNoteProjection.ts, packages/frontend/src/lib/localCopyState.ts, packages/frontend/src/lib/accountPrefStore.ts, packages/frontend/src/lib/accountPrefCore.ts, packages/frontend/src/lib/spacesState.ts, packages/frontend/src/lib/data/spaceList.ts
 
 何時讀：改 `updateNode`、標籤改名、交易／冪等、sync、membership、待同步文字之前。
 原文自 2026-10-22 之前的 AGENTS.md 逐字搬入，只調整相對連結與標題層級。
@@ -502,3 +502,15 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 ## 讀取連線狀態與斷線重載保護（2026-12-19）
 
 - 啟動與重連因版本暫停時仍讓寫入排隊；`heldForUpdate` 只記這次暫停的原因（僅用於讀取狀態判斷；其餘寫入排隊仍看 `online`）。無法連線或收到斷線事件時清除此原因，不能拿常駐的新版提示判斷網路。「有新版」的手動更新在保存前後各確認一次連線，斷線就回 `offline`、畫面說是沒有網路，確定要重載才記下已處理的版本；開機卡住與離線副本沒回應的「重新載入」本身就是補救，斷線也照樣重載（`reloadForNewVersion` 不帶 `newBuild`）。
+
+## 自己剛存的通知併成一次（2026-12-24，#3281）
+
+- **原因**：每次存檔的事件經即時通知回到同一頁，事件清單、收件匣、同步、開著的白板整輪重抓一次。
+- **只在一處決定**：`lib/ownWrites.ts` 記哪些事件位置是本頁的「安靜寫入」（內文存檔、白板布局、手寫／畫記屬性：畫面已經有結果、一次一個事件）；
+  `lib/liveInvalidation.ts` 收到通知時問它。上一個通知之後的**每一個**事件 id 都是本頁的安靜寫入，才延後：停筆 4 秒後（一直在存就最多 20 秒）
+  把所有 `changed` 登記重抓一次。任何一個 id 認不出來（別台裝置、別的分頁、伺服器另外產生的事件）就照舊立刻重抓。
+  判斷「是」只會讓重抓變晚，不會取消，所以判錯也不漏。「已存」的判斷沒有動。
+- **代價**：別的畫面上由自己存檔推導出的東西（反向連結、查詢區塊、歷史清單）晚幾秒。
+- **同步不再多問一次**：差量回應的 `last_event_id` 已到 `head_event_id`，且請求送出後沒有人再呼叫 `sync()`，就不用再問一次空的。
+- **沒動的**：`effects`（背景工作狀態）通知讀收件匣、版本清單跟著 `updated_at` 重讀，仍是每次打字存檔一次。
+- 測試：`packages/frontend/src/test/ownSaveEchoes.test.ts`。

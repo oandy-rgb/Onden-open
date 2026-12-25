@@ -913,8 +913,11 @@ function stayOffline(reason?: "update"): void {
   setMembershipGated(false);
 }
 
+/** Asked again (sync()) since the last delta request left: that request may have read before what the caller saw. */
+let askedMeanwhile = false;
+
 export function sync(): Promise<SyncResult> {
-  if (syncInFlight) return syncInFlight;
+  if (syncInFlight) { askedMeanwhile = true; return syncInFlight; }
   const run = (async (): Promise<SyncResult> => {
     const finishWorkspaceCheck = async () => {
       const refusalRevision = getReplayRejectionRevision();
@@ -988,6 +991,7 @@ export function sync(): Promise<SyncResult> {
       for (let hop = 0; hop < 20; hop++) {
         // Writes held for liveness wait for this request's answer (lib/data/writePositions.ts).
         const asked = askedNow(since);
+        askedMeanwhile = false;
         const delta: SyncDelta = await readWithDeadline(signal => api<SyncDelta>(`/api/sync`, {
           method: "POST",
           body: JSON.stringify({ since }), // Step C: no known[] — membership pipeline owns revocation
@@ -1074,17 +1078,18 @@ export function sync(): Promise<SyncResult> {
         // pulling within this pass until caught up (empty delta returns above),
         // bounded by the hop cap (20×500 = 10k events/pass; more continues on
         // the next sync). `known` is fixed for the pass (revocation diffs once).
+        // Read up to the server's head, and nobody asked since: asking again would only answer "nothing".
         if (BigInt(delta.last_event_id) > BigInt(since)) {
           await setLastEventId(delta.last_event_id);
           since = delta.last_event_id;
-          continue;
+          if (askedMeanwhile || delta.head_event_id === undefined || BigInt(since) < BigInt(delta.head_event_id)) continue;
         }
         const membershipCursor = await maybeReconcileMembership(serverMembershipEpoch, copy.tasksToRead, atRevision);
         if (membershipCursor !== undefined) requiredEventCursor = BigInt(membershipCursor);
         if (BigInt(since) < requiredEventCursor) continue;
         if (serverMembershipEpoch !== undefined && reconciledRejectionRevision !== getReplayRejectionRevision()) continue;
         if (!await finishWorkspaceCheck()) continue;
-        return { ok: true }; // cursor didn't advance — avoid a tight loop
+        return { ok: true }; // caught up, or the cursor didn't advance (no tight loop)
       }
       // Hop cap hit (>10k events this pass): NOT caught up, so membership was NOT
       // reconciled this pass → report ok=false so the reconnect gate stays offline
@@ -1116,6 +1121,8 @@ export function sync(): Promise<SyncResult> {
   }).finally(() => {
     syncInFlight = null;
     syncPassEnded(); // writes held for liveness go (lib/data/writePositions.ts)
+    // Asked while the pass was past its last request (the closing checks): one more pass reads for that caller.
+    if (askedMeanwhile) { askedMeanwhile = false; syncBehind = true; }
     if (syncDirty) {
       // A membership signal arrived mid-flight. Re-raise the gate (the in-flight
       // pass may have lowered it against the stale epoch) and re-run sync() to
@@ -1403,6 +1410,7 @@ export async function __resetSyncEngineForTests(): Promise<void> {
   dirHandle = null;
   syncDirty = false;
   syncBehind = false;
+  askedMeanwhile = false;
   reconciledRejectionRevision = null;
   mirrorFilledThisSession = false;
   digestPrefetch = null;

@@ -44,9 +44,8 @@ function useJoinAgain(): { joinAgain: () => Promise<void>; busy: boolean; proble
     setProblem(null);
     try {
       await (await loadPeerWaysBack()).leave();
-      const relaunch = desktopRelaunch();
-      if (relaunch) await relaunch();
-      else setProblem(tr("Close Onden and open it again: this computer is cleared as it opens."));
+      const reopened = await desktopRelaunch()?.();
+      if (!reopened?.ok) setProblem(tr("Onden did not open again, so nothing was cleared. Choose Join again when you are ready."));
     } catch (error) {
       setProblem(plain(error));
     } finally { setBusy(false); }

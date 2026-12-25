@@ -54,6 +54,11 @@
   forced-color-adjust: none;
   transform-origin: 0 0;
   z-index: var(--z-base);
+  /* Laid once at `--pdf-text-scale` (textQueue.ts) and scaled with the page after that: a zoom step changes this
+     transform only, not the size of each run. */
+  --total-scale-factor: var(--pdf-text-scale, var(--pdf-scale));
+  --pdf-text-zoom: calc(var(--pdf-scale) / var(--pdf-text-scale, var(--pdf-scale)));
+  transform: scale(var(--pdf-text-zoom));
   --min-font-size: 1;
   --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
   --min-font-size-inv: calc(1 / var(--min-font-size));
@@ -94,9 +99,9 @@
 .pdf-text-layer.selecting .endOfContent { top: 0; }
 
 /* A page with /Rotate: pdf.js lays the layer out unrotated and turns it. */
-.pdf-text-layer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
-.pdf-text-layer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
-.pdf-text-layer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+.pdf-text-layer[data-main-rotation="90"] { transform: scale(var(--pdf-text-zoom)) rotate(90deg) translateY(-100%); }
+.pdf-text-layer[data-main-rotation="180"] { transform: scale(var(--pdf-text-zoom)) rotate(180deg) translate(-100%, -100%); }
+.pdf-text-layer[data-main-rotation="270"] { transform: scale(var(--pdf-text-zoom)) rotate(270deg) translateX(-100%); }
 
 .pdf-link-layer { position: absolute; inset: 0; z-index: var(--z-local-1); pointer-events: none; }
 .pdf-link {

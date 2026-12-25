@@ -150,7 +150,7 @@ export async function restoreDeletedBlock(noteId: string, block: DeletedBlock): 
 export async function offerDeletedBlock(note: { id: string }, blockId: string, current: string, canEdit: boolean): Promise<void> {
   const block = canEdit ? await findDeletedBlock(note.id, blockId, current) : null;
   addToast(t("This paragraph was deleted"), "info", block ? {
-    label: t("Restore"),
+    label: t("Put the paragraph back"),
     onClick: () => { void restoreDeletedBlock(note.id, block); },
   } : undefined);
 }

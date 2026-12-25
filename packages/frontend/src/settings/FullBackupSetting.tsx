@@ -342,13 +342,24 @@ function RestorePanel({ ctx, upload, restoring, onRestoring, onDone, onFailed, o
     return () => { current = false; };
   }, [uploadId, spaceId, mode]);
 
+  // The space by the name the picker shows (the server's own name for a personal space is not one a person has seen).
+  const chosen = spaces.find((space) => space.id === spaceId);
+  const spaceName = chosen ? spaceLabel(chosen) : preview?.target.name ?? "";
+  // What would be written, in the preview's words and numbers; the confirm box repeats these lines.
+  const written = preview ? [
+    tr("New notes: {n}", { n: preview.counts.notes_new }),
+    preview.counts.notes_new_deleted > 0 && tr("Deleted notes, back in History: {n}", { n: preview.counts.notes_new_deleted }),
+    preview.counts.tasks > 0 && tr("Tasks: {n}", { n: preview.counts.tasks }),
+    preview.counts.notes_conflict > 0 && tr("Changed since the backup — current kept, backup added as a copy: {n}", { n: preview.counts.notes_conflict }),
+  ].filter((line): line is string => !!line) : [];
+
   async function restore() {
     if (!preview || preview.refusal) return;
-    const total = preview.counts.notes_new + preview.counts.notes_new_deleted + preview.counts.notes_conflict + preview.counts.tasks;
+    const counts = written.join("、");
     const confirmed = await confirmDialog(
       mode === "workspace"
-        ? tr("Move {n} notes and everything that goes with them into this workspace? The sample notes here are removed. You can undo the move from History.", { n: total })
-        : tr("Restore {n} notes into 「{space}」? Nothing already there is overwritten. You can undo the whole restore from History.", { n: total, space: preview.target.name }),
+        ? tr("Move everything into this workspace? {counts}. The sample notes here are removed. You can undo the move from History.", { counts })
+        : tr("Restore into 「{space}」? {counts}. Nothing already there is overwritten. You can undo the whole restore from History.", { counts, space: spaceName }),
       { confirmLabel: tr("Restore"), cancelLabel: tr("Cancel") },
     );
     if (!confirmed) return;
@@ -417,7 +428,7 @@ function RestorePanel({ ctx, upload, restoring, onRestoring, onDone, onFailed, o
         <div className="settings-backup-preview">
           {preview.refusal === "target_not_empty" && (
             <FieldError>
-              {tr("「{space}」 already has {n} notes. Choose an empty space, or merge.", { space: preview.target.name, n: preview.target.notes })}
+              {tr("「{space}」 already has {n} notes. Choose an empty space, or merge.", { space: spaceName, n: preview.target.notes })}
             </FieldError>
           )}
           {preview.move && <MovePreviewList move={preview.move} />}
@@ -425,11 +436,8 @@ function RestorePanel({ ctx, upload, restoring, onRestoring, onDone, onFailed, o
             <p className="settings-hint">{tr("This backup holds version history. It comes back only when you move the whole workspace into a new one.")}</p>
           )}
           <ul className="settings-hint settings-backup-counts">
-            <li>{tr("New notes: {n}", { n: c.notes_new })}</li>
-            {c.notes_new_deleted > 0 && <li>{tr("Deleted notes, back in History: {n}", { n: c.notes_new_deleted })}</li>}
-            {c.tasks > 0 && <li>{tr("Tasks: {n}", { n: c.tasks })}</li>}
+            {written.map((line) => <li key={line}>{line}</li>)}
             {c.notes_unchanged > 0 && <li>{tr("Already here, unchanged: {n}", { n: c.notes_unchanged })}</li>}
-            {c.notes_conflict > 0 && <li>{tr("Changed since the backup — current kept, backup added as a copy: {n}", { n: c.notes_conflict })}</li>}
             {c.notes_in_history > 0 && <li>{tr("Deleted here — left in History: {n}", { n: c.notes_in_history })}</li>}
             {c.notes_second_copy > 0 && <li>{tr("Added as a second copy, kept off the website (the note is already here): {n}", { n: c.notes_second_copy })}</li>}
             {c.notes_new_id > 0 && <li>{tr("Restored under a new place, as it was (it follows its space's website setting): {n}", { n: c.notes_new_id })}</li>}

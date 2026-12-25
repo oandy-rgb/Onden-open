@@ -486,7 +486,7 @@ describe("a healthy server is never taken for one that went back", () => {
     expect(pageWouldTake("129", SERVER)).toBe(false);
     answerFirst();
     expect(await pass).toEqual({ ok: true });
-    expect(asks).toBe(3); // S was only late: asked again (then caught up)
+    expect(asks).toBe(2); // S was only late: asked again; that answer reached the head, so the pass is caught up
     // Nothing started over and nobody was told (a reopen refresh an earlier boot test left may still ask a bootstrap).
     expect([copy.forgotten, warnings(), copy.owed]).toEqual([0, 0, false]);
     expect(pageWouldTake("129", SERVER)).toBe(false); // the watermark is still there

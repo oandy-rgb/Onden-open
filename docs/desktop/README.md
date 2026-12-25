@@ -28,7 +28,13 @@ Electron 主程序（packages/desktop/src/main.mjs）
 - **埠盡量固定**：瀏覽器端的本機資料（IndexedDB、離線佇列）綁 origin（含埠）。第一次選好的埠記在 `desktop.json`，之後優先用同一個；被別的程式占走才換，換了就像換一台電腦（本機副本重新同步）。
 - **子程序用 `child_process.fork`**（`ELECTRON_RUN_AS_NODE`），不用 `utilityProcess`：行為與普通 `node serverEntry.mjs` 相同，開發與測試不需要 Electron；有 IPC，Windows 也能「請它關資料庫再離開」。
 - **乾淨關閉**：後端本身沒有 SIGTERM 處理。`serverEntry.mjs` 先裝好關閉處理（先 `db.pool.end()`：等提交後的背景寫入做完再關資料庫，見後端 `dbClose.ts`；然後離開）再載入既有的 `server.js`，所以後端程式碼沒動。關掉視窗 → 視窗真的關了 → 請後端關好 → 退出；8 秒內沒結束才強制結束。結束後的連線池不可再用（`PglitePool` 拒絕而不是悄悄重開資料庫）。測試：`packages/desktop/test/shutdown.test.mjs` 用真正的 `serverEntry.mjs` 起後端、排一個提交後的派發工作、送同一則 shutdown 訊息，檢查正常結束、工作做完、重開後資料還在、連線池結束後的寫入被拒絕（需要後端已建好；`desktop:check` 打包後會跑）。
-- **離開前詢問**（`src/leaving.mjs`，「App 怎麼離開」只在這裡）：頁面擋下 `beforeunload` 時 Electron 只會默默取消，所以外殼問「留下／離開」（預設與 Esc 是留下）；要不要擋由頁面決定。關視窗、結束、重新整理走同一條；「這台重新加入」的重新開啟與選單的還原先關視窗（`leaveThen`），關成了才停後端。後端一律等視窗關掉才停，所以按「留下」之後照常能存。自己出錯時的結束（後端停了、啟動失敗）不問。測試：`packages/desktop/test/leaving.mjs`（真的 Electron，`npm run test:leaving`）。
+- **一份資料只有一個後端**（`src/dataOwner.mjs`，規則只在這裡）：主程序被強制結束時，後端發現 IPC 斷線，寫完、關資料庫、離開。另外，開資料庫之前後端先拿到這份資料的鎖；外殼在換版備份、還原、讀金鑰之前也先拿一次再放掉。別的後端拿著就請它停、等最多 15 秒；等不到就不開，告訴使用者重新開機，資料不動。從不強制結束任何行程，也不看 pid。
+  - 鎖是本機通道（有人在聽＝有人拿著）。行程不論怎麼結束，系統都會收掉，所以不會鎖死。請它停要附上資料夾裡的通行碼（`owner-token`）。
+  - Linux、macOS 用 unix socket：每個想拿的人各用一個不重複的名字 `<userData>/owner-<亂數>.sock`，路徑太長改放 `/tmp/onden-data-<識別>/`。被強制結束會留下檔案，下次發現沒人聽就刪掉（名字不會再用，不會刪到別人的）。Windows 用 named pipe，不留檔案。
+  - 可能的問題（沒驗）：不支援 unix socket 的磁碟（例如 exFAT 隨身碟）會建不起鎖、App 打不開；macOS 定期清 `/tmp`，長路徑的鎖檔可能被清掉。
+  - 限制：裝上這一版之前就留下的舊後端沒有鎖，認不出來（重新開機就沒了）。
+  - 測試：`test/dataOwner.test.mjs`、`test/shutdown.test.mjs`、`test/orphan.mjs`（真的 Electron，`npm run test:orphan`，用 `/proc` 找後端）。**只在 Linux 跑過**；macOS、Windows 沒有跑，named pipe 那條路沒有跑過。
+- **離開前詢問**（`src/leaving.mjs`，「App 怎麼離開」只在這裡）：頁面擋下 `beforeunload` 時 Electron 只會默默取消，所以外殼問「留下／離開」（預設與 Esc 是留下）；要不要擋由頁面決定。關視窗、結束、重新整理走同一條；「這台重新加入」的重新開啟與選單的還原先關視窗（`leaveThen`），關成了才停後端。後端一律等視窗關掉才停，所以按「留下」之後照常能存（詢問開著的當下不能：同步對話框停住主程序，代理也停著）。自己出錯時的結束（後端停了、啟動失敗）不問。測試：`packages/desktop/test/leaving.mjs`（真的 Electron，`npm run test:leaving`）。
 - **安全**：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`；不動 `webSecurity`。有一個 preload（`src/preload.cjs`），只用 `contextBridge` 對網頁暴露 `window.ondenDesktop.ai`（見下一節「AI 橋」），沒有通用的 `invoke`／`send`，網頁拿不到 `ipcRenderer`。外部連結用系統瀏覽器開，視窗不會被導到別的網址；只放行剪貼簿、通知、全螢幕權限；網頁伺服器檢查 `Host`（防 DNS rebinding）並蓋掉用戶端自帶的 `X-Real-IP`；只允許一個實例（再雙擊會把原視窗叫到前面）。
 
 ### AI 橋：用這台電腦上的 AI 回答
@@ -54,6 +60,7 @@ Linux：`~/.config/Onden/`（打包版）；開發時是 `~/.config/onden-deskto
 | `secrets.json` | 第一次啟動自動產生的 `ONDEN_SECRET_KEY`（加密你的 AI 金鑰與外部日曆網址）與 `BETTER_AUTH_SECRET`（簽登入 cookie），權限 0600 |
 | `desktop.json` | 上次使用的埠 |
 | `ai-answering.json` | 「用這台電腦上的 AI 回答」的開關狀態與連線碼（加密） |
+| `owner-*.sock`、`owner-token` | 哪個後端正開著這份資料（見上面「一份資料只有一個後端」）；正常結束後 `owner-*.sock` 會消失。手動複製資料夾時帶不帶都可以 |
 | `version.json` | 這份資料上次是由哪個版本開的（換版時據此自動備份） |
 | `backups/` | 換版前的自動備份，每份一個資料夾（`before-<舊>-to-<新>-<時間>/`），預設保留最近 3 份；「這台重新加入」前留下的整份資料庫（`before-rejoin-<時間>/`，自己的裝置互相同步，還沒開放）不自動清 |
 | 其他（`Cache`、`Local Storage`…） | Chromium 自己的資料（登入 cookie、瀏覽器端離線副本） |
@@ -88,7 +95,7 @@ Linux：`~/.config/Onden/`（打包版）；開發時是 `~/.config/onden-deskto
    - 開後端時比的是兩邊都有的工作區：紀錄裡有、資料庫裡沒有的工作區（刪掉了）不算倒回去，不白換一次號。紀錄檔壞掉或內容不是節點編號，當成沒有紀錄。
    - 換不了號：資料來自 migration 190–205 的版本（沒有記舊編號的表），或資料沒有編號、紀錄卻說這台有過。後端不啟動、資料不動；**不還原、不重試**（不是「這個版本開不了資料」，還原它沒有用）。
      對話框說明情形，給「結束」「直接開啟現有資料」「複製診斷資訊」：選直接開啟＝保留原本的編號再啟動，並記在資料庫的 `sync_restore_kept_node_id`（與伺服器的 `--keep-node-id` 同一件事：之後和其他裝置同步前要重新加入）。
-9. **重新加入前留下整份**（自己的裝置互相同步，開關 `ONDEN_PEER_TRANSPORT` 沒被明說關掉時才有；2026-12-19 起預設開）：在設定 › 我的裝置按「這台重新加入」，後端先把筆記清單寫到 `rejoin/`、寫標記 `rejoin-requested.json`，外殼重新開啟 Onden；後端入口在打開資料庫之前把整個 `pgdata/` 改名搬進 `backups/before-rejoin-<時間>/`（`src/rejoin.mjs`），換一個空的，之後照第一次的方式註冊本機帳號、加入。這份備份手動還原列得出來（「重新加入前留下的整份」），自動清理不刪；搬到一半被關掉，下次開啟接著做完；已經記成備份之後才被關掉的，只補做剩下的步驟，不會再多出一份空的「重新加入前」備份（`meta.json` 的 `request` 對得上這次的標記）。
+9. **重新加入前留下整份**（自己的裝置互相同步，開關 `ONDEN_PEER_TRANSPORT` 沒被明說關掉時才有；2026-12-19 起預設開）：在設定 › 我的裝置按「這台重新加入」，後端先把筆記清單寫到 `rejoin/`、寫下要求 `rejoin-asked.json`，外殼重新開啟 Onden；視窗真的關掉，外殼才把它改名成標記 `rejoin-requested.json`（頁面擋下而按了「留下」就刪掉，什麼都不清，畫面會說）；後端入口在打開資料庫之前把整個 `pgdata/` 改名搬進 `backups/before-rejoin-<時間>/`（`src/rejoin.mjs`），換一個空的，之後照第一次的方式註冊本機帳號、加入。這份備份手動還原列得出來（「重新加入前留下的整份」），自動清理不刪；搬到一半被關掉，下次開啟接著做完；已經記成備份之後才被關掉的，只補做剩下的步驟，不會再多出一份空的「重新加入前」備份（`meta.json` 的 `request` 對得上這次的標記）。
 
 沒有做：下載新版、自動更新通道。取得新版目前仍是自己下載 AppImage。
 
@@ -111,7 +118,7 @@ npm run desktop:dev         # 整理 stage/ 後用 `electron .` 開視窗（前�
 
 ```bash
 npm run desktop:test     # 不需要 Electron：資料夾與金鑰、找埠、靜態檔＋代理（node --test，1 秒）
-npm run desktop:check    # 一個指令：裝依賴 → 離開前詢問 → 打包（linux-unpacked）→ desktop:test → 打包版冒煙（PR 用這個）
+npm run desktop:check    # 一個指令：裝依賴 → 離開前詢問 → 打包（linux-unpacked）→ 強制結束後再打開 → desktop:test → 打包版冒煙（PR 用這個）
 npm run desktop:pack     # 只打包到 packages/desktop/release/linux-unpacked（不做 AppImage）
 npm run desktop:smoke    # 真的 Electron（xvfb-run）：啟動 → 建帳號 → 新增筆記 → 上傳圖片 → 關掉重開 → 筆記還在、仍登入
 node packages/desktop/test/smoke.mjs --app <打包後的執行檔>   # 測打包版（複製到 repo 外面測，才不會偷用 repo 的 node_modules）
@@ -119,7 +126,7 @@ node packages/desktop/test/bench.mjs --notes 5000            # 量啟動時間�
 ```
 
 冒煙測試與量測都**不在**預設整套測試裡（要 Electron 與虛擬螢幕）。但改到後端、markdown／contract／site 套件、桌面版或根目錄 `package.json`／`package-lock.json` 的 PR，
-雲端要跑 `npm run desktop:check`（裝依賴 → 打包 → `desktop:test` → 對複製到 repo 外的打包執行檔跑冒煙測試），並跑 `npm run parity` 與另外兩個版本對照同一套操作；見 [testing.md](../agents/testing.md)。
+雲端要跑 `npm run desktop:check`（裝依賴 → 離開前詢問 → 打包 → `test:orphan` → `desktop:test` → 對複製到 repo 外的打包執行檔跑冒煙測試），並跑 `npm run parity` 與另外兩個版本對照同一套操作；見 [testing.md](../agents/testing.md)。
 
 ## 怎麼打包
 

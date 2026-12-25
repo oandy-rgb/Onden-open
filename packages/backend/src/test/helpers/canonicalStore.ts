@@ -26,6 +26,7 @@
 //   - `note_shown_bodies`: the body a note shows while its `body` unit holds a conflict, derived after the store from the heads (services/bodyMerge) and keyed by
 //     a head; storeUnit deletes and inserts the heads, so the derived row goes with them (ON DELETE CASCADE) and is made again by the caller. It is not a unit's
 //     stored form.
+import { AssertionError } from "node:assert/strict";
 import { q } from "../../db.js";
 import { CARRIED_LABELS } from "../../spine/stampedMerge/dbUnits.js";
 import { type CanonicalOptions, canonicalStoreCheck, canonicalStoreMessage } from "./canonicalStoreCore.js";
@@ -81,7 +82,7 @@ export function storedFormDifferences(a: StoredForm, b: StoredForm, limit = 4): 
 export async function expectSameStoredForm(a: StoreHolder & { owner: ActorCtx }, b: StoreHolder & { owner: ActorCtx }, label = "", rows?: ReadonlySet<string>): Promise<void> {
   const without = new Set([...await outOfScopeIds(a.node, a), ...await outOfScopeIds(b.node, b)]);
   const diff = storedFormDifferences(await storedFormOf(a, without, rows), await storedFormOf(b, without, rows));
-  if (diff.length) throw new Error(`${label} ${a.name ?? "a"} and ${b.name ?? "b"} hold the same state under different stored rows (the stored form is not a function of the state):\n    ${diff.join("\n    ")}`);
+  if (diff.length) throw new AssertionError({ message: `${label} ${a.name ?? "a"} and ${b.name ?? "b"} hold the same state under different stored rows (the stored form is not a function of the state):\n    ${diff.join("\n    ")}` });
 }
 
 export type { CanonicalOptions } from "./canonicalStoreCore.js";
@@ -90,7 +91,7 @@ export type { CanonicalOptions } from "./canonicalStoreCore.js";
 export async function assertCanonicalStore(p: StoreHolder, options: CanonicalOptions = {}): Promise<{ rows: number; units: number }> {
   return onNode(p.node, async () => {
     const r = await canonicalStoreCheck(p.ws, options);
-    if (r.problems.length) throw new Error(canonicalStoreMessage(r, p.name ?? "node", options.label));
+    if (r.problems.length) throw new AssertionError({ message: canonicalStoreMessage(r, p.name ?? "node", options.label) });
     return { rows: r.rows, units: r.units };
   });
 }

@@ -240,10 +240,15 @@ export function mergeRow(local: RowState | undefined, incoming: RowState, rule: 
   const names = new Set<string>([...(local?.own.keys() ?? []), ...incoming.own.keys(), ...(local?.creation.keys() ?? []), ...incoming.creation.keys()]);
   names.delete(DISMISSED);
   const mergedOwn = new Map<string, Unit>(), olderOwn = new Map<string, Cell[]>();
+  // a removal of a row that hangs on notes (a `*` tombstone of the generation it is in, beside a creation that had not seen it) held what its `seen` names of each
+  // unit: those writes are gone, as on the node that removed it (its delete trigger took them; the core writes a removal of every unit under the same stamp,
+  // helpers/stampedDbVsModel.ts applyLocalStep). Without this, the nodes that held them before the removal arrived keep them beside the later creation.
+  const removals = hung ? star.filter((d) => d.deleted && now.current(d)) : [];
+  const removed = (f: string, c: Cell) => removals.some((d) => sameGeneration(d, c) && deleteHeld(d, f, c, false));
   for (const f of names) {
     // the same write twice: this node's copy of it is kept (put last), unless it has no value and the other has (maximalHeads)
     // a table's rule (later-wins) settles the heads of one generation, never a write of one generation against another's: the earlier ones are set apart, all of them
-    const cells = [...(incoming.own.get(f) ?? []), ...(local?.own.get(f) ?? [])].filter((c) => !now.ended(f, c));
+    const cells = [...(incoming.own.get(f) ?? []), ...(local?.own.get(f) ?? [])].filter((c) => !now.ended(f, c) && !removed(f, c));
     const kept = cells.filter((c) => !now.older(c)), earlier = cells.filter((c) => now.older(c));
     if (kept.length) mergedOwn.set(f, keptHeads(maximalHeads(kept), rule, f));
     if (earlier.length) olderOwn.set(f, earlier);

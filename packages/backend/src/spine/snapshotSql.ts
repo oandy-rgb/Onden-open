@@ -10,6 +10,7 @@ import { db } from "../dbKysely.js";
 import { sha256Hex } from "../utils.js";
 import type { DerivedColumns, DerivedHow, Scope, SnapshotSpec } from "./snapshotTables.js";
 import { DERIVED_PER_NODE_COLUMNS, SNAPSHOT_SPECS, comparedSql, goneOutOfScopeSql, stampMayLeaveSql, wholeWorkspace } from "./snapshotTables.js";
+import type { SeenParents } from "./bodyParents.js";
 
 export type ScopeFactory = (params: unknown[]) => Scope;
 
@@ -304,6 +305,8 @@ type ChangeBundleHeader = {
   realign: string[];
   /** How many pages the bundle has. */
   pages: number;
+  /** What the edits of the bundle's versions say they also hold (spine/bodyParents.ts THE WIRE). Absent: none. */
+  seenParents?: SeenParents[];
 };
 /** `history`: the versions the receiver lacks by the history label's numbers, with their content (spine/historyLayer.ts readBundleHistory): texts whole, a drawing's
  *  earlier value whole or as its manifest (its chunks are fetched by hash). Every page has the list, empty or not (data shape 12). */

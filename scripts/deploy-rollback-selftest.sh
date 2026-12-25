@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Self-test for going back with scripts/deploy-vps.sh (rollback, check, and the switch's health check): no VPS, no Docker.
+# Self-test for scripts/deploy-vps.sh: going back (rollback, check, the switch's health check) and a build with no room: no VPS, no Docker.
 # A fake `ssh` runs the remote script here, with /srv/onden moved into a temporary folder; a fake `docker` keeps image tags,
 # the running backend and the database's migration list in files. A backend is healthy only when its image has a file for
 # every migration of the database, which is what the real one checks (db.ts DatabaseNewerThanCodeError).
@@ -28,9 +28,14 @@ echo "docker $*" >> "$CALLS"
 img() { local ref=$1; echo "$FAKE/images/${ref%%:*}/${ref#*:}"; }
 case "$1 $2" in
   "image inspect") ref=${!#}; [[ -f $(img "$ref") ]] || exit 1; cat "$(img "$ref")" ;;
+  "rmi "*) for ref in "${@:2}"; do rm "$(img "$ref")"; done ;;
   "tag "*) mkdir -p "$(dirname "$(img "$3")")"; cp "$(img "$2")" "$(img "$3")" ;;
   "images onden-vps-backend"|"images onden-vps-frontend") ls "$FAKE/images/$2" ;;
   "compose "*)
+    if [[ " $* " == *" build "* ]]; then # both images are named before the disk runs out, as on 2026-12-25
+      for svc in "${@:$#-1}"; do echo new > "$FAKE/images/onden-vps-$svc/$ONDEN_VERSION"; done
+      [[ ${FAKE_BUILD_FAIL:-0} == 0 ]]; exit
+    fi
     [[ " $* " == *" up "* ]] || exit 0
     [[ ${FAKE_UP_FAIL:-0} == 0 ]] || exit 1
     [[ ${FAKE_UP_STALE:-0} != 0 ]] || cp "$FAKE/images/onden-vps-backend/latest" "$FAKE/running"
@@ -65,6 +70,7 @@ if "$(dirname "$0")/healthy"; then printf 'HTTP/1.1 200 OK\r\nX-Onden-Build: %s\
 else printf 'HTTP/1.1 502 Bad Gateway\r\n\r\n'; fi
 STUB
 printf '#!/usr/bin/env bash\nexit 0\n' > "$T/bin/sleep"
+printf '#!/usr/bin/env bash\n[[ "$*" == *" --output=avail "* ]] || exit 1; echo Avail; echo "  ${FAKE_FREE_MB:-20480}M"\n' > "$T/bin/df"
 chmod +x "$T/bin/"*
 
 # the laptop's repo: the script resolves commits in the one it lives in
@@ -244,9 +250,9 @@ release "$P" 001_a 002_b
 release "$G" 001_a 002_b 003_c
 echo "echo manual-20260104000000" > "$SRV/shared/backup.sh"
 echo new > "$FAKE/images/onden-vps-frontend/pre-$(git rev-parse "$P^{tree}" | cut -c1-12)-$P"
-for svc in backend frontend; do echo new > "$FAKE/images/onden-vps-$svc/pre-$(git rev-parse "$G^{tree}" | cut -c1-12)-$G"; done
 run switch "$P" # its boot probe is not here to run: the switch itself is what matters
 check "P is deployed, frontend only" test "$(cat "$SRV/current/REVISION")" = "$P"
+for svc in backend frontend; do echo new > "$FAKE/images/onden-vps-$svc/pre-$(git rev-parse "$G^{tree}" | cut -c1-12)-$G"; done
 FAKE_NGINX_FAIL=1 run switch "$G" --backend
 check "the failed switch tells to roll back to P" says "rollback before-${P:0:7} --backend"
 run rollback "before-${P:0:7}" --backend
@@ -280,6 +286,33 @@ echo "echo manual-20260104000000" > "$SRV/shared/backup.sh"
 FAKE_NGINX_FAIL=1 run switch "$NEXT" --backend
 check "exit non-zero" test "$rc" -ne 0
 check "the checks said so" says "checks failed"
+
+echo "build, too little room"
+built() { compgen -G "$FAKE/images/onden-vps-*/pre-$TREE-$NEXT" > /dev/null; }
+not_built() { ! built; }
+uploaded() { fresh; release "$NEXT" 001_a 002_b 003_c; }
+uploaded; FAKE_FREE_MB=8191 DEPLOY_WITHOUT_MIRROR=1 run build "$NEXT" --backend
+check "exit non-zero" test "$rc" -ne 0
+check "says how much is there and how much it takes" says "8191 MB free, a build needs 8192"
+check "builds nothing" not_built
+
+echo "build, enough room"
+uploaded; FAKE_FREE_MB=8192 DEPLOY_WITHOUT_MIRROR=1 run build "$NEXT" --backend
+check "exit 0" test "$rc" -eq 0
+check "the images are there for the switch" built
+
+echo "… already built for this tree: no room is needed"
+FAKE_FREE_MB=100 DEPLOY_WITHOUT_MIRROR=1 run build "$NEXT" --backend
+check "exit 0" test "$rc" -eq 0
+check "says so" says "backend: already built for this tree"
+
+echo "build fails half way: it leaves nothing on the disk, and what runs stays"
+uploaded; FAKE_BUILD_FAIL=1 DEPLOY_WITHOUT_MIRROR=1 run build "$NEXT" --backend
+check "exit non-zero" test "$rc" -ne 0
+check "says so" says "build failed, log"
+check "its images are removed" not_built
+check "and the build cache, after the one before the build" test "$(grep -c "docker builder prune" "$CALLS")" -eq 2
+check "the running and the rollback images stay" test "$(image backend) $(cat "$FAKE/images/onden-vps-backend/$BEFORE")" = "new old"
 
 if [[ $fail != 0 ]]; then echo "失敗"; exit 1; fi
 echo "通過"

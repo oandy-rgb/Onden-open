@@ -35,9 +35,9 @@ import { inTransaction } from "../db.js";
 import { FOREIGN_CLOCK_BOUND_MS } from "./stamps.js";
 import { SYNC_DATA_SHAPE_VERSION } from "./syncDataShape.js";
 import { carriedKeys, readCarriedRows, readStampsOf, snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage, type ScopeFactory } from "./snapshotSql.js";
-import { goneOutOfScopeSql, wholeWorkspace } from "./snapshotTables.js";
+import { goneOutOfScopeSql, wholeWorkspace, everyBundleKeysSql } from "./snapshotTables.js";
 import { CARRIED_LABELS, GENESIS_STAMP_ORIGIN, UNIT_SOURCES, labelsOf, quote, rowMatchOf, unitTextsSql } from "./stampedMerge/index.js";
-import { HISTORY_LABEL, heldHistory, readBundleHistory, waitingFloor, type HistoryItem } from "./historyLayer.js";
+import { HISTORY_LABEL, heldHistory, readBundleHistory, seenParentsOf, waitingFloor, type HistoryItem } from "./historyLayer.js";
 
 /** What a bundle speaks about: every label in CARRIED_LABELS, read at one cut. */
 export const BUNDLE_SCOPE = "stamped" as const;
@@ -201,6 +201,8 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
   pageBytes?: number;
   /** labels sent WHOLE, genesis rows included (a label carried after the receiver joined: realignedLabels below) */
   realign?: readonly string[];
+  /** which device the bundle is for, so that records sent again go on from where the last bundle to it stopped (historyLayer.ts seenParentsOf) */
+  to?: string;
   /** test seam: runs between the read of the cut and the read of the stamps (stampedBundleCut.integration.test.ts commits a write there) */
   afterCut?: () => Promise<void>;
 } = {}): Promise<ChangeBundlePage[]> {
@@ -255,11 +257,13 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
       const labels = labelsOf(src);
       // the rows of this table that have at least one stamp (of the row or of a key of its JSON columns) the receiver does not hold: found in ONE pass over the
       // table's stamps, then read CHUNK_ROWS rows at a time (a query per chunk that looked for "the next 200 after the last" rescanned every stamp each time: quadratic)
+      // and the rows every bundle carries (snapshotTables.ts everyBundle)
+      const every = everyBundleKeysSql(src.table);
       const changed = (await snapshotRows<{ row_key: string }>(
         `SELECT s.row_key FROM (
            SELECT row_key, table_name, origin, seq FROM sync_stamps WHERE workspace_id = $1 AND table_name = ANY($2::text[])
            UNION ALL SELECT row_key, table_name, origin, seq FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = ANY($2::text[])) s
-          WHERE (s.origin <> 'genesis' AND s.seq > COALESCE(($3::jsonb -> s.table_name ->> s.origin)::bigint, 0)) OR s.table_name = ANY($4::text[])
+          WHERE (s.origin <> 'genesis' AND s.seq > COALESCE(($3::jsonb -> s.table_name ->> s.origin)::bigint, 0)) OR s.table_name = ANY($4::text[])${every ? ` OR s.row_key IN (${every})` : ""}
           GROUP BY s.row_key ORDER BY s.row_key COLLATE "C"`, [workspaceId, labels, JSON.stringify(base), realign])).rows.map((r) => r.row_key);
       for (let at = 0; at < changed.length; at += CHUNK_ROWS) {
         const keys = changed.slice(at, at + CHUNK_ROWS);
@@ -318,8 +322,18 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
     // what the sender holds covers every stamp it sends (`sent`, above), label by label; its own origin stays at the cut
     const held: MutableHave = Object.fromEntries(Object.entries(holds).map(([label, of]) => [label, { ...of }]));
     for (const [label, of] of Object.entries(sent)) for (const [o, n] of Object.entries(of)) if (o !== node) { const h = (held[label] ??= {}); h[o] = Math.max(h[o] ?? 0, n); }
-    return pages.map((p) => ({ ...p, holds: held, upTo: receiverHolds, pages: pages.length }));
+    // in the header, so the same on every page: an earlier build ignores a header key it does not know (spine/bodyParents.ts THE WIRE)
+    const seenParents = await seenParentsOf(pages.flatMap((p) => p.history), { notes: await splitNotes(workspaceId, scopeOf), of: `${node}/${workspaceId}/${options.to ?? ""}` });
+    return pages.map((p) => ({ ...p, holds: held, upTo: receiverHolds, pages: pages.length, ...(seenParents.length ? { seenParents } : {}) }));
   }
+}
+
+/** The notes this reader may read whose body holds two heads here: their views are worked out from the versions' records (historyLayer.ts seenParentsOf). */
+async function splitNotes(workspaceId: string, scopeOf: ScopeFactory): Promise<string[]> {
+  const split = (await snapshotRows<{ row_key: string }>(
+    `SELECT DISTINCT row_key FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND field = 'body'`, [workspaceId])).rows.map((r) => r.row_key);
+  const notes = UNIT_SOURCES.find((u) => u.table === "content_nodes")!;
+  return split.length === 0 ? [] : [...await carriedKeys("content_nodes", workspaceId, rowMatchOf(notes, split), scopeOf)];
 }
 
 /**
@@ -398,7 +412,7 @@ export function bundleOf(pages: readonly WirePage[]): ChangeBundle {
 
 /**
  * How many rows hold a write of this node (`own`) that a receiver holding `held` (a Have; a label it does not name is held up to 0) does not hold: the same rule
- * readBundlePages uses to find a bundle's changed rows, for one origin, so it counts the rows the next bundle to that receiver carries. A row counts once however often
+ * readBundlePages uses to find a bundle's changed rows, for one origin, so it counts the rows with news that the next bundle to that receiver carries (not the ones every bundle carries). A row counts once however often
  * it changed. What a device has not sent to its centre yet (services/peerSchedule.ts unsentOf).
  *    await unsentRowsOf(workspaceId, own, { content_nodes: { [own]: 40 } })   // 3
  */

@@ -216,7 +216,8 @@
   "order": [
    "t.id::text"
   ],
-  "where": "t.workspace_id = $1 AND {node:t.parent_id} AND {node:t.target_id}",
+  "where": "t.workspace_id = $1 AND (t.parent_id IS NULL OR {node:t.parent_id}) AND {node:t.target_id}",
+  "everyBundle": "t.parent_id IS NULL",
   "stamps": [
    {
     "label": "note_pointers",

@@ -314,20 +314,30 @@ echo "rollback sets kept for this build: $(docker images 'onden-vps-backend' --f
 echo "-- prune build cache before disk check"
 docker builder prune -f 2>&1 | tail -1 || true
 images_still_run || { echo "an image that runs or can be rolled back to was damaged by the prune: not building"; exit 1; }
-used=$(df --output=pcent / | tail -1 | tr -dc 0-9)
-if [ "$used" -ge 90 ]; then
-  echo "disk $used% used: drop the oldest before-* tags first (docs/agents/deploy.md)"; docker images 'onden-vps-*' --format '{{.Repository}}:{{.Tag}} {{.CreatedSince}}' | grep before-; exit 1
-fi
 todo=""
 for svc in $svcs; do
   if docker images "onden-vps-$svc" --format '{{.Tag}}' | grep "^pre-$tree-" > /dev/null; then echo "$svc: already built for this tree"; else todo="$todo $svc"; fi
 done
 [ -n "$todo" ] || exit 0
+# Room for a build, in MB and not in percent: both images take over 6 GB while they are made (2026-12-25: 89% used was let through and the
+# build filled the disk that production's Postgres writes to).
+room_mb=8192
+free_mb=$(df -BM --output=avail / | tail -1 | tr -dc 0-9)
+if [ "$free_mb" -lt "$room_mb" ]; then
+  echo "disk: $free_mb MB free, a build needs $room_mb: remove old copies first (before-* images below, onden_before_restore_* databases; docs/agents/deploy.md)"
+  docker images 'onden-vps-*' --format '{{.Repository}}:{{.Tag}} {{.CreatedSince}}' | grep before- || true; exit 1
+fi
 log=$ROOT/build-${sha:0:12}.log
 cd "$ROOT/releases/$sha"
 start=$(date +%s)
 if ! ONDEN_VERSION="pre-$tree-$sha" ONDEN_BUILD_ID="$sha" docker compose -p onden-vps --env-file "$ROOT/shared/.env" -f compose.yaml build $todo > "$log" 2>&1; then
-  tail -40 "$log"; echo "build failed, log $log"; exit 1
+  # What it left would keep the disk full: the images of this release that no container runs, and the cache only they used.
+  # Before anything is printed: when the connection is gone, the first line written ends this script.
+  for svc in $todo; do docker rmi "onden-vps-$svc:pre-$tree-$sha" > /dev/null 2>&1 || true; done
+  docker builder prune -f > /dev/null 2>&1 || true
+  tail -40 "$log"; echo "build failed, log $log"
+  images_still_run || true # says which one; the build has failed either way
+  echo "disk after removing what the failed build left: $(df -BM --output=avail / | tail -1 | tr -d ' ') free"; exit 1
 fi
 echo "built$todo in $(( $(date +%s) - start ))s, log $log"
 } < /dev/null

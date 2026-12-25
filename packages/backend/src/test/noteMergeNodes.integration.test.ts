@@ -10,7 +10,8 @@ import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { makeRng, type Rng } from "./helpers/distSim/rng.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { fixedCase, seedFrom } from "./helpers/propsConfig.js";
-import { exchange, manyPeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { MERGE_NOTE_TEXT, kindOn, loaded, on, saidOn, savedFrom, exchangeAll, views, mergeWorld } from "./helpers/noteMergeWorld.js";
+import { exchange, type Peer } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
 vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
@@ -23,30 +24,6 @@ registerShippedModules();
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
-const BASE = "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n\nFourth paragraph.\n";
-const on = <T>(p: Peer, fn: () => Promise<T>) => onNode(p.node, fn);
-const loaded = async (p: Peer, id: string): Promise<string> => (await on(p, () => p.call("GET", `/api/nodes/${id}`)) as { markdown: string }).markdown;
-const kindOn = (p: Peer, id: string) => on(p, async () => (await q<{ kind: string }>(`SELECT kind FROM note_shown_bodies WHERE node_id = $1`, [id])).rows[0]?.kind ?? "single");
-/** What the save conflicts of the note said, on this node. */
-const saidOn = (p: Peer, id: string) => on(p, async () =>
-  JSON.stringify((await q(`SELECT payload FROM domain_events WHERE event_type = 'BODY_CONFLICT' AND target_id = $1`, [id])).rows));
-async function save(p: Peer, id: string, change: (text: string) => string): Promise<void> {
-  const base = await loaded(p, id);
-  await on(p, () => p.call("PATCH", `/api/nodes/${id}`, { markdown: change(base), base_markdown: base }));
-}
-async function world(count: number): Promise<{ peers: Peer[]; id: string }> {
-  const peers = await manyPeers(open, count);
-  const [a] = peers as unknown as [Peer];
-  const made = await on(a, () => a.call("POST", "/api/nodes", { title: "Plan", markdown: BASE, space_id: a.space })) as { id?: string; node?: { id: string } };
-  const id = made.id ?? made.node!.id;
-  for (const p of peers.slice(1)) await exchange(a, p);
-  return { peers, id };
-}
-async function settle(peers: Peer[]): Promise<void> {
-  for (let pass = 0; pass < 2; pass++) for (const from of peers) for (const to of peers) if (from !== to) await exchange(from, to);
-}
-const views = (peers: Peer[], id: string) => Promise.all(peers.map(async (p) => ({ text: await loaded(p, id), kind: await kindOn(p, id) })));
-
 /** One save: a new word into a paragraph, or a new paragraph of its own. Nothing is ever deleted, so every word must survive or be said. */
 const edit = (rng: Rng, word: string) => (text: string) => {
   const parts = text.trimEnd().split("\n\n");
@@ -58,24 +35,24 @@ const edit = (rng: Rng, word: string) => (text: string) => {
 
 describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
   it("two saves on each side, which the line merge leaves unmerged: merged, the same on both", async () => {
-    const { peers, id } = await world(2);
+    const { peers, id } = await mergeWorld(open, 2);
     const [a, b] = peers as [Peer, Peer];
-    await save(a, id, (t) => t.replace("First paragraph.", "First, by A."));
-    await save(a, id, (t) => t.replace("First, by A.", "First, by A, twice."));
-    await save(b, id, (t) => t.replace("Third paragraph.", "Third, by B."));
-    await save(b, id, (t) => t.replace("Third, by B.", "Third, by B, twice."));
+    await savedFrom(a, id, (t) => t.replace("First paragraph.", "First, by A."));
+    await savedFrom(a, id, (t) => t.replace("First, by A.", "First, by A, twice."));
+    await savedFrom(b, id, (t) => t.replace("Third paragraph.", "Third, by B."));
+    await savedFrom(b, id, (t) => t.replace("Third, by B.", "Third, by B, twice."));
     await exchange(b, a);
     await exchange(a, b);
-    const want = { text: BASE.replace("First paragraph.", "First, by A, twice.").replace("Third paragraph.", "Third, by B, twice."), kind: "merged" };
+    const want = { text: MERGE_NOTE_TEXT.replace("First paragraph.", "First, by A, twice.").replace("Third paragraph.", "Third, by B, twice."), kind: "merged" };
     expect(await views(peers, id)).toEqual([want, want]);
   }, 600_000);
 
   it("an edit record missing: the view is what it was before (the newer side, a decision asked), and merges once the record is there", async () => {
-    const { peers, id } = await world(2);
+    const { peers, id } = await mergeWorld(open, 2);
     const [a, b] = peers as [Peer, Peer];
-    await save(a, id, (t) => t.replace("First paragraph.", "First, by A."));
-    await save(a, id, (t) => t.replace("First, by A.", "First, by A, twice."));
-    await save(b, id, (t) => t.replace("Third paragraph.", "Third, by B."));
+    await savedFrom(a, id, (t) => t.replace("First paragraph.", "First, by A."));
+    await savedFrom(a, id, (t) => t.replace("First, by A.", "First, by A, twice."));
+    await savedFrom(b, id, (t) => t.replace("Third paragraph.", "Third, by B."));
     const lost = await on(b, async () => (await q<{ row: unknown }>(
       `DELETE FROM note_body_edits e WHERE note_id = $1 AND version_key = (SELECT max(version_key) FROM note_body_edits WHERE note_id = $1) RETURNING to_jsonb(e) AS row`, [id])).rows[0]!.row);
     await exchange(a, b);
@@ -89,47 +66,47 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
   }, 600_000);
 
   it("a save made from an older text: the same paragraph is a conflict and kept in the inbox, others are merged", async () => {
-    const { peers, id } = await world(2);
+    const { peers, id } = await mergeWorld(open, 2);
     const [a] = peers as [Peer, Peer];
     const old = await loaded(a, id);
-    await save(a, id, (t) => t.replace("First paragraph.", "Well, first paragraph.").replace("Second paragraph.", "Second, held."));
+    await savedFrom(a, id, (t) => t.replace("First paragraph.", "Well, first paragraph.").replace("Second paragraph.", "Second, held."));
     await on(a, () => a.call("PATCH", `/api/nodes/${id}`, { markdown: old.replace("First paragraph.", "First paragraph, sent.").replace("Third paragraph.", "Third, sent."), base_markdown: old }));
     expect(await loaded(a, id)).toBe("First paragraph, sent.\n\nSecond, held.\n\nThird, sent.\n\nFourth paragraph.\n");
     expect(await saidOn(a, id)).toContain("Well, first paragraph.");
   }, 600_000);
 
   it("three versions, two of which share a later one: not merged from the one all three share, which would add a paragraph twice", async () => {
-    const { peers, id } = await world(3);
+    const { peers, id } = await mergeWorld(open, 3);
     const [a, b, c] = peers as [Peer, Peer, Peer];
-    await save(c, id, (t) => t.replace("First paragraph.", "First, by C."));
-    await save(a, id, (t) => t.replace("Third paragraph.", "Added-by-A\n\nThird paragraph."));
+    await savedFrom(c, id, (t) => t.replace("First paragraph.", "First, by C."));
+    await savedFrom(a, id, (t) => t.replace("Third paragraph.", "Added-by-A\n\nThird paragraph."));
     await exchange(a, b);
-    await save(b, id, (t) => t.replace("Fourth paragraph.", "Fourth, by B."));
-    await save(a, id, (t) => t.replace("Added-by-A", "Then Added-by-A"));
+    await savedFrom(b, id, (t) => t.replace("Fourth paragraph.", "Fourth, by B."));
+    await savedFrom(a, id, (t) => t.replace("Added-by-A", "Then Added-by-A"));
     await exchange(a, c);
     await exchange(b, c);
     expect((await loaded(c, id)).split("Added-by-A").length, await loaded(c, id)).toBeLessThanOrEqual(2);
   }, 600_000);
 
   it("one paragraph on both: a conflict shown, the newer side's paragraph, the rest merged", async () => {
-    const { peers, id } = await world(2);
+    const { peers, id } = await mergeWorld(open, 2);
     const [a, b] = peers as [Peer, Peer];
-    await save(a, id, (t) => t.replace("First paragraph.", "Opening paragraph.").replace("Third paragraph.", "Third, by A."));
-    await save(b, id, (t) => t.replace("First paragraph.", "First section."));
+    await savedFrom(a, id, (t) => t.replace("First paragraph.", "Opening paragraph.").replace("Third paragraph.", "Third, by A."));
+    await savedFrom(b, id, (t) => t.replace("First paragraph.", "First section."));
     await exchange(a, b);
     await exchange(b, a);
-    const want = { text: BASE.replace("First paragraph.", "First section.").replace("Third paragraph.", "Third, by A."), kind: "conflict" };
+    const want = { text: MERGE_NOTE_TEXT.replace("First paragraph.", "First section.").replace("Third paragraph.", "Third, by A."), kind: "conflict" };
     expect(await views(peers, id)).toEqual([want, want]);
   }, 600_000);
 
   it("the versions come after the rows (a bundle taken in pieces): the view is worked out again once they are in", async () => {
-    const { peers, id } = await world(2);
+    const { peers, id } = await mergeWorld(open, 2);
     const [a, b] = peers as [Peer, Peer];
     for (let i = 0; i < 3; i++) await on(a, () => a.call("POST", "/api/nodes", { title: `Other ${i}`, markdown: "x", space_id: a.space }));
-    await save(a, id, (t) => t.replace("First paragraph.", "First, by A."));
-    await save(a, id, (t) => t.replace("First, by A.", "First, by A, twice."));
-    await save(b, id, (t) => t.replace("Third paragraph.", "Third, by B."));
-    await save(b, id, (t) => t.replace("Third, by B.", "Third, by B, twice."));
+    await savedFrom(a, id, (t) => t.replace("First paragraph.", "First, by A."));
+    await savedFrom(a, id, (t) => t.replace("First, by A.", "First, by A, twice."));
+    await savedFrom(b, id, (t) => t.replace("Third paragraph.", "Third, by B."));
+    await savedFrom(b, id, (t) => t.replace("Third, by B.", "Third, by B, twice."));
     const have = await on(b, () => readHave(b.ws));
     const pages = JSON.parse(JSON.stringify(await on(a, () => readChangeBundle(a.owner, a.ws, have)))) as Awaited<ReturnType<typeof readChangeBundle>>;
     class Killed extends Error {}
@@ -149,39 +126,41 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
     ["written on the server, recorded before the row said so", false, true],
   ] as const) {
     it(`a save the writer's text won whole, then a delete elsewhere: the paragraph does not come back by itself (${where})`, async () => {
-      const { peers, id } = await world(2);
+      const { peers, id } = await mergeWorld(open, 2);
       const [a, b] = peers as [Peer, Peer];
       const before = await loaded(a, id);
       const author = fromOther ? b : a;
-      await save(author, id, (t) => `${t.trimEnd()}\n\nAdded paragraph.\n`);
+      await savedFrom(author, id, (t) => `${t.trimEnd()}\n\nAdded paragraph.\n`);
       await exchange(author, fromOther ? a : b);
-      await save(b, id, (t) => t.replace("\n\nAdded paragraph.", "").replace("Fourth paragraph.", "Fourth, elsewhere."));
+      await savedFrom(b, id, (t) => t.replace("\n\nAdded paragraph.", "").replace("Fourth paragraph.", "Fourth, elsewhere."));
       // sent from the older text, and already holding what the server added: stored as sent
       const sent = `${before.trimEnd().replace("Third paragraph.", "Third, by the writer.")}\n\nAdded paragraph.\n`;
       await on(a, () => a.call("PATCH", `/api/nodes/${id}`, { markdown: sent, base_markdown: before }));
       expect(await loaded(a, id)).toBe(sent);
-      // a record made before the fix says `exact`, as if the writer had never been merged
-      if (old) await on(a, () => q(`UPDATE note_body_edits SET lands = 'exact' WHERE note_id = $1 AND lands = 'merged'`, [id]));
+      // a record made before the fix says `exact` and names one parent, as if the writer had never been merged
+      if (old) await on(a, () => q(`UPDATE note_body_edits SET lands = 'exact', parent_keys = parent_keys[1:1] WHERE note_id = $1 AND (lands = 'merged' OR cardinality(parent_keys) > 1)`, [id]));
       await exchange(a, b);
       await exchange(b, a);
       const [onA, onB] = await views(peers, id);
       expect(onB).toEqual(onA);
-      // not `merged`: a clean merge would bring the deleted paragraph back without a word
-      expect(onA!.kind).toBe("needs-decision");
+      // never the added paragraph back without a word. A record that names what the server held (spine/bodyParents.ts) merges it right; an old one cannot
+      // say, so the note asks
+      expect(onA).toEqual(old ? expect.objectContaining({ kind: "needs-decision" })
+        : { kind: "merged", text: "First paragraph.\n\nSecond paragraph.\n\nThird, by the writer.\n\nFourth, elsewhere.\n" });
     }, 600_000);
   }
 
   // Three heads and one base for all of them is not enough when two share later history: what both got from there is one paragraph, not two additions.
   it("three heads, two of which share a paragraph one of them changed afterwards: not shown twice", async () => {
-    const { peers, id } = await world(3);
+    const { peers, id } = await mergeWorld(open, 3);
     const [a, b, c] = peers as [Peer, Peer, Peer];
-    await save(c, id, (t) => t.replace("Fourth paragraph.", "Fourth, by C."));
-    await save(c, id, (t) => t.replace("Fourth, by C.", "Fourth, by C, twice."));
-    await save(a, id, (t) => t.replace("Third paragraph.", "Third paragraph.\n\nShared."));
+    await savedFrom(c, id, (t) => t.replace("Fourth paragraph.", "Fourth, by C."));
+    await savedFrom(c, id, (t) => t.replace("Fourth, by C.", "Fourth, by C, twice."));
+    await savedFrom(a, id, (t) => t.replace("Third paragraph.", "Third paragraph.\n\nShared."));
     await exchange(a, b);
-    await save(a, id, (t) => t.replace("First paragraph.", "First, by A."));
-    await save(b, id, (t) => t.replace("Shared.", "Shared, then changed."));
-    await settle(peers);
+    await savedFrom(a, id, (t) => t.replace("First paragraph.", "First, by A."));
+    await savedFrom(b, id, (t) => t.replace("Shared.", "Shared, then changed."));
+    await exchangeAll(peers);
     const seen = await views(peers, id);
     for (const view of seen) expect(view).toEqual(seen[0]);
     expect(seen[0]!.text.split("Shared").length - 1, seen[0]!.text).toBe(1);
@@ -196,17 +175,17 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
     for (const [round, count] of [2, 3, 4].entries()) {
       for (const n of open.splice(0)) await n.close();
       const rng = makeRng(seed + round);
-      const { peers, id } = await world(count);
+      const { peers, id } = await mergeWorld(open, count);
       const typed: string[] = [];
       for (let step = 0; step < 6 * count; step++) {
         const p = rng.pick(peers);
         if (rng.chance(0.55)) {
           const word = `${p.name}w${step}x`;
-          await save(p, id, edit(rng, word));
+          await savedFrom(p, id, edit(rng, word));
           typed.push(word);
         } else await exchange(p, rng.pick(peers.filter((x) => x !== p)));
       }
-      await settle(peers);
+      await exchangeAll(peers);
       const seen = await views(peers, id);
       const where = `NOTE_MERGE_SEED=${seed} round ${round} (${count} nodes)`;
       for (const view of seen) expect(view, where).toEqual(seen[0]);
@@ -215,7 +194,7 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
       // every word typed is shown, or a conflict says so: the view's (its heads and their versions hold it) or a save's event
       const said = (await Promise.all(peers.map((p) => saidOn(p, id)))).join("");
       const missing = typed.filter((w) => !seen[0]!.text.includes(w) && !said.includes(w));
-      // needs-decision stays possible (the fallback): a save made over a merged view has no one parent in the edit log
+      // needs-decision stays possible (the fallback): a save made over a conflict view records no second parent
       if (kind === "merged" || kind === "single") expect(missing, `${where}\n${seen[0]!.text}`).toEqual([]);
       for (const w of typed) expect(seen[0]!.text.split(w).length, `${where}: ${w} twice`).toBeLessThanOrEqual(2);
     }
@@ -232,12 +211,12 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
     for (const [round, count] of [2, 3, 4].entries()) {
       for (const n of open.splice(0)) await n.close();
       const rng = makeRng(seed + 100 + round);
-      const { peers, id } = await world(count);
+      const { peers, id } = await mergeWorld(open, count);
       const typed: string[] = [];
       for (const p of peers) {
         for (let k = 0, saves = 1 + rng.int(3); k < saves; k++) {
           const word = `${p.name}${k}x`;
-          await save(p, id, edit(rng, word));
+          await savedFrom(p, id, edit(rng, word));
           typed.push(word);
         }
       }
@@ -245,7 +224,7 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
         const from = rng.pick(peers);
         await exchange(from, rng.pick(peers.filter((x) => x !== from)));
       }
-      await settle(peers);
+      await exchangeAll(peers);
       const seen = await views(peers, id);
       const where = `NOTE_MERGE_SEED=${seed} round ${round} (${count} nodes)`;
       for (const view of seen) expect(view, where).toEqual(seen[0]);

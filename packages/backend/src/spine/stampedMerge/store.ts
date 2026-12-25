@@ -22,7 +22,7 @@
 // The database path does not keep generations yet (rows.ts, dbRows.ts; batch 3 of the proposal): on rows made again over a delete the two part ways until then.
 
 import { placedSort } from "./rules/place.js";
-import { type Cell, type ConflictRule, type Json, type Stamp, type Unit, type SkewGate, type MergeResult, type Rejection, canonical, cellGeneration, deferReason, describeUnitChange, inWinnerOrder, maximalHeads, mergeUnit, rejectReason, settleHeads, stampKey, writeUnit } from "./unit.js";
+import { type Cell, type ConflictRule, type Json, type Stamp, type Unit, type SkewGate, type MergeResult, type Rejection, canonical, cellGeneration, deferReason, describeUnitChange, inWinnerOrder, maximalHeads, mergeUnit, rejectReason, sawHolds, sawOf, settleHeads, stampKey, writeUnit } from "./unit.js";
 import { type GenerationFacts, type DeleteHeld, dismissItemsIn, dismissItemsOf, dismissMeta, generationOf, heldIn, heldOfHeads, isAlive, isEnded, joinHeld, lifeEventsAfter, lifeOfRow, shownIn } from "./life.js";
 
 export const STAR = "*";
@@ -294,6 +294,25 @@ export function writeField(store: Store, a: UnitAddress, stamp: Stamp, change: (
   if (writeUnit(shown, stamp, change, by) === shown) return store;
   const next = writeUnit(effectiveUnit(store, a), stamp, change, "person");
   return changeRow(store, a, { own: new Map([[a.field, [...(store.get(addressKey(a)) ?? []), { ...next[0]!, gen: facts.gen }]]]) });
+}
+/**
+ * Write a unit of a hanging row (its `*` too) in the write that makes the row again over its removal. The person had no row in front of them, so they have seen
+ * only what the removals had seen, and that is decided here alone, from `removed`: the row's `*` as it stood before this write. The removals' own `saw` (two
+ * removals apart taken together) says which creations they had seen, and those go with their values; a creation none of them had seen (another node set, set
+ * again or brought back the value apart from them) stays a head beside the new one, whichever of the two arrived first, and so does a later write of the unit
+ * that was made apart. Every other write is `writeField`. In the database: migration 333.
+ */
+export function writeRemade(store: Store, a: UnitAddress, stamp: Stamp, value: Json, removed: Unit): Store {
+  const facts = factsOf(store, a.table, a.row);
+  if (isRowUnit(a.field) || !facts.alive) return store;
+  const removals = sawOf(removed.filter((c) => c.deleted));
+  const now = effectiveUnit(store, a) ?? [];
+  const saw: Record<string, number> = { ...sawOf(now.filter((c) => c.deleted)) };
+  for (const c of removed) if (!c.deleted && sawHolds(removals, c)) saw[c.stamp.origin] = Math.max(saw[c.stamp.origin] ?? -1, c.stamp.seq);
+  const beside = now.filter((c) => !c.deleted && !sawHolds(saw, c));
+  const made: Cell = { stamp, saw, deleted: false, value, gen: facts.gen };
+  const otherGens = (store.get(addressKey(a)) ?? []).filter((c) => cellGeneration(c) !== facts.gen);
+  return changeRow(store, a, { own: new Map([[a.field, [...otherGens, made, ...beside]]]) });
 }
 /**
  * Delete a row alive here for good: a life event that ends its generation, carrying what this node holds of that generation (life.ts `DeleteHeld`). What it held is

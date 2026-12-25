@@ -103,10 +103,12 @@ describe.skipIf(!isTestDatabase())("each write path records the edit of its vers
       const id = await newNote(world, "a\nb\nc");
       const base = (await editsOf(id))[0]!.version_key;
       await world.call("PATCH", `/api/nodes/${id}`, { markdown: "a\nB\nc", base_markdown: "a\nb\nc", body_change: changesOf(2, 3, "B", 5) });
+      const held = (await lastEdit(id)).version_key;
       // the queued save of another device, made on "a\nb\nc"
       await world.call("PATCH", `/api/nodes/${id}`, { markdown: "a\nb\nC", base_markdown: "a\nb\nc", body_change: changesOf(4, 5, "C", 5) });
       expect((await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [id])).rows[0]!.markdown).toBe("a\nB\nC");
-      expect(await lastEdit(id)).toMatchObject({ source: "typed", lands: "merged", parent_by: "hash", parent_keys: [base], ops: [[4, 1, "C"]] });
+      expect(await lastEdit(id)).toMatchObject({ source: "typed", lands: "merged", parent_by: "hash", parent_keys: [base, held], ops: [[4, 1, "C"]] });
+      // the edit is on the version it started from; after it, the version the server merged it with (spine/bodyParents.ts)
       expect(applyBodyEditOps("a\nb\nc", (await lastEdit(id)).ops), "the edit applies to the text it was made on").toBe("a\nb\nC");
       await expectLogHolds(id);
     });

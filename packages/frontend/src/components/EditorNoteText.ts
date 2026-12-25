@@ -11,11 +11,12 @@ import { docString } from "../lib/editorDocText";
 import { revealFirstMatch, revealRange } from "../lib/editorFind";
 import { applyFoldMarks } from "../lib/editorFold";
 import { loadFoldMarks } from "../lib/editorFoldStore";
+import { parseCaret, takePendingCursor } from "../lib/cursorHandoff";
 import { noteEditorHistory, restartNoteEditorHistory } from "../lib/noteEditorCore";
 import { takePendingFind } from "../lib/findInNote";
 import { isCoarsePointer } from "../lib/mediaQuery";
 import { scrollClaimedFor } from "../lib/pageScrollRestore";
-import { SESSION_KEYS, readSession, removeSession, writeSession } from "../lib/sessionPrefs";
+import { SESSION_KEYS, readSession, writeSession } from "../lib/sessionPrefs";
 import { PaneReading } from "../hooks/usePageScrollRestore";
 import { useAfterRenderRef } from "../hooks/useAfterRenderRef";
 
@@ -210,21 +211,19 @@ export function useEditorNoteText({ viewRef, nodeKeyRef, nodeKey, value, onChang
     const view = viewRef.current;
     if (!view || !nodeKey) return;
     if (view.state.doc.length === 0 || textIsCarried.current) return; // body not seeded yet — wait
-    const pendingRaw = readSession(SESSION_KEYS.pendingCursor(nodeKey));
     // pendingCursor is a one-shot navigation SIGNAL (a backlink/mention jump) and
     // must be honored even on a repeat visit to an already-restored node — the
     // once-per-nodeKey guard only governs the PASSIVE last-caret restore.
-    if (!pendingRaw && restoredForRef.current === nodeKey) return;
+    const jump = takePendingCursor(nodeKey);
+    if (!jump && restoredForRef.current === nodeKey) return;
     restoredForRef.current = nodeKey;
-    try {
-      const raw = pendingRaw ?? (place ? JSON.stringify(place.selection ?? { anchor: 0, head: 0 }) : readSession(SESSION_KEYS.cursor(nodeKey)));
-      if (!raw) return;
-      const sel = JSON.parse(raw) as { anchor: number; head: number };
+    const sel = jump ?? (place ? place.selection ?? { anchor: 0, head: 0 } : parseCaret(readSession(SESSION_KEYS.cursor(nodeKey))));
+    if (sel) {
       // Clamp to current doc length in case the body changed since the stash.
       const docLen = view.state.doc.length;
       const anchor = Math.min(Math.max(0, sel.anchor), docLen);
       const head = Math.min(Math.max(0, sel.head), docLen);
-      if (pendingRaw) {
+      if (jump) {
         // A jump to where another note mentions this one (one-shot): the caret
         // lands at the mention and the mention flashes, instead of being
         // selected. On a phone, focusing the editor with a range selected let
@@ -234,7 +233,6 @@ export function useEditorNoteText({ viewRef, nodeKeyRef, nodeKey, value, onChang
         view.dispatch({ selection: { anchor }, annotations: ExternalSync.of(true) });
         revealRange(view, { from: anchor, to: head });
         if (!isCoarsePointer()) view.focus();
-        removeSession(SESSION_KEYS.pendingCursor(nodeKey));
       } else {
         // A plain position restore must NOT steal focus. Like the body swap, it is not the person moving the caret
         // (ExternalSync): it closes no list and does not overwrite the stash it was read from.
@@ -246,7 +244,7 @@ export function useEditorNoteText({ viewRef, nodeKeyRef, nodeKey, value, onChang
           annotations: ExternalSync.of(true),
         });
       }
-    } catch { /* a stash that is not JSON: no caret to restore */ }
+    }
   }, [nodeKey, value, carriedSettled, place, viewRef]);
 
   return { extension, history: () => (place?.undo?.doc === value ? place.undo.history : undefined), enterRoom };

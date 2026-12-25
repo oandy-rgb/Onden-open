@@ -102,8 +102,6 @@ describe("when the handle shows", { timeout: 30_000 }, () => {
   });
 
   it.each([
-    ["a code block", "```\ncode\n```", 2],
-    ["a table", "| a | b |\n| - | - |\n| 1 | 2 |", 3],
     ["front matter", "---\ntitle: x\n---\n\nbody", 2],
     ["a blank line", "one\n\ntwo", 2],
   ])("not on %s", async (_name, doc, line) => {
@@ -111,6 +109,17 @@ describe("when the handle shows", { timeout: 30_000 }, () => {
     const s = setup(doc);
     await s.hover(line);
     expect(s.handle()).toBeNull();
+  });
+
+  // They have no paragraph tools, but they are blocks that can be moved.
+  it.each([
+    ["a code block", "```\ncode\n```", 2],
+    ["a table", "| a | b |\n| - | - |\n| 1 | 2 |", 3],
+  ])("on %s", async (_name, doc, line) => {
+    desktop();
+    const s = setup(doc);
+    await s.hover(line);
+    expect(s.handle()).toBeTruthy();
   });
 
   it("shows on a heading and a list item", async () => {
@@ -176,7 +185,7 @@ describe("the handle's menu", { timeout: 30_000 }, () => {
     await s.hover(3);
     await act(async () => { fireEvent.click(s.handle()!); });
     const onDesktop = itemsOf().map((label) => label.replace(/Needs a connection.*$/, ""));
-    expect(onDesktop).toEqual(["Add tag", "Copy block link", "History of this part…", "Turn into a child note", "Convert this checkbox into an agenda task", "Edit the toolbar…"]);
+    expect(onDesktop).toEqual(["Add tag", "Copy block link", "History of this part…", "Turn into a child note", "Convert this checkbox into an agenda task", "Move upAlt+PageUp", "Move downAlt+PageDown", "Edit the toolbar…"]);
     for (const label of ["Copy block link", "History of this part…", "Turn into a child note", "Convert this checkbox into an agenda task"]) expect(onPhone.has(label), label).toBe(true);
     expect(drawn).toContain("Add tag");
     // 「這段」 as a menu of its own is gone: the handle's menu is the action list.
@@ -239,8 +248,8 @@ describe("the keyboard", { timeout: 30_000 }, () => {
 
   it("opens nothing where there is no paragraph", async () => {
     desktop();
-    const s = setup("```\ncode\n```");
-    s.caret(6);
+    const s = setup("one\n\ntwo");
+    s.caret(4);
     await act(async () => { fireEvent.keyDown(s.view.contentDOM, { key: "p", code: "KeyP", altKey: true }); });
     expect(screen.queryByRole("menu")).toBeNull();
   });

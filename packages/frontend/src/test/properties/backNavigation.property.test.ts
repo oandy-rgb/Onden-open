@@ -679,6 +679,12 @@ describe("what the property found (expected to fail until fixed)", () => {
     expect(await runCommands(false, [OpenNote(0), FollowLink(1), OpenNote(0), RemovedBySync(1), Back(), Forward(), OpenNote(0)], true)).toEqual([]);
   });
 
+  // Seed 729273736 (desktop). One Back passes two entries (the removed note's and its own), so the link trail must move two
+  // places with it: else the ‹ keeps a step to the page already shown, and pressing it goes nowhere.
+  it.each([false, true])("trail-over-a-removed-note: the ‹ after passing a removed note is the previous page, not the page shown (phone: %s)", async (phone) => {
+    expect(await runCommands(phone, [OpenNote(0), DeleteOpen(), FollowLink(1), DeleteOpen(), FollowLink(0), RemovedBySync(3), OnScreenBack(), OnScreenBack()], true)).toEqual([]);
+  });
+
   it("Forward to a deleted note's Info entry keeps the next result in the editor", async () => {
     expect(await runCommands(true, [OpenNote(0), OpenInfo(), OnScreenBack(), DeleteOpen(), Forward(), OpenSearchResult(0), OpenSheet(), Back()], true)).toEqual([]);
   });

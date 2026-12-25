@@ -166,24 +166,26 @@ describe("one Settings entry", () => {
 });
 
 describe("mobile sync visibility", () => {
-  it("shows pending work outside the account sheet, keeps offline work visible and disables manual sync", async () => {
+  it("shows pending work only in the account sheet, and offline does not offer a manual sync", async () => {
     setPending(2); resetAppState({ data: noWorkspaceData, online: false });
     const { dialog, sync } = await renderShell("mobile");
-    expect(within(dialog).getByRole("button", { name: "2 changes waiting to sync" })).toBeDisabled();
+    expect(within(dialog).getByText("Offline — 2 changes will sync on reconnect")).toBeVisible();
+    expect(within(dialog).queryByRole("button", { name: "Sync now" })).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    const strip = document.querySelector<HTMLElement>(".mobile-sync-strip")!;
-    expect(within(strip).getByRole("button", { name: "2 changes waiting to sync" })).toBeVisible();
+    // The bottom bar says nothing about sync: the avatar's badge and this sheet are the two places.
+    expect(screen.queryByText(/will sync on reconnect/)).toBeNull();
     expect(sync).not.toHaveBeenCalled();
   });
   it("waits for sync, reports an incomplete pass once, and keeps the real queue count", async () => {
     setPending(2); let complete!: (result: { ok: boolean }) => void;
     const sync = vi.fn(() => new Promise<{ ok: boolean }>(resolve => { complete = resolve; }));
     const { dialog } = await renderShell("mobile", sync);
-    const button = within(dialog).getByRole("button", { name: /2 changes waiting to sync/ });
+    const button = within(dialog).getByRole("button", { name: "Sync now" });
     fireEvent.click(button); fireEvent.click(button);
     expect(sync).toHaveBeenCalledOnce(); expect(within(dialog).getByText("Syncing…")).toBeVisible();
     await act(async () => complete({ ok: false }));
-    expect(within(dialog).getByRole("button", { name: /2 changes waiting to sync/ })).toBeEnabled();
+    expect(within(dialog).getByRole("button", { name: "Sync now" })).toBeEnabled();
+    expect(within(dialog).getByText("2 changes waiting to sync")).toBeVisible();
     expect(within(dialog).getByRole("status")).toHaveTextContent("Sync could not finish");
     expect(getAppState().toasts).toHaveLength(0);
   });

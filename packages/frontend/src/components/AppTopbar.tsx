@@ -299,7 +299,7 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
           <SheetHeader title={t("Account")} closeDisabled={accountBusy} onClose={() => setUserMenuOpen(false)} />
           <AccountPanel onBusyChange={setAccountBusy} onOpenMembers={() => { setUserMenuOpen(false); onOpenMembers(); }}>
             {/* The sync status in detail (works offline: local queue); on a phone, Settings too. */}
-            <div className="account-sync"><SyncStatus onSyncNow={onSyncNow} onOpenNote={onOpenNote} expanded inlineFeedback disabled={accountBusy} /></div>
+            <div className="account-sync"><SyncStatus onSyncNow={onSyncNow} onOpenNote={onOpenNote && ((id) => { setUserMenuOpen(false); onOpenNote(id); })} disabled={accountBusy} /></div>
             {phone && (
               <Pressable type="button" className="account-row" disabled={accountBusy}
                 onClick={() => { setUserMenuOpen(false); onOpenSettings(); }}>

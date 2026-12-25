@@ -1,0 +1,34 @@
+.explainer {
+  margin: var(--ac-space-4) 0;
+  padding: var(--ac-space-4);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-md);
+  background: var(--ac-surface);
+  font-family: var(--ac-font-ui);
+}
+.explainer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-2); }
+.explainer-controls select { font: inherit; max-width: 100%; text-overflow: ellipsis; }
+/* Names come from the program: they wrap inside the block, also one long word with no spaces. */
+.explainer-controls, .explainer-controls .ui-btn { overflow-wrap: anywhere; }
+.explainer-controls .ui-btn { max-width: 100%; white-space: normal; }
+.explainer-bar figcaption { margin-right: auto; color: var(--ac-muted); font-size: var(--ac-fs-small); }
+.explainer-status { color: var(--ac-muted); }
+.explainer-problem { color: var(--ac-danger); }
+/* Baseline: the titles of a list and a slider sit on one line, whatever the height of what is under them. */
+.explainer-controls { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ac-space-4); margin: var(--ac-space-4) 0; }
+.explainer-control { display: flex; flex-direction: column; gap: var(--ac-space-1); min-width: 0; max-width: 100%; font-size: var(--ac-fs-small); }
+.explainer-control output { font-variant-numeric: tabular-nums; color: var(--ac-muted); }
+.explainer-play { display: flex; flex-wrap: wrap; min-width: 0; max-width: 100%; align-items: center; gap: var(--ac-space-2); font-size: var(--ac-fs-small); color: var(--ac-muted); }
+.explainer-canvas { display: block; width: 100%; max-width: var(--explainer-width); height: auto; margin: var(--ac-space-4) auto 0; overflow: hidden; font-family: var(--ac-font-ui); }
+/* A filled box usually has words on it: a tint keeps them readable in both themes. Words themselves stay solid. */
+.explainer-canvas :is(rect, circle, polyline):not([stroke="none"]) { fill-opacity: 0.45; }
+.explainer-controls input[type="range"] { accent-color: var(--ac-accent); margin-inline: 0; }
+.explainer-say { white-space: pre-wrap; overflow-wrap: anywhere; }
+.explainer-table { overflow-x: auto; }
+/* Two classes: the reading view sets `pre` margins of its own, and the code would touch the Run button. */
+.explainer .explainer-source { margin: var(--ac-space-4) 0 0; max-height: 18rem; overflow: auto; }
+
+@media print {
+  .explainer-bar, .explainer-controls { display: none; }
+  .explainer .explainer-source { max-height: none; white-space: pre-wrap; }
+}

@@ -1,5 +1,5 @@
 import { nodeHasClassTag } from "../lib/nodeTags";
-import { propertyWriter, taskWriter, usePendingWrites, drafts, dataSync, nodeMutations, nodeActions } from "../lib/data";
+import { propertyWriter, taskWriter, usePendingWrites, useNoteWaiting, drafts, dataSync, nodeMutations, nodeActions } from "../lib/data";
 // The store-bound wrapper around OverviewEditor (H4 keystroke isolation).
 //
 // This is the ONLY component that subscribes to the draft slice — a keystroke
@@ -73,7 +73,9 @@ export default function OverviewEditorHost({ paneNode, onOpenWikilink, onCreateF
   // A queued save stops waiting once the offline queue has drained: saved, or
   // rejected when its replay was refused (a drained queue alone is not saved).
   const pendingWrites = usePendingWrites();
-  const saveStatus = draftStatus === "queued" && pendingWrites === 0 && node ? drafts.queuedOutcome(node.id) : draftStatus;
+  const settled = draftStatus === "queued" && pendingWrites === 0 && node ? drafts.queuedOutcome(node.id) : draftStatus;
+  const waiting = useNoteWaiting(node?.id);
+  const saveStatus = settled === "saved" && waiting ? "queued" : settled;
   const storedView = useOverviewView();
   const view = paneNode ? paneView : storedView;
   const online = useOnline();

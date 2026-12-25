@@ -281,11 +281,20 @@ function displayKey(key: string): string {
     case "escape": return "Esc";
     case "arrowleft": return "←";
     case "arrowright": return "→";
+    case "arrowup": return "↑";
+    case "arrowdown": return "↓";
     case "space": return "Space";
     case "\\": return "\\";
     default: return key.length === 1 ? key.toUpperCase() : key;
   }
 }
+
+/** The keys that move a block up or down (lib/editorBlockMove binds them), as this platform writes them. CodeMirror
+ *  bindings, not SHORTCUTS entries: they act only in the editor, and these keys can't be given to another shortcut.
+ *  Not Ctrl+Shift+arrows: on Windows and Linux those select by paragraph. */
+export const BLOCK_MOVE_KEYS = { up: { key: "Alt-PageUp", mac: "Cmd-Ctrl-ArrowUp" }, down: { key: "Alt-PageDown", mac: "Cmd-Ctrl-ArrowDown" } } as const;
+export const blockMoveKeyLabel = (direction: "up" | "down"): string =>
+  (IS_MAC ? `⌃⌘${displayKey(`arrow${direction}`)}` : formatChord(`alt+${direction === "up" ? "PageUp" : "PageDown"}`));
 
 // Platform-aware display: mac concatenates with no separator (⌘⇧D); other
 // platforms join with "+" (Ctrl+Shift+D).

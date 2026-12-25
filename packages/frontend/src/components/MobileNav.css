@@ -1,5 +1,5 @@
 /* The chrome heights (--ac-topbar-height, --ac-mobile-nav-height, --ac-mobile-dock-base …) are defined in styles/chrome-heights.css, which loads at boot;
-   this file only changes --ac-mobile-sync-strip-height while the strip shows, and --ac-mobile-bar-room where there is a bottom bar (below). */
+   this file only changes --ac-mobile-bar-room where there is a bottom bar (below). */
 .mobile-shell { display: none; }
 
 .shell-dialog.mobile-more-sheet { width: min(100%, 480px); }
@@ -8,12 +8,6 @@
 
 @media (max-width: 900px) {
   .mobile-shell { display: block; }
-  .mobile-sync-strip { bottom: calc(var(--ac-mobile-nav-height) + var(--onden-safe-bottom)); left: 0; right: 0; padding-inline: var(--onden-safe-left) var(--onden-safe-right); z-index: var(--z-bar); background: var(--ac-surface); border-top: var(--ac-border-thin) solid var(--ac-line); }
-  .mobile-sync-strip .sync-status { border: 0; border-radius: 0; }
-  /* On the root: toasts and the recovery panel are portalled to <body>, outside the app shell, and only inherit from here. */
-  :root:has(.mobile-sync-strip) { --mobile-bottom-clearance: 100px; --ac-mobile-sync-strip-height: 44px; }
-  .mobile-shell:has(.mobile-sync-strip) .mobile-nav-capture { margin-top: 0; }
-
   .mobile-bottom-nav {
     display: flex;
     bottom: 0;
@@ -89,11 +83,11 @@
      the sheet is being typed in: then it reaches the bottom of the screen and covers the bar on purpose. */
   body:has(.ui-sheet-dock:not([data-typing])) .mobile-bottom-nav { z-index: var(--z-bar-over-dock); }
 
-  /* Keep the app shell's scrollable area above the bar (and the sync strip while it shows): --ac-mobile-dock-base. */
+  /* Keep the app shell's scrollable area above the bar: --ac-mobile-dock-base. */
   :root {
-    /* Shared by feedback overlays so sync, recovery and notifications remain reachable. */
+    /* Shared by feedback overlays so recovery and notifications remain reachable. */
     --mobile-bottom-clearance: 70px;
-    --ac-mobile-bar-room: calc(var(--ac-mobile-nav-height) + var(--ac-mobile-sync-strip-height));
+    --ac-mobile-bar-room: var(--ac-mobile-nav-height);
   }
   .app-shell {
     /* --ui-dock-clearance: the height of a docked bottom panel (ui/SheetDock), so the page's last lines stay reachable. */
@@ -198,6 +192,5 @@
 /* Android resizes the layout for the on-screen keyboard (index.html: interactive-widget=resizes-content), so a
    bar fixed to the bottom rides on top of it. While the editor's formatting bar is up it takes that place. */
 @media (max-width: 900px) {
-  body:has([data-keyboard-bar]) .mobile-bottom-nav,
-  body:has([data-keyboard-bar]) .mobile-sync-strip { display: none; }
+  body:has([data-keyboard-bar]) .mobile-bottom-nav { display: none; }
 }

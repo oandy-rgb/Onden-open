@@ -160,7 +160,7 @@ test("SYS-03: dependent replay, refused create, lost response, 401", async ({ pa
   await page.locator(".user-chip").first().click();
   const account = page.getByRole("dialog", { name: "Account" });
   await expect(account).toBeVisible();
-  const retry = account.getByRole("button", { name: /waiting to sync .*sync now/i });
+  const retry = account.getByRole("button", { name: "Sync now" });
   await expect.poll(async () => await pendingCount(page) === 0 || await retry.isVisible()).toBe(true);
   if (await pendingCount(page) > 0) await retry.click();
   await expect.poll(async () => bodyOf(page, existing.id), { timeout: 30_000 }).toContain(`offline-401-${s}`);

@@ -74,7 +74,7 @@ export { noteBodyEdits, loadNoteBodyEdits } from "./noteBodyEditsLazy";
 export { loadTagCreate } from "./tagWriter";
 export type { BodyEditResult } from "./noteBodyEdits";
 export type { InkVersion, NoteSearchOutcome, NoteSearchRow, NoteVersion } from "./reads";
-export { usePendingWrites, usePendingStuck, usePendingRetry } from "./syncStatus";
+export { usePendingWrites, usePendingStuck, usePendingRetry, useNoteWaiting } from "./syncStatus";
 export { useTasksRead, useWorkspaceTasksRead } from "./tasksRead";
 export { useNoteTreeRead } from "./noteTreeRead";
 export { readStatusOf, useShownStatus, SLOW_UNCONFIRMED_MS } from "./readStatus";

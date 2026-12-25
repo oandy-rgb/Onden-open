@@ -102,6 +102,7 @@ lines.push("");
 // Code inside a package under another licence than the package's own: the lockfile does not say it.
 lines.push("## 套件裡另有授權的內容", "");
 lines.push("- `@embedpdf/pdfium`（MIT）裡的 WebAssembly 是 PDFium：授權 BSD-3-Clause（部分 Apache-2.0），版權 The PDFium Authors；全文在套件的 `LICENSE.pdfium`。裡面還編進 FreeType、libjpeg-turbo、OpenJPEG、Little CMS、libpng、zlib 等函式庫，各自的版權與授權全文在 `packages/backend/notices/pdfium-third-party.txt`（映像檔與桌面版都帶著）。Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved. This software is based in part on the work of the Independent JPEG Group.", "  AI 看 PDF 的一頁時，伺服器用它把那一頁畫成圖（[擁有者決定採用](https://github.com/oandy-rgb/Onden/pull/2498#issuecomment-8002366961)）。", "");
+lines.push("- `@jitl/quickjs-singlefile-browser-release-sync`（MIT）裡的 WebAssembly 是 QuickJS：授權 MIT，版權 © 2017-2021 Fabrice Bellard、Charlie Gordon；全文在套件的 `LICENSE`。編進去的 C 函式庫是 Emscripten 帶的 musl（MIT，全文見 `packages/backend/notices/pdfium-third-party.txt` 的 musl 段）。", "  互動講解用它在瀏覽器裡執行筆記和 AI 回答裡的小程式。", "");
 // Data and parts the server makes or fetches for itself and never keeps in the repo, so no package or folder above carries its notice.
 lines.push("## 在伺服器上產生或下載、不放進 repo 的資料", "");
 lines.push("- 語意搜尋模型 bekko-embedding-v1-a25m（擁有者在設定裡按下載後，伺服器從 https://huggingface.co/hotchpotch/bekko-embedding-v1-a25m 的固定版本取得）：授權 MIT（模型卡標示），版權屬其作者 hotchpotch。");

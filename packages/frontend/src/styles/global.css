@@ -828,7 +828,6 @@ h3 {
 body.onden-zen .app-topbar,
 body.onden-zen .overview-mobile-tabs,
 body.onden-zen .mobile-bottom-nav,
-body.onden-zen .mobile-sync-strip,
 body.onden-zen .overview-activity,
 body.onden-zen .ov-activity-pane--collapsed,
 body.onden-zen .welcome-banner,
@@ -2401,10 +2400,12 @@ pre {
 @media (max-width: 900px) {
   /* A page's name: the top bar's, or a heading a page draws itself. */
   :root .phone-page-title { font-size: var(--ac-fs-prose); font-weight: var(--ac-fw-semibold); }
-  /* A row's name in a list or tree. */
-  :root .phone-list-text { font-size: var(--ac-fs-prose); }
+  /* A row's name in a list or tree: regular weight also where the row has notes under it. */
+  :root .phone-list-text { font-size: var(--ac-fs-ui-touch); font-weight: var(--ac-fw-regular); }
   /* A group's small heading (a space's name), in the person's own capitals. */
   :root .phone-group-label { font-size: var(--ac-fs-small); text-transform: none; letter-spacing: normal; }
+  /* The tree's ▸／▾ at the icon size in the text colour, so it can be read; its box and reach: OverviewSidebar.css. */
+  :root .obsidian-sidebar .obsidian-group-toggle { font-size: var(--ac-icon-sm); color: var(--ac-ink); }
   .sb-space-members { flex: none; justify-content: center; min-width: var(--ac-tap); min-height: var(--ac-tap); color: var(--ac-muted); }
   .sb-space-members__text { display: none; }
   .sb-space-members__icon { width: var(--ac-icon-sm); height: var(--ac-icon-sm); }

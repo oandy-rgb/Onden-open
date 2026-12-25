@@ -65,7 +65,11 @@ export function hubAddress(text: string): string {
  *  the whole call, the reading of the answer's body included (a stalled stream ends as an error the reader sees, never as a wait for ever). */
 export async function callHub(hubUrl: string, path: string, init: { method: "GET" | "POST" | "PUT"; credential?: string; json?: unknown; body?: BodyInit; headers?: Record<string, string>; timeoutMs?: number }): Promise<Response> {
   if (!path.startsWith("/api/peer/")) throw new Error("callHub only calls the centre's /api/peer routes");
-  const headers: Record<string, string> = {};
+  // No connection is kept for the next call. The device applies a bundle without a turn of its event loop (PGlite), longer than
+  // the centre keeps an idle connection; a call on one of those, its closing not yet read, fails as if the centre did not answer.
+  // (A browser ignores this header and handles its connections itself.) The price: a centre that refuses a large upload before
+  // reading it closes at once, and the refusal can read as `peer_unreachable` here; the next exchange's lists give the reason.
+  const headers: Record<string, string> = { connection: "close" };
   if (init.credential) headers.authorization = `Bearer ${init.credential}`;
   if (init.headers) Object.assign(headers, init.headers);
   if (init.json !== undefined) headers["content-type"] = "application/json";

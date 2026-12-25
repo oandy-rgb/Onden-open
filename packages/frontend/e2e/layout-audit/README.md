@@ -79,7 +79,7 @@ SHOTS=/tmp/pane-owner node e2e/layout-audit/pane-owner.mjs # 同標籤雙開、�
 
 「閱讀（RSS）頁直接用網址打開」（`rss-direct`，所有寬度）檢查外框有框（R17）。
 R15 檢查控制項被祖先裁切，R16 檢查剛開啟的底部工具列是否被切掉或遮住。
-手機的固定層畫面（`screens.mjs` 後半，只在手機版面有）：PDF 筆記（剛打開／捲到底）、手寫筆記、同步列（讓瀏覽器自認離線，網路仍通）、建立面板（有／沒有同步列）、AI 面板停在底部（收成一條／半高／全高，另有同步列、建立面板、PDF 筆記各一）。
+手機的固定層畫面（`screens.mjs` 後半，只在手機版面有）：PDF 筆記（剛打開／捲到底）、手寫筆記、建立面板、AI 面板停在底部（收成一條／半高／全高，另有建立面板、PDF 筆記各一）。
 AI 面板的畫面排在最後：它為這一輪的其餘畫面裝上 AI 服務替身並匯入 AI 模組。PDF 要 pdf.js 的 worker，`dist-browser` 沒有它，`env.mjs` 用 `context.route` 從 `public/` 送。
 
 - 預設收起的面板要有打開的畫面：`tasks` 量任務頁收起的樣子，`tasks-todo-half` 量「待辦」面板打開到半版。

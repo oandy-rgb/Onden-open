@@ -6,4 +6,5 @@
 export type NoteConflictPart = "text" | "title" | "place" | "other";
 
 /** One readable live note that holds two versions nobody has chosen between. */
-export type NoteConflict = { note_id: string; title: string; parts: NoteConflictPart[] };
+/** `shown`: which versions of the note's text this device held when it listed it; keeping sends it back, so a choice stands only for what was listed. */
+export type NoteConflict = { note_id: string; title: string; parts: NoteConflictPart[]; shown: string };

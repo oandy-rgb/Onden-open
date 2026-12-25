@@ -3,6 +3,7 @@
 // skill's fields, the skills page and a tag page's 「用到的技能」 all change the
 // skill note's own settings.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRoot } from "react-dom/client";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { readSkillSettings, skillNoteMarkdown } from "@onden/markdown";
 import type { ContentNode, Tag } from "../../lib/api";
@@ -18,6 +19,7 @@ import { splitTagSections } from "../../lib/tagTree";
 import { NOTE_COMMANDS, moduleStatusFor } from "../index";
 import NoteSwitches, { useNoteSwitchList } from "../../components/NoteSwitches";
 import TitleTagRow from "../../components/TitleTagRow";
+import SkillNoteFields from "./SkillNoteFields";
 import SkillsSettings from "./SkillsSettings";
 
 vi.mock("../../lib/data/domainWriters", async (original) => ({
@@ -145,6 +147,59 @@ describe("「當成技能」: off in the ⋯ menu, on in the info panel", () => 
 
     fireEvent.click(screen.getByRole("switch", { name: "給 AI 用" }));
     expect(readSkillSettings(lastEdit("n1", note.markdown)).ai).toBe("manual");
+  });
+});
+
+describe("the skill's 「什麼時候用」 box", () => {
+  it("keeps what is typed the moment it appears", async () => {
+    const note = skillNote("n1", "出考題", { instructions: "Make questions.", description: "出期中考題" });
+    seed([note]);
+    // Rendered as the browser does it, not in act(): act() finishes every effect before anyone could type.
+    const testing = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const inAct = testing.IS_REACT_ACT_ENVIRONMENT;
+    testing.IS_REACT_ACT_ENVIRONMENT = false;
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    try {
+      const box = await new Promise<HTMLInputElement>((resolve) => {
+        new MutationObserver((_changes, observer) => {
+          const input = host.querySelector("input");
+          if (input) { observer.disconnect(); resolve(input); }
+        }).observe(host, { childList: true, subtree: true });
+        root.render(<SkillNoteFields node={note} readOnly={false} />);
+      });
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, "出期末考題");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((done) => setTimeout(done, 50));
+      expect(box.value).toBe("出期末考題");
+      box.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      expect(readSkillSettings(lastEdit("n1", note.markdown)).description).toBe("出期末考題");
+    } finally {
+      root.unmount();
+      host.remove();
+      testing.IS_REACT_ACT_ENVIRONMENT = inAct;
+    }
+  });
+});
+
+describe("the skill's 「什麼時候用」 box and the note", () => {
+  const field = (note: ContentNode) => <SkillNoteFields node={note} readOnly={false} />;
+  it("keeps showing the new text after it is saved, before the note itself has it", () => {
+    const note = skillNote("n1", "出考題", { instructions: "x", description: "舊字" });
+    seed([note]);
+    render(field(note));
+    const box = screen.getByDisplayValue("舊字");
+    fireEvent.change(box, { target: { value: "新字" } });
+    fireEvent.blur(box);
+    expect((box as HTMLInputElement).value).toBe("新字");
+  });
+
+  it("shows another device's text when the note changes", () => {
+    const note = skillNote("n1", "出考題", { instructions: "x", description: "舊字" });
+    seed([note]);
+    const { rerender } = render(field(note));
+    rerender(field(skillNote("n1", "出考題", { instructions: "x", description: "另一台的字" })));
+    expect(screen.getByDisplayValue("另一台的字")).toBeTruthy();
   });
 });
 

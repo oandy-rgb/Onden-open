@@ -54,7 +54,10 @@ const flashField = StateField.define<DecorationSet>({
   update(deco, tr) {
     for (const e of tr.effects) {
       if (e.is(setFlash)) {
-        return e.value ? Decoration.set([Decoration.mark({ class: "cm-findFlash" }).range(e.value.from, e.value.to)]) : Decoration.none;
+        // An empty range (a jump to a caret, not to words) has nothing to mark, and a mark over one throws.
+        return e.value && e.value.from < e.value.to
+          ? Decoration.set([Decoration.mark({ class: "cm-findFlash" }).range(e.value.from, e.value.to)])
+          : Decoration.none;
       }
     }
     return tr.docChanged ? deco.map(tr.changes) : deco;
@@ -86,12 +89,40 @@ export function revealFirstMatch(view: EditorView, words: string): boolean {
   return true;
 }
 
+/** How many times a jump aims again, two frames apart. */
+const AIM_AGAIN = 6;
+const PERSON_ACTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+const aiming = new WeakMap<EditorView, () => void>();
+
+/** An editor that has only just got its text is still measuring its lines: the page's height moves for a few frames,
+ *  and a scroll made meanwhile stops short of the place or past it. So aim again while it settles; a fixed number of
+ *  times, because the height the editor reports can lag behind the page. Ends at once when the person touches the
+ *  page, turns the wheel or presses a key, and when another jump takes over. */
+function aimWhileMeasuring(view: EditorView, pos: number): void {
+  aiming.get(view)?.();
+  let left = AIM_AGAIN;
+  const stop = () => {
+    left = 0;
+    for (const type of PERSON_ACTS) window.removeEventListener(type, stop, true);
+  };
+  for (const type of PERSON_ACTS) window.addEventListener(type, stop, { capture: true, passive: true });
+  aiming.set(view, stop);
+  const afterTwoFrames = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (left === 0) return;
+    if (!view.dom.isConnected) { stop(); return; }
+    view.dispatch({ effects: EditorView.scrollIntoView(Math.min(pos, view.state.doc.length), { y: "center" }) });
+    if (--left === 0) stop(); else afterTwoFrames();
+  }));
+  afterTwoFrames();
+}
+
 /** Scroll `range` into the middle and mark it for a moment (the same flash as a
- *  search hit). Leaves the caret and focus alone. */
+ *  search hit). An empty range only scrolls. Leaves the caret and focus alone. */
 export function revealRange(view: EditorView, range: { from: number; to: number }): void {
   const hit = { from: Math.min(range.from, range.to), to: Math.max(range.from, range.to) };
   revealFolded(view, hit.from);
   view.dispatch({ effects: [EditorView.scrollIntoView(hit.from, { y: "center" }), setFlash.of(hit)] });
+  aimWhileMeasuring(view, hit.from);
   const previous = flashTimers.get(view);
   if (previous) window.clearTimeout(previous);
   flashTimers.set(view, window.setTimeout(() => {

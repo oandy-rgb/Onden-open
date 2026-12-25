@@ -162,25 +162,6 @@ export const SCREENS = [
     await h.page.addStyleTag({ content: ".device-notices--whats-new { display: flex !important; }" });
     try { await h.page.locator(".device-notices--whats-new").first().waitFor({ state: "visible", timeout: 12_000 }); }
     catch { skip("這個建置不會對新帳號顯示卡片（要用 ONDEN_BUILT_AT_MS 建一個「未來」的建置）"); }
-    // A short-lived startup indicator can hide the button. Keep the same
-    // status strip on screen with a real offline transition and check both.
-    if (h.phone) {
-      const context = h.page.context();
-      await context.setOffline(true);
-      try {
-        await h.page.evaluate(() => window.dispatchEvent(new Event("offline")));
-        const strip = h.page.locator(".mobile-sync-strip");
-        await strip.waitFor({ state: "visible" });
-        const action = h.page.locator(".device-notices--whats-new button").first();
-        const button = await action.boundingBox();
-        const bar = await strip.boundingBox();
-        if (!button || !bar || button.y + button.height > bar.y) throw new Error("同步列遮住更新通知");
-        await action.click({ trial: true });
-      } finally {
-        await context.setOffline(false);
-        await h.page.evaluate(() => window.dispatchEvent(new Event("online")));
-      }
-    }
   } },
   // 日記 is the 任務 page's 日記 panel (a phone: its 日記 tab) while 任務 is on: ?view=daily opens it there. The month to
   // pick a day is the 任務 page's left column (a phone: ‹ › above the journal), drawn in 「任務」 below.
@@ -251,18 +232,6 @@ export const SCREENS = [
     await h.page.waitForSelector(".ink-note-toolbar", { timeout: 30_000 });
     await settle(h, 800);
   } },
-  { id: "phone-sync-strip", name: "手機：底部導覽列上方的同步列（離線）", async go(h) {
-    phoneOnly(h);
-    await open(h, note(IDS.long));
-    await goOffline(h);
-  } },
-  { id: "create-panel-sync-strip", name: "手機：同步列顯示時打開建立面板", async go(h) {
-    phoneOnly(h);
-    await open(h, note(IDS.long));
-    await goOffline(h);
-    await click(h.page.getByRole("button", { name: "捕捉" }), "捕捉"); await settle(h);
-  } },
-
   // The reading (RSS) page opened straight from its address: the shell's top bar and bottom bar must come out with a real box there (R17).
   { id: "rss-direct", name: "閱讀（RSS）頁：直接用網址打開", async go(h) {
     await h.page.evaluate(() => fetch("/api/workspace/modules", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ module: "rss", imported: true }) }));
@@ -276,7 +245,6 @@ export const SCREENS = [
   { id: "ai-bar-bar", name: "手機：AI 面板收成一條（停在底部導覽列上）", go: (h) => openAiBar(h, "bar") },
   { id: "ai-bar-half", name: "手機：AI 面板半高", go: (h) => openAiBar(h, "half") },
   { id: "ai-bar-full", name: "手機：AI 面板全高", go: (h) => openAiBar(h, "full") },
-  { id: "ai-bar-sync-strip", name: "手機：AI 面板半高＋同步列", async go(h) { await openAiBar(h, "half"); await goOffline(h); } },
   { id: "ai-bar-create-panel", name: "手機：AI 面板收成一條時打開建立面板", async go(h) {
     await openAiBar(h, "bar");
     await click(h.page.getByRole("button", { name: "捕捉" }), "捕捉"); await settle(h);
@@ -339,14 +307,6 @@ async function openTasks(h) {
 }
 
 function phoneOnly(h) { if (!h.phone) skip("只有手機版面有底部導覽列"); }
-/** The sync strip shows while the app is offline or has writes waiting. The browser is told it is offline (navigator.onLine and the
- *  event the app listens to) but the network stays up: a real offline switch would also stop the lazy chunks the screens still load.
- *  The next page load (every screen starts with one) is online again. */
-async function goOffline(h) {
-  await h.page.evaluate(() => { Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false }); window.dispatchEvent(new Event("offline")); });
-  try { await h.page.waitForSelector(".mobile-sync-strip", { timeout: 10_000 }); } catch { skip("離線後同步列沒有出現"); }
-  await settle(h, 500);
-}
 /** A PDF note, opened with nothing scrolled. The pages need pdf.js and its worker, so wait for the first page to be drawn. */
 async function openPdf(h) {
   await seedPdfNote(h.page); await waitSaved(h.page);

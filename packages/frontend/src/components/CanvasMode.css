@@ -241,7 +241,7 @@ body.onden-board-fullscreen .overview-mobile-tabs { display: none; }
    title sheet, components/BoardPhoneNav), no bar or padding is left over, and no gesture can scroll the document. */
 html:has(body.onden-board-locked) { overflow: hidden; overscroll-behavior: none; }
 body.onden-board-locked { overflow: hidden; height: 100dvh; overscroll-behavior: none; }
-body.onden-board-locked :is(.mobile-bottom-nav, .mobile-sync-strip, .note-tab-actions) { display: none; }
+body.onden-board-locked :is(.mobile-bottom-nav, .note-tab-actions) { display: none; }
 body.onden-board-locked .app-shell { height: 100dvh; min-height: 0; padding: var(--onden-safe-top) var(--onden-safe-right) 0 var(--onden-safe-left); overflow: hidden; }
 body.onden-board-locked :is(.workspace-grid, .overview-workspace) { height: calc(100dvh - var(--onden-safe-top)); min-height: 0; padding: 0; overflow: hidden; }
 /* The board's own height assumed the top bar and the bottom bar above (global.css): with both gone it is the screen. */

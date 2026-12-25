@@ -44,7 +44,7 @@ test("moving a stuck rename and tick to recovery keeps the title separate and re
     await page.locator(".user-chip").click();
     const dialog = page.locator(".account-dialog");
     // Use the real manual retry action instead of waiting for the retry backoff.
-    const retry = dialog.getByRole("button", { name: /waiting to sync.*sync now/i });
+    const retry = dialog.getByRole("button", { name: "Sync now" });
     while (attempts.length < 8) {
       const before = attempts.length;
       await retry.click();

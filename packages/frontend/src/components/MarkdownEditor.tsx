@@ -52,6 +52,7 @@ import { editorSelectionTools } from "../lib/editorSelectionTools";
 import { bindEditorNote } from "../lib/editorParagraphActions";
 import { blockHistoryPreview } from "../lib/blockHistoryPreview";
 import { paragraphFrame } from "../lib/editorParagraphFrame";
+import { blockMove } from "../lib/editorBlockMove";
 import { dispatchUserEdit } from "../lib/editorFormat";
 import type { BlockCitationRow } from "@onden/contract";
 
@@ -426,6 +427,7 @@ function MarkdownEditor({
             typewriterRef.current.of(zen ? typewriterScroll : []),
             blockHistoryPreview,
             paragraphFrame,
+            blockMove,
             headingFolding((marks) => saveFoldMarks(nodeKeyRef.current, marks), ExternalSync),
             editorSelectionTools(),
             editorAnchors(() => nodeKeyRef.current),

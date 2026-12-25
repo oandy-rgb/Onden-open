@@ -523,3 +523,10 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 - 伺服器的文字和寫的人的底稿不同時，那次寫入在修改紀錄記 `lands = 'merged'`（寫的人整篇勝出也算）：存檔和兩個頭兩邊看到同一件事。三個以上的頭在共同版本之後又共享版本時不合併。
 - 合併規則到過第 5 版的建置啟動時重算已存的檢視（`recomputeShownViews`，不寫版本與事件）。影子報告的「乙」是 `services/noteMerge` 打開時的答案。
 
+
+## 修改紀錄記合併的兩個父版本（2026-12-24；Eg-walker 第 3 步之後）
+
+`note_body_edits.parent_keys` 第一個照舊是修改內容的底稿；後面幾個是這一版**確定完整含有**的版本（合併檢視上的存檔、沒有衝突的伺服器合併、保留顯示版本）。
+版面只有 `spine/bodyParents.ts` 知道；要共同版本就問 `services/bodyLineage.ts` 的 `mergeByHistory`，不要自己讀 `parent_keys`。
+傳輸時 `edit` 不變，後面幾個放在每頁的 `seenParents`（舊版忽略），不換資料形狀、沒有 migration。規則與缺口：
+[eg-walker-step3 提案 §4.1](../architecture/proposals/eg-walker-step3-2026-12-24.md)。

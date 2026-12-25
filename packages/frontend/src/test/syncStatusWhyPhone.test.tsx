@@ -1,6 +1,5 @@
-// On a phone-width layout the same details are reachable: the strip above the
-// bottom bar (MobileNav) and the account sheet opened from the avatar
-// (AppTopbar). The layout is emulated, not a real device.
+// On a phone-width layout the same details are reachable in the account sheet
+// opened from the avatar (AppTopbar). The layout is emulated, not a real device.
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,7 +16,6 @@ vi.mock("../lib/auth-client", () => ({
 vi.mock("../lib/accountStorage", async (original) => ({ ...await original<typeof import("../lib/accountStorage")>(), boundAccountId: () => "u1" }));
 
 import AppTopbar from "../components/AppTopbar";
-import MobileNav from "../components/MobileNav";
 import { resetAppState } from "../lib/appStore";
 import { noWorkspaceData } from "../lib/api";
 import { setLocalePref } from "../lib/i18n";
@@ -37,32 +35,19 @@ beforeEach(async () => {
 afterEach(async () => { cleanup(); clearPhoneLayout(); setLocalePref("system"); setIncomingProblem(null); writes.list = []; await refreshPendingCount(null); });
 
 describe("sync details at phone width", () => {
-  it("the strip above the bottom bar names the note that is stuck and opens it", async () => {
-    const onOpenNote = vi.fn();
-    render(<MobileNav mode="notes" setMode={vi.fn()} onCapture={vi.fn()} onOpenFeature={vi.fn()} onOpenNote={onOpenNote} />);
-    writes.list = stuckQueue();
-    await act(async () => { await refreshPendingCount("connection"); });
-    expect(document.body.textContent).toMatch(/1 change stuck/);
-    fireEvent.click(screen.getByRole("button", { name: "Trip plan" }));
-    expect(onOpenNote).toHaveBeenCalledWith("n1");
-  });
-
-  it("the strip appears when only the server's newer content is not arriving", () => {
-    render(<MobileNav mode="notes" setMode={vi.fn()} onCapture={vi.fn()} onOpenFeature={vi.fn()} />);
-    expect(document.body.textContent).not.toMatch(/Connected/);
-    act(() => setIncomingProblem("refused"));
-    expect(document.body.textContent).toMatch(/couldn't send the latest changes/);
-  });
-
   it("the avatar's sheet shows the reason and the note", async () => {
+    const onOpenNote = vi.fn();
     render(<AppTopbar mode="notes" setMode={vi.fn()} onOpenModule={vi.fn()} onOpenFeature={vi.fn()} onOpenPalette={vi.fn()}
-      onOpenMembers={vi.fn()} onOpenSettings={vi.fn()} onSyncNow={vi.fn()} onOpenNote={vi.fn()} />);
+      onOpenMembers={vi.fn()} onOpenSettings={vi.fn()} onSyncNow={vi.fn()} onOpenNote={onOpenNote} />);
     writes.list = stuckQueue();
     await act(async () => { await refreshPendingCount("server"); });
     fireEvent.click(screen.getByRole("button", { name: /Andy/ }));
     // The account panel loads on the first avatar click (#2689): wait for its sheet.
     const sheet = await screen.findByRole("dialog");
     expect(within(sheet).getByText(/server keeps answering with an error/)).toBeTruthy();
-    expect(within(sheet).getByRole("button", { name: "Trip plan" })).toBeTruthy();
+    // Opening the note closes the sheet, which would otherwise cover it.
+    fireEvent.click(within(sheet).getByRole("button", { name: "Trip plan" }));
+    expect(onOpenNote).toHaveBeenCalledWith("n1");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

@@ -59,23 +59,27 @@ describe("AppTopbar — durable pending-sync indicator", () => {
     renderTopbar({ online: true, onSyncNow: vi.fn() });
     act(() => setPending(3));
     expect(screen.getByRole("img", { name: "3 changes waiting to sync" })).toHaveClass("user-badge--pending");
-    const btn = within(await openAccount()).getByRole("button", { name: /3 changes waiting to sync/i });
-    expect(btn).not.toBeDisabled();
+    // Not by colour alone: the avatar button's spoken name says the state too.
+    expect(screen.getByRole("button", { name: /3 changes waiting to sync/ })).toHaveClass("user-chip");
+    const dialog = await openAccount();
+    expect(within(dialog).getByText("3 changes waiting to sync")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Sync now" })).not.toBeDisabled();
   });
 
   it("the dialog's button triggers a manual sync (flush via onSyncNow)", async () => {
     const onSyncNow = vi.fn();
     renderTopbar({ online: true, onSyncNow });
     act(() => setPending(2));
-    fireEvent.click(within(await openAccount()).getByRole("button", { name: /waiting to sync/i }));
+    fireEvent.click(within(await openAccount()).getByRole("button", { name: "Sync now" }));
     expect(onSyncNow).toHaveBeenCalledTimes(1);
   });
 
-  it("offline: shows the waiting count but the sync button is disabled (can't flush yet)", async () => {
+  it("offline: says the changes send on reconnect and offers no manual sync (it could not send)", async () => {
     renderTopbar({ online: false, onSyncNow: vi.fn() });
     act(() => setPending(5));
     expect(screen.getByRole("img", { name: "Offline — 5 changes will sync on reconnect" })).toHaveClass("user-badge--offline");
-    const btn = within(await openAccount()).getByRole("button", { name: /5 changes waiting to sync/i });
-    expect(btn).toBeDisabled();
+    const dialog = await openAccount();
+    expect(within(dialog).getByText("Offline — 5 changes will sync on reconnect")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Sync now" })).toBeNull();
   });
 });

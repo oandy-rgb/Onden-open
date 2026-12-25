@@ -204,3 +204,15 @@ describe("a block link whose note no longer holds the block", () => {
     expect(render([target, moved, twin, source])).toContain('href="/site/target"');
   });
 });
+
+// The published pages are server-rendered and run no script for a note's code: this HTML is what a reader without
+// JavaScript sees, and the feed body is the same renderer with `static`.
+describe("an explainer block on a published page", () => {
+  it("is its source as code, with nothing to run", () => {
+    const n = note("p", "講解", '```explainer\nsay("二分搜尋")\n```');
+    const out = html(site([n], []), "p");
+    const code = /<pre[^>]*>[\s\S]*?<\/pre>/.exec(out)?.[0] ?? "";
+    expect(code.replace(/<[^>]+>/g, "")).toContain("say(&quot;二分搜尋&quot;)");
+    expect(out).not.toMatch(/class="explainer|>Run<|>執行</);
+  });
+});

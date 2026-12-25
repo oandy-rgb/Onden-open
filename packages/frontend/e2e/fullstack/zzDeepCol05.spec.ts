@@ -8,7 +8,7 @@
 // them, 「No value」 last, cards in the view's title order), KanbanLayout.tsx (one attribute write per move, a move to the column it is
 // in writes nothing, 「No value」 clears the field), full-feature-audit.md COL-05 and GAP-155 / GAP-126.
 import { test, expect, type Page } from "@playwright/test";
-import { ready, openSavedViewTab, clearRecoveryCopies, BASE, H } from "./helpers";
+import { ready, openSavedViewTab, clearRecoveryCopies, BASE, H, expectInSyncPanel } from "./helpers";
 import { contextsClosedAfterEach, clickableSize } from "./viewChecks";
 
 // Every extra browser context a test opens is closed when the test ends, also when it stops at a failing line (see viewChecks.ts).
@@ -134,7 +134,7 @@ test.describe("COL-05: saved-view board", () => {
     await openBoard(page);
     await page.route("**/api/nodes/*/attributes/stage", (r) => r.request().method() === "PUT" ? r.fulfill({ status: 503, contentType: "application/json", body: '{"error":"down"}' }) : r.continue());
     await card(page, "Legacy").dragTo(colOf(page, "done"));
-    await expect(page.getByText(QUEUED_5XX)).toHaveCount(1);
+    await expectInSyncPanel(page, QUEUED_5XX, 1);
     await expect(page.locator(".cv-error")).toHaveCount(0);
     expect((await attrs(idL)).stage).toBe("legacy");
     await page.unroute("**/api/nodes/*/attributes/stage");
@@ -214,7 +214,7 @@ test.describe("COL-05: saved-view board", () => {
     await openBoard(page);
     await page.route("**/api/nodes/*/attributes/stage", (r) => r.request().method() === "PUT" ? r.fulfill({ status: 503, contentType: "application/json", body: '{"error":"down"}' }) : r.continue());
     await card(page, "Alpha").dragTo(colOf(page, "done"));
-    await expect(page.getByText(QUEUED_5XX)).toHaveCount(1);
+    await expectInSyncPanel(page, QUEUED_5XX, 1);
     expect((await board(page)).done).toContain("Alpha");
   });
 

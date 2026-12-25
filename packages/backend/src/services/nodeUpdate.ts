@@ -2,7 +2,7 @@ import { withQuietStamps } from "../spine/stamps.js";
 import { savedTasksForNote } from "./savedTasks.js";
 import { db } from "../dbKysely.js";
 import { withViews } from "./functionRefs.js";
-import { anchorsForSaveOver, shownBodiesOf } from "./shownBody.js";
+import { anchorsForSaveOver, shownBodiesOf, shownBodyKinds } from "./shownBody.js";
 import { appendOrderKey, assertOrderKey, respaceIfTooLong, translateLegacySortOrder } from "./orderKeys.js";
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "kysely";
@@ -30,6 +30,7 @@ import { assertTagNameAvailable, assertTagNameShape } from "./tagHierarchy.js";
 import { writeTagIdentity } from "./tagIdentity.js";
 import { assertReparent, ReparentError } from "./nodeTree.js";
 import { applyBodyChange } from "./bodySideEffects.js";
+import { heldVersions } from "./bodyLineage.js";
 import { noteSaveMerge } from "./bodyShadow/index.js";
 import { SHOWN_BODY_VERSION_OF_N } from "./bodyVersionSql.js";
 import { retireAnchor, type EditorBodyChange } from "./blockAnchors/index.js";
@@ -415,7 +416,8 @@ async function saveNodeChange(
     // the merge base, the no-op test and the undo patch compare against it, and the save is an ordinary write: the heads whose words
     // were in that text end, the others stay (migration 325). The anchors were measured on the stored body (the winning head): a save over a merged view places them on the shown text first (applyBodyChange below).
     const storedBody = (stored.markdown as string) ?? "";
-    const oldRow: StoredNode = { ...stored, markdown: (await shownBodiesOf(workspaceId, [id])).get(id) ?? storedBody };
+    const viewText = (await shownBodiesOf(workspaceId, [id])).get(id); // set while the body holds two heads
+    const oldRow: StoredNode = { ...stored, markdown: viewText ?? storedBody };
     // Placed now, while the heads they are worked out from still stand: this save ends them, and once it has, the unit no longer gives the shown text back.
     // When they cannot be placed on the shown text, the stored body's anchors move by the line diff (when they hold every anchor), or the save is refused
     // (ShownViewUnplaceable): never no anchors, which would lose every one (its paragraph rows hidden, a task line's task sent to the trash).
@@ -481,6 +483,8 @@ async function saveNodeChange(
     // writer's text there, and BODY_CONFLICT keeps the other writer's text so
     // the inbox can offer it back.
     let bodyConflicts: BodyConflict[] = [];
+    // The versions the stored text holds in full, for the change record (services/bodyLineage.ts): read while the heads still stand.
+    let holdsVersions: string[] | undefined;
     // The text the writer sent, when the merge below stores another one: the edit log keeps the writer's edit as made (services/bodyEdits.ts).
     let writerSent: string | undefined;
     // The server held newer text than the writer's base: a server merge whatever it gave, and the edit log says so (also the writer's text winning whole).
@@ -502,6 +506,13 @@ async function saveNodeChange(
       next.markdown = merged;
       bodyConflicts = conflicts;
       if (bothWrote) shadowed = { baseHash: sha256Hex(baseMarkdown), headHash: sha256Hex(oldBody), conflict: conflicts.length > 0 };
+    }
+    // What the save holds (spine/bodyParents.ts): the writer saw what they replaced (a save over a merged view), or the server merged it in whole (a clean
+    // merge). Over a view, a save with conflicts or without `base_markdown` cannot say: recorded as holding nothing known, its parent not believed.
+    if ("markdown" in nodeInput && (viewText !== undefined || (baseMarkdown !== undefined && baseMarkdown !== oldBody))) {
+      const seen = baseMarkdown !== undefined && bodyConflicts.length === 0;
+      const held = seen ? await heldVersions(workspaceId, id, viewText === undefined ? undefined : (await shownBodyKinds(workspaceId, [id])).get(id)) : [];
+      if (held.length > 0 || viewText !== undefined) holdsVersions = held;
     }
     // History keeps every word: the text this writer sent is a version of its own when the merge stores another one and no version holds it yet,
     // whatever the merge made of it. An unchanged base re-sent wrote nothing, and an undo's text ("current") is one history already held.
@@ -646,6 +657,7 @@ async function saveNodeChange(
             // the edit log (services/bodyEdits.ts): the text the editor started from, and what it sent when the merge above stored another text
             ...("markdown" in nodeInput && baseMarkdown !== undefined ? { baseMarkdown, ...(record.basedOnVersion !== undefined ? { basedOnVersion: record.basedOnVersion } : {}) } : {}),
             ...(writerSent !== undefined ? { intendedMarkdown: writerSent } : {}),
+            ...(holdsVersions ? { holdsVersions } : {}),
             ...(overNewer ? { overNewer } : {}),
             renamed: updated.title !== oldRow.title || updated.slug !== oldRow.slug,
             cascadeLabel: record.cascadeLabel, backupPrefix: record.backupPrefix,

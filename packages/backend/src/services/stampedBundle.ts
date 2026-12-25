@@ -22,7 +22,7 @@ class BundleOwnerOnly extends CodedStatusError {
 /** The pages of the bundle of what `have` lacks, as `authenticated` may read it. See spine/stampedBundle.ts for what a bundle says. `realign`: labels read whole,
  *  genesis rows included (spine/stampedBundle.ts realignedLabels). `before`: a check that must see the
  *  same moment as the bundle (services/peerExchange.ts, the assumptions of the own-node transport), run in the read snapshot with the actor as read there; it throws to refuse. */
-export async function readChangeBundle(authenticated: ActorCtx, workspaceId: string, have: Have, options: { pageBytes?: number; realign?: readonly string[] | ((actor: ActorCtx) => Promise<readonly string[]>); afterCut?: () => Promise<void>; before?: (actor: ActorCtx) => Promise<void> } = {}): Promise<ChangeBundlePage[]> {
+export async function readChangeBundle(authenticated: ActorCtx, workspaceId: string, have: Have, options: { pageBytes?: number; to?: string; realign?: readonly string[] | ((actor: ActorCtx) => Promise<readonly string[]>); afterCut?: () => Promise<void>; before?: (actor: ActorCtx) => Promise<void> } = {}): Promise<ChangeBundlePage[]> {
   requirePerson(authenticated, "read a change bundle");
   return withActorReadSnapshot(authenticated, workspaceId, async (actor) => {
     if (!(await isWorkspaceOwner(actor))) throw new BundleOwnerOnly();

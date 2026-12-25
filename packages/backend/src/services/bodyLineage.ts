@@ -1,13 +1,18 @@
-// A note's versions read as a line of edits (note_body_edits, migration 307): what each version was made from, and whether that can be trusted.
-// Read only. Its readers are the shadow comparison (services/bodyShadow/compare.ts) and the merge of a note's heads (services/noteMerge).
+// A note's versions read as a history of edits (note_body_edits, migration 307): what each version was made from, and whether that can be trusted.
+// Read only. Its readers are the merge of a note's heads (services/noteMerge: mergeByHistory, through merges), the saves that record what they hold
+// (heldVersions), and the shadow comparison (services/bodyShadow/compare.ts), which replays one line of edits (editsBack).
 // Everything read here travels between nodes with the versions, so two nodes holding the same history answer the same.
 import { sql } from "kysely";
+import type { BodyMerge } from "./eventLog/index.js";
 import { db } from "../dbKysely.js";
+import { PARENT_KEYS_SQL, parentsOfRow } from "../spine/bodyParents.js";
+import { compareStamps, readUnit, shownHeadsOf } from "../spine/stampedMerge/index.js";
+import { sha256Hex } from "../utils.js";
 import type { BodyEditOp } from "../spine/bodyEditOps.js";
 import { REPLAY_BUDGET } from "./bodyReplay/index.js";
 
 /** Why a run of edits cannot be followed (services/bodyShadow/compare.ts says what each means). */
-type Unreplayable = "chain_broken" | "merged_on_path" | "parent_latest" | "parent_guessed" | "shared_beyond_base" | "too_large";
+export type Unreplayable = "chain_broken" | "merged_on_path" | "parent_latest" | "parent_guessed" | "too_large";
 export type Edit = { version_key: string; parent: string; parent_by: string; source: "typed" | "derived" | "system"; lands: string; ops: BodyEditOp[]; guessed: boolean };
 
 /** The edits from `from` back towards `to`, newest first: the walk stops at `to`, at a version with no edit, after a merged one (nothing behind it can be
@@ -41,91 +46,207 @@ export async function versionText(noteId: string, key: string): Promise<{ text: 
      WHERE v.note_id = ${noteId}::uuid AND v.unit = 'body' AND v.version_key = ${key}`.execute(db)).rows[0] ?? null;
 }
 
-/** The version a write made of the text it left (by its stamp: a version's key names it). */
-async function versionOfWrite(noteId: string, head: { o: string; s: number; h: string }): Promise<string | null> {
+/** One head of a note's body, as the write that made it: stamp and text hash. */
+type HeadWrite = { o: string; s: number; h: string; wall: number; counter: number };
+
+/** The version a write made of the text it left: by its stamp (a version's key names it). A head a save left standing may have been written again under
+ *  another number (migration 325), its time and text unchanged: then by those. */
+async function versionOfWrite(noteId: string, head: HeadWrite): Promise<string | null> {
   return (await sql<{ version_key: string }>`
     SELECT version_key FROM note_versions WHERE note_id = ${noteId}::uuid AND unit = 'body' AND content_hash = ${head.h} AND kind <> 'set_aside'
-       AND starts_with(version_key, ${`s:${head.o}:${head.s}:`}) ORDER BY ordinal DESC, version_key LIMIT 1`.execute(db)).rows[0]?.version_key ?? null;
-}
-
-/** `from` and the versions it was made from, one by one, as far as the edit log goes (at most one past the replay's budget). Keys only. */
-async function lineOf(noteId: string, from: string): Promise<string[]> {
-  return (await sql<{ key: string }>`
-    WITH RECURSIVE line AS (
-      SELECT ${from}::text AS key, 0 AS depth
-      UNION ALL
-      SELECT e.parent_keys[1], l.depth + 1 FROM line l JOIN note_body_edits e ON e.note_id = ${noteId}::uuid AND e.version_key = l.key
-       WHERE l.depth <= ${REPLAY_BUDGET.steps}
-    )
-    SELECT key FROM line ORDER BY depth`.execute(db)).rows.map((r) => r.key);
-}
-
-/** Why a branch's run of edits (newest first, from `tip` to `base`) cannot be replayed, if it cannot. */
-function whyNot(path: Edit[], tip: string, base: string): Unreplayable | null {
-  for (const edit of path) {
-    const reason: Unreplayable | null = edit.lands === "merged" ? "merged_on_path" : doubt(edit);
-    if (reason) return reason;
-  }
-  if (path.length > REPLAY_BUDGET.steps) return "too_large";
-  return tip !== base && path.at(-1)?.parent !== base ? "chain_broken" : null;
-}
-
-type HeadWrite = { o: string; s: number; h: string };
-
-/** Each head's version (named by the write that made it: stamp and text hash), the versions behind each, and `fork`, the newest one all of them come
- *  from (undefined: none within reach). Null when a head's version is not held. */
-async function traceHeads(noteId: string, heads: ReadonlyArray<HeadWrite>): Promise<{ tips: string[]; lines: string[][]; fork: string | undefined } | null> {
-  const tips: string[] = [];
-  for (const head of heads) {
-    const key = await versionOfWrite(noteId, head);
-    if (key === null) return null;
-    tips.push(key);
-  }
-  const lines: string[][] = [];
-  for (const tip of tips) lines.push(await lineOf(noteId, tip));
-  const rest = lines.slice(1).map((line) => new Set(line));
-  return { tips, lines, fork: lines[0]?.find((key) => rest.every((line) => line.has(key))) };
+       AND (starts_with(version_key, ${`s:${head.o}:${head.s}:`}) OR (clock_wall = ${head.wall} AND clock_counter = ${head.counter}))
+     ORDER BY starts_with(version_key, ${`s:${head.o}:${head.s}:`}) DESC, ordinal DESC, version_key LIMIT 1`.execute(db)).rows[0]?.version_key ?? null;
 }
 
 /** Whether an edit on `path` was made on a version older than one of `keys` and saved after it, by a node that had written that one itself: that node held
  *  it, so it merged its save with it, and the edit's row names one parent of two. A row written before such a save said `merged` also when the writer's text
  *  won whole reads `exact` (services/bodyEdits.ts `overNewer`); this finds it where the server wrote both. */
-async function goesAround(noteId: string, path: Edit[], keys: string[]): Promise<boolean> {
+async function goesAround(noteId: string, path: readonly string[], keys: readonly string[]): Promise<boolean> {
   return (await sql<{ found: boolean }>`
     SELECT EXISTS (
       SELECT 1 FROM note_versions k
-        JOIN note_body_edits e ON e.note_id = k.note_id AND e.version_key = ANY(${path.map((e) => e.version_key)}::text[])
+        JOIN note_body_edits e ON e.note_id = k.note_id AND e.version_key = ANY(${[...path]}::text[]) AND cardinality(e.parent_keys) = 1
         JOIN note_versions v ON v.note_id = e.note_id AND v.unit = 'body' AND v.version_key = e.version_key
         JOIN note_versions p ON p.note_id = e.note_id AND p.unit = 'body' AND p.version_key = e.parent_keys[1]
-       WHERE k.note_id = ${noteId}::uuid AND k.unit = 'body' AND k.version_key = ANY(${keys}::text[])
+       WHERE k.note_id = ${noteId}::uuid AND k.unit = 'body' AND k.version_key = ANY(${[...keys]}::text[])
          AND starts_with(k.version_key, 's:') AND split_part(k.version_key, ':', 2) = split_part(v.version_key, ':', 2)
          AND (COALESCE(p.clock_wall, 0), COALESCE(p.clock_counter, 0)) < (COALESCE(k.clock_wall, 0), COALESCE(k.clock_counter, 0))
          AND (COALESCE(k.clock_wall, 0), COALESCE(k.clock_counter, 0)) < (COALESCE(v.clock_wall, 0), COALESCE(v.clock_counter, 0))) AS found`.execute(db)).rows[0]!.found;
 }
 
-type CommonVersion = { text: string } | { reason: Unreplayable };
+/** The versions whose content the text a note holds now is made of: its stored body's version, or with two heads shown merged, every head's. `view`: the
+ *  kind of the view the note shows (shownBody.ts shownBodyKinds), or `chosen` when a person picked the shown text over the rest. Empty when it cannot be
+ *  said for sure: a head that is no version here, or a view that left something out (`conflict`; `needs-decision` shows the stored body alone). Ask before
+ *  the write ends the heads. */
+export async function heldVersions(workspaceId: string, noteId: string, view: "merged" | "conflict" | "needs-decision" | "chosen" | undefined): Promise<string[]> {
+  const unit = await readUnit(workspaceId, { table: "content_nodes", row: noteId, field: "body" });
+  const heads = unit ? shownHeadsOf(unit) : [];
+  if (heads.length === 0) return [];
+  let seen = heads;
+  if (view !== "chosen" && new Set(heads.map((h) => h.value as string)).size > 1) {
+    if (view === "conflict" || view === undefined) return [];
+    if (view === "needs-decision") seen = [heads[0]!];
+  }
+  const keys: string[] = [];
+  for (const head of seen) {
+    const { origin, seq, wall, counter } = head.stamp;
+    const key = await versionOfWrite(noteId, { o: origin, s: seq, h: sha256Hex(head.value as string), wall, counter });
+    if (key === null) return [];
+    keys.push(key);
+  }
+  return [...new Set(keys)].sort();
+}
 
-/** The newest version all of `heads` were made from, or why this node cannot trace them all to one through edits it can trust: a history it does not hold
- *  whole, a version the server merged, a guessed parent, or more versions than the replay's budget. */
-export async function commonVersion(noteId: string, heads: ReadonlyArray<HeadWrite>): Promise<CommonVersion> {
-  const traced = await traceHeads(noteId, heads);
-  if (!traced) return { reason: "chain_broken" };
-  const { tips, lines, fork } = traced;
-  if (fork === undefined) return { reason: lines.some((line) => line.length > REPLAY_BUDGET.steps) ? "too_large" : "chain_broken" };
-  // One base merges them all only if no two share anything since it: what two got from a later version would be read as two changes, and an added
-  // paragraph one of them then edited would be shown twice.
-  const sharedBeyond = lines.some((line, i) => lines.slice(i + 1).some((other) => line.find((key) => other.includes(key)) !== fork));
-  if (sharedBeyond) return { reason: "shared_beyond_base" };
-  const paths: Edit[][] = [];
-  for (const tip of tips) paths.push(await editsBack(noteId, tip, fork, REPLAY_BUDGET.steps));
-  for (let i = 0; i < paths.length; i++) {
-    const reason = whyNot(paths[i]!, tips[i]!, fork);
-    if (reason) return { reason };
+/** The versions behind `tips` (them included), as far as the edit log goes: each with the versions it comes from and whether those can be believed.
+ *  `held`: the version has an edit here. At most `limit` of them, the nearest first; what lies beyond reads as unknown. */
+/** `doubted`: why the versions it names cannot be believed (null: they can). `line`: it names one parent, the one its edit is made on. */
+type Node = { keys: string[]; doubted: Unreplayable | null; line: boolean };
+
+async function graphOf(noteId: string, tips: readonly string[], limit: number): Promise<Map<string, Node>> {
+  const rows = (await sql<{ key: string; parent_keys: string[] | null; parent_by: string; lands: string }>`
+    WITH RECURSIVE reach(key) AS (
+      SELECT t.key FROM unnest(${[...tips]}::text[]) AS t(key)
+      UNION
+      SELECT p.key FROM reach r JOIN note_body_edits e ON e.note_id = ${noteId}::uuid AND e.version_key = r.key
+        CROSS JOIN LATERAL unnest(${sql.raw(PARENT_KEYS_SQL)}) AS p(key)
+    )
+    SELECT r.key, e.parent_keys, e.parent_by, e.lands FROM (SELECT key FROM reach LIMIT ${limit}) r
+      LEFT JOIN note_body_edits e ON e.note_id = ${noteId}::uuid AND e.version_key = r.key`.execute(db)).rows;
+  return new Map(rows.map((r): [string, Node] => {
+    if (r.parent_keys === null) return [r.key, { keys: [], doubted: "chain_broken", line: false }];
+    const { keys, certain } = parentsOfRow({ parent_keys: r.parent_keys, parent_by: r.parent_by, lands: r.lands, guessed: false });
+    return [r.key, { keys, doubted: certain ? null : r.lands === "merged" ? "merged_on_path" : "parent_latest", line: r.parent_keys.length === 1 }];
+  }));
+}
+
+/** `tip` and everything behind it. */
+function behind(graph: ReadonlyMap<string, Node>, tips: Iterable<string>): Set<string> {
+  const all = new Set(tips);
+  for (const key of all) for (const parent of graph.get(key)?.keys ?? []) all.add(parent); // a Set is walked through what is added to it
+  return all;
+}
+
+/** Of the versions every one of `groups` comes from (a group comes from what any of its versions comes from), those no other of them comes from: one for a
+ *  plain fork, two when two nodes each wrote over the same merge. Or why they cannot be named: something on the way down to them cannot be believed or
+ *  is not held. */
+async function newestCommon(noteId: string, graph: ReadonlyMap<string, Node>, groups: ReadonlyArray<readonly string[]>): Promise<string[] | Unreplayable> {
+  const lines = groups.map((group) => behind(graph, group));
+  const common = [...lines[0]!].filter((key) => lines.every((line) => line.has(key)));
+  const shared = new Set(common);
+  const way = [...behind(graph, groups.flat())].filter((key) => !shared.has(key));
+  if (way.length > REPLAY_BUDGET.steps) return "too_large";
+  const doubted = way.map((key) => graph.get(key)?.doubted ?? (graph.has(key) ? null : "chain_broken")).find((reason) => reason !== null);
+  if (doubted) return doubted;
+  if (common.length === 0) return "chain_broken";
+  if (await anyGuessed(noteId, way)) return "parent_guessed";
+  // records written before a server merge said so (goesAround)
+  const ways = lines.map((line) => [...line].filter((key) => !shared.has(key)));
+  for (const [i, path] of ways.entries()) {
+    const others = ways.flatMap((other, j) => (j === i ? [] : other));
+    if (path.length && others.length && (await goesAround(noteId, path, others))) return "merged_on_path";
   }
-  for (let i = 0; i < paths.length; i++) {
-    const others = paths.flatMap((path, j) => (j === i ? [] : path.map((e) => e.version_key)));
-    if (await goesAround(noteId, paths[i]!, others)) return { reason: "merged_on_path" };
+  const older = new Set(common.flatMap((key) => graph.get(key)?.keys ?? []));
+  const newest = common.filter((key) => !older.has(key)).sort();
+  return newest.length > 0 ? newest : "chain_broken"; // none only where a damaged record names its own versions as parents in a ring
+}
+
+/** Whether the parent of one of these versions was found by its text while an earlier version holds the same text (editsBack's `guessed`). */
+async function anyGuessed(noteId: string, keys: readonly string[]): Promise<boolean> {
+  return (await sql<{ found: boolean }>`
+    SELECT EXISTS (
+      SELECT 1 FROM note_body_edits e
+        JOIN note_versions p ON p.note_id = e.note_id AND p.unit = 'body' AND p.version_key = e.parent_keys[1]
+        JOIN note_versions o ON o.note_id = p.note_id AND o.unit = 'body' AND o.content_hash = p.content_hash AND o.gen = e.gen AND o.kind <> 'set_aside'
+             AND o.version_key NOT IN (p.version_key, e.version_key)
+        JOIN note_versions c ON c.note_id = e.note_id AND c.unit = 'body' AND c.version_key = e.version_key
+       WHERE e.note_id = ${noteId}::uuid AND e.version_key = ANY(${[...keys]}::text[]) AND cardinality(e.parent_keys) = 1 AND e.parent_by = 'hash'
+         AND (COALESCE(o.clock_wall, 0), COALESCE(o.clock_counter, 0)) < (COALESCE(c.clock_wall, 0), COALESCE(c.clock_counter, 0))) AS found`.execute(db)).rows[0]!.found;
+}
+
+type Writer = { origin: string; seq: number };
+type Side = { writer: Writer; text: string };
+/** One version as a side of a merge: its text and who wrote it. */
+type Held = Side & { key: string };
+/** How several writers' texts over `base` become one, the side that wins a conflict first; null when it cannot answer (services/noteMerge). */
+type Combine = (base: string, sides: Side[]) => BodyMerge | null;
+/** What merging by history gives: the merge and the text of the version all the sides come from, or why there is none. */
+type ByHistory = { merge: BodyMerge; base: string } | { reason: Unreplayable | "by_lines" };
+type Found = { text: string } | { reason: Unreplayable | "by_lines" };
+
+/** These versions in one stamp order, newest first: the order views take heads in. */
+async function sidesOf(noteId: string, keys: readonly string[]): Promise<Held[] | null> {
+  const rows = (await sql<{ key: string; text: string; wall: string | null; counter: number | null }>`
+    SELECT v.version_key AS key, b.content AS text, v.clock_wall AS wall, v.clock_counter AS counter FROM note_versions v JOIN blobs b ON b.hash = v.content_hash
+     WHERE v.note_id = ${noteId}::uuid AND v.unit = 'body' AND v.version_key = ANY(${[...keys]}::text[])`.execute(db)).rows;
+  if (rows.length !== keys.length) return null;
+  return rows.map((r) => {
+    const [, origin = r.key, seq = "0"] = /^s:([^:]+):(\d+):/.exec(r.key) ?? [];
+    return { key: r.key, text: r.text, writer: { origin, seq: Number(seq) }, stamp: { wall: Number(r.wall ?? 0), counter: r.counter ?? 0, origin, seq: Number(seq), author: "", device: "" } };
+  }).sort((a, b) => compareStamps(b.stamp, a.stamp)).map(({ stamp: _order, ...side }) => side);
+}
+
+/** Merge versions of a note's text over the history they share. Where all of them fork from one version, at once over it. Where two of them share more
+ *  than all of them do (three nodes, some of which already merged), one after another, each over what it shares with those taken before it. A common
+ *  version that is itself several (two nodes wrote over the same merge) is those merged the same way: the text both writers were shown. */
+async function mergeKeys(noteId: string, graph: ReadonlyMap<string, Node>, sides: readonly Held[], combine: Combine,
+  /** the common texts already worked out in this merge: crossed merges share them, again and again at every level */
+  known = new Map<string, Promise<Found>>()): Promise<ByHistory> {
+  /** the text the groups have in common; strictly older than them, so this ends */
+  const commonText = (keys: string[] | Unreplayable): Promise<Found> => {
+    if (typeof keys === "string") return Promise.resolve({ reason: keys });
+    const name = keys.join(" ");
+    let found = known.get(name);
+    if (!found) {
+      known.set(name, Promise.resolve({ reason: "chain_broken" })); // a ring ends here
+      known.set(name, found = workOut(keys));
+    }
+    return found;
+  };
+  const workOut = async (keys: readonly string[]): Promise<Found> => {
+    if (keys.length === 1) {
+      const version = await versionText(noteId, keys[0]!);
+      return version ? { text: version.text } : { reason: "chain_broken" };
+    }
+    const of = await sidesOf(noteId, keys);
+    if (!of) return { reason: "chain_broken" };
+    const made = await mergeKeys(noteId, graph, of, combine, known);
+    if ("reason" in made) return made;
+    return made.merge.clean ? { text: made.merge.merged } : { reason: "by_lines" };
+  };
+  const all = await newestCommon(noteId, graph, sides.map((s) => [s.key]));
+  const base = await commonText(all);
+  if ("reason" in base) return base;
+
+  const steps: Array<{ keys: string[]; text: string; side: Held }> = [];
+  for (let i = 1; i < sides.length; i++) {
+    const keys = sides.length === 2 ? all : await newestCommon(noteId, graph, [sides.filter((_, before) => before < i).map((s) => s.key), [sides[i]!.key]]);
+    const found = sides.length === 2 ? base : await commonText(keys);
+    if ("reason" in found) return found;
+    steps.push({ keys: keys as string[], text: found.text, side: sides[i]! });
   }
-  const base = await versionText(noteId, fork);
-  return base ? { text: base.text } : { reason: "chain_broken" };
+  if (steps.every((step) => step.keys.join() === (all as string[]).join())) {
+    const merge = combine(base.text, [...sides]);
+    return merge ? { merge, base: base.text } : { reason: "by_lines" };
+  }
+  let merge: BodyMerge = { merged: sides[0]!.text, clean: true, conflicts: [] };
+  for (const { text, side } of steps) {
+    const next = combine(text, [{ writer: sides[0]!.writer, text: merge.merged }, side]);
+    if (!next) return { reason: "by_lines" };
+    merge = { merged: next.merged, clean: merge.clean && next.clean, conflicts: [...merge.conflicts, ...next.conflicts] };
+  }
+  return { merge, base: base.text };
+}
+
+/** `heads` merged by walking back through the history of each, merges included, or why this node cannot: a history it does not hold whole, a version the
+ *  server merged without saying with what, a guessed parent, more versions than the replay's budget, or a text `combine` cannot merge. */
+export async function mergeByHistory(noteId: string, heads: ReadonlyArray<HeadWrite>, combine: Combine): Promise<ByHistory> {
+  const tips: string[] = [];
+  for (const head of heads) {
+    const key = await versionOfWrite(noteId, head);
+    if (key === null) return { reason: "chain_broken" };
+    tips.push(key);
+  }
+  const sides = await sidesOf(noteId, [...new Set(tips)]);
+  if (!sides || sides.length !== tips.length) return { reason: "chain_broken" };
+  return mergeKeys(noteId, await graphOf(noteId, tips, 2 * REPLAY_BUDGET.steps), sides, combine);
 }

@@ -42,7 +42,7 @@
 //        one round with exactly these operations (the list a failure prints)
 // Run:  packages/frontend/e2e/fullstack/run.sh fullstack/faults/randomSync.spec.ts --grep @faults
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { H, ensureInbox, fillWhenReady, openQuickCapture, ready, reloadColdStart, saveQuickCapture } from "../helpers";
+import { H, ensureInbox, fillWhenReady, openQuickCapture, pendingCount, ready, reloadColdStart, saveQuickCapture } from "../helpers";
 import {
   BASE, FAULTS_TAG, editor, openNote, offlineIndicator, setPageOffline, skipUnlessRequested,
 } from "./faultKit";
@@ -317,15 +317,20 @@ class Round {
     await expect.poll(async () => { await this.resolveIds(); return this.notes.filter((n) => !n.id).length; },
       { timeout: 60_000, message: "notes created by quick capture must reach the server" }).toBe(0);
     for (const tab of this.tabs.values()) {
-      await expect(tab.page.locator(".sync-pending-count"), "queued writes must drain").toHaveCount(0, { timeout: 60_000 });
+      await expect.poll(() => pendingCount(tab.page), { timeout: 60_000, message: "queued writes must drain" }).toBe(0);
       // Connected is the quiet state: the sync status sits in the account panel and the avatar shows a badge only for
       // trouble. Offline is the one that means "not connected"; an error badge ("Recovery inputs") is a rejected write kept
       // for the person, which this test's deletes and renames produce on purpose.
       await expect(tab.page.locator(".user-badge--offline"), "back online once settled").toHaveCount(0, { timeout: 60_000 });
-      // And the positive state, where the app shows it: the account dialog's sync line reads Connected (SyncStatus).
+      // And the positive state, where the app shows it: the account dialog's sync line says what the badge says, so it reads
+      // Connected, or counts the rejected writes kept for the person.
       await tab.page.locator(".user-chip").first().click();
-      await expect(tab.page.locator(".account-dialog .account-sync .sync-status.online"), "connected once settled")
-        .toHaveText(/^(Connected|已連線)$/, { timeout: 60_000 });
+      await expect(tab.page.locator(".account-dialog .account-sync .sync-title"), "connected once settled")
+        .toHaveText(/^(Connected|已連線|Recovery inputs \(\d+\)|復原輸入（\d+）)$/, { timeout: 60_000 });
+      // With rejected writes kept the title is "Recovery inputs (n)" whatever else waits: the changes still waiting to sync
+      // are the line under it (and pendingCount reads 0 for that badge), so settled also means that line is gone.
+      await expect(tab.page.locator(".account-dialog .account-sync .sync-trouble"), "nothing left waiting to sync once settled")
+        .toHaveCount(0, { timeout: 60_000 });
       await tab.page.keyboard.press("Escape");
       await expect(tab.page.locator(".account-dialog")).toHaveCount(0);
     }

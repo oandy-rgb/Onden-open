@@ -413,6 +413,7 @@ export async function answerPull(peer: ExchangePeer, centre: Centre, ask: PullAs
     let joined: readonly string[] = CARRIED_LABELS;
     const pages = await readChangeBundle(owner, peer.workspaceId, have, {
       pageBytes: centre.pageBytes,
+      to: peer.peerNode,
       before: async (actor) => { joined = (await assertRecordAllows(peer, centre, have)).joinedLabels; await assertOwnNodeTransport(peer.workspaceId, actor, centre); },
       // the labels the device's snapshot did not carry: read whole, until its push of them is taken (services/labelRealign.ts)
       realign: async () => labelsToRealign(joined),
@@ -556,7 +557,7 @@ export function thisDevice(workspaceId: string): DeviceSteps {
     nodeId: () => localNodeId(),
     refuseIfIdKept: async () => { await assertIdRenewed("peer_device_id_kept"); },
     have: () => withReadSnapshot(() => readHave(workspaceId)),
-    read: async (have, realign = []) => readChangeBundle(await ownerOf(workspaceId), workspaceId, have, { realign }),
+    read: async (have, realign = []) => readChangeBundle(await ownerOf(workspaceId), workspaceId, have, { realign, to: "centre" }),
     take: async (pages) => { const r = await takeRealigning(workspaceId, pages, () => receiveChangeBundle(workspaceId, pages)); return { stored: r.stored, advanced: r.advanced }; },
     chunksWanted: () => historyChunksWanted(workspaceId, MAX_CHUNKS_ASKED),
     readChunks: async (want) => readHistoryChunks(await ownerOf(workspaceId), workspaceId, want),

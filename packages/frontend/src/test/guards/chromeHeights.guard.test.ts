@@ -1,4 +1,4 @@
-// The shell's chrome heights (top bar, phone bottom bar, sync strip) are written in ONE place: the :root block in
+// The shell's chrome heights (top bar, phone bottom bar) are written in ONE place: the :root block in
 // styles/chrome-heights.css (the stylesheet that loads at boot; a component's own stylesheet may arrive after the screens that read them) (--ac-topbar-height, --ac-mobile-nav-height, --ac-mobile-dock-base ...). A screen, a note's PDF or handwriting page
 // or a docked panel that has to fit between them reads those; a number of its own goes stale the day a bar changes — the PDF note's host was
 // `calc(100dvh - 238px)` (the desktop's chrome) and on a phone its toolbar sat behind the bottom bar (owner's phone, 2026-11-17).
@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { relative } from "node:path";
 import { SRC, cssFiles, readSource } from "./sources";
 
-const DEFINES_CHROME = "styles/chrome-heights.css"; // loads at boot; MobileNav.css only overrides --ac-mobile-sync-strip-height while the strip shows
+const DEFINES_CHROME = "styles/chrome-heights.css"; // loads at boot
 const VIEWPORT_MINUS_PX = /(?:100dvh|100svh|100vh)\s*-\s*(\d+(?:\.\d+)?)px/g;
 const BOTTOM_BAR_PX = /(?:calc\(\s*56px\s*\+\s*var\(\s*--onden-safe-bottom|-\s*56px\s*-\s*var\(\s*--onden-safe-bottom)/g;
 
@@ -67,12 +67,12 @@ describe("chrome heights are written once", () => {
 
   it("the chrome properties are defined in the one place (chrome-heights.css); MobileNav.css only sets the strip's height and the bar's room", () => {
     const css = readSource(`${SRC}/${DEFINES_CHROME}`);
-    for (const name of ["--ac-topbar-height", "--ac-workspace-height", "--ac-page-height", "--ac-mobile-bar-room", "--ac-mobile-nav-height", "--ac-mobile-sync-strip-height", "--ac-mobile-dock-base", "--ac-mobile-nav-capture-reach", "--ac-mobile-note-topbar-height"]) expect(css, name).toMatch(new RegExp(`${name}:`));
-    const NAMES = /--ac-(?:topbar-height|workspace-height|page-height|mobile-bar-room|mobile-nav-height|mobile-sync-strip-height|mobile-dock-base|mobile-nav-capture-reach|mobile-note-topbar-height)\s*:/;
+    for (const name of ["--ac-topbar-height", "--ac-workspace-height", "--ac-page-height", "--ac-mobile-bar-room", "--ac-mobile-nav-height", "--ac-mobile-dock-base", "--ac-mobile-nav-capture-reach", "--ac-mobile-note-topbar-height"]) expect(css, name).toMatch(new RegExp(`${name}:`));
+    const NAMES = /--ac-(?:topbar-height|workspace-height|page-height|mobile-bar-room|mobile-nav-height|mobile-dock-base|mobile-nav-capture-reach|mobile-note-topbar-height)\s*:/;
     const elsewhere = cssFiles(".").filter((file) => !file.endsWith(DEFINES_CHROME) && !file.endsWith("components/MobileNav.css")).filter((file) => NAMES.test(readSource(file)));
     expect(elsewhere).toEqual([]);
     const nav = readSource(`${SRC}/components/MobileNav.css`).replace(/\/\*[\s\S]*?\*\//g, "");
-    expect([...nav.matchAll(/(--ac-(?:topbar-height|workspace-height|page-height|mobile-bar-room|mobile-nav-height|mobile-sync-strip-height|mobile-dock-base|mobile-nav-capture-reach|mobile-note-topbar-height))\s*:/g)].map((m) => m[1])).toEqual(["--ac-mobile-sync-strip-height", "--ac-mobile-bar-room"]);
+    expect([...nav.matchAll(/(--ac-(?:topbar-height|workspace-height|page-height|mobile-bar-room|mobile-nav-height|mobile-dock-base|mobile-nav-capture-reach|mobile-note-topbar-height))\s*:/g)].map((m) => m[1])).toEqual(["--ac-mobile-bar-room"]);
   });
 
   it("a note's PDF / handwriting host takes what the column has left: no height taken off the viewport", () => {

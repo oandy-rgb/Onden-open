@@ -107,7 +107,7 @@ describe.skipIf(!isTestDb)("tagpack × module binding (DB)", () => {
   });
 
   it("registry: every shipped module is present for the import warning", () => {
-    expect(presentModuleIds()).toEqual(new Set(["review", "rss", "semantic", "website", "canvas", "skills", "slides", "handwriting", "table", "calendar", "kanban", "gallery", "daily", "tasks", "importers", "capture", "ai", "external_calendars", "map", "collab"]));
+    expect(presentModuleIds()).toEqual(new Set(["review", "rss", "semantic", "website", "canvas", "skills", "slides", "handwriting", "table", "calendar", "kanban", "gallery", "daily", "tasks", "importers", "capture", "ai", "external_calendars", "map", "collab", "explainers"]));
   });
 
   it("export stamps the explicit review binding; a tag titled subscription is an ordinary pack", async () => {

@@ -284,6 +284,13 @@ export function estimateImageLineHeight(images: readonly EditorImage[], contentW
 
 const SELECTED_IMAGE = "cm-md-image-selected";
 
+/** The frame on a tapped picture, put on and taken off only here: afterwards `picture` has it and nothing else under
+ *  `root` does; null takes it off everything under `root`. */
+export function selectPicture(root: ParentNode, picture: HTMLImageElement | null): void {
+  for (const framed of root.querySelectorAll(`.${SELECTED_IMAGE}`)) if (framed !== picture) framed.classList.remove(SELECTED_IMAGE);
+  picture?.classList.add(SELECTED_IMAGE);
+}
+
 /** A markdown image line: the pictures, each quietly replaced by its alt text
  *  if it fails to load (never a broken-image icon). */
 class ImageWidget extends WidgetType {
@@ -338,16 +345,11 @@ class ImageWidget extends WidgetType {
     keepCaretOnPress(el);
     // A tap on a picture selects it (framed); the room for the picture tools.
     // A press anywhere else, or on another picture, clears the frame.
-    const clearOthers = (e: Event) => {
-      for (const sel of el.ownerDocument.querySelectorAll(`.${SELECTED_IMAGE}`)) if (sel !== e.target) sel.classList.remove(SELECTED_IMAGE);
-    };
     content.addEventListener("click", (e) => {
-      if (!(e.target instanceof HTMLImageElement)) return;
-      clearOthers(e);
-      e.target.classList.add(SELECTED_IMAGE);
+      if (e.target instanceof HTMLImageElement) selectPicture(el.ownerDocument, e.target);
     });
     const doc = el.ownerDocument;
-    const pressElsewhere = (e: Event) => { if (!(e.target instanceof Node && content.contains(e.target))) content.querySelector(`.${SELECTED_IMAGE}`)?.classList.remove(SELECTED_IMAGE); };
+    const pressElsewhere = (e: Event) => { if (!(e.target instanceof Node && content.contains(e.target))) selectPicture(content, null); };
     doc.addEventListener("pointerdown", pressElsewhere, true);
     this.cleanup = chain(() => doc.removeEventListener("pointerdown", pressElsewhere, true), watchLongPress(el, () => revealEmbedSource(view, el)));
     return el;

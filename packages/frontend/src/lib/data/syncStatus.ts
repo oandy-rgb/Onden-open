@@ -6,7 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 import { getOldestPendingWriteAt, getPendingWrites, type PendingWrite } from "../localDb";
-import { targetIds, writeTargets, type TargetedWrite } from "../pendingWriteTargets";
+import { targetIds, targetsEntity, writeTargets, type TargetedWrite } from "../pendingWriteTargets";
 import { isSendingHere } from "./sendingHere";
 import { refusedWriteOwed } from "./storageSteps";
 
@@ -80,6 +80,8 @@ function reseedUnconfirmed(rows: PendingWrite[]): void {
 }
 
 let pendingCount = 0;
+/** The waiting writes of the last re-count: what `useNoteWaiting` answers from. */
+let waitingRows: readonly PendingWrite[] = [];
 let stuck: StuckWrites | null = null;
 let stuckReason: SendFailureReason = "unknown";
 let retrying: SendRetry | null = null;
@@ -134,6 +136,7 @@ export async function refreshPendingCount(sendFailure?: SendFailureReason | null
     const rows = await getPendingWrites();
     const writes = rows.filter((write) => !isSendingHere(write.idem_key) && !refusedWriteOwed(write.idem_key));
     reseedUnconfirmed(rows);
+    waitingRows = writes;
     setPending(writes.length);
     const next = await stuckFrom(writes);
     if (writes.length === 0) retrying = null;
@@ -170,6 +173,11 @@ export function usePendingStuck(): StuckWrites | null {
 
 export function usePendingRetry(): SendRetry | null {
   return useSyncExternalStore(subscribe, () => retrying, () => null);
+}
+
+/** The queue still holds a write on this note itself. A draft forgets that on a reload; the queue does not. */
+export function useNoteWaiting(noteId: string | undefined): boolean {
+  return useSyncExternalStore(subscribe, () => noteId !== undefined && waitingRows.some((write) => targetsEntity(write, "node", noteId)), () => false);
 }
 
 /** The writes recorded here and not yet confirmed by the server (see `UnconfirmedWrite`). */

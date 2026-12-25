@@ -3,7 +3,7 @@
 // options (removed elsewhere), keeping the selection after 503/422, media
 // upload failure, and the phone viewport.
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { ready, openInfoTags, defaultSpaceId, hideFromOthers, addToDefaultSpace, BASE, H } from "./helpers";
+import { ready, openInfoTags, defaultSpaceId, hideFromOthers, addToDefaultSpace, BASE, syncLabel, H } from "./helpers";
 
 
 // 2026-11-18 (owner: 「都改成檢查」): every value this probe used to record is now a check. Each `expect` names the written
@@ -129,7 +129,7 @@ test("TAG-05: multi-value, relation, media, stale options, failures", async ({ p
   await expect.poll(chosen).toEqual(["a"]);
   await page.route(`**/api/nodes/${N}/attributes/s_sel`, (r) => r.request().method() === "PUT" ? r.fulfill({ status: 503, body: "{}" }) : r.continue());
   await row(page, "s_sel").getByRole("group", { name: "s_sel", exact: true }).getByRole("button", { name: "b", exact: true }).click();
-  await expect(page.locator(".sync-indicator, [class*=sync-status]").first()).toContainText("1 change waiting to sync");
+  await expect.poll(() => syncLabel(page)).toContain("1 change waiting to sync");
   expect((await attrs(N)).s_sel).toBe("a|text");
   // pinned: today's behaviour, no written rule (docs/agents/decisions-core-sync.md 「屬性…的樂觀投影…另批處理」: the chips still show the stored "a" while "b" waits)
   expect(await chosen(row(page, "s_sel"))).toEqual(["a"]);

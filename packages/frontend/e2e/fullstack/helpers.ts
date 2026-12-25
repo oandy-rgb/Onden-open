@@ -925,6 +925,16 @@ export async function pendingCount(page: Page): Promise<number> {
   return n ? Number(n[0]) : 0;
 }
 
+/** The account panel (the avatar's dialog) says `text` this many times; opens it, looks, closes it. */
+export async function expectInSyncPanel(page: Page, text: string, count: number): Promise<void> {
+  await page.locator(".user-chip").first().click();
+  const dialog = page.locator(".account-dialog");
+  await expect(dialog.locator(".account-sync")).toBeVisible();
+  await expect(dialog.getByText(text)).toHaveCount(count);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+}
+
 export async function expectOnline(page: Page): Promise<void> {
   await expect(page.locator(".user-chip").first()).toBeVisible();
   await expect(page.locator(".user-chip .user-badge--offline")).toHaveCount(0);

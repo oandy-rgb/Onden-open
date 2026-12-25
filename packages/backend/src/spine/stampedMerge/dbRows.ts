@@ -383,9 +383,13 @@ async function hungGensOf(workspaceId: string, src: RowSource, incoming: readonl
   const genOf = (n: string | null | undefined): number | undefined => (n && noteLives.has(n) ? Math.max(1, generationOf(noteLives.get(n)!)) : undefined);
   const out = new Map<string, HungGens>();
   for (const [row, notes] of notesOf) {
-    const gen = genOf(notes[0]);
+    // a shortcut at the top names no parent, on purpose (a row whose notes cannot be named is not this: its target is unknown too). The database counts it in
+    // generation 1 on both sides whatever generation its target is in (sync_write_gen reads only its own `*` when the first note is null), so the merge does too:
+    // unmeasured, it would be judged by a life of its own, and any removal would beat a later pin
+    const atTop = src.label === "note_pointers" && !notes[0] && !!notes[1];
+    const gen = atTop ? 1 : genOf(notes[0]);
     if (gen === undefined) continue;
-    const other = (src.hangsOn?.length ?? 0) === 2 ? genOf(notes[1]) : undefined;
+    const other = atTop ? 1 : (src.hangsOn?.length ?? 0) === 2 ? genOf(notes[1]) : undefined;
     if ((src.hangsOn?.length ?? 0) === 2 && other === undefined) continue;
     // a row that goes with its note (paragraph rows, anchors) keeps its own rule: it goes whole with its note and its stamps stay as the record that it went
     // (rowsThatGo), on a node that can name its note from the carried values as on one that cannot (a bundle without values); its note's delete ends none of it
@@ -467,7 +471,7 @@ async function keepWhatHangsOn(workspaceId: string, src: RowSource, rows: Readon
     // with no cell of the generation its notes are alive in is a row of the dead one, judged below as on a dead note. A row with cells of both (a row of the live
     // generation under the same key, whose heads keep the earlier one's rescue) is merged with itself as a row this node holds: only its earlier cells can
     // change, it does not go with the note, and only what changed is written and said. A row with cells of the live generation only is left as it is, and so is
-    // a row whose generations cannot be measured here (no `h`: a note it names is none, a pointer at the top level): no generation of it is known to be earlier.
+    // a row whose generations cannot be measured here (no `h`: a note it names is none): no generation of it is known to be earlier.
     if (alive.has(rows.get(i.row)!)) {
       if (!h) continue;
       const cells = [...(i.state.star ?? []), ...[...i.state.own.values()].flat()];

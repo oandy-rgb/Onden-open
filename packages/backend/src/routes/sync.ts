@@ -5,7 +5,7 @@ import { getWorkspaceId } from "../services/workspaceId.js";
 import type { ActorCtx } from "../types.js";
 import { parsePage } from "../services/paging.js";
 import { StatusError } from "../statusError.js";
-import { readJsonBody, uuidParam } from "./params.js";
+import { readJsonBody, uuidParam, parseBody } from "./params.js";
 import { requireActor } from "../spine/mutate.js";
 import { keepShownVersion, listNoteConflicts } from "../services/noteConflicts.js";
 import { buildSyncDelta, MEMBERSHIP_PAGE_SIZE, MEMBERSHIP_PAGE_MAX, membershipPage, membershipDigest, parseBucketPrefixes, nodesFor, bodiesFor, drawingIndex, drawingsFor, isDrawingsHeld, SyncRequestTooLarge } from "../services/sync/index.js";
@@ -139,7 +139,9 @@ router.post("/nodes", async (c) => {
 
 // The notes two devices changed without seeing each other (services/noteConflicts.ts): the list, and keeping the version this device shows.
 router.get("/conflicts", async (c) => c.json({ notes: await listNoteConflicts(requireActor(c.get("actor")), await getWorkspaceId()) }));
-router.post("/conflicts/:id/keep-shown", async (c) =>
-  c.json(await keepShownVersion(requireActor(c.get("actor")), await getWorkspaceId(), uuidParam(c, "id"))));
+router.post("/conflicts/:id/keep-shown", async (c) => {
+  const { shown } = await parseBody(c, z.object({ shown: z.string().max(100).optional() }), { optional: true });
+  return c.json(await keepShownVersion(requireActor(c.get("actor")), await getWorkspaceId(), uuidParam(c, "id"), shown));
+});
 
 export default router;

@@ -326,13 +326,14 @@
 - 回滾映像保留最近 2 次（建置當下 1 次）、release 保留資料夾時間最新的 3 個（只建置、沒 switch 過的也算；中斷上傳留下的 `<sha>.part` 不算），switch 後由腳本自己清（`keep_releases`；目前這份、本專案任何容器掛載檔案的〔nginx 設定、postgres 的 schema.sql、backup 的 run.sh〕、`before-*` 回滾映像對應的都留著；其中任何一項查不到就整個不刪）。有 `KEEP.txt` 的備份不刪。
 - **還原留下的資料庫複本**（`onden_before_restore_<時間>`，`restore.sh`／`restore-vps.sh` 每還原一次多一份，大小約一整個資料庫）也佔這顆磁碟，而且不會被自動清：
   確認還原沒問題後 `sudo docker compose -p onden-vps … exec postgres psql -U onden -d postgres -c 'DROP DATABASE "onden_before_restore_<時間>";'`。下一次還原開始時會列出還在的複本與大小。
-  `deploy-vps.sh` 在 90% 拒絕部署時只列 `before-*` 映像標籤，這些複本也要看。
+  `deploy-vps.sh` 因空間不足拒絕建置時只列 `before-*` 映像標籤，這些複本也要看。
 - 每次部署約多 2.7 GB 建置快取；`deploy-vps.sh switch` 做完會自動清掉（業主 2026-11-14 同意；只清建置快取，不動映像、回滾點與 release 目錄），
-  下一次建置因此從頭來、會慢一些。`deploy-vps.sh build` 在 90% 磁碟門檻檢查之前也先清一次建置快取，免得可回收的快取把部署擋下
+  下一次建置因此從頭來、會慢一些。`deploy-vps.sh build` 在檢查剩餘空間之前也先清一次建置快取，免得可回收的快取把部署擋下
   （清的範圍與上面同一項同意相同，只是提早；正常情況快取在上次切換後已清過，這次多半沒東西可清）。
   `docker builder prune` 可能刪掉執行中映像的內容，所以兩次清理之後腳本都會逐一確認執行中映像與回滾映像都還建得出容器，
   壞了會印 `IMAGE DAMAGED AFTER PRUNE`：建置前那次發現就停下、不建置；切換後那次只印出來，不復原這次部署。
-  磁碟逼近 85% 時先清再部署（最近一次紀錄：87%，剩 7.4 GB，未清理）。
+  建置要剩 8 GB 以上才會開始（一次建置途中會用掉 6 GB 以上；2026-12-25 用「不到 90%」判斷時放行過一次，把硬碟寫滿）。
+  建置失敗會自己移除這次建出來的映像與快取。
 
 ## 連線與登入診斷（原 AGENTS.md「驗證與完成條件」）
 

@@ -1230,7 +1230,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     // own-node transport batch 7, item 4: the person sees the note in the list of notes with two versions (the same definition that refused the write above), keeps
     // the version this device shows, and the write that was refused is taken. B, which takes the choice, holds no other head either, and the two agree.
     const listed = await onNode(a.node, () => a.call("GET", "/api/sync/conflicts"));
-    expect(listed.notes, "A lists the note, as text that differs").toEqual([{ note_id: note, title: "Not a person", parts: ["text"] }]);
+    expect(listed.notes, "A lists the note, as text that differs").toEqual([{ note_id: note, title: "Not a person", parts: ["text"], shown: expect.stringMatching(/^[0-9a-f]{64}$/) }]);
     expect((await onNode(b.node, () => b.call("GET", "/api/sync/conflicts"))).notes, "B holds one head: nothing to choose there").toEqual([]);
     // who may not choose: a member who cannot read the note does not see it and cannot keep it; a delegated token is not a person
     const friend = makeCaller(world.friend);

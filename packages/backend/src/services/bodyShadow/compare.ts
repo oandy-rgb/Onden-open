@@ -10,7 +10,6 @@
 //   parent_latest   (saves) the writer's edit is on another text than the one it started from, so what it sent cannot be read back
 //   chain_broken    a text needed is not held here, or (heads) the sides cannot be traced to one version through edits this node holds
 //   merged_on_path  (heads) a version on the way is one the server merged: its row names one of its two parents
-//   shared_beyond_base  (heads) three or more, two of which share a version newer than the one all come from: one base cannot merge them
 //   parent_guessed  (heads) an edit on the way found its parent by its text, and an earlier version holds the same text
 //   edit_unsound    (saves) the writer's edit does not give the text it says
 //   too_large       (heads) over the replay's budget
@@ -28,7 +27,7 @@ export type Waiting = {
   note_id: string; writer_key: string | null; base_hash: string; head_hash: string;
   heads: Array<{ o: string; s: number; h: string }> | null; jia_hash: string | null;
 };
-type Outcome = "computed" | "not_merged" | "by_lines" | "parent_latest" | "chain_broken" | "merged_on_path" | "parent_guessed" | "shared_beyond_base" | "edit_unsound" | "too_large";
+type Outcome = "computed" | "not_merged" | "by_lines" | "parent_latest" | "chain_broken" | "merged_on_path" | "parent_guessed" | "edit_unsound" | "too_large";
 /** `sameBlock`: 乙 found a paragraph both sides changed (its conflict). */
 export type Compared = {
   outcome: Outcome; jiaHash?: string; yiHash?: string; same?: boolean | null; sameBlock?: boolean | null; jiaUnpaired?: boolean | null; yiUnpaired?: boolean | null;

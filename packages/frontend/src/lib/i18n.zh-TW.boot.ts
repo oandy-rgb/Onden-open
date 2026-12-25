@@ -492,6 +492,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "This text holds a character that cannot be saved, such as an empty character from a copied or scanned file.": "這段文字裡有一個存不了的字元（例如從複製或掃描的檔案帶進來的空字元）。",
   "This workspace is being filled from another device right now. Try again when that has finished.": "這個工作區正在從另一台裝置匯入資料，請等它完成後再試。",
   "Something went wrong on the server.": "伺服器發生錯誤。",
+  "Another version of this note arrived. Look at it again before you choose.": "這則筆記又收到另一個版本。請再看一次，再決定保留哪一個。",
   "This version came from a backup or a workspace move and can't be undone as a change. Open the note's version list and restore that version instead.": "這個版本是從備份或搬家帶過來的，不能當成一次修改來復原。請到筆記的版本清單，直接還原那一版。",
   "This change was made on another of your devices and can't be undone here on its own. Open the note's version list and restore the version you want instead.": "這個修改是在你的另一台裝置上做的，不能在這裡單獨復原。請到筆記的版本清單，還原你要的那一版。",
   "The history needed to undo this is no longer available.": "復原所需的歷史紀錄已經不存在。",

@@ -13,7 +13,7 @@
 //
 // The model is driven by the SAME writes, not by the database's merge: a local step is the database's own write (the generator, stampedBundleWorld.ts writeFor,
 // through the routes), and the model is given what the person did with the database's stamps — the values written, a creation's values, a delete — and works out
-// the `saw`, the generation and what a delete held itself (store.ts writeField, createRow, deleteRow). An exchange is the model's merge of what the sender's model
+// the `saw`, the generation and what a delete held itself (store.ts writeField, writeRemade, createRow, deleteRow). An exchange is the model's merge of what the sender's model
 // holds (store.ts mergeStore), out-of-scope rows left out as the bundle leaves them out. A purge is only its notes' deletes in the model: whatever else the
 // database writes under the purge's stamp (a tombstone for a row that hung on the note: issue #2528, W24) is no write in the model, and shows as a difference.
 //
@@ -24,7 +24,7 @@
 
 import { canonical } from "../../spine/stampedMerge/unit.js";
 import { type Cell, type Json, type Stamp, type Unit, cellGeneration, ruleOfField, stampKey } from "../../spine/stampedMerge/unit.js";
-import { type Store, DISMISSED, STAR, addressKey, parseAddress, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, pending, rescue, rowKeys, rowLife, rowOf, writeField } from "../../spine/stampedMerge/store.js";
+import { type Store, DISMISSED, STAR, addressKey, parseAddress, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, pending, rescue, rowKeys, rowLife, rowOf, writeField, writeRemade, type UnitAddress } from "../../spine/stampedMerge/store.js";
 import { generationOf, isAlive, lifeOfRow } from "../../spine/stampedMerge/life.js";
 import { loadLocal } from "../../spine/stampedMerge/dbRows.js";
 import { unendedOfRow } from "../../spine/stampedMerge/dbRescue.js";
@@ -148,6 +148,13 @@ export function applyLocalStep(model: Store, rows: ReadonlyMap<string, RawRow>, 
   const writes: LocalWrite[] = [];
   const mine = (c: Cell) => c.stamp.origin === origin && c.stamp.seq > before;
   const bare = (s: Stamp): Stamp => ({ origin: s.origin, seq: s.seq, wall: s.wall, counter: s.counter, author: s.author, device: s.device });
+  /** The hanging rows a write of this step makes again over their removal, `<the row's `*` unit> <stamp>`: that unit as it stood before the write. */
+  const remade = new Map<string, Unit>();
+  /** A write of a unit of a hanging row whose `*` unit is `star`: the values of a row made again are written over its removal. */
+  const unitWrite = (s: Store, star: UnitAddress, a: UnitAddress, stamp: Stamp, value: Json): Store => {
+    const removed = remade.get(`${star.field} ${stampKey(stamp)}`);
+    return removed ? writeRemade(s, a, bare(stamp), value, removed) : writeField(s, a, bare(stamp), { value });
+  };
   const change = (c: Cell): { value: Json } | { deleted: true } => (c.deleted ? { deleted: true } : { value: c.value as Json });
   for (const r of rows.values()) {
     const a = { table: r.table, row: r.row };
@@ -181,13 +188,19 @@ export function applyLocalStep(model: Store, rows: ReadonlyMap<string, RawRow>, 
           writes.push({ seq: c.stamp.seq, phase: 1, apply: removeAll, what: `remove ${ch.label}/${ch.key} on ${r.row}` });
           continue;
         }
-        writes.push({ seq: c.stamp.seq, phase: 1, apply: (s) => writeField(s, f(STAR), bare(c.stamp), change(c)), what: `make ${ch.label}/${ch.key} on ${r.row}` });
+        const star = f(STAR);
+        writes.push({ seq: c.stamp.seq, phase: 1, apply: (s) => {
+          // a creation over a row that shows as removed makes it again: its values have seen only what the removals had (store.ts writeRemade)
+          if (effectiveUnit(s, star)?.[0]?.deleted) remade.set(`${star.field} ${stampKey(c.stamp)}`, s.get(addressKey(star))!);
+          return unitWrite(s, star, star, c.stamp, c.value as Json);
+        }, what: `make ${ch.label}/${ch.key} on ${r.row}` });
         chMade.add(stampKey(c.stamp));
-        for (const [n, v] of ch.creation) writes.push({ seq: c.stamp.seq, phase: 1, apply: (s) => writeField(s, f(n), bare(c.stamp), { value: v }), what: `make ${ch.label}/${ch.key} ${n}` });
+        for (const [n, v] of ch.creation) writes.push({ seq: c.stamp.seq, phase: 1, apply: (s) => unitWrite(s, star, f(n), c.stamp, v), what: `make ${ch.label}/${ch.key} ${n}` });
       }
       for (const [n, cells] of ch.own) for (const c of cells.filter(mine)) {
         if (chMade.has(stampKey(c.stamp)) && ch.creation.has(n)) continue;
-        writes.push({ seq: c.stamp.seq, phase: 1, apply: (s) => writeField(s, f(n), bare(c.stamp), change(c)), what: `write ${ch.label}/${ch.key} ${n}` });
+        const star = f(STAR), unit = f(n);
+        writes.push({ seq: c.stamp.seq, phase: 1, apply: (s) => (c.deleted ? writeField(s, unit, bare(c.stamp), change(c)) : unitWrite(s, star, unit, c.stamp, c.value as Json)), what: `write ${ch.label}/${ch.key} ${n}` });
       }
     }
   }

@@ -215,9 +215,11 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     expect(withoutHistoryLabel(fromA)).toEqual(haveOfAll(cap.summary.cut));
     expect(fromA[HISTORY_LABEL], "A's versions: held up to the cut once the history part is in").toBe(cap.summary.cut);
     expect(withoutHistoryLabel((await originsOfNode(c)).find((o) => o.origin === bId)!.have)).toEqual(withoutHistoryLabel((await originsOfNode(a)).find((o) => o.origin === bId)!.have));
-    // and a bundle from A to C right after the join carries nothing: C holds everything A holds; sending it all again stores nothing either
+    // and a bundle from A to C right after the join carries no news: C holds everything A holds (only the shortcuts at the top, which every bundle carries, and C
+    // stores nothing of them); sending it all again stores nothing either
     const bundle = await bundleFor(a, c);
-    expect(bundle.items).toEqual([]);
+    expect(bundle.items.filter((i) => !(i.kind === "row" && i.table === "note_pointers" && i.values.parent_id === null))).toEqual([]);
+    expect((await take(c, bundle)).stored, "the shortcuts at the top are held").toBe(0);
     expect((await resendAll(a, c)).stored, "a full re-send stores nothing").toBe(0);
     expect(await everyStamp(c)).toEqual(await everyStamp(a));
     // C can be a source in turn (it holds A's and B's writes)

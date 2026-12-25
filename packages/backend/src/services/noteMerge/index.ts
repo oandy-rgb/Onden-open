@@ -13,7 +13,7 @@
 // pure functions of the synced state: the versions, their edits and the heads' stamps.
 import { shownBodyOf, bodyBaseHashOf, compareStamps, shownHeadsOf, type BodyMergeFn, type BodyResolution, type Stamp, type Unit } from "../../spine/stampedMerge/index.js";
 import { sha256Hex } from "../../utils.js";
-import { commonVersion } from "../bodyLineage.js";
+import { mergeByHistory, type Unreplayable } from "../bodyLineage.js";
 import { CURRENT_BODY_MERGE_RULE, mergeBody, type BodyMerge } from "../eventLog/index.js";
 import { composeParagraphs } from "./compose.js";
 import { PARAGRAPH_MERGE_RULE, SAVE_MERGES_BY_PARAGRAPH } from "./switches.js";
@@ -54,16 +54,17 @@ export function mergeSavedText(base: string, sent: string, held: string, { by, k
 /** One head's text and the stamp of the write that made it. */
 type HeadText = { stamp: Pick<Stamp, "wall" | "counter" | "origin" | "seq">; text: string };
 
-/** What the view of `heads` (one per text) comes to with the paragraph rule, whatever rule this build runs: the merged text and the base it was merged
- *  over (`named`, the one the heads name, or the version the edit log traces them back to), or why it cannot be had, so the view is what it was before. */
+/** What the view of `heads` (one per text) comes to with the paragraph rule, whatever rule this build runs: the merged text and the version it was merged
+ *  from (`named`, the one the heads name, or the one the edit log traces them back to), or why it cannot be had, so the view is what it was before. */
 export async function mergeHeadsByParagraphs(noteId: string, heads: readonly HeadText[], named: string | null):
-  Promise<{ merge: BodyMerge; base: string } | { reason: Exclude<Awaited<ReturnType<typeof commonVersion>>, { text: string }>["reason"] | "by_lines" }> {
+  Promise<{ merge: BodyMerge; base: string } | { reason: Unreplayable | "by_lines" }> {
   const newestFirst = [...heads].sort((a, b) => compareStamps(b.stamp as Stamp, a.stamp as Stamp));
-  const traced = named !== null ? { text: named }
-    : await commonVersion(noteId, newestFirst.map((h) => ({ o: h.stamp.origin, s: h.stamp.seq, h: sha256Hex(h.text) })));
-  if (!("text" in traced)) return { reason: traced.reason };
-  const merge = composeParagraphs(traced.text, newestFirst.map((h) => ({ writer: h.stamp, text: h.text })));
-  return merge ? { merge, base: traced.text } : { reason: "by_lines" };
+  if (named !== null) {
+    const merge = composeParagraphs(named, newestFirst.map((h) => ({ writer: h.stamp, text: h.text })));
+    return merge ? { merge, base: named } : { reason: "by_lines" };
+  }
+  const writes = newestFirst.map((h) => ({ o: h.stamp.origin, s: h.stamp.seq, h: sha256Hex(h.text), wall: h.stamp.wall, counter: h.stamp.counter }));
+  return mergeByHistory(noteId, writes, composeParagraphs);
 }
 
 const byLines: BodyMergeFn = (base, incoming, current) => {

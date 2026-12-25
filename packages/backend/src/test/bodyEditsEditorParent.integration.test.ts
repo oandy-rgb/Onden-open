@@ -87,12 +87,14 @@ describe.skipIf(!isTestDatabase())("the editor's save names its base version (ba
       // C made on the second A
       await world.call("PATCH", `/api/nodes/${id}`, { markdown: "AC", base_markdown: "A", based_on_version: secondA });
       expect((await editsOf(id)).at(-1)).toMatchObject({ parent_by: "editor", parent_keys: [secondKey] });
+      const ac = (await editsOf(id)).at(-1)!.version_key;
       // a device that loaded the first A, was offline, and saves now: the text alone would pick the second A
       await world.call("PATCH", `/api/nodes/${id}`, { markdown: "AD", base_markdown: "A", based_on_version: reference(id, firstA) });
-      expect((await editsOf(id)).at(-1), "the version the writer named, not the newest one holding \"A\"").toMatchObject({ parent_by: "editor", parent_keys: [firstA] });
+      expect((await editsOf(id)).at(-1), "the version the writer named, not the newest one holding \"A\"").toMatchObject({ parent_by: "editor", parent_keys: [firstA, ac] }); // then what the server merged it with
+      const ad = (await editsOf(id)).at(-1)!.version_key;
       // the same save without the name is found by the text (the newest "A": the second)
       await world.call("PATCH", `/api/nodes/${id}`, { markdown: "AE", base_markdown: "A" });
-      expect((await editsOf(id)).at(-1)).toMatchObject({ parent_by: "hash", parent_keys: [secondKey] });
+      expect((await editsOf(id)).at(-1)).toMatchObject({ parent_by: "hash", parent_keys: [secondKey, ad] });
       expect(await countBodyEditMisses()).toBe(0);
     });
   }, 120_000);

@@ -46,7 +46,7 @@ import { withActorReadSnapshot } from "./actorReadSnapshot.js";
 import { snapshotScopeFor } from "./readPolicy.js";
 import { SNAPSHOT_SPECS } from "../spine/snapshotTables.js";
 import { computeSnapshotDigest, snapshotRows, readRefsChunk, readRowChunk, readStampsOf, readTombstoneChunk, type SnapshotItem, type StampedPage, type TableDigest, type WireStamp } from "../spine/snapshotSql.js";
-import { liveBodyBases, planHistory, readHistoryItems, sentHistoryDigests, type HistoryDigests, type HistoryItem, type HistoryPage } from "../spine/historyLayer.js";
+import { liveBodyBases, planHistory, readHistoryItems, seenParentsOf, sentHistoryDigests, type HistoryDigests, type HistoryItem, type HistoryPage } from "../spine/historyLayer.js";
 import type { ActorCtx } from "../types.js";
 
 /** A page holds about this many bytes before it is closed (before compression; a single row is never split). */
@@ -291,7 +291,9 @@ export async function readHistoryPages(
     const flush = async () => {
       if (items.length === 0) return;
       pages += 1;
-      const page: HistoryPage = { layer, dataShape: SYNC_DATA_SHAPE_VERSION, page: pages, cut: options.cut, source: node, former, brought, sealing, workspaceId, inkBytes: plan.inkBytes, textOnly, items };
+      const seenParents = await seenParentsOf(items);
+      const page: HistoryPage = { layer, dataShape: SYNC_DATA_SHAPE_VERSION, page: pages, cut: options.cut, source: node, former, brought, sealing, workspaceId, inkBytes: plan.inkBytes, textOnly, items,
+        ...(seenParents.length ? { seenParents } : {}) };
       items = []; bytes = 0;
       await emit(page);
     };

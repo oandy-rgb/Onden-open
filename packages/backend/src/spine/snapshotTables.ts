@@ -43,7 +43,7 @@ export const wholeWorkspace = (): Scope => ({
 type StampDef = { label: string; rowKey: string; when?: string };
 
 type Entry = {
-  pk: string[]; order: string[]; where: string; /** Rows of the table that NEVER leave this node (see `stampMayLeaveSql`): the classification says which in syncClasses.json (`neverLeaves`), this is how to tell. */ neverLeaves?: string;
+  pk: string[]; order: string[]; where: string; /** Rows every change bundle carries, whatever the receiver holds: SnapshotSpec.everyBundle. */ everyBundle?: string; /** Rows of the table that NEVER leave this node (see `stampMayLeaveSql`): the classification says which in syncClasses.json (`neverLeaves`), this is how to tell. */ neverLeaves?: string;
   exclude?: string[]; placeholders?: Record<string, string>;
   override?: Record<string, string>; deferred?: string[]; stamps?: StampDef[]; note?: string;
   /** Columns derived on each node and how a check of "the same" compares them: DERIVED_PER_NODE_COLUMNS below. */ derived?: Record<string, DerivedHow>;
@@ -56,6 +56,11 @@ export type SnapshotSpec = {
   /** SQL expressions over `t` that order rows (text, compared bytewise). */
   order: string[];
   where(s: Scope): string;
+  /** SQL over `t`: rows (of those `where` lets the reader have) that EVERY change bundle carries, whatever the receiver says it holds. For rows whose senders once left
+   *  them out while the receiver's number went past them: note_pointers at the top, which no node below data shape 42 sent (issue #2615). So the first exchange after the
+   *  update brings them, also through a relay and to a device that joined from an older copy; a receiver that holds one stores nothing. Not a lower `have`: a centre
+   *  refuses a device that asks below its join (`peer_assumption_full_resend`). */
+  everyBundle?: string;
   /** SQL over `t` for the rows that never leave this node (already left out of `where`); see `stampMayLeaveSql`. */
   neverLeaves?: string;
   exclude?: string[];
@@ -120,12 +125,19 @@ export function comparedSql(how: DerivedHow | undefined, expr: string): string |
 /** The tables a snapshot carries: snapshotTables.json, and the test-only label of a label carried later after them where its exact variable is set (spine/lateTestLabel.ts). */
 const ENTRIES: [string, Entry][] = [...Object.entries(data as unknown as Record<string, Entry>), ...(lateTestLabelOn() ? [[LATE_TEST_LABEL, LATE_TEST_SNAPSHOT_ENTRY] as [string, Entry]] : [])];
 export const SNAPSHOT_SPECS: SnapshotSpec[] = ENTRIES.filter(([table]) => !table.startsWith("$")).map(([table, e]) => ({
-  table, pk: e.pk, order: e.order, where: (s) => e.neverLeaves ? `(${fill(e.where, s)}) AND NOT (${e.neverLeaves})` : fill(e.where, s), neverLeaves: e.neverLeaves, exclude: e.exclude, placeholders: e.placeholders, deferred: e.deferred, stamps: e.stamps,
+  table, pk: e.pk, order: e.order, where: (s) => e.neverLeaves ? `(${fill(e.where, s)}) AND NOT (${e.neverLeaves})` : fill(e.where, s), neverLeaves: e.neverLeaves, everyBundle: e.everyBundle, exclude: e.exclude, placeholders: e.placeholders, deferred: e.deferred, stamps: e.stamps,
   override: e.override ? (s) => Object.fromEntries(Object.entries(e.override!).map(([c, sql]) => [c, fill(sql, s)])) : undefined,
 }));
 for (const spec of SNAPSHOT_SPECS) for (const d of spec.stamps ?? []) if (RETIRED_STAMP_LABELS.includes(d.label)) throw new Error(`snapshotTables.json: ${spec.table} lists the retired stamp label ${d.label}`);
 
 export const snapshotSpec = (table: string): SnapshotSpec | undefined => SNAPSHOT_SPECS.find((s) => s.table === table);
+
+/** SQL that selects the row keys, as their stamps are filed, of the rows of `table` that every change bundle carries (SnapshotSpec.everyBundle); null: the table
+ *  has none. `$1` is the workspace id. */
+export function everyBundleKeysSql(table: string): string | null {
+  const spec = snapshotSpec(table);
+  return spec?.everyBundle ? `SELECT ${spec.stamps![0]!.rowKey} FROM "${table}" t WHERE t.workspace_id = $1 AND (${spec.everyBundle})` : null;
+}
 
 /** A reference of a table's `where` to the note, space or person a row hangs on, through one column of the row itself (`{node:t.c}`, `{space:t.c}`, `{person:t.c}`). */
 type ScopeRef = { kind: "node" | "space" | "person"; column: string };

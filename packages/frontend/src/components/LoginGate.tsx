@@ -50,6 +50,15 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
   };
 
   const signedOut = sessionError?.status === 401;
+  // The server has said nobody is signed in. The sign-in form that answer opened stays until there is a session: checking
+  // again (on coming back to the tab) is "pending" once more, and may fail, and unmounting the form would empty it.
+  const answeredNobody = !session && !isPending && (!sessionError || signedOut);
+  const nobodyRef = useRef(false);
+  useEffect(() => {
+    if (answeredNobody) nobodyRef.current = true;
+    else if (session) nobodyRef.current = false;
+  }, [answeredNobody, session]);
+  const signInOpen = answeredNobody || (!session && nobodyRef.current);
   const verifiedUserId = session && !signedOut ? session.user.id : null;
   useEffect(() => {
     if (verifiedUserId) rememberVerifiedAccount(verifiedUserId, getApiBase());
@@ -62,7 +71,7 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
   // A recheck in flight (pending, no error yet) keeps an already-opened offline
   // workspace mounted; an initial check never shows local data early.
   const openedOffline = useRef<string | null>(null);
-  const offlineUserId = session || signedOut ? null
+  const offlineUserId = session || signedOut || signInOpen ? null
     : sessionError ? verifiedAccountFor(getApiBase())
     : isPending ? openedOffline.current : null;
   useEffect(() => { openedOffline.current = offlineUserId; }, [offlineUserId]);
@@ -86,7 +95,7 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
     );
   }
   if (offlineUserId && !retrying) return <AccountSessionBoundary userId={offlineUserId}>{children}</AccountSessionBoundary>;
-  if (retrying || retryFailed || (sessionError && !signedOut)) {
+  if (retrying || retryFailed || (sessionError && !signedOut && !signInOpen)) {
     return (
       <div className="login-gate">
         <section className="login-card login-connection" aria-labelledby={connectionTitleId}>
@@ -106,7 +115,7 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
     );
   }
   const loadingView = <BootWatchdog><div className="login-loading" role="status">{t("Loading…")}</div></BootWatchdog>;
-  if (isPending) return loadingView;
+  if (isPending && !signInOpen) return loadingView;
 
   return (
     <Suspense fallback={loadingView}>

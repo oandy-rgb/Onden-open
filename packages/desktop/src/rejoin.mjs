@@ -20,16 +20,13 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { writeFileDurable } from "./safeUpdate.mjs";
+import { timeStamp, writeFileDurable } from "./durableWrite.mjs";
 
 /** 後端寫的要求（packages/backend/src/services/peerRejoin.ts REJOIN_ASKED）。 */
 export const REJOIN_ASKED = "rejoin-asked.json";
 /** 使用者離開了、下次開啟要清空這台的標記。 */
 export const REJOIN_MARKER = "rejoin-requested.json";
 const PREFIX = "before-rejoin-";
-
-/** @param {Date} date */
-const timeStamp = (date) => date.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
 
 /**
  * 外殼問完之後：leave＝視窗關了，記下要清空；否則把要求丟掉。沒有要求什麼都不做。

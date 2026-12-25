@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { defaultDesign, defaultDesignV2, validateDesign, walkHome, type PuckComponentData, type PuckData, type SiteDesignV2 } from "@onden/site";
 import {
-  designForSave, designFromChrome, findComponent, homeComponentIds, insertAfter, isDesignChrome, nestingViolation,
+  designForSave, designFromChrome, findComponent, homeComponentIds, insertAfter, nestingViolation,
   removeComponent, updateProps,
 } from "./designModel";
 
@@ -29,7 +29,6 @@ describe("designFromChrome", () => {
     const chrome = { ...defaultDesignV2({ homeNoteId: "home" }), rev: "rev-7" };
     const { design, saved } = designFromChrome(chrome, { homeNoteId: "home" });
     expect(saved).toBe(true);
-    expect(isDesignChrome(chrome)).toBe(true);
     expect(design.rev).toBe("rev-7");
     expect(design.home.content[0]!.type).toBe("cover");
   });

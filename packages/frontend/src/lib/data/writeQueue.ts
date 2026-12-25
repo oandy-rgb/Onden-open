@@ -14,7 +14,8 @@ import { classifyWriteFailure, sendFailureReason, WriteStorageError, writeFailur
 import { onProtocolBlockChange } from "../protocolGate";
 import { refusedWriteOwed, refusedWriteStep, storageStep } from "./storageSteps";
 import { patchedBody, wholeBody, wholeFitsRequest, isPatchBaseUnknown } from "./patchedBody";
-import { rememberUnconfirmedWrite, confirmRecoveredWrite, preserveRejectedWrite, preserveDirectRejection, keepsRefusal, getRecoveryWrites, removeRecoveryWrite, adoptable, withoutRefusedBase, settleAcceptedSave } from "./writeRecovery";
+import { rememberUnconfirmedWrite, confirmRecoveredWrite, preserveRejectedWrite, preserveDirectRejection, keepsRefusal, getRecoveryWrites, removeRecoveryWrite, adoptable, withoutRefusedBase, settleAcceptedSave, keepRefusedBase } from "./writeRecovery";
+import { handedAt } from "../saveOrder";
 import { PREFS, getPref, prefsAvailable } from "../prefs";
 import { onAppResume } from "../appResume";
 import type { SavedTasks } from "@onden/contract";
@@ -225,6 +226,7 @@ async function adoptUnconfirmedWrites(): Promise<void> {
     const key = write.idemKey!;
     const row = queued.find((one) => one.idem_key === key);
     if (!row) {
+      handedAt(key, write.handed_at);
       try { await enqueue({ method: write.method, path: write.path, body: write.body, idemKey: key }); }
       catch { return; /* enqueue has put it back in recovery for this page life */ }
     } else if (write.method !== "POST" && row.body !== write.body) {
@@ -325,6 +327,7 @@ export function noteWriteStarted(): void { writeEpoch += 1; }
 export function recordWrite(request: WriteRequest & { idemKey: string }, { keptRow = false } = {}): Promise<boolean> {
   // From this call until the server answers, what the write acts on is not what the server holds (readStatus.ts).
   noteUnconfirmed(request);
+  handedAt(request.idemKey); // stamped here, at the hand-over: the row, and any refusal of it, say this moment
   // A page whose writes count on this device has no queue to record in: its backend's answer is the record (sendHere).
   if (hostCan("deviceSync")) return Promise.resolve(false);
   const held = startSendingHere(request.idemKey);
@@ -459,12 +462,12 @@ async function sendRecorded<T>(request: WriteRequest, idemKey: string, durable: 
       // tick can beat the response — and extend it once the write lands.
       noteLocalWrite();
       // Read now, after the saves before it in the lane were answered: a refusal among them changes its base.
-      const sent = withoutRefusedBase(request);
+      const sent = withoutRefusedBase({ ...request, idemKey });
       const value = await sendWithDeadline<T>(request.path, {
         ...request.init, method: request.method, body: sent.body ?? undefined, headers,
       });
       noteLocalWrite();
-      await settleAcceptedSave(request, value);
+      await settleAcceptedSave({ ...request, idemKey }, value);
       // Sent: a row left behind (this removal failed) only sends the key again, and the server answers it again.
       if (own) await clearPendingWrite(own.id, own.idem_key).catch(() => {});
       settleUnconfirmed(idemKey);
@@ -709,6 +712,7 @@ async function drain(): Promise<void> {
           } else {
             // Nothing the user typed (duplicate, move, delete…): there is no
             // input to recover, so the refusal is one plain message.
+            keepRefusedBase(write, writeFailureMessage(error));
             await clearPendingWrite(write.id, write.idem_key);
             replayRejectionRevision++;
             addToast(writeFailureMessage(error), "error");

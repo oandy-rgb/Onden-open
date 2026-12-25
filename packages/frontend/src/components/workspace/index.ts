@@ -11,4 +11,4 @@ export const loadWorkspaceContextMenu = () => import("./WorkspaceContextMenu");
 // The ⌘K palette and its engine load when it first opens (WorkspaceOverlays; lib/offlineWarmup.ts fetches them ahead).
 export const loadPaletteHost = () => import("./PaletteHost");
 export { default as WorkspaceOverlays } from "./WorkspaceOverlays";
-export { useWorkspaceChunks, useOfflineWarmup } from "./bootHooks";
+export { useWorkspaceChunks, useOfflineWarmup, confirmBuildRuns } from "./bootHooks";

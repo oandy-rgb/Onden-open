@@ -45,8 +45,8 @@ const KEPT: Record<string, string> = {
 type Role = "writer" | "capture" | "writers" | "writersFor" | "data" | "makeFn";
 /** Exported names of lib/data that start a chain, and what each is. */
 const DATA_EXPORTS: Record<string, Role> = { noteWriter: "writer", canvasWriter: "writer", captureWriter: "capture", writersFor: "writersFor" };
-/** The method on each that makes a note. */
-const MAKE_METHOD: Partial<Record<Role, string>> = { writer: "create", capture: "bookmark" };
+/** The methods on each that make a note. */
+const MAKE_METHODS: Partial<Record<Role, string[]>> = { writer: ["create", "ensureDerived"], capture: ["bookmark"] };
 /** Writers of `writersFor(...)` that make notes (the others write tags, tasks, …). */
 const WRITERS_THAT_MAKE = new Set(["note"]);
 const RAW_CREATE = "createNodeRaw";
@@ -67,7 +67,7 @@ export function lowLevelCreates(path: string, source: string): number[] {
       const holder = roleOf(e.expression);
       if (holder === "data") return DATA_EXPORTS[e.name.text];
       if (holder === "writers" && WRITERS_THAT_MAKE.has(e.name.text)) return "writer";
-      if (holder && MAKE_METHOD[holder] === e.name.text) return "makeFn";
+      if (holder && MAKE_METHODS[holder]?.includes(e.name.text)) return "makeFn";
       return undefined;
     }
     if (ts.isCallExpression(e)) {
@@ -88,7 +88,7 @@ export function lowLevelCreates(path: string, source: string): number[] {
     for (const el of name.elements) {
       const key = el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName.text : ts.isIdentifier(el.name) ? el.name.text : undefined;
       if (!key) continue;
-      const inner = role === "data" ? DATA_EXPORTS[key] : role === "writers" && WRITERS_THAT_MAKE.has(key) ? "writer" : MAKE_METHOD[role] === key ? "makeFn" : undefined;
+      const inner = role === "data" ? DATA_EXPORTS[key] : role === "writers" && WRITERS_THAT_MAKE.has(key) ? "writer" : MAKE_METHODS[role]?.includes(key) ? "makeFn" : undefined;
       bind(el.name, inner);
     }
   };

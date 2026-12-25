@@ -17,7 +17,7 @@
   "src/modules/rss/opml.test.ts": 1,
   "src/modules/rss/sanitize.test.ts": 1,
   "src/modules/rss/voice.test.ts": 1,
-  "src/modules/website/publishing/videoLimit.test.ts": 1,
+  "src/modules/website/publishing/fileLimit.test.ts": 1,
   "src/services/svgSanitize.test.ts": 1,
   "src/services/sync/bootstrapWire.test.ts": 1,
   "src/test/actorGoneLog.test.ts": 1,

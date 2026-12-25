@@ -118,3 +118,21 @@ describe("local backup import commit", () => {
     saved.close();
   });
 });
+
+describe("local search within some notes", () => {
+  it("narrows before the row limit, so a note ranked past it is still found", async () => {
+    const SQL = await initSqlJs();
+    const db = new SQL.Database();
+    prepareLocalDatabase(db);
+    db.run("INSERT INTO workspace (id, name, slug) VALUES ('w', 'Test', 'test')");
+    const add = (id: string, title: string) =>
+      db.run("INSERT INTO nodes (id, source_type, node_type, title, slug, markdown) VALUES (?, 'local', 'note', ?, ?, '')", [id, title, id]);
+    for (let i = 0; i < 60; i++) add(`n${i}`, `meeting ${i}`);
+    add("tagged", "notes of the meeting");
+    const bytes = db.export().buffer as ArrayBuffer;
+    db.close();
+    expect((await rpc("importDatabase", bytes)).ok).toBe(true);
+    expect((await rpc("searchNodes", "meeting", ["tagged"])).result).toMatchObject([{ id: "tagged" }]);
+    expect((await rpc("searchNodes", "meeting")).result).toHaveLength(50);
+  });
+});

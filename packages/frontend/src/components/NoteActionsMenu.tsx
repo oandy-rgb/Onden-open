@@ -60,7 +60,8 @@ export default function NoteActionsMenu({ popover: actionMenu, phone, onClose, .
       <MenuItem keepOpen disabled={exporting} onSelect={() => { void runFileAction(() => props.onExport("markdown", { partLinks: "footnote" })); }}>{t("Markdown file (paragraph links as footnotes)")}</MenuItem>
       <MenuItem keepOpen disabled={exporting} onSelect={() => { void runFileAction(() => props.onExport("markdown", { partLinks: "obsidian" })); }}>{t("Markdown file (Obsidian compatible)")}</MenuItem>
       <MenuItem keepOpen disabled={exporting} onSelect={() => { void runFileAction(() => props.onExport("html")); }}>{t("HTML")}</MenuItem>
-      <MenuItem keepOpen disabled={exporting} onSelect={() => { void runFileAction(() => props.onExport("pdf")); }}>{t("Print / save as PDF")}</MenuItem>
+      {/* Printing closes the menu: the print window takes over, and on a phone the sheet would cover the notice that says why not. */}
+      <MenuItem disabled={exporting} onSelect={() => { void props.onExport("pdf"); }}>{t("Print / save as PDF")}</MenuItem>
       <MenuItem keepOpen disabled={exporting} onSelect={() => { void runFileAction(() => props.onExport("docx", { font: "sans" })); }}>{t("Word (sans-serif)")}</MenuItem>
       <MenuItem keepOpen disabled={exporting} onSelect={() => { void runFileAction(() => props.onExport("docx", { font: "serif" })); }}>{t("Word (serif)")}</MenuItem>
       <p className="note-actions-export-help">{t("Exports include the current text. HTML and PDF keep images as links; Word embeds them. HTML, PDF and Word need a connection.")}</p>
@@ -69,7 +70,9 @@ export default function NoteActionsMenu({ popover: actionMenu, phone, onClose, .
     </>
   );
 
-  const statsBlock = props.stats && <Suspense fallback={null}><NoteStatsBlock nodeId={props.stats.nodeId} body={props.stats.body} createdAt={props.stats.createdAt} /></Suspense>;
+  // Its two lines are held while it loads, so the menu (or sheet) does not grow under the finger when they arrive.
+  const statsSpace = <div className="note-actions-stats" aria-hidden="true"><span className="note-actions-stats-main">{"\u00a0"}</span><span className="note-actions-stats-sub">{"\u00a0"}</span></div>;
+  const statsBlock = props.stats && <Suspense fallback={statsSpace}><NoteStatsBlock nodeId={props.stats.nodeId} body={props.stats.body} createdAt={props.stats.createdAt} /></Suspense>;
   const phoneEditor = props.phoneEditor;
   const tiles = (
     <div className="note-sheet-tiles">

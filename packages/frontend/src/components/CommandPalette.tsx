@@ -1,7 +1,7 @@
 import type { PaletteItem } from "../lib/paletteItem";
 import { SnippetText } from "./SnippetText";
 import "./CommandPalette.css";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { FileText, Hash, LayoutDashboard, Plus, Sparkles, Zap } from "lucide-react";
 import { classNames } from "../lib/utils";
 import { t } from "../lib/i18n";
@@ -78,6 +78,14 @@ export default function CommandPalette({
   // Dismissible prefix-hint footer line — once dismissed, stays hidden (the
   // user has learned the modes). Local habit signal, degrades to shown.
   const { show: showHint, markSeen: dismissHint } = useHintOnce("palette-prefix", PREFS.paletteHintDismissed);
+
+  // While a search runs the results are replaced by one line: the list keeps the height it had, so the card does not
+  // shrink and grow again under one keystroke.
+  const listRef = useRef<HTMLDivElement>(null);
+  const listHeight = useRef(0);
+  useLayoutEffect(() => {
+    if (!searching && listRef.current) listHeight.current = listRef.current.offsetHeight;
+  });
 
   if (!open) return null;
 
@@ -157,7 +165,8 @@ export default function CommandPalette({
           />
           <CloseButton disabled={busy} onClick={onClose} />
         </div>
-        <div className="palette-list" aria-busy={searching || busy}>
+        <div ref={listRef} className="palette-list" aria-busy={searching || busy}
+          style={searching && listHeight.current ? { "--palette-held-height": `${listHeight.current}px` } as CSSProperties : undefined}>
           {busy && <EmptyState size="inline" as="div" role="status" title={t("Working…")} />}
           {actionFailed && <FieldError>{t("The action did not finish. Your query is still here.")}</FieldError>}
           {searching && <EmptyState size="inline" as="div" className="palette-searching" title={t("Searching…")} />}

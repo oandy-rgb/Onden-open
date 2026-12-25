@@ -7,7 +7,7 @@ import { NOT_SYSTEM_NODE_SQL } from "../spine/reservedNodes.js";
 import type { ActorCtx } from "../types.js";
 import { parseSearchQuery, queryTerms, snippetAround, type Snippet } from "@onden/markdown";
 import { findPdfLine } from "@onden/markdown/note-pages";
-import { parseTextQuery, textSearchEngine } from "./textSearch.js";
+import { textSearchEngine } from "./textSearch.js";
 import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js";
 import { pdfLinesOf, pdfTextPlain } from "./pdfText.js";
 import { readableBy, regionQuotesOf } from "./regionQuotes.js";
@@ -15,7 +15,7 @@ import { db, numberedSql } from "../dbKysely.js";
 import { escapeLike } from "../utils.js";
 import { sql as kysql } from "kysely";
 import { liveNodeSql } from "../spine/nodeSql.js";
-import { PLACE_ATTR } from "@onden/markdown/contract";
+import { PLACE_ATTR, parseTextQuery } from "@onden/markdown/contract";
 import { sqlLocalDay } from "../localDay.js";
 import { LISTED_NODE_SQL } from "../spine/reservedNodes.js";
 // Node search extracted from routes/nodes.ts. Parses the query DSL

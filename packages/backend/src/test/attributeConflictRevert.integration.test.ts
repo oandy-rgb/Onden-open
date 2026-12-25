@@ -9,7 +9,7 @@
 
 import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { q, getWorkspaceId } from "../db.js";
+import { q, getWorkspaceId, event } from "../db.js";
 import { seedQ } from "./helpers/seedQ.js";
 
 const DB = process.env.DATABASE_URL ?? "";
@@ -253,6 +253,28 @@ describe.skipIf(!isTestDb)("attribute conflicts: recorded and reverted by type (
     await put(nodeId, "status", { value: "from-the-old-screen", client_updated_at: new Date(Date.now() - 1000).toISOString() });
     const [record] = await conflicts(nodeId);
     expect(record!.payload).toMatchObject({ key: "status", incoming_value: "from-the-old-screen", overridden_value: "from-the-body" });
+  });
+
+  it("text the app read from a PDF is stored, and never recorded as a conflict", async () => {
+    const nodeId = await newNote();
+    const pages = { pdf_text: ['{"p1":"one"}', '{"p1":"one","p2":"two"}'], pdf_lines: ["{}", '{"p1":{"source":"pdf","lines":[]}}'], status: ["draft", "done"] };
+    for (const [key, [first, later]] of Object.entries(pages)) {
+      await put(nodeId, key, { value: first, value_type: "text" });
+      await put(nodeId, key, { value: later, value_type: "text", client_updated_at: LONG_AGO });
+      expect((await stored(nodeId, key)).value).toBe(later);
+    }
+    expect((await conflicts(nodeId)).map((c) => c.payload.key)).toEqual(["status"]);
+  });
+
+  it("older conflicts over PDF text do not push a real one off the page", async () => {
+    const nodeId = await newNote();
+    await put(nodeId, "status", { value: "draft", value_type: "text" });
+    await put(nodeId, "status", { value: "done", value_type: "text", client_updated_at: LONG_AGO });
+    const wsId = await getWorkspaceId();
+    for (const key of ["pdf_lines", "pdf_text"]) await event(wsId, "ATTRIBUTE_CONFLICT", "node", nodeId, { key }, "system", "system");
+    const res = await req(`/api/events?event_type=ATTRIBUTE_CONFLICT&target_id=${nodeId}&limit=2`);
+    const { events } = (await res.json()) as { events: Array<{ payload: { key: string } }> };
+    expect(events.map((e) => e.payload.key)).toEqual(["status"]);
   });
 
   it("an event that is not an attribute conflict is not found", async () => {

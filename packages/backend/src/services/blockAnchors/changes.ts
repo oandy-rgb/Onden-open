@@ -10,16 +10,33 @@
 import { ChangeSet, Text } from "@codemirror/state";
 import { changedStretches } from "@onden/markdown/contract";
 import { diffArrays, diffChars } from "diff";
+import type { CarriedAnchor } from "./mapping.js";
 
 /** What an editor save says about how the text changed (PATCH `body_change`): its ChangeSet, unverified,
- *  and which device made the edit (recorded on the anchor events, proposal §3.1). */
-export type EditorBodyChange = { changes: unknown; device: string | null };
+ *  which device made the edit (recorded on the anchor events, proposal §3.1), and where it says it moved anchors to
+ *  (`carried_anchors`, a hint: mapping.ts decides what to believe). */
+export type EditorBodyChange = { changes: unknown; device: string | null; carried?: CarriedAnchor[] };
 
 /** The request's `body_change`, or undefined when absent or not shaped like one. */
 export function readEditorBodyChange(raw: unknown): EditorBodyChange | undefined {
   if (typeof raw !== "object" || raw === null || !("changes" in raw)) return undefined;
   const device = (raw as { device?: unknown }).device;
-  return { changes: (raw as { changes: unknown }).changes, device: typeof device === "string" && device.length > 0 && device.length <= 64 ? device : null };
+  const carried = readCarried((raw as { carried_anchors?: unknown }).carried_anchors);
+  return {
+    changes: (raw as { changes: unknown }).changes, device: typeof device === "string" && device.length > 0 && device.length <= 64 ? device : null,
+    ...(carried.length > 0 ? { carried } : {}),
+  };
+}
+
+/** A list longer than this is not read at all. */
+const CARRIED_MAX = 1000;
+
+function readCarried(raw: unknown): CarriedAnchor[] {
+  if (!Array.isArray(raw) || raw.length > CARRIED_MAX) return [];
+  return raw.flatMap((entry: unknown) => {
+    const { id, from, to } = (entry ?? {}) as { id?: unknown; from?: unknown; to?: unknown };
+    return typeof id === "string" && Number.isInteger(from) && Number.isInteger(to) ? [{ id, from: from as number, to: to as number }] : [];
+  });
 }
 
 type Op = { from: number; to: number; insert: string };

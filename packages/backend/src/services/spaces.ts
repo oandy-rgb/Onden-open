@@ -9,11 +9,11 @@
 // itself lives in spaceScope.ts.
 
 import { q } from "../db.js";
-import { db } from "../dbKysely.js";
+import { db, numberedSql } from "../dbKysely.js";
 import { relinkTarget } from "./nodes.js";
 import { syncWikilinkEdges } from "./wikilinkEdges.js";
 import { settleSlugs } from "../spine/noteSlugs.js";
-import { canReadNode } from "./readPolicy.js";
+import { canReadNode, readableSpaceScopeSql } from "./readPolicy.js";
 import { canWriteSomewhere, spaceReadableNodeIds, spaceScopeSql } from "../spine/spaceScope.js";
 import { hasTaskRefSql } from "../spine/taskIdentity.js";
 import { spaceAccess, writableSpaceIds, type StoredSpacePermission } from "../spine/spaceAccess.js";
@@ -241,11 +241,19 @@ export async function previewMove(authenticated: ActorCtx, workspaceId: string, 
   const [fromMembers, toMembers] = [await members(from.id), await members(to.id)];
   const fromIds = new Set(fromMembers.map((m) => m.id));
   const toIds = new Set(toMembers.map((m) => m.id));
+  const ids = await movingIds(workspaceId, nodeId, null);
+  // A title is told only of a note the caller may read; trashed ones go along, so they are not left out.
+  const params: unknown[] = [];
+  const scope = readableSpaceScopeSql(actor, "n", params);
+  const told = await db.selectFrom("content_nodes as n").select(["n.id", "n.title", "n.deleted_at"])
+    .where("n.workspace_id", "=", workspaceId).where("n.id", "in", ids).where(numberedSql<boolean>(scope, params)).execute();
+  const titles = new Map(told.map((n) => [n.id, { title: n.title, trashed: n.deleted_at !== null }]));
   return {
     node_id: nodeId,
     from: { id: from.id, name: from.name, kind: from.kind },
     to: { id: to.id, name: to.name, kind: to.kind },
-    notes: (await movingIds(workspaceId, nodeId, null)).length,
+    notes: ids.length,
+    moved: ids.map((id) => ({ id, ...(titles.get(id) ?? { title: "", trashed: false }) })),
     gain: toMembers.filter((m) => !fromIds.has(m.id)).map(({ id, name, type }) => ({ id, name, type })),
     lose: fromMembers.filter((m) => !toIds.has(m.id)).map(({ id, name, type }) => ({ id, name, type })),
     membership_epoch: await membershipEpoch(workspaceId),
@@ -462,10 +470,12 @@ export async function createSharedSpace(authenticated: ActorCtx, workspaceId: st
         const r = await q<{ id: string }>(
           `INSERT INTO spaces (id, workspace_id, name, kind, capabilities)
            VALUES (COALESCE($3::uuid, gen_random_uuid()), $1, $2, 'shared', '{"publish": false, "external_ai": false, "backup": true, "shared_seen": false}'::jsonb)
+           ON CONFLICT (id) DO NOTHING
            RETURNING id::text`,
           [workspaceId, name, opts.id ?? null],
         );
-        spaceId = r.rows[0]!.id;
+        if (!r.rows[0]) throw new SpaceMoveError(409, "already_exists", "a space with this id already exists");
+        spaceId = r.rows[0].id;
         // The owner reads a shared space only as a member (decision 8): the one
         // who creates it starts in it.
         await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2::uuid, 'edit')`, [spaceId, actor.id]);

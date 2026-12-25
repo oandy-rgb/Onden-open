@@ -2917,6 +2917,13 @@
           }
         ],
         "membership_epoch": "string",
+        "moved": [
+          {
+            "id": "string",
+            "title": "string",
+            "trashed": "boolean"
+          }
+        ],
         "node_id": "string",
         "notes": "number",
         "to": {

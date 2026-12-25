@@ -82,4 +82,16 @@ describe("search by meaning in the one note search", () => {
     await reads.notes.search("cats");
     expect(apiMock).not.toHaveBeenCalled();
   });
+
+  it("a meaning search that is slow does not hold the exact matches back", async () => {
+    workspace(["semantic"]);
+    apiMock.mockImplementation((path: string) => path.startsWith("/api/semantic/search") ? new Promise(() => {}) : Promise.resolve([exactRow]));
+    vi.useFakeTimers();
+    try {
+      let rows: unknown = null;
+      void reads.notes.search("cats").then((out) => { rows = out.rows; });
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(rows).toEqual([exactRow]);
+    } finally { vi.useRealTimers(); }
+  });
 });

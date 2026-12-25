@@ -286,7 +286,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
 
 ## 輸入法（IME）組字測試
 
-手機面板的鍵盤升降另由 `run-all.mjs` 的 `phonePanelMotion.mjs` 和 `phoneAiPanel.mjs` 驗證。用一般動畫逐幀量面板、輸入框與筆記的位置，檢查額外移動、最大單幀位移、焦點與復位。鍵盤要模擬兩種：只有可視區變矮（iOS），和整個視窗變矮（Android，`windowKeyboard`）；只測前一種時，Android 上面板先衝到頂端再掉兩次沒有被抓到（2026-12-25）。這是 Chromium 模擬可視區高度，不能取代實機組字及鍵盤平移測試。
+手機面板的鍵盤升降另由 `run-all.mjs` 的 `phonePanelMotion.mjs` 和 `phoneAiPanel.mjs` 驗證。用一般動畫逐幀量面板、輸入框與筆記的位置，檢查額外移動、最大單幀位移、焦點與復位。鍵盤要模擬兩種：只有可視區變矮（iOS），和整個視窗變矮（Android，`windowKeyboard`）；只測前一種時，Android 上面板先衝到頂端再掉兩次沒有被抓到（2026-12-25）。這是 Chromium 模擬可視區高度，不能取代實機組字及鍵盤平移測試。手機上其他的面板由同一輪的 `phoneEveryPanel.mjs` 逐幀檢查（一個動作只動一次、減少動態時不閃錯位置；本機 4 核約 2 分 20 秒）：新的面板加進它的清單。
 
 使用者主要用注音／拼音，輸入法的錯是資料錯（多字、少字、殘留拉丁字母、組字中被送出）。
 改編輯器或任何文字輸入元件（輸入框、標題、標籤輸入、重新命名、搜尋、⌘K、快速捕捉、補全選單、白板卡片、屬性欄位）的 PR，這三組**必跑**：

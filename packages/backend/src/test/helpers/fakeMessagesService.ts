@@ -3,7 +3,8 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-export type FakeRequest = { path: string; body: any };
+/** `dropped`: the caller closed the connection before the reply was sent (an aborted request). */
+export type FakeRequest = { path: string; body: any; dropped: boolean };
 export type Reply = Record<string, unknown>;
 
 export const usage = (input = 10, output = 5) => ({ input_tokens: input, output_tokens: output, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 });
@@ -37,7 +38,9 @@ export async function startFakeMessagesService() {
         return;
       }
       const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
-      requests.push({ path: url, body });
+      const request: FakeRequest = { path: url, body, dropped: false };
+      requests.push(request);
+      res.on("close", () => { if (!res.writableFinished) request.dropped = true; });
       const reply = await (state.script.shift() ?? state.fallback)?.(body);
       if (!reply) { res.statusCode = 500; res.end(JSON.stringify({ type: "error", error: { type: "api_error", message: "no scripted reply" } })); return; }
       // A scripted refusal: `{ status: 400 }` answers that HTTP status with an error body.

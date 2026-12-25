@@ -1,5 +1,6 @@
 import { backupPartRefusal, ensureSentenceWording, fieldClashMessage, serverErrorMessage } from "./serverErrors";
 import { boundAccountId, matchesAccountStorageServer } from "./accountStorage";
+import { expectCopyServer } from "./copyServer";
 import { PREFS, getPref, removePref, setPref } from "./prefs";
 import { getLocale, t } from "./i18n";
 import { pageOrigin } from "./pageUrl";
@@ -172,6 +173,7 @@ export function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   headers.set(DEVICE_ID_HEADER, deviceId());
   // This device's clock now, so the server can date an edit made earlier by its age, not by this clock (backend clientClock.ts).
   headers.set(CLIENT_NOW_HEADER, String(Date.now()));
+  expectCopyServer(headers, path, init?.method);
   // Protocol gate (lib/protocolGate.ts): while this page or the server is too old for the other, no write and no sync
   // request leaves the page (sync by path: some of it is POST that only reads). Refused here, before the network, so
   // the queue keeps what it has and nothing retries against the server. Other reads go out.

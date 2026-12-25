@@ -741,7 +741,7 @@
   .cv-quickadd-input { min-height: var(--ac-tap); }
 }
 .cv-quickadd-input::placeholder { color: var(--ac-muted); }
-.cv-quickadd-input:disabled { opacity: var(--ac-opacity-disabled); }
+.cv-quickadd-input[aria-busy="true"] { opacity: var(--ac-opacity-disabled); }
 .cv-quickadd-hint {
   flex-shrink: 0;
   opacity: 0;

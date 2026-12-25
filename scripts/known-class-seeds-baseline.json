@@ -60,16 +60,6 @@
         "FINDING button-label-contrast"
       ],
       "seed": "20261023"
-    },
-    "aiSuggestionAccept: a paragraph rewritten first, all at once or in order": {
-      "file": "packages/backend/src/test/properties/aiSuggestionAccept.property.integration.test.ts",
-      "issues": [
-        3034
-      ],
-      "pins": [
-        "FINDING rewritten-paragraph-was-moved"
-      ],
-      "seed": "20261023"
     }
   }
 }

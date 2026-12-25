@@ -218,4 +218,43 @@ describe.skipIf(!isTestDb)("a shortcut at the top travels to the nodes whose ope
     }
   }, 600_000);
 
+  // Issue #3241: the row is gone and its key is the pointer's own id, so which notes it joined has to be kept for the removal to be judged.
+  it.each(["at the top", "under a note the operator reads"])("removed while its target is out of the operator's reach (%s): nothing of the removal leaves A; it arrives when the reach is back", async (place) => {
+    const peers = await threePeers(open);
+    const [a, b] = peers as unknown as [Peer, Peer, Peer];
+    const parent = place === "at the top" ? null : await makeNote(a);
+    const insert = (target: string, label: string) => onNode(a.node, () => writeAsOwner(a,
+      `INSERT INTO note_pointers (id, workspace_id, parent_id, target_id, order_key, display_prefix) VALUES ($1, $2, $3, $4, 'a0', $5)`, [randomUUID(), a.ws, parent, target, label]));
+    const idFor = (target: string) => onNode(a.node, async () => (await q<{ id: string }>(
+      `SELECT id::text FROM note_pointers WHERE workspace_id = $1 AND target_id = $2 AND parent_id IS NOT DISTINCT FROM $3`, [a.ws, target, parent])).rows[0]!.id);
+    const remove = (id: string) => onNode(a.node, () => writeAsOwner(a, `DELETE FROM note_pointers WHERE id = $1 AND workspace_id = $2`, [id, a.ws]));
+    const sentOf = async (id: string) => JSON.stringify((await bundleFor(a, b)).items).includes(id);
+
+    // never readable: no node ever got the row
+    await insert(peers.secretNote!, "never seen");
+    const never = await idFor(peers.secretNote!);
+    await remove(never);
+    expect(await stampsOn(a, never), "control: A keeps the removal").not.toEqual([]);
+    expect(await sentOf(never), "never readable").toBe(false);
+
+    // held by B, then out of reach, then removed
+    const secret = (await onNode(a.node, async () => (await q<{ space_id: string }>(`SELECT space_id::text FROM content_nodes WHERE id = $1`, [peers.secretNote])).rows[0]!)).space_id;
+    const note = await makeNote(a);
+    await insert(note, "once seen");
+    const once = await idFor(note);
+    await exchange(a, b);
+    expect((await shortcutsOn(b, [once])).length, "control: B holds it").toBe(1);
+    const moveTo = (to: string) => onNode(a.node, () => writeAsOwner(a, `UPDATE content_nodes SET space_id = $1, written_space_id = $1 WHERE id = $2 AND workspace_id = $3`, [to, note, a.ws]));
+    await moveTo(secret);
+    await remove(once);
+    expect(await sentOf(once), "out of reach").toBe(false);
+    await exchange(a, b);
+    expect((await shortcutsOn(b, [once])).length, "B still holds what it had").toBe(1);
+
+    await moveTo(a.space);
+    await exchange(a, b);
+    expect(await shortcutsOn(b, [once]), "reach back: the removal arrives").toEqual([]);
+    expect(await stampsOn(b, once)).toEqual(await stampsOn(a, once));
+  }, 600_000);
+
 });

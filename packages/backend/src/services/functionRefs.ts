@@ -28,6 +28,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "kysely";
 import { requireTransaction } from "../db.js";
+import { CodedStatusError } from "../statusError.js";
 import { db } from "../dbKysely.js";
 import type { JsonObject } from "../dbSchema.generated.js";
 import type { ActorCtx } from "../types.js";
@@ -620,6 +621,8 @@ export async function insertNewView(input: {
   };
 }): Promise<void> {
   const { view } = input;
+  // The id may be the caller's: two views of one holder under one id would be edited and removed together.
+  if (await viewRecordById("note", input.workspaceId, input.holderId, input.viewId)) throw new CodedStatusError(409, "already_exists", "a view with this id already exists");
   const now = new Date().toISOString();
   await insertView({
     workspaceId: input.workspaceId, holderId: input.holderId, viewId: input.viewId, layout: view.layout, by: input.by,

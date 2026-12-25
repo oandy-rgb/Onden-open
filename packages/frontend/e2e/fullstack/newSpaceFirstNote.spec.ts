@@ -28,7 +28,7 @@ test("a new space shows in the sidebar, takes the first note, and is found by na
   await row.getByRole("button", { name: `New note in ${name}` }).click();
   const placed = page.getByRole("dialog", { name: "Create" });
   await expect(placed.getByRole("button", { name: new RegExp(`Put it in ${name} › Top level`) })).toBeVisible();
-  await placed.getByRole("radio", { name: "Note", exact: true }).check();
+  await placed.getByRole("radio", { name: "Note · Text", exact: true }).check();
   await placed.getByRole("button", { name: "Create", exact: true }).click();
   await expect(placed).toBeHidden();
   // (There is no GET /api/nodes list; the bootstrap payload is where the server lists the notes.)

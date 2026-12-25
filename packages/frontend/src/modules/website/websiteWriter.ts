@@ -4,8 +4,7 @@ import type { PublishBody } from "./publishPreview";
 import { t } from "../../lib/i18n";
 import { reads, writersFor, type WriterOptions, getSiteChrome } from "../../lib/data";
 import { getOpenWorkspaceId } from "../../lib/appStore";
-import { randomUUID } from "../../lib/uuid";
-import { chromeRevision, validateDesign, type SiteDesign, type SiteDesignV2 } from "@onden/site";
+import { validateDesign, type SiteDesign, type SiteDesignV2 } from "@onden/site";
 import { designForSave } from "./studio/designModel";
 
 /** A save refused because the design changed elsewhere since this tab loaded it. */
@@ -17,6 +16,9 @@ export function isDesignStale(error: unknown): boolean {
 export function isEditionMissing(error: unknown): boolean {
   return hasApiErrorCode(error, "snapshot_missing");
 }
+
+/** The stored chrome revision a design draft started from, and the one this save gives it. */
+export type DesignRevisions = { base: string | null; rev: string };
 
 /** POST /api/publish/include's answer. */
 export type IncludeResult = { published: string[]; failed: Array<{ noteId: string; error: string }> };
@@ -30,25 +32,15 @@ export function makeWebsiteWriter(options: WriterOptions = {}) {
     saveSettings: (config: SiteConfig, options: { keepalive?: boolean } = {}) => workspace.saveDesign({ config }, options),
     /** Save the home studio's design. What is sent is the stored v3 design with the studio's changes laid over it (designForSave). What is sent is the design after
      *  validateDesignV2, never the raw editor state; it replaces the stored chrome
-     *  whole. It names the chrome revision it started from and a new one of its
-     *  own (the next save's base, even before this one is answered); a tab that
-     *  missed a newer save elsewhere is refused (409 design_stale) instead of
-     *  replacing that design with its copy (D119). */
-    saveHomeDesign: (design: SiteDesignV2, options: { keepalive?: boolean } = {}) => {
-      const current = getSiteChrome();
-      return workspace.saveDesign({
-        chrome: { ...designForSave(current, design), rev: randomUUID() },
-        chromeBase: chromeRevision(current),
-      }, options);
-    },
+     *  whole. It names the revision its draft started from and a new one of its
+     *  own (useDesignDraft); a tab that missed a newer save elsewhere is refused
+     *  (409 design_stale) instead of replacing that design with its copy (D119). */
+    saveHomeDesign: (design: SiteDesignV2, { base, rev }: DesignRevisions, options: { keepalive?: boolean } = {}) =>
+      workspace.saveDesign({ chrome: { ...designForSave(getSiteChrome(), design), rev }, chromeBase: base }, options),
     /** Save the website screen's design (v3: boxes, style, css). Same rules as the home studio's save:
-     *  cleaned by validateDesign, a new `rev`, the revision it started from, refused as design_stale
-     *  when another tab or device saved since. */
-    saveSiteDesign: (design: SiteDesign, options: { keepalive?: boolean } = {}) =>
-      workspace.saveDesign({
-        chrome: { ...validateDesign(design).design, rev: randomUUID() },
-        chromeBase: chromeRevision(getSiteChrome()),
-      }, options),
+     *  cleaned by validateDesign, and refused as design_stale when another tab or device saved since. */
+    saveSiteDesign: (design: SiteDesign, { base, rev }: DesignRevisions, options: { keepalive?: boolean } = {}) =>
+      workspace.saveDesign({ chrome: { ...validateDesign(design).design, rev }, chromeBase: base }, options),
     /** 「一起發布」: mark these notes published (owner only, online). A note the
      *  owner may not publish (its space does not publish) is in `failed`; the
      *  others are published. */

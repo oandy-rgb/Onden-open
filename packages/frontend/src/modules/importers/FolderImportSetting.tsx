@@ -7,7 +7,7 @@ import { Button, Checkbox, FieldError, FileInput, Select, TextField } from "../.
 import { DataRow } from "../../settings/DataRow";
 import type { SettingContext } from "../../lib/settingsTypes";
 import DrawingImportReport from "./DrawingImportReport";
-import { MAX_IMPORT_REQUEST_BYTES, importedMediaKind, isHiddenImportPath, uploadFolderImport, type FolderImportFile, type ImportResult, type SkippedNoteReason } from "./folderImport";
+import { MAX_IMPORT_REQUEST_BYTES, importedMediaKind, isHiddenImportPath, readImportText, uploadFolderImport, type FolderImportFile, type ImportResult, type SkippedNoteReason } from "./folderImport";
 import type { ImportSource } from "@onden/contract";
 
 // 「匯入資料夾」 in Your Data › Import: one chosen folder goes to POST
@@ -35,7 +35,7 @@ export default function FolderImportSetting({ ctx }: { ctx: SettingContext }) {
   // .trash …) are counted; unsupported files are listed with the result.
   // Obsidian's trash (.trash) is imported only when asked: its notes go under
   // TRASH_FOLDER, keeping their subfolders; otherwise the result counts them.
-  const pending = useRef<{ files: FolderImportFile[]; trash: FolderImportFile[]; unsupported: string[]; extensions: string[]; hidden: number } | null>(null);
+  const pending = useRef<{ files: FolderImportFile[]; trash: FolderImportFile[]; unsupported: string[]; extensions: string[]; hidden: number; notUtf8: string[] } | null>(null);
   const [trashCount, setTrashCount] = useState(0);
   const [includeTrash, setIncludeTrash] = useState(false);
   const [localSkips, setLocalSkips] = useState<{ skipped: SkippedFile[]; hidden: number; trash: number }>({ skipped: [], hidden: 0, trash: 0 });
@@ -76,18 +76,24 @@ export default function FolderImportSetting({ ctx }: { ctx: SettingContext }) {
       const localUnsupportedExts = new Set<string>();
       let hidden = 0;
       const trash: FolderImportFile[] = [];
+      const notUtf8: string[] = [];
       for (const file of Array.from(fileList)) {
         const rel = file.webkitRelativePath || file.name;
         const pathParts = rel.split("/");
         const inner = pathParts.length > 1 ? pathParts.slice(1) : pathParts;
         if (inner[0] === ".trash" && inner.length > 1 && !inner.slice(1).some(part => part.startsWith(".")) && extLower(file.name) === ".md") {
-          trash.push({ path: [TRASH_FOLDER, ...inner.slice(1)].join("/"), content: await file.text() });
+          const content = await readImportText(file);
+          if (content === null) notUtf8.push([TRASH_FOLDER, ...inner.slice(1)].join("/"));
+          else trash.push({ path: [TRASH_FOLDER, ...inner.slice(1)].join("/"), content });
           continue;
         }
         if (isHiddenImportPath(rel)) { hidden++; continue; }
         const path = pathParts.length > 1 ? pathParts.slice(1).join("/") : rel;
         const ext = extLower(file.name);
-        if (ext === ".md" || ext === ".csv") files.push({ path, content: await file.text() });
+        if (ext === ".md" || ext === ".csv") {
+          const content = await readImportText(file);
+          if (content === null) notUtf8.push(path); else files.push({ path, content });
+        }
         // Any file on the media table is stored; notes link to it or embed
         // it (![[paper.pdf]], ![[song.mp3]], an export's attachments/).
         else if (importedMediaKind(file.name)) files.push({ path, base64: bufToBase64(await file.arrayBuffer()), kind: importedMediaKind(file.name)! });
@@ -98,11 +104,11 @@ export default function FolderImportSetting({ ctx }: { ctx: SettingContext }) {
       setIncludeTrash(false);
       if (files.length === 0 && trash.length === 0) {
         setResult({ imported: 0, skipped: 0, folders: 0, unsupported_files: localUnsupported.length, unsupported_exts: [...localUnsupportedExts].sort() });
-        setLocalSkips({ skipped: localUnsupported.map(path => ({ path, reason: tr("Unsupported file type") })), hidden, trash: 0 });
+        setLocalSkips({ skipped: [...localUnsupported.map(path => ({ path, reason: tr("Unsupported file type") })), ...notUtf8.map(path => ({ path, reason: tr("Not UTF-8 text; not imported") }))], hidden, trash: 0 });
         setStatus("done");
         return;
       }
-      pending.current = { files,trash,unsupported:localUnsupported,extensions:[...localUnsupportedExts],hidden };
+      pending.current = { files,trash,unsupported:localUnsupported,extensions:[...localUnsupportedExts],hidden,notUtf8 };
       setStatus("ready");
     } catch (failure) {
       pending.current = null;
@@ -142,6 +148,7 @@ export default function FolderImportSetting({ ctx }: { ctx: SettingContext }) {
           ? tr("Database too large to upload with its pages (over {mb} MB); not imported", { mb: capMegabytes(MAX_IMPORT_REQUEST_BYTES) })
           : tr("Too large to upload (over {mb} MB)", { mb: capMegabytes(MAX_IMPORT_REQUEST_BYTES) }) })),
         ...upload.unsupported.map(path => ({ path, reason: tr("Unsupported file type") })),
+        ...upload.notUtf8.map(path => ({ path, reason: tr("Not UTF-8 text; not imported") })),
       ] });
       setStatus("done");
       pending.current = null;
@@ -161,7 +168,6 @@ export default function FolderImportSetting({ ctx }: { ctx: SettingContext }) {
     history_incomplete:"No reliable previous import to compare; original kept",
     ambiguous:"More than one matching note; originals kept",
     unavailable:"Note unavailable or permission denied; nothing replaced",
-    invalid_tag_name:"One of its tags has a name a tag can't have (/ # , : { }); not imported",
     folder_unavailable:"Its folder could not be created or reused; not imported",
     database_unavailable:"A tag with this name already exists or is not allowed, so the database was not created",
     too_large:"Over the {max}-character note limit; not imported",
@@ -246,6 +252,10 @@ export default function FolderImportSetting({ ctx }: { ctx: SettingContext }) {
           {!!result.titles_truncated?.length && <details className="settings-import-conflicts">
             <summary>{tr("Titles shortened to {max} characters ({count})", { max: NODE_TITLE_MAX, count: result.titles_truncated.length })}</summary>
             <ul>{result.titles_truncated.map(entry => <li key={`${entry.path}#${entry.row ?? ""}`}><span>{entry.path}</span>{entry.row !== undefined && <span>{tr("Row {row}", { row: entry.row })}</span>}</li>)}</ul>
+          </details>}
+          {!!result.tags_skipped?.length && <details className="settings-import-conflicts">
+            <summary className="settings-import-warning">{tr("Notes with tag names a tag can't have; the names are kept in their “unimported_tags” property ({count})", { count: result.tags_skipped.length })}</summary>
+            <ul>{result.tags_skipped.map(entry => <li key={entry.path}><span>{entry.path}</span><span>{entry.tags.join(", ")}</span></li>)}</ul>
           </details>}
           {!!result.ambiguous_date_columns?.length && <details className="settings-import-conflicts">
             <summary>{tr("Date columns kept as text; day and month order is unclear ({count})", { count: result.ambiguous_date_columns.length })}</summary>

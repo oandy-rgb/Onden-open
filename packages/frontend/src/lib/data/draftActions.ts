@@ -24,6 +24,7 @@ import { setBeforeChunkReload } from "../lazyWithReload";
 import { WriteActionError, WriteStorageError, classifyWriteFailure } from "./writeErrors";
 import { type WriteRequest } from "./writeQueue";
 import { draftJournal } from "./draftJournal";
+import { createNoteSaves } from "./noteSaves";
 import { noteSizeProblem } from "@onden/markdown";
 import { getRecoveryWrites, recoveryHolding, wasCarried, subscribeRecovery, getQueuedToRecoveryRevision } from "./writeRecovery";
 import { getPendingCount, onPendingWritesChange } from "./syncStatus";
@@ -95,11 +96,6 @@ function publish(d: Draft, status: SaveStatus): void {
 // (`based_on_version`) so the server's edit log records the save on exactly that version.
 type MergeBase = { markdown: string; title: string; version?: string };
 const bases = new Map<string, MergeBase>();
-// Per note: the newest text handed to a save that has not settled (in flight or
-// queued behind another). The store row only carries the text of saves the
-// writer applied so far, so coming back to a note mid-save seeds its draft from
-// here, and a page-exit save that does not wait for them bases itself on it.
-const sentText = new Map<string, { markdown: string; title: string }>();
 // Per note: the newest body this tab had the server accept. A BODY_CONFLICT
 // that left out text found here tells this tab its words lost (bodyConflict.ts).
 const lastAcceptedBody = new Map<string, string>();
@@ -122,13 +118,14 @@ const refusedText = new Map<string, { title: string; draft: string }>();
 // of the note succeeds. prepareEditorForReload asks whether that text sits in
 // recovery; it is not kept for any other purpose.
 const failedTexts = new Map<string, { markdown: string; title?: string }>();
-// Per note: the newest save handed to the writer and not yet settled. The editor hands over no other until it settles
-// (flushOne), so what is typed meanwhile waits in the draft, where the newest replaces it.
-const activeSaves = new Map<string, Promise<boolean>>();
-// Per note: editor draft saves handed to the writer and not yet settled. Their
-// merge base is settled by their answers, so nothing else may move it
-// underneath them (saveNoteBody).
-const editorSaves = new Map<string, number>();
+// Per note: the saves handed to the writer and not yet answered (noteSaves.ts). The editor hands over no other until
+// they are (flushOne), so what is typed meanwhile waits in the draft, where the newest replaces it. While a save of the
+// editor is among them, its answer settles the merge base, so nothing else may move it underneath (saveNoteBody).
+// A note the editor left keeps its base only while it still has a save to send.
+const saves = createNoteSaves((nodeId) => {
+  if (!open.has(nodeId)) bases.delete(nodeId);
+  letGoIfReadOnly(nodeId);
+});
 // Notes whose newer row applyRemoteNode had to skip (unsaved input or a save in flight) and has not applied
 // since. The look after a save settles trusts this over the draft revision, which a reseed (body evicted and
 // loaded again) bumps without any typing.
@@ -142,7 +139,7 @@ const remoteSkipped = new Set<string>();
  *  A delete does not wait for answers: sendNoteEditsNow. */
 function settleNoteSaves(nodeId: string, opts: { retryRejected?: boolean } = {}): Promise<boolean> {
   const d = open.get(nodeId);
-  const ordinary = d?.pending ? flushOne(d, opts) : activeSaves.get(nodeId) ?? Promise.resolve(true);
+  const ordinary = d?.pending ? flushOne(d, opts) : saves.settled(nodeId) ?? Promise.resolve(true);
   if (!rooms?.has(nodeId)) return ordinary;
   return Promise.all([ordinary, rooms.settle(nodeId)]).then(([ok, unstored]) => ok && !unstored.length);
 }
@@ -232,7 +229,7 @@ export function joinDraft(node: ContentNode): () => void {
     draftRevision++;
     void flushOne(d);
     closeIfSent(d);
-    if (!activeSaves.has(d.id)) bases.delete(d.id);
+    if (!saves.busy(d.id)) bases.delete(d.id);
   };
 }
 
@@ -247,8 +244,8 @@ function closeIfSent(d: Draft): void {
 
 function startDraft(node: ContentNode): Draft {
   // Text typed in this note whose save has not settled is newer than the row.
-  const newest = sentText.get(node.id);
-  const inFlight = activeSaves.has(node.id);
+  const newest = saves.typed(node.id);
+  const inFlight = saves.busy(node.id);
   // A title equal to the one this draft started from was never typed: the save
   // did not send it, and the row may hold another device's newer rename.
   const typedTitle = newest && newest.title !== (bases.get(node.id)?.title ?? node.title) ? newest.title : undefined;
@@ -272,8 +269,7 @@ function startDraft(node: ContentNode): Draft {
 /** The note has text only the editor holds: an unsent edit, or a save that has
  *  not settled. The sync engine keeps such a note's body in memory. */
 export function isBodyInUse(nodeId: string): boolean {
-  return open.has(nodeId)
-    || activeSaves.has(nodeId) || editorSaves.has(nodeId);
+  return open.has(nodeId) || saves.busy(nodeId);
 }
 
 // A queue acknowledgement belongs to the note, even if its editor has closed.
@@ -384,7 +380,7 @@ function letGoIfReadOnly(nodeId: string): void {
   const queued = !!queuedDrafts.get(nodeId)?.refused;
   if (!queued && !(d?.rejected && d.pending === d.rejected)) return;
   const node = getNode(nodeId);
-  if (!node || nodeNeedsBody(node) || activeSaves.has(nodeId) || rooms?.has(nodeId) || noteEditRule.mayEdit(node)) return;
+  if (!node || nodeNeedsBody(node) || saves.busy(nodeId) || rooms?.has(nodeId) || noteEditRule.mayEdit(node)) return;
   if (d?.pending) {
     // Refused straight away: the draft still holds the words. (Newer unsent words are sent first, and judged then.)
     if (d.pending !== d.rejected || !recoveryHolding(nodeId, { markdown: d.pending.draft, title: d.pending.title })) return;
@@ -420,8 +416,8 @@ type FlushOptions = { keepalive?: boolean; retryRejected?: boolean; now?: boolea
 /** False means a write was rejected or could not be persisted; its draft stays
  * recoverable. Also waits for the current node's already-started autosave. */
 export function flushPendingSave(opts: FlushOptions = {}): Promise<boolean> {
-  const saves = [...open.values()].map(d => flushOne(d, opts));
-  return saves.length === 1 ? saves[0] : Promise.all(saves).then(results => results.every(Boolean));
+  const flushed = [...open.values()].map(d => flushOne(d, opts));
+  return flushed.length === 1 ? flushed[0] : Promise.all(flushed).then(results => results.every(Boolean));
 }
 
 /** What a save of `pending` sends, on top of `base`. */
@@ -440,9 +436,9 @@ function patchOf(pending: PendingSave, base: MergeBase | undefined) {
   };
 }
 
-/** What the draft's unsent text builds on: the text of the save in flight, else the server text it derives from. */
+/** What the draft's unsent text builds on: the text of the save on its way, else the server text it derives from. */
 function draftBase(d: Draft): MergeBase | undefined {
-  return (activeSaves.has(d.id) ? sentText.get(d.id) : undefined) ?? bases.get(d.id);
+  return saves.base(d.id) ?? bases.get(d.id);
 }
 
 /** The draft is back to what its row builds on (or to a refused text): a row already made holds text the person
@@ -462,7 +458,7 @@ function journalRequest(d: Draft, hasRow: boolean): WriteRequest | null | false 
   if (!pending || pending === d.rejected || wasRefused(d.id, pending.title, pending.draft)) return null;
   const { sendsTitle, baseMarkdown, changes, options } = patchOf(pending, draftBase(d));
   // Typed back to the text the save in flight carries: a row already made takes that too, so it never keeps older text.
-  if (!sendsTitle && (pending.roomTitle || pending.draft === baseMarkdown) && !(hasRow && activeSaves.has(d.id))) return null;
+  if (!sendsTitle && (pending.roomTitle || pending.draft === baseMarkdown) && !(hasRow && saves.busy(d.id))) return null;
   // Text the app itself refuses must not sit in the queue, where the next page would send it: it cannot be kept until
   // its save puts it in recovery.
   if (noteSizeProblem(changes)) return false;
@@ -478,7 +474,7 @@ function keepTyped(d: Draft, how: typeof draftJournal.typed, now?: boolean): voi
 
 function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
   const unsent = d.pending;
-  if (!unsent) return activeSaves.get(d.id) ?? Promise.resolve(true);
+  if (!unsent) return saves.settled(d.id) ?? Promise.resolve(true);
   if (unsent === d.rejected && !opts.retryRejected) { draftJournal.drop(d.id); return Promise.resolve(false); }
   const pending = unsent;
   if (opts.retryRejected) refusedText.delete(pending.node.id);
@@ -500,7 +496,7 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
   // newest goes next, on the base that save leaves behind. A page exit (keepalive: the page may be gone before the
   // save in flight settles) and a delete of the note (`now`) do not wait: handed over now, built on that save's text
   // (the note's write lane sends that one first).
-  const previous = activeSaves.get(nodeId);
+  const previous = saves.settled(nodeId);
   const receipts = queuedDrafts;
   if (previous && !opts.keepalive && !opts.now) {
     keepTyped(d, draftJournal.keep);
@@ -511,9 +507,7 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
   // The row its text was kept in while typed (or while it waited) is this save, in its last form.
   const kept = draftJournal.take(nodeId) ?? undefined;
   closeIfSent(d);
-  const earlier = sentText.get(nodeId);
-  sentText.set(nodeId, { markdown: pending.draft, title: pending.title });
-  editorSaves.set(nodeId, (editorSaves.get(nodeId) ?? 0) + 1);
+  const earlier = saves.base(nodeId);
   const send = async (): Promise<boolean> => {
     const keepalive = !!opts.keepalive;
     let base: MergeBase | undefined = previous && earlier ? earlier : bases.get(nodeId);
@@ -567,7 +561,7 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
       sent: { markdown: pending.roomTitle ? bases.get(nodeId)?.markdown ?? "" : pending.draft, title: pending.title },
     });
     else receipts.delete(nodeId);
-    if (current && !current.pending && current.saveStatus === "saving" && editorSaves.get(nodeId) === 1) {
+    if (current && !current.pending && current.saveStatus === "saving" && saves.editorSaves(nodeId) === 1) {
       publish(current, queued ? "queued" : draftStatusFor(nodeId));
     }
     failedTexts.delete(nodeId);
@@ -610,36 +604,16 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
     }
     return true;
   };
-  const saving = send();
-  void saving.finally(() => {
-    if (receipts !== queuedDrafts) return;
-    const left = (editorSaves.get(nodeId) ?? 1) - 1;
-    if (left > 0) editorSaves.set(nodeId, left); else { editorSaves.delete(nodeId); sentText.delete(nodeId); }
-  }).catch(() => {});
-  const tracked = trackSave(nodeId, saving);
+  const saving = saves.track(nodeId, send, { markdown: pending.draft, title: pending.title });
   // applyRemoteNode skips a note that is dirty or mid-save, so a body another
   // device saved meanwhile never reached the draft. Look again once this save
-  // has settled (after trackSave released the note), if nothing was typed since, or a newer row was skipped
+  // has settled (after noteSaves released the note), if nothing was typed since, or a newer row was skipped
   // (a reseed bumps the revision without typing).
   // A page-exit (keepalive) save too: the page may stay (background, bfcache) and still shows the old row.
   void saving.then((ok) => {
     // A body can be evicted and reloaded into a new view during this save.
     const current = open.get(nodeId);
     if (ok && !pending.roomTitle && receipts === queuedDrafts && current && !current.pending && (current.revision === revision || remoteSkipped.has(nodeId))) applyRemoteNode(getNode(nodeId) ?? null);
-  }).catch(() => {});
-  return tracked;
-}
-
-/** Register `saving` as the note's latest save: the next save of the same
- *  note waits for it (and so reads the base it leaves behind). */
-function trackSave(nodeId: string, saving: Promise<boolean>): Promise<boolean> {
-  activeSaves.set(nodeId, saving);
-  void saving.finally(() => {
-    if (activeSaves.get(nodeId) !== saving) return;
-    activeSaves.delete(nodeId);
-    // A note the editor left keeps its base only while it still has a save to send.
-    if (!open.has(nodeId)) bases.delete(nodeId);
-    letGoIfReadOnly(nodeId);
   }).catch(() => {});
   return saving;
 }
@@ -701,7 +675,7 @@ export function editNoteText(nodeId: string, edit: (body: string) => string): Pr
     }
     return Promise.resolve("applied");
   }
-  const previous = activeSaves.get(nodeId);
+  const previous = saves.settled(nodeId);
   const editing = (async (): Promise<NoteTextEdit> => {
     if (previous) await previous;
     const node = getNode(nodeId);
@@ -720,7 +694,7 @@ export function editNoteText(nodeId: string, edit: (body: string) => string): Pr
       return "refused"; // the writer reported it
     }
   })();
-  void trackSave(nodeId, editing.then((result) => result === "applied"));
+  void saves.track(nodeId, () => editing.then((result) => result === "applied"));
   return editing;
 }
 
@@ -799,9 +773,9 @@ export function saveNoteBody(nodeId: string, markdown: string, base: string, opt
     // flight: that save reads its base when sent, and moving the base (or the
     // draft) under it would make the server read the card's lines as deleted
     // by the editor. Then the editor's save merges onto this one instead.
-    if (session.untouched() && !editorSaves.get(nodeId)) session.adopt(saved.node.markdown ?? markdown, saved.node.title ?? undefined);
+    if (session.untouched() && !saves.editorSaves(nodeId)) session.adopt(saved.node.markdown ?? markdown, saved.node.title ?? undefined);
   })();
-  void trackSave(nodeId, saving.then(() => true, () => false));
+  void saves.track(nodeId, () => saving.then(() => true, () => false));
   return saving;
 }
 
@@ -811,8 +785,8 @@ export function saveNoteBody(nodeId: string, markdown: string, base: string, opt
  * writer already reported a refused save; newer input cancels this attempt. */
 export async function prepareEditorForExit(): Promise<boolean> {
   const revision = draftRevision;
-  const saves = [...activeSaves.values(), flushPendingSave({ retryRejected: true }), rooms?.settle().then((unstored) => !unstored.length) ?? true];
-  if (!(await Promise.all(saves)).every(Boolean)) return false;
+  const waiting = [...saves.all().map(([, saving]) => saving), flushPendingSave({ retryRejected: true }), rooms?.settle().then((unstored) => !unstored.length) ?? true];
+  if (!(await Promise.all(waiting)).every(Boolean)) return false;
   try { await flushLocalDbSync(); }
   catch (cause) { throw new WriteStorageError(cause); }
   if (draftRevision !== revision) {
@@ -846,7 +820,7 @@ export type ReloadGate =
 
 export async function prepareEditorForReload(): Promise<ReloadGate> {
   const revision = draftRevision;
-  const started = [...activeSaves];
+  const started = saves.all();
   // A refused draft is not sent again (flushPendingSave without retryRejected):
   // the server already said no, and its text is judged by recovery below.
   for (const d of open.values()) if (d.pending) started.push([d.id, flushOne(d)]);
@@ -942,7 +916,7 @@ export function setEditorComposing(nodeId: string, composing: boolean, owner: sy
   if (composing) { d.composing.add(owner); return; }
   if (!d.composing.delete(owner) || d.composing.size) return;
   compositionOver(d);
-  if (remoteSkipped.has(nodeId) && !d.pending && !activeSaves.has(nodeId)) applyRemoteNode(getNode(nodeId) ?? null);
+  if (remoteSkipped.has(nodeId) && !d.pending && !saves.busy(nodeId)) applyRemoteNode(getNode(nodeId) ?? null);
 }
 
 function compositionOver(d: Draft): void {
@@ -973,7 +947,7 @@ export const roomSeam = {
   /** Sends what is typed and unsent now; resolves when that save (or the one already under way) has its answer. */
   sendNow(nodeId: string): Promise<unknown> {
     sendNoteEditsNow(nodeId);
-    return activeSaves.get(nodeId) ?? Promise.resolve();
+    return saves.settled(nodeId) ?? Promise.resolve();
   },
   /** Null when no IME composition is open on the note's draft; otherwise resolves when it is over. `show` and `adopt` with
    *  any text but the editor's own are for between compositions only (setEditorComposing): ask this, with nothing awaited
@@ -999,7 +973,7 @@ export const roomSeam = {
   },
   refresh(nodeId: string) {
     const draft = open.get(nodeId);
-    if (draft && !draft.pending && !editorSaves.has(nodeId)) publish(draft, draftStatusFor(nodeId));
+    if (draft && !draft.pending && !saves.editorSaves(nodeId)) publish(draft, draftStatusFor(nodeId));
   },
   install(holds: RoomHolds): void { rooms = holds; },
 };
@@ -1024,7 +998,7 @@ export function applyRemoteNode(node: ContentNode | null): void {
   if (!node || !state || !base) return;
   const title = node.title ?? "";
   const markdown = refusedBody(node.id, node.markdown ?? "", title);
-  if (state.pending || state.composing.size || activeSaves.has(node.id) || nodeNeedsBody(node)) {
+  if (state.pending || state.composing.size || saves.busy(node.id) || nodeNeedsBody(node)) {
     if (!nodeNeedsBody(node) && (markdown !== base.markdown || title !== base.title)) remoteSkipped.add(node.id);
     else remoteSkipped.delete(node.id);
     return;
@@ -1053,11 +1027,9 @@ export function __resetDraftStateForTests(): void {
   stopWatchingDrain?.(); stopWatchingDrain = null;
   stopWatchingCards?.(); stopWatchingCards = null;
   bases.clear();
-  sentText.clear();
   lastAcceptedBody.clear();
   refusedText.clear();
   failedTexts.clear();
-  activeSaves.clear();
-  editorSaves.clear();
+  saves.clear();
 }
 registerModuleState({ name: "draftActions", scope: "page", clear: __resetDraftStateForTests });

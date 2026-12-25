@@ -41,7 +41,7 @@ const arrivedWith = (effect: StateEffect<unknown>): readonly AnchorSpan[] =>
 
 /** What a move adds to its transaction: the runs of `state` in `runs` now start at `at`, and every anchor wholly
  *  inside one goes with it. This is the editor's own picture; the save sends the places along (lib/editorChangeLog),
- *  as for a cut and paste, but the server does not read them yet (issue #3234). */
+ *  as for a cut and paste, and the server takes them as hints (backend services/blockAnchors/mapping.ts). */
 export function movedAnchors(state: EditorState, runs: readonly { from: number; to: number; at: number }[]): StateEffect<unknown>[] {
   const was: AnchorSpan[] = [];
   const now: AnchorSpan[] = [];

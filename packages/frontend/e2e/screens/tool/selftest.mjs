@@ -34,6 +34,9 @@ try {
   expect(of("missingElement").length === 2 && of("missingElement").every((r) => !r.ok && /做不到/.test(r.why)), "(b) a step whose element is missing fails the walk", of("missingElement")[0]?.why);
   expect(of("nothingHappens").length === 2 && of("nothingHappens").every((r) => !r.ok && /一模一樣/.test(r.why)), "(b) a step after which the screen did not change fails the walk", of("nothingHappens")[0]?.why);
   expect(of("consoleError").length === 2 && of("consoleError").every((r) => !r.ok && /console 錯誤/.test(r.why)), "(b) a console error during the walk fails it", of("consoleError")[0]?.why);
+  const stuck = await runScripts({ dir, out: join(work, "stuck"), scripts: [fixture("neverEnds"), fixture("missingElement")], log: quiet, walkLimitMs: 45_000 });
+  expect(stuck.filter((r) => r.id === "neverEnds").every((r) => !r.ok && r.steps.length === 1 && /還沒走完/.test(r.why)), "(b) a page that never answers again fails the walk", stuck[0]?.why);
+  expect(stuck.length === 4 && stuck.filter((r) => r.id === "missingElement").every((r) => /做不到/.test(r.why)), "(b) the walks after it run in a new browser", stuck[2]?.why);
 
   // The example walk on the same build twice: "before" and "after" are the same screens.
   const before = join(work, "before"), same = join(work, "same"), changed = join(work, "changed");

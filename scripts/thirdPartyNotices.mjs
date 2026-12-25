@@ -16,6 +16,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { allows } from "./licenceLib.mjs";
+import { CODE_NOTICES } from "../packages/frontend/scripts/codeNotices.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "THIRD_PARTY_NOTICES.md");
@@ -97,7 +98,7 @@ lines.push("## 放在 repo 裡、不經 npm 的第三方檔案", "");
 for (const [path, entry] of Object.entries(policy.bundled)) {
   if (entry.licence !== OWN_LICENCE) lines.push(`- \`${path}\`：${entry.what}。授權 ${entry.licence}，聲明在 \`${entry.notice}\`。`);
 }
-lines.push("- 內文合併的重播引擎（`packages/backend/src/services/bodyReplay/merge.ts`）裡排並行插入先後的那一段，寫法照 eg-walker-reference：授權 BSD-2-Clause，版權 Joseph Gentle；全文在 `packages/backend/notices/eg-walker-reference.txt`（映像檔與桌面版都帶著）。");
+lines.push(`- 內文合併的重播引擎（\`packages/markdown/src/replay/walker.ts\`）裡排並行插入先後的那一段，寫法照 eg-walker-reference：授權 BSD-2-Clause，版權 Joseph Gentle；全文在 \`${CODE_NOTICES[0].source}\`（後端映像檔與桌面版帶著；這段也會下載到瀏覽器，每一份網頁建置都附在 \`${CODE_NOTICES[0].served}\`）。`);
 lines.push("");
 // Code inside a package under another licence than the package's own: the lockfile does not say it.
 lines.push("## 套件裡另有授權的內容", "");

@@ -29,6 +29,10 @@
   "wired": true,
   "snapshot": "rows"
  },
+ "note_pointer_ends": {
+  "class": "node-local",
+  "note": "which notes each shortcut this node has held joined, kept after its removal so that the removal is withheld like the shortcut was (migration 351); each node writes its own from the shortcuts it takes"
+ },
  "node_positions": {
   "class": "stamped",
   "note": "per card: position, look and sub-board each on their own; a drag run is merged in structure_log (S2)",

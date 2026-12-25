@@ -53,7 +53,7 @@ const base: PublishPreview = {
     { filename: "a.png", reason: "not_public", node_ids: ["n1"] },
     { filename: "b.png", reason: "missing", node_ids: [] },
   ],
-  new_media: [], large_videos: [], unpublished_refs: [], diagrams_needed: [],
+  new_media: [], large_files: [], unpublished_refs: [], diagrams_needed: [],
   // Absent on purpose: an older server sends no `left_out`, and the dialog then works the list out itself (the tests below).
   left_out: undefined as unknown as PublishPreview["left_out"],
 };
@@ -72,6 +72,13 @@ describe("publish preview dialog", () => {
     expect(screen.getByText("In “Home”, the link to “Secret” reads “(private)”")).toBeInTheDocument();
     expect(screen.getByText("a.png: it belongs to a private note")).toBeInTheDocument();
     expect(screen.getByText("b.png: the file is missing on the server")).toBeInTheDocument();
+  });
+
+  it("names every file too large for the copy, a PDF or recording like a video", () => {
+    const large = { filename: "a.pdf", size_mb: 150, node_ids: ["n1"] };
+    render(<PublishPreviewDialog online publishing={false} onConfirm={() => {}} onCancel={() => {}} pending={pending({ ...base, large_files: [large] })} />);
+    expect(screen.getByText("Files too large for the copy (1)")).toBeInTheDocument();
+    expect(screen.getByText("Home (150 MB)")).toBeInTheDocument();
   });
 
   it("says the whole publish in one line; what becomes public stays listed, the rest is folded", () => {
@@ -317,7 +324,7 @@ describe("publish preview dialog", () => {
 
     it("moves only after the owner confirms who gains access, then asks for a fresh preview", async () => {
       spaceState.spaces = [everyone];
-      spaceApiMock.previewMove.mockResolvedValue({ node_id: "a", from: {}, to: {}, notes: 1, lose: [], membership_epoch: 7, gain: [{ id: "p1", name: "Mei", type: "human" }] });
+      spaceApiMock.previewMove.mockResolvedValue({ node_id: "a", from: {}, to: {}, notes: 1, moved: [{ id: "a", title: "Mine", trashed: false }], lose: [], membership_epoch: 7, gain: [{ id: "p1", name: "Mei", type: "human" }] });
       spaceApiMock.move.mockResolvedValue({ moved: 1 });
       const onChanged = vi.fn();
       render(<PublishPreviewDialog pending={emptyWith([mine])} publishing={false} online onConfirm={() => {}} onCancel={() => {}} onChanged={onChanged} />);

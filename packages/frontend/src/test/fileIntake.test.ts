@@ -149,9 +149,11 @@ describe("a PDF's own text is only text in its note (the older shape, a PDF drop
 
 describe("reading stops at the text limit", () => {
   it("does not read the pages after the limit", async () => {
-    const { extractTextFromDocument, PDF_TEXT_CHAR_LIMIT } = await import("../lib/pdf/extractText");
+    const { PDF_TEXT_CHAR_LIMIT } = await import("../lib/pdf/extractText");
     const getPage = vi.fn(async () => ({ getTextContent: async () => ({ items: [{ str: "x".repeat(PDF_TEXT_CHAR_LIMIT / 2) }] }) }));
-    const text = await extractTextFromDocument(new ArrayBuffer(1), () => ({ promise: Promise.resolve({ numPages: 100, getPage }) }));
+    loadPdfCore.mockResolvedValue({ getDocument: () => ({ promise: Promise.resolve({ numPages: 100, getPage }), destroy: async () => undefined }) });
+    const { extractPdfText: realExtract } = await vi.importActual<typeof import("../lib/pdf/extractText")>("../lib/pdf/extractText");
+    const { text } = await realExtract(new File(["x"], "a.pdf"));
     expect(getPage).toHaveBeenCalledTimes(2);
     expect(text.length).toBeLessThanOrEqual(PDF_TEXT_CHAR_LIMIT);
   });
@@ -180,7 +182,7 @@ describe("reading each page's text stops at the text limit", () => {
     const { PDF_TEXT_CHAR_LIMIT } = await import("../lib/pdf/extractText");
     const viewport = { width: 600, convertToViewportPoint: (x: number, y: number) => [x, 800 - y] };
     const getPage = vi.fn(async (n: number) => ({ getViewport: () => viewport, getTextContent: async () => ({ items: [{ str: n === 2 ? "" : "x".repeat(PDF_TEXT_CHAR_LIMIT / 2 + 10), transform: [10, 0, 0, 10, 50, 700], width: 500, hasEOL: true }] }) }));
-    loadPdfCore.mockResolvedValue({ getDocument: () => ({ promise: Promise.resolve({ numPages: 100, getPage }) }) });
+    loadPdfCore.mockResolvedValue({ getDocument: () => ({ promise: Promise.resolve({ numPages: 100, getPage }), destroy: async () => undefined }) });
     const { extractPdfPageTexts: realExtract } = await vi.importActual<typeof import("../lib/pdf/extractText")>("../lib/pdf/extractText");
     const { pages } = await realExtract(new File(["x"], "a.pdf"));
     expect(getPage).toHaveBeenCalledTimes(3);

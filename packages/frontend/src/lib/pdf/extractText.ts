@@ -1,4 +1,5 @@
 import { trimLineSpaces } from "../textScan";
+import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { loadPdfCore } from "./pdfjs";
 import { cutToUnits } from "@onden/markdown";
 import { PDF_TEXT_CHAR_LIMIT } from "@onden/markdown/contract";
@@ -64,13 +65,6 @@ export function clampForEmbedding(text: string, limit = PDF_TEXT_CHAR_LIMIT): st
   return (lastBreak > limit * 0.6 ? head.slice(0, lastBreak) : head).trim();
 }
 
-/** Duck-typed pdfjs document, so this module doesn't depend on the heavy
- *  viewer types and tests can supply a fake. */
-interface PdfDocumentLike<Page = TextPageLike> {
-  numPages: number;
-  getPage(n: number): Promise<Page>;
-  destroy?(): Promise<void>;
-}
 /** The part of a pdf.js page its text is read from. */
 type TextPageLike = { getTextContent(): Promise<{ items: PdfTextItemLike[] }> };
 /** ... and its lines: its viewport at scale 1 places the text on the page. */
@@ -84,54 +78,42 @@ export async function pageLinesOf(page: PdfPageLike): Promise<PdfLine[]> {
   return linesOfItems(textItemsOf(content, page.getViewport({ scale: 1 }), INK_PAGE_UNITS));
 }
 
-type GetDocument<Page = TextPageLike> = (args: { data: ArrayBuffer }) => { promise: Promise<PdfDocumentLike<Page>> };
+/** Open a PDF, read it, close it, however the reading ends. Only the loading task can close: it owns the worker, and pdf.js's
+ *  document has no destroy of its own. A file that does not open leaves a task to close too. */
+async function withPdfDocument<T>(buffer: ArrayBuffer, read: (doc: PDFDocumentProxy) => Promise<T>): Promise<T> {
+  const task = (await loadPdfCore()).getDocument({ data: buffer });
+  try {
+    return await read(await task.promise);
+  } finally {
+    await task.destroy().catch(() => undefined);
+  }
+}
 
 /** Each page's text in order (index n-1 is page n), read until there are PDF_TEXT_CHAR_LIMIT characters. */
-async function readPages(doc: PdfDocumentLike): Promise<string[]> {
+async function readPages(doc: PDFDocumentProxy): Promise<string[]> {
   const pages: string[] = [];
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
     const content = await page.getTextContent();
-    pages.push(pageItemsToText(content.items));
+    pages.push(pageItemsToText(content.items as PdfTextItemLike[]));
     // Only the first PDF_TEXT_CHAR_LIMIT characters are kept: stop reading pages once there is enough.
     if (pages.reduce((total, text) => total + text.length, 0) >= PDF_TEXT_CHAR_LIMIT) break;
   }
   return pages;
 }
 
-const textOfPages = async (doc: PdfDocumentLike): Promise<string> => clampForEmbedding(joinPages(await readPages(doc)));
-
-/** Walk every page, concatenate text. Exposed (with an injectable getDocument)
- *  for tests; production callers use extractPdfText below. */
-export async function extractTextFromDocument(
-  buffer: ArrayBuffer,
-  getDocument: GetDocument,
-): Promise<string> {
-  const doc = await getDocument({ data: buffer }).promise;
-  try {
-    return await textOfPages(doc);
-  } finally {
-    await doc.destroy?.().catch(() => undefined);
-  }
-}
-
 /** Each page's lines (index n-1 is page n; [] for a page without text), within PDF_TEXT_CHAR_LIMIT characters in all: the page
  *  that crosses the limit keeps the lines that fit, the pages after it are not read. */
-async function extractPageLinesFromDocument(buffer: ArrayBuffer, getDocument: GetDocument<PdfPageLike>): Promise<PdfLine[][]> {
-  const doc = await getDocument({ data: buffer }).promise;
-  try {
-    const read: Array<readonly [string, PdfPageLines]> = [];
-    let chars = 0;
-    for (let n = 1; n <= doc.numPages && chars < PDF_TEXT_CHAR_LIMIT; n++) {
-      const lines = await pageLinesOf(await doc.getPage(n));
-      read.push([String(n), { source: "pdf", lines }]);
-      chars += lines.reduce((total, line) => total + line.text.length, 0);
-    }
-    const { pages } = clampPdfLines(read);
-    return read.map(([key]) => pages[key]?.lines ?? []);
-  } finally {
-    await doc.destroy?.().catch(() => undefined);
+async function readPageLines(doc: PDFDocumentProxy): Promise<PdfLine[][]> {
+  const read: Array<readonly [string, PdfPageLines]> = [];
+  let chars = 0;
+  for (let n = 1; n <= doc.numPages && chars < PDF_TEXT_CHAR_LIMIT; n++) {
+    const lines = await pageLinesOf(await doc.getPage(n));
+    read.push([String(n), { source: "pdf", lines }]);
+    chars += lines.reduce((total, line) => total + line.text.length, 0);
   }
+  const { pages } = clampPdfLines(read);
+  return read.map(([key]) => pages[key]?.lines ?? []);
 }
 
 /** What extraction found. "none": the PDF opened and has no text layer (a scan, or only pictures).
@@ -144,10 +126,7 @@ const resultOf = (text: string): PdfTextResult => ({ status: text ? "text" : "no
  *  tells a scan ("none") from a file that could not be read ("failed"). */
 export async function extractPdfText(file: File | Blob): Promise<PdfTextResult> {
   try {
-    const buffer = await file.arrayBuffer();
-    const core = await loadPdfCore();
-    const getDocument = core.getDocument as unknown as GetDocument;
-    return resultOf(await extractTextFromDocument(buffer, getDocument));
+    return resultOf(await withPdfDocument(await file.arrayBuffer(), async (doc) => clampForEmbedding(joinPages(await readPages(doc)))));
   } catch {
     return { status: "failed", text: "" };
   }
@@ -160,9 +139,7 @@ export type PdfPageTextsResult = { status: PdfTextResult["status"]; pages: strin
 /** The text of each page of a PDF File, with where it is (see extractPdfText; never throws). */
 export async function extractPdfPageTexts(file: File | Blob): Promise<PdfPageTextsResult> {
   try {
-    const buffer = await file.arrayBuffer();
-    const core = await loadPdfCore();
-    const lines = await extractPageLinesFromDocument(buffer, core.getDocument as unknown as GetDocument<PdfPageLike>);
+    const lines = await withPdfDocument(await file.arrayBuffer(), readPageLines);
     const pages = lines.map((page) => pdfPageText({ source: "pdf", lines: page }));
     return { status: pages.some((text) => text.trim()) ? "text" : "none", pages, lines };
   } catch {

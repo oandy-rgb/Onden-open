@@ -14,7 +14,7 @@ async function openCreateSheet(page: Page) {
   await page.getByRole("button", { name: "Create", exact: true }).filter({ visible: true }).first().click();
   const sheet = page.getByRole("dialog", { name: "Create", exact: true });
   await expect(sheet).toBeVisible({ timeout: 15_000 });
-  await sheet.getByRole("radio", { name: "Canvas", exact: true }).click();
+  await sheet.getByRole("radio", { name: "Note · Canvas", exact: true }).click();
   return sheet;
 }
 

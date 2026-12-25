@@ -1,6 +1,7 @@
 import { q } from "../db.js";
 import { config } from "../config.js";
 import { containsPattern } from "../utils.js";
+import { parseTextQuery } from "@onden/markdown/contract";
 import { shownMarkdownSql } from "./shownBodySql.js";
 import { PDF_TEXT_PLAIN_SQL as PDF_PLAIN, noteWithPdfTextSql, pdfTextValueSql } from "./pdfText.js";
 
@@ -17,7 +18,7 @@ import { PDF_TEXT_PLAIN_SQL as PDF_PLAIN, noteWithPdfTextSql, pdfTextValueSql } 
 // `build` appends its own positional parameters to `params`; the read policy
 // stays in the same SQL statement, after them.
 //
-// Two engines, same result shape and the same query language (parseTextQuery):
+// Two engines, same result shape and the same query language (@onden/markdown/contract parseTextQuery):
 //   pgroonga — the production server: Groonga's index and relevance score.
 //   portable — PGlite (desktop, browser, tests) or any Postgres without pgroonga:
 //              ILIKE substring matching (pg_trgm GIN index on the column, so 3+ character
@@ -102,34 +103,9 @@ function shownTextMatchSql(alias: string, title: string, bodyHolds: (text: strin
     + ` AND (${alias}.id <> ALL(ARRAY(SELECT sb.node_id FROM note_shown_bodies sb WHERE NOT ${bodyHolds("sb.markdown")})) OR ${title}))`;
 }
 
-type TextQuery = {
-  /** Every group must match; a group matches when any of its terms does (`a OR b`). */
-  groups: string[][];
-  /** None of these may appear. */
-  excluded: string[];
-};
-
-/** The query language of both engines: words (AND), "phrases", `a OR b`, `-excluded`; every other character is part of its
- *  word. OR binds tighter than the space between words: `a b OR c` is a AND (b OR c). */
-export function parseTextQuery(text: string): TextQuery {
-  const groups: string[][] = [];
-  const excluded: string[] = [];
-  let joinNext = false;
-  for (const token of text.match(/-?"[^"]*"|\S+/g) ?? []) {
-    if (token.toUpperCase() === "OR") { joinNext = groups.length > 0; continue; }
-    const negated = token.startsWith("-") && token.length > 1;
-    const term = (negated ? token.slice(1) : token).replace(/^"|"$/g, "").trim();
-    if (!term) continue;
-    if (negated) { excluded.push(term); joinNext = false; continue; }
-    if (joinNext) groups[groups.length - 1]!.push(term);
-    else groups.push([term]);
-    joinNext = false;
-  }
-  return { groups, excluded };
-}
-
-/** Latin letters / digits (with combining marks) of one or two characters: the terms pgroonga's index does not find inside a word. */
-const SHORT_WORD = /^[\p{Script=Latin}\p{N}\p{M}]{1,2}$/u;
+/** Latin letters / digits (with combining marks, and the Bopomofo neutral tone ˙, which pgroonga reads as one) of one or two characters: the terms
+ *  pgroonga's index does not find inside a word. */
+const SHORT_WORD = /^[\p{Script=Latin}\p{N}\p{M}\u02D9]{1,2}$/u;
 /** "Any of `terms`" in pgroonga's query syntax, each a quoted phrase: inside the quotes only `"` and `\` are special. */
 const anyPhrase = (terms: string[]): string => terms.map((term) => `"${term.replace(/["\\]/g, "\\$&")}"`).join(" OR ");
 /** Nothing can match (no word to look for): no parameter is pushed, so none is left unused (Postgres cannot type an unused one). */

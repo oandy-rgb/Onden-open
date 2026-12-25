@@ -334,6 +334,10 @@ export const PDF_TEXT_ATTR = "pdf_text";
  *  (`{ [pageKey]: { source: "pdf" | "ocr", lines: [{ text, box }] } }`, pdfLines.ts). `pdf_text` is derived from it and written with
  *  it. Hidden like `pdf_text`, left out of the lean bootstrap and of the local copy for the same reason. */
 export const PDF_LINES_ATTR = "pdf_lines";
+/** The attributes that hold the text the app read from a note's PDF pages. Nobody types it, so a person is never asked to choose
+ *  between two versions of it. */
+export const PDF_TEXT_ATTRS: readonly string[] = [PDF_TEXT_ATTR, PDF_LINES_ATTR];
+export const isPdfTextAttr = (key: string): boolean => PDF_TEXT_ATTRS.includes(key);
 /** At most this many characters of a PDF's text are kept (`pdf_text` and `pdf_lines` alike): enough for search and the AI to find and
  *  cite a paper, without storing a megabyte of glyphs. */
 export const PDF_TEXT_CHAR_LIMIT = 60_000;
@@ -413,7 +417,7 @@ export const EVENT_POSITION_HEADER = "X-Onden-Event-Position";
 
 // The single note read's two headers live in their own module: only the app's lazily loaded read (frontend
 // lib/data/serverTruth.ts) reads them, so they stay out of its boot JS.
-export { READ_HEAD_HEADER, READ_SERVER_HEADER } from "./readHeaders.js";
+export { READ_HEAD_HEADER, READ_SERVER_HEADER, EXPECTED_SERVER_HEADER, SERVER_RESTORED_HEADER } from "./readHeaders.js";
 
 // The app page's Content-Security-Policy lives in its own import-free module: the desktop app and Node scripts load that file alone.
 export { APP_CSP_MODE, APP_CSP_REPORT_PATH, appCspApplies, appCspHeader, type AppCspMode } from "./appCsp.js";
@@ -630,3 +634,29 @@ const ANSWERER_CONNECTED_WITHIN_MS = 2 * 60_000;
  *  program polled, claimed or reported (never merely a call made with a connection code). */
 export const answererConnected = (seenAt: string | null | undefined, now: number): boolean =>
   now - (seenAt ? Date.parse(seenAt) : NaN) <= ANSWERER_CONNECTED_WITHIN_MS;
+
+type TextQuery = {
+  /** Every group must match; a group matches when any of its terms does (`a OR b`). */
+  groups: string[][];
+  /** None of these may appear. */
+  excluded: string[];
+};
+
+/** How the text part of a query (parseSearchQuery `text`) is read, by both engines and by the app's own matching: words (AND), "phrases", `a OR b`, `-excluded`; every other character is part of its
+ *  word. OR binds tighter than the space between words: `a b OR c` is a AND (b OR c). */
+export function parseTextQuery(text: string): TextQuery {
+  const groups: string[][] = [];
+  const excluded: string[] = [];
+  let joinNext = false;
+  for (const token of text.match(/-?"[^"]*"|\S+/g) ?? []) {
+    if (token.toUpperCase() === "OR") { joinNext = groups.length > 0; continue; }
+    const negated = token.startsWith("-") && token.length > 1;
+    const term = (negated ? token.slice(1) : token).replace(/^"|"$/g, "").trim();
+    if (!term) continue;
+    if (negated) { excluded.push(term); joinNext = false; continue; }
+    if (joinNext) groups[groups.length - 1]!.push(term);
+    else groups.push([term]);
+    joinNext = false;
+  }
+  return { groups, excluded };
+}

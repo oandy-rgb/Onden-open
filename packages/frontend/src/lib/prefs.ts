@@ -150,6 +150,10 @@ export const PREFS = {
    *  the fonts this device has; rewritten by lib/fontPrefs. */
   fontStacks: { key: "onden.fontStacks", scope: "device" },
 
+  /** The highest stamp given to a save in this browser (lib/saveOrder.ts): shared by every tab, so a later save is
+   *  stamped later even where clocks differ. */
+  saveStampMark: { key: "onden.saveStampMark", scope: "device" },
+
   // ── account: names this account's data ────────────────────────────────────
   /** The tab each note or tag was last left on (node id → "canvas" or a view
    *  id; absent = 「內容」; lib/viewTabs). */
@@ -260,6 +264,8 @@ export const PREFS = {
   /** How far into 「這次更新」 this account has read (lib/changesSeenStore): this
    *  device's copy; the server keeps the account's. */
   changesSeen: { key: "onden.changesSeen", scope: "account" },
+  /** The `server_id` this account's local copy counts in (lib/copyServer). */
+  copyServer: { key: "onden.copyServer", scope: "account" },
   /** This device's copy of the paragraphs a block link was last copied for (lib/recentBlocksStore): the server keeps the account's. */
   recentBlocks: { key: "onden.recentBlocks", scope: "account" },
   /** This device's copy of the stickers placed lately (lib/stickerRecent): the server keeps the account's. */

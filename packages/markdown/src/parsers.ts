@@ -31,6 +31,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { remarkCjkEmphasis } from "./cjkEmphasis.js";
 import { remarkOndenWikiLink } from "./remarkWikiLinkLinear.js";
+import { remarkLinearBrackets } from "./remarkLinearBrackets.js";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { gfmTaskListItem } from "micromark-extension-gfm-task-list-item";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
@@ -47,15 +48,16 @@ function remarkGfmBlocks(this: Processor) {
   (data.fromMarkdownExtensions ??= []).push(gfmTableFromMarkdown(), gfmTaskListItemFromMarkdown(), gfmFootnoteFromMarkdown(), gfmStrikethroughFromMarkdown());
 }
 
+// Every parser has remarkLinearBrackets: speed only, no syntax (that file).
 // The drawnLinks syntax is the core's, in the core's order (index.ts
 // ondenMarkdownCore); the core's other remark plugins transform the tree
 // after parsing and do not decide what is a link.
 const makers = {
-  blocks: () => unified().use(remarkParse).use(remarkGfmBlocks),
-  anchors: () => unified().use(remarkParse).use(remarkGfmBlocks).use(remarkMath),
-  drawnLinks: () => unified().use(remarkParse).use(remarkCjkEmphasis).use(remarkGfm).use(remarkMath).use(remarkOndenWikiLink),
-  gfmTree: () => unified().use(remarkParse).use(remarkCjkEmphasis).use(remarkGfm),
-  codeBlocks: () => unified().use(remarkParse),
+  blocks: () => unified().use(remarkParse).use(remarkLinearBrackets).use(remarkGfmBlocks),
+  anchors: () => unified().use(remarkParse).use(remarkLinearBrackets).use(remarkGfmBlocks).use(remarkMath),
+  drawnLinks: () => unified().use(remarkParse).use(remarkLinearBrackets).use(remarkCjkEmphasis).use(remarkGfm).use(remarkMath).use(remarkOndenWikiLink),
+  gfmTree: () => unified().use(remarkParse).use(remarkLinearBrackets).use(remarkCjkEmphasis).use(remarkGfm),
+  codeBlocks: () => unified().use(remarkParse).use(remarkLinearBrackets),
 };
 export type ParserUse = keyof typeof makers;
 

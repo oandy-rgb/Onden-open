@@ -45,6 +45,12 @@
   實作是瀏覽器的 `CloseWatcher`（與原生 `<dialog>` 同一個堆疊、不留歷史）；沒有的瀏覽器 Esc 照舊、返回維持離開頁面。手機資訊頁與單頁 RSS 文章沿用 `useHistoryEntry`。並排時文章與同來源連結由各自的窗格處理返回，瀏覽器每層留一筆歷史。
   只聽 Esc 的例外（取色器、全域 Esc、編輯器尋找列）與手勢類在 `dismissStack.guard.test.ts`，只准變少。需要真機驗：Android Brave（PWA）、Samsung Internet 按返回鍵。
 
+## 打開時落在哪
+
+- 「打開時」沒選過的人是**上次離開的地方**；沒有、或那則筆記已刪除、在垃圾桶、看不到，就開最近改的筆記（擁有者 2026-12-25 同意，[#2250](https://github.com/oandy-rgb/Onden/pull/2250)）。已經選過「今天的日記」或「首頁」的照舊。
+- 這個預設**不建立**今天的日記：日記只在開日記頁或捕捉時建立。第一次打開維持空白；網址直接指到筆記或頁面時照網址。
+- 規則只在 `hooks/useLandingNote.ts` 與 `lib/launchPreference.ts`。
+
 ## 指令面板
 
 - **一個字就搜尋**（2026-11-18）：面板的筆記搜尋從第一個字開始（沒有長度下限），與側欄同一個 `reads.notes.search`；離線且內文未下載完時，結果上方說「可能不完整」。
@@ -64,7 +70,7 @@
 - **排版是後端的唯讀轉換**：`POST /nodes/:id/export-preview` 沿用既有 renderer／主題／安全過濾，沒有寫入、發布或離線重播；舊後端不支援就明確失敗，不退回下載舊正文。前後端要一起部署。
 - **單篇 Markdown＝zip 裡那篇**：下載與複製都送 `format: "markdown"`，由後端 `exportedSingleNoteFile` 套 zip 的同一規則；差別只有媒體（單檔改成原伺服器的絕對網址）。
   複製用待定的 ClipboardItem 在手勢內開始寫入（`lib/clipboard`）。
-- **結果如實**：剪貼簿接受後才顯示已複製，失敗保留選單並提供 Markdown 下載；PDF 是瀏覽器「列印／另存」，呼叫 print 不等於已存檔；列印從頁內看不見的框框叫出（`lib/noteExportPrint` 的 `printInPage`），不開新視窗：Samsung Internet 主畫面模式在新視窗列印會整個當掉（2026-12-07 Tab S9 實測），也不必允許彈出視窗；失敗時不留框框；
+- **結果如實**：剪貼簿接受後才顯示已複製，失敗保留選單並提供 Markdown 下載；PDF 是瀏覽器「列印／另存」，呼叫 print 不等於已存檔；列印從頁內看不見的框框叫出（`lib/noteExportPrint` 的 `printInPage`），不開新視窗：Samsung Internet 主畫面模式在新視窗列印會整個當掉（2026-12-07 Tab S9 實測），也不必允許彈出視窗；失敗時不留框框。列印的監聽掛在框框重開文件（`doc.open()`）之後，之前掛的會被瀏覽器清掉；`printInPage` 會回報：框框 30 秒載不完、`print()` 丟錯、Android App（WebView 的 `print()` 沒有作用）都說出來。選單裡選列印會收起選單，手機的底部選單才不會蓋住那句話；
   媒體仍是引用，單篇匯出不能說成完整離線備份。
 - 筆記標題列 ⋯ 只列 `NOTE_HEADER_ACTIONS`（歷史、複製一份、複製 Markdown、匯出、顯示、文字樣式、刪除）；`noteActionList` 是「哪些動作成立」的唯一來源，標題列、側欄選單、⌘K 共用，
   不各自組屬性寫入（釘選、顏色走 `lib/data/noteMarkActions`）。手機 ⋯ 是底部選單（`Menu` 的 `sheet`）。模組的筆記指令不在 ⋯，在資訊欄「功能」。
@@ -223,6 +229,8 @@
 
 - **手機（≤600px）貼底的面板一律用 `components/ui/Sheet`**（或選單的 `<Menu sheet>`／`<Popover sheet>`）；不自己寫圓角、safe-area、鍵盤處理，外觀記號在 `ui.css` 的 `--ui-sheet-*`；
   守門 `sheet.guard.test.ts`。`steady` 讓高度固定（有搜尋過濾清單的 sheet 一律用）；鍵盤高度由 Sheet 內的 `useVirtualKeyboard` 處理；601px 以上預設置中，貼底用 `desktop="bottom"`。
+- **面板一個動作只動一次**：視窗因螢幕鍵盤或轉螢幕改變大小時，`Sheet` 與停靠面板在那一格不做動畫（`ui/withWindow`）；出現動畫只播一次。
+  逐格檢查：`e2e/browser-app/phoneEveryPanel.mjs`（新面板加進它的清單）。
   手機面板開著時，需要立即顯示的通知在同一個對話框內排在卡片上方，通知和卡片各自可捲動，避免關閉或復原按鈕遮住輸入框。
 - **Android 鍵盤讓版面縮小**：viewport 帶 `interactive-widget=resizes-content`（`appShell/head.ts` 的 `KEYBOARD_RULE`，每個 shell 都有）。游標只被**人造成的交易**捲進畫面，視窗縮放、
   鍵盤高度變化、visual viewport 平移永不捲動；擁有者是 `lib/editorKeyboard.ts`（編輯器端）與 `hooks/useEditorKeyboard.ts`（React 端）。沒有 resizes-content 的（iOS Safari、平板 Chrome 的「桌面版網站」，不看 user agent，看「版面沒縮但 visual viewport 縮了」＝inset ＞ 0）visualViewport 用來擺工具列，也算進游標的底邊距：筆記欄的底還在視窗底、被鍵盤蓋住，所以邊距＝筆記欄底到工具列頂（含鍵盤高度）＋間隙（`barClearancePx`）；兩種瀏覽器都保證游標落在工具列上方。Chrome 在人打字後自己平移 visual viewport、工具列跟著升起時，只在「平移緊接在 `beforeinput` 之後、靜止 6 個影格、游標行在工具列下」才補一次「nearest」（每次輸入一次）；單純的平移（手捲）仍永不捲動。檢查 `typeAtTheEnd.mjs` 的 panning 情境（實機 Tab S9 補測抓到）。
@@ -403,7 +411,7 @@
 - 標題帶整個小節，只能放在同級或更高級標題之前與文末；清單項目帶子項目，只能放到縮排位置相同的項目前後（最外層的項目也能放到其他區塊之間），文字不重新縮排；其他區塊不能插進清單中間；收合的小節當成一整塊。
 - 搬完任何區塊的種類或文字會改變的位置一律不給放；只在兩塊會黏在一起時補一個空行。
 - 電腦：拖段落旁的把手、段落選單、`Alt+PageUp／PageDown`（Mac `⌃⌘↑／↓`）。`Alt+↑／↓` 仍是搬一行，`Ctrl+Shift+↑／↓` 仍是選字。手機與平板這一階段不拖曳：工具列的上移／下移，以及點圖片出現的兩個箭頭。
-- 在編輯器裡段落錨點、收合狀態、游標跟著區塊走，一次復原。存檔後伺服器靠改動與文字找回錨點：文字重複的段落可能變成「可能」（issue #3234）。
+- 在編輯器裡段落錨點、收合狀態、游標跟著區塊走，一次復原。存檔時編輯器附上錨點的新位置（`carried_anchors`）；伺服器只在那裡真的是錨點記的那段字、且沒有兩個錨點搶一處時採用（`services/blockAnchors/mapping.ts`），文字重複的段落才分得出來。不成立就照改動與文字找回。
 - 別台改過之後才復原，插入的字可能落到隔壁段（issue #3235），做多台搬移之前處理。
 
 ## 設計例外與尚未做

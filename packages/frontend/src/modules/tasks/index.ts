@@ -28,7 +28,7 @@ export { openTaskSheet } from "./openTaskSheet";
 /** The sheet's content, for the 日子 timeline's slot (given a `slot`, it plans a time too). Loaded when first drawn. */
 export const QuickAddPanel = lazyWithReload(() => import("./QuickAddPanel"));
 export { quickTaskFromReading } from "./quickAddTask";
-export { createQuickTask } from "./createQuickTask";
+export { createQuickTask, createQuickTaskUnder } from "./createQuickTask";
 export type { QuickTaskResult, QuickTaskSaved } from "./createQuickTask";
 export { default as JournalTasksRow } from "./JournalTasksRow";
 // The focus timer: its bar, sheets and full screen (the shell mounts these two).

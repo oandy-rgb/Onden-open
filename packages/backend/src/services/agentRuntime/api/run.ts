@@ -46,7 +46,10 @@ const active = new Set<string>();
 
 /** Take a queued api session and run it in the background. Resolves once claimed. */
 export async function startApiRun(sessionId: string): Promise<void> {
+  if (active.has(sessionId)) return;
   active.add(sessionId);
+  // Before the claim: a session that ends at any point from here on finds a call to abort.
+  const { signal } = beginLive(sessionId);
   let claimed: AgentSession | null = null;
   try {
     const moved = await q<{ id: string }>(
@@ -54,10 +57,13 @@ export async function startApiRun(sessionId: string): Promise<void> {
         WHERE id = $1 AND runtime = 'api' AND status = 'queued' AND deadline_at > now() RETURNING id::text`, [sessionId]);
     if (moved.rows[0]) claimed = await loadSession(sessionId);
   } finally {
-    if (!claimed) active.delete(sessionId);
+    if (!claimed) {
+      active.delete(sessionId);
+      endLive(sessionId);
+    }
   }
   if (!claimed) return;
-  void runClaimed(claimed).finally(() => { active.delete(sessionId); forgetLog(sessionId); });
+  void runClaimed(claimed, signal).finally(() => { active.delete(sessionId); forgetLog(sessionId); });
 }
 
 /** Process start / periodic sweep: an api session still `running` that this process
@@ -81,9 +87,9 @@ export function failCodeFor(error: unknown): string {
   return "agent_error";
 }
 
-async function runClaimed(session: AgentSession): Promise<void> {
+async function runClaimed(session: AgentSession, signal: AbortSignal): Promise<void> {
   try {
-    const text = session.kind === "selection_action" ? await runSelectionAction(session) : await runToolLoop(session);
+    const text = session.kind === "selection_action" ? await runSelectionAction(session, signal) : await runToolLoop(session, signal);
     const actor = await actorForRuntimeSession(session);
     await deliverApiResult(session, actor, text);
     await endSession(session.workspace_id, session.id, "completed");
@@ -115,7 +121,7 @@ async function assertMayContinue(session: AgentSession): Promise<void> {
   if (role.api_cap_choice === "capped" && (await monthTokensUsed(role.actor_id)) >= (role.monthly_cap_tokens ?? 0)) throw new Stop("cap_reached");
 }
 
-async function runToolLoop(session: AgentSession): Promise<string> {
+async function runToolLoop(session: AgentSession, signal: AbortSignal): Promise<string> {
   const { role, model, actor, client, prices } = await prepareApiRun(session);
 
   let prompt;
@@ -134,53 +140,47 @@ async function runToolLoop(session: AgentSession): Promise<string> {
   const webSearch = role.api_web_search && client.supportsWebSearch;
   const tools = await toolSpecs(session.workspace_id);
   const turns: Turn[] = promptTurns(prompt.messages);
-  const abort = panel ? beginLive(session.id) : new AbortController();
   // Pictures tool results may still send the model this session (limits.ts), and whether its model refused them.
   const allowance = imageAllowance();
   const callModel = () => client.turn(
     { model, system: prompt.system, turns, tools, maxOutputTokens: MAX_OUTPUT_TOKENS, webSearch },
-    { signal: abort.signal, onText: panel ? (delta) => pushPreview(session.id, delta) : undefined });
+    { signal, onText: panel ? (delta) => pushPreview(session.id, delta) : undefined });
 
-  try {
-    for (let turnNumber = 1; ; turnNumber++) {
-      let result;
-      try {
-        result = await callModel();
-      } catch (error) {
-        // A service that takes no pictures refuses the whole request. Once: the pictures are taken out, the model is told
-        // why in their place (so it can tell the person), and the same turn is asked again without them.
-        if (!(error instanceof ProtocolError && error.code === "bad_request" && turnsHaveImages(turns))) throw error;
-        allowance.refused = true;
-        turns.splice(0, turns.length, ...turnsWithoutImages(turns));
-        if (panel) restartPreview(session.id);
-        result = await callModel();
-      }
-      await recordUsage(session, prices, result.usage);
-      for (const length of result.searchQueryLengths) {
-        // The query is not logged: its length only (it can carry note text).
-        await logLine(session.id, "search", { query_length: length });
-        if (panel) pushStep(session.id, { what: "search", title: null });
-      }
-      if (result.stop !== "tool_use") {
-        const text = finalText(result);
-        await logLine(session.id, "message", { text: cutToUnits(text, LOG_TEXT_MAX) });
-        return text;
-      }
-      if (turnNumber >= MAX_TURNS) throw new Stop("turn_limit");
+  for (let turnNumber = 1; ; turnNumber++) {
+    let result;
+    try {
+      result = await callModel();
+    } catch (error) {
+      // A service that takes no pictures refuses the whole request. Once: the pictures are taken out, the model is told
+      // why in their place (so it can tell the person), and the same turn is asked again without them.
+      if (!(error instanceof ProtocolError && error.code === "bad_request" && turnsHaveImages(turns))) throw error;
+      allowance.refused = true;
+      turns.splice(0, turns.length, ...turnsWithoutImages(turns));
       if (panel) restartPreview(session.id);
-      turns.push({ role: "assistant", text: result.text, toolCalls: result.toolCalls, raw: result.raw });
-      for (const call of result.toolCalls) {
-        const target = toolTargetId(call.input);
-        await logLine(session.id, "action", { tool: call.name, target_id: target });
-        if (panel) await announce(session, actor, call.name, target);
-      }
-      await assertMayContinue(session);
-      const results = [];
-      for (const call of result.toolCalls) results.push(await runToolCall(call, actor, session.workspace_id, allowance));
-      if (results.length > 0) turns.push({ role: "tool", results });
+      result = await callModel();
     }
-  } catch (error) {
-    abort.abort();
-    throw error;
+    await recordUsage(session, prices, result.usage);
+    for (const length of result.searchQueryLengths) {
+      // The query is not logged: its length only (it can carry note text).
+      await logLine(session.id, "search", { query_length: length });
+      if (panel) pushStep(session.id, { what: "search", title: null });
+    }
+    if (result.stop !== "tool_use") {
+      const text = finalText(result);
+      await logLine(session.id, "message", { text: cutToUnits(text, LOG_TEXT_MAX) });
+      return text;
+    }
+    if (turnNumber >= MAX_TURNS) throw new Stop("turn_limit");
+    if (panel) restartPreview(session.id);
+    turns.push({ role: "assistant", text: result.text, toolCalls: result.toolCalls, raw: result.raw });
+    for (const call of result.toolCalls) {
+      const target = toolTargetId(call.input);
+      await logLine(session.id, "action", { tool: call.name, target_id: target });
+      if (panel) await announce(session, actor, call.name, target);
+    }
+    await assertMayContinue(session);
+    const results = [];
+    for (const call of result.toolCalls) results.push(await runToolCall(call, actor, session.workspace_id, allowance));
+    if (results.length > 0) turns.push({ role: "tool", results });
   }
 }

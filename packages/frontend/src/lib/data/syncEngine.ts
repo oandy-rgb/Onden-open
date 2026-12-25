@@ -13,6 +13,7 @@
 import { announceDrawingChangesOf } from "../drawingChanges";
 import { applyAnchorsOfDelta, replaceAllAnchors, replaceAllBindings, applyServerFeatures, restoreBlockAnchorsEnabled } from "../blockAnchorStore";
 import { onIdle } from "./syncIdle";
+import { rememberCopyServer } from "../copyServer";
 import { api, nodeNeedsBody, readWithDeadline, noWorkspaceData, type Bootstrap, type ContentNode } from "../api";
 import { SLIM_MODE_NODE_THRESHOLD } from "../slimMode";
 import { openLocalCopy, reopenStalledLocalCopy, wipeWorkspaceMirror, loadBootstrapList, loadBootstrapRelations, loadAttributePage, persistBootstrap, getStoredBody, applySync, getLastEventId, setLastEventId, getMembershipEpoch, setMembershipEpoch, getAllMembershipIds, getLastFullRefresh, exportDatabase, importDatabase, getPendingWrites, getWatermark, type AppliedSyncDelta, type SyncDelta } from "../localDb";
@@ -35,7 +36,7 @@ import { setIncomingProblem } from "./incomingStatus";
 import { isEmptyDelta, noteJournals, sharedRowsOver, syncDeltaOver, wholeBootstrapOver, type Held } from "./storeOps";
 import { pendingFields, whenAnswered } from "./optimisticFields";
 import { ASK_AGAIN_AT_MOST } from "../answerPositions";
-import { askedNow, forgetWatermark, holdWrites, pageWouldTake, sameServer, serverWentBack, startWatermarkFrom, syncLoopStarted, syncPassEnded, takeAnswer, type AnswerOutcome, type Asked } from "./writePositions";
+import { askedNow, forgetWatermark, onServerRestored, holdWrites, pageWouldTake, sameServer, serverWentBack, startWatermarkFrom, syncLoopStarted, syncPassEnded, takeAnswer, type AnswerOutcome, type Asked } from "./writePositions";
 import { reconcileMembership, type MembershipDigest, type MembershipPage, type MembershipProjection } from "./membershipReconcile";
 import { webCryptoSha256 } from "./membershipDigest";
 import { mergeAttributeRows, mergeBootstrapRelations } from "./bootRest";
@@ -247,6 +248,10 @@ async function takeBootstrap(next: Bootstrap, toStore: (applied: Bootstrap) => v
       let applied: Bootstrap | undefined;
       const answer = next;
       const from = bootstrapAsked.get(answer);
+      // Before the copy is replaced: a restored server does not hold what this device saved after the backup.
+      if (answer.former_servers && answer.nodes_omitted !== true && !runsWithoutLocalCopy()) {
+        await (await serverTruth()).keepWordsTheRestoreLost(answer);
+      }
       const outcome = await takeAnswer({
         // A ?nodes=none refresh is not a whole state: from another identity it is "changed" (the rebuild is owed).
         head: answer.last_event_id, serverId: answer.server_id, wholeState: answer.nodes_omitted !== true,
@@ -257,7 +262,10 @@ async function takeBootstrap(next: Bootstrap, toStore: (applied: Bootstrap) => v
         },
         toStore: (stored) => { applied = stored; if (answer.nodes_omitted !== true) showBootstrapExtras(answer); toStore(stored); },
       });
-      if (outcome === "taken" && applied) return applied;
+      if (outcome === "taken" && applied) {
+        if (answer.nodes_omitted !== true) rememberCopyServer(answer.server_id); // the copy counts in this server now
+        return applied;
+      }
       // The one path after the server went back (serverTruth.ts serverLostItsWrites): the watermark starts over (taken
       // next turn), the copy owes a rebuild, the person is told once.
       // Membership is checked again from the start after it, behind the gate (reconciledRejectionRevision).
@@ -483,6 +491,7 @@ let hydrateSeq = 0;
 
 later.sync = () => void sync();
 later.again = () => { markSyncDirty(); void sync(); };
+onServerRestored(later.again);
 later.readWhenAnswered = (id) => readAgainWhenAnswered(id);
 
 // The store kept a field of the note over a server copy because this device's edit of it had no answer yet
@@ -940,6 +949,8 @@ export function sync(): Promise<SyncResult> {
       syncWaitingForBoot = true;
       try { await bootCursorReady; } finally { syncWaitingForBoot = false; }
       while (bootstrapLanding) await bootstrapLanding;
+      // Before the queue goes: which server the copy counts in (lib/copyServer.ts). A copy that cannot say fails below.
+      if (!runsWithoutLocalCopy()) rememberCopyServer((await getWatermark().catch(() => null))?.server);
       await flushPendingWrites();
       await releaseHeldNotes();
       if (hasUncheckedReplayRefusal()) setMembershipGated(true);

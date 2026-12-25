@@ -124,9 +124,13 @@ function start(): () => void {
     void refetchSession();
   });
   const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(CHANNEL);
-  if (channel) channel.onmessage = () => { void refetchSession(); };
+  if (channel) channel.onmessage = () => { signOutListeners.forEach((told) => told()); void refetchSession(); };
   return () => { clearTimeout(first); offResume(); channel?.close(); };
 }
+
+const signOutListeners = new Set<() => void>();
+/** Hears that another tab of this origin signed out, while this page watches its session. Kept as long as the page lives. */
+export function onSignOutElsewhere(listener: () => void): void { signOutListeners.add(listener); }
 
 /** For useSyncExternalStore. The first listener starts the check and the watching; the last one to leave stops it. */
 export function subscribeSession(listener: () => void): () => void {

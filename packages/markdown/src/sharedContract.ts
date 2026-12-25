@@ -165,6 +165,11 @@ export const BROWSER_INK_HISTORY_LIMIT_BYTES = 50 * 1024 * 1024;
 /** Most notes one "rewind the workspace to a day" may touch. */
 export const REWIND_MAX_NOTES = 2000;
 
+/** Most changes one hand-back to a live-editing room may carry (an editor that lost the room gives back what it had not seen
+ *  confirmed): the server reads no more (backend modules/collab/routes.ts), and the page reads the note itself instead of
+ *  asking with more (frontend lib/data/roomLeave.ts). */
+export const HANDBACK_MAX_UPDATES = 2000;
+
 /** Rows a published tag page lists (the studio preview cuts at the same number). */
 export const TAG_PAGE_ROWS_MAX = 100;
 
@@ -532,6 +537,12 @@ export type LocalPlace = "browser" | "app";
 
 /** Query parameter that carries the place to the worker (the worker cannot see the page's native bridge). */
 export const BROWSER_APP_PLACE_PARAM = "place";
+
+/** Query parameter: "1" when the page's own mark says this browser has held notes of the person's (the worker cannot read it). */
+export const BROWSER_APP_HAD_NOTES_PARAM = "had";
+
+/** IndexedDB databases whose name starts so are the worker's own (saved copies, files, log): it alone erases them. */
+export const BROWSER_APP_DB_PREFIX = "onden-browser-";
 
 const PLACE_WORDS: Record<LocalPlace, { zh: string; en: string }> = {
   browser: { zh: "這個瀏覽器", en: "this browser" },

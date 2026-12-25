@@ -20,7 +20,7 @@ type Props = { noteId: string | undefined; editorRef: RefObject<NoteEditorHandle
 function endedNotice(reason: EndReason, t: (key: string) => string): string | null {
   switch (reason) {
     case "left": return null;
-    case "connection": return t("Lost the connection to the shared note. It is saved the usual way now, and what you typed is kept.");
+    case "connection": return t("Lost the connection to the shared note. What you typed is kept on this device and is saved when the connection is back.");
     case "removed": case "refused": return t("You can no longer edit this note, so live editing ended.");
     case "save_refused": return t("The shared note could not be saved, so live editing ended. What you typed is kept.");
     case "gone": return t("This note was moved to the trash, so live editing ended.");
@@ -53,7 +53,9 @@ export default function CollabBridge({ noteId, editorRef }: Props) {
       },
     };
     try {
-      const { collabChannel, collabFailure, holdNoteForRoom } = await loadCollabChannel();
+      const { collabChannel, collabFailure, holdNoteForRoom, resumeLeftRooms } = await loadCollabChannel();
+      // What an earlier page, or this note's last room, had not brought to the server goes first.
+      await resumeLeftRooms(id);
       const transport: CollabTransport = { ...collabChannel, failure: collabFailure };
       // A person who typed while joining has text the room was not built from: start over, a few times, then stay in ordinary editing.
       for (let attempt = 0; attempt < 3 && !v.leaving; attempt++) {
@@ -89,6 +91,8 @@ export default function CollabBridge({ noteId, editorRef }: Props) {
     const v: Visit = { session: null, starting: false, leaving: false, gaveUp: false };
     visit.current = v;
     if (isBrowserOnline()) void begin(noteId, v);
+    // (offline too: the text a lost room left on this device is shown, not only sent)
+    else void loadCollabChannel().then((c) => c.resumeLeftRooms()).catch(() => {});
     // The page going to the background sends what is typed; it does not leave the room (the person may come straight back).
     const stopHide = onPageHide(() => v.session?.flushNow());
     return () => {

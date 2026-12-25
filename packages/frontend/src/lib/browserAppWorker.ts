@@ -9,6 +9,8 @@ export type JoinFileResult =
 export type ReadyInfo = Extract<FromWorker, { t: "ready" }>;
 /** The step a start has entered (`browserBridge.ts` `BootPhase`), read off the message so the markdown root entry stays as it was. */
 export type BootPhase = Extract<FromWorker, { t: "boot-phase" }>["phase"];
+/** The second copy of notes a browser holds (`browserBridge.ts` `BrowserOtherCopy`), read off the message as `BootPhase` is. */
+export type BrowserOtherCopy = Extract<FromWorker, { t: "boot-failed" }>["otherCopy"];
 
 /** The worker ended while a file was being taken in (it crashed or the system took it): no answer will come. The screen goes through the same
  *  "it was cut off" path as a closed page (reload; the marker in browserApp/bringNotes.ts says the join was running). */
@@ -18,7 +20,8 @@ class WorkerLost extends Error {
 
 /** The worker could not start; `kind` says which way out to offer (browserApp/BrowserAppShell). */
 export class WorkerStartFailure extends Error {
-  constructor(readonly kind: BootFailureKind, message: string) {
+  /** `otherCopy`: the second copy of notes this browser holds, which the failure screen can open instead. */
+  constructor(readonly kind: BootFailureKind, message: string, readonly otherCopy: BrowserOtherCopy = "none") {
     super(message);
   }
 }
@@ -31,6 +34,9 @@ export type WorkerClient = {
   flush(): Promise<void>;
   /** Forget the saved copy; the next start begins from the packaged database. */
   reset(): Promise<void>;
+  /** Open this browser's other copy of the notes from the next start on (nothing is erased); the caller reloads. Works after a failed
+   *  start. Rejects when the switch could not be recorded: then nothing changed and this page goes on saving. */
+  useOtherCopy(): Promise<void>;
   /** The saved copy as stored (a database image, not notes); null when there is none; "unreadable" when what is stored
    *  cannot be read at all. Works after a failed start.
    *  `complete: false`: the latest saved changes could not be applied, so `file` is an older copy without them. */
@@ -58,7 +64,7 @@ export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: numb
   const worker = new Worker(workerUrl, { type: "module" });
   let nextId = 1;
   const pending = new Map<number, Pending>();
-  const done = new Map<number, () => void>();
+  const done = new Map<number, (failed: boolean) => void>();
   const copies = new Map<number, (data: ArrayBuffer | null, complete: boolean, unreadable: boolean) => void>();
   const joins = new Map<number, { progress: (readBytes: number, totalBytes: number) => void; finish: (result: JoinFileResult) => void; lost: (error: Error) => void }>();
   const listeners = new Set<(state: BridgeSaveState) => void>();
@@ -75,7 +81,7 @@ export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: numb
       case "ready": resolveReady(message); return;
       case "boot-phase": onBootPhase?.(message.phase); return;
       case "replay-progress": onReplayProgress?.(message.done, message.total); return;
-      case "boot-failed": rejectReady(new WorkerStartFailure(message.kind, message.message)); return;
+      case "boot-failed": rejectReady(new WorkerStartFailure(message.kind, message.message, message.otherCopy)); return;
       case "copy": copies.get(message.id)?.(message.data, message.complete, message.unreadable); copies.delete(message.id); return;
       case "save-state":
         saveState = message.state;
@@ -88,7 +94,7 @@ export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: numb
         joins.delete(message.id);
         return;
       }
-      case "done": done.get(message.id)?.(); done.delete(message.id); return;
+      case "done": done.get(message.id)?.(message.failed === true); done.delete(message.id); return;
       case "head": {
         const entry = pending.get(message.id);
         if (!entry) return;
@@ -129,9 +135,9 @@ export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: numb
     });
   }
 
-  const roundTrip = (t: "flush" | "reset") => new Promise<void>((resolve) => {
+  const roundTrip = (t: "flush" | "reset" | "use-other-copy") => new Promise<void>((resolve, reject) => {
     const id = nextId++;
-    done.set(id, resolve);
+    done.set(id, (failed) => (failed ? reject(new Error(`${t} could not be done`)) : resolve()));
     send({ t, id });
   });
 
@@ -140,6 +146,7 @@ export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: numb
     request,
     flush: () => roundTrip("flush"),
     reset: () => roundTrip("reset"),
+    useOtherCopy: () => roundTrip("use-other-copy"),
     exportCopy: () => new Promise<{ file: Blob; complete: boolean } | null | "unreadable">((resolve) => {
       const id = nextId++;
       copies.set(id, (data, complete, unreadable) => resolve(data ? { file: new Blob([data], { type: "application/x-tar" }), complete } : unreadable ? "unreadable" : null));

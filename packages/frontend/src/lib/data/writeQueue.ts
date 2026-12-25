@@ -248,6 +248,9 @@ function adoptLeftWrites(): Promise<void> {
  *  the text from before until the drain had sent it and a sync brought it back, and a save typed meanwhile was merged
  *  over it (saveTiming "reload at once"). Never throws: a queue that cannot take it leaves it in recovery. */
 export function takeInLeftWrites(): Promise<void> {
+  // What a page had when it lost a live-editing room (roomLeave.ts) is brought to the server from here, not from the
+  // editor's live-editing side: a page booted from the local copy may not load that. Not waited for (it may be offline).
+  if (getPref(PREFS.roomLeftMade)) void import("./draftRoomHold").then((m) => m.resumeLeftRooms()).catch(() => {});
   return adoptLeftWrites().catch(() => {});
 }
 

@@ -35,7 +35,10 @@ beforeEach(() => {
   bindAccountStorage("unit-test-account", "");
   __resetDraftStateForTests();
   sent.length = 0;
-  vi.mocked(api).mockImplementation(async (_path: string, init?: RequestInit) => {
+  vi.mocked(api).mockImplementation(async (path: string, init?: RequestInit) => {
+    // the room is gone, so nothing can be handed back to it, and the note reads as the server last had it
+    if (path.startsWith("/api/collab")) return { stored: false } as never;
+    if (init?.method === undefined) return note as never;
     const body = JSON.parse(String(init?.body ?? "{}")) as Sent;
     sent.push(body);
     return { ...note, markdown: body.markdown ?? note.markdown, title: body.title ?? note.title } as never;

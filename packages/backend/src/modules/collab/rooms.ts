@@ -45,6 +45,9 @@ const collabTiming = {
 type Entry = { room: Room; workspaceId: string; recheckedAt: number; /** the membership epoch the members were last checked under */ checkedEpoch: string | null; /** the check of the members that is running, if one is */ checking: Promise<void> | null; emptyTimer: ReturnType<typeof setTimeout> | null; detach: Map<string, ReturnType<typeof setTimeout>> };
 const entries = new Map<string, Entry>();
 const opening = new Map<string, Promise<Entry>>();
+/** Rooms that closed with everything stored, newest last: an editor cut off from one can still hand back what it had. */
+const retired: { key: string; room: Room }[] = [];
+const RETIRED_ROOMS = 20;
 const keyOf = (workspaceId: string, noteId: string) => `${workspaceId}:${noteId}`;
 
 // ── permissions ────────────────────────────────────────────────────────────
@@ -113,7 +116,8 @@ async function entryFor(actor: ActorCtx, workspaceId: string, noteId: string): P
     const source = await loadSource(actor, workspaceId, noteId);
     if (!source) throw new StatusError(404, "note not found");
     if (existing.room.stored === source.markdown && !existing.room.isClosed) return existing;
-    existing.room.close("replaced");
+    // nobody is in it and nothing waits: retired as an idle room, so what it took can still be told
+    existing.room.close("idle");
   }
   const pending = opening.get(key);
   if (pending) return pending;
@@ -135,7 +139,11 @@ async function entryFor(actor: ActorCtx, workspaceId: string, noteId: string): P
       entry.emptyTimer = setTimeout(() => { if (room.size === 0 && !room.hasPendingEdits()) room.close("idle"); }, collabTiming.closeGraceMs);
       entry.emptyTimer.unref?.();
     };
-    room.onClosed = () => {
+    room.onClosed = (reason) => {
+      if (reason === "idle" && !room.hasPendingEdits()) {
+        retired.push({ key, room });
+        if (retired.length > RETIRED_ROOMS) retired.shift();
+      }
       if (entry.emptyTimer) clearTimeout(entry.emptyTimer);
       for (const t of entry.detach.values()) clearTimeout(t);
       if (entries.get(key) === entry) entries.delete(key);
@@ -292,6 +300,26 @@ async function submitTyping(
     case "too_large": throw new StatusError(422, "collab_too_large");
     default: throw new StatusError(422, "collab_bad_changes");
   }
+}
+
+/** What an editor that lost its room still had (Room.handBack): `stored` false when no room here can tell what it took. */
+async function handBackTyping(
+  actor: ActorCtx, workspaceId: string, noteId: string, clientId: string, version: number, updates: { changes: unknown }[],
+): Promise<{ stored: boolean }> {
+  if (!openingAllowed(actor.id, "streams")) throw new StatusError(409, "collab_behind");
+  const access = await accessTo(actor, workspaceId, noteId);
+  if (!access) throw new StatusError(404, "note not found");
+  if (access !== "edit") throw new StatusError(403, "read_only");
+  const key = keyOf(workspaceId, noteId);
+  const entry = entries.get(key);
+  const room = entry?.room.authorOf(clientId) ? entry.room : retired.find((r) => r.key === key && r.room.authorOf(clientId))?.room;
+  if (!room) return { stored: false };
+  if (room.authorOf(clientId)!.actorId !== actor.id) throw new StatusError(403, "forbidden");
+  if (entry?.room === room) await recheckMembers(entry, noteId);
+  let changes: ChangeSet[];
+  try { changes = updates.map((u) => ChangeSet.fromJSON(u.changes)); }
+  catch { throw new StatusError(422, "collab_bad_changes"); }
+  return { stored: await room.handBack(clientId, version, changes) };
 }
 
 /** Members are checked against the note before text is pushed to them; one who lost the note is cut off. */
@@ -461,6 +489,7 @@ function closeRoomsOfNotes(workspaceId: string, noteIds: readonly string[]): voi
 function closeAllRooms(reason: CloseReason = "idle"): void {
   for (const entry of [...entries.values()]) entry.room.close(reason);
   entries.clear();
+  retired.length = 0;
   openings.clear();
   collabWork.clear();
 }
@@ -510,6 +539,7 @@ export const collabRooms = {
   memberOrRefuse: memberRoomOrRefuse,
   admitStream: admitStreamOrRefuse,
   submit: submitTyping,
+  handBack: handBackTyping,
   recheck: recheckMembers,
   /** Every reaction the rooms started on an event is over: what a caller that is about to close or move the database waits for. */
   reactionsSettled,

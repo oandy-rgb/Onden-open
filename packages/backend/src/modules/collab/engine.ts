@@ -28,7 +28,9 @@ export interface RoomEngine {
   readonly version: number;
   readonly doc: Text;
   /** Changes a client made against `baseVersion`, in the order it made them. Accepted ones come back in the order the room
-   *  now has them, already moved over what landed since; an update the room already holds (a resend) is not in `accepted`. */
+   *  now has them, already moved over what landed since; an update the room already holds (a resend) is not in `accepted`.
+   *  A held one is known by its place among this client's updates since `baseVersion` AND by being that very change: a list
+   *  that has another change at that place is `bad_changes`, never "held". */
   receive(baseVersion: number, clientID: string, changes: readonly ChangeSet[]): ReceiveResult;
   /** A change that applies to the room's current text and was not typed in the room. */
   external(changes: ChangeSet): RoomUpdate;
@@ -57,25 +59,32 @@ function costOfApplying(changes: ChangeSet, text: Text): number {
 /**
  * A client's changes moved over the updates accepted since the version they were made against, one update at a time:
  * each one is mapped over every outstanding change in turn, and an update that is the client's own (already accepted:
- * a resend, or a batch that repeats what an earlier one carried) is dropped from the front instead of applied twice.
+ * a resend, or a batch that repeats what an earlier one carried) is dropped from the front instead of applied twice. Only
+ * the very change the room holds: moved over the same updates, one at a time, it reads exactly as the room placed it. One
+ * that does not is another change under the same place in the list, and the whole batch is refused (null would say "too
+ * old"), so a sender is never told the room has words it does not have.
  *
  * One at a time, not over their composition as @codemirror/collab's rebaseUpdates does, and the browser takes the room's
  * updates one at a time too. Mapping over a composed change and mapping over its parts in turn break ties between
  * insertions at one place differently when a deletion is involved, so a client that took two updates in one step
  * and a server that rebased over both at once ended with the letters in another order (found by the randomized test).
  */
-function rebase(clientID: string, pending: readonly ChangeSet[], over: readonly ContractRoomUpdate<ChangeSet>[]): ChangeSet[] | null {
+function rebase(clientID: string, pending: readonly ChangeSet[], over: readonly ContractRoomUpdate<ChangeSet>[]): ChangeSet[] | "too_old" | "bad_changes" {
   let queue = [...pending];
   // Moving one change over another costs their sections, and a moved change can have more of them than it came with: the work is counted as it
   // is done and the batch given up (none of it placed) past what a batch may ask, so no request holds the server's one thread for long.
   let work = 0;
   for (const o of over) {
-    if (queue.length > 0 && o.clientID === clientID) { queue = queue.slice(1); continue; }
+    if (queue.length > 0 && o.clientID === clientID) {
+      if (!sameChange(queue[0]!, o.changes)) return "bad_changes";
+      queue = queue.slice(1);
+      continue;
+    }
     let foreign = o.changes;
     const moved: ChangeSet[] = [];
     for (const mine of queue) {
       work += sectionsOf(mine) + sectionsOf(foreign);
-      if (work > ROOM_LIMITS.rebaseSections) return null;
+      if (work > ROOM_LIMITS.rebaseSections) return "too_old";
       moved.push(mine.map(foreign));
       foreign = foreign.map(mine, true);
     }
@@ -83,6 +92,8 @@ function rebase(clientID: string, pending: readonly ChangeSet[], over: readonly 
   }
   return queue;
 }
+
+const sameChange = (a: ChangeSet, b: ChangeSet): boolean => a.length === b.length && JSON.stringify(a.toJSON()) === JSON.stringify(b.toJSON());
 
 /** Engine A: @codemirror/collab on the browser, a single ordered log with this rebase here. */
 export function createCollabEngine(initial: string, { maxLength }: { maxLength: number }): RoomEngine {
@@ -115,16 +126,19 @@ export function createCollabEngine(initial: string, { maxLength }: { maxLength: 
       if (!Number.isInteger(baseVersion) || baseVersion < 0 || baseVersion > version()) return { ok: false, reason: "ahead" };
       if (baseVersion < trimmed) return { ok: false, reason: "too_old" };
       // Each ChangeSet starts from the text the one before it left; the first from the text at baseVersion.
-      // The work is bounded before any of it is done: each change is moved over each update accepted since its base, at once.
-      if (changes.length * (version() - baseVersion) > ROOM_LIMITS.rebasePairs) return { ok: false, reason: "too_old" };
+      // The work is bounded before any of it is done: each change is moved over each update of someone else accepted since its
+      // base (the client's own are only compared and dropped).
+      const since = log.slice(baseVersion - trimmed);
+      const foreign = since.reduce((n, o) => (o.clientID === clientID ? n : n + 1), 0);
+      if (changes.length * foreign > ROOM_LIMITS.rebasePairs) return { ok: false, reason: "too_old" };
       let expected = baseLength(baseVersion);
       for (const c of changes) {
         if (c.length !== expected) return { ok: false, reason: "bad_changes" };
         expected = c.newLength;
       }
       if (sectionsIn(changes) > ROOM_LIMITS.batchSections) return { ok: false, reason: "too_large" };
-      const rebased = rebase(clientID, changes, log.slice(baseVersion - trimmed));
-      if (rebased === null) return { ok: false, reason: "too_old" };
+      const rebased = rebase(clientID, changes, since);
+      if (typeof rebased === "string") return { ok: false, reason: rebased };
       // moved changes may have more sections than they came with: what is applied and kept is bounded as placed
       if (sectionsIn(rebased) > ROOM_LIMITS.batchSections) return { ok: false, reason: "too_large" };
       // All or none: a batch that fails halfway must not leave its first half in the room. The changes are applied to a text of their own, and

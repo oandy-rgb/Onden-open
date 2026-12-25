@@ -35,6 +35,7 @@ import {
   type SaveStatus, getNode } from "../appStore";
 
 import { registerModuleState } from "../moduleState";
+import { onSignOutElsewhere } from "../sessionStore";
 // The shared note writer is domainWriters' `noteWriter` (the one data context). It is read where a save is sent, not
 // copied at load: domainWriters → nodeMutations → drafts → this module is an import cycle, and a copy taken while
 // domainWriters is still loading would be undefined.
@@ -52,7 +53,7 @@ type Draft = {
   node: ContentNode;
   overviewDraft: string; overviewTitleDraft: string; saveStatus: SaveStatus;
   pending: PendingSave | null; rejected: PendingSave | null;
-  composing: Set<symbol>; autosave: ReturnType<typeof createSaveDebounce>;
+  composing: Set<symbol>; composed: (() => void)[]; autosave: ReturnType<typeof createSaveDebounce>;
 };
 const open = new Map<string, Draft>();
 const subscribers = new Map<string, Set<() => void>>();
@@ -225,6 +226,9 @@ export function joinDraft(node: ContentNode): () => void {
     if (released || open.get(d.id) !== d) return;
     released = true;
     if (--d.views) return;
+    // no editor shows it, so no composition is open in one
+    d.composing.clear();
+    compositionOver(d);
     draftRevision++;
     void flushOne(d);
     closeIfSent(d);
@@ -237,6 +241,7 @@ export function joinDraft(node: ContentNode): () => void {
 function closeIfSent(d: Draft): void {
   if (d.views || (d.pending && d.pending !== d.rejected) || open.get(d.id) !== d) return;
   open.delete(d.id);
+  compositionOver(d);
   subscribers.get(d.id)?.forEach(notify => notify());
 }
 
@@ -254,7 +259,7 @@ function startDraft(node: ContentNode): Draft {
   // An older save finishing must not touch this draft (it checks the revision).
   const d: Draft = {
     id: node.id, node, views: 0, revision: ++draftRevision, pending: null, rejected: null,
-    composing: new Set(), autosave: createSaveDebounce(SAVE_DEBOUNCE_MS.overview),
+    composing: new Set(), composed: [], autosave: createSaveDebounce(SAVE_DEBOUNCE_MS.overview),
     saveStatus: inFlight ? "saving" : draftStatusFor(node?.id),
     overviewDraft: (node && rooms?.get(node.id)?.text) ?? newest?.markdown ?? markdown,
     overviewTitleDraft: typedTitle ?? node?.title ?? "",
@@ -579,7 +584,10 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
     }
     // A three-way merge may return a body that includes ANOTHER writer's
     // changes — reflect it so the editor doesn't silently diverge. Only if
-    // the user is still on this node and hasn't typed again since.
+    // the user is still on this node and hasn't typed again since, and the page does not show a room's text: a record a
+    // closed tab left was taken up meanwhile (draftRoomHold resumeLeftRooms) and its hold owns what is shown until it is
+    // handed back, which then merges onto the note as it is.
+    if (rooms?.has(nodeId)) return true;
     if (!keepalive && stillVisible() && !d.pending && d.revision === revision &&
       saved && typeof saved.markdown === "string" && saved.markdown !== pending.draft && d.composing.size > 0) {
       // An IME composition is open: the merged text waits for its end like any outside text (setEditorComposing);
@@ -813,6 +821,11 @@ export async function prepareEditorForExit(): Promise<boolean> {
   return true;
 }
 
+/** After the server ended the session (lib/signOut), before the reload. Not for a sign-out called off. */
+export function forgetStoredRoomText(): void { rooms?.signedOut(); }
+// (another tab's sign-out ends this one's session too, and this page does not reload)
+onSignOutElsewhere(forgetStoredRoomText);
+
 /** What may happen to the page after the editor's text was made safe, for a
  *  reload the person asked for (the new-version button) or a stale-chunk
  *  reload. The question is "does any text live ONLY in memory?":
@@ -841,6 +854,8 @@ export async function prepareEditorForReload(): Promise<ReloadGate> {
     saving.then((ok) => ({ nodeId, ok }), () => ({ nodeId, ok: false }))));
   // A note in a live-editing room: its text is stored by the room, so wait for the room to say it has.
   for (const unstored of await rooms?.settle() ?? []) {
+    // (what this device holds until the server has it comes back after the reload: draftRoomHold resumeLeftRooms)
+    if (unstored.kept) { results.push({ nodeId: unstored.nodeId, ok: true }); continue; }
     failedTexts.set(unstored.nodeId, { markdown: unstored.text });
     results.push({ nodeId: unstored.nodeId, ok: false });
   }
@@ -926,7 +941,12 @@ export function setEditorComposing(nodeId: string, composing: boolean, owner: sy
   if (!d) return;
   if (composing) { d.composing.add(owner); return; }
   if (!d.composing.delete(owner) || d.composing.size) return;
+  compositionOver(d);
   if (remoteSkipped.has(nodeId) && !d.pending && !activeSaves.has(nodeId)) applyRemoteNode(getNode(nodeId) ?? null);
+}
+
+function compositionOver(d: Draft): void {
+  for (const wake of d.composed.splice(0)) wake();
 }
 
 // ── a live-editing room keeps the body (modules/collab, experiment) ────────────
@@ -940,20 +960,42 @@ type RoomHolds = {
   type(nodeId: string, markdown: string): boolean;
   has(nodeId: string): boolean;
   get(nodeId: string): { edit?: (text: string) => boolean; text: string; status: "saved" | "saving" | "unsaved" } | undefined;
-  /** Waits for every room to store its editor's text; the texts it could not. */
-  settle(nodeId?: string): Promise<{ nodeId: string; text: string }[]>;
+  /** Waits for every room to store its editor's text; the texts it could not (`kept`: this device holds them past a reload). */
+  settle(nodeId?: string): Promise<{ nodeId: string; text: string; kept?: boolean }[]>;
+  /** The sign-out is granted: what need not stay on this device goes. */
+  signedOut(): void;
 };
 let rooms: RoomHolds | null = null;
 
 /** What draftRoomHold.ts reads and moves of this draft. Nothing else uses it. */
 export const roomSeam = {
   bases,
+  /** Sends what is typed and unsent now; resolves when that save (or the one already under way) has its answer. */
+  sendNow(nodeId: string): Promise<unknown> {
+    sendNoteEditsNow(nodeId);
+    return activeSaves.get(nodeId) ?? Promise.resolve();
+  },
+  /** Null when no IME composition is open on the note's draft; otherwise resolves when it is over. `show` and `adopt` with
+   *  any text but the editor's own are for between compositions only (setEditorComposing): ask this, with nothing awaited
+   *  between the null and the call. */
+  composing(nodeId: string): Promise<void> | null {
+    const draft = open.get(nodeId);
+    return draft?.composing.size ? new Promise((resolve) => draft.composed.push(resolve)) : null;
+  },
   /** The room's text is what the note's draft shows. */
   show(nodeId: string, markdown: string) {
     const draft = open.get(nodeId);
     if (!draft) return;
     draft.overviewDraft = markdown;
     publish(draft, draft.saveStatus);
+  },
+  /** The server's text replaces what a left room's hold showed; a title still to be saved stays. */
+  adopt(nodeId: string, markdown: string) {
+    const draft = open.get(nodeId);
+    if (!draft) return;
+    bases.set(nodeId, { markdown, title: bases.get(nodeId)?.title ?? draft.overviewTitleDraft });
+    draft.overviewDraft = markdown;
+    publish(draft, draft.pending ? draft.saveStatus : draftStatusFor(nodeId));
   },
   refresh(nodeId: string) {
     const draft = open.get(nodeId);
@@ -1002,7 +1044,7 @@ export function applyRemoteNode(node: ContentNode | null): void {
 /** Test seam — module state would otherwise leak between tests in a file. Registered below: a test no longer calls it itself. */
 export function __resetDraftStateForTests(): void {
   draftRevision++;
-  for (const d of open.values()) d.autosave.cancel();
+  for (const d of open.values()) { d.autosave.cancel(); compositionOver(d); }
   open.clear();
   subscribers.forEach(listeners => listeners.forEach(notify => notify()));
   overview = releaseOverview = undefined;

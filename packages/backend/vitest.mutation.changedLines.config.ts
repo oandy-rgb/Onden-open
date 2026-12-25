@@ -52,6 +52,7 @@ export default defineConfig({
       "src/test/properties/bodyMergeMoves.property.test.ts",
       "src/test/properties/bodyPatch.property.test.ts",
       "src/modules/collab/convergence.test.ts",
+      "src/modules/collab/room.test.ts",
       "src/test/bodyMergeExcerpts.test.ts",
       "src/test/eventRestore.test.ts",
       "src/test/guards/bodyMergeRuleGate.guard.test.ts",

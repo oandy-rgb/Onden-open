@@ -29,7 +29,7 @@ function hold() {
   const statuses: string[] = [];
   const released: { stored: boolean }[] = [];
   const h: CollabHold & { settle?: () => Promise<boolean> } = {
-    handoff() {}, onEdit() {},
+    handoff() {}, onEdit() {}, keep() {}, keepNow() {},
     status: (s) => { statuses.push(s); },
     onSettle: (fn) => { h.settle = fn; },
     release: (how) => { released.push(how); },
@@ -276,7 +276,7 @@ describe("when the room ends the text goes back to ordinary saving from what the
     const result = h.settle!();
     stream.frame({ kind: "closed", reason: "save_refused" });
     expect(await result).toBe(false);
-    expect(released).toEqual([{ stored: false, base: "abcd" }]);
+    expect(released).toEqual([{ stored: false, base: "abcd", left: expect.objectContaining({ base: "abcd", end: "abcde" }) }]);
   });
 
   it("the base is the room's text at the last version this editor took in, without its own unconfirmed typing", async () => {
@@ -286,7 +286,7 @@ describe("when the room ends the text goes back to ordinary saving from what the
     room.type("other", 0, "X "); // the room has it, this editor never receives it
     type(view, view.state.doc.length, " mine"); // this editor's own, unconfirmed
     [...room.streams.values()][0]!.handlers.frame({ kind: "closed", reason: "save_refused" });
-    expect(released).toEqual([{ stored: false, base: "one two three" }]);
+    expect(released).toEqual([{ stored: false, base: "one two three", left: expect.objectContaining({ base: "one two", end: "one two three mine", own: true }) }]);
     expect(view.state.doc.toString()).toBe("one two three mine");
   });
 });
@@ -384,6 +384,41 @@ describe("what a page may take as saved", () => {
     room.saved();
     expect(statuses.at(-1)).toBe("saved");
     session.stop();
+  });
+
+  it("signing out waits for this person's own words only, not for someone who goes on typing", async () => {
+    const { room, view, h } = await join("abc");
+    type(view, 3, "d");
+    await vi.advanceTimersByTimeAsync(50);
+    room.saved();
+    room.type("other", 0, "x"); // theirs, not stored yet
+    await expect(h.settle!()).resolves.toBe(true);
+    type(view, view.state.doc.length, "e");
+    const waiting = h.settle!();
+    await vi.advanceTimersByTimeAsync(20);
+    room.saved();
+    room.type("other", 0, "y");
+    await expect(waiting).resolves.toBe(true);
+  });
+
+  it("signing out is refused while this person's own words have not reached the room", async () => {
+    const { room, view, h } = await join("abc");
+    room.held = true; // the room's copy does not come back
+    type(view, 3, "d");
+    const waiting = h.settle!();
+    await vi.advanceTimersByTimeAsync(1100);
+    await expect(waiting).resolves.toBe(false);
+  });
+
+  it("signing out is refused when this person types again while it waits", async () => {
+    const { room, view, h } = await join("abc");
+    type(view, 3, "d");
+    const waiting = h.settle!();
+    await vi.advanceTimersByTimeAsync(20);
+    type(view, 4, "e");
+    await vi.advanceTimersByTimeAsync(50);
+    room.saved();
+    await expect(waiting).resolves.toBe(false);
   });
 
   it("the next visit waits for the one being handed back, then asks to start over so what was typed meanwhile is saved first", async () => {

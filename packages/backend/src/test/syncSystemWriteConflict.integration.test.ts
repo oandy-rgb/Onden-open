@@ -52,9 +52,8 @@ describe.skipIf(!isTestDb)("a system write beside a conflict", () => {
     const before = await readUnit(WS, { table: "content_nodes", row: note, field: "title" });
 
     await expect(systemWrites("recalculated")).rejects.toMatchObject({ status: 409, code: "sync_unit_in_conflict" });
-    // B4, the retry limit: this batch adds none of its own. A refused job that runs from the outbox is an ordinary retryable failure (not a PermanentOutboxFailure), so it keeps the outbox's budget
-    // (RETRY_DAY_ATTEMPTS attempts with backoff, about a day) and then lands among the dead rows the owner can see; a job that is not an outbox effect fails its request with the 409. The note that holds
-    // the conflict is the place where a person decides; a screen that lists those notes is a later batch (needs 2b-2's conflict list).
+    // A refused job that runs from the outbox or the post-commit queue is not failing: it waits for the person's choice (backgroundWaitsForChoice.integration.test.ts),
+    // however long that takes; a job that is not queued fails its request with the 409.
     const refused = await systemWrites("recalculated").catch((e: unknown) => e);
     expect(refused).not.toBeInstanceOf(PermanentOutboxFailure);
     expect(RETRY_DAY_ATTEMPTS).toBe(35);

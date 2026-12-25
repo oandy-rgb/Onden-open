@@ -7,6 +7,7 @@
 //   • OPFS (files in the origin's private file system) — preferred; written with sync access handles, the one way every
 //     engine with OPFS supports in a worker.
 //   • IndexedDB — when OPFS cannot be used (older Safari, some private windows, a refused permission).
+// Which of the two holds this browser's notes is decided in one place, notesHome.ts, never here.
 // What is read back is always the database as it was at one save, never a mix:
 //   • a record carries a checksum, its image's generation and its number: a torn or stray one ends the list there;
 //   • OPFS: a new image goes into the other image slot and its record file is emptied, and only then a pointer names them —
@@ -35,7 +36,14 @@ export type SnapshotStoreKind = "opfs" | "indexeddb" | "none";
 /** What a copy remembers about itself (so a newer app can tell what it still has to do with it):
  *  `journalSeq` = the last logged write the copy already contains (journal.ts replays the ones after it);
  *  `schema` = the newest migration it was made with ("" for copies made before the app recorded it). */
-export type CopyMeta = { journalSeq: number; schema: string };
+export type CopyMeta = {
+  journalSeq: number;
+  schema: string;
+  /** Which copy this is, the same for its whole life (notesHome.ts): the log's entries name it. Absent in older copies. */
+  copy?: string;
+  /** When this save was made (ms): of two copies, the one saved later is the newer. Absent in older copies. */
+  savedAt?: number;
+};
 export const NO_META: CopyMeta = { journalSeq: 0, schema: "" };
 
 /** The saved database: the image, the records after it (oldest first), and the meta of the newest of them. */
@@ -74,7 +82,8 @@ export function imageDue(sizes: StoredSizes, pendingBytes: number): "now" | "soo
   return "no";
 }
 
-const DIR = "onden-browser-app";
+/** The OPFS directory of the saved copy (the uploaded files live under it too, mediaStorage.ts). */
+export const DIR = "onden-browser-app";
 /** The pointer of a copy saved before change records existed. Read, never written; removed once a new image is current. */
 const LEGACY_POINTER = "current";
 /** The legacy pointer as it was before `current` became a tombstone, kept until an image in this format is current. */
@@ -159,12 +168,17 @@ const isTombstone = async (directory: StoreDirectory): Promise<boolean> => {
   try { return !!bytes && (JSON.parse(new TextDecoder().decode(bytes)) as { bytes?: number }).bytes === -1; } catch { return false; }
 };
 
+/** Prove file writing works in `directory` (some engines expose it but refuse sync handles): a throwaway file. Throws if not.
+ *  Only asked before notes are first put here: a copy that is already here is opened whether or not this write works (a full
+ *  quota fails it, and reading still works). */
+export async function probeWriting(directory: StoreDirectory): Promise<void> {
+  await withHandle(directory, "probe", (handle) => flushTo(handle, writeAll(handle, new Uint8Array([1]), 0)));
+  await directory.removeEntry("probe").catch(() => {});
+}
+
 /** The OPFS store over `directory` (the real one when omitted; tests pass a fake that can fail part way). */
 export async function createOpfsStore(directory?: StoreDirectory): Promise<SnapshotStore> {
   const dir = directory ?? (await openDirectory());
-  // Prove file writing works here (some engines expose the directory but refuse sync handles): a throwaway file.
-  await withHandle(dir, "probe", (handle) => flushTo(handle, writeAll(handle, new Uint8Array([1]), 0)));
-  await dir.removeEntry("probe").catch(() => {});
 
   /** The current pointer and which pointer file holds it (undefined: none, or only a legacy copy). */
   let current: { pointer: Pointer; file: (typeof POINTERS)[number] } | undefined;
@@ -423,7 +437,7 @@ export async function createIndexedDbStore(): Promise<SnapshotStore> {
 }
 
 /** A store that keeps nothing: reading finds nothing, writing says so. */
-function noSnapshotStore(): SnapshotStore {
+export function noSnapshotStore(): SnapshotStore {
   const refuse = async (): Promise<never> => { throw new Error("no place to keep a saved copy"); };
   return {
     kind: "none",
@@ -433,27 +447,4 @@ function noSnapshotStore(): SnapshotStore {
     sizes: () => ({ image: null, records: 0, broken: false }),
     clear: async () => {},
   };
-}
-
-/** The best store this browser offers; "none" when neither works (the page then says nothing will be kept).
- *  `only: "indexeddb"` skips OPFS, to exercise the path Safari without usable file access takes (e2e: `?store=indexeddb`).
- *  `only: "none"` does not look at the browser's storage at all: a temporary session (`?temp=1`) must neither read, write
- *  nor erase what an ordinary session of the same browser keeps. */
-export async function openSnapshotStore(only?: "indexeddb" | "none"): Promise<SnapshotStore> {
-  if (only === "none") return noSnapshotStore();
-  try {
-    if (only !== "indexeddb" && typeof navigator.storage?.getDirectory === "function") return await createOpfsStore();
-  } catch {
-    // fall through to IndexedDB
-  }
-  try {
-    if (typeof indexedDB !== "undefined") {
-      const store = await createIndexedDbStore();
-      await store.read(); // surfaces a blocked database now, not at the first save
-      return store;
-    }
-  } catch {
-    // fall through to none
-  }
-  return noSnapshotStore();
 }

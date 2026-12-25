@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TEMP_SESSION_MEDIA_LIMIT_BYTES } from "@onden/markdown";
 import { MediaStorageFull } from "../services/mediaFiles.js";
 import { memoryMediaFiles } from "../browser/mediaStorage.js";
-import { openSnapshotStore } from "../browser/snapshotStore.js";
+import { openNotesHome } from "../browser/notesHome.js";
 import { createSerialQueue } from "../browser/queue.js";
 import { createSaveLoop } from "../browser/saveLoop.js";
 
@@ -58,7 +58,7 @@ describe("a temporary session never looks at the browser's storage", () => {
     const touched: string[] = [];
     vi.stubGlobal("navigator", { storage: { getDirectory: async () => { touched.push("opfs"); throw new Error("must not be opened"); } } });
     vi.stubGlobal("indexedDB", { open: () => { touched.push("indexeddb"); throw new Error("must not be opened"); } });
-    const store = await openSnapshotStore("none");
+    const { store } = await openNotesHome({ temporary: true });
     expect(store.kind).toBe("none");
     expect(await store.read()).toBeUndefined();
     await expect(store.writeImage({ parts: [new Uint8Array([1])], bytes: 1 }, { journalSeq: 0, schema: "" })).rejects.toThrow();

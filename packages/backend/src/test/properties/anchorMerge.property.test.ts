@@ -109,6 +109,12 @@ describe("the anchors of a merged body (mergeAnchors)", () => {
 
 describe("one head's text wins outright: its anchors are taken as they are (resolveBodyAnchors)", () => {
   const refuse: MoveAnchorsFn = () => { throw new Error("nothing may be moved when one head's text is the answer"); };
+  it("an answer already worked out is taken as it is, not worked out again from the heads", () => {
+    const cells: Cell[] = ["甲。", "乙。"].map((value, i) => ({ stamp: { origin: `n${i}`, seq: 1, wall: 1_700_000_000_000 + i, counter: 0, author: null, device: null }, saw: {}, deleted: false, value }));
+    const answer = { kind: "merged", text: "丙。" } as const;
+    expect(resolveBodyAnchors(cells, null, answer, () => [], moveFacts)).toEqual({ ...answer, anchors: [], offeredAnchors: [] });
+  });
+
   it("a single head, or the same text from several heads, is adopted without moving anything", () => {
     check(fc.property(scenario, (s) => {
       const { base, heads } = build(s);

@@ -12,6 +12,7 @@ import { cutToUnits } from "@onden/markdown";
 import { q } from "../../db.js";
 import type { ActorCtx } from "../../types.js";
 import { readPrefOf } from "../actorPrefs.js";
+import { workspaceHasModule } from "../workspaceModules.js";
 import { BUILTIN_SKILLS, builtinSkill, type BuiltinSkill } from "./builtinSkills.js";
 import { isNoteSkillRef, listNoteSkills, loadNoteSkill, skillOwnerId } from "./noteSkills.js";
 
@@ -57,7 +58,7 @@ export async function skillForAi(actor: ActorCtx | null, workspaceId: string, id
   const builtin = builtinSkill(id);
   if (builtin) {
     if (!usableOnNote(builtin) || (await builtinSkillsOffForAi(actor)).has(id)) return null;
-    return { id: builtin.id, name: builtin.name, instructions: builtin.system() };
+    return { id: builtin.id, name: builtin.name, instructions: builtin.system(await workspaceHasModule(workspaceId, "explainers")) };
   }
   if (!isNoteSkillRef(id)) return null;
   const note = await loadNoteSkill(actor, workspaceId, id);

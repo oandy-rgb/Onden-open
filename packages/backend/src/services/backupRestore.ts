@@ -117,7 +117,7 @@ import { TaskUpdateRefusal } from "./taskSeam.js";
 import { reviewSeam } from "./reviewSeam.js";
 import { createStandaloneTask } from "./standaloneTasks.js";
 import { createEdge } from "./edgeWrites.js";
-import { applyBoardChanges, BoardSpaceError, cardsRefusedByBoardSpace, moveGraphPosition } from "./boardWrites.js";
+import { applyBoardChanges, BoardCardNoteMissingError, BoardSpaceError, cardsRefusedByBoardSpace, moveGraphPosition } from "./boardWrites.js";
 import { createPointer } from "./pointers.js";
 import { ParentKindError } from "./parentKind.js";
 import { addWhiteboardTab, hasWhiteboardTab, type BoardCard, type BoardSection } from "./boardStore.js";
@@ -598,7 +598,9 @@ function isRefusal(error: unknown): boolean {
     || error instanceof ReservedTagError
     // A board card refused where its note is (boardCardSpaceRefused): the restore leaves those cards off before it
     // writes (cardsRefusedByBoardSpace), so this is only the write lock's own check finding one after that.
-    || error instanceof BoardSpaceError;
+    || error instanceof BoardSpaceError
+    // A restored note taken away again before its board was written.
+    || error instanceof BoardCardNoteMissingError;
 }
 async function tryWrite(write: () => Promise<unknown>): Promise<boolean> {
   try { await withSavepoint(write); return true; }

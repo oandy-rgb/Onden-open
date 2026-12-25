@@ -35,6 +35,7 @@ import { WorkspaceBusyError } from "./spine/eventLock.js";
 import { RateLimitError } from "./services/agentTools/index.js";
 
 import { NodeUpdateError } from "./services/nodeUpdate.js";
+import { BoardCardNoteMissingError } from "./services/boardWrites.js";
 import { AgentRunError, RewindError } from "./services/history/index.js";
 import { ModuleTagParentError, ParentKindError } from "./services/parentKind.js";
 import { NodeTrashError } from "./services/nodeTrash.js";
@@ -101,6 +102,7 @@ export async function apiOnError(err: Error, c: Context): Promise<Response> {
   if (err instanceof TagMembershipError) return c.json({ error: err.message }, err.status);
   // the spaces a join would leave out, for the screen to name (services/peerAdmission.ts)
   if (err instanceof PeerScopeRefused) return c.json({ error: err.code, detail: err.message, spaces: err.spaces }, err.status);
+  if (err instanceof BoardCardNoteMissingError) return c.json({ error: err.code, detail: err.message, cards: err.cards }, err.status);
   if (err instanceof ConflictChanged) return c.json({ error: err.code, detail: err.message, versions: err.versions }, err.status);
   if (err instanceof CodedStatusError) return c.json({ error: err.code, detail: err.message }, err.status);
   if (err instanceof StatusError) return c.json({ error: err.message }, err.status);

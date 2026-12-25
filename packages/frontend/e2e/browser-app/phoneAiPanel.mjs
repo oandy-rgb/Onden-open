@@ -6,14 +6,14 @@
 // 1280px: the AI is the right panel's tab, the composer at its bottom, the same conversation.
 // The AI service is a stand-in: the page's /api/ai/panel-chat* calls are answered here (the browser app has no AI role),
 // as an AI that connects by itself (no streaming): the question waits, then the test answers it. Nothing else is faked.
-// 400×800 touch window, not a phone. Only the keyboard's visual viewport resize is simulated.
+// 400×800 touch window, not a phone. The keyboard is simulated both ways: only the visual viewport shrinks, or the window does (Android).
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "./serve.mjs";
 import { AI_STAND_IN } from "./helpers/aiStandIn.mjs";
-import { keyboard, measurePanelMotion } from "./helpers/panelMotion.mjs";
+import { keyboard, measurePanelMotion, windowKeyboard } from "./helpers/panelMotion.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -132,6 +132,38 @@ try {
   await shot('keyboard-up');
   await measureMotion(page, 'hide keyboard', () => keyboard(page, false));
   check('the half panel returns to its original position', Math.abs((await dock(page).boundingBox()).y - box.y) <= 2);
+  // Android shortens the window for the keyboard. The panel goes straight to its place: it used to be pushed to the top by the
+  // shorter window, ease down, and then take a second height once the keyboard was reported (the owner's phone, 2026-12-25).
+  for (const [name, up] of [['window shortened by the keyboard', true], ['window back without the keyboard', false]]) {
+    if (up) await composer.tap();
+    await measurePanelMotion(page, check, name, {
+      panel: { selector: '.ui-sheet-dock' },
+      input: { selector: '.note-ai-input', leap: true },
+    }, () => windowKeyboard(page, up));
+  }
+  check('the half panel is back in its place after the window', Math.abs((await dock(page).boundingBox()).y - box.y) <= 2);
+  // A split screen shortens the window with no keyboard, and is taken for one. The panel must still come back above the navigation
+  // when the person is done typing, whether a keyboard goes down then or there is none.
+  const onNavigation = async (name) => {
+    const panel = await dock(page).boundingBox(), bar = await page.locator('.mobile-bottom-nav').boundingBox();
+    check(name, !!bar && Math.abs(panel.y + panel.height - bar.y) <= 2, `panel bottom ${Math.round(panel.y + panel.height)}, nav top ${Math.round(bar?.y)}`);
+  };
+  await windowKeyboard(page, true, 244);
+  await composer.tap();
+  await windowKeyboard(page, true, 200);
+  await page.waitForTimeout(300); // typing
+  await page.evaluate(() => document.activeElement?.blur());
+  await windowKeyboard(page, false, 200);
+  await page.waitForTimeout(400);
+  await onNavigation('split screen: the panel is above the navigation once the keyboard is down');
+  await composer.tap();
+  await page.waitForTimeout(300);
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.waitForTimeout(900);
+  await onNavigation('split screen, no on-screen keyboard: the panel is above the navigation after typing');
+  await windowKeyboard(page, false, 244);
+  await page.waitForTimeout(400);
+  check('the half panel is back in its place after the split', Math.abs((await dock(page).boundingBox()).y - box.y) <= 2);
   await composer.fill('草稿');
   await editor.tap();
   check('moving focus alone preserves the half panel', await height(page) === 'half');

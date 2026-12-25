@@ -4,7 +4,7 @@ import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 // places is a conflict that drops nothing. Two writers changing the same sentence is still a conflict.
 import { describe, expect, it } from "vitest";
 import { CURRENT_BODY_MERGE_RULE, threeWayMergeBody } from "../services/eventLog/bodyMerge.js";
-import { mergeBody } from "../services/eventLog/bodyMergeMoves.js";
+import { joinUnits, mergeBody } from "../services/eventLog/bodyMergeMoves.js";
 import { mergeLossProblems } from "../services/eventLog/bodyMergeLoss.js";
 
 const P = {
@@ -313,5 +313,32 @@ describe("known same-line defect (kept: owner 2026-11-22, option A)", () => {
     const b = "下週要交報告1。\n";
     const r = mergeBody(b, "下週要交報告甲0!1。\n", "下週要交報告乙0，然後1。乙1。\n");
     expect(r.merged).toContain("乙1");
+  });
+});
+
+describe("joinUnits: units back into one text", () => {
+  const unit = (text: string, gap: string, kind: "para" | "list" | "quote" | "table" | "code" | "heading" = "para") => ({ text, gap, kind });
+
+  it("widens a gap with no line break: a blank line, or one break between two list items", () => {
+    expect(joinUnits("", [unit("甲", ""), unit("乙", "")], "\n")).toBe("甲\n\n乙\n");
+    expect(joinUnits("", [unit("- 甲", "", "list"), unit("- 乙", "", "list")], "\n")).toBe("- 甲\n- 乙\n");
+    expect(joinUnits("", [unit("甲", ""), unit("- 乙", "", "list")], "\n")).toBe("甲\n\n- 乙\n");
+    expect(joinUnits("", [unit("- 甲", "", "list"), unit("乙", "")], "\n")).toBe("- 甲\n\n乙\n");
+  });
+
+  it("widens a single break only between two paragraphs, and not when lines are the units", () => {
+    expect(joinUnits("", [unit("甲", "\n"), unit("乙", "\n")], "\n")).toBe("甲\n\n乙\n");
+    expect(joinUnits("", [unit("甲", "\n"), unit("> 乙", "\n", "quote")], "\n")).toBe("甲\n> 乙\n");
+    expect(joinUnits("", [unit("> 甲", "\n", "quote"), unit("乙", "\n")], "\n")).toBe("> 甲\n乙\n");
+    expect(joinUnits("", [unit("甲", "\n"), unit("乙", "\n")], "\n", "line")).toBe("甲\n乙\n");
+  });
+
+  it("keeps a gap that already holds a blank line, with CRLF or spaces on it", () => {
+    for (const gap of ["\n\n", "\r\n\r\n", "\n \t\n", "\n\n\n"]) expect(joinUnits("", [unit("甲", gap), unit("乙", "")], ""), JSON.stringify(gap)).toBe(`甲${gap}乙`);
+  });
+
+  it("puts the lead before the first and the ending after the last, whatever its own gap was", () => {
+    expect(joinUnits("\n", [unit("甲", "\n\n")], "")).toBe("\n甲");
+    expect(joinUnits("", [], "\n")).toBe("");
   });
 });

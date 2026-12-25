@@ -12,8 +12,9 @@ import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { admit, exchange, settleOver, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
 import { shownBodiesOf } from "../services/shownBody.js";
 import { updateNode } from "../services/nodeUpdate.js";
+import { NO_INVERSE_PATCH, rebuildPreEventBody } from "../services/eventLog/index.js";
 import { updateTask } from "../modules/tasks/update.js";
-import { restoreEvent } from "../services/eventRestore/restore.js";
+import { previewEventRestore, restoreEvent } from "../services/eventRestore/restore.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
@@ -91,6 +92,20 @@ async function saveAsModelled(p: Peer, id: string, change: (shown: string) => st
   expect(named(writeBody(before, write.stamp, text, write.meta ?? null, shown, () => ++seq)), where).toEqual(named(after));
 }
 const holds = (state: { versions: string[] }, word: string) => state.versions.some((v) => v.includes(word));
+/** The number of the newest edit event of the note on `p`. */
+const lastEdit = (p: Peer, id: string) => on(p, async () => (await q<{ id: string }>(
+  `SELECT id::text FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_UPDATED' ORDER BY domain_events.id DESC LIMIT 1`, [id])).rows[0]!.id);
+/** Undo `eventId` on `p`: the event the undo wrote, or null when there was nothing it could do. */
+const undoIfAny = (p: Peer, eventId: string) => on(p, async () => {
+  const result = await restoreEvent(eventId, { actor: p.owner, workspaceId: p.ws });
+  return "restored" in result ? result.restore_event_id : null;
+});
+async function undo(p: Peer, eventId: string): Promise<string> {
+  const written = await undoIfAny(p, eventId);
+  expect(written).not.toBeNull();
+  return written!;
+}
+const viewKind = (p: Peer, id: string) => on(p, async () => (await q<{ kind: string }>(`SELECT kind FROM note_shown_bodies WHERE node_id = $1`, [id])).rows[0]?.kind ?? "single");
 
 describe.skipIf(!isTestDatabase())("a save ends only the versions whose words the writer had in front of them", () => {
   it("history B: two writes of one side, then a save over the view that asks for a decision: the other side's words stay, and the note keeps asking", async () => {
@@ -487,6 +502,241 @@ describe.skipIf(!isTestDatabase())("a save ends only the versions whose words th
     expect([await links(a), await links(b), await links(peers[2])]).toEqual([1, 1, 1]);
   }, 600_000);
 
+  // An undo starts from the text the note shows, as a save does. Red before that: it was worked out from the stored body (the winning head) alone, and over a
+  // merged view, which ends every head, the other devices' words went from the note on every node with nothing listing them.
+  describe.each([["two", false], ["three", true]] as const)("undo and restore with another device's words in the note (%s nodes)", (_n, third) => {
+    /** A (and C) write apart from B, then B: B's is the newer head, so the stored body is B's and lacks the others' words. */
+    async function apart(bs: ((t: string) => string)[], a: (t: string) => string, c: (t: string) => string = prefix("Second", "Cw")): Promise<{ peers: Three; id: string; events: string[] }> {
+      const { peers, id } = await world();
+      const [pa, pb, pc] = peers;
+      await save(pa, id, a);
+      if (third) await save(pc, id, c);
+      const events: string[] = [];
+      for (const change of bs) { await save(pb, id, change); events.push(await lastEdit(pb, id)); }
+      await exchange(pa, pb);
+      if (third) await exchange(pc, pb);
+      return { peers, id, events };
+    }
+    const others = third ? ["Aw", "Cw"] : ["Aw"];
+
+    it("merged: undo takes back only its own words, and cancelling the undo puts them back", async () => {
+      const { peers, id, events } = await apart([prefix("First", "Bw")], prefix("Third", "Aw"));
+      const [, b] = peers;
+      expect(await viewKind(b, id)).toBe("merged");
+      const preview = await on(b, () => previewEventRestore(events[0]!, { actor: b.owner, workspaceId: b.ws }));
+      const shownInPreview = preview as { preview: { current_body: string; restored_body: string } };
+      for (const word of others) expect(shownInPreview.preview.restored_body, word).toContain(word);
+      expect(shownInPreview.preview.current_body).toBe(await loaded(b, id));
+      const undone = await undo(b, events[0]!);
+      expect(await loaded(b, id)).not.toContain("Bw");
+      for (const word of others) expect(await loaded(b, id), word).toContain(word);
+      await settle(peers);
+      const state = await agreed(peers, id);
+      expect(state.text).not.toContain("Bw");
+      for (const word of others) expect(state.text, word).toContain(word);
+      await undo(b, undone);
+      await settle(peers);
+      const back = await agreed(peers, id);
+      for (const word of ["Bw", ...others]) expect(back.text, word).toContain(word);
+    }, 600_000);
+
+    it("merged: cancelling an undo keeps the words that arrived after the undo", async () => {
+      const { peers, id } = await world();
+      const [a, b, c] = peers;
+      await save(b, id, prefix("First", "Bw"));
+      const saved = await lastEdit(b, id);
+      await exchange(b, a);
+      await exchange(b, c);
+      await save(a, id, prefix("Third", "Aw"));
+      if (third) await save(c, id, prefix("Second", "Cw"));
+      const undone = await undo(b, saved);
+      await exchange(a, b);
+      if (third) await exchange(c, b);
+      await undo(b, undone);
+      await settle(peers);
+      const state = await agreed(peers, id);
+      for (const word of ["Bw", ...others]) expect(state.text, word).toContain(word);
+    }, 600_000);
+
+    it("conflict: undo and its cancel keep the other side's version, and its paragraphs that merged", async () => {
+      const { peers, id, events } = await apart(
+        [(t) => prefix("First", "Bx")(t).replace("Third paragraph.", "Bwthird paragraph.")],
+        (t) => t.replace("Third paragraph.", "Awthird paragraph.").replace("Fourth paragraph.", "Aw Fourth paragraph."));
+      const [, b] = peers;
+      expect(await viewKind(b, id)).toBe("conflict");
+      expect(await loaded(b, id)).toContain("Aw Fourth");
+      const check = async (where: string) => {
+        await settle(peers);
+        const state = await agreed(peers, id);
+        expect(state.text, where).toContain("Aw Fourth");
+        expect(holds(state, "Awthird"), where).toBe(true);
+        expect(state.listed, where).toBe(true);
+        return state;
+      };
+      const undone = await undo(b, events[0]!);
+      expect((await check("after the undo")).text).not.toContain("Bx");
+      await undo(b, undone);
+      const back = await check("after the cancel");
+      expect(back.text).toContain("Bx");
+      expect(holds(back, "Bwthird")).toBe(true);
+    }, 600_000);
+
+    it("needs a decision: undo and its cancel leave both versions", async () => {
+      const { peers, id } = await world();
+      const [a, b, c] = peers;
+      await save(a, id, prefix("Fourth", "Aw"));
+      await save(b, id, prefix("Second", "Bw1"));
+      await save(b, id, prefix("First", "Bw2"));
+      const last = await lastEdit(b, id);
+      await exchange(a, b);
+      if (third) { await save(c, id, prefix("Third", "Cw")); await exchange(c, b); }
+      expect(await viewKind(b, id)).toBe("needs-decision");
+      const undone = await undoIfAny(b, last);
+      await settle(peers);
+      const state = await agreed(peers, id);
+      expect(holds(state, "Aw")).toBe(true);
+      expect(state.listed).toBe(true);
+      if (undone) {
+        await undo(b, undone);
+        await settle(peers);
+        const back = await agreed(peers, id);
+        expect(holds(back, "Aw")).toBe(true);
+        expect(holds(back, "Bw2")).toBe(true);
+      }
+    }, 600_000);
+
+    // Restoring an old version is a replacement of the whole text the person is looking at: over a merged view it replaces the others' paragraphs as it does on
+    // one device, and their own versions stay in history. A version that was not on the screen stays beside it.
+    it.each([["merged"], ["conflict"], ["needs-decision"]] as const)("%s: restoring an old version drops no words silently", async (kind) => {
+      const { peers, id } = await world();
+      const [a, b, c] = peers;
+      const change = (para: Para, word: string) => kind === "conflict" ? (t: string) => t.replace(`${para} paragraph.`, `${word} paragraph.`) : prefix(para, word);
+      await save(a, id, change("Third", "Aw"));
+      if (third) await save(c, id, prefix("Second", "Cw"));
+      await save(b, id, change(kind === "conflict" ? "Third" : "First", "Bw1"));
+      if (kind === "needs-decision") await save(b, id, prefix("Fourth", "Bw2"));
+      await exchange(a, b);
+      if (third) await exchange(c, b);
+      expect(await viewKind(b, id)).toBe(kind);
+      const list = await on(b, () => b.call("GET", `/api/nodes/${id}/versions`)) as { id: string }[];
+      await on(b, () => b.call("POST", `/api/nodes/${id}/versions/${list.at(-1)!.id}/restore`, {}));
+      await settle(peers);
+      const state = await agreed(peers, id);
+      expect(state.text).toBe(BASE);
+      if (kind === "merged") {
+        const kept = await on(b, async () => (await q<{ text: string }>(
+          `SELECT b.content AS text FROM note_versions v JOIN blobs b ON b.hash = v.content_hash WHERE v.note_id = $1 AND v.unit = 'body'`, [id])).rows.map((r) => r.text));
+        for (const word of others) expect(kept.some((t) => t.includes(word)), word).toBe(true);
+      } else {
+        expect(holds(state, "Aw")).toBe(true);
+        expect(state.listed).toBe(true);
+      }
+    }, 600_000);
+
+    it("merged: undo keeps the task another device added, and its paragraph", async () => {
+      const { peers, id, events } = await apart([prefix("First", "Bw")], (t) => `${t}\n- [ ] Aw run {task}\n`);
+      const [, b] = peers;
+      await undo(b, events[0]!);
+      await settle(peers);
+      expect((await agreed(peers, id)).text).toContain("Aw run");
+      const tasks = await on(b, async () => (await q<{ n: string }>(
+        `SELECT count(*)::text AS n FROM block_nodes k JOIN content_nodes t ON t.id = k.task_id WHERE k.note_id = $1 AND k.hidden_at IS NULL AND t.deleted_at IS NULL`, [id])).rows[0]!.n);
+      expect(tasks).toBe("1");
+    }, 600_000);
+
+    // An undo of a rename sends no body: the stored body stays, the merged view stays, so the paragraph places stay where they are and the version it records
+    // is the stored text's.
+    it("merged: undoing a rename keeps the other device's paragraphs and task, and records the stored text", async () => {
+      const { peers, id } = await world();
+      const [a, b, c] = peers;
+      await save(a, id, (t) => `${t}\n- [ ] Aw run {task}\n`);
+      if (third) await save(c, id, prefix("Second", "Cw"));
+      await save(b, id, prefix("First", "Bw"));
+      await on(b, () => b.call("PATCH", `/api/nodes/${id}`, { title: "Plan renamed" }));
+      const renamed = await lastEdit(b, id);
+      await exchange(a, b);
+      if (third) await exchange(c, b);
+      expect(await viewKind(b, id)).toBe("merged");
+      const rows = (p: Peer) => on(p, async () => (await q<{ n: string }>(
+        `SELECT count(*)::text AS n FROM block_nodes WHERE note_id = $1 AND hidden_at IS NULL`, [id])).rows[0]!.n);
+      const liveTasks = (p: Peer) => on(p, async () => (await q<{ n: string }>(
+        `SELECT count(*)::text AS n FROM block_nodes k JOIN content_nodes t ON t.id = k.task_id WHERE k.note_id = $1 AND k.hidden_at IS NULL AND t.deleted_at IS NULL`, [id])).rows[0]!.n);
+      const versionTexts = (p: Peer) => on(p, async () => (await q<{ text: string }>(
+        `SELECT bl.content AS text FROM note_versions v JOIN blobs bl ON bl.hash = v.content_hash WHERE v.note_id = $1 AND v.unit = 'body'
+          ORDER BY v.clock_wall, v.clock_counter, v.ordinal`, [id])).rows.map((r) => r.text));
+      const keptVersions = await versionTexts(b);
+      const rowsBefore = await rows(b);
+      const shownBefore = await loaded(b, id);
+      await undo(b, renamed);
+      expect(await rows(b), "paragraph rows after the undo").toBe(rowsBefore);
+      expect(await liveTasks(b), "the other device's task").toBe("1");
+      expect(await loaded(b, id)).toBe(shownBefore);
+      const recorded = await versionTexts(b);
+      const added = recorded.filter((t, i) => i >= keptVersions.length);
+      const stored = await on(b, async () => (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [id])).rows[0]!.markdown);
+      expect(added.length, "the undo records one version").toBe(1);
+      expect(added[0], "the version the undo records").toBe(stored);
+      await settle(peers);
+      const state = await agreed(peers, id);
+      for (const word of ["Bw", "Aw run", ...(third ? ["Cw"] : [])]) expect(state.text, word).toContain(word);
+      for (const p of peers) expect(await liveTasks(p), p.name).toBe("1");
+    }, 600_000);
+  });
+
+  // The histories above rarely leave a merged view standing when an undo runs (their heads name different bases). Here every round starts from one text, so the
+  // writes apart combine or collide, and one writer then undoes its own save over what it shows.
+  it("random rounds on three real nodes: an undo, and its cancel, take only the words of the save undone", async () => {
+    const SEED = seedFrom("SAVE_KEEPS_UNDO_SEED");
+    const peers = await three();
+    const [a, b, c] = peers;
+    const rng = makeRng(SEED);
+    const shuffled = <T>(xs: readonly T[]) => xs.map((x) => [rng.next(), x] as const).sort((x, y) => x[0] - y[0]).map(([, x]) => x);
+    const made = await on(a, () => a.call("POST", "/api/nodes", { title: "Plan", markdown: BASE, space_id: a.space })) as { id?: string; node?: { id: string } };
+    const id = made.id ?? made.node!.id;
+    await exchange(a, b);
+    await exchange(a, c);
+    const typed: string[] = [];
+    const trace: string[] = [];
+    let merged = 0;
+    for (let round = 0; round < 8; round++) {
+      const writers = rng.chance(0.5) ? [...peers] : shuffled(peers).slice(0, 2);
+      const paras = shuffled<Para>(["First", "Second", "Third", "Fourth"]);
+      const p = rng.pick(writers);
+      let own = "", event = "";
+      for (const [i, w] of writers.entries()) {
+        const word = `${w.name}r${round}y`, para = rng.chance(0.8) ? paras[i]! : paras[0]!;
+        const replace = rng.chance(0.2);
+        await save(w, id, replace ? (t) => (t.includes(`${para} paragraph.`) ? t.replace(`${para} paragraph.`, `${para} ${word}.`) : `${t}\n${word}\n`) : prefix(para, word));
+        typed.push(word);
+        trace.push(`${w.name} save ${para} ${word}${replace ? " (replace)" : ""}`);
+        if (w === p) { own = word; event = await lastEdit(w, id); }
+      }
+      for (const w of shuffled(writers.filter((x) => x !== p))) { await exchange(w, p); trace.push(`${w.name} -> ${p.name}`); }
+      const where = () => `SAVE_KEEPS_UNDO_SEED=${SEED}\n${trace.join("\n")}`;
+      const kept = async (words: string[]) => {
+        const state = { versions: await versions(p, id) }, text = await loaded(p, id);
+        for (const word of words) expect(holds(state, word) || text.includes(word), `${word}\n${where()}`).toBe(true);
+      };
+      if (await viewKind(p, id) === "merged") merged++;
+      const undone = await undoIfAny(p, event);
+      trace.push(`${p.name} undo${undone ? "" : " (refused)"}`);
+      const others = typed.filter((w) => w !== own);
+      await kept(undone ? others : typed);
+      if (undone && rng.chance(0.5) && await undoIfAny(p, undone)) {
+        trace.push(`${p.name} cancels the undo`);
+        await kept(typed);
+      } else if (undone) typed.splice(typed.indexOf(own), 1);
+      await settle(peers);
+      const state = await agreed(peers, id);
+      for (const word of typed) expect(holds(state, word) || state.text.includes(word), `${word} after the exchange\n${where()}`).toBe(true);
+      // decided, so the next round starts from one text again: the words the decision ends are out of the count
+      if (state.listed) { await keep(a, id); await settle(peers); trace.push("decide"); }
+      const now = (await agreed(peers, id)).text;
+      typed.splice(0, typed.length, ...typed.filter((w) => now.includes(w)));
+    }
+    expect(merged, `no round showed a merged view, SAVE_KEEPS_UNDO_SEED=${SEED}`).toBeGreaterThan(0);
+  }, 1_800_000);
+
   // the model's copy of the rule's test of words (helpers/bodySaveModel.ts wordsIn) says what the database's says
   it("sync_words_in and wordsIn agree", async () => {
     const SEED = seedFrom("SAVE_KEEPS_WORDS_SEED");
@@ -517,7 +767,34 @@ describe.skipIf(!isTestDatabase())("a save ends only the versions whose words th
       const trace: string[] = [];
       for (let i = 0; i < 14; i++) {
         const p = rng.pick(peers);
-        if (rng.chance(0.55)) {
+        const roll = rng.next();
+        if (roll >= 0.55 && roll < 0.7) {
+          // undo (or, over an undo, cancel it): only the words that edit itself added may go
+          const last = await on(p, async () => (await q<{ id: string; post: string | null; inverse: string | null }>(
+            `SELECT e.id::text, b.content AS post, e.tx_meta->>'inverse_patch' AS inverse FROM domain_events e LEFT JOIN blobs b ON b.hash = e.payload->>'body_hash'
+              WHERE e.target_id = $1 AND e.event_type = 'NODE_UPDATED' ORDER BY e.id DESC LIMIT 1`, [id])).rows[0]);
+          if (!last?.post || !last.inverse || last.inverse === NO_INVERSE_PATCH) continue;
+          // mostly after hearing another node, so the undo often runs over a view of two versions
+          if (rng.chance(0.7)) {
+            const from = rng.pick(peers.filter((x) => x !== p));
+            await exchange(from, p);
+            trace.push(`${from.name} -> ${p.name}`);
+          }
+          const pre = rebuildPreEventBody(last.post, last.inverse)!;
+          const had = { versions: await versions(p, id) };
+          const before = await loaded(p, id);
+          const written = await undoIfAny(p, last.id);
+          trace.push(`${p.name} undo ${last.id}${written ? "" : " (refused)"}`);
+          if (!written) continue;
+          const taken = typed.filter((word) => last.post!.includes(word) && !pre.includes(word));
+          const after = { versions: await versions(p, id) };
+          const now = await loaded(p, id);
+          const where = `SAVE_KEEPS_SEED=${SEED} note ${n}\n${trace.join("\n")}`;
+          for (const word of typed.filter((w) => !taken.includes(w))) {
+            if (holds(had, word) || before.includes(word)) expect(holds(after, word) || now.includes(word), `${word} gone by an undo\n${where}`).toBe(true);
+          }
+          for (const word of taken) typed.splice(typed.indexOf(word), 1);
+        } else if (roll < 0.55) {
           const word = `${p.name}w${n}x${i}y`, para = rng.pick(["First", "Second", "Third", "Fourth"] as const);
           // replacing the paragraph's noun makes two nodes' changes of one line collide, as adding before the line does not always
           const replace = rng.chance(0.3);

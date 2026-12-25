@@ -115,6 +115,10 @@ counts global rows, takes "the only" or "the first" row, or relies on
 something another test left behind. A test that gets slower as the database
 grows is a bug in the query or in the test, not a reason to raise its timeout.
 
+**Several files at once.** On a real Postgres the run uses one worker per core (at most four; `ONDEN_TEST_WORKERS=1`
+for one file at a time), each on its own copy of the test database (`src/test/helpers/workerDatabase.ts`). `pg_locks` and
+`pg_stat_activity` list the whole server, so a test that reads them names `current_database()`.
+
 **Random order.** Test files and the tests inside each file run in a random
 order on every run (`sequence.shuffle` in `vitest.config.ts`). The run prints
 its seed at the top (`Running tests with seed "1234"`); replay that exact

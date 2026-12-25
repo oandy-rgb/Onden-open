@@ -8,7 +8,8 @@
 //
 // The server applies PATCH /api/boards/:id as backend/src/services/boardWrites.ts
 // documents it: per card the later write wins; a card of a note in the trash is
-// neither written nor removed (and is not listed); sections merge by id.
+// neither written nor removed (and is not listed); sections merge by id; a change
+// that puts a card of a note that does not exist is refused whole (409, naming them).
 // canvasBoard.property.integration.test.ts runs that rule against the real
 // routes; this world is only as faithful as that test says it is.
 
@@ -56,12 +57,14 @@ export function applySectionPatch(old: CanvasSection | undefined, patch: BoardSe
 
 export class CanvasWorld {
   readonly queue = new SaveWorld();
-  makeApiError: (status: number) => Error = (status) => new Error(`HTTP ${status}`);
+  makeApiError: (status: number, body?: Record<string, unknown>) => Error = (status) => new Error(`HTTP ${status}`);
 
   canvasId = "";
   title = "Board";
   /** Notes in the trash. */
   trashed = new Set<string>();
+  /** Notes that are not there any more (purged); `purge` also takes their cards. */
+  purged = new Set<string>();
   cards = new Map<string, CanvasNodeEntry>();
   sections = new Map<string, CanvasSection>();
   requests: Array<{ method: string; path: string; body: Changes | null; idemKey: string | null }> = [];
@@ -81,10 +84,12 @@ export class CanvasWorld {
   reset(canvasId: string): void {
     this.queue.reset();
     this.canvasId = canvasId;
-    this.trashed.clear(); this.cards.clear(); this.sections.clear();
+    this.trashed.clear(); this.purged.clear(); this.cards.clear(); this.sections.clear();
     this.requests = []; this.failNext = null; this.idem.clear(); this.viewConfig = {}; this.viewsDown = false;
     this.mirror.clear(); this.mirrorWrites = 0;
   }
+
+  purge(nodeId: string): void { this.purged.add(nodeId); this.cards.delete(nodeId); }
 
   /** What GET shows: stored cards of notes that are not in the trash. */
   visible(): CanvasData {
@@ -146,6 +151,8 @@ export class CanvasWorld {
       if (failure === "503") throw this.makeApiError(503);
       if (failure === "reject") throw this.makeApiError(422);
       if (!(idemKey && this.idem.has(idemKey))) {
+        const missing = (body?.cards?.upsert ?? []).map((card) => card.nodeId).filter((id) => this.purged.has(id));
+        if (missing.length) throw this.makeApiError(409, { error: "board_card_note_missing", cards: missing });
         this.applyChanges(body ?? {});
         if (idemKey) this.idem.set(idemKey, true);
       }

@@ -155,7 +155,7 @@ describe.skipIf(!isTestDatabase())("History reads the version tables (batch 2): 
     const restoreEvent = (await q<{ payload: Record<string, unknown> }>(`SELECT payload FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_RESTORED'`, [id])).rows[0]!;
     expect(restoreEvent.payload.version_id).toBeUndefined();
     expect((await q<{ restored_from: string }>(`SELECT restored_from FROM note_versions WHERE note_id = $1 AND kind = 'restored'`, [id])).rows[0]!.restored_from).toBe(key);
-  }, 120_000);
+  }, 300_000);
 
   it("a tag's description has version rows (batch 8) and its history list is the one the event log gave, row for row", async () => {
     const c = ctxOf(here);
@@ -206,7 +206,7 @@ describe.skipIf(!isTestDatabase())("History reads the version tables (batch 2): 
     const sysList = await listNoteVersions(here.ws, here.owner, sys, { raw: true });
     if (sysList !== null) expect(sysList, "a system note's list").toEqual(await legacyListNoteVersions(here.ws, sys, { raw: true }));
     expect((await listBodyHistoryRows(here.owner, here.ws, sys))?.length ?? 2, "/:id/history of a system note").toBe(2);
-  }, 120_000);
+  }, 300_000); // about a minute alone; twice that while other files run beside it
 
   it("a baseline says what it is and is no day's edit; a set-aside text is in no reader that answers what the note was like (review of PR #1948, A1, B4)", async () => {
     const c = ctxOf(here);
@@ -244,7 +244,7 @@ describe.skipIf(!isTestDatabase())("History reads the version tables (batch 2): 
       const texts = readFileSync(join(dir, "h.jsonl"), "utf8").trim().split("\n").map((l) => (JSON.parse(l) as { markdown: string }).markdown);
       expect(texts).toEqual(["the content before any save", "one", "one two"]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
-  }, 120_000);
+  }, 300_000);
 
   it("an undo whose result names no version still has its own row in the list, as it had when the events were read (review of PR #1948, round 3)", async () => {
     const c = ctxOf(here);
@@ -263,7 +263,7 @@ describe.skipIf(!isTestDatabase())("History reads the version tables (batch 2): 
     expect(merged.map((r) => r.markdown), "the undo is a row of its own").toEqual(["one two three", "one two", "one"]);
     expect(merged.map((r) => r.markers.includes("restored")), "and it says it is a restore").toEqual([false, true, false]);
     await proof(c, [id], "an undo that names no version");
-  }, 120_000);
+  }, 300_000);
 
   it("the old address of a version still restores through the route (the number of its event); a key restores; an unknown name is 404", async () => {
     const c = ctxOf(here);
@@ -288,7 +288,7 @@ describe.skipIf(!isTestDatabase())("History reads the version tables (batch 2): 
     const other = (await c.call("POST", "/api/nodes", { title: "Another", markdown: "elsewhere", space_id: here.personal })).id as string;
     const otherKey = (await listed(here, other, true))[0]!.id;
     await expect(c.call("POST", `/api/nodes/${id}/versions/${encodeURIComponent(otherKey)}/restore`, {})).rejects.toThrow(/404/);
-  }, 120_000);
+  }, 300_000);
 
   it("what the version list costs per request on a note with 500 versions: events before, versions after", async () => {
     const c = ctxOf(here);

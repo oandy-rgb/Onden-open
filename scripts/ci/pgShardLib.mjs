@@ -1,5 +1,6 @@
 // How the real-Postgres suite (ci.yml `backend-postgres`) is dealt out to its shards: by how long each test file takes, not by a hash of
-// its path. The files run one at a time on one shared test database, so a shard takes the sum of its files, and `vitest --shard` (a hash)
+// its path. A shard runs several files at once (packages/backend/src/test/helpers/workerDatabase.ts), and the plan balances the sum of
+// each shard's file durations. `vitest --shard` (a hash)
 // left the slowest shard at 109 minutes beside a fastest one at 56 (public run 50728896796). Here the longest files are placed first, each
 // on the shard with the least so far (longest-processing-time-first); the durations come from scripts/ci/pg-shard-durations.json.
 // Rules (tests: packages/markdown/src/test/guards/pgShardPlan.guard.test.ts; the guard lane step `real-Postgres shard plan`):
@@ -17,11 +18,13 @@ export const UNIT_WALL_FACTOR = 1.5;
 export const UNIT_SLOW_SHARD_WARN_MINUTES = 15;
 /** { "<path under packages/backend>": seconds a file took in a measured run (the test results' end − start of the file) }; scripts/ci/pgShardDurations.mjs writes it. */
 export const DURATIONS_FILE = "scripts/ci/pg-shard-durations.json";
-/** Wall time of a shard ≈ the sum of its files × this + the setup below (measured: 1.047 to 1.060 over four shards, public run 50728896796; the durations are whole seconds, at least 1). */
+/** Predicted wall time of a shard: the sum of its files × this + the setup below. Measured with one file at a time (1.047 to 1.060
+ *  over four shards, public run 50728896796), so with several at once the printed minutes are too high; measure it again from public runs. */
 export const WALL_FACTOR = 1.05;
 /** checkout, npm ci, building the Postgres image, loading the schema: about 1.5 minutes a shard. */
 export const SHARD_SETUP_SECONDS = 90;
-/** The frontend files that need a database run in shard 1 after its suite (1329 s measured, 1270 before the factor above); the plan gives shard 1 that much less. */
+/** The frontend files that need a database run in shard 1 after its suite; the plan gives shard 1 this much less, in the plan's own
+ *  unit (seconds of files one after another, of which a shard runs several at once). */
 export const FRONTEND_DATABASE_SECONDS = 1270;
 /** Warn (never fail) when the slowest shard is predicted past this many minutes, or this share of the files has no duration. */
 export const SLOW_SHARD_WARN_MINUTES = 45;

@@ -229,4 +229,24 @@ describe.skipIf(!isTestDb)("live-editing routes (DB)", () => {
     expect(text).toContain('"kind":"closed"');
     expect(text).toContain('"reason":"removed"');
   }, 20_000);
+
+  it("engine B (ONDEN_COLLAB_ENGINE=eg-walker): a page that does not say it follows it is refused; one that does types edits that are saved into the note", async () => {
+    vi.stubEnv("ONDEN_COLLAB_ENGINE", "eg-walker");
+    try {
+      await newNote("hello");
+      const old = await call("ann", "POST", "/join", {});
+      expect(old.status).toBe(409);
+      expect(await old.json()).toMatchObject({ error: "collab_engine" });
+      const joined: CollabJoin = await (await call("ann", "POST", "/join", { engines: ["eg-walker"] })).json();
+      expect(joined).toMatchObject({ engine: "eg-walker", doc: "hello", history: { base: "hello", heads: [], edits: [] } });
+      const typed = await call("ann", "POST", "/updates", { client_id: joined.client_id, version: 0, updates: [{ changes: { id: `${joined.client_id}:1`, parents: [], ops: [[5, 0, "!"]] } }] });
+      expect(await typed.json()).toEqual({ version: 1 });
+      // an engine A batch is nothing to this room
+      expect((await call("ann", "POST", "/updates", { client_id: joined.client_id, version: 1, updates: [insert(6, 6, "?")] })).status).toBe(422);
+      await collabRooms.flushAll();
+      expect((await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [note])).rows[0]!.markdown).toBe("hello!");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

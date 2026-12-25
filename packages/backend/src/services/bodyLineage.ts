@@ -1,11 +1,12 @@
 // A note's versions read as a history of edits (note_body_edits, migration 307): what each version was made from, and whether that can be trusted.
 // Read only. Its readers are the merge of a note's heads (services/noteMerge: mergeByHistory, through merges), the saves that record what they hold
-// (heldVersions), and the shadow comparison (services/bodyShadow/compare.ts), which replays one line of edits (editsBack).
+// (watchHeldVersions), and the shadow comparison (services/bodyShadow/compare.ts), which replays one line of edits (editsBack).
 // Everything read here travels between nodes with the versions, so two nodes holding the same history answer the same.
 import { sql } from "kysely";
 import type { BodyMerge } from "./eventLog/index.js";
 import { db } from "../dbKysely.js";
 import { PARENT_KEYS_SQL, parentsOfRow } from "../spine/bodyParents.js";
+import { versionsBeside } from "../spine/noteConflicts.js";
 import { compareStamps, readUnit, shownHeadsOf } from "../spine/stampedMerge/index.js";
 import { sha256Hex } from "../utils.js";
 import type { BodyEditOp } from "../spine/bodyEditOps.js";
@@ -74,27 +75,58 @@ async function goesAround(noteId: string, path: readonly string[], keys: readonl
          AND (COALESCE(k.clock_wall, 0), COALESCE(k.clock_counter, 0)) < (COALESCE(v.clock_wall, 0), COALESCE(v.clock_counter, 0))) AS found`.execute(db)).rows[0]!.found;
 }
 
-/** The versions whose content the text a note holds now is made of: its stored body's version, or with two heads shown merged, every head's. `view`: the
- *  kind of the view the note shows (shownBody.ts shownBodyKinds), or `chosen` when a person picked the shown text over the rest. Empty when it cannot be
- *  said for sure: a head that is no version here, or a view that left something out (`conflict`; `needs-decision` shows the stored body alone). Ask before
- *  the write ends the heads. */
-export async function heldVersions(workspaceId: string, noteId: string, view: "merged" | "conflict" | "needs-decision" | "chosen" | undefined): Promise<string[]> {
+/** What a write of a note's body knows about what its writer saw. */
+type BodyWrite = {
+  /** The text the writer started from (`base_markdown`); undefined when the write does not say. */
+  base: string | undefined;
+  /** The text the note showed, which this write replaces, and the text it stores. */
+  replaced: string;
+  stored: string;
+  /** The note showed a view of two heads (services/shownBody.ts). */
+  overView: boolean;
+  /** The server's merge of the writer's text with newer text left conflicts. */
+  conflicted: boolean;
+};
+
+const linesOf = (texts: readonly string[]): Set<string> => new Set(texts.flatMap((t) => t.split("\n")).map((l) => l.trimEnd()).filter((l) => l !== ""));
+
+/**
+ * THE answer to which versions a write of the note's body holds in full, for its change record (spine/bodyParents.ts). Call before the write, while the
+ * heads it ends still stand; call what it returns once the body is written. That answers:
+ *   undefined  an ordinary write (on the text the note held): nothing to add to its record.
+ *   []         a write over a view that cannot say what it holds: no parent of it is to be believed.
+ *   keys       the versions of the heads the write ended. The database decides which end (spine/noteConflicts.ts versionsBeside says which were left).
+ * Empty also when one that ended is no version here, or when the write may hold part of a version left standing, which parents cannot say (a merge over the
+ * others would then show that part twice, or drop it):
+ *   - a version is left standing and the screen (`replaced`) is not the whole text of one that ended: it mixes in the other's words, among them what has no
+ *     line of its own to look for (a paragraph the other removed, a line it added that reads like one already there);
+ *   - what the writer saw or what was stored carries a line that only a version left standing has (pasted in by hand).
+ */
+export async function watchHeldVersions(workspaceId: string, noteId: string, write: BodyWrite): Promise<() => Promise<string[] | undefined>> {
+  const { base, replaced, stored, overView, conflicted } = write;
+  if (!overView && (base === undefined || base === replaced)) return async () => undefined;
+  const cannotSay = async () => (overView ? [] : undefined);
+  // the writer saw what they replaced (a save over a view), or the server merged it in whole (a clean merge)
+  if (base === undefined || conflicted) return cannotSay;
   const unit = await readUnit(workspaceId, { table: "content_nodes", row: noteId, field: "body" });
-  const heads = unit ? shownHeadsOf(unit) : [];
-  if (heads.length === 0) return [];
-  let seen = heads;
-  if (view !== "chosen" && new Set(heads.map((h) => h.value as string)).size > 1) {
-    if (view === "conflict" || view === undefined) return [];
-    if (view === "needs-decision") seen = [heads[0]!];
-  }
-  const keys: string[] = [];
-  for (const head of seen) {
+  const before: Array<{ text: string; key: string | null }> = [];
+  for (const head of unit ? shownHeadsOf(unit) : []) {
+    const text = head.value as string;
     const { origin, seq, wall, counter } = head.stamp;
-    const key = await versionOfWrite(noteId, { o: origin, s: seq, h: sha256Hex(head.value as string), wall, counter });
-    if (key === null) return [];
-    keys.push(key);
+    before.push({ text, key: await versionOfWrite(noteId, { o: origin, s: seq, h: sha256Hex(text), wall, counter }) });
   }
-  return [...new Set(keys)].sort();
+  return async () => {
+    const standing = await versionsBeside(workspaceId, noteId);
+    const isStanding = (head: { text: string }) => standing.has(sha256Hex(head.text));
+    const ended = before.filter((head) => !isStanding(head));
+    const keys = ended.flatMap((head) => head.key ?? []);
+    if (keys.length === 0 || keys.length !== ended.length) return cannotSay();
+    if (standing.size > 0 && !ended.some((head) => head.text === replaced)) return cannotSay();
+    const whole = linesOf(ended.map((head) => head.text));
+    const carried = linesOf([replaced, stored]);
+    if ([...linesOf(before.filter(isStanding).map((head) => head.text))].some((line) => carried.has(line) && !whole.has(line))) return cannotSay();
+    return [...new Set(keys)].sort();
+  };
 }
 
 /** The versions behind `tips` (them included), as far as the edit log goes: each with the versions it comes from and whether those can be believed.
@@ -126,9 +158,29 @@ function behind(graph: ReadonlyMap<string, Node>, tips: Iterable<string>): Set<s
   return all;
 }
 
+/** Whether versions behind `tips` name each other as parents in a ring, which only a damaged record does: which of them is newer cannot be said. */
+function ringed(graph: ReadonlyMap<string, Node>, tips: Iterable<string>): boolean {
+  const above = new Set<string>(), cleared = new Set<string>(), stack = [...tips];
+  while (stack.length > 0) {
+    const key = stack.at(-1)!;
+    if (above.has(key) || cleared.has(key)) { // everything behind it has been walked
+      stack.pop();
+      above.delete(key);
+      cleared.add(key);
+      continue;
+    }
+    above.add(key);
+    for (const parent of graph.get(key)?.keys ?? []) {
+      if (above.has(parent)) return true;
+      if (!cleared.has(parent)) stack.push(parent);
+    }
+  }
+  return false;
+}
+
 /** Of the versions every one of `groups` comes from (a group comes from what any of its versions comes from), those no other of them comes from: one for a
  *  plain fork, two when two nodes each wrote over the same merge. Or why they cannot be named: something on the way down to them cannot be believed or
- *  is not held. */
+ *  is not held, or the record behind the groups holds a ring. */
 async function newestCommon(noteId: string, graph: ReadonlyMap<string, Node>, groups: ReadonlyArray<readonly string[]>): Promise<string[] | Unreplayable> {
   const lines = groups.map((group) => behind(graph, group));
   const common = [...lines[0]!].filter((key) => lines.every((line) => line.has(key)));
@@ -137,7 +189,7 @@ async function newestCommon(noteId: string, graph: ReadonlyMap<string, Node>, gr
   if (way.length > REPLAY_BUDGET.steps) return "too_large";
   const doubted = way.map((key) => graph.get(key)?.doubted ?? (graph.has(key) ? null : "chain_broken")).find((reason) => reason !== null);
   if (doubted) return doubted;
-  if (common.length === 0) return "chain_broken";
+  if (common.length === 0 || ringed(graph, groups.flat())) return "chain_broken";
   if (await anyGuessed(noteId, way)) return "parent_guessed";
   // records written before a server merge said so (goesAround)
   const ways = lines.map((line) => [...line].filter((key) => !shared.has(key)));
@@ -146,8 +198,7 @@ async function newestCommon(noteId: string, graph: ReadonlyMap<string, Node>, gr
     if (path.length && others.length && (await goesAround(noteId, path, others))) return "merged_on_path";
   }
   const older = new Set(common.flatMap((key) => graph.get(key)?.keys ?? []));
-  const newest = common.filter((key) => !older.has(key)).sort();
-  return newest.length > 0 ? newest : "chain_broken"; // none only where a damaged record names its own versions as parents in a ring
+  return common.filter((key) => !older.has(key)).sort(); // at least one: there is no ring
 }
 
 /** Whether the parent of one of these versions was found by its text while an earlier version holds the same text (editsBack's `guessed`). */

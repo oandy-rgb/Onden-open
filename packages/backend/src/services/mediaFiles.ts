@@ -5,6 +5,8 @@
 // else tells the two apart: no caller asks "is this the browser app?".
 //
 // What the contract promises, for both:
+//  - `writeIfAbsent` decides "is there one already" and writes as one step: of two writers of one name, in one process
+//    or two, exactly one stores, and the other replaces nothing. A check with `info` before `write` does not give that.
 //  - `write` is all-or-nothing and durable: when it resolves, the bytes are on the storage medium (fsync / a flushed
 //    OPFS handle / a committed IndexedDB transaction); when it rejects, no file of that name was left half-written.
 //    "Saved" answers to the person come only after it.
@@ -14,7 +16,7 @@
 
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, open, readFile, readdir, rename, rm, stat, statfs, unlink } from "node:fs/promises";
+import { link, mkdir, open, readFile, readdir, rename, rm, stat, statfs, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { isMediaId } from "@onden/markdown";
@@ -39,6 +41,9 @@ export interface MediaFiles {
   /** Keep `source` under `name`, replacing a file of that name. All-or-nothing and durable (see above).
    *  A source that throws while being read leaves nothing behind and rethrows. */
   write(name: string, source: Buffer | Uint8Array | AsyncIterable<Uint8Array>): Promise<void>;
+  /** Keep `source` under `name` only when there is no file of that name: false when there is one, which is left as it
+   *  is (`source` may or may not have been read). Otherwise as `write`. */
+  writeIfAbsent(name: string, source: Buffer | Uint8Array | AsyncIterable<Uint8Array>): Promise<boolean>;
   /** The whole file, or null when there is none. */
   read(name: string): Promise<Buffer | null>;
   info(name: string): Promise<MediaFileInfo | null>;
@@ -61,28 +66,51 @@ export interface MediaFiles {
 /** Room the disk keeps free after an upload or a restore's attachments are written. */
 export const FREE_SPACE_MARGIN_BYTES = 256 * 1024 * 1024;
 
+const NO_HARD_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
+
 /** Files on disk under MEDIA_DIR: a write goes to a dot-named sibling (outside the media id grammar, so no reference
- *  can name it), is synced, then renamed into place. `free` reads the free bytes of `dir`'s file system (tests). */
+ *  can name it), is synced, then put in place: renamed over the
+ *  name (`write`), or hard-linked to it, which the file system refuses when the name is taken (`writeIfAbsent`). `free` reads the free bytes of `dir`'s file system (tests). */
 export function diskMediaFiles(
   dir: string = MEDIA_DIR,
   free: (dir: string) => Promise<number> = async (path) => { const s = await statfs(path); return s.bavail * s.bsize; },
 ): MediaFiles {
   const TEMPORARY = /^\.store-.*\.tmp$/;
+  /** Write `source` whole into a synced temporary file, let `place` give it its name, and drop the temporary one. */
+  async function viaTemporary<T>(source: Buffer | Uint8Array | AsyncIterable<Uint8Array>, place: (temporary: string) => Promise<T>): Promise<T> {
+    await mkdir(dir, { recursive: true });
+    const temporary = join(dir, `.store-${randomUUID()}.tmp`);
+    try {
+      const handle = await open(temporary, "wx");
+      try {
+        if (source instanceof Uint8Array) await handle.writeFile(source);
+        else for await (const chunk of source) await handle.write(chunk);
+        await handle.sync();
+      } finally { await handle.close(); }
+      return await place(temporary);
+    } finally {
+      await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
+    }
+  }
   return {
     async write(name, source) {
-      await mkdir(dir, { recursive: true });
-      const temporary = join(dir, `.store-${randomUUID()}.tmp`);
-      try {
-        const handle = await open(temporary, "wx");
+      await viaTemporary(source, (temporary) => rename(temporary, join(dir, name)));
+    },
+    writeIfAbsent(name, source) {
+      return viaTemporary(source, async (temporary) => {
         try {
-          if (source instanceof Uint8Array) await handle.writeFile(source);
-          else for await (const chunk of source) await handle.write(chunk);
-          await handle.sync();
-        } finally { await handle.close(); }
-        await rename(temporary, join(dir, name));
-      } finally {
-        await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
-      }
+          await link(temporary, join(dir, name));
+          return true;
+        } catch (error) {
+          const { code } = error as NodeJS.ErrnoException;
+          if (code === "EEXIST") return false;
+          if (!NO_HARD_LINKS.has(code ?? "")) throw error;
+          // A file system without hard links (some network and USB mounts) has no such step: look, then rename.
+          if (await this.info(name)) return false;
+          await rename(temporary, join(dir, name));
+          return true;
+        }
+      });
     },
     async read(name) {
       try { return await readFile(join(dir, name)); } catch (error) {

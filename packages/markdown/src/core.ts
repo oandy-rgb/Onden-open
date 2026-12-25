@@ -46,6 +46,7 @@ import { remarkInlineAttrs } from "./remarkInlineAttrs.js";
 import { remarkSoftBreaks } from "./remarkSoftBreaks.js";
 import { remarkCallouts } from "./callouts.js";
 import { remarkCjkEmphasis } from "./cjkEmphasis.js";
+import { remarkLinearBrackets } from "./remarkLinearBrackets.js";
 import { stripFrontmatter } from "./frontmatter.js";
 export { parseSkillMd, skillNoteMarkdown, skillMdMarkdown, mentionsBundledFiles, SkillMdError, SKILL_OUTPUTS, SKILL_AI_MODES, readSkillSettings, withSkillSettings } from "./skillFile.js";
 export type { ParsedSkillMd, SkillNoteInput, SkillSettings, SkillAiMode } from "./skillFile.js";
@@ -266,7 +267,7 @@ export function ondenMarkdownCore(
   // ^block-id and key:: value markers are hidden before any plugin reads them
   // as text; soft breaks run last so callout titles still see raw newlines.
   // Heading ids are read first, from the text as written (headingAnchors.ts).
-  const remarkPlugins: PluggableList = [remarkHeadingIds, [remarkBlockId, { anchors: blockAnchors }], remarkInlineAttrs, remarkCjkEmphasis, remarkGfm, remarkCallouts];
+  const remarkPlugins: PluggableList = [remarkLinearBrackets, remarkHeadingIds, [remarkBlockId, { anchors: blockAnchors }], remarkInlineAttrs, remarkCjkEmphasis, remarkGfm, remarkCallouts];
   if (math) remarkPlugins.push(remarkMath);
   if (embeds) remarkPlugins.push(remarkEmbeds);
   if (wikilinkHref) {

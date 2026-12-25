@@ -8,8 +8,8 @@ import { q } from "../db.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { onNode, type RealNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, openNode } from "./helpers/stampedWorld.js";
-import { STAMPED_ATTRIBUTE_SOURCES, stampedAttributeSourceSql } from "../spine/attributeSource.js";
-import { sourceOf } from "../spine/stampedMerge/dbUnits.js";
+import { STAMPED_ATTRIBUTE_SOURCES, stampedAttributeSourceSql, TEXT_ATTRIBUTE_SOURCES } from "../spine/attributeSource.js";
+import { sourceOf, writeSources } from "../spine/stampedMerge/dbUnits.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -51,6 +51,35 @@ describe.skipIf(!isTestDb)("which attribute sources are units: the database", ()
       });
       await withEventTransaction(world.ws, () => q(`SELECT * FROM sync_genesis_pass()`));
       expect(await stampOf(old)).toBe("genesis");
+    });
+  }, 300_000);
+
+  it("which sources a text computes: the SQL function says the TypeScript list; a stamp names its row's source, anew when only the source changes; an unknown name counts for nothing", async () => {
+    const node = await openNode("attr-text-sources");
+    open.push(node);
+    const world = await buildSourceWorld(node);
+    await onNode(node, async () => {
+      const said = (await q<{ s: string }>(`SELECT s FROM unnest($1::text[]) s WHERE sync_attribute_source_from_text(s)`, [EVERY_SOURCE])).rows;
+      expect(said.map((r) => r.s)).toEqual([...TEXT_ATTRIBUTE_SOURCES]);
+      const note = (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND node_type = 'content' ORDER BY created_at LIMIT 1`, [world.ws])).rows[0]!.id;
+      const key = `k-${randomUUID().slice(0, 6)}`;
+      const row = `${note}/${key}`;
+      // the stamp the value shows: its own, else the creation's
+      const stamp = async () => (await q<{ id: string; source: string }>(`SELECT origin || ':' || seq AS id, meta->>'source' AS source FROM sync_stamps
+        WHERE workspace_id = $1 AND table_name = 'node_attributes' AND row_key = $2 AND field IN ('value', '*') ORDER BY (field = 'value') DESC LIMIT 1`, [world.ws, row])).rows[0]!;
+      const to = (source: string) => withEventTransaction(world.ws, () => q(`UPDATE node_attributes SET source = $3 WHERE node_id = $1 AND key = $2`, [note, key, source]));
+      await withEventTransaction(world.ws, () => q(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, source) VALUES ($1, $2, $3, 'v', 'text', 'markdown')`, [world.ws, note, key]));
+      let before = await stamp();
+      expect(before.source).toBe("markdown");
+      for (const source of ["frontmatter", "dispatcher", "ui", "markdown"]) {
+        await to(source);
+        const after = await stamp();
+        expect([after.source, after.id === before.id], source).toEqual([source, false]);
+        expect(TEXT_ATTRIBUTE_SOURCES.includes((await writeSources(world.ws, "node_attributes", row)).get(after.id) ?? ""), source).toBe(TEXT_ATTRIBUTE_SOURCES.includes(source));
+        before = after;
+      }
+      await q(`UPDATE sync_stamps SET meta = '{"source": "a-later-rail"}'::jsonb WHERE workspace_id = $1 AND table_name = 'node_attributes' AND row_key = $2`, [world.ws, row]);
+      expect([...(await writeSources(world.ws, "node_attributes", row)).values()].filter((s) => TEXT_ATTRIBUTE_SOURCES.includes(s))).toEqual([]);
     });
   }, 300_000);
 });

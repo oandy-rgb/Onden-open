@@ -29,7 +29,7 @@ const NODES = [note("board", "Board", "sp-team"), note("mine", "Mine", "sp-me"),
   note("club1", "Club note", "sp-club")];
 const look = (id: string, gain: MovePreviewNumericEpoch["gain"]): MovePreviewNumericEpoch => ({
   node_id: id, from: id.startsWith("club") ? { id: "sp-club", name: "Club", kind: "shared" } : { id: "sp-me", name: "me", kind: "personal" },
-  to: { id: "sp-team", name: "Team", kind: "shared" }, notes: 1, gain, lose: [], membership_epoch: 3,
+  to: { id: "sp-team", name: "Team", kind: "shared" }, notes: 1, moved: [], gain, lose: [], membership_epoch: 3,
 });
 const ANN = { id: "ann", name: "Ann", type: "human" as const };
 

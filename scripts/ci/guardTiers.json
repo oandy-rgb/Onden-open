@@ -371,6 +371,10 @@
       "tier": "block",
       "reason": "重複鍵的 JSON body 只從一個門進（輸入安全邊界）"
     },
+    "packages/backend/src/test/guards/mergeOneDoor.guard.test.ts": {
+      "tier": "block",
+      "reason": "合併內文只走一個入口；繞過去的存檔或同步會照舊規則併字，可能藏掉修改"
+    },
     "packages/backend/src/test/guards/moduleOffTraces.guard.test.ts": {
       "tier": "block",
       "reason": "模組關閉承諾：關掉模組後不留介面與背景痕跡（產品承諾行為測試）"

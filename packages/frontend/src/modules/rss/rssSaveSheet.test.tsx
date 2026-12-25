@@ -12,10 +12,8 @@ vi.mock("../../lib/api", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../../lib/api")>();
   return { ...mod, api: apiMock };
 });
-vi.mock("../../lib/data", async (importOriginal) => {
-  const mod = await importOriginal<typeof import("../../lib/data")>();
-  return { ...mod, sendOrQueue: sendOrQueueMock, sendWrite: vi.fn(async () => ({})) };
-});
+vi.mock("../../lib/data/writeQueue", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../lib/data/writeQueue")>()), sendOrQueue: sendOrQueueMock }));
+vi.mock("../../lib/data/onlineWrite", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../lib/data/onlineWrite")>()), sendWrite: vi.fn(async () => ({})) }));
 
 import RssReaderPanel from "./RssReaderPanel";
 import { noWorkspaceData, type ContentNode, type Tag } from "../../lib/api";

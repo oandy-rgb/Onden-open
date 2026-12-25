@@ -2,8 +2,9 @@
 // the common version of two texts asks services/bodyLineage.ts and never looks at it.
 //
 //   parent_keys = [edit]                the version the edit's ops are made on; how far it can be trusted is the row's `parent_by` and `lands`.
-//   parent_keys = [edit, seen, …]       besides: the versions whose whole content this one holds, as the node that minted it saw (a save over a merged view:
-//                                       the versions of its heads; a save the server merged cleanly: the version it was merged with). Certain.
+//   parent_keys = [edit, seen, …]       besides: the versions whose whole content this one holds, as the node that minted it saw (a save over a view of two
+//                                       versions: those it ended; a save the server merged cleanly: the version it was merged with). Certain.
+//                                       Which those are has one answer: services/bodyLineage.ts watchHeldVersions.
 //
 // The first element keeps the meaning it had when a row only had one, so the ops still replay on it and every reader of `parent_keys[1]` reads what it read.
 // THE WIRE (spine/historyLayer.ts): an edit still travels with the first element only, in the form an earlier build takes; the others travel beside it in the

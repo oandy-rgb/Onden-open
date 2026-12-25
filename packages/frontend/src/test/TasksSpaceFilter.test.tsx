@@ -2,7 +2,7 @@
 // narrows it to one space (a task is in its own space, else its note's).
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 vi.mock("../lib/localDb", () => ({
@@ -10,11 +10,9 @@ vi.mock("../lib/localDb", () => ({
   getPendingWrites: vi.fn(async () => []), addPendingWrite: vi.fn(async () => null), upsertAttribute: vi.fn(async () => null),
 }));
 
-vi.mock("../modules/daily/day/DayPane", async (original) => (await import("./helpers/taskCalendarChunk")).slowTaskCalendarChunk(original));
 import "../modules";
 import AppTopbar from "../components/AppTopbar";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
-import { loadTaskCalendarChunk } from "./helpers/taskCalendarChunk";
 import TasksMode from "../modules/tasks/TasksMode";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
@@ -47,7 +45,6 @@ async function loadSpaces(spaces: Space[]) {
   await refreshSpaces();
 }
 
-beforeAll(loadTaskCalendarChunk);
 beforeEach(() => { bindAccountStorage("tasks-space-filter", ""); resetSpacesForTest(); });
 afterEach(() => { vi.restoreAllMocks(); resetSpacesForTest(); clearPhoneLayout(); });
 

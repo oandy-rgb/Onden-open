@@ -6,7 +6,7 @@ import { normalizeFieldIdentifiers, exportTagPack, installTagPack, TagPackRefusa
 import { listTagTree, descendantsOf, fullTagPath, resolveOrCreateTagPath, assertTagNameAvailable, createTag } from "../services/tagHierarchy.js";
 import { pageQueryOf, parsePage } from "../services/paging.js";
 import { VIEW_PAGE } from "../services/collectionViewQuery.js";
-import { createTagView, deleteTagView, executeTagView, listTagViews, updateTagView, viewCreateSchema, viewPatchSchema } from "../services/tagViews.js";
+import { createTagView, deleteTagView, executeTagView, listTagViews, updateTagView, viewRequestSchema, viewPatchSchema } from "../services/tagViews.js";
 import { mergeTags, previewTagMerge } from "../services/tagMerge.js";
 import { patchTagSchema } from "../services/tagWrites.js";
 import { updateTagIdentity } from "../services/tagIdentity.js";
@@ -288,8 +288,8 @@ router.get("/:tagId/views", async (c) => {
 });
 
 router.post("/:tagId/views", async (c) => {
-  const v = await parseBody(c, viewCreateSchema);
-  const row = await createTagView(requireActor(c.get("actor")), await getWorkspaceId(), c.req.param("tagId"), v);
+  const { id, ...v } = await parseBody(c, viewRequestSchema);
+  const row = await createTagView(requireActor(c.get("actor")), await getWorkspaceId(), c.req.param("tagId"), v, id);
   if (!row) throw new StatusError(404, "tag not found");
   return c.json({ id: row.id }, 201);
 });

@@ -3,8 +3,9 @@
 // §5.1 「有兩個版本」. The definition of a conflict and the write that ends it: spine/noteConflicts.ts.
 //
 // Contract:
-//   listNoteConflicts(actor, ws)          → [{ note_id, title, parts }]   the live notes the actor may read that hold a conflict, by title. A body whose heads
+//   listNoteConflicts(actor, ws)          → [{ note_id, title, parts, fields? }]  the live notes the actor may read that hold a conflict, by title. A body whose heads
 //                                                                         merged cleanly (services/shownBody.ts kind 'merged') is no conflict and is left out
+//                                                                         `fields`: the attributes in conflict, by name, with the value shown and the others
 //   keepShownVersion(actor, ws, noteId, shown?)   → { kept }   `shown`: the listed note's, refused `conflict_changed` when other versions are held now                      a person (never a token or a temporary session) who may write the note keeps the version
 //                                                                         this device shows; one NODE_VERSION_CHOSEN event; kept 0: there was nothing to choose
 //                                                                         (no event). Not found / not readable: 404 as any note; may not write it: 403.
@@ -18,7 +19,7 @@ import { retryWorkWaitingForAChoice } from "./outbox.js";
 import { StatusError } from "../statusError.js";
 import { mutate } from "../spine/mutate.js";
 import type { NoteConflict, NoteConflictPart } from "@onden/contract";
-import { conflictedNotes, keepShownVersions } from "../spine/noteConflicts.js";
+import { conflictedNotes, keepShownVersions, type ConflictedField } from "../spine/noteConflicts.js";
 import { readUnit, shownHeadsOf } from "../spine/stampedMerge/index.js";
 import { CodedStatusError } from "../statusError.js";
 import { sha256Hex } from "../utils.js";
@@ -27,10 +28,12 @@ import { recordVersion } from "../spine/noteVersions.js";
 import type { ActorCtx } from "../types.js";
 import { readableTitles } from "./agentSessionMemory.js";
 import { anchorsForSaveOver, shownBodyKinds, shownOverStored, shownTextOf } from "./shownBody.js";
-import { splitUnits } from "./eventLog/index.js";
+import { attributesFollowText } from "./bodyAttributeHeads.js";
 import { applyNodeColumns } from "./nodeUpdate.js";
 import { applyBodyChange } from "./bodySideEffects.js";
-import { heldVersions } from "./bodyLineage.js";
+import { bodyAttributes } from "./nodes.js";
+import { splitUnits } from "./eventLog/index.js";
+import { watchHeldVersions } from "./bodyLineage.js";
 import { putBlob } from "./blobs.js";
 
 /** The notes (among `noteIds`, or all) whose body heads merged cleanly: not a conflict (shownBody.ts), read here because spine may not read the projection. */
@@ -40,12 +43,23 @@ async function mergedBodies(workspaceId: string, noteIds?: readonly string[]): P
 
 /** The readable live notes that hold two versions nobody has chosen between, by title (then id, so the order is stable). */
 export async function listNoteConflicts(actor: ActorCtx, workspaceId: string): Promise<NoteConflict[]> {
-  const conflicts = await conflictedNotes(workspaceId, undefined, { mergedBodies: await mergedBodies(workspaceId) });
+  const merged = await mergedBodies(workspaceId);
+  const conflicts = await conflictedNotes(workspaceId, undefined, { mergedBodies: merged });
   // the read policy and the titles in one query (agentSessionMemory.ts readableTitles: readable live notes only)
   const titles = await readableTitles(actor, workspaceId, [...conflicts.keys()]);
-  const listed: NoteConflict[] = [];
-  for (const [id, title] of titles) listed.push({ note_id: id, title: title ?? "", parts: conflicts.get(id) ?? [], shown: await headsMark(workspaceId, id) });
-  return listed.sort((a, b) => a.title.localeCompare(b.title) || (a.note_id < b.note_id ? -1 : 1));
+  const notes = await Promise.all([...titles].map(async ([id, title]) => {
+    const { parts = [], fields = [] } = conflicts.get(id) ?? {};
+    const given = merged.has(id) && fields.some((f) => f.fromText) ? bodyAttributes((await shownTextOf(workspaceId, id)) ?? "") : null;
+    return { note_id: id, title: title ?? "", parts, shown: await headsMark(workspaceId, id), ...(fields.length ? { fields: fields.map((f) => fieldAsShown(f, given)) } : {}) };
+  }));
+  return notes.sort((a, b) => a.title.localeCompare(b.title) || (a.note_id < b.note_id ? -1 : 1));
+}
+
+/** A field as the list names it. One the text gives, over a merged body (`given`: what the shown text gives), is shown with the text's value: what keeping writes. */
+function fieldAsShown({ name, shown, others, fromText }: ConflictedField, given: ReturnType<typeof bodyAttributes> | null): NonNullable<NoteConflict["fields"]>[number] {
+  if (!fromText || !given) return { name, shown, others };
+  const value = given.get(name)?.value ?? "";
+  return { name, shown: value, others: [...new Set([shown, ...others])].filter((v) => v !== value) };
 }
 
 /** Which versions of the note's text are held here now, by their texts: a save may write a version again under another number (migration 325). */
@@ -85,7 +99,7 @@ export async function keepShownVersion(actor: ActorCtx, workspaceId: string, not
     return await withEventTransaction(workspaceId, async () => {
       const merged = await mergedBodies(workspaceId, [noteId]);
       // read before the write's authority check, told to nobody unless it passes: the event records the parts the write then keeps
-      const parts = (await conflictedNotes(workspaceId, [noteId], { mergedBodies: merged })).get(noteId) ?? [];
+      const parts = (await conflictedNotes(workspaceId, [noteId], { mergedBodies: merged })).get(noteId)?.parts ?? [];
       return await mutate({
         actor, workspaceId,
         authority: { kind: "node", nodeId: noteId, op: "write_node" },
@@ -95,13 +109,15 @@ export async function keepShownVersion(actor: ActorCtx, workspaceId: string, not
           // another version arrived since the person looked: they have not chosen over it
           const listed = shown !== undefined;
           if (listed && shown !== await headsMark(workspaceId, noteId)) throw new ConflictChanged(await otherParagraphs(workspaceId, noteId));
+          // first, before anything is written: the attributes the text decides, written as the text being kept gives them
+          const followed = await attributesFollowText({ workspaceId, noteId, actor, causeEventId: eventId, choosing: true });
           const body = await shownBodyToKeep(workspaceId, noteId, listed);
           const done = await keepShownVersions(workspaceId, noteId, {
             mergedBodies: merged,
             ...(body ? { keepBody: () => writeShownBody(actor, workspaceId, noteId, body, eventId) } : {}),
           });
           await retryWorkWaitingForAChoice(workspaceId);
-          return { kept: done.kept };
+          return { kept: done.kept + followed };
         },
       });
     });
@@ -115,12 +131,14 @@ export async function keepShownVersion(actor: ActorCtx, workspaceId: string, not
  *  stored body (one head, or a 'needs-decision' view, which shows the newer head): the body unit is then written again with the winning head (spine). The
  *  shown text is stored first (its version names it), and where its anchors stand is worked out while the heads still stand (anchorsForSaveOver: refuses
  *  rather than lose an anchor). */
-async function shownBodyToKeep(workspaceId: string, noteId: string, listed: boolean): Promise<{ markdown: string; stored: string; hash: string; anchors: Awaited<ReturnType<typeof anchorsForSaveOver>>; holds: string[] } | null> {
+async function shownBodyToKeep(workspaceId: string, noteId: string, listed: boolean): Promise<{ markdown: string; stored: string; hash: string; anchors: Awaited<ReturnType<typeof anchorsForSaveOver>>; holds: () => Promise<string[] | undefined> } | null> {
   const view = await shownOverStored(workspaceId, noteId);
   if (!view) return null;
   const anchors = await anchorsForSaveOver(workspaceId, noteId, view.shown);
   // chosen over the versions the person was shown, what it leaves out included; a request that does not say which it was shown records none of them
-  const holds = listed ? await heldVersions(workspaceId, noteId, "chosen") : [];
+  const holds = listed
+    ? await watchHeldVersions(workspaceId, noteId, { base: view.shown, replaced: view.shown, stored: view.shown, overView: true, conflicted: false })
+    : async () => [];
   return { markdown: view.shown, stored: view.stored, hash: await putBlob(view.shown), anchors, holds };
 }
 
@@ -133,7 +151,7 @@ async function writeShownBody(actor: ActorCtx, workspaceId: string, noteId: stri
   await applyBodyChange({
     workspaceId, nodeId: noteId, title: updated.title as string,
     ...("placed" in body.anchors ? { previousMarkdown: body.markdown, anchorsOnPrevious: body.anchors.placed } : { previousMarkdown: body.stored }),
-    markdown: body.markdown, eventId, actor, renamed: false, holdsVersions: body.holds,
+    markdown: body.markdown, eventId, actor, renamed: false, holdsVersions: await body.holds(),
     cascadeLabel: "sync.conflict.keep_shown.cascade", backupPrefix: "NODE_VERSION_CHOSEN",
   });
 }

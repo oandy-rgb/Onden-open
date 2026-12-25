@@ -28,7 +28,8 @@
 }
 .obsidian-main.note-document {
   max-width: calc(var(--onden-note-measure, 41.18em) + 2 * var(--onden-note-gutter, 32px));
-  padding: var(--ac-space-2) var(--onden-note-gutter, 32px) 64px;
+  --note-side: var(--onden-note-gutter, 32px); /* the room beside the text */
+  padding: var(--ac-space-2) var(--note-side) 64px;
 }
 .obsidian-main.note-document[data-wide="true"],
 .obsidian-main.note-document[data-media="true"] { max-width: none; }
@@ -216,6 +217,9 @@
   line-height: var(--ac-lh-quote);
   overflow-wrap: anywhere;
 }
+/* The preview clips at its own edges, and list numbers and the focus ring of a link that starts a line are drawn left of
+   the text: the box reaches to the page's edges, the text stays where it was. */
+.note-document .obsidian-preview { margin-inline: calc(-1 * var(--note-side)); padding-inline: var(--note-side); }
 :is(.note-document, .note-reading) .obsidian-preview > p { margin: 0 0 1em; }
 :is(.note-document, .note-reading) .obsidian-preview > :first-child { margin-top: 0; }
 .note-document .md-editor-cm .cm-editor { min-height: 260px; }
@@ -237,7 +241,7 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   margin: var(--ac-space-6) auto 0;
 }
 @container pane (max-width: 900px) {
-  .obsidian-main.note-document { padding: var(--ac-space-4) min(var(--onden-note-gutter, 32px), var(--ac-space-8)) var(--ac-space-9); }
+  .obsidian-main.note-document { --note-side: min(var(--onden-note-gutter, 32px), var(--ac-space-8)); padding: var(--ac-space-4) var(--note-side) var(--ac-space-9); }
   .note-document .obsidian-title-input { --onden-input-size: calc(var(--onden-ui-font-size-base, 14px) * 26 / 14); }
   .notes-center-wrap > .welcome-banner { width: calc(100% - 40px); }
 }

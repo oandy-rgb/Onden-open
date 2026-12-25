@@ -22,7 +22,7 @@
 //   - Every answer that carries a head names its server identity, the single note read too (READ_SERVER_HEADER): a read
 //     taken just after the server changed identity is "changed", never judged against the old log's positions.
 
-import { EVENT_POSITION_HEADER, isSyncPath } from "@onden/markdown/contract";
+import { EVENT_POSITION_HEADER, isSyncPath, SERVER_RESTORED_HEADER } from "@onden/markdown/contract";
 import { higherPosition, isCurrentAnswer, STALE_ANSWERS_BEFORE_WRITES_WAIT } from "../answerPositions";
 import { setWriteGate, setWriteResponseListener } from "../api";
 import { ownWriteAccepted, ownWriteStarted } from "../ownWrites";
@@ -172,7 +172,17 @@ function refusal(): AnswerOutcome {
 
 /** One response: a successful write (not GET/HEAD, not a sync read) with a position raises both watermarks — this
  *  page's at once, the local copy's by a message posted now (it reaches the copy before any answer that arrives later). */
+/** A restored server refused a request (lib/copyServer.ts): the sync engine asks for a pass, which rebuilds the copy and
+ *  then sends the queue. Once per refused identity, so a rebuild that keeps failing does not loop. */
+let restored: (() => void) | null = null;
+let askedRebuildFor: string | null = null;
+export function onServerRestored(listener: () => void): void {
+  restored = listener;
+}
+
 function noteWriteResponse(path: string, init: RequestInit | undefined, response: Pick<Response, "ok" | "headers">): void {
+  const refused = response.headers?.get?.(SERVER_RESTORED_HEADER);
+  if (refused && refused !== askedRebuildFor) { askedRebuildFor = refused; restored?.(); }
   if (!isWrite(path, init) || !response.ok) return;
   const position = response.headers?.get?.(EVENT_POSITION_HEADER);
   if (!position || !/^[1-9]\d*$/.test(position)) return;

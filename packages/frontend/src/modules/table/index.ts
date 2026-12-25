@@ -17,7 +17,6 @@ export const tableViewModule: FrontendModule = {
   id: "table",
   library: {
     title: "Table",
-    description: "Show a tag's notes, or a note's sub-notes, as rows with a column per field; edit values in place and group rows by a field.",
     Icon: Table,
   },
   view: { Layout: TableLayout },

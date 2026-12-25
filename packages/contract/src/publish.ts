@@ -76,8 +76,8 @@ export type PublishPreview = {
   blocked_media: Array<{ filename: string; reason: "not_public" | "missing"; node_ids: string[] }>;
   /** Files that become public with this publish (not in the live site, not blocked). */
   new_media: Array<{ filename: string; used_as: "logo" | "favicon" | "other"; node_ids: string[] }>;
-  /** Videos too big for the external static-host copy: readers of that copy get a link to the original site instead. */
-  large_videos: Array<{ filename: string; size_mb: number; node_ids: string[] }>;
+  /** Files too big for the external static-host copy: readers of that copy get a link to the original site instead. */
+  large_files: Array<{ filename: string; size_mb: number; node_ids: string[] }>;
   /** Notes marked for the site that this publish leaves out, and why. */
   left_out: LeftOutNote[];
   /** Note components of the home page whose note is not published: the preview lists them and offers POST

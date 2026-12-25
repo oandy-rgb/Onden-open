@@ -1,7 +1,8 @@
 // 連線碼放哪：加密後寫進 <userData>/ai-answering.json（0600）。明文只在記憶體裡、只在回答迴圈運轉時存在，
 // 不顯示、不進網頁的儲存、不寫記錄。加密由 Electron 的 safeStorage 提供（用系統鑰匙圈／DPAPI／Keychain），
 // 這裡只收一個 cipher 介面，所以不需要 Electron 就能測。
-import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { writeFileDurable } from "../durableWrite.mjs";
 
 /** @typedef {{ available(): boolean, encrypt(text: string): Buffer, decrypt(data: Buffer): string }} Cipher */
 /** @typedef {"own" | "remote"} TargetKey */
@@ -28,10 +29,7 @@ export function createAiAnsweringStore({ file, cipher }) {
   }
   /** @param {Record<string, unknown>} data */
   function write(data) {
-    const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
-    renameSync(tmp, file);
-    chmodSync(file, 0o600);
+    writeFileDurable(file, JSON.stringify(data, null, 2));
   }
 
   return {

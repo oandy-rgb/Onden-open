@@ -2,7 +2,7 @@ import { withQuietStamps } from "../spine/stamps.js";
 import { savedTasksForNote } from "./savedTasks.js";
 import { db } from "../dbKysely.js";
 import { withViews } from "./functionRefs.js";
-import { anchorsForSaveOver, shownBodiesOf, shownBodyKinds } from "./shownBody.js";
+import { anchorsForSaveOver, shownBodiesOf } from "./shownBody.js";
 import { appendOrderKey, assertOrderKey, respaceIfTooLong, translateLegacySortOrder } from "./orderKeys.js";
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "kysely";
@@ -30,7 +30,7 @@ import { assertTagNameAvailable, assertTagNameShape } from "./tagHierarchy.js";
 import { writeTagIdentity } from "./tagIdentity.js";
 import { assertReparent, ReparentError } from "./nodeTree.js";
 import { applyBodyChange, type BodyChange } from "./bodySideEffects.js";
-import { heldVersions } from "./bodyLineage.js";
+import { watchHeldVersions } from "./bodyLineage.js";
 import { noteSaveMerge } from "./bodyShadow/index.js";
 import { SHOWN_BODY_VERSION_OF_N } from "./bodyVersionSql.js";
 import { retireAnchor, type EditorBodyChange } from "./blockAnchors/index.js";
@@ -94,7 +94,7 @@ export async function updateNode(
   workspaceId: string,
   id: string,
   input: NodeChanges,
-  { actor, returnTasks, baseMarkdown, basedOnVersion, markdownPatch, keepOnConflict, onConflict, cursorState, bodyChange, adoptAnchors, retireAnchors, source = "ui", dryRun = false, event, keepUpdatedAt, within, deriveInTransaction }: {
+  { actor, returnTasks, baseMarkdown, basedOnVersion, markdownPatch, keepOnConflict, onConflict, cursorState, bodyChange, adoptAnchors, retireAnchors, source = "ui", dryRun = false, event, keepUpdatedAt, within }: {
     actor: ActorCtx;
     returnTasks?: boolean;
     baseMarkdown?: string;
@@ -126,7 +126,6 @@ export async function updateNode(
     /** The save is housekeeping, not an edit: the note keeps its `updated_at`, so "recent" lists do not move. */
     keepUpdatedAt?: boolean;
     within?: NodeChangePlan["within"];
-    deriveInTransaction?: NodeChangePlan["deriveInTransaction"];
   },
 ): Promise<NodeSaveResult> {
   input = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
@@ -166,7 +165,6 @@ export async function updateNode(
       adoptAnchors,
       retireAnchors,
       within,
-      ...(deriveInTransaction !== undefined ? { deriveInTransaction } : {}),
     };
   });
 }
@@ -325,8 +323,6 @@ type NodeChangePlan = {
   /** The caller's own writes in this event's transaction, after the node's
    *  row and before its body's derived state. */
   within?: (ctx: { nodeId: string; eventId: string }) => Promise<void>;
-  /** See BodyChange.deriveInTransaction (services/bodySideEffects.ts). */
-  deriveInTransaction?: string;
 };
 
 /** The columns of a note's row that a save or an undo writes (the column
@@ -394,11 +390,17 @@ export async function applyNodeColumns(
   return written;
 }
 
+/** What a write over the shown text says of itself, for its change record. `body`: the body it sends (null: none). `editor`: the text the writer's editor
+ *  started from (`base_markdown`, undefined when the write does not say) and whether the server's merge with newer text left conflicts; absent: the write was
+ *  worked out from the shown text itself (an undo). */
+type ShownWrite = { body: string | null; editor?: { base: string | undefined; conflicted: boolean } };
+
 /** The one way a write of a note's body takes over from the text the note shows: a save, a version restore and an undo (eventRestore/restore.ts).
  *  While the body holds two heads the shown text is their merge and the stored body only the winning head: a write worked out from the stored one drops the
  *  other devices' words, and over a merged view ends the heads that held them (migration 325).
- *  Under the event lock, in one transaction: call this, then `beforeWrite` once the write is going ahead (before the row is written, so while the heads
- *  still stand), then the `settle` it returns after the row is written. */
+ *  Under the event lock, in one transaction: call this, then `beforeWrite` once the write is going ahead, then the `writing` it returns once the body to
+ *  send is known (both before the row is written, so while the heads still stand), then the `settle` that returns after the row is written. What the change
+ *  record says the write was made from and holds comes from here (`baseHash`, and `settle`'s `derive`), so no writer works it out itself. */
 export async function replaceShownBody(workspaceId: string, id: string, stored: string) {
   const viewText = (await shownBodiesOf(workspaceId, [id])).get(id); // set while the body holds two heads
   const shown = viewText ?? stored;
@@ -413,29 +415,45 @@ export async function replaceShownBody(workspaceId: string, id: string, stored: 
       // are worked out from still stand. When they cannot be placed there, the stored body's move by the line diff (when they hold every anchor), or the write
       // is refused (ShownViewUnplaceable): never no anchors, which would lose every one (its paragraph rows hidden, a task line's task sent to the trash).
       const onShown = placesAnchors && shown !== stored ? await anchorsForSaveOver(workspaceId, id, shown) : null;
-      /** `sendsBody`: the write names the body; `body`: the body it leaves; `derive` (null: neither text nor title moved) is the writer's own call of
-       *  applyBodyChange (services/bodySideEffects.ts), with what it moves the anchors from. */
-      return async function settle({ sendsBody, body, derive, retireAnchors }: {
-        sendsBody: boolean; body: string; retireAnchors?: readonly string[];
-        derive: ((from: Pick<BodyChange, "previousMarkdown" | "anchorsOnPrevious">) => Promise<void>) | null;
-      }): Promise<void> {
-        // A write over a merged view whose text is exactly the stored body (the winning head's: the person took out what only the other head had) writes a value
-        // already stored, so no stamp: the body unit is written again by this write, so its heads end as any write over the view ends them (before the body's
-        // derived state, which then reads the stored text as shown; spine/noteConflicts.ts endHeadsOverStoredValue). The anchors unit is ended after the move.
-        // a write over the view sends the body and the view was showing more than the stored text; a change of the title alone leaves the view standing
-        const overView = sendsBody && shown !== stored;
-        if (overView && body === stored) await endHeadsOverStoredValue(workspaceId, id, "body");
-        const retired = new Set(retireAnchors ?? []);
-        for (const anchorId of retired) await retireAnchor(workspaceId, id, anchorId);
-        // over a merged view the anchors are first placed on the shown text (the merge core's mergeAnchors), then moved with the edit made on it
-        await derive?.(onShown !== null && "placed" in onShown
-          ? { previousMarkdown: shown, anchorsOnPrevious: onShown.placed.filter((a) => !retired.has(a.anchorId)) }
-          : { previousMarkdown: stored });
-        for (const anchorId of retired) await retireAnchor(workspaceId, id, anchorId);
-        // Over a merged view the anchors move from the shown text onto the written one; when that lands on exactly the places already stored, the move writes
-        // nothing (note_anchor_places_write writes only a different value), so the anchors unit is written again by this write, or its heads stay and the note
-        // is listed as two versions of one text. Nothing is written when the move already ended them.
-        if (overView) await endHeadsOverStoredValue(workspaceId, id, "anchors");
+      return async function writing({ body: sent, editor }: ShownWrite) {
+        const from = editor ? editor.base : shown;
+        const holding = sent === null ? null : await watchHeldVersions(workspaceId, id,
+          { base: from, replaced: shown, stored: sent, overView: viewText !== undefined, conflicted: editor?.conflicted ?? false });
+        const madeFrom = sent === null ? undefined : from;
+        return {
+          /** For the event: the text this write was made from (undefined: the write does not say, or sends no body). */
+          baseHash: madeFrom === undefined ? undefined : sha256Hex(madeFrom),
+          /** `body`: the body the row now holds; `derive` (null: neither text nor title moved) is the writer's own call of applyBodyChange
+           *  (services/bodySideEffects.ts), with what it records and moves the anchors from. */
+          async settle({ body, derive, retireAnchors }: {
+            body: string; retireAnchors?: readonly string[];
+            derive: ((made: Pick<BodyChange, "previousMarkdown" | "anchorsOnPrevious" | "baseMarkdown" | "holdsVersions">) => Promise<void>) | null;
+          }): Promise<void> {
+            // A write over a merged view whose text is exactly the stored body (the winning head's: the person took out what only the other head had) writes a value
+            // already stored, so no stamp: the body unit is written again by this write, so its heads end as any write over the view ends them (before the body's
+            // derived state, which then reads the stored text as shown; spine/noteConflicts.ts endHeadsOverStoredValue). The anchors unit is ended after the move.
+            // a write over the view sends the body and the view was showing more than the stored text; a change of the title alone leaves the view standing
+            const overView = sent !== null && shown !== stored;
+            if (overView && body === stored) await endHeadsOverStoredValue(workspaceId, id, "body");
+            const retired = new Set(retireAnchors ?? []);
+            for (const anchorId of retired) await retireAnchor(workspaceId, id, anchorId);
+            // asked here: the heads this write ends are ended, and the change record is not written yet
+            const holdsVersions = await holding?.();
+            // over a merged view the anchors are first placed on the shown text (the merge core's mergeAnchors), then moved with the edit made on it
+            await derive?.({
+              ...(onShown !== null && "placed" in onShown
+                ? { previousMarkdown: shown, anchorsOnPrevious: onShown.placed.filter((a) => !retired.has(a.anchorId)) }
+                : { previousMarkdown: stored }),
+              ...(madeFrom !== undefined ? { baseMarkdown: madeFrom } : {}),
+              ...(holdsVersions ? { holdsVersions } : {}),
+            });
+            for (const anchorId of retired) await retireAnchor(workspaceId, id, anchorId);
+            // Over a merged view the anchors move from the shown text onto the written one; when that lands on exactly the places already stored, the move writes
+            // nothing (note_anchor_places_write writes only a different value), so the anchors unit is written again by this write, or its heads stay and the note
+            // is listed as two versions of one text. Nothing is written when the move already ended them.
+            if (overView) await endHeadsOverStoredValue(workspaceId, id, "anchors");
+          },
+        };
       };
     },
   };
@@ -463,7 +481,7 @@ async function saveNodeChange(
     // whose words were in it end, the others stay (migration 325).
     const storedBody = (stored.markdown as string) ?? "";
     const replaced = await replaceShownBody(workspaceId, id, storedBody);
-    const settleShownBody = await replaced.beforeWrite({ placesAnchors: true });
+    const writing = await replaced.beforeWrite({ placesAnchors: true });
     const oldRow: StoredNode = { ...stored, markdown: replaced.shown };
     const { viewText } = replaced;
     await assertAuthority(actor, writeAuthority);
@@ -527,8 +545,6 @@ async function saveNodeChange(
     // writer's text there, and BODY_CONFLICT keeps the other writer's text so
     // the inbox can offer it back.
     let bodyConflicts: BodyConflict[] = [];
-    // The versions the stored text holds in full, for the change record (services/bodyLineage.ts): read while the heads still stand.
-    let holdsVersions: string[] | undefined;
     // The text the writer sent, when the merge below stores another one: the edit log keeps the writer's edit as made (services/bodyEdits.ts).
     let writerSent: string | undefined;
     // The server held newer text than the writer's base: a server merge whatever it gave, and the edit log says so (also the writer's text winning whole).
@@ -551,13 +567,8 @@ async function saveNodeChange(
       bodyConflicts = conflicts;
       if (bothWrote) shadowed = { baseHash: sha256Hex(baseMarkdown), headHash: sha256Hex(oldBody), conflict: conflicts.length > 0 };
     }
-    // What the save holds (spine/bodyParents.ts): the writer saw what they replaced (a save over a merged view), or the server merged it in whole (a clean
-    // merge). Over a view, a save with conflicts or without `base_markdown` cannot say: recorded as holding nothing known, its parent not believed.
-    if ("markdown" in nodeInput && (viewText !== undefined || (baseMarkdown !== undefined && baseMarkdown !== oldBody))) {
-      const seen = baseMarkdown !== undefined && bodyConflicts.length === 0;
-      const held = seen ? await heldVersions(workspaceId, id, viewText === undefined ? undefined : (await shownBodyKinds(workspaceId, [id])).get(id)) : [];
-      if (held.length > 0 || viewText !== undefined) holdsVersions = held;
-    }
+    // for its change record: asked now, while the heads still stand
+    const written = await writing({ body: "markdown" in nodeInput ? newBody : null, editor: { base: baseMarkdown, conflicted: bodyConflicts.length > 0 } });
     // History keeps every word: the text this writer sent is a version of its own when the merge stores another one and no version holds it yet,
     // whatever the merge made of it. An unchanged base re-sent wrote nothing, and an undo's text ("current") is one history already held.
     const sentAlone = writerSent !== undefined && writerSent !== baseMarkdown && record.keepOnConflict !== "current"
@@ -680,19 +691,17 @@ async function saveNodeChange(
         }
         await record.within?.({ nodeId: id, eventId });
         // Edges, block ids, backup, module hooks and the cascade follow a change of the text or title; restore is itself such a change.
-        await settleShownBody({
-          sendsBody: "markdown" in nodeInput, body: next.markdown as string, retireAnchors: record.retireAnchors,
-          derive: !isContentUpdate ? null : (from) => applyBodyChange({
-            ...from, workspaceId, nodeId: updated.id as string, title: updated.title as string,
+        await written.settle({
+          body: next.markdown as string, retireAnchors: record.retireAnchors,
+          derive: !isContentUpdate ? null : (made) => applyBodyChange({
+            ...made, workspaceId, nodeId: updated.id as string, title: updated.title as string,
             markdown: updated.markdown as string, bodyChange: record.bodyChange, adoptAnchors: record.adoptAnchors, eventId, actor,
             // the edit log (services/bodyEdits.ts): the text the editor started from, and what it sent when the merge above stored another text
-            ...("markdown" in nodeInput && baseMarkdown !== undefined ? { baseMarkdown, ...(record.basedOnVersion !== undefined ? { basedOnVersion: record.basedOnVersion } : {}) } : {}),
+            ...("markdown" in nodeInput && baseMarkdown !== undefined && record.basedOnVersion !== undefined ? { basedOnVersion: record.basedOnVersion } : {}),
             ...(writerSent !== undefined ? { intendedMarkdown: writerSent } : {}),
-            ...(holdsVersions ? { holdsVersions } : {}),
             ...(overNewer ? { overNewer } : {}),
             renamed: updated.title !== oldRow.title || updated.slug !== oldRow.slug,
             cascadeLabel: record.cascadeLabel, backupPrefix: record.backupPrefix,
-            ...(record.deriveInTransaction !== undefined ? { deriveInTransaction: record.deriveInTransaction } : {}),
           }),
         });
         // the row as the editor reads it: while a merged view stands (a save that left the body alone), the text it shows, not the winning head

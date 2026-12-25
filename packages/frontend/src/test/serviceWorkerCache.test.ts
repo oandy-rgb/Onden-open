@@ -122,6 +122,13 @@ async function request(path: string, init: { mode?: string; method?: string; cac
   return res;
 }
 
+/** A page whose workspace came up, having loaded `paths` (the worker's "remember" message with `ran`). */
+async function ran(...paths: string[]) {
+  const waits: Promise<unknown>[] = [];
+  listeners.message({ data: { type: "remember", ran: true, urls: paths.map((path) => ORIGIN + path) }, waitUntil: (p: Promise<unknown>) => waits.push(p) });
+  await Promise.all(waits);
+}
+
 beforeEach(async () => {
   boot();
   await lifecycle("install");
@@ -235,7 +242,7 @@ describe("service worker offline cache", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it("an app shell answer that arrives after the wait still refreshes the cached shell", async () => {
+  it("an app shell answer that arrives after the wait is kept, and is the shell once it has run", async () => {
     await request("/", { mode: "navigate" });
     vi.useFakeTimers();
     try {
@@ -254,6 +261,8 @@ describe("service worker offline cache", () => {
       release(new Response("newer shell", { status: 200 }));
       await vi.advanceTimersByTimeAsync(0);
       await Promise.all(waits);
+      expect(await caches.api.match("/").then((r) => r!.text())).toBe("body of /");
+      await ran();
       expect(await caches.api.match("/").then((r) => r!.text())).toBe("newer shell");
     } finally { vi.useRealTimers(); }
   });
@@ -381,6 +390,7 @@ describe("after a deploy the offline shell follows the first opening that reache
     expect(await (await request("/?view=notes", { mode: "navigate" }))!.text()).toBe("/ of v1");
     network = "up";
     expect(await (await request("/?view=notes", { mode: "navigate" }))!.text()).toBe("/ of v2");
+    await ran();
     expect(await shell()).toBe("/ of v2");
   });
 
@@ -390,6 +400,7 @@ describe("after a deploy the offline shell follows the first opening that reache
     // A back/forward navigation lets the HTTP cache answer; the worker asks the server anyway.
     const opened = await request("/?view=notes&node=x", { mode: "navigate", cache: "force-cache" });
     expect(await opened!.text()).toBe("/ of v2");
+    await ran();
     expect(await shell()).toBe("/ of v2");
   });
 
@@ -401,6 +412,7 @@ describe("after a deploy the offline shell follows the first opening that reache
     expect(await shell()).toBe("/ of v1");
     network = "up";
     expect(await (await request("/", { mode: "navigate" }))!.text()).toBe("/ of v2");
+    await ran();
     expect(await shell()).toBe("/ of v2");
   });
 
@@ -421,5 +433,109 @@ describe("after a deploy the offline shell follows the first opening that reache
     await request("/sw.js");
     const cached = [...caches.stores.values()].flatMap((m) => [...m.keys()].map((u) => new URL(u).pathname));
     expect(cached).not.toContain("/sw.js");
+  });
+});
+
+// The gateway answers 502/503/504 while the server behind it is down or restarting: the device's own copy must open.
+describe("a gateway error is not an answer when this device holds a copy", () => {
+  it.each([502, 503, 504])("%i opens the cached shell and serves the cached static file", async (status) => {
+    deployed = "v1"; // the shell is the one the install stored
+    await request("/", { mode: "navigate" });
+    await request("/fonts/plex-sans-400.woff2");
+    httpCache.clear();
+    serverStatus = status;
+    const page = await request("/?view=notes", { mode: "navigate" });
+    expect([page!.status, await page!.text()]).toEqual([200, "body of /"]);
+    expect((await request("/fonts/plex-sans-400.woff2"))!.status).toBe(200);
+  });
+
+  it("without a copy the gateway's own answer is passed on, and so is any other error", async () => {
+    deployed = "v1";
+    serverStatus = 502;
+    expect((await request("/fonts/never-loaded.woff2"))!.status).toBe(502);
+    serverStatus = 500;
+    expect((await request("/", { mode: "navigate" }))!.status).toBe(500);
+  });
+});
+
+// A new page replaces the shell only once a page running it has said so: its code files are then on this device.
+// Before that (the page arrived, the connection dropped before its code did) the old build must still open offline.
+describe("a new build becomes the offline shell only after it has run here", () => {
+  const page = (build: string) => `<!doctype html><link rel="stylesheet" href="/_astro/page-${build}.css">`
+    + `<astro-island component-url="/_astro/AppRoot-${build}.js"></astro-island>`;
+  const files = (build: string) => [`/_astro/page-${build}.css`, `/_astro/AppRoot-${build}.js`];
+  const shell = () => caches.api.match("/").then((r) => r!.text());
+  const serve = (build: string) => (globalThis as unknown as { swFetch: { mockImplementationOnce: (fn: () => Promise<Response>) => void } })
+    .swFetch.mockImplementationOnce(async () => new Response(page(build), { status: 200 }));
+  /** A device whose shell is v1 and holds v1's files. */
+  async function onV1() {
+    boot();
+    serve("v1");
+    await request("/", { mode: "navigate" });
+    for (const path of files("v1")) await request(path);
+  }
+
+  it("answers the page once the shell is swapped: the page opens its local copy only after that", async () => {
+    deployed = "v1";
+    await request("/?view=notes", { mode: "navigate" });
+    deployed = "v2";
+    await request("/?view=notes", { mode: "navigate" });
+    const waits: Promise<unknown>[] = [];
+    let shellAtAnswer: Promise<string | undefined> | undefined;
+    const port = { postMessage: () => { shellAtAnswer = caches.api.match("/").then((r) => r?.text()); } };
+    const code = `${ORIGIN}/_astro/entry-v2.js`;
+    await request("/_astro/entry-v2.js");
+    listeners.message({ data: { type: "remember", ran: true, urls: [code] }, ports: [port], waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    await Promise.all(waits);
+    expect(await shellAtAnswer).toContain("v2");
+  });
+
+  it("the new page arrives, its code does not, the device goes offline: the shell still names files it holds", async () => {
+    await onV1();
+    serve("v2");
+    expect(await (await request("/", { mode: "navigate" }))!.text()).toBe(page("v2"));
+    network = "down";
+    const opened = await (await request("/", { mode: "navigate" }))!.text();
+    for (const [path] of opened.matchAll(/\/_astro\/[^"]+/g)) expect((await request(path))!.type, path).not.toBe("error");
+  });
+
+  it("the old page saying it runs does not swap in the new one; the new page saying so does", async () => {
+    await onV1();
+    serve("v2");
+    await request("/", { mode: "navigate" });
+    await ran(...files("v1"));
+    expect(await shell()).toBe(page("v1"));
+    for (const path of files("v2")) await request(path);
+    await ran(...files("v2"));
+    expect(await shell()).toBe(page("v2"));
+  });
+
+  it("while a newer page waits to run, a slow network is given longer than the usual wait, but not for ever", async () => {
+    await onV1();
+    serve("v2");
+    await request("/", { mode: "navigate" });
+    vi.useFakeTimers();
+    try {
+      network = "hang";
+      let settled: Response | null = null;
+      listeners.fetch({
+        request: { url: `${ORIGIN}/`, method: "GET", mode: "navigate" },
+        respondWith: (p: Promise<Response>) => { void p.then((res) => { settled = res; }); },
+        waitUntil: () => {},
+      });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(settled).toBeNull();
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(await settled!.text()).toBe(page("v1"));
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+describe("the name of the waiting page", () => {
+  it("is the same in the page as in the service worker", async () => {
+    const sw = readFileSync(resolve(__dirname, "../../public/sw.js"), "utf8");
+    const name = /const PENDING_SHELL = "([^"]+)"/.exec(sw)![1];
+    const page = readFileSync(resolve(__dirname, "../lib/rememberLoadedFiles.ts"), "utf8");
+    expect(page).toContain(`caches?.match("${name}")`);
   });
 });

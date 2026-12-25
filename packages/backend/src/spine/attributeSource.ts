@@ -46,6 +46,10 @@ export const PERSON_SOURCE = "ui" satisfies AttributeWriteSource;
  *  copied attributes, an import's local-change baseline (D106). */
 export const PERSON_AUTHORED_SOURCES: readonly string[] = ["ui", "explicit", "frontmatter"];
 
+/** The sources whose value was computed from a note's text: such an attribute follows the text a person chooses (services/bodyAttributeHeads.ts).
+ *  `sync_attribute_source_from_text` (migration 337) is the SQL side; test/stampedAttributeSources.integration.test.ts holds the two together. */
+export const TEXT_ATTRIBUTE_SOURCES: readonly string[] = ["markdown", "frontmatter"];
+
 /** The sources whose rows are units: stamped by the stamp trigger and carried by a snapshot and a change bundle (migration 223
  *  `sync_attribute_source_stamped` is the SQL side; test/stampedAttributeSources.integration.test.ts holds the two, and the snapshot's
  *  `where` of node_attributes in spine/snapshotTables.json, to the same list). The values a note's text gives it (`markdown`, `frontmatter`)

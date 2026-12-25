@@ -5,7 +5,7 @@
 
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -29,7 +29,6 @@ vi.mock("../lib/data", async (original) => {
   return { ...real, reads: { ...real.reads, workspace: { ...real.reads.workspace, dayLens: async (date: string) => dayLensOf(date) } } };
 });
 
-vi.mock("../modules/daily/day/DayPane", async (original) => (await import("./helpers/taskCalendarChunk")).slowTaskCalendarChunk(original));
 import "../modules";
 import TasksMode from "../modules/tasks/TasksMode";
 import type { ContentNode, NodeTask } from "../lib/api";
@@ -39,14 +38,12 @@ import { addDays, todayId } from "../lib/localDate";
 import * as paneSize from "../hooks/usePaneSize";
 import { PREFS, getPref, setPref } from "../lib/prefs";
 import { clearPhoneLayout } from "./phoneMedia";
-import { loadTaskCalendarChunk } from "./helpers/taskCalendarChunk";
 import { HOUR_PX } from "../modules/daily/day/timeGridLayout";
 import { SCHEDULE_ATTR } from "@onden/markdown/note-schedule";
 import { useShownPageColumns } from "../lib/pageColumns";
 import { PaneCommandsActive } from "../lib/paneCommands";
 import { dayIdLabel } from "../lib/timeLabels";
 
-beforeAll(loadTaskCalendarChunk);
 const today = todayId();
 const note = (id: string, extra: Partial<ContentNode> = {}): ContentNode => ({
   id, title: id, slug: id, markdown: "", source_type: "manual", node_type: "content", ...extra,

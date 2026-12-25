@@ -2,6 +2,8 @@
 // rules can be tested exhaustively (store.ts does the reading and writing).
 //
 // Per anchor:
+//   0. the editor said where it moved the anchor (ctx.carried) and the new text bears that out (borneOut): it stands there.
+//      This is what tells apart paragraphs that read alike, which 1 and 2 cannot.
 //   1. positions are trusted (they were measured on `before`): move them with the ChangeSet
 //      (start assoc 1, end assoc -1, TrackDel: typing at a boundary does not widen the block),
 //      then check the text there still resembles the quote. Position kept but text replaced → find again.
@@ -18,7 +20,7 @@
 // are marked `recoveryPending` and are looked up by the next body write.
 
 import { MapMode, type ChangeSet } from "@codemirror/state";
-import { cutParagraphAt, dice, findCutParagraph, findQuote, KEEP_MOVED, lineTable, quoteAt, type Found, type LineTable, type Quote, type Span } from "./similarity.js";
+import { cutParagraphAt, dice, findCutParagraph, findQuote, KEEP_MOVED, lineAlign, lineTable, quoteAt, type Found, type LineTable, type Quote, type Span } from "./similarity.js";
 import { deriveChangeSet } from "./changes.js";
 import type { AnchorStatus } from "@onden/contract";
 import { splitAnchorSpan } from "@onden/markdown";
@@ -45,12 +47,18 @@ export type AnchorState = {
 
 export type MovedAnchor = AnchorState & { how: MovedHow; changed: boolean };
 
+/** Where the writer's editor says an anchor it moved (cut and paste, a moved block) now stands, in the new text. Unverified. */
+export type CarriedAnchor = { id: string; from: number; to: number };
+
 export type MoveContext = {
   /** The note's text the anchors were measured on, or null when unknown (then nothing is moved by position). */
   before: string | null;
   after: string;
   /** The editor's own ChangeSet, already verified (changes.ts verifiedEditorChanges). */
   editorChanges?: ChangeSet | null;
+  /** The editor's hints for this save. Their positions were measured on the editor's text, so they are read only when
+   *  `editorChanges` shows that `after` is that text. Only the node that takes the write has them: others get the rows it stores. */
+  carried?: readonly CarriedAnchor[];
   /** Anchor ids whose stored positions were measured on `before`; others are found by their quote. */
   trusted: (anchorId: string) => boolean;
   /** Lookups allowed in this call. Product code leaves it out (FIND_BUDGET); the tests vary it to show that where the
@@ -70,7 +78,22 @@ const startsListItem = (inserted: string): boolean => !inserted.includes("\n") &
 const sameSpan = (a: Span | null, b: Span | null) => (a === null || b === null ? a === b : a.from === b.from && a.to === b.to);
 
 export function moveAnchors(anchors: AnchorState[], ctx: MoveContext): MovedAnchor[] {
-  return moveByPositionThenQuote(anchors, ctx).map(onlyValidHasPosition);
+  return moveByHintPositionQuote(anchors, ctx, borneOut(anchors, ctx)).map(onlyValidHasPosition);
+}
+
+/** The hints to believe, by anchor id: at that place the new text has whole lines that read what the anchor recorded, and no
+ *  other hint wants the place (or sends the same anchor elsewhere). A hint that fails is as if it had not been sent. */
+function borneOut(anchors: AnchorState[], ctx: MoveContext): Map<string, Span> {
+  const believed = new Map<string, Span>();
+  if (!ctx.editorChanges || !ctx.carried) return believed;
+  const quoted = new Map(anchors.map((a) => [a.anchorId, a.quote.text]));
+  const fit = ctx.carried.filter(({ id, from, to }) =>
+    from >= 0 && from < to && to <= ctx.after.length && ctx.after.slice(from, to) === quoted.get(id) && sameSpan(lineAlign(ctx.after, { from, to }), { from, to }));
+  for (const h of fit) {
+    const contested = fit.some((o) => (o.id === h.id) !== sameSpan(o, h));
+    if (!contested) believed.set(h.id, { from: h.from, to: h.to });
+  }
+  return believed;
 }
 
 /** One rule for every way an anchor ends up `maybe` or `lost` (a lookup, a budget overflow, a row written before this rule): its span is
@@ -80,7 +103,7 @@ function onlyValidHasPosition(m: MovedAnchor): MovedAnchor {
   return { ...m, span: NO_POSITION, changed: true };
 }
 
-function moveByPositionThenQuote(anchors: AnchorState[], ctx: MoveContext): MovedAnchor[] {
+function moveByHintPositionQuote(anchors: AnchorState[], ctx: MoveContext, hints: Map<string, Span>): MovedAnchor[] {
   let changeSet: ChangeSet | null = null;
   let how: MovedHow = "diff";
   const changes = (): ChangeSet => {
@@ -90,15 +113,11 @@ function moveByPositionThenQuote(anchors: AnchorState[], ctx: MoveContext): Move
   };
   let table: LineTable | null = null;
   const quoteInAfter = (span: Span): Quote => quoteAt(ctx.after, span, (table ??= lineTable(ctx.after)));
-  let budget = ctx.findBudget ?? FIND_BUDGET;
-  const out: Array<MovedAnchor | undefined> = anchors.map(() => undefined);
-  const lookups: number[] = [];
-
-  anchors.forEach((a, index) => {
+  // 1. Where an anchor stands without a lookup: undefined means its quote has to be looked up. The answer is the anchor's own.
+  const keptByPosition = (a: AnchorState): MovedAnchor | undefined => {
     // Already looked up on this very body and not waiting for a lookup: the answer cannot change.
     if (a.status !== "valid" && !a.recoveryPending && ctx.settled?.(a.anchorId)) {
-      out[index] = { ...a, how: "unchanged", changed: false };
-      return;
+      return { ...a, how: "unchanged", changed: false };
     }
     // 1. Follow the text by position.
     if (a.status === "valid" && ctx.before !== null && ctx.trusted(a.anchorId)) {
@@ -114,10 +133,7 @@ function moveByPositionThenQuote(anchors: AnchorState[], ctx: MoveContext): Move
       // looked for where the paragraph starts, whichever way the change was derived.
       const cutSpan = from === null || ctx.after.startsWith(a.quote.text, from) ? null : cutParagraphAt(a.quote.text, ctx.after, from);
       if (cutSpan) {
-        out[index] = {
-          ...a, span: cutSpan, quote: quoteInAfter(cutSpan), candidate: null, recoveryPending: false, how, changed: true,
-        };
-        return;
+        return { ...a, span: cutSpan, quote: quoteInAfter(cutSpan), candidate: null, recoveryPending: false, how, changed: true };
       }
       if (from !== null && to !== null && to > from) {
         const text = ctx.after.slice(from, to);
@@ -125,21 +141,51 @@ function moveByPositionThenQuote(anchors: AnchorState[], ctx: MoveContext): Move
           const cut = splitAnchorSpan(a.quote.text, text);
           const span = cut ? { from: from + cut.from, to: from + cut.to } : { from, to };
           const unchanged = sameSpan(span, a.span) && ctx.after.slice(span.from, span.to) === a.quote.text;
-          out[index] = {
+          return {
             ...a, span, quote: unchanged ? a.quote : quoteInAfter(span),
             // a row that still holds a candidate (left by code before 215) is written once without it: a valid anchor has none (spine/stampedMerge/anchorUnit.ts)
             candidate: null, recoveryPending: false, how: unchanged ? "unchanged" : how, changed: !unchanged || a.recoveryPending || a.candidate !== null,
           };
-          return;
         }
       }
     } else if (a.status === "valid" && a.span.to <= ctx.after.length && ctx.after.slice(a.span.from, a.span.to) === a.quote.text) {
       // Measured on another version of the note, but the text is exactly there: still right.
-      out[index] = { ...a, candidate: null, recoveryPending: false, how: "unchanged", changed: a.recoveryPending || a.candidate !== null };
-      return;
+      return { ...a, candidate: null, recoveryPending: false, how: "unchanged", changed: a.recoveryPending || a.candidate !== null };
     }
-    lookups.push(index);
+    return undefined;
+  };
+  let budget = ctx.findBudget ?? FIND_BUDGET;
+  const out: Array<MovedAnchor | undefined> = anchors.map(() => undefined);
+
+  // A hint that puts an anchor where another one stays by its position claims a taken place: dropped, and that anchor is placed
+  // by position like any without a hint — which may take the place of a further hint. All are dropped before any lookup.
+  const hintedAt = new Map<string, number>();
+  const unhinted: number[] = [];
+  const place = (span: Span) => `${span.from}:${span.to}`;
+  anchors.forEach((a, index) => {
+    const hinted = hints.get(a.anchorId);
+    if (hinted) hintedAt.set(place(hinted), index); else unhinted.push(index);
   });
+  for (let next = 0; next < unhinted.length; next++) {
+    const index = unhinted[next]!;
+    const kept = (out[index] = keptByPosition(anchors[index]!));
+    if (kept?.status !== "valid") continue;
+    const claimant = hintedAt.get(place(kept.span));
+    if (claimant === undefined) continue;
+    hintedAt.delete(place(kept.span));
+    hints.delete(anchors[claimant]!.anchorId);
+    unhinted.push(claimant);
+  }
+  anchors.forEach((a, index) => {
+    const hinted = hints.get(a.anchorId);
+    if (!hinted) return;
+    const unchanged = a.status === "valid" && sameSpan(hinted, a.span);
+    out[index] = {
+      ...a, span: hinted, quote: unchanged ? a.quote : quoteInAfter(hinted), status: "valid", candidate: null,
+      recoveryPending: false, how: unchanged ? "unchanged" : "editor", changed: !unchanged || a.recoveryPending || a.candidate !== null,
+    };
+  });
+  const lookups = out.flatMap((m, index) => (m ? [] : [index]));
 
   // 2. Look the quote up — after every anchor that kept its place has claimed its block, and in the order the
   // anchors had in the note: a block is found by one anchor only, and two paragraphs that read alike are told

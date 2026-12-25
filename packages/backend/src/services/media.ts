@@ -254,8 +254,7 @@ export async function restoreMediaFile(
     for await (const chunk of source.stream) chunks.push(chunk as Buffer);
     const checked = await validateMedia(Buffer.concat(chunks), ext, "import");
     if (!checked.ok) return checked.reason;
-    await files.write(filename, checked.bytes);
-    return "written";
+    return await files.writeIfAbsent(filename, checked.bytes) ? "written" : "exists";
   }
   // Streamed through the check, never held whole: the storage keeps nothing if the stream is refused part-way
   // (too long) or at its end (empty, wrong signature).
@@ -275,10 +274,11 @@ export async function restoreMediaFile(
     if (written === 0 || (signature && head.toString("latin1") !== signature)) throw refused;
   }
   try {
-    await files.write(filename, checkedChunks());
+    if (await files.writeIfAbsent(filename, checkedChunks())) return "written";
+    source.stream.destroy();
+    return "exists";
   } catch (error) {
     if (error === refused) return reason;
     throw error;
   }
-  return "written";
 }

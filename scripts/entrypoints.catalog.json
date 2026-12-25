@@ -4829,8 +4829,7 @@
           "exports": [
             "textSearchEngine",
             "pgroongaEngine",
-            "portableEngine",
-            "parseTextQuery"
+            "portableEngine"
           ]
         }
       ],

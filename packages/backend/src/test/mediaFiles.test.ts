@@ -1,5 +1,5 @@
 // The media storage contract (services/mediaFiles.ts), run against every implementation that can run here: files on
-// disk (the server) and IndexedDB (the browser app's fallback, against a fake). The OPFS one is run in a real browser
+// disk (the server), IndexedDB (the browser app's fallback, against a fake) and memory (a temporary session). The OPFS one is run in a real browser
 // by the smoke test (packages/frontend/e2e/browser-app/smoke.mjs); its quota handling is checked in browserMediaStorage.test.ts.
 import "fake-indexeddb/auto";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { diskMediaFiles, type MediaFiles } from "../services/mediaFiles.js";
-import { createIndexedDbMediaFiles } from "../browser/mediaStorage.js";
+import { createIndexedDbMediaFiles, memoryMediaFiles } from "../browser/mediaStorage.js";
 
 const NAME = "0123456789abcdef0123456789abcdef.png";
 const OTHER = "fedcba9876543210fedcba9876543210.webp";
@@ -24,6 +24,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const implementations: Array<[string, () => Promise<MediaFiles>]> = [
   ["files on disk", async () => { const sub = mkdtempSync(join(dir, "d-")); return diskMediaFiles(sub); }],
   ["IndexedDB", async () => { const files = await createIndexedDbMediaFiles(); await files.clear(); return files; }],
+  ["memory", async () => memoryMediaFiles(1024)],
 ];
 
 describe.each(implementations)("media storage: %s", (_label, make) => {
@@ -47,6 +48,16 @@ describe.each(implementations)("media storage: %s", (_label, make) => {
     expect(await files.read(NAME)).toEqual(bytes(1, 2, 3, 4, 5));
     await files.write(NAME, bytes(9));
     expect(await files.read(NAME)).toEqual(bytes(9));
+  });
+
+  it("writeIfAbsent stores a free name and leaves a taken one as it is, also when two arrive together", async () => {
+    expect(await files.writeIfAbsent(NAME, chunks([1], [2]))).toBe(true);
+    expect(await files.writeIfAbsent(NAME, bytes(9))).toBe(false);
+    expect(await files.read(NAME)).toEqual(bytes(1, 2));
+    const answers = await Promise.all([files.writeIfAbsent(OTHER, chunks([3])), files.writeIfAbsent(OTHER, chunks([4]))]);
+    expect([...answers].sort()).toEqual([false, true]);
+    expect(await files.read(OTHER)).toEqual(bytes(answers[0] ? 3 : 4));
+    expect((await files.names()).sort()).toEqual([NAME, OTHER].sort());
   });
 
   it("opens the whole file or an inclusive byte range as a stream", async () => {

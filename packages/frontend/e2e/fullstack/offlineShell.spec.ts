@@ -43,7 +43,10 @@ async function startFrontend(sw: string): Promise<Frontend> {
     }
     if (path === `/_astro/entry-${build}.js`) {
       res.writeHead(200, { "content-type": "text/javascript", "cache-control": "public, max-age=31536000, immutable" });
-      return res.end(`document.body.dataset.ran = ${JSON.stringify(build)};`);
+      // And, like the app once its workspace is up, it tells the worker what it loaded (lib/rememberLoadedFiles.ts).
+      return res.end(`document.body.dataset.ran = ${JSON.stringify(build)};
+navigator.serviceWorker.ready.then((reg) => reg.active.postMessage({ type: "remember", ran: true,
+  urls: performance.getEntriesByType("resource").map((entry) => entry.name) }));`);
     }
     if (path === "/") {
       pageRequests++;
@@ -123,13 +126,13 @@ test.describe("the offline shell follows the deploy", () => {
     expect(await shownBuild(page), "an address opened before the deploy").toBe("v2");
     expect(await ranBuild(page)).toBe("v2");
     expect(frontend.pageRequests() - before, "each opening asked the server").toBe(4);
-    expect(await shellBuild(page), "none of them put the old page back as the offline shell").toBe("v2");
+    await expect.poll(() => shellBuild(page), "none of them put the old page back as the offline shell").toBe("v2");
     await context.close();
   });
 
   test("old shell, deploy, open offline (old shell works), network back: the next opening is the new page, and so is the shell @critical", async ({ browser }) => {
     const { context, page } = await installed(browser, frontend);
-    expect(await shellBuild(page)).toBe("v1");
+    await expect.poll(() => shellBuild(page)).toBe("v1");
 
     frontend.deploy("v2");
     // The phone wakes up before its network does: the page request cannot reach the server.
@@ -144,7 +147,7 @@ test.describe("the offline shell follows the deploy", () => {
     await page.reload();
     expect(await shownBuild(page)).toBe("v2");
     expect(await ranBuild(page)).toBe("v2");
-    expect(await shellBuild(page)).toBe("v2");
+    await expect.poll(() => shellBuild(page)).toBe("v2");
 
     // Next opening without a network (the next wake-up): the new page, and it runs.
     frontend.unreachable(true);

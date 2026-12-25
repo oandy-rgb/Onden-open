@@ -2,6 +2,7 @@
 // untrusted, a half-written figure is code and a broken diagram keeps its source on screen.
 import { render, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { ANSWER_FORMS } from "../../../backend/src/services/harness/answerForms";
 import { AiAnswer } from "../components/markdownSurfaces";
 import { unclosedFiguresAsCode } from "../lib/aiAnswerFences";
 
@@ -17,6 +18,14 @@ describe("AiAnswer with a steps block", () => {
     const root = drawn(STEPS);
     await waitFor(() => expect(root.querySelector(".md-steps.is-player .md-steps-bar")).not.toBeNull());
     expect(root.querySelectorAll(".md-step")).toHaveLength(2);
+  });
+
+  it("takes the picture of every step of the example the AI is given to be drawn", async () => {
+    drawDiagram.mockResolvedValue(null); // not drawn: each diagram then shows the source it was given
+    const root = drawn(/````steps\n[\s\S]*?\n````/.exec(ANSWER_FORMS)![0]);
+    await waitFor(() => expect([...root.querySelectorAll(".md-step")].map((step) => step.querySelector(".md-mermaid-source")?.textContent)).toEqual([
+      "flowchart LR\n  a[3] --> b[8]", "flowchart LR\n  a[3] --> n[5] --> b[8]",
+    ]));
   });
 
   it("gives text only for raw HTML inside it", async () => {

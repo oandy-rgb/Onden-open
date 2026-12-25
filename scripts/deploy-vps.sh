@@ -34,6 +34,26 @@ REPO=$(cd "$(dirname "$0")/.." && pwd)
 die() { echo "deploy-vps: $*" >&2; exit 1; }
 vps() { ssh -o BatchMode=yes "$HOST" "$@"; }
 
+# Runs on the VPS: the one lock of everything that changes images or what runs, taken by build, switch and rollback (restore-vps.sh takes
+# the same folder). $1 says who holds it. Given back when the script ends; held by another: exit 3, nothing done.
+LOCK_FN=$(cat <<'FN'
+take_lock() {
+  mkdir /srv/onden/deploy.lock 2> /dev/null || { echo "deploy.lock is held: $(cat /srv/onden/deploy.lock/owner 2> /dev/null)"; exit 3; }
+  trap 'rm -rf /srv/onden/deploy.lock' EXIT
+  echo "$1" > /srv/onden/deploy.lock/owner
+}
+FN
+)
+
+# Runs on the VPS: the folder of the release whose commit starts with $1, or nothing. Only a finished upload (a 40-hex name) is a
+# release: a cut-off one stays as <sha>.part and holds only some of the files.
+RELEASE_DIR_FN=$(cat <<'FN'
+release_dir() {
+  ls -d "/srv/onden/releases/$1"* 2> /dev/null | grep -E '/[0-9a-f]{40}$' | head -1 || true
+}
+FN
+)
+
 # Runs on the VPS (sent ahead of the build and the switch scripts): keep the $1 newest rollback images per service that
 # differ from what now runs, newest by when their release arrived; untag the rest. A tag on the running image costs
 # nothing and stays.
@@ -280,7 +300,7 @@ build() {
   fi
   upload
   echo "== build $svcs at tree $tree"
-  { printf '%s\n' "$KEEP_ROLLBACK_FN" "$CHECK_IMAGES_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}" "${ONDEN_STOP_NIGHTLY:-0}"
+  { printf '%s\n' "$LOCK_FN" "$KEEP_ROLLBACK_FN" "$CHECK_IMAGES_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}" "${ONDEN_STOP_NIGHTLY:-0}" "${USER:-?}@$(hostname -s)"
 {
 set -euo pipefail
 ROOT=/srv/onden; sha=$1; tree=$2; svcs=${3//,/ }
@@ -306,6 +326,8 @@ case "$owner" in
       echo "the peer test centre's nightly drill is running ($owner); try again after it (a few minutes), or stop it: ONDEN_STOP_NIGHTLY=1 scripts/deploy-vps.sh build …"; exit 3
     fi ;;
 esac
+# before anything is removed: a switch or a rollback uses the images and the cache that the next lines clean
+take_lock "build $5 $sha $(date -u +%FT%TZ)"
 keep_rollback 1
 echo "rollback sets kept for this build: $(docker images 'onden-vps-backend' --format '{{.Tag}}' | grep '^before-' | tr '\n' ' ')"
 # Reclaim build cache before the disk guard. A build can temporarily need several GB, and
@@ -324,8 +346,14 @@ done
 room_mb=8192
 free_mb=$(df -BM --output=avail / | tail -1 | tr -dc 0-9)
 if [ "$free_mb" -lt "$room_mb" ]; then
-  echo "disk: $free_mb MB free, a build needs $room_mb: remove old copies first (before-* images below, onden_before_restore_* databases; docs/agents/deploy.md)"
-  docker images 'onden-vps-*' --format '{{.Repository}}:{{.Tag}} {{.CreatedSince}}' | grep before- || true; exit 1
+  echo "disk: $free_mb MB free, a build needs $room_mb: remove old copies first (docs/agents/deploy.md「清理與磁碟」). The build cache was already pruned."
+  echo "rollback images:"
+  docker images 'onden-vps-*' --format '{{.Repository}}:{{.Tag}} {{.CreatedSince}}' | grep before- || true
+  echo "database copies left by restores:"
+  docker exec onden-vps-postgres-1 psql -U onden -d postgres -XAt -F ' ' -c "SELECT datname, pg_size_pretty(pg_database_size(datname)) FROM pg_database WHERE starts_with(datname, 'onden_before_restore_') ORDER BY datname" ||
+    echo "(could not be listed)"
+  echo "NOTHING DEPLOYED: not enough disk for the build"
+  exit 4
 fi
 log=$ROOT/build-${sha:0:12}.log
 cd "$ROOT/releases/$sha"
@@ -347,14 +375,12 @@ REMOTE
 switch() {
   upload
   echo "== switch to $sha ($svcs)"
-  out=$({ printf '%s\n' "$KEEP_ROLLBACK_FN" "$CHECK_IMAGES_FN" "$NGINX_FOLLOWS_FN" "$KEEP_RELEASES_FN" "$SERVES_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}" "${USER:-?}@$(hostname -s)" "$backend_flag" | tee /dev/stderr
+  out=$({ printf '%s\n' "$LOCK_FN" "$KEEP_ROLLBACK_FN" "$CHECK_IMAGES_FN" "$NGINX_FOLLOWS_FN" "$KEEP_RELEASES_FN" "$SERVES_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}" "${USER:-?}@$(hostname -s)" "$backend_flag" | tee /dev/stderr
 {
 set -euo pipefail
 ROOT=/srv/onden; sha=$1; tree=$2; svcs=${3//,/ }; who=$4
 compose() { docker compose -p onden-vps --env-file "$ROOT/shared/.env" -f compose.yaml "$@"; }
-mkdir "$ROOT/deploy.lock" 2>/dev/null || { echo "deploy.lock is held: $(cat "$ROOT/deploy.lock/owner" 2>/dev/null)"; exit 3; }
-trap 'rm -rf "$ROOT/deploy.lock"' EXIT
-echo "$who $sha $(date -u +%FT%TZ)" > "$ROOT/deploy.lock/owner"
+take_lock "$who $sha $(date -u +%FT%TZ)"
 
 prev=$(cat "$ROOT/current/REVISION")
 declare -A tag
@@ -490,17 +516,15 @@ REMOTE
 
 rollback() {
   [[ "$target" == before-* ]] || die "rollback needs a before-<sha> tag (scripts/deploy-vps.sh status lists them)"
-  { printf '%s\n' "$NGINX_FOLLOWS_FN" "$SERVES_FN" "$WAY_BACK_FN"; cat <<'REMOTE'; } | vps bash -s -- "$target" "${svcs// /,}" "$HOST"
+  { printf '%s\n' "$LOCK_FN" "$RELEASE_DIR_FN" "$NGINX_FOLLOWS_FN" "$SERVES_FN" "$WAY_BACK_FN"; cat <<'REMOTE'; } | vps bash -s -- "$target" "${svcs// /,}" "$HOST"
 {
 set -euo pipefail
 ROOT=/srv/onden; to=$1; svcs=${2//,/ }; host=$3
 compose() { docker compose -p onden-vps --env-file "$ROOT/shared/.env" -f compose.yaml "$@"; }
-mkdir "$ROOT/deploy.lock" 2>/dev/null || { echo "deploy.lock is held: $(cat "$ROOT/deploy.lock/owner" 2>/dev/null)"; exit 3; }
-trap 'rm -rf "$ROOT/deploy.lock"' EXIT
-echo "rollback $to $(date -u +%FT%TZ)" > "$ROOT/deploy.lock/owner"
+take_lock "rollback $to $(date -u +%FT%TZ)"
 cur=$(cat "$ROOT/current/REVISION")
-rel=$(ls -d "$ROOT/releases/${to#before-}"* 2> /dev/null | head -1 || true)
-[ -n "$rel" ] && [ -d "$rel" ] || { echo "no release directory for $to"; exit 1; }
+rel=$(release_dir "${to#before-}")
+[ -n "$rel" ] || { echo "no release directory for $to"; exit 1; }
 kept=
 for svc in $svcs; do
   docker image inspect "onden-vps-$svc:$to" > /dev/null || exit 1
@@ -532,12 +556,12 @@ REMOTE
 
 check() {
   [[ "${target#before-}" =~ ^[0-9a-f]{7,40}$ ]] || die "check needs a commit or a before-<sha> tag"
-  { printf '%s\n' "$NGINX_FOLLOWS_FN" "$SERVES_FN"; cat <<'REMOTE'; } | vps bash -s -- "${target#before-}"
+  { printf '%s\n' "$RELEASE_DIR_FN" "$NGINX_FOLLOWS_FN" "$SERVES_FN"; cat <<'REMOTE'; } | vps bash -s -- "${target#before-}"
 {
 set -euo pipefail
 ROOT=/srv/onden
-rel=$(ls -d "$ROOT/releases/$1"* 2> /dev/null | head -1 || true)
-[ -n "$rel" ] && [ -d "$rel" ] || { echo "no release directory for $1"; exit 1; }
+rel=$(release_dir "$1")
+[ -n "$rel" ] || { echo "no release directory for $1"; exit 1; }
 # nginx looks its upstreams up when it loads: a backend stopped and started by a restore may have a new address
 nginx_reload || true
 serves "$(cat "$rel/BUILD_ID" 2> /dev/null || cat "$rel/REVISION")"

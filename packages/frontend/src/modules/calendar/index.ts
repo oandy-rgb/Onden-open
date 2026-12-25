@@ -19,7 +19,6 @@ export const calendarViewModule: FrontendModule = {
   id: "calendar",
   library: {
     title: "Calendar",
-    description: "Show a tag's notes, or a note's sub-notes, on a month calendar by one of their date fields.",
     Icon: CalendarDays,
   },
   view: {

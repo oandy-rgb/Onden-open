@@ -12,9 +12,9 @@
 
 import type { SavedTasks } from "@onden/contract";
 import { noteSizeProblem } from "@onden/markdown";
-import { READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
+import { EXPECTED_SERVER_HEADER, READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
 import { api, ApiError, readWithDeadline, type Bootstrap, type ContentNode, type NodeAttribute } from "../api";
-import { applySync, getPendingWrites, type AppliedSyncDelta, forgetBody, forgetCopyWatermark, persistRemoteNode, removeNode, upsertAttribute, removeAttribute, type AnswerRefusal } from "../localDb";
+import { applySync, getPendingWrites, type AppliedSyncDelta, forgetBody, forgetCopyWatermark, getStoredBody, getWatermark, loadBootstrapList, persistRemoteNode, removeNode, upsertAttribute, removeAttribute, type AnswerRefusal } from "../localDb";
 import { addToast, getNode } from "../appStore";
 import { dictionariesReady, t } from "../i18n";
 import { askedNow, forgetWatermark, holdWrites, takeAnswer, type AnswerOutcome } from "./writePositions";
@@ -24,13 +24,14 @@ import { ASK_AGAIN_AT_MOST } from "../answerPositions";
 import { runsWithoutLocalCopy } from "../localCopyState";
 import { applySyncDelta, dropNode, dropNodeAttr, patchNode, serverCopyOver, setNodeAttr } from "./storeOps";
 
-import { writeTargets, type TargetedWrite } from "../pendingWriteTargets";
+import { pendingCreateIds, writeTargets, type TargetedWrite } from "../pendingWriteTargets";
 import { parseFields } from "./patchedBody";
 import { actsOnNoteTasks } from "./taskWriteTargets";
-import { nodeOf } from "../nodeIndex";
+import { nodeIndexOf, nodeOf } from "../nodeIndex";
 import type { DataCtx } from "./types";
 import { pendingFields } from "./optimisticFields";
-import { getRecoveryWrites } from "./writeRecovery";
+import { getRecoveryWrites, preserveDirectRejection } from "./writeRecovery";
+import { nameBasedUUID } from "../uuid";
 
 /** A host rename leaves the saved task lines unchanged (backend modules/tasks/blockTasks.ts).
  *  Only the full queued request can prove that. A summary without the body still counts as pending. */
@@ -215,6 +216,52 @@ export async function readNoteFromServer(id: string, before: string | undefined,
       void forgetBody(id).catch(() => null);
     }
   }
+}
+
+/** The `nameBasedUUID` namespace of the recovery cards made after a restore. */
+const RESTORE_CARDS = "3f0d8c1a-6b42-4f0e-9a57-1c2e8d94b7a6";
+
+/** The same server, restored from a backup (`former_servers` names the identity this copy counts in): the notes
+ *  saved here after that backup (its `through`) whose words the server does not hold go to the recovery panel before
+ *  `next` replaces the copy, and the person is told. The server's own save time says nothing here: a write queued during
+ *  the outage is sent first and makes the restored row the newer one. A note last saved before the backup and no longer
+ *  listed (deleted or revoked) is not kept. Nothing is sent back: what to do with old words is theirs to say. A throw
+ *  leaves the copy as it was, so the next pass does this again. */
+export async function keepWordsTheRestoreLost(next: Bootstrap): Promise<void> {
+  const known = (await getWatermark()).server;
+  const former = next.former_servers?.find((f) => f.server_id === known);
+  if (!known || known === next.server_id || !former) return;
+  const local = (await loadBootstrapList())?.nodes ?? [];
+  const restored = nodeIndexOf(next.nodes);
+  const creating = pendingCreateIds(await getPendingWrites()); // the queue creates these
+  const through = Date.parse(former.through ?? "");
+  await dictionariesReady().catch(() => {});
+  let kept = 0;
+  for (const note of local) {
+    const there = restored.get(note.id);
+    if (note.node_type !== "content" || (!there && creating.has(note.id))) continue;
+    if (Date.parse(note.updated_at ?? "") <= through) continue;
+    const markdown = await getStoredBody(note.id);
+    if (there && there.title === note.title && (markdown === null || markdown === await restoredBody(there, next.server_id))) continue;
+    if (!there && !markdown && !note.title) continue;
+    const body = JSON.stringify({ title: note.title, ...(markdown === null ? {} : { markdown }) });
+    // Kept again (the bootstrap did not land, another tab), the same words are the same card. The text is in the key
+    // because the copy refuses one key with two bodies, and words edited in between need a card of their own.
+    await preserveDirectRejection(
+      { method: "PATCH", path: `/api/nodes/${note.id}`, body, idemKey: nameBasedUUID(RESTORE_CARDS, `${known}\n${note.id}\n${body}`) },
+      t("The server was restored from a backup and does not have this. It was not sent back."));
+    kept++;
+  }
+  addToast(t(kept
+    ? "The server was restored from a backup. Newer words from this device are in the recovery panel; nothing was sent back."
+    : "The server was restored from a backup: check your recent notes."), "warning");
+}
+
+/** A note's body as the restored server holds it: the bootstrap's, or read when that one came without bodies. */
+async function restoredBody(node: ContentNode, serverId: string | undefined): Promise<string> {
+  if (node.markdown !== "" || node.body_len === 0) return node.markdown;
+  return (await readWithDeadline((signal) =>
+    api<ContentNode>(`/api/nodes/${node.id}`, { signal, headers: { [EXPECTED_SERVER_HEADER]: serverId ?? "" } }))).markdown;
 }
 
 /** The one path after the server went back (lib/data/writePositions.ts serverWentBack; syncEngine's sync loop and

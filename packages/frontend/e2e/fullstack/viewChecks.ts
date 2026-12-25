@@ -37,7 +37,7 @@ export function contextsClosedAfterEach(test: typeof playwrightTest): (browser: 
  *  only found by the slow fallback poll, so a spec that waits for a live update must not make the change earlier (the 2026-11-18
  *  polluted run: a reparent made right after the page loaded was not on screen 15 s later, three times out of three alone, once in a row). */
 export async function readyLive(page: Page, url: string): Promise<void> {
-  const open = page.waitForResponse((r) => r.url().endsWith("/api/events/stream"));
+  const open = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/events/stream");
   await ready(page, url);
   await open;
 }

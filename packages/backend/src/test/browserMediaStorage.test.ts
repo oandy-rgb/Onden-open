@@ -77,6 +77,14 @@ describe("the browser app's file space when it is full", () => {
     await expect((await createOpfsMediaFiles()).assertRoom(10 ** 6)).resolves.toBeUndefined();
   });
 
+  it("writeIfAbsent: two calls for one name take turns, so the second finds the first's file and leaves it", async () => {
+    fakeStorage(10 ** 9);
+    const storage = await createOpfsMediaFiles();
+    const answers = await Promise.all([storage.writeIfAbsent(NAME, Buffer.from([1])), storage.writeIfAbsent(NAME, Buffer.from([2]))]);
+    expect(answers).toEqual([true, false]);
+    expect(await storage.read(NAME)).toEqual(Buffer.from([1]));
+  });
+
   it("a browser with nowhere to keep files says so on a write and shows nothing", async () => {
     const none = noMediaFiles();
     await expect(none.write(NAME, Buffer.from([1]))).rejects.toBeInstanceOf(MediaStorageFull);

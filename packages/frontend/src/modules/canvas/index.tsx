@@ -19,7 +19,6 @@ export const canvasModule: FrontendModule = {
     // A board exists: a note with a whiteboard tab (or still of the retired kind).
     inUse: ({ nodes }) => nodes.some((n) => isWhiteboardNote(n) && !n.deleted_at),
     title: "Canvas",
-    description: "Lay notes out as cards on a board: arrange and connect them, draw on it, and give a tag a board of its notes.",
     Icon: PenTool,
     // Chosen with 「＋」 like the other ways of seeing, never switched (owner, 2026-10-28/30).
     alwaysOn: true,

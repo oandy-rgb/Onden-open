@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { arriveAtScreen, clearPageScrollMemory, markHistoryStep, scrollClaimedFor, watchScrolling } from "../lib/pageScrollRestore";
+import { arriveAtScreen, clearPageScrollMemory, markHistoryStep, caretMayScroll, watchScrolling } from "../lib/pageScrollRestore";
 import { usePageScrollRestore } from "../hooks/usePageScrollRestore";
 import { setPendingFind, takePendingFind } from "../lib/findInNote";
 import { revealBlockInNote, clearReveal } from "../lib/noteReveal";
@@ -186,7 +186,7 @@ describe("pageScrollRestore: explicit targets win", () => {
     markHistoryStep("entry");
     act(() => hook.rerender({ screen: "notes|edit|A" }));
     expect(note.el.scrollTop).toBe(0); // the remembered position did not override it
-    expect(scrollClaimedFor("A")).toBe(false);
+    expect(!caretMayScroll("A")).toBe(false);
     hook.unmount();
   });
 
@@ -194,9 +194,78 @@ describe("pageScrollRestore: explicit targets win", () => {
     leave("e1", "notes|edit|A", 3000);
     makeScroller("note-edit");
     markHistoryStep("entry"); const stop = arrive("e1", "notes|edit|A");
-    expect(scrollClaimedFor("A")).toBe(true);
+    expect(!caretMayScroll("A")).toBe(true);
     stop(); arrive("e1", "notes|edit|A")();
-    expect(scrollClaimedFor("A")).toBe(false);
+    expect(!caretMayScroll("A")).toBe(false);
+  });
+});
+
+describe("who may scroll the page to the caret when a note's text arrives", () => {
+  it("the editor may, when nobody touched anything since the screen arrived", () => {
+    arrive("e1", "notes|edit|A")();
+    expect(caretMayScroll("A")).toBe(true);
+  });
+
+  /** The pane that stands while the text is on its way (components/OverviewEditorHost). */
+  function textAway() {
+    const pane = document.body.appendChild(document.createElement("div"));
+    pane.setAttribute("data-text-away", "");
+    return { arrives: () => pane.remove() };
+  }
+
+  it("a finger on the page while the text is on its way keeps the caret from scrolling it", () => {
+    arrive("e1", "notes|edit|A");
+    textAway();
+    window.dispatchEvent(new Event("touchstart"));
+    expect(caretMayScroll("A")).toBe(false);
+  });
+
+  it.each(["wheel", "keydown", "pointerdown"])("not after the person's own %s while it waits", (type) => {
+    arrive("e1", "notes|edit|A");
+    textAway();
+    window.dispatchEvent(new Event(type));
+    expect(caretMayScroll("A")).toBe(false);
+  });
+
+  it("holds while they do nothing more: an editor that mounts again does not take the page back", () => {
+    arrive("e1", "notes|edit|A");
+    const text = textAway();
+    window.dispatchEvent(new Event("touchstart"));
+    text.arrives();
+    expect(caretMayScroll("A")).toBe(false);
+    textAway().arrives();
+    expect(caretMayScroll("A")).toBe(false);
+  });
+
+  it.each(["wheel", "keydown", "pointerdown"])("ends with their next %s once the text is there: a switch of view goes to the caret again", (type) => {
+    arrive("e1", "notes|edit|A");
+    const text = textAway();
+    window.dispatchEvent(new Event("touchstart"));
+    text.arrives();
+    window.dispatchEvent(new Event(type));
+    expect(caretMayScroll("A")).toBe(true);
+  });
+
+  it("never starts when the text was there as they moved", () => {
+    arrive("e1", "notes|edit|A");
+    window.dispatchEvent(new Event("wheel"));
+    expect(caretMayScroll("A")).toBe(true);
+  });
+
+  it("another screen starts clean", () => {
+    arrive("e1", "notes|edit|A");
+    textAway();
+    window.dispatchEvent(new Event("touchstart"));
+    arrive("e2", "notes|edit|B", { noteId: "B" })();
+    expect(caretMayScroll("B")).toBe(true);
+  });
+
+  it("what they did on the screen before is forgotten: the tap that opened the note is not a hand on it", () => {
+    arrive(null, "notes|list|", { noteId: null });
+    textAway();
+    window.dispatchEvent(new Event("touchstart"));
+    arrive("e1", "notes|edit|A")();
+    expect(caretMayScroll("A")).toBe(true);
   });
 });
 

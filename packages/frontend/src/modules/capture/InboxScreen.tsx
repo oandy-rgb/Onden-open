@@ -10,7 +10,7 @@ import { ellipsize, plainInline, stripLineMarker } from "@onden/markdown";
 import { parseTaskInput } from "@onden/markdown/task-parse";
 import type { ContentNode } from "../../lib/api";
 import { useTagRows, useAllNodes, useOverviewNodes } from "../../lib/appStore";
-import { nodeActions, taskWriter, tagWriter } from "../../lib/data";
+import { nodeActions, tagWriter } from "../../lib/data";
 import { getLocale, useT } from "../../lib/i18n";
 import { dayAndClock } from "../../lib/localDate";
 import { agoLabel } from "../../lib/timeLabels";
@@ -20,6 +20,7 @@ import { Button, Pressable } from "../../components/ui";
 import MoveToDialog from "../../components/MoveToDialog";
 import TitleTagRow from "../../components/TitleTagRow";
 import type { ModuleScreenProps } from "../types";
+import { createQuickTaskUnder, quickTaskFromReading } from "../taskParts";
 import { inboxTagId, pendingCaptures } from "./inbox";
 import { openQuickCapture } from "./openQuickCapture";
 import { displayTitle } from "../../lib/noteLabel";
@@ -55,12 +56,12 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
   /** Filed: taken out of the inbox (the creation time stays, and so does the capture flag). */
   const file = (node: ContentNode) => tagId ? tagWriter.remove(node.id, tagId) : Promise.resolve();
 
-  // A task on the capture's own note: the words give its title and its day, and
+  // A task on the capture's own note: the words are read as quick-add reads them, and
   // the capture is filed — it stays a note, now with a task in it.
   async function makeTask(node: ContentNode) {
     const first = (node.markdown || node.title).trim().split("\n", 1)[0] ?? "";
     const reading = parseTaskInput(first, { ...dayAndClock(), locale: getLocale() });
-    await taskWriter.create(node.id, reading.title || displayTitle(node.title), reading.when_date ? { when: reading.when_date } : {});
+    await createQuickTaskUnder(node.id, quickTaskFromReading({ ...reading, title: reading.title || displayTitle(node.title) }));
     await file(node);
   }
 

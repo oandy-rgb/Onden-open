@@ -28,7 +28,7 @@ import { bindAccountStorage } from "../lib/accountStorage";
 import { resetAppState } from "../lib/appStore";
 import { PREFS, removePref, setPref } from "../lib/prefs";
 import type { IncomingShare } from "../lib/share/shareInbox";
-import { parseSharePayload, type RawShare } from "../lib/share/sharePayload";
+import { draftWithTitle, mergeShares, parseSharePayload, type RawShare } from "../lib/share/sharePayload";
 
 let nextId = 100;
 const incoming = (raw: RawShare, extra: Partial<IncomingShare> = {}): IncomingShare =>
@@ -74,6 +74,15 @@ describe("QuickCapture prefilled by a share", () => {
     await userEvent.type(textarea(), "my own words");
     rerender({ ...share, titledDraft: "Page title\nhttps://example.com/p" });
     expect(textarea()).toHaveValue("my own words");
+  });
+
+  it("two shares delivered together keep the first one's words when the page title arrives", async () => {
+    const merged = mergeShares([parseSharePayload({ text: "會議重點" }), parseSharePayload({ url: "https://a.example/p" })])!;
+    const share = { ...merged, id: nextId++ };
+    const { rerender } = renderCapture(share);
+    await screen.findByRole("textbox");
+    rerender({ ...share, titledDraft: draftWithTitle(share, "價格 $& $$") });
+    await waitFor(() => expect(textarea()).toHaveValue("會議重點\n\n價格 $& $$\nhttps://a.example/p"));
   });
 
   it("adds shared text after an unsaved draft instead of replacing it", async () => {

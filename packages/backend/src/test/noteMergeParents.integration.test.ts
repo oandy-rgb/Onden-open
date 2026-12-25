@@ -30,7 +30,8 @@ vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
 vi.mock("../services/noteMerge/switches.js", () => ({ PARAGRAPH_MERGE_RULE: 5, SAVE_MERGES_BY_PARAGRAPH: true }));
 vi.mock("../services/bodyLineage.js", async (original) => {
   const real = await original<typeof import("../services/bodyLineage.js")>();
-  return { ...real, heldVersions: (...args: Parameters<typeof real.heldVersions>) => (earlier.build ? Promise.resolve([]) : real.heldVersions(...args)) };
+  const nothing = () => Promise.resolve(undefined);
+  return { ...real, watchHeldVersions: (...args: Parameters<typeof real.watchHeldVersions>) => (earlier.build ? Promise.resolve(nothing) : real.watchHeldVersions(...args)) };
 });
 
 registerShippedModules();
@@ -110,6 +111,10 @@ describe.skipIf(!isTestDatabase())("the change record keeps both parents of a me
     expect(await kindOn(a, id)).toBe("conflict");
     const [listed] = await on(a, () => listNoteConflicts(a.owner, a.ws));
     await on(a, () => keepShownVersion(a.owner, a.ws, id, listed!.shown));
+    // the event names the text the choice stored: what a replay of its attribute derivation reads (services/dispatcherQueue.ts)
+    const saved = await on(a, async () => (await q<{ content: string }>(
+      `SELECT b.content FROM domain_events e JOIN blobs b ON b.hash = e.payload->>'body_hash' WHERE e.event_type = 'NODE_VERSION_CHOSEN' AND e.target_id = $1`, [id])).rows);
+    expect(saved).toEqual([{ content: await loaded(a, id) }]);
     await savedFrom(a, id, (t) => t.replace("Second paragraph.", "Second paragraph. a1x"));
     await add(c, id, "c1x");
     await exchangeAll(peers);

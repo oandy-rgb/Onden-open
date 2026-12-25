@@ -307,6 +307,23 @@ function writtenTagSegments(name: string): string[] {
   return normalizeText(name).split("/").map((s) => s.trim()).filter(Boolean);
 }
 
+/** Whether tagIdForWrittenName with `create` can answer this written name: every segment either names a tag that is
+ *  there (whatever its title) or is of a shape a new tag may have. Creates nothing.
+ *
+ *   await canResolveOrCreateTagPath(ws, "old:x/new") // true while the tag `old:x` is there
+ */
+export async function canResolveOrCreateTagPath(workspaceId: string, name: string): Promise<boolean> {
+  let parentId: string | null = null;
+  let missing = false; // below a segment that is not there, everything is new
+  for (const segment of writtenTagSegments(name)) {
+    const existingId: string | null = missing ? null : await writtenSegmentTagId(workspaceId, parentId, segment);
+    if (existingId) parentId = existingId;
+    else if (isTagNameShape(segment)) missing = true;
+    else return false;
+  }
+  return true;
+}
+
 /** The child of `parentId` (null = root) that the written `segment` names, by
  *  the rule above, or null. Uses q(), so it sees the caller's transaction. */
 async function writtenSegmentTagId(workspaceId: string, parentId: string | null, segment: string): Promise<string | null> {

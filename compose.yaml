@@ -58,6 +58,8 @@ services:
       ONDEN_PEER_TRANSPORT: ${ONDEN_PEER_TRANSPORT:-}
       # Live Markdown co-editing experiment. Set ONDEN_REALTIME_COLLAB=1 in the VPS .env to enable it.
       ONDEN_REALTIME_COLLAB: ${ONDEN_REALTIME_COLLAB:-}
+      # Lets the owner's own devices join those rooms with their device credential (/api/peer/collab). Off unless 1.
+      ONDEN_PEER_COLLAB: ${ONDEN_PEER_COLLAB:-}
       ONDEN_MAX_BACKUP_MB: ${ONDEN_MAX_BACKUP_MB:-16384}
       # The default time zone for "today" (an IANA zone such as Asia/Taipei) of
       # a workspace whose owner never chose one in Settings › Time; once chosen,

@@ -9,10 +9,7 @@ export const explainersModule: FrontendModule = {
   shellFeature: "explainer",
   library: {
     title: "Interactive explainers",
-    description: "Small programs in a note or an AI answer: step through an algorithm, drag a slider, run a simulation. They can't read your notes or reach the network, and each runs only when you press Run.",
     Icon: SquarePlay,
     group: { id: "reading", order: 4 },
-    blurb: "Programs you can run inside a note",
-    blurbOff: "Off. Programs show as code",
   },
 };

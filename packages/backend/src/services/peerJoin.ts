@@ -39,7 +39,8 @@ import { sha256Hex } from "../utils.js";
 import { runOnHost } from "../backgroundJobs.js";
 import { callHub, centreCodeOf, hubAddress, unknownWordsOf } from "./hubCall.js";
 import { admitRebuiltHub, pairingCode, peerTransportOn } from "./peerAdmission.js";
-import { exchangeWithHub, thisDevice, type ExchangeLink, type ExchangeOutcome, type HubHave, type HubRecord, type HubRecords, type HubTransport, type Taken, type ChunksGiven } from "./peerExchange.js";
+import { exchangeWithHub, type ExchangeLink, type ExchangeOutcome, type HubHave, type HubRecord, type HubRecords, type HubTransport, type Taken, type ChunksGiven } from "./peerExchange.js";
+import { deviceThrough, eachThrough, straight, type StepRunner } from "./peerSteps.js";
 import { heldOfOwn, hubSyncOf, scheduleAfter, unsentOf, writeCounterOf, type HubScheduleRow, type ScheduleDeps } from "./peerSchedule.js";
 import type { PeerHubSync } from "@onden/markdown/contract";
 import type { HistoryItem } from "../spine/historyLayer.js";
@@ -451,50 +452,13 @@ function reportOf(outcome: ExchangeOutcome | null): ExchangeReport {
   return report;
 }
 
-/** How the exchange's own database steps run: `straight` inside the request that asked (it already runs on the host), or each through the host (runOnHost) when
- *  the exchange runs on its own and waits for the centre between them (the schedule, the browser's 「現在同步」). */
-type StepRunner = <T>(step: () => Promise<T>) => Promise<T>;
-const straight: StepRunner = (step) => step();
-
-/** The `hub` row's records, each a database step run through `run`. */
-function recordsThrough(run: StepRunner): HubRecords {
-  const r = hubRowRecords;
-  if (run === straight) return r;
-  return {
-    read: (workspaceId) => run(() => r.read(workspaceId)),
-    keepOffer: (workspaceId, code) => run(() => r.keepOffer(workspaceId, code)),
-    keepTurn: (workspaceId, code) => run(() => r.keepTurn(workspaceId, code)),
-    note: (workspaceId, outcome) => run(() => r.note(workspaceId, outcome)),
-    keepCentreExchange: (workspaceId, version) => run(() => r.keepCentreExchange(workspaceId, version)),
-    keepStuck: (workspaceId, notes) => run(() => r.keepStuck(workspaceId, notes)),
-  };
-}
-
-/** This database's steps of the exchange (peerExchange.ts thisDevice), each that reads or writes it run through `run`. The clock is not a step and stays a
- *  plain call: wrapped, it would answer a promise, and the clocks-apart check (an absolute difference) would never see the centre's clock as far off. */
-function deviceThrough(workspaceId: string, run: StepRunner): ReturnType<typeof thisDevice> {
-  const d = thisDevice(workspaceId);
-  if (run === straight) return d;
-  return {
-    nodeId: () => run(() => d.nodeId()),
-    refuseIfIdKept: () => run(() => d.refuseIfIdKept()),
-    have: () => run(() => d.have()),
-    read: (have) => run(() => d.read(have)),
-    take: (bundle) => run(() => d.take(bundle)),
-    chunksWanted: () => run(() => d.chunksWanted()),
-    readChunks: (want) => run(() => d.readChunks(want)),
-    takeChunks: (items) => run(() => d.takeChunks(items)),
-    now: d.now,
-  };
-}
-
 /** One exchange of this device with its centre, by hand or by the schedule; null when this device has not joined. Its outcome is kept on the `hub` row
  *  (hubRowRecords.note), and a refusal is logged with its detail (the log only). `run`: how its database steps run (StepRunner); the calls to the centre run
  *  between them, outside it. */
 async function runHubExchange(run: StepRunner): Promise<ExchangeOutcome | null> {
   const link = await run(readHubLink);
   if (!link?.joined) return null;
-  const exchange: ExchangeLink = { hub: hubTransportOf(link), records: recordsThrough(run), here: deviceThrough(link.workspaceId, run) };
+  const exchange: ExchangeLink = { hub: hubTransportOf(link), records: eachThrough(hubRowRecords, run), here: deviceThrough(link.workspaceId, run) };
   const outcome = await exchangeWithHub(link.workspaceId, exchange);
   if (outcome.done) {
     try {

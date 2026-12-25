@@ -47,6 +47,15 @@ describe("notes with two versions", () => {
     expect(mocks.list).toHaveBeenCalledTimes(2);
   });
 
+  it("writes out each attribute that differs: its name and both values, never an id", async () => {
+    mocks.list.mockResolvedValue([{ note_id: NOTE, title: "Plan", parts: ["other"], fields: [
+      { name: "stage", shown: "done", others: ["draft"] }, { name: "owner", shown: "", others: [NOTE] }] }]);
+    render(<NoteConflictsSetting ctx={ctx()} />);
+    expect(await screen.findByText("stage: kept as “done”, other “draft”")).toBeTruthy();
+    expect(screen.getByText("owner: kept as “(no value)”, other “another note”")).toBeTruthy();
+    expect(document.body.textContent).not.toContain(NOTE);
+  });
+
   it("a refused keep says why in plain words, keeps the note listed, and a retry sends the same key", async () => {
     mocks.list.mockResolvedValue([{ note_id: NOTE, title: "", parts: ["place"] }]);
     mocks.send.mockRejectedValueOnce(new ApiError(503, JSON.stringify({ error: "sync_unit_in_conflict" }))).mockResolvedValueOnce({ kept: 1 });

@@ -34,25 +34,25 @@ import { shownTagNames } from "./tagShownNames.js";
 import { q } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import { pacedArchive, produceArchive, type ArchiveSink } from "./archiveStream.js";
-import { NOTE_PAGES_ATTR, PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { canReadMedia } from "./mediaAccess.js";
 import { readableScopeSql } from "./readPolicy.js";
 import { spaceScopeSql } from "../spine/spaceScope.js";
-import { PUBLISHED_KEY } from "./systemAttributes.js";
+import { IMPORT_BOM_KEY, PUBLISHED_KEY } from "./systemAttributes.js";
 import { taskHostLiveSql } from "../spine/taskIdentity.js";
 import { fullTagPath } from "./tagHierarchy.js";
 import { mediaFiles } from "./mediaFiles.js";
 import { isPersonAuthored } from "../spine/attributeSource.js";
 import { folderDepth, vaultName, vaultPaths } from "./vaultPath.js";
 import { writeStandaloneTasks } from "./exportTasks.js";
-import { writeLeftOutReport } from "./exportLeftOut.js";
+import { writeLeftOutReport, type NotesLeftOut } from "./exportLeftOut.js";
 import { exportedWithPartLinks } from "./exportPartLinks.js";
 import { anchorRowsForNotes } from "./blockAnchors/index.js";
-import { noteInkFiles, withInkEmbeds } from "./exportInk.js";
+import { noteFileLinks, noteHasHighlights, noteInkFiles, withInkEmbeds } from "./exportInk.js";
+import { EXPORT_FATES } from "./exportFates.js";
 import { readableBy, regionQuotesOf, withRegionQuoteText } from "./regionQuotes.js";
 import { holderViewsSql } from "./functionRefSql.js";
 import type { TaskListLang } from "./taskListFile.js";
-import { attributeValues, bundleMedia, rewriteMediaRefs, linkNameKey, replaceWikilinks, linkSlug, splitWikilink, wikilinkNames, encodeValues, entryFor, entryValue, CHILD_KEY_PREFIX, isListValue, mediaRefs, readFrontmatter, writeFrontmatter, type FrontmatterEntry, type FrontmatterValue, isUuid, isSystemAttr, PUBLISH_OFF_KEY, PUBLISH_OFF_FALLBACK_KEY, publishOffEntry, fieldValue, UUID_SOURCE, INK_PAGE_ATTRS, parseInkRegion, writeLegacyIds, type PartLinkExportMode } from "@onden/markdown";
+import { attributeValues, bundleMedia, rewriteMediaRefs, linkNameKey, replaceWikilinks, linkSlug, splitWikilink, wikilinkNames, encodeValues, entryFor, entryValue, CHILD_KEY_PREFIX, isListValue, mediaRefs, readFrontmatter, writeFrontmatter, type FrontmatterEntry, type FrontmatterValue, isUuid, isSystemAttr, PUBLISH_OFF_KEY, PUBLISH_OFF_FALLBACK_KEY, publishOffEntry, fieldValue, UUID_SOURCE, parseInkRegion, writeLegacyIds, type PartLinkExportMode } from "@onden/markdown";
 import { decodePlace, PLACE_ATTR, PLACE_EXPORT_KEY, placeExportEntry } from "@onden/markdown/place";
 import { liveNodeSql, liveTagNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 import { requirePerson } from "../spine/authority.js";
@@ -128,13 +128,11 @@ export function rewriteMediaLinks(markdown: string): string {
 export const EXPORT_KEYS = new Set(["title", "id", "slug", "tags", "updated_at"]);
 /** Export keys an author may also use for their own values (Zettel ids, custom slugs). */
 const AUTHOR_KEYS = new Set(["id", "slug", "updated_at"]);
-/** Attributes that are data, not text a vault can carry: drawings, PDF
- *  marks, the text boxes and pictures on pages, a note's list of pages and its PDF text with and without where it is (the full
- *  backup carries all of them).
- *  They don't go into the frontmatter (Markdown export is text). A PDF
- *  note's `pdf_url` does: the bundle pass copies the PDF into attachments/
- *  and the importer points it at the re-uploaded file. */
-const DATA_ATTRIBUTES = new Set([...INK_PAGE_ATTRS, "pdf_annotations", "page_text", "page_images", NOTE_PAGES_ATTR, PDF_TEXT_ATTR, PDF_LINES_ATTR]);
+/** Attributes that are data, not text a vault can carry: every key the table
+ *  does not call a property (exportFates.ts). A PDF note's `pdf_url` is one:
+ *  the bundle pass copies the PDF into attachments/ and the importer points it
+ *  at the re-uploaded file. */
+const DATA_ATTRIBUTES = new Set(Object.keys(EXPORT_FATES).filter((key) => EXPORT_FATES[key] !== "property"));
 /* Only values a person authored (spine/attributeSource.ts isPersonAuthored:
  * set in the UI — any panel, a table cell, Website › Collections, legacy
  * `explicit` rows included — or in the frontmatter) go into the frontmatter.
@@ -294,7 +292,8 @@ export function exportedNoteFile(n: ExportNode, attributes: Array<{ key: string;
   for (const [key, value] of attrs) if (key !== PUBLISH_OFF_FALLBACK_KEY) entries.push(entryFor(key, value));
   if (!authorOwn.has("updated_at")) entries.push(entryFor("updated_at", n.updated_at));
   const text = stored.body.replace(/^(\r?\n)+/, "");
-  return `${writeFrontmatter(entries)}\n${text}${text.endsWith("\n") ? "" : "\n"}`;
+  const bom = attributes.some((a) => a.key === IMPORT_BOM_KEY) ? "\uFEFF" : "";
+  return `${bom}${writeFrontmatter(entries)}\n${text}${text.endsWith("\n") ? "" : "\n"}`;
 }
 
 /** One row of what an archive holds, read up front without bodies so the
@@ -531,6 +530,7 @@ export async function writeVault(
   };
 
   const inkNames = new Set<string>();
+  const notesLeftOut: NotesLeftOut = { highlights: 0, marks: 0, schedule: 0 };
   let notes = 0;
   for (let at = 0; at < index.length; at += BATCH) {
     const ids = index.slice(at, at + BATCH).map((n) => n.id);
@@ -585,7 +585,9 @@ export async function writeVault(
         // (`引用內容：…`, regionQuotes.ts), the words the picture holds. A backup keeps the text as stored.
         const quotes = backup || !actor ? [] : (await regionQuotesOf(workspaceId, readableBy(workspaceId, actor), [{ noteId: id, markdown: legacy }]))[0]!;
         const text = withRegionQuoteText(legacy, quotes);
-        const body = wikilinksByFileName(rewriteLinks(text, baseById, up), links, baseById, titleById);
+        const written = wikilinksByFileName(rewriteLinks(text, baseById, up), links, baseById, titleById);
+        const pageFiles = backup ? [] : noteFileLinks(n, attributes, written);
+        const body = pageFiles.length === 0 ? written : `${written.trimEnd()}\n\n${pageFiles.join("\n\n")}\n`;
         // One bundle pass over the whole file, frontmatter included: a PDF
         // note's pdf_url and a media field travel like a body link.
         const { content, copied } = await bundleCopiedMedia(
@@ -599,6 +601,15 @@ export async function writeVault(
         const drawings = backup ? [] : noteInkFiles(n, attributes, inkNames);
         for (const drawing of drawings) await out.addText(`attachments/${drawing.name}`, drawing.svg);
         await out.addText(file, withInkEmbeds(content, drawings, up));
+        if (!backup) {
+          // One count per note and line of the report; a flag that says false is nothing to leave out.
+          const listed = new Set(attributes.flatMap((a) => {
+            const fate = EXPORT_FATES[a.key];
+            return typeof fate === "object" && a.value !== "false" && a.value !== "" ? [fate.listed] : [];
+          }));
+          if (noteHasHighlights(attributes)) listed.add("highlights");
+          for (const kind of Object.keys(notesLeftOut) as Array<keyof NotesLeftOut>) if (listed.has(kind)) notesLeftOut[kind]++;
+        }
       }
       if (backup) {
         // What the Markdown file leaves out still names files: a drawing's
@@ -620,7 +631,7 @@ export async function writeVault(
       return (await bundleCopiedMedia(rewriteLinks(markdown, baseById, up), up)).content;
     },
   });
-  if (!backup) await writeLeftOutReport(out, actor, workspaceId, options.lang ?? "zh-TW", mediaSkipped.size);
+  if (!backup) await writeLeftOutReport(out, actor, workspaceId, options.lang ?? "zh-TW", mediaSkipped.size, notesLeftOut);
   return { notes, attachments: mediaCopied.size, tasks };
 }
 

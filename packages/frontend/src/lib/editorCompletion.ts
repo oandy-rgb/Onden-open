@@ -7,7 +7,7 @@
 
 import { syntaxTree } from "@codemirror/language";
 import { parsedTree } from "./editorSyntax";
-import type { EditorState } from "@codemirror/state";
+import type { Text, EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import {
   Heading1, Heading2, Heading3, Pilcrow, List, ListOrdered, ListChecks, Quote, Info, AlertTriangle,
@@ -294,21 +294,25 @@ export type CompletionFollowUp =
   | { kind: "module-insert"; run: () => void }
   | { kind: "create-note"; title: string; triggerStart: number }
   /** Import the module (after the host's confirmation), then write its tag
-   *  name with writeBlockTagName. */
+   *  name (blockTagText). */
   | { kind: "import-module"; moduleId: string; name: string; triggerStart: number }
   /** A `[[Note/words]]` link to a part of a note was written (it reads by its words at once). The host asks the server to
    *  anchor the part and bind the link to it (blockLinkWriter.bind), and swaps `link` for the words the server settled on
    *  when another paragraph of this note already uses them. Nothing is undone when the binding cannot be made. */
   | { kind: "bind-part-link"; noteId: string; target: { start: number; text: string }; link: string; text: string; embed: boolean };
 
-/** Write a block tag's name over what was typed after `{` (from `from` to the
- *  caret, which may have moved while a module was being turned on), and the
+/** A block tag's name as written after `{` when the text goes on at `to`: with the
  *  closing brace unless one (or a `,` for more) already follows. */
-export function writeBlockTagName(view: EditorView, from: number, name: string): void {
+export function blockTagText(doc: Text, to: number, name: string): string {
+  const next = doc.sliceString(to, to + 1);
+  return `${name}${next === "}" || next === "," ? "" : "}"}`;
+}
+
+/** Write a block tag's name over what was typed after `{` (from `from` to the caret). */
+function writeBlockTagName(view: EditorView, from: number, name: string): void {
   const doc = view.state.doc;
   const to = Math.max(from, Math.min(view.state.selection.main.head, doc.length));
-  const next = doc.sliceString(to, to + 1);
-  const text = `${name}${next === "}" || next === "," ? "" : "}"}`;
+  const text = blockTagText(doc, to, name);
   view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length } });
 }
 

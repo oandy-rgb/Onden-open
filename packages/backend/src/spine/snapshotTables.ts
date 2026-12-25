@@ -45,6 +45,8 @@ type StampDef = { label: string; rowKey: string; when?: string };
 type Entry = {
   pk: string[]; order: string[]; where: string; /** Rows every change bundle carries, whatever the receiver holds: SnapshotSpec.everyBundle. */ everyBundle?: string; /** Rows of the table that NEVER leave this node (see `stampMayLeaveSql`): the classification says which in syncClasses.json (`neverLeaves`), this is how to tell. */ neverLeaves?: string;
   exclude?: string[]; placeholders?: Record<string, string>;
+  /** A node-local table that keeps, per row key (`id`), the reference columns of `where` that are not in the key, after the row is gone (goneOutOfScopeSql). */
+  goneRefsIn?: string;
   override?: Record<string, string>; deferred?: string[]; stamps?: StampDef[]; note?: string;
   /** Columns derived on each node and how a check of "the same" compares them: DERIVED_PER_NODE_COLUMNS below. */ derived?: Record<string, DerivedHow>;
 };
@@ -155,18 +157,18 @@ const KEY_COLUMNS: ReadonlyMap<string, { table: string; columns: string[] }> = n
   })));
 
 /**
- * The references of the `where` of `label`'s table through a column of its row key: what decides, from a row's key alone, that the reader's scope leaves the row out.
- * A row that is gone has only its key left (its stamps), and is judged by these (`goneOutOfScopeSql`), as `stampMayLeaveSql` judges a stamp by its key. A reference
- * through any other column (a pointer's target, a subscription's space) says nothing once the row is gone.
+ * The references of the `where` of `label`'s table: what decides, for a row that is gone, that the reader's scope leaves it out. Only its key is left (its
+ * stamps), so a reference through a column of the key is read from the key (`keyed`), as `stampMayLeaveSql` judges a stamp by its key. Any other reference is
+ * read from the table that keeps it (`goneRefsIn`: a shortcut's parent and target, its key being its own id); without one it says nothing once the row is gone
+ * (a subscription's space).
  */
-function keyScopeRefs(label: string): { refs: ScopeRef[]; columns: string[] } {
+function goneScopeRefs(label: string): { keyed: ScopeRef[]; columns: string[]; kept: ScopeRef[]; keptIn?: string } {
   const key = KEY_COLUMNS.get(label);
   const entry = key && (data as unknown as Record<string, Entry>)[key.table];
-  if (!key || !entry) return { refs: [], columns: [] };
-  const refs = [...entry.where.matchAll(/\{(node|space|person):t\.(\w+)\}/g)]
-    .map((m) => ({ kind: m[1] as ScopeRef["kind"], column: m[2]! }))
-    .filter((r) => key.columns.includes(r.column));
-  return { refs, columns: key.columns };
+  if (!key || !entry) return { keyed: [], columns: [], kept: [] };
+  const refs = [...entry.where.matchAll(/\{(node|space|person):t\.(\w+)\}/g)].map((m) => ({ kind: m[1] as ScopeRef["kind"], column: m[2]! }));
+  const keyed = refs.filter((r) => key.columns.includes(r.column));
+  return { keyed, columns: key.columns, kept: entry.goneRefsIn ? refs.filter((r) => !key.columns.includes(r.column)) : [], keptIn: entry.goneRefsIn };
 }
 
 /** The tables a note, a space and a person are rows of (what a ScopeRef names). */
@@ -174,23 +176,23 @@ const HELD_IN = { node: "content_nodes", space: "spaces", person: "actors" } as 
 
 /**
  * SQL that is true when the row whose stamps are filed under `label` and whose key is the text `keyExpr` ("<column>/<column>…" as the label's `rowKey` says; the
- * last column holds the rest) is left out by `scope` through what its key names: a note, a space or a person this node still holds and the reader may not read
- * (`keyScopeRefs`). The one rule for a row that is gone, wherever its stamps could reach that reader: a change bundle withholds them (spine/stampedBundle.ts), a
+ * last column holds the rest) is left out by `scope` through what it names: a note, a space or a person this node still holds and the reader may not read
+ * (`goneScopeRefs`). The one rule for a row that is gone, wherever its stamps could reach that reader: a change bundle withholds them (spine/stampedBundle.ts), a
  * snapshot leaves them out and its digest does not count them (spine/snapshotSql.ts readTombstoneChunk, computeSnapshotDigest); all three pass the label, so they
- * read the key the same way. Otherwise a node that joined from a snapshot holds the delete of a row no bundle would bring it, and the two nodes differ for ever. A
- * key that names nothing held any more (the note was deleted for good) is not left out: the row went with what it hung on, which the reader may have held. `false`
- * when no key column decides the table's scope. `$1` is the workspace id.
+ * read the key the same way. Otherwise a node that joined from a snapshot holds the delete of a row no bundle would bring it, and the two nodes differ for ever.
+ * What names nothing held any more (the note was deleted for good) is not left out: the row went with what it hung on, which the reader may have held. `false`
+ * when nothing decides the table's scope. `$1` is the workspace id.
  *   goneOutOfScopeSql("node_attributes", "s.row_key", scope)   // the key is "<note>/<name>": judged by the note
  */
 export function goneOutOfScopeSql(label: string, keyExpr: string, scope: Scope): string {
-  const { refs, columns } = keyScopeRefs(label);
-  if (refs.length === 0) return "false";
+  const { keyed, columns, kept, keptIn } = goneScopeRefs(label);
   const n = columns.length;
   const part = (i: number) => (i < n - 1 ? `split_part(${keyExpr}, '/', ${i + 1})` : n === 1 ? keyExpr : `regexp_replace(${keyExpr}, '^([^/]*/){${n - 1}}', '')`);
-  return `(${refs.map((r) => {
-    const col = part(columns.indexOf(r.column));
-    return `(EXISTS (SELECT 1 FROM ${HELD_IN[r.kind]} x WHERE x.workspace_id = $1 AND x.id::text = ${col}) AND NOT ${scope[r.kind](`(${col})::uuid`)})`;
-  }).join(" OR ")})`;
+  const unreadable = (kind: ScopeRef["kind"], col: string) =>
+    `(EXISTS (SELECT 1 FROM ${HELD_IN[kind]} x WHERE x.workspace_id = $1 AND x.id::text = ${col}) AND NOT ${scope[kind](`(${col})::uuid`)})`;
+  const out = keyed.map((r) => unreadable(r.kind, part(columns.indexOf(r.column))));
+  if (kept.length > 0) out.push(`EXISTS (SELECT 1 FROM ${keptIn} ended WHERE ended.workspace_id = $1 AND ended.id = ${keyExpr} AND (${kept.map((r) => unreadable(r.kind, `ended.${r.column}::text`)).join(" OR ")}))`);
+  return out.length === 0 ? "false" : `(${out.join(" OR ")})`;
 }
 
 /**

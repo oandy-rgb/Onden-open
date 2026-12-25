@@ -31,6 +31,8 @@ export type WorldRequest = {
 };
 export type RecordedConflict = { nodeId: string; base: string; incoming: string; current: string };
 /** `at`: the server's own time of the note's last change (updated_at), one tick per change. */
+/** `made_at`: the row's place in the queue; `handed_at`: when the page handed the save over (lib/saveOrder.ts). */
+type QueueRow = { id: number; method: string; path: string; body: string | null; idem_key: string | null; attempts: number; made_at?: number; handed_at?: number };
 type ServerNote = { id: string; title: string; markdown: string; at: number };
 
 const TOKEN = /T\d+x/g;
@@ -80,8 +82,8 @@ export class SaveWorld {
   rejectedNotes = new Set<string>();
 
   // ── local database fake (lib/localDb) ──
-  pending: Array<{ id: number; method: string; path: string; body: string | null; idem_key: string | null; attempts: number }> = [];
-  rejected: Array<{ id: number; method: string; path: string; body: string | null; idem_key: string | null; attempts: number; rejection: string }> = [];
+  pending: QueueRow[] = [];
+  rejected: Array<QueueRow & { rejection: string }> = [];
   /** Per note: the text the local copy holds (upsertNode; a test that models the worker's applySync writes it too). */
   localText = new Map<string, string>();
   /** Per note: the title the local copy holds (written with localText). */
@@ -95,6 +97,14 @@ export class SaveWorld {
    *  the request, and the backend's claim is rolled back with it, so a resend is judged the same way). */
   private refusedKeys = new Set<string>();
   private rowSeq = 0;
+  /** As the worker's queuedAt: a new row's place in the queue is after every row this copy holds, so a row written late
+   *  (a save queued only after its send failed) is numbered past saves handed over after it. */
+  private queuedAt(handed?: number): number {
+    return Math.max(...[...this.pending, ...this.rejected].map((row) => (row.made_at ?? 0) + 1), handed ?? 1);
+  }
+  /** The device's storage does not take the next save's row before it is sent (full, then freed): that save goes
+   *  without one. A row for a save already sent (queued after a failed send) is taken. */
+  refuseNextRow = false;
   /** A device with no local copy (IndexedDB blocked, a private window): answers pass through untouched, no queued text
    *  is laid over them, nothing is judged there (the page's door, takeAnswer, still is). Off at every reset. */
   copyless = false;
@@ -106,7 +116,7 @@ export class SaveWorld {
     this.typed.clear(); this.deleted.clear(); this.userTitles.clear(); this.appliedTitles.clear();
     this.rejectedBodies.clear(); this.rejectedNotes.clear();
     this.serverClock = 0; this.clockFrozen = false;
-    this.pending = []; this.rejected = []; this.rowSeq = 0; this.localText.clear(); this.localTitle.clear(); this.refusedKeys.clear(); this.reads = []; this.copyWatermark = null; this.copyless = false;
+    this.pending = []; this.rejected = []; this.rowSeq = 0; this.refuseNextRow = false; this.localText.clear(); this.localTitle.clear(); this.refusedKeys.clear(); this.reads = []; this.copyWatermark = null; this.copyless = false;
     for (const id of ["a", "b"]) {
       const lines = [this.nextToken(id), this.nextToken(id)];
       this.server.set(id, { id, title: `Note ${id.toUpperCase()}`, markdown: lines.join("\n"), at: this.tickClock() });
@@ -323,34 +333,42 @@ export class SaveWorld {
   readonly localDb = {
     // The row typed text is kept in, rewritten in place (lib/data/draftJournal.ts); as the worker does, a row that is
     // not there is added.
-    replacePendingWrite: async (method: string, path: string, body: string | null, idemKey: string) => {
+    replacePendingWrite: async (method: string, path: string, body: string | null, idemKey: string, handed?: number) => {
       const row = this.pending.find((w) => w.idem_key === idemKey);
       if (row) Object.assign(row, { method, path, body });
-      else this.pending.push({ id: ++this.rowSeq, method, path, body, idem_key: idemKey, attempts: 0 });
+      else await this.localDb.addPendingWrite(method, path, body, idemKey, handed);
     },
     // As the worker: a key names one queued write, so a second record of it changes nothing.
-    addPendingWrite: async (method: string, path: string, body: string | null, idemKey?: string | null) => {
+    addPendingWrite: async (method: string, path: string, body: string | null, idemKey?: string | null, handed?: number) => {
       if (idemKey && this.pending.some((w) => w.idem_key === idemKey)) return;
-      this.pending.push({ id: ++this.rowSeq, method, path, body, idem_key: idemKey ?? null, attempts: 0 });
+      if (this.refuseNextRow && !this.requests.some((r) => r.idemKey === idemKey)) { this.refuseNextRow = false; throw new Error("the device's storage is full"); }
+      this.pending.push({ id: ++this.rowSeq, method, path, body, idem_key: idemKey ?? null, attempts: 0, made_at: this.queuedAt(handed), ...(handed ? { handed_at: handed } : {}) });
     },
-    getPendingWrites: async () => this.pending.map((w) => ({ ...w })),
+    getPendingWrites: async () => this.pending.map((w) => ({ ...w })).sort((a, b) => (a.made_at ?? 0) - (b.made_at ?? 0) || a.id - b.id),
     clearPendingWrite: async (id: number, idemKey?: string | null) => { this.pending = this.pending.filter((w) => idemKey ? w.idem_key !== idemKey : w.id !== id); },
     bumpPendingWriteAttempt: async (id: number, idemKey?: string | null) => {
       const row = this.pending.find((w) => idemKey ? w.idem_key === idemKey : w.id === id);
       return row ? ++row.attempts : 0;
     },
-    rejectPendingWrite: async (write: { id: number; method: string; path: string; body: string | null; idem_key: string | null; attempts: number }, rejection: string) => {
+    rejectPendingWrite: async (write: QueueRow, rejection: string) => {
       this.pending = this.pending.filter((w) => w.id !== write.id);
       const row = { ...write, rejection };
       this.rejected.push(row);
       return row;
     },
-    storeRejectedWrite: async (request: { method: string; path: string; body: string | null; idem_key: string }, rejection: string) => {
-      const row = { id: ++this.rowSeq, ...request, attempts: 0, rejection };
+    storeRejectedWrite: async (request: { method: string; path: string; body: string | null; idem_key: string; handed_at?: number }, rejection: string) => {
+      const queued = this.pending.find((w) => w.idem_key === request.idem_key);
+      if (queued) {
+        this.pending = this.pending.filter((w) => w !== queued);
+        const kept = { ...queued, rejection };
+        this.rejected.push(kept);
+        return kept;
+      }
+      const row = { id: ++this.rowSeq, ...request, made_at: this.queuedAt(request.handed_at), attempts: 0, rejection };
       this.rejected.push(row);
       return row;
     },
-    getRejectedWrites: async () => this.rejected.map((w) => ({ ...w })),
+    getRejectedWrites: async () => this.rejected.map((w) => ({ ...w })).sort((a, b) => a.id - b.id),
     dismissRejectedWrite: async (write: { id: number }) => { this.rejected = this.rejected.filter((w) => w.id !== write.id); },
     /** The local copy's text of each note, as the writer's mirror leaves it (noteWriter `mirror`: the store row). */
     upsertNode: async (node: { id: string; markdown?: string | null; title?: string | null }) => {

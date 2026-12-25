@@ -39,6 +39,11 @@ const NAMED: Record<string, Array<{ post: string; idKey: string }>> = {
   "modules/rss/save.ts#saveItem": [{ post: "/api/rss/items/x/save", idKey: "node_id" }],
   "modules/external_calendars/routes.ts#post /": [{ post: "/api/external-calendars", idKey: "id" }],
   "services/tagPacks.ts#insertPackTag": [{ post: "/api/tags/import", idKey: "id" }],
+  "services/tagViews.ts#viewRequestSchema": [{ post: "/api/nodes/x/views", idKey: "id" }, { post: "/api/tags/x/views", idKey: "id" }],
+  "services/noteViews.ts#createNoteView": [{ post: "/api/nodes/x/views", idKey: "id" }],
+  "services/tagViews.ts#appendTagView": [{ post: "/api/tags/x/views", idKey: "id" }],
+  "routes/spaces.ts#post /": [{ post: "/api/spaces", idKey: "id" }],
+  "services/spaces.ts#createSharedSpace": [{ post: "/api/spaces", idKey: "id" }],
 };
 
 /** The places the journal leaves alone, and why. A new entry needs a reason a replay is still right without the journal naming the row. */
@@ -49,7 +54,6 @@ const EXCUSED: Record<string, string> = {
   "services/standaloneTasks.ts#createStandaloneTask": "called by the Markdown importer (no id) and the backup restore (its own id), never with an id from a request body",
   "services/functionRefs.ts#insertOwnRef": "a function ref's id: no route takes it from the request, and none answers it to the page",
   "modules/review/cards.ts#setNoteCard": "the card's ref id: the request cannot name it and the answer does not carry it",
-  "services/spaces.ts#createSharedSpace": "POST /api/spaces takes no id (only the backup move passes none either); listed in journal.ts among the creates a replay makes anew",
   "services/agentTools/getNode.ts#Args": "an agent tool's read: the id names the note to read, nothing is made",
   "services/agentTools/listChildren.ts#Args": "an agent tool's read: the id names the note whose children to list, nothing is made",
   "modules/slides/deckTools.ts#GetSlidesArgs": "an agent tool's read: the id names the deck to read, nothing is made",

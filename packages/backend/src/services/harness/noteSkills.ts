@@ -11,7 +11,7 @@
 //     steering your model — shared notes stay data); for an agent token
 //     (MCP) "themselves" is the person who issued it — a token with no
 //     recorded issuer has no note skills. "Wrote" is twofold: they created the
-//     note AND made its last body change (the latest body_hash event). A
+//     note AND made its last body change (the latest save: history bodyEventSql). A
 //     collaborator who rewrites the body takes the skill out of the
 //     catalogue until its author saves it again; it is listed as ignored,
 //   • the actor can read (read policy, readableScopeSql),
@@ -20,6 +20,7 @@
 
 import { q } from "../../db.js";
 import { readableScopeSql } from "../readPolicy.js";
+import { bodyEventSql } from "../history/index.js";
 import { filterByCapability } from "../../spine/spaceScope.js";
 import { functionIndex } from "../functionRefs.js";
 import { workspaceHasModule } from "../workspaceModules.js";
@@ -79,7 +80,7 @@ async function loadSkills(actor: ActorCtx | null, workspaceId: string, onlyId?: 
   const rows = (await q<SkillRow & { body_by_author: boolean }>(
     `SELECT n.id::text, n.title, ${SHOWN_MARKDOWN_OF_N} AS markdown,
             COALESCE((SELECT e.actor_id = $3 FROM domain_events e
-                       WHERE e.workspace_id = n.workspace_id AND e.target_id = n.id::text AND e.payload ? 'body_hash'
+                       WHERE e.workspace_id = n.workspace_id AND e.target_id = n.id::text AND ${bodyEventSql("e")}
                        ORDER BY e.id DESC LIMIT 1), true) AS body_by_author,
             (SELECT a.value FROM node_attributes a WHERE a.node_id = n.id AND a.key = 'description') AS description,
             (SELECT a.value FROM node_attributes a WHERE a.node_id = n.id AND a.key = 'output') AS output

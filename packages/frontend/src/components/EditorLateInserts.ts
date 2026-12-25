@@ -5,10 +5,12 @@ import type { ContentNode, Tag } from "../lib/api";
 import { addToast } from "../lib/appStore";
 import { useT } from "../lib/i18n";
 import { isAppliedByAppTag, isTagShown, tagKind } from "../lib/nodeTags";
-import { writeBlockTagName, type CompletionFollowUp, type InsertPageKind } from "../lib/editorCompletion";
+import { blockTagText, type CompletionFollowUp, type InsertPageKind } from "../lib/editorCompletion";
 import { hasUntickedBoxOnLine } from "../lib/editorCheckboxes";
 import { insertBlockTag } from "../lib/editorParagraphActions";
 import { dispatchUserEdit } from "../lib/editorFormat";
+import { createLateSpots, type LateSpot } from "../lib/editorLateSpot";
+import { changedSpan } from "../lib/changedSpan";
 import { appendBlock, tickTaskAt, unconvertedTaskAt } from "../lib/editorLateEdits";
 import { INSERT_MEDIA_ACCEPT, splitDroppedFiles } from "../lib/mediaInsert";
 import { PDF_NOTE_ACCEPT } from "../lib/fileIntake";
@@ -42,7 +44,8 @@ type LateInsertHost = {
 
 /** Everything a MarkdownEditor inserts after waiting: pasted, dropped or picked media, a new page or note, a task.
  *  The editor is not remounted per note, so the one invariant here is that each lands in the note it was started
- *  in: in the open text if that note is still shown, else through `editLeftNote`, else nowhere.
+ *  in: in the open text if that note is still shown, else through `editLeftNote`, else nowhere. An insert goes where
+ *  it was asked for (lib/editorLateSpot), however the text changed meanwhile, and takes no typed text with it.
  *
  *  `extension` takes dropped files and follows where a pending link will go; put it in the view. */
 export function useEditorLateInserts({ viewRef, nodeKeyRef, taskWord, host }: {
@@ -64,42 +67,55 @@ export function useEditorLateInserts({ viewRef, nodeKeyRef, taskWord, host }: {
   onImportModuleTagRef.current = host.onImportModuleTag;
   const taskWordRef = useRef(taskWord);
   taskWordRef.current = taskWord;
-  // Where the typed `[[…` of a note being created sits, kept current as the text around it is edited.
-  const pendingLinkSpots = useRef(new Set<{ from: number; to: number }>());
+  const [spots] = useState(() => createLateSpots(viewRef, nodeKeyRef));
   // Filter to actual class tags (those carrying schema_id / Behaviour / Policy);
   // plain label tags don't make sense as entity types.
   // A picker: a hidden tag (D104) is not offered (lib/nodeTags isTagShown).
   const classTagOptions = extractTags.filter((t) => t.schema_id !== null && isTagShown(t) && !isAppliedByAppTag(t) && tagKind(t) !== "system");
 
   /** After an await: the live view when the editor still shows the note the
-   *  insert started in (`startedOn`). Otherwise hand `edit` to that note and
+   *  insert started in (`startedOn`) and is still there. Otherwise hand `edit` to that note and
    *  return null — the result belongs there, not in the note now open. */
   const stillOn = useCallback((startedOn: string | undefined, edit: (body: string) => string): EditorView | null => {
-    if (startedOn === nodeKeyRef.current) return viewRef.current;
+    if (startedOn === nodeKeyRef.current && viewRef.current) return viewRef.current;
     if (startedOn) editLeftNoteRef.current?.(startedOn, edit);
     return null;
   }, [viewRef, nodeKeyRef, editLeftNoteRef]);
 
-  // Upload one image, audio or video file and splice the returned markdown at the live caret. Shared
-  // by the paste handler and the imperative insertMediaFile handle so all file
-  // entry points (paste / drop / file-picker button) take the identical path.
-  const insertMedia = useCallback(async (file: File) => {
-    if (!viewRef.current || viewRef.current.state.readOnly) return;
-    const startedOn = nodeKeyRef.current;
-    const snippet = await onMediaInsertRef.current(file);
-    if (!snippet) return;
-    const view = stillOn(startedOn, (body) => appendBlock(body, snippet));
-    if (!view) return;
-    const pos = view.state.selection.main.head;
-    dispatchUserEdit(view, {
-      changes: { from: pos, insert: snippet },
-      selection: { anchor: pos + snippet.length },
-    });
-    view.focus();
-  }, [stillOn, viewRef, nodeKeyRef, onMediaInsertRef]);
+  /** Put `text` where it was asked for. If that place is lost, it still belongs to that note: at its end.
+   *  True when it went into the text now shown. */
+  const land = useCallback((spot: LateSpot, text: string): boolean => {
+    if (spot.write(text) === "written") return true;
+    const view = stillOn(spot.note, (body) => appendBlock(body, text));
+    if (!view) return false;
+    const doc = view.state.doc.toString();
+    dispatchUserEdit(view, { changes: changedSpan(doc, appendBlock(doc, text)) });
+    return true;
+  }, [stillOn]);
 
-  /** Pasted files. Each lands where the caret is, in order, so the person can keep typing after the last. */
-  const pasteMedia = useCallback((media: File[]) => { void (async () => { for (const f of media) await insertMedia(f); })(); }, [insertMedia]);
+  /** Upload image, audio or video files and insert their markdown, in order, at `at` (the caret when not given).
+   *  Paste, drop, the picker and the imperative insertMediaFile handle all take this path.
+   *  True when something went into the text and that note is still the one shown: only then may the caller take
+   *  the focus, or what is being typed elsewhere would land in this editor. */
+  const insertFiles = useCallback(async (files: File[], at?: number): Promise<boolean> => {
+    const view = viewRef.current;
+    if (!view || view.state.readOnly) return false;
+    const spot = spots.hold(at ?? view.state.selection.main.head);
+    let landed = false;
+    try {
+      for (const file of files) {
+        const snippet = await onMediaInsertRef.current(file);
+        if (snippet && land(spot, snippet)) landed = true;
+      }
+    } finally { spot.release(); }
+    return landed && nodeKeyRef.current === spot.note;
+  }, [spots, land, viewRef, nodeKeyRef, onMediaInsertRef]);
+
+  const insertAndFocus = useCallback(async (files: File[]) => {
+    if (await insertFiles(files)) viewRef.current?.focus();
+  }, [insertFiles, viewRef]);
+  const insertMedia = useCallback((file: File) => insertAndFocus([file]), [insertAndFocus]);
+  const pasteMedia = useCallback((media: File[]) => { void insertAndFocus(media); }, [insertAndFocus]);
 
   /** The picker opens from the click (a user gesture iOS accepts). */
   const pickAndInsertMedia = useCallback(() => { void pickFile(INSERT_MEDIA_ACCEPT).then((file) => file && insertMedia(file)); }, [insertMedia]);
@@ -151,32 +167,19 @@ export function useEditorLateInserts({ viewRef, nodeKeyRef, taskWord, host }: {
       // Reuse the extract/create path: mint the node, then replace the `[[query`
       // trigger with a resolved [[title]] wikilink (the server may disambiguate).
       // The link only goes in while this is still the note it was started in and the typed trigger text
-      // is still exactly where it was; otherwise the note is made and the person is told, the text is left.
-      const startedOn = nodeKeyRef.current;
-      const spot = { from: next.triggerStart, to: Math.max(next.triggerStart, view.state.selection.main.head) };
-      const typed = view.state.sliceDoc(spot.from, spot.to);
-      pendingLinkSpots.current.add(spot);
+      // is still as it was; otherwise the note is made and the person is told, the text is left.
+      const spot = spots.hold(next.triggerStart, Math.max(next.triggerStart, view.state.selection.main.head));
       void (async () => {
-        let created: Awaited<ReturnType<typeof onExtract>> = null;
-        try { created = await onExtract(next.title, classTagOptions[0].id); } finally { pendingLinkSpots.current.delete(spot); }
-        const v = viewRef.current;
-        const sameNote = nodeKeyRef.current === startedOn;
-        if (created) {
-          const link = `[[${created.title}]]`;
-          const { from, to } = spot;
-          if (v && sameNote && to <= v.state.doc.length && v.state.sliceDoc(from, to) === typed) {
-            const caretAtEnd = v.state.selection.main.head === to;
-            v.dispatch({
-              changes: { from, to, insert: link },
-              ...(caretAtEnd ? { selection: { anchor: from + link.length } } : {}),
-            });
-          } else {
+        try {
+          const created = await onExtract(next.title, classTagOptions[0].id);
+          const sameNote = nodeKeyRef.current === spot.note;
+          if (created && spot.write(`[[${created.title}]]`) !== "written") {
             addToast(sameNote
               ? t("The new note was created, but its link was not added because the text changed meanwhile.")
               : t("The new note was created, but its link was not added because you opened another note."), "info");
           }
-        }
-        if (v && sameNote) v.focus();
+          if (sameNote) viewRef.current?.focus();
+        } finally { spot.release(); }
       })();
       return;
     }
@@ -197,15 +200,14 @@ export function useEditorLateInserts({ viewRef, nodeKeyRef, taskWord, host }: {
       return;
     }
     if (next?.kind === "import-module") {
-      // Write the tag name over the trigger once the function is on (the caret
-      // may have moved; a different note opened meanwhile gets nothing).
-      const startedOn = nodeKeyRef.current;
+      // Write the tag name over the typed query once the function is on. What was typed meanwhile stays; a query
+      // that was itself edited is left alone, and a different note opened meanwhile gets nothing.
+      const spot = spots.hold(next.triggerStart, view.state.selection.main.head);
       void (async () => {
-        const name = await onImportModuleTagRef.current?.(next.moduleId, next.name) ?? null;
-        const v = viewRef.current;
-        if (!v || !name || nodeKeyRef.current !== startedOn) return;
-        writeBlockTagName(v, next.triggerStart, name);
-        v.focus();
+        try {
+          const name = await onImportModuleTagRef.current?.(next.moduleId, next.name) ?? null;
+          if (name && spot.write((state, to) => blockTagText(state.doc, to, name)) === "written") viewRef.current?.focus();
+        } finally { spot.release(); }
       })();
       return;
     }
@@ -216,39 +218,28 @@ export function useEditorLateInserts({ viewRef, nodeKeyRef, taskWord, host }: {
       return;
     }
     if (next?.kind === "insert") {
-      // Insert at the trigger once the file is picked or the page exists (the
-      // caret may have moved meanwhile, or the note may have changed).
-      const startedOn = nodeKeyRef.current;
-      const insertAt = (text: string) => {
-        const v = stillOn(startedOn, (body) => appendBlock(body, text));
-        if (!v) return;
-        const from = Math.min(next.at, v.state.doc.length);
-        dispatchUserEdit(v, { changes: { from, insert: text }, selection: { anchor: from + text.length } });
-      };
+      // Insert at the trigger once the file is picked or the page exists.
+      const spot = spots.hold(next.at);
       void (async () => {
-        if (next.insert === "media") {
-          const file = await pickFile(INSERT_MEDIA_ACCEPT);
-          const snippet = file ? await onMediaInsertRef.current(file) : null;
-          if (snippet) insertAt(snippet);
-          return;
-        }
-        const file = next.insert === "pdf" ? await pickFile(PDF_NOTE_ACCEPT) : undefined;
-        if (next.insert === "pdf" && !file) return;
-        const title = await onInsertPageRef.current?.(next.insert, file ?? undefined);
-        if (title) insertAt(`[[${title}]]`);
+        try {
+          if (next.insert === "media") {
+            const file = await pickFile(INSERT_MEDIA_ACCEPT);
+            const snippet = file ? await onMediaInsertRef.current(file) : null;
+            if (snippet) land(spot, snippet);
+            return;
+          }
+          const file = next.insert === "pdf" ? await pickFile(PDF_NOTE_ACCEPT) : undefined;
+          if (next.insert === "pdf" && !file) return;
+          const title = await onInsertPageRef.current?.(next.insert, file ?? undefined);
+          if (title) land(spot, `[[${title}]]`);
+        } finally { spot.release(); }
       })();
     }
     view.focus();
-  }, [onExtract, classTagOptions, stillOn, t, viewRef, nodeKeyRef, onMediaInsertRef, onInsertPageRef]);
+  }, [onExtract, classTagOptions, spots, land, stillOn, t, viewRef, nodeKeyRef, onMediaInsertRef, onInsertPageRef]);
 
   const [extension] = useState<Extension>(() => [
-    EditorView.updateListener.of((update) => {
-      if (!update.docChanged) return;
-      for (const spot of pendingLinkSpots.current) {
-        spot.from = update.changes.mapPos(spot.from, 1);
-        spot.to = Math.max(spot.from, update.changes.mapPos(spot.to, -1));
-      }
-    }),
+    spots.extension,
     EditorView.domEventHandlers({
       // A file over the editor is ours to take or refuse, never the browser's to open: without a
       // dragover default prevented it would navigate away (a read-only editor is not editable, so it
@@ -270,28 +261,7 @@ export function useEditorLateInserts({ viewRef, nodeKeyRef, taskWord, host }: {
         // Drop position translates from page coords to a doc offset, so
         // the image lands where the cursor dropped — not at the end.
         const dropPos = view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? view.state.selection.main.head;
-        if (media.length > 0) {
-          const startedOn = nodeKeyRef.current;
-          void (async () => {
-            let cursor = dropPos;
-            for (const f of media) {
-              const snippet = await onMediaInsertRef.current(f);
-              if (!snippet) continue;
-              const view = stillOn(startedOn, (body) => appendBlock(body, snippet));
-              if (!view) continue;
-              // The upload await can let an autosave value-sync shrink the
-              // doc, so the captured absolute `cursor` may now exceed doc
-              // length → RangeError (the rest of the images silently dropped).
-              // Clamp to the live doc before each insert.
-              const from = Math.min(cursor, view.state.doc.length);
-              dispatchUserEdit(view, {
-                changes: { from, insert: snippet },
-                selection: { anchor: from + snippet.length },
-              });
-              cursor = from + snippet.length;
-            }
-          })();
-        }
+        if (media.length > 0) void insertFiles(media, dropPos);
         if (rest.length > 0) onUnsupportedDropRef.current?.(rest);
         return true;
       },

@@ -3,7 +3,7 @@
 // The frontend's answer surface (AiAnswer) draws all of these; a form added here must be drawn there.
 //
 // The ```explainer text is added only where the workspace has the `explainers` module on (the block is plain code
-// otherwise), and not to a slide outline (slides show the source). Its words are those of the frontend's
+// otherwise; the answer then says where to turn it on), and not to a slide outline (slides show the source). Its words are those of the frontend's
 // lib/explainer/prelude.ts, and frontend test/explainerPrompt.test.ts runs the example and compares the two.
 
 export const ANSWER_FORMS =
@@ -11,8 +11,9 @@ export const ANSWER_FORMS =
   "plain words when a sentence or two says it. Keep citations and [[links]] outside diagrams and code.\n" +
   "- a process or how things relate: a ```mermaid diagram (quote a label that holds punctuation: A[\"f(x)\"])\n" +
   "- an algorithm or anything that changes step by step: a steps block the reader pages through, with an outer fence of " +
-  "FOUR backticks and one `## ` heading per step:\n" +
-  "````steps\n## Start\n```py\ntotal = 0\n```\n## Add 3\n```py\ntotal = 3\n```\n````\n" +
+  "FOUR backticks and one `## ` heading per step. Each step shows the state at that moment as a picture (a small " +
+  "mermaid diagram), with words or code beside it; only words or code when there is nothing to see:\n" +
+  "````steps\n## Start\n```mermaid\nflowchart LR\n  a[3] --> b[8]\n```\n## Insert 5\n```mermaid\nflowchart LR\n  a[3] --> n[5] --> b[8]\n```\n````\n" +
   "- several items compared on several points: a table\n" +
   "- a formula: $…$ in a sentence, $$ on lines of their own around a larger one\n" +
   "- a warning or the one key point: a callout, `> [!warning]` or `> [!tip]`\n" +
@@ -29,5 +30,10 @@ const EXPLAINER_FORM =
   "```explainer\nconst n = slider(\"n\", 1, 10, 3);\ncanvas(200, 40);\n" +
   "for (let i = 0; i < n; i++) rect(10 + i * 18, 10, 14, 14, { fill: \"accent\" });\nsay(\"n = \" + n);\n```";
 
-/** The forms an answer may use in a workspace, with or without interactive explainers. */
-export const answerForms = (explainers: boolean): string => (explainers ? ANSWER_FORMS + EXPLAINER_FORM : ANSWER_FORMS);
+const EXPLAINER_OFF =
+  "\n- when the person asks for something interactive (to play with, drag or simulate): interactive explainers are off here. " +
+  "Say so first, and that an admin turns them on in Settings › Features › Interactive explainers (設定 › 功能 › 互動講解，要由管理員打開); " +
+  "then give the closest steps block or diagram, not called interactive.";
+
+/** The forms an answer may use in a workspace, with interactive explainers on or off. */
+export const answerForms = (explainers: boolean): string => ANSWER_FORMS + (explainers ? EXPLAINER_FORM : EXPLAINER_OFF);

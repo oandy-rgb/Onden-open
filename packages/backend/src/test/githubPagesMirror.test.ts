@@ -64,6 +64,24 @@ describe("mirrorToBranch", () => {
     expect(log.uploaded).toEqual(["<html>"]);
   });
 
+  it("leaves off a media file the host calls too large, but a refused page still fails the push", async () => {
+    const { git, log } = fakeGitHub(null);
+    const create = git.createBlob;
+    git.createBlob = async (p) => {
+      if (Buffer.from(p.content, "base64").length > 8) throw Object.assign(new Error("Sorry, your input was too large to process."), { status: 422 });
+      return create(p);
+    };
+    const files = [{ path: "index.html", content: "<a>" }, { path: "media/big.pdf", content: Buffer.alloc(9) }];
+    const left: string[] = [];
+    await mirrorToBranch(git, target, files, "Publish", (rest, ids) => { left.push(...ids); return rest.map((f) => ({ ...f, content: "<b>" })); });
+    expect(left).toEqual(["big.pdf"]);
+    expect(log.tree.map((e) => e.path)).toEqual(["index.html"]);
+    expect(log.uploaded).toEqual(["<b>"]);
+
+    await expect(mirrorToBranch(git, target, [{ path: "index.html", content: "x".repeat(9) }], "Publish", (rest) => [...rest]))
+      .rejects.toThrow("too large");
+  });
+
   it("gitBlobSha matches git's blob id", () => {
     // `printf 'hello\n' | git hash-object --stdin`
     expect(gitBlobSha("hello\n")).toBe("ce013625030ba8dba906f756967f9e9ca394464a");

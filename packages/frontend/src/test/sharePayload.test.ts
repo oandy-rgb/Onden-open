@@ -44,6 +44,34 @@ describe("findUrl", () => {
   });
 });
 
+describe("where a shared address ends", () => {
+  const wiki = "https://en.wikipedia.org/wiki/Mercury_(planet)";
+
+  it("keeps a closing bracket the address opened, in the url field and in the text", () => {
+    expect(parseSharePayload({ url: wiki })).toMatchObject({ url: wiki, draft: wiki, bookmarkUrl: wiki });
+    expect(parseSharePayload({ text: wiki })).toMatchObject({ url: wiki, draft: wiki, bookmarkUrl: wiki });
+    expect(findUrl(`(see ${wiki}).`)).toBe(wiki);
+    expect(findUrl("[1](https://example.com/a)]")).toBe("https://example.com/a");
+    expect(findUrl("https://example.com/a[0]")).toBe("https://example.com/a[0]");
+  });
+
+  it("stops at Chinese punctuation, and keeps the words after it", () => {
+    for (const after of ["，很好看", "。很好看", "！很好看", "？很好看", "；很好看", "：很好看", "、很好看", "（備註）", "「好」", "“好”", "…很好看"]) {
+      expect(findUrl(`看這篇https://example.com/a${after}`), after).toBe("https://example.com/a");
+    }
+    const share = parseSharePayload({ text: "看這篇https://example.com/a，很好看" });
+    expect(share.url).toBe("https://example.com/a");
+    expect(share.draft).toContain("很好看");
+    expect(share.bookmarkUrl).toBeNull();
+  });
+
+  it("keeps Chinese letters in a path, and takes a url field that is one address as it is", () => {
+    expect(findUrl("https://zh.wikipedia.org/wiki/々〇中文")).toBe("https://zh.wikipedia.org/wiki/々〇中文");
+    const odd = "https://example.com/標題：副標（上）";
+    expect(parseSharePayload({ url: odd }).url).toBe(odd);
+  });
+});
+
 describe("parseSharePayload", () => {
   it("a shared link: its title on the first line, then the URL", () => {
     expect(parseSharePayload({ title: "A page", url: "https://example.com/p" }))

@@ -112,7 +112,7 @@ const SETTINGS_BEFORE = [
   "handwriting.finger|enum||toolbar",
   "handwriting.pen|enum||draws",
   "handwriting.sticker_list|custom||",
-  "home.landing|enum||today",
+  "home.landing|enum||resume",
   "language.app|enum||system",
   "modules.calendars|custom||",
   "modules.library|custom||",

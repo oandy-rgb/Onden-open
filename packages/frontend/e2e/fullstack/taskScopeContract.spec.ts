@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { test, expect, type APIRequestContext } from "@playwright/test";
-import { ready, createSpace, defaultSpaceId, BASE, H } from "./helpers";
+import { ready, createSpace, defaultSpaceId, BASE, H, openTodo } from "./helpers";
 
 const headers = H.headers;
 
@@ -48,8 +48,8 @@ for (const width of [1280, 390, 320]) {
       await expect(page.locator(".membership-gate")).toHaveCount(0);
       // Tasks page since 2026-12-08: a task with no date is in 「待辦」 › 隨時 (the calendar's left column on
       // a computer, the block under the day on a phone); its box is the row's role=checkbox button.
-      const todo = page.getByRole("region", { name: "To do", exact: true });
-      await expect(todo).toBeVisible();
+      // On a phone the block is a folded drawer: openTodo unfolds it.
+      const todo = await openTodo(page);
       const row = page.locator(".tk-row", { hasText: title });
       await expect(row).toBeVisible();
       // A real task PATCH must be allowed by the host's space, not the #task tag.
@@ -87,8 +87,9 @@ for (const width of [1280, 390, 320]) {
       // the loaded calendar and 「待辦」's confirmed empty count before checking absence.
       await expect(page.locator(".tasks-mode")).toBeVisible();
       await expect(todo).toBeVisible();
-      const todoHeader = width === 1280 ? page.getByRole("tab", { name: /^To do\b/, selected: true }) : todo.locator(".cal-todo-bar");
-      await expect(todoHeader.locator(".tasks-mode-count")).toHaveText("0");
+      // On a phone the drawer may come back folded or open; its count is in whichever heading is drawn.
+      const todoHeader = width === 1280 ? page.getByRole("tab", { name: /^To do\b/, selected: true }) : todo;
+      await expect(todoHeader.locator(".tasks-mode-count").filter({ visible: true }).first()).toHaveText("0");
       await expect(page.locator(".membership-gate")).toHaveCount(0);
       await expect(row).toHaveCount(0);
       expect(automaticCreates, "revocation must not seed example notes in a filtered empty workspace").toEqual([]);

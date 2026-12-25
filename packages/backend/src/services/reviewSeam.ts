@@ -1,6 +1,7 @@
 // What core asks of the review module (modules/review/seam.ts installs it):
 // carry a card's schedule and reference from one place to another when its text moves
-// (block ↔ child note, services/blockChildNote.ts), and know the word that makes a
+// (block ↔ child note, services/blockChildNote.ts), count the notes a person has review
+// progress on (services/exportLeftOut.ts), and know the word that makes a
 // paragraph a card (services/blockNodes.ts). Core never imports a
 // module (modules/README.md); with the module not loaded nothing is copied and
 // the schedules stay where they were.
@@ -26,6 +27,9 @@ export type ReviewSeam = {
    *  reviewed last where `to` already has one. The source is left as it is, so
    *  undoing the move finds it. */
   copyProgress(workspaceId: string, from: ReviewTarget, to: ReviewTarget): Promise<void>;
+  /** How many notes `actor` can read hold review progress of theirs, on the note itself or a paragraph of it (card or retired
+   *  card). Read by the person the actor reads for. */
+  reviewedNotes(workspaceId: string, actor: ActorCtx): Promise<number>;
 };
 
 let seam: ReviewSeam | null = null;

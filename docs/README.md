@@ -79,6 +79,7 @@
 | [proposals/phone-pglite-node-2026-11-30.md](architecture/proposals/phone-pglite-node-2026-11-30.md) | 手機與平板改成 PGlite 節點、之後手機與平板不再走 sql.js 鏡像：為什麼、平板量測、三個硬問題、順序與關卡（提案，待業主定） |
 | [proposals/encrypted-personal-space-reserve-2026-12-03.md](architecture/proposals/encrypted-personal-space-reserve-2026-12-03.md) | 同步格式先替「加密的個人空間」留位置：空間的封裝標記、外層的每空間宣告、密文信封（今天一律拒收）、會失去的功能、金鑰設計、分批與要擁有者決定的題目（提案，只寫文件） |
 | [proposals/board-edge-routing-2026-11-30.md](architecture/proposals/board-edge-routing-2026-11-30.md) | 白板隨手擺放的卡片也能避開卡片的直角連線：自寫稀疏網格找路、路線不存、先做接點錯開（提案） |
+| [proposals/save-on-a-conflict-view-2026-12-25.md](architecture/proposals/save-on-a-conflict-view-2026-12-25.md) | 在衝突畫面上存檔時修改紀錄要記什麼：三種做法的量測、推薦、第一張產品 PR 的規格（提案，只寫文件） |
 
 ## docs/decisions：產品決定
 

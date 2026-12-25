@@ -12,8 +12,10 @@ import ShellDialog from "./ShellDialog";
 import "./EmbedEditSheet.css";
 import { Button, Pressable, TextArea } from "./ui";
 
+type EmbedEditable = NonNullable<ReturnType<typeof embedEditable>>;
+
 /** What `target` of note `noteId` shows in `markdown`, as one editable text: a block is found by the note's anchors, which are read against that very text. */
-const editableOf = (markdown: string, target: { blockId?: string | null; heading?: string | null }, noteId: string) =>
+const editableOf = (markdown: string, target: { blockId?: string | null; heading?: string | null }, noteId: string): EmbedEditable | null =>
   embedEditable(markdown, target, anchorSpansOf(noteId, markdown));
 
 type Props = {
@@ -56,8 +58,7 @@ export default function EmbedEditSheet({ embed, hostNodeId, canEdit, onOpenSourc
     if (!source?.ok) return null;
     const whole = drafts.read(embed.node.id)?.markdown ?? source.markdown;
     const target = embed.kind === "block" ? { blockId: embed.blockId, heading: null } : { blockId: null, heading: embed.heading };
-    const editable = editableOf(whole, target, embed.node.id);
-    return editable && { whole, target, text: editable.text };
+    return editableOf(whole, target, embed.node.id);
   }, [source, embed]);
 
   const title = source?.ok ? embed.node.title || embed.label : "";
@@ -105,32 +106,44 @@ export default function EmbedEditSheet({ embed, hostNodeId, canEdit, onOpenSourc
   );
 }
 
-type Opened = { whole: string; target: { blockId: string | null; heading: string | null }; text: string };
-
 function SheetEditor({ ref, nodeId, hostNodeId, opened, canEdit, onRevealSyntax, onExpand }: {
   ref: React.Ref<{ flush: () => Promise<boolean> }>;
-  nodeId: string; hostNodeId: string | null; opened: Opened; canEdit: boolean; onRevealSyntax?: () => void;
+  nodeId: string; hostNodeId: string | null; opened: EmbedEditable; canEdit: boolean; onRevealSyntax?: () => void;
   onExpand?: Props["onExpand"];
 }) {
   const t = useT();
-  // The whole source each sent text was built on, keyed by the part's text:
-  // the hook names the part it sent from (`base`), a refused send hands that
-  // name back, and the next send then builds on the same whole.
-  const wholes = useRef(new Map([[opened.text, opened.whole]]));
+  // The part each sent text left behind, keyed by that text: the hook names what
+  // it sent from (`base`), a refused send hands that name back, and the next send
+  // then builds on the same note text.
+  const parts = useRef(new Map([[opened.text, opened]]));
+  // What the box shows once nothing is unsent: the last text the note took.
+  const [shown, setShown] = useState(opened.text);
   const save: SaveCardBody = async (_id, text, { keepalive, base }) => {
-    const before = wholes.current.get(base) ?? opened.whole;
-    const whole = editableOf(before, opened.target, nodeId)?.apply(text) ?? before;
-    if (whole === before) return;
-    if (nodeId === hostNodeId) {
-      // The open note's own draft: its autosave sends it (drafts.editText).
-      const done = await drafts.editText(nodeId, (current) => editableOf(current, opened.target, nodeId)?.apply(text) ?? current);
-      if (done !== "applied") throw new Error("embed edit not applied");
-    } else {
-      await drafts.saveBody(nodeId, whole, before, { keepalive });
+    // An emptied part writes nothing, so the box goes back to what the note holds.
+    if (!text.trim()) return;
+    const before = parts.current.get(base) ?? opened;
+    const after = before.apply(text);
+    // Held before the send: typing on may send the next save before this one answers.
+    parts.current.set(text, after);
+    if (after.markdown !== before.markdown) {
+      if (nodeId === hostNodeId) {
+        // The open note's own draft: its autosave sends it (drafts.editText).
+        let lost = false;
+        const done = await drafts.editText(nodeId, (current) => {
+          const found = before.foundIn(current)?.apply(text);
+          lost = !found;
+          if (!found) return current;
+          parts.current.set(text, found);
+          return found.markdown;
+        });
+        if (done !== "applied" || lost) throw new Error("embed edit not applied");
+      } else {
+        await drafts.saveBody(nodeId, after.markdown, before.markdown, { keepalive });
+      }
     }
-    wholes.current.set(text, whole);
+    setShown(text);
   };
-  const draft = useCardDraft(nodeId, opened.text, save);
+  const draft = useCardDraft(nodeId, shown, save);
   const flushRef = useRef(draft.flush);
   flushRef.current = draft.flush;
   useImperativeHandle(ref, () => ({ flush: () => flushRef.current() }), []);

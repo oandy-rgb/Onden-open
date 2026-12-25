@@ -115,7 +115,7 @@ export default function PublishPreviewDialog({ pending, publishing, online, lang
 
   // What else this publish applies when no note changed: said instead of a bare "nothing changed" above long lists.
   const checksFollow = pictures.length > 0 || preview.private_links.length > 0 || refs.length > 0 || leftOut.length > 0
-    || preview.blocked_media.length > 0 || (preview.new_media ?? []).length > 0 || (preview.large_videos ?? []).length > 0;
+    || preview.blocked_media.length > 0 || (preview.new_media ?? []).length > 0 || (preview.large_files ?? []).length > 0;
 
   if (showSite) {
     return (
@@ -222,13 +222,13 @@ export default function PublishPreviewDialog({ pending, publishing, online, lang
         </Fold>
       )}
 
-      {(preview.large_videos ?? []).length > 0 && (
-        <Fold title={t("Videos too large for the copy ({n})", { n: preview.large_videos!.length })}>
+      {(preview.large_files ?? []).length > 0 && (
+        <Fold title={t("Files too large for the copy ({n})", { n: preview.large_files!.length })}>
           <p className="publish-review-note">{t("On a copy hosted elsewhere they become a link back here.")}</p>
           <ul className="publish-review-list">
-            {preview.large_videos!.map((v) => (
+            {preview.large_files!.map((v) => (
               <li key={v.filename}>
-                {t("{name} ({size} MB)", { name: v.node_ids.length > 0 ? v.node_ids.map(titleOf).join("、") : t("Video"), size: v.size_mb })}
+                {t("{name} ({size} MB)", { name: v.node_ids.length > 0 ? v.node_ids.map(titleOf).join("、") : t("File"), size: v.size_mb })}
               </li>
             ))}
           </ul>

@@ -10,20 +10,19 @@
 import type { AgentSession } from "../../agentSessionStore.js";
 import { renderSessionPrompt } from "../../agentSessionPrompt.js";
 import { MAX_OUTPUT_TOKENS } from "./limits.js";
-import { beginLive, pushPreview } from "./liveRun.js";
+import { pushPreview } from "./liveRun.js";
 import { prepareApiRun, Stop } from "./prepare.js";
 import { finalText, promptTurns } from "./turns.js";
 import { recordUsage } from "./usage.js";
 
-export async function runSelectionAction(session: AgentSession): Promise<string> {
+export async function runSelectionAction(session: AgentSession, signal: AbortSignal): Promise<string> {
   const { model, actor, client, prices } = await prepareApiRun(session);
   const rendered = await renderSessionPrompt(session, actor).catch(() => { throw new Stop("cannot_read_note"); });
 
-  const abort = beginLive(session.id);
   const result = await client.turn({
     model, system: rendered.system, maxOutputTokens: MAX_OUTPUT_TOKENS, tools: [], webSearch: false,
     turns: promptTurns(rendered.messages),
-  }, { signal: abort.signal, onText: (delta) => pushPreview(session.id, delta) });
+  }, { signal, onText: (delta) => pushPreview(session.id, delta) });
   await recordUsage(session, prices, result.usage);
   return finalText(result);
 }

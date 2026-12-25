@@ -20,10 +20,10 @@ export async function sendHere<T>(request: WriteRequest, idemKey: string): Promi
   try {
     noteLocalWrite();
     // Read now, after the saves before it in the lane were answered: a refusal among them changes its base.
-    const sent = withoutRefusedBase(request);
+    const sent = withoutRefusedBase({ ...request, idemKey });
     const value = await sendWithDeadline<T>(request.path, { ...request.init, method: request.method, body: sent.body ?? undefined, headers });
     noteLocalWrite();
-    await settleAcceptedSave(request, value);
+    await settleAcceptedSave({ ...request, idemKey }, value);
     return { status: "accepted", value, where: "thisDevice" };
   } catch (error) {
     const kind = classifyWriteFailure(error);

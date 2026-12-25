@@ -94,8 +94,8 @@ function ModuleImportDialog({ request, onDone, declaration }: DialogProps & { de
   const confirmRef = useRef<HTMLButtonElement>(null);
   const mod = MODULES.find((m) => m.id === request.moduleId);
   if (!mod || !declaration) return null;
-  const { title, description, moduleTag } = mod.library;
-  const { confirm, manifest } = declaration;
+  const { title, moduleTag } = mod.library;
+  const { description, confirm, manifest } = declaration;
   const name = t(title);
   const destination = moduleNavDestinationId(mod.id);
   // An edited nav starts the page in 「更多」 (a page nobody uses yet stays out

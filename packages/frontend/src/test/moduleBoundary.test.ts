@@ -1,4 +1,5 @@
-// The shell reaches modules only through modules/index.ts, so deleting a
+// The shell reaches modules only through modules/index.ts (and modules/manifests.ts, the same
+// registry's words, kept apart so the boot JS does not carry them), so deleting a
 // module directory and its registry line removes the feature whole. A core
 // file that imports a module's own file (modules/rss/…) breaks that.
 import { describe, expect, it } from "vitest";
@@ -23,7 +24,7 @@ describe("module boundary", () => {
     const offenders = sourceFiles(src).flatMap((file) => {
       const text = readFileSync(file, "utf8");
       const imports = [...text.matchAll(/(?:from\s+|import\()\s*["']([^"']+)["']/g)].map((m) => m[1]);
-      return imports.filter((spec) => /(^|\/)modules\/[^/]+/.test(spec)).map((spec) => `${relative(src, file)} → ${spec}`);
+      return imports.filter((spec) => /(^|\/)modules\/(?!manifests$)[^/]+/.test(spec)).map((spec) => `${relative(src, file)} → ${spec}`);
     });
     expect(offenders).toEqual([]);
   });

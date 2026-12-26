@@ -8,6 +8,7 @@
 //
 // Also here: EventSource, rebuilt on the same bridge, because /api/events/stream is a fetch that never ends.
 
+import { localCopy } from "./data";
 import { BROWSER_APP_DB_PREFIX } from "@onden/markdown/contract";
 import { BROUGHT_FILE_DB } from "./broughtFile";
 import { BROWSER_APP_CLEAR_SAMPLES_PATH, BROWSER_APP_STATE_PATH, type BrowserAppState } from "@onden/markdown";
@@ -192,6 +193,7 @@ export async function removeSampleNotes(): Promise<boolean> {
 
 /** Delete the page's own databases (the offline mirror of the notes), so that nothing of the erased notes is shown again. */
 export async function deletePageDatabases(): Promise<void> {
+  localCopy.endBeforeErase();
   for (const db of (await indexedDB.databases?.()) ?? []) {
     // not the page's: the worker's copies of the notes, and a file brought from another device, read after the page loads again
     if (db.name && !db.name.startsWith(BROWSER_APP_DB_PREFIX) && db.name !== BROUGHT_FILE_DB) indexedDB.deleteDatabase(db.name);

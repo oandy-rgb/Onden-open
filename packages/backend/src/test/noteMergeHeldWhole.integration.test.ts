@@ -1,4 +1,4 @@
-// What a save over two versions records as held (services/bodyLineage.ts watchHeldVersions) while one of them is left standing: the screen can carry the other
+// What a save over two versions records as held (services/bodyLineage.ts watchHeldVersions) while one of them is left standing, marked incomplete: the screen can carry the other
 // side's deletion, or a line it added that reads like one already there, and parents cannot say "part of that version". Recorded as whole, a later view merged
 // from the record loses a paragraph put back, or shows a changed line twice. Real write routes and change bundles, each node a database of its own.
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -75,12 +75,14 @@ async function parted(h: History): Promise<{ peers: [Peer, Peer]; id: string }> 
   return { peers: [a, b], id };
 }
 const count = (text: string, line: string) => text.split("\n").filter((l) => l === line).length;
-/** The record of the newest version of the note's body on `p`. */
-const lastRecord = (p: Peer, id: string) => on(p, async () => (await q<{ by: string; n: number }>(
-  `SELECT e.parent_by AS by, cardinality(e.parent_keys) AS n FROM note_body_edits e JOIN note_versions v ON v.note_id = e.note_id AND v.version_key = e.version_key AND v.unit = 'body'
-    WHERE e.note_id = $1 ORDER BY v.clock_wall DESC, v.clock_counter DESC LIMIT 1`, [id])).rows[0]!);
+/** The entry of note_body_edits.parent_keys that says a record is incomplete (spine/bodyParents.ts). */
+const INCOMPLETE_HOLD = `b:${"0".repeat(64)}`;
+/** Whether the record of the newest version of the note's body on `p` says it is incomplete, so no automatic merge believes it. */
+const lastIsIncomplete = (p: Peer, id: string) => on(p, async () => (await q<{ marked: boolean }>(
+  `SELECT $2 = ANY(e.parent_keys) AS marked FROM note_body_edits e JOIN note_versions v ON v.note_id = e.note_id AND v.version_key = e.version_key AND v.unit = 'body'
+    WHERE e.note_id = $1 ORDER BY v.clock_wall DESC, v.clock_counter DESC LIMIT 1`, [id, INCOMPLETE_HOLD])).rows[0]!.marked);
 
-describe.skipIf(!isTestDatabase())("a save that carries part of a version it leaves standing records no parent to be believed", () => {
+describe.skipIf(!isTestDatabase())("a save that carries part of a version it leaves standing records it as incomplete", () => {
   it.each(HISTORIES)("merge on: $name, nothing is lost or doubled", async (h) => {
     const { peers, id } = await parted(h);
     const [a] = peers;
@@ -96,11 +98,11 @@ describe.skipIf(!isTestDatabase())("a save that carries part of a version it lea
     }
   }, 600_000);
 
-  it.each(HISTORIES)("merge off: $name, the save over the conflict records no parent to be believed", async (h) => {
+  it.each(HISTORIES)("merge off: $name, the save over the conflict records an incomplete record", async (h) => {
     merge.on = false;
     const { peers, id } = await parted(h);
     const [a] = peers;
     await savedFrom(a, id, h.saves[0]!);
-    expect(await lastRecord(a, id)).toEqual({ by: "latest", n: 1 });
+    expect(await lastIsIncomplete(a, id)).toBe(true);
   }, 600_000);
 });

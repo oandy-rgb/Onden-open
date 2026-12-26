@@ -1,5 +1,5 @@
-// What the Tasks page's calendar leaves out, chosen in its left column (Google Calendar's 「我的日曆」 checkboxes,
-// 業主 2026-12-13): kinds of things (tasks, classes, focus records, the 到期 row), spaces and subscribed calendars.
+// What the 日程 page's calendar leaves out, chosen in its left column (Google Calendar's 「我的日曆」 checkboxes,
+// 業主 2026-12-13): kinds of things (tasks, classes, focus records, the tasks due), spaces and subscribed calendars.
 // Only what is drawn: nothing is written, no permission changes. Kept on this device (lib/prefs), and one store,
 // so the calendar (modules/daily/day) and 「待辦」 (modules/tasks) read the same choice.
 // Stored as what is hidden, so a new space or calendar shows until it is unticked.

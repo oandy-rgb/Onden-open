@@ -54,6 +54,15 @@ export class InsufficientSpaceError extends Error {
   }
 }
 
+/** 備份裡少了它記著有備的項目（例如資料夾被刪掉）：不能當成還原成功。 */
+export class IncompleteBackupError extends Error {
+  /** @param {string} backupDir */
+  constructor(backupDir) {
+    super(`${backupDir} is not a complete backup`);
+    this.name = "IncompleteBackupError";
+  }
+}
+
 /**
  * 啟動失敗後呼叫者要告訴使用者什麼。kind：
  *   data_newer 資料比程式新（資料沒動）；rolled_back 升級失敗、資料已還原；
@@ -260,24 +269,25 @@ export function pruneBackups(layout, keep = DEFAULT_KEEP) {
   }
 }
 
-/** 刪掉資料庫和 kept 逐位元相同的舊換版備份。版本相同不代表內容相同：兩次失敗之間可能改回舊版又寫了東西。 @param {import("./dataLayout.mjs").DataLayout} layout @param {BackupInfo} kept */
+/** 刪掉和 kept 整份（資料庫、金鑰、設定、內容）逐位元相同的舊換版備份。版本相同不代表內容相同：兩次失敗之間可能改回舊版又寫了東西。 @param {import("./dataLayout.mjs").DataLayout} layout @param {BackupInfo} kept */
 function dropIdenticalBackups(layout, kept) {
   for (const other of listBackups(layout)) {
     if (other.kind !== "update" || other.from !== kept.from || other.dir === kept.dir) continue;
-    if (sameTree(join(other.dir, "pgdata"), join(kept.dir, "pgdata"))) rmSync(other.dir, { recursive: true, force: true });
+    if (sameTree(other.dir, kept.dir, ["meta.json"])) rmSync(other.dir, { recursive: true, force: true });
   }
 }
 
-/** 兩棵樹的名稱與檔案內容是否完全相同。 @param {string} a @param {string} b @returns {boolean} */
-function sameTree(a, b) {
+/** 兩棵樹的名稱與檔案內容是否完全相同；skip：頂層不比的名稱。同一個檔案的兩個硬連結（上傳檔）不用讀。 @param {string} a @param {string} b @param {string[]} [skip] @returns {boolean} */
+function sameTree(a, b, skip = []) {
   const [left, right] = [lstatSync(a), lstatSync(b)];
   if (left.isDirectory()) {
     if (!right.isDirectory()) return false;
-    const names = readdirSync(a);
-    return names.length === readdirSync(b).length && names.every((name) => existsSync(join(b, name)) && sameTree(join(a, name), join(b, name)));
+    const names = readdirSync(a).filter((name) => !skip.includes(name));
+    return names.length === readdirSync(b).filter((name) => !skip.includes(name)).length && names.every((name) => existsSync(join(b, name)) && sameTree(join(a, name), join(b, name)));
   }
   if (left.isSymbolicLink()) return right.isSymbolicLink() && readlinkSync(a) === readlinkSync(b);
-  return right.isFile() && left.size === right.size && readFileSync(a).equals(readFileSync(b));
+  if (!right.isFile() || left.size !== right.size) return false;
+  return (left.ino === right.ino && left.dev === right.dev) || readFileSync(a).equals(readFileSync(b));
 }
 
 // ── 還原 ─────────────────────────────────────────────────────────────────────
@@ -322,9 +332,17 @@ export function clearUpdateMarker(layout) {
   fsyncPath(layout.root);
 }
 
-/** 備份記著「當時不存在」的項目。meta.json 讀不懂就當成沒記：只換回備到的。 @param {string} backupDir @returns {string[]} */
-function absentIn(backupDir) {
-  try { return JSON.parse(readFileSync(join(backupDir, "meta.json"), "utf8"))?.absent ?? []; } catch { return []; }
+/** meta.json 讀不懂就當成什麼都沒記：只換回備到的。 @param {string} backupDir @returns {{ items: string[], absent: string[] }} */
+function recordedIn(backupDir) {
+  try {
+    const meta = JSON.parse(readFileSync(join(backupDir, "meta.json"), "utf8"));
+    return { items: meta?.items ?? [], absent: meta?.absent ?? [] };
+  } catch { return { items: [], absent: [] }; }
+}
+
+/** 完整＝有 meta.json（當時整份複製完並改名），而且它記著有備的項目都還在。 @param {string} backupDir */
+function isComplete(backupDir) {
+  return existsSync(join(backupDir, "meta.json")) && recordedIn(backupDir).items.every((rel) => existsSync(join(backupDir, rel)));
 }
 
 /**
@@ -336,10 +354,10 @@ function absentIn(backupDir) {
  * @param {import("./dataLayout.mjs").DataLayout} layout @param {string} backupDir @param {{ step?: StepHook }} [options]
  */
 export function restoreBackup(layout, backupDir, { step } = {}) {
-  if (!existsSync(join(backupDir, "meta.json"))) throw new Error(`${backupDir} is not a complete backup`);
+  if (!isComplete(backupDir)) throw new IncompleteBackupError(backupDir);
   // 還原後的資料要換節點編號（nodeRenewal.mjs）：在動任何東西之前寫，中途被打斷、之後放棄還原也照樣換。
   markRenewalPending(layout, backupDir);
-  const absent = absentIn(backupDir);
+  const { absent } = recordedIn(backupDir);
   const covered = BACKUP_ITEMS.filter((item) => item.describesData || absent.includes(item.rel) || existsSync(join(backupDir, item.rel)));
   // 上一次被打斷留下的暫存：.restoring 可能是半份、.replaced 是升級到一半的資料，兩者都不是我們要的。
   // 沒有備的項目例外：舊版程式做到一半的還原會把它移到 .replaced，那是唯一的一份，放回原處。
@@ -394,9 +412,6 @@ export function resumeInterruptedUpdate(layout, { step } = {}) {
   return { action: "restored", marker };
 }
 
-/** 標記指到的備份是否完整（有 meta.json＝備份當時整份複製完並改名）。 @param {import("./dataLayout.mjs").DataLayout} layout @param {UpdateMarker} marker */
-const markerBackupComplete = (layout, marker) => existsSync(join(layout.backups, marker.backup, "meta.json"));
-
 /**
  * 啟動的第一件事（讀金鑰、建資料夾都要在它之後，否則會拿到半套的金鑰檔）：補完上次沒做完的更新。
  * 失敗丟 UpdateFailure：restore_failed（標記留著，下次再試）或 backup_missing（備份不見，無法還原）。
@@ -409,7 +424,7 @@ export function recoverFromInterruptedUpdate(layout, { to = "?", step } = {}) {
     marker = readUpdateMarker(layout);
     const stamp = readVersionStamp(layout);
     const upgradeAlreadyDone = marker?.kind === "upgrade" && stamp !== null && stampLabel(stamp) === marker.to;
-    if (marker && !upgradeAlreadyDone && !markerBackupComplete(layout, marker)) {
+    if (marker && !upgradeAlreadyDone && !isComplete(join(layout.backups, marker.backup))) {
       throw new UpdateFailure("backup_missing", {
         from: "?", to, backupDir: join(layout.backups, marker.backup),
         diagnostics: diagnosticsText({ from: "?", to, reason: `update marker (${marker.kind}) points to a missing or incomplete backup: ${marker.backup}`, tail: [] }),
@@ -446,11 +461,12 @@ export function abandonInterruptedUpdate(layout) {
 }
 
 /**
- * 使用者手動還原：另存目前資料（按錯了還能還原回來）→ 寫標記 → 還原 → 清標記。後端必須已停止。
+ * 使用者手動還原：先確認那份備份完整（不完整丟 IncompleteBackupError，什麼都不動）→ 另存目前資料（按錯了還能還原回來）→ 寫標記 → 還原 → 清標記。後端必須已停止。
  * @param {import("./dataLayout.mjs").DataLayout} layout
  * @param {BackupInfo} chosen @param {{ from: string, now?: Date, step?: StepHook }} options
  */
 export function restoreFromBackup(layout, chosen, { from, now, step }) {
+  if (!isComplete(chosen.dir)) throw new IncompleteBackupError(chosen.dir);
   createBackup(layout, { kind: "restore", from, to: chosen.from, now, step });
   writeUpdateMarker(layout, { kind: "restore", backup: chosen.name, to: chosen.from });
   restoreBackup(layout, chosen.dir, { step });

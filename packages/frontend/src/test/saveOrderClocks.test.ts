@@ -101,9 +101,9 @@ describe("a refused save is not the base of the next one, whatever the clocks sa
     expect(stamped!.row).toBe(stamped!.page);
   }, 60_000);
 
-  // The hand-over is its own column: a row written late is placed last in the queue and still says when it was handed
-  // over, also in the next page's copy (the journal carries it).
-  it("a row written late keeps its hand-over apart from its place, across a reload", async () => {
+  // The hand-over is its own column: a row written late takes its place in the queue by it, and both the place and the
+  // stamp are the same in the next page's copy (the journal carries them).
+  it("a row written late keeps its place by hand-over across a reload", async () => {
     w.install();
     const page = await open("A");
     const saveOrder = await import("../lib/saveOrder");
@@ -120,9 +120,9 @@ describe("a refused save is not the base of the next one, whatever the clocks sa
       await next.mods.localDb.initLocalDb();
       return next.mods.localDb.getPendingWrites();
     }), null);
-    expect(rows!.map((row) => row.idem_key)).toEqual(["second-key", "late-key"]);
-    expect(rows![1]!.handed_at).toBe(early);
-    expect(rows![1]!.made_at).toBeGreaterThan(rows![0]!.made_at!);
+    expect(rows!.map((row) => row.idem_key)).toEqual(["late-key", "second-key"]);
+    expect(rows![0]!.handed_at).toBe(early);
+    expect(rows![0]!.made_at).toBeLessThan(rows![1]!.made_at!);
     expect(saveOrder.inSaveOrder(rows!).map((row) => row.idem_key)).toEqual(["late-key", "second-key"]);
   }, 60_000);
 });

@@ -176,10 +176,10 @@ export default function WorkspaceHistoryDeleted({ online, onNotice, detail = NAR
           const text = (
             <>
               <span className="wh-note-titleline">
-                <span className="wh-note-title">{displayTitle(n.title)}</span>
-                {labelFor(n.space_id) && <span className="wh-note-space">{labelFor(n.space_id)}</span>}
+                <span className="wh-note-title phone-list-text">{displayTitle(n.title)}</span>
+                {labelFor(n.space_id) && <span className="wh-note-space phone-small-label">{labelFor(n.space_id)}</span>}
               </span>
-              <span className="wh-note-meta">
+              <span className="wh-note-meta phone-small-label">
                 {t("Deleted {when}", { when: deletedWhen(n.deleted_at) })}
                 {n.under > 0 && ` · ${t("{n} under it", { n: n.under })}`}
               </span>
@@ -190,7 +190,7 @@ export default function WorkspaceHistoryDeleted({ online, onNotice, detail = NAR
             {detail.wide
               ? <Pressable type="button" className="wh-note-text wh-deleted-pick wh-touch" data-row={n.id} aria-current={current === n.id || undefined} onClick={() => setChosen(n.id)}>{text}</Pressable>
               : <span className="wh-note-text">{text}</span>}
-            <span className="wh-deleted-actions">
+            <span className="wh-deleted-actions phone-control-text">
               <Button variant="secondary" size="sm" className="wh-touch" disabled={!online || busy} onClick={() => void rescue(n)}>
                 {t("Bring back")}
               </Button>
@@ -246,9 +246,9 @@ export default function WorkspaceHistoryDeleted({ online, onNotice, detail = NAR
               onClick={() => { setBlankOpen((open) => !open); if (detail.wide) setChosen(BLANK_GROUP); }}
             >
               <ChevronRight size={16} aria-hidden="true" className={"wh-chevron" + (blankOpen ? " open" : "")} />
-              <span className="wh-note-title">{t("{n} blank notes", { n: blank.length })}</span>
+              <span className="wh-note-title phone-list-text">{t("{n} blank notes", { n: blank.length })}</span>
             </Pressable>
-            <span className="wh-deleted-actions">
+            <span className="wh-deleted-actions phone-control-text">
               <Button variant="secondary" size="sm" className="wh-touch" disabled={!online || busy} onClick={() => void rescueAllBlank()}>
                 {t("Bring back all")}
               </Button>

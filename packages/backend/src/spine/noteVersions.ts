@@ -43,6 +43,15 @@ type NewVersion = {
   restoredFrom?: string | null;
 };
 
+/** Which of these body contents (by hash) no version of the note holds yet. */
+export async function bodiesWithoutVersion(workspaceId: string, noteId: string, hashes: readonly string[]): Promise<string[]> {
+  if (hashes.length === 0) return [];
+  const held = (await sql<{ h: string }>`SELECT content_hash AS h FROM note_versions
+    WHERE workspace_id = ${workspaceId}::uuid AND note_id = ${noteId}::uuid AND unit = 'body' AND content_hash = ANY(${[...hashes]}::text[])`.execute(db)).rows;
+  const found = new Set(held.map((r) => r.h));
+  return hashes.filter((h) => !found.has(h));
+}
+
 /** Whether this note has a version list: a note, a board or a tag's description, not a system note (migration 220 note_version_in_scope, widened to tags by 231: the one rule).
  *  What the writer mints and what History reads from the version tables (services/history/storedVersions.ts) is exactly these notes. */
 export async function hasVersionList(workspaceId: string, noteId: string): Promise<boolean> {

@@ -419,6 +419,10 @@ export async function resolveOrCreateTagPath(
  * so inside a transaction it sees that transaction's writes and inside a read
  * snapshot it reads the snapshot.
  *
+ * UNION, not UNION ALL: two nodes that each move a tag under the other's leave
+ * a cycle once they exchange, and the walk must end there (each tag once; the
+ * tag itself is then among them).
+ *
  * Not `nodeTree.subtreeIds`: this walk follows class_tag children only, so a
  * legacy row that parents a note under a tag (parentKind.ts) ends the branch,
  * which a post-filter of subtreeIds would not; and nodeTree already imports
@@ -434,7 +438,7 @@ export async function descendantsOf(
        SELECT id FROM content_nodes
         WHERE parent_id = $2 AND workspace_id = $1
           AND ${liveTagNodeSql()}
-       UNION ALL
+       UNION
        SELECT t.id FROM content_nodes t
          JOIN descendants d ON t.parent_id = d.id
         WHERE t.workspace_id = $1

@@ -37,7 +37,7 @@ async function firstSave(n: number, line?: (i: number) => string): Promise<Cost 
     const plainNote = (await call("POST", "/api/nodes", { title: "Plain", markdown: "No tags here.\n", space_id: world.spaceA })).id as string;
     // a node of some size (2,000 notes with their stamps), analyzed, as a node with data is: on a world smaller than the save, every look-up is planned as a scan of a tiny table
     await withRequestDevice(randomUUID(), () => withTransaction(() => withEventTransaction(world.ws, async () => {
-      await stampTransaction(world.ws, world.owner.id);
+      await stampTransaction(world.ws, world.owner.id, { system: false, notAPerson: false });
       await q(`INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown, space_id)
                SELECT $1, 'manual', 'content', 'filler ' || g, 'filler-' || g, 'body ' || g, $2 FROM generate_series(1, 2000) g`, [world.ws, world.spaceA]);
     })));

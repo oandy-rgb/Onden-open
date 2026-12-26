@@ -31,7 +31,7 @@ describe.skipIf(!isTestDb)("a bundle's versions never skip one that commits late
   const call = (method: string, path: string, body?: unknown) => makeCaller(owner)(method, path, body);
   /** The bundle for a receiver that holds `have`, through JSON; the versions it carries as (note, kind, positions). */
   const read = async (have: Have = {}, afterCut?: () => Promise<void>) => {
-    const bundle = bundleOf(JSON.parse(JSON.stringify(await readChangeBundle(owner, WS, have, { afterCut }))));
+    const bundle = bundleOf(JSON.parse(JSON.stringify(await readChangeBundle(owner, WS, have, { afterCut, realign: [], to: null, before: null }))));
     const versions = bundle.history.flatMap((i) => (i.kind === "version" ? [i.version] : []));
     return { bundle, versions };
   };
@@ -84,7 +84,7 @@ describe.skipIf(!isTestDb)("a bundle's versions never skip one that commits late
     let taken!: (n: number) => void;
     const held = new Promise<number>((r) => { taken = r; });
     const writer = withTransaction(() => withEventTransaction(WS, async () => {
-      await stampTransaction(WS, owner.id);
+      await stampTransaction(WS, owner.id, { system: false, notAPerson: false });
       const text = `held number ${randomUUID()}`;
       const hash = createHash("sha256").update(text).digest("hex");
       await q(`INSERT INTO blobs (hash, content, size_bytes) VALUES ($1, $2, octet_length($2)) ON CONFLICT DO NOTHING`, [hash, text]);

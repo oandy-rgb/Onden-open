@@ -62,7 +62,7 @@ function MemberRow({ person, space, selected, detail, onSelect, roster, editable
       <Pressable className="sm-row-main" aria-current={selected ? "true" : undefined} onClick={() => onSelect(person)}>
         <span className={ai ? "sm-avatar sm-avatar--ai" : "sm-avatar"} aria-hidden="true">{cutToGraphemes(person.name, 1)}</span>
         <span className="sm-row-text">
-          <span className="sm-row-name member-name">{person.name}</span>
+          <span className="sm-row-name member-name phone-list-text">{person.name}</span>
           {(ai || person.invitePending) && <span className="sm-row-sub">{person.invitePending ? t("Invited, not signed in yet") : t("AI role")}</span>}
         </span>
       </Pressable>

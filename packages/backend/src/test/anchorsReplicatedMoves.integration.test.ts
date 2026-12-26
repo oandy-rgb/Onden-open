@@ -98,7 +98,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     await exchange(a, b);
     const [x, y] = await onNode(a.node, async () => (await q<{ id: string }>(`SELECT anchor_id AS id FROM block_anchors WHERE note_id = $1 ORDER BY from_utf16`, [n1])).rows.map((r) => r.id));
     await onNode(a.node, () => withEventTransaction(a.ws, async () => {
-      await stampTransaction(a.ws, a.owner.id);
+      await stampTransaction(a.ws, a.owner.id, { system: false, notAPerson: false });
       expect(await rehomeAnchor(a.ws, x!, n2, n2Body, { from: 0, to: n2Body.length - 1 })).toBe(true);
       expect(await renameAnchor(a.ws, n1, y!, "renamed0001")).toBe(true);
     }));
@@ -155,7 +155,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     const anchor = await onNode(a.node, async () => (await q<{ id: string }>(`SELECT anchor_id AS id FROM block_anchors WHERE note_id = $1`, [note])).rows[0]!.id);
     let afterStatement = "not reached";
     const result = await onNode(a.node, () => withEventTransaction(a.ws, async () => {
-      await stampTransaction(a.ws, a.owner.id, { notAPerson: true });
+      await stampTransaction(a.ws, a.owner.id, { notAPerson: true, system: false });
       await retireAnchor(a.ws, note, anchor);
       afterStatement = "the statement was taken"; // not reached: the unit is written at the end of the statement, which is refused
     }).then(() => "committed", (e: { code?: string }) => e.code ?? String(e)));
@@ -185,7 +185,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     const chosen = await onNode(a.node, async () => Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_VERSION_CHOSEN'`, [note])).rows[0]!.n));
     expect(chosen, "the second keep chose nothing and recorded nothing").toBe(1);
     const again = await onNode(a.node, () => withEventTransaction(a.ws, async () => {
-      await stampTransaction(a.ws, a.owner.id, { notAPerson: true });
+      await stampTransaction(a.ws, a.owner.id, { notAPerson: true, system: false });
       await retireAnchor(a.ws, note, anchor);
     }).then(() => "committed", (e: { code?: string }) => e.code ?? String(e)));
     expect(again, "the write that was refused is taken once the person chose").toBe("committed");
@@ -335,7 +335,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     expect(await progressOf(a, kept.id)).toBe('{"reps":3}');
     const hold = { suspended: false, until: new Date(Date.now() + 86_400_000).toISOString() };
     await onNode(a.node, () => withEventTransaction(a.ws, async () => {
-      await stampTransaction(a.ws, a.owner.id);
+      await stampTransaction(a.ws, a.owner.id, { system: false, notAPerson: false });
       const target = { kind: "block" as const, id: kept.id };
       await saveHold(a.ws, target, a.owner.id, hold, await lockReviewState(a.ws, target, a.owner.id));
     }));

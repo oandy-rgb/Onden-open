@@ -5,7 +5,10 @@
 export type FocusSession = { id: string; actor: string; startedAt: number; endedAt: number | null };
 export type FocusFix = { id: string; endedAt: number };
 
-const byStart = (a: FocusSession, b: FocusSession) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+// Records begun at one instant: the open one is the later, so a record started in the very millisecond the last one ended is the running one
+// (the ids are random and say nothing about order). Two open ones at one instant go by id.
+const byStart = (a: FocusSession, b: FocusSession) =>
+  a.startedAt - b.startedAt || Number(a.endedAt === null) - Number(b.endedAt === null) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** The open sessions whose end has to be shown as the start of the person's next session. Several open at once chain: each ends when the next starts. */
 export function resolveRunningFocus(sessions: readonly FocusSession[]): FocusFix[] {

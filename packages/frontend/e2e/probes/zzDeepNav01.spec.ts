@@ -7,7 +7,7 @@ import { openFeature, openNavDestination, ready, BASE, H } from "../fullstack/he
 
 // The core pages, then the imported modules' pages (folded into 更多 ▾ when
 // the bar is narrow).
-const PRIMARY = ["Notes", "Tasks", "Tags", "Graph", "Workspace changes", "Review", "Reading"];
+const PRIMARY = ["Notes", "Schedule", "Tags", "Graph", "Workspace changes", "Review", "Reading"];
 // Opened from their card under Tags › feature tags.
 const FEATURES = ["Canvas", "Website"];
 
@@ -34,7 +34,7 @@ test("NAV-01: destinations, unsaved draft, empty states, load failure", async ({
   await page.waitForTimeout(1200);
   // Unsaved draft then switch to Tasks immediately.
   await page.locator(".cm-content").first().click(); await page.keyboard.press("Control+End"); await page.keyboard.type(" switch-draft");
-  await go(page, "Tasks");
+  await go(page, "Schedule");
   await page.waitForTimeout(1500);
   out.draftOnSwitch = ((await (await page.request.get(`/api/nodes/${note}`)).json()).markdown as string).includes("switch-draft");
   await go(page, "Notes");
@@ -46,7 +46,7 @@ test("NAV-01: destinations, unsaved draft, empty states, load failure", async ({
 
   // Load failures for data-backed destinations.
   const fails: Record<string, unknown> = {};
-  for (const [d, pattern] of [["Tasks", "**/api/tasks/agenda"], ["Review", "**/api/review/**"], ["Tags", "**/api/tags**"], ["Website", "**/api/site**"]] as const) {
+  for (const [d, pattern] of [["Schedule", "**/api/tasks/agenda"], ["Review", "**/api/review/**"], ["Tags", "**/api/tags**"], ["Website", "**/api/site**"]] as const) {
     await page.route(pattern, (r) => r.request().method() === "GET" ? r.fulfill({ status: 503, body: "{}" }) : r.continue());
     await ready(page, "/?view=notes"); await page.waitForTimeout(800);
     await go(page, d).catch(() => {});

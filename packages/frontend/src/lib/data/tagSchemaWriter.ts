@@ -7,6 +7,9 @@ import type { DataCtx } from "./types";
 /** The schema slices of a class tag that a save may carry. */
 export type TagSchemaPatch = Partial<{ fields: unknown[]; behaviour: unknown }>;
 
+/** Where a tag's schema slices are written. */
+export const tagSchemaPath = (tagId: string): string => `/api/tags/${tagId}/schema`;
+
 /** A field row with no name yet (just added in the editor, or its label not
  *  committed) is not a field: saved, it would show up as a nameless column.
  *  Dropped here, the one place every tag-fields save passes through; the
@@ -54,7 +57,7 @@ export function makeTagSchemaWriter(ctx: DataCtx) {
       const { expected, replacement } = settle(accepted);
       setSlices(tagId, replacement, expected);
     };
-    return commit(`tag-schema:${tagId}`, { method: "PATCH", path: `/api/tags/${tagId}/schema`, body: JSON.stringify(sent) }, {
+    return commit(`tag-schema:${tagId}`, { method: "PATCH", path: tagSchemaPath(tagId), body: JSON.stringify(sent) }, {
       accepted: () => finish(true), rejected: () => finish(false), unconfirmed: () => finish(true),
     });
   }

@@ -44,7 +44,7 @@ import { db } from "../dbKysely.js";
 import { sha256Hex } from "../utils.js";
 import { anchorsOfVersion, bodyBaseHashOf, compareStamps, readUnit, resolveBodyAnchors, shownHeadsOf, type AnchorFact } from "../spine/stampedMerge/index.js";
 import { deriveChangeSet, listNoteAnchors, moveAnchorFacts } from "./blockAnchors/index.js";
-import { mergeHeads } from "./noteMerge/index.js";
+import { commonBaseOf, mergeHeads } from "./noteMerge/index.js";
 import { putBlob } from "./blobs.js";
 import { linkShownText } from "../spine/historyLayer.js";
 import { noteViewMerge } from "./bodyShadow/index.js";
@@ -84,6 +84,18 @@ async function baseTextOf(hash: string, held: readonly string[]): Promise<string
   for (const t of held) if (sha256Hex(t) === hash) return t;
   const stored = await db.selectFrom("blobs").select(["content"]).where("hash", "=", hash).executeTakeFirst();
   return stored && sha256Hex(stored.content) === hash ? stored.content : null;
+}
+
+/** For each body version held beside the stored body, by its text: the newest text it and the stored body are PROVED to both come from, or null when this
+ *  node cannot prove one (noteMerge/index.ts commonBaseOf). */
+export async function bodyBasesOf(workspaceId: string, noteId: string): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  const unit = await readUnit(workspaceId, { table: "content_nodes", row: noteId, field: "body" });
+  const [stored, ...others] = unit ? shownHeadsOf(unit) : [];
+  for (const other of others) {
+    out.set(other.value as string, await commonBaseOf(noteId, [stored!, other], baseTextOf));
+  }
+  return out;
 }
 
 /** The notes whose row may need working out again when no ids are given: every note with another head of its body, and every note with a row. */

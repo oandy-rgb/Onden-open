@@ -149,7 +149,7 @@ function DeviceList({ inline }: { inline: boolean }) {
           <li key={row.key} className="my-devices-item">
             {inline ? <Pressable className="sm-device-main" aria-expanded={open} onClick={() => select(open ? null : row.key)}>
               <Icon size={16} aria-hidden="true" />
-              <span className="sm-row-text"><span className="sm-row-name">{label}{mark(row)}</span>
+              <span className="sm-row-text"><span className="sm-row-name phone-list-text">{label}{mark(row)}</span>
                 <span className="sm-row-sub">{deviceSentence(device)}</span></span>
               <Ellipsis size={16} aria-hidden="true" />
             </Pressable> : <div className="my-devices-row my-devices-row--joined">

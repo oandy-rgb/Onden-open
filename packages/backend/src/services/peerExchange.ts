@@ -101,7 +101,7 @@ type DeviceRecord = {
  *           removal and an acceptance never overlap: a push is accepted before the removal commits (and then taken whole), or refused after it.
  *   change  runs `fn` on the record as it is and keeps `next`, atomically (one row lock, `SELECT … FOR UPDATE`: two requests of one device never both read the old turn)
  *   note    keeps the last outcome of a step for the device list (last success, last refusal code); best effort, a failure to note never changes the step's outcome
- *   noteDuty  keeps whether the device holds the jobs with outside effects, as its `have` step said (services/dutyNode.ts); optional, a centre without it ignores the word
+ *   noteDuty  keeps whether the device holds the jobs with outside effects, as its `have` step said (services/dutyNode.ts)
  *   keepStuck keeps which notes the device's last bundle got stuck on (services/stuckBundle.ts; null: its last push was taken), after the take rolled back
  *    const verdict = await records.change(peer, (rec) => ({ next: { ...rec, turn: sha256Hex(next) }, result: true }));
  */
@@ -109,7 +109,7 @@ type DeviceRecords = {
   read(peer: ExchangePeer): Promise<DeviceRecord | null>;
   change<T>(peer: ExchangePeer, fn: (rec: DeviceRecord) => { next: DeviceRecord; result: T }): Promise<T>;
   note(peer: ExchangePeer, outcome: { step: HubStep; code: string | null }): Promise<void>;
-  noteDuty?(peer: ExchangePeer, held: boolean): Promise<void>;
+  noteDuty(peer: ExchangePeer, held: boolean): Promise<void>;
   keepStuck(peer: ExchangePeer, notes: StuckNote[] | null): Promise<void>;
   /** `labels` were realigned with the device (its whole copy of each was taken here, services/labelRealign.ts): they join its joinedLabels, so A3 asks them and
    *  no later pull reads them whole. Under the workspace's event lock, like every other write of the record. */
@@ -185,7 +185,7 @@ export const peerCentre: Centre = { records: syncPeerRecords, assertTablesCarrie
  *  `turn`: its current turn code, as it is (null before its first exchange); `offered`: the next code, offered in a request whose answer has not arrived (batch 8's
  *  `turn_pending` column on the device's row), null when none is; `duty`: the owner moved the jobs with outside effects to this device (services/dutyNode.ts),
  *  which the `have` step tells the centre; `centreExchange`: the exchange version the centre said in its last `have` answer (null: none yet, PEER_EXCHANGE_VERSION). */
-export type HubRecord = { hubNode: string; ownNodeAtPairing: string; turn: string | null; offered: string | null; duty?: boolean; centreExchange?: number | null };
+export type HubRecord = { hubNode: string; ownNodeAtPairing: string; turn: string | null; offered: string | null; duty: boolean; centreExchange: number | null };
 
 /** The device's store of its centre record. Both writes are durable before they return: a code the centre may have taken is never lost by the device (the clone check
  *  relies on it, §3.7). `keepOffer`: the next code, before the request that offers it is sent. `keepTurn`: a request was answered, its offered code is now the turn
@@ -247,7 +247,7 @@ export type HubTransport = {
   giveChunks(ask: GiveAsk): Promise<ChunksGiven>;
   /** The centre's node id now, asked without the credential (GET /api/peer/node); null when it has none or did not answer. Asked only after the centre no
    *  longer knew the credential (`CREDENTIAL_REFUSED`), to tell "removed" from "restored from a backup older than the pairing". */
-  node?(): Promise<string | null>;
+  node(): Promise<string | null>;
 };
 
 /** The centre's answers when it does not know or no longer accepts this device's credential. The same answers come from a centre restored from a backup
@@ -261,8 +261,8 @@ type DeviceSteps = {
   /** Refuses (`peer_device_id_kept`) while this device's id is one a restore kept (assertIdRenewed). */
   refuseIfIdKept(): Promise<void>;
   have(): Promise<Have>;
-  /** `realign`: the labels to read whole (those the centre's pull realigned: services/labelRealign.ts), none by default. */
-  read(have: Have, realign?: readonly string[]): Promise<ChangeBundlePage[]>;
+  /** `realign`: the labels to read whole (those the centre's pull realigned: services/labelRealign.ts). */
+  read(have: Have, realign: readonly string[]): Promise<ChangeBundlePage[]>;
   /** Takes the pages of the centre's bundle (a refusal, including `peer_busy` while this device's inbox holds a bundle, leaves nothing taken). */
   take(pages: WirePage[]): Promise<Taken>;
   /** the chunks the device lacks for its waiting drawing versions; the chunks of `want` it holds (bounded); take chunks it was given */
@@ -392,7 +392,7 @@ export async function answerHave(peer: ExchangePeer, centre: Centre, ask: HaveAs
     await takeTurn(peer, centre, ask);
     // an exchange starts with this step and a device runs one at a time: a push of its still waiting for further requests stopped, and it sends the whole again
     await dropUnfinishedPush(peer.workspaceId, peer.peerNode);
-    if (ask.duty !== undefined) await centre.records.noteDuty?.(peer, ask.duty);
+    if (ask.duty !== undefined) await centre.records.noteDuty(peer, ask.duty);
     const { node, have } = await withReadSnapshot(async () => ({ node: await localNodeId(), have: await readHave(peer.workspaceId) }));
     return { node, have, dataShape: SYNC_DATA_SHAPE_VERSION, wall: Date.now(), exchange: PEER_EXCHANGE_VERSION };
   });
@@ -473,7 +473,7 @@ async function givingUpOnRefusal<T>(peer: ExchangePeer, step: () => Promise<T>):
  * one takes all of them as one bundle.
  *   const taken = await takePush(peer, centre, { pages, turn, next });
  */
-export async function takePush(peer: ExchangePeer, centre: Centre, ask: PushAsk): Promise<Taken> {
+export async function takePush(peer: ExchangePeer, centre: Centre, ask: PushAsk): Promise<Taken & { want: ChunkRef[] }> {
   return goingOnWhenBusy(peer.workspaceId, () => noted(peer, centre, "push", () => givingUpOnRefusal(peer, async () => {
     await deviceRecordOf(peer, centre);
     onlyChanges(ask.layer);
@@ -486,7 +486,7 @@ export async function takePush(peer: ExchangePeer, centre: Centre, ask: PushAsk)
         await assertOwnNodeTransport(peer.workspaceId, await ownerOf(peer.workspaceId), centre);
       });
       await keepPushPages(peer.workspaceId, ask.pages);
-      return { stored: 0, advanced: {} };
+      return { stored: 0, advanced: {}, want: [] };
     }
     const pages = await wholePush(peer.workspaceId, peer.peerNode, ask.pages);
     const bundle = bundleOf(pages);
@@ -583,10 +583,10 @@ export function thisDevice(workspaceId: string): DeviceSteps {
     nodeId: () => localNodeId(),
     refuseIfIdKept: async () => { await assertIdRenewed("peer_device_id_kept"); },
     have: () => withReadSnapshot(() => readHave(workspaceId)),
-    read: async (have, realign = []) => readChangeBundle(await ownerOf(workspaceId), workspaceId, have, { realign, to: "centre" }),
+    read: async (have, realign) => readChangeBundle(await ownerOf(workspaceId), workspaceId, have, { realign, to: "centre", before: null }),
     take: async (pages) => { const r = await takeRealigning(workspaceId, pages, () => receiveChangeBundle(workspaceId, pages)); return { stored: r.stored, advanced: r.advanced }; },
     chunksWanted: () => historyChunksWanted(workspaceId, MAX_CHUNKS_ASKED),
-    readChunks: async (want) => readHistoryChunks(await ownerOf(workspaceId), workspaceId, want),
+    readChunks: async (want) => readHistoryChunks(await ownerOf(workspaceId), workspaceId, want, { before: null }),
     takeChunks: (items) => takeHistoryChunks(workspaceId, items),
     now: () => Date.now(),
   };
@@ -661,7 +661,7 @@ async function exchangeOnce(workspaceId: string, link: ExchangeLink): Promise<Ex
     // forget the centre's version, so the next exchange (with the backoff: services/peerSchedule.ts) leaves the word out until the centre says it again
     if (refused.code === "peer_centre_older") await link.records.keepCentreExchange(workspaceId, null);
     // a centre that no longer knows the credential and answers with another node id was restored, not told to remove this device
-    if (CREDENTIAL_REFUSED.has(refused.code) && link.hub.node) {
+    if (CREDENTIAL_REFUSED.has(refused.code)) {
       const now = await link.hub.node().catch(() => null);
       if (now !== null && now !== rec.hubNode) return stop("have", "peer_hub_changed", { detail: `the centre refused the credential (${refused.code}) and is another node now` });
     }

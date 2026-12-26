@@ -99,6 +99,7 @@ import { mutate, runCascade, withIdempotencyKey, withOperationKey } from "../spi
 import { assertAuthority, AuthorityError, isWorkspaceOwner, requirePerson } from "../spine/authority.js";
 import { localDayId } from "../localDay.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
+import { whenWorkspaceIsFree } from "../spine/eventLock.js";
 import { spaceScopeSql } from "../spine/spaceScope.js";
 import { createNote } from "./noteCreate.js";
 import { canPlaceUnder } from "./nodePlacement.js";
@@ -620,11 +621,13 @@ async function tryPointer(write: () => Promise<unknown>): Promise<boolean> {
   }
 }
 
-/** Notes (and deletions) per committed batch. A note takes about 80 ms to
- *  restore, so another writer waits a few seconds at most for the lock. */
+/** Notes (and deletions) per committed batch, at most (inBatches ends one sooner on a slow machine). */
 export const RESTORE_BATCH = 50;
-/** Notes whose links, or board cards, go in one batch. */
+/** Notes whose links, or board cards, go in one batch, at most. */
 const LINK_BATCH = 200;
+/** How long a batch goes on taking items while it holds the event lock. Another writer gives up after 5 s (eventLock.ts), so how
+ *  many items fit is decided by the machine's speed, not by a number. */
+const BATCH_HOLD_MS = 1_000;
 
 export type RestorePhase = "reading" | "attachments" | "tags" | "notes" | "history" | "links" | "positions" | "deleted";
 /** Where a running restore is (services/backupRestoreJobs.ts shows it).
@@ -780,7 +783,8 @@ export async function undoInSteps(authenticated: ActorCtx, workspaceId: string, 
     const chain = await eventChain(workspaceId, eventId);
     const newestFirst = chain.map((e) => e.id).sort((a, b) => (BigInt(b) > BigInt(a) ? 1 : BigInt(b) < BigInt(a) ? -1 : 0));
     // Each with its own claim: never the request's key, which the restore used.
-    const undo = (id: string) => withIdempotencyKey(randomUUID(), () => restoreEvent(id, { actor: authenticated, workspaceId, cascade: false }));
+    const undo = (id: string) => whenWorkspaceIsFree(() =>
+      withIdempotencyKey(randomUUID(), () => restoreEvent(id, { actor: authenticated, workspaceId, cascade: false })));
     for (const id of newestFirst) {
       const result = await undo(id);
       if ("code" in result && result.code !== "already_in_state" && result.code !== "unsupported" && !await tagDefinitionStays(id, result.code)) return false;
@@ -997,12 +1001,32 @@ async function ownerlessReferences(workspaceId: string, mediaIds: string[]): Pro
 
 /** Run `body` as one committed batch of `run`: its own transaction under the
  *  event lock, its writes caused by the restore's event. The actor is read
- *  again under the lock, so someone who lost the right to manage stops the restore. */
+ *  again under the lock, so someone who lost the right to manage stops the restore. A workspace busy with another
+ *  write is waited for: giving up would undo everything restored so far. */
 function batch(run: RestoreRun, body: (actor: ActorCtx) => Promise<void>): Promise<void> {
-  return runCascade(
+  return whenWorkspaceIsFree(() => runCascade(
     { actor: run.authenticated, workspaceId: run.workspaceId, authority: { kind: "space", spaceId: run.spaceId, need: "manage" }, causeEventId: run.eventId },
     async () => body(await resolveCurrentActor(run.authenticated, run.workspaceId)),
-  );
+  ));
+}
+
+/** `each` for every item in order, in committed batches of at most `most` items that hold the event lock about BATCH_HOLD_MS.
+ *  `before` hears how many are done before each batch.
+ *  @example await inBatches(run, deleted, RESTORE_BATCH, async (actor, item) => { … }, (done) => progress("deleted", done, deleted.length)); */
+async function inBatches<T>(
+  run: RestoreRun, items: readonly T[], most: number,
+  each: (actor: ActorCtx, item: T) => Promise<void>, before?: (done: number) => Promise<void>,
+): Promise<void> {
+  for (let done = 0; done < items.length;) {
+    await before?.(done);
+    let next = done;
+    await batch(run, async (actor) => {
+      const until = Date.now() + BATCH_HOLD_MS;
+      next = done; // a batch that was refused and is run again starts over
+      do await each(actor, items[next++]!); while (next < items.length && next - done < most && Date.now() < until);
+    });
+    done = next;
+  }
 }
 
 async function continueRestore(run: RestoreRun, onProgress: (progress: RestoreProgress) => Promise<void>): Promise<void> {
@@ -1021,12 +1045,7 @@ async function continueRestore(run: RestoreRun, onProgress: (progress: RestorePr
   // ── Notes, parents first ──
   // A version 2 archive has an integer order, not keys: its notes are made in that order, each last among its siblings.
   const notes = parentsFirst(inLegacyOrder(run.items)).filter((i) => !isTag(i));
-  for (let at = 0; at < notes.length; at += RESTORE_BATCH) {
-    await progress("notes", at, notes.length);
-    await batch(run, async (actor) => {
-      for (const item of notes.slice(at, at + RESTORE_BATCH)) await restoreNote(run, actor, item);
-    });
-  }
+  await inBatches(run, notes, RESTORE_BATCH, (actor, item) => restoreNote(run, actor, item), (done) => progress("notes", done, notes.length));
   await progress("notes", notes.length, notes.length);
 
   // ── Version history (a move whose backup holds it; backupHistory.ts). Only into notes this restore made, as the owner:
@@ -1057,35 +1076,26 @@ async function continueRestore(run: RestoreRun, onProgress: (progress: RestorePr
   // ── Links between restored notes ──
   const made = run.items.filter((i) => run.createdIds.has(i.id));
   const madeIds = new Set(made.map((item) => run.createdIds.get(item.id)!));
-  for (let at = 0; at < made.length; at += LINK_BATCH) {
-    await progress("links", at, made.length);
-    await batch(run, async (actor) => {
-      for (const item of made.slice(at, at + LINK_BATCH)) {
-        const sourceId = run.createdIds.get(item.id)!;
-        const full = await run.reader.readNote(item.id);
-        for (const edge of full.edges ?? []) {
-          const target = run.ids.get(edge.target_node_id);
-          const status = (["active", "suggested", "rejected"] as const).find((s) => s === edge.status) ?? "active";
-          if (!target || !await tryWrite(() => createEdge(actor, run.workspaceId, { source_node_id: sourceId, target_node_id: target, edge_type: edge.edge_type, status }))) run.report.skipped.links++;
-        }
-      }
-    });
-  }
+  await inBatches(run, made, LINK_BATCH, async (actor, item) => {
+    const sourceId = run.createdIds.get(item.id)!;
+    const full = await run.reader.readNote(item.id);
+    for (const edge of full.edges ?? []) {
+      const target = run.ids.get(edge.target_node_id);
+      const status = (["active", "suggested", "rejected"] as const).find((s) => s === edge.status) ?? "active";
+      if (!target || !await tryWrite(() => createEdge(actor, run.workspaceId, { source_node_id: sourceId, target_node_id: target, edge_type: edge.edge_type, status }))) run.report.skipped.links++;
+    }
+  }, (done) => progress("links", done, made.length));
 
   // ── Paragraph anchors: the restored note has the backed-up text, so the spans still fit ──
-  for (let at = 0; at < made.length; at += LINK_BATCH) {
-    await batch(run, async () => {
-      for (const item of made.slice(at, at + LINK_BATCH)) {
-        const full = await run.reader.readNote(item.id);
-        if (full.link_bindings?.length) await restoreBackupBindings(run.workspaceId, run.createdIds.get(item.id)!, full.link_bindings);
-        if (!full.anchors?.length) continue;
-        // The text as it was restored (links to media may have been rewritten), not the backup's.
-        const id = run.createdIds.get(item.id)!;
-        const body = (await db.selectFrom("content_nodes").select("markdown").where("id", "=", id).executeTakeFirst())?.markdown;
-        if (typeof body === "string") await restoreBackupAnchors(run.workspaceId, id, body, full.anchors);
-      }
-    });
-  }
+  await inBatches(run, made, LINK_BATCH, async (_actor, item) => {
+    const full = await run.reader.readNote(item.id);
+    if (full.link_bindings?.length) await restoreBackupBindings(run.workspaceId, run.createdIds.get(item.id)!, full.link_bindings);
+    if (!full.anchors?.length) return;
+    // The text as it was restored (links to media may have been rewritten), not the backup's.
+    const id = run.createdIds.get(item.id)!;
+    const body = (await db.selectFrom("content_nodes").select("markdown").where("id", "=", id).executeTakeFirst())?.markdown;
+    if (typeof body === "string") await restoreBackupAnchors(run.workspaceId, id, body, full.anchors);
+  });
 
   // ── Board positions ──
   const cardsBySurface = new Map<string, BoardCard[]>();
@@ -1139,54 +1149,37 @@ async function continueRestore(run: RestoreRun, onProgress: (progress: RestorePr
     });
   }
 
-  for (let at = 0; at < graphPlaces.length; at += LINK_BATCH) {
-    await batch(run, async (actor) => {
-      for (const { nodeId, p } of graphPlaces.slice(at, at + LINK_BATCH)) {
-        const place = { surface: GRAPH_SURFACE, x: Number(p.x), y: Number(p.y), width: p.width as number | null, height: p.height as number | null, color: p.color as string | null, folded: p.folded === true };
-        if (!Number.isFinite(place.x) || !Number.isFinite(place.y) || !await tryWrite(() => moveGraphPosition(actor, run.workspaceId, nodeId, place))) run.report.skipped.positions++;
-      }
-    });
-  }
+  await inBatches(run, graphPlaces, LINK_BATCH, async (actor, { nodeId, p }) => {
+    const place = { surface: GRAPH_SURFACE, x: Number(p.x), y: Number(p.y), width: p.width as number | null, height: p.height as number | null, color: p.color as string | null, folded: p.folded === true };
+    if (!Number.isFinite(place.x) || !Number.isFinite(place.y) || !await tryWrite(() => moveGraphPosition(actor, run.workspaceId, nodeId, place))) run.report.skipped.positions++;
+  });
 
   // ── Sidebar shortcuts: each note's shortcuts to it, under a parent that came back too ──
-  for (let at = 0; at < made.length; at += LINK_BATCH) {
-    await batch(run, async (actor) => {
-      for (const item of made.slice(at, at + LINK_BATCH)) {
-        for (const pointer of (await run.reader.readNote(item.id)).pointers ?? []) {
-          const parentId = pointer.parent_id === null ? null : run.ids.get(pointer.parent_id) ?? undefined;
-          if (parentId === undefined || !await tryPointer(() => createPointer(actor, run.workspaceId, {
-            targetId: run.createdIds.get(item.id)!, parentId, orderKey: pointer.order_key, displayPrefix: pointer.display_prefix ?? undefined,
-          }))) run.report.skipped.pointers = (run.report.skipped.pointers ?? 0) + 1;
-        }
-      }
-    });
-  }
+  await inBatches(run, made, LINK_BATCH, async (actor, item) => {
+    for (const pointer of (await run.reader.readNote(item.id)).pointers ?? []) {
+      const parentId = pointer.parent_id === null ? null : run.ids.get(pointer.parent_id) ?? undefined;
+      if (parentId === undefined || !await tryPointer(() => createPointer(actor, run.workspaceId, {
+        targetId: run.createdIds.get(item.id)!, parentId, orderKey: pointer.order_key, displayPrefix: pointer.display_prefix ?? undefined,
+      }))) run.report.skipped.pointers = (run.report.skipped.pointers ?? 0) + 1;
+    }
+  });
 
   // ── Deleted in the backup: deleted again, so they sit in History ──
   const deleted = notes.filter((i) => i.deleted && run.createdIds.has(i.id));
-  for (let at = 0; at < deleted.length; at += RESTORE_BATCH) {
-    await progress("deleted", at, deleted.length);
-    await batch(run, async (actor) => {
-      for (const item of deleted.slice(at, at + RESTORE_BATCH)) {
-        const id = run.createdIds.get(item.id)!;
-        const live = await db.selectFrom("content_nodes").select("id").where("id", "=", id).where(LIVE).executeTakeFirst();
-        if (!live) continue;
-        await trashNode(actor, run.workspaceId, id, { uiContext: "backup.restore" });
-        run.report.deleted_again++;
-      }
-    });
-  }
+  await inBatches(run, deleted, RESTORE_BATCH, async (actor, item) => {
+    const id = run.createdIds.get(item.id)!;
+    const live = await db.selectFrom("content_nodes").select("id").where("id", "=", id).where(LIVE).executeTakeFirst();
+    if (!live) return;
+    await trashNode(actor, run.workspaceId, id, { uiContext: "backup.restore" });
+    run.report.deleted_again++;
+  }, (done) => progress("deleted", done, deleted.length));
 
   // ── Slugs of the notes now in the trash, then every note's `[[links]]` ──
   // A deleted note holds no slug among live notes, so it gets the slug it had.
-  for (let at = 0; at < deleted.length; at += LINK_BATCH) {
-    await batch(run, async () => {
-      for (const item of deleted.slice(at, at + LINK_BATCH)) {
-        const full = await run.reader.readNote(item.id);
-        if (full.slug && !item.task) await db.updateTable("content_nodes").set({ slug: full.slug }).where("id", "=", run.createdIds.get(item.id)!).where("deleted_at", "is not", null).execute();
-      }
-    });
-  }
+  await inBatches(run, deleted, LINK_BATCH, async (_actor, item) => {
+    const full = await run.reader.readNote(item.id);
+    if (full.slug && !item.task) await db.updateTable("content_nodes").set({ slug: full.slug }).where("id", "=", run.createdIds.get(item.id)!).where("deleted_at", "is not", null).execute();
+  });
   for (let at = 0; at < made.length; at += LINK_BATCH) {
     await progress("links", at, made.length);
     await batch(run, async () => {

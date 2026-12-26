@@ -91,6 +91,14 @@ export default function ViewTabs({ opposite = "right", owner, activeKey, earnsWh
   const ownerRef = useMemo<ViewOwner>(() => ({ kind: owner.kind, id: owner.id }), [owner.kind, owner.id]);
   const { views, status, tabs } = useOwnerTabs(ownerRef, { earnsWhiteboard, canManage, activeKey, retiredBoard });
   const actions = useViewTabActions(ownerRef, tabs, views);
+  // A tab that opens once a write or a read has answered opens only while its page is still the one shown: `onSelect`
+  // acts on whatever page is open by then. `shownId` is null once the row is gone.
+  const shownId = useRef<string | null>(null);
+  useEffect(() => {
+    shownId.current = owner.id;
+    return () => { shownId.current = null; };
+  }, [owner.id]);
+  const selectIfStillShown = useCallback((key: string) => { if (shownId.current === owner.id) onSelect(key); }, [owner.id, onSelect]);
 
   // Keep only the address. A refresh can change a tab's name or available commands while the menu is open.
   const [menu, setMenu] = useState<{ owner: ViewOwner; key: string; x: number; y: number } | null>(null);
@@ -222,13 +230,13 @@ export default function ViewTabs({ opposite = "right", owner, activeKey, earnsWh
       })}
       </TabList>
       {canManage && (
-        <AddViewButton ownerId={owner.id} tabs={tabs} actions={actions} fields={fields} ownerKind={owner.kind} onSelect={onSelect} onEditFields={onEditFields} />
+        <AddViewButton ownerId={owner.id} tabs={tabs} actions={actions} fields={fields} ownerKind={owner.kind} onSelect={selectIfStillShown} onEditFields={onEditFields} />
       )}
       {menuTab && (
         <Menu popover={tabMenu} label={t("Tab options")}>
           <Suspense fallback={<span role="status">{t("Loading…")}</span>}>
             <TabCommands tab={menuTab} tabs={tabs} ownerId={owner.id} activeKey={activeKey} actions={actions}
-              opposite={canSplitHere ? opposite : undefined} onRename={startRename} onSelect={onSelect} />
+              opposite={canSplitHere ? opposite : undefined} onRename={startRename} onSelect={selectIfStillShown} />
           </Suspense>
         </Menu>
       )}

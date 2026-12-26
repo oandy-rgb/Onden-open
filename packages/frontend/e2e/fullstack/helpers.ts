@@ -422,10 +422,10 @@ export async function openNavDestination(page: Page, name: string): Promise<Loca
   return opened;
 }
 
-/** The day's journal: the 任務 page's 日記 panel on a wide screen, its 日記 tab on a phone (the Journal page is no
- *  destination while 任務 is on, 業主 2026-12-13). `tasks`: the 任務 entry's name in the spec's language. */
-export async function openJournalPanel(page: Page, tasks = "Tasks"): Promise<Locator> {
-  await openNavDestination(page, tasks);
+/** The day's journal: the 日程 page's 日記 panel on a wide screen, its 日記 tab on a phone (the Journal page is no
+ *  destination while 任務 is on, 業主 2026-12-13). `schedule`: the 日程 entry's name in the spec's language. */
+export async function openJournalPanel(page: Page, schedule = "Schedule"): Promise<Locator> {
+  await openNavDestination(page, schedule);
   const tab = page.getByRole("tab", { name: /^(Journal|日記)$/ });
   const sidePanel = page.getByRole("button", { name: /^(Side panel|側邊面板)$/ });
   await expect(async () => {

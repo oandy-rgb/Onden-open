@@ -26,7 +26,7 @@ AI 執行只列該空間的筆記，一篇都不在該空間的執行不出現�
 | `POST /api/history/rescues/:id/put-back-into-day`（沒有 body） | `{ day }`：「放回 <那一天> 的日記」：伺服器自己讀這一行救回的內文，接在那一天的日記後面（那天已重開就接在後面；沒有就以同一個 id 建下一代），只把**放回去的**處理掉：內文，加上日記現在的值和救回的值一樣的筆記欄位（標題、網址代稱就是那一天、新筆記本來就有的值）；另一台改的標題這類日記沒寫的，和掛在筆記上的標籤、屬性等，都留在清單上，同一筆交易。權限同「不要了」（403 先於其他檢查）；這一行不是呼叫者某一天的日記、或已沒有內文 409 `not_a_day_note`；那天沒有日記又關了日記功能 409 `no_day_note`（什麼都不寫）；404 同上 |
 | `POST /api/history/rescues/:id/save`，body `{ default_title }` | `{ note_id }`：「存成新筆記」：用救回的標題（救回沒留標題時用畫面送來的 `default_title`，已是使用者語言；缺或空 400）、內文在原空間建一則新筆記，套上還存在的救回標籤，再把這一行處理掉（同一筆交易）。沒有這一行或讀不到 404 `rescue_not_found` |
 | `POST /api/history/rescues/:id/dismiss` | `{ set_aside }`：「不要了」：這一行的修改（連同掛在筆記上的列）在每一台都處理掉。只有人能按（權限 irreversible），404 同上 |
-| `POST /api/history/agent-runs/:runId/undo` body `{ node_ids }` | `{ undone, conflicts, skipped }`（皆為筆記 id 陣列） |
+| `POST /api/history/agent-runs/:runId/undo` body `{ node_ids }` | `{ undone, conflicts, kept, skipped }`（皆為筆記 id 陣列） |
 | `POST /api/history/agent-runs/:runId/redo` | 同上 |
 | `GET /api/history/at?t=<ISO>&space=` | 見〈回到某個時間點〉：`{ at, counts, notes }` |
 | `GET /api/history/at/:id?t=&space=` | 一篇筆記當時與現在：`{ id, status, title_then, markdown_then, title_now, markdown_now, deleted }`；讀不到或不在清單內 404 |
@@ -60,6 +60,7 @@ AI 執行只列該空間的筆記，一篇都不在該空間的執行不出現�
 - **`summary`**：session 的提示文字（空白壓成一格、超過 80 字截短加「…」）；沒有 session 的舊紀錄為空字串。
 - **`added/changed/removed`**：該次執行前後內文的行數差（一行被改成另一行算 `changed`，其餘為新增或刪除）。
 - **`undone`**：這次執行裡「可以回去的筆記」（非本次建立、有執行前內文）全都已撤銷且之後沒有取消。
+- 撤回只拿掉這次執行自己寫的：別人在它兩次寫入之間打的字會留下（每一段連續的 AI 寫入各自反向合併）。兩邊改過同幾行時留別人的字，筆記列在 `kept`（也在 `undone`）。
 - 沒有權限寫入的筆記、不在這次執行裡的筆記、本次執行建立的筆記（沒有「之前」）、內容已被清除的筆記：不動，放進 `skipped`。
   有重疊行而進收件匣的筆記同時在 `undone` 與 `conflicts`。重送同一個動作（回應遺失後重試）不再寫入，仍回報在 `undone`。
 - 找不到該次執行（或其中沒有讀得到的筆記）回 404。

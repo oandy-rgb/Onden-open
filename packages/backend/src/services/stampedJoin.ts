@@ -40,6 +40,7 @@ import { withEventTransaction } from "../spine/eventTransaction.js";
 import { sql } from "kysely";
 import { notesHistoryMayChange } from "./noteMerge/index.js";
 import { recomputeShownViews } from "./receivedDerivation.js";
+import { matchReceivedTags } from "./blockNodes.js";
 import { refreshShownBodies, shownBodyKinds } from "./shownBody.js";
 import { refreshTwinPairs } from "./tasksStore.js";
 import { joinOfferedHere } from "./joinOffers.js";
@@ -132,6 +133,9 @@ export async function finishJoin(input: { workspaceId: string; pages: number; di
     await refreshTwinPairs(input.workspaceId);
   });
   await markJoinDone(input.workspaceId, { pages: input.pages, digest: input.digest }, input.localLogin);
+  // the paragraphs are received for the first time: their words and tags as they arrived (blockNodes.ts matchReceivedTags), after the digest was compared.
+  // Stopped before this, a paragraph has no record and its next save reads its names, as one from before migration 352
+  await withEventTransaction(input.workspaceId, () => matchReceivedTags(input.workspaceId));
 }
 
 /** A change bundle a previous process (or a closed tab) was taking in segments goes on from the node-local inbox by itself, never waiting for its sender

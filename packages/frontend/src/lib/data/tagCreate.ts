@@ -18,7 +18,7 @@ type Commit = ReturnType<typeof makeWriteLifecycle>;
 /** Create a plain tag (no schema) named `name` — the same tag `#name` in
  *  Quick capture creates, allowed to anyone who can write somewhere (editors too).
  *  The id is minted here and kept by POST /api/tags, so the optimistic tag
- *  stays put; it doubles as the Idempotency-Key for a queued replay. It is the
+ *  stays put. It is the
  *  tag's derived id (its place, its name and who makes it: `derivedIdName.tag`,
  *  the bootstrap's `actor_id`): the same person's other device that makes the
  *  same tag before the two exchange makes the same row, and the merge joins them
@@ -26,6 +26,8 @@ type Commit = ReturnType<typeof makeWriteLifecycle>;
  *  (a renamed tag): a random id. A row only the server holds with it (a trashed
  *  tag): the server gives the tag a random id and the answer says it, so the
  *  optimistic tag takes that id.
+ *  The Idempotency-Key is new for each creation (a queued replay keeps the one it was queued with): a derived id comes back when
+ *  the tag is made again after it was deleted, and the server answers a key it has seen {deduped:true} without making anything.
  *  `parentId`: under that tag (the server refuses a note or a function).
  *  `queued`: persisted in the offline queue, not yet accepted by the server.
  *  A refusal (409 name taken, 403 read-only) rolls the tag back and throws.
@@ -43,7 +45,7 @@ export async function createPlainTag(ctx: DataCtx, commit: Commit, name: string,
   const id = derived && !nodeOf(ctx.data, derived) ? derived : randomUUID();
   const node: ContentNode = { id, title: name, slug: `tag-${slugify(name)}`, markdown: "", source_type: "manual", node_type: TAG_NODE_TYPE, ...(parentId ? { parent_id: parentId } : {}) };
   ctx.setData((state) => ({ ...state, nodes: [...state.nodes, node], tags: [...(state.tags ?? []), tagFromNode(node)] }));
-  const result = await commit<{ id?: string }>(`node:${id}`, { method: "POST", path: "/api/tags", body: JSON.stringify(parentId ? { id, name, parent_id: parentId } : { id, name }), idemKey: id }, {
+  const result = await commit<{ id?: string }>(`node:${id}`, { method: "POST", path: "/api/tags", body: JSON.stringify(parentId ? { id, name, parent_id: parentId } : { id, name }), idemKey: randomUUID() }, {
     mirror: async () => {
       const current = nodeOf(ctx.data, id);
       if (current) await upsertNode(current);

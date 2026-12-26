@@ -71,7 +71,7 @@ export default function RssSourceSpaceWidget({ ctx }: { ctx: SettingContext }) {
   const label = (space: Space) => spaceLabel(space);
   return (
     <div className="rss-source-space-setting">
-      <label className="settings-row-title" htmlFor="rss-source-space">{t("Keep subscriptions in")}</label>
+      <label className="settings-row-title phone-list-text" htmlFor="rss-source-space">{t("Keep subscriptions in")}</label>
       <Select id="rss-source-space" value={stored} disabled={busy || !isOwner || !ctx.online}
         onChange={(e) => void choose(e.target.value)}>
         <option value="">{t("Only me")}</option>

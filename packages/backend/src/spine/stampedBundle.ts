@@ -222,14 +222,14 @@ const sizeOf = (item: BundleItem | HistoryItem) => new TextEncoder().encode(JSON
 export async function readBundlePages(workspaceId: string, have: Have, scopeOf: ScopeFactory, options: {
   pageBytes?: number;
   /** labels sent WHOLE, genesis rows included (a label carried after the receiver joined: realignedLabels below) */
-  realign?: readonly string[];
+  realign: readonly string[];
   /** which device the bundle is for, so that records sent again go on from where the last bundle to it stopped (historyLayer.ts seenParentsOf) */
-  to?: string;
+  to: string | null;
   /** test seam: runs between the read of the cut and the read of the stamps (stampedBundleCut.integration.test.ts commits a write there) */
   afterCut?: () => Promise<void>;
-} = {}): Promise<ChangeBundlePage[]> {
+}): Promise<ChangeBundlePage[]> {
   const base = normalizeHave(have);
-  const realign = realignedLabels(options.realign ?? []);
+  const realign = realignedLabels(options.realign);
   const budget = options.pageBytes ?? PAGE_BYTES;
   if (!inTransaction()) throw new Error("a bundle is read inside one read snapshot that the caller opened (services/stampedBundle.ts)");
   await refreshSenderStatistics(BUNDLE_READ_TABLES); // a node without autovacuum plans this read on statistics a server would have (spine/senderStatistics.ts)

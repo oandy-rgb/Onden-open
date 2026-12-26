@@ -74,7 +74,7 @@ export function pinImportedModule(destinationId: string, surface: NavSurface, st
 }
 
 const ADDITION_LABEL: Record<ModuleAddition["kind"], string> = {
-  page: "Page", fields: "Fields", tag: "Tag", schedule: "Schedule", import: "Import", command: "Command", view: "View",
+  page: "Page", fields: "Fields", tag: "Tag", schedule: "Scheduled job", import: "Import", command: "Command", view: "View",
 };
 
 type DialogProps = { request: Request; onDone: (done: boolean) => void };

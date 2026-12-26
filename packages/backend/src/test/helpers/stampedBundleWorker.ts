@@ -63,7 +63,7 @@ const commands: Record<string, (args: any) => Promise<unknown>> = {
     const { readChangeBundle } = await import("../../services/stampedBundle.js");
     const { bundleOf } = await import("../../spine/stampedBundle.js");
     void stub;
-    return bundleOf(JSON.parse(JSON.stringify(await readChangeBundle(from.owner, from.ws, args.have))));
+    return bundleOf(JSON.parse(JSON.stringify(await readChangeBundle(from.owner, from.ws, args.have, { realign: [], to: null, before: null }))));
   },
   async apply(args) {
     const { applyChangeBundle } = await import("../../spine/stampedImport.js");

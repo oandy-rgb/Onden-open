@@ -431,12 +431,12 @@ describe.skipIf(!isTestDatabase())("every reader of domain_events answers a rece
         const boot = await buildBootstrap(b.owner, b.ws, { slimBodies: true }) as unknown as { last_event_id: string; events: Array<{ id: string }> };
         expect(boot.last_event_id).toBe(head);
         expect(boot.events.map((e) => String(e.id)), "its recent events").toContain(head);
-        expect((await membershipDigest(b.owner, b.ws)).event_cursor).toBe(head);
+        expect((await membershipDigest(b.owner, b.ws, { expectedEpoch: undefined, expectedEventCursor: undefined })).event_cursor).toBe(head);
         expect(String((await buildCandidate(b.ws, { title: "the site" })).eventCursor), "a publish's cursor").toBe(head);
         const extras: BackupExtras = { version: 1, review: [], focus: [], rss: [], prefs: [], moduleSettings: [], stickers: [], functionRefs: [], modules: null,
           site: { title: "restored site", home_node_id: null, payload: {}, artifact_ref: null, created_at: new Date().toISOString() } };
         await withTransaction(() => withEventTransaction(b.ws, async () => {
-          await stampTransaction(b.ws, b.owner.id);
+          await stampTransaction(b.ws, b.owner.id, { system: false, notAPerson: false });
           expect((await importExtras(b.ws, b.owner, extras, new Map(), new Map(), true)).site).toBe(true);
         }));
         expect((await q<{ c: string }>(`SELECT event_cursor::text AS c FROM publish_snapshots WHERE workspace_id = $1 AND title = 'restored site'`, [b.ws])).rows[0]?.c,
@@ -521,7 +521,7 @@ describe.skipIf(!isTestDatabase())("every reader of domain_events answers a rece
         const version = (when: Date, text: string) => ({ sourceEventId: String(when.getTime()), kind: "updated" as const, at: at(when), title: "History carried in on B",
           bodyHash: sha256Hex(text), markdown: text, actorType: "user" as const, actorName: null, restoredFrom: null });
         const carry = (when: Date, text: string) => withTransaction(() => withEventTransaction(b.ws, async () => {
-          await stampTransaction(b.ws, b.owner.id);
+          await stampTransaction(b.ws, b.owner.id, { system: false, notAPerson: false });
           return appendImportedVersions(b.owner, b.ws, carried, [version(when, text)], NO_INVERSE_PATCH);
         }));
         await expect(carry(new Date(), "dated after the note began here\n")).rejects.toMatchObject({ reason: "futureVersion" });

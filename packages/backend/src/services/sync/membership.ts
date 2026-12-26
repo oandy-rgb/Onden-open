@@ -84,7 +84,7 @@ function versionChanged(version: { epoch: number; event_cursor: string }, epoch:
 export async function membershipDigest(
   authenticated: ActorCtx | null,
   workspaceId: string,
-  opts: { expectedEpoch?: unknown; expectedEventCursor?: unknown } = {},
+  opts: { expectedEpoch: unknown; expectedEventCursor: unknown },
 ) {
   return withActorReadSnapshot(authenticated, workspaceId, async (actor) => {
     const version = await membershipVersion(workspaceId);
@@ -105,7 +105,7 @@ export async function membershipDigest(
 export async function membershipPage(
   authenticated: ActorCtx | null,
   workspaceId: string,
-  opts: { cursor: string; expectedEpoch?: unknown; expectedEventCursor?: unknown; limit?: number; prefixes?: string[] | null },
+  opts: { cursor: string; expectedEpoch: unknown; expectedEventCursor: unknown; limit?: number; prefixes?: string[] | null },
 ) {
   const { cursor } = opts;
   const limitRaw = opts.limit ?? NaN;
@@ -155,7 +155,7 @@ export async function nodesFor(
   authenticated: ActorCtx | null,
   workspaceId: string,
   ids: string[],
-  opts: { expectedEpoch?: unknown; expectedEventCursor?: unknown } = {},
+  opts: { expectedEpoch: unknown; expectedEventCursor: unknown },
 ) {
   return withActorReadSnapshot(authenticated, workspaceId, async (actor) => {
     // Silent truncation lets the client save an epoch with missing projections.

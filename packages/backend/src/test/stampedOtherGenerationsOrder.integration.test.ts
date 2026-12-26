@@ -3,17 +3,20 @@
 // compares the stamp row (sync_stamps), so a node that ordered those heads by the generation it showed when it stored them, and one that ordered them under the
 // new generation, held the same heads under different stamp rows and never converged (found by stampedBundleTwoProcess on seeds 100-601). The order is
 // dbUnits.ts latestGenerationFirst. Real databases: a PGlite each, or a database of the test server on a real Postgres; dropped after each test.
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { keyBetween } from "@onden/markdown/contract";
 import { q, withTransaction } from "../db.js";
+import { portableMigrationSql } from "../dbMigrations.js";
 import { loadLocal } from "../spine/stampedMerge/dbRows.js";
 import { sourceOf, storeUnit } from "../spine/stampedMerge/dbUnits.js";
 import { inWinnerOrder } from "../spine/stampedMerge/unit.js";
 import { standAsideForImport } from "../spine/stamps.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
-import { assertCanonicalStore, assertCanonicalStores, expectSameStoredForm } from "./helpers/canonicalStore.js";
-import { exchange, expectSame, threePeers, withClockAhead, type Peer } from "./helpers/stampedBundleWorld.js";
+import { assertCanonicalStore, assertCanonicalStores, expectSameStoredForm, storedFormOf } from "./helpers/canonicalStore.js";
+import { admit, exchange, expectSame, peerOf, threePeers, withClockAhead, type Peer } from "./helpers/stampedBundleWorld.js";
+import { capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
 
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
@@ -127,5 +130,80 @@ describe.skipIf(!isTestDatabase())("the order key of a note deleted for good", (
       return caught;
     }));
     expect(planted, "the planted order is caught").toMatch(/changed the database[\s\S]*"field": "sort"/);
+  }, 600_000);
+});
+
+describe.skipIf(!isTestDatabase())("the order key of a note that holds keys of two generations", () => {
+  // issue #2777. The key shown is the one written with the parent shown (rules/place.ts placedSort), also when the unit still holds a key of an earlier
+  // generation: a later reorder made under the parent the move left is a conflict beside it, never the key under the new parent
+  it("shows the key chosen with the new parent, not a later one chosen under the old parent", async () => {
+    const [a, b, c] = await threePeers(open);
+    const p1 = crypto.randomUUID(), p2 = crypto.randomUUID(), id = crypto.randomUUID();
+    const patch = (p: Peer, body: Record<string, unknown>) => onNode(p.node, () => p.call("PATCH", `/api/nodes/${id}`, body));
+    const all = async () => { for (let round = 0; round < 2; round++) for (const [x, y] of [[a, b], [a, c], [b, a], [c, a]] as const) await exchange(x!, y!); };
+    await make(a!, p1, "P1"); await make(a!, p2, "P2"); await make(a!, id, "moved"); await patch(a!, { parent_id: p1 });
+    await all();
+    await patch(c!, { order_key: "a5" }); // generation 1
+    await trash(a!, id); await purge(a!, id); await make(a!, id, "moved"); await patch(a!, { parent_id: p1 }); // generation 2
+    await exchange(a!, b!);
+    await patch(a!, { parent_id: p2, order_key: "a0" });
+    await withClockAhead(60_000, () => patch(b!, { order_key: "a9" })); // under P1: B has not seen the move
+    await all();
+    for (const p of [a!, b!, c!]) {
+      const shown = await onNode(p.node, async () => (await q<{ parent_id: string; order_key: string }>(`SELECT parent_id, order_key FROM content_nodes WHERE id = $1`, [id])).rows[0]);
+      expect(shown, p.name).toEqual({ parent_id: p2, order_key: "a0" });
+    }
+    const gens = await onNode(a!.node, async () => (await q<{ gen: number }>(`SELECT gen FROM sync_stamps WHERE workspace_id = $1 AND row_key = $2 AND field = 'sort'
+      UNION ALL SELECT gen FROM sync_stamp_heads WHERE workspace_id = $1 AND row_key = $2 AND field = 'sort'`, [a!.ws, id])).rows.map((r) => r.gen));
+    expect(new Set(gens).size, "control: `sort` holds heads of two generations").toBe(2);
+    await expectSame(a!, b!, "A and B"); await expectSame(a!, c!, "A and C");
+    await assertCanonicalStores([a!, b!, c!]);
+    await expectSameStoredForm(a!, b!, "A and B"); await expectSameStoredForm(a!, c!, "A and C");
+
+    // migration 349: the rows a node stored in winner order before (the key chosen under P1 first) are put to what a merge stores now, without a write of its own
+    const row = () => q(`SELECT order_key, order_stamp, updated_at FROM content_nodes WHERE id = $1`, [id]).then((r) => r.rows[0]);
+    const seq = () => q(`SELECT * FROM sync_clock WHERE workspace_id = $1`, [a!.ws]).then((r) => r.rows[0]);
+    const fixed = await storedFormOf(a!);
+    const migration = readFileSync(new URL("../../db/migrations/349_order_key_of_the_shown_parent.sql", import.meta.url), "utf8");
+    const was = await onNode(a!.node, row);
+    await onNode(a!.node, () => withTransaction(async () => {
+      await standAsideForImport(a!.ws, "merge");
+      const unit = (await loadLocal(a!.ws, sourceOf("content_nodes"), [id])).get(id)!.state!.own.get("sort")!;
+      await storeUnit(a!.ws, { table: "content_nodes", row: id, field: "sort" }, inWinnerOrder(unit), undefined, false, false);
+    }));
+    expect(await onNode(a!.node, row), "control: the form stored before shows the key chosen under P1").toMatchObject({ order_key: "a9" });
+
+    // a new device that joins from A before A is upgraded: its own migration has run already and nothing after the join stores the row again, so it
+    // would keep the old order for good. A node of the release before stores this way and says data shape 42: its snapshot is refused
+    const d = await openNode("d");
+    open.push(d);
+    const unupgraded = await capture(a!.node, a!);
+    await expect(fillFrom(d, a!, { ...unupgraded, pages: unupgraded.pages.map((page) => ({ ...page, dataShape: 42 })) }), "a snapshot of an A not yet upgraded")
+      .rejects.toMatchObject({ code: "join_data_shape" });
+
+    // what a browser that was up to date before the upgrade is sent after it, and who it says last edited the note
+    const since = Number(await onNode(a!.node, async () => (await q<{ m: string }>(`SELECT COALESCE(MAX(id), 0)::text AS m FROM domain_events WHERE workspace_id = $1`, [a!.ws])).rows[0]!.m));
+    const edited = () => onNode(a!.node, () => q(`SELECT actor_id, last_event_at FROM node_event_meta WHERE node_id = $1 ORDER BY actor_id`, [id]).then((r) => r.rows));
+    const editedBefore = await edited();
+    const clock = await onNode(a!.node, seq);
+    await onNode(a!.node, () => withTransaction(async () => {
+      await q(portableMigrationSql(migration));
+      await q(`SET CONSTRAINTS ALL IMMEDIATE`);
+    }));
+    expect(await onNode(a!.node, row), "the key, its time and updated_at").toEqual(was);
+    expect(await onNode(a!.node, seq), "no sequence number of this node is taken").toEqual(clock);
+    expect(await edited(), "the upgrade is nobody's edit").toEqual(editedBefore);
+    const delta = await onNode(a!.node, () => a!.call("POST", "/api/sync", { since })) as { nodes: { upsert: Array<Record<string, unknown>> } };
+    expect(delta.nodes.upsert.find((n) => n.id === id), "the note is sent to a browser that was up to date").toMatchObject({ order_key: "a0" });
+    expect(await storedFormOf(a!), "the stamp rows and heads").toEqual(fixed);
+
+    // and once A is upgraded, the new device joins and shows the same place
+    await fillFrom(d, a!, await capture(a!.node, a!));
+    const joined = peerOf("D", d, { ws: a!.ws, owner: a!.owner, spaceA: a!.space });
+    await admit(a!, joined); await admit(joined, a!);
+    for (let round = 0; round < 2; round++) for (const [x, y] of [[a, joined], [joined, a]] as const) await exchange(x!, y!);
+    const onD = await onNode(d, async () => (await q<{ parent_id: string; order_key: string }>(`SELECT parent_id, order_key FROM content_nodes WHERE id = $1`, [id])).rows[0]);
+    expect(onD, "D").toEqual({ parent_id: p2, order_key: "a0" });
+    await expectSame(a!, joined, "A and D");
   }, 600_000);
 });

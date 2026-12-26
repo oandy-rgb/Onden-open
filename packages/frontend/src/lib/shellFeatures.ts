@@ -9,7 +9,7 @@
 
 /** whiteboard: boards, a note's board lens and memberships (modules/canvas).
  *  day-notes: today's note, the Journal, the day template (modules/daily).
- *  tasks: the Tasks page, quick-add and the journal's task list (modules/tasks).
+ *  tasks: the 日程 page, quick-add and the journal's task list (modules/tasks).
  *  ai: the info panel's AI tab, @-mentions, 「交給 AI」, the AI actions on a selection or paragraph,
  *  pending AI suggestions, AI roles and keys in Settings, the 「AI 改過」 history filter (modules/ai).
  *  ext-calendars: events from subscribed calendars on the day timeline (modules/external_calendars).

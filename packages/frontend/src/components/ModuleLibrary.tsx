@@ -45,7 +45,7 @@ export default function ModuleLibrary({ online, onChanged, onOpenPage }: Props) 
           <Pressable type="button" className="module-row-open" disabled={!canOpen}
             onClick={() => onOpenPage?.(library.settingsTab ?? `module:${id}`)}>
             <Icon size={sub ? 16 : 20} aria-hidden="true" className="module-row-icon" />
-            <span className="module-row-name">{name}</span>
+            <span className="module-row-name phone-list-text">{name}</span>
           </Pressable>
           <FeatureSwitch id={id} name={name} state={state} />
           <ChevronRight size={20} aria-hidden="true" className={`module-row-chevron${canOpen ? "" : " is-none"}`} />
@@ -59,7 +59,7 @@ export default function ModuleLibrary({ online, onChanged, onOpenPage }: Props) 
     <section className="module-library" aria-label={t("Features")}>
       {libraryLayout().map((group) => (
         <div className="module-group" data-section={group.id} key={group.id}>
-          <h4 className="settings-section-title module-group-title">{t(group.title)}</h4>
+          <h4 className="settings-section-title module-group-title phone-small-label">{t(group.title)}</h4>
           <ul className="module-group-list" aria-label={t(group.title)}>{group.rows.map(row)}</ul>
         </div>
       ))}

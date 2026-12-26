@@ -3150,6 +3150,9 @@
             "unknown"
           ]
         },
+        "note_conflicts": [
+          "unknown"
+        ],
         "note_link_bindings": {
           "replace_for": [
             "string"
@@ -3303,6 +3306,30 @@
       "status": 200,
       "shape": {
         "notes": [
+          "unknown"
+        ]
+      }
+    },
+    "GET /api/sync/conflicts/:id": {
+      "status": 200,
+      "shape": {
+        "both_drops": [
+          "unknown"
+        ],
+        "can_resolve": "boolean",
+        "current": {
+          "text": "string",
+          "title": "string"
+        },
+        "keep_drops": [
+          "unknown"
+        ],
+        "note_id": "string",
+        "parts": [
+          "unknown"
+        ],
+        "token": "string",
+        "versions": [
           "unknown"
         ]
       }
@@ -4091,6 +4118,9 @@
             "unknown"
           ]
         },
+        "note_conflicts": [
+          "unknown"
+        ],
         "note_link_bindings": {
           "replace_for": [
             "string"

@@ -88,7 +88,7 @@ export async function lockInboxHeader(workspaceId: string): Promise<InboxHeader 
  * One page into the inbox, in the caller's transaction. The first page of a bundle writes the header (`admit`: the bundle may be planned only with its sender's check; `more`: its sender has further requests to send); a page of another bundle while one is here is `peer_busy`
  * (nothing written); the same page again with the same content is a no-op, with other content `bundle_pages_differ`.
  */
-export async function putInboxPage(workspaceId: string, page: WirePage, admit = false, more = false): Promise<void> {
+export async function putInboxPage(workspaceId: string, page: WirePage, admit: boolean, more = false): Promise<void> {
   const header: BundleHeader = headerOf(page);
   const fresh: InboxHeader = { bundle: header, state: "receiving", segments: 0, highest: null, ...(admit ? { admit: true } : {}), ...(more ? { more: true } : {}) };
   await snapshotRows(`INSERT INTO sync_inbox (workspace_id, kind, n, content) VALUES ($1, 'header', 0, $2::jsonb) ON CONFLICT DO NOTHING`, [workspaceId, JSON.stringify(fresh)]);

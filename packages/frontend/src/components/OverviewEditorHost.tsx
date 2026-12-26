@@ -192,7 +192,7 @@ export default function OverviewEditorHost({ paneNode, onOpenWikilink, onCreateF
               await taskWriter.create(node.id, title);
               // Confirm the handoff — the checkbox just ticking gave no signal a
               // real task was minted; tell the user where it landed.
-              addToast(t("Task created — find it in Tasks"), "info");
+              addToast(t("Task created — find it in Schedule"), "info");
               return true;
             } catch {
               // The writer has already reported the failure.

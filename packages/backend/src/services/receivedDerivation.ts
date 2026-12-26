@@ -38,7 +38,7 @@ import type { ActorCtx, ActorType } from "../types.js";
 import { deriveFromBody } from "./bodyDerivation.js";
 import { notesWithIds, relinkTarget } from "./wikilinkEdges.js";
 import { relinkAfterMove } from "./spaces.js";
-import { markReceivedAutoTags, notesOfBlockRows } from "./blockNodes.js";
+import { markReceivedAutoTags, matchReceivedTags, planTagMatches, notesOfBlockRows, paragraphRowsOf } from "./blockNodes.js";
 import { retypeGoverned } from "./attributeChange.js";
 import { contentOfNotesToPurge, forgetPurgedNotes, type PurgedContent } from "./nodeTrash.js";
 import { enqueueBackup } from "./outbox.js";
@@ -58,7 +58,9 @@ import { sql } from "kysely";
 /** What the derivation reads of a note, before the merge and after it. */
 type NoteState = { live: boolean; space: string | null; hidden: boolean; title: string; slug: string; tag: boolean; markdown: string; parent: string | null; orderKey: string; orderStamp: string };
 /** `keys`: every note the bundle carries (held here or not); `notes`: those held here, as they were. */
-type Prepared = { workspaceId: string; keys: string[]; notes: Map<string, NoteState>; purging: { ids: string[]; content: PurgedContent } | null; events: EventsBefore };
+type Prepared = { workspaceId: string; keys: string[]; notes: Map<string, NoteState>; purging: { ids: string[]; content: PurgedContent } | null; events: EventsBefore; newBlocks: string[];
+  /** blockNodes.ts planTagMatches, for the tags held here whose name, parent or deletion the bundle writes. */
+  keepParagraphs: () => Promise<void> };
 
 const NOTES = "content_nodes";
 const RECEIVED = { received: true } as const;
@@ -82,7 +84,16 @@ async function before(workspaceId: string, items: readonly BundleItem[]): Promis
   // a note held here whose row a tombstone may take: what a permanent delete erases besides the row, read while the row is still here
   const going = items.filter((i) => i.kind === "life" && i.table === NOTES && i.stamp.field === "*" && i.stamp.deleted).map(rowKeyOf).filter((k): k is string => !!k && notes.has(k));
   const purging = going.length ? { ids: going, content: await contentOfNotesToPurge(workspaceId, going) } : null;
-  return { workspaceId, keys, notes, purging, events: await readBefore(workspaceId, items, going) };
+  // the paragraph rows the bundle brings that are not here yet: received for the first time (blockNodes.ts matchReceivedTags)
+  const blocks = [...new Set(items.filter((i) => i.table === "block_nodes").map(rowKeyOf).filter((k): k is string => !!k && isUuid(k)))];
+  const held = await paragraphRowsOf(workspaceId, { ids: blocks, notes: [] });
+  const newBlocks = blocks.filter((id) => !held.has(id));
+  // a tag the bundle brings may arrive renamed, moved or deleted: which paragraphs here to match is worked out while its names still mean it. A bundle
+  // that writes none of those (a colour, a description) costs no look at the paragraphs
+  const placed = new Set(items.filter((i) => i.table === NOTES && (i.kind === "life" || i.stamps.some((s) => s.label === NOTES && ["title", "parent", "deleted"].includes(s.field))))
+    .map(rowKeyOf));
+  const keepParagraphs = await planTagMatches(workspaceId, [...notes].filter(([id, n]) => n.tag && placed.has(id)).map(([id]) => id));
+  return { workspaceId, keys, notes, purging, events: await readBefore(workspaceId, items, going), newBlocks, keepParagraphs };
 }
 
 /** The workspace owner, as the hooks' actor: the one person a whole-workspace bundle is exchanged for (services/stampedBundle.ts; services/peerExchange.ts reads and takes bundles as them), and a device's snapshot is read as (services/peerAdmission.ts). */
@@ -191,6 +202,9 @@ async function after(prepared: Prepared, bundle: ReceivedBundle): Promise<void> 
   const otherNotes = [...of("note_anchor_places"), ...await notesOfBlockRows(workspaceId, of("block_nodes").filter(isUuid))];
   const derive = idsOf([...bodyChanged, ...otherNotes, ...made, ...restored]);
   const { bodies, shown } = await deriveShownText(workspaceId, derive, bodyChanged);
+  // after the rows' texts are derived: the names a new paragraph's words and tags arrived with
+  await step("the tag names of the paragraphs received", derive, () => matchReceivedTags(workspaceId, prepared.newBlocks));
+  await step("the paragraphs of tags renamed, moved or deleted", derive, () => prepared.keepParagraphs());
 
   // 3. what names a note, or where it is, changed: the links that cross spaces, and the links into it
   if (moved.length) await step("the links of notes that changed space", moved, () => relinkAfterMove(workspaceId, moved));

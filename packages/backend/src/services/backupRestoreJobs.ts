@@ -76,7 +76,7 @@ const isUniqueViolation = (error: unknown) => (error as { code?: string } | null
  *  already did. `started` is false for an existing job. Throws as the
  *  restore's checks do (403, 404 upload or space, 409 target_not_empty). */
 export async function startRestoreJob(
-  actor: ActorCtx, workspaceId: string, uploadId: string, spaceId: string, mode: RestoreMode, parentNote: RestoreParentNote | null = null,
+  actor: ActorCtx, workspaceId: string, uploadId: string, spaceId: string, mode: RestoreMode, parentNote: RestoreParentNote | null,
 ): Promise<{ job: RestoreJob; started: boolean }> {
   const existing = await jobByUpload(uploadId);
   if (existing && existing.actor_id !== actor.id) throw new BackupUploadNotFound();

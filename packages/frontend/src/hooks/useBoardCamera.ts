@@ -10,6 +10,8 @@ import { flingVelocity, pushFlingSample, startGlide, type FlingSample } from "..
 type Options = {
   rfInstance: ReactFlowInstance | null;
   boardId: string | null;
+  /** The note this board belongs to; `boardId` also tells side-by-side panes apart. */
+  boardNoteId: string | null;
   /** The app's focused node; a card focused from elsewhere is brought into view. */
   selectedNodeId: string | null;
   /** The nodes the board currently shows (positions and saved sizes). */
@@ -33,7 +35,9 @@ type Options = {
  *   sub-note tree is drawn from notes that may not have loaded yet). That view
  *   fits everything, but on a touch screen never below a readable scale (lib/boardFit.ts).
  * - A card focused from outside the board (tree, graph, palette) is centred
- *   once; later content or display updates keep the camera where it is.
+ *   once; later content or display updates keep the camera where it is. The
+ *   board's own note does not count: it is the focused note whenever its board
+ *   is open, and it can be a card on it.
  * - A card clicked on the board stays where it is. A title clicked in far zoom
  *   (titles only) zooms to about 90% with that card centred (`focusCard`).
  * - Starting to edit a card centres it at 1× or more, and keeps it centred
@@ -46,7 +50,7 @@ type Options = {
  *
  * The camera never writes board geometry: display sizes stay display-only.
  */
-export function useBoardCamera({ rfInstance, boardId, selectedNodeId, displayNodes, wrapRef, fitOptions, openPadding, readableOpen }: Options) {
+export function useBoardCamera({ rfInstance, boardId, boardNoteId, selectedNodeId, displayNodes, wrapRef, fitOptions, openPadding, readableOpen }: Options) {
   // Browsing keeps the chosen overview scale; beginning an edit explicitly
   // asks for readable text. Both use the same camera operation.
   const centerCardForReading = useCallback((node: Node, minimumZoom = 0) => {
@@ -204,13 +208,13 @@ export function useBoardCamera({ rfInstance, boardId, selectedNodeId, displayNod
   // Later display or content updates keep the current camera; explicit Fit
   // still shows the map.
   useEffect(() => {
-    if (!rfInstance || !selectedNodeId) { centeredSelection.current = null; return; }
+    if (!rfInstance || !selectedNodeId || selectedNodeId === boardNoteId) { centeredSelection.current = null; return; }
     if (centeredSelection.current?.canvasId === boardId && centeredSelection.current.nodeId === selectedNodeId) return;
     const node = displayNodes.find((n) => n.id === selectedNodeId);
     if (!node) return;
     centeredSelection.current = { canvasId: boardId, nodeId: selectedNodeId };
     centerCardForReading(node);
-  }, [selectedNodeId, rfInstance, displayNodes, boardId, centerCardForReading]);
+  }, [selectedNodeId, boardNoteId, rfInstance, displayNodes, boardId, centerCardForReading]);
 
   return { fitOnOpen: !hasStash, onMoveStart, onMove, onMoveEnd, stopGlide, onNodeEditStart, cardClicked, focusCard };
 }

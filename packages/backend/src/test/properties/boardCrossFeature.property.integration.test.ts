@@ -168,7 +168,7 @@ describe.skipIf(!isTestDatabase())("board × trash × purge × spaces (random se
           break;
         case "purgeNote":
           if (noteTrashed.has(op.note) && !purged.has(op.note) && !hidden.has(op.note)) {
-            await purgeDeleted(admin, WS, notes[op.note]!);
+            await purgeDeleted(admin, WS, notes[op.note]!, { expected: null });
             purged.add(op.note); noteTrashed.delete(op.note);
             for (const k of [...placed]) if (k.endsWith(`:${op.note}`)) placed.delete(k);
           }

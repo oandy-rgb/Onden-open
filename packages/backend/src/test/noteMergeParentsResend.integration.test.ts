@@ -64,4 +64,42 @@ describe.skipIf(!isTestDatabase())("more records to send again than one transfer
     for (let pass = 0; pass < 2 * held && new Set(await counts()).size > 1; pass++) for (const from of peers) for (const to of peers) if (from !== to) await exchange(from, to);
     expect(await counts()).toEqual([held, held, held, held]);
   }, 900_000);
+
+  it("each receiver has its own place: transfers to another device in between do not move it", async () => {
+    const { peers, id } = await mergeWorld(open, 4);
+    const [a, b, c, old] = peers as [Peer, Peer, Peer, Peer];
+    await add(a, id, "a0x");
+    await add(b, id, "b0x");
+    // several merges, each leaving a record on A; only A writes over them, B stays on its own line
+    for (let i = 1; i <= 4; i++) {
+      await exchange(b, a);
+      await add(a, id, `a${i}x`);
+      await add(b, id, `b${i}x`);
+    }
+    const relay = async (from: Peer, to: Peer) => {
+      const bundle = await bundleFor(from, to);
+      delete bundle.seenParents;
+      await take(to, bundle);
+    };
+    await relay(a, old);
+    await relay(old, c);
+    await exchange(b, c);
+    await exchange(b, a);
+    const held = await records(a, id);
+    expect(held).toBeGreaterThan(2);
+    expect(await records(c, id)).toBe(0);
+    let before = 0;
+    for (let round = 0; round < held; round++) {
+      await take(c, await bundleFor(a, c, { to: "c" }));
+      const now = await records(c, id);
+      expect(now, `round ${round}`).toBeGreaterThan(before);
+      before = now;
+      // as many transfers to another device as bring one shared place back to where it was
+      for (let k = 0; k < held - 1; k++) await bundleFor(a, c, { to: "another" });
+    }
+    expect(before).toBe(held);
+    // the others get theirs too (the run's ending expects nothing left to bring)
+    const counts = async () => Promise.all(peers.map((p) => records(p, id)));
+    for (let pass = 0; pass < 2 * held && new Set(await counts()).size > 1; pass++) for (const from of peers) for (const to of peers) if (from !== to) await exchange(from, to);
+  }, 180_000);
 });

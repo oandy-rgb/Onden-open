@@ -56,6 +56,8 @@ const rss = {
 const website = {
   /** The published site's saved payload. */
   site: <T>() => api<T>("/api/site"),
+  /** Whether there is a public site now. */
+  siteUp: () => api<{ up: boolean }>("/api/site/up"),
   /** Where a note is served on the published site (null until it is). */
   publishedUrl: (nodeId: string) => api<{ published_url: string | null }>(`/api/site/url/${enc(nodeId)}`),
   /** Whether the site has a note, and whether a publish would change what readers see of it. */

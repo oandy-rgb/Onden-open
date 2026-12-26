@@ -118,7 +118,7 @@ export function linkAliasesBySlug(
 /** The published nodes as the link rule reads them: each with its aliases. */
 export function publishedNames(
   nodes: ReadonlyArray<{ id?: unknown; title?: unknown; slug?: unknown }>,
-  aliases?: ReadonlyMap<string, string[]>,
+  aliases: ReadonlyMap<string, string[]> | undefined,
 ): PublishedName[] {
   return nodes.map((n) => ({ title: n.title, slug: n.slug, aliases: aliases?.get(String(n.id)) }));
 }
@@ -147,8 +147,8 @@ const NODE_REF_MARK = "onden://node/";
 export function redactPayloadNodes(
   nodes: unknown,
   privateText: string,
-  onInert?: (node: { id?: unknown; title?: unknown }, link: InertLink) => void,
-  aliases?: ReadonlyMap<string, string[]>,
+  onInert: ((node: { id?: unknown; title?: unknown }, link: InertLink) => void) | undefined,
+  aliases: ReadonlyMap<string, string[]> | undefined,
 ): void {
   if (!Array.isArray(nodes)) return;
   const pub = nodes as Array<{ id?: unknown; title?: unknown; slug?: unknown; markdown?: unknown }>;

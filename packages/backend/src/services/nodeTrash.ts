@@ -103,7 +103,7 @@ type TitledNode = { id: string; title: string };
  *  delete took what was under it, so `subtree` also holds what is under it in
  *  the trash now (trashedUnder), even when a later delete above took the note. */
 export async function restorePlan(
-  workspaceId: string, nodeId: string, opts: { ownDelete?: boolean } = {},
+  workspaceId: string, nodeId: string, opts: { ownDelete: boolean },
 ): Promise<{ ancestors: TitledNode[]; subtree: TitledNode[] }> {
   const above = await ancestorIds(workspaceId, nodeId);
   const deletedAbove = above.length === 0 ? [] : (await q<TitledNode>(
@@ -113,7 +113,7 @@ export async function restorePlan(
   )).rows;
   const titleOf = new Map(deletedAbove.map((row) => [row.id, row.title]));
   const ancestors = above.filter((id) => titleOf.has(id)).reverse().map((id) => ({ id, title: titleOf.get(id)! }));
-  const subtree = await deletedTogether(workspaceId, nodeId, opts.ownDelete ?? false);
+  const subtree = await deletedTogether(workspaceId, nodeId, opts.ownDelete);
   return { ancestors, subtree };
 }
 
@@ -273,7 +273,7 @@ export async function trashLive(
  *  is restorePlan's. Returns what came back. */
 export async function restoreLive(
   actor: ActorCtx, workspaceId: string, nodeId: string,
-  opts: { causeEventId: string; uiContext: string; ownDelete?: boolean },
+  opts: { causeEventId: string; uiContext: string; ownDelete: boolean },
 ): Promise<{ ancestors: TitledNode[]; subtree: TitledNode[] }> {
   const plan = await restorePlan(workspaceId, nodeId, opts);
   await runCascade({
@@ -375,7 +375,7 @@ export async function undeleteNode(
     },
     apply: async ({ eventId }) => {
       await restoreLive(actor, workspaceId, nodeId, {
-        causeEventId: eventId, uiContext: opts.uiContext ?? "node.undelete",
+        causeEventId: eventId, uiContext: opts.uiContext ?? "node.undelete", ownDelete: false,
       });
     },
   }));
@@ -496,7 +496,7 @@ export async function purgePreview(actor: ActorCtx, workspaceId: string, nodeId:
  *  live_descendant, and 409 plan_changed when `expected` (PurgePreview.ids)
  *  is not exactly what would go now. */
 export async function purgeDeleted(
-  actor: ActorCtx, workspaceId: string, nodeId: string, opts: { expected?: readonly string[] } = {},
+  actor: ActorCtx, workspaceId: string, nodeId: string, opts: { expected: readonly string[] | null },
 ): Promise<PurgeResult> {
   assertUndoableBy(actor); // delete for good cannot be undone
   return withEventTransaction(workspaceId, async () => {

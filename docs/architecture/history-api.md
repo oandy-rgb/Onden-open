@@ -17,8 +17,8 @@ AI 執行只列該空間的筆記，一篇都不在該空間的執行不出現�
 | --- | --- |
 | `GET /api/history/activity?days=14&until=YYYY-MM-DD` | `{ days: [{ date, you, agents }] }`，`days` 1–90，最後一天是 `until`（預設今天），沒有修改的日子補 0 |
 | `GET /api/history/day?date=YYYY-MM-DD` | `{ notes: [DayNote], agent_runs: [{ run_id, agent_name, started_at, summary, notes: [{ id, title, added, changed, removed }], undone }] }`；`DayNote` = `{ id, title, edits, first_at, last_at, actors: [{ name, kind }], created, change, ink, board_ink }`（`ink`／`board_ink`：當天在手寫頁／白板筆層畫了、擦掉幾筆，沒變＝null）；另有 `rewinds: [RewindCard]`（見下） |
-| `GET /api/history/day/notes?date=YYYY-MM-DD&offset=0&limit=50` | `{ notes: [DayNote], notes_total, edits_total }`：該天第 `offset` 篇起的 `limit` 篇（新到舊，`limit` 1–200），與 `/day` 的 `notes` 同一順序、同一內容；`/feed` 只送每天最前面 50 篇，「顯示更多」用這條取後面的 |
-| `GET /api/history/feed?until=YYYY-MM-DD&days=14` | `{ days: [{ date, end_at, notes: [DayNote], notes_total, edits_total, agent_runs, rewinds }], earlier_day }`：每天的 `notes` 只有最新 50 篇，`notes_total`／`edits_total` 是該天（呼叫者讀得到的）全部篇數與修改次數；`[until-days+1, until]` 之間**有修改的日子**，新到舊，沒有修改的日子不回傳；`days` 1–31，`until` 預設今天 |
+| `GET /api/history/day/notes?date=YYYY-MM-DD&offset=0&limit=50` | `{ notes: [DayNote], notes_total, edits_total }`：該天第 `offset` 篇起的 `limit` 篇（那天的日記排第一，其餘新到舊，`limit` 1–200），與 `/day` 的 `notes` 同一順序、同一內容；`/feed` 只送每天最前面 50 篇，「顯示更多」用這條取後面的 |
+| `GET /api/history/feed?until=YYYY-MM-DD&days=14` | `{ days: [{ date, end_at, notes: [DayNote], notes_total, edits_total, agent_runs, rewinds }], earlier_day }`：每天的 `notes` 只有前 50 篇（那天的日記排第一——標題或 slug 就是那天的日期——其餘新到舊），`notes_total`／`edits_total` 是該天（呼叫者讀得到的）全部篇數與修改次數；`[until-days+1, until]` 之間**有修改的日子**，新到舊，沒有修改的日子不回傳；`days` 1–31，`until` 預設今天 |
 | `GET /api/history/deleted?days=30` | `{ notes: [{ id, title, deleted_at, space_id, blank, under }] }`（`under`：同一次刪除帶走、在它底下且看得到的筆記數；任務等隱藏筆記不算），`days` 1–365；救回用既有 `POST /api/nodes/:id/undelete` |
 | `GET /api/history/deleted/:id` | `{ id, title, markdown, deleted_at }`：一篇刪除筆記刪除前最後的內文（兩欄版右欄的預覽）。不是已刪除、已永久刪除、或呼叫者讀不到（`canReadRetainedNode`）一律 404 |
 | `POST /api/history/deleted/purge` body `{ items: [{ node_id, expected_ids }] }` | `{ results: [{ node_id, purged: true, media_removed } \| { node_id, purged: false, code }] }`，1–200 筆 |
@@ -26,7 +26,7 @@ AI 執行只列該空間的筆記，一篇都不在該空間的執行不出現�
 | `POST /api/history/rescues/:id/put-back-into-day`（沒有 body） | `{ day }`：「放回 <那一天> 的日記」：伺服器自己讀這一行救回的內文，接在那一天的日記後面（那天已重開就接在後面；沒有就以同一個 id 建下一代），只把**放回去的**處理掉：內文，加上日記現在的值和救回的值一樣的筆記欄位（標題、網址代稱就是那一天、新筆記本來就有的值）；另一台改的標題這類日記沒寫的，和掛在筆記上的標籤、屬性等，都留在清單上，同一筆交易。權限同「不要了」（403 先於其他檢查）；這一行不是呼叫者某一天的日記、或已沒有內文 409 `not_a_day_note`；那天沒有日記又關了日記功能 409 `no_day_note`（什麼都不寫）；404 同上 |
 | `POST /api/history/rescues/:id/save`，body `{ default_title }` | `{ note_id }`：「存成新筆記」：用救回的標題（救回沒留標題時用畫面送來的 `default_title`，已是使用者語言；缺或空 400）、內文在原空間建一則新筆記，套上還存在的救回標籤，再把這一行處理掉（同一筆交易）。沒有這一行或讀不到 404 `rescue_not_found` |
 | `POST /api/history/rescues/:id/dismiss` | `{ set_aside }`：「不要了」：這一行的修改（連同掛在筆記上的列）在每一台都處理掉。只有人能按（權限 irreversible），404 同上 |
-| `POST /api/history/agent-runs/:runId/undo` body `{ node_ids }` | `{ undone, conflicts, skipped }`（皆為筆記 id 陣列） |
+| `POST /api/history/agent-runs/:runId/undo` body `{ node_ids }` | `{ undone, conflicts, kept, skipped }`（皆為筆記 id 陣列） |
 | `POST /api/history/agent-runs/:runId/redo` | 同上 |
 | `GET /api/history/at?t=<ISO>&space=` | 見〈回到某個時間點〉：`{ at, counts, notes }` |
 | `GET /api/history/at/:id?t=&space=` | 一篇筆記當時與現在：`{ id, status, title_then, markdown_then, title_now, markdown_now, deleted }`；讀不到或不在清單內 404 |
@@ -60,6 +60,7 @@ AI 執行只列該空間的筆記，一篇都不在該空間的執行不出現�
 - **`summary`**：session 的提示文字（空白壓成一格、超過 80 字截短加「…」）；沒有 session 的舊紀錄為空字串。
 - **`added/changed/removed`**：該次執行前後內文的行數差（一行被改成另一行算 `changed`，其餘為新增或刪除）。
 - **`undone`**：這次執行裡「可以回去的筆記」（非本次建立、有執行前內文）全都已撤銷且之後沒有取消。
+- 撤回只拿掉這次執行自己寫的：別人在它兩次寫入之間打的字會留下（每一段連續的 AI 寫入各自反向合併）。兩邊改過同幾行時留別人的字，筆記列在 `kept`（也在 `undone`）。
 - 沒有權限寫入的筆記、不在這次執行裡的筆記、本次執行建立的筆記（沒有「之前」）、內容已被清除的筆記：不動，放進 `skipped`。
   有重疊行而進收件匣的筆記同時在 `undone` 與 `conflicts`。重送同一個動作（回應遺失後重試）不再寫入，仍回報在 `undone`。
 - 找不到該次執行（或其中沒有讀得到的筆記）回 404。
@@ -128,10 +129,10 @@ Migration `136` 只加兩個 partial index（`tx_meta ? 'rewind_id'`／`'undoes_
 
 ### 前端
 
-- 過去某天的標題旁有安靜的「那天的樣子」（今天沒有：沒有東西可比）。T＝那天在工作區時區的最後一毫秒（`endOfDayInstant`）。
-- 筆記列的 ⋯ 選單與 AI 卡片的安靜連結「回到這之前」：T＝該筆記當天第一次儲存（`first_at`）／該次執行開始（`started_at`）前 1 毫秒。
-- 預覽（`RewindPreview`）：寬螢幕在右欄，窄螢幕是全螢幕 Modal；一句數字、三組清單（沒變的只計數）、點一篇看當時與現在的段落差異（`alignParagraphs`）、最下方「還原到這時」→ 確認畫面（`RewindConfirm`，三組各自可勾、預設全勾、一句範圍說明、離線停用）。
-  選了切點時，清單裡比 T 新的列（筆記、AI 卡片、還原卡片）變淡並標「會被撤銷」，切點處有一條線，上方有說明列；關掉預覽就恢復。窄螢幕的預覽是 Modal，關掉才看得到清單。
+- 過去某天的清單底下有一個「那天的樣子」（今天沒有：沒有東西可比），是回頭看的唯一入口；筆記列與 AI 卡片沒有各自的「回到這之前」。
+  T＝那天在工作區時區的最後一毫秒（`endOfDayInstant`）。`/rewind` 本身接受任何時間點，畫面只送一天的結束。
+- 預覽（`RewindPreview`）：寬螢幕在右欄，窄螢幕是全螢幕 Modal；一句數字、三組清單（沒變的只計數）、點一篇看當時與現在的段落差異（`alignParagraphs`）、最下方「回到這一天」→ 確認畫面（`RewindConfirm`，三組各自可勾、預設全勾、一句範圍說明、離線停用）。
+  預覽開著時，清單裡比 T 新的列（在月曆點較晚的一天時看得到）變淡並標「會被撤銷」，T 那天的清單上方有一條線，頁面上方有說明列；關掉預覽就恢復。窄螢幕的預覽是 Modal，關掉才看得到清單。
 - 還原卡片（`WorkspaceHistoryRewindCard`）：「還原到 10/23 下午06:00 · N 篇」、列出筆記與各自發生的事、「撤銷這次還原」（先選筆記）。
 
 ### 限制
@@ -205,22 +206,23 @@ Migration `136` 只加兩個 partial index（`tx_meta ? 'rewind_id'`／`'undoes_
 - 歷史頁只看整個工作區（標題「歷史」一行）。一篇筆記的歷史一律是時間滑桿（`NoteHistory`），
   從筆記標題下「N 天前修改」、筆記 ⋯ 選單、歷史頁的列進去；沒有「這篇筆記｜整個工作區」切換，也沒有每篇的事件清單。
   `?view=timeline` 開這一頁；舊的 `?lens=timeline` 開該筆記的編輯器。
-- **「變更」一次只看一天**：長條圖是「選日子」，清單只顯示選中的那一天（標題、AI 執行卡、筆記列）。預設是最新一個有修改的日子；
-  點任一根長條（含沒有修改的日子）換成那一天。選中的日子在比較舊的頁，就用 `useHistoryFeed.loadThrough` 載到那天，載入中顯示「載入中…」；
-  載完仍沒有資料顯示「這天沒有修改」。沒有無限捲動、「更早」按鈕與「沒有更早的修改」；更早的日子用長條圖的 ‹ › 換 14 天區間。
-  換區間時，原本選中的日子不在新區間內，就改選新區間裡最新一個有修改的日子，沒有就選區間最後一天（顯示「這天沒有修改」）。
+- **「變更」一次只看一天**：月曆（`WorkspaceHistoryMonth`，畫的是 `ui/MonthGrid`，和日程頁同一個元件）是「選日子」，有筆記修改的日子有一個點；
+  清單只顯示選中的那一天（標題、AI 執行卡、筆記列，那天的日記排第一，最後是「那天的樣子」）。預設是最新一個有修改的日子（最近 14 天都沒有就是今天）；
+  點任一天（含沒有修改的日子；還沒到的日子不能點）換成那一天。月曆的 ‹ › 只翻月份，不換選中的日子，翻到本月為止。
+  選中的日子在比較舊的頁，就用 `useHistoryFeed.loadThrough` 載到那天，載入中顯示「載入中…」；
+  載完仍沒有資料顯示「這天沒有修改」。點的資料用 `/activity` 問畫出來的那幾天（35 或 42 天）。
 - **兩欄**：歷史頁自己的寬度（`useElementWidth`，不是視窗寬，因為側欄可收合）≥ 1100px
-  （`TWO_COLUMN_MIN_WIDTH`）時，左欄是長條圖＋分頁＋清單，右欄是選中那一列的細節；兩欄各自捲動。
+  （`TWO_COLUMN_MIN_WIDTH`）時，左欄是分頁＋月曆＋清單，右欄是選中那一列的細節；兩欄各自捲動。
   更窄時維持單欄，點「變更」的列跳出時間滑桿視窗；「最近刪除」沒有細節視窗（列上本來就有「救回」）。
 - 右欄由各分頁自己用 portal 放進頁面提供的 `DetailSlot`（`detailSlot.ts`），所以資料與選取狀態留在各分頁裡：
   - 「變更」：同一份 `NoteHistory` 以 `inline` 嵌入（沒有 Modal 與返回鍵，頂端多「打開筆記」），開在該列那天結束時的版本
     （`initialIndex(points, versionId, day)`）。預設選選中那天的第一列；換日子時改選新那天的第一列，方向鍵只在那天的列之間走；
     選取一旦決定就保留，重新載入清單時不會因為最上面多出新的一列而換掉右欄。
-    在右欄回到某版、只拿回一段、另存新筆記後，左欄清單與長條圖重新載入。
+    在右欄回到某版、只拿回一段、另存新筆記後，左欄清單與月曆重新載入。
   - 「最近刪除」：用 `GET /deleted/:id` 讀內文，以唯讀 Markdown 預覽顯示並附「救回」；空白筆記那一行選中時顯示「N 篇空白筆記，沒有內容可看」。
   - 鍵盤：清單上下鍵換選（焦點跟著），Enter 在「變更」打開筆記。
 
-- **空間篩選**：標題列（分頁右側）的「全部空間 ▾」選單，只在讀得到 ≥2 個空間時出現。選擇由 `historySpace.tsx` 的 context（`useHistorySpace()`）提供給長條圖、
+- **空間篩選**：標題列（分頁右側）的「全部空間 ▾」選單，只在讀得到 ≥2 個空間時出現。選擇由 `historySpace.tsx` 的 context（`useHistorySpace()`）提供給月曆、
   清單、AI 卡片與最近刪除，記在 `PREFS.historySpace`（帳號範圍的 localStorage）；記住的空間已不存在或讀不到時退回全部。
   切換時 `useHistoryFeed` 以 space 為依賴重新載入，右欄已選的筆記清掉。「全部空間」且 ≥2 個空間時，每列筆記標題後面有淡色小字空間名稱；選了單一空間不顯示。
 

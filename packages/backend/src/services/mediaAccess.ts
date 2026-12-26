@@ -3,9 +3,8 @@
 // served site shows it, and the site in turn asks the read policy which notes
 // are public. Keeping this gate out of readPolicy.ts keeps that one-way.
 
-import { q } from "../db.js";
-import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
+import { anotherWorkspacesFile, catalogEntry, heldByAnotherWorkspace } from "./mediaCatalog.js";
 import { publicSite } from "./publicSite.js";
 import { drawnFileBeingRemoved, mediaReferences, mediaUpload } from "./mediaOwners.js";
 import { canReadNode, canReadRetainedNode } from "./readPolicy.js";
@@ -42,8 +41,9 @@ export async function canReadMedia(
     missing?: boolean;
   } = {},
 ): Promise<boolean> {
-  // A claimed upload belongs to the first note saved with it
-  // (services/mediaOwners.ts): that note decides, whoever has referenced the
+  // A claimed upload belongs to the note that claimed it, as long as that
+  // note is here (services/mediaOwners.ts mediaUpload; a purge claims it for
+  // the oldest note of the same space still referencing it): that note decides, whoever has referenced the
   // file since — pasting a seen URL into another note grants nothing. Anonymous
   // readers need that note on the public site; its uploader may always read it.
   // (siteShowsMedia asks mediaOwners.anonymousMediaOwners, the same rule.)
@@ -64,9 +64,14 @@ export async function canReadMedia(
   // their own would hand them, and that note's whole space, the file.
   if (upload) return actor !== null && upload.uploader === actor.id;
   if (!opts.missing && drawnFileBeingRemoved(filename, upload)) return false;
-  // Files with no upload record — imported ones (imported_media: one copy per
-  // content, shared by every note that imported it) and files from before
-  // media_uploads (migration 090) — have no owner row: the rules below.
+  // A file only another workspace holds is that workspace's, before any reference here is looked at: a note of this
+  // workspace that names its address (pasted, then trashed or not) does not make it readable here
+  // (mediaOwners.anonymousMediaOwners asks the same for visitors).
+  if (await anotherWorkspacesFile(workspaceId, filename)) return false;
+  // Files that are not uploads — imported ones (catalogued with origin
+  // 'import': one copy per content, shared by every note that imported it) and
+  // files from before migration 090 (no catalog row) — have no owner: the
+  // rules below.
 
   // Nodes that reference this asset — from BOTH rails it can be embedded on:
   //   • a node's markdown body (`![](…/api/media/<file>…)`), and
@@ -106,28 +111,17 @@ export async function canReadMedia(
     // A trashed owner keeps the file: only those who could read it before.
     if (refs.rows.length > 0) return canReadRetainedNode(actor, refs.rows[0]!.id);
     // An imported file previews for its importer only; files from before
-    // media_uploads existed keep the old "any signed-in member" rule.
-    const owner = await q<{ uploader: string | null }>(
-      `SELECT actor_id AS uploader FROM imported_media WHERE filename = $1 AND workspace_id = $2`,
-      [filename, workspaceId],
-    );
-    if (owner.rows.length > 0) return owner.rows.some((r) => r.uploader === actor.id);
+    // migration 090 keep the old "any signed-in member" rule.
+    const imported = await catalogEntry(workspaceId, filename);
+    if (imported) return imported.uploader === actor.id;
     // The file store is shared by every workspace and names a file by its content. A file another workspace
-    // uploaded or imported is that workspace's: here it is not "from before media_uploads", so it is not readable
-    // just because the caller is signed in and knows the name.
+    // uploaded or imported is that workspace's: here it is not "from before 090", so it is not readable
+    // just because the caller is signed in and knows the name. anotherWorkspacesFile above already refused a file only
+    // another workspace holds, so by here this is almost always false. It stays as a second guard, so that this branch
+    // does not depend on that check staying in front of it; the two do not each cover half of the rule.
     return !(await heldByAnotherWorkspace(workspaceId, filename));
   }
   if (actor === null) return onSite();
   const first = refs.rows[0]!;
   return (first.deleted ? await canReadRetainedNode(actor, first.id) : await canReadNode(actor, first.id)) || onSite();
-}
-
-/** Whether a media record (upload or import) of another workspace names `filename`. */
-async function heldByAnotherWorkspace(workspaceId: string, filename: string): Promise<boolean> {
-  const upload = await db.selectFrom("media_uploads").select("filename")
-    .where("filename", "=", filename).where("workspace_id", "!=", workspaceId).limit(1).executeTakeFirst();
-  if (upload) return true;
-  const imported = await db.selectFrom("imported_media").select("filename")
-    .where("filename", "=", filename).where("workspace_id", "!=", workspaceId).limit(1).executeTakeFirst();
-  return imported !== undefined;
 }

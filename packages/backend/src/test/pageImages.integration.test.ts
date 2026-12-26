@@ -26,6 +26,7 @@ import { restoreEvent } from "../services/eventRestore/index.js";
 import { decodePageImages, encodePageImages, type PageImage } from "@onden/markdown/page-images";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
+import { seedUpload, uploadOwner } from "./helpers/mediaRecords.js";
 
 const database = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(database) || /_test\b/.test(database);
@@ -144,13 +145,13 @@ describe.skipIf(!isTestDb)("pictures on a page (page_images)", () => {
     await save(id, first, "");
     await save(id, second, first);
     const [, latest] = await events(id, "ATTRIBUTE_SET");
-    expect(await restoreEvent(latest!.id, { actor, workspaceId })).toMatchObject({ restored: true });
+    expect(await restoreEvent(latest!.id, { actor, workspaceId, cascade: false })).toMatchObject({ restored: true });
     expect(await stored(id)).toBe(first);
     expect((await events(id, "ATTRIBUTE_SET")).length).toBe(3); // the undo is its own event
     // The pictures change again: undoing the first save now would drop that edit, so it is refused.
     await save(id, doc(box("a"), box("c")), first);
     const [firstEvent] = await events(id, "ATTRIBUTE_SET");
-    const refused = await restoreEvent(firstEvent!.id, { actor, workspaceId });
+    const refused = await restoreEvent(firstEvent!.id, { actor, workspaceId, cascade: false });
     expect(refused).toMatchObject({ code: "state_conflict" });
     expect(boxesOf((await stored(id))!).map((b) => b.id)).toEqual(["a", "c"]);
   });
@@ -170,11 +171,11 @@ describe.skipIf(!isTestDb)("pictures on a page (page_images)", () => {
 
   it("a stored picture's file is claimed by the note that holds it", async () => {
     const id = await newNote();
-    // media_uploads.filename is unique across workspaces: a fresh name per run.
+    // a catalogued filename is unique across workspaces: a fresh name per run.
     const filename = `${crypto.randomUUID().replace(/-/g, "")}.png`;
-    await q(`INSERT INTO media_uploads(workspace_id, filename, uploader_actor_id) VALUES ($1, $2, $3)`, [workspaceId, filename, actor.id]);
+    await seedUpload(filename, workspaceId, actor.id);
     await save(id, doc(box("a", { src: `/api/media/${filename}` })), "");
-    const owner = (await q<{ node_id: string | null }>(`SELECT node_id::text FROM media_uploads WHERE workspace_id = $1 AND filename = $2`, [workspaceId, filename])).rows[0]!.node_id;
+    const owner = (await uploadOwner(filename)) ?? null;
     expect(owner).toBe(id);
   });
 

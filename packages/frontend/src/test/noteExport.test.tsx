@@ -14,6 +14,7 @@ import { resetDraftForNode, typeIntoDraft, __resetDraftStateForTests } from "../
 import { snapshotNoteForExport, renderNoteExport, noteExportFilename } from "../lib/noteExport";
 import { useNoteExport } from "../hooks/useNoteExport";
 import { printInPage } from "../lib/noteExportPrint";
+import { reads } from "../lib/data";
 import { excerptBlock } from "@onden/markdown";
 import { replaceAllAnchors, replaceAllBindings } from "../lib/blockAnchorStore";
 
@@ -262,6 +263,14 @@ it("says so when print() throws", async () => {
   await act(async () => { expect(await result.current.exportNote("pdf")).toBe(false); });
   expect(printFrame()).toBeNull();
   expect(getAppState().toasts.at(-1)?.message).toBe(cannotPrint);
+});
+
+it("puts an uploaded picture inside the printed document, which cannot fetch it itself", async () => {
+  const id = `${"a".repeat(32)}.png`;
+  const fetched = vi.spyOn(reads.notes, "mediaBlob").mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+  await printInPage(`<!doctype html><body><img src="/api/media/${id}" alt="red"></body>`);
+  expect(fetched).toHaveBeenCalledWith(id);
+  expect(printFrame()!.contentDocument!.querySelector("img")!.getAttribute("src")).toBe(`data:image/png;base64,${btoa("png")}`);
 });
 
 it("says so in the Android app, whose WebView ignores print()", async () => {

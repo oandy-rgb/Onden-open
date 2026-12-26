@@ -156,7 +156,7 @@ const saveLine = async () => {
   if (!(await chip().isVisible().catch(() => false))) {
     // the bottom bar hides while the note's text has the focus (the keyboard is up on a phone)
     await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
-    await page.getByRole("navigation", { name: "主要" }).getByText("任務", { exact: true }).click();
+    await page.getByRole("navigation", { name: "主要" }).getByText("日程", { exact: true }).click();
   }
   await chip().waitFor({ timeout: 15_000 });
   await chip().click();
@@ -371,11 +371,13 @@ try {
   await page.keyboard.press("End");
   await page.keyboard.type(` ${refusedText}`);
   const typedAt = Date.now();
-  const keptInBrowser = await until(() => page.evaluate((text) => Object.keys(localStorage).some((key) => (localStorage.getItem(key) ?? "").includes(text)), refusedText), 45_000);
+  // the refusal is what to wait for: what was typed is in this browser's storage from the moment it is sent, answered or not
+  const told = await until(() => page.evaluate(() => globalThis.__alerts.some((a) => a.includes("輸入已保留"))), 45_000);
+  const keptInBrowser = await page.evaluate((text) => Object.keys(localStorage).some((key) => (localStorage.getItem(key) ?? "").includes(text)), refusedText);
   await shot("8-refused-kept");
   check("a save this device refused keeps what was typed in this browser's storage (the recovery list)", keptInBrowser, `${Math.round((Date.now() - typedAt) / 1000)} s after typing`);
   const refusedAlerts = await page.evaluate(() => globalThis.__alerts.slice());
-  check("…the recovery panel says the change was not accepted and the input is kept", refusedAlerts.some((a) => a.includes("輸入已保留")), JSON.stringify(refusedAlerts).slice(0, 200));
+  check("…the recovery panel says the change was not accepted and the input is kept", told, JSON.stringify(refusedAlerts).slice(0, 200));
   check("…and does not say it could not be stored on this device", !refusedAlerts.some((a) => /無法儲存到此裝置|Could not save on this device/i.test(a)), JSON.stringify(refusedAlerts));
 
   // a browser that does not promise to keep this site's data is no device: refused (false) or cannot say (null), the page is only a way to the server

@@ -1,0 +1,45 @@
+/* One clipped line that keeps the first match in it. The head (words before the
+   match, and the match) takes what it needs up to the whole line, so the words
+   before are only cut when the match would not fit otherwise; the words after
+   get the rest. */
+.snippet-line {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+.snippet-line-head {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.snippet-line-head > mark {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A right-to-left box overflows, and puts its "…", on the left; the text inside
+   keeps its own order. */
+.snippet-line-lead {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+.snippet-line-lead > span {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+/* Without a left-to-right mark after it, a space just before the match counts
+   as the box's trailing space and is drawn on the left. */
+.snippet-line-lead > span::after {
+  content: "\200E";
+}
+.snippet-line-tail {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

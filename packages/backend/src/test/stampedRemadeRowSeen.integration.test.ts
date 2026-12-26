@@ -34,7 +34,7 @@ const heldOn = (p: Peer, note: string) => onNode(p.node, async () => {
 /** Undo the latest removal of a value on `p`. */
 const undoRemoval = (p: Peer) => onNode(p.node, async () => {
   const event = (await q<{ id: string }>(`SELECT id::text FROM domain_events WHERE workspace_id = $1 AND event_type = 'ATTRIBUTE_DELETED' ORDER BY domain_events.id DESC LIMIT 1`, [p.ws])).rows[0]!;
-  await restoreEvent(event.id, { actor: p.owner, workspaceId: p.ws });
+  await restoreEvent(event.id, { actor: p.owner, workspaceId: p.ws, cascade: false });
 });
 
 describe.skipIf(!isTestDb)("a value removed and set again replaces the value the person had seen", () => {
@@ -192,6 +192,35 @@ describe.skipIf(!isTestDb)("a value removed and set again replaces the value the
       await settle({ a, b, c, note, set: async () => null, unset: async () => null });
       const held = await Promise.all([a, b, c].map((p) => heldOn(p, note)));
       expect(held).toEqual(Array(3).fill({ value: "C 2", values: ["C 2", apart].sort() }));
+    }, 600_000);
+  }
+  // the removal is of the note's first generation, and reaches a node that has already made the note again after deleting it for good: the values it had seen are
+  // gone all the same. Before, a removal counted only in the generation its note was in, and the removed value stayed as that generation's rescue (stepwise seed 98866)
+  for (const removalFirst of [false, true]) {
+    it(`a value removed before its node learned the note was deleted for good and made again is no rescue of it (${removalFirst ? "the removal" : "the new note"} travels first)`, async () => {
+      const peers = await threePeers(open);
+      const [a, b, c] = peers as unknown as [Peer, Peer, Peer];
+      const note = randomUUID();
+      const make = (p: Peer, title: string) => onNode(p.node, () => p.call("POST", "/api/nodes", { id: note, title, markdown: "x", space_id: p.space }));
+      await make(b, "N");
+      await exchange(b, a); await exchange(b, c);
+      await onNode(b.node, () => b.call("PUT", `/api/nodes/${note}/attributes/colour`, { value: "B 1" }));
+      await exchange(b, a);
+      await onNode(c.node, async () => {
+        await c.call("DELETE", `/api/nodes/${note}`);
+        const plan = (await c.call("GET", `/api/nodes/${note}/purge-preview`)) as { ids: string[] };
+        await c.call("POST", `/api/nodes/${note}/purge`, { expected_ids: plan.ids });
+      });
+      await exchange(b, c); // C keeps B's value, which its delete had not seen
+      expect((await heldOn(c, note)).values).toEqual(["B 1"]);
+      await make(c, "N again");
+      await onNode(c.node, () => c.call("PUT", `/api/nodes/${note}/attributes/colour`, { value: "C 5" }));
+      await onNode(a.node, () => a.call("PUT", `/api/nodes/${note}/attributes/colour`, { value: "A 4" }));
+      await onNode(a.node, () => a.call("DELETE", `/api/nodes/${note}/attributes/colour`));
+      if (removalFirst) await exchange(a, c); else await exchange(c, a);
+      expect((await heldOn(removalFirst ? c : a, note)).values, "right after the first of the two meets the other").toEqual(["C 5"]);
+      await settle({ a, b, c, note, set: async () => null, unset: async () => null });
+      expect(await Promise.all([a, b, c].map((p) => heldOn(p, note)))).toEqual(Array(3).fill({ value: "C 5", values: ["C 5"] }));
     }, 600_000);
   }
 });

@@ -82,7 +82,7 @@ export default function RssWeekCard({ today, destination, onOpenDraft }: Props) 
       </div>
       <ul className="rss-week-list">
         {found.filter((_, i) => i < SHOWN).map((f) => (
-          <li key={`${f.noteId}-${f.excerpt.id}`}>“{ellipsize(f.excerpt.exact, 70)}” <span className="rss-week-from">{f.excerpt.feed}</span></li>
+          <li key={`${f.noteId}-${f.excerpt.id}`}>“{ellipsize(f.excerpt.exact, 70)}” <span className="rss-week-from">{f.excerpt.page ? t("Page {n}", { n: f.excerpt.page }) : f.excerpt.feed}</span></li>
         ))}
       </ul>
       {found.length > SHOWN && <p className="rss-week-more">{tn("And 1 more.", "And {n} more.", found.length - SHOWN)}</p>}

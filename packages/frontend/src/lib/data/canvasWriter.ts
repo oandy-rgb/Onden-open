@@ -250,7 +250,7 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
     // A plain note that opens on its whiteboard tab, as POST /api/canvases makes it.
     const node: ContentNode = {
       id, title, slug: slugify(title), markdown: "", source_type: "manual", node_type: "content", created_at: now, updated_at: now,
-      collection_views: [{ id: randomUUID(), layout: "canvas", layout_config: { opens_first: true } }],
+      collection_views: [{ id: randomUUID(), name: "Canvas", layout: "canvas", layout_config: { opens_first: true } }],
       ...(options.spaceId ? { space_id: options.spaceId } : {}),
     };
     const previousSelection = ctx.activeCanvas;
@@ -399,6 +399,9 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
     return apply(data);
   }
 
+  /** The named board's latest local layout, open or not (see withLatestLayout). */
+  const layoutOf = (id: string): Promise<CanvasData> => withLatestLayout(id, async (data) => data);
+
   /** Set fields of one card on the named board's latest local layout (its
    * sub-canvas link, …). A card no longer on the board is left alone. Resolves
    * after server/durable queue acceptance. */
@@ -511,5 +514,5 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
   }
 
   const boardSnapshot = (id: string) => open.get(id)?.board ?? null;
-  return { select, observeBoard, boardSnapshot, refreshOpenCanvas, pruneMirror, followList, reconcileTagBoard, create, place, updateCard, setListed, save: (id: string, data: CanvasData) => change(id, { data }) };
+  return { select, observeBoard, boardSnapshot, refreshOpenCanvas, pruneMirror, followList, reconcileTagBoard, create, place, updateCard, layoutOf, setListed, save: (id: string, data: CanvasData) => change(id, { data }) };
 }

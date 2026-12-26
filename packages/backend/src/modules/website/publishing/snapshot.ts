@@ -30,6 +30,7 @@ import { scrubNavLinks } from "./siteRows.js";
 import { freezeQueryBlocks } from "./queryBlocks.js";
 import { snapshotRedirects } from "./siteRedirects.js";
 import { expandPublishedExcerpts } from "./excerptEmbeds.js";
+import { siteState } from "./takenDown.js";
 import { cleanAppLook, defaultDesign } from "@onden/site";
 import { freezeDesign, savedDesign, type UnpublishedRef } from "./frozenDesign.js";
 import type { Manifest } from "./types.js";
@@ -43,7 +44,7 @@ import { taskLinesShown } from "../../../services/taskLineDisplay.js";
 type SnapshotActor = Pick<ActorCtx, "id" | "type"> & Partial<ActorCtx>;
 const asReader = (actor: SnapshotActor): ActorCtx => ({ name: "", ...actor });
 
-export type SnapshotOpts = {
+type SnapshotOpts = {
   title: string;
   /** An explicit home override; omitted, the site opens on the workspace's
    *  home (siteHome.ts siteHomeFor decides). */
@@ -56,10 +57,11 @@ export type SnapshotOpts = {
   /** Layouts the publisher's browser made of the notes' mermaid blocks
    *  (diagrams.ts): untrusted, kept only when they check out. */
   diagrams?: readonly SubmittedDiagram[];
-  /** Who the published notes' query blocks are evaluated as (D113,
-   *  queryBlocks.ts): the publisher. Omitted, they list nothing. */
-  actor?: ActorCtx | null;
 };
+
+/** `actor`: who the published notes' query blocks are evaluated as (D113,
+ *  queryBlocks.ts), the publisher. Null: they list nothing. */
+export type CandidateOpts = SnapshotOpts & { actor: ActorCtx | null };
 
 /** What a publish would freeze, before anything is written: the snapshot
  *  row's fields and `payload` exactly as stored. `privateLinks` is the report
@@ -224,7 +226,7 @@ async function frozenPublishedNodes(
  *  the notes of spaces that publish, minus those kept off). Read-only: the publish preview shows exactly this, and a publish
  *  stores exactly this (buildAndEnqueueSnapshot). Run it inside the publish
  *  transaction when it is about to be stored. */
-export async function buildCandidate(workspaceId: string, opts: SnapshotOpts): Promise<Candidate> {
+export async function buildCandidate(workspaceId: string, opts: CandidateOpts): Promise<Candidate> {
   // The event cursor is read FIRST, so every change up to it is in the data
   // read after it: the cursor is a lower bound of what the snapshot contains
   // (a later change may already be in it, and simply arrives again).
@@ -241,7 +243,7 @@ export async function buildCandidate(workspaceId: string, opts: SnapshotOpts): P
   // changed setting, like an edited note, waits for the next publish (W38a).
   const overlaid = await overlaySiteConfig(workspaceId, opts.presentation ?? {});
   const { privateText } = presentationWords(overlaid);
-  const { nodes, edges, aliases, privateLinks, handwritingPages } = await frozenPublishedNodes(workspaceId, publishedIds, opts.actor ?? null, privateText);
+  const { nodes, edges, aliases, privateLinks, handwritingPages } = await frozenPublishedNodes(workspaceId, publishedIds, opts.actor, privateText);
 
   // The home is a page of the published set, decided by siteHomeFor (the
   // explicit override, else the workspace's home, else its one fallback).
@@ -252,7 +254,7 @@ export async function buildCandidate(workspaceId: string, opts: SnapshotOpts): P
   // without a design the default. Its tag pages (and the old free-form home page, when that is the one drawn) are frozen now.
   const design = await savedDesign(workspaceId) ?? defaultDesign();
   const frozenHome = await freezeDesign({
-    workspaceId, actor: opts.actor ?? null, design,
+    workspaceId, actor: opts.actor, design,
     nodes: nodes.rows as unknown as Parameters<typeof freezeDesign>[0]["nodes"],
     names: publishedNames(nodes.rows, aliases), privateText,
   });
@@ -316,7 +318,7 @@ export function candidateHash(candidate: Pick<Candidate, "title" | "payload">): 
 export async function buildAndEnqueueSnapshot(
   workspaceId: string,
   actor: SnapshotActor,
-  opts: SnapshotOpts & { expectedHash?: string },
+  opts: SnapshotOpts & { expectedHash: string | undefined },
 ): Promise<Record<string, unknown> & { id: string; artifact_ref: string }> {
   // Serialize the published set and its history with takedowns, edition removal
   // and ownership transfer. A route check before rendering cannot cover that wait.
@@ -365,7 +367,7 @@ export async function buildAndEnqueueSnapshot(
  *  follows a preview finds them already there; this is for the ones that
  *  don't (an approved agent request). */
 export async function warmHandwritingPages(workspaceId: string, actor: SnapshotActor, opts: SnapshotOpts): Promise<void> {
-  const candidate = await buildCandidate(workspaceId, { ...opts, actor: opts.actor ?? asReader(actor) });
+  const candidate = await buildCandidate(workspaceId, { ...opts, actor: asReader(actor) });
   await storeHandwritingPages(workspaceId, candidate.handwritingPages, actor.id);
 }
 
@@ -400,7 +402,8 @@ export async function listSnapshots(workspaceId: string) {
   );
   // The link is the address the site is at now: a custom domain set or cleared since a publish
   // changes where the static copy lives, and the stored value (made at publish) would not follow.
-  const address = (await staticSiteUrl(workspaceId)) ?? "/site/";
+  // Taken down as a whole there is no site to link to.
+  const address = (await siteState(workspaceId)) === "down" ? null : (await staticSiteUrl(workspaceId)) ?? "/site/";
   return result.rows.map((row) => ({ ...row, artifact_ref: address }));
 }
 

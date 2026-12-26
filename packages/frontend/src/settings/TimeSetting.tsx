@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { TimeZonePicker } from "../components/TimeZonePicker";
-import { Button, Select, Switch } from "../components/ui";
+import { Button, Switch } from "../components/ui";
 import { useIsOwner, useDayStartHour, useWorkspaceZone } from "../lib/appStore";
 import { useT } from "../lib/i18n";
 import { changeClockAsking } from "../components/workspaceClockChange";
 import { asksAboutDeviceZone, timeZoneAskPref } from "../lib/timeZonePrefs";
 import { deviceTimeZone, hourLabel, zoneLabel } from "../lib/workspaceTime";
-import { DataRow } from "./DataRow";
+import { DataRow, RowSelect } from "./DataRow";
 import OwnerLock from "../components/OwnerLock";
 import type { SettingContext } from "../lib/settingsTypes";
 
@@ -81,11 +81,11 @@ export function DayStartSetting({ ctx }: { ctx: SettingContext }) {
       action={(
         <>
           {!isOwner && <OwnerLock />}
-          <Select className="settings-input" aria-label={t("When the day starts")} value={dayStartHour}
+          <RowSelect className="settings-input" aria-label={t("When the day starts")} value={dayStartHour}
             disabled={!isOwner || busy || !ctx.online}
             onChange={(e) => void change({ dayStartHour: Number(e.target.value) })}>
             {HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
-          </Select>
+          </RowSelect>
         </>
       )}
     />

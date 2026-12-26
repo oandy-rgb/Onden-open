@@ -154,10 +154,10 @@ describe.skipIf(!isTestDb)("pull: /pending and /claim", () => {
       expect((await body(await req("/api/mcp/sessions/pending", { bearer: resident }))).sessions).toEqual([]);
     } finally { delete process.env.ONDEN_AGENT_SESSIONS; }
 
-    // the kill switch: nothing pending, and what was open is cancelled
+    // the kill switch: the code opens nothing, and what was open is cancelled
     await setRunnerEnabled(w.ws, w.agent.id, false, { actor: w.owner });
-    expect((await body(await req("/api/mcp/sessions/pending", { bearer: resident }))).sessions).toEqual([]);
-    expect((await claim(w, resident, b.session)).json.error).toBe("agent_disabled");
+    expect((await req("/api/mcp/sessions/pending", { bearer: resident })).status).toBe(401);
+    expect((await claim(w, resident, b.session)).status).toBe(401);
     expect(await loadSession(a.session.id)).toMatchObject({ status: "cancelled", fail_code: "agent_disabled" });
     await setRunnerEnabled(w.ws, w.agent.id, true, { actor: w.owner });
 

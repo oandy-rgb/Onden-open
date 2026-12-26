@@ -15,16 +15,18 @@ import { lazyWithReload } from "../../lib/lazyWithReload";
 import { captureDayItems } from "./dayItems";
 import { isNote } from "@onden/markdown/contract";
 import { PREFS, setPref } from "../../lib/prefs";
+import { askForJournal, forgetPickedDay } from "./pickedDay";
 
-/** The 任務 page opens with its right panel on 「日記」 (modules/daily/day/DayPane reads these when it mounts). */
+/** The 日程 page shows 「日記」: a phone's tab, a wide screen's right panel (modules/daily/day/DayPane). */
 function openJournalPanel(): void {
   setPref(PREFS.tasksTodoShown, "1");
   setPref(PREFS.tasksPanelTab, "journal");
+  askForJournal();
 }
 
 const DayNoteParentSetting = lazyWithReload(() => import("./DayNoteParentSetting"));
 const WeekPreview = lazyWithReload(() => import("./WeekPreview"));
-/** The Tasks page's calendar: 一天｜行事曆 on a phone, the time grid and the month on a wide screen. */
+/** The 日程 page's calendar: 行事曆｜日記 on a phone, the time grid and the month on a wide screen. */
 export const TaskCalendar = lazyWithReload(() => import("./day/DayPane"));
 
 export const dailyModule: FrontendModule = {
@@ -33,13 +35,14 @@ export const dailyModule: FrontendModule = {
   noteFunctionRows: () => import("./noteFunctionRows"),
   dayItems: captureDayItems,
   // The 日記 page: one day's note, what happened and who mentions it, with a month to pick the day. While the tasks
-  // module is on it is the 任務 page's 日記 panel (業主 2026-12-13: hostedBy) and no destination of its own; with
+  // module is on it is the 日程 page's 日記 (業主 2026-12-13: hostedBy) and no destination of its own; with
   // 任務 off it is a page listed among the module destinations (hooks/shellNavigation): the desktop bar (folding
   // into 更多 ▾) and the phone's 更多 › 功能.
   screen: {
     label: "Journal", Icon: NotebookPen, Component: lazyWithReload(() => import("./JournalScreen")),
     hostedBy: "tasks",
     openInHost: openJournalPanel,
+    onHostHeld: forgetPickedDay, // a long press on 日程 is for today's words
   },
   library: {
     navGroup: { id: "time", order: 1 },

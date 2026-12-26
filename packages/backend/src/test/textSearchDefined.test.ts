@@ -9,6 +9,9 @@ const HOSTILE = [...SEARCH_SYNTAX_PREFIXES, "", "  "];
 
 const ENGINES = [["pgroonga", pgroongaEngine], ["portable", portableEngine]] as const;
 
+/** The quoted phrases of every `a OR b` condition among the parameters pgroonga is given. */
+const phrases = (params: unknown[]): string[] => params.flatMap((p) => (typeof p === "string" && p.startsWith("\"") ? p.split(" OR ") : []));
+
 const built = (engine: typeof pgroongaEngine, typed: string) => {
   const params: unknown[] = ["workspace"];
   return { sql: engine.build("n", typed, params), params };
@@ -33,7 +36,8 @@ describe.each(ENGINES)("%s: the typed text is looked for as written", (name, eng
     for (const term of terms) {
       const escaped = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
       // pgroonga gets the term as a quoted phrase, where only `"` and `\` are escaped; ILIKE gets it escaped for LIKE only.
-      expect(params, typed).toContain(name === "pgroonga" ? `"${term.replace(/["\\]/g, "\\$&")}"` : escaped);
+      if (name === "pgroonga") expect(phrases(params), typed).toContain(`"${term.replace(/["\\]/g, "\\$&")}"`);
+      else expect(params, typed).toContain(escaped);
     }
   });
   it.each(["", "  ", "OR", "-a", "-kafka", "--kafka", "\"\""])("%j asks for nothing", (typed) => {
@@ -66,6 +70,11 @@ describe("every query text is defined by both engines", () => {
       expect(match, text).toContain("n.title &@~ ");
       expect(match, text).not.toContain("ILIKE");
     }
+  });
+  it("pgroonga is also asked for a word that ends in a Latin letter with the neutral tone ˙ after it, and for no other", () => {
+    const asked = (text: string): string[] => phrases(built(pgroongaEngine, text).params);
+    expect(asked("kafka")).toEqual(['"kafka"', '"kafka˙"']);
+    for (const text of ["筆", "C++", "100"]) expect(asked(text), text).toEqual([`"${text}"`]);
   });
   it("the portable engine looks for both spellings of a term", () => {
     const params: unknown[] = ["w"];

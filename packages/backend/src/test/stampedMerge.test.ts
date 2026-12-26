@@ -387,6 +387,9 @@ describe("4.4 two running focus sessions", () => {
     expect(resolveRunningFocus([{ id: "a", actor: "u", startedAt: 100, endedAt: null }, { id: "b", actor: "u", startedAt: 200, endedAt: 250 }])).toEqual([{ id: "a", endedAt: 200 }]);
     // control: an open session with nothing after it is the running one; an ended one before it changes nothing
     expect(resolveRunningFocus([{ id: "a", actor: "u", startedAt: 100, endedAt: 150 }, { id: "b", actor: "u", startedAt: 200, endedAt: null }])).toEqual([]);
+    // begun at one instant: the open one is the later, whichever id is smaller
+    for (const [open, ended] of [["a", "b"], ["b", "a"]] as const)
+      expect(resolveRunningFocus([{ id: open, actor: "u", startedAt: 100, endedAt: null }, { id: ended, actor: "u", startedAt: 100, endedAt: 100 }])).toEqual([]);
   });
 });
 
@@ -409,7 +412,7 @@ describe("4.9 a deletion meeting a change it had not seen", () => {
       { id: "kid", created: st("b", 1, T0, "u1"), deleted: null },
       { id: "grandkid", created: st("b", 2, T0, "u1"), deleted: null },
       { id: "seen", created: st("s", 1, T0, "u1"), deleted: null },
-    ], shownTree({ parent: null, kid: "parent", grandkid: "kid", seen: "parent" }));
+    ], shownTree({ parent: null, kid: "parent", grandkid: "kid", seen: "parent" }), new Map());
     // "seen": the deleter's `seen` says it held this note's creation, and still it is live under the deleted note (its cascade would have taken it, so `seen`
     // claimed more than the deleter held, or a later write brought it there): it goes to the trash with the parent, and nobody is told (the simulator's R4)
     expect(r.fixes).toEqual([{ note: "grandkid", trashedWith: "parent" }, { note: "kid", trashedWith: "parent" }, { note: "seen", trashedWith: "parent" }]);
@@ -420,12 +423,18 @@ describe("4.9 a deletion meeting a change it had not seen", () => {
       { id: "parent", created: st("s", 1), deleted: del("u0", { s: 1, b: 1 }) },
       { id: "moved", created: st("b", 1, T0, "u1"), placed: st("b", 3, T0 + 3, "u2"), deleted: null },
       { id: "under", created: st("b", 1, T0, "u1"), deleted: null },
-    ], shownTree({ parent: null, moved: "parent", under: "moved" }));
+    ], shownTree({ parent: null, moved: "parent", under: "moved" }), new Map());
     expect(r.fixes).toEqual([{ note: "moved", trashedWith: "parent" }, { note: "under", trashedWith: "parent" }]);
     expect(r.notices).toEqual([{ to: "u2", note: "moved", kind: "created-under-deleted-parent" }]); // the mover; the note under it was made where the deleter saw it
   });
+  it("a child of a parent that is gone for good (shown at the top) still goes to the trash with what that parent was under", () => {
+    const notes = [{ id: "p", created: st("s", 1), deleted: del("u0", {}) }, { id: "k", created: st("b", 1, T0, "u1"), deleted: null }];
+    const shown = shownTree({ p: null, k: null });
+    expect(trashOrphanedChildren(notes, shown, new Map([["k", "p"]])).fixes).toEqual([{ note: "k", trashedWith: "p" }]);
+    expect(trashOrphanedChildren(notes, shown, new Map()).fixes).toEqual([]);
+  });
   it("the one who deleted is not told about their own device's child", () => {
-    const r = trashOrphanedChildren([{ id: "p", created: st("s", 1), deleted: del("u0", {}) }, { id: "k", created: st("b", 1, T0, "u0"), deleted: null }], shownTree({ p: null, k: "p" }));
+    const r = trashOrphanedChildren([{ id: "p", created: st("s", 1), deleted: del("u0", {}) }, { id: "k", created: st("b", 1, T0, "u0"), deleted: null }], shownTree({ p: null, k: "p" }), new Map());
     expect(r.fixes).toHaveLength(1);
     expect(r.notices).toEqual([]);
   });
@@ -444,7 +453,7 @@ describe("4.9 a deletion meeting a change it had not seen", () => {
       { id: "a", created: st("s", 1), deleted: del("u1", { s: 1 }) },
       { id: "b", created: st("s", 1), placed: links.b!.stamp, deleted: null },
       { id: "c", created: st("s", 1), placed: links.c!.stamp, deleted: null },
-    ], shown);
+    ], shown, new Map());
     expect(r.fixes).toEqual([{ note: "b", trashedWith: "a" }, { note: "c", trashedWith: "a" }]);
     expect(spacesOfTree(rows, shown, null)).toEqual(new Map([["a", "S1"], ["b", "S1"], ["c", "S1"]]));
   });

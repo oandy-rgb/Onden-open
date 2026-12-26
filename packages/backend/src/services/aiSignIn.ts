@@ -354,6 +354,14 @@ const familyOf = (presented: string) => /^ondr_([A-Za-z0-9_-]{43})\.[A-Za-z0-9_-
  *  write of the workspace waits for it, so anyone's call to /token takes it only to hand a secret over or renew one. */
 const underEventLock = async (run: () => Promise<Verdict>): Promise<Verdict> => withEventTransaction(await getWorkspaceId(), run);
 
+/** A paused AI's connection is not over (spine/currentActor.ts refuses its use, which `issue` would read as ended):
+ *  the program keeps the code or refresh secret it holds and tries again. Asked before either is spent. */
+async function waitsForResume(tokenId: string): Promise<Verdict | null> {
+  const paused = await db.selectFrom("agent_tokens as t").innerJoin("agent_runners as r", "r.actor_id", "t.actor_id")
+    .select("t.id").where("t.id", "=", tokenId).where("t.revoked_at", "is", null).where("r.enabled", "=", false).executeTakeFirst();
+  return paused ? { ok: false, refusal: new OAuthRefusal("temporarily_unavailable", "this AI is paused", 503) } : null;
+}
+
 /** Give a connection a fresh access and refresh secret. The connection itself is asked first, by the same check every
  *  write makes: revoked, expired, or its AI gone answers no. `family` continues an existing refresh family. */
 async function issue(tokenId: string, family: string | null): Promise<Verdict> {
@@ -394,6 +402,8 @@ async function exchangeCode(form: Record<string, string | undefined>): Promise<V
   if (request.status === "used") return no("invalid_grant", "this code was already used", request.token_id);
   if (request.client_id !== form.client_id || request.redirect_uri !== form.redirect_uri) return no("invalid_grant", "this code is for another request");
   if (!verifierMatches(form.code_verifier ?? "", request.code_challenge!)) return no("invalid_grant", "code_verifier does not match");
+  const paused = await waitsForResume(request.token_id);
+  if (paused) return paused;
   await db.updateTable("oauth_requests").set({ status: "used" }).where("id", "=", request.id).execute();
   return issue(request.token_id, null);
 }
@@ -420,6 +430,8 @@ async function pollDevice(form: Record<string, string | undefined>, request: Dev
     await db.updateTable("oauth_requests").set({ last_polled_at: sql<Date>`now()` }).where("id", "=", request.id).execute();
     return request.too_soon ? no("slow_down", "polling too fast") : no("authorization_pending", "waiting for the owner");
   }
+  const paused = await waitsForResume(request.token_id);
+  if (paused) return paused;
   await db.updateTable("oauth_requests").set({ status: "used" }).where("id", "=", request.id).execute();
   return issue(request.token_id, null);
 }
@@ -436,7 +448,7 @@ async function renew(form: Record<string, string | undefined>): Promise<Verdict>
     const racing = signIn.just_renewed && signIn.previous_refresh_hash === sha256Hex(presented);
     return no("invalid_grant", "this refresh token was already used", racing ? undefined : signIn.token_id);
   }
-  return issue(signIn.token_id, family);
+  return await waitsForResume(signIn.token_id) ?? issue(signIn.token_id, family);
 }
 
 /** End a connection whose secret was used twice: the ordinary revocation, recorded as the AI's own event. */

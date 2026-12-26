@@ -11,6 +11,10 @@
 // every returning note is in it and nothing needs clearing. No new table.
 
 import { sql } from "kysely";
+import { mutate } from "../../../spine/mutate.js";
+import { enqueueSiteOutput } from "../../../services/outbox.js";
+import { recordSnapshotMedia } from "../../../services/snapshotMedia.js";
+import type { ActorCtx } from "../../../types.js";
 import { db } from "../../../dbKysely.js";
 import { pictureSourceIds, publishedNodeIds } from "./publishedSet.js";
 import { latestSnapshotPayload, latestSnapshotRow } from "./latestSnapshot.js";
@@ -88,6 +92,37 @@ export async function takenDownSinceLastPublish(workspaceId: string): Promise<Se
       FROM (SELECT ${latestSnapshotPayload(workspaceId)} AS payload) l`.execute(db);
   // (a record made before migration 201 names a note by its old id: it is taken down under the new one too)
   return withCurrentIds(workspaceId, new Set(r.rows.map((row) => row.id)));
+}
+
+/** Take the whole site down (asked when the website is turned off) and push the
+ *  empty copy. Every note of the latest snapshot is recorded as taken down, and
+ *  `site_down` covers what is not a note (title, design, logo): every reader
+ *  surface then reads as never published (servedSite.loadServedSite). Nothing is
+ *  deleted, and the next publish stores a snapshot without either. A site never
+ *  published has nothing to take down. */
+export async function takeSiteDown(actor: ActorCtx, workspaceId: string): Promise<void> {
+  await mutate({
+    actor, workspaceId, authority: { kind: "principal_admin" },
+    event: { type: "SITE_TAKEN_DOWN", targetType: "workspace", targetId: workspaceId, external: true },
+    apply: async ({ eventId }) => {
+      const row = (await sql<{ id: string; payload: Record<string, unknown> }>`
+        UPDATE publish_snapshots
+           SET payload = payload || jsonb_build_object('site_down', true, 'settings_frozen', true, 'taken_down',
+                 (SELECT coalesce(jsonb_agg(n->>'id'), '[]'::jsonb) FROM jsonb_array_elements(coalesce(payload->'nodes', '[]'::jsonb)) n))
+         WHERE id = (SELECT id FROM ${latestSnapshotRow(workspaceId)} l)
+         RETURNING id::text, payload`.execute(db)).rows[0];
+      if (!row) return;
+      await recordSnapshotMedia(row.id, row.payload);
+      await enqueueSiteOutput({ workspaceId, snapshotId: row.id, triggeredByEventId: eventId });
+    },
+  });
+}
+
+/** Where the site stands as a whole: never published, up, or taken down (takeSiteDown). */
+export async function siteState(workspaceId: string): Promise<"none" | "up" | "down"> {
+  const r = await sql<{ down: boolean }>`
+    SELECT payload->'site_down' IS NOT NULL AS down FROM ${latestSnapshotRow(workspaceId)} l`.execute(db);
+  return !r.rows[0] ? "none" : r.rows[0].down ? "down" : "up";
 }
 
 /** The notes the served site may show now: the published set minus those

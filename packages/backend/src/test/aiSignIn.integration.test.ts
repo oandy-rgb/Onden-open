@@ -299,6 +299,22 @@ describe.skipIf(!isTestDb)("signing an AI program in", () => {
     expect((await tokensOf(await grant.collect())).error).toBe("invalid_grant");
   });
 
+  it("a paused AI's program keeps its code and refresh secret, and they work after resuming", async () => {
+    const grant = await allowed();
+    const pause = async (actorId: string, on: boolean) => db.q("UPDATE agent_runners SET enabled = $2 WHERE actor_id = $1", [actorId, on]);
+    const actor = (await db.q<{ id: string }>("SELECT t.actor_id AS id FROM oauth_requests r JOIN agent_tokens t ON t.id = r.token_id ORDER BY r.expires_at DESC LIMIT 1")).rows[0]!.id;
+    await pause(actor, false);
+    expect((await tokensOf(await grant.collect())).error).toBe("temporarily_unavailable");
+    await pause(actor, true);
+    const first = await tokensOf(await grant.collect());
+    await pause(actor, false);
+    expect((await tools(first.access_token)).status).toBe(401);
+    expect((await tokensOf(await renew(grant.client_id, first.refresh_token))).error).toBe("temporarily_unavailable");
+    await pause(actor, true);
+    const second = await tokensOf(await renew(grant.client_id, first.refresh_token));
+    expect((await tools(second.access_token)).status).toBe(200);
+  });
+
   it("renewing replaces both secrets; an earlier refresh secret ends the connection", async () => {
     const grant = await allowed();
     const first = await tokensOf(await grant.collect());

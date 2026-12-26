@@ -104,13 +104,13 @@ describe.skipIf(!isTestDb)("anchors are shipped with the notes a reader can read
     expect(delta.note_anchors!.replace_for).not.toContain(shownNote);
     expect(delta.note_anchors!.upsert.some((a) => a.note_id === shownNote)).toBe(false);
     // Asked for by id, a note the reader cannot read gives no anchors either.
-    const denied = await nodesFor(reader, ws, [shownNote, hiddenNote]);
+    const denied = await nodesFor(reader, ws, [shownNote, hiddenNote], { expectedEpoch: undefined, expectedEventCursor: undefined });
     expect(denied.nodes).toEqual([]);
     expect(denied.note_anchors.upsert).toEqual([]);
 
     await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2::uuid, 'view')`, [shared, reader.id]);
     await bumpMembershipEpoch(ws);
-    const granted = await nodesFor(reader, ws, [shownNote, hiddenNote]);
+    const granted = await nodesFor(reader, ws, [shownNote, hiddenNote], { expectedEpoch: undefined, expectedEventCursor: undefined });
     expect(granted.nodes.map((n) => n.id)).toEqual([shownNote]);
     expect(granted.note_anchors!.replace_for).toEqual([shownNote]);
     expect(granted.note_anchors!.upsert.map((a) => a.anchor_id).sort()).toEqual([...shownAnchors].sort());

@@ -10,7 +10,7 @@
 //                  block under the mention (D4), or records the failure.
 //   cancel         the person stops it.
 //   expireOverdue  the sweep that fails what ran past its deadline.
-//   setRunnerEnabled  the per-agent kill switch.
+//   setRunnerEnabled  the per-agent kill switch; off, its connection codes open nothing either (spine/currentActor.ts).
 //
 // Status contract (a status says what Onden knows, nothing more):
 //   queued     persisted. NOT "a runner has it".

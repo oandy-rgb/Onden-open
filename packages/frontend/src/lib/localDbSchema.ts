@@ -164,6 +164,9 @@ export function prepareLocalDatabase(database: Database): void {
   // When the row was made (microseconds since 1970): the queue's order across tabs (localDbWorker.queuedAt).
   // Rows from older builds keep NULL and sort first, in id order, as they did.
   addColumn(database, "pending_writes", "made_at INTEGER");
+  // Which queuing of its key a row is (localDbWorker.newQueuing), apart from its place in the queue.
+  addColumn(database, "pending_writes", "queued_at INTEGER");
+  keepEndedWrites(database);
   // When the page handed the save over (lib/saveOrder.ts): which save came first, whenever its row was written.
   addColumn(database, "pending_writes", "handed_at INTEGER");
   // Mirrors backend node_attributes. Keyed by (node_id, key); value carries
@@ -209,6 +212,19 @@ export function prepareLocalDatabase(database: Database): void {
   }
   stampMirrorSchema(database);
   stampCopyProtocol(database);
+}
+
+const ENDED_WRITES_KEPT = 1000;
+
+/** The queued writes that ended (sent, replaced by a newer one, thrown away), so that a tab still holding one does not
+ *  queue it again when it adopts the copy (localDbWorker adoptStoredSnapshot, which says what each mark covers). Only an
+ *  end writes one (localDbJournal endedWrite): a row taken back because storage refused it never ended. The newest by
+ *  `queued_at` are kept, in whatever order copies hand them to each other. */
+function keepEndedWrites(database: Database): void {
+  database.run("CREATE TABLE IF NOT EXISTS ended_writes (idem_key TEXT NOT NULL, queued_at INTEGER NOT NULL, dismissed INTEGER NOT NULL, PRIMARY KEY (idem_key, queued_at, dismissed))");
+  database.run("CREATE INDEX IF NOT EXISTS idx_ended_writes_queued ON ended_writes(queued_at)");
+  database.run(`CREATE TRIGGER IF NOT EXISTS ended_writes_bound AFTER INSERT ON ended_writes
+    BEGIN DELETE FROM ended_writes WHERE rowid IN (SELECT rowid FROM ended_writes ORDER BY queued_at DESC LIMIT -1 OFFSET ${ENDED_WRITES_KEPT}); END`);
 }
 
 /** Add a column to a table of an older copy. SQLite has no ADD COLUMN IF NOT EXISTS: the throw on "already exists" is the

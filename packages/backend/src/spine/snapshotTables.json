@@ -6,7 +6,7 @@
   {"code": "other_agent", "sql": "SELECT 1 FROM actors WHERE workspace_id = $1 AND type = 'agent' AND external_id IS DISTINCT FROM {systemExternalId}"},
   {"code": "access_token", "sql": "SELECT 1 FROM agent_tokens"},
   {"code": "ai_connection", "sql": "SELECT 1 FROM ai_credentials"},
-  {"code": "files", "sql": "SELECT 1 FROM media_uploads"},
+  {"code": "files", "sql": "SELECT 1 FROM media_files"},
   {"code": "rows_of_agent_runners", "sql": "SELECT 1 FROM agent_runners"},
   {"code": "rows_of_agent_sessions", "sql": "SELECT 1 FROM agent_sessions"},
   {"code": "rows_of_agent_session_events", "sql": "SELECT 1 FROM agent_session_events"},
@@ -246,6 +246,9 @@
  },
  "block_nodes": {
   "derived": { "updated_at": "left out", "hidden_at": "set or not" },
+  "exclude": [
+   "tags_matched"
+  ],
   "pk": [
    "id"
   ],

@@ -22,8 +22,8 @@ import type { LinkBinding, NoteAnchor } from "./blockAnchorStore";
 import { idbAdoptLegacy, idbIsStale, idbLoad as idbLoadStored, idbSave as idbSaveStored } from "./indexedDbStorage";
 import { createPersistScheduler } from "./persistScheduler";
 import {
-  journalAppend, journalAvailable, journalClear, journalDrop, journalRead, journalScopeKey, lastSeq, latestBySession, mergeApplied,
-  replayJournalInto, unappliedEntries, type JournalApplied, type JournalOp, type JournalRow,
+  endedWrite, journalAppend, journalAvailable, journalClear, journalDrop, journalRead, journalScopeKey, lastSeq, latestBySession, mergeApplied,
+  queuingOf, replayJournalInto, unappliedEntries, type JournalApplied, type JournalOp, type JournalRow,
 } from "./localDbJournal";
 import { SLIM_MODE_NODE_THRESHOLD } from "./slimMode";
 import { persistBootstrapInto, persistBootstrapMetaInto, fillAttributesInto, planDrawingDownload, replaceStaleCopiesInto, drawingCopyKey, type DrawingIndexEntry, type LocalDrawingCopy, persistTagCatalogInto, slimBootstrapNodeDrops, dropNodeFromMirror, applyCanvasMembershipChangeInto, putGraphPositionInto, applyNoteAnchorDeltaInto, NOTE_ANCHORS_SELECT, applyLinkBindingDeltaInto, NOTE_LINK_BINDINGS_SELECT } from "./localDbPersist";
@@ -40,7 +40,8 @@ import { LocalDbError, copyTooNewError, type LocalDbErrorCode } from "./localDbE
 import { IN_JSON_LIST, PUT_SYNC_STATE, putSyncState } from "./mirrorSql";
 // The subpath, not the package root: the root pulls in the markdown pipeline,
 // which needs a DOM a worker lacks (test/workerImports.test.ts).
-import { snippetAround, queryTerms, type Snippet } from "@onden/markdown/snippet";
+import { queryTerms } from "@onden/markdown/snippet";
+import type { LocalSearchHit } from "./localSearchSnippets";
 import { pageTextPlain } from "@onden/markdown/page-text";
 import { INK_PAGE_ATTRS } from "@onden/markdown/ink";
 import type { CanvasMembership } from "@onden/contract";
@@ -170,6 +171,22 @@ function stampJournalApplied(d: Database, applied: JournalApplied): void {
   putSyncState(d, "journal_applied", JSON.stringify(applied));
 }
 
+// Durable changes neither the journal nor a stored snapshot has yet (the journal record failed): adopting another
+// tab's copy replays them onto it.
+const unjournaled = new Set<JournalOp>();
+
+// Which copy this is (sync_state): set when one is started, from nothing or again after the browser removed the stored
+// one. A stored copy with another id does not descend from ours, so ours hands it the queue. Except a copy that replaced
+// another on purpose (wipe, import): what it holds and leaves out stands, and ours hands it nothing.
+const COPY_ID = "copy_id";
+const REPLACED_COPY = "replaced:";
+// The queued writes this tab made or rewrote: a queued write is rewritten only by the tab that keeps it
+// (replacePendingWrite), so for these our row is the newest there is.
+const writtenHere = new Set<string>();
+function copyIdOf(d: Database): unknown {
+  return d.exec(`SELECT value FROM sync_state WHERE key='${COPY_ID}'`)[0]?.values[0]?.[0];
+}
+
 // This session's entry counts only once it wrote a record.
 let journalWrote = false;
 function appliedNow(): JournalApplied {
@@ -182,7 +199,10 @@ async function dropJournalUpTo(applied: JournalApplied): Promise<void> {
   if (!journalOn || Object.keys(applied).length === 0) return;
   try {
     await journalDrop(journalKey(), applied);
-    journalApplied = applied[journalSession] ? { [journalSession]: applied[journalSession] } : {};
+    // Forget only what was dropped: records taken in while the snapshot was being written are still in the journal.
+    for (const [session, seq] of Object.entries(journalApplied)) {
+      if (seq <= (applied[session] ?? 0)) delete journalApplied[session];
+    }
   } catch (error) {
     // Harmless: the snapshot lists them as applied, so loading skips them.
     console.warn("[onden] local journal cleanup failed", error);
@@ -216,10 +236,13 @@ function startSnapshotWrite(replace: boolean): Promise<void> | null {
   compact.cancel();
   const applied = appliedNow();
   stampJournalApplied(db, applied);
+  const covered = [...unjournaled];
+  const coveredHandOver = [...handedOver];
   const buf = db.export().buffer as ArrayBuffer;
   const write = writeTail.then(async () => {
     await idbSave(buf, storageScope!, { replace });
-    journalApplied = applied;
+    for (const op of covered) unjournaled.delete(op);
+    for (const key of coveredHandOver) handedOver.delete(key);
     journalRecordsSinceSnapshot = 0;
     journalCharsSinceSnapshot = 0;
     largestRecordSinceSnapshot = 0;
@@ -256,26 +279,94 @@ async function retrySnapshotSave(): Promise<void> {
   await writeSnapshotAdoptingStale(false, false);
 }
 
+// `queued_at` in SQL, as queuingOf reads it.
+const QUEUING = "COALESCE(queued_at, made_at, 0)";
+// An end of a queued write (sent, replaced) covers the queued rows of its key queued no later than it, never the same key
+// queued again and never a refused copy. A card the person threw away names that one row: a key can hold two refused
+// texts (storeRejectedWrite), and the other one stays.
+const DELETE_ENDED = `DELETE FROM pending_writes WHERE idem_key = ? AND ${QUEUING} <= ? AND rejection IS NULL`;
+const DELETE_DISMISSED = `DELETE FROM pending_writes WHERE idem_key = ? AND ${QUEUING} = ?`;
+function hasEnded(d: Database, row: Pick<JournalRow, "idem_key" | "made_at" | "queued_at" | "rejection">): boolean {
+  return d.exec("SELECT 1 FROM ended_writes WHERE idem_key=? AND ((dismissed=1 AND queued_at=?) OR (dismissed=0 AND ? AND queued_at>=?))",
+    [row.idem_key, queuingOf(row), row.rejection === null ? 1 : 0, queuingOf(row)]).length > 0;
+}
+
+/** What ended here leaves the stored copy too, and is marked there (ended_writes). True when that changed it. */
+function shareEndedWrites(ours: Database, stored: Database): boolean {
+  let changed = false;
+  const marked = (key: string, queuing: number, dismissed: number) =>
+    stored.exec("SELECT 1 FROM ended_writes WHERE idem_key=? AND queued_at=? AND dismissed=?", [key, queuing, dismissed]).length > 0;
+  for (const [key, queuing, dismissed] of (ours.exec("SELECT idem_key, queued_at, dismissed FROM ended_writes ORDER BY queued_at")[0]?.values ?? []) as Array<[string, number, number]>) {
+    stored.run(dismissed ? DELETE_DISMISSED : DELETE_ENDED, [key, queuing]);
+    changed ||= stored.getRowsModified() > 0;
+    if (marked(key, queuing, dismissed)) continue;
+    const [sql, params] = endedWrite(key, queuing, dismissed === 1);
+    stored.run(sql, params as string[]);
+    // Only a mark that stays counts: the copy keeps the newest ones, and storing it again for one it drops never ends.
+    changed ||= marked(key, queuing, dismissed);
+  }
+  return changed;
+}
+
+// Queued writes handed to a stored copy and not yet saved with it: they are only in this worker's memory (the journal may
+// have gone with the storage), so another adoption hands them over again, under the same rule.
+const handedOver = new Set<string>();
+const handedKey = (row: Pick<JournalRow, "id" | "idem_key">) => row.idem_key ?? `#${row.id}`;
+
 /** Another tab stored a newer snapshot: ours would erase its compacted queue
  *  writes. Continue from the stored one plus the journal (this tab's own
- *  records are in it). Without a journal, this tab's queue is carried over. */
-async function adoptStoredSnapshot(): Promise<void> {
+ *  records are in it). Without a journal, or onto a copy not descended from
+ *  ours, this tab's queue is carried over.
+ *
+ *  No stored copy at all: the site's data was removed under us, by the person
+ *  or the browser (our own erase ends this worker first, a wipe stores an empty
+ *  copy). What this tab holds stays, to be stored again.
+ *
+ *  "unsaved": the copy now in memory holds something the stored one does not. */
+async function adoptStoredSnapshot(): Promise<"adopted" | "unsaved"> {
   // A save of the database being replaced may still be on its way (queueSnapshot does not wait for it). Landing
   // between the reads below it would pass the generation check this very read just moved, and trim journal
   // records that the copy built here has not seen.
   await writeTail;
   const S = await getSql();
   const saved = await idbLoad(storageScope!);
-  const fresh = saved ? new S.Database(new Uint8Array(saved)) : new S.Database();
+  if (!saved) {
+    await takeInOtherSessions();
+    putSyncState(getDb(), COPY_ID, randomUUID());
+    return "unsaved";
+  }
+  const fresh = new S.Database(new Uint8Array(saved));
+  let unsaved = false;
   try {
-    if (saved) verifySnapshotOwner(fresh);
+    claimSnapshot(fresh);
     prepareLocalDatabase(fresh);
-    if (!journalOn && db) {
+    const id = copyIdOf(fresh);
+    const another = id !== copyIdOf(db ?? fresh);
+    const replacedOnPurpose = another && (id === undefined || String(id).startsWith(REPLACED_COPY));
+    // First: what ended in either copy is then marked in the stored one, and is not handed over below.
+    if (db && !replacedOnPurpose) unsaved = shareEndedWrites(db, fresh);
+    if (replacedOnPurpose) handedOver.clear();
+    const all = !journalOn || (another && !replacedOnPurpose);
+    if (db && (all || handedOver.size > 0)) {
       const rows = db.exec(PENDING_ROW)[0];
-      const mine = (rows?.values ?? []).map((v) => ({ t: "pw.put" as const, row: Object.fromEntries(rows!.columns.map((c, i) => [c, v[i]])) as JournalRow }));
+      // The writes it lacks and has not seen end, and over a still-queued row the ones this tab wrote itself. Under any
+      // other key what it has may be newer than ours.
+      const takes = (row: JournalRow) => {
+        if (hasEnded(fresh, row)) return false;
+        const stored = fresh.exec(
+          `SELECT rejection FROM pending_writes WHERE ${row.idem_key === null ? "id=? AND idem_key IS NULL" : "idem_key=?"}`, [row.idem_key ?? row.id])[0];
+        if (!stored) return true;
+        return row.rejection === null && row.idem_key !== null && writtenHere.has(row.idem_key) && stored.values[0]![0] === null;
+      };
+      const mine = (rows?.values ?? []).map((v) => Object.fromEntries(rows!.columns.map((c, i) => [c, v[i]])) as JournalRow)
+        .filter((row) => (all || handedOver.has(handedKey(row))) && takes(row)).map((row) => ({ t: "pw.put" as const, row }));
       replayJournalInto(fresh, mine.map((op, i) => ({ session: journalSession, seq: i, op })));
+      handedOver.clear();
+      for (const { row } of mine) handedOver.add(handedKey(row));
+      unsaved ||= mine.length > 0;
     }
     await replayJournal(fresh);
+    replayJournalInto(fresh, [...unjournaled].map((op, i) => ({ session: journalSession, seq: i, op })));
     // A peer can finish a queued task edit and its corrective read before we wake.
     // The page still shows our edit, and a refusal produced no event to replay.
     // Carry only our outstanding task ids that still exist in the adopted copy.
@@ -304,6 +395,7 @@ async function adoptStoredSnapshot(): Promise<void> {
   }
   db?.close();
   db = fresh;
+  return unsaved ? "unsaved" : "adopted";
 }
 
 /** A stored copy from a newer build was met after this worker had its own open (adoptStoredSnapshot). */
@@ -314,16 +406,25 @@ let newerCopySeen = false;
  *  a snapshot, which changes the stored generation (then continue from it). */
 async function catchUpWithOtherTabs(): Promise<void> {
   if (!db) return;
-  if (await idbStaleCheck(storageScope!)) return adoptStoredSnapshot();
-  if (!journalOn) return;
+  if (await idbStaleCheck(storageScope!)) {
+    // Saved at once: what was handed over or marked ended may be nowhere else (the journal can be gone).
+    if (await adoptStoredSnapshot() === "unsaved") void queueSnapshot();
+    return;
+  }
+  if (await takeInOtherSessions()) scheduleSave();
+}
+
+/** Apply the journal records other tabs wrote that this copy lacks; true when there were any. */
+async function takeInOtherSessions(): Promise<boolean> {
+  if (!journalOn) return false;
   const todo = unappliedEntries(await journalRead(journalKey()), journalApplied).filter((e) => e.session !== journalSession);
-  if (todo.length === 0) return;
-  replayJournalInto(db, todo);
+  if (todo.length === 0) return false;
+  replayJournalInto(getDb(), todo);
   journalApplied = mergeApplied(journalApplied, latestBySession(todo));
   // What this tab records next (it may be sending one of these writes) must replay after them: sessions
   // number from their own start, and equal numbers sort by session id.
   journalSeq = Math.max(journalSeq, lastSeq(todo, {}));
-  scheduleSave();
+  return true;
 }
 
 /** Write the whole database; if another tab stored a newer snapshot, adopt it
@@ -400,19 +501,35 @@ async function makeDurable(op: JournalOp, { critical = true, refuseWhileBackingO
       console.warn("[onden] local journal write failed; saving the whole local database instead", error);
     }
   }
-  if (critical) {
+  if (memoryOnly) return; // nothing is kept: a record held for a later save would only pile up
+  unjournaled.add(op);
+  if (!critical) return scheduleSave();
+  try {
     // A whole-database save already failed and waits out its backoff (noteSaveFailed: a full disk). Another export
     // now would copy 35–100 MB on every save, to fail again. This record is not kept; the caller keeps the write
     // itself (online: sends it without a row; offline: recovery), as for any record storage refused. A record with no
     // such fallback (a refusal kept for the person) still tries.
     if (refuseWhileBackingOff && backoffTimer !== undefined) throw new Error("The local copy is waiting to retry its save");
     await saveSnapshot();
-  } else scheduleSave();
+  } catch (error) {
+    unjournaled.delete(op); // the caller is told it was not kept
+    throw error;
+  }
 }
 
 // The columns a queued write is read by; the rows differ in which of the others they add.
 const WRITE_COLUMNS = "id, method, path, body, idem_key, attempts";
-const PENDING_ROW = `SELECT ${WRITE_COLUMNS}, rejection, created_at, targets, made_at, handed_at FROM pending_writes`;
+const PENDING_ROW = `SELECT ${WRITE_COLUMNS}, rejection, created_at, targets, made_at, handed_at, queued_at FROM pending_writes`;
+/** Where a row this worker just changed is now, for taking the change back. Not by its number: saving the change can
+ *  take in another tab's copy first (writeSnapshotAdoptingStale), where that number is another write's. */
+function sameRow(row: Pick<JournalRow, "id" | "idem_key" | "made_at" | "queued_at">): [string, unknown[]] {
+  return row.idem_key === null ? ["id = ? AND idem_key IS NULL", [row.id]] : [`idem_key = ? AND ${QUEUING} = ?`, [row.idem_key, queuingOf(row)]];
+}
+/** Take a queued or refused row out again: its change was not kept. */
+function removeRow(row: JournalRow): void {
+  const [where, params] = sameRow(row);
+  run(`DELETE FROM pending_writes WHERE ${where}`, params);
+}
 function pendingRow(id: number): JournalRow | undefined {
   return qry<JournalRow>(`${PENDING_ROW} WHERE id = ?`, [id])[0];
 }
@@ -465,12 +582,9 @@ async function initLocalDb(): Promise<void> {
 
   try {
     if (!adopted) {
-      if (saved) verifySnapshotOwner(database);
-      else if (storageScope !== null) {
-        database.run("CREATE TABLE local_account (scope TEXT NOT NULL)");
-        database.run("INSERT INTO local_account VALUES (?)", [storageScope!]);
-      }
+      claimSnapshot(database);
       prepareLocalDatabase(database);
+      if (!saved) putSyncState(database, COPY_ID, randomUUID());
     }
     await replayJournal(database);
   } catch (error) { database.close(); throw error; }
@@ -507,12 +621,11 @@ async function adoptLegacyStore(S: SqlJsStatic): Promise<Database | null> {
   if (!legacy) return null;
   const database = new S.Database(new Uint8Array(legacy));
   try {
-    if (database.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='local_account'")[0]?.values.length) {
+    if (namesAnOwner(database)) {
       database.close();
       return null;
     }
-    database.run("CREATE TABLE local_account (scope TEXT NOT NULL)");
-    database.run("INSERT INTO local_account VALUES (?)", [storageScope!]);
+    markOwner(database);
     prepareLocalDatabase(database);
     await idbAdoptLegacy(database.export().buffer as ArrayBuffer, storageScope!);
   } catch (error) { database.close(); throw error; }
@@ -1276,6 +1389,33 @@ async function upsertNode(n: ContentNode): Promise<void> {
   scheduleSave();
 }
 
+// Journalled like the queue row's removal that follows it (clearPendingWrite), and before it: a page killed between
+// two saves of the whole copy must not come back with neither the row nor the text.
+async function keepSentText(id: string, { title, markdown }: { title?: string; markdown?: string }): Promise<void> {
+  const db = getDb();
+  const record = recordingRun(db);
+  record.run(
+    "UPDATE nodes SET title = COALESCE(?, title), markdown = COALESCE(?, markdown), body_len = COALESCE(?, body_len) WHERE id = ?",
+    [title ?? null, markdown ?? null, markdown?.length ?? null, id],
+  );
+  if (!db.getRowsModified()) return;
+  const [row] = qry<{ title: string; markdown: string }>("SELECT title, markdown FROM nodes WHERE id = ?", [id] as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (row && (markdown !== undefined || row.markdown)) reindexNodeText(record, id, row.title, row.markdown);
+  await makeDurable({ t: "sql", stmts: record.stmts }, { critical: false });
+}
+
+/** The server answered a save of the note "already done" (a replay of a key it had committed): its text is not
+ *  written, as the copy may already hold newer text from a sync. The note is read again instead, once nothing is
+ *  queued for it (the held_text list: syncEngine.releaseHeldNotes). A note the copy does not hold is left alone. */
+async function readNoteAgain(id: string): Promise<void> {
+  if (!qry<{ id: string }>("SELECT id FROM nodes WHERE id = ?", [id]).length) return;
+  const held = heldNoteIds();
+  if (held.has(id)) return;
+  const record = recordingRun(getDb());
+  putSyncState(record, HELD_TEXT, JSON.stringify([...held.add(id)]));
+  await makeDurable({ t: "sql", stmts: record.stmts }, { critical: false });
+}
+
 /** Offline copy (large workspaces): the next notes whose body this device has
  *  not downloaded, most recently updated first (the likeliest to be opened).
  *  `cursor` is the opaque `next` of the previous page ("" to start); `next` is
@@ -1463,15 +1603,30 @@ async function loadCanvas(id: string): Promise<Canvas | null> {
   };
 }
 
+// Which queuing of its key a row is (`queued_at`): microseconds, by this worker's clock, when the row is made. The same
+// key can be queued again (a retry after storage refused it), with the same hand-over and the same place in the queue, so
+// neither of those says whether an end or a journal record is of this row or of an earlier one. A rewrite keeps it.
+let lastQueuing = 0;
+function newQueuing(): number {
+  const seen = qry<{ at: number | null }>(
+    "SELECT MAX(at) AS at FROM (SELECT MAX(queued_at) AS at FROM pending_writes UNION ALL SELECT MAX(queued_at) FROM ended_writes)")[0]?.at ?? 0;
+  // The part below the millisecond keeps two tabs' rows of one millisecond apart.
+  lastQueuing = Math.max(lastQueuing + 1, seen + 1, Date.now() * 1000 + (Math.floor(performance.now() * 1000) % 1000));
+  return lastQueuing;
+}
+
 /** A new queued row's `made_at`: the queue's order (getPendingWrites). `handed`: when the page handed the save over
  *  (`handed_at`, lib/saveOrder.ts; every call of the app says it; without one, this worker's clock). Every save is a row
  *  from the moment it is made (writeQueue.recordWrite), and the rows of several tabs meet in one queue when one tab takes
  *  in another's journal (a closed tab's save is adopted by the next page). Each copy numbers its rows itself, so by id the
  *  other tab's older save would come after this tab's newer one: its text would be projected over the newer and sent
- *  after it. Never below the newest row this copy holds, so the rows of the queue keep the order they were written in even
- *  if the clock steps back: a row written late is numbered past saves handed over after it, so this says nothing about
- *  which save came first. */
+ *  after it. A row written late (its save went out without one and is queued when the send fails) goes before the rows
+ *  of saves handed over after it, so it is sent before what was typed on it: one less than the first of them, a tie with
+ *  the row before being settled by id. Otherwise after every row this copy holds, also those of an older build, which say
+ *  no hand-over: the clock may have stepped back since they were written. */
 function queuedAt(handed?: number): number {
+  const later = handed === undefined ? null : qry<{ at: number | null }>("SELECT MIN(made_at) AS at FROM pending_writes WHERE handed_at > ?", [handed])[0]?.at;
+  if (later != null) return later - 1;
   const newest = qry<{ at: number | null }>("SELECT MAX(made_at) AS at FROM pending_writes")[0]?.at ?? 0;
   return Math.max(newest + 1, handed ?? Date.now() * 1000);
 }
@@ -1490,7 +1645,7 @@ async function addPendingWrite(method: string, path: string, body: string | null
   if (queuedRowOf(key)) return;
   // Which entities it acts on is read once, now; readers never parse the request.
   const targets = JSON.stringify(writeTargets({ method, path, body }));
-  run("INSERT INTO pending_writes (method, path, body, idem_key, targets, made_at, handed_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [method, path, body ?? null, key, targets, queuedAt(handed), handed ?? null]);
+  run("INSERT INTO pending_writes (method, path, body, idem_key, targets, made_at, handed_at, queued_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [method, path, body ?? null, key, targets, queuedAt(handed), handed ?? null, newQueuing()]);
   // A queued write is durability-critical: while offline it is the ONLY copy of
   // the user's change (the server hasn't seen it). The 2s debounce leaves a
   // window where a crash/kill loses it, so AWAIT its durable record (M14)
@@ -1501,9 +1656,10 @@ async function addPendingWrite(method: string, path: string, body: string | null
     // Not kept (a full disk): the caller is told, and keeps the write itself (sends it, or puts it in recovery). A row
     // left here would be a second holder nobody was told of: the lane would take it for older work ahead of the
     // caller's own write, and a later snapshot could still send it after the caller reported it failed.
-    run("DELETE FROM pending_writes WHERE id = ?", [row.id]);
+    removeRow(row);
     throw error;
   }
+  writtenHere.add(key);
 }
 
 /** The body of a queued write that has not been sent yet, replaced in place (its key, place in the queue and attempts
@@ -1520,9 +1676,11 @@ async function replacePendingWrite(method: string, path: string, body: string | 
   try { await makeDurable({ t: "pw.put", row: updated }, { refuseWhileBackingOff: true }); }
   catch (error) {
     // Not kept: the row goes back to what was durable, and the caller is told.
-    run("UPDATE pending_writes SET method = ?, path = ?, body = ?, targets = ? WHERE id = ?", [row.method, row.path, row.body, row.targets, row.id]);
+    const [where, params] = sameRow(updated);
+    run(`UPDATE pending_writes SET method = ?, path = ?, body = ?, targets = ? WHERE ${where}`, [row.method, row.path, row.body, row.targets, ...params]);
     throw error;
   }
+  writtenHere.add(idemKey);
 }
 
 /** When the oldest queued write was queued (SQLite UTC, no zone), or null. */
@@ -1561,19 +1719,40 @@ function queuedRowOf(idemKey: string): JournalRow | undefined {
 
 /** `replaced`: the keys of older rows the sent one replaced (queuedRelations.ts). They leave in ONE journal record with
  *  it: a replay has all of them or none, never an older value left to be sent over the newer one. */
-async function clearPendingWrite(id: number, idemKey?: string | null, replaced: string[] = []): Promise<void> {
+async function clearPendingWrite(id: number, idemKey?: string | null, replaced: string[] = [], takenBack = false): Promise<void> {
   const row = rowOf(id, idemKey);
-  if (replaced.length) {
-    const keys = row?.idem_key ? [row.idem_key, ...replaced] : replaced;
-    const stmts = keys.map((key): [string, unknown[]] => ["DELETE FROM pending_writes WHERE idem_key = ? AND rejection IS NULL", [key]]);
-    for (const [sql, params] of stmts) run(sql, params as string[]);
-    await makeDurable({ t: "sql", stmts }, { critical: false });
+  if (takenBack) {
+    // Out of the queue to make room under its key, not ended: no mark, so no copy drops its own for it.
+    if (row?.idem_key && row.rejection === null) await endWrites([[DELETE_ENDED, [row.idem_key, queuingOf(row)]]], { critical: false });
     return;
   }
-  if (!row) return;
-  run("DELETE FROM pending_writes WHERE id = ? AND rejection IS NULL", [row.id]);
-  // Sent: losing this record only replays a request the server deduplicates.
-  if (getDb().getRowsModified() > 0) await makeDurable({ t: "pw.del", id: row.id, idem_key: row.idem_key }, { critical: false });
+  if (!replaced.length) {
+    // Sent: losing this record only replays a request the server deduplicates.
+    if (row && row.rejection === null) await endWrites(endStatements(row), { critical: false });
+    return;
+  }
+  const keys = row?.idem_key ? [row.idem_key, ...replaced] : replaced;
+  await endWrites(keys.flatMap((key) => {
+    const held = queuedRowOf(key);
+    return held ? endStatements(held) : [];
+  }), { critical: false });
+}
+
+/** One row's end (sent, replaced, thrown away by the person): it leaves the queue, and it is marked ended. */
+function endStatements(row: Pick<JournalRow, "id" | "idem_key" | "rejection" | "made_at" | "queued_at">): Array<[string, unknown[]]> {
+  const { id, idem_key: key, rejection } = row;
+  const still = rejection === null ? "rejection IS NULL" : "rejection IS NOT NULL";
+  if (key === null) return [[`DELETE FROM pending_writes WHERE id = ? AND idem_key IS NULL AND ${still}`, [id]]];
+  if (rejection === null) return [endedWrite(key, queuingOf(row)), [DELETE_ENDED, [key, queuingOf(row)]]];
+  // A card of a copy from before rows had a time cannot be told apart from another of its key in another copy: no mark.
+  if ((row.queued_at ?? row.made_at) == null) return [["DELETE FROM pending_writes WHERE id = ? AND idem_key = ? AND rejection IS NOT NULL", [id, key]]];
+  return [endedWrite(key, queuingOf(row), true), [`${DELETE_DISMISSED} AND ${still}`, [key, queuingOf(row)]]];
+}
+/** In ONE journal record: a replay has every row and its mark, or none. */
+async function endWrites(stmts: Array<[string, unknown[]]>, options?: { critical: boolean }): Promise<void> {
+  if (!stmts.length) return;
+  for (const [sql, params] of stmts) run(sql, params as string[]);
+  await makeDurable({ t: "sql", stmts }, options);
 }
 
 async function getRejectedWrites(): Promise<RejectedWrite[]> {
@@ -1601,11 +1780,12 @@ async function storeRejectedWrite(request: RejectedRequest, reason: string): Pro
       return rejectPendingWrite(row, reason);
     }
   }
-  run("INSERT INTO pending_writes(method,path,body,idem_key,rejection,targets,made_at,handed_at) VALUES(?,?,?,?,?,?,?,?)",
-    [request.method, request.path, request.body, request.idem_key, reason, JSON.stringify(writeTargets(request)), queuedAt(request.handed_at), request.handed_at ?? null]);
+  run("INSERT INTO pending_writes(method,path,body,idem_key,rejection,targets,made_at,handed_at,queued_at) VALUES(?,?,?,?,?,?,?,?,?)",
+    [request.method, request.path, request.body, request.idem_key, reason, JSON.stringify(writeTargets(request)), queuedAt(request.handed_at), request.handed_at ?? null, newQueuing()]);
   const row = withTargets(qry<StoredWrite & { rejection: string }>(`${WRITE_ROW} WHERE id=last_insert_rowid()`))[0];
-  try { await makeDurable({ t: "pw.put", row: pendingRow(row.id)! }); }
-  catch (error) { run("DELETE FROM pending_writes WHERE id=?", [row.id]); throw error; }
+  const made = pendingRow(row.id)!;
+  try { await makeDurable({ t: "pw.put", row: made }); }
+  catch (error) { removeRow(made); throw error; }
   return row;
 }
 
@@ -1621,9 +1801,11 @@ async function rejectPendingWrite(expected: PendingWrite, reason: string): Promi
   run("UPDATE pending_writes SET rejection=? WHERE id=?", [reason, id]);
   // RPCs and exports share databaseWork, so no intervening operation can
   // observe this state or be undone while its durable save is pending.
-  try { await makeDurable({ t: "pw.put", row: pendingRow(id)! }); }
+  const refused = pendingRow(id)!;
+  try { await makeDurable({ t: "pw.put", row: refused }); }
   catch (error) {
-    run("UPDATE pending_writes SET rejection=? WHERE id=?", [row.rejection, id]);
+    const [where, params] = sameRow(refused);
+    run(`UPDATE pending_writes SET rejection=? WHERE ${where}`, [row.rejection, ...params]);
     throw error;
   }
   return withTargets([{ ...row, rejection: reason }])[0];
@@ -1631,14 +1813,16 @@ async function rejectPendingWrite(expected: PendingWrite, reason: string): Promi
 
 async function dismissRejectedWrite(expected: RejectedWrite): Promise<void> {
   const id = expected.id;
-  const row = qry<StoredWrite & { rejection: string; created_at: string; made_at: number | null; handed_at: number | null }>("SELECT * FROM pending_writes WHERE id=? AND rejection IS NOT NULL", [id])[0];
+  const row = qry<StoredWrite & { rejection: string; created_at: string; made_at: number | null; handed_at: number | null; queued_at: number | null }>("SELECT * FROM pending_writes WHERE id=? AND rejection IS NOT NULL", [id])[0];
   if (!row) return;
   if (!sameQueuedRequest(row, expected)) throw new Error("The recovery copy changed before removal");
-  run("DELETE FROM pending_writes WHERE id=? AND rejection IS NOT NULL", [id]);
-  try { await makeDurable({ t: "pw.del", id, idem_key: row.idem_key }); }
+  try { await endWrites(endStatements(row)); }
   catch (error) {
-    run("INSERT INTO pending_writes(id,method,path,body,idem_key,attempts,rejection,created_at,targets,made_at,handed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-      [row.id,row.method,row.path,row.body,row.idem_key,row.attempts,row.rejection,row.created_at,row.targets,row.made_at,row.handed_at]);
+    // Not kept: the row is back, so it did not end.
+    run("DELETE FROM ended_writes WHERE idem_key=? AND queued_at=? AND dismissed=1", [row.idem_key, queuingOf(row)]);
+    // Under another number where a copy taken in meanwhile gave this one to another write.
+    run("INSERT INTO pending_writes(id,method,path,body,idem_key,attempts,rejection,created_at,targets,made_at,handed_at,queued_at) VALUES((SELECT ? WHERE NOT EXISTS (SELECT 1 FROM pending_writes WHERE id=?)),?,?,?,?,?,?,?,?,?,?,?)",
+      [row.id,row.id,row.method,row.path,row.body,row.idem_key,row.attempts,row.rejection,row.created_at,row.targets,row.made_at,row.handed_at,row.queued_at]);
     throw error;
   }
 }
@@ -1653,23 +1837,21 @@ async function bumpPendingWriteAttempt(id: number, idemKey?: string | null): Pro
   return rows[0]?.attempts ?? 0;
 }
 
-type SearchHit = { id: string; snippet: Snippet | null };
-
 /** Notes whose text boxes (page_text) hold every term, after the notes found by
  *  title or body. The stored value is JSON, so a LIKE only narrows the rows;
  *  the terms must occur in the boxes' own text (not in the format's key names). */
-function pageTextHits(terms: readonly string[], within: Within): SearchHit[] {
+function pageTextHits(terms: readonly string[], within: Within): LocalSearchHit[] {
   const likes = terms.slice(0, 16).map((w) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
   const rows = qry<{ node_id: string; value: string }>(
     `SELECT a.node_id, a.value FROM node_attributes a JOIN nodes n ON n.id = a.node_id
       WHERE a.key = 'page_text' AND ${likes.map(() => "a.value LIKE ? ESCAPE '\\'").join(" AND ")}${within.and("a.node_id")} LIMIT 200`,
     [...likes, ...within.params],
   );
-  const hits: SearchHit[] = [];
+  const hits: LocalSearchHit[] = [];
   for (const row of rows) {
     const text = pageTextPlain(row.value);
     const lower = text.toLowerCase();
-    if (terms.every((term) => lower.includes(term.toLowerCase()))) hits.push({ id: row.node_id, snippet: snippetAround(text, terms) });
+    if (terms.every((term) => lower.includes(term.toLowerCase()))) hits.push({ id: row.node_id, text, terms: [...terms] });
   }
   return hits;
 }
@@ -1684,16 +1866,16 @@ function withinNotes(ids: readonly string[] | null | undefined): Within {
   return { and: (column) => ` AND ${column} IN (SELECT value FROM json_each(?))`, params: [JSON.stringify(ids)] };
 }
 
-async function searchNodes(query: string, ids?: readonly string[] | null): Promise<SearchHit[]> {
+async function searchNodes(query: string, ids?: readonly string[] | null): Promise<LocalSearchHit[]> {
   const within = withinNotes(ids);
   const forms = [...new Set([query, query.normalize("NFC"), query.normalize("NFD")])];
   if (forms.length === 1) return searchOneForm(query, within);
-  const merged = new Map<string, SearchHit>();
+  const merged = new Map<string, LocalSearchHit>();
   for (const form of forms) for (const hit of await searchOneForm(form, within)) if (merged.size < 50 && !merged.has(hit.id)) merged.set(hit.id, hit);
   return [...merged.values()];
 }
 
-async function searchOneForm(query: string, within: Within): Promise<SearchHit[]> {
+async function searchOneForm(query: string, within: Within): Promise<LocalSearchHit[]> {
   const found = await searchTitlesAndBodies(query, within);
   const q = query.trim();
   if (!q) return found;
@@ -1703,15 +1885,11 @@ async function searchOneForm(query: string, within: Within): Promise<SearchHit[]
   return more.length === 0 ? found : [...found, ...more].slice(0, 50);
 }
 
-async function searchTitlesAndBodies(query: string, within: Within): Promise<SearchHit[]> {
+async function searchTitlesAndBodies(query: string, within: Within): Promise<LocalSearchHit[]> {
   const q = query.trim();
   if (!q) return [];
-  // Snippets are the server's contract (D76): plain text + highlight ranges
-  // from the shared snippetAround, never FTS5 snippet() markup (which quoted
-  // raw markdown and let a note's own `<mark>` text highlight itself).
+  // No FTS5 snippet() markup: it quoted raw markdown and let a note's own `<mark>` text highlight itself (D76).
   const terms = queryTerms(q);
-  const withSnippet = (rows: Array<{ id: string; markdown: string | null }>) =>
-    rows.map((r) => ({ id: r.id, snippet: r.markdown ? snippetAround(r.markdown, terms) : null }));
   // A title equal to the typed text, then one starting with it, come before
   // the FTS rank: typing a note's exact name finds it first however often
   // other notes repeat the word. (substr, not LIKE: the text may hold % or _.)
@@ -1740,7 +1918,7 @@ async function searchTitlesAndBodies(query: string, within: Within): Promise<Sea
   const merged = [...ranked];
   const seen = new Set(ranked.map((row) => row.id));
   for (const row of rows) if (merged.length < 50 && !seen.has(row.id)) merged.push(row);
-  return withSnippet(merged);
+  return merged.map((r) => ({ id: r.id, text: r.markdown, terms }));
 }
 
 // The export returns the raw bytes; the main-thread shim wraps them in a File
@@ -1751,12 +1929,25 @@ async function exportDatabase(): Promise<ArrayBuffer> {
   return data.buffer as ArrayBuffer;
 }
 
+function namesAnOwner(database: Database): boolean {
+  return !!database.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='local_account'")[0]?.values.length;
+}
+function markOwner(database: Database): void {
+  database.run("CREATE TABLE local_account (scope TEXT NOT NULL)");
+  database.run("INSERT INTO local_account VALUES (?)", [storageScope!]);
+}
+/** A copy kept under this account's own key (or a new one): one that names no owner is this account's, so mark it;
+ *  anyone else's is refused. An imported file is not such a copy (verifySnapshotOwner alone). */
+function claimSnapshot(database: Database): void {
+  if (storageScope !== null && !namesAnOwner(database)) markOwner(database);
+  verifySnapshotOwner(database);
+}
+
 // Owner metadata travels with exports. Reject legacy/unowned web imports and
 // other accounts even when they share a workspace; queued writes belong to the
 // account that authored them. This is a local guard, not a signed identity.
 function verifySnapshotOwner(candidate: Database): void {
-  const exists = candidate.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='local_account'")[0]?.values.length;
-  const owners = exists ? candidate.exec("SELECT scope FROM local_account")[0]?.values ?? [] : [];
+  const owners = namesAnOwner(candidate) ? candidate.exec("SELECT scope FROM local_account")[0]?.values ?? [] : [];
   if (storageScope === null ? owners.length !== 0 : owners.length !== 1 || owners[0][0] !== storageScope) {
     throw new LocalDbError("backup_foreign_account", "The backup must belong to the current account and server");
   }
@@ -1786,6 +1977,7 @@ async function importDatabase(data: ArrayBuffer): Promise<void> {
     // session, must not replay onto it.
     applied = await everyJournalRecord();
     stampJournalApplied(imported, applied);
+    putSyncState(imported, COPY_ID, REPLACED_COPY + randomUUID());
     // Keep both the active instance and its disk snapshot intact on failure.
     // The successful IDB transaction is the replacement's commit point.
     await writeTail;
@@ -1798,6 +1990,8 @@ async function importDatabase(data: ArrayBuffer): Promise<void> {
   persist.cancel();
   compact.cancel();
   journalApplied = applied;
+  unjournaled.clear();
+  handedOver.clear();
   journalRecordsSinceSnapshot = 0;
   journalCharsSinceSnapshot = 0;
   largestRecordSinceSnapshot = 0;
@@ -1814,10 +2008,11 @@ async function everyJournalRecord(): Promise<JournalApplied> {
  *  cursors — so nothing from it stays readable on this device. */
 async function wipeWorkspaceMirror(): Promise<void> {
   for (const table of ["workspace", "nodes", "edges", "tasks", "canvases", "pointers", "suggestions",
-    "node_attributes", "canvas_memberships", "graph_positions", "note_anchors", "note_link_bindings", "pending_writes", "sync_state"]) {
+    "node_attributes", "canvas_memberships", "graph_positions", "note_anchors", "note_link_bindings", "pending_writes", "ended_writes", "sync_state"]) {
     run(`DELETE FROM ${table}`);
   }
   try { run("DELETE FROM nodes_fts"); } catch { /* FTS is best-effort; ignore when the virtual table is unavailable */ }
+  putSyncState(getDb(), COPY_ID, REPLACED_COPY + randomUUID());
   // Queued writes in the journal are this workspace's too: none may replay.
   try { journalApplied = await everyJournalRecord(); }
   catch (error) { console.warn("[onden] local journal read failed while wiping", error); }
@@ -1874,6 +2069,8 @@ const ops = {
   getAllNodeIds,
   getAllMembershipIds,
   upsertNode,
+  keepSentText,
+  readNoteAgain,
   removeNode,
   upsertEdge,
   removeEdge,

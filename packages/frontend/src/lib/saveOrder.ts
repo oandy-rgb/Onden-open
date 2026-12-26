@@ -3,8 +3,7 @@
 // browser can read different times (a page clock that stood still while the machine slept).
 //
 // Neither a row's number (a refused save that had no queue row gets a new, higher one; each tab numbers its own rows),
-// its place in the queue (`made_at`: a row written late, after its send failed, is placed after saves handed over after
-// it) nor the time of a refusal (the app refuses some saves at once, while an earlier one is still on the wire) says
+// its place in the queue (`made_at`: placed by hand-over only among the rows that say one, localDbWorker queuedAt) nor the time of a refusal (the app refuses some saves at once, while an earlier one is still on the wire) says
 // which save came first. So every record of a save carries `handed_at`, the moment it was handed over (microseconds
 // since 1970): the queue row, the refused row, the recovery entry in browser storage. `handOf` reads it.
 //

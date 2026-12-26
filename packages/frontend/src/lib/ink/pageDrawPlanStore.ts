@@ -1,11 +1,10 @@
 // The page book's draw plan (pageDrawPlan.ts) as something its sheets subscribe to: the plan is worked
 // out when the view scrolls or resizes or the pages change size, outside React, and a sheet re-renders
-// only when its own tier changes — a turn of the scroll direction or a zoom step touches the few sheets
+// only when its own tier changes — a scroll or a zoom step touches the few sheets
 // whose tier changed, not every sheet of a 300-page book.
 
 import { observeSize } from "./pageSurfaceEnv";
-import { pixelRatio } from "../pageEnvironment";
-import { ScrollDirection, planDraw, type DrawPage, type DrawTier } from "./pageDrawPlan";
+import { planDraw, type DrawPage, type DrawTier } from "./pageDrawPlan";
 
 export class DrawPlanStore {
   private plan = new Map<string, Exclude<DrawTier, "far">>();
@@ -13,9 +12,6 @@ export class DrawPlanStore {
   private scroller: HTMLElement | null = null;
   /** The scroller's height as of its last resize: asking for it on each scroll would lay the page out again. */
   private viewHeight = 0;
-  private readonly direction = new ScrollDirection();
-  /** The scroll position the book itself set last; the scroll event that follows it is not the reader's. */
-  private ownTop: number | null = null;
   private readonly listeners = new Set<() => void>();
 
   /** `useSyncExternalStore` pair: a sheet's tier. */
@@ -29,31 +25,17 @@ export class DrawPlanStore {
   attach(scroller: HTMLElement): () => void {
     this.scroller = scroller;
     this.viewHeight = scroller.clientHeight;
-    const onScroll = () => {
-      const top = scroller.scrollTop;
-      const own = this.ownTop !== null && Math.abs(top - this.ownTop) < 1;
-      this.ownTop = null;
-      this.direction.update(top, this.viewHeight, own);
-      this.recompute(top);
-    };
+    const onScroll = () => this.recompute();
     scroller.addEventListener("scroll", onScroll, { passive: true });
     const stopSize = observeSize(scroller, () => { this.viewHeight = scroller.clientHeight; this.recompute(); });
     this.recompute();
     return () => { scroller.removeEventListener("scroll", onScroll); stopSize(); this.scroller = null; };
   }
 
-  /** Call right after the book sets the scroll position itself (a zoom keeping its anchor, a jump to a page). */
-  noteOwnMove() { if (this.scroller) this.ownTop = this.scroller.scrollTop; }
-
-  private recompute(scrollTop = this.scroller?.scrollTop) {
+  private recompute() {
+    const scrollTop = this.scroller?.scrollTop;
     if (scrollTop === undefined) return;
-    const next = planDraw({
-      pages: this.pages,
-      scrollTop,
-      viewHeight: this.viewHeight,
-      direction: this.direction.direction,
-      devicePixelRatio: pixelRatio(),
-    });
+    const next = planDraw({ pages: this.pages, scrollTop, viewHeight: this.viewHeight });
     let changed = next.size !== this.plan.size;
     if (!changed) for (const [key, tier] of next) if (this.plan.get(key) !== tier) { changed = true; break; }
     if (!changed) return;

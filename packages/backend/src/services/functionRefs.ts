@@ -621,8 +621,11 @@ export async function insertNewView(input: {
   };
 }): Promise<void> {
   const { view } = input;
-  // The id may be the caller's: two views of one holder under one id would be edited and removed together.
-  if (await viewRecordById("note", input.workspaceId, input.holderId, input.viewId)) throw new CodedStatusError(409, "already_exists", "a view with this id already exists");
+  // The id may be the caller's. A view id is one view's in the whole workspace, in any letter case: one holder's two views under
+  // one id would be edited and removed together, and a view is looked up by its id alone (agentTools/queryView.ts).
+  const taken = await db.selectFrom("function_refs").select("id").where("workspace_id", "=", input.workspaceId)
+    .where(sql`lower(instance)`, "=", input.viewId.toLowerCase()).limit(1).executeTakeFirst();
+  if (taken) throw new CodedStatusError(409, "already_exists", "a view with this id already exists");
   const now = new Date().toISOString();
   await insertView({
     workspaceId: input.workspaceId, holderId: input.holderId, viewId: input.viewId, layout: view.layout, by: input.by,

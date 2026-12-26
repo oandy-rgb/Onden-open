@@ -59,7 +59,9 @@ const cases: Case[] = [
   ["3天後 開會", "2026-12-30", { when_date: "2027-01-02" }],
   ["12/25 聖誕大餐", SAT, { title: "聖誕大餐", when_date: "2026-12-25" }],
   ["10/24 今天的事", SAT, { title: "今天的事", when_date: SAT }],
-  ["10/23 去年的事", SAT, { when_date: "2027-10-23" }],
+  ["10/23 昨天的事", SAT, { when_date: "2026-10-23" }], // within a week: the day just gone
+  ["10/17 上週的事", SAT, { when_date: "2026-10-17" }],
+  ["10/16 更早的事", SAT, { when_date: "2027-10-16" }],
   ["1/5 開學", SAT, { title: "開學", when_date: "2027-01-05" }],
   ["2/29 閏日", SAT, { when_date: "2028-02-29" }],
   ["3月5日 生日", SAT, { title: "生日", when_date: "2027-03-05" }],
@@ -259,5 +261,67 @@ describe("parseTaskInput", () => {
 
   it("rejects a malformed today", () => {
     expect(() => parseTaskInput("x", { today: "tomorrow" })).toThrow();
+  });
+});
+
+// 2026-12-26 is a Saturday.
+describe("date sentences read as they are meant", () => {
+  const read = (text: string, nowTime = "14:00") => parseTaskInput(text, { today: "2026-12-26", nowTime });
+
+  it.each<[string, Partial<ParsedTask>]>([
+    ["12/31 前交", { title: "", deadline: "2026-12-31" }],
+    ["下下週一 開會", { title: "開會", when_date: "2027-01-04" }],
+    ["下下週 規劃", { title: "規劃", when_date: "2027-01-04" }],
+    ["下下個月三號 繳費", { title: "繳費", when_date: "2027-02-03" }],
+    ["下下個月底 結帳", { title: "結帳", when_date: "2027-02-28" }],
+    ["等一下下週一開會", { title: "等一下開會", when_date: "2026-12-28" }],
+    ["明年12/31 跨年", { title: "跨年", when_date: "2027-12-31" }],
+    ["明年的12月31日 跨年", { title: "跨年", when_date: "2027-12-31" }],
+    ["今年12/1 回顧", { title: "回顧", when_date: "2026-12-01" }],
+    ["12/23 開會", { title: "開會", when_date: "2026-12-23" }],
+    ["12月23日 開會", { title: "開會", when_date: "2026-12-23" }],
+    ["下個月三號 繳費", { title: "繳費", when_date: "2027-01-03" }],
+    ["下個月三日遊", { title: "三日遊", when_date: "2027-01-01" }],
+    ["今晚1點 看球", { title: "看球", when_date: "2026-12-27", time: "01:00" }],
+    ["晚上1點 看球", { title: "看球", when_date: "2026-12-27", time: "01:00" }],
+    ["晚上12點 看球", { title: "看球", when_date: "2026-12-27", time: "00:00" }],
+    ["明晚1點 看球", { title: "看球", when_date: "2026-12-28", time: "01:00" }],
+    ["今晚5點 吃飯", { title: "吃飯", when_date: "2026-12-26", time: "17:00" }],
+    ["下午三點四十五分 開會", { title: "開會", time: "15:45" }],
+    ["下午三點三分之一的人", { title: "三分之一的人", time: "15:00" }],
+    ["每兩週一次 倒垃圾", { title: "倒垃圾", recur: "2w", when_date: "2026-12-26" }],
+    ["每週一次 倒垃圾", { title: "倒垃圾", recur: "1w", when_date: "2026-12-26" }],
+    ["每3天一次 澆花", { title: "澆花", recur: "3d" }],
+    ["每兩個月一次 檢查", { title: "檢查", recur: "2m" }],
+    ["每週一一次 週會", { title: "週會", recur: "1w", when_date: "2026-12-28" }],
+  ])("%s", (text, expected) => {
+    expect(read(text)).toMatchObject(expected);
+  });
+
+  // ordinary sentences that hold the same characters
+  it.each<[string, Partial<ParsedTask>]>([
+    ["傍晚4點 接小孩", { time: "16:00", when_date: "2026-12-26" }],
+    ["停下下週再開", { title: "停下再開", when_date: "2026-12-28" }],
+    ["樓下下週停水", { title: "樓下停水", when_date: "2026-12-28" }],
+    ["晚上8點三分球大賽", { title: "三分球大賽", time: "20:00" }],
+    ["下午3點十分重要", { title: "十分重要", time: "15:00" }],
+    ["下午三點五分 出發", { title: "出發", time: "15:05" }],
+    ["比賽拿3點三分球", { title: "比賽拿3點三分球", time: null }],
+    ["說明年12/31版本", { title: "說明年版本", when_date: "2026-12-31" }],
+    ["下個月三日營", { title: "三日營", when_date: "2027-01-01" }],
+    ["下個月一日一善", { title: "一日一善", when_date: "2027-01-01" }],
+    ["每年12/23 生日", { recur: "12m", when_date: "2027-12-23" }],
+    ["每年一次性繳清", { title: "一次性繳清", recur: "12m" }],
+  ])("%s", (text, expected) => {
+    expect(read(text)).toMatchObject(expected);
+  });
+
+  it("a repeat that was taken back does not turn 「週一次」 into Monday", () => {
+    const parsed = parseTaskInput("每兩週一次 倒垃圾", { today: "2026-12-26", ignore: [{ kind: "recur", text: "每兩週一次" }] });
+    expect(parsed).toMatchObject({ title: "每兩週一次 倒垃圾", recur: null, when_date: null });
+  });
+
+  it("a day just gone is still found across the new year", () => {
+    expect(parseTaskInput("12/30", { today: "2027-01-02" }).when_date).toBe("2026-12-30");
   });
 });

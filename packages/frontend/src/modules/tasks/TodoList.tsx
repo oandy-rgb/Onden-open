@@ -1,4 +1,4 @@
-// 「待辦」 on the Tasks page's calendar: what has no day to be on, or could go on today. Three groups,
+// 「待辦」 on the 日程 page's calendar: what has no day to be on, or could go on today. Three groups,
 // each only when it has something:
 //   可以排進今天的 — late tasks and ones due today or tomorrow (lib/tasks/todayCandidates); the first
 //     few, 「看全部」 opens the rest in place. Rows carry 排到今天 and (late ones) 某天.

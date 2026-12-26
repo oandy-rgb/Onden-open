@@ -358,6 +358,16 @@ jobs:
         working-directory: docs/research/eg-walker-bench/bench
         run: npm run test:conflict
 
+      # Quick mode: the two-step exhaustive spaces, not the three- and four-step ones (those are run by hand, BLOCK_FULL=1
+      # for the largest). One test reads product code that needs no build.
+      - name: The bench's block-model rules, controls and storage round trip
+        if: ${{ !cancelled() && steps.bench.outcome == 'success' }}
+        working-directory: docs/research/eg-walker-bench/bench
+        env:
+          BLOCK_QUICK: '1'
+          BLOCK_N: '500'
+        run: npm run test:block
+
   pairing-relay:
     name: Pairing and relay — typecheck · unit
     runs-on: ubuntu-24.04
@@ -1553,6 +1563,39 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
+  # The long mode (issue #2758): one workspace on three nodes over thousands of writes; what piles up (stamps, tombstones, history, snapshot) is held to the
+  # longrun.* budgets of bench-budgets.json. A job of its own: a red here leaves the other measurements of the bench job standing. PGlite, no server.
+  scheduled-longrun:
+    name: Scheduled weekly — long mode
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'workflow_dispatch' && inputs.extended == 'weekly'
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build the packages the backend imports
+        run: npm run build -w packages/markdown && npm run build -w packages/contract && npm run build -w packages/site
+      - name: Long mode
+        run: npm run bench -- --only=longrun
+      - name: Compare with the budgets
+        run: npm run bench:check
+      - name: Keep the report
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: longrun-report
+          path: |
+            .bench/longrun.md
+            bench-results.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 90
+
   # Lean pilot (issue #2332): the permanent-delete model and its proofs in formal/lean, and the differential test against the
   # merge core. The weekly long run (owner, 2026-12-04: Lean never runs on the laptop); a change that touches formal/ or the
   # merge core runs the default size in lean-changed. A compile error is red; a theorem still proved with `sorry` is listed in
@@ -1590,7 +1633,7 @@ jobs:
   scheduled-report:
     name: Scheduled — report
     runs-on: ubuntu-24.04
-    needs: [receipt, guard, screens, repeat-changed, pairing-relay, backend, backend-unit, mutation-gate, backend-postgres, known-red-fresh, mains-own, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-db-faults, scheduled-weekly, scheduled-bench, scheduled-lean, lean-changed, eg-walker-compare]
+    needs: [receipt, guard, screens, repeat-changed, pairing-relay, backend, backend-unit, mutation-gate, backend-postgres, known-red-fresh, mains-own, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-db-faults, scheduled-weekly, scheduled-bench, scheduled-longrun, scheduled-lean, lean-changed, eg-walker-compare]
     # extended=bench is a hand-started measurement for the budgets, not the scheduled record: its result is the bench job itself.
     if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && inputs.extended != 'bench' && github.repository_id == '1458528879'
     permissions:

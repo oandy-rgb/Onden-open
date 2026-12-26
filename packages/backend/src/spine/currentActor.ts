@@ -20,7 +20,8 @@ export const credentialKey = (actorId: string, tokenId?: string | null): string 
  * workspace mismatch and invalid/mismatched tokens are 401; DB errors propagate.
  * A token held by the built-in System actor is never valid: System cannot be
  * given tokens (services/actors.ts), and one minted before that rule is
- * refused here rather than deleted.
+ * refused here rather than deleted. So is every token of a paused AI role
+ * (agent_runners.enabled false) until it is resumed; an actor with no runner is not one.
  * Does not authenticate client-supplied IDs or revalidate session cookies.
  * Example: resolveCurrentActor(authenticatedActor, workspaceId). */
 export async function resolveCurrentActor(
@@ -50,7 +51,9 @@ export async function resolveCurrentActor(
         AND (a.type <> 'session' OR (ps.id IS NOT NULL AND ps.ended_at IS NULL AND ps.expires_at > statement_timestamp() AND $3::text IS NULL))
         AND ($3::text IS NULL OR (t.id IS NOT NULL AND t.revoked_at IS NULL
           AND (t.expires_at IS NULL OR t.expires_at > statement_timestamp())
-          AND a.external_id IS DISTINCT FROM ${SYSTEM_EXTERNAL_ID_SQL}))`,
+          AND a.external_id IS DISTINCT FROM ${SYSTEM_EXTERNAL_ID_SQL}
+          -- A paused AI role (what Settings shows: it has an @name and that is off) opens nothing with any of its codes.
+          AND NOT EXISTS (SELECT 1 FROM agent_runners r WHERE r.actor_id = a.id AND NOT r.enabled)))`,
     [identity.id, workspaceId, tokenId],
   );
   const row = result.rows[0];

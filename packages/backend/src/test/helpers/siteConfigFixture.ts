@@ -36,5 +36,5 @@ export async function setSiteConfig(workspaceId: string, patch: Record<string, u
 }
 
 export async function setChrome(workspaceId: string, presentation: unknown, opts?: { base?: string | null }): Promise<void> {
-  await asSettingsChange(workspaceId, (actor) => setChromeBlocks(workspaceId, presentation, actor, opts));
+  await asSettingsChange(workspaceId, (actor) => setChromeBlocks(workspaceId, presentation, actor, { base: opts?.base }));
 }

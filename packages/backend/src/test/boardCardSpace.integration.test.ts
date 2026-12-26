@@ -133,7 +133,7 @@ describe.skipIf(!isTestDatabase())("a note of 「只有我」 does not go onto a
     // The card is gone for good: the restore makes it again, in the space it restores into (「只有我」),
     // while the board is the same as in the backup and stays where it is (the shared space).
     await trashNode(owner, ws, card);
-    await purgeDeleted(owner, ws, card);
+    await purgeDeleted(owner, ws, card, { expected: null });
     const up = await app(owner).request("/api/backup/restore/upload", { method: "POST", headers: { "content-type": "application/zip" }, body: new Uint8Array(zip) });
     const uploadId = ((await up.json()) as { upload_id: string }).upload_id;
     const started = await send(`/api/backup/restore/${uploadId}/apply`, "POST", { space_id: personal, mode: "merge" });

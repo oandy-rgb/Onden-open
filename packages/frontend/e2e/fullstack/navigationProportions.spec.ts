@@ -1,5 +1,7 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { ready, reloadColdStart, renderSettled, openNoteHistory, openNavDestination, openDisplayMenu, switchNoteView, BASE, sidebarSearch, closeSideBySide, scrollToSidebarRow, H } from "./helpers";
+import { expectOfflineReady, ready, reloadColdStart, renderSettled, openNoteHistory, openNavDestination, openDisplayMenu, switchNoteView, BASE, sidebarSearch, closeSideBySide, scrollToSidebarRow, H } from "./helpers";
+import { makeOlderNote } from "./handwritingFixtures";
+import { onePagePdf } from "./onePagePdf";
 
 const WRITE = H;
 const BODY = [
@@ -52,6 +54,11 @@ async function phoneMenuItem(page: Page, name: string) {
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 
+async function phoneMenuItemZh(page: Page, name: string) {
+  await page.getByRole("button", { name: "更多動作" }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
 /** Writing mode left the phone's ⋯: it is a ⌘K command (the 🔍 on a phone). */
 async function phoneWritingMode(page: Page) {
   await page.keyboard.press("Control+k");
@@ -95,7 +102,7 @@ test("desktop modes share one top navigation and note history opens over the edi
     await expect(page.locator(".obsidian-title-input")).toHaveValue(note.title);
 
     for (const [label, view, surface] of [
-      ["Tasks", "tasks", ".tasks-mode"],
+      ["Schedule", "tasks", ".tasks-mode"],
       ["Reading", "rss", ".rss-reader"],
       ["Review", "review", ".review-panel"],
     ]) {
@@ -255,12 +262,12 @@ test("note header keeps word count and actions readable from phone to wide deskt
         await renderSettled(page);
 
         const surface = (await noteDocument.boundingBox())!;
-        const controls = await noteDocument.locator(
-          ".obsidian-title-input, .obsidian-actions button, .note-meta-line button",
+        // A phone draws Ask AI / Info / ⋯ in the top bar, outside the editor.
+        const controls = await page.locator(
+          ".note-document .obsidian-title-input, .note-document .obsidian-actions button, .note-document .note-meta-line button, .overview-mobile-tabs .omt-actions button",
         ).evaluateAll((elements) => elements.map((element) => {
           const { x, y, width: w, height: h } = element.getBoundingClientRect();
-          // Phones: Share / ⋯ sit in the note's top bar, outside the editor.
-          const inBar = window.innerWidth <= 900 && !!element.closest(".obsidian-actions");
+          const inBar = window.innerWidth <= 900 && !!element.closest(".omt-actions, .obsidian-actions");
           return { label: element.getAttribute("aria-label") || element.textContent || element.className, x, y, w, h, inBar };
         }).filter(({ w, h }) => w > 0 && h > 0));
         for (const [index, control] of controls.entries()) {
@@ -281,9 +288,12 @@ test("note header keeps word count and actions readable from phone to wide deskt
         expect(meta.y + meta.height - 1, `${locale}/${width}: the text is under the grey line`).toBeLessThanOrEqual(text.y);
         if (width <= 900) {
           // The bar's ⋯ leaves the bar's own buttons (back, lenses) uncovered.
-          const barButtons = await page.locator(".overview-mobile-tabs button").evaluateAll((elements) =>
+          const barButtons = await page.locator(".overview-mobile-tabs .omt-back, .overview-mobile-tabs .pnl button").evaluateAll((elements) =>
             elements.map((element) => element.getBoundingClientRect()).map(({ x, width: w }) => ({ x, w })));
-          for (const action of controls.filter((control) => control.inBar)) {
+          const actionsInBar = controls.filter((control) => control.inBar);
+          expect(actionsInBar.length, `${locale}/${width}: the note's buttons are in the top bar`).toBeGreaterThan(0);
+          expect(barButtons.length, `${locale}/${width}: back and the path are in the top bar`).toBeGreaterThanOrEqual(2);
+          for (const action of actionsInBar) {
             for (const bar of barButtons) {
               expect(Math.min(action.x + action.w, bar.x + bar.w) - Math.max(action.x, bar.x) > 1,
                 `${locale}/${width}: ${action.label} leaves the top bar's buttons uncovered`).toBe(false);
@@ -333,7 +343,7 @@ test("empty notes show one writing hint and keep all actions reachable", async (
       // The note's actions: on a wide screen 編輯｜並排｜預覽 and ⋯ sit at the right
       // of the page's view strip (.center-lens-bar, since 2026-11-03); a phone has
       // no strip and keeps ⊟ and ⋯ in the note's own header, drawn in its top bar.
-      const actions = page.locator(".center-lens-bar button, .note-document .obsidian-actions button").filter({ visible: true });
+      const actions = page.locator(".center-lens-bar button, .note-document .obsidian-actions button, .overview-mobile-tabs .omt-actions button").filter({ visible: true });
       expect(await actions.count(), "the note's actions are on screen").toBeGreaterThan(0);
       for (const control of await actions.all()) {
         await expect(control).toBeVisible();
@@ -363,6 +373,269 @@ test("empty notes show one writing hint and keep all actions reachable", async (
     }
   }, { title: "2026-09-29", markdown: "" });
 });
+
+// The tightest bar: the largest UI size, English, a save notice beside a long title; then writing mode's floating buttons.
+for (const width of [360, 390]) {
+  test(`at ${width}px with large text the waiting notice gives way to the path, and writing mode's buttons stay on screen`, async ({ page, context }, testInfo) => {
+    await withNote(page, async (note) => {
+      await page.setViewportSize({ width, height: 800 });
+      await ready(page, `/?view=notes&node=${note.id}`);
+      await expectOfflineReady(page);
+      await page.addStyleTag({ content: ":root{--onden-ui-font-size-base:16px!important}" });
+      await page.evaluate(() => document.documentElement.setAttribute("data-density", "spacious"));
+      const bar = page.locator(".overview-mobile-tabs");
+      const notice = bar.locator(".obsidian-save-state");
+      await context.setOffline(true);
+      await page.locator(".md-editor-cm .cm-content").click();
+      await page.keyboard.insertText(" offline");
+      await expect(notice).toHaveText("Waiting to sync", { timeout: 20_000 });
+      await renderSettled(page);
+      const place = (await bar.locator(".pnl-trail, .pnl-put").boundingBox())!;
+      expect.soft(place.width, "the path button keeps its tap target").toBeGreaterThanOrEqual(44);
+      const parts = await bar.locator(".omt-back, .pnl-trail, .pnl-put, .obsidian-save-state, .omt-actions button")
+        .filter({ visible: true }).evaluateAll((elements) => elements.map((element) => {
+          const { left, right, width: w, height: h } = element.getBoundingClientRect();
+          return { left, right, w, h, button: !!element.closest(".omt-actions button") };
+        }));
+      const buttons = parts.filter((part) => part.button);
+      expect(buttons.length, "Ask AI, Info and ⋯ are in the top bar").toBe(3);
+      for (const button of buttons) expect(Math.min(button.w, button.h), "the buttons stay whole").toBeGreaterThanOrEqual(44);
+      for (const [index, part] of parts.entries()) {
+        expect(part.left).toBeGreaterThanOrEqual(0);
+        expect(part.right).toBeLessThanOrEqual(width);
+        for (const other of parts.slice(index + 1)) {
+          expect(Math.min(part.right, other.right) - Math.max(part.left, other.left), "nothing in the bar overlaps").toBeLessThanOrEqual(0.5);
+        }
+      }
+      await page.screenshot({ path: testInfo.outputPath(`offline-${width}.png`) });
+      await context.setOffline(false);
+      await expect(notice).toHaveCount(0, { timeout: 30_000 });
+
+      await phoneWritingMode(page);
+      await expect(page.locator(".editor-zen-toggle")).toBeVisible();
+      await renderSettled(page);
+      const floating = await page.locator(".note-document .obsidian-actions button").filter({ visible: true })
+        .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect()).map(({ left, right, width: w }) => ({ left, right, w })));
+      expect(floating.length, "writing mode keeps its buttons").toBeGreaterThanOrEqual(2);
+      for (const button of floating) {
+        expect.soft(button.left, "a writing-mode button starts on screen").toBeGreaterThanOrEqual(0);
+        expect.soft(button.right, "a writing-mode button ends on screen").toBeLessThanOrEqual(width);
+        expect(button.w).toBeGreaterThanOrEqual(44);
+      }
+      await page.screenshot({ path: testInfo.outputPath(`zen-${width}.png`) });
+    }, { title: "很長的測試筆記標題 A long note title beside a save notice" });
+  });
+}
+
+// A save notice beside a parent path: the path and title give way, never the notice's words, and nothing covers a button.
+const PATHS = {
+  "a course path": ["大三上", "作業系統", "第三週 行程排程"],
+  "a very long path": ["很長的最上層筆記名稱一二三四五六七八九十", "很長的中間筆記名稱一二三四五六七八九十", "很長的上一層筆記名稱一二三四五六七八九十"],
+};
+
+/** Everything in the phone's top bar with a notice showing: no overlap, buttons whole, one centre line, the words visible. */
+async function checkBarWithNotice(page: Page, label: string) {
+  await renderSettled(page);
+  const bar = await page.evaluate(() => {
+    const root = document.querySelector(".overview-mobile-tabs")!;
+    const parts = [...root.querySelectorAll(".omt-back, .pnl-trail, .pnl-put, .obsidian-save-state, .omt-actions button")]
+      .filter((element) => element.getClientRects().length > 0).map((element) => {
+        const { left, right, top, width, height } = element.getBoundingClientRect();
+        // Retry saving is drawn short; its touch area is the .tap-target ::after.
+        const reach = element.classList.contains("obsidian-save-button") ? getComputedStyle(element, "::after") : null;
+        return { left, right, cy: top + height / 2, w: reach ? parseFloat(reach.width) : width, h: reach ? parseFloat(reach.height) : height, button: element.tagName === "BUTTON", name: element.getAttribute("aria-label") || element.textContent || element.className };
+      });
+    const words = root.querySelector(".obsidian-save-state > span, .obsidian-save-button") as HTMLElement;
+    return { parts, shown: words.clientWidth, full: words.scrollWidth, height: root.getBoundingClientRect().height, width: innerWidth };
+  });
+  expect.soft(bar.full - bar.shown, `${label}: the notice's words are all visible (${bar.shown}/${bar.full}px)`).toBeLessThanOrEqual(1);
+  expect.soft(bar.height, `${label}: the row keeps its height`).toBeLessThanOrEqual(46.5);
+  for (const [index, part] of bar.parts.entries()) {
+    expect.soft(part.left, `${label}: ${part.name} starts on screen`).toBeGreaterThanOrEqual(0);
+    expect.soft(part.right, `${label}: ${part.name} ends on screen`).toBeLessThanOrEqual(bar.width);
+    expect.soft(Math.abs(part.cy - bar.parts[0]!.cy), `${label}: ${part.name} is on the back arrow's line`).toBeLessThanOrEqual(1);
+    if (part.button) expect.soft(Math.min(part.w, part.h), `${label}: ${part.name} keeps 44px`).toBeGreaterThanOrEqual(44);
+    for (const other of bar.parts.slice(index + 1)) {
+      expect.soft(Math.min(part.right, other.right) - Math.max(part.left, other.left), `${label}: ${part.name} does not overlap ${other.name}`).toBeLessThanOrEqual(0.5);
+    }
+  }
+}
+
+const setLarge = (page: Page, large: boolean) => page.evaluate((on) => {
+  document.documentElement.style.setProperty("--onden-ui-font-size-base", on ? "16px" : "", "important");
+  if (on) document.documentElement.setAttribute("data-density", "spacious");
+  else document.documentElement.removeAttribute("data-density");
+}, large);
+
+/** Refuses the note's writes, as a server that rejects a save does. */
+const refuseWrites = (page: Page) => page.route("**/api/nodes/**", (route) =>
+  route.request().method() === "PATCH" ? route.fulfill({ status: 422, json: { error: "refused by the test" } }) : route.fallback());
+
+for (const locale of ["zh-TW", "en"]) {
+  for (const width of [360, 390]) {
+    test(`${locale} ${width}px: waiting to sync and retry saving beside a parent path cover nothing and stay readable`, async ({ page, context }, testInfo) => {
+      test.setTimeout(120_000);
+      await page.setViewportSize({ width, height: 800 });
+      for (const [kind, titles] of Object.entries(PATHS)) {
+        const ids: string[] = [];
+        for (const title of [...titles, "排程演算法的比較與整理筆記"]) {
+          const response = await page.request.post("/api/nodes", { ...WRITE, data: { title, markdown: BODY.repeat(3), ...(ids.length ? { parent_id: ids.at(-1) } : {}) } });
+          expect(response.status()).toBe(201);
+          ids.push(((await response.json()) as { id: string }).id);
+        }
+        try {
+          await ready(page, `/?view=notes&node=${ids.at(-1)}`);
+          await page.evaluate((value) => localStorage.setItem("onden.locale", value), locale);
+          await reloadColdStart(page);
+          await expectOfflineReady(page);
+          const content = page.locator(".md-editor-cm .cm-content");
+          const bar = page.locator(".overview-mobile-tabs");
+          for (const state of ["retry", "waiting"]) {
+            const notice = bar.locator(state === "retry" ? ".obsidian-save-button" : ".obsidian-save-state");
+            if (state === "retry") await refuseWrites(page);
+            else await context.setOffline(true);
+            await content.click();
+            await page.keyboard.insertText(" x");
+            await expect(notice).toBeVisible({ timeout: 20_000 });
+            await content.blur();
+            // Typing scrolled to the caret: measure from the top first, then with the title in the bar.
+            await page.evaluate(() => scrollTo(0, 0));
+            await expect(bar.locator(".pnl-title")).toHaveCount(0);
+            for (const large of [false, true]) {
+              await setLarge(page, large);
+              const name = `${kind} ${state} ${large ? "large" : "std"}`;
+              await checkBarWithNotice(page, name);
+              await page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
+              await page.evaluate(() => scrollTo(0, 600));
+              await expect(bar.locator(".pnl-title")).toBeVisible();
+              await checkBarWithNotice(page, `${name} scrolled`);
+              await page.screenshot({ path: testInfo.outputPath(`${name} scrolled.png`) });
+              await page.evaluate(() => scrollTo(0, 0));
+              await expect(bar.locator(".pnl-title")).toHaveCount(0);
+            }
+            await setLarge(page, false);
+            if (state === "retry") {
+              await page.unroute("**/api/nodes/**");
+              await notice.click({ position: { x: 8, y: 8 } });
+            } else await context.setOffline(false);
+            await expect(notice).toHaveCount(0, { timeout: 30_000 });
+          }
+        } finally {
+          await context.setOffline(false);
+          await page.unroute("**/api/nodes/**");
+          for (const id of ids.reverse()) await page.request.delete(`/api/nodes/${id}`, WRITE);
+        }
+      }
+    });
+  }
+}
+
+// The grey part above the direct parent is either readable (its first character and …) or not there at all: no
+// sliver of a glyph, and no hole where it was. Every width a phone has, with and without a save notice.
+for (const locale of ["zh-TW", "en"]) {
+  test(`${locale}: the far part of a long path is readable or gone at every width from 340 to 430`, async ({ page, context }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 390, height: 800 });
+    for (const [kind, titles] of Object.entries(PATHS)) {
+      const ids: string[] = [];
+      for (const title of [...titles, "排程演算法的比較與整理筆記"]) {
+        const response = await page.request.post("/api/nodes", { ...WRITE, data: { title, markdown: "內文。", ...(ids.length ? { parent_id: ids.at(-1) } : {}) } });
+        expect(response.status()).toBe(201);
+        ids.push(((await response.json()) as { id: string }).id);
+      }
+      try {
+        await page.setViewportSize({ width: 390, height: 800 });
+        await ready(page, `/?view=notes&node=${ids.at(-1)}`);
+        await page.evaluate((value) => localStorage.setItem("onden.locale", value), locale);
+        await reloadColdStart(page);
+        await expectOfflineReady(page);
+        const content = page.locator(".md-editor-cm .cm-content");
+        const bar = page.locator(".overview-mobile-tabs");
+        for (const state of ["no notice", "retry", "waiting"]) {
+          const notice = bar.locator(state === "retry" ? ".obsidian-save-button" : ".obsidian-save-state");
+          if (state !== "no notice") {
+            if (state === "retry") await refuseWrites(page);
+            else await context.setOffline(true);
+            await content.click();
+            await page.keyboard.insertText(" x");
+            await expect(notice).toBeVisible({ timeout: 20_000 });
+            await content.blur();
+          }
+          await page.evaluate(() => scrollTo(0, 0));
+          await expect(bar.locator(".pnl-far")).toHaveCount(1);
+          const wrong: string[] = [];
+          for (let width = 340; width <= 430; width++) {
+            await page.setViewportSize({ width, height: 800 });
+            const problem = await page.evaluate(() => {
+              const trail = document.querySelector<HTMLElement>(".pnl-trail")!;
+              const far = trail.querySelector<HTMLElement>(".pnl-far")!;
+              const parent = trail.querySelector<HTMLElement>(".pnl-parent")!;
+              const [t, f, p] = [trail, far, parent].map((element) => element.getBoundingClientRect());
+              // On the parent's line: a part wrapped under it is clipped away.
+              const shown = f.width > 0.5 && f.top < p.bottom - 1;
+              if (!shown) {
+                const hole = p.left - t.left - parseFloat(getComputedStyle(trail).paddingLeft);
+                return hole > 0.5 ? `gone but ${hole.toFixed(1)}px is left empty` : null;
+              }
+              const pen = document.createElement("canvas").getContext("2d")!;
+              pen.font = getComputedStyle(far).font;
+              const needed = Math.min(far.scrollWidth, pen.measureText(`${[...far.textContent!][0]}…`).width);
+              if (far.clientWidth + 0.5 < needed) return `${far.clientWidth}px shows, ${needed.toFixed(1)}px needed`;
+              return parent.scrollWidth > parent.clientWidth + 1 ? "the far part stays while the parent is cut" : null;
+            });
+            if (problem) wrong.push(`${width}px: ${problem}`);
+          }
+          expect.soft(wrong, `${kind}, ${state}`).toEqual([]);
+          await page.setViewportSize({ width: 390, height: 800 });
+          if (state === "retry") {
+            await page.unroute("**/api/nodes/**");
+            await notice.click({ position: { x: 8, y: 8 } });
+          } else if (state === "waiting") await context.setOffline(false);
+          await expect(bar.locator(".obsidian-save-button, .obsidian-save-state")).toHaveCount(0, { timeout: 30_000 });
+        }
+      } finally {
+        await context.setOffline(false);
+        await page.unroute("**/api/nodes/**");
+        for (const id of ids.reverse()) await page.request.delete(`/api/nodes/${id}`, WRITE);
+      }
+    }
+  });
+}
+
+// The same notice on a PDF note, a handwriting note and the reading (preview) view: an edit to the title queues it.
+for (const kind of ["PDF", "handwriting", "preview"]) {
+  test(`zh-TW 360px: waiting to sync on a ${kind} page`, async ({ page, context }, testInfo) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    let id: string;
+    if (kind === "handwriting") id = await makeOlderNote(page, "手寫筆記的提示");
+    else {
+      const response = await page.request.post("/api/nodes", { ...WRITE, data: { title: `${kind} 筆記的提示`, markdown: BODY } });
+      id = ((await response.json()) as { id: string }).id;
+    }
+    try {
+      if (kind === "PDF") {
+        const data = Buffer.from(onePagePdf("notice")).toString("base64");
+        expect((await page.request.put(`/api/nodes/${id}/attributes/pdf_url`, { ...WRITE, data: { value: `data:application/pdf;base64,${data}`, value_type: "text" } })).ok()).toBe(true);
+      }
+      await ready(page, `/?view=notes&node=${id}`);
+      await page.evaluate(() => localStorage.setItem("onden.locale", "zh-TW"));
+      await reloadColdStart(page);
+      await expectOfflineReady(page);
+      if (kind === "preview") await phoneMenuItemZh(page, "預覽");
+      await setLarge(page, true);
+      await context.setOffline(true);
+      const title = page.locator(".obsidian-title-input");
+      await title.fill(`${kind} 離線改的標題`);
+      await title.blur();
+      await expect(page.locator(".overview-mobile-tabs .obsidian-save-state")).toBeVisible({ timeout: 20_000 });
+      await checkBarWithNotice(page, kind);
+      await page.screenshot({ path: testInfo.outputPath(`${kind}.png`) });
+    } finally {
+      await context.setOffline(false);
+      await page.request.delete(`/api/nodes/${id}`, WRITE);
+    }
+  });
+}
 });
 
 test("writing mode stays escapable on desktop and phone and preserves saved edits", async ({ page }) => {

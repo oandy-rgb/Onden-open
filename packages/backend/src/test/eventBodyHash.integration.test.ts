@@ -79,7 +79,7 @@ describe.skipIf(!isTestDb)("body events record body_hash and base_hash (DB)", ()
     await save(id, { markdown: "y" });
     const [created, updated] = await bodyEvents(id);
     await restoreNodeVersion(workspaceId, id, created!.id, { actor });
-    await restoreEvent(updated!.id, { actor, workspaceId });
+    await restoreEvent(updated!.id, { actor, workspaceId, cascade: false });
     const copy = await duplicateNote({ workspaceId, actor, sourceId: id });
     const events = await bodyEvents(id);
     expect(events.map((e) => e.event_type)).toContain("NODE_RESTORED");

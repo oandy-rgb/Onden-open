@@ -625,16 +625,6 @@ export const BODY_BASES_SQL = `(
    WHERE h.meta->>'base' ~ '^[0-9a-f]{64}$'
      AND sync_row_life(h.workspace_id, 'content_nodes', h.row_key) = 2 * h.gen - 1
 )`;
-
-/**
- * SQL that is true when a value a stamp keeps names the uploaded file `f.file` as a note writes it (`$5 || f.file`, $5 the media URL prefix), in workspace $1: a
- * value kept on a stamp row (`kept_value`: a write a permanent delete had not held, its rescue, or an emptied id) or the value of any other head (a rescue's, and
- * also a conflict's on a row that is here: it is a value someone wrote, so its file stays too). What the local clean-up of a permanent delete must leave in place:
- * services/purgedContent.ts mediaStillReferenced, whose query binds those names.
- */
-export const KEPT_VALUE_NAMES_FILE_SQL = `(EXISTS (SELECT 1 FROM sync_stamps s WHERE s.workspace_id = $1 AND s.kept_value ? 'text'
-      AND strpos(lower(coalesce(s.kept_value ->> 'text', '')), lower($5 || f.file)) > 0)
-    OR EXISTS (SELECT 1 FROM sync_stamp_heads h WHERE h.workspace_id = $1 AND h.value IS NOT NULL AND strpos(lower(h.value), lower($5 || f.file)) > 0))`;
 export const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 export const STAR_PRESENT: Json = {};
 
@@ -748,10 +738,11 @@ export async function readUnit(workspaceId: string, a: UnitAddress): Promise<Uni
 }
 
 /**
- * A unit's heads with those of the generation its row is in now first, each part in winner order. A row of its own keeps the writes of its earlier generations
+ * A unit's heads with those of the generation its row is in now first. The shown part stays in the order the caller gave: winner order, or the order a rule over
+ * two units put it in (rules/place.ts placedSort: the order key tied to the parent shown first), so sorting it here again would undo that rule. A row of its own keeps the writes of its earlier generations
  * that nothing ended beside the shown ones (their rescue, permanent-delete redesign §2.1) and the writes of a later one whose creation has not arrived (`pending`),
  * so the largest stamp is not always a write of the shown generation: the winner, the column written from it and `conflictsOf` (which reads the winner's
- * generation) must be. A unit of one generation, the common case, and `*` are returned as they are, without reading the row's life. A caller that writes a row's
+ * generation) must be. The rest are ordered by `latestGenerationFirst`. A unit of one generation, the common case, and `*` are returned as they are, without reading the row's life. A caller that writes a row's
  * `*` and its fields writes the `*` first (dbRows.ts storeTable), so the life read here is the one the fields are written under.
  */
 async function shownGenerationFirst(workspaceId: string, a: UnitAddress, unit: readonly Cell[]): Promise<Cell[]> {
@@ -763,13 +754,13 @@ async function shownGenerationFirst(workspaceId: string, a: UnitAddress, unit: r
       [workspaceId, jsonSourceOf(a.table)?.of ?? a.table, a.row])).rows[0];
     if (star) {
       const shownPair = (c: Cell) => cellGeneration(c) === (star.g ?? 1) && (c.genOther ?? null) === star.o;
-      return [...inWinnerOrder(unit.filter(shownPair)), ...latestGenerationFirst(unit.filter((c) => !shownPair(c)))];
+      return [...unit.filter(shownPair), ...latestGenerationFirst(unit.filter((c) => !shownPair(c)))];
     }
   }
   if (new Set(unit.map(cellGeneration)).size < 2) return [...unit];
   const life = (await snapshotRows<{ l: number }>(`SELECT sync_row_life($1::uuid, $2, $3) AS l`, [workspaceId, jsonSourceOf(a.table)?.of ?? a.table, a.row])).rows[0]!.l;
   const shown = Math.max(1, generationOf(life));
-  return [...inWinnerOrder(unit.filter((c) => cellGeneration(c) === shown)), ...latestGenerationFirst(unit.filter((c) => cellGeneration(c) !== shown))];
+  return [...unit.filter((c) => cellGeneration(c) === shown), ...latestGenerationFirst(unit.filter((c) => cellGeneration(c) !== shown))];
 }
 
 /**

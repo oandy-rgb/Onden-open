@@ -18,6 +18,7 @@ import { sha256Hex } from "../utils.js";
 import { mintToken } from "./actors.js";
 import { addAi } from "./aiSetup.js";
 import { setRunnerEnabled } from "./agentSessions.js";
+import { loadRunner } from "./agentSessionStore.js";
 import { assertOwner } from "./aiCredentials.js";
 import { answerUrl, signInAddress, userCodeKey } from "./aiSignIn.js";
 import { setMember } from "./spaces.js";
@@ -103,6 +104,9 @@ export async function answerRequest(actor: ActorCtx, requestId: string, choice: 
       const agent = await db.selectFrom("actors").select("id").where("workspace_id", "=", workspaceId)
         .where("type", "=", "agent").where(sql<boolean>`id::text = ${choice.ai.actor_id}`).executeTakeFirst();
       if (!agent) throw new StatusError(404, "agent_not_found");
+      // A paused AI's codes open nothing (spine/currentActor.ts): say so now, not after the program has collected one.
+      const runner = await loadRunner(workspaceId, { actorId: agent.id });
+      if (runner && !runner.enabled) throw new StatusError(409, "ai_paused");
       actorId = agent.id;
     }
     // Spaces belong to the AI, not to this connection: chosen ones are added, standings it already has stay as they are.

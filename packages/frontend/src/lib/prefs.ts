@@ -105,6 +105,8 @@ export const PREFS = {
   /** Which page of that right panel is open: 「待辦」 or 「日記」. */
   tasksPanelTab: { key: "onden.tasks.panelTab", scope: "device" },
   tasksCalendarView: { key: "onden.tasks.calendarView", scope: "device" },
+  /** A phone's 天｜週｜月 on that calendar (the wide screen's own choice is tasksCalendarView). */
+  tasksPhoneSpan: { key: "onden.tasks.phoneSpan", scope: "device" },
   /** What the Tasks calendar's left column leaves out (lib/tasks/calendarFilter): kinds, spaces, subscribed calendars. */
   tasksCalendarHidden: { key: "onden.tasks.calendarHidden", scope: "device" },
   /** The note's 子筆記 list under its text is folded (one setting for every note). */
@@ -199,6 +201,8 @@ export const PREFS = {
   keptWrites: { key: "onden.keptWrites", scope: "account" },
   /** A copy (keptWrites above) was ever made here: only then does a boot load keptWrites.ts to look for one. */
   keptMade: { key: "onden.keptMade", scope: "account" },
+  /** The local copy's queue held a write the last time it could say (lib/localDb olderWritesOutOfReach). */
+  queueWaiting: { key: "onden.queueWaiting", scope: "account" },
   frecency: { key: "onden.frecency", scope: "account", migrateUnscoped: true },
   /** Retired: pinned tags are now the synced sidebarTags; read once by
    *  hooks/useSidebarTagPrefs, then removed. */
@@ -268,6 +272,8 @@ export const PREFS = {
   copyServer: { key: "onden.copyServer", scope: "account" },
   /** This device's copy of the paragraphs a block link was last copied for (lib/recentBlocksStore): the server keeps the account's. */
   recentBlocks: { key: "onden.recentBlocks", scope: "account" },
+  /** The notes that hold two versions (lib/data/noteConflictMarks), as the last sync answer listed them: the line above them shows offline too. */
+  noteConflictMarks: { key: "onden.noteConflicts", scope: "account" },
   /** This device's copy of the stickers placed lately (lib/stickerRecent): the server keeps the account's. */
   recentStickers: { key: "onden.recentStickers", scope: "account" },
   /** This device's copy of the account's font choices (lib/fontPrefs): the server keeps the account's. */

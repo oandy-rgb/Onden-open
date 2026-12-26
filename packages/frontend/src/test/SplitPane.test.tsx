@@ -89,7 +89,7 @@ describe("SplitPane", () => {
     const h = handlers();
     render(<SplitPane target={{ kind: "page", mode: "tasks" }} {...h} />);
     expect(screen.getByTestId("outlet").textContent).toBe("page:tasks");
-    expect(screen.getByRole("complementary", { name: /Tasks/ })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: /Schedule/ })).toBeInTheDocument();
   });
 
   it("a function page sends the note to the destination picked at click time", () => {
@@ -200,7 +200,7 @@ describe("SplitPane", () => {
     const h = handlers();
     render(<SplitControls page={{ kind: "page", mode: "tasks" }} onSwap={h.onSwap} onClose={h.onClose} />);
     fireEvent.click(screen.getByRole("button", { name: "Swap sides" }));
-    fireEvent.click(screen.getByRole("button", { name: "Close Tasks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close Schedule" }));
     expect(h.onSwap).toHaveBeenCalledTimes(1);
     expect(h.onClose).toHaveBeenCalledTimes(1);
   });

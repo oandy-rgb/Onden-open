@@ -66,7 +66,7 @@ type ReadStampedPagesOptions = {
   layer: "rows" | "history" | "blobs";
   pageBytes?: number;
   /** Asked inside the read snapshot, as `actor` is there, before the first row is read: a refusal it throws is the read's, and nothing is read. */
-  before?: (actor: ActorCtx) => Promise<void>;
+  before: ((actor: ActorCtx) => Promise<void>) | null;
 };
 
 class SnapshotNotDone extends CodedStatusError {}
@@ -291,7 +291,7 @@ export async function readHistoryPages(
     const flush = async () => {
       if (items.length === 0) return;
       pages += 1;
-      const seenParents = await seenParentsOf(items);
+      const seenParents = await seenParentsOf(items, null);
       const page: HistoryPage = { layer, dataShape: SYNC_DATA_SHAPE_VERSION, page: pages, cut: options.cut, source: node, former, brought, sealing, workspaceId, inkBytes: plan.inkBytes, textOnly, items,
         ...(seenParents.length ? { seenParents } : {}) };
       items = []; bytes = 0;

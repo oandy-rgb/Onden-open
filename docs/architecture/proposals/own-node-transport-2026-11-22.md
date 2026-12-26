@@ -568,7 +568,7 @@
 | `POST /api/peer/pair/:requestId/confirm` | 業主的登入＋業主輸入的六位數＋新鮮確認（`admit_node`） | — | `sync_peers` 一列、`sync_origins` 一列（`admitSyncNode`）、憑證雜湊；打錯時只有那筆請求的 `wrong_codes` |
 | 同上，「已加入」的確認（第 3.6 節路 甲；第 8 批沒做） | 同上，而且中心自己的 `sync_join.source_node` 必須就是那台裝置 | — | 同上，但 `joined_from` ＝ 那台 |
 | `POST /api/peer/pair/collect` | 持有 `requestId` 與 `S` 的那一台（同上，開關開著時才公開；權杖與臨時工作階段不行） | 憑證明文；在憑證第一次使用前可重領（每次換新） | 換掉憑證雜湊 |
-| `GET /api/peer/snapshot` | `PeerCtx`，裝置還沒報加入（可重拿），A6 與 A1 成立 | 整個工作區的快照（和 `GET /api/snapshot` 同一個串流） | 第一次拿時把憑證標成用過；拿到結尾時記下切點 `served_cut` |
+| `GET /api/peer/snapshot` | `PeerCtx`，裝置還沒報加入（可重拿），A6、A2 與 A1 成立 | 整個工作區的快照（和 `GET /api/snapshot` 同一個串流） | 第一次拿時把憑證標成用過；拿到結尾時記下切點 `served_cut` |
 | `POST /api/peer/joined` | `PeerCtx`，切點必須等於 `served_cut` | — | `joined_cut`、`joined_from`（同一切點再報一次：什麼都不改） |
 | `GET /api/peer/have` | `PeerCtx` | 中心的編號、`have`、時鐘 | 輪替碼 |
 | `POST /api/peer/pull` | `PeerCtx`，通過第 4 節的假設檢查與輪替碼 | 整個工作區在 `have` 之上的修改（`readChangeBundle`，業主本人的範圍） | `sync_peers` 的狀態欄 |

@@ -124,6 +124,22 @@ describe.skipIf(!isTestDatabase())("tags of one name made apart never stop the e
     }
   }, 600_000);
 
+  // The check asks what the tags are shown as AFTER the rename: the number the other tag is shown with is free once the keeper leaves the name.
+  it("the tag that keeps 旅行 can be renamed to 旅行 (2), the name the other one is shown with until then; a third tag cannot", async () => {
+    const [a, b] = await threePeers(open);
+    await makeTagWithId(a!, T(6));
+    await makeTagWithId(b!, T(8));
+    await exchange(a!, b!); await exchange(b!, a!);
+    const rename = (id: string) => onNode(a!.node, () => a!.call("PATCH", `/api/tags/${id}`, { name: `${NAME} (2)` }));
+    await onNode(a!.node, () => a!.call("POST", "/api/tags", { id: T(7), name: "出差" }));
+    await expect(rename(T(7))).rejects.toThrow("tag_name_conflict");
+    await rename(T(6));
+    await exchange(a!, b!);
+    for (const p of [a!, b!]) {
+      expect((await viewOf(p)).shown, p.name).toEqual([{ id: T(6), name: `${NAME} (2)`, parent: null }, { id: T(8), name: NAME, parent: null }]);
+    }
+  }, 600_000);
+
   // A tag's place in the order is its FIRST creation, not the winning `*`: A writes #旅行 (the derived id X), then C makes 旅行 under a random id Y, then B (the
   // same person as A) writes #旅行 too (X again, a later creation of the same row). X was made first and keeps the name on every node, before and after B's
   // creation arrives; reading the winning (latest) `*` flipped X to 「旅行 (2)」 on A once B's bundle came, and #旅行 to Y.

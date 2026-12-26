@@ -151,7 +151,9 @@ describe.skipIf(!isTestDb)("block ids leave the text (DB)", () => {
     };
     const legacy = await note("別處 {考點} ^o1x\n", 0);
     const converted = await note("別處的新筆記\n", 1);
-    await repairBlockMarkers({ workspaceId });
+    const linking = await note("看 [[某篇#^zz9x]]\n", 1);
+    const report = await repairBlockMarkers({ workspaceId });
+    expect(report.links.left.filter((l) => l.noteId === linking)).toEqual([]); // the link pass did not even read it
     await revertBlockIdMarks({ workspaceId });
     await repairBlockMarkers({ workspaceId });
     expect([await bodyOf(legacy), await formOf(legacy)]).toEqual(["別處 {考點} ^o1x\n", 0]);

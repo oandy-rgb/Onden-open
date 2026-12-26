@@ -5,7 +5,7 @@ import "fake-indexeddb/auto";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { diskMediaFiles, type MediaFiles } from "../services/mediaFiles.js";
 import { createIndexedDbMediaFiles, memoryMediaFiles } from "../browser/mediaStorage.js";
 
@@ -103,5 +103,23 @@ describe("files on disk", () => {
     async function* failing(): AsyncGenerator<Uint8Array> { yield Uint8Array.from([1]); throw new Error("x"); }
     await expect(diskMediaFiles(sub).write(NAME, failing())).rejects.toThrow("x");
     expect(readdirSync(sub)).toEqual([]);
+  });
+
+  // Which code a mount without hard links answers with differs between file systems, so no list of codes is complete.
+  it.each(["EINVAL", "UNKNOWN", "EACCES"])("stores, and still only once, where a hard link is refused with %s", async (code) => {
+    vi.resetModules();
+    vi.doMock("node:fs/promises", async (original) => ({
+      ...await original<typeof import("node:fs/promises")>(),
+      link: async () => { throw Object.assign(new Error("no hard link here"), { code }); },
+    }));
+    try {
+      const fresh = await import("../services/mediaFiles.js");
+      const sub = mkdtempSync(join(dir, "l-"));
+      const files = fresh.diskMediaFiles(sub);
+      expect(await files.writeIfAbsent(NAME, bytes(1))).toBe(true);
+      expect(await files.writeIfAbsent(NAME, bytes(2))).toBe(false);
+      expect([...(await files.read(NAME))!]).toEqual([...bytes(1)]);
+      expect(readdirSync(sub)).toEqual([NAME]);
+    } finally { vi.doUnmock("node:fs/promises"); vi.resetModules(); }
   });
 });

@@ -34,8 +34,9 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts"],
     // *.fuzz.test.ts run by `npm run test:fuzz` (vitest.fuzz.config.ts); *.lean.test.ts by `npm run test:lean`
-    // (vitest.lean.config.ts: they need the Lean model's executable, built only in CI's weekly job).
-    exclude: ["dist/**", "node_modules/**", "src/**/*.fuzz.test.ts", "src/**/*.lean.test.ts"],
+    // (vitest.lean.config.ts: they need the Lean model's executable, built only in CI's weekly job); *.longrun.test.ts by
+    // `npm run test:longrun` (vitest.longrun.config.ts: minutes of writes, run weekly by `npm run bench`).
+    exclude: ["dist/**", "node_modules/**", "src/**/*.fuzz.test.ts", "src/**/*.lean.test.ts", "src/**/*.longrun.test.ts"],
     // Integration files write to their database and leave their rows behind, so two files never run on one database at the
     // same time. On a real Postgres each worker has a database and a working directory of its own and several files run at
     // once (src/test/helpers/workerDatabase.ts; ONDEN_TEST_WORKERS=1 for one at a time). PGlite and a run without a

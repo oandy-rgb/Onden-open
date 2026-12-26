@@ -131,7 +131,7 @@ describe.skipIf(!isTestDb)("event restore atomic operation (DB)", () => {
       txMeta: { prev_field_values: { title: "Previous title" } },
     });
     const key = randomUUID();
-    const attempt = () => withIdempotencyKey(key, () => restoreEvent(original, { actor, workspaceId, as_new_node: true }));
+    const attempt = () => withIdempotencyKey(key, () => restoreEvent(original, { actor, workspaceId, as_new_node: true, cascade: false }));
     const results = await Promise.allSettled([attempt(), attempt()]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     const replay = results.find((result) => result.status === "rejected");

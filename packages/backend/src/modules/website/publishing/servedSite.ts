@@ -119,11 +119,13 @@ async function applyTakedown<T extends { id: string; home_node_id?: string | nul
 async function withoutBlockedMedia(workspaceId: string, latestId: string, payload: Record<string, unknown>, allowed: ReadonlySet<string>) {
   const files = mediaRefs(presentationText(payload));
   if (!files.length) return payload;
-  const owned = await db.selectFrom("snapshot_media as m")
-    .innerJoin("media_uploads as u", "u.filename", "m.filename")
-    .select(["u.filename", "u.node_id", "m.owner_id"])
-    .where("m.snapshot_id", "=", latestId).where("m.kind", "=", "node")
-    .where("u.workspace_id", "=", workspaceId).execute();
+  // (the claim of a note that is on the site is the file's current owner: a claim is only added to a file no note owns)
+  const carried = db.selectFrom("snapshot_media as m").where("m.snapshot_id", "=", latestId).where("m.kind", "=", "node");
+  const columns = ["u.filename", "u.node_id", "m.owner_id"] as const;
+  const owned = [
+    ...await carried.innerJoin("media_claims as u", "u.filename", "m.filename").select(columns).where("u.workspace_id", "=", workspaceId).execute(),
+    ...await carried.innerJoin("generated_media as u", "u.filename", "m.filename").select(columns).where("u.workspace_id", "=", workspaceId).execute(),
+  ];
   const visible = new Set(owned.filter(r => r.node_id === r.owner_id && allowed.has(r.owner_id)).map(r => r.filename));
   const blocked = new Set<string>();
   for (const file of files) if (!visible.has(file) && !await siteShowsMedia(workspaceId, file)) blocked.add(file);
@@ -134,8 +136,8 @@ async function withoutBlockedMedia(workspaceId: string, latestId: string, payloa
 }
 
 /** The served site: the latest snapshot minus takedowns. A workspace never
- *  published serves an empty site — nothing is public before the first
- *  Publish. */
+ *  published, or whose site was taken down (takenDown.takeSiteDown), serves an
+ *  empty site. */
 export async function loadServedSite(workspaceId: string, edition?: string): Promise<ServedSite> {
   // The snapshot is read already cut down to the notes (and edges between
   // them) still on the site: the payload of a large site is tens of MB, and
@@ -156,7 +158,7 @@ export async function loadServedSite(workspaceId: string, edition?: string): Pro
        FROM publish_snapshots WHERE workspace_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`,
     [workspaceId, [...allowed]],
   );
-  if (snapshot.rows[0]) {
+  if (snapshot.rows[0] && !snapshot.rows[0].payload.site_down) {
     // The address is what the static host serves at NOW (custom domain included), not what it was when the snapshot was made.
     const row = { ...snapshot.rows[0], artifact_ref: (await staticSiteUrl(workspaceId)) ?? "/site/" };
     if (edition) {

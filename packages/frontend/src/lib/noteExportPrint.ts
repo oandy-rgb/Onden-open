@@ -1,5 +1,6 @@
+import { mediaRefs } from "@onden/markdown";
 import printCss from "../styles/print-export.css?raw";
-import { WriteActionError } from "./data";
+import { reads, WriteActionError } from "./data";
 import { t } from "./i18n";
 import { localPlatform } from "./storagePersist";
 
@@ -14,6 +15,28 @@ const FRAME_ID = "note-export-print";
 
 /** How long the frame may take to load the document and its pictures before we give up and say so. */
 const LOAD_LIMIT_MS = 30_000;
+
+/** `html` with its uploaded pictures written into it. The print frame cannot fetch them itself: a frame rewritten with
+ *  open() is not served by the page's service worker, which is how the browser app answers `/api/media/`. A picture
+ *  this page cannot get either keeps its address. */
+async function withPictures(html: string): Promise<string> {
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  const pictures = Array.from(parsed.querySelectorAll("img"), (img) => ({ img, id: mediaRefs(img.getAttribute("src") ?? "")[0] }))
+    .filter((picture) => picture.id !== undefined);
+  if (pictures.length === 0) return html;
+  await Promise.all(pictures.map(async ({ img, id }) => {
+    const blob = await reads.notes.mediaBlob(id!);
+    if (blob) img.setAttribute("src", await dataUrl(blob));
+  }));
+  return `<!doctype html>\n${parsed.documentElement.outerHTML}`;
+}
+
+const dataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result as string);
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(blob);
+});
 
 /** Print `html` (a whole document) from a hidden frame inside this page: the system's print dialog shows only that
  *  document, and "save as PDF" there is the PDF export. A frame, not a new window: Samsung Internet's installed web app
@@ -42,14 +65,18 @@ export async function printInPage(html: string): Promise<boolean> {
   return new Promise((resolve, reject) => {
     const fail = (cause?: unknown) => { frame.remove(); reject(refused(cause)); };
     const late = setTimeout(() => { if (frame.isConnected) fail(); else resolve(false); }, LOAD_LIMIT_MS);
-    // open() removes every listener on the frame's window, so listen only after it.
-    doc.open();
-    view.addEventListener("afterprint", () => { setTimeout(() => frame.remove(), 0); }, { once: true });
-    view.addEventListener("load", () => {
-      clearTimeout(late);
-      try { view.focus(); view.print(); resolve(true); } catch (cause) { fail(cause); }
-    }, { once: true });
-    doc.write(html);
-    doc.close();
+    void withPictures(html).then((page) => {
+      // A later print took this frame's place, or the limit above already gave up on it.
+      if (!frame.isConnected) { clearTimeout(late); resolve(false); return; }
+      // open() removes every listener on the frame's window, so listen only after it.
+      doc.open();
+      view.addEventListener("afterprint", () => { setTimeout(() => frame.remove(), 0); }, { once: true });
+      view.addEventListener("load", () => {
+        clearTimeout(late);
+        try { view.focus(); view.print(); resolve(true); } catch (cause) { fail(cause); }
+      }, { once: true });
+      doc.write(page);
+      doc.close();
+    }).catch((cause: unknown) => { clearTimeout(late); fail(cause); });
   });
 }

@@ -7,6 +7,9 @@ import { makeOnlineOperation, type OnlineSubmit } from "./onlineWrite";
 import type { ClockChange } from "./workspaceSettings";
 import { t } from "../i18n";
 
+/** Where the site's settings and design are saved and read. */
+export const workspaceDesignPath = "/api/workspace/config";
+
 export function makeWorkspaceWriter(ctx: DataCtx) {
   const submit = makeWriteLifecycle(ctx);
   const operation = makeOnlineOperation(ctx);
@@ -47,7 +50,7 @@ export function makeWorkspaceWriter(ctx: DataCtx) {
       }));
     };
     return submit<{ config: SiteConfig; chrome: Bootstrap["chrome"] }>(resource, {
-      method: "PATCH", path: "/api/workspace/config", init: options,
+      method: "PATCH", path: workspaceDesignPath, init: options,
       body: JSON.stringify({ config: input.config, chrome: input.chrome, ...(input.chromeBase === undefined ? {} : { chrome_base: input.chromeBase }) }),
     }, {
       mirror, accepted: (result) => finish(true, result.status === "accepted" ? result.value : undefined),
@@ -59,7 +62,7 @@ export function makeWorkspaceWriter(ctx: DataCtx) {
    *  refusal: another tab or device saved a newer design). Online only;
    *  throws when the server cannot be reached. */
   async function reloadDesign(): Promise<Bootstrap["chrome"]> {
-    const current = await api<{ chrome: Bootstrap["chrome"] }>("/api/workspace/config");
+    const current = await api<{ chrome: Bootstrap["chrome"] }>(workspaceDesignPath);
     const chrome = current.chrome ?? null;
     ctx.setData((state) => ({ ...state, chrome }));
     try { await mirror(); } catch { /* the next bootstrap/sync repairs the mirror */ }

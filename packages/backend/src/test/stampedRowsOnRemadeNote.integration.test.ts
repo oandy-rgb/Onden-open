@@ -276,7 +276,7 @@ describe.skipIf(!isTestDatabase())("rows on a note made again under its id: a ne
     await exchange(a!, b!); await exchange(b!, a!); await exchange(c!, a!);
     for (const p of [a!, b!, c!]) expect(await cardOn(p), `${p.name}: B's card of the first generation`).toBe(p === c ? 1 : 0);
     await onNode(a!.node, () => withTransaction(() => withEventTransaction(a!.ws, async () => {
-      await stampTransaction(a!.ws, a!.owner.id, { notAPerson: true });
+      await stampTransaction(a!.ws, a!.owner.id, { notAPerson: true, system: false });
       await q(`INSERT INTO node_positions (node_id, surface, x, y, workspace_id) VALUES ($1, 'scale-board', 5, 6, $2)`, [DAY, a!.ws]);
     })));
     expect(await cardOn(a!), "A: the system's card is written").toBe(1);
@@ -370,8 +370,10 @@ describe.skipIf(!isTestDatabase())("a delete the deleter had seen is never sent 
     const doc = (xs: readonly string[]) => xs.join("\n\n") + "\n";
     await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: note, title: "Recovered", markdown: doc(ps), space_id: a!.space }));
     // a body whose anchors were not measured on it, then a save: more anchors to look up than a save may, so some are left for the recovery (as anchorsReplicated does)
-    await onNode(a!.node, () => seedQ(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [note, doc([...ps].reverse())]));
-    await onNode(a!.node, () => a!.call("PATCH", `/api/nodes/${note}`, { markdown: doc([...ps].reverse()) + "\n" }));
+    // (a space after each line's `{plan}`, so no quote is intact and each anchor takes a lookup)
+    const moved = doc([...ps].reverse().map((p) => `${p} `));
+    await onNode(a!.node, () => seedQ(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [note, moved]));
+    await onNode(a!.node, () => a!.call("PATCH", `/api/nodes/${note}`, { markdown: moved + "\n" }));
     const pending = (p: Peer) => count(p, `SELECT 1 FROM block_anchors WHERE note_id = $1 AND recovery_pending`, [note]);
     expect(await pending(a!), "the save left anchors to look up").toBeGreaterThan(0);
     await onNode(a!.node, () => a!.call("DELETE", `/api/nodes/${note}`)); // to the trash: the note's own last write
@@ -411,7 +413,7 @@ describe.skipIf(!isTestDatabase())("a system write on a note made again", () => 
     const link = `SELECT 1 FROM node_tags WHERE node_id = $1 AND tag_id = $2`;
     for (const p of [a!, b!, c!]) expect(await count(p, link, [DAY, tag]), `${p.name}: B's tag of the first generation`).toBe(0);
     const asTheAi = (sql: string) => onNode(a!.node, () => withTransaction(() => withEventTransaction(a!.ws, async () => {
-      await stampTransaction(a!.ws, a!.owner.id, { notAPerson: true });
+      await stampTransaction(a!.ws, a!.owner.id, { notAPerson: true, system: false });
       await q(sql, [DAY, tag]);
     })));
     await asTheAi(`INSERT INTO node_tags (node_id, tag_id) VALUES ($1, $2)`);

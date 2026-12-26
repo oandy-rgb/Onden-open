@@ -116,7 +116,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("review cards a
     const event = (await q<{ id: string; event_type: string }>("SELECT id::text, event_type FROM domain_events WHERE target_id=$1 AND event_type LIKE 'FUNCTION_REF_%'", [id])).rows;
     expect(event.map(e => e.event_type)).toEqual(["FUNCTION_REF_ADDED"]);
     const { restoreEvent } = await import("../services/eventRestore/restore.js");
-    const undone = await restoreEvent(event[0]!.id, { actor, workspaceId: context.workspaceId });
+    const undone = await restoreEvent(event[0]!.id, { actor, workspaceId: context.workspaceId, cascade: false });
     expect("code" in undone ? undone : null).toBeNull();
     expect((await (await req(`/api/review/cards/${id}`)).json()) as { card: boolean }).toEqual({ node_id: id, card: false });
   });
@@ -140,11 +140,11 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("review cards a
     expect(events.map(e => e.event_type)).toEqual(["FUNCTION_REF_ADDED", "FUNCTION_REF_REMOVED"]);
     const { restoreEvent } = await import("../services/eventRestore/restore.js");
     // Undoing the first (made a card) when the note is no longer one: nothing to take away.
-    const first = await restoreEvent(events[0]!.id, { actor, workspaceId: context.workspaceId });
+    const first = await restoreEvent(events[0]!.id, { actor, workspaceId: context.workspaceId, cascade: false });
     expect(first).toMatchObject({ code: "already_in_state", detail: "this note is no longer a review card" });
     // Make it a card again, then undo the removal: it already is one.
     await req(`/api/review/cards/${id}`, "PUT");
-    const second = await restoreEvent(events[1]!.id, { actor, workspaceId: context.workspaceId });
+    const second = await restoreEvent(events[1]!.id, { actor, workspaceId: context.workspaceId, cascade: false });
     expect(second).toMatchObject({ code: "already_in_state", detail: "this note is a review card again" });
   });
 

@@ -44,4 +44,52 @@ describe("writing an embed's part back", () => {
     const part = embedEditable("買牛奶\n", { blockId: "m" }, [{ id: "m", from: 0, to: 3 }])!;
     expect(part.foundIn(changed)).toBeNull();
   });
+
+  it.each([
+    ["rewritten", "買豆漿\n\n買牛奶\n"],
+    ["gone", "買牛奶\n"],
+  ])("two paragraphs with the same words: its own %s since, the other is not written", (_name, changed) => {
+    const part = embedEditable("買牛奶\n\n買牛奶\n", { blockId: "m" }, [{ id: "m", from: 0, to: 3 }])!;
+    expect(part.foundIn(changed)).toBeNull();
+  });
+
+  it.each([
+    ["a list item in a quote", "> - 買牛奶\n", 2],
+    ["a quote's second paragraph", "> 一\n>\n> 買牛奶\n", 8],
+  ])("finds %s after the note changed elsewhere", (_name, note, from) => {
+    const part = embedEditable(note, { blockId: "m" }, [{ id: "m", from, to: note.length - 1 }])!;
+    expect(part.foundIn(`new\n\n${note}`)!.apply(part.text.replace("牛奶", "雞蛋")).markdown).toBe(`new\n\n${note.replace("牛奶", "雞蛋")}`);
+  });
+
+  it("does not take the same words at another quote depth", () => {
+    const part = embedEditable("> - a\n", { blockId: "m" }, [{ id: "m", from: 2, to: 5 }])!;
+    expect(part.foundIn("- a\n")).toBeNull();
+    expect(part.foundIn("> > - a\n")).toBeNull();
+  });
+
+  it("a changed note: writes its own part or nothing (random notes, equal blocks and quotes included)", () => {
+    // Few words, so blocks repeat. `mine` is told apart from its equals by where it sits in the list, not by its words.
+    const block = fc.record({ word: fc.constantFrom("a", "b"), quoted: fc.boolean() });
+    const change = fc.constantFrom("rewrite", "delete", "add first", "add last");
+    const write = (blocks: { word: string; quoted: boolean }[]) =>
+      blocks.map((b) => `${b.quoted ? "> " : ""}- ${b.word}`).join("\n\nbetween\n\n");
+    fc.assert(fc.property(fc.array(block, { minLength: 1, maxLength: 4 }), fc.nat(3), change, (blocks, pick, how) => {
+      const own = pick % blocks.length;
+      const note = write(blocks);
+      const from = note.indexOf("- ", write(blocks.slice(0, own)).length);
+      const part = embedEditable(note, { blockId: "m" }, [{ id: "m", from, to: from + 3 }])!;
+      const changed = [...blocks];
+      if (how === "rewrite") changed[own] = { ...changed[own]!, word: "theirs" };
+      if (how === "delete") changed.splice(own, 1);
+      if (how === "add first") changed.unshift({ word: "new", quoted: false });
+      if (how === "add last") changed.push({ word: "new", quoted: false });
+      const found = part.foundIn(write(changed));
+      const touched = how === "rewrite" || how === "delete";
+      const twice = blocks.filter((b) => b.word === blocks[own]!.word).length > 1;
+      if (touched || twice) { expect(found).toBeNull(); return; }
+      const want = [...changed];
+      want[how === "add first" ? own + 1 : own] = { ...blocks[own]!, word: "mine" };
+      expect(found!.apply("- mine").markdown).toBe(write(want));
+    }), { numRuns: 1000 });
+  });
 });

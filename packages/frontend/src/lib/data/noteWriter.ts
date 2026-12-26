@@ -7,12 +7,13 @@ import { addNode, addNodeTag, dropNode, patchNode, setNodeAttr } from "./storeOp
 import { type WriteRequest, type WriteResult } from "./writeQueue";
 import type { KeptWrite } from "./keptWrites";
 import { preserveDirectRejection } from "./writeRecovery";
-import { optimisticFields } from "./optimisticFields";
+import { optimisticFields, pendingFields } from "./optimisticFields";
 import { makeWriteLifecycle } from "./writeLifecycle";
 import type { DataCtx } from "./types";
 import { clampNoteTitle, NODE_TITLE_MAX, newNoteSiteDefault, noteSizeProblem, slugify } from "@onden/markdown";
 import { SERVER_ERROR_MESSAGES } from "../serverErrors";
 import { nodeOf } from "../nodeIndex";
+import { subtreeIdsOf } from "../treeWalk";
 import { isNote } from "@onden/markdown/contract";
 import type { SavedTasks } from "@onden/contract";
 import { serverTruth } from "./serverTruthLoad";
@@ -104,13 +105,14 @@ export function makeNoteWriter(ctx: DataCtx) {
     });
   }
 
-  async function commit(id: string, optimistic: ContentNode, request: WriteRequest, rollback: () => void, options: { deleted?: boolean; created?: boolean; settle?: ReturnType<typeof optimisticFields<ContentNode>>; changedFields?: string[]; mirrorAttributes?: InitialAttribute[] } = {}): Promise<NoteResult> {
-    const { deleted = false, created = false, settle, changedFields = [], mirrorAttributes = [] } = options;
+  async function commit(id: string, optimistic: ContentNode, request: WriteRequest, rollback: () => void, options: { deleted?: boolean; /** A delete: the resources it takes with it (writeLifecycle). */ takesWith?: string[]; created?: boolean; settle?: ReturnType<typeof optimisticFields<ContentNode>>; changedFields?: string[]; mirrorAttributes?: InitialAttribute[] } = {}): Promise<NoteResult> {
+    const { deleted = false, takesWith, created = false, settle, changedFields = [], mirrorAttributes = [] } = options;
     let serverNode: ContentNode | null = null;
     let deduped = false;
     const before = ctx.data;
     const result = await submit<ContentNode & { saved_tasks?: SavedTasks }>(`node:${id}`, request, {
       destructive: deleted,
+      takesWith,
       mirror: async () => {
         const current = nodeOf(ctx.data, id);
         if (current && !deleted) {
@@ -297,6 +299,13 @@ export function makeNoteWriter(ctx: DataCtx) {
     // dropNode also drops the node's tag row and pointers: a refused delete restores them too.
     const tags = ctx.data.tags?.filter((tag) => tag.id === id) ?? [];
     const pointers = ctx.data.pointers?.filter((p) => p.parent_id === id || p.target_id === id) ?? [];
+    // The server trashes the subtree, so the delete must not overtake a write of anything in it (a note under it, a task
+    // written in one), nor a move still on its way, which may be taking a note out from under it.
+    const below = subtreeIdsOf(ctx.data.nodes, id);
+    const takesWith = [
+      ...ctx.data.nodes.filter((node) => below.has(node.id) || pendingFields(`node:${node.id}`).has("parent_id")).map((node) => `node:${node.id}`),
+      ...ctx.data.tasks.filter((task) => task.node_id && below.has(task.node_id)).map((task) => `task:${task.id}`),
+    ];
     ctx.setData((state) => dropNode(state, id));
     return commit(id, previous, { method: "DELETE", path: `/api/nodes/${id}`, body: null }, () => {
       ctx.setData((state) => ({
@@ -307,7 +316,7 @@ export function makeNoteWriter(ctx: DataCtx) {
         ...(state.tags && tags.length ? { tags: [...state.tags, ...tags.filter((tag) => !state.tags!.some((current) => current.id === tag.id))] } : {}),
         ...(state.pointers && pointers.length ? { pointers: [...state.pointers, ...pointers.filter((p) => !state.pointers!.some((current) => current.id === p.id))] } : {}),
       }));
-    }, { deleted: true });
+    }, { deleted: true, takesWith });
   }
 
   return {

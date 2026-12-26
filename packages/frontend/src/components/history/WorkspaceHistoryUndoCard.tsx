@@ -3,7 +3,7 @@
 // card tells what came of it (done, partly, lines both sides changed in the inbox, notes left alone).
 // What differs is passed in: the rows, the words, and the two server calls. Stays open on a failure,
 // with the choices as they were.
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Button, Pressable, Sheet } from "../ui";
 import { useT } from "../../lib/i18n";
 import { writeErrors } from "../../lib/data";
@@ -66,7 +66,6 @@ type Props = {
   onNotice: (message: string) => void;
   /** An undo went through: the screen reads again what it shows. */
   onChanged?: () => void;
-  onGoBackBefore?: () => void;
   undo: (noteIds: string[]) => Promise<UndoReport | undefined>;
   redo?: (noteIds: string[]) => Promise<UndoReport | undefined>;
   /** Whether this undo left the whole card undone (else it stays open for the rest). */
@@ -77,7 +76,7 @@ type Props = {
 const NOTES_SHOWN = 3;
 
 export default function WorkspaceHistoryUndoCard(props: Props) {
-  const { text, className = "", notes, online, afterCut = false, onOpenNote, selectedNoteId = null, onOpenInbox, onNotice, onChanged, onGoBackBefore } = props;
+  const { text, className = "", notes, online, afterCut = false, onOpenNote, selectedNoteId = null, onOpenInbox, onNotice, onChanged } = props;
   const t = useT();
   const { labelFor } = useHistorySpace();
   const allIds = notes.filter((n) => !n.created).map((n) => n.id);
@@ -135,7 +134,6 @@ export default function WorkspaceHistoryUndoCard(props: Props) {
     onChanged?.();
   });
 
-  const goBack = (cls: string): ReactNode => onGoBackBefore && <Pressable type="button" className={cls} onClick={onGoBackBefore}>{t("Go back to before this")}</Pressable>;
   const spaceTag = (n: UndoCardNote) => labelFor(n.spaceId);
 
   return (
@@ -151,21 +149,21 @@ export default function WorkspaceHistoryUndoCard(props: Props) {
         {visibleNotes.map((n) => {
           const titleLine = (
             <span className="wh-note-titleline">
-              <span className="wh-note-title">{displayTitle(n.title)}</span>
-              {spaceTag(n) && <span className="wh-note-space">{spaceTag(n)}</span>}
+              <span className="wh-note-title phone-list-text">{displayTitle(n.title)}</span>
+              {spaceTag(n) && <span className="wh-note-space phone-small-label">{spaceTag(n)}</span>}
             </span>
           );
           return onOpenNote ? (
             <li key={n.id}>
               <Pressable type="button" className={"wh-note-link wh-touch" + (n.id === selectedNoteId ? " selected" : "")} aria-current={n.id === selectedNoteId || undefined} onClick={() => onOpenNote(n.id)}>
                 {titleLine}
-                <span className="wh-note-meta">{n.meta}</span>
+                <span className="wh-note-meta phone-small-label">{n.meta}</span>
               </Pressable>
             </li>
           ) : (
             <li key={n.id} className="wh-rewind-card-note">
               {titleLine}
-              <span className="wh-note-meta">{n.meta}</span>
+              <span className="wh-note-meta phone-small-label">{n.meta}</span>
             </li>
           );
         })}
@@ -191,13 +189,11 @@ export default function WorkspaceHistoryUndoCard(props: Props) {
           {undone && props.redo && text.redoButton && (
             <Button variant="secondary" size="sm" className="wh-touch" disabled={!online || busy} onClick={() => void doRedo()}>{text.redoButton}</Button>
           )}
-          {undone && goBack("wh-link")}
         </div>
       ) : null}
       {!undone && allIds.length > 0 && (
         <div className="wh-run-actions">
           <Button variant="ghost" size="sm" className="wh-touch" disabled={!online || busy} onClick={openSheet}>{text.undoButton}</Button>
-          {goBack("wh-link wh-run-goback")}
         </div>
       )}
       {error && !sheetOpen && <p className="wh-error" role="alert">{error}</p>}
@@ -212,13 +208,13 @@ export default function WorkspaceHistoryUndoCard(props: Props) {
                 {n.created ? (
                   <span className="wh-check wh-touch">
                     <span>{displayTitle(n.title)}</span>
-                    <span className="wh-note-space">{t("New in this run — not removed by an undo")}</span>
+                    <span className="wh-note-space phone-small-label">{t("New in this run — not removed by an undo")}</span>
                   </span>
                 ) : (
                 <label className="wh-check wh-touch">
                   <Checkbox checked={picked.has(n.id)} onChange={() => toggle(n.id)} />
                   <span>{displayTitle(n.title)}</span>
-                  {(n.sheetTag ?? spaceTag(n)) && <span className="wh-note-space">{n.sheetTag ?? spaceTag(n)}</span>}
+                  {(n.sheetTag ?? spaceTag(n)) && <span className="wh-note-space phone-small-label">{n.sheetTag ?? spaceTag(n)}</span>}
                 </label>
                 )}
               </li>

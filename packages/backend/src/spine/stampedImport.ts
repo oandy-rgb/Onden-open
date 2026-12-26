@@ -696,12 +696,18 @@ async function applyHistoryPage(page: HistoryPage): Promise<{ applied: boolean }
       [...contentsBroughtBy(page.items), ...earlier]);
     await storeSeenParents(page.workspaceId, page.seenParents, "join");
     await tieReceivedBases(page.workspaceId, bases);
-    await snapshotRows(`UPDATE sync_join SET history_hashes = history_hashes || $2::jsonb, history_through = $3, history_scope = $4, history_skipped = history_skipped || $5::jsonb,
-                               history_bases = history_bases || $6::jsonb, history_brought = history_brought || $7::jsonb WHERE workspace_id = $1`,
+    await snapshotRows(`UPDATE sync_join SET history_hashes = history_hashes || $2::jsonb, history_through = $3, history_scope = $4,
+                               history_skipped = ${appended("history_skipped", "$5")}, history_bases = ${appended("history_bases", "$6")}, history_brought = ${appended("history_brought", "$7")}
+                         WHERE workspace_id = $1`,
       [page.workspaceId, JSON.stringify({ [String(page.page)]: hash }), page.page, scope, JSON.stringify(skipped), JSON.stringify(bases), broughtJson(page.items)]);
     return { applied: true };
   });
 }
+
+/** `column` of sync_join with the JSON array or object `param` appended, for an UPDATE's SET. With nothing to append the column is assigned itself: the database
+ *  keeps the value it stored, where `column || '[]'` writes all of it again, and these lists grow with the whole history while every page updates the row. */
+const appended = (column: "history_skipped" | "history_bases" | "history_brought", param: `$${number}`): string =>
+  `CASE WHEN ${param}::jsonb IN ('[]', '{}') THEN ${column} ELSE ${column} || ${param}::jsonb END`;
 
 /** Plain hashes record blobs. A drawing receipt is note-specific and only distinguishes cleanup from a malformed page. */
 const broughtJson = (items: readonly HistoryItem[]): string => JSON.stringify(Object.fromEntries([

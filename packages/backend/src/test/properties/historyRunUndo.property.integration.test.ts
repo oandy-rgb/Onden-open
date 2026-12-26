@@ -18,6 +18,11 @@
 //      for: everyone else who can see the run sees it without the prompt, an empty string (scan 15, M9).
 // Each invariant also has a fixed minimal counterexample below.
 //
+// MIXED FEATURES (the last describe): a person and the run take turns on one note of paragraphs and task lines, paragraphs
+// are reordered, cut and pasted, tagged, the tag renamed or merged, and the run undone; after every step
+// helpers/keptInNote.ts checkKept. Situations that fail on this code and are being fixed elsewhere are left out of the
+// random plans unless PROPS_INCLUDE_KNOWN=1 (see KNOWN below).
+//
 //   PROPS_SEED=123 PROPS_RUNS=100 npx vitest run src/test/properties/historyRunUndo.property.integration.test.ts
 //
 // SAFETY: skips entirely unless DATABASE_URL points at a *_test database.
@@ -26,6 +31,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ALIGN_VERSION_TIMES_SQL } from "../helpers/alignVersionTimes.js";
 import { Hono } from "hono";
 import fc from "fast-check";
+import { createHash, randomUUID } from "node:crypto";
 
 vi.hoisted(() => { process.env.ONDEN_TIMEZONE = "Asia/Taipei"; });
 
@@ -45,7 +51,13 @@ import { getSessionLog, listMySessions } from "../../services/agentTools/session
 import { persistActor } from "../helpers/persistActor.js";
 import { makeSpace } from "../helpers/spaceFixtures.js";
 import { agentWorld, sessionActor } from "../helpers/agentSessionFixture.js";
-import { checkAsync } from "../helpers/propsConfig.js";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
+import { checkAsync, INCLUDE_KNOWN } from "../helpers/propsConfig.js";
+import tagsRouter from "../../routes/tags.js";
+import tasksRouter from "../../modules/tasks/routes.js";
+import { mergeTags } from "../../services/tagMerge.js";
+import { registerShippedModules } from "../helpers/registerShippedModules.js";
+import { paragraphsIn, bodyOfParagraphs, checkKept, reordered, paragraphTaskId, typeWord, writeTag, type Kept } from "../helpers/keptInNote.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 
@@ -290,4 +302,252 @@ describe.skipIf(!isTestDb)("history run undo: random undo / redo of an agent run
   it("M4: a partial undo leaves the run open and the rest undoable", async () => {
     await runLegacy({ existing: 2, created: 0, steps: [{ kind: "undo", mask: 1 }, { kind: "undo", mask: 2 }] });
   }, 60_000);
+});
+
+// ── A person, the run, moved paragraphs and paragraph tags on one note ────
+
+registerShippedModules();
+
+type Mixed =
+  | { kind: "type" | "cut"; at: number }
+  | { kind: "add"; task: boolean }
+  | { kind: "paste"; at: number }
+  | { kind: "reorder"; by: number }
+  | { kind: "tag"; at: number; tag: number }
+  | { kind: "rename"; tag: number }
+  | { kind: "merge"; tag: number; into: number }
+  | { kind: "agentAppend"; at: number }
+  | { kind: "agentAdd" }
+  | { kind: "agentReorder"; by: number }
+  | { kind: "undo" };
+
+const at = fc.nat(1000);
+const mixedStep: fc.Arbitrary<Mixed> = fc.oneof(
+  { weight: 4, arbitrary: fc.record({ kind: fc.constant("type" as const), at }) },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant("add" as const), task: fc.boolean() }) },
+  { weight: 1, arbitrary: fc.record({ kind: fc.constant("cut" as const), at }) },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant("paste" as const), at }) },
+  { weight: 3, arbitrary: fc.record({ kind: fc.constant("reorder" as const), by: at }) },
+  { weight: 3, arbitrary: fc.record({ kind: fc.constant("tag" as const), at, tag: at }) },
+  { weight: 1, arbitrary: fc.record({ kind: fc.constant("rename" as const), tag: at }) },
+  { weight: 1, arbitrary: fc.record({ kind: fc.constant("merge" as const), tag: at, into: at }) },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant("agentAppend" as const), at }) },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant("agentAdd" as const) }) },
+  { weight: 1, arbitrary: fc.record({ kind: fc.constant("agentReorder" as const), by: at }) },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant("undo" as const) }) },
+);
+
+/** KNOWN, left out of the random plans until the fixes are in (#3357 rows 37 and 42):
+ *  - a run that wrote in two goes with the person writing in between is undone: their words go too (history/agentRunUndo);
+ *  - more than 5 paragraphs moved in one save make new tasks of some (blockAnchors/mapping FIND_BUDGET): at most 5 paragraphs;
+ *  - a merge leaves a paragraph's tag on the merged tag: a tag that a paragraph writes is not merged away;
+ *  - after a rename the text still writes the old name, and the next save makes that tag again: nothing is saved
+ *    after a rename of a tag that a paragraph writes.
+ *  Found by this property, pinned below, also left out:
+ *  - while a cut line that had {…} is away, another line can be taken for it: a newly typed task line gets no task, a
+ *    newly tagged paragraph gets no tag (#3445). No new {…} is written until it is pasted back;
+ *  - a task line moved AND edited by one save loses its task, so an undo of a run that reordered is not made (#3446).
+ *  - two paragraphs writing the same long tag, moved past a third, can swap tasks (#3455): a tag is written into one
+ *    paragraph only, and tag names are unlike each other. (#3455's other case, a tag added to a task line in the same
+ *    save as a new paragraph, needs two changes in one save, which no step here makes.)
+ *  A tag renamed and then merged stays on the paragraphs (#3447): covered by the rename and merge lines above. */
+const MAX_PARAS = INCLUDE_KNOWN ? 10 : 5;
+
+describe.skipIf(!isTestDb)("history run undo mixed with paragraph moves, tasks and paragraph tags", () => {
+  let w: World; // one per history: an agent is limited to 30 sessions an hour
+
+  async function send(path: string, method: string, json: unknown) {
+    const app = new Hono<{ Variables: { actor: ActorCtx | null } }>();
+    app.onError(apiOnError);
+    app.use("*", async (c, next) => { c.set("actor", w.owner); await next(); });
+    app.route("/tags", tagsRouter);
+    app.route("/tasks", tasksRouter);
+    const r = await app.request(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(json) });
+    expect(r.status, `${method} ${path}`).toBeLessThan(300);
+    return (await r.json()) as { id: string };
+  }
+
+  async function play(steps: Mixed[]): Promise<void> {
+    w = await agentWorld("mixed", { ownWorkspace: { modules: ["tasks"] } });
+    WS = w.ws;
+    let n = 0;
+    // unlike each other: a new line almost equal to a removed one is taken for that one (blockAnchors), which is not what this is about
+    const word = (who: string) => `【${who}${createHash("sha256").update(`${++n}`).digest("hex").slice(0, 16)}】`;
+    const typed = new Set<string>();
+    const tasks = new Map<string, { id: string; day: string | null }>();
+    const tags = new Map<string, Set<string>>(); // mark → tag ids
+    const agentMarks = new Set<string>();
+    // unlike each other (a shared long start is enough for #3455)
+    const tagName = () => createHash("sha256").update(`tag ${++n}`).digest("hex").slice(0, 10);
+    const live: Array<{ id: string; name: string }> = [];
+    const aiWords: string[] = []; // what the run typed and added
+    for (let i = 0; i < 2; i++) {
+      const name = tagName();
+      live.push({ id: (await send("/tags", "POST", { name })).id, name });
+    }
+    let stale = false; // a paragraph writes a tag's old name (KNOWN)
+    let cut: { block: string; mark: string } | null = null;
+    const host = await w.note(`@${w.handle} 整理`);
+    const { session } = await startSession(WS, { actor: w.owner, nodeId: host, target: { blockText: `@${w.handle} 整理` } });
+    const agent = await sessionActor(session, w.agent);
+    let reorderedByRun = false;
+    let ran = false, undone = false, personSinceRun = false, wroteAfterPerson = false;
+
+    const noteId = await w.note("");
+    const blocks = async () => paragraphsIn(await w.body(noteId));
+    /** True when the note's text changed (a run that only saved the same text did not run). */
+    const save = async (next: string[], actor: ActorCtx) => {
+      const before = await w.body(noteId);
+      await updateNode(WS, noteId, { markdown: bodyOfParagraphs(next) }, { actor });
+      return before !== await w.body(noteId);
+    };
+    const markOf = (block: string) => /【[段任機][0-9a-f]+】/.exec(block)?.[0] ?? null;
+    /** The paragraphs a person made (never the run's own). */
+    const mine = (list: string[]) => list.filter((b) => !agentMarks.has(markOf(b) ?? ""));
+    const kept = (): Kept => ({
+      typed: [...typed].filter((t) => !cut?.block.includes(t)),
+      tasks: new Map([...tasks].filter(([m]) => m !== cut?.mark)),
+      tags: new Map([...tags].filter(([m]) => m !== cut?.mark).map(([m, ids]) => [m, [...ids]])),
+    });
+    const trace: string[] = [];
+    const check = async () => {
+      try { await checkKept(noteId, kept(), trace.join(" → ")); } catch (error) {
+        if (error instanceof Error) error.message += `\nsteps ${JSON.stringify(steps)}`;
+        throw error;
+      }
+    };
+    async function addPara(task: boolean) {
+      const mark = word(task ? "任" : "段");
+      typed.add(mark);
+      await save([...await blocks(), task ? `- [ ] ${mark} {task}` : mark], w.owner);
+      if (!task) return;
+      const id = (await paragraphTaskId(noteId, mark))!;
+      const day = `2027-01-${String((n % 28) + 1).padStart(2, "0")}`;
+      await send(`/tasks/${id}`, "PATCH", { when_date: day });
+      tasks.set(mark, { id, day });
+    }
+    await addPara(true);
+    await addPara(false);
+    await check();
+
+    for (const step of steps) {
+      const now = await blocks();
+      const own = mine(now);
+      if (step.kind.startsWith("agent")) {
+        if (undone || (!INCLUDE_KNOWN && stale)) continue;
+        // KNOWN: the run writes again after the person wrote between two of its writes
+        if (!INCLUDE_KNOWN && ran && personSinceRun) continue;
+      } else if (step.kind !== "undo" && step.kind !== "rename" && step.kind !== "merge" && !INCLUDE_KNOWN && stale) continue;
+      trace.push(JSON.stringify(step));
+      let agentChanged = false;
+      if (step.kind === "type" && own.length) {
+        const block = own[step.at % own.length]!;
+        const t = word("字");
+        typed.add(t);
+        if (cut === null || !block.includes(cut.mark)) await save(now.map((b) => (b === block ? typeWord(b, t) : b)), w.owner);
+      } else if (step.kind === "add" && now.length < MAX_PARAS && (INCLUDE_KNOWN || !(step.task && cut?.block.endsWith("}")))) {
+        await addPara(step.task);
+      } else if (step.kind === "cut" && !cut && own.length) {
+        const block = own[step.at % own.length]!;
+        cut = { block, mark: markOf(block)! };
+        await save(now.filter((b) => b !== block), w.owner);
+      } else if (step.kind === "paste" && cut && now.length < MAX_PARAS) {
+        const i = step.at % (now.length + 1);
+        const pasted = cut.block;
+        cut = null;
+        await save([...now.slice(0, i), pasted, ...now.slice(i)], w.owner);
+      } else if (step.kind === "reorder" && now.length > 1) {
+        await save(reordered(now, step.by), w.owner);
+      } else if (step.kind === "tag" && own.length && live.length && (INCLUDE_KNOWN || !cut?.block.endsWith("}"))) {
+        const block = own[step.at % own.length]!;
+        const tag = live[step.tag % live.length]!;
+        const mark = markOf(block)!;
+        if (tags.get(mark)?.has(tag.id)) continue;
+        if (!INCLUDE_KNOWN && [...tags.values()].some((ids) => ids.has(tag.id))) continue; // #3455
+        await save(now.map((b) => (b === block ? writeTag(b, tag.name) : b)), w.owner);
+        tags.set(mark, (tags.get(mark) ?? new Set()).add(tag.id));
+      } else if (step.kind === "rename" && live.length) {
+        const tag = live[step.tag % live.length]!;
+        stale ||= [...tags.values()].some((ids) => ids.has(tag.id));
+        tag.name = tagName();
+        await send(`/tags/${tag.id}`, "PATCH", { name: tag.name });
+      } else if (step.kind === "merge" && live.length > 1) {
+        const from = step.tag % live.length;
+        const source = live[from]!;
+        const target = live[(from + 1 + (step.into % (live.length - 1))) % live.length]!;
+        if (!INCLUDE_KNOWN && [...tags.values()].some((ids) => ids.has(source.id))) continue;
+        await mergeTags(w.owner, WS, source.id, target.id);
+        live.splice(from, 1);
+        for (const ids of tags.values()) if (ids.delete(source.id)) ids.add(target.id);
+      } else if (step.kind === "agentAppend" && now.length) {
+        const block = now[step.at % now.length]!;
+        const t = word("AI");
+        aiWords.push(t);
+        agentChanged = await save(now.map((b) => (b === block ? typeWord(b, t) : b)), agent);
+      } else if (step.kind === "agentAdd" && now.length < MAX_PARAS) {
+        const mark = word("機");
+        agentMarks.add(mark);
+        aiWords.push(mark);
+        agentChanged = await save([...now, mark], agent);
+      } else if (step.kind === "agentReorder" && now.length > 1) {
+        agentChanged = await save(reordered(now, step.by), agent);
+        reorderedByRun ||= agentChanged;
+      } else if (step.kind === "undo" && ran && !undone) {
+        if (!INCLUDE_KNOWN && (wroteAfterPerson || stale || reorderedByRun)) continue;
+        await endSession(WS, session.id, "cancelled");
+        const r = await call(w.owner, `/agent-runs/${session.id}/undo`, { node_ids: [noteId] });
+        expect(r.status, `undo ${JSON.stringify(r.body)}`).toBe(200);
+        undone = true;
+        // where the person saved nothing after the run began, the undo takes everything of the run's out
+        if (!personSinceRun) {
+          const body = await w.body(noteId);
+          for (const t of aiWords) expect(body, `${trace.join(" → ")}: the run's ${t} is still there`).not.toContain(t);
+        }
+      } else continue;
+      if (step.kind.startsWith("agent")) { if (agentChanged) { wroteAfterPerson ||= personSinceRun; ran = true; } } else if (ran && step.kind !== "undo") personSinceRun = true;
+      await check();
+    }
+  }
+
+  // ── found by the property above; each turns red when fixed: then make it a plain `it` and drop its line in KNOWN ──
+  async function taskAfterSaves(bodies: string[]) {
+    w = await agentWorld("mixed", { ownWorkspace: { modules: ["tasks"] } });
+    WS = w.ws;
+    const noteId = await w.note("");
+    for (const markdown of bodies) await updateNode(WS, noteId, { markdown }, { actor: w.owner });
+    return { noteId, task: (mark: string) => paragraphTaskId(noteId, mark) };
+  }
+  itFailsBecause(/a new task line has a task: expected null/)("a task line typed after another task line was deleted is a task", async () => {
+    const note = await taskAfterSaves(["- [ ] 買牛奶 {task}\n", "", "- [ ] 下週三跟房東談續約 {task}\n"]);
+    expect(await note.task("房東"), "a new task line has a task").not.toBeNull();
+  }, 60_000);
+  itFailsBecause(/the paragraph has its row: expected \[\]/)("a paragraph tagged after a task line above it was deleted is tagged", async () => {
+    const note = await taskAfterSaves(["- [ ] 【任6b86b273ff34fce1】 {task, household-errands}\n\n【段d4735e3a265e16ee】\n", "【段d4735e3a265e16ee】\n", "【段d4735e3a265e16ee】 {household-errands}\n"]);
+    const rows = (await q<{ t: string }>(`SELECT text_cache AS t FROM block_nodes WHERE note_id = $1 AND hidden_at IS NULL`, [note.noteId])).rows;
+    expect(rows.map((r) => r.t), "the paragraph has its row").toEqual(["【段d4735e3a265e16ee】 {household-errands}"]);
+  }, 60_000);
+  itFailsBecause(/the moved line keeps its task: expected null/)("a task line moved and edited by one save keeps its task", async () => {
+    const note = await taskAfterSaves(["- [ ] 買牛奶 和蛋 {task}\n\n這週的事\n", "這週的事\n\n- [ ] 買牛奶 {task}\n"]);
+    expect(await note.task("買牛奶"), "the moved line keeps its task").not.toBeNull();
+  }, 60_000);
+
+  /** The first save, then `after`: the line `mark` is on is still the task it was. */
+  async function keepsItsTask(before: string, after: string, mark: string) {
+    const note = await taskAfterSaves([before]);
+    const id = await note.task(mark);
+    expect(id).not.toBeNull();
+    await updateNode(WS, note.noteId, { markdown: after }, { actor: w.owner });
+    expect(await note.task(mark), "the line is still its task").toBe(id);
+  }
+  itFailsBecause(/the line is still its task/)("#3455: two paragraphs with one long tag swapped past a third keep their tasks", async () => {
+    const [task, between, other] = ["- [ ] 寫第三章作業 {task, operating-systems}", "晚點再說", "讀完第五章 {operating-systems}"];
+    await keepsItsTask(`${task}\n\n${between}\n\n${other}\n`, `${other}\n\n${between}\n\n${task}\n`, "寫第三章作業");
+  }, 60_000);
+  itFailsBecause(/the line is still its task/)("#3455: a task line tagged in the same save as a new paragraph keeps its task", async () => {
+    await keepsItsTask("- [ ] 買牛奶和蛋 {task}\n", "- [ ] 買牛奶和蛋 {task, 家務}\n\n會議記錄今天沒有結論\n", "買牛奶和蛋");
+  }, 60_000);
+
+  it("random mixed histories: no typed word lost, the same tasks, the right paragraph tags", async () => {
+    await checkAsync(fc.asyncProperty(fc.array(mixedStep, { minLength: 4, maxLength: 16, size: "max" }), play), 20);
+  }, 600_000);
 });

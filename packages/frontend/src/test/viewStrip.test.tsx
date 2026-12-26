@@ -1,14 +1,18 @@
 // The page's title strip (components/viewTabs/ViewStrip, NotesWorkspace): on a wide screen one full-width row
 // at the top of the centre pane, the same on the content, whiteboard and table tabs; the view tabs at its left, the
 // open tab's own buttons (the whiteboard's 「顯示」) and the note's ⋯ at its right; ＋ even for a note with only 內容.
+// The editor loads data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
+import "./helpers/offlineNetwork";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, within } from "@testing-library/react";
+import { act, render, within } from "@testing-library/react";
 import NotesWorkspace from "../components/workspace/NotesWorkspace";
+import OverviewEditor from "../components/OverviewEditor";
 import BoardViewMenu from "../components/BoardViewMenu";
 import { ViewStripEnd } from "../components/viewTabs";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { resetAppState } from "../lib/appStore";
 import { resetOwnerViews } from "../lib/ownerViews";
+import { requestWritingMode } from "../lib/writingModeRequest";
 import { clearPhoneLayout } from "./phoneMedia";
 
 vi.mock("../lib/localDb", async (original) => ({ ...await original<typeof import("../lib/localDb")>(), getPendingWrites: vi.fn(async () => []) }));
@@ -91,6 +95,17 @@ describe("the title strip (wide screen)", () => {
   it("whatever a tab puts into the 「more」 slot lands at the strip's right end", async () => {
     const { container } = renderWide(CONTENT, <ViewStripEnd slot="more"><button>Probe</button></ViewStripEnd>);
     expect(await within(strip(container)).findByRole("button", { name: "Probe" })).toBeInTheDocument();
+  });
+
+  it("writing mode leaves the note's ⋯ at the strip's right end", async () => {
+    const { container } = renderWide(CONTENT,
+      <OverviewEditor node={note} titleDraft={note.title} onTitleChange={() => {}} draft={note.markdown ?? ""} onDraftChange={() => {}}
+        view="edit" setView={() => {}} saveStatus="saved" onSave={() => {}} online nodes={[note]} noteActions={<button>Probe</button>}
+        onOpenWikilink={() => {}} onCreateFirst={() => {}} onSelectNode={() => {}} />);
+    expect(await within(strip(container)).findByRole("button", { name: "Probe" })).toBeInTheDocument();
+    act(() => requestWritingMode());
+    expect(document.body.classList.contains("onden-zen")).toBe(true);
+    expect(within(strip(container)).getByRole("button", { name: "Probe" })).toBeInTheDocument();
   });
 
   it("no ⋯ twice: over the content tab the editor owns it, over the other tabs NoteTabActions does", async () => {

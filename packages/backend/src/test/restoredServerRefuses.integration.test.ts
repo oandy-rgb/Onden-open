@@ -10,8 +10,9 @@ import { isTestDatabase } from "./helpers/testDatabase.js";
 import { onNode, type RealNode } from "./helpers/distSim/realNode.js";
 import { openNode } from "./helpers/stampedWorld.js";
 
-// The request log is off under test; this file looks at it, so the app is built as it is outside one.
-vi.hoisted(() => { process.env.ALLOW_NATIVE_BYPASS = "1"; });
+// The request log is off under test; this file looks at it, so the app is built as it is outside one. `isTest` also
+// picks the stub embedder (services/embedder.ts), so that is named outright here: no real model is ever loaded.
+vi.hoisted(() => { process.env.ALLOW_NATIVE_BYPASS = "1"; process.env.EMBEDDING_MODE = "stub"; });
 vi.mock("../config.js", async (original) => ({ ...await original<typeof import("../config.js")>(), isTest: () => false }));
 vi.mock("../auth.js", () => ({
   auth: {

@@ -61,9 +61,10 @@ export async function shownTagNames(workspaceId: string): Promise<Map<string, st
   return shownOf(await siblingsWithCreation(workspaceId, "clashing"));
 }
 
-/** The live tags under `parentId` (null = the root) with the name each is shown under. */
-export async function shownSiblings(workspaceId: string, parentId: string | null): Promise<Array<{ id: string; title: string; shown: string }>> {
-  const rows = await siblingsWithCreation(workspaceId, [parentId]);
+/** The live tags under `parentId` (null = the root) with the name each is shown under. With `without`, as the others are shown once that tag has left its
+ *  name: renaming the tag that keeps 「旅行」 frees the number the other one is shown with. */
+export async function shownSiblings(workspaceId: string, parentId: string | null, without: string | null = null): Promise<Array<{ id: string; title: string; shown: string }>> {
+  const rows = (await siblingsWithCreation(workspaceId, [parentId])).filter((r) => r.id !== without);
   const shown = shownOf(rows);
   return rows.map((r) => ({ id: r.id, title: r.title, shown: shown.get(r.id) ?? r.title }));
 }

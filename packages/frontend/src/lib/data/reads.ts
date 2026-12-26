@@ -24,6 +24,7 @@ import { localCopy } from "./sync";
 import type { InkKind } from "@onden/markdown/ink";
 import type { PartLinkExportMode } from "@onden/markdown";
 import type { PlaceLinkResult } from "@onden/markdown/place";
+import type { NoteConflictView } from "@onden/contract";
 import type { Agenda } from "./taskAgenda";
 import { viewOwnerPath, type ViewOwner } from "./viewOwner";
 import { moduleReads } from "./moduleReads";
@@ -93,11 +94,12 @@ const notes = {
   async blockCitations(id: string): Promise<BlockCitationRow[]> {
     try { return (await timely<{ citations: BlockCitationRow[] }>(`/api/nodes/${enc(id)}/block-citations`)).citations; } catch { return []; }
   },
-  /** A stored media file's bytes (Word export embeds pictures); null when the server does not have it or cannot answer. */
-  async mediaBytes(id: string): Promise<Uint8Array | null> {
+  /** A stored media file with its type (Word export and printing put pictures inside the document); null when the
+   *  server does not have it or cannot answer. */
+  async mediaBlob(id: string): Promise<Blob | null> {
     try {
       const response = await apiFetch(`/api/media/${enc(id)}`);
-      return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+      return response.ok ? await response.blob() : null;
     } catch { return null; }
   },
   versions: (id: string) => timely<NoteVersion[]>(`/api/nodes/${id}/versions`),
@@ -230,6 +232,8 @@ const workspace = {
     (error: unknown) => error instanceof ApiError && error.code === "workspace_joining"),
   /** The notes two devices changed without seeing each other (backend services/noteConflicts.ts): readable live notes only, by title. */
   noteConflicts: <T>() => api<{ notes: T[] }>("/api/sync/conflicts").then((r) => r.notes),
+  /** One note's versions (lib/data/noteConflicts.ts is the entry; nothing else reads this). */
+  noteConflict: (noteId: string) => api<NoteConflictView>(`/api/sync/conflicts/${encodeURIComponent(noteId)}`),
   /** A structured query block's rows; the raw response, so the caller can
    *  show the server's error text. */
   query: (spec: unknown, signal?: AbortSignal) => postReadResponse("/api/query", spec, { signal }),

@@ -77,7 +77,7 @@ describe.skipIf(!isTestDb)("write stamps on attributes, tags, edges, pointers an
   const placeCards = (board: string, cards: Record<string, unknown>[]) => ok("PATCH", `/api/boards/${board}`, { cards: { upsert: cards } });
   const dropCards = (board: string, ids: string[]) => ok("PATCH", `/api/boards/${board}`, { cards: { remove: ids } });
   /** A write that carries a stamp, as a root write through mutate() does, for the tables no route here reaches. */
-  const stamped = (write: () => Promise<unknown>) => withEventTransaction(ws, async () => { await stampTransaction(ws, owner.id); await write(); });
+  const stamped = (write: () => Promise<unknown>) => withEventTransaction(ws, async () => { await stampTransaction(ws, owner.id, { system: false, notAPerson: false }); await write(); });
 
   beforeAll(async () => {
     registerShippedModules();
@@ -318,7 +318,7 @@ describe.skipIf(!isTestDb)("write stamps on attributes, tags, edges, pointers an
 
       // another author's move is its own row
       const other = await persistActor(ws, { id: "s2-other", name: "S2 Other", role: "editor", type: "human" });
-      await withEventTransaction(ws, async () => { await stampTransaction(ws, other.id); await q(`UPDATE node_positions SET x = 10 WHERE node_id = $1 AND surface = $2`, [card, board]); });
+      await withEventTransaction(ws, async () => { await stampTransaction(ws, other.id, { system: false, notAPerson: false }); await q(`UPDATE node_positions SET x = 10 WHERE node_id = $1 AND surface = $2`, [card, board]); });
       expect(where(await logOf("node_positions", key)).at(-1)).toEqual([9, 10]);
       expect((await logOf("node_positions", key)).at(-1)!.author).toBe(other.id);
     });

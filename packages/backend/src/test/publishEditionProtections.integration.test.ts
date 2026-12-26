@@ -44,7 +44,7 @@ async function setPublished(id: string, on: boolean) {
   await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type) VALUES ($1,$2,'_published',$3,'bool')`, [WS, id, String(on)]);
 }
 const setText = (id: string, md: string) => seedQ(`UPDATE content_nodes SET markdown=$2 WHERE id=$1`, [id, md]);
-const publish = () => buildAndEnqueueSnapshot(WS, owner, { title: "Site" });
+const publish = () => buildAndEnqueueSnapshot(WS, owner, { title: "Site", expectedHash: undefined });
 const edition = async (id?: string) => {
   currentActor = null;
   const r = await app.request(`/api/site${id ? `?edition=${id}` : ""}`);
@@ -94,8 +94,8 @@ describe.skipIf(!isTestDb)("old editions: removal and reading", () => {
   it("an edition id from another workspace is a 404 there, and that workspace's editions are untouched", async () => {
     const other = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('Other', $1) RETURNING id::text`, [randomUUID()])).rows[0]!.id;
     const otherOwner = await persistActor(other, { id: "", name: "Other owner", role: "admin", type: "human" });
-    const a = await buildAndEnqueueSnapshot(other, otherOwner, { title: "Other" });
-    await buildAndEnqueueSnapshot(other, otherOwner, { title: "Other" });
+    const a = await buildAndEnqueueSnapshot(other, otherOwner, { title: "Other", expectedHash: undefined });
+    await buildAndEnqueueSnapshot(other, otherOwner, { title: "Other", expectedHash: undefined });
     await publish();
     const r = await remove(a.id);
     expect(r.status).toBe(404);
@@ -150,7 +150,7 @@ describe.skipIf(!isTestDb)("old editions: removal and reading", () => {
        VALUES ($1,'manual','content','Foreign','foreign-${stamp}',$2) RETURNING id::text`, [other, `FOREIGNSECRET-${stamp}`])).rows[0]!.id;
     await putInSpace(foreignNote, foreignSpace);
     await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type) VALUES ($1,$2,'_published','true','bool')`, [other, foreignNote]);
-    const foreign = await buildAndEnqueueSnapshot(other, foreignOwner, { title: "Foreign" });
+    const foreign = await buildAndEnqueueSnapshot(other, foreignOwner, { title: "Foreign", expectedHash: undefined });
     // This workspace's current snapshot claims the foreign edition id in a note's release chain, as a forged or corrupted row could.
     const mine = await publishedNote(`mine-${stamp}`, "mine");
     await publish();

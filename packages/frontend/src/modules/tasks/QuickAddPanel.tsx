@@ -165,7 +165,7 @@ export default function QuickAddPanel({ into = null, slot, onSchedule, onDone, o
       let note = into && !into.spaceId ? into : null;
       if (mention) {
         // A note chosen from the list is known by its id; typed words are looked up by name.
-        note = mentioned && mentioned.word === mention.name ? mentioned.note : await noteNamed(mention.name, () => true);
+        note = mentioned && mentioned.word === mention.name ? mentioned.note : noteNamed(mention.name, nodes, () => true);
         if (!note) { setMissing({ name: mention.name }); return; }
       }
       // @ names the note; else the 放在 note, else the chosen space's default note.
@@ -185,7 +185,7 @@ export default function QuickAddPanel({ into = null, slot, onSchedule, onDone, o
       inputRef.current?.focus();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parsed, text, today, mention, mentioned, pickedNote, space, into, slotNow?.date, slotNow?.time, slotNow?.until]);
+  }, [parsed, text, today, mention, mentioned, nodes, pickedNote, space, into, slotNow?.date, slotNow?.time, slotNow?.until]);
 
   const planExisting = async ({ task }: SlotTaskChoice) => {
     if (!placed || !onSchedule || sending.current) return;

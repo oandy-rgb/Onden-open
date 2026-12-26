@@ -42,8 +42,8 @@ export default function TagMembers({ tag, instances, childTags, extenderTags, fi
             {blocks.rows.map((block) => (
               <li key={block.id}>
                 <Pressable type="button" onClick={() => onOpenNode?.(block.note_id)}>
-                  <span className="tag-member-title">{block.label}</span>
-                  <span className="tag-member-values">{block.note_title}</span>
+                  <span className="tag-member-title phone-list-text">{block.label}</span>
+                  <span className="tag-member-values phone-small-label">{block.note_title}</span>
                 </Pressable>
               </li>
             ))}

@@ -81,7 +81,7 @@ describe("typing between 建立 and the new note", () => {
 
   it("a title field React controls keeps the held text", async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    const hold = holdTyping({ saveTitle: vi.fn(), keep: vi.fn(() => vi.fn()) });
+    const hold = holdTyping({ save: vi.fn(), keep: vi.fn(() => vi.fn()) });
     type("abc");
     hold.created("react-note");
     requestNoteTitleFocus("react-note");
@@ -216,7 +216,7 @@ describe("typing between 建立 and the new note", () => {
 });
 
 describe("held words never go to another note", () => {
-  const ends = () => ({ saveTitle: vi.fn(), keep: vi.fn(() => vi.fn()) });
+  const ends = () => ({ save: vi.fn(), keep: vi.fn(() => vi.fn()) });
   /** The editor's one title field, showing `shows`. */
   const field = (shows: string) => {
     const title = document.body.appendChild(document.createElement("textarea"));
@@ -239,7 +239,7 @@ describe("held words never go to another note", () => {
     expect(document.activeElement).not.toBe(title); // the keys stay in the hold
     vi.advanceTimersByTime(10_100); // that field never shows the new note
     expect(title.value).toBe("重要的舊筆記");
-    expect(end.saveTitle).toHaveBeenCalledWith("new", "abc");
+    expect(end.save).toHaveBeenCalledWith("new", "abc");
   });
 
   it("the editor moves on before the field could take the words: they go to the new note's title", async () => {
@@ -257,7 +257,7 @@ describe("held words never go to another note", () => {
     stop();
     await new Promise((r) => setTimeout(r, 120));
     expect(title.value).toBe("重要的舊筆記");
-    expect(end.saveTitle).toHaveBeenCalledWith("new", "abc");
+    expect(end.save).toHaveBeenCalledWith("new", "abc");
   });
 
   it("typing on after the create is refused: the whole sentence is kept, and the keys stay until a press elsewhere", () => {
@@ -278,7 +278,7 @@ describe("held words never go to another note", () => {
 
   it("leaving the page while holding keeps a copy in recovery; it is taken back when the words reach the title", async () => {
     const drop = vi.fn();
-    const end = { saveTitle: vi.fn(), keep: vi.fn(() => drop) };
+    const end = { save: vi.fn(), keep: vi.fn(() => drop) };
     const hold = holdTyping(end);
     type("abc");
     window.dispatchEvent(new Event("pagehide"));

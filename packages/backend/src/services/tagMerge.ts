@@ -26,6 +26,7 @@ import { descendantsOf, TagNameConflictError } from "./tagHierarchy.js";
 import { assertReparent } from "./nodeTree.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { markTrashed } from "./nodeTrash.js";
+import { planTagMatches } from "./blockNodes.js";
 import { nodeLifecycleCommitted } from "../spine/nodeHooks.js";
 import { assertTagDefinitionChange } from "./reservedTags.js";
 import { loadExtendsGraph, wouldCreateExtendsCycle } from "./functionRefs.js";
@@ -245,6 +246,8 @@ export async function mergeTags(actor: ActorCtx, workspaceId: string, sourceId: 
       apply: async ({ eventId }) => {
         let applied = 0;
         mergeEventId = eventId;
+        // Before #source is trashed and its sub-tags move: a paragraph naming a sub-tag by its path keeps it.
+        const keepParagraphs = await planTagMatches(workspaceId, [sourceId]);
         for (const m of members.rows) {
           if (m.trashed) {
             if (await viewModuleOfTag(workspaceId, target.id)) continue; // same skip as attachTagInTx
@@ -334,6 +337,7 @@ export async function mergeTags(actor: ActorCtx, workspaceId: string, sourceId: 
         // dissolves the merge. Modules that follow notes hear about it once
         // the merge commits (services/nodeTrash.ts).
         await markTrashed(workspaceId, sourceId, eventId);
+        await keepParagraphs();
         await nodeLifecycleCommitted({ workspaceId, actor, nodeIds: [sourceId], change: "trashed" });
         return { applied };
       },

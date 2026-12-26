@@ -10,8 +10,10 @@
 // stored meanwhile (@onden/markdown/ink mergeInk), so an offline tablet's
 // replay keeps the laptop's strokes. Only an item both sides changed is
 // recorded as an ATTRIBUTE_CONFLICT.
-// The text the app read from a PDF (isPdfTextAttr) never is: no person can
-// decide it, and the ATTRIBUTE_SET event keeps the replaced value.
+// The text the app read from a PDF (pdf_lines, pdf_text) merges per page
+// (@onden/markdown/note-pages mergePdfLines, mergePdfTexts). It is never a
+// conflict (isPdfTextAttr): no person can decide it, and the ATTRIBUTE_SET
+// event keeps the replaced value.
 //
 // The text boxes on a page (page_text) and the pictures on it (page_images)
 // merge the same way, per box / per picture (@onden/markdown/page-text
@@ -45,8 +47,8 @@ import { readInkValue } from "./inkChunks.js";
 
 import { INK_PAGE_ATTRS, type AttributeValueType } from "@onden/markdown";
 import { SCHEDULE_ATTR, mergeNoteSchedule, revertNoteScheduleConflicts, type ScheduleConflict } from "@onden/markdown/note-schedule";
-import { NOTE_PAGES_ATTR, isPdfTextAttr } from "@onden/markdown/contract";
-import { decodeNotePages, mergeNotePages } from "@onden/markdown/note-pages";
+import { NOTE_PAGES_ATTR, PDF_LINES_ATTR, PDF_TEXT_ATTR, isInkPageAttr, isPdfTextAttr } from "@onden/markdown/contract";
+import { decodeNotePages, mergeNotePages, mergePdfLines, mergePdfTexts } from "@onden/markdown/note-pages";
 import { inkConflictLosers, mergeInkHeads, revertInkConflicts, type InkMergeConflict } from "@onden/markdown/ink";
 import { mergePageImages, revertPageImagesConflicts, type PageImagesConflict } from "@onden/markdown/page-images";
 import { mergePageText, revertPageTextConflicts, type PageTextConflict } from "@onden/markdown/page-text";
@@ -88,13 +90,18 @@ const ITEM_MERGES = {
 type ItemMergedKey = keyof typeof ITEM_MERGES;
 const isItemMergedKey = (key: string): key is ItemMergedKey => Object.hasOwn(ITEM_MERGES, key);
 
+/** The text read from a note's PDF pages, merged per page; it has nothing a person could choose between. */
+const PDF_TEXT_MERGES: ReadonlyMap<string, (base: string, stored: string, incoming: string) => string> = new Map([
+  [PDF_LINES_ATTR, mergePdfLines], [PDF_TEXT_ATTR, mergePdfTexts],
+]);
+
 /** Keys whose writes merge with a concurrent stored value when the writer
  *  sends its base: a note's drawing — a page, or a PDF's envelope with its
  *  highlight records (the legacy pdf_annotations key is read-only since W20) —
  *  and the text boxes and pictures on its pages, its weekly time slots, and the list of its pages (`note_pages`: a union of the pages
  *  both sides have, @onden/markdown/note-pages mergeNotePages — it has no items two devices can both change, so it
- *  never reports a conflict). */
-export const MERGED_KEYS: ReadonlySet<string> = new Set([...INK_PAGE_ATTRS, ...Object.keys(ITEM_MERGES), NOTE_PAGES_ATTR]);
+ *  never reports a conflict), and the text read from its PDF pages (per page, never a conflict). */
+export const MERGED_KEYS: ReadonlySet<string> = new Set([...INK_PAGE_ATTRS, ...Object.keys(ITEM_MERGES), NOTE_PAGES_ATTR, ...PDF_TEXT_MERGES.keys()]);
 
 /** What a merge reports as changed on both sides, and the field of the
  *  ATTRIBUTE_CONFLICT record / API answer that carries it. */
@@ -110,6 +117,8 @@ function mergeAttribute(key: string, base: string, stored: string, incoming: str
     if (unread(stored) || unread(incoming)) throw new AttributeWriteError(409, "pages_version", "the pages of this note are in a version this server does not read");
     return { value: mergeNotePages(base === "" ? null : base, incoming, stored).merged, conflicts: { field: "ink_conflicts", items: [] } };
   }
+  const mergeText = PDF_TEXT_MERGES.get(key);
+  if (mergeText) return { value: mergeText(base, stored, incoming), conflicts: { field: "ink_conflicts", items: [] } };
   if (isItemMergedKey(key)) {
     const layer = ITEM_MERGES[key];
     const merged = layer.merge(base, stored, incoming);
@@ -378,8 +387,8 @@ export async function revertAttributeConflict(input: {
       const value = layer.revert(incoming, overridden, items);
       return setNodeAttribute({ workspaceId, actor, nodeId, attribute: { ...keep, value, base_value: incoming } });
     }
-    // A page list has no item conflicts (mergeAttribute): a record of one is a last-write-wins overwrite, put back below.
-    if (MERGED_KEYS.has(key) && key !== NOTE_PAGES_ATTR) {
+    // A page list and PDF text have no item conflicts (mergeAttribute): a record of one is a last-write-wins overwrite, put back below.
+    if (isInkPageAttr(key)) {
       const recorded = found.payload.ink_conflicts;
       const items: InkMergeConflict[] = Array.isArray(recorded) ? recorded as InkMergeConflict[] : [{ kind: "format" }];
       // Both values the merge was made from, so the version it did not keep comes back whichever side it was.

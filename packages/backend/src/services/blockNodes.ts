@@ -23,7 +23,7 @@ import { db } from "../dbKysely.js";
 import { readableScopeSql } from "./readPolicy.js";
 import { LISTED_NODE_SQL } from "../spine/reservedNodes.js";
 import { eventActorType, type ActorCtx } from "../types.js";
-import { memberTagIds, tagIdForWrittenName } from "./tagHierarchy.js";
+import { descendantsOf, memberTagIds, tagIdForWrittenName } from "./tagHierarchy.js";
 import { pageOf, pageSql, type PageInput } from "./paging.js";
 import type { Page } from "@onden/contract";
 import { log } from "../logger.js";
@@ -46,7 +46,16 @@ const TEXT_CACHE_MAX = 4000;
 type Row = {
   id: string; block_ref: string; parent_block_id: string | null; kind: string;
   label: string; text_cache: string; hidden: boolean; tag_ids: string[]; detached_note_id: string | null;
+  tags_matched: TagMatch | null;
 };
+
+/** The names a paragraph's `{…}` said and the tags it carried the last time they were known to answer each other (block_nodes.tags_matched: this node's
+ *  own, carried by no snapshot or bundle). Written by a save here, when the paragraph is first received, and, where there is none, before a tag it
+ *  carries is renamed or merged; `carriedTags` reads it. */
+type TagMatch = { words: string[]; tags: string[] };
+const sameSet = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
+/** The tag names a `{…}` holds: its words as written, less the task and review modules' own reserved words (which never resolve to a tag). */
+const namesOf = (words: readonly string[]): string[] => [...new Set(words.map(writtenTagName))];
 
 /** The REPLICATED half of the note's block_nodes following `markdown` (as stored): the anchors a block needs, the rows that are made, their own tags,
  *  the task lines and review marks, the tags a block save made and dropped, and the events. Call in the writing transaction, after the body UPDATE;
@@ -57,9 +66,9 @@ type Row = {
 export async function syncBlockNodes(change: {
   workspaceId: string; noteId: string; markdown: string; actor: ActorCtx; eventId: string;
   /** Pairs of anchors two devices minted for one paragraph apart, read before this save settled the anchors unit (stampedMerge concurrentTwinAnchors; A43). */
-  twinAnchors?: ReadonlyArray<readonly [string, string]>;
+  twinAnchors: ReadonlyArray<readonly [string, string]>;
 }): Promise<{ retagged: ReadonlySet<string>; body: string }> {
-  const { workspaceId, noteId, markdown, actor, eventId, twinAnchors = [] } = change;
+  const { workspaceId, noteId, markdown, actor, eventId, twinAnchors } = change;
   const none = { retagged: new Set<string>(), body: markdown };
   // Too long to read: the block nodes stay as they are (BLOCK_PARSE_MAX) —
   // never silently: logged here; the editor shows the note is too long (B2).
@@ -73,7 +82,7 @@ export async function syncBlockNodes(change: {
   // its anchor and row come back to it.
   await takeBackStrandedAnchors(workspaceId, noteId, markdown);
   const rows = (await q<Row>(
-    `SELECT b.id, b.block_ref, b.parent_block_id, b.kind, b.label, b.text_cache, b.hidden_at IS NOT NULL AS hidden, ${presentNoteIdSql("b.detached_note_id")}::text AS detached_note_id,
+    `SELECT b.id, b.block_ref, b.parent_block_id, b.kind, b.label, b.text_cache, b.tags_matched, b.hidden_at IS NOT NULL AS hidden, ${presentNoteIdSql("b.detached_note_id")}::text AS detached_note_id,
             coalesce(array_agg(t.tag_id ORDER BY t.tag_id) FILTER (WHERE t.tag_id IS NOT NULL), '{}') AS tag_ids
        FROM block_nodes b LEFT JOIN block_node_tags t ON t.block_node_id = b.id
       WHERE b.workspace_id = $1 AND b.note_id = $2
@@ -98,7 +107,7 @@ export async function syncBlockNodes(change: {
   }
   // every block that needs an anchor gets it in one statement (insertAnchors: the note's anchors unit is written once, not once per anchor)
   const unanchored = all.filter((b) => !b.ref && !candidateStarts.has(b.start));
-  const minted = await insertAnchors(workspaceId, noteId, markdown, unanchored.map((b) => ({ from: b.start, to: b.end })), { actor, eventId });
+  const minted = await insertAnchors(workspaceId, noteId, markdown, unanchored.map((b) => ({ from: b.start, to: b.end })), { actor, eventId }, undefined);
   unanchored.forEach((b, i) => { b.ref = minted[i]!; });
   const seen = new Set<string>();
   const parsed = all.map((b, index) => ({ b, index })).filter(({ b }) => {
@@ -110,17 +119,25 @@ export async function syncBlockNodes(change: {
   // tag resolution so a save can never make a plain `task` tag. With the module off (or not loaded) no
   // line is a task.
   const tasks = taskSeam();
-  const taskWords = new Set(tasks ? await tasks.lineWords(workspaceId) : [TASK_TAG_NAME]);
-  const isTaskWord = (name: string): boolean => taskWords.has(writtenTagName(name).toLowerCase());
+  const { taskWords, isTaskWord, isReviewWord } = await reservedWords(workspaceId);
   const linesAreTasks = tasks ? await tasks.linesAreTasks(workspaceId) : false;
   // `{review}` is the review module's own reserved word (reviewSeam.cardWords), like `{task}`: it makes the paragraph a card (its own
   // function reference, added below) and is never resolved to a tag, so a save can never make a plain `review` tag.
   const review = reviewSeam();
-  const reviewWords = new Set(review ? await review.cardWords(workspaceId) : []);
-  const isReviewWord = (name: string): boolean => reviewWords.has(writtenTagName(name).toLowerCase());
   const cardBlockIds: string[] = [];
   const wordlessBlockIds: string[] = [];
-  const tagIds = await resolveTagNames(workspaceId, noteId, parsed.flatMap(({ b }) => b.tags.filter((t) => !isTaskWord(t) && !isReviewWord(t))), actor);
+  const tagWords = (b: ParsedBlock): string[] => b.tags.filter((t) => !isTaskWord(t) && !isReviewWord(t));
+  const carried = await carriedTags(workspaceId, parsed.flatMap(({ b }) => {
+    const row = byRef.get(b.ref!);
+    return row ? [{ ref: b.ref!, row, words: tagWords(b) }] : [];
+  }), (t) => !isTaskWord(t) && !isReviewWord(t));
+  const matched: { id: string; match: TagMatch | null }[] = [];
+  // A name that got no tag (`{/}`, a system job makes none) leaves the paragraph unmatched: the next save looks its names up again.
+  const matchOf = (b: ParsedBlock, tags: string[]): TagMatch | null =>
+    tags.length > 0 && unread(b).every((t) => tagIds.has(t)) ? { words: namesOf(tagWords(b)), tags } : null;
+  const unread = (b: ParsedBlock): string[] => tagWords(b).filter((t) => !carried.get(b.ref!)?.names.has(writtenTagName(t)));
+  const tagIds = await resolveTagNames(workspaceId, noteId, parsed.flatMap(({ b }) => unread(b)), actor);
+  const tagsOf = (b: ParsedBlock): string[] => [...new Set([...(carried.get(b.ref!)?.tags ?? []), ...unread(b).flatMap((t) => tagIds.get(t) ?? [])])].sort();
   const before = new Set(rows.flatMap((r) => r.tag_ids));
   const idOfIndex = new Map<number, string>();
   // Task lines (B4): a task list item carrying #task itself.
@@ -141,15 +158,16 @@ export async function syncBlockNodes(change: {
   for (const { b, index } of parsed) {
     const existing = byRef.get(b.ref!);
     const id = existing ? existing.id : await blockRowIdFor(workspaceId, b.ref!);
-    if (!existing) fresh.set(index, { id, parentId: parentRowId(all, b, idOfIndex), tags: [...new Set(b.tags.flatMap((t) => tagIds.get(t) ?? []))].sort(), text: cutToUnits(markdown.slice(b.start, b.end), TEXT_CACHE_MAX) });
+    if (!existing) fresh.set(index, { id, parentId: parentRowId(all, b, idOfIndex), tags: tagsOf(b), text: cutToUnits(markdown.slice(b.start, b.end), TEXT_CACHE_MAX) });
     idOfIndex.set(index, id);
   }
   if (fresh.size) {
     const newRows = parsed.filter(({ index }) => fresh.has(index)).map(({ b, index }) => {
       const f = fresh.get(index)!;
-      return { id: f.id, workspace_id: workspaceId, note_id: noteId, block_ref: b.ref!, anchor_id: b.ref!, parent_block_id: f.parentId, kind: b.kind, label: b.label, text_cache: f.text };
+      const match = matchOf(b, f.tags);
+      return { id: f.id, workspace_id: workspaceId, note_id: noteId, block_ref: b.ref!, anchor_id: b.ref!, parent_block_id: f.parentId, kind: b.kind, label: b.label, text_cache: f.text, tags_matched: match && JSON.stringify(match) };
     });
-    // in parts of INSERT_PART_ROWS: one statement takes at most 65,535 parameters (9 a row; review of PR #1940, round 1, point 5). A part's parent is in an earlier part or its own.
+    // in parts of INSERT_PART_ROWS: one statement takes at most 65,535 parameters (10 a row; review of PR #1940, round 1, point 5). A part's parent is in an earlier part or its own.
     for (let at = 0; at < newRows.length; at += INSERT_PART_ROWS) await db.insertInto("block_nodes").values(newRows.slice(at, at + INSERT_PART_ROWS)).execute();
     const tagRows = [...fresh.values()].flatMap((f) => f.tags.map((tag) => ({ block_node_id: f.id, tag_id: tag, workspace_id: workspaceId })));
     for (let at = 0; at < tagRows.length; at += INSERT_PART_ROWS) await db.insertInto("block_node_tags").values(tagRows.slice(at, at + INSERT_PART_ROWS)).onConflict((oc) => oc.doNothing()).execute();
@@ -158,7 +176,7 @@ export async function syncBlockNodes(change: {
   // Document order: what each row's write records, in the order of the note's blocks.
   for (const { b, index } of parsed) {
     const parentId = parentRowId(all, b, idOfIndex);
-    const wantTags = [...new Set(b.tags.flatMap((t) => tagIds.get(t) ?? []))].sort();
+    const wantTags = tagsOf(b);
     const text = cutToUnits(markdown.slice(b.start, b.end), TEXT_CACHE_MAX);
     const existing = byRef.get(b.ref!);
     const cardWord = b.tags.some(isReviewWord);
@@ -173,6 +191,8 @@ export async function syncBlockNodes(change: {
       continue;
     }
     idOfIndex.set(index, existing.id);
+    const match = matchOf(b, wantTags), was = existing.tags_matched;
+    if (match ? !was || !sameSet(match.words, was.words) || !sameSet(match.tags, was.tags) : was) matched.push({ id: existing.id, match });
     taskLine?.(existing.id);
     if (cardWord) cardBlockIds.push(existing.id); else wordlessBlockIds.push(existing.id);
     // The text is in this note: the paragraph is not standing alone as a note any more (taken back, or the
@@ -197,7 +217,7 @@ export async function syncBlockNodes(change: {
   }
 
   const present = new Set(parsed.map(({ b }) => b.ref));
-  const stillUsed = new Set(parsed.flatMap(({ b }) => b.tags.flatMap((t) => tagIds.get(t) ?? [])));
+  const stillUsed = new Set(parsed.flatMap(({ b }) => tagsOf(b)));
   // A paragraph standing alone as a note (detached_note_id) has no text here by design: it stays.
   const removedRows = rows.filter((row) => !row.hidden && row.detached_note_id === null && !present.has(row.block_ref));
   const stillWritten = new Set(stored.filter((a) => a.status === "valid").map((a) => a.anchorId));
@@ -221,6 +241,7 @@ export async function syncBlockNodes(change: {
     const [twin, kept] = rx.hidden ? [rx, ry] : [ry, rx];
     return present.has(twin.block_ref) ? [] : [[twin.id, kept.id] as const];
   }));
+  await writeTagMatches(matched); // before the task lines: syncing one can save this note again, and that save reads these
   await tasks?.syncLines({ workspaceId, noteId, actor, lines: taskLines, twins });
   // Syncing task lines may save this note again, inside this save (storedBodyToDerive says when): the caller derives from the body as stored then.
   const body = tasks && taskLines.length > 0 ? await storedBodyToDerive(workspaceId, noteId, markdown) : markdown;
@@ -251,8 +272,8 @@ async function storedBodyToDerive(workspaceId: string, noteId: string, markdown:
  *   shown: a row whose anchor starts a block of the text; hidden (kept, with its data) otherwise, unless it stands alone as a note (detached).
  *   `touched`: rows whose `updated_at` moves even when no column here changes (syncBlockNodes: their own tags changed). In the caller's transaction.
  */
-export async function deriveBlockRows(workspaceId: string, noteId: string, markdown: string, touched: ReadonlySet<string> = new Set(),
-  anchorsOnText?: ReadonlyArray<{ id: string; from: number }>): Promise<void> {
+export async function deriveBlockRows(workspaceId: string, noteId: string, markdown: string, touched: ReadonlySet<string> | undefined,
+  anchorsOnText: ReadonlyArray<{ id: string; from: number }> | undefined): Promise<void> {
   if (!blocksParsable(markdown)) return; // too long to read: the rows stay as they are (syncBlockNodes says why)
   // a paragraph whose standing note is not here (deleted for good: the column keeps its id, migration 265) reads as not standing
   const rows = (await db.selectFrom("block_nodes").select(["id", "block_ref", "parent_block_id", "kind", "label", "text_cache", "hidden_at",
@@ -283,7 +304,7 @@ export async function deriveBlockRows(workspaceId: string, noteId: string, markd
     const parentId = parentRowId(all, b, idOfIndex);
     const text = cutToUnits(markdown.slice(b.start, b.end), TEXT_CACHE_MAX);
     const same = row.parent_block_id === parentId && row.kind === b.kind && row.label === b.label && row.text_cache === text && !row.hidden;
-    if (same && !touched.has(row.id)) continue;
+    if (same && !touched?.has(row.id)) continue;
     await q(
       `UPDATE block_nodes SET parent_block_id = $2, kind = $3, label = $4, text_cache = $5, hidden_at = NULL, updated_at = now()
         WHERE id = $1`, [row.id, parentId, b.kind, b.label, text],
@@ -296,7 +317,7 @@ export async function deriveBlockRows(workspaceId: string, noteId: string, markd
   }
 }
 
-/** How many new rows one INSERT of a save writes at most (9 parameters a row, under the 65,535 one statement takes). */
+/** How many new rows one INSERT of a save writes at most (10 parameters a row, under the 65,535 one statement takes). */
 const INSERT_PART_ROWS = 5000;
 
 /** The id a new paragraph row of anchor `anchorId` gets: derived from the anchor's (derivedIdName.blockNode), so two nodes that each make the row for one anchor make the same
@@ -361,6 +382,130 @@ async function setTags(workspaceId: string, blockId: string, tagIds: string[]): 
 const AUTO_TAG_KEY = "_block_autotag";
 
 
+/** What the paragraphs keep from the last save. A name a paragraph's `{…}` already said means a tag the paragraph carries, not whatever holds that
+ *  name now: a rename (here or on another node) leaves the text as it was. So such names (`names`) are not looked up, and `tags` are the row's own,
+ *  less those of names taken out since. Only names written since are resolved (tagHierarchy.tagIdForWrittenName).
+ *  Only where the row's words and tags are still the ones last matched (`tags_matched`). A change received from another node can leave the text of one
+ *  write beside the tags of another: then, and for a row never matched, all its names are resolved. So are they when a tag of the row is in the trash,
+ *  or when which tag a taken-out name meant cannot be told (two names meant one tag, or the name now names none of them). */
+async function carriedTags(
+  workspaceId: string,
+  blocks: ReadonlyArray<{ ref: string; row: Row; words: string[] }>,
+  isTagWord: (name: string) => boolean,
+): Promise<Map<string, { names: Set<string>; tags: string[] }>> {
+  const out = new Map<string, { names: Set<string>; tags: string[] }>();
+  const carrying = blocks.filter(({ row }) => row.tags_matched !== null && sameSet(row.tags_matched.tags, row.tag_ids)
+    && sameSet(row.tags_matched.words, namesOf((parseBlocks(row.text_cache, [])[0]?.tags ?? []).filter(isTagWord))));
+  if (carrying.length === 0) return out;
+  const live = new Set((await db.selectFrom("content_nodes").select("id").where("workspace_id", "=", workspaceId)
+    .where("id", "in", [...new Set(carrying.flatMap((x) => x.row.tag_ids))]).where("deleted_at", "is", null).execute()).map((r) => r.id));
+  for (const { ref, row, words } of carrying) {
+    if (!row.tag_ids.every((id) => live.has(id))) continue;
+    const wrote = row.tags_matched!.words;
+    const now = new Set(namesOf(words));
+    const names = new Set(wrote.filter((n) => now.has(n)));
+    const taken = wrote.filter((n) => !now.has(n));
+    if (names.size === 0 || (taken.length > 0 && wrote.length !== row.tag_ids.length)) continue;
+    let tags: string[] | null = row.tag_ids;
+    for (const name of taken) {
+      const { id } = await tagIdForWrittenName(workspaceId, name, { create: false });
+      if (!id || !tags.includes(id)) { tags = null; break; }
+      tags = tags.filter((t) => t !== id);
+    }
+    if (tags?.length) out.set(ref, { names, tags });
+  }
+  return out;
+}
+
+/** The words of `{…}` that are the tasks' and review modules' own, not tag names. */
+async function reservedWords(workspaceId: string) {
+  const tasks = taskSeam(), review = reviewSeam();
+  const taskWords = new Set(tasks ? await tasks.lineWords(workspaceId) : [TASK_TAG_NAME]);
+  const reviewWords = new Set(review ? await review.cardWords(workspaceId) : []);
+  return {
+    taskWords,
+    isTaskWord: (name: string): boolean => taskWords.has(writtenTagName(name).toLowerCase()),
+    isReviewWord: (name: string): boolean => reviewWords.has(writtenTagName(name).toLowerCase()),
+  };
+}
+
+/** For paragraphs that arrived from another node (by change bundle: `ids`; by a snapshot join: all of them): take their words and tags as they
+ *  arrived as matched, so that a save here keeps a tag renamed before. Not where a name they say now names a live tag they do not carry: the words
+ *  of one write may have arrived beside the tags of another, and the next save looks the names up. A row already matched keeps its own. In the
+ *  caller's transaction. */
+export async function matchReceivedTags(workspaceId: string, ids?: readonly string[]): Promise<void> {
+  if (ids && ids.length === 0) return;
+  const idOf = writtenTagIds(workspaceId);
+  const matches: { id: string; match: TagMatch }[] = [];
+  for (const { id, match } of await unmatchedParagraphs(workspaceId, ids && { ids })) {
+    const meant: (string | null)[] = [];
+    for (const word of match.words) meant.push(await idOf(word));
+    if (meant.every((tag) => tag === null || match.tags.includes(tag))) matches.push({ id, match });
+  }
+  await writeTagMatches(matches);
+}
+
+/** The one rule for a change that can make a written name stop meaning its tag (a rename, a move, a merge, a change bundle): the paragraphs not matched
+ *  yet that carry one of `tagIds` or a tag under it, and whose names mean exactly the tags they carry, are matched if the change ends that, so that
+ *  their next save keeps those tags. Call before the change (what the names mean is read now); call the returned function after it. Names that still
+ *  mean the same tags write nothing. Both in the caller's transaction. */
+export async function planTagMatches(workspaceId: string, tagIds: readonly string[]): Promise<() => Promise<void>> {
+  const carrying = new Set<string>();
+  for (const root of tagIds) for (const id of [root, ...(await descendantsOf(workspaceId, root))]) carrying.add(id);
+  if (carrying.size === 0) return async () => {};
+  const matches = await meaningTheirTags(workspaceId, await unmatchedParagraphs(workspaceId, { carrying: [...carrying] }));
+  return async () => {
+    const still = new Set(await meaningTheirTags(workspaceId, matches));
+    await writeTagMatches(matches.filter((m) => !still.has(m)));
+  };
+}
+
+/** Those of `rows` whose names mean, now, exactly the tags they carry. */
+async function meaningTheirTags(workspaceId: string, rows: ReadonlyArray<{ id: string; match: TagMatch }>): Promise<{ id: string; match: TagMatch }[]> {
+  const idOf = writtenTagIds(workspaceId);
+  const out: { id: string; match: TagMatch }[] = [];
+  for (const row of rows) {
+    const meant = new Set<string | null>();
+    for (const word of row.match.words) meant.add(await idOf(word));
+    if (meant.size === row.match.tags.length && row.match.tags.every((tag) => meant.has(tag))) out.push(row);
+  }
+  return out;
+}
+
+/** The paragraph rows with tags and no match, each with what a match of it would be: the names its `{…}` says and the tags it carries. */
+async function unmatchedParagraphs(workspaceId: string, only?: { ids: readonly string[] } | { carrying: readonly string[] }) {
+  let query = db.selectFrom("block_nodes as b").innerJoin("block_node_tags as t", "t.block_node_id", "b.id")
+    .select(["b.id", "b.text_cache", sql<string[]>`array_agg(t.tag_id::text)`.as("tags")])
+    .where("b.workspace_id", "=", workspaceId).where("b.tags_matched", "is", null).groupBy("b.id");
+  if (only && "ids" in only) query = query.where("b.id", "in", [...only.ids]);
+  if (only && "carrying" in only) {
+    query = query.where("b.id", "in", db.selectFrom("block_node_tags").select("block_node_id").where("tag_id", "in", [...only.carrying]));
+  }
+  const rows = await query.execute();
+  if (rows.length === 0) return [];
+  const { isTaskWord, isReviewWord } = await reservedWords(workspaceId);
+  return rows.map((r) => {
+    const words = namesOf((parseBlocks(r.text_cache, [])[0]?.tags ?? []).filter((t) => !isTaskWord(t) && !isReviewWord(t)));
+    return { id: r.id, match: { words, tags: r.tags } };
+  });
+}
+
+/** The live tag each written name means now (null: none), each name looked up once. */
+function writtenTagIds(workspaceId: string): (name: string) => Promise<string | null> {
+  const seen = new Map<string, string | null>();
+  return async (name) => {
+    if (!seen.has(name)) seen.set(name, (await tagIdForWrittenName(workspaceId, name, { create: false })).id);
+    return seen.get(name)!;
+  };
+}
+
+/** One statement for all rows (each statement that writes paragraph rows runs their statement-level triggers once). Writes no unit, moves no `updated_at`. */
+async function writeTagMatches(rows: readonly { id: string; match: TagMatch | null }[]): Promise<void> {
+  if (rows.length === 0) return;
+  await sql`UPDATE block_nodes b SET tags_matched = x.match
+    FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS x(id uuid, match jsonb) WHERE b.id = x.id`.execute(db);
+}
+
 /** Tag names (as written in `{…}` or as `#tags`) → class_tag ids, keyed by the
  *  name exactly as given. Each resolves by the one written-name rule
  *  (tagHierarchy.tagIdForWrittenName: from the root, exact title first, else
@@ -414,8 +559,8 @@ export async function notesOfBlockRows(workspaceId: string, ids: readonly string
 
 /** Paragraph rows as a received change names them (services/receivedEvents.ts): the rows `of.ids`, and every row of the notes `of.notes`, each with its
  *  note, its own tags (sorted), its standing-alone child, its anchor and whether it is hidden. Rows not here are absent. */
-export async function paragraphRowsOf(workspaceId: string, of: { ids?: readonly string[]; notes?: readonly string[] }): Promise<Map<string, ParagraphRowState>> {
-  const ids = (of.ids ?? []).filter(isUuid), notes = (of.notes ?? []).filter(isUuid);
+export async function paragraphRowsOf(workspaceId: string, of: { ids: readonly string[]; notes: readonly string[] }): Promise<Map<string, ParagraphRowState>> {
+  const ids = of.ids.filter(isUuid), notes = of.notes.filter(isUuid);
   if (ids.length === 0 && notes.length === 0) return new Map();
   const rows = await db.selectFrom("block_nodes").select(["id", "note_id", "detached_note_id", "anchor_id", "hidden_at"]).where("workspace_id", "=", workspaceId)
     .where((eb) => eb.or([...(ids.length ? [eb("id", "in", ids)] : []), ...(notes.length ? [eb("note_id", "in", notes)] : [])])).execute();
@@ -489,7 +634,7 @@ export type TagBlockRow = { id: string; note_id: string; note_title: string; lab
  *  direct count for every tag, from the same blockQuerySql. */
 export async function tagBlocks(actor: ActorCtx, workspaceId: string, tagId: string, page: PageInput, { direct = false }: { direct?: boolean } = {}): Promise<Page<TagBlockRow>> {
   const params: unknown[] = [workspaceId];
-  const blocks = blockQuerySql(params, { tagIds: direct ? [tagId] : await memberTagIds(workspaceId, tagId), actor });
+  const blocks = blockQuerySql(params, { tagIds: direct ? [tagId] : await memberTagIds(workspaceId, tagId), actor, within: null });
   const rows = (await q<TagBlockRow & { total: string }>(
     `WITH hits AS (${blocks})
      SELECT h.block_id::text AS id, h.note_id::text, n.title AS note_title, h.label, count(*) OVER () AS total
@@ -511,8 +656,8 @@ export function blockQuerySql(params: unknown[], opts: {
   tagIds?: string[];
   /** Whose reading rights apply. */
   actor: ActorCtx | null;
-  /** List only blocks of these notes (a published subset). */
-  within?: readonly string[];
+  /** List only blocks of these notes (a published subset); null: every note the reader reads. */
+  within: readonly string[] | null;
 }): string {
   const tags = opts.tagIds ? params.push(opts.tagIds) : null;
   const scope = `n.hidden = false AND ${liveNodeSql("n")} AND ${LISTED_NODE_SQL("n")} AND ${readableScopeSql(opts.actor, "n", params)}`

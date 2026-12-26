@@ -78,6 +78,25 @@ describe("the body merge rule gate", () => {
     }
   });
 
+  // The corpus above is small notes; the limit on how much may differ (services/eventLog/bodyPatch.ts MAX_WORK, EDIT_WORK) only shows on a large one.
+  it("how much may differ before it is a conflict is part of the rule: moving the limit is a new data shape", { timeout: 60_000 }, () => {
+    /** One side rewrites `n` lines (`n` out and `n` in), a thousand lines between them stay; the other side changes one of those. */
+    const conflicts = (n: number) => {
+      const note = (word: string) => Array.from({ length: 1_000 }, (_, part) =>
+        Array.from({ length: Math.floor(n / 1_000) + (part < n % 1_000 ? 1 : 0) }, (_, i) => `${word} ${part}-${i}\n`).join("") + "same\n").join("");
+      const base = note("old");
+      return mergeBody(base, note("new"), base.replace("same\n", "same, edited\n")).conflicts.length;
+    };
+    expect({ 1_872: conflicts(1_872), 1_873: conflicts(1_873) }).toEqual({ 1_872: 0, 1_873: 1 });
+    /** One side rewrites ten lines, a kept one after each, in each of `parts` sections; the other side changes one of the last section's kept lines. */
+    const manySmall = (parts: number) => {
+      const note = (word: string, kept = "same") => Array.from({ length: parts }, (_, part) =>
+        `part ${part}\n` + Array.from({ length: 10 }, (_, i) => `${word} ${part}-${i}\n${part === parts - 1 && i === 5 ? kept : "same"}\n`).join("")).join("");
+      return mergeBody(note("old"), note("new"), note("old", "same, edited")).conflicts.length;
+    };
+    expect({ 3_120: manySmall(3_120), 3_121: manySmall(3_121) }).toEqual({ 3_120: 0, 3_121: 1 });
+  });
+
   it("the current rule is tied to a data shape that every exchanging node of it holds", () => {
     const entries = TABLE;
     expect(entries.length, "BODY_MERGE_RULE_SINCE_SHAPE is read from syncDataShape.ts").toBeGreaterThan(0);

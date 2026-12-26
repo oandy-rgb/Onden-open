@@ -2,7 +2,7 @@
 // (modules/website/publishing/staticSite.ts). It answers the contract of
 // frontend/src/pages/site/* from the SAME served site the real server reads
 // through GET /api/site (servedSite.loadServedSite): the page list, one page per
-// note and tag, a 404, the feed, the sitemap and a stylesheet with a font. The
+// note and tag, a 404, the feed, the sitemap and a stylesheet with a font and its licence. The
 // pages are plain HTML around md2html, not the real frame — what these tests
 // check is which pages the copy holds, what it does to their addresses, and
 // what the media pass does to their images.
@@ -48,6 +48,9 @@ export async function startFakeRenderer(workspaceId: string | (() => string)): P
       if (path === "/site/sitemap.xml") return send(200, "application/xml", `<urlset>${nodes.map((n) => `<url><loc>https://live.example/site/${n.slug}/</loc></url>`).join("")}</urlset>`);
       if (path === "/_astro/site.css") return send(200, "text/css", "@font-face{src:url(/_astro/f.woff2) format('woff2'),url(/_astro/f.woff) format('woff')}");
       if (path === "/_astro/f.woff2") return send(200, "font/woff2", Buffer.from([0, 1, 2]));
+      // Which licence covers the font above, as the frontend build serves it (scripts/fontNotices.mjs).
+      if (path === "/fonts/licences.json") return send(200, "application/json", JSON.stringify([{ prefix: "f.", notice: "fonts/F.txt" }]));
+      if (path === "/fonts/F.txt") return send(200, "text/plain", "font licence");
       if (path === "/site/") {
         return send(200, "text/html", frame(brand, nodes.map((n) => `<a href="/site/${n.slug}/">${esc(n.title)}</a>`).join(" ")));
       }

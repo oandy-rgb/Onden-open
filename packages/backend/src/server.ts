@@ -21,6 +21,7 @@ import { initGit } from "./git.js";
 import { auth } from "./auth.js";
 import { backfillModuleImports, startModuleBackground } from "./modules/index.js";
 import { failInterruptedRestoreJobs } from "./services/backupRestoreJobs.js";
+import { backfillMediaHashes } from "./services/mediaHashBackfill.js";
 import { expireOverdue } from "./services/agentSessions.js";
 import { failInterruptedApiSessions } from "./services/agentRuntime/index.js";
 import { startResumingReceivedChangeBundles } from "./services/stampedJoin.js";
@@ -83,6 +84,12 @@ if (!isTest()) {
   // Restore jobs live in this process only: a running one is from a process
   // that is gone (services/backupRestoreJobs.ts). Before serving.
   await failInterruptedRestoreJobs();
+  // Not awaited: the catalog rows from before migration 344 get their hash by reading each file once (services/mediaHashBackfill.ts).
+  void backfillMediaHashes().then((r) => {
+    if (r.hashed || r.missing || r.unreadable) {
+      log.info("media", `hashed ${r.hashed} catalogued file(s) (${r.bytesRead} bytes); ${r.missing} not on this node; ${r.unreadable} could not be read`);
+    }
+  }).catch((err) => log.warn("media", `media hash backfill stopped: ${err instanceof Error ? err.message : String(err)}`));
   // domain_events is append-only by default (migration 051): nothing is ever
   // deleted. The snapshot-gated prune ("mode X") — which GCs only un-snapshotted
   // human edit-churn while keeping every agent action and every checkpoint

@@ -11,7 +11,7 @@
 
 import type { Plugin } from "unified";
 import type { Root, Parent, RootContent, Text } from "mdast";
-import { treeAnchorTargets, treeMarks } from "./blocks.js";
+import { childAt, treeAnchorTargets, treeMarks } from "./blocks.js";
 import type { Span } from "./blocks.js";
 
 type HProps = { data?: { hProperties?: Record<string, unknown> } };
@@ -29,40 +29,60 @@ export const remarkBlockId: Plugin<[{ anchors?: readonly BlockAnchorRange[] }?],
   const source = String(file.value ?? "");
   for (const { id, target } of treeAnchorTargets(tree, source, options?.anchors ?? [])) setProps(target, { "data-block-id": id });
   const { tagMarks } = treeMarks(tree, source);
+  const cuts = new Map<Text, Cut>();
   for (const { tags, mark, target, markIn } of tagMarks) {
-    setProps(target, { "data-block-tags": tags.join(",") });
-    // No braces inside a mark, so the last `{` opens it.
-    hideMark(markIn, mark, (value) => {
-      const open = value.lastIndexOf("{");
-      return value.endsWith("}") && open >= 0 ? open : null;
-    });
+    if (tags.length > 0) setProps(target, { "data-block-tags": tags.join(",") });
+    cutMark(cuts, markIn, mark, source);
   }
+  for (const [text, cut] of cuts) applyCut(text, cut);
 };
 
-/** Cut a mark at `mark` from the end of the text that holds it, inside
- *  `container`; `startIn(value)` is where the mark starts in the text's
- *  trimmed value, or null when it does not end it. A paragraph left empty (a
- *  marker on its own line) goes too. */
-function hideMark(container: Parent, mark: Span, startIn: (trimmedValue: string) => number | null): void {
+/** A text node being cut: its lines (null once nothing is left of one), the
+ *  offsets in the source where each but the first starts, and the path to it
+ *  from the container of its marks. Split and joined once however many of its
+ *  lines carry a mark: a long quote has one per line. */
+type Cut = { lines: (string | null)[]; breaks: number[]; path: Parent[] };
+
+/** Cut the `{…}` at `mark` out of the text that holds it, inside
+ *  `container`. It ends its line of the source, but not always its text node:
+ *  a quote's or a list item's first line is followed by more of the same
+ *  paragraph. */
+function cutMark(cuts: Map<Text, Cut>, container: Parent, mark: Span, source: string): void {
   const path: Parent[] = [];
   let node: Parent | RootContent = container;
-  for (;;) {
-    if (node.type === "text") break;
-    if (!("children" in node)) return;
-    path.push(node as Parent);
-    const kids = (node as Parent).children as RootContent[];
-    const hit = kids.find((k) => k.position && k.position.start.offset! <= mark.from && mark.from < k.position.end.offset!);
+  while (node.type !== "text") {
+    const hit = childAt(node, mark.from);
     if (!hit) return;
+    path.push(node as Parent);
     node = hit;
   }
   const text = node as Text;
-  let end = text.value.length;
-  while (end > 0 && /\s/.test(text.value[end - 1]!)) end--;
-  const cut = startIn(text.value.slice(0, end));
-  if (cut === null) return;
-  let start = cut;
-  while (start > 0 && /\s/.test(text.value[start - 1]!)) start--;
-  text.value = text.value.slice(0, start);
+  let cut = cuts.get(text);
+  if (!cut) {
+    const from = text.position!.start.offset!;
+    const breaks: number[] = [];
+    const written = source.slice(from, text.position!.end.offset!);
+    for (let i = written.indexOf("\n"); i >= 0; i = written.indexOf("\n", i + 1)) breaks.push(from + i);
+    cut = { lines: text.value.split("\n"), breaks, path };
+    cuts.set(text, cut);
+  }
+  let at = 0, high = cut.breaks.length;
+  while (at < high) {
+    const mid = (at + high) >> 1;
+    if (cut.breaks[mid]! < mark.from) at = mid + 1; else high = mid;
+  }
+  const line = cut.lines[at]?.trimEnd();
+  // No braces inside a mark, so the last `{` opens it.
+  const open = line?.endsWith("}") ? line.lastIndexOf("{") : -1;
+  if (open < 0) return;
+  cut.lines[at] = line!.slice(0, open).trimEnd() || null;
+}
+
+/** Put the cut lines back. A paragraph left empty (a marker on its own line)
+ *  goes too. */
+function applyCut(text: Text, { lines, path }: Cut): void {
+  const container = path[0];
+  text.value = lines.filter((line) => line !== null).join("\n");
   // Drop what the cut left empty, up to the first container still holding
   // something (never `container` itself, a block that is tagged).
   let empty: Parent | RootContent = text;

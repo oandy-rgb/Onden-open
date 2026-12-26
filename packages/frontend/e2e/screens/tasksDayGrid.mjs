@@ -1,6 +1,6 @@
-// 任務頁的一天時間格：那天沒有整天行程、到期或沒時段的任務時只有時間格；有任務到期時，任務在時間格上方。
+// 日程頁的一天時間格：那天沒有整天行程、到期或沒時段的任務時只有時間格；有任務到期時，任務在時間格上方。
 const openDay = async (page, { phone }) => {
-  const tasks = page.getByRole("button", { name: "任務", exact: true }).or(page.getByRole("link", { name: "任務", exact: true }));
+  const tasks = page.getByRole("button", { name: /^(任務|日程)$/ }).or(page.getByRole("link", { name: /^(任務|日程)$/ }));
   await (phone ? tasks.last() : tasks.first()).click();
   if (!phone) await page.getByRole("radio", { name: "一天", exact: true }).click();
   await page.getByTestId("day-timeline").waitFor();

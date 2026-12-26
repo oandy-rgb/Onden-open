@@ -74,7 +74,7 @@ export const NO_OWN_SHELL_CASE: Record<string, string> = {
   block_link_bindings: "needs a paragraph anchor, whose own case (block_anchors) is refused first",
   ai_edit_suggestion_items: "needs a suggestion, whose own case (ai_edit_suggestions) is refused first",
   agent_runners: "the same check as the other must-be-empty tables (one SELECT per table in spine/joinShell.ts); agent_tokens, ai_credentials, blobs and push_subscriptions stand for them",
-  agent_sessions: "see agent_runners", agent_session_events: "see agent_runners", ai_suggestions: "see agent_runners", media_uploads: "see agent_runners",
+  agent_sessions: "see agent_runners", agent_session_events: "see agent_runners", ai_suggestions: "see agent_runners", media_files: "see agent_runners",
   imported_media: "see agent_runners", snapshot_media: "see agent_runners", publish_snapshots: "see agent_runners", backup_restore_jobs: "see agent_runners",
   event_reviews: "see agent_runners", member_removals: "see agent_runners", dispatcher_pending: "see agent_runners", push_reminder_sent: "see agent_runners",
   board_copy_folds: "see agent_runners", board_copy_unparents: "see agent_runners", board_ink_moves: "see agent_runners", pdf_page_conversions: "see agent_runners", canvas_note_conversions: "see agent_runners"

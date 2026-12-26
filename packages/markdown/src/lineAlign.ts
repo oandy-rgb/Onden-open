@@ -8,7 +8,7 @@
 // by equal text, so a line MOVED to another place slides there instead of
 // fading out and in.
 
-export type LineAlignment = {
+type LineAlignment = {
   /** For each line of the new text, the index of the same line in the old text, or null (new). */
   from: Array<number | null>;
   /** Indexes of old lines that are gone. */

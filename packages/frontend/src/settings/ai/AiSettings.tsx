@@ -70,7 +70,7 @@ export default function AiSettings({ ctx }: { ctx: SettingContext }) {
           )}
           {data.keys.length > 0 && (
             <section className="ai-area" aria-label={t("API keys")}>
-              <h3 className="settings-section-title">{t("API keys")}</h3>
+              <h3 className="settings-section-title phone-small-label">{t("API keys")}</h3>
               <ul className="ai-list">
                 {data.keys.map((k) => <KeyCard key={k.id} keyConnection={k} data={data} online={ctx.online} onDelete={() => void reloadIfDone(deleteKey(k))} />)}
               </ul>

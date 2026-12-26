@@ -44,13 +44,13 @@ test("searching a note and Enter opens it", async ({ page }) => {
   await expect(page.locator(".obsidian-title-input")).toHaveValue(`Findme ${stamp}`); // editor opened it
 });
 
-// 3 — Command mode (`>`) runs an action: "Go to Tasks" switches the lens.
-test("command mode runs an action (Go to Tasks)", async ({ page }) => {
+// 3 — Command mode (`>`) runs an action: "Go to Schedule" switches the lens.
+test("command mode runs an action (Go to Schedule)", async ({ page }) => {
   await ready(page, "/?view=notes");
 
   await page.locator(".palette-trigger").click();
   await page.locator(".palette-input-wrap input").fill(">tasks");
-  const action = page.locator(".palette-item", { hasText: "Go to Tasks" });
+  const action = page.locator(".palette-item", { hasText: "Go to Schedule" });
   await expect(action).toBeVisible();
   await action.click();
 
@@ -100,11 +100,11 @@ test("palette labels and group headers localize to zh-TW", async ({ page }) => {
   await page.keyboard.press("Control+k");
   await page.locator(".palette-input-wrap input").fill(">");          // command mode: list actions
   // a translated action label and a translated group header are shown
-  await expect(page.locator(".palette-item-label", { hasText: "前往任務" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator(".palette-item-label", { hasText: "前往日程" })).toBeVisible({ timeout: 10_000 });
   await expect(page.locator(".palette-group-header", { hasText: "導覽" })).toBeVisible();
   // filtering matches the translated label
-  await page.locator(".palette-input-wrap input").fill(">前往任務");
-  await expect(page.locator(".palette-item-label", { hasText: "前往任務" })).toBeVisible();
+  await page.locator(".palette-input-wrap input").fill(">前往日程");
+  await expect(page.locator(".palette-item-label", { hasText: "前往日程" })).toBeVisible();
   // whole-note split / merge / send-to-Tasks are gone from the palette
   await page.locator(".palette-input-wrap input").fill(">依標題拆分");
   await expect(page.locator(".palette-item-label", { hasText: "依標題拆分筆記" })).toHaveCount(0);

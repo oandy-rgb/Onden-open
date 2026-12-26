@@ -6,6 +6,9 @@ import { BROWSER_APP_DB_PREFIX } from "@onden/markdown/contract";
 import { deletePageDatabases } from "../lib/browserAppBridge";
 import { BROUGHT_FILE_DB } from "../lib/broughtFile";
 
+const endWorker = vi.hoisted(() => vi.fn());
+vi.mock("../lib/data", () => ({ localCopy: { endBeforeErase: endWorker } }));
+
 afterEach(() => vi.unstubAllGlobals());
 
 it("the page's databases go; the worker's and the brought file's stay", async () => {
@@ -14,4 +17,12 @@ it("the page's databases go; the worker's and the brought file's stay", async ()
   vi.stubGlobal("indexedDB", { databases: async () => names.map((name) => ({ name, version: 1 })), deleteDatabase });
   await deletePageDatabases();
   expect(deleteDatabase.mock.calls).toEqual([["the-page-mirror"]]);
+});
+
+it("the page's local database worker ends before its database is deleted, so it cannot store the erased notes again", async () => {
+  const order: string[] = [];
+  endWorker.mockImplementation(() => order.push("end"));
+  vi.stubGlobal("indexedDB", { databases: async () => [{ name: "onden-storage", version: 1 }], deleteDatabase: () => order.push("delete") });
+  await deletePageDatabases();
+  expect(order).toEqual(["end", "delete"]);
 });

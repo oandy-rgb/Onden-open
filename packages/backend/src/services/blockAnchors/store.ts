@@ -4,8 +4,9 @@
 // so a note's text and its anchors' positions commit or roll back together. Nothing else moves anchors
 // (src/test/guards/bodyAnchors.guard.test.ts).
 
-import { cutToUnits, newBlockId, parseBlocks, blockSpans, excerptBlockSpans, type ParsedBlock } from "@onden/markdown";
+import { cutToUnits, parseBlocks, blockSpans, excerptBlockSpans, type ParsedBlock } from "@onden/markdown";
 import { q, event } from "../../db.js";
+import { madeBlockId } from "../madeIds.js";
 import { sql } from "kysely";
 import { db } from "../../dbKysely.js";
 import { lockEventAppend } from "../../spine/eventTransaction.js";
@@ -184,7 +185,7 @@ export async function parseNoteBlocks(workspaceId: string, noteId: string, markd
 /** An anchor id no anchor of the workspace has (ids are never reused, lost ones included). */
 export async function freeAnchorId(workspaceId: string): Promise<string> {
   for (;;) {
-    const id = newBlockId();
+    const id = madeBlockId();
     if ((await anchorHolderNote(workspaceId, id)) === null) return id;
   }
 }
@@ -293,8 +294,8 @@ export async function insertAnchors(
     const drawn = new Map<number, string>();
     const taken = new Set<string>();
     for (const i of todo) {
-      let id = fixedId ?? newBlockId();
-      while (taken.has(id)) id = newBlockId(); // two of one batch never share an id
+      let id = fixedId ?? madeBlockId();
+      while (taken.has(id)) id = madeBlockId(); // two of one batch never share an id
       taken.add(id); drawn.set(i, id);
     }
     const r = await q<{ anchor_id: string }>(

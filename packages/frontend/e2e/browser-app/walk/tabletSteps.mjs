@@ -148,13 +148,13 @@ export const handwritingNote = step("4 建手寫筆記並畫一筆", async (w) =
   const strokes = await pollUntil(page, () => page.evaluate(async (id) => { const r = await fetch(`/api/nodes/${id}/attributes`); const a = r.ok ? await r.json() : []; return a.map((x) => x.value ?? "").join("").match(/"points"/g)?.length ?? 0; }, w.notes.ink.id), (n) => n >= 1, { timeout: 10_000 });
   report.check(strokes >= 1, "畫的那一筆存進筆記", `${strokes} 筆`);
   void stored;
-  await reach(w, topbar(w).getByRole("button", { name: "任務", exact: true }), "任務");
+  await reach(w, topbar(w).getByRole("button", { name: "日程", exact: true }), "日程");
 });
 
 /** 5. A task, from the tasks page. */
 export const addsATask = step("5 加一個任務", async (w) => {
   const { page, report } = w;
-  await use(w, topbar(w).getByRole("button", { name: "任務", exact: true }));
+  await use(w, topbar(w).getByRole("button", { name: "日程", exact: true }));
   const add = page.getByRole("button", { name: "新增任務", exact: true }).first();
   await reach(w, add, "新增任務");
   await use(w, add);
@@ -166,7 +166,7 @@ export const addsATask = step("5 加一個任務", async (w) => {
   await input.fill(TASK_TEXT);
   await page.keyboard.press("Enter");
   await page.getByText(TASK_TEXT).first().waitFor({ state: "visible", ...WAIT });
-  report.check(true, `任務「${TASK_TEXT}」出現在任務頁`);
+  report.check(true, `任務「${TASK_TEXT}」出現在日程頁`);
   // The panel stays open for the next task (it lists what was just added); a person closes it.
   await use(w, page.locator("dialog[open]").getByRole("button", { name: "關閉" }));
   await page.locator("dialog[open]").waitFor({ state: "detached", ...WAIT });

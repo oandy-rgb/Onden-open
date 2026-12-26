@@ -13,7 +13,7 @@ export const INFO_FUNCTIONS_ZH_TW: Record<string, string> = {
   "1 task": "1 個任務",
   "{n} tasks": "{n} 個任務",
   "{count}, nearest {due}": "{count}，最近的{due}",
-  "Open the Tasks page": "到任務頁",
+  "Open the Schedule page": "到日程頁",
   "On 1 whiteboard": "在 1 塊白板上",
   "On {n} whiteboards": "在 {n} 塊白板上",
   "Open the whiteboard": "打開白板",

@@ -156,7 +156,7 @@ const FEATURES = [
   ["moveBlocks.mjs"], ["moveBlocks.mjs", "mobile-chrome"],
   // Two fingers never zoom the whole window and interface labels are not selectable (the old root rule put back must zoom).
   ["noPageZoom.mjs"], ["noPageZoom.mjs", "mobile-chrome"],
-  ["bigInk.mjs"], ["contentTabRemovable.mjs"], ["phoneAiPanel.mjs"], ["phonePanelMotion.mjs"], ["phoneEveryPanel.mjs"], ["reviewCardFront.mjs"], ["reviewGroups.mjs"], ["splitNoteWraps.mjs"], ["phoneViewTabs.mjs"], ["phoneTypeSizes.mjs"], ["tabletViews.mjs"],
+  ["bigInk.mjs"], ["contentTabRemovable.mjs"], ["phoneAiPanel.mjs"], ["phonePanelMotion.mjs"], ["phoneEveryPanel.mjs"], ["reviewCardFront.mjs"], ["reviewGroups.mjs"], ["splitNoteWraps.mjs"], ["phoneViewTabs.mjs"], ["phoneNoteTopBar.mjs"], ["phoneTypeSizes.mjs"], ["tabletViews.mjs"],
   // A window whose edges the system covers (status bar of an installed web app, a notch, the gesture bar): the top bar, the page, the bottom bar and
   // the modes without a bar keep clear of them, and with no insets the layout is the old one (--onden-safe-* set by the test; safeArea.mjs).
   ["safeArea.mjs"],

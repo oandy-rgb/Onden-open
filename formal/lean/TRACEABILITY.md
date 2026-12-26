@@ -19,7 +19,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 「合併核心一帶的隨機或窮舉測試」由守門自己找（規則寫在守門檔頭）：`src/test` 底下檔名有 `stamp`、在 `permanentDeleteRef/` 裡、或用到合併核心或它的模擬器（`spine/stampedMerge/`、`helpers/stampedSim/`、`helpers/permanentDeleteRef/`、`helpers/syncSim/`、`helpers/leanDifferential`、`helpers/stampedDbVsModel`）的測試檔，
 其中用了 fast-check、種子亂數（`distSim/rng`）、窮舉器（`stampedSim/exhaustive`、`permanentDeleteRef/explore`）或模擬器的產生器的。新加這樣的測試檔而沒列在第二張表，守門會紅。
 
-統計（守門核對）：定理 65 條：實作端有測試 32 條、未涵蓋 33 條。性質測試 41 個：對應到定理 25 個、模型沒有 16 個。
+統計（守門核對）：定理 65 條：實作端有測試 32 條、未涵蓋 33 條。性質測試 42 個：對應到定理 26 個、模型沒有 16 個。
 
 ## 定理 → 實作端的測試
 
@@ -117,6 +117,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 | `stampedSawThreeNodes.integration.test.ts` | 三個資料庫隨機寫、隨機兩兩交換，結尾每台的標記與 `saw` 相同 | `Onden.convergence_after_exchange`；模型沒有：外鍵清空的欄位、資料庫落地 |
 | `saveKeepsUndecidedVersion.integration.test.ts` | 一次存檔只結束字在畫面上的版本（migration 325）：三台真路由隨機存檔與交換，打過的字都還在某個版本裡、各台相同 | 模型沒有：Lean 的寫入看過它那台握有的全部；留下某個頭、把它重寫成新的一筆（`saw` 只取代舊的自己）是產品的存檔規則，合併本身的交換、結合由隨機歷史檢查；定理的前提 `sawTrans` 在改名重寫時照字面不成立（`saw` 蓋到舊名字、沒帶上那個版本看過的），所以這裡不引用 `Onden.convergence_after_exchange`，打開 Eg-walker 前要處理 |
 | `stampedHangingRescueUnheld.integration.test.ts` | 掛在筆記上的列（值、卡片位置），刪的人沒握有的進救回（資料庫逐步對模型） | `Onden.received_unseen_is_rescued`；模型沒有：子列放在別的表（模型把子列當成父列的欄位） |
+| `stampedKeptOtherGeneration.integration.test.ts` | 寫入佔用單位的標記列時，上一代沒被結束的寫入仍在（移除後再設值、換空間；固定步驟，資料庫逐步對模型） | `Onden.received_unseen_is_rescued`；模型沒有：標記列與頭的分工（模型只有寫入的集合） |
 | `stampedTouchRescueUnheld.integration.test.ts` | 「碰過」（後寫贏）刪的人沒握有的進救回 | `Onden.received_unseen_is_rescued`；模型沒有：後寫贏的欄位在資料庫只存一個 |
 | `stampedDbVsModel.integration.test.ts` | 三台資料庫隨機寫與交換，每一步資料庫＝純函式；兩台模型相同的列，資料庫存的標記列與頭逐欄相同；結尾每台 `storeUnit(readUnit(u))` 不改資料庫 | `Onden.convergence`（在存法上：同一狀態同一存法）；模型沒有：資料庫落地（比的是資料庫與實作的純函式；純函式與 Lean 的對照是 `leanModel.lean.test.ts`） |
 | `stampedDbVsModelExhaustive.integration.test.ts` | 同上，兩台、一則筆記的每一段短歷史 | `Onden.convergence`（在存法上，同上）；模型沒有：資料庫落地（同上） |

@@ -154,7 +154,7 @@ function NoteRelations({ node, onOpenNote, onOpenCanvas }: Props) {
                 onClick={() => { if (snippet) setPendingCursor(src.id, snippet.linkAbsStart, snippet.linkAbsStart + (snippet.linkEnd - snippet.linkStart)); onOpenNote(src.id); }}
                 title={t("Open {title}", { title: src.title })}
               >
-                <span className="backlink-card-title">{src.title}</span>
+                <span className="backlink-card-title phone-list-text">{src.title}</span>
                 {snippet ? <Snippet snippet={snippet} /> : (
                   <span className="backlink-card-snippet backlink-card-snippet--muted">{t("(linked from this note)")}</span>
                 )}
@@ -181,7 +181,7 @@ function NoteRelations({ node, onOpenNote, onOpenCanvas }: Props) {
               onClick={() => { setPendingCursor(src.id, snippet.linkAbsStart, snippet.linkAbsStart + (snippet.linkEnd - snippet.linkStart)); onOpenNote(src.id); }}
               title={t("Open {title} — names this note without linking it", { title: src.title })}
             >
-              <span className="backlink-card-title">{src.title}</span>
+              <span className="backlink-card-title phone-list-text">{src.title}</span>
               <Snippet snippet={snippet} />
             </Pressable>
           ))}
@@ -193,7 +193,7 @@ function NoteRelations({ node, onOpenNote, onOpenCanvas }: Props) {
       {showsCanvases && (
         <RelationSection title={t("Appears on canvases")} count={canvasMemberships.length}>
           {canvasMemberships.map((m) => (
-            <Pressable key={m.canvas_id} type="button" className="ov-link-row" onClick={() => onOpenCanvas?.(m.canvas_id)} title={t("Open this canvas")}>
+            <Pressable key={m.canvas_id} type="button" className="ov-link-row phone-list-text" onClick={() => onOpenCanvas?.(m.canvas_id)} title={t("Open this canvas")}>
               {m.canvas_title}
             </Pressable>
           ))}
@@ -204,7 +204,7 @@ function NoteRelations({ node, onOpenNote, onOpenCanvas }: Props) {
         <RelationSection key={`more-${node.id}`} title={t("More")} collapsible className="note-relations-extra">
           <h3 className="note-relations-subheading">{t("Outgoing Links")}<span className="ov-panel-count">{outgoing.length}</span></h3>
           {outgoing.map((n) => (
-            <Pressable key={n.id} type="button" className="ov-link-row" onClick={() => onOpenNote(n.id)}>{n.title}</Pressable>
+            <Pressable key={n.id} type="button" className="ov-link-row phone-list-text" onClick={() => onOpenNote(n.id)}>{n.title}</Pressable>
           ))}
         </RelationSection>
       )}

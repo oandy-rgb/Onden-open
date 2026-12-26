@@ -4,19 +4,12 @@
 // write of a page's text goes through here: a PDF added to a note's pages (pdfNote.ts), a scanned page recognised (ocr.ts), a page
 // deleted and its undo (modules/handwriting/pageLayers.ts).
 //
-// Each write is made from the values as they are when it starts (read, then set), like the other page layers' takes.
+// Each write is made from the values as they are when it starts (read, then set), like the other page layers' takes, and carries
+// what it was made from, so the server merges it page by page with what another device saved meanwhile.
 
 import { PDF_LINES_ATTR, PDF_TEXT_ATTR, PDF_TEXT_CHAR_LIMIT } from "@onden/markdown/contract";
-import { clampPdfLines, decodePdfLines, encodePdfLines, pdfTextsFromLines, type PdfLinesByPage } from "@onden/markdown/note-pages";
+import { decodePdfLines, decodePdfTexts, encodePdfLines, keptPdfLines, pdfTextsFromLines, type PdfLinesByPage } from "@onden/markdown/note-pages";
 import { propertyWriter, reads } from "../data";
-
-/** A stored `pdf_text` as its entries ({} for none or a value that is not a page map). */
-function storedPageTexts(value: string | null): Record<string, string> {
-  try {
-    const parsed: unknown = value ? JSON.parse(value) : {};
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, string> : {};
-  } catch { return {}; }
-}
 
 /** The note's PDF page text as stored: the lines by page, and the plain texts by page (a note made before `pdf_lines` has texts for
  *  pages that have no lines). */
@@ -26,13 +19,14 @@ export type StoredPdfPageText = { lines: PdfLinesByPage; texts: Record<string, s
  *  and no local attribute write is queued, preventing a read-modify-write from clobbering another device's text with an empty mirror). */
 export async function readPdfPageText(nodeId: string, opts?: { fallback?: boolean }): Promise<StoredPdfPageText> {
   const stored = await reads.notes.attributeValues(nodeId, [PDF_LINES_ATTR, PDF_TEXT_ATTR] as const, opts);
-  return { lines: decodePdfLines(stored[PDF_LINES_ATTR]), texts: storedPageTexts(stored[PDF_TEXT_ATTR]) };
+  return { lines: decodePdfLines(stored[PDF_LINES_ATTR]), texts: decodePdfTexts(stored[PDF_TEXT_ATTR]) };
 }
 
-/** Writes the parts of `next` that changed: `pdf_lines` first, then `pdf_text` (made from it). */
-async function write(nodeId: string, next: Partial<StoredPdfPageText>): Promise<void> {
-  if (next.lines) await propertyWriter.set(nodeId, PDF_LINES_ATTR, encodePdfLines(next.lines));
-  if (next.texts) await propertyWriter.set(nodeId, PDF_TEXT_ATTR, JSON.stringify(next.texts));
+/** Writes the parts of `next` that changed, each with the value in `from` it was made from: `pdf_lines` first, then
+ *  `pdf_text` (made from it). */
+async function write(nodeId: string, from: StoredPdfPageText, next: Partial<StoredPdfPageText>): Promise<void> {
+  if (next.lines) await propertyWriter.set(nodeId, PDF_LINES_ATTR, encodePdfLines(next.lines), { base: encodePdfLines(from.lines) });
+  if (next.texts) await propertyWriter.set(nodeId, PDF_TEXT_ATTR, JSON.stringify(next.texts), { base: JSON.stringify(from.texts) });
 }
 
 /** Characters of text in `texts`, leaving out the pages `except`. */
@@ -51,14 +45,12 @@ export async function addPdfPageLines(nodeId: string, pages: Readonly<PdfLinesBy
   if (keys.length === 0) return { added: {}, full: false };
   const stored = await readPdfPageText(nodeId, { fallback: false });
   const room = PDF_TEXT_CHAR_LIMIT - charsOf(stored.texts, new Set(keys));
-  const { pages: kept, full } = clampPdfLines(Object.entries(pages), room);
-  const added: PdfLinesByPage = { ...kept };
-  for (const [key, page] of Object.entries(pages)) if (!(key in added)) added[key] = { source: page.source, lines: [], unstored: true };
+  const { pages: added, full } = keptPdfLines(Object.entries(pages), room);
   // Never read, so where their text would come from is not known: "pdf" (the source of an unstored page says nothing about its text).
   if (full) for (const key of unreadIfFull) if (!(key in added)) added[key] = { source: "pdf", lines: [], unstored: true };
   const texts = { ...stored.texts };
   for (const key of Object.keys(added)) delete texts[key];
-  await write(nodeId, { lines: { ...stored.lines, ...added }, texts: { ...texts, ...pdfTextsFromLines(added) } });
+  await write(nodeId, stored, { lines: { ...stored.lines, ...added }, texts: { ...texts, ...pdfTextsFromLines(added) } });
   return { added, full };
 }
 
@@ -70,10 +62,10 @@ export async function takePdfPageText(nodeId: string, key: string): Promise<(() 
   if (line === undefined && text === undefined) return null;
   const { [key]: _line, ...lines } = stored.lines;
   const { [key]: _text, ...texts } = stored.texts;
-  await write(nodeId, { ...(line === undefined ? {} : { lines }), ...(text === undefined ? {} : { texts }) });
+  await write(nodeId, stored, { ...(line === undefined ? {} : { lines }), ...(text === undefined ? {} : { texts }) });
   return () => {
     void readPdfPageText(nodeId)
-      .then((now) => write(nodeId, {
+      .then((now) => write(nodeId, now, {
         ...(line === undefined ? {} : { lines: { ...now.lines, [key]: line } }),
         ...(text === undefined ? {} : { texts: { ...now.texts, [key]: text } }),
       }))

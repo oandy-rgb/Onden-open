@@ -1,6 +1,7 @@
 import { api, ApiError } from "../api";
 import { noteLocalWrite } from "../liveInvalidation";
-import { holdRejectedTask, holdPlaceRead, getPlaceReads, donePlaceRead, addPendingWrite, replacePendingWrite, catchUpWithOtherTabs, getPendingWrites, clearPendingWrite, bumpPendingWriteAttempt, type PendingWrite } from "../localDb";
+import { holdRejectedTask, holdPlaceRead, getPlaceReads, donePlaceRead, addPendingWrite, replacePendingWrite, catchUpWithOtherTabs, getPendingWrites, reopenStalledLocalCopy, clearPendingWrite, bumpPendingWriteAttempt, type PendingWrite } from "../localDb";
+import { getLocalCopyState } from "../localCopyState";
 import { writeTargets, targetIds, targetsEntity, pendingCreateIds, type TargetedWrite, type WriteTarget } from "../pendingWriteTargets";
 import { addToast, getAppState, setData } from "../appStore";
 import { t } from "../i18n";
@@ -434,6 +435,12 @@ function refusedHere(write: PendingWrite): boolean {
   return refusedWriteOwed(write.idem_key);
 }
 
+/** The copy does not answer and its queue on disk held a write (lib/localDb marks that): what waits there cannot be read,
+ *  so nothing newer may be sent past it. */
+function olderWritesOutOfReach(): boolean {
+  return getLocalCopyState() === "unresponsive" && getPref(PREFS.queueWaiting) !== null;
+}
+
 async function sendRecorded<T>(request: WriteRequest, idemKey: string, durable: boolean): Promise<WriteResult<T>> {
   // Other tabs and the installed app queue into their own copy: take theirs
   // in first, or this write would go out ahead of their older edit.
@@ -441,7 +448,8 @@ async function sendRecorded<T>(request: WriteRequest, idemKey: string, durable: 
   await adoptLeftWrites();
   // Consult the queue itself, not the UI's asynchronously refreshed counter.
   // If storage cannot be read, do not risk sending this edit ahead of unknown older work.
-  const queue = await getPendingWrites().catch(() => null);
+  if (olderWritesOutOfReach()) await reopenStalledLocalCopy();
+  const queue = olderWritesOutOfReach() ? null : await getPendingWrites().catch(() => null);
   // Recorded and not in the queue (no other live tab takes it: storage lost it): it goes as if unrecorded, under its key.
   const own = durable ? queue?.find((write) => write.idem_key === idemKey) : undefined;
   // In queue order (when each was made), not by id: another tab's older row can carry a higher id here. Only rows
@@ -659,22 +667,29 @@ const answeredElsewhere = (write: PendingWrite, answer: unknown): boolean => {
   return sent !== null && ((answer as { parent_id?: string | null } | null)?.parent_id ?? null) !== sent.parent;
 };
 
+/** A queued row, the same one in every copy of the queue: by its key. Its number is this copy's own and changes when
+ *  another tab's snapshot is taken in; only a row of an older build without a key goes by it. */
+const rowKey = (write: PendingWrite) => write.idem_key ?? `#${write.id}`;
+
 async function drain(): Promise<void> {
   let retryDelayCap: number | null = null;
   // Why this pass could not send (the sync status says it); null when it did, or the device is offline.
   let failure: SendFailureReason | null = null;
-  // A write that replaced older ones was refused: they are to be sent after all, before anything behind it.
-  let again = false;
   try {
     await absorbOtherTabs();
     await adoptLeftWrites();
-    const writes = await getPendingWrites();
-    const elsewhere = await sendingElsewhere();
-    const replaced = replacedWrites(writes, (row) => isWaiting(row, elsewhere));
-    const setAside = new Set<PendingWrite>();
-    for (const write of writes) {
-      // Sent with, or instead of, the newer write that replaces it (queuedRelations.ts), or already in recovery.
-      if (replaced.has(write) || setAside.has(write)) continue;
+    // Rows this pass has dealt with: each is tried once.
+    const tried = new Set<string>();
+    for (;;) {
+      // The queue is the only list, read again for each row: one may have left it (refused here or by the app's own
+      // check of a newer save, moved to recovery), been rewritten in place (keptWrites.ts) or written late, ahead.
+      const queue = await getPendingWrites();
+      const elsewhere = await sendingElsewhere();
+      // Sent with, or instead of, the newer write that replaces it (queuedRelations.ts).
+      const replaced = replacedWrites(queue, (row) => isWaiting(row, elsewhere));
+      const write = queue.find((row) => !tried.has(rowKey(row)) && !replaced.has(row));
+      if (!write) break;
+      tried.add(rowKey(write));
       const older = [...replaced].filter(([, by]) => by === write).map(([row]) => row);
       // A page that is alive is sending it itself (this one: a save on its way, waiting for its turn in its lane; or
       // another tab): not work waiting here, and the rows after it do not wait for it (waitingIn). Another tab's:
@@ -685,7 +700,7 @@ async function drain(): Promise<void> {
       const before = getAppState().data;
       let answer: unknown;
       try {
-        const refusal = splitEditedSinceQueued(write, writes.slice(writes.indexOf(write) + 1));
+        const refusal = splitEditedSinceQueued(write, queue.slice(queue.indexOf(write) + 1));
         if (refusal) throw refusal;
         noteLocalWrite();
         answer = await sendWithDeadline(write.path, {
@@ -721,10 +736,8 @@ async function drain(): Promise<void> {
           const stale = noteShowingRefused(write, error);
           if (stale) later.readWhenAnswered(stale);
           if (!isUnneededRefusal(error)) {
-            const after = writes.slice(writes.indexOf(write) + 1).filter((row) => isWaiting(row, elsewhere));
-            for (const row of await setAsideNeeding(write, after)) setAside.add(row);
+            await setAsideNeeding(write, queue.slice(queue.indexOf(write) + 1).filter((row) => isWaiting(row, elsewhere)));
           }
-          if (older.length) { again = true; break; }
           continue;
         }
         if (kind === "authentication") { failure = "signin"; addToast(writeFailureMessage(error), "error"); }
@@ -736,11 +749,11 @@ async function drain(): Promise<void> {
           failure = sendFailureReason(error);
           let attempts = await bumpPendingWriteAttempt(write.id, write.idem_key);
           // A replaced row at the head waits for this send too: it counts the failures, so the head still gets stuck.
-          const head = writes.find((row) => isWaiting(row, elsewhere));
+          const head = queue.find((row) => isWaiting(row, elsewhere));
           if (head && replaced.has(head)) attempts = Math.max(attempts, await bumpPendingWriteAttempt(head.id, head.idem_key));
           if (error instanceof ApiError && error.status === 500 && attempts < STUCK_AFTER_ATTEMPTS) {
             const notes = targetIds(write, "node");
-            if (notes.length && writes.slice(writes.indexOf(write) + 1).some((later) =>
+            if (notes.length && queue.slice(queue.indexOf(write) + 1).some((later) =>
               isWaiting(later, elsewhere) && targetIds(later, "node").some(id => !notes.includes(id)))) {
               retryDelayCap = BLOCKED_NOTE_RETRY_CAP_MS;
             }
@@ -783,7 +796,6 @@ async function drain(): Promise<void> {
     if (retryDelayCap !== null) scheduleRetry(retryDelayCap); else stopRetry();
     await refreshPendingCount(failure);
   }
-  if (again) await drain();
 }
 
 /** Notes whose drawing the server has not been asked about yet. Kept from drain to drain (every sync starts one): the

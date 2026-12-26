@@ -53,14 +53,14 @@ export default function WorkspaceHistoryNoteRow({ note, onOpen, selected = false
         <span className="wh-note-text">
           <span className="wh-note-head">
             <span className="wh-note-titleline">
-              <span className="wh-note-title">{displayTitle(note.title)}</span>
-              {spaceName && <span className="wh-note-space">{spaceName}</span>}
+              <span className="wh-note-title phone-list-text">{displayTitle(note.title)}</span>
+              {spaceName && <span className="wh-note-space phone-small-label">{spaceName}</span>}
             </span>
-            <span className="wh-note-time">{timeLabel(note.last_at)}</span>
+            <span className="wh-note-time phone-small-label">{timeLabel(note.last_at)}</span>
           </span>
-          <span className="wh-note-meta">{names ? `${meta} · ${names}` : meta}</span>
+          <span className="wh-note-meta phone-small-label">{names ? `${meta} · ${names}` : meta}</span>
           {sample && (
-            <span className={"wh-note-sample" + (note.change?.sample_kind === "removed" ? " removed" : "")}>{sample}</span>
+            <span className={"wh-note-sample phone-small-label" + (note.change?.sample_kind === "removed" ? " removed" : "")}>{sample}</span>
           )}
         </span>
         {afterCut && <span className="wh-cut-badge">{t("Will be undone")}</span>}

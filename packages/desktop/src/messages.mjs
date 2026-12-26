@@ -47,6 +47,7 @@ const zh = {
   restoreNoBackups: ["沒有可還原的備份", "更新 Onden 時才會自動備份；目前還沒有備份。"],
   restorePick: "要還原到哪一份？",
   restorePickDetail: "還原後，備份之後新增或修改的內容會消失（系統會先另存目前的資料，還是能再還原回來）。",
+  restoreOlder: "更舊的…",
   /** @param {string} from @param {string} to @param {string} when */
   backupLabel: (from, to, when) => `${when}　${from} → ${to}`,
   restoreRestoreLabel: "還原前的資料",
@@ -55,6 +56,7 @@ const zh = {
   restoreConfirm: (when) => [`確定還原到「${when}」的備份嗎？`, "Onden 會關閉，資料換回備份當時的樣子。"],
   restoreConfirmButton: "還原並關閉",
   restoreDone: ["已還原", "請用與那份備份相符的舊版 Onden 程式重新開啟。"],
+  restoreIncomplete: ["這份備份不完整，沒有還原", "備份裡少了一部分檔案。你現在的資料沒有被更動；請改選另一份備份。"],
   restoreError: ["還原沒有做完", "請重新開啟 Onden，會繼續完成還原；如果還是有問題，請回報給開發者。"],
 };
 /** @type {typeof zh} */
@@ -88,12 +90,14 @@ const en = {
   restoreNoBackups: ["No backups to restore", "Onden backs up automatically when it updates; there is none yet."],
   restorePick: "Which backup do you want to restore?",
   restorePickDetail: "Anything added or changed after that backup will be gone (your current data is saved first, so you can still switch back).",
+  restoreOlder: "Older…",
   backupLabel: (from, to, when) => `${when}  ${from} → ${to}`,
   restoreRestoreLabel: "Data before a restore",
   rejoinLabel: "Everything kept before joining again",
   restoreConfirm: (when) => [`Restore the backup from ${when}?`, "Onden will close and your data will go back to how it was then."],
   restoreConfirmButton: "Restore and close",
   restoreDone: ["Restored", "Please open Onden again with the older app version that matches that backup."],
+  restoreIncomplete: ["This backup is incomplete, so nothing was restored", "Some files are missing from the backup. Your current data was not changed; please pick another backup."],
   restoreError: ["The restore didn't finish", "Please open Onden again; it will finish the restore. If something still looks wrong, tell the developer."],
 };
 

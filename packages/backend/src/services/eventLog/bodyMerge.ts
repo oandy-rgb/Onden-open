@@ -94,7 +94,7 @@ function anchoredRuns(a: string, b: string): Array<[-1 | 0 | 1, string]> {
 }
 
 /** The hunks turning `base` into `other`: replace base[start, end) with lines. */
-function lineHunks(base: string[], other: string[], runs: typeof diffRuns = anchoredRuns): Hunk[] {
+export function lineHunks(base: string[], other: string[], runs: typeof diffRuns = anchoredRuns): Hunk[] {
   // Encode each distinct line as one character, then diff the encodings.
   const ids = new Map<string, number>();
   const encode = (lines: string[]) => {

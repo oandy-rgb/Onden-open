@@ -64,12 +64,15 @@ export type ModuleScreen = {
    *  筆記 tab, the desktop sidebar's first row), so it is not a nav destination:
    *  it cannot be pinned and 更多 does not list it. `?view=` still opens it. */
   inNav?: false;
-  /** The module whose page shows this one while that module is on (日記 is the 任務 page's 日記 panel,
+  /** The module whose page shows this one while that module is on (日記 is the 日程 page's 日記 panel,
    *  業主 2026-12-13): then this page is no nav destination, and opening it (`?view=`, a link, its settings
    *  page) opens the host instead (modules/index screenHost). With the host off it is a page of its own. */
   hostedBy?: string;
-  /** What opening it in the host does first (the host shows it: 任務 opens its 日記 panel). */
+  /** What opening it in the host does first (the host shows it: 日程 opens its 日記 panel). */
   openInHost?: () => void;
+  /** Makes a long press on the host's entry in the phone's bar a shortcut to this page: run first, then it is
+   *  opened (日記: show today). */
+  onHostHeld?: () => void;
 };
 
 /** One section of the reading hub (閱讀). Today only RSS adds one (read

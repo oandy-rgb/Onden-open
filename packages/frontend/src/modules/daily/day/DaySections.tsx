@@ -90,7 +90,7 @@ export default function DayBelow({ date, today, day, captures, nodes, tasksOn, o
               ? tn("{n} thing left to do", "{n} things left to do", todoCount)
               : tn("{n} thing scheduled", "{n} things scheduled", todoCount)}
           </span>}
-          <span className="day-todo-go">{t("Go to Tasks ›")}</span>
+          <span className="day-todo-go">{t("Go to Schedule ›")}</span>
         </Button>
       )}
       {(captures.length > 0 || finished.length > 0 || made.length > 0) && (

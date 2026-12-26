@@ -315,6 +315,7 @@ const BODY_FILL: Record<string, BodyFill> = {
   "POST /api/sync": json(() => ({})),
   "POST /api/sync/bodies": json((g) => ({ ids: [g.note] })),
   "POST /api/sync/conflicts/:id/keep-shown": none,
+  "POST /api/sync/conflicts/:id/resolve": () => ({ token: "0", choice: "keep" }),
   "POST /api/sync/drawings": json(() => ({})),
   "POST /api/sync/nodes": json((g) => ({ ids: [g.note] })),
   "POST /api/tags": rename,

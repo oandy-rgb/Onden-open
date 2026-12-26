@@ -156,7 +156,7 @@ const saveLine = async () => {
   if (!(await chip().isVisible().catch(() => false))) {
     // the bottom bar hides while the note's text has the focus (the keyboard is up on a phone)
     await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
-    await page.getByRole("navigation", { name: "主要" }).getByText("任務", { exact: true }).click();
+    await page.getByRole("navigation", { name: "主要" }).getByText("日程", { exact: true }).click();
   }
   await chip().waitFor({ timeout: 15_000 });
   await chip().click();

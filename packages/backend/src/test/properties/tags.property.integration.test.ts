@@ -28,6 +28,11 @@
 //     carries the target; duplicating a note never fails because of a deleted
 //     tag; removing a function keeps the field values
 //
+//   • paragraphs written with `{tag}`, moved about, cut and pasted while the tags are renamed, moved, deleted, restored
+//     and merged, keep their words and carry the same tag (helpers/keptInNote.ts checkKept). Left out unless
+//     PROPS_INCLUDE_KNOWN=1 (#3357 rows 37 and 42): saving again a text that writes a tag's old path (renamed or
+//     moved since: the save makes that path again) and merging away a tag a paragraph carries.
+//
 // Known review items #4 and #5 (docs/archive/research/review-2026-10-24/data-integrity.md)
 // are fixed by PR fix/a2-structure-import-backup. Until that merges, each is pinned
 // below as a named `it.fails`, and the random property leaves those situations
@@ -38,6 +43,7 @@
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 
+import { paragraphsIn, bodyOfParagraphs, checkKept, reordered } from "../helpers/keptInNote.js";
 import { workspaceTagProblems } from "../helpers/structureReplay.js";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
@@ -138,7 +144,9 @@ const frontendLib = (file: string): string => join(import.meta.dirname, "../../.
 // ── The model ───────────────────────────────────────────────────────────────
 
 type MTag = { id: string; name: string; parent: string | null; module: string | null; extends: string[]; deleted: boolean; group: number; groupRoot: boolean };
-type MNote = { id: string; tags: Set<string>; deleted: boolean; venue: string | null; path: string[] | null };
+type MNote = { id: string; tags: Set<string>; deleted: boolean; venue: string | null; path: string[] | null;
+  /** A note of tagged paragraphs (CreateParagraphNote): the tag each tagged mark carries, and the tag's path as written. */
+  paragraphs?: { marks: string[]; tagged: string[]; tagId: string; written: string } };
 
 /** A merge's promise: this note carries this tag (until someone untags it). */
 type MergePromise = { noteId: string; tagId: string };
@@ -218,6 +226,12 @@ class Model {
       queue.push(...t.extends);
     }
     return found;
+  }
+  paragraphNotes(): MNote[] { return this.liveNotes().filter((n) => n.paragraphs); }
+  /** Saving this text again would write a path that names no tag now. */
+  writesOldPath(note: MNote): boolean {
+    const p = note.paragraphs!;
+    return this.tags.get(p.tagId)!.deleted || this.pathOf(p.tagId) !== p.written;
   }
   hasDeletedDirectTag(note: MNote): boolean { return [...note.tags].some((id) => this.tags.get(id)?.deleted); }
   /** A merge of `source` would skip a member that sits in the trash (review #4). */
@@ -364,6 +378,44 @@ class CreateFromNoteBody implements Cmd {
   toString = () => `CreateFromNoteBody(#${this.segments.join("/")})`;
 }
 
+class CreateParagraphNote implements Cmd {
+  constructor(readonly tagPick: number) {}
+  check = (m: Model) => m.userTags().length > 0;
+  async run(m: Model, real: Real) {
+    const tag = at(m.userTags(), this.tagPick)!;
+    const written = m.pathOf(tag.id);
+    const marks = ["甲", "乙", "丙"].map((w) => `【${w}${randomUUID()}】`);
+    const tagged = [marks[0]!, marks[2]!];
+    const markdown = bodyOfParagraphs(marks.map((mark) => (tagged.includes(mark) ? `${mark} {${written}}` : mark)));
+    const res = await attempt(real, `write paragraphs {${written}}`, () => real.call("POST", "/api/nodes", { title: m.fresh("n"), markdown }), { ok: true });
+    m.notes.set(res.body.id, {
+      id: res.body.id, tags: new Set(), deleted: false, venue: null, path: written.split("/"),
+      paragraphs: { marks, tagged, tagId: tag.id, written },
+    });
+  }
+  toString = () => `CreateParagraphNote(tag#${this.tagPick})`;
+}
+
+/** The paragraphs of a note in another order, or one cut in one save and pasted back in the next. */
+class MoveParagraphs implements Cmd {
+  constructor(readonly notePick: number, readonly by: number, readonly cut: boolean) {}
+  private note = (m: Model) => at(m.paragraphNotes(), this.notePick);
+  check = (m: Model) => { const note = this.note(m); return !!note && (m.fixed || !m.writesOldPath(note)); };
+  async run(m: Model, real: Real) {
+    const note = this.note(m)!;
+    const body = async () => paragraphsIn((await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [note.id])).rows[0]!.markdown);
+    const save = async (blocks: string[]) => { await attempt(real, this.cut ? "cut-paste paragraphs" : "reorder paragraphs", () => real.call("PATCH", `/api/nodes/${note.id}`, { markdown: bodyOfParagraphs(blocks) }), { ok: true }); };
+    const blocks = await body();
+    if (!this.cut) return save(reordered(blocks, this.by));
+    const taken = blocks[this.by % blocks.length]!;
+    await save(blocks.filter((b) => b !== taken));
+    const rest = await body();
+    const into = (this.by >> 3) % (rest.length + 1);
+    await save([...rest.slice(0, into), taken, ...rest.slice(into)]);
+  }
+  toString = () => `MoveParagraphs(note#${this.notePick}, by=${this.by}, cut=${this.cut})`;
+}
+
 class RenameTag implements Cmd {
   constructor(readonly tagPick: number, readonly nameValue: string, readonly viaTagsRoute: boolean) {}
   check = (m: Model) => at(m.userTags(), this.tagPick)?.name !== this.nameValue && m.userTags().length > 0;
@@ -461,7 +513,7 @@ class MergeTags implements Cmd {
     const source = at(tags, this.sourcePick)!;
     const target = this.target(m);
     if (source.id === target.id) return false;
-    return m.fixed || !m.hasTrashedMember(source.id);
+    return m.fixed || (!m.hasTrashedMember(source.id) && ![...m.notes.values()].some((n) => n.paragraphs?.tagId === source.id));
   };
   /** One pick in five may name a module tag: the preview and the merge refuse it, and the picker leaves it out. */
   private target = (m: Model) => at(this.targetPick % 5 === 0 ? m.liveTags() : m.userTags(), this.targetPick)!;
@@ -488,6 +540,7 @@ class MergeTags implements Cmd {
     for (const n of m.notes.values()) {
       if (n.tags.has(source.id) && (m.fixed || !n.deleted)) n.tags.add(target.id);
     }
+    for (const n of m.notes.values()) if (n.paragraphs?.tagId === source.id) n.paragraphs.tagId = target.id;
     for (const p of m.promises) if (p.tagId === source.id) p.tagId = target.id;
     for (const n of m.notes.values()) if (n.tags.has(target.id) && n.tags.has(source.id) && (m.fixed || !n.deleted)) m.promises.push({ noteId: n.id, tagId: target.id });
     for (const c of children) c.parent = target.id;
@@ -676,6 +729,14 @@ const commandArbs = [
   pick.map((n) => new DeleteNote(n)),
   pick.map((n) => new RestoreNote(n)),
   pick.map((n) => new DuplicateNote(n)),
+  pick.map((t) => new CreateParagraphNote(t)),
+  pick.map((t) => new CreateParagraphNote(t)),
+  pick.map((t) => new CreateParagraphNote(t)),
+  fc.tuple(pick, pick, fc.boolean()).map(([n, b, c]) => new MoveParagraphs(n, b, c)),
+  fc.tuple(pick, pick, fc.boolean()).map(([n, b, c]) => new MoveParagraphs(n, b, c)),
+  fc.tuple(pick, pick, fc.boolean()).map(([n, b, c]) => new MoveParagraphs(n, b, c)),
+  fc.tuple(pick, pick, fc.boolean()).map(([n, b, c]) => new MoveParagraphs(n, b, c)),
+  fc.tuple(pick, pick, fc.boolean()).map(([n, b, c]) => new MoveParagraphs(n, b, c)),
   fc.tuple(pick, fc.constantFrom("MIT", "ACM", "NTU")).map(([n, v]) => new SetField(n, v)),
   fc.constant(new UndoRename()),
   fc.constant(new UndoRename()),
@@ -689,6 +750,12 @@ const sorted = (ids: Iterable<string>): string[] => [...ids].sort();
 
 async function verify(m: Model, real: Real, after: string): Promise<void> {
   const where = `after ${after}`;
+  for (const note of m.paragraphNotes()) {
+    const p = note.paragraphs!;
+    // which tag a paragraph carries is judged only while that tag lives; its words always
+    const carried = m.tags.get(p.tagId)!.deleted ? null : [p.tagId];
+    await checkKept(note.id, { typed: p.marks, tasks: new Map(), tags: new Map(p.tagged.map((mark) => [mark, carried])) }, where);
+  }
   // replaying the structure log's tag applications and removals gives the tags the notes carry now (causal-stamps S2)
   expect(await workspaceTagProblems(real.ws), `${where}: structure_log replay`).toEqual([]);
   const rows = await realTags(real.ws);

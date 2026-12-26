@@ -302,8 +302,11 @@ SCREENS.push(
 
 async function openTasks(h) {
   await open(h, "?view=tasks");
-  // A phone remembers its last tab, and the 日記 screen before this one leaves it on 日記: go to the day's calendar.
-  if (h.phone) { await click(h.page.getByRole("tab", { name: "一天", exact: true }), "一天"); await settle(h, 500); }
+  // A phone remembers its last tab and 天｜週｜月, and the 日記 screen before this one leaves it on 日記: go to the day.
+  if (h.phone) {
+    await click(h.page.getByRole("tab", { name: "行事曆", exact: true }), "行事曆");
+    await click(h.page.getByRole("radio", { name: "天", exact: true }), "天"); await settle(h, 500);
+  }
 }
 
 function phoneOnly(h) { if (!h.phone) skip("只有手機版面有底部導覽列"); }

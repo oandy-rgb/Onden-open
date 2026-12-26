@@ -443,7 +443,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     const deviceNode = (await q<{ peer_node: string }>(`SELECT peer_node FROM sync_peers WHERE workspace_id = $1 AND peer_role = 'device' AND credential_hash = $2`,
       [ws, createHash("sha256").update(got.credential).digest("hex")])).rows[0]!.peer_node;
     const have = await readHave(ws);
-    const pages = await readChangeBundle(actor, ws, have);
+    const pages = await readChangeBundle(actor, ws, have, { realign: [], to: null, before: null });
     o.peerHave = JSON.stringify(have);
     o.peerPages = JSON.stringify(pages.map((p) => ({ ...p, sender: deviceNode })));
     await seedQ(`UPDATE sync_peers SET served_cut = 1, joined_cut = 1, joined_from = $3, credential_used_at = now() WHERE workspace_id = $1 AND peer_role = 'device' AND peer_node = $2`,

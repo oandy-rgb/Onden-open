@@ -559,7 +559,9 @@ async function settleNoteCards(request: { method: string; path: string; body: st
   const judged = getRecoveryWrites().filter((write) => write.path === path).map((write) => ({ write, fate: cardFate(write, sent) }));
   // After judging: the cards were judged on the bases they had when this save was made.
   const answered = (answer as { markdown?: unknown } | null)?.markdown;
-  if (typeof answered === "string") rememberTextHeld(path, answered);
+  // The server holds what it answered with, and what a save that changed its base sent: it took that change, also
+  // when it answers with another text (merged with another device's), and a save typed on it goes with it as base.
+  rememberTextHeld(path, [answered, sent.markdown !== sent.base ? sent.markdown : undefined]);
   const partly = judged.flatMap(({ write, fate }) => fate === "partly" && write.idemKey && !partlyInNote(write) ? [write.idemKey] : []);
   if (partly.length) {
     setPref(PREFS.partlyCards, JSON.stringify([...partlyKeys(), ...partly].slice(-PARTLY_KEPT)));
@@ -578,19 +580,20 @@ async function settleNoteCards(request: { method: string; path: string; body: st
  *  on that text is then sent with the refused one's base again, as before). */
 const HELD_KEPT = 50;
 
-/** Whether the server has had the text of this refused request: it answered a later save of this device with exactly
- *  that text. A card stays for its own reasons (cardFate.ts: a card too many beats one too few); this is the
+/** Whether the server has had the text of this refused request: a later save of this device that it accepted sent
+ *  exactly that text as a change, or was answered with it. A card stays for its own reasons (cardFate.ts: a card too many beats one too few); this is the
  *  other question, what a save made on that text goes with (withUnrefusedBase). Kept across reloads, by request key. */
 function textHeld(idemKey: string | null | undefined): boolean {
   return !!idemKey && keysIn(PREFS.heldCardTexts).includes(idemKey);
 }
 
-/** The server answered a note save with `markdown`: every refused request of that note holding the same text is one
- *  whose text the server has. What a save sent is not that: one whose base is its own text changes nothing. */
-function rememberTextHeld(path: string, markdown: string): void {
+/** The server has `texts` of a note (settleNoteCards says which): every refused request of that note holding one of
+ *  them is one whose text the server has. What a save sent is not among them when its base is that same text: it
+ *  changes nothing on the server. */
+function rememberTextHeld(path: string, texts: readonly unknown[]): void {
   const kept = keysIn(PREFS.heldCardTexts);
   const now = refusedSavesOf("PATCH", path).flatMap(({ idemKey, body }) =>
-    idemKey && !kept.includes(idemKey) && parseFields(body)?.markdown === markdown ? [idemKey] : []);
+    idemKey && !kept.includes(idemKey) && texts.some((text) => typeof text === "string" && parseFields(body)?.markdown === text) ? [idemKey] : []);
   if (now.length) setPref(PREFS.heldCardTexts, JSON.stringify([...kept, ...now].slice(-HELD_KEPT)));
 }
 
@@ -637,14 +640,26 @@ function withUnrefusedBase<R extends { method: string; path: string; body: strin
   let base = fields[merged.base] as string;
   // Only a save handed over before this one can be what its base was typed on; a request this page is making is stamped
   // here if it is not yet. A stored row (`idem_key`) that says no hand-over was queued by an older build, which may have
-  // run after a newer one (a deploy rolled back): a dated record counts for it when it is ahead of it in the queue.
+  // run after a newer one (a deploy rolled back): between such a row and another record the queue says which came first,
+  // the one thing both builds write. A record that keeps no place (a refusal without words, a save refused before it had
+  // a row) has its hand-over for one: a new row's place is that same clock (localDbWorker queuedAt).
   const record = request as SaveRecord & { idemKey?: string | null; idem_key?: string | null; made_at?: number | null };
-  const queuedBefore = (madeAt?: number | null) => madeAt != null && record.made_at != null && madeAt < record.made_at;
   const own = "idem_key" in record ? handOf(record) ?? saveStampOf(record.idem_key) : handedAt(record.idemKey, handOf(record));
-  const earlier = refusedSavesOf(request.method, request.path).reverse().filter((write) => {
+  // This save's text, and the texts typed on it.
+  const typedOnThis = new Set([fields[merged.value]]);
+  const earlier = refusedSavesOf(request.method, request.path).filter((write) => {
     const at = handOf(write);
-    return at === undefined || (own === undefined ? queuedBefore(write.made_at) : at < own);
-  });
+    if (at !== undefined && own !== undefined) return at < own;
+    const place = write.made_at ?? at;
+    const ahead = place === undefined || record.made_at == null ? undefined : place < record.made_at;
+    if (at !== undefined) return ahead === true;
+    // An older build put a row it wrote late behind saves made after it: such a refusal still counts, unless it was
+    // typed on this save.
+    const refused = ahead === false ? parseFields(write.body) : null;
+    if (!refused || !typedOnThis.has(refused[merged.base])) return true;
+    typedOnThis.add(refused[merged.value]);
+    return false;
+  }).reverse();
   // Each refused save that leads somewhere: its text, and the base it was typed on.
   const steps = earlier.flatMap((write) => {
     const refused = textHeld(write.idemKey) ? null : parseFields(write.body);

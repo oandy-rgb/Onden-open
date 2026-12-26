@@ -9,12 +9,12 @@
 //   rescuesOfDeadNotes(workspaceId, notes?) → NoteRescue[]   reads only; the notes of which this node holds a generation deleted for good (dbRows.ts deadNotesHere:
 //                                                             gone, or made again under the same id, as a day note opened again) that have a rescue, or only
 //                                                             `notes`. Order: the latest delete first.
-//   setAsideRescue(actor, workspaceId, note, only?) → number  inside a write's transaction (mutate): sets writes of the note's rescue aside in one event with this
+//   setAsideRescue(actor, workspaceId, note, only) → number  inside a write's transaction (mutate): sets writes of the note's rescue aside in one event with this
 //                                                             transaction's stamp, and clears what it ended here. Without `only`: every write, its hanging
 //                                                             rows' included; with it: the note's own writes (title, text…) it says yes to, and nothing else
 //                                                             (the core's `dismiss` of exactly those cells: putRescueBack). 0: nothing chosen is in the rescue
 //                                                             (nothing is written).
-// Example: const [r] = await rescuesOfDeadNotes(ws, [id]); await setAsideRescue(actor, ws, id);
+// Example: const [r] = await rescuesOfDeadNotes(ws, [id]); await setAsideRescue(actor, ws, id, null);   // only null: every write of it
 
 import type { ActorCtx } from "../../types.js";
 import { requirePerson } from "../authority.js";
@@ -77,7 +77,7 @@ export async function rescuesOfDeadNotes(workspaceId: string, notes?: readonly s
   return out;
 }
 
-export async function setAsideRescue(actor: ActorCtx, workspaceId: string, note: string, only?: (x: FieldCell) => boolean): Promise<number> {
+export async function setAsideRescue(actor: ActorCtx, workspaceId: string, note: string, only: ((x: FieldCell) => boolean) | null): Promise<number> {
   // what it sets aside nothing brings back: a person's act, never a temporary session's (its caller's authority is irreversible too)
   requirePerson(actor, "set aside another device's later changes");
   const [r] = await rescuesOfDeadNotes(workspaceId, [note]);

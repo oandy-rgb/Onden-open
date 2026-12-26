@@ -86,13 +86,13 @@ export default function InfoTagsTab({ node, canEdit, onOpen, onAttrUpsert = prop
     const sameTag = near.get(tag.id);
     return sameTag && sameTag.latest.length > 0 ? (
       <div className="info-tag-near">
-        <h3 className="info-tag-near-title">{t("Notes with this tag")}</h3>
+        <h3 className="info-tag-near-title phone-small-label">{t("Notes with this tag")}</h3>
         <ul>
           {sameTag.latest.map((other) => (
             <li key={other.id}>
               <Pressable type="button" className="info-tag-near-note tap-target" onClick={() => onOpen(other.id)}>
-                <span className="info-tag-near-name">{displayTitle(other.title)}</span>
-                <span className="info-tag-muted">{agoLabel(other.updated_at)}</span>
+                <span className="info-tag-near-name phone-list-text">{displayTitle(other.title)}</span>
+                <span className="info-tag-muted phone-small-label">{agoLabel(other.updated_at)}</span>
               </Pressable>
             </li>
           ))}

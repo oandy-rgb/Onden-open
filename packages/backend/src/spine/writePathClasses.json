@@ -801,6 +801,11 @@
    "seen": "partial",
    "notSeen": "the sweep's request changes nothing in its world: the note has no conflict (answers kept: 0); keeping writes NODE_VERSION_CHOSEN and stamps (services/noteConflicts.ts)"
   },
+  "POST /api/sync/conflicts/:id/resolve": {
+   "class": "event+stamp",
+   "seen": "partial",
+   "notSeen": "the sweep's request changes nothing in its world: the note has no conflict (answers resolved: false); choosing writes NODE_VERSION_CHOSEN, then an ordinary save (services/noteConflicts.ts)"
+  },
   "POST /api/sync/drawings": {
    "class": "none",
    "seen": "derived",
@@ -1763,6 +1768,12 @@
    "seen": "static",
    "note": "build time only (prepareSnapshot): turns the stamps the build wrote into genesis stamps and restarts the clock, so the packaged database ships no node's stamps; rewrites stamp rows, writes no event",
    "notRun": "a build or first-open step on a packaged database copy: run in the test world it would replace this node's id and stamps, which every other run measures against"
+  },
+  "withIdSeed": {
+   "class": "none",
+   "seen": "static",
+   "note": "says which seed the ids made during one logged request come from (services/madeIds.ts), so that a replay makes the same ones; the request it runs is classed by its own route; writes nothing itself",
+   "notRun": "it runs the browser worker's own request loop; browserJournalReplayIds.integration.test.ts runs the function"
   },
   "q": {
    "class": "stamp-only",

@@ -451,6 +451,10 @@
       "tier": "block",
       "reason": "執行映像要有的套件（建置／部署錯誤）"
     },
+    "packages/backend/src/test/guards/schemaFunctions.guard.test.ts": {
+      "tier": "block",
+      "reason": "全新安裝的函式和 migration 相同、中途失敗不留半套（migration／資料形狀）"
+    },
     "packages/backend/src/test/guards/scopedSyncSlug.guard.test.ts": {
       "tier": "block",
       "reason": "有範圍的同步識別（同步／可讀集合）"
@@ -830,6 +834,10 @@
     "packages/frontend/src/test/guards/paragraph-tools.guard.test.ts": {
       "tier": "must-fix",
       "reason": "段落工具單一清單：重複程式"
+    },
+    "packages/frontend/src/test/guards/phoneScreens.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "手機字級檢查的畫面清單：版面基準"
     },
     "packages/frontend/src/test/guards/prOpenGate.guard.test.ts": {
       "tier": "block",

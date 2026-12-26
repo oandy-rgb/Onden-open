@@ -407,7 +407,7 @@ function ReviewSession({ online, onClose, onOpenNode, onGraded, scope = ALL, sco
         {cards !== null && remaining > 0 && (
           <span className="review-count">{t("{n} left", { n: remaining })}</span>
         )}
-        {onOpenStatus && <Button type="button" variant="ghost" size="sm" className="review-status-link" onClick={onOpenStatus}>{t("Review status")}</Button>}
+        {onOpenStatus && <Button type="button" variant="ghost" size="sm" className="review-status-link phone-control-text" onClick={onOpenStatus}>{t("Review status")}</Button>}
       </PanelHeader>
       {scopePicker}
       {rootId && !membershipGated && (

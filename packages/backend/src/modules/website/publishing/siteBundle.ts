@@ -42,7 +42,7 @@ import type { Readable } from "node:stream";
 import { pacedArchive, produceArchive } from "../../../services/archiveStream.js";
 
 /** Bump when the files a copy holds change shape, so copies made by older code are rebuilt. */
-const BUNDLE_FORMAT = 2;
+const BUNDLE_FORMAT = 3;
 /** Newest copies kept: the current one and the one a download may still be reading. */
 const KEEP = 2;
 const ABANDONED_TMP_MS = 60 * 60_000;

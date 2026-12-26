@@ -185,7 +185,7 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
       const revoked = await addedDevice("removed");
       await q(`UPDATE sync_peers SET revoked_at = now() WHERE peer_node = $1`, [revoked.node]);
       const agent = (await q<{ id: string }>(`INSERT INTO actors (workspace_id, name, type) VALUES ($1, 'An AI', 'agent') RETURNING id::text`, [ownWorkspace])).rows[0]!.id;
-      const token = (await createToken(agent, { access: "write" })).plaintext;
+      const token = (await createToken(agent, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).plaintext;
       const session = (await openTemporarySession(w.owner.ctx, ownWorkspace, { spaces: [{ spaceId: w.spaceA, permission: "edit" }] }, await ticketWithoutEvidence(w.owner.ctx, "open_session"))).credential;
       const pending = await askToPair("pending");
       const credentials: Record<string, Who> = {
@@ -295,6 +295,34 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
       expect([sixth.status, sixth.json.error]).toEqual([409, "peer_requests_full"]);
       expect(await pairingState()).toEqual(before);
       expect((await call("/api/peer/pair/request", nobody, { method: "POST", body: { node: randomUUID(), kind: "desktop", name: "other address", secretHash: sha256("x") }, headers: { "x-real-ip": "100.64.0.10" } })).status).toBe(200);
+    });
+
+    it("behind one proxy address a stranger's two requests leave the owner's device the third place", async () => {
+      const proxy = { "x-real-ip": "203.0.113.7" };
+      await askToPair("stranger one", proxy); await askToPair("stranger two", proxy);
+      await askToPair("the owner's computer", proxy);
+    });
+
+    it("a device asking again replaces its own waiting request, and does not use up a second place", async () => {
+      const at = { "x-real-ip": "100.64.0.30" };
+      const node = randomUUID();
+      const first = await askToPair("筆電", at, node);
+      await askToPair("筆電", at, node);
+      const again = await askToPair("筆電", at, node);
+      expect((await call(`/api/peer/pair/${first.requestId}`, owner())).json.error).toBe("peer_request_expired");
+      expect((await call(`/api/peer/pair/${again.requestId}`, owner())).status).toBe(200);
+      // the two other places are still free
+      await askToPair("另一台", at);
+      expect((await call(`/api/peer/pair/${again.requestId}`, owner())).status).toBe(200);
+      await askToPair("手機那台", { "x-real-ip": "100.64.0.31" });
+    });
+
+    it("with every place taken, a device whose own request holds one can still ask again", async () => {
+      const at = { "x-real-ip": "100.64.0.40" };
+      const node = randomUUID();
+      await askToPair("筆電", at, node);
+      await askToPair("stranger one", { "x-real-ip": "100.64.0.41" }); await askToPair("stranger two", { "x-real-ip": "100.64.0.42" });
+      await askToPair("筆電", at, node);
     });
 
     it("a node id this centre knows already (an origin another node brought, or this centre's own id from before a restore) is refused (peer_node_known); nothing is written", async () => {
@@ -799,7 +827,7 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
       await mediaFiles().write(mine, PNG("held"));
       const bytes = PNG("sent");
       const agent = (await q<{ id: string }>(`INSERT INTO actors (workspace_id, name, type) VALUES ($1, 'An AI', 'agent') RETURNING id::text`, [ownWorkspace])).rows[0]!.id;
-      const token = (await createToken(agent, { access: "write" })).plaintext;
+      const token = (await createToken(agent, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).plaintext;
       const member = await newPerson(ownWorkspace, "Member"); // a person of this workspace, signed in; gone again below
       for (const [who, cred] of [["nobody", nobody], ["the owner", owner()], ["a member", { cookie: member.ext }], ["an AI token", { bearer: token }]] as const) {
         const asked = [

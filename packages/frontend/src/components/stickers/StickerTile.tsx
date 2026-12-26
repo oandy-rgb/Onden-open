@@ -1,16 +1,17 @@
 // One sticker in the panel's grid: its thumbnail and name, and the gestures on it — a tap places it (or, in 「選取」, picks it), a long press (touch) or
 // a right click (mouse) opens its menu, and a mouse can drag it onto the page (a phone's sheet covers half the page, so touch has no drag).
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Check, Image as ImageIcon, Star, Type } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Check, Image as ImageIcon, Star } from "lucide-react";
 import type { Sticker } from "@onden/contract";
-import { decodeSticker } from "@onden/markdown/ink";
-import { pressedOnScreen, stickerThumbUrl } from "../../lib/ink";
+import { decodeSticker, stickerArtOf } from "@onden/markdown/ink";
+import { pressedOnScreen, stickerPictureSrc } from "../../lib/ink";
+import { StickerArtView } from "../page";
 import { capturePointer, DRAG_SLOP_PX } from "../../lib/pointerDrag";
 import { HOLD_MS, HOLD_SLOP } from "../../lib/touchHold";
 import { useAppSchemeMode } from "../../hooks/useAppSchemeMode";
 import { stickerLabel } from "../../lib/stickerPanelModel";
 import { classNames } from "../../lib/utils";
-import { Img, Pressable } from "../ui";
+import { Pressable } from "../ui";
 import "./StickerTile.css";
 
 export type ClientPoint = { x: number; y: number };
@@ -36,8 +37,11 @@ type Props = {
 
 export default function StickerTile({ sticker, blocked, picking, picked, draggable, tapMenu, onTap, onMenu, onDrop, onDragging }: Props) {
   const dark = useAppSchemeMode() === "dark";
-  const thumb = stickerThumbUrl(sticker.content, dark);
-  const textOnly = !thumb && (decodeSticker(sticker.content)?.images.length ?? 0) === 0;
+  // What it will look like placed: its lines and the pictures this device has; a picture that is not here is a grey box.
+  const art = useMemo(() => {
+    const content = decodeSticker(sticker.content);
+    return content && stickerArtOf(content, (picture) => stickerPictureSrc(picture))?.art;
+  }, [sticker.content]);
   const label = stickerLabel(sticker);
   const press = useRef<{ x: number; y: number; touch: boolean; timer: ReturnType<typeof setTimeout> | null; held: boolean; dragged: boolean } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -95,7 +99,7 @@ export default function StickerTile({ sticker, blocked, picking, picked, draggab
       }}
     >
       <span className="sticker-tile-art">
-        {thumb ? <Img src={thumb} alt="" loading="eager" draggable={false} /> : textOnly ? <Type size={24} aria-hidden="true" /> : <ImageIcon size={24} aria-hidden="true" />}
+        {art ? <StickerArtView art={art} dark={dark} /> : <span className="sticker-tile-missing"><ImageIcon size={24} aria-hidden="true" /></span>}
       </span>
       <span className="sticker-tile-name">{label}</span>
       {sticker.favourite && <Star className="sticker-tile-star" size={12} aria-hidden="true" />}

@@ -173,8 +173,8 @@ export default function OverviewEditorHost({ paneNode, onOpenWikilink, onCreateF
       onOpenWikilink={onOpenWikilink}
       onCreateFirst={onCreateFirst}
       onSelectNode={paneNode && onFollowLink ? onFollowLink : setSelectedId}
-      extractTags={allTags ?? NO_TAGS}
-      onExtract={nodeMutations.extractToEntity}
+      allTags={allTags ?? NO_TAGS}
+      onCreateNote={nodeMutations.createLinkedNote}
       onRefresh={() => void dataSync.refresh()}
       attrClassTags={attrClassTags}
       onAttrSet={node

@@ -2,7 +2,7 @@
 // offline queue carries, recorded targets preferred over decoding, and the
 // stored form round-tripping (rows from before targets were recorded decode).
 import { describe, it, expect } from "vitest";
-import { writeTargets, targetIds, targetsEntity, parseStoredTargets, type WriteTarget } from "../lib/pendingWriteTargets";
+import { writeTargets, targetIds, targetsEntity, parseStoredTargets, queuedTaskIds, type WriteTarget } from "../lib/pendingWriteTargets";
 
 const N = "00000000-0000-4000-8000-000000000001";
 const M = "00000000-0000-4000-8000-000000000002";
@@ -74,6 +74,54 @@ describe("reading targets", () => {
     expect(parseStoredTargets(JSON.stringify(targets))).toEqual(targets);
     expect(parseStoredTargets(JSON.stringify([]))).toEqual([]);
     for (const raw of [null, undefined, "", "{", "{}", JSON.stringify([{ kind: "file", id: "x" }]), JSON.stringify([{ kind: "node" }])]) {
+      expect(parseStoredTargets(raw)).toBeUndefined();
+    }
+  });
+});
+
+describe("what a queued write does not act on", () => {
+  it.each<[string, string, string, string | null, WriteTarget[]]>([
+    ["a path under another root", "PATCH", `/other/nodes/${N}`, body({}), []],
+    ["a relative path", "PATCH", `x/api/nodes/${N}`, body({}), []],
+    ["a bad escape in a part", "PUT", `/api/nodes/${N}/attributes/%E0%A4%A`, body({}), []],
+    ["a feed save that names no note", "POST", "/api/rss/items/a1/save", body({}), []],
+    ["another feed item call naming a note", "POST", "/api/rss/items/a1/read", body({ node_id: N }), []],
+    ["another feed path ending in save", "POST", "/api/rss/feeds/a1/save", body({ node_id: N }), []],
+    ["a change on the whole collection", "PATCH", "/api/nodes", body({ id: N }), []],
+    ["a note create whose body mentions `into`", "POST", "/api/nodes", body({ id: N, into: { note_id: M } }), [{ kind: "node", id: N }]],
+    ["a task put into an unnamed note", "POST", "/api/tasks", body({ id: "t1", into: { note_id: "" } }), [{ kind: "task", id: "t1" }]],
+    ["a task put into a non-id note", "POST", "/api/tasks", body({ id: "t1", into: { note_id: 5 } }), [{ kind: "task", id: "t1" }]],
+    ["an empty id", "POST", "/api/nodes", body({ id: "" }), []],
+    ["a number id", "POST", "/api/nodes", body({ id: 5 }), []],
+    ["a task change naming a new id", "PATCH", `/api/nodes/${N}/tasks`, body({ id: "t1" }), [{ kind: "node", id: N, part: "tasks" }]],
+    ["a task create with no id", "POST", `/api/nodes/${N}/tasks`, body({}), [{ kind: "node", id: N, part: "tasks" }]],
+    ["a tasks path that is not a note's", "POST", "/api/edges/e1/tasks", body({ id: "t1" }), [{ kind: "edge", id: "e1", part: "tasks" }]],
+  ])("%s", (_name, method, path, requestBody, expected) => {
+    expect(writeTargets({ method, path, body: requestBody })).toEqual(expected);
+  });
+
+  it("only edits of existing tasks count as queued task edits", () => {
+    expect(queuedTaskIds([
+      { method: "PATCH", path: "/api/tasks/t1", body: body({ status: "done" }) },
+      { method: "DELETE", path: "/api/tasks/t2", body: null },
+      { method: "POST", path: "/api/tasks", body: body({ id: "t3" }) },
+      { method: "PATCH", path: `/api/nodes/${N}`, body: body({ title: "x" }) },
+    ])).toEqual(["t1"]);
+  });
+
+  it("a duplicate acts on the copy itself and on a part of the original", () => {
+    const duplicate = { method: "POST", path: `/api/nodes/${N}/duplicate`, body: body({ id: M }) };
+    expect(targetsEntity(duplicate, "node", M)).toBe(true);
+    expect(targetsEntity(duplicate, "node", N)).toBe(false);
+  });
+
+  it("the same id under another kind is another thing", () => {
+    expect(targetsEntity({ method: "DELETE", path: `/api/boards/${N}`, body: null }, "node", N)).toBe(false);
+  });
+
+  it("stored targets that are not all targets are decoded again from the request", () => {
+    for (const raw of ["[null]", "[5]", JSON.stringify([{ kind: "node", id: "x", part: 5 }]),
+      JSON.stringify([{ kind: "node", id: "x" }, { kind: "node" }])]) {
       expect(parseStoredTargets(raw)).toBeUndefined();
     }
   });

@@ -7,7 +7,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 // A task line's box in the editor is its TASK's (docs/architecture/proposals/own-node-transport-2026-11-22.md §2.14, 甲): it shows the task's
 // status whatever character the text holds, and a press writes the task (the queued task write), not the text.
 const taskDone = vi.fn<(taskId: string, done: boolean) => void>();
-vi.mock("../lib/embedTasks", () => ({ setEmbeddedTaskDone: (taskId: string, done: boolean) => taskDone(taskId, done) }));
+vi.mock("../lib/embedTasks", () => ({ setLineTaskDone: (taskId: string, done: boolean) => taskDone(taskId, done) }));
 
 const { editorCheckboxes, lineTasks } = await import("../lib/editorCheckboxes");
 const { editorAnchorsField, setEditorAnchors } = await import("../lib/editorAnchors");

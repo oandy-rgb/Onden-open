@@ -86,7 +86,7 @@ describe.skipIf(!isTestDatabase())("spaces before inviting a second person", () 
     await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1,$2,'edit')`, [defaultSpace, agent.id]);
     // The owner issued it and is in none of these spaces but the shared one:
     // the token's reach is the agent's membership, not the issuer's.
-    const issued = await createToken(agent.id, { access: "write", issuedBy: owner.id });
+    const issued = await createToken(agent.id, { access: "write", issuedBy: owner.id, allowedTools: null, expiresAt: null, sessionId: null });
     const bearer = (await resolveBearerActor(issued.plaintext, ws))!;
     expect(await canReadNode(bearer, sharedNote)).toBe(true);
     expect(await canReadNode(bearer, labNote)).toBe(true);
@@ -96,12 +96,12 @@ describe.skipIf(!isTestDatabase())("spaces before inviting a second person", () 
     expect(writable).not.toContain(lab);
     expect(writable).not.toContain(closed);
     // A read token never writes, even where its agent edits.
-    const readOnly = (await resolveBearerActor((await createToken(agent.id, { access: "read", issuedBy: owner.id })).plaintext, ws))!;
+    const readOnly = (await resolveBearerActor((await createToken(agent.id, { access: "read", issuedBy: owner.id, allowedTools: null, expiresAt: null, sessionId: null })).plaintext, ws))!;
     expect(await canReadNode(readOnly, sharedNote)).toBe(true);
     expect(await writableSpaceIds(readOnly)).toEqual([]);
     // An agent in no space: its token reaches nothing.
     const loner = await insertActor("Loner", "agent");
-    const none = (await resolveBearerActor((await createToken(loner.id, { access: "write", issuedBy: owner.id })).plaintext, ws))!;
+    const none = (await resolveBearerActor((await createToken(loner.id, { access: "write", issuedBy: owner.id, allowedTools: null, expiresAt: null, sessionId: null })).plaintext, ws))!;
     expect(await canReadNode(none, sharedNote)).toBe(false);
     expect(await writableSpaceIds(none)).toEqual([]);
   });
@@ -119,15 +119,15 @@ describe.skipIf(!isTestDatabase())("spaces before inviting a second person", () 
 
   it("a new top-level note: personal space for a person, a named space for a token", async () => {
     const personal = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE owner_actor_id = $1 AND kind = 'personal'`, [member.id])).rows[0]!.id;
-    expect(await newNoteSpace(member, ws)).toBe(personal);
+    expect(await newNoteSpace(member, ws, { parentId: null, spaceId: null })).toBe(personal);
     // A token that may write two spaces must name one — no fallback into 共用.
     await makeSpace(ws, `First ${randomUUID()}`, [{ id: agent.id, permission: "edit" }, { id: owner.id, permission: "edit" }]);
     const second = await makeSpace(ws, `Second ${randomUUID()}`, [{ id: agent.id, permission: "edit" }, { id: owner.id, permission: "edit" }]);
-    const bearer = (await resolveBearerActor((await createToken(agent.id, { access: "write", issuedBy: owner.id })).plaintext, ws))!;
-    await expect(newNoteSpace(bearer, ws)).rejects.toThrow(/name the space/);
-    expect(await newNoteSpace(bearer, ws, { spaceId: second })).toBe(second);
+    const bearer = (await resolveBearerActor((await createToken(agent.id, { access: "write", issuedBy: owner.id, allowedTools: null, expiresAt: null, sessionId: null })).plaintext, ws))!;
+    await expect(newNoteSpace(bearer, ws, { parentId: null, spaceId: null })).rejects.toThrow(/name the space/);
+    expect(await newNoteSpace(bearer, ws, { spaceId: second, parentId: null })).toBe(second);
     // A space it cannot write is refused even when named.
-    await expect(newNoteSpace(member, ws, { spaceId: defaultSpace })).rejects.toThrow();
+    await expect(newNoteSpace(member, ws, { spaceId: defaultSpace, parentId: null })).rejects.toThrow();
   });
 
   const membershipEpoch = async () =>

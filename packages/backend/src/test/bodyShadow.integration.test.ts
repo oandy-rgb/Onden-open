@@ -150,9 +150,13 @@ describe.skipIf(!isTestDatabase())("why a merge cannot be compared, one code eac
       expect(mergedText).not.toBe(after);
       expect((await replayed(onPath)).outcome).toBe("computed");
 
-      // a moved paragraph: the paragraph merge does not answer, so people would get the lines' merge
+      // a paragraph one side moved is carried; where both moved one, people would get the lines' merge, and that answer is the one recorded
       const moved = await merged(world, BASE, BASE.replace("charlie", "CHARLIE"), "bravo two\n\nalpha one\n\ncharlie three");
-      expect(await replayed(moved)).toMatchObject({ outcome: "by_lines", same: null, yi_hash: null });
+      expect(await replayed(moved)).toMatchObject({ outcome: "computed" });
+      const crossed = await merged(world, BASE, "charlie three\n\nalpha one\n\nbravo two", "bravo two\n\nalpha one\n\ncharlie three");
+      const byLines = await replayed(crossed);
+      expect(byLines).toMatchObject({ outcome: "by_lines" });
+      expect(byLines.yi_hash).toMatch(/^[0-9a-f]{64}$/);
 
       // the merge stores nothing only when the note's history already holds the text sent (else that text is kept as a version: nodeUpdate.ts)
       const same = await newNote(world, BASE);

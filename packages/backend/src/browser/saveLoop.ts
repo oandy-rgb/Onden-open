@@ -78,6 +78,12 @@ export function memoryIsStored(state: BridgeSaveState): boolean {
   return state.store !== "none" && !state.failed && !state.unsaved;
 }
 
+/** Whether a screen may say that what was just taken in (a restore, a device file) is done: it is stored, or this is a temporary session, which is meant to keep
+ *  nothing and says so itself. A browser that merely has nowhere to keep anything is not excused. The one rule for both (worker.ts joinFile, restoreKept.ts). */
+export function mayBeSaidDone(state: BridgeSaveState, temporary: boolean): boolean {
+  return temporary || memoryIsStored(state);
+}
+
 /** The worker's runner for background jobs (backgroundJobs.ts useJobRunner): each job through the one queue, and its writes counted like a request's
  *  (`afterJob`), so they are saved shortly after and a page closed meanwhile saves them on its way out. Without the count a job's write (the dispatcher, recurring
  *  tasks, an exchange with the owner's server) waited for the next request to be noticed, and a page closed first found nothing unsaved.

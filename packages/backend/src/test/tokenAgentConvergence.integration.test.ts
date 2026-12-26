@@ -72,7 +72,7 @@ describe.skipIf(!isTestDb)("W35 token and agent tool convergence (DB)", () => {
     const agent = await persistActor(WS, { id: "", name: `Agent ${stamp()}`, role: "editor", type: "agent" });
     await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit'), ($1, $3, 'edit')`,
       [space, issuer.id, agent.id]);
-    const token = await createToken(agent.id, { issuedBy: issuer.id });
+    const token = await createToken(agent.id, { issuedBy: issuer.id, allowedTools: null, expiresAt: null, sessionId: null });
     return { issuer, agent, token };
   }
 
@@ -110,7 +110,7 @@ describe.skipIf(!isTestDb)("W35 token and agent tool convergence (DB)", () => {
     it("leave a token 098 never attributed (NULL issuer, never removed) on its agent's own reach", async () => {
       const agent = await persistActor(WS, { id: "", name: `Legacy ${stamp()}`, role: "editor", type: "agent" });
       await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit')`, [space, agent.id]);
-      const token = await createToken(agent.id, { access: "read" });
+      const token = await createToken(agent.id, { access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
       const actor = await resolveCurrentActor({ id: agent.id, tokenScope: { tokenId: token.id } }, WS);
       expect(actor.tokenScope?.issuedBy ?? null).toBeNull();
       expect((await spaceAccess(actor, space))?.read).toBe(true);
@@ -218,7 +218,7 @@ describe.skipIf(!isTestDb)("W35 token and agent tool convergence (DB)", () => {
   describe("(d) a token's tool surface", () => {
     async function scopedBearer(allowedTools: string[] | null) {
       const agent = await persistActor(WS, { id: "", name: `Tools ${stamp()}`, role: "editor", type: "agent" });
-      const token = await createToken(agent.id, { allowedTools, issuedBy: owner.id });
+      const token = await createToken(agent.id, { allowedTools, issuedBy: owner.id, expiresAt: null, sessionId: null });
       return { agent, token, actor: (await resolveBearerActor(token.plaintext, WS))! };
     }
     const rpc = async (actor: ActorCtx, body: unknown) => {
@@ -254,7 +254,7 @@ describe.skipIf(!isTestDb)("W35 token and agent tool convergence (DB)", () => {
       setRateLimiter({ check: async (key) => { keys.push(key); }, reset: async () => {} });
       try {
         const { agent, actor } = await scopedBearer(null);
-        const second = await createToken(agent.id, { issuedBy: owner.id });
+        const second = await createToken(agent.id, { issuedBy: owner.id, allowedTools: null, expiresAt: null, sessionId: null });
         const other = (await resolveBearerActor(second.plaintext, WS))!;
         await callTool("searchNodes", { query: "w35" }, { actor, workspaceId: WS });
         await callTool("searchNodes", { query: "w35" }, { actor: other, workspaceId: WS });

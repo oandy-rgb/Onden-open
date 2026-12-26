@@ -1,11 +1,11 @@
-// Sets the backend budgets of bench-budgets.json from two bench-results.json files of the public CI runner
+// Sets the time budgets of bench-budgets.json from two bench-results.json files of the public CI runner
 // (Actions → CI → Run workflow with extended=bench, run twice; each run keeps bench-results.json as an artifact).
 //
 //   node scripts/bench/calibrate.mjs <first bench-results.json> <second bench-results.json> [--dry-run]
 //
-// For every backend.* and backend.pglite.* metric: mainMedian = the larger of the two medians, median = mainMedian x 1.3
+// For every backend.*, backend.pglite.* and (when both runs measured the frontend) frontend.* metric: mainMedian = the larger of the two medians, median = mainMedian x 1.3
 // or mainMedian + MIN_HEADROOM_MS, whichever is larger, rounded up (budgetFor). Postgres ones go to `budgets`, PGlite ones to `pgliteBudgets`; the names it set leave
-// `uncalibrated`. frontend.* and bundle.* are not touched. A budget whose limit is a product boundary, not a multiple of
+// `uncalibrated` and `notTightened`. bundle.* is not touched (its size is the same on every machine). A budget whose limit is a product boundary, not a multiple of
 // main, keeps its median (FIXED_LIMITS) and only gets its mainMedian. Refuses results not measured on a GitHub ubuntu-24.04
 // runner, or without both drivers: the budgets are for that machine (docs/performance-budgets.md).
 // A median or mainMedian that goes UP is written and listed: `npm run ratchet:check` refuses it unless the owner allows it
@@ -34,8 +34,6 @@ export function budgetFor(mainMedian) {
   return roundUpBudget(Math.max(mainMedian * FACTOR, mainMedian + MIN_HEADROOM_MS));
 }
 
-const isBackend = (name) => name.startsWith("backend.");
-
 /** The new bench-budgets.json and what changed; throws when the two files cannot set budgets. Pure: no file access. */
 export function calibrate(budgetsFile, first, second) {
   for (const [label, r] of [["first", first], ["second", second]]) {
@@ -48,7 +46,10 @@ export function calibrate(budgetsFile, first, second) {
   next.budgets ??= {};
   next.pgliteBudgets ??= {};
   const changes = [];
-  const names = [...new Set([...Object.keys(first.metrics ?? {}), ...Object.keys(second.metrics ?? {})])].filter(isBackend).sort();
+  // A run of the backend alone keeps no frontend numbers of this machine, so the frontend is set only when both measured it.
+  const groups = [first, second].every((r) => r.meta?.parts?.includes("frontend")) ? ["backend.", "frontend."] : ["backend."];
+  const names = [...new Set([...Object.keys(first.metrics ?? {}), ...Object.keys(second.metrics ?? {})])]
+    .filter((name) => groups.some((prefix) => name.startsWith(prefix))).sort();
   for (const name of names) {
     const a = first.metrics?.[name], b = second.metrics?.[name];
     if (!a || !b) throw new Error(`${name} is in only one of the two files; measure the same set twice`);
@@ -61,11 +62,12 @@ export function calibrate(budgetsFile, first, second) {
     const median = FIXED_LIMITS[name] ?? budgetFor(mainMedian);
     group[name] = { unit: a.unit, median, mainMedian };
     if (next.uncalibrated) delete next.uncalibrated[name];
+    if (next.notTightened) delete next.notTightened[name];
     // ratchet:check compares both numbers, so either going up is a rise.
     const rises = (before !== null && median > before) || (mainBefore !== null && mainMedian > mainBefore);
     changes.push({ name, before, median, mainMedian, rises });
   }
-  if (next.uncalibrated && Object.keys(next.uncalibrated).length === 0) delete next.uncalibrated;
+  for (const list of ["uncalibrated", "notTightened"]) if (next[list] && Object.keys(next[list]).length === 0) delete next[list];
   return { next, changes };
 }
 

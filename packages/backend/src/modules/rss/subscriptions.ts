@@ -61,7 +61,7 @@ async function preferredSpace(actor: ActorCtx, workspaceId: string): Promise<str
  *  AuthorityError when the subscriber cannot write there. Call inside the
  *  event lock with the current actor. */
 async function newSourceSpace(actor: ActorCtx, workspaceId: string): Promise<string> {
-  return (await newNoteSpace(actor, workspaceId, { spaceId: await sourceSpaceFor(actor, workspaceId) }))!;
+  return (await newNoteSpace(actor, workspaceId, { parentId: null, spaceId: await sourceSpaceFor(actor, workspaceId) }))!;
 }
 
 /** Subscribe: validate the feed once inline (single user-initiated fetch,

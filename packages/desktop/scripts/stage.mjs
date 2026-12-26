@@ -19,7 +19,8 @@ const stage = join(desktop, "stage");
 const noBuild = process.argv.includes("--no-build") || process.argv.includes("--dev");
 const run = (cmd, args, cwd = root) => execFileSync(cmd, args, { cwd, stdio: "inherit" });
 // 後端執行時會 import 的 @onden/* 套件：跟伺服器映像共用一份清單（少列一個，打包後的後端就起不來——@onden/contract 漏過一次）。
-const RUNTIME_PACKAGES = JSON.parse(readFileSync(join(root, "packages/backend/docker/runtime-packages.json"), "utf8")).packages;
+const RUNTIME = JSON.parse(readFileSync(join(root, "packages/backend/docker/runtime-packages.json"), "utf8"));
+const RUNTIME_PACKAGES = RUNTIME.packages;
 
 // 建置編號：前端（網頁比對「有新版」）與內建後端（回應標頭）要是同一個。自己建就在這裡決定並傳給前端；
 // --no-build 沿用已建好的前端，編號只能由 ONDEN_BUILD_ID 告知（沒給就留空：後端不送標頭，不會誤報有新版）。
@@ -35,7 +36,7 @@ if (!noBuild) {
 const need = [
   "packages/backend/dist/server.js", "packages/frontend/dist/client/index.html",
   ...RUNTIME_PACKAGES.map((pkg) => `packages/${pkg}/dist/index.js`),
-  // 網頁伺服器從打包的 @onden/markdown 讀 App 頁面的內容安全政策（src/webServer.mjs loadAppCsp）。
+  // 網頁伺服器從打包的 @onden/markdown 讀 App 頁面的內容安全政策（src/webServer.mjs loadAppHeaders）。
   "packages/markdown/dist/appCsp.js",
 ];
 for (const file of need) {
@@ -61,7 +62,7 @@ const lockHash = createHash("sha256");
 for (const file of installFrom) lockHash.update(readFileSync(join(root, file)));
 // 語意搜尋的執行環境：跟伺服器映像一樣刻意不列進 package.json（帶原生 ONNX runtime），打包時另外裝（backend/docker/Dockerfile）。
 const TRANSFORMERS = "@huggingface/transformers";
-const TRANSFORMERS_SPEC = `${TRANSFORMERS}@4`;
+const TRANSFORMERS_SPEC = `${TRANSFORMERS}@${RUNTIME.transformersVersion}`;
 lockHash.update(TRANSFORMERS_SPEC);
 lockHash.update(readFileSync(join(here, "slimRuntime.mjs")));
 const depsWanted = lockHash.digest("hex");

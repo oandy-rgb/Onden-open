@@ -17,7 +17,7 @@
 //      subscriptions, personal and module settings, module switches, the site.
 //
 // Not moved, said in the result: version history and the operation log, AI keys,
-// push subscriptions, feed reading progress, block-level review progress.
+// push subscriptions, feed reading progress.
 
 import { sql } from "kysely";
 import { SPACE_NAME_MAX, cutToUnits } from "@onden/markdown";
@@ -30,7 +30,7 @@ import type { BackupReader } from "./backupFile.js";
 import { BackupRestoreRefusal } from "./backupFile.js";
 import type { BackupExtras } from "./backupExtras.js";
 import type { BackupHistoryInfo, RestoreMovePreview } from "@onden/contract";
-import { isTag } from "@onden/markdown/contract";
+import { isTag, UNNAMED_PERSONAL_SPACE } from "@onden/markdown/contract";
 
 /** Tags every database starts with (browser/sampleNotes.ts UNUSED_SEED_TAG_NAMES): not the person's own. */
 const SEED_TAG_NAMES = new Set(["admin-only", "archive", "book", "meeting", "person", "project"]);
@@ -136,7 +136,15 @@ export async function rebuildSpaces(
   let created = 0;
   const used = new Set<string>();
   for (const space of reader.spaces) {
-    if (space.kind !== "shared") { map.set(space.id, personalSpaceId); continue; }
+    if (space.kind !== "shared") {
+      map.set(space.id, personalSpaceId);
+      // The name a person gave their own space is theirs: the space it lands in takes it, unless it has one already.
+      if (space.name !== UNNAMED_PERSONAL_SPACE) {
+        const here = await db.selectFrom("spaces").select("name").where("id", "=", personalSpaceId).executeTakeFirstOrThrow();
+        if (here.name === UNNAMED_PERSONAL_SPACE) await updateSpace(authenticated, workspaceId, personalSpaceId, { name: cutToUnits(space.name, SPACE_NAME_MAX) });
+      }
+      continue;
+    }
     const name = cutToUnits(space.name || "未命名", SPACE_NAME_MAX);
     const reuse = (space.is_default ? facts.defaultSpaceId : null) ?? facts.emptySharedSpaces.get(name);
     let id: string;
@@ -151,7 +159,7 @@ export async function rebuildSpaces(
   return { map, created, needReinvite };
 }
 
-export const NOT_MOVED = ["history", "ai_keys", "push", "feed_progress", "block_review"] as const;
+export const NOT_MOVED = ["history", "ai_keys", "push", "feed_progress"] as const;
 
 /** What a move leaves behind: the same list, except that version history is not on it when the backup carries it (the
  *  operation log is never carried: its events are not all rebuildable, and undoing them would reach old content). */
@@ -168,7 +176,7 @@ export function movePreview(reader: BackupReader, noteSpaces: Map<string, number
       notes: noteSpaces.get(s.id) ?? 0, had_others: (s.members ?? []).some((m) => m.id !== owner),
     })),
     carries: ([
-      { kind: "progress", count: extras?.review.length ?? 0 },
+      { kind: "progress", count: (extras?.review.length ?? 0) + (extras?.blockReview.length ?? 0) },
       { kind: "focus_records", count: extras?.focus.length ?? 0 },
       { kind: "feeds", count: extras?.rss.length ?? 0 },
       { kind: "settings", count: (extras?.prefs.length ?? 0) + (extras?.moduleSettings.length ?? 0) },

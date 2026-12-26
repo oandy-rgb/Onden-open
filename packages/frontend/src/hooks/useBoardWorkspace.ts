@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef } from "react";
-import { nodeNeedsBody, type CanvasData, type NodeEdge } from "../lib/api";
+import { useEffect, useMemo } from "react";
+import { type CanvasData, type NodeEdge } from "../lib/api";
 import { addToast, getActiveCanvas, getNode, setSelectedId, useOnline, getEdges, getNodes, useCanvases, useAllNodes, useTagRows, useEdges, usePointers, hasTag } from "../lib/appStore";
 import { useBoardPane } from "./useBoardPane";
 import { canDelete, DERIVED_ARROW_HINT, edgeRole, existingRelation } from "../lib/edgeKinds";
-import { dataSync, runBackgroundWrite, backgroundWrite, canvasWriter, relationWriter, tagWriter, drafts, nodeActions, nodeMutations, noteWriter, placementRefusal } from "../lib/data";
+import { runBackgroundWrite, backgroundWrite, canvasWriter, relationWriter, tagWriter, drafts, nodeActions, nodeMutations, noteWriter, placementRefusal } from "../lib/data";
 import { clampNoteTitle, NODE_TITLE_MAX } from "@onden/markdown";
 import type { BoardClipboardOps } from "./useBoardClipboard";
 import { useCapabilities } from "../lib/capabilities";
@@ -26,6 +26,7 @@ import type { useUiMode } from "./useUiMode";
 import type { useWorkspaceFocus } from "./useWorkspaceFocus";
 import { displayTitle } from "../lib/noteLabel";
 import { nodeOf } from "../lib/nodeIndex";
+import { useShownBodies } from "./useShownBodies";
 
 /** A canvas card's body is one of its note's saves (ordered, merged from the
  *  text the card started from). */
@@ -160,35 +161,12 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
     [decorate, laidOut.displayGraphNodes, laidOut.displayGraphEdges],
   );
 
-  // A large workspace starts slim (lib/slimMode.ts: no bodies in memory) and only the selected note is
-  // hydrated (BuilderWorkspace): every other card would show its title over an empty body, and a card whose
-  // body is a bare URL could not be drawn as the page. Fetch the open board's missing bodies, one at a time.
-  // Only while a board is really open: in tasks / timeline / graph or while the canvas still loads,
-  // displayGraphNodes is every visible note, and hydrating those would be the whole workspace.
-  // At most half the resident-body cap per board, each card tried once: syncEngine evicts the oldest
-  // bodies beyond HYDRATED_BODY_CAP, and an evicted card must not count as "missing" again (endless loop).
+  // A large workspace starts slim (lib/slimMode.ts) and only the selected note is read (BuilderWorkspace):
+  // every other card would show its title over an empty body, and a card whose body is a bare URL could not be
+  // drawn as the page. Only while a board is really open: in tasks / timeline / graph or while the canvas still
+  // loads, displayGraphNodes is every visible note, and reading those would be the whole workspace.
   const boardReady = boardShown && !!activeCanvas;
-  const cardsWithoutBody = useMemo(() => !boardReady ? "" : displayGraphNodes
-    .filter((card) => card.type === "card" && nodeNeedsBody(getNode(card.id)))
-    .slice(0, Math.floor(dataSync.HYDRATED_BODY_CAP / 2))
-    .map((card) => card.id).join(","), [displayGraphNodes, boardReady]);
-  const triedBodies = useRef<{ boardId: string; ids: Set<string> }>({ boardId: "", ids: new Set() });
-  const boardIdForBodies = activeCanvas?.id ?? "";
-  useEffect(() => {
-    if (!cardsWithoutBody || !online) return;
-    if (triedBodies.current.boardId !== boardIdForBodies) triedBodies.current = { boardId: boardIdForBodies, ids: new Set() };
-    const tried = triedBodies.current.ids;
-    let cancelled = false;
-    void (async () => {
-      for (const id of cardsWithoutBody.split(",")) {
-        if (cancelled) return;
-        if (tried.has(id) || !nodeNeedsBody(getNode(id))) continue;
-        tried.add(id);
-        await dataSync.hydrateNode(id).catch(() => {});
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [cardsWithoutBody, online, boardIdForBodies]);
+  useShownBodies(useMemo(() => !boardReady ? [] : displayGraphNodes.filter((card) => card.type === "card").map((card) => card.id), [displayGraphNodes, boardReady]));
 
   // A2: canvas / graph card-manipulation handlers live in useCanvasActions.
   // Placement itself is owned by the shared canvas writer.
@@ -353,8 +331,7 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
     const parentOf = () => { const id = currentBoard()?.id; return id && !isTagBoardId(id) ? id : null; };
     return {
       duplicateNote: async (nodeId) => {
-        const source = getNode(nodeId);
-        const copy = source ? (await noteWriter.duplicate(source).catch(() => null))?.node ?? null : null;
+        const copy = (await nodeMutations.copyNote(nodeId))?.node ?? null;
         const parent = parentOf();
         if (copy && parent && copy.parent_id !== parent) await moveUnder(copy.id, parent);
         return copy;

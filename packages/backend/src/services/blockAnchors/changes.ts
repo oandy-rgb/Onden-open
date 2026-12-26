@@ -132,24 +132,31 @@ function piecewiseBlocks(before: string, after: string): Op[] | undefined {
   return out;
 }
 
-/** `joinNear`: a short equal stretch between two edits is joined into one edit (anchors: one typed edit). The edit log
+/** Whether joining `cur`, the equal stretch and the edit after it (one added or removed run, or one of each) would join across a line break. */
+function breaksLine(cur: Op & { removed: string }, equal: string, next: ReturnType<typeof diffChars>): boolean {
+  const edit = next.slice(0, next[1]?.added || next[1]?.removed ? 2 : 1);
+  return [cur.insert, cur.removed, equal, ...edit.map((p) => p.value)].some((text) => text.includes("\n"));
+}
+
+/** `joinNear`: a short equal stretch between two edits of one line is joined into one edit (anchors: one typed edit). Never across a line break:
+ *  joined, a change at the end of a line and the paragraph added under it were one edit, and the anchor covered both. The edit log
  *  (services/bodyEdits.ts) keeps them apart: a joined stretch would give characters that did not change a new identity. */
 function charOps(oldText: string, newText: string, joinNear: boolean): Op[] {
   const parts = diffChars(oldText, newText);
   const ops: Op[] = [];
   let o = 0;
-  let cur: Op | null = null;
+  let cur: (Op & { removed: string }) | null = null;
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i]!;
     const len = p.value.length;
     if (!p.added && !p.removed) {
       // A short equal stretch between two edits is one typed edit, not two.
-      if (joinNear && cur && len < 4 && i + 1 < parts.length) { cur.insert += p.value; cur.to = o + len; } else cur = null;
+      if (joinNear && cur && len < 4 && i + 1 < parts.length && !breaksLine(cur, p.value, parts.slice(i + 1, i + 3))) { cur.insert += p.value; cur.to = o + len; } else cur = null;
       o += len;
       continue;
     }
-    if (!cur) { cur = { from: o, to: o, insert: "" }; ops.push(cur); }
-    if (p.removed) { o += len; cur.to = o; } else cur.insert += p.value;
+    if (!cur) { cur = { from: o, to: o, insert: "", removed: "" }; ops.push(cur); }
+    if (p.removed) { o += len; cur.to = o; cur.removed += p.value; } else cur.insert += p.value;
   }
   return ops;
 }
@@ -180,12 +187,17 @@ function turnsInto(changes: ChangeSet, before: string, after: string): boolean {
   return same && keeps(before.length);
 }
 
+/** `fromJSON` takes any number as a stretch's length; one that is negative or not whole would move the later stretches elsewhere. */
+const wholeStretches = (json: unknown): boolean =>
+  Array.isArray(json) && json.every((part: unknown) => Number.isInteger(Array.isArray(part) ? part[0] : part) && Number(Array.isArray(part) ? part[0] : part) >= 0);
+
 /**
  * The editor's ChangeSet if (and only if) it turns `before` into `after`; otherwise null.
  * The editor's word is never taken for the text: a stale offline queue or an old client can send
  * a ChangeSet for another version.
  */
 export function verifiedEditorChanges(json: unknown, before: string, after: string): ChangeSet | null {
+  if (!wholeStretches(json)) return null;
   try {
     const cs = ChangeSet.fromJSON(json);
     if (cs.length !== before.length || cs.newLength !== after.length) return null;

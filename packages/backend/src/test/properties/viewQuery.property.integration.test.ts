@@ -242,7 +242,7 @@ async function saveView(b: Built, view: View): Promise<string> {
 
 type Exec = NonNullable<Awaited<ReturnType<typeof executeTagView>>>;
 async function run(b: Built, viewId: string, limit = 500, offset = 0): Promise<Exec> {
-  const exec = await executeTagView(b.actor, b.ws, b.tagId, viewId, { limit, offset });
+  const exec = await executeTagView(b.actor, b.ws, b.tagId, viewId, { limit, offset }, null);
   if (!exec) throw new Error("the saved view was not found");
   return exec;
 }
@@ -459,7 +459,7 @@ async function readAllNodeQueryPages(b: Built, body: NodeQueryBody, limit: numbe
   const ids: string[] = []; const totals: number[] = [];
   for (let offset: number | null = 0, guard = 0; offset !== null; guard++) {
     if (guard > 60) throw new Error("paging does not end");
-    const page = await runNodeQuery(b.actor, b.ws, { ...body, limit, offset });
+    const page = await runNodeQuery(b.actor, b.ws, { ...body, limit, offset }, { within: null });
     ids.push(...page.rows.map((r) => r.id)); totals.push(page.total); offset = page.next;
   }
   return { ids, totals };
@@ -467,7 +467,7 @@ async function readAllNodeQueryPages(b: Built, body: NodeQueryBody, limit: numbe
 
 async function checkNodeQuery(world: World, b: Built, body: NodeQueryBody, limit: number): Promise<void> {
   const full = { ...body, tags: [b.tagName] };
-  const whole = await runNodeQuery(b.actor, b.ws, { ...full, limit: 200 }); // 1: no error
+  const whole = await runNodeQuery(b.actor, b.ws, { ...full, limit: 200 }, { within: null }); // 1: no error
   const filters: Clause[] = Object.entries(full.where).map(([field, c]) => ({ field, op: c.op, value: c.value }));
   const model = modelRows(world, b, filters);
   if (!model.skipped) {

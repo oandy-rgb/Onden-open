@@ -11,6 +11,10 @@
       "types": "./src/index.ts",
       "default": "./dist/index.js"
     },
+    "./reader": {
+      "types": "./src/readerMarkdown.ts",
+      "default": "./dist/readerMarkdown.js"
+    },
     "./base-query": {
       "types": "./src/baseQueryEntry.ts",
       "default": "./dist/baseQueryEntry.js"
@@ -74,6 +78,10 @@
     "./steps-enhance": {
       "types": "./src/stepsEnhance.ts",
       "default": "./dist/stepsEnhance.js"
+    },
+    "./block-tags": {
+      "types": "./src/blockTags.ts",
+      "default": "./dist/blockTags.js"
     },
     "./block-id": {
       "types": "./src/blockId.ts",

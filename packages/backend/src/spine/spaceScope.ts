@@ -54,7 +54,7 @@ export function spaceScopeSql(actor: ActorCtx | null, alias: string, params: unk
 
 /** Node ids `actor` may read under the space rule (live by default). */
 export async function spaceReadableNodeIds(
-  actor: ActorCtx | null, workspaceId: string, lifecycle: "live" | "trashed" | "any" = "live",
+  actor: ActorCtx | null, workspaceId: string, lifecycle: "live" | "trashed" | "any",
 ): Promise<Set<string>> {
   const params: unknown[] = [workspaceId];
   const scope = spaceScopeSql(actor, "n", params);

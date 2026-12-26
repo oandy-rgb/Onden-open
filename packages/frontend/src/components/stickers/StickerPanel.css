@@ -18,3 +18,5 @@
 .sticker-panel[data-file-over] { background: var(--ac-accent-soft); }
 .sticker-notice { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-2); flex: none; font-size: var(--ac-fs-small); }
 .sticker-popover--away { visibility: hidden; }
+/* The panel stays open while it places, so what it has to say must not end up under it. */
+body:has(.sticker-popover:not(.sticker-popover--away)) .toast-stack { z-index: var(--z-bubble); }

@@ -42,7 +42,7 @@ describe.skipIf(!isTestDatabase())("the AI's listing tools keep to the caller's 
     // Space B does not let external AI in.
     await q(`UPDATE spaces SET capabilities = capabilities || '{"external_ai": true}'::jsonb WHERE id = $1`, [w.spaceA]);
     await q(`UPDATE spaces SET capabilities = capabilities || '{"external_ai": false}'::jsonb WHERE id = $1`, [w.spaceB]);
-    const ai = (await resolveBearerActor((await createToken(w.owner.id, { access: "read" })).plaintext, w.ws))!;
+    const ai = (await resolveBearerActor((await createToken(w.owner.id, { access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).plaintext, w.ws))!;
     const opened = await openAs(w.owner, w.ws, { spaces: [{ spaceId: w.spaceA, permission: "view" }] });
     const session = (await resolveTemporarySessionActor(opened.credential, w.ws))!;
     readers = [

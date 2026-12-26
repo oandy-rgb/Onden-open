@@ -2,6 +2,7 @@
 // Loaded only when a patch's base is unknown AND the whole request does not fit (lib/data/writeQueue.ts): the merge libraries
 // stay out of the boot bundle.
 import { UUID_SOURCE, INK_PAGE_ATTRS } from "@onden/markdown";
+import { PAGE_PICTURE_ATTRS } from "@onden/markdown/contract";
 import { api } from "../api";
 import { bodyPatchedAgainst, parseFields, routeOf } from "./patchedBody";
 
@@ -32,7 +33,7 @@ export async function rebasedOnStored(method: string | undefined, path: string, 
 /** The merge the server runs for a mergeable attribute (services/attributeWrites.ts mergeAttribute); the libraries load only here. */
 async function mergeAttributeValue(key: string, base: string, stored: string, incoming: string): Promise<string | null> {
   if (key === "page_text") return (await import("@onden/markdown/page-text")).mergePageText(base, stored, incoming).value;
-  if (key === "page_images") return (await import("@onden/markdown/page-images")).mergePageImages(base, stored, incoming).value;
+  if ((PAGE_PICTURE_ATTRS as readonly string[]).includes(key)) return (await import("@onden/markdown/page-images")).mergePageImages(base, stored, incoming).value;
   // A drawing: the merge's value, as main always sent. When it leaves out the writer's version of something both changed,
   // that version is not recorded (the server never saw this request's base, so it cannot merge it with a conflict
   // record); sending the writer's value whole instead would replace what is stored and silently hide another device's

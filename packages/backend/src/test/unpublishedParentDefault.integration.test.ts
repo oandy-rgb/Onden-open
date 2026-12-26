@@ -113,7 +113,7 @@ describe.skipIf(!isTestDatabase())("a note made under a 「不發布」 note sta
 
   it("the agent's createNode goes the same way (as a real token: the 「不發布」 it takes is not a choice of the mark, PR #1856 round 5)", async () => {
     const { off, plain } = await parents();
-    const agent = (await resolveBearerActor((await createToken(solo.id, { access: "write" })).plaintext, ws))!;
+    const agent = (await resolveBearerActor((await createToken(solo.id, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).plaintext, ws))!;
     expect(agent.tokenScope, "a real token actor").toBeTruthy();
     const make = async (parent_id: string, title: string) => String((await createNode.handler({ title, markdown: "agent text", parent_id }, { actor: agent, workspaceId: ws, dryRun: false } as never)).id);
     await expectInherited(await make(off, "Agent under off"));

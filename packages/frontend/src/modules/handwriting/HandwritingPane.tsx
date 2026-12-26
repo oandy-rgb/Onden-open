@@ -37,7 +37,7 @@ const AddPageSheet = lazyWithReload(() => import("./AddPageSheet"));
 type Loaded = {
   book: OpenBook;
   beginImport: ReturnType<typeof watchBook>["beginImport"];
-  nodeId: string; readOnly: boolean; pageText: string | null; pageImages: string | null;
+  nodeId: string; readOnly: boolean; pageText: string | null; pageImages: string | null; pageStickers: string | null;
   /** The note's 「內容」 tab is a handwriting page (`ink_data`, the old shape): its text boxes and pictures are under the key `page`,
    *  the key of this tab's first page when it has no page list. Such a tab shows no text boxes or pictures, so the two never share
    *  them (a page list names its pages otherwise, and an old PDF note keys its pages `pdf:<n>`). */
@@ -84,7 +84,7 @@ export default function HandwritingPane({ node, canEdit }: NoteViewPaneProps) {
     });
     async function load(request: number) {
       // The server, or the local mirror while this note's attribute writes are still queued or the network is down.
-      const { note_ink: stored, note_pages: listValue, page_text: pageText, page_images: pageImages, ink_data: contentInk } =
+      const { note_ink: stored, note_pages: listValue, page_text: pageText, page_images: pageImages, page_stickers: pageStickers, ink_data: contentInk } =
         await loadInkAttributes(nodeId, [NOTE_INK_ATTR, NOTE_PAGES_ATTR, INK_DATA_ATTR, ...PAGE_LAYER_ATTRS] as const);
       if (request !== serial) return;
       const ink = decodeInk(stored);
@@ -97,7 +97,7 @@ export default function HandwritingPane({ node, canEdit }: NoteViewPaneProps) {
       if (readOnly) notifyInkReadOnly();
       const create = () => new OpenBook(nodeId, pages, doc, decoded.ok ? decoded.pages : null, listValue ?? "");
       const book = readOnly ? create() : watcher.join(create);
-      setLoaded({ nodeId, book, beginImport: watcher.beginImport, readOnly, pageText, pageImages,
+      setLoaded({ nodeId, book, beginImport: watcher.beginImport, readOnly, pageText, pageImages, pageStickers,
         layersOfContent: !book.list && contentInkPageKeys(contentInk) !== null });
     }
     return () => {

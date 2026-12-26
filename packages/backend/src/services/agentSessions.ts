@@ -10,7 +10,7 @@
 //                  block under the mention (D4), or records the failure.
 //   cancel         the person stops it.
 //   expireOverdue  the sweep that fails what ran past its deadline.
-//   setRunnerEnabled  the per-agent kill switch.
+//   setRunnerEnabled  the per-agent kill switch; off, its connection codes open nothing either (spine/currentActor.ts).
 //
 // Status contract (a status says what Onden knows, nothing more):
 //   queued     persisted. NOT "a runner has it".
@@ -541,9 +541,9 @@ async function hasReplyAnchor(workspaceId: string, nodeId: string, id: string): 
  *  mention is gone; and where the block starts and what it says, for the anchor it takes. */
 function withReplyBlock(
   noteMarkdown: string, session: AgentSession, anchor: string, agentName: string, markdown: string,
-  anchors: ReadonlyArray<{ id: string; from: number }>,
+  anchors: ReadonlyArray<{ id: string; from: number }>, answeredAt: Date,
 ): { markdown: string; block: string; at: number } {
-  const block = replyBlock(agentName, markdown);
+  const block = replyBlock(agentName, markdown, answeredAt);
   const mention = parseMention(noteMarkdown, { blockId: anchor }, anchors);
   if (mention && mention !== "ambiguous") {
     const head = noteMarkdown.slice(0, mention.groupEnd) + "\n\n";
@@ -566,7 +566,7 @@ async function writeReply(session: AgentSession, actor: ActorCtx, markdown: stri
   const id = replyBlockId(anchor, session.revision);
   if (await hasReplyAnchor(workspaceId, nodeId, id)) return null;
 
-  const placed = withReplyBlock(note.markdown, session, anchor, actor.name, markdown, note.anchors);
+  const placed = withReplyBlock(note.markdown, session, anchor, actor.name, markdown, note.anchors, new Date());
   const body = placed.markdown;
   const authority = { kind: "node", nodeId, op: "write_node" } as const;
   const saved = await runCascade(
@@ -603,7 +603,7 @@ export async function insertReplyAsSuggestion(sessionId: string, { actor }: { ac
     actor,
     proposer: { agentActorId: session.agent_actor_id, sessionId: session.id },
     nodeId: session.node_id,
-    proposedMarkdown: withReplyBlock(note.markdown, session, session.anchor_block_id, session.agent_name ?? "", session.reply_markdown, note.anchors).markdown,
+    proposedMarkdown: withReplyBlock(note.markdown, session, session.anchor_block_id, session.agent_name ?? "", session.reply_markdown, note.anchors, new Date(session.finished_at!)).markdown,
   });
   return { suggestionId: created.suggestionId };
 }

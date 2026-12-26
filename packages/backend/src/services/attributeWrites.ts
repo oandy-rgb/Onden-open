@@ -15,10 +15,10 @@
 // conflict (isPdfTextAttr): no person can decide it, and the ATTRIBUTE_SET
 // event keeps the replaced value.
 //
-// The text boxes on a page (page_text) and the pictures on it (page_images)
-// merge the same way, per box / per picture (@onden/markdown/page-text
-// mergePageText, page-images mergePageImages); one both sides changed is the
-// conflict. Typing, pictures and drawing are separate keys, so they never meet.
+// The text boxes on a page (page_text), the pictures on it (page_images) and the
+// stickers placed on it (page_stickers) merge the same way, per box / per picture
+// (@onden/markdown/page-text mergePageText, page-images mergePageImages); one
+// both sides changed is the conflict. Typing, pictures and drawing are separate keys, so they never meet.
 //
 // A note's weekly time slots (_schedule) merge per slot and per day override
 // the same way (@onden/markdown mergeNoteSchedule): two devices that each add a
@@ -85,6 +85,7 @@ export type AttributeInput = {
 const ITEM_MERGES = {
   page_text: { field: "page_text_conflicts", merge: mergePageText, revert: revertPageTextConflicts },
   page_images: { field: "page_images_conflicts", merge: mergePageImages, revert: revertPageImagesConflicts },
+  page_stickers: { field: "page_images_conflicts", merge: mergePageImages, revert: revertPageImagesConflicts },
   [SCHEDULE_ATTR.schedule]: { field: "schedule_conflicts", merge: mergeNoteSchedule, revert: revertNoteScheduleConflicts },
 } as const;
 type ItemMergedKey = keyof typeof ITEM_MERGES;
@@ -156,6 +157,22 @@ export { AttributeWriteError } from "./attributeChange.js";
  *  ones the note menu writes (services/systemAttributes.ts). */
 function assertWritableAttributeKey(key: string): void {
   if (!isWritableAttributeKey(key)) throw new AttributeWriteError(400, "reserved key");
+}
+
+/** Set the pictures and the placed stickers of a note's pages together, when one step changed both: each is an ordinary
+ *  setNodeAttribute (merge, event, conflict), and both commit or neither does. */
+export async function setPagePictures(input: {
+  workspaceId: string;
+  actor: ActorCtx;
+  nodeId: string;
+  attributes: ReadonlyArray<AttributeInput>;
+}): Promise<AttributeWriteResult[]> {
+  const { workspaceId, actor, nodeId } = input;
+  return withEventTransaction(workspaceId, async () => {
+    const saved: AttributeWriteResult[] = [];
+    for (const attribute of input.attributes) saved.push(await setNodeAttribute({ workspaceId, actor, nodeId, attribute }));
+    return saved;
+  });
 }
 
 /** Set (create or overwrite) one attribute under the node's `set_attribute`

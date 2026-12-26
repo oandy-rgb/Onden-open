@@ -328,7 +328,7 @@ describe("phone polish", () => {
     expect(sheet.querySelector(".shell-dialog.ph-sheet")).not.toBeNull();
   });
   it("says why the note picker is empty when every marked note is kept off the site", () => {
-    mockSpaces.list = [{ id: "sp1", name: "x", kind: "personal", is_default: true, owner_actor_id: null, capabilities: { publish: false }, permission: "edit", can_manage: true } as never];
+    mockSpaces.list = [{ id: "sp1", name: "personal", kind: "personal", is_default: true, owner_actor_id: null, capabilities: { publish: false }, permission: "edit", can_manage: true } as never];
     setData({ ...makeData(), nodes: nodes.map((n) => ({ ...n, space_id: "sp1" })) } as Bootstrap);
     setLocalePref("zh-TW");
     render(<Screen />);

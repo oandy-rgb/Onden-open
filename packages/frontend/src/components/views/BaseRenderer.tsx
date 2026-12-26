@@ -10,6 +10,7 @@
 import { useMemo } from "react";
 import type { ContentNode, SchemaField } from "../../lib/api";
 import { parseBaseSpec } from "@onden/markdown";
+import { baseUnsupported } from "@onden/markdown/base-query";
 import {
   applyView, attributeValueTypes, linkTargetsResolver, type EvalNode,
 } from "../../lib/basesEval";
@@ -116,11 +117,23 @@ export default function BaseRenderer({ source, viewIndex = 0, nodes, thisTitle, 
   const view = spec.views[Math.max(0, Math.min(viewIndex, spec.views.length - 1))];
   const rows = served ?? applyView(evalNodes, spec, view, { ...(thisTitle ? { thisTitle } : {}), tagMembers, tags: catalog, linkTargets });
 
-  switch (view.type) {
-    case "cards": return <BasesCards rows={rows} view={view} onSelectNode={onSelectNode} />;
-    case "list":  return <BasesList  rows={rows} view={view} onSelectNode={onSelectNode} />;
-    case "map":   return <EmptyState size="inline" as="div" title={t("Map view is not supported.")} />;
-    case "table":
-    default:      return <BasesTable rows={rows} view={view} onSelectNode={onSelectNode} />;
-  }
+  const drawn = () => {
+    switch (view.type) {
+      case "cards": return <BasesCards rows={rows} view={view} onSelectNode={onSelectNode} />;
+      case "list":  return <BasesList  rows={rows} view={view} onSelectNode={onSelectNode} />;
+      case "map":   return <EmptyState size="inline" as="div" title={t("Map view is not supported.")} />;
+      case "table":
+      default:      return <BasesTable rows={rows} view={view} onSelectNode={onSelectNode} />;
+    }
+  };
+  return (
+    <>
+      {baseUnsupported(spec, view, thisTitle).map((condition) => (
+        <div key={condition} className="base-renderer-error">
+          {t("Not supported or unreadable: {condition}", { condition })}
+        </div>
+      ))}
+      {drawn()}
+    </>
+  );
 }

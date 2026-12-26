@@ -17,7 +17,7 @@ import { LISTED_NODE_SQL } from "../../../spine/reservedNodes.js";
 import { memberTagIds } from "../../../services/tagHierarchy.js";
 import { executeTagView, listTagViews } from "../../../services/tagViews.js";
 import { getChromeBlocks } from "../../../services/siteConfig.js";
-import { inertUnpublishedWikilinks, siteShowsTagSql, type PublishedName } from "./redaction.js";
+import { typedTextForReaders, siteShowsTagSql, type PublishedName } from "./redaction.js";
 import { TAG_PAGE_ROWS_MAX } from "@onden/markdown";
 import { scrubHomeNotes, siteRowOf, tagSlugs, viewKindFor } from "./siteRows.js";
 
@@ -74,7 +74,7 @@ export async function freezeDesign(input: FreezeInput): Promise<{ design: Frozen
     const note = byId.get(id);
     if (!note) return null;
     const safe = Object.fromEntries(Object.entries(fields).map(([key, value]) =>
-      [key, typeof value === "string" ? inertUnpublishedWikilinks(value, names, privateText) : value]));
+      [key, typeof value === "string" ? typedTextForReaders(value, names, privateText) : value]));
     return siteRowOf(note, safe);
   };
 

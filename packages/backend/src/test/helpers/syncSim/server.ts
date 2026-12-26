@@ -21,6 +21,9 @@ export class SimServer {
   readonly handled: Handled[] = [];
   /** Delayed requests on the wire, in the order they were sent. */
   readonly inFlight: InFlight[] = [];
+  /** Requests that never reached the server, and delayed ones that arrived later (the coverage tally, coverage.ts). */
+  lostRequests = 0;
+  lateArrivals = 0;
   constructor(private readonly app: App) {}
 
   async call(method: string, path: string, json?: unknown, headers: Record<string, string> = {}): Promise<Reply> {
@@ -38,7 +41,7 @@ export class SimServer {
   }
 
   async send(client: string, write: PendingWrite, fate: Fate, who: Record<string, string> = {}): Promise<Reply | "lost"> {
-    if (fate === "lose_request") return "lost";
+    if (fate === "lose_request") { this.lostRequests++; return "lost"; }
     if (fate === "delay") { this.inFlight.push({ client, write: { ...write }, who }); return "lost"; }
     const reply = await this.call(write.method, write.path, write.body ?? undefined, { ...who, ...(write.idemKey ? { "Idempotency-Key": write.idemKey } : {}) });
     if (write.path !== "/api/sync" && write.path !== "/api/sync/nodes" && write.method !== "GET") {
@@ -51,6 +54,7 @@ export class SimServer {
   async deliverLate(pick: number): Promise<void> {
     if (!this.inFlight.length) return;
     const [late] = this.inFlight.splice(pick % this.inFlight.length, 1);
+    this.lateArrivals++;
     await this.send(late!.client, late!.write, "lose_response", late!.who);
   }
 

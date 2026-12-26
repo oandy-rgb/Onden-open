@@ -28,6 +28,8 @@ export function makeWebsiteWriter(options: WriterOptions = {}) {
   const workspace = writers.workspace;
   const onlineWrite = writers.online;
   return {
+    /** Take the whole public site down; the next publish puts one up again. Owner only, online. */
+    takeSiteDown: (edition: string) => onlineWrite<{ down: true }>(`workspace:${getOpenWorkspaceId()}:site-down`, "/api/site/take-down", JSON.stringify({ edition }), t("Taking the site down needs a connection.")),
     removeEdition: (id: string) => onlineWrite<{ removed: true }>(`workspace:${getOpenWorkspaceId()}`, `/api/snapshots/${id}/remove`, "{}", t("Publishing needs a connection.")),
     saveSettings: (config: SiteConfig, options: { keepalive?: boolean } = {}) => workspace.saveDesign({ config }, options),
     /** Save the home studio's design. What is sent is the stored v3 design with the studio's changes laid over it (designForSave). What is sent is the design after

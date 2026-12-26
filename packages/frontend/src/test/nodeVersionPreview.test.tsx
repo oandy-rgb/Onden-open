@@ -12,9 +12,10 @@ vi.mock("../lib/accountSession", () => ({ useAccountSession: () => null }));
 vi.mock("../lib/data", async (original) => ({ ...await original<typeof import("../lib/data")>(), reads: { notes: { versions: versionsRead, inkEdits: async () => [] } } }));
 
 const node: ContentNode = { id: "a", title: "Note", slug: "a", markdown: "Saved", source_type: "manual", node_type: "content" };
-const versions = [4, 3, 2, 1].map((day) => ({
-  id: `version-${day}`, title: "Note", markdown: `Body ${day} being reviewed`,
-  changed_at: `2026-09-0${day}T00:00:00Z`, actor_name: `Author ${day}`, actor_type: "user", saves: day,
+// All on one day, so the day's slider holds them all.
+const versions = [4, 3, 2, 1].map((n) => ({
+  id: `version-${n}`, title: "Note", markdown: `Body ${n} being reviewed`,
+  changed_at: `2026-09-01T0${n}:00:00Z`, actor_name: `Author ${n}`, actor_type: "user", saves: n,
 }));
 const props = { onSelectNode: vi.fn() };
 // The dialog (NoteHistory) and its body preview (OverviewPreview) are
@@ -35,6 +36,8 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); resetAppState(); setLocalePref("system"); });
 
+/** The day's slider is folded away until asked for. */
+const openSteps = () => fireEvent.click(screen.getByRole("button", { name: "Steps within this day" }));
 const slider = () => screen.getByRole("slider");
 
 it("shows only the three latest saves and opens the history screen from one heading action", async () => {
@@ -44,8 +47,9 @@ it("shows only the three latest saves and opens the history screen from one head
   expect(screen.queryByText("Body 4 being reviewed")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "All versions" }));
   const dialog = await screen.findByRole("dialog");
-  // The slider has a stop for each of the four saves, plus the present.
-  expect(slider()).toHaveAttribute("aria-valuemax", "4");
+  openSteps();
+  // The slider has a stop for each of the four saves; the unsaved present belongs to today.
+  expect(slider()).toHaveAttribute("aria-valuemax", "3");
   expect(await within(dialog).findByText("Body 4 being reviewed")).toBeVisible();
 });
 
@@ -55,6 +59,7 @@ it("opens on the clicked save and keeps that snapshot while the list changes und
   // The clicked version is captured before the lazy screen has finished loading.
   rerender(<NoteVersionHistory {...props} node={node} nodeVersions={[{ ...versions[0], id: "new", markdown: "New saved body" }]} />);
   const dialog = await screen.findByRole("dialog");
+  openSteps();
   expect(slider()).toHaveAttribute("aria-valuenow", "2");
   expect(await within(dialog).findByText("Body 3 being reviewed")).toBeVisible();
 

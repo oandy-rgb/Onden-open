@@ -3,6 +3,7 @@
 // Extracted verbatim from the former publish route.
 
 import { embedMatches, formatInkRegion, nodeRefId, aliasLinksBySlug, linkNamesNote, type FrozenQueryBlock, splitWikilink, scanWikilinks, wikilinkTarget, parseInkRegion } from "@onden/markdown";
+import { readerView, withoutHtmlComments } from "@onden/markdown/reader";
 import { q } from "../../../db.js";
 import { takeDownDesign } from "./siteRows.js";
 import { presentationWords } from "./siteWords.js";
@@ -73,15 +74,17 @@ function inertWith(markdown: string, isPublished: (target: string) => boolean, p
   return last === 0 ? markdown : out + markdown.slice(last);
 }
 
-/** `privateText`: what readers see for a link with no text of its own (siteWords privateText). */
-export function inertUnpublishedWikilinks(
+/** Typed text (a field value, a block label, a design's words) as readers see it: no HTML comment, and no name of a
+ *  note that is not on the site. `privateText`: what readers see for a link with no text of its own (siteWords privateText). */
+export function typedTextForReaders(
   markdown: string,
   published: ReadonlyArray<PublishedName>,
   privateText: string,
   onInert?: (link: InertLink) => void,
 ): string {
-  if (typeof markdown !== "string" || !markdown.includes("[[")) return markdown;
-  return inertWith(markdown, publishedResolver(published), privateText, onInert);
+  if (typeof markdown !== "string") return markdown;
+  const text = withoutHtmlComments(markdown);
+  return text.includes("[[") ? inertWith(text, publishedResolver(published), privateText, onInert) : text;
 }
 
 /** The `aliases` attribute of each node in `ids` (wikilinkEdges reads them the same way). */
@@ -141,7 +144,21 @@ function nameRegionEmbedsBySlug(markdown: string, slugById: ReadonlyMap<string, 
 }
 const NODE_REF_MARK = "onden://node/";
 
-/** `onInert` hears each link made inert, with the node it was in (the publish
+/** Cuts what the writer hides (@onden/markdown readerMarkdown) out of a payload node's text, moving the places of its
+ *  part anchors with it (a snapshot stored before this rule has both). */
+export function keepReaderText(node: { markdown?: unknown; part_anchors?: unknown }): void {
+  if (typeof node.markdown !== "string") return;
+  const view = readerView(node.markdown);
+  if (view.markdown === node.markdown) return;
+  node.markdown = view.markdown;
+  if (Array.isArray(node.part_anchors)) {
+    node.part_anchors = (node.part_anchors as Array<{ from: number; to: number }>)
+      .map((a) => ({ ...a, from: view.offsetOf(a.from), to: view.offsetOf(a.to) }));
+  }
+}
+
+/** A payload's page texts as readers may have them: hidden text cut (keepReaderText), links to notes not on the site
+ *  inert. `onInert` hears each link made inert, with the node it was in (the publish
  *  preview lists them). `aliases` (publishedAliases) lets a link that names a
  *  published note by one of its aliases stay a link. */
 export function redactPayloadNodes(
@@ -155,6 +172,7 @@ export function redactPayloadNodes(
   const isPublished = publishedResolver(publishedNames(pub, aliases));
   const slugById = new Map(pub.flatMap((n) => (typeof n.id === "string" && typeof n.slug === "string" && n.slug ? [[n.id.toLowerCase(), n.slug] as const] : [])));
   for (const n of pub) {
+    keepReaderText(n);
     if (typeof n.markdown === "string") n.markdown = nameRegionEmbedsBySlug(n.markdown, slugById);
     if (typeof n.markdown === "string") n.markdown = inertWith(n.markdown, isPublished, privateText, onInert && ((link) => onInert(n, link)));
   }
@@ -172,7 +190,7 @@ export function keepServedQueryRows(
 ): void {
   const served = new Set(nodes.map((n) => n.id));
   const names = publishedNames(nodes, aliases);
-  const inert = (text: string) => inertUnpublishedWikilinks(text, names, privateText);
+  const inert = (text: string) => typedTextForReaders(text, names, privateText);
   for (const node of nodes as Array<{ query_blocks?: unknown }>) {
     if (!Array.isArray(node.query_blocks)) continue;
     node.query_blocks = (node.query_blocks as FrozenQueryBlock[]).map((block) => ({
@@ -274,7 +292,7 @@ export async function scrubStoredSnapshot({ payload: out }: { payload: Record<st
     const keptTags = new Set([...Object.keys((design.tag_pages ?? {}) as object), ...Object.keys((design.tag_names ?? {}) as object)]);
     presentation!.design = takeDownDesign(design, new Set(nodes.map((n) => String(n.id))), keptTags, {
       pages: new Map(nodes.map((n) => [String(n.id), { title: String(n.title ?? ""), markdown: String(n.markdown ?? "") }])),
-      redact: (text) => inertUnpublishedWikilinks(text, names, privateText),
+      redact: (text) => typedTextForReaders(text, names, privateText),
     });
   }
 }

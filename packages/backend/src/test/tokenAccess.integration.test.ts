@@ -133,7 +133,7 @@ describe.skipIf(!isTestDatabase())("token access: read / write", () => {
   it("only the owner mints or changes a token", async () => {
     as(member);
     expect((await call("POST", `/api/actors/${bot.id}/tokens`, { access: "write" })).status).toBe(403);
-    const t = await createToken(bot.id, { access: "read", allowedTools: toolsForAccess("read") });
+    const t = await createToken(bot.id, { access: "read", allowedTools: toolsForAccess("read"), expiresAt: null, issuedBy: null, sessionId: null });
     expect((await call("PATCH", `/api/actors/${bot.id}/tokens/${t.id}`, { access: "write" })).status).toBe(403);
     expect((await q<{ access: string }>(`SELECT access FROM agent_tokens WHERE id = $1`, [t.id])).rows[0]!.access).toBe("read");
   });
@@ -154,7 +154,7 @@ describe.skipIf(!isTestDatabase())("token access: read / write", () => {
 
   it("a token with the legacy 'every tool' list becomes a standard one when its access is set; a revoked token is never revived", async () => {
     as(owner);
-    const legacy = await createToken(bot.id, { access: "write", allowedTools: null });
+    const legacy = await createToken(bot.id, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     expect((await q<{ allowed_tools: string[] | null }>(`SELECT allowed_tools FROM agent_tokens WHERE id = $1`, [legacy.id])).rows[0]!.allowed_tools).toBeNull();
     expect((await call("PATCH", `/api/actors/${bot.id}/tokens/${legacy.id}`, { access: "write" })).status).toBe(200);
     expect((await q<{ allowed_tools: string[] | null }>(`SELECT allowed_tools FROM agent_tokens WHERE id = $1`, [legacy.id])).rows[0]!.allowed_tools).toEqual(toolsForAccess("write"));
@@ -164,8 +164,8 @@ describe.skipIf(!isTestDatabase())("token access: read / write", () => {
   });
 
   it("a write token still cannot write where its agent only views (§8.1.4); a read token writes nowhere", async () => {
-    const writeTok = await createToken(bot.id, { access: "write", allowedTools: toolsForAccess("write") });
-    const readTok = await createToken(bot.id, { access: "read", allowedTools: toolsForAccess("read") });
+    const writeTok = await createToken(bot.id, { access: "write", allowedTools: toolsForAccess("write"), expiresAt: null, issuedBy: null, sessionId: null });
+    const readTok = await createToken(bot.id, { access: "read", allowedTools: toolsForAccess("read"), expiresAt: null, issuedBy: null, sessionId: null });
     const asToken = (id: string) => resolveCurrentActor({ id: bot.id, tokenScope: { tokenId: id } }, WS);
     const w = await asToken(writeTok.id);
     const r = await asToken(readTok.id);
@@ -183,7 +183,7 @@ describe.skipIf(!isTestDatabase())("token access: read / write", () => {
     // A view-only issuer with no access to the spaces: the token still has the agent's reach.
     const issuer = await persistActor(WS, { id: "", name: `ta-issuer-${stamp}`, role: "viewer", type: "human" });
     await q(`DELETE FROM space_members WHERE actor_id = $1`, [issuer.id]);
-    const issued = await createToken(bot.id, { access: "write", allowedTools: toolsForAccess("write"), issuedBy: issuer.id });
+    const issued = await createToken(bot.id, { access: "write", allowedTools: toolsForAccess("write"), issuedBy: issuer.id, expiresAt: null, sessionId: null });
     const actor = await resolveCurrentActor({ id: bot.id, tokenScope: { tokenId: issued.id } }, WS);
     expect(await assertAuthority(actor, { kind: "node", nodeId: editNote, op: "write_node" }).then(() => true, () => false)).toBe(true);
     await removeActor(owner, issuer.id);
@@ -193,7 +193,7 @@ describe.skipIf(!isTestDatabase())("token access: read / write", () => {
   });
 
   it("a tool the registry gains later does not widen an existing token", async () => {
-    const t = await createToken(bot.id, { access: "read", allowedTools: toolsForAccess("read") });
+    const t = await createToken(bot.id, { access: "read", allowedTools: toolsForAccess("read"), expiresAt: null, issuedBy: null, sessionId: null });
     const before = (await resolveCurrentActor({ id: bot.id, tokenScope: { tokenId: t.id } }, WS)).tokenScope!.allowedTools;
     const name = `ta-late-${stamp}`;
     registerTool({ name, access: "read", description: "added after the token", inputSchema: z.object({}), handler: async () => ({ ok: true }) });

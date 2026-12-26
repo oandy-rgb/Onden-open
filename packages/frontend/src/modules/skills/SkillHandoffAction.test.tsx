@@ -24,7 +24,7 @@ describe("the skill buttons under a note's properties", () => {
   });
 
   it("tells a skill kept in a private space why the AI can't see it, in plain words", () => {
-    render(<SkillHandoffView {...props} offered={[]} keptAwayIn={{ kind: "personal", is_default: false, name: "p" }} />);
+    render(<SkillHandoffView {...props} offered={[]} keptAwayIn={{ kind: "personal", is_default: false, name: "personal" }} />);
     expect(screen.getByText("AI 看不到這個技能")).toBeTruthy();
     const note = screen.getByRole("note", { hidden: true }).textContent!;
     expect(note).toContain("「只有我」");

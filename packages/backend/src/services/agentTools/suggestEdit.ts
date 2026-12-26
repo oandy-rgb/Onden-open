@@ -1,6 +1,5 @@
 import type { z } from "zod";
-import { assertAuthority } from "../../spine/authority.js";
-import { createSuggestions } from "../aiSuggestions.js";
+import { createSuggestions, noteToSuggestOn } from "../aiSuggestions.js";
 import type { AgentTool } from "./types.js";
 import { cardAdvice } from "./cardAdvice.js";
 import { EditArgs } from "./editArgs.js";
@@ -29,7 +28,7 @@ export const suggestEdit: AgentTool<z.infer<typeof EditArgs>, SuggestEditResult>
   inputSchema: EditArgs,
   async handler(args, { actor, workspaceId, dryRun }) {
     if (dryRun) {
-      await assertAuthority(actor, { kind: "node", nodeId: args.id, op: "write_node" });
+      await noteToSuggestOn(workspaceId, actor, args.id);
       return { status: "suggested", places: 0, note: "[dry-run] nothing was saved" };
     }
     const saved = await createSuggestions(workspaceId, {

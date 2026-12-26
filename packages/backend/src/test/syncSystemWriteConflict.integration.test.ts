@@ -71,6 +71,8 @@ describe.skipIf(!isTestDb)("a system write beside a conflict", () => {
     expect(await heads()).toBe(1);
     const t = { access: "write", allowedTools: [], tokenId: "t" } as never;
     expect([writesAsPerson(owner), writesAsPerson({ ...owner, tokenScope: t }), writesAsPerson({ ...owner, type: "agent" }), writesAsPerson({ ...owner, type: "system" })]).toEqual([true, false, false, false]);
+    // their temporary session is the person's own typing on another computer
+    expect(writesAsPerson({ ...owner, type: "session" })).toBe(true);
 
     // a write outside every root (no mutate, no stampTransaction: its stamp is the one sync_allocate_stamp makes, with no author) has not looked at the heads either:
     // refused the same way (migration 221; before, it settled the conflict as a person's write does: README "接上傳輸前必須完成", the trigger did not know who wrote)

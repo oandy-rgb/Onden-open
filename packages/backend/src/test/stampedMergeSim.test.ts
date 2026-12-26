@@ -4,6 +4,8 @@
 //
 //   STAMPED_SIM_SEEDS  seeds per scenario (default 5; the long run for the PR used 200)
 //   STAMPED_SIM_STEPS  steps per run (default 100)
+//   The uniform mix is swarmed (helpers/stampedSim/swarm.ts): which kinds of change a seed has comes from the seed alone.
+//   With 5 seeds or more, a table of what was reached is printed and a kind or state never reached fails the file.
 //   PROPS_SEED         the first seed (default: the run's fresh seed, printed; the seeds are PROPS_SEED, PROPS_SEED+1, …).
 //                      One failing seed alone: PROPS_SEED=<seed> STAMPED_SIM_SEEDS=1; the failure message prints the command.
 //
@@ -15,7 +17,8 @@ import { ADVERSARIAL, UNIFORM, generateStampedSteps, type Scenario } from "./hel
 import { ruleActivity, checkAgainstOracle, checkAlgebra, checkCausality, checkConvergence, checkGenesisValues, checkNoLoss, checkSystemLeavesConflicts, checkOrderFree, checkRules, checkSkew, describe as describeSteps, runStampedSim, shrinkFailing, type Checks, type RunOptions } from "./helpers/stampedSim/runner.js";
 import type { StampedWorld } from "./helpers/stampedSim/world.js";
 import type { Step } from "./helpers/stampedSim/domain.js";
-import { INCLUDE_KNOWN, PROPS_SEED, fixedCase } from "./helpers/propsConfig.js";
+import { INCLUDE_KNOWN, PROPS_SEED, createTally, fixedCase } from "./helpers/propsConfig.js";
+import { countStampedRun, swarmScenario, RULE_STATES, SWARM_STATES } from "./helpers/stampedSim/swarm.js";
 import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 
 const SEEDS = Number(process.env.STAMPED_SIM_SEEDS ?? 5), STEPS = Number(process.env.STAMPED_SIM_STEPS ?? 100);
@@ -29,7 +32,16 @@ const note = (key: string, steps: number, ms: number, failures: number) => {
 afterAll(() => {
   const lines = [...stats].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, s]) => `  ${k.padEnd(44)} seeds ${String(s.runs).padStart(4)}  steps ${String(s.steps).padStart(7)}  ${String(Math.round(s.ms)).padStart(7)} ms  failures ${s.failures}`);
   console.info(`[stampedSim] per invariant (seeds, total steps, time)\n${lines.join("\n")}`);
+  // Judged only when every scenario ran (not under -t) and with the default seeds, not the two or one of a mutation run or a replay.
+  if (SEEDS >= 5 && proved === SCENARIOS) everything.assertTouched(RULE_STATES, replaySet);
+  else console.info(everything.table(RULE_STATES));
 });
+
+const everything = createTally("every scenario");
+/** The `prove` calls that ran to the end, of all the file makes: uniform, heavy loss, three clock skews, one per built-to-conflict mix. */
+let proved = 0;
+const SCENARIOS = 5 + ADVERSARIAL.length;
+const replaySet = `PROPS_SEED=${PROPS_SEED} npm -w packages/backend exec vitest -- run src/test/stampedMergeSim.test.ts`;
 
 type Check = { key: string; run: (w: StampedWorld, seed: number) => string[]; which: Checks };
 const CHECKS: Check[] = [
@@ -47,13 +59,16 @@ const CHECKS: Check[] = [
 
 /** Run `SEEDS` seeds of a scenario and every check; on a failure cut the run down and put the structure in the message. */
 /** Run `SEEDS` seeds of a scenario and every check; on a failure cut the run down and put the structure in the message. */
-async function prove(sc: Scenario, opts: Partial<RunOptions> = {}, scenarioKey = sc.name): Promise<Record<string, number>> {
+async function prove(sc: Scenario, opts: Partial<RunOptions> = {}, scenarioKey = sc.name, swarm = false): Promise<Record<string, number>> {
   const activity: Record<string, number> = {};
   const o: RunOptions = { nodes: sc.nodes, authors: sc.authors, ...opts };
+  const tally = createTally(scenarioKey);
   for (let i = 0; i < SEEDS; i++) {
     const seed = PROPS_SEED + i;
-    const steps = generateStampedSteps(makeRng(seed * 7919), sc, STEPS);
+    const steps = generateStampedSteps(makeRng(seed * 7919), swarm ? swarmScenario(sc, seed) : sc, STEPS);
     const world = runStampedSim(seed, steps, o);
+    countStampedRun(tally, world, steps);
+    countStampedRun(everything, world, steps);
     for (const [k, n] of Object.entries(ruleActivity(world))) activity[k] = (activity[k] ?? 0) + n;
     for (const c of CHECKS) {
       const t = performance.now();
@@ -67,11 +82,16 @@ async function prove(sc: Scenario, opts: Partial<RunOptions> = {}, scenarioKey =
   }
   const row = [...Object.entries(activity)].filter(([, n]) => n > 0).map(([k, n]) => `${k}: ${n}`).join(", ");
   console.info(`[stampedSim] ${scenarioKey}: ${SEEDS} seeds; what the rules had to do: ${row || "nothing"}`);
+  if (swarm) {
+    if (SEEDS >= 5) tally.assertTouched(SWARM_STATES, replaySet);
+    else console.info(tally.table(SWARM_STATES));
+  }
+  proved++;
   return activity;
 }
 
 describe("the merge converges (invariants 1–4, 6) under a faulty network", () => {
-  it("uniform mix of every kind of change", () => prove(UNIFORM), 600_000);
+  it("uniform mix of every kind of change", () => prove(UNIFORM, {}, UNIFORM.name, true), 600_000);
   for (const sc of ADVERSARIAL) {
     it(`built to make one conflict: ${sc.name}`, async () => {
       const activity = await prove(sc);
@@ -96,7 +116,7 @@ describe("the merge converges (invariants 1–4, 6) under a faulty network", () 
     }
     expect(cycles).toBeGreaterThan(0);
   });
-  it("heavy loss and duplication (40% / 30%)", () => prove(UNIFORM, { drop: 0.4, duplicate: 0.3 }, "uniform, heavy loss"), 600_000);
+  it("heavy loss and duplication (40% / 30%)", () => prove(UNIFORM, { drop: 0.4, duplicate: 0.3 }, "uniform, heavy loss", true), 600_000);
 });
 
 // Issue #2212, found by fresh seeds: one number per device for the whole row said more than a permanent delete's node held, and ended writes it had not seen

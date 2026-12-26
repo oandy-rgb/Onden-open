@@ -26,6 +26,7 @@ export function snapshotMediaRows(payload: Record<string, unknown>): Row[] {
  *  or one rewritten after a purge). Joins the caller's transaction. */
 export async function recordSnapshotMedia(snapshotId: string, payload: Record<string, unknown>): Promise<void> {
   await q(`DELETE FROM snapshot_media WHERE snapshot_id = $1`, [snapshotId]);
+  if (payload.site_down) return; // a site taken down shows no file, however its snapshot is rewritten later
   const rows = snapshotMediaRows(payload);
   if (rows.length === 0) return;
   await q(

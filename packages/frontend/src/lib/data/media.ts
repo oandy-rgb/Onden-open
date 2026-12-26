@@ -38,3 +38,10 @@ export async function uploadMedia(file: Blob, fileName?: string): Promise<string
   if (!url) throw new WriteActionError(t("The upload did not return a file address."));
   return url;
 }
+
+/** The bytes of a stored file, by its address ("/api/media/…"): what a placed picture sticker copies into the note. */
+export async function downloadMedia(address: string): Promise<Blob> {
+  const response = await apiFetch(address);
+  if (!response.ok) throw new ApiError(response.status, await readErrorBody(response));
+  return response.blob();
+}

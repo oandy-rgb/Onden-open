@@ -47,7 +47,7 @@ describe.skipIf(!isTestDb)("AI role review rule and settings", () => {
     await patchRole(w.ws, w.agent.id, { reviewRule: "suggest" }, { actor: w.owner });
     expect((await roleOf(w)).review_rule).toBe("suggest");
     expect(await events("AI_ROLE_REVIEW_RULE_SET", w.agent.id)).toBe(1);
-    const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id });
+    const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null });
     const current = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: token.id } }, w.ws);
     expect(current.tokenScope?.writeMode).toBe("suggest"); // read at use, not copied at mint
     await patchRole(w.ws, w.agent.id, { reviewRule: "apply" }, { actor: w.owner });
@@ -66,7 +66,7 @@ describe.skipIf(!isTestDb)("AI role review rule and settings", () => {
 
   it("refuses a delegated token, a non-owner and an unknown agent; changes nothing", async () => {
     const w = await agentWorld("rr-deny");
-    const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id });
+    const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null });
     const asToken = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: token.id } }, w.ws);
     await expect(patchRole(w.ws, w.agent.id, { reviewRule: "suggest" }, { actor: asToken })).rejects.toBeInstanceOf(AuthorityError);
     await expect(roleRuntimes(w.ws, { actor: asToken })).rejects.toBeInstanceOf(AuthorityError);
@@ -110,7 +110,7 @@ describe.skipIf(!isTestDb)("AI role review rule and settings", () => {
     const mcp = async () => (await roleOf(w)).runtimes.find((r) => r.kind === "mcp")!;
     await q(`UPDATE agent_tokens SET revoked_at = now() WHERE actor_id = $1`, [w.agent.id]); // the fixture agent has one
     expect(await mcp()).toMatchObject({ available: false, unavailable_reason: "no_token" });
-    const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id });
+    const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null });
     expect(await mcp()).toMatchObject({ available: true, answerer_seen_at: null });
     await q(`UPDATE agent_tokens SET last_used_at = now() WHERE id = $1`, [token.id]);
     expect((await mcp()).answerer_seen_at).toBeNull();
@@ -152,7 +152,7 @@ describe.skipIf(!isTestDb)("PATCH /api/ai/roles/:actor_id over HTTP", () => {
 
   it("a delegated token gets 403 and the rule is unchanged", async () => {
     const w = await agentWorld("rr-http");
-    const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id });
+    const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null });
     const res = await call(`/api/ai/roles/${w.agent.id}`, { method: "PATCH", json: { review_rule: "suggest" }, bearer: token.plaintext });
     expect([401, 403]).toContain(res.status);
     expect((await roleOf(w)).review_rule).toBe("apply");

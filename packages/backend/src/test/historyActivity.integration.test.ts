@@ -406,6 +406,65 @@ describe.skipIf(!isTestDb)("History: activity, day, runs, undo, deleted", () => 
       const run = `legacy:${sess.id}:${ev}`;
       expect((await call(w.owner, `/agent-runs/${run}/undo`, { node_ids: [made] })).body).toEqual({ undone: [], conflicts: [], kept: [], skipped: [made] });
       expect(await w.body(made)).toBe("new\n");
+      // nothing of this run went back, so its card does not read as undone
+      const card = (await call(w.owner, `/day?date=${localDayId()}`)).body.agent_runs.find((r: { run_id: string }) => r.run_id === run);
+      expect(card.undone).toBe(false);
+    });
+
+    it("asking to undo again does not take out text the person has since put back", async () => {
+      const { note, run } = await agentEdits("a\n", "a\n\nfrom the agent\n", daysAgo(110));
+      await call(w.owner, `/agent-runs/${run}/undo`, { node_ids: [note] });
+      expect(await w.body(note)).toBe("a\n");
+      await edit(w, w.owner, note, "a\n\nfrom the agent\n"); // the person wants that paragraph after all
+      const again = await call(w.owner, `/agent-runs/${run}/undo`, { node_ids: [note] });
+      expect(again.body).toMatchObject({ undone: [note], skipped: [], kept: [] });
+      expect(await w.body(note)).toBe("a\n\nfrom the agent\n");
+    });
+
+    it("redo without an earlier undo changes nothing: it does not bring back what the person removed", async () => {
+      const { note, run } = await agentEdits("a\n", "a\n\nfrom the agent\n", daysAgo(111));
+      await edit(w, w.owner, note, "a\n");
+      const redone = await call(w.owner, `/agent-runs/${run}/redo`, { node_ids: [note] });
+      expect(redone.body).toEqual({ undone: [], conflicts: [], kept: [], skipped: [note] });
+      expect(await w.body(note)).toBe("a\n");
+    });
+
+    it("a repeated undo still says which notes kept the person's words; redo does not say so", async () => {
+      const day = daysAgo(112);
+      const note = await w.note("a\n\nb\n");
+      await edit(w, w.agent, note, "agent\n\nb\n"); const first = await lastEvent(note);
+      await edit(w, w.owner, note, "person\n\nb\n"); const mine = await lastEvent(note);
+      await edit(w, w.agent, note, "person\n\nB\n");
+      await stamp([first, mine, await lastEvent(note)], at("16:00", day));
+      const run = `legacy:${w.agent.id}:${first}`;
+      expect((await call(w.owner, `/agent-runs/${run}/undo`, { node_ids: [note] })).body.kept).toEqual([note]);
+      expect((await call(w.owner, `/agent-runs/${run}/undo`, { node_ids: [note] })).body).toMatchObject({ undone: [note], kept: [note] });
+      expect((await call(w.owner, `/agent-runs/${run}/redo`, { node_ids: [note] })).body).toMatchObject({ undone: [note], kept: [] });
+    });
+
+    it("a note deleted since the run is skipped and the run's other notes still go back", async () => {
+      const day = daysAgo(113);
+      const gone = await w.note("g\n");
+      const kept = await w.note("k\n");
+      await edit(w, w.agent, gone, "G\n"); const e1 = await lastEvent(gone);
+      await edit(w, w.agent, kept, "K\n"); const e2 = await lastEvent(kept);
+      await stamp([e1], at("16:00", day)); await stamp([e2], at("16:01", day));
+      await trashNode(w.owner, w.ws, gone);
+      const r = await call(w.owner, `/agent-runs/legacy:${w.agent.id}:${e1}/undo`, { node_ids: [gone, kept] });
+      expect(r).toMatchObject({ status: 200, body: { undone: [kept], skipped: [gone] } });
+      expect(await w.body(kept)).toBe("k\n");
+    });
+
+    it("a save that fails for another reason is an error, not a note reported as skipped", async () => {
+      const { note, run } = await agentEdits("a\n", "A\n", daysAgo(114));
+      await q(`CREATE FUNCTION row200_refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'disk full'; END $$`);
+      try {
+        await q(`CREATE TRIGGER row200_refuse BEFORE UPDATE ON content_nodes FOR EACH ROW WHEN (OLD.id = '${note}') EXECUTE FUNCTION row200_refuse()`);
+        expect((await call(w.owner, `/agent-runs/${run}/undo`, { node_ids: [note] })).status).toBe(500);
+      } finally {
+        await q(`DROP FUNCTION row200_refuse() CASCADE`);
+      }
+      expect(await w.body(note)).toBe("A\n");
     });
   });
 

@@ -14,6 +14,7 @@ W38 開工前的「現況」（兩套渲染器、快照與即時資料混用）�
 - 網站的內容與設定是最近一次發布的快照（`publish_snapshots` 一列，`publishing/snapshot.ts buildAndEnqueueSnapshot`）：筆記的 Markdown 原文（id、標題、slug、正文、父層、標籤）、edges、首頁，
   先做 redaction（未發布的 wikilink 變成網站語言的佔位字：中文網站「（未公開）」、英文 "(private)"，`siteWords` 的 `privateText`；未發布的父層拿掉）。快照另帶 `redirects`。
   筆記嵌入的手寫圖跟著筆記凍結進快照（見〈嵌入的圖跟著筆記走〉）。
+- **藏起來的字不公開**：HTML 註解與單獨一行的 `key:: value`（`@onden/markdown/reader` 的 `readerMarkdown`，照解析器讀的判斷，程式碼與公式裡的字保留）。發布凍結時先拿掉；服務時與儲存版本清理經 `redactPayloadNodes` 再過一次（舊快照不必重新發布，段落位置跟著移），單篇匯出也一樣；存著的筆記不改。
 - 即時資料只能**撤下**，不能新增或修改內容：服務出去的是「最近快照 − 下架」（`servedSite.ts loadServedSite`；下架判斷見下面的「拿下來的內容不會自己回來」）。
 - 反向連結與關係圖共用同一份公開文章索引。`articleLinks` 先依序收錄快照的連結，再用 `scanWikilinks`（原始文字的每個 `[[…]]`，連程式碼區塊裡的也算，與 app 的反向連結及後端存的連結同一個定義）與 `servedLinkTarget` 補入公開內文裡漏記的連結。這是線性字串掃描、不解析 Markdown，換版本不必重解析整站。來源和目的地都要在扣掉下架後的快照裡，排除自我連結，同一方向只列一次。文章陣列或連結陣列換了就重建索引，不回寫發布資料。`backlinksOf` 另替來源補上原句。
 - 現行文章末尾的「文章關係」用原生 `details` 分列連到本文和本文連出的筆記，只列一層。沒有直接連結或正在讀舊版文章時省略此區。頁首和「文章關係」都能開啟「全站關係圖」`/site/links/graph/`，每篇公開筆記列出自己的去向，沒有連結的筆記仍可點開。導覽使用靜態 HTML 連結，不需 JavaScript。頁首、網站地圖和靜態輸出共用 `graphPath`。舊版自由首頁的頁首照原樣不列此頁。
@@ -22,6 +23,7 @@ W38 開工前的「現況」（兩套渲染器、快照與即時資料混用）�
 - 靜態輸出由 `sitePagePaths` 把同一個版本的舊文章排在一起。伺服器端的 `loadEdition` 只留上一個讀過的歷史版本，現行站另外保留。每次讀頁都向後端確認，只有同一版回 304 才沿用資料，200 重新讀取，錯誤不使用舊副本。這減少傳輸和解析，後端仍逐頁計算下架後的資料與 ETag。
 - 發布與刪版共用工作區事件鎖。發布在鎖內確認目前擁有者、核對預覽、延續歷史並排入靜態輸出。相同請求鍵只提交一次，回滾時請求鍵、版本、事件和排程一起撤銷。發布時間取鎖內實際寫入時間，至少比上版晚一微秒，避免同一交易的發布並列。
 - `removeEdition(actor, workspaceId, snapshotId)` 只允許業主刪除一次舊的整站發布，不能刪現行版。若選到現行版（409 `current_snapshot`），提示先發布新版。若版本已不存在（404 `snapshot_missing`），提示這次沒有刪除任何版本，從發布紀錄移除該筆並重讀清單，不重送刪除。重讀失敗時仍保留現行版與其他版本。兩種拒絕都由共用寫入流程提示一次。刪除與靜態輸出排程一起提交；不影響筆記編輯歷史，無法收回讀者已下載的檔案。
+- **整站下架**：`takeSiteDown(actor, workspaceId)`（`POST /api/site/take-down`，只有業主；不受網站功能開關限制），關閉「網站」功能時詢問。最新快照的每則筆記記進 `taken_down`，另記 `site_down`：所有讀者出口（`/api/site` 與舊版本、搜尋、下載、靜態主機、附件）和從未發布一樣，靜態主機收到空的網站。不刪任何版本；下次發布照常上架，舊版本的鏈從那次重新算。
   快照之後新發布的筆記、改過的正文與設定，等下一次發布才生效；沒有快照時網站是空的。
 - 同一份「快照 − 下架」是所有出口的來源：自架的 `/site/...`（`packages/frontend/src/pages/site/`，Astro SSR，讀 `GET /api/site`）、zip 匯出（`GET /api/export-static`）、外部靜態主機（`pagesPush.ts`，用 `loadServedSite`）、
   單篇匯出（`singleNoteHtml.ts`）。zip 與靜態主機存的是同一份已渲染的 HTML（`siteBundle.ts`）。
@@ -112,6 +114,7 @@ W38 開工前的「現況」（兩套渲染器、快照與即時資料混用）�
 已發布的手寫筆記在自己的頁面上畫出手寫。哪些筆記、哪些頁算數只由 `@onden/markdown` 的 `noteHandwriting` 回答（舊形狀的 `ink_data`，或一打開就是手寫的筆記頁面清單裡的空白頁；打字筆記旁另加的「手寫」分頁與 PDF 筆記不算，引用它們的一塊也不畫；見 [ink-attributes.md](ink-attributes.md)）。做法跟 `![[手寫]]` 嵌入走同一條路，一樣是「發布時凍結、提供時再變成內文」：
 
 - **發布**（`publishing/handwritingPages.ts prepareHandwritingPages`，由 `buildCandidate` 呼叫，只讀已發布集合）：節點上只記 `ink_pages`（每頁一個 `/api/media/ink-<雜湊>.svg`）。**這一步不畫圖**：一萬筆的手寫約 2 秒、17 MB，而 `buildCandidate` 每次預覽、發布、分享選單狀態都會跑。檔名由「畫法版本號（`INK_PAGE_RENDER_VERSION`）＋工作區＋筆記＋手寫值的雜湊＋頁的 key」而來，所以不用畫就知道名字，同一份手寫重複發布也是同一個檔；候選快照只帶每個檔的 `render`（`Candidate.handwritingPages`），圖不進快照。
+- **放上去的貼紙**（`page_stickers`，`@onden/markdown` 的 `placedSticker`）：畫在它所在的那一頁上（疊在圖片之上），存著的手寫頁檔檔名算進它；嵌入的手寫圖與引用區域同樣畫。存著的檔不含貼紙裡圖片的位元組，只寫檔名（`pendingPictureHref`），**每次送出時**才放進去（`stickerPictures.composeStickerPictures`／`servedSite.applyTakedown`）：判斷和正文圖片是同一個（公開站 `servedSiteShowsMedia`，擁有那個檔的筆記在這次發布裡而且帶著它；登入下載 `canReadMedia`），通不過就是灰框，筆跡照畫。所以圖的主人取消發布、丟垃圾桶或搬進私人空間後，不必重新發布就拿不到；手寫頁上的貼紙圖片也算那篇筆記帶著的圖（payload 的 `sticker_media`，不送出）。這些回應的 ETag 依組好的內容算。靜態匯出在產生當下組好。頁上的一般圖片照舊不畫。
 - **存檔**（`storeHandwritingPages` → `services/media.ts storeGeneratedMedia`）：檔案不存在才畫，畫完原子寫入並記成那篇筆記的媒體。預覽（交易外）、發布路由與核准後的發布（`warmHandwritingPages`，交易外）都會先存好，所以發布交易裡通常只剩寫一列資料。改畫法就要升 `INK_PAGE_RENDER_VERSION`（`handwritingPage.test.ts` 釘住一張固定圖的雜湊，沒升會失敗）。
 - **回收**：發布記好新快照後，`forgetReplacedPages` 把這個工作區中新快照沒有用到的 `ink-*.svg`（改過手寫留下的舊檔、預覽產生但沒發布的檔）忘掉，走 `services/media.ts removeMediaFiles`（與永久刪除共用同一個「刪紀錄、提交後刪檔」）；永久刪除筆記時 `purgedContent` 也把這篇擁有的檔案列入，一起收掉；別處（例如別則筆記貼了網址）還指到的手寫頁檔不轉給任何筆記：它留成沒有擁有者的上傳（`media_uploads.released_at` 記下已釋出），只有當初發布的人讀得到，網站也不再顯示（`anonymousMediaOwners` 對這種檔回空）；之後任何筆記（別的空間的、同空間新建的、上傳者自己的）再存檔、內文帶著它的網址，都認領不到它（`claimUploadedMedia` 跳過已釋出的檔與 `ink-` 開頭的產生檔）；下次發布時沒被新快照用到就照上面一起收掉。
 - **提供**（`serveHandwritingPages`，在下架過濾之後、與預覽）：`ink_pages` 變成內文後面的 `![][ink-page-N]`，其位址 `/api/media/….svg#ink-page-N` 帶穩定記號（`@onden/markdown` 的 `handwritingPageMarkdown`／`handwritingPageNumber`），之後就是一般 Markdown 圖片，網站、RSS、分享連結、zip、靜態主機都不必認識手寫。alt 不寫在伺服器：它依網站語言，由網站的 renderer 產生（`siteLocale` 的 `handwritingPage`）。預覽與發布後一樣用網址讀圖（預覽的圖只有能讀那篇筆記的人打得開），回應不再內嵌每頁約 22 MB 的 base64。

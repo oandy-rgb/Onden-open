@@ -443,7 +443,7 @@ describe("creating a tag under a tag (the one create entry)", () => {
 const space = (id: string, name: string, over: Partial<Space> = {}): Space => ({
   id, name, kind: "shared", is_default: false, owner_actor_id: null, capabilities: {}, permission: "edit", can_manage: false, ...over,
 });
-const PERSONAL = space("sp-me", "me", { kind: "personal", can_manage: true });
+const PERSONAL = space("sp-me", "personal", { kind: "personal", can_manage: true });
 const SHARED = space("sp-shared", "Shared", { is_default: true });
 const WEB = space("sp-web", "Website");
 const READ_ONLY = space("sp-read", "Read only", { permission: "view" });

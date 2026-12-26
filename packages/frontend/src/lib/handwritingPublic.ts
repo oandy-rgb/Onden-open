@@ -18,17 +18,17 @@ type NoteAt = Pick<NoteHandwritingSource, "views" | "note_pages">;
 /** What to ask before the note goes from `before` to `after`, or null when the change makes no handwriting public. When the
  *  server can't be asked, or this device can't tell whether the pages are empty, it asks. */
 export async function handwritingGoesPublic(nodeId: string, before: NoteAt, after: NoteAt): Promise<PublicWarning | null> {
-  const stored = await reads.notes.attributeValues(nodeId, [...NOTE_HANDWRITING_ATTRS, "page_text"] as const);
+  const stored = await reads.notes.attributeValues(nodeId, [...NOTE_HANDWRITING_ATTRS, "page_text", "page_stickers"] as const);
   const note = { ...stored, board: holdsCards(getNode(nodeId), getBoardMembershipRows(), nodeId) };
   if (noteHandwriting({ ...note, ...before }) !== null) return null;
   const drawing = noteHandwriting({ ...note, ...after });
   if (drawing === null) return null;
   let unread = false;
-  if (!siteShowsHandwriting(drawing, stored.page_text)) {
+  if (!siteShowsHandwriting(drawing, stored.page_text, stored.page_stickers)) {
     // Strokes are not in the bootstrap: 「nothing drawn」 counts only when the server itself says so.
     const held = await reads.notes.listedInk(nodeId);
     const theirs = held && noteHandwriting({ ...note, note_ink: held.ink, ...after });
-    if (theirs && !siteShowsHandwriting(theirs, stored.page_text)) return null;
+    if (theirs && !siteShowsHandwriting(theirs, stored.page_text, stored.page_stickers)) return null;
     unread = !held;
   }
   // The words live with this module, not the boot JS the tab row is in.

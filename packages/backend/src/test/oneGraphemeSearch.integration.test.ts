@@ -49,7 +49,10 @@ async function world(notes: Array<{ title: string; body: string }>) {
   const status = async (query: string): Promise<number> => (await app.request(`/api/nodes/search?q=${encodeURIComponent(query)}`)).status;
   /** The route, as a client that can hang up: `signal` is the request's own (Hono hands it to the handler as c.req.raw.signal). */
   const routeWithSignal = (query: string, signal: AbortSignal) => app.request(`/api/nodes/search?q=${encodeURIComponent(query)}`, { signal });
-  return { route, tool, status, routeWithSignal };
+  /** How many rows the route answers with, with `extra` added to its query string. */
+  const count = async (query: string, extra = ""): Promise<number> =>
+    ((await (await app.request(`/api/nodes/search?q=${encodeURIComponent(query)}${extra}`)).json()) as unknown[]).length;
+  return { route, tool, status, routeWithSignal, count };
 }
 
 afterEach(() => { delete process.env.ONDEN_SEARCH_ENGINE; resetTextSearchEngineChoice(); });
@@ -66,6 +69,12 @@ describe.skipIf(!enabled)("a one-grapheme query is answered, by the route and by
     const w = await world(notes);
     expect(await w.route(query)).toEqual(expected);
     expect(await w.tool(query)).toEqual(expected);
+  });
+
+  it("answers the first 30 matches, and every one of them with all=1", async () => {
+    const w = await world(Array.from({ length: 33 }, (_, i) => ({ title: `many ${i}`, body: "" })));
+    expect(await w.count("many")).toBe(30);
+    expect(await w.count("many", "&all=1")).toBe(33);
   });
 
   it("a query that is only whitespace is still empty", async () => {

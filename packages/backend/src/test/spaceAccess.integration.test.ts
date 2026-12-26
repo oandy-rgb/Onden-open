@@ -72,7 +72,7 @@ describe.skipIf(!isTestDatabase())("space access: owner / member vocabulary", ()
     D = await makeSpace(WS, `sa-D-${stamp}`, [{ id: owner.id, permission: "edit" }, { id: bot.id, permission: "view" }]);
     E = await makeSpace(WS, `sa-E-${stamp}`, [{ id: mgr.id, permission: "edit" }, { id: bot.id, permission: "edit" }]);
     const mint = async (key: string, access: "read" | "write", extra: { issuedBy?: string } = {}) => {
-      tok[key] = (await createToken(bot.id, { name: key, access, allowedTools: toolsForAccess(access), ...extra })).id;
+      tok[key] = (await createToken(bot.id, { name: key, access, allowedTools: toolsForAccess(access), ...extra, expiresAt: null, issuedBy: null, sessionId: null })).id;
     };
     await mint("write", "write");
     await mint("read", "read");

@@ -692,6 +692,12 @@ export async function flushLocalDbSync(): Promise<void> {
   await call<void>("flushLocalDbSync");
 }
 
+/** Start the pending save of the copy now instead of after the debounce, and do not wait for it to reach disk, so
+ *  calls made after this one are not held by it (flushLocalDbSync waits, and they wait behind it). */
+export async function saveLocalCopyNow(): Promise<void> {
+  await call<void>("saveLocalCopyNow");
+}
+
 /** Save the local copy again now, after "could not be saved" (storage full).
  *  Rejects while it still fails; success clears the notice by itself. */
 export async function retryLocalSnapshotSave(): Promise<void> {

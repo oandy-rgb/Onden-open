@@ -78,13 +78,18 @@ RUN --mount=type=cache,target=/root/.npm \
 # lockfile untouched. Model weights are not in the image: the owner downloads
 # them in the settings (services/embedder.ts) into the package's cache, over
 # which compose mounts a named volume so rebuilds keep them.
+# The version is the exact one in runtime-packages.json (shared with the desktop
+# build), so a rebuild never picks up a release nobody chose.
 # ONNXRUNTIME_NODE_INSTALL_CUDA=skip: onnxruntime-node's install script otherwise downloads the
 # GPU (CUDA) binaries from a GitHub release — never used here (the server has no GPU; the CPU
 # runtime is inside the npm package) and a build then depends on that download: it returned 504
 # on 2026-11-07 and 404 from 2026-11-17 (the v1.21.0 release page is gone), which failed every
 # image build.
+COPY packages/backend/docker/runtime-packages.json ./
 RUN --mount=type=cache,target=/root/.npm \
-    ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm install --no-save --workspace=packages/backend @huggingface/transformers@4
+    version="$(node -p 'require("./runtime-packages.json").transformersVersion')" \
+    && ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm install --no-save --workspace=packages/backend "@huggingface/transformers@$version" \
+    && rm runtime-packages.json
 COPY --from=build /app/packages/backend/dist ./packages/backend/dist
 COPY --from=build /app/packages/markdown/dist ./packages/markdown/dist
 COPY --from=build /app/packages/site/dist ./packages/site/dist

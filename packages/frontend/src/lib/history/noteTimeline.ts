@@ -46,6 +46,8 @@ export type TimelinePoint = {
   summary: ChangeSummary;
   markers: HistoryMarker[];
   restoredFrom: string | null;
+  /** The note as it is now (the last point of the timeline). */
+  isNow: boolean;
 };
 
 export function authorKindOf(v: Pick<NoteHistoryVersion, "actor_kind" | "actor_type">): AuthorKind {
@@ -69,23 +71,27 @@ export function buildTimeline(versionsNewestFirst: NoteHistoryVersion[], current
       versionId: v.id, title: v.title, previousTitle: oldestFirst[i - 1]?.title ?? null, body: v.markdown, previousBody, changedAt: v.changed_at,
       authorKind: authorKindOf(v), authorName: v.actor_name, onAnotherDevice: v.on_another_device === true,
       summary: v.summary ?? summarizeChange(previousBody, v.markdown),
-      markers: knownMarkers(v.markers), restoredFrom: v.restored_from ?? null,
+      markers: knownMarkers(v.markers), restoredFrom: v.restored_from ?? null, isNow: false,
     };
   });
   const last = oldestFirst[oldestFirst.length - 1];
   // The note is as the newest version left it: that version is "now", no
   // second point for the same text and title.
-  if (last && last.markdown === currentMarkdown && last.title === currentTitle) return points;
+  if (last && last.markdown === currentMarkdown && last.title === currentTitle) {
+    points[points.length - 1]!.isNow = true;
+    return points;
+  }
   points.push({
     versionId: null, title: currentTitle, previousTitle: last?.title ?? null, body: currentMarkdown, previousBody: last?.markdown ?? "", changedAt: null,
     authorKind: "human", authorName: null, onAnotherDevice: false,
-    summary: summarizeChange(last?.markdown ?? "", currentMarkdown), markers: [], restoredFrom: null,
+    summary: summarizeChange(last?.markdown ?? "", currentMarkdown), markers: [], restoredFrom: null, isNow: true,
   });
   return points;
 }
 
 /** The point the slider opens on: the version asked for, else the last one
- *  saved on or before `day` (workspace date), else the newest stored one, else now. */
+ *  saved on or before `day` (workspace date), else the newest stored one, else now.
+ *  A `day` older than every listed version opens on the oldest: the closest there is. */
 export function initialIndex(points: TimelinePoint[], versionId?: string | null, day?: string): number {
   const asked = points.findIndex((p) => p.versionId !== null && p.versionId === versionId);
   if (asked >= 0) return asked;
@@ -94,9 +100,31 @@ export function initialIndex(points: TimelinePoint[], versionId?: string | null,
       const at = points[i]!.changedAt;
       if (points[i]!.versionId !== null && at && dateIdAt(new Date(at)) <= day) return i;
     }
+    return 0;
   }
   // The last point is the pseudo-point "now" unless the newest version already is the text on screen.
   return Math.max(0, points.length - (points[points.length - 1]?.versionId === null ? 2 : 1));
+}
+
+/** One day the note changed on, and where that day's steps sit in the timeline (oldest first). */
+export type ChangedDay = {
+  day: string;
+  steps: number[];
+  /** How the note looked at the end of the day: its last stored step (unsaved text counts only on its own). */
+  end: number;
+};
+
+/** The note's changed days, oldest first, on the workspace clock. The unsaved "now" point belongs to `today`. */
+export function changedDays(points: TimelinePoint[], today: string): ChangedDay[] {
+  const byDay = new Map<string, number[]>();
+  points.forEach((point, i) => {
+    const day = point.changedAt ? dateIdAt(new Date(point.changedAt)) : today;
+    const steps = byDay.get(day);
+    if (steps) steps.push(i); else byDay.set(day, [i]);
+  });
+  return [...byDay]
+    .map(([day, steps]) => ({ day, steps, end: steps.findLast((i) => points[i]!.versionId !== null) ?? steps[steps.length - 1]! }))
+    .sort((a, b) => (a.day < b.day ? -1 : 1));
 }
 
 export type ScrubState = {

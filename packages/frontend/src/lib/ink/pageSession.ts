@@ -15,6 +15,8 @@
 
 import { encodeInk, strokeKey } from "@onden/markdown/ink";
 import type { InkEngine } from "./engine";
+import type { InkModel } from "./model";
+import type { EditOrder, OrderedStack } from "../editOrder";
 import type { InkDocument, InkShape, InkStroke } from "./types";
 
 /** Puts `doc` — page `key`, `ratio` = its height / width — into `envelope`; the same object when
@@ -28,6 +30,8 @@ interface Surface {
   ratio: number;
   /** Signature of the engine content as last written to (or loaded from) the envelope. */
   applied: string;
+  /** The page was taken out of the notebook; its history is not kept. */
+  removed?: boolean;
 }
 
 /** What changed in an engine page: a cheap equality key. Which stroke is "the same" is decided by
@@ -39,6 +43,8 @@ export function pageSignature(doc: InkDocument): string {
 
 export class InkPageSession<Envelope> {
   private surfaces = new Map<string, Surface>();
+  /** Pages with no engine up whose steps can still be undone or redone (only with an `order`: a notebook). */
+  private parked = new Map<string, { model: InkModel; ratio: number }>();
   /** Surfaces that unmounted with edits not yet written, with their last content. */
   private retired: Array<{ key: string; ratio: number; doc: InkDocument }> = [];
   /** Pages by recency of the last pen/finger down: undo and redo go to the
@@ -56,7 +62,60 @@ export class InkPageSession<Envelope> {
   /** Undo / redo availability changed (any surface). */
   onHistoryChange: ((canUndo: boolean, canRedo: boolean) => void) | null = null;
 
-  constructor(private readonly writePage: WritePage<Envelope>) {}
+  /** `order`: what numbers the pages' steps (lib/editOrder), for a host that also undoes other layers. */
+  /** A finger tap asked for undo / redo (InkEngine onUndoRequest): a host with other layers takes it, else that page's engine does. */
+  onStep: ((direction: "undo" | "redo") => void) | null = null;
+
+  constructor(private readonly writePage: WritePage<Envelope>, private readonly order?: EditOrder) {}
+
+  /** Every page's steps as stacks of that order: the engines that are up, and the pages that have scrolled away. */
+  stacks(): OrderedStack[] {
+    return [...[...this.surfaces.values()].map((s) => s.engine), ...[...this.parked].map(([key, page]) => ({
+      undoSeq: () => page.model.undoSeq(),
+      redoSeq: () => page.model.redoSeq(),
+      undo: () => this.stepParked(key, page, "undo"),
+      redo: () => this.stepParked(key, page, "redo"),
+    }))];
+  }
+
+  private stepParked(key: string, { model, ratio }: { model: InkModel; ratio: number }, direction: "undo" | "redo"): boolean {
+    if (!model[direction]()) return false;
+    this.retired.push({ key, ratio, doc: model.serialize() });
+    this.historyChanged();
+    this.strokesChanged();
+    return true;
+  }
+
+  private dropParked(key: string): void {
+    this.parked.get(key)?.model.forgetHistory();
+    this.parked.delete(key);
+  }
+
+  /** Page `key` was taken out of the notebook: what was drawn on it goes, and its steps with it (none of them is on another
+   *  page, so the others' steps stay reachable). */
+  forgetPage(key: string): void {
+    this.parked.delete(key);
+    const surface = this.surfaces.get(key);
+    if (surface) surface.removed = true;
+  }
+
+  /** An engine mounted on a page that has a history: carry on with it when the drawing is the one it was left with (strokes
+   *  from another device may have been added); otherwise the history no longer fits and is given up. */
+  private resume(key: string, engine: InkEngine): void {
+    const kept = this.parked.get(key)?.model;
+    if (!kept) return;
+    const doc = engine.serialize();
+    const take = pageSignature(kept.serialize()) === pageSignature(doc) ? () => {} : kept.takeStrokes(doc);
+    if (!take) return this.dropParked(key);
+    take();
+    engine.resume(kept);
+    this.parked.delete(key);
+  }
+
+  step(direction: "undo" | "redo", engine: InkEngine): void {
+    if (this.onStep) this.onStep(direction);
+    else engine[direction]();
+  }
 
   /** A surface's engine reported a change (debounced). Commit once the pen is up. */
   strokesChanged(): void {
@@ -99,7 +158,14 @@ export class InkPageSession<Envelope> {
     const changes: Array<() => void> = [];
     for (const { key, after } of updates) {
       const surface = this.surfaces.get(key);
-      if (!surface) continue;
+      if (!surface) {
+        const kept = this.parked.get(key);
+        if (kept) {
+          const take = kept.model.takeStrokes(after);
+          changes.push(take ?? (() => this.dropParked(key)));
+        }
+        continue;
+      }
       const take = surface.engine.takeStrokes(after);
       if (!take) return false;
       changes.push(() => { take(); surface.applied = pageSignature(after); });
@@ -120,8 +186,8 @@ export class InkPageSession<Envelope> {
   }
 
   historyChanged(): void {
-    const engines = [...this.surfaces.values()].map((s) => s.engine);
-    this.onHistoryChange?.(engines.some((e) => e.canUndo()), engines.some((e) => e.canRedo()));
+    const stacks = this.stacks();
+    this.onHistoryChange?.(stacks.some((s) => s.undoSeq() !== null), stacks.some((s) => s.redoSeq() !== null));
   }
 
   /** Surfaces in the order undo / redo should try them. */
@@ -150,6 +216,7 @@ export class InkPageSession<Envelope> {
 
   /** Clear: every surface starts over empty (the host writes the empty envelope). */
   reset(): void {
+    for (const key of [...this.parked.keys()]) this.dropParked(key);
     this.retired = [];
     for (const surface of this.surfaces.values()) {
       surface.engine.load(null);
@@ -164,6 +231,10 @@ export class InkPageSession<Envelope> {
       if (live.engine === engine) return;
       live.mirrors = engine.joinPage(live.engine);
     } else {
+      if (this.order) {
+        engine.numberStepsIn(this.order);
+        this.resume(key, engine);
+      }
       this.surfaces.set(key, { engine, key, ratio, applied: pageSignature(engine.serialize()) });
     }
     this.historyChanged();
@@ -187,6 +258,8 @@ export class InkPageSession<Envelope> {
       return;
     }
     this.surfaces.delete(key);
+    const model = this.order && !surface.removed ? engine.history() : undefined;
+    if (model && (model.canUndo() || model.canRedo())) this.parked.set(key, { model, ratio: surface.ratio });
     this.historyChanged();
     const doc = engine.serialize();
     if (pageSignature(doc) === surface.applied) return;
@@ -213,4 +286,4 @@ export class InkPageSession<Envelope> {
 }
 
 /** What a page's ink surface asks of the session whatever the envelope is (PageInkSurface). */
-export type PageSurfaceSession = Pick<InkPageSession<unknown>, "historyChanged" | "strokesChanged" | "added" | "pointerDown" | "pointerUp" | "touched" | "attach" | "detach">;
+export type PageSurfaceSession = Pick<InkPageSession<unknown>, "historyChanged" | "strokesChanged" | "added" | "pointerDown" | "pointerUp" | "touched" | "attach" | "detach" | "step">;

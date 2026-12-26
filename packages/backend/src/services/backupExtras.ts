@@ -4,6 +4,8 @@
 //
 //   always written, for the person who made the backup:
 //     review      spaced-repetition progress on notes (review_states)
+//     blockReview the same on paragraph cards, each named by its note and its block's id in that note. A list of its own: a reader that does not
+//                 know it drops it, where a new field on a `review` row would be dropped and the row written on the whole note.
 //     focus       focus-timer records, each pointing at a task
 //     rss         the subscriptions of the spaces they belong to
 //     prefs       personal settings that follow them between devices (actor_prefs)
@@ -21,8 +23,9 @@
 // An ordinary restore ignores the file. A workspace move (backupWorkspaceMove.ts)
 // writes it into the new workspace, with note and space ids mapped. NOT in it, and
 // told to the person after a move: version history and the operation log,
-// AI keys (encrypted with the source server's secret), push subscriptions,
-// reading progress of feeds (rss_seen) and block-level review progress.
+// AI keys (encrypted with the source server's secret), push subscriptions
+// and reading progress of feeds (rss_seen). Progress of a paragraph whose card
+// word was taken out stays behind too: the new workspace has no block for it.
 
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -34,12 +37,17 @@ import { isPrefKey, parsePref } from "./actorPrefs.js";
 import { STICKER_LIMITS, decodeSticker } from "@onden/markdown/ink";
 import type { Readable } from "node:stream";
 import { restoreBackupStickers, stickerImageFile } from "./stickers.js";
+import { reviewSeam } from "./reviewSeam.js";
+import { blockAddresses, blockIdOfRef } from "./blockNodes.js";
+import { ownRefId } from "./functionRefs.js";
 
 export const EXTRAS_VERSION = 1;
 
 export type BackupExtras = {
   version: number;
   review: Array<{ node_id: string; state: string; previous_state: string | null; updated_at: string }>;
+  /** `card`: the block holds a review reference. */
+  blockReview: Array<{ node_id: string; block_ref: string; card: boolean; state: string; previous_state: string | null; updated_at: string }>;
   focus: Array<{ task_id: string | null; started_at: string; ended_at: string | null; note: string }>;
   rss: Array<{
     id: string; space_id: string; title: string; url: string; fetch_interval_minutes: number; embed: boolean; always_fulltext: boolean;
@@ -66,10 +74,20 @@ const strings = (value: unknown): string[] | null => (Array.isArray(value) && va
 /** `actorId`'s own state, and the workspace's when `owner`. `inBackup` is the set of
  *  note ids the backup holds: a row naming any other is left out. */
 export async function collectExtras(workspaceId: string, actorId: string, owner: boolean, inBackup: Set<string>, spaceIds: string[]): Promise<BackupExtras> {
-  // Notes' cards only: a block's (block_id) is not carried by a move (see the header).
   const review = (await db.selectFrom("review_states").select(["node_id", "state", "previous_state", "updated_at"])
     .where("workspace_id", "=", workspaceId).where("actor_id", "=", actorId).where("node_id", "is not", null).execute())
     .flatMap((r) => (r.node_id !== null && inBackup.has(r.node_id) ? [{ ...r, node_id: r.node_id, updated_at: iso(r.updated_at as Date) }] : []));
+  // Oldest first, so that rows written back keep which was graded later.
+  const graded = await db.selectFrom("review_states").select(["block_id", "state", "previous_state", "updated_at"])
+    .where("workspace_id", "=", workspaceId).where("actor_id", "=", actorId).where("block_id", "is not", null).orderBy("updated_at").execute();
+  const addresses = await blockAddresses(workspaceId, graded.map((r) => r.block_id!));
+  const blockReview: BackupExtras["blockReview"] = [];
+  for (const { block_id, state, previous_state, updated_at } of graded) {
+    const at = addresses.get(block_id!);
+    if (!at || !inBackup.has(at.noteId)) continue;
+    const card = (await ownRefId({ kind: "block", id: block_id! }, "review")) !== null;
+    blockReview.push({ node_id: at.noteId, block_ref: at.ref, card, state, previous_state, updated_at: iso(updated_at as Date) });
+  }
   const focus = (await db.selectFrom("focus_sessions").select(["task_id", "started_at", "ended_at", "note"])
     .where("workspace_id", "=", workspaceId).where("actor_id", "=", actorId).orderBy("started_at").execute())
     .map((r) => ({ task_id: r.task_id && inBackup.has(r.task_id) ? r.task_id : null, note: r.note, started_at: iso(r.started_at as Date), ended_at: r.ended_at ? iso(r.ended_at as Date) : null }));
@@ -106,13 +124,15 @@ export async function collectExtras(workspaceId: string, actorId: string, owner:
       .where("workspace_id", "=", workspaceId).orderBy("created_at", "desc").orderBy("id", "desc").limit(1).executeTakeFirst();
     if (snap) site = { title: snap.title, home_node_id: snap.home_node_id, payload: snap.payload, artifact_ref: snap.artifact_ref, created_at: iso(snap.created_at as Date) };
   }
-  return { version: EXTRAS_VERSION, review, focus, rss, prefs, moduleSettings, stickers, functionRefs, modules, site };
+  return { version: EXTRAS_VERSION, review, blockReview, focus, rss, prefs, moduleSettings, stickers, functionRefs, modules, site };
 }
 
 const rowsOf = <T extends z.ZodType>(shape: T) => z.array(shape).max(200_000).catch([]);
 const extrasSchema = z.object({
   version: z.number(),
   review: rowsOf(z.object({ node_id: z.string(), state: z.string(), previous_state: z.string().nullable(), updated_at: z.string() })),
+  // a backup made before paragraph cards' progress was carried has none
+  blockReview: rowsOf(z.object({ node_id: z.string(), block_ref: z.string(), card: z.boolean(), state: z.string(), previous_state: z.string().nullable(), updated_at: z.string() })).default([]),
   focus: rowsOf(z.object({ task_id: z.string().nullable(), started_at: z.string(), ended_at: z.string().nullable(), note: z.string().max(500) })),
   rss: rowsOf(z.object({
     id: z.string(), space_id: z.string(), title: z.string(), url: z.string(), fetch_interval_minutes: z.number().int().min(1), embed: z.boolean(), always_fulltext: z.boolean(),
@@ -189,22 +209,31 @@ export async function planRssIds(extras: BackupExtras, spaces: ReadonlyMap<strin
 /** Write `extras` into the workspace of `by` (a move into a new workspace,
  *  inside the restore's transaction). `ids` maps a backup note id to its id here,
  *  `spaces` a backup space id to the new one; a row naming one that was not
- *  restored is skipped. */
+ *  restored is skipped. `anchorRemap` (`<new note id>:<backup block id>`) names the
+ *  blocks that have another id here than in the backup. */
 export async function importExtras(
   workspaceId: string, by: ActorCtx, extras: BackupExtras, ids: Map<string, string>, spaces: Map<string, string>, owner: boolean,
-  rssIds: ReadonlyMap<string, string>, attachment?: (filename: string) => Promise<{ stream: Readable; size: number } | null>,
+  rssIds: ReadonlyMap<string, string>, anchorRemap: ReadonlyMap<string, string>,
+  attachment?: (filename: string) => Promise<{ stream: Readable; size: number } | null>,
 ): Promise<ExtrasImport> {
   // `actorId` keys the restorer's own personal rows (whose they are); a carried "who did this" column records carriedActorId(by) (spine/authority.ts).
   const actorId = by.id;
   const done: ExtrasImport = { review: 0, focus: 0, rss: 0, prefs: 0, moduleSettings: 0, stickers: 0, modules: false, site: false, functionsLeftOut: 0, stickerPicturesLeftOut: 0 };
   const mapped = (id: string | null) => (id ? ids.get(id) ?? null : null);
 
-  for (const r of extras.review) {
-    const nodeId = mapped(r.node_id);
-    if (!nodeId || !Number.isFinite(Date.parse(r.updated_at))) continue;
+  // Cards are notes or paragraphs. A restored note's text has made its blocks by now; a paragraph's progress goes on the block with the same id.
+  const cards = [...extras.review.map((r) => ({ ...r, block_ref: null, card: false })), ...extras.blockReview];
+  for (const r of cards) {
+    const noteId = mapped(r.node_id);
+    if (!noteId || !Number.isFinite(Date.parse(r.updated_at))) continue;
+    const cardId = r.block_ref === null ? noteId : await blockIdOfRef(noteId, anchorRemap.get(`${noteId}:${r.block_ref}`) ?? r.block_ref);
+    if (!cardId) continue;
+    const column = r.block_ref === null ? "node_id" : "block_id";
     // the row's id comes from the card and the person (migration 236 review_state_id): the same row on every node that makes it
-    await db.insertInto("review_states").values({ id: sql<string>`review_state_id(${nodeId}::uuid, ${actorId})`, workspace_id: workspaceId, node_id: nodeId, actor_id: actorId, state: r.state, previous_state: r.previous_state, updated_at: r.updated_at })
-      .onConflict((c) => c.columns(["node_id", "actor_id"]).doUpdateSet({ state: r.state, previous_state: r.previous_state, updated_at: r.updated_at })).execute();
+    await db.insertInto("review_states").values({ id: sql<string>`review_state_id(${cardId}::uuid, ${actorId})`, workspace_id: workspaceId, [column]: cardId, actor_id: actorId, state: r.state, previous_state: r.previous_state, updated_at: r.updated_at })
+      .onConflict((c) => c.columns([column, "actor_id"]).doUpdateSet({ state: r.state, previous_state: r.previous_state, updated_at: r.updated_at })).execute();
+    // A card made by the word in its text is one already; one that held its reference some other way gets it back.
+    if (r.card) await reviewSeam()?.markCards({ workspaceId, holders: [{ kind: "block", id: cardId }], actor: by, via: "restore" });
     done.review++;
   }
   for (const r of extras.focus) {

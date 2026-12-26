@@ -22,7 +22,7 @@ import { storeMedia } from "../services/media.js";
 import { createTag } from "../services/tagHierarchy.js";
 import { applyTagToNode } from "../services/tagMembershipWrites.js";
 import { setNodeAttribute } from "../services/attributeWrites.js";
-import { createSharedSpace } from "../services/spaces.js";
+import { createSharedSpace, updateSpace } from "../services/spaces.js";
 import type { RestoreJob } from "@onden/contract";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
@@ -88,9 +88,13 @@ const previewMove = async (actor: ActorCtx, zip: Buffer, personal: string) => {
 };
 
 const comparable = (views: Map<string, NoteView>) => [...views.values()].sort((a, b) => a.key.localeCompare(b.key));
-/** The tags a person made, by name: colour, text. */
+/** The tag the source workspace makes. */
+const TAG = "mvbooks";
+/** The tags whose names start "mv" (the made one, and any copy a move makes beside it): colour, text. The prefix is asked with
+ *  `left()`, which the pgroonga index on titles cannot answer: asked for `LIKE 'mv%'`, that index finds only the whole word "mv"
+ *  once any title in the database holds it ("mv", "mv-root"), so "mvbooks" is missed. */
 const tagsOf = async (ws: string) => (await q<{ title: string; tag_color: string | null; markdown: string }>(
-  `SELECT title, tag_color, markdown FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND deleted_at IS NULL AND title LIKE 'mv%' ORDER BY title`, [ws])).rows;
+  `SELECT title, tag_color, markdown FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND deleted_at IS NULL AND left(title, 2) = 'mv' ORDER BY title`, [ws])).rows;
 
 describe.skipIf(!enabled)("moving a whole workspace", () => {
   let source: Awaited<ReturnType<typeof newWorkspace>>;
@@ -140,10 +144,22 @@ describe.skipIf(!enabled)("moving a whole workspace", () => {
     const stored = await storeMedia(Buffer.from(`%PDF-1.4 move ${randomUUID()}`), ".pdf", { actor: owner, workspaceId: ws, origin: "upload" });
     if (!stored.ok) throw new Error(stored.reason);
     await create("Attach", `[file](/api/media/${stored.filename})\n`);
-    const tag = (await createTag({ actor: owner, workspaceId: ws, name: `mvbooks` })).id;
+    const tag = (await createTag({ actor: owner, workspaceId: ws, name: TAG })).id;
     await send(owner, `/api/nodes/${tag}`, "PATCH", { markdown: "記錄書籍的資訊" });
     await seedQ(`UPDATE content_nodes SET tag_color = '#336699' WHERE id = $1`, [tag]);
     await applyTagToNode({ workspaceId: ws, actor: owner, nodeId: marked, tagId: tag });
+    // Paragraph cards, graded: one made by the word, one holding a reference of its own (a note card moved into a paragraph).
+    const paragraphs = await create("段落卡", "什麼是死結？ {review}\n\n成立的四個條件。 {mvbooks}\n");
+    const blocks = (await q<{ id: string }>(`SELECT id::text FROM block_nodes WHERE note_id = $1 ORDER BY kind, text_cache`, [paragraphs])).rows;
+    expect(blocks).toHaveLength(2);
+    for (const [i, block] of (await q<{ id: string; text_cache: string }>(`SELECT id::text, text_cache FROM block_nodes WHERE note_id = $1`, [paragraphs])).rows.entries()) {
+      const word = block.text_cache.includes("死結");
+      await seedQ(`INSERT INTO review_states (workspace_id, block_id, actor_id, state, previous_state) VALUES ($1, $2, $3, $4, '{"first_grade":true}')`,
+        [ws, block.id, owner.id, JSON.stringify({ due: word ? "2026-12-01" : "2026-12-02" })]);
+      if (!word) await seedQ(`INSERT INTO function_refs (workspace_id, function_id, holder_block_id) VALUES ($1, 'review', $2)`, [ws, block.id]);
+      // someone else's progress is theirs: not in the owner's backup
+      if (i === 0) await seedQ(`INSERT INTO review_states (workspace_id, block_id, actor_id, state) VALUES ($1, $2, $3, '{"due":"2030-01-01"}')`, [ws, block.id, bob.id]);
+    }
     // A card on a board.
     const board = await create("Board", "b\n");
     await seedQ(`INSERT INTO node_positions (workspace_id, node_id, surface, x, y) VALUES ($1, $2, $3, 120, 340)`, [ws, child, board]);
@@ -182,6 +198,29 @@ describe.skipIf(!enabled)("moving a whole workspace", () => {
     snapThird = await noteViewsOf(third.ws);
   });
 
+  it("the name a person gave their own space comes along", async () => {
+    const from = await newWorkspace("named-from");
+    await updateSpace(from.owner, from.ws, from.personal, { name: "我的抽屜" });
+    current = from.ws;
+    const zip = await download(from.owner);
+    const to = await newWorkspace("named-to");
+    const done = await move(to.owner, to.personal, zip);
+    expect(done.status, JSON.stringify(done)).toBe(200);
+    expect((await q<{ name: string }>(`SELECT name FROM spaces WHERE id = $1`, [to.personal])).rows[0]!.name).toBe("我的抽屜");
+  });
+
+  it("a name the person already gave their own space in the new workspace stays", async () => {
+    const from = await newWorkspace("kept-from");
+    await updateSpace(from.owner, from.ws, from.personal, { name: "舊抽屜" });
+    current = from.ws;
+    const zip = await download(from.owner);
+    const to = await newWorkspace("kept-to");
+    await updateSpace(to.owner, to.ws, to.personal, { name: "新抽屜" });
+    const done = await move(to.owner, to.personal, zip);
+    expect(done.status, JSON.stringify(done)).toBe(200);
+    expect((await q<{ name: string }>(`SELECT name FROM spaces WHERE id = $1`, [to.personal])).rows[0]!.name).toBe("新抽屜");
+  });
+
   it("the first and the third workspace hold the same notes: titles, bodies, slugs, trees, spaces, tags, attributes, positions, links", () => {
     expect(comparable(snapThird)).toEqual(comparable(snapSource));
     expect(comparable(snapFirst)).toEqual(comparable(snapSource));
@@ -194,10 +233,11 @@ describe.skipIf(!enabled)("moving a whole workspace", () => {
   });
 
   it("the tags keep their colour and text; the person's progress, subscriptions, settings and site come along", async () => {
-    expect(await tagsOf(third.ws)).toEqual(await tagsOf(source.ws));
-    expect((await tagsOf(third.ws))[0]).toEqual(expect.objectContaining({ tag_color: "#336699", markdown: "記錄書籍的資訊" }));
+    const made = await tagsOf(source.ws);
+    expect(made).toEqual([{ title: TAG, tag_color: "#336699", markdown: "記錄書籍的資訊" }]);
+    expect(await tagsOf(third.ws)).toEqual(made);
     const counts = async (ws: string, actor: ActorCtx) => ({
-      review: (await q(`SELECT 1 FROM review_states WHERE workspace_id = $1 AND actor_id = $2`, [ws, actor.id])).rowCount,
+      review: (await q(`SELECT 1 FROM review_states WHERE workspace_id = $1 AND actor_id = $2 AND node_id IS NOT NULL`, [ws, actor.id])).rowCount,
       focus: (await q(`SELECT 1 FROM focus_sessions WHERE workspace_id = $1 AND actor_id = $2 AND note = '專注'`, [ws, actor.id])).rowCount,
       rss: (await q(`SELECT 1 FROM rss_subscriptions WHERE workspace_id = $1 AND url = 'https://example.com/feed.xml'`, [ws])).rowCount,
       nav: (await q(`SELECT 1 FROM actor_prefs WHERE actor_id = $1 AND key = 'nav'`, [actor.id])).rowCount,
@@ -208,6 +248,19 @@ describe.skipIf(!enabled)("moving a whole workspace", () => {
     // The subscription sits in the shared space it was in.
     const space = (await q<{ name: string }>(`SELECT s.name FROM rss_subscriptions r JOIN spaces s ON s.id = r.space_id WHERE r.workspace_id = $1`, [third.ws])).rows[0]!.name;
     expect(space).toBe("共用 Lab");
+  });
+
+  it("the paragraph cards' review progress comes along, and they are still cards", async () => {
+    const paragraphCards = async (ws: string, actor: ActorCtx) => (await q<{ text: string; state: string; previous_state: string | null; card: boolean }>(
+      `SELECT b.text_cache AS text, r.state, r.previous_state,
+              EXISTS (SELECT 1 FROM function_refs f WHERE f.holder_block_id = b.id AND f.function_id = 'review') AS card
+         FROM review_states r JOIN block_nodes b ON b.id = r.block_id WHERE r.workspace_id = $1 AND r.actor_id = $2 ORDER BY r.state`, [ws, actor.id])).rows;
+    const before = await paragraphCards(source.ws, source.owner);
+    expect(before.map((r) => [r.state, r.card])).toEqual([['{"due":"2026-12-01"}', true], ['{"due":"2026-12-02"}', true]]);
+    expect(await paragraphCards(first.ws, first.owner)).toEqual(before);
+    expect(await paragraphCards(third.ws, third.owner)).toEqual(before);
+    expect(firstReport.carried.review).toBe(3);
+    expect(firstReport.not_moved).not.toContain("block_review");
   });
 
   it("the person's stickers come along, the ones in recently deleted too, with their pictures' files known again by hash", async () => {
@@ -263,7 +316,7 @@ describe.skipIf(!enabled)("moving a whole workspace", () => {
     const shown = await previewMove(fresh.owner, zip1, fresh.personal);
     expect(shown.body.refusal).toBeNull();
     expect(shown.body.move!.spaces.map((s) => [s.name, s.kind, s.had_others])).toEqual(expect.arrayContaining([["共用 Lab", "shared", true]]));
-    expect(shown.body.move!.carries).toEqual(expect.arrayContaining([{ kind: "progress", count: 1 }, { kind: "focus_records", count: 1 }, { kind: "feeds", count: 1 }, { kind: "settings", count: 1 }, { kind: "site", count: 1 }]));
+    expect(shown.body.move!.carries).toEqual(expect.arrayContaining([{ kind: "progress", count: 3 }, { kind: "focus_records", count: 1 }, { kind: "feeds", count: 1 }, { kind: "settings", count: 1 }, { kind: "site", count: 1 }]));
   });
 
   it("the sample notes of the new workspace are cleared, not mixed in", async () => {

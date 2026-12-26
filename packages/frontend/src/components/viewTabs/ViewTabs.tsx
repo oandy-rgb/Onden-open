@@ -122,6 +122,7 @@ export default function ViewTabs({ opposite = "right", owner, activeKey, earnsWh
   const listEl = () => rowRef.current?.querySelector<HTMLElement>(".view-tabs-list") ?? null;
   const autoScroll = useRef(createEdgeAutoScroll(() => liftedRef.current !== null, (x) => setOverKey(tabKeyAt(x)), { list: () => listEl(), axis: "x" })).current;
   const liftedRef = useRef<string | null>(null);
+  useEffect(() => touchGuard.cancel, [touchGuard]); // unmounted with a tab held
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
   // The open tab is gone (deleted or hidden here or elsewhere, a module turned off, an

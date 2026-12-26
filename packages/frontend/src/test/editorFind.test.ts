@@ -61,9 +61,9 @@ describe("找字面板", () => {
     expect(status.textContent).toBe("Match 3 of 3");
     key(input, "Escape");
     expect(searchPanelOpen(view.state)).toBe(false);
+    // The caret is left after the hit, nothing selected (a selected hit would be replaced by the next key).
     const { from, to } = view.state.selection.main;
-    expect(view.state.sliceDoc(from, to).toLowerCase()).toBe("beta");
-    expect(from).toBe(view.state.doc.length - 4);
+    expect([from, to]).toEqual([view.state.doc.length, view.state.doc.length]);
   });
 
   it("找不到時說明並停用上下一筆", () => {

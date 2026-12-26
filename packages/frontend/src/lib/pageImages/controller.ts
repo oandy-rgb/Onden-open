@@ -17,7 +17,7 @@
 
 import { PageLayerStore, type PageLayer, type LayerSelection } from "../pageLayer";
 import {
-  PAGE_IMAGE_MIN_SIDE, decodePageImages, encodePageImages, isPageImagesReadOnly,
+  PAGE_IMAGE_MIN_SIDE, PAGE_IMAGES_MAX_PER_PAGE, PAGE_STICKERS_MAX_PER_PAGE, decodePageImages, encodePageImages, isPageImagesReadOnly, isPageSticker, normalRotation, stickersOnTop,
   type PageImage, type PageImagesDoc,
 } from "@onden/markdown/page-images";
 import { randomUUID } from "../uuid";
@@ -37,13 +37,16 @@ export type PageImagesControllerOptions = {
 /** The picture being worked on. One for the whole note. */
 export type ImageSelection = LayerSelection;
 
-export type NewImage = Pick<PageImage, "x" | "y" | "w" | "h" | "src" | "alt">;
-export type ImageRect = Partial<Pick<PageImage, "x" | "y" | "w" | "h">>;
+/** A picture, or a placed sticker (`art`, and `src` ""). */
+export type NewImage = Pick<PageImage, "x" | "y" | "w" | "h" | "src" | "alt"> & Partial<Pick<PageImage, "art" | "rot" | "fx">>;
+export type ImageRect = Partial<Pick<PageImage, "x" | "y" | "w" | "h" | "rot">>;
 
 export class PageImagesController extends PageLayerStore<PageImagesDoc, ImageSelection> {
   /** A drag in progress has not been stacked yet: its first preview stacks the
    *  document it started from once, and the release closes the step. */
   private dragging: string | null = null;
+  /** The sticker just placed: its handles work under any tool until it is let go. */
+  private held: string | null = null;
   private readonly opts: PageImagesControllerOptions;
 
   constructor(opts: PageImagesControllerOptions) {
@@ -56,15 +59,25 @@ export class PageImagesController extends PageLayerStore<PageImagesDoc, ImageSel
 
   // ── Editing ────────────────────────────────────────────────────────────────
 
-  /** Put a picture on top of the page's others and select it. One undo step, saved now. */
+  /** How many more stickers (or pictures) a person may add to the page. The limit is on adding: a page that holds more
+   *  (two devices' additions merged) keeps them all. */
+  room(pageKey: string, sticker: boolean): number {
+    const there = this.images(pageKey).filter((image) => isPageSticker(image) === sticker).length;
+    return Math.max(0, (sticker ? PAGE_STICKERS_MAX_PER_PAGE : PAGE_IMAGES_MAX_PER_PAGE) - there);
+  }
+
+  /** Put a picture on top of the page's others of its kind (stickers stay over pictures) and select it. One undo step, saved now. */
   addImage(pageKey: string, image: NewImage): PageImage | undefined {
     if (this.readOnlyValue) return undefined;
+    if (this.room(pageKey, !!image.art) === 0) return undefined;
+    const rot = normalRotation(image.rot);
     const created: PageImage = {
       id: (this.opts.newId ?? randomUUID)(),
       x: image.x, y: image.y, w: Math.max(PAGE_IMAGE_MIN_SIDE, image.w), h: Math.max(PAGE_IMAGE_MIN_SIDE, image.h),
       src: image.src, alt: image.alt, updated_at: this.stamp(),
+      ...(image.art ? { art: image.art } : {}), ...(rot === undefined ? {} : { rot }), ...(image.fx === undefined ? {} : { fx: image.fx }),
     };
-    this.change(pageKey, (images) => [...images, created]);
+    this.change(pageKey, (images) => stickersOnTop([...images, created]));
     this.persist();
     this.select(pageKey, created.id);
     return created;
@@ -125,7 +138,18 @@ export class PageImagesController extends PageLayerStore<PageImagesDoc, ImageSel
     this.emit();
   }
 
+  /** Select it and keep its handles working whatever tool is on. */
+  hold(pageKey: string, id: string): void {
+    this.held = id;
+    this.selection = { pageKey, id };
+    this.emit();
+  }
+
+  /** Whether the selected picture is the one just placed. */
+  isHeld(): boolean { return this.held !== null && this.selection?.id === this.held; }
+
   clearSelection(): void {
+    this.held = null;
     if (!this.selection) return;
     this.selection = null;
     this.emit();
@@ -147,7 +171,7 @@ export class PageImagesController extends PageLayerStore<PageImagesDoc, ImageSel
 
   private changes(pageKey: string, id: string, rect: ImageRect): boolean {
     const now = this.image(pageKey, id)!;
-    return Object.entries(rect).some(([k, v]) => now[k as keyof ImageRect] !== v);
+    return Object.entries(rect).some(([k, v]) => (k === "rot" ? normalRotation(v) !== now.rot : now[k as keyof ImageRect] !== v));
   }
 
   private replace(pageKey: string, id: string, rect: ImageRect): void {
@@ -155,6 +179,7 @@ export class PageImagesController extends PageLayerStore<PageImagesDoc, ImageSel
       ...rect,
       ...(rect.w === undefined ? {} : { w: Math.max(PAGE_IMAGE_MIN_SIDE, rect.w) }),
       ...(rect.h === undefined ? {} : { h: Math.max(PAGE_IMAGE_MIN_SIDE, rect.h) }),
+      ...("rot" in rect ? { rot: normalRotation(rect.rot) } : {}),
     };
     this.setImages(pageKey, (images) => images.map((image) => (image.id === id ? { ...image, ...clamped, updated_at: this.stamp() } : image)));
   }

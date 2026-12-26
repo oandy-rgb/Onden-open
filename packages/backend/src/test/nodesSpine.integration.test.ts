@@ -553,7 +553,7 @@ describe.skipIf(!isTestDb)("nodes.ts spine migration (DB)", () => {
     // credentials to MCP, never general REST.
     const loner = (await q<{ id: string }>(
       `INSERT INTO actors (workspace_id, name, type) VALUES ($1, 'No-space agent', 'agent') RETURNING id`, [workspaceId])).rows[0]!.id;
-    const token = await createToken(loner, { access: "write" });
+    const token = await createToken(loner, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     currentActor = await resolveBearerActor(token.plaintext);
     expect(currentActor).not.toBeNull();
     expect((await putTag(node.id, tag.rows[0]!.id)).status).toBe(403);

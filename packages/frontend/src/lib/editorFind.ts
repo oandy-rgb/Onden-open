@@ -131,6 +131,12 @@ export function revealRange(view: EditorView, range: { from: number; to: number 
   }, FLASH_MS));
 }
 
+/** Whether the current selection was put there by a step to a match (@codemirror/search marks those "select.search"). */
+const selectedByFind = StateField.define<boolean>({
+  create: () => false,
+  update: (byFind, tr) => (tr.selection ? tr.isUserEvent("select.search") : byFind),
+});
+
 // ── The panel ───────────────────────────────────────────────────────────────
 
 /** Views whose panel was just opened by the person (Ctrl+F or a button). Only
@@ -147,7 +153,8 @@ function createFindPanel(view: EditorView): Panel {
   const input = document.createElement("input");
   input.type = "search";
   input.className = "note-find-input";
-  input.setAttribute("main-field", "true"); // @codemirror/search focuses this one
+  // No `main-field` attribute: @codemirror/search selects all of a focused `main-field` box after every step to a
+  // match, so the next key typed would replace what was typed so far. openFind and mount() focus the box themselves.
   input.placeholder = t("Find in this note");
   input.setAttribute("aria-label", t("Find in this note"));
   input.autocomplete = "off";
@@ -177,9 +184,14 @@ function createFindPanel(view: EditorView): Panel {
 
   const applyQuery = () => {
     rememberFindText(input.value);
-    view.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: input.value })) });
-    // Land on the first match at or after the caret as the person types.
-    if (input.value) findNext(view);
+    const query = new SearchQuery({ search: input.value });
+    view.dispatch({ effects: setSearchQuery.of(query) });
+    // Land on the first match at or after the caret as the person types. findNext searches from the selection's end,
+    // which after the previous key is the end of its match, so it starts from the selection's start instead: a longer
+    // or shorter word stays on the same place. With no match the selection is left as it is.
+    if (!input.value || query.getCursor(view.state).next().done) return;
+    view.dispatch({ selection: { anchor: view.state.selection.main.from } });
+    findNext(view);
   };
   input.addEventListener("input", applyQuery);
   input.addEventListener("keydown", (e) => {
@@ -210,9 +222,11 @@ function createFindPanel(view: EditorView): Panel {
   };
 }
 
-/** Close the panel and put the caret on the current match, so typing resumes
- *  there. */
+/** Close the panel. A selection the find box made (stepping to a match) becomes a caret after it, so typing resumes
+ *  there: left selected it would be replaced by the next key and keeps 「相同的字」 marked (lib/editorSelectionTools).
+ *  A selection the person made stays. */
 export function closeFind(view: EditorView): void {
+  if (view.state.field(selectedByFind, false)) view.dispatch({ selection: { anchor: view.state.selection.main.to } });
   closeSearchPanel(view);
   // The marks belong to the open panel: leave none behind. The words stay
   // remembered (lib/findInNote) so the next Ctrl+F is pre-filled.
@@ -242,5 +256,6 @@ export function openFind(view: EditorView, initial?: string): boolean {
 export const editorFind: Extension = [
   search({ top: true, createPanel: createFindPanel }),
   flashField,
+  selectedByFind,
   Prec.high(keymap.of([{ key: "Mod-f", run: (view) => openFind(view), preventDefault: true }])),
 ];

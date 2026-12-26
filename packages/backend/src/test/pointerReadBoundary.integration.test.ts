@@ -91,8 +91,8 @@ async function cursor(): Promise<string> {
 
 // The one-row form of the rule (inbox groups, cascade previews, an agent session's revert), without a database.
 describe("eventVisible: a pointer event names its parent", () => {
-  const event = (event_type: string, parent_id: string | null) => ({ event_type, target_type: "node", target_id: "note", payload: { parent_id } });
-  const member: EventAudience = { readable: new Set(["note", "folder"]), self: "m", others: { actorId: "m", spaceIds: [], unreadableNoteIds: new Set(["secret"]) } };
+  const event = (event_type: string, parent_id: string | null) => ({ event_type, target_type: "node", target_id: "note", actor_id: null, payload: { parent_id }, tx_meta: null });
+  const member: EventAudience = { readable: new Set(["note", "folder"]), self: "m", others: { actorId: "m", spaceIds: [], unreadableNoteIds: new Set(["secret"]), hiddenTagIds: new Set() } };
   const token: EventAudience = { readable: new Set(["note", "folder"]), self: null, others: "none" };
   it("hides it when that parent is a note the reader cannot read", () => {
     for (const audience of [member, token]) {

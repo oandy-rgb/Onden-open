@@ -37,7 +37,7 @@ const poll = (bearer: string, wait = 10) =>
 /** The agent's resident token as the runner holds it, and the means to end it while a poll waits. */
 async function runner(label: string) {
   const w = await agentWorld(label);
-  const token = await createToken(w.agent.id, { name: "resident", access: "write", issuedBy: w.owner.id });
+  const token = await createToken(w.agent.id, { name: "resident", access: "write", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null });
   const ask = async (text: string) => {
     const markdown = `@${w.handle} ${text}`;
     return startSession(w.ws, { actor: w.owner, nodeId: await w.note(markdown), target: { blockText: markdown } });

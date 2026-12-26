@@ -19,7 +19,7 @@
 | bootstrap | `features` 沒有 `realtime_collab`；前端 `appStore` 的 `liveEditingOffered` 維持 false |
 | 前端程式 | 編輯器旁的「伴隨元件」（`modules/collab/CollabBridge`）從不渲染，所以**從不下載**；開機 JS 不變（`npm run build` 的開機預算檢查） |
 | 瀏覽器版（沒有伺服器的試用版） | 這個功能就是沒有：`browser/unavailable.ts` 登記 `/api/collab`，守門 `browserUnavailable.test.ts`；[browser-app.md §7](browser-app.md) 有一列 |
-| 不是伺服器網頁的頁面 | 開著也不提供：`lib/hostCapabilities.ts` 的 `liveEditing` 只有 `server` 頁為真，`localTrial`（試用版）與 `localNode`（瀏覽器裡的節點，跟這台裝置自己的後端說話）為假；`syncEngine` 收 bootstrap 時先問它再設 `appStore` 的 `liveEditingOffered`，bootstrap 說有也不載入（`hostCapabilities.test.tsx`） |
+| 不是伺服器網頁的頁面 | 開著也不提供：`lib/hostCapabilities.ts` 的 `liveEditing` 只有 `server` 頁為真，`localTrial`（試用版）與 `localNode`（瀏覽器裡的節點，跟這台裝置自己的後端說話）為假；`syncEngine` 每次讀到 `features`（整份 bootstrap，以及本機有副本時重開只要的 `?nodes=none`；`applyFeatures`）都先問它再設 `appStore` 的 `liveEditingOffered`，bootstrap 說有也不載入（`hostCapabilities.test.tsx`） |
 
 它**不是**工作區的功能模組（沒有模組庫卡片、沒有 `library`、沒有標籤、沒有資料表、沒有 migration）：一台伺服器要嘛提供，要嘛不提供。
 

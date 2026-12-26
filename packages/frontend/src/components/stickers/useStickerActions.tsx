@@ -6,6 +6,7 @@ import { addToast } from "../../lib/appStore";
 import { stickerWriter } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { stickerLabel } from "../../lib/stickerPanelModel";
+import { rememberStickerSet } from "../../lib/stickerRecent";
 import { confirmDialog } from "../ConfirmDialog";
 import { Menu, MenuItem, MenuSeparator, usePopover, type PopoverState } from "../ui";
 import StickerEditDialog, { type StickerEdit } from "./StickerEditDialog";
@@ -55,6 +56,7 @@ export function useStickerActions({ reload, setNames, onBatchDone = () => {} }: 
       ? (id: string) => stickerWriter.rename(id, value)
       : (id: string) => stickerWriter.moveToSet(id, value);
     await run(dialog.ids.map((id) => () => write(id)));
+    if (dialog.edit.field === "set") rememberStickerSet(value.trim());
     onBatchDone();
   };
   const move = (ids: string[], initial = "") => setDialog({ ids, edit: { field: "set", initial, sets: setNames } });
@@ -77,6 +79,8 @@ export function useStickerActions({ reload, setNames, onBatchDone = () => {} }: 
 
   return {
     busy,
+    /** Writes, then the list again; false when one was refused. */
+    attempt,
     remove,
     purge,
     move,

@@ -43,6 +43,7 @@ test("time travel history view", async ({ page }) => {
   await expect(page.locator(".nh")).toBeVisible();
 
   // Move the slider to the OLDEST (agent) version: its paragraphs are all new and tinted.
+  await page.locator(".nh-steps-toggle").click();
   await page.locator(".nh").getByRole("slider").press("Home");
   await expect(page.locator(".nh-p--added").first()).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/tt-04-agent-changes.png`, fullPage: false });
@@ -74,6 +75,7 @@ test("restore through the real UI updates the editor body", async ({ page }) => 
   await openNoteHistory(page);
   await page.locator(".note-history-link").click();
   await expect(page.locator(".nh")).toBeVisible();
+  await page.locator(".nh-steps-toggle").click();
   await page.locator(".nh").getByRole("slider").press("Home");
   await page.locator(".nh-actions .ui-btn--primary").click();
   await expect(page.locator(".nh-notice")).toBeVisible();

@@ -47,6 +47,7 @@ async function openHistory(page: Page, nodeId: string) {
   await openNoteHistory(page);
   await page.locator(".note-history-link").click(); // 「Edited …」 under the title opens history (a586de1a)
   await expect(page.locator(".nh")).toBeVisible();
+  await page.locator(".nh-steps-toggle").click(); // the day's slider is folded away until asked for
 }
 
 // The history screen is a time slider (NoteHistory): the comparison-baseline,

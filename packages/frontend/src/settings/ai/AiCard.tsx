@@ -3,6 +3,7 @@ import { Bot, Unplug } from "lucide-react";
 
 import { desktopAi } from "../../lib/desktopBridge";
 import { useT } from "../../lib/i18n";
+import { nameToldApart } from "../../lib/sameName";
 import { dateLabel } from "../../lib/timeLabels";
 import { randomUUID } from "../../lib/uuid";
 import { Button } from "../../components/ui";
@@ -63,8 +64,9 @@ export default function AiCard({ role, data, aiOn, online, onEdit, onChangeConne
     onFresh({ aiName: role.name, plaintext: token });
     onChanged();
   }
-  const disconnect = async (code: CodeConnection) => { if (await revokeCode(code)) onChanged(); };
-  const codeName = (code: CodeConnection) => code.name || t("Code without a name");
+  const disconnect = async (code: CodeConnection) => { if (await revokeCode({ ...code, name: codeName(code) })) onChanged(); };
+  // A program that signs in names its own connection, so two can read alike.
+  const codeName = (code: CodeConnection) => nameToldApart(code, codes, code.createdAt, code.name || t("Code without a name"));
   const disconnectButton = (code: CodeConnection) => (
     <Button variant="ghost" size="sm" className="ai-touch settings-text-danger" disabled={!online}
       aria-label={t("Disconnect the connection code “{name}”", { name: codeName(code) })} onClick={() => void disconnect(code)}>

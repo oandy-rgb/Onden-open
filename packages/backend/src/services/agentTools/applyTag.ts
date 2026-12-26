@@ -3,8 +3,8 @@ import { applyTagToNode } from "../tagMembershipWrites.js";
 import type { AgentTool } from "./types.js";
 
 const Args = z.object({
-  nodeId: z.string().uuid(),
-  tagId: z.string().uuid(),
+  nodeId: z.string().uuid().describe("The note's id."),
+  tagId: z.string().uuid().describe("The tag's id."),
 });
 
 type ApplyTagResult = { ok: true; applied: boolean };

@@ -58,7 +58,7 @@ describe("the screen has one reader projection: the server's", () => {
   // What makes a reader's view — private links, which tags show, which notes a tag lists, how a tag lists them —
   // is decided by the publish snapshot. The website screen reading anything of these itself would be a second copy.
   const files = readdirSync(__dirname).filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f));
-  const FORBIDDEN = /\b(slugify|noteSummary|nodeTagIds|studioTags|inertUnpublishedWikilinks|redactPayloadNodes|tagSlugs|siteRowOf|viewKind\s*:)/;
+  const FORBIDDEN = /\b(slugify|noteSummary|nodeTagIds|studioTags|typedTextForReaders|redactPayloadNodes|tagSlugs|siteRowOf|viewKind\s*:)/;
   it.each(files)("%s builds no reader rows of its own", (file) => {
     const code = readFileSync(join(__dirname, file), "utf8").split("\n").filter((l) => !l.trimStart().startsWith("//") && !l.trimStart().startsWith("*")).join("\n");
     // useSiteSetup reads the nodes' tags only to know when to ask the server again.
